@@ -38,7 +38,6 @@ serde_json = { workspace = true }
 tangram_sandbox = { workspace = true }
 
 [dependencies]
-clap = { workspace = true }
 futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -50,3 +49,4 @@ tangram_server = { workspace = true }
 tangram_uri = { workspace = true }
 tangram_util = { workspace = true }
 tokio = { workspace = true }
+usage-rs = { workspace = true }

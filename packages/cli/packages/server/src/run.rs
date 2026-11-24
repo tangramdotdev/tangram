@@ -8,45 +8,45 @@ use {
 };
 
 /// Run the server in the foreground.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage_rs::Args)]
+#[usage(args_override_self = false)]
 pub struct Args {
 	/// Override the `server.access` key in the config, which says who may use the local socket, the lock file, and checkouts: `user` for only the server's user, or `group` for the members of the server's group too.
-	#[arg(long)]
+	#[usage(long)]
 	pub access: Option<tg::server::Access>,
 
 	/// The path to the config file.
-	#[arg(long, short)]
+	#[usage(long, short)]
 	pub config: Option<PathBuf>,
 
 	/// Override the `server.directory` and `directory` keys in the config.
-	#[arg(long, short)]
+	#[usage(long, short)]
 	pub directory: Option<PathBuf>,
 
 	/// Write the server's output to its log directory, because the output has nowhere else to go. This enables the log with the default limits when the config does not set the `log` key, and discards the output when the config sets it to `false`.
-	#[arg(long)]
+	#[usage(long)]
 	pub log: bool,
 
 	/// Override the `manager` key in the config, which names the manager that starts and stops the server: `app`, `cli`, `openrc`, or `systemd`. A server run without a manager can only be stopped by stopping its process.
-	#[arg(long)]
+	#[usage(long)]
 	pub manager: Option<tg::server::Manager>,
 
 	/// The service manager's notify socket, which is taken from the `NOTIFY_SOCKET` environment variable.
-	#[arg(skip)]
+	#[usage(skip)]
 	pub notify_socket: Option<OsString>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub remotes: RemoteOptions,
 
 	/// The token.
 	pub token: Option<String>,
 
 	/// Override the tracing filter.
-	#[arg(long)]
+	#[usage(long)]
 	pub tracing: Option<String>,
 
 	/// Override the HTTP listener URL in the config.
-	#[arg(long, short)]
+	#[usage(long, short)]
 	pub url: Option<Uri>,
 }
 
