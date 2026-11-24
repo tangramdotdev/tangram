@@ -5,10 +5,11 @@ use {
 	tangram_client::prelude::*,
 	tangram_server::{Owned as Server, Shutdown},
 	tangram_uri::Uri,
+	usage_rs as usage,
 };
 
 /// Run the server in the foreground.
-#[derive(Clone, Debug, usage_rs::Args)]
+#[derive(Clone, Debug, usage::Args)]
 #[usage(args_override_self = false)]
 pub struct Args {
 	/// Override the `server.access` key in the config, which says who may use the local socket, the lock file, and checkouts: `user` for only the server's user, or `group` for the members of the server's group too.
