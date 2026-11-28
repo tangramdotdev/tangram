@@ -33,7 +33,7 @@ targets:
         excludes:
           - Resources/Info.plist
           - Resources/Tangram.entitlements
-          - Resources/TangramHelper.entitlements
+          - Resources/TangramExecutable.entitlements
       - path: Tangram/Resources/Assets.xcassets
         type: folder.assetcatalog
     dependencies:
@@ -42,11 +42,11 @@ targets:
         codeSign: true
       - package: Sparkle
     postBuildScripts:
-      - path: scripts/embed-helper.sh
-        name: Embed Tangram Helper
+      - path: scripts/embed-tangram.sh
+        name: Embed Tangram
         inputFiles:
-          - $(TANGRAM_HELPER_PATH)
-          - $(SRCROOT)/Tangram/Resources/TangramHelper.entitlements
+          - $(TANGRAM_EXECUTABLE_PATH)
+          - $(SRCROOT)/Tangram/Resources/TangramExecutable.entitlements
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/tangram
         basedOnDependencyAnalysis: false

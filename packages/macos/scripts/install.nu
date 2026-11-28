@@ -14,7 +14,7 @@ def main [
 	let identifiers = (identifiers)
 	let fskit_bundle_id = if $release { $identifiers.fskit_bundle_id.release } else { $identifiers.fskit_bundle_id.debug }
 
-	let root = ($env.FILE_PWD | path dirname | path dirname)
+	let root = ($env.FILE_PWD | path dirname | path dirname | path dirname)
 	let built_app = ($root | path join "packages/macos/build" $configuration $"($app_name).app")
 	let built_appex = ($root | path join "packages/macos/build" $configuration "TangramFSKit.appex")
 	let installed_app = ($env.HOME | path join "Applications" $"($app_name).app")
@@ -25,7 +25,7 @@ def main [
 
 	cd $root
 	if not $no_build {
-		^nu ($root | path join "scripts/macos/build.nu") ...$build_args
+		^nu ($root | path join "packages/macos/scripts/build.nu") ...$build_args
 	}
 	if not ($built_app | path exists) {
 		error make { msg: $"the app was not built at ($built_app)" }

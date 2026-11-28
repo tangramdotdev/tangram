@@ -689,8 +689,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		appendDiagnostic("data: \(dataDirectory.path())")
 		appendDiagnostic("config: \(configFile.path())")
 		appendDiagnostic("log: \(logDirectory.path())")
-		appendDiagnostic("helper: \(tangramExecutable.path())")
-		appendDiagnostic("helper exists: \(FileManager.default.fileExists(atPath: tangramExecutable.path()))")
+		appendDiagnostic("tangram: \(tangramExecutable.path())")
+		appendDiagnostic("tangram exists: \(FileManager.default.fileExists(atPath: tangramExecutable.path()))")
 
 		// Stop a server that the app started in an earlier launch, and leave running a server that another manager started, along with its VFS state.
 		do {

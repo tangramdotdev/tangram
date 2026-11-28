@@ -2,7 +2,7 @@ import { context } from "../../scripts/context.tg.ts";
 
 export const build = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
-	await tg.run`nu scripts/macos/build.nu "$@"`
+	await tg.run`nu packages/macos/scripts/build.nu "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -11,7 +11,7 @@ export const build = async (...args: Array<string>) => {
 
 export const check = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
-	await tg.run`nu scripts/macos/check.nu "$@"`
+	await tg.run`nu packages/macos/scripts/check.nu "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -20,7 +20,7 @@ export const check = async (...args: Array<string>) => {
 
 export const doctor = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
-	await tg.run`nu scripts/macos/doctor.nu "$@"`
+	await tg.run`nu packages/macos/scripts/doctor.nu "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -29,16 +29,7 @@ export const doctor = async (...args: Array<string>) => {
 
 export const install = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
-	await tg.run`nu scripts/macos/install.nu "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
-
-export const release = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
-	await tg.run`nu scripts/macos/release.nu "$@"`
+	await tg.run`nu packages/macos/scripts/install.nu "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -47,7 +38,7 @@ export const release = async (...args: Array<string>) => {
 
 export const run = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
-	await tg.run`nu scripts/macos/run.nu "$@"`
+	await tg.run`nu packages/macos/scripts/run.nu "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)

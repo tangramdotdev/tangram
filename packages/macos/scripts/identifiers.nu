@@ -1,6 +1,6 @@
 #!/usr/bin/env nu
 
-const macos_path = path self '../../packages/macos'
+const macos_path = path self '..'
 
 # Resolves the macOS identifiers from Configuration.xcconfig, applying the optional Local.xcconfig override.
 export def main []: nothing -> record {

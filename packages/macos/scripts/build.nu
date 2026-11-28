@@ -12,7 +12,7 @@ def main [
 	let profile = if $release { "release" } else { "debug" }
 	let app_name = if $release { "Tangram" } else { "Tangram Dev" }
 
-	let root = ($env.FILE_PWD | path dirname | path dirname)
+	let root = ($env.FILE_PWD | path dirname | path dirname | path dirname)
 	let cargo_target_dir = ($cargo_target_dir | default ($root | path join "target") | path expand)
 	let path = ($root | path join "packages/macos")
 	let app_path = ($path | path join "build" $configuration $"($app_name).app")
@@ -27,7 +27,7 @@ def main [
 	let result_bundle_path = ($path | path join "build/Tangram.xcresult")
 	let source_path = if $prebuilt { $tangram | path expand } else { $cargo_target_dir | path join $profile "tangram" }
 	let provider_path = if $prebuilt { $vfs_provider | path expand } else { null }
-	let doctor = ($root | path join "scripts/macos/doctor.nu")
+	let doctor = ($root | path join "packages/macos/scripts/doctor.nu")
 
 	cd $root
 	if $prebuilt {
@@ -80,7 +80,7 @@ def main [
 			$"ARCHS=($arch)"
 			$"LIBRARY_SEARCH_PATHS=($library_search_path)"
 			SYMROOT=($path | path join "build")
-			$"TANGRAM_HELPER_PATH=($source_path)"
+			$"TANGRAM_EXECUTABLE_PATH=($source_path)"
 			build
 	)
 	codesign --verify --deep --strict --verbose=2 $app_path

@@ -12,7 +12,7 @@ def main [
 	let vfs_provider_args = if $vfs_provider != null { ["--vfs-provider" ($vfs_provider | path expand)] } else { [] }
 	let install_args = [...$release_args ...$tangram_args ...$vfs_provider_args]
 
-	^nu scripts/macos/install.nu ...$install_args
+	^nu ($env.FILE_PWD | path join "install.nu") ...$install_args
 
 	try {
 		osascript -e $"tell application \"($app_name)\" to quit"

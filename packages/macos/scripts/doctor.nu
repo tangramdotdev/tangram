@@ -10,7 +10,7 @@ def require-command [command: string, help: string] {
 }
 
 def main [
-	--prebuilt # Skip the Rust toolchain check, because the helper and the provider library are already built.
+	--prebuilt # Skip the Rust toolchain check, because the tangram executable and the VFS provider library are already built.
 	--signing
 	--release
 	--notary-profile: string

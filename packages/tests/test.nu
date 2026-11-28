@@ -1,7 +1,7 @@
 #!/usr/bin/env nu
 
 use std/util 'path add'
-use ../../scripts/macos/identifiers.nu
+use ../macos/scripts/identifiers.nu
 
 const repository_path = path self '../../'
 

@@ -238,7 +238,7 @@ def 'main test' [
 	print $'tested ($target)'
 }
 
-# Build the universal macOS app with the staged helpers and provider libraries of both macOS targets, and place Tangram.dmg, and its Sparkle appcast when signing, in release/.
+# Build the universal macOS app with the staged tangram executables and VFS provider libraries of both macOS targets, and place Tangram.dmg, and its Sparkle appcast when signing, in release/.
 def 'main macos' [
 	--build-number: string # The build number of the app.
 	--no-sign # Build the app without signing it.
@@ -251,16 +251,16 @@ def 'main macos' [
 	}
 	let staged = ^mktemp -d release/.macos.XXXXXXXX | str trim
 	try {
-		# Combine the helpers and the provider libraries of both targets into universal copies, which preserves the staged files.
-		let helper = $staged | path join tangram
+		# Combine the tangram executables and the VFS provider libraries of both targets into universal copies, which preserves the staged files.
+		let tangram = $staged | path join tangram
 		let provider = $staged | path join libtangram_vfs_provider.a
-		^lipo -create ...($targets | each {|target| staged-binary $target }) -output $helper
+		^lipo -create ...($targets | each {|target| staged-binary $target }) -output $tangram
 		^lipo -create ...($targets | each {|target| $'release/libtangram_vfs_provider_($target).a' }) -output $provider
 
 		# Build the app.
 		let sign_flags = if $no_sign { ['--no-sign'] } else { [] }
 		let build_flags = if ($build_number | is-empty) { [] } else { ['--build-number' $build_number] }
-		^nu scripts/macos/release.nu --version $version ...$sign_flags ...$build_flags --tangram $helper --vfs-provider $provider
+		^nu packages/release/macos.nu --version $version ...$sign_flags ...$build_flags --tangram $tangram --vfs-provider $provider
 
 		# Copy the files before replacing any of them.
 		let names = if $no_sign { ['Tangram.dmg'] } else { ['Tangram.dmg' 'appcast.xml'] }

@@ -1,6 +1,6 @@
 #!/usr/bin/env nu
 
-use ./identifiers.nu
+use ../macos/scripts/identifiers.nu
 
 def step [message: string] {
 	print $"\n==> ($message)"
@@ -8,11 +8,10 @@ def step [message: string] {
 
 def main [
 	--build-number: string
-	--tangram: path # A prebuilt universal tangram executable to embed instead of building one with Cargo.
-	--install
+	--tangram: path # The universal tangram executable to embed.
 	--no-sign
 	--notary-profile: string
-	--vfs-provider: path # A prebuilt universal libtangram_vfs_provider.a to link instead of building one with Cargo.
+	--vfs-provider: path # The universal libtangram_vfs_provider.a to link.
 	--version: string
 ] {
 	# Keep the Sparkle key's passphrase from every step but the signing of the Sparkle update.
@@ -27,18 +26,16 @@ def main [
 	let export_path = ($build_path | path join "Export")
 	let archived_app = ($archive_path | path join "Products/Applications/Tangram.app")
 	let app_path = if $no_sign { $archived_app } else { $export_path | path join "Tangram.app" }
-	let artifact_path = ($build_path | path join "Tangram.zip")
 	let dmg_path = ($build_path | path join "Tangram.dmg")
 	let appcast_path = ($build_path | path join "appcast.xml")
 	let project = ($path | path join "Tangram.xcodeproj")
 	let result_bundle_path = ($build_path | path join "TangramArchive.xcresult")
-	let prebuilt = $tangram != null or $vfs_provider != null
-	if $prebuilt and ($tangram == null or $vfs_provider == null) {
-		error make {msg: '--tangram and --vfs-provider must be passed together'}
+	if $tangram == null or $vfs_provider == null {
+		error make {msg: 'expected --tangram and --vfs-provider'}
 	}
 	let library_path = ($build_path | path join "Libraries")
-	let source_path = if $prebuilt { $tangram | path expand } else { $library_path | path join tangram }
-	let provider_path = if $prebuilt { $vfs_provider | path expand } else { null }
+	let source_path = ($tangram | path expand)
+	let provider_path = ($vfs_provider | path expand)
 	let architectures = [arm64 x86_64]
 	let export_options_path = ($path | path join "ExportOptions.plist")
 	let profile = if ($notary_profile | is-empty) {
@@ -46,16 +43,13 @@ def main [
 	} else {
 		$notary_profile
 	}
-	let doctor = ($root | path join "scripts/macos/doctor.nu")
+	let doctor = ($root | path join "packages/macos/scripts/doctor.nu")
 
 	cd $root
 	let version = $version | default ((open Cargo.toml).workspace.package.version)
 	let build_number = $build_number | default (if $no_sign { "1" } else { "" })
 	if $version !~ '^[0-9]+\.[0-9]+\.[0-9]+$' {
 		error make {msg: 'expected a numeric macOS release version'}
-	}
-	if $no_sign and $install {
-		error make {msg: '--install requires a signed macOS app'}
 	}
 	if $build_number !~ '^[1-9][0-9]*$' {
 		error make {msg: 'pass a positive --build-number for the macOS release'}
@@ -78,37 +72,24 @@ def main [
 		"https://pkgs.tangram.dev/stable/macos/appcast.xml"
 	}
 	step "Checking the macOS release environment"
-	let prebuilt_flags = if $prebuilt { ['--prebuilt'] } else { [] }
 	if $no_sign {
-		^nu $doctor ...$prebuilt_flags
+		^nu $doctor --prebuilt
 	} else {
-		^nu $doctor ...$prebuilt_flags --release --notary-profile $profile
+		^nu $doctor --prebuilt --release --notary-profile $profile
 	}
 
 	rm -rf $build_path
 	mkdir $library_path
-	if $prebuilt {
-		step "Checking the prebuilt Tangram helper and provider library"
-		for file in [$source_path $provider_path] {
-			if ($file | path type) != file {
-				error make {msg: $'the prebuilt file was not found at ($file)'}
-			}
-			verify-architectures $file $architectures
+	step "Checking the tangram executable and VFS provider library"
+	for file in [$source_path $provider_path] {
+		if ($file | path type) != file {
+			error make {msg: $'the file was not found at ($file)'}
 		}
-
-		# Give the prebuilt provider library the name that the extension links.
-		^install -m 644 $provider_path ($library_path | path join libtangram_vfs_provider.a)
-	} else {
-		step "Building the universal Tangram helper and provider library"
-		let triples = [aarch64-apple-darwin x86_64-apple-darwin]
-		let target_flags = $triples | each {|triple| ['--target' $triple] } | flatten
-		^cargo build --release ...$target_flags -p tangram_cli -p tangram_vfs_provider
-		let target_dir = $env.CARGO_TARGET_DIR? | default ($root | path join target) | path expand
-		for name in [tangram libtangram_vfs_provider.a] {
-			let inputs = $triples | each {|triple| $target_dir | path join $triple release $name }
-			^lipo -create ...$inputs -output ($library_path | path join $name)
-		}
+		verify-architectures $file $architectures
 	}
+
+	# Give the provider library the name that the extension links.
+	^install -m 644 $provider_path ($library_path | path join libtangram_vfs_provider.a)
 
 	step "Generating the Xcode project"
 	$env.TANGRAM_DEVELOPMENT_TEAM = (identifiers).development_team
@@ -132,15 +113,15 @@ def main [
 			$"LIBRARY_SEARCH_PATHS=($library_path)"
 			$"MARKETING_VERSION=($version)"
 			ONLY_ACTIVE_ARCH=NO
-			$"TANGRAM_HELPER_PATH=($source_path)"
+			$"TANGRAM_EXECUTABLE_PATH=($source_path)"
 			$"TANGRAM_SPARKLE_FEED_URL=($feed_url)"
 			$"TANGRAM_SPARKLE_PUBLIC_KEY=($public_key)"
 			archive
 	)
 
-	let archived_helper = ($archived_app | path join "Contents/Helpers/tangram")
-	if not ($archived_helper | path exists) {
-		error make { msg: "the archive does not contain the Tangram helper" }
+	let archived_executable = ($archived_app | path join "Contents/Helpers/tangram")
+	if not ($archived_executable | path exists) {
+		error make { msg: "the archive does not contain the tangram executable" }
 	}
 
 	if not $no_sign {
@@ -158,7 +139,7 @@ def main [
 		error make { msg: $"the app was not found at ($app_path)" }
 	}
 	if (^test -x ($app_path | path join "Contents/Helpers/tangram") | complete).exit_code != 0 {
-		error make {msg: 'the app does not contain the executable Tangram helper'}
+		error make {msg: 'the app does not contain the tangram executable'}
 	}
 	step "Checking that the app is universal"
 	for executable in ["Contents/MacOS/Tangram" "Contents/Helpers/tangram" "Contents/Extensions/TangramFSKit.appex/Contents/MacOS/TangramFSKit"] {
@@ -171,7 +152,7 @@ def main [
 	}
 
 	step "Creating the drag-to-Applications disk image"
-	^nu ($root | path join "scripts/macos/dmg.nu") $app_path $dmg_path
+	^nu ($root | path join "packages/release/dmg.nu") $app_path $dmg_path
 	if $identity != null {
 		^codesign --sign $identity --timestamp $dmg_path
 		^xcrun notarytool submit $dmg_path --keychain-profile $profile --wait
@@ -196,23 +177,7 @@ def main [
 		}
 	}
 
-	step "Creating the distributable archive"
-	^ditto -c -k --keepParent $app_path $artifact_path
-
-	if $install {
-		let installed_app = "/Applications/Tangram.app"
-		step $"Installing Tangram at ($installed_app)"
-		^pkill -x Tangram | complete | ignore
-		rm -rf $installed_app
-		^ditto $app_path $installed_app
-		^/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R -trusted $installed_app
-		^pluginkit -r ($installed_app | path join "Contents/Extensions/TangramFSKit.appex") | complete | ignore
-		^pluginkit -a ($installed_app | path join "Contents/Extensions/TangramFSKit.appex")
-		^xcrun stapler validate $installed_app
-		^spctl -a -vvv -t exec $installed_app
-	}
-
-	print $"\nPackaged Tangram at ($dmg_path) and ($artifact_path)."
+	print $"\nPackaged Tangram at ($dmg_path)."
 }
 
 # Check that a Mach-O file contains every architecture of the universal app.

@@ -16,7 +16,7 @@ def main(app, output):
     if app.name != "Tangram.app" or not app.is_dir():
         raise ValueError("expected the Tangram.app bundle")
     script = Path(__file__).resolve()
-    assets = script.parents[2] / "packages/macos/dmg"
+    assets = script.parents[1] / "macos/dmg"
     with tempfile.TemporaryDirectory() as directory:
         # Use a blank label so the note's icon reads as an arrow between the items.
         note = Path(directory) / "\N{BRAILLE PATTERN BLANK}.rtf"

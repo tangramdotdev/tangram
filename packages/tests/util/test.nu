@@ -1,6 +1,6 @@
 # Shared helpers for CLI tests. This module must not import the test runner.
 
-use ../../../scripts/macos/identifiers.nu
+use ../../macos/scripts/identifiers.nu
 
 export use std/assert
 

@@ -25,7 +25,7 @@ export def record [directory: path, target: string, commit: string, artifact: st
 	{artifact: $artifact, commit: $commit, files: $hashes, target: $target} | to json | save -f ($directory | path join (metadata $target))
 }
 
-# Reject stale source revisions, changed files, and incomplete helper/provider pairs.
+# Reject stale source revisions, changed files, and incomplete pairs of a tangram executable and its VFS provider library.
 export def validate [directory: path, target: string, commit: string] {
 	let path = $directory | path join (metadata $target)
 	if ($path | path type) != file {
