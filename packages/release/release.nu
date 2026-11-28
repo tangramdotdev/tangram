@@ -238,26 +238,31 @@ def 'main test' [
 	print $'tested ($target)'
 }
 
-# Build the macOS app with the staged helper and provider library for this Mac's architecture, and place Tangram.dmg, and its Sparkle appcast when signing, in release/.
+# Build the universal macOS app with the staged helpers and provider libraries of both macOS targets, and place Tangram.dmg, and its Sparkle appcast when signing, in release/.
 def 'main macos' [
 	--build-number: string # The build number of the app.
 	--no-sign # Build the app without signing it.
 	--version: string # The version of the app.
 ] {
-	# Bundle a matching helper and provider library for this Mac's architecture.
 	let commit = ^python3 scripts/version.py | str trim
-	let arch = ^uname -m | str trim | str replace 'arm64' 'aarch64'
-	let target = $'($arch)-darwin'
-	stage validate release $target $commit
-	let helper = staged-binary $target
-	let provider = $'release/libtangram_vfs_provider_($target).a'
-	let sign_flags = if $no_sign { ['--no-sign'] } else { [] }
-	let build_flags = if ($build_number | is-empty) { [] } else { ['--build-number' $build_number] }
-	^nu scripts/macos/release.nu --version $version ...$sign_flags ...$build_flags --helper $helper --provider $provider
-
-	# Copy the files before replacing any of them.
+	let targets = [aarch64-darwin x86_64-darwin]
+	for target in $targets {
+		stage validate release $target $commit
+	}
 	let staged = ^mktemp -d release/.macos.XXXXXXXX | str trim
 	try {
+		# Combine the helpers and the provider libraries of both targets into universal copies, which preserves the staged files.
+		let helper = $staged | path join tangram
+		let provider = $staged | path join libtangram_vfs_provider.a
+		^lipo -create ...($targets | each {|target| staged-binary $target }) -output $helper
+		^lipo -create ...($targets | each {|target| $'release/libtangram_vfs_provider_($target).a' }) -output $provider
+
+		# Build the app.
+		let sign_flags = if $no_sign { ['--no-sign'] } else { [] }
+		let build_flags = if ($build_number | is-empty) { [] } else { ['--build-number' $build_number] }
+		^nu scripts/macos/release.nu --version $version ...$sign_flags ...$build_flags --helper $helper --provider $provider
+
+		# Copy the files before replacing any of them.
 		let names = if $no_sign { ['Tangram.dmg'] } else { ['Tangram.dmg' 'appcast.xml'] }
 		for name in $names {
 			^install -m 644 ('packages/macos/build/Distribution' | path join $name) ($staged | path join $name)

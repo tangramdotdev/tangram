@@ -8,11 +8,11 @@ def step [message: string] {
 
 def main [
 	--build-number: string
-	--helper: path # A prebuilt tangram executable for this Mac's architecture to embed instead of building one with Cargo.
+	--helper: path # A prebuilt universal tangram executable to embed instead of building one with Cargo.
 	--install
 	--no-sign
 	--notary-profile: string
-	--provider: path # A prebuilt libtangram_vfs_provider.a for this Mac's architecture to link instead of building one with Cargo.
+	--provider: path # A prebuilt universal libtangram_vfs_provider.a to link instead of building one with Cargo.
 	--version: string
 ] {
 	# Keep the Sparkle key's passphrase from every step but the signing of the Sparkle update.
@@ -36,9 +36,10 @@ def main [
 	if $prebuilt and ($helper == null or $provider == null) {
 		error make {msg: '--helper and --provider must be passed together'}
 	}
-	let source_path = if $prebuilt { $helper | path expand } else { $root | path join "target/release/tangram" }
-	let provider_path = if $prebuilt { $provider | path expand } else { null }
 	let library_path = ($build_path | path join "Libraries")
+	let source_path = if $prebuilt { $helper | path expand } else { $library_path | path join tangram }
+	let provider_path = if $prebuilt { $provider | path expand } else { null }
+	let architectures = [arm64 x86_64]
 	let export_options_path = ($path | path join "ExportOptions.plist")
 	let profile = if ($notary_profile | is-empty) {
 		$env.TANGRAM_NOTARY_PROFILE? | default "Tangram"
@@ -84,37 +85,36 @@ def main [
 		^nu $doctor ...$prebuilt_flags --release --notary-profile $profile
 	}
 
-	let arch = (^uname -m | str trim)
+	rm -rf $build_path
+	mkdir $library_path
 	if $prebuilt {
 		step "Checking the prebuilt Tangram helper and provider library"
 		for file in [$source_path $provider_path] {
 			if ($file | path type) != file {
 				error make {msg: $'the prebuilt file was not found at ($file)'}
 			}
-			if $arch not-in (^lipo -archs $file | str trim | split row ' ') {
-				error make {msg: $'($file) is not built for ($arch)'}
-			}
+			verify-architectures $file $architectures
 		}
+
+		# Give the prebuilt provider library the name that the extension links.
+		^install -m 644 $provider_path ($library_path | path join libtangram_vfs_provider.a)
 	} else {
-		step "Building the Tangram helper"
-		^cargo build --release -p tangram_cli -p tangram_vfs_provider
+		step "Building the universal Tangram helper and provider library"
+		let triples = [aarch64-apple-darwin x86_64-apple-darwin]
+		let target_flags = $triples | each {|triple| ['--target' $triple] } | flatten
+		^cargo build --release ...$target_flags -p tangram_cli -p tangram_vfs_provider
+		let target_dir = $env.CARGO_TARGET_DIR? | default ($root | path join target) | path expand
+		for name in [tangram libtangram_vfs_provider.a] {
+			let inputs = $triples | each {|triple| $target_dir | path join $triple release $name }
+			^lipo -create ...$inputs -output ($library_path | path join $name)
+		}
 	}
 
 	step "Generating the Xcode project"
 	$env.TANGRAM_DEVELOPMENT_TEAM = (identifiers).development_team
 	^xcodegen generate --spec ($path | path join "project.yml")
 
-	step "Archiving Tangram"
-	rm -rf $build_path
-	mkdir $build_path
-	let library_args = if $prebuilt {
-		# Give the prebuilt provider library the name that the extension links.
-		mkdir $library_path
-		^install -m 644 $provider_path ($library_path | path join libtangram_vfs_provider.a)
-		[$"LIBRARY_SEARCH_PATHS=($library_path)"]
-	} else {
-		[]
-	}
+	step "Archiving the universal Tangram app"
 	let signing_args = if $no_sign { ['CODE_SIGNING_ALLOWED=NO'] } else { ['-allowProvisioningUpdates'] }
 	(
 		xcodebuild
@@ -122,18 +122,19 @@ def main [
 			-archivePath $archive_path
 			-configuration Release
 			-derivedDataPath $derived_data_path
-			-destination $"platform=macOS,arch=($arch)"
+			-destination "generic/platform=macOS"
 			-project $project
 			-resultBundlePath $result_bundle_path
 			-scheme Tangram
 			-showBuildTimingSummary
-			$"ARCHS=($arch)"
+			$"ARCHS=($architectures | str join ' ')"
 			$"CURRENT_PROJECT_VERSION=($build_number)"
+			$"LIBRARY_SEARCH_PATHS=($library_path)"
 			$"MARKETING_VERSION=($version)"
+			ONLY_ACTIVE_ARCH=NO
 			$"TANGRAM_HELPER_PATH=($source_path)"
 			$"TANGRAM_SPARKLE_FEED_URL=($feed_url)"
 			$"TANGRAM_SPARKLE_PUBLIC_KEY=($public_key)"
-			...$library_args
 			archive
 	)
 
@@ -158,6 +159,10 @@ def main [
 	}
 	if (^test -x ($app_path | path join "Contents/Helpers/tangram") | complete).exit_code != 0 {
 		error make {msg: 'the app does not contain the executable Tangram helper'}
+	}
+	step "Checking that the app is universal"
+	for executable in ["Contents/MacOS/Tangram" "Contents/Helpers/tangram" "Contents/Extensions/TangramFSKit.appex/Contents/MacOS/TangramFSKit"] {
+		verify-architectures ($app_path | path join $executable) $architectures
 	}
 	let identity = if $no_sign {
 		null
@@ -208,6 +213,15 @@ def main [
 	}
 
 	print $"\nPackaged Tangram at ($dmg_path) and ($artifact_path)."
+}
+
+# Check that a Mach-O file contains every architecture of the universal app.
+def verify-architectures [file: path, architectures: list<string>] {
+	let present = ^lipo -archs $file | str trim | split row ' '
+	let missing = $architectures | where {|architecture| $architecture not-in $present }
+	if ($missing | is-not-empty) {
+		error make {msg: $'($file) is not built for ($missing | str join ", ")'}
+	}
 }
 
 def verify-signing [app: path] {
