@@ -27,6 +27,7 @@ export type ValueOrMaybeMutationMap<T = tg.Value> = T extends
 	| tg.Module
 	| tg.Template
 	| tg.Placeholder
+	| tg.Secret
 	| Array<unknown>
 	? T
 	: T extends tg.Resolve.Atomic

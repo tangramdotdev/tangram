@@ -56,6 +56,7 @@ from .reference import Reference
 from .referent import Referent
 from .resolve import Resolve, Resolved, Unresolved, resolve
 from .sandbox import Sandbox
+from .secret import Secret, secret
 from .sleep import sleep
 from .stop import Stop
 from .symlink import Symlink, symlink
@@ -128,6 +129,7 @@ __all__ = [
     "Response",
     "ReturnValue",
     "Sandbox",
+    "Secret",
     "Signal",
     "Stop",
     "Symlink",
@@ -169,6 +171,7 @@ __all__ = [
     "property",
     "resolve",
     "run",
+    "secret",
     "set_encoding",
     "set_host",
     "set_process",

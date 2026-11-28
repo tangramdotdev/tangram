@@ -45,6 +45,8 @@ if TYPE_CHECKING:
     from ..process.outcome import ProcessOutcome
     from ..process.stdio import ReadArgObject, StdioChunk
     from ..sandbox import SandboxOutput
+    from ..secret import ReadArg as SecretReadArg
+    from ..secret import ReadOutput as SecretReadOutput
     from ..value import ValueData, ValueType
     from .checkin import ArgObject as CheckinArg
     from .checkin import Options as CheckinOptions
@@ -655,6 +657,20 @@ class Client:
         from .sandbox.start import try_start_sandbox
 
         return await try_start_sandbox(self, id, **_options(arg, options))
+
+    async def try_read_secret(
+        self, selector: str, arg: SecretReadArg | None = None
+    ) -> SecretReadOutput | None:
+        from .secret.read import try_read_secret
+
+        return await try_read_secret(self, selector, arg)
+
+    async def read_secret(
+        self, selector: str, arg: SecretReadArg | None = None
+    ) -> SecretReadOutput:
+        from .secret.read import read_secret
+
+        return await read_secret(self, selector, arg)
 
     async def start_sandbox(
         self,

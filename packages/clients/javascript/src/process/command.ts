@@ -142,6 +142,7 @@ let inheritValue = (
 			}
 			case "bytes":
 			case "placeholder":
+			case "secret":
 				break;
 		}
 	}

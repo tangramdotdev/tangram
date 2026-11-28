@@ -59,7 +59,8 @@ export class Template {
 					} else if (
 						typeof arg === "string" ||
 						tg.Artifact.is(arg) ||
-						arg instanceof tg.Placeholder
+						arg instanceof tg.Placeholder ||
+						arg instanceof tg.Secret
 					) {
 						return [arg];
 					} else {
@@ -110,6 +111,11 @@ export class Template {
 						kind: "placeholder",
 						value: tg.Placeholder.toData(component),
 					};
+				} else if (component instanceof tg.Secret) {
+					return {
+						kind: "secret",
+						value: tg.Secret.toData(component),
+					};
 				} else {
 					let referent = tg.Object.toReferent(component);
 					return {
@@ -128,6 +134,8 @@ export class Template {
 					return component.value;
 				} else if (component.kind === "placeholder") {
 					return tg.Placeholder.fromData(component.value);
+				} else if (component.kind === "secret") {
+					return tg.Secret.fromData(component.value);
 				} else {
 					let referent = tg.Referent.fromDataString(
 						component.value,
@@ -143,7 +151,8 @@ export class Template {
 		return this.#components.flatMap((component) => {
 			if (
 				typeof component === "string" ||
-				component instanceof tg.Placeholder
+				component instanceof tg.Placeholder ||
+				component instanceof tg.Secret
 			) {
 				return [];
 			} else {
@@ -239,7 +248,7 @@ export namespace Template {
 
 	export type Arg = null | tg.Template.Component | tg.Template;
 
-	export type Component = string | tg.Artifact | tg.Placeholder;
+	export type Component = string | tg.Artifact | tg.Placeholder | tg.Secret;
 
 	export type Data = {
 		components: Array<tg.Template.Data.Component>;
@@ -252,7 +261,8 @@ export namespace Template {
 					kind: "artifact";
 					value: string;
 			  }
-			| { kind: "placeholder"; value: tg.Placeholder.Data };
+			| { kind: "placeholder"; value: tg.Placeholder.Data }
+			| { kind: "secret"; value: tg.Secret.Data };
 
 		export let children = (data: tg.Template.Data): Array<tg.Object.Id> => {
 			return data.components.flatMap((component) => {

@@ -16,6 +16,7 @@ from ..mutation import Mutation
 from ..placeholder import Placeholder
 from ..placeholder import output as output
 from ..referent import Referent
+from ..secret import Secret
 from ..template import Template
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from ..mutation import DataType as MutationDataType
     from ..object import Object
     from ..placeholder import Data as PlaceholderData
+    from ..secret import Data as SecretData
     from ..template import TemplateDataType
     from .print import Options as PrinterOptions
 
@@ -45,6 +47,7 @@ type ValueType = (
     | Module
     | Template
     | Placeholder
+    | Secret
 )
 type ValueInput = (
     None
@@ -62,6 +65,7 @@ type ValueInput = (
     | Module
     | Template
     | Placeholder
+    | Secret
     | Awaitable[ValueInput]
     | Callable[..., ValueInput]
 )
@@ -112,6 +116,11 @@ class PlaceholderValueData(TypedDict):
     value: PlaceholderData
 
 
+class SecretValueData(TypedDict):
+    kind: Literal["secret"]
+    value: SecretData
+
+
 type ValueData = (
     None
     | bool
@@ -126,6 +135,7 @@ type ValueData = (
     | ModuleValueData
     | TemplateValueData
     | PlaceholderValueData
+    | SecretValueData
 )
 
 
@@ -181,6 +191,8 @@ class Value:
             return {"kind": "object", "value": value.to_referent().to_data_string()}
         if isinstance(value, Placeholder):
             return {"kind": "placeholder", "value": {"name": value.name}}
+        if isinstance(value, Secret):
+            return {"kind": "secret", "value": value.to_data()}
         if isinstance(value, Mutation):
             return {"kind": "mutation", "value": value.to_data()}
         if isinstance(value, Module):
@@ -205,6 +217,8 @@ class Value:
             return Object.with_referent(Referent.from_data_string(data["value"]))
         if data["kind"] == "placeholder":
             return Placeholder(data["value"]["name"])
+        if data["kind"] == "secret":
+            return Secret.from_data(data["value"])
         if data["kind"] == "mutation":
             return Mutation.from_data(data["value"])
         if data["kind"] == "module":
@@ -234,6 +248,7 @@ class Value:
                     Module,
                     Template,
                     Placeholder,
+                    Secret,
                 ),
             )
             or Value.is_array(value)

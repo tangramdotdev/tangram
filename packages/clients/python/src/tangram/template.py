@@ -9,15 +9,17 @@ from .builder import Builder
 from .placeholder import Placeholder
 from .referent import Referent
 from .resolve import TemplateString, Unresolved, is_template_string, resolve
+from .secret import Secret
 
 if TYPE_CHECKING:
     from .directory import Directory
     from .file import File
     from .object import Object
     from .placeholder import Data as PlaceholderData
+    from .secret import Data as SecretData
     from .symlink import Symlink
 
-type TemplateComponent = str | Directory | File | Symlink | Placeholder
+type TemplateComponent = str | Directory | File | Symlink | Placeholder | Secret
 type TemplateArg = None | TemplateComponent | Template | TemplateString
 type TemplateInput = Unresolved[TemplateArg]
 
@@ -37,7 +39,14 @@ class PlaceholderComponentData(TypedDict):
     value: PlaceholderData
 
 
-type ComponentData = StringData | ArtifactData | PlaceholderComponentData
+class SecretComponentData(TypedDict):
+    kind: Literal["secret"]
+    value: SecretData
+
+
+type ComponentData = (
+    StringData | ArtifactData | PlaceholderComponentData | SecretComponentData
+)
 
 
 class TemplateDataType(TypedDict):
@@ -76,6 +85,8 @@ class Template:
                 components.append({"kind": "string", "value": component})
             elif isinstance(component, Placeholder):
                 components.append({"kind": "placeholder", "value": component.to_data()})
+            elif isinstance(component, Secret):
+                components.append({"kind": "secret", "value": component.to_data()})
             elif isinstance(component, Object) and component.kind in (
                 "directory",
                 "file",
@@ -101,6 +112,8 @@ class Template:
                 components.append(component["value"])
             elif component["kind"] == "placeholder":
                 components.append(Placeholder(component["value"]["name"]))
+            elif component["kind"] == "secret":
+                components.append(Secret.from_data(component["value"]))
             elif component["kind"] == "artifact":
                 artifact = Object.with_referent(
                     Referent.from_data_string(component["value"])
@@ -114,7 +127,7 @@ class Template:
         return [
             component
             for component in self._components
-            if not isinstance(component, (str, Placeholder))
+            if not isinstance(component, (str, Placeholder, Secret))
         ]
 
     @classmethod
@@ -147,7 +160,7 @@ class Template:
             components_arg = arg.components if isinstance(arg, cls) else [arg]
             for component in components_arg:
                 if not isinstance(
-                    component, (str, Directory, File, Symlink, Placeholder)
+                    component, (str, Directory, File, Symlink, Placeholder, Secret)
                 ):
                     raise TypeError("invalid template component")
                 if isinstance(component, str) and not component:

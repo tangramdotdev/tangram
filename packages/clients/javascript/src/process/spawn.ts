@@ -533,7 +533,8 @@ export let prepareUnsandboxedCommand = async (
 	let tempPath = await tg.host.mkdtemp();
 	outputPath ??= tg.path.join(tempPath, "output");
 	let artifacts = await checkoutArtifacts(command, arg.command.options ?? {});
-	let env = await renderEnv(command.env, artifacts, outputPath);
+	let secrets = await readSecrets(command);
+	let env = await renderEnv(command.env, artifacts, secrets, outputPath);
 	env.TANGRAM_JAVASCRIPT_ENGINE =
 		typeof tg.process.env.TANGRAM_JAVASCRIPT_ENGINE === "string"
 			? tg.process.env.TANGRAM_JAVASCRIPT_ENGINE
@@ -551,7 +552,12 @@ export let prepareUnsandboxedCommand = async (
 			env.TANGRAM_JAVASCRIPT_DEBUG_MODE = arg.debug.mode;
 		}
 	}
-	let { args, executable } = renderCommand(command, artifacts, outputPath);
+	let { args, executable } = renderCommand(
+		command,
+		artifacts,
+		secrets,
+		outputPath,
+	);
 	return {
 		args,
 		cwd: command.cwd,
@@ -845,12 +851,55 @@ async function checkoutArtifacts(
 	return output;
 }
 
+/** Read the value of each secret that the command renders. */
+async function readSecrets(
+	command: tg.Command.Object,
+): Promise<Map<string, string>> {
+	let secrets = new Map<string, string>();
+	let values = [...command.args, ...Object.values(command.env)];
+	for (let value of values) {
+		if (value.kind !== "string") {
+			continue;
+		}
+		let components =
+			value.value instanceof tg.Template
+				? value.value.components
+				: [value.value];
+		for (let component of components) {
+			if (!(component instanceof tg.Secret)) {
+				continue;
+			}
+			let key = secretKey(component);
+			if (secrets.has(key)) {
+				continue;
+			}
+			secrets.set(key, await component.read());
+		}
+	}
+	return secrets;
+}
+
+function secretKey(secret: tg.Secret): string {
+	return `${secret.selector}\0${secret.checksum ?? ""}`;
+}
+
+function renderSecret(secret: tg.Secret, secrets: Map<string, string>): string {
+	let value = secrets.get(secretKey(secret));
+	if (value === undefined) {
+		throw new Error(
+			`failed to find the value of the secret ${secret.selector}`,
+		);
+	}
+	return value;
+}
+
 function renderCommand(
 	command: tg.Command.Object,
 	artifacts: Map<tg.Artifact.Id, string>,
+	secrets: Map<string, string>,
 	outputPath: string,
 ): { args: Array<string>; executable: string } {
-	let args = renderArgs(command.args, artifacts, outputPath);
+	let args = renderArgs(command.args, artifacts, secrets, outputPath);
 	return {
 		args,
 		executable: renderExecutable(command.executable, artifacts),
@@ -878,11 +927,12 @@ function renderExecutable(
 function renderArgs(
 	args: Array<tg.Command.Value>,
 	artifacts: Map<tg.Artifact.Id, string>,
+	secrets: Map<string, string>,
 	outputPath: string,
 ): Array<string> {
 	return args.map((arg) => {
 		if (arg.kind === "string") {
-			return renderValueString(arg.value, artifacts, outputPath);
+			return renderValueString(arg.value, artifacts, secrets, outputPath);
 		} else {
 			return tg.Value.stringify(arg.value);
 		}
@@ -892,6 +942,7 @@ function renderArgs(
 async function renderEnv(
 	env: { [key: string]: tg.Command.Value },
 	artifacts: Map<tg.Artifact.Id, string>,
+	secrets: Map<string, string>,
 	outputPath: string,
 ): Promise<{ [key: string]: string }> {
 	for (let key of Object.keys(env)) {
@@ -902,7 +953,12 @@ async function renderEnv(
 	let rendered: { [key: string]: string } = {};
 	for (let [key, value] of Object.entries(env)) {
 		if (value.kind === "string") {
-			rendered[key] = renderValueString(value.value, artifacts, outputPath);
+			rendered[key] = renderValueString(
+				value.value,
+				artifacts,
+				secrets,
+				outputPath,
+			);
 		} else {
 			rendered[key] = tg.Value.stringify(value.value);
 		}
@@ -942,6 +998,7 @@ async function renderEnv(
 function renderValueString(
 	value: tg.Value,
 	artifacts: Map<tg.Artifact.Id, string>,
+	secrets: Map<string, string>,
 	outputPath: string,
 ): string {
 	if (typeof value === "string") {
@@ -967,12 +1024,18 @@ function renderValueString(
 					}
 					return path;
 				}
+				if (component instanceof tg.Secret) {
+					return renderSecret(component, secrets);
+				}
 				if (component.name === "output") {
 					return outputPath;
 				}
 				throw new Error("invalid placeholder");
 			})
 			.join("");
+	}
+	if (value instanceof tg.Secret) {
+		return renderSecret(value, secrets);
 	}
 	if (value instanceof tg.Placeholder) {
 		if (value.name === "output") {
