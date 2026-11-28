@@ -260,7 +260,7 @@ def 'main macos' [
 		# Build the app.
 		let sign_flags = if $no_sign { ['--no-sign'] } else { [] }
 		let build_flags = if ($build_number | is-empty) { [] } else { ['--build-number' $build_number] }
-		^nu scripts/macos/release.nu --version $version ...$sign_flags ...$build_flags --helper $helper --provider $provider
+		^nu scripts/macos/release.nu --version $version ...$sign_flags ...$build_flags --tangram $helper --vfs-provider $provider
 
 		# Copy the files before replacing any of them.
 		let names = if $no_sign { ['Tangram.dmg'] } else { ['Tangram.dmg' 'appcast.xml'] }

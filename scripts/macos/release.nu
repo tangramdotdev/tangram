@@ -8,11 +8,11 @@ def step [message: string] {
 
 def main [
 	--build-number: string
-	--helper: path # A prebuilt universal tangram executable to embed instead of building one with Cargo.
+	--tangram: path # A prebuilt universal tangram executable to embed instead of building one with Cargo.
 	--install
 	--no-sign
 	--notary-profile: string
-	--provider: path # A prebuilt universal libtangram_vfs_provider.a to link instead of building one with Cargo.
+	--vfs-provider: path # A prebuilt universal libtangram_vfs_provider.a to link instead of building one with Cargo.
 	--version: string
 ] {
 	# Keep the Sparkle key's passphrase from every step but the signing of the Sparkle update.
@@ -32,13 +32,13 @@ def main [
 	let appcast_path = ($build_path | path join "appcast.xml")
 	let project = ($path | path join "Tangram.xcodeproj")
 	let result_bundle_path = ($build_path | path join "TangramArchive.xcresult")
-	let prebuilt = $helper != null or $provider != null
-	if $prebuilt and ($helper == null or $provider == null) {
-		error make {msg: '--helper and --provider must be passed together'}
+	let prebuilt = $tangram != null or $vfs_provider != null
+	if $prebuilt and ($tangram == null or $vfs_provider == null) {
+		error make {msg: '--tangram and --vfs-provider must be passed together'}
 	}
 	let library_path = ($build_path | path join "Libraries")
-	let source_path = if $prebuilt { $helper | path expand } else { $library_path | path join tangram }
-	let provider_path = if $prebuilt { $provider | path expand } else { null }
+	let source_path = if $prebuilt { $tangram | path expand } else { $library_path | path join tangram }
+	let provider_path = if $prebuilt { $vfs_provider | path expand } else { null }
 	let architectures = [arm64 x86_64]
 	let export_options_path = ($path | path join "ExportOptions.plist")
 	let profile = if ($notary_profile | is-empty) {

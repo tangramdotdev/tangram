@@ -4,8 +4,8 @@ use ./identifiers.nu
 
 def main [
 	--cargo-target-dir: path
-	--helper: path # A prebuilt tangram executable for this Mac's architecture to embed instead of building one with Cargo.
-	--provider: path # A prebuilt libtangram_vfs_provider.a for this Mac's architecture to link instead of building one with Cargo.
+	--tangram: path # A prebuilt tangram executable for this Mac's architecture to embed instead of building one with Cargo.
+	--vfs-provider: path # A prebuilt libtangram_vfs_provider.a for this Mac's architecture to link instead of building one with Cargo.
 	--release
 ] {
 	let configuration = if $release { "Release" } else { "Debug" }
@@ -17,16 +17,16 @@ def main [
 	let path = ($root | path join "packages/macos")
 	let app_path = ($path | path join "build" $configuration $"($app_name).app")
 	let derived_data_path = ($path | path join "build/DerivedData")
-	let prebuilt = $helper != null or $provider != null
-	if $prebuilt and ($helper == null or $provider == null) {
-		error make {msg: '--helper and --provider must be passed together'}
+	let prebuilt = $tangram != null or $vfs_provider != null
+	if $prebuilt and ($tangram == null or $vfs_provider == null) {
+		error make {msg: '--tangram and --vfs-provider must be passed together'}
 	}
 	let library_search_path = if $prebuilt { $path | path join "build/Libraries" } else { $cargo_target_dir | path join $profile }
 	let project = ($path | path join "Tangram.xcodeproj")
 	let project_spec = ($path | path join "project.yml")
 	let result_bundle_path = ($path | path join "build/Tangram.xcresult")
-	let source_path = if $prebuilt { $helper | path expand } else { $cargo_target_dir | path join $profile "tangram" }
-	let provider_path = if $prebuilt { $provider | path expand } else { null }
+	let source_path = if $prebuilt { $tangram | path expand } else { $cargo_target_dir | path join $profile "tangram" }
+	let provider_path = if $prebuilt { $vfs_provider | path expand } else { null }
 	let doctor = ($root | path join "scripts/macos/doctor.nu")
 
 	cd $root
