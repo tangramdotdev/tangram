@@ -13,9 +13,6 @@ import * as createrepoC from "createrepo_c" with {
 import * as dpkg from "dpkg" with {
 	source: "../../../packages/packages/dpkg.tg.ts",
 };
-import * as fileTools from "file" with {
-	source: "../../../packages/packages/file.tg.ts",
-};
 import * as jq from "jq" with {
 	source: "../../../packages/packages/jq.tg.ts",
 };
@@ -186,7 +183,7 @@ export const rpm = async (arg: Arg) => {
 	const version = rpmVersion(arg.version);
 	const archive = await tarball(arg);
 
-	// Build the package from the prebuilt files, with the build time, the file times, and the build host fixed. Name the magic database by a path that ends in `.mgc`, which libmagic requires to read it as a compiled database, so that rpmbuild classifies the files and generates their dependencies.
+	// Build the package from the prebuilt files, with the build time, the file times, and the build host fixed.
 	const name = `tangram-${version}-1.${architecture}.rpm`;
 	const file = await std.build`
 		set -eu
@@ -210,7 +207,6 @@ export const rpm = async (arg: Arg) => {
 		cp "$top/RPMS/${architecture}/${name}" ${tg.output}
 	`
 		.env(rpmTools.build(), {
-			MAGIC: tg`${fileTools.build()}/share/misc/magic.mgc`,
 			SOURCE_DATE_EPOCH: `${arg.sourceDateEpoch}`,
 		})
 		.named("rpmbuild")
