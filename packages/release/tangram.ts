@@ -44,7 +44,7 @@ Each staged target includes its source revision and file checksums in release/ta
 The test stage runs on an x86_64 Linux machine, which tests its x86_64 Linux targets: for each artifact, a sandboxed Tangram build installs it the way a user would, from the tarball, the apt, rpm, or apk repository, or the container image, starts the server the way the artifact intends, and builds through it. A run whose test stage would include a target that this machine cannot test, such as a macOS or aarch64 target, or that publishes without the test stage, requires --untested, which leaves such targets untested; this is checked before any work starts. Run \`tg run ./packages/release#test -- [--target <target>]\` to test the packaged targets alone.
 Use --retry to retry failed builds.
 The package stage builds a container image for each GNU Linux target with Tangram and std.image, which requires Linux, and saves it under release/image/.
-Packaging a macOS target requires a Mac and a numeric --version, and includes Tangram.dmg. Signed macOS packaging also requires a positive --build-number, and includes the Sparkle appcast.
+Packaging a macOS target requires both macOS targets, aarch64-darwin and x86_64-darwin, a Mac, and a numeric --version, and includes Tangram.dmg, a universal app that combines both targets' helpers and provider libraries. Signed macOS packaging also requires a positive --build-number, and includes the Sparkle appcast.
 The package stage signs and notarizes the macOS binaries when TANGRAM_APPLE_P12, TANGRAM_APPLE_P12_PASSWORD_FILE, and TANGRAM_APPLE_API_KEY are set. It signs the rpm and apk packages, generates the repository metadata over them in a sandboxed Tangram build, and then signs the metadata, using keys that it downloads with the authenticated cf CLI. Each signing key has its own passphrase: the apt, rpm, and apk keys, and the Sparkle key. Before any work starts, the run gets the passphrase of each key that it uses, from the macOS keychain item with the service tangram-release-signing and the key's name as its account, such as security add-generic-password -s tangram-release-signing -a rpm -w, or else by asking for it once.
 Downloaded keys are stored temporarily under keys/. Use --no-sign for local unsigned packages and repository metadata.
 Existing assets can be replaced, including for version 0.0.0.`;
@@ -130,6 +130,14 @@ const release = async (...args: Array<string>) => {
 	const darwin = selected.filter((target) => target.endsWith("-darwin"));
 	const gnu = selected.filter((target) => target.endsWith("-linux-gnu"));
 	if (package_ && darwin.length > 0) {
+		const missing = targets.filter(
+			(target) => target.endsWith("-darwin") && !darwin.includes(target),
+		);
+		if (missing.length > 0) {
+			throw new Error(
+				`packaging the universal macOS app requires both aarch64-darwin and x86_64-darwin, so compile and select ${missing.join(" and ")} too`,
+			);
+		}
 		if (os !== "darwin") {
 			throw new Error("packaging the macOS app requires macOS");
 		}
