@@ -2,14 +2,11 @@ use {
 	crate::Sandbox,
 	indoc::indoc,
 	std::{
-		ffi::{CStr, CString, OsStr},
+		ffi::CStr,
 		fmt::Write as _,
 		io::Write as _,
 		mem::MaybeUninit,
-		os::{
-			fd::AsRawFd as _,
-			unix::{ffi::OsStrExt as _, net::UnixStream},
-		},
+		os::{fd::AsRawFd as _, unix::net::UnixStream},
 		path::{Path, PathBuf},
 	},
 	tangram_client::prelude::*,
@@ -17,6 +14,8 @@ use {
 };
 
 const DEFAULT_USER_BUFFER_SIZE: usize = 16 * 1024;
+const SYNTHESIZED_USER_HOME: &str = "/home/user";
+const SYNTHESIZED_USER_NAME: &str = "user";
 
 #[derive(Debug, Eq, PartialEq)]
 struct User {
@@ -27,8 +26,6 @@ struct User {
 }
 
 enum UserQuery {
-	Name(CString),
-
 	#[cfg(test)]
 	Record(User),
 
@@ -768,7 +765,7 @@ fn workload_user(ids: &crate::Ids) -> tg::Result<User> {
 	// SAFETY: This function has no preconditions.
 	let root = unsafe { libc::geteuid() } == 0;
 	match ids {
-		crate::Ids::Mapped(_) if !root => resolve_user(None),
+		crate::Ids::Mapped(_) if !root => runner_user(),
 		crate::Ids::Mapped(_) | crate::Ids::Rootless(_) | crate::Ids::Single => {
 			let user = User {
 				gid: 0,
@@ -781,27 +778,39 @@ fn workload_user(ids: &crate::Ids) -> tg::Result<User> {
 	}
 }
 
-/// Get the name of the user that runs the runner.
-pub(crate) fn user_name() -> tg::Result<String> {
-	let user = resolve_user(None)?;
-	Ok(user.name)
+/// Get the user that runs the runner.
+fn runner_user() -> tg::Result<User> {
+	// SAFETY: These functions have no preconditions.
+	let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+	user_with_ids(uid, gid)
 }
 
-fn resolve_user(name: Option<&str>) -> tg::Result<User> {
-	let query = if let Some(name) = name {
-		let name = CString::new(OsStr::new(name).as_bytes())
-			.map_err(|error| tg::error!(!error, "failed to encode the user name"))?;
-		UserQuery::Name(name)
-	} else {
-		// SAFETY: This function has no preconditions.
-		let uid = unsafe { libc::getuid() };
-		UserQuery::Uid(uid)
-	};
-
-	resolve_user_with_checkpoint(&query, || {})
+/// Get the user with the IDs from the user database, or a user with a synthesized name and home directory if the database has no record of the user, such as on a host without `/etc/passwd`.
+fn user_with_ids(uid: libc::uid_t, gid: libc::gid_t) -> tg::Result<User> {
+	let query = UserQuery::Uid(uid);
+	let user = try_resolve_user_with_checkpoint(&query, || {})?.unwrap_or_else(|| User {
+		gid,
+		home: SYNTHESIZED_USER_HOME.into(),
+		name: SYNTHESIZED_USER_NAME.to_owned(),
+		uid,
+	});
+	Ok(user)
 }
 
-fn resolve_user_with_checkpoint(query: &UserQuery, checkpoint: impl FnOnce()) -> tg::Result<User> {
+/// Get the name of the user that runs the runner, if the user database has a record of the user.
+pub(crate) fn try_user_name() -> tg::Result<Option<String>> {
+	// SAFETY: This function has no preconditions.
+	let uid = unsafe { libc::getuid() };
+	let query = UserQuery::Uid(uid);
+	let user = try_resolve_user_with_checkpoint(&query, || {})?;
+	let name = user.map(|user| user.name);
+	Ok(name)
+}
+
+fn try_resolve_user_with_checkpoint(
+	query: &UserQuery,
+	checkpoint: impl FnOnce(),
+) -> tg::Result<Option<User>> {
 	// Determine the initial buffer size.
 	// SAFETY: This function has no preconditions.
 	let configured_buffer_size = unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) };
@@ -819,14 +828,6 @@ fn resolve_user_with_checkpoint(query: &UserQuery, checkpoint: impl FnOnce()) ->
 		// SAFETY: The name pointer, output pointers, and buffer are valid for the call.
 		let status = unsafe {
 			match query {
-				UserQuery::Name(name) => libc::getpwnam_r(
-					name.as_ptr(),
-					passwd.as_mut_ptr(),
-					buffer.as_mut_ptr().cast(),
-					buffer.len(),
-					&raw mut result,
-				),
-
 				#[cfg(test)]
 				UserQuery::Record(user) => tests::resolve_record(user, &mut passwd, &mut buffer, &mut result),
 
@@ -845,12 +846,18 @@ fn resolve_user_with_checkpoint(query: &UserQuery, checkpoint: impl FnOnce()) ->
 				.ok_or_else(|| tg::error!("the user record is too large"))?;
 			continue;
 		}
+
+		// Treat the statuses that the lookup may report for a missing record or a missing database, such as a host without `/etc/passwd`, as no record.
+		if matches!(
+			status,
+			0 | libc::ENOENT | libc::ESRCH | libc::EBADF | libc::EPERM
+		) && result.is_null()
+		{
+			return Ok(None);
+		}
 		if status != 0 {
 			let error = std::io::Error::from_raw_os_error(status);
 			return Err(tg::error!(!error, "failed to resolve the user"));
-		}
-		if result.is_null() {
-			return Err(tg::error!("failed to resolve the user"));
 		}
 
 		// Copy the record while its buffer is live.
@@ -873,13 +880,16 @@ fn resolve_user_with_checkpoint(query: &UserQuery, checkpoint: impl FnOnce()) ->
 			uid: passwd.pw_uid,
 		};
 
-		return Ok(user);
+		return Ok(Some(user));
 	}
 }
 
 #[cfg(test)]
 mod tests {
-	use {super::*, std::sync::Arc};
+	use {
+		super::*,
+		std::{ffi::CString, os::unix::ffi::OsStrExt as _, sync::Arc},
+	};
 
 	#[test]
 	fn concurrent_user_resolution_owns_the_passwd_record() {
@@ -908,21 +918,48 @@ mod tests {
 		let task = {
 			let checkpoint = checkpoint.clone();
 			std::thread::spawn(move || {
-				resolve_user_with_checkpoint(&root, || {
+				try_resolve_user_with_checkpoint(&root, || {
 					checkpoint.wait();
 					checkpoint.wait();
 				})
 				.unwrap()
+				.unwrap()
 			})
 		};
 		checkpoint.wait();
-		resolve_user_with_checkpoint(&bin, || {}).unwrap();
+		try_resolve_user_with_checkpoint(&bin, || {}).unwrap();
 		checkpoint.wait();
 
 		// Verify the first result retains its own record.
 		let user = task.join().unwrap();
 
 		assert_eq!(user, expected);
+	}
+
+	#[test]
+	fn synthesize_a_user_without_a_passwd_record() {
+		// Resolve a user that the user database has no record of.
+		let uid = 4_000_000_001;
+		let gid = 4_000_000_002;
+		let query = UserQuery::Uid(uid);
+		let record = try_resolve_user_with_checkpoint(&query, || {}).unwrap();
+		assert_eq!(record, None);
+		let user = user_with_ids(uid, gid).unwrap();
+		let expected = User {
+			gid,
+			home: PathBuf::from("/home/user"),
+			name: "user".to_owned(),
+			uid,
+		};
+		assert_eq!(user, expected);
+
+		// Verify that the sandbox's passwd file contains the synthesized user.
+		let passwd = render_passwd(&user);
+		assert!(
+			passwd
+				.lines()
+				.any(|line| line == "user:!:4000000001:4000000002:user:/home/user:/bin/false")
+		);
 	}
 
 	pub(super) fn resolve_record(
