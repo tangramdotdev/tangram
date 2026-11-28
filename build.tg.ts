@@ -41,6 +41,7 @@ import * as std from "std" with { source: "../packages/packages/std" };
 import { $ } from "std" with { source: "../packages/packages/std" };
 
 import source from "." with { type: "directory" };
+import { glibcVersion } from "./packages/release/glibc.tg.ts";
 
 export type Arg = cargo.Arg & {
 	/** Enable every feature of the CLI, like `cargo build --all-features`. */
@@ -344,7 +345,7 @@ export const release = async (arg: {
 	const standalone = image
 		? ({ glibcVersion: "2.39", libraries: ["libfdb_c.so"] } as const)
 		: platform === "linux-gnu"
-			? ({ glibcVersion: "2.35" } as const)
+			? ({ glibcVersion } as const)
 			: true;
 
 	// Give the image's executable the path of the image's libraries. Link the C runtime of a musl target dynamically, or statically for the static target, because Rust links it statically by default. Link the static target as a position-dependent executable, because the SDK's static musl C library is not position-independent, so it cannot be linked into a static position-independent executable. Link it with the default linker, because mold gives a static executable a program interpreter, which makes it crash at start.

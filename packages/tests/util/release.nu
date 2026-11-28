@@ -3,7 +3,7 @@ use ./test.nu *
 const repository = path self '../../../'
 const services = path self release_services.py
 
-# Create a small release workspace with the repository's release orchestration and publishing, whose compile command makes an executable that prints the commit in the target directory, and whose packaging builds, smoke tests, image, and signing stand in for the real ones with files that name their inputs.
+# Create a small release workspace with the repository's release orchestration and publishing, tagged v1.0.0, whose compile command makes an executable that prints the commit in the target directory, and whose packaging builds, smoke tests, image, and signing stand in for the real ones with files that name their inputs.
 export def fixture [] {
 	let path = artifact {
 		'.gitignore': "/release\n/target\n__pycache__\n"
@@ -86,6 +86,7 @@ export def fixture [] {
 				'publish.py': (open --raw ($repository | path join packages/release/publish.py))
 				'release.nu': (open --raw ($repository | path join packages/release/release.nu))
 				'sign.py': '
+					import os
 					import sys
 					from pathlib import Path
 
@@ -107,6 +108,10 @@ export def fixture [] {
 						release = Path("release")
 						gnu = [arch for arch in ("aarch64", "x86_64") if f"{arch}-linux-gnu" in targets]
 						musl = [arch for arch in ("aarch64", "x86_64") if f"{arch}-linux-musl" in targets]
+						keys = (["rpm"] if action == "packages" else ["apt", "rpm"]) if gnu else []
+						for key in keys + (["apk"] if musl else []):
+							if os.environ.get(f"TANGRAM_SIGNING_PASSPHRASE_{key.upper()}") != f"{key} passphrase":
+								raise RuntimeError(f"expected the passphrase of the {key} signing key")
 						if action == "packages":
 							for arch in gnu:
 								sign(release / "rpm" / f"tangram-{version}-1.{arch}.rpm")
@@ -126,7 +131,10 @@ export def fixture [] {
 
 
 					if __name__ == "__main__":
-						main(sys.argv[1], sys.argv[2], sys.argv[3:])
+						if sys.argv[1:2] == ["passphrase"]:
+							print(f"{sys.argv[2]} passphrase")
+						else:
+							main(sys.argv[1], sys.argv[2], sys.argv[3:])
 				'
 				'sparkle.py': (open --raw ($repository | path join packages/release/sparkle.py))
 				'stage.nu': (open --raw ($repository | path join packages/release/stage.nu))
@@ -151,6 +159,7 @@ export def fixture [] {
 	^git -C $path init -q
 	^git -C $path add .
 	^git -C $path -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -qm fixture
+	^git -C $path tag v1.0.0
 	$path
 }
 

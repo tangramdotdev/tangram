@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -80,14 +81,33 @@ def docker(state, args):
     save(path, registry)
 
 
+def git_object(name):
+    # Describe an object of the repository in the working directory, which has the tags of GitHub.
+    response = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", name], capture_output=True, text=True
+    )
+    if response.returncode:
+        fail("Not Found (HTTP 404)")
+    sha = response.stdout.strip()
+    kind = subprocess.check_output(["git", "cat-file", "-t", sha], text=True).strip()
+    return {"sha": sha, "type": kind}
+
+
 def gh(state, args):
-    # Act on the GitHub releases, every tag of which exists.
+    # Act on the GitHub releases and on the tags of the repository in the working directory.
     path = state / "github.json"
     releases = load(path, {})
     if args[0] == "api":
         endpoint = args[1]
         if "/git/ref/tags/" in endpoint:
-            print("{}")
+            tag = endpoint.split("/git/ref/tags/", 1)[1]
+            print(json.dumps({"object": git_object(f"refs/tags/{tag}")}))
+            return
+        if "/git/tags/" in endpoint:
+            sha = endpoint.split("/git/tags/", 1)[1]
+            content = subprocess.check_output(["git", "cat-file", "tag", sha], text=True)
+            target = content.splitlines()[0].removeprefix("object ")
+            print(json.dumps({"object": git_object(target)}))
             return
         if endpoint.startswith("repos/tangramdotdev/tangram/releases/"):
             identifier = int(endpoint.split("/")[4])

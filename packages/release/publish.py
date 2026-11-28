@@ -353,7 +353,8 @@ def gh_release(tag):
     )
 
 
-def check_tag(tag):
+def check_tag(tag, commit):
+    # Find the tag, and peel an annotated tag to its commit.
     response = subprocess.run(
         ["gh", "api", f"repos/{GITHUB_REPO}/git/ref/tags/{tag}"],
         capture_output=True,
@@ -364,6 +365,21 @@ def check_tag(tag):
             f"publishing requires the GitHub tag {tag}, which could not be found: "
             f"{response.stderr.strip() or 'gh api failed'}; push the tag, or pass "
             "--stage compile --stage package for a local build"
+        )
+    target = json.loads(response.stdout)["object"]
+    if target["type"] == "tag":
+        output = subprocess.check_output(
+            ["gh", "api", f"repos/{GITHUB_REPO}/git/tags/{target['sha']}"]
+        )
+        target = json.loads(output)["object"]
+    if target["type"] != "commit":
+        raise ValueError(f"the GitHub tag {tag} does not point at a commit")
+
+    # Check that the tag points at the commit that the release is compiled from.
+    if target["sha"] != commit:
+        raise ValueError(
+            f"the GitHub tag {tag} points at commit {target['sha']}, "
+            f"so this run from {commit} cannot publish it"
         )
 
 
@@ -715,8 +731,9 @@ def main(action, version, targets):
         raise ValueError("expected a numeric release version")
     manifest_path = RELEASE / "manifest.json"
     if action == "check":
-        check_tag(f"v{version}")
-        published_record(version, source_commit())
+        commit = source_commit()
+        published_record(version, commit)
+        check_tag(f"v{version}", commit)
         return
     if action == "fetch":
         fetch(version, targets)
@@ -740,8 +757,11 @@ def main(action, version, targets):
     if manifest != prepared:
         raise ValueError("release files or version changed after signed packaging")
 
-    # Merge the targets of other runs, whose GNU Linux packages the metadata covers.
+    # Check the record and the tag against the commit of the staged targets.
     record = published_record(version, manifest["commit"])
+    check_tag(f"v{version}", manifest["commit"])
+
+    # Merge the targets of other runs, whose GNU Linux packages the metadata covers.
     others = other_targets(record, packaged_targets)
     covered = gnu_targets(manifest["published"])
     if gnu_targets(manifest["records"]) and gnu_targets(others) != covered:

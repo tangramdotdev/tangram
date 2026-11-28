@@ -160,7 +160,7 @@ def package(tool, dmg, output, build):
         raise ValueError("invalid Sparkle public key")
     with signing_directory() as directory:
         encrypted = download_key(directory, KEY_OBJECT)
-        seed = gpg(directory, passphrase("Sparkle"), "--decrypt", str(encrypted))
+        seed = gpg(directory, passphrase("sparkle"), "--decrypt", str(encrypted))
         _, public = key_pair(seed)
         if public != expected:
             raise ValueError("the R2 Sparkle key does not match the app's public key")

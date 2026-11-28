@@ -35,6 +35,7 @@ import apkFiles from "./apk" with { type: "directory" };
 import archFiles from "./arch" with { type: "directory" };
 import config from "./config.json" with { type: "file" };
 import debFiles from "./deb" with { type: "directory" };
+import { glibcVersion } from "./glibc.tg.ts";
 import apkKey from "./keys/tangram-apk.rsa.pub" with { type: "file" };
 import openrc from "./openrc/tangram" with { type: "file" };
 import logrotate from "./openrc/tangram.logrotate" with { type: "file" };
@@ -146,7 +147,7 @@ export const deb = async (arg: Arg) => {
 Version: ${arg.version}
 Architecture: ${architecture}
 Maintainer: Tangram <support@tangram.dev>
-Depends: adduser, ca-certificates, fuse3, init-system-helpers, iptables, libcap-ng0, libc6, libgcc-s1, nftables, passt, squashfs-tools, systemd
+Depends: adduser, ca-certificates, fuse3, init-system-helpers, iptables, libcap-ng0, libc6 (>= ${glibcVersion}), libgcc-s1, nftables, passt, squashfs-tools, systemd
 Homepage: https://tangram.dev
 Description: Tangram build system and package manager
  Includes the Tangram CLI and a systemd-managed server.
