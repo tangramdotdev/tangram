@@ -10,7 +10,7 @@ let tagged = ^git rev-parse HEAD | str trim
 "\nedit\n" | save --append source.txt
 ^git -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -qam edit
 let commit = ^git rev-parse HEAD | str trim
-let output = tg run .#release -- --version 1.0.0 | complete
+let output = tg run .#release -- --version 1.0.0 --untested | complete
 failure $output
 assert ($output.stderr | str contains $'the GitHub tag v1.0.0 points at commit ($tagged), so this run from ($commit) cannot publish it')
 assert not ('release' | path exists)
