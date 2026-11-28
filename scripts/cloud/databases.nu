@@ -1,6 +1,6 @@
 # Run the local cloud databases in the foreground with temporary state.
 def main [
-	--foundationdb-version: string = '7.3.68' # The FoundationDB server version on macOS, which must match the FoundationDB client that Tangram links.
+	--foundationdb-version: string = '7.3.77' # The FoundationDB server version on macOS, which must match the FoundationDB client that Tangram links.
 ] {
 	# Check the required programs.
 	let programs = if $nu.os-info.name == 'linux' {

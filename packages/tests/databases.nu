@@ -7,7 +7,7 @@ use util/test.nu [foundationdb_cluster_description]
 const repository_path = path self '../../'
 const database_pool_directory_name = 'tangram_test_database_pool'
 const foundationdb_container_name = 'tangram_test_foundationdb'
-const foundationdb_image = 'foundationdb/foundationdb:7.3.68'
+const foundationdb_image = 'foundationdb/foundationdb:7.3.77'
 const scylla_container_name = 'tangram_test_scylla'
 const scylla_image = 'scylladb/scylla:2026.3.0'
 
