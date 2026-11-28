@@ -166,6 +166,9 @@ enum Command {
 	#[command(alias = "sbx")]
 	Sandbox(tangram_cli_sandbox::Args),
 
+	#[command(alias = "secrets")]
+	Secret(tangram_cli_secret::Args),
+
 	#[command(name = "self")]
 	Self_(tangram_cli_tangram::Args),
 
@@ -668,6 +671,8 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 		Command::Runner(args) => tangram_cli_runner::run(cli, args).boxed_local().await,
 
 		Command::Sandbox(args) => tangram_cli_sandbox::run(cli, args).boxed_local().await,
+
+		Command::Secret(args) => tangram_cli_secret::run(cli, args).boxed_local().await,
 
 		Command::Self_(args) => tangram_cli_tangram::run(args).boxed_local().await,
 

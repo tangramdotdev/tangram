@@ -495,6 +495,7 @@ fn tangram(parser: &mut Parser) -> Result<tg::interface::Type, Error> {
 		"Mutation" => tg::interface::Type::Mutation,
 		"Object" => tg::interface::Type::Object,
 		"Placeholder" => tg::interface::Type::Placeholder,
+		"Secret" => tg::interface::Type::Secret,
 		"Symlink" => tg::interface::Type::Symlink,
 		"Template" => tg::interface::Type::Template,
 		"Value" => tg::interface::Type::Value,

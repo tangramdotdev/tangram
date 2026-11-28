@@ -20,6 +20,7 @@ pub enum Key {
 	Runner(crate::runner::Key),
 	Sandbox(crate::sandbox::Key),
 	Scheduler(crate::scheduler::Key),
+	Secret(crate::secret::Key),
 	Sync(crate::sync::Key),
 	Tag(crate::tag::Key),
 	Update(crate::update::Key),
@@ -106,6 +107,7 @@ pub enum Kind {
 	SandboxBootProcess = 97,
 	SchedulerProcessDeletedAt = 98,
 	UnfinishedProcess = 99,
+	Secret = 100,
 }
 
 impl fdbt::TuplePack for Key {
@@ -565,6 +567,12 @@ impl fdbt::TuplePack for Key {
 			Key::Group(crate::group::Key::Group(group)) => (
 				Kind::Group.to_i32().unwrap(),
 				tg::Id::from(group.clone()).to_bytes().as_ref(),
+			)
+				.pack(w, tuple_depth),
+
+			Key::Secret(crate::secret::Key::Secret(secret)) => (
+				Kind::Secret.to_i32().unwrap(),
+				tg::Id::from(secret.clone()).to_bytes().as_ref(),
 			)
 				.pack(w, tuple_depth),
 
@@ -1608,6 +1616,16 @@ impl fdbt::TupleUnpack<'_> for Key {
 				let id = tg::group::Id::try_from(id)
 					.map_err(|_| fdbt::PackError::Message("invalid group id".into()))?;
 				Ok((input, Key::Group(crate::group::Key::Group(id))))
+			},
+
+			Kind::Secret => {
+				let (input, id_bytes): (_, Vec<u8>) =
+					fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let id = tg::Id::from_slice(&id_bytes)
+					.map_err(|_| fdbt::PackError::Message("invalid secret id".into()))?;
+				let id = tg::secret::Id::try_from(id)
+					.map_err(|_| fdbt::PackError::Message("invalid secret id".into()))?;
+				Ok((input, Key::Secret(crate::secret::Key::Secret(id))))
 			},
 
 			Kind::Organization => {

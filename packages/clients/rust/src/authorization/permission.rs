@@ -5,6 +5,7 @@ pub mod object;
 pub mod organization;
 pub mod process;
 pub mod sandbox;
+pub mod secret;
 pub mod sync;
 pub mod tag;
 pub mod user;
@@ -41,6 +42,9 @@ pub enum Permission {
 
 	#[display("sandbox_{_0}")]
 	Sandbox(sandbox::Permission),
+
+	#[display("secret_{_0}")]
+	Secret(secret::Permission),
 
 	#[display("sync_{_0}")]
 	Sync(sync::Permission),
@@ -80,6 +84,9 @@ pub enum Set {
 
 	#[tangram_serialize(id = 4)]
 	Sandbox(sandbox::Set),
+
+	#[tangram_serialize(id = 8)]
+	Secret(secret::Set),
 
 	#[tangram_serialize(id = 7)]
 	Sync(sync::Set),
@@ -124,6 +131,12 @@ impl Permission {
 					.map_err(|_| tg::error!("invalid authorization permission"))?;
 				Ok(Self::Sandbox(permission))
 			},
+			tg::authorization::ResourceKind::Secret => {
+				let permission = s
+					.parse()
+					.map_err(|_| tg::error!("invalid authorization permission"))?;
+				Ok(Self::Secret(permission))
+			},
 			tg::authorization::ResourceKind::Sync => {
 				let permission = s
 					.parse()
@@ -153,6 +166,7 @@ impl Permission {
 			Self::Organization(_) => tg::authorization::ResourceKind::Organization,
 			Self::Process(_) => tg::authorization::ResourceKind::Process,
 			Self::Sandbox(_) => tg::authorization::ResourceKind::Sandbox,
+			Self::Secret(_) => tg::authorization::ResourceKind::Secret,
 			Self::Sync(_) => tg::authorization::ResourceKind::Sync,
 			Self::Tag(_) => tg::authorization::ResourceKind::Tag,
 			Self::User(_) => tg::authorization::ResourceKind::User,
@@ -193,6 +207,11 @@ impl Permission {
 			Self::Sandbox(permission) => match permission {
 				sandbox::Permission::Node => 0,
 				sandbox::Permission::Parent => 1,
+			},
+			Self::Secret(permission) => match permission {
+				secret::Permission::Admin => 0,
+				secret::Permission::Read => 1,
+				secret::Permission::Write => 2,
 			},
 			Self::Sync(permission) => match permission {
 				sync::Permission::Read => 0,
@@ -276,6 +295,15 @@ impl Permission {
 			(tg::authorization::ResourceKind::Sandbox, 1) => {
 				Some(Self::Sandbox(sandbox::Permission::Parent))
 			},
+			(tg::authorization::ResourceKind::Secret, 0) => {
+				Some(Self::Secret(secret::Permission::Admin))
+			},
+			(tg::authorization::ResourceKind::Secret, 1) => {
+				Some(Self::Secret(secret::Permission::Read))
+			},
+			(tg::authorization::ResourceKind::Secret, 2) => {
+				Some(Self::Secret(secret::Permission::Write))
+			},
 			(tg::authorization::ResourceKind::Sync, 0) => Some(Self::Sync(sync::Permission::Read)),
 			(tg::authorization::ResourceKind::Tag, 0) => Some(Self::Tag(tag::Permission::Admin)),
 			(tg::authorization::ResourceKind::Tag, 1) => Some(Self::Tag(tag::Permission::Read)),
@@ -295,6 +323,7 @@ impl Permission {
 			(Self::Organization(granted), Self::Organization(needed)) => granted.implies(needed),
 			(Self::Process(granted), Self::Process(needed)) => granted.implies(needed),
 			(Self::Sandbox(granted), Self::Sandbox(needed)) => granted.implies(needed),
+			(Self::Secret(granted), Self::Secret(needed)) => granted.implies(needed),
 			(Self::Sync(granted), Self::Sync(needed)) => granted.implies(needed),
 			(Self::Tag(granted), Self::Tag(needed)) => granted.implies(needed),
 			(Self::User(granted), Self::User(needed)) => granted.implies(needed),
@@ -321,6 +350,7 @@ impl Permission {
 				| process::Permission::SubtreeOutputObjects,
 			)
 			| Self::Sandbox(sandbox::Permission::Node)
+			| Self::Secret(secret::Permission::Read)
 			| Self::Sync(sync::Permission::Read)
 			| Self::Tag(tag::Permission::Read)
 			| Self::User(user::Permission::Read) => true,
@@ -330,6 +360,7 @@ impl Permission {
 			)
 			| Self::Process(process::Permission::Parent)
 			| Self::Sandbox(sandbox::Permission::Parent)
+			| Self::Secret(secret::Permission::Admin | secret::Permission::Write)
 			| Self::Tag(tag::Permission::Admin | tag::Permission::Write)
 			| Self::User(user::Permission::Admin | user::Permission::Write) => false,
 		}
@@ -382,6 +413,9 @@ impl Set {
 			Permission::Sandbox(permission) => {
 				Self::Sandbox(sandbox::Set::from_permission(permission))
 			},
+			Permission::Secret(permission) => {
+				Self::Secret(secret::Set::from_permission(permission))
+			},
 			Permission::Sync(permission) => Self::Sync(sync::Set::from_permission(permission)),
 			Permission::Tag(permission) => Self::Tag(tag::Set::from_permission(permission)),
 			Permission::User(permission) => Self::User(user::Set::from_permission(permission)),
@@ -397,6 +431,7 @@ impl Set {
 			(Self::Organization(this), Self::Organization(other)) => this.contains(other),
 			(Self::Process(this), Self::Process(other)) => this.contains(other),
 			(Self::Sandbox(this), Self::Sandbox(other)) => this.contains(other),
+			(Self::Secret(this), Self::Secret(other)) => this.contains(other),
 			(Self::Sync(this), Self::Sync(other)) => this.contains(other),
 			(Self::Tag(this), Self::Tag(other)) => this.contains(other),
 			(Self::User(this), Self::User(other)) => this.contains(other),
@@ -412,6 +447,7 @@ impl Set {
 			Self::Organization(_) => tg::authorization::ResourceKind::Organization,
 			Self::Process(_) => tg::authorization::ResourceKind::Process,
 			Self::Sandbox(_) => tg::authorization::ResourceKind::Sandbox,
+			Self::Secret(_) => tg::authorization::ResourceKind::Secret,
 			Self::Sync(_) => tg::authorization::ResourceKind::Sync,
 			Self::Tag(_) => tg::authorization::ResourceKind::Tag,
 			Self::User(_) => tg::authorization::ResourceKind::User,
@@ -433,6 +469,7 @@ impl Set {
 			},
 			tg::authorization::ResourceKind::Process => Self::Process(process::Set::empty()),
 			tg::authorization::ResourceKind::Sandbox => Self::Sandbox(sandbox::Set::empty()),
+			tg::authorization::ResourceKind::Secret => Self::Secret(secret::Set::empty()),
 			tg::authorization::ResourceKind::Sync => Self::Sync(sync::Set::empty()),
 			tg::authorization::ResourceKind::Tag => Self::Tag(tag::Set::empty()),
 			tg::authorization::ResourceKind::User => Self::User(user::Set::empty()),
@@ -447,6 +484,7 @@ impl Set {
 			Self::Organization(permissions) => permissions.is_empty(),
 			Self::Process(permissions) => permissions.is_empty(),
 			Self::Sandbox(permissions) => permissions.is_empty(),
+			Self::Secret(permissions) => permissions.is_empty(),
 			Self::Sync(permissions) => permissions.is_empty(),
 			Self::Tag(permissions) => permissions.is_empty(),
 			Self::User(permissions) => permissions.is_empty(),
@@ -460,6 +498,7 @@ impl Set {
 			(Self::Organization(this), Self::Organization(other)) => this.insert(other),
 			(Self::Process(this), Self::Process(other)) => this.insert(other),
 			(Self::Sandbox(this), Self::Sandbox(other)) => this.insert(other),
+			(Self::Secret(this), Self::Secret(other)) => this.insert(other),
 			(Self::Sync(this), Self::Sync(other)) => this.insert(other),
 			(Self::Tag(this), Self::Tag(other)) => this.insert(other),
 			(Self::User(this), Self::User(other)) => this.insert(other),
@@ -474,6 +513,7 @@ impl Set {
 			(Self::Organization(this), Self::Organization(other)) => this.remove(other),
 			(Self::Process(this), Self::Process(other)) => this.remove(other),
 			(Self::Sandbox(this), Self::Sandbox(other)) => this.remove(other),
+			(Self::Secret(this), Self::Secret(other)) => this.remove(other),
 			(Self::Sync(this), Self::Sync(other)) => this.remove(other),
 			(Self::Tag(this), Self::Tag(other)) => this.remove(other),
 			(Self::User(this), Self::User(other)) => this.remove(other),
@@ -523,6 +563,7 @@ impl Set {
 				None,
 			],
 			Self::Sandbox(permissions) => Self::sandbox_entries(permissions),
+			Self::Secret(permissions) => Self::secret_entries(permissions),
 			Self::Sync(permissions) => Self::sync_entries(permissions),
 			Self::Tag(permissions) => Self::tag_entries(permissions),
 			Self::User(permissions) => Self::user_entries(permissions),
@@ -612,6 +653,32 @@ impl Set {
 		permissions
 			.contains(sandbox::Set::from_permission(permission))
 			.then_some(Permission::Sandbox(permission))
+	}
+
+	fn secret_entries(permissions: secret::Set) -> [Option<Permission>; 12] {
+		[
+			Self::secret_entry(permissions, secret::Permission::Read),
+			Self::secret_entry(permissions, secret::Permission::Write),
+			Self::secret_entry(permissions, secret::Permission::Admin),
+			None,
+			None,
+			None,
+			None,
+			None,
+			None,
+			None,
+			None,
+			None,
+		]
+	}
+
+	fn secret_entry(
+		permissions: secret::Set,
+		permission: secret::Permission,
+	) -> Option<Permission> {
+		permissions
+			.contains(secret::Set::from_permission(permission))
+			.then_some(Permission::Secret(permission))
 	}
 
 	fn sync_entries(permissions: sync::Set) -> [Option<Permission>; 12] {
@@ -755,6 +822,12 @@ impl std::str::FromStr for Permission {
 				.parse()
 				.map_err(|_| tg::error!("invalid authorization permission"))?;
 			return Ok(Self::Sandbox(permission));
+		}
+		if let Some(s) = s.strip_prefix("secret_") {
+			let permission = s
+				.parse()
+				.map_err(|_| tg::error!("invalid authorization permission"))?;
+			return Ok(Self::Secret(permission));
 		}
 		if let Some(s) = s.strip_prefix("sync_") {
 			let permission = s

@@ -135,8 +135,10 @@ impl Request {
 							| tangram_index::Item::DeleteOrganizationMember(_)
 							| tangram_index::Item::DeletePermission(_)
 							| tangram_index::Item::DeleteSandbox(_)
+							| tangram_index::Item::DeleteSecret(_)
 							| tangram_index::Item::DeleteTag(_)
 							| tangram_index::Item::DeleteUser(_)
+							| tangram_index::Item::PutSecret(_)
 							| tangram_index::Item::PutTag(_)
 					)
 				});

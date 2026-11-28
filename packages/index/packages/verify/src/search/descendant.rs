@@ -1182,6 +1182,7 @@ impl Search {
 			},
 			tg::authorization::Permission::Group(_)
 			| tg::authorization::Permission::Organization(_)
+			| tg::authorization::Permission::Secret(_)
 			| tg::authorization::Permission::Tag(_)
 			| tg::authorization::Permission::User(_) => self.complete = false,
 		}

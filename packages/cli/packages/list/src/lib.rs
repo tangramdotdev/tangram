@@ -83,6 +83,23 @@ pub struct Entries {
 
 	#[arg(
 		default_missing_value = "true",
+		id = "list.entries.secrets",
+		long = "secrets",
+		num_args = 0..=1,
+		overrides_with = "list.entries.no_secrets",
+		require_equals = true,
+	)]
+	secrets: Option<bool>,
+
+	#[arg(
+		id = "list.entries.no_secrets",
+		long = "no-secrets",
+		overrides_with = "list.entries.secrets"
+	)]
+	no_secrets: bool,
+
+	#[arg(
+		default_missing_value = "true",
 		id = "list.entries.tags",
 		long = "tags",
 		num_args = 0..=1,
@@ -166,6 +183,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		organizations: args.entries.organizations(),
 		recursive: args.recursive,
 		reverse: args.reverse,
+		secrets: args.entries.secrets(),
 		tags: args.entries.tags(),
 		time_to_live: args.time_to_live.get(),
 		users: args.entries.users(),
@@ -203,6 +221,15 @@ impl Entries {
 			false
 		} else {
 			self.organizations.unwrap_or(true)
+		}
+	}
+
+	#[must_use]
+	pub fn secrets(&self) -> bool {
+		if self.no_secrets {
+			false
+		} else {
+			self.secrets.unwrap_or(true)
 		}
 	}
 

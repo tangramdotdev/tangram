@@ -69,6 +69,7 @@ merge! {
 		runners,
 		sandbox: section,
 		scheduler: section,
+		secrets: section,
 		server: section,
 		shell: section,
 		sync: section,
@@ -102,6 +103,7 @@ merge! {
 	super::AuthenticationTokens { previous_secrets, secret, time_to_live }
 	super::Authorization { tokens }
 	super::Billing { stripe: section }
+	super::Secrets { keys }
 	super::Verification { index: section, permissions: section, write_retry: section }
 	super::VerificationPermissions { final_, initial }
 	super::VerificationIndex { delay }

@@ -232,6 +232,7 @@ fn type_(type_: &tg::interface::Type) -> tg::Result<String> {
 				None => name.clone(),
 			}
 		},
+		tg::interface::Type::Secret => "tg.Secret".to_owned(),
 		tg::interface::Type::String => "str".to_owned(),
 		tg::interface::Type::Symlink => "tg.Symlink".to_owned(),
 		tg::interface::Type::Template => "tg.Template".to_owned(),

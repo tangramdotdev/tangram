@@ -88,6 +88,7 @@ impl Component {
 		let kinds = Kinds {
 			groups: arg.groups,
 			organizations: arg.organizations,
+			secrets: arg.secrets,
 			tags: arg.tags,
 			users: arg.users,
 		};
@@ -323,7 +324,10 @@ impl Component {
 		for row in rows {
 			let id = row.id;
 			let target = match id.kind() {
-				tg::id::Kind::Group | tg::id::Kind::Organization | tg::id::Kind::User => None,
+				tg::id::Kind::Group
+				| tg::id::Kind::Organization
+				| tg::id::Kind::Secret
+				| tg::id::Kind::User => None,
 				tg::id::Kind::Tag => {
 					let target = row
 						.target
@@ -437,6 +441,11 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		};
 		items.extend(organizations);
+		let secrets = match Self::list_local_secrets(transaction).await? {
+			ControlFlow::Break(secrets) => secrets,
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+		};
+		items.extend(secrets);
 		let tags = match Self::list_local_tags(transaction).await? {
 			ControlFlow::Break(tags) => tags,
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
@@ -603,6 +612,52 @@ impl Component {
 				let item = tg::list::Item {
 					node,
 					parent: None,
+					specifier: row.specifier,
+					target: None,
+				};
+				(id, item)
+			})
+			.collect();
+
+		Ok(ControlFlow::Break(items))
+	}
+
+	async fn list_local_secrets(
+		transaction: &tangram_server_core::database::Transaction<'_>,
+	) -> tg::Result<ControlFlow<Vec<(tg::Id, tg::list::Item)>, tangram_server_core::database::Error>>
+	{
+		#[derive(db::row::Deserialize)]
+		struct Row {
+			#[tangram_database(as = "db::value::FromStr")]
+			id: tg::secret::Id,
+			#[tangram_database(as = "Option<db::value::FromStr>")]
+			parent: Option<tg::Id>,
+			#[tangram_database(as = "db::value::FromStr")]
+			specifier: tg::Specifier,
+		}
+		let statement = "
+			select secrets.id, secrets.parent, specifiers.specifier
+			from secrets
+			join specifiers on specifiers.id = secrets.id
+			order by specifiers.specifier;
+		";
+		let result = transaction
+			.query_all_into::<Row>(statement.into(), db::params![])
+			.await;
+		let rows = tangram_server_core::database::retry!(result, "failed to execute the statement");
+		let items = rows
+			.into_iter()
+			.map(|row| {
+				let id: tg::Id = row.id.clone().into();
+				let location = tg::Location::Local(tg::location::Local::default());
+				let options = tg::referent::Options {
+					location: Some(location),
+					..Default::default()
+				};
+				let node = tg::Referent::new(id.clone(), options);
+				let item = tg::list::Item {
+					node,
+					parent: row.parent,
 					specifier: row.specifier,
 					target: None,
 				};

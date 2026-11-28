@@ -130,6 +130,9 @@ pub enum Request {
 	SandboxPrincipals {
 		sandbox: tg::sandbox::Id,
 	},
+	Secret {
+		secret: tg::secret::Id,
+	},
 	Specifier {
 		specifier: tg::Specifier,
 	},
@@ -185,6 +188,7 @@ pub enum Output {
 		objects: Vec<(tg::object::Id, tangram_index::process::object::Kind)>,
 	},
 	SandboxPrincipals(Option<(tg::Principal, tg::Principal)>),
+	Secret(Option<tangram_index::secret::Secret>),
 	Tag(Option<tangram_index::tag::Tag>),
 	Tags {
 		next: Option<Vec<u8>>,
@@ -256,6 +260,7 @@ enum CacheKey {
 		resource: tg::Id,
 	},
 	SandboxPrincipals(tg::sandbox::Id),
+	Secret(tg::secret::Id),
 	Specifier(tg::Specifier),
 	Tag(tg::tag::Id),
 	TargetTags {
@@ -416,6 +421,7 @@ impl Request {
 				resource: resource.clone(),
 			},
 			Self::SandboxPrincipals { sandbox } => CacheKey::SandboxPrincipals(sandbox.clone()),
+			Self::Secret { secret } => CacheKey::Secret(secret.clone()),
 			Self::Specifier { specifier } => CacheKey::Specifier(specifier.clone()),
 			Self::Tag { tag } => CacheKey::Tag(tag.clone()),
 			Self::TargetTags {
@@ -570,6 +576,14 @@ impl Output {
 		};
 
 		Ok(principals)
+	}
+
+	pub(crate) fn into_secret(self) -> tg::Result<Option<tangram_index::secret::Secret>> {
+		let Self::Secret(secret) = self else {
+			return Err(tg::error!("received a non-secret verification fact"));
+		};
+
+		Ok(secret)
 	}
 
 	pub(crate) fn into_tag(self) -> tg::Result<Option<tangram_index::tag::Tag>> {

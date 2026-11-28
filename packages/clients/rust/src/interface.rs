@@ -128,6 +128,9 @@ pub enum Type {
 		name: String,
 	},
 
+	/// A secret.
+	Secret,
+
 	/// A string.
 	String,
 

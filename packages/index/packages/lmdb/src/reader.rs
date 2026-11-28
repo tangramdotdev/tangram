@@ -371,6 +371,11 @@ impl Index {
 					Self::try_get_groups_with_transaction(db, subspace, transaction, &ids)?;
 				tangram_index::read::Response::TryGetGroups(output)
 			},
+			tangram_index::read::Request::TryGetSecrets { ids } => {
+				let output =
+					Self::try_get_secrets_with_transaction(db, subspace, transaction, &ids)?;
+				tangram_index::read::Response::TryGetSecrets(output)
+			},
 			tangram_index::read::Request::TryGetIdsForSpecifiers { specifiers } => {
 				let output = Self::try_get_ids_for_specifiers_with_transaction(
 					db,

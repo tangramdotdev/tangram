@@ -44,6 +44,7 @@ pub use {
 		reference::Reference,
 		referent::Referent,
 		sandbox::Handle as Sandbox,
+		secret::Handle as Secret,
 		selector::Selector,
 		session::Session,
 		specifier::Specifier,
@@ -114,6 +115,7 @@ pub mod remote;
 pub mod runner;
 pub mod sandbox;
 pub mod scheduler;
+pub mod secret;
 pub mod selector;
 pub mod server;
 pub mod specifier;
@@ -136,7 +138,7 @@ pub mod prelude {
 		super::instance::{
 			Checkpoint as _, Clock as _, Ext as _, Grant as _, Group as _, Instance as _,
 			Module as _, Object as _, Organization as _, Process as _, Remote as _, Runner as _,
-			Sandbox as _, Tag as _, User as _, Watch as _,
+			Sandbox as _, Secret as _, Tag as _, User as _, Watch as _,
 		},
 		crate as tg,
 	};

@@ -241,6 +241,11 @@ impl Component {
 						},
 					))
 				},
+				id if id.kind() == tg::id::Kind::Secret => tangram_index::Item::DeleteSecret(
+					Box::new(tangram_index::secret::delete::Arg {
+						id: id.clone().try_into()?,
+					}),
+				),
 				id if id.kind() == tg::id::Kind::Tag => {
 					tangram_index::Item::DeleteTag(Box::new(tangram_index::tag::delete::Arg {
 						id: id.clone().try_into()?,
@@ -260,6 +265,7 @@ impl Component {
 		for (kind, table) in [
 			(tg::id::Kind::Group, "groups"),
 			(tg::id::Kind::Organization, "organizations"),
+			(tg::id::Kind::Secret, "secrets"),
 			(tg::id::Kind::Tag, "tags"),
 			(tg::id::Kind::User, "users"),
 		] {
@@ -360,6 +366,8 @@ impl Component {
 						select children.id
 						from (
 							select id, parent from groups
+							union all
+							select id, parent from secrets
 							union all
 							select id, parent from tags
 						) as children

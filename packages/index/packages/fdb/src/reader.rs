@@ -539,6 +539,12 @@ impl Index {
 				let output = crate::propagate!(result);
 				tangram_index::read::Response::TryGetGroups(output)
 			},
+			tangram_index::read::Request::TryGetSecrets { ids } => {
+				let result =
+					Self::try_get_secrets_with_transaction(transaction, subspace, ids).await;
+				let output = crate::propagate!(result);
+				tangram_index::read::Response::TryGetSecrets(output)
+			},
 			tangram_index::read::Request::TryGetIdsForSpecifiers { specifiers } => {
 				let result = Self::try_get_ids_for_specifiers_with_transaction(
 					transaction,

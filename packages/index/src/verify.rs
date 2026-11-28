@@ -159,6 +159,7 @@ pub fn validate_permission(
 		},
 		tg::authorization::Permission::Process(_) => resource.kind() == tg::id::Kind::Process,
 		tg::authorization::Permission::Sandbox(_) => resource.kind() == tg::id::Kind::Sandbox,
+		tg::authorization::Permission::Secret(_) => resource.kind() == tg::id::Kind::Secret,
 		tg::authorization::Permission::Tag(_) => resource.kind() == tg::id::Kind::Tag,
 		tg::authorization::Permission::User(_) => resource.kind() == tg::id::Kind::User,
 	};

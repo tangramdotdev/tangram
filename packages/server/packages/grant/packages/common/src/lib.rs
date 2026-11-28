@@ -13,6 +13,9 @@ pub fn admin_permission_for_resource(
 		tg::id::Kind::Sandbox => Ok(tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Parent,
 		)),
+		tg::id::Kind::Secret => Ok(tg::authorization::Permission::Secret(
+			tg::authorization::permission::secret::Permission::Admin,
+		)),
 		tg::id::Kind::Tag => Ok(tg::authorization::Permission::Tag(
 			tg::authorization::permission::tag::Permission::Admin,
 		)),
@@ -42,6 +45,9 @@ pub fn read_permission_for_resource(
 		tg::id::Kind::Sync => Ok(tg::authorization::Permission::Sync(
 			tg::authorization::permission::sync::Permission::Read,
 		)),
+		tg::id::Kind::Secret => Ok(tg::authorization::Permission::Secret(
+			tg::authorization::permission::secret::Permission::Read,
+		)),
 		tg::id::Kind::Tag => Ok(tg::authorization::Permission::Tag(
 			tg::authorization::permission::tag::Permission::Read,
 		)),
@@ -67,6 +73,9 @@ pub fn write_permission_for_resource(
 		)),
 		tg::id::Kind::Sandbox => Ok(tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Parent,
+		)),
+		tg::id::Kind::Secret => Ok(tg::authorization::Permission::Secret(
+			tg::authorization::permission::secret::Permission::Write,
 		)),
 		tg::id::Kind::Tag => Ok(tg::authorization::Permission::Tag(
 			tg::authorization::permission::tag::Permission::Write,

@@ -198,6 +198,7 @@ pub(super) fn type_(type_: &tg::interface::Type, names: &Names, view: View) -> S
 				(View::Input | View::Value, _) => format!("{module}_{name}"),
 			},
 		),
+		tg::interface::Type::Secret => format!("{client}.Secret"),
 		tg::interface::Type::String => "str".to_owned(),
 		tg::interface::Type::Symlink => format!("{client}.Symlink"),
 		tg::interface::Type::Template => format!("{client}.Template"),

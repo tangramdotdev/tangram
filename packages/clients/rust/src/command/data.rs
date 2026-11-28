@@ -126,6 +126,16 @@ impl Command {
 		}
 	}
 
+	/// Collect the secrets whose values are rendered into the command's string args and env.
+	#[must_use]
+	pub fn rendered_secrets(&self) -> Vec<tg::Secret> {
+		let mut secrets = Vec::new();
+		for value in self.args.iter().chain(self.env.values()) {
+			value.rendered_secrets(&mut secrets);
+		}
+		secrets
+	}
+
 	#[must_use]
 	pub fn without_location_and_tokens(mut self) -> Self {
 		self.args = self
@@ -147,6 +157,15 @@ impl Value {
 	pub fn children(&self, children: &mut BTreeSet<tg::object::Id>) {
 		match self {
 			Self::String(value) | Self::Value(value) => value.children(children),
+		}
+	}
+
+	/// Collect the secrets whose values are rendered when this value is rendered to a string.
+	pub fn rendered_secrets(&self, secrets: &mut Vec<tg::Secret>) {
+		match self {
+			Self::String(tg::value::Data::Secret(secret)) => secrets.push(secret.clone()),
+			Self::String(tg::value::Data::Template(template)) => template.secrets(secrets),
+			Self::String(_) | Self::Value(_) => (),
 		}
 	}
 

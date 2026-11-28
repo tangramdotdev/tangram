@@ -42,6 +42,7 @@ pub enum Kind {
 	Sync,
 	Remote,
 	Grant,
+	Secret,
 }
 
 #[derive(Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -135,6 +136,7 @@ impl Id {
 			Kind::Token => 15,
 			Kind::Remote => 18,
 			Kind::Grant => 19,
+			Kind::Secret => 20,
 		};
 		writer
 			.write_u8(kind)
@@ -196,6 +198,7 @@ impl Id {
 			15 => Kind::Token,
 			18 => Kind::Remote,
 			19 => Kind::Grant,
+			20 => Kind::Secret,
 			_ => {
 				return Err(tg::error!(%kind, "invalid kind"));
 			},
@@ -360,6 +363,7 @@ impl std::fmt::Display for Kind {
 			Self::Token => "tok",
 			Self::Remote => "rmt",
 			Self::Grant => "grt",
+			Self::Secret => "sec",
 		};
 		write!(f, "{kind}")?;
 		Ok(())
@@ -391,6 +395,7 @@ impl std::str::FromStr for Kind {
 			"tok" | "token" => Self::Token,
 			"rmt" | "remote" => Self::Remote,
 			"grt" | "grant" => Self::Grant,
+			"sec" | "secret" => Self::Secret,
 			_ => {
 				return Err(tg::error!(%s, "invalid kind"));
 			},

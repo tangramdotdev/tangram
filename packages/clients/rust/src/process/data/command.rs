@@ -140,6 +140,16 @@ impl Command {
 		objects
 	}
 
+	/// Collect the secrets whose values are rendered into the command's string args and env.
+	#[must_use]
+	pub fn rendered_secrets(&self) -> Vec<tg::Secret> {
+		let mut secrets = Vec::new();
+		for value in self.args.iter().chain(self.env.values()) {
+			value.rendered_secrets(&mut secrets);
+		}
+		secrets
+	}
+
 	#[must_use]
 	pub fn to_spawn_arg(&self) -> tg::process::spawn::CommandArg {
 		tg::process::spawn::CommandArg {
@@ -338,6 +348,7 @@ fn update_value_options(value: &mut tg::value::Data, update: &Update<'_>) {
 		| tg::value::Data::Null
 		| tg::value::Data::Number(_)
 		| tg::value::Data::Placeholder(_)
+		| tg::value::Data::Secret(_)
 		| tg::value::Data::String(_) => {},
 	}
 }

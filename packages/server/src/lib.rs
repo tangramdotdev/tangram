@@ -48,6 +48,7 @@ fn components(arg: &tangram_server_core::component::Arg<'_>) -> tg::Result<Compo
 	let runner = Box::new(tangram_server_runner::Component::new(arg)?);
 	let sandbox = Box::new(tangram_server_sandbox::Component::new(arg)?);
 	let scheduler = Box::new(tangram_server_scheduler::Component::new(arg));
+	let secret = Box::new(tangram_server_secret::Component::new(arg)?);
 	let sync = Box::new(tangram_server_sync::Component::new(arg)?);
 	let tag = Box::new(tangram_server_tag::Component::new());
 	let usage = Box::new(tangram_server_usage::Component::new());
@@ -90,6 +91,7 @@ fn components(arg: &tangram_server_core::component::Arg<'_>) -> tg::Result<Compo
 		runner,
 		sandbox,
 		scheduler,
+		secret,
 		sync,
 		tag,
 		usage,

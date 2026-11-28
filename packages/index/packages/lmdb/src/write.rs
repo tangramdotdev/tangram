@@ -84,6 +84,14 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
+				tangram_index::Item::DeleteSecret(arg) => {
+					Self::delete_secrets_with_transaction(
+						db,
+						subspace,
+						transaction,
+						std::slice::from_ref(&arg.id),
+					)?;
+				},
 				tangram_index::Item::DeleteGroup(arg) => {
 					Self::delete_groups_with_transaction(
 						db,
@@ -169,6 +177,14 @@ impl Index {
 				},
 				tangram_index::Item::PutPermission(arg) => {
 					Self::put_permissions_with_transaction(
+						db,
+						subspace,
+						transaction,
+						std::slice::from_ref(arg),
+					)?;
+				},
+				tangram_index::Item::PutSecret(arg) => {
+					Self::put_secrets_with_transaction(
 						db,
 						subspace,
 						transaction,

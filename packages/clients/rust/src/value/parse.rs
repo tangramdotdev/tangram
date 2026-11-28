@@ -39,6 +39,7 @@ fn value_inner(input: &mut Input) -> ModalResult<tg::Value> {
 			module.map(tg::Value::Module),
 			template.map(tg::Value::Template),
 			placeholder.map(tg::Value::Placeholder),
+			secret.map(tg::Value::Secret),
 		)),
 	))
 	.parse_next(input)
@@ -1307,9 +1308,14 @@ fn template_inner(input: &mut Input) -> ModalResult<tg::Template> {
 					.try_unwrap_placeholder()
 					.map_err(|_| tg::error!("expected placeholder"))?;
 				components.push(tg::template::Component::Placeholder(value));
+			} else if value.is_secret() {
+				let value = value
+					.try_unwrap_secret()
+					.map_err(|_| tg::error!("expected secret"))?;
+				components.push(tg::template::Component::Secret(value));
 			} else {
 				return Err(tg::error!(
-					"template components must be strings, artifacts, or placeholders"
+					"template components must be strings, artifacts, placeholders, or secrets"
 				));
 			}
 		}
@@ -1334,6 +1340,27 @@ fn placeholder(input: &mut Input) -> ModalResult<tg::Placeholder> {
 			whitespace,
 			string.map(tg::Placeholder::new),
 			(whitespace, ")"),
+		)),
+	)
+	.parse_next(input)
+}
+
+fn secret(input: &mut Input) -> ModalResult<tg::Secret> {
+	preceded(
+		(
+			"tg", whitespace, ".", whitespace, "secret", whitespace, "(", whitespace,
+		),
+		cut_err(delimited(
+			whitespace,
+			(
+				string.try_map(|string| string.parse::<tg::secret::Selector>()),
+				opt(preceded(
+					(whitespace, ",", whitespace),
+					string.try_map(|string| string.parse::<tg::Checksum>()),
+				)),
+			)
+				.map(|(selector, checksum)| tg::Secret { checksum, selector }),
+			(whitespace, opt(","), whitespace, ")"),
 		)),
 	)
 	.parse_next(input)

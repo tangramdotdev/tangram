@@ -41,6 +41,8 @@ pub enum Component {
 	Artifact(#[serde(with = "serde_with::As::<DisplayFromStr>")] tg::Referent<tg::artifact::Id>),
 	#[tangram_serialize(id = 2)]
 	Placeholder(tg::placeholder::Data),
+	#[tangram_serialize(id = 3)]
+	Secret(tg::Secret),
 }
 
 impl Template {
@@ -59,6 +61,14 @@ impl Template {
 		for component in &self.components {
 			if let Component::Artifact(artifact) = component {
 				children.insert(artifact.node.clone().into());
+			}
+		}
+	}
+
+	pub fn secrets(&self, secrets: &mut Vec<tg::Secret>) {
+		for component in &self.components {
+			if let Component::Secret(secret) = component {
+				secrets.push(secret.clone());
 			}
 		}
 	}

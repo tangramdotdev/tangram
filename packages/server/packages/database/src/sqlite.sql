@@ -159,6 +159,19 @@ create index grants_resource_index on grants (resource, id);
 
 create index grants_subject_index on grants (subject, id);
 
+create table secrets (
+	id text primary key,
+	checksum text not null,
+	key text,
+	name text not null,
+	parent text,
+	value text not null,
+	foreign key (id) references specifiers (id),
+	foreign key (parent) references specifiers (id)
+);
+
+create index secrets_parent_index on secrets (parent);
+
 create table tags (
 	id text primary key,
 	name text not null,

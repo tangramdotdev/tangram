@@ -351,6 +351,9 @@ impl Component {
 		if parent.kind() == tg::id::Kind::Tag {
 			return Err(tg::error!("a tag cannot be a parent"));
 		}
+		if parent.kind() == tg::id::Kind::Secret {
+			return Err(tg::error!("a secret cannot be a parent"));
+		}
 
 		Ok(ControlFlow::Break(Some(parent)))
 	}

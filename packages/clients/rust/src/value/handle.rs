@@ -59,6 +59,9 @@ pub enum Value {
 
 	/// A placeholder value.
 	Placeholder(tg::Placeholder),
+
+	/// A secret value.
+	Secret(tg::Secret),
 }
 
 pub type Array = Vec<Value>;
@@ -297,6 +300,7 @@ impl Value {
 			Self::Module(module) => Data::Module(module.to_data()),
 			Self::Template(template) => Data::Template(template.to_data()),
 			Self::Placeholder(placeholder) => Data::Placeholder(placeholder.to_data()),
+			Self::Secret(secret) => Data::Secret(secret.clone()),
 		}
 	}
 
@@ -354,6 +358,7 @@ impl Value {
 			Data::Placeholder(placeholder) => {
 				Self::Placeholder(tg::Placeholder::try_from_data(placeholder)?)
 			},
+			Data::Secret(secret) => Self::Secret(secret),
 		};
 		Ok(value)
 	}

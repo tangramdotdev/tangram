@@ -16,6 +16,7 @@ mod process;
 mod remote;
 mod runner;
 mod sandbox;
+mod secret;
 mod tag;
 mod user;
 mod watch;
@@ -23,7 +24,7 @@ mod watch;
 pub use self::{
 	checkpoint::Checkpoint, clock::Clock, grant::Grant, group::Group, module::Module,
 	object::Object, organization::Organization, process::Process, remote::Remote, runner::Runner,
-	sandbox::Sandbox, tag::Tag, user::User, watch::Watch,
+	sandbox::Sandbox, secret::Secret, tag::Tag, user::User, watch::Watch,
 };
 
 pub trait Instance:
@@ -38,6 +39,7 @@ pub trait Instance:
 	+ Remote
 	+ Runner
 	+ Sandbox
+	+ Secret
 	+ Tag
 	+ User
 	+ Watch

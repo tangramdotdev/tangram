@@ -104,7 +104,10 @@ pub async fn get_with_arg(
 			tg::reference::Node::Id(id)
 				if matches!(
 					id.kind(),
-					tg::id::Kind::Group | tg::id::Kind::Organization | tg::id::Kind::User
+					tg::id::Kind::Group
+						| tg::id::Kind::Organization
+						| tg::id::Kind::Secret
+						| tg::id::Kind::User
 				) => {},
 			tg::reference::Node::Id(id)
 				if !tokens.is_empty()

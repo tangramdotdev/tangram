@@ -49,6 +49,7 @@ default-members = [
   "packages/cli/packages/repl",
   "packages/cli/packages/runner",
   "packages/cli/packages/sandbox",
+  "packages/cli/packages/secret",
   "packages/cli/packages/shell",
   "packages/cli/packages/tag",
   "packages/cli/packages/tangram",
@@ -171,6 +172,7 @@ members = [
   "packages/server/packages/sandbox/packages/core",
   "packages/server/packages/scheduler",
   "packages/server/packages/scheduler/packages/core",
+  "packages/server/packages/secret",
   "packages/server/packages/service",
   "packages/server/packages/sync",
   "packages/server/packages/sync/packages/graph",
@@ -229,6 +231,7 @@ unused_async = "allow"
 unused_async_trait_impl = "allow"
 
 [workspace.dependencies]
+aes-gcm = "0.10"
 anstream = "1"
 astral-tokio-tar = "0.7"
 async-broadcast = "0.7"
@@ -424,6 +427,7 @@ tangram_cli_remote = { path = "packages/cli/packages/remote" }
 tangram_cli_repl = { path = "packages/cli/packages/repl" }
 tangram_cli_runner = { path = "packages/cli/packages/runner" }
 tangram_cli_sandbox = { path = "packages/cli/packages/sandbox" }
+tangram_cli_secret = { path = "packages/cli/packages/secret" }
 tangram_cli_server = { path = "packages/cli/packages/server" }
 tangram_cli_shell = { path = "packages/cli/packages/shell" }
 tangram_cli_tag = { path = "packages/cli/packages/tag" }
@@ -530,6 +534,7 @@ tangram_server_sandbox_common = { path = "packages/server/packages/sandbox/packa
 tangram_server_sandbox_core = { path = "packages/server/packages/sandbox/packages/core" }
 tangram_server_scheduler = { path = "packages/server/packages/scheduler" }
 tangram_server_scheduler_core = { path = "packages/server/packages/scheduler/packages/core" }
+tangram_server_secret = { path = "packages/server/packages/secret" }
 tangram_server_service = { path = "packages/server/packages/service" }
 tangram_server_sync = { path = "packages/server/packages/sync" }
 tangram_server_sync_graph = { path = "packages/server/packages/sync/packages/graph" }

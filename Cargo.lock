@@ -9305,6 +9305,7 @@ dependencies = [
  "tangram_cli_repl",
  "tangram_cli_runner",
  "tangram_cli_sandbox",
+ "tangram_cli_secret",
  "tangram_cli_server",
  "tangram_cli_shell",
  "tangram_cli_tag",
@@ -9954,6 +9955,17 @@ dependencies = [
  "tangram_http",
  "tangram_sandbox",
  "tangram_uri",
+]
+
+[[package]]
+name = "tangram_cli_secret"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "libc",
+ "tangram_cli_core",
+ "tangram_client",
+ "tokio",
 ]
 
 [[package]]
@@ -10778,6 +10790,7 @@ dependencies = [
  "tangram_server_runner",
  "tangram_server_sandbox",
  "tangram_server_scheduler",
+ "tangram_server_secret",
  "tangram_server_sync",
  "tangram_server_tag",
  "tangram_server_usage",
@@ -11882,6 +11895,27 @@ dependencies = [
  "tangram_client",
  "tangram_messenger",
  "tangram_serialize",
+]
+
+[[package]]
+name = "tangram_server_secret"
+version = "0.0.0"
+dependencies = [
+ "aes-gcm",
+ "data-encoding",
+ "futures",
+ "http",
+ "indoc",
+ "mime",
+ "rand 0.10.3",
+ "serde_json",
+ "tangram_client",
+ "tangram_database",
+ "tangram_futures",
+ "tangram_http",
+ "tangram_index",
+ "tangram_server_core",
+ "tangram_server_node_common",
 ]
 
 [[package]]

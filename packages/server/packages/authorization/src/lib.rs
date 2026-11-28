@@ -258,6 +258,7 @@ impl Component {
 			| tg::value::Data::Null
 			| tg::value::Data::Number(_)
 			| tg::value::Data::Placeholder(_)
+			| tg::value::Data::Secret(_)
 			| tg::value::Data::String(_) => {},
 		}
 		Ok(())
@@ -494,6 +495,7 @@ impl Component {
 			| tg::value::Data::Null
 			| tg::value::Data::Number(_)
 			| tg::value::Data::Placeholder(_)
+			| tg::value::Data::Secret(_)
 			| tg::value::Data::String(_) => {},
 		}
 		Ok(())

@@ -1,0 +1,216 @@
+use {
+	self::cipher::Cipher,
+	futures::{FutureExt as _, future::BoxFuture},
+	indoc::formatdoc,
+	std::{ops::ControlFlow, sync::Arc},
+	tangram_client::prelude::*,
+	tangram_database::{self as db, prelude::*},
+	tangram_http::body::Boxed as BoxBody,
+	tangram_server_core::Session,
+};
+
+mod cipher;
+mod create;
+mod delete;
+mod get;
+mod read;
+mod write;
+
+/// The component.
+#[derive(Clone)]
+pub struct Component(Arc<State>);
+
+pub struct State {
+	cipher: Cipher,
+}
+
+/// A secret's row, which holds its sealed value.
+struct Row {
+	data: tg::secret::Data,
+	sealed: cipher::Sealed,
+}
+
+impl Component {
+	pub fn new(arg: &tangram_server_core::component::Arg<'_>) -> tg::Result<Self> {
+		let cipher = Cipher::new(&arg.config.secrets)?;
+		let state = State { cipher };
+		Ok(Self(Arc::new(state)))
+	}
+
+	/// Resolve a selector to the secret's ID and specifier.
+	async fn try_resolve_secret(
+		session: &Session,
+		secret: &tg::secret::Selector,
+	) -> tg::Result<Option<(tg::secret::Id, tg::Specifier)>> {
+		let selector = match secret {
+			tg::Selector::Id(id) => tg::Selector::Id(id.clone().into()),
+			tg::Selector::Specifier(specifier) => tg::Selector::Specifier(specifier.clone()),
+		};
+		let Some((id, specifier)) = session
+			.server
+			.components
+			.node
+			.try_resolve_named_node(session, &selector)
+			.await?
+		else {
+			return Ok(None);
+		};
+		let Ok(id) = tg::secret::Id::try_from(id) else {
+			return Ok(None);
+		};
+		Ok(Some((id, specifier)))
+	}
+
+	async fn try_get_secret_row(session: &Session, id: &tg::secret::Id) -> tg::Result<Option<Row>> {
+		let id = id.clone();
+		let row = session
+			.server
+			.database
+			.run_with_options(db::ConnectionOptions::default(), |transaction| {
+				let id = id.clone();
+				async move { Self::try_get_secret_row_with_transaction(transaction, &id).await }
+					.boxed()
+			})
+			.await?;
+		Ok(row)
+	}
+
+	async fn try_get_secret_row_with_transaction(
+		transaction: &tangram_server_core::database::Transaction<'_>,
+		id: &tg::secret::Id,
+	) -> tg::Result<ControlFlow<Option<Row>, tangram_server_core::database::Error>> {
+		#[derive(db::row::Deserialize)]
+		struct Row_ {
+			#[tangram_database(as = "db::value::FromStr")]
+			checksum: tg::Checksum,
+			key: Option<String>,
+			name: String,
+			#[tangram_database(as = "Option<db::value::FromStr>")]
+			parent: Option<tg::Id>,
+			#[tangram_database(as = "db::value::FromStr")]
+			specifier: tg::Specifier,
+			value: String,
+		}
+
+		let p = transaction.p();
+		let statement = formatdoc!(
+			"
+				select secrets.checksum, secrets.key, secrets.name, secrets.parent, specifiers.specifier, secrets.value
+				from secrets
+				join specifiers on specifiers.id = secrets.id
+				where secrets.id = {p}1;
+			"
+		);
+		let result = transaction
+			.query_optional_into::<Row_>(statement.into(), db::params![id.to_string()])
+			.await;
+		let row = tangram_server_core::database::retry!(result, "failed to get the secret");
+		let row = row.map(|row| {
+			let data = tg::secret::Data {
+				checksum: row.checksum,
+				id: id.clone(),
+				name: row.name,
+				parent: row.parent,
+				specifier: row.specifier,
+			};
+			let sealed = cipher::Sealed {
+				key: row.key,
+				value: row.value,
+			};
+			Row { data, sealed }
+		});
+
+		Ok(ControlFlow::Break(row))
+	}
+
+	pub(crate) async fn request(
+		&self,
+		session: &Session,
+		request: http::Request<BoxBody>,
+	) -> tg::Result<http::Response<BoxBody>> {
+		let method = request.method().clone();
+		let path = request.uri().path().to_owned();
+		let path_components = path.split('/').skip(1).collect::<Vec<_>>();
+		match (method, path_components.as_slice()) {
+			(http::Method::POST, ["secrets"]) => self.create_secret_request(session, request).await,
+			(http::Method::GET, ["secrets", secret]) => {
+				self.try_get_secret_request(session, request, secret).await
+			},
+			(http::Method::DELETE, ["secrets", secret]) => {
+				self.try_delete_secret_request(session, request, secret)
+					.await
+			},
+			(http::Method::POST, ["secrets", secret, "read"]) => {
+				self.try_read_secret_request(session, request, secret).await
+			},
+			(http::Method::POST, ["secrets", secret, "write"]) => {
+				self.try_write_secret_request(session, request, secret)
+					.await
+			},
+			(_, _) => Ok(tangram_server_core::http::not_found()),
+		}
+	}
+}
+
+impl tangram_server_core::component::Lifecycle for Component {}
+
+impl tangram_server_core::secret::Component for Component {
+	fn create_secret<'a>(
+		&'a self,
+		session: &'a Session,
+		arg: tg::secret::create::Arg,
+	) -> BoxFuture<'a, tg::Result<tg::secret::create::Output>> {
+		self.create_secret(session, arg).boxed()
+	}
+
+	fn try_get_secret<'a>(
+		&'a self,
+		session: &'a Session,
+		secret: &'a tg::secret::Selector,
+		arg: tg::secret::get::Arg,
+	) -> BoxFuture<'a, tg::Result<Option<tg::secret::get::Output>>> {
+		self.try_get_secret(session, secret, arg).boxed()
+	}
+
+	fn try_read_secret<'a>(
+		&'a self,
+		session: &'a Session,
+		secret: &'a tg::secret::Selector,
+		arg: tg::secret::read::Arg,
+	) -> BoxFuture<'a, tg::Result<Option<tg::secret::read::Output>>> {
+		self.try_read_secret(session, secret, arg).boxed()
+	}
+
+	fn try_write_secret<'a>(
+		&'a self,
+		session: &'a Session,
+		secret: &'a tg::secret::Selector,
+		arg: tg::secret::write::Arg,
+	) -> BoxFuture<'a, tg::Result<Option<tg::secret::write::Output>>> {
+		self.try_write_secret(session, secret, arg).boxed()
+	}
+
+	fn try_delete_secret<'a>(
+		&'a self,
+		session: &'a Session,
+		secret: &'a tg::secret::Selector,
+		arg: tg::secret::delete::Arg,
+	) -> BoxFuture<'a, tg::Result<Option<()>>> {
+		self.try_delete_secret(session, secret, arg).boxed()
+	}
+
+	fn request<'a>(
+		&'a self,
+		session: &'a Session,
+		request: http::Request<BoxBody>,
+	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>> {
+		self.request(session, request).boxed()
+	}
+}
+
+/// Compute the checksum of a secret's value.
+fn checksum(value: &str) -> tg::Checksum {
+	let mut writer = tg::checksum::Writer::new(tg::checksum::Algorithm::Sha256);
+	writer.update(value.as_bytes());
+	writer.finalize()
+}

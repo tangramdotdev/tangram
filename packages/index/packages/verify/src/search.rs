@@ -114,6 +114,9 @@ pub(crate) enum AncestorNodeRead {
 	SandboxPrincipals {
 		sandbox: tg::sandbox::Id,
 	},
+	Secret {
+		secret: tg::secret::Id,
+	},
 	Tag {
 		tag: tg::tag::Id,
 	},
@@ -309,6 +312,7 @@ pub(crate) enum ReadOutput {
 	},
 	Resolved(Option<(tg::Id, bool)>),
 	Principals(Option<(tg::Principal, tg::Principal)>),
+	Secret(Option<tangram_index::secret::Secret>),
 	Tag(Option<tangram_index::tag::Tag>),
 }
 
@@ -579,6 +583,14 @@ impl ReadOutput {
 		};
 
 		Ok(resource)
+	}
+
+	fn into_secret(self) -> tg::Result<Option<tangram_index::secret::Secret>> {
+		let Self::Secret(secret) = self else {
+			return Err(tg::error!("received a non-secret result for a secret read"));
+		};
+
+		Ok(secret)
 	}
 
 	fn into_tag(self) -> tg::Result<Option<tangram_index::tag::Tag>> {

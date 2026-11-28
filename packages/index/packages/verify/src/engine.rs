@@ -1340,6 +1340,14 @@ where
 
 				ReadOutput::Principals(principals)
 			},
+			super::search::AncestorNodeRead::Secret { secret } => {
+				let output = read!(facts::Request::Secret {
+					secret: secret.clone(),
+				});
+				let secret = output.into_secret()?;
+
+				ReadOutput::Secret(secret)
+			},
 			super::search::AncestorNodeRead::Tag { tag } => {
 				let output = read!(facts::Request::Tag { tag: tag.clone() });
 				let tag = output.into_tag()?;
@@ -2362,6 +2370,7 @@ mod tests {
 				},
 				AncestorNodeRead::ProcessPrincipals { .. }
 				| AncestorNodeRead::SandboxPrincipals { .. } => ReadOutput::Principals(None),
+				AncestorNodeRead::Secret { .. } => ReadOutput::Secret(None),
 				AncestorNodeRead::Tag { .. } => ReadOutput::Tag(None),
 			},
 			Read::Member { read, .. } => match read {

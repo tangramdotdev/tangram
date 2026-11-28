@@ -24,6 +24,7 @@ pub enum Component {
 	String(String),
 	Artifact(tg::Artifact),
 	Placeholder(tg::Placeholder),
+	Secret(tg::Secret),
 }
 
 impl Template {
@@ -46,7 +47,7 @@ impl Template {
 		self.components
 			.iter()
 			.filter_map(|component| match component {
-				Component::String(_) | Component::Placeholder(_) => None,
+				Component::String(_) | Component::Placeholder(_) | Component::Secret(_) => None,
 				Component::Artifact(artifact) => Some(artifact),
 			})
 	}
@@ -116,6 +117,7 @@ impl Component {
 			Self::Placeholder(placeholder) => {
 				tg::template::data::Component::Placeholder(placeholder.to_data())
 			},
+			Self::Secret(secret) => tg::template::data::Component::Secret(secret.clone()),
 		}
 	}
 }
@@ -163,6 +165,7 @@ impl TryFrom<tg::template::data::Component> for Component {
 			tg::template::data::Component::Placeholder(data) => {
 				Self::Placeholder(tg::Placeholder::try_from_data(data)?)
 			},
+			tg::template::data::Component::Secret(secret) => Self::Secret(secret),
 		})
 	}
 }

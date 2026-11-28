@@ -18,7 +18,13 @@ fn rendering_preserves_module_tokens() {
 		),
 	};
 	let arg = tg::command::data::Value::Value(tg::value::Data::Module(module));
-	let args = render_args(&[arg], Path::new("/store"), Path::new("/output")).unwrap();
+	let args = render_args(
+		&[arg],
+		Path::new("/store"),
+		&tg::secret::Values::new(),
+		Path::new("/output"),
+	)
+	.unwrap();
 	let tg::Value::Module(module) = args[0].parse::<tg::Value>().unwrap() else {
 		panic!("expected a module argument");
 	};
@@ -36,8 +42,9 @@ fn rendering_preserves_each_inputs_tokens() {
 	let env = BTreeMap::from([("FIRST".to_owned(), first), ("SECOND".to_owned(), second)]);
 	let store = Path::new("/store");
 	let output = Path::new("/output");
-	let rendered_args = render_args(&args, store, output).unwrap();
-	let rendered_env = render_env(&env, store, output).unwrap();
+	let secrets = tg::secret::Values::new();
+	let rendered_args = render_args(&args, store, &secrets, output).unwrap();
+	let rendered_env = render_env(&env, store, &secrets, output).unwrap();
 	for (index, key) in ["FIRST", "SECOND"].into_iter().enumerate() {
 		let tg::command::data::Value::Value(tg::value::Data::Object(expected)) = &args[index]
 		else {
@@ -56,6 +63,37 @@ fn rendering_preserves_each_inputs_tokens() {
 			assert_eq!(object.state().tokens(), expected.options.tokens);
 		}
 	}
+}
+
+#[test]
+fn rendering_substitutes_secret_values_in_strings_and_prints_them_in_values() {
+	let secret = tg::Secret::new("group/secrets/key".parse::<tg::Specifier>().unwrap(), None);
+	let template = tg::template::Data::with_components([
+		tg::template::data::Component::String("KEY=".to_owned()),
+		tg::template::data::Component::Secret(secret.clone()),
+	]);
+	let env = BTreeMap::from([
+		(
+			"STRING".to_owned(),
+			tg::command::data::Value::String(tg::value::Data::Template(template)),
+		),
+		(
+			"VALUE".to_owned(),
+			tg::command::data::Value::Value(tg::value::Data::Secret(secret.clone())),
+		),
+	]);
+	let mut secrets = tg::secret::Values::new();
+	secrets.insert(secret, "value".to_owned());
+	let rendered = render_env(&env, Path::new("/store"), &secrets, Path::new("/output")).unwrap();
+	assert_eq!(rendered["STRING"], "KEY=value");
+	assert_eq!(rendered["VALUE"], r#"tg.secret("group/secrets/key")"#);
+	let missing = render_env(
+		&env,
+		Path::new("/store"),
+		&tg::secret::Values::new(),
+		Path::new("/output"),
+	);
+	assert!(missing.is_err());
 }
 
 fn input(bytes: &[u8]) -> tg::command::data::Value {

@@ -315,6 +315,7 @@ impl<'db> Converter<'_, 'db> {
 					"Mutation" => tg::interface::Type::Mutation,
 					"Object" => tg::interface::Type::Object,
 					"Placeholder" => tg::interface::Type::Placeholder,
+					"Secret" => tg::interface::Type::Secret,
 					"Symlink" => tg::interface::Type::Symlink,
 					"Template" => tg::interface::Type::Template,
 					_ => return Err(self.error(type_)),

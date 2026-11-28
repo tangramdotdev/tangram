@@ -156,6 +156,18 @@ pub(crate) async fn print_get_output(
 				let data = organization.data;
 				cli.print_serde(data, print).await?;
 			},
+			tg::id::Kind::Secret => {
+				let client = cli.client().await?;
+				let secret = tg::secret::Selector::Id(id.try_into()?);
+				let secret = client
+					.try_get_secret(&secret, tg::secret::get::Arg::default())
+					.await
+					.map_err(
+						|error| tg::error!(!error, secret = %secret, "failed to get the secret"),
+					)?
+					.ok_or_else(|| tg::error!(secret = %secret, "failed to find the secret"))?;
+				cli.print_serde(secret.data, print).await?;
+			},
 			tg::id::Kind::Tag => {
 				let client = cli.client().await?;
 				let arg = tg::tag::get::Arg {

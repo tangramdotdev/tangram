@@ -733,7 +733,9 @@ impl<O: 'static> tg::Process<O> {
 			.map_err(|error| tg::error!(!error, "failed to create a temp directory"))?;
 		let output_path = output_path.unwrap_or_else(|| temp.path().join("output"));
 		let artifacts = checkout_artifacts(instance, &command).await?;
-		let mut env = render_env(instance, &command.env, &artifacts, &output_path)?;
+		let secrets =
+			tg::secret::Values::read_with_instance(instance, command.rendered_secrets()).await?;
+		let mut env = render_env(instance, &command.env, &artifacts, &secrets, &output_path)?;
 		let engine =
 			std::env::var("TANGRAM_JAVASCRIPT_ENGINE").unwrap_or_else(|_| "auto".to_owned());
 		env.insert("TANGRAM_JAVASCRIPT_ENGINE".to_owned(), engine);
@@ -749,7 +751,7 @@ impl<O: 'static> tg::Process<O> {
 				);
 			}
 		}
-		let (executable, args) = render_command(&command, &artifacts, &output_path)?;
+		let (executable, args) = render_command(&command, &artifacts, &secrets, &output_path)?;
 		let cwd = command.cwd.clone();
 
 		let output = PrepareUnsandboxedCommandOutput {
@@ -1090,10 +1092,11 @@ where
 fn render_command(
 	command: &tg::process::data::Command,
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
+	secrets: &tg::secret::Values,
 	output_path: &Path,
 ) -> tg::Result<(PathBuf, Vec<String>)> {
 	let executable = render_executable(command, artifacts)?;
-	let args = render_args(&command.args, artifacts, output_path)?;
+	let args = render_args(&command.args, artifacts, secrets, output_path)?;
 	Ok((executable, args))
 }
 
@@ -1154,12 +1157,13 @@ fn which(path: &Path, executable: &Path) -> Option<PathBuf> {
 fn render_args(
 	args: &[tg::command::data::Value],
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
+	secrets: &tg::secret::Values,
 	output_path: &Path,
 ) -> tg::Result<Vec<String>> {
 	args.iter()
 		.map(|arg| match arg {
 			tg::command::data::Value::String(value) => {
-				render_value_string(value, artifacts, output_path)
+				render_value_string(value, artifacts, secrets, output_path)
 			},
 			tg::command::data::Value::Value(value) => {
 				let value = tg::Value::try_from_data(value.clone())?;
@@ -1173,6 +1177,7 @@ fn render_env<I>(
 	instance: &I,
 	env: &BTreeMap<String, tg::command::data::Value>,
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
+	secrets: &tg::secret::Values,
 	output_path: &Path,
 ) -> tg::Result<BTreeMap<String, String>>
 where
@@ -1192,7 +1197,7 @@ where
 			let key = key.clone();
 			let value = match value {
 				tg::command::data::Value::String(value) => {
-					render_value_string(value, artifacts, output_path)?
+					render_value_string(value, artifacts, secrets, output_path)?
 				},
 				tg::command::data::Value::Value(value) => {
 					tg::Value::try_from_data(value.clone())?.to_string()
@@ -1243,6 +1248,7 @@ where
 fn render_value_string(
 	value: &tg::value::Data,
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
+	secrets: &tg::secret::Values,
 	output_path: &Path,
 ) -> tg::Result<String> {
 	match value {
@@ -1270,7 +1276,20 @@ fn render_value_string(
 					Err(tg::error!(name = %placeholder.name, "invalid placeholder"))
 				}
 			},
+			tg::template::data::Component::Secret(secret) => Ok(secrets
+				.get(secret)
+				.ok_or_else(
+					|| tg::error!(secret = %secret.selector, "failed to find the secret value"),
+				)?
+				.to_owned()
+				.into()),
 		}),
+		tg::value::Data::Secret(secret) => Ok(secrets
+			.get(secret)
+			.ok_or_else(
+				|| tg::error!(secret = %secret.selector, "failed to find the secret value"),
+			)?
+			.to_owned()),
 		tg::value::Data::Placeholder(placeholder) => {
 			if placeholder.name == "output" {
 				Ok(output_path.to_string_lossy().into_owned())

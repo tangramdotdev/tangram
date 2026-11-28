@@ -96,6 +96,7 @@ tangram_cli_remote = { workspace = true }
 tangram_cli_repl = { workspace = true, optional = true }
 tangram_cli_runner = { workspace = true }
 tangram_cli_sandbox = { workspace = true }
+tangram_cli_secret = { workspace = true }
 tangram_cli_server = { workspace = true }
 tangram_cli_shell = { workspace = true }
 tangram_cli_tag = { workspace = true }

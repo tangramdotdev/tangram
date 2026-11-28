@@ -23,6 +23,7 @@ impl Component {
 				organizations: false,
 				pattern: pattern.clone(),
 				reverse: false,
+				secrets: false,
 				tags: true,
 				time_to_live: tg::remote::cache::TimeToLive::default(),
 				tokens: tg::authorization::Tokens::default(),

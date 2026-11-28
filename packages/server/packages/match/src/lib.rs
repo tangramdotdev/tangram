@@ -49,6 +49,7 @@ impl Component {
 		let kinds = tangram_server_list_common::Kinds {
 			groups: arg.groups,
 			organizations: arg.organizations,
+			secrets: arg.secrets,
 			tags: arg.tags,
 			users: arg.users,
 		};
