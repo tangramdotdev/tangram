@@ -45,7 +45,7 @@ The test stage runs on an x86_64 Linux machine, which tests its x86_64 Linux tar
 Use --retry to retry failed builds.
 The package stage builds a container image for each GNU Linux target with Tangram and std.image, which requires Linux, and saves it under release/image/.
 Packaging a macOS target requires a Mac and a numeric --version, and includes Tangram.dmg. Signed macOS packaging also requires a positive --build-number, and includes the Sparkle appcast.
-The package stage signs and notarizes the macOS binaries when TANGRAM_APPLE_P12, TANGRAM_APPLE_P12_PASSWORD_FILE, and TANGRAM_APPLE_API_KEY are set. It signs the rpm and apk packages, generates the repository metadata over them in a sandboxed Tangram build, and then signs the metadata, using keys that it downloads with the authenticated cf CLI. It asks for the signing passphrase once, before any work starts, and uses it for every signing step of the run, including the Sparkle appcast.
+The package stage signs and notarizes the macOS binaries when TANGRAM_APPLE_P12, TANGRAM_APPLE_P12_PASSWORD_FILE, and TANGRAM_APPLE_API_KEY are set. It signs the rpm and apk packages, generates the repository metadata over them in a sandboxed Tangram build, and then signs the metadata, using keys that it downloads with the authenticated cf CLI. Each signing key has its own passphrase: the apt, rpm, and apk keys, and the Sparkle key. Before any work starts, the run gets the passphrase of each key that it uses, from the macOS keychain item with the service tangram-release-signing and the key's name as its account, such as `security add-generic-password -s tangram-release-signing -a rpm -w`, or else by asking for it once.
 Downloaded keys are stored temporarily under keys/. Use --no-sign for local unsigned packages and repository metadata.
 Existing assets can be replaced, including for version 0.0.0.`;
 
@@ -148,20 +148,28 @@ const release = async (...args: Array<string>) => {
 		);
 	}
 
-	// Ask for the signing passphrase once, and give it to every signing step of the run in its environment.
+	// Get the passphrase of each signing key that the run uses, one at a time, before any work starts, and give each to the signing steps in its own environment variable.
+	const musl = selected.filter((target) => target.endsWith("-linux-musl"));
 	const linux = selected.filter(
 		(target) => target.endsWith("-linux-gnu") || target.endsWith("-linux-musl"),
 	);
-	const signing =
-		arg.sign && package_ && (darwin.length > 0 || linux.length > 0)
-			? {
-					...repository,
-					env: {
-						...repository.env,
-						TANGRAM_SIGNING_PASSPHRASE: await passphrase(repository),
-					},
-				}
-			: repository;
+	const keys =
+		arg.sign && package_
+			? [
+					...(gnu.length > 0 ? ["apt", "rpm"] : []),
+					...(musl.length > 0 ? ["apk"] : []),
+					...(darwin.length > 0 ? ["sparkle"] : []),
+				]
+			: [];
+	const passphrases: Record<string, string> = {};
+	for (const key of keys) {
+		passphrases[`TANGRAM_SIGNING_PASSPHRASE_${key.toUpperCase()}`] =
+			await passphrase(repository, key);
+	}
+	const signing = {
+		...repository,
+		env: { ...repository.env, ...passphrases },
+	};
 
 	// Remove the manifest of an earlier signed packaging, so that only this packaging's manifest can be published.
 	const version = arg.version ?? (await workspaceVersion(cwd));
@@ -478,12 +486,13 @@ const python = ({ cwd, env }: Context, ...args: Array<string>) =>
 		.cwd(cwd)
 		.env(env);
 
-/** Ask the operator for the release signing passphrase. */
-const passphrase = async (repository: Context) => {
+/** Get the passphrase of a release signing key, from the macOS keychain if it is there, or else by asking the operator. */
+const passphrase = async (repository: Context, key: string) => {
 	await using process = await python(
 		repository,
 		"packages/release/sign.py",
 		"passphrase",
+		key,
 	)
 		.stdout("pipe")
 		.spawn();

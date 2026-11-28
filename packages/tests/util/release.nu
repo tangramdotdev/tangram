@@ -105,11 +105,13 @@ export def fixture [] {
 
 
 					def main(action, version, targets):
-						if os.environ.get("TANGRAM_SIGNING_PASSPHRASE") != "passphrase":
-							raise RuntimeError("expected the release signing passphrase")
 						release = Path("release")
 						gnu = [arch for arch in ("aarch64", "x86_64") if f"{arch}-linux-gnu" in targets]
 						musl = [arch for arch in ("aarch64", "x86_64") if f"{arch}-linux-musl" in targets]
+						keys = (["rpm"] if action == "packages" else ["apt", "rpm"]) if gnu else []
+						for key in keys + (["apk"] if musl else []):
+							if os.environ.get(f"TANGRAM_SIGNING_PASSPHRASE_{key.upper()}") != f"{key} passphrase":
+								raise RuntimeError(f"expected the passphrase of the {key} signing key")
 						if action == "packages":
 							for arch in gnu:
 								sign(release / "rpm" / f"tangram-{version}-1.{arch}.rpm")
@@ -129,8 +131,8 @@ export def fixture [] {
 
 
 					if __name__ == "__main__":
-						if sys.argv[1:] == ["passphrase"]:
-							print("passphrase")
+						if sys.argv[1:2] == ["passphrase"]:
+							print(f"{sys.argv[2]} passphrase")
 						else:
 							main(sys.argv[1], sys.argv[2], sys.argv[3:])
 				'

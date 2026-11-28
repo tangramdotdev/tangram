@@ -14,7 +14,12 @@ from pathlib import Path
 from urllib.parse import unquote_to_bytes
 
 KEY_BUCKET = "keys-tangram-dev"
-PASSPHRASE = os.environ.pop("TANGRAM_SIGNING_PASSPHRASE", None)
+KEYCHAIN_SERVICE = "tangram-release-signing"
+SIGNING_KEYS = ("apk", "apt", "rpm", "sparkle")
+PASSPHRASES = {
+    key: os.environ.pop(f"TANGRAM_SIGNING_PASSPHRASE_{key.upper()}", None)
+    for key in SIGNING_KEYS
+}
 PUBLIC_KEYS = Path("packages/release/keys").resolve()
 APT_SIGNER = "6CA7EC3F820AD62E65DD5D1B7BDC43714473D2A5"
 RPM_SIGNER = "09C7C2B1A3F349390984A7D148E333B80D02A7E8"
@@ -141,13 +146,41 @@ def download_key(directory, name):
     return key
 
 
+def keychain_passphrase(key):
+    if sys.platform != "darwin":
+        return None
+    result = subprocess.run(
+        [
+            "security",
+            "find-generic-password",
+            "-s",
+            KEYCHAIN_SERVICE,
+            "-a",
+            key,
+            "-w",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.removesuffix(b"\n")
+
+
 @cache
-def passphrase():
-    if PASSPHRASE is not None:
-        secret = PASSPHRASE.encode()
+def passphrase(key):
+    if key not in SIGNING_KEYS:
+        raise ValueError(f"expected a signing key among {', '.join(SIGNING_KEYS)}")
+    provided = PASSPHRASES[key]
+    stored = keychain_passphrase(key) if provided is None else None
+    if provided is not None:
+        secret = provided.encode()
+    elif stored is not None:
+        secret = stored
     elif sys.platform == "darwin" and shutil.which("pinentry-mac"):
         commands = (
-            "SETDESC Paste the Tangram release signing passphrase.\nGETPIN\nBYE\n"
+            f"SETDESC Paste the passphrase of the Tangram {key} signing key.\n"
+            "GETPIN\nBYE\n"
         )
         result = subprocess.run(
             ["pinentry-mac"], input=commands.encode(), capture_output=True, check=True
@@ -163,10 +196,10 @@ def passphrase():
     else:
         with open("/dev/tty", "w") as terminal:
             secret = getpass.getpass(
-                "Tangram release signing passphrase: ", stream=terminal
+                f"Tangram {key} signing key passphrase: ", stream=terminal
             ).encode()
     if not secret or b"\n" in secret or b"\r" in secret:
-        raise RuntimeError("expected a release signing passphrase")
+        raise RuntimeError(f"expected the passphrase of the {key} signing key")
     return secret + b"\n"
 
 
@@ -223,7 +256,7 @@ def sign_apt_release(repo, secrets):
                 "--clearsign",
                 str(repo / "Release"),
             ],
-            input=passphrase(),
+            input=passphrase("apt"),
             check=True,
         )
         subprocess.run(
@@ -262,7 +295,7 @@ def sign_rpm_packages(repo, secrets):
         rpmkeys --dbpath "$GNUPGHOME/rpmdb" --checksig ./*.rpm
         """,
         key=key,
-        password=passphrase(),
+        password=passphrase("rpm"),
     )
 
 
@@ -280,7 +313,7 @@ def sign_rpm_metadata(repo, secrets):
         gpg --batch --verify repodata/repomd.xml.asc repodata/repomd.xml
         """,
         key=key,
-        password=passphrase(),
+        password=passphrase("rpm"),
     )
 
 
@@ -308,7 +341,7 @@ def sign_apk_packages(repo, secrets):
         done
         """,
         key=key,
-        password=passphrase(),
+        password=passphrase("apk"),
     )
 
 
@@ -330,14 +363,14 @@ def sign_apk_index(repo, secrets):
         done
         """,
         key=key,
-        password=passphrase(),
+        password=passphrase("apk"),
     )
 
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["passphrase"]:
-            sys.stdout.buffer.write(passphrase())
+        if sys.argv[1:2] == ["passphrase"] and len(sys.argv) == 3:
+            sys.stdout.buffer.write(passphrase(sys.argv[2]))
         else:
             main(sys.argv[1], sys.argv[2], sys.argv[3:])
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
