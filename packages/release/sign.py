@@ -9,10 +9,12 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 from urllib.parse import unquote_to_bytes
 
 KEY_BUCKET = "keys-tangram-dev"
+PASSPHRASE = os.environ.pop("TANGRAM_SIGNING_PASSPHRASE", None)
 PUBLIC_KEYS = Path("packages/release/keys").resolve()
 APT_SIGNER = "6CA7EC3F820AD62E65DD5D1B7BDC43714473D2A5"
 RPM_SIGNER = "09C7C2B1A3F349390984A7D148E333B80D02A7E8"
@@ -139,10 +141,13 @@ def download_key(directory, name):
     return key
 
 
-def passphrase(label):
-    if sys.platform == "darwin" and shutil.which("pinentry-mac"):
+@cache
+def passphrase():
+    if PASSPHRASE is not None:
+        secret = PASSPHRASE.encode()
+    elif sys.platform == "darwin" and shutil.which("pinentry-mac"):
         commands = (
-            f"SETDESC Paste the Tangram {label} signing passphrase.\nGETPIN\nBYE\n"
+            "SETDESC Paste the Tangram release signing passphrase.\nGETPIN\nBYE\n"
         )
         result = subprocess.run(
             ["pinentry-mac"], input=commands.encode(), capture_output=True, check=True
@@ -158,10 +163,10 @@ def passphrase(label):
     else:
         with open("/dev/tty", "w") as terminal:
             secret = getpass.getpass(
-                f"Tangram {label} signing passphrase: ", stream=terminal
+                "Tangram release signing passphrase: ", stream=terminal
             ).encode()
     if not secret or b"\n" in secret or b"\r" in secret:
-        raise RuntimeError(f"expected a passphrase for {label} signing")
+        raise RuntimeError("expected a release signing passphrase")
     return secret + b"\n"
 
 
@@ -218,7 +223,7 @@ def sign_apt_release(repo, secrets):
                 "--clearsign",
                 str(repo / "Release"),
             ],
-            input=passphrase("APT"),
+            input=passphrase(),
             check=True,
         )
         subprocess.run(
@@ -257,7 +262,7 @@ def sign_rpm_packages(repo, secrets):
         rpmkeys --dbpath "$GNUPGHOME/rpmdb" --checksig ./*.rpm
         """,
         key=key,
-        password=passphrase("RPM"),
+        password=passphrase(),
     )
 
 
@@ -275,7 +280,7 @@ def sign_rpm_metadata(repo, secrets):
         gpg --batch --verify repodata/repomd.xml.asc repodata/repomd.xml
         """,
         key=key,
-        password=passphrase("RPM"),
+        password=passphrase(),
     )
 
 
@@ -303,7 +308,7 @@ def sign_apk_packages(repo, secrets):
         done
         """,
         key=key,
-        password=passphrase("Alpine"),
+        password=passphrase(),
     )
 
 
@@ -325,12 +330,15 @@ def sign_apk_index(repo, secrets):
         done
         """,
         key=key,
-        password=passphrase("Alpine"),
+        password=passphrase(),
     )
 
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1], sys.argv[2], sys.argv[3:])
+        if sys.argv[1:] == ["passphrase"]:
+            sys.stdout.buffer.write(passphrase())
+        else:
+            main(sys.argv[1], sys.argv[2], sys.argv[3:])
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

@@ -38,14 +38,14 @@ const usage = `Usage: tg run .#release -- [--stage <compile|package|test|publish
 
 Release Tangram. For each target, the compile stage builds the standalone executable with Cargo in its target directory, compiling each crate in a sandboxed Tangram build, and stages it in release/, and the package stage packages it in sandboxed Tangram builds: the tarball, and the deb and rpm of a GNU Linux target or the apk of a musl Linux target. The targets run concurrently. After every target is packaged, the package stage builds the macOS app, the AUR package, and the Linux repositories, the test stage smoke tests each target's artifacts, and the publish stage publishes the release.
 Publishing is additive, so that machines that build different targets can each publish theirs. The publish stage publishes this run's targets and records them in the release's record, which also records the source commit, and then it updates the indexes over every target that the release has published: the apt and rpm repositories, the container image index, the Homebrew formula, the AUR package, and the GitHub release notes. A run refuses to add to a release that records a different commit, and a run of the same targets from the same commit replaces them. Signed packaging fetches the GNU Linux packages that other runs published, so that the repository metadata covers them.
-Repeat --stage or --target to select more than one. The default is every stage, so a plain run publishes, which requires --version with a numeric release version, a matching GitHub tag, and signed packaging. These are checked before any work starts; ${localBuild}.
+Repeat --stage or --target to select more than one. The default is every stage, so a plain run publishes, which requires --version with a numeric release version, a GitHub tag of the version that points at the source commit, and signed packaging. These are checked before any work starts; ${localBuild}.
 Without --target, the compile stage builds every target on Linux and the macOS targets on a Mac, and together with the package stage it builds only the targets that this machine can package: the Linux targets on Linux and the macOS targets on a Mac. The package stage alone packages every staged target, and the publish stage alone publishes the targets of the signed package manifest.
 Each staged target includes its source revision and file checksums in release/tangram_<target>.json, and packaging rejects stale or changed files. macOS targets require both the helper and its matching provider library.
 The test stage runs on an x86_64 Linux machine, which tests its x86_64 Linux targets: for each artifact, a sandboxed Tangram build installs it the way a user would, from the tarball, the apt, rpm, or apk repository, or the container image, starts the server the way the artifact intends, and builds through it. A run whose test stage would include a target that this machine cannot test, such as a macOS or aarch64 target, or that publishes without the test stage, requires --untested, which leaves such targets untested; this is checked before any work starts. Run \`tg run ./packages/release#test -- [--target <target>]\` to test the packaged targets alone.
 Use --retry to retry failed builds.
 The package stage builds a container image for each GNU Linux target with Tangram and std.image, which requires Linux, and saves it under release/image/.
 Packaging a macOS target requires a Mac and a numeric --version, and includes Tangram.dmg. Signed macOS packaging also requires a positive --build-number, and includes the Sparkle appcast.
-The package stage signs and notarizes the macOS binaries when TANGRAM_APPLE_P12, TANGRAM_APPLE_P12_PASSWORD_FILE, and TANGRAM_APPLE_API_KEY are set. It signs the rpm and apk packages, generates the repository metadata over them in a sandboxed Tangram build, and then signs the metadata, using keys that it downloads with the authenticated cf CLI.
+The package stage signs and notarizes the macOS binaries when TANGRAM_APPLE_P12, TANGRAM_APPLE_P12_PASSWORD_FILE, and TANGRAM_APPLE_API_KEY are set. It signs the rpm and apk packages, generates the repository metadata over them in a sandboxed Tangram build, and then signs the metadata, using keys that it downloads with the authenticated cf CLI. It asks for the signing passphrase once, before any work starts, and uses it for every signing step of the run, including the Sparkle appcast.
 Downloaded keys are stored temporarily under keys/. Use --no-sign for local unsigned packages and repository metadata.
 Existing assets can be replaced, including for version 0.0.0.`;
 
@@ -148,6 +148,21 @@ const release = async (...args: Array<string>) => {
 		);
 	}
 
+	// Ask for the signing passphrase once, and give it to every signing step of the run in its environment.
+	const linux = selected.filter(
+		(target) => target.endsWith("-linux-gnu") || target.endsWith("-linux-musl"),
+	);
+	const signing =
+		arg.sign && package_ && (darwin.length > 0 || linux.length > 0)
+			? {
+					...repository,
+					env: {
+						...repository.env,
+						TANGRAM_SIGNING_PASSPHRASE: await passphrase(repository),
+					},
+				}
+			: repository;
+
 	// Remove the manifest of an earlier signed packaging, so that only this packaging's manifest can be published.
 	const version = arg.version ?? (await workspaceVersion(cwd));
 	const manifest = tg.path.join(cwd, "release/manifest.json");
@@ -244,7 +259,7 @@ const release = async (...args: Array<string>) => {
 				"macos",
 				"app",
 				nu(
-					repository,
+					signing,
 					steps,
 					"macos",
 					"--version",
@@ -261,10 +276,6 @@ const release = async (...args: Array<string>) => {
 				nu(repository, steps, "aur", version, ...gnu, ...retry),
 			);
 		}
-		const linux = selected.filter(
-			(target) =>
-				target.endsWith("-linux-gnu") || target.endsWith("-linux-musl"),
-		);
 		const indexed = [...linux, ...published];
 		if (linux.length > 0) {
 			const sign = "packages/release/sign.py";
@@ -272,7 +283,7 @@ const release = async (...args: Array<string>) => {
 				await task(
 					"release",
 					"sign packages",
-					python(repository, sign, "packages", version, ...linux),
+					python(signing, sign, "packages", version, ...linux),
 				);
 			}
 			await task(
@@ -284,7 +295,7 @@ const release = async (...args: Array<string>) => {
 				await task(
 					"release",
 					"sign repositories",
-					python(repository, sign, "repositories", version, ...indexed),
+					python(signing, sign, "repositories", version, ...indexed),
 				);
 			}
 		}
@@ -466,6 +477,33 @@ const python = ({ cwd, env }: Context, ...args: Array<string>) =>
 		.args(["--", ...args])
 		.cwd(cwd)
 		.env(env);
+
+/** Ask the operator for the release signing passphrase. */
+const passphrase = async (repository: Context) => {
+	await using process = await python(
+		repository,
+		"packages/release/sign.py",
+		"passphrase",
+	)
+		.stdout("pipe")
+		.spawn();
+	const chunks: Array<Uint8Array> = [];
+	const read = async () => {
+		while (true) {
+			const chunk = await process.stdout.read();
+			if (chunk === null) {
+				break;
+			}
+			chunks.push(chunk);
+		}
+	};
+	await all([process.output(), read()]);
+	const output = tg.encoding.utf8
+		.decode(Uint8Array.from(chunks.flatMap((chunk) => [...chunk])))
+		.replace(/\n$/, "");
+
+	return output;
+};
 
 /** Read the version of the Cargo workspace. */
 const workspaceVersion = async (cwd: string) => {

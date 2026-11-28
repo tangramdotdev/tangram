@@ -15,6 +15,10 @@ def main [
 	--provider: path # A prebuilt libtangram_vfs_provider.a for this Mac's architecture to link instead of building one with Cargo.
 	--version: string
 ] {
+	# Keep the release signing passphrase from every step but the signing of the Sparkle update.
+	let passphrase = $env.TANGRAM_SIGNING_PASSPHRASE?
+	hide-env -i TANGRAM_SIGNING_PASSPHRASE
+
 	let root = ($env.FILE_PWD | path dirname | path dirname)
 	let path = ($root | path join "packages/macos")
 	let build_path = ($path | path join "build/Distribution")
@@ -181,7 +185,10 @@ def main [
 	if not $no_sign {
 		step "Signing the Sparkle update"
 		let tool = ($derived_data_path | path join "SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast")
-		^python3 packages/release/sparkle.py $tool $dmg_path $appcast_path $build_number
+		let signing_env = if $passphrase == null { {} } else { {TANGRAM_SIGNING_PASSPHRASE: $passphrase} }
+		with-env $signing_env {
+			^python3 packages/release/sparkle.py $tool $dmg_path $appcast_path $build_number
+		}
 	}
 
 	step "Creating the distributable archive"
