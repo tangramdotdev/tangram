@@ -43,19 +43,19 @@ pub fn validate(filesystem_path: &Path, options: &Options) -> tg::Result<()> {
 	Ok(())
 }
 
-/// Find the default subordinate identities, which are the first ranges in `/etc/subuid` and `/etc/subgid` of the `tangram` entry in the mapped layout for a runner that runs as root, and of the runner's user in the rootless layout otherwise.
+/// Find the default subordinate identities, which are the first ranges in `/etc/subuid` and `/etc/subgid` of the `tangram` entry in the mapped layout for a runner that runs as root, and of the runner's user, by name or by ID, in the rootless layout otherwise, so that a runner whose user has no passwd record finds its ranges by ID.
 #[must_use]
 pub fn subordinate_ids() -> Option<crate::Ids> {
 	// Find the owner of the ranges and the helpers that install them, which a runner that runs as root does not need.
 	// SAFETY: This function has no preconditions.
 	let root = unsafe { libc::geteuid() } == 0;
 	let (owner, runner, uid_helper, gid_helper) = if root {
-		let owner = "tangram".to_owned();
+		let owner = Some("tangram".to_owned());
 		let uid_helper = PathBuf::from("/usr/bin/newuidmap");
 		let gid_helper = PathBuf::from("/usr/bin/newgidmap");
 		(owner, None, uid_helper, gid_helper)
 	} else {
-		let owner = crate::run::user_name().ok()?;
+		let owner = crate::run::try_user_name().ok()?;
 
 		// SAFETY: This function has no preconditions.
 		let uid = unsafe { libc::getuid() };
@@ -70,13 +70,13 @@ pub fn subordinate_ids() -> Option<crate::Ids> {
 	// Find the ranges.
 	let subuid = std::fs::read_to_string("/etc/subuid").ok()?;
 	let subgid = std::fs::read_to_string("/etc/subgid").ok()?;
-	let (host, count) = subordinate_range(&subuid, &owner, runner)?;
+	let (host, count) = subordinate_range(&subuid, owner.as_deref(), runner)?;
 	let uid = crate::IdMap {
 		count,
 		helper: uid_helper,
 		host,
 	};
-	let (host, count) = subordinate_range(&subgid, &owner, runner)?;
+	let (host, count) = subordinate_range(&subgid, owner.as_deref(), runner)?;
 	let gid = crate::IdMap {
 		count,
 		helper: gid_helper,
@@ -220,7 +220,7 @@ fn finish_probe_namespace(pid: libc::pid_t, parent: UnixStream) -> tg::Result<()
 }
 
 /// Find the first range in the contents of `/etc/subuid` or `/etc/subgid` that belongs to the owner, which an entry names by the owner's name or by its numeric uid.
-fn subordinate_range(contents: &str, owner: &str, uid: Option<u32>) -> Option<(u32, u32)> {
+fn subordinate_range(contents: &str, owner: Option<&str>, uid: Option<u32>) -> Option<(u32, u32)> {
 	contents.lines().find_map(|line| {
 		let mut fields = line.trim().split(':');
 		let (Some(name), Some(start), Some(count), None) =
@@ -228,7 +228,8 @@ fn subordinate_range(contents: &str, owner: &str, uid: Option<u32>) -> Option<(u
 		else {
 			return None;
 		};
-		let owned = name == owner || uid.is_some_and(|uid| name.parse::<u32>().ok() == Some(uid));
+		let owned =
+			owner == Some(name) || uid.is_some_and(|uid| name.parse::<u32>().ok() == Some(uid));
 		if !owned {
 			return None;
 		}
@@ -651,35 +652,40 @@ mod tests {
 			"
 		);
 		assert_eq!(
-			subordinate_range(contents, "nitsky", None),
+			subordinate_range(contents, Some("nitsky"), None),
 			Some((165_536, 65_536))
 		);
 		assert_eq!(
-			subordinate_range(contents, "other", Some(1001)),
+			subordinate_range(contents, Some("other"), Some(1001)),
 			Some((100_000, 65_536))
 		);
-		assert_eq!(subordinate_range(contents, "tangram", None), None);
+		assert_eq!(subordinate_range(contents, Some("tangram"), None), None);
 	}
 
 	#[test]
 	fn find_the_subordinate_range_by_uid() {
 		let contents = "1001:400000:1000\nnitsky:165536:65536\n";
 		assert_eq!(
-			subordinate_range(contents, "nitsky", Some(1001)),
+			subordinate_range(contents, Some("nitsky"), Some(1001)),
 			Some((400_000, 1000))
 		);
 		assert_eq!(
-			subordinate_range(contents, "nitsky", None),
+			subordinate_range(contents, Some("nitsky"), None),
 			Some((165_536, 65_536))
 		);
-		assert_eq!(subordinate_range(contents, "other", Some(1002)), None);
+		assert_eq!(subordinate_range(contents, Some("other"), Some(1002)), None);
+		assert_eq!(
+			subordinate_range(contents, None, Some(1001)),
+			Some((400_000, 1000))
+		);
+		assert_eq!(subordinate_range(contents, None, Some(1002)), None);
 	}
 
 	#[test]
 	fn skip_a_subordinate_range_that_overflows() {
 		let contents = "tangram:4294967295:2\ntangram:4294901760:65535\n";
 		assert_eq!(
-			subordinate_range(contents, "tangram", None),
+			subordinate_range(contents, Some("tangram"), None),
 			Some((4_294_901_760, 65_535))
 		);
 	}
