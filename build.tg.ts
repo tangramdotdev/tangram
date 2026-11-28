@@ -232,7 +232,7 @@ export const image = async (arg: {
 		executable: true,
 	});
 
-	// Collect the C library that the SDK links against, its loader, and the FoundationDB client.
+	// Collect the C library that the SDK links against, its loader, and the FoundationDB client with the zlib and xz libraries that it loads.
 	const sdk =
 		buildMachine === host
 			? std.sdk()
@@ -249,11 +249,22 @@ export const image = async (arg: {
 			? "ld-linux-aarch64.so.1"
 			: "ld-linux-x86-64.so.2"]: ldso,
 		"libfdb_c.so": executable(fdb, "lib/libfdb_c.so"),
+		"liblzma.so.5": executable(
+			xz({ build: buildMachine, host }),
+			"lib/liblzma.so.5",
+		),
+		"libz.so.1": executable(
+			zlib({ build: buildMachine, host }),
+			"lib/libz.so.1",
+		),
 	};
 	for (const name of [
 		"libc.so.6",
+		"libdl.so.2",
 		"libgcc_s.so.1",
 		"libm.so.6",
+		"libpthread.so.0",
+		"librt.so.1",
 		"libstdc++.so.6",
 	]) {
 		lib[name] = libDir.get(name).then(tg.File.expect);
