@@ -1,9 +1,13 @@
 use {tangram_cli_core::Cli, tangram_client::prelude::*};
 
-/// Create a secret with a value that is read from stdin, or prompted for without echo on a terminal, and print its checksum.
+/// Create a secret with a value that is read from stdin, or prompted for without echo on a terminal, and print the value's checksum.
 #[derive(Clone, Debug, clap::Args)]
 #[group(skip)]
 pub struct Args {
+	/// The algorithm of the printed checksum.
+	#[arg(default_value = "sha256", long)]
+	pub algorithm: tg::checksum::Algorithm,
+
 	#[command(flatten)]
 	pub ancestors: tangram_cli_core::node::Ancestors,
 
@@ -22,6 +26,7 @@ pub struct Args {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let value = crate::value::read().await?;
+	let checksum = crate::value::checksum(&value, args.algorithm);
 	let client = cli.client().await?;
 	let arg = tg::secret::create::Arg {
 		ancestors: args.ancestors.get(),
@@ -33,9 +38,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		|error| tg::error!(!error, specifier = %args.specifier, "failed to create the secret"),
 	)?;
 	if args.output.verbose {
-		cli.print_serde(output, args.print).await?;
+		cli.print_serde(output.data, args.print).await?;
 	} else {
-		Cli::print_display(output.checksum);
+		Cli::print_display(checksum);
 	}
 	Ok(())
 }

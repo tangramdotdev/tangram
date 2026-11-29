@@ -34,6 +34,15 @@ assert equal $checksum $expected "the printed checksum should be the new value's
 let value = tg --token $alice.token secret read team/key
 assert equal $value "second value" "reading the secret should print its new value"
 
+# The printed checksum uses the requested algorithm, and a read verifies a checksum of any algorithm.
+let blake3 = "second value" | tg --token $alice.token secret write --algorithm blake3 team/key | str trim
+assert ($blake3 | str starts-with "blake3:") "the printed checksum should use the requested algorithm"
+let sha512 = "second value" | tg --token $alice.token secret write --algorithm sha512 team/key | str trim
+assert equal $sha512 $"sha512:("second value" | hash sha512)" "the printed checksum should be the value's sha512 checksum"
+for checksum in [$blake3 $sha512] {
+	assert equal (tg --token $alice.token secret read --checksum $checksum team/key) "second value" "a read should verify a checksum of any algorithm"
+}
+
 # A value from stdin is stored without one trailing line ending.
 "third value\n" | tg --token $alice.token secret write team/key | ignore
 assert equal (tg --token $alice.token secret read team/key) "third value" "a trailing line ending should be stripped from stdin"

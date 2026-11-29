@@ -90,15 +90,11 @@ impl Component {
 			return Ok(None);
 		}
 
-		// Get the secret's data and create the output.
+		// Get the secret's data.
 		let Some(record) = Self::try_get_secret_record(session, &id).await? else {
 			return Ok(None);
 		};
-		let checksum = crate::checksum(&arg.value);
-		let output = tg::secret::write::Output {
-			checksum,
-			data: record.data,
-		};
+		let output = tg::secret::write::Output { data: record.data };
 
 		Ok(Some(output))
 	}

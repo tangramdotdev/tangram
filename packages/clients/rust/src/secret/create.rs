@@ -20,8 +20,6 @@ pub struct Arg {
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
-	pub checksum: tg::Checksum,
-
 	pub data: tg::secret::Data,
 }
 

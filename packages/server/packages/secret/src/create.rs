@@ -193,9 +193,7 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 
-		// Create the output.
-		let checksum = crate::checksum(&arg.value);
-		let output = tg::secret::create::Output { checksum, data };
+		let output = tg::secret::create::Output { data };
 
 		Ok(ControlFlow::Break(ControlFlow::Break(output)))
 	}

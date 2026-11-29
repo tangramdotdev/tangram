@@ -256,12 +256,8 @@ impl tangram_server_core::secret::Component for Component {
 	}
 }
 
-/// Compute the checksum of a secret's value.
-fn checksum(value: &str) -> tg::Checksum {
-	checksum_with_algorithm(value, tg::checksum::Algorithm::Sha256)
-}
-
-fn checksum_with_algorithm(value: &str, algorithm: tg::checksum::Algorithm) -> tg::Checksum {
+/// Compute the checksum of a secret's value with an algorithm.
+fn checksum(value: &str, algorithm: tg::checksum::Algorithm) -> tg::Checksum {
 	let mut writer = tg::checksum::Writer::new(algorithm);
 	writer.update(value.as_bytes());
 	writer.finalize()
@@ -272,7 +268,7 @@ fn verify_checksum(id: &tg::secret::Id, value: &str, expected: &tg::Checksum) ->
 	if expected.is_any() {
 		return Err(tg::error!(secret = %id, "a secret's checksum must not be any"));
 	}
-	let actual = checksum_with_algorithm(value, expected.algorithm());
+	let actual = checksum(value, expected.algorithm());
 	if &actual != expected {
 		return Err(tg::error!(secret = %id, %expected, "the secret's checksum does not match"));
 	}

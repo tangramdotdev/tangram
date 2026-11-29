@@ -11,6 +11,13 @@ pub(crate) async fn read() -> tg::Result<String> {
 		.map_err(|error| tg::error!(!error, "the task panicked"))?
 }
 
+/// Compute the checksum of a secret's value with an algorithm.
+pub(crate) fn checksum(value: &str, algorithm: tg::checksum::Algorithm) -> tg::Checksum {
+	let mut writer = tg::checksum::Writer::new(algorithm);
+	writer.update(value.as_bytes());
+	writer.finalize()
+}
+
 fn read_blocking() -> tg::Result<String> {
 	let stdin = std::io::stdin();
 
