@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from ..host import Http2Session
     from ..location import ArgObject as LocationArgObject
     from ..location import LocationObject
-    from ..object import ObjectData
+    from ..object import ObjectBatch, ObjectData, ObjectGet, ObjectPut
     from ..process import ProcessDataObject
     from ..process.outcome import ProcessOutcome
     from ..process.stdio import ReadArgObject, StdioChunk
@@ -288,9 +288,9 @@ class Client:
     async def try_get_object(
         self,
         id: str,
-        arg: Object.Get.Arg | None = None,
-        **options: Unpack[Object.Get.Arg],
-    ) -> Object.Get.Output | None:
+        arg: ObjectGet.Arg | None = None,
+        **options: Unpack[ObjectGet.Arg],
+    ) -> ObjectGet.Output | None:
         from .object.get import try_get_object
 
         return await try_get_object(self, id, **_options(arg, options))
@@ -298,9 +298,9 @@ class Client:
     async def get_object(
         self,
         id: str,
-        arg: Object.Get.Arg | None = None,
-        **options: Unpack[Object.Get.Arg],
-    ) -> Object.Get.Output:
+        arg: ObjectGet.Arg | None = None,
+        **options: Unpack[ObjectGet.Arg],
+    ) -> ObjectGet.Output:
         from .object.get import get_object
 
         return await get_object(self, id, **_options(arg, options))
@@ -308,12 +308,12 @@ class Client:
     async def put_object(
         self,
         id: str,
-        arg: Object.Put.Arg | ObjectData,
+        arg: ObjectPut.Arg | ObjectData,
         *,
         children: list[Referent[str]] | None = None,
         location: LocationArgObject | LocationObject | str | None = None,
         public: bool = False,
-    ) -> Object.Put.Output:
+    ) -> ObjectPut.Output:
         from .object.put import put_object
 
         if "data" in arg:
@@ -326,11 +326,11 @@ class Client:
 
     async def post_object_batch(
         self,
-        arg: Object.Batch.Arg | list[Object.Batch.Object],
+        arg: ObjectBatch.Arg | list[ObjectBatch.Object],
         *,
         location: LocationArgObject | LocationObject | str | None = None,
         public: bool = False,
-    ) -> Object.Batch.Output:
+    ) -> ObjectBatch.Output:
         from .object.batch import post_object_batch
 
         if isinstance(arg, dict):

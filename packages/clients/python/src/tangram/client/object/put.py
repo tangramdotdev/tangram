@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from tangram.client import Client
-    from tangram.object import Object
+    from tangram.object import ObjectPut
 
 from ...http import percent_encode
 from ...location import Arg as LocationArg
@@ -23,7 +23,7 @@ async def put_object(
     children=None,
     location=None,
     public: bool = False,
-) -> Object.Put.Output:
+) -> ObjectPut.Output:
     if "data" in data:
         arg = data
         data = arg["data"]

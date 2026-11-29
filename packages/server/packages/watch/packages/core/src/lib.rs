@@ -812,37 +812,59 @@ impl State {
 		// Get the new paths.
 		let paths = self.graph.paths.roots();
 
-		// Add the new paths.
-		let watcher = self.watcher.as_mut().unwrap();
-		let mut watcher_paths = watcher.paths_mut();
+		// Collect the operations that add the new paths and remove the paths that are no longer in the graph.
+		let mut operations = Vec::new();
 		for path in &paths {
 			if !self.paths.contains(path) {
 				tracing::trace!(?path, "watched");
-				watcher_paths
-					.add(path, notify::RecursiveMode::Recursive)
-					.map_err(
-						|error| tg::error!(!error, path = %path.display(), "failed to watch the path"),
-					)?;
+				operations.push(notify::PathOp::watch_recursive(path));
 				self.paths.insert(path.clone());
 			}
 		}
-
-		// Remove paths that are no longer in the graph.
 		for path in self.paths.clone() {
 			if !paths.contains(&path) {
 				tracing::trace!(?path, "unwatched");
-				let result = watcher_paths.remove(&path);
-				if let Err(error) = result {
-					tracing::error!(%error, ?path, "failed to unwatch the path");
-				}
+				operations.push(notify::PathOp::unwatch(&path));
 				self.paths.remove(&path);
 			}
 		}
 
-		// Commit.
-		watcher_paths
-			.commit()
-			.map_err(|error| tg::error!(!error, "failed to start watching the paths"))?;
+		// Apply the operations in one batch, logging the paths that fail to be unwatched and continuing with the rest.
+		let watcher = self.watcher.as_mut().unwrap();
+		loop {
+			let Err(error) = watcher.update_paths(operations) else {
+				break;
+			};
+			let remaining = error.remaining;
+			let source = error.source;
+			match error.origin {
+				Some(notify::PathOp::Unwatch(path)) => {
+					tracing::error!(error = %source, ?path, "failed to unwatch the path");
+					operations = remaining;
+				},
+				Some(notify::PathOp::Watch(path, _)) => {
+					// Restore the paths of the failed and unapplied operations.
+					self.paths.remove(&path);
+					for operation in remaining {
+						match operation {
+							notify::PathOp::Unwatch(path) => {
+								self.paths.insert(path);
+							},
+							notify::PathOp::Watch(path, _) => {
+								self.paths.remove(&path);
+							},
+							_ => (),
+						}
+					}
+					return Err(
+						tg::error!(!source, path = %path.display(), "failed to watch the path"),
+					);
+				},
+				_ => {
+					return Err(tg::error!(!source, "failed to start watching the paths"));
+				},
+			}
+		}
 
 		Ok(())
 	}
@@ -853,28 +875,25 @@ impl State {
 		let Some(watcher) = &mut self.watcher else {
 			return;
 		};
-		let mut watcher_paths = watcher.paths_mut();
 		for path in removed_paths {
 			if self.graph.paths.get(path).is_some() || self.paths.remove(path).is_none() {
 				continue;
 			}
 			tracing::trace!(path = %path.display(), "unwatched");
-			watcher_paths.remove(path).ok();
+			watcher.unwatch(path).ok();
 		}
-		watcher_paths.commit().ok();
 	}
 
 	#[cfg(target_os = "linux")]
 	fn update_paths_linux(&mut self, next: usize) -> tg::Result<()> {
 		// Add the new paths, stopping at the first path that cannot be watched.
 		let watcher = self.watcher.as_mut().unwrap();
-		let mut watcher_paths = watcher.paths_mut();
 		for (_, node) in self.graph.nodes.range(next..) {
 			let Some(path) = &node.path else {
 				continue;
 			};
 			tracing::trace!(path = %path.display(), "watched");
-			let result = Self::add_path_linux(&mut *watcher_paths, &mut self.paths, path);
+			let result = Self::add_path_linux(watcher, &mut self.paths, path);
 			let Err(error) = result else {
 				continue;
 			};
@@ -894,17 +913,12 @@ impl State {
 			return Err(tg::error!(!error, path = %path.display(), "failed to watch the path"));
 		}
 
-		// Commit.
-		watcher_paths
-			.commit()
-			.map_err(|error| tg::error!(!error, "failed to watch the paths"))?;
-
 		Ok(())
 	}
 
 	#[cfg(target_os = "linux")]
 	fn add_path_linux(
-		watcher: &mut dyn notify::PathsMut,
+		watcher: &mut notify::RecommendedWatcher,
 		paths: &mut Paths,
 		path: &Path,
 	) -> tg::Result<()> {
@@ -918,12 +932,12 @@ impl State {
 		if let Some(previous) = paths.get(path)
 			&& inode.as_ref().ok() != Some(previous)
 		{
-			watcher.remove(path).ok();
+			watcher.unwatch(path).ok();
 			paths.remove(path);
 		}
 		let inode = inode.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
 		watcher
-			.add(path, notify::RecursiveMode::NonRecursive)
+			.watch(path, notify::RecursiveMode::NonRecursive)
 			.map_err(|error| tg::error!(!error, "failed to watch the path"))?;
 		paths.insert(path.to_owned(), inode);
 

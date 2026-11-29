@@ -307,6 +307,12 @@ impl Runtime {
 			let value = Serde::<tg::value::Data>::deserialize(&ctx, value)?;
 			Ok(value)
 		});
+		let future = async {
+			match future.await {
+				Ok(result) => result,
+				Err(error) => Err(self.job_error(error).await),
+			}
+		};
 		let mut rejections = self.state.rejections.subscribe();
 		let rejection = async {
 			loop {
@@ -319,9 +325,7 @@ impl Runtime {
 						})?,
 				);
 				// Allow the current microtask checkpoint to attach rejection handlers.
-				self.context
-					.with(|ctx| while ctx.execute_pending_job() {})
-					.await;
+				self.drain_jobs().await?;
 				if let Some(rejection) = rejections.borrow().first() {
 					return Ok::<_, tg::Error>(rejection.error.clone());
 				}
@@ -349,9 +353,7 @@ impl Runtime {
 			}
 		})
 		.await;
-		self.context
-			.with(|ctx| while ctx.execute_pending_job() {})
-			.await;
+		self.drain_jobs().await?;
 		if let Some(rejection) = self.state.rejections.borrow().first() {
 			return Err(rejection.error.clone());
 		}
@@ -373,7 +375,8 @@ impl Runtime {
 
 	async fn evaluate_repl(&self, source: String) -> tg::Result<()> {
 		let state = self.state.clone();
-		self.context
+		let result = self
+			.context
 			.async_with(async move |ctx| {
 				let promise = {
 					let mut options = qjs::context::EvalOptions::default();
@@ -427,6 +430,27 @@ impl Runtime {
 					.map_err(|error| self::error::from_catch(&state, &ctx, error))?;
 				Ok(())
 			})
+			.await;
+		match result {
+			Ok(result) => result,
+			Err(error) => Err(self.job_error(error).await),
+		}
+	}
+
+	async fn drain_jobs(&self) -> tg::Result<()> {
+		let state = self.state.clone();
+		self.context
+			.with(move |ctx| {
+				ctx.drain_jobs()
+					.map_err(|error| self::error::from_job_error(&state, &ctx, &error))
+			})
+			.await
+	}
+
+	async fn job_error(&self, error: qjs::JobError) -> tg::Error {
+		let state = self.state.clone();
+		self.context
+			.with(move |ctx| self::error::from_job_error(&state, &ctx, &error))
 			.await
 	}
 }

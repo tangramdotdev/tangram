@@ -130,7 +130,7 @@ where
 		&self,
 		_ctx: virtiofsd::filesystem::Context,
 		parent: u64,
-		name: &CStr,
+		name: virtiofsd::filename::LookupName<'_>,
 	) -> Result<virtiofsd::filesystem::Entry> {
 		let name = name
 			.to_str()
@@ -357,12 +357,12 @@ impl<P> virtiofsd::filesystem::SerializableFileSystem for Adapter<P>
 where
 	P: Provider + Send + Sync,
 {
-	fn serialize(&self, _state_pipe: std::fs::File) -> Result<()> {
+	fn serialize(&self, _state_pipe: std::fs::File, _extra_state: Option<&[u8]>) -> Result<()> {
 		Ok(())
 	}
 
-	fn deserialize_and_apply(&self, _state_pipe: std::fs::File) -> Result<()> {
-		Ok(())
+	fn deserialize_and_apply(&self, _state_pipe: std::fs::File) -> Result<Option<Vec<u8>>> {
+		Ok(None)
 	}
 }
 

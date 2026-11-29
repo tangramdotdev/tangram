@@ -20,14 +20,14 @@ fn replacing_a_watched_directory_releases_the_moved_inode() {
 	)
 	.unwrap();
 	let mut paths = BTreeMap::new();
-	State::add_path_linux(&mut *watcher.paths_mut(), &mut paths, &path).unwrap();
+	State::add_path_linux(&mut watcher, &mut paths, &path).unwrap();
 
 	// Replace the directory repeatedly while keeping the moved directories alive.
 	for index in 0..3 {
 		let moved = temp.path().join(format!("moved{index}"));
 		std::fs::rename(&path, &moved).unwrap();
 		std::fs::create_dir(&path).unwrap();
-		State::add_path_linux(&mut *watcher.paths_mut(), &mut paths, &path).unwrap();
+		State::add_path_linux(&mut watcher, &mut paths, &path).unwrap();
 	}
 
 	// Changes in the moved directories must not be reported as changes in the replacement.
