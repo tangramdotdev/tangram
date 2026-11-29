@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A wrong checksum fails the process, and a cacheable process must read a secret with a checksum, while a process that is not cacheable may read it without one.
+# A wrong checksum fails the process, and a process must read a secret with a checksum unless its sandbox has network access.
 
 let local = server spawn --busybox --config { authentication: { users: { providers: { insecure: true } } } }
 let alice = tg login --verbose --name alice | from json
@@ -15,13 +15,17 @@ let path = artifact {
 			const key = tg.secret("team/key", "' + $wrong + '");
 			return tg.build`printf "%s" "$KEY" > ${tg.output}`.env(tg.build(busybox)).env({ KEY: tg`${key}` });
 		}
-		export function cacheable() {
+		export function build() {
 			const key = tg.secret("team/key");
 			return tg.build`printf "%s" "$KEY" > ${tg.output}`.env(tg.build(busybox)).env({ KEY: tg`${key}` });
 		}
-		export function uncacheable() {
+		export function run() {
 			const key = tg.secret("team/key");
 			return tg.run`printf "%s" "$KEY"`.env(tg.build(busybox)).env({ KEY: tg`${key}` }).sandbox();
+		}
+		export function network() {
+			const key = tg.secret("team/key");
+			return tg.run`printf "%s" "$KEY"`.env(tg.build(busybox)).env({ KEY: tg`${key}` }).network(true);
 		}
 	'),
 }
@@ -32,11 +36,14 @@ failure $output "a wrong checksum should fail the process"
 assert ($output.stderr =~ "the secret's checksum does not match") "the error should say that the checksum does not match"
 assert ($output.stderr !~ "s3cr3t") "the error should not contain the value"
 
-# A cacheable process cannot read a secret without a checksum.
-let output = tg --token $alice.token build $"($path)#cacheable" | complete
-failure $output "a cacheable process should not read a secret without a checksum"
-assert ($output.stderr =~ "a cacheable process must read a secret with a checksum") "the error should say that a checksum is required"
+# A process without network access cannot read a secret without a checksum.
+let output = tg --token $alice.token build $"($path)#build" | complete
+failure $output "a build without network access should not read a secret without a checksum"
+assert ($output.stderr =~ "network access is disabled for the origin sandbox") "the error should say that network access is disabled"
+let output = tg --token $alice.token run $"($path)#run" | complete
+failure $output "a run without network access should not read a secret without a checksum"
+assert ($output.stderr =~ "network access is disabled for the origin sandbox") "the error should say that network access is disabled"
 
-# A process that is not cacheable reads a secret without a checksum.
-let output = tg --token $alice.token run $"($path)#uncacheable"
-assert equal $output "s3cr3t" "a process that is not cacheable should read a secret without a checksum"
+# A process with network access reads a secret without a checksum.
+let output = tg --token $alice.token run $"($path)#network"
+assert equal $output "s3cr3t" "a process with network access should read a secret without a checksum"
