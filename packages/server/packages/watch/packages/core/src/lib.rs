@@ -434,6 +434,7 @@ impl Watch {
 		let state = self.state.clone();
 		async move {
 			loop {
+				// Wait for the index task.
 				let (index_task, version) = {
 					let state = state.lock().unwrap();
 					(state.index_task.clone(), state.version)
@@ -443,11 +444,28 @@ impl Watch {
 					.await
 					.map_err(|error| tg::error!(!error, "the indexing task panicked"))
 					.and_then(|result| result);
-				let state = state.lock().unwrap();
+
+				// Get the graph.
+				let graph = {
+					let state = state.lock().unwrap();
+					if state.version != version {
+						continue;
+					}
+					result?;
+					state.graph.clone()
+				};
+
+				// Find the paths whose metadata no longer matches the graph, because the events for changes made before this call may not have been delivered yet.
+				let paths = tokio::task::spawn_blocking(move || State::changed_paths(&graph, 0))
+					.await
+					.map_err(|error| tg::error!(!error, "the metadata task panicked"))?;
+
+				// Remove the nodes for the changed paths and create the snapshot.
+				let mut state = state.lock().unwrap();
 				if state.version != version {
 					continue;
 				}
-				result?;
+				state.remove_changed_paths(paths);
 				let snapshot = Snapshot {
 					graph: state.graph.clone(),
 					id,
@@ -648,8 +666,9 @@ impl State {
 			},
 		};
 
-		// Remove the nodes for paths that changed after the checkin read them and before they were watched.
-		self.remove_changed_paths(next);
+		// Remove the nodes for paths that changed after the checkin read them and before they were watched, because no event reports such a change.
+		let paths = Self::changed_paths(&self.graph, next);
+		self.remove_changed_paths(paths);
 	}
 
 	fn try_watch_paths(&mut self, next: usize) -> tg::Result<usize> {
@@ -670,22 +689,23 @@ impl State {
 		Ok(next)
 	}
 
-	fn remove_changed_paths(&mut self, next: usize) {
-		// Find the paths read by the checkin whose metadata no longer matches the graph, because no event reports a change made before a path was watched.
-		let paths = self
-			.graph
+	fn changed_paths(graph: &Graph, next: usize) -> Vec<PathBuf> {
+		graph
 			.nodes
 			.range(next..)
 			.filter_map(|(_, node)| node.path.clone())
-			.filter(|path| !Self::graph_matches_path(&self.graph, path))
-			.collect::<Vec<_>>();
+			.filter(|path| !Self::graph_matches_path(graph, path))
+			.collect()
+	}
+
+	fn remove_changed_paths(&mut self, paths: Vec<PathBuf>) {
 		if paths.is_empty() {
 			return;
 		}
 
 		// Remove the nodes and invalidate any checkins that read the paths before the change.
 		for path in &paths {
-			tracing::trace!(path = %path.display(), "changed before it was watched");
+			tracing::trace!(path = %path.display(), "changed");
 			self.remove_path(path);
 		}
 		self.version += 1;

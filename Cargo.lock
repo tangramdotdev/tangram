@@ -12295,6 +12295,7 @@ version = "0.0.0"
 dependencies = [
  "fnv",
  "futures",
+ "im",
  "notify 9.0.0",
  "tangram_client",
  "tangram_futures",

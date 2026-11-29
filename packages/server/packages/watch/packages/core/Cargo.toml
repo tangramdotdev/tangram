@@ -28,5 +28,6 @@ tangram_server_config = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[dev-dependencies]
+im = { workspace = true }
 tangram_util = { workspace = true }
