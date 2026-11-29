@@ -46,6 +46,7 @@ from ..mutation import UNSET, Mutation
 from ..object import Object
 from ..placeholder import Placeholder
 from ..referent import Referent
+from ..secret import Secret
 from ..template import Template
 
 # Internal mutation records can include the missing-value sentinel.
@@ -97,6 +98,8 @@ class Printer:
             return self.template(value)
         if isinstance(value, Placeholder):
             return self.placeholder(value)
+        if isinstance(value, Secret):
+            return self.secret(value)
         if isinstance(value, Mapping):
             return self.map(
                 {
@@ -622,6 +625,12 @@ class Printer:
 
     def placeholder(self, value: Placeholder) -> str:
         return self.call("placeholder", self.string(value.name))
+
+    def secret(self, value: Secret) -> str:
+        args = [self.string(value.selector)]
+        if value.checksum is not None:
+            args.append(self.string(value.checksum))
+        return self.call("secret", (self.style(",") + " ").join(args))
 
     def template(self, value: Template) -> str:
         return (

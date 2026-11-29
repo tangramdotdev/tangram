@@ -678,6 +678,7 @@ impl Server {
 				session.server.components.grant.request(&session, request)
 			},
 			(_, ["groups", ..]) => session.server.components.group.request(&session, request),
+			(_, ["secrets", ..]) => session.server.components.secret.request(&session, request),
 			(_, ["health", ..]) => session.server.components.health.request(&session, request),
 			(_, ["index"]) => session.server.components.indexer.request(&session, request),
 			(_, ["list", ..]) => session.server.components.list.request(&session, request),

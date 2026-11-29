@@ -167,6 +167,12 @@ impl From<tg::Placeholder> for Value {
 	}
 }
 
+impl From<tg::Secret> for Value {
+	fn from(value: tg::Secret) -> Self {
+		Self::String(tg::Value::Secret(value))
+	}
+}
+
 impl From<String> for Value {
 	fn from(value: String) -> Self {
 		Self::String(tg::Value::String(value))

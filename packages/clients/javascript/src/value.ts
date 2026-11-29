@@ -17,7 +17,8 @@ export type Value =
 	| tg.Mutation
 	| tg.Module
 	| tg.Template
-	| tg.Placeholder;
+	| tg.Placeholder
+	| tg.Secret;
 
 declare const nonValue: unique symbol;
 
@@ -69,6 +70,8 @@ export namespace Value {
 			return { kind: "template", value: tg.Template.toData(value) };
 		} else if (value instanceof tg.Placeholder) {
 			return { kind: "placeholder", value: tg.Placeholder.toData(value) };
+		} else if (value instanceof tg.Secret) {
+			return { kind: "secret", value: tg.Secret.toData(value) };
 		} else if (typeof value === "object") {
 			return {
 				kind: "map",
@@ -115,6 +118,8 @@ export namespace Value {
 			return tg.Template.fromData(data.value);
 		} else if (data.kind === "placeholder") {
 			return tg.Placeholder.fromData(data.value);
+		} else if (data.kind === "secret") {
+			return tg.Secret.fromData(data.value);
 		} else {
 			throw new Error("unknown value data");
 		}
@@ -134,7 +139,8 @@ export namespace Value {
 			value instanceof tg.Mutation ||
 			value instanceof tg.Module ||
 			value instanceof tg.Template ||
-			value instanceof tg.Placeholder
+			value instanceof tg.Placeholder ||
+			value instanceof tg.Secret
 		);
 	};
 
@@ -166,6 +172,7 @@ export namespace Value {
 			value instanceof tg.Module ||
 			value instanceof tg.Template ||
 			value instanceof tg.Placeholder ||
+			value instanceof tg.Secret ||
 			tg.Object.is(value)
 		) {
 			return false;
@@ -186,7 +193,7 @@ export namespace Value {
 			return tg.Module.children(value);
 		} else if (value instanceof tg.Template) {
 			return value.objects();
-		} else if (value instanceof tg.Placeholder) {
+		} else if (value instanceof tg.Placeholder || value instanceof tg.Secret) {
 			return [];
 		} else {
 			return [];
@@ -358,7 +365,8 @@ export namespace Value {
 		| { kind: "mutation"; value: tg.Mutation.Data }
 		| { kind: "module"; value: tg.Module.Data }
 		| { kind: "template"; value: tg.Template.Data }
-		| { kind: "placeholder"; value: tg.Placeholder.Data };
+		| { kind: "placeholder"; value: tg.Placeholder.Data }
+		| { kind: "secret"; value: tg.Secret.Data };
 
 	export namespace Data {
 		export let children = (data: tg.Value.Data): Array<tg.Object.Id> => {

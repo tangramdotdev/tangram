@@ -20,13 +20,13 @@ use {
 			RunnerBackend, RunnerResources, S3Archive, Sandbox, SandboxNetwork,
 			SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest, ScyllaCache,
 			ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
-			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution, ServerClient,
-			Service, Spawn, SqliteDatabase, SyncGet, SyncGetCheckout, SyncGetDatabase,
-			SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject, SyncOptions, SyncPut,
-			SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore, TokenPreviousSecret,
-			TokenSecret, TokenSecrets, TursoDatabase, Usage, UserAuthentication, Verification,
-			VerificationIndex, VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs,
-			VfsPassthrough, Watch, Write,
+			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution, SecretKey,
+			Secrets, ServerClient, Service, Spawn, SqliteDatabase, SyncGet, SyncGetCheckout,
+			SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject,
+			SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore,
+			TokenPreviousSecret, TokenSecret, TokenSecrets, TursoDatabase, Usage,
+			UserAuthentication, Verification, VerificationIndex, VerificationPermissions, Vfs,
+			VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch, Write,
 		},
 	},
 	tangram_client::prelude::*,
@@ -166,6 +166,9 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 	}
 	if let Some(source) = source.scheduler {
 		target.scheduler = resolve_scheduler(&source);
+	}
+	if let Some(source) = source.secrets {
+		target.secrets = resolve_secrets(source)?;
 	}
 	if let Some(source) = source.cache {
 		target.cache = resolve_cache(source)?;
@@ -408,6 +411,26 @@ fn resolve_authorization(source: Authorization) -> tg::Result<server::Authorizat
 	if let Some(source) = source.tokens {
 		target.tokens = resolve_bool_or(source, resolve_token_secrets)?;
 	}
+
+	Ok(target)
+}
+
+fn resolve_secrets(source: Secrets) -> tg::Result<server::Secrets> {
+	let mut target = server::Secrets::default();
+	if let Some(keys) = source.keys {
+		target.keys = keys
+			.into_iter()
+			.map(resolve_secret_key)
+			.collect::<tg::Result<_>>()?;
+	}
+
+	Ok(target)
+}
+
+fn resolve_secret_key(source: SecretKey) -> tg::Result<server::SecretKey> {
+	let id = required(source.id, "secrets.keys[].id")?;
+	let path = required(source.path, "secrets.keys[].path")?;
+	let target = server::SecretKey { id, path };
 
 	Ok(target)
 }

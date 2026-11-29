@@ -55,6 +55,8 @@ export class Printer {
 					return this.template(value_);
 				} else if (value_ instanceof tg.Placeholder) {
 					return this.placeholder(value_);
+				} else if (value_ instanceof tg.Secret) {
+					return this.secret(value_);
 				} else if (tg.Value.isMap(value_)) {
 					return this.map(
 						Object.fromEntries(
@@ -667,6 +669,14 @@ export class Printer {
 
 	private placeholder(value: tg.Placeholder): string {
 		return this.call("placeholder", this.string(value.name));
+	}
+
+	private secret(value: tg.Secret): string {
+		let args = [this.string(value.selector)];
+		if (value.checksum !== null) {
+			args.push(this.string(value.checksum));
+		}
+		return this.call("secret", args.join(`${this.style(",")} `));
 	}
 
 	private template(value_: tg.Template): string {

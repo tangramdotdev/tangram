@@ -80,6 +80,7 @@ pub mod remote;
 pub mod runner;
 pub mod sandbox;
 pub mod scheduler;
+pub mod secret;
 pub mod service;
 pub mod session;
 pub mod stream;
@@ -163,6 +164,7 @@ pub struct Components {
 	pub runner: Box<dyn self::runner::Component>,
 	pub sandbox: Box<dyn self::sandbox::Component>,
 	pub scheduler: Box<dyn self::scheduler::Component>,
+	pub secret: Box<dyn self::secret::Component>,
 	pub sync: Box<dyn self::sync::Component>,
 	pub tag: Box<dyn self::tag::Component>,
 	pub usage: Box<dyn self::usage::Component>,

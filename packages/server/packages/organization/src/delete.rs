@@ -321,6 +321,10 @@ impl Component {
 				where parent = {p}1
 				union all
 				select 1
+				from secrets
+				where parent = {p}1
+				union all
+				select 1
 				from tags
 				where parent = {p}1
 				limit 1;

@@ -27,6 +27,7 @@ mod response;
 mod runner;
 mod sandbox;
 mod scheduler;
+mod secret;
 mod sync;
 mod tag;
 #[cfg(test)]

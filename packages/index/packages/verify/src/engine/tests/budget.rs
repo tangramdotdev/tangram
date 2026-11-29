@@ -154,6 +154,7 @@ async fn bounded(kind: Kind) {
 						0,
 					),
 					facts::Request::Id { id } => (facts::Output::Id(Some(id)), 1),
+					facts::Request::Secret { .. } => (facts::Output::Secret(None), 1),
 					facts::Request::Tag { .. } => (facts::Output::Tag(None), 1),
 					facts::Request::TargetTags { .. } => (
 						facts::Output::Tags {

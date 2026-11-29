@@ -1,0 +1,37 @@
+use {tangram_cli_core::Cli, tangram_client::prelude::*};
+
+/// Get a secret's metadata, without its value or its checksum.
+#[derive(Clone, Debug, clap::Args)]
+#[group(skip)]
+pub struct Args {
+	/// The checksum that the value must match, which allows the get without network access.
+	#[arg(long)]
+	pub checksum: Option<tg::Checksum>,
+
+	#[command(flatten)]
+	pub location: tangram_cli_core::location::Args,
+
+	#[command(flatten)]
+	pub print: tangram_cli_core::print::Options,
+
+	#[arg(index = 1)]
+	pub secret: tg::Referent<tg::secret::Selector>,
+}
+
+pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	let client = cli.client().await?;
+	let arg = tg::secret::get::Arg {
+		checksum: args.checksum,
+		location: args.location.get_for_options(&args.secret),
+		tokens: args.secret.options.tokens,
+	};
+	let output = client
+		.try_get_secret(&args.secret.node, arg)
+		.await
+		.map_err(
+			|error| tg::error!(!error, secret = %args.secret.node, "failed to get the secret"),
+		)?
+		.ok_or_else(|| tg::error!(secret = %args.secret.node, "failed to find the secret"))?;
+	cli.print_serde(output.data, args.print).await?;
+	Ok(())
+}

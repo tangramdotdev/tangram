@@ -2206,8 +2206,29 @@ impl Component {
 			let guest_output_path = sandbox.guest_output_path_for_process(&sandbox_process);
 			let host_output_path = sandbox.host_output_path_for_process(&sandbox_process);
 
+			// Read the values of the secrets that the command renders, as the process and from its sandbox.
+			let context = tangram_server_core::context::Context {
+				origin: tangram_server_core::context::Origin::Sandbox(sandbox.index()),
+				principal: tg::Principal::Process(id.clone()),
+				process: Some(id.clone()),
+				token: None,
+				..session.context.clone()
+			};
+			let process_session = session.server.session(&context);
+			let secrets = tg::secret::Values::read_with_instance(
+				&process_session,
+				command.rendered_secrets(),
+			)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to read the secrets"))?;
+
 			// Render the args.
-			let args = render_args(&command.args, &guest_store_path, &guest_output_path)?;
+			let args = render_args(
+				&command.args,
+				&guest_store_path,
+				&secrets,
+				&guest_output_path,
+			)?;
 
 			// Get the working directory. On macOS there is no chroot, so "/" is the host root and not writable. Default to the scratch directory instead.
 			let cwd = if let Some(cwd) = &command.cwd {
@@ -2219,7 +2240,12 @@ impl Component {
 			};
 
 			// Render the env.
-			let mut env = render_env(&command.env, &guest_store_path, &guest_output_path)?;
+			let mut env = render_env(
+				&command.env,
+				&guest_store_path,
+				&secrets,
+				&guest_output_path,
+			)?;
 			let engine = match session.server.config.runner.javascript.engine {
 				tangram_server_core::config::JavaScriptEngine::Auto => "auto",
 				tangram_server_core::config::JavaScriptEngine::QuickJs => "quickjs",
@@ -2729,12 +2755,13 @@ impl Component {
 fn render_args(
 	args: &[tg::command::data::Value],
 	store_path: &Path,
+	secrets: &tg::secret::Values,
 	output_path: &Path,
 ) -> tg::Result<Vec<String>> {
 	args.iter()
 		.map(|arg| match arg {
 			tg::command::data::Value::String(value) => {
-				render_value_string(value, store_path, output_path)
+				render_value_string(value, store_path, secrets, output_path)
 			},
 			tg::command::data::Value::Value(value) => {
 				let value = tg::Value::try_from_data(value.clone())?;
@@ -2755,6 +2782,7 @@ fn render_value(value: &tg::Value) -> String {
 fn render_env(
 	env: &BTreeMap<String, tg::command::data::Value>,
 	store_path: &Path,
+	secrets: &tg::secret::Values,
 	output_path: &Path,
 ) -> tg::Result<BTreeMap<String, String>> {
 	for key in env.keys() {
@@ -2771,7 +2799,7 @@ fn render_env(
 			let key = key.clone();
 			let value = match value {
 				tg::command::data::Value::String(value) => {
-					render_value_string(value, store_path, output_path)?
+					render_value_string(value, store_path, secrets, output_path)?
 				},
 				tg::command::data::Value::Value(value) => {
 					let value = tg::Value::try_from_data(value.clone())?;
@@ -2798,6 +2826,7 @@ fn render_env(
 fn render_value_string(
 	value: &tg::value::Data,
 	store_path: &Path,
+	secrets: &tg::secret::Values,
 	output_path: &Path,
 ) -> tg::Result<String> {
 	match value {
@@ -2827,7 +2856,20 @@ fn render_value_string(
 					))
 				}
 			},
+			tg::template::data::Component::Secret(secret) => Ok(secrets
+				.get(secret)
+				.ok_or_else(
+					|| tg::error!(secret = %secret.selector, "failed to find the secret's value"),
+				)?
+				.to_owned()
+				.into()),
 		}),
+		tg::value::Data::Secret(secret) => Ok(secrets
+			.get(secret)
+			.ok_or_else(
+				|| tg::error!(secret = %secret.selector, "failed to find the secret's value"),
+			)?
+			.to_owned()),
 		tg::value::Data::Placeholder(placeholder) => {
 			if placeholder.name == "output" {
 				Ok(output_path.to_str().unwrap().to_owned())

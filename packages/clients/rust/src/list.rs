@@ -45,6 +45,10 @@ pub struct Arg {
 
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	pub secrets: bool,
+
+	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default = "return_true", skip_serializing_if = "is_true")]
 	pub tags: bool,
 
 	#[serde(alias = "ttl", default, skip_serializing_if = "is_default")]
@@ -88,6 +92,7 @@ impl Default for Arg {
 			organizations: true,
 			recursive: false,
 			reverse: false,
+			secrets: true,
 			tags: true,
 			time_to_live: tg::remote::cache::TimeToLive::default(),
 			users: true,

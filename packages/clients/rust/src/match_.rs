@@ -34,6 +34,9 @@ pub struct Arg {
 	pub reverse: bool,
 
 	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	pub secrets: bool,
+
+	#[serde(default = "return_true", skip_serializing_if = "is_true")]
 	pub tags: bool,
 
 	#[serde(alias = "ttl", default, skip_serializing_if = "is_default")]
@@ -60,6 +63,7 @@ impl Default for Arg {
 			organizations: true,
 			pattern: tg::specifier::Pattern::default(),
 			reverse: false,
+			secrets: true,
 			tags: true,
 			time_to_live: tg::remote::cache::TimeToLive::default(),
 			tokens: tg::authorization::Tokens::default(),

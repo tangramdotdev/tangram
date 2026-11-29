@@ -438,6 +438,9 @@ impl Component {
 			if id.kind() == tg::id::Kind::Tag {
 				return Err(tg::error!("a tag cannot be a parent"));
 			}
+			if id.kind() == tg::id::Kind::Secret {
+				return Err(tg::error!("a secret cannot be a parent"));
+			}
 			parent = Some(id);
 		}
 

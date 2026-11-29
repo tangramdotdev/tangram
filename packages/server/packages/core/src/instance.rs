@@ -17,6 +17,7 @@ mod process;
 mod remote;
 mod runner;
 mod sandbox;
+mod secret;
 mod tag;
 mod user;
 mod watch;

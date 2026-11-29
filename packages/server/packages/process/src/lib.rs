@@ -310,6 +310,7 @@ impl Component {
 			| tg::value::Data::Null
 			| tg::value::Data::Number(_)
 			| tg::value::Data::Placeholder(_)
+			| tg::value::Data::Secret(_)
 			| tg::value::Data::String(_) => true,
 		}
 	}
@@ -345,6 +346,7 @@ impl Component {
 				Self::object_token_grants_subtree_for_process(session, artifact)
 			},
 			tg::template::data::Component::Placeholder(_)
+			| tg::template::data::Component::Secret(_)
 			| tg::template::data::Component::String(_) => true,
 		})
 	}

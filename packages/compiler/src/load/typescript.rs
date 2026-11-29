@@ -150,6 +150,7 @@ pub(super) fn type_(type_: &tg::interface::Type, names: &Names) -> String {
 			.imports
 			.get(import)
 			.map_or_else(|| "tg.Value".to_owned(), |alias| format!("{alias}.{name}")),
+		tg::interface::Type::Secret => "tg.Secret".to_owned(),
 		tg::interface::Type::String => "string".to_owned(),
 		tg::interface::Type::Symlink => "tg.Symlink".to_owned(),
 		tg::interface::Type::Template => "tg.Template".to_owned(),

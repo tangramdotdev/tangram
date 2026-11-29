@@ -89,6 +89,8 @@ pub struct Config {
 
 	pub sandbox: Sandbox,
 
+	pub secrets: Secrets,
+
 	pub sync: Sync,
 
 	pub usage: Usage,
@@ -275,6 +277,19 @@ pub struct Github {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Authorization {
 	pub tokens: Option<TokenSecrets>,
+}
+
+/// The keys that encrypt secret values at rest. The first key encrypts new values, and every key decrypts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Secrets {
+	pub keys: Vec<SecretKey>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SecretKey {
+	pub id: String,
+
+	pub path: PathBuf,
 }
 
 #[derive(Clone, Debug)]
@@ -2365,6 +2380,7 @@ impl Default for Config {
 			runners: false,
 			sandbox: Sandbox::default(),
 			scheduler: Scheduler::default(),
+			secrets: Secrets::default(),
 			sync: Sync::default(),
 			usage: Usage::default(),
 			verification: Verification::default(),

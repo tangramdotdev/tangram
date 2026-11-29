@@ -153,6 +153,10 @@ pub struct Config {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub scheduler: Option<Scheduler>,
 
+	/// Configure the keys that encrypt secret values at rest.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub secrets: Option<Secrets>,
+
 	/// Configure how the CLI starts and stops the server.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub server: Option<ServerOptions>,
@@ -479,6 +483,28 @@ pub struct Github {
 pub struct Authorization {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tokens: Option<BoolOr<TokenSecrets>>,
+}
+
+#[serde_as]
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Secrets {
+	/// The keys, of which the first encrypts new values and every key decrypts.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub keys: Option<Vec<SecretKey>>,
+}
+
+#[serde_as]
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecretKey {
+	/// The key's ID, which is stored with each value that the key encrypts.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub id: Option<String>,
+
+	/// The path of a file that contains the key's 32 bytes, either raw or hex encoded.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub path: Option<PathBuf>,
 }
 
 #[serde_as]

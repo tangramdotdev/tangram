@@ -28,6 +28,7 @@ from ..file.xattrs import read_error, read_outcome, read_output
 from ..object import Object
 from ..referent import Referent, ReferentOptions
 from ..resolve import Unresolved, resolve
+from ..secret import Secret
 from ..symlink import Symlink
 from ..value import Placeholder, Template, Value
 
@@ -499,6 +500,24 @@ async def prepare_local(command, client, output_path, options=None):
             raise ValueError("checkout returned an unexpected number of paths")
         paths = dict(zip(artifacts, result["paths"], strict=True))
 
+    # Read the value of each secret that the command renders.
+    secret_values = {}
+    for value in [*data.get("args", []), *data.get("env", {}).values()]:
+        value = command_value(value)
+        if value.kind != "string":
+            continue
+        components = (
+            value.value.components
+            if isinstance(value.value, Template)
+            else [value.value]
+        )
+        for component in components:
+            if not isinstance(component, Secret):
+                continue
+            key = (component.selector, component.checksum)
+            if key not in secret_values:
+                secret_values[key] = await component.read(client)
+
     def render(value):
         if isinstance(value, str):
             return value
@@ -510,6 +529,13 @@ async def prepare_local(command, client, output_path, options=None):
             if value.name == "output":
                 return output_path
             raise ValueError("invalid placeholder")
+        if isinstance(value, Secret):
+            key = (value.selector, value.checksum)
+            if key not in secret_values:
+                raise ValueError(
+                    f"failed to find the value of the secret {value.selector}"
+                )
+            return secret_values[key]
         return Value.stringify(value)
 
     def render_command_value(value):

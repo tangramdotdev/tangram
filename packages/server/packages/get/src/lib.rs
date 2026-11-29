@@ -77,7 +77,10 @@ impl Component {
 	{
 		if matches!(
 			id.kind(),
-			tg::id::Kind::Group | tg::id::Kind::Organization | tg::id::Kind::User
+			tg::id::Kind::Group
+				| tg::id::Kind::Organization
+				| tg::id::Kind::Secret
+				| tg::id::Kind::User
 		) || (options.tokens.is_empty() && id.kind() == tg::id::Kind::Tag)
 		{
 			let output = self

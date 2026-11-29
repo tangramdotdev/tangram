@@ -117,6 +117,9 @@ pub enum Request {
 		ids: Vec<tg::sandbox::Id>,
 	},
 	TryGetScheduler(crate::scheduler::get::Arg),
+	TryGetSecrets {
+		ids: Vec<tg::secret::Id>,
+	},
 	TryGetSpecifiersForIds {
 		ids: Vec<tg::Id>,
 	},
@@ -177,6 +180,7 @@ pub enum Response {
 	TryGetSandboxScheduler(Option<tg::scheduler::Id>),
 	TryGetSandboxes(Vec<Option<crate::sandbox::Sandbox>>),
 	TryGetScheduler(Option<crate::scheduler::Scheduler>),
+	TryGetSecrets(Vec<Option<crate::secret::Secret>>),
 	TryGetSpecifiersForIds(Vec<Option<tg::Specifier>>),
 	TryGetSyncs(Vec<Option<crate::sync::Sync>>),
 	TryGetTags(Vec<Option<crate::tag::Tag>>),

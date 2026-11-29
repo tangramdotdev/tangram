@@ -114,6 +114,7 @@ class Printer {
 			} else if (
 				tg.Object.is(value_) ||
 				value_ instanceof tg.Placeholder ||
+				value_ instanceof tg.Secret ||
 				value_ instanceof Uint8Array ||
 				value_ instanceof tg.Mutation ||
 				value_ instanceof tg.Template

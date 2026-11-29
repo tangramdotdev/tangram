@@ -53,6 +53,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		organizations: args.entries.organizations(),
 		pattern: args.pattern.clone(),
 		reverse: args.reverse,
+		secrets: args.entries.secrets(),
 		tags: args.entries.tags(),
 		time_to_live: args.time_to_live.get(),
 		tokens: tg::authorization::Tokens::default(),

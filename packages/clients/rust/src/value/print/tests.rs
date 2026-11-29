@@ -144,3 +144,57 @@ fn token() -> tg::authorization::Token {
 	};
 	tg::authorization::Token::sign(body, &secret).unwrap()
 }
+
+#[test]
+fn secrets_round_trip_through_tgon_json_and_tangram_serialization() {
+	let checksum = "sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+		.parse::<tg::Checksum>()
+		.unwrap();
+	let specifier = "group/secrets/key".parse::<tg::Specifier>().unwrap();
+	let secrets = [
+		tg::Secret::new(specifier.clone(), None),
+		tg::Secret::new(specifier, Some(checksum)),
+		tg::Secret::new(tg::secret::Id::new(), None),
+	];
+	for secret in secrets {
+		let template = tg::Template::with_components([
+			tg::template::Component::String("key=".to_owned()),
+			tg::template::Component::Secret(secret.clone()),
+		]);
+		for value in [
+			tg::Value::Secret(secret.clone()),
+			tg::Value::Template(template),
+		] {
+			// The value round trips through TGON.
+			let string = value.to_string();
+			let parsed = string.parse::<tg::Value>().unwrap();
+			assert_eq!(parsed.to_string(), string);
+
+			// The data round trips through JSON and the Tangram encoding.
+			let data = value.to_data();
+			let json = data.serialize_json().unwrap();
+			assert_eq!(tg::value::Data::deserialize(json).unwrap(), data);
+			let bytes = data.serialize().unwrap();
+			assert_eq!(tg::value::Data::deserialize(bytes).unwrap(), data);
+		}
+	}
+}
+
+#[test]
+fn secrets_print_their_checksum_only_when_present() {
+	let specifier = "group/secrets/key".parse::<tg::Specifier>().unwrap();
+	let checksum = "sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+		.parse::<tg::Checksum>()
+		.unwrap();
+	let without = tg::Value::Secret(tg::Secret::new(specifier.clone(), None));
+	let with = tg::Value::Secret(tg::Secret::new(specifier, Some(checksum.clone())));
+	assert_eq!(without.to_string(), r#"tg.secret("group/secrets/key")"#);
+	assert_eq!(
+		with.to_string(),
+		format!(r#"tg.secret("group/secrets/key", "{checksum}")"#)
+	);
+	assert_ne!(
+		without.to_data().serialize().unwrap(),
+		with.to_data().serialize().unwrap()
+	);
+}

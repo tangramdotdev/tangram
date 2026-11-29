@@ -1423,6 +1423,7 @@ impl Tree {
 			organizations: false,
 			recursive: false,
 			reverse: false,
+			secrets: false,
 			tags: true,
 			time_to_live: tg::remote::cache::TimeToLive::default(),
 			users: false,
@@ -1967,6 +1968,10 @@ impl Tree {
 						);
 						map.insert("value".to_owned(), tg::Value::Placeholder(placeholder));
 					},
+					tg::template::Component::Secret(secret) => {
+						map.insert("kind".to_owned(), tg::Value::String("secret".to_owned()));
+						map.insert("value".to_owned(), tg::Value::Secret(secret));
+					},
 				}
 				tg::Value::Map(map)
 			})
@@ -2142,6 +2147,7 @@ impl Tree {
 				tg::Value::Placeholder(placeholder) => {
 					format!("placeholder(\"{}\")", placeholder.name)
 				},
+				tg::Value::Secret(secret) => secret.to_string(),
 			},
 		}
 	}

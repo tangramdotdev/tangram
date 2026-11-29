@@ -106,6 +106,13 @@ impl Index {
 					&id.clone().try_into()?,
 				)
 				.map(|organization| organization.map(|organization| organization.specifier)),
+				tg::id::Kind::Secret => Self::try_get_secret_with_transaction(
+					db,
+					subspace,
+					transaction,
+					&id.clone().try_into()?,
+				)
+				.map(|secret| secret.map(|secret| secret.specifier)),
 				tg::id::Kind::Tag => Self::try_get_tag_with_transaction(
 					db,
 					subspace,
@@ -138,6 +145,7 @@ impl Index {
 			tg::id::Kind::Organization => Key::Organization(
 				crate::organization::Key::Organization(id.clone().try_into()?),
 			),
+			tg::id::Kind::Secret => Key::Secret(crate::secret::Key::Secret(id.clone().try_into()?)),
 			tg::id::Kind::Tag => Key::Tag(crate::tag::Key::Tag(id.clone().try_into()?)),
 			tg::id::Kind::Process => {
 				Key::Process(crate::process::Key::Process(id.clone().try_into()?))
@@ -181,6 +189,19 @@ impl Index {
 					};
 					ids.push(id);
 					current = tag.parent;
+				},
+				tg::id::Kind::Secret => {
+					let Some(secret) = Self::try_get_secret_with_transaction(
+						db,
+						subspace,
+						transaction,
+						&id.clone().try_into()?,
+					)?
+					else {
+						break;
+					};
+					ids.push(id);
+					current = secret.parent;
 				},
 				tg::id::Kind::Group => {
 					let Some(group) = Self::try_get_group_with_transaction(

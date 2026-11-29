@@ -803,6 +803,12 @@ impl Index {
 				Output::Permissions { next, permissions }
 			},
 
+			Request::Secret { secret } => {
+				let secret =
+					Self::try_get_secret_with_transaction(db, subspace, transaction, secret)?;
+
+				Output::Secret(secret)
+			},
 			Request::Tag { tag } => {
 				let tag = Self::try_get_tag_with_transaction(db, subspace, transaction, tag)?;
 

@@ -38,6 +38,7 @@ fn interface() -> Interface {
 		Type::Mutation,
 		Type::Object,
 		Type::Placeholder,
+		Type::Secret,
 		Type::Symlink,
 		Type::Template,
 		Type::Value,

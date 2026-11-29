@@ -137,6 +137,15 @@ impl Index {
 						.await
 					)
 					.map(|organization| organization.specifier),
+					tg::id::Kind::Secret => crate::propagate!(
+						Self::try_get_secret_with_transaction(
+							txn,
+							subspace,
+							&id.clone().try_into()?,
+						)
+						.await
+					)
+					.map(|secret| secret.specifier),
 					tg::id::Kind::Tag => crate::propagate!(
 						Self::try_get_tag_with_transaction(txn, subspace, &id.clone().try_into()?,)
 							.await
@@ -184,6 +193,7 @@ impl Index {
 			tg::id::Kind::Organization => Key::Organization(
 				crate::organization::Key::Organization(id.clone().try_into()?),
 			),
+			tg::id::Kind::Secret => Key::Secret(crate::secret::Key::Secret(id.clone().try_into()?)),
 			tg::id::Kind::Tag => Key::Tag(crate::tag::Key::Tag(id.clone().try_into()?)),
 			tg::id::Kind::Process => {
 				Key::Process(crate::process::Key::Process(id.clone().try_into()?))
@@ -224,6 +234,20 @@ impl Index {
 					};
 					ids.push(id);
 					current = tag.parent;
+				},
+				tg::id::Kind::Secret => {
+					let Some(secret) = crate::propagate!(
+						Self::try_get_secret_with_transaction(
+							txn,
+							subspace,
+							&id.clone().try_into()?,
+						)
+						.await
+					) else {
+						break;
+					};
+					ids.push(id);
+					current = secret.parent;
 				},
 				tg::id::Kind::Group => {
 					let Some(group) = crate::propagate!(

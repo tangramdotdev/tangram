@@ -140,6 +140,14 @@ impl Index {
 						arg,
 					)?;
 				},
+				tangram_index::Item::DeleteSecret(arg) => {
+					Self::delete_secrets_with_transaction(
+						db,
+						subspace,
+						transaction,
+						std::slice::from_ref(&arg.id),
+					)?;
+				},
 				tangram_index::Item::DeleteTag(arg) => {
 					Self::delete_tags_with_transaction(
 						db,
@@ -276,6 +284,14 @@ impl Index {
 				},
 				tangram_index::Item::PutSchedulerSandbox(arg) => {
 					Self::put_scheduler_sandbox_with_transaction(db, subspace, transaction, arg)?;
+				},
+				tangram_index::Item::PutSecret(arg) => {
+					Self::put_secrets_with_transaction(
+						db,
+						subspace,
+						transaction,
+						std::slice::from_ref(arg),
+					)?;
 				},
 				tangram_index::Item::PutSync(arg) => {
 					Self::put_sync_with_transaction(db, subspace, transaction, arg)?;

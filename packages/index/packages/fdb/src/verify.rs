@@ -786,6 +786,13 @@ impl Index {
 				Output::Permissions { next, permissions }
 			},
 
+			Request::Secret { secret } => {
+				let secret = crate::propagate!(
+					Self::try_get_secret_with_transaction(txn, subspace, secret).await
+				);
+
+				Output::Secret(secret)
+			},
 			Request::Tag { tag } => {
 				let tag =
 					crate::propagate!(Self::try_get_tag_with_transaction(txn, subspace, tag).await);

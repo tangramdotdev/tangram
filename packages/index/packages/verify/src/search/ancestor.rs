@@ -755,6 +755,7 @@ impl Search {
 			tg::authorization::Permission::Group(_)
 			| tg::authorization::Permission::Organization(_)
 			| tg::authorization::Permission::Sandbox(_)
+			| tg::authorization::Permission::Secret(_)
 			| tg::authorization::Permission::Sync(_)
 			| tg::authorization::Permission::Tag(_)
 			| tg::authorization::Permission::User(_) => {},
@@ -875,6 +876,9 @@ impl Search {
 					pending.facts.owner = Some(owner);
 				}
 			},
+			AncestorNodeRead::Secret { .. } => {
+				pending.facts.parent = output.into_secret()?.and_then(|secret| secret.parent);
+			},
 			AncestorNodeRead::Tag { .. } => {
 				pending.facts.parent = output.into_tag()?.and_then(|tag| tag.parent);
 			},
@@ -949,6 +953,8 @@ impl Search {
 			reads.push(AncestorNodeRead::ProcessPrincipals { process });
 		} else if let Ok(sandbox) = tg::sandbox::Id::try_from(resource.clone()) {
 			reads.push(AncestorNodeRead::SandboxPrincipals { sandbox });
+		} else if let Ok(secret) = tg::secret::Id::try_from(resource.clone()) {
+			reads.push(AncestorNodeRead::Secret { secret });
 		} else if let Ok(tag) = tg::tag::Id::try_from(resource.clone()) {
 			reads.push(AncestorNodeRead::Tag { tag });
 		}
@@ -1112,6 +1118,7 @@ impl Search {
 			tg::authorization::Permission::Group(_)
 			| tg::authorization::Permission::Organization(_)
 			| tg::authorization::Permission::Sandbox(_)
+			| tg::authorization::Permission::Secret(_)
 			| tg::authorization::Permission::Sync(_)
 			| tg::authorization::Permission::Tag(_)
 			| tg::authorization::Permission::User(_) => {
@@ -1492,6 +1499,7 @@ impl Search {
 			tg::authorization::Permission::Group(_)
 			| tg::authorization::Permission::Organization(_)
 			| tg::authorization::Permission::Sandbox(_)
+			| tg::authorization::Permission::Secret(_)
 			| tg::authorization::Permission::Sync(_)
 			| tg::authorization::Permission::Tag(_)
 			| tg::authorization::Permission::User(_) => None,

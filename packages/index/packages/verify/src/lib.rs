@@ -93,6 +93,8 @@ pub(crate) fn permissions_for_specifier_prefix(
 			permission,
 			tg::authorization::Permission::Group(
 				tg::authorization::permission::group::Permission::Write
+			) | tg::authorization::Permission::Secret(
+				tg::authorization::permission::secret::Permission::Write
 			) | tg::authorization::Permission::Tag(
 				tg::authorization::permission::tag::Permission::Write
 			)
@@ -145,6 +147,9 @@ pub(crate) fn write_permission_for_resource(
 		)),
 		tg::id::Kind::Sandbox => Ok(tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Parent,
+		)),
+		tg::id::Kind::Secret => Ok(tg::authorization::Permission::Secret(
+			tg::authorization::permission::secret::Permission::Write,
 		)),
 		tg::id::Kind::Tag => Ok(tg::authorization::Permission::Tag(
 			tg::authorization::permission::tag::Permission::Write,
@@ -238,6 +243,17 @@ pub(crate) fn permissions_implied_by(
 				tg::authorization::permission::sandbox::Permission::Parent,
 			),
 		],
+		tg::authorization::Permission::Secret(_) => vec![
+			tg::authorization::Permission::Secret(
+				tg::authorization::permission::secret::Permission::Admin,
+			),
+			tg::authorization::Permission::Secret(
+				tg::authorization::permission::secret::Permission::Read,
+			),
+			tg::authorization::Permission::Secret(
+				tg::authorization::permission::secret::Permission::Write,
+			),
+		],
 		tg::authorization::Permission::Tag(_) => vec![
 			tg::authorization::Permission::Tag(
 				tg::authorization::permission::tag::Permission::Admin,
@@ -322,6 +338,11 @@ pub(crate) fn permission_for_named_parent(
 			tg::authorization::permission::organization::Permission::Write => {
 				NamedPermission::Write
 			},
+		},
+		tg::authorization::Permission::Secret(permission) => match permission {
+			tg::authorization::permission::secret::Permission::Admin => NamedPermission::Admin,
+			tg::authorization::permission::secret::Permission::Read => NamedPermission::Read,
+			tg::authorization::permission::secret::Permission::Write => NamedPermission::Write,
 		},
 		tg::authorization::Permission::Tag(permission) => match permission {
 			tg::authorization::permission::tag::Permission::Admin => NamedPermission::Admin,

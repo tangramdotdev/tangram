@@ -39,6 +39,7 @@ import { Reference } from "./reference.ts";
 import { Referent } from "./referent.ts";
 import { Resolve, resolve, type Resolved, type Unresolved } from "./resolve.ts";
 import { Sandbox } from "./sandbox.ts";
+import { Secret, secret } from "./secret.ts";
 import { sleep } from "./sleep.ts";
 import type { Sync } from "./sync.ts";
 import { Symlink, symlink } from "./symlink.ts";
@@ -122,6 +123,7 @@ export {
 	Resolve,
 	Response,
 	Sandbox,
+	Secret,
 	Symlink,
 	Template,
 	Uri,
@@ -153,6 +155,7 @@ export {
 	property,
 	resolve,
 	run,
+	secret,
 	setEncoding,
 	setHost,
 	setProcess,

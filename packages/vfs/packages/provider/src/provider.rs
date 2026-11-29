@@ -766,6 +766,7 @@ impl Inner {
 			organizations: root,
 			recursive: false,
 			reverse: false,
+			secrets: false,
 			tags: true,
 			time_to_live: tg::remote::cache::TimeToLive::default(),
 			users: root,

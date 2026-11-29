@@ -15,6 +15,7 @@ pub fn update_process_value_tokens(
 		| tg::value::Data::Null
 		| tg::value::Data::Number(_)
 		| tg::value::Data::Placeholder(_)
+		| tg::value::Data::Secret(_)
 		| tg::value::Data::String(_) => {},
 		tg::value::Data::Map(map) => {
 			for value in map.values_mut() {

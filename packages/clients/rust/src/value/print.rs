@@ -180,6 +180,7 @@ where
 			tg::Value::Module(v) => self.module_value(v),
 			tg::Value::Template(v) => self.template(v),
 			tg::Value::Placeholder(v) => self.placeholder(v),
+			tg::Value::Secret(v) => self.secret(v),
 		}
 	}
 
@@ -951,6 +952,9 @@ where
 					tg::template::Component::Placeholder(placeholder) => {
 						s.placeholder(placeholder)?;
 					},
+					tg::template::Component::Secret(secret) => {
+						s.secret(secret)?;
+					},
 				}
 				Ok(())
 			})?;
@@ -964,6 +968,17 @@ where
 	pub fn placeholder(&mut self, value: &tg::Placeholder) -> Result {
 		self.call_start("placeholder")?;
 		self.string(&value.name)?;
+		self.call_finish()?;
+		Ok(())
+	}
+
+	pub fn secret(&mut self, value: &tg::Secret) -> Result {
+		self.call_start("secret")?;
+		self.string(&value.selector.to_string())?;
+		if let Some(checksum) = &value.checksum {
+			write!(self.writer, ", ")?;
+			self.string(&checksum.to_string())?;
+		}
 		self.call_finish()?;
 		Ok(())
 	}

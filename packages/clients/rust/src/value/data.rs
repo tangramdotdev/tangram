@@ -12,6 +12,7 @@ const MODULE_VARIANT_ID: u8 = 11;
 const MUTATION_VARIANT_ID: u8 = 8;
 const OBJECT_VARIANT_ID: u8 = 6;
 const PLACEHOLDER_VARIANT_ID: u8 = 10;
+const SECRET_VARIANT_ID: u8 = 12;
 const TEMPLATE_VARIANT_ID: u8 = 9;
 
 /// Value data.
@@ -50,6 +51,8 @@ pub enum Data {
 	Placeholder(tg::placeholder::Data),
 
 	Module(tg::module::Data),
+
+	Secret(tg::Secret),
 }
 
 pub type Array = Vec<Data>;
@@ -95,7 +98,8 @@ impl Data {
 			| Self::Number(_)
 			| Self::String(_)
 			| Self::Bytes(_)
-			| Self::Placeholder(_) => (),
+			| Self::Placeholder(_)
+			| Self::Secret(_) => (),
 			Self::Array(array) => {
 				for value in array {
 					value.children(children);
@@ -122,7 +126,8 @@ impl Data {
 			| Self::Number(_)
 			| Self::String(_)
 			| Self::Bytes(_)
-			| Self::Placeholder(_) => (),
+			| Self::Placeholder(_)
+			| Self::Secret(_) => (),
 			Self::Array(array) => {
 				for value in array {
 					value.children_with_tokens(children);
@@ -166,7 +171,8 @@ impl Data {
 			| Self::Number(_)
 			| Self::String(_)
 			| Self::Bytes(_)
-			| Self::Placeholder(_)) => value,
+			| Self::Placeholder(_)
+			| Self::Secret(_)) => value,
 		}
 	}
 
@@ -235,6 +241,11 @@ impl tangram_serialize::Serialize for Data {
 				serializer.write_id(PLACEHOLDER_VARIANT_ID)?;
 				serializer.serialize(value)
 			},
+			Self::Secret(value) => {
+				serializer.write_kind(tangram_serialize::Kind::Enum)?;
+				serializer.write_id(SECRET_VARIANT_ID)?;
+				serializer.serialize(value)
+			},
 			Self::String(value) => serializer.serialize(value),
 			Self::Template(value) => {
 				serializer.write_kind(tangram_serialize::Kind::Enum)?;
@@ -262,6 +273,7 @@ impl<'de> tangram_serialize::Deserialize<'de> for Data {
 					MUTATION_VARIANT_ID => Self::Mutation(deserializer.deserialize()?),
 					OBJECT_VARIANT_ID => Self::Object(deserializer.deserialize()?),
 					PLACEHOLDER_VARIANT_ID => Self::Placeholder(deserializer.deserialize()?),
+					SECRET_VARIANT_ID => Self::Secret(deserializer.deserialize()?),
 					TEMPLATE_VARIANT_ID => Self::Template(deserializer.deserialize()?),
 					_ => return Err(std::io::Error::other("invalid data variant")),
 				}
@@ -368,6 +380,12 @@ impl serde::Serialize for Data {
 			Self::Placeholder(value) => {
 				let mut map = serializer.serialize_map(Some(2))?;
 				map.serialize_entry("kind", "placeholder")?;
+				map.serialize_entry("value", value)?;
+				map.end()
+			},
+			Self::Secret(value) => {
+				let mut map = serializer.serialize_map(Some(2))?;
+				map.serialize_entry("kind", "secret")?;
 				map.serialize_entry("value", value)?;
 				map.end()
 			},
@@ -503,6 +521,7 @@ impl<'de> serde::Deserialize<'de> for Data {
 								"module" => Data::Module(map.next_value()?),
 								"template" => Data::Template(map.next_value()?),
 								"placeholder" => Data::Placeholder(map.next_value()?),
+								"secret" => Data::Secret(map.next_value()?),
 								_ => {
 									return Err(serde::de::Error::unknown_variant(kind, &["kind"]));
 								},
