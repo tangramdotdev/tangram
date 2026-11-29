@@ -31,6 +31,9 @@
         "@types/node": "^26.6.11",
       },
     },
+    "packages/release": {
+      "name": "@tangramdotdev/release",
+    },
     "packages/vscode": {
       "name": "tangram",
       "version": "0.0.0",
@@ -242,6 +245,8 @@
     "@tangramdotdev/client": ["@tangramdotdev/client@workspace:packages/clients/javascript"],
 
     "@tangramdotdev/javascript": ["@tangramdotdev/javascript@workspace:packages/javascript"],
+
+    "@tangramdotdev/release": ["@tangramdotdev/release@workspace:packages/release"],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 
