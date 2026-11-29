@@ -3,6 +3,7 @@
 	"workspaces": [
 		"packages/clients/javascript",
 		"packages/javascript",
+		"packages/release",
 		"packages/vscode"
 	],
 	"dependencies": {
