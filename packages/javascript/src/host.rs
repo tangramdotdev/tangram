@@ -838,6 +838,7 @@ fn which(path: &std::path::Path, executable: &std::path::Path) -> Option<PathBuf
 /// Set a file descriptor to nonblocking, because Tokio returns a child pipe in blocking mode, and a read or write that blocks would stop the runtime that drives every other file descriptor.
 fn set_nonblocking(fd: &OwnedFd) -> tg::Result<()> {
 	let raw = fd.as_raw_fd();
+	// SAFETY: The `OwnedFd` keeps the file descriptor open for the duration of the call.
 	let flags = unsafe { libc::fcntl(raw, libc::F_GETFL) };
 	if flags < 0 {
 		return Err(tg::error!(
@@ -846,7 +847,9 @@ fn set_nonblocking(fd: &OwnedFd) -> tg::Result<()> {
 			"failed to get the file descriptor flags"
 		));
 	}
-	if unsafe { libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+	// SAFETY: The `OwnedFd` keeps the file descriptor open for the duration of the call.
+	let result = unsafe { libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) };
+	if result < 0 {
 		return Err(tg::error!(
 			source = std::io::Error::last_os_error(),
 			fd = %raw,
