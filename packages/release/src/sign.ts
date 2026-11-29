@@ -213,7 +213,7 @@ rpmkeys --dbpath "$GNUPGHOME/rpmdb" --checksig ./*.rpm
 	await container(rpmImage, repository, script, key);
 };
 
-/** Sign the rpm repository metadata with a detached signature, and verify it. */
+/** Sign the rpm repository metadata with a detached signature, and verify it against the committed public key. */
 const signRpmMetadata: Signer = async (repository, secrets) => {
 	const key = await keys.download(secrets, "rpm.asc");
 	const publicKey = path.join(keys.publicKeys, "RPM-GPG-KEY-tangram");
@@ -221,7 +221,11 @@ const signRpmMetadata: Signer = async (repository, secrets) => {
 	const script = `${rpmKey}
 gpg --batch --local-user ${rpmSigner}! --digest-algo SHA256 --armor \\
 	--detach-sign repodata/repomd.xml
-gpg --batch --verify repodata/repomd.xml.asc repodata/repomd.xml
+verify=$(mktemp -d)
+gpg --homedir "$verify" --batch --import RPM-GPG-KEY-tangram
+gpg --homedir "$verify" --batch --status-fd 1 --verify \\
+	repodata/repomd.xml.asc repodata/repomd.xml |
+	grep -q '^\\[GNUPG:\\] VALIDSIG ${rpmSigner} '
 `;
 	await container(rpmImage, repository, script, key);
 };
