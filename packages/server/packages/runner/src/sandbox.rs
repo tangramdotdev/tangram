@@ -545,7 +545,7 @@ impl Component {
 		}
 	}
 
-	/// End a boot that the runner held, which is the only function that writes a boot's end and reports it, whether its sandbox stopped or was destroyed, or the boot failed. Write the end while serving the boot's control stream, and then report the end to the runner's scheduler, which records the end itself if the boot's control stream could not. Record and report nothing for a boot that the runner abandoned, whose end the index already records, or for a boot on the shortcut path that numbered no write, because no index has a record of it.
+	/// End a boot that the runner held, which is the only function that writes a boot's end and reports it, whether its sandbox stopped or was destroyed, or the boot failed. Write the end while serving the boot's control stream, and then report the end to the runner's scheduler, which records the end itself if the boot's control stream could not. Report nothing for a boot of a sandbox that the runner's server created and handed to the runner, which its scheduler does not know and would refuse. Record and report nothing for a boot that the runner abandoned, whose end the index already records, or for a boot on the shortcut path that numbered no write, because no index has a record of it.
 	async fn end_boot(
 		&self,
 		session: &Session,
@@ -618,6 +618,14 @@ impl Component {
 			tracing::error!(error = %error.trace(), sandbox = %id, "failed to record the end of the boot locally");
 		}
 		arg.event_sender.send(Ok(Event::Destroyed)).ok();
+
+		// Report nothing for a boot that the runner's scheduler does not know, whose end only the boot's control stream records.
+		if !boot.reports_end() {
+			if !recorded {
+				tracing::error!(sandbox = %id, "failed to record the end of the boot");
+			}
+			return;
+		}
 
 		// Report the end to the runner's scheduler with the end's number.
 		let report = tg::runner::control::BootEndedClientRequestArg {
