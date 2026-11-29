@@ -478,6 +478,7 @@ export def --env "server spawn" [
 	--cloud # Create a cloud-backed instance for the server.
 	--config (-c): record
 	--directory (-d): string
+	--ignore-signals: list<string> # Start the server with these signals ignored.
 	--inotify-limit: string # Set the inotify instances or watches limit to zero in a user namespace.
 	--instance: record # Spawn the server in this instance.
 	--name (-n): string
@@ -626,6 +627,7 @@ export def --env "server spawn" [
 		config_path: $config_path,
 		directory: $directory_path,
 		exit: ($config_path | path dirname | path join 'exit'),
+		ignore_signals: ($ignore_signals | default []),
 		inotify_limit: $inotify_limit,
 		instance: $instance,
 		log: $log_path,
@@ -747,6 +749,12 @@ export def --env "server start" [server: record] {
 	} else {
 		[tangram ...$command]
 	}
+	let ignore_signals = $server.ignore_signals? | default []
+	let command = if ($ignore_signals | is-empty) {
+		$command
+	} else {
+		ignore_signals_command $ignore_signals $command
+	}
 	let output = try {
 		with-env $environment {
 			^tangram_tests_supervisor start --description server --directory $supervisor --name $server.name --notify ...$remove -- ...$command
@@ -791,6 +799,13 @@ def root_command [directory: string, command: list<string>] {
 	let server = 'umask 000 && exec "$@"'
 
 	[sh -c $relay sh $'TMPDIR=($temp)' setpriv --pdeathsig KILL --bounding-set=-sys_resource -- sh -c $server sh ...$command]
+}
+
+# Create a command that ignores signals and then executes the command, which inherits the ignored signals.
+def ignore_signals_command [signals: list<string>, command: list<string>] {
+	let script = 'signals="$1" && shift && trap "" $signals && exec "$@"'
+
+	[sh -c $script sh ($signals | str join ' ') ...$command]
 }
 
 # Limit an inotify resource in an outer user namespace, then map the server back to its original user in an inner namespace that inherits the limit.

@@ -108,6 +108,19 @@ impl Server {
 			.stdout(child_stdio(arg.command.stdout, pty.as_ref())?)
 			.stderr(child_stdio(arg.command.stderr, pty.as_ref())?);
 
+		// Reset the signal dispositions in the child, so that the process does not inherit the signals that were ignored by whoever started the server.
+		#[cfg(target_os = "linux")]
+		let max_signal = libc::SIGRTMAX();
+		#[cfg(target_os = "macos")]
+		let max_signal = libc::SIGUSR2;
+		// SAFETY: The closure only calls sigemptyset and sigaction, which are async-signal-safe.
+		unsafe {
+			command.pre_exec(move || {
+				reset_signal_dispositions(max_signal);
+				Ok(())
+			});
+		}
+
 		// Set the pre_exec to start the session if there is a tty.
 		if tty {
 			let tty = pty
@@ -307,6 +320,22 @@ fn child_stdio(stdio: Stdio, pty: Option<&Pty>) -> tg::Result<std::process::Stdi
 			let stdio = std::process::Stdio::from(fd);
 			Ok(stdio)
 		},
+	}
+}
+
+/// Reset the disposition of every signal up to the maximum signal number to the default action, ignoring the signals that cannot be reset.
+fn reset_signal_dispositions(max_signal: libc::c_int) {
+	for signal in 1..=max_signal {
+		if signal == libc::SIGKILL || signal == libc::SIGSTOP {
+			continue;
+		}
+		// SAFETY: The action is zeroed and then initialized, and sigaction reports an invalid signal number with an error, which is ignored.
+		unsafe {
+			let mut action: libc::sigaction = std::mem::zeroed();
+			action.sa_sigaction = libc::SIG_DFL;
+			libc::sigemptyset(&raw mut action.sa_mask);
+			libc::sigaction(signal, &raw const action, std::ptr::null_mut());
+		}
 	}
 }
 
