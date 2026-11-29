@@ -28,23 +28,8 @@ impl Component {
 				.await;
 		}
 
-		// Resolve the principal that reads the secret, which is the owner for a process or a sandbox, and read as the principal.
-		let principal = session
-			.server
-			.components
-			.remote
-			.try_resolve_remote_context_principal(session, &session.context.principal)
-			.await?
-			.ok_or_else(|| tg::error!("failed to resolve the owner of the process"))?;
-		let context = tangram_server_core::context::Context {
-			origin: tangram_server_core::context::Origin::Host,
-			principal,
-			process: None,
-			sandbox: None,
-			token: None,
-			..session.context.clone()
-		};
-		let session = session.server.session(&context);
+		// Read as the principal that reads the secret, which is the owner for a process or a sandbox.
+		let session = Self::reader_session(session).await?;
 
 		// Resolve the secret and read it where it is.
 		if arg.location.is_none() {
@@ -66,24 +51,6 @@ impl Component {
 					.await
 			},
 		}
-	}
-
-	async fn try_get_process_remote(session: &Session) -> tg::Result<Option<String>> {
-		let tg::Principal::Process(id) = &session.context.principal else {
-			return Ok(None);
-		};
-		let process = session
-			.server
-			.components
-			.authentication
-			.try_get_authenticated_process(session, id)
-			.await?;
-		let Some(tg::Location::Remote(remote)) = process.and_then(|process| process.location)
-		else {
-			return Ok(None);
-		};
-		let remote = remote.name;
-		Ok(Some(remote))
 	}
 
 	async fn try_read_secret_local(

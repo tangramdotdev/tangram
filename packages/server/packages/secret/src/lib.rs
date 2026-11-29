@@ -105,6 +105,46 @@ impl Component {
 		Ok(Some(output))
 	}
 
+	/// Get the remote that is the home of the session's process, at which the process reads its secrets.
+	async fn try_get_process_remote(session: &Session) -> tg::Result<Option<String>> {
+		let tg::Principal::Process(id) = &session.context.principal else {
+			return Ok(None);
+		};
+		let process = session
+			.server
+			.components
+			.authentication
+			.try_get_authenticated_process(session, id)
+			.await?;
+		let Some(tg::Location::Remote(remote)) = process.and_then(|process| process.location)
+		else {
+			return Ok(None);
+		};
+		let remote = remote.name;
+		Ok(Some(remote))
+	}
+
+	/// Create a session for the principal that reads a secret, which is the owner for a process or a sandbox, as remote gets and lists resolve it.
+	async fn reader_session(session: &Session) -> tg::Result<Session> {
+		let principal = session
+			.server
+			.components
+			.remote
+			.try_resolve_remote_context_principal(session, &session.context.principal)
+			.await?
+			.ok_or_else(|| tg::error!("failed to resolve the owner of the process"))?;
+		let context = tangram_server_core::context::Context {
+			origin: tangram_server_core::context::Origin::Host,
+			principal,
+			process: None,
+			sandbox: None,
+			token: None,
+			..session.context.clone()
+		};
+		let session = session.server.session(&context);
+		Ok(session)
+	}
+
 	async fn try_get_secret_record(
 		session: &Session,
 		id: &tg::secret::Id,

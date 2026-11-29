@@ -21,23 +21,33 @@ impl Component {
 			})?;
 		}
 
+		// Get the secret at the remote that is the home of a process, as the process, so that the remote resolves the process's owner.
+		if let Some(remote) = Self::try_get_process_remote(session).await? {
+			return self
+				.try_get_secret_process_remote(session, secret, arg, remote)
+				.await;
+		}
+
+		// Get as the principal that reads the secret, which is the owner for a process or a sandbox.
+		let session = Self::reader_session(session).await?;
+
 		// Resolve the secret and get it where it is.
 		if arg.location.is_none() {
 			let location = session.server.account_location(None)?;
 			arg.location = Some(location.into());
 		}
 		let Some((id, location, tokens)) =
-			Self::try_resolve_secret(session, secret, arg.location.as_ref(), &arg.tokens).await?
+			Self::try_resolve_secret(&session, secret, arg.location.as_ref(), &arg.tokens).await?
 		else {
 			return Ok(None);
 		};
 		match location {
 			tg::Location::Local(_) => {
-				self.try_get_secret_local(session, &id, tokens, arg.checksum.as_ref())
+				self.try_get_secret_local(&session, &id, tokens, arg.checksum.as_ref())
 					.await
 			},
 			tg::Location::Remote(remote) => {
-				self.try_get_secret_remote(session, &id, arg, remote).await
+				self.try_get_secret_remote(&session, &id, arg, remote).await
 			},
 		}
 	}
@@ -102,6 +112,28 @@ impl Component {
 		let output = client.try_get_secret(&secret, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to get the secret"),
 		)?;
+
+		Ok(output)
+	}
+
+	async fn try_get_secret_process_remote(
+		&self,
+		session: &Session,
+		secret: &tg::secret::Selector,
+		arg: tg::secret::get::Arg,
+		remote: String,
+	) -> tg::Result<Option<tg::secret::get::Output>> {
+		let client = session
+			.server
+			.components
+			.remote
+			.get_remote_session_for_process(session, &remote)
+			.await
+			.map_err(|error| tg::error!(!error, %remote, "failed to get the remote client"))?;
+		let output = client
+			.try_get_secret(secret, arg)
+			.await
+			.map_err(|error| tg::error!(!error, %remote, "failed to get the secret"))?;
 
 		Ok(output)
 	}
