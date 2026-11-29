@@ -2,7 +2,7 @@ import * as javascriptClient from "./packages/clients/javascript";
 import * as pythonClient from "./packages/clients/python";
 import * as javascript from "./packages/javascript";
 import * as python from "./packages/python";
-import release_ from "./packages/release";
+import * as release_ from "./packages/release";
 import * as tests from "./packages/tests";
 import * as vscode from "./packages/vscode";
 import { context } from "./scripts/context.tg.ts";
@@ -15,6 +15,7 @@ const packages = [
 	pythonClient,
 	javascript,
 	python,
+	release_,
 	tests,
 	vscode,
 ];
@@ -38,7 +39,7 @@ export const checkScripts = async () => {
 	await task(
 		"scripts",
 		"check",
-		tg.run`oxlint tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts && uv run --locked python -m ruff check scripts/*.py packages/release/*.py`
+		tg.run`oxlint tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts && uv run --locked python -m ruff check scripts/*.py`
 			.cwd(cwd)
 			.env(env),
 	);
@@ -63,7 +64,7 @@ export const formatScripts = async () => {
 	await task(
 		"scripts",
 		"format",
-		tg.run`oxfmt --write tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts && uv run --locked python -m ruff format scripts/*.py packages/release/*.py`
+		tg.run`oxfmt --write tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts && uv run --locked python -m ruff format scripts/*.py`
 			.cwd(cwd)
 			.env(env),
 	);
@@ -136,7 +137,7 @@ export const cliSudo = async (...args: Array<string>) => {
 
 export const imageBuild = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
-	await tg.run`nu packages/release/image.nu build "$@"`
+	await tg.run`bun packages/release/src/release.ts image build "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -154,7 +155,7 @@ export const imagePush = async (...args: Array<string>) => {
 
 export const imagePublish = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
-	await tg.run`nu packages/release/image.nu publish "$@"`
+	await tg.run`bun packages/release/src/release.ts image publish "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -180,7 +181,7 @@ export const installDev = async (...args: Array<string>) => {
 };
 
 export const release = async (...args: Array<string>) => {
-	await release_(...args);
+	await release_.default(...args);
 };
 
 export const run = async (...args: Array<string>) => {
@@ -215,6 +216,7 @@ export const test = async (...args: Array<string>) => {
 	await javascriptClient.test();
 	await testRust();
 	await tests.test(...args);
+	await release_.test();
 };
 
 export const testRust = async (...args: Array<string>) => {
