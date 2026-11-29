@@ -8,6 +8,9 @@ pub struct Args {
 	pub ancestors: tangram_cli_core::node::Ancestors,
 
 	#[command(flatten)]
+	pub location: tangram_cli_core::location::Args,
+
+	#[command(flatten)]
 	pub output: tangram_cli_core::print::OutputOptions,
 
 	#[command(flatten)]
@@ -22,6 +25,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::secret::create::Arg {
 		ancestors: args.ancestors.get(),
+		location: args.location.get(),
 		specifier: args.specifier.clone(),
 		value,
 	};

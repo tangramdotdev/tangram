@@ -116,16 +116,6 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::DeleteSecret(arg) => {
-					crate::propagate!(
-						Self::delete_secrets_with_transaction(
-							txn,
-							subspace,
-							std::slice::from_ref(&arg.id),
-						)
-						.await
-					);
-				},
 				tangram_index::Item::DeleteGroup(arg) => {
 					crate::propagate!(
 						Self::delete_groups_with_transaction(
@@ -181,6 +171,16 @@ impl Index {
 						Self::delete_scheduler_sandbox_with_transaction(txn, subspace, arg).await
 					);
 				},
+				tangram_index::Item::DeleteSecret(arg) => {
+					crate::propagate!(
+						Self::delete_secrets_with_transaction(
+							txn,
+							subspace,
+							std::slice::from_ref(&arg.id),
+						)
+						.await
+					);
+				},
 				tangram_index::Item::DeleteTag(arg) => {
 					crate::propagate!(
 						Self::delete_tags_with_transaction(
@@ -227,17 +227,6 @@ impl Index {
 				tangram_index::Item::PutPermission(arg) => {
 					crate::propagate!(
 						Self::put_permissions_with_transaction(
-							txn,
-							subspace,
-							std::slice::from_ref(arg),
-							partition_totals,
-						)
-						.await
-					);
-				},
-				tangram_index::Item::PutSecret(arg) => {
-					crate::propagate!(
-						Self::put_secrets_with_transaction(
 							txn,
 							subspace,
 							std::slice::from_ref(arg),
@@ -365,6 +354,17 @@ impl Index {
 				tangram_index::Item::PutSchedulerSandbox(arg) => {
 					crate::propagate!(
 						Self::put_scheduler_sandbox_with_transaction(txn, subspace, arg).await
+					);
+				},
+				tangram_index::Item::PutSecret(arg) => {
+					crate::propagate!(
+						Self::put_secrets_with_transaction(
+							txn,
+							subspace,
+							std::slice::from_ref(arg),
+							partition_totals,
+						)
+						.await
 					);
 				},
 				tangram_index::Item::PutSync(arg) => {

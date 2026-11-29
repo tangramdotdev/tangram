@@ -23,7 +23,7 @@ let path = artifact {
 # Bob's process cannot read Alice's secret.
 let output = tg --token $bob.token build $"($path)#first" | complete
 failure $output "a process whose owner lacks read on the secret should fail"
-assert ($output.stderr =~ "the principal is not authorized to read the secret") "the error should say that the owner is not authorized"
+assert ($output.stderr =~ "the secret does not exist or the principal may not read it") "the error should say that the owner may not read the secret"
 assert ($output.stderr !~ "s3cr3t") "the error should not contain the value"
 
 # After a grant on the group, Bob's process reads the secret.

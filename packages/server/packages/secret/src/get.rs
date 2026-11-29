@@ -12,30 +12,82 @@ impl Component {
 		&self,
 		session: &Session,
 		secret: &tg::secret::Selector,
-		_arg: tg::secret::get::Arg,
+		mut arg: tg::secret::get::Arg,
 	) -> tg::Result<Option<tg::secret::get::Output>> {
-		// Resolve the secret.
-		let Some((id, _)) = Self::try_resolve_secret(session, secret).await? else {
+		if arg.location.is_none() {
+			let location = session.server.account_location(None)?;
+			arg.location = Some(location.into());
+		}
+		let Some((id, location, tokens)) =
+			Self::try_resolve_secret(session, secret, arg.location.as_ref(), &arg.tokens).await?
+		else {
 			return Ok(None);
 		};
+		match location {
+			tg::Location::Local(_) => self.try_get_secret_local(session, &id, tokens).await,
+			tg::Location::Remote(remote) => {
+				self.try_get_secret_remote(session, &id, arg, remote).await
+			},
+		}
+	}
 
+	async fn try_get_secret_local(
+		&self,
+		session: &Session,
+		id: &tg::secret::Id,
+		tokens: tg::authorization::Tokens,
+	) -> tg::Result<Option<tg::secret::get::Output>> {
 		// Authorize the read.
 		let permission = tg::authorization::Permission::Secret(
 			tg::authorization::permission::secret::Permission::Read,
 		);
+		let resource =
+			tg::Referent::with_node_and_tokens(tg::secret::Selector::Id(id.clone()), tokens);
 		session
-			.authorize(tg::Selector::<tg::Id>::Id(id.clone().into()), permission)
+			.authorize(resource, permission)
 			.await?
 			.into_result()
 			.map_err(|error| tg::error!(!error, secret = %id, "failed to authorize the secret"))?;
 
 		// Get the secret's data, without its value.
-		let Some(row) = Self::try_get_secret_row(session, &id).await? else {
+		let Some(record) = Self::try_get_secret_record(session, id).await? else {
 			return Ok(None);
 		};
-		let output = tg::secret::get::Output { data: row.data };
+		let output = tg::secret::get::Output { data: record.data };
 
 		Ok(Some(output))
+	}
+
+	async fn try_get_secret_remote(
+		&self,
+		session: &Session,
+		id: &tg::secret::Id,
+		mut arg: tg::secret::get::Arg,
+		remote: tg::location::Remote,
+	) -> tg::Result<Option<tg::secret::get::Output>> {
+		let client = session
+			.server
+			.components
+			.remote
+			.get_remote_session(session, &remote.name)
+			.await
+			.map_err(
+				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
+			)?;
+		let location = tg::Location::Remote(remote.clone());
+		arg.tokens = arg.tokens.for_location(&location);
+		arg.location = Some(
+			tg::Location::Local(tg::location::Local {
+				region: remote.region.clone(),
+			})
+			.into(),
+		);
+		let secret = tg::secret::Selector::Id(id.clone());
+		let output = client.try_get_secret(&secret, arg).await.map_err(
+			|error| tg::error!(!error, remote = %remote.name, "failed to get the secret"),
+		)?;
+
+		Ok(output)
 	}
 
 	pub(crate) async fn try_get_secret_request(
@@ -44,6 +96,10 @@ impl Component {
 		request: http::Request<BoxBody>,
 		secret: &str,
 	) -> tg::Result<http::Response<BoxBody>> {
+		let accept = request
+			.parse_header::<mime::Mime, _>(http::header::ACCEPT)
+			.transpose()
+			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 		let (arg, _) = request
 			.arg()
 			.await
@@ -61,15 +117,24 @@ impl Component {
 				.boxed_body();
 			return Ok(response);
 		};
-		let body = serde_json::to_vec(&output).unwrap();
-		let response = http::Response::builder()
-			.header(
-				http::header::CONTENT_TYPE,
-				mime::APPLICATION_JSON.to_string(),
-			)
-			.body(BoxBody::with_bytes(body))
-			.unwrap()
-			.boxed_body();
+		let (content_type, body) = match accept
+			.as_ref()
+			.map(|accept| (accept.type_(), accept.subtype()))
+		{
+			None | Some((mime::STAR, mime::STAR) | (mime::APPLICATION, mime::JSON)) => {
+				let content_type = mime::APPLICATION_JSON;
+				let body = serde_json::to_vec(&output).unwrap();
+				(Some(content_type), BoxBody::with_bytes(body))
+			},
+			Some((type_, subtype)) => {
+				return Err(tg::error!(argument, %type_, %subtype, "invalid accept type"));
+			},
+		};
+		let mut response = http::Response::builder();
+		if let Some(content_type) = content_type {
+			response = response.header(http::header::CONTENT_TYPE, content_type.to_string());
+		}
+		let response = response.body(body).unwrap().boxed_body();
 		Ok(response)
 	}
 }

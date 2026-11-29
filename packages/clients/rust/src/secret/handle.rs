@@ -49,6 +49,7 @@ impl Secret {
 	{
 		let arg = tg::secret::read::Arg {
 			checksum: self.checksum.clone(),
+			..Default::default()
 		};
 		let output = instance
 			.try_read_secret(&self.selector, arg)
@@ -56,7 +57,12 @@ impl Secret {
 			.map_err(
 				|error| tg::error!(!error, secret = %self.selector, "failed to read the secret"),
 			)?
-			.ok_or_else(|| tg::error!(secret = %self.selector, "failed to find the secret"))?;
+			.ok_or_else(|| {
+				tg::error!(
+					secret = %self.selector,
+					"the secret does not exist or the principal may not read it"
+				)
+			})?;
 		Ok(output.value)
 	}
 }

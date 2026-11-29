@@ -158,9 +158,13 @@ pub(crate) async fn print_get_output(
 			},
 			tg::id::Kind::Secret => {
 				let client = cli.client().await?;
+				let arg = tg::secret::get::Arg {
+					location: locations.get(),
+					tokens,
+				};
 				let secret = tg::secret::Selector::Id(id.try_into()?);
 				let secret = client
-					.try_get_secret(&secret, tg::secret::get::Arg::default())
+					.try_get_secret(&secret, arg)
 					.await
 					.map_err(
 						|error| tg::error!(!error, secret = %secret, "failed to get the secret"),

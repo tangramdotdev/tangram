@@ -2859,7 +2859,7 @@ fn render_value_string(
 			tg::template::data::Component::Secret(secret) => Ok(secrets
 				.get(secret)
 				.ok_or_else(
-					|| tg::error!(secret = %secret.selector, "failed to find the secret value"),
+					|| tg::error!(secret = %secret.selector, "failed to find the secret's value"),
 				)?
 				.to_owned()
 				.into()),
@@ -2867,7 +2867,7 @@ fn render_value_string(
 		tg::value::Data::Secret(secret) => Ok(secrets
 			.get(secret)
 			.ok_or_else(
-				|| tg::error!(secret = %secret.selector, "failed to find the secret value"),
+				|| tg::error!(secret = %secret.selector, "failed to find the secret's value"),
 			)?
 			.to_owned()),
 		tg::value::Data::Placeholder(placeholder) => {

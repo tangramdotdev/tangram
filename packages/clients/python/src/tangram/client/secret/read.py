@@ -17,7 +17,9 @@ async def read_secret(
 ) -> ReadOutput:
     output = await try_read_secret(client, selector, arg)
     if output is None:
-        raise ValueError(f"failed to find the secret {selector}")
+        raise ValueError(
+            f"the secret {selector} does not exist or the principal may not read it"
+        )
     return output
 
 

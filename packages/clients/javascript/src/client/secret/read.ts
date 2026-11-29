@@ -9,7 +9,9 @@ export async function readSecret(
 ): Promise<tg.Secret.Read.Output> {
 	let output = await tryReadSecret(client, selector, arg);
 	if (output === null) {
-		throw new Error(`failed to find the secret ${selector}`);
+		throw new Error(
+			`the secret ${selector} does not exist or the principal may not read it`,
+		);
 	}
 	return output;
 }

@@ -630,8 +630,10 @@ impl Component {
 		struct Row {
 			#[tangram_database(as = "db::value::FromStr")]
 			id: tg::secret::Id,
+
 			#[tangram_database(as = "Option<db::value::FromStr>")]
 			parent: Option<tg::Id>,
+
 			#[tangram_database(as = "db::value::FromStr")]
 			specifier: tg::Specifier,
 		}

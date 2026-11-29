@@ -24,8 +24,8 @@ pub struct State {
 	cipher: Cipher,
 }
 
-/// A secret's row, which holds its sealed value.
-struct Row {
+/// A secret's stored data and sealed value.
+struct Record {
 	data: tg::secret::Data,
 	sealed: cipher::Sealed,
 }
@@ -37,8 +37,50 @@ impl Component {
 		Ok(Self(Arc::new(state)))
 	}
 
-	/// Resolve a selector to the secret's ID and specifier.
+	/// Resolve a selector to the secret's ID and location, as a named node is resolved, which authorizes the session's principal to read it.
 	async fn try_resolve_secret(
+		session: &Session,
+		secret: &tg::secret::Selector,
+		location: Option<&tg::location::Arg>,
+		tokens: &tg::authorization::Tokens,
+	) -> tg::Result<Option<(tg::secret::Id, tg::Location, tg::authorization::Tokens)>> {
+		let selector = match secret {
+			tg::Selector::Id(id) => tg::Selector::Id(id.clone().into()),
+			tg::Selector::Specifier(specifier) => tg::Selector::Specifier(specifier.clone()),
+		};
+		let Some(output) = session
+			.server
+			.components
+			.get
+			.try_get_with_selector(
+				session,
+				&selector,
+				location,
+				tokens,
+				false,
+				tg::remote::cache::TimeToLive::default(),
+			)
+			.await?
+		else {
+			return Ok(None);
+		};
+		let tg::get::Node::Id(id) = output.referent.node else {
+			return Err(tg::error!("expected an ID"));
+		};
+		let Ok(id) = tg::secret::Id::try_from(id) else {
+			return Ok(None);
+		};
+		let location = output
+			.referent
+			.options
+			.location
+			.ok_or_else(|| tg::error!("expected a location"))?;
+		let tokens = output.referent.options.tokens;
+		Ok(Some((id, location, tokens)))
+	}
+
+	/// Resolve a selector to the secret's ID and specifier in this server's database.
+	async fn try_resolve_secret_local(
 		session: &Session,
 		secret: &tg::secret::Selector,
 	) -> tg::Result<Option<(tg::secret::Id, tg::Specifier)>> {
@@ -61,34 +103,42 @@ impl Component {
 		Ok(Some((id, specifier)))
 	}
 
-	async fn try_get_secret_row(session: &Session, id: &tg::secret::Id) -> tg::Result<Option<Row>> {
+	async fn try_get_secret_record(
+		session: &Session,
+		id: &tg::secret::Id,
+	) -> tg::Result<Option<Record>> {
 		let id = id.clone();
-		let row = session
+		let record = session
 			.server
 			.database
 			.run_with_options(db::ConnectionOptions::default(), |transaction| {
 				let id = id.clone();
-				async move { Self::try_get_secret_row_with_transaction(transaction, &id).await }
+				async move { Self::try_get_secret_record_with_transaction(transaction, &id).await }
 					.boxed()
 			})
 			.await?;
-		Ok(row)
+		Ok(record)
 	}
 
-	async fn try_get_secret_row_with_transaction(
+	async fn try_get_secret_record_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		id: &tg::secret::Id,
-	) -> tg::Result<ControlFlow<Option<Row>, tangram_server_core::database::Error>> {
+	) -> tg::Result<ControlFlow<Option<Record>, tangram_server_core::database::Error>> {
 		#[derive(db::row::Deserialize)]
-		struct Row_ {
+		struct Row {
 			#[tangram_database(as = "db::value::FromStr")]
 			checksum: tg::Checksum,
+
 			key: Option<String>,
+
 			name: String,
+
 			#[tangram_database(as = "Option<db::value::FromStr>")]
 			parent: Option<tg::Id>,
+
 			#[tangram_database(as = "db::value::FromStr")]
 			specifier: tg::Specifier,
+
 			value: String,
 		}
 
@@ -102,10 +152,10 @@ impl Component {
 			"
 		);
 		let result = transaction
-			.query_optional_into::<Row_>(statement.into(), db::params![id.to_string()])
+			.query_optional_into::<Row>(statement.into(), db::params![id.to_string()])
 			.await;
 		let row = tangram_server_core::database::retry!(result, "failed to get the secret");
-		let row = row.map(|row| {
+		let record = row.map(|row| {
 			let data = tg::secret::Data {
 				checksum: row.checksum,
 				id: id.clone(),
@@ -117,10 +167,10 @@ impl Component {
 				key: row.key,
 				value: row.value,
 			};
-			Row { data, sealed }
+			Record { data, sealed }
 		});
 
-		Ok(ControlFlow::Break(row))
+		Ok(ControlFlow::Break(record))
 	}
 
 	pub(crate) async fn request(

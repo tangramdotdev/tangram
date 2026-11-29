@@ -16,11 +16,40 @@ impl Component {
 		secret: &tg::secret::Selector,
 		arg: tg::secret::delete::Arg,
 	) -> tg::Result<Option<()>> {
-		if !session.server.is_primary_region() {
-			return self
-				.try_delete_secret_primary_region(session, secret, arg)
-				.await;
+		let location = session
+			.server
+			.account_location(arg.location.as_ref())
+			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
+		if location.is_local() && !session.server.config.accounts {
+			return Err(tg::error!("local account management is disabled"));
 		}
+		match location {
+			tg::Location::Local(tg::location::Local {
+				region: Some(region),
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
+				self.try_delete_secret_region(session, secret, arg, region)
+					.await
+			},
+			tg::Location::Local(tg::location::Local { region: None })
+				if !session.server.is_primary_region() =>
+			{
+				self.try_delete_secret_primary_region(session, secret, arg)
+					.await
+			},
+			tg::Location::Local(_) => self.try_delete_secret_local(session, secret, arg).await,
+			tg::Location::Remote(remote) => {
+				self.try_delete_secret_remote(session, secret, arg, remote)
+					.await
+			},
+		}
+	}
+
+	async fn try_delete_secret_local(
+		&self,
+		session: &Session,
+		secret: &tg::secret::Selector,
+		arg: tg::secret::delete::Arg,
+	) -> tg::Result<Option<()>> {
 		let options = session
 			.server
 			.config
@@ -29,14 +58,15 @@ impl Component {
 			.clone()
 			.into();
 		let component = self.clone();
-		let session_ = session.clone();
+		let tokens = arg.tokens;
 		let output = tangram_futures::retry(&options, || {
 			let component = component.clone();
 			let secret = secret.clone();
-			let session = session_.clone();
+			let session = session.clone();
+			let tokens = tokens.clone();
 			async move {
 				match component
-					.try_delete_secret_local_attempt(&session, &secret)
+					.try_delete_secret_local_attempt(&session, &secret, &tokens)
 					.await?
 				{
 					ControlFlow::Break(output) => Ok(ControlFlow::Break(output)),
@@ -60,9 +90,10 @@ impl Component {
 		&self,
 		session: &Session,
 		secret: &tg::secret::Selector,
+		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<ControlFlow<Option<()>>> {
 		// Resolve the secret.
-		let Some((id, specifier)) = Self::try_resolve_secret(session, secret).await? else {
+		let Some((id, specifier)) = Self::try_resolve_secret_local(session, secret).await? else {
 			return Ok(ControlFlow::Break(None));
 		};
 
@@ -70,8 +101,12 @@ impl Component {
 		let permission = tg::authorization::Permission::Secret(
 			tg::authorization::permission::secret::Permission::Write,
 		);
+		let resource = tg::Referent::with_node_and_tokens(
+			tg::secret::Selector::Id(id.clone()),
+			tokens.clone(),
+		);
 		session
-			.authorize(tg::Selector::<tg::Id>::Id(id.clone().into()), permission)
+			.authorize(resource, permission)
 			.await?
 			.into_result()
 			.map_err(|error| tg::error!(!error, secret = %id, "failed to authorize the secret"))?;
@@ -168,18 +203,83 @@ impl Component {
 		&self,
 		session: &Session,
 		secret: &tg::secret::Selector,
-		arg: tg::secret::delete::Arg,
+		mut arg: tg::secret::delete::Arg,
 	) -> tg::Result<Option<()>> {
 		let client = session
 			.get_primary_region_session()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the primary region session"))?;
+		arg.location = Some(tg::Location::Local(tg::location::Local::default()).into());
 		let output = client
 			.try_delete_secret(secret, arg)
 			.await
 			.map_err(|error| {
 				tg::error!(!error, "failed to delete the secret in the primary region")
 			})?;
+
+		Ok(output)
+	}
+
+	async fn try_delete_secret_region(
+		&self,
+		session: &Session,
+		secret: &tg::secret::Selector,
+		mut arg: tg::secret::delete::Arg,
+		region: String,
+	) -> tg::Result<Option<()>> {
+		let client = session.get_region_session(&region).await.map_err(
+			|error| tg::error!(!error, region = %region, "failed to get the region client"),
+		)?;
+		arg.location = Some(
+			tg::Location::Local(tg::location::Local {
+				region: Some(region.clone()),
+			})
+			.into(),
+		);
+		let output = client
+			.try_delete_secret(secret, arg)
+			.await
+			.map_err(|error| tg::error!(!error, region = %region, "failed to delete the secret"))?;
+
+		Ok(output)
+	}
+
+	async fn try_delete_secret_remote(
+		&self,
+		session: &Session,
+		secret: &tg::secret::Selector,
+		mut arg: tg::secret::delete::Arg,
+		remote: tg::location::Remote,
+	) -> tg::Result<Option<()>> {
+		let client = session
+			.server
+			.components
+			.remote
+			.get_remote_session(session, &remote.name)
+			.await
+			.map_err(
+				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
+			)?;
+		let location = tg::Location::Remote(tg::location::Remote {
+			name: remote.name.clone(),
+			region: None,
+		});
+		arg.tokens = arg.tokens.for_location(&location);
+		arg.location = Some(
+			tg::Location::Local(tg::location::Local {
+				region: remote.region.clone(),
+			})
+			.into(),
+		);
+		let output = client.try_delete_secret(secret, arg).await.map_err(
+			|error| tg::error!(!error, remote = %remote.name, "failed to delete the secret"),
+		)?;
+		session
+			.server
+			.components
+			.remote
+			.invalidate_remote_cache(session, &remote.name)
+			.await;
 
 		Ok(output)
 	}

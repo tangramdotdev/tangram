@@ -9,6 +9,9 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "is_default")]
 	pub ancestors: tg::node::Ancestors,
 
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub location: Option<tg::location::Arg>,
+
 	pub specifier: tg::Specifier,
 
 	#[debug(skip)]

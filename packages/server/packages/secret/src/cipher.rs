@@ -30,12 +30,13 @@ impl Cipher {
 			let bytes = std::fs::read(&key.path).map_err(
 				|error| tg::error!(!error, path = %key.path.display(), "failed to read the secret key"),
 			)?;
-			let bytes = parse_key(&bytes)
-				.map_err(|error| tg::error!(!error, id = %key.id, "invalid secret key"))?;
+			let bytes = parse_key(&bytes).map_err(
+				|error| tg::error!(!error, id = %key.id, "failed to parse the secret key"),
+			)?;
 			let cipher = Aes256Gcm::new_from_slice(&bytes)
-				.map_err(|_| tg::error!(id = %key.id, "invalid secret key"))?;
+				.map_err(|_| tg::error!(id = %key.id, "the secret key has an invalid length"))?;
 			if keys.insert(key.id.clone(), cipher).is_some() {
-				return Err(tg::error!(id = %key.id, "duplicate secret key"));
+				return Err(tg::error!(id = %key.id, "the secret key ID is used more than once"));
 			}
 		}
 		let primary = config.keys.first().map(|key| key.id.clone());

@@ -18,14 +18,42 @@ impl Component {
 		secret: &tg::secret::Selector,
 		arg: tg::secret::write::Arg,
 	) -> tg::Result<Option<tg::secret::write::Output>> {
-		if !session.server.is_primary_region() {
-			return self
-				.try_write_secret_primary_region(session, secret, arg)
-				.await;
+		let location = session
+			.server
+			.account_location(arg.location.as_ref())
+			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
+		if location.is_local() && !session.server.config.accounts {
+			return Err(tg::error!("local account management is disabled"));
 		}
+		match location {
+			tg::Location::Local(tg::location::Local {
+				region: Some(region),
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
+				self.try_write_secret_region(session, secret, arg, region)
+					.await
+			},
+			tg::Location::Local(tg::location::Local { region: None })
+				if !session.server.is_primary_region() =>
+			{
+				self.try_write_secret_primary_region(session, secret, arg)
+					.await
+			},
+			tg::Location::Local(_) => self.try_write_secret_local(session, secret, arg).await,
+			tg::Location::Remote(remote) => {
+				self.try_write_secret_remote(session, secret, arg, remote)
+					.await
+			},
+		}
+	}
 
+	async fn try_write_secret_local(
+		&self,
+		session: &Session,
+		secret: &tg::secret::Selector,
+		arg: tg::secret::write::Arg,
+	) -> tg::Result<Option<tg::secret::write::Output>> {
 		// Resolve the secret.
-		let Some((id, _)) = Self::try_resolve_secret(session, secret).await? else {
+		let Some((id, _)) = Self::try_resolve_secret_local(session, secret).await? else {
 			return Ok(None);
 		};
 
@@ -33,8 +61,10 @@ impl Component {
 		let permission = tg::authorization::Permission::Secret(
 			tg::authorization::permission::secret::Permission::Write,
 		);
+		let resource =
+			tg::Referent::with_node_and_tokens(tg::secret::Selector::Id(id.clone()), arg.tokens);
 		session
-			.authorize(tg::Selector::<tg::Id>::Id(id.clone().into()), permission)
+			.authorize(resource, permission)
 			.await?
 			.into_result()
 			.map_err(|error| tg::error!(!error, secret = %id, "failed to authorize the secret"))?;
@@ -64,10 +94,10 @@ impl Component {
 		}
 
 		// Get the secret's data.
-		let Some(row) = Self::try_get_secret_row(session, &id).await? else {
+		let Some(record) = Self::try_get_secret_record(session, &id).await? else {
 			return Ok(None);
 		};
-		let output = tg::secret::write::Output { data: row.data };
+		let output = tg::secret::write::Output { data: record.data };
 
 		Ok(Some(output))
 	}
@@ -98,12 +128,13 @@ impl Component {
 		&self,
 		session: &Session,
 		secret: &tg::secret::Selector,
-		arg: tg::secret::write::Arg,
+		mut arg: tg::secret::write::Arg,
 	) -> tg::Result<Option<tg::secret::write::Output>> {
 		let client = session
 			.get_primary_region_session()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the primary region session"))?;
+		arg.location = Some(tg::Location::Local(tg::location::Local::default()).into());
 		let output = client
 			.try_write_secret(secret, arg)
 			.await
@@ -114,12 +145,80 @@ impl Component {
 		Ok(output)
 	}
 
+	async fn try_write_secret_region(
+		&self,
+		session: &Session,
+		secret: &tg::secret::Selector,
+		mut arg: tg::secret::write::Arg,
+		region: String,
+	) -> tg::Result<Option<tg::secret::write::Output>> {
+		let client = session.get_region_session(&region).await.map_err(
+			|error| tg::error!(!error, region = %region, "failed to get the region client"),
+		)?;
+		arg.location = Some(
+			tg::Location::Local(tg::location::Local {
+				region: Some(region.clone()),
+			})
+			.into(),
+		);
+		let output = client
+			.try_write_secret(secret, arg)
+			.await
+			.map_err(|error| tg::error!(!error, region = %region, "failed to write the secret"))?;
+
+		Ok(output)
+	}
+
+	async fn try_write_secret_remote(
+		&self,
+		session: &Session,
+		secret: &tg::secret::Selector,
+		mut arg: tg::secret::write::Arg,
+		remote: tg::location::Remote,
+	) -> tg::Result<Option<tg::secret::write::Output>> {
+		let client = session
+			.server
+			.components
+			.remote
+			.get_remote_session(session, &remote.name)
+			.await
+			.map_err(
+				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
+			)?;
+		let location = tg::Location::Remote(tg::location::Remote {
+			name: remote.name.clone(),
+			region: None,
+		});
+		arg.tokens = arg.tokens.for_location(&location);
+		arg.location = Some(
+			tg::Location::Local(tg::location::Local {
+				region: remote.region.clone(),
+			})
+			.into(),
+		);
+		let output = client.try_write_secret(secret, arg).await.map_err(
+			|error| tg::error!(!error, remote = %remote.name, "failed to write the secret"),
+		)?;
+		session
+			.server
+			.components
+			.remote
+			.invalidate_remote_cache(session, &remote.name)
+			.await;
+
+		Ok(output)
+	}
+
 	pub(crate) async fn try_write_secret_request(
 		&self,
 		session: &Session,
 		request: http::Request<BoxBody>,
 		secret: &str,
 	) -> tg::Result<http::Response<BoxBody>> {
+		let accept = request
+			.parse_header::<mime::Mime, _>(http::header::ACCEPT)
+			.transpose()
+			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 		let arg = request
 			.json()
 			.await
@@ -136,15 +235,24 @@ impl Component {
 				.boxed_body();
 			return Ok(response);
 		};
-		let body = serde_json::to_vec(&output).unwrap();
-		let response = http::Response::builder()
-			.header(
-				http::header::CONTENT_TYPE,
-				mime::APPLICATION_JSON.to_string(),
-			)
-			.body(BoxBody::with_bytes(body))
-			.unwrap()
-			.boxed_body();
+		let (content_type, body) = match accept
+			.as_ref()
+			.map(|accept| (accept.type_(), accept.subtype()))
+		{
+			None | Some((mime::STAR, mime::STAR) | (mime::APPLICATION, mime::JSON)) => {
+				let content_type = mime::APPLICATION_JSON;
+				let body = serde_json::to_vec(&output).unwrap();
+				(Some(content_type), BoxBody::with_bytes(body))
+			},
+			Some((type_, subtype)) => {
+				return Err(tg::error!(argument, %type_, %subtype, "invalid accept type"));
+			},
+		};
+		let mut response = http::Response::builder();
+		if let Some(content_type) = content_type {
+			response = response.header(http::header::CONTENT_TYPE, content_type.to_string());
+		}
+		let response = response.body(body).unwrap().boxed_body();
 		Ok(response)
 	}
 }

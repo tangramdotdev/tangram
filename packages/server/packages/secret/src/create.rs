@@ -15,10 +15,27 @@ impl Component {
 		session: &Session,
 		arg: tg::secret::create::Arg,
 	) -> tg::Result<tg::secret::create::Output> {
-		if !session.server.is_primary_region() {
-			return self.create_secret_primary_region(session, arg).await;
+		let location = session
+			.server
+			.account_location(arg.location.as_ref())
+			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
+		if location.is_local() && !session.server.config.accounts {
+			return Err(tg::error!("local account management is disabled"));
 		}
-		self.create_secret_local(session, arg).await
+		match location {
+			tg::Location::Local(tg::location::Local {
+				region: Some(region),
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
+				self.create_secret_region(session, arg, region).await
+			},
+			tg::Location::Local(tg::location::Local { region: None })
+				if !session.server.is_primary_region() =>
+			{
+				self.create_secret_primary_region(session, arg).await
+			},
+			tg::Location::Local(_) => self.create_secret_local(session, arg).await,
+			tg::Location::Remote(remote) => self.create_secret_remote(session, arg, remote).await,
+		}
 	}
 
 	async fn create_secret_local(
@@ -342,15 +359,73 @@ impl Component {
 	async fn create_secret_primary_region(
 		&self,
 		session: &Session,
-		arg: tg::secret::create::Arg,
+		mut arg: tg::secret::create::Arg,
 	) -> tg::Result<tg::secret::create::Output> {
 		let client = session
 			.get_primary_region_session()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the primary region session"))?;
+		arg.location = Some(tg::Location::Local(tg::location::Local::default()).into());
 		let output = client.create_secret(arg).await.map_err(|error| {
 			tg::error!(!error, "failed to create the secret in the primary region")
 		})?;
+
+		Ok(output)
+	}
+
+	async fn create_secret_region(
+		&self,
+		session: &Session,
+		mut arg: tg::secret::create::Arg,
+		region: String,
+	) -> tg::Result<tg::secret::create::Output> {
+		let client = session.get_region_session(&region).await.map_err(
+			|error| tg::error!(!error, region = %region, "failed to get the region client"),
+		)?;
+		arg.location = Some(
+			tg::Location::Local(tg::location::Local {
+				region: Some(region.clone()),
+			})
+			.into(),
+		);
+		let output = client
+			.create_secret(arg)
+			.await
+			.map_err(|error| tg::error!(!error, region = %region, "failed to create the secret"))?;
+
+		Ok(output)
+	}
+
+	async fn create_secret_remote(
+		&self,
+		session: &Session,
+		mut arg: tg::secret::create::Arg,
+		remote: tg::location::Remote,
+	) -> tg::Result<tg::secret::create::Output> {
+		let client = session
+			.server
+			.components
+			.remote
+			.get_remote_session(session, &remote.name)
+			.await
+			.map_err(
+				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
+			)?;
+		arg.location = Some(
+			tg::Location::Local(tg::location::Local {
+				region: remote.region.clone(),
+			})
+			.into(),
+		);
+		let output = client.create_secret(arg).await.map_err(
+			|error| tg::error!(!error, remote = %remote.name, "failed to create the secret"),
+		)?;
+		session
+			.server
+			.components
+			.remote
+			.invalidate_remote_cache(session, &remote.name)
+			.await;
 
 		Ok(output)
 	}
@@ -360,20 +435,33 @@ impl Component {
 		session: &Session,
 		request: http::Request<BoxBody>,
 	) -> tg::Result<http::Response<BoxBody>> {
+		let accept = request
+			.parse_header::<mime::Mime, _>(http::header::ACCEPT)
+			.transpose()
+			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 		let arg = request
 			.json()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the request body"))?;
 		let output = self.create_secret(session, arg).await?;
-		let body = serde_json::to_vec(&output).unwrap();
-		let response = http::Response::builder()
-			.header(
-				http::header::CONTENT_TYPE,
-				mime::APPLICATION_JSON.to_string(),
-			)
-			.body(BoxBody::with_bytes(body))
-			.unwrap()
-			.boxed_body();
+		let (content_type, body) = match accept
+			.as_ref()
+			.map(|accept| (accept.type_(), accept.subtype()))
+		{
+			None | Some((mime::STAR, mime::STAR) | (mime::APPLICATION, mime::JSON)) => {
+				let content_type = mime::APPLICATION_JSON;
+				let body = serde_json::to_vec(&output).unwrap();
+				(Some(content_type), BoxBody::with_bytes(body))
+			},
+			Some((type_, subtype)) => {
+				return Err(tg::error!(argument, %type_, %subtype, "invalid accept type"));
+			},
+		};
+		let mut response = http::Response::builder();
+		if let Some(content_type) = content_type {
+			response = response.header(http::header::CONTENT_TYPE, content_type.to_string());
+		}
+		let response = response.body(body).unwrap().boxed_body();
 		Ok(response)
 	}
 }
