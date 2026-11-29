@@ -20,9 +20,8 @@ def 'main compile' [
 	let arg = {commit: $commit, target: $target}
 	let host = $target | str replace --regex '-static$' '' | str replace '-darwin' '-apple-darwin' | str replace '-linux-' '-unknown-linux-'
 
-	# Give the static musl target its own target directory, because it shares its Rust target with the dynamic musl target and differs only in its flags.
-	let directory = $env.CARGO_TARGET_DIR? | default target | path expand
-	let directory = if ($target ends-with '-static') { $directory | path join static } else { $directory }
+	# Give each target its own target directory, because Cargo locks a target directory for a whole build, so that targets that shared one would compile one at a time.
+	let directory = $env.CARGO_TARGET_DIR? | default target | path expand | path join $target
 	mkdir release
 	let temporary = ^mktemp -d release/.compile.XXXXXXXX | str trim
 	try {
