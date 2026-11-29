@@ -791,28 +791,66 @@ const objectUrl = (key: string) =>
 
 const nonce = () => crypto.randomUUID().replaceAll("-", "");
 
+/** The time in milliseconds without data after which a fetch from the package bucket is abandoned. */
+const idleTimeout = 30_000;
+
 /** Fetch an object of the package bucket, bypassing the cache with a nonce if one is given, or get undefined if it does not exist. */
 const publicResponse = async (key: string, nonce?: string) => {
 	let url = objectUrl(key);
 	if (nonce !== undefined) {
 		url += `?publish=${nonce}`;
 	}
-	const response = await globalThis.fetch(url, {
-		headers: {
-			"Accept-Encoding": "identity",
-			"User-Agent": "Tangram-Release/1.0",
-		},
-		signal: AbortSignal.timeout(30_000),
+	// Abort the request when no data arrives for the idle time, which a slow download of a large object does not exceed.
+	const controller = new AbortController();
+	const abort = () => controller.abort(new Error(`timed out fetching ${url}`));
+	let timer = setTimeout(abort, idleTimeout);
+	const touch = () => {
+		clearTimeout(timer);
+		timer = setTimeout(abort, idleTimeout);
+	};
+	let response;
+	try {
+		response = await globalThis.fetch(url, {
+			headers: {
+				"Accept-Encoding": "identity",
+				"User-Agent": "Tangram-Release/1.0",
+			},
+			signal: controller.signal,
+		});
+	} catch (error) {
+		clearTimeout(timer);
+		throw error;
+	}
+	if (response.status === 404 || !response.ok || response.body === null) {
+		clearTimeout(timer);
+		if (response.status === 404) {
+			return undefined;
+		}
+		if (!response.ok) {
+			throw new Error(
+				`failed to fetch ${url}: HTTP ${response.status} ${response.statusText}`,
+			);
+		}
+		return response;
+	}
+
+	// Restart the idle time whenever a chunk of the body arrives.
+	const body = response.body.pipeThrough(
+		new TransformStream<Uint8Array, Uint8Array>({
+			flush: () => clearTimeout(timer),
+			transform: (chunk, transformController) => {
+				touch();
+				transformController.enqueue(chunk);
+			},
+		}),
+	);
+	const output = new Response(body, {
+		headers: response.headers,
+		status: response.status,
+		statusText: response.statusText,
 	});
-	if (response.status === 404) {
-		return undefined;
-	}
-	if (!response.ok) {
-		throw new Error(
-			`failed to fetch ${url}: HTTP ${response.status} ${response.statusText}`,
-		);
-	}
-	return response;
+
+	return output;
 };
 
 const publicChecksum = async (key: string, nonce?: string) => {
