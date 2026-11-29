@@ -13,7 +13,7 @@ tg --url $local.url group create team
 let checksum = "s3cr3t" | tg --url $local.url secret create team/key | str trim
 assert equal (tg --url $remote.url secret read team/key) "s3cr3t" "the secret should be created on the remote"
 assert equal (tg --url $local.url secret read team/key) "s3cr3t" "the local server should read the secret from the remote"
-assert equal (tg --url $local.url secret get team/key | from json | get checksum) $checksum "the local server should get the secret from the remote"
+assert equal (tg --url $local.url secret get --checksum $checksum team/key | from json | get specifier) "team/key" "the local server should get the secret from the remote"
 
 # A build on the local server reads the secret from the remote.
 let path = artifact {

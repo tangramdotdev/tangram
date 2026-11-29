@@ -82,7 +82,8 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		Ok(Some(remote.name))
+		let remote = remote.name;
+		Ok(Some(remote))
 	}
 
 	async fn try_read_secret_local(
@@ -112,23 +113,10 @@ impl Component {
 			return Ok(None);
 		};
 
-		// Open the value and compare its checksum.
+		// Open the value and verify its checksum.
 		let value = self.0.cipher.open(id, record.sealed)?;
-		if let Some(expected) = checksum {
-			if expected.is_any() {
-				return Err(tg::error!(secret = %id, "a secret's checksum must not be any"));
-			}
-			let mut writer = tg::checksum::Writer::new(expected.algorithm());
-			writer.update(value.as_bytes());
-			let actual = writer.finalize();
-			if actual != expected {
-				return Err(tg::error!(
-					secret = %id,
-					%expected,
-					%actual,
-					"the secret's checksum does not match"
-				));
-			}
+		if let Some(expected) = &checksum {
+			crate::verify_checksum(id, &value, expected)?;
 		}
 		let output = tg::secret::read::Output { value };
 

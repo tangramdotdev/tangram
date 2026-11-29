@@ -1,9 +1,13 @@
 use {tangram_cli_core::Cli, tangram_client::prelude::*};
 
-/// Get a secret's metadata and checksum, without its value.
+/// Get a secret's metadata, without its value or its checksum.
 #[derive(Clone, Debug, clap::Args)]
 #[group(skip)]
 pub struct Args {
+	/// The checksum that the value must match, which allows the get without network access.
+	#[arg(long)]
+	pub checksum: Option<tg::Checksum>,
+
 	#[command(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
@@ -17,6 +21,7 @@ pub struct Args {
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::secret::get::Arg {
+		checksum: args.checksum,
 		location: args.location.get_for_options(&args.secret),
 		tokens: args.secret.options.tokens,
 	};

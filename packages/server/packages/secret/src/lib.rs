@@ -76,7 +76,8 @@ impl Component {
 			.location
 			.ok_or_else(|| tg::error!("expected a location"))?;
 		let tokens = output.referent.options.tokens;
-		Ok(Some((id, location, tokens)))
+		let output = (id, location, tokens);
+		Ok(Some(output))
 	}
 
 	/// Resolve a selector to the secret's ID and specifier in this server's database.
@@ -100,7 +101,8 @@ impl Component {
 		let Ok(id) = tg::secret::Id::try_from(id) else {
 			return Ok(None);
 		};
-		Ok(Some((id, specifier)))
+		let output = (id, specifier);
+		Ok(Some(output))
 	}
 
 	async fn try_get_secret_record(
@@ -126,9 +128,6 @@ impl Component {
 	) -> tg::Result<ControlFlow<Option<Record>, tangram_server_core::database::Error>> {
 		#[derive(db::row::Deserialize)]
 		struct Row {
-			#[tangram_database(as = "db::value::FromStr")]
-			checksum: tg::Checksum,
-
 			key: Option<String>,
 
 			name: String,
@@ -145,7 +144,7 @@ impl Component {
 		let p = transaction.p();
 		let statement = formatdoc!(
 			"
-				select secrets.checksum, secrets.key, secrets.name, secrets.parent, specifiers.specifier, secrets.value
+				select secrets.key, secrets.name, secrets.parent, specifiers.specifier, secrets.value
 				from secrets
 				join specifiers on specifiers.id = secrets.id
 				where secrets.id = {p}1;
@@ -157,7 +156,6 @@ impl Component {
 		let row = tangram_server_core::database::retry!(result, "failed to get the secret");
 		let record = row.map(|row| {
 			let data = tg::secret::Data {
-				checksum: row.checksum,
 				id: id.clone(),
 				name: row.name,
 				parent: row.parent,
@@ -260,7 +258,23 @@ impl tangram_server_core::secret::Component for Component {
 
 /// Compute the checksum of a secret's value.
 fn checksum(value: &str) -> tg::Checksum {
-	let mut writer = tg::checksum::Writer::new(tg::checksum::Algorithm::Sha256);
+	checksum_with_algorithm(value, tg::checksum::Algorithm::Sha256)
+}
+
+fn checksum_with_algorithm(value: &str, algorithm: tg::checksum::Algorithm) -> tg::Checksum {
+	let mut writer = tg::checksum::Writer::new(algorithm);
 	writer.update(value.as_bytes());
 	writer.finalize()
+}
+
+/// Verify that a secret's value has the expected checksum, without revealing the actual checksum.
+fn verify_checksum(id: &tg::secret::Id, value: &str, expected: &tg::Checksum) -> tg::Result<()> {
+	if expected.is_any() {
+		return Err(tg::error!(secret = %id, "a secret's checksum must not be any"));
+	}
+	let actual = checksum_with_algorithm(value, expected.algorithm());
+	if &actual != expected {
+		return Err(tg::error!(secret = %id, %expected, "the secret's checksum does not match"));
+	}
+	Ok(())
 }

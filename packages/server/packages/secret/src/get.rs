@@ -14,6 +14,14 @@ impl Component {
 		secret: &tg::secret::Selector,
 		mut arg: tg::secret::get::Arg,
 	) -> tg::Result<Option<tg::secret::get::Output>> {
+		// Require network access for a get without a checksum, as for a tag, because the secret is not pinned.
+		if arg.checksum.is_none() {
+			session.verify_request_with_network_access().map_err(|error| {
+				tg::error!(!error, secret = %secret, "a secret must be gotten with a checksum without network access")
+			})?;
+		}
+
+		// Resolve the secret and get it where it is.
 		if arg.location.is_none() {
 			let location = session.server.account_location(None)?;
 			arg.location = Some(location.into());
@@ -24,7 +32,10 @@ impl Component {
 			return Ok(None);
 		};
 		match location {
-			tg::Location::Local(_) => self.try_get_secret_local(session, &id, tokens).await,
+			tg::Location::Local(_) => {
+				self.try_get_secret_local(session, &id, tokens, arg.checksum.as_ref())
+					.await
+			},
 			tg::Location::Remote(remote) => {
 				self.try_get_secret_remote(session, &id, arg, remote).await
 			},
@@ -36,6 +47,7 @@ impl Component {
 		session: &Session,
 		id: &tg::secret::Id,
 		tokens: tg::authorization::Tokens,
+		checksum: Option<&tg::Checksum>,
 	) -> tg::Result<Option<tg::secret::get::Output>> {
 		// Authorize the read.
 		let permission = tg::authorization::Permission::Secret(
@@ -49,10 +61,14 @@ impl Component {
 			.into_result()
 			.map_err(|error| tg::error!(!error, secret = %id, "failed to authorize the secret"))?;
 
-		// Get the secret's data, without its value.
+		// Get the secret's data, and verify the value's checksum if one is given.
 		let Some(record) = Self::try_get_secret_record(session, id).await? else {
 			return Ok(None);
 		};
+		if let Some(expected) = checksum {
+			let value = self.0.cipher.open(id, record.sealed)?;
+			crate::verify_checksum(id, &value, expected)?;
+		}
 		let output = tg::secret::get::Output { data: record.data };
 
 		Ok(Some(output))

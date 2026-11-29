@@ -193,7 +193,9 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 
-		let output = tg::secret::create::Output { data };
+		// Create the output.
+		let checksum = crate::checksum(&arg.value);
+		let output = tg::secret::create::Output { checksum, data };
 
 		Ok(ControlFlow::Break(ControlFlow::Break(output)))
 	}
@@ -276,18 +278,16 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 		let name = arg.specifier.name().to_owned();
-		let checksum = crate::checksum(&arg.value);
 		let sealed = self.0.cipher.seal(&id, &arg.value)?;
 		let p = transaction.p();
 		let statement = formatdoc!(
 			"
-				insert into secrets (id, checksum, key, name, parent, value)
-				values ({p}1, {p}2, {p}3, {p}4, {p}5, {p}6);
+				insert into secrets (id, key, name, parent, value)
+				values ({p}1, {p}2, {p}3, {p}4, {p}5);
 			"
 		);
 		let params = db::params![
 			id.to_string(),
-			checksum.to_string(),
 			sealed.key,
 			name.clone(),
 			parent.as_ref().map(ToString::to_string),
@@ -345,8 +345,8 @@ impl Component {
 			.items
 			.push(tangram_index::Item::PutSecret(Box::new(item)));
 
+		// Create the data.
 		let data = tg::secret::Data {
-			checksum,
 			id,
 			name,
 			parent,

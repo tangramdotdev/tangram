@@ -161,7 +161,6 @@ create index grants_subject_index on grants (subject, id);
 
 create table secrets (
 	id text primary key,
-	checksum text not null,
 	key text,
 	name text not null,
 	parent text,

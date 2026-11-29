@@ -70,7 +70,6 @@ impl Component {
 			.map_err(|error| tg::error!(!error, secret = %id, "failed to authorize the secret"))?;
 
 		// Seal the value and update the row.
-		let checksum = crate::checksum(&arg.value);
 		let sealed = self.0.cipher.seal(&id, &arg.value)?;
 		let key = sealed.key;
 		let value = sealed.value;
@@ -78,13 +77,11 @@ impl Component {
 			.server
 			.database
 			.run(|transaction| {
-				let checksum = checksum.clone();
 				let id = id.clone();
 				let key = key.clone();
 				let value = value.clone();
 				async move {
-					Self::write_secret_with_transaction(transaction, &id, &checksum, key, value)
-						.await
+					Self::write_secret_with_transaction(transaction, &id, key, value).await
 				}
 				.boxed()
 			})
@@ -93,11 +90,15 @@ impl Component {
 			return Ok(None);
 		}
 
-		// Get the secret's data.
+		// Get the secret's data and create the output.
 		let Some(record) = Self::try_get_secret_record(session, &id).await? else {
 			return Ok(None);
 		};
-		let output = tg::secret::write::Output { data: record.data };
+		let checksum = crate::checksum(&arg.value);
+		let output = tg::secret::write::Output {
+			checksum,
+			data: record.data,
+		};
 
 		Ok(Some(output))
 	}
@@ -105,7 +106,6 @@ impl Component {
 	async fn write_secret_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		id: &tg::secret::Id,
-		checksum: &tg::Checksum,
 		key: Option<String>,
 		value: String,
 	) -> tg::Result<ControlFlow<bool, tangram_server_core::database::Error>> {
@@ -113,11 +113,11 @@ impl Component {
 		let statement = formatdoc!(
 			"
 				update secrets
-				set checksum = {p}2, key = {p}3, value = {p}4
+				set key = {p}2, value = {p}3
 				where id = {p}1;
 			"
 		);
-		let params = db::params![id.to_string(), checksum.to_string(), key, value];
+		let params = db::params![id.to_string(), key, value];
 		let result = transaction.execute(statement.into(), params).await;
 		let count = tangram_server_core::database::retry!(result, "failed to update the secret");
 

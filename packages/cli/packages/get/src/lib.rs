@@ -159,6 +159,7 @@ pub(crate) async fn print_get_output(
 			tg::id::Kind::Secret => {
 				let client = cli.client().await?;
 				let arg = tg::secret::get::Arg {
+					checksum: None,
 					location: locations.get(),
 					tokens,
 				};

@@ -33,9 +33,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		)?
 		.ok_or_else(|| tg::error!(secret = %args.secret.node, "failed to find the secret"))?;
 	if args.output.verbose {
-		cli.print_serde(output.data, args.print).await?;
+		cli.print_serde(output, args.print).await?;
 	} else {
-		Cli::print_display(output.data.checksum);
+		Cli::print_display(output.checksum);
 	}
 	Ok(())
 }

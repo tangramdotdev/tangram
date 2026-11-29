@@ -7,6 +7,7 @@ let alice = tg login --verbose --name alice | from json
 tg --token $alice.token group create team
 "s3cr3t" | tg --token $alice.token secret create team/key | ignore
 let wrong = $"sha256:("other" | hash sha256)"
+let actual = "s3cr3t" | hash sha256
 
 let path = artifact {
 	tangram.ts: ('
@@ -35,6 +36,7 @@ let output = tg --token $alice.token build $"($path)#wrong" | complete
 failure $output "a wrong checksum should fail the process"
 assert ($output.stderr =~ "the secret's checksum does not match") "the error should say that the checksum does not match"
 assert ($output.stderr !~ "s3cr3t") "the error should not contain the value"
+assert ($output.stderr !~ $actual) "the error should not contain the value's checksum"
 
 # A process without network access cannot read a secret without a checksum.
 let output = tg --token $alice.token build $"($path)#build" | complete

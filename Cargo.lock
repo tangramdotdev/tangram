@@ -9962,7 +9962,7 @@ name = "tangram_cli_secret"
 version = "0.0.0"
 dependencies = [
  "clap",
- "libc",
+ "crossterm",
  "tangram_cli_core",
  "tangram_client",
  "tokio",

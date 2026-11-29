@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A secret is created, read, written, and deleted through the CLI, its checksum is the checksum of its value, and getting it never prints the value.
+# A secret is created, read, written, and deleted through the CLI, its checksum is the checksum of its value, and getting it prints neither its value nor its checksum.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 let alice = tg login --verbose --name alice | from json
@@ -11,12 +11,17 @@ let checksum = "first value" | tg --token $alice.token secret create team/key | 
 let expected = $"sha256:("first value" | hash sha256)"
 assert equal $checksum $expected "the printed checksum should be the value's checksum"
 
-# Get the secret, which prints its checksum and not its value.
+# Get the secret, which prints neither its value nor its checksum, and verifies a given checksum.
 let output = tg --token $alice.token secret get team/key
 assert ($output !~ "first value") "getting the secret should not print its value"
+assert ($output !~ ($checksum | str replace 'sha256:' '')) "getting the secret should not print its checksum"
 let data = $output | from json
-assert equal $data.checksum $checksum "the secret's checksum should be the printed checksum"
 assert equal $data.specifier "team/key" "the secret should have its specifier"
+tg --token $alice.token secret get --checksum $checksum team/key | ignore
+let wrong = $"sha256:("other" | hash sha256)"
+let output = tg --token $alice.token secret get --checksum $wrong team/key | complete
+failure $output "getting the secret with a wrong checksum should fail"
+assert ($output.stderr !~ ($checksum | str replace 'sha256:' '')) "the error should not contain the secret's checksum"
 
 # Read the secret.
 let value = tg --token $alice.token secret read team/key
@@ -28,6 +33,10 @@ let expected = $"sha256:("second value" | hash sha256)"
 assert equal $checksum $expected "the printed checksum should be the new value's checksum"
 let value = tg --token $alice.token secret read team/key
 assert equal $value "second value" "reading the secret should print its new value"
+
+# A value from stdin is stored without one trailing line ending.
+"third value\n" | tg --token $alice.token secret write team/key | ignore
+assert equal (tg --token $alice.token secret read team/key) "third value" "a trailing line ending should be stripped from stdin"
 
 # Delete the secret.
 tg --token $alice.token secret delete team/key
