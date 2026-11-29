@@ -10,7 +10,8 @@ for kind in [authentication authorization] {
 	let path = $local.directory | path join $'($kind).key'
 	'invalid' | save -f $path
 
-	let output = tangram -c $local.config_path -d $local.directory serve | complete
+	# Run the server without tracing, so that its stderr holds only the error report.
+	let output = tangram -c $local.config_path -d $local.directory serve --tracing off | complete
 	failure $output 'the server must reject a damaged signing secret'
 	snapshot $output.stderr '
 		error an error occurred
