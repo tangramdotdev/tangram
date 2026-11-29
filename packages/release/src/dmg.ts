@@ -26,41 +26,22 @@ export const create = async (app: string, output: string) => {
 			note,
 		]);
 
-		// Describe the disk image in dmgbuild's JSON settings, which follow appdmg's format.
-		const settings = {
-			contents: [
-				{
-					hide_extension: true,
-					path: path.resolve(app),
-					type: "file",
-					x: 157,
-					y: 170,
-				},
-				{
-					hide_extension: true,
-					path: note,
-					type: "file",
-					x: 320,
-					y: 170,
-				},
-				{
-					name: "Applications",
-					path: "/Applications",
-					type: "link",
-					x: 483,
-					y: 170,
-				},
-			],
-			format: "UDZO",
-			"icon-size": 128,
-			title: "Tangram",
-			window: {
-				position: { x: 200, y: 160 },
-				size: { height: 397, width: 640 },
-			},
-		};
-		const settingsPath = path.join(temporary, "settings.json");
-		await Bun.write(settingsPath, JSON.stringify(settings));
+		// Describe the disk image in a dmgbuild settings file, which is Python, because its JSON format cannot set the label text size. Every value is a string or a number, whose JSON encoding is also a Python literal.
+		const appName = path.basename(app);
+		const noteName = path.basename(note);
+		const literal = (value: string) => JSON.stringify(value);
+		const settings = [
+			`files = [${literal(path.resolve(app))}, ${literal(note)}]`,
+			`format = "UDZO"`,
+			`hide_extensions = [${literal(appName)}, ${literal(noteName)}]`,
+			`icon_locations = {${literal(appName)}: (157, 170), ${literal(noteName)}: (320, 170), "Applications": (483, 170)}`,
+			`icon_size = 128`,
+			`symlinks = {"Applications": "/Applications"}`,
+			`text_size = 13`,
+			`window_rect = ((200, 160), (640, 397))`,
+		];
+		const settingsPath = path.join(temporary, "settings.py");
+		await Bun.write(settingsPath, `${settings.join("\n")}\n`);
 
 		// Build the disk image.
 		await process_.exec([
