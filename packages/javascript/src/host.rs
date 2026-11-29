@@ -434,6 +434,7 @@ impl Host {
 					.map_err(|error| tg::error!(!error, "failed to get the stdin file descriptor"))
 					.and_then(|value| {
 						let fd = value.as_raw_fd();
+						set_nonblocking(&value)?;
 						// SAFETY: The `OwnedFd` keeps the file descriptor open and unchanged for the lifetime of the `AsyncFd`.
 						let value = unsafe { AsyncFd::register(value) }.map_err(
 							|error| tg::error!(!error, %fd, "failed to register the file descriptor"),
@@ -451,6 +452,7 @@ impl Host {
 					.map_err(|error| tg::error!(!error, "failed to get the stdout file descriptor"))
 					.and_then(|value| {
 						let fd = value.as_raw_fd();
+						set_nonblocking(&value)?;
 						// SAFETY: The `OwnedFd` keeps the file descriptor open and unchanged for the lifetime of the `AsyncFd`.
 						let value = unsafe { AsyncFd::register(value) }.map_err(
 							|error| tg::error!(!error, %fd, "failed to register the file descriptor"),
@@ -468,6 +470,7 @@ impl Host {
 					.map_err(|error| tg::error!(!error, "failed to get the stderr file descriptor"))
 					.and_then(|value| {
 						let fd = value.as_raw_fd();
+						set_nonblocking(&value)?;
 						// SAFETY: The `OwnedFd` keeps the file descriptor open and unchanged for the lifetime of the `AsyncFd`.
 						let value = unsafe { AsyncFd::register(value) }.map_err(
 							|error| tg::error!(!error, %fd, "failed to register the file descriptor"),
@@ -830,6 +833,30 @@ fn which(path: &std::path::Path, executable: &std::path::Path) -> Option<PathBuf
 		}
 	}
 	None
+}
+
+/// Set a file descriptor to nonblocking, because Tokio returns a child pipe in blocking mode, and a read or write that blocks would stop the runtime that drives every other file descriptor.
+fn set_nonblocking(fd: &OwnedFd) -> tg::Result<()> {
+	let raw = fd.as_raw_fd();
+	// SAFETY: The `OwnedFd` keeps the file descriptor open for the duration of the call.
+	let flags = unsafe { libc::fcntl(raw, libc::F_GETFL) };
+	if flags < 0 {
+		return Err(tg::error!(
+			source = std::io::Error::last_os_error(),
+			fd = %raw,
+			"failed to get the file descriptor flags"
+		));
+	}
+	// SAFETY: The `OwnedFd` keeps the file descriptor open for the duration of the call.
+	let result = unsafe { libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) };
+	if result < 0 {
+		return Err(tg::error!(
+			source = std::io::Error::last_os_error(),
+			fd = %raw,
+			"failed to set the file descriptor flags"
+		));
+	}
+	Ok(())
 }
 
 fn set_termios(fd: i32, termios: &libc::termios) -> tg::Result<()> {
