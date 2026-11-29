@@ -19,25 +19,11 @@ impl Component {
 			return Ok(None);
 		};
 
-		// Reject a read without a checksum by a cacheable process, because the process's ID would not capture the secret's value.
-		if let tg::Principal::Process(process) = &session.context.principal
-			&& arg.checksum.is_none()
-		{
-			let output = tg::instance::Process::try_get_process(
-				session,
-				process,
-				tg::process::get::Arg::default(),
-			)
-			.await
-			.map_err(|error| tg::error!(!error, %process, "failed to get the process"))?
-			.ok_or_else(|| tg::error!(%process, "failed to find the process"))?;
-			if output.data.cacheable {
-				return Err(tg::error!(
-					secret = %secret,
-					%process,
-					"a cacheable process must read a secret with a checksum"
-				));
-			}
+		// Require network access for a read without a checksum, as for a tag, because the value is not pinned.
+		if arg.checksum.is_none() {
+			session.verify_request_with_network_access().map_err(|error| {
+				tg::error!(!error, secret = %secret, "a secret must be read with a checksum without network access")
+			})?;
 		}
 
 		// Resolve the principal that reads the secret, which is the owner for a process or a sandbox.

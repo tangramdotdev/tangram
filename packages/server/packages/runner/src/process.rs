@@ -2206,8 +2206,9 @@ impl Component {
 			let guest_output_path = sandbox.guest_output_path_for_process(&sandbox_process);
 			let host_output_path = sandbox.host_output_path_for_process(&sandbox_process);
 
-			// Read the values of the secrets that the command renders, as the process.
+			// Read the values of the secrets that the command renders, as the process and from its sandbox.
 			let context = tangram_server_core::context::Context {
+				origin: tangram_server_core::context::Origin::Sandbox(sandbox.index()),
 				principal: tg::Principal::Process(id.clone()),
 				process: Some(id.clone()),
 				token: None,
