@@ -22,7 +22,7 @@ snapshot --normalize --redact $dir $output.stderr '
 	-> failed to format the module
 	   path = <redacted>/tangram.ts
 	-> failed to format the module
-	-> Expected `)` but found `EOF`
+	-> Unexpected token
 
 '
 assert equal (open ($dir | path join tangram.ts)) $contents "the module should be unchanged"
