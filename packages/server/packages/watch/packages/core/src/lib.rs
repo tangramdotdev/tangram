@@ -831,10 +831,7 @@ impl State {
 
 		// Apply the operations in one batch, logging the paths that fail to be unwatched and continuing with the rest.
 		let watcher = self.watcher.as_mut().unwrap();
-		loop {
-			let Err(error) = watcher.update_paths(operations) else {
-				break;
-			};
+		while let Err(error) = watcher.update_paths(operations) {
 			let remaining = error.remaining;
 			let source = error.source;
 			match error.origin {
