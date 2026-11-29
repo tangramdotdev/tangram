@@ -231,13 +231,13 @@ unused_async = "allow"
 unused_async_trait_impl = "allow"
 
 [workspace.dependencies]
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 anstream = "1"
 astral-tokio-tar = "0.7"
 async-broadcast = "0.7"
 async-channel = "2"
 async-compression = { version = "0.4", features = ["all"] }
-async-nats = "0.52"
+async-nats = "0.53"
 async_zip = { version = "0.0.19", features = ["full"] }
 aws-credential-types = "1"
 aws-lc-rs = "1"
@@ -297,7 +297,7 @@ napi = { version = "3.11", default-features = false, features = ["napi4"] }
 napi-build = "2.3"
 napi-derive = "3.6"
 neli = "0.7"
-notify = "8"
+notify = "9"
 num = "0.4"
 num-derive = "0.5"
 num-traits = "0.2"
@@ -346,7 +346,7 @@ ruff_python_parser = { git = "https://github.com/tangramdotdev/ruff" }
 regex = "1"
 reqwest = { version = "0.13", features = ["form", "json", "stream"] }
 rocksdb = { version = "0.25", default-features = false, features = ["bindgen-runtime", "lz4"] }
-rusqlite = { version = "0.42", default-features = false, features = ["bundled", "functions"] }
+rusqlite = { version = "0.43", default-features = false, features = ["bundled", "functions"] }
 rust-embed = { version = "8.12", features = ["compression", "debug-embed", "deterministic-timestamps", "interpolate-folder-path"] }
 rustix = { version = "1", features = ["fs", "net"] }
 rustls = "0.23"
@@ -591,9 +591,9 @@ ty_vendored = { git = "https://github.com/tangramdotdev/ruff" }
 uuid = { version = "1", features = ["v7"] }
 v8 = "152"
 virtiofsd = { git = "https://github.com/tangramdotdev/virtiofsd" }
-vhost = "0.16"
-vhost-user-backend = "0.22"
-vm-memory = { version = "0.17", features = ["backend-atomic", "backend-mmap"] }
+vhost = "0.18"
+vhost-user-backend = "0.24"
+vm-memory = { version = "0.18", features = ["backend-atomic", "backend-mmap"] }
 vt100 = "0.18"
 waitpid-any = "0.3"
 weak-table = "0.4"

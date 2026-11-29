@@ -152,6 +152,11 @@ fn expression_to_json(expr: &Expression) -> tg::Result<serde_json::Value> {
 			let mut map = serde_json::Map::new();
 			for property in &obj.properties {
 				match property {
+					ObjectPropertyKind::MethodProperty(_) => {
+						return Err(tg::error!(
+							"method properties are not supported in metadata objects"
+						));
+					},
 					ObjectPropertyKind::SpreadProperty(_) => {
 						return Err(tg::error!(
 							"spread properties are not supported in metadata objects"

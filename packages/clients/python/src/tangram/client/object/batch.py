@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from tangram.client import Client
-    from tangram.object import Object
+    from tangram.object import ObjectBatch
 
 from ...location import Arg as LocationArg
 from ...location import Location
@@ -20,7 +20,7 @@ async def post_object_batch(
     *,
     location=None,
     public: bool = False,
-) -> Object.Batch.Output:
+) -> ObjectBatch.Output:
     arg = (
         dict(objects)
         if isinstance(objects, dict)

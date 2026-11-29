@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from tangram.client import Client
-    from tangram.object import Object
+    from tangram.object import ObjectGet
 
 from ...error import Error, ErrorData
 from ...http import Request, percent_encode
@@ -15,8 +15,8 @@ from ...location import Location
 
 
 async def get_object(
-    client: Client, id: str, arg: Object.Get.Arg | None = None, **options
-) -> Object.Get.Output:
+    client: Client, id: str, arg: ObjectGet.Arg | None = None, **options
+) -> ObjectGet.Output:
     output = await try_get_object(client, id, arg, **options)
     if output is None:
         raise await Error.new("failed to find the object", {"values": {"id": id}})
@@ -24,8 +24,8 @@ async def get_object(
 
 
 async def try_get_object(
-    client: Client, id: str, arg: Object.Get.Arg | None = None, **options
-) -> Object.Get.Output | None:
+    client: Client, id: str, arg: ObjectGet.Arg | None = None, **options
+) -> ObjectGet.Output | None:
     options = {**(arg or {}), **options}
     location = options.get("location")
     request = Request(
@@ -45,7 +45,7 @@ async def try_get_object(
         return None
     elif not 200 <= response.status < 300:
         raise Error.from_data(cast(ErrorData, await response.json()))
-    return cast("Object.Get.Output", await response.json())
+    return cast("ObjectGet.Output", await response.json())
 
 
 def location_to_data_string(location):

@@ -71,7 +71,7 @@ impl Cipher {
 			msg: value.as_bytes(),
 		};
 		let ciphertext = cipher
-			.encrypt(Nonce::from_slice(&nonce), payload)
+			.encrypt(&Nonce::from(nonce), payload)
 			.map_err(|_| tg::error!("failed to encrypt the secret value"))?;
 		let mut bytes = Vec::with_capacity(NONCE_LENGTH + ciphertext.len());
 		bytes.extend_from_slice(&nonce);
@@ -98,13 +98,15 @@ impl Cipher {
 			return Err(tg::error!("the stored secret value is invalid"));
 		}
 		let (nonce, ciphertext) = bytes.split_at(NONCE_LENGTH);
+		let nonce =
+			Nonce::try_from(nonce).map_err(|_| tg::error!("the stored secret value is invalid"))?;
 		let aad = id.to_string();
 		let payload = Payload {
 			aad: aad.as_bytes(),
 			msg: ciphertext,
 		};
 		let plaintext = cipher
-			.decrypt(Nonce::from_slice(nonce), payload)
+			.decrypt(&nonce, payload)
 			.map_err(|_| tg::error!(%key, "failed to decrypt the secret value"))?;
 		let value = String::from_utf8(plaintext)
 			.map_err(|_| tg::error!("the decrypted secret value is not valid UTF-8"))?;

@@ -68,6 +68,15 @@ pub fn from_catch<'javascript>(
 	}
 }
 
+/// Convert the exception of a failed job to an error.
+pub fn from_job_error(state: &State, ctx: &qjs::Ctx<'_>, error: &qjs::JobError) -> tg::Error {
+	match error.into_value(ctx) {
+		Ok(exception) => from_exception(state, ctx, &exception)
+			.unwrap_or_else(|| tg::error!("unknown job exception")),
+		Err(source) => tg::error!(!source, "failed to get the exception of a failed job"),
+	}
+}
+
 #[expect(clippy::only_used_in_recursion)]
 pub fn from_exception<'javascript>(
 	state: &State,
