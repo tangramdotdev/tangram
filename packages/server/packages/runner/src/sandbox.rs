@@ -46,9 +46,6 @@ mod tests;
 
 pub(crate) mod pool;
 
-/// The time that a claim waits for a warm sandbox that is not ready before it creates a sandbox concurrently.
-const POOLED_SANDBOX_COLD_START_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
-
 type ConnectionReady = futures::future::Shared<BoxFuture<'static, tg::Result<()>>>;
 
 type PendingProcess = BoxFuture<
@@ -1262,7 +1259,7 @@ impl Component {
 		self.create_sandbox_inner(session, arg, directory).await
 	}
 
-	/// Claim a warm sandbox from the pool, racing it against a cold creation that starts if the warm sandbox is not ready promptly, or return `None` if neither produced a sandbox.
+	/// Claim a warm sandbox from the pool, waiting for it if it is not ready, or return `None` if it fails, so that the caller creates a sandbox cold.
 	async fn claim_pooled_sandbox(
 		&self,
 		session: &Session,
@@ -1270,93 +1267,38 @@ impl Component {
 		id: &tg::sandbox::Id,
 		task: Task<tg::Result<CreateSandboxOutput>>,
 	) -> Option<CreateSandboxOutput> {
-		// Wait for the warm sandbox, and create a sandbox concurrently if the warm sandbox is not ready promptly, destroying the warm sandbox if the cold creation finishes first.
-		let mut warm = task.wait().boxed();
-		let mut cold = None;
-		let result = tokio::select! {
-			result = &mut warm => result,
-			() = tokio::time::sleep(POOLED_SANDBOX_COLD_START_DELAY) => {
-				tracing::debug!("the pooled sandbox is not ready; creating a sandbox concurrently");
-				let mut task = self.spawn_cold_sandbox(session, arg).wait().boxed();
-				tokio::select! {
-					result = &mut warm => {
-						cold = Some(task);
-						result
-					},
-					result = &mut task => match flatten_create_sandbox_result(result) {
-						Ok(output) => {
-							destroy_sandbox_when_created(warm);
-							return self.assign_sandbox_directory(output, id).await;
-						},
-						Err(error) => {
-							tracing::warn!(error = %error.trace(), "failed to create a sandbox concurrently with the pooled sandbox");
-							warm.await
-						},
-					},
-				}
-			},
-		};
-
-		// Configure the warm sandbox, and destroy the concurrently created sandbox when it is created.
-		let result = match flatten_create_sandbox_result(result) {
+		// Wait for the warm sandbox and configure it.
+		let result = match flatten_create_sandbox_result(task.wait().await) {
 			Ok(output) => self.configure_pooled_sandbox(session, arg, output).await,
 			Err(error) => Err(error),
 		};
-		let error = match result {
-			Ok(output) => {
-				if let Some(cold) = cold {
-					destroy_sandbox_when_created(cold);
-				}
-				let output = self.assign_sandbox_directory(output, id).await?;
-				tangram_server_core::checkpoint!(
-					session.server,
-					"runner.sandbox.pool.take",
-					index = output.sandbox.index(),
-					path = %output.temp.path().display(),
-					pid = output.sandbox.pid(),
-				)
-				.await;
-				tracing::debug!(
-					index = output.sandbox.index(),
-					"claimed a sandbox from the pool"
-				);
-				return Some(output);
-			},
-			Err(error) => error,
-		};
-
-		// Fall back to the concurrently created sandbox.
-		tracing::warn!(
-			error = %error.trace(),
-			"failed to claim a sandbox from the pool; falling back to cold creation",
-		);
-		let output = match flatten_create_sandbox_result(cold?.await) {
+		let output = match result {
 			Ok(output) => output,
 			Err(error) => {
-				tracing::warn!(error = %error.trace(), "failed to create a sandbox concurrently with the pooled sandbox");
+				tracing::warn!(
+					error = %error.trace(),
+					"failed to claim a sandbox from the pool; falling back to cold creation",
+				);
 				return None;
 			},
 		};
+
+		// Assign the sandbox's directory.
 		let output = self.assign_sandbox_directory(output, id).await?;
+		tangram_server_core::checkpoint!(
+			session.server,
+			"runner.sandbox.pool.take",
+			index = output.sandbox.index(),
+			path = %output.temp.path().display(),
+			pid = output.sandbox.pid(),
+		)
+		.await;
+		tracing::debug!(
+			index = output.sandbox.index(),
+			"claimed a sandbox from the pool"
+		);
 
 		Some(output)
-	}
-
-	fn spawn_cold_sandbox(
-		&self,
-		session: &Session,
-		arg: &tg::sandbox::create::Arg,
-	) -> Task<tg::Result<CreateSandboxOutput>> {
-		Task::spawn({
-			let component = self.clone();
-			let session = session.clone();
-			let arg = arg.clone();
-			move |_| async move {
-				component
-					.create_sandbox_inner(&session, arg, Directory::Pooled)
-					.await
-			}
-		})
 	}
 
 	async fn configure_pooled_sandbox(
@@ -4203,20 +4145,6 @@ fn validate_native_mounts(
 		tangram_sandbox::guest::validate_mounts(&arg.mounts)?;
 	}
 	Ok(())
-}
-
-/// Destroy a sandbox once its creation finishes, because another sandbox was claimed in its place.
-fn destroy_sandbox_when_created(
-	future: BoxFuture<'static, Result<tg::Result<CreateSandboxOutput>, tokio::task::JoinError>>,
-) {
-	tokio::spawn(async move {
-		let Ok(output) = flatten_create_sandbox_result(future.await) else {
-			return;
-		};
-		if let Err(error) = self::pool::destroy(output).await {
-			tracing::warn!(error = %error.trace(), "failed to destroy an unclaimed sandbox");
-		}
-	});
 }
 
 fn flatten_create_sandbox_result(
