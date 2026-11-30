@@ -419,12 +419,7 @@ impl SchedulerState {
 				self.finish_enqueue(scheduler, ids, &sandbox, result);
 			},
 			Ok(false) => {
-				for id in ids {
-					let output =
-						ResponseOutput::EnqueueSandbox(EnqueueSandboxResponseOutput::Superseded);
-					let response = super::request::Response::new(id, Ok(output));
-					scheduler.send_response(response);
-				}
+				scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Superseded);
 			},
 			Err(error) => {
 				scheduler.send_enqueue_responses(ids, Err(error));

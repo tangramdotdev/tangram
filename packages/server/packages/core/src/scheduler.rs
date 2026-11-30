@@ -1,4 +1,31 @@
-use {crate::Session, futures::future::BoxFuture, tangram_client::prelude::*};
+use {
+	crate::Session, futures::future::BoxFuture, tangram_client::prelude::*,
+	tangram_futures::task::Stopper,
+};
+
+/// How to handle a full scheduler queue when enqueueing a sandbox.
+#[derive(Clone, Debug, Default)]
+pub enum EnqueueWait {
+	/// Fail immediately when every accepting scheduler's queue is full.
+	#[default]
+	Fail,
+
+	/// Wait with backoff while every accepting scheduler's queue is full, stopping if the stopper stops.
+	Wait(Option<Stopper>),
+}
+
+/// The outcome of enqueueing a sandbox.
+#[derive(Clone, Debug)]
+pub enum EnqueueOutput {
+	/// Waiting for room in a full queue was stopped before a scheduler accepted the sandbox.
+	Cancelled,
+
+	/// Every scheduler that answered declined the sandbox.
+	Declined,
+
+	/// A scheduler enqueued the sandbox.
+	Enqueued(tg::scheduler::Id),
+}
 
 /// The scheduler component.
 pub trait Component: crate::component::Lifecycle {
@@ -66,11 +93,11 @@ pub trait Component: crate::component::Lifecycle {
 
 	fn started(&self) -> BoxFuture<'_, ()>;
 
-	/// Enqueue a sandbox with a scheduler that accepts its host, returning `None` if every scheduler declines it. Sandboxes with a parent bypass the queue capacity limit. When every accepting scheduler's queue is full, other sandboxes wait for room if `wait` is set and fail otherwise.
+	/// Enqueue a sandbox with a scheduler that accepts its host. Sandboxes with a parent bypass the queue capacity limit. When every accepting scheduler's queue is full, other sandboxes wait for room or fail according to `wait`.
 	fn try_enqueue_sandbox<'a>(
 		&'a self,
 		session: &'a Session,
 		request: tangram_server_scheduler_core::EnqueueSandboxRequestArg,
-		wait: bool,
-	) -> BoxFuture<'a, tg::Result<Option<tg::scheduler::Id>>>;
+		wait: EnqueueWait,
+	) -> BoxFuture<'a, tg::Result<EnqueueOutput>>;
 }

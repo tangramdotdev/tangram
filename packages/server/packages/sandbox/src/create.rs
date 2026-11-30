@@ -170,14 +170,21 @@ impl Component {
 		};
 		let data =
 			tangram_server_scheduler_core::sandbox_data(&request, tg::sandbox::Status::Starting);
-		let scheduler = session
+		let output = session
 			.server
 			.components
 			.scheduler
-			.try_enqueue_sandbox(session, request, false)
+			.try_enqueue_sandbox(
+				session,
+				request,
+				tangram_server_core::scheduler::EnqueueWait::Fail,
+			)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to enqueue the sandbox"))?;
-		if scheduler.is_none() {
+		if !matches!(
+			output,
+			tangram_server_core::scheduler::EnqueueOutput::Enqueued(_)
+		) {
 			return Ok(None);
 		}
 

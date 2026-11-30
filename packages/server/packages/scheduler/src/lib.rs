@@ -15,7 +15,10 @@ use {
 	tangram_futures::task::{Stopper, Task},
 	tangram_index::prelude::*,
 	tangram_messenger::Messenger,
-	tangram_server_core::{Server, Session},
+	tangram_server_core::{
+		Server, Session,
+		scheduler::{EnqueueOutput, EnqueueWait},
+	},
 	tangram_server_scheduler_core::{
 		AddRunnerRequestArg, AddRunnerResponseOutput, AddSandboxParentRequestArg,
 		AddSandboxParentResponseOutput, BorrowableCapacityNotification, DequeueSandboxRequestArg,
@@ -88,8 +91,8 @@ struct Scheduler {
 	server: Server,
 }
 
-/// The outcome of asking the schedulers to enqueue a sandbox.
-enum EnqueueOutput {
+/// The outcome of asking the schedulers to enqueue a sandbox once.
+enum EnqueueAttemptOutput {
 	/// Every scheduler that answered declined the sandbox.
 	Declined,
 
@@ -502,37 +505,76 @@ impl Component {
 		Ok(ancestors)
 	}
 
-	/// Enqueue a sandbox with a scheduler that accepts its host, returning the scheduler, or `None` if every scheduler that answers declines the sandbox. Sandboxes with a parent bypass the queue capacity limit. When every accepting scheduler's queue is full, other sandboxes wait for room if `wait` is set and fail otherwise.
+	/// Enqueue a sandbox with a scheduler that accepts its host. Sandboxes with a parent bypass the queue capacity limit. When every accepting scheduler's queue is full, other sandboxes wait for room or fail according to `wait`.
 	#[tracing::instrument(name = "sandbox.enqueue", level = "debug", skip_all, fields(sandbox = %request.sandbox), err(level = "debug"))]
 	pub(crate) async fn try_enqueue_sandbox(
 		&self,
 		session: &Session,
 		request: EnqueueSandboxRequestArg,
-		wait: bool,
-	) -> tg::Result<Option<tg::scheduler::Id>> {
+		wait: EnqueueWait,
+	) -> tg::Result<EnqueueOutput> {
 		tracing::info!(sandbox = %request.sandbox, "enqueueing the sandbox");
 		let sandbox = request.sandbox.clone();
 
+		// Make one attempt when the caller does not wait for room in a full queue.
+		let stopper = match wait {
+			EnqueueWait::Fail => {
+				return match self.try_enqueue_sandbox_once(session, request).await? {
+					EnqueueAttemptOutput::Declined => Ok(EnqueueOutput::Declined),
+					EnqueueAttemptOutput::Enqueued(scheduler) => {
+						Ok(EnqueueOutput::Enqueued(scheduler))
+					},
+					EnqueueAttemptOutput::Full => {
+						Err(tg::error!(%sandbox, "the scheduler queue is full"))
+					},
+				};
+			},
+			EnqueueWait::Wait(stopper) => stopper,
+		};
+
 		// Ask again after a backoff for as long as the queues are full.
 		let retry = session.server.config.scheduler.request.retry.clone().into();
+		let max_retries = u64::try_from(usize::MAX).unwrap_or(u64::MAX);
 		let retry = tangram_futures::retry::Options {
-			max_retries: u64::MAX,
+			max_retries,
 			..retry
 		};
 		let mut backoff = std::pin::pin!(tangram_futures::retry::stream(retry));
 		loop {
-			backoff.next().await;
+			let wait_cancel = async {
+				match &stopper {
+					Some(stopper) => stopper.wait().await,
+					None => futures::future::pending().await,
+				}
+			};
+			let wait_session = async {
+				match &session.context.stopper {
+					Some(stopper) => stopper.wait().await,
+					None => futures::future::pending().await,
+				}
+			};
+			tokio::select! {
+				biased;
+				() = wait_cancel => return Ok(EnqueueOutput::Cancelled),
+				() = wait_session => {
+					return Err(tg::error!(
+						code = tg::error::Code::Cancellation,
+						%sandbox,
+						"the enqueue was cancelled"
+					));
+				},
+				_ = backoff.next() => {},
+			}
 			let output = self
 				.try_enqueue_sandbox_once(session, request.clone())
 				.await?;
 			match output {
-				EnqueueOutput::Declined => return Ok(None),
-				EnqueueOutput::Enqueued(scheduler) => return Ok(Some(scheduler)),
-				EnqueueOutput::Full if wait => {
-					tracing::debug!(%sandbox, "waiting for room in the scheduler queue");
+				EnqueueAttemptOutput::Declined => return Ok(EnqueueOutput::Declined),
+				EnqueueAttemptOutput::Enqueued(scheduler) => {
+					return Ok(EnqueueOutput::Enqueued(scheduler));
 				},
-				EnqueueOutput::Full => {
-					return Err(tg::error!(%sandbox, "the scheduler queue is full"));
+				EnqueueAttemptOutput::Full => {
+					tracing::debug!(%sandbox, "waiting for room in the scheduler queue");
 				},
 			}
 		}
@@ -543,7 +585,7 @@ impl Component {
 		&self,
 		session: &Session,
 		request: EnqueueSandboxRequestArg,
-	) -> tg::Result<EnqueueOutput> {
+	) -> tg::Result<EnqueueAttemptOutput> {
 		let sandbox = request.sandbox.clone();
 
 		// Send a sandbox with a parent to its parent's scheduler, and a start of a stopped sandbox to its runner's scheduler.
@@ -602,9 +644,9 @@ impl Component {
 			let output =
 				Self::try_enqueue_sandbox_output(session, &sandbox, scheduler, output).await;
 			match output {
-				EnqueueOutput::Declined => {},
-				EnqueueOutput::Enqueued(_) => return Ok(output),
-				EnqueueOutput::Full => {
+				EnqueueAttemptOutput::Declined => {},
+				EnqueueAttemptOutput::Enqueued(_) => return Ok(output),
+				EnqueueAttemptOutput::Full => {
 					full = true;
 				},
 			}
@@ -613,9 +655,9 @@ impl Component {
 			return Err(tg::error!(%sandbox, "no scheduler is available"));
 		}
 		let output = if full {
-			EnqueueOutput::Full
+			EnqueueAttemptOutput::Full
 		} else {
-			EnqueueOutput::Declined
+			EnqueueAttemptOutput::Declined
 		};
 
 		Ok(output)
@@ -627,25 +669,25 @@ impl Component {
 		sandbox: &tg::sandbox::Id,
 		scheduler: tg::scheduler::Id,
 		output: EnqueueSandboxResponseOutput,
-	) -> EnqueueOutput {
+	) -> EnqueueAttemptOutput {
 		match output {
 			EnqueueSandboxResponseOutput::Enqueued => {
 				tracing::info!(%sandbox, %scheduler, "enqueued the sandbox");
 				tangram_server_core::checkpoint!(session.server, "scheduler.sandbox.enqueued", sandbox = %sandbox)
 					.await;
-				EnqueueOutput::Enqueued(scheduler)
+				EnqueueAttemptOutput::Enqueued(scheduler)
 			},
 			EnqueueSandboxResponseOutput::Full => {
 				tracing::info!(%sandbox, %scheduler, "the scheduler queue is full");
-				EnqueueOutput::Full
+				EnqueueAttemptOutput::Full
 			},
 			EnqueueSandboxResponseOutput::Superseded => {
 				tracing::info!(%sandbox, %scheduler, "the sandbox is no longer stopped at the boot before the start");
-				EnqueueOutput::Declined
+				EnqueueAttemptOutput::Declined
 			},
 			EnqueueSandboxResponseOutput::Unplaceable => {
 				tracing::info!(%sandbox, %scheduler, "the scheduler declined the sandbox");
-				EnqueueOutput::Declined
+				EnqueueAttemptOutput::Declined
 			},
 		}
 	}
@@ -1328,8 +1370,8 @@ impl tangram_server_core::scheduler::Component for Component {
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		request: EnqueueSandboxRequestArg,
-		wait: bool,
-	) -> BoxFuture<'a, tg::Result<Option<tg::scheduler::Id>>> {
+		wait: EnqueueWait,
+	) -> BoxFuture<'a, tg::Result<EnqueueOutput>> {
 		self.try_enqueue_sandbox(session, request, wait).boxed()
 	}
 }
