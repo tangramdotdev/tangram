@@ -1,9 +1,14 @@
 use {
+	rustix::net::{
+		RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
+		SendAncillaryMessage, SendFlags,
+	},
 	std::{
-		io::Write as _,
+		io::{IoSlice, IoSliceMut, Read as _, Write as _},
+		mem::{ManuallyDrop, MaybeUninit},
 		os::{
-			fd::{AsRawFd as _, FromRawFd as _, OwnedFd},
-			unix::{fs::OpenOptionsExt as _, process::CommandExt as _},
+			fd::{AsFd as _, AsRawFd as _, BorrowedFd, FromRawFd as _, IntoRawFd as _, OwnedFd},
+			unix::{fs::OpenOptionsExt as _, net::UnixStream},
 		},
 		path::Path,
 		process::ExitCode,
@@ -15,7 +20,7 @@ use {
 mod spawn;
 
 #[cfg(target_os = "linux")]
-pub(crate) use self::spawn::{inherit_fd, resolv_conf, spawn, spawn_command, try_user_name};
+pub(crate) use self::spawn::{inherit_fd, resolv_conf, spawn, try_user_name};
 pub use crate::command::Command;
 
 #[cfg(target_os = "linux")]
@@ -24,6 +29,9 @@ pub type Bind = crate::mount::Bind;
 pub type Mounts = crate::mount::Arg;
 #[cfg(target_os = "linux")]
 pub type Overlay = crate::mount::Overlay;
+
+/// The maximum number of descriptors that a launch configuration sends.
+const MAX_DESCRIPTORS: usize = 8;
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -59,10 +67,16 @@ pub enum Backend {
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
 	#[cfg(target_os = "linux")]
+	pub affinity: Option<Vec<usize>>,
+
+	#[cfg(target_os = "linux")]
 	pub cgroup: Option<Cgroup>,
 
 	#[cfg(target_os = "linux")]
 	pub cgroup_delegate: bool,
+
+	#[cfg(target_os = "linux")]
+	pub cgroup_fd: Option<i32>,
 
 	#[cfg(target_os = "linux")]
 	pub cgroup_readonly: bool,
@@ -129,8 +143,7 @@ pub enum Network {
 }
 
 pub struct Config {
-	reader: OwnedFd,
-	task: std::thread::JoinHandle<std::io::Result<()>>,
+	task: std::thread::JoinHandle<std::io::Result<UnixStream>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -176,6 +189,7 @@ pub fn run_in_process(arg: Arg, init: &crate::init::Arg) -> tg::Result<ExitCode>
 	run_inner(arg, Some(init))
 }
 
+/// Configure a command to launch a sandbox with the configuration, which the command receives on its standard input, a socket over which the configuration's descriptors are sent, so that the command does not inherit them and can be spawned without forking. The descriptors must be open until this function returns. Spawn the command with `spawn_launcher`.
 pub fn configure_command(command: &mut tokio::process::Command, arg: &Arg) -> tg::Result<Config> {
 	// Serialize the configuration.
 	let contents = serde_json::to_vec(arg).map_err(|error| {
@@ -185,72 +199,56 @@ pub fn configure_command(command: &mut tokio::process::Command, arg: &Arg) -> tg
 		)
 	})?;
 
-	// Create the pipe.
-	let mut descriptors = [-1; 2];
+	// Duplicate the descriptors, so that the configuration owns them until it sends them.
+	let descriptors = arg
+		.clone()
+		.descriptors_mut()
+		.into_iter()
+		.map(|fd| {
+			// SAFETY: The caller keeps the descriptor open until this function returns.
+			let fd = unsafe { BorrowedFd::borrow_raw(*fd) };
+			rustix::io::fcntl_dupfd_cloexec(fd, 3).map_err(|error| {
+				tg::error!(
+					!error,
+					"failed to duplicate a sandbox launch configuration descriptor"
+				)
+			})
+		})
+		.collect::<tg::Result<Vec<_>>>()?;
 
-	// SAFETY: The array has space for both descriptors returned by the pipe syscall.
-	#[cfg(target_os = "linux")]
-	let result = unsafe { libc::pipe2(descriptors.as_mut_ptr(), libc::O_CLOEXEC) };
-
-	// SAFETY: The array has space for both descriptors returned by the pipe syscall.
-	#[cfg(not(target_os = "linux"))]
-	let result = unsafe { libc::pipe(descriptors.as_mut_ptr()) };
-	if result != 0 {
-		return Err(tg::error!(
-			source = std::io::Error::last_os_error(),
-			"failed to create the sandbox configuration pipe"
-		));
-	}
-
-	// Own the pipe descriptors.
-	// SAFETY: A successful pipe call returns two newly owned descriptors.
-	let (reader, writer) = unsafe {
-		(
-			OwnedFd::from_raw_fd(descriptors[0]),
-			OwnedFd::from_raw_fd(descriptors[1]),
-		)
-	};
-
-	// Close the descriptors when executing other commands.
-	for fd in [&reader, &writer] {
-		// SAFETY: The owned descriptors remain valid while their flags are set.
-		if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-			return Err(tg::error!(
-				source = std::io::Error::last_os_error(),
-				"failed to protect the sandbox configuration descriptor"
-			));
-		}
-	}
-
-	// Set the launch arguments.
-	let fd = reader.as_raw_fd();
+	// Create the socket pair and pass one end as the command's standard input.
+	let (host, guest) = UnixStream::pair()
+		.map_err(|error| tg::error!(!error, "failed to create the sandbox configuration socket"))?;
 	command
 		.arg("sandbox")
 		.arg("run")
-		.arg("--config-fd")
-		.arg(fd.to_string());
-
-	// Inherit the reader in the sandbox command.
-	// SAFETY: The closure only invokes an async-signal-safe syscall, and Config retains the descriptor until spawn completes.
-	unsafe {
-		command.as_std_mut().pre_exec(move || {
-			if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
-				return Err(std::io::Error::last_os_error());
-			}
-			Ok(())
-		});
-	}
+		.stdin(std::process::Stdio::from(OwnedFd::from(guest)));
 
 	// Start the configuration writer.
 	let task = std::thread::Builder::new()
 		.spawn(move || {
-			let mut writer = std::fs::File::from(writer);
-			writer.write_all(&contents)
+			send_config(&host, &contents, &descriptors)?;
+			Ok(host)
 		})
 		.map_err(|error| tg::error!(!error, "failed to start the sandbox configuration writer"))?;
-	let config = Config { reader, task };
+	let config = Config { task };
 
 	Ok(config)
+}
+
+/// Spawn a command configured with `configure_command` and drop it, so that the command's copy of the configuration socket does not outlive the spawn.
+pub fn spawn_launcher(mut command: tokio::process::Command) -> tg::Result<tokio::process::Child> {
+	let child = command
+		.spawn()
+		.map_err(|error| tg::error!(!error, "failed to spawn the sandbox launcher"))?;
+	Ok(child)
+}
+
+/// Receive a launch configuration and its descriptors on the standard input, which remains open for the sandbox server.
+pub fn receive_config() -> tg::Result<Arg> {
+	// SAFETY: The standard input is open for the life of the process.
+	let socket = unsafe { BorrowedFd::borrow_raw(libc::STDIN_FILENO) };
+	receive_config_from(socket)
 }
 
 pub fn write_config<T: serde::Serialize>(path: &Path, arg: &T) -> tg::Result<()> {
@@ -280,29 +278,175 @@ pub fn write_config<T: serde::Serialize>(path: &Path, arg: &T) -> tg::Result<()>
 	Ok(())
 }
 
+impl Arg {
+	/// Get the descriptors that the configuration refers to, in the order in which they are sent.
+	fn descriptors_mut(&mut self) -> Vec<&mut i32> {
+		let mut descriptors = Vec::new();
+		#[cfg(target_os = "linux")]
+		{
+			let options = &mut self.options;
+			descriptors.extend(options.cgroup_fd.as_mut());
+			descriptors.extend(options.filesystem_fd.as_mut());
+			descriptors.extend(options.fuse_fd.as_mut());
+			descriptors.extend(options.user_namespace_fd.as_mut());
+			if let Some(Network::Pasta { fd } | Network::Veth { fd, .. }) = &mut options.network {
+				descriptors.push(fd);
+			}
+		}
+		match &mut self.backend {
+			#[cfg(target_os = "linux")]
+			Backend::Builtin(_)
+			| Backend::Bubblewrap(_)
+			| Backend::CloudHypervisor(_)
+			| Backend::Gvisor(_) => {},
+
+			#[cfg(target_os = "macos")]
+			Backend::Seatbelt(arg) => {
+				descriptors.extend(arg.cleanup_fd.as_mut());
+			},
+		}
+		descriptors
+	}
+}
+
 impl Config {
-	pub async fn finish(self) -> tg::Result<()> {
-		drop(self.reader);
-		tokio::task::spawn_blocking(move || self.task.join())
+	/// Wait for the configuration to be sent, and return the other end of the command's standard input.
+	pub async fn finish(self) -> tg::Result<UnixStream> {
+		let stream = tokio::task::spawn_blocking(move || self.task.join())
 			.await
 			.map_err(|error| tg::error!(!error, "the configuration task panicked"))?
 			.map_err(|_| tg::error!("the sandbox configuration writer panicked"))?
 			.map_err(|error| {
 				tg::error!(!error, "failed to write the sandbox launch configuration")
 			})?;
-		Ok(())
+		Ok(stream)
 	}
+}
+
+fn send_config(
+	socket: &UnixStream,
+	contents: &[u8],
+	descriptors: &[OwnedFd],
+) -> std::io::Result<()> {
+	// Send the length of the configuration with the descriptors.
+	let length = u64::try_from(contents.len()).unwrap().to_le_bytes();
+	let iovecs = [IoSlice::new(&length)];
+	let fds = descriptors.iter().map(|fd| fd.as_fd()).collect::<Vec<_>>();
+	let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(MAX_DESCRIPTORS))];
+	let mut control = SendAncillaryBuffer::new(&mut space);
+	if !fds.is_empty() && !control.push(SendAncillaryMessage::ScmRights(&fds)) {
+		return Err(std::io::Error::other(
+			"too many sandbox launch configuration descriptors",
+		));
+	}
+	let sent = rustix::net::sendmsg(socket, &iovecs, &mut control, SendFlags::empty())?;
+	let mut writer = socket;
+	writer.write_all(&length[sent..])?;
+
+	// Send the configuration.
+	writer.write_all(contents)?;
+
+	// Wait for the receiver to acknowledge the configuration, keeping the descriptors open while they are in flight, because macOS may discard a socket whose only references are in flight.
+	let mut acknowledgment = [0];
+	let mut reader = socket;
+	reader.read_exact(&mut acknowledgment)?;
+
+	Ok(())
+}
+
+fn receive_config_from(socket: BorrowedFd<'_>) -> tg::Result<Arg> {
+	// Receive the length of the configuration with the descriptors.
+	let mut length = [0u8; 8];
+	let mut iovecs = [IoSliceMut::new(&mut length)];
+	let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(MAX_DESCRIPTORS))];
+	let mut control = RecvAncillaryBuffer::new(&mut space);
+	let message = rustix::net::recvmsg(socket, &mut iovecs, &mut control, RecvFlags::empty())
+		.map_err(|error| {
+			tg::error!(!error, "failed to receive the sandbox launch configuration")
+		})?;
+	let received = message.bytes;
+	if received == 0 {
+		return Err(tg::error!("the sandbox launch configuration was not sent"));
+	}
+	if message.flags.contains(rustix::net::ReturnFlags::CTRUNC) {
+		return Err(tg::error!(
+			"the sandbox launch configuration has too many descriptors"
+		));
+	}
+	let mut descriptors = Vec::new();
+	for message in control.drain() {
+		if let RecvAncillaryMessage::ScmRights(fds) = message {
+			descriptors.extend(fds);
+		}
+	}
+
+	// Receive the configuration without buffering, so that the standard input keeps the bytes that follow it.
+	// SAFETY: The descriptor is borrowed for the duration of the reads and is not closed.
+	let mut file = ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(socket.as_raw_fd()) });
+	file.read_exact(&mut length[received..]).map_err(|error| {
+		tg::error!(!error, "failed to receive the sandbox launch configuration")
+	})?;
+	let length = usize::try_from(u64::from_le_bytes(length))
+		.map_err(|error| tg::error!(!error, "the sandbox launch configuration is too large"))?;
+	let mut contents = vec![0; length];
+	file.read_exact(&mut contents).map_err(|error| {
+		tg::error!(!error, "failed to receive the sandbox launch configuration")
+	})?;
+	let mut arg = serde_json::from_slice::<Arg>(&contents)
+		.map_err(|error| tg::error!(!error, "failed to parse the sandbox launch configuration"))?;
+
+	// Acknowledge the configuration.
+	file.write_all(&[0]).map_err(|error| {
+		tg::error!(
+			!error,
+			"failed to acknowledge the sandbox launch configuration"
+		)
+	})?;
+
+	// Give the configuration's fields the numbers of the received descriptors.
+	let fields = arg.descriptors_mut();
+	if fields.len() != descriptors.len() {
+		return Err(tg::error!(
+			expected = %fields.len(),
+			received = %descriptors.len(),
+			"the sandbox launch configuration has the wrong number of descriptors"
+		));
+	}
+	for (field, fd) in fields.into_iter().zip(descriptors) {
+		*field = fd.into_raw_fd();
+	}
+
+	Ok(arg)
 }
 
 #[cfg(target_os = "linux")]
 fn run_inner(arg: Arg, init: Option<&crate::builtin::init::Arg>) -> tg::Result<ExitCode> {
+	let Arg {
+		backend,
+		command,
+		mut options,
+	} = arg;
+
+	// Set the CPU affinity and then enter the cgroup before creating any child, so that a later change to the affinity of the cgroup's processes applies to this process.
+	if let Some(cpus) = &options.affinity {
+		crate::cgroup::set_process_affinity(cpus)?;
+	}
+	if let Some(fd) = options.cgroup_fd.take() {
+		if fd < 3 {
+			return Err(tg::error!(%fd, "control descriptors must be greater than two"));
+		}
+		crate::linux::validate_descriptor(fd)?;
+
+		// SAFETY: The validated descriptor is transferred to this process.
+		let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+		crate::cgroup::enter(&fd)?;
+	}
+
 	// Validate the command before preparing the sandbox.
-	arg.command.validate()?;
+	command.validate()?;
 
 	// Prepare the common sandbox resources.
-	let command = &arg.command;
-	let backend = arg.backend;
-	let mut options = arg.options;
+	let command = &command;
 	let prepared = prepare(&mut options, &backend)?;
 
 	// Fork the backend while retaining ownership of its resources.
@@ -835,10 +979,11 @@ fn prepare_filesystem(
 	Ok(Some(filesystem))
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
 	use super::*;
 
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn configuration_round_trip() {
 		for backend in [
@@ -864,45 +1009,60 @@ mod tests {
 		}
 	}
 
-	#[tokio::test]
-	async fn large_configuration_pipe() {
-		// Create a configuration larger than the pipe buffer.
-		let mut command_arg = Command::default();
+	#[test]
+	fn large_configuration_with_descriptors() {
+		// Create a configuration larger than the socket buffer that refers to a descriptor.
+		let mut command = Command::default();
 		for index in 0..64 {
-			command_arg
-				.env
-				.insert(format!("KEY_{index}"), "x".repeat(4096));
+			command.env.insert(format!("KEY_{index}"), "x".repeat(4096));
 		}
-		let arg = Arg {
-			backend: Backend::Builtin(crate::builtin::run::Arg::default()),
-			command: command_arg,
-			options: Options::default(),
+		let (reader, writer) = UnixStream::pair().unwrap();
+		#[cfg(target_os = "linux")]
+		let backend = Backend::Builtin(crate::builtin::run::Arg::default());
+		#[cfg(target_os = "macos")]
+		let backend = Backend::Seatbelt(crate::seatbelt::run::Arg {
+			cleanup_fd: Some(writer.as_raw_fd()),
+			profile: "profile".into(),
+		});
+		#[cfg(target_os = "linux")]
+		let options = Options {
+			user_namespace_fd: Some(writer.as_raw_fd()),
+			..Default::default()
 		};
+		#[cfg(target_os = "macos")]
+		let options = Options::default();
+		let mut arg = Arg {
+			backend,
+			command,
+			options,
+		};
+
+		// Send the configuration followed by other bytes while receiving it.
+		let (host, guest) = UnixStream::pair().unwrap();
 		let contents = serde_json::to_vec(&arg).unwrap();
+		let descriptors = vec![OwnedFd::from(writer.try_clone().unwrap())];
+		let task = std::thread::spawn(move || {
+			send_config(&host, &contents, &descriptors)?;
+			(&host).write_all(b"after")
+		});
+		let mut received = receive_config_from(guest.as_fd()).unwrap();
+		task.join().unwrap().unwrap();
 
-		// Create a command that counts the configuration bytes.
-		let mut command = tokio::process::Command::new("/bin/sh");
-		command
-			.arg("-c")
-			.arg("for arg; do fd=$arg; done; eval \"wc -c <&$fd\"")
-			.arg("transport-test");
-		command.stdout(std::process::Stdio::piped());
+		// Verify that the configuration arrived with a descriptor for the same socket.
+		assert_eq!(received.command.env, arg.command.env);
+		let fd = *received.descriptors_mut()[0];
+		assert_ne!(fd, *arg.descriptors_mut()[0]);
 
-		// Spawn the command and finish writing the configuration.
-		let config = configure_command(&mut command, &arg).unwrap();
-		let child = command.spawn().unwrap();
-		config.finish().await.unwrap();
+		// SAFETY: The received descriptor is owned by the configuration.
+		let mut stream = unsafe { UnixStream::from_raw_fd(fd) };
+		stream.write_all(b"x").unwrap();
+		let mut byte = [0];
+		(&reader).read_exact(&mut byte).unwrap();
+		assert_eq!(&byte, b"x");
 
-		// Verify that the command received the complete configuration.
-		let output = child.wait_with_output().await.unwrap();
-		assert!(output.status.success());
-		assert_eq!(
-			String::from_utf8(output.stdout)
-				.unwrap()
-				.trim()
-				.parse::<usize>()
-				.unwrap(),
-			contents.len()
-		);
+		// Verify that the bytes after the configuration remain on the socket.
+		let mut after = [0; 5];
+		(&guest).read_exact(&mut after).unwrap();
+		assert_eq!(&after, b"after");
 	}
 }

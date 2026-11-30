@@ -77,47 +77,35 @@ fn sandbox_run_preserves_fixed_arity_and_raw_argv() {
 	else {
 		panic!("expected sandbox run");
 	};
+	let options = args.options.unwrap();
 	assert_eq!(
-		args.options.binds,
+		options.binds,
 		["/one", "/two", "/three", "/four"].map(std::path::PathBuf::from)
 	);
-	assert_eq!(args.options.command, [raw]);
+	assert_eq!(options.command, [raw]);
 
-	assert!(
-		parse(&[
-			"--config",
-			"root.json",
-			"sandbox",
-			"run",
-			"--config-fd",
-			"3"
-		])
-		.is_ok()
-	);
+	let (args, _) = parse(&["--config", "root.json", "sandbox", "run"]).unwrap();
+	let Command::Sandbox(tangram_cli_sandbox::Args {
+		command: tangram_cli_sandbox::Command::Run(args),
+	}) = args.command
+	else {
+		panic!("expected sandbox run");
+	};
+	assert!(args.config.is_none());
+	assert!(args.options.is_none());
 	assert!(
 		parse(&[
 			"sandbox",
 			"run",
 			"--config",
 			"launch.json",
-			"--config-fd",
-			"3"
-		])
-		.is_err()
-	);
-	assert!(parse(&["sandbox", "run", "--bind", "/one", "--", "command"]).is_err());
-	assert!(
-		parse(&[
-			"sandbox",
-			"run",
-			"--config-fd",
-			"3",
 			"--bind",
 			"/one",
 			"/two"
 		])
 		.is_err()
 	);
+	assert!(parse(&["sandbox", "run", "--bind", "/one", "--", "command"]).is_err());
 }
 
 #[test]
