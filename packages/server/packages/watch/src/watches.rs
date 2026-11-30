@@ -113,11 +113,16 @@ impl Watches {
 		Self::remove_inner(&mut state, id)
 	}
 
-	pub fn try_insert_vacant(&self, watch: Arc<Watch>) -> Result<(), Arc<Watch>> {
+	pub fn try_insert_vacant_with(
+		&self,
+		key: Key,
+		create: impl FnOnce(Key) -> Arc<Watch>,
+	) -> Result<(), ()> {
 		let mut state = self.0.lock().unwrap();
-		if state.keys.contains_key(watch.key()) {
-			return Err(watch);
+		if state.keys.contains_key(&key) {
+			return Err(());
 		}
+		let watch = create(key);
 		let id = watch.id().clone();
 		let key = watch.key().clone();
 		let path_key = (key.principal.clone(), key.path.clone());

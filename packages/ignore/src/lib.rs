@@ -22,12 +22,12 @@ pub enum Error {
 pub struct Ignorer {
 	file_names: Vec<OsString>,
 	global: Option<File>,
-	nodes: Vec<Node>,
+	root: Node,
 }
 
 #[derive(Debug)]
 struct Node {
-	children: HashMap<OsString, usize, fnv::FnvBuildHasher>,
+	children: HashMap<OsString, Node, fnv::FnvBuildHasher>,
 	files: Vec<File>,
 }
 
@@ -48,7 +48,6 @@ struct Pattern {
 impl Ignorer {
 	pub fn new(file_names: Vec<OsString>, global: Option<&str>) -> Result<Self, Error> {
 		let root = Self::node_with_path_and_file_names(Path::new("/"), &file_names)?;
-		let nodes = vec![root];
 		let global = if let Some(global) = global {
 			Some(Self::file_with_contents(global)?)
 		} else {
@@ -57,7 +56,7 @@ impl Ignorer {
 		Ok(Self {
 			file_names,
 			global,
-			nodes,
+			root,
 		})
 	}
 
@@ -67,24 +66,22 @@ impl Ignorer {
 		};
 		let mut components = relative.components().peekable();
 		if components.peek().is_none() {
-			let root = Self::node_with_path_and_file_names(Path::new("/"), &self.file_names)?;
-			self.nodes.clear();
-			self.nodes.push(root);
+			self.root = Self::node_with_path_and_file_names(Path::new("/"), &self.file_names)?;
 			return Ok(());
 		}
-		let mut index = 0;
+		let mut node = &mut self.root;
 		while let Some(component) = components.next() {
 			let std::path::Component::Normal(name) = component else {
 				return Err(Error::Path);
 			};
 			if components.peek().is_none() {
-				self.nodes[index].children.remove(name);
+				node.children.remove(name);
 				return Ok(());
 			}
-			let Some(child) = self.nodes[index].children.get(name).copied() else {
+			let Some(child) = node.children.get_mut(name) else {
 				return Ok(());
 			};
-			index = child;
+			node = child;
 		}
 
 		Ok(())
@@ -129,53 +126,48 @@ impl Ignorer {
 		};
 
 		// Split the path into components.
-		let mut components = path
+		let components = path
 			.strip_prefix("/")
 			.map_err(|_| Error::Path)?
 			.components()
-			.peekable();
+			.map(|component| match component {
+				std::path::Component::Normal(name) => Ok(name),
+				_ => Err(Error::Path),
+			})
+			.collect::<Result<Vec<_>, _>>()?;
 
 		// Get or create the parent nodes.
 		let mut path = PathBuf::from("/");
-		let mut indexes = vec![0];
-		while let Some(component) = components.next() {
-			path.push(component);
-			let std::path::Component::Normal(name) = component else {
-				return Err(Error::Path);
-			};
-			if components.peek().is_none() {
+		let mut current = &mut self.root;
+		for (index, name) in components.iter().enumerate() {
+			path.push(name);
+			if index + 1 == components.len() {
 				break;
 			}
-			let index = if let Some(child) = self.nodes[*indexes.last().unwrap()]
-				.children
-				.get(name)
-				.copied()
-			{
-				child
-			} else {
+			if !current.children.contains_key(*name) {
 				let child = Self::node_with_path_and_file_names(&path, &self.file_names)?;
-				let index = self.nodes.len();
-				self.nodes.push(child);
-				self.nodes[*indexes.last().unwrap()]
-					.children
-					.insert(name.to_owned(), index);
-				index
-			};
-			indexes.push(index);
+				current.children.insert((*name).to_owned(), child);
+			}
+			current = current.children.get_mut(*name).unwrap();
+		}
+
+		// Collect the parent nodes.
+		let mut nodes = vec![&self.root];
+		let mut current = &self.root;
+		for name in components.iter().take(components.len().saturating_sub(1)) {
+			current = current.children.get(*name).unwrap();
+			nodes.push(current);
 		}
 
 		// Match.
 		let mut matches = Vec::new();
-		for (index, node_path) in
-			std::iter::zip(indexes.into_iter().rev(), path.ancestors().skip(1))
-		{
+		for (node, node_path) in std::iter::zip(nodes.into_iter().rev(), path.ancestors().skip(1)) {
 			// If this node's path is not within the root, then break.
 			if let Some(root) = root
 				&& !node_path.starts_with(root)
 			{
 				break;
 			}
-			let node = &self.nodes[index];
 			let candidate = Candidate::new(path.strip_prefix(node_path).unwrap());
 			let files = &node.files;
 			for file in files {

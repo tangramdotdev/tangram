@@ -34,11 +34,17 @@ const SYMLINK_MASK: u32 =
 
 pub struct Watcher {
 	fd: Arc<AsyncFd<OwnedFd>>,
+
 	map: Arc<Mutex<WatchMap>>,
+
 	overflowed: Arc<AtomicBool>,
+
 	read_lock: Arc<Mutex<()>>,
+
 	root: PathBuf,
+
 	sender: tokio::sync::mpsc::Sender<Message>,
+
 	#[expect(dead_code)]
 	task: Task<()>,
 }
@@ -181,14 +187,18 @@ impl Watcher {
 			let Ok(mut guard) = fd.readable().await else {
 				return;
 			};
-			let stop = {
+			let result = guard.try_io(|inner| {
 				let _lock = read_lock.lock().unwrap();
-				Self::drain_nonblocking(fd.as_raw_fd(), &map, &root, &sender, &overflowed)
-			};
-			if stop {
-				return;
+				Self::drain_nonblocking(inner.as_raw_fd(), &map, &root, &sender, &overflowed)
+			});
+			match result {
+				Ok(Ok(())) => return,
+				Ok(Err(error)) => {
+					tracing::error!(%error, "failed to read from the inotify descriptor");
+					return;
+				},
+				Err(_would_block) => {},
 			}
-			guard.clear_ready();
 		}
 	}
 
@@ -198,7 +208,7 @@ impl Watcher {
 		root: &Path,
 		sender: &tokio::sync::mpsc::Sender<Message>,
 		overflowed: &AtomicBool,
-	) -> bool {
+	) -> std::io::Result<()> {
 		let mut buffer = [0u8; 4096];
 		loop {
 			// SAFETY: `raw_fd` is a valid non-blocking inotify fd and `buffer` is writable for `buffer.len()` bytes.
@@ -211,17 +221,13 @@ impl Watcher {
 			};
 			if n < 0 {
 				let error = std::io::Error::last_os_error();
-				if error.kind() == std::io::ErrorKind::WouldBlock {
-					return false;
-				}
 				if error.kind() == std::io::ErrorKind::Interrupted {
 					continue;
 				}
-				tracing::error!(%error, "failed to read from the inotify descriptor");
-				return true;
+				return Err(error);
 			}
 			if n == 0 {
-				return true;
+				return Ok(());
 			}
 			let bytes = &buffer[..usize::try_from(n).unwrap()];
 			Self::process_buffer(bytes, map, root, sender, overflowed);
@@ -252,7 +258,7 @@ impl Watcher {
 			offset = name_end;
 
 			let mask = raw.mask;
-			if mask & libc::IN_Q_OVERFLOW != 0 {
+			if mask & (libc::IN_Q_OVERFLOW | libc::IN_UNMOUNT) != 0 {
 				let event = Event::rescan(vec![root.to_owned()]);
 				Self::send_event(sender, overflowed, event);
 				continue;
@@ -332,13 +338,16 @@ impl Watcher {
 impl DrainHandle {
 	pub fn drain(&self) {
 		let _lock = self.read_lock.lock().unwrap();
-		Watcher::drain_nonblocking(
+		if let Err(error) = Watcher::drain_nonblocking(
 			self.fd.as_raw_fd(),
 			&self.map,
 			&self.root,
 			&self.sender,
 			&self.overflowed,
-		);
+		) && error.kind() != std::io::ErrorKind::WouldBlock
+		{
+			tracing::error!(%error, "failed to read from the inotify descriptor");
+		}
 	}
 }
 

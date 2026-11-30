@@ -16,7 +16,9 @@ pub struct Arg {
 pub enum Kind {
 	#[default]
 	Any,
+
 	Remove,
+
 	Rename,
 }
 

@@ -39,6 +39,7 @@ impl Component {
 						ids.sort();
 						let ids = ids.join(", ");
 						return Err(tg::error!(
+							argument,
 							%ids,
 							path = %path.display(),
 							"multiple watches matched the path",

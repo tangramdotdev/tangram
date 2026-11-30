@@ -554,7 +554,7 @@ impl Component {
 			.await;
 		}
 
-		// Revalidate the lock before reusing a watched graph because file events may still be queued.
+		// Revalidate the lock before reusing a watched graph.
 		let lock = if arg.options.lock.is_some() {
 			let current = tangram_server_checkin_core::try_read_lock(root)
 				.map_err(|error| tg::error!(!error, "failed to read the lock"))?;
