@@ -341,13 +341,18 @@ impl SchedulerState {
 			}
 		}
 
-		// Reply to a request to a full queue without enqueueing the sandbox, so that the sender decides whether to ask again.
-		if !recovered && self.queue.len() >= scheduler.config.queue_capacity {
-			for id in ids {
-				let output = ResponseOutput::EnqueueSandbox(EnqueueSandboxResponseOutput::Full);
-				let response = super::request::Response::new(id, Ok(output));
-				scheduler.send_response(response);
-			}
+		// Decline a sandbox whose host this scheduler does not accept before replying that the queue is full, so that the sender asks another scheduler instead of waiting for room in this one.
+		if !recovered && !accepts_host(scheduler, &request) {
+			scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Unplaceable);
+			return;
+		}
+
+		// Reply to a request to a full queue without enqueueing the sandbox, so that the sender decides whether to ask again. Enqueue a sandbox whose parent has no other child in the queue or on a runner anyway, so that a sandbox that waits for its children always has one that can borrow its capacity, and the sandboxes in the queue that wait for that capacity can run.
+		if !recovered
+			&& self.queue.len() >= scheduler.config.queue_capacity
+			&& !self.is_only_child(request.parent.as_ref())
+		{
+			scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Full);
 			return;
 		}
 
@@ -377,12 +382,7 @@ impl SchedulerState {
 
 		// Reply to a request that the scheduler declined, which it does not track.
 		if let Ok(EnqueueSandboxResponseOutput::Unplaceable) = result {
-			for id in ids {
-				let output =
-					ResponseOutput::EnqueueSandbox(EnqueueSandboxResponseOutput::Unplaceable);
-				let response = super::request::Response::new(id, Ok(output));
-				scheduler.send_response(response);
-			}
+			scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Unplaceable);
 			return;
 		}
 
@@ -437,6 +437,17 @@ impl SchedulerState {
 				scheduler.send_enqueue_responses(ids, Err(error));
 			},
 		}
+	}
+
+	/// Whether a sandbox would be the only child of its parent that is in the queue or on a runner.
+	fn is_only_child(&self, parent: Option<&tg::sandbox::Id>) -> bool {
+		let Some(parent) = parent else {
+			return false;
+		};
+		self.parents
+			.0
+			.get(parent)
+			.is_none_or(|parent| parent.queue.len == 0 && parent.children.is_empty())
 	}
 
 	/// Respond to enqueue requests. A request that the scheduling task accepted responds once either its index write is enqueued or a runner accepts the sandbox, whichever is first.
@@ -779,10 +790,7 @@ impl SchedulerState {
 		recovered: bool,
 	) -> tg::Result<EnqueueSandboxResponseOutput> {
 		// Decline a sandbox whose host this scheduler does not accept, before tracking or persisting it.
-		if !recovered
-			&& let Some(host) = &request.arg.host
-			&& !scheduler.config.hosts.contains(host)
-		{
+		if !recovered && !accepts_host(scheduler, &request) {
 			return Ok(EnqueueSandboxResponseOutput::Unplaceable);
 		}
 
@@ -1174,6 +1182,19 @@ impl Scheduler {
 		}
 	}
 
+	/// Reply to enqueue requests that the scheduler did not enqueue.
+	pub(super) fn send_enqueue_outputs(
+		&self,
+		ids: Vec<String>,
+		output: EnqueueSandboxResponseOutput,
+	) {
+		for id in ids {
+			let output = ResponseOutput::EnqueueSandbox(output);
+			let response = super::request::Response::new(id, Ok(output));
+			self.send_response(response);
+		}
+	}
+
 	/// Reply to dequeue requests.
 	pub(super) fn send_dequeue_responses(&self, requests: Vec<String>, dequeued: bool) {
 		for request in requests {
@@ -1181,4 +1202,13 @@ impl Scheduler {
 			self.send_dequeue_sandbox_response(request, output);
 		}
 	}
+}
+
+/// Whether a scheduler accepts the host of a sandbox.
+fn accepts_host(scheduler: &Scheduler, request: &EnqueueSandboxRequestArg) -> bool {
+	request
+		.arg
+		.host
+		.as_ref()
+		.is_none_or(|host| scheduler.config.hosts.contains(host))
 }
