@@ -672,21 +672,16 @@ impl Inner {
 		&self,
 		specifier: &tg::Specifier,
 	) -> std::io::Result<Option<NamedNodeEntry>> {
-		// Report a specifier that begins with a dot as absent without a request, because a reference that begins with a dot is a path.
-		let specifier = specifier.to_string();
-		if specifier.starts_with('.') {
-			return Ok(None);
-		}
-
 		// Resolve the specifier to a named node, and report a group, organization, or user as a directory.
 		let location = Some(tg::Location::Local(tg::location::Local::default()).into());
-		let pattern = specifier.parse().map_err(std::io::Error::other)?;
 		let entry = tg::reference::Options {
 			location: location.clone(),
 			..Default::default()
 		};
-		let reference =
-			tg::Reference::with_node_and_options(tg::reference::Node::Specifier(pattern), entry);
+		let reference = tg::Reference::with_node_and_options(
+			tg::reference::Node::Specifier(specifier.clone().into()),
+			entry,
+		);
 		let output = self.try_get_reference(&reference).await?;
 		let Some(output) = output else {
 			return Ok(None);
@@ -2939,21 +2934,6 @@ mod tests {
 				.lookup(vfs::ROOT_NODE_ID, &fixture.directory.to_string()),
 			None,
 		);
-	}
-
-	#[test]
-	fn root_names_that_begin_with_a_dot_are_absent() {
-		// Look up names that begin with a dot through a provider without a server, so that a lookup that sends a request fails.
-		let fixture = fixture(true);
-		let inner = fixture.provider.inner.clone();
-		for name in [".localized", ".Spotlight-V100", "._child"] {
-			let id = fixture
-				.provider
-				.runtime
-				.block_on(inner.lookup(vfs::ROOT_NODE_ID, name))
-				.unwrap();
-			assert_eq!(id, None, "expected {name} to be absent");
-		}
 	}
 
 	#[test]

@@ -325,10 +325,16 @@ impl Component {
 			.transpose()
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 
-		let node = path
-			.join("/")
-			.parse()
-			.map_err(|error| tg::error!(argument, !error, "failed to parse the node"))?;
+		// The client renders a relative path such as `.team` as `./.team`, so a bare `.team` can name a specifier.
+		let path = path.join("/");
+		let node = if path.starts_with('.')
+			&& let Ok(specifier) = path.parse()
+		{
+			tg::reference::Node::Specifier(specifier)
+		} else {
+			path.parse()
+				.map_err(|error| tg::error!(argument, !error, "failed to parse the node"))?
+		};
 
 		// Get the reference options and arg.
 		let (arg, _) = request
