@@ -365,17 +365,17 @@ impl Component {
 
 		// Use the sandbox's ID and token from its assignment, or, on the shortcut path, derive the ID and receive the token in the control connection's header.
 		let mut arg = arg;
-		let (id, token, proof) = match self.create_sandbox_identity(arg.id.take(), arg.token.take())
-		{
-			Ok(identity) => identity,
-			Err(error) => {
-				tracing::error!(error = %error.trace(), "the sandbox task failed");
-				event_sender.send(Err(error)).ok();
-				return SpawnSandboxTaskOutput {
-					events: event_receiver,
-				};
-			},
-		};
+		let (id, token, proof) =
+			match self.create_sandbox_identity(arg.scheduled, arg.id.take(), arg.token.take()) {
+				Ok(identity) => identity,
+				Err(error) => {
+					tracing::error!(error = %error.trace(), "the sandbox task failed");
+					event_sender.send(Err(error)).ok();
+					return SpawnSandboxTaskOutput {
+						events: event_receiver,
+					};
+				},
+			};
 		arg.id = Some(id.clone());
 		arg.token = token;
 
@@ -545,7 +545,7 @@ impl Component {
 		}
 	}
 
-	/// End a boot that the runner held, which is the only function that writes a boot's end and reports it, whether its sandbox stopped or was destroyed, or the boot failed. Write the end while serving the boot's control stream, and then report the end to the runner's scheduler, which records the end itself if the boot's control stream could not. Report nothing for a boot of a sandbox that the runner's server created and handed to the runner, which its scheduler does not know and would refuse. Record and report nothing for a boot that the runner abandoned, whose end the index already records, or for a boot on the shortcut path that numbered no write, because no index has a record of it.
+	/// End a boot that the runner held, which is the only function that writes a boot's end and reports it, whether its sandbox stopped or was destroyed, or the boot failed. Write the end while serving the boot's control stream, and then report the end to the runner's scheduler, which records the end itself if the boot's control stream could not. Record and report nothing for a boot that the runner abandoned, whose end the index already records, or for a boot on the shortcut path that numbered no write, because no index has a record of it.
 	async fn end_boot(
 		&self,
 		session: &Session,
@@ -618,14 +618,6 @@ impl Component {
 			tracing::error!(error = %error.trace(), sandbox = %id, "failed to record the end of the boot locally");
 		}
 		arg.event_sender.send(Ok(Event::Destroyed)).ok();
-
-		// Report nothing for a boot that the runner's scheduler does not know, whose end only the boot's control stream records.
-		if !boot.reports_end() {
-			if !recorded {
-				tracing::error!(sandbox = %id, "failed to record the end of the boot");
-			}
-			return;
-		}
 
 		// Report the end to the runner's scheduler with the end's number.
 		let report = tg::runner::control::BootEndedClientRequestArg {
@@ -765,6 +757,7 @@ impl Component {
 
 	fn create_sandbox_identity(
 		&self,
+		scheduled: bool,
 		id: Option<tg::sandbox::Id>,
 		token: Option<String>,
 	) -> tg::Result<(
@@ -776,15 +769,20 @@ impl Component {
 			.state
 			.id()
 			.ok_or_else(|| tg::error!("missing the runner id"))?;
-		let identity = match (id, token) {
-			(Some(id), Some(token)) => (id, Some(token), None),
-			(None, None) => {
+		let identity = match (scheduled, id, token) {
+			(true, Some(id), Some(token)) => (id, Some(token), None),
+			(false, None, None) => {
 				let (id, proof) = tg::sandbox::Id::with_runner(&runner);
 				(id, None, Some(proof))
 			},
-			_ => {
+			(true, _, _) => {
 				return Err(tg::error!(
-					"the sandbox id and token must be provided together"
+					"a scheduled sandbox requires both an id and a token"
+				));
+			},
+			(false, _, _) => {
+				return Err(tg::error!(
+					"a shortcut sandbox must derive its own id and token"
 				));
 			},
 		};

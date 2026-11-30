@@ -23,6 +23,8 @@ use {
 pub(super) struct Observation {
 	pub data: tg::process::Data,
 
+	pub expires_at: Option<i64>,
+
 	pub permissions: tg::authorization::permission::process::Set,
 
 	/// Whether the process's status changed during the read, so that a stream that follows the process reads it again.
@@ -344,8 +346,9 @@ impl Component {
 		);
 		let get_future = self.try_get_process_data_local(session, id, deadline, wakeups);
 		let (mut permissions, output) = future::try_join(authorize_future, get_future).await?;
-		let Some(tg::authorization::permission::Set::Process(permissions)) =
-			Some(permissions.pop().unwrap().check_exhaustion()?.permissions)
+		let authorization = permissions.pop().unwrap().check_exhaustion()?;
+		let expires_at = authorization.expires_at;
+		let tg::authorization::permission::Set::Process(permissions) = authorization.permissions
 		else {
 			return Ok(None);
 		};
@@ -363,6 +366,7 @@ impl Component {
 		};
 		let observation = Observation {
 			data,
+			expires_at,
 			permissions,
 			woken,
 		};

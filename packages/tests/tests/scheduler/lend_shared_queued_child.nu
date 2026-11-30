@@ -23,13 +23,14 @@ let path = artifact {
 
 # Hold the waiter before execution while it borrows the parent's capacity.
 let start = checkpoint watch runner.process.start
-let enqueued = checkpoint watch scheduler.sandbox.enqueued
 let root = tg build --detach --verbose $path | from json | get process
-checkpoint pass $start | ignore
+let enqueued = checkpoint watch scheduler.sandbox.enqueued
+checkpoint pass $start 0 | ignore
+checkpoint pass $enqueued 0 | ignore
 checkpoint wait $start 1 | ignore
 
 # Queue and index the parent's leaf before the waiter asks to build the same command.
-checkpoint pass $enqueued | ignore
+checkpoint pass $enqueued 1 | ignore
 checkpoint unwatch $enqueued
 tg index
 checkpoint unwatch $start

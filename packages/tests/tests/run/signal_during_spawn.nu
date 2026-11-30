@@ -5,8 +5,8 @@ use ../../util/test.nu *
 let server = server spawn --config { advanced: { checkpoints: true } }
 let tangram = which tg | where type == external | get path | first
 
-# Hold the spawn when its sandbox's control connects.
-let watch = tg checkpoint watch sandbox.control.connect | from json | get watch
+# Hold the spawn while its sandbox is being enqueued.
+let enqueued = checkpoint watch scheduler.sandbox.enqueued
 let pid_path = mktemp
 let run = job spawn {
 	let id = job id
@@ -14,13 +14,12 @@ let run = job spawn {
 	| complete
 	| job send --tag $id 0
 }
-tg checkpoint wait sandbox.control.connect $watch 0 | ignore
+checkpoint wait $enqueued | ignore
 
 # Terminate tg run while the spawn is held, then let the spawn finish.
 let pid = open --raw $pid_path | str trim | into int
 kill --signal 15 $pid
-tg checkpoint continue sandbox.control.connect $watch 0
-tg checkpoint unwatch sandbox.control.connect $watch
+checkpoint unwatch $enqueued
 
 # The process never exits by itself, so tg run exits only if the process receives the signal.
 let output = job recv --tag $run --timeout 30sec

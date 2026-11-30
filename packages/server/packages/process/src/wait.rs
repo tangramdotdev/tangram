@@ -554,11 +554,14 @@ impl Component {
 		else {
 			return Ok(None);
 		};
+		let expires_at = observation.expires_at;
 		let permissions = observation.permissions;
 
 		// Read the process again in the stream if its status changed during the read.
 		let initial = (!observation.woken).then_some(observation.data);
 		let mut stream = self.create_process_data_stream_local(session, id, initial, Some(wakeups));
+		let id = id.clone();
+		let session = session.clone();
 		let future = async move {
 			let process = loop {
 				let process = stream.try_next().await?.ok_or_else(|| {
@@ -569,8 +572,16 @@ impl Component {
 				}
 			};
 			let location = tg::Location::Local(tg::location::Local::default());
-			let outcome =
+			let mut outcome =
 				Self::create_process_outcome_data(&process, permissions, true, None, &location)?;
+			Self::add_tokens_to_process_outcome(
+				&session,
+				&id,
+				permissions,
+				expires_at,
+				&mut outcome,
+			)
+			.await?;
 			Ok(Some(outcome))
 		};
 

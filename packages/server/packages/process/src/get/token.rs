@@ -146,6 +146,82 @@ impl Component {
 		Ok(())
 	}
 
+	pub(crate) async fn add_tokens_to_process_outcome(
+		session: &Session,
+		id: &tg::process::Id,
+		permissions: tg::authorization::permission::process::Set,
+		authorization_expires_at: Option<i64>,
+		outcome: &mut tg::process::outcome::Data,
+	) -> tg::Result<()> {
+		if session.server.authorization_tokens.secret.is_none() {
+			return Ok(());
+		}
+
+		// Bound newly created object tokens by the lifetime of the accepted authorization.
+		let expires_at = Self::process_get_token_expires_at(session, authorization_expires_at)?;
+		let object_time_to_live = i64::try_from(
+			session
+				.server
+				.config
+				.object
+				.permission_time_to_live
+				.as_secs(),
+		)
+		.map_err(|error| tg::error!(!error, "failed to convert the object permission ttl"))?;
+		let object_expires_at = session
+			.server
+			.clock
+			.unix_timestamp()
+			.checked_add(object_time_to_live)
+			.ok_or_else(|| tg::error!("the object permission expiration overflowed"))?
+			.min(expires_at);
+		let error =
+			permissions.contains(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS);
+		let output =
+			permissions.contains(tg::authorization::permission::process::Set::NODE_OUTPUT_OBJECTS);
+
+		// Collect the objects of the permitted outcome fields.
+		let mut objects = BTreeSet::new();
+		if error && let Some(error) = &outcome.error {
+			match error {
+				tg::Either::Left(data) => data.children(&mut objects),
+				tg::Either::Right(error) => {
+					objects.insert(error.node.clone().into());
+				},
+			}
+		}
+		if output && let Some(output) = &outcome.output {
+			output.children(&mut objects);
+		}
+
+		// Verify the objects as the process, so that a token authorizes only what the process has proven.
+		let proofs = Self::verify_process_objects(session, id, objects).await?;
+		let mut create_token = |object: &tg::object::Id| {
+			Self::create_process_object_token(session, &proofs, object, object_expires_at)
+		};
+		if error && let Some(error) = &mut outcome.error {
+			match error {
+				tg::Either::Left(data) => {
+					Self::add_tokens_to_process_get_error(session, data, &mut create_token)?;
+				},
+				tg::Either::Right(error) => {
+					if let Some(token) = create_token(&error.node.clone().into())? {
+						error.options.tokens.insert_local_authorization(token);
+					}
+				},
+			}
+		}
+		if output && let Some(output) = &mut outcome.output {
+			session
+				.server
+				.components
+				.authorization
+				.add_tokens_to_value_data(output, &mut create_token)?;
+		}
+
+		Ok(())
+	}
+
 	fn add_tokens_to_process_get_error(
 		session: &Session,
 		data: &mut tg::error::Data,
