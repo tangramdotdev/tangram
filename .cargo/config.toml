@@ -17,6 +17,9 @@ overflow-checks = false
 inherits = "dev"
 debug = true
 
+[profile.release]
+strip = true
+
 [profile.fast]
 inherits = "release"
 lto = "off"

@@ -357,7 +357,6 @@ export const release = async (arg: {
 				: "-C target-feature=+crt-static"
 			: undefined;
 	const env = {
-		CARGO_PROFILE_RELEASE_STRIP: "symbols",
 		TANGRAM_CLI_COMMIT_HASH: arg.commit,
 		...(flags === undefined
 			? {}
