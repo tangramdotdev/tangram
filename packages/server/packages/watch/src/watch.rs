@@ -1,4 +1,5 @@
 use {
+	crate::event::{Event, EventKind},
 	futures::future::BoxFuture,
 	std::{
 		collections::{BTreeSet, HashSet},
@@ -14,20 +15,7 @@ use {
 	tangram_futures::{task::Shared, task::Task},
 	tangram_server_checkin_core::{Graph, Solutions, Variant, lockfile_path, try_read_lock},
 	tangram_server_clock_core::Clock,
-};
-
-#[cfg(target_os = "macos")]
-mod darwin;
-mod event;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(test)]
-mod tests;
-mod watches;
-
-pub use self::{
-	event::{Event, EventKind},
-	watches::Watches,
+	tangram_server_core::watch::{Key, LockWriteGuard, Snapshot, UpdateArg},
 };
 
 pub type Checkpoint = Arc<dyn Fn(PathBuf) -> BoxFuture<'static, ()> + Send + Sync>;
@@ -35,16 +23,9 @@ pub type Checkpoint = Arc<dyn Fn(PathBuf) -> BoxFuture<'static, ()> + Send + Syn
 pub type Expire = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
 
 #[cfg(target_os = "macos")]
-type PlatformWatcher = self::darwin::Watcher;
+type PlatformWatcher = crate::darwin::Watcher;
 #[cfg(target_os = "linux")]
-type PlatformWatcher = self::linux::Watcher;
-
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct Key {
-	pub options: tg::checkin::Options,
-	pub path: PathBuf,
-	pub principal: tg::Principal,
-}
+type PlatformWatcher = crate::linux::Watcher;
 
 pub struct Watch {
 	#[expect(dead_code)]
@@ -79,11 +60,6 @@ pub struct NewArg<F> {
 	pub sentinel_dir: PathBuf,
 	pub solutions: Solutions,
 	pub spawn_index_task: F,
-}
-
-pub struct LockWriteGuard {
-	pub state: Option<Arc<Mutex<State>>>,
-	pub version: u64,
 }
 
 pub struct State {
@@ -133,24 +109,6 @@ pub struct State {
 pub struct Inode {
 	pub device: u64,
 	pub number: u64,
-}
-
-pub struct Snapshot {
-	pub graph: Graph,
-	pub id: tg::watch::Id,
-	pub lock: Option<Arc<tg::graph::data::Leaf>>,
-	pub solutions: Solutions,
-	pub version: u64,
-}
-
-pub struct UpdateArg<'a> {
-	pub graph: Graph,
-	pub key: &'a Key,
-	pub lock: Option<Arc<tg::graph::data::Leaf>>,
-	pub lock_write_guard: Option<LockWriteGuard>,
-	pub next: usize,
-	pub solutions: Solutions,
-	pub version: u64,
 }
 
 pub enum Message {
@@ -225,12 +183,6 @@ pub fn directory_matches_disk(
 	disk_entries
 		.iter()
 		.all(|name| directory.entries.contains_key(name))
-}
-
-impl LockWriteGuard {
-	fn commit(mut self) {
-		self.state = None;
-	}
 }
 
 impl Watch {
@@ -572,10 +524,17 @@ impl Watch {
 		}
 		let version = state.version;
 		state.pending_lock_write_version = Some(version);
-		let lock_write_guard = LockWriteGuard {
-			state: Some(self.state.clone()),
-			version,
-		};
+		let state_arc = self.state.clone();
+		let lock_write_guard = LockWriteGuard::new(version, move || {
+			let mut state = state_arc.lock().unwrap();
+			if state.pending_lock_write_version == Some(version) {
+				state.lock.take();
+				state.pending_lock_write_version.take();
+				state.version += 1;
+				state.invalidated_paths.clear();
+				state.revalidation_version = state.version;
+			}
+		});
 
 		Some(lock_write_guard)
 	}
@@ -624,7 +583,7 @@ impl Watch {
 					state
 						.watcher
 						.as_ref()
-						.map(self::darwin::Watcher::barrier_handle),
+						.map(crate::darwin::Watcher::barrier_handle),
 					state.sender.clone(),
 				)
 			};
@@ -654,7 +613,7 @@ impl Watch {
 					state
 						.watcher
 						.as_ref()
-						.map(self::linux::Watcher::drain_handle),
+						.map(crate::linux::Watcher::drain_handle),
 					state.sender.clone(),
 				)
 			};
@@ -674,31 +633,28 @@ impl Watch {
 		}
 	}
 
-	pub fn update<F>(&self, arg: UpdateArg<'_>, spawn_index_task: F) -> bool
-	where
-		F: FnOnce() -> Shared<tg::Result<()>>,
-	{
+	pub fn update(&self, arg: UpdateArg<'_>) -> bool {
 		let UpdateArg {
 			mut graph,
-			key,
 			lock,
 			lock_write_guard,
 			next,
 			solutions,
+			spawn_index_task,
 			version,
 		} = arg;
 		let mut state = self.state.lock().unwrap();
 
 		let version = lock_write_guard
 			.as_ref()
-			.map_or(version, |lock_write_guard| lock_write_guard.version);
+			.map_or(version, LockWriteGuard::version);
 		if !state.lock_write_guard_matches(lock_write_guard.as_ref())
 			|| !state.can_publish(&graph, version)
 		{
 			drop(state);
 			return false;
 		}
-		let mut removed_paths = graph.clean(&key.path, next);
+		let mut removed_paths = graph.clean(&self.key.path, next);
 
 		// Update the state, and collect the paths that invalidation removed from the graph.
 		let index_task = spawn_index_task();
@@ -832,7 +788,7 @@ impl State {
 
 	fn lock_write_guard_matches(&self, lock_write_guard: Option<&LockWriteGuard>) -> bool {
 		match (self.pending_lock_write_version, lock_write_guard) {
-			(Some(version), Some(lock_write_guard)) => version == lock_write_guard.version,
+			(Some(version), Some(lock_write_guard)) => version == lock_write_guard.version(),
 			(None, None) => true,
 			_ => false,
 		}
@@ -859,7 +815,7 @@ impl State {
 			let next = if self.watcher.is_some() {
 				next
 			} else {
-				let watcher = self::linux::Watcher::new(
+				let watcher = crate::linux::Watcher::new(
 					self.root.clone(),
 					self.sender.clone(),
 					self.overflowed.clone(),
@@ -1032,7 +988,7 @@ impl State {
 
 		// Rebuild only this watch's stream with the updated root set.
 		self.watcher.take();
-		let arg = self::darwin::WatcherArg {
+		let arg = crate::darwin::WatcherArg {
 			id: self.id.clone(),
 			ignore: self.ignore,
 			lockfile_path: self.lockfile_path.clone(),
@@ -1042,7 +998,7 @@ impl State {
 			sender: self.sender.clone(),
 			sentinel_dir: self.sentinel_dir.clone(),
 		};
-		let watcher = self::darwin::Watcher::new(arg)?;
+		let watcher = crate::darwin::Watcher::new(arg)?;
 		self.watcher.replace(watcher);
 
 		Ok(())
@@ -1087,21 +1043,5 @@ impl State {
 		}
 
 		Ok(())
-	}
-}
-
-impl Drop for LockWriteGuard {
-	fn drop(&mut self) {
-		let Some(state) = self.state.take() else {
-			return;
-		};
-		let mut state = state.lock().unwrap();
-		if state.pending_lock_write_version == Some(self.version) {
-			state.lock.take();
-			state.pending_lock_write_version.take();
-			state.version += 1;
-			state.invalidated_paths.clear();
-			state.revalidation_version = state.version;
-		}
 	}
 }

@@ -38,17 +38,17 @@ impl Component {
 
 		// Create the event kind.
 		let kind = match arg.kind {
-			tg::watch::touch::Kind::Any => super::EventKind::Any,
-			tg::watch::touch::Kind::Remove => super::EventKind::Remove,
-			tg::watch::touch::Kind::Rename => super::EventKind::Rename,
+			tg::watch::touch::Kind::Any => crate::event::EventKind::Any,
+			tg::watch::touch::Kind::Remove => crate::event::EventKind::Remove,
+			tg::watch::touch::Kind::Rename => crate::event::EventKind::Rename,
 		};
 
 		// Send the touch message to every matching watch.
 		for watch in watches {
 			let sender = watch.state.lock().unwrap().sender.clone();
 			let (notification_sender, notification_receiver) = tokio::sync::oneshot::channel();
-			let message = super::Message::Event {
-				event: super::Event::new(kind, arg.paths.clone()),
+			let message = crate::watch::Message::Event {
+				event: crate::event::Event::new(kind, arg.paths.clone()),
 				sender: Some(notification_sender),
 			};
 			sender

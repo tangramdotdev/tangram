@@ -1,11 +1,12 @@
 use {
-	crate::{Key, Watch},
+	crate::watch::Watch,
 	std::{
 		collections::{BTreeSet, HashMap},
 		path::{Path, PathBuf},
 		sync::{Arc, Mutex},
 	},
 	tangram_client::prelude::*,
+	tangram_server_core::watch::Key,
 };
 
 #[derive(Default)]
