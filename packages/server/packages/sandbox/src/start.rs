@@ -394,7 +394,7 @@ impl Component {
 			.server
 			.components
 			.scheduler
-			.try_enqueue_sandbox(session, request)
+			.try_enqueue_sandbox(session, request, false)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to enqueue the sandbox"))?;
 		if scheduler.is_none() {

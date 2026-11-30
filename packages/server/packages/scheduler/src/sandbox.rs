@@ -340,10 +340,14 @@ impl SchedulerState {
 				},
 			}
 		}
+
+		// Reply to a request to a full queue without enqueueing the sandbox, so that the sender decides whether to ask again.
 		if !recovered && self.queue.len() >= scheduler.config.queue_capacity {
-			let error = tg::error!(sandbox = %request.sandbox, "the scheduler queue is full");
-			let sandbox = request.sandbox;
-			self.finish_enqueue(scheduler, ids, &sandbox, Err(error));
+			for id in ids {
+				let output = ResponseOutput::EnqueueSandbox(EnqueueSandboxResponseOutput::Full);
+				let response = super::request::Response::new(id, Ok(output));
+				scheduler.send_response(response);
+			}
 			return;
 		}
 
