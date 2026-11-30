@@ -637,8 +637,6 @@ impl Component {
 			},
 			EnqueueSandboxResponseOutput::Full => {
 				tracing::info!(%sandbox, %scheduler, "the scheduler queue is full");
-				tangram_server_core::checkpoint!(session.server, "scheduler.queue.full", %sandbox)
-					.await;
 				EnqueueOutput::Full
 			},
 			EnqueueSandboxResponseOutput::Superseded => {

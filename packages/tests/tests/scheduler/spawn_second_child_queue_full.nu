@@ -36,4 +36,6 @@ checkpoint unwatch $start
 
 let output = timeout 30s tg wait $root | complete
 success $output 'the process should spawn its second child while the queue is full'
-assert equal ($output.stdout | from json | get output) "leaf"
+let outcome = $output.stdout | from json
+assert equal $outcome.exit 0 'the process should successfully spawn both children'
+assert equal $outcome.output "leaf"
