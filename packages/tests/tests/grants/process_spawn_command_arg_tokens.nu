@@ -43,7 +43,7 @@ let server = $local | upsert config $config
 let server = server restart $local
 
 # Spawn inline commands directly so this authorization test does not depend on the Node.js client.
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let headers = { Authorization: $'Bearer ($bob.token)', 'Content-Type': 'application/json' }
 
 for mode in [none stdin executable both] {

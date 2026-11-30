@@ -14,7 +14,7 @@ let runner = server spawn --name runner --config {
 	remotes: { default: { token: $created.token.token, url: $remote.url } },
 	runner: { id: $created.data.id, remote: "default", scheduler_ttl: 1, token: $created.token.token },
 }
-let socket = $remote.url | str replace 'http+unix://' '' | url decode
+let socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 
 let path = artifact {
 	tangram.ts: '

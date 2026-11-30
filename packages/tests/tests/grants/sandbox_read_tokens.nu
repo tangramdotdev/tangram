@@ -13,7 +13,7 @@ let path = artifact { tangram.ts: 'export default () => tg.file("sandbox-read-to
 let process = tg --url $local.url --token $alice.token spawn --no-tokens $'--sandbox=($sandbox)' $path | referent node | split row '?' | first
 tg --url $local.url --token $alice.token wait $process | ignore
 tg --url $local.url --token $alice.token index
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let output = tg --url $local.url --token $alice.token sandbox get $sandbox | from json
 let token = $output.tokens.local.0
 let query = $'tokens[local][0]=($token | url encode --all)'
@@ -31,7 +31,7 @@ let denied = http get --allow-errors --full --max-time 10sec --unix-socket $sock
 assert equal $denied.status 404
 # Remote forwarding keeps the capability scoped to its issuer.
 let local_client = server spawn --name local-client --config { remotes: { default: { url: $local.url } } }
-let local_client_socket = $local_client.url | str replace 'http+unix://' '' | url decode
+let local_client_socket = $local_client.url | str replace 'http+unix://' '' | url decode | path expand
 let remote_query = $'location=remote&tokens[remote][0]=($token | url encode --all)'
 let remote = http get --max-time 10sec --unix-socket $local_client_socket $'http://localhost/sandboxes/($sandbox)?($remote_query)'
 assert equal $remote.data.id $sandbox

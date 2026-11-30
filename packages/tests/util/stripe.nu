@@ -45,7 +45,7 @@ export def send_stripe_webhook [server: record, secret: string, event: record] {
 	let body = $event | to json --raw
 	let timestamp = date now | into int | $in / 1_000_000_000 | math floor
 	let signature = ^bun --eval $signature_source $secret ($timestamp | into string) $body
-	let socket = $server.url | str replace 'http+unix://' '' | url decode
+	let socket = $server.url | str replace 'http+unix://' '' | url decode | path expand
 	let status = (
 		$body
 		| into binary
@@ -66,7 +66,7 @@ export def send_stripe_webhook [server: record, secret: string, event: record] {
 
 export def send_invalid_stripe_webhook [server: record, event: record] {
 	let body = $event | to json --raw
-	let socket = $server.url | str replace 'http+unix://' '' | url decode
+	let socket = $server.url | str replace 'http+unix://' '' | url decode | path expand
 	let status = (
 		$body
 		| into binary

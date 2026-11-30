@@ -27,8 +27,8 @@ let spawned = tg --url $remote.url --token $remote_root build --detach --no-toke
 let process = $spawned.process
 tg --url $runner.url --token $runner_root checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | ignore
 
-let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode
-let runner_socket = $runner.url | str replace 'http+unix://' '' | url decode
+let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
+let runner_socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let remote_response = http get --unix-socket $remote_socket --headers { Authorization: $'Bearer ($remote_root)' } $'http://localhost/processes/($process)'
 let local_response = http get --unix-socket $runner_socket --headers { Authorization: $'Bearer ($runner_root)' } $'http://localhost/processes/($process)?location=remote'
 
@@ -98,7 +98,7 @@ let waits = $targets | each { |target|
 	let index_watch = tg --url $target.server.url --token $target.root checkpoint watch verification.index --params $params | from json | get watch
 	let params = { process: $process } | to json --raw
 	let attach_watch = tg --url $target.server.url --token $target.root checkpoint watch process.wait.attach --params $params | from json | get watch
-	let socket = $target.server.url | str replace 'http+unix://' '' | url decode
+	let socket = $target.server.url | str replace 'http+unix://' '' | url decode | path expand
 	let headers = { Accept: 'text/event-stream', Authorization: $'Bearer ($target.reader)' }
 	let query = { lease: $spawned.lease, location: $target.location, 'tokens[local][0]': $target.token } | url build-query
 	let wait_job = job spawn {

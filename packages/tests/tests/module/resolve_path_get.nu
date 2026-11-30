@@ -13,7 +13,7 @@ let path = artifact {
         export default value;
     '
 }
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let headers = {'Accept': 'application/json', 'Content-Type': 'application/json'}
 let body = {
     referrer: {kind: 'javascript', referent: {node: ($path | path join main.tg.js)}}

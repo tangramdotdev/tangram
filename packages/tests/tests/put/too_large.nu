@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # An object with more than 1 MiB of data is rejected by the server, whether it is put with the CLI or sent directly.
 
 let local = server spawn
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 
 # Create a symlink with a 2 MiB path.
 let data = { path: ('' | fill --character 'x' --width 2_097_152) }

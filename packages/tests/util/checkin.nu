@@ -17,7 +17,7 @@ export def checkin-output [
 	if $token != null {
 		$headers.Authorization = $'Bearer ($token)'
 	}
-	let socket = $server.url | str replace 'http+unix://' '' | url decode
+	let socket = $server.url | str replace 'http+unix://' '' | url decode | path expand
 	let response = (
 		$body
 		| into binary

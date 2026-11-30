@@ -34,7 +34,7 @@ let token = $spawned.tokens.local.0
 tg --token $root wait $process | ignore
 tg --token $root index
 tg --token $root index
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 for permission in [process_node process_node_command_objects process_node_output_objects] {
 	tg --token $root grant $reader.user.id $permission $process | ignore
 }

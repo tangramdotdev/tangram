@@ -23,7 +23,7 @@ for location in [local remote] {
 	}
 	let alice = tg --url $runner.url login --verbose --name alice | from json
 	let bob = tg --url $runner.url login --verbose --name bob | from json
-	let socket = $runner.url | str replace 'http+unix://' '' | url decode
+	let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 	for case in [{ field: output, both: false, inherited: false }, { field: error, both: false, inherited: false }, { field: error, both: true, inherited: false }, { field: output, both: false, inherited: true }] {
 		let field = $case.field
 		let finish_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.finish | from json | get watch

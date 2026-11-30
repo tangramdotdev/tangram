@@ -24,7 +24,7 @@ let create = job spawn {
 let sandbox = tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.state.inserted $state_watch 0 | from json | get params.sandbox
 tg --url $runner.url checkpoint unwatch runner.sandbox.state.inserted $state_watch
 tg --url $runner.url checkpoint wait --timeout 10s runner.sandbox.control.connect $control_watch 0 | ignore
-let socket = $runner.url | str replace 'http+unix://' '' | url decode
+let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let status = job spawn {
 	let job_id = job id
 	http get --max-time 30sec --raw --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/status?location=remote'

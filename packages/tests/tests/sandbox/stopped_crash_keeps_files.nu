@@ -22,8 +22,8 @@ for size in [0 1] {
 		tg sandbox create --wait --no-tokens --no-ttl | referent node
 	}
 
-	# Write a file in the sandbox's first boot, and stop the sandbox.
-	let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'echo persisted > /tmp/file' | complete
+	# Write a file in the sandbox's temporary directory in its first boot, and stop the sandbox.
+	let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'echo persisted > "${TMPDIR:-/tmp}/file"' | complete
 	success $output 'the write should succeed'
 	tg sandbox stop --wait $sandbox
 
@@ -35,7 +35,7 @@ for size in [0 1] {
 
 	# The sandbox starts again, and its second boot reads the file.
 	success (timeout 60s tg sandbox start --wait $sandbox | complete) 'the sandbox should start'
-	let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'read -r line < /tmp/file; echo "$line"' | complete
+	let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'read -r line < "${TMPDIR:-/tmp}/file"; echo "$line"' | complete
 	success $output 'the read should succeed'
 	assert equal ($output.stdout | str trim) persisted
 	tg sandbox destroy --wait $sandbox

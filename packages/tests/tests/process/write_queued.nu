@@ -8,7 +8,7 @@ let local = server spawn --config {
 	runner: { cpus: 1, overcommit: { cpu: 1 } },
 	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
 }
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let path = artifact {
 	tangram.ts: '
 		export function spin() {

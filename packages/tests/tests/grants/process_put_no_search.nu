@@ -24,6 +24,6 @@ let data = {
 	output: { node: { kind: "object", value: "fil_010000000000000000000000000000000000000000000000000000" } },
 	status: "finished",
 }
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let response = http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($alice.token)' } --content-type application/json $'http://localhost/processes/($process)' { data: $data } | from json
 assert (($response | get --optional tokens.local | default [] | length) > 0) "the put must return a node token without searching"

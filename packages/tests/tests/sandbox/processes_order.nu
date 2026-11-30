@@ -6,7 +6,7 @@ let local = server spawn --name local --config {
 	runner: { sandbox_state_ttl: 60 },
 }
 let sandbox = tg sandbox create --no-tokens | referent node
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let path = artifact { tangram.ts: 'export default () => "done";' }
 let watch = tg checkpoint watch runner.process.state.insert | from json | get watch
 let first = job spawn {

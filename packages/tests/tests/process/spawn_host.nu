@@ -26,7 +26,7 @@ let output = timeout 30s tg --url $inherited.url build --host $host --cached=fal
 assert equal $output { parent: $host, child: $host }
 
 # Direct spawn uses the same forwarding rules as a process connection.
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let arg = {
 	cached: false,
 	command: { node: { executable: { node: { path: sh } }, args: [{ kind: string, value: '-c' } { kind: string, value: 'printf hello' }] } },

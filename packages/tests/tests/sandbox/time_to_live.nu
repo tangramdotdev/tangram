@@ -35,7 +35,7 @@ snapshot --normalize $output.stderr '
 '
 
 # Expired index entries and expired runner state leave no sandbox endpoints available.
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let processes = http get --allow-errors --full --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($id)/processes?timeout=0'
 assert equal $processes.status 404
 let status = http get --allow-errors --full --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($id)/status?timeout=0'

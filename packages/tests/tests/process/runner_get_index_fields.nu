@@ -24,9 +24,9 @@ let path = artifact { tangram.ts: 'export default () => "output";' }
 let id = checkin push $remote $path --token $root_token
 let process = tg --url $remote.url --token $root_token build --no-tokens --detach $id | referent node
 tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | ignore
-let socket = $runner.url | str replace 'http+unix://' '' | url decode
+let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let local = http get --unix-socket $socket --headers { Authorization: $'Bearer ($root_token)' } $'http://localhost/processes/($process)?location=remote'
-let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode
+let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let owned = http get --unix-socket $remote_socket --headers { Authorization: $'Bearer ($root_token)' } $'http://localhost/processes/($process)'
 
 # Hold both index-only reads; a sequential implementation cannot reach the second one.

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # An object with more than 1,024 children is rejected by the server, whether it is put with the CLI or sent directly.
 
 let local = server spawn
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 
 # Create a directory with 1,025 children.
 let entries = 0..<1_025 | each { |i|

@@ -14,7 +14,7 @@ tg --token $alice.token grant $eve.user.id process_node $process
 tg --token $alice.token index --database
 
 # A process_node grant must not confer the ability to resize the process's tty.
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let response = (
 	http put
 		--allow-errors

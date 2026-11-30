@@ -37,7 +37,7 @@ tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish
 
 # Hold control reads on the remote so children can only arrive from runner state.
 let response_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.response.publish --params '{"kind":"get_children"}' | from json | get watch
-let socket = $runner.url | str replace 'http+unix://' '' | url decode
+let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let stream_job = job spawn {
 	let job_id = job id
 	let query = { location: 'remote(hint)', size: 1 } | url build-query

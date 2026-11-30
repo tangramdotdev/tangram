@@ -43,8 +43,8 @@ for location in [local remote] {
 		advance_time $runner 3sec
 	}
 	success (tg --url $local_owner.url --token $root_token checkpoint wait --timeout 30s cleaning.process.delete $delete_watch 0 | complete) "cleaning must delete the process"
-	let owner_socket = $local_owner.url | str replace 'http+unix://' '' | url decode
-	let socket = $runner.url | str replace 'http+unix://' '' | url decode
+	let owner_socket = $local_owner.url | str replace 'http+unix://' '' | url decode | path expand
+	let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 	let headers = { Authorization: $'Bearer ($root_token)' }
 	if $location == remote {
 		let removed = checkpoint watch runner.process.state.removed --url $runner.url --token $root_token --params { process: $process }

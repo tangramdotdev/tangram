@@ -29,7 +29,7 @@ tg --token $root_token checkpoint wait --timeout 10s runner.process.finish $fini
 # Attach the wait before preparing the finished-process permissions.
 let params = { process: $process } | to json --raw
 let attach_watch = tg --token $root_token checkpoint watch process.wait.attach --params $params | from json | get watch
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let query = { lease: $spawned.lease } | url build-query
 let wait_job = job spawn {
 	let job_id = job id

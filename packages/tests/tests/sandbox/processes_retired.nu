@@ -19,9 +19,9 @@ let local_client = server spawn --name local-client --config {
 	remotes: { alpha: { url: $remote_slow.url }, zeta: { url: $local_owner.url } },
 }
 let sandbox = tg --url $local_owner.url sandbox create --no-tokens | referent node
-let runner_socket = $runner.url | str replace 'http+unix://' '' | url decode
-let local_owner_socket = $local_owner.url | str replace 'http+unix://' '' | url decode
-let local_client_socket = $local_client.url | str replace 'http+unix://' '' | url decode
+let runner_socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
+let local_owner_socket = $local_owner.url | str replace 'http+unix://' '' | url decode | path expand
+let local_client_socket = $local_client.url | str replace 'http+unix://' '' | url decode | path expand
 let path = artifact { tangram.ts: 'export default () => "done";' }
 let removed = checkpoint watch runner.process.state.removed --url $runner.url
 let reader = job spawn {

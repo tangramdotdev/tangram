@@ -24,7 +24,7 @@ let log = timeout 30s tg --url $remote.url --token $root_token process log --no-
 assert equal $log ready
 
 # A runner read confirms the state is present without changing its logical location.
-let socket = $runner.url | str replace 'http+unix://' '' | url decode
+let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let output = http get --max-time 10sec --unix-socket $socket $'http://localhost/processes/($process)?location=remote'
 assert equal $output.location remote
 assert equal $output.data.status started

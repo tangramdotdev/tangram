@@ -27,7 +27,7 @@ let graph = (
 tg --token $alice.token index
 tg --token $alice.token grant $bob.user.id object_subtree $graph | ignore
 
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let response = (
 	http get
 		--headers { Accept: 'application/json', Authorization: $'Bearer ($bob.token)' }

@@ -40,7 +40,7 @@ let referent = open --raw $push_log | lines | where {|line| $line =~ 'tokens\[re
 let sync = $'http://localhost/($referent)' | url parse | get params | where key == 'tokens[remote][0]' | first | get value
 
 # Bob's request waits for the sync to prove permissions, which this upload records after storage.
-let socket = $remote.url | str replace 'http+unix://' '' | url decode
+let socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let query = { 'tokens[local][0]': $sync } | url build-query
 let read = job spawn {
 	let job_id = job id

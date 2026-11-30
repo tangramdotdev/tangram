@@ -64,7 +64,7 @@ snapshot --normalize $output.stderr '
 # Attach the node reader while the process is active, then finish without publishing to the index.
 let params = { process: $process } | to json --raw
 let attach_watch = tg --token $root_token checkpoint watch process.wait.attach --params $params | from json | get watch
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let query = { location: 'local(hint)', timeout: 0 } | url build-query
 for endpoint in ['' '/status' '/children'] {
 	let output = http get --full --max-time 10sec --unix-socket $socket --headers { Authorization: $'Bearer ($bob.token)' } $'http://localhost/processes/($process)($endpoint)?($query)'

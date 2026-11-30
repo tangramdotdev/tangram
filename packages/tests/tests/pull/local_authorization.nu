@@ -34,7 +34,7 @@ let process = tg --token $alice.token spawn $path | referent node
 tg --token $alice.token wait $process | ignore
 tg index
 success (tg --token $alice.token pull --no-tokens --no-process-error-objects --no-process-output-objects $process | complete) "the process should be stored and locally authorized"
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let response = http get --unix-socket $socket --headers { Authorization: $'Bearer ($alice.token)' } $'http://localhost/processes/($process)'
 let query = { 'tokens[local][0]': $response.tokens.local.0 } | url build-query
 let referent = $'($process)?location=local&($query)'

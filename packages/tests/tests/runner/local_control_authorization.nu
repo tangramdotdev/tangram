@@ -18,8 +18,8 @@ let runner = server spawn --name runner --config {
 }
 let alice = tg --url $runner.url login --verbose --name alice | from json
 tg --url $runner.url --token $alice.token remote put default $remote.url
-let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode
-let socket = $runner.url | str replace 'http+unix://' '' | url decode
+let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
+let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let script = '#!/bin/sh
 trap "" TERM
 printf "ready\n"

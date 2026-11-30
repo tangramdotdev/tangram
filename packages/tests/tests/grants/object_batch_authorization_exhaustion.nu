@@ -6,7 +6,7 @@ let local = server spawn --config {
 	verification: { permissions: { initial: false, final: false } },
 }
 let bob = tg login --verbose --name bob | from json
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let child = tg --token $root_token put --no-tokens 'tg.file("private")' | referent node
 let parent = tg --token $root_token put --no-tokens ('tg.directory({ "value": CHILD })' | str replace CHILD $child) | referent node
 let unrelated = tg --token $bob.token put --no-tokens 'tg.blob("unrelated")' | referent node

@@ -28,7 +28,7 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
 let reader = tg login --verbose --name reader | from json
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let command = tg --token $root put --no-tokens 'tg.command({"executable":"/bin/true","host":"x86_64-linux"})' | referent node
 let subtree = tg --token $root put --no-tokens 'tg.file("subtree token")' | referent node
 let node = tg --token $root put --no-tokens 'tg.file("node token")' | referent node
@@ -53,6 +53,7 @@ let searches = {
 }
 $config | upsert verification.permissions { initial: $searches, final: $searches } | to json | save --force $local.config_path
 let local = server start $local
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let command_referent = $'($command)?tokens[local][0]=($command_token | url encode --all)'
 let subtree_process = "pcs_00081061050r3gg28a1c60t3gf20"
 let node_process = "pcs_00081061050r3gg28a1c60t3gf40"

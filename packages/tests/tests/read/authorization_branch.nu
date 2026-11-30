@@ -14,7 +14,7 @@ let module = artifact {
 	'
 }
 let blob = tg --token $root build $module | str trim | split row '?' | first
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let output = http get --headers { Accept: 'application/json', Authorization: $'Bearer ($root)' } --unix-socket $socket $'http://localhost/objects/($blob)'
 let token = $output.tokens.local.0
 let reference = $'($blob)?tokens[local][0]=($token | url encode --all)'

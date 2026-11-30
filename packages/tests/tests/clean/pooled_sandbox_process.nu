@@ -13,11 +13,15 @@ let started = $directory | path join started
 let resume = $directory | path join resume
 ^mkfifo $started $resume
 
-# Run a process in a new sandbox claimed from the pool, which writes a file in the sandbox before it reports that it started and reads the file after it resumes.
+# Give the process the FIFOs through a mount on Linux, and at their host paths on macOS, where the sandbox can read the host's temporary directory and a sandbox with a mount is never claimed from the pool.
+let mount_args = if $nu.os-info.name == 'linux' { [--mount $'($directory):/fifo'] } else { [] }
+let fifo = if $nu.os-info.name == 'linux' { '/fifo' } else { $directory }
+
+# Run a process in a new sandbox claimed from the pool, which writes a file in the sandbox's temporary directory before it reports that it started and reads the file after it resumes.
 let take = checkpoint watch runner.sandbox.pool.take
 let run = job spawn {
 	let id = job id
-	tg run --no-tokens --sandbox --mount $'($directory):/fifo' --executable /bin/sh -- -c 'echo kept > /tmp/file; echo started > /fifo/started; read -r line < /fifo/resume; read -r file < /tmp/file; echo "$line $file"' | complete | job send --tag $id 0
+	tg run --no-tokens --sandbox ...$mount_args --executable /bin/sh -- -c 'file="${TMPDIR:-/tmp}/file"; echo kept > "$file"; echo started > "$1/started"; read -r line < "$1/resume"; read -r contents < "$file"; echo "$line $contents"' sh $fifo | complete | job send --tag $id 0
 }
 checkpoint pass $take | ignore
 checkpoint unwatch $take
