@@ -66,10 +66,9 @@ struct TaskKey {
 	updates: Vec<tg::specifier::Pattern>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum WatchObservation {
-	Compatible { id: watch::Id, version: u64 },
-	Incompatible { id: watch::Id, version: u64 },
+	Present { id: tg::watch::Id, version: u64 },
 	Vacant,
 }
 
@@ -508,46 +507,40 @@ impl Component {
 			None
 		};
 		let watch_key = watch::Key {
+			options: arg.options.clone(),
 			path: root.to_owned(),
 			principal: session.context.principal.clone(),
 		};
 
 		// Attempt to get the graph, lock, and solutions from a watcher.
 		let watch = if arg.options.watch() {
-			session.server.components.watch.watches().get(&watch_key)
+			session
+				.server
+				.components
+				.watch
+				.watches()
+				.get_by_key(&watch_key)
 		} else {
 			None
 		};
 		let (mut graph, lock, mut solutions, watch_observation) = if let Some(watch) = watch {
-			let compatible = watch.value().options() == &arg.options;
-			let id = watch.value().id();
-			let snapshot = watch.value().get();
+			let id = watch.id().clone();
+			let snapshot = watch.get();
 			drop(watch);
 			match snapshot.await {
 				Ok(snapshot) => {
-					if compatible {
-						// Rebuild the graph when explicit updates invalidate its solved nodes.
-						let (graph, solutions) = if arg.updates.is_empty() {
-							(snapshot.graph, snapshot.solutions)
-						} else {
-							(Graph::default(), Solutions::default())
-						};
-						let lock = snapshot.lock;
-						let watch_observation = WatchObservation::Compatible {
-							id: snapshot.id,
-							version: snapshot.version,
-						};
-						(graph, lock, solutions, watch_observation)
+					// Rebuild the graph when explicit updates invalidate its solved nodes.
+					let (graph, solutions) = if arg.updates.is_empty() {
+						(snapshot.graph, snapshot.solutions)
 					} else {
-						let graph = Graph::default();
-						let lock = None;
-						let solutions = Solutions::default();
-						let watch_observation = WatchObservation::Incompatible {
-							id: snapshot.id,
-							version: snapshot.version,
-						};
-						(graph, lock, solutions, watch_observation)
-					}
+						(Graph::default(), Solutions::default())
+					};
+					let lock = snapshot.lock;
+					let watch_observation = WatchObservation::Present {
+						id: snapshot.id,
+						version: snapshot.version,
+					};
+					(graph, lock, solutions, watch_observation)
 				},
 				Err(error) => {
 					let removed = session
@@ -555,7 +548,7 @@ impl Component {
 						.components
 						.watch
 						.watches()
-						.remove_if(&watch_key, |_, watch| watch.id() == id)
+						.remove_if_id(&watch_key, &id)
 						.is_some();
 					if !removed {
 						return Err(tg::error!(!error, "the watch changed during indexing"));
@@ -654,9 +647,9 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "the checkin input task panicked"))??;
 
-			// Return immediately when a compatible watched checkin has no changes and the index has a record of its root object.
+			// Return immediately when a watched checkin has no changes and the index has a record of its root object.
 			if reuse
-				&& let WatchObservation::Compatible { id, version } = watch_observation
+				&& let WatchObservation::Present { id, version } = &watch_observation
 				&& collected.next == next
 			{
 				let current = session
@@ -664,9 +657,9 @@ impl Component {
 					.components
 					.watch
 					.watches()
-					.get(&watch_key)
-					.filter(|watch| watch.id() == id && watch.options() == &arg.options)
-					.is_some_and(|watch| watch.can_reuse(&collected, version));
+					.get_by_key(&watch_key)
+					.filter(|watch| watch.id() == id)
+					.is_some_and(|watch| watch.can_reuse(&collected, *version));
 				if !current {
 					return Err(tg::error!("files were modified during checkin"));
 				}
@@ -792,19 +785,18 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to write the objects to the cache"))?;
 
 		// Write the lock.
-		let reserve_lock_write = || match watch_observation {
-			WatchObservation::Compatible { id, version }
-			| WatchObservation::Incompatible { id, version } => {
+		let reserve_lock_write = || match &watch_observation {
+			WatchObservation::Present { id, version } => {
 				let watch = session
 					.server
 					.components
 					.watch
 					.watches()
-					.get(&watch_key)
+					.get_by_key(&watch_key)
 					.filter(|watch| watch.id() == id)
 					.ok_or_else(|| tg::error!("the watch changed during checkin"))?;
 				let lock_write_guard = watch
-					.try_reserve_lock_write(&graph, version)
+					.try_reserve_lock_write(&graph, *version)
 					.ok_or_else(|| tg::error!("files were modified during checkin"))?;
 
 				Ok(Some(lock_write_guard))
@@ -899,18 +891,16 @@ impl Component {
 			}
 
 			// Create or update the watcher.
-			let entry = session
-				.server
-				.components
-				.watch
-				.watches()
-				.entry(watch_key.clone());
-			match (entry, watch_observation) {
-				(dashmap::Entry::Occupied(entry), WatchObservation::Compatible { id, version })
-					if entry.get().id() == id && entry.get().options() == &arg.options =>
-				{
-					// Verify the version.
-					let watch = entry.get();
+			match watch_observation {
+				WatchObservation::Present { id, version } => {
+					let watch = session
+						.server
+						.components
+						.watch
+						.watches()
+						.get_by_key(&watch_key)
+						.filter(|watch| watch.id() == &id)
+						.ok_or_else(|| tg::error!("the watch changed during checkin"))?;
 
 					// Update the watch.
 					let update_arg = watch::UpdateArg {
@@ -929,16 +919,12 @@ impl Component {
 						return Err(tg::error!("files were modified during checkin"));
 					}
 				},
-				(
-					dashmap::Entry::Occupied(mut entry),
-					WatchObservation::Incompatible { id, version },
-				) if entry.get().id() == id => {
-					// Replace the incompatible watcher.
+				WatchObservation::Vacant => {
 					let checkpoint = Self::checkin_watch_checkpoint(session);
 					let clock = session.server.clock.clone();
 					let config = session.server.config.watch.clone().unwrap_or_default();
-					let id = session.server.components.watch.create_watch_id();
-					let expire = Self::checkin_watch_expire(session, &watch_key, id);
+					let id = tg::watch::Id::new();
+					let expire = Self::checkin_watch_expire(session, id.clone());
 					let new_arg = watch::NewArg {
 						checkpoint,
 						clock,
@@ -948,47 +934,23 @@ impl Component {
 						id,
 						lock,
 						next,
-						options: arg.options.clone(),
 						solutions,
 						spawn_index_task: || {
 							Self::checkin_index_task(session, index_arg, &arg, root)
 						},
 					};
-					let success = entry.get_mut().replace_if_version(
-						&graph,
-						version,
-						lock_write_guard,
-						|| Watch::new(&watch_key, new_arg),
-					);
-					if !success {
-						return Err(tg::error!("files were modified during checkin"));
+					let watch = Arc::new(Watch::new(watch_key.clone(), new_arg));
+					if session
+						.server
+						.components
+						.watch
+						.watches()
+						.try_insert_vacant(watch)
+						.is_err()
+					{
+						return Err(tg::error!("the watch changed during checkin"));
 					}
 				},
-				(dashmap::Entry::Vacant(entry), WatchObservation::Vacant) => {
-					let checkpoint = Self::checkin_watch_checkpoint(session);
-					let clock = session.server.clock.clone();
-					let config = session.server.config.watch.clone().unwrap_or_default();
-					let id = session.server.components.watch.create_watch_id();
-					let expire = Self::checkin_watch_expire(session, &watch_key, id);
-					let new_arg = watch::NewArg {
-						checkpoint,
-						clock,
-						config,
-						expire,
-						graph: graph.clone(),
-						id,
-						lock,
-						next,
-						options: arg.options.clone(),
-						solutions,
-						spawn_index_task: || {
-							Self::checkin_index_task(session, index_arg, &arg, root)
-						},
-					};
-					let watch = Watch::new(&watch_key, new_arg);
-					entry.insert(watch);
-				},
-				_ => return Err(tg::error!("the watch changed during checkin")),
 			}
 		} else {
 			session
@@ -1011,7 +973,7 @@ impl Component {
 		graph: &Graph,
 		root: &Path,
 		watch_key: &watch::Key,
-		id: watch::Id,
+		id: &tg::watch::Id,
 	) -> tg::Result<bool> {
 		// Get the root object.
 		let Some(object) = graph
@@ -1049,7 +1011,7 @@ impl Component {
 			.components
 			.watch
 			.watches()
-			.get(watch_key)
+			.get_by_key(watch_key)
 			.filter(|watch| watch.id() == id)
 		{
 			watch.reset_timeout();
@@ -1058,18 +1020,13 @@ impl Component {
 		Ok(true)
 	}
 
-	fn checkin_watch_expire(session: &Session, key: &watch::Key, id: watch::Id) -> watch::Expire {
-		let key = key.clone();
+	fn checkin_watch_expire(session: &Session, id: tg::watch::Id) -> watch::Expire {
 		let server = session.server.clone();
 		Arc::new(move || {
-			let key = key.clone();
+			let id = id.clone();
 			let server = server.clone();
 			async move {
-				server
-					.components
-					.watch
-					.watches()
-					.remove_if(&key, |_, watch| watch.id == id);
+				server.components.watch.watches().remove(&id);
 				crate::checkpoint!(server, "watch.removed").await;
 			}
 			.boxed()

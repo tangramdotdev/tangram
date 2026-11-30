@@ -23,24 +23,41 @@ pub trait Watch: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::watch::list::Arg,
 	) -> impl Future<Output = tg::Result<tg::watch::list::Output>> + Send;
 
+	fn get_watch(
+		&self,
+		watch: &tg::watch::Selector,
+	) -> impl Future<Output = tg::Result<tg::watch::get::Output>> + Send {
+		async move {
+			self.try_get_watch(watch)
+				.await?
+				.ok_or_else(|| tg::error!(%watch, "failed to find the watch"))
+		}
+	}
+
+	fn try_get_watch(
+		&self,
+		watch: &tg::watch::Selector,
+	) -> impl Future<Output = tg::Result<Option<tg::watch::get::Output>>> + Send;
+
 	fn delete_watch(
 		&self,
-		arg: tg::watch::delete::Arg,
+		watch: &tg::watch::Selector,
 	) -> impl Future<Output = tg::Result<()>> + Send {
 		async move {
-			self.try_delete_watch(arg)
+			self.try_delete_watch(watch)
 				.await?
-				.ok_or_else(|| tg::error!("failed to find the watch"))
+				.ok_or_else(|| tg::error!(%watch, "failed to find the watch"))
 		}
 	}
 
 	fn try_delete_watch(
 		&self,
-		arg: tg::watch::delete::Arg,
+		watch: &tg::watch::Selector,
 	) -> impl Future<Output = tg::Result<Option<()>>> + Send;
 
 	fn touch_watch(
 		&self,
+		watch: &tg::watch::Selector,
 		arg: tg::watch::touch::Arg,
 	) -> impl Future<Output = tg::Result<()>> + Send;
 }
@@ -50,11 +67,22 @@ impl tg::instance::Watch for tg::Client {
 		self.session(&self.context).list_watches(arg).await
 	}
 
-	async fn try_delete_watch(&self, arg: tg::watch::delete::Arg) -> tg::Result<Option<()>> {
-		self.session(&self.context).try_delete_watch(arg).await
+	async fn try_get_watch(
+		&self,
+		watch: &tg::watch::Selector,
+	) -> tg::Result<Option<tg::watch::get::Output>> {
+		self.session(&self.context).try_get_watch(watch).await
 	}
 
-	async fn touch_watch(&self, arg: crate::watch::touch::Arg) -> tg::Result<()> {
-		self.session(&self.context).touch_watch(arg).await
+	async fn try_delete_watch(&self, watch: &tg::watch::Selector) -> tg::Result<Option<()>> {
+		self.session(&self.context).try_delete_watch(watch).await
+	}
+
+	async fn touch_watch(
+		&self,
+		watch: &tg::watch::Selector,
+		arg: tg::watch::touch::Arg,
+	) -> tg::Result<()> {
+		self.session(&self.context).touch_watch(watch, arg).await
 	}
 }

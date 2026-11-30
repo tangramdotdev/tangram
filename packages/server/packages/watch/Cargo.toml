@@ -17,12 +17,11 @@ doctest = false
 workspace = true
 
 [dependencies]
-dashmap = { workspace = true }
-fnv = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 mime = { workspace = true }
 notify = { workspace = true }
+percent-encoding = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tangram_client = { workspace = true }

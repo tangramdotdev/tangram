@@ -11,7 +11,8 @@ failure $output
 snapshot --normalize --redact $path $output.stderr '
 	error an error occurred
 	-> failed to delete the watch
-	   path = <redacted>
+	   watch = <redacted>
 	-> failed to find the watch
+	   watch = <redacted>
 
 '

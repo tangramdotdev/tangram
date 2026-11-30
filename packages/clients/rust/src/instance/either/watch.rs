@@ -15,20 +15,34 @@ where
 		}
 	}
 
-	fn try_delete_watch(
+	fn try_get_watch(
 		&self,
-		arg: tg::watch::delete::Arg,
-	) -> impl Future<Output = tg::Result<Option<()>>> {
+		watch: &tg::watch::Selector,
+	) -> impl Future<Output = tg::Result<Option<tg::watch::get::Output>>> {
 		match self {
-			tg::Either::Left(s) => s.try_delete_watch(arg).left_future(),
-			tg::Either::Right(s) => s.try_delete_watch(arg).right_future(),
+			tg::Either::Left(s) => s.try_get_watch(watch).left_future(),
+			tg::Either::Right(s) => s.try_get_watch(watch).right_future(),
 		}
 	}
 
-	fn touch_watch(&self, arg: tg::watch::touch::Arg) -> impl Future<Output = tg::Result<()>> {
+	fn try_delete_watch(
+		&self,
+		watch: &tg::watch::Selector,
+	) -> impl Future<Output = tg::Result<Option<()>>> {
 		match self {
-			tg::Either::Left(s) => s.touch_watch(arg).left_future(),
-			tg::Either::Right(s) => s.touch_watch(arg).right_future(),
+			tg::Either::Left(s) => s.try_delete_watch(watch).left_future(),
+			tg::Either::Right(s) => s.try_delete_watch(watch).right_future(),
+		}
+	}
+
+	fn touch_watch(
+		&self,
+		watch: &tg::watch::Selector,
+		arg: tg::watch::touch::Arg,
+	) -> impl Future<Output = tg::Result<()>> {
+		match self {
+			tg::Either::Left(s) => s.touch_watch(watch, arg).left_future(),
+			tg::Either::Right(s) => s.touch_watch(watch, arg).right_future(),
 		}
 	}
 }

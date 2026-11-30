@@ -2,12 +2,12 @@ use {
 	crate::prelude::*,
 	std::path::PathBuf,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_uri::Uri,
 };
 
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
 	pub kind: Kind,
-	pub path: PathBuf,
 	pub paths: Vec<PathBuf>,
 }
 
@@ -21,9 +21,14 @@ pub enum Kind {
 }
 
 impl tg::Session {
-	pub async fn touch_watch(&self, arg: tg::watch::touch::Arg) -> tg::Result<()> {
+	pub async fn touch_watch(
+		&self,
+		watch: &tg::watch::Selector,
+		arg: tg::watch::touch::Arg,
+	) -> tg::Result<()> {
 		let method = http::Method::POST;
-		let uri = "/watches/touch";
+		let path = format!("/watches/{}/touch", watch.encode_uri_segment());
+		let uri = Uri::builder().path(&path).build().unwrap();
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
@@ -44,6 +49,7 @@ impl tg::Session {
 			let error = tg::error!(!error, status = %status, "the request failed");
 			return Err(error);
 		}
+
 		Ok(())
 	}
 }

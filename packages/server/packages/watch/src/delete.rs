@@ -11,25 +11,33 @@ impl Component {
 	pub(crate) async fn try_delete_watch(
 		&self,
 		session: &Session,
-		mut arg: tg::watch::delete::Arg,
+		watch: &tg::watch::Selector,
 	) -> tg::Result<Option<()>> {
 		session.verify_request_from_host()?;
 
-		// Canonicalize the path's parent.
-		if !arg.path.is_absolute() {
-			return Err(tg::error!(path = ?arg.path, "the path must be absolute"));
+		match watch {
+			tg::watch::Selector::Id(id) => {
+				let Some(watch) = self.watches.get(id) else {
+					return Ok(None);
+				};
+				if watch.principal() != &session.context.principal {
+					return Ok(None);
+				}
+				drop(watch);
+				if self.watches.remove(id).is_none() {
+					return Ok(None);
+				}
+			},
+			tg::watch::Selector::Path(path) => {
+				let path = Self::canonicalize_watch_path(path).await?;
+				let removed = self
+					.watches
+					.remove_by_path(&session.context.principal, &path);
+				if removed.is_empty() {
+					return Ok(None);
+				}
+			},
 		}
-		arg.path = tangram_util::fs::canonicalize_parent(&arg.path)
-			.await
-			.map_err(|error| tg::error!(!error, path = %arg.path.display(), "failed to canonicalize the path's parent"))?;
-
-		let key = super::Key {
-			path: arg.path,
-			principal: session.context.principal.clone(),
-		};
-		let Some(_) = self.watches.remove(&key) else {
-			return Ok(None);
-		};
 
 		Ok(Some(()))
 	}
@@ -38,6 +46,7 @@ impl Component {
 		&self,
 		session: &Session,
 		request: http::Request<BoxBody>,
+		watch: &str,
 	) -> tg::Result<http::Response<BoxBody>> {
 		// Get the accept header.
 		let accept = request
@@ -45,16 +54,12 @@ impl Component {
 			.transpose()
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 
-		// Get the arg.
-		let (arg, _) = request
-			.arg()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
-		let arg = arg.ok_or_else(|| tg::error!(argument, "missing query params"))?;
+		// Parse the selector.
+		let watch = Self::parse_selector(watch)?;
 
 		// Delete the watch.
 		let Some(()) = self
-			.try_delete_watch(session, arg)
+			.try_delete_watch(session, &watch)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to delete the watch"))?
 		else {

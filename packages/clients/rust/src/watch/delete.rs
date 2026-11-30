@@ -1,24 +1,14 @@
-use {
-	crate::prelude::*,
-	std::path::PathBuf,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_uri::Uri,
-};
-
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-pub struct Arg {
-	pub path: PathBuf,
-}
+use {crate::prelude::*, tangram_http::response::Ext as _, tangram_uri::Uri};
 
 impl tg::Session {
-	pub async fn try_delete_watch(&self, arg: tg::watch::delete::Arg) -> tg::Result<Option<()>> {
+	pub async fn try_delete_watch(&self, watch: &tg::watch::Selector) -> tg::Result<Option<()>> {
 		let method = http::Method::DELETE;
-		let uri = Uri::builder().path("/watches").build().unwrap();
+		let path = format!("/watches/{}", watch.encode_uri_segment());
+		let uri = Uri::builder().path(&path).build().unwrap();
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.arg(&arg, tangram_http::body::Empty::new())
-			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?
+			.body(tangram_http::body::Empty::new())
 			.unwrap();
 		let response = self
 			.send_with_retry(request)
@@ -36,6 +26,7 @@ impl tg::Session {
 			let error = tg::error!(!error, status = %status, "the request failed");
 			return Err(error);
 		}
+
 		Ok(Some(()))
 	}
 }

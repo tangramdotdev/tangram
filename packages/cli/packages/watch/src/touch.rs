@@ -8,17 +8,17 @@ use {
 #[derive(Clone, Debug, clap::Args)]
 #[group(skip)]
 pub struct Args {
-	/// The paths to touch.
-	#[arg(index = 2)]
-	paths: Vec<PathBuf>,
-
 	/// The file system event kind.
 	#[arg(default_value = "any", long, value_enum)]
 	kind: Kind,
 
-	/// The watch path.
+	/// The paths to touch.
+	#[arg(index = 2)]
+	paths: Vec<PathBuf>,
+
+	/// The watch's ID or path.
 	#[arg(index = 1)]
-	path: PathBuf,
+	watch: tg::watch::Selector,
 }
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
@@ -30,9 +30,7 @@ enum Kind {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
-	let path = tangram_util::fs::canonicalize_parent(&args.path)
-		.await
-		.map_err(|error| tg::error!(!error, "failed to canonicalize the path"))?;
+	let watch = crate::resolve_selector(args.watch).await?;
 	let paths = args
 		.paths
 		.into_iter()
@@ -46,10 +44,11 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		Kind::Remove => tg::watch::touch::Kind::Remove,
 		Kind::Rename => tg::watch::touch::Kind::Rename,
 	};
-	let arg = tg::watch::touch::Arg { kind, path, paths };
+	let arg = tg::watch::touch::Arg { kind, paths };
 	client
-		.touch_watch(arg)
+		.touch_watch(&watch, arg)
 		.await
-		.map_err(|error| tg::error!(!error, "failed to touch the watch"))?;
+		.map_err(|error| tg::error!(!error, %watch, "failed to touch the watch"))?;
+
 	Ok(())
 }

@@ -1,19 +1,16 @@
 use {
-	dashmap::DashMap,
 	futures::{FutureExt as _, future::BoxFuture},
-	std::sync::{
-		Arc,
-		atomic::{AtomicU64, Ordering},
-	},
+	std::{path::PathBuf, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_http::body::Boxed as BoxBody,
 	tangram_server_core::{
 		Session,
-		watch::{Id, Key, Message, Watch},
+		watch::{Message, Watches},
 	},
 };
 
 pub mod delete;
+pub mod get;
 pub mod list;
 pub mod touch;
 
@@ -22,24 +19,16 @@ pub mod touch;
 pub struct Component(Arc<State>);
 
 pub struct State {
-	pub next_id: AtomicU64,
-	pub watches: DashMap<Key, Watch, fnv::FnvBuildHasher>,
+	pub watches: Watches,
 }
 
 impl Component {
 	#[must_use]
 	pub fn new() -> Self {
-		// Create the watches.
-		let next_id = AtomicU64::new(0);
-		let watches = DashMap::default();
-		let state = State { next_id, watches };
+		let watches = Watches::new();
+		let state = State { watches };
 
 		Self(Arc::new(state))
-	}
-
-	#[must_use]
-	pub fn create_watch_id(&self) -> Id {
-		Id::new(self.next_id.fetch_add(1, Ordering::Relaxed))
 	}
 
 	pub(crate) async fn request(
@@ -52,14 +41,39 @@ impl Component {
 		let path_components = path.split('/').skip(1).collect::<Vec<_>>();
 		match (method, path_components.as_slice()) {
 			(http::Method::GET, ["watches"]) => self.list_watches_request(session, request).await,
-			(http::Method::DELETE, ["watches"]) => {
-				self.try_delete_watch_request(session, request).await
+			(http::Method::GET, ["watches", watch]) => {
+				self.try_get_watch_request(session, request, watch).await
 			},
-			(http::Method::POST, ["watches", "touch"]) => {
-				self.touch_watch_request(session, request).await
+			(http::Method::DELETE, ["watches", watch]) => {
+				self.try_delete_watch_request(session, request, watch).await
+			},
+			(http::Method::POST, ["watches", watch, "touch"]) => {
+				self.touch_watch_request(session, request, watch).await
 			},
 			(_, _) => Ok(tangram_server_core::http::not_found()),
 		}
+	}
+
+	pub(crate) fn parse_selector(segment: &str) -> tg::Result<tg::watch::Selector> {
+		let decoded = percent_encoding::percent_decode_str(segment)
+			.decode_utf8()
+			.map_err(|error| tg::error!(argument, !error, "failed to decode the watch selector"))?;
+		let selector = decoded
+			.parse()
+			.map_err(|error| tg::error!(argument, !error, "failed to parse the watch selector"))?;
+
+		Ok(selector)
+	}
+
+	pub(crate) async fn canonicalize_watch_path(path: &std::path::Path) -> tg::Result<PathBuf> {
+		if !path.is_absolute() {
+			return Err(tg::error!(argument, path = ?path, "the path must be absolute"));
+		}
+		let path = tangram_util::fs::canonicalize_parent(path).await.map_err(
+			|error| tg::error!(!error, path = %path.display(), "failed to canonicalize the path's parent"),
+		)?;
+
+		Ok(path)
 	}
 }
 
@@ -80,7 +94,6 @@ impl std::ops::Deref for Component {
 impl tangram_server_core::component::Lifecycle for Component {
 	fn stop<'a>(&'a self, _server: &'a tangram_server_core::Server) -> BoxFuture<'a, ()> {
 		async move {
-			// Remove the watches.
 			self.watches.clear();
 		}
 		.boxed()
@@ -92,11 +105,7 @@ impl tangram_server_core::component::Lifecycle for Component {
 }
 
 impl tangram_server_core::watch::Component for Component {
-	fn create_watch_id(&self) -> Id {
-		self.create_watch_id()
-	}
-
-	fn watches(&self) -> &DashMap<Key, Watch, fnv::FnvBuildHasher> {
+	fn watches(&self) -> &Watches {
 		&self.watches
 	}
 
@@ -108,20 +117,29 @@ impl tangram_server_core::watch::Component for Component {
 		self.list_watches(session, arg).boxed()
 	}
 
+	fn try_get_watch<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		watch: &'a tg::watch::Selector,
+	) -> BoxFuture<'a, tg::Result<Option<tg::watch::get::Output>>> {
+		self.try_get_watch(session, watch).boxed()
+	}
+
 	fn try_delete_watch<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		arg: tg::watch::delete::Arg,
+		watch: &'a tg::watch::Selector,
 	) -> BoxFuture<'a, tg::Result<Option<()>>> {
-		self.try_delete_watch(session, arg).boxed()
+		self.try_delete_watch(session, watch).boxed()
 	}
 
 	fn touch_watch<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
+		watch: &'a tg::watch::Selector,
 		arg: tg::watch::touch::Arg,
 	) -> BoxFuture<'a, tg::Result<()>> {
-		self.touch_watch(session, arg).boxed()
+		self.touch_watch(session, watch, arg).boxed()
 	}
 
 	fn request<'a>(

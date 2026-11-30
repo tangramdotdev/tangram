@@ -9,7 +9,7 @@ use {
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(tag = "version")]
 enum Cursor {
-	V0 { after: PathBuf },
+	V0 { id: tg::watch::Id, path: PathBuf },
 }
 
 impl Component {
@@ -28,30 +28,39 @@ impl Component {
 			.map(tangram_server_core::cursor::deserialize::<Cursor>)
 			.transpose()?;
 		let after = cursor.map(|cursor| match cursor {
-			Cursor::V0 { after } => after,
+			Cursor::V0 { id, path } => (path, id),
 		});
+		let path = match &arg.path {
+			Some(path) => Some(Self::canonicalize_watch_path(path).await?),
+			None => None,
+		};
 
-		// Sort the paths for the current principal.
-		let mut paths = self
+		// Collect and sort the watches for the current principal.
+		let mut items = self
 			.watches
-			.iter()
-			.filter_map(|entry| {
-				(entry.key().principal == session.context.principal)
-					.then(|| entry.key().path.clone())
-			})
-			.collect::<Vec<_>>();
-		paths.sort();
-		let mut paths = paths
+			.list(&session.context.principal, path.as_deref());
+		items.sort_by(|left, right| {
+			left.path
+				.cmp(&right.path)
+				.then_with(|| left.id.cmp(&right.id))
+		});
+		let mut items = items
 			.into_iter()
-			.filter(|path| after.as_ref().is_none_or(|after| path > after))
+			.filter(|item| {
+				after.as_ref().is_none_or(|(after_path, after_id)| {
+					(&item.path, &item.id) > (after_path, after_id)
+				})
+			})
 			.take(usize::try_from(limit + 1).unwrap())
 			.collect::<Vec<_>>();
 
 		// Create the continuation cursor.
-		let cursor = if u64::try_from(paths.len()).unwrap() > limit {
-			paths.pop();
+		let cursor = if u64::try_from(items.len()).unwrap() > limit {
+			items.pop();
+			let last = items.last().unwrap();
 			let cursor = Cursor::V0 {
-				after: paths.last().unwrap().clone(),
+				id: last.id.clone(),
+				path: last.path.clone(),
 			};
 			Some(tangram_server_core::cursor::serialize(&cursor)?)
 		} else {
@@ -59,11 +68,10 @@ impl Component {
 		};
 
 		// Create the output.
-		let data = paths
-			.into_iter()
-			.map(|path| tg::watch::list::Item { path })
-			.collect();
-		let output = tg::watch::list::Output { cursor, data };
+		let output = tg::watch::list::Output {
+			cursor,
+			data: items,
+		};
 
 		Ok(output)
 	}

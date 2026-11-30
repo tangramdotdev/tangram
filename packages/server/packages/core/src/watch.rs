@@ -1,17 +1,16 @@
 use {
-	crate::Session, dashmap::DashMap, futures::future::BoxFuture, tangram_client::prelude::*,
+	crate::Session, futures::future::BoxFuture, tangram_client::prelude::*,
 	tangram_http::body::Boxed as BoxBody,
 };
 
 pub use tangram_server_watch_core::{
-	Checkpoint, Expire, Id, Key, LockWriteGuard, Message, NewArg, Snapshot, State, UpdateArg, Watch,
+	Checkpoint, Expire, Key, LockWriteGuard, Message, NewArg, Snapshot, State, UpdateArg, Watch,
+	Watches,
 };
 
 /// The watch component.
 pub trait Component: crate::component::Lifecycle {
-	fn create_watch_id(&self) -> Id;
-
-	fn watches(&self) -> &DashMap<Key, Watch, fnv::FnvBuildHasher>;
+	fn watches(&self) -> &Watches;
 
 	fn list_watches<'a>(
 		&'a self,
@@ -19,15 +18,22 @@ pub trait Component: crate::component::Lifecycle {
 		arg: tg::watch::list::Arg,
 	) -> BoxFuture<'a, tg::Result<tg::watch::list::Output>>;
 
+	fn try_get_watch<'a>(
+		&'a self,
+		session: &'a Session,
+		watch: &'a tg::watch::Selector,
+	) -> BoxFuture<'a, tg::Result<Option<tg::watch::get::Output>>>;
+
 	fn try_delete_watch<'a>(
 		&'a self,
 		session: &'a Session,
-		arg: tg::watch::delete::Arg,
+		watch: &'a tg::watch::Selector,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
 
 	fn touch_watch<'a>(
 		&'a self,
 		session: &'a Session,
+		watch: &'a tg::watch::Selector,
 		arg: tg::watch::touch::Arg,
 	) -> BoxFuture<'a, tg::Result<()>>;
 

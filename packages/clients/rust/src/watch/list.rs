@@ -6,6 +6,8 @@ use {
 	tangram_uri::Uri,
 };
 
+pub type Item = tg::watch::Data;
+
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
@@ -15,6 +17,9 @@ pub struct Arg {
 	#[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub limit: Option<u64>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub path: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -23,11 +28,6 @@ pub struct Output {
 	pub cursor: Option<String>,
 
 	pub data: Vec<Item>,
-}
-
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-pub struct Item {
-	pub path: PathBuf,
 }
 
 impl tg::Session {
@@ -62,6 +62,7 @@ impl tg::Session {
 			.json()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the response"))?;
+
 		Ok(output)
 	}
 }
