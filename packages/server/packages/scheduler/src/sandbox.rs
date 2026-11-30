@@ -347,10 +347,10 @@ impl SchedulerState {
 			return;
 		}
 
-		// Reply to a request to a full queue without enqueueing the sandbox, so that the sender decides whether to ask again. Enqueue a sandbox whose parent has no other child in the queue or on a runner anyway, so that a sandbox that waits for its children always has one that can borrow its capacity, and the sandboxes in the queue that wait for that capacity can run.
+		// Reply to a request to a full queue without enqueueing the sandbox, so that the sender decides whether to ask again. Enqueue a sandbox with a parent anyway, because the parent may not continue until the spawn returns, and the sandboxes in the queue may wait for capacity that the parent or its other children hold.
 		if !recovered
+			&& request.parent.is_none()
 			&& self.queue.len() >= scheduler.config.queue_capacity
-			&& !self.is_only_child(request.parent.as_ref())
 		{
 			scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Full);
 			return;
@@ -379,14 +379,7 @@ impl SchedulerState {
 		}
 		let sandbox = request.sandbox.clone();
 		let result = self.enqueue_sandbox(scheduler, request, recovered);
-
-		// Reply to a request that the scheduler declined, which it does not track.
-		if let Ok(EnqueueSandboxResponseOutput::Unplaceable) = result {
-			scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Unplaceable);
-			return;
-		}
-
-		self.finish_enqueue(scheduler, ids, &sandbox, result.map(|_| ()));
+		self.finish_enqueue(scheduler, ids, &sandbox, result);
 	}
 
 	/// Hold the boot that the start's write reserved, whose record and queue entry the write recorded, or reply that the sandbox is no longer stopped at the boot before it. A write that failed did not apply, because the reservation reads the index after a failed write and reports a write that applied as reserved.
@@ -423,7 +416,7 @@ impl SchedulerState {
 				self.remove_ended_boot(scheduler, &request.sandbox);
 				let sandbox = request.sandbox.clone();
 				let result = self.enqueue_sandbox(scheduler, request, true);
-				self.finish_enqueue(scheduler, ids, &sandbox, result.map(|_| ()));
+				self.finish_enqueue(scheduler, ids, &sandbox, result);
 			},
 			Ok(false) => {
 				for id in ids {
@@ -437,17 +430,6 @@ impl SchedulerState {
 				scheduler.send_enqueue_responses(ids, Err(error));
 			},
 		}
-	}
-
-	/// Whether a sandbox would be the only child of its parent that is in the queue or on a runner.
-	fn is_only_child(&self, parent: Option<&tg::sandbox::Id>) -> bool {
-		let Some(parent) = parent else {
-			return false;
-		};
-		self.parents
-			.0
-			.get(parent)
-			.is_none_or(|parent| parent.queue.len == 0 && parent.children.is_empty())
 	}
 
 	/// Respond to enqueue requests. A request that the scheduling task accepted responds once either its index write is enqueued or a runner accepts the sandbox, whichever is first.
@@ -788,12 +770,7 @@ impl SchedulerState {
 		scheduler: &Scheduler,
 		mut request: EnqueueSandboxRequestArg,
 		recovered: bool,
-	) -> tg::Result<EnqueueSandboxResponseOutput> {
-		// Decline a sandbox whose host this scheduler does not accept, before tracking or persisting it.
-		if !recovered && !accepts_host(scheduler, &request) {
-			return Ok(EnqueueSandboxResponseOutput::Unplaceable);
-		}
-
+	) -> tg::Result<()> {
 		// Resolve the sandbox's resources, so that the runner creates the sandbox with the bounds that the scheduler admits.
 		tangram_server_sandbox_common::resolve_sandbox_resources(
 			&scheduler.config.default_capacity,
@@ -840,7 +817,7 @@ impl SchedulerState {
 			self.add_parent(&id, &parent);
 		}
 
-		Ok(EnqueueSandboxResponseOutput::Enqueued)
+		Ok(())
 	}
 
 	/// Ask a runner to destroy a sandbox whose boot it holds. Wait while this scheduler has not finished handling the runner's restart, because a runner that restarted is sent nothing until then.

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process whose children fill the scheduler's queue succeeds when a child that borrows its capacity builds a child of its own, because a sandbox's only child is enqueued even when the queue is full.
+# A process whose children fill the scheduler's queue succeeds when a child that borrows its capacity builds a child of its own, because the scheduler enqueues the children of a process when its queue is full.
 
 if $nu.os-info.name != 'linux' { skip_test 'this test requires linux sandboxes' }
 

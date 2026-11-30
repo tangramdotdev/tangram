@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process that spawns more children at once than the scheduler's queue holds succeeds, because a spawn waits for room in the queue.
+# A process that spawns more children at once than the scheduler's queue holds succeeds, because the scheduler enqueues the children of a process when its queue is full.
 
 if $nu.os-info.name != 'linux' { skip_test 'this test requires linux sandboxes' }
 
