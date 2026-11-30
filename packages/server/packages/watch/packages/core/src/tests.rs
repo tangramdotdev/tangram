@@ -46,7 +46,7 @@ fn overflow_while_queue_is_full_does_not_block() {
 }
 
 fn message() -> Message {
-	Message {
+	Message::Event {
 		event: Event::new(EventKind::Any, Vec::new()),
 		sender: None,
 	}

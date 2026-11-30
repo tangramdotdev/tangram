@@ -5,7 +5,7 @@ use {
 
 pub use tangram_server_watch_core::{
 	Checkpoint, Event, EventKind, Expire, Key, LockWriteGuard, Message, NewArg, Snapshot, State,
-	UpdateArg, Watch, Watches,
+	UpdateArg, Watch, Watches, directory_matches_disk, metadata_matches_disk,
 };
 
 /// The watch component.

@@ -47,7 +47,7 @@ impl Component {
 		for watch in watches {
 			let sender = watch.state.lock().unwrap().sender.clone();
 			let (notification_sender, notification_receiver) = tokio::sync::oneshot::channel();
-			let message = super::Message {
+			let message = super::Message::Event {
 				event: super::Event::new(kind, arg.paths.clone()),
 				sender: Some(notification_sender),
 			};

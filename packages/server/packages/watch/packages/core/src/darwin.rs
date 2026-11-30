@@ -1,10 +1,14 @@
 use {
 	crate::{Event, EventKind, Message, State},
 	std::{
-		collections::BTreeSet,
+		collections::{BTreeMap, BTreeSet},
 		ffi::{CStr, CString, OsStr, c_char, c_void},
+		os::unix::fs::MetadataExt as _,
 		path::{Path, PathBuf},
-		sync::{Arc, atomic::AtomicBool},
+		sync::{
+			Arc, Mutex,
+			atomic::{AtomicBool, AtomicU64, Ordering},
+		},
 	},
 	tangram_client::prelude::*,
 	tangram_ignore::Ignorer,
@@ -109,8 +113,12 @@ unsafe extern "C" {
 }
 
 pub struct Watcher {
+	barrier: Arc<Barrier>,
 	queue: DispatchQueue,
 	roots: BTreeSet<PathBuf>,
+	same_volume: bool,
+	sentinel_dir: PathBuf,
+	sentinel_prefix: String,
 	stream: FSEventStreamRef,
 }
 
@@ -119,54 +127,108 @@ unsafe impl Send for Watcher {}
 unsafe impl Sync for Watcher {}
 
 pub struct WatcherArg {
+	pub id: tg::watch::Id,
 	pub ignore: bool,
 	pub lockfile_path: Option<PathBuf>,
 	pub overflowed: Arc<AtomicBool>,
 	pub root: PathBuf,
 	pub roots: BTreeSet<PathBuf>,
 	pub sender: tokio::sync::mpsc::Sender<Message>,
+	pub sentinel_dir: PathBuf,
+}
+
+#[derive(Clone)]
+pub struct BarrierHandle {
+	barrier: Arc<Barrier>,
+	same_volume: bool,
+	sentinel_dir: PathBuf,
+	sentinel_prefix: String,
+}
+
+#[derive(Default)]
+struct Barrier {
+	next: AtomicU64,
+	waiters: Mutex<BarrierWaiters>,
+}
+
+#[derive(Default)]
+struct BarrierWaiters {
+	closed: bool,
+	pending: BTreeMap<u64, tokio::sync::oneshot::Sender<()>>,
 }
 
 struct CallbackState {
-	ignorer: std::sync::Mutex<Option<Ignorer>>,
+	barrier: Arc<Barrier>,
+	ignorer: Mutex<Option<Ignorer>>,
 	lockfile_path: Option<PathBuf>,
 	overflowed: Arc<AtomicBool>,
 	root: PathBuf,
 	sender: tokio::sync::mpsc::Sender<Message>,
+	sentinel_dir: PathBuf,
+	sentinel_prefix: String,
 	store_path: PathBuf,
 }
 
 impl Watcher {
 	pub fn new(arg: WatcherArg) -> tg::Result<Self> {
 		let WatcherArg {
+			id,
 			ignore,
 			lockfile_path,
 			overflowed,
 			root,
 			roots,
 			sender,
+			sentinel_dir,
 		} = arg;
 
 		if roots.is_empty() {
 			return Err(tg::error!("cannot watch an empty path set"));
 		}
 
+		// Ensure the sentinel directory exists and is canonicalized to match FSEvents callback paths.
+		std::fs::create_dir_all(&sentinel_dir).map_err(|error| {
+			tg::error!(!error, path = %sentinel_dir.display(), "failed to create the sentinel directory")
+		})?;
+		let sentinel_dir = std::fs::canonicalize(&sentinel_dir).map_err(|error| {
+			tg::error!(!error, path = %sentinel_dir.display(), "failed to canonicalize the sentinel directory")
+		})?;
+		let sentinel_dev = std::fs::symlink_metadata(&sentinel_dir)
+			.map_err(|error| {
+				tg::error!(!error, path = %sentinel_dir.display(), "failed to stat the sentinel directory")
+			})?
+			.dev();
+		let same_volume = roots.iter().all(|path| {
+			std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.dev() == sentinel_dev)
+		});
+
 		let ignorer = ignore
 			.then(tangram_server_checkin_common::create_ignorer)
 			.transpose()?;
 		let store_path = root.join(".tangram/store");
+		let barrier = Arc::new(Barrier::default());
+		let sentinel_prefix = format!("{id}-");
 		let callback_state = Arc::new(CallbackState {
-			ignorer: std::sync::Mutex::new(ignorer),
+			barrier: barrier.clone(),
+			ignorer: Mutex::new(ignorer),
 			lockfile_path,
 			overflowed,
 			root,
 			sender,
+			sentinel_dir: sentinel_dir.clone(),
+			sentinel_prefix: sentinel_prefix.clone(),
 			store_path,
 		});
 
+		// Collect the watched paths, adding the sentinel directory when on the same volume.
+		let mut watch_paths = roots.iter().cloned().collect::<Vec<_>>();
+		if same_volume && !roots.contains(&sentinel_dir) {
+			watch_paths.push(sentinel_dir.clone());
+		}
+
 		// Build the CoreFoundation array of paths to watch.
-		let mut cf_strings = Vec::with_capacity(roots.len());
-		for path in &roots {
+		let mut cf_strings = Vec::with_capacity(watch_paths.len());
+		for path in &watch_paths {
 			let c_str = CString::new(path.as_os_str().as_encoded_bytes()).map_err(
 				|error| tg::error!(!error, path = %path.display(), "the path contains an interior nul byte"),
 			)?;
@@ -254,10 +316,24 @@ impl Watcher {
 		}
 
 		Ok(Self {
+			barrier,
 			queue,
 			roots,
+			same_volume,
+			sentinel_dir,
+			sentinel_prefix,
 			stream,
 		})
+	}
+
+	#[must_use]
+	pub fn barrier_handle(&self) -> BarrierHandle {
+		BarrierHandle {
+			barrier: self.barrier.clone(),
+			same_volume: self.same_volume,
+			sentinel_dir: self.sentinel_dir.clone(),
+			sentinel_prefix: self.sentinel_prefix.clone(),
+		}
 	}
 
 	#[must_use]
@@ -266,8 +342,49 @@ impl Watcher {
 	}
 }
 
+impl BarrierHandle {
+	#[must_use]
+	pub fn same_volume(&self) -> bool {
+		self.same_volume
+	}
+
+	pub async fn wait(&self) -> tg::Result<()> {
+		let seq = self.barrier.next.fetch_add(1, Ordering::Relaxed);
+		let receiver = {
+			let mut waiters = self.barrier.waiters.lock().unwrap();
+			if waiters.closed {
+				return Ok(());
+			}
+			let (sender, receiver) = tokio::sync::oneshot::channel();
+			waiters.pending.insert(seq, sender);
+			receiver
+		};
+
+		let sentinel_path = self
+			.sentinel_dir
+			.join(format!("{}{seq}", self.sentinel_prefix));
+		let write_result = tokio::fs::write(&sentinel_path, b"").await;
+		if let Err(error) = write_result {
+			self.barrier.waiters.lock().unwrap().pending.remove(&seq);
+			return Err(
+				tg::error!(!error, path = %sentinel_path.display(), "failed to write the watch sentinel"),
+			);
+		}
+
+		receiver.await.ok();
+		tokio::fs::remove_file(&sentinel_path).await.ok();
+
+		Ok(())
+	}
+}
+
 impl Drop for Watcher {
 	fn drop(&mut self) {
+		{
+			let mut waiters = self.barrier.waiters.lock().unwrap();
+			waiters.closed = true;
+			waiters.pending.clear();
+		}
 		// SAFETY: `self.stream` and `self.queue` are valid and owned by `self`. Stopping and invalidating ensures no callbacks execute after `FSEventStreamInvalidate` returns.
 		unsafe {
 			FSEventStreamStop(self.stream);
@@ -316,10 +433,24 @@ extern "C" fn callback(
 fn handle_event(state: &CallbackState, path: PathBuf, flags: u32) {
 	tracing::trace!(path = %path.display(), flags = format_args!("{flags:#x}"), "fsevent");
 
-	// Handle dropped events or root/mount changes by requesting a rescan.
+	// Handle dropped events or root/mount changes by requesting a rescan and waking any waiting barriers.
 	if flags & RESCAN_MASK != 0 {
 		let event = Event::rescan(vec![path]);
 		send_event(state, event);
+		wake_all(&state.barrier);
+		return;
+	}
+
+	// Recognize sentinel directory events to satisfy waiting barriers without invalidating the graph.
+	if path.starts_with(&state.sentinel_dir) {
+		if flags & (FLAG_ITEM_CREATED | FLAG_ITEM_MODIFIED) != 0
+			&& let Some(name) = path.file_name().and_then(OsStr::to_str)
+			&& let Some(seq) = name
+				.strip_prefix(&state.sentinel_prefix)
+				.and_then(|rest| rest.parse::<u64>().ok())
+		{
+			wake_up_to(&state.barrier, seq);
+		}
 		return;
 	}
 
@@ -402,8 +533,26 @@ fn handle_event(state: &CallbackState, path: PathBuf, flags: u32) {
 	send_event(state, event);
 }
 
+fn wake_all(barrier: &Barrier) {
+	let waiters = std::mem::take(&mut barrier.waiters.lock().unwrap().pending);
+	for (_, sender) in waiters {
+		sender.send(()).ok();
+	}
+}
+
+fn wake_up_to(barrier: &Barrier, seq: u64) {
+	let satisfied = {
+		let mut waiters = barrier.waiters.lock().unwrap();
+		let remaining = waiters.pending.split_off(&(seq.saturating_add(1)));
+		std::mem::replace(&mut waiters.pending, remaining)
+	};
+	for (_, sender) in satisfied {
+		sender.send(()).ok();
+	}
+}
+
 fn send_event(state: &CallbackState, event: Event) {
-	let message = Message {
+	let message = Message::Event {
 		event,
 		sender: None,
 	};
