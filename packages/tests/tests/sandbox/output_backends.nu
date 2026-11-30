@@ -2,6 +2,9 @@ use ../../util/test.nu *
 
 # Every runner backend checks in the output of a process in a sandbox with a ttl of zero with the files that the process wrote, and a writer that a process leaves with a writable file descriptor to its output cannot change the checked-in artifact.
 if $nu.os-info.name != 'linux' { skip_test 'this test requires linux' }
+if not ([/bin/cat /usr/bin/cat] | any { path exists }) {
+	skip_test 'this test requires the host programs in /bin or /usr/bin'
+}
 for kind in [builtin bubblewrap gvisor-systrap gvisor-kvm] {
 	let backend = match $kind {
 		builtin => { kind: builtin },

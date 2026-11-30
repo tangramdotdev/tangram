@@ -626,18 +626,21 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 			cp -R ${batchDirectory}/. copy
 			chmod -R u+w copy
 
+			# Create a user database with the user that the tests run as, which fusermount3 looks up.
+			{ cat /etc/passwd; echo 'tangram:x:1000:1000::/tmp:/bin/sh'; } > passwd
+
 			# Remove the connection to this server.
 			unset TANGRAM_OUTPUT TANGRAM_TOKEN TANGRAM_URL
 			for name in $(env | grep -o '^TANGRAM_ENV_[^=]*'); do
 				unset "$name"
 			done
 
-			# Mount the repository at the path that the runner was built from, with the writable copy over the directory, and run the tests.
+			# Mount the repository at the path that the runner was built from, with the writable copy over the directory and the user database over the sandbox's, and run the tests as a user other than root, so that the test servers configure their sandboxes as they do for a user.
 			export PATH="${tangram}/bin:$PATH"
 			mkdir -p '${root}'
-			unshare --user --map-current-user --mount --keep-caps \\
-				sh -c 'mount --bind "$1" "$2" && mount --bind "$3" "$4" && shift 4 && exec tangram_tests_runner "$@"' \\
-				sh ${batchRepository} '${root}' "$PWD/copy" '${root}/${path}' \\
+			unshare --user --map-user 1000 --map-group 1000 --mount --keep-caps \\
+				sh -c 'mount --bind "$1" "$2" && mount --bind "$3" "$4" && mount --bind "$5" /etc/passwd && shift 5 && exec tangram_tests_runner "$@"' \\
+				sh ${batchRepository} '${root}' "$PWD/copy" '${root}/${path}' "$PWD/passwd" \\
 				run --jobs 1 --no-progress-details -- ${filters} 2> log || true
 			cat log >&2
 			cp log ${tg.output}
