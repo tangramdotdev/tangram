@@ -76,14 +76,13 @@ export const buildArtifact = async (
 	return artifact;
 };
 
-/** Check in a file or directory, and get its artifact. The checkin does not watch the path, so that it reads the contents that a build just wrote and not a watched copy from an earlier checkin. */
+/** Check in a file or directory, and get its artifact. */
 export const checkin = async (path: string) => {
 	const output = await process_.text([
 		"tg",
 		"checkin",
 		"--root",
 		"--no-lock",
-		"--no-watch",
 		path,
 	]);
 	const artifact = new Artifact(reference(output));
