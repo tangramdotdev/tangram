@@ -143,63 +143,37 @@ struct Prepared {
 }
 
 pub fn run(arg: Arg) -> tg::Result<ExitCode> {
-	// Validate the command before preparing the sandbox.
-	arg.command.validate()?;
-
 	#[cfg(target_os = "linux")]
 	{
-		// Prepare the common sandbox resources.
-		let command = &arg.command;
-		let backend = arg.backend;
-		let mut options = arg.options;
-		let prepared = prepare(&mut options, &backend)?;
-
-		// Fork the backend while retaining ownership of its resources.
-		let child = crate::linux::fork()?;
-		if child == 0 {
-			if let Err(error) = child_main(command, &options, backend, &prepared) {
-				eprintln!("{}", error.trace());
-				std::process::exit(105);
-			}
-			std::process::exit(0);
-		}
-
-		// Wait for the backend and detach the root.
-		let status = crate::linux::wait_for_child(child);
-		if prepared.root.is_some()
-			&& let Some(root) = &prepared.root_path
-		{
-			let root = std::ffi::CString::new(root.as_os_str().as_encoded_bytes())
-				.map_err(|error| tg::error!(!error, "failed to encode the prepared root"))?;
-
-			// SAFETY: The root is a live, terminated path in the preparation mount namespace.
-			if unsafe { libc::umount2(root.as_ptr(), libc::MNT_DETACH) } != 0 {
-				let error = std::io::Error::last_os_error();
-				if !matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOENT)) {
-					return Err(tg::error!(!error, "failed to detach the prepared root"));
-				}
-			}
-		}
-
-		// Clean up the cgroup after the backend exits.
-		drop(prepared.cgroup_handle);
-		let cleanup = prepared
-			.cgroup
-			.map(crate::cgroup::Cgroup::cleanup)
-			.transpose();
-		let status = status?;
-		cleanup?;
-
-		Ok(ExitCode::from(status))
+		run_inner(arg, None)
 	}
 
 	#[cfg(target_os = "macos")]
 	{
+		// Validate the command before preparing the sandbox.
+		arg.command.validate()?;
+
 		let Backend::Seatbelt(backend) = arg.backend;
 		let output = crate::seatbelt::run::run(&arg.command, &backend)?;
 
 		Ok(ExitCode::from(output))
 	}
+}
+
+/// Run the sandbox, continuing into the sandbox init in the sandbox's process instead of executing the init command, which requires the builtin backend and init.
+#[cfg(target_os = "linux")]
+pub fn run_in_process(arg: Arg, init: &crate::init::Arg) -> tg::Result<ExitCode> {
+	let crate::init::Arg::Builtin(init) = init else {
+		return Err(tg::error!(
+			"running the sandbox init in process requires the builtin init"
+		));
+	};
+	if !matches!(arg.backend, Backend::Builtin(_)) {
+		return Err(tg::error!(
+			"running the sandbox init in process requires the builtin backend"
+		));
+	}
+	run_inner(arg, Some(init))
 }
 
 pub fn configure_command(command: &mut tokio::process::Command, arg: &Arg) -> tg::Result<Config> {
@@ -318,6 +292,56 @@ impl Config {
 			})?;
 		Ok(())
 	}
+}
+
+#[cfg(target_os = "linux")]
+fn run_inner(arg: Arg, init: Option<&crate::builtin::init::Arg>) -> tg::Result<ExitCode> {
+	// Validate the command before preparing the sandbox.
+	arg.command.validate()?;
+
+	// Prepare the common sandbox resources.
+	let command = &arg.command;
+	let backend = arg.backend;
+	let mut options = arg.options;
+	let prepared = prepare(&mut options, &backend)?;
+
+	// Fork the backend while retaining ownership of its resources.
+	let child = crate::linux::fork()?;
+	if child == 0 {
+		if let Err(error) = child_main(command, &options, backend, init, &prepared) {
+			eprintln!("{}", error.trace());
+			std::process::exit(105);
+		}
+		std::process::exit(0);
+	}
+
+	// Wait for the backend and detach the root.
+	let status = crate::linux::wait_for_child(child);
+	if prepared.root.is_some()
+		&& let Some(root) = &prepared.root_path
+	{
+		let root = std::ffi::CString::new(root.as_os_str().as_encoded_bytes())
+			.map_err(|error| tg::error!(!error, "failed to encode the prepared root"))?;
+
+		// SAFETY: The root is a live, terminated path in the preparation mount namespace.
+		if unsafe { libc::umount2(root.as_ptr(), libc::MNT_DETACH) } != 0 {
+			let error = std::io::Error::last_os_error();
+			if !matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOENT)) {
+				return Err(tg::error!(!error, "failed to detach the prepared root"));
+			}
+		}
+	}
+
+	// Clean up the cgroup after the backend exits.
+	drop(prepared.cgroup_handle);
+	let cleanup = prepared
+		.cgroup
+		.map(crate::cgroup::Cgroup::cleanup)
+		.transpose();
+	let status = status?;
+	cleanup?;
+
+	Ok(ExitCode::from(status))
 }
 
 #[cfg(target_os = "linux")]
@@ -547,6 +571,7 @@ fn child_main(
 	command: &Command,
 	arg: &Options,
 	backend: Backend,
+	init: Option<&crate::builtin::init::Arg>,
 	prepared: &Prepared,
 ) -> tg::Result<()> {
 	// Resolve the prepared resources.
@@ -634,7 +659,7 @@ fn child_main(
 			if let Some(root) = root {
 				arg.root = Some(root.to_owned());
 			}
-			let status = crate::builtin::run::run(command, &arg)?;
+			let status = crate::builtin::run::run(command, &arg, init)?;
 			std::process::exit(i32::from(status));
 		},
 		Backend::Bubblewrap(mut arg) => {

@@ -391,6 +391,11 @@ pub(crate) async fn spawn(
 	// Create the launcher and inherit the control descriptors.
 	let mut command = tokio::process::Command::new(&arg.tangram_path);
 	let config = crate::run::configure_command(&mut command, &launch)?;
+
+	// Continue into the builtin sandbox init in the launcher's process instead of executing it.
+	if matches!(arg.backend, crate::Backend::Builtin) {
+		command.arg("--in-process");
+	}
 	for fd in [
 		launch.options.filesystem_fd,
 		launch.options.fuse_fd,

@@ -6,6 +6,11 @@ pub struct Args {
 	#[arg(long, default_value = "builtin", value_parser = crate::parse_backend)]
 	pub backend: tangram_sandbox::Kind,
 
+	/// Run the sandbox server in a forked process instead of executing it.
+	#[cfg(target_os = "linux")]
+	#[arg(long)]
+	pub in_process: bool,
+
 	#[command(flatten)]
 	pub options: Options,
 }
@@ -45,12 +50,17 @@ pub struct Options {
 }
 
 pub fn run(args: Args) -> tg::Result<std::process::ExitCode> {
+	#[cfg(target_os = "linux")]
+	if args.in_process {
+		let arg = args.arg()?;
+		return tangram_sandbox::init::run_in_process(&arg);
+	}
 	let arg = args.arg()?;
 	tangram_sandbox::init::run(&arg)
 }
 
 impl Args {
-	fn arg(self) -> tg::Result<tangram_sandbox::init::Arg> {
+	pub(crate) fn arg(self) -> tg::Result<tangram_sandbox::init::Arg> {
 		let arg = match self.backend {
 			#[cfg(target_os = "linux")]
 			tangram_sandbox::Kind::Builtin

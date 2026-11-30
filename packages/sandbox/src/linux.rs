@@ -36,6 +36,20 @@ pub(crate) fn fork() -> tg::Result<libc::pid_t> {
 	Ok(pid)
 }
 
+/// Validate that the process has one thread, so that a forked child that does not execute a new program cannot inherit a lock that another thread held.
+pub(crate) fn validate_single_threaded() -> tg::Result<()> {
+	let threads = std::fs::read_dir("/proc/self/task")
+		.map_err(|error| tg::error!(!error, "failed to read the threads of the process"))?
+		.count();
+	if threads != 1 {
+		return Err(tg::error!(
+			%threads,
+			"the process must have one thread to fork without executing"
+		));
+	}
+	Ok(())
+}
+
 pub(crate) fn validate_descriptor(fd: RawFd) -> tg::Result<()> {
 	// Check the descriptor without taking ownership of it.
 	// SAFETY: fcntl accepts a numeric descriptor and does not retain any pointers.

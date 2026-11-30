@@ -12,6 +12,11 @@ pub struct Args {
 	#[arg(long, conflicts_with = "launch")]
 	pub config_fd: Option<i32>,
 
+	/// Continue into the sandbox init command in this process instead of executing it, and run the sandbox server in a forked process.
+	#[cfg(target_os = "linux")]
+	#[arg(long)]
+	pub in_process: bool,
+
 	#[command(flatten)]
 	pub options: Options,
 }
@@ -276,6 +281,13 @@ pub fn run(args: Args) -> tg::Result<std::process::ExitCode> {
 	} else {
 		args.options.arg()?
 	};
+
+	// Continue into the sandbox init in this process.
+	#[cfg(target_os = "linux")]
+	if args.in_process {
+		let init = init_arg(&arg.command)?;
+		return tangram_sandbox::run::run_in_process(arg, &init);
+	}
 
 	tangram_sandbox::run::run(arg)
 }
@@ -865,6 +877,35 @@ impl Options {
 		}
 		config
 	}
+}
+
+/// Parse the sandbox init arg from a `tangram sandbox init` command.
+#[cfg(target_os = "linux")]
+fn init_arg(command: &tangram_sandbox::run::Command) -> tg::Result<tangram_sandbox::init::Arg> {
+	#[derive(clap::Parser)]
+	struct Parser {
+		#[command(flatten)]
+		args: crate::init::Args,
+	}
+
+	// Parse the init command's arguments.
+	let arguments = match command.args.get(1..) {
+		Some([sandbox, init, arguments @ ..]) if sandbox == "sandbox" && init == "init" => {
+			arguments
+		},
+		_ => {
+			return Err(tg::error!(
+				"running in process requires a sandbox init command"
+			));
+		},
+	};
+	let arguments = std::iter::once("init").chain(arguments.iter().map(String::as_str));
+	let args = <Parser as clap::Parser>::try_parse_from(arguments)
+		.map_err(|error| tg::error!(!error, "failed to parse the sandbox init command"))?
+		.args;
+	let arg = args.arg()?;
+
+	Ok(arg)
 }
 
 fn read_config(contents: &[u8]) -> tg::Result<tangram_sandbox::run::Arg> {
