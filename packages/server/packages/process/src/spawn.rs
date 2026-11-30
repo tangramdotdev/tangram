@@ -4,7 +4,10 @@ use {
 	num::ToPrimitive as _,
 	std::{collections::BTreeMap, pin::pin},
 	tangram_client::prelude::*,
-	tangram_futures::{stream::Ext as _, task::Task},
+	tangram_futures::{
+		stream::Ext as _,
+		task::{Stopper, Task},
+	},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
 	tangram_server_core::Session,
 	tracing::Instrument as _,
@@ -578,6 +581,7 @@ impl Component {
 		open: Option<crate::attach::service::Open>,
 		cache_location: Option<&tg::Location>,
 		events: tokio::sync::mpsc::UnboundedSender<Event>,
+		enqueue_stopper: Option<Stopper>,
 	) -> tg::Result<Option<(tg::process::spawn::Output, Option<tg::sandbox::Id>)>> {
 		let command = Self::spawn_process_resolve_command(session, &mut arg)?;
 
@@ -625,6 +629,7 @@ impl Component {
 					output,
 					cache_location,
 					&events,
+					enqueue_stopper,
 				)
 				.boxed()
 				.await?;
@@ -635,7 +640,14 @@ impl Component {
 		} else {
 			// Spawn the process in a sandbox.
 			let output = self
-				.spawn_process_local_in_new_or_existing_sandbox(session, &arg, output, None, None)
+				.spawn_process_local_in_new_or_existing_sandbox(
+					session,
+					&arg,
+					output,
+					None,
+					None,
+					enqueue_stopper,
+				)
 				.boxed()
 				.await?
 				.map(|output| Self::spawn_process_local_output(output, None))

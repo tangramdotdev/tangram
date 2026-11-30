@@ -594,6 +594,10 @@ pub enum EnqueueSandboxResponseOutput {
 	#[tangram_serialize(id = 0)]
 	Enqueued,
 
+	/// The scheduler's queue is full, so it did nothing, and the sender may ask again.
+	#[tangram_serialize(id = 3)]
+	Full,
+
 	/// The scheduler did not start the sandbox's next boot, because the sandbox is no longer stopped at the boot before it.
 	#[tangram_serialize(id = 2)]
 	Superseded,

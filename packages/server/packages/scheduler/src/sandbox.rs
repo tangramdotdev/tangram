@@ -340,10 +340,19 @@ impl SchedulerState {
 				},
 			}
 		}
-		if !recovered && self.queue.len() >= scheduler.config.queue_capacity {
-			let error = tg::error!(sandbox = %request.sandbox, "the scheduler queue is full");
-			let sandbox = request.sandbox;
-			self.finish_enqueue(scheduler, ids, &sandbox, Err(error));
+
+		// Decline a sandbox whose host this scheduler does not accept before replying that the queue is full, so that the sender asks another scheduler instead of waiting for room in this one.
+		if !recovered && !accepts_host(scheduler, &request) {
+			scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Unplaceable);
+			return;
+		}
+
+		// Reply to a request to a full queue without enqueueing the sandbox, so that the sender decides whether to ask again. Enqueue a sandbox with a parent anyway, because the parent may not continue until the spawn returns, and the sandboxes in the queue may wait for capacity that the parent or its other children hold.
+		if !recovered
+			&& request.parent.is_none()
+			&& self.queue.len() >= scheduler.config.queue_capacity
+		{
+			scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Full);
 			return;
 		}
 
@@ -370,19 +379,7 @@ impl SchedulerState {
 		}
 		let sandbox = request.sandbox.clone();
 		let result = self.enqueue_sandbox(scheduler, request, recovered);
-
-		// Reply to a request that the scheduler declined, which it does not track.
-		if let Ok(EnqueueSandboxResponseOutput::Unplaceable) = result {
-			for id in ids {
-				let output =
-					ResponseOutput::EnqueueSandbox(EnqueueSandboxResponseOutput::Unplaceable);
-				let response = super::request::Response::new(id, Ok(output));
-				scheduler.send_response(response);
-			}
-			return;
-		}
-
-		self.finish_enqueue(scheduler, ids, &sandbox, result.map(|_| ()));
+		self.finish_enqueue(scheduler, ids, &sandbox, result);
 	}
 
 	/// Hold the boot that the start's write reserved, whose record and queue entry the write recorded, or reply that the sandbox is no longer stopped at the boot before it. A write that failed did not apply, because the reservation reads the index after a failed write and reports a write that applied as reserved.
@@ -419,15 +416,10 @@ impl SchedulerState {
 				self.remove_ended_boot(scheduler, &request.sandbox);
 				let sandbox = request.sandbox.clone();
 				let result = self.enqueue_sandbox(scheduler, request, true);
-				self.finish_enqueue(scheduler, ids, &sandbox, result.map(|_| ()));
+				self.finish_enqueue(scheduler, ids, &sandbox, result);
 			},
 			Ok(false) => {
-				for id in ids {
-					let output =
-						ResponseOutput::EnqueueSandbox(EnqueueSandboxResponseOutput::Superseded);
-					let response = super::request::Response::new(id, Ok(output));
-					scheduler.send_response(response);
-				}
+				scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Superseded);
 			},
 			Err(error) => {
 				scheduler.send_enqueue_responses(ids, Err(error));
@@ -773,15 +765,7 @@ impl SchedulerState {
 		scheduler: &Scheduler,
 		mut request: EnqueueSandboxRequestArg,
 		recovered: bool,
-	) -> tg::Result<EnqueueSandboxResponseOutput> {
-		// Decline a sandbox whose host this scheduler does not accept, before tracking or persisting it.
-		if !recovered
-			&& let Some(host) = &request.arg.host
-			&& !scheduler.config.hosts.contains(host)
-		{
-			return Ok(EnqueueSandboxResponseOutput::Unplaceable);
-		}
-
+	) -> tg::Result<()> {
 		// Resolve the sandbox's resources, so that the runner creates the sandbox with the bounds that the scheduler admits.
 		tangram_server_sandbox_common::resolve_sandbox_resources(
 			&scheduler.config.default_capacity,
@@ -828,7 +812,7 @@ impl SchedulerState {
 			self.add_parent(&id, &parent);
 		}
 
-		Ok(EnqueueSandboxResponseOutput::Enqueued)
+		Ok(())
 	}
 
 	/// Ask a runner to destroy a sandbox whose boot it holds. Wait while this scheduler has not finished handling the runner's restart, because a runner that restarted is sent nothing until then.
@@ -1170,6 +1154,19 @@ impl Scheduler {
 		}
 	}
 
+	/// Reply to enqueue requests that the scheduler did not enqueue.
+	pub(super) fn send_enqueue_outputs(
+		&self,
+		ids: Vec<String>,
+		output: EnqueueSandboxResponseOutput,
+	) {
+		for id in ids {
+			let output = ResponseOutput::EnqueueSandbox(output);
+			let response = super::request::Response::new(id, Ok(output));
+			self.send_response(response);
+		}
+	}
+
 	/// Reply to dequeue requests.
 	pub(super) fn send_dequeue_responses(&self, requests: Vec<String>, dequeued: bool) {
 		for request in requests {
@@ -1177,4 +1174,13 @@ impl Scheduler {
 			self.send_dequeue_sandbox_response(request, output);
 		}
 	}
+}
+
+/// Whether a scheduler accepts the host of a sandbox.
+fn accepts_host(scheduler: &Scheduler, request: &EnqueueSandboxRequestArg) -> bool {
+	request
+		.arg
+		.host
+		.as_ref()
+		.is_none_or(|host| scheduler.config.hosts.contains(host))
 }

@@ -4,14 +4,20 @@ use {
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::BoxStream},
 	std::pin::pin,
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
+	tangram_futures::{stream::TryExt as _, task::Stopper},
 	tangram_index::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{
+		Session,
+		scheduler::{EnqueueOutput, EnqueueWait},
+	},
 	tracing::Instrument as _,
 };
 
 /// The result of spawning a process in a new sandbox.
 enum NewSandboxOutput {
+	/// Waiting for room in a full scheduler queue was stopped before a scheduler accepted the sandbox.
+	Cancelled,
+
 	/// No scheduler accepts the sandbox's host.
 	Declined,
 
@@ -23,7 +29,7 @@ enum NewSandboxOutput {
 }
 
 impl Component {
-	/// Spawn the process in a new or existing sandbox, returning `None` if no scheduler accepts the new sandbox's host.
+	/// Spawn the process in a new or existing sandbox, returning `None` if no scheduler accepts the new sandbox's host or if waiting for a full queue is stopped.
 	pub(super) async fn spawn_process_local_in_new_or_existing_sandbox(
 		&self,
 		session: &Session,
@@ -31,6 +37,7 @@ impl Component {
 		mut output: Option<Output>,
 		mut scheduler_sender: Option<tokio::sync::oneshot::Sender<tg::scheduler::Id>>,
 		events: Option<&tokio::sync::mpsc::UnboundedSender<super::Event>>,
+		enqueue_stopper: Option<Stopper>,
 	) -> tg::Result<Option<Output>> {
 		let Some(process) = output.as_mut() else {
 			return Ok(output);
@@ -43,7 +50,7 @@ impl Component {
 			Some(tg::Either::Left(_)) if process.allocation.is_some() => {
 				let lease = tg::process::Lease::new();
 				let NewSandboxOutput::Ready(ready_event) = self
-					.spawn_process_local_in_new_sandbox(session, process, lease, arg.public)
+					.spawn_process_local_in_new_sandbox(session, process, lease, arg.public, None)
 					.await?
 				else {
 					return Err(tg::error!("expected the sandbox to be ready"));
@@ -72,9 +79,18 @@ impl Component {
 					.subscribe_sandbox_connection(session, &sandbox)
 					.await?;
 				let output = self
-					.spawn_process_local_in_new_sandbox(session, process, lease, arg.public)
+					.spawn_process_local_in_new_sandbox(
+						session,
+						process,
+						lease,
+						arg.public,
+						enqueue_stopper,
+					)
 					.await?;
-				if matches!(output, NewSandboxOutput::Declined) {
+				if matches!(
+					output,
+					NewSandboxOutput::Cancelled | NewSandboxOutput::Declined
+				) {
 					return Ok(None);
 				}
 				if let Some(sender) = scheduler_sender.take() {
@@ -501,6 +517,7 @@ impl Component {
 		output: &mut Output,
 		lease: tg::process::Lease,
 		public: bool,
+		enqueue_stopper: Option<Stopper>,
 	) -> tg::Result<NewSandboxOutput> {
 		let super::local::SandboxArg { arg, owner } = output
 			.sandbox_arg
@@ -595,17 +612,19 @@ impl Component {
 			scheduler: output.scheduler.clone(),
 			token: output.sandbox_token.clone(),
 		};
-		let scheduler = session
+		let enqueue_output = session
 			.server
 			.components
 			.scheduler
-			.try_enqueue_sandbox(session, request)
+			.try_enqueue_sandbox(session, request, EnqueueWait::Wait(enqueue_stopper))
 			.await
 			.map_err(|error| {
 				tg::error!(!error, sandbox = %sandbox, process = ?output.id, "failed to enqueue the sandbox")
 			})?;
-		let Some(scheduler) = scheduler else {
-			return Ok(NewSandboxOutput::Declined);
+		let scheduler = match enqueue_output {
+			EnqueueOutput::Cancelled => return Ok(NewSandboxOutput::Cancelled),
+			EnqueueOutput::Declined => return Ok(NewSandboxOutput::Declined),
+			EnqueueOutput::Enqueued(scheduler) => scheduler,
 		};
 		output.scheduler = Some(scheduler);
 

@@ -4,6 +4,7 @@ use {
 	futures::{FutureExt as _, future},
 	std::{pin::pin, task::Poll},
 	tangram_client::prelude::*,
+	tangram_futures::task::Stopper,
 	tangram_server_core::Session,
 };
 
@@ -21,6 +22,7 @@ impl Component {
 		let command = Self::spawn_process_resolve_command(session, &mut arg)?;
 		let cacheable =
 			Self::spawn_process_is_cacheable(&arg) && matches!(arg.cached, None | Some(true));
+		let enqueue_stopper = cacheable.then(Stopper::new);
 		let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
 		let mut local_future = self
 			.try_spawn_process_local(
@@ -31,6 +33,7 @@ impl Component {
 				open,
 				cache_location,
 				sender,
+				enqueue_stopper.clone(),
 			)
 			.boxed();
 		if !cacheable {
@@ -79,7 +82,12 @@ impl Component {
 				};
 				let cached = match result {
 					tg::Either::Left(local) => break 'local local,
-					tg::Either::Right(Ok(Some(cached))) => cached,
+					tg::Either::Right(Ok(Some(cached))) => {
+						if let Some(stopper) = &enqueue_stopper {
+							stopper.stop();
+						}
+						cached
+					},
 					tg::Either::Right(result) => {
 						if let Err(error) = result {
 							tracing::debug!(
@@ -248,6 +256,7 @@ impl Component {
 		Ok(Some((output, None)))
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	pub(super) async fn spawn_process_local_in_sandbox_or_get_cached(
 		&self,
 		session: &Session,
@@ -256,7 +265,9 @@ impl Component {
 		output: Option<Output>,
 		location: Option<&tg::Location>,
 		events: &tokio::sync::mpsc::UnboundedSender<Event>,
+		enqueue_stopper: Option<Stopper>,
 	) -> tg::Result<Option<(tg::process::spawn::Output, Option<tg::sandbox::Id>)>> {
+		let enqueue_stopper = enqueue_stopper.unwrap_or_default();
 		let candidate = output.as_ref().and_then(|output| output.id.clone());
 		let scheduled_sandbox = output.as_ref().and_then(|output| {
 			(output.sandbox_arg.is_some() && output.allocation.is_none())
@@ -284,13 +295,20 @@ impl Component {
 			output,
 			scheduler_sender,
 			Some(events),
+			Some(enqueue_stopper.clone()),
 		);
 		let spawn_future = if create_delay.is_zero() {
 			spawn_future.left_future()
 		} else {
-			tokio::time::sleep(create_delay)
-				.then(|()| spawn_future)
-				.right_future()
+			let stopper = enqueue_stopper.clone();
+			async move {
+				tokio::select! {
+					biased;
+					() = stopper.wait() => Ok(None),
+					() = tokio::time::sleep(create_delay) => spawn_future.await,
+				}
+			}
+			.right_future()
 		};
 		let (cache, output) = match future::select(pin!(spawn_future), pin!(cache_future)).await {
 			future::Either::Left((result, cache_future)) => {
@@ -300,6 +318,9 @@ impl Component {
 			},
 			future::Either::Right((result, mut spawn_future)) => {
 				let cache = result?;
+				if cache.is_some() {
+					enqueue_stopper.stop();
+				}
 				if cache.is_some()
 					&& let Some(sandbox) = &scheduled_sandbox
 				{

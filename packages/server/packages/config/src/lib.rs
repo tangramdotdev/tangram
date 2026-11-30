@@ -1381,6 +1381,7 @@ pub struct Scheduler {
 	/// How long a server that enqueues sandboxes remembers a sandbox owner's ancestors, where zero reads them for every sandbox.
 	pub owner_ancestors_time_to_live: Duration,
 
+	/// The queue length at which the scheduler stops admitting sandboxes without a parent. Child sandboxes are admitted even when the queue is full.
 	pub queue_capacity: usize,
 
 	pub request: SchedulerRequest,
