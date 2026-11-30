@@ -1,5 +1,8 @@
 use {
-	super::{Event, EventKind, Message, State},
+	crate::{
+		event::{Event, EventKind},
+		watch::{Message, State},
+	},
 	std::sync::atomic::{AtomicBool, Ordering},
 	tokio::sync::mpsc::{self, error::TrySendError},
 };

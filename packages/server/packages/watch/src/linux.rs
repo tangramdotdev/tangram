@@ -1,5 +1,8 @@
 use {
-	crate::{Event, EventKind, Inode, Message, State},
+	crate::{
+		event::{Event, EventKind},
+		watch::{Inode, Message, State},
+	},
 	std::{
 		collections::{BTreeMap, HashMap, HashSet},
 		ffi::{CStr, CString, OsStr},

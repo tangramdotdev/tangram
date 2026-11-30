@@ -11319,7 +11319,6 @@ dependencies = [
  "tangram_server_sandbox_core",
  "tangram_server_scheduler_core",
  "tangram_server_vfs_core",
- "tangram_server_watch_core",
  "tangram_uri",
  "tangram_util",
  "tempfile",
@@ -12255,33 +12254,23 @@ dependencies = [
 name = "tangram_server_watch"
 version = "0.0.0"
 dependencies = [
+ "fnv",
  "futures",
  "http",
+ "libc",
  "mime",
  "percent-encoding",
  "serde",
  "serde_json",
  "tangram_client",
- "tangram_http",
- "tangram_server_core",
- "tangram_util",
- "tokio",
-]
-
-[[package]]
-name = "tangram_server_watch_core"
-version = "0.0.0"
-dependencies = [
- "fnv",
- "futures",
- "libc",
- "tangram_client",
  "tangram_futures",
+ "tangram_http",
  "tangram_ignore",
  "tangram_server_checkin_common",
  "tangram_server_checkin_core",
  "tangram_server_clock_core",
  "tangram_server_config",
+ "tangram_server_core",
  "tangram_util",
  "tokio",
  "tracing",

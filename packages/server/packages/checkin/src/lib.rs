@@ -16,13 +16,7 @@ use {
 		Contents, Directory, File, Graph, Node, ObjectOptions, Referrer, Solution, Solutions,
 		Symlink, Variant,
 	},
-	tangram_server_core::{
-		Session, checkin,
-		checkin::TaskOutput,
-		checkpoint,
-		temp::Temp,
-		watch::{self, Watch},
-	},
+	tangram_server_core::{Session, checkin, checkin::TaskOutput, checkpoint, temp::Temp, watch},
 	tracing::Instrument as _,
 };
 
@@ -513,53 +507,29 @@ impl Component {
 		};
 
 		// Attempt to get the graph, lock, and solutions from a watcher.
-		let watch = if arg.options.watch() {
+		let snapshot = if arg.options.watch() {
 			session
 				.server
 				.components
 				.watch
-				.watches()
-				.get_by_key(&watch_key)
+				.try_get_snapshot(&watch_key)
+				.await?
 		} else {
 			None
 		};
-		let (mut graph, lock, mut solutions, watch_observation) = if let Some(watch) = watch {
-			let id = watch.id().clone();
-			let snapshot = watch.get();
-			drop(watch);
-			match snapshot.await {
-				Ok(snapshot) => {
-					// Rebuild the graph when explicit updates invalidate its solved nodes.
-					let (graph, solutions) = if arg.updates.is_empty() {
-						(snapshot.graph, snapshot.solutions)
-					} else {
-						(Graph::default(), Solutions::default())
-					};
-					let lock = snapshot.lock;
-					let watch_observation = WatchObservation::Present {
-						id: snapshot.id,
-						version: snapshot.version,
-					};
-					(graph, lock, solutions, watch_observation)
-				},
-				Err(error) => {
-					let removed = session
-						.server
-						.components
-						.watch
-						.watches()
-						.remove_if_id(&watch_key, &id)
-						.is_some();
-					if !removed {
-						return Err(tg::error!(!error, "the watch changed during indexing"));
-					}
-					let graph = Graph::default();
-					let lock = None;
-					let solutions = Solutions::default();
-					let watch_observation = WatchObservation::Vacant;
-					(graph, lock, solutions, watch_observation)
-				},
-			}
+		let (mut graph, lock, mut solutions, watch_observation) = if let Some(snapshot) = snapshot {
+			// Rebuild the graph when explicit updates invalidate its solved nodes.
+			let (graph, solutions) = if arg.updates.is_empty() {
+				(snapshot.graph, snapshot.solutions)
+			} else {
+				(Graph::default(), Solutions::default())
+			};
+			let lock = snapshot.lock;
+			let watch_observation = WatchObservation::Present {
+				id: snapshot.id,
+				version: snapshot.version,
+			};
+			(graph, lock, solutions, watch_observation)
 		} else {
 			let graph = Graph::default();
 			let lock = None;
@@ -656,10 +626,7 @@ impl Component {
 					.server
 					.components
 					.watch
-					.watches()
-					.get_by_key(&watch_key)
-					.filter(|watch| watch.id() == id)
-					.is_some_and(|watch| watch.can_reuse(&collected, *version));
+					.can_reuse(&watch_key, id, &collected, *version);
 				if !current {
 					return Err(tg::error!("files were modified during checkin"));
 				}
@@ -798,23 +765,26 @@ impl Component {
 			.map(Path::to_owned);
 		let root_unchanged_before_lock = arg.options.lock.is_some()
 			&& !arg.options.destructive
-			&& watch::metadata_matches_disk(&graph, root);
-		let lockfile_parent_unchanged_before_lock = lockfile_parent
-			.as_deref()
-			.is_some_and(|parent| watch::metadata_matches_disk(&graph, parent));
-		let reserve_lock_write = || match &watch_observation {
-			WatchObservation::Present { id, version } => {
-				let watch = session
+			&& session
+				.server
+				.components
+				.watch
+				.metadata_matches_disk(&graph, root);
+		let lockfile_parent_unchanged_before_lock =
+			lockfile_parent.as_deref().is_some_and(|parent| {
+				session
 					.server
 					.components
 					.watch
-					.watches()
-					.get_by_key(&watch_key)
-					.filter(|watch| watch.id() == id)
-					.ok_or_else(|| tg::error!("the watch changed during checkin"))?;
-				let lock_write_guard = watch
-					.try_reserve_lock_write(&graph, *version)
-					.ok_or_else(|| tg::error!("files were modified during checkin"))?;
+					.metadata_matches_disk(&graph, parent)
+			});
+		let reserve_lock_write = || match &watch_observation {
+			WatchObservation::Present { id, version } => {
+				let lock_write_guard = session
+					.server
+					.components
+					.watch
+					.try_reserve_lock_write(&watch_key, id, &graph, *version)?;
 
 				Ok(Some(lock_write_guard))
 			},
@@ -836,7 +806,7 @@ impl Component {
 				.is_some_and(|node| node.variant.is_directory());
 			if root_unchanged_before_lock
 				&& (!root_is_dir
-					|| watch::directory_matches_disk(
+					|| session.server.components.watch.directory_matches_disk(
 						&graph,
 						root,
 						root,
@@ -850,7 +820,7 @@ impl Component {
 			}
 			if let Some(parent) = &lockfile_parent
 				&& lockfile_parent_unchanged_before_lock
-				&& watch::directory_matches_disk(
+				&& session.server.components.watch.directory_matches_disk(
 					&graph,
 					parent,
 					root,
@@ -930,65 +900,38 @@ impl Component {
 			// Create or update the watcher.
 			match watch_observation {
 				WatchObservation::Present { id, version } => {
-					let watch = session
-						.server
-						.components
-						.watch
-						.watches()
-						.get_by_key(&watch_key)
-						.filter(|watch| watch.id() == &id)
-						.ok_or_else(|| tg::error!("the watch changed during checkin"))?;
-
-					// Update the watch.
+					let spawn_index_task =
+						Box::new(|| Self::checkin_index_task(session, index_arg, &arg, root));
 					let update_arg = watch::UpdateArg {
 						graph: graph.clone(),
-						key: &watch_key,
 						lock,
 						lock_write_guard,
 						next,
 						solutions,
+						spawn_index_task,
 						version,
 					};
-					let success = watch.update(update_arg, || {
-						Self::checkin_index_task(session, index_arg, &arg, root)
-					});
-					if !success {
-						return Err(tg::error!("files were modified during checkin"));
-					}
-				},
-				WatchObservation::Vacant => {
-					let checkpoint = Self::checkin_watch_checkpoint(session);
-					let clock = session.server.clock.clone();
-					let config = session.server.config.watch.clone().unwrap_or_default();
-					let id = tg::watch::Id::new();
-					let expire = Self::checkin_watch_expire(session, id.clone());
-					let new_arg = watch::NewArg {
-						checkpoint,
-						clock,
-						config,
-						expire,
-						graph: graph.clone(),
-						id,
-						lock,
-						next,
-						#[cfg(target_os = "macos")]
-						sentinel_dir: session.server.path.join("watch/sentinels"),
-						solutions,
-						spawn_index_task: || {
-							Self::checkin_index_task(session, index_arg, &arg, root)
-						},
-					};
-					let watch = Arc::new(Watch::new(watch_key.clone(), new_arg));
-					if session
+					session
 						.server
 						.components
 						.watch
-						.watches()
-						.try_insert_vacant(watch)
-						.is_err()
-					{
-						return Err(tg::error!("the watch changed during checkin"));
-					}
+						.update(&watch_key, &id, update_arg)?;
+				},
+				WatchObservation::Vacant => {
+					let spawn_index_task =
+						Box::new(|| Self::checkin_index_task(session, index_arg, &arg, root));
+					let create_arg = watch::CreateArg {
+						graph: graph.clone(),
+						lock,
+						next,
+						solutions,
+						spawn_index_task,
+					};
+					session.server.components.watch.create(
+						&session.server,
+						watch_key,
+						create_arg,
+					)?;
 				},
 			}
 		} else {
@@ -1045,45 +988,9 @@ impl Component {
 		}
 
 		// Reset the watch's ttl timer.
-		if let Some(watch) = session
-			.server
-			.components
-			.watch
-			.watches()
-			.get_by_key(watch_key)
-			.filter(|watch| watch.id() == id)
-		{
-			watch.reset_timeout();
-		}
+		session.server.components.watch.reset_timeout(watch_key, id);
 
 		Ok(true)
-	}
-
-	fn checkin_watch_expire(session: &Session, id: tg::watch::Id) -> watch::Expire {
-		let server = session.server.clone();
-		Arc::new(move || {
-			let id = id.clone();
-			let server = server.clone();
-			async move {
-				server.components.watch.watches().remove(&id);
-				crate::checkpoint!(server, "watch.removed").await;
-			}
-			.boxed()
-		})
-	}
-
-	fn checkin_watch_checkpoint(session: &Session) -> Option<watch::Checkpoint> {
-		session.server.checkpoints.as_ref()?;
-		let server = session.server.clone();
-		let checkpoint: watch::Checkpoint = Arc::new(move |path| {
-			let server = server.clone();
-			async move {
-				crate::checkpoint!(server, "watch.event", path = %path.display()).await;
-			}
-			.boxed()
-		});
-
-		Some(checkpoint)
 	}
 
 	pub(crate) async fn checkin_find_root_path(

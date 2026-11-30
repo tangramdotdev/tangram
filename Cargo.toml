@@ -184,7 +184,6 @@ members = [
   "packages/server/packages/vfs",
   "packages/server/packages/vfs/packages/core",
   "packages/server/packages/watch",
-  "packages/server/packages/watch/packages/core",
   "packages/server/packages/write",
   "packages/tests/packages/runner",
   "packages/tests/packages/supervisor",
@@ -545,7 +544,6 @@ tangram_server_verify = { path = "packages/server/packages/verify" }
 tangram_server_vfs = { path = "packages/server/packages/vfs" }
 tangram_server_vfs_core = { path = "packages/server/packages/vfs/packages/core" }
 tangram_server_watch = { path = "packages/server/packages/watch" }
-tangram_server_watch_core = { path = "packages/server/packages/watch/packages/core" }
 tangram_server_write = { path = "packages/server/packages/write" }
 tangram_tests_util = { path = "packages/tests/packages/util" }
 tangram_uri = { path = "packages/uri" }

@@ -99,7 +99,6 @@ tangram_server_runner_core = { workspace = true }
 tangram_server_sandbox_core = { workspace = true }
 tangram_server_scheduler_core = { workspace = true }
 tangram_server_vfs_core = { workspace = true }
-tangram_server_watch_core = { workspace = true }
 tangram_uri = { workspace = true }
 tangram_util = { workspace = true }
 tokio = { workspace = true }

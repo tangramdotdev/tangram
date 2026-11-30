@@ -1,5 +1,5 @@
 use {
-	super::super::linux::Watcher,
+	crate::linux::Watcher,
 	std::{
 		sync::{Arc, atomic::AtomicBool},
 		time::Duration,
@@ -38,7 +38,7 @@ async fn replacing_a_watched_directory_releases_the_moved_inode() {
 			.await
 			.unwrap()
 			.unwrap();
-		let crate::Message::Event { event, .. } = message else {
+		let crate::watch::Message::Event { event, .. } = message else {
 			continue;
 		};
 		assert!(!event.paths.iter().any(|path| path.ends_with("old")));
