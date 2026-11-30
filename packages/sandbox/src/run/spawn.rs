@@ -36,6 +36,7 @@ pub(crate) struct Output {
 	pub filesystem: Option<crate::filesystem::Filesystem>,
 	pub mounts: Vec<(PathBuf, bool)>,
 	pub process: tokio::process::Child,
+	pub stdin: UnixStream,
 	pub storage: Option<crate::budget::Allocation>,
 }
 
@@ -320,8 +321,31 @@ pub(crate) async fn spawn(
 		env: environment,
 	};
 	let cgroup_readonly = isolation.cgroup_readonly || cgroup.is_none();
+	let cgroup_delegate = !cgroup_readonly;
+
+	// Select the launcher cgroup, creating a guest cgroup with the enabled controllers when the guest can create cgroups, and open it for the launcher to enter.
+	let launcher_cgroup = match cgroup {
+		Some(cgroup) if cgroup_delegate => {
+			let handle = cgroup.handle()?;
+			handle.enable_controllers()?;
+			Some(cgroup.child(crate::cgroup::GUEST)?)
+		},
+		Some(cgroup) => Some(cgroup.handle()?),
+		None => None,
+	};
+	let launcher_cgroup = launcher_cgroup
+		.as_ref()
+		.map(crate::cgroup::Handle::open_fd)
+		.transpose()?;
+
 	let options = crate::run::Options {
-		cgroup_delegate: !cgroup_readonly,
+		affinity: cgroup
+			.and_then(crate::cgroup::Cgroup::affinity)
+			.map(<[usize]>::to_vec),
+		cgroup_delegate,
+		cgroup_fd: launcher_cgroup
+			.as_ref()
+			.map(std::os::fd::AsRawFd::as_raw_fd),
 		cgroup_readonly,
 		filesystem_fd: filesystem_sendfd
 			.as_ref()
@@ -377,18 +401,7 @@ pub(crate) async fn spawn(
 		options,
 	};
 
-	// Select the launcher cgroup, creating a guest cgroup with the enabled controllers when the guest can create cgroups.
-	let launcher_cgroup = match cgroup {
-		Some(cgroup) if launch.options.cgroup_delegate => {
-			let handle = cgroup.handle()?;
-			handle.enable_controllers()?;
-			Some(cgroup.child(crate::cgroup::GUEST)?)
-		},
-		Some(cgroup) => Some(cgroup.handle()?),
-		None => None,
-	};
-
-	// Create the launcher and inherit the control descriptors.
+	// Create the launcher, which receives the control descriptors with its configuration.
 	let mut command = tokio::process::Command::new(&arg.tangram_path);
 	let config = crate::run::configure_command(&mut command, &launch)?;
 
@@ -396,35 +409,17 @@ pub(crate) async fn spawn(
 	if matches!(arg.backend, crate::Backend::Builtin) {
 		command.arg("--in-process");
 	}
-	for fd in [
-		launch.options.filesystem_fd,
-		launch.options.fuse_fd,
-		launch.options.user_namespace_fd,
-	]
-	.into_iter()
-	.flatten()
-	{
-		inherit_fd(&mut command, fd);
-	}
-	match launch.options.network {
-		Some(crate::run::Network::Pasta { fd } | crate::run::Network::Veth { fd, .. }) => {
-			inherit_fd(&mut command, fd);
-		},
-		None | Some(crate::run::Network::Host) => {},
-	}
 
 	// Keep the launcher outside the server's terminal process group during Ctrl-C shutdown.
 	command
 		.kill_on_drop(true)
 		.process_group(0)
-		.stdin(std::process::Stdio::piped())
 		.stdout(std::process::Stdio::piped())
 		.stderr(std::process::Stdio::piped());
 
 	// Spawn the launcher and install the identity maps.
-	let affinity = cgroup.and_then(crate::cgroup::Cgroup::affinity);
-	let child = spawn_command(&mut command, launcher_cgroup.as_ref(), affinity)?;
-	config.finish().await?;
+	let child = crate::run::spawn_launcher(command)?;
+	let stdin = config.finish().await?;
 	if let Some((host, guest)) = user_namespace {
 		drop(guest);
 		match &isolation.ids {
@@ -510,28 +505,11 @@ pub(crate) async fn spawn(
 			)
 			.collect(),
 		process: child,
+		stdin,
 		storage,
 	};
 
 	Ok(output)
-}
-
-pub(crate) fn spawn_command(
-	command: &mut tokio::process::Command,
-	cgroup: Option<&crate::cgroup::Handle>,
-	affinity: Option<&[usize]>,
-) -> tg::Result<tokio::process::Child> {
-	let directory = cgroup.map(crate::cgroup::Handle::open_fd).transpose()?;
-	if let Some(directory) = &directory {
-		crate::cgroup::enter_before_exec(command.as_std_mut(), directory.as_raw_fd());
-	}
-	if let Some(cpus) = affinity {
-		crate::cgroup::set_affinity_before_exec(command.as_std_mut(), cpus);
-	}
-	let child = command
-		.spawn()
-		.map_err(|error| tg::error!(!error, "failed to spawn the sandbox launcher"))?;
-	Ok(child)
 }
 
 fn prepare_sandbox_directory(

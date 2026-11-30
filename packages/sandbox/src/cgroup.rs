@@ -83,10 +83,24 @@ pub(crate) fn try_create(arg: &crate::Arg) -> tg::Result<Option<Cgroup>> {
 	Ok(cgroup)
 }
 
-pub(crate) fn set_affinity_before_exec(command: &mut std::process::Command, cpus: &[usize]) {
-	use std::os::unix::process::CommandExt as _;
+/// Move this process into the cgroup of a directory descriptor.
+pub(crate) fn enter(cgroup: &OwnedFd) -> tg::Result<()> {
+	let mut file = std::fs::File::from(
+		openat(
+			cgroup,
+			c"cgroup.procs",
+			OFlags::WRONLY | OFlags::CLOEXEC,
+			Mode::empty(),
+		)
+		.map_err(|error| tg::error!(!error, "failed to open the cgroup processes file"))?,
+	);
+	file.write_all(b"0\n")
+		.map_err(|error| tg::error!(!error, "failed to enter the cgroup"))?;
+	Ok(())
+}
 
-	// Build the CPU set before forking, so that the child only makes a system call.
+/// Set the CPU affinity of this process.
+pub(crate) fn set_process_affinity(cpus: &[usize]) -> tg::Result<()> {
 	// SAFETY: A zeroed cpu_set_t is an empty CPU set.
 	let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
 	for cpu in cpus {
@@ -94,17 +108,17 @@ pub(crate) fn set_affinity_before_exec(command: &mut std::process::Command, cpus
 		unsafe { libc::CPU_SET(*cpu, &mut set) };
 	}
 
-	// SAFETY: The pre_exec closure only invokes the async-signal-safe sched_setaffinity system call.
-	unsafe {
-		command.pre_exec(move || {
-			if libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &raw const set)
-				!= 0
-			{
-				return Err(std::io::Error::last_os_error());
-			}
-			Ok(())
-		});
+	// SAFETY: The CPU set is initialized and outlives the call.
+	if unsafe { libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &raw const set) }
+		!= 0
+	{
+		return Err(tg::error!(
+			source = std::io::Error::last_os_error(),
+			"failed to set the CPU affinity"
+		));
 	}
+
+	Ok(())
 }
 
 pub(crate) fn enter_before_exec(command: &mut std::process::Command, cgroup: libc::c_int) {

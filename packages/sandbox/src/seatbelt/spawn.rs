@@ -8,7 +8,11 @@ use {
 pub(crate) async fn spawn(
 	arg: &crate::Arg,
 	serve_arg: &crate::serve::Arg,
-) -> tg::Result<(tokio::process::Child, super::Cleanup)> {
+) -> tg::Result<(
+	tokio::process::Child,
+	super::Cleanup,
+	std::os::unix::net::UnixStream,
+)> {
 	// Prepare the sandbox directories.
 	let tangram_socket_path = arg
 		.tangram_socket_path
@@ -92,36 +96,22 @@ pub(crate) async fn spawn(
 		options: crate::run::Options::default(),
 	};
 
-	// Create the launcher command.
+	// Create the launcher command, which receives the cleanup descriptor with its configuration.
 	let mut command = tokio::process::Command::new(&arg.tangram_path);
 	command.envs(environment);
-	// SAFETY: The closure only clears CLOEXEC on the retained cleanup descriptor.
-	unsafe {
-		command.pre_exec(move || {
-			if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
-				return Err(std::io::Error::last_os_error());
-			}
-			Ok(())
-		});
-	}
-
 	let config = crate::run::configure_command(&mut command, &launch)?;
+	drop(guest);
 	command
 		.kill_on_drop(true)
 		.process_group(0)
-		.stdin(std::process::Stdio::piped())
 		.stdout(std::process::Stdio::piped())
 		.stderr(std::process::Stdio::piped());
 
 	// Spawn the launcher and finish writing its configuration.
-	let process = command
-		.spawn()
-		.map_err(|error| tg::error!(!error, "failed to spawn sandbox seatbelt"));
-	let process = process?;
-	drop(guest);
-	config.finish().await?;
+	let process = crate::run::spawn_launcher(command)?;
+	let stdin = config.finish().await?;
 
-	Ok((process, cleanup))
+	Ok((process, cleanup, stdin))
 }
 
 fn create_sandbox_profile(arg: &crate::Arg) -> tg::Result<CString> {

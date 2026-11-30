@@ -6,11 +6,15 @@ use {
 #[derive(Clone, Debug, clap::Args)]
 #[group(skip)]
 pub struct Args {
-	#[arg(long, conflicts_with_all = ["config_fd", "launch"])]
+	#[arg(long, conflicts_with_all = ["config_fd", "config_stdin", "launch"])]
 	pub config: Option<PathBuf>,
 
-	#[arg(long, conflicts_with = "launch")]
+	#[arg(long, conflicts_with_all = ["config_stdin", "launch"])]
 	pub config_fd: Option<i32>,
+
+	/// Receive the launch configuration and its descriptors on the standard input, a socket that stays open for the sandbox server.
+	#[arg(long, conflicts_with = "launch")]
+	pub config_stdin: bool,
 
 	/// Continue into the sandbox init command in this process instead of executing it, and run the sandbox server in a forked process.
 	#[cfg(target_os = "linux")]
@@ -278,6 +282,8 @@ pub fn run(args: Args) -> tg::Result<std::process::ExitCode> {
 		})?;
 
 		read_config(&contents)?
+	} else if args.config_stdin {
+		tangram_sandbox::run::receive_config()?
 	} else {
 		args.options.arg()?
 	};
@@ -609,8 +615,10 @@ impl Options {
 			pids: self.cgroup_pids,
 		});
 		let options = Options {
+			affinity: None,
 			cgroup,
 			cgroup_delegate: self.cgroup_delegate,
+			cgroup_fd: None,
 			cgroup_readonly: self.cgroup_readonly,
 			filesystem_fd: self.filesystem_fd,
 			filesystem_path: self.filesystem_path,

@@ -159,6 +159,7 @@ pub(crate) fn command(
 	arg: &crate::Arg,
 	serve_arg: &crate::serve::Arg,
 	network: Option<&crate::network::Network>,
+	cgroup: &crate::cgroup::Handle,
 ) -> tg::Result<(tokio::process::Command, crate::run::Config)> {
 	// Validate the backend settings.
 	if !serve_arg.library_paths.is_empty() {
@@ -233,18 +234,22 @@ pub(crate) fn command(
 		tangram_path: arg.tangram_path.clone(),
 	};
 	let command_arg = crate::run::Command::with_command(&crate::init::command(serve_arg))?;
+	let cgroup = cgroup.open_fd()?;
+	let options = crate::run::Options {
+		cgroup_fd: Some(std::os::fd::AsRawFd::as_raw_fd(&cgroup)),
+		..Default::default()
+	};
 	let launch = crate::run::Arg {
 		backend: crate::run::Backend::CloudHypervisor(launch),
 		command: command_arg,
-		options: crate::run::Options::default(),
+		options,
 	};
 
-	// Create the launch command.
+	// Create the launch command, which enters the cgroup that it receives with its configuration.
 	let mut command = tokio::process::Command::new(&arg.tangram_path);
 	let config = crate::run::configure_command(&mut command, &launch)?;
 	command
 		.kill_on_drop(true)
-		.stdin(std::process::Stdio::null())
 		.stdout(std::process::Stdio::inherit())
 		.stderr(std::process::Stdio::piped());
 
