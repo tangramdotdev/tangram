@@ -626,6 +626,9 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 			cp -R ${batchDirectory}/. copy
 			chmod -R u+w copy
 
+			# Create the hosts file, so that the tests resolve localhost without a name server.
+			[ -e /etc/hosts ] || echo '127.0.0.1 localhost' > /etc/hosts
+
 			# Create a user database with the user that the tests run as, which fusermount3 looks up.
 			{ cat /etc/passwd; echo 'tangram:x:1000:1000::/tmp:/bin/sh'; } > passwd
 
