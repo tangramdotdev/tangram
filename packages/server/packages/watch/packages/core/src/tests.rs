@@ -1,5 +1,5 @@
 use {
-	super::{Message, State},
+	super::{Event, EventKind, Message, State},
 	std::sync::atomic::{AtomicBool, Ordering},
 	tokio::sync::mpsc::{self, error::TrySendError},
 };
@@ -47,7 +47,7 @@ fn overflow_while_queue_is_full_does_not_block() {
 
 fn message() -> Message {
 	Message {
-		event: notify::Event::new(notify::EventKind::Any),
+		event: Event::new(EventKind::Any, Vec::new()),
 		sender: None,
 	}
 }

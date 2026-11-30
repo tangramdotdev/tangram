@@ -8,20 +8,11 @@ let local = server spawn --config {
 	}
 }
 
-# Rename a directory, and wait for the watch to apply the rename's last event. Inotify reports the old path, the new path, and then both paths, while FSEvents reports the old path and then the new path.
+# Rename a directory, and wait for the watch to apply the rename's destination event.
 def rename [from: string, to: string] {
-	let event = if $nu.os-info.name == 'linux' {
-		checkpoint watch watch.event --params { path: $from }
-	} else {
-		checkpoint watch watch.event --params { path: $to }
-	}
+	let event = checkpoint watch watch.event --params { path: $to }
 	mv $from $to
-	if $nu.os-info.name == 'linux' {
-		checkpoint pass $event 0 | ignore
-		checkpoint wait $event 1 | ignore
-	} else {
-		checkpoint wait $event | ignore
-	}
+	checkpoint wait $event | ignore
 	checkpoint unwatch $event
 }
 

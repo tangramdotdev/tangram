@@ -1,6 +1,5 @@
 use {
 	futures::future::BoxFuture,
-	notify::Watcher as _,
 	std::{
 		collections::HashSet, os::unix::fs::MetadataExt as _, path::Path, path::PathBuf, sync::Arc,
 		sync::Mutex, sync::atomic::AtomicBool, sync::atomic::Ordering, time::Duration,
@@ -11,20 +10,28 @@ use {
 	tangram_server_clock_core::Clock,
 };
 
+#[cfg(target_os = "macos")]
+mod darwin;
+mod event;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(test)]
 mod tests;
 mod watches;
 
-pub use self::watches::Watches;
+pub use self::{
+	event::{Event, EventKind},
+	watches::Watches,
+};
 
 pub type Checkpoint = Arc<dyn Fn(PathBuf) -> BoxFuture<'static, ()> + Send + Sync>;
 
 pub type Expire = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
 
-#[cfg(target_os = "linux")]
-type Paths = std::collections::BTreeMap<PathBuf, Inode>;
 #[cfg(target_os = "macos")]
-type Paths = HashSet<PathBuf, fnv::FnvBuildHasher>;
+type PlatformWatcher = self::darwin::Watcher;
+#[cfg(target_os = "linux")]
+type PlatformWatcher = self::linux::Watcher;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Key {
@@ -73,20 +80,25 @@ pub struct State {
 
 	pub graph: Graph,
 
+	#[cfg(target_os = "macos")]
+	pub ignore: bool,
+
 	pub index_task: Shared<tg::Result<()>>,
 
 	pub invalidated_paths: HashSet<PathBuf, fnv::FnvBuildHasher>,
 
 	pub lock: Option<Arc<tg::graph::data::Leaf>>,
 
-	pub overflowed: Arc<AtomicBool>,
+	#[cfg(target_os = "macos")]
+	pub lockfile_path: Option<PathBuf>,
 
-	#[cfg(any(target_os = "linux", target_os = "macos"))]
-	pub paths: Paths,
+	pub overflowed: Arc<AtomicBool>,
 
 	pub pending_lock_write_version: Option<u64>,
 
 	pub revalidation_version: u64,
+
+	pub root: PathBuf,
 
 	pub sender: tokio::sync::mpsc::Sender<Message>,
 
@@ -96,7 +108,8 @@ pub struct State {
 
 	pub version: u64,
 
-	pub watcher: Option<notify::RecommendedWatcher>,
+	#[cfg(any(target_os = "linux", target_os = "macos"))]
+	pub watcher: Option<PlatformWatcher>,
 }
 
 #[cfg(target_os = "linux")]
@@ -125,7 +138,7 @@ pub struct UpdateArg<'a> {
 }
 
 pub struct Message {
-	pub event: notify::Event,
+	pub event: Event,
 	pub sender: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
@@ -156,6 +169,14 @@ impl Watch {
 		// Clean the graph.
 		graph.clean(&key.path, next);
 
+		// Get the path of the lockfile, which a watch without a lock does not have, nor a root whose lockfile path is the root itself.
+		let lockfile_path = key
+			.options
+			.lock
+			.is_some()
+			.then(|| lockfile_path(&key.path))
+			.filter(|lockfile_path| lockfile_path != &key.path);
+
 		// Create the channel.
 		let (sender, mut receiver) = tokio::sync::mpsc::channel::<Message>(config.channel_capacity);
 
@@ -166,20 +187,25 @@ impl Watch {
 
 			graph,
 
+			#[cfg(target_os = "macos")]
+			ignore: key.options.ignore,
+
 			index_task,
 
 			invalidated_paths: HashSet::default(),
 
 			lock,
 
-			overflowed: Arc::new(AtomicBool::new(false)),
+			#[cfg(target_os = "macos")]
+			lockfile_path: lockfile_path.clone(),
 
-			#[cfg(any(target_os = "linux", target_os = "macos"))]
-			paths: Paths::default(),
+			overflowed: Arc::new(AtomicBool::new(false)),
 
 			pending_lock_write_version: None,
 
 			revalidation_version: 0,
+
+			root: key.path.clone(),
 
 			sender,
 
@@ -189,20 +215,13 @@ impl Watch {
 
 			version: 0,
 
+			#[cfg(any(target_os = "linux", target_os = "macos"))]
 			watcher: None,
 		};
 		let state = Arc::new(Mutex::new(state));
 
 		// Watch the paths.
 		state.lock().unwrap().watch_paths(next);
-
-		// Get the path of the lockfile, which a watch without a lock does not have, nor a root whose lockfile path is the root itself.
-		let lockfile_path = key
-			.options
-			.lock
-			.is_some()
-			.then(|| lockfile_path(&key.path))
-			.filter(|lockfile_path| lockfile_path != &key.path);
 
 		// Spawn the task.
 		let task = Task::spawn({
@@ -240,83 +259,103 @@ impl Watch {
 
 						// Discard the graph if the channel or the watcher dropped events, so that the next checkin reads every path.
 						let overflowed = state.overflowed.swap(false, Ordering::SeqCst);
-						let reset = overflowed || message.event.need_rescan();
+						let reset = overflowed || message.event.rescan;
 						if reset {
 							state.reset();
 						}
 
-						// Retain the graph's lock so the next checkin detects the change and rebuilds it.
-						let mut lock_modified = false;
-						let mut modified = false;
-						if state.pending_lock_write_version.is_none()
-							&& let Some(lock) = lock
-						{
-							match lock {
-								Ok(lock) => {
-									let lock = lock.map(Arc::new);
-									if state.lock != lock {
+						// Ignore APFS clonefile notifications on files whose on-disk metadata still matches the graph.
+						let clone_noop = !reset
+							&& message.sender.is_none()
+							&& message.event.cloned
+							&& !message.event.paths.is_empty()
+							&& message.event.paths.iter().all(|path| {
+								state
+									.graph
+									.paths
+									.get(path)
+									.and_then(|index| state.graph.nodes.get(index))
+									.is_some_and(|node| node.variant.is_file())
+									&& State::graph_matches_path(&state.graph, path)
+							});
+
+						if clone_noop {
+							Vec::new()
+						} else {
+							// Retain the graph's lock so the next checkin detects the change and rebuilds it.
+							let mut lock_modified = false;
+							let mut modified = false;
+							if state.pending_lock_write_version.is_none()
+								&& let Some(lock) = lock
+							{
+								match lock {
+									Ok(lock) => {
+										let lock = lock.map(Arc::new);
+										if state.lock != lock {
+											lock_modified = true;
+											modified = true;
+										}
+									},
+									Err(error) => {
+										tracing::error!(%error, "failed to read the lock");
 										lock_modified = true;
 										modified = true;
-									}
-								},
-								Err(error) => {
-									tracing::error!(%error, "failed to read the lock");
-									lock_modified = true;
+									},
+								}
+							}
+
+							// Update the nodes for the affected paths along with their ancestors.
+							let mut root_ignored = false;
+							for path in paths {
+								// Ignore delayed root notifications that match the metadata after the lock write.
+								if message.sender.is_none()
+									&& !message.event.ignore_file
+									&& path == root.as_path()
+									&& State::graph_matches_path(&state.graph, path)
+								{
+									root_ignored = true;
+									continue;
+								}
+								if state.affected_paths.contains(path) {
 									modified = true;
-								},
+								}
+								if state.remove_path(path) {
+									modified = true;
+								}
 							}
-						}
 
-						// Update the nodes for the affected paths along with their ancestors.
-						let mut root_ignored = false;
-						for path in paths {
-							// Ignore delayed root notifications that match the metadata after the lock write.
-							if message.sender.is_none()
-								&& path == root.as_path()
-								&& State::graph_matches_path(&state.graph, path)
-							{
-								root_ignored = true;
-								continue;
+							// Remove the nodes beneath each created, renamed, or removed path, because no event reports a change made beneath a path while it is elsewhere, and the watcher stops watching the paths beneath it.
+							for path in replaced_paths {
+								if root_ignored && path == root.as_path() {
+									continue;
+								}
+								if state.remove_descendants(path) {
+									modified = true;
+								}
 							}
-							if state.affected_paths.contains(path) {
-								modified = true;
-							}
-							if state.remove_path(path) {
-								modified = true;
-							}
-						}
 
-						// Remove the nodes beneath each created, renamed, or removed path, because no event reports a change made beneath a path while it is elsewhere, and the watcher stops watching the paths beneath it.
-						for path in replaced_paths {
-							if root_ignored && path == root.as_path() {
-								continue;
+							// Record the event and increment the version if the lock or any nodes changed.
+							if modified {
+								state.version += 1;
+								if lock_modified {
+									state.invalidated_paths.clear();
+									state.revalidation_version = state.version;
+								} else {
+									state.invalidated_paths.extend(event_paths.iter().cloned());
+								}
 							}
-							if state.remove_descendants(path) {
-								modified = true;
+
+							// Collect the paths that the event changed, including the root if the graph was discarded.
+							let mut changed_paths = Vec::new();
+							if reset {
+								changed_paths.push(root.clone());
 							}
-						}
-
-						// Record the event and increment the version if the lock or any nodes changed.
-						if modified {
-							state.version += 1;
-							if lock_modified {
-								state.invalidated_paths.clear();
-								state.revalidation_version = state.version;
-							} else {
-								state.invalidated_paths.extend(event_paths.iter().cloned());
+							if modified {
+								changed_paths.extend(event_paths);
 							}
-						}
 
-						// Collect the paths that the event changed, including the root if the graph was discarded.
-						let mut changed_paths = Vec::new();
-						if reset {
-							changed_paths.push(root.clone());
+							changed_paths
 						}
-						if modified {
-							changed_paths.extend(event_paths);
-						}
-
-						changed_paths
 					};
 
 					// Notify any tasks waiting that the message has been received.
@@ -508,12 +547,10 @@ impl Watch {
 		self.state.lock().unwrap().timeout_task.replace(timeout);
 	}
 
-	fn changes(event: &notify::Event) -> HashSet<&Path, fnv::FnvBuildHasher> {
+	fn changes(event: &Event) -> HashSet<&Path, fnv::FnvBuildHasher> {
 		let mut changes = HashSet::default();
-		match &event.kind {
-			notify::EventKind::Create(_)
-			| notify::EventKind::Modify(notify::event::ModifyKind::Name(_))
-			| notify::EventKind::Remove(_) => {
+		match event.kind {
+			EventKind::Create | EventKind::Remove | EventKind::Rename => {
 				for path in &event.paths {
 					changes.insert(path.as_path());
 					if let Some(parent) = path.parent() {
@@ -521,27 +558,17 @@ impl Watch {
 					}
 				}
 			},
-			notify::EventKind::Modify(
-				notify::event::ModifyKind::Data(_) | notify::event::ModifyKind::Metadata(_) | _,
-			)
-			| notify::EventKind::Any
-			| notify::EventKind::Other => {
+			EventKind::Any | EventKind::Modify => {
 				changes.extend(event.paths.iter().map(PathBuf::as_path));
 			},
-			notify::EventKind::Access(_) => (),
 		}
 		changes
 	}
 
-	fn replacements(event: &notify::Event) -> &[PathBuf] {
-		match &event.kind {
-			notify::EventKind::Create(_)
-			| notify::EventKind::Modify(notify::event::ModifyKind::Name(_))
-			| notify::EventKind::Remove(_) => &event.paths,
-			notify::EventKind::Access(_)
-			| notify::EventKind::Any
-			| notify::EventKind::Modify(_)
-			| notify::EventKind::Other => &[],
+	fn replacements(event: &Event) -> &[PathBuf] {
+		match event.kind {
+			EventKind::Create | EventKind::Remove | EventKind::Rename => &event.paths,
+			EventKind::Any | EventKind::Modify => &[],
 		}
 	}
 
@@ -639,21 +666,32 @@ impl State {
 	}
 
 	fn try_watch_paths(&mut self, next: usize) -> tg::Result<usize> {
-		// Create the watcher if there is none, and watch every path with a new watcher.
-		let next = if self.watcher.is_some() {
-			next
-		} else {
-			self.watcher.replace(self.create_watcher()?);
-			0
-		};
-
-		// Watch the paths.
 		#[cfg(target_os = "linux")]
-		self.update_paths_linux(next)?;
+		{
+			let next = if self.watcher.is_some() {
+				next
+			} else {
+				let watcher = self::linux::Watcher::new(
+					self.root.clone(),
+					self.sender.clone(),
+					self.overflowed.clone(),
+				)?;
+				self.watcher.replace(watcher);
+				0
+			};
+			self.update_paths_linux(next)?;
+			Ok(next)
+		}
 		#[cfg(target_os = "macos")]
-		self.update_paths_darwin()?;
-
-		Ok(next)
+		{
+			let next = if self.watcher.is_some() { next } else { 0 };
+			self.update_paths_darwin()?;
+			Ok(next)
+		}
+		#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+		{
+			Ok(next)
+		}
 	}
 
 	fn remove_changed_paths(&mut self, next: usize) {
@@ -740,34 +778,7 @@ impl State {
 		true
 	}
 
-	fn create_watcher(&self) -> tg::Result<notify::RecommendedWatcher> {
-		let handler = {
-			let overflowed = self.overflowed.clone();
-			let sender = self.sender.clone();
-			move |result| match result {
-				Ok(event) => {
-					// Keep the send nonblocking because this watch's task may be waiting for this thread to watch or unwatch a path.
-					let message = Message {
-						event,
-						sender: None,
-					};
-					let result = sender.try_send(message);
-					if let Err(tokio::sync::mpsc::error::TrySendError::Full(message)) = result {
-						Self::resend_after_overflow(&overflowed, &sender, message);
-					}
-				},
-				Err(error) => {
-					tracing::error!(?error);
-				},
-			}
-		};
-		let watcher = notify::RecommendedWatcher::new(handler, notify::Config::default())
-			.map_err(|error| tg::error!(!error, "failed to create the watcher"))?;
-
-		Ok(watcher)
-	}
-
-	fn resend_after_overflow(
+	pub(crate) fn resend_after_overflow(
 		overflowed: &AtomicBool,
 		sender: &tokio::sync::mpsc::Sender<Message>,
 		message: Message,
@@ -787,67 +798,43 @@ impl State {
 		self.revalidation_version = self.version;
 
 		// Drop the watcher, which unwatches every path and releases its resources, and replace its overflow flag, so that events it drops while it stops do not reset the watch again.
+		#[cfg(any(target_os = "linux", target_os = "macos"))]
 		self.watcher.take();
 		self.overflowed = Arc::new(AtomicBool::new(false));
-		#[cfg(any(target_os = "linux", target_os = "macos"))]
-		self.paths.clear();
 	}
 
 	#[cfg(target_os = "macos")]
 	fn update_paths_darwin(&mut self) -> tg::Result<()> {
-		// Get the new paths.
-		let paths = self.graph.paths.roots();
-
-		// Collect the operations that add the new paths and remove the paths that are no longer in the graph.
-		let mut operations = Vec::new();
-		for path in &paths {
-			if !self.paths.contains(path) {
-				tracing::trace!(?path, "watched");
-				operations.push(notify::PathOp::watch_recursive(path));
-				self.paths.insert(path.clone());
-			}
+		let roots = self
+			.graph
+			.paths
+			.roots()
+			.into_iter()
+			.collect::<std::collections::BTreeSet<_>>();
+		if roots.is_empty() {
+			self.watcher.take();
+			return Ok(());
 		}
-		for path in self.paths.clone() {
-			if !paths.contains(&path) {
-				tracing::trace!(?path, "unwatched");
-				operations.push(notify::PathOp::unwatch(&path));
-				self.paths.remove(&path);
-			}
+		if self
+			.watcher
+			.as_ref()
+			.is_some_and(|watcher| watcher.roots() == &roots)
+		{
+			return Ok(());
 		}
 
-		// Apply the operations in one batch, logging the paths that fail to be unwatched and continuing with the rest.
-		let watcher = self.watcher.as_mut().unwrap();
-		while let Err(error) = watcher.update_paths(operations) {
-			let remaining = error.remaining;
-			let source = error.source;
-			match error.origin {
-				Some(notify::PathOp::Unwatch(path)) => {
-					tracing::error!(error = %source, ?path, "failed to unwatch the path");
-					operations = remaining;
-				},
-				Some(notify::PathOp::Watch(path, _)) => {
-					// Restore the paths of the failed and unapplied operations.
-					self.paths.remove(&path);
-					for operation in remaining {
-						match operation {
-							notify::PathOp::Unwatch(path) => {
-								self.paths.insert(path);
-							},
-							notify::PathOp::Watch(path, _) => {
-								self.paths.remove(&path);
-							},
-							_ => (),
-						}
-					}
-					return Err(
-						tg::error!(!source, path = %path.display(), "failed to watch the path"),
-					);
-				},
-				_ => {
-					return Err(tg::error!(!source, "failed to start watching the paths"));
-				},
-			}
-		}
+		// Rebuild only this watch's stream with the updated root set.
+		self.watcher.take();
+		let arg = self::darwin::WatcherArg {
+			ignore: self.ignore,
+			lockfile_path: self.lockfile_path.clone(),
+			overflowed: self.overflowed.clone(),
+			root: self.root.clone(),
+			roots,
+			sender: self.sender.clone(),
+		};
+		let watcher = self::darwin::Watcher::new(arg)?;
+		self.watcher.replace(watcher);
 
 		Ok(())
 	}
@@ -855,74 +842,40 @@ impl State {
 	#[cfg(target_os = "linux")]
 	fn unwatch_paths_linux(&mut self, removed_paths: &HashSet<PathBuf, fnv::FnvBuildHasher>) {
 		// Unwatch the removed paths that are no longer in the graph, including paths removed by invalidation.
-		let Some(watcher) = &mut self.watcher else {
+		let Some(watcher) = &self.watcher else {
 			return;
 		};
 		for path in removed_paths {
-			if self.graph.paths.get(path).is_some() || self.paths.remove(path).is_none() {
+			if self.graph.paths.get(path).is_some() {
 				continue;
 			}
 			tracing::trace!(path = %path.display(), "unwatched");
-			watcher.unwatch(path).ok();
+			watcher.unwatch_path(path);
 		}
 	}
 
 	#[cfg(target_os = "linux")]
 	fn update_paths_linux(&mut self, next: usize) -> tg::Result<()> {
-		// Add the new paths, stopping at the first path that cannot be watched.
-		let watcher = self.watcher.as_mut().unwrap();
+		let watcher = self.watcher.as_ref().unwrap();
 		for (_, node) in self.graph.nodes.range(next..) {
 			let Some(path) = &node.path else {
 				continue;
 			};
-			tracing::trace!(path = %path.display(), "watched");
-			let result = Self::add_path_linux(watcher, &mut self.paths, path);
-			let Err(error) = result else {
-				continue;
-			};
-
-			// Skip a symlink whose target cannot be watched, such as a dangling symlink, because the watch on its parent directory observes the symlink itself.
-			let symlink = node
+			let is_symlink = node
 				.path_metadata
 				.as_ref()
 				.is_some_and(|metadata| metadata.file_type().is_symlink());
-			let parent = path
+			let has_watched_parent = path
 				.parent()
 				.is_some_and(|parent| self.graph.paths.get(parent).is_some());
-			if symlink && parent {
+			if is_symlink && has_watched_parent {
 				continue;
 			}
-
-			return Err(tg::error!(!error, path = %path.display(), "failed to watch the path"));
+			tracing::trace!(path = %path.display(), "watched");
+			watcher.watch_path(path, is_symlink).map_err(
+				|error| tg::error!(!error, path = %path.display(), "failed to watch the path"),
+			)?;
 		}
-
-		Ok(())
-	}
-
-	#[cfg(target_os = "linux")]
-	fn add_path_linux(
-		watcher: &mut notify::RecommendedWatcher,
-		paths: &mut Paths,
-		path: &Path,
-	) -> tg::Result<()> {
-		// Follow symlinks to identify the inode that inotify watches.
-		let inode = std::fs::metadata(path).map(|metadata| Inode {
-			device: metadata.dev(),
-			number: metadata.ino(),
-		});
-
-		// Remove the old inode's watch before registering a replacement at the same path.
-		if let Some(previous) = paths.get(path)
-			&& inode.as_ref().ok() != Some(previous)
-		{
-			watcher.unwatch(path).ok();
-			paths.remove(path);
-		}
-		let inode = inode.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
-		watcher
-			.watch(path, notify::RecursiveMode::NonRecursive)
-			.map_err(|error| tg::error!(!error, "failed to watch the path"))?;
-		paths.insert(path.to_owned(), inode);
 
 		Ok(())
 	}
