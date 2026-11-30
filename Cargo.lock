@@ -10345,6 +10345,7 @@ dependencies = [
  "miette",
  "mime",
  "num",
+ "percent-encoding",
  "rand 0.10.4",
  "rustls",
  "rustls-platform-verifier",
@@ -12274,12 +12275,11 @@ dependencies = [
 name = "tangram_server_watch"
 version = "0.0.0"
 dependencies = [
- "dashmap",
- "fnv",
  "futures",
  "http",
  "mime",
  "notify 9.0.0",
+ "percent-encoding",
  "serde",
  "serde_json",
  "tangram_client",

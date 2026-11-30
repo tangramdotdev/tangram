@@ -265,7 +265,7 @@ impl Component {
 				.iter()
 				.map(|object| object.id.clone())
 				.collect::<Vec<_>>();
-			for watch in server.components.watch.watches() {
+			for watch in server.components.watch.watches().all() {
 				watch.invalidate_objects(&objects);
 			}
 		}

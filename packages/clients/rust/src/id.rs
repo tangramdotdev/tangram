@@ -43,6 +43,7 @@ pub enum Kind {
 	Remote,
 	Grant,
 	Secret,
+	Watch,
 }
 
 #[derive(Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -137,6 +138,7 @@ impl Id {
 			Kind::Remote => 18,
 			Kind::Grant => 19,
 			Kind::Secret => 20,
+			Kind::Watch => 21,
 		};
 		writer
 			.write_u8(kind)
@@ -199,6 +201,7 @@ impl Id {
 			18 => Kind::Remote,
 			19 => Kind::Grant,
 			20 => Kind::Secret,
+			21 => Kind::Watch,
 			_ => {
 				return Err(tg::error!(%kind, "invalid kind"));
 			},
@@ -364,6 +367,7 @@ impl std::fmt::Display for Kind {
 			Self::Remote => "rmt",
 			Self::Grant => "grt",
 			Self::Secret => "sec",
+			Self::Watch => "wch",
 		};
 		write!(f, "{kind}")?;
 		Ok(())
@@ -396,6 +400,7 @@ impl std::str::FromStr for Kind {
 			"rmt" | "remote" => Self::Remote,
 			"grt" | "grant" => Self::Grant,
 			"sec" | "secret" => Self::Secret,
+			"wch" | "watch" => Self::Watch,
 			_ => {
 				return Err(tg::error!(%s, "invalid kind"));
 			},

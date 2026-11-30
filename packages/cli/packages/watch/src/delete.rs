@@ -1,21 +1,21 @@
-use {std::path::PathBuf, tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*};
 
 /// Delete a watch.
 #[derive(Clone, Debug, clap::Args)]
 #[group(skip)]
 pub struct Args {
+	/// The watch's ID or path.
 	#[arg(index = 1)]
-	pub path: PathBuf,
+	pub watch: tg::watch::Selector,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
-	let path = tangram_util::fs::canonicalize_parent(&args.path)
+	let watch = crate::resolve_selector(args.watch).await?;
+	client
+		.delete_watch(&watch)
 		.await
-		.map_err(|error| tg::error!(!error, "failed to canonicalize the path"))?;
-	let arg = tg::watch::delete::Arg { path: path.clone() };
-	client.delete_watch(arg).await.map_err(
-		|error| tg::error!(!error, path = %path.display(), "failed to delete the watch"),
-	)?;
+		.map_err(|error| tg::error!(!error, %watch, "failed to delete the watch"))?;
+
 	Ok(())
 }

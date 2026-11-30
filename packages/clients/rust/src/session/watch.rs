@@ -8,17 +8,25 @@ impl tg::instance::Watch for tg::Session {
 		self.list_watches(arg)
 	}
 
+	fn try_get_watch(
+		&self,
+		watch: &tg::watch::Selector,
+	) -> impl Future<Output = tg::Result<Option<tg::watch::get::Output>>> {
+		self.try_get_watch(watch)
+	}
+
 	fn try_delete_watch(
 		&self,
-		arg: tg::watch::delete::Arg,
+		watch: &tg::watch::Selector,
 	) -> impl Future<Output = tg::Result<Option<()>>> {
-		self.try_delete_watch(arg)
+		self.try_delete_watch(watch)
 	}
 
 	fn touch_watch(
 		&self,
-		arg: crate::watch::touch::Arg,
+		watch: &tg::watch::Selector,
+		arg: tg::watch::touch::Arg,
 	) -> impl Future<Output = tg::Result<()>> + Send {
-		self.touch_watch(arg)
+		self.touch_watch(watch, arg)
 	}
 }

@@ -8,14 +8,25 @@ impl tg::instance::Watch for Instance {
 		self.0.list_watches(arg)
 	}
 
-	fn try_delete_watch(
+	fn try_get_watch(
 		&self,
-		arg: tg::watch::delete::Arg,
-	) -> impl Future<Output = tg::Result<Option<()>>> {
-		unsafe { std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.try_delete_watch(arg)) }
+		watch: &tg::watch::Selector,
+	) -> impl Future<Output = tg::Result<Option<tg::watch::get::Output>>> {
+		unsafe { std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.try_get_watch(watch)) }
 	}
 
-	fn touch_watch(&self, arg: tg::watch::touch::Arg) -> impl Future<Output = tg::Result<()>> {
-		unsafe { std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.touch_watch(arg)) }
+	fn try_delete_watch(
+		&self,
+		watch: &tg::watch::Selector,
+	) -> impl Future<Output = tg::Result<Option<()>>> {
+		unsafe { std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.try_delete_watch(watch)) }
+	}
+
+	fn touch_watch(
+		&self,
+		watch: &tg::watch::Selector,
+		arg: tg::watch::touch::Arg,
+	) -> impl Future<Output = tg::Result<()>> {
+		unsafe { std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.touch_watch(watch, arg)) }
 	}
 }

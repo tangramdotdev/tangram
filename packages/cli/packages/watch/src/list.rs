@@ -1,4 +1,4 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {std::path::PathBuf, tangram_cli_core::Cli, tangram_client::prelude::*};
 
 /// List watches.
 #[derive(Clone, Debug, clap::Args)]
@@ -19,6 +19,10 @@ pub struct Args {
 	#[command(flatten)]
 	pub output: tangram_cli_core::print::OutputOptions,
 
+	/// Filter watches by path.
+	#[arg(index = 1)]
+	pub path: Option<PathBuf>,
+
 	#[command(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
@@ -26,9 +30,18 @@ pub struct Args {
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	// List the watches.
 	let client = cli.client().await?;
+	let path = match args.path {
+		Some(path) => Some(
+			tangram_util::fs::canonicalize_parent(&path)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to canonicalize the path"))?,
+		),
+		None => None,
+	};
 	let arg = tg::watch::list::Arg {
 		cursor: args.cursor,
 		limit: args.limit,
+		path,
 	};
 	let output = if args.all {
 		client.list_all_watches(arg).await
@@ -46,5 +59,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			cli.print_info_message(&format!("Next cursor: {cursor}"));
 		}
 	}
+
 	Ok(())
 }

@@ -13,6 +13,9 @@ use {
 
 #[cfg(test)]
 mod tests;
+mod watches;
+
+pub use self::watches::Watches;
 
 pub type Checkpoint = Arc<dyn Fn(PathBuf) -> BoxFuture<'static, ()> + Send + Sync>;
 
@@ -23,11 +26,9 @@ type Paths = std::collections::BTreeMap<PathBuf, Inode>;
 #[cfg(target_os = "macos")]
 type Paths = HashSet<PathBuf, fnv::FnvBuildHasher>;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct Id(u64);
-
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Key {
+	pub options: tg::checkin::Options,
 	pub path: PathBuf,
 	pub principal: tg::Principal,
 }
@@ -37,9 +38,9 @@ pub struct Watch {
 
 	expire: Expire,
 
-	pub id: Id,
+	pub id: tg::watch::Id,
 
-	pub options: tg::checkin::Options,
+	pub key: Key,
 
 	pub state: Arc<Mutex<State>>,
 
@@ -55,10 +56,9 @@ pub struct NewArg<F> {
 	pub config: tangram_server_config::Watch,
 	pub expire: Expire,
 	pub graph: Graph,
-	pub id: Id,
+	pub id: tg::watch::Id,
 	pub lock: Option<Arc<tg::graph::data::Leaf>>,
 	pub next: usize,
-	pub options: tg::checkin::Options,
 	pub solutions: Solutions,
 	pub spawn_index_task: F,
 }
@@ -108,7 +108,7 @@ pub struct Inode {
 
 pub struct Snapshot {
 	pub graph: Graph,
-	pub id: Id,
+	pub id: tg::watch::Id,
 	pub lock: Option<Arc<tg::graph::data::Leaf>>,
 	pub solutions: Solutions,
 	pub version: u64,
@@ -129,13 +129,6 @@ pub struct Message {
 	pub sender: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
-impl Id {
-	#[must_use]
-	pub fn new(id: u64) -> Self {
-		Self(id)
-	}
-}
-
 impl LockWriteGuard {
 	fn commit(mut self) {
 		self.state = None;
@@ -143,7 +136,7 @@ impl LockWriteGuard {
 }
 
 impl Watch {
-	pub fn new<F>(key: &Key, arg: NewArg<F>) -> Self
+	pub fn new<F>(key: Key, arg: NewArg<F>) -> Self
 	where
 		F: FnOnce() -> Shared<tg::Result<()>>,
 	{
@@ -156,7 +149,6 @@ impl Watch {
 			id,
 			lock,
 			next,
-			options,
 			solutions,
 			spawn_index_task,
 		} = arg;
@@ -205,7 +197,8 @@ impl Watch {
 		state.lock().unwrap().watch_paths(next);
 
 		// Get the path of the lockfile, which a watch without a lock does not have, nor a root whose lockfile path is the root itself.
-		let lockfile_path = options
+		let lockfile_path = key
+			.options
 			.lock
 			.is_some()
 			.then(|| lockfile_path(&key.path))
@@ -350,7 +343,7 @@ impl Watch {
 			clock,
 			expire,
 			id,
-			options,
+			key,
 			state,
 			task,
 			time_to_live,
@@ -367,50 +360,43 @@ impl Watch {
 	}
 
 	#[must_use]
-	pub fn id(&self) -> Id {
-		self.id
+	pub fn data(&self) -> tg::watch::Data {
+		tg::watch::Data {
+			id: self.id.clone(),
+			options: self.key.options.clone(),
+			path: self.key.path.clone(),
+		}
+	}
+
+	#[must_use]
+	pub fn id(&self) -> &tg::watch::Id {
+		&self.id
+	}
+
+	#[must_use]
+	pub fn key(&self) -> &Key {
+		&self.key
 	}
 
 	#[must_use]
 	pub fn options(&self) -> &tg::checkin::Options {
-		&self.options
+		&self.key.options
+	}
+
+	#[must_use]
+	pub fn path(&self) -> &Path {
+		&self.key.path
+	}
+
+	#[must_use]
+	pub fn principal(&self) -> &tg::Principal {
+		&self.key.principal
 	}
 
 	#[must_use]
 	pub fn can_reuse(&self, graph: &Graph, version: u64) -> bool {
 		let state = self.state.lock().unwrap();
 		state.pending_lock_write_version.is_none() && state.can_publish(graph, version)
-	}
-
-	pub fn replace_if_version<F>(
-		&mut self,
-		graph: &Graph,
-		version: u64,
-		lock_write_guard: Option<LockWriteGuard>,
-		replace: F,
-	) -> bool
-	where
-		F: FnOnce() -> Self,
-	{
-		let state = self.state.clone();
-		let mut state = state.lock().unwrap();
-		let version = lock_write_guard
-			.as_ref()
-			.map_or(version, |lock_write_guard| lock_write_guard.version);
-		if !state.lock_write_guard_matches(lock_write_guard.as_ref())
-			|| !state.can_publish(graph, version)
-		{
-			drop(state);
-			return false;
-		}
-		let watch = replace();
-		state.pending_lock_write_version.take();
-		*self = watch;
-		if let Some(lock_write_guard) = lock_write_guard {
-			lock_write_guard.commit();
-		}
-
-		true
 	}
 
 	#[must_use]
@@ -430,7 +416,7 @@ impl Watch {
 	}
 
 	pub fn get(&self) -> impl Future<Output = tg::Result<Snapshot>> + Send + use<> {
-		let id = self.id;
+		let id = self.id.clone();
 		let state = self.state.clone();
 		async move {
 			loop {
@@ -450,7 +436,7 @@ impl Watch {
 				result?;
 				let snapshot = Snapshot {
 					graph: state.graph.clone(),
-					id,
+					id: id.clone(),
 					lock: state.lock.clone(),
 					solutions: state.solutions.clone(),
 					version: state.version,

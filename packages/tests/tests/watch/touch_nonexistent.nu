@@ -11,6 +11,7 @@ failure $output
 snapshot --normalize --redact $path $output.stderr '
 	error an error occurred
 	-> failed to touch the watch
+	   watch = <redacted>
 	-> the request failed
 	   status = 500 Internal Server Error
 	-> failed to touch the watch
