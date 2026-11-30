@@ -7,7 +7,7 @@ pub struct Config {
 }
 
 impl Config {
-	/// Create a configuration with the defaults for tests, which give the LMDB index and cache unique semaphore prefixes.
+	/// Create a configuration with the defaults for tests, which give the LMDB index and cache unique semaphore prefixes and keep one warm sandbox.
 	#[must_use]
 	pub fn new() -> Self {
 		Self::with_semaphore_namespace(None)
@@ -35,6 +35,9 @@ impl Config {
 				"posix_sem_prefix": index,
 			},
 			"remotes": {},
+			"runner": {
+				"sandbox_pool_size": 1,
+			},
 			"runners": true,
 			"tokio_single_threaded": true,
 			"v8_thread_pool_size": 1,

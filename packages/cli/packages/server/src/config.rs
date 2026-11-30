@@ -2045,7 +2045,7 @@ fn resolve_runner(source: Runner) -> tg::Result<server::Runner> {
 		target.restart_delay = value;
 	}
 	if let Some(value) = source.sandbox_pool_size {
-		target.sandbox_pool_size = value;
+		target.sandbox_pool_size = Some(value);
 	}
 	if let Some(value) = source.sandboxes {
 		target.sandboxes = Some(value);

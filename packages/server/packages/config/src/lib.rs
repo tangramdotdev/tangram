@@ -1216,7 +1216,8 @@ pub struct Runner {
 
 	pub sandbox_channel_capacity: usize,
 
-	pub sandbox_pool_size: usize,
+	/// The number of warm sandboxes that the runner keeps ready to claim, which defaults to its number of hardware threads.
+	pub sandbox_pool_size: Option<usize>,
 
 	pub sandbox_state_time_to_live: Duration,
 
@@ -1419,6 +1420,7 @@ pub struct Sandbox {
 
 	pub cgroup_cleanup_timeout: Duration,
 
+	/// The time that a sandbox has to spawn, connect, and send its namespaces when it starts.
 	pub connect_timeout: Duration,
 
 	pub control_channel_capacity: usize,
@@ -3177,7 +3179,7 @@ impl Default for Runner {
 			resources: RunnerResources::default(),
 			restart_delay: Duration::from_secs(1),
 			sandbox_channel_capacity: 256,
-			sandbox_pool_size: 1,
+			sandbox_pool_size: None,
 			sandbox_state_time_to_live: Duration::from_mins(1),
 			sandboxes: None,
 			scheduler_time_to_live: Duration::from_secs(10),
@@ -3243,7 +3245,7 @@ impl Default for Sandbox {
 			build_attempts: 3,
 			cgroup_cleanup_interval: Duration::from_millis(10),
 			cgroup_cleanup_timeout: Duration::from_secs(5),
-			connect_timeout: Duration::from_secs(5),
+			connect_timeout: Duration::from_secs(30),
 			control_channel_capacity: 256,
 			control_service: tangram_messenger::service::Options {
 				attempt_time_to_live: Duration::from_secs(10),

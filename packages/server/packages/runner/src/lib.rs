@@ -211,12 +211,12 @@ impl Component {
 			tg::runner::Capacity::default()
 		};
 
-		// Create the config, warming sandboxes only on runners.
+		// Create the config, warming sandboxes only on runners, as many as the available parallelism by default.
 		let sandbox_pool_size = if config
 			.roles
 			.contains(&tangram_server_core::config::Role::Runner)
 		{
-			config.runner.sandbox_pool_size
+			config.runner.sandbox_pool_size.unwrap_or(parallelism)
 		} else {
 			0
 		};

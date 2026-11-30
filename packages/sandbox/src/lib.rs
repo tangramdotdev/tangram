@@ -468,7 +468,14 @@ impl Sandbox {
 					self::run::spawn(&arg, &serve_arg, network.as_mut(), cgroup.as_ref()),
 				)
 				.await
-				.map_err(|error| tg::error!(!error, "timed out preparing the sandbox"))??;
+				.map_err(|error| {
+					tg::error!(
+						!error,
+						phase = %"spawn",
+						timeout = ?arg.connect_timeout,
+						"timed out spawning the sandbox"
+					)
+				})??;
 				(
 					output.process,
 					network,
@@ -498,7 +505,14 @@ impl Sandbox {
 					self::run::spawn_command(&mut command, Some(&cgroup.handle()?), None)?;
 				tokio::time::timeout_at(deadline, config.finish())
 					.await
-					.map_err(|error| tg::error!(!error, "timed out configuring the sandbox"))??;
+					.map_err(|error| {
+						tg::error!(
+							!error,
+							phase = %"spawn",
+							timeout = ?arg.connect_timeout,
+							"timed out configuring the sandbox"
+						)
+					})??;
 				(process, network, None, Some(cgroup), None, Vec::new())
 			},
 		};
@@ -519,7 +533,14 @@ impl Sandbox {
 			Backend::Seatbelt => {
 				tokio::time::timeout_at(deadline, self::seatbelt::spawn(&arg, &serve_arg))
 					.await
-					.map_err(|error| tg::error!(!error, "timed out preparing the sandbox"))??
+					.map_err(|error| {
+						tg::error!(
+							!error,
+							phase = %"spawn",
+							timeout = ?arg.connect_timeout,
+							"timed out spawning the sandbox"
+						)
+					})??
 			},
 			Backend::CloudHypervisor(_) => {
 				return Err(tg::error!("vm isolation is not supported on macos"));
@@ -578,6 +599,8 @@ impl Sandbox {
 				process.wait().await.ok();
 				return Err(tg::error!(
 					!error,
+					phase = %"connect",
+					timeout = ?arg.connect_timeout,
 					"timed out waiting for the sandbox to connect"
 				));
 			},
@@ -617,7 +640,14 @@ impl Sandbox {
 			};
 			let result = tokio::time::timeout_at(deadline, receive)
 				.await
-				.map_err(|error| tg::error!(!error, "timed out receiving the sandbox namespaces"))
+				.map_err(|error| {
+					tg::error!(
+						!error,
+						phase = %"receive namespaces",
+						timeout = ?arg.connect_timeout,
+						"timed out receiving the sandbox namespaces"
+					)
+				})
 				.and_then(|result| result);
 			match result {
 				Ok(namespaces) => Some(namespaces),
