@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# CLI, file, and inherited-descriptor inputs preserve the workload's standard streams.
+# CLI, file, and standard input socket inputs preserve the workload's standard streams.
 if $nu.os-info.name != 'linux' { skip_test 'this test requires linux' }
 let tangram = which tangram | first | get path
 let program = which 'true' | first | get path
@@ -21,21 +21,22 @@ for output in $outputs {
     assert equal $output.stderr "error\n"
 }
 
-# Configuration sources cannot be combined with each other or with launch options.
-for arguments in [[--config config.json --config-fd 3] [--config config.json --backend builtin] [--config-fd 3 --nice 1] [--config config.json -- /bin/true]] {
+# A configuration file cannot be combined with launch options.
+for arguments in [[--config config.json --backend builtin] [--config config.json -- /bin/true]] {
     let output = ^tangram sandbox run ...$arguments | complete
     failure $output
     assert ($output.stderr | str contains 'cannot be used with')
-}
-for fd in [0 1 2 999999] {
-    failure (^tangram sandbox run --config-fd $fd | complete)
 }
 '{invalid' | save invalid.json
 failure (^tangram sandbox run --config invalid.json | complete)
 { backend: { kind: builtin }, unknown: true, command: { args: [/bin/true] } } | to json | save unknown.json
 failure (^tangram sandbox run --config unknown.json | complete)
 
-# Reading a configuration larger than a pipe buffer does not block launch.
+# A standard input that is not a socket fails.
+failure ('' | ^tangram sandbox run | complete)
+failure (open --raw config.json | ^tangram sandbox run | complete)
+
+# Receiving a configuration larger than a socket buffer does not block launch.
 let environment = 0..63 | each { |index| { key: $'KEY_($index)', value: ('' | fill --width 4096 --character x) } } | transpose -r -d
 { backend: { kind: builtin }, command: { args: [$program], env: $environment } } | to json | save large.json
-success (^python3 $helper $tangram large.json | complete)
+success ('' | ^python3 $helper $tangram large.json | complete)

@@ -222,7 +222,6 @@ pub fn configure_command(command: &mut tokio::process::Command, arg: &Arg) -> tg
 	command
 		.arg("sandbox")
 		.arg("run")
-		.arg("--config-stdin")
 		.stdin(std::process::Stdio::from(OwnedFd::from(guest)));
 
 	// Start the configuration writer.
@@ -980,10 +979,11 @@ fn prepare_filesystem(
 	Ok(Some(filesystem))
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
 	use super::*;
 
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn configuration_round_trip() {
 		for backend in [
@@ -1012,20 +1012,28 @@ mod tests {
 	#[test]
 	fn large_configuration_with_descriptors() {
 		// Create a configuration larger than the socket buffer that refers to a descriptor.
-		let mut command_arg = Command::default();
+		let mut command = Command::default();
 		for index in 0..64 {
-			command_arg
-				.env
-				.insert(format!("KEY_{index}"), "x".repeat(4096));
+			command.env.insert(format!("KEY_{index}"), "x".repeat(4096));
 		}
 		let (reader, writer) = UnixStream::pair().unwrap();
+		#[cfg(target_os = "linux")]
+		let backend = Backend::Builtin(crate::builtin::run::Arg::default());
+		#[cfg(target_os = "macos")]
+		let backend = Backend::Seatbelt(crate::seatbelt::run::Arg {
+			cleanup_fd: Some(writer.as_raw_fd()),
+			profile: "profile".into(),
+		});
+		#[cfg(target_os = "linux")]
 		let options = Options {
 			user_namespace_fd: Some(writer.as_raw_fd()),
 			..Default::default()
 		};
-		let arg = Arg {
-			backend: Backend::Builtin(crate::builtin::run::Arg::default()),
-			command: command_arg,
+		#[cfg(target_os = "macos")]
+		let options = Options::default();
+		let mut arg = Arg {
+			backend,
+			command,
 			options,
 		};
 
@@ -1037,13 +1045,13 @@ mod tests {
 			send_config(&host, &contents, &descriptors)?;
 			(&host).write_all(b"after")
 		});
-		let received = receive_config_from(guest.as_fd()).unwrap();
+		let mut received = receive_config_from(guest.as_fd()).unwrap();
 		task.join().unwrap().unwrap();
 
 		// Verify that the configuration arrived with a descriptor for the same socket.
 		assert_eq!(received.command.env, arg.command.env);
-		let fd = received.options.user_namespace_fd.unwrap();
-		assert_ne!(fd, writer.as_raw_fd());
+		let fd = *received.descriptors_mut()[0];
+		assert_ne!(fd, *arg.descriptors_mut()[0]);
 
 		// SAFETY: The received descriptor is owned by the configuration.
 		let mut stream = unsafe { UnixStream::from_raw_fd(fd) };

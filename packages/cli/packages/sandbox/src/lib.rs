@@ -42,6 +42,7 @@ pub enum Command {
 	#[command(alias = "ls")]
 	List(self::list::Args),
 
+	/// Run a sandbox with the launch configuration from a file, from the launch options, or otherwise from the standard input, a socket on which the configuration's descriptors are sent and that stays open for the sandbox server.
 	#[command(hide = true)]
 	Run(self::run::Args),
 
