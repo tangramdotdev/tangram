@@ -672,11 +672,15 @@ impl Inner {
 		&self,
 		specifier: &tg::Specifier,
 	) -> std::io::Result<Option<NamedNodeEntry>> {
+		// Report a specifier that begins with a dot as absent without a request, because a reference that begins with a dot is a path.
+		let specifier = specifier.to_string();
+		if specifier.starts_with('.') {
+			return Ok(None);
+		}
+
+		// Resolve the specifier to a named node, and report a group, organization, or user as a directory.
 		let location = Some(tg::Location::Local(tg::location::Local::default()).into());
-		let pattern = specifier
-			.to_string()
-			.parse()
-			.map_err(std::io::Error::other)?;
+		let pattern = specifier.parse().map_err(std::io::Error::other)?;
 		let entry = tg::reference::Options {
 			location: location.clone(),
 			..Default::default()
@@ -698,6 +702,7 @@ impl Inner {
 			.then_some(NamedNodeEntry::Directory));
 		}
 
+		// Get the tag's target, and report it as a symlink.
 		let id = tg::tag::Id::try_from(id).map_err(std::io::Error::other)?;
 		let selector = tg::tag::Selector::Id(id);
 		let arg = tg::tag::get::Arg {
@@ -2934,6 +2939,21 @@ mod tests {
 				.lookup(vfs::ROOT_NODE_ID, &fixture.directory.to_string()),
 			None,
 		);
+	}
+
+	#[test]
+	fn root_names_that_begin_with_a_dot_are_absent() {
+		// Look up names that begin with a dot through a provider without a server, so that a lookup that sends a request fails.
+		let fixture = fixture(true);
+		let inner = fixture.provider.inner.clone();
+		for name in [".localized", ".Spotlight-V100", "._child"] {
+			let id = fixture
+				.provider
+				.runtime
+				.block_on(inner.lookup(vfs::ROOT_NODE_ID, name))
+				.unwrap();
+			assert_eq!(id, None, "expected {name} to be absent");
+		}
 	}
 
 	#[test]
