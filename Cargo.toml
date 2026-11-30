@@ -297,7 +297,6 @@ napi = { version = "3.11", default-features = false, features = ["napi4"] }
 napi-build = "2.3"
 napi-derive = "3.6"
 neli = "0.7"
-notify = "9"
 num = "0.4"
 num-derive = "0.5"
 num-traits = "0.2"

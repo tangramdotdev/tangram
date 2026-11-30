@@ -4,8 +4,8 @@ use {
 };
 
 pub use tangram_server_watch_core::{
-	Checkpoint, Expire, Key, LockWriteGuard, Message, NewArg, Snapshot, State, UpdateArg, Watch,
-	Watches,
+	Checkpoint, Event, EventKind, Expire, Key, LockWriteGuard, Message, NewArg, Snapshot, State,
+	UpdateArg, Watch, Watches,
 };
 
 /// The watch component.

@@ -85,3 +85,38 @@ async fn cached_directory() {
 		}
 	}
 }
+
+// Matching within a root checks ignored ancestors and invalidation reloads edited ignore files.
+#[tokio::test]
+async fn matches_within_and_invalidate() {
+	let temp = tangram_util::fs::Temp::new().unwrap();
+	std::fs::create_dir(temp.path()).unwrap();
+	let root = temp.path().join("root");
+	let artifact = Artifact::from(util::directory! {
+		".gitignore" => util::file!("target/\n"),
+		"target" => util::directory! {
+			"debug" => util::directory! {
+				"artifact.o" => util::file!(""),
+			},
+		},
+	});
+	artifact.to_path(&root).await.unwrap();
+	let mut ignorer = Ignorer::new(vec![".gitignore".into()], None).unwrap();
+
+	// A deleted file inside an ignored directory still matches when is_directory is supplied.
+	let deleted = root.join("target/debug/deleted.o");
+	assert!(
+		ignorer
+			.matches_within(Some(&root), &deleted, Some(false))
+			.unwrap()
+	);
+
+	// Updating .gitignore and invalidating the directory unignores the subtree.
+	std::fs::write(root.join(".gitignore"), "").unwrap();
+	ignorer.invalidate(&root).unwrap();
+	assert!(
+		!ignorer
+			.matches_within(Some(&root), &deleted, Some(false))
+			.unwrap()
+	);
+}

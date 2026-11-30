@@ -61,6 +61,60 @@ impl Ignorer {
 		})
 	}
 
+	pub fn invalidate(&mut self, dir: &Path) -> Result<(), Error> {
+		let Ok(relative) = dir.strip_prefix("/") else {
+			return Err(Error::Path);
+		};
+		let mut components = relative.components().peekable();
+		if components.peek().is_none() {
+			let root = Self::node_with_path_and_file_names(Path::new("/"), &self.file_names)?;
+			self.nodes.clear();
+			self.nodes.push(root);
+			return Ok(());
+		}
+		let mut index = 0;
+		while let Some(component) = components.next() {
+			let std::path::Component::Normal(name) = component else {
+				return Err(Error::Path);
+			};
+			if components.peek().is_none() {
+				self.nodes[index].children.remove(name);
+				return Ok(());
+			}
+			let Some(child) = self.nodes[index].children.get(name).copied() else {
+				return Ok(());
+			};
+			index = child;
+		}
+
+		Ok(())
+	}
+
+	pub fn matches_within(
+		&mut self,
+		root: Option<&Path>,
+		path: &Path,
+		is_directory: Option<bool>,
+	) -> Result<bool, Error> {
+		if let Some(root) = root
+			&& path.starts_with(root)
+		{
+			let mut ancestors = path
+				.ancestors()
+				.skip(1)
+				.take_while(|ancestor| *ancestor != root)
+				.collect::<Vec<_>>();
+			ancestors.reverse();
+			for ancestor in ancestors {
+				if self.matches(Some(root), ancestor, Some(true))? {
+					return Ok(true);
+				}
+			}
+		}
+
+		self.matches(root, path, is_directory)
+	}
+
 	pub fn matches(
 		&mut self,
 		root: Option<&Path>,
@@ -156,7 +210,12 @@ impl Ignorer {
 		for name in file_names {
 			let contents = match std::fs::read_to_string(path.join(name)) {
 				Ok(contents) => contents,
-				Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+				Err(error)
+					if matches!(
+						error.kind(),
+						std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+					) =>
+				{
 					continue;
 				},
 				Err(error) => {

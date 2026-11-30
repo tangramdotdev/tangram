@@ -5,7 +5,7 @@ use {
 	tangram_http::body::Boxed as BoxBody,
 	tangram_server_core::{
 		Session,
-		watch::{Message, Watches},
+		watch::{Event, EventKind, Message, Watches},
 	},
 };
 
