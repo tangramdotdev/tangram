@@ -174,7 +174,14 @@ impl Pool {
 		);
 		let mut queue = self.inner.lock().unwrap();
 		let queue = queue.as_mut().filter(|queue| queue.key == key)?;
-		let task = queue.tasks.pop_front()?;
+
+		// Take the first warm sandbox that is ready, or the oldest one if none is ready, and replace it.
+		let position = queue
+			.tasks
+			.iter()
+			.position(Task::is_finished)
+			.unwrap_or_default();
+		let task = queue.tasks.remove(position)?;
 		queue.tasks.push_back(spawn(component, session));
 
 		Some(task)

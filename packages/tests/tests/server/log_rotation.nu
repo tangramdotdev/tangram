@@ -6,6 +6,7 @@ let directory = mktemp -d
 let config_path = $directory | path join 'config.json'
 {
 	log: { max_files: 3, max_size: 1024 },
+	runner: { sandbox_pool_size: 0 },
 	tracing: { filter: 'tangram_http=trace' },
 	vfs: false,
 } | to json | save $config_path
