@@ -298,7 +298,11 @@ impl std::str::FromStr for Node {
 		if let Ok(id) = s.parse() {
 			return Ok(Self::Id(id));
 		}
-		if s.starts_with('.') || s.starts_with('/') {
+		if matches!(s, "." | "..")
+			|| s.starts_with("./")
+			|| s.starts_with("../")
+			|| s.starts_with('/')
+		{
 			let path = s.trim_prefix("./").into();
 			return Ok(Self::Path(path));
 		}
@@ -392,5 +396,63 @@ mod tests {
 			reference.options().get.as_deref(),
 			Some(Path::new("src/util.tg.ts"))
 		);
+	}
+
+	// Only dot, dot-dot, ./, ../, and / prefixes parse as paths, while other dot-prefixed strings parse as specifiers and round-trip.
+	#[test]
+	fn paths_and_dot_prefixed_specifiers() {
+		for (input, expected_path, expected_display) in [
+			(".", ".", "."),
+			("..", "..", ".."),
+			("./foo", "foo", "./foo"),
+			("./.team", ".team", "./.team"),
+			("./..foo", "..foo", "./..foo"),
+			("../foo", "../foo", "../foo"),
+			("../.team", "../.team", "../.team"),
+			("/foo", "/foo", "/foo"),
+			("/.team", "/.team", "/.team"),
+		] {
+			let reference = input.parse::<tg::Reference>().unwrap();
+			assert_eq!(
+				reference.node(),
+				&tg::reference::Node::Path(PathBuf::from(expected_path)),
+				"{input}",
+			);
+			let rendered = reference.to_string();
+			assert_eq!(rendered, expected_display, "{input}");
+			assert_eq!(
+				rendered.parse::<tg::Reference>().unwrap(),
+				reference,
+				"{input}",
+			);
+		}
+
+		for input in [
+			".team",
+			".team/member",
+			".localized",
+			".Spotlight-V100",
+			"._dir_010000000000000000000000000000000000000000000000000000",
+			"..foo",
+			".team/*",
+		] {
+			let reference = input.parse::<tg::Reference>().unwrap();
+			assert_eq!(
+				reference.node(),
+				&tg::reference::Node::Specifier(input.parse().unwrap()),
+				"{input}",
+			);
+			let rendered = reference.to_string();
+			assert_eq!(rendered, input, "{input}");
+			assert_eq!(
+				rendered.parse::<tg::Reference>().unwrap(),
+				reference,
+				"{input}",
+			);
+		}
+
+		for input in [".foo+bar", ".foo bar", ".*", ".team/"] {
+			assert!(input.parse::<tg::Reference>().is_err(), "{input}");
+		}
 	}
 }

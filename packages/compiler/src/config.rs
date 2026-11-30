@@ -268,11 +268,7 @@ impl Compiler {
 			let path = path
 				.to_str()
 				.ok_or_else(|| tg::error!("invalid import path"))?;
-			let reference = if path.starts_with('.') {
-				path.parse()?
-			} else {
-				format!("./{path}").parse()?
-			};
+			let reference = tg::Reference::with_path(path.trim_prefix("./").into());
 			let import_ = tg::module::Import {
 				kind: Some(import.kind),
 				reference,

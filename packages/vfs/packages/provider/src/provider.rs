@@ -673,16 +673,14 @@ impl Inner {
 		specifier: &tg::Specifier,
 	) -> std::io::Result<Option<NamedNodeEntry>> {
 		let location = Some(tg::Location::Local(tg::location::Local::default()).into());
-		let pattern = specifier
-			.to_string()
-			.parse()
-			.map_err(std::io::Error::other)?;
 		let entry = tg::reference::Options {
 			location: location.clone(),
 			..Default::default()
 		};
-		let reference =
-			tg::Reference::with_node_and_options(tg::reference::Node::Specifier(pattern), entry);
+		let reference = tg::Reference::with_node_and_options(
+			tg::reference::Node::Specifier(specifier.clone().into()),
+			entry,
+		);
 		let output = self.try_get_reference(&reference).await?;
 		let Some(output) = output else {
 			return Ok(None);
