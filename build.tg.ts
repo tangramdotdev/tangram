@@ -588,15 +588,13 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 		}
 	}
 
-	// Run each batch in a sandbox, one test at a time, and read each test's result from the runner's output.
-	const failed: Record<string, string> = {};
-	let passed = 0;
-	let skipped = 0;
-	const runBatch = async (batch: {
-		directory: string;
-		tests: Array<string>;
-	}) => {
-		const { directory, tests } = batch;
+	// Run tests from one directory in a sandbox, one test at a time, and read each test's result from the runner's output. A run name makes the command unique, so that its result does not come from the cache.
+	const runTests = async (
+		directory: string,
+		tests: Array<string>,
+		run?: string,
+	) => {
+		const marker = run === undefined ? "" : `# Run ${run}.`;
 
 		// Add the batch's directory to the repository, or only the files of the tests directory for the tests that are directly in it.
 		const batchDirectory =
@@ -617,6 +615,8 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 			)
 			.join(" ");
 		const text = await std.build`
+			${marker}
+
 			# Install std's loader at the path that the executables request, and its libraries in /lib.
 			mkdir -p /lib "$(dirname ${interpreter})"
 			ln -s ${ldso} ${interpreter}
@@ -655,6 +655,30 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 			.then(tg.File.expect)
 			.then((file) => file.text);
 		const results = readResults(removeColors(text));
+
+		return results;
+	};
+
+	// Run each batch, and run its failed tests again in a command that is unique to this run, because a batch's result is cached with its failures, so that a test that failed once does not fail until its inputs change.
+	const run = `${Date.now()}`;
+	const failed: Record<string, string> = {};
+	let passed = 0;
+	let skipped = 0;
+	const runBatch = async (batch: {
+		directory: string;
+		tests: Array<string>;
+	}) => {
+		const { directory, tests } = batch;
+		const results = await runTests(directory, tests);
+		const retried = tests.filter((test) => {
+			const kind = results.get(test)?.kind;
+			return kind !== "passed" && kind !== "skipped";
+		});
+		if (retried.length > 0) {
+			for (const [test, result] of await runTests(directory, retried, run)) {
+				results.set(test, result);
+			}
+		}
 		for (const test of tests) {
 			const result = results.get(test);
 			if (result === undefined) {
