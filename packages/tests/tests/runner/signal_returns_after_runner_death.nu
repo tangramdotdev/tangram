@@ -30,7 +30,7 @@ assert equal $log ready
 
 # Hold the runner after it receives and acknowledges the signal request but before it responds.
 let signal_watch = tg --url $runner.url checkpoint watch runner.process.control.signal.received | from json | get watch
-let local_socket = $local.url | str replace 'http+unix://' '' | url decode
+let local_socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let body = { signal: TERM, tokens: $spawned.tokens } | to json --raw
 let signal = job spawn {
 	let job_id = job id

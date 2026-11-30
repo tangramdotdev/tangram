@@ -28,7 +28,7 @@ let process = $spawned.process
 
 # Hold the runner after it receives and acknowledges the tty size request but before it responds.
 let tty_watch = tg --url $runner.url checkpoint watch runner.process.control.tty.received | from json | get watch
-let local_socket = $local.url | str replace 'http+unix://' '' | url decode
+let local_socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let body = { size: { cols: 100, rows: 30 }, tokens: $spawned.tokens } | to json --raw
 let request = job spawn {
 	let job_id = job id

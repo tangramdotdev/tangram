@@ -34,7 +34,7 @@ let sandbox = tg --url $remote.url --token $root_token sandbox create --no-token
 let alice = tg --url $runner.url login --verbose --name alice | from json
 tg --url $runner.url --token $alice.token remote put default $remote.url
 tg --url $runner.url --token $root_token grant $alice.user.id node $sandbox
-let socket = $runner.url | str replace 'http+unix://' '' | url decode
+let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let root_headers = { Authorization: $'Bearer ($root_token)', 'Content-Type': 'application/json' }
 let reader_headers = { Authorization: $'Bearer ($alice.token)', 'Content-Type': 'application/json' }
 let output = http post --full --allow-errors --max-time 10sec --unix-socket $socket --headers $reader_headers $'http://localhost/sandboxes/($sandbox)/destroy' '{"location":"remote"}'

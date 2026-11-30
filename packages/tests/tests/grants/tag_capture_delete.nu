@@ -9,7 +9,7 @@ let local = server spawn --config {
 }
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let missing = 'fil_010000000000000000000000000000000000000000000000000000'
 let expression = 'tg.file({"contents":"deleted","dependencies":{"missing":{"node":MISSING}}})'
 	| str replace MISSING $missing

@@ -31,7 +31,7 @@ success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.state
 tg --url $runner.url checkpoint continue runner.sandbox.state.inserted $state_watch 0
 tg --url $runner.url checkpoint unwatch runner.sandbox.state.inserted $state_watch
 let sandbox = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.connect $connect_watch 0 | from json | get params.sandbox
-let socket = $runner.url | str replace 'http+unix://' '' | url decode
+let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let query = { location: 'remote(hint)' } | url build-query
 let output = http get --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)?($query)'
 assert equal $output.location remote

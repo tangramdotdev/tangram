@@ -35,7 +35,7 @@ tg --url $remote.url --token $root_token index
 failure (tg --url $remote.url --token $root_token process get $process | complete) "the remote must not store the process"
 
 # The sandbox retains its ordered process IDs even before those process records are transferred.
-let socket = $remote.url | str replace 'http+unix://' '' | url decode
+let socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let output = http get --raw --max-time 10sec --unix-socket $socket --headers { Authorization: $'Bearer ($alice.token)' } $'http://localhost/sandboxes/($sandbox)/processes'
 let processes = $output | lines | where { $in starts-with 'data: ' } | each { str substring 6.. | from json } | get data | flatten
 assert equal $processes [$process]

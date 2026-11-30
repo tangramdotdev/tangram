@@ -39,7 +39,7 @@ for case in [
 		'
 	}
 	let command = tg --token $root_token build $path | str trim | split row '?' | first
-	let socket = $server.url | str replace 'http+unix://' '' | url decode
+	let socket = $server.url | str replace 'http+unix://' '' | url decode | path expand
 	let output = http get --headers { Authorization: $'Bearer ($root_token)', Accept: 'application/json' } --unix-socket $socket $'http://localhost/objects/($command)'
 	let token = $output.tokens.local.0
 	let reference = $'($command)?tokens[local][0]=($token | url encode --all)'

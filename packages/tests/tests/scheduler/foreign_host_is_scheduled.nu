@@ -44,7 +44,7 @@ assert not ($output.stderr | str contains "cannot run process with host")
 
 # A spawn of a command given by ID with a foreign host is rejected.
 let command = tg --url $server.url build $"($path)#command" | str trim | split row '?' | first
-let socket = $server.url | str replace 'http+unix://' '' | url decode
+let socket = $server.url | str replace 'http+unix://' '' | url decode | path expand
 let arg = {
 	cached: false,
 	command: { node: $command },

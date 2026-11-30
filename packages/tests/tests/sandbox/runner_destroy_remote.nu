@@ -15,7 +15,7 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
 let sandbox = tg --url $remote.url --token $root_token sandbox create --wait --no-tokens | referent node
-let socket = $runner.url | str replace 'http+unix://' '' | url decode
+let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let headers = { Authorization: $'Bearer ($root_token)', 'Content-Type': 'application/json' }
 tg --url $runner.url --token $root_token index
 let output = http get --max-time 10sec --unix-socket $socket --headers $headers $'http://localhost/sandboxes/($sandbox)?location=remote'

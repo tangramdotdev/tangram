@@ -58,7 +58,7 @@ let case = tg --token $alice.token build $path | from json
 tg --token $alice.token index
 assert equal $case.module.referent.node $'graph=($case.graph)&index=0&kind=file'
 
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 
 # The first resolution returns a token through which Bob can read the dependency graph, which Bob cannot read by its ID alone.
 failure (tg --token $bob.token get $case.dependencyGraph | complete) 'bob must not read the object by its ID alone'

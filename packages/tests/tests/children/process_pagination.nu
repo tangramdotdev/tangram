@@ -44,7 +44,7 @@ assert equal ($tail | child_names) [b c] "end-relative positions should work acr
 tg wait $build.process | ignore
 tg index
 let process = $build.process | split row '?' | first
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let output = http get --raw --max-time 10sec --unix-socket $socket $'http://localhost/processes/($process)/children?position=end.-2&size=1'
 let chunks = $output | lines | where { $in starts-with 'data: ' } | each { str substring 6.. | from json }
 assert equal ($chunks | get position) [1 2]

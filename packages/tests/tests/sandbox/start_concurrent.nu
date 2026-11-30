@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn --config {
 	advanced: { checkpoints: true },
 }
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 
 # Stop a sandbox.
 let sandbox = tg sandbox create --wait --no-tokens | referent node

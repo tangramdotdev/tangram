@@ -7,7 +7,7 @@ let local = server spawn --config {
 	sandbox: { status_wakeup_interval: 3600.0 },
 }
 let sandbox = tg sandbox create --wait --no-tokens | referent node
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let query = { location: 'local(hint)' } | url build-query
 let output = http get --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)?($query)'
 assert equal $output.data.status started

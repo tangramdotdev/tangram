@@ -11,7 +11,7 @@ let local = server spawn --config {
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
 let eve = tg login --verbose --name eve | from json
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let directory = tg --token $alice.token put --no-tokens 'tg.directory({
 	"artifact_link": tg.symlink({ "artifact": tg.directory({ "program": tg.file("contents") }) }),
 	"artifact_path_link": tg.symlink({

@@ -15,7 +15,7 @@ failure (tg --url $remote_destination.url --token $bob.token get --local $privat
 tg --url $remote_destination.url --token $bob.token remote put default $local_source.url
 
 # Call the pull endpoint directly so the CLI does not first try to resolve the private object.
-let socket = $remote_destination.url | str replace 'http+unix://' '' | url decode
+let socket = $remote_destination.url | str replace 'http+unix://' '' | url decode | path expand
 let response = http post --max-time 10sec --raw --content-type application/json --headers { Authorization: $'Bearer ($bob.token)' } --unix-socket $socket http://localhost/pull { nodes: [$private], source: 'remote' } | stream header
 assert ($response.stream | str contains 'event: error') "the pull from the empty source should fail"
 let nodes = $response.header.nodes

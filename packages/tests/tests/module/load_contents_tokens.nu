@@ -6,7 +6,7 @@ let local = server spawn --config {
 }
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let text = 'export default () => 1;'
 let file = tg --token $root_token put --no-tokens 'tg.file("export default () => 1;")' | referent node
 let graph = tg --token $root_token put --no-tokens 'tg.graph({ "nodes": [{ "kind": "file", "contents": tg.blob("export default () => 1;") }] })' | referent node

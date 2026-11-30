@@ -9,7 +9,7 @@ let local = server spawn --name local --config {
 		destination: { url: $destination.url },
 	},
 }
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 for operation in [push pull] {
 	for explicit_null in [false true] {
 		let value = $'($operation)-($explicit_null)'
@@ -20,7 +20,7 @@ for operation in [push pull] {
 		let response = http post --raw --max-time 20sec --content-type application/json --unix-socket $socket --headers { Accept: 'text/event-stream' } $'http://localhost/($operation)' $arg
 		assert not ($response | stream header | get stream | str contains 'event: error') 'the transfer should use the default remote source'
 		let target_url = if $operation == push { $destination.url } else { $local.url }
-		let target_socket = $target_url | str replace 'http+unix://' '' | url decode
+		let target_socket = $target_url | str replace 'http+unix://' '' | url decode | path expand
 		let data = http get --max-time 10sec --unix-socket $target_socket --headers { Accept: 'application/json' } $'http://localhost/objects/($id)' | get data.value.bytes | decode base64 | decode utf-8
 		assert equal $data $value
 	}
@@ -34,7 +34,7 @@ for explicit_null in [false true] {
 	let arg = if $explicit_null { $arg | insert destination null } else { $arg }
 	let response = http post --raw --max-time 20sec --content-type application/json --unix-socket $socket --headers { Accept: 'text/event-stream' } 'http://localhost/push' $arg
 	assert not ($response | stream header | get stream | str contains 'event: error') 'the transfer should use the default remote destination'
-	let source_socket = $source.url | str replace 'http+unix://' '' | url decode
+	let source_socket = $source.url | str replace 'http+unix://' '' | url decode | path expand
 	let data = http get --max-time 10sec --unix-socket $source_socket --headers { Accept: 'application/json' } $'http://localhost/objects/($id)' | get data.value.bytes | decode base64 | decode utf-8
 	assert equal $data $value
 }
@@ -42,7 +42,7 @@ for explicit_null in [false true] {
 # The CLI leaves default remote selection to the server.
 let pushed = tg --url $local.url put --no-tokens 'tg.blob("cli-push")' | referent node
 tg --url $local.url push $pushed
-let source_socket = $source.url | str replace 'http+unix://' '' | url decode
+let source_socket = $source.url | str replace 'http+unix://' '' | url decode | path expand
 let data = http get --max-time 10sec --unix-socket $source_socket --headers { Accept: 'application/json' } $'http://localhost/objects/($pushed)' | get data.value.bytes | decode base64 | decode utf-8
 assert equal $data 'cli-push'
 let pulled = tg --url $source.url put --no-tokens 'tg.blob("cli-pull")' | referent node

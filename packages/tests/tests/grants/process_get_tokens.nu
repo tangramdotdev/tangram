@@ -24,7 +24,7 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 let owner = tg login --verbose --name owner | from json
 let reader = tg login --verbose --name reader | from json
 let stranger = tg login --verbose --name stranger | from json
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let command = tg --token $root put --no-tokens 'tg.command({"executable":"/bin/true","host":"x86_64-linux"})' | referent node
 let output = tg --token $root put --no-tokens 'tg.directory({"child":tg.file("output")})' | referent node
 let log = tg --token $root put --no-tokens 'tg.blob("log")' | referent node
@@ -62,6 +62,7 @@ let searches = {
 }
 $config | upsert verification.permissions { initial: $searches, final: $searches } | to json | save --force $local.config_path
 let local = server start $local
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 for flags in [[false false] [true false] [false true] [true true]] {
 	let result = get-process $socket $stranger.token $parent $scoped $flags.0 $flags.1
 	success (tg --token $stranger.token get --bytes $result.data.command | complete) 'node command permissions must authorize the command object'

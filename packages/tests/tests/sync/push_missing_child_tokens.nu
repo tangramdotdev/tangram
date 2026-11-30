@@ -38,7 +38,7 @@ def test [hold_verification: bool ...args] {
 	# Give Alice a token for the directory subtree.
 	let alice = tg --url $local.url login --verbose --name alice | from json
 	tg --url $local.url --token $alice.token remote put default $remote.url
-	let socket = $local.url | str replace 'http+unix://' '' | url decode
+	let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 	let token = (http get --headers { Accept: 'application/json', Authorization: $'Bearer ($root_token)' } --unix-socket $socket $'http://localhost/objects/($directory)' | get tokens.local.0)
 	let referent = $'($directory)?tokens[local][0]=($token | url encode --all)'
 

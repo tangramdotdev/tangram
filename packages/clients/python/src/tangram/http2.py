@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
+import os
 import ssl
 from collections.abc import AsyncIterable, AsyncIterator
 from dataclasses import dataclass, field
@@ -96,7 +98,7 @@ class Session:
             config = default_http2_config()
         validate_http2_config(config)
         if url.startswith("http+unix://"):
-            path = unquote(url.removeprefix("http+unix://"))
+            path = resolve_unix_socket_path(unquote(url.removeprefix("http+unix://")))
             async with asyncio.timeout(connect_timeout):
                 reader, writer = await asyncio.open_unix_connection(path)
             return cls(reader, writer, "http", "localhost", config)
@@ -366,3 +368,13 @@ class Session:
         self.streams.clear()
         self.writer.close()
         await self.writer.wait_closed()
+
+
+def resolve_unix_socket_path(path: str) -> str:
+    """Follow the symlink that a server creates for a socket path too long to bind."""
+    try:
+        return os.readlink(path)
+    except OSError as error:
+        if error.errno == errno.EINVAL:
+            return path
+        raise

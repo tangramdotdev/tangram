@@ -71,7 +71,7 @@ for location in [remote 'local(east)'] {
 		# Hold execution to isolate spawn ordering from concurrent artifact checkout.
 		let run_watch = tg --url $runner.url checkpoint watch runner.process.run | from json | get watch
 		let push_watch = tg --url $local.url checkpoint watch process.spawn.command.push.finished | from json | get watch
-		let socket = $local.url | str replace 'http+unix://' '' | url decode
+		let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 		let command = if $inline {
 			{ node: { executable: { node: { artifact: $file } }, host: $host } }
 		} else {

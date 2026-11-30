@@ -23,7 +23,7 @@ let bob_local = server spawn --name bob-local --config {
 # Bob also holds a valid proof for an unrelated resource.
 let unrelated = tg --url $remote.url --token $bob.token put --no-tokens 'tg.file("unrelated")' | referent node
 tg --url $remote.url --token $root_token index
-let socket = $remote.url | str replace 'http+unix://' '' | url decode
+let socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let unrelated_token = (
 	http get --headers { Accept: 'application/json', Authorization: $'Bearer ($bob.token)' } --unix-socket $socket $'http://localhost/objects/($unrelated)'
 	| get tokens.local.0

@@ -35,7 +35,7 @@ for kind in [object process] {
 		$process
 	}
 	let blocker = tg --url $local.url --token $root_token put --no-tokens 'tg.blob("later")' | referent node
-	let socket = $remote.url | str replace 'http+unix://' '' | url decode
+	let socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 	let headers = { Accept: 'application/json', Authorization: $'Bearer ($root_token)' }
 
 	# Hold the node before storage and leave a second object held until every read has completed.

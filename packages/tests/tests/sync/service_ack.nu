@@ -31,7 +31,7 @@ wait_for_log { log: $push_log } 'tokens[remote][0]'
 let referent = open --raw $push_log | lines | where {|line| $line =~ 'tokens\[remote\]' } | first | str trim | str replace --regex '^info ' ''
 let sync = $'http://localhost/($referent)' | url parse | get params | where key == 'tokens[remote][0]' | first | get value
 let query = { 'tokens[local][0]': $sync } | url build-query
-let socket = $remote.url | str replace 'http+unix://' '' | url decode
+let socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let read = job spawn {
 	let job_id = job id
 	let headers = { Authorization: $'Bearer ($root_token)' }

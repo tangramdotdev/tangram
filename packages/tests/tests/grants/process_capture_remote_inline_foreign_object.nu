@@ -28,7 +28,7 @@ failure (tg --url $remote.url --token $eve.token get --bytes $file | complete) "
 let params = { resource: $file } | to json --raw
 let advanced = tg --url $runner.url --token $runner_root checkpoint watch permission_capture.advanced --params $params | from json | get watch
 let indexing = tg --url $runner.url --token $runner_root checkpoint watch runner.process.index.started | from json | get watch
-let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode
+let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let arg = {
 	cached: false
 	command: { node: {
@@ -59,7 +59,7 @@ tg --url $runner.url --token $runner_root index
 tg --url $runner.url --token $runner_root index
 
 # The remote indexing checkpoint above excludes the local spawn path, even if checkout denies the private argument.
-let socket = $runner.url | str replace 'http+unix://' '' | url decode
+let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let response = http get --unix-socket $socket --headers { Authorization: $'Bearer ($runner_root)' } $'http://localhost/processes/($process)?location=local'
 assert (($response.data.command.node | describe) | str starts-with record)
 assert ($response.data.command.node.args | to json --raw | str contains $file)

@@ -30,10 +30,10 @@ let process = $spawned.process | split row '?' | first
 tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | ignore
 
 # Preserve the remote capability alongside any locally issued capability.
-let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode
+let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let remote_response = http get --unix-socket $remote_socket --headers { Authorization: $'Bearer ($root_token)' } $'http://localhost/processes/($process)'
 let remote_token = $remote_response.tokens.local.0
-let socket = $runner.url | str replace 'http+unix://' '' | url decode
+let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let query = { location: 'remote(hint)', 'tokens[remote][0]': $remote_token } | url build-query
 let response = http get --unix-socket $socket $'http://localhost/processes/($process)?($query)'
 assert equal $response.location remote "the process still belongs to the remote"

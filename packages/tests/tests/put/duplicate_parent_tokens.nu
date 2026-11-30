@@ -12,7 +12,7 @@ let local = server spawn --name local --config {
 	}
 }
 let alice = tg login --verbose --name alice | from json
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 for reverse in [false true] {
 	let file = tg --token $root_token put --no-tokens (['tg.file("duplicate parent ' ($reverse | into string) '")'] | str join) | referent node
 	let output = http get --headers { Accept: application/json, Authorization: $'Bearer ($root_token)' } --unix-socket $socket $'http://localhost/objects/($file)'

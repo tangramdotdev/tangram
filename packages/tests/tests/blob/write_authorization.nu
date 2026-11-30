@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Writing bytes returns subtree authorization for the blob.
 
 let local = server spawn
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 
 let output = (
 	'hello'

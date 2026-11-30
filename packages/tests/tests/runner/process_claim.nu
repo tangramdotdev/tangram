@@ -56,7 +56,7 @@ tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
 success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.header $header_watch 1 | complete) "the remote should hold the child's control header"
 
 # Send a request with a token and a process header, and return the response status.
-let socket = $remote.url | str replace 'http+unix://' '' | url decode
+let socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let script = "
 import http.client, socket, sys
 path, token, process = sys.argv[1:]

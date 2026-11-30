@@ -31,7 +31,7 @@ for mode in [single batch sync] {
 	match $mode {
 		single => { tg --url $a.url --token $root tag put --force $mode $target },
 		batch => {
-			let socket = $a.url | str replace 'http+unix://' '' | url decode
+			let socket = $a.url | str replace 'http+unix://' '' | url decode | path expand
 			{ force: true, tags: [{ specifier: $mode, target: { kind: object, id: $target } }] }
 			| http post --content-type application/json --headers { Authorization: $'Bearer ($root)' } --unix-socket $socket 'http://localhost/tags/batch'
 			| ignore

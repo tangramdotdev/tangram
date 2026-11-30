@@ -41,7 +41,7 @@ for location in [local remote] {
 	tg --url $local_owner.url --token $root_token sandbox wait $sandbox | ignore
 	tg --url $local_owner.url --token $root_token index
 
-	let socket = $runner.url | str replace 'http+unix://' '' | url decode
+	let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 	let headers = if $location == local { { Authorization: $'Bearer ($root_token)' } } else { {} }
 	let processes = http get --raw --max-time 10sec --unix-socket $socket --headers $headers $'http://localhost/sandboxes/($sandbox)/processes?location=($location)&size=1&timeout=0'
 	let chunks = $processes | lines | where { str starts-with 'data: {' } | each { str replace 'data: ' '' | from json }

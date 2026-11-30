@@ -16,7 +16,7 @@ let runner = server spawn --name runner --config {
 let sandbox = tg --url $local_owner.url sandbox create --no-tokens | referent node
 tg --url $local_owner.url index
 let watch = tg --url $local_owner.url checkpoint watch sandbox.get.index | from json | get watch
-let socket = $local_owner.url | str replace 'http+unix://' '' | url decode
+let socket = $local_owner.url | str replace 'http+unix://' '' | url decode | path expand
 let reader = job spawn {
 	let job_id = job id
 	let output = http get --raw --max-time 15sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/processes'

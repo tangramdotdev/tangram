@@ -12,7 +12,7 @@ let local = server spawn --config {
 let users = [alice bob carol] | each { |name| tg --token $root login --verbose --name $name | from json }
 let target = tg --token $root put --no-tokens 'tg.file("replacement")' | referent node
 stop_nats $nats
-let socket = $local.url | str replace 'http+unix://' '' | url decode
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let tags = $users | each { |user| { specifier: $user.user.specifier, target: { kind: object, id: $target } } }
 { force: true, tags: $tags }
 | http post --content-type application/json --headers { Authorization: $'Bearer ($root)' } --unix-socket $socket 'http://localhost/tags/batch'
