@@ -469,9 +469,17 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 		})
 		.then(tg.Directory.expect);
 
-	// Add the Node.js packages and the JavaScript client to the repository that the tests mount.
-	const repository = await tg.directory(source, modules, {
+	// Create the repository that the tests mount with only what they read, the Node.js packages with the JavaScript client and the test utilities with the module that they import, so that a change to another file does not run the tests again. The runner finds the repository relative to its own package, so that directory must exist.
+	const testsDirectory = await source
+		.get("packages/tests/tests")
+		.then(tg.Directory.expect);
+	const repository = await tg.directory(modules, {
 		"packages/clients/javascript/dist": javascriptClient,
+		"packages/macos/scripts/identifiers.nu": source.get(
+			"packages/macos/scripts/identifiers.nu",
+		),
+		"packages/tests/packages/runner": tg.directory(),
+		"packages/tests/util": source.get("packages/tests/util"),
 	});
 
 	// Install the Python client and the dependencies that uv.lock pins for it.
@@ -529,15 +537,16 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 			}
 		}
 	};
-	await find(
-		await source.get("packages/tests/tests").then(tg.Directory.expect),
-		"",
-	);
+	await find(testsDirectory, "");
 	const selected = tests.filter(
 		(test) =>
 			filters.length === 0 ||
 			filters.some((filter) => new RegExp(filter).test(test)),
 	);
+
+	// Build the tools that Cargo builds one after the other, because each downloads all of its crates at once, and together they exceed the scheduler's default queue capacity.
+	const nushellArtifact = await nushell();
+	const deltaArtifact = await delta();
 
 	// Create the environment for the tests.
 	const env = await std.env.arg(
@@ -547,10 +556,10 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 		bubblewrap(),
 		bun(),
 		curl(),
-		delta(),
+		deltaArtifact,
 		libfuse(),
 		nodejs(),
-		nushell(),
+		nushellArtifact,
 		passt(),
 		procps(),
 		sqlite(),
@@ -588,6 +597,19 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 		tests: Array<string>;
 	}) => {
 		const { directory, tests } = batch;
+
+		// Add the batch's directory to the repository, or only the files of the tests directory for the tests that are directly in it.
+		const batchDirectory =
+			directory === ""
+				? await topLevelFiles(testsDirectory)
+				: await testsDirectory.get(directory).then(tg.Directory.expect);
+		const path =
+			directory === ""
+				? "packages/tests/tests"
+				: `packages/tests/tests/${directory}`;
+		const batchRepository = await tg.directory(repository, {
+			[path]: batchDirectory,
+		});
 		const filters = tests
 			.map(
 				(test) =>
@@ -601,7 +623,7 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 			ln -s ${libDir}/* /lib/ 2> /dev/null || true
 
 			# Copy the directory to a writable directory for the tests' snapshots.
-			cp -R ${source}/packages/tests/tests/${directory}/. copy
+			cp -R ${batchDirectory}/. copy
 			chmod -R u+w copy
 
 			# Remove the connection to this server.
@@ -615,7 +637,7 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 			mkdir -p '${root}'
 			unshare --user --map-current-user --mount --keep-caps \\
 				sh -c 'mount --bind "$1" "$2" && mount --bind "$3" "$4" && shift 4 && exec tangram_tests_runner "$@"' \\
-				sh ${repository} '${root}' "$PWD/copy" '${root}/packages/tests/tests/${directory}' \\
+				sh ${batchRepository} '${root}' "$PWD/copy" '${root}/${path}' \\
 				run --jobs 1 --no-progress-details -- ${filters} 2> log || true
 			cat log >&2
 			cp log ${tg.output}
@@ -892,6 +914,17 @@ const allFeatureList = async (source: tg.Directory) => {
 	return Object.keys(manifest.features ?? {})
 		.filter((feature) => feature !== "default")
 		.sort();
+};
+
+// Get a directory with only the files that are directly in a directory.
+const topLevelFiles = async (directory: tg.Directory) => {
+	const entries: Record<string, tg.Artifact> = {};
+	for await (const [name, artifact] of directory) {
+		if (!(artifact instanceof tg.Directory)) {
+			entries[name] = artifact;
+		}
+	}
+	return tg.directory(entries);
 };
 
 // Remove the colors that the runner writes around the symbol of each result.
