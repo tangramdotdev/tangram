@@ -318,15 +318,15 @@ export const aur = async (arg: {
 	}
 	const directory = await tg.directory(entries);
 
-	// Print the source information.
+	// Print the source information. Run makepkg as a user other than root in a user namespace, because makepkg refuses to run as root, which is the user of the sandbox.
 	const srcinfo = await std.build`
 		set -eu
 		cp -R ${directory} package
 		chmod -R u+w package
 		cd package
-		BUILDDIR=$PWD PKGDEST=$PWD SRCDEST=$PWD makepkg --printsrcinfo > ${tg.output}
+		BUILDDIR=$PWD PKGDEST=$PWD SRCDEST=$PWD unshare --map-user=1000 --map-group=1000 makepkg --printsrcinfo > ${tg.output}
 	`
-		.env(pacman.build())
+		.env(pacman.build(), utilLinux.build())
 		.named("makepkg")
 		.then(tg.File.expect);
 	const output = await tg.directory(directory, { ".SRCINFO": srcinfo });
