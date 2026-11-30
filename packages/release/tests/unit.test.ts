@@ -36,10 +36,10 @@ test("a build arg is written in Tangram's value syntax, with bare artifact IDs",
 		archives: { x86_64: "abc" },
 		missing: undefined,
 		release: new Artifact("dir_01abc"),
-		sourceDateEpoch: 1,
+		size: 1,
 	});
 	expect(value).toBe(
-		'{"archives":{"x86_64":"abc"},"release":dir_01abc,"sourceDateEpoch":1}',
+		'{"archives":{"x86_64":"abc"},"release":dir_01abc,"size":1}',
 	);
 });
 

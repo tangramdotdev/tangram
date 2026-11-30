@@ -10,16 +10,6 @@ export const builds = "./packages/release/build.tg.ts";
 /** Get the source revision of the checkout: its commit when it is clean, or else the Git tree hash of its contents, as `scripts/version.py` computes it. */
 export const revision = () => process_.text(["python3", "scripts/version.py"]);
 
-/** Get the time of the source revision's commit, which the packages give their files. */
-export const sourceDateEpoch = async () => {
-	const output = await process_.text(["git", "log", "-1", "--format=%ct"]);
-	const epoch = Number.parseInt(output, 10);
-	if (!Number.isInteger(epoch)) {
-		throw new Error("expected the time of the source revision's commit");
-	}
-	return epoch;
-};
-
 /** Read the version of the Cargo workspace. */
 export const workspaceVersion = async () => {
 	const manifest = Bun.TOML.parse(await Bun.file("Cargo.toml").text()) as {

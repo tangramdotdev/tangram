@@ -49,7 +49,7 @@ export const tarball = async (
 				await fs.rename(copy, path.join(signed, "tangram"));
 				release = await tg.checkin(signed);
 			}
-			const arg = { release, sourceDateEpoch: await source.sourceDateEpoch() };
+			const arg = { release };
 			await buildFile("tarball", arg, destination, options);
 		},
 	);
@@ -145,11 +145,13 @@ export const repository = async (
 
 			// Build the metadata, and place it beside the packages, replacing the rpm repodata as a whole and removing an earlier signature of the apt release file.
 			const output = path.join(temporary, "output");
-			const arg = {
-				...artifacts,
-				sourceDateEpoch: await source.sourceDateEpoch(),
-			};
-			await tg.buildCheckout(source.builds, "repository", arg, output, options);
+			await tg.buildCheckout(
+				source.builds,
+				"repository",
+				artifacts,
+				output,
+				options,
+			);
 			if (await file.isDirectory(path.join(output, "apt"))) {
 				for (const name of ["Packages", "Packages.gz", "Release"]) {
 					await file.place(
@@ -194,7 +196,6 @@ const buildPackage = async (
 	const release = await stage.validated(target);
 	const arg = {
 		release,
-		sourceDateEpoch: await source.sourceDateEpoch(),
 		target,
 		version,
 	};

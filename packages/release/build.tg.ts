@@ -40,10 +40,9 @@ import spec from "./rpm/tangram.spec" with { type: "file" };
 import service from "./systemd/tangram.service" with { type: "file" };
 import enter from "./tests/enter.sh" with { type: "file" };
 
-/** The arg of a package build: the release target's compiled directory with its `tangram` executable, the target, the release version, and the time to give every file. */
+/** The arg of a package build: the release target's compiled directory with its `tangram` executable, the target, and the release version. */
 export type Arg = {
 	release: tg.Directory;
-	sourceDateEpoch: number;
 	target: string;
 	version: string;
 };
@@ -114,9 +113,7 @@ const roots = {
 } as const;
 
 /** Archive a release target's `tangram` executable with the `tg` symlink and the `tgx` wrapper as a gzipped tarball. */
-export const tarball = async (
-	arg: Pick<Arg, "release" | "sourceDateEpoch">,
-) => {
+export const tarball = async (arg: Pick<Arg, "release">) => {
 	const tangram = await arg.release.get("tangram").then(tg.File.expect);
 	const output = await std.build`
 		set -eu
@@ -129,7 +126,6 @@ export const tarball = async (
 		chmod 755 contents/tgx
 		tar --format=gnu --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner -C contents -cf - tangram tg tgx | gzip -n > ${tg.output}
 	`
-		.env({ SOURCE_DATE_EPOCH: `${arg.sourceDateEpoch}` })
 		.named("tarball")
 		.then(tg.File.expect);
 
@@ -167,7 +163,7 @@ Description: Tangram build system and package manager
 		find package -exec touch -h -d @$SOURCE_DATE_EPOCH {} +
 		dpkg-deb --root-owner-group -Zgzip --build package ${tg.output}
 	`
-		.env(dpkg.build(), { SOURCE_DATE_EPOCH: `${arg.sourceDateEpoch}` })
+		.env(dpkg.build())
 		.named("dpkg-deb")
 		.then(tg.File.expect);
 	const output = await tg.directory({
@@ -206,9 +202,7 @@ export const rpm = async (arg: Arg) => {
 			-bb tangram.spec
 		cp "$top/RPMS/${architecture}/${name}" ${tg.output}
 	`
-		.env(rpmTools.build(), {
-			SOURCE_DATE_EPOCH: `${arg.sourceDateEpoch}`,
-		})
+		.env(rpmTools.build())
 		.named("rpmbuild")
 		.then(tg.File.expect);
 	const output = await tg.directory({ [name]: file });
@@ -238,9 +232,7 @@ export const apk = async (arg: Arg) => {
 		sh ${apkFiles}/pack.sh ${architecture} ${version}
 		cp ${name} ${tg.output}
 	`
-		.env(abuild.build(), apkTools.build(), {
-			SOURCE_DATE_EPOCH: `${arg.sourceDateEpoch}`,
-		})
+		.env(abuild.build(), apkTools.build())
 		.named("abuild-tar")
 		.then(tg.File.expect);
 	const output = await tg.directory({ [name]: file });
@@ -339,9 +331,7 @@ export const repository = async (arg: {
 	apk?: tg.Directory | undefined;
 	apt?: tg.Directory | undefined;
 	rpm?: tg.Directory | undefined;
-	sourceDateEpoch: number;
 }) => {
-	const env = { SOURCE_DATE_EPOCH: `${arg.sourceDateEpoch}` };
 	const entries: Record<string, PromiseLike<tg.Directory>> = {};
 
 	// Index the Debian packages and write the release file, dated at the source date.
@@ -362,7 +352,7 @@ export const repository = async (arg: {
 			mkdir -p ${tg.output}
 			cp Packages Packages.gz ../Release ${tg.output}/
 		`
-			.env(apt.build(), env)
+			.env(apt.build())
 			.named("apt-ftparchive")
 			.then(tg.Directory.expect);
 	}
@@ -379,7 +369,7 @@ export const repository = async (arg: {
 			mkdir -p ${tg.output}
 			cp -R repo/repodata ${tg.output}/repodata
 		`
-			.env(createrepoC.build(), env)
+			.env(createrepoC.build())
 			.named("createrepo_c")
 			.then(tg.Directory.expect);
 	}
@@ -402,7 +392,7 @@ export const repository = async (arg: {
 				cp "repo/$architecture/APKINDEX.tar.gz" "${tg.output}/$architecture/APKINDEX.tar.gz"
 			done
 		`
-			.env(apkTools.build(), env)
+			.env(apkTools.build())
 			.named("apk index")
 			.then(tg.Directory.expect);
 	}
