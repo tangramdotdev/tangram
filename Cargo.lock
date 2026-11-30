@@ -10100,11 +10100,11 @@ dependencies = [
 name = "tangram_cli_secret"
 version = "0.0.0"
 dependencies = [
- "clap",
  "crossterm",
  "tangram_cli_core",
  "tangram_client",
  "tokio",
+ "usage-rs",
 ]
 
 [[package]]

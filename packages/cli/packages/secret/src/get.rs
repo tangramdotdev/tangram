@@ -1,20 +1,19 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Get a secret's metadata, without its value or its checksum.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
+#[usage(args_override_self = false)]
 pub struct Args {
 	/// The checksum that the value must match, which allows the get without network access.
-	#[arg(long)]
+	#[usage(long)]
 	pub checksum: Option<tg::Checksum>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	#[arg(index = 1)]
 	pub secret: tg::Referent<tg::secret::Selector>,
 }
 

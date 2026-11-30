@@ -55,7 +55,7 @@ pub enum Command {
 	Stop(self::stop::Args),
 
 	#[cfg(target_os = "linux")]
-	#[command(hide = true)]
+	#[usage(hide = true)]
 	Unshare(self::unshare::Args),
 
 	Wait(self::wait::Args),

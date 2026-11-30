@@ -1,15 +1,17 @@
-use {std::path::PathBuf, tangram_client::prelude::*};
+use {std::path::PathBuf, tangram_client::prelude::*, usage_rs as usage};
 
 /// Perform an operation on sandbox paths in a user namespace that the parent maps.
-#[derive(Clone, Debug, clap::Args)]
+#[derive(Clone, Debug, usage::Args)]
+#[usage(args_override_self = false)]
 pub struct Args {
+	#[usage(value_enum)]
 	pub operation: Operation,
 
-	#[arg(num_args = 1.., required = true)]
+	#[usage(num_args = 1.., required = true)]
 	pub paths: Vec<PathBuf>,
 }
 
-#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, usage::ValueEnum)]
 pub enum Operation {
 	Own,
 	Probe,
