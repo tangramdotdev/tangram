@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A clean while a process runs removes an unreferenced object that was last touched well before the process was created, and reports that it kept the newer items.
 
-let local = server spawn --now '2026-01-01T00:00:00Z'
+let local = server spawn --now '2026-01-01T00:00:00Z' --config { scheduler: { runner_ttl: 86400 } }
 
 # Create the FIFO on which the process waits.
 let directory = mktemp --directory

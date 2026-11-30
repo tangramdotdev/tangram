@@ -461,15 +461,22 @@ impl Server {
 		{
 			future::Either::Left((result, _)) => result,
 			future::Either::Right((reason, mut connection)) => {
-				connection.as_mut().graceful_shutdown();
-				let result = connection.await;
+				// Drop the connection immediately on terminate shutdown so leased waits and attaches do not block exit.
+				if matches!(reason, future::Either::Right(_))
+					&& matches!(*self.shutdown.borrow(), Some(crate::Shutdown::Terminate))
+				{
+					Ok(())
+				} else {
+					connection.as_mut().graceful_shutdown();
+					let result = connection.await;
 
-				// Hit a checkpoint when the connection closed because it was idle.
-				if matches!(reason, future::Either::Left(_)) {
-					crate::checkpoint!(self, "http.connection.idle").await;
+					// Hit a checkpoint when the connection closed because it was idle.
+					if matches!(reason, future::Either::Left(_)) {
+						crate::checkpoint!(self, "http.connection.idle").await;
+					}
+
+					result
 				}
-
-				result
 			},
 		};
 		result

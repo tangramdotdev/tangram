@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A clean while a process runs keeps an object that the process stored again shortly after it was last touched, because the time to touch skips the touch of the second store.
 
-let local = server spawn --now '2026-01-01T00:00:00Z'
+let local = server spawn --now '2026-01-01T00:00:00Z' --config { scheduler: { runner_ttl: 86400 } }
 
 # Create the FIFOs through which the process reports that it stored the object and waits to continue.
 let directory = mktemp --directory

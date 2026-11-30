@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Disconnecting tg run before sandbox control connects can leave the accepted pre-wait sandbox running.
+# Disconnecting tg run before sandbox control connects cancels the process and destroys its sandbox.
 
 let local = server spawn --config {
 	advanced: {
@@ -41,18 +41,10 @@ kill --signal 9 $pid
 let output = job recv --tag $run --timeout 10sec
 assert equal $output.exit_code (-9) "the tg process should be killed"
 
-# Let the sandbox connect and wait for its index write to complete.
-let submitted = checkpoint watch sandbox.control.index.submitted --params { sandbox: $sandbox }
+# Let the sandbox connect and verify that dropping the attach lease destroys it.
 tg checkpoint continue sandbox.control.connect $watch 0
 tg checkpoint unwatch sandbox.control.connect $watch
-checkpoint pass $submitted | ignore
-checkpoint unwatch $submitted
+success (timeout 30s tg sandbox status --until destroyed $sandbox | complete) "the sandbox should be destroyed when tg run disconnects"
 tg index
 let state = tg sandbox get $sandbox | from json | get data
-assert equal $state.status "started" "the sandbox should remain running without a wait lease"
-
-# Clean up the accepted race window explicitly.
-tg sandbox destroy --wait $sandbox
-tg wait $sandbox
-let state = tg sandbox get $sandbox | from json | get data
-assert equal $state.status "destroyed" "the characterized sandbox should be cleaned up"
+assert equal $state.status "destroyed" "the sandbox should be destroyed when tg run disconnects"

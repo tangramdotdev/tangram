@@ -344,6 +344,10 @@ impl Boot {
 		scheduled: bool,
 		sequence: u64,
 	) -> Self {
+		debug_assert!(
+			scheduled || proof.is_some(),
+			"a boot must be scheduled or have a proof"
+		);
 		let inner = BootInner {
 			closing: false,
 			ending: false,
@@ -381,12 +385,6 @@ impl Boot {
 	pub fn writes_end(&self) -> bool {
 		let inner = self.inner.lock().unwrap();
 		self.abandoned.borrow().is_none() && (self.scheduled || inner.sequence > self.first)
-	}
-
-	/// Get whether the runner reports the boot's end to its scheduler, which knows only a boot that it offered and a boot on the shortcut path whose ID the runner derived and proves, and never knows a boot of a sandbox that the runner's server created and handed to the runner.
-	#[must_use]
-	pub fn reports_end(&self) -> bool {
-		self.scheduled || self.proof.is_some()
 	}
 
 	/// Take the number of the boot's end once a server has answered every finish of the boot's processes, which is the only way to get the end's number. First finish each unfinished process from the runner's memory with the function, and again each process whose finish was dropped before a server answered it, so that every process of the boot has a finish before its end. Return the end's number and the processes that the function finished, or `None` once the runner abandoned the boot, after which the boot takes no end.
@@ -691,7 +689,8 @@ mod tests {
 
 	#[test]
 	fn a_boot_on_the_shortcut_path_writes_its_end_once_it_numbered_a_write() {
-		let shortcut = Boot::new(0, tg::sandbox::Id::new(), local(), None, false, 1);
+		let (sandbox, proof) = tg::sandbox::Id::with_runner(&tg::runner::Id::new());
+		let shortcut = Boot::new(0, sandbox, local(), Some(proof), false, 1);
 		assert!(!shortcut.writes_end());
 		assert_eq!(shortcut.next(), Some(1));
 		assert!(
@@ -702,22 +701,6 @@ mod tests {
 		assert!(scheduled.writes_end());
 		assert!(scheduled.abandon(Teardown::Stop));
 		assert!(!scheduled.writes_end());
-	}
-
-	#[test]
-	fn a_boot_reports_its_end_only_if_its_scheduler_can_know_it() {
-		let scheduled = boot(1);
-		assert!(scheduled.reports_end());
-		let (sandbox, proof) = tg::sandbox::Id::with_runner(&tg::runner::Id::new());
-		let derived = Boot::new(0, sandbox, local(), Some(proof), false, 1);
-		assert!(derived.reports_end());
-		let handed = Boot::new(0, tg::sandbox::Id::new(), local(), None, false, 1);
-		assert_eq!(handed.next(), Some(1));
-		assert!(handed.writes_end());
-		assert!(
-			!handed.reports_end(),
-			"a boot of a sandbox that the runner's server created would report its end to a scheduler that does not know it"
-		);
 	}
 
 	#[tokio::test]

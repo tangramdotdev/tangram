@@ -346,7 +346,7 @@ impl Component {
 				None
 			};
 		let has_parent = arg.parent.is_some() && parent_sandbox.is_some();
-		let shortcut_allowed = !location.is_remote() || has_parent;
+		let shortcut_allowed = location.is_remote() && has_parent;
 		let allocation = if shortcut_allowed
 			&& runner_matches_location
 			&& new_sandbox

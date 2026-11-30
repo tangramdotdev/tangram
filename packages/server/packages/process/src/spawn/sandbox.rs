@@ -1,9 +1,7 @@
 use {
 	super::local::Output,
 	crate::Component,
-	futures::{
-		FutureExt as _, StreamExt as _, TryStreamExt as _, future::BoxFuture, stream::BoxStream,
-	},
+	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::BoxStream},
 	std::pin::pin,
 	tangram_client::prelude::*,
 	tangram_futures::stream::TryExt as _,
@@ -11,19 +9,6 @@ use {
 	tangram_server_core::Session,
 	tracing::Instrument as _,
 };
-
-/// A process that a spawn hands to its runner.
-struct HandOffArg {
-	/// The creation of the process's new sandbox, if the spawn creates the sandbox, whose record the spawn writes with the process's.
-	create: Option<tg::process::control::SandboxCreate>,
-
-	process: tg::runner::control::Process,
-
-	public: bool,
-
-	/// The process's sandbox, which is absent until the sandbox is ready if its runner derives the sandbox's ID.
-	sandbox: Option<tg::sandbox::Id>,
-}
 
 /// The result of spawning a process in a new sandbox.
 enum NewSandboxOutput {
@@ -301,36 +286,31 @@ impl Component {
 			.clone()
 			.ok_or_else(|| tg::error!("the scheduled process has no sandbox"))?;
 
-		// Send the request to the sandbox's holder in the hand-off.
-		let hand_off = {
-			let component = self.clone();
-			let id = output.id.clone();
-			let location = location.cloned();
-			let process = process.clone();
-			let sandbox = sandbox.clone();
-			let session = session.clone();
-			async move {
-				component
-					.spawn_process_local_in_existing_sandbox_request(
-						&session,
-						&sandbox,
-						location.as_ref(),
-						process,
-						public,
-						id.as_ref(),
-					)
-					.boxed()
-					.await
-			}
-			.boxed()
+		// Send the request to the sandbox's holder in a task when the spawn created the process's ID, so that a dropped spawn does not leave the process queued.
+		let component = self.clone();
+		let id = output.id.clone();
+		let location = location.cloned();
+		let session = session.clone();
+		let request = async move {
+			component
+				.spawn_process_local_in_existing_sandbox_request(
+					&session,
+					&sandbox,
+					location.as_ref(),
+					process,
+					public,
+					id.as_ref(),
+				)
+				.boxed()
+				.await
 		};
-		let arg = HandOffArg {
-			create: None,
-			process,
-			public,
-			sandbox: Some(sandbox),
+		let connected_event = if let Some(id) = output.id.clone() {
+			let task = tokio::spawn(request.instrument(tracing::Span::current()));
+			task.await
+				.map_err(|error| tg::error!(!error, process = %id, "the spawn task panicked"))??
+		} else {
+			request.await?
 		};
-		let connected_event = self.spawn_process_hand_off(session, arg, hand_off).await?;
 
 		Ok(connected_event)
 	}
@@ -529,80 +509,54 @@ impl Component {
 		let process = Self::spawn_process_runner_arg(output, lease);
 		if let Some(allocation) = output.allocation.take() {
 			let location = session.server.location(arg.location.as_ref())?;
-			let sandbox = output.data.sandbox.clone();
-			let id = sandbox.clone().filter(|_| output.sandbox_token.is_some());
-			let token = output.sandbox_token.clone();
-			let runner = session.server.components.runner.state().id();
-			let create = tg::process::control::SandboxCreate {
-				arg: arg.clone(),
-				created_at: output.data.created_at,
-				creator: session.context.principal.clone(),
-				owner: owner.clone(),
-				runner,
-			};
 			let spawn_sandbox_task_arg = tangram_server_runner_core::sandbox::SpawnSandboxTaskArg {
 				allocation,
 				arg,
 				boot: 0,
 				creator: session.context.principal.clone(),
-				id,
+				id: None,
 				location,
 				owner,
 				placed: false,
-				process: Some(process.clone()),
-				public: public && process.id.is_none(),
+				process: Some(process),
+				public,
 				scheduled: false,
 				sequence: tangram_index::sandbox::put::FIRST_HOLDER_WRITE,
-				token,
+				token: None,
 			};
 
-			// Hand the process to this server's runner with its sandbox in the hand-off, and wait for the sandbox to be ready.
-			let hand_off = {
-				let session = session.clone();
-				async move {
-					let task = session
-						.server
-						.components
-						.runner
-						.spawn_sandbox_task(&session.server, spawn_sandbox_task_arg);
-					let mut events = task.events;
-					let event = events
-						.recv()
-						.await
-						.ok_or_else(|| tg::error!("the sandbox event sender was dropped"))?;
-					match event {
-						Ok(tangram_server_runner_core::sandbox::Event::Destroyed) => {
-							Err(tg::error!(
-								code = tg::error::Code::Cancellation,
-								"the sandbox was destroyed before it became ready"
-							))
-						},
-						Ok(tangram_server_runner_core::sandbox::Event::Ready(ready_event)) => {
-							Ok(ready_event)
-						},
-						Err(error) => {
-							// Wait for the sandbox's boot to end, so that the runner records the end of a boot that connected before the spawn does.
-							while let Some(event) = events.recv().await {
-								if matches!(
-									event,
-									Ok(tangram_server_runner_core::sandbox::Event::Destroyed)
-								) {
-									break;
-								}
-							}
-							Err(error)
-						},
+			// Hand the process to this server's runner on the shortcut path, and wait for the sandbox to be ready.
+			let task = session
+				.server
+				.components
+				.runner
+				.spawn_sandbox_task(&session.server, spawn_sandbox_task_arg);
+			let mut events = task.events;
+			let event = events
+				.recv()
+				.await
+				.ok_or_else(|| tg::error!("the sandbox event sender was dropped"))?;
+			let ready_event = match event {
+				Ok(tangram_server_runner_core::sandbox::Event::Destroyed) => {
+					return Err(tg::error!(
+						code = tg::error::Code::Cancellation,
+						"the sandbox was destroyed before it became ready"
+					));
+				},
+				Ok(tangram_server_runner_core::sandbox::Event::Ready(ready_event)) => ready_event,
+				Err(error) => {
+					// Wait for the sandbox's boot to end, so that the runner records the end of a boot that connected before the spawn does.
+					while let Some(event) = events.recv().await {
+						if matches!(
+							event,
+							Ok(tangram_server_runner_core::sandbox::Event::Destroyed)
+						) {
+							break;
+						}
 					}
-				}
-				.boxed()
+					return Err(error);
+				},
 			};
-			let arg = HandOffArg {
-				create: Some(create),
-				process,
-				public,
-				sandbox,
-			};
-			let ready_event = self.spawn_process_hand_off(session, arg, hand_off).await?;
 
 			return Ok(NewSandboxOutput::Ready(ready_event));
 		}
@@ -656,149 +610,5 @@ impl Component {
 		output.scheduler = Some(scheduler);
 
 		Ok(NewSandboxOutput::Enqueued)
-	}
-
-	/// Hand a process to its runner with the hand-off future, after writing the process's queued record with its creator's permissions in one index write if the spawn created the process's ID, inside the record of its new sandbox in the starting state if the spawn creates the sandbox, and record the process as failed and the new sandbox as destroyed if the hand-off fails. The write and the hand-off run in a task, so that a dropped spawn does not leave the process queued.
-	async fn spawn_process_hand_off<T: Send + 'static>(
-		&self,
-		session: &Session,
-		arg: HandOffArg,
-		hand_off: BoxFuture<'static, tg::Result<T>>,
-	) -> tg::Result<T> {
-		let Some(id) = arg.process.id.clone() else {
-			return hand_off.await;
-		};
-		let component = self.clone();
-		let session = session.clone();
-		let task = tokio::spawn(
-			async move {
-				component
-					.spawn_process_hand_off_task(&session, arg, hand_off)
-					.await
-			}
-			.instrument(tracing::Span::current()),
-		);
-		task.await
-			.map_err(|error| tg::error!(!error, process = %id, "the hand-off task panicked"))?
-	}
-
-	async fn spawn_process_hand_off_task<T>(
-		&self,
-		session: &Session,
-		arg: HandOffArg,
-		hand_off: BoxFuture<'static, tg::Result<T>>,
-	) -> tg::Result<T> {
-		let HandOffArg {
-			create,
-			process,
-			public,
-			sandbox,
-		} = arg;
-		let sandbox = sandbox.ok_or_else(|| tg::error!("expected the process's sandbox"))?;
-
-		// Create the queued record of a process in the first boot of a new sandbox with the creator's permissions, the public permission, and the command captures. The holder of a spawn into an existing sandbox writes the process's record.
-		let now = session.server.clock.unix_timestamp();
-		let process_arg = Self::create_queued_process_arg(
-			session,
-			&process,
-			&sandbox,
-			Some(0),
-			now,
-			true,
-			public,
-		)?;
-		let id = process_arg.id.clone();
-
-		// Carry the queued record in the record of a new sandbox in the starting state, so that the two are written together.
-		let sandbox_arg = if let Some(create) = create {
-			let mut sandbox_arg = session
-				.server
-				.components
-				.sandbox
-				.prepare_sandbox_control_index_arg(session, &sandbox, create)
-				.await?;
-			if let Some(data) = &mut sandbox_arg.data {
-				data.data.status = tg::sandbox::Status::Starting;
-			}
-			Some(sandbox_arg)
-		} else {
-			None
-		};
-
-		// Write the records of a new sandbox.
-		if let Some(sandbox_arg) = sandbox_arg.clone() {
-			let mut sandbox_arg = sandbox_arg;
-			sandbox_arg.process = Some(Box::new(process_arg));
-			let item = tangram_index::Item::PutSandbox(Box::new(sandbox_arg));
-			let arg = tangram_index::write::Arg { items: vec![item] };
-			session
-				.server
-				.components
-				.indexer
-				.write(&session.server, arg)
-				.await
-				.map_err(
-					|error| tg::error!(!error, process = %id, "failed to write the process"),
-				)?;
-			session
-				.server
-				.components
-				.sandbox
-				.spawn_publish_sandbox_status_task(&session.server, &sandbox);
-		}
-
-		// Hand the process off. If the hand-off to this server's runner of a new sandbox fails, then this server holds the process and its new sandbox, so it records the sandbox as destroyed and the process as failed from its own memory. The holder of a spawn into an existing sandbox finishes the process.
-		let result = hand_off.await;
-		if let Err(error) = &result
-			&& let Some(sandbox_arg) = sandbox_arg
-		{
-			let error = error.to_data_or_id();
-			if let Err(error) = self
-				.spawn_process_destroy_new_sandbox(session, sandbox_arg, error.clone())
-				.await
-			{
-				tracing::error!(error = %error.trace(), %sandbox, "failed to destroy the new sandbox");
-			}
-			if let Err(error) = self
-				.finish_queued_process(&session.server, &id, process.data.clone(), error, 0)
-				.await
-			{
-				tracing::error!(error = %error.trace(), process = %id, "failed to finish the unstarted process");
-			}
-		}
-
-		result
-	}
-
-	/// Record a new sandbox that failed before it became ready as destroyed with the error, as the scheduler records a new sandbox that fails after its acceptance.
-	async fn spawn_process_destroy_new_sandbox(
-		&self,
-		session: &Session,
-		mut sandbox_arg: tangram_index::sandbox::put::Arg,
-		error: tg::Either<tg::error::Data, tg::error::Id>,
-	) -> tg::Result<()> {
-		let id = sandbox_arg.id.clone();
-		if let Some(data) = &mut sandbox_arg.data {
-			data.data.error = Some(error);
-			data.data.status = tg::sandbox::Status::Destroyed;
-		}
-		sandbox_arg.touched_at = session.server.clock.unix_timestamp();
-		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutSandbox(Box::new(sandbox_arg))],
-		};
-		session
-			.server
-			.components
-			.indexer
-			.write(&session.server, arg)
-			.await
-			.map_err(|error| tg::error!(!error, %id, "failed to put the sandbox in the index"))?;
-		session
-			.server
-			.components
-			.sandbox
-			.spawn_publish_sandbox_status_task(&session.server, &id);
-
-		Ok(())
 	}
 }
