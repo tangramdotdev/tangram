@@ -1,13 +1,13 @@
 use ../../util/test.nu *
 
-# A sandbox keeps its connection to its gateway while other networked sandboxes are destroyed.
+# A sandbox keeps its connection to its gateway when another networked sandbox is destroyed.
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux network namespaces'
 }
 
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten
 
-# Accept a connection, then send a byte on it without receiving one first when signaled, so that the host does not refresh the sandbox's gateway.
+# Send again when signaled, without waiting for traffic that could refresh the sandbox's gateway entry.
 let listen = '
 import signal, socket
 signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR1])
@@ -20,11 +20,14 @@ with socket.socket() as listener:
         connection.recv(4)
         connection.sendall(b"a")
         signal.sigwait([signal.SIGUSR1])
-        connection.sendall(b"b")
+        with open("/proc/net/arp") as neighbors:
+            next(neighbors)
+            gateway = next(row.split()[3] for row in neighbors if row.split()[0] == "172.18.0.1")
+        connection.sendall(gateway.encode() + b"\n")
         connection.recv(1)
 '
 
-# Connect to a published port, report that the sandbox replied, and then receive the byte that it sends.
+# Check the gateway MAC even if removing the other port would leave an automatically selected MAC unchanged.
 let connect = '
 import socket, sys
 with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=10) as connection:
@@ -33,19 +36,18 @@ with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=10) as co
     open(sys.argv[2], "w").close()
     open(sys.argv[3]).close()
     connection.settimeout(5)
-    assert connection.recv(1) == b"b"
+    with connection.makefile("rb") as reply:
+        gateway = reply.readline().decode().strip()
+    assert gateway == "02:84:76:00:00:01", f"unexpected gateway MAC: {gateway}"
 '
 
 let server = server spawn --root --config {
 	runner: { backend: { kind: builtin }, sandbox_pool_size: 0 },
 }
 
-# Create other networked sandboxes and run a process in each, so that it has joined the bridge.
-let others = 0..7 | each {
-	let other = tg sandbox create --no-tokens --no-ttl --network ...$mounts | referent node
-	tg run --no-tokens $'--sandbox=($other)' --executable /usr/bin/python3 -- -c 'pass'
-	$other
-}
+# Start another networked sandbox so that its port joins the bridge.
+let other = tg sandbox create --no-tokens --no-ttl --network ...$mounts | referent node
+tg run --no-tokens $'--sandbox=($other)' --executable /usr/bin/python3 -- -c 'pass'
 
 # Connect to a sandbox, so that it caches its gateway.
 let directory = mktemp -d
@@ -65,16 +67,14 @@ let job = job spawn {
 let output = timeout 30s cat $connected | complete
 success $output 'the sandbox should be reachable'
 
-# Destroy the other sandboxes.
-for other in $others {
-	tg sandbox destroy $other
-	tg sandbox wait $other | ignore
-}
+# Destroy the other sandbox.
+tg sandbox destroy --wait $other
 
 # Send from the sandbox.
-^sh -c ': > "$0"' $resume
+let output = timeout 10s sh -c ': > "$0"' $resume | complete
+success $output 'the client should be ready for the next reply'
 tg signal --signal USR1 $process
-let output = job recv --tag $job
-success $output 'the sandbox should still reach its gateway'
+let output = job recv --tag $job --timeout 10sec
+success $output 'the sandbox should still reach the gateway using its fixed MAC address'
 let output = tg wait $process | from json
 assert equal $output.exit 0

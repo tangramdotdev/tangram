@@ -6,7 +6,8 @@ use {
 };
 
 /// The locally administered MAC address of the bridge, which is the same for every server on the host.
-const BRIDGE_ADDRESS: [u8; 6] = [0x02, 0x74, 0x67, 0x00, 0x00, 0x01];
+/// The second and third octets encode Tangram's default port, 8476.
+const BRIDGE_ADDRESS: [u8; 6] = [0x02, 0x84, 0x76, 0x00, 0x00, 0x01];
 
 pub const BRIDGE_NAME: &str = "tangram0";
 const GUEST_INTERFACE_NAME_PREFIX: &str = "tg-vc-";
