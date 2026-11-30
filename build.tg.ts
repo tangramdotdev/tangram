@@ -544,10 +544,6 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 			filters.some((filter) => new RegExp(filter).test(test)),
 	);
 
-	// Build the tools that Cargo builds one after the other, because each downloads all of its crates at once, and together they exceed the scheduler's default queue capacity.
-	const nushellArtifact = await nushell();
-	const deltaArtifact = await delta();
-
 	// Create the environment for the tests.
 	const env = await std.env.arg(
 		std.sdk(),
@@ -556,10 +552,10 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 		bubblewrap(),
 		bun(),
 		curl(),
-		deltaArtifact,
+		delta(),
 		libfuse(),
 		nodejs(),
-		nushellArtifact,
+		nushell(),
 		passt(),
 		procps(),
 		sqlite(),
