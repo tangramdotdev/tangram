@@ -19,7 +19,12 @@ pub struct Arg {
 	pub uid: u32,
 }
 
-pub fn run(command: &crate::run::Command, arg: &Arg) -> tg::Result<u8> {
+/// Run the command in the builtin sandbox, or with an init, continue into the sandbox init in the sandbox's process instead of executing the command.
+pub fn run(
+	command: &crate::run::Command,
+	arg: &Arg,
+	init: Option<&crate::builtin::init::Arg>,
+) -> tg::Result<u8> {
 	// Configure the process lifetime and isolation namespaces.
 	crate::util::set_parent_death_signal(libc::SIGKILL)?;
 	linux::unshare(
@@ -48,9 +53,9 @@ pub fn run(command: &crate::run::Command, arg: &Arg) -> tg::Result<u8> {
 	let child = linux::fork()?;
 	if child == 0 {
 		let result = if arg.as_pid_1 {
-			child_main(command, arg, &mounts, &root_path, &parent)
+			child_main(command, arg, init, &mounts, &root_path, &parent)
 		} else {
-			reap(command, arg, &mounts, &root_path, &parent)
+			reap(command, arg, init, &mounts, &root_path, &parent)
 		};
 		if let Err(error) = result {
 			eprintln!("{}", error.trace());
@@ -103,6 +108,7 @@ fn mounts(root: &std::fs::File) -> mount::Arg {
 fn reap(
 	command: &crate::run::Command,
 	arg: &Arg,
+	init: Option<&crate::builtin::init::Arg>,
 	mounts: &mount::Arg,
 	root: &Path,
 	parent: &OwnedFd,
@@ -120,7 +126,7 @@ fn reap(
 	crate::util::set_parent_death_signal(libc::SIGKILL)?;
 	let child = linux::fork()?;
 	if child == 0 {
-		child_main(command, arg, mounts, root, parent)?;
+		child_main(command, arg, init, mounts, root, parent)?;
 		std::process::exit(0);
 	}
 
@@ -152,6 +158,7 @@ fn reap(
 fn child_main(
 	command: &crate::run::Command,
 	arg: &Arg,
+	init: Option<&crate::builtin::init::Arg>,
 	mounts: &mount::Arg,
 	root: &Path,
 	parent: &OwnedFd,
@@ -189,10 +196,27 @@ fn child_main(
 		crate::seccomp::install_filter(filter)?;
 	}
 
-	// Execute the command in the sandbox.
+	// Continue into the sandbox init in this process, exiting without unwinding through the frames that own the closed descriptors, or execute the command.
+	if let Some(init) = init {
+		set_environment(command);
+		let status = crate::init::serve_in_process(&init.serve)?;
+		std::process::exit(i32::from(status));
+	}
 	exec(command)?;
 
 	Ok(())
+}
+
+fn set_environment(command: &crate::run::Command) {
+	// SAFETY: The process is single-threaded, because it was forked from the single-threaded launcher and has started no thread.
+	unsafe {
+		for (key, _) in std::env::vars_os() {
+			std::env::remove_var(key);
+		}
+		for (key, value) in &command.env {
+			std::env::set_var(key, value);
+		}
+	}
 }
 
 fn exec(command: &crate::run::Command) -> tg::Result<()> {

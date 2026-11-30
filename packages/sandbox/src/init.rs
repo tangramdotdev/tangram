@@ -37,6 +37,22 @@ pub fn run(arg: &Arg) -> tg::Result<ExitCode> {
 	}
 }
 
+/// Run the sandbox init, running the sandbox server in a forked child of this process instead of executing it. The process must be single-threaded.
+#[cfg(target_os = "linux")]
+pub fn run_in_process(arg: &Arg) -> tg::Result<ExitCode> {
+	let status = match arg {
+		Arg::Builtin(crate::builtin::init::Arg { serve })
+		| Arg::Bubblewrap(crate::bubblewrap::init::Arg { serve })
+		| Arg::Gvisor(crate::gvisor::init::Arg { serve }) => serve_in_process(serve)?,
+		Arg::CloudHypervisor(_) => {
+			return Err(tg::error!(
+				"the cloud-hypervisor init cannot run in process"
+			));
+		},
+	};
+	Ok(ExitCode::from(status))
+}
+
 #[must_use]
 pub fn command(arg: &crate::serve::Arg) -> std::process::Command {
 	// Create the sandbox server command.
@@ -83,12 +99,63 @@ pub(crate) fn serve(arg: &crate::serve::Arg) -> tg::Result<ExitCode> {
 		.id()
 		.try_into()
 		.map_err(|_| tg::error!("failed to get the sandbox server pid"))?;
+	let status = reap(pid)?;
+
+	Ok(ExitCode::from(status))
+}
+
+/// Run the sandbox server in a forked child and reap the sandbox processes until the server exits, returning the server's exit status. The process must be single-threaded, because the child runs the server without executing a new program.
+#[cfg(target_os = "linux")]
+pub(crate) fn serve_in_process(arg: &crate::serve::Arg) -> tg::Result<u8> {
+	// Prevent same-UID workloads from inspecting PID 1 through /proc.
+	crate::util::set_dumpable(false)?;
+
+	// Fork the sandbox server, which is safe only before this process has started any thread.
+	crate::linux::validate_single_threaded()?;
+	let pid = crate::linux::fork()?;
+	if pid == 0 {
+		let status = serve_child(arg);
+		std::process::exit(status);
+	}
 
 	// Reap the sandbox processes until the server exits.
+	let status = reap(pid)?;
+
+	Ok(status)
+}
+
+#[cfg(target_os = "linux")]
+fn serve_child(arg: &crate::serve::Arg) -> i32 {
+	// Supply the certificate directory of the sandbox server command.
+	// SAFETY: The forked child is single-threaded, because the parent was single-threaded and the runtime has not been created.
+	unsafe {
+		std::env::set_var("SSL_CERT_DIR", crate::Sandbox::guest_ssl_cert_dir());
+	}
+
+	// Run the sandbox server on a runtime, and exit without unwinding through the frames of the forked parent.
+	let result = std::panic::catch_unwind(|| {
+		let runtime = tokio::runtime::Builder::new_current_thread()
+			.enable_all()
+			.build()
+			.map_err(|error| tg::error!(!error, "failed to create the sandbox server runtime"))?;
+		runtime.block_on(crate::serve::run(arg))
+	});
+	match result {
+		Ok(Ok(())) => 0,
+		Ok(Err(error)) => {
+			eprintln!("{}", error.trace());
+			1
+		},
+		Err(_) => 101,
+	}
+}
+
+#[cfg(target_os = "linux")]
+fn reap(pid: libc::pid_t) -> tg::Result<u8> {
 	loop {
 		let (reaped_pid, status) = wait_for_child()?;
 		if reaped_pid == pid {
-			return Ok(ExitCode::from(status));
+			return Ok(status);
 		}
 	}
 }

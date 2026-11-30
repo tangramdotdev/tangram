@@ -231,6 +231,10 @@ fn main() -> std::process::ExitCode {
 		Command::Sandbox(tangram_cli_sandbox::Args {
 			command: tangram_cli_sandbox::Command::Configure(args),
 		}) => tangram_cli_sandbox::configure::run(args),
+		#[cfg(target_os = "linux")]
+		Command::Sandbox(tangram_cli_sandbox::Args {
+			command: tangram_cli_sandbox::Command::Init(args),
+		}) if args.in_process => tangram_cli_sandbox::init::run(args),
 		Command::Sandbox(tangram_cli_sandbox::Args {
 			command: tangram_cli_sandbox::Command::Run(args),
 		}) => tangram_cli_sandbox::run::run(args),
