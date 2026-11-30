@@ -946,11 +946,16 @@ impl Server {
 
 		tracing::trace!("started");
 
-		// Stop the HTTP and runner tasks while the indexer continues accepting their writes.
+		// Stop the runner task while the indexer continues accepting its writes.
+		self.components.runner.stop_runner_task();
+
+		// Hit the shutdown checkpoint while the HTTP task still accepts requests.
+		crate::checkpoint!(self, "server.shutdown").await;
+
+		// Stop the HTTP task while the indexer continues accepting writes.
 		if let Some(task) = &http_task {
 			task.stop();
 		}
-		self.components.runner.stop_runner_task();
 
 		// Await the HTTP task.
 		if let Some(task) = http_task {
