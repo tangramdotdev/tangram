@@ -1,12 +1,18 @@
 use {
 	futures::future::BoxFuture,
 	std::{
-		collections::HashSet, os::unix::fs::MetadataExt as _, path::Path, path::PathBuf, sync::Arc,
-		sync::Mutex, sync::atomic::AtomicBool, sync::atomic::Ordering, time::Duration,
+		collections::{BTreeSet, HashSet},
+		os::unix::fs::MetadataExt as _,
+		path::{Path, PathBuf},
+		sync::{
+			Arc, Mutex,
+			atomic::{AtomicBool, Ordering},
+		},
+		time::Duration,
 	},
 	tangram_client::prelude::*,
 	tangram_futures::{task::Shared, task::Task},
-	tangram_server_checkin_core::{Graph, Solutions, lockfile_path, try_read_lock},
+	tangram_server_checkin_core::{Graph, Solutions, Variant, lockfile_path, try_read_lock},
 	tangram_server_clock_core::Clock,
 };
 
@@ -41,6 +47,9 @@ pub struct Key {
 }
 
 pub struct Watch {
+	#[expect(dead_code)]
+	checkpoint_task: Option<Task<()>>,
+
 	clock: Clock,
 
 	expire: Expire,
@@ -66,6 +75,8 @@ pub struct NewArg<F> {
 	pub id: tg::watch::Id,
 	pub lock: Option<Arc<tg::graph::data::Leaf>>,
 	pub next: usize,
+	#[cfg(target_os = "macos")]
+	pub sentinel_dir: PathBuf,
 	pub solutions: Solutions,
 	pub spawn_index_task: F,
 }
@@ -81,6 +92,8 @@ pub struct State {
 	pub graph: Graph,
 
 	#[cfg(target_os = "macos")]
+	pub id: tg::watch::Id,
+
 	pub ignore: bool,
 
 	pub index_task: Shared<tg::Result<()>>,
@@ -101,6 +114,9 @@ pub struct State {
 	pub root: PathBuf,
 
 	pub sender: tokio::sync::mpsc::Sender<Message>,
+
+	#[cfg(target_os = "macos")]
+	pub sentinel_dir: PathBuf,
 
 	pub solutions: Solutions,
 
@@ -137,9 +153,78 @@ pub struct UpdateArg<'a> {
 	pub version: u64,
 }
 
-pub struct Message {
-	pub event: Event,
-	pub sender: Option<tokio::sync::oneshot::Sender<()>>,
+pub enum Message {
+	Barrier(tokio::sync::oneshot::Sender<()>),
+	Event {
+		event: Event,
+		sender: Option<tokio::sync::oneshot::Sender<()>>,
+	},
+}
+
+#[must_use]
+pub fn metadata_matches_disk(graph: &Graph, path: &Path) -> bool {
+	State::graph_matches_path(graph, path)
+}
+
+#[must_use]
+pub fn directory_matches_disk(
+	graph: &Graph,
+	path: &Path,
+	root: &Path,
+	ignore: bool,
+	store_path: Option<&Path>,
+) -> bool {
+	let Some(index) = graph.paths.get(path) else {
+		return false;
+	};
+	let Some(node) = graph.nodes.get(index) else {
+		return false;
+	};
+	let Variant::Directory(directory) = &node.variant else {
+		return false;
+	};
+	let Ok(read_dir) = std::fs::read_dir(path) else {
+		return false;
+	};
+	let mut ignorer = if ignore {
+		let Ok(ignorer) = tangram_server_checkin_common::create_ignorer() else {
+			return false;
+		};
+		Some(ignorer)
+	} else {
+		None
+	};
+	let mut disk_entries = BTreeSet::new();
+	for entry in read_dir {
+		let Ok(entry) = entry else {
+			return false;
+		};
+		let entry_path = entry.path();
+		let is_store = store_path.is_some_and(|store_path| entry_path.starts_with(store_path));
+		if !is_store && let Some(ignorer) = ignorer.as_mut() {
+			let Ok(metadata) = std::fs::symlink_metadata(&entry_path) else {
+				return false;
+			};
+			let ignore_root = entry_path.starts_with(root).then_some(root);
+			let Ok(ignored) = ignorer.matches(ignore_root, &entry_path, Some(metadata.is_dir()))
+			else {
+				return false;
+			};
+			if ignored {
+				continue;
+			}
+		}
+		let Ok(name) = entry.file_name().into_string() else {
+			return false;
+		};
+		disk_entries.insert(name);
+	}
+	if disk_entries.len() != directory.entries.len() {
+		return false;
+	}
+	disk_entries
+		.iter()
+		.all(|name| directory.entries.contains_key(name))
 }
 
 impl LockWriteGuard {
@@ -162,6 +247,8 @@ impl Watch {
 			id,
 			lock,
 			next,
+			#[cfg(target_os = "macos")]
+			sentinel_dir,
 			solutions,
 			spawn_index_task,
 		} = arg;
@@ -188,6 +275,8 @@ impl Watch {
 			graph,
 
 			#[cfg(target_os = "macos")]
+			id: id.clone(),
+
 			ignore: key.options.ignore,
 
 			index_task,
@@ -209,6 +298,9 @@ impl Watch {
 
 			sender,
 
+			#[cfg(target_os = "macos")]
+			sentinel_dir,
+
 			solutions,
 
 			timeout_task: None,
@@ -223,6 +315,19 @@ impl Watch {
 		// Watch the paths.
 		state.lock().unwrap().watch_paths(next);
 
+		// Spawn the checkpoint task so holding a `watch.event` checkpoint does not block event processing or barriers.
+		let (checkpoint_sender, checkpoint_task) = if let Some(checkpoint) = checkpoint {
+			let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<PathBuf>();
+			let task = Task::spawn(move |_| async move {
+				while let Some(path) = receiver.recv().await {
+					checkpoint(path).await;
+				}
+			});
+			(Some(sender), Some(task))
+		} else {
+			(None, None)
+		};
+
 		// Spawn the task.
 		let task = Task::spawn({
 			let lockfile_path = lockfile_path.clone();
@@ -230,15 +335,27 @@ impl Watch {
 			let root = key.path.clone();
 			move |_| async move {
 				while let Some(message) = receiver.recv().await {
+					let (event, message_sender) = match message {
+						Message::Barrier(sender) => {
+							let mut state = state.lock().unwrap();
+							if state.overflowed.swap(false, Ordering::SeqCst) {
+								state.reset();
+							}
+							drop(state);
+							sender.send(()).ok();
+							continue;
+						},
+						Message::Event { event, sender } => (event, sender),
+					};
+
 					// Get the paths.
-					let event_paths = message.event.paths.clone();
-					let mut paths = Self::changes(&message.event);
-					let replaced_paths = Self::replacements(&message.event);
+					let event_paths = event.paths.clone();
+					let mut paths = Self::changes(&event);
+					let replaced_paths = Self::replacements(&event);
 					let lockfile_changed = lockfile_path
 						.as_ref()
 						.is_some_and(|lockfile_path| paths.remove(lockfile_path.as_path()));
-					let only_lockfile_changed = message
-						.event
+					let only_lockfile_changed = event
 						.paths
 						.iter()
 						.all(|path| lockfile_path.as_ref() == Some(path));
@@ -259,17 +376,17 @@ impl Watch {
 
 						// Discard the graph if the channel or the watcher dropped events, so that the next checkin reads every path.
 						let overflowed = state.overflowed.swap(false, Ordering::SeqCst);
-						let reset = overflowed || message.event.rescan;
+						let reset = overflowed || event.rescan;
 						if reset {
 							state.reset();
 						}
 
 						// Ignore APFS clonefile notifications on files whose on-disk metadata still matches the graph.
 						let clone_noop = !reset
-							&& message.sender.is_none()
-							&& message.event.cloned
-							&& !message.event.paths.is_empty()
-							&& message.event.paths.iter().all(|path| {
+							&& message_sender.is_none()
+							&& event.cloned
+							&& !event.paths.is_empty()
+							&& event.paths.iter().all(|path| {
 								state
 									.graph
 									.paths
@@ -305,11 +422,14 @@ impl Watch {
 							}
 
 							// Update the nodes for the affected paths along with their ancestors.
+							let only_root_event = event.paths.len() == 1
+								&& event.paths[0].as_path() == root.as_path();
 							let mut root_ignored = false;
 							for path in paths {
 								// Ignore delayed root notifications that match the metadata after the lock write.
-								if message.sender.is_none()
-									&& !message.event.ignore_file
+								if message_sender.is_none()
+									&& !event.ignore_file
+									&& (only_lockfile_changed || only_root_event)
 									&& path == root.as_path()
 									&& State::graph_matches_path(&state.graph, path)
 								{
@@ -341,7 +461,12 @@ impl Watch {
 									state.invalidated_paths.clear();
 									state.revalidation_version = state.version;
 								} else {
-									state.invalidated_paths.extend(event_paths.iter().cloned());
+									state.invalidated_paths.extend(
+										event_paths
+											.iter()
+											.filter(|path| lockfile_path.as_ref() != Some(*path))
+											.cloned(),
+									);
 								}
 							}
 
@@ -359,14 +484,14 @@ impl Watch {
 					};
 
 					// Notify any tasks waiting that the message has been received.
-					if let Some(sender) = message.sender {
+					if let Some(sender) = message_sender {
 						sender.send(()).ok();
 					}
 
 					// Pass the checkpoint for each changed path, after the watch has applied the event.
-					if let Some(checkpoint) = &checkpoint {
+					if let Some(checkpoint_sender) = &checkpoint_sender {
 						for path in changed_paths {
-							checkpoint(path).await;
+							checkpoint_sender.send(path).ok();
 						}
 					}
 				}
@@ -379,6 +504,7 @@ impl Watch {
 		state.lock().unwrap().timeout_task.replace(timeout);
 
 		Self {
+			checkpoint_task,
 			clock,
 			expire,
 			id,
@@ -458,6 +584,9 @@ impl Watch {
 		let id = self.id.clone();
 		let state = self.state.clone();
 		async move {
+			// Wait until every filesystem event from writes prior to this checkin has been applied.
+			Self::barrier_inner(&state).await;
+
 			loop {
 				let (index_task, version) = {
 					let state = state.lock().unwrap();
@@ -483,6 +612,65 @@ impl Watch {
 
 				return Ok(snapshot);
 			}
+		}
+	}
+
+	async fn barrier_inner(state: &Arc<Mutex<State>>) {
+		#[cfg(target_os = "macos")]
+		{
+			let (handle, sender) = {
+				let state = state.lock().unwrap();
+				(
+					state
+						.watcher
+						.as_ref()
+						.map(self::darwin::Watcher::barrier_handle),
+					state.sender.clone(),
+				)
+			};
+			let Some(handle) = handle else {
+				return;
+			};
+			if !handle.same_volume() {
+				state.lock().unwrap().reset();
+				return;
+			}
+			if let Err(error) = handle.wait().await {
+				tracing::warn!(%error, "watch barrier failed; resetting watch");
+				state.lock().unwrap().reset();
+				return;
+			}
+			let (tx, rx) = tokio::sync::oneshot::channel();
+			if sender.send(Message::Barrier(tx)).await.is_ok() {
+				rx.await.ok();
+			}
+		}
+
+		#[cfg(target_os = "linux")]
+		{
+			let (handle, sender) = {
+				let state = state.lock().unwrap();
+				(
+					state
+						.watcher
+						.as_ref()
+						.map(self::linux::Watcher::drain_handle),
+					state.sender.clone(),
+				)
+			};
+			let Some(handle) = handle else {
+				return;
+			};
+			handle.drain();
+			let (tx, rx) = tokio::sync::oneshot::channel();
+			if sender.send(Message::Barrier(tx)).await.is_ok() {
+				rx.await.ok();
+			}
+		}
+
+		#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+		{
+			let _ = state;
 		}
 	}
 
@@ -695,13 +883,32 @@ impl State {
 	}
 
 	fn remove_changed_paths(&mut self, next: usize) {
-		// Find the paths read by the checkin whose metadata no longer matches the graph, because no event reports a change made before a path was watched.
+		#[cfg(target_os = "linux")]
+		let store_path = {
+			let store_path = self.root.join(".tangram/store");
+			store_path.exists().then_some(store_path)
+		};
+
+		// Find the paths read by the checkin whose metadata (or directory entries on Linux) no longer matches the graph, because no event reports a change made before a path was watched.
 		let paths = self
 			.graph
 			.nodes
 			.range(next..)
-			.filter_map(|(_, node)| node.path.clone())
-			.filter(|path| !Self::graph_matches_path(&self.graph, path))
+			.filter_map(|(_, node)| {
+				let path = node.path.as_ref()?;
+				let unchanged = Self::graph_matches_path(&self.graph, path);
+				#[cfg(target_os = "linux")]
+				let unchanged = unchanged
+					&& (!node.variant.is_directory()
+						|| directory_matches_disk(
+							&self.graph,
+							path,
+							&self.root,
+							self.ignore,
+							store_path.as_deref(),
+						));
+				(!unchanged).then(|| path.clone())
+			})
 			.collect::<Vec<_>>();
 		if paths.is_empty() {
 			return;
@@ -826,12 +1033,14 @@ impl State {
 		// Rebuild only this watch's stream with the updated root set.
 		self.watcher.take();
 		let arg = self::darwin::WatcherArg {
+			id: self.id.clone(),
 			ignore: self.ignore,
 			lockfile_path: self.lockfile_path.clone(),
 			overflowed: self.overflowed.clone(),
 			root: self.root.clone(),
 			roots,
 			sender: self.sender.clone(),
+			sentinel_dir: self.sentinel_dir.clone(),
 		};
 		let watcher = self::darwin::Watcher::new(arg)?;
 		self.watcher.replace(watcher);

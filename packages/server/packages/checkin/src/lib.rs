@@ -785,6 +785,23 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to write the objects to the cache"))?;
 
 		// Write the lock.
+		crate::checkpoint!(
+			session.server,
+			"checkin.lock.write",
+			path = %root.display(),
+		)
+		.await;
+		let lockfile_path = tangram_server_checkin_core::lockfile_path(root);
+		let lockfile_parent = lockfile_path
+			.parent()
+			.filter(|parent| *parent != root && graph.paths.get(parent).is_some())
+			.map(Path::to_owned);
+		let root_unchanged_before_lock = arg.options.lock.is_some()
+			&& !arg.options.destructive
+			&& watch::metadata_matches_disk(&graph, root);
+		let lockfile_parent_unchanged_before_lock = lockfile_parent
+			.as_deref()
+			.is_some_and(|parent| watch::metadata_matches_disk(&graph, parent));
 		let reserve_lock_write = || match &watch_observation {
 			WatchObservation::Present { id, version } => {
 				let watch = session
@@ -810,20 +827,40 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to create the lock"))?;
 		progress.finish("locking");
 
-		// Record the metadata of the root and of the lockfile's parent after the lock write so their notifications match the published graph.
+		// Record the metadata of the root and of the lockfile's parent after the lock write only if they were unchanged before the lock write and their non-ignored entries still match the graph.
 		if arg.options.lock.is_some() && !arg.options.destructive {
-			let metadata = std::fs::symlink_metadata(root)
-				.map_err(|error| tg::error!(!error, "failed to read the root metadata"))?;
-			let index = graph.paths.get(root).unwrap();
-			graph.nodes.get_mut(index).unwrap().path_metadata = Some(metadata);
-			let lockfile_path = tangram_server_checkin_core::lockfile_path(root);
-			if let Some(parent) = lockfile_path.parent()
-				&& parent != root
-				&& let Some(index) = graph.paths.get(parent)
-			{
+			let root_is_dir = graph
+				.paths
+				.get(root)
+				.and_then(|index| graph.nodes.get(index))
+				.is_some_and(|node| node.variant.is_directory());
+			if root_unchanged_before_lock
+				&& (!root_is_dir
+					|| watch::directory_matches_disk(
+						&graph,
+						root,
+						root,
+						arg.options.ignore,
+						store_path.as_deref(),
+					)) {
+				let metadata = std::fs::symlink_metadata(root)
+					.map_err(|error| tg::error!(!error, "failed to read the root metadata"))?;
+				let index = graph.paths.get(root).unwrap();
+				graph.nodes.get_mut(index).unwrap().path_metadata = Some(metadata);
+			}
+			if let Some(parent) = &lockfile_parent
+				&& lockfile_parent_unchanged_before_lock
+				&& watch::directory_matches_disk(
+					&graph,
+					parent,
+					root,
+					arg.options.ignore,
+					store_path.as_deref(),
+				) {
 				let metadata = std::fs::symlink_metadata(parent).map_err(|error| {
 					tg::error!(!error, "failed to read the lockfile parent metadata")
 				})?;
+				let index = graph.paths.get(parent).unwrap();
 				graph.nodes.get_mut(index).unwrap().path_metadata = Some(metadata);
 			}
 		}
@@ -934,6 +971,8 @@ impl Component {
 						id,
 						lock,
 						next,
+						#[cfg(target_os = "macos")]
+						sentinel_dir: session.server.path.join("watch/sentinels"),
 						solutions,
 						spawn_index_task: || {
 							Self::checkin_index_task(session, index_arg, &arg, root)

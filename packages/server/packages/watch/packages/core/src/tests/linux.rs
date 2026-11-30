@@ -38,8 +38,11 @@ async fn replacing_a_watched_directory_releases_the_moved_inode() {
 			.await
 			.unwrap()
 			.unwrap();
-		assert!(!message.event.paths.iter().any(|path| path.ends_with("old")));
-		if message.event.paths.contains(&current) {
+		let crate::Message::Event { event, .. } = message else {
+			continue;
+		};
+		assert!(!event.paths.iter().any(|path| path.ends_with("old")));
+		if event.paths.contains(&current) {
 			break;
 		}
 	}
