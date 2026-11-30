@@ -1,5 +1,5 @@
 use {
-	futures::{TryStreamExt, stream::FuturesUnordered},
+	futures::{TryStreamExt as _, stream::FuturesUnordered},
 	std::path::PathBuf,
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,

@@ -140,9 +140,15 @@ impl std::ops::Deref for Component {
 }
 
 impl tangram_server_core::component::Lifecycle for Component {
-	fn stop<'a>(&'a self, _server: &'a Server) -> BoxFuture<'a, ()> {
+	fn stop<'a>(&'a self, server: &'a Server) -> BoxFuture<'a, ()> {
 		async move {
 			self.watches.clear();
+			#[cfg(target_os = "macos")]
+			tokio::fs::remove_dir_all(server.path.join("watch/sentinels"))
+				.await
+				.ok();
+			#[cfg(not(target_os = "macos"))]
+			let _ = server;
 		}
 		.boxed()
 	}
@@ -180,8 +186,11 @@ impl tangram_server_core::watch::Component for Component {
 			solutions: arg.solutions,
 			spawn_index_task: arg.spawn_index_task,
 		};
-		let watch = Arc::new(Watch::new(key, new_arg));
-		if self.watches.try_insert_vacant(watch).is_err() {
+		if self
+			.watches
+			.try_insert_vacant_with(key, |key| Arc::new(Watch::new(key, new_arg)))
+			.is_err()
+		{
 			return Err(tg::error!("the watch changed during checkin"));
 		}
 

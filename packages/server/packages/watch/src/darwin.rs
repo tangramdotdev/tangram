@@ -6,12 +6,13 @@ use {
 	std::{
 		collections::{BTreeMap, BTreeSet},
 		ffi::{CStr, CString, OsStr, c_char, c_void},
-		os::unix::fs::MetadataExt as _,
+		os::unix::{ffi::OsStrExt as _, fs::MetadataExt as _},
 		path::{Path, PathBuf},
 		sync::{
 			Arc, Mutex,
 			atomic::{AtomicBool, AtomicU64, Ordering},
 		},
+		time::Duration,
 	},
 	tangram_client::prelude::*,
 	tangram_ignore::Ignorer,
@@ -26,6 +27,7 @@ type FSEventStreamRef = *mut c_void;
 type Callback =
 	extern "C" fn(FSEventStreamRef, *mut c_void, usize, *mut c_void, *const u32, *const u64);
 
+const BARRIER_TIMEOUT: Duration = Duration::from_secs(5);
 const CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 const SINCE_NOW: u64 = u64::MAX;
 const CREATE_FILE_EVENTS: u32 = 0x0000_0010;
@@ -106,7 +108,7 @@ unsafe extern "C" {
 	fn FSEventStreamInvalidate(stream: FSEventStreamRef);
 	fn FSEventStreamRelease(stream: FSEventStreamRef);
 	fn FSEventStreamSetDispatchQueue(stream: FSEventStreamRef, queue: DispatchQueue);
-	fn FSEventStreamStart(stream: FSEventStreamRef) -> bool;
+	fn FSEventStreamStart(stream: FSEventStreamRef) -> u8;
 	fn FSEventStreamStop(stream: FSEventStreamRef);
 }
 
@@ -166,10 +168,18 @@ struct CallbackState {
 	lockfile_path: Option<PathBuf>,
 	overflowed: Arc<AtomicBool>,
 	root: PathBuf,
+	roots: BTreeSet<PathBuf>,
 	sender: tokio::sync::mpsc::Sender<Message>,
 	sentinel_dir: PathBuf,
 	sentinel_prefix: String,
 	store_path: PathBuf,
+}
+
+struct SentinelGuard {
+	barrier: Arc<Barrier>,
+	path: PathBuf,
+	removed: bool,
+	seq: u64,
 }
 
 impl Watcher {
@@ -217,6 +227,7 @@ impl Watcher {
 			lockfile_path,
 			overflowed,
 			root,
+			roots: roots.clone(),
 			sender,
 			sentinel_dir: sentinel_dir.clone(),
 			sentinel_prefix: sentinel_prefix.clone(),
@@ -310,7 +321,7 @@ impl Watcher {
 		// SAFETY: `stream` and `queue` are both valid and non-null.
 		unsafe {
 			FSEventStreamSetDispatchQueue(stream, queue);
-			if !FSEventStreamStart(stream) {
+			if FSEventStreamStart(stream) == 0 {
 				FSEventStreamInvalidate(stream);
 				FSEventStreamRelease(stream);
 				dispatch_release(queue);
@@ -366,18 +377,38 @@ impl BarrierHandle {
 		let sentinel_path = self
 			.sentinel_dir
 			.join(format!("{}{seq}", self.sentinel_prefix));
-		let write_result = tokio::fs::write(&sentinel_path, b"").await;
-		if let Err(error) = write_result {
-			self.barrier.waiters.lock().unwrap().pending.remove(&seq);
-			return Err(
-				tg::error!(!error, path = %sentinel_path.display(), "failed to write the watch sentinel"),
-			);
-		}
+		let mut guard = SentinelGuard {
+			barrier: self.barrier.clone(),
+			path: sentinel_path.clone(),
+			removed: false,
+			seq,
+		};
+		tokio::fs::write(&sentinel_path, b"").await.map_err(|error| {
+			tg::error!(!error, path = %sentinel_path.display(), "failed to write the watch sentinel")
+		})?;
 
-		receiver.await.ok();
+		let wait_result = tokio::time::timeout(BARRIER_TIMEOUT, receiver).await;
 		tokio::fs::remove_file(&sentinel_path).await.ok();
+		guard.removed = true;
+		wait_result
+			.map_err(|_| tg::error!("timed out waiting for the watch barrier"))?
+			.ok();
 
 		Ok(())
+	}
+}
+
+impl Drop for SentinelGuard {
+	fn drop(&mut self) {
+		self.barrier
+			.waiters
+			.lock()
+			.unwrap()
+			.pending
+			.remove(&self.seq);
+		if !self.removed {
+			std::fs::remove_file(&self.path).ok();
+		}
 	}
 }
 
@@ -423,12 +454,9 @@ extern "C" fn callback(
 		if path_ptr.is_null() {
 			continue;
 		}
-		// SAFETY: CoreServices guarantees each element is a nul-terminated UTF-8 path string.
+		// SAFETY: CoreServices guarantees each element is a nul-terminated path string.
 		let path_bytes = unsafe { CStr::from_ptr(path_ptr) }.to_bytes();
-		let Ok(path_str) = std::str::from_utf8(path_bytes) else {
-			continue;
-		};
-		let path = PathBuf::from(path_str);
+		let path = PathBuf::from(OsStr::from_bytes(path_bytes));
 		handle_event(state, path, flags);
 	}
 }
@@ -452,66 +480,12 @@ fn handle_event(state: &CallbackState, path: PathBuf, flags: u32) {
 				.strip_prefix(&state.sentinel_prefix)
 				.and_then(|rest| rest.parse::<u64>().ok())
 		{
-			wake_up_to(&state.barrier, seq);
+			wake_one(&state.barrier, seq);
 		}
 		return;
 	}
 
-	// Filter ignored paths and reload ignore rules when an ignore file changes.
-	let mut ignorer = state.ignorer.lock().unwrap();
-	if let Some(ignorer) = ignorer.as_mut() {
-		let is_lockfile = state.lockfile_path.as_ref() == Some(&path);
-		let is_store = path.starts_with(&state.store_path);
-		let is_root = path == state.root;
-		let is_ignore_file = path.file_name().is_some_and(|name| {
-			name == OsStr::new(".gitignore") || name == OsStr::new(".tangramignore")
-		});
-
-		if is_ignore_file {
-			let parent = path.parent().unwrap_or(Path::new("/"));
-			let parent_ignored = if parent == state.root || !parent.starts_with(&state.root) {
-				false
-			} else {
-				ignorer
-					.matches_within(Some(&state.root), parent, Some(true))
-					.unwrap_or(false)
-			};
-			if parent_ignored {
-				return;
-			}
-			if let Err(error) = ignorer.invalidate(parent) {
-				tracing::warn!(%error, path = %parent.display(), "failed to invalidate the ignorer");
-				let event = Event::rescan(vec![state.root.clone()]);
-				send_event(state, event);
-				return;
-			}
-			let event = Event {
-				cloned: false,
-				ignore_file: true,
-				kind: EventKind::Rename,
-				paths: vec![parent.to_owned(), path],
-				rescan: false,
-			};
-			send_event(state, event);
-			return;
-		}
-
-		if !is_root && !is_lockfile && !is_store {
-			let ignore_root = path
-				.starts_with(&state.root)
-				.then_some(state.root.as_path());
-			let is_dir = Some(flags & FLAG_ITEM_IS_DIR != 0);
-			if ignorer
-				.matches_within(ignore_root, &path, is_dir)
-				.unwrap_or(false)
-			{
-				return;
-			}
-		}
-	}
-	drop(ignorer);
-
-	// Translate the FSEvents flags to an event kind.
+	// Translate the FSEvents flags to an event kind before applying ignore rules.
 	let kind = if flags & FLAG_ITEM_RENAMED != 0 {
 		EventKind::Rename
 	} else if flags & FLAG_ITEM_REMOVED != 0 {
@@ -524,8 +498,60 @@ fn handle_event(state: &CallbackState, path: PathBuf, flags: u32) {
 		// Ignore events that carry only `ITEM_CLONED` or non-content flags.
 		return;
 	};
-
 	let cloned = (flags & FLAG_ITEM_CLONED != 0) && (flags & FLAG_ITEM_IS_FILE != 0);
+
+	// Filter ignored paths and reload ignore rules when an ignore file changes.
+	let mut ignorer = state.ignorer.lock().unwrap();
+	if let Some(ignorer) = ignorer.as_mut() {
+		let is_lockfile = state.lockfile_path.as_ref() == Some(&path);
+		let is_store = path.starts_with(&state.store_path);
+		let is_root = path == state.root || state.roots.contains(&path);
+		let is_ignore_file = path.file_name().is_some_and(|name| {
+			name == OsStr::new(".gitignore") || name == OsStr::new(".tangramignore")
+		});
+
+		if is_ignore_file {
+			let parent = path.parent().unwrap_or(Path::new("/"));
+			let ignore_root = matching_root(&state.roots, parent);
+			let parent_ignored = ignore_root.is_some_and(|root| {
+				parent != root
+					&& ignorer
+						.matches_within(Some(root), parent, Some(true))
+						.unwrap_or(false)
+			});
+			if parent_ignored {
+				return;
+			}
+			if let Err(error) = ignorer.invalidate(parent) {
+				tracing::warn!(%error, path = %parent.display(), "failed to invalidate the ignorer");
+				let event = Event::rescan(vec![state.root.clone()]);
+				send_event(state, event);
+				return;
+			}
+			let event = Event {
+				cloned,
+				ignore_file: true,
+				kind,
+				paths: vec![path],
+				rescan: false,
+			};
+			send_event(state, event);
+			return;
+		}
+
+		if !is_root && !is_lockfile && !is_store {
+			let ignore_root = matching_root(&state.roots, &path);
+			let is_dir = Some(flags & FLAG_ITEM_IS_DIR != 0);
+			if ignorer
+				.matches_within(ignore_root, &path, is_dir)
+				.unwrap_or(false)
+			{
+				return;
+			}
+		}
+	}
+	drop(ignorer);
+
 	let event = Event {
 		cloned,
 		ignore_file: false,
@@ -536,6 +562,14 @@ fn handle_event(state: &CallbackState, path: PathBuf, flags: u32) {
 	send_event(state, event);
 }
 
+fn matching_root<'a>(roots: &'a BTreeSet<PathBuf>, path: &Path) -> Option<&'a Path> {
+	roots
+		.iter()
+		.filter(|root| path.starts_with(root))
+		.max_by_key(|root| root.as_os_str().len())
+		.map(PathBuf::as_path)
+}
+
 fn wake_all(barrier: &Barrier) {
 	let waiters = std::mem::take(&mut barrier.waiters.lock().unwrap().pending);
 	for (_, sender) in waiters {
@@ -543,13 +577,9 @@ fn wake_all(barrier: &Barrier) {
 	}
 }
 
-fn wake_up_to(barrier: &Barrier, seq: u64) {
-	let satisfied = {
-		let mut waiters = barrier.waiters.lock().unwrap();
-		let remaining = waiters.pending.split_off(&(seq.saturating_add(1)));
-		std::mem::replace(&mut waiters.pending, remaining)
-	};
-	for (_, sender) in satisfied {
+fn wake_one(barrier: &Barrier, seq: u64) {
+	let sender = barrier.waiters.lock().unwrap().pending.remove(&seq);
+	if let Some(sender) = sender {
 		sender.send(()).ok();
 	}
 }

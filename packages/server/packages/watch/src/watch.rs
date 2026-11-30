@@ -49,16 +49,26 @@ pub struct Watch {
 
 pub struct NewArg<F> {
 	pub checkpoint: Option<Checkpoint>,
+
 	pub clock: Clock,
+
 	pub config: tangram_server_config::Watch,
+
 	pub expire: Expire,
+
 	pub graph: Graph,
+
 	pub id: tg::watch::Id,
+
 	pub lock: Option<Arc<tg::graph::data::Leaf>>,
+
 	pub next: usize,
+
 	#[cfg(target_os = "macos")]
 	pub sentinel_dir: PathBuf,
+
 	pub solutions: Solutions,
+
 	pub spawn_index_task: F,
 }
 
@@ -132,6 +142,24 @@ pub fn directory_matches_disk(
 	ignore: bool,
 	store_path: Option<&Path>,
 ) -> bool {
+	let mut ignorer = if ignore {
+		let Ok(ignorer) = tangram_server_checkin_common::create_ignorer() else {
+			return false;
+		};
+		Some(ignorer)
+	} else {
+		None
+	};
+	directory_matches_disk_with_ignorer(graph, path, root, ignorer.as_mut(), store_path)
+}
+
+fn directory_matches_disk_with_ignorer(
+	graph: &Graph,
+	path: &Path,
+	root: &Path,
+	mut ignorer: Option<&mut tangram_ignore::Ignorer>,
+	store_path: Option<&Path>,
+) -> bool {
 	let Some(index) = graph.paths.get(path) else {
 		return false;
 	};
@@ -144,14 +172,6 @@ pub fn directory_matches_disk(
 	let Ok(read_dir) = std::fs::read_dir(path) else {
 		return false;
 	};
-	let mut ignorer = if ignore {
-		let Ok(ignorer) = tangram_server_checkin_common::create_ignorer() else {
-			return false;
-		};
-		Some(ignorer)
-	} else {
-		None
-	};
 	let mut disk_entries = BTreeSet::new();
 	for entry in read_dir {
 		let Ok(entry) = entry else {
@@ -159,7 +179,7 @@ pub fn directory_matches_disk(
 		};
 		let entry_path = entry.path();
 		let is_store = store_path.is_some_and(|store_path| entry_path.starts_with(store_path));
-		if !is_store && let Some(ignorer) = ignorer.as_mut() {
+		if !is_store && let Some(ignorer) = ignorer.as_deref_mut() {
 			let Ok(metadata) = std::fs::symlink_metadata(&entry_path) else {
 				return false;
 			};
@@ -282,6 +302,7 @@ impl Watch {
 
 		// Spawn the task.
 		let task = Task::spawn({
+			let ignore = key.options.ignore;
 			let lockfile_path = lockfile_path.clone();
 			let state = state.clone();
 			let root = key.path.clone();
@@ -303,14 +324,35 @@ impl Watch {
 					// Get the paths.
 					let event_paths = event.paths.clone();
 					let mut paths = Self::changes(&event);
-					let replaced_paths = Self::replacements(&event);
+					let ignore_file_event = event.ignore_file
+						|| (ignore
+							&& event.paths.iter().any(|path| {
+								path.file_name().is_some_and(|name| {
+									name == std::ffi::OsStr::new(".gitignore")
+										|| name == std::ffi::OsStr::new(".tangramignore")
+								})
+							}));
+					let mut replaced_paths = Self::replacements(&event).to_vec();
+					if ignore_file_event {
+						for path in &event.paths {
+							if path.file_name().is_some_and(|name| {
+								name == std::ffi::OsStr::new(".gitignore")
+									|| name == std::ffi::OsStr::new(".tangramignore")
+							}) && let Some(parent) = path.parent()
+							{
+								paths.insert(parent);
+								replaced_paths.push(parent.to_owned());
+							}
+						}
+					}
 					let lockfile_changed = lockfile_path
 						.as_ref()
 						.is_some_and(|lockfile_path| paths.remove(lockfile_path.as_path()));
-					let only_lockfile_changed = event
-						.paths
-						.iter()
-						.all(|path| lockfile_path.as_ref() == Some(path));
+					let only_lockfile_changed = !event.paths.is_empty()
+						&& event
+							.paths
+							.iter()
+							.all(|path| lockfile_path.as_ref() == Some(path));
 					if lockfile_changed
 						&& only_lockfile_changed
 						&& let Some(parent) = lockfile_path.as_ref().and_then(|path| path.parent())
@@ -380,7 +422,7 @@ impl Watch {
 							for path in paths {
 								// Ignore delayed root notifications that match the metadata after the lock write.
 								if message_sender.is_none()
-									&& !event.ignore_file
+									&& !ignore_file_event
 									&& (only_lockfile_changed || only_root_event)
 									&& path == root.as_path()
 									&& State::graph_matches_path(&state.graph, path)
@@ -397,7 +439,7 @@ impl Watch {
 							}
 
 							// Remove the nodes beneath each created, renamed, or removed path, because no event reports a change made beneath a path while it is elsewhere, and the watcher stops watching the paths beneath it.
-							for path in replaced_paths {
+							for path in &replaced_paths {
 								if root_ignored && path == root.as_path() {
 									continue;
 								}
@@ -493,16 +535,6 @@ impl Watch {
 	#[must_use]
 	pub fn key(&self) -> &Key {
 		&self.key
-	}
-
-	#[must_use]
-	pub fn options(&self) -> &tg::checkin::Options {
-		&self.key.options
-	}
-
-	#[must_use]
-	pub fn path(&self) -> &Path {
-		&self.key.path
 	}
 
 	#[must_use]
@@ -828,8 +860,8 @@ impl State {
 		}
 		#[cfg(target_os = "macos")]
 		{
-			let next = if self.watcher.is_some() { next } else { 0 };
-			self.update_paths_darwin()?;
+			let rebuilt = self.update_paths_darwin()?;
+			let next = if rebuilt { 0 } else { next };
 			Ok(next)
 		}
 		#[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -844,6 +876,10 @@ impl State {
 			let store_path = self.root.join(".tangram/store");
 			store_path.exists().then_some(store_path)
 		};
+		#[cfg(target_os = "linux")]
+		let mut ignorer = self
+			.ignore
+			.then(tangram_server_checkin_common::create_ignorer);
 
 		// Find the paths read by the checkin whose metadata (or directory entries on Linux) no longer matches the graph, because no event reports a change made before a path was watched.
 		let paths = self
@@ -856,13 +892,23 @@ impl State {
 				#[cfg(target_os = "linux")]
 				let unchanged = unchanged
 					&& (!node.variant.is_directory()
-						|| directory_matches_disk(
-							&self.graph,
-							path,
-							&self.root,
-							self.ignore,
-							store_path.as_deref(),
-						));
+						|| match &mut ignorer {
+							Some(Ok(ignorer)) => directory_matches_disk_with_ignorer(
+								&self.graph,
+								path,
+								&self.root,
+								Some(ignorer),
+								store_path.as_deref(),
+							),
+							Some(Err(_)) => false,
+							None => directory_matches_disk_with_ignorer(
+								&self.graph,
+								path,
+								&self.root,
+								None,
+								store_path.as_deref(),
+							),
+						});
 				(!unchanged).then(|| path.clone())
 			})
 			.collect::<Vec<_>>();
@@ -967,23 +1013,23 @@ impl State {
 	}
 
 	#[cfg(target_os = "macos")]
-	fn update_paths_darwin(&mut self) -> tg::Result<()> {
+	fn update_paths_darwin(&mut self) -> tg::Result<bool> {
 		let roots = self
 			.graph
 			.paths
 			.roots()
 			.into_iter()
-			.collect::<std::collections::BTreeSet<_>>();
+			.collect::<BTreeSet<_>>();
 		if roots.is_empty() {
 			self.watcher.take();
-			return Ok(());
+			return Ok(false);
 		}
 		if self
 			.watcher
 			.as_ref()
 			.is_some_and(|watcher| watcher.roots() == &roots)
 		{
-			return Ok(());
+			return Ok(false);
 		}
 
 		// Rebuild only this watch's stream with the updated root set.
@@ -1001,7 +1047,7 @@ impl State {
 		let watcher = crate::darwin::Watcher::new(arg)?;
 		self.watcher.replace(watcher);
 
-		Ok(())
+		Ok(true)
 	}
 
 	#[cfg(target_os = "linux")]
