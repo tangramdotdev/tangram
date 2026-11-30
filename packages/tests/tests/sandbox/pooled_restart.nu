@@ -22,11 +22,11 @@ for size in [0 1] {
 	} else {
 		tg sandbox create --no-tokens --no-ttl ...$mounts | referent node
 	}
-	let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'echo persisted > /tmp/file' | complete
+	let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'echo persisted > ${TMPDIR:-/tmp}/file' | complete
 	success $output 'the write should succeed'
 	tg sandbox stop $sandbox
 	tg sandbox start $sandbox
-	let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'cat /tmp/file' | complete
+	let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'cat ${TMPDIR:-/tmp}/file' | complete
 	success $output 'the file should survive the restart'
 	assert equal ($output.stdout | str trim) persisted
 	tg sandbox destroy $sandbox

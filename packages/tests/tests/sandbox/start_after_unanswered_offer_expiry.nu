@@ -20,14 +20,14 @@ let path = artifact {
 	tangram.ts: '
 		export function write() {
 			return tg.command({
-				args: ["-ec", "echo hello > /tmp/file"],
+				args: ["-ec", "echo hello > ${TMPDIR:-/tmp}/file"],
 				executable: "/bin/sh",
 				host: tg.host.current,
 			});
 		}
 		export function read() {
 			return tg.command({
-				args: ["-ec", "read -r line < /tmp/file; echo \"$line\""],
+				args: ["-ec", "read -r line < ${TMPDIR:-/tmp}/file; echo \"$line\""],
 				executable: "/bin/sh",
 				host: tg.host.current,
 			});

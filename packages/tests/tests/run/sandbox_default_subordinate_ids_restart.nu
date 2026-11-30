@@ -35,7 +35,7 @@ let script = r#'
 	stat -c %u:%g /data /data/file
 	cat /data/file
 	echo
-	touch /tmp/file
+	touch ${TMPDIR:-/tmp}/file
 '#
 let output = tg run $command --arg-string $script --arg-string $sandbox | complete
 success $output 'the restarted sandbox should run the workload'
