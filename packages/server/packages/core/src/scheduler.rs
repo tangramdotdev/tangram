@@ -66,7 +66,7 @@ pub trait Component: crate::component::Lifecycle {
 
 	fn started(&self) -> BoxFuture<'_, ()>;
 
-	/// Enqueue a sandbox with a scheduler that accepts its host, returning `None` if every scheduler declines it. If the queue of every scheduler that accepts the sandbox is full, then wait for room in a queue if `wait` is set, and fail otherwise.
+	/// Enqueue a sandbox with a scheduler that accepts its host, returning `None` if every scheduler declines it. Sandboxes with a parent bypass the queue capacity limit. When every accepting scheduler's queue is full, other sandboxes wait for room if `wait` is set and fail otherwise.
 	fn try_enqueue_sandbox<'a>(
 		&'a self,
 		session: &'a Session,

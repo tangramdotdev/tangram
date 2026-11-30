@@ -502,7 +502,7 @@ impl Component {
 		Ok(ancestors)
 	}
 
-	/// Enqueue a sandbox with a scheduler that accepts its host, returning the scheduler, or `None` if every scheduler that answers declines the sandbox. If the queue of every scheduler that accepts the sandbox is full, then wait for room in a queue if `wait` is set, and fail otherwise.
+	/// Enqueue a sandbox with a scheduler that accepts its host, returning the scheduler, or `None` if every scheduler that answers declines the sandbox. Sandboxes with a parent bypass the queue capacity limit. When every accepting scheduler's queue is full, other sandboxes wait for room if `wait` is set and fail otherwise.
 	#[tracing::instrument(name = "sandbox.enqueue", level = "debug", skip_all, fields(sandbox = %request.sandbox), err(level = "debug"))]
 	pub(crate) async fn try_enqueue_sandbox(
 		&self,
@@ -637,6 +637,8 @@ impl Component {
 			},
 			EnqueueSandboxResponseOutput::Full => {
 				tracing::info!(%sandbox, %scheduler, "the scheduler queue is full");
+				tangram_server_core::checkpoint!(session.server, "scheduler.queue.full", %sandbox)
+					.await;
 				EnqueueOutput::Full
 			},
 			EnqueueSandboxResponseOutput::Superseded => {
