@@ -12,8 +12,8 @@ let old_leaf = tg --url $remote_destination.url tag get tree/old/leaf | from jso
 let local_source = server spawn --name local-source --config {
 	remotes: { default: { url: $remote_destination.url } }
 }
-let new_root = tg --url $local_source.url group create tree | from json
-let new_child = tg --url $local_source.url group create tree/new | from json
+let new_root = tg --url $local_source.url group create --local tree | from json
+let new_child = tg --url $local_source.url group create --local tree/new | from json
 
 let output = tg --url $local_source.url push --group-children tree | complete
 failure $output "a push should not replace a conflicting node without force"

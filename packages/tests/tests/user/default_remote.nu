@@ -1,17 +1,13 @@
 use ../../util/test.nu *
 
-# Account and usage commands select the default remote when their local features are disabled.
+# Account and usage commands select the default remote when the server has one.
 let remote = server spawn --name remote --config {
-	accounts: true,
 	authentication: { users: { providers: { insecure: true } } },
-	runners: true,
 	usage: true,
 }
 let alice = tg login --verbose --name alice | from json
 let expected_usage = tg usage | from json
 let local = server spawn --name local --config {
-	accounts: false,
-	runners: false,
 	remotes: { default: { url: $remote.url } },
 }
 

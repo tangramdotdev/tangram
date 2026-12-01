@@ -60,7 +60,7 @@ for pull in $pulls {
 }
 
 # Missing should keep a conflicting local root, leaving the tag's parent missing.
-let local_root = tg --url $local.url group create conflict | from json
+let local_root = tg --url $local.url group create --local conflict | from json
 create_remote_ancestors $remote conflict | ignore
 assert not equal $local_root.id (tg --url $remote.url group get conflict | from json | get id)
 let refused = tg --url $local.url build --tag conflict/builds/1.0.0/default $path | complete

@@ -1,10 +1,8 @@
 use ../../util/test.nu *
 
-# Runner management defaults depend on runners rather than accounts or execution configuration.
-let remote = server spawn --name remote --config { runners: true }
+# Runner management defaults to the default remote when the server has one and to local otherwise.
+let remote = server spawn --name remote
 let local = server spawn --name local --config {
-	accounts: true,
-	runners: false,
 	remotes: {
 		default: { url: $remote.url },
 		staging: { url: $remote.url },
@@ -26,20 +24,23 @@ assert ((tg runner token list --all $runner.data.id | from json | get node) | an
 let listed = tg runner token list -r=staging --all $runner.data.id | from json | where node == $token.id | first
 tg runner token delete $runner.data.id $"($listed.node)?location=($listed.options.location)"
 assert not ((tg runner token list --all $runner.data.id | from json | get node) | any { $in == $token.id })
-let output = tg runner create --local | complete
-failure $output
-assert ($output.stderr | str contains 'local runner management is disabled')
 let path = artifact { tangram.ts: 'export default () => "hello";' }
 assert equal (tg build $path | from json) hello
 tg runner delete $runner.data.id
 assert equal (tg runner list | from json) []
 
-let local = server spawn --name enabled --config {
-	accounts: false,
-	runners: true,
-	remotes: { default: { url: $remote.url } },
+# An explicitly local runner is managed locally.
+let local_runner = tg runner create --local | from json
+assert equal (tg runner list --local | from json | get node) [$local_runner.data.id]
+assert equal (tg runner list | from json) []
+tg runner delete --local $local_runner.data.id
+assert equal (tg runner list --local | from json) []
+
+# A server without a default remote manages runners locally.
+let local = server spawn --name without-default --config {
+	remotes: { staging: { url: $remote.url } },
 }
 let runner = tg runner create | from json
 assert equal (tg runner list | from json | get node) [$runner.data.id]
-assert equal (tg runner list --remote | from json) []
+assert equal (tg runner list -r=staging | from json) []
 tg runner delete $runner.data.id

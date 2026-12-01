@@ -17,7 +17,7 @@ impl Component {
 		session: &Session,
 		mut arg: tg::user::logout::Arg,
 	) -> tg::Result<()> {
-		let location = session.server.account_location(arg.location.as_ref())?;
+		let location = session.default_location(arg.location.as_ref()).await?;
 		match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),

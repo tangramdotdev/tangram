@@ -129,7 +129,7 @@ impl Component {
 			tg::Error,
 		>,
 	> {
-		let location = session.server.location(arg.location.as_ref())?;
+		let location = session.server.local_location(arg.location.as_ref())?;
 		let output = match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),

@@ -133,7 +133,7 @@ impl Component {
 		spawn.location = arg.location.take().or_else(|| spawn.location.take());
 		let mut prepare_output = self.spawn_process_prepare(session, spawn).await?;
 		arg.location = spawn.location.clone();
-		let location = session.server.location(arg.location.as_ref())?;
+		let location = session.server.local_location(arg.location.as_ref())?;
 		if matches!(
 			&location,
 			tg::Location::Local(tg::location::Local { region })
@@ -174,7 +174,7 @@ impl Component {
 			unreachable!()
 		};
 		let spawn::PrepareOutput { parent_sandbox, .. } = prepare_output;
-		let location = session.server.location(arg.location.as_ref())?;
+		let location = session.server.local_location(arg.location.as_ref())?;
 		let notify = self
 			.try_prepare_spawn_process_for_location(
 				session,

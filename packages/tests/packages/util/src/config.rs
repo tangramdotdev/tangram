@@ -19,7 +19,6 @@ impl Config {
 		let cache = semaphore_prefix(namespace);
 		let index = semaphore_prefix(namespace);
 		let value = json!({
-			"accounts": true,
 			"advanced": {
 				"disable_version_check": true,
 				"internal_error_locations": false,
@@ -38,7 +37,6 @@ impl Config {
 			"runner": {
 				"sandbox_pool_size": 1,
 			},
-			"runners": true,
 			"tokio_single_threaded": true,
 			"v8_thread_pool_size": 1,
 		});

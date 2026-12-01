@@ -17,8 +17,6 @@ pub use tangram_sandbox::ip::Range as IpRange;
 pub struct Config {
 	pub access: tg::server::Access,
 
-	pub accounts: bool,
-
 	pub advanced: Advanced,
 
 	pub archive: Option<Archive>,
@@ -82,8 +80,6 @@ pub struct Config {
 	pub roles: BTreeSet<Role>,
 
 	pub runner: Runner,
-
-	pub runners: bool,
 
 	pub scheduler: Scheduler,
 
@@ -2347,7 +2343,6 @@ impl Default for Config {
 	fn default() -> Self {
 		Self {
 			access: tg::server::Access::User,
-			accounts: false,
 			advanced: Advanced::default(),
 			archive: None,
 			authentication: Authentication::default(),
@@ -2380,7 +2375,6 @@ impl Default for Config {
 			remotes: None,
 			roles: default_roles(),
 			runner: Runner::default(),
-			runners: false,
 			sandbox: Sandbox::default(),
 			scheduler: Scheduler::default(),
 			secrets: Secrets::default(),

@@ -20,10 +20,6 @@ const SYSTEM_CONFIG_PATH: &str = "/etc/tangram/config.json";
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-	/// Select the local location by default for account management, instead of the default remote.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub accounts: Option<bool>,
-
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub advanced: Option<Advanced>,
 
@@ -142,10 +138,6 @@ pub struct Config {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub runner: Option<Runner>,
-
-	/// Enable local runner management.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub runners: Option<bool>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sandbox: Option<Sandbox>,
@@ -4165,13 +4157,13 @@ mod tests {
 		let explicit = temp.path().join("explicit.toml");
 		let system = temp.path().join("system.json");
 		let user = temp.path().join("user.json");
-		std::fs::write(&explicit, "accounts = false").unwrap();
+		std::fs::write(&explicit, "checkouts = false").unwrap();
 		std::fs::write(&system, "invalid").unwrap();
 		std::fs::write(&user, "invalid").unwrap();
 		let config = Cli::try_read_config_with_paths(Some(&explicit), &system, Some(&user))
 			.unwrap()
 			.unwrap();
-		assert_eq!(config.accounts, Some(false));
+		assert_eq!(config.checkouts, Some(false));
 	}
 
 	#[test]

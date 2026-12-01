@@ -36,25 +36,25 @@ let remote_coalesced_other = tg --url $remote.url group create coalesced/child/o
 failure (tg --url $local_empty.url pull --ancestors=never parent/child | complete)
 
 # Missing rejects a conflicting parent.
-let local_parent = tg --url $local.url group create parent | from json
-let local_child = tg --url $local.url group create parent/child | from json
-let local_descendant = tg --url $local.url group create parent/child/local | from json
+let local_parent = tg --url $local.url group create --local parent | from json
+let local_child = tg --url $local.url group create --local parent/child | from json
+let local_descendant = tg --url $local.url group create --local parent/child/local | from json
 assert not equal $local_parent.id $remote_parent.id
 failure (tg --url $local.url pull --ancestors=missing parent/child | complete)
-assert equal (tg --url $local.url group get parent | from json | get id) $local_parent.id
+assert equal (tg --url $local.url group get --local parent | from json | get id) $local_parent.id
 
 # Always rejects overlapping conflicting roots and preserves their old subtree.
 let output = tg --url $local.url pull --ancestors=always parent/child | complete
 failure $output "always should reject a conflicting ancestor"
 assert ($output.stderr | str contains "the specifier is already in use")
-assert equal (tg --url $local.url group get parent | from json | get id) $local_parent.id
-assert equal (tg --url $local.url group get parent/child | from json | get id) $local_child.id
+assert equal (tg --url $local.url group get --local parent | from json | get id) $local_parent.id
+assert equal (tg --url $local.url group get --local parent/child | from json | get id) $local_child.id
 assert equal (
-	tg --url $local.url group get parent/child/local | from json | get id
+	tg --url $local.url group get --local parent/child/local | from json | get id
 ) $local_descendant.id
-success (tg --url $local.url group get $local_child.id | complete)
-success (tg --url $local.url group get $local_descendant.id | complete)
-success (tg --url $local.url group get $local_parent.id | complete)
+success (tg --url $local.url group get --local $local_child.id | complete)
+success (tg --url $local.url group get --local $local_descendant.id | complete)
+success (tg --url $local.url group get --local $local_parent.id | complete)
 
 # A recursive request upgrades an earlier non-recursive ancestor request without resending the node.
 let database_watch = (
@@ -124,12 +124,12 @@ assert equal (
 
 # Pulling children rejects a conflicting descendant when the requested root already matches.
 tg --url $local_recursive.url pull parent
-let local_child = tg --url $local_recursive.url group create parent/child | from json
+let local_child = tg --url $local_recursive.url group create --local parent/child | from json
 assert not equal $local_child.id $remote_child.id
 let output = tg --url $local_recursive.url pull --group-children parent | complete
 failure $output "pulling children should reject a conflicting descendant"
 assert ($output.stderr | str contains "the specifier is already in use")
-assert equal (tg --url $local_recursive.url group get parent/child | from json | get id) $local_child.id
+assert equal (tg --url $local_recursive.url group get --local parent/child | from json | get id) $local_child.id
 
 # Pulling a subtree does not pull siblings through a dynamically requested ancestor.
 tg --url $local_scoped.url pull --group-children parent/child

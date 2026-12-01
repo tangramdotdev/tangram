@@ -30,10 +30,10 @@ tg --url $remote_destination.url index --database
 let local_source = server spawn --name local-source --config {
 	remotes: { default: { token: $bob.token, url: $remote_destination.url } }
 }
-tg --url $local_source.url group create root-only | ignore
-let source_tree = tg --url $local_source.url group create tree | from json
+tg --url $local_source.url group create --local root-only | ignore
+let source_tree = tg --url $local_source.url group create --local tree | from json
 assert not equal $source_tree.id $local_tree.id
-tg --url $local_source.url group create groups | ignore
+tg --url $local_source.url group create --local groups | ignore
 
 let output = tg --url $local_source.url push --ancestors=always root-only | complete
 failure $output "a conflicting group should be rejected"

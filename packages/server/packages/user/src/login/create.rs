@@ -19,8 +19,8 @@ impl Component {
 
 		// Get the location.
 		let location = session
-			.server
-			.account_location(arg.location.as_ref())
+			.default_location(arg.location.as_ref())
+			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
 
 		// Start the login.

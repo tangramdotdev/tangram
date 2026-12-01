@@ -11,10 +11,10 @@ let local = server spawn --name local --config {
 
 let first_file = tg --url $local.url put --no-tokens 'tg.file("first")' | referent node
 let second_file = tg --url $local.url put --no-tokens 'tg.file("second")' | referent node
-let root = tg --url $local.url group create bulk | from json
-let first_group = tg --url $local.url group create bulk/first | from json
-let nested_group = tg --url $local.url group create bulk/first/nested | from json
-let second_group = tg --url $local.url group create bulk/second | from json
+let root = tg --url $local.url group create --local bulk | from json
+let first_group = tg --url $local.url group create --local bulk/first | from json
+let nested_group = tg --url $local.url group create --local bulk/first/nested | from json
+let second_group = tg --url $local.url group create --local bulk/second | from json
 tg --url $local.url tag put bulk/first/file $first_file
 tg --url $local.url tag put bulk/first/nested/file $second_file
 let first_tag = tg --url $local.url tag get bulk/first/file | from json

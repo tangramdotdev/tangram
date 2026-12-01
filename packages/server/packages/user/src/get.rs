@@ -16,12 +16,8 @@ impl Component {
 		&self,
 		session: &Session,
 		user: &tg::user::Selector,
-		mut arg: tg::user::get::Arg,
+		arg: tg::user::get::Arg,
 	) -> tg::Result<Option<tg::user::get::Output>> {
-		if arg.location.is_none() {
-			let location = session.server.account_location(None)?;
-			arg.location = Some(location.into());
-		}
 		let selector = match user {
 			tg::Selector::Id(id) => tg::Selector::Id(id.clone().into()),
 			tg::Selector::Specifier(specifier) => tg::Selector::Specifier(specifier.clone()),

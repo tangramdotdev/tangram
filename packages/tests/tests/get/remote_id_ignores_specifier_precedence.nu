@@ -8,7 +8,7 @@ let local = server spawn --name local --config {
 }
 
 let remote_group = tg --url $remote.url group create foo | from json
-let local_group = tg --url $local.url group create foo | from json
+let local_group = tg --url $local.url group create --local foo | from json
 assert not equal $remote_group.id $local_group.id
 
 let output = with-env { TANGRAM_QUIET: "false" } {

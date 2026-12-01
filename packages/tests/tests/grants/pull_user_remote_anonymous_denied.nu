@@ -17,7 +17,7 @@ let remote_shared = server spawn --name remote-shared --config {
 }
 
 # Eve, a user on the shared server, adds her own remote to the source.
-let eve_b = tg --url $remote_shared.url login --verbose --name eve | from json
+let eve_b = tg --url $remote_shared.url login --local --verbose --name eve | from json
 tg --url $remote_shared.url --token $eve_b.token remote put default $local_source.url
 
 # Eve's own remote carries no credential, so her pull authenticates anonymously and the source denies the private file.

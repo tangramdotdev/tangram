@@ -18,8 +18,8 @@ impl Component {
 		arg: tg::user::billing::manage::Arg,
 	) -> tg::Result<tg::user::billing::manage::Output> {
 		let location = session
-			.server
-			.account_location(arg.location.as_ref())
+			.default_location(arg.location.as_ref())
+			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
 		match location {
 			tg::Location::Local(tg::location::Local {

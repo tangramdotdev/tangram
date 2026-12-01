@@ -12,7 +12,7 @@ let alice_local = server spawn --name alice-local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
 tg --url $alice_local.url pull $alice.user.id
-tg --url $alice_local.url group create alice/allowed | ignore
+tg --url $alice_local.url group create --local alice/allowed | ignore
 tg --url $alice_local.url push alice/allowed
 success (tg --url $remote.url --token $alice.token group get alice/allowed | complete)
 

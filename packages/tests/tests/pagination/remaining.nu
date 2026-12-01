@@ -52,8 +52,8 @@ check_pages [--url $local.url match "catalog/*"] specifier
 check_pages [--url $local.url match "catalog/*" --reverse] specifier
 
 # Local entries retain precedence even when remote results span multiple pages.
-let local_group = tg --url $local.url group create catalog | from json
-tg --url $local.url group create catalog/01 | ignore
+let local_group = tg --url $local.url group create --local catalog | from json
+tg --url $local.url group create --local catalog/01 | ignore
 let output = tg --url $local.url list --recursive --all --limit 17 | from json
 assert equal ($output | where specifier == catalog | get 0.node.node) $local_group.id
 assert equal ($output.specifier | length) ($output.specifier | uniq | length)

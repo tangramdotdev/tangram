@@ -7,7 +7,7 @@ let local_source = server spawn --name local-source --config {
 	remotes: { default: { url: $remote_destination.url } },
 	usage: true,
 }
-let organization = tg --url $local_source.url organization create acme | from json
+let organization = tg --url $local_source.url organization create --local acme | from json
 let object = tg --url $local_source.url put --no-tokens 'tg.file("hello")' | referent node
 tg --url $local_source.url tag put -p acme/owned $object
 

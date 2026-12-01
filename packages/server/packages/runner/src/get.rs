@@ -14,7 +14,7 @@ impl Component {
 		runner: &tg::runner::Id,
 		mut arg: tg::runner::get::Arg,
 	) -> tg::Result<Option<tg::runner::get::Output>> {
-		let location = session.server.runner_location(arg.location.as_ref())?;
+		let location = session.default_location(arg.location.as_ref()).await?;
 		match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),

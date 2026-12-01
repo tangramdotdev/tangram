@@ -15,7 +15,7 @@ impl Component {
 		session: &Session,
 		mut arg: tg::runner::create::Arg,
 	) -> tg::Result<tg::runner::create::Output> {
-		let location = session.server.runner_location(arg.location.as_ref())?;
+		let location = session.default_location(arg.location.as_ref()).await?;
 		match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
@@ -25,9 +25,6 @@ impl Component {
 				client.create_runner(arg).await
 			},
 			tg::Location::Local(_) => {
-				if !session.server.config.runners {
-					return Err(tg::error!("local runner management is disabled"));
-				}
 				arg.location = Some(tg::Location::Local(tg::location::Local::default()).into());
 				self.create_runner_local(session, arg).await
 			},

@@ -23,7 +23,7 @@ let children = tg --url $local.url list --no-groups foo | from json
 assert equal ($children | get specifier) [foo/a]
 assert equal ($children | get node.options.location) [remote]
 
-let local_group = tg --url $local.url group create foo | from json
+let local_group = tg --url $local.url group create --local foo | from json
 let output = with-env { TANGRAM_QUIET: "false" } { tg --url $local.url get foo | complete }
 success $output
 let group = $output.stdout | from json
@@ -50,7 +50,7 @@ let exact = tg --url $local.url match foo | from json
 assert equal ($exact | get node.node) [$local_group.id]
 assert equal ($exact | get node.options.location) [local]
 
-tg --url $local.url group delete foo
+tg --url $local.url group delete --local foo
 
 let children = tg --url $local.url list --no-groups foo | from json
 assert equal ($children | get specifier) [foo/a]

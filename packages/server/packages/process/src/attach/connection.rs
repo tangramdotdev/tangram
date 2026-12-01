@@ -135,7 +135,7 @@ impl Component {
 		// Follow a cached process to its selected location using the same connection routing.
 		if wait_future.is_none()
 			&& !matches!(
-				session.server.location(location.as_ref())?,
+				session.server.local_location(location.as_ref())?,
 				tg::Location::Local(tg::location::Local { region })
 				if region.as_deref().is_none_or(|region| Some(region) == session.server.config.region.as_deref())
 			) {
