@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
+import * as os from "node:os";
 import * as path from "node:path";
 
 /** Get the SHA-256 checksum of bytes or a string, in hexadecimal. */
@@ -94,6 +95,31 @@ export const withTemporaryDirectory = async <T>(
 		return await f(directory);
 	} finally {
 		await remove(directory);
+	}
+};
+
+/** Create a temporary directory that only this user can read in the system's temporary directory, for files that hold keys, run a function with it, and remove it afterwards. */
+export const withPrivateDirectory = async <T>(
+	f: (directory: string) => Promise<T>,
+): Promise<T> => {
+	const directory = await fs.realpath(
+		await fs.mkdtemp(path.join(os.tmpdir(), "tangram-keys-")),
+	);
+	try {
+		await fs.chmod(directory, 0o700);
+		return await f(directory);
+	} finally {
+		await remove(directory);
+	}
+};
+
+/** Write a new file that only this user can read and write. */
+export const writePrivate = async (file: string, data: string | Uint8Array) => {
+	const handle = await fs.open(file, "wx", 0o600);
+	try {
+		await handle.writeFile(data);
+	} finally {
+		await handle.close();
 	}
 };
 

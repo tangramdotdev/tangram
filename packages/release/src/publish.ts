@@ -428,6 +428,7 @@ const releaseManifest = async (
 		}
 		await add(heads, "rpm/repodata/repomd.xml.asc");
 		await add(heads, "rpm/repodata/repomd.xml");
+		await add(heads, "apt/Release.gpg");
 		await add(heads, "apt/InRelease");
 	}
 	const aur: Record<string, string> = {};

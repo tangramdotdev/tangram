@@ -63,6 +63,9 @@ test.skipIf(!x86_64Linux)(
 				`tangram_1.0.0_amd64.deb: x86_64-linux-gnu 1.0.0 from ${compiled}\ntangram_1.0.0_arm64.deb: aarch64-linux-gnu 1.0.0 from ${compiled}`,
 			);
 			expect(await bucketFile(context, "apt/InRelease")).toBe("signed release");
+			expect(await bucketFile(context, "apt/Release.gpg")).toBe(
+				"signature of release",
+			);
 			const repomd = await bucketFile(context, "rpm/repodata/repomd.xml");
 			expect(await bucketFile(context, "rpm/repodata/repomd.xml.asc")).toBe(
 				`signature of ${repomd}`,

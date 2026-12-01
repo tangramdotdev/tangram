@@ -4,6 +4,7 @@ import { parse, type ReleaseArg } from "./args.ts";
 import { compile } from "./compile.ts";
 import * as file from "./file.ts";
 import * as image from "./image.ts";
+import * as keys from "./keys.ts";
 import * as macos from "./macos.ts";
 import * as package_ from "./package.ts";
 import * as publish from "./publish.ts";
@@ -44,6 +45,10 @@ const main = async (args: Array<string>) => {
 		}
 		case "image publish": {
 			await image.publish(command.tag);
+			break;
+		}
+		case "keys": {
+			await keys.sync();
 			break;
 		}
 		case "release": {

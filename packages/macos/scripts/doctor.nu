@@ -12,8 +12,7 @@ def require-command [command: string, help: string] {
 def main [
 	--prebuilt # Skip the Rust toolchain check, because the tangram executable and the VFS provider library are already built.
 	--signing
-	--release
-	--notary-profile: string
+	--release # Also check the secrets that hold the Developer ID identity and the App Store Connect API key.
 ] {
 	if $nu.os-info.name != "macos" {
 		error make { msg: "the macOS app can only be built on macOS" }
@@ -51,26 +50,16 @@ def main [
 				help: "Sign in to the Tangram Apple Developer account in Xcode and create an Apple Development certificate."
 			}
 		}
-
-		if $release and not ($identities.stdout | str contains "Developer ID Application") {
-			error make {
-				msg: "a Developer ID Application signing identity is not available"
-				help: "Create a Developer ID Application certificate for the Tangram Apple Developer account."
-			}
-		}
 	}
 
-	let profile = if ($notary_profile | is-empty) {
-		$env.TANGRAM_NOTARY_PROFILE? | default "Tangram"
-	} else {
-		$notary_profile
-	}
 	if $release {
-		let history = (^xcrun notarytool history --keychain-profile $profile | complete)
-		if $history.exit_code != 0 {
-			error make {
-				msg: $"the notarytool profile `($profile)` is missing or invalid"
-				help: $"Run `xcrun notarytool store-credentials '($profile)' --apple-id <apple-id> --team-id <team-id>`."
+		for secret in [release/developer-id release/app-store-connect-key release/app-store-connect-key-ids] {
+			let output = (^tg secret get --local $secret | complete)
+			if $output.exit_code != 0 {
+				error make {
+					msg: $"the secret `($secret)` is missing"
+					help: "Set `\"accounts\": true` in the config of the local Tangram server, and run `tg run ./packages/release#keys`."
+				}
 			}
 		}
 	}

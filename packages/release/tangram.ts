@@ -31,6 +31,12 @@ export const format = async () => {
 	);
 };
 
+/** Download the release's signing keys from the private key bucket with the authenticated cf CLI, and create or update their local Tangram secrets, which signing reads. The local server's config must set `"accounts": true`. */
+export const keys = async () => {
+	const { cwd, env } = await context();
+	await tg.run`bun packages/release/src/release.ts keys`.cwd(cwd).env(env);
+};
+
 /** Smoke test the packaged release targets. Run `tg run ./packages/release#smoke -- --help` for the arguments. */
 export const smoke = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
