@@ -9,7 +9,7 @@ let nats = spawn_nats --config {
 		users: [{
 			user: test,
 			password: test,
-			permissions: { publish: '>', subscribe: { deny: ['*.authentication.invalidate'] } },
+			permissions: { publish: '>', subscribe: { deny: ['*.*.authentication.invalidate'] } },
 		}],
 	},
 }

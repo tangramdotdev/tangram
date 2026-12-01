@@ -2,11 +2,12 @@ use {
 	crate::Component,
 	futures::StreamExt as _,
 	std::{
+		collections::BTreeSet,
 		sync::atomic::{AtomicBool, Ordering},
 		time::Duration,
 	},
 	tangram_client::prelude::*,
-	tangram_messenger::payload::Json,
+	tangram_messenger::{Messenger as _, payload::Json},
 	tangram_server_core::{
 		Server,
 		authentication::{
@@ -50,23 +51,34 @@ impl Component {
 		invalidation: Invalidation,
 	) {
 		let messenger = server.messenger.clone();
+		let regions = server.config.regions.as_ref().map_or_default(|regions| {
+			regions
+				.iter()
+				.map(|region| region.name.clone())
+				.collect::<BTreeSet<_>>()
+		});
 		tokio::spawn(Self::publish_authentication_invalidation_task(
 			messenger,
+			regions,
 			invalidation,
 		));
 	}
 
 	async fn publish_authentication_invalidation_task(
 		messenger: Messenger,
+		regions: BTreeSet<String>,
 		invalidation: Invalidation,
 	) {
 		for attempt in 0..=3 {
 			if attempt != 0 {
 				tokio::time::sleep(Duration::from_secs(1)).await;
 			}
-			let result =
-				Self::publish_authentication_invalidation_with_messenger(&messenger, &invalidation)
-					.await;
+			let result = Self::publish_authentication_invalidation_with_messenger(
+				&messenger,
+				&regions,
+				&invalidation,
+			)
+			.await;
 			match result {
 				Ok(()) => return,
 				Err(error) if attempt == 0 => {
@@ -80,25 +92,40 @@ impl Component {
 		}
 	}
 
+	/// Publish an invalidation to every region, or to this server's region when no regions are configured, because each server subscribes to invalidations only in its own region.
 	async fn publish_authentication_invalidation_with_messenger(
 		messenger: &Messenger,
+		regions: &BTreeSet<String>,
 		invalidation: &Invalidation,
 	) -> tg::Result<()> {
-		let result = tokio::time::timeout(
-			Duration::from_secs(1),
-			messenger.publish_to_region(
-				None,
-				"authentication.invalidate".into(),
-				Json(invalidation.clone()),
-			),
-		)
-		.await
-		.map_err(|error| {
-			tg::error!(
-				!error,
-				"timed out publishing the authentication invalidation"
-			)
-		})?;
+		let publish = async {
+			if regions.is_empty() {
+				messenger
+					.publish(
+						"authentication.invalidate".into(),
+						Json(invalidation.clone()),
+					)
+					.await?;
+			}
+			for region in regions {
+				messenger
+					.publish_to_region(
+						Some(region),
+						"authentication.invalidate".into(),
+						Json(invalidation.clone()),
+					)
+					.await?;
+			}
+			Ok::<_, tangram_messenger::Error>(())
+		};
+		let result = tokio::time::timeout(Duration::from_secs(1), publish)
+			.await
+			.map_err(|error| {
+				tg::error!(
+					!error,
+					"timed out publishing the authentication invalidation"
+				)
+			})?;
 		result.map_err(|error| {
 			tg::error!(!error, "failed to publish the authentication invalidation")
 		})?;
@@ -128,10 +155,9 @@ impl Component {
 			while events.try_recv().is_ok() {}
 			let result = tokio::time::timeout(
 				Duration::from_secs(1),
-				server.messenger.subscribe_to_region::<Json<Invalidation>>(
-					None,
-					"authentication.invalidate".into(),
-				),
+				server
+					.messenger
+					.subscribe::<Json<Invalidation>>("authentication.invalidate".into()),
 			)
 			.await;
 			let messages = match result {
