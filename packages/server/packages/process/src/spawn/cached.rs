@@ -374,36 +374,14 @@ impl Component {
 		let tg::Principal::Process(id) = &session.context.principal else {
 			return Ok(session.context.principal.clone());
 		};
-		let process = session
+		let owner = session
 			.server
 			.components
 			.authentication
 			.try_get_authenticated_process(session, id)
 			.await?
-			.ok_or_else(|| tg::error!(%id, "failed to find the authenticated process"))?;
-		let sandbox = process.sandbox;
-		let owner = if let Some(sandbox) = session
-			.server
-			.components
-			.runner
-			.state()
-			.sandboxes()
-			.get_by_id(&sandbox)
-		{
-			sandbox.owner.clone()
-		} else {
-			session
-				.server
-				.components
-				.sandbox
-				.get_sandbox_from_index(session, &sandbox)
-				.await
-				.map_err(|error| tg::error!(!error, %sandbox, "failed to get the sandbox"))?
-				.data
-				.ok_or_else(|| tg::error!(%sandbox, "missing the sandbox data"))?
-				.data
-				.owner
-		};
+			.ok_or_else(|| tg::error!(%id, "failed to find the authenticated process"))?
+			.owner;
 
 		Ok(owner)
 	}

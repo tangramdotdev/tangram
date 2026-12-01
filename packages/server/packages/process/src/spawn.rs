@@ -62,9 +62,6 @@ impl Component {
 		session: &Session,
 		arg: &mut tg::process::spawn::Arg,
 	) -> tg::Result<PrepareOutput> {
-		if matches!(session.context.principal, tg::Principal::Anonymous) {
-			return Err(tg::error!("unauthorized"));
-		}
 		if arg.sandbox.is_none() {
 			return Err(tg::error!(
 				"unsandboxed processes cannot be spawned on the server"
