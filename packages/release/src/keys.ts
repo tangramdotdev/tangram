@@ -156,7 +156,7 @@ export const read = async (key: Key) => {
 		})
 		.catch((error: unknown) => {
 			throw new Error(
-				`failed to read the secret ${key.secret}, so run \`tg run ./packages/release#keys\` with a local server whose config sets "accounts": true`,
+				`failed to read the secret ${key.secret}, so run \`tg run ./packages/release#keys\``,
 				{ cause: error },
 			);
 		});

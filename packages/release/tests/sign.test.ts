@@ -30,33 +30,7 @@ const signing = path.join(repository, "packages/release/sign.tg.ts");
 /** The module of the throwaway keys and the unsigned packages of the tests. */
 const fixture = path.join(import.meta.dir, "fixture/keys.tg.ts");
 
-/** Whether the server that tg uses can hold local secrets, which the signing builds read. The tests use that server, rather than a temporary one, so that they reuse its builds of the signing tools, and they skip when its config does not set `"accounts": true`. */
-const localSecrets = await (async () => {
-	const group = `release-test-${randomBytes(8).toString("hex")}`;
-	const output = Bun.spawnSync(
-		[
-			"tg",
-			"secret",
-			"create",
-			"--local",
-			"--create-ancestors",
-			`${group}/probe`,
-		],
-		{
-			stderr: "pipe",
-			stdin: new TextEncoder().encode("probe"),
-			stdout: "ignore",
-		},
-	);
-	if (output.exitCode !== 0) {
-		return false;
-	}
-	Bun.spawnSync(["tg", "secret", "delete", "--local", `${group}/probe`]);
-	Bun.spawnSync(["tg", "group", "delete", "--local", group]);
-	return true;
-})();
-
-test.skipIf(process.platform !== "linux" || !localSecrets)(
+test.skipIf(process.platform !== "linux")(
 	"the apt, rpm, and apk signing builds sign with throwaway keys from secrets, date the apt Release file, the rpm repomd.xml and its timestamps, and their signatures at the publication time, verify the signatures against the public keys, and fail against another public key",
 	async () => {
 		await withContext(async (context) => {
@@ -224,7 +198,7 @@ test.skipIf(process.platform !== "linux" || !localSecrets)(
 	timeout,
 );
 
-test.skipIf(process.platform !== "darwin" || !localSecrets)(
+test.skipIf(process.platform !== "darwin")(
 	"the Sparkle signing build signs a disk image and its appcast with a throwaway seed from a secret, and the publisher reads the signed appcast",
 	async () => {
 		await withContext(async (context) => {

@@ -69,7 +69,7 @@ def main [
 			if $output.exit_code != 0 {
 				error make {
 					msg: $"the secret `($secret)` is missing"
-					help: "Set `\"accounts\": true` in the config of the local Tangram server, and run `tg run ./packages/release#keys`."
+					help: "Run `tg run ./packages/release#keys`."
 				}
 			}
 		}
