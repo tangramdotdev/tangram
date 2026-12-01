@@ -170,28 +170,6 @@ export const withKeychain = async <T>(
 	return output;
 };
 
-/** Run a function with a keychain first in the user's keychain search list, such as for xcodebuild, which finds signing identities only there, and restore the search list afterwards. */
-export const withKeychainInSearchList = async <T>(
-	keychain: string,
-	f: () => Promise<T>,
-): Promise<T> => {
-	const previous = await locked(async () => {
-		const list = await searchList();
-		await setSearchList([
-			keychain,
-			...list.filter((item) => item !== keychain),
-		]);
-		return list;
-	});
-	try {
-		return await f();
-	} finally {
-		await locked(() =>
-			setSearchList(previous.filter((item) => item !== keychain)),
-		);
-	}
-};
-
 /** Find the code signing identities of a keychain, only the valid ones when requested. */
 export const findIdentities = async (keychain: string, valid: boolean) => {
 	const output = await process_.text([

@@ -1,5 +1,9 @@
 #!/usr/bin/env nu
 
+use ./identifiers.nu
+
+const macos_path = path self '..'
+
 def require-command [command: string, help: string] {
 	if (which $command | is-empty) {
 		error make {
@@ -12,7 +16,7 @@ def require-command [command: string, help: string] {
 def main [
 	--prebuilt # Skip the Rust toolchain check, because the tangram executable and the VFS provider library are already built.
 	--signing
-	--release # Also check the secrets that hold the Developer ID identity and the App Store Connect API key.
+	--release # Check the secrets that hold the Developer ID identity and the App Store Connect API key, and the Developer ID provisioning profile of the file system extension, instead of a development identity.
 ] {
 	if $nu.os-info.name != "macos" {
 		error make { msg: "the macOS app can only be built on macOS" }
@@ -42,7 +46,7 @@ def main [
 		}
 	}
 
-	if $signing or $release {
+	if $signing {
 		let identities = (^security find-identity -v -p codesigning | complete)
 		if $identities.exit_code != 0 or not ($identities.stdout | str contains "Apple Development") {
 			error make {
@@ -53,6 +57,13 @@ def main [
 	}
 
 	if $release {
+		let profile = ($macos_path | path join 'profiles' $'((identifiers).fskit_bundle_id.release).provisionprofile')
+		if not ($profile | path exists) {
+			error make {
+				msg: $"the Developer ID provisioning profile of the file system extension is missing at ($profile)"
+				help: "Create a Developer ID provisioning profile for the extension's bundle identifier with the FSKit Module capability, and commit it there."
+			}
+		}
 		for secret in [release/developer-id release/app-store-connect-key release/app-store-connect-key-ids] {
 			let output = (^tg secret get --local $secret | complete)
 			if $output.exit_code != 0 {

@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
 import { parse } from "../src/args.ts";
+import {
+	checkProfile,
+	entitlements,
+	parseEntitlements,
+} from "../src/bundle.ts";
 import { appcastItem, homebrewFormulaText } from "../src/publish.ts";
 import { encode, keys } from "../src/keys.ts";
 import {
@@ -223,4 +228,80 @@ test("a Sparkle signature verifies against the public key of the seed that made 
 	expect(
 		verifySignature(derivePublicKey(generateSeed()), data, signature),
 	).toBe(false);
+});
+
+test("the file system extension's entitlements name the bundle and the team, and need a Developer ID profile of the team that grants them and allows the certificate", async () => {
+	const identifiers = {
+		appBundleId: "dev.tangram.Tangram",
+		appGroup: "TEAM123456.dev.tangram",
+		fskitBundleId: "dev.tangram.Tangram.fskit",
+		team: "TEAM123456",
+	};
+	const extension = await parseEntitlements(
+		await entitlements(
+			`${import.meta.dir}/../../macos/TangramFSKit/Resources/TangramFSKit.entitlements`,
+			identifiers,
+			identifiers.fskitBundleId,
+		),
+	);
+	expect(extension["com.apple.application-identifier"]).toBe(
+		"TEAM123456.dev.tangram.Tangram.fskit",
+	);
+	expect(extension["com.apple.developer.team-identifier"]).toBe("TEAM123456");
+	expect(extension["com.apple.developer.fskit.fsmodule"]).toBe(true);
+	expect(extension["com.apple.security.application-groups"]).toEqual([
+		"TEAM123456.dev.tangram",
+	]);
+	const profile = {
+		certificates: ["CERT"],
+		entitlements: {
+			"com.apple.application-identifier":
+				"TEAM123456.dev.tangram.Tangram.fskit",
+			"com.apple.developer.fskit.fsmodule": true,
+			"com.apple.developer.team-identifier": "TEAM123456",
+			"keychain-access-groups": ["TEAM123456.*"],
+		},
+		expiration: new Date("2040-01-01T00:00:00Z"),
+		name: "Tangram FSKit Developer ID",
+		provisionsAllDevices: true,
+		team: "TEAM123456",
+	};
+	const arg = {
+		certificate: "CERT",
+		entitlements: extension,
+		now: new Date("2030-01-01T00:00:00Z"),
+		team: "TEAM123456",
+	};
+	checkProfile(profile, arg);
+	expect(() => checkProfile(profile, { ...arg, certificate: "OTHER" })).toThrow(
+		"does not allow the Developer ID certificate",
+	);
+	expect(() =>
+		checkProfile(
+			{
+				...profile,
+				entitlements: {
+					...profile.entitlements,
+					"com.apple.developer.fskit.fsmodule": undefined,
+				},
+			},
+			arg,
+		),
+	).toThrow("does not grant com.apple.developer.fskit.fsmodule");
+	expect(() =>
+		checkProfile({ ...profile, provisionsAllDevices: false }, arg),
+	).toThrow("is not a Developer ID profile");
+	expect(() =>
+		checkProfile(profile, { ...arg, now: new Date("2041-01-01T00:00:00Z") }),
+	).toThrow("expired");
+	const app = await parseEntitlements(
+		await entitlements(
+			`${import.meta.dir}/../../macos/Tangram/Resources/Tangram.entitlements`,
+			identifiers,
+			undefined,
+		),
+	);
+	expect(
+		Object.keys(app).filter((key) => key.startsWith("com.apple.developer.")),
+	).toEqual([]);
 });

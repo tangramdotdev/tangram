@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import * as bundle from "./bundle.ts";
 import * as codesign from "./codesign.ts";
 import * as dmg from "./dmg.ts";
 import * as file from "./file.ts";
@@ -25,7 +26,10 @@ const executables = [
 
 /** The macOS identifiers that packages/macos/scripts/identifiers.nu computes from the xcconfig files. */
 type Identifiers = {
+	app_bundle_id: { release: string };
+	app_group_identifier: string;
 	development_team: string;
+	fskit_bundle_id: { release: string };
 };
 
 export type Options = {
@@ -108,7 +112,6 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 	const libraryPath = path.join(buildPath, "Libraries");
 	const sourcePath = path.resolve(arg.tangram);
 	const providerPath = path.resolve(arg.provider);
-	const exportOptionsPath = path.join(macos, "ExportOptions.plist");
 	const doctor = path.join(macos, "scripts/doctor.nu");
 
 	// Check the version, the build number, and the Sparkle key.
@@ -136,6 +139,33 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 	const feedUrl = sign
 		? "https://pkgs.tangram.dev/stable/macos/appcast.xml"
 		: (process.env.TANGRAM_SPARKLE_TEST_FEED_URL ?? "");
+	const ids = await identifiers();
+	const signing = {
+		appBundleId: ids.app_bundle_id.release,
+		appGroup: ids.app_group_identifier,
+		fskitBundleId: ids.fskit_bundle_id.release,
+		team: ids.development_team,
+	};
+	if (sign) {
+		const profile = bundle.profilePath(signing.fskitBundleId);
+		if (!(await file.exists(profile))) {
+			throw new Error(
+				`expected the Developer ID provisioning profile of the file system extension at ${profile}`,
+			);
+		}
+		const extensionEntitlements = await bundle.parseEntitlements(
+			await bundle.entitlements(
+				path.join(macos, "TangramFSKit/Resources/TangramFSKit.entitlements"),
+				signing,
+				signing.fskitBundleId,
+			),
+		);
+		bundle.checkProfile(await bundle.readProfile(profile), {
+			entitlements: extensionEntitlements,
+			now: new Date(),
+			team: signing.team,
+		});
+	}
 	step("Checking the macOS release environment");
 	await process_.exec(
 		sign
@@ -162,7 +192,7 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 
 	step("Generating the Xcode project");
 	const env = {
-		TANGRAM_DEVELOPMENT_TEAM: (await identifiers()).development_team,
+		TANGRAM_DEVELOPMENT_TEAM: signing.team,
 	};
 	await process_.exec(
 		["xcodegen", "generate", "--spec", path.join(macos, "project.yml")],
@@ -173,7 +203,7 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 	await process_.exec(
 		[
 			"xcodebuild",
-			...(sign ? ["-allowProvisioningUpdates"] : ["CODE_SIGNING_ALLOWED=NO"]),
+			"CODE_SIGNING_ALLOWED=NO",
 			"-archivePath",
 			archivePath,
 			"-configuration",
@@ -207,26 +237,18 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 		throw new Error("the archive does not contain the tangram executable");
 	}
 
-	// Export, sign, and notarize the app and its disk image with the Developer ID identity and the App Store Connect API key from the local secrets, and sign the Sparkle update.
+	// Sign a copy of the unsigned archived app, and notarize the app and its disk image, with the Developer ID identity and the App Store Connect API key from the local secrets, and sign the Sparkle update.
 	const finish = async (credentials: codesign.Credentials | undefined) => {
 		if (credentials !== undefined) {
-			step("Exporting Tangram with Developer ID signing");
-			await codesign.withKeychainInSearchList(credentials.keychain, () =>
-				process_.exec(
-					[
-						"xcodebuild",
-						"-allowProvisioningUpdates",
-						"-archivePath",
-						archivePath,
-						"-exportArchive",
-						"-exportOptionsPlist",
-						exportOptionsPath,
-						"-exportPath",
-						exportPath,
-					],
-					{ env },
-				),
-			);
+			step("Signing Tangram with the Developer ID identity");
+			await fs.mkdir(exportPath, { recursive: true });
+			await process_.exec(["ditto", archivedApp, appPath]);
+			if (!credentials.name.endsWith(`(${signing.team})`)) {
+				throw new Error(
+					`the Developer ID identity is not of the team ${signing.team}`,
+				);
+			}
+			await bundle.sign(appPath, credentials, signing);
 		}
 		if (!(await file.exists(appPath))) {
 			throw new Error(`the app was not found at ${appPath}`);

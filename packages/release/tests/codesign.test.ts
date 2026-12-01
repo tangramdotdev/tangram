@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { withKeychain, withKeychainInSearchList } from "../src/codesign.ts";
+import { withKeychain } from "../src/codesign.ts";
 import { exists } from "../src/file.ts";
 import { check, timeout } from "./util.ts";
 
 test.skipIf(process.platform !== "darwin")(
-	"a temporary keychain holds a code signing identity from a PKCS#12 file with an empty password, which signs a binary with codesign, and the keychain is deleted and kept out of the keychain search list except while xcodebuild needs it there",
+	"a temporary keychain holds a code signing identity from a PKCS#12 file with an empty password, which signs a binary with codesign, and the keychain is deleted and kept out of the keychain search list",
 	async () => {
 		const temporary = await fs.realpath(
 			await fs.mkdtemp(path.join(os.tmpdir(), "tangram-codesign-test-")),
@@ -126,16 +126,6 @@ test.skipIf(process.platform !== "darwin")(
 			await withKeychain(p12, async (keychain, identities) => {
 				keychainPath = keychain;
 				expect(identities.map((identity) => identity.name)).toEqual([name]);
-				expect(
-					await check(["security", "list-keychains", "-d", "user"], options),
-				).toBe(searchList);
-				await withKeychainInSearchList(keychain, async () => {
-					const list = await check(
-						["security", "list-keychains", "-d", "user"],
-						options,
-					);
-					expect(list.split("\n")[0]!.trim()).toBe(`"${keychain}"`);
-				});
 				expect(
 					await check(["security", "list-keychains", "-d", "user"], options),
 				).toBe(searchList);
