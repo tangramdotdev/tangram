@@ -42,20 +42,27 @@ export type ApkArg = {
 	publicKey?: tg.File | undefined;
 };
 
-/** Sign the apt Release file as InRelease and as the detached Release.gpg, and verify both against the public key. The output holds the signatures and the public key. */
-export const apt = async (arg: OpenpgpArg & { release: tg.File }) => {
+/** Date the apt Release file at the publication time, which no hash in the file covers, sign it as InRelease and as the detached Release.gpg, and verify both against the public key. The output holds the dated Release file, the signatures, and the public key. */
+export const apt = async (
+	arg: OpenpgpArg & { release: tg.File; time: number },
+) => {
 	const signer = fingerprint(arg.signer ?? aptSigner);
 	const publicKey = arg.publicKey ?? aptPublicKey;
+	const time = publicationTime(arg.time);
 	const output = await std.build`
 		${gnupgFunctions}
 		gnupg_import
 		cp ${arg.release} Release
+		chmod u+w Release
+		grep -q '^Date: ' Release
+		date=$(LC_ALL=C date -u -d @${time} '+%a, %d %b %Y %H:%M:%S +0000')
+		sed -i "s/^Date: .*/Date: $date/" Release
 		gpg --batch --no-tty --digest-algo SHA256 --local-user ${signer}! --output InRelease --clearsign Release
 		gpg --batch --no-tty --digest-algo SHA256 --local-user ${signer}! --armor --output Release.gpg --detach-sign Release
 		gnupg_verify ${publicKey} ${signer} InRelease
 		gnupg_verify ${publicKey} ${signer} Release.gpg Release
 		mkdir -p ${tg.output}
-		cp InRelease Release.gpg ${tg.output}/
+		cp Release InRelease Release.gpg ${tg.output}/
 		cp ${publicKey} ${tg.output}/tangram-apt.asc
 	`
 		.env(gnupg.build(), { SIGNING_KEY: arg.key })
@@ -102,18 +109,24 @@ export const rpmPackages = async (
 	return output;
 };
 
-/** Sign the rpm repository's `repomd.xml` with a detached armored signature, and verify it against the public key. The output holds the signature at `repodata/repomd.xml.asc` and the public key. */
-export const rpmMetadata = async (arg: OpenpgpArg & { repomd: tg.File }) => {
+/** Set the revision of the rpm repository's `repomd.xml` to the publication time in seconds, which only `repomd.xml` holds, sign it with a detached armored signature, and verify it against the public key. The output holds the revised `repodata/repomd.xml`, its signature at `repodata/repomd.xml.asc`, and the public key. */
+export const rpmMetadata = async (
+	arg: OpenpgpArg & { repomd: tg.File; time: number },
+) => {
 	const signer = fingerprint(arg.signer ?? rpmSigner);
 	const publicKey = arg.publicKey ?? rpmPublicKey;
+	const time = publicationTime(arg.time);
 	const output = await std.build`
 		${gnupgFunctions}
 		gnupg_import
 		cp ${arg.repomd} repomd.xml
+		chmod u+w repomd.xml
+		grep -q '<revision>[0-9]*</revision>' repomd.xml
+		sed -i 's|<revision>[0-9]*</revision>|<revision>${time}</revision>|' repomd.xml
 		gpg --batch --no-tty --digest-algo SHA256 --local-user ${signer}! --armor --output repomd.xml.asc --detach-sign repomd.xml
 		gnupg_verify ${publicKey} ${signer} repomd.xml.asc repomd.xml
 		mkdir -p ${tg.output}/repodata
-		cp repomd.xml.asc ${tg.output}/repodata/
+		cp repomd.xml repomd.xml.asc ${tg.output}/repodata/
 		cp ${publicKey} ${tg.output}/RPM-GPG-KEY-tangram
 	`
 		.env(gnupg.build(), { SIGNING_KEY: arg.key })
@@ -196,6 +209,14 @@ export const apkIndex = async (
 	return output;
 };
 
+/** Check that a value is a publication time in seconds since the epoch. */
+const publicationTime = (value: number) => {
+	if (!Number.isSafeInteger(value) || value <= 0) {
+		throw new Error("expected a publication time in seconds");
+	}
+	return value;
+};
+
 /** Check that a value is the fingerprint of an OpenPGP key, which the scripts take as a word. */
 const fingerprint = (value: string) => {
 	if (!/^[0-9A-F]{40}$/.test(value)) {
@@ -254,7 +275,7 @@ export const sparkle = async (arg: {
 	return output;
 };
 
-/** The shell functions of the OpenPGP signing builds. `gnupg_import` imports the secret key from SIGNING_KEY into a temporary home, whose agent stops when the script exits, and `gnupg_verify <public key> <fingerprint> <signature> [<file>]` verifies a signature in a separate home that holds only the public key, and checks that the key with the fingerprint made it. */
+/** The shell functions of the OpenPGP signing builds. Neither gpg nor rpmsign reads SOURCE_DATE_EPOCH, which std sets for reproducible builds, so each signature carries the time that it was made. `gnupg_import` imports the secret key from SIGNING_KEY into a temporary home, whose agent stops when the script exits, and `gnupg_verify <public key> <fingerprint> <signature> [<file>]` verifies a signature in a separate home that holds only the public key, and checks that the key with the fingerprint made it. */
 const gnupgFunctions = `
 	set -eu
 	umask 077

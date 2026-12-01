@@ -57,7 +57,7 @@ const localSecrets = await (async () => {
 })();
 
 test.skipIf(process.platform !== "linux" || !localSecrets)(
-	"the apt, rpm, and apk signing builds sign with throwaway keys from secrets and verify the signatures against the public keys, and fail against another public key",
+	"the apt, rpm, and apk signing builds sign with throwaway keys from secrets, date the apt Release file and the rpm repomd.xml and their signatures at the publication time, verify the signatures against the public keys, and fail against another public key",
 	async () => {
 		await withContext(async (context) => {
 			// Generate the throwaway keys and the unsigned packages.
@@ -93,20 +93,37 @@ test.skipIf(process.platform !== "linux" || !localSecrets)(
 				apkPublicKey,
 				otherApkPublicKey,
 				release,
+				repomd,
 			] = await Promise.all([
 				checkin(context, path.join(keys, "openpgp.pub")),
 				checkin(context, path.join(keys, "other.pub")),
 				checkin(context, path.join(keys, "apk.rsa.pub")),
 				checkin(context, path.join(keys, "other-apk.rsa.pub")),
-				write(context, "Release", "Origin: Tangram\nSuite: stable\n").then(
-					(file) => checkin(context, file),
-				),
+				write(
+					context,
+					"Release",
+					"Origin: Tangram\nDate: Sat, 01 Jan 2000 00:00:00 +0000\nSuite: stable\n",
+				).then((file) => checkin(context, file)),
+				write(
+					context,
+					"repomd.xml",
+					'<?xml version="1.0" encoding="UTF-8"?>\n<repomd xmlns="http://linux.duke.edu/metadata/repo">\n  <revision>946684800</revision>\n</repomd>\n',
+				).then((file) => checkin(context, file)),
 			]);
+
+			// Capture the publication time, which the builds date the metadata at.
+			const time = Math.floor(Date.now() / 1000);
 
 			// Run the signing builds, and the builds that verify against another public key.
 			const [apt, rpm, metadata, signedApk, apkIndex, ...failures] =
 				await Promise.all([
-					signed(context, "apt", { key: openpgp, publicKey, release, signer }),
+					signed(context, "apt", {
+						key: openpgp,
+						publicKey,
+						release,
+						signer,
+						time,
+					}),
 					signed(context, "rpmPackages", {
 						key: openpgp,
 						packages: rpmPackages,
@@ -116,8 +133,9 @@ test.skipIf(process.platform !== "linux" || !localSecrets)(
 					signed(context, "rpmMetadata", {
 						key: openpgp,
 						publicKey,
-						repomd: release,
+						repomd,
 						signer,
+						time,
 					}),
 					signed(context, "apkPackages", {
 						key: apk,
@@ -137,6 +155,7 @@ test.skipIf(process.platform !== "linux" || !localSecrets)(
 							publicKey: otherPublicKey,
 							release,
 							signer,
+							time,
 						}),
 					),
 					run(
@@ -144,8 +163,9 @@ test.skipIf(process.platform !== "linux" || !localSecrets)(
 						signArgs(context, "rpmMetadata", {
 							key: openpgp,
 							publicKey: otherPublicKey,
-							repomd: release,
+							repomd,
 							signer,
+							time,
 						}),
 					),
 					run(
@@ -158,13 +178,19 @@ test.skipIf(process.platform !== "linux" || !localSecrets)(
 					),
 				]);
 
-			// Check the outputs, and that every build against another public key failed.
+			// Check the outputs, and that every build against another public key failed. The metadata is dated at the publication time, and every signature at the time that it was made, rather than at the reproducible source date.
+			const date = new Date(time * 1000).toUTCString().replace("GMT", "+0000");
+			const released = await fs.readFile(path.join(apt, "Release"), "utf8");
+			expect(released).toBe(`Origin: Tangram\nDate: ${date}\nSuite: stable\n`);
 			const inRelease = await fs.readFile(path.join(apt, "InRelease"), "utf8");
 			expect(inRelease).toContain("-----BEGIN PGP SIGNED MESSAGE-----");
-			expect(inRelease).toContain("Suite: stable");
-			expect(
-				await fs.readFile(path.join(apt, "Release.gpg"), "utf8"),
-			).toContain("-----BEGIN PGP SIGNATURE-----");
+			expect(inRelease).toContain(`Date: ${date}\nSuite: stable`);
+			expect(signatureTime(inRelease)).toBeGreaterThanOrEqual(time);
+			const releaseSignature = await fs.readFile(
+				path.join(apt, "Release.gpg"),
+				"utf8",
+			);
+			expect(signatureTime(releaseSignature)).toBeGreaterThanOrEqual(time);
 			expect(await fs.readFile(path.join(apt, "tangram-apt.asc"), "utf8")).toBe(
 				await read("openpgp.pub"),
 			);
@@ -173,11 +199,13 @@ test.skipIf(process.platform !== "linux" || !localSecrets)(
 				"hello-1.0.0-1.noarch.rpm",
 			]);
 			expect(
-				await fs.readFile(
-					path.join(metadata, "repodata/repomd.xml.asc"),
-					"utf8",
-				),
-			).toContain("-----BEGIN PGP SIGNATURE-----");
+				await fs.readFile(path.join(metadata, "repodata/repomd.xml"), "utf8"),
+			).toContain(`<revision>${time}</revision>`);
+			const repomdSignature = await fs.readFile(
+				path.join(metadata, "repodata/repomd.xml.asc"),
+				"utf8",
+			);
+			expect(signatureTime(repomdSignature)).toBeGreaterThanOrEqual(time);
 			expect(await fs.readdir(path.join(signedApk, "x86_64"))).toEqual([
 				"hello-1.0.0-r0.apk",
 			]);
@@ -233,6 +261,51 @@ test.skipIf(process.platform !== "darwin" || !localSecrets)(
 	},
 	timeout,
 );
+
+/** Read the creation time, in seconds, of the first armored OpenPGP signature in a text, from the creation time subpacket of its version 4 signature packet. */
+const signatureTime = (text: string) => {
+	// Decode the armored signature.
+	const armor =
+		/-----BEGIN PGP SIGNATURE-----\n(?:[^\n]+: [^\n]*\n)*\n([\s\S]*?)\n(?:=[^\n]*\n)?-----END PGP SIGNATURE-----/.exec(
+			text,
+		);
+	if (armor === null) {
+		throw new Error("expected an armored OpenPGP signature");
+	}
+	const bytes = Buffer.from(armor[1]!.replaceAll("\n", ""), "base64");
+
+	// Skip the packet header.
+	let offset = 1;
+	if ((bytes[0]! & 0x40) !== 0) {
+		const first = bytes[1]!;
+		offset = first < 192 ? 2 : first < 224 ? 3 : 6;
+	} else {
+		offset = 1 + [1, 2, 4][bytes[0]! & 3]!;
+	}
+	if (bytes[offset] !== 4) {
+		throw new Error("expected a version 4 signature packet");
+	}
+
+	// Find the creation time in the hashed subpackets.
+	const end = offset + 6 + bytes.readUInt16BE(offset + 4);
+	let position = offset + 6;
+	while (position < end) {
+		let length = bytes[position]!;
+		position += 1;
+		if (length >= 255) {
+			length = bytes.readUInt32BE(position);
+			position += 4;
+		} else if (length >= 192) {
+			length = ((length - 192) << 8) + bytes[position]! + 192;
+			position += 1;
+		}
+		if ((bytes[position]! & 0x7f) === 2) {
+			return bytes.readUInt32BE(position + 1);
+		}
+		position += length;
+	}
+	throw new Error("expected the creation time of the signature");
+};
 
 /** Run a test with a temporary directory and a group for its secrets, and delete them afterwards. */
 const withContext = async (f: (context: Context) => Promise<void>) => {
