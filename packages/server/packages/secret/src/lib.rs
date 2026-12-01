@@ -145,6 +145,46 @@ impl Component {
 		Ok(session)
 	}
 
+	pub(crate) fn open_secret(
+		&self,
+		id: &tg::secret::Id,
+		key: Option<String>,
+		value: String,
+	) -> tg::Result<String> {
+		let sealed = cipher::Sealed { key, value };
+		self.0.cipher.open(id, sealed)
+	}
+
+	pub(crate) fn seal_secret(
+		&self,
+		id: &tg::secret::Id,
+		value: &str,
+	) -> tg::Result<(Option<String>, String)> {
+		let sealed = self.0.cipher.seal(id, value)?;
+		Ok((sealed.key, sealed.value))
+	}
+
+	pub(crate) async fn try_get_secret_with_transaction(
+		&self,
+		transaction: &tangram_server_core::database::Transaction<'_>,
+		id: &tg::secret::Id,
+	) -> tg::Result<
+		ControlFlow<Option<(tg::secret::Data, String)>, tangram_server_core::database::Error>,
+	> {
+		let record = match Self::try_get_secret_record_with_transaction(transaction, id).await? {
+			ControlFlow::Break(record) => record,
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+		};
+		let output = record
+			.map(|record| {
+				let value = self.0.cipher.open(id, record.sealed)?;
+				Ok::<_, tg::Error>((record.data, value))
+			})
+			.transpose()?;
+
+		Ok(ControlFlow::Break(output))
+	}
+
 	async fn try_get_secret_record(
 		session: &Session,
 		id: &tg::secret::Id,
@@ -293,6 +333,37 @@ impl tangram_server_core::secret::Component for Component {
 		request: http::Request<BoxBody>,
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>> {
 		self.request(session, request).boxed()
+	}
+
+	fn open_secret(
+		&self,
+		id: &tg::secret::Id,
+		key: Option<String>,
+		value: String,
+	) -> tg::Result<String> {
+		self.open_secret(id, key, value)
+	}
+
+	fn seal_secret(
+		&self,
+		id: &tg::secret::Id,
+		value: &str,
+	) -> tg::Result<(Option<String>, String)> {
+		self.seal_secret(id, value)
+	}
+
+	fn try_get_secret_with_transaction<'a>(
+		&'a self,
+		transaction: &'a tangram_server_core::database::Transaction<'_>,
+		id: &'a tg::secret::Id,
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			ControlFlow<Option<(tg::secret::Data, String)>, tangram_server_core::database::Error>,
+		>,
+	> {
+		self.try_get_secret_with_transaction(transaction, id)
+			.boxed()
 	}
 }
 

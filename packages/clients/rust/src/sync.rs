@@ -379,6 +379,9 @@ pub enum PutNodeMessage {
 	#[tangram_serialize(id = 4)]
 	Sandbox(PutNodeSandboxMessage),
 
+	#[tangram_serialize(id = 7)]
+	Secret(PutNodeSecretMessage),
+
 	#[tangram_serialize(id = 5)]
 	Tag(PutNodeTagMessage),
 
@@ -492,6 +495,33 @@ pub struct PutNodeSandboxMessage {
 
 	#[tangram_serialize(id = 3)]
 	pub processes: Vec<tg::process::Id>,
+}
+
+#[derive(
+	Clone,
+	derive_more::Debug,
+	serde::Deserialize,
+	serde::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+pub struct PutNodeSecretMessage {
+	#[tangram_serialize(id = 0)]
+	pub id: tg::secret::Id,
+
+	#[tangram_serialize(id = 1)]
+	pub name: String,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
+	pub parent: Option<tg::Id>,
+
+	#[tangram_serialize(id = 3)]
+	pub specifier: tg::Specifier,
+
+	#[debug(skip)]
+	#[tangram_serialize(id = 4)]
+	pub value: String,
 }
 
 #[derive(
@@ -619,6 +649,10 @@ pub struct ProgressMessageAmounts {
 	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "num::Zero::is_zero")]
 	pub sandboxes: u64,
+
+	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
+	#[tangram_serialize(default, id = 8, skip_serializing_if = "num::Zero::is_zero")]
+	pub secrets: u64,
 
 	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "num::Zero::is_zero")]

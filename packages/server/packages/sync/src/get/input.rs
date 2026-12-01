@@ -290,6 +290,11 @@ impl Component {
 					self.sync_get_input_node(session, state, message).await?;
 				},
 
+				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Secret(message)) => {
+					let message = tg::sync::PutNodeMessage::Secret(message);
+					self.sync_get_input_node(session, state, message).await?;
+				},
+
 				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Tag(message)) => {
 					let message = tg::sync::PutNodeMessage::Tag(message);
 					self.sync_get_input_node(session, state, message).await?;
@@ -392,6 +397,10 @@ impl Component {
 				message.id.clone().into(),
 			),
 			tg::sync::PutNodeMessage::Sandbox(message) => (None, message.id.clone().into()),
+			tg::sync::PutNodeMessage::Secret(message) => (
+				Some((message.parent.clone(), message.specifier.clone())),
+				message.id.clone().into(),
+			),
 			tg::sync::PutNodeMessage::Tag(message) => (
 				Some((message.parent.clone(), message.specifier.clone())),
 				message.id.clone().into(),
@@ -440,6 +449,9 @@ impl Component {
 			(Some(_), None) => return Err(tg::error!("the parent is unexpected")),
 			(Some(parent), Some(parent_specifier)) => (parent, parent_specifier),
 		};
+		if parent.kind() == tg::id::Kind::Secret {
+			return Err(tg::error!("a secret cannot be a parent"));
+		}
 		if parent.kind() == tg::id::Kind::Tag {
 			return Err(tg::error!("a tag cannot be a parent"));
 		}

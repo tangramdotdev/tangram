@@ -21,6 +21,7 @@ struct Amounts {
 	organizations: AtomicU64,
 	processes: AtomicU64,
 	sandboxes: AtomicU64,
+	secrets: AtomicU64,
 	tags: AtomicU64,
 	users: AtomicU64,
 }
@@ -85,6 +86,7 @@ impl Progress {
 				organizations: AtomicU64::new(0),
 				processes: AtomicU64::new(0),
 				sandboxes: AtomicU64::new(0),
+				secrets: AtomicU64::new(0),
 				tags: AtomicU64::new(0),
 				users: AtomicU64::new(0),
 			},
@@ -95,6 +97,7 @@ impl Progress {
 				organizations: AtomicU64::new(0),
 				processes: AtomicU64::new(0),
 				sandboxes: AtomicU64::new(0),
+				secrets: AtomicU64::new(0),
 				tags: AtomicU64::new(0),
 				users: AtomicU64::new(0),
 			},
@@ -225,6 +228,7 @@ impl Progress {
 			tg::id::Kind::Organization => &self.transferred.organizations,
 			tg::id::Kind::Process => &self.transferred.processes,
 			tg::id::Kind::Sandbox => &self.transferred.sandboxes,
+			tg::id::Kind::Secret => &self.transferred.secrets,
 			tg::id::Kind::Tag => &self.transferred.tags,
 			tg::id::Kind::User => &self.transferred.users,
 			kind if kind.is_object() => &self.transferred.objects,
@@ -259,6 +263,10 @@ impl Progress {
 				.skipped
 				.sandboxes
 				.swap(0, std::sync::atomic::Ordering::SeqCst),
+			secrets: self
+				.skipped
+				.secrets
+				.swap(0, std::sync::atomic::Ordering::SeqCst),
 			tags: self
 				.skipped
 				.tags
@@ -292,6 +300,10 @@ impl Progress {
 			sandboxes: self
 				.transferred
 				.sandboxes
+				.swap(0, std::sync::atomic::Ordering::SeqCst),
+			secrets: self
+				.transferred
+				.secrets
 				.swap(0, std::sync::atomic::Ordering::SeqCst),
 			tags: self
 				.transferred

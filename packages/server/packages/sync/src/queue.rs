@@ -79,6 +79,7 @@ impl Queue {
 		match id.kind() {
 			tg::id::Kind::Group
 			| tg::id::Kind::Organization
+			| tg::id::Kind::Secret
 			| tg::id::Kind::Tag
 			| tg::id::Kind::User => {
 				let selector = tg::Selector::Id(id.clone());

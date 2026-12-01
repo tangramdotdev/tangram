@@ -273,6 +273,7 @@ impl Component {
 			"organizations",
 			"processes",
 			"sandboxes",
+			"secrets",
 			"tags",
 			"users",
 		] {
@@ -572,6 +573,7 @@ impl Component {
 						"organizations",
 						"processes",
 						"sandboxes",
+						"secrets",
 						"tags",
 						"users",
 					] {
@@ -856,6 +858,7 @@ impl Component {
 			"organizations",
 			"processes",
 			"sandboxes",
+			"secrets",
 			"tags",
 			"users",
 		] {
@@ -892,6 +895,7 @@ impl Component {
 			| tg::sync::PutNodeMessage::Process(_)
 			| tg::sync::PutNodeMessage::Sandbox(_) => return,
 			tg::sync::PutNodeMessage::Organization(message) => &message.specifier,
+			tg::sync::PutNodeMessage::Secret(message) => &message.specifier,
 			tg::sync::PutNodeMessage::Tag(message) => &message.specifier,
 			tg::sync::PutNodeMessage::User(message) => &message.specifier,
 		};
@@ -916,6 +920,7 @@ impl Component {
 		);
 		progress.increment("processes", skipped.processes + transferred.processes);
 		progress.increment("sandboxes", skipped.sandboxes + transferred.sandboxes);
+		progress.increment("secrets", skipped.secrets + transferred.secrets);
 		progress.increment("tags", skipped.tags + transferred.tags);
 		progress.increment("users", skipped.users + transferred.users);
 	}
@@ -982,6 +987,7 @@ impl Component {
 					tg::id::Kind::Group
 						| tg::id::Kind::Organization
 						| tg::id::Kind::Sandbox
+						| tg::id::Kind::Secret
 						| tg::id::Kind::Tag
 						| tg::id::Kind::User
 				) {

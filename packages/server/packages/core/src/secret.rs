@@ -1,5 +1,5 @@
 use {
-	crate::Session, futures::future::BoxFuture, tangram_client::prelude::*,
+	crate::Session, futures::future::BoxFuture, std::ops::ControlFlow, tangram_client::prelude::*,
 	tangram_http::body::Boxed as BoxBody,
 };
 
@@ -44,4 +44,23 @@ pub trait Component: crate::component::Lifecycle {
 		session: &'a Session,
 		request: http::Request<BoxBody>,
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>>;
+
+	fn open_secret(
+		&self,
+		id: &tg::secret::Id,
+		key: Option<String>,
+		value: String,
+	) -> tg::Result<String>;
+
+	fn seal_secret(&self, id: &tg::secret::Id, value: &str)
+	-> tg::Result<(Option<String>, String)>;
+
+	fn try_get_secret_with_transaction<'a>(
+		&'a self,
+		transaction: &'a crate::database::Transaction<'_>,
+		id: &'a tg::secret::Id,
+	) -> BoxFuture<
+		'a,
+		tg::Result<ControlFlow<Option<(tg::secret::Data, String)>, crate::database::Error>>,
+	>;
 }

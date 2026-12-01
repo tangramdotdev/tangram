@@ -1156,6 +1156,7 @@ impl Component {
 				Node::Group(_)
 				| Node::Organization(_)
 				| Node::Sandbox(_)
+				| Node::Secret(_)
 				| Node::Tag(_)
 				| Node::User(_) => {},
 				Node::Object(node) => {
@@ -1258,6 +1259,7 @@ impl Component {
 				Node::Group(node)
 				| Node::Organization(node)
 				| Node::Sandbox(node)
+				| Node::Secret(node)
 				| Node::Tag(node)
 				| Node::User(node) => {
 					if let Some(children) = node.children() {

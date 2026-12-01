@@ -80,6 +80,7 @@ impl Component {
 				Node::Group(_)
 				| Node::Organization(_)
 				| Node::Sandbox(_)
+				| Node::Secret(_)
 				| Node::Tag(_)
 				| Node::User(_),
 			)
