@@ -43,12 +43,6 @@ impl Component {
 		if matches!(session.context.principal, tg::Principal::Anonymous) {
 			return Err(tg::error!("unauthorized"));
 		}
-		if arg.specifier.parent().is_none() {
-			return Err(tg::error!(
-				specifier = %arg.specifier,
-				"a secret must be in a group, an organization, or a user"
-			));
-		}
 		session
 			.server
 			.components
