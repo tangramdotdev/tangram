@@ -326,12 +326,14 @@ export const aur = async (arg: {
 	return output;
 };
 
-/** Generate the unsigned repository metadata for the given packages: the apt `Packages`, `Packages.gz`, and `Release` files with by-hash, the rpm `repodata`, and an `APKINDEX.tar.gz` for each architecture. The rpm and apk metadata cover the packages as given, so pass them signed when signing. */
+/** Generate the unsigned repository metadata for the given packages, dated at the source revision's commit so that the date increases with every release: the apt `Packages`, `Packages.gz`, and `Release` files with by-hash, the rpm `repodata`, and an `APKINDEX.tar.gz` for each architecture. The rpm and apk metadata cover the packages as given, so pass them signed when signing. */
 export const repository = async (arg: {
 	apk?: tg.Directory | undefined;
 	apt?: tg.Directory | undefined;
 	rpm?: tg.Directory | undefined;
+	sourceDateEpoch: number;
 }) => {
+	const env = { SOURCE_DATE_EPOCH: `${arg.sourceDateEpoch}` };
 	const entries: Record<string, PromiseLike<tg.Directory>> = {};
 
 	// Index the Debian packages and write the release file, dated at the source date.
@@ -352,7 +354,7 @@ export const repository = async (arg: {
 			mkdir -p ${tg.output}
 			cp Packages Packages.gz ../Release ${tg.output}/
 		`
-			.env(apt.build())
+			.env(apt.build(), env)
 			.named("apt-ftparchive")
 			.then(tg.Directory.expect);
 	}
@@ -369,7 +371,7 @@ export const repository = async (arg: {
 			mkdir -p ${tg.output}
 			cp -R repo/repodata ${tg.output}/repodata
 		`
-			.env(createrepoC.build())
+			.env(createrepoC.build(), env)
 			.named("createrepo_c")
 			.then(tg.Directory.expect);
 	}
@@ -392,7 +394,7 @@ export const repository = async (arg: {
 				cp "repo/$architecture/APKINDEX.tar.gz" "${tg.output}/$architecture/APKINDEX.tar.gz"
 			done
 		`
-			.env(apkTools.build())
+			.env(apkTools.build(), env)
 			.named("apk index")
 			.then(tg.Directory.expect);
 	}
