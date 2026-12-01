@@ -34,9 +34,8 @@ enum UserQuery {
 
 pub(crate) struct Output {
 	pub filesystem: Option<crate::filesystem::Filesystem>,
+	pub launcher: super::Launcher,
 	pub mounts: Vec<(PathBuf, bool)>,
-	pub process: tokio::process::Child,
-	pub stdin: UnixStream,
 	pub storage: Option<crate::budget::Allocation>,
 }
 
@@ -45,6 +44,7 @@ pub(crate) async fn spawn(
 	serve_arg: &crate::serve::Arg,
 	network: Option<&mut crate::network::Network>,
 	cgroup: Option<&crate::cgroup::Cgroup>,
+	deadline: tokio::time::Instant,
 ) -> tg::Result<Output> {
 	// Prepare the network pair.
 	let isolation = &arg.resources;
@@ -418,7 +418,7 @@ pub(crate) async fn spawn(
 		.stderr(std::process::Stdio::piped());
 
 	// Spawn the launcher and install the identity maps.
-	let (child, stdin) = crate::run::spawn_launcher(command, config).await?;
+	let launcher = crate::run::spawn_launcher(command, config, Some(deadline)).await?;
 	if let Some((host, guest)) = user_namespace {
 		drop(guest);
 		match &isolation.ids {
@@ -442,7 +442,8 @@ pub(crate) async fn spawn(
 	drop(filesystem_sendfd);
 	if let Some(crate::network::Network::Pasta(network)) = network {
 		network.take_guest_pipe();
-		let pid = child
+		let pid = launcher
+			.process
 			.id()
 			.ok_or_else(|| tg::error!("no child pid available"))?;
 		let pid = i32::try_from(pid).map_err(|error| tg::error!(!error, "invalid child pid"))?;
@@ -467,7 +468,8 @@ pub(crate) async fn spawn(
 	}
 	if let Some(veth) = veth.as_mut() {
 		drop(veth.guest_pipe.take());
-		let pid = child
+		let pid = launcher
+			.process
 			.id()
 			.ok_or_else(|| tg::error!("no child pid available"))?;
 		let pid = i32::try_from(pid).map_err(|error| tg::error!(!error, "invalid child pid"))?;
@@ -488,6 +490,7 @@ pub(crate) async fn spawn(
 	// Create the launch output.
 	let output = Output {
 		filesystem,
+		launcher,
 		mounts: launch
 			.options
 			.mounts
@@ -503,8 +506,6 @@ pub(crate) async fn spawn(
 					.map(|mount| (mount.target.clone(), true)),
 			)
 			.collect(),
-		process: child,
-		stdin,
 		storage,
 	};
 

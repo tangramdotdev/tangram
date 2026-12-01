@@ -12,8 +12,10 @@ use {
 		},
 		path::Path,
 		process::ExitCode,
+		time::Duration,
 	},
 	tangram_client::prelude::*,
+	tokio::time::Instant,
 };
 
 #[cfg(target_os = "linux")]
@@ -32,6 +34,9 @@ pub type Overlay = crate::mount::Overlay;
 
 /// The maximum number of descriptors that a launch configuration sends.
 const MAX_DESCRIPTORS: usize = 8;
+
+/// Give a launcher that closes its configuration socket time to report its error and exit.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -146,6 +151,12 @@ pub struct Config {
 	task: std::thread::JoinHandle<std::io::Result<UnixStream>>,
 }
 
+pub struct Launcher {
+	pub process: tokio::process::Child,
+	pub(crate) stderr: Option<crate::stderr::Stderr>,
+	pub(crate) stdin: UnixStream,
+}
+
 #[cfg(target_os = "linux")]
 struct Prepared {
 	_filesystem: Option<OwnedFd>,
@@ -236,31 +247,44 @@ pub fn configure_command(command: &mut tokio::process::Command, arg: &Arg) -> tg
 	Ok(config)
 }
 
-/// Spawn a command configured with `configure_command`, send it the configuration, and return the command's process and the other end of its standard input. When the command does not receive the configuration, the error includes its exit status and the tail of its stderr if it is piped.
+/// Spawn a configured launcher and send its configuration. On failure, collect its exit status and piped stderr within the remaining spawn deadline.
 pub async fn spawn_launcher(
 	mut command: tokio::process::Command,
 	config: Config,
-) -> tg::Result<(tokio::process::Child, UnixStream)> {
+	deadline: Option<Instant>,
+) -> tg::Result<Launcher> {
 	// Spawn the launcher and drop the command, so that the command's copy of the configuration socket does not outlive the spawn.
-	let mut child = command
+	let mut process = command
 		.spawn()
 		.map_err(|error| tg::error!(!error, "failed to spawn the sandbox launcher"))?;
 	drop(command);
 
-	// Send the configuration.
+	// Drain piped stderr while the launcher receives the configuration.
+	let stderr = process.stderr.take().map(crate::stderr::Stderr::new);
 	let error = match config.finish().await {
-		Ok(stdin) => return Ok((child, stdin)),
+		Ok(stdin) => {
+			return Ok(Launcher {
+				process,
+				stderr,
+				stdin,
+			});
+		},
 		Err(error) => error,
 	};
 
-	// Stop the launcher and describe its exit, because a launcher that exits before it receives the configuration fails the send with a broken pipe that hides the launcher's own error.
-	let stderr = child.stderr.take().map(crate::stderr::Stderr::new);
-	child.start_kill().ok();
-	let Ok(status) = child.wait().await else {
-		return Err(error);
+	// Let the launcher finish reporting its failure before stopping it.
+	let exit_deadline = Instant::now() + EXIT_TIMEOUT;
+	let exit_deadline = deadline.map_or(exit_deadline, |deadline| deadline.min(exit_deadline));
+	let status = match tokio::time::timeout_at(exit_deadline, process.wait()).await {
+		Ok(Ok(status)) => status.to_string(),
+		Ok(Err(error)) => format!("failed to wait for the launcher: {error}"),
+		Err(_) => {
+			process.start_kill().ok();
+			"timed out waiting for the launcher to exit".to_owned()
+		},
 	};
 	let error = if let Some(stderr) = stderr {
-		let stderr = stderr.tail().await;
+		let stderr = stderr.tail(deadline).await;
 		tg::error!(
 			!error,
 			%status,

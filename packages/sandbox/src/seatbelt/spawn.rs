@@ -8,11 +8,8 @@ use {
 pub(crate) async fn spawn(
 	arg: &crate::Arg,
 	serve_arg: &crate::serve::Arg,
-) -> tg::Result<(
-	tokio::process::Child,
-	super::Cleanup,
-	std::os::unix::net::UnixStream,
-)> {
+	deadline: tokio::time::Instant,
+) -> tg::Result<(crate::run::Launcher, super::Cleanup)> {
 	// Prepare the sandbox directories.
 	let tangram_socket_path = arg
 		.tangram_socket_path
@@ -108,9 +105,9 @@ pub(crate) async fn spawn(
 		.stderr(std::process::Stdio::piped());
 
 	// Spawn the launcher and send its configuration.
-	let (process, stdin) = crate::run::spawn_launcher(command, config).await?;
+	let launcher = crate::run::spawn_launcher(command, config, Some(deadline)).await?;
 
-	Ok((process, cleanup, stdin))
+	Ok((launcher, cleanup))
 }
 
 fn create_sandbox_profile(arg: &crate::Arg) -> tg::Result<CString> {

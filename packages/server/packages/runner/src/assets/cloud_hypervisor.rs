@@ -180,9 +180,10 @@ impl Assets {
 		let mut command = tokio::process::Command::new(&server.tangram_path);
 		command.kill_on_drop(true);
 		let config = tangram_sandbox::run::configure_command(&mut command, &launch)?;
-		let (mut child, _) = tangram_sandbox::run::spawn_launcher(command, config)
+		let mut child = tangram_sandbox::run::spawn_launcher(command, config, None)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to spawn the snapshot process"))?;
+			.map_err(|error| tg::error!(!error, "failed to spawn the snapshot process"))?
+			.process;
 
 		// Wait for the snapshot process.
 		let status = child

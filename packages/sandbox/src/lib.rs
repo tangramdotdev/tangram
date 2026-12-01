@@ -459,14 +459,19 @@ impl Sandbox {
 		};
 		let deadline = tokio::time::Instant::now() + arg.connect_timeout;
 		#[cfg(target_os = "linux")]
-		let (mut process, stdin, network, filesystem, cgroup, storage, mounts) = match &arg.backend
-		{
+		let (launcher, network, filesystem, cgroup, storage, mounts) = match &arg.backend {
 			Backend::Builtin | Backend::Bubblewrap { .. } | Backend::Gvisor { .. } => {
 				let mut network = create_network(&arg)?;
 				let cgroup = self::cgroup::try_create(&arg)?;
 				let output = tokio::time::timeout_at(
 					deadline,
-					self::run::spawn(&arg, &serve_arg, network.as_mut(), cgroup.as_ref()),
+					self::run::spawn(
+						&arg,
+						&serve_arg,
+						network.as_mut(),
+						cgroup.as_ref(),
+						deadline,
+					),
 				)
 				.await
 				.map_err(|error| {
@@ -478,8 +483,7 @@ impl Sandbox {
 					)
 				})??;
 				(
-					output.process,
-					Some(output.stdin),
+					output.launcher,
 					network,
 					output.filesystem,
 					cgroup,
@@ -507,18 +511,20 @@ impl Sandbox {
 					network.as_ref(),
 					&cgroup.handle()?,
 				)?;
-				let (process, _) =
-					tokio::time::timeout_at(deadline, self::run::spawn_launcher(command, config))
-						.await
-						.map_err(|error| {
-							tg::error!(
-								!error,
-								phase = %"spawn",
-								timeout = ?arg.connect_timeout,
-								"timed out spawning the sandbox"
-							)
-						})??;
-				(process, None, network, None, Some(cgroup), None, Vec::new())
+				let launcher = tokio::time::timeout_at(
+					deadline,
+					self::run::spawn_launcher(command, config, Some(deadline)),
+				)
+				.await
+				.map_err(|error| {
+					tg::error!(
+						!error,
+						phase = %"spawn",
+						timeout = ?arg.connect_timeout,
+						"timed out spawning the sandbox"
+					)
+				})??;
+				(launcher, network, None, Some(cgroup), None, Vec::new())
 			},
 		};
 
@@ -531,42 +537,38 @@ impl Sandbox {
 
 		// Connect to the sandbox server.
 		#[cfg(target_os = "macos")]
-		let (mut process, cleanup, stdin) = match &arg.backend {
+		let (launcher, cleanup) = match &arg.backend {
 			Backend::Builtin | Backend::Bubblewrap { .. } | Backend::Gvisor { .. } => {
 				return Err(tg::error!("container isolation is not supported on macos"));
 			},
 			Backend::Seatbelt => {
-				let (process, cleanup, stdin) =
-					tokio::time::timeout_at(deadline, self::seatbelt::spawn(&arg, &serve_arg))
-						.await
-						.map_err(|error| {
-							tg::error!(
-								!error,
-								phase = %"spawn",
-								timeout = ?arg.connect_timeout,
-								"timed out spawning the sandbox"
-							)
-						})??;
-				(process, cleanup, Some(stdin))
+				tokio::time::timeout_at(deadline, self::seatbelt::spawn(&arg, &serve_arg, deadline))
+					.await
+					.map_err(|error| {
+						tg::error!(
+							!error,
+							phase = %"spawn",
+							timeout = ?arg.connect_timeout,
+							"timed out spawning the sandbox"
+						)
+					})??
 			},
 			Backend::CloudHypervisor(_) => {
 				return Err(tg::error!("vm isolation is not supported on macos"));
 			},
 		};
 
+		let self::run::Launcher {
+			mut process,
+			stderr,
+			stdin,
+		} = launcher;
 		let pid = process
 			.id()
 			.ok_or_else(|| tg::error!("the sandbox process has exited"))?;
-
-		// Forward the sandbox process's stderr, retaining its tail for the errors that describe the process's exit.
-		let stderr = process
-			.stderr
-			.take()
-			.map(self::stderr::Stderr::new)
-			.ok_or_else(|| tg::error!("failed to take the sandbox stderr"))?;
+		let stderr = stderr.ok_or_else(|| tg::error!("failed to take the sandbox stderr"))?;
 		let connect = match listener.as_ref() {
 			None => {
-				let stdin = stdin.ok_or_else(|| tg::error!("failed to take the sandbox stdin"))?;
 				stdin
 					.set_nonblocking(true)
 					.map_err(|error| tg::error!(!error, "failed to configure the sandbox stdin"))?;
@@ -580,6 +582,7 @@ impl Sandbox {
 				Client::with_stream(stream, arg.http2, arg.request_timeout).left_future()
 			},
 			Some(listener) => {
+				drop(stdin);
 				Client::with_listener(listener, arg.http2, arg.request_timeout).right_future()
 			},
 		};
@@ -590,7 +593,7 @@ impl Sandbox {
 				result = process.wait() => {
 					let status = result
 						.map_err(|error| tg::error!(!error, "failed to wait for the sandbox process"))?;
-					let stderr = stderr.tail().await;
+					let stderr = stderr.tail(Some(deadline)).await;
 					Err(tg::error!(%status, %stderr, "the sandbox process exited before connecting"))
 				}
 			}
@@ -1288,7 +1291,7 @@ impl Sandbox {
 		if self.0.stopped.load(Ordering::SeqCst) {
 			return Ok(());
 		}
-		let stderr = self.0.stderr.tail().await;
+		let stderr = self.0.stderr.tail(None).await;
 		let error = tg::error!(%status, %stderr, "the sandbox process exited");
 		let error = self.termination_error(error).await;
 		Err(error)

@@ -57,9 +57,19 @@ async fn a_spawn_reports_the_sandbox_launch_failure() -> tg::Result<()> {
 	let command = server.tg(None, ["put", "--no-tokens", &value]).await?;
 
 	// Replace the binary with one whose sandbox launcher fails and that otherwise runs the original binary.
-	let script = format!(
-		"#!/bin/sh\nif [ \"$1 $2\" = \"sandbox run\" ]; then\n\techo \"the launcher failed\" >&2\n\texit 2\nfi\nexec {original} \"$@\"\n"
-	);
+	std::os::unix::fs::symlink(original, temp.path().join("original tangram"))
+		.map_err(|error| tg::error!(!error, "failed to link the original binary"))?;
+	let script = r#"#!/bin/sh
+if [ "$1 $2" = "sandbox run" ]; then
+	# Fill the stderr pipe before closing the configuration socket.
+	printf '%1048576s' '' >&2
+	exec 0<&-
+	# Finish reporting the error after the configuration writer observes the close.
+	printf '%1048576s\nthe launcher failed\n' '' >&2
+	exit 2
+fi
+exec "${0%/*}/original tangram" "$@"
+"#;
 	let replacement = temp.path().join("replacement");
 	std::fs::write(&replacement, script)
 		.map_err(|error| tg::error!(!error, "failed to write the replacement"))?;
@@ -80,6 +90,10 @@ async fn a_spawn_reports_the_sandbox_launch_failure() -> tg::Result<()> {
 	assert!(
 		stderr.contains("the launcher failed"),
 		"the error should include the launcher's failure: {stderr}"
+	);
+	assert!(
+		stderr.contains("exit status: 2"),
+		"the error should include the launcher's exit status: {stderr}"
 	);
 
 	server.stop().await?;
