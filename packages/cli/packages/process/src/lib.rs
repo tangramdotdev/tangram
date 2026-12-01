@@ -37,9 +37,9 @@ pub enum Command {
 	Log(self::stdio::read::Args),
 	Metadata(self::metadata::Args),
 	Output(self::output::Args),
-	#[command(alias = "add")]
+	#[command(visible_alias = "add")]
 	Put(self::put::Args),
-	#[command(alias = "kill")]
+	#[command(visible_alias = "kill")]
 	Signal(self::signal::Args),
 	Spawn(self::spawn::Args),
 	Status(self::status::Args),

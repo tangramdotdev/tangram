@@ -21,7 +21,7 @@ pub enum Command {
 	Children(self::children::Args),
 	Get(self::get::Args),
 	Metadata(self::metadata::Args),
-	#[command(alias = "add")]
+	#[command(visible_alias = "add")]
 	Put(self::put::Args),
 	Touch(self::touch::Args),
 }

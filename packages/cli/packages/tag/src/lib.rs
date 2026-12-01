@@ -90,10 +90,10 @@ pub struct Args {
 
 #[derive(Clone, Debug, clap::Subcommand)]
 pub enum Command {
-	#[command(alias = "remove", alias = "rm")]
+	#[command(visible_alias = "remove", visible_alias = "rm")]
 	Delete(self::delete::Args),
 	Get(self::get::Args),
-	#[command(alias = "add")]
+	#[command(visible_alias = "add")]
 	Put(self::put::Args),
 }
 

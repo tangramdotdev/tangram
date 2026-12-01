@@ -3,7 +3,7 @@ use {
 	tokio_util::io::StreamReader,
 };
 
-// Put a process.
+/// Put a process.
 #[derive(Clone, Debug, clap::Args)]
 #[group(skip)]
 pub struct Args {

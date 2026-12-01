@@ -16,10 +16,10 @@ pub struct Args {
 pub enum Command {
 	Add(self::add::Args),
 
-	#[command(alias = "ls")]
+	#[command(visible_alias = "ls")]
 	List(self::list::Args),
 
-	#[command(alias = "delete", alias = "rm")]
+	#[command(visible_alias = "delete", visible_alias = "rm")]
 	Remove(self::remove::Args),
 }
 

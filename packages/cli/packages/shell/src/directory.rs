@@ -15,9 +15,9 @@ pub struct Args {
 
 #[derive(Clone, Debug, clap::Subcommand)]
 pub enum Command {
-	#[command(alias = "rm", name = "remove")]
+	#[command(name = "remove", visible_alias = "rm")]
 	Delete(self::delete::Args),
-	#[command(alias = "ls")]
+	#[command(visible_alias = "ls")]
 	List(self::list::Args),
 	#[command(name = "add")]
 	Put(self::put::Args),

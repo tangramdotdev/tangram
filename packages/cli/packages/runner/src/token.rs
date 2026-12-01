@@ -17,12 +17,12 @@ pub struct Args {
 pub enum Command {
 	Create(self::create::Args),
 
-	#[command(alias = "remove", alias = "rm")]
+	#[command(visible_alias = "remove", visible_alias = "rm")]
 	Delete(self::delete::Args),
 
 	Get(self::get::Args),
 
-	#[command(alias = "ls")]
+	#[command(visible_alias = "ls")]
 	List(self::list::Args),
 }
 

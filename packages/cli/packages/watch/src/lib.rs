@@ -15,12 +15,12 @@ pub struct Args {
 
 #[derive(Clone, Debug, clap::Subcommand)]
 pub enum Command {
-	#[command(alias = "remove", alias = "rm")]
+	#[command(visible_alias = "remove", visible_alias = "rm")]
 	Delete(self::delete::Args),
 
 	Get(self::get::Args),
 
-	#[command(alias = "ls")]
+	#[command(visible_alias = "ls")]
 	List(self::list::Args),
 
 	Touch(self::touch::Args),

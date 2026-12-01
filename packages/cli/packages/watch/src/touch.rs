@@ -5,6 +5,7 @@ use {
 	tangram_client::prelude::*,
 };
 
+/// Touch a watch.
 #[derive(Clone, Debug, clap::Args)]
 #[group(skip)]
 pub struct Args {

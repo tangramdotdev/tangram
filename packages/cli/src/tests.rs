@@ -142,6 +142,29 @@ fn command_passes_debug_assert() {
 }
 
 #[test]
+fn visible_subcommands_have_descriptions() {
+	fn check(command: &clap::Command, path: &str) {
+		for subcommand in command.get_subcommands() {
+			if subcommand.is_hide_set() {
+				continue;
+			}
+			let path = format!("{path} {}", subcommand.get_name());
+			assert!(
+				subcommand
+					.get_about()
+					.is_some_and(|about| !about.to_string().trim().is_empty()),
+				"{path}: visible subcommand is missing a description"
+			);
+			check(subcommand, &path);
+		}
+	}
+
+	let mut command = Args::command();
+	command.build();
+	check(&command, command.get_name());
+}
+
+#[test]
 fn value_names_do_not_expose_internal_ids() {
 	fn check(command: &clap::Command, path: &str) {
 		for arg in command.get_arguments() {
