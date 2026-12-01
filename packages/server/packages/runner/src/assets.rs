@@ -22,10 +22,16 @@ pub struct Assets {
 }
 
 impl Assets {
-	pub fn new(path: &Path, tangram_path: &Path, config: &Config) -> tg::Result<Self> {
+	pub fn new(
+		path: &Path,
+		tangram_image_path: &Path,
+		tangram_path: &Path,
+		config: &Config,
+	) -> tg::Result<Self> {
 		// Prepare the shared root before warming any instances.
 		#[cfg(target_os = "linux")]
 		let (root, image, snapshot) = {
+			let _ = tangram_path;
 			let vm = matches!(
 				config.runner.backend,
 				tangram_server_core::config::RunnerBackend::CloudHypervisor(_)
@@ -34,7 +40,7 @@ impl Assets {
 			let arg = tangram_sandbox::root::Arg {
 				build_attempts: config.sandbox.build_attempts,
 				path: root.clone(),
-				tangram_path: tangram_path.to_owned(),
+				tangram_image_path: tangram_image_path.to_owned(),
 				vm,
 			};
 			tangram_sandbox::root::create(&arg)?;
@@ -57,6 +63,7 @@ impl Assets {
 		#[cfg(target_os = "macos")]
 		let (root, image, snapshot) = {
 			let _ = config;
+			let _ = tangram_image_path;
 			let root = path.join("seatbelt/root");
 			let arg = tangram_sandbox::seatbelt::root::Arg {
 				path: root.clone(),

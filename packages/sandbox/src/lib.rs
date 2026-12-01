@@ -212,6 +212,8 @@ pub struct Arg {
 
 	pub store_path: PathBuf,
 
+	pub tangram_image_path: PathBuf,
+
 	pub tangram_path: PathBuf,
 
 	pub tangram_socket_path: Option<PathBuf>,

@@ -190,19 +190,26 @@ export const cloud = async (...args: tg.Args<Arg>) => {
 	return output;
 };
 
-/** Build the server's container image for a Linux host from the directory with the `tangram` executable that the release compiles for the image, as a file that `docker load` reads. */
+/** Build the server's container image for a Linux host from the directory with the `tangram` executable that the release compiles for the image, as a file that `docker load` reads. With `wrapped`, build tangram with every feature as a wrapped executable instead, so that tangram and its libraries are artifacts in the image's store. */
 export const image = async (arg: {
 	build?: string;
 	host?: string;
-	release: tg.Directory;
+	release?: tg.Directory;
 	source?: tg.Directory;
+	wrapped?: boolean;
 }) => {
 	const machine = std.triple.host();
 	const host = arg.host ?? machine;
 	const buildMachine = arg.build ?? machine;
 	const source_ = arg.source ?? source;
+	const wrapped = arg.wrapped ?? false;
 	if (std.triple.os(host) !== "linux") {
 		throw new Error("the container image is only available for Linux hosts");
+	}
+	if (!wrapped && arg.release === undefined) {
+		throw new Error(
+			"the container image requires the release directory unless it is wrapped",
+		);
 	}
 
 	// Give each executable library paths that hold only the libraries that it needs, so that the image does not carry the toolchain.
@@ -242,16 +249,69 @@ export const image = async (arg: {
 		}
 	}
 
-	// Add tangram, which is a standalone executable that finds its libraries in the image, because the server starts itself again inside each sandbox, where a wrapped executable cannot find its interpreter.
-	const libraryDirectory = "/lib";
-	const tangram = arg.release.get("tangram").then(tg.File.expect);
+	// Add tangram, either wrapped, so that it and its libraries are artifacts, or as a standalone executable that finds its libraries in the image. The server starts itself again inside each sandbox from the file that holds its code, with the loader and the libraries that it has loaded.
+	const tangram = wrapped
+		? build({ allFeatures: true, build: buildMachine, host, source: source_ })
+				.then((directory) => directory.get("bin/tangram"))
+				.then(tg.File.expect)
+		: arg.release!.get("tangram").then(tg.File.expect);
 	bin["tangram"] = tangram;
 	bin["tg"] = tg.symlink("tangram");
 	bin["tgx"] = tg.file('#!/bin/sh\nexec tg run -b "$@"\n', {
 		executable: true,
 	});
 
-	// Collect the C library that the SDK links against, its loader, and the FoundationDB client with the zlib and xz libraries that it loads.
+	// Collect the libraries of a standalone tangram, which finds them in the image.
+	const lib = wrapped
+		? undefined
+		: await standaloneLibraries({ build: buildMachine, host });
+
+	// Create the root directory with the same layout as the Linux packages: the packaged configuration, the state directory, the certificate bundle, and the files and directories that the server and its programs expect.
+	const stateDirectory = "/var/lib/tangram";
+	const configPath = "/etc/tangram/config.json";
+	const root = await tg.directory({
+		bin,
+		"etc/group": tg.file("root:x:0:\n"),
+		"etc/passwd": tg.file("root:x:0:0:root:/root:/bin/sh\n"),
+		"etc/ssl/certs/ca-certificates.crt": std
+			.caCertificates()
+			.then((directory) => directory.get("cacert.pem")),
+		[configPath.slice(1)]: source_
+			.get("packages/release/config.json")
+			.then(tg.File.expect),
+		...(lib === undefined ? {} : { lib, lib64: tg.symlink("lib") }),
+		root: tg.directory(),
+		tmp: tg.directory(),
+		[stateDirectory.slice(1)]: tg.directory(),
+	});
+
+	// Add a shell and the basic utilities as a layer of their own.
+	const utils = await std.bootstrap.utils(host).then(tg.Directory.expect);
+
+	// Run the server by default, start a server on demand for any other command, and keep the state directory in a volume. The entrypoint runs a server command directly, and stops the server that any other command started when the command exits. The CLI reads the packaged configuration, which serves from the state directory, by default.
+	return await std.image({
+		cmd: ["serve"],
+		entrypoint: ["/bin/docker-entrypoint.sh"],
+		env: { TANGRAM_START: "true" },
+		labels: {
+			"org.opencontainers.image.description":
+				"Tangram build system and package manager",
+			"org.opencontainers.image.source":
+				"https://github.com/tangramdotdev/tangram",
+			"org.opencontainers.image.title": "Tangram",
+			"org.opencontainers.image.url": "https://tangram.dev",
+		},
+		layers: [utils, root],
+		system: host,
+		volumes: [stateDirectory],
+	});
+};
+
+/** Collect the C library that the SDK links against, its loader, and the FoundationDB client with the zlib and xz libraries that it loads, for a standalone tangram that finds its libraries in the image. */
+const standaloneLibraries = async (arg: { build: string; host: string }) => {
+	const { build: buildMachine, host } = arg;
+	const executable = (directory: Promise<tg.Directory>, path: string) =>
+		directory.then((directory) => directory.get(path)).then(tg.File.expect);
 	const sdk =
 		buildMachine === host
 			? std.sdk()
@@ -289,46 +349,7 @@ export const image = async (arg: {
 		lib[name] = libDir.get(name).then(tg.File.expect);
 	}
 
-	// Create the root directory with the same layout as the Linux packages: the packaged configuration, the state directory, the certificate bundle, and the files and directories that the server and its programs expect.
-	const stateDirectory = "/var/lib/tangram";
-	const configPath = "/etc/tangram/config.json";
-	const root = await tg.directory({
-		bin,
-		"etc/group": tg.file("root:x:0:\n"),
-		"etc/passwd": tg.file("root:x:0:0:root:/root:/bin/sh\n"),
-		"etc/ssl/certs/ca-certificates.crt": std
-			.caCertificates()
-			.then((directory) => directory.get("cacert.pem")),
-		[configPath.slice(1)]: source_
-			.get("packages/release/config.json")
-			.then(tg.File.expect),
-		lib,
-		lib64: tg.symlink("lib"),
-		root: tg.directory(),
-		tmp: tg.directory(),
-		[stateDirectory.slice(1)]: tg.directory(),
-	});
-
-	// Add a shell and the basic utilities as a layer of their own.
-	const utils = await std.bootstrap.utils(host).then(tg.Directory.expect);
-
-	// Run the server by default, start a server on demand for any other command, and keep the state directory in a volume. The entrypoint runs a server command directly, and stops the server that any other command started when the command exits. The CLI reads the packaged configuration, which serves from the state directory, by default.
-	return await std.image({
-		cmd: ["serve"],
-		entrypoint: ["/bin/docker-entrypoint.sh"],
-		env: { TANGRAM_START: "true" },
-		labels: {
-			"org.opencontainers.image.description":
-				"Tangram build system and package manager",
-			"org.opencontainers.image.source":
-				"https://github.com/tangramdotdev/tangram",
-			"org.opencontainers.image.title": "Tangram",
-			"org.opencontainers.image.url": "https://tangram.dev",
-		},
-		layers: [utils, root],
-		system: host,
-		volumes: [stateDirectory],
-	});
+	return lib;
 };
 
 /** Create the command that compiles the stripped standalone executable of a release target, such as `x86_64-linux-gnu` or `x86_64-linux-musl-static`, and the VFS provider library for a macOS target, or with `image`, the executable of the container image, which has every feature and finds its libraries in the image. The command runs Cargo on the host in the user's target directory, so that Cargo compiles only what changed, and the rustc proxy compiles each crate in a sandbox. */

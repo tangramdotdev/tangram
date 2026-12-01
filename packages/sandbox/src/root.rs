@@ -13,7 +13,7 @@ const ROOTFS: include_dir::Dir<'static> = include_dir::include_dir!("$OUT_DIR/ro
 pub struct Arg {
 	pub build_attempts: usize,
 	pub path: PathBuf,
-	pub tangram_path: PathBuf,
+	pub tangram_image_path: PathBuf,
 	pub vm: bool,
 }
 
@@ -26,7 +26,7 @@ struct InputTimes {
 pub fn create(arg: &Arg) -> tg::Result<()> {
 	// Resolve the build inputs.
 	let libraries = libraries::resolve()?;
-	let mut current_input_times = input_times(&arg.tangram_path, &libraries)?;
+	let mut current_input_times = input_times(&arg.tangram_image_path, &libraries)?;
 	if root_is_current(&arg.path, current_input_times.latest(), arg.vm)? {
 		if let Ok(temp_path) = temporary_path(&arg.path) {
 			remove_path(&temp_path).ok();
@@ -53,14 +53,14 @@ pub fn create(arg: &Arg) -> tg::Result<()> {
 	for _ in 0..arg.build_attempts {
 		// Build the root without modifying the installed root.
 		remove_path(&temp_path)?;
-		let result = build(&temp_path, &arg.tangram_path, &libraries, arg.vm);
+		let result = build(&temp_path, &arg.tangram_image_path, &libraries, arg.vm);
 		if let Err(error) = result {
 			remove_path(&temp_path).ok();
 			return Err(error);
 		}
 
 		// Retry if an input changed while the root was being built.
-		let next_input_times = match input_times(&arg.tangram_path, &libraries) {
+		let next_input_times = match input_times(&arg.tangram_image_path, &libraries) {
 			Ok(input_times) => input_times,
 			Err(error) => {
 				remove_path(&temp_path).ok();
