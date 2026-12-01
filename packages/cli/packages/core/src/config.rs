@@ -2382,6 +2382,18 @@ pub struct Sandbox {
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(
+		alias = "permission_ttl",
+		default,
+		skip_serializing_if = "Option::is_none"
+	)]
+	pub permission_time_to_live: Option<Duration>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub permission_time_to_touch: Option<Duration>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(
 		alias = "process_permission_ttl",
 		default,
 		skip_serializing_if = "Option::is_none"
