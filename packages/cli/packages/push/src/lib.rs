@@ -235,6 +235,7 @@ pub fn print_push_or_pull_amounts(cli: &Cli, action: &str, amounts: &tg::push::A
 		(amounts.users, "user", "users"),
 		(amounts.organizations, "organization", "organizations"),
 		(amounts.groups, "group", "groups"),
+		(amounts.secrets, "secret", "secrets"),
 		(amounts.tags, "tag", "tags"),
 		(amounts.sandboxes, "sandbox", "sandboxes"),
 		(amounts.processes, "process", "processes"),

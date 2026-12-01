@@ -43,6 +43,11 @@ impl Component {
 		state: &State,
 		node: Node,
 	) -> tg::Result<()> {
+		// Require network access for syncing a secret, because sync does not verify a checksum.
+		if node.id.kind() == tg::id::Kind::Secret {
+			session.verify_request_with_network_access()?;
+		}
+
 		// Authorize the node.
 		let permission = Self::sync_put_database_read_permission(&node.id)?;
 		let resource = tg::Selector::Id(node.id.clone());
@@ -288,6 +293,29 @@ impl Component {
 						specifier,
 					})
 				},
+				tg::id::Kind::Secret => {
+					let id = node.id.clone().try_into()?;
+					let (secret, value) = match session
+						.server
+						.components
+						.secret
+						.try_get_secret_with_transaction(transaction, &id)
+						.await?
+					{
+						ControlFlow::Break(secret) => secret,
+						ControlFlow::Continue(error) => {
+							return Ok(ControlFlow::Continue(error));
+						},
+					}
+					.ok_or_else(|| tg::error!("failed to find the secret"))?;
+					tg::sync::PutNodeMessage::Secret(tg::sync::PutNodeSecretMessage {
+						id,
+						name: secret.name,
+						parent: secret.parent,
+						specifier,
+						value,
+					})
+				},
 				tg::id::Kind::Tag => {
 					let id = node.id.clone().try_into()?;
 					let data = match session
@@ -417,6 +445,8 @@ impl Component {
 			"
 				select id from groups where parent = {p}1
 				union all
+				select id from secrets where parent = {p}1
+				union all
 				select id from tags where parent = {p}1
 				order by id;
 			"
@@ -456,6 +486,9 @@ impl Component {
 			),
 			tg::id::Kind::Organization => tg::authorization::Permission::Organization(
 				tg::authorization::permission::organization::Permission::Read,
+			),
+			tg::id::Kind::Secret => tg::authorization::Permission::Secret(
+				tg::authorization::permission::secret::Permission::Read,
 			),
 			tg::id::Kind::Tag => tg::authorization::Permission::Tag(
 				tg::authorization::permission::tag::Permission::Read,

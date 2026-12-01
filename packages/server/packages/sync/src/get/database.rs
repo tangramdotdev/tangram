@@ -72,7 +72,7 @@ impl Component {
 
 		// Send the database nodes to the primary region.
 		if !session.server.is_primary_region() {
-			let public = Self::sync_get_database_public_tags(arg, &nodes);
+			let public = Self::sync_get_database_public_tags(arg, &nodes)?;
 			let tag_permissions = Self::sync_get_database_tag_permissions(session, graph, &nodes)?;
 			Self::sync_get_database_add_tag_target_tokens(session, &mut nodes, &tag_permissions)?;
 			self.sync_get_database_to_primary_region(session, nodes, force, &public)
@@ -142,7 +142,7 @@ impl Component {
 		sync: &tg::sync::Id,
 	) -> tg::Result<ControlFlow<BTreeSet<tg::Specifier>>> {
 		let force = arg.force;
-		let public = Self::sync_get_database_public_tags(arg, nodes);
+		let public = Self::sync_get_database_public_tags(arg, nodes)?;
 		let authorized_state = self
 			.sync_get_database_authorize(session, nodes, force, &public, sync)
 			.await?;
@@ -404,11 +404,19 @@ impl Component {
 		}
 
 		// Pipeline the independent named-node writes and accounting lookup.
-		let (groups, organizations, tag_accounts, tags, users) = futures::join!(
+		let (groups, organizations, secrets, tag_accounts, tags, users) = futures::join!(
 			Self::sync_get_database_put_groups_with_transaction(transaction, nodes, batch_size),
 			Self::sync_get_database_put_organizations_with_transaction(
 				transaction,
 				nodes,
+				batch_size,
+			),
+			Self::sync_get_database_put_secrets_with_transaction(
+				session,
+				transaction,
+				nodes,
+				&created,
+				force,
 				batch_size,
 			),
 			self.sync_get_database_tag_accounts_with_transaction(
@@ -430,6 +438,10 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 		match organizations? {
+			ControlFlow::Break(()) => (),
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+		}
+		match secrets? {
 			ControlFlow::Break(()) => (),
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
@@ -952,6 +964,12 @@ impl Component {
 					None,
 					&message.specifier,
 				),
+				tg::sync::PutNodeMessage::Secret(message) => (
+					message.id.clone().into(),
+					message.name.as_str(),
+					message.parent.as_ref(),
+					&message.specifier,
+				),
 				tg::sync::PutNodeMessage::Tag(message) => (
 					message.id.clone().into(),
 					message.name.as_str(),
@@ -1012,6 +1030,9 @@ impl Component {
 				.get(&parent_specifier)
 				.cloned()
 				.ok_or_else(|| tg::error!("the parent does not exist"))?;
+			if parent.kind() == tg::id::Kind::Secret {
+				return Err(tg::error!("a secret cannot be a parent"));
+			}
 			if parent.kind() == tg::id::Kind::Tag {
 				return Err(tg::error!("a tag cannot be a parent"));
 			}
@@ -1139,6 +1160,118 @@ impl Component {
 				.collect();
 			let result = transaction.execute(statement.into(), params).await;
 			tangram_server_core::database::retry!(result, "failed to put the organizations");
+		}
+
+		Ok(ControlFlow::Break(()))
+	}
+
+	async fn sync_get_database_put_secrets_with_transaction(
+		session: &Session,
+		transaction: &Transaction<'_>,
+		nodes: &[tg::sync::PutNodeMessage],
+		created: &BTreeSet<tg::Id>,
+		force: bool,
+		batch_size: usize,
+	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
+		#[derive(db::row::Deserialize)]
+		struct Row {
+			#[tangram_database(as = "db::value::FromStr")]
+			id: tg::secret::Id,
+
+			key: Option<String>,
+
+			value: String,
+		}
+
+		let secrets = nodes
+			.iter()
+			.filter_map(|node| {
+				let tg::sync::PutNodeMessage::Secret(message) = node else {
+					return None;
+				};
+
+				Some(message)
+			})
+			.collect::<Vec<_>>();
+		if secrets.is_empty() {
+			return Ok(ControlFlow::Break(()));
+		}
+
+		// Reject overwriting an existing secret with a different value unless force is set.
+		if !force {
+			let existing = secrets
+				.iter()
+				.filter(|message| !created.contains(&tg::Id::from(message.id.clone())))
+				.map(|message| (message.id.clone(), message.value.as_str()))
+				.collect::<BTreeMap<_, _>>();
+			let ids = existing.keys().cloned().collect::<Vec<_>>();
+			for ids in ids.chunks(batch_size) {
+				let p = transaction.p();
+				let placeholders = (1..=ids.len())
+					.map(|index| format!("{p}{index}"))
+					.collect::<Vec<_>>()
+					.join(", ");
+				let statement =
+					format!("select id, key, value from secrets where id in ({placeholders});");
+				let params = ids
+					.iter()
+					.map(ToString::to_string)
+					.map(db::Value::from)
+					.collect();
+				let result = transaction
+					.query_all_into::<Row>(statement.into(), params)
+					.await;
+				let rows =
+					tangram_server_core::database::retry!(result, "failed to read the secrets");
+				for row in rows {
+					let value = session
+						.server
+						.components
+						.secret
+						.open_secret(&row.id, row.key, row.value)?;
+					if existing
+						.get(&row.id)
+						.is_some_and(|incoming| *incoming != value.as_str())
+					{
+						return Err(tg::error!("the secret already has a different value"));
+					}
+				}
+			}
+		}
+
+		// Seal and upsert the new or forced secrets.
+		let secrets = secrets
+			.into_iter()
+			.filter(|message| force || created.contains(&tg::Id::from(message.id.clone())))
+			.collect::<Vec<_>>();
+		for secrets in secrets.chunks(batch_size) {
+			let p = transaction.p();
+			let values = Self::sync_get_database_placeholders(p, secrets.len(), 5);
+			let statement = formatdoc!(
+				"
+					insert into secrets (id, key, name, parent, value)
+					values {values}
+					on conflict (id) do update
+					set key = excluded.key, name = excluded.name, parent = excluded.parent, value = excluded.value;
+				"
+			);
+			let mut params = Vec::with_capacity(secrets.len() * 5);
+			for message in secrets {
+				let (key, value) = session
+					.server
+					.components
+					.secret
+					.seal_secret(&message.id, &message.value)?;
+				params.extend(db::params![
+					message.id.to_string(),
+					key,
+					message.name.clone(),
+					message.parent.as_ref().map(ToString::to_string),
+					value,
+				]);
+			}
+			let result = transaction.execute(statement.into(), params).await;
+			tangram_server_core::database::retry!(result, "failed to put the secrets");
 		}
 
 		Ok(ControlFlow::Break(()))
@@ -1453,6 +1586,21 @@ impl Component {
 							.push(tangram_index::Item::PutPermission(Box::new(permission)));
 					}
 				},
+				tg::sync::PutNodeMessage::Secret(message) => {
+					let arg = tangram_index::secret::put::Arg {
+						groups: Self::sync_get_database_created_ancestors(
+							&groups,
+							message.parent.as_ref(),
+						),
+						id: message.id.clone(),
+						parent: message.parent.clone(),
+						permissions: permission.into_iter().collect(),
+						specifier: message.specifier.clone(),
+					};
+					batch
+						.items
+						.push(tangram_index::Item::PutSecret(Box::new(arg)));
+				},
 				tg::sync::PutNodeMessage::Tag(message) => {
 					let (permissions, version) = tag_permissions
 						.get(&message.id)
@@ -1574,6 +1722,7 @@ impl Component {
 			tg::sync::PutNodeMessage::Organization(message) => {
 				message.specifier.components().count()
 			},
+			tg::sync::PutNodeMessage::Secret(message) => message.specifier.components().count(),
 			tg::sync::PutNodeMessage::Tag(message) => message.specifier.components().count(),
 			tg::sync::PutNodeMessage::User(message) => message.specifier.components().count(),
 		}
@@ -1582,9 +1731,9 @@ impl Component {
 	fn sync_get_database_public_tags(
 		arg: &tg::sync::Arg,
 		nodes: &[tg::sync::PutNodeMessage],
-	) -> BTreeSet<tg::tag::Id> {
+	) -> tg::Result<BTreeSet<tg::tag::Id>> {
 		if !arg.public {
-			return BTreeSet::new();
+			return Ok(BTreeSet::new());
 		}
 
 		// Get the specifiers of the roots.
@@ -1609,8 +1758,19 @@ impl Component {
 			}
 		}
 
+		// Reject pushing a secret directly with public.
+		for node in nodes {
+			let tg::sync::PutNodeMessage::Secret(message) = node else {
+				continue;
+			};
+			let id = tg::Id::from(message.id.clone());
+			if ids.contains(&id) || specifiers.contains(&message.specifier) {
+				return Err(tg::error!("a secret cannot be public"));
+			}
+		}
+
 		// Get the tags that are roots or descendants of roots.
-		nodes
+		let tags = nodes
 			.iter()
 			.filter_map(|node| {
 				let tg::sync::PutNodeMessage::Tag(message) = node else {
@@ -1623,7 +1783,9 @@ impl Component {
 						.any(|specifier| specifiers.contains(&specifier));
 				public.then(|| message.id.clone())
 			})
-			.collect()
+			.collect();
+
+		Ok(tags)
 	}
 
 	fn sync_get_database_node_id(node: &tg::sync::PutNodeMessage) -> tg::Result<tg::Id> {
@@ -1636,6 +1798,7 @@ impl Component {
 			tg::sync::PutNodeMessage::Sandbox(_) => {
 				return Err(tg::error!("invalid sync node kind"));
 			},
+			tg::sync::PutNodeMessage::Secret(message) => message.id.clone().into(),
 			tg::sync::PutNodeMessage::Tag(message) => message.id.clone().into(),
 			tg::sync::PutNodeMessage::User(message) => message.id.clone().into(),
 		};
@@ -1654,6 +1817,7 @@ impl Component {
 				return Err(tg::error!("invalid sync node kind"));
 			},
 			tg::sync::PutNodeMessage::Organization(_) | tg::sync::PutNodeMessage::User(_) => None,
+			tg::sync::PutNodeMessage::Secret(message) => message.parent.as_ref(),
 			tg::sync::PutNodeMessage::Tag(message) => message.parent.as_ref(),
 		};
 
@@ -1671,6 +1835,7 @@ impl Component {
 				return Err(tg::error!("invalid sync node kind"));
 			},
 			tg::sync::PutNodeMessage::Organization(message) => &message.specifier,
+			tg::sync::PutNodeMessage::Secret(message) => &message.specifier,
 			tg::sync::PutNodeMessage::Tag(message) => &message.specifier,
 			tg::sync::PutNodeMessage::User(message) => &message.specifier,
 		};

@@ -83,6 +83,7 @@ pub enum Node {
 	Organization(DatabaseNode),
 	Process(ProcessNode),
 	Sandbox(DatabaseNode),
+	Secret(DatabaseNode),
 	Tag(DatabaseNode),
 	User(DatabaseNode),
 }
@@ -389,6 +390,7 @@ impl Graph {
 			tg::id::Kind::Group
 			| tg::id::Kind::Organization
 			| tg::id::Kind::Sandbox
+			| tg::id::Kind::Secret
 			| tg::id::Kind::Tag
 			| tg::id::Kind::User => self.update_node_tokens(id, local, remote),
 			_ if tg::object::Id::try_from(id.clone()).is_ok() => {
@@ -493,6 +495,7 @@ impl Graph {
 				Node::Group(node)
 				| Node::Organization(node)
 				| Node::Sandbox(node)
+				| Node::Secret(node)
 				| Node::Tag(node)
 				| Node::User(node) => node.local_message.is_some() || node.local_requested,
 				Node::Object(_) | Node::Process(_) => false,
@@ -512,6 +515,7 @@ impl Graph {
 				Node::Group(node)
 				| Node::Organization(node)
 				| Node::Sandbox(node)
+				| Node::Secret(node)
 				| Node::Tag(node)
 				| Node::User(node) => node.local_message.clone(),
 				Node::Object(_) | Node::Process(_) => None,
@@ -530,6 +534,7 @@ impl Graph {
 			},
 			tg::sync::PutNodeMessage::Organization(message) => message.id.clone().into(),
 			tg::sync::PutNodeMessage::Sandbox(message) => message.id.clone().into(),
+			tg::sync::PutNodeMessage::Secret(message) => message.id.clone().into(),
 			tg::sync::PutNodeMessage::Tag(message) => message.id.clone().into(),
 			tg::sync::PutNodeMessage::User(message) => message.id.clone().into(),
 		};
@@ -1249,6 +1254,7 @@ impl Graph {
 				Node::Group(_)
 				| Node::Organization(_)
 				| Node::Sandbox(_)
+				| Node::Secret(_)
 				| Node::Tag(_)
 				| Node::User(_) => false,
 				Node::Object(node) => {
@@ -2362,6 +2368,7 @@ impl Graph {
 			Node::Group(node)
 			| Node::Organization(node)
 			| Node::Sandbox(node)
+			| Node::Secret(node)
 			| Node::Tag(node)
 			| Node::User(node) => node.local_message.is_some(),
 			Node::Object(_) => self.object_local_available(index),
@@ -2478,6 +2485,7 @@ impl Graph {
 			Node::Group(node)
 			| Node::Organization(node)
 			| Node::Sandbox(node)
+			| Node::Secret(node)
 			| Node::Tag(node)
 			| Node::User(node) => {
 				!node.remote_requested
@@ -2567,6 +2575,7 @@ impl Graph {
 				Node::Group(node)
 				| Node::Organization(node)
 				| Node::Sandbox(node)
+				| Node::Secret(node)
 				| Node::Tag(node)
 				| Node::User(node),
 			) => node.remote_pending_children.as_mut(),
@@ -2610,6 +2619,7 @@ impl Graph {
 				| Node::Organization(_)
 				| Node::Process(_)
 				| Node::Sandbox(_)
+				| Node::Secret(_)
 				| Node::Tag(_)
 				| Node::User(_),
 			) => None,
@@ -2847,6 +2857,7 @@ impl Node {
 			tg::id::Kind::Organization => Self::Organization(DatabaseNode::default()),
 			tg::id::Kind::Process => Self::Process(ProcessNode::default()),
 			tg::id::Kind::Sandbox => Self::Sandbox(DatabaseNode::default()),
+			tg::id::Kind::Secret => Self::Secret(DatabaseNode::default()),
 			tg::id::Kind::Tag => Self::Tag(DatabaseNode::default()),
 			tg::id::Kind::User => Self::User(DatabaseNode::default()),
 			_ if tg::object::Id::try_from(id.clone()).is_ok() => {
@@ -2862,6 +2873,7 @@ impl Node {
 			Self::Group(node)
 			| Self::Organization(node)
 			| Self::Sandbox(node)
+			| Self::Secret(node)
 			| Self::Tag(node)
 			| Self::User(node) => node.local_end,
 			Self::Object(node) => node.local_end,
@@ -2874,6 +2886,7 @@ impl Node {
 			Self::Group(node)
 			| Self::Organization(node)
 			| Self::Sandbox(node)
+			| Self::Secret(node)
 			| Self::Tag(node)
 			| Self::User(node) => node.local_end = local_end,
 			Self::Object(node) => node.local_end = local_end,
@@ -2886,6 +2899,7 @@ impl Node {
 			Self::Group(_)
 			| Self::Organization(_)
 			| Self::Sandbox(_)
+			| Self::Secret(_)
 			| Self::Tag(_)
 			| Self::User(_) => None,
 			Self::Object(node) => node.local_permissions,
@@ -2899,6 +2913,7 @@ impl Node {
 			Self::Group(node)
 			| Self::Organization(node)
 			| Self::Sandbox(node)
+			| Self::Secret(node)
 			| Self::Tag(node)
 			| Self::User(node) => node.remote_end,
 			Self::Object(node) => node.remote_end,
@@ -2911,6 +2926,7 @@ impl Node {
 			Self::Group(node)
 			| Self::Organization(node)
 			| Self::Sandbox(node)
+			| Self::Secret(node)
 			| Self::Tag(node)
 			| Self::User(node) => node.remote_end = remote_end,
 			Self::Object(node) => node.remote_end = remote_end,
@@ -2923,6 +2939,7 @@ impl Node {
 			Self::Group(node)
 			| Self::Organization(node)
 			| Self::Sandbox(node)
+			| Self::Secret(node)
 			| Self::Tag(node)
 			| Self::User(node) => &node.local_tokens,
 			Self::Object(node) => &node.local_tokens,
@@ -2935,6 +2952,7 @@ impl Node {
 			Self::Group(node)
 			| Self::Organization(node)
 			| Self::Sandbox(node)
+			| Self::Secret(node)
 			| Self::Tag(node)
 			| Self::User(node) => &node.remote_tokens,
 			Self::Object(node) => &node.remote_tokens,
@@ -2947,6 +2965,7 @@ impl Node {
 			Self::Group(node)
 			| Self::Organization(node)
 			| Self::Sandbox(node)
+			| Self::Secret(node)
 			| Self::Tag(node)
 			| Self::User(node) => node,
 			Self::Object(_) | Self::Process(_) => unreachable!(),
@@ -2959,6 +2978,7 @@ impl Node {
 			Node::Group(node)
 			| Node::Organization(node)
 			| Node::Sandbox(node)
+			| Node::Secret(node)
 			| Node::Tag(node)
 			| Node::User(node) => &node.parents,
 			Node::Object(node) => &node.parents,
@@ -2972,6 +2992,7 @@ impl Node {
 			Node::Group(node)
 			| Node::Organization(node)
 			| Node::Sandbox(node)
+			| Node::Secret(node)
 			| Node::Tag(node)
 			| Node::User(node) => &mut node.parents,
 			Node::Object(node) => &mut node.parents,
@@ -2984,6 +3005,7 @@ impl Node {
 			Node::Group(node)
 			| Node::Organization(node)
 			| Node::Sandbox(node)
+			| Node::Secret(node)
 			| Node::Tag(node)
 			| Node::User(node) => node.children.as_ref(),
 			Node::Object(node) => node.children.as_ref(),
@@ -2996,6 +3018,7 @@ impl Node {
 			Node::Group(_)
 			| Node::Organization(_)
 			| Node::Sandbox(_)
+			| Node::Secret(_)
 			| Node::Tag(_)
 			| Node::User(_) => false,
 			Node::Object(node) => node.marked,
@@ -3134,6 +3157,7 @@ impl<'a> petgraph::visit::IntoNeighbors for &'a Graph {
 			Node::Group(node)
 			| Node::Organization(node)
 			| Node::Sandbox(node)
+			| Node::Secret(node)
 			| Node::Tag(node)
 			| Node::User(node) => node.children.iter().flatten().copied().boxed(),
 			Node::Object(node) => node.children.iter().flatten().copied().boxed(),
@@ -3162,6 +3186,7 @@ impl<'a> petgraph::visit::IntoNeighborsDirected for &'a Graph {
 					Node::Group(node)
 					| Node::Organization(node)
 					| Node::Sandbox(node)
+					| Node::Secret(node)
 					| Node::Tag(node)
 					| Node::User(node) => node.parents.iter().map(Parent::index).boxed(),
 					Node::Object(node) => node.parents.iter().map(Parent::index).boxed(),

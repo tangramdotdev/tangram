@@ -108,6 +108,7 @@ pub struct Amounts {
 	pub organizations: u64,
 	pub processes: u64,
 	pub sandboxes: u64,
+	pub secrets: u64,
 	pub tags: u64,
 	pub users: u64,
 }
@@ -224,6 +225,7 @@ impl AddAssign<&tg::sync::ProgressMessageAmounts> for Amounts {
 		self.organizations += other.organizations;
 		self.processes += other.processes;
 		self.sandboxes += other.sandboxes;
+		self.secrets += other.secrets;
 		self.tags += other.tags;
 		self.users += other.users;
 	}
