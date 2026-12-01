@@ -9,6 +9,7 @@ pub struct Args {
 		id = "location.local",
 		long = "local",
 		num_args = 0,
+		value_name = "BOOL",
 	)]
 	local: Option<bool>,
 

@@ -42,7 +42,7 @@ enum Command {
 
 	Availability(tangram_cli_availability::Args),
 
-	#[command(alias = "b")]
+	#[command(visible_alias = "b")]
 	Build(tangram_cli_process::build::Args),
 
 	#[command(hide = true)]
@@ -57,10 +57,10 @@ enum Command {
 	#[command(hide = true)]
 	Checkpoint(tangram_cli_checkpoint::Args),
 
-	#[command(alias = "ci")]
+	#[command(visible_alias = "ci")]
 	Checkin(tangram_cli_checkin::Args),
 
-	#[command(alias = "co")]
+	#[command(visible_alias = "co")]
 	Checkout(tangram_cli_checkout::Args),
 
 	Checksum(tangram_cli_checksum::Args),
@@ -74,7 +74,7 @@ enum Command {
 
 	Decompress(tangram_cli_decompress::Args),
 
-	#[command(alias = "doc")]
+	#[command(visible_alias = "doc")]
 	Document(tangram_cli_document::Args),
 
 	Download(tangram_cli_download::Args),
@@ -91,7 +91,7 @@ enum Command {
 
 	Grants(tangram_cli_grants::Args),
 
-	#[command(alias = "groups")]
+	#[command(visible_alias = "groups")]
 	Group(tangram_cli_group::Args),
 
 	Health(tangram_cli_health::Args),
@@ -105,7 +105,7 @@ enum Command {
 
 	Interface(tangram_cli_interface::Args),
 
-	#[command(alias = "ls")]
+	#[command(visible_alias = "ls")]
 	List(tangram_cli_list::Args),
 
 	Login(tangram_cli_user::login::Args),
@@ -122,17 +122,17 @@ enum Command {
 
 	New(tangram_cli_new::Args),
 
-	#[command(alias = "obj")]
+	#[command(visible_alias = "obj")]
 	Object(tangram_cli_object::Args),
 
-	#[command(alias = "org")]
+	#[command(visible_alias = "org")]
 	Organization(tangram_cli_organization::Args),
 
 	Outdated(tangram_cli_outdated::Args),
 
 	Output(tangram_cli_process::output::Args),
 
-	#[command(alias = "pcs")]
+	#[command(visible_alias = "pcs")]
 	Process(tangram_cli_process::Args),
 
 	Ps(tangram_cli_process::list::Args),
@@ -143,10 +143,10 @@ enum Command {
 
 	Push(tangram_cli_push::Args),
 
-	#[command(alias = "add")]
+	#[command(visible_alias = "add")]
 	Put(tangram_cli_put::Args),
 
-	#[command(alias = "cat")]
+	#[command(visible_alias = "cat")]
 	Read(tangram_cli_read::Args),
 
 	Remote(tangram_cli_remote::Args),
@@ -156,7 +156,7 @@ enum Command {
 	#[cfg(any(feature = "quickjs", feature = "v8"))]
 	Repl(tangram_cli_repl::Args),
 
-	#[command(alias = "r")]
+	#[command(visible_alias = "r")]
 	Run(tangram_cli_process::run::Args),
 
 	#[command(external_subcommand)]
@@ -164,10 +164,10 @@ enum Command {
 
 	Runner(tangram_cli_runner::Args),
 
-	#[command(alias = "sbx")]
+	#[command(visible_alias = "sbx")]
 	Sandbox(tangram_cli_sandbox::Args),
 
-	#[command(alias = "secrets")]
+	#[command(visible_alias = "secrets")]
 	Secret(tangram_cli_secret::Args),
 
 	#[command(name = "self")]
@@ -179,7 +179,7 @@ enum Command {
 
 	Server(tangram_cli_server::Args),
 
-	#[command(alias = "kill")]
+	#[command(visible_alias = "kill")]
 	Signal(tangram_cli_process::signal::Args),
 
 	Spawn(tangram_cli_process::spawn::Args),

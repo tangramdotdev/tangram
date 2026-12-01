@@ -137,6 +137,11 @@ fn repeated_scalar_flags_override_earlier_values() {
 }
 
 #[test]
+fn command_passes_debug_assert() {
+	Args::command().debug_assert();
+}
+
+#[test]
 fn value_names_do_not_expose_internal_ids() {
 	fn check(command: &clap::Command, path: &str) {
 		for arg in command.get_arguments() {
@@ -167,7 +172,8 @@ fn value_names_do_not_expose_internal_ids() {
 		}
 	}
 
-	let command = Args::command();
+	let mut command = Args::command();
+	command.build();
 	check(&command, command.get_name());
 }
 

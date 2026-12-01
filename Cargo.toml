@@ -247,7 +247,7 @@ byte-unit = { version = "5", features = ["byte"] }
 byteorder = "1"
 bytes = { version = "1", features = ["serde"] }
 cc = "1"
-clap = { version = "4", features = ["derive", "env", "string", "unstable-v5"] }
+clap = { version = "4", features = ["derive", "env", "string"] }
 clap_complete = "4"
 clap_complete_nushell = "4"
 console-subscriber = "0.5"
