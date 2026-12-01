@@ -12,8 +12,10 @@ use {
 		},
 		path::Path,
 		process::ExitCode,
+		time::Duration,
 	},
 	tangram_client::prelude::*,
+	tokio::time::Instant,
 };
 
 #[cfg(target_os = "linux")]
@@ -32,6 +34,9 @@ pub type Overlay = crate::mount::Overlay;
 
 /// The maximum number of descriptors that a launch configuration sends.
 const MAX_DESCRIPTORS: usize = 8;
+
+/// Give a launcher that closes its configuration socket time to report its error and exit.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -146,6 +151,12 @@ pub struct Config {
 	task: std::thread::JoinHandle<std::io::Result<UnixStream>>,
 }
 
+pub struct Launcher {
+	pub process: tokio::process::Child,
+	pub(crate) stderr: Option<crate::stderr::Stderr>,
+	pub(crate) stdin: UnixStream,
+}
+
 #[cfg(target_os = "linux")]
 struct Prepared {
 	_filesystem: Option<OwnedFd>,
@@ -189,7 +200,7 @@ pub fn run_in_process(arg: Arg, init: &crate::init::Arg) -> tg::Result<ExitCode>
 	run_inner(arg, Some(init))
 }
 
-/// Configure a command to launch a sandbox with the configuration, which the command receives on its standard input, a socket over which the configuration's descriptors are sent, so that the command does not inherit them and can be spawned without forking. The descriptors must be open until this function returns. Spawn the command with `spawn_launcher`.
+/// Configure a command to launch a sandbox with the configuration, which the command receives on its standard input, a socket over which the configuration's descriptors are sent, so that the command does not inherit them and can be spawned without forking. The descriptors must be open until this function returns. Spawn the command and send the configuration with `spawn_launcher`.
 pub fn configure_command(command: &mut tokio::process::Command, arg: &Arg) -> tg::Result<Config> {
 	// Serialize the configuration.
 	let contents = serde_json::to_vec(arg).map_err(|error| {
@@ -236,12 +247,59 @@ pub fn configure_command(command: &mut tokio::process::Command, arg: &Arg) -> tg
 	Ok(config)
 }
 
-/// Spawn a command configured with `configure_command` and drop it, so that the command's copy of the configuration socket does not outlive the spawn.
-pub fn spawn_launcher(mut command: tokio::process::Command) -> tg::Result<tokio::process::Child> {
-	let child = command
+/// Spawn a configured launcher and send its configuration. On failure, collect its exit status and piped stderr within the remaining spawn deadline.
+pub async fn spawn_launcher(
+	mut command: tokio::process::Command,
+	config: Config,
+	deadline: Option<Instant>,
+) -> tg::Result<Launcher> {
+	// Spawn the launcher and drop the command, so that the command's copy of the configuration socket does not outlive the spawn.
+	let mut process = command
 		.spawn()
 		.map_err(|error| tg::error!(!error, "failed to spawn the sandbox launcher"))?;
-	Ok(child)
+	drop(command);
+
+	// Drain piped stderr while the launcher receives the configuration.
+	let stderr = process.stderr.take().map(crate::stderr::Stderr::new);
+	let error = match config.finish().await {
+		Ok(stdin) => {
+			return Ok(Launcher {
+				process,
+				stderr,
+				stdin,
+			});
+		},
+		Err(error) => error,
+	};
+
+	// Let the launcher finish reporting its failure before stopping it.
+	let exit_deadline = Instant::now() + EXIT_TIMEOUT;
+	let exit_deadline = deadline.map_or(exit_deadline, |deadline| deadline.min(exit_deadline));
+	let status = match tokio::time::timeout_at(exit_deadline, process.wait()).await {
+		Ok(Ok(status)) => status.to_string(),
+		Ok(Err(error)) => format!("failed to wait for the launcher: {error}"),
+		Err(_) => {
+			process.start_kill().ok();
+			"timed out waiting for the launcher to exit".to_owned()
+		},
+	};
+	let error = if let Some(stderr) = stderr {
+		let stderr = stderr.tail(deadline).await;
+		tg::error!(
+			!error,
+			%status,
+			%stderr,
+			"the sandbox launcher failed to receive its configuration"
+		)
+	} else {
+		tg::error!(
+			!error,
+			%status,
+			"the sandbox launcher failed to receive its configuration"
+		)
+	};
+
+	Err(error)
 }
 
 /// Receive a launch configuration and its descriptors on the standard input, which remains open for the sandbox server.
@@ -311,7 +369,7 @@ impl Arg {
 
 impl Config {
 	/// Wait for the configuration to be sent, and return the other end of the command's standard input.
-	pub async fn finish(self) -> tg::Result<UnixStream> {
+	async fn finish(self) -> tg::Result<UnixStream> {
 		let stream = tokio::task::spawn_blocking(move || self.task.join())
 			.await
 			.map_err(|error| tg::error!(!error, "the configuration task panicked"))?
