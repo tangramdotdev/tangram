@@ -23,7 +23,7 @@ impl Component {
 		token: &tg::token::Id,
 		mut arg: tg::user::token::get::Arg,
 	) -> tg::Result<Option<tg::user::token::get::Output>> {
-		let location = session.server.account_location(arg.location.as_ref())?;
+		let location = session.default_location(arg.location.as_ref()).await?;
 		match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),

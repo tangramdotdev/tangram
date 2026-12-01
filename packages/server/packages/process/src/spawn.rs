@@ -258,7 +258,7 @@ impl Component {
 			&& arg.cached != Some(true);
 
 		// Spawn the process at the first location, and then at each other location until one accepts it.
-		let mut location = session.server.location(arg.location.as_ref())?;
+		let mut location = session.local_location(arg.location.as_ref())?;
 		let mut tried = Vec::new();
 		let mut candidates = None;
 		let output = loop {

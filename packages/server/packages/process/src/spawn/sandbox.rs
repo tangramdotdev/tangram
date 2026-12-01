@@ -525,7 +525,7 @@ impl Component {
 			.ok_or_else(|| tg::error!("missing the sandbox arg"))?;
 		let process = Self::spawn_process_runner_arg(output, lease);
 		if let Some(allocation) = output.allocation.take() {
-			let location = session.server.location(arg.location.as_ref())?;
+			let location = session.local_location(arg.location.as_ref())?;
 			let spawn_sandbox_task_arg = tangram_server_runner_core::sandbox::SpawnSandboxTaskArg {
 				allocation,
 				arg,

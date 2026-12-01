@@ -9,7 +9,7 @@ let alice_local = server spawn --name alice-local --config {
 	remotes: { default: { url: $remote.url, token: $alice.token } },
 }
 
-tg --url $alice_local.url group create private
+tg --url $alice_local.url group create --local private
 let file = tg --url $alice_local.url put --no-tokens 'tg.file("secret")' | referent node
 tg --url $alice_local.url tag put private/1.0.0 $file
 tg --url $alice_local.url push --group-children private

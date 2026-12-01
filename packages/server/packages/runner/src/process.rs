@@ -1172,7 +1172,7 @@ impl Component {
 		.await;
 
 		// Tell the server when this runner controls a local process, whose outcome it stores directly.
-		let location = session.server.location(arg.location.as_ref())?;
+		let location = session.local_location(arg.location.as_ref())?;
 		let local_process_control = Self::is_local_process_location(session, &location);
 		let context = tangram_server_core::context::Context {
 			local_process_control,

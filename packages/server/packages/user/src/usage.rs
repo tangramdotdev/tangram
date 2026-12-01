@@ -18,8 +18,8 @@ impl Component {
 		arg: tg::usage::Arg,
 	) -> tg::Result<Option<tg::usage::Output>> {
 		let location = session
-			.server
-			.usage_location(arg.location.as_ref())
+			.default_location(arg.location.as_ref())
+			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
 		let local = match location {
 			tg::Location::Local(local) => local,

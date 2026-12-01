@@ -18,5 +18,5 @@ let output = tg --url $local.url tag put -p private/child/tag $node | complete
 success $output
 assert not ($output.stderr | str contains $remote_parent.id) "the remote ID must not be disclosed"
 
-let local_parent = tg --url $local.url group get private | from json
+let local_parent = tg --url $local.url group get --local private | from json
 assert not equal $local_parent.id $remote_parent.id

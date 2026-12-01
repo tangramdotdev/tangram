@@ -63,7 +63,7 @@ impl Component {
 			},
 			_ => return Err(tg::error!("unauthorized")),
 		}
-		let location = session.server.location(arg.location.as_ref())?;
+		let location = session.local_location(arg.location.as_ref())?;
 		let output = match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),

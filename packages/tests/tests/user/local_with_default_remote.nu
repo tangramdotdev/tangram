@@ -1,8 +1,11 @@
 use ../../util/test.nu *
 
-# A server without local accounts manages groups, organizations, members, and secrets locally when the local location is selected.
+# A server with a default remote manages groups, organizations, members, and secrets locally when the local location is selected.
 
-let local = server spawn --config { accounts: false }
+let remote = server spawn --name remote
+let local = server spawn --name local --config {
+	remotes: { default: { url: $remote.url } },
+}
 
 # Create a group and an organization locally.
 let team = tg group create --local team | from json

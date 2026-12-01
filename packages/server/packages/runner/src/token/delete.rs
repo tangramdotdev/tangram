@@ -19,7 +19,7 @@ impl Component {
 		token: &tg::token::Id,
 		mut arg: tg::runner::token::delete::Arg,
 	) -> tg::Result<Option<()>> {
-		let location = session.server.runner_location(arg.location.as_ref())?;
+		let location = session.default_location(arg.location.as_ref()).await?;
 		match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
@@ -29,9 +29,6 @@ impl Component {
 				client.try_delete_runner_token(runner, token, arg).await
 			},
 			tg::Location::Local(_) => {
-				if !session.server.config.runners {
-					return Err(tg::error!("local runner management is disabled"));
-				}
 				arg.location = Some(tg::Location::Local(tg::location::Local::default()).into());
 				self.try_delete_runner_token_local(session, runner, token, arg)
 					.await

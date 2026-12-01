@@ -29,7 +29,7 @@ impl Component {
 		let walk = arg.location.is_none();
 
 		// Create the sandbox at the first location, and then at each other location until one accepts it.
-		let mut location = session.server.location(arg.location.as_ref())?;
+		let mut location = session.local_location(arg.location.as_ref())?;
 		let mut tried = Vec::new();
 		let mut candidates = None;
 		let output = loop {

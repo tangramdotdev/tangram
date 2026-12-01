@@ -35,7 +35,6 @@ let config = {
 	},
 	remotes: {},
 	roles: [api indexer scheduler],
-	runners: true,
 	vfs: false,
 }
 $config | to json | save -f .tangram/cloud/server.json

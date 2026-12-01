@@ -16,11 +16,11 @@ let pull = job spawn {
 }
 
 tg --url $remote_destination.url checkpoint wait sync.get.database.authorized $watch 0 | ignore
-let existing = tg --url $remote_destination.url group create race | from json
+let existing = tg --url $remote_destination.url group create --local race | from json
 tg --url $remote_destination.url checkpoint continue sync.get.database.authorized $watch 0
 tg --url $remote_destination.url checkpoint unwatch sync.get.database.authorized $watch
 
 let output = job recv --tag $pull --timeout 10sec
 assert equal $output.exit_code 0 "the sync should retry with the changed ID snapshot"
-assert equal (tg --url $remote_destination.url group get race | from json | get id) $incoming.id
+assert equal (tg --url $remote_destination.url group get --local race | from json | get id) $incoming.id
 failure (tg --url $remote_destination.url group get --location='local' $existing.id | complete) "the replaced group should be deleted"

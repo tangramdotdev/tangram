@@ -49,12 +49,6 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 	let mut target = server::Config::default();
 
 	// Apply the configured server settings.
-	if let Some(accounts) = source.accounts {
-		target.accounts = accounts;
-	}
-	if let Some(runners) = source.runners {
-		target.runners = runners;
-	}
 	if let Some(source) = source.advanced {
 		target.advanced = resolve_advanced(source)?;
 	}
@@ -3266,9 +3260,7 @@ mod tests {
 	#[test]
 	fn parses_bool_or_configs() {
 		let source: Config = serde_json::from_value(serde_json::json!({
-			"accounts": true,
 			"checkouts": false,
-			"runners": true,
 			"indexer": {
 				"log_cache": false,
 				"usage": { "aggregation": true },
@@ -3279,10 +3271,6 @@ mod tests {
 		assert_eq!(source.checkouts, Some(false));
 		assert!(matches!(source.usage, Some(BoolOr::Bool(true))));
 		let target = resolve_server_config(&source).unwrap();
-		assert!(target.accounts);
-		assert!(target.runners);
-		assert!(!server::Config::default().accounts);
-		assert!(!server::Config::default().runners);
 		assert!(!target.checkouts);
 		assert!(server::Config::default().checkouts);
 		let indexer = source.indexer.unwrap();

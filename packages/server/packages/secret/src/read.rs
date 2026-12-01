@@ -12,7 +12,7 @@ impl Component {
 		&self,
 		session: &Session,
 		secret: &tg::secret::Selector,
-		mut arg: tg::secret::read::Arg,
+		arg: tg::secret::read::Arg,
 	) -> tg::Result<Option<tg::secret::read::Output>> {
 		// Require network access for a read without a checksum, as for a tag, because the value is not pinned.
 		if arg.checksum.is_none() {
@@ -32,10 +32,6 @@ impl Component {
 		let session = Self::reader_session(session).await?;
 
 		// Resolve the secret and read it where it is.
-		if arg.location.is_none() {
-			let location = session.server.account_location(None)?;
-			arg.location = Some(location.into());
-		}
 		let Some((id, location, tokens)) =
 			Self::try_resolve_secret(&session, secret, arg.location.as_ref(), &arg.tokens).await?
 		else {

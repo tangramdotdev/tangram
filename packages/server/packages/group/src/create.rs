@@ -16,8 +16,8 @@ impl Component {
 		arg: tg::group::create::Arg,
 	) -> tg::Result<tg::group::create::Output> {
 		let location = session
-			.server
-			.account_location(arg.location.as_ref())
+			.default_location(arg.location.as_ref())
+			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
 		match location {
 			tg::Location::Local(tg::location::Local {

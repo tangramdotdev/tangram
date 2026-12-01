@@ -20,7 +20,7 @@ let local_source = server spawn --name local-source --config {
 	remotes: { default: { token: $bob.token, url: $remote_destination.url } }
 }
 tg --url $local_source.url pull parent
-let group = tg --url $local_source.url group create parent/child | from json
+let group = tg --url $local_source.url group create --local parent/child | from json
 assert not equal $group.id $tag.id
 
 let output = tg --url $local_source.url push --ancestors=missing parent/child | complete

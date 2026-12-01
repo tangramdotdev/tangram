@@ -28,7 +28,6 @@ macro_rules! merge_field {
 
 merge! {
 	super::Config {
-		accounts,
 		advanced: section,
 		archive,
 		authentication: section,
@@ -66,7 +65,6 @@ merge! {
 		repl: section,
 		roles,
 		runner: section,
-		runners,
 		sandbox: section,
 		scheduler: section,
 		secrets: section,

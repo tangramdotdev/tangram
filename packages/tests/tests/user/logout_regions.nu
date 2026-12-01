@@ -1,12 +1,12 @@
 use ../../util/test.nu *
 
-# Logout preserves the explicit region when the receiving region has account management disabled.
+# Logout preserves the explicit region when it is sent to another region.
 let common = {
 	authentication: { users: { providers: { insecure: true } } },
 	database: { index_queue: { wakeup_interval: 0.01 } },
 }
 let instance = instance --cloud --primary-region b --regions [{ name: a }, { name: b }] --config $common
-let region_a = server spawn --instance $instance --region a --name region-a --url (instance region url $instance a) --config { accounts: false }
+let region_a = server spawn --instance $instance --region a --name region-a --url (instance region url $instance a)
 let region_b = server spawn --instance $instance --region b --name region-b --url (instance region url $instance b)
 let alice = tg --url $region_b.url login --verbose --name alice | from json
 

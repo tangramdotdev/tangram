@@ -9,7 +9,7 @@ let local = server spawn --name local --config {
 	authentication: { users: { providers: { insecure: true } } },
 	remotes: { default: { url: $remote.url } },
 }
-tg --url $local.url login --verbose --name alice | from json
+tg --url $local.url login --local --verbose --name alice | from json
 
 let id = tg --url $local.url put --no-tokens 'tg.file("hello")' | referent node
 tg --url $local.url tag put alice/example $id

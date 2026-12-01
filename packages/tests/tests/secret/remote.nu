@@ -1,10 +1,9 @@
 use ../../util/test.nu *
 
-# A server without local accounts creates, reads, writes, and deletes secrets on its remote, and a build on the server reads a secret from the remote.
+# A server with a default remote creates, reads, writes, and deletes secrets on its remote, and a build on the server reads a secret from the remote when there is no local secret with its name.
 
 let remote = server spawn --name remote
 let local = server spawn --busybox --name local --config {
-	accounts: false,
 	remotes: { default: { url: $remote.url } },
 }
 
