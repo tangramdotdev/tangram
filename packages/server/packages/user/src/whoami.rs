@@ -21,31 +21,13 @@ impl Component {
 			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
 				self.whoami_region(session, arg, region).await
 			},
-			tg::Location::Local(_) => {
-				let principal = session.context.principal.clone();
-				Ok(principal)
-			},
-			tg::Location::Remote(remote) => {
-				let client = session
-					.server
-					.components
-					.remote
-					.get_remote_session(session, &remote.name)
-					.await?;
-				let arg = tg::whoami::Arg {
-					location: Some(
-						tg::Location::Local(tg::location::Local {
-							region: remote.region.clone(),
-						})
-						.into(),
-					),
-				};
-				let principal = client.whoami(arg).await.map_err(
-					|error| tg::error!(!error, remote = %remote.name, "failed to get the principal"),
-				)?;
-				Ok(principal)
-			},
+			tg::Location::Local(_) => Ok(Self::whoami_local(session)),
+			tg::Location::Remote(remote) => self.whoami_remote(session, arg, remote).await,
 		}
+	}
+
+	fn whoami_local(session: &Session) -> tg::Principal {
+		session.context.principal.clone()
 	}
 
 	async fn whoami_region(
@@ -57,15 +39,46 @@ impl Component {
 		let client = session.get_region_session(&region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
 		)?;
-		let location = tg::Location::Local(tg::location::Local {
-			region: Some(region.clone()),
-		});
-		arg.location = Some(location.into());
-		let principal = client
+		arg.location = Some(
+			tg::Location::Local(tg::location::Local {
+				region: Some(region.clone()),
+			})
+			.into(),
+		);
+		let output = client
 			.whoami(arg)
 			.await
 			.map_err(|error| tg::error!(!error, region = %region, "failed to get the principal"))?;
-		Ok(principal)
+
+		Ok(output)
+	}
+
+	async fn whoami_remote(
+		&self,
+		session: &Session,
+		mut arg: tg::whoami::Arg,
+		remote: tg::location::Remote,
+	) -> tg::Result<tg::Principal> {
+		let client = session
+			.server
+			.components
+			.remote
+			.get_remote_session(session, &remote.name)
+			.await
+			.map_err(
+				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
+			)?;
+		arg.location = Some(
+			tg::Location::Local(tg::location::Local {
+				region: remote.region.clone(),
+			})
+			.into(),
+		);
+		let output = client.whoami(arg).await.map_err(
+			|error| tg::error!(!error, remote = %remote.name, "failed to get the principal"),
+		)?;
+
+		Ok(output)
 	}
 
 	pub(crate) async fn whoami_request(

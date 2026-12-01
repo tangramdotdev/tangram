@@ -25,6 +25,10 @@ impl Component {
 		if matches!(session.context.principal, tg::Principal::Anonymous) {
 			return Err(tg::error!("unauthenticated"));
 		}
+		if arg.principal.is_none() && matches!(session.context.principal, tg::Principal::Runner(_))
+		{
+			return Err(tg::error!("unauthorized"));
+		}
 		if arg.trusted && !matches!(session.context.principal, tg::Principal::Root) {
 			return Err(tg::error!("unauthorized"));
 		}

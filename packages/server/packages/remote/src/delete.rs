@@ -27,6 +27,10 @@ impl Component {
 		if matches!(session.context.principal, tg::Principal::Anonymous) {
 			return Err(tg::error!("unauthenticated"));
 		}
+		if arg.principal.is_none() && matches!(session.context.principal, tg::Principal::Runner(_))
+		{
+			return Err(tg::error!("unauthorized"));
+		}
 		let Some(principal) = self
 			.try_resolve_remote_selector_principal(session, remote, arg.principal)
 			.await?

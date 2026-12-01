@@ -20,7 +20,7 @@ impl Component {
 		Ok(())
 	}
 
-	/// Resolve the principal whose remotes a request uses from the arg, or else from the session, where the anonymous principal owns no remotes.
+	/// Resolve the principal whose remotes a request uses from the arg, or else from the session, where the anonymous principal and runners own no remotes.
 	pub(crate) async fn try_resolve_remote_arg_principal(
 		&self,
 		session: &Session,
@@ -43,12 +43,11 @@ impl Component {
 			principal => principal.clone(),
 		};
 		let principal = match principal {
-			tg::Principal::Anonymous => None,
+			tg::Principal::Anonymous | tg::Principal::Runner(_) => None,
 			tg::Principal::Group(id) => Some(tg::Principal::Group(id)),
 			tg::Principal::Organization(id) => Some(tg::Principal::Organization(id)),
 			tg::Principal::Process(_) => return Err(tg::error!("unauthorized")),
 			tg::Principal::Root => Some(tg::Principal::Root),
-			tg::Principal::Runner(_) => return Err(tg::error!("unauthorized")),
 			tg::Principal::Sandbox(_) => return Err(tg::error!("unauthorized")),
 			tg::Principal::User(id) => Some(tg::Principal::User(id)),
 		};
