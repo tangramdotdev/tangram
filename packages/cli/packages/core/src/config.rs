@@ -20,7 +20,7 @@ const SYSTEM_CONFIG_PATH: &str = "/etc/tangram/config.json";
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-	/// Enable local account management.
+	/// Select the local location by default for account management, instead of the default remote.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub accounts: Option<bool>,
 

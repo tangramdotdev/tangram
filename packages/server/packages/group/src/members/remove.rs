@@ -23,9 +23,6 @@ impl Component {
 			.server
 			.account_location(arg.location.as_ref())
 			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
-		if location.is_local() && !session.server.config.accounts {
-			return Err(tg::error!("local account management is disabled"));
-		}
 		match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),

@@ -25,9 +25,6 @@ impl Component {
 				client.create_user_token(arg).await
 			},
 			tg::Location::Local(_) => {
-				if !session.server.config.accounts {
-					return Err(tg::error!("local account management is disabled"));
-				}
 				arg.location = Some(tg::Location::Local(tg::location::Local::default()).into());
 				self.create_user_token_local(session, arg).await
 			},
