@@ -31,6 +31,10 @@ def main [
 		error make { msg: $"the app was not built at ($built_app)" }
 	}
 
+	if ($installed_app | path exists) {
+		^swift ($env.FILE_PWD | path join "quit.swift") $installed_app
+	}
+
 	# Unregister the extension from the build directory before the copy, so that
 	# the only registration that survives is the installed one.
 	^pluginkit -r ($built_app | path join "Contents/Extensions/TangramFSKit.appex") | complete | ignore

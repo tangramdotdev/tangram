@@ -14,9 +14,6 @@ def main [
 
 	^nu ($env.FILE_PWD | path join "install.nu") ...$install_args
 
-	try {
-		osascript -e $"tell application \"($app_name)\" to quit"
-	}
 	^open -n $installed_app
 	# Stream the extension's log so its os_log output is visible (Ctrl-C to stop).
 	^log stream --predicate 'subsystem == "tangram.fskit"' --level info
