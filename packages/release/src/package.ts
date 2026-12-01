@@ -49,7 +49,7 @@ export const tarball = async (
 				await fs.rename(copy, path.join(signed, "tangram"));
 				release = await tg.checkin(signed);
 			}
-			const arg = { release, sourceDateEpoch: await source.sourceDateEpoch() };
+			const arg = { release };
 			await buildFile("tarball", arg, destination, options);
 		},
 	);
@@ -194,7 +194,6 @@ const buildPackage = async (
 	const release = await stage.validated(target);
 	const arg = {
 		release,
-		sourceDateEpoch: await source.sourceDateEpoch(),
 		target,
 		version,
 	};
