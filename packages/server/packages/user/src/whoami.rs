@@ -1,18 +1,16 @@
 use {
 	crate::Component,
 	tangram_client::prelude::*,
-	tangram_http::{
-		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
-	},
+	tangram_http::{body::Boxed as BoxBody, request::Ext as _, response::Ext as _},
 	tangram_server_core::Session,
 };
 
 impl Component {
-	pub(crate) async fn get_current_user(
+	pub(crate) async fn whoami(
 		&self,
 		session: &Session,
-		arg: tg::user::current::Arg,
-	) -> tg::Result<Option<tg::user::get::Output>> {
+		arg: tg::whoami::Arg,
+	) -> tg::Result<tg::Principal> {
 		let location = session
 			.default_location(arg.location.as_ref())
 			.await
@@ -21,18 +19,11 @@ impl Component {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
 			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
-				self.get_current_user_region(session, arg, region).await
+				self.whoami_region(session, arg, region).await
 			},
 			tg::Location::Local(_) => {
-				let tg::Principal::User(user) = &session.context.principal else {
-					return Ok(None);
-				};
-				let selector = tg::user::Selector::Id(user.clone());
-				let entry = tg::user::get::Arg {
-					location: Some(tg::Location::Local(tg::location::Local::default()).into()),
-					..Default::default()
-				};
-				self.try_get_user(session, &selector, entry).await
+				let principal = session.context.principal.clone();
+				Ok(principal)
 			},
 			tg::Location::Remote(remote) => {
 				let client = session
@@ -41,7 +32,7 @@ impl Component {
 					.remote
 					.get_remote_session(session, &remote.name)
 					.await?;
-				let arg = tg::user::current::Arg {
+				let arg = tg::whoami::Arg {
 					location: Some(
 						tg::Location::Local(tg::location::Local {
 							region: remote.region.clone(),
@@ -49,21 +40,20 @@ impl Component {
 						.into(),
 					),
 				};
-				let mut output = client.get_current_user(arg).await?;
-				if let Some(output) = &mut output {
-					output.location = Some(tg::Location::Remote(remote));
-				}
-				Ok(output)
+				let principal = client.whoami(arg).await.map_err(
+					|error| tg::error!(!error, remote = %remote.name, "failed to get the principal"),
+				)?;
+				Ok(principal)
 			},
 		}
 	}
 
-	async fn get_current_user_region(
+	async fn whoami_region(
 		&self,
 		session: &Session,
-		mut arg: tg::user::current::Arg,
+		mut arg: tg::whoami::Arg,
 		region: String,
-	) -> tg::Result<Option<tg::user::get::Output>> {
+	) -> tg::Result<tg::Principal> {
 		let client = session.get_region_session(&region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
 		)?;
@@ -71,13 +61,14 @@ impl Component {
 			region: Some(region.clone()),
 		});
 		arg.location = Some(location.into());
-		let output = client.get_current_user(arg).await.map_err(
-			|error| tg::error!(!error, region = %region, "failed to get the current user"),
-		)?;
-		Ok(output)
+		let principal = client
+			.whoami(arg)
+			.await
+			.map_err(|error| tg::error!(!error, region = %region, "failed to get the principal"))?;
+		Ok(principal)
 	}
 
-	pub(crate) async fn get_current_user_request(
+	pub(crate) async fn whoami_request(
 		&self,
 		session: &Session,
 		request: http::Request<BoxBody>,
@@ -91,14 +82,7 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
 		let arg = arg.unwrap_or_default();
-		let Some(output) = self.get_current_user(session, arg).await? else {
-			let response = http::Response::builder()
-				.status(http::StatusCode::UNAUTHORIZED)
-				.empty()
-				.unwrap()
-				.boxed_body();
-			return Ok(response);
-		};
+		let output = self.whoami(session, arg).await?;
 		let (content_type, body) = match accept
 			.as_ref()
 			.map(|accept| (accept.type_(), accept.subtype()))

@@ -33,11 +33,8 @@ impl tg::instance::User for Instance {
 		self.0.list_user_tokens(arg)
 	}
 
-	fn get_current_user(
-		&self,
-		arg: tg::user::current::Arg,
-	) -> impl Future<Output = tg::Result<Option<tg::user::get::Output>>> {
-		unsafe { std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.get_current_user(arg)) }
+	fn whoami(&self, arg: tg::whoami::Arg) -> impl Future<Output = tg::Result<tg::Principal>> {
+		unsafe { std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.whoami(arg)) }
 	}
 
 	fn create_login(

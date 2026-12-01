@@ -16,8 +16,7 @@ assert not ("token" in ($got | columns)) "getting a token should not return its 
 let bob = tg login --verbose --name bob | from json
 failure (tg --token $bob.token user token get $created.id | complete) "another user must not get the token"
 
-let me = tg --token $created.token user whoami | from json
-assert equal $me.id $alice.user.id
+assert equal (tg --token $created.token user whoami) $alice.user.id
 
 let tokens = tg --token $alice.token user token list | from json
 assert ($created.id in $tokens.node) "the created token should be listed"
@@ -27,4 +26,4 @@ assert not ("token" in ($tokens.data | columns)) "token secrets should not be li
 tg --token $alice.token user token delete $created.id
 let tokens = tg --token $alice.token user token list | from json
 assert not ($created.id in $tokens.node) "the deleted token should not be listed"
-failure (tg --token $created.token user whoami | complete) "the deleted token should be revoked"
+assert equal (tg --token $created.token user whoami) 'anonymous' "the deleted token should be revoked"

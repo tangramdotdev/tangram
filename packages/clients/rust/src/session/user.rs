@@ -31,11 +31,8 @@ impl tg::instance::User for tg::Session {
 		self.list_user_tokens(arg)
 	}
 
-	fn get_current_user(
-		&self,
-		arg: tg::user::current::Arg,
-	) -> impl Future<Output = tg::Result<Option<tg::user::get::Output>>> {
-		self.get_current_user(arg)
+	fn whoami(&self, arg: tg::whoami::Arg) -> impl Future<Output = tg::Result<tg::Principal>> {
+		self.whoami(arg)
 	}
 
 	fn create_login(

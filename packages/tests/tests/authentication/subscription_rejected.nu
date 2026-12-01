@@ -27,9 +27,9 @@ wait_for_log $a 'disabling authentication caching'
 wait_for_log $b 'disabling authentication caching'
 let runner = tg --url $a.url --token $root runner create | from json
 let token = tg --url $a.url --token $root runner token create $runner.data.id | from json
-success (tg --url $b.url --token $token.token remote list | complete)
+assert equal (tg --url $b.url --token $token.token whoami) $runner.data.id
 tg --url $a.url --token $root runner token delete $runner.data.id $token.id
-failure (tg --url $b.url --token $token.token remote list | complete) 'the server cached authentication despite its rejected subscription'
+assert equal (tg --url $b.url --token $token.token whoami) 'anonymous' 'the server cached authentication despite its rejected subscription'
 # Correcting permissions restores subscription delivery and caching.
 reload_nats $nats { authorization: { users: [{ user: test, password: test, permissions: { publish: '>', subscribe: '>' } }] } }
 # Advance each server's clock past the resubscribe delay that follows its rejected subscription, and wait for it to resubscribe.
@@ -37,10 +37,10 @@ let readies = [$a $b] | each { |server| checkpoint watch authentication.cache.re
 advance_times [$a $b] 1sec
 $readies | each { |ready| checkpoint pass $ready; checkpoint unwatch $ready } | ignore
 let token = tg --url $a.url --token $root runner token create $runner.data.id | from json
-success (tg --url $b.url --token $token.token remote list | complete)
+assert equal (tg --url $b.url --token $token.token whoami) $runner.data.id
 let invalidated = checkpoint watch authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
 tg --url $a.url --token $root runner token delete $runner.data.id $token.id
 checkpoint pass $invalidated | ignore
 checkpoint unwatch $invalidated
-failure (tg --url $b.url --token $token.token remote list | complete) 'the restored subscription did not invalidate the token'
+assert equal (tg --url $b.url --token $token.token whoami) 'anonymous' 'the restored subscription did not invalidate the token'
 stop_nats $nats

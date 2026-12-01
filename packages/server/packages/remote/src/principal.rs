@@ -20,11 +20,12 @@ impl Component {
 		Ok(())
 	}
 
-	pub(crate) async fn resolve_remote_arg_principal(
+	/// Resolve the principal whose remotes a request uses from the arg, or else from the session, where the anonymous principal owns no remotes.
+	pub(crate) async fn try_resolve_remote_arg_principal(
 		&self,
 		session: &Session,
 		principal: Option<tg::principal::Selector>,
-	) -> tg::Result<tg::Principal> {
+	) -> tg::Result<Option<tg::Principal>> {
 		if let Some(principal) = principal {
 			let Some(principal) =
 				Self::resolve_remote_principal_selector(session, &principal).await?
@@ -32,7 +33,7 @@ impl Component {
 				return Err(tg::error!("failed to resolve the remote principal"));
 			};
 			Self::authorize_remote_principal(session, &principal).await?;
-			return Ok(principal);
+			return Ok(Some(principal));
 		}
 		let principal = match &session.context.principal {
 			tg::Principal::Process(_) | tg::Principal::Sandbox(_) => {
@@ -42,15 +43,16 @@ impl Component {
 			principal => principal.clone(),
 		};
 		let principal = match principal {
-			tg::Principal::Anonymous => return Err(tg::error!("unauthorized")),
-			tg::Principal::Group(id) => tg::Principal::Group(id),
-			tg::Principal::Organization(id) => tg::Principal::Organization(id),
+			tg::Principal::Anonymous => None,
+			tg::Principal::Group(id) => Some(tg::Principal::Group(id)),
+			tg::Principal::Organization(id) => Some(tg::Principal::Organization(id)),
 			tg::Principal::Process(_) => return Err(tg::error!("unauthorized")),
-			tg::Principal::Root => tg::Principal::Root,
+			tg::Principal::Root => Some(tg::Principal::Root),
 			tg::Principal::Runner(_) => return Err(tg::error!("unauthorized")),
 			tg::Principal::Sandbox(_) => return Err(tg::error!("unauthorized")),
-			tg::Principal::User(id) => tg::Principal::User(id),
+			tg::Principal::User(id) => Some(tg::Principal::User(id)),
 		};
+
 		Ok(principal)
 	}
 
@@ -63,17 +65,17 @@ impl Component {
 		// Resolve the principal from the arg or the session unless the remote is selected by ID alone.
 		let (tg::remote::Selector::Id(id), None) = (remote, &principal) else {
 			let principal = self
-				.resolve_remote_arg_principal(session, principal)
+				.try_resolve_remote_arg_principal(session, principal)
 				.await?;
-			return Ok(Some(principal));
+			return Ok(principal);
 		};
 
 		// Get the principal of the remote, and treat a remote the session may not manage as absent.
 		let Some(principal) = Self::try_get_remote_principal(session, id).await? else {
 			return Ok(None);
 		};
-		let default = self.resolve_remote_arg_principal(session, None).await?;
-		if principal != default {
+		let default = self.try_resolve_remote_arg_principal(session, None).await?;
+		if default.as_ref() != Some(&principal) {
 			let authorized = Self::is_remote_principal_authorized(session, &principal).await?;
 			if !authorized {
 				return Ok(None);

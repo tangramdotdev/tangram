@@ -10,5 +10,4 @@ assert ($alice.user.name == "alice") "the user name should match the login speci
 assert ($alice.user.emails | is-empty) "a user created without an email should have no emails"
 
 # The token is written to the config, so whoami resolves to the same user.
-let current = tg user whoami | from json
-assert ($current.id == $alice.user.id) "whoami should return the logged-in user"
+assert equal (tg user whoami) $alice.user.id "whoami should print the logged-in user"

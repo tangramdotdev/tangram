@@ -47,13 +47,10 @@ where
 		}
 	}
 
-	fn get_current_user(
-		&self,
-		arg: tg::user::current::Arg,
-	) -> impl Future<Output = tg::Result<Option<tg::user::get::Output>>> {
+	fn whoami(&self, arg: tg::whoami::Arg) -> impl Future<Output = tg::Result<tg::Principal>> {
 		match self {
-			tg::Either::Left(s) => s.get_current_user(arg).left_future(),
-			tg::Either::Right(s) => s.get_current_user(arg).right_future(),
+			tg::Either::Left(s) => s.whoami(arg).left_future(),
+			tg::Either::Right(s) => s.whoami(arg).right_future(),
 		}
 	}
 

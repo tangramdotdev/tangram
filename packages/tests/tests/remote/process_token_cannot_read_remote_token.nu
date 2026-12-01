@@ -43,9 +43,8 @@ success (tg --url $local.url --token $process_token get --remote=default --bytes
 let output = tg --url $local.url --token $process_token logout --remote | complete
 failure $output
 assert ($output.stderr | str contains "unauthorized")
-success (tg --url $remote.url --token $login.token whoami | complete) "the owner's remote session must remain valid"
-let remote_user = tg --url $local.url --token $local_alice.token whoami --remote=default | from json
-assert equal $remote_user.id $remote_alice.user.id "the server should still use the owner's stored credential"
+assert equal (tg --url $remote.url --token $login.token whoami) $remote_alice.user.id "the owner's remote session must remain valid"
+assert equal (tg --url $local.url --token $local_alice.token whoami --remote=default) $remote_alice.user.id "the server should still use the owner's stored credential"
 
 tg --url $local.url --token $local_alice.token cancel $process.process $process.lease
 tg --url $local.url --token $local_alice.token wait $process.process

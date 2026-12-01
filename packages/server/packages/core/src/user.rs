@@ -31,11 +31,11 @@ pub trait Component: crate::component::Lifecycle {
 		arg: tg::user::token::list::Arg,
 	) -> BoxFuture<'a, tg::Result<tg::user::token::list::Output>>;
 
-	fn get_current_user<'a>(
+	fn whoami<'a>(
 		&'a self,
 		session: &'a Session,
-		arg: tg::user::current::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::user::get::Output>>>;
+		arg: tg::whoami::Arg,
+	) -> BoxFuture<'a, tg::Result<tg::Principal>>;
 
 	fn create_login<'a>(
 		&'a self,

@@ -7,13 +7,13 @@ use {
 };
 
 pub mod billing;
-pub mod current;
 pub mod get;
 pub mod login;
 pub mod logout;
 pub mod oauth;
 pub mod token;
 pub mod usage;
+pub mod whoami;
 
 /// The component.
 #[derive(Clone, Default)]
@@ -56,7 +56,6 @@ impl Component {
 				self.try_get_user_usage_request(session, request, Some(user))
 					.await
 			},
-			(http::Method::GET, ["user"]) => self.get_current_user_request(session, request).await,
 			(http::Method::POST, ["user", "billing", "manage"]) => {
 				self.manage_user_billing_request(session, request).await
 			},
@@ -74,6 +73,7 @@ impl Component {
 				self.try_get_user_token_request(session, request, token)
 					.await
 			},
+			(http::Method::GET, ["whoami"]) => self.whoami_request(session, request).await,
 			(_, _) => Ok(tangram_server_core::http::not_found()),
 		}
 	}
@@ -116,12 +116,12 @@ impl tangram_server_core::user::Component for Component {
 		self.list_user_tokens(session, arg).boxed()
 	}
 
-	fn get_current_user<'a>(
+	fn whoami<'a>(
 		&'a self,
 		session: &'a Session,
-		arg: tg::user::current::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::user::get::Output>>> {
-		self.get_current_user(session, arg).boxed()
+		arg: tg::whoami::Arg,
+	) -> BoxFuture<'a, tg::Result<tg::Principal>> {
+		self.whoami(session, arg).boxed()
 	}
 
 	fn create_login<'a>(

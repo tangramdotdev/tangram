@@ -134,10 +134,7 @@ impl Session {
 		&self,
 		arg: Option<&tg::location::Arg>,
 	) -> tg::Result<tg::Location> {
-		let default = if arg.is_none()
-			&& self.has_remotes()
-			&& self.try_get_default_remote().await?.is_some()
-		{
+		let default = if arg.is_none() && self.try_get_default_remote().await?.is_some() {
 			tg::Location::Remote(tg::location::Remote {
 				name: "default".into(),
 				region: None,
@@ -197,15 +194,6 @@ impl Session {
 		});
 
 		let Some(arg) = arg else {
-			if !self.has_remotes() {
-				return Ok(Output {
-					local: Some(Local {
-						current: true,
-						regions,
-					}),
-					remotes: Vec::new(),
-				});
-			}
 			let arg = tg::remote::list::Arg {
 				expand: true,
 				..Default::default()
@@ -288,12 +276,6 @@ impl Session {
 		let output = Output { local, remotes };
 
 		Ok(output)
-	}
-
-	/// Determine whether the session may use remotes, which an anonymous session on a server with authentication may not.
-	fn has_remotes(&self) -> bool {
-		!(matches!(self.context.principal, tg::Principal::Anonymous)
-			&& self.server.config.authentication.users.is_some())
 	}
 }
 

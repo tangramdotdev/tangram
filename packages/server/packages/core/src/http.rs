@@ -692,7 +692,7 @@ impl Server {
 			(
 				_,
 				[
-					"logins" | "login" | "user" | "logout" | "oauth" | "users",
+					"logins" | "login" | "user" | "logout" | "oauth" | "users" | "whoami",
 					..,
 				],
 			) => session.server.components.user.request(&session, request),
