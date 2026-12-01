@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# An anonymous client owns no remotes, so it lists none, and a request that names a remote fails to find it.
+# An anonymous client owns no remotes, so it lists none, a request that names a remote fails to find it, and it may not add or delete a remote.
 
 let remote = server spawn --name remote
 let root = random chars
@@ -28,3 +28,15 @@ let id = tg --token $root put 'tg.file("hello")' | referent node
 let output = do $anonymous { tg get --remote=default $id }
 failure $output 'an anonymous request that names a remote should fail'
 assert ($output.stderr | str contains 'failed to find the remote') $'the request should fail to find the remote: ($output.stderr)'
+
+# An anonymous client may not add a remote, or delete one by name or by ID.
+let output = do $anonymous { tg remote put other $remote.url }
+failure $output 'an anonymous client should not add a remote'
+assert ($output.stderr | str contains 'unauthorized') $'the request should be unauthorized: ($output.stderr)'
+let output = do $anonymous { tg remote delete default }
+failure $output 'an anonymous client should not delete a remote by name'
+assert ($output.stderr | str contains 'unauthorized') $'the request should be unauthorized: ($output.stderr)'
+let output = do $anonymous { tg remote delete $default.id }
+failure $output 'an anonymous client should not delete a remote by ID'
+assert ($output.stderr | str contains 'unauthorized') $'the request should be unauthorized: ($output.stderr)'
+assert equal (tg --token $root remote get default | from json).url $remote.url 'the remote should remain'

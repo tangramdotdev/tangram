@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A runner owns no remotes, so it lists none, fails to find a named remote, and may not add one.
+# A runner owns no remotes, so it lists none, fails to find a named remote, and may not add or delete one.
 
 let remote = server spawn --name remote
 let root = random chars
@@ -24,7 +24,11 @@ let output = tg --token $token.token remote get default | complete
 failure $output "a runner should not find a named remote"
 assert ($output.stderr | str contains "failed to find the remote") $"the request should fail to find the remote: ($output.stderr)"
 
-# A runner may not add a remote.
+# A runner may not add a remote, or delete one by ID.
 let output = tg --token $token.token remote put other $remote.url | complete
 failure $output "a runner should not add a remote"
 assert ($output.stderr | str contains "unauthorized") $"the request should be unauthorized: ($output.stderr)"
+let output = tg --token $token.token remote delete $default.id | complete
+failure $output "a runner should not delete a remote by ID"
+assert ($output.stderr | str contains "unauthorized") $"the request should be unauthorized: ($output.stderr)"
+assert equal (tg --token $root remote get default | from json).url $remote.url "the remote should remain"
