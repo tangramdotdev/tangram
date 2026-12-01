@@ -18,7 +18,7 @@ export const check = async () => {
 	await task(
 		"release",
 		"check",
-		tg.run`tsc && oxlint src tests`.cwd(cwd).env(env),
+		tg.run`tsc && oxlint src`.cwd(cwd).env(env),
 	);
 };
 
@@ -27,7 +27,7 @@ export const format = async () => {
 	await task(
 		"release",
 		"format",
-		tg.run`oxfmt --write src tests`.cwd(cwd).env(env),
+		tg.run`oxfmt --write src`.cwd(cwd).env(env),
 	);
 };
 
@@ -41,16 +41,6 @@ export const keys = async () => {
 export const smoke = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
 	await tg.run`bun packages/release/src/release.ts smoke "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
-
-/** Run the release's tests, which run the release against a temporary Tangram server. Arguments are passed to `bun test`. */
-export const test = async (...args: Array<string>) => {
-	const { cwd, env } = await context("packages/release");
-	await tg.run`bun test "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)

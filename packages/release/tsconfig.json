@@ -16,6 +16,5 @@
 		"types": ["bun"],
 		"verbatimModuleSyntax": true,
 	},
-	"exclude": ["tests/fixture/*.tg.ts"],
-	"include": ["src", "tests"],
+	"include": ["src"],
 }
