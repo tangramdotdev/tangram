@@ -55,7 +55,7 @@ export const apt = async (
 		cp ${arg.release} Release
 		chmod u+w Release
 		grep -q '^Date: ' Release
-		date=$(LC_ALL=C date -u -d @${time} '+%a, %d %b %Y %H:%M:%S +0000')
+		date=$(LC_ALL=C date -u -d "@$PUBLICATION_TIME" '+%a, %d %b %Y %H:%M:%S +0000')
 		sed -i "s/^Date: .*/Date: $date/" Release
 		gpg --batch --no-tty --digest-algo SHA256 --local-user ${signer}! --output InRelease --clearsign Release
 		gpg --batch --no-tty --digest-algo SHA256 --local-user ${signer}! --armor --output Release.gpg --detach-sign Release
@@ -65,7 +65,10 @@ export const apt = async (
 		cp Release InRelease Release.gpg ${tg.output}/
 		cp ${publicKey} ${tg.output}/tangram-apt.asc
 	`
-		.env(gnupg.build(), { SIGNING_KEY: arg.key })
+		.env(gnupg.build(), {
+			PUBLICATION_TIME: `${time}`,
+			SIGNING_KEY: arg.key,
+		})
 		.cached(false)
 		.named("sign apt")
 		.then(tg.Directory.expect);
@@ -122,14 +125,17 @@ export const rpmMetadata = async (
 		cp ${arg.repomd} repomd.xml
 		chmod u+w repomd.xml
 		grep -q '<revision>[0-9]*</revision>' repomd.xml
-		sed -i 's|<revision>[0-9]*</revision>|<revision>${time}</revision>|' repomd.xml
+		sed -i "s|<revision>[0-9]*</revision>|<revision>$PUBLICATION_TIME</revision>|" repomd.xml
 		gpg --batch --no-tty --digest-algo SHA256 --local-user ${signer}! --armor --output repomd.xml.asc --detach-sign repomd.xml
 		gnupg_verify ${publicKey} ${signer} repomd.xml.asc repomd.xml
 		mkdir -p ${tg.output}/repodata
 		cp repomd.xml repomd.xml.asc ${tg.output}/repodata/
 		cp ${publicKey} ${tg.output}/RPM-GPG-KEY-tangram
 	`
-		.env(gnupg.build(), { SIGNING_KEY: arg.key })
+		.env(gnupg.build(), {
+			PUBLICATION_TIME: `${time}`,
+			SIGNING_KEY: arg.key,
+		})
 		.cached(false)
 		.named("sign rpm metadata")
 		.then(tg.Directory.expect);
