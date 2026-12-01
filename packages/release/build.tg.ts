@@ -686,7 +686,7 @@ const smokeSystemd = async (arg: {
 	install: string;
 	name: string;
 	repository: tg.Directory;
-	root: tg.Template.Arg;
+	root: tg.Unresolved<tg.Template.Arg>;
 	setup: string;
 }) => {
 	const script = tg.file(`
@@ -730,7 +730,7 @@ WantedBy=multi-user.target
 const smoke = async (arg: {
 	name: string;
 	network: boolean;
-	setup: tg.Template.Arg;
+	setup: tg.Unresolved<tg.Template.Arg>;
 }) => {
 	const package_ = tg.directory({
 		"tangram.ts": tg.file(
