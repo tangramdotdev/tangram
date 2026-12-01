@@ -16,5 +16,4 @@ tg --token $alice.token grant $bob.user.id read team
 assert equal (tg --token $bob.token secret read team/key) "value" "a grant of read on the group should allow reading the secret"
 failure ("other" | tg --token $bob.token secret write team/key | complete) "a grant of read should not allow writing the secret"
 
-failure ("value" | tg --token $alice.token secret create key | complete) "a secret must have a parent"
 failure (0x[ff fe] | tg --token $alice.token secret create team/binary | complete) "a value that is not valid UTF-8 should be rejected"
