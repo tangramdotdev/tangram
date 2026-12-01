@@ -27,7 +27,6 @@ export const signPackages: typeof real.signPackages = async (
 };
 
 export const signRepositories: typeof real.signRepositories = async (
-	_version,
 	targets,
 ) => {
 	if (gnuArchitectures(targets).length > 0) {

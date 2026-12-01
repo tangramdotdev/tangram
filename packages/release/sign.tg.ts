@@ -18,6 +18,7 @@ import * as std from "std" with { source: "../../../packages/packages/std" };
 import apkPublicKey from "./keys/tangram-apk.rsa.pub" with { type: "file" };
 import aptPublicKey from "./keys/tangram-apt.asc" with { type: "file" };
 import rpmPublicKey from "./keys/RPM-GPG-KEY-tangram" with { type: "file" };
+import { signaturePlaceholder } from "./sparkle.tg.ts";
 
 /**
  * The signing builds of the release. Each one reads its key from a Tangram secret in its environment, runs without network access, and is never cached, because a signature embeds the time that it was made. The scripts never trace their commands, so that no key is printed.
@@ -112,7 +113,7 @@ export const rpmPackages = async (
 	return output;
 };
 
-/** Set the revision of the rpm repository's `repomd.xml` to the publication time in seconds, which only `repomd.xml` holds, sign it with a detached armored signature, and verify it against the public key. The output holds the revised `repodata/repomd.xml`, its signature at `repodata/repomd.xml.asc`, and the public key. */
+/** Set the revision of the rpm repository's `repomd.xml` and the timestamps of its data to the publication time in seconds, which only `repomd.xml` holds, sign it with a detached armored signature, and verify it against the public key. The output holds the revised `repodata/repomd.xml`, its signature at `repodata/repomd.xml.asc`, and the public key. */
 export const rpmMetadata = async (
 	arg: OpenpgpArg & { repomd: tg.File; time: number },
 ) => {
@@ -125,7 +126,8 @@ export const rpmMetadata = async (
 		cp ${arg.repomd} repomd.xml
 		chmod u+w repomd.xml
 		grep -q '<revision>[0-9]*</revision>' repomd.xml
-		sed -i "s|<revision>[0-9]*</revision>|<revision>$PUBLICATION_TIME</revision>|" repomd.xml
+		sed -i -e "s|<revision>[0-9]*</revision>|<revision>$PUBLICATION_TIME</revision>|" \\
+			-e "s|<timestamp>[0-9]*</timestamp>|<timestamp>$PUBLICATION_TIME</timestamp>|g" repomd.xml
 		gpg --batch --no-tty --digest-algo SHA256 --local-user ${signer}! --armor --output repomd.xml.asc --detach-sign repomd.xml
 		gnupg_verify ${publicKey} ${signer} repomd.xml.asc repomd.xml
 		mkdir -p ${tg.output}/repodata
@@ -200,8 +202,8 @@ export const apkIndex = async (
 				cd "repository/$architecture"
 				apk_sign APKINDEX.tar.gz
 			)
-			apk_repository "$architecture" --repository "$PWD/repository" search --exact ${packageName} |
-				grep -q '^${packageName}-'
+			apk_repository "$architecture" --repository "$PWD/repository" search --exact ${packageName} > search
+			grep -q '^${packageName}-' search
 			cp "repository/$architecture/APKINDEX.tar.gz" "${tg.output}/$architecture/APKINDEX.tar.gz"
 		done
 	`
@@ -238,16 +240,13 @@ const sparkleRelease = {
 	url: "https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz",
 } as const;
 
-/** The placeholder in an unsigned appcast for the Sparkle signature of the disk image. */
-export const sparkleSignaturePlaceholder = "@ED_SIGNATURE@";
-
 /** Sign the macOS disk image with Sparkle's `sign_update` and the Ed25519 seed in the secret, with only the bootstrap utilities, put the signature in the appcast in place of its placeholder, sign the appcast as a feed, and verify both signatures. The output is the signed appcast. */
 export const sparkle = async (arg: {
 	appcast: string;
 	dmg: tg.File;
 	key: tg.Secret;
 }) => {
-	if (arg.appcast.split(sparkleSignaturePlaceholder).length !== 2) {
+	if (arg.appcast.split(signaturePlaceholder).length !== 2) {
 		throw new Error("expected one signature placeholder in the appcast");
 	}
 	const tools = await tg
@@ -266,7 +265,7 @@ export const sparkle = async (arg: {
 				exit 1
 				;;
 		esac
-		sed "s|${sparkleSignaturePlaceholder}|$signature|" ${appcast} > appcast.xml
+		sed "s|${signaturePlaceholder}|$signature|" ${appcast} > appcast.xml
 		printf '%s\n' "$SIGNING_KEY" | "$sign_update" --ed-key-file - appcast.xml > /dev/null
 		printf '%s\n' "$SIGNING_KEY" | "$sign_update" --verify --ed-key-file - ${arg.dmg} "$signature"
 		printf '%s\n' "$SIGNING_KEY" | "$sign_update" --verify --ed-key-file - appcast.xml
@@ -303,8 +302,8 @@ const gnupgFunctions = `
 		shift 2
 		verify=$(gnupg_home)
 		gpg --homedir "$verify" --batch --no-tty --quiet --import "$key"
-		gpg --homedir "$verify" --batch --no-tty --status-fd 1 --verify "$@" 2>/dev/null |
-			grep -q "^\\[GNUPG:\\] VALIDSIG $fingerprint "
+		gpg --homedir "$verify" --batch --no-tty --status-fd 1 --verify "$@" 2>/dev/null > "$verify/status"
+		grep -q "^\\[GNUPG:\\] VALIDSIG $fingerprint " "$verify/status"
 	}
 `;
 

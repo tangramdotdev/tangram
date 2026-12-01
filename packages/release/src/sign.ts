@@ -49,10 +49,7 @@ export const signPackages = async (version: string, targets: Array<Target>) => {
 };
 
 /** Sign the repository metadata in release/ that was generated over the signed packages of the targets in sandboxed builds: the apt Release file, the rpm repomd.xml, and the APKINDEX of each architecture. Date the apt Release file and revise the rpm repomd.xml at the publication time, which this captures once, because the metadata builds date them at the reproducible source date. */
-export const signRepositories = async (
-	_version: string,
-	targets: Array<Target>,
-) => {
+export const signRepositories = async (targets: Array<Target>) => {
 	const gnu = gnuArchitectures(targets);
 	const musl = muslArchitectures(targets);
 	const time = Math.floor(Date.now() / 1000);

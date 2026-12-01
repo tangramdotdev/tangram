@@ -57,7 +57,7 @@ const localSecrets = await (async () => {
 })();
 
 test.skipIf(process.platform !== "linux" || !localSecrets)(
-	"the apt, rpm, and apk signing builds sign with throwaway keys from secrets, date the apt Release file and the rpm repomd.xml and their signatures at the publication time, verify the signatures against the public keys, and fail against another public key",
+	"the apt, rpm, and apk signing builds sign with throwaway keys from secrets, date the apt Release file, the rpm repomd.xml and its timestamps, and their signatures at the publication time, verify the signatures against the public keys, and fail against another public key",
 	async () => {
 		await withContext(async (context) => {
 			// Generate the throwaway keys and the unsigned packages.
@@ -107,7 +107,7 @@ test.skipIf(process.platform !== "linux" || !localSecrets)(
 				write(
 					context,
 					"repomd.xml",
-					'<?xml version="1.0" encoding="UTF-8"?>\n<repomd xmlns="http://linux.duke.edu/metadata/repo">\n  <revision>946684800</revision>\n</repomd>\n',
+					'<?xml version="1.0" encoding="UTF-8"?>\n<repomd xmlns="http://linux.duke.edu/metadata/repo">\n  <revision>946684800</revision>\n  <data type="primary">\n    <timestamp>946684800</timestamp>\n  </data>\n  <data type="filelists">\n    <timestamp>946684800</timestamp>\n  </data>\n</repomd>\n',
 				).then((file) => checkin(context, file)),
 			]);
 
@@ -198,9 +198,13 @@ test.skipIf(process.platform !== "linux" || !localSecrets)(
 				"RPM-GPG-KEY-tangram",
 				"hello-1.0.0-1.noarch.rpm",
 			]);
-			expect(
-				await fs.readFile(path.join(metadata, "repodata/repomd.xml"), "utf8"),
-			).toContain(`<revision>${time}</revision>`);
+			const revised = await fs.readFile(
+				path.join(metadata, "repodata/repomd.xml"),
+				"utf8",
+			);
+			expect(revised).toContain(`<revision>${time}</revision>`);
+			expect(revised.split(`<timestamp>${time}</timestamp>`)).toHaveLength(3);
+			expect(revised).not.toContain("946684800");
 			const repomdSignature = await fs.readFile(
 				path.join(metadata, "repodata/repomd.xml.asc"),
 				"utf8",

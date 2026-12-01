@@ -14,6 +14,7 @@ const repository = path.resolve(import.meta.dir, "../../..");
 
 /** The files of the repository that the fake repository copies. */
 const copies = [
+	"packages/release/sparkle.tg.ts",
 	"packages/release/tangram.ts",
 	"rust-toolchain.toml",
 	"scripts/context.tg.ts",

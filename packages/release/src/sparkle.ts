@@ -6,6 +6,7 @@ import {
 } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { signaturePlaceholder } from "../sparkle.tg.ts";
 import * as file from "./file.ts";
 import * as keys from "./keys.ts";
 import * as source from "./source.ts";
@@ -33,7 +34,7 @@ export const packageHost =
 export const buildNumber = /^[1-9][0-9]*$/;
 
 /** The placeholder in an unsigned appcast for the Sparkle signature of the disk image, which the signing build replaces. */
-export const signaturePlaceholder = "@ED_SIGNATURE@";
+export { signaturePlaceholder };
 
 /** The update that an appcast describes. */
 export type Update = {

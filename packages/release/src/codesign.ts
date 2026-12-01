@@ -2,17 +2,25 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as file from "./file.ts";
+import { withCleanup } from "./interrupt.ts";
 import * as keys from "./keys.ts";
 import * as process_ from "./process.ts";
 import { binaryName, type Target } from "./target.ts";
 import { warn } from "./task.ts";
 
-/** The Apple credentials of a signing session: the temporary keychain that holds the Developer ID Application identity, the identity's SHA-1 hash and name, and the notarytool arguments that authenticate with the App Store Connect API key. */
+/** The Apple credentials of a signing session: the App Store Connect API key that authenticates notarytool, the temporary keychain that holds the Developer ID Application identity, and the identity's SHA-1 hash and name. */
 export type Credentials = {
+	apiKey: ApiKey;
 	identity: string;
 	keychain: string;
 	name: string;
-	notary: Array<string>;
+};
+
+/** An App Store Connect API key, its PKCS#8 PEM private key and its IDs, which notarytool reads from a file that exists only during each call. */
+export type ApiKey = {
+	issuerId: string;
+	key: Uint8Array;
+	keyId: string;
 };
 
 /** An identity in a keychain, its SHA-1 hash and its name. */
@@ -62,7 +70,7 @@ export const sign = async (directory: string, targets: Array<Target>) => {
 	}
 };
 
-/** Run a function with the Developer ID Application identity from the local secrets in a temporary keychain and the App Store Connect API key from the local secrets in a temporary file, which only this user can read, and delete them afterwards. */
+/** Run a function with the Developer ID Application identity from the local secrets in a temporary keychain, which only this user can read, and the App Store Connect API key from the local secrets, and delete the keychain afterwards. */
 export const withCredentials = async <T>(
 	f: (credentials: Credentials) => Promise<T>,
 ): Promise<T> => {
@@ -82,22 +90,12 @@ export const withCredentials = async <T>(
 		}
 		const identity = developerIds[0]!;
 
-		// Write the App Store Connect API key, and run the function.
-		const directory = path.dirname(keychain);
-		const apiKeyPath = path.join(directory, `AuthKey_${ids.keyId}.p8`);
-		await file.writePrivate(apiKeyPath, apiKey);
+		// Run the function.
 		const credentials = {
+			apiKey: { issuerId: ids.issuerId, key: apiKey, keyId: ids.keyId },
 			identity: identity.hash,
 			keychain,
 			name: identity.name,
-			notary: [
-				"--key",
-				apiKeyPath,
-				"--key-id",
-				ids.keyId,
-				"--issuer",
-				ids.issuerId,
-			],
 		};
 		return await f(credentials);
 	});
@@ -105,7 +103,7 @@ export const withCredentials = async <T>(
 	return output;
 };
 
-/** Run a function with the identities of a PKCS#12 file with an empty password imported in a temporary keychain in a directory that only this user can read, with the intermediate Developer ID certificates, and delete the keychain and the directory afterwards. The keychain stays out of the keychain search list. */
+/** Run a function with the identities of a PKCS#12 file with an empty password imported in a temporary keychain in a directory that only this user can read, with the intermediate Developer ID certificates. The keychain is first in the user's keychain search list while the function runs, because codesign finds the certificates of an identity's chain only in the search list. Delete the keychain and the directory and take the keychain out of the search list afterwards, also when SIGINT or SIGTERM interrupts the release. */
 export const withKeychain = async <T>(
 	p12: Uint8Array,
 	f: (keychain: string, identities: Array<Identity>) => Promise<T>,
@@ -118,56 +116,110 @@ export const withKeychain = async <T>(
 		// Create the keychain with a random password, without its timeout, and unlock it.
 		const keychain = path.join(directory, "signing.keychain-db");
 		const password = randomBytes(32).toString("hex");
-		await withSearchListUnchanged(() =>
-			security(["create-keychain", "-p", password, keychain]),
-		);
-		try {
-			await security(["set-keychain-settings", keychain]);
-			await security(["unlock-keychain", "-p", password, keychain]);
-
-			// Import the intermediate certificates and the identity, and let Apple's tools use its key without a prompt.
-			for (const name of intermediates) {
-				await security([
-					"import",
-					path.join(keys.publicKeys, name),
-					"-k",
-					keychain,
-				]);
-			}
-			await security([
-				"import",
-				p12Path,
-				"-k",
-				keychain,
-				"-f",
-				"pkcs12",
-				"-P",
-				"",
-				"-T",
-				"/usr/bin/codesign",
-			]);
-			await fs.rm(p12Path);
-			await security([
-				"set-key-partition-list",
-				"-S",
-				"apple-tool:,apple:",
-				"-s",
-				"-k",
-				password,
-				keychain,
-			]);
-
-			// Run the function with the keychain's identities.
-			const identities = await findIdentities(keychain, false);
-			return await f(keychain, identities);
-		} finally {
-			await withSearchListUnchanged(() =>
-				security(["delete-keychain", keychain], { check: false }),
+		const cleanup = () => {
+			Bun.spawnSync(["security", "delete-keychain", keychain], {
+				stderr: "ignore",
+				stdout: "ignore",
+			});
+			const list = parseSearchList(
+				Bun.spawnSync(["security", "list-keychains", "-d", "user"], {
+					stderr: "ignore",
+				}).stdout.toString(),
 			);
-		}
+			if (list.includes(keychain)) {
+				Bun.spawnSync(
+					[
+						"security",
+						"list-keychains",
+						"-d",
+						"user",
+						"-s",
+						...list.filter((item) => item !== keychain),
+					],
+					{ stderr: "ignore", stdout: "ignore" },
+				);
+			}
+		};
+		const output = await withCleanup(cleanup, async () => {
+			await withSearchListUnchanged(() =>
+				security(["create-keychain", "-p", password, keychain]),
+			);
+			try {
+				return await withKeychainInSearchList(keychain, async () => {
+					await security(["set-keychain-settings", keychain]);
+					await security(["unlock-keychain", "-p", password, keychain]);
+
+					// Import the intermediate certificates and the identity, and let Apple's tools use its key without a prompt.
+					for (const name of intermediates) {
+						await security([
+							"import",
+							path.join(keys.publicKeys, name),
+							"-k",
+							keychain,
+						]);
+					}
+					await security([
+						"import",
+						p12Path,
+						"-k",
+						keychain,
+						"-f",
+						"pkcs12",
+						"-P",
+						"",
+						"-T",
+						"/usr/bin/codesign",
+					]);
+					await fs.rm(p12Path);
+					await security([
+						"set-key-partition-list",
+						"-S",
+						"apple-tool:,apple:",
+						"-s",
+						"-k",
+						password,
+						keychain,
+					]);
+
+					// Run the function with the keychain's identities.
+					const identities = await findIdentities(keychain, false);
+					return await f(keychain, identities);
+				});
+			} finally {
+				await withSearchListUnchanged(() =>
+					security(["delete-keychain", keychain], { check: false }),
+				);
+			}
+		});
+
+		return output;
 	});
 
 	return output;
+};
+
+/** Run a function with a keychain first in the user's keychain search list, and take it out of the list afterwards. Concurrent sessions each add and remove only their own keychain, so that the list is restored once every session ends. */
+const withKeychainInSearchList = async <T>(
+	keychain: string,
+	f: () => Promise<T>,
+): Promise<T> => {
+	await locked(async () => {
+		const list = await searchList();
+		await setSearchList([
+			keychain,
+			...list.filter((item) => item !== keychain),
+		]);
+	});
+	try {
+		return await f();
+	} finally {
+		await locked(async () => {
+			const list = await searchList();
+			if (list.includes(keychain)) {
+				await setSearchList(list.filter((item) => item !== keychain));
+			}
+		});
+	}
 };
 
 /** Find the code signing identities of a keychain, only the valid ones when requested. */
@@ -193,25 +245,78 @@ export const findIdentities = async (keychain: string, valid: boolean) => {
 	return identities;
 };
 
-/** Submit a file to the notary service with the App Store Connect API key, wait for the result, and require that the service accepted it. */
+/** Submit a file to the notary service with the App Store Connect API key, poll the submission's status until the service decides, and require that it accepted the file. The key's file exists only during each notarytool call. A rejection reports the submission's ID, whose log explains it. */
 export const notarize = async (
 	submission: string,
 	credentials: Credentials,
 ) => {
-	const output = await process_.text([
-		"xcrun",
-		"notarytool",
+	// Submit the file.
+	const submitted = await notarytool(credentials.apiKey, [
 		"submit",
 		submission,
-		...credentials.notary,
-		"--wait",
-		"--output-format",
-		"json",
 	]);
-	const result = JSON.parse(output) as { id?: string; status?: string };
-	if (result.status !== "Accepted") {
+	const id = submitted.id;
+	if (typeof id !== "string" || !/^[0-9a-f-]+$/.test(id)) {
 		throw new Error(
-			`the notary service did not accept ${path.basename(submission)}: ${result.status ?? "no status"}, see \`xcrun notarytool log ${result.id ?? "<id>"}\``,
+			`the notary service did not accept the submission of ${path.basename(submission)}: ${submitted.message ?? "no submission ID"}`,
+		);
+	}
+
+	// Poll the status of the submission.
+	let status = submitted.status;
+	while (status === undefined || status === "In Progress") {
+		await Bun.sleep(30_000);
+		const info = await notarytool(credentials.apiKey, ["info", id]).catch(
+			(error: unknown) => {
+				throw new Error(
+					`failed to get the status of the notary submission ${id}`,
+					{ cause: error },
+				);
+			},
+		);
+		status = info.status;
+	}
+	if (status !== "Accepted") {
+		throw new Error(
+			`the notary service did not accept ${path.basename(submission)}: ${status}, see \`xcrun notarytool log ${id}\``,
+		);
+	}
+};
+
+/** Run a notarytool command with the App Store Connect API key in a file that exists only during the call, and parse its JSON output, also when the command fails. */
+const notarytool = async (
+	apiKey: ApiKey,
+	args: Array<string>,
+): Promise<{ id?: string; message?: string; status?: string }> => {
+	const output = await file.withPrivateDirectory(async (directory) => {
+		const keyPath = path.join(directory, `AuthKey_${apiKey.keyId}.p8`);
+		await file.writePrivate(keyPath, apiKey.key);
+		return await process_.run(
+			[
+				"xcrun",
+				"notarytool",
+				...args,
+				"--key",
+				keyPath,
+				"--key-id",
+				apiKey.keyId,
+				"--issuer",
+				apiKey.issuerId,
+				"--output-format",
+				"json",
+			],
+			{ check: false, stderr: "capture", stdout: "capture" },
+		);
+	});
+	try {
+		return JSON.parse(output.stdout) as {
+			id?: string;
+			message?: string;
+			status?: string;
+		};
+	} catch {
+		throw new Error(
+			`notarytool ${args[0]} failed with exit code ${output.exitCode}: ${output.stderr.trim()}`,
 		);
 	}
 };
@@ -315,13 +420,17 @@ const searchList = async () => {
 		"-d",
 		"user",
 	]);
-	const list = output
-		.split("\n")
-		.map((line) => line.trim().replace(/^"(.*)"$/, "$1"))
-		.filter((line) => line.length > 0);
+	const list = parseSearchList(output);
 
 	return list;
 };
+
+/** Parse the output of `security list-keychains`. */
+const parseSearchList = (output: string) =>
+	output
+		.split("\n")
+		.map((line) => line.trim().replace(/^"(.*)"$/, "$1"))
+		.filter((line) => line.length > 0);
 
 /** Set the user's keychain search list. */
 const setSearchList = async (list: Array<string>) => {

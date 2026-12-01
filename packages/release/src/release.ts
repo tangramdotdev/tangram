@@ -269,7 +269,7 @@ const packageRelease = async (
 		);
 		if (arg.sign) {
 			await task("release", "sign repositories", () =>
-				sign.signRepositories(version, indexed),
+				sign.signRepositories(indexed),
 			);
 		}
 	}
