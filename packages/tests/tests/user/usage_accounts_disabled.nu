@@ -28,6 +28,8 @@ let token = $group.tokens.local.0 | url encode --all
 let reference = $"($group.data.id)?tokens[local][0]=($token)"
 assert equal (tg get $reference | from json).id $group.data.id
 failure (tg whoami | complete)
-let output = tg login --local --name alice | complete
-failure $output
-assert ($output.stderr | str contains 'local account management is disabled')
+assert equal (tg login --local --verbose --name alice | from json).user.id $alice.user.id
+let token = tg user token create --local | from json
+assert ((tg user token list --local --all | from json | get node) | any { $in == $token.id })
+tg user token delete --local $token.id
+assert not ((tg user token list --local --all | from json | get node) | any { $in == $token.id })

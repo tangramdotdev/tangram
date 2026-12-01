@@ -30,9 +30,6 @@ impl Component {
 				client.logout(arg).await?;
 			},
 			tg::Location::Local(_) => {
-				if !session.server.config.accounts {
-					return Err(tg::error!("local account management is disabled"));
-				}
 				self.logout_local(session).await?;
 			},
 			tg::Location::Remote(remote) => {

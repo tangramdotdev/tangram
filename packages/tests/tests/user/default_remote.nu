@@ -46,7 +46,7 @@ tg group delete member
 let usage = tg organization usage acme | from json
 assert equal (tg usage acme | from json) $usage
 
-# Local namespace storage and generic reads remain independent of account management.
+# Local namespace storage, generic reads, and explicitly local account management remain available.
 let artifact = tg put --no-tokens 'tg.file("hello")' | referent node
 tg tag put foo/bar $artifact
 assert equal (tg group get --local foo | from json).id $group.id
@@ -58,12 +58,10 @@ assert equal (tg tag get --local foo/bar | from json).target.id $artifact
 tg push foo/bar
 assert equal (tg --url $remote.url tag get --local foo/bar | from json).target.id $artifact
 
-let output = tg group create --local disabled | complete
-failure $output
-assert ($output.stderr | str contains 'local account management is disabled')
-let output = tg login --local --name alice | complete
-failure $output
-assert ($output.stderr | str contains 'local account management is disabled')
+let local_group = tg group create --local other | from json
+assert equal (tg group get --local other | from json).id $local_group.id
+failure (tg --url $remote.url --token $alice.token group get --local other | complete)
+tg group delete --local other
 let output = tg usage --local | complete
 failure $output
 assert ($output.stderr | str contains 'usage tracking is disabled')
