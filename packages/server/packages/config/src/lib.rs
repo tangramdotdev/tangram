@@ -1434,6 +1434,10 @@ pub struct Sandbox {
 
 	pub nice: u8,
 
+	pub permission_time_to_live: Duration,
+
+	pub permission_time_to_touch: Duration,
+
 	pub process_permission_time_to_live: Duration,
 
 	pub process_permission_time_to_touch: Duration,
@@ -3255,6 +3259,8 @@ impl Default for Sandbox {
 			id_proof_window: Duration::from_mins(2),
 			network: SandboxNetwork::default(),
 			nice: 5,
+			permission_time_to_live: default_sandbox_permission_time_to_live(),
+			permission_time_to_touch: default_time_to_touch(),
 			process_permission_time_to_live: default_process_permission_time_to_live(),
 			process_permission_time_to_touch: default_time_to_touch(),
 			processes_wakeup_interval: Duration::from_mins(1),
@@ -3688,6 +3694,10 @@ fn default_object_permission_time_to_live() -> Duration {
 }
 
 fn default_process_permission_time_to_live() -> Duration {
+	Duration::from_hours(24)
+}
+
+fn default_sandbox_permission_time_to_live() -> Duration {
 	Duration::from_hours(24)
 }
 

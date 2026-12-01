@@ -14,6 +14,7 @@ pub struct Process {
 	pub host: String,
 	pub inner_token: Option<String>,
 	pub location: Option<tg::Location>,
+	pub owner: tg::Principal,
 	pub retry: bool,
 	pub sandbox: tg::sandbox::Id,
 }

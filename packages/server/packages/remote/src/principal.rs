@@ -275,7 +275,7 @@ impl Component {
 	) -> tg::Result<tg::Principal> {
 		self.try_resolve_remote_context_principal(session, principal)
 			.await?
-			.ok_or_else(|| tg::error!("failed to resolve the sandbox owner"))
+			.ok_or_else(|| tg::error!("failed to resolve the owner"))
 	}
 
 	pub(crate) async fn try_resolve_remote_context_principal(
@@ -289,16 +289,8 @@ impl Component {
 				.components
 				.runner
 				.state()
-				.try_get_process_sandbox(id)
-				.and_then(|sandbox| {
-					session
-						.server
-						.components
-						.runner
-						.state()
-						.try_get_sandbox(&sandbox)
-				})
-				.map(|sandbox| sandbox.data.owner),
+				.try_get_process(id)
+				.map(|process| process.owner),
 			tg::Principal::Sandbox(id) => session
 				.server
 				.components
@@ -313,36 +305,16 @@ impl Component {
 		}
 
 		let owner = match principal {
-			tg::Principal::Process(id) => {
-				let sandbox = session
-					.server
-					.index
-					.try_get_process(id)
-					.await
-					.map_err(
-						|error| tg::error!(!error, %id, "failed to get the process from the index"),
-					)?
-					.map(|process| {
-						process.sandbox.ok_or_else(
-							|| tg::error!(%id, "the authenticated process has no sandbox"),
-						)
-					})
-					.transpose()?;
-				if let Some(sandbox) = sandbox {
-					session
-						.server
-						.index
-						.try_get_sandbox(&sandbox)
-						.await
-						.map_err(
-							|error| tg::error!(!error, %sandbox, "failed to get the sandbox from the index"),
-						)?
-						.and_then(|sandbox| sandbox.data)
-						.map(|sandbox| sandbox.data.owner)
-				} else {
-					None
-				}
-			},
+			tg::Principal::Process(id) => session
+				.server
+				.index
+				.try_get_process(id)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to get the process from the index"),
+				)?
+				.filter(|process| process.status.is_some())
+				.map(|process| process.owner),
 			tg::Principal::Sandbox(id) => session
 				.server
 				.index

@@ -2325,6 +2325,12 @@ fn resolve_sandbox(source: Sandbox) -> tg::Result<server::Sandbox> {
 	if let Some(value) = source.nice {
 		target.nice = value;
 	}
+	if let Some(value) = source.permission_time_to_live {
+		target.permission_time_to_live = value;
+	}
+	if let Some(value) = source.permission_time_to_touch {
+		target.permission_time_to_touch = value;
+	}
 	if let Some(value) = source.process_permission_time_to_live {
 		target.process_permission_time_to_live = value;
 	}

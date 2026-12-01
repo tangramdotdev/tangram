@@ -324,6 +324,8 @@ merge! {
 		id_proof_window,
 		network: section,
 		nice,
+		permission_time_to_live,
+		permission_time_to_touch,
 		process_permission_time_to_live,
 		process_permission_time_to_touch,
 		processes_wakeup_interval,

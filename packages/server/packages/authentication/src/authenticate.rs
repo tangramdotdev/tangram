@@ -47,6 +47,7 @@ impl Component {
 				host: process.data.host.clone(),
 				inner_token: process.inner_token.borrow().clone(),
 				location: Some(sandbox.location.clone()),
+				owner: process.data.owner.clone(),
 				retry: process.data.retry,
 				sandbox: process
 					.data
@@ -91,6 +92,7 @@ impl Component {
 			host: data.host,
 			inner_token: None,
 			location,
+			owner: data.owner,
 			retry: data.retry,
 			sandbox: data
 				.sandbox

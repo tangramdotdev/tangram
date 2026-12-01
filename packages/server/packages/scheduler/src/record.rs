@@ -266,6 +266,15 @@ impl Scheduler {
 			}
 		};
 
+		// Create the public permission of a sandbox that the anonymous principal created or owns, which the first write of a request carries.
+		let public_permissions = if permissions {
+			sandbox_public_permission_arg(&self.server, request)?
+				.into_iter()
+				.collect()
+		} else {
+			Vec::new()
+		};
+
 		// Enqueue the write.
 		let processes = (request.boot == 0 && status.is_destroyed()).then(Vec::new);
 		let arg = tangram_index::sandbox::put::Arg {
@@ -274,7 +283,7 @@ impl Scheduler {
 			data: Some(data),
 			id: id.clone(),
 			location: Some(location),
-			permissions: Vec::new(),
+			permissions: public_permissions,
 			principal: tg::Principal::Sandbox(id.clone()),
 			process,
 			processes,
@@ -348,4 +357,39 @@ impl Scheduler {
 			tokio::time::sleep(super::recovery::READ_RETRY_INTERVAL).await;
 		}
 	}
+}
+
+/// Create the permission that lets anyone use a sandbox that the anonymous principal created or owns, because the anonymous principal holds no permissions of its own.
+fn sandbox_public_permission_arg(
+	server: &tangram_server_core::Server,
+	request: &EnqueueSandboxRequestArg,
+) -> tg::Result<Option<tangram_index::permission::put::Arg>> {
+	if !matches!(request.creator, tg::Principal::Anonymous)
+		&& !matches!(request.owner, tg::Principal::Anonymous)
+	{
+		return Ok(None);
+	}
+	let config = &server.config.sandbox;
+	let time_to_live = i64::try_from(config.permission_time_to_live.as_secs())
+		.map_err(|error| tg::error!(!error, "failed to convert the permission ttl"))?;
+	let expires_at = request
+		.created_at
+		.checked_add(time_to_live)
+		.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
+	let permission = tg::authorization::Permission::Sandbox(
+		tg::authorization::permission::sandbox::Permission::Parent,
+	);
+	let arg = tangram_index::permission::put::Arg {
+		created_at: request.created_at,
+		permissions: permission.into(),
+		resource: request.sandbox.clone().into(),
+		source: tangram_index::permission::Source::Direct {
+			expires_at: Some(expires_at),
+		},
+		subject: tg::authorization::Subject::Public,
+		time_to_touch: Some(config.permission_time_to_touch),
+		version: None,
+	};
+
+	Ok(Some(arg))
 }
