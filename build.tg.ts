@@ -249,9 +249,15 @@ export const image = async (arg: {
 		}
 	}
 
-	// Add tangram, either wrapped, so that it and its libraries are artifacts, or as a standalone executable that finds its libraries in the image. The server starts itself again inside each sandbox from the file that holds its code, with the loader and the libraries that it has loaded.
+	// Add tangram, either wrapped, so that it and its libraries are artifacts, or as a standalone executable that finds its libraries in the image. The server starts itself again inside each sandbox from the file that holds its code, with the loader and the libraries that it has loaded, so a wrapped tangram's wrapper is a separate file rather than embedded in that file.
 	const tangram = wrapped
-		? build({ allFeatures: true, build: buildMachine, host, source: source_ })
+		? build({
+				allFeatures: true,
+				build: buildMachine,
+				host,
+				sdk: { embedWrapper: false },
+				source: source_,
+			})
 				.then((directory) => directory.get("bin/tangram"))
 				.then(tg.File.expect)
 		: arg.release!.get("tangram").then(tg.File.expect);
