@@ -9530,7 +9530,6 @@ dependencies = [
  "clap",
  "tangram_cli_core",
  "tangram_client",
- "tokio",
 ]
 
 [[package]]
@@ -10083,7 +10082,6 @@ dependencies = [
  "clap",
  "futures",
  "humantime",
- "libc",
  "serde_json",
  "tangram_cli_core",
  "tangram_cli_reference",
@@ -11197,8 +11195,6 @@ dependencies = [
  "tangram_http",
  "tangram_index",
  "tangram_server_core",
- "tangram_util",
- "tokio",
 ]
 
 [[package]]
@@ -11604,7 +11600,6 @@ dependencies = [
  "futures",
  "http",
  "mime",
- "serde",
  "serde_json",
  "tangram_client",
  "tangram_http",
@@ -11890,8 +11885,6 @@ dependencies = [
  "bytes",
  "crossterm",
  "dashmap",
- "data-encoding",
- "data-encoding-macro",
  "futures",
  "http",
  "indexmap 2.14.2",
@@ -11899,7 +11892,6 @@ dependencies = [
  "libc",
  "mime",
  "num",
- "rand 0.10.4",
  "rustix 1.1.6",
  "serde",
  "serde_json",
@@ -12015,7 +12007,6 @@ dependencies = [
  "tangram_index",
  "tangram_messenger",
  "tangram_server_core",
- "tangram_server_process_core",
  "tangram_server_sandbox_common",
  "tangram_server_scheduler_core",
  "tokio",
@@ -12104,7 +12095,6 @@ dependencies = [
  "tangram_server_service",
  "tangram_server_sync_graph",
  "tangram_server_tag_common",
- "tangram_util",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -12291,7 +12281,6 @@ dependencies = [
  "tangram_http",
  "tangram_index",
  "tangram_server_core",
- "tangram_util",
  "tokio",
  "uuid",
 ]
@@ -12302,7 +12291,6 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "crossterm",
- "futures",
  "libc",
  "regex",
  "serde",

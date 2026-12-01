@@ -20,7 +20,6 @@ workspace = true
 clap = { workspace = true }
 futures = { workspace = true }
 humantime = { workspace = true }
-libc = { workspace = true }
 serde_json = { workspace = true }
 tangram_cli_core = { workspace = true }
 tangram_cli_reference = { workspace = true }

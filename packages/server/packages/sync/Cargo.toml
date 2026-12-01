@@ -47,7 +47,6 @@ tangram_server_process_common = { workspace = true }
 tangram_server_service = { workspace = true }
 tangram_server_sync_graph = { workspace = true }
 tangram_server_tag_common = { workspace = true }
-tangram_util = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = { workspace = true }
 tracing = { workspace = true }

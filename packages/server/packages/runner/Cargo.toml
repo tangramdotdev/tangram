@@ -24,8 +24,6 @@ blake3 = { workspace = true }
 bytes = { workspace = true }
 crossterm = { workspace = true }
 dashmap = { workspace = true }
-data-encoding = { workspace = true }
-data-encoding-macro = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 indexmap = { workspace = true }
@@ -33,7 +31,6 @@ indoc = { workspace = true }
 libc = { workspace = true }
 mime = { workspace = true }
 num = { workspace = true }
-rand = { workspace = true }
 rustix = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

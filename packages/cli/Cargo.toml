@@ -11,9 +11,6 @@ rust-version = { workspace = true }
 autotests = false
 version = { workspace = true }
 
-[package.metadata.cargo-shear]
-ignored = ["tangram_fdb"]
-
 [[bin]]
 name = "tangram"
 path = "src/main.rs"
