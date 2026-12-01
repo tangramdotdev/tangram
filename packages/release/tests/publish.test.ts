@@ -117,21 +117,23 @@ test.skipIf(!x86_64Linux)(
 );
 
 test.skipIf(!x86_64Linux)(
-	"a run from another commit refuses to add to a published release before it compiles anything, and leaves the release as it was",
+	"a run from another commit merges its targets with the published release, and replaces the targets that it publishes again",
 	async () => {
 		await withRelease(async (context) => {
-			const commit_ = await head(context);
+			const first = `tarball of #!/bin/sh\necho ${await head(context)}\n`;
 			let output = await release(context, [
 				"--version",
 				"1.0.0",
 				"--target",
 				"x86_64-linux-gnu",
 			]);
+			expect(output.stderr).not.toContain("error:");
 			expect(output.exitCode).toBe(0);
-			const before = await published(context);
 
-			// Commit a change, and add another target from the new commit.
+			// Commit a change, move the tag to it, and add another target from the new commit.
 			await edit(context);
+			await stdout(context, ["git", "tag", "-f", "v1.0.0"]);
+			const second = `tarball of #!/bin/sh\necho ${await head(context)}\n`;
 			output = await release(context, [
 				"--version",
 				"1.0.0",
@@ -139,14 +141,30 @@ test.skipIf(!x86_64Linux)(
 				"aarch64-linux-gnu",
 				"--allow-no-smoke",
 			]);
-			expect(output.exitCode).not.toBe(0);
-			expect(output.stderr).toContain(
-				`release 1.0.0 was published from commit ${commit_}`,
+			expect(output.stderr).not.toContain("error:");
+			expect(output.exitCode).toBe(0);
+			expect(await bucketFile(context, "apt/Packages")).toBe(
+				`tangram_1.0.0_amd64.deb: x86_64-linux-gnu 1.0.0 from ${first}\ntangram_1.0.0_arm64.deb: aarch64-linux-gnu 1.0.0 from ${second}`,
 			);
-			expect(await exists(context, "release/tangram_aarch64-linux-gnu")).toBe(
-				false,
+
+			// Publish the first target again from the new commit.
+			output = await release(context, [
+				"--version",
+				"1.0.0",
+				"--target",
+				"x86_64-linux-gnu",
+			]);
+			expect(output.stderr).not.toContain("error:");
+			expect(output.exitCode).toBe(0);
+			expect(await bucketFile(context, "apt/Packages")).toBe(
+				`tangram_1.0.0_amd64.deb: x86_64-linux-gnu 1.0.0 from ${second}\ntangram_1.0.0_arm64.deb: aarch64-linux-gnu 1.0.0 from ${second}`,
 			);
-			expect(await published(context)).toEqual(before);
+			const githubRelease = (await published(context)).github["v1.0.0"]!;
+			expect(
+				githubRelease.assets["tangram_x86_64-linux-gnu.tar.gz"]!.digest,
+			).toBe(
+				`sha256:${sha256(await read(context, "release/tangram_x86_64-linux-gnu.tar.gz"))}`,
+			);
 		});
 	},
 	timeout,

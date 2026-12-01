@@ -59,9 +59,8 @@ export type Manifest = {
 	version: string;
 };
 
-/** The record of a published release, at stable/releases/<version>.json in the package bucket, with the commit that it was published from and what each of its targets published. */
+/** The record of a published release, at stable/releases/<version>.json in the package bucket, with what each of its targets published. */
 export type ReleaseRecord = {
-	commit: string;
 	targets: Record<string, TargetRecord>;
 	version: string;
 };
@@ -95,19 +94,18 @@ const manifestPath = path.join(release, "manifest.json");
 const packagePath =
 	/^(apt|rpm|apk\/(aarch64|x86_64))\/[A-Za-z0-9._~+-]+\.(deb|rpm|apk)$/;
 
-/** Check, before any work starts, that publishing the version from the source revision can add to the release's record and that the version's tag points at the source revision. */
+/** Check, before any work starts, that the release's record is valid and that the version's tag points at the source revision. */
 export const check = async (version: string) => {
 	checkVersion(version);
 	const commit = await source.revision();
-	await publishedRecord(version, commit);
+	await publishedRecord(version);
 	await checkTag(`v${version}`, commit);
 };
 
 /** Download the GNU Linux packages that other runs published for the release, which the repository metadata covers, and record what the other runs published in release/published.json. */
 export const fetch = async (version: string, targets: Array<Target>) => {
 	checkVersion(version);
-	const commit = await stagedCommit(targets);
-	const others = otherTargets(await publishedRecord(version, commit), targets);
+	const others = otherTargets(await publishedRecord(version), targets);
 	if (targets.some(isGnu)) {
 		for (const entry of Object.values(gnuTargets(others))) {
 			for (const [name, digest] of Object.entries(entry.packages)) {
@@ -166,8 +164,8 @@ export const publish = async (version: string, targets: Array<Target>) => {
 		throw new Error("release files or version changed after signed packaging");
 	}
 
-	// Check the record and the tag against the commit of the staged targets.
-	const record = await publishedRecord(version, manifest.commit);
+	// Read the record, and check the tag against the commit of the staged targets.
+	const record = await publishedRecord(version);
 	await checkTag(`v${version}`, manifest.commit);
 
 	// Merge the targets of other runs, whose GNU Linux packages the metadata covers.
@@ -198,7 +196,6 @@ export const publish = async (version: string, targets: Array<Target>) => {
 	await publishCachedObjects(manifest.packages);
 	await pushImages(manifest.images);
 	const releaseRecord: ReleaseRecord = {
-		commit: manifest.commit,
 		targets: merged,
 		version,
 	};
@@ -505,8 +502,8 @@ const stagedCommit = async (targets: Array<Target>) => {
 
 const recordKey = (version: string) => `stable/releases/${version}.json`;
 
-/** Read the record of what earlier runs published, and check its commit. */
-const publishedRecord = async (version: string, commit: string) => {
+/** Read the record of what earlier runs published. */
+const publishedRecord = async (version: string) => {
 	const response = await publicResponse(recordKey(version), nonce());
 	if (response === undefined) {
 		return undefined;
@@ -519,11 +516,6 @@ const publishedRecord = async (version: string, commit: string) => {
 		Array.isArray(record.targets)
 	) {
 		throw new Error(`the record of release ${version} is invalid`);
-	}
-	if (record.commit !== commit) {
-		throw new Error(
-			`release ${version} was published from commit ${record.commit}, so this run from ${commit} cannot add to it`,
-		);
 	}
 	return record as ReleaseRecord;
 };
