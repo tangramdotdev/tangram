@@ -107,9 +107,8 @@ pub(crate) async fn spawn(
 		.stdout(std::process::Stdio::piped())
 		.stderr(std::process::Stdio::piped());
 
-	// Spawn the launcher and finish writing its configuration.
-	let process = crate::run::spawn_launcher(command)?;
-	let stdin = config.finish().await?;
+	// Spawn the launcher and send its configuration.
+	let (process, stdin) = crate::run::spawn_launcher(command, config).await?;
 
 	Ok((process, cleanup, stdin))
 }

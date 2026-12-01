@@ -418,8 +418,7 @@ pub(crate) async fn spawn(
 		.stderr(std::process::Stdio::piped());
 
 	// Spawn the launcher and install the identity maps.
-	let child = crate::run::spawn_launcher(command)?;
-	let stdin = config.finish().await?;
+	let (child, stdin) = crate::run::spawn_launcher(command, config).await?;
 	if let Some((host, guest)) = user_namespace {
 		drop(guest);
 		match &isolation.ids {

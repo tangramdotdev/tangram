@@ -507,17 +507,17 @@ impl Sandbox {
 					network.as_ref(),
 					&cgroup.handle()?,
 				)?;
-				let process = self::run::spawn_launcher(command)?;
-				tokio::time::timeout_at(deadline, config.finish())
-					.await
-					.map_err(|error| {
-						tg::error!(
-							!error,
-							phase = %"spawn",
-							timeout = ?arg.connect_timeout,
-							"timed out configuring the sandbox"
-						)
-					})??;
+				let (process, _) =
+					tokio::time::timeout_at(deadline, self::run::spawn_launcher(command, config))
+						.await
+						.map_err(|error| {
+							tg::error!(
+								!error,
+								phase = %"spawn",
+								timeout = ?arg.connect_timeout,
+								"timed out spawning the sandbox"
+							)
+						})??;
 				(process, None, network, None, Some(cgroup), None, Vec::new())
 			},
 		};
