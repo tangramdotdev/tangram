@@ -15,20 +15,12 @@ export default release;
 
 export const check = async () => {
 	const { cwd, env } = await context("packages/release");
-	await task(
-		"release",
-		"check",
-		tg.run`tsc && oxlint src`.cwd(cwd).env(env),
-	);
+	await task("release", "check", tg.run`tsc && oxlint src`.cwd(cwd).env(env));
 };
 
 export const format = async () => {
 	const { cwd, env } = await context("packages/release");
-	await task(
-		"release",
-		"format",
-		tg.run`oxfmt --write src`.cwd(cwd).env(env),
-	);
+	await task("release", "format", tg.run`oxfmt --write src`.cwd(cwd).env(env));
 };
 
 /** Download the release's signing keys from the private key bucket with the authenticated cf CLI, and create or update their local Tangram secrets, which signing reads. */

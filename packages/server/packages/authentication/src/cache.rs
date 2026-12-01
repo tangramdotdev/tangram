@@ -51,17 +51,12 @@ impl Component {
 		invalidation: Invalidation,
 	) {
 		let messenger = server.messenger.clone();
-		let regions = server
-			.config
-			.regions
-			.as_ref()
-			.map(|regions| {
-				regions
-					.iter()
-					.map(|region| region.name.clone())
-					.collect::<BTreeSet<_>>()
-			})
-			.unwrap_or_default();
+		let regions = server.config.regions.as_ref().map_or_default(|regions| {
+			regions
+				.iter()
+				.map(|region| region.name.clone())
+				.collect::<BTreeSet<_>>()
+		});
 		tokio::spawn(Self::publish_authentication_invalidation_task(
 			messenger,
 			regions,
@@ -78,13 +73,12 @@ impl Component {
 			if attempt != 0 {
 				tokio::time::sleep(Duration::from_secs(1)).await;
 			}
-			let result =
-				Self::publish_authentication_invalidation_with_messenger(
-					&messenger,
-					&regions,
-					&invalidation,
-				)
-				.await;
+			let result = Self::publish_authentication_invalidation_with_messenger(
+				&messenger,
+				&regions,
+				&invalidation,
+			)
+			.await;
 			match result {
 				Ok(()) => return,
 				Err(error) if attempt == 0 => {
@@ -107,7 +101,10 @@ impl Component {
 		let publish = async {
 			if regions.is_empty() {
 				messenger
-					.publish("authentication.invalidate".into(), Json(invalidation.clone()))
+					.publish(
+						"authentication.invalidate".into(),
+						Json(invalidation.clone()),
+					)
 					.await?;
 			}
 			for region in regions {
@@ -122,13 +119,13 @@ impl Component {
 			Ok::<_, tangram_messenger::Error>(())
 		};
 		let result = tokio::time::timeout(Duration::from_secs(1), publish)
-		.await
-		.map_err(|error| {
-			tg::error!(
-				!error,
-				"timed out publishing the authentication invalidation"
-			)
-		})?;
+			.await
+			.map_err(|error| {
+				tg::error!(
+					!error,
+					"timed out publishing the authentication invalidation"
+				)
+			})?;
 		result.map_err(|error| {
 			tg::error!(!error, "failed to publish the authentication invalidation")
 		})?;
