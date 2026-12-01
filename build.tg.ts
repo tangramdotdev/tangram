@@ -853,7 +853,7 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
 		PATH: tg.Mutation.suffix(tg`${nodeModulesArtifact}/node_modules/.bin`, ":"),
 	});
 
-	// Configure foundationdb, whose bindings bindgen generates with libclang. Name libclang's resource directory, because bindgen does not find the compiler's own headers, such as `stdbool.h`, which the RocksDB bindings need.
+	// Configure foundationdb, whose bindings bindgen generates with libclang, which needs no LLVM backends to parse. Name libclang's resource directory, because bindgen does not find the compiler's own headers, such as `stdbool.h`, which the RocksDB bindings need.
 	let pre: tg.Unresolved<tg.Template.Arg> = null;
 	if (useFoundationdb) {
 		const fdbArtifact = foundationdb({ build, host });
@@ -861,6 +861,7 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
 			build,
 			host,
 			...std.args.optional("sdk", sdk),
+			targets: [],
 		});
 		envs.push(fdbArtifact, {
 			LIBCLANG_PATH: tg`${libclangArtifact}/lib`,
