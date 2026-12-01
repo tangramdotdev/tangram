@@ -80,9 +80,6 @@ impl Component {
 		mut arg: tg::sandbox::create::Arg,
 	) -> tg::Result<Option<tg::sandbox::create::Output>> {
 		// Authorize and normalize the sandbox request.
-		if matches!(session.context.principal, tg::Principal::Anonymous) {
-			return Err(tg::error!("unauthorized"));
-		}
 		session
 			.server
 			.components
