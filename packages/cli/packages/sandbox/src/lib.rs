@@ -65,22 +65,45 @@ pub enum Command {
 #[derive(Clone, Debug, Default, clap::Args)]
 #[group(skip)]
 pub struct Options {
-	#[arg(alias = "cpu-max", id = "sandbox.cpu", long = "cpu")]
+	#[arg(
+		alias = "cpu-max",
+		id = "sandbox.cpu",
+		long = "cpu",
+		value_name = "CPU"
+	)]
 	pub cpu: Option<tg::sandbox::Amount>,
 
-	#[arg(id = "sandbox.cpu_min", long = "cpu-min")]
+	#[arg(id = "sandbox.cpu_min", long = "cpu-min", value_name = "CPU")]
 	pub cpu_min: Option<tg::sandbox::Amount>,
 
-	#[arg(id = "sandbox.hostname", long = "hostname")]
+	#[arg(id = "sandbox.hostname", long = "hostname", value_name = "HOSTNAME")]
 	pub hostname: Option<String>,
 
-	#[arg(alias = "memory-max", id = "sandbox.memory", long = "memory", value_parser = parse_bytes)]
+	#[arg(
+		alias = "memory-max",
+		id = "sandbox.memory",
+		long = "memory",
+		value_name = "BYTES",
+		value_parser = parse_bytes,
+	)]
 	pub memory: Option<u64>,
 
-	#[arg(id = "sandbox.memory_min", long = "memory-min", value_parser = parse_bytes)]
+	#[arg(
+		id = "sandbox.memory_min",
+		long = "memory-min",
+		value_name = "BYTES",
+		value_parser = parse_bytes,
+	)]
 	pub memory_min: Option<u64>,
 
-	#[arg(action = clap::ArgAction::Append, id = "sandbox.mounts", long = "mount", num_args = 1, short = 'm')]
+	#[arg(
+		action = clap::ArgAction::Append,
+		id = "sandbox.mounts",
+		long = "mount",
+		num_args = 1,
+		short = 'm',
+		value_name = "MOUNT",
+	)]
 	pub mounts: Vec<tg::sandbox::Mount>,
 
 	#[clap(flatten)]
@@ -89,13 +112,31 @@ pub struct Options {
 	#[clap(flatten)]
 	pub owner: Owner,
 
-	#[arg(action = clap::ArgAction::Append, id = "sandbox.ports", long = "port", num_args = 1, short = 'p')]
+	#[arg(
+		action = clap::ArgAction::Append,
+		id = "sandbox.ports",
+		long = "port",
+		num_args = 1,
+		short = 'p',
+		value_name = "PORT",
+	)]
 	pub ports: Vec<tg::sandbox::Port>,
 
-	#[arg(alias = "storage-max", id = "sandbox.storage", long = "storage", value_parser = parse_bytes)]
+	#[arg(
+		alias = "storage-max",
+		id = "sandbox.storage",
+		long = "storage",
+		value_name = "BYTES",
+		value_parser = parse_bytes,
+	)]
 	pub storage: Option<u64>,
 
-	#[arg(id = "sandbox.storage_min", long = "storage-min", value_parser = parse_bytes)]
+	#[arg(
+		id = "sandbox.storage_min",
+		long = "storage-min",
+		value_name = "BYTES",
+		value_parser = parse_bytes,
+	)]
 	pub storage_min: Option<u64>,
 }
 
@@ -109,6 +150,7 @@ pub struct Network {
 		num_args = 0..=1,
 		overrides_with = "sandbox.network.no_network",
 		require_equals = true,
+		value_name = "NETWORK",
 		value_parser = parse_network,
 	)]
 	network: Option<tg::sandbox::Network>,
@@ -120,22 +162,44 @@ pub struct Network {
 		num_args = 0..=1,
 		overrides_with = "sandbox.network.network",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_network: bool,
 }
 
 #[derive(Clone, Debug, Default, clap::Args)]
 pub struct Owner {
-	#[arg(id = "sandbox.owner.value", long = "owner", conflicts_with_all = ["sandbox.owner.user", "sandbox.owner.group", "sandbox.owner.organization"])]
+	#[arg(
+		conflicts_with_all = ["sandbox.owner.user", "sandbox.owner.group", "sandbox.owner.organization"],
+		id = "sandbox.owner.value",
+		long = "owner",
+		value_name = "OWNER",
+	)]
 	value: Option<tg::principal::Selector>,
 
-	#[arg(id = "sandbox.owner.user", long = "user", conflicts_with_all = ["sandbox.owner.value", "sandbox.owner.group", "sandbox.owner.organization"])]
+	#[arg(
+		conflicts_with_all = ["sandbox.owner.value", "sandbox.owner.group", "sandbox.owner.organization"],
+		id = "sandbox.owner.user",
+		long = "user",
+		value_name = "USER",
+	)]
 	user: Option<tg::principal::Selector>,
 
-	#[arg(id = "sandbox.owner.group", long = "group", conflicts_with_all = ["sandbox.owner.value", "sandbox.owner.user", "sandbox.owner.organization"])]
+	#[arg(
+		conflicts_with_all = ["sandbox.owner.value", "sandbox.owner.user", "sandbox.owner.organization"],
+		id = "sandbox.owner.group",
+		long = "group",
+		value_name = "GROUP",
+	)]
 	group: Option<tg::principal::Selector>,
 
-	#[arg(alias = "org", id = "sandbox.owner.organization", long = "organization", conflicts_with_all = ["sandbox.owner.value", "sandbox.owner.user", "sandbox.owner.group"])]
+	#[arg(
+		alias = "org",
+		conflicts_with_all = ["sandbox.owner.value", "sandbox.owner.user", "sandbox.owner.group"],
+		id = "sandbox.owner.organization",
+		long = "organization",
+		value_name = "ORGANIZATION",
+	)]
 	organization: Option<tg::principal::Selector>,
 }
 
@@ -143,25 +207,29 @@ pub struct Owner {
 pub struct Http2 {
 	#[arg(
 		id = "sandbox.http2.connection_window_size",
-		long = "http2-connection-window-size"
+		long = "http2-connection-window-size",
+		value_name = "BYTES"
 	)]
 	connection_window_size: u32,
 
 	#[arg(
 		id = "sandbox.http2.max_concurrent_reset_streams",
-		long = "http2-max-concurrent-reset-streams"
+		long = "http2-max-concurrent-reset-streams",
+		value_name = "COUNT"
 	)]
 	max_concurrent_reset_streams: usize,
 
 	#[arg(
 		id = "sandbox.http2.max_concurrent_streams",
-		long = "http2-max-concurrent-streams"
+		long = "http2-max-concurrent-streams",
+		value_name = "COUNT"
 	)]
 	max_concurrent_streams: Option<u32>,
 
 	#[arg(
 		id = "sandbox.http2.stream_window_size",
-		long = "http2-stream-window-size"
+		long = "http2-stream-window-size",
+		value_name = "BYTES"
 	)]
 	stream_window_size: u32,
 }

@@ -83,7 +83,14 @@ pub struct TagTimeToLive {
 		overrides_with = "checkin.tag_time_to_live.tag_time_to_live"
 	)]
 	pub no_tag_time_to_live: bool,
-	#[arg(alias = "tag-ttl", id = "checkin.tag_time_to_live.tag_time_to_live", long = "tag-time-to-live", overrides_with = "checkin.tag_time_to_live.no_tag_time_to_live", value_parser = humantime::parse_duration)]
+	#[arg(
+		alias = "tag-ttl",
+		id = "checkin.tag_time_to_live.tag_time_to_live",
+		long = "tag-time-to-live",
+		overrides_with = "checkin.tag_time_to_live.no_tag_time_to_live",
+		value_name = "DURATION",
+		value_parser = humantime::parse_duration,
+	)]
 	pub tag_time_to_live: Option<Duration>,
 }
 
@@ -97,6 +104,7 @@ pub struct Solve {
 		num_args = 0..=1,
 		overrides_with = "checkin.solve.no_solve",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	solve: Option<bool>,
 
@@ -107,6 +115,7 @@ pub struct Solve {
 		num_args = 0..=1,
 		overrides_with = "checkin.solve.solve",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_solve: Option<bool>,
 }
@@ -121,6 +130,7 @@ pub struct Ignore {
 		num_args = 0..=1,
 		overrides_with = "checkin.ignore.no_ignore",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	ignore: Option<bool>,
 
@@ -131,6 +141,7 @@ pub struct Ignore {
 		num_args = 0..=1,
 		overrides_with = "checkin.ignore.ignore",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_ignore: Option<bool>,
 }
@@ -145,6 +156,7 @@ pub struct SourceDependencies {
 		num_args = 0..=1,
 		overrides_with = "checkin.source_dependencies.no_source_dependencies",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	source_dependencies: Option<bool>,
 
@@ -155,6 +167,7 @@ pub struct SourceDependencies {
 		num_args = 0..=1,
 		overrides_with = "checkin.source_dependencies.source_dependencies",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_source_dependencies: Option<bool>,
 }
@@ -169,6 +182,7 @@ pub struct Lock {
 		num_args = 0..=1,
 		overrides_with = "checkin.lock.no_lock",
 		require_equals = true,
+		value_name = "LOCK",
 	)]
 	lock: Option<tg::checkin::Lock>,
 
@@ -191,6 +205,7 @@ pub struct UnsolvedDependencies {
 		num_args = 0..=1,
 		overrides_with = "checkin.unsolved_dependencies.no_unsolved_dependencies",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	unsolved_dependencies: Option<bool>,
 
@@ -201,6 +216,7 @@ pub struct UnsolvedDependencies {
 		num_args = 0..=1,
 		overrides_with = "checkin.unsolved_dependencies.unsolved_dependencies",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_unsolved_dependencies: Option<bool>,
 }
@@ -215,6 +231,7 @@ pub struct CheckoutPointers {
 		num_args = 0..=1,
 		overrides_with = "checkin.checkout_pointers.no_checkout_pointers",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	checkout_pointers: Option<bool>,
 
@@ -225,6 +242,7 @@ pub struct CheckoutPointers {
 		num_args = 0..=1,
 		overrides_with = "checkin.checkout_pointers.checkout_pointers",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_checkout_pointers: Option<bool>,
 }
@@ -238,6 +256,7 @@ pub struct Watch {
 		num_args = 0..=1,
 		overrides_with = "checkin.watch.watch",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_watch: Option<bool>,
 
@@ -249,6 +268,7 @@ pub struct Watch {
 		num_args = 0..=1,
 		overrides_with = "checkin.watch.no_watch",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	watch: Option<bool>,
 }

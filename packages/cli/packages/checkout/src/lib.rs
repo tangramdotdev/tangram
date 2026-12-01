@@ -38,6 +38,7 @@ pub struct Dependencies {
 		num_args = 0..=1,
 		overrides_with = "checkout.dependencies.no_dependencies",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	dependencies: Option<bool>,
 
@@ -48,6 +49,7 @@ pub struct Dependencies {
 		num_args = 0..=1,
 		overrides_with = "checkout.dependencies.dependencies",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_dependencies: Option<bool>,
 }
@@ -62,6 +64,7 @@ pub struct Lock {
 		num_args = 0..=1,
 		overrides_with = "checkout.lock.no_lock",
 		require_equals = true,
+		value_name = "LOCK",
 	)]
 	lock: Option<tg::checkout::Lock>,
 

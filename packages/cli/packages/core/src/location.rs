@@ -12,7 +12,7 @@ pub struct Args {
 	)]
 	local: Option<bool>,
 
-	#[arg(id = "location.location", long = "location")]
+	#[arg(id = "location.location", long = "location", value_name = "LOCATION")]
 	location: Option<tg::location::Arg>,
 
 	/// Use the specified remotes. Pass --remote for the default remote or --remote=<name>[,<name>...] for specific remotes. Can be specified multiple times or comma-separated.
@@ -25,6 +25,7 @@ pub struct Args {
 		require_equals = true,
 		short = 'r',
 		value_delimiter = ',',
+		value_name = "REMOTES",
 		visible_alias = "remote",
 	)]
 	remotes: Option<Vec<String>>,

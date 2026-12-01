@@ -70,6 +70,7 @@ pub struct Eager {
 		num_args = 0..=1,
 		overrides_with = "push.eager.lazy",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	eager: Option<bool>,
 
@@ -80,6 +81,7 @@ pub struct Eager {
 		num_args = 0..=1,
 		overrides_with = "push.eager.eager",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	lazy: Option<bool>,
 }
@@ -93,6 +95,7 @@ pub struct ProcessErrorObjects {
 		num_args = 0..=1,
 		overrides_with = "push.process_error_objects.process_error_objects",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_process_error_objects: Option<bool>,
 
@@ -103,6 +106,7 @@ pub struct ProcessErrorObjects {
 		num_args = 0..=1,
 		overrides_with = "push.process_error_objects.no_process_error_objects",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	process_error_objects: Option<bool>,
 }
@@ -116,6 +120,7 @@ pub struct ProcessOutputObjects {
 		num_args = 0..=1,
 		overrides_with = "push.process_output_objects.process_output_objects",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_process_output_objects: Option<bool>,
 
@@ -126,6 +131,7 @@ pub struct ProcessOutputObjects {
 		num_args = 0..=1,
 		overrides_with = "push.process_output_objects.no_process_output_objects",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	process_output_objects: Option<bool>,
 }
@@ -139,6 +145,7 @@ pub struct TagTargets {
 		num_args = 0..=1,
 		overrides_with = "push.tag_targets.tag_targets",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_tag_targets: Option<bool>,
 
@@ -149,6 +156,7 @@ pub struct TagTargets {
 		num_args = 0..=1,
 		overrides_with = "push.tag_targets.no_tag_targets",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	tag_targets: Option<bool>,
 }

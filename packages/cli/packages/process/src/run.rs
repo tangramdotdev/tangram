@@ -35,7 +35,8 @@ pub struct Options {
 		num_args = 0..=1,
 		require_equals = true,
 		short = 'c',
-		value_parser = checkout_parser()
+		value_name = "PATH",
+		value_parser = checkout_parser(),
 	)]
 	pub checkout: Option<Checkout>,
 
@@ -66,7 +67,7 @@ pub struct Options {
 	pub verbose: bool,
 
 	/// The view to display if the process's stdio is not attached.
-	#[arg(id = "run.view", long = "view")]
+	#[arg(id = "run.view", long = "view", value_name = "VIEW")]
 	pub view: Option<View>,
 }
 

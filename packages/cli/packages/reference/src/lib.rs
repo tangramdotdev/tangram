@@ -12,7 +12,14 @@ pub struct TimeToLive {
 	)]
 	pub no_time_to_live: bool,
 
-	#[arg(alias = "ttl", id = "get.time_to_live.time_to_live", long = "time-to-live", overrides_with = "get.time_to_live.no_time_to_live", value_parser = humantime::parse_duration)]
+	#[arg(
+		alias = "ttl",
+		id = "get.time_to_live.time_to_live",
+		long = "time-to-live",
+		overrides_with = "get.time_to_live.no_time_to_live",
+		value_name = "DURATION",
+		value_parser = humantime::parse_duration,
+	)]
 	pub time_to_live: Option<Duration>,
 }
 

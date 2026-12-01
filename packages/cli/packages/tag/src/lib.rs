@@ -68,7 +68,7 @@ pub struct Tag {
 	pull: Option<tg::node::AncestorsPull>,
 
 	/// Tag the result.
-	#[arg(id = "tag.specifier", long = "tag")]
+	#[arg(id = "tag.specifier", long = "tag", value_name = "TAG")]
 	pub specifier: Option<tg::Specifier>,
 }
 

@@ -109,13 +109,66 @@ fn sandbox_run_preserves_fixed_arity_and_raw_argv() {
 }
 
 #[test]
-fn repeated_scalar_flags_are_rejected() {
+fn repeated_scalar_flags_override_earlier_values() {
+	let (args, _) = parse(&[
+		"--directory",
+		"/one",
+		"--directory",
+		"/two",
+		"run",
+		".#install",
+		"--view",
+		"inline",
+		"--view",
+		"none",
+	])
+	.unwrap();
 	assert_eq!(
-		parse(&["run", ".#install", "--view", "inline", "--view", "none"])
-			.unwrap_err()
-			.kind(),
-		ErrorKind::ArgumentConflict
+		args.global.directory,
+		Some(std::path::PathBuf::from("/two"))
 	);
+	let Command::Run(args) = args.command else {
+		panic!("expected run");
+	};
+	assert!(matches!(
+		args.options.view,
+		Some(tangram_cli_process::run::View::None)
+	));
+}
+
+#[test]
+fn value_names_do_not_expose_internal_ids() {
+	fn check(command: &clap::Command, path: &str) {
+		for arg in command.get_arguments() {
+			if !arg.get_action().takes_values() {
+				continue;
+			}
+			let names = arg.get_value_names().unwrap_or_default();
+			if names.is_empty() {
+				let id = arg.get_id().as_str();
+				assert!(
+					!id.contains('.'),
+					"{path}: arg {id} exposes an internal id as its value name"
+				);
+			} else {
+				for name in names {
+					assert!(
+						!name.as_str().contains('.'),
+						"{path}: arg {} has internal id in value name {}",
+						arg.get_id(),
+						name,
+					);
+				}
+			}
+		}
+		for subcommand in command.get_subcommands() {
+			let path = format!("{path} {}", subcommand.get_name());
+			check(subcommand, &path);
+		}
+	}
+
+	let command = Args::command();
+	check(&command, command.get_name());
 }
 
 #[test]

@@ -12,6 +12,7 @@ pub struct Args {
 		num_args = 0..=1,
 		overrides_with = "server.stop.no_force",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	force: Option<bool>,
 
@@ -22,6 +23,7 @@ pub struct Args {
 		num_args = 0..=1,
 		overrides_with = "server.stop.force",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_force: Option<bool>,
 }

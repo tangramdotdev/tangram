@@ -7,7 +7,7 @@ pub struct Args {
 	#[command(flatten)]
 	pub arg: super::Options,
 
-	#[arg(id = "create.host", long = "host")]
+	#[arg(id = "create.host", long = "host", value_name = "HOST")]
 	pub host: Option<String>,
 
 	#[command(flatten)]
@@ -39,7 +39,14 @@ pub struct TimeToLive {
 	pub no_time_to_live: bool,
 
 	/// The time that the sandbox may go unused before it is destroyed.
-	#[arg(alias = "ttl", id = "create.time_to_live.time_to_live", long = "time-to-live", overrides_with = "create.time_to_live.no_time_to_live", value_parser = humantime::parse_duration)]
+	#[arg(
+		alias = "ttl",
+		id = "create.time_to_live.time_to_live",
+		long = "time-to-live",
+		overrides_with = "create.time_to_live.no_time_to_live",
+		value_name = "DURATION",
+		value_parser = humantime::parse_duration,
+	)]
 	pub time_to_live: Option<Duration>,
 }
 
@@ -54,7 +61,13 @@ pub struct TimeToStop {
 	pub no_time_to_stop: bool,
 
 	/// The time that the sandbox may run without processes before it is stopped.
-	#[arg(id = "create.time_to_stop.time_to_stop", long = "time-to-stop", overrides_with = "create.time_to_stop.no_time_to_stop", value_parser = humantime::parse_duration)]
+	#[arg(
+		id = "create.time_to_stop.time_to_stop",
+		long = "time-to-stop",
+		overrides_with = "create.time_to_stop.no_time_to_stop",
+		value_name = "DURATION",
+		value_parser = humantime::parse_duration,
+	)]
 	pub time_to_stop: Option<Duration>,
 }
 

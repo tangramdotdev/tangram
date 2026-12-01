@@ -20,6 +20,7 @@ mod tests;
 	about = "Tangram is a build system and package manager.",
 	after_help = "Run a process directly with: tg <reference> [options] [-- args]",
 	arg_required_else_help = true,
+	args_override_self = true,
 	before_help = tangram_cli_core::before_help(),
 	disable_help_subcommand = true,
 	name = "tangram",

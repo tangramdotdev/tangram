@@ -18,7 +18,7 @@ pub struct Options {
 	pub blobs: bool,
 
 	/// The depth with which to print the value.
-	#[arg(id = "print.depth", long = "depth")]
+	#[arg(id = "print.depth", long = "depth", value_name = "DEPTH")]
 	pub depth: Option<Depth>,
 
 	/// Whether to pretty print the value.

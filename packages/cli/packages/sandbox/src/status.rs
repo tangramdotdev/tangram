@@ -32,7 +32,13 @@ pub struct Args {
 
 #[derive(Clone, Debug, Default, clap::Args)]
 pub struct Timeout {
-	#[arg(id = "status.timeout.timeout", long = "timeout", overrides_with = "status.timeout.no_timeout", value_parser = humantime::parse_duration)]
+	#[arg(
+		id = "status.timeout.timeout",
+		long = "timeout",
+		overrides_with = "status.timeout.no_timeout",
+		value_name = "DURATION",
+		value_parser = humantime::parse_duration,
+	)]
 	pub timeout: Option<Duration>,
 
 	#[arg(

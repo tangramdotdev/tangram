@@ -54,6 +54,7 @@ pub struct Entries {
 		num_args = 0..=1,
 		overrides_with = "list.entries.no_groups",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	groups: Option<bool>,
 
@@ -71,6 +72,7 @@ pub struct Entries {
 		num_args = 0..=1,
 		overrides_with = "list.entries.no_organizations",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	organizations: Option<bool>,
 
@@ -88,6 +90,7 @@ pub struct Entries {
 		num_args = 0..=1,
 		overrides_with = "list.entries.no_secrets",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	secrets: Option<bool>,
 
@@ -105,6 +108,7 @@ pub struct Entries {
 		num_args = 0..=1,
 		overrides_with = "list.entries.no_tags",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	tags: Option<bool>,
 
@@ -122,6 +126,7 @@ pub struct Entries {
 		num_args = 0..=1,
 		overrides_with = "list.entries.no_users",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	users: Option<bool>,
 
@@ -143,7 +148,14 @@ pub struct TimeToLive {
 	)]
 	pub no_time_to_live: bool,
 
-	#[arg(alias = "ttl", id = "list.time_to_live.time_to_live", long = "time-to-live", overrides_with = "list.time_to_live.no_time_to_live", value_parser = humantime::parse_duration)]
+	#[arg(
+		alias = "ttl",
+		id = "list.time_to_live.time_to_live",
+		long = "time-to-live",
+		overrides_with = "list.time_to_live.no_time_to_live",
+		value_name = "DURATION",
+		value_parser = humantime::parse_duration,
+	)]
 	pub time_to_live: Option<Duration>,
 }
 

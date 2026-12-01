@@ -78,7 +78,8 @@ pub struct RemoteOptions {
 		conflicts_with = "main.remotes.no_remotes",
 		id = "main.remotes.trusted_remotes",
 		long = "trusted-remotes",
-		value_delimiter = ','
+		value_delimiter = ',',
+		value_name = "REMOTES"
 	)]
 	trusted: Option<Vec<String>>,
 
@@ -88,7 +89,8 @@ pub struct RemoteOptions {
 		id = "main.remotes.remotes",
 		long = "remotes",
 		short = 'r',
-		value_delimiter = ','
+		value_delimiter = ',',
+		value_name = "REMOTES"
 	)]
 	values: Option<Vec<String>>,
 }
@@ -104,6 +106,7 @@ pub struct Quiet {
 		overrides_with = "main.quiet.no_quiet",
 		require_equals = true,
 		short = 'q',
+		value_name = "BOOL",
 	)]
 	quiet: Option<bool>,
 
@@ -114,6 +117,7 @@ pub struct Quiet {
 		num_args = 0..=1,
 		overrides_with = "main.quiet.quiet",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_quiet: Option<bool>,
 }
@@ -128,6 +132,7 @@ pub struct Start {
 		num_args = 0..=1,
 		overrides_with = "main.start.no_start",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	start: Option<bool>,
 
@@ -138,6 +143,7 @@ pub struct Start {
 		num_args = 0..=1,
 		overrides_with = "main.start.start",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_start: Option<bool>,
 }

@@ -79,6 +79,7 @@ pub struct AlternateScreen {
 		num_args = 0..=1,
 		overrides_with = "view.alternate_screen.no_alternate_screen",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	alternate_screen: Option<bool>,
 
@@ -90,6 +91,7 @@ pub struct AlternateScreen {
 		num_args = 0..=1,
 		overrides_with = "view.alternate_screen.alternate_screen",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	no_alternate_screen: Option<bool>,
 }

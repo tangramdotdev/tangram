@@ -35,6 +35,7 @@ pub struct Listen {
 		num_args = 0..=1,
 		overrides_with = "serve.listen.listen",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	connect: Option<bool>,
 
@@ -45,6 +46,7 @@ pub struct Listen {
 		num_args = 0..=1,
 		overrides_with = "serve.listen.connect",
 		require_equals = true,
+		value_name = "BOOL",
 	)]
 	listen: Option<bool>,
 }
