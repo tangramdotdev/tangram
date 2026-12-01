@@ -719,7 +719,6 @@ impl Component {
 		mut arg: tg::grant::get::Arg,
 	) -> tg::Result<Option<tg::grant::get::Output>> {
 		let location = session
-			.server
 			.local_location(arg.location.as_ref())
 			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
 		match location {
@@ -911,7 +910,6 @@ impl Component {
 		mut arg: tg::grant::delete::Arg,
 	) -> tg::Result<Option<()>> {
 		let location = session
-			.server
 			.local_location(arg.location.as_ref())
 			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
 		match location {
@@ -1332,7 +1330,6 @@ impl Component {
 		arg: tg::grant::list::Arg,
 	) -> tg::Result<Option<tg::grant::list::Output>> {
 		let location = session
-			.server
 			.local_location(arg.location.as_ref())
 			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
 		match location {

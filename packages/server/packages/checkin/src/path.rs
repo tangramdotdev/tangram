@@ -213,10 +213,7 @@ impl Component {
 		referent: &tg::Referent<tg::artifact::Id>,
 	) -> tg::Result<Option<i64>> {
 		// Get the configured remote.
-		let remote = tg::remote::Selector::Name("default".to_owned());
-		let remote = session
-			.try_get_remote(&remote, tg::remote::get::Arg::default())
-			.await?;
+		let remote = session.try_get_default_remote().await?;
 		if remote.is_none() {
 			return Ok(None);
 		}

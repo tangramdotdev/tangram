@@ -127,7 +127,7 @@ impl Component {
 		let location = reference_options
 			.location
 			.as_ref()
-			.map(|location| session.server.local_location(Some(location)))
+			.map(|location| session.local_location(Some(location)))
 			.transpose()?;
 		let options = tg::referent::Options {
 			id: reference_options.id.clone(),

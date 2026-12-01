@@ -69,12 +69,6 @@ pub async fn await_local_future_over_regions_remotes_futures<T>(
 }
 
 impl Server {
-	/// Resolve one location from the arg, or else this server.
-	pub fn local_location(&self, arg: Option<&tg::location::Arg>) -> tg::Result<tg::Location> {
-		let default = tg::Location::Local(tg::location::Local::default());
-		self.location_with_default(arg, default)
-	}
-
 	/// Normalize a location in this server's region to the location of this server.
 	#[must_use]
 	pub fn normalize_location(&self, location: tg::Location) -> tg::Location {
@@ -129,12 +123,21 @@ impl Server {
 }
 
 impl Session {
+	/// Resolve one location from the arg, or else this server.
+	pub fn local_location(&self, arg: Option<&tg::location::Arg>) -> tg::Result<tg::Location> {
+		let default = tg::Location::Local(tg::location::Local::default());
+		self.server.location_with_default(arg, default)
+	}
+
 	/// Resolve one location for managing named things from the arg, or else the default remote, which stands in for this server, or else this server.
 	pub async fn default_location(
 		&self,
 		arg: Option<&tg::location::Arg>,
 	) -> tg::Result<tg::Location> {
-		let default = if arg.is_none() && self.has_default_remote().await? {
+		let default = if arg.is_none()
+			&& self.has_remotes()
+			&& self.try_get_default_remote().await?.is_some()
+		{
 			tg::Location::Remote(tg::location::Remote {
 				name: "default".into(),
 				region: None,
@@ -143,6 +146,13 @@ impl Session {
 			tg::Location::Local(tg::location::Local::default())
 		};
 		self.server.location_with_default(arg, default)
+	}
+
+	/// Get the remote named default.
+	pub async fn try_get_default_remote(&self) -> tg::Result<Option<tg::remote::get::Output>> {
+		let remote = tg::remote::Selector::Name("default".to_owned());
+		let arg = tg::remote::get::Arg::default();
+		self.try_get_remote(&remote, arg).await
 	}
 
 	/// Get the locations that a create without an explicit location tries in order: this server, each other region, and each remote.
@@ -187,9 +197,7 @@ impl Session {
 		});
 
 		let Some(arg) = arg else {
-			if matches!(self.context.principal, tg::Principal::Anonymous)
-				&& self.server.config.authentication.users.is_some()
-			{
+			if !self.has_remotes() {
 				return Ok(Output {
 					local: Some(Local {
 						current: true,
@@ -282,26 +290,10 @@ impl Session {
 		Ok(output)
 	}
 
-	async fn has_default_remote(&self) -> tg::Result<bool> {
-		// An anonymous session on a server with authentication has no remotes.
-		if matches!(self.context.principal, tg::Principal::Anonymous)
-			&& self.server.config.authentication.users.is_some()
-		{
-			return Ok(false);
-		}
-
-		// Get the remote named default.
-		let remote = tg::remote::Selector::Name("default".to_owned());
-		let arg = tg::remote::get::Arg::default();
-		let output = self
-			.server
-			.components
-			.remote
-			.try_get_remote(self, &remote, arg)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get the default remote"))?;
-
-		Ok(output.is_some())
+	/// Determine whether the session may use remotes, which an anonymous session on a server with authentication may not.
+	fn has_remotes(&self) -> bool {
+		!(matches!(self.context.principal, tg::Principal::Anonymous)
+			&& self.server.config.authentication.users.is_some())
 	}
 }
 

@@ -25,7 +25,7 @@ impl Component {
 		if arg.streams.as_slice() != [tg::process::stdio::Stream::Stdin] {
 			return Err(tg::error!("expected only the stdin stream"));
 		}
-		let location = session.server.local_location(arg.location.as_ref())?;
+		let location = session.local_location(arg.location.as_ref())?;
 		let output = match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),

@@ -16,7 +16,6 @@ impl Component {
 	) -> tg::Result<tg::tag::delete::Output> {
 		session.verify_request_with_network_access()?;
 		let location = session
-			.server
 			.local_location(arg.location.as_ref())
 			.map_err(|error| tg::error!(!error, "failed to resolve the location"))?;
 		match location {

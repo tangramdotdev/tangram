@@ -30,7 +30,7 @@ impl Component {
 		session: &Session,
 		arg: tg::document::Arg,
 	) -> tg::Result<tg::document::Output> {
-		let location = session.server.local_location(arg.location.as_ref())?;
+		let location = session.local_location(arg.location.as_ref())?;
 
 		let output = match location {
 			tg::Location::Local(tg::location::Local {

@@ -19,7 +19,7 @@ impl Component {
 		id: &tg::object::Id,
 		arg: tg::object::put::Arg,
 	) -> tg::Result<tg::object::put::Output> {
-		let location = session.server.local_location(arg.location.as_ref())?;
+		let location = session.local_location(arg.location.as_ref())?;
 
 		let (mut output, trusted) = match location.clone() {
 			tg::Location::Local(tg::location::Local {
