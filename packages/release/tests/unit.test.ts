@@ -1,9 +1,21 @@
 import { expect, test } from "bun:test";
 import { parse } from "../src/args.ts";
+import {
+	checkProfile,
+	entitlements,
+	parseEntitlements,
+} from "../src/bundle.ts";
 import { appcastItem, homebrewFormulaText } from "../src/publish.ts";
-import { derivePublicKey, generateSeed } from "../src/sparkle.ts";
+import { encode, keys } from "../src/keys.ts";
+import {
+	appcastText,
+	derivePublicKey,
+	generateSeed,
+	signaturePlaceholder,
+	verifySignature,
+} from "../src/sparkle.ts";
 import { apkName, rpmName } from "../src/target.ts";
-import { Artifact, serialize } from "../src/tg.ts";
+import { Artifact, Secret, serialize } from "../src/tg.ts";
 
 test("the release takes the smoke stage and --allow-no-smoke, and rejects the old names", () => {
 	const command = parse(["--stage", "smoke", "--allow-no-smoke"]);
@@ -134,3 +146,165 @@ length: 100
 		appcastItem(appcast.replace("</item>", "</item><item></item>")),
 	).toThrow("expected one update");
 });
+
+test("a key's secret holds a text key without its trailing line ending, and a binary key in base64", () => {
+	const text = new TextEncoder().encode(
+		"-----BEGIN KEY-----\nabc\n-----END KEY-----\n",
+	);
+	expect(encode(keys.apt, text)).toBe(
+		"-----BEGIN KEY-----\nabc\n-----END KEY-----",
+	);
+	const binary = new Uint8Array([0, 255, 128, 10]);
+	expect(Buffer.from(encode(keys.developerId, binary), "base64")).toEqual(
+		Buffer.from(binary),
+	);
+	expect(() => encode(keys.apt, new Uint8Array([0xff, 0xfe]))).toThrow(
+		"is not UTF-8 text",
+	);
+	expect(() => encode(keys.apt, new TextEncoder().encode("\n"))).toThrow(
+		"is empty",
+	);
+});
+
+test("a secret is a build arg with its specifier and checksum", () => {
+	const checksum = `sha256:${"0".repeat(64)}`;
+	expect(serialize({ key: new Secret("release/apt", checksum) })).toBe(
+		`{"key":tg.secret("release/apt","${checksum}")}`,
+	);
+	expect(() => new Secret("apt", checksum)).toThrow(
+		"expected a secret specifier",
+	);
+	expect(() => new Secret("release/apt", "sha256:short")).toThrow(
+		"expected the SHA-256 checksum",
+	);
+});
+
+test("the unsigned appcast describes one update with a placeholder for its signature, which the publisher reads once it is signed", () => {
+	const text = appcastText({
+		build: "7",
+		date: new Date(0),
+		length: 42,
+		minimumSystemVersion: "15.0",
+		url: "https://pkgs.tangram.dev/stable/macos/builds/7/Tangram.dmg",
+		version: "1.2.3",
+	});
+	expect(text.split(signaturePlaceholder)).toHaveLength(2);
+	const signed = `${text.replace(signaturePlaceholder, "c2lnbmF0dXJl")}<!-- sparkle-signatures:\nedSignature: ${"A".repeat(86)}==\nlength: 100\n-->\n`;
+	expect(appcastItem(signed)).toEqual({
+		build: 7,
+		enclosure: {
+			edSignature: "c2lnbmF0dXJl",
+			length: "42",
+			url: "https://pkgs.tangram.dev/stable/macos/builds/7/Tangram.dmg",
+		},
+		shortVersionString: "1.2.3",
+	});
+	expect(() =>
+		appcastText({
+			build: "7",
+			date: new Date(0),
+			length: 42,
+			minimumSystemVersion: "15.0",
+			url: 'https://example.com/a"b',
+			version: "1.2.3",
+		}),
+	).toThrow("unexpected characters");
+});
+
+test("a Sparkle signature verifies against the public key of the seed that made it, and not against another", async () => {
+	const { createPrivateKey, sign } = await import("node:crypto");
+	const seed = generateSeed();
+	const privateKey = createPrivateKey({
+		format: "der",
+		key: Buffer.concat([
+			Buffer.from("302e020100300506032b657004220420", "hex"),
+			Buffer.from(seed, "base64"),
+		]),
+		type: "pkcs8",
+	});
+	const data = new TextEncoder().encode("disk image");
+	const signature = sign(null, data, privateKey).toString("base64");
+	expect(verifySignature(derivePublicKey(seed), data, signature)).toBe(true);
+	expect(
+		verifySignature(derivePublicKey(generateSeed()), data, signature),
+	).toBe(false);
+});
+
+test.skipIf(process.platform !== "darwin")(
+	"the file system extension's entitlements name the bundle and the team, and need a Developer ID profile of the team that grants them and allows the certificate, which plutil reads on macOS",
+	async () => {
+		const identifiers = {
+			appBundleId: "dev.tangram.Tangram",
+			appGroup: "TEAM123456.dev.tangram",
+			fskitBundleId: "dev.tangram.Tangram.fskit",
+			team: "TEAM123456",
+		};
+		const extension = await parseEntitlements(
+			await entitlements(
+				`${import.meta.dir}/../../macos/TangramFSKit/Resources/TangramFSKit.entitlements`,
+				identifiers,
+				identifiers.fskitBundleId,
+			),
+		);
+		expect(extension["com.apple.application-identifier"]).toBe(
+			"TEAM123456.dev.tangram.Tangram.fskit",
+		);
+		expect(extension["com.apple.developer.team-identifier"]).toBe("TEAM123456");
+		expect(extension["com.apple.developer.fskit.fsmodule"]).toBe(true);
+		expect(extension["com.apple.security.application-groups"]).toEqual([
+			"TEAM123456.dev.tangram",
+		]);
+		const profile = {
+			certificates: ["CERT"],
+			entitlements: {
+				"com.apple.application-identifier":
+					"TEAM123456.dev.tangram.Tangram.fskit",
+				"com.apple.developer.fskit.fsmodule": true,
+				"com.apple.developer.team-identifier": "TEAM123456",
+				"keychain-access-groups": ["TEAM123456.*"],
+			},
+			expiration: new Date("2040-01-01T00:00:00Z"),
+			name: "Tangram FSKit Developer ID",
+			provisionsAllDevices: true,
+			team: "TEAM123456",
+		};
+		const arg = {
+			certificate: "CERT",
+			entitlements: extension,
+			now: new Date("2030-01-01T00:00:00Z"),
+			team: "TEAM123456",
+		};
+		checkProfile(profile, arg);
+		expect(() =>
+			checkProfile(profile, { ...arg, certificate: "OTHER" }),
+		).toThrow("does not allow the Developer ID certificate");
+		expect(() =>
+			checkProfile(
+				{
+					...profile,
+					entitlements: {
+						...profile.entitlements,
+						"com.apple.developer.fskit.fsmodule": undefined,
+					},
+				},
+				arg,
+			),
+		).toThrow("does not grant com.apple.developer.fskit.fsmodule");
+		expect(() =>
+			checkProfile({ ...profile, provisionsAllDevices: false }, arg),
+		).toThrow("is not a Developer ID profile");
+		expect(() =>
+			checkProfile(profile, { ...arg, now: new Date("2041-01-01T00:00:00Z") }),
+		).toThrow("expired");
+		const app = await parseEntitlements(
+			await entitlements(
+				`${import.meta.dir}/../../macos/Tangram/Resources/Tangram.entitlements`,
+				identifiers,
+				undefined,
+			),
+		);
+		expect(
+			Object.keys(app).filter((key) => key.startsWith("com.apple.developer.")),
+		).toEqual([]);
+	},
+);

@@ -23,6 +23,7 @@ export type Command =
 			tag: string;
 	  }
 	| { kind: "image publish"; tag: string }
+	| { kind: "keys" }
 	| { kind: "sparkle bootstrap" };
 
 const localBuild = "pass --stage compile --stage package for a local build";
@@ -38,14 +39,15 @@ The smoke stage runs on an x86_64 Linux machine, which smoke tests its x86_64 Li
 Use --retry to retry failed builds.
 The package stage builds a container image for each GNU Linux target with Tangram and std.image, which requires Linux, and saves it under release/image/.
 Packaging a macOS target requires both macOS targets, aarch64-darwin and x86_64-darwin, a Mac, and a numeric --version, and includes Tangram.dmg, a universal app that combines both targets' tangram executables and VFS provider libraries. Signed macOS packaging also requires a positive --build-number, and includes the Sparkle appcast.
-The package stage signs and notarizes the macOS binaries when TANGRAM_APPLE_P12, TANGRAM_APPLE_P12_PASSWORD_FILE, and TANGRAM_APPLE_API_KEY are set. It signs the rpm and apk packages, generates the repository metadata over them in a sandboxed Tangram build, and then signs the metadata, using the apt, rpm, apk, and Sparkle keys that it downloads with the authenticated cf CLI.
-Downloaded keys are stored temporarily under keys/. Use --no-sign for local unsigned packages and repository metadata.
+Signing reads the release's keys from the local Tangram secrets that \`tg run ./packages/release#keys\` creates. The package stage signs the rpm and apk packages in sandboxed Tangram builds, generates the repository metadata over them in a sandboxed Tangram build, and then signs the metadata in sandboxed Tangram builds, which read the apt, rpm, and apk keys from their secrets and are never cached. On a Mac, it signs the macOS binaries, the app, and the disk image with the Developer ID identity in a temporary keychain, notarizes them with the App Store Connect API key, and signs the Sparkle update in a sandboxed Tangram build.
+Use --no-sign for local unsigned packages and repository metadata.
 Existing assets can be replaced, including for version 0.0.0.
 
 Other commands, run with \`bun packages/release/src/release.ts <command>\`:
   image build [--fast] [--platform <linux/amd64|linux/arm64>] [--tag <tag>]  Build the container image and load it into Docker.
   image publish [--tag <tag>]  Build the container image for every platform, push each one, and publish an index of them.
-  sparkle bootstrap  Create the production Sparkle key, or recover it from the key bucket, and write packages/macos/SparklePublicKey.txt.`;
+  keys  Download the release's keys from the private key bucket with the authenticated cf CLI, and create or update their local Tangram secrets. Also run as \`tg run ./packages/release#keys\`.
+  sparkle bootstrap  Create the production Sparkle key, or recover it from the key bucket, store it in its local Tangram secret, and write packages/macos/SparklePublicKey.txt.`;
 
 export const smokeUsage = `Usage: tg run ./packages/release#smoke -- [--target <target>] [--version <version>] [--allow-no-smoke] [--retry]
 
@@ -62,6 +64,12 @@ export const parse = (args: Array<string>): Command => {
 	}
 	if (first === "image") {
 		throw new Error("expected image build or image publish");
+	}
+	if (first === "keys") {
+		if (args.length > 1) {
+			throw new Error("the keys command takes no arguments");
+		}
+		return { kind: "keys" };
 	}
 	if (first === "sparkle") {
 		if (second !== "bootstrap" || rest.length > 0) {

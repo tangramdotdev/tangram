@@ -12,9 +12,27 @@ export class Artifact {
 	}
 }
 
-/** A value that a build takes as its arg, which is written in Tangram's value syntax: JSON with artifacts. */
+/** A secret in the local Tangram server, with the checksum of its value, which a sandboxed build without network access requires to read it. */
+export class Secret {
+	readonly checksum: string;
+	readonly specifier: string;
+
+	constructor(specifier: string, checksum: string) {
+		if (!/^[0-9A-Za-z._-]+(\/[0-9A-Za-z._-]+)+$/.test(specifier)) {
+			throw new Error(`expected a secret specifier, got ${specifier}`);
+		}
+		if (!/^sha256:[0-9a-f]{64}$/.test(checksum)) {
+			throw new Error("expected the SHA-256 checksum of a secret's value");
+		}
+		this.checksum = checksum;
+		this.specifier = specifier;
+	}
+}
+
+/** A value that a build takes as its arg, which is written in Tangram's value syntax: JSON with artifacts and secrets. */
 export type Value =
 	| Artifact
+	| Secret
 	| Array<Value>
 	| boolean
 	| number
@@ -23,6 +41,9 @@ export type Value =
 	| { [key: string]: Value };
 
 export type BuildOptions = {
+	/** Require a new process instead of a cached one when false, for a build whose output must not be reused, such as a signature. */
+	cached?: boolean | undefined;
+
 	/** Retry failed builds. */
 	retry?: boolean | undefined;
 };
@@ -110,6 +131,9 @@ export const serialize = (value: Value): string => {
 	if (value instanceof Artifact) {
 		return value.id;
 	}
+	if (value instanceof Secret) {
+		return `tg.secret(${JSON.stringify(value.specifier)},${JSON.stringify(value.checksum)})`;
+	}
 	if (Array.isArray(value)) {
 		return `[${value.map(serialize).join(",")}]`;
 	}
@@ -135,6 +159,7 @@ const buildCommand = (
 	"tg",
 	"build",
 	`${module}#${name}`,
+	...(options.cached === false ? ["--cached=false"] : []),
 	...(options.retry === true ? ["--retry"] : []),
 	...(arg === undefined ? [] : ["--arg-value", serialize(arg)]),
 ];

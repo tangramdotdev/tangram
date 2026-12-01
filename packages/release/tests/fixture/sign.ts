@@ -27,12 +27,12 @@ export const signPackages: typeof real.signPackages = async (
 };
 
 export const signRepositories: typeof real.signRepositories = async (
-	_version,
 	targets,
 ) => {
 	if (gnuArchitectures(targets).length > 0) {
 		const release = await fs.readFile("release/apt/Release", "utf8");
 		await Bun.write("release/apt/InRelease", `signed ${release}`);
+		await Bun.write("release/apt/Release.gpg", `signature of ${release}`);
 		await Bun.write("release/apt/tangram-apt.asc", "apt key");
 		const repomd = await fs.readFile("release/rpm/repodata/repomd.xml", "utf8");
 		await Bun.write(

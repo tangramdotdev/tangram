@@ -1,5 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import * as bundle from "./bundle.ts";
+import * as codesign from "./codesign.ts";
 import * as dmg from "./dmg.ts";
 import * as file from "./file.ts";
 import * as process_ from "./process.ts";
@@ -24,7 +26,10 @@ const executables = [
 
 /** The macOS identifiers that packages/macos/scripts/identifiers.nu computes from the xcconfig files. */
 type Identifiers = {
+	app_bundle_id: { release: string };
+	app_group_identifier: string;
 	development_team: string;
+	fskit_bundle_id: { release: string };
 };
 
 export type Options = {
@@ -107,8 +112,6 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 	const libraryPath = path.join(buildPath, "Libraries");
 	const sourcePath = path.resolve(arg.tangram);
 	const providerPath = path.resolve(arg.provider);
-	const exportOptionsPath = path.join(macos, "ExportOptions.plist");
-	const profile = process.env.TANGRAM_NOTARY_PROFILE ?? "Tangram";
 	const doctor = path.join(macos, "scripts/doctor.nu");
 
 	// Check the version, the build number, and the Sparkle key.
@@ -136,10 +139,37 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 	const feedUrl = sign
 		? "https://pkgs.tangram.dev/stable/macos/appcast.xml"
 		: (process.env.TANGRAM_SPARKLE_TEST_FEED_URL ?? "");
+	const ids = await identifiers();
+	const signing = {
+		appBundleId: ids.app_bundle_id.release,
+		appGroup: ids.app_group_identifier,
+		fskitBundleId: ids.fskit_bundle_id.release,
+		team: ids.development_team,
+	};
+	if (sign) {
+		const profile = bundle.profilePath(signing.fskitBundleId);
+		if (!(await file.exists(profile))) {
+			throw new Error(
+				`expected the Developer ID provisioning profile of the file system extension at ${profile}`,
+			);
+		}
+		const extensionEntitlements = await bundle.parseEntitlements(
+			await bundle.entitlements(
+				path.join(macos, "TangramFSKit/Resources/TangramFSKit.entitlements"),
+				signing,
+				signing.fskitBundleId,
+			),
+		);
+		bundle.checkProfile(await bundle.readProfile(profile), {
+			entitlements: extensionEntitlements,
+			now: new Date(),
+			team: signing.team,
+		});
+	}
 	step("Checking the macOS release environment");
 	await process_.exec(
 		sign
-			? ["nu", doctor, "--prebuilt", "--release", "--notary-profile", profile]
+			? ["nu", doctor, "--prebuilt", "--release"]
 			: ["nu", doctor, "--prebuilt"],
 	);
 
@@ -162,7 +192,7 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 
 	step("Generating the Xcode project");
 	const env = {
-		TANGRAM_DEVELOPMENT_TEAM: (await identifiers()).development_team,
+		TANGRAM_DEVELOPMENT_TEAM: signing.team,
 	};
 	await process_.exec(
 		["xcodegen", "generate", "--spec", path.join(macos, "project.yml")],
@@ -173,7 +203,7 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 	await process_.exec(
 		[
 			"xcodebuild",
-			...(sign ? ["-allowProvisioningUpdates"] : ["CODE_SIGNING_ALLOWED=NO"]),
+			"CODE_SIGNING_ALLOWED=NO",
 			"-archivePath",
 			archivePath,
 			"-configuration",
@@ -207,92 +237,99 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 		throw new Error("the archive does not contain the tangram executable");
 	}
 
+	// Sign a copy of the unsigned archived app, and notarize the app and its disk image, with the Developer ID identity and the App Store Connect API key from the local secrets, and sign the Sparkle update.
+	const finish = async (credentials: codesign.Credentials | undefined) => {
+		if (credentials !== undefined) {
+			step("Signing Tangram with the Developer ID identity");
+			await fs.mkdir(exportPath, { recursive: true });
+			await process_.exec(["ditto", archivedApp, appPath]);
+			if (!credentials.name.endsWith(`(${signing.team})`)) {
+				throw new Error(
+					`the Developer ID identity is not of the team ${signing.team}`,
+				);
+			}
+			await bundle.sign(appPath, credentials, signing);
+		}
+		if (!(await file.exists(appPath))) {
+			throw new Error(`the app was not found at ${appPath}`);
+		}
+		if (
+			!(await file.isExecutable(path.join(appPath, "Contents/Helpers/tangram")))
+		) {
+			throw new Error("the app does not contain the tangram executable");
+		}
+		step("Checking that the app is universal");
+		for (const executable of executables) {
+			await verifyArchitectures(path.join(appPath, executable));
+		}
+		if (credentials !== undefined) {
+			await verifySigning(appPath, credentials.name);
+		}
+
+		step("Creating the drag-to-Applications disk image");
+		await dmg.create(appPath, dmgPath);
+		if (credentials !== undefined) {
+			await process_.exec([
+				"codesign",
+				"--sign",
+				credentials.identity,
+				"--keychain",
+				credentials.keychain,
+				"--timestamp",
+				dmgPath,
+			]);
+			await codesign.notarize(dmgPath, credentials);
+			await process_.exec(["xcrun", "stapler", "staple", dmgPath]);
+			await process_.exec(["xcrun", "stapler", "validate", dmgPath]);
+			await process_.exec(["codesign", "--verify", "--strict", dmgPath]);
+			await process_.exec([
+				"spctl",
+				"--assess",
+				"--type",
+				"open",
+				"--context",
+				"context:primary-signature",
+				"--verbose=2",
+				dmgPath,
+			]);
+
+			// Staple the ticket that the disk image submission also created for the bundled app.
+			await process_.exec(["xcrun", "stapler", "staple", appPath]);
+			await process_.exec(["xcrun", "stapler", "validate", appPath]);
+			await process_.exec([
+				"codesign",
+				"--verify",
+				"--deep",
+				"--strict",
+				"--verbose=2",
+				appPath,
+			]);
+			await process_.exec(["spctl", "-a", "-vvv", "-t", "exec", appPath]);
+		}
+		await process_.exec(["hdiutil", "verify", dmgPath]);
+
+		if (credentials !== undefined) {
+			step("Signing the Sparkle update");
+			const minimumSystemVersion = await process_.text([
+				"plutil",
+				"-extract",
+				"LSMinimumSystemVersion",
+				"raw",
+				path.join(appPath, "Contents/Info.plist"),
+			]);
+			await sparkle.appcast({
+				build: buildNumber,
+				dmg: dmgPath,
+				minimumSystemVersion,
+				output: appcastPath,
+				version,
+			});
+		}
+	};
 	if (sign) {
-		step("Exporting Tangram with Developer ID signing");
-		await process_.exec(
-			[
-				"xcodebuild",
-				"-allowProvisioningUpdates",
-				"-archivePath",
-				archivePath,
-				"-exportArchive",
-				"-exportOptionsPlist",
-				exportOptionsPath,
-				"-exportPath",
-				exportPath,
-			],
-			{ env },
-		);
-	}
-	if (!(await file.exists(appPath))) {
-		throw new Error(`the app was not found at ${appPath}`);
-	}
-	if (
-		!(await file.isExecutable(path.join(appPath, "Contents/Helpers/tangram")))
-	) {
-		throw new Error("the app does not contain the tangram executable");
-	}
-	step("Checking that the app is universal");
-	for (const executable of executables) {
-		await verifyArchitectures(path.join(appPath, executable));
-	}
-	const identity = sign ? await verifySigning(appPath) : undefined;
-
-	step("Creating the drag-to-Applications disk image");
-	await dmg.create(appPath, dmgPath);
-	if (identity !== undefined) {
-		await process_.exec([
-			"codesign",
-			"--sign",
-			identity,
-			"--timestamp",
-			dmgPath,
-		]);
-		await process_.exec([
-			"xcrun",
-			"notarytool",
-			"submit",
-			dmgPath,
-			"--keychain-profile",
-			profile,
-			"--wait",
-		]);
-		await process_.exec(["xcrun", "stapler", "staple", dmgPath]);
-		await process_.exec(["xcrun", "stapler", "validate", dmgPath]);
-		await process_.exec(["codesign", "--verify", "--strict", dmgPath]);
-		await process_.exec([
-			"spctl",
-			"--assess",
-			"--type",
-			"open",
-			"--context",
-			"context:primary-signature",
-			"--verbose=2",
-			dmgPath,
-		]);
-
-		// Staple the ticket that the disk image submission also created for the bundled app.
-		await process_.exec(["xcrun", "stapler", "staple", appPath]);
-		await process_.exec(["xcrun", "stapler", "validate", appPath]);
-		await process_.exec([
-			"codesign",
-			"--verify",
-			"--deep",
-			"--strict",
-			"--verbose=2",
-			appPath,
-		]);
-		await process_.exec(["spctl", "-a", "-vvv", "-t", "exec", appPath]);
-	}
-	await process_.exec(["hdiutil", "verify", dmgPath]);
-
-	if (sign) {
-		step("Signing the Sparkle update");
-		const tool = path.join(
-			derivedDataPath,
-			"SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast",
-		);
-		await sparkle.appcast(tool, dmgPath, appcastPath, buildNumber);
+		await codesign.withCredentials(finish);
+	} else {
+		await finish(undefined);
 	}
 
 	info(`Packaged Tangram at ${dmgPath}.`);
@@ -324,8 +361,8 @@ const verifyArchitectures = async (input: string) => {
 	}
 };
 
-/** Check that the exported app is signed with a Developer ID Application identity and a secure timestamp, and get the identity. */
-const verifySigning = async (app: string) => {
+/** Check that the exported app is signed with the Developer ID Application identity and a secure timestamp. */
+const verifySigning = async (app: string, identity: string) => {
 	await process_.exec([
 		"codesign",
 		"--verify",
@@ -342,9 +379,9 @@ const verifySigning = async (app: string) => {
 	const authority = details
 		.split("\n")
 		.find((line) => line.startsWith("Authority=Developer ID Application"));
-	if (signature.exitCode !== 0 || authority === undefined) {
+	if (signature.exitCode !== 0 || authority !== `Authority=${identity}`) {
 		throw new Error(
-			"the exported app is not signed with a Developer ID Application identity",
+			`the exported app is not signed with the identity ${identity}`,
 		);
 	}
 	if (!details.includes("Timestamp=")) {
@@ -352,7 +389,6 @@ const verifySigning = async (app: string) => {
 			"the exported app does not have a secure signing timestamp",
 		);
 	}
-	return authority.replace("Authority=", "");
 };
 
 const step = (message: string) => {

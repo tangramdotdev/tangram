@@ -143,7 +143,7 @@ export const repository = async (
 				);
 			}
 
-			// Build the metadata, and place it beside the packages, replacing the rpm repodata as a whole and removing an earlier signature of the apt release file.
+			// Build the metadata, and place it beside the packages, replacing the rpm repodata as a whole and removing the earlier signatures of the apt release file.
 			const output = path.join(temporary, "output");
 			const arg = {
 				...artifacts,
@@ -157,7 +157,9 @@ export const repository = async (
 						path.join("release/apt", name),
 					);
 				}
-				await fs.rm("release/apt/InRelease", { force: true });
+				for (const name of ["InRelease", "Release.gpg"]) {
+					await fs.rm(path.join("release/apt", name), { force: true });
+				}
 			}
 			if (await file.isDirectory(path.join(output, "rpm"))) {
 				if (await file.exists("release/rpm/repodata")) {

@@ -14,6 +14,7 @@ const repository = path.resolve(import.meta.dir, "../../..");
 
 /** The files of the repository that the fake repository copies. */
 const copies = [
+	"packages/release/sparkle.tg.ts",
 	"packages/release/tangram.ts",
 	"rust-toolchain.toml",
 	"scripts/context.tg.ts",
@@ -314,7 +315,7 @@ const fixture = async (
 ) => {
 	// Write the files.
 	const files: Record<string, string> = {
-		".gitignore": "/keys/\n/release\n/target\n__pycache__\n",
+		".gitignore": "/release\n/target\n__pycache__\n",
 		"Cargo.toml": '[workspace.package]\nversion = "0.0.0"\n',
 		"build.tg.ts": await Bun.file(
 			path.join(import.meta.dir, "fixture/build.tg.ts"),
@@ -356,7 +357,7 @@ const fixture = async (
 };
 
 const removeTree = async (directory: string) => {
-	await check(["chmod", "-R", "u+w", directory], {
+	await check(["chmod", "-R", "u+rwx", directory], {
 		cwd: os.tmpdir(),
 		env: process.env as Record<string, string>,
 	}).catch(() => {});
