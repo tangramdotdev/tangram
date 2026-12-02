@@ -976,22 +976,35 @@ impl State {
 	#[cfg(target_os = "macos")]
 	fn scan(&self) -> Vec<Event> {
 		// Create an event for each path whose metadata differs from the metadata that the graph recorded for it. A created or removed entry changes the metadata of its directory.
-		self.graph
-			.nodes
-			.values()
-			.filter_map(|node| {
-				let path = node.path.as_ref()?;
-				let change = tangram_server_checkin_common::path_change(&self.graph, path);
-				let kind = match change {
-					tangram_server_checkin_common::PathChange::Modified => EventKind::Modify,
-					tangram_server_checkin_common::PathChange::Removed => EventKind::Remove,
-					tangram_server_checkin_common::PathChange::Replaced => EventKind::Rename,
-					tangram_server_checkin_common::PathChange::Unchanged => return None,
-				};
-				tracing::trace!(path = %path.display(), ?kind, "scanned");
-				Some(Event::new(kind, vec![path.clone()]))
-			})
-			.collect()
+		let mut events = Vec::new();
+		for node in self.graph.nodes.values() {
+			let Some(path) = node.path.as_ref() else {
+				continue;
+			};
+			let change = tangram_server_checkin_common::path_change(&self.graph, path);
+			let kind = match change {
+				tangram_server_checkin_common::PathChange::Modified => EventKind::Modify,
+				tangram_server_checkin_common::PathChange::Removed => EventKind::Remove,
+				tangram_server_checkin_common::PathChange::Replaced => EventKind::Rename,
+				tangram_server_checkin_common::PathChange::Unchanged => continue,
+			};
+			tracing::trace!(path = %path.display(), ?kind, "scanned");
+			events.push(Event::new(kind, vec![path.clone()]));
+
+			// Create an event for an ignore file that was created in a directory, because it changes which paths beneath the directory are ignored.
+			if !self.ignore || !node.variant.is_directory() {
+				continue;
+			}
+			for name in [".gitignore", ".tangramignore"] {
+				let path = path.join(name);
+				if self.graph.paths.get(&path).is_none() && std::fs::symlink_metadata(&path).is_ok()
+				{
+					events.push(Event::new(EventKind::Create, vec![path]));
+				}
+			}
+		}
+
+		events
 	}
 
 	fn changes(event: &Event) -> HashSet<&Path, fnv::FnvBuildHasher> {
