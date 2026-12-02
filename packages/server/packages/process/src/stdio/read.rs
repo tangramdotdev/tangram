@@ -475,6 +475,7 @@ impl Component {
 
 			Some(wakeups)
 		};
+		let mut delivered = false;
 		let mut positioned = false;
 		let mut outcome = None;
 		'outer: loop {
@@ -484,53 +485,68 @@ impl Component {
 				.map_err(|error| tg::error!(!error, "failed to get the process"))?;
 			let data = data.ok_or_else(|| tg::error!(%id, "missing the process data"))?;
 			// Read the completion marker before draining so every committed chunk is visible.
-			let end = if data.log.is_some() {
-				None
-			} else if data.status.is_finished() && data.started_at.is_none() {
-				Some(tg::process::stdio::End {
-					combined_position: 0,
-					stream_positions: [
-						(tg::process::stdio::Stream::Stderr, 0),
-						(tg::process::stdio::Stream::Stdout, 0),
-					]
-					.into(),
-				})
-			} else if let Some(end) = session.server.cache.try_get_log_end(id).await? {
-				Some(tg::process::stdio::End {
-					combined_position: end.position,
-					stream_positions: [
-						(tg::process::stdio::Stream::Stderr, end.stderr_position),
-						(tg::process::stdio::Stream::Stdout, end.stdout_position),
-					]
-					.into(),
-				})
-			} else if data.status.is_finished() {
-				let streams = BTreeSet::from([
-					tg::process::stdio::Stream::Stderr,
-					tg::process::stdio::Stream::Stdout,
-				]);
-				let arg = tangram_cache::log::length::Arg {
-					process: id.clone(),
-					streams,
+			let end =
+				if data.log.is_some() {
+					None
+				} else if data.status.is_finished() && data.started_at.is_none() {
+					Some(tg::process::stdio::End {
+						combined_position: 0,
+						stream_positions: [
+							(tg::process::stdio::Stream::Stderr, 0),
+							(tg::process::stdio::Stream::Stdout, 0),
+						]
+						.into(),
+					})
+				} else if data.status.is_finished() {
+					let streams = BTreeSet::from([
+						tg::process::stdio::Stream::Stderr,
+						tg::process::stdio::Stream::Stdout,
+					]);
+					let arg = tangram_cache::log::length::Arg {
+						process: id.clone(),
+						streams,
+					};
+					let (end, length) = tokio::try_join!(
+						session.server.cache.try_get_log_end(id),
+						session.server.cache.try_get_log_length(arg),
+					)
+					.map_err(|error| tg::error!(!error, "failed to get the log state"))?;
+					if let Some(end) = end {
+						Some(tg::process::stdio::End {
+							combined_position: end.position,
+							stream_positions: [
+								(tg::process::stdio::Stream::Stderr, end.stderr_position),
+								(tg::process::stdio::Stream::Stdout, end.stdout_position),
+							]
+							.into(),
+						})
+					} else if length.unwrap_or_default() == 0 {
+						if delivered {
+							return Err(tg::error!("the process log expired"));
+						}
+						Some(tg::process::stdio::End {
+							combined_position: 0,
+							stream_positions: [
+								(tg::process::stdio::Stream::Stderr, 0),
+								(tg::process::stdio::Stream::Stdout, 0),
+							]
+							.into(),
+						})
+					} else {
+						None
+					}
+				} else {
+					session.server.cache.try_get_log_end(id).await?.map(|end| {
+						tg::process::stdio::End {
+							combined_position: end.position,
+							stream_positions: [
+								(tg::process::stdio::Stream::Stderr, end.stderr_position),
+								(tg::process::stdio::Stream::Stdout, end.stdout_position),
+							]
+							.into(),
+						}
+					})
 				};
-				let length = session
-					.server
-					.cache
-					.try_get_log_length(arg)
-					.await
-					.map_err(|error| tg::error!(!error, "failed to get the log length"))?
-					.unwrap_or_default();
-				(length == 0).then(|| tg::process::stdio::End {
-					combined_position: 0,
-					stream_positions: [
-						(tg::process::stdio::Stream::Stderr, 0),
-						(tg::process::stdio::Stream::Stdout, 0),
-					]
-					.into(),
-				})
-			} else {
-				None
-			};
 			let previous = (arg.position, arg.length);
 			let (end, mut stream) = session
 				.server
@@ -590,6 +606,7 @@ impl Component {
 				{
 					break 'outer;
 				}
+				delivered = true;
 				if arg.length.is_some_and(|length| length == 0) {
 					break;
 				}

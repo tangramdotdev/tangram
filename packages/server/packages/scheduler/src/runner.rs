@@ -1883,7 +1883,8 @@ impl Component {
 				if indexed.boot != Some(boot) || !data.status.is_finished() {
 					continue;
 				}
-				if data.log.is_none()
+				if (data.stdout.is_log() || data.stderr.is_log())
+					&& data.log.is_none()
 					&& data.started_at.is_some()
 					&& let Err(error) = self.end_ended_process_log(server, &process).await
 				{
@@ -1929,18 +1930,20 @@ impl Component {
 				.unwrap_or_default();
 			Ok::<_, tg::Error>(position)
 		};
-		let (position, stderr_position, stdout_position) = tokio::try_join!(
-			length(BTreeSet::from([
-				tg::process::stdio::Stream::Stderr,
-				tg::process::stdio::Stream::Stdout,
-			])),
+		let position = length(BTreeSet::from([
+			tg::process::stdio::Stream::Stderr,
+			tg::process::stdio::Stream::Stdout,
+		]))
+		.await
+		.map_err(|error| tg::error!(!error, %process, "failed to get the log position"))?;
+		if position == 0 {
+			return Ok(());
+		}
+		let (stderr_position, stdout_position) = tokio::try_join!(
 			length(BTreeSet::from([tg::process::stdio::Stream::Stderr])),
 			length(BTreeSet::from([tg::process::stdio::Stream::Stdout])),
 		)
 		.map_err(|error| tg::error!(!error, %process, "failed to get the log positions"))?;
-		if position == 0 {
-			return Ok(());
-		}
 		let end = tg::process::log::End {
 			position,
 			stderr_position,

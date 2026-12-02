@@ -102,40 +102,29 @@ impl Component {
 			return Err(tg::error!("invalid stdio stream"));
 		}
 		let tokens = arg.tokens.local_authorization();
-		let output = session
-			.server
-			.components
-			.process
-			.try_get_process_local(session, id, false, false, tokens)
-			.await?
-			.ok_or_else(|| tg::error!("expected the process to exist"))?;
-
-		let mut inner = if let Some(log) = output.data.log {
-			let blob = tg::Blob::with_referent(log);
-			let mut reader = session.server.components.read.reader(session, blob).await?;
-			let index = Self::read_log_index_from_blob(&mut reader).await?;
-			Inner::Blob(BlobInner {
-				entry: 0,
-				index,
-				reader,
-			})
+		let mut inner = if end.as_ref().is_some_and(|end| end.combined_position == 0) {
+			Self::authorize_process_log(session, id, tokens).await?;
+			Inner::Empty
 		} else {
-			// Authorize.
-			let permission = tg::authorization::Permission::Process(
-				tg::authorization::permission::process::Permission::NodeLogObjects,
-			);
-			let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
-			let authorized = session
-				.authorize(resource, permission)
+			let output = session
+				.server
+				.components
+				.process
+				.try_get_process_local(session, id, false, false, tokens)
 				.await?
-				.check_exhaustion()?;
-			if !authorized.permissions.contains(permission) {
-				return Err(tg::error!("unauthorized"));
-			}
+				.ok_or_else(|| tg::error!("expected the process to exist"))?;
 
-			if end.as_ref().is_some_and(|end| end.combined_position == 0) {
-				Inner::Empty
+			if let Some(log) = output.data.log {
+				let blob = tg::Blob::with_referent(log);
+				let mut reader = session.server.components.read.reader(session, blob).await?;
+				let index = Self::read_log_index_from_blob(&mut reader).await?;
+				Inner::Blob(BlobInner {
+					entry: 0,
+					index,
+					reader,
+				})
 			} else {
+				Self::authorize_process_log(session, id, tokens).await?;
 				Inner::Cache(CacheInner {
 					process: id.clone(),
 					session: session.clone(),
@@ -314,6 +303,26 @@ impl Component {
 		.boxed();
 
 		Ok((end, stream))
+	}
+
+	async fn authorize_process_log(
+		session: &Session,
+		id: &tg::process::Id,
+		tokens: &[tg::authorization::Token],
+	) -> tg::Result<()> {
+		let permission = tg::authorization::Permission::Process(
+			tg::authorization::permission::process::Permission::NodeLogObjects,
+		);
+		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let authorized = session
+			.authorize(resource, permission)
+			.await?
+			.check_exhaustion()?;
+		if !authorized.permissions.contains(permission) {
+			return Err(tg::error!("unauthorized"));
+		}
+
+		Ok(())
 	}
 }
 

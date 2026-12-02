@@ -1824,10 +1824,14 @@ impl Component {
 		let mut writer = tangram_server_log_common::Writer::new(session);
 		let clock = session.server.clock.clone();
 
-		// Stream the log chunks to the process's location as one stdio write.
+		// Stream the log chunks to the process's location once the process writes a chunk.
 		let capacity = session.server.config.runner.log_channel_capacity;
-		let (sender, chunks) = tokio::sync::mpsc::channel(capacity);
+		let (sender, mut chunks) = tokio::sync::mpsc::channel(capacity);
 		let write = async {
+			let Some(first) = chunks.recv().await else {
+				return Ok(());
+			};
+			let first = first?;
 			let session = Self::try_get_process_session(session, &id)
 				.ok_or_else(|| tg::error!(%id, "failed to get the process session"))?;
 			let arg = tg::process::stdio::write::stream::Arg {
@@ -1836,7 +1840,9 @@ impl Component {
 				streams,
 				tokens: tg::authorization::Tokens::default(),
 			};
-			let chunks = tokio_stream::wrappers::ReceiverStream::new(chunks).boxed();
+			let chunks = futures::stream::once(future::ready(Ok(first)))
+				.chain(tokio_stream::wrappers::ReceiverStream::new(chunks))
+				.boxed();
 			session
 				.write_process_stdio_all(&tg::Either::Right(id.clone()), arg, chunks)
 				.await
