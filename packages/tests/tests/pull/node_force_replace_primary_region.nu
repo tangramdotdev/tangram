@@ -17,12 +17,11 @@ let common = {
 let instance = instance --cloud --primary-region primary --regions $regions --config $common
 let remote_primary = server spawn --instance $instance --region primary --name remote-primary --url (instance region url $instance primary)
 let remote_secondary = server spawn --instance $instance --region secondary --name remote-secondary --url (instance region url $instance secondary)
-tg --url $remote_secondary.url remote put default $local_source.url
-
 let old_root = tg --url $remote_primary.url group create tree | from json
 let old_child = tg --url $remote_primary.url group create tree/old | from json
 tg --url $remote_primary.url index --database
 
+tg --url $remote_secondary.url remote put default $local_source.url
 tg --url $remote_secondary.url pull --force --group-children tree
 tg --url $remote_primary.url index --database
 
