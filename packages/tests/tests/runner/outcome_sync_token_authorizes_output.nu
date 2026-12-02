@@ -32,7 +32,7 @@ let process = $referent | referent node
 checkpoint wait $outcome --timeout 50sec | ignore
 
 # Make the remote's waits for indexing fail, so that the remote cannot record the outcome's sync in its index, and then release the push.
-tg --url $remote.url --token $root_token checkpoint panic indexer.wait.complete
+let panic = tg --url $remote.url --token $root_token checkpoint watch --panic indexer.wait.complete | from json | get watch
 checkpoint unwatch $outcome
 success (tg --url $local.url wait $referent | complete) 'the build should finish'
 
@@ -56,7 +56,7 @@ success $get 'the sync token should authorize the output while the index has not
 
 # Let the remote record the sync, and wait for the service of the sync to stop.
 let stopped = checkpoint watch --url $remote.url --token $root_token sync.service.stopped --params { subject: $"syncs.service.($sync)" }
-tg --url $remote.url --token $root_token checkpoint unpanic indexer.wait.complete
+tg --url $remote.url --token $root_token checkpoint unwatch indexer.wait.complete $panic
 checkpoint unwatch $failed
 checkpoint pass $stopped | ignore
 checkpoint unwatch $stopped
