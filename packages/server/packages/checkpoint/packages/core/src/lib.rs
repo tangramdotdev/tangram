@@ -106,6 +106,14 @@ impl State {
 		checkpoint.panics.push(params);
 	}
 
+	pub fn unpanic(&self, checkpoint: &str) {
+		let mut checkpoints = self.checkpoints.lock().unwrap();
+		let Some(checkpoint) = checkpoints.get_mut(checkpoint) else {
+			return;
+		};
+		checkpoint.panics.clear();
+	}
+
 	pub async fn hit(&self, checkpoint: &str, params: tg::checkpoint::Params) {
 		let panic = {
 			let checkpoints = self.checkpoints.lock().unwrap();

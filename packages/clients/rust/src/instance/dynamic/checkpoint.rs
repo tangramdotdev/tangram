@@ -74,4 +74,14 @@ impl tg::instance::Checkpoint for Instance {
 			std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.try_panic_checkpoint(checkpoint, arg))
 		}
 	}
+
+	fn try_unpanic_checkpoint(
+		&self,
+		checkpoint: &str,
+	) -> impl Future<Output = tg::Result<Option<()>>> {
+		// SAFETY: The erased future borrows the instance and checkpoint for the returned future's lifetime.
+		unsafe {
+			std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.try_unpanic_checkpoint(checkpoint))
+		}
+	}
 }

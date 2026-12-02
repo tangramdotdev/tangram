@@ -112,6 +112,19 @@ pub trait Checkpoint: Clone + Unpin + Send + Sync + 'static {
 		checkpoint: &str,
 		arg: tg::checkpoint::panic::Arg,
 	) -> impl Future<Output = tg::Result<Option<()>>> + Send;
+
+	fn unpanic_checkpoint(&self, checkpoint: &str) -> impl Future<Output = tg::Result<()>> + Send {
+		async move {
+			self.try_unpanic_checkpoint(checkpoint)
+				.await?
+				.ok_or_else(|| tg::error!("checkpoints are not enabled"))
+		}
+	}
+
+	fn try_unpanic_checkpoint(
+		&self,
+		checkpoint: &str,
+	) -> impl Future<Output = tg::Result<Option<()>>> + Send;
 }
 
 impl tg::instance::Checkpoint for tg::Client {
@@ -170,6 +183,12 @@ impl tg::instance::Checkpoint for tg::Client {
 	) -> tg::Result<Option<()>> {
 		self.session(&self.context)
 			.try_panic_checkpoint(checkpoint, arg)
+			.await
+	}
+
+	async fn try_unpanic_checkpoint(&self, checkpoint: &str) -> tg::Result<Option<()>> {
+		self.session(&self.context)
+			.try_unpanic_checkpoint(checkpoint)
 			.await
 	}
 }

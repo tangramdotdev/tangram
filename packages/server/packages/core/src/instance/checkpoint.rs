@@ -58,4 +58,10 @@ impl tg::instance::Checkpoint for Server {
 			.try_panic_checkpoint(checkpoint, arg)
 			.await
 	}
+
+	async fn try_unpanic_checkpoint(&self, checkpoint: &str) -> tg::Result<Option<()>> {
+		self.session(&self.context)
+			.try_unpanic_checkpoint(checkpoint)
+			.await
+	}
 }

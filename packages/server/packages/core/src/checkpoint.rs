@@ -31,6 +31,12 @@ pub trait Component: crate::component::Lifecycle {
 		arg: tg::checkpoint::panic::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
 
+	fn try_unpanic_checkpoint<'a>(
+		&'a self,
+		session: &'a Session,
+		checkpoint: &'a str,
+	) -> BoxFuture<'a, tg::Result<Option<()>>>;
+
 	fn try_unwatch_checkpoint<'a>(
 		&'a self,
 		session: &'a Session,

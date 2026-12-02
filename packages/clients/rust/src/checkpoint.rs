@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 mod continue_;
+mod unpanic;
 mod unwatch;
 
 pub mod abort;

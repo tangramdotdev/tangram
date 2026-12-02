@@ -41,6 +41,11 @@ pub trait Checkpoint: Send + Sync + 'static {
 		checkpoint: &'a str,
 		arg: tg::checkpoint::panic::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
+
+	fn try_unpanic_checkpoint<'a>(
+		&'a self,
+		checkpoint: &'a str,
+	) -> BoxFuture<'a, tg::Result<Option<()>>>;
 }
 
 impl<T> Checkpoint for T
@@ -96,5 +101,12 @@ where
 		arg: tg::checkpoint::panic::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>> {
 		self.try_panic_checkpoint(checkpoint, arg).boxed()
+	}
+
+	fn try_unpanic_checkpoint<'a>(
+		&'a self,
+		checkpoint: &'a str,
+	) -> BoxFuture<'a, tg::Result<Option<()>>> {
+		self.try_unpanic_checkpoint(checkpoint).boxed()
 	}
 }

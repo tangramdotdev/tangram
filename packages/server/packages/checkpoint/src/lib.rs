@@ -8,6 +8,7 @@ use {
 mod abort;
 mod continue_;
 mod panic;
+mod unpanic;
 mod unwatch;
 mod wait;
 mod watch;
@@ -31,6 +32,10 @@ impl Component {
 		let path = request.uri().path().to_owned();
 		let path_components = path.split('/').skip(1).collect::<Vec<_>>();
 		match (method, path_components.as_slice()) {
+			(http::Method::DELETE, ["checkpoints", checkpoint, "panic"]) => {
+				self.unpanic_checkpoint_request(session, request, checkpoint)
+					.await
+			},
 			(http::Method::DELETE, ["checkpoints", checkpoint, "watches", watch]) => {
 				self.unwatch_checkpoint_request(session, request, checkpoint, watch)
 					.await
@@ -122,6 +127,14 @@ impl tangram_server_core::checkpoint::Component for Component {
 		arg: tg::checkpoint::panic::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>> {
 		self.try_panic_checkpoint(session, checkpoint, arg).boxed()
+	}
+
+	fn try_unpanic_checkpoint<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		checkpoint: &'a str,
+	) -> BoxFuture<'a, tg::Result<Option<()>>> {
+		self.try_unpanic_checkpoint(session, checkpoint).boxed()
 	}
 
 	fn try_unwatch_checkpoint<'a>(

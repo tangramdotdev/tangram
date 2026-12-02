@@ -96,4 +96,16 @@ where
 				.right_future(),
 		}
 	}
+
+	fn try_unpanic_checkpoint(
+		&self,
+		checkpoint: &str,
+	) -> impl Future<Output = tg::Result<Option<()>>> {
+		match self {
+			tg::Either::Left(instance) => instance.try_unpanic_checkpoint(checkpoint).left_future(),
+			tg::Either::Right(instance) => {
+				instance.try_unpanic_checkpoint(checkpoint).right_future()
+			},
+		}
+	}
 }

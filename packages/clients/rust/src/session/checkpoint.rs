@@ -50,4 +50,11 @@ impl tg::instance::Checkpoint for tg::Session {
 	) -> impl Future<Output = tg::Result<Option<()>>> {
 		self.try_panic_checkpoint(checkpoint, arg)
 	}
+
+	fn try_unpanic_checkpoint(
+		&self,
+		checkpoint: &str,
+	) -> impl Future<Output = tg::Result<Option<()>>> {
+		self.try_unpanic_checkpoint(checkpoint)
+	}
 }
