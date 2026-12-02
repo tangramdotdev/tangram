@@ -212,7 +212,13 @@ export const image = async (arg: {
 		);
 	}
 
-	const packageArg = { build: buildMachine, host };
+	const packageArg = {
+		build: buildMachine,
+		...(wrapped
+			? {}
+			: { env: { TANGRAM_LINKER_LIBRARY_PATH_STRATEGY: "isolate" } }),
+		host,
+	};
 	const executable = (directory: Promise<tg.Directory>, path: string) =>
 		directory.then((directory) => directory.get(path)).then(tg.File.expect);
 
@@ -292,7 +298,7 @@ export const image = async (arg: {
 	// Add a shell and the basic utilities as a layer of their own.
 	const utils = await std.bootstrap.utils(host).then(tg.Directory.expect);
 
-	// Run the server by default, start a server on demand for any other command, and keep the state directory in a volume. The entrypoint runs a server command directly, and stops the server that any other command started when the command exits. The CLI reads the packaged configuration, which serves from the state directory, by default. The image copies each wrapper with only the files that it loads at run time, so that it does not hold the toolchains that built them.
+	// Run the server by default, start a server on demand for any other command, and keep the state directory in a volume. The entrypoint runs a server command directly, and stops the server that any other command started when the command exits. The CLI reads the packaged configuration, which serves from the state directory, by default. Trim the wrapped image to the libraries its programs need at startup.
 	return await std.image({
 		cmd: ["serve"],
 		entrypoint: ["/bin/docker-entrypoint.sh"],
@@ -306,6 +312,7 @@ export const image = async (arg: {
 			"org.opencontainers.image.url": "https://tangram.dev",
 		},
 		layers: [utils, root],
+		runtime: wrapped,
 		system: host,
 		volumes: [stateDirectory],
 	});
