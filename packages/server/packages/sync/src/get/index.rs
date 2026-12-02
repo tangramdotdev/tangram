@@ -901,15 +901,6 @@ impl Component {
 			put_permission_args.push(arg);
 		}
 
-		// Return process write errors to sync before enqueueing object and permission writes.
-		let arg = tangram_index::write::Arg {
-			items: put_process_args
-				.into_iter()
-				.map(|arg| tangram_index::Item::PutProcess(Box::new(arg)))
-				.collect(),
-		};
-		session.server.index.write(arg).await??;
-
 		// Put the account's storage entries for the process storage roots.
 		let mut account_items = Vec::new();
 		let mut object_roots = Vec::new();
@@ -928,10 +919,15 @@ impl Component {
 			}
 		}
 
-		// Create the items to index the objects and permissions.
-		let mut items = put_checkout_args
+		// Create the items to index the processes, objects, and permissions.
+		let mut items = put_process_args
 			.into_iter()
-			.map(|arg| tangram_index::Item::PutCheckout(Box::new(arg)))
+			.map(|arg| tangram_index::Item::PutProcess(Box::new(arg)))
+			.chain(
+				put_checkout_args
+					.into_iter()
+					.map(|arg| tangram_index::Item::PutCheckout(Box::new(arg))),
+			)
 			.chain(
 				put_object_args
 					.into_iter()
@@ -956,7 +952,7 @@ impl Component {
 			);
 		}
 
-		// Index the objects and permissions.
+		// Index the processes, objects, and permissions.
 		let arg = tangram_index::write::Arg { items };
 		tangram_server_core::checkpoint!(session.server, "sync.get.index.enqueue", sync = %sync)
 			.await;
