@@ -47,10 +47,6 @@ impl tg::instance::User for Session {
 			.await
 	}
 
-	async fn whoami(&self, arg: tg::whoami::Arg) -> tg::Result<tg::Principal> {
-		self.server.components.user.whoami(self, arg).await
-	}
-
 	async fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,

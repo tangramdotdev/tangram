@@ -40,11 +40,6 @@ pub trait User: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::user::token::list::Arg,
 	) -> impl Future<Output = tg::Result<tg::user::token::list::Output>> + Send;
 
-	fn whoami(
-		&self,
-		arg: tg::whoami::Arg,
-	) -> impl Future<Output = tg::Result<tg::Principal>> + Send;
-
 	fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,
@@ -108,10 +103,6 @@ impl tg::instance::User for tg::Client {
 		arg: tg::user::token::list::Arg,
 	) -> tg::Result<tg::user::token::list::Output> {
 		self.session(&self.context).list_user_tokens(arg).await
-	}
-
-	async fn whoami(&self, arg: tg::whoami::Arg) -> tg::Result<tg::Principal> {
-		self.session(&self.context).whoami(arg).await
 	}
 
 	async fn create_login(

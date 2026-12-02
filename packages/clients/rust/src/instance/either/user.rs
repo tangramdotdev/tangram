@@ -47,13 +47,6 @@ where
 		}
 	}
 
-	fn whoami(&self, arg: tg::whoami::Arg) -> impl Future<Output = tg::Result<tg::Principal>> {
-		match self {
-			tg::Either::Left(s) => s.whoami(arg).left_future(),
-			tg::Either::Right(s) => s.whoami(arg).right_future(),
-		}
-	}
-
 	fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,

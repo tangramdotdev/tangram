@@ -9,7 +9,6 @@ let local_default = server spawn --config { authentication: { users: { providers
 
 let alice = tg login --verbose --name alice | from json
 assert equal (tg whoami) $alice.user.id "whoami should print the logged-in user"
-assert equal (tg user whoami) $alice.user.id "user whoami should print the logged-in user"
 
 # A client is anonymous after it logs out, and so is its revoked token.
 tg logout

@@ -121,6 +121,10 @@ impl tg::Instance for Session {
 		self.server.components.health.health(self, arg).await
 	}
 
+	async fn whoami(&self, arg: tg::whoami::Arg) -> tg::Result<tg::Principal> {
+		self.server.components.whoami.whoami(self, arg).await
+	}
+
 	async fn index(
 		&self,
 		arg: tg::index::Arg,

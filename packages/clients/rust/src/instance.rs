@@ -124,6 +124,11 @@ pub trait Instance:
 
 	fn health(&self, arg: tg::health::Arg) -> impl Future<Output = tg::Result<tg::Health>> + Send;
 
+	fn whoami(
+		&self,
+		arg: tg::whoami::Arg,
+	) -> impl Future<Output = tg::Result<tg::Principal>> + Send;
+
 	fn index(
 		&self,
 		arg: tg::index::Arg,
@@ -323,6 +328,10 @@ impl tg::Instance for tg::Client {
 
 	async fn health(&self, arg: tg::health::Arg) -> tg::Result<tg::Health> {
 		self.session(&self.context).health(arg).await
+	}
+
+	async fn whoami(&self, arg: tg::whoami::Arg) -> tg::Result<tg::Principal> {
+		self.session(&self.context).whoami(arg).await
 	}
 
 	async fn index(

@@ -80,6 +80,8 @@ pub trait Instance:
 
 	fn health(&self, arg: tg::health::Arg) -> BoxFuture<'_, tg::Result<tg::Health>>;
 
+	fn whoami(&self, arg: tg::whoami::Arg) -> BoxFuture<'_, tg::Result<tg::Principal>>;
+
 	fn index(
 		&self,
 		arg: tg::index::Arg,
@@ -206,6 +208,10 @@ where
 
 	fn health(&self, arg: tg::health::Arg) -> BoxFuture<'_, tg::Result<tg::Health>> {
 		self.health(arg).boxed()
+	}
+
+	fn whoami(&self, arg: tg::whoami::Arg) -> BoxFuture<'_, tg::Result<tg::Principal>> {
+		self.whoami(arg).boxed()
 	}
 
 	fn index(

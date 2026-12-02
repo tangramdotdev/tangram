@@ -26,8 +26,6 @@ pub trait User: Send + Sync + 'static {
 		arg: tg::user::token::list::Arg,
 	) -> BoxFuture<'_, tg::Result<tg::user::token::list::Output>>;
 
-	fn whoami(&self, arg: tg::whoami::Arg) -> BoxFuture<'_, tg::Result<tg::Principal>>;
-
 	fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,
@@ -90,10 +88,6 @@ where
 		arg: tg::user::token::list::Arg,
 	) -> BoxFuture<'_, tg::Result<tg::user::token::list::Output>> {
 		self.list_user_tokens(arg).boxed()
-	}
-
-	fn whoami(&self, arg: tg::whoami::Arg) -> BoxFuture<'_, tg::Result<tg::Principal>> {
-		self.whoami(arg).boxed()
 	}
 
 	fn create_login(

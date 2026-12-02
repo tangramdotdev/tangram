@@ -13,7 +13,6 @@ pub mod logout;
 pub mod oauth;
 pub mod token;
 pub mod usage;
-pub mod whoami;
 
 /// The component.
 #[derive(Clone, Default)]
@@ -73,7 +72,6 @@ impl Component {
 				self.try_get_user_token_request(session, request, token)
 					.await
 			},
-			(http::Method::GET, ["whoami"]) => self.whoami_request(session, request).await,
 			(_, _) => Ok(tangram_server_core::http::not_found()),
 		}
 	}
@@ -114,14 +112,6 @@ impl tangram_server_core::user::Component for Component {
 		arg: tg::user::token::list::Arg,
 	) -> BoxFuture<'a, tg::Result<tg::user::token::list::Output>> {
 		self.list_user_tokens(session, arg).boxed()
-	}
-
-	fn whoami<'a>(
-		&'a self,
-		session: &'a Session,
-		arg: tg::whoami::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::Principal>> {
-		self.whoami(session, arg).boxed()
 	}
 
 	fn create_login<'a>(

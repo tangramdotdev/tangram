@@ -72,6 +72,10 @@ impl tg::Instance for Server {
 		self.session(&self.context).health(arg).await
 	}
 
+	async fn whoami(&self, arg: tg::whoami::Arg) -> tg::Result<tg::Principal> {
+		self.session(&self.context).whoami(arg).await
+	}
+
 	async fn index(
 		&self,
 		arg: tg::index::Arg,

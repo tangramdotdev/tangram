@@ -692,7 +692,7 @@ impl Server {
 			(
 				_,
 				[
-					"logins" | "login" | "user" | "logout" | "oauth" | "users" | "whoami",
+					"logins" | "login" | "user" | "logout" | "oauth" | "users",
 					..,
 				],
 			) => session.server.components.user.request(&session, request),
@@ -715,6 +715,7 @@ impl Server {
 			(_, ["sync", ..]) => session.server.components.sync.request(&session, request),
 			(_, ["tags", ..]) => session.server.components.tag.request(&session, request),
 			(_, ["watches", ..]) => session.server.components.watch.request(&session, request),
+			(_, ["whoami"]) => session.server.components.whoami.request(&session, request),
 			(_, ["webhooks", "stripe"]) => {
 				session.server.components.billing.request(&session, request)
 			},

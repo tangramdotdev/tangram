@@ -35,10 +35,6 @@ impl tg::instance::User for Server {
 		self.session(&self.context).list_user_tokens(arg).await
 	}
 
-	async fn whoami(&self, arg: tg::whoami::Arg) -> tg::Result<tg::Principal> {
-		self.session(&self.context).whoami(arg).await
-	}
-
 	async fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,

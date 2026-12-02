@@ -1,11 +1,20 @@
 use {
-	crate::Component,
+	futures::{FutureExt as _, future::BoxFuture},
 	tangram_client::prelude::*,
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _, response::Ext as _},
 	tangram_server_core::Session,
 };
 
+/// The component.
+#[derive(Clone, Default)]
+pub struct Component {}
+
 impl Component {
+	#[must_use]
+	pub fn new() -> Self {
+		Self::default()
+	}
+
 	pub(crate) async fn whoami(
 		&self,
 		session: &Session,
@@ -115,5 +124,39 @@ impl Component {
 		}
 		let response = response.body(body).unwrap().boxed_body();
 		Ok(response)
+	}
+
+	pub(crate) async fn request(
+		&self,
+		session: &Session,
+		request: http::Request<BoxBody>,
+	) -> tg::Result<http::Response<BoxBody>> {
+		let method = request.method().clone();
+		let path = request.uri().path().to_owned();
+		let path_components = path.split('/').skip(1).collect::<Vec<_>>();
+		match (method, path_components.as_slice()) {
+			(http::Method::GET, ["whoami"]) => self.whoami_request(session, request).await,
+			(_, _) => Ok(tangram_server_core::http::not_found()),
+		}
+	}
+}
+
+impl tangram_server_core::component::Lifecycle for Component {}
+
+impl tangram_server_core::whoami::Component for Component {
+	fn whoami<'a>(
+		&'a self,
+		session: &'a Session,
+		arg: tg::whoami::Arg,
+	) -> BoxFuture<'a, tg::Result<tg::Principal>> {
+		self.whoami(session, arg).boxed()
+	}
+
+	fn request<'a>(
+		&'a self,
+		session: &'a Session,
+		request: http::Request<BoxBody>,
+	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>> {
+		self.request(session, request).boxed()
 	}
 }
