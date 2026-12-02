@@ -329,9 +329,9 @@ impl Component {
 			.server
 			.index
 			.write(tangram_index::write::Arg {
-				items: put_processes
+				writes: put_processes
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutProcess(Box::new(arg)))
+					.map(|arg| tangram_index::Write::PutProcess(Box::new(arg)))
 					.collect(),
 			})
 			.await

@@ -312,8 +312,8 @@ impl Component {
 			.await;
 		tangram_server_core::database::retry!(result, "failed to execute the statement");
 		batch
-			.items
-			.push(tangram_index::Item::PutOrganization(Box::new(
+			.writes
+			.push(tangram_index::Write::PutOrganization(Box::new(
 				tangram_index::organization::put::Arg {
 					billing_ready: Some(false),
 					id: id.clone(),

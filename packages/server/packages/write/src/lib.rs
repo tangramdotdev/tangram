@@ -551,16 +551,16 @@ impl Component {
 		// Create the items.
 		let mut items = put_checkout_args
 			.into_iter()
-			.map(|arg| tangram_index::Item::PutCheckout(Box::new(arg)))
+			.map(|arg| tangram_index::Write::PutCheckout(Box::new(arg)))
 			.chain(
 				put_object_args
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutObject(Box::new(arg))),
+					.map(|arg| tangram_index::Write::PutObject(Box::new(arg))),
 			)
 			.chain(
 				put_permission_args
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutPermission(Box::new(arg))),
+					.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
 			)
 			.collect::<Vec<_>>();
 
@@ -576,7 +576,7 @@ impl Component {
 		}
 
 		// Create the batch.
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 
 		Ok(arg)
 	}

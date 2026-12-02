@@ -191,7 +191,7 @@ impl Component {
 				version: None,
 			};
 			let arg = tangram_index::write::Arg {
-				items: vec![tangram_index::Item::PutPermission(Box::new(permission))],
+				writes: vec![tangram_index::Write::PutPermission(Box::new(permission))],
 			};
 			session
 				.server

@@ -4,22 +4,130 @@ use tangram_client::prelude::*;
 #[derive(Clone, Debug, Default, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub struct Arg {
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
-	pub items: Vec<crate::Item>,
+	pub writes: Vec<crate::Write>,
+}
+
+#[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
+pub enum Write {
+	#[tangram_serialize(id = 25)]
+	DeleteDelegations(Box<crate::delegation::delete::Arg>),
+
+	#[tangram_serialize(id = 22)]
+	DeleteCheckout(Box<crate::checkout::delete::Arg>),
+
+	#[tangram_serialize(id = 0)]
+	DeletePermission(Box<crate::permission::delete::Arg>),
+
+	#[tangram_serialize(id = 1)]
+	DeleteGroup(Box<crate::group::delete::Arg>),
+
+	#[tangram_serialize(id = 2)]
+	DeleteGroupMember(Box<crate::group::member::delete::Arg>),
+
+	#[tangram_serialize(id = 3)]
+	DeleteOrganization(Box<crate::organization::delete::Arg>),
+
+	#[tangram_serialize(id = 4)]
+	DeleteOrganizationMember(Box<crate::organization::member::delete::Arg>),
+
+	#[tangram_serialize(id = 5)]
+	DeleteSandbox(Box<crate::sandbox::delete::Arg>),
+
+	#[tangram_serialize(id = 35)]
+	DeleteSchedulerProcess(Box<crate::scheduler::process::delete::Arg>),
+
+	#[tangram_serialize(id = 33)]
+	DeleteSchedulerSandbox(Box<crate::scheduler::sandbox::delete::Arg>),
+
+	#[tangram_serialize(id = 37)]
+	DeleteSecret(Box<crate::secret::delete::Arg>),
+
+	#[tangram_serialize(id = 6)]
+	DeleteTag(Box<crate::tag::delete::Arg>),
+
+	#[tangram_serialize(id = 7)]
+	DeleteUser(Box<crate::user::delete::Arg>),
+
+	#[tangram_serialize(id = 30)]
+	EnqueuePermissionCapture(Box<crate::permission::capture::enqueue::Arg>),
+
+	#[tangram_serialize(id = 8)]
+	PutCheckout(Box<crate::checkout::put::Arg>),
+
+	#[tangram_serialize(id = 24)]
+	PutDelegation(Box<crate::delegation::put::Arg>),
+
+	#[tangram_serialize(id = 9)]
+	PutPermission(Box<crate::permission::put::Arg>),
+
+	#[tangram_serialize(id = 10)]
+	PutGroup(Box<crate::group::put::Arg>),
+
+	#[tangram_serialize(id = 11)]
+	PutGroupMember(Box<crate::group::member::put::Arg>),
+
+	#[tangram_serialize(id = 12)]
+	PutObject(Box<crate::object::put::Arg>),
+
+	#[tangram_serialize(id = 13)]
+	PutOrganization(Box<crate::organization::put::Arg>),
+
+	#[tangram_serialize(id = 14)]
+	PutOrganizationMember(Box<crate::organization::member::put::Arg>),
+
+	#[tangram_serialize(id = 20)]
+	PutAccountObject(Box<crate::usage::storage::put::ObjectArg>),
+
+	#[tangram_serialize(id = 21)]
+	PutAccountProcess(Box<crate::usage::storage::put::ProcessArg>),
+
+	#[tangram_serialize(id = 15)]
+	PutProcess(Box<crate::process::put::Arg>),
+
+	#[tangram_serialize(id = 32)]
+	PutRunner(Box<crate::runner::put::Arg>),
+
+	#[tangram_serialize(id = 17)]
+	PutSandbox(Box<crate::sandbox::put::Arg>),
+
+	#[tangram_serialize(id = 36)]
+	PutSchedulerProcess(Box<crate::scheduler::process::put::Arg>),
+
+	#[tangram_serialize(id = 34)]
+	PutSchedulerSandbox(Box<crate::scheduler::sandbox::put::Arg>),
+
+	#[tangram_serialize(id = 38)]
+	PutSecret(Box<crate::secret::put::Arg>),
+
+	#[tangram_serialize(id = 31)]
+	PutSync(Box<crate::sync::put::Arg>),
+
+	#[tangram_serialize(id = 18)]
+	PutTag(Box<crate::tag::put::Arg>),
+
+	#[tangram_serialize(id = 19)]
+	PutUser(Box<crate::user::put::Arg>),
+}
+
+/// What an item changes in common with other items, so that items with the same affinity run in sequence in one transaction rather than conflict in concurrent ones.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Affinity {
+	Sandbox(tg::sandbox::Id),
 }
 
 /// The puts of a write that change a stopped sandbox, whose sandboxes' records an index backend reads before it checks the write's conditions.
 pub fn conditional_sandbox_puts(
-	items: &[crate::Item],
+	items: &[crate::Write],
 ) -> impl Iterator<Item = &crate::sandbox::put::Arg> {
 	items.iter().filter_map(|item| match item {
-		crate::Item::PutSandbox(put) if put.stopped_boot.is_some() => Some(put.as_ref()),
+		crate::Write::PutSandbox(put) if put.stopped_boot.is_some() => Some(put.as_ref()),
 		_ => None,
 	})
 }
 
 /// Reject the whole write if it changes a stopped sandbox that is no longer stopped at the boot that the change names, so that a write that changes a stopped sandbox applies whole or not at all. Every index backend calls this with a function that returns the record of a sandbox that `conditional_sandbox_puts` names.
 pub fn check_conditions(
-	items: &[crate::Item],
+	items: &[crate::Write],
 	mut get: impl FnMut(&tg::sandbox::Id) -> tg::Result<Option<crate::sandbox::Sandbox>>,
 ) -> tg::Result<tg::Result<()>> {
 	for put in conditional_sandbox_puts(items) {
@@ -44,7 +152,63 @@ impl Arg {
 
 	#[must_use]
 	pub fn is_empty(&self) -> bool {
-		self.items.is_empty()
+		self.writes.is_empty()
+	}
+}
+
+impl Write {
+	/// Get the affinity of this item, which is the sandbox that a sandbox put changes, the sandbox of the process that a process put changes if the put knows it, or the sandbox of the process whose entry in a scheduler's queue the item changes.
+	#[must_use]
+	pub fn affinity(&self) -> Option<Affinity> {
+		match self {
+			Self::DeleteSchedulerProcess(arg) => Some(Affinity::Sandbox(arg.sandbox.clone())),
+			Self::PutProcess(arg) => arg
+				.sandbox
+				.clone()
+				.or_else(|| arg.data.as_ref().and_then(|data| data.sandbox.clone()))
+				.map(Affinity::Sandbox),
+			Self::PutSandbox(arg) => Some(Affinity::Sandbox(arg.id.clone())),
+			Self::PutSchedulerProcess(arg) => Some(Affinity::Sandbox(arg.sandbox.clone())),
+			_ => None,
+		}
+	}
+}
+
+impl Write {
+	/// Get the process that grants authority and the other process that receives it, for a delegation or a permission capture from one process to another.
+	#[must_use]
+	pub fn process_grant(&self) -> Option<(tg::process::Id, tg::process::Id)> {
+		match self {
+			Self::EnqueuePermissionCapture(arg) => arg.process_grant(),
+			Self::PutDelegation(arg) => arg.process_grant(),
+			_ => None,
+		}
+	}
+}
+
+impl Write {
+	/// Get the process that this item puts, either directly or carried by a sandbox.
+	#[must_use]
+	pub fn process(&self) -> Option<&crate::process::put::Arg> {
+		match self {
+			Self::PutProcess(arg) => Some(arg),
+			Self::PutSandbox(arg) => arg.process.as_deref(),
+			_ => None,
+		}
+	}
+}
+
+impl Affinity {
+	/// Hash the affinity with 64-bit FNV-1a over its sandbox ID's string, which is the same on every server and in every process and version.
+	#[must_use]
+	pub fn stable_hash(&self) -> u64 {
+		let Self::Sandbox(id) = self;
+		let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+		for byte in id.to_string().bytes() {
+			hash ^= u64::from(byte);
+			hash = hash.wrapping_mul(0x0100_0000_01b3);
+		}
+		hash
 	}
 }
 
@@ -96,11 +260,11 @@ mod tests {
 			tokens: tg::authorization::Tokens::default(),
 		};
 		let arg = Arg {
-			items: vec![
-				crate::Item::DeleteCheckout(Box::new(crate::checkout::delete::Arg {
+			writes: vec![
+				crate::Write::DeleteCheckout(Box::new(crate::checkout::delete::Arg {
 					id: tag.clone().into(),
 				})),
-				crate::Item::DeletePermission(Box::new(crate::permission::delete::Arg {
+				crate::Write::DeletePermission(Box::new(crate::permission::delete::Arg {
 					permissions: tg::authorization::permission::Set::Group(
 						tg::authorization::permission::group::Set::READ,
 					),
@@ -108,13 +272,13 @@ mod tests {
 					source: crate::permission::Source::Grant,
 					subject: tg::authorization::Subject::Root,
 				})),
-				crate::Item::DeleteGroup(Box::new(crate::group::delete::Arg { id: group.clone() })),
-				crate::Item::DeleteOrganization(Box::new(crate::organization::delete::Arg {
+				crate::Write::DeleteGroup(Box::new(crate::group::delete::Arg { id: group.clone() })),
+				crate::Write::DeleteOrganization(Box::new(crate::organization::delete::Arg {
 					id: organization.clone(),
 				})),
-				crate::Item::DeleteTag(Box::new(crate::tag::delete::Arg { id: tag })),
-				crate::Item::DeleteUser(Box::new(crate::user::delete::Arg { id: user.clone() })),
-				crate::Item::PutPermission(Box::new(crate::permission::put::Arg {
+				crate::Write::DeleteTag(Box::new(crate::tag::delete::Arg { id: tag })),
+				crate::Write::DeleteUser(Box::new(crate::user::delete::Arg { id: user.clone() })),
+				crate::Write::PutPermission(Box::new(crate::permission::put::Arg {
 					created_at: 1,
 					permissions: tg::authorization::permission::Set::Group(
 						tg::authorization::permission::group::Set::READ,
@@ -125,17 +289,17 @@ mod tests {
 					time_to_touch: Some(std::time::Duration::new(30, 456)),
 					version: None,
 				})),
-				crate::Item::PutGroupMember(Box::new(crate::group::member::put::Arg {
+				crate::Write::PutGroupMember(Box::new(crate::group::member::put::Arg {
 					group,
 					member: tg::group::Member::User(user.clone()),
 				})),
-				crate::Item::PutOrganizationMember(Box::new(
+				crate::Write::PutOrganizationMember(Box::new(
 					crate::organization::member::put::Arg {
 						member: tg::organization::Member::User(user),
 						organization,
 					},
 				)),
-				crate::Item::PutSandbox(Box::new(crate::sandbox::put::Arg {
+				crate::Write::PutSandbox(Box::new(crate::sandbox::put::Arg {
 					account: None,
 					created_at: 1,
 					data: Some(data),
@@ -160,20 +324,20 @@ mod tests {
 		let arg = Arg::deserialize(&bytes).unwrap();
 
 		// Verify the deserialized items.
-		assert_eq!(arg.items.len(), 10);
-		let crate::Item::PutPermission(permission_arg) = &arg.items[6] else {
+		assert_eq!(arg.writes.len(), 10);
+		let crate::Write::PutPermission(permission_arg) = &arg.writes[6] else {
 			panic!();
 		};
 		assert_eq!(
 			permission_arg.time_to_touch,
 			Some(std::time::Duration::new(30, 456))
 		);
-		assert!(matches!(&arg.items[7], crate::Item::PutGroupMember(_)));
+		assert!(matches!(&arg.writes[7], crate::Write::PutGroupMember(_)));
 		assert!(matches!(
-			&arg.items[8],
-			crate::Item::PutOrganizationMember(_)
+			&arg.writes[8],
+			crate::Write::PutOrganizationMember(_)
 		));
-		let crate::Item::PutSandbox(sandbox_arg) = &arg.items[9] else {
+		let crate::Write::PutSandbox(sandbox_arg) = &arg.writes[9] else {
 			panic!();
 		};
 		let data = sandbox_arg.data.as_ref().unwrap();

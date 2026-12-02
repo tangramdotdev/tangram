@@ -444,8 +444,8 @@ fn check_conditions_rejects_a_write_whose_condition_fails() {
 	start.stopped_boot = Some(0);
 	let other = arg(data(0, tg::sandbox::Status::Started, None));
 	let items = [
-		crate::Item::PutSandbox(Box::new(other)),
-		crate::Item::PutSandbox(Box::new(start)),
+		crate::Write::PutSandbox(Box::new(other)),
+		crate::Write::PutSandbox(Box::new(start)),
 	];
 	let result = crate::write::check_conditions(&items, |_| Ok(Some(stopped.clone()))).unwrap();
 	assert!(result.is_ok());

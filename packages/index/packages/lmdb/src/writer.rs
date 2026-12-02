@@ -378,7 +378,7 @@ impl Index {
 				sender: Some(sender),
 			});
 			let operation_count = match &request {
-				Request::Write(arg) => Some(arg.items.len()),
+				Request::Write(arg) => Some(arg.writes.len()),
 				Request::CompletePermissionCapture(_)
 				| Request::PutIndexer(_)
 				| Request::PutScheduler(_)

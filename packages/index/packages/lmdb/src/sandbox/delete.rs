@@ -13,10 +13,10 @@ impl Index {
 			.iter()
 			.map(|id| {
 				let arg = tangram_index::sandbox::delete::Arg { id: id.clone() };
-				tangram_index::Item::DeleteSandbox(Box::new(arg))
+				tangram_index::Write::DeleteSandbox(Box::new(arg))
 			})
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())

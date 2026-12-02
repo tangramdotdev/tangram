@@ -33,9 +33,9 @@ impl Index {
 		let items = args
 			.iter()
 			.cloned()
-			.map(|arg| tangram_index::Item::PutTag(Box::new(arg)))
+			.map(|arg| tangram_index::Write::PutTag(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())
@@ -49,10 +49,10 @@ impl Index {
 			.iter()
 			.map(|id| {
 				let arg = tangram_index::tag::delete::Arg { id: id.clone() };
-				tangram_index::Item::DeleteTag(Box::new(arg))
+				tangram_index::Write::DeleteTag(Box::new(arg))
 			})
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())

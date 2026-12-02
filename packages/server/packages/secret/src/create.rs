@@ -242,12 +242,12 @@ impl Component {
 			}
 		};
 		let groups = items
-			.items
+			.writes
 			.into_iter()
 			.filter_map(|item| match item {
-				tangram_index::Item::PutGroup(arg) => Some(*arg),
+				tangram_index::Write::PutGroup(arg) => Some(*arg),
 				item => {
-					batch.items.push(item);
+					batch.writes.push(item);
 					None
 				},
 			})
@@ -317,10 +317,10 @@ impl Component {
 
 		// Put the secret, its created ancestors, and its permissions in the index in one item, so that the index puts the permissions after the nodes.
 		let mut permissions = Vec::new();
-		for item in grants.items {
+		for item in grants.writes {
 			match item {
-				tangram_index::Item::PutPermission(arg) => permissions.push(*arg),
-				item => batch.items.push(item),
+				tangram_index::Write::PutPermission(arg) => permissions.push(*arg),
+				item => batch.writes.push(item),
 			}
 		}
 		let item = tangram_index::secret::put::Arg {
@@ -331,8 +331,8 @@ impl Component {
 			specifier: arg.specifier.clone(),
 		};
 		batch
-			.items
-			.push(tangram_index::Item::PutSecret(Box::new(item)));
+			.writes
+			.push(tangram_index::Write::PutSecret(Box::new(item)));
 
 		// Create the data.
 		let data = tg::secret::Data {

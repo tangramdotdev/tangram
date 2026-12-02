@@ -36,9 +36,9 @@ impl Index {
 		let items = args
 			.iter()
 			.cloned()
-			.map(|arg| tangram_index::Item::PutOrganization(Box::new(arg)))
+			.map(|arg| tangram_index::Write::PutOrganization(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())
@@ -52,10 +52,10 @@ impl Index {
 			.iter()
 			.map(|id| {
 				let arg = tangram_index::organization::delete::Arg { id: id.clone() };
-				tangram_index::Item::DeleteOrganization(Box::new(arg))
+				tangram_index::Write::DeleteOrganization(Box::new(arg))
 			})
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())
@@ -71,9 +71,9 @@ impl Index {
 		let items = args
 			.iter()
 			.cloned()
-			.map(|arg| tangram_index::Item::PutOrganizationMember(Box::new(arg)))
+			.map(|arg| tangram_index::Write::PutOrganizationMember(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())
@@ -89,9 +89,9 @@ impl Index {
 		let items = args
 			.iter()
 			.cloned()
-			.map(|arg| tangram_index::Item::DeleteOrganizationMember(Box::new(arg)))
+			.map(|arg| tangram_index::Write::DeleteOrganizationMember(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())

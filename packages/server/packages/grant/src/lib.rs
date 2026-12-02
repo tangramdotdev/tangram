@@ -559,8 +559,8 @@ impl Component {
 
 		// Put the permission in the index.
 		batch
-			.items
-			.push(tangram_index::Item::PutPermission(Box::new(
+			.writes
+			.push(tangram_index::Write::PutPermission(Box::new(
 				tangram_index::permission::put::Arg {
 					created_at,
 					permissions,
@@ -699,8 +699,8 @@ impl Component {
 
 		// Delete the permissions that no remaining grant holds from the index.
 		batch
-			.items
-			.push(tangram_index::Item::DeletePermission(Box::new(
+			.writes
+			.push(tangram_index::Write::DeletePermission(Box::new(
 				tangram_index::permission::delete::Arg {
 					permissions: deleted,
 					resource,
@@ -1047,8 +1047,8 @@ impl Component {
 		// Delete the permissions that no remaining grant holds from the index.
 		let mut batch = tangram_index::write::Arg::default();
 		batch
-			.items
-			.push(tangram_index::Item::DeletePermission(Box::new(
+			.writes
+			.push(tangram_index::Write::DeletePermission(Box::new(
 				tangram_index::permission::delete::Arg {
 					permissions,
 					resource: row.resource,
@@ -1278,8 +1278,8 @@ impl Component {
 				continue;
 			}
 			batch
-				.items
-				.push(tangram_index::Item::DeletePermission(Box::new(
+				.writes
+				.push(tangram_index::Write::DeletePermission(Box::new(
 					tangram_index::permission::delete::Arg {
 						permissions,
 						resource,

@@ -167,7 +167,7 @@ impl Scheduler {
 			boot,
 			sandbox: sandbox.clone(),
 		};
-		let mut items = vec![tangram_index::Item::DeleteSchedulerSandbox(Box::new(
+		let mut items = vec![tangram_index::Write::DeleteSchedulerSandbox(Box::new(
 			delete,
 		))];
 		if !recorded {
@@ -198,9 +198,9 @@ impl Scheduler {
 				stopped_usage: None,
 				touched_at: now,
 			};
-			items.insert(0, tangram_index::Item::PutSandbox(Box::new(put)));
+			items.insert(0, tangram_index::Write::PutSandbox(Box::new(put)));
 		}
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.server
 			.components
 			.indexer

@@ -22,7 +22,7 @@ impl Index {
 	pub(crate) async fn write_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
-		items: &[tangram_index::Item],
+		items: &[tangram_index::Write],
 		partition_totals: crate::PartitionTotals,
 		process_data_fragment_size: usize,
 		maybe_committed: bool,
@@ -76,7 +76,7 @@ impl Index {
 			}
 
 			match item {
-				tangram_index::Item::DeleteDelegations(arg) => {
+				tangram_index::Write::DeleteDelegations(arg) => {
 					crate::propagate!(
 						Self::delete_delegations_for_subject_with_transaction(
 							txn,
@@ -88,7 +88,7 @@ impl Index {
 					);
 				},
 
-				tangram_index::Item::EnqueuePermissionCapture(arg) => {
+				tangram_index::Write::EnqueuePermissionCapture(arg) => {
 					crate::propagate!(
 						Self::enqueue_permission_capture_with_transaction(
 							txn,
@@ -100,12 +100,12 @@ impl Index {
 					);
 				},
 
-				tangram_index::Item::DeleteCheckout(arg) => {
+				tangram_index::Write::DeleteCheckout(arg) => {
 					crate::propagate!(
 						Self::delete_checkout(txn, subspace, &arg.id, partition_total).await
 					);
 				},
-				tangram_index::Item::DeletePermission(arg) => {
+				tangram_index::Write::DeletePermission(arg) => {
 					crate::propagate!(
 						Self::delete_permissions_with_transaction(
 							txn,
@@ -116,7 +116,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::DeleteGroup(arg) => {
+				tangram_index::Write::DeleteGroup(arg) => {
 					crate::propagate!(
 						Self::delete_groups_with_transaction(
 							txn,
@@ -126,14 +126,14 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::DeleteGroupMember(arg) => {
+				tangram_index::Write::DeleteGroupMember(arg) => {
 					crate::propagate!(Self::delete_group_members_with_transaction(
 						txn,
 						subspace,
 						std::slice::from_ref(arg),
 					));
 				},
-				tangram_index::Item::DeleteOrganization(arg) => {
+				tangram_index::Write::DeleteOrganization(arg) => {
 					crate::propagate!(
 						Self::delete_organizations_with_transaction(
 							txn,
@@ -143,14 +143,14 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::DeleteOrganizationMember(arg) => {
+				tangram_index::Write::DeleteOrganizationMember(arg) => {
 					crate::propagate!(Self::delete_organization_members_with_transaction(
 						txn,
 						subspace,
 						std::slice::from_ref(arg),
 					));
 				},
-				tangram_index::Item::DeleteSandbox(arg) => {
+				tangram_index::Write::DeleteSandbox(arg) => {
 					crate::propagate!(
 						Self::delete_sandboxes_with_transaction(
 							txn,
@@ -161,17 +161,17 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::DeleteSchedulerProcess(arg) => {
+				tangram_index::Write::DeleteSchedulerProcess(arg) => {
 					crate::propagate!(
 						Self::delete_scheduler_process_with_transaction(txn, subspace, arg).await
 					);
 				},
-				tangram_index::Item::DeleteSchedulerSandbox(arg) => {
+				tangram_index::Write::DeleteSchedulerSandbox(arg) => {
 					crate::propagate!(
 						Self::delete_scheduler_sandbox_with_transaction(txn, subspace, arg).await
 					);
 				},
-				tangram_index::Item::DeleteSecret(arg) => {
+				tangram_index::Write::DeleteSecret(arg) => {
 					crate::propagate!(
 						Self::delete_secrets_with_transaction(
 							txn,
@@ -181,7 +181,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::DeleteTag(arg) => {
+				tangram_index::Write::DeleteTag(arg) => {
 					crate::propagate!(
 						Self::delete_tags_with_transaction(
 							txn,
@@ -192,7 +192,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::DeleteUser(arg) => {
+				tangram_index::Write::DeleteUser(arg) => {
 					crate::propagate!(
 						Self::delete_users_with_transaction(
 							txn,
@@ -202,7 +202,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutCheckout(arg) => {
+				tangram_index::Write::PutCheckout(arg) => {
 					crate::propagate!(
 						Self::put_checkouts_with_transaction(
 							txn,
@@ -213,7 +213,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutDelegation(arg) => {
+				tangram_index::Write::PutDelegation(arg) => {
 					crate::propagate!(
 						Self::put_delegation_with_transaction(
 							txn,
@@ -224,7 +224,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutPermission(arg) => {
+				tangram_index::Write::PutPermission(arg) => {
 					crate::propagate!(
 						Self::put_permissions_with_transaction(
 							txn,
@@ -235,7 +235,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutGroup(arg) => {
+				tangram_index::Write::PutGroup(arg) => {
 					crate::propagate!(
 						Self::put_groups_with_transaction(
 							txn,
@@ -246,14 +246,14 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutGroupMember(arg) => {
+				tangram_index::Write::PutGroupMember(arg) => {
 					crate::propagate!(Self::put_group_members_with_transaction(
 						txn,
 						subspace,
 						std::slice::from_ref(arg),
 					));
 				},
-				tangram_index::Item::PutObject(arg) => {
+				tangram_index::Write::PutObject(arg) => {
 					crate::propagate!(
 						Self::put_objects_with_transaction(
 							txn,
@@ -264,7 +264,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutAccountObject(arg) => {
+				tangram_index::Write::PutAccountObject(arg) => {
 					crate::propagate!(
 						Self::put_account_object(
 							txn,
@@ -278,7 +278,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutAccountProcess(arg) => {
+				tangram_index::Write::PutAccountProcess(arg) => {
 					crate::propagate!(
 						Self::put_account_process(
 							txn,
@@ -291,7 +291,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutOrganization(arg) => {
+				tangram_index::Write::PutOrganization(arg) => {
 					crate::propagate!(
 						Self::put_organizations_with_transaction(
 							txn,
@@ -301,14 +301,14 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutOrganizationMember(arg) => {
+				tangram_index::Write::PutOrganizationMember(arg) => {
 					crate::propagate!(Self::put_organization_members_with_transaction(
 						txn,
 						subspace,
 						std::slice::from_ref(arg),
 					));
 				},
-				tangram_index::Item::PutProcess(arg) => {
+				tangram_index::Write::PutProcess(arg) => {
 					let result = crate::propagate!(
 						Self::put_processes_with_transaction(
 							txn,
@@ -323,7 +323,7 @@ impl Index {
 						rejection.get_or_insert(error);
 					}
 				},
-				tangram_index::Item::PutRunner(arg) => {
+				tangram_index::Write::PutRunner(arg) => {
 					let result = crate::propagate!(
 						Self::put_runner_with_transaction(txn, subspace, arg).await
 					);
@@ -331,7 +331,7 @@ impl Index {
 						return Ok(ControlFlow::Break(Err(error)));
 					}
 				},
-				tangram_index::Item::PutSandbox(arg) => {
+				tangram_index::Write::PutSandbox(arg) => {
 					let result = crate::propagate!(
 						Self::put_sandboxes_with_transaction(
 							txn,
@@ -346,17 +346,17 @@ impl Index {
 						rejection.get_or_insert(error);
 					}
 				},
-				tangram_index::Item::PutSchedulerProcess(arg) => {
+				tangram_index::Write::PutSchedulerProcess(arg) => {
 					crate::propagate!(
 						Self::put_scheduler_process_with_transaction(txn, subspace, arg).await
 					);
 				},
-				tangram_index::Item::PutSchedulerSandbox(arg) => {
+				tangram_index::Write::PutSchedulerSandbox(arg) => {
 					crate::propagate!(
 						Self::put_scheduler_sandbox_with_transaction(txn, subspace, arg).await
 					);
 				},
-				tangram_index::Item::PutSecret(arg) => {
+				tangram_index::Write::PutSecret(arg) => {
 					crate::propagate!(
 						Self::put_secrets_with_transaction(
 							txn,
@@ -367,10 +367,10 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutSync(arg) => {
+				tangram_index::Write::PutSync(arg) => {
 					crate::propagate!(Self::put_sync_with_transaction(txn, subspace, arg).await);
 				},
-				tangram_index::Item::PutTag(arg) => {
+				tangram_index::Write::PutTag(arg) => {
 					crate::propagate!(
 						Self::put_tags_with_transaction(
 							txn,
@@ -381,7 +381,7 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Item::PutUser(arg) => {
+				tangram_index::Write::PutUser(arg) => {
 					crate::propagate!(
 						Self::put_users_with_transaction(txn, subspace, std::slice::from_ref(arg),)
 							.await
@@ -400,11 +400,11 @@ impl Index {
 	async fn is_write_applied_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
-		items: &[tangram_index::Item],
+		items: &[tangram_index::Write],
 	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
 		for item in items {
 			match item {
-				tangram_index::Item::PutSandbox(put) if put.stopped_boot.is_some() => {
+				tangram_index::Write::PutSandbox(put) if put.stopped_boot.is_some() => {
 					let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(put.id.clone()));
 					let key = Self::pack(subspace, &key);
 					let result = txn.get(&key, false).await;
@@ -415,7 +415,7 @@ impl Index {
 						return Ok(ControlFlow::Break(false));
 					}
 				},
-				tangram_index::Item::PutSchedulerSandbox(put) => {
+				tangram_index::Write::PutSchedulerSandbox(put) => {
 					let record = crate::propagate!(
 						Self::try_get_sandbox_scheduler_record_with_transaction(
 							txn,

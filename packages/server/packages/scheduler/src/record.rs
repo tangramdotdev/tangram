@@ -129,10 +129,10 @@ impl Scheduler {
 
 		// Write both in one transaction, which the index rejects unless the sandbox is still stopped at the boot before the start.
 		let items = vec![
-			tangram_index::Item::PutSandbox(Box::new(put_arg.clone())),
-			tangram_index::Item::PutSchedulerSandbox(Box::new(queue_arg)),
+			tangram_index::Write::PutSandbox(Box::new(put_arg.clone())),
+			tangram_index::Write::PutSchedulerSandbox(Box::new(queue_arg)),
 		];
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		let result = self.server.index.write(arg).await;
 
 		// Read the sandbox after a write that failed, because the write may have applied, and the scheduler must hold a boot whose reservation applied.
@@ -179,10 +179,10 @@ impl Scheduler {
 			boot: request.boot,
 			sandbox: id.clone(),
 		};
-		let items = vec![tangram_index::Item::DeleteSchedulerSandbox(Box::new(
+		let items = vec![tangram_index::Write::DeleteSchedulerSandbox(Box::new(
 			delete,
 		))];
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.server
 			.components
 			.indexer
@@ -294,7 +294,7 @@ impl Scheduler {
 			stopped_usage: None,
 			touched_at: now,
 		};
-		let mut items = vec![tangram_index::Item::PutSandbox(Box::new(arg))];
+		let mut items = vec![tangram_index::Write::PutSandbox(Box::new(arg))];
 
 		// Record the accepted request in the scheduler's queue with a starting sandbox, keep it while the scheduler destroys the sandbox, and remove it once the boot ends unplaced, in the same write as the sandbox's status.
 		let boot = request.boot;
@@ -305,15 +305,15 @@ impl Scheduler {
 				sandbox: id.clone(),
 				scheduler: self.id.clone(),
 			};
-			items.push(tangram_index::Item::PutSchedulerSandbox(Box::new(arg)));
+			items.push(tangram_index::Write::PutSchedulerSandbox(Box::new(arg)));
 		} else if !status.is_starting() && status != tg::sandbox::Status::Destroying {
 			let arg = tangram_index::scheduler::sandbox::delete::Arg {
 				boot,
 				sandbox: id.clone(),
 			};
-			items.push(tangram_index::Item::DeleteSchedulerSandbox(Box::new(arg)));
+			items.push(tangram_index::Write::DeleteSchedulerSandbox(Box::new(arg)));
 		}
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write_until_accepted(arg).await;
 
 		// Finish the boot's queued process, which this scheduler holds and which never started, from this scheduler's memory.

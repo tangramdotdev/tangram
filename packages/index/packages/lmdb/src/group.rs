@@ -33,9 +33,9 @@ impl Index {
 		let items = args
 			.iter()
 			.cloned()
-			.map(|arg| tangram_index::Item::PutGroup(Box::new(arg)))
+			.map(|arg| tangram_index::Write::PutGroup(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())
@@ -49,10 +49,10 @@ impl Index {
 			.iter()
 			.map(|id| {
 				let arg = tangram_index::group::delete::Arg { id: id.clone() };
-				tangram_index::Item::DeleteGroup(Box::new(arg))
+				tangram_index::Write::DeleteGroup(Box::new(arg))
 			})
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())
@@ -68,9 +68,9 @@ impl Index {
 		let items = args
 			.iter()
 			.cloned()
-			.map(|arg| tangram_index::Item::PutGroupMember(Box::new(arg)))
+			.map(|arg| tangram_index::Write::PutGroupMember(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())
@@ -86,9 +86,9 @@ impl Index {
 		let items = args
 			.iter()
 			.cloned()
-			.map(|arg| tangram_index::Item::DeleteGroupMember(Box::new(arg)))
+			.map(|arg| tangram_index::Write::DeleteGroupMember(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())

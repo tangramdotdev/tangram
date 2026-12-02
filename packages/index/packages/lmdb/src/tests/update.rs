@@ -46,7 +46,7 @@ async fn direct_permissions_become_non_expiring_when_a_process_relationship_is_a
 
 	index
 		.write(tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutProcess(Box::new(
+			writes: vec![tangram_index::Write::PutProcess(Box::new(
 				tangram_index::process::put::Arg {
 					account: None,
 					boot: None,
@@ -139,7 +139,7 @@ async fn process_permissions_promote_to_non_expiring_direct_permissions() {
 	let unrelated = object_id(2);
 	let wrapper = object_id(0);
 	let put_object = |id: tg::object::Id, children| {
-		tangram_index::Item::PutObject(Box::new(tangram_index::object::put::Arg {
+		tangram_index::Write::PutObject(Box::new(tangram_index::object::put::Arg {
 			account: None,
 			checkout: None,
 			children,
@@ -160,11 +160,11 @@ async fn process_permissions_promote_to_non_expiring_direct_permissions() {
 	let subject = tg::authorization::Subject::Process(process.clone());
 	index
 		.write(tangram_index::write::Arg {
-			items: vec![
+			writes: vec![
 				put_object(child.clone(), BTreeSet::new()),
 				put_object(unrelated.clone(), BTreeSet::new()),
 				put_object(wrapper.clone(), BTreeSet::from([child.clone()])),
-				tangram_index::Item::PutProcess(Box::new(tangram_index::process::put::Arg {
+				tangram_index::Write::PutProcess(Box::new(tangram_index::process::put::Arg {
 					account: None,
 					boot: None,
 					cached: false,
@@ -189,7 +189,7 @@ async fn process_permissions_promote_to_non_expiring_direct_permissions() {
 					time_to_touch: std::time::Duration::ZERO,
 					touched_at: 0,
 				})),
-				tangram_index::Item::PutPermission(Box::new(tangram_index::permission::put::Arg {
+				tangram_index::Write::PutPermission(Box::new(tangram_index::permission::put::Arg {
 					created_at: 0,
 					permissions: node.into(),
 					resource: wrapper.clone().into(),
@@ -409,7 +409,7 @@ async fn shared_log_objects_do_not_materialize_permissions_on_unrelated_processe
 		let process = tg::process::Id::new();
 		let items = put_process_with_log_items(&process, &log, None);
 		index
-			.write(tangram_index::write::Arg { items })
+			.write(tangram_index::write::Arg { writes: items })
 			.await
 			.unwrap()
 			.unwrap();
@@ -463,7 +463,7 @@ async fn shared_log_objects_do_not_materialize_implied_permissions_for_a_parent(
 	let child = tg::process::Id::new();
 	let items = put_process_with_log_items(&parent, &log, None);
 	index
-		.write(tangram_index::write::Arg { items })
+		.write(tangram_index::write::Arg { writes: items })
 		.await
 		.unwrap()
 		.unwrap();
@@ -483,9 +483,9 @@ async fn shared_log_objects_do_not_materialize_implied_permissions_for_a_parent(
 		time_to_touch: None,
 		version: None,
 	};
-	items.push(tangram_index::Item::PutPermission(Box::new(permission)));
+	items.push(tangram_index::Write::PutPermission(Box::new(permission)));
 	index
-		.write(tangram_index::write::Arg { items })
+		.write(tangram_index::write::Arg { writes: items })
 		.await
 		.unwrap()
 		.unwrap();
@@ -537,11 +537,11 @@ async fn object_aspect_permissions_are_not_materialized_for_a_subject_with_a_par
 		time_to_touch: None,
 		version: None,
 	};
-	items.push(tangram_index::Item::PutPermission(Box::new(parent)));
+	items.push(tangram_index::Write::PutPermission(Box::new(parent)));
 	let permission = subtree_permission_arg(&log, &subject);
-	items.push(tangram_index::Item::PutPermission(Box::new(permission)));
+	items.push(tangram_index::Write::PutPermission(Box::new(permission)));
 	index
-		.write(tangram_index::write::Arg { items })
+		.write(tangram_index::write::Arg { writes: items })
 		.await
 		.unwrap()
 		.unwrap();
@@ -567,7 +567,7 @@ async fn shared_child_objects_do_not_enqueue_permission_updates_for_unrelated_pa
 		let subject = tg::authorization::Subject::User(tg::user::Id::new());
 		let items = put_parent_object_items(&parent, &child, &subject);
 		index
-			.write(tangram_index::write::Arg { items })
+			.write(tangram_index::write::Arg { writes: items })
 			.await
 			.unwrap()
 			.unwrap();
@@ -625,7 +625,7 @@ async fn object_aspect_permissions_materialize_the_longest_cover() {
 		time_to_touch: None,
 		version: None,
 	};
-	items.push(tangram_index::Item::PutPermission(Box::new(node)));
+	items.push(tangram_index::Write::PutPermission(Box::new(node)));
 	for expires_at in [100, 200] {
 		let permission = tangram_index::permission::put::Arg {
 			created_at: 0,
@@ -638,10 +638,10 @@ async fn object_aspect_permissions_materialize_the_longest_cover() {
 			time_to_touch: None,
 			version: None,
 		};
-		items.push(tangram_index::Item::PutPermission(Box::new(permission)));
+		items.push(tangram_index::Write::PutPermission(Box::new(permission)));
 	}
 	index
-		.write(tangram_index::write::Arg { items })
+		.write(tangram_index::write::Arg { writes: items })
 		.await
 		.unwrap()
 		.unwrap();
@@ -691,10 +691,10 @@ async fn process_subtree_permissions_materialize_the_longest_cover() {
 			time_to_touch: None,
 			version: None,
 		};
-		items.push(tangram_index::Item::PutPermission(Box::new(permission)));
+		items.push(tangram_index::Write::PutPermission(Box::new(permission)));
 	}
 	index
-		.write(tangram_index::write::Arg { items })
+		.write(tangram_index::write::Arg { writes: items })
 		.await
 		.unwrap()
 		.unwrap();
@@ -733,7 +733,7 @@ async fn permission_updates_reach_a_shared_object_process_through_the_subject_pe
 		let process = tg::process::Id::new();
 		let items = put_process_with_log_items(&process, &log, None);
 		index
-			.write(tangram_index::write::Arg { items })
+			.write(tangram_index::write::Arg { writes: items })
 			.await
 			.unwrap()
 			.unwrap();
@@ -791,7 +791,7 @@ async fn permission_updates_reach_a_parent_object_for_a_subject_with_many_permis
 	let parent = object_id(1);
 	let items = put_parent_object_items(&parent, &child, &subject);
 	index
-		.write(tangram_index::write::Arg { items })
+		.write(tangram_index::write::Arg { writes: items })
 		.await
 		.unwrap()
 		.unwrap();
@@ -831,7 +831,7 @@ async fn materialized_permissions_are_rewritten_only_when_their_expiration_moves
 	};
 	index
 		.write(tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutObject(Box::new(put_object))],
+			writes: vec![tangram_index::Write::PutObject(Box::new(put_object))],
 		})
 		.await
 		.unwrap()
@@ -898,7 +898,7 @@ async fn object_processes_are_returned_in_pages() {
 		let process = tg::process::Id::new();
 		let items = put_process_with_log_items(&process, &log, None);
 		index
-			.write(tangram_index::write::Arg { items })
+			.write(tangram_index::write::Arg { writes: items })
 			.await
 			.unwrap()
 			.unwrap();
@@ -964,9 +964,9 @@ async fn object_aspect_permissions_materialize_their_subtree_permissions_in_the_
 		time_to_touch: None,
 		version: None,
 	};
-	items.push(tangram_index::Item::PutPermission(Box::new(node)));
+	items.push(tangram_index::Write::PutPermission(Box::new(node)));
 	index
-		.write(tangram_index::write::Arg { items })
+		.write(tangram_index::write::Arg { writes: items })
 		.await
 		.unwrap()
 		.unwrap();
@@ -1008,7 +1008,7 @@ async fn put_log_object(index: &Index, log: &tg::object::Id) {
 	};
 	index
 		.write(tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutObject(Box::new(object))],
+			writes: vec![tangram_index::Write::PutObject(Box::new(object))],
 		})
 		.await
 		.unwrap()
@@ -1020,7 +1020,7 @@ fn put_process_with_log_items(
 	process: &tg::process::Id,
 	log: &tg::object::Id,
 	parent: Option<&tg::process::Id>,
-) -> Vec<tangram_index::Item> {
+) -> Vec<tangram_index::Write> {
 	let subject = tg::authorization::Subject::Process(process.clone());
 	let creator = tg::Principal::Process(process.clone());
 	let put_process = tangram_index::process::put::Arg {
@@ -1075,9 +1075,9 @@ fn put_process_with_log_items(
 		version: None,
 	};
 	vec![
-		tangram_index::Item::PutProcess(Box::new(put_process)),
-		tangram_index::Item::PutPermission(Box::new(put_node_permission)),
-		tangram_index::Item::PutPermission(Box::new(put_log_permission)),
+		tangram_index::Write::PutProcess(Box::new(put_process)),
+		tangram_index::Write::PutPermission(Box::new(put_node_permission)),
+		tangram_index::Write::PutPermission(Box::new(put_log_permission)),
 	]
 }
 
@@ -1109,7 +1109,7 @@ fn put_parent_object_items(
 	parent: &tg::object::Id,
 	child: &tg::object::Id,
 	subject: &tg::authorization::Subject,
-) -> Vec<tangram_index::Item> {
+) -> Vec<tangram_index::Write> {
 	let put_object = tangram_index::object::put::Arg {
 		account: None,
 		checkout: None,
@@ -1136,8 +1136,8 @@ fn put_parent_object_items(
 		version: None,
 	};
 	vec![
-		tangram_index::Item::PutObject(Box::new(put_object)),
-		tangram_index::Item::PutPermission(Box::new(put_node_permission)),
+		tangram_index::Write::PutObject(Box::new(put_object)),
+		tangram_index::Write::PutPermission(Box::new(put_node_permission)),
 	]
 }
 

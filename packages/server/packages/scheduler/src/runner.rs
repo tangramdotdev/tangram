@@ -1831,10 +1831,10 @@ impl Component {
 			touched_at: now,
 		};
 		let items = vec![
-			tangram_index::Item::PutSandbox(Box::new(put)),
-			tangram_index::Item::DeleteSchedulerSandbox(Box::new(delete)),
+			tangram_index::Write::PutSandbox(Box::new(put)),
+			tangram_index::Write::DeleteSchedulerSandbox(Box::new(delete)),
 		];
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		let applied = server
 			.index
 			.write(arg)

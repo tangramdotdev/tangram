@@ -43,9 +43,9 @@ async fn cleans_versions_after_collecting_their_objects_and_processes() {
 	let subject = tg::authorization::Subject::User(tg::user::Id::new());
 	let kinds = [Kind::Permission(subject)];
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object)),
-			tangram_index::Item::PutProcess(Box::new(process)),
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object)),
+			tangram_index::Write::PutProcess(Box::new(process)),
 		],
 	};
 	index.write(arg).await.unwrap().unwrap();

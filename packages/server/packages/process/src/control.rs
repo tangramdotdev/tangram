@@ -624,14 +624,14 @@ impl Component {
 		// A sandbox created with the process carries it, and otherwise the process refers to its sandbox.
 		let item = if let Some(mut sandbox) = sandbox {
 			sandbox.process = Some(Box::new(process_arg));
-			tangram_index::Item::PutSandbox(Box::new(sandbox))
+			tangram_index::Write::PutSandbox(Box::new(sandbox))
 		} else {
-			tangram_index::Item::PutProcess(Box::new(process_arg))
+			tangram_index::Write::PutProcess(Box::new(process_arg))
 		};
 		let items = vec![item];
 
 		// Submit the prepared batch without waiting for its index commit, continuing if the index cannot accept it.
-		let index_arg = tangram_index::write::Arg { items };
+		let index_arg = tangram_index::write::Arg { writes: items };
 		let result = session
 			.server
 			.components

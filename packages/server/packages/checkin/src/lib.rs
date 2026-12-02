@@ -857,7 +857,7 @@ impl Component {
 			let index = graph.paths.get(root).unwrap();
 			let object = graph.nodes.get(index).unwrap().id.as_ref().unwrap().clone();
 			tangram_index::usage::storage::put::put_account_objects(
-				&mut index_arg.items,
+				&mut index_arg.writes,
 				account,
 				&[object],
 				touched_at,

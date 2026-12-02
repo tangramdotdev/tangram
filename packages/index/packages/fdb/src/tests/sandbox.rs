@@ -50,7 +50,7 @@ fn put_arg(
 
 async fn put(index: &Index, arg: tangram_index::sandbox::put::Arg) -> tg::Result<()> {
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(arg))],
 	};
 	index.write(arg).await.unwrap()
 }
@@ -101,9 +101,9 @@ async fn check_a_reservation_writes_all_or_nothing(index: &Index) {
 			scheduler: scheduler.clone(),
 		};
 		tangram_index::write::Arg {
-			items: vec![
-				tangram_index::Item::PutSandbox(Box::new(sandbox)),
-				tangram_index::Item::PutSchedulerSandbox(Box::new(request)),
+			writes: vec![
+				tangram_index::Write::PutSandbox(Box::new(sandbox)),
+				tangram_index::Write::PutSchedulerSandbox(Box::new(request)),
 			],
 		}
 	};
@@ -144,7 +144,7 @@ async fn write_again(
 		Index::write_with_transaction(
 			txn,
 			&index.subspace,
-			&arg.items,
+			&arg.writes,
 			index.partition_totals,
 			process_data_fragment_size,
 			maybe_committed,
@@ -174,9 +174,9 @@ async fn check_a_maybe_committed_write_of_a_stopped_sandbox_is_its_own(
 			scheduler: scheduler.clone(),
 		};
 		tangram_index::write::Arg {
-			items: vec![
-				tangram_index::Item::PutSandbox(Box::new(sandbox)),
-				tangram_index::Item::PutSchedulerSandbox(Box::new(request)),
+			writes: vec![
+				tangram_index::Write::PutSandbox(Box::new(sandbox)),
+				tangram_index::Write::PutSchedulerSandbox(Box::new(request)),
 			],
 		}
 	};
@@ -205,7 +205,7 @@ async fn check_a_maybe_committed_write_of_a_stopped_sandbox_is_its_own(
 
 	// A destroy conditioned on the stopped boot is rejected although its attempt may have committed, because the index has the reservation and not the destruction.
 	let destroy = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(put_arg(
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(put_arg(
 			&id,
 			0,
 			tg::sandbox::Status::Destroying,
@@ -225,7 +225,7 @@ async fn check_a_maybe_committed_write_of_a_stopped_sandbox_is_its_own(
 		.await
 		.unwrap();
 	let destroy = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(put_arg(
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(put_arg(
 			&id,
 			0,
 			tg::sandbox::Status::Destroying,
@@ -322,14 +322,14 @@ async fn concurrent_writes_of_one_sandbox_and_a_write_across_sandboxes_are_appli
 		let a = tg::sandbox::Id::new();
 		let b = tg::sandbox::Id::new();
 		let arg = tangram_index::write::Arg {
-			items: vec![
-				tangram_index::Item::PutSandbox(Box::new(put_arg(
+			writes: vec![
+				tangram_index::Write::PutSandbox(Box::new(put_arg(
 					&a,
 					0,
 					tg::sandbox::Status::Stopped,
 					None,
 				))),
-				tangram_index::Item::PutSandbox(Box::new(put_arg(
+				tangram_index::Write::PutSandbox(Box::new(put_arg(
 					&b,
 					0,
 					tg::sandbox::Status::Stopped,

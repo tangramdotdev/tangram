@@ -26,7 +26,7 @@ fn options_with_cluster(cluster: std::path::PathBuf) -> crate::Options {
 		usage_partition_total: 1,
 		usage_update_partition_total: 1,
 		verification: crate::VerificationConfig { concurrency: 1 },
-		write_item_transaction_concurrency: 1,
+		write_batch_concurrency: 1,
 		write_operation_batch_size: 1024,
 		write_transaction_concurrency: 1,
 	}
@@ -45,31 +45,31 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 		let specifier: tg::Specifier = "test".parse().unwrap();
 		let nodes = vec![
 			(
-				tangram_index::Item::PutGroup(Box::new(tangram_index::group::put::Arg {
+				tangram_index::Write::PutGroup(Box::new(tangram_index::group::put::Arg {
 					groups: Vec::new(),
 					id: group.clone(),
 					parent: None,
 					permissions: Vec::new(),
 					specifier: specifier.clone(),
 				})),
-				tangram_index::Item::DeleteGroup(Box::new(tangram_index::group::delete::Arg {
+				tangram_index::Write::DeleteGroup(Box::new(tangram_index::group::delete::Arg {
 					id: group,
 				})),
 			),
 			(
-				tangram_index::Item::PutOrganization(Box::new(
+				tangram_index::Write::PutOrganization(Box::new(
 					tangram_index::organization::put::Arg {
 						billing_ready: None,
 						id: organization.clone(),
 						specifier: specifier.clone(),
 					},
 				)),
-				tangram_index::Item::DeleteOrganization(Box::new(
+				tangram_index::Write::DeleteOrganization(Box::new(
 					tangram_index::organization::delete::Arg { id: organization },
 				)),
 			),
 			(
-				tangram_index::Item::PutTag(Box::new(tangram_index::tag::put::Arg {
+				tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
 					account: None,
 					captures: tangram_index::permission::capture::Captures::default(),
 					id: tag.clone(),
@@ -82,17 +82,17 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 					touched_at: 0,
 					version: "test".to_owned(),
 				})),
-				tangram_index::Item::DeleteTag(Box::new(tangram_index::tag::delete::Arg {
+				tangram_index::Write::DeleteTag(Box::new(tangram_index::tag::delete::Arg {
 					id: tag,
 				})),
 			),
 			(
-				tangram_index::Item::PutUser(Box::new(tangram_index::user::put::Arg {
+				tangram_index::Write::PutUser(Box::new(tangram_index::user::put::Arg {
 					billing_ready: None,
 					id: user.clone(),
 					specifier: specifier.clone(),
 				})),
-				tangram_index::Item::DeleteUser(Box::new(tangram_index::user::delete::Arg {
+				tangram_index::Write::DeleteUser(Box::new(tangram_index::user::delete::Arg {
 					id: user,
 				})),
 			),
@@ -100,9 +100,9 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 		for (put, delete) in nodes {
 			let replacement = tg::group::Id::new();
 			let batch = tangram_index::write::Arg {
-				items: vec![
+				writes: vec![
 					put,
-					tangram_index::Item::PutGroup(Box::new(tangram_index::group::put::Arg {
+					tangram_index::Write::PutGroup(Box::new(tangram_index::group::put::Arg {
 						groups: Vec::new(),
 						id: replacement.clone(),
 						parent: None,

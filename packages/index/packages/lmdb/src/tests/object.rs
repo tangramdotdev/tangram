@@ -69,13 +69,13 @@ async fn put_updates_put_while_honoring_time_to_touch() {
 	let mut arg = object_arg(id.clone(), None);
 	arg.time_to_touch = std::time::Duration::from_secs(100);
 	let batch = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutObject(Box::new(arg.clone()))],
+		writes: vec![tangram_index::Write::PutObject(Box::new(arg.clone()))],
 	};
 	index.write(batch).await.unwrap().unwrap();
 	arg.put = [2; 16];
 	arg.touched_at = 20;
 	let batch = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutObject(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutObject(Box::new(arg))],
 	};
 	index.write(batch).await.unwrap().unwrap();
 
@@ -101,13 +101,13 @@ async fn replacing_or_removing_an_object_checkout_removes_the_previous_relations
 	let checkout_b = tg::artifact::Id::from(tg::file::Id::new(b"checkout_b"));
 	let tag = tg::tag::Id::new();
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutCheckout(Box::new(put_checkout_arg(checkout_a.clone()))),
-			tangram_index::Item::PutObject(Box::new(object_arg(
+		writes: vec![
+			tangram_index::Write::PutCheckout(Box::new(put_checkout_arg(checkout_a.clone()))),
+			tangram_index::Write::PutObject(Box::new(object_arg(
 				object.clone(),
 				Some(checkout_a.clone()),
 			))),
-			tangram_index::Item::PutTag(Box::new(tangram_index::tag::put::Arg {
+			tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
 				captures: tangram_index::permission::capture::Captures::default(),
 				groups: Vec::new(),
 				permissions: Vec::new(),
@@ -140,9 +140,9 @@ async fn replacing_or_removing_an_object_checkout_removes_the_previous_relations
 	assert!(output.checkouts.is_empty());
 
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutCheckout(Box::new(put_checkout_arg(checkout_b.clone()))),
-			tangram_index::Item::PutObject(Box::new(object_arg(
+		writes: vec![
+			tangram_index::Write::PutCheckout(Box::new(put_checkout_arg(checkout_b.clone()))),
+			tangram_index::Write::PutObject(Box::new(object_arg(
 				object.clone(),
 				Some(checkout_b.clone()),
 			))),
@@ -182,7 +182,7 @@ async fn replacing_or_removing_an_object_checkout_removes_the_previous_relations
 	assert_eq!(checkouts, vec![checkout_a.into()]);
 
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutObject(Box::new(object_arg(
+		writes: vec![tangram_index::Write::PutObject(Box::new(object_arg(
 			object.clone(),
 			None,
 		)))],

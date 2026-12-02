@@ -135,23 +135,23 @@ async fn partial_account_updates_preserve_billing() {
 	let organization = tg::organization::Id::new();
 	let user = tg::user::Id::new();
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutOrganization(Box::new(tangram_index::organization::put::Arg {
+		writes: vec![
+			tangram_index::Write::PutOrganization(Box::new(tangram_index::organization::put::Arg {
 				billing_ready: None,
 				id: new_organization.clone(),
 				specifier: tg::Specifier::from_str("new_organization").unwrap(),
 			})),
-			tangram_index::Item::PutOrganization(Box::new(tangram_index::organization::put::Arg {
+			tangram_index::Write::PutOrganization(Box::new(tangram_index::organization::put::Arg {
 				billing_ready: Some(true),
 				id: organization.clone(),
 				specifier: tg::Specifier::from_str("organization").unwrap(),
 			})),
-			tangram_index::Item::PutUser(Box::new(tangram_index::user::put::Arg {
+			tangram_index::Write::PutUser(Box::new(tangram_index::user::put::Arg {
 				billing_ready: None,
 				id: new_user.clone(),
 				specifier: tg::Specifier::from_str("new_user").unwrap(),
 			})),
-			tangram_index::Item::PutUser(Box::new(tangram_index::user::put::Arg {
+			tangram_index::Write::PutUser(Box::new(tangram_index::user::put::Arg {
 				billing_ready: Some(true),
 				id: user.clone(),
 				specifier: tg::Specifier::from_str("user").unwrap(),
@@ -161,13 +161,13 @@ async fn partial_account_updates_preserve_billing() {
 	index.write(arg).await.unwrap().unwrap();
 
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutOrganization(Box::new(tangram_index::organization::put::Arg {
+		writes: vec![
+			tangram_index::Write::PutOrganization(Box::new(tangram_index::organization::put::Arg {
 				billing_ready: None,
 				id: organization.clone(),
 				specifier: tg::Specifier::from_str("organization").unwrap(),
 			})),
-			tangram_index::Item::PutUser(Box::new(tangram_index::user::put::Arg {
+			tangram_index::Write::PutUser(Box::new(tangram_index::user::put::Arg {
 				billing_ready: None,
 				id: user.clone(),
 				specifier: tg::Specifier::from_str("user").unwrap(),
@@ -232,7 +232,7 @@ async fn process_children_are_stored_separately_from_data() {
 		tty: None,
 	};
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(
+		writes: vec![tangram_index::Write::PutProcess(Box::new(
 			tangram_index::process::put::Arg {
 				account: None,
 				boot: None,
@@ -348,8 +348,8 @@ async fn incomplete_process_children_have_values() {
 		process: tg::Referent::new(child.clone(), entry),
 	};
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutProcess(Box::new(tangram_index::process::put::Arg {
+		writes: vec![
+			tangram_index::Write::PutProcess(Box::new(tangram_index::process::put::Arg {
 				account: None,
 				boot: None,
 				cached: false,
@@ -374,7 +374,7 @@ async fn incomplete_process_children_have_values() {
 				time_to_touch: std::time::Duration::ZERO,
 				touched_at: 0,
 			})),
-			tangram_index::Item::PutProcess(Box::new(tangram_index::process::put::Arg {
+			tangram_index::Write::PutProcess(Box::new(tangram_index::process::put::Arg {
 				account: None,
 				boot: None,
 				cached: child_data.cached,
@@ -531,7 +531,7 @@ async fn process_children_must_be_unique() {
 		process: tg::Referent::with_node(tg::process::Id::new()),
 	};
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(
+		writes: vec![tangram_index::Write::PutProcess(Box::new(
 			tangram_index::process::put::Arg {
 				account: None,
 				boot: None,
@@ -598,7 +598,7 @@ async fn sandbox_status_does_not_regress() {
 		let mut sandbox = sandbox_arg(id.clone(), status);
 		sandbox.location = Some(location.clone());
 		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutSandbox(Box::new(sandbox))],
+			writes: vec![tangram_index::Write::PutSandbox(Box::new(sandbox))],
 		};
 		index.write(arg).await.unwrap().unwrap();
 	}
@@ -624,9 +624,9 @@ async fn preserves_order_and_transaction_boundary() {
 
 	let before = index.get_transaction_id().await.unwrap();
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutGroup(Box::new(put_arg.clone())),
-			tangram_index::Item::DeleteGroup(Box::new(tangram_index::group::delete::Arg {
+		writes: vec![
+			tangram_index::Write::PutGroup(Box::new(put_arg.clone())),
+			tangram_index::Write::DeleteGroup(Box::new(tangram_index::group::delete::Arg {
 				id: id.clone(),
 			})),
 		],
@@ -638,11 +638,11 @@ async fn preserves_order_and_transaction_boundary() {
 
 	let before = index.get_transaction_id().await.unwrap();
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::DeleteGroup(Box::new(tangram_index::group::delete::Arg {
+		writes: vec![
+			tangram_index::Write::DeleteGroup(Box::new(tangram_index::group::delete::Arg {
 				id: id.clone(),
 			})),
-			tangram_index::Item::PutGroup(Box::new(put_arg)),
+			tangram_index::Write::PutGroup(Box::new(put_arg)),
 		],
 	};
 	index.write(arg).await.unwrap().unwrap();
@@ -664,14 +664,14 @@ async fn sandbox_processes_are_ordered_and_stored_separately() {
 	second_arg.sandbox = None;
 	second_arg.data.as_mut().unwrap().sandbox = Some(sandbox.clone());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutSandbox(Box::new(sandbox_arg(
+		writes: vec![
+			tangram_index::Write::PutSandbox(Box::new(sandbox_arg(
 				sandbox.clone(),
 				tg::sandbox::Status::Started,
 			))),
-			tangram_index::Item::PutProcess(Box::new(second_arg)),
-			tangram_index::Item::PutProcess(Box::new(first_arg.clone())),
-			tangram_index::Item::PutProcess(Box::new(first_arg)),
+			tangram_index::Write::PutProcess(Box::new(second_arg)),
+			tangram_index::Write::PutProcess(Box::new(first_arg.clone())),
+			tangram_index::Write::PutProcess(Box::new(first_arg)),
 		],
 	};
 	index.write(arg).await.unwrap().unwrap();
@@ -697,10 +697,10 @@ async fn sandbox_processes_are_ordered_and_stored_separately() {
 	let mut second_membership = first_membership.clone();
 	second_membership.id = second.clone();
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutProcess(Box::new(second_membership)),
-			tangram_index::Item::PutProcess(Box::new(first_membership.clone())),
-			tangram_index::Item::PutProcess(Box::new(first_membership)),
+		writes: vec![
+			tangram_index::Write::PutProcess(Box::new(second_membership)),
+			tangram_index::Write::PutProcess(Box::new(first_membership.clone())),
+			tangram_index::Write::PutProcess(Box::new(first_membership)),
 		],
 	};
 	index.write(arg).await.unwrap().unwrap();
@@ -723,7 +723,7 @@ async fn sandbox_processes_are_ordered_and_stored_separately() {
 
 	// A data-only snapshot does not claim to contain a complete process history.
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(sandbox_arg(
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(sandbox_arg(
 			sandbox.clone(),
 			tg::sandbox::Status::Destroyed,
 		)))],
@@ -751,7 +751,7 @@ async fn sandbox_processes_are_ordered_and_stored_separately() {
 		.chain(processes[2..].iter().cloned())
 		.collect::<Vec<_>>();
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(final_arg))],
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(final_arg))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	let indexed = index.try_get_sandbox(&sandbox).await.unwrap().unwrap();
@@ -799,7 +799,7 @@ async fn sandbox_processes_are_ordered_and_stored_separately() {
 	let mut replay = sandbox_arg(sandbox.clone(), tg::sandbox::Status::Destroyed);
 	replay.processes = Some(vec![second.clone(), first.clone()]);
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(replay))],
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(replay))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	assert_eq!(
@@ -817,7 +817,7 @@ async fn sandbox_processes_are_ordered_and_stored_separately() {
 	membership.data = None;
 	membership.sandbox = Some(sandbox.clone());
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(membership))],
+		writes: vec![tangram_index::Write::PutProcess(Box::new(membership))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	assert_eq!(
@@ -880,7 +880,7 @@ async fn sandbox_processes_are_ordered_and_stored_separately() {
 		.await
 		.unwrap();
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(sandbox_arg(
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(sandbox_arg(
 			sandbox.clone(),
 			tg::sandbox::Status::Started,
 		)))],
@@ -899,7 +899,7 @@ async fn sandbox_processes_are_ordered_and_stored_separately() {
 	arg.sandbox = None;
 	arg.data.as_mut().unwrap().sandbox = Some(sandbox.clone());
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutProcess(Box::new(arg))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	assert_eq!(
@@ -925,7 +925,7 @@ async fn ordinary_process_writes_do_not_create_sandbox_relationships() {
 	for touched_at in [0, 1] {
 		process_arg.touched_at = touched_at;
 		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutProcess(Box::new(
+			writes: vec![tangram_index::Write::PutProcess(Box::new(
 				process_arg.clone(),
 			))],
 		};
@@ -954,7 +954,7 @@ async fn ordinary_process_writes_do_not_create_sandbox_relationships() {
 	let mut membership = sandbox_arg(sandbox.clone(), tg::sandbox::Status::Destroyed);
 	membership.processes = Some(vec![process.clone()]);
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(membership))],
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(membership))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	assert_eq!(
@@ -976,13 +976,13 @@ async fn ordinary_process_writes_do_not_create_sandbox_relationships() {
 	membership.id = process.clone();
 	membership.sandbox = Some(sandbox.clone());
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(membership))],
+		writes: vec![tangram_index::Write::PutProcess(Box::new(membership))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 
 	process_arg.touched_at = 2;
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(process_arg))],
+		writes: vec![tangram_index::Write::PutProcess(Box::new(process_arg))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	assert!(index.try_get_sandbox(&sandbox).await.unwrap().is_none());
@@ -1280,7 +1280,7 @@ async fn identical_sandbox_put_grants_permissions_after_comparison() {
 
 async fn put_process(index: &Index, arg: tangram_index::process::put::Arg) -> tg::Result<()> {
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutProcess(Box::new(arg))],
 	};
 	index.write(arg).await??;
 	Ok(())
@@ -1288,7 +1288,7 @@ async fn put_process(index: &Index, arg: tangram_index::process::put::Arg) -> tg
 
 async fn put_sandbox(index: &Index, arg: tangram_index::sandbox::put::Arg) -> tg::Result<()> {
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(arg))],
 	};
 	index.write(arg).await??;
 	Ok(())
@@ -1368,13 +1368,13 @@ async fn process_rejection_commits_the_other_items_and_requests() {
 	conflicting.principal = tg::Principal::User(tg::user::Id::new());
 	conflicting.data.as_mut().unwrap().host = "conflict".into();
 	let batch = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutProcess(Box::new(process_arg(
+		writes: vec![
+			tangram_index::Write::PutProcess(Box::new(process_arg(
 				before.clone(),
 				tg::process::Status::Finished,
 			))),
-			tangram_index::Item::PutProcess(Box::new(conflicting)),
-			tangram_index::Item::PutProcess(Box::new(process_arg(
+			tangram_index::Write::PutProcess(Box::new(conflicting)),
+			tangram_index::Write::PutProcess(Box::new(process_arg(
 				after.clone(),
 				tg::process::Status::Finished,
 			))),
@@ -1642,7 +1642,7 @@ async fn process_rejection_skips_its_captures() {
 			version: None,
 		});
 	let batch = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(conflicting))],
+		writes: vec![tangram_index::Write::PutProcess(Box::new(conflicting))],
 	};
 	let results = execute_write_requests(&index, vec![crate::Request::Write(batch)], 64);
 	assert!(matches!(&results[0], Ok(crate::Response::Mutation(Err(_)))));
@@ -1691,7 +1691,7 @@ async fn process_acceptance_puts_its_captures() {
 			version: None,
 		});
 	let batch = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutProcess(Box::new(arg))],
 	};
 	let results = execute_write_requests(&index, vec![crate::Request::Write(batch)], 64);
 	assert!(matches!(&results[0], Ok(crate::Response::Mutation(Ok(())))));
@@ -1727,7 +1727,7 @@ async fn a_sandbox_carries_its_initial_process() {
 	let mut arg = sandbox_arg(sandbox.clone(), tg::sandbox::Status::Started);
 	arg.process = Some(Box::new(membership));
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(arg))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	assert!(index.try_get_sandbox(&sandbox).await.unwrap().is_some());
@@ -1744,15 +1744,15 @@ async fn a_sandbox_carries_its_initial_process() {
 fn put_processes_request(args: Vec<tangram_index::process::put::Arg>) -> crate::Request {
 	let items = args
 		.into_iter()
-		.map(|arg| tangram_index::Item::PutProcess(Box::new(arg)))
+		.map(|arg| tangram_index::Write::PutProcess(Box::new(arg)))
 		.collect();
-	crate::Request::Write(tangram_index::write::Arg { items })
+	crate::Request::Write(tangram_index::write::Arg { writes: items })
 }
 
 fn put_sandboxes_request(args: Vec<tangram_index::sandbox::put::Arg>) -> crate::Request {
 	let items = args
 		.into_iter()
-		.map(|arg| tangram_index::Item::PutSandbox(Box::new(arg)))
+		.map(|arg| tangram_index::Write::PutSandbox(Box::new(arg)))
 		.collect();
-	crate::Request::Write(tangram_index::write::Arg { items })
+	crate::Request::Write(tangram_index::write::Arg { writes: items })
 }

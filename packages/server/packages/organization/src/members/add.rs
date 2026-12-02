@@ -290,8 +290,8 @@ impl Component {
 			return Err(tg::error!("the member is already in the organization"));
 		}
 		batch
-			.items
-			.push(tangram_index::Item::PutOrganizationMember(Box::new(
+			.writes
+			.push(tangram_index::Write::PutOrganizationMember(Box::new(
 				tangram_index::organization::member::put::Arg {
 					member: member.clone(),
 					organization: organization_id.clone().try_into()?,

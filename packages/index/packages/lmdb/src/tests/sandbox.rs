@@ -54,7 +54,7 @@ fn put_arg(
 
 async fn put(index: &Index, arg: tangram_index::sandbox::put::Arg) -> tg::Result<()> {
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutSandbox(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutSandbox(Box::new(arg))],
 	};
 	index.write(arg).await.unwrap()
 }
@@ -105,9 +105,9 @@ async fn check_a_reservation_writes_all_or_nothing(index: &Index) {
 			scheduler: scheduler.clone(),
 		};
 		tangram_index::write::Arg {
-			items: vec![
-				tangram_index::Item::PutSandbox(Box::new(sandbox)),
-				tangram_index::Item::PutSchedulerSandbox(Box::new(request)),
+			writes: vec![
+				tangram_index::Write::PutSandbox(Box::new(sandbox)),
+				tangram_index::Write::PutSchedulerSandbox(Box::new(request)),
 			],
 		}
 	};

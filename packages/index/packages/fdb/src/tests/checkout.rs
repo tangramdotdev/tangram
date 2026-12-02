@@ -16,7 +16,7 @@ fn put_checkout_arg(
 
 async fn put_checkout(index: &Index, arg: tangram_index::checkout::put::Arg) {
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutCheckout(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutCheckout(Box::new(arg))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 }

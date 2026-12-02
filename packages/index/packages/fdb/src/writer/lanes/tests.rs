@@ -4,7 +4,7 @@ use {
 	tangram_client::prelude::*,
 };
 
-fn sandbox_put(id: &tg::sandbox::Id) -> tangram_index::Item {
+fn sandbox_put(id: &tg::sandbox::Id) -> tangram_index::Write {
 	let arg = tangram_index::sandbox::put::Arg {
 		account: None,
 		created_at: 0,
@@ -22,20 +22,20 @@ fn sandbox_put(id: &tg::sandbox::Id) -> tangram_index::Item {
 		stopped_usage: None,
 		touched_at: 0,
 	};
-	tangram_index::Item::PutSandbox(Box::new(arg))
+	tangram_index::Write::PutSandbox(Box::new(arg))
 }
 
-fn tag_delete() -> tangram_index::Item {
+fn tag_delete() -> tangram_index::Write {
 	let id = tg::tag::Id::new();
-	tangram_index::Item::DeleteTag(Box::new(tangram_index::tag::delete::Arg { id }))
+	tangram_index::Write::DeleteTag(Box::new(tangram_index::tag::delete::Arg { id }))
 }
 
 fn dispatch(
 	lanes: &mut Lanes,
-	items: Vec<tangram_index::Item>,
+	items: Vec<tangram_index::Write>,
 ) -> tokio::sync::oneshot::Receiver<tg::Result<Response>> {
 	let (sender, receiver) = tokio::sync::oneshot::channel();
-	let request = Request::Write(tangram_index::write::Arg { items });
+	let request = Request::Write(tangram_index::write::Arg { writes: items });
 	lanes.dispatch(request, sender);
 	receiver
 }
@@ -152,8 +152,8 @@ fn a_lane_runs_its_high_priority_items_first() {
 		panic!()
 	};
 	assert!(matches!(
-		arg.items.as_slice(),
-		[tangram_index::Item::DeleteTag(_)]
+		arg.writes.as_slice(),
+		[tangram_index::Write::DeleteTag(_)]
 	));
 }
 
@@ -205,7 +205,7 @@ async fn a_write_with_a_conditional_put_is_never_split() {
 	let mut lanes = Lanes::new(4, 8, 1);
 	let (a, b) = sandboxes_on_different_lanes(&lanes);
 	let mut conditional = sandbox_put(&a);
-	if let tangram_index::Item::PutSandbox(arg) = &mut conditional {
+	if let tangram_index::Write::PutSandbox(arg) = &mut conditional {
 		arg.stopped_boot = Some(0);
 	}
 	let receiver = dispatch(&mut lanes, vec![conditional, sandbox_put(&b), tag_delete()]);

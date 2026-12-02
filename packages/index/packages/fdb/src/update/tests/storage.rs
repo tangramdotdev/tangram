@@ -406,7 +406,7 @@ async fn associate(
 		touched_at,
 	};
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutAccountObject(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutAccountObject(Box::new(arg))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 }

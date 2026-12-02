@@ -356,8 +356,8 @@ impl Component {
 			tangram_server_core::database::retry!(result, "failed to execute the statement");
 		for row in organization_members {
 			batch
-				.items
-				.push(tangram_index::Item::DeleteOrganizationMember(Box::new(
+				.writes
+				.push(tangram_index::Write::DeleteOrganizationMember(Box::new(
 					tangram_index::organization::member::delete::Arg {
 						member: row.member,
 						organization: row.organization,
@@ -375,8 +375,8 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 		batch
-			.items
-			.push(tangram_index::Item::DeleteOrganization(Box::new(
+			.writes
+			.push(tangram_index::Write::DeleteOrganization(Box::new(
 				tangram_index::organization::delete::Arg {
 					id: id.clone().try_into()?,
 				},

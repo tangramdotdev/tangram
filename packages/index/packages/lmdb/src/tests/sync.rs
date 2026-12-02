@@ -15,10 +15,10 @@ async fn finished_syncs_are_recorded_until_they_expire() {
 				expires_at,
 				id: id.clone(),
 			};
-			tangram_index::Item::PutSync(Box::new(arg))
+			tangram_index::Write::PutSync(Box::new(arg))
 		})
 		.collect();
-	let arg = tangram_index::write::Arg { items };
+	let arg = tangram_index::write::Arg { writes: items };
 	index.write(arg).await.unwrap().unwrap();
 	let ids = [expired.clone(), current.clone(), missing.clone()];
 	let syncs = index.try_get_syncs(&ids).await.unwrap();

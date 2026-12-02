@@ -42,7 +42,7 @@ pub(super) struct Arg {
 	pub receiver_medium: RequestReceiver,
 	pub storage_relation_batch_size: usize,
 	pub subspace: fdbt::Subspace,
-	pub write_item_transaction_concurrency: usize,
+	pub write_batch_concurrency: usize,
 	pub write_operation_batch_size: usize,
 	pub write_transaction_concurrency: usize,
 }
@@ -90,12 +90,12 @@ impl Index {
 			mut receiver_medium,
 			storage_relation_batch_size,
 			subspace,
-			write_item_transaction_concurrency,
+			write_batch_concurrency,
 			write_operation_batch_size,
 			write_transaction_concurrency,
 		} = arg;
 		let write_item_semaphore = Arc::new(tokio::sync::Semaphore::new(
-			write_item_transaction_concurrency,
+			write_batch_concurrency,
 		));
 		let config = ExecutionConfig {
 			max_process_depth,
@@ -249,7 +249,7 @@ impl Index {
 				(vec![Operation::AggregateUsage], Kind::AggregateUsage(arg))
 			},
 			Request::Write(arg) => {
-				let items = arg.items.into_iter().map(Operation::Write).collect();
+				let items = arg.writes.into_iter().map(Operation::Write).collect();
 				(items, Kind::Write)
 			},
 			Request::CompletePermissionCapture(_)
@@ -389,7 +389,7 @@ impl Index {
 						_ => unreachable!(),
 					})
 					.collect();
-				Request::Write(tangram_index::write::Arg { items })
+				Request::Write(tangram_index::write::Arg { writes: items })
 			},
 			Kind::Clean {
 				max_object_touched_at,
@@ -651,7 +651,7 @@ impl Index {
 		let items = requests
 			.iter()
 			.filter_map(|request| match request {
-				Request::Write(arg) => Some(arg.items.iter()),
+				Request::Write(arg) => Some(arg.writes.iter()),
 				_ => None,
 			})
 			.flatten()
@@ -846,7 +846,7 @@ impl Index {
 				let result = Self::write_with_transaction(
 					txn,
 					subspace,
-					&arg.items,
+					&arg.writes,
 					config.partition_totals,
 					config.process_data_fragment_size,
 					maybe_committed,
@@ -1076,41 +1076,41 @@ impl Metrics {
 	}
 }
 
-fn item_kind(item: &tangram_index::Item) -> &'static str {
+fn item_kind(item: &tangram_index::Write) -> &'static str {
 	match item {
-		tangram_index::Item::PutRunner(_) => "put_runner",
-		tangram_index::Item::DeleteCheckout(_) => "delete_checkout",
-		tangram_index::Item::DeleteDelegations(_) => "delete_delegations",
-		tangram_index::Item::DeleteGroup(_) => "delete_group",
-		tangram_index::Item::DeleteGroupMember(_) => "delete_group_member",
-		tangram_index::Item::DeleteOrganization(_) => "delete_organization",
-		tangram_index::Item::DeleteOrganizationMember(_) => "delete_organization_member",
-		tangram_index::Item::DeletePermission(_) => "delete_permission",
-		tangram_index::Item::DeleteSandbox(_) => "delete_sandbox",
-		tangram_index::Item::DeleteSchedulerProcess(_) => "delete_scheduler_process",
-		tangram_index::Item::DeleteSchedulerSandbox(_) => "delete_scheduler_sandbox",
-		tangram_index::Item::DeleteSecret(_) => "delete_secret",
-		tangram_index::Item::DeleteTag(_) => "delete_tag",
-		tangram_index::Item::DeleteUser(_) => "delete_user",
-		tangram_index::Item::EnqueuePermissionCapture(_) => "enqueue_permission_capture",
-		tangram_index::Item::PutAccountObject(_) => "put_account_object",
-		tangram_index::Item::PutAccountProcess(_) => "put_account_process",
-		tangram_index::Item::PutCheckout(_) => "put_checkout",
-		tangram_index::Item::PutDelegation(_) => "put_delegation",
-		tangram_index::Item::PutGroup(_) => "put_group",
-		tangram_index::Item::PutGroupMember(_) => "put_group_member",
-		tangram_index::Item::PutObject(_) => "put_object",
-		tangram_index::Item::PutOrganization(_) => "put_organization",
-		tangram_index::Item::PutOrganizationMember(_) => "put_organization_member",
-		tangram_index::Item::PutPermission(_) => "put_permission",
-		tangram_index::Item::PutProcess(_) => "put_process",
-		tangram_index::Item::PutSandbox(_) => "put_sandbox",
-		tangram_index::Item::PutSchedulerProcess(_) => "put_scheduler_process",
-		tangram_index::Item::PutSchedulerSandbox(_) => "put_scheduler_sandbox",
-		tangram_index::Item::PutSecret(_) => "put_secret",
-		tangram_index::Item::PutSync(_) => "put_sync",
-		tangram_index::Item::PutTag(_) => "put_tag",
-		tangram_index::Item::PutUser(_) => "put_user",
+		tangram_index::Write::PutRunner(_) => "put_runner",
+		tangram_index::Write::DeleteCheckout(_) => "delete_checkout",
+		tangram_index::Write::DeleteDelegations(_) => "delete_delegations",
+		tangram_index::Write::DeleteGroup(_) => "delete_group",
+		tangram_index::Write::DeleteGroupMember(_) => "delete_group_member",
+		tangram_index::Write::DeleteOrganization(_) => "delete_organization",
+		tangram_index::Write::DeleteOrganizationMember(_) => "delete_organization_member",
+		tangram_index::Write::DeletePermission(_) => "delete_permission",
+		tangram_index::Write::DeleteSandbox(_) => "delete_sandbox",
+		tangram_index::Write::DeleteSchedulerProcess(_) => "delete_scheduler_process",
+		tangram_index::Write::DeleteSchedulerSandbox(_) => "delete_scheduler_sandbox",
+		tangram_index::Write::DeleteSecret(_) => "delete_secret",
+		tangram_index::Write::DeleteTag(_) => "delete_tag",
+		tangram_index::Write::DeleteUser(_) => "delete_user",
+		tangram_index::Write::EnqueuePermissionCapture(_) => "enqueue_permission_capture",
+		tangram_index::Write::PutAccountObject(_) => "put_account_object",
+		tangram_index::Write::PutAccountProcess(_) => "put_account_process",
+		tangram_index::Write::PutCheckout(_) => "put_checkout",
+		tangram_index::Write::PutDelegation(_) => "put_delegation",
+		tangram_index::Write::PutGroup(_) => "put_group",
+		tangram_index::Write::PutGroupMember(_) => "put_group_member",
+		tangram_index::Write::PutObject(_) => "put_object",
+		tangram_index::Write::PutOrganization(_) => "put_organization",
+		tangram_index::Write::PutOrganizationMember(_) => "put_organization_member",
+		tangram_index::Write::PutPermission(_) => "put_permission",
+		tangram_index::Write::PutProcess(_) => "put_process",
+		tangram_index::Write::PutSandbox(_) => "put_sandbox",
+		tangram_index::Write::PutSchedulerProcess(_) => "put_scheduler_process",
+		tangram_index::Write::PutSchedulerSandbox(_) => "put_scheduler_sandbox",
+		tangram_index::Write::PutSecret(_) => "put_secret",
+		tangram_index::Write::PutSync(_) => "put_sync",
+		tangram_index::Write::PutTag(_) => "put_tag",
+		tangram_index::Write::PutUser(_) => "put_user",
 	}
 }
 

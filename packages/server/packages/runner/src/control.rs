@@ -768,7 +768,7 @@ impl Component {
 					stopped_usage: Some(stopped_usage),
 					touched_at,
 				};
-				items.push(tangram_index::Item::PutSandbox(Box::new(put_sandbox)));
+				items.push(tangram_index::Write::PutSandbox(Box::new(put_sandbox)));
 			}
 			let entry =
 				tg::runner::control::ReportSandboxUsageServerResponseSandbox { action, sandbox };
@@ -776,7 +776,7 @@ impl Component {
 		}
 
 		// Record the stopped boots' storage usage directly in the index in one write, which merges it with the earlier reports, so that it is recorded before the runner reports a sandbox's destruction, which bills it.
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		let result =
 			session.server.index.write(arg).await.map_err(|error| {
 				tg::error!(!error, "failed to index the stopped sandboxes' usage")

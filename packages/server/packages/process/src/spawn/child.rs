@@ -218,10 +218,10 @@ impl Component {
 		};
 		let mut items = Vec::with_capacity(3);
 		if let Some(parent_arg) = parent_arg {
-			items.push(tangram_index::Item::PutProcess(Box::new(parent_arg)));
+			items.push(tangram_index::Write::PutProcess(Box::new(parent_arg)));
 		}
-		items.push(tangram_index::Item::PutProcess(Box::new(child_arg)));
-		let arg = tangram_index::write::Arg { items };
+		items.push(tangram_index::Write::PutProcess(Box::new(child_arg)));
+		let arg = tangram_index::write::Arg { writes: items };
 		session
 			.server
 			.components

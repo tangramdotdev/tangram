@@ -25,38 +25,38 @@ impl Component {
 
 			return Ok(());
 		}
-		let command_object_permission = arg.items.iter().any(|item| {
+		let command_object_permission = arg.writes.iter().any(|item| {
 			matches!(
 				item,
-				index::Item::PutObject(arg)
+				index::Write::PutObject(arg)
 					if arg.id.kind() == tg::object::Kind::Command
 			)
-		}) && arg.items.iter().any(|item| {
+		}) && arg.writes.iter().any(|item| {
 			matches!(
 				item,
-				index::Item::PutPermission(arg)
+				index::Write::PutPermission(arg)
 					if arg.resource.kind() == tg::id::Kind::Command
 						&& arg.subject.is_process()
 			)
 		});
 		let finished_process = arg
-			.items
+			.writes
 			.iter()
-			.filter_map(index::Item::process)
+			.filter_map(index::Write::process)
 			.any(|arg| arg.output.is_some());
-		let destroyed_sandbox = arg.items.iter().any(|item| {
-			matches!(item, index::Item::PutSandbox(arg)
+		let destroyed_sandbox = arg.writes.iter().any(|item| {
+			matches!(item, index::Write::PutSandbox(arg)
 				if arg.data.as_ref().is_some_and(|data| data.data.status.is_destroyed()))
 		});
 		let child_process = arg
-			.items
+			.writes
 			.iter()
-			.filter_map(index::Item::process)
+			.filter_map(index::Write::process)
 			.any(|arg| arg.parent.is_some());
 		let started_process = arg
-			.items
+			.writes
 			.iter()
-			.filter_map(index::Item::process)
+			.filter_map(index::Write::process)
 			.any(|arg| {
 				arg.data
 					.as_ref()
@@ -109,19 +109,19 @@ impl Component {
 	) -> tg::Result<tg::Result<()>> {
 		// Wake index-backed readers after the runner state has been persisted.
 		let sandboxes = arg
-			.items
+			.writes
 			.iter()
 			.filter_map(|item| {
-				let index::Item::PutSandbox(arg) = item else {
+				let index::Write::PutSandbox(arg) = item else {
 					return None;
 				};
 				arg.data.is_some().then(|| arg.id.clone())
 			})
 			.collect::<Vec<_>>();
 		let processes = arg
-			.items
+			.writes
 			.iter()
-			.filter_map(index::Item::process)
+			.filter_map(index::Write::process)
 			.filter(|arg| arg.data.is_some())
 			.map(|arg| arg.id.clone())
 			.collect::<Vec<_>>();

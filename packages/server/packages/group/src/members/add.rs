@@ -289,8 +289,8 @@ impl Component {
 			return Err(tg::error!("the member is already in the group"));
 		}
 		batch
-			.items
-			.push(tangram_index::Item::PutGroupMember(Box::new(
+			.writes
+			.push(tangram_index::Write::PutGroupMember(Box::new(
 				tangram_index::group::member::put::Arg {
 					group: group_id.clone().try_into()?,
 					member: member.clone(),

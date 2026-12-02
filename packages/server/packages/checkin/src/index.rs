@@ -86,18 +86,18 @@ impl Component {
 
 		// Create the index items.
 		let arg = tangram_index::write::Arg {
-			items: put_index_checkout_args
+			writes: put_index_checkout_args
 				.into_iter()
-				.map(|arg| tangram_index::Item::PutCheckout(Box::new(arg)))
+				.map(|arg| tangram_index::Write::PutCheckout(Box::new(arg)))
 				.chain(
 					put_index_object_args
 						.into_iter()
-						.map(|arg| tangram_index::Item::PutObject(Box::new(arg))),
+						.map(|arg| tangram_index::Write::PutObject(Box::new(arg))),
 				)
 				.chain(
 					put_permission_args
 						.into_iter()
-						.map(|arg| tangram_index::Item::PutPermission(Box::new(arg))),
+						.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
 				)
 				.collect(),
 		};

@@ -118,8 +118,8 @@ impl Lanes {
 
 	fn write_parts(&mut self, arg: tangram_index::write::Arg) -> Vec<(usize, Request)> {
 		// Send a write with a conditional put whole to its first affinity's lane, because it applies whole or not at all.
-		let first = arg.items.iter().find_map(tangram_index::Item::affinity);
-		if tangram_index::write::conditional_sandbox_puts(&arg.items)
+		let first = arg.writes.iter().find_map(tangram_index::Write::affinity);
+		if tangram_index::write::conditional_sandbox_puts(&arg.writes)
 			.next()
 			.is_some()
 		{
@@ -130,8 +130,8 @@ impl Lanes {
 		// Send a write that has an affinity to its affinities' lanes, and its items without an affinity with its first affinity's items, so that a write of one affinity stays whole.
 		if let Some(first) = first {
 			let first = self.lane(&first);
-			let mut parts = Vec::<(usize, Vec<tangram_index::Item>)>::new();
-			for item in arg.items {
+			let mut parts = Vec::<(usize, Vec<tangram_index::Write>)>::new();
+			for item in arg.writes {
 				let lane = item
 					.affinity()
 					.map_or(first, |affinity| self.lane(&affinity));
@@ -142,13 +142,13 @@ impl Lanes {
 			}
 			return parts
 				.into_iter()
-				.map(|(lane, items)| (lane, Request::Write(tangram_index::write::Arg { items })))
+				.map(|(lane, items)| (lane, Request::Write(tangram_index::write::Arg { writes: items })))
 				.collect();
 		}
 
 		// Spread a write without an affinity across the least loaded lanes in chunks of a batch.
 		let mut parts = Vec::new();
-		let mut items = arg.items.into_iter().peekable();
+		let mut items = arg.writes.into_iter().peekable();
 		while items.peek().is_some() {
 			let chunk = items.by_ref().take(self.write_items).collect::<Vec<_>>();
 			let lane = self.least_loaded_with(&parts);
@@ -159,7 +159,7 @@ impl Lanes {
 		}
 		parts
 			.into_iter()
-			.map(|(lane, items)| (lane, Request::Write(tangram_index::write::Arg { items })))
+			.map(|(lane, items)| (lane, Request::Write(tangram_index::write::Arg { writes: items })))
 			.collect()
 	}
 
@@ -168,7 +168,7 @@ impl Lanes {
 	}
 
 	/// Get the lane with the fewest operations waiting, counting the chunks that a dispatch is about to add, and the lowest index among equals.
-	fn least_loaded_with(&self, parts: &[(usize, Vec<tangram_index::Item>)]) -> usize {
+	fn least_loaded_with(&self, parts: &[(usize, Vec<tangram_index::Write>)]) -> usize {
 		(0..self.entries.len())
 			.min_by_key(|index| {
 				let adding = parts
@@ -255,7 +255,7 @@ impl Lanes {
 fn operation_count(request: &Request) -> usize {
 	match request {
 		Request::Clean(clean) => clean.batch_size,
-		Request::Write(arg) => arg.items.len(),
+		Request::Write(arg) => arg.writes.len(),
 		_ => 1,
 	}
 }

@@ -69,7 +69,7 @@ async fn a_sandbox_delete_removes_its_scheduler_keys() {
 	let arg = tangram_index::sandbox::delete::Arg {
 		id: sandbox.clone(),
 	};
-	write(&index, tangram_index::Item::DeleteSandbox(Box::new(arg))).await;
+	write(&index, tangram_index::Write::DeleteSandbox(Box::new(arg))).await;
 	assert_eq!(
 		queue(&index, &scheduler).await,
 		Vec::<tg::sandbox::Id>::new()
@@ -127,26 +127,26 @@ async fn a_clean_removes_the_record_of_a_process_delete_by_its_age() {
 	assert_eq!(processes(&index, &scheduler).await, vec![process]);
 }
 
-fn put(sandbox: &tg::sandbox::Id, boot: u64, scheduler: &tg::scheduler::Id) -> tangram_index::Item {
+fn put(sandbox: &tg::sandbox::Id, boot: u64, scheduler: &tg::scheduler::Id) -> tangram_index::Write {
 	let arg = tangram_index::scheduler::sandbox::put::Arg {
 		boot,
 		request: b"request".to_vec(),
 		sandbox: sandbox.clone(),
 		scheduler: scheduler.clone(),
 	};
-	tangram_index::Item::PutSchedulerSandbox(Box::new(arg))
+	tangram_index::Write::PutSchedulerSandbox(Box::new(arg))
 }
 
-fn delete(sandbox: &tg::sandbox::Id, boot: u64) -> tangram_index::Item {
+fn delete(sandbox: &tg::sandbox::Id, boot: u64) -> tangram_index::Write {
 	let arg = tangram_index::scheduler::sandbox::delete::Arg {
 		boot,
 		sandbox: sandbox.clone(),
 	};
-	tangram_index::Item::DeleteSchedulerSandbox(Box::new(arg))
+	tangram_index::Write::DeleteSchedulerSandbox(Box::new(arg))
 }
 
-async fn write(index: &crate::Index, item: tangram_index::Item) {
-	let arg = tangram_index::write::Arg { items: vec![item] };
+async fn write(index: &crate::Index, item: tangram_index::Write) {
+	let arg = tangram_index::write::Arg { writes: vec![item] };
 	index.write(arg).await.unwrap().unwrap();
 }
 
@@ -163,14 +163,14 @@ fn put_process(
 	process: &tg::process::Id,
 	sandbox: &tg::sandbox::Id,
 	scheduler: &tg::scheduler::Id,
-) -> tangram_index::Item {
+) -> tangram_index::Write {
 	let arg = tangram_index::scheduler::process::put::Arg {
 		process: process.clone(),
 		request: b"request".to_vec(),
 		sandbox: sandbox.clone(),
 		scheduler: scheduler.clone(),
 	};
-	tangram_index::Item::PutSchedulerProcess(Box::new(arg))
+	tangram_index::Write::PutSchedulerProcess(Box::new(arg))
 }
 
 fn delete_process(
@@ -178,14 +178,14 @@ fn delete_process(
 	sandbox: &tg::sandbox::Id,
 	scheduler: &tg::scheduler::Id,
 	deleted_at: i64,
-) -> tangram_index::Item {
+) -> tangram_index::Write {
 	let arg = tangram_index::scheduler::process::delete::Arg {
 		deleted_at,
 		process: process.clone(),
 		sandbox: sandbox.clone(),
 		scheduler: scheduler.clone(),
 	};
-	tangram_index::Item::DeleteSchedulerProcess(Box::new(arg))
+	tangram_index::Write::DeleteSchedulerProcess(Box::new(arg))
 }
 
 async fn processes(index: &crate::Index, scheduler: &tg::scheduler::Id) -> Vec<tg::process::Id> {

@@ -247,7 +247,7 @@ impl Component {
 				touched_at,
 				version,
 			};
-			batch.items.push(tangram_index::Item::PutTag(Box::new(arg)));
+			batch.writes.push(tangram_index::Write::PutTag(Box::new(arg)));
 		}
 		match session
 			.server

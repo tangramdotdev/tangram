@@ -761,9 +761,9 @@ impl Component {
 			.boxed()
 			.await?;
 		let arg = tangram_index::write::Arg {
-			items: put_sandbox_args
+			writes: put_sandbox_args
 				.into_iter()
-				.map(|arg| tangram_index::Item::PutSandbox(Box::new(arg)))
+				.map(|arg| tangram_index::Write::PutSandbox(Box::new(arg)))
 				.collect(),
 		};
 		session.server.index.write(arg).await??;
@@ -912,7 +912,7 @@ impl Component {
 						process,
 						touched_at,
 					};
-					account_items.push(tangram_index::Item::PutAccountProcess(Box::new(entry)));
+					account_items.push(tangram_index::Write::PutAccountProcess(Box::new(entry)));
 				} else if let Ok(object) = tg::object::Id::try_from(id.clone()) {
 					object_roots.push(object);
 				}
@@ -922,21 +922,21 @@ impl Component {
 		// Create the items to index the processes, objects, and permissions.
 		let mut items = put_process_args
 			.into_iter()
-			.map(|arg| tangram_index::Item::PutProcess(Box::new(arg)))
+			.map(|arg| tangram_index::Write::PutProcess(Box::new(arg)))
 			.chain(
 				put_checkout_args
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutCheckout(Box::new(arg))),
+					.map(|arg| tangram_index::Write::PutCheckout(Box::new(arg))),
 			)
 			.chain(
 				put_object_args
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutObject(Box::new(arg))),
+					.map(|arg| tangram_index::Write::PutObject(Box::new(arg))),
 			)
 			.chain(
 				put_permission_args
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutPermission(Box::new(arg))),
+					.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
 			)
 			.chain(permission_capture_items)
 			.chain(account_items)
@@ -953,7 +953,7 @@ impl Component {
 		}
 
 		// Index the processes, objects, and permissions.
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		tangram_server_core::checkpoint!(session.server, "sync.get.index.enqueue", sync = %sync)
 			.await;
 		match session
@@ -1046,7 +1046,7 @@ impl Component {
 		graph: &Graph,
 		sync: &tg::sync::Id,
 		created_at: i64,
-	) -> tg::Result<Vec<tangram_index::Item>> {
+	) -> tg::Result<Vec<tangram_index::Write>> {
 		let mut token = None;
 		let mut items = Vec::new();
 		for (id, node) in graph.nodes() {
@@ -1097,7 +1097,7 @@ impl Component {
 						source,
 						created_at,
 					)?
-					.into_items(),
+					.into_writes(),
 			);
 		}
 		Ok(items)

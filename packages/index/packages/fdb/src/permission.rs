@@ -92,7 +92,7 @@ pub(crate) struct PermissionIndexEntry<'a> {
 impl Index {
 	pub async fn enqueue_permission_capture(&self, arg: enqueue::Arg) -> tg::Result<()> {
 		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::EnqueuePermissionCapture(Box::new(arg))],
+			writes: vec![tangram_index::Write::EnqueuePermissionCapture(Box::new(arg))],
 		};
 		self.write(arg).await??;
 		Ok(())
@@ -155,9 +155,9 @@ impl Index {
 		let items = args
 			.iter()
 			.cloned()
-			.map(|arg| tangram_index::Item::PutPermission(Box::new(arg)))
+			.map(|arg| tangram_index::Write::PutPermission(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())
@@ -173,9 +173,9 @@ impl Index {
 		let items = args
 			.iter()
 			.cloned()
-			.map(|arg| tangram_index::Item::DeletePermission(Box::new(arg)))
+			.map(|arg| tangram_index::Write::DeletePermission(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes: items };
 		self.write(arg).await??;
 
 		Ok(())

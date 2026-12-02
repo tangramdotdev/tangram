@@ -318,7 +318,7 @@ impl Component {
 			touched_at,
 			version,
 		};
-		batch.items.push(tangram_index::Item::PutTag(Box::new(arg)));
+		batch.writes.push(tangram_index::Write::PutTag(Box::new(arg)));
 		match session
 			.server
 			.components
@@ -582,11 +582,11 @@ impl Component {
 		// Collect the groups and the permissions, so that the index puts them with the tag in one item.
 		let mut groups = Vec::new();
 		let mut permissions = Vec::new();
-		for item in items.items {
+		for item in items.writes {
 			match item {
-				tangram_index::Item::PutGroup(arg) => groups.push(*arg),
-				tangram_index::Item::PutPermission(arg) => permissions.push(*arg),
-				item => batch.items.push(item),
+				tangram_index::Write::PutGroup(arg) => groups.push(*arg),
+				tangram_index::Write::PutPermission(arg) => permissions.push(*arg),
+				item => batch.writes.push(item),
 			}
 		}
 
