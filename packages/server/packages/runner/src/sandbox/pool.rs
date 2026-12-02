@@ -14,6 +14,7 @@ pub struct Pool {
 }
 
 pub struct Queue {
+	abort_on_terminate: bool,
 	key: Key,
 	tasks: VecDeque<Task<tg::Result<CreateSandboxOutput>>>,
 }
@@ -101,19 +102,18 @@ impl Pool {
 	}
 
 	pub async fn shutdown(&self, shutdown: Shutdown) {
-		let tasks = self
-			.inner
-			.lock()
-			.unwrap()
-			.take()
-			.map_or_default(|queue| queue.tasks);
-		match shutdown {
-			Shutdown::Interrupt => {},
-			Shutdown::Terminate => {
-				for task in &tasks {
-					task.abort();
-				}
-			},
+		let Some(queue) = self.inner.lock().unwrap().take() else {
+			return;
+		};
+		let Queue {
+			abort_on_terminate,
+			key: _,
+			tasks,
+		} = queue;
+		if shutdown == Shutdown::Terminate && abort_on_terminate {
+			for task in &tasks {
+				task.abort();
+			}
 		}
 		tasks
 			.into_iter()
@@ -153,8 +153,17 @@ impl Pool {
 			&backend,
 			session.server.config.runner.backend.storage_limits(),
 		);
+		// Let FSKit mounts finish warming so shutdown can unmount them before removing their directories.
+		let abort_on_terminate = !(cfg!(target_os = "macos")
+			&& session.server.config.vfs.as_ref().is_some_and(|config| {
+				matches!(config.kind, tangram_server_core::config::VfsKind::Fskit)
+			}));
 		let tasks = (0..self.size).map(|_| spawn(component, session)).collect();
-		*queue = Some(Queue { key, tasks });
+		*queue = Some(Queue {
+			abort_on_terminate,
+			key,
+			tasks,
+		});
 		if self.size > 0 {
 			tracing::debug!(size = self.size, "started the sandbox pool");
 		}
