@@ -19,6 +19,7 @@ def test [...args] {
 	let path = artifact {
 		tangram.ts: '
 			export default function () {
+				console.log("root process");
 				return tg.file("Hello, World!")
 			}
 		'

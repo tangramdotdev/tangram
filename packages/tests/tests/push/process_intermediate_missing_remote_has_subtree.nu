@@ -22,21 +22,25 @@ def test [...args] {
 	let path = artifact {
 		tangram.ts: '
 			export default async function () {
+				console.log("process A");
 				// Process A - calls B.
 				return await tg.build(processB);
 			}
 
 			export async function processB() {
+				console.log("process B");
 				// Process B - calls C.
 				return await tg.build(processC);
 			}
 
 			export async function processC() {
+				console.log("process C");
 				// Process C - calls D.
 				return await tg.build(processD);
 			}
 
 			export async function processD() {
+				console.log("process D");
 				// Process D - returns a file.
 				return tg.file("Hello from process D!");
 			}

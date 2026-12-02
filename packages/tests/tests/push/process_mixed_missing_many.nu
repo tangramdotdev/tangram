@@ -20,6 +20,7 @@ def test [...args] {
 	let path = artifact {
 		tangram.ts: '
 			export default async function () {
+				console.log("root process");
 				const results = [];
 				for (let i = 0; i < 4; i++) {
 					const result = await tg.build(makeFile, i);
@@ -29,6 +30,7 @@ def test [...args] {
 			}
 
 			export function makeFile(i: number) {
+				console.log(`child process ${i}`);
 				return tg.file(`Content for file number ${i}. This is some text.`);
 			}
 		'
