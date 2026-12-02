@@ -3001,10 +3001,30 @@ pub enum VfsPassthrough {
 #[serde(deny_unknown_fields)]
 pub struct Watch {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub barrier: Option<WatchBarrier>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub channel_capacity: Option<usize>,
 
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
+}
+
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
+pub enum WatchBarrier {
+	Scan,
+
+	Sentinel(WatchBarrierSentinel),
+}
+
+#[serde_as]
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct WatchBarrierSentinel {
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub settle: Option<Duration>,
 }
 
 #[serde_as]

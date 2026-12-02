@@ -26,7 +26,7 @@ use {
 			SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore,
 			TokenPreviousSecret, TokenSecret, TokenSecrets, TursoDatabase, Usage,
 			UserAuthentication, Verification, VerificationIndex, VerificationPermissions, Vfs,
-			VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch, Write,
+			VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch, WatchBarrier, Write,
 		},
 	},
 	tangram_client::prelude::*,
@@ -2884,6 +2884,18 @@ fn resolve_vfs_passthrough(source: VfsPassthrough) -> server::VfsPassthrough {
 
 fn resolve_watch(source: Watch) -> server::Watch {
 	let mut target = server::Watch::default();
+	if let Some(value) = source.barrier {
+		target.barrier = match value {
+			WatchBarrier::Scan => server::WatchBarrier::Scan,
+			WatchBarrier::Sentinel(source) => {
+				let mut sentinel = server::WatchBarrierSentinel::default();
+				if let Some(value) = source.settle {
+					sentinel.settle = value;
+				}
+				server::WatchBarrier::Sentinel(sentinel)
+			},
+		};
+	}
 	if let Some(value) = source.channel_capacity {
 		target.channel_capacity = value;
 	}

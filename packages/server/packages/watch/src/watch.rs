@@ -30,7 +30,13 @@ type PlatformWatcher = crate::linux::Watcher;
 
 const MAX_MESSAGES: usize = 256;
 
+#[cfg(target_os = "macos")]
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
+
 pub struct Watch {
+	#[cfg(target_os = "macos")]
+	barrier: tangram_server_config::WatchBarrier,
+
 	#[expect(dead_code)]
 	checkpoint_task: Option<Task<()>>,
 
@@ -86,6 +92,10 @@ pub struct State {
 
 	pub changed_paths: HashSet<PathBuf, fnv::FnvBuildHasher>,
 
+	pub disk_lock: DiskLock,
+
+	pub events: u64,
+
 	pub graph: Graph,
 
 	#[cfg(target_os = "macos")]
@@ -108,6 +118,9 @@ pub struct State {
 	pub root: PathBuf,
 
 	#[cfg(target_os = "macos")]
+	pub scan: bool,
+
+	#[cfg(target_os = "macos")]
 	pub sender: tokio::sync::mpsc::Sender<Message>,
 
 	#[cfg(target_os = "macos")]
@@ -123,6 +136,14 @@ pub struct State {
 	pub watcher: Option<PlatformWatcher>,
 }
 
+/// The lock that was last read from the lockfile or written to it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DiskLock {
+	Known(Option<Arc<tg::graph::data::Leaf>>),
+
+	Unknown,
+}
+
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Inode {
@@ -131,7 +152,7 @@ pub struct Inode {
 }
 
 pub enum Message {
-	Barrier(tokio::sync::oneshot::Sender<()>),
+	Barrier(tokio::sync::oneshot::Sender<u64>),
 	Event {
 		event: Event,
 		sender: Option<tokio::sync::oneshot::Sender<()>>,
@@ -173,6 +194,10 @@ impl Watch {
 
 			changed_paths: HashSet::default(),
 
+			disk_lock: DiskLock::Known(lock.clone()),
+
+			events: 0,
+
 			graph: Graph::default(),
 
 			#[cfg(target_os = "macos")]
@@ -193,6 +218,9 @@ impl Watch {
 			removed_paths: HashSet::default(),
 
 			root: key.path.clone(),
+
+			#[cfg(target_os = "macos")]
+			scan: matches!(config.barrier, tangram_server_config::WatchBarrier::Scan),
 
 			#[cfg(target_os = "macos")]
 			sender: sender.clone(),
@@ -245,6 +273,8 @@ impl Watch {
 		});
 
 		let watch = Self {
+			#[cfg(target_os = "macos")]
+			barrier: config.barrier,
 			checkpoint_task,
 			clock,
 			expire,
@@ -325,9 +355,10 @@ impl Watch {
 						Message::Barrier(sender) => {
 							let paths = state.barrier();
 							State::checkpoint(checkpoint_sender.as_ref(), paths);
-							sender.send(()).ok();
+							sender.send(state.events).ok();
 						},
 						Message::Event { event, sender } => {
+							state.events += 1;
 							let paths = state.apply_event(&event, sender.is_some());
 
 							// Notify any tasks waiting that the message has been received.
@@ -462,12 +493,17 @@ impl Watch {
 	}
 
 	pub fn get(&self) -> impl Future<Output = tg::Result<Snapshot>> + Send + use<> {
+		#[cfg(target_os = "macos")]
+		let barrier = self.barrier.clone();
 		let id = self.id.clone();
 		let sender = self.sender.clone();
 		let state = self.state.clone();
 		async move {
 			// Wait until every filesystem event from writes prior to this checkin has been applied.
-			Self::barrier(&state, &sender).await;
+			#[cfg(target_os = "macos")]
+			Self::barrier_darwin(&barrier, &state, &sender).await;
+			#[cfg(not(target_os = "macos"))]
+			Self::apply_delivered_events(&sender).await;
 
 			loop {
 				// Get the index task and the version that it indexes.
@@ -504,37 +540,59 @@ impl Watch {
 		}
 	}
 
-	async fn barrier(state: &StateLock, sender: &tokio::sync::mpsc::Sender<Message>) {
-		// Wait until the watcher has delivered every event from prior writes, and reset the watch if it cannot.
-		#[cfg(target_os = "macos")]
-		{
-			let handle = state
-				.lock()
-				.await
-				.watcher
-				.as_ref()
-				.map(crate::darwin::Watcher::barrier_handle);
-			let Some(handle) = handle else {
+	#[cfg(target_os = "macos")]
+	async fn barrier_darwin(
+		barrier: &tangram_server_config::WatchBarrier,
+		state: &StateLock,
+		sender: &tokio::sync::mpsc::Sender<Message>,
+	) {
+		// With the scan barrier, the task scans the watched paths when it applies the delivered events.
+		let sentinel = match barrier {
+			tangram_server_config::WatchBarrier::Scan => {
+				Self::apply_delivered_events(sender).await;
 				return;
-			};
-			if !handle.same_volume() {
-				Self::with_state(state, State::reset).await;
-				return;
-			}
-			if let Err(error) = handle.wait().await {
-				tracing::warn!(%error, "watch barrier failed; resetting watch");
-				Self::with_state(state, State::reset).await;
-				return;
-			}
-		}
-		#[cfg(not(target_os = "macos"))]
-		let _ = state;
+			},
+			tangram_server_config::WatchBarrier::Sentinel(sentinel) => sentinel,
+		};
 
-		// Wait until the task has applied every event that was delivered.
-		let (barrier_sender, barrier_receiver) = tokio::sync::oneshot::channel();
-		if sender.send(Message::Barrier(barrier_sender)).await.is_ok() {
-			barrier_receiver.await.ok();
+		// Wait until the watcher has delivered the event for a sentinel, and reset the watch if it cannot.
+		let handle = state
+			.lock()
+			.await
+			.watcher
+			.as_ref()
+			.map(crate::darwin::Watcher::barrier_handle);
+		let Some(handle) = handle else {
+			return;
+		};
+		if !handle.same_volume() {
+			Self::with_state(state, State::reset).await;
+			return;
 		}
+		if let Err(error) = handle.wait().await {
+			tracing::warn!(%error, "watch barrier failed; resetting watch");
+			Self::with_state(state, State::reset).await;
+			return;
+		}
+
+		// Apply the delivered events, and then wait until no event is delivered for the settle period, because FSEvents may deliver the event for an earlier write after the event for the sentinel.
+		let deadline = tokio::time::Instant::now() + SETTLE_TIMEOUT;
+		let mut events = Self::apply_delivered_events(sender).await;
+		while !sentinel.settle.is_zero() && tokio::time::Instant::now() < deadline {
+			tokio::time::sleep(sentinel.settle).await;
+			let settled = Self::apply_delivered_events(sender).await;
+			if settled == events {
+				break;
+			}
+			events = settled;
+		}
+	}
+
+	async fn apply_delivered_events(sender: &tokio::sync::mpsc::Sender<Message>) -> Option<u64> {
+		// Wait until the task has applied every event that was delivered, and get the number of events that it has applied.
+		let (barrier_sender, barrier_receiver) = tokio::sync::oneshot::channel();
+		sender.send(Message::Barrier(barrier_sender)).await.ok()?;
+		barrier_receiver.await.ok()
 	}
 
 	pub async fn update(&self, arg: UpdateArg<'_>) -> bool {
@@ -606,10 +664,7 @@ impl Watch {
 		Self::with_state(&self.state, f).await
 	}
 
-	async fn with_state<T>(
-		state: &StateLock,
-		f: impl FnOnce(&mut State) -> T + Send + 'static,
-	) -> T
+	async fn with_state<T>(state: &StateLock, f: impl FnOnce(&mut State) -> T + Send + 'static) -> T
 	where
 		T: Send + 'static,
 	{
@@ -671,6 +726,7 @@ impl State {
 		if self.lock_write != Some(version) {
 			return;
 		}
+		self.disk_lock = DiskLock::Unknown;
 		self.lock.take();
 		self.lock_write.take();
 		self.version += 1;
@@ -698,6 +754,7 @@ impl State {
 		self.graph = graph;
 		self.index_task.take();
 		self.changed_paths.clear();
+		self.disk_lock = DiskLock::Known(lock.clone());
 		self.lock = lock;
 		self.lock_write.take();
 		self.solutions = solutions;
@@ -728,7 +785,16 @@ impl State {
 			}
 			paths
 		};
-		#[cfg(not(target_os = "linux"))]
+		#[cfg(target_os = "macos")]
+		let paths = {
+			let events = if self.scan { self.scan() } else { Vec::new() };
+			let mut paths = Vec::new();
+			for event in &events {
+				paths.extend(self.apply_event(event, true));
+			}
+			paths
+		};
+		#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 		let paths = Vec::new();
 
 		// Discard the graph if the channel or the watcher dropped events, so that the next checkin reads every path.
@@ -805,14 +871,34 @@ impl State {
 			return Vec::new();
 		}
 
+		// With the scan barrier, ignore an event whose paths the graph already describes, because the scan applied the change before its event was delivered. A rename is never ignored, because no event reports a change made beneath a path while it is elsewhere.
+		#[cfg(target_os = "macos")]
+		let scanned = self.scan
+			&& !reset
+			&& !explicit
+			&& !ignore_file_event
+			&& !lockfile_changed
+			&& event.kind != EventKind::Rename
+			&& !event.paths.is_empty()
+			&& Self::changes(event)
+				.into_iter()
+				.all(|path| path_unchanged(&self.graph, path));
+		#[cfg(target_os = "macos")]
+		if scanned {
+			return Vec::new();
+		}
+
 		// Retain the graph's lock so the next checkin detects the change and rebuilds it.
 		let mut lock_modified = false;
 		let mut modified = false;
 		if let Some(lock) = lock {
 			match lock {
 				Ok(lock) => {
+					// Compare the lock with the lock that was last read, so that a second event for the same change is not another change.
 					let lock = lock.map(Arc::new);
-					if self.lock != lock {
+					let lock = DiskLock::Known(lock);
+					if self.disk_lock != lock {
+						self.disk_lock = lock;
 						lock_modified = true;
 						modified = true;
 					}
@@ -885,6 +971,27 @@ impl State {
 		}
 
 		changed_paths
+	}
+
+	#[cfg(target_os = "macos")]
+	fn scan(&self) -> Vec<Event> {
+		// Create an event for each path whose metadata differs from the metadata that the graph recorded for it. A created or removed entry changes the metadata of its directory.
+		self.graph
+			.nodes
+			.values()
+			.filter_map(|node| {
+				let path = node.path.as_ref()?;
+				let change = tangram_server_checkin_common::path_change(&self.graph, path);
+				let kind = match change {
+					tangram_server_checkin_common::PathChange::Modified => EventKind::Modify,
+					tangram_server_checkin_common::PathChange::Removed => EventKind::Remove,
+					tangram_server_checkin_common::PathChange::Replaced => EventKind::Rename,
+					tangram_server_checkin_common::PathChange::Unchanged => return None,
+				};
+				tracing::trace!(path = %path.display(), ?kind, "scanned");
+				Some(Event::new(kind, vec![path.clone()]))
+			})
+			.collect()
 	}
 
 	fn changes(event: &Event) -> HashSet<&Path, fnv::FnvBuildHasher> {
@@ -985,21 +1092,25 @@ impl State {
 				let unchanged = unchanged
 					&& (!node.variant.is_directory()
 						|| match &mut ignorer {
-							Some(Ok(ignorer)) => tangram_server_checkin_common::directory_unchanged_with_ignorer(
-								&self.graph,
-								path,
-								&self.root,
-								Some(ignorer),
-								store_path.as_deref(),
-							),
+							Some(Ok(ignorer)) => {
+								tangram_server_checkin_common::directory_unchanged_with_ignorer(
+									&self.graph,
+									path,
+									&self.root,
+									Some(ignorer),
+									store_path.as_deref(),
+								)
+							},
 							Some(Err(_)) => false,
-							None => tangram_server_checkin_common::directory_unchanged_with_ignorer(
-								&self.graph,
-								path,
-								&self.root,
-								None,
-								store_path.as_deref(),
-							),
+							None => {
+								tangram_server_checkin_common::directory_unchanged_with_ignorer(
+									&self.graph,
+									path,
+									&self.root,
+									None,
+									store_path.as_deref(),
+								)
+							},
 						});
 				(!unchanged).then(|| path.clone())
 			})

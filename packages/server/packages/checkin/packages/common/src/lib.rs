@@ -5,7 +5,10 @@ mod unchanged;
 
 pub use self::{
 	lock::strip_lock,
-	unchanged::{directory_unchanged, directory_unchanged_with_ignorer, path_unchanged},
+	unchanged::{
+		PathChange, directory_unchanged, directory_unchanged_with_ignorer, path_change,
+		path_unchanged,
+	},
 };
 
 /// Create the ignorer for check-ins.

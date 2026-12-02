@@ -161,11 +161,9 @@ impl Component {
 		.map_err(|error| tg::error!(!error, "the destructive checkin xattr task panicked"))??;
 		if id.is_directory() {
 			let permissions = std::fs::Permissions::from_mode(0o755);
-			tokio::fs::set_permissions(src, permissions)
-				.await
-				.map_err(
-					|error| tg::error!(!error, path = %src.display(), "failed to set permissions"),
-				)?;
+			tokio::fs::set_permissions(src, permissions).await.map_err(
+				|error| tg::error!(!error, path = %src.display(), "failed to set permissions"),
+			)?;
 		}
 		crate::checkpoint!(
 			session.server,

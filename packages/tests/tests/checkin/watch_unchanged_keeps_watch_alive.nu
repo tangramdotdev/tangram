@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let server = server spawn --now 2026-01-01T00:00:00Z --config {
 	advanced: { checkpoints: true }
-	watch: { ttl: { secs: 7, nanos: 0 } }
+	watch: { ttl: 7 }
 }
 let path = artifact { file: 'hello' }
 

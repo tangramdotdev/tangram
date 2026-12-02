@@ -25,10 +25,13 @@ async fn replacing_a_watched_directory_releases_the_moved_inode() {
 	std::fs::write(&current, "current").unwrap();
 	let mut buffer = vec![0u8; 4096];
 	'outer: loop {
-		let size = tokio::time::timeout(Duration::from_secs(10), Watcher::read(&watcher.fd(), &mut buffer))
-			.await
-			.unwrap()
-			.unwrap();
+		let size = tokio::time::timeout(
+			Duration::from_secs(10),
+			Watcher::read(&watcher.fd(), &mut buffer),
+		)
+		.await
+		.unwrap()
+		.unwrap();
 		for event in watcher.events(&buffer[..size]) {
 			assert!(!event.paths.iter().any(|path| path.ends_with("old")));
 			if event.paths.contains(&current) {
