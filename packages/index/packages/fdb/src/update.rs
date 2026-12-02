@@ -361,7 +361,7 @@ impl Index {
 		let cleaning_partition_total = partition_totals.cleaning;
 		let partition_total = partition_totals.update(kind);
 
-		// Update the storage and metadata, whose queue entries have no per-item update values.
+		// Update the storage and metadata, whose queue entries have no per-node update values.
 		match kind {
 			tangram_index::update::Kind::StorageAndMetadata => {
 				let output = crate::propagate!(
@@ -634,7 +634,7 @@ impl Index {
 						Self::enqueue_parents(txn, subspace, &id, &kind, &version, partition_total)
 							.await
 					);
-					// Remember the version used to enqueue the parents, including an older version for an unchanged item.
+					// Remember the version used to enqueue the parents, including an older version for an unchanged node.
 					let key = crate::Key::Update(Key::PropagatedVersion {
 						id: id.clone(),
 						kind: kind.clone(),
@@ -684,7 +684,7 @@ impl Index {
 				true
 			} else {
 				crate::propagate!(
-					Self::schedule_update_item_clean(txn, subspace, &id, cleaning_partition_total,)
+					Self::schedule_update_node_clean(txn, subspace, &id, cleaning_partition_total,)
 						.await
 				);
 				let key = Self::pack(
@@ -722,7 +722,7 @@ impl Index {
 		// Read the queue entries.
 		let key_kind = KeyKind::StorageAndMetadataUpdateVersion.to_i32().unwrap();
 		let mut keys = Vec::new();
-		let mut items = BTreeMap::new();
+		let mut nodes = BTreeMap::new();
 		for partition in partition_start..partition_end {
 			let remaining = batch_size.saturating_sub(keys.len());
 			if remaining == 0 {
@@ -752,9 +752,9 @@ impl Index {
 				};
 				keys.push(entry.key().to_vec());
 
-				// Merge the entries for each item, retaining the oldest version, whether it was put, and whether a put without an account requires looking up the accounts that store its parents.
+				// Merge the entries for each node, retaining the oldest version, whether it was put, and whether a put without an account requires looking up the accounts that store its parents.
 				let (put, accounts, oldest) =
-					items.entry(id).or_insert((false, false, version.clone()));
+					nodes.entry(id).or_insert((false, false, version.clone()));
 				*put |= matches!(
 					source,
 					StorageAndMetadataSource::Put | StorageAndMetadataSource::PutWithAccount
@@ -766,16 +766,16 @@ impl Index {
 			}
 		}
 
-		// Clear the queue entries before updating the items, so that an update can enqueue an entry with the same key again.
+		// Clear the queue entries before updating the nodes, so that an update can enqueue an entry with the same key again.
 		for key in &keys {
 			txn.clear(key);
 		}
 
-		// Update the items in version order.
-		let mut items = items.into_iter().collect::<Vec<_>>();
-		items.sort_by(|(_, (_, _, left)), (_, (_, _, right))| left.cmp(right));
+		// Update the nodes in version order.
+		let mut nodes = nodes.into_iter().collect::<Vec<_>>();
+		nodes.sort_by(|(_, (_, _, left)), (_, (_, _, right))| left.cmp(right));
 		let mut output = tangram_index::update::Output::default();
-		for (id, (put, accounts, version)) in items {
+		for (id, (put, accounts, version)) in nodes {
 			let changed = match &id {
 				tg::Either::Left(id) => {
 					// Enqueue the permission and usage updates that depend on a put object.
@@ -804,19 +804,19 @@ impl Index {
 				},
 			};
 
-			// Enqueue an update on each waiting parent when the item was put or changed, or when the version is older than the version of the latest propagation to the parent.
+			// Enqueue an update on each waiting parent when the node was put or changed, or when the version is older than the version of the latest propagation to the parent.
 			let force = put || changed;
 			let propagations = crate::propagate!(
 				Self::enqueue_waiting_parents(txn, subspace, &id, &version, force, partition_total)
 					.await
 			);
 
-			// Schedule the deletion of the propagations from the item when it is complete, since the item can no longer change.
+			// Schedule the deletion of the propagations from the node when it is complete, since the node can no longer change.
 			if !propagations {
 				continue;
 			}
 			crate::propagate!(
-				Self::schedule_complete_item_propagation_clean(
+				Self::schedule_complete_node_propagation_clean(
 					txn,
 					subspace,
 					&id,
@@ -1250,7 +1250,7 @@ impl Index {
 	) -> tg::Result<
 		ControlFlow<(Vec<tangram_index::usage::Account>, Option<UsageCursor>), fdb::FdbError>,
 	> {
-		let (kind, item, after) = match (id, cursor) {
+		let (kind, node, after) = match (id, cursor) {
 			(tg::Either::Left(object), None) => (KeyKind::ObjectAccount, object.to_bytes(), None),
 			(tg::Either::Left(object), Some(UsageCursor::ObjectAccount(account))) => (
 				KeyKind::ObjectAccount,
@@ -1278,7 +1278,7 @@ impl Index {
 				return Err(tg::error!(%process, "a process account update has an invalid cursor"));
 			},
 		};
-		let prefix = Self::pack(subspace, &(kind.to_i32().unwrap(), item.as_ref()));
+		let prefix = Self::pack(subspace, &(kind.to_i32().unwrap(), node.as_ref()));
 		let mut range = fdb::RangeOption {
 			limit: Some(storage_relation_batch_size + 1),
 			mode: fdb::options::StreamingMode::WantAll,
@@ -1568,7 +1568,7 @@ impl Index {
 		Ok(ControlFlow::Break((objects, more)))
 	}
 
-	async fn schedule_update_item_clean(
+	async fn schedule_update_node_clean(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		id: &tg::Either<tg::object::Id, tg::process::Id>,
@@ -3609,18 +3609,18 @@ impl Index {
 		version: &fdbt::Versionstamp,
 		partition_total: u64,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
-		// Read the items to propagate to.
-		let items = match id {
+		// Read the nodes to propagate to.
+		let nodes = match id {
 			tg::Either::Left(id) => crate::propagate!(
-				Self::get_object_propagation_items_with_transaction(txn, subspace, id, kind).await
+				Self::get_object_propagation_nodes_with_transaction(txn, subspace, id, kind).await
 			),
 			tg::Either::Right(id) => crate::propagate!(
-				Self::get_process_propagation_items_with_transaction(txn, subspace, id, kind).await
+				Self::get_process_propagation_nodes_with_transaction(txn, subspace, id, kind).await
 			),
 		};
 
-		// Enqueue a propagation for every item.
-		let result = future::try_join_all(items.iter().map(|(id, kind)| {
+		// Enqueue a propagation for every node.
+		let result = future::try_join_all(nodes.iter().map(|(id, kind)| {
 			Self::enqueue_update_propagate(txn, subspace, id, kind, version, partition_total)
 		}))
 		.await;
@@ -3642,7 +3642,7 @@ impl Index {
 		force: bool,
 		partition_total: u64,
 	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
-		// Read the propagations from the item to the parents that are waiting on it.
+		// Read the propagations from the node to the parents that are waiting on it.
 		let id_bytes = match id {
 			tg::Either::Left(id) => id.to_bytes(),
 			tg::Either::Right(id) => id.to_bytes(),
@@ -3714,21 +3714,21 @@ impl Index {
 		Ok(ControlFlow::Break(propagations))
 	}
 
-	async fn schedule_complete_item_propagation_clean(
+	async fn schedule_complete_node_propagation_clean(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		id: &tg::Either<tg::object::Id, tg::process::Id>,
 		version: &fdbt::Versionstamp,
 		cleaning_partition_total: u64,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
-		// Determine whether the item is complete.
+		// Determine whether the node is complete.
 		let complete =
-			crate::propagate!(Self::is_item_complete_with_transaction(txn, subspace, id).await);
+			crate::propagate!(Self::is_node_complete_with_transaction(txn, subspace, id).await);
 		if !complete {
 			return Ok(ControlFlow::Break(()));
 		}
 
-		// Schedule the deletion of the propagations once the queue has advanced beyond the version, since every version propagated from the item is no newer than it.
+		// Schedule the deletion of the propagations once the queue has advanced beyond the version, since every version propagated from the node is no newer than it.
 		let id_bytes = match id {
 			tg::Either::Left(id) => id.to_bytes(),
 			tg::Either::Right(id) => id.to_bytes(),
@@ -3744,7 +3744,7 @@ impl Index {
 		Ok(ControlFlow::Break(()))
 	}
 
-	pub(super) async fn is_item_complete_with_transaction(
+	pub(super) async fn is_node_complete_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		id: &tg::Either<tg::object::Id, tg::process::Id>,
@@ -3762,7 +3762,7 @@ impl Index {
 		Ok(ControlFlow::Break(complete))
 	}
 
-	async fn get_object_propagation_items_with_transaction(
+	async fn get_object_propagation_nodes_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		id: &tg::object::Id,
@@ -3873,8 +3873,8 @@ impl Index {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		};
 
-		// Collect the items.
-		let items = delegations
+		// Collect the nodes.
+		let nodes = delegations
 			.into_iter()
 			.map(|delegation| {
 				(
@@ -3894,10 +3894,10 @@ impl Index {
 			)
 			.collect::<Vec<_>>();
 
-		Ok(ControlFlow::Break(items))
+		Ok(ControlFlow::Break(nodes))
 	}
 
-	async fn get_process_propagation_items_with_transaction(
+	async fn get_process_propagation_nodes_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		id: &tg::process::Id,
@@ -3932,12 +3932,12 @@ impl Index {
 				.await
 			),
 		};
-		let items = parents
+		let nodes = parents
 			.into_iter()
 			.map(|parent| (tg::Either::Right(parent), kind.clone()))
 			.collect();
 
-		Ok(ControlFlow::Break(items))
+		Ok(ControlFlow::Break(nodes))
 	}
 
 	async fn get_related_resources_for_subject_with_transaction(

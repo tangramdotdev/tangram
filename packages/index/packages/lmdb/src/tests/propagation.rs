@@ -34,7 +34,11 @@ async fn incomplete_parents_complete_after_their_descendants_are_put() {
 	}
 
 	// Put the leaf.
-	write(&index, vec![tangram_index::Write::PutObject(Box::new(leaf))]).await;
+	write(
+		&index,
+		vec![tangram_index::Write::PutObject(Box::new(leaf))],
+	)
+	.await;
 	drain(&index).await;
 
 	// Verify that the parents are complete.
@@ -102,7 +106,11 @@ async fn incomplete_parents_derive_the_metadata_of_children_whose_storage_never_
 	// Put the leaf without storage, so that the parents never have subtree storage.
 	let mut leaf = leaf;
 	leaf.storage = tg::object::storage::Set::empty();
-	write(&index, vec![tangram_index::Write::PutObject(Box::new(leaf))]).await;
+	write(
+		&index,
+		vec![tangram_index::Write::PutObject(Box::new(leaf))],
+	)
+	.await;
 	drain(&index).await;
 
 	// Verify that the top derived its subtree metadata.
@@ -225,8 +233,8 @@ fn process_arg(
 	}
 }
 
-async fn write(index: &Index, items: Vec<tangram_index::Write>) {
-	let arg = tangram_index::write::Arg { writes: items };
+async fn write(index: &Index, writes: Vec<tangram_index::Write>) {
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 }
 

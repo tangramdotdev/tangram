@@ -323,7 +323,7 @@ async fn unrelated_queue_progress_does_not_conflict_with_cleaning() {
 		drain(index).await;
 		enqueue(index, &unrelated_id, &kind).await;
 
-		// Pause cleanup after it has read the queue heads and selected this item's version.
+		// Pause cleanup after it has read the queue heads and selected this node's version.
 		let transaction = index.database.create_trx().unwrap();
 		let arg = crate::clean::TransactionArg {
 			batch_size: 100,
@@ -343,7 +343,7 @@ async fn unrelated_queue_progress_does_not_conflict_with_cleaning() {
 		};
 		assert!(!output.done);
 
-		// Consuming another item's queue entry must not invalidate the cleanup transaction.
+		// Consuming another node's queue entry must not invalidate the cleanup transaction.
 		assert_eq!(index.update_batch(queue, 100, 0, 2).await.unwrap().count, 1);
 		transaction.commit().await.unwrap();
 		assert!(version(index, &id, &kind).await.is_none());

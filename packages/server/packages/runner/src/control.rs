@@ -734,7 +734,7 @@ impl Component {
 
 		// Decide what the runner does with each sandbox, and accept the usage of a sandbox that this runner holds, that is not destroyed, and that is at the boot or a later one, because a restart reports the previous boot's usage while its start is recorded. A destroying sandbox's directory occupies storage until the runner removes it.
 		let touched_at = session.server.clock.unix_timestamp();
-		let mut items = Vec::new();
+		let mut writes = Vec::new();
 		let mut sandboxes = Vec::with_capacity(arg.sandboxes.len());
 		for (reported, indexed) in std::iter::zip(arg.sandboxes, indexed) {
 			let tg::runner::control::ReportSandboxUsageClientRequestSandbox {
@@ -768,7 +768,7 @@ impl Component {
 					stopped_usage: Some(stopped_usage),
 					touched_at,
 				};
-				items.push(tangram_index::Write::PutSandbox(Box::new(put_sandbox)));
+				writes.push(tangram_index::Write::PutSandbox(Box::new(put_sandbox)));
 			}
 			let entry =
 				tg::runner::control::ReportSandboxUsageServerResponseSandbox { action, sandbox };
@@ -776,7 +776,7 @@ impl Component {
 		}
 
 		// Record the stopped boots' storage usage directly in the index in one write, which merges it with the earlier reports, so that it is recorded before the runner reports a sandbox's destruction, which bills it.
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 		let result =
 			session.server.index.write(arg).await.map_err(|error| {
 				tg::error!(!error, "failed to index the stopped sandboxes' usage")

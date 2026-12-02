@@ -1389,7 +1389,8 @@ impl Component {
 		let arg = tangram_index::write::Arg {
 			writes: std::iter::once(tangram_index::Write::PutObject(Box::new(put_object_arg)))
 				.chain(
-					put_permission_arg.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
+					put_permission_arg
+						.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
 				)
 				.collect(),
 		};

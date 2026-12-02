@@ -357,7 +357,7 @@ impl Index {
 	fn create_batches(
 		requests: Vec<(Request, ResponseSender)>,
 		trackers: &mut Vec<RequestTracker>,
-		max_items: usize,
+		max_operations: usize,
 	) -> Vec<Batch> {
 		if requests.is_empty() {
 			return Vec::new();
@@ -387,7 +387,7 @@ impl Index {
 			};
 			if let Some(count) = operation_count {
 				if !current_batch.requests.is_empty()
-					&& current_count.saturating_add(count) > max_items
+					&& current_count.saturating_add(count) > max_operations
 				{
 					batches.push(current_batch);
 					current_batch = Batch {
@@ -400,7 +400,7 @@ impl Index {
 				current_batch.tracker_indices.push(tracker_idx);
 				trackers[tracker_idx].remaining = 1;
 				current_count = current_count.saturating_add(count);
-				if current_count >= max_items {
+				if current_count >= max_operations {
 					batches.push(current_batch);
 					current_batch = Batch {
 						requests: Vec::new(),
@@ -411,12 +411,12 @@ impl Index {
 				continue;
 			}
 
-			let (items, kind) = Self::request_into_operations(request);
-			let mut iter = items.into_iter().peekable();
+			let (operations, kind) = Self::request_into_operations(request);
+			let mut iter = operations.into_iter().peekable();
 			let mut remaining_count = iter.len();
 
 			while remaining_count > 0 {
-				let space = max_items.saturating_sub(current_count);
+				let space = max_operations.saturating_sub(current_count);
 				if space == 0 {
 					if !current_batch.requests.is_empty() {
 						batches.push(current_batch);
@@ -497,9 +497,9 @@ impl Index {
 				now,
 				time_to_touch,
 			}) => {
-				let items = Vec::from_fn(batch_size, |_| Operation::Clean);
+				let operations = Vec::from_fn(batch_size, |_| Operation::Clean);
 				(
-					items,
+					operations,
 					Kind::Clean {
 						max_object_touched_at,
 						max_process_touched_at,
@@ -529,9 +529,9 @@ impl Index {
 				time_to_touch,
 				touched_at,
 			}) => {
-				let items = ids.into_iter().map(Operation::TouchCheckout).collect();
+				let operations = ids.into_iter().map(Operation::TouchCheckout).collect();
 				(
-					items,
+					operations,
 					Kind::TouchCheckouts {
 						time_to_touch,
 						touched_at,
@@ -546,11 +546,11 @@ impl Index {
 				touched_at,
 			}) => {
 				let permissions = Self::operation_permissions(permissions, ids.len());
-				let items = std::iter::zip(ids, permissions)
+				let operations = std::iter::zip(ids, permissions)
 					.map(|(id, permissions)| Operation::TouchObject(id, permissions))
 					.collect();
 				(
-					items,
+					operations,
 					Kind::TouchObjects {
 						account,
 						time_to_touch,
@@ -568,11 +568,11 @@ impl Index {
 				touched_at,
 			}) => {
 				let permissions = Self::operation_permissions(permissions, ids.len());
-				let items = std::iter::zip(ids, permissions)
+				let operations = std::iter::zip(ids, permissions)
 					.map(|(id, permissions)| Operation::TouchProcess(id, permissions))
 					.collect();
 				(
-					items,
+					operations,
 					Kind::TouchProcesses {
 						account,
 						data,
@@ -583,17 +583,17 @@ impl Index {
 				)
 			},
 			Request::Update(crate::Update { batch_size, kind }) => {
-				let items = Vec::from_fn(batch_size, |_| Operation::Update);
-				(items, Kind::Update { kind })
+				let operations = Vec::from_fn(batch_size, |_| Operation::Update);
+				(operations, Kind::Update { kind })
 			},
 		}
 	}
 
-	fn request_from_operations(items: Vec<Operation>, kind: &Kind) -> Request {
+	fn request_from_operations(operations: Vec<Operation>, kind: &Kind) -> Request {
 		match kind {
 			Kind::AggregateUsage(arg) => {
-				let items: [Operation; 1] = items.try_into().ok().unwrap();
-				let [Operation::AggregateUsage] = items else {
+				let operations: [Operation; 1] = operations.try_into().ok().unwrap();
+				let [Operation::AggregateUsage] = operations else {
 					unreachable!();
 				};
 				Request::AggregateUsage(arg.clone())
@@ -605,7 +605,7 @@ impl Index {
 				now,
 				time_to_touch,
 			} => Request::Clean(crate::Clean {
-				batch_size: items.len(),
+				batch_size: operations.len(),
 				max_object_touched_at: *max_object_touched_at,
 				max_process_touched_at: *max_process_touched_at,
 				max_sandbox_touched_at: *max_sandbox_touched_at,
@@ -613,8 +613,8 @@ impl Index {
 				time_to_touch: *time_to_touch,
 			}),
 			Kind::ExpireUsage(arg) => {
-				let items: [Operation; 1] = items.try_into().ok().unwrap();
-				let [Operation::ExpireUsage] = items else {
+				let operations: [Operation; 1] = operations.try_into().ok().unwrap();
+				let [Operation::ExpireUsage] = operations else {
 					unreachable!();
 				};
 				Request::ExpireUsage(arg.clone())
@@ -625,8 +625,8 @@ impl Index {
 				now,
 				period,
 			} => {
-				let items: [Operation; 1] = items.try_into().ok().unwrap();
-				let [Operation::GetUsage] = items else {
+				let operations: [Operation; 1] = operations.try_into().ok().unwrap();
+				let [Operation::GetUsage] = operations else {
 					unreachable!();
 				};
 				Request::GetUsage {
@@ -640,9 +640,9 @@ impl Index {
 				time_to_touch,
 				touched_at,
 			} => {
-				let ids = items
+				let ids = operations
 					.into_iter()
-					.map(|item| match item {
+					.map(|operation| match operation {
 						Operation::TouchCheckout(id) => id,
 						_ => unreachable!(),
 					})
@@ -658,9 +658,9 @@ impl Index {
 				time_to_touch,
 				touched_at,
 			} => {
-				let (ids, permissions): (Vec<_>, Vec<_>) = items
+				let (ids, permissions): (Vec<_>, Vec<_>) = operations
 					.into_iter()
-					.map(|item| match item {
+					.map(|operation| match operation {
 						Operation::TouchObject(id, permissions) => (id, permissions),
 						_ => unreachable!(),
 					})
@@ -681,9 +681,9 @@ impl Index {
 				time_to_touch,
 				touched_at,
 			} => {
-				let (ids, permissions): (Vec<_>, Vec<_>) = items
+				let (ids, permissions): (Vec<_>, Vec<_>) = operations
 					.into_iter()
-					.map(|item| match item {
+					.map(|operation| match operation {
 						Operation::TouchProcess(id, permissions) => (id, permissions),
 						_ => unreachable!(),
 					})
@@ -700,7 +700,7 @@ impl Index {
 				})
 			},
 			Kind::Update { kind } => Request::Update(crate::Update {
-				batch_size: items.len(),
+				batch_size: operations.len(),
 				kind: *kind,
 			}),
 		}

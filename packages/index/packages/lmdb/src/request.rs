@@ -126,9 +126,9 @@ impl Request {
 		match self {
 			Self::Write(arg) => {
 				// Apply deletes and tag puts ahead of other writes, because readers wait for them.
-				let urgent = arg.writes.iter().all(|item| {
+				let urgent = arg.writes.iter().all(|write| {
 					matches!(
-						item,
+						write,
 						tangram_index::Write::DeleteGroup(_)
 							| tangram_index::Write::DeleteGroupMember(_)
 							| tangram_index::Write::DeleteOrganization(_)

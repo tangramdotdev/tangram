@@ -696,11 +696,11 @@ impl Indexer {
 		let arg = tangram_index::write::Arg::deserialize(bytes)?;
 		tracing::debug!(items = arg.writes.len(), "decoded the index entry");
 
-		// Wait for the object puts before writing the items.
+		// Wait for the object puts before applying the writes.
 		let puts = arg
 			.writes
 			.iter()
-			.filter_map(|item| match item {
+			.filter_map(|write| match write {
 				tangram_index::Write::PutObject(arg) => Some((arg.id.clone(), arg.put)),
 				_ => None,
 			})

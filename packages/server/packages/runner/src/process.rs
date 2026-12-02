@@ -2131,10 +2131,10 @@ impl Component {
 			time_to_touch: session.server.config.process.time_to_touch,
 			touched_at: now,
 		};
-		let items = vec![tangram_index::Write::PutProcess(Box::new(put_process_arg))];
+		let writes = vec![tangram_index::Write::PutProcess(Box::new(put_process_arg))];
 
 		// Apply the initial data before the finished data can be written.
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 		session
 			.server
 			.index

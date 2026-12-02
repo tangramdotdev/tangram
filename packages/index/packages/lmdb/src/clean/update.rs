@@ -17,7 +17,7 @@ impl Index {
 			return Ok(0);
 		}
 
-		// An older update can still propagate to an item.
+		// An older update can still propagate to a node.
 		let oldest = Self::try_get_oldest_update_transaction_id_with_transaction(
 			db,
 			subspace,

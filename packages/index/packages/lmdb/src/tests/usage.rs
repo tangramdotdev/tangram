@@ -818,7 +818,9 @@ async fn records_compute_once_when_a_sandbox_is_destroyed() {
 	};
 	index
 		.write(tangram_index::write::Arg {
-			writes: vec![tangram_index::Write::PutSandbox(Box::new(destroyed.clone()))],
+			writes: vec![tangram_index::Write::PutSandbox(Box::new(
+				destroyed.clone(),
+			))],
 		})
 		.await
 		.unwrap()

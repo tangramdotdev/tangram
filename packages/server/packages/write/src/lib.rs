@@ -548,8 +548,8 @@ impl Component {
 			.usage_account(session, &session.context.principal)
 			.await?;
 
-		// Create the items.
-		let mut items = put_checkout_args
+		// Create the writes.
+		let mut writes = put_checkout_args
 			.into_iter()
 			.map(|arg| tangram_index::Write::PutCheckout(Box::new(arg)))
 			.chain(
@@ -568,15 +568,15 @@ impl Component {
 		if let Some(account) = &account {
 			let root = tg::object::Id::from(blob.id.clone());
 			tangram_index::usage::storage::put::put_account_objects(
-				&mut items,
+				&mut writes,
 				account,
 				&[root],
 				touched_at,
 			);
 		}
 
-		// Create the batch.
-		let arg = tangram_index::write::Arg { writes: items };
+		// Create the arg.
+		let arg = tangram_index::write::Arg { writes };
 
 		Ok(arg)
 	}

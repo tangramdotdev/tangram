@@ -126,10 +126,10 @@ impl Index {
 			}
 		}
 
-		// Delete the propagations from each item that is still complete, since an item that was deleted and put again can have new waiting parents.
+		// Delete the propagations from each node that is still complete, since a node that was deleted and put again can have new waiting parents.
 		let futures = candidates
 			.iter()
-			.map(|(_, id)| Self::is_item_complete_with_transaction(txn, subspace, id));
+			.map(|(_, id)| Self::is_node_complete_with_transaction(txn, subspace, id));
 		let results = future::try_join_all(futures).await?;
 		for ((clean_key, id), result) in std::iter::zip(&candidates, results) {
 			let complete = match result {

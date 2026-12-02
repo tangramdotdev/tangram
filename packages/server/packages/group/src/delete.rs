@@ -388,11 +388,13 @@ impl Component {
 			ControlFlow::Break(()) => (),
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
-		batch.writes.push(tangram_index::Write::DeleteGroup(Box::new(
-			tangram_index::group::delete::Arg {
-				id: id.clone().try_into()?,
-			},
-		)));
+		batch
+			.writes
+			.push(tangram_index::Write::DeleteGroup(Box::new(
+				tangram_index::group::delete::Arg {
+					id: id.clone().try_into()?,
+				},
+			)));
 		for statement in [
 			format!("delete from group_members where \"group\" = {p}1 or member = {p}1;"),
 			format!("delete from organization_members where member = {p}1;"),

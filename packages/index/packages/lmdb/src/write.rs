@@ -26,7 +26,7 @@ impl Index {
 		process_data_fragment_size: usize,
 		usage_partition_total: u64,
 	) -> tg::Result<tg::Result<()>> {
-		// Reject the whole write if it changes a stopped sandbox that is no longer stopped at the boot that the change names.
+		// Reject all of the call's writes if one changes a stopped sandbox that is no longer stopped at the boot that the change names.
 		let result = tangram_index::write::check_conditions(&arg.writes, |id| {
 			let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(id.clone()));
 			let key = Self::pack(subspace, &key);
@@ -40,9 +40,9 @@ impl Index {
 		}
 
 		let mut rejection = None;
-		for item in &arg.writes {
+		for write in &arg.writes {
 			// Skip a grant from a finished process to a process that it does not list as a child.
-			if let Some((source, destination)) = item.process_grant()
+			if let Some((source, destination)) = write.process_grant()
 				&& Self::try_get_process_accepts_child_with_transaction(
 					db,
 					subspace,
@@ -54,7 +54,7 @@ impl Index {
 				continue;
 			}
 
-			match item {
+			match write {
 				tangram_index::Write::DeleteDelegations(arg) => {
 					Self::delete_delegations_for_subject_with_transaction(
 						db,
@@ -315,7 +315,7 @@ impl Index {
 			}
 		}
 
-		// Return the first rejection, since a rejected item does not affect the other items.
+		// Return the first rejection, since a rejected write does not affect the other writes.
 		let result = rejection.map_or(Ok(()), Err);
 
 		Ok(result)

@@ -136,16 +136,20 @@ async fn partial_account_updates_preserve_billing() {
 	let user = tg::user::Id::new();
 	let arg = tangram_index::write::Arg {
 		writes: vec![
-			tangram_index::Write::PutOrganization(Box::new(tangram_index::organization::put::Arg {
-				billing_ready: None,
-				id: new_organization.clone(),
-				specifier: tg::Specifier::from_str("new_organization").unwrap(),
-			})),
-			tangram_index::Write::PutOrganization(Box::new(tangram_index::organization::put::Arg {
-				billing_ready: Some(true),
-				id: organization.clone(),
-				specifier: tg::Specifier::from_str("organization").unwrap(),
-			})),
+			tangram_index::Write::PutOrganization(Box::new(
+				tangram_index::organization::put::Arg {
+					billing_ready: None,
+					id: new_organization.clone(),
+					specifier: tg::Specifier::from_str("new_organization").unwrap(),
+				},
+			)),
+			tangram_index::Write::PutOrganization(Box::new(
+				tangram_index::organization::put::Arg {
+					billing_ready: Some(true),
+					id: organization.clone(),
+					specifier: tg::Specifier::from_str("organization").unwrap(),
+				},
+			)),
 			tangram_index::Write::PutUser(Box::new(tangram_index::user::put::Arg {
 				billing_ready: None,
 				id: new_user.clone(),
@@ -162,11 +166,13 @@ async fn partial_account_updates_preserve_billing() {
 
 	let arg = tangram_index::write::Arg {
 		writes: vec![
-			tangram_index::Write::PutOrganization(Box::new(tangram_index::organization::put::Arg {
-				billing_ready: None,
-				id: organization.clone(),
-				specifier: tg::Specifier::from_str("organization").unwrap(),
-			})),
+			tangram_index::Write::PutOrganization(Box::new(
+				tangram_index::organization::put::Arg {
+					billing_ready: None,
+					id: organization.clone(),
+					specifier: tg::Specifier::from_str("organization").unwrap(),
+				},
+			)),
 			tangram_index::Write::PutUser(Box::new(tangram_index::user::put::Arg {
 				billing_ready: None,
 				id: user.clone(),
@@ -1352,7 +1358,7 @@ fn execute_write_requests(
 }
 
 #[tokio::test]
-async fn process_rejection_commits_the_other_items_and_requests() {
+async fn process_rejection_commits_the_other_writes_and_requests() {
 	let (_dir, index) = new_index();
 	let existing = tg::process::Id::new();
 	put_process(
@@ -1721,7 +1727,7 @@ async fn a_sandbox_carries_its_initial_process() {
 	let sandbox = tg::sandbox::Id::new();
 	let process = tg::process::Id::new();
 
-	// The sandbox and its process are written by one item.
+	// The sandbox and its process are written by one write.
 	let mut membership = process_arg(process.clone(), tg::process::Status::Started);
 	membership.sandbox = Some(sandbox.clone());
 	let mut arg = sandbox_arg(sandbox.clone(), tg::sandbox::Status::Started);
@@ -1742,17 +1748,17 @@ async fn a_sandbox_carries_its_initial_process() {
 }
 
 fn put_processes_request(args: Vec<tangram_index::process::put::Arg>) -> crate::Request {
-	let items = args
+	let writes = args
 		.into_iter()
 		.map(|arg| tangram_index::Write::PutProcess(Box::new(arg)))
 		.collect();
-	crate::Request::Write(tangram_index::write::Arg { writes: items })
+	crate::Request::Write(tangram_index::write::Arg { writes })
 }
 
 fn put_sandboxes_request(args: Vec<tangram_index::sandbox::put::Arg>) -> crate::Request {
-	let items = args
+	let writes = args
 		.into_iter()
 		.map(|arg| tangram_index::Write::PutSandbox(Box::new(arg)))
 		.collect();
-	crate::Request::Write(tangram_index::write::Arg { writes: items })
+	crate::Request::Write(tangram_index::write::Arg { writes })
 }

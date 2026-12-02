@@ -204,8 +204,8 @@ impl Component {
 			}
 		}
 
-		// Create the items to index the objects.
-		let mut items = put_object_args
+		// Create the writes to index the objects.
+		let mut writes = put_object_args
 			.into_iter()
 			.map(|arg| tangram_index::Write::PutObject(Box::new(arg)))
 			.chain(
@@ -219,12 +219,15 @@ impl Component {
 		if let Some(account) = &account {
 			let roots = account_objects.into_iter().collect::<Vec<_>>();
 			tangram_index::usage::storage::put::put_account_objects(
-				&mut items, account, &roots, now,
+				&mut writes,
+				account,
+				&roots,
+				now,
 			);
 		}
 
 		// Index the objects.
-		let index_arg = tangram_index::write::Arg { writes: items };
+		let index_arg = tangram_index::write::Arg { writes };
 		self.put_object_batch_and_index(&session.server, put_args, index_arg)
 			.await?;
 

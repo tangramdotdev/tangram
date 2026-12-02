@@ -1076,7 +1076,7 @@ pub struct Indexer {
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerEnqueue {
-	/// The maximum number of encoded item bytes in each indexer request.
+	/// The maximum number of encoded bytes of archive items and index writes in each indexer request.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request_size: Option<usize>,
 

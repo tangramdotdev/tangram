@@ -458,7 +458,7 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 
-		// Create the index items.
+		// Create the index writes.
 		let put_batch = Self::sync_get_database_batch(
 			session,
 			nodes,
@@ -1541,7 +1541,7 @@ impl Component {
 			groups.insert(id, arg);
 		}
 
-		// Create the items. A group or a tag carries its ancestors that were created and its create permission, so that its item does not depend on another item.
+		// Create the writes. A group or a tag carries its ancestors that were created and its create permission, so that its write does not depend on another write.
 		let mut batch = tangram_index::write::Arg::default();
 		for node in nodes {
 			let id = Self::sync_get_database_node_id(node)?;
@@ -1649,7 +1649,9 @@ impl Component {
 						touched_at,
 						version,
 					};
-					batch.writes.push(tangram_index::Write::PutTag(Box::new(arg)));
+					batch
+						.writes
+						.push(tangram_index::Write::PutTag(Box::new(arg)));
 				},
 				tg::sync::PutNodeMessage::User(message) => {
 					let arg = tangram_index::user::put::Arg {

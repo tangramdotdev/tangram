@@ -64,7 +64,7 @@ async fn propagation_preserves_the_wait_version() {
 }
 
 #[tokio::test]
-async fn older_propagation_through_a_completed_item_preserves_the_wait_version() {
+async fn older_propagation_through_a_completed_node_preserves_the_wait_version() {
 	run(async |index| {
 		// Establish a directory chain whose metadata is incomplete until the leaf arrives.
 		let mut leaf = directory(&[]);

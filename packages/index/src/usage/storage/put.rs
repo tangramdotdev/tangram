@@ -30,15 +30,15 @@ pub struct ProcessArg {
 
 /// Give the account to every object put that is reachable from the roots through the puts, and put the account's storage entry for every reachable object that is not put, so that the index does not propagate the account's storage through the puts.
 pub fn put_account_objects(
-	items: &mut Vec<crate::Write>,
+	writes: &mut Vec<crate::Write>,
 	account: &Account,
 	roots: &[tg::object::Id],
 	touched_at: i64,
 ) {
 	// Index the object puts.
-	let mut puts = items
+	let mut puts = writes
 		.iter_mut()
-		.filter_map(|item| match item {
+		.filter_map(|write| match write {
 			crate::Write::PutObject(arg) => Some((arg.id.clone(), arg)),
 			_ => None,
 		})
@@ -65,5 +65,5 @@ pub fn put_account_objects(
 		}
 	}
 
-	items.extend(entries);
+	writes.extend(entries);
 }

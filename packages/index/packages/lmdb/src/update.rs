@@ -170,7 +170,7 @@ impl Index {
 		process_permission_time_to_touch: std::time::Duration,
 		usage_partition_total: u64,
 	) -> tg::Result<tangram_index::update::Output> {
-		// Update the storage and metadata, whose queue entries have no per-item update values.
+		// Update the storage and metadata, whose queue entries have no per-node update values.
 		match kind {
 			tangram_index::update::Kind::StorageAndMetadata => {
 				let output = Self::update_storage_and_metadata_batch_with_transaction(
@@ -216,7 +216,7 @@ impl Index {
 				.map_err(|error| tg::error!(!error, "failed to get update key"))?
 				.ok_or_else(|| tg::error!("expected an update key for the update version key"))?;
 
-			// A preceding item can lower the pending version after this batch selected its queue entry.
+			// A preceding node can lower the pending version after this batch selected its queue entry.
 			let (source, version) = match &kind {
 				Kind::Permission(_) => {
 					let (source, version) = deserialize_source_update(&kind, value)?;
@@ -310,14 +310,14 @@ impl Index {
 							"failed to deserialize the propagated update version"
 						)
 					})?;
-				// Propagate an older version even when the item's metadata or permissions are unchanged.
+				// Propagate an older version even when the node's metadata or permissions are unchanged.
 				if source == Source::Put
 					|| changed
 					|| propagated_version
 						.is_some_and(|propagated_version| version < propagated_version)
 				{
 					Self::enqueue_parents(db, subspace, transaction, &id, &kind, version)?;
-					let item = match &id {
+					let node_key = match &id {
 						tg::Either::Left(id) => {
 							crate::Key::Object(crate::object::Key::Object(id.clone()))
 						},
@@ -326,8 +326,8 @@ impl Index {
 						},
 					};
 					if db
-						.get(transaction, &Self::pack(subspace, &item))
-						.map_err(|error| tg::error!(!error, "failed to get the update item"))?
+						.get(transaction, &Self::pack(subspace, &node_key))
+						.map_err(|error| tg::error!(!error, "failed to get the update node"))?
 						.is_some()
 					{
 						// Keep one cleanup entry for the retained propagated version.
@@ -394,7 +394,7 @@ impl Index {
 		let prefix = &(KeyKind::StorageAndMetadataUpdateVersion.to_i32().unwrap(),);
 		let prefix = Self::pack(subspace, prefix);
 		let mut keys = Vec::new();
-		let mut items = BTreeMap::new();
+		let mut nodes = BTreeMap::new();
 		let entries = db
 			.prefix_iter(transaction, &prefix)
 			.map_err(|error| tg::error!(!error, "failed to get update version range"))?
@@ -412,23 +412,23 @@ impl Index {
 			};
 			keys.push(key.to_vec());
 
-			// Merge the entries for each item, retaining the oldest version and a put source.
-			let (put, oldest) = items.entry(id).or_insert((false, version));
+			// Merge the entries for each node, retaining the oldest version and a put source.
+			let (put, oldest) = nodes.entry(id).or_insert((false, version));
 			*put |= source == Source::Put;
 			*oldest = (*oldest).min(version);
 		}
 
-		// Delete the queue entries before updating the items, so that an update can enqueue an entry with the same key again.
+		// Delete the queue entries before updating the nodes, so that an update can enqueue an entry with the same key again.
 		for key in &keys {
 			db.delete(transaction, key)
 				.map_err(|error| tg::error!(!error, "failed to delete update version key"))?;
 		}
 
-		// Update the items in version order.
-		let mut items = items.into_iter().collect::<Vec<_>>();
-		items.sort_by_key(|(_, (_, version))| *version);
+		// Update the nodes in version order.
+		let mut nodes = nodes.into_iter().collect::<Vec<_>>();
+		nodes.sort_by_key(|(_, (_, version))| *version);
 		let mut output = tangram_index::update::Output::default();
-		for (id, (put, version)) in items {
+		for (id, (put, version)) in nodes {
 			let changed = match &id {
 				tg::Either::Left(id) => Self::update_object(db, subspace, transaction, id)?,
 				tg::Either::Right(id) => {
@@ -441,13 +441,13 @@ impl Index {
 				},
 			};
 
-			// Enqueue an update on each waiting parent when the item was put or changed.
+			// Enqueue an update on each waiting parent when the node was put or changed.
 			if put || changed {
 				Self::enqueue_waiting_parents(db, subspace, transaction, &id, version)?;
 			}
 
-			// Delete the propagations from the item when it is complete, since the item can no longer change.
-			Self::delete_complete_item_propagations(db, subspace, transaction, &id)?;
+			// Delete the propagations from the node when it is complete, since the node can no longer change.
+			Self::delete_complete_node_propagations(db, subspace, transaction, &id)?;
 		}
 
 		output.count = keys.len();
@@ -2486,7 +2486,7 @@ impl Index {
 		id: &tg::Either<tg::object::Id, tg::process::Id>,
 		version: u64,
 	) -> tg::Result<()> {
-		// Read the propagations from the item to the parents that are waiting on it.
+		// Read the propagations from the node to the parents that are waiting on it.
 		let id_bytes = match id {
 			tg::Either::Left(id) => id.to_bytes(),
 			tg::Either::Right(id) => id.to_bytes(),
@@ -2525,13 +2525,13 @@ impl Index {
 		Ok(())
 	}
 
-	fn delete_complete_item_propagations(
+	fn delete_complete_node_propagations(
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
 		id: &tg::Either<tg::object::Id, tg::process::Id>,
 	) -> tg::Result<()> {
-		// Determine whether the item is complete.
+		// Determine whether the node is complete.
 		let complete = match id {
 			tg::Either::Left(id) => {
 				Self::try_get_object_with_transaction(db, subspace, transaction, id)?
@@ -2546,7 +2546,7 @@ impl Index {
 			return Ok(());
 		}
 
-		// Delete the propagations from the item.
+		// Delete the propagations from the node.
 		let id_bytes = match id {
 			tg::Either::Left(id) => id.to_bytes(),
 			tg::Either::Right(id) => id.to_bytes(),

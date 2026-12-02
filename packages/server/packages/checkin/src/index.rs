@@ -84,7 +84,7 @@ impl Component {
 		)?;
 		let put_index_object_args: Vec<_> = index_object_args.into_values().rev().collect();
 
-		// Create the index items.
+		// Create the index writes.
 		let arg = tangram_index::write::Arg {
 			writes: put_index_checkout_args
 				.into_iter()

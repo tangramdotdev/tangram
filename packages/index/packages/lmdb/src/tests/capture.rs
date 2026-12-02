@@ -195,13 +195,13 @@ async fn stale_tag_permission_capture_cannot_restore_permissions_or_delegations(
 		subject: tg::authorization::Subject::Tag(id.clone()),
 		version: Some("old".into()),
 	};
-	let batch = tangram_index::write::Arg {
+	let write_arg = tangram_index::write::Arg {
 		writes: vec![
 			tangram_index::Write::PutDelegation(Box::new(delegation.clone())),
 			tangram_index::Write::EnqueuePermissionCapture(Box::new(arg.clone())),
 		],
 	};
-	index.write(batch).await.unwrap().unwrap();
+	index.write(write_arg).await.unwrap().unwrap();
 	enqueue(&index, arg.clone()).await;
 	let entries = index.permission_capture_batch(1, 0, 1).await.unwrap();
 	let write = permission_args(
@@ -215,33 +215,32 @@ async fn stale_tag_permission_capture_cannot_restore_permissions_or_delegations(
 	tag.version = "new".into();
 	tag.target = tg::Either::Left(object_id(b"new-target"));
 	index.put_tags(&[tag]).await.unwrap();
-	let mut writes = permission_args(0, destination, vec![(object.clone().into(), subtree())]);
+	let mut args = permission_args(0, destination, vec![(object.clone().into(), subtree())]);
 	let process = tg::process::Id::new();
-	writes.extend(permission_args(
+	args.extend(permission_args(
 		0,
 		(process.clone().into(), None),
 		vec![(object.clone().into(), subtree())],
 	));
-	let mut items = vec![tangram_index::Write::PutDelegation(Box::new(
+	let mut writes = vec![tangram_index::Write::PutDelegation(Box::new(
 		delegation.clone(),
 	))];
-	items.extend(
-		writes
-			.into_iter()
+	writes.extend(
+		args.into_iter()
 			.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
 	);
-	let batch = tangram_index::write::Arg { writes: items };
-	index.write(batch).await.unwrap().unwrap();
+	let write_arg = tangram_index::write::Arg { writes };
+	index.write(write_arg).await.unwrap().unwrap();
 	let process_subject = tg::authorization::Subject::Process(process);
 	assert_eq!(permissions(&index, &object, &process_subject).len(), 1);
 	index.delete_tags(std::slice::from_ref(&id)).await.unwrap();
 	let destination = (id.clone().into(), Some("new".into()));
 	let writes = permission_args(0, destination, vec![(object.clone().into(), subtree())]);
 	write_permissions(&index, writes).await;
-	let batch = tangram_index::write::Arg {
+	let write_arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutDelegation(Box::new(delegation))],
 	};
-	index.write(batch).await.unwrap().unwrap();
+	index.write(write_arg).await.unwrap().unwrap();
 	enqueue(&index, arg).await;
 	assert_eq!(
 		permissions(
@@ -414,12 +413,12 @@ async fn process_children_and_objects_report_completeness_and_preserve_child_opt
 		time_to_touch: std::time::Duration::ZERO,
 		touched_at: 0,
 	};
-	let batch = tangram_index::write::Arg {
+	let arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutProcess(Box::new(
 			process_arg.clone(),
 		))],
 	};
-	index.write(batch).await.unwrap().unwrap();
+	index.write(arg).await.unwrap().unwrap();
 	let children = index
 		.try_get_process_children_and_objects(&process)
 		.await
@@ -430,10 +429,10 @@ async fn process_children_and_objects_report_completeness_and_preserve_child_opt
 	process_arg.error = Some(tg::update::Update::Clear);
 	process_arg.log = Some(tg::update::Update::Clear);
 	process_arg.output = Some(tg::update::Update::Set(vec![output.clone()]));
-	let batch = tangram_index::write::Arg {
+	let arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutProcess(Box::new(process_arg))],
 	};
-	index.write(batch).await.unwrap().unwrap();
+	index.write(arg).await.unwrap().unwrap();
 	let children = index
 		.try_get_process_children_and_objects(&process)
 		.await

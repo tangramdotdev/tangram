@@ -21,11 +21,13 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 			})),
 		),
 		(
-			tangram_index::Write::PutOrganization(Box::new(tangram_index::organization::put::Arg {
-				billing_ready: None,
-				id: organization.clone(),
-				specifier: specifier.clone(),
-			})),
+			tangram_index::Write::PutOrganization(Box::new(
+				tangram_index::organization::put::Arg {
+					billing_ready: None,
+					id: organization.clone(),
+					specifier: specifier.clone(),
+				},
+			)),
 			tangram_index::Write::DeleteOrganization(Box::new(
 				tangram_index::organization::delete::Arg { id: organization },
 			)),
@@ -60,7 +62,7 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 	for (put, delete) in nodes {
 		let (_directory, index) = new_index();
 		let replacement = tg::group::Id::new();
-		let batch = tangram_index::write::Arg {
+		let arg = tangram_index::write::Arg {
 			writes: vec![
 				put,
 				tangram_index::Write::PutGroup(Box::new(tangram_index::group::put::Arg {
@@ -73,7 +75,7 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 				delete,
 			],
 		};
-		index.write(batch).await.unwrap().unwrap();
+		index.write(arg).await.unwrap().unwrap();
 		let ids = index
 			.try_get_ids_for_specifiers(std::slice::from_ref(&specifier))
 			.await

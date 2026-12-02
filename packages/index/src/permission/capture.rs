@@ -62,7 +62,7 @@ impl Captures {
 		self.permissions.extend(other.permissions);
 	}
 
-	/// Convert the captures into independent batch items, for a resource that is already indexed.
+	/// Convert the captures into independent writes, for a resource that is already indexed.
 	pub fn into_writes(self) -> impl Iterator<Item = crate::Write> {
 		let permissions = self
 			.permissions

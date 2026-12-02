@@ -109,7 +109,7 @@ impl Indexer {
 			return Ok(0);
 		}
 
-		// Deserialize the index items.
+		// Deserialize the index writes.
 		let count = entries.len();
 		let batch = entries.last().unwrap().batch;
 		let mut args = Vec::with_capacity(count);
@@ -192,11 +192,11 @@ impl Indexer {
 	) -> bool {
 		arg.writes
 			.iter()
-			.any(|item| Self::database_index_queue_named_node_id(item).is_some())
+			.any(|write| Self::database_index_queue_named_node_id(write).is_some())
 	}
 
-	fn database_index_queue_named_node_id(item: &tangram_index::Write) -> Option<tg::Id> {
-		let id = match item {
+	fn database_index_queue_named_node_id(write: &tangram_index::Write) -> Option<tg::Id> {
+		let id = match write {
 			tangram_index::Write::DeleteGroup(arg) => arg.id.clone().into(),
 			tangram_index::Write::DeleteOrganization(arg) => arg.id.clone().into(),
 			tangram_index::Write::DeleteTag(arg) => arg.id.clone().into(),
@@ -229,9 +229,9 @@ impl Indexer {
 			.try_get_named_checkout_nodes(&self.server, &ids)
 			.await?;
 		let mut invalidations = BTreeMap::<tg::Id, tg::Specifier>::new();
-		let mut items = Vec::with_capacity(arg.writes.len());
-		for item in arg.writes {
-			let invalidation = match &item {
+		let mut writes = Vec::with_capacity(arg.writes.len());
+		for write in arg.writes {
+			let invalidation = match &write {
 				tangram_index::Write::DeleteGroup(arg) => {
 					let id = tg::Id::from(arg.id.clone());
 					nodes.get(&id).map(|node| (id, node.specifier.clone()))
@@ -283,18 +283,18 @@ impl Indexer {
 				_ => None,
 			};
 			if let Some((id, specifier)) = invalidation {
-				items.push(tangram_index::Write::DeleteCheckout(Box::new(
+				writes.push(tangram_index::Write::DeleteCheckout(Box::new(
 					tangram_index::checkout::delete::Arg { id: id.clone() },
 				)));
 				invalidations.insert(id, specifier);
 			}
-			items.push(item);
+			writes.push(write);
 		}
 		let invalidations = invalidations
 			.into_iter()
 			.map(|(id, specifier)| NamedCheckout { id, specifier })
 			.collect();
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 
 		Ok((arg, invalidations))
 	}

@@ -111,7 +111,7 @@ async fn command_objects_can_be_empty_or_multiple_without_a_stored_command() {
 		let objects = (0..count).map(object_id).collect::<Vec<_>>();
 		let mut process = process_arg(id.clone(), Vec::new(), command_id.clone());
 		process.command = Some(objects.clone());
-		let mut items = objects
+		let mut writes = objects
 			.iter()
 			.map(|id| {
 				let mut object = object_arg(id.clone(), [], 1);
@@ -119,8 +119,8 @@ async fn command_objects_can_be_empty_or_multiple_without_a_stored_command() {
 				tangram_index::Write::PutObject(Box::new(object))
 			})
 			.collect::<Vec<_>>();
-		items.push(tangram_index::Write::PutProcess(Box::new(process)));
-		let arg = tangram_index::write::Arg { writes: items };
+		writes.push(tangram_index::Write::PutProcess(Box::new(process)));
+		let arg = tangram_index::write::Arg { writes };
 		index.write(arg).await.unwrap().unwrap();
 		loop {
 			let output = index
@@ -852,7 +852,7 @@ async fn account_storage_is_not_retained_by_a_tag_without_permissions() {
 			};
 
 			// Create the tag before the account independently stores its target.
-			let mut items = vec![
+			let mut writes = vec![
 				stored,
 				tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
 					account: Some(account.clone()),
@@ -878,9 +878,9 @@ async fn account_storage_is_not_retained_by_a_tag_without_permissions() {
 					time_to_touch: None,
 					version: Some("initial".into()),
 				};
-				items.push(tangram_index::Write::PutPermission(Box::new(arg)));
+				writes.push(tangram_index::Write::PutPermission(Box::new(arg)));
 			}
-			let arg = tangram_index::write::Arg { writes: items };
+			let arg = tangram_index::write::Arg { writes };
 			index.write(arg).await.unwrap().unwrap();
 			while index
 				.update_batch(tangram_index::update::Kind::Usage, 100)
@@ -1320,11 +1320,11 @@ fn object_permissions(
 }
 
 async fn put_objects(index: &Index, objects: Vec<tangram_index::object::put::Arg>) {
-	let items = objects
+	let writes = objects
 		.into_iter()
 		.map(|arg| tangram_index::Write::PutObject(Box::new(arg)))
 		.collect();
-	let arg = tangram_index::write::Arg { writes: items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 }
 
@@ -1471,7 +1471,7 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 				touched_at: created_at,
 				version: "initial".into(),
 			};
-			let mut items = vec![stored, tangram_index::Write::PutTag(Box::new(tag.clone()))];
+			let mut writes = vec![stored, tangram_index::Write::PutTag(Box::new(tag.clone()))];
 			if has_permissions {
 				let arg = tangram_index::permission::put::Arg {
 					created_at,
@@ -1482,10 +1482,10 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 					time_to_touch: None,
 					version: Some("initial".into()),
 				};
-				items.push(tangram_index::Write::PutPermission(Box::new(arg)));
+				writes.push(tangram_index::Write::PutPermission(Box::new(arg)));
 			}
 			index
-				.write(tangram_index::write::Arg { writes: items })
+				.write(tangram_index::write::Arg { writes })
 				.await
 				.unwrap()
 				.unwrap();
@@ -2257,7 +2257,7 @@ async fn tag_storage_merges_queued_permissions_and_retains_the_other_tag() {
 	let mut process_arg = process_arg(process.clone(), Vec::new(), command.clone());
 	process_arg.log = Some(tg::update::Update::Set(log.clone()));
 	process_arg.output = Some(tg::update::Update::Set(vec![output.clone()]));
-	let mut items = vec![
+	let mut writes = vec![
 		tangram_index::Write::PutObject(Box::new(object_arg(command, [], 1))),
 		tangram_index::Write::PutObject(Box::new(object_arg(log, [], 2))),
 		tangram_index::Write::PutObject(Box::new(object_arg(output, [], 3))),
@@ -2277,9 +2277,9 @@ async fn tag_storage_merges_queued_permissions_and_retains_the_other_tag() {
 			touched_at: created_at,
 			version: "initial".into(),
 		};
-		items.push(tangram_index::Write::PutTag(Box::new(arg)));
+		writes.push(tangram_index::Write::PutTag(Box::new(arg)));
 	}
-	let arg = tangram_index::write::Arg { writes: items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 
 	// Different permission additions at the same timestamp must both survive queueing.
@@ -2375,7 +2375,7 @@ async fn tag_storage_expands_permissions_during_propagation() {
 	let logs = Vec::from_fn(processes.len(), |index| object_id(1700 + index as u64));
 	let command = object_id(1800);
 	let tag = tg::tag::Id::new();
-	let mut items = Vec::new();
+	let mut writes = Vec::new();
 	for (position, (id, log)) in processes.iter().zip(&logs).enumerate() {
 		let children = match position {
 			0 => children.to_vec(),
@@ -2384,8 +2384,8 @@ async fn tag_storage_expands_permissions_during_propagation() {
 		};
 		let mut arg = process_arg((*id).clone(), children, command.clone());
 		arg.log = Some(tg::update::Update::Set(log.clone()));
-		items.push(tangram_index::Write::PutProcess(Box::new(arg)));
-		items.push(tangram_index::Write::PutObject(Box::new(object_arg(
+		writes.push(tangram_index::Write::PutProcess(Box::new(arg)));
+		writes.push(tangram_index::Write::PutObject(Box::new(object_arg(
 			log.clone(),
 			[],
 			position as u64 + 1,
@@ -2404,8 +2404,8 @@ async fn tag_storage_expands_permissions_during_propagation() {
 		touched_at: 3600,
 		version: "initial".into(),
 	};
-	items.push(tangram_index::Write::PutTag(Box::new(arg)));
-	let arg = tangram_index::write::Arg { writes: items };
+	writes.push(tangram_index::Write::PutTag(Box::new(arg)));
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 	let mut permission = tangram_index::permission::put::Arg {
 		created_at: 3600,
@@ -2560,12 +2560,12 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 	} else {
 		tag.clone()
 	};
-	let (root, child, leaf, mut items) = if processes {
+	let (root, child, leaf, mut writes) = if processes {
 		let root = tg::process::Id::new();
 		let child = tg::process::Id::new();
 		let leaf = tg::process::Id::new();
 		let command = object_id(1603);
-		let items = vec![
+		let writes = vec![
 			tangram_index::Write::PutProcess(Box::new(process_arg(
 				root.clone(),
 				vec![child.clone()],
@@ -2582,13 +2582,13 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 			tg::Either::Right(root),
 			tg::Either::Right(child),
 			tg::Either::Right(leaf),
-			items,
+			writes,
 		)
 	} else {
 		let root = object_id(1600);
 		let child = object_id(1601);
 		let leaf = object_id(1602);
-		let items = vec![
+		let writes = vec![
 			tangram_index::Write::PutObject(Box::new(object_arg(root.clone(), [child.clone()], 1))),
 			tangram_index::Write::PutObject(Box::new(object_arg(child.clone(), [leaf.clone()], 2))),
 			tangram_index::Write::PutObject(Box::new(object_arg(leaf.clone(), [], 3))),
@@ -2597,7 +2597,7 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 			tg::Either::Left(root),
 			tg::Either::Left(child),
 			tg::Either::Left(leaf),
-			items,
+			writes,
 		)
 	};
 	let tags = if delete_tag {
@@ -2619,9 +2619,9 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 			touched_at: 3600,
 			version: "initial".into(),
 		};
-		items.push(tangram_index::Write::PutTag(Box::new(arg)));
+		writes.push(tangram_index::Write::PutTag(Box::new(arg)));
 	}
-	let arg = tangram_index::write::Arg { writes: items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 	let node = if processes {
 		tg::authorization::Permission::Process(

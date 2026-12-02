@@ -32,10 +32,10 @@ fn tag_delete() -> tangram_index::Write {
 
 fn dispatch(
 	lanes: &mut Lanes,
-	items: Vec<tangram_index::Write>,
+	writes: Vec<tangram_index::Write>,
 ) -> tokio::sync::oneshot::Receiver<tg::Result<Response>> {
 	let (sender, receiver) = tokio::sync::oneshot::channel();
-	let request = Request::Write(tangram_index::write::Arg { writes: items });
+	let request = Request::Write(tangram_index::write::Arg { writes });
 	lanes.dispatch(request, sender);
 	receiver
 }
@@ -72,7 +72,7 @@ fn the_same_affinity_chooses_the_same_lane() {
 }
 
 #[tokio::test]
-async fn items_with_the_same_affinity_submitted_together_share_a_transaction() {
+async fn writes_with_the_same_affinity_submitted_together_share_a_transaction() {
 	let mut lanes = Lanes::new(4, 8, 8);
 	let id = tg::sandbox::Id::new();
 	let lane = lanes.lane(&tangram_index::Affinity::Sandbox(id.clone()));
@@ -96,7 +96,7 @@ async fn items_with_the_same_affinity_submitted_together_share_a_transaction() {
 }
 
 #[test]
-fn an_item_waits_for_the_transaction_of_its_affinity_in_flight() {
+fn a_write_waits_for_the_transaction_of_its_affinity_in_flight() {
 	let mut lanes = Lanes::new(4, 8, 8);
 	let id = tg::sandbox::Id::new();
 	let lane = lanes.lane(&tangram_index::Affinity::Sandbox(id.clone()));
@@ -116,7 +116,7 @@ fn an_item_waits_for_the_transaction_of_its_affinity_in_flight() {
 }
 
 #[test]
-fn items_without_an_affinity_use_several_lanes() {
+fn writes_without_an_affinity_use_several_lanes() {
 	let mut lanes = Lanes::new(4, 8, 8);
 	for _ in 0..4 {
 		let _receiver = dispatch(&mut lanes, vec![tag_delete()]);
@@ -126,7 +126,7 @@ fn items_without_an_affinity_use_several_lanes() {
 	used.sort_unstable();
 	assert_eq!(used, [0, 1, 2, 3]);
 
-	// A large write without an affinity is spread across the lanes in chunks of a batch.
+	// Many writes without an affinity are spread across the lanes in chunks of a batch.
 	let mut lanes = Lanes::new(4, 8, 8);
 	let _receiver = dispatch(&mut lanes, Vec::from_fn(32, |_| tag_delete()));
 	let batches = lanes.next();
@@ -139,7 +139,7 @@ fn items_without_an_affinity_use_several_lanes() {
 }
 
 #[test]
-fn a_lane_runs_its_high_priority_items_first() {
+fn a_lane_runs_its_high_priority_requests_first() {
 	let mut lanes = Lanes::new(1, 8, 8);
 	let id = tg::sandbox::Id::new();
 	let _low = dispatch(&mut lanes, vec![sandbox_put(&id)]);
@@ -180,7 +180,7 @@ async fn a_request_split_across_lanes_answers_once_with_the_first_error() {
 }
 
 #[tokio::test]
-async fn a_write_larger_than_a_batch_is_split_and_answers_once() {
+async fn writes_larger_than_a_batch_are_split_and_answer_once() {
 	let mut lanes = Lanes::new(1, 8_000, 1_000);
 	let receiver = dispatch(&mut lanes, Vec::from_fn(2_500, |_| tag_delete()));
 	let mut sizes = Vec::new();
@@ -210,7 +210,7 @@ async fn a_write_with_a_conditional_put_is_never_split() {
 	}
 	let receiver = dispatch(&mut lanes, vec![conditional, sandbox_put(&b), tag_delete()]);
 
-	// The write runs whole in one transaction on its first affinity's lane, although its items have other affinities and do not fit in a batch.
+	// The writes run whole in one transaction on the first affinity's lane, although they have other affinities and do not fit in a batch.
 	let batches = lanes.next();
 	assert_eq!(
 		batches.len(),

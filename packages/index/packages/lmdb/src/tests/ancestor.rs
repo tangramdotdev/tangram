@@ -17,11 +17,13 @@ async fn try_get_ancestors() {
 	let child = tg::group::Id::new();
 	let arg = tangram_index::write::Arg {
 		writes: vec![
-			tangram_index::Write::PutOrganization(Box::new(tangram_index::organization::put::Arg {
-				billing_ready: None,
-				id: organization.clone(),
-				specifier: tg::Specifier::from_str("organization").unwrap(),
-			})),
+			tangram_index::Write::PutOrganization(Box::new(
+				tangram_index::organization::put::Arg {
+					billing_ready: None,
+					id: organization.clone(),
+					specifier: tg::Specifier::from_str("organization").unwrap(),
+				},
+			)),
 			tangram_index::Write::PutGroup(Box::new(tangram_index::group::put::Arg {
 				groups: Vec::new(),
 				id: parent.clone(),

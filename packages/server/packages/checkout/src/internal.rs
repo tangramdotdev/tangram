@@ -480,15 +480,17 @@ impl Component {
 						dependencies.push(target.clone());
 					}
 					// Replace a tag checkout so that a changed target does not retain its old dependency.
-					batch.writes.push(tangram_index::Write::PutCheckout(Box::new(
-						tangram_index::checkout::put::Arg {
-							dependencies,
-							id: node.id.clone(),
-							put: uuid::Uuid::now_v7().into_bytes(),
-							replace: tag,
-							touched_at,
-						},
-					)));
+					batch
+						.writes
+						.push(tangram_index::Write::PutCheckout(Box::new(
+							tangram_index::checkout::put::Arg {
+								dependencies,
+								id: node.id.clone(),
+								put: uuid::Uuid::now_v7().into_bytes(),
+								replace: tag,
+								touched_at,
+							},
+						)));
 				}
 				session.server.index.write(batch).await??;
 				tangram_server_core::checkpoint!(session.server, "checkout.named.materialize")
@@ -898,7 +900,9 @@ impl Component {
 
 		// Index the checkout.
 		let arg = tangram_index::write::Arg {
-			writes: vec![tangram_index::Write::PutCheckout(Box::new(put_checkout_arg))],
+			writes: vec![tangram_index::Write::PutCheckout(Box::new(
+				put_checkout_arg,
+			))],
 		};
 		session
 			.server

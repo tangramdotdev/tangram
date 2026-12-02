@@ -44,7 +44,7 @@ async fn completed_usage_updates_preserve_the_oldest_version() {
 		assert!(
 			entries
 				.iter()
-				.any(|key| item(key) == &leaf.id && version(key) == version(&old))
+				.any(|key| node(key) == &leaf.id && version(key) == version(&old))
 		);
 		assert!(!associated(index, &account, &leaf.id).await);
 		drain(index).await;
@@ -221,13 +221,13 @@ async fn puts(index: &Index, late: bool) {
 	let cutoff = index.get_transaction_id().await.unwrap();
 	associate(index, &account, &second.id, i64::from(late)).await;
 	let entries = queue(index).await;
-	let newer = entries.iter().find(|key| item(key) == &second.id).unwrap();
+	let newer = entries.iter().find(|key| node(key) == &second.id).unwrap();
 	assert!(u64::from_be_bytes(version(newer).as_bytes()[..8].try_into().unwrap()) > cutoff);
 	step(index, newer).await;
 	let entries = queue(index).await;
 	let newer = entries
 		.iter()
-		.filter(|key| item(key) == &middle.id)
+		.filter(|key| node(key) == &middle.id)
 		.max_by_key(|key| version(key))
 		.unwrap();
 	step(index, newer).await;
@@ -363,14 +363,14 @@ async fn pages(index: &Index) {
 	assert!(version(newer) > version(&old));
 	step(index, newer).await;
 	let entries = queue(index).await;
-	let first_child = entries.iter().find(|key| item(key) != &middle.id).unwrap();
-	let first_child = item(first_child).clone();
+	let first_child = entries.iter().find(|key| node(key) != &middle.id).unwrap();
+	let first_child = node(first_child).clone();
 	step(index, &old).await;
 	let entries = queue(index).await;
 	assert!(
 		entries
 			.iter()
-			.any(|key| item(key) == &first_child && version(key) == version(&old)),
+			.any(|key| node(key) == &first_child && version(key) == version(&old)),
 		"the older traversal skipped the page already visited by the newer traversal"
 	);
 	let oldest = index
@@ -385,7 +385,7 @@ async fn pages(index: &Index) {
 		assert!(
 			entries
 				.iter()
-				.any(|key| item(key) == &child.id && version(key) == version(&old))
+				.any(|key| node(key) == &child.id && version(key) == version(&old))
 		);
 	}
 	drain(index).await;
@@ -489,7 +489,7 @@ async fn step(index: &Index, selected: &Key) {
 			else {
 				unreachable!()
 			};
-			let selected = item(entry) == item(selected)
+			let selected = node(entry) == node(selected)
 				&& version == self::version(selected)
 				&& matches!(selected, Key::UpdateVersion { kind: selected_kind, .. } if kind == selected_kind);
 			txn.clear(&Index::pack(
@@ -555,7 +555,7 @@ async fn queue(index: &Index) -> Vec<Key> {
 	.unwrap()
 }
 
-fn item(key: &Key) -> &tg::object::Id {
+fn node(key: &Key) -> &tg::object::Id {
 	let Key::UpdateVersion {
 		id: tg::Either::Left(id),
 		..

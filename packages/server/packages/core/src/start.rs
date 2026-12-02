@@ -534,8 +534,7 @@ impl Server {
 						usage_partition_total: options.usage_partition_total,
 						usage_update_partition_total: options.usage_update_partition_total,
 						verification,
-						write_batch_concurrency: options
-							.write_batch_concurrency,
+						write_batch_concurrency: options.write_batch_concurrency,
 						write_operation_batch_size: options.write_operation_batch_size,
 						write_transaction_concurrency: options.write_transaction_concurrency,
 					};

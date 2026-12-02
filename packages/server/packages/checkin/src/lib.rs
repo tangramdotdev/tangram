@@ -835,7 +835,7 @@ impl Component {
 			}
 		}
 
-		// Create the index items.
+		// Create the index writes.
 		let account = session
 			.server
 			.components

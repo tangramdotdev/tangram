@@ -8,7 +8,7 @@ async fn finished_syncs_are_recorded_until_they_expire() {
 	let missing = tg::sync::Id::new();
 
 	// Record two finished syncs, and extend the expiration of one of them.
-	let items = [(&expired, 10), (&current, 10), (&current, 2000)]
+	let writes = [(&expired, 10), (&current, 10), (&current, 2000)]
 		.into_iter()
 		.map(|(id, expires_at)| {
 			let arg = tangram_index::sync::put::Arg {
@@ -18,7 +18,7 @@ async fn finished_syncs_are_recorded_until_they_expire() {
 			tangram_index::Write::PutSync(Box::new(arg))
 		})
 		.collect();
-	let arg = tangram_index::write::Arg { writes: items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 	let ids = [expired.clone(), current.clone(), missing.clone()];
 	let syncs = index.try_get_syncs(&ids).await.unwrap();

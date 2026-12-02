@@ -1,6 +1,6 @@
 use tangram_client::prelude::*;
 
-/// A collection of independent index items, which may execute in any order across multiple transactions, except that a write with a conditional put applies whole in one transaction or not at all.
+/// A call's independent index writes, which may execute in any order across multiple transactions, except that writes that include a conditional put apply whole in one transaction or not at all.
 #[derive(Clone, Debug, Default, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub struct Arg {
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
@@ -109,28 +109,28 @@ pub enum Write {
 	PutUser(Box<crate::user::put::Arg>),
 }
 
-/// What an item changes in common with other items, so that items with the same affinity run in sequence in one transaction rather than conflict in concurrent ones.
+/// What a write changes in common with other writes, so that writes with the same affinity run in sequence in one transaction rather than conflict in concurrent ones.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Affinity {
 	Sandbox(tg::sandbox::Id),
 }
 
-/// The puts of a write that change a stopped sandbox, whose sandboxes' records an index backend reads before it checks the write's conditions.
+/// The puts among a call's writes that change a stopped sandbox, whose sandboxes' records an index backend reads before it checks the writes' conditions.
 pub fn conditional_sandbox_puts(
-	items: &[crate::Write],
+	writes: &[crate::Write],
 ) -> impl Iterator<Item = &crate::sandbox::put::Arg> {
-	items.iter().filter_map(|item| match item {
+	writes.iter().filter_map(|write| match write {
 		crate::Write::PutSandbox(put) if put.stopped_boot.is_some() => Some(put.as_ref()),
 		_ => None,
 	})
 }
 
-/// Reject the whole write if it changes a stopped sandbox that is no longer stopped at the boot that the change names, so that a write that changes a stopped sandbox applies whole or not at all. Every index backend calls this with a function that returns the record of a sandbox that `conditional_sandbox_puts` names.
+/// Reject all of the writes if one changes a stopped sandbox that is no longer stopped at the boot that the change names, so that writes that change a stopped sandbox apply whole or not at all. Every index backend calls this with a function that returns the record of a sandbox that `conditional_sandbox_puts` names.
 pub fn check_conditions(
-	items: &[crate::Write],
+	writes: &[crate::Write],
 	mut get: impl FnMut(&tg::sandbox::Id) -> tg::Result<Option<crate::sandbox::Sandbox>>,
 ) -> tg::Result<tg::Result<()>> {
-	for put in conditional_sandbox_puts(items) {
+	for put in conditional_sandbox_puts(writes) {
 		let existing = get(&put.id)?;
 		if let Err(error) = put.validate_stopped_boot(existing.as_ref()) {
 			return Ok(Err(error));
@@ -157,7 +157,7 @@ impl Arg {
 }
 
 impl Write {
-	/// Get the affinity of this item, which is the sandbox that a sandbox put changes, the sandbox of the process that a process put changes if the put knows it, or the sandbox of the process whose entry in a scheduler's queue the item changes.
+	/// Get the affinity of this write, which is the sandbox that a sandbox put changes, the sandbox of the process that a process put changes if the put knows it, or the sandbox of the process whose entry in a scheduler's queue the write changes.
 	#[must_use]
 	pub fn affinity(&self) -> Option<Affinity> {
 		match self {
@@ -187,7 +187,7 @@ impl Write {
 }
 
 impl Write {
-	/// Get the process that this item puts, either directly or carried by a sandbox.
+	/// Get the process that this write puts, either directly or carried by a sandbox.
 	#[must_use]
 	pub fn process(&self) -> Option<&crate::process::put::Arg> {
 		match self {
@@ -218,7 +218,7 @@ mod tests {
 
 	#[test]
 	fn serialization_roundtrip() {
-		// Create the batch items.
+		// Create the writes.
 		let group = tg::group::Id::new();
 		let organization = tg::organization::Id::new();
 		let sandbox = tg::sandbox::Id::new();
@@ -272,7 +272,9 @@ mod tests {
 					source: crate::permission::Source::Grant,
 					subject: tg::authorization::Subject::Root,
 				})),
-				crate::Write::DeleteGroup(Box::new(crate::group::delete::Arg { id: group.clone() })),
+				crate::Write::DeleteGroup(Box::new(crate::group::delete::Arg {
+					id: group.clone(),
+				})),
 				crate::Write::DeleteOrganization(Box::new(crate::organization::delete::Arg {
 					id: organization.clone(),
 				})),
@@ -319,11 +321,11 @@ mod tests {
 			],
 		};
 
-		// Serialize and deserialize the batch.
+		// Serialize and deserialize the arg.
 		let bytes = arg.serialize().unwrap();
 		let arg = Arg::deserialize(&bytes).unwrap();
 
-		// Verify the deserialized items.
+		// Verify the deserialized writes.
 		assert_eq!(arg.writes.len(), 10);
 		let crate::Write::PutPermission(permission_arg) = &arg.writes[6] else {
 			panic!();

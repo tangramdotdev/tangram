@@ -131,7 +131,7 @@ pub(super) enum Kind {
 }
 
 impl Request {
-	/// Get whether the request may be split across transactions. A write with a conditional put may not, because it applies whole or not at all, and neither may a request that is one operation.
+	/// Get whether the request may be split across transactions. A write request with a conditional put may not, because it applies whole or not at all, and neither may a request that is one operation.
 	#[must_use]
 	pub(super) fn splittable(&self) -> bool {
 		match self {
@@ -158,9 +158,9 @@ impl Request {
 		match self {
 			Self::Write(arg) => {
 				// Apply deletes and tag puts ahead of other writes, because readers wait for them.
-				let urgent = arg.writes.iter().all(|item| {
+				let urgent = arg.writes.iter().all(|write| {
 					matches!(
-						item,
+						write,
 						tangram_index::Write::DeleteGroup(_)
 							| tangram_index::Write::DeleteGroupMember(_)
 							| tangram_index::Write::DeleteOrganization(_)

@@ -79,7 +79,7 @@ pub struct Options {
 	pub usage_partition_total: u64,
 	pub max_write_operation_batch_size: usize,
 	pub verification: VerificationConfig,
-	/// The maximum number of concurrent transactions that write index items.
+	/// The maximum number of concurrent transactions that apply writes.
 	pub write_batch_concurrency: usize,
 	pub write_operation_batch_size: usize,
 	pub write_transaction_concurrency: usize,
@@ -279,7 +279,7 @@ impl Index {
 		}
 		if options.write_batch_concurrency == 0 {
 			return Err(tg::error!(
-				"the FDB index write item transaction concurrency must be greater than zero"
+				"the FDB index write batch concurrency must be greater than zero"
 			));
 		}
 		if options.write_transaction_concurrency == 0 {

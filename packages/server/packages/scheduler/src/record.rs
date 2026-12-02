@@ -128,11 +128,11 @@ impl Scheduler {
 		};
 
 		// Write both in one transaction, which the index rejects unless the sandbox is still stopped at the boot before the start.
-		let items = vec![
+		let writes = vec![
 			tangram_index::Write::PutSandbox(Box::new(put_arg.clone())),
 			tangram_index::Write::PutSchedulerSandbox(Box::new(queue_arg)),
 		];
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 		let result = self.server.index.write(arg).await;
 
 		// Read the sandbox after a write that failed, because the write may have applied, and the scheduler must hold a boot whose reservation applied.
@@ -179,10 +179,10 @@ impl Scheduler {
 			boot: request.boot,
 			sandbox: id.clone(),
 		};
-		let items = vec![tangram_index::Write::DeleteSchedulerSandbox(Box::new(
+		let writes = vec![tangram_index::Write::DeleteSchedulerSandbox(Box::new(
 			delete,
 		))];
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 		self.server
 			.components
 			.indexer
@@ -230,7 +230,7 @@ impl Scheduler {
 			tokens: tg::authorization::Tokens::default(),
 		};
 
-		// Get the account and create the item of a queued process, which is carried in the sandbox's item so that the two are written together, and do both again after a failure, so that the write that carries the process's permissions is not skipped.
+		// Get the account and create the write of a queued process, which is carried in the sandbox's write so that the two are written together, and do both again after a failure, so that the write that carries the process's permissions is not skipped.
 		let (account, process) = loop {
 			let result = async {
 				let account = self
@@ -294,7 +294,7 @@ impl Scheduler {
 			stopped_usage: None,
 			touched_at: now,
 		};
-		let mut items = vec![tangram_index::Write::PutSandbox(Box::new(arg))];
+		let mut writes = vec![tangram_index::Write::PutSandbox(Box::new(arg))];
 
 		// Record the accepted request in the scheduler's queue with a starting sandbox, keep it while the scheduler destroys the sandbox, and remove it once the boot ends unplaced, in the same write as the sandbox's status.
 		let boot = request.boot;
@@ -305,15 +305,15 @@ impl Scheduler {
 				sandbox: id.clone(),
 				scheduler: self.id.clone(),
 			};
-			items.push(tangram_index::Write::PutSchedulerSandbox(Box::new(arg)));
+			writes.push(tangram_index::Write::PutSchedulerSandbox(Box::new(arg)));
 		} else if !status.is_starting() && status != tg::sandbox::Status::Destroying {
 			let arg = tangram_index::scheduler::sandbox::delete::Arg {
 				boot,
 				sandbox: id.clone(),
 			};
-			items.push(tangram_index::Write::DeleteSchedulerSandbox(Box::new(arg)));
+			writes.push(tangram_index::Write::DeleteSchedulerSandbox(Box::new(arg)));
 		}
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 		self.write_until_accepted(arg).await;
 
 		// Finish the boot's queued process, which this scheduler holds and which never started, from this scheduler's memory.

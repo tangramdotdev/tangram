@@ -68,16 +68,16 @@ async fn put_updates_put_while_honoring_time_to_touch() {
 	);
 	let mut arg = object_arg(id.clone(), None);
 	arg.time_to_touch = std::time::Duration::from_secs(100);
-	let batch = tangram_index::write::Arg {
+	let write_arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutObject(Box::new(arg.clone()))],
 	};
-	index.write(batch).await.unwrap().unwrap();
+	index.write(write_arg).await.unwrap().unwrap();
 	arg.put = [2; 16];
 	arg.touched_at = 20;
-	let batch = tangram_index::write::Arg {
+	let write_arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutObject(Box::new(arg))],
 	};
-	index.write(batch).await.unwrap().unwrap();
+	index.write(write_arg).await.unwrap().unwrap();
 
 	let object = index
 		.try_get_objects(&[id])

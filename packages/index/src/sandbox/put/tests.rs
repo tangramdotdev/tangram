@@ -443,15 +443,15 @@ fn check_conditions_rejects_a_write_whose_condition_fails() {
 	let mut start = arg(data(1, tg::sandbox::Status::Starting, None));
 	start.stopped_boot = Some(0);
 	let other = arg(data(0, tg::sandbox::Status::Started, None));
-	let items = [
+	let writes = [
 		crate::Write::PutSandbox(Box::new(other)),
 		crate::Write::PutSandbox(Box::new(start)),
 	];
-	let result = crate::write::check_conditions(&items, |_| Ok(Some(stopped.clone()))).unwrap();
+	let result = crate::write::check_conditions(&writes, |_| Ok(Some(stopped.clone()))).unwrap();
 	assert!(result.is_ok());
-	let result = crate::write::check_conditions(&items, |_| Ok(Some(started.clone()))).unwrap();
+	let result = crate::write::check_conditions(&writes, |_| Ok(Some(started.clone()))).unwrap();
 	assert!(result.is_err());
-	let result = crate::write::check_conditions(&items, |_| Ok(None)).unwrap();
+	let result = crate::write::check_conditions(&writes, |_| Ok(None)).unwrap();
 	assert!(result.is_err());
 }
 

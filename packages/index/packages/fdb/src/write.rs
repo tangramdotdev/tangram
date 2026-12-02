@@ -22,16 +22,16 @@ impl Index {
 	pub(crate) async fn write_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
-		items: &[tangram_index::Write],
+		writes: &[tangram_index::Write],
 		partition_totals: crate::PartitionTotals,
 		process_data_fragment_size: usize,
 		maybe_committed: bool,
 	) -> tg::Result<ControlFlow<tg::Result<()>, fdb::FdbError>> {
 		let partition_total = partition_totals.cleaning;
 
-		// Read the records of the sandboxes that the write's conditional puts change.
+		// Read the records of the sandboxes that the conditional puts change.
 		let mut sandboxes = BTreeMap::new();
-		for put in tangram_index::write::conditional_sandbox_puts(items) {
+		for put in tangram_index::write::conditional_sandbox_puts(writes) {
 			let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(put.id.clone()));
 			let key = Self::pack(subspace, &key);
 			let result = txn.get(&key, false).await;
@@ -41,14 +41,14 @@ impl Index {
 			sandboxes.insert(put.id.clone(), existing);
 		}
 
-		// Reject the whole write if it changes a stopped sandbox that is no longer stopped at the boot that the change names. Accept it as applied if an earlier attempt of this transaction may have committed and the index has what the write produces.
-		let result = tangram_index::write::check_conditions(items, |id| {
+		// Reject all of the writes if one changes a stopped sandbox that is no longer stopped at the boot that the change names. Accept them as applied if an earlier attempt of this transaction may have committed and the index has what the writes produce.
+		let result = tangram_index::write::check_conditions(writes, |id| {
 			Ok(sandboxes.get(id).cloned().flatten())
 		})?;
 		if let Err(error) = result {
 			if maybe_committed {
 				let applied = crate::propagate!(
-					Self::is_write_applied_with_transaction(txn, subspace, items).await
+					Self::is_write_applied_with_transaction(txn, subspace, writes).await
 				);
 				if applied {
 					return Ok(ControlFlow::Break(Ok(())));
@@ -58,9 +58,9 @@ impl Index {
 		}
 
 		let mut rejection = None;
-		for item in items {
+		for write in writes {
 			// Skip a grant from a finished process to a process that it does not list as a child.
-			if let Some((source, destination)) = item.process_grant() {
+			if let Some((source, destination)) = write.process_grant() {
 				let accepts = crate::propagate!(
 					Self::try_get_process_accepts_child_with_transaction(
 						txn,
@@ -75,7 +75,7 @@ impl Index {
 				}
 			}
 
-			match item {
+			match write {
 				tangram_index::Write::DeleteDelegations(arg) => {
 					crate::propagate!(
 						Self::delete_delegations_for_subject_with_transaction(
@@ -390,20 +390,20 @@ impl Index {
 			}
 		}
 
-		// Return the first rejection, since a rejected item does not affect the other items.
+		// Return the first rejection, since a rejected write does not affect the other writes.
 		let result = rejection.map_or(Ok(()), Err);
 
 		Ok(ControlFlow::Break(result))
 	}
 
-	/// Whether the index has everything that a write of a stopped sandbox produces, which is the record of each stopped sandbox that the write puts and the request of each boot that it puts in a scheduler's queue.
+	/// Whether the index has everything that writes of a stopped sandbox produce, which is the record of each stopped sandbox that the writes put and the request of each boot that they put in a scheduler's queue.
 	async fn is_write_applied_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
-		items: &[tangram_index::Write],
+		writes: &[tangram_index::Write],
 	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
-		for item in items {
-			match item {
+		for write in writes {
+			match write {
 				tangram_index::Write::PutSandbox(put) if put.stopped_boot.is_some() => {
 					let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(put.id.clone()));
 					let key = Self::pack(subspace, &key);

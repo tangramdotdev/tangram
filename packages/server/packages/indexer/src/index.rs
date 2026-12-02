@@ -25,15 +25,15 @@ impl Component {
 
 			return Ok(());
 		}
-		let command_object_permission = arg.writes.iter().any(|item| {
+		let command_object_permission = arg.writes.iter().any(|write| {
 			matches!(
-				item,
+				write,
 				index::Write::PutObject(arg)
 					if arg.id.kind() == tg::object::Kind::Command
 			)
-		}) && arg.writes.iter().any(|item| {
+		}) && arg.writes.iter().any(|write| {
 			matches!(
-				item,
+				write,
 				index::Write::PutPermission(arg)
 					if arg.resource.kind() == tg::id::Kind::Command
 						&& arg.subject.is_process()
@@ -44,8 +44,8 @@ impl Component {
 			.iter()
 			.filter_map(index::Write::process)
 			.any(|arg| arg.output.is_some());
-		let destroyed_sandbox = arg.writes.iter().any(|item| {
-			matches!(item, index::Write::PutSandbox(arg)
+		let destroyed_sandbox = arg.writes.iter().any(|write| {
+			matches!(write, index::Write::PutSandbox(arg)
 				if arg.data.as_ref().is_some_and(|data| data.data.status.is_destroyed()))
 		});
 		let child_process = arg
@@ -84,7 +84,7 @@ impl Component {
 
 					let result = result.and_then(std::convert::identity);
 					if let Err(error) = &result {
-						tracing::error!(error = %error.trace(), "failed to index a batch");
+						tracing::error!(error = %error.trace(), "failed to index the writes");
 					}
 					tangram_server_core::checkpoint!(
 						server,
@@ -111,8 +111,8 @@ impl Component {
 		let sandboxes = arg
 			.writes
 			.iter()
-			.filter_map(|item| {
-				let index::Write::PutSandbox(arg) = item else {
+			.filter_map(|write| {
+				let index::Write::PutSandbox(arg) = write else {
 					return None;
 				};
 				arg.data.is_some().then(|| arg.id.clone())

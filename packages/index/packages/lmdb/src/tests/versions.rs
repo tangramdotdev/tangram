@@ -313,11 +313,11 @@ fn object(
 }
 
 async fn put(index: &Index, objects: Vec<tangram_index::object::put::Arg>) {
-	let items = objects
+	let writes = objects
 		.into_iter()
 		.map(|arg| tangram_index::Write::PutObject(Box::new(arg)))
 		.collect();
-	let arg = tangram_index::write::Arg { writes: items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 }
 

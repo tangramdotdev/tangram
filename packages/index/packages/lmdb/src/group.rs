@@ -30,12 +30,12 @@ impl Index {
 		if args.is_empty() {
 			return Ok(());
 		}
-		let items = args
+		let writes = args
 			.iter()
 			.cloned()
 			.map(|arg| tangram_index::Write::PutGroup(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 		self.write(arg).await??;
 
 		Ok(())
@@ -45,14 +45,14 @@ impl Index {
 		if ids.is_empty() {
 			return Ok(());
 		}
-		let items = ids
+		let writes = ids
 			.iter()
 			.map(|id| {
 				let arg = tangram_index::group::delete::Arg { id: id.clone() };
 				tangram_index::Write::DeleteGroup(Box::new(arg))
 			})
 			.collect();
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 		self.write(arg).await??;
 
 		Ok(())
@@ -65,12 +65,12 @@ impl Index {
 		if args.is_empty() {
 			return Ok(());
 		}
-		let items = args
+		let writes = args
 			.iter()
 			.cloned()
 			.map(|arg| tangram_index::Write::PutGroupMember(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 		self.write(arg).await??;
 
 		Ok(())
@@ -83,12 +83,12 @@ impl Index {
 		if args.is_empty() {
 			return Ok(());
 		}
-		let items = args
+		let writes = args
 			.iter()
 			.cloned()
 			.map(|arg| tangram_index::Write::DeleteGroupMember(Box::new(arg)))
 			.collect();
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 		self.write(arg).await??;
 
 		Ok(())

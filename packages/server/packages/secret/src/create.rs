@@ -172,7 +172,7 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		};
 
-		// Enqueue the index items.
+		// Enqueue the writes.
 		match session
 			.server
 			.components
@@ -211,8 +211,8 @@ impl Component {
 			return Err(tg::error!(specifier = %arg.specifier, "the specifier is already in use"));
 		}
 
-		// Resolve or create the parent, collecting the index items of the ancestors that are created.
-		let mut items = tangram_index::write::Arg::default();
+		// Resolve or create the parent, collecting the writes of the ancestors that are created.
+		let mut writes = tangram_index::write::Arg::default();
 		let parent = if arg.ancestors.create {
 			match session
 				.server
@@ -222,7 +222,7 @@ impl Component {
 					session,
 					transaction,
 					&arg.specifier,
-					&mut items,
+					&mut writes,
 				)
 				.await?
 			{
@@ -241,13 +241,13 @@ impl Component {
 				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 			}
 		};
-		let groups = items
+		let groups = writes
 			.writes
 			.into_iter()
-			.filter_map(|item| match item {
+			.filter_map(|write| match write {
 				tangram_index::Write::PutGroup(arg) => Some(*arg),
-				item => {
-					batch.writes.push(item);
+				write => {
+					batch.writes.push(write);
 					None
 				},
 			})
@@ -315,15 +315,15 @@ impl Component {
 			}
 		}
 
-		// Put the secret, its created ancestors, and its permissions in the index in one item, so that the index puts the permissions after the nodes.
+		// Put the secret, its created ancestors, and its permissions in the index in one write, so that the index puts the permissions after the nodes.
 		let mut permissions = Vec::new();
-		for item in grants.writes {
-			match item {
+		for write in grants.writes {
+			match write {
 				tangram_index::Write::PutPermission(arg) => permissions.push(*arg),
-				item => batch.writes.push(item),
+				write => batch.writes.push(write),
 			}
 		}
-		let item = tangram_index::secret::put::Arg {
+		let put_secret_arg = tangram_index::secret::put::Arg {
 			groups,
 			id: id.clone(),
 			parent: parent.clone(),
@@ -332,7 +332,7 @@ impl Component {
 		};
 		batch
 			.writes
-			.push(tangram_index::Write::PutSecret(Box::new(item)));
+			.push(tangram_index::Write::PutSecret(Box::new(put_secret_arg)));
 
 		// Create the data.
 		let data = tg::secret::Data {

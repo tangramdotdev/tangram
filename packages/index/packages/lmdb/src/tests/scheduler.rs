@@ -127,7 +127,11 @@ async fn a_clean_removes_the_record_of_a_process_delete_by_its_age() {
 	assert_eq!(processes(&index, &scheduler).await, vec![process]);
 }
 
-fn put(sandbox: &tg::sandbox::Id, boot: u64, scheduler: &tg::scheduler::Id) -> tangram_index::Write {
+fn put(
+	sandbox: &tg::sandbox::Id,
+	boot: u64,
+	scheduler: &tg::scheduler::Id,
+) -> tangram_index::Write {
 	let arg = tangram_index::scheduler::sandbox::put::Arg {
 		boot,
 		request: b"request".to_vec(),
@@ -145,8 +149,10 @@ fn delete(sandbox: &tg::sandbox::Id, boot: u64) -> tangram_index::Write {
 	tangram_index::Write::DeleteSchedulerSandbox(Box::new(arg))
 }
 
-async fn write(index: &crate::Index, item: tangram_index::Write) {
-	let arg = tangram_index::write::Arg { writes: vec![item] };
+async fn write(index: &crate::Index, write: tangram_index::Write) {
+	let arg = tangram_index::write::Arg {
+		writes: vec![write],
+	};
 	index.write(arg).await.unwrap().unwrap();
 }
 

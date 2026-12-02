@@ -228,7 +228,7 @@ impl Component {
 
 		// Create the index deletions in descendant-first order.
 		for (id, _) in ids_and_specifiers {
-			let item = match id {
+			let write = match id {
 				id if id.kind() == tg::id::Kind::Group => {
 					tangram_index::Write::DeleteGroup(Box::new(tangram_index::group::delete::Arg {
 						id: id.clone().try_into()?,
@@ -258,7 +258,7 @@ impl Component {
 				},
 				_ => return Err(tg::error!("invalid named node kind")),
 			};
-			batch.writes.push(item);
+			batch.writes.push(write);
 		}
 
 		// Delete the nodes and their specifier entries.

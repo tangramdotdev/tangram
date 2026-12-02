@@ -24,11 +24,11 @@ enum Item {
 impl Component {
 	#[tracing::instrument(name = "indexer.enqueue_items", level = "debug", skip_all, fields(archive = arg.archive.items.len(), index = arg.index.writes.len()), err(level = "debug"))]
 	pub(crate) async fn enqueue(&self, server: &Server, arg: EnqueueArg) -> tg::Result<()> {
-		// Group the items by the indexer that they target, which is chosen by the item's affinity, or at random for an item without one.
+		// Group the archive items and the index writes by the indexer that they target, which is chosen by a write's affinity, or at random for an archive item or a write without one.
 		let start = tangram_server_core::service::start();
 		let groups = group(arg, start);
 
-		// Pack each group's items into requests.
+		// Pack each group's archive items and writes into requests.
 		let mut requests = Vec::new();
 		for (start, arg) in groups {
 			for request in pack(arg, server.config.indexer.enqueue.request_size)? {
@@ -76,7 +76,12 @@ impl Component {
 		)
 		.await?;
 		output
-			.map_err(|source| tg::error!(!source, "the indexer failed to enqueue the items"))?
+			.map_err(|source| {
+				tg::error!(
+					!source,
+					"the indexer failed to enqueue the archive items and the index writes"
+				)
+			})?
 			.try_unwrap_enqueue()
 			.map_err(|_| tg::error!("expected an enqueue response"))?;
 
@@ -90,23 +95,23 @@ impl Request {
 	}
 }
 
-/// Group a call's items by their target, which is the stable hash of an index item's affinity, the same hash that chooses the item's lane in the writer, or the call's start for an archive item or an index item without an affinity. The groups are in the order of their targets.
+/// Group a call's archive items and index writes by their target, which is the stable hash of a write's affinity, the same hash that chooses the write's lane in the writer, or the call's start for an archive item or a write without an affinity. The groups are in the order of their targets.
 fn group(arg: EnqueueArg, start: u64) -> BTreeMap<u64, EnqueueArg> {
 	let mut groups = BTreeMap::<u64, EnqueueArg>::new();
 	if !arg.archive.is_empty() {
 		groups.entry(start).or_default().archive = arg.archive;
 	}
-	for item in arg.index.writes {
-		let target = item
+	for write in arg.index.writes {
+		let target = write
 			.affinity()
 			.map_or(start, |affinity| affinity.stable_hash());
-		groups.entry(target).or_default().index.writes.push(item);
+		groups.entry(target).or_default().index.writes.push(write);
 	}
 	groups
 }
 
 fn pack(arg: EnqueueArg, request_size: usize) -> tg::Result<Vec<EnqueueRequestArg>> {
-	// Add whole items to each request up to the request size, so that an item larger than the request size is in a request by itself.
+	// Add whole archive items and writes to each request up to the request size, so that an archive item or a write larger than the request size is in a request by itself.
 	let mut requests = Vec::new();
 	let mut request = Request::default();
 	let mut buffer = Vec::new();
@@ -120,9 +125,14 @@ fn pack(arg: EnqueueArg, request_size: usize) -> tg::Result<Vec<EnqueueRequestAr
 		buffer.clear();
 		match &item {
 			Item::Archive(item) => tangram_serialize::to_writer(&mut buffer, item),
-			Item::Index(item) => tangram_serialize::to_writer(&mut buffer, item),
+			Item::Index(write) => tangram_serialize::to_writer(&mut buffer, write),
 		}
-		.map_err(|error| tg::error!(!error, "failed to serialize an item"))?;
+		.map_err(|error| {
+			tg::error!(
+				!error,
+				"failed to serialize an archive item or an index write"
+			)
+		})?;
 		let size = buffer.len();
 		if !request.is_empty() && request.size + size > request_size {
 			requests.push(std::mem::take(&mut request));
@@ -130,14 +140,14 @@ fn pack(arg: EnqueueArg, request_size: usize) -> tg::Result<Vec<EnqueueRequestAr
 		request.size += size;
 		match item {
 			Item::Archive(item) => request.archive.items.push(item),
-			Item::Index(item) => request.index.writes.push(item),
+			Item::Index(write) => request.index.writes.push(write),
 		}
 	}
 	if !request.is_empty() {
 		requests.push(request);
 	}
 
-	// Serialize each request's archive items and index items.
+	// Serialize each request's archive items and index writes.
 	let requests = requests
 		.into_iter()
 		.map(|request| {
@@ -167,14 +177,14 @@ mod tests {
 		tangram_server_core::indexer::EnqueueArg,
 	};
 
-	fn index_item() -> tangram_index::Write {
+	fn index_write() -> tangram_index::Write {
 		tangram_index::Write::DeleteCheckout(Box::new(tangram_index::checkout::delete::Arg {
 			id: tg::tag::Id::new().into(),
 		}))
 	}
 
-	fn size(item: &tangram_index::Write) -> usize {
-		tangram_serialize::to_vec(item).unwrap().len()
+	fn size(write: &tangram_index::Write) -> usize {
+		tangram_serialize::to_vec(write).unwrap().len()
 	}
 
 	fn counts(arg: EnqueueArg, request_size: usize) -> Vec<(usize, usize)> {
@@ -200,11 +210,11 @@ mod tests {
 	}
 
 	#[test]
-	fn packs_whole_items_into_requests_up_to_the_request_size() {
-		let items = Vec::from_fn(5, |_| index_item());
-		assert!(items.iter().all(|item| size(item) == size(&items[0])));
-		let request_size = 2 * size(&items[0]);
-		let index = tangram_index::write::Arg { writes: items };
+	fn packs_whole_writes_into_requests_up_to_the_request_size() {
+		let writes = Vec::from_fn(5, |_| index_write());
+		assert!(writes.iter().all(|write| size(write) == size(&writes[0])));
+		let request_size = 2 * size(&writes[0]);
+		let index = tangram_index::write::Arg { writes };
 		let arg = EnqueueArg {
 			archive: tangram_server_core::archive::batch::Arg::default(),
 			index,
@@ -213,24 +223,24 @@ mod tests {
 	}
 
 	#[test]
-	fn packs_archive_and_index_items_into_one_request() {
+	fn packs_archive_items_and_index_writes_into_one_request() {
 		let item = tangram_server_core::archive::batch::Item {
 			object: tg::blob::Id::new(b"blob").into(),
 			put: [0; 16],
 		};
 		let archive = tangram_server_core::archive::batch::Arg { items: vec![item] };
 		let index = tangram_index::write::Arg {
-			writes: vec![index_item()],
+			writes: vec![index_write()],
 		};
 		let arg = EnqueueArg { archive, index };
 		assert_eq!(counts(arg, usize::MAX), [(1, 1)]);
 	}
 
 	#[test]
-	fn puts_an_oversized_item_in_a_request_by_itself() {
-		let items = Vec::from_fn(3, |_| index_item());
-		let request_size = size(&items[0]) - 1;
-		let index = tangram_index::write::Arg { writes: items };
+	fn puts_an_oversized_write_in_a_request_by_itself() {
+		let writes = Vec::from_fn(3, |_| index_write());
+		let request_size = size(&writes[0]) - 1;
+		let index = tangram_index::write::Arg { writes };
 		let arg = EnqueueArg {
 			archive: tangram_server_core::archive::batch::Arg::default(),
 			index,
@@ -239,7 +249,7 @@ mod tests {
 	}
 
 	#[test]
-	fn sends_no_requests_without_items() {
+	fn sends_no_requests_without_archive_items_or_writes() {
 		let arg = EnqueueArg {
 			archive: tangram_server_core::archive::batch::Arg::default(),
 			index: tangram_index::write::Arg::default(),
@@ -269,8 +279,8 @@ mod tests {
 	}
 
 	#[test]
-	fn groups_the_items_of_a_sandbox_by_its_affinity() {
-		// Create items of two sandboxes, an index item without an affinity, and an archive item.
+	fn groups_the_writes_of_a_sandbox_by_its_affinity() {
+		// Create the writes of two sandboxes, a write without an affinity, and an archive item.
 		let a = tg::sandbox::Id::new();
 		let b = tg::sandbox::Id::new();
 		let archive = tangram_server_core::archive::batch::Item {
@@ -283,14 +293,14 @@ mod tests {
 		let index = tangram_index::write::Arg {
 			writes: vec![
 				sandbox_put(&a),
-				index_item(),
+				index_write(),
 				sandbox_put(&b),
 				sandbox_put(&a),
 			],
 		};
 		let arg = EnqueueArg { archive, index };
 
-		// The items of each sandbox target the hash of its affinity, and the others target the start.
+		// The writes of each sandbox target the hash of its affinity, and the others target the start.
 		let start = 7;
 		let groups = group(arg, start);
 		let hash_a = tangram_index::Affinity::Sandbox(a.clone()).stable_hash();
@@ -304,9 +314,9 @@ mod tests {
 	}
 
 	#[test]
-	fn groups_the_items_of_a_call_without_affinities_at_the_start() {
+	fn groups_the_writes_of_a_call_without_affinities_at_the_start() {
 		let index = tangram_index::write::Arg {
-			writes: vec![index_item(), index_item()],
+			writes: vec![index_write(), index_write()],
 		};
 		let arg = EnqueueArg {
 			archive: tangram_server_core::archive::batch::Arg::default(),

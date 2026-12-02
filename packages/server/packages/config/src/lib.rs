@@ -658,7 +658,7 @@ pub struct IndexerBillingCleanup {
 
 #[derive(Clone, Debug)]
 pub struct IndexerEnqueue {
-	/// The maximum number of encoded item bytes in each indexer request.
+	/// The maximum number of encoded bytes of archive items and index writes in each indexer request.
 	pub request_size: usize,
 
 	pub retry: Retry,

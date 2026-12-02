@@ -64,7 +64,7 @@ pub struct CleanBatchArg {
 	pub time_to_touch: Duration,
 }
 
-/// The archive and index batches to enqueue with an indexer.
+/// The archive items and the index writes to enqueue with an indexer.
 #[derive(Clone, Debug, Default)]
 pub struct EnqueueArg {
 	pub archive: crate::archive::batch::Arg,

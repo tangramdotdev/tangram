@@ -109,7 +109,11 @@ fn options() -> Option<crate::Options> {
 	Some(options)
 }
 
-fn put(sandbox: &tg::sandbox::Id, boot: u64, scheduler: &tg::scheduler::Id) -> tangram_index::Write {
+fn put(
+	sandbox: &tg::sandbox::Id,
+	boot: u64,
+	scheduler: &tg::scheduler::Id,
+) -> tangram_index::Write {
 	let arg = tangram_index::scheduler::sandbox::put::Arg {
 		boot,
 		request: b"request".to_vec(),
@@ -127,8 +131,10 @@ fn delete(sandbox: &tg::sandbox::Id, boot: u64) -> tangram_index::Write {
 	tangram_index::Write::DeleteSchedulerSandbox(Box::new(arg))
 }
 
-async fn write(index: &Index, item: tangram_index::Write) {
-	let arg = tangram_index::write::Arg { writes: vec![item] };
+async fn write(index: &Index, write: tangram_index::Write) {
+	let arg = tangram_index::write::Arg {
+		writes: vec![write],
+	};
 	index.write(arg).await.unwrap().unwrap();
 }
 

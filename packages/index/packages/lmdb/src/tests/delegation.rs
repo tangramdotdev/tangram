@@ -244,13 +244,13 @@ async fn process_parent_traverses_delegations_before_propagation() {
 			let user = tg::user::Id::new();
 			let recipient = tg::authorization::Subject::Process(process.clone());
 			let source = tg::authorization::Subject::Sync(tg::sync::Id::new());
-			let mut items = vec![
+			let mut writes = vec![
 				put_object(&root, BTreeSet::new()),
 				process_object(&process, &root),
 				delegation(&root, &recipient, &source),
 			];
 			if has_source {
-				items.push(permission(&root, &source, true));
+				writes.push(permission(&root, &source, true));
 			}
 			if has_parent {
 				let arg = tangram_index::permission::put::Arg {
@@ -267,9 +267,9 @@ async fn process_parent_traverses_delegations_before_propagation() {
 					time_to_touch: None,
 					version: None,
 				};
-				items.push(tangram_index::Write::PutPermission(Box::new(arg)));
+				writes.push(tangram_index::Write::PutPermission(Box::new(arg)));
 			}
-			let arg = tangram_index::write::Arg { writes: items };
+			let arg = tangram_index::write::Arg { writes };
 			index.write(arg).await.unwrap().unwrap();
 			let permission = tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
@@ -305,7 +305,7 @@ async fn node_requests_resolve_delegated_subtree_derivation() {
 		let recipient = tg::authorization::Subject::Process(process.clone());
 		let middle = tg::authorization::Subject::Process(tg::process::Id::new());
 		let source = tg::authorization::Subject::Sync(tg::sync::Id::new());
-		let mut items = vec![
+		let mut writes = vec![
 			put_object(&ancestor, BTreeSet::from([root.clone()])),
 			put_object(&root, BTreeSet::new()),
 			permission(&ancestor, &source, false),
@@ -313,9 +313,9 @@ async fn node_requests_resolve_delegated_subtree_derivation() {
 			delegation(&root, &recipient, &middle),
 		];
 		if has_child_permission {
-			items.push(permission(&root, &source, true));
+			writes.push(permission(&root, &source, true));
 		}
-		let arg = tangram_index::write::Arg { writes: items };
+		let arg = tangram_index::write::Arg { writes };
 		index.write(arg).await.unwrap().unwrap();
 		for subtree in [false, true] {
 			assert_eq!(
@@ -517,21 +517,21 @@ async fn shared_ancestor_paths_are_bounded_by_states() {
 	let process = tg::process::Id::new();
 	let recipient = tg::authorization::Subject::Process(process.clone());
 	let source = tg::authorization::Subject::User(tg::user::Id::new());
-	let mut items = vec![put_object(&file, BTreeSet::new())];
+	let mut writes = vec![put_object(&file, BTreeSet::new())];
 	let mut children = BTreeSet::from([file.clone(), missing]);
 	for level in 0..10 {
 		let first = object(40 + level * 2);
 		let second = object(41 + level * 2);
-		items.push(put_object(&first, children.clone()));
-		items.push(put_object(&second, children));
+		writes.push(put_object(&first, children.clone()));
+		writes.push(put_object(&second, children));
 		children = BTreeSet::from([first, second]);
 	}
-	items.extend([
+	writes.extend([
 		put_object(&root, children),
 		permission(&file, &source, false),
 		delegation(&root, &recipient, &source),
 	]);
-	let arg = tangram_index::write::Arg { writes: items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 	let permission = tg::authorization::Permission::Object(
 		tg::authorization::permission::object::Permission::Node,
@@ -859,28 +859,28 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 	let middle = object(184);
 	let process = tg::process::Id::new();
 	let subject = tg::authorization::Subject::Process(process.clone());
-	let mut process_item = process_object(&process, &directory);
-	let tangram_index::Write::PutProcess(process_arg) = &mut process_item else {
+	let mut process_write = process_object(&process, &directory);
+	let tangram_index::Write::PutProcess(process_arg) = &mut process_write else {
 		unreachable!()
 	};
 	process_arg.command = Some(vec![unrelated.clone()]);
 	process_arg.output = Some(tg::update::Update::Set(vec![directory.clone()]));
-	let mut items = vec![
+	let mut writes = vec![
 		put_object(&directory, BTreeSet::from([middle.clone(), missing])),
 		put_object(&middle, BTreeSet::from([file.clone()])),
 		put_object(&file, BTreeSet::new()),
 		put_object(&unrelated, BTreeSet::new()),
-		process_item,
+		process_write,
 	];
 	for object in [&directory, &file, &unrelated] {
-		let mut item = permission(object, &subject, false);
-		let tangram_index::Write::PutPermission(arg) = &mut item else {
+		let mut write = permission(object, &subject, false);
+		let tangram_index::Write::PutPermission(arg) = &mut write else {
 			unreachable!()
 		};
 		arg.source = tangram_index::permission::Source::Direct { expires_at: None };
-		items.push(item);
+		writes.push(write);
 	}
-	let put = tangram_index::write::Arg { writes: items };
+	let put = tangram_index::write::Arg { writes };
 	index.write(put).await.unwrap().unwrap();
 	let node = tg::authorization::Permission::Object(
 		tg::authorization::permission::object::Permission::Node,
