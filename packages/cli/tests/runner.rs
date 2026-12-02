@@ -6,6 +6,7 @@ use {
 };
 
 const ROOT_TOKEN: &str = "root";
+const RUNNER_CONTROL_ENDED: &str = "runner.control.ended";
 
 /// Destroy sandbox requests on a runner control connection enforce runner ownership and are idempotent.
 #[cfg(target_os = "linux")]
@@ -302,7 +303,9 @@ async fn a_runner_control_stream_that_ends_with_an_end_message_removes_the_runne
 	// Start a scheduler, connect a runner, and connect a sandbox on the runner.
 	let (server, runner, sandbox, sender) = start_runner_with_sandbox().await?;
 	let token = Some(ROOT_TOKEN);
-	let watch = watch_checkpoint(&server, "runner.control.ended").await?;
+	let watch = server
+		.watch_checkpoint(token, RUNNER_CONTROL_ENDED, serde_json::json!({}))
+		.await?;
 
 	// End the control stream with an end message, and wait for the server to handle its end.
 	let mut sender = sender;
@@ -314,24 +317,10 @@ async fn a_runner_control_stream_that_ends_with_an_end_message_removes_the_runne
 		.map_err(|error| tg::error!(!error, "failed to send the end message"))?;
 	drop(sender);
 	server
-		.tg(
-			token,
-			[
-				"checkpoint",
-				"wait",
-				"--timeout",
-				"30s",
-				"runner.control.ended",
-				&watch,
-				"0",
-			],
-		)
+		.wait_checkpoint(token, RUNNER_CONTROL_ENDED, watch)
 		.await?;
 	server
-		.tg(
-			token,
-			["checkpoint", "unwatch", "runner.control.ended", &watch],
-		)
+		.unwatch_checkpoint(token, RUNNER_CONTROL_ENDED, watch)
 		.await?;
 
 	// The runner is removed at once, which stops its sandbox.
@@ -356,29 +345,17 @@ async fn a_runner_control_stream_that_ends_without_an_end_message_keeps_the_runn
 	// Start a scheduler, connect a runner, and connect a sandbox on the runner.
 	let (server, runner, sandbox, sender) = start_runner_with_sandbox().await?;
 	let token = Some(ROOT_TOKEN);
-	let watch = watch_checkpoint(&server, "runner.control.ended").await?;
+	let watch = server
+		.watch_checkpoint(token, RUNNER_CONTROL_ENDED, serde_json::json!({}))
+		.await?;
 
 	// End the control stream cleanly without an end message, and wait for the server to handle its end.
 	drop(sender);
 	server
-		.tg(
-			token,
-			[
-				"checkpoint",
-				"wait",
-				"--timeout",
-				"30s",
-				"runner.control.ended",
-				&watch,
-				"0",
-			],
-		)
+		.wait_checkpoint(token, RUNNER_CONTROL_ENDED, watch)
 		.await?;
 	server
-		.tg(
-			token,
-			["checkpoint", "unwatch", "runner.control.ended", &watch],
-		)
+		.unwatch_checkpoint(token, RUNNER_CONTROL_ENDED, watch)
 		.await?;
 
 	// The sandbox keeps running.
@@ -705,21 +682,6 @@ async fn start_runner_with_sandbox() -> tg::Result<(
 	assert_eq!(data["status"], "started");
 
 	Ok((server, stream.boxed(), sandbox, sender))
-}
-
-/// Watch a checkpoint, and return the watch.
-async fn watch_checkpoint(server: &Server, checkpoint: &str) -> tg::Result<String> {
-	let output = server
-		.tg(Some(ROOT_TOKEN), ["checkpoint", "watch", checkpoint])
-		.await?;
-	let output = serde_json::from_str::<serde_json::Value>(&output)
-		.map_err(|error| tg::error!(!error, "failed to deserialize the watch"))?;
-	let watch = match &output["watch"] {
-		serde_json::Value::String(watch) => watch.clone(),
-		watch => watch.to_string(),
-	};
-
-	Ok(watch)
 }
 
 /// Get a sandbox's data.
