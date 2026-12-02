@@ -490,12 +490,17 @@ impl Component {
 			return Err(tg::error!("ignore is forbidden for destructive checkins"));
 		}
 
-		// Try to find the store path.
-		let store_path = root.join(".tangram/store");
+		// Find the checkout store, skipping server data directories.
+		let tangram_path = root.join(".tangram");
+		let store_path = tangram_path.join("store");
 		let store_path = if tokio::fs::try_exists(&store_path)
 			.await
 			.is_ok_and(|exists| exists)
-		{
+			&& !tokio::fs::try_exists(tangram_path.join("version"))
+				.await
+				.map_err(|error| {
+					tg::error!(!error, "failed to check for the server directory version")
+				})? {
 			Some(store_path)
 		} else {
 			None
