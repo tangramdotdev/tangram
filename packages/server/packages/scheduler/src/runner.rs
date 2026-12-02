@@ -1938,6 +1938,9 @@ impl Component {
 			length(BTreeSet::from([tg::process::stdio::Stream::Stdout])),
 		)
 		.map_err(|error| tg::error!(!error, %process, "failed to get the log positions"))?;
+		if position == 0 {
+			return Ok(());
+		}
 		let end = tg::process::log::End {
 			position,
 			stderr_position,
