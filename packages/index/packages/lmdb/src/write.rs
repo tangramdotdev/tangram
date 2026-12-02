@@ -26,8 +26,8 @@ impl Index {
 		process_data_fragment_size: usize,
 		usage_partition_total: u64,
 	) -> tg::Result<tg::Result<()>> {
-		// Reject the whole write if it changes a stopped sandbox that is no longer stopped at the boot that the change names.
-		let result = tangram_index::write::check_conditions(&arg.items, |id| {
+		// Reject all of the call's writes if one changes a stopped sandbox that is no longer stopped at the boot that the change names.
+		let result = tangram_index::write::check_conditions(&arg.writes, |id| {
 			let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(id.clone()));
 			let key = Self::pack(subspace, &key);
 			db.get(transaction, &key)
@@ -40,9 +40,9 @@ impl Index {
 		}
 
 		let mut rejection = None;
-		for item in &arg.items {
+		for write in &arg.writes {
 			// Skip a grant from a finished process to a process that it does not list as a child.
-			if let Some((source, destination)) = item.process_grant()
+			if let Some((source, destination)) = write.process_grant()
 				&& Self::try_get_process_accepts_child_with_transaction(
 					db,
 					subspace,
@@ -54,8 +54,8 @@ impl Index {
 				continue;
 			}
 
-			match item {
-				tangram_index::Item::DeleteDelegations(arg) => {
+			match write {
+				tangram_index::Write::DeleteDelegations(arg) => {
 					Self::delete_delegations_for_subject_with_transaction(
 						db,
 						subspace,
@@ -64,7 +64,7 @@ impl Index {
 					)?;
 				},
 
-				tangram_index::Item::EnqueuePermissionCapture(arg) => {
+				tangram_index::Write::EnqueuePermissionCapture(arg) => {
 					Self::enqueue_permission_capture_with_transaction(
 						db,
 						subspace,
@@ -73,10 +73,10 @@ impl Index {
 					)?;
 				},
 
-				tangram_index::Item::DeleteCheckout(arg) => {
+				tangram_index::Write::DeleteCheckout(arg) => {
 					Self::delete_checkout(db, subspace, transaction, &arg.id)?;
 				},
-				tangram_index::Item::DeletePermission(arg) => {
+				tangram_index::Write::DeletePermission(arg) => {
 					Self::delete_permissions_with_transaction(
 						db,
 						subspace,
@@ -84,7 +84,7 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::DeleteGroup(arg) => {
+				tangram_index::Write::DeleteGroup(arg) => {
 					Self::delete_groups_with_transaction(
 						db,
 						subspace,
@@ -92,7 +92,7 @@ impl Index {
 						std::slice::from_ref(&arg.id),
 					)?;
 				},
-				tangram_index::Item::DeleteGroupMember(arg) => {
+				tangram_index::Write::DeleteGroupMember(arg) => {
 					Self::delete_group_members_with_transaction(
 						db,
 						subspace,
@@ -100,7 +100,7 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::DeleteOrganization(arg) => {
+				tangram_index::Write::DeleteOrganization(arg) => {
 					Self::delete_organizations_with_transaction(
 						db,
 						subspace,
@@ -108,7 +108,7 @@ impl Index {
 						std::slice::from_ref(&arg.id),
 					)?;
 				},
-				tangram_index::Item::DeleteOrganizationMember(arg) => {
+				tangram_index::Write::DeleteOrganizationMember(arg) => {
 					Self::delete_organization_members_with_transaction(
 						db,
 						subspace,
@@ -116,7 +116,7 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::DeleteSandbox(arg) => {
+				tangram_index::Write::DeleteSandbox(arg) => {
 					Self::delete_sandboxes_with_transaction(
 						db,
 						subspace,
@@ -124,7 +124,7 @@ impl Index {
 						std::slice::from_ref(&arg.id),
 					)?;
 				},
-				tangram_index::Item::DeleteSchedulerProcess(arg) => {
+				tangram_index::Write::DeleteSchedulerProcess(arg) => {
 					Self::delete_scheduler_process_with_transaction(
 						db,
 						subspace,
@@ -132,7 +132,7 @@ impl Index {
 						arg,
 					)?;
 				},
-				tangram_index::Item::DeleteSchedulerSandbox(arg) => {
+				tangram_index::Write::DeleteSchedulerSandbox(arg) => {
 					Self::delete_scheduler_sandbox_with_transaction(
 						db,
 						subspace,
@@ -140,7 +140,7 @@ impl Index {
 						arg,
 					)?;
 				},
-				tangram_index::Item::DeleteSecret(arg) => {
+				tangram_index::Write::DeleteSecret(arg) => {
 					Self::delete_secrets_with_transaction(
 						db,
 						subspace,
@@ -148,7 +148,7 @@ impl Index {
 						std::slice::from_ref(&arg.id),
 					)?;
 				},
-				tangram_index::Item::DeleteTag(arg) => {
+				tangram_index::Write::DeleteTag(arg) => {
 					Self::delete_tags_with_transaction(
 						db,
 						subspace,
@@ -156,7 +156,7 @@ impl Index {
 						std::slice::from_ref(&arg.id),
 					)?;
 				},
-				tangram_index::Item::DeleteUser(arg) => {
+				tangram_index::Write::DeleteUser(arg) => {
 					Self::delete_users_with_transaction(
 						db,
 						subspace,
@@ -164,7 +164,7 @@ impl Index {
 						std::slice::from_ref(&arg.id),
 					)?;
 				},
-				tangram_index::Item::PutCheckout(arg) => {
+				tangram_index::Write::PutCheckout(arg) => {
 					Self::put_checkouts_with_transaction(
 						db,
 						subspace,
@@ -172,10 +172,10 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::PutDelegation(arg) => {
+				tangram_index::Write::PutDelegation(arg) => {
 					Self::put_delegation_with_transaction(db, subspace, transaction, arg)?;
 				},
-				tangram_index::Item::PutPermission(arg) => {
+				tangram_index::Write::PutPermission(arg) => {
 					Self::put_permissions_with_transaction(
 						db,
 						subspace,
@@ -183,7 +183,7 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::PutGroup(arg) => {
+				tangram_index::Write::PutGroup(arg) => {
 					Self::put_groups_with_transaction(
 						db,
 						subspace,
@@ -191,7 +191,7 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::PutGroupMember(arg) => {
+				tangram_index::Write::PutGroupMember(arg) => {
 					Self::put_group_members_with_transaction(
 						db,
 						subspace,
@@ -199,7 +199,7 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::PutObject(arg) => {
+				tangram_index::Write::PutObject(arg) => {
 					Self::put_objects_with_transaction(
 						db,
 						subspace,
@@ -208,7 +208,7 @@ impl Index {
 						usage_partition_total,
 					)?;
 				},
-				tangram_index::Item::PutAccountObject(arg) => {
+				tangram_index::Write::PutAccountObject(arg) => {
 					Self::put_account_object(
 						db,
 						subspace,
@@ -220,7 +220,7 @@ impl Index {
 						None,
 					)?;
 				},
-				tangram_index::Item::PutAccountProcess(arg) => {
+				tangram_index::Write::PutAccountProcess(arg) => {
 					Self::put_account_process(
 						db,
 						subspace,
@@ -231,7 +231,7 @@ impl Index {
 						None,
 					)?;
 				},
-				tangram_index::Item::PutOrganization(arg) => {
+				tangram_index::Write::PutOrganization(arg) => {
 					Self::put_organizations_with_transaction(
 						db,
 						subspace,
@@ -239,7 +239,7 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::PutOrganizationMember(arg) => {
+				tangram_index::Write::PutOrganizationMember(arg) => {
 					Self::put_organization_members_with_transaction(
 						db,
 						subspace,
@@ -247,7 +247,7 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::PutProcess(arg) => {
+				tangram_index::Write::PutProcess(arg) => {
 					let result = Self::put_processes_with_transaction(
 						db,
 						subspace,
@@ -260,13 +260,13 @@ impl Index {
 						rejection.get_or_insert(error);
 					}
 				},
-				tangram_index::Item::PutRunner(arg) => {
+				tangram_index::Write::PutRunner(arg) => {
 					let result = Self::put_runner_with_transaction(db, subspace, transaction, arg)?;
 					if let Err(error) = result {
 						return Ok(Err(error));
 					}
 				},
-				tangram_index::Item::PutSandbox(arg) => {
+				tangram_index::Write::PutSandbox(arg) => {
 					let result = Self::put_sandboxes_with_transaction(
 						db,
 						subspace,
@@ -279,13 +279,13 @@ impl Index {
 						rejection.get_or_insert(error);
 					}
 				},
-				tangram_index::Item::PutSchedulerProcess(arg) => {
+				tangram_index::Write::PutSchedulerProcess(arg) => {
 					Self::put_scheduler_process_with_transaction(db, subspace, transaction, arg)?;
 				},
-				tangram_index::Item::PutSchedulerSandbox(arg) => {
+				tangram_index::Write::PutSchedulerSandbox(arg) => {
 					Self::put_scheduler_sandbox_with_transaction(db, subspace, transaction, arg)?;
 				},
-				tangram_index::Item::PutSecret(arg) => {
+				tangram_index::Write::PutSecret(arg) => {
 					Self::put_secrets_with_transaction(
 						db,
 						subspace,
@@ -293,10 +293,10 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::PutSync(arg) => {
+				tangram_index::Write::PutSync(arg) => {
 					Self::put_sync_with_transaction(db, subspace, transaction, arg)?;
 				},
-				tangram_index::Item::PutTag(arg) => {
+				tangram_index::Write::PutTag(arg) => {
 					Self::put_tags_with_transaction(
 						db,
 						subspace,
@@ -304,7 +304,7 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Item::PutUser(arg) => {
+				tangram_index::Write::PutUser(arg) => {
 					Self::put_users_with_transaction(
 						db,
 						subspace,
@@ -315,7 +315,7 @@ impl Index {
 			}
 		}
 
-		// Return the first rejection, since a rejected item does not affect the other items.
+		// Return the first rejection, since a rejected write does not affect the other writes.
 		let result = rejection.map_or(Ok(()), Err);
 
 		Ok(result)

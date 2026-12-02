@@ -10,18 +10,18 @@ use {
 #[cfg(test)]
 mod tests;
 
-/// The lanes of a writer. Each lane runs its transactions one after another, and the lanes run concurrently. A write's items that have an affinity always go to the lane that the affinity's stable hash chooses, so that items with the same affinity run in one transaction or in transactions that do not overlap.
+/// The lanes of a writer. Each lane runs its transactions one after another, and the lanes run concurrently. Writes that have an affinity always go to the lane that the affinity's stable hash chooses, so that writes with the same affinity run in one transaction or in transactions that do not overlap.
 pub(super) struct Lanes {
-	/// The number of items in a batch of a request other than a write.
-	batch_items: usize,
+	/// The number of operations in a batch of requests other than writes.
+	batch_size: usize,
 
 	entries: Vec<Lane>,
 
 	/// The number of operations that wait in the lanes.
 	pending: usize,
 
-	/// The number of items in a batch of writes.
-	write_items: usize,
+	/// The number of writes in a batch.
+	write_batch_size: usize,
 }
 
 struct Lane {
@@ -41,17 +41,17 @@ struct Part {
 }
 
 impl Lanes {
-	pub(super) fn new(count: usize, batch_items: usize, write_items: usize) -> Self {
+	pub(super) fn new(count: usize, batch_size: usize, write_batch_size: usize) -> Self {
 		let entries = Vec::from_fn(count.max(1), |_| Lane {
 			busy: false,
 			pending: 0,
 			queues: [VecDeque::new(), VecDeque::new(), VecDeque::new()],
 		});
 		Self {
-			batch_items: batch_items.max(1),
+			batch_size: batch_size.max(1),
 			entries,
 			pending: 0,
-			write_items: write_items.max(1),
+			write_batch_size: write_batch_size.max(1),
 		}
 	}
 
@@ -60,7 +60,7 @@ impl Lanes {
 		self.pending
 	}
 
-	/// Add a request to the lanes. A write's items that have an affinity go to their affinity's lane along with the write's items that have none, and the items of a write without an affinity are spread across the least loaded lanes in chunks of a batch. Any other request goes whole to the least loaded lane.
+	/// Add a request to the lanes. A call's writes that have an affinity go to their affinity's lane along with the call's writes that have none, and the writes of a call without an affinity are spread across the least loaded lanes in chunks of a batch. Any other request goes whole to the least loaded lane.
 	pub(super) fn dispatch(&mut self, request: Request, sender: ResponseSender) {
 		let priority = request.priority();
 		let tracker = Arc::new(Mutex::new(RequestTracker {
@@ -117,9 +117,9 @@ impl Lanes {
 	}
 
 	fn write_parts(&mut self, arg: tangram_index::write::Arg) -> Vec<(usize, Request)> {
-		// Send a write with a conditional put whole to its first affinity's lane, because it applies whole or not at all.
-		let first = arg.items.iter().find_map(tangram_index::Item::affinity);
-		if tangram_index::write::conditional_sandbox_puts(&arg.items)
+		// Send writes that include a conditional put whole to their first affinity's lane, because they apply whole or not at all.
+		let first = arg.writes.iter().find_map(tangram_index::Write::affinity);
+		if tangram_index::write::conditional_sandbox_puts(&arg.writes)
 			.next()
 			.is_some()
 		{
@@ -127,30 +127,33 @@ impl Lanes {
 			return vec![(lane, Request::Write(arg))];
 		}
 
-		// Send a write that has an affinity to its affinities' lanes, and its items without an affinity with its first affinity's items, so that a write of one affinity stays whole.
+		// Send the writes that have an affinity to their affinities' lanes, and the writes without an affinity with the writes of the first affinity, so that a call's writes of one affinity stay whole.
 		if let Some(first) = first {
 			let first = self.lane(&first);
-			let mut parts = Vec::<(usize, Vec<tangram_index::Item>)>::new();
-			for item in arg.items {
-				let lane = item
+			let mut parts = Vec::<(usize, Vec<tangram_index::Write>)>::new();
+			for write in arg.writes {
+				let lane = write
 					.affinity()
 					.map_or(first, |affinity| self.lane(&affinity));
 				match parts.iter_mut().find(|(index, _)| *index == lane) {
-					Some((_, items)) => items.push(item),
-					None => parts.push((lane, vec![item])),
+					Some((_, writes)) => writes.push(write),
+					None => parts.push((lane, vec![write])),
 				}
 			}
 			return parts
 				.into_iter()
-				.map(|(lane, items)| (lane, Request::Write(tangram_index::write::Arg { items })))
+				.map(|(lane, writes)| (lane, Request::Write(tangram_index::write::Arg { writes })))
 				.collect();
 		}
 
-		// Spread a write without an affinity across the least loaded lanes in chunks of a batch.
+		// Spread writes without an affinity across the least loaded lanes in chunks of a batch.
 		let mut parts = Vec::new();
-		let mut items = arg.items.into_iter().peekable();
-		while items.peek().is_some() {
-			let chunk = items.by_ref().take(self.write_items).collect::<Vec<_>>();
+		let mut writes = arg.writes.into_iter().peekable();
+		while writes.peek().is_some() {
+			let chunk = writes
+				.by_ref()
+				.take(self.write_batch_size)
+				.collect::<Vec<_>>();
 			let lane = self.least_loaded_with(&parts);
 			parts.push((lane, chunk));
 		}
@@ -159,7 +162,7 @@ impl Lanes {
 		}
 		parts
 			.into_iter()
-			.map(|(lane, items)| (lane, Request::Write(tangram_index::write::Arg { items })))
+			.map(|(lane, writes)| (lane, Request::Write(tangram_index::write::Arg { writes })))
 			.collect()
 	}
 
@@ -168,13 +171,13 @@ impl Lanes {
 	}
 
 	/// Get the lane with the fewest operations waiting, counting the chunks that a dispatch is about to add, and the lowest index among equals.
-	fn least_loaded_with(&self, parts: &[(usize, Vec<tangram_index::Item>)]) -> usize {
+	fn least_loaded_with(&self, parts: &[(usize, Vec<tangram_index::Write>)]) -> usize {
 		(0..self.entries.len())
 			.min_by_key(|index| {
 				let adding = parts
 					.iter()
 					.filter(|(lane, _)| lane == index)
-					.map(|(_, items)| items.len())
+					.map(|(_, writes)| writes.len())
 					.sum::<usize>();
 				(
 					self.entries[*index].pending + adding,
@@ -186,8 +189,8 @@ impl Lanes {
 
 	/// Take a lane's next batch from its highest priority parts, and return it with the number of operations that it takes from the lane.
 	fn take_batch(&mut self, index: usize) -> Option<(Batch, usize)> {
-		let write_items = self.write_items;
-		let batch_items = self.batch_items;
+		let write_batch_size = self.write_batch_size;
+		let batch_size = self.batch_size;
 		let lane = &mut self.entries[index];
 		let queue = lane.queues.iter_mut().find(|queue| !queue.is_empty())?;
 		let mut batch = Batch {
@@ -214,9 +217,9 @@ impl Lanes {
 				break;
 			}
 			let limit = if matches!(part.request, Request::Write(_)) {
-				write_items
+				write_batch_size
 			} else {
-				batch_items
+				batch_size
 			};
 			let size = operation_count(&part.request);
 			let space = limit.saturating_sub(count);
@@ -251,11 +254,11 @@ impl Lanes {
 	}
 }
 
-/// Get the number of operations of a request, which is the number of items of a write or a clean, and one for any other request.
+/// Get the number of operations of a request, which is the number of writes of a write request or the batch size of a clean, and one for any other request.
 fn operation_count(request: &Request) -> usize {
 	match request {
 		Request::Clean(clean) => clean.batch_size,
-		Request::Write(arg) => arg.items.len(),
+		Request::Write(arg) => arg.writes.len(),
 		_ => 1,
 	}
 }

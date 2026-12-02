@@ -761,9 +761,9 @@ impl Component {
 			.boxed()
 			.await?;
 		let arg = tangram_index::write::Arg {
-			items: put_sandbox_args
+			writes: put_sandbox_args
 				.into_iter()
-				.map(|arg| tangram_index::Item::PutSandbox(Box::new(arg)))
+				.map(|arg| tangram_index::Write::PutSandbox(Box::new(arg)))
 				.collect(),
 		};
 		session.server.index.write(arg).await??;
@@ -852,7 +852,7 @@ impl Component {
 			.await?;
 		let touched_at = session.server.clock.unix_timestamp();
 		let (
-			permission_capture_items,
+			permission_capture_writes,
 			put_checkout_args,
 			mut put_permission_args,
 			put_object_args,
@@ -874,8 +874,8 @@ impl Component {
 					),
 				}
 			}
-			let permission_capture_items =
-				Self::sync_get_index_permission_capture_items(session, &graph, sync, touched_at)?;
+			let permission_capture_writes =
+				Self::sync_get_index_permission_capture_writes(session, &graph, sync, touched_at)?;
 			let put_checkout_args = graph
 				.checkouts()
 				.iter()
@@ -889,7 +889,7 @@ impl Component {
 				.collect::<Vec<_>>();
 			let storage_roots = graph.remote_roots().iter().cloned().collect::<Vec<_>>();
 			(
-				permission_capture_items,
+				permission_capture_writes,
 				put_checkout_args,
 				args.0,
 				args.1,
@@ -902,7 +902,7 @@ impl Component {
 		}
 
 		// Put the account's storage entries for the process storage roots.
-		let mut account_items = Vec::new();
+		let mut account_writes = Vec::new();
 		let mut object_roots = Vec::new();
 		if let Some(account) = &account {
 			for id in &storage_roots {
@@ -912,40 +912,40 @@ impl Component {
 						process,
 						touched_at,
 					};
-					account_items.push(tangram_index::Item::PutAccountProcess(Box::new(entry)));
+					account_writes.push(tangram_index::Write::PutAccountProcess(Box::new(entry)));
 				} else if let Ok(object) = tg::object::Id::try_from(id.clone()) {
 					object_roots.push(object);
 				}
 			}
 		}
 
-		// Create the items to index the processes, objects, and permissions.
-		let mut items = put_process_args
+		// Create the writes to index the processes, objects, and permissions.
+		let mut writes = put_process_args
 			.into_iter()
-			.map(|arg| tangram_index::Item::PutProcess(Box::new(arg)))
+			.map(|arg| tangram_index::Write::PutProcess(Box::new(arg)))
 			.chain(
 				put_checkout_args
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutCheckout(Box::new(arg))),
+					.map(|arg| tangram_index::Write::PutCheckout(Box::new(arg))),
 			)
 			.chain(
 				put_object_args
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutObject(Box::new(arg))),
+					.map(|arg| tangram_index::Write::PutObject(Box::new(arg))),
 			)
 			.chain(
 				put_permission_args
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutPermission(Box::new(arg))),
+					.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
 			)
-			.chain(permission_capture_items)
-			.chain(account_items)
+			.chain(permission_capture_writes)
+			.chain(account_writes)
 			.collect::<Vec<_>>();
 
 		// Put the account's storage entries for the objects in the object storage roots' subtrees.
 		if let Some(account) = &account {
 			tangram_index::usage::storage::put::put_account_objects(
-				&mut items,
+				&mut writes,
 				account,
 				&object_roots,
 				touched_at,
@@ -953,7 +953,7 @@ impl Component {
 		}
 
 		// Index the processes, objects, and permissions.
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes };
 		tangram_server_core::checkpoint!(session.server, "sync.get.index.enqueue", sync = %sync)
 			.await;
 		match session
@@ -1041,14 +1041,14 @@ impl Component {
 		Ok(put_sandbox_args)
 	}
 
-	fn sync_get_index_permission_capture_items(
+	fn sync_get_index_permission_capture_writes(
 		session: &Session,
 		graph: &Graph,
 		sync: &tg::sync::Id,
 		created_at: i64,
-	) -> tg::Result<Vec<tangram_index::Item>> {
+	) -> tg::Result<Vec<tangram_index::Write>> {
 		let mut token = None;
-		let mut items = Vec::new();
+		let mut writes = Vec::new();
 		for (id, node) in graph.nodes() {
 			let Node::Process(node) = node else {
 				continue;
@@ -1084,7 +1084,7 @@ impl Component {
 			}
 			let destination = process.clone().into();
 			let source = tg::Principal::Process(process);
-			items.extend(
+			writes.extend(
 				session
 					.server
 					.components
@@ -1097,10 +1097,10 @@ impl Component {
 						source,
 						created_at,
 					)?
-					.into_items(),
+					.into_writes(),
 			);
 		}
-		Ok(items)
+		Ok(writes)
 	}
 
 	fn sync_get_index_create_args(

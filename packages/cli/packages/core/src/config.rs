@@ -934,9 +934,6 @@ pub struct FdbIndex {
 	pub instance: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_write_operation_batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub permission_update_partition_total: Option<u64>,
 
 	/// The maximum size in bytes of each fragment of stored process data.
@@ -972,13 +969,16 @@ pub struct FdbIndex {
 	pub verification: Option<FdbIndexVerification>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_item_transaction_concurrency: Option<usize>,
+	pub write_batch_concurrency: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_operation_batch_size: Option<usize>,
+	pub write_batch_size: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_transaction_concurrency: Option<usize>,
+	pub writer_batch_size: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub writer_lane_count: Option<usize>,
 }
 
 #[serde_as]
@@ -1017,7 +1017,7 @@ pub struct LmdbIndex {
 	pub write_channel_capacity: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_operation_batch_size: Option<usize>,
+	pub writer_batch_size: Option<usize>,
 }
 
 #[serde_as]
@@ -1076,7 +1076,7 @@ pub struct Indexer {
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerEnqueue {
-	/// The maximum number of encoded item bytes in each indexer request.
+	/// The maximum number of encoded bytes of archive items and index writes in each indexer request.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request_size: Option<usize>,
 

@@ -100,7 +100,7 @@ fn count_principal_keys(index: &Index, kind: Kind, principal: &tg::Principal) ->
 
 async fn put_process(index: &Index, arg: tangram_index::process::put::Arg) {
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutProcess(Box::new(arg))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 }
@@ -386,7 +386,7 @@ fn a_zero_process_data_fragment_size_is_rejected() {
 		read_transaction_concurrency: 4,
 		usage_partition_total: 1,
 		write_channel_capacity: 256,
-		write_operation_batch_size: 1,
+		writer_batch_size: 1,
 	};
 	assert!(Index::new(&config).is_err());
 }
@@ -423,7 +423,7 @@ async fn a_queued_record_that_arrives_after_the_process_started_puts_its_permiss
 	arg.permissions = vec![creator_permission_arg(&id)];
 	arg.principal = tg::Principal::Root;
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutProcess(Box::new(arg))],
 	};
 	assert!(index.write(arg).await.unwrap().is_err());
 	let permission = tangram_index::permission::get::Arg {
@@ -506,9 +506,9 @@ async fn a_finished_process_accepts_only_the_children_that_it_lists() {
 			version: None,
 		};
 		let arg = tangram_index::write::Arg {
-			items: vec![
-				tangram_index::Item::PutProcess(Box::new(arg)),
-				tangram_index::Item::PutDelegation(Box::new(delegation)),
+			writes: vec![
+				tangram_index::Write::PutProcess(Box::new(arg)),
+				tangram_index::Write::PutDelegation(Box::new(delegation)),
 			],
 		};
 		index.write(arg).await.unwrap().unwrap();
@@ -689,7 +689,7 @@ async fn a_write_cannot_change_the_creator_or_the_owner_of_a_process() {
 	let mut changed = data.clone();
 	changed.creator = user.clone();
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(process_arg(
+		writes: vec![tangram_index::Write::PutProcess(Box::new(process_arg(
 			&id, changed,
 		)))],
 	};
@@ -699,7 +699,7 @@ async fn a_write_cannot_change_the_creator_or_the_owner_of_a_process() {
 	let mut changed = data.clone();
 	changed.owner = user;
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(process_arg(
+		writes: vec![tangram_index::Write::PutProcess(Box::new(process_arg(
 			&id, changed,
 		)))],
 	};
@@ -728,7 +728,7 @@ async fn a_write_cannot_change_the_sandbox_of_a_process() {
 	changed.sandbox = Some(tg::sandbox::Id::new());
 	changed.status = tg::process::Status::Started;
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(process_arg(
+		writes: vec![tangram_index::Write::PutProcess(Box::new(process_arg(
 			&id, changed,
 		)))],
 	};
@@ -806,8 +806,8 @@ async fn process_status(index: &Index, id: &tg::process::Id) -> Option<tg::proce
 	index.try_get_process(id).await.unwrap().unwrap().status
 }
 
-async fn write_items(index: &Index, items: Vec<tangram_index::Item>) -> tg::Result<()> {
-	let arg = tangram_index::write::Arg { items };
+async fn write_all(index: &Index, writes: Vec<tangram_index::Write>) -> tg::Result<()> {
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap()
 }
 
@@ -824,15 +824,15 @@ async fn a_queued_process_of_a_boot_that_its_holder_ended_stays_queued() {
 		end.sequence = 3;
 		let next = sandbox_put_arg(&sandbox, 1, tg::sandbox::Status::Started);
 		for arg in [started, end, next] {
-			let item = tangram_index::Item::PutSandbox(Box::new(arg));
-			write_items(index, vec![item]).await.unwrap();
+			let write = tangram_index::Write::PutSandbox(Box::new(arg));
+			write_all(index, vec![write]).await.unwrap();
 		}
 
 		// Put a queued process of the boot, and verify that it stays queued, because a live holder finishes its own processes.
 		let mut arg = queued_process_arg(&id, &sandbox);
 		arg.boot = Some(boot);
-		let item = tangram_index::Item::PutProcess(Box::new(arg));
-		write_items(index, vec![item]).await.unwrap();
+		let write = tangram_index::Write::PutProcess(Box::new(arg));
+		write_all(index, vec![write]).await.unwrap();
 		assert_eq!(
 			process_status(index, &id).await,
 			Some(tg::process::Status::Queued)
@@ -847,28 +847,28 @@ async fn a_zero_end_fails_the_unfinished_processes_of_exactly_its_boot() {
 	// Record a sandbox at boot 0 with an unfinished and a finished process of the boot, and an unfinished process of the next boot.
 	let sandbox = tg::sandbox::Id::new();
 	let started = sandbox_put_arg(&sandbox, 0, tg::sandbox::Status::Started);
-	let item = tangram_index::Item::PutSandbox(Box::new(started));
-	write_items(index, vec![item]).await.unwrap();
+	let write = tangram_index::Write::PutSandbox(Box::new(started));
+	write_all(index, vec![write]).await.unwrap();
 	let unfinished = tg::process::Id::new();
 	let finished = tg::process::Id::new();
 	let other = tg::process::Id::new();
 	let mut arg = queued_process_arg(&unfinished, &sandbox);
 	arg.boot = Some(0);
-	let mut items = vec![tangram_index::Item::PutProcess(Box::new(arg))];
+	let mut writes = vec![tangram_index::Write::PutProcess(Box::new(arg))];
 	let mut data = process_data(tg::process::Status::Finished, String::new());
 	data.sandbox = Some(sandbox.clone());
 	let mut arg = process_arg(&finished, data);
 	arg.boot = Some(0);
-	items.push(tangram_index::Item::PutProcess(Box::new(arg)));
+	writes.push(tangram_index::Write::PutProcess(Box::new(arg)));
 	let mut arg = queued_process_arg(&other, &sandbox);
 	arg.boot = Some(1);
-	items.push(tangram_index::Item::PutProcess(Box::new(arg)));
-	write_items(index, items).await.unwrap();
+	writes.push(tangram_index::Write::PutProcess(Box::new(arg)));
+	write_all(index, writes).await.unwrap();
 
 	// End the boot with the number zero, and verify that only the unfinished process of the boot is finished.
 	let end = sandbox_put_arg(&sandbox, 0, tg::sandbox::Status::Stopped);
-	let item = tangram_index::Item::PutSandbox(Box::new(end));
-	write_items(index, vec![item]).await.unwrap();
+	let write = tangram_index::Write::PutSandbox(Box::new(end));
+	write_all(index, vec![write]).await.unwrap();
 	assert_eq!(
 		process_status(index, &unfinished).await,
 		Some(tg::process::Status::Finished)
@@ -891,8 +891,8 @@ async fn a_zero_end_fails_the_unfinished_processes_of_exactly_its_boot() {
 	let late = tg::process::Id::new();
 	let mut arg = queued_process_arg(&late, &sandbox);
 	arg.boot = Some(0);
-	let item = tangram_index::Item::PutProcess(Box::new(arg));
-	write_items(index, vec![item]).await.unwrap();
+	let write = tangram_index::Write::PutProcess(Box::new(arg));
+	write_all(index, vec![write]).await.unwrap();
 	assert_eq!(
 		process_status(index, &late).await,
 		Some(tg::process::Status::Finished)

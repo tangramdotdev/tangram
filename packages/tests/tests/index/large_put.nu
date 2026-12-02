@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A put whose index items exceed NATS's default message limit is enqueued in several requests and indexed.
+# A put whose index writes exceed NATS's default message limit is enqueued in several requests and indexed.
 if (which nats-server | is-empty) {
 	skip_test 'this test requires nats-server'
 }
@@ -18,7 +18,7 @@ let local = server spawn --config {
 	cache: { map_size: 268_435_456 },
 }
 
-# Put a tree of 8,192 files with unique contents, so that the index items for the put exceed one MiB.
+# Put a tree of 8,192 files with unique contents, so that the index writes for the put exceed one MiB.
 let directories = 0..<8 | each { |d|
 	let files = 0..<1_024 | each { |f| $'"($f)":' + 'tg.file("' + $'($d)_($f)' + '")' } | str join ','
 	$'"($d)":' + 'tg.directory({' + $files + '})'

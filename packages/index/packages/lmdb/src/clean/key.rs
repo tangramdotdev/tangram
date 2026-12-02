@@ -2,7 +2,7 @@ use tangram_client::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, num_derive::FromPrimitive, num_derive::ToPrimitive)]
 #[repr(u8)]
-pub enum ItemKind {
+pub enum NodeKind {
 	AccountObject = 4,
 	AccountProcess = 5,
 	Checkout = 0,

@@ -181,7 +181,7 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 
-		// Enqueue the index items.
+		// Enqueue the writes.
 		match session
 			.server
 			.components

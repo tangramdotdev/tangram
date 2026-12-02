@@ -31,7 +31,6 @@ pub struct Metrics {
 pub(super) struct Arg {
 	pub database: Arc<fdb::Database>,
 	pub max_process_depth: Option<u64>,
-	pub max_write_operation_batch_size: usize,
 	pub metrics: Metrics,
 	pub object_permission_time_to_touch: std::time::Duration,
 	pub partition_totals: crate::PartitionTotals,
@@ -42,9 +41,10 @@ pub(super) struct Arg {
 	pub receiver_medium: RequestReceiver,
 	pub storage_relation_batch_size: usize,
 	pub subspace: fdbt::Subspace,
-	pub write_item_transaction_concurrency: usize,
-	pub write_operation_batch_size: usize,
-	pub write_transaction_concurrency: usize,
+	pub write_batch_concurrency: usize,
+	pub write_batch_size: usize,
+	pub writer_batch_size: usize,
+	pub writer_lane_count: usize,
 }
 
 struct RequestTracker {
@@ -79,7 +79,6 @@ impl Index {
 		let Arg {
 			database,
 			max_process_depth,
-			max_write_operation_batch_size,
 			metrics,
 			object_permission_time_to_touch,
 			partition_totals,
@@ -90,13 +89,12 @@ impl Index {
 			mut receiver_medium,
 			storage_relation_batch_size,
 			subspace,
-			write_item_transaction_concurrency,
-			write_operation_batch_size,
-			write_transaction_concurrency,
+			write_batch_concurrency,
+			write_batch_size,
+			writer_batch_size,
+			writer_lane_count,
 		} = arg;
-		let write_item_semaphore = Arc::new(tokio::sync::Semaphore::new(
-			write_item_transaction_concurrency,
-		));
+		let write_batch_semaphore = Arc::new(tokio::sync::Semaphore::new(write_batch_concurrency));
 		let config = ExecutionConfig {
 			max_process_depth,
 			metrics: &metrics,
@@ -108,14 +106,10 @@ impl Index {
 		};
 
 		// Run the batches in lanes, which run their transactions one after another and run concurrently with each other, and stop draining requests while the lanes hold two batches of operations per lane, so that a large push does not grow the lanes without bound.
-		let mut lanes = Lanes::new(
-			write_transaction_concurrency,
-			write_operation_batch_size,
-			max_write_operation_batch_size,
-		);
-		let bound = write_transaction_concurrency
+		let mut lanes = Lanes::new(writer_lane_count, writer_batch_size, write_batch_size);
+		let bound = writer_lane_count
 			.max(1)
-			.saturating_mul(max_write_operation_batch_size.max(1))
+			.saturating_mul(write_batch_size.max(1))
 			.saturating_mul(2);
 		let mut running = stream::FuturesUnordered::new();
 		let mut open = [true; 3];
@@ -138,15 +132,15 @@ impl Index {
 			for (lane, batch) in lanes.next() {
 				let database = &database;
 				let subspace = &subspace;
-				let write_item_semaphore = write_item_semaphore.clone();
+				let write_batch_semaphore = write_batch_semaphore.clone();
 				let future = async move {
-					// Limit the transactions that write index items, so that a large write cannot flood the database or memory.
-					let writes_items = batch
+					// Limit the transactions that apply writes, so that a large number of writes cannot flood the database or memory.
+					let has_writes = batch
 						.requests
 						.iter()
 						.any(|request| matches!(request, Request::Write(_)));
-					let _permit = if writes_items {
-						Some(write_item_semaphore.acquire_owned().await.unwrap())
+					let _permit = if has_writes {
+						Some(write_batch_semaphore.acquire_owned().await.unwrap())
 					} else {
 						None
 					};
@@ -249,8 +243,8 @@ impl Index {
 				(vec![Operation::AggregateUsage], Kind::AggregateUsage(arg))
 			},
 			Request::Write(arg) => {
-				let items = arg.items.into_iter().map(Operation::Write).collect();
-				(items, Kind::Write)
+				let operations = arg.writes.into_iter().map(Operation::Write).collect();
+				(operations, Kind::Write)
 			},
 			Request::CompletePermissionCapture(_)
 			| Request::PutIndexer(_)
@@ -266,9 +260,9 @@ impl Index {
 				partition_start,
 				time_to_touch,
 			}) => {
-				let items = Vec::from_fn(batch_size, |_| Operation::Clean);
+				let operations = Vec::from_fn(batch_size, |_| Operation::Clean);
 				(
-					items,
+					operations,
 					Kind::Clean {
 						max_object_touched_at,
 						max_process_touched_at,
@@ -300,9 +294,9 @@ impl Index {
 				time_to_touch,
 				touched_at,
 			}) => {
-				let items = ids.into_iter().map(Operation::TouchCheckout).collect();
+				let operations = ids.into_iter().map(Operation::TouchCheckout).collect();
 				(
-					items,
+					operations,
 					Kind::TouchCheckouts {
 						time_to_touch,
 						touched_at,
@@ -317,11 +311,11 @@ impl Index {
 				touched_at,
 			}) => {
 				let permissions = Self::operation_permissions(permissions, ids.len());
-				let items = std::iter::zip(ids, permissions)
+				let operations = std::iter::zip(ids, permissions)
 					.map(|(id, permissions)| Operation::TouchObject(id, permissions))
 					.collect();
 				(
-					items,
+					operations,
 					Kind::TouchObjects {
 						account,
 						time_to_touch,
@@ -339,11 +333,11 @@ impl Index {
 				touched_at,
 			}) => {
 				let permissions = Self::operation_permissions(permissions, ids.len());
-				let items = std::iter::zip(ids, permissions)
+				let operations = std::iter::zip(ids, permissions)
 					.map(|(id, permissions)| Operation::TouchProcess(id, permissions))
 					.collect();
 				(
-					items,
+					operations,
 					Kind::TouchProcesses {
 						account,
 						data,
@@ -359,9 +353,9 @@ impl Index {
 				partition_start,
 				partition_end,
 			}) => {
-				let items = Vec::from_fn(batch_size, |_| Operation::Update);
+				let operations = Vec::from_fn(batch_size, |_| Operation::Update);
 				(
-					items,
+					operations,
 					Kind::Update {
 						kind,
 						partition_start,
@@ -372,24 +366,24 @@ impl Index {
 		}
 	}
 
-	fn request_from_operations(items: Vec<Operation>, kind: &Kind) -> Request {
+	fn request_from_operations(operations: Vec<Operation>, kind: &Kind) -> Request {
 		match kind {
 			Kind::AggregateUsage(arg) => {
-				let items: [Operation; 1] = items.try_into().ok().unwrap();
-				let [Operation::AggregateUsage] = items else {
+				let operations: [Operation; 1] = operations.try_into().ok().unwrap();
+				let [Operation::AggregateUsage] = operations else {
 					unreachable!();
 				};
 				Request::AggregateUsage(arg.clone())
 			},
 			Kind::Write => {
-				let items = items
+				let writes = operations
 					.into_iter()
-					.map(|item| match item {
-						Operation::Write(item) => item,
+					.map(|operation| match operation {
+						Operation::Write(write) => write,
 						_ => unreachable!(),
 					})
 					.collect();
-				Request::Write(tangram_index::write::Arg { items })
+				Request::Write(tangram_index::write::Arg { writes })
 			},
 			Kind::Clean {
 				max_object_touched_at,
@@ -400,7 +394,7 @@ impl Index {
 				partition_start,
 				time_to_touch,
 			} => Request::Clean(crate::Clean {
-				batch_size: items.len(),
+				batch_size: operations.len(),
 				max_object_touched_at: *max_object_touched_at,
 				max_process_touched_at: *max_process_touched_at,
 				max_sandbox_touched_at: *max_sandbox_touched_at,
@@ -410,8 +404,8 @@ impl Index {
 				time_to_touch: *time_to_touch,
 			}),
 			Kind::ExpireUsage(arg) => {
-				let items: [Operation; 1] = items.try_into().ok().unwrap();
-				let [Operation::ExpireUsage] = items else {
+				let operations: [Operation; 1] = operations.try_into().ok().unwrap();
+				let [Operation::ExpireUsage] = operations else {
 					unreachable!();
 				};
 				Request::ExpireUsage(arg.clone())
@@ -422,8 +416,8 @@ impl Index {
 				now,
 				period,
 			} => {
-				let items: [Operation; 1] = items.try_into().ok().unwrap();
-				let [Operation::GetUsage] = items else {
+				let operations: [Operation; 1] = operations.try_into().ok().unwrap();
+				let [Operation::GetUsage] = operations else {
 					unreachable!();
 				};
 				Request::GetUsage {
@@ -437,9 +431,9 @@ impl Index {
 				time_to_touch,
 				touched_at,
 			} => {
-				let ids = items
+				let ids = operations
 					.into_iter()
-					.map(|item| match item {
+					.map(|operation| match operation {
 						Operation::TouchCheckout(id) => id,
 						_ => unreachable!(),
 					})
@@ -455,9 +449,9 @@ impl Index {
 				time_to_touch,
 				touched_at,
 			} => {
-				let (ids, permissions): (Vec<_>, Vec<_>) = items
+				let (ids, permissions): (Vec<_>, Vec<_>) = operations
 					.into_iter()
-					.map(|item| match item {
+					.map(|operation| match operation {
 						Operation::TouchObject(id, permissions) => (id, permissions),
 						_ => unreachable!(),
 					})
@@ -478,9 +472,9 @@ impl Index {
 				time_to_touch,
 				touched_at,
 			} => {
-				let (ids, permissions): (Vec<_>, Vec<_>) = items
+				let (ids, permissions): (Vec<_>, Vec<_>) = operations
 					.into_iter()
-					.map(|item| match item {
+					.map(|operation| match operation {
 						Operation::TouchProcess(id, permissions) => (id, permissions),
 						_ => unreachable!(),
 					})
@@ -501,7 +495,7 @@ impl Index {
 				partition_start,
 				partition_end,
 			} => Request::Update(crate::Update {
-				batch_size: items.len(),
+				batch_size: operations.len(),
 				kind: *kind,
 				partition_start: *partition_start,
 				partition_end: *partition_end,
@@ -606,12 +600,12 @@ impl Index {
 					)),
 					request => {
 						// Split the request in half, and execute the halves one after another, because the halves of a clean or an update read the same queue and a lane's transactions must not overlap.
-						let (mut items, kind) = Self::request_into_operations(request);
-						if items.len() > 1 {
-							let right = items.split_off(items.len() / 2);
+						let (mut operations, kind) = Self::request_into_operations(request);
+						if operations.len() > 1 {
+							let right = operations.split_off(operations.len() / 2);
 							tracker.lock().unwrap().remaining += 1;
-							let [left, right] = [items, right].map(|items| {
-								let request = Self::request_from_operations(items, &kind);
+							let [left, right] = [operations, right].map(|operations| {
+								let request = Self::request_from_operations(operations, &kind);
 								Batch {
 									requests: vec![request],
 									trackers: vec![tracker.clone()],
@@ -646,36 +640,36 @@ impl Index {
 		}
 	}
 
-	/// Describe a batch that exceeds the `FoundationDB` key or value size limit, naming its largest item, so that it is clear that indexing cannot proceed until a fix is rolled out.
+	/// Describe a batch that exceeds the `FoundationDB` key or value size limit, naming its largest write, so that it is clear that indexing cannot proceed until a fix is rolled out.
 	fn size_limit_error(error: fdb::FdbError, requests: &[Request]) -> tg::Error {
-		let items = requests
+		let writes = requests
 			.iter()
 			.filter_map(|request| match request {
-				Request::Write(arg) => Some(arg.items.iter()),
+				Request::Write(arg) => Some(arg.writes.iter()),
 				_ => None,
 			})
 			.flatten()
 			.collect::<Vec<_>>();
-		let largest = items
+		let largest = writes
 			.into_iter()
-			.filter_map(|item| {
-				let size = tangram_serialize::to_vec(item).ok()?.len();
-				Some((item, size))
+			.filter_map(|write| {
+				let size = tangram_serialize::to_vec(write).ok()?.len();
+				Some((write, size))
 			})
 			.max_by_key(|(_, size)| *size);
-		let Some((item, size)) = largest else {
+		let Some((write, size)) = largest else {
 			return tg::error!(
 				!error,
 				"a batch exceeds the FoundationDB key or value size limit, so indexing cannot proceed until a fix is rolled out"
 			);
 		};
-		let kind = item_kind(item);
+		let kind = write_kind(write);
 
 		tg::error!(
 			!error,
 			%kind,
 			%size,
-			"a batch item exceeds the FoundationDB key or value size limit, so indexing cannot proceed until a fix is rolled out"
+			"a write exceeds the FoundationDB key or value size limit, so indexing cannot proceed until a fix is rolled out"
 		)
 	}
 
@@ -702,7 +696,7 @@ impl Index {
 			Self::execute_transaction_inner(database, subspace, requests, config, priority_batch)
 				.await;
 
-		// Name the largest item of a batch that exceeds the size limit, so that the indexer's retry logs show what is blocking indexing.
+		// Name the largest write of a batch that exceeds the size limit, so that the indexer's retry logs show what is blocking indexing.
 		match result {
 			Err(TransactionError::FoundationDb(error)) if Self::is_size_limit(error) => {
 				let error = Self::size_limit_error(error, requests);
@@ -846,7 +840,7 @@ impl Index {
 				let result = Self::write_with_transaction(
 					txn,
 					subspace,
-					&arg.items,
+					&arg.writes,
 					config.partition_totals,
 					config.process_data_fragment_size,
 					maybe_committed,
@@ -1076,41 +1070,41 @@ impl Metrics {
 	}
 }
 
-fn item_kind(item: &tangram_index::Item) -> &'static str {
-	match item {
-		tangram_index::Item::PutRunner(_) => "put_runner",
-		tangram_index::Item::DeleteCheckout(_) => "delete_checkout",
-		tangram_index::Item::DeleteDelegations(_) => "delete_delegations",
-		tangram_index::Item::DeleteGroup(_) => "delete_group",
-		tangram_index::Item::DeleteGroupMember(_) => "delete_group_member",
-		tangram_index::Item::DeleteOrganization(_) => "delete_organization",
-		tangram_index::Item::DeleteOrganizationMember(_) => "delete_organization_member",
-		tangram_index::Item::DeletePermission(_) => "delete_permission",
-		tangram_index::Item::DeleteSandbox(_) => "delete_sandbox",
-		tangram_index::Item::DeleteSchedulerProcess(_) => "delete_scheduler_process",
-		tangram_index::Item::DeleteSchedulerSandbox(_) => "delete_scheduler_sandbox",
-		tangram_index::Item::DeleteSecret(_) => "delete_secret",
-		tangram_index::Item::DeleteTag(_) => "delete_tag",
-		tangram_index::Item::DeleteUser(_) => "delete_user",
-		tangram_index::Item::EnqueuePermissionCapture(_) => "enqueue_permission_capture",
-		tangram_index::Item::PutAccountObject(_) => "put_account_object",
-		tangram_index::Item::PutAccountProcess(_) => "put_account_process",
-		tangram_index::Item::PutCheckout(_) => "put_checkout",
-		tangram_index::Item::PutDelegation(_) => "put_delegation",
-		tangram_index::Item::PutGroup(_) => "put_group",
-		tangram_index::Item::PutGroupMember(_) => "put_group_member",
-		tangram_index::Item::PutObject(_) => "put_object",
-		tangram_index::Item::PutOrganization(_) => "put_organization",
-		tangram_index::Item::PutOrganizationMember(_) => "put_organization_member",
-		tangram_index::Item::PutPermission(_) => "put_permission",
-		tangram_index::Item::PutProcess(_) => "put_process",
-		tangram_index::Item::PutSandbox(_) => "put_sandbox",
-		tangram_index::Item::PutSchedulerProcess(_) => "put_scheduler_process",
-		tangram_index::Item::PutSchedulerSandbox(_) => "put_scheduler_sandbox",
-		tangram_index::Item::PutSecret(_) => "put_secret",
-		tangram_index::Item::PutSync(_) => "put_sync",
-		tangram_index::Item::PutTag(_) => "put_tag",
-		tangram_index::Item::PutUser(_) => "put_user",
+fn write_kind(write: &tangram_index::Write) -> &'static str {
+	match write {
+		tangram_index::Write::PutRunner(_) => "put_runner",
+		tangram_index::Write::DeleteCheckout(_) => "delete_checkout",
+		tangram_index::Write::DeleteDelegations(_) => "delete_delegations",
+		tangram_index::Write::DeleteGroup(_) => "delete_group",
+		tangram_index::Write::DeleteGroupMember(_) => "delete_group_member",
+		tangram_index::Write::DeleteOrganization(_) => "delete_organization",
+		tangram_index::Write::DeleteOrganizationMember(_) => "delete_organization_member",
+		tangram_index::Write::DeletePermission(_) => "delete_permission",
+		tangram_index::Write::DeleteSandbox(_) => "delete_sandbox",
+		tangram_index::Write::DeleteSchedulerProcess(_) => "delete_scheduler_process",
+		tangram_index::Write::DeleteSchedulerSandbox(_) => "delete_scheduler_sandbox",
+		tangram_index::Write::DeleteSecret(_) => "delete_secret",
+		tangram_index::Write::DeleteTag(_) => "delete_tag",
+		tangram_index::Write::DeleteUser(_) => "delete_user",
+		tangram_index::Write::EnqueuePermissionCapture(_) => "enqueue_permission_capture",
+		tangram_index::Write::PutAccountObject(_) => "put_account_object",
+		tangram_index::Write::PutAccountProcess(_) => "put_account_process",
+		tangram_index::Write::PutCheckout(_) => "put_checkout",
+		tangram_index::Write::PutDelegation(_) => "put_delegation",
+		tangram_index::Write::PutGroup(_) => "put_group",
+		tangram_index::Write::PutGroupMember(_) => "put_group_member",
+		tangram_index::Write::PutObject(_) => "put_object",
+		tangram_index::Write::PutOrganization(_) => "put_organization",
+		tangram_index::Write::PutOrganizationMember(_) => "put_organization_member",
+		tangram_index::Write::PutPermission(_) => "put_permission",
+		tangram_index::Write::PutProcess(_) => "put_process",
+		tangram_index::Write::PutSandbox(_) => "put_sandbox",
+		tangram_index::Write::PutSchedulerProcess(_) => "put_scheduler_process",
+		tangram_index::Write::PutSchedulerSandbox(_) => "put_scheduler_sandbox",
+		tangram_index::Write::PutSecret(_) => "put_secret",
+		tangram_index::Write::PutSync(_) => "put_sync",
+		tangram_index::Write::PutTag(_) => "put_tag",
+		tangram_index::Write::PutUser(_) => "put_user",
 	}
 }
 

@@ -548,19 +548,19 @@ impl Component {
 			.usage_account(session, &session.context.principal)
 			.await?;
 
-		// Create the items.
-		let mut items = put_checkout_args
+		// Create the writes.
+		let mut writes = put_checkout_args
 			.into_iter()
-			.map(|arg| tangram_index::Item::PutCheckout(Box::new(arg)))
+			.map(|arg| tangram_index::Write::PutCheckout(Box::new(arg)))
 			.chain(
 				put_object_args
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutObject(Box::new(arg))),
+					.map(|arg| tangram_index::Write::PutObject(Box::new(arg))),
 			)
 			.chain(
 				put_permission_args
 					.into_iter()
-					.map(|arg| tangram_index::Item::PutPermission(Box::new(arg))),
+					.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
 			)
 			.collect::<Vec<_>>();
 
@@ -568,15 +568,15 @@ impl Component {
 		if let Some(account) = &account {
 			let root = tg::object::Id::from(blob.id.clone());
 			tangram_index::usage::storage::put::put_account_objects(
-				&mut items,
+				&mut writes,
 				account,
 				&[root],
 				touched_at,
 			);
 		}
 
-		// Create the batch.
-		let arg = tangram_index::write::Arg { items };
+		// Create the arg.
+		let arg = tangram_index::write::Arg { writes };
 
 		Ok(arg)
 	}

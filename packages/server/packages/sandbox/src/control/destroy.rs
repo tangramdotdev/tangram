@@ -50,7 +50,7 @@ impl Component {
 			touched_at: now,
 		};
 		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutSandbox(Box::new(put_sandbox))],
+			writes: vec![tangram_index::Write::PutSandbox(Box::new(put_sandbox))],
 		};
 		session
 			.server

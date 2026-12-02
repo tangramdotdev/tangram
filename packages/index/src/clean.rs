@@ -13,7 +13,7 @@ pub struct Arg {
 	pub partition_end: u64,
 	pub partition_start: u64,
 
-	/// The margin before the creation of the oldest unfinished process, which is the largest time to touch of the items that the clean removes, because an item that a process uses may have been touched up to one time to touch before the process was created.
+	/// The margin before the creation of the oldest unfinished process, which is the largest time to touch of the nodes that the clean removes, because a node that a process uses may have been touched up to one time to touch before the process was created.
 	pub time_to_touch: std::time::Duration,
 }
 
@@ -29,7 +29,7 @@ pub struct Output {
 	pub processes: Vec<tg::process::Id>,
 	pub sandboxes: Vec<tg::sandbox::Id>,
 
-	/// The time after which the clean kept every item because a process created then is unfinished, if this lowered a cutoff that the caller passed.
+	/// The time after which the clean kept every node because a process created then is unfinished, if this lowered a cutoff that the caller passed.
 	pub unfinished_cutoff: Option<i64>,
 }
 
@@ -46,7 +46,7 @@ pub struct Object {
 	pub touched_at: i64,
 }
 
-/// Get the cutoff that the oldest unfinished process sets, which is its creation time, less the time to touch and one second, so that a clean keeps every item that was touched after the process was created, less the time to touch. The second keeps an item that was touched in the same whole second as the process's creation.
+/// Get the cutoff that the oldest unfinished process sets, which is its creation time, less the time to touch and one second, so that a clean keeps every node that was touched after the process was created, less the time to touch. The second keeps a node that was touched in the same whole second as the process's creation.
 #[must_use]
 pub fn unfinished_cutoff(
 	oldest_unfinished_created_at: Option<i64>,

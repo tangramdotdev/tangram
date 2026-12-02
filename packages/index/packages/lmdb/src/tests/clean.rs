@@ -1,5 +1,5 @@
 use {
-	super::super::{Index, Kind, clean::ItemKind},
+	super::super::{Index, Kind, clean::NodeKind},
 	num_traits::ToPrimitive as _,
 	std::collections::BTreeSet,
 	tangram_client::prelude::*,
@@ -50,7 +50,7 @@ async fn object_output_includes_the_deleted_put_and_touched_at() {
 			touched_at,
 		};
 		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutObject(Box::new(object))],
+			writes: vec![tangram_index::Write::PutObject(Box::new(object))],
 		};
 		index.write(arg).await.unwrap().unwrap();
 		let arg = tangram_index::clean::Arg {
@@ -82,7 +82,7 @@ async fn deleting_a_process_deletes_all_permissions_it_holds() {
 		tg::authorization::permission::object::Permission::Subtree,
 	);
 	let put_object = |id| {
-		tangram_index::Item::PutObject(Box::new(tangram_index::object::put::Arg {
+		tangram_index::Write::PutObject(Box::new(tangram_index::object::put::Arg {
 			account: None,
 			checkout: None,
 			children: BTreeSet::new(),
@@ -96,10 +96,10 @@ async fn deleting_a_process_deletes_all_permissions_it_holds() {
 	};
 	index
 		.write(tangram_index::write::Arg {
-			items: vec![
+			writes: vec![
 				put_object(command.clone()),
 				put_object(object.clone()),
-				tangram_index::Item::PutProcess(Box::new(tangram_index::process::put::Arg {
+				tangram_index::Write::PutProcess(Box::new(tangram_index::process::put::Arg {
 					account: None,
 					boot: None,
 					cached: false,
@@ -124,26 +124,30 @@ async fn deleting_a_process_deletes_all_permissions_it_holds() {
 					time_to_touch: std::time::Duration::ZERO,
 					touched_at: 0,
 				})),
-				tangram_index::Item::PutPermission(Box::new(tangram_index::permission::put::Arg {
-					created_at: 0,
-					permissions: subtree.into(),
-					resource: command.into(),
-					source: tangram_index::permission::Source::Direct { expires_at: None },
-					subject: subject.clone(),
-					time_to_touch: None,
-					version: None,
-				})),
-				tangram_index::Item::PutPermission(Box::new(tangram_index::permission::put::Arg {
-					created_at: 0,
-					permissions: subtree.into(),
-					resource: object.into(),
-					source: tangram_index::permission::Source::Direct {
-						expires_at: Some(10),
+				tangram_index::Write::PutPermission(Box::new(
+					tangram_index::permission::put::Arg {
+						created_at: 0,
+						permissions: subtree.into(),
+						resource: command.into(),
+						source: tangram_index::permission::Source::Direct { expires_at: None },
+						subject: subject.clone(),
+						time_to_touch: None,
+						version: None,
 					},
-					subject: subject.clone(),
-					time_to_touch: None,
-					version: None,
-				})),
+				)),
+				tangram_index::Write::PutPermission(Box::new(
+					tangram_index::permission::put::Arg {
+						created_at: 0,
+						permissions: subtree.into(),
+						resource: object.into(),
+						source: tangram_index::permission::Source::Direct {
+							expires_at: Some(10),
+						},
+						subject: subject.clone(),
+						time_to_touch: None,
+						version: None,
+					},
+				)),
 			],
 		})
 		.await
@@ -179,8 +183,8 @@ async fn account_and_entity_candidates_share_the_clean_batch() {
 	let object = tg::object::Id::new(tg::object::Kind::Blob, &vec![0].into());
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(tangram_index::object::put::Arg {
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(tangram_index::object::put::Arg {
 				account: None,
 				checkout: None,
 				children: BTreeSet::new(),
@@ -191,7 +195,7 @@ async fn account_and_entity_candidates_share_the_clean_batch() {
 				time_to_touch: std::time::Duration::ZERO,
 				touched_at: 1,
 			})),
-			tangram_index::Item::PutAccountObject(Box::new(
+			tangram_index::Write::PutAccountObject(Box::new(
 				tangram_index::usage::storage::put::ObjectArg {
 					account,
 					object,
@@ -226,12 +230,12 @@ async fn cleaning_does_not_decode_keys_newer_than_their_kind_cutoff() {
 	// Leave the keys incomplete so decoding them would fail if any scan reaches them.
 	let mut transaction = index.env.write_txn().unwrap();
 	for (kind, touched_at) in [
-		(ItemKind::AccountObject, 8_i64),
-		(ItemKind::AccountProcess, 12),
-		(ItemKind::Checkout, 8),
-		(ItemKind::Object, 8),
-		(ItemKind::Process, 12),
-		(ItemKind::Sandbox, 14),
+		(NodeKind::AccountObject, 8_i64),
+		(NodeKind::AccountProcess, 12),
+		(NodeKind::Checkout, 8),
+		(NodeKind::Object, 8),
+		(NodeKind::Process, 12),
+		(NodeKind::Sandbox, 14),
 	] {
 		let key = Index::pack(
 			&index.subspace,
@@ -262,7 +266,7 @@ async fn cleaning_does_not_decode_keys_newer_than_their_kind_cutoff() {
 #[tokio::test]
 async fn cleaning_respects_each_kind_cutoff() {
 	let (_dir, index) = super::new_index();
-	let items = [7, 8, 13, 14]
+	let writes = [7, 8, 13, 14]
 		.into_iter()
 		.map(|touched_at| {
 			let id = tg::object::Id::new(
@@ -280,10 +284,10 @@ async fn cleaning_respects_each_kind_cutoff() {
 				time_to_touch: std::time::Duration::ZERO,
 				touched_at,
 			};
-			tangram_index::Item::PutObject(Box::new(arg))
+			tangram_index::Write::PutObject(Box::new(arg))
 		})
 		.collect();
-	let arg = tangram_index::write::Arg { items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 	let arg = tangram_index::clean::Arg {
 		batch_size: 100,

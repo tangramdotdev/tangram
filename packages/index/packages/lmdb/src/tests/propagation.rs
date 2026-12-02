@@ -13,13 +13,13 @@ async fn incomplete_parents_complete_after_their_descendants_are_put() {
 	// Put the parents before their descendants.
 	write(
 		&index,
-		vec![tangram_index::Item::PutObject(Box::new(top.clone()))],
+		vec![tangram_index::Write::PutObject(Box::new(top.clone()))],
 	)
 	.await;
 	drain(&index).await;
 	write(
 		&index,
-		vec![tangram_index::Item::PutObject(Box::new(middle.clone()))],
+		vec![tangram_index::Write::PutObject(Box::new(middle.clone()))],
 	)
 	.await;
 	drain(&index).await;
@@ -34,7 +34,11 @@ async fn incomplete_parents_complete_after_their_descendants_are_put() {
 	}
 
 	// Put the leaf.
-	write(&index, vec![tangram_index::Item::PutObject(Box::new(leaf))]).await;
+	write(
+		&index,
+		vec![tangram_index::Write::PutObject(Box::new(leaf))],
+	)
+	.await;
 	drain(&index).await;
 
 	// Verify that the parents are complete.
@@ -58,7 +62,7 @@ async fn incomplete_parents_complete_after_their_children_are_already_complete()
 	// Put the child and complete it.
 	write(
 		&index,
-		vec![tangram_index::Item::PutObject(Box::new(leaf.clone()))],
+		vec![tangram_index::Write::PutObject(Box::new(leaf.clone()))],
 	)
 	.await;
 	drain(&index).await;
@@ -68,7 +72,7 @@ async fn incomplete_parents_complete_after_their_children_are_already_complete()
 	// Put the parent.
 	write(
 		&index,
-		vec![tangram_index::Item::PutObject(Box::new(parent.clone()))],
+		vec![tangram_index::Write::PutObject(Box::new(parent.clone()))],
 	)
 	.await;
 	drain(&index).await;
@@ -92,8 +96,8 @@ async fn incomplete_parents_derive_the_metadata_of_children_whose_storage_never_
 	write(
 		&index,
 		vec![
-			tangram_index::Item::PutObject(Box::new(top.clone())),
-			tangram_index::Item::PutObject(Box::new(middle.clone())),
+			tangram_index::Write::PutObject(Box::new(top.clone())),
+			tangram_index::Write::PutObject(Box::new(middle.clone())),
 		],
 	)
 	.await;
@@ -102,7 +106,11 @@ async fn incomplete_parents_derive_the_metadata_of_children_whose_storage_never_
 	// Put the leaf without storage, so that the parents never have subtree storage.
 	let mut leaf = leaf;
 	leaf.storage = tg::object::storage::Set::empty();
-	write(&index, vec![tangram_index::Item::PutObject(Box::new(leaf))]).await;
+	write(
+		&index,
+		vec![tangram_index::Write::PutObject(Box::new(leaf))],
+	)
+	.await;
 	drain(&index).await;
 
 	// Verify that the top derived its subtree metadata.
@@ -127,7 +135,7 @@ async fn incomplete_processes_complete_after_their_children_and_objects_are_put(
 	// Put the parent before its child and its command.
 	write(
 		&index,
-		vec![tangram_index::Item::PutProcess(Box::new(parent.clone()))],
+		vec![tangram_index::Write::PutProcess(Box::new(parent.clone()))],
 	)
 	.await;
 	drain(&index).await;
@@ -139,9 +147,9 @@ async fn incomplete_processes_complete_after_their_children_and_objects_are_put(
 	write(
 		&index,
 		vec![
-			tangram_index::Item::PutObject(Box::new(parent_command)),
-			tangram_index::Item::PutObject(Box::new(child_command)),
-			tangram_index::Item::PutProcess(Box::new(child)),
+			tangram_index::Write::PutObject(Box::new(parent_command)),
+			tangram_index::Write::PutObject(Box::new(child_command)),
+			tangram_index::Write::PutProcess(Box::new(child)),
 		],
 	)
 	.await;
@@ -225,8 +233,8 @@ fn process_arg(
 	}
 }
 
-async fn write(index: &Index, items: Vec<tangram_index::Item>) {
-	let arg = tangram_index::write::Arg { items };
+async fn write(index: &Index, writes: Vec<tangram_index::Write>) {
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 }
 

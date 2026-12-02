@@ -929,17 +929,17 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	if let Some(value) = source.usage_partition_total {
 		target.usage_partition_total = value;
 	}
-	if let Some(value) = source.max_write_operation_batch_size {
-		target.max_write_operation_batch_size = value;
+	if let Some(value) = source.write_batch_size {
+		target.write_batch_size = value;
 	}
-	if let Some(value) = source.write_item_transaction_concurrency {
-		target.write_item_transaction_concurrency = value;
+	if let Some(value) = source.write_batch_concurrency {
+		target.write_batch_concurrency = value;
 	}
-	if let Some(value) = source.write_operation_batch_size {
-		target.write_operation_batch_size = value;
+	if let Some(value) = source.writer_batch_size {
+		target.writer_batch_size = value;
 	}
-	if let Some(value) = source.write_transaction_concurrency {
-		target.write_transaction_concurrency = value;
+	if let Some(value) = source.writer_lane_count {
+		target.writer_lane_count = value;
 	}
 	target
 }
@@ -984,8 +984,8 @@ fn resolve_lmdb_index(source: LmdbIndex) -> server::LmdbIndex {
 	if let Some(value) = source.write_channel_capacity {
 		target.write_channel_capacity = value;
 	}
-	if let Some(value) = source.write_operation_batch_size {
-		target.write_operation_batch_size = value;
+	if let Some(value) = source.writer_batch_size {
+		target.writer_batch_size = value;
 	}
 	target
 }

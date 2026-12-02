@@ -321,15 +321,15 @@ impl Component {
 			return Err(tg::error!("specifier is already in use"));
 		}
 
-		// Create the group, collecting the index items of the group and of the ancestors that are created separately.
-		let mut items = tangram_index::write::Arg::default();
+		// Create the group, collecting the writes of the group and of the ancestors that are created separately.
+		let mut writes = tangram_index::write::Arg::default();
 		let parent = if arg.ancestors.create {
 			match self
 				.create_parent_groups_with_transaction(
 					session,
 					transaction,
 					&arg.specifier,
-					&mut items,
+					&mut writes,
 				)
 				.await?
 			{
@@ -350,7 +350,7 @@ impl Component {
 				transaction,
 				&arg.specifier,
 				parent.as_ref(),
-				&mut items,
+				&mut writes,
 			)
 			.await?
 		{
@@ -358,21 +358,21 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		};
 
-		// Put the ancestors that were created in the group's index item, so that the index puts them before the group.
+		// Put the ancestors that were created in the group's write, so that the index puts them before the group.
 		let mut groups = Vec::new();
-		for item in items.items {
-			match item {
-				tangram_index::Item::PutGroup(arg) => groups.push(*arg),
-				item => batch.items.push(item),
+		for write in writes.writes {
+			match write {
+				tangram_index::Write::PutGroup(arg) => groups.push(*arg),
+				write => batch.writes.push(write),
 			}
 		}
 		let mut arg = groups
 			.pop()
-			.ok_or_else(|| tg::error!("expected the group's index item"))?;
+			.ok_or_else(|| tg::error!("expected the group's write"))?;
 		arg.groups = groups;
 		batch
-			.items
-			.push(tangram_index::Item::PutGroup(Box::new(arg)));
+			.writes
+			.push(tangram_index::Write::PutGroup(Box::new(arg)));
 
 		// Create the output.
 		let mut tokens = tg::authorization::Tokens::default();
@@ -514,12 +514,12 @@ impl Component {
 			}
 		}
 
-		// Put the group and its permissions in the index in one item, so that the index puts the permissions after the group.
+		// Put the group and its permissions in the index in one write, so that the index puts the permissions after the group.
 		let mut permissions = Vec::new();
-		for item in grants.items {
-			match item {
-				tangram_index::Item::PutPermission(arg) => permissions.push(*arg),
-				item => batch.items.push(item),
+		for write in grants.writes {
+			match write {
+				tangram_index::Write::PutPermission(arg) => permissions.push(*arg),
+				write => batch.writes.push(write),
 			}
 		}
 		let arg = tangram_index::group::put::Arg {
@@ -530,8 +530,8 @@ impl Component {
 			specifier: specifier.clone(),
 		};
 		batch
-			.items
-			.push(tangram_index::Item::PutGroup(Box::new(arg)));
+			.writes
+			.push(tangram_index::Write::PutGroup(Box::new(arg)));
 
 		let group = tg::group::Data {
 			id,

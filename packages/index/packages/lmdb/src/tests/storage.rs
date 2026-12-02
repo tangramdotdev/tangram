@@ -88,7 +88,7 @@ fn new_index(usage_partition_total: u64) -> (tempfile::TempDir, Index) {
 		read_transaction_concurrency: 4,
 		usage_partition_total,
 		write_channel_capacity: 256,
-		write_operation_batch_size: 100_000,
+		writer_batch_size: 100_000,
 	})
 	.unwrap();
 	let mut transaction = index.env.write_txn().unwrap();
@@ -111,16 +111,16 @@ async fn command_objects_can_be_empty_or_multiple_without_a_stored_command() {
 		let objects = (0..count).map(object_id).collect::<Vec<_>>();
 		let mut process = process_arg(id.clone(), Vec::new(), command_id.clone());
 		process.command = Some(objects.clone());
-		let mut items = objects
+		let mut writes = objects
 			.iter()
 			.map(|id| {
 				let mut object = object_arg(id.clone(), [], 1);
 				object.storage.insert(tg::object::storage::Set::SUBTREE);
-				tangram_index::Item::PutObject(Box::new(object))
+				tangram_index::Write::PutObject(Box::new(object))
 			})
 			.collect::<Vec<_>>();
-		items.push(tangram_index::Item::PutProcess(Box::new(process)));
-		let arg = tangram_index::write::Arg { items };
+		writes.push(tangram_index::Write::PutProcess(Box::new(process)));
+		let arg = tangram_index::write::Arg { writes };
 		index.write(arg).await.unwrap().unwrap();
 		loop {
 			let output = index
@@ -189,7 +189,7 @@ async fn cleans_command_cache_key_without_command_objects() {
 		.unwrap(),
 	);
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutProcess(Box::new(process))],
+		writes: vec![tangram_index::Write::PutProcess(Box::new(process))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	assert_eq!(
@@ -233,7 +233,7 @@ async fn object_put_touched_at_does_not_regress() {
 		let mut arg = object_arg(id.clone(), [], 1);
 		arg.touched_at = touched_at;
 		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutObject(Box::new(arg))],
+			writes: vec![tangram_index::Write::PutObject(Box::new(arg))],
 		};
 		index.write(arg).await.unwrap().unwrap();
 		let object = index.try_get_object(&id).await.unwrap().unwrap();
@@ -276,12 +276,12 @@ async fn account_storage_deduplicates_a_diamond_and_cleans() {
 	let d = object_id(4);
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(d.clone(), [], 4))),
-			tangram_index::Item::PutObject(Box::new(object_arg(b.clone(), [d.clone()], 3))),
-			tangram_index::Item::PutObject(Box::new(object_arg(c.clone(), [d], 2))),
-			tangram_index::Item::PutObject(Box::new(object_arg(a.clone(), [b, c], 1))),
-			tangram_index::Item::PutAccountObject(Box::new(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(d.clone(), [], 4))),
+			tangram_index::Write::PutObject(Box::new(object_arg(b.clone(), [d.clone()], 3))),
+			tangram_index::Write::PutObject(Box::new(object_arg(c.clone(), [d], 2))),
+			tangram_index::Write::PutObject(Box::new(object_arg(a.clone(), [b, c], 1))),
+			tangram_index::Write::PutAccountObject(Box::new(
 				tangram_index::usage::storage::put::ObjectArg {
 					account: account.clone(),
 					object: a,
@@ -335,19 +335,19 @@ async fn account_storage_traverses_process_relationships() {
 	let root = tg::process::Id::new();
 	let account = tangram_index::usage::Account::Organization(tg::organization::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(command.clone(), [], 7))),
-			tangram_index::Item::PutProcess(Box::new(process_arg(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(command.clone(), [], 7))),
+			tangram_index::Write::PutProcess(Box::new(process_arg(
 				child.clone(),
 				Vec::new(),
 				command.clone(),
 			))),
-			tangram_index::Item::PutProcess(Box::new(process_arg(
+			tangram_index::Write::PutProcess(Box::new(process_arg(
 				root.clone(),
 				vec![child],
 				command,
 			))),
-			tangram_index::Item::PutAccountProcess(Box::new(
+			tangram_index::Write::PutAccountProcess(Box::new(
 				tangram_index::usage::storage::put::ProcessArg {
 					account: account.clone(),
 					process: root,
@@ -405,10 +405,10 @@ async fn account_storage_traverses_new_process_relationships() {
 		touched_at: 1,
 	};
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(command.clone(), [], 7))),
-			tangram_index::Item::PutProcess(Box::new(partial_root)),
-			tangram_index::Item::PutAccountProcess(Box::new(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(command.clone(), [], 7))),
+			tangram_index::Write::PutProcess(Box::new(partial_root)),
+			tangram_index::Write::PutAccountProcess(Box::new(
 				tangram_index::usage::storage::put::ProcessArg {
 					account: account.clone(),
 					process: root.clone(),
@@ -433,9 +433,9 @@ async fn account_storage_traverses_new_process_relationships() {
 	root_arg.log = None;
 	root_arg.output = None;
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutProcess(Box::new(process_arg(child, Vec::new(), command))),
-			tangram_index::Item::PutProcess(Box::new(root_arg)),
+		writes: vec![
+			tangram_index::Write::PutProcess(Box::new(process_arg(child, Vec::new(), command))),
+			tangram_index::Write::PutProcess(Box::new(root_arg)),
 		],
 	};
 	index.write(arg).await.unwrap().unwrap();
@@ -461,13 +461,13 @@ async fn account_storage_traverses_objects_indexed_after_their_parents() {
 	let parent = object_id(16);
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(
 				parent.clone(),
 				[child.clone()],
 				3,
 			))),
-			tangram_index::Item::PutAccountObject(Box::new(
+			tangram_index::Write::PutAccountObject(Box::new(
 				tangram_index::usage::storage::put::ObjectArg {
 					account: account.clone(),
 					object: parent,
@@ -492,7 +492,7 @@ async fn account_storage_traverses_objects_indexed_after_their_parents() {
 
 	index
 		.write(tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutObject(Box::new(object_arg(
+			writes: vec![tangram_index::Write::PutObject(Box::new(object_arg(
 				child,
 				[],
 				5,
@@ -527,15 +527,15 @@ async fn account_storage_traverses_a_tagged_process_log_indexed_later() {
 	let mut process_arg = process_arg(process.clone(), Vec::new(), command.clone());
 	process_arg.log = Some(tg::update::Update::Set(log.clone()));
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutUser(Box::new(tangram_index::user::put::Arg {
+		writes: vec![
+			tangram_index::Write::PutUser(Box::new(tangram_index::user::put::Arg {
 				billing_ready: None,
 				id: user.clone(),
 				specifier: "user".parse().unwrap(),
 			})),
-			tangram_index::Item::PutObject(Box::new(object_arg(command, [], 7))),
-			tangram_index::Item::PutProcess(Box::new(process_arg)),
-			tangram_index::Item::PutTag(Box::new(tangram_index::tag::put::Arg {
+			tangram_index::Write::PutObject(Box::new(object_arg(command, [], 7))),
+			tangram_index::Write::PutProcess(Box::new(process_arg)),
+			tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
 				captures: tangram_index::permission::capture::Captures::default(),
 				groups: Vec::new(),
 				permissions: Vec::new(),
@@ -548,7 +548,7 @@ async fn account_storage_traverses_a_tagged_process_log_indexed_later() {
 				specifier: "user/tag".parse().unwrap(),
 				target: tg::Either::Right(process.clone()),
 			})),
-			tangram_index::Item::PutPermission(Box::new(tangram_index::permission::put::Arg {
+			tangram_index::Write::PutPermission(Box::new(tangram_index::permission::put::Arg {
 				created_at: 0,
 				permissions: tg::authorization::permission::Set::Process(
 					vec![
@@ -564,7 +564,7 @@ async fn account_storage_traverses_a_tagged_process_log_indexed_later() {
 				time_to_touch: None,
 				version: Some("initial".into()),
 			})),
-			tangram_index::Item::PutAccountProcess(Box::new(
+			tangram_index::Write::PutAccountProcess(Box::new(
 				tangram_index::usage::storage::put::ProcessArg {
 					account: account.clone(),
 					process,
@@ -609,7 +609,7 @@ async fn account_storage_traverses_a_tagged_process_log_indexed_later() {
 
 	index
 		.write(tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutObject(Box::new(object_arg(
+			writes: vec![tangram_index::Write::PutObject(Box::new(object_arg(
 				log,
 				[],
 				5,
@@ -641,14 +641,14 @@ async fn account_storage_traverses_processes_indexed_after_their_parents() {
 	let parent = tg::process::Id::new();
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(command.clone(), [], 7))),
-			tangram_index::Item::PutProcess(Box::new(process_arg(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(command.clone(), [], 7))),
+			tangram_index::Write::PutProcess(Box::new(process_arg(
 				parent.clone(),
 				vec![child.clone()],
 				command.clone(),
 			))),
-			tangram_index::Item::PutAccountProcess(Box::new(
+			tangram_index::Write::PutAccountProcess(Box::new(
 				tangram_index::usage::storage::put::ProcessArg {
 					account: account.clone(),
 					process: parent,
@@ -673,7 +673,7 @@ async fn account_storage_traverses_processes_indexed_after_their_parents() {
 
 	index
 		.write(tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutProcess(Box::new(process_arg(
+			writes: vec![tangram_index::Write::PutProcess(Box::new(process_arg(
 				child,
 				Vec::new(),
 				command,
@@ -704,14 +704,14 @@ async fn account_storage_is_retained_by_a_tag() {
 	let account = tangram_index::usage::Account::User(user.clone());
 	let tag = tg::tag::Id::new();
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutUser(Box::new(tangram_index::user::put::Arg {
+		writes: vec![
+			tangram_index::Write::PutUser(Box::new(tangram_index::user::put::Arg {
 				billing_ready: None,
 				id: user.clone(),
 				specifier: "user".parse().unwrap(),
 			})),
-			tangram_index::Item::PutObject(Box::new(object_arg(object.clone(), [], 5))),
-			tangram_index::Item::PutTag(Box::new(tangram_index::tag::put::Arg {
+			tangram_index::Write::PutObject(Box::new(object_arg(object.clone(), [], 5))),
+			tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
 				captures: tangram_index::permission::capture::Captures::default(),
 				groups: Vec::new(),
 				permissions: Vec::new(),
@@ -724,7 +724,7 @@ async fn account_storage_is_retained_by_a_tag() {
 				specifier: "user/tag".parse().unwrap(),
 				target: tg::Either::Left(object.clone()),
 			})),
-			tangram_index::Item::PutPermission(Box::new(tangram_index::permission::put::Arg {
+			tangram_index::Write::PutPermission(Box::new(tangram_index::permission::put::Arg {
 				created_at: 0,
 				permissions: tg::authorization::permission::Set::Object(
 					tg::authorization::permission::object::Set::SUBTREE,
@@ -735,7 +735,7 @@ async fn account_storage_is_retained_by_a_tag() {
 				time_to_touch: None,
 				version: Some("initial".into()),
 			})),
-			tangram_index::Item::PutAccountObject(Box::new(
+			tangram_index::Write::PutAccountObject(Box::new(
 				tangram_index::usage::storage::put::ObjectArg {
 					account: account.clone(),
 					object,
@@ -765,7 +765,7 @@ async fn account_storage_is_retained_by_a_tag() {
 
 	index
 		.write(tangram_index::write::Arg {
-			items: vec![tangram_index::Item::DeleteTag(Box::new(
+			writes: vec![tangram_index::Write::DeleteTag(Box::new(
 				tangram_index::tag::delete::Arg { id: tag },
 			))],
 		})
@@ -812,12 +812,12 @@ async fn account_storage_is_not_retained_by_a_tag_without_permissions() {
 					tg::authorization::permission::Set::Process(
 						tg::authorization::permission::process::Set::SUBTREE,
 					),
-					tangram_index::Item::PutProcess(Box::new(process_arg(
+					tangram_index::Write::PutProcess(Box::new(process_arg(
 						process.clone(),
 						Vec::new(),
 						object,
 					))),
-					tangram_index::Item::PutAccountProcess(Box::new(
+					tangram_index::Write::PutAccountProcess(Box::new(
 						tangram_index::usage::storage::put::ProcessArg {
 							account: account.clone(),
 							process: process.clone(),
@@ -836,8 +836,8 @@ async fn account_storage_is_not_retained_by_a_tag_without_permissions() {
 					tg::authorization::permission::Set::Object(
 						tg::authorization::permission::object::Set::SUBTREE,
 					),
-					tangram_index::Item::PutObject(Box::new(object_arg(object.clone(), [], 5))),
-					tangram_index::Item::PutAccountObject(Box::new(
+					tangram_index::Write::PutObject(Box::new(object_arg(object.clone(), [], 5))),
+					tangram_index::Write::PutAccountObject(Box::new(
 						tangram_index::usage::storage::put::ObjectArg {
 							account: account.clone(),
 							object: object.clone(),
@@ -852,9 +852,9 @@ async fn account_storage_is_not_retained_by_a_tag_without_permissions() {
 			};
 
 			// Create the tag before the account independently stores its target.
-			let mut items = vec![
+			let mut writes = vec![
 				stored,
-				tangram_index::Item::PutTag(Box::new(tangram_index::tag::put::Arg {
+				tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
 					account: Some(account.clone()),
 					captures: tangram_index::permission::capture::Captures::default(),
 					id: tag.clone(),
@@ -878,9 +878,9 @@ async fn account_storage_is_not_retained_by_a_tag_without_permissions() {
 					time_to_touch: None,
 					version: Some("initial".into()),
 				};
-				items.push(tangram_index::Item::PutPermission(Box::new(arg)));
+				writes.push(tangram_index::Write::PutPermission(Box::new(arg)));
 			}
-			let arg = tangram_index::write::Arg { items };
+			let arg = tangram_index::write::Arg { writes };
 			index.write(arg).await.unwrap().unwrap();
 			while index
 				.update_batch(tangram_index::update::Kind::Usage, 100)
@@ -899,7 +899,7 @@ async fn account_storage_is_not_retained_by_a_tag_without_permissions() {
 
 			// Account for an independent push of the target.
 			let arg = tangram_index::write::Arg {
-				items: vec![associated],
+				writes: vec![associated],
 			};
 			index.write(arg).await.unwrap().unwrap();
 
@@ -935,7 +935,7 @@ async fn touching_does_not_create_a_storage_entry() {
 	let object = object_id(30);
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutObject(Box::new(object_arg(
+		writes: vec![tangram_index::Write::PutObject(Box::new(object_arg(
 			object.clone(),
 			[],
 			5,
@@ -962,9 +962,9 @@ async fn touching_an_object_with_its_account_updates_both_lifetimes() {
 	let object = object_id(31);
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(object.clone(), [], 5))),
-			tangram_index::Item::PutAccountObject(Box::new(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(object.clone(), [], 5))),
+			tangram_index::Write::PutAccountObject(Box::new(
 				tangram_index::usage::storage::put::ObjectArg {
 					account: account.clone(),
 					object: object.clone(),
@@ -1011,14 +1011,14 @@ async fn touching_a_process_with_its_account_updates_both_lifetimes() {
 	let process = tg::process::Id::new();
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(command.clone(), [], 5))),
-			tangram_index::Item::PutProcess(Box::new(process_arg(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(command.clone(), [], 5))),
+			tangram_index::Write::PutProcess(Box::new(process_arg(
 				process.clone(),
 				Vec::new(),
 				command,
 			))),
-			tangram_index::Item::PutAccountProcess(Box::new(
+			tangram_index::Write::PutAccountProcess(Box::new(
 				tangram_index::usage::storage::put::ProcessArg {
 					account: account.clone(),
 					process: process.clone(),
@@ -1063,9 +1063,9 @@ async fn touching_with_an_account_honors_time_to_touch() {
 	let object = object_id(33);
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(object.clone(), [], 5))),
-			tangram_index::Item::PutAccountObject(Box::new(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(object.clone(), [], 5))),
+			tangram_index::Write::PutAccountObject(Box::new(
 				tangram_index::usage::storage::put::ObjectArg {
 					account: account.clone(),
 					object: object.clone(),
@@ -1177,10 +1177,10 @@ async fn touching_does_not_change_the_permissions_of_an_existing_storage_entry()
 	let parent = object_id(39);
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(child.clone(), [], 4))),
-			tangram_index::Item::PutObject(Box::new(object_arg(parent.clone(), [child], 3))),
-			tangram_index::Item::PutAccountObject(Box::new(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(child.clone(), [], 4))),
+			tangram_index::Write::PutObject(Box::new(object_arg(parent.clone(), [child], 3))),
+			tangram_index::Write::PutAccountObject(Box::new(
 				tangram_index::usage::storage::put::ObjectArg {
 					account: account.clone(),
 					object: parent.clone(),
@@ -1271,9 +1271,9 @@ async fn touching_puts_a_missing_process_storage_entry_with_the_permissions() {
 	let missing = tg::process::Id::new();
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(command.clone(), [], 5))),
-			tangram_index::Item::PutProcess(Box::new(process_arg(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(command.clone(), [], 5))),
+			tangram_index::Write::PutProcess(Box::new(process_arg(
 				process.clone(),
 				Vec::new(),
 				command,
@@ -1320,11 +1320,11 @@ fn object_permissions(
 }
 
 async fn put_objects(index: &Index, objects: Vec<tangram_index::object::put::Arg>) {
-	let items = objects
+	let writes = objects
 		.into_iter()
-		.map(|arg| tangram_index::Item::PutObject(Box::new(arg)))
+		.map(|arg| tangram_index::Write::PutObject(Box::new(arg)))
 		.collect();
-	let arg = tangram_index::write::Arg { items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 }
 
@@ -1373,7 +1373,7 @@ fn rejects_zero_usage_partitions() {
 		read_transaction_concurrency: 4,
 		usage_partition_total: 0,
 		write_channel_capacity: 256,
-		write_operation_batch_size: 100_000,
+		writer_batch_size: 100_000,
 	});
 	assert!(result.is_err());
 }
@@ -1385,7 +1385,7 @@ async fn subtree_storage_requires_node_storage() {
 	let mut object = object_arg(id.clone(), [], 1);
 	object.storage = tg::object::storage::Set::empty();
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutObject(Box::new(object.clone()))],
+		writes: vec![tangram_index::Write::PutObject(Box::new(object.clone()))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	loop {
@@ -1408,7 +1408,7 @@ async fn subtree_storage_requires_node_storage() {
 	);
 	object.storage = tg::object::storage::Set::NODE;
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutObject(Box::new(object))],
+		writes: vec![tangram_index::Write::PutObject(Box::new(object))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	loop {
@@ -1442,7 +1442,7 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 					tg::authorization::permission::Set::Process(
 						tg::authorization::permission::process::Set::SUBTREE,
 					),
-					tangram_index::Item::PutProcess(Box::new(process_arg(
+					tangram_index::Write::PutProcess(Box::new(process_arg(
 						process,
 						Vec::new(),
 						object,
@@ -1455,7 +1455,7 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 					tg::authorization::permission::Set::Object(
 						tg::authorization::permission::object::Set::SUBTREE,
 					),
-					tangram_index::Item::PutObject(Box::new(object_arg(object, [], 5))),
+					tangram_index::Write::PutObject(Box::new(object_arg(object, [], 5))),
 				)
 			};
 			let mut tag = tangram_index::tag::put::Arg {
@@ -1471,7 +1471,7 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 				touched_at: created_at,
 				version: "initial".into(),
 			};
-			let mut items = vec![stored, tangram_index::Item::PutTag(Box::new(tag.clone()))];
+			let mut writes = vec![stored, tangram_index::Write::PutTag(Box::new(tag.clone()))];
 			if has_permissions {
 				let arg = tangram_index::permission::put::Arg {
 					created_at,
@@ -1482,10 +1482,10 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 					time_to_touch: None,
 					version: Some("initial".into()),
 				};
-				items.push(tangram_index::Item::PutPermission(Box::new(arg)));
+				writes.push(tangram_index::Write::PutPermission(Box::new(arg)));
 			}
 			index
-				.write(tangram_index::write::Arg { items })
+				.write(tangram_index::write::Arg { writes })
 				.await
 				.unwrap()
 				.unwrap();
@@ -1571,24 +1571,24 @@ async fn tag_storage_follows_captured_object_permissions() {
 			let inaccessible = object_id(1103);
 			let created_at = 3600;
 			let arg = tangram_index::write::Arg {
-				items: vec![
-					tangram_index::Item::PutObject(Box::new(object_arg(
+				writes: vec![
+					tangram_index::Write::PutObject(Box::new(object_arg(
 						root.clone(),
 						[captured.clone(), inaccessible.clone()],
 						1,
 					))),
-					tangram_index::Item::PutObject(Box::new(object_arg(
+					tangram_index::Write::PutObject(Box::new(object_arg(
 						captured.clone(),
 						[child.clone()],
 						2,
 					))),
-					tangram_index::Item::PutObject(Box::new(object_arg(child.clone(), [], 3))),
-					tangram_index::Item::PutObject(Box::new(object_arg(
+					tangram_index::Write::PutObject(Box::new(object_arg(child.clone(), [], 3))),
+					tangram_index::Write::PutObject(Box::new(object_arg(
 						inaccessible.clone(),
 						[],
 						4,
 					))),
-					tangram_index::Item::PutTag(Box::new(tangram_index::tag::put::Arg {
+					tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
 						account: Some(account.clone()),
 						captures: tangram_index::permission::capture::Captures::default(),
 						id: tag.clone(),
@@ -1820,12 +1820,12 @@ async fn tag_storage_follows_captured_process_permissions() {
 				},
 			}
 			let arg = tangram_index::write::Arg {
-				items: vec![
-					tangram_index::Item::PutObject(Box::new(object_arg(command, [], 1))),
-					tangram_index::Item::PutObject(Box::new(object_arg(child_output, [], 4))),
-					tangram_index::Item::PutProcess(Box::new(root_arg)),
-					tangram_index::Item::PutProcess(Box::new(child_arg)),
-					tangram_index::Item::PutTag(Box::new(tangram_index::tag::put::Arg {
+				writes: vec![
+					tangram_index::Write::PutObject(Box::new(object_arg(command, [], 1))),
+					tangram_index::Write::PutObject(Box::new(object_arg(child_output, [], 4))),
+					tangram_index::Write::PutProcess(Box::new(root_arg)),
+					tangram_index::Write::PutProcess(Box::new(child_arg)),
+					tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
 						account: Some(account.clone()),
 						captures: tangram_index::permission::capture::Captures::default(),
 						id: tag.clone(),
@@ -1861,13 +1861,13 @@ async fn tag_storage_follows_captured_process_permissions() {
 
 			// Index the output subtree after capturing the process permissions.
 			let arg = tangram_index::write::Arg {
-				items: vec![
-					tangram_index::Item::PutObject(Box::new(object_arg(
+				writes: vec![
+					tangram_index::Write::PutObject(Box::new(object_arg(
 						output,
 						[output_child.clone()],
 						2,
 					))),
-					tangram_index::Item::PutObject(Box::new(object_arg(output_child, [], 3))),
+					tangram_index::Write::PutObject(Box::new(object_arg(output_child, [], 3))),
 				],
 			};
 			index.write(arg).await.unwrap().unwrap();
@@ -1949,10 +1949,10 @@ async fn tag_storage_updates_permissions_after_push_retention_and_capture() {
 	let tag = tg::tag::Id::new();
 	let created_at = 3600;
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(root.clone(), [child.clone()], 1))),
-			tangram_index::Item::PutObject(Box::new(object_arg(child.clone(), [], 2))),
-			tangram_index::Item::PutTag(Box::new(tangram_index::tag::put::Arg {
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(root.clone(), [child.clone()], 1))),
+			tangram_index::Write::PutObject(Box::new(object_arg(child.clone(), [], 2))),
+			tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
 				account: Some(account.clone()),
 				captures: tangram_index::permission::capture::Captures::default(),
 				id: tag.clone(),
@@ -1965,7 +1965,7 @@ async fn tag_storage_updates_permissions_after_push_retention_and_capture() {
 				touched_at: created_at,
 				version: "initial".into(),
 			})),
-			tangram_index::Item::PutAccountObject(Box::new(
+			tangram_index::Write::PutAccountObject(Box::new(
 				tangram_index::usage::storage::put::ObjectArg {
 					account: account.clone(),
 					object: root.clone(),
@@ -2061,10 +2061,10 @@ async fn account_storage_uses_cached_references_until_a_parent_changes() {
 	let root = object_id(1400);
 	let child = object_id(1401);
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(root.clone(), [child.clone()], 1))),
-			tangram_index::Item::PutObject(Box::new(object_arg(child.clone(), [], 2))),
-			tangram_index::Item::PutAccountObject(Box::new(
+		writes: vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(root.clone(), [child.clone()], 1))),
+			tangram_index::Write::PutObject(Box::new(object_arg(child.clone(), [], 2))),
+			tangram_index::Write::PutAccountObject(Box::new(
 				tangram_index::usage::storage::put::ObjectArg {
 					account: account.clone(),
 					object: root.clone(),
@@ -2257,11 +2257,11 @@ async fn tag_storage_merges_queued_permissions_and_retains_the_other_tag() {
 	let mut process_arg = process_arg(process.clone(), Vec::new(), command.clone());
 	process_arg.log = Some(tg::update::Update::Set(log.clone()));
 	process_arg.output = Some(tg::update::Update::Set(vec![output.clone()]));
-	let mut items = vec![
-		tangram_index::Item::PutObject(Box::new(object_arg(command, [], 1))),
-		tangram_index::Item::PutObject(Box::new(object_arg(log, [], 2))),
-		tangram_index::Item::PutObject(Box::new(object_arg(output, [], 3))),
-		tangram_index::Item::PutProcess(Box::new(process_arg)),
+	let mut writes = vec![
+		tangram_index::Write::PutObject(Box::new(object_arg(command, [], 1))),
+		tangram_index::Write::PutObject(Box::new(object_arg(log, [], 2))),
+		tangram_index::Write::PutObject(Box::new(object_arg(output, [], 3))),
+		tangram_index::Write::PutProcess(Box::new(process_arg)),
 	];
 	for (id, name) in [(&log_tag, "log"), (&output_tag, "output")] {
 		let arg = tangram_index::tag::put::Arg {
@@ -2277,9 +2277,9 @@ async fn tag_storage_merges_queued_permissions_and_retains_the_other_tag() {
 			touched_at: created_at,
 			version: "initial".into(),
 		};
-		items.push(tangram_index::Item::PutTag(Box::new(arg)));
+		writes.push(tangram_index::Write::PutTag(Box::new(arg)));
 	}
-	let arg = tangram_index::write::Arg { items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 
 	// Different permission additions at the same timestamp must both survive queueing.
@@ -2375,7 +2375,7 @@ async fn tag_storage_expands_permissions_during_propagation() {
 	let logs = Vec::from_fn(processes.len(), |index| object_id(1700 + index as u64));
 	let command = object_id(1800);
 	let tag = tg::tag::Id::new();
-	let mut items = Vec::new();
+	let mut writes = Vec::new();
 	for (position, (id, log)) in processes.iter().zip(&logs).enumerate() {
 		let children = match position {
 			0 => children.to_vec(),
@@ -2384,8 +2384,8 @@ async fn tag_storage_expands_permissions_during_propagation() {
 		};
 		let mut arg = process_arg((*id).clone(), children, command.clone());
 		arg.log = Some(tg::update::Update::Set(log.clone()));
-		items.push(tangram_index::Item::PutProcess(Box::new(arg)));
-		items.push(tangram_index::Item::PutObject(Box::new(object_arg(
+		writes.push(tangram_index::Write::PutProcess(Box::new(arg)));
+		writes.push(tangram_index::Write::PutObject(Box::new(object_arg(
 			log.clone(),
 			[],
 			position as u64 + 1,
@@ -2404,8 +2404,8 @@ async fn tag_storage_expands_permissions_during_propagation() {
 		touched_at: 3600,
 		version: "initial".into(),
 	};
-	items.push(tangram_index::Item::PutTag(Box::new(arg)));
-	let arg = tangram_index::write::Arg { items };
+	writes.push(tangram_index::Write::PutTag(Box::new(arg)));
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 	let mut permission = tangram_index::permission::put::Arg {
 		created_at: 3600,
@@ -2560,44 +2560,44 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 	} else {
 		tag.clone()
 	};
-	let (root, child, leaf, mut items) = if processes {
+	let (root, child, leaf, mut writes) = if processes {
 		let root = tg::process::Id::new();
 		let child = tg::process::Id::new();
 		let leaf = tg::process::Id::new();
 		let command = object_id(1603);
-		let items = vec![
-			tangram_index::Item::PutProcess(Box::new(process_arg(
+		let writes = vec![
+			tangram_index::Write::PutProcess(Box::new(process_arg(
 				root.clone(),
 				vec![child.clone()],
 				command.clone(),
 			))),
-			tangram_index::Item::PutProcess(Box::new(process_arg(
+			tangram_index::Write::PutProcess(Box::new(process_arg(
 				child.clone(),
 				vec![leaf.clone()],
 				command.clone(),
 			))),
-			tangram_index::Item::PutProcess(Box::new(process_arg(leaf.clone(), vec![], command))),
+			tangram_index::Write::PutProcess(Box::new(process_arg(leaf.clone(), vec![], command))),
 		];
 		(
 			tg::Either::Right(root),
 			tg::Either::Right(child),
 			tg::Either::Right(leaf),
-			items,
+			writes,
 		)
 	} else {
 		let root = object_id(1600);
 		let child = object_id(1601);
 		let leaf = object_id(1602);
-		let items = vec![
-			tangram_index::Item::PutObject(Box::new(object_arg(root.clone(), [child.clone()], 1))),
-			tangram_index::Item::PutObject(Box::new(object_arg(child.clone(), [leaf.clone()], 2))),
-			tangram_index::Item::PutObject(Box::new(object_arg(leaf.clone(), [], 3))),
+		let writes = vec![
+			tangram_index::Write::PutObject(Box::new(object_arg(root.clone(), [child.clone()], 1))),
+			tangram_index::Write::PutObject(Box::new(object_arg(child.clone(), [leaf.clone()], 2))),
+			tangram_index::Write::PutObject(Box::new(object_arg(leaf.clone(), [], 3))),
 		];
 		(
 			tg::Either::Left(root),
 			tg::Either::Left(child),
 			tg::Either::Left(leaf),
-			items,
+			writes,
 		)
 	};
 	let tags = if delete_tag {
@@ -2619,9 +2619,9 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 			touched_at: 3600,
 			version: "initial".into(),
 		};
-		items.push(tangram_index::Item::PutTag(Box::new(arg)));
+		writes.push(tangram_index::Write::PutTag(Box::new(arg)));
 	}
-	let arg = tangram_index::write::Arg { items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 	let node = if processes {
 		tg::authorization::Permission::Process(

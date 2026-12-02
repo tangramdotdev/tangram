@@ -16,20 +16,22 @@ async fn try_get_ancestors() {
 	let parent = tg::group::Id::new();
 	let child = tg::group::Id::new();
 	let arg = tangram_index::write::Arg {
-		items: vec![
-			tangram_index::Item::PutOrganization(Box::new(tangram_index::organization::put::Arg {
-				billing_ready: None,
-				id: organization.clone(),
-				specifier: tg::Specifier::from_str("organization").unwrap(),
-			})),
-			tangram_index::Item::PutGroup(Box::new(tangram_index::group::put::Arg {
+		writes: vec![
+			tangram_index::Write::PutOrganization(Box::new(
+				tangram_index::organization::put::Arg {
+					billing_ready: None,
+					id: organization.clone(),
+					specifier: tg::Specifier::from_str("organization").unwrap(),
+				},
+			)),
+			tangram_index::Write::PutGroup(Box::new(tangram_index::group::put::Arg {
 				groups: Vec::new(),
 				id: parent.clone(),
 				parent: Some(organization.clone().into()),
 				permissions: Vec::new(),
 				specifier: tg::Specifier::from_str("organization/parent").unwrap(),
 			})),
-			tangram_index::Item::PutGroup(Box::new(tangram_index::group::put::Arg {
+			tangram_index::Write::PutGroup(Box::new(tangram_index::group::put::Arg {
 				groups: Vec::new(),
 				id: child.clone(),
 				parent: Some(parent.clone().into()),

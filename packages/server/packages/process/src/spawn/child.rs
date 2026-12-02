@@ -216,12 +216,12 @@ impl Component {
 			time_to_touch: session.server.config.process.time_to_touch,
 			touched_at: now,
 		};
-		let mut items = Vec::with_capacity(3);
+		let mut writes = Vec::with_capacity(3);
 		if let Some(parent_arg) = parent_arg {
-			items.push(tangram_index::Item::PutProcess(Box::new(parent_arg)));
+			writes.push(tangram_index::Write::PutProcess(Box::new(parent_arg)));
 		}
-		items.push(tangram_index::Item::PutProcess(Box::new(child_arg)));
-		let arg = tangram_index::write::Arg { items };
+		writes.push(tangram_index::Write::PutProcess(Box::new(child_arg)));
+		let arg = tangram_index::write::Arg { writes };
 		session
 			.server
 			.components

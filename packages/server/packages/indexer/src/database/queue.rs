@@ -109,7 +109,7 @@ impl Indexer {
 			return Ok(0);
 		}
 
-		// Deserialize the index items.
+		// Deserialize the index writes.
 		let count = entries.len();
 		let batch = entries.last().unwrap().batch;
 		let mut args = Vec::with_capacity(count);
@@ -190,21 +190,21 @@ impl Indexer {
 	fn database_index_queue_batch_contains_named_node_mutation(
 		arg: &tangram_index::write::Arg,
 	) -> bool {
-		arg.items
+		arg.writes
 			.iter()
-			.any(|item| Self::database_index_queue_named_node_id(item).is_some())
+			.any(|write| Self::database_index_queue_named_node_id(write).is_some())
 	}
 
-	fn database_index_queue_named_node_id(item: &tangram_index::Item) -> Option<tg::Id> {
-		let id = match item {
-			tangram_index::Item::DeleteGroup(arg) => arg.id.clone().into(),
-			tangram_index::Item::DeleteOrganization(arg) => arg.id.clone().into(),
-			tangram_index::Item::DeleteTag(arg) => arg.id.clone().into(),
-			tangram_index::Item::DeleteUser(arg) => arg.id.clone().into(),
-			tangram_index::Item::PutGroup(arg) => arg.id.clone().into(),
-			tangram_index::Item::PutOrganization(arg) => arg.id.clone().into(),
-			tangram_index::Item::PutTag(arg) => arg.id.clone().into(),
-			tangram_index::Item::PutUser(arg) => arg.id.clone().into(),
+	fn database_index_queue_named_node_id(write: &tangram_index::Write) -> Option<tg::Id> {
+		let id = match write {
+			tangram_index::Write::DeleteGroup(arg) => arg.id.clone().into(),
+			tangram_index::Write::DeleteOrganization(arg) => arg.id.clone().into(),
+			tangram_index::Write::DeleteTag(arg) => arg.id.clone().into(),
+			tangram_index::Write::DeleteUser(arg) => arg.id.clone().into(),
+			tangram_index::Write::PutGroup(arg) => arg.id.clone().into(),
+			tangram_index::Write::PutOrganization(arg) => arg.id.clone().into(),
+			tangram_index::Write::PutTag(arg) => arg.id.clone().into(),
+			tangram_index::Write::PutUser(arg) => arg.id.clone().into(),
 			_ => return None,
 		};
 
@@ -216,7 +216,7 @@ impl Indexer {
 		arg: tangram_index::write::Arg,
 	) -> tg::Result<(tangram_index::write::Arg, Vec<NamedCheckout>)> {
 		let ids = arg
-			.items
+			.writes
 			.iter()
 			.filter_map(Self::database_index_queue_named_node_id)
 			.collect::<BTreeSet<_>>()
@@ -229,40 +229,40 @@ impl Indexer {
 			.try_get_named_checkout_nodes(&self.server, &ids)
 			.await?;
 		let mut invalidations = BTreeMap::<tg::Id, tg::Specifier>::new();
-		let mut items = Vec::with_capacity(arg.items.len());
-		for item in arg.items {
-			let invalidation = match &item {
-				tangram_index::Item::DeleteGroup(arg) => {
+		let mut writes = Vec::with_capacity(arg.writes.len());
+		for write in arg.writes {
+			let invalidation = match &write {
+				tangram_index::Write::DeleteGroup(arg) => {
 					let id = tg::Id::from(arg.id.clone());
 					nodes.get(&id).map(|node| (id, node.specifier.clone()))
 				},
-				tangram_index::Item::DeleteOrganization(arg) => {
+				tangram_index::Write::DeleteOrganization(arg) => {
 					let id = tg::Id::from(arg.id.clone());
 					nodes.get(&id).map(|node| (id, node.specifier.clone()))
 				},
-				tangram_index::Item::DeleteTag(arg) => {
+				tangram_index::Write::DeleteTag(arg) => {
 					let id = tg::Id::from(arg.id.clone());
 					nodes.get(&id).map(|node| (id, node.specifier.clone()))
 				},
-				tangram_index::Item::DeleteUser(arg) => {
+				tangram_index::Write::DeleteUser(arg) => {
 					let id = tg::Id::from(arg.id.clone());
 					nodes.get(&id).map(|node| (id, node.specifier.clone()))
 				},
-				tangram_index::Item::PutGroup(arg) => {
+				tangram_index::Write::PutGroup(arg) => {
 					let id = tg::Id::from(arg.id.clone());
 					nodes
 						.get(&id)
 						.filter(|node| node.parent != arg.parent || node.specifier != arg.specifier)
 						.map(|node| (id, node.specifier.clone()))
 				},
-				tangram_index::Item::PutOrganization(arg) => {
+				tangram_index::Write::PutOrganization(arg) => {
 					let id = tg::Id::from(arg.id.clone());
 					nodes
 						.get(&id)
 						.filter(|node| node.specifier != arg.specifier)
 						.map(|node| (id, node.specifier.clone()))
 				},
-				tangram_index::Item::PutTag(arg) => {
+				tangram_index::Write::PutTag(arg) => {
 					let id = tg::Id::from(arg.id.clone());
 					nodes
 						.get(&id)
@@ -273,7 +273,7 @@ impl Indexer {
 						})
 						.map(|node| (id, node.specifier.clone()))
 				},
-				tangram_index::Item::PutUser(arg) => {
+				tangram_index::Write::PutUser(arg) => {
 					let id = tg::Id::from(arg.id.clone());
 					nodes
 						.get(&id)
@@ -283,18 +283,18 @@ impl Indexer {
 				_ => None,
 			};
 			if let Some((id, specifier)) = invalidation {
-				items.push(tangram_index::Item::DeleteCheckout(Box::new(
+				writes.push(tangram_index::Write::DeleteCheckout(Box::new(
 					tangram_index::checkout::delete::Arg { id: id.clone() },
 				)));
 				invalidations.insert(id, specifier);
 			}
-			items.push(item);
+			writes.push(write);
 		}
 		let invalidations = invalidations
 			.into_iter()
 			.map(|(id, specifier)| NamedCheckout { id, specifier })
 			.collect();
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes };
 
 		Ok((arg, invalidations))
 	}

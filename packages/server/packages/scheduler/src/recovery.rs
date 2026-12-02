@@ -695,10 +695,10 @@ impl SchedulerState {
 					boot: request.boot,
 					sandbox: request.sandbox.clone(),
 				};
-				let items = vec![tangram_index::Item::DeleteSchedulerSandbox(Box::new(
+				let writes = vec![tangram_index::Write::DeleteSchedulerSandbox(Box::new(
 					delete,
 				))];
-				let arg = tangram_index::write::Arg { items };
+				let arg = tangram_index::write::Arg { writes };
 				let result = scheduler
 					.server
 					.components

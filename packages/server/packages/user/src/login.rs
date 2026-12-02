@@ -380,7 +380,7 @@ impl Component {
 				.execute(statement.into(), db::params![id.to_string(), name])
 				.await;
 			tangram_server_core::database::retry!(result, "failed to execute the statement");
-			batch.items.push(tangram_index::Item::PutUser(Box::new(
+			batch.writes.push(tangram_index::Write::PutUser(Box::new(
 				tangram_index::user::put::Arg {
 					billing_ready: Some(false),
 					id: id.clone(),

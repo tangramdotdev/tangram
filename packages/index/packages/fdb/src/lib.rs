@@ -77,12 +77,12 @@ pub struct Options {
 	pub storage_relation_batch_size: usize,
 	pub usage_update_partition_total: u64,
 	pub usage_partition_total: u64,
-	pub max_write_operation_batch_size: usize,
 	pub verification: VerificationConfig,
-	/// The maximum number of concurrent transactions that write index items.
-	pub write_item_transaction_concurrency: usize,
-	pub write_operation_batch_size: usize,
-	pub write_transaction_concurrency: usize,
+	/// The maximum number of concurrent transactions that apply writes.
+	pub write_batch_concurrency: usize,
+	pub write_batch_size: usize,
+	pub writer_batch_size: usize,
+	pub writer_lane_count: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -164,14 +164,14 @@ impl Index {
 
 		// Spawn the writer task.
 		let max_process_depth = options.max_process_depth;
-		let max_write_operation_batch_size = options.max_write_operation_batch_size;
+		let write_batch_size = options.write_batch_size;
 		let object_permission_time_to_touch = options.object_permission_time_to_touch;
 		let process_data_fragment_size = options.process_data_fragment_size;
 		let process_permission_time_to_touch = options.process_permission_time_to_touch;
 		let storage_relation_batch_size = options.storage_relation_batch_size;
-		let write_item_transaction_concurrency = options.write_item_transaction_concurrency;
-		let write_operation_batch_size = options.write_operation_batch_size;
-		let write_transaction_concurrency = options.write_transaction_concurrency;
+		let write_batch_concurrency = options.write_batch_concurrency;
+		let writer_batch_size = options.writer_batch_size;
+		let writer_lane_count = options.writer_lane_count;
 		tokio::spawn({
 			let database = database.clone();
 			let metrics = metrics.clone();
@@ -180,7 +180,6 @@ impl Index {
 				let arg = writer::Arg {
 					database,
 					max_process_depth,
-					max_write_operation_batch_size,
 					metrics,
 					object_permission_time_to_touch,
 					partition_totals,
@@ -191,9 +190,10 @@ impl Index {
 					receiver_medium: writer_receiver_medium,
 					storage_relation_batch_size,
 					subspace,
-					write_item_transaction_concurrency,
-					write_operation_batch_size,
-					write_transaction_concurrency,
+					write_batch_concurrency,
+					write_batch_size,
+					writer_batch_size,
+					writer_lane_count,
 				};
 				Self::writer_task(arg).await;
 			}
@@ -267,24 +267,24 @@ impl Index {
 				"the FDB index read task concurrency must be greater than zero"
 			));
 		}
-		if options.max_write_operation_batch_size == 0 {
+		if options.write_batch_size == 0 {
 			return Err(tg::error!(
-				"the FDB index max write operation batch size must be greater than zero"
+				"the FDB index write batch size must be greater than zero"
 			));
 		}
-		if options.write_operation_batch_size == 0 {
+		if options.writer_batch_size == 0 {
 			return Err(tg::error!(
-				"the FDB index write operation batch size must be greater than zero"
+				"the FDB index writer batch size must be greater than zero"
 			));
 		}
-		if options.write_item_transaction_concurrency == 0 {
+		if options.write_batch_concurrency == 0 {
 			return Err(tg::error!(
-				"the FDB index write item transaction concurrency must be greater than zero"
+				"the FDB index write batch concurrency must be greater than zero"
 			));
 		}
-		if options.write_transaction_concurrency == 0 {
+		if options.writer_lane_count == 0 {
 			return Err(tg::error!(
-				"the FDB index write transaction concurrency must be greater than zero"
+				"the FDB index writer lane count must be greater than zero"
 			));
 		}
 

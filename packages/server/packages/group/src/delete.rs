@@ -341,8 +341,8 @@ impl Component {
 			tangram_server_core::database::retry!(result, "failed to execute the statement");
 		for row in group_members {
 			batch
-				.items
-				.push(tangram_index::Item::DeleteGroupMember(Box::new(
+				.writes
+				.push(tangram_index::Write::DeleteGroupMember(Box::new(
 					tangram_index::group::member::delete::Arg {
 						group: row.group,
 						member: row.member,
@@ -370,8 +370,8 @@ impl Component {
 			tangram_server_core::database::retry!(result, "failed to execute the statement");
 		for row in organization_members {
 			batch
-				.items
-				.push(tangram_index::Item::DeleteOrganizationMember(Box::new(
+				.writes
+				.push(tangram_index::Write::DeleteOrganizationMember(Box::new(
 					tangram_index::organization::member::delete::Arg {
 						member: row.member,
 						organization: row.organization,
@@ -388,11 +388,13 @@ impl Component {
 			ControlFlow::Break(()) => (),
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
-		batch.items.push(tangram_index::Item::DeleteGroup(Box::new(
-			tangram_index::group::delete::Arg {
-				id: id.clone().try_into()?,
-			},
-		)));
+		batch
+			.writes
+			.push(tangram_index::Write::DeleteGroup(Box::new(
+				tangram_index::group::delete::Arg {
+					id: id.clone().try_into()?,
+				},
+			)));
 		for statement in [
 			format!("delete from group_members where \"group\" = {p}1 or member = {p}1;"),
 			format!("delete from organization_members where member = {p}1;"),

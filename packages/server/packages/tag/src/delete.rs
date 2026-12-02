@@ -192,8 +192,8 @@ impl Component {
 			ControlFlow::Break(()) => (),
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
-		batch.items.extend(tags.iter().map(|tag| {
-			tangram_index::Item::DeleteTag(Box::new(tangram_index::tag::delete::Arg {
+		batch.writes.extend(tags.iter().map(|tag| {
+			tangram_index::Write::DeleteTag(Box::new(tangram_index::tag::delete::Arg {
 				id: tag.id.clone(),
 			}))
 		}));

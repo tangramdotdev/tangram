@@ -495,7 +495,7 @@ impl Component {
 		Ok(ControlFlow::Break(Some((header, stream))))
 	}
 
-	/// Prepare and submit a start's index items, continuing if the index cannot accept them, and failing for any other error.
+	/// Prepare and submit a start's index writes, continuing if the index cannot accept them, and failing for any other error.
 	async fn index_process_control(
 		&self,
 		session: &Session,
@@ -622,16 +622,16 @@ impl Component {
 		};
 
 		// A sandbox created with the process carries it, and otherwise the process refers to its sandbox.
-		let item = if let Some(mut sandbox) = sandbox {
+		let write = if let Some(mut sandbox) = sandbox {
 			sandbox.process = Some(Box::new(process_arg));
-			tangram_index::Item::PutSandbox(Box::new(sandbox))
+			tangram_index::Write::PutSandbox(Box::new(sandbox))
 		} else {
-			tangram_index::Item::PutProcess(Box::new(process_arg))
+			tangram_index::Write::PutProcess(Box::new(process_arg))
 		};
-		let items = vec![item];
+		let writes = vec![write];
 
-		// Submit the prepared batch without waiting for its index commit, continuing if the index cannot accept it.
-		let index_arg = tangram_index::write::Arg { items };
+		// Submit the prepared writes without waiting for their index commit, continuing if the index cannot accept them.
+		let index_arg = tangram_index::write::Arg { writes };
 		let result = session
 			.server
 			.components

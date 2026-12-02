@@ -518,7 +518,6 @@ impl Server {
 							.then(|| {
 								u64::try_from(config.indexer.updates.max_process_depth).unwrap()
 							}),
-						max_write_operation_batch_size: options.max_write_operation_batch_size,
 						object_permission_time_to_touch: config.object.permission_time_to_touch,
 						permission_update_partition_total: options
 							.permission_update_partition_total,
@@ -534,10 +533,10 @@ impl Server {
 						usage_partition_total: options.usage_partition_total,
 						usage_update_partition_total: options.usage_update_partition_total,
 						verification,
-						write_item_transaction_concurrency: options
-							.write_item_transaction_concurrency,
-						write_operation_batch_size: options.write_operation_batch_size,
-						write_transaction_concurrency: options.write_transaction_concurrency,
+						write_batch_concurrency: options.write_batch_concurrency,
+						write_batch_size: options.write_batch_size,
+						writer_batch_size: options.writer_batch_size,
+						writer_lane_count: options.writer_lane_count,
 					};
 					Index::new_fdb(&options)
 						.map_err(|error| tg::error!(!error, "failed to create the index"))?
@@ -573,7 +572,7 @@ impl Server {
 						read_transaction_concurrency: options.read_transaction_concurrency,
 						usage_partition_total: options.usage_partition_total,
 						write_channel_capacity: options.write_channel_capacity,
-						write_operation_batch_size: options.write_operation_batch_size,
+						writer_batch_size: options.writer_batch_size,
 					};
 					Index::new_lmdb(&config)
 						.map_err(|error| tg::error!(!error, "failed to create the index"))?

@@ -250,7 +250,7 @@ impl Component {
 
 		// Write the connection's status. The boot's scheduler removed the boot from its queue in its handoff write.
 		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutSandbox(Box::new(sandbox))],
+			writes: vec![tangram_index::Write::PutSandbox(Box::new(sandbox))],
 		};
 		session
 			.server

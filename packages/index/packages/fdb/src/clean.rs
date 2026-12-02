@@ -1,6 +1,6 @@
 mod key;
 mod update;
-pub(super) use key::{ItemKind, Key};
+pub(super) use key::{Key, NodeKind};
 
 use {
 	super::{Index, Kind, Request, Response},
@@ -13,13 +13,13 @@ use {
 };
 
 struct Candidate {
-	item: Item,
+	node: Node,
 	partition: u64,
 	touched_at: i64,
 }
 
 #[derive(Clone)]
-enum Item {
+enum Node {
 	AccountObject {
 		account: tangram_index::usage::Account,
 		object: tg::object::Id,
@@ -98,7 +98,7 @@ impl Index {
 		} = arg;
 		let partition_total = partition_totals.cleaning;
 
-		// Read the oldest updates before writing, because reading an update queue fails after the transaction enqueues an update. An older update in any partition can still propagate to or from an item in this partition.
+		// Read the oldest updates before writing, because reading an update queue fails after the transaction enqueues an update. An older update in any partition can still propagate to or from a node in this partition.
 		let kind = tangram_index::update::Kind::Permission;
 		let oldest_permission_update = Self::try_get_oldest_update_transaction_id_with_transaction(
 			txn,
@@ -130,7 +130,7 @@ impl Index {
 			crate::propagate!(oldest_storage_and_metadata_update);
 		let oldest_unfinished_created_at = crate::propagate!(oldest_unfinished_created_at);
 
-		// Lower the cutoffs to the creation time of the oldest unfinished process, less the time to touch, so that the clean keeps every item that an unfinished process may use.
+		// Lower the cutoffs to the creation time of the oldest unfinished process, less the time to touch, so that the clean keeps every node that an unfinished process may use.
 		let unfinished_cutoff =
 			tangram_index::clean::unfinished_cutoff(oldest_unfinished_created_at, time_to_touch);
 		let lower =
@@ -193,12 +193,12 @@ impl Index {
 
 		// Preserve the numeric kind order when timestamps tie.
 		let cutoffs = [
-			(ItemKind::Checkout, object_cutoff),
-			(ItemKind::Object, object_cutoff),
-			(ItemKind::Process, process_cutoff),
-			(ItemKind::Sandbox, sandbox_cutoff),
-			(ItemKind::AccountObject, object_cutoff),
-			(ItemKind::AccountProcess, process_cutoff),
+			(NodeKind::Checkout, object_cutoff),
+			(NodeKind::Object, object_cutoff),
+			(NodeKind::Process, process_cutoff),
+			(NodeKind::Sandbox, sandbox_cutoff),
+			(NodeKind::AccountObject, object_cutoff),
+			(NodeKind::AccountProcess, process_cutoff),
 		];
 		let candidates = crate::propagate!(
 			Self::clean_candidates(
@@ -213,8 +213,8 @@ impl Index {
 		);
 
 		for candidate in &candidates {
-			match &candidate.item {
-				Item::AccountObject { account, object } => {
+			match &candidate.node {
+				Node::AccountObject { account, object } => {
 					crate::propagate!(
 						Self::clean_account_object_entry(
 							txn,
@@ -230,7 +230,7 @@ impl Index {
 					);
 					continue;
 				},
-				Item::AccountProcess { account, process } => {
+				Node::AccountProcess { account, process } => {
 					crate::propagate!(
 						Self::clean_account_process_entry(
 							txn,
@@ -246,17 +246,17 @@ impl Index {
 					);
 					continue;
 				},
-				Item::Checkout(_) | Item::Object(_) | Item::Process(_) | Item::Sandbox(_) => {},
+				Node::Checkout(_) | Node::Object(_) | Node::Process(_) | Node::Sandbox(_) => {},
 			}
 			let touched_at =
-				crate::propagate!(Self::get_touched_at(txn, subspace, &candidate.item).await);
+				crate::propagate!(Self::get_touched_at(txn, subspace, &candidate.node).await);
 			if touched_at != Some(candidate.touched_at) {
 				Self::delete_clean_key(txn, subspace, candidate);
 				continue;
 			}
 
 			// Keep an unfinished process and delete its clean key, because the put that finishes the process writes a new one.
-			if let Item::Process(id) = &candidate.item {
+			if let Node::Process(id) = &candidate.node {
 				let process = crate::propagate!(
 					Self::try_get_process_with_transaction(txn, subspace, id).await
 				)
@@ -267,34 +267,34 @@ impl Index {
 				}
 			}
 
-			let reference_count = match &candidate.item {
-				Item::AccountObject { .. } | Item::AccountProcess { .. } => unreachable!(),
-				Item::Checkout(id) => {
+			let reference_count = match &candidate.node {
+				Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
+				Node::Checkout(id) => {
 					crate::propagate!(
 						Self::compute_checkout_reference_count(txn, subspace, id).await
 					)
 				},
-				Item::Object(id) => {
+				Node::Object(id) => {
 					crate::propagate!(Self::compute_object_reference_count(txn, subspace, id).await)
 				},
-				Item::Process(id) => {
+				Node::Process(id) => {
 					crate::propagate!(
 						Self::compute_process_reference_count(txn, subspace, id).await
 					)
 				},
-				Item::Sandbox(_) => 0,
+				Node::Sandbox(_) => 0,
 			};
 
-			let (item, put) = if reference_count > 0 {
+			let (node, put) = if reference_count > 0 {
 				crate::propagate!(
-					Self::set_reference_count(txn, subspace, &candidate.item, reference_count)
+					Self::set_reference_count(txn, subspace, &candidate.node, reference_count)
 						.await
 				);
 				(None, None)
 			} else {
-				let put = match &candidate.item {
-					Item::AccountObject { .. } | Item::AccountProcess { .. } => unreachable!(),
-					Item::Checkout(id) => {
+				let put = match &candidate.node {
+					Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
+					Node::Checkout(id) => {
 						let checkout = crate::propagate!(
 							Self::try_get_checkout_with_transaction(txn, subspace, id).await
 						)
@@ -303,7 +303,7 @@ impl Index {
 						)?;
 						Some(checkout.put)
 					},
-					Item::Object(id) => {
+					Node::Object(id) => {
 						let object = crate::propagate!(
 							Self::try_get_object_with_transaction(txn, subspace, id).await
 						)
@@ -312,30 +312,30 @@ impl Index {
 						)?;
 						Some(object.put)
 					},
-					Item::Process(_) | Item::Sandbox(_) => None,
+					Node::Process(_) | Node::Sandbox(_) => None,
 				};
 				crate::propagate!(
-					Self::delete_item(txn, subspace, &candidate.item, partition_total).await
+					Self::delete_node(txn, subspace, &candidate.node, partition_total).await
 				);
-				(Some(candidate.item.clone()), put)
+				(Some(candidate.node.clone()), put)
 			};
 
 			Self::delete_clean_key(txn, subspace, candidate);
 
-			if let Some(item) = item {
-				match item {
-					Item::AccountObject { .. } | Item::AccountProcess { .. } => unreachable!(),
-					Item::Checkout(id) => output.checkouts.push(tangram_index::clean::Checkout {
+			if let Some(node) = node {
+				match node {
+					Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
+					Node::Checkout(id) => output.checkouts.push(tangram_index::clean::Checkout {
 						id,
 						put: put.unwrap(),
 					}),
-					Item::Object(id) => output.objects.push(tangram_index::clean::Object {
+					Node::Object(id) => output.objects.push(tangram_index::clean::Object {
 						id,
 						put: put.unwrap(),
 						touched_at: candidate.touched_at,
 					}),
-					Item::Process(id) => output.processes.push(id),
-					Item::Sandbox(id) => output.sandboxes.push(id),
+					Node::Process(id) => output.processes.push(id),
+					Node::Sandbox(id) => output.sandboxes.push(id),
 				}
 			}
 		}
@@ -408,7 +408,7 @@ impl Index {
 	async fn clean_candidates(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
-		cutoffs: &[(ItemKind, i64)],
+		cutoffs: &[(NodeKind, i64)],
 		batch_size: usize,
 		partition_start: u64,
 		partition_end: u64,
@@ -423,11 +423,11 @@ impl Index {
 
 			// Bound each kind's scan by its own expiration cutoff.
 			let mut streams = Vec::new();
-			for &(item_kind, max_touched_at) in cutoffs {
-				let item_kind = item_kind.to_i32().unwrap();
-				let begin = Self::pack(subspace, &(key_kind, partition, item_kind));
+			for &(node_kind, max_touched_at) in cutoffs {
+				let node_kind = node_kind.to_i32().unwrap();
+				let begin = Self::pack(subspace, &(key_kind, partition, node_kind));
 				let prefix =
-					Self::pack(subspace, &(key_kind, partition, item_kind, max_touched_at));
+					Self::pack(subspace, &(key_kind, partition, node_kind, max_touched_at));
 				let end = Subspace::from_bytes(prefix).range().1;
 				let range = fdb::RangeOption {
 					begin: fdb::KeySelector::first_greater_or_equal(begin),
@@ -487,14 +487,14 @@ impl Index {
 		let crate::Key::Clean(key) = key else {
 			return Err(tg::error!("expected clean key"));
 		};
-		let (item, partition, touched_at) = match key {
+		let (node, partition, touched_at) = match key {
 			Key::AccountObject {
 				account,
 				object,
 				partition,
 				touched_at,
 			} => (
-				Item::AccountObject { account, object },
+				Node::AccountObject { account, object },
 				partition,
 				touched_at,
 			),
@@ -504,7 +504,7 @@ impl Index {
 				process,
 				touched_at,
 			} => (
-				Item::AccountProcess { account, process },
+				Node::AccountProcess { account, process },
 				partition,
 				touched_at,
 			),
@@ -512,25 +512,25 @@ impl Index {
 				id,
 				partition,
 				touched_at,
-			} => (Item::Checkout(id), partition, touched_at),
+			} => (Node::Checkout(id), partition, touched_at),
 			Key::Object {
 				id,
 				partition,
 				touched_at,
-			} => (Item::Object(id), partition, touched_at),
+			} => (Node::Object(id), partition, touched_at),
 			Key::Process {
 				id,
 				partition,
 				touched_at,
-			} => (Item::Process(id), partition, touched_at),
+			} => (Node::Process(id), partition, touched_at),
 			Key::Sandbox {
 				id,
 				partition,
 				touched_at,
-			} => (Item::Sandbox(id), partition, touched_at),
+			} => (Node::Sandbox(id), partition, touched_at),
 		};
 		let candidate = Candidate {
-			item,
+			node,
 			partition,
 			touched_at,
 		};
@@ -616,31 +616,31 @@ impl Index {
 	async fn get_touched_at(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
-		item: &Item,
+		node: &Node,
 	) -> tg::Result<ControlFlow<Option<i64>, fdb::FdbError>> {
-		let touched_at = match item {
-			Item::AccountObject { .. } | Item::AccountProcess { .. } => unreachable!(),
-			Item::Checkout(id) => {
+		let touched_at = match node {
+			Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
+			Node::Checkout(id) => {
 				let entry = crate::propagate!(
 					Self::try_get_checkout_with_transaction(txn, subspace, id).await
 				);
 				entry.map(|entry| entry.touched_at)
 			},
-			Item::Object(id) => {
+			Node::Object(id) => {
 				let object = crate::propagate!(
 					Self::try_get_object_with_transaction(txn, subspace, id).await
 				)
 				.ok_or_else(|| tg::error!(%id, "the clean key referenced a missing object"))?;
 				Some(object.touched_at)
 			},
-			Item::Process(id) => {
+			Node::Process(id) => {
 				let process = crate::propagate!(
 					Self::try_get_process_with_transaction(txn, subspace, id).await
 				)
 				.ok_or_else(|| tg::error!(%id, "the clean key referenced a missing process"))?;
 				Some(process.touched_at)
 			},
-			Item::Sandbox(id) => {
+			Node::Sandbox(id) => {
 				let sandbox = crate::propagate!(
 					Self::try_get_sandbox_with_transaction(txn, subspace, id).await
 				)
@@ -653,8 +653,8 @@ impl Index {
 	}
 
 	fn delete_clean_key(txn: &fdb::Transaction, subspace: &Subspace, candidate: &Candidate) {
-		let key = match &candidate.item {
-			Item::AccountObject { account, object } => {
+		let key = match &candidate.node {
+			Node::AccountObject { account, object } => {
 				crate::Key::Clean(crate::clean::Key::AccountObject {
 					account: account.clone(),
 					object: object.clone(),
@@ -662,7 +662,7 @@ impl Index {
 					touched_at: candidate.touched_at,
 				})
 			},
-			Item::AccountProcess { account, process } => {
+			Node::AccountProcess { account, process } => {
 				crate::Key::Clean(crate::clean::Key::AccountProcess {
 					account: account.clone(),
 					partition: candidate.partition,
@@ -670,22 +670,22 @@ impl Index {
 					touched_at: candidate.touched_at,
 				})
 			},
-			Item::Checkout(id) => crate::Key::Clean(crate::clean::Key::Checkout {
+			Node::Checkout(id) => crate::Key::Clean(crate::clean::Key::Checkout {
 				id: id.clone(),
 				partition: candidate.partition,
 				touched_at: candidate.touched_at,
 			}),
-			Item::Object(id) => crate::Key::Clean(crate::clean::Key::Object {
+			Node::Object(id) => crate::Key::Clean(crate::clean::Key::Object {
 				id: id.clone(),
 				partition: candidate.partition,
 				touched_at: candidate.touched_at,
 			}),
-			Item::Process(id) => crate::Key::Clean(crate::clean::Key::Process {
+			Node::Process(id) => crate::Key::Clean(crate::clean::Key::Process {
 				id: id.clone(),
 				partition: candidate.partition,
 				touched_at: candidate.touched_at,
 			}),
-			Item::Sandbox(id) => crate::Key::Clean(crate::clean::Key::Sandbox {
+			Node::Sandbox(id) => crate::Key::Clean(crate::clean::Key::Sandbox {
 				id: id.clone(),
 				partition: candidate.partition,
 				touched_at: candidate.touched_at,
@@ -803,12 +803,12 @@ impl Index {
 	async fn set_reference_count(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
-		item: &Item,
+		node: &Node,
 		reference_count: u64,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
-		match item {
-			Item::AccountObject { .. } | Item::AccountProcess { .. } => unreachable!(),
-			Item::Checkout(id) => {
+		match node {
+			Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
+			Node::Checkout(id) => {
 				let key = crate::Key::Checkout(crate::checkout::Key::Checkout(id.clone()));
 				let key = Self::pack(subspace, &key);
 				let result = txn.get(&key, false).await;
@@ -819,7 +819,7 @@ impl Index {
 					txn.set(&key, &bytes);
 				}
 			},
-			Item::Object(id) => {
+			Node::Object(id) => {
 				let key = crate::Key::Object(crate::object::Key::Object(id.clone()));
 				let key = Self::pack(subspace, &key);
 				let result = txn.get(&key, false).await;
@@ -830,7 +830,7 @@ impl Index {
 					txn.set(&key, &bytes);
 				}
 			},
-			Item::Process(id) => {
+			Node::Process(id) => {
 				let key = crate::Key::Process(crate::process::Key::Process(id.clone()));
 				let key = Self::pack(subspace, &key);
 				let result = txn.get(&key, false).await;
@@ -841,7 +841,7 @@ impl Index {
 					txn.set(&key, &bytes);
 				}
 			},
-			Item::Sandbox(id) => {
+			Node::Sandbox(id) => {
 				let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(id.clone()));
 				let key = Self::pack(subspace, &key);
 				let result = txn.get(&key, false).await;
@@ -856,18 +856,18 @@ impl Index {
 		Ok(ControlFlow::Break(()))
 	}
 
-	async fn delete_item(
+	async fn delete_node(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
-		item: &Item,
+		node: &Node,
 		partition_total: u64,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
-		match item {
-			Item::AccountObject { .. } | Item::AccountProcess { .. } => unreachable!(),
-			Item::Checkout(id) => Self::delete_checkout(txn, subspace, id, partition_total).await,
-			Item::Object(id) => Self::delete_object(txn, subspace, id, partition_total).await,
-			Item::Process(id) => Self::delete_process(txn, subspace, id, partition_total).await,
-			Item::Sandbox(id) => Self::delete_sandbox(txn, subspace, id, partition_total).await,
+		match node {
+			Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
+			Node::Checkout(id) => Self::delete_checkout(txn, subspace, id, partition_total).await,
+			Node::Object(id) => Self::delete_object(txn, subspace, id, partition_total).await,
+			Node::Process(id) => Self::delete_process(txn, subspace, id, partition_total).await,
+			Node::Sandbox(id) => Self::delete_sandbox(txn, subspace, id, partition_total).await,
 		}
 	}
 

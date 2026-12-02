@@ -318,7 +318,9 @@ impl Component {
 			touched_at,
 			version,
 		};
-		batch.items.push(tangram_index::Item::PutTag(Box::new(arg)));
+		batch
+			.writes
+			.push(tangram_index::Write::PutTag(Box::new(arg)));
 		match session
 			.server
 			.components
@@ -410,8 +412,8 @@ impl Component {
 			existing
 		};
 
-		// Resolve the parent, collecting the index items of the groups that are created and of the grants separately.
-		let mut items = tangram_index::write::Arg::default();
+		// Resolve the parent, collecting the writes of the groups that are created and of the grants separately.
+		let mut writes = tangram_index::write::Arg::default();
 		let parent = if arg.ancestors.create {
 			match session
 				.server
@@ -421,7 +423,7 @@ impl Component {
 					session,
 					transaction,
 					&arg.specifier,
-					&mut items,
+					&mut writes,
 				)
 				.await?
 			{
@@ -539,7 +541,7 @@ impl Component {
 					.server
 					.components
 					.grant
-					.grant_with_transaction(session, transaction, arg, &mut items)
+					.grant_with_transaction(session, transaction, arg, &mut writes)
 					.await?
 				{
 					ControlFlow::Break(_) => (),
@@ -564,7 +566,7 @@ impl Component {
 				.server
 				.components
 				.grant
-				.grant_with_transaction(session, transaction, arg, &mut items)
+				.grant_with_transaction(session, transaction, arg, &mut writes)
 				.await?
 			{
 				ControlFlow::Break(_) => (),
@@ -579,14 +581,14 @@ impl Component {
 			target: arg.target,
 		};
 
-		// Collect the groups and the permissions, so that the index puts them with the tag in one item.
+		// Collect the groups and the permissions, so that the index puts them with the tag in one write.
 		let mut groups = Vec::new();
 		let mut permissions = Vec::new();
-		for item in items.items {
-			match item {
-				tangram_index::Item::PutGroup(arg) => groups.push(*arg),
-				tangram_index::Item::PutPermission(arg) => permissions.push(*arg),
-				item => batch.items.push(item),
+		for write in writes.writes {
+			match write {
+				tangram_index::Write::PutGroup(arg) => groups.push(*arg),
+				tangram_index::Write::PutPermission(arg) => permissions.push(*arg),
+				write => batch.writes.push(write),
 			}
 		}
 

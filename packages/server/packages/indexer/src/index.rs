@@ -25,38 +25,38 @@ impl Component {
 
 			return Ok(());
 		}
-		let command_object_permission = arg.items.iter().any(|item| {
+		let command_object_permission = arg.writes.iter().any(|write| {
 			matches!(
-				item,
-				index::Item::PutObject(arg)
+				write,
+				index::Write::PutObject(arg)
 					if arg.id.kind() == tg::object::Kind::Command
 			)
-		}) && arg.items.iter().any(|item| {
+		}) && arg.writes.iter().any(|write| {
 			matches!(
-				item,
-				index::Item::PutPermission(arg)
+				write,
+				index::Write::PutPermission(arg)
 					if arg.resource.kind() == tg::id::Kind::Command
 						&& arg.subject.is_process()
 			)
 		});
 		let finished_process = arg
-			.items
+			.writes
 			.iter()
-			.filter_map(index::Item::process)
+			.filter_map(index::Write::process)
 			.any(|arg| arg.output.is_some());
-		let destroyed_sandbox = arg.items.iter().any(|item| {
-			matches!(item, index::Item::PutSandbox(arg)
+		let destroyed_sandbox = arg.writes.iter().any(|write| {
+			matches!(write, index::Write::PutSandbox(arg)
 				if arg.data.as_ref().is_some_and(|data| data.data.status.is_destroyed()))
 		});
 		let child_process = arg
-			.items
+			.writes
 			.iter()
-			.filter_map(index::Item::process)
+			.filter_map(index::Write::process)
 			.any(|arg| arg.parent.is_some());
 		let started_process = arg
-			.items
+			.writes
 			.iter()
-			.filter_map(index::Item::process)
+			.filter_map(index::Write::process)
 			.any(|arg| {
 				arg.data
 					.as_ref()
@@ -84,7 +84,7 @@ impl Component {
 
 					let result = result.and_then(std::convert::identity);
 					if let Err(error) = &result {
-						tracing::error!(error = %error.trace(), "failed to index a batch");
+						tracing::error!(error = %error.trace(), "failed to index the writes");
 					}
 					tangram_server_core::checkpoint!(
 						server,
@@ -109,19 +109,19 @@ impl Component {
 	) -> tg::Result<tg::Result<()>> {
 		// Wake index-backed readers after the runner state has been persisted.
 		let sandboxes = arg
-			.items
+			.writes
 			.iter()
-			.filter_map(|item| {
-				let index::Item::PutSandbox(arg) = item else {
+			.filter_map(|write| {
+				let index::Write::PutSandbox(arg) = write else {
 					return None;
 				};
 				arg.data.is_some().then(|| arg.id.clone())
 			})
 			.collect::<Vec<_>>();
 		let processes = arg
-			.items
+			.writes
 			.iter()
-			.filter_map(index::Item::process)
+			.filter_map(index::Write::process)
 			.filter(|arg| arg.data.is_some())
 			.map(|arg| arg.id.clone())
 			.collect::<Vec<_>>();

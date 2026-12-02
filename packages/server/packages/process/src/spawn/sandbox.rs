@@ -497,7 +497,7 @@ impl Component {
 		let record =
 			Self::create_queued_process_arg(session, process, sandbox, boot, now, true, public)?;
 		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutProcess(Box::new(record))],
+			writes: vec![tangram_index::Write::PutProcess(Box::new(record))],
 		};
 		session
 			.server

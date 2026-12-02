@@ -193,7 +193,7 @@ impl Component {
 				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 			};
 
-			// Collect the tag's ancestors that this batch created, including those created for an earlier tag, so that the tag's item does not depend on another item.
+			// Collect the tag's ancestors that this batch created, including those created for an earlier tag, so that the tag's write does not depend on another write.
 			for group in groups {
 				created.insert(tg::Id::from(group.id.clone()), group);
 			}
@@ -247,7 +247,9 @@ impl Component {
 				touched_at,
 				version,
 			};
-			batch.items.push(tangram_index::Item::PutTag(Box::new(arg)));
+			batch
+				.writes
+				.push(tangram_index::Write::PutTag(Box::new(arg)));
 		}
 		match session
 			.server

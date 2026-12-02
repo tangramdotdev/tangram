@@ -1,5 +1,5 @@
 use {
-	super::{Item, ItemKind},
+	super::{Node, NodeKind},
 	crate::{Config, Index},
 	num_traits::ToPrimitive as _,
 	tangram_client::prelude::*,
@@ -22,7 +22,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		read_transaction_concurrency: 4,
 		usage_partition_total: 1,
 		write_channel_capacity: 256,
-		write_operation_batch_size: 1,
+		writer_batch_size: 1,
 	};
 	let index = Index::new(&config).unwrap();
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
@@ -33,7 +33,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 	let keys = [
 		(
 			7,
-			ItemKind::AccountObject,
+			NodeKind::AccountObject,
 			crate::clean::Key::AccountObject {
 				account: account.clone(),
 				object: object.clone(),
@@ -42,7 +42,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		),
 		(
 			11,
-			ItemKind::AccountProcess,
+			NodeKind::AccountProcess,
 			crate::clean::Key::AccountProcess {
 				account,
 				process: process.clone(),
@@ -51,7 +51,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		),
 		(
 			7,
-			ItemKind::Checkout,
+			NodeKind::Checkout,
 			crate::clean::Key::Checkout {
 				id: checkout,
 				touched_at: 7,
@@ -59,7 +59,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		),
 		(
 			2,
-			ItemKind::Object,
+			NodeKind::Object,
 			crate::clean::Key::Object {
 				id: object.clone(),
 				touched_at: 2,
@@ -67,7 +67,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		),
 		(
 			7,
-			ItemKind::Object,
+			NodeKind::Object,
 			crate::clean::Key::Object {
 				id: object,
 				touched_at: 7,
@@ -75,7 +75,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		),
 		(
 			7,
-			ItemKind::Process,
+			NodeKind::Process,
 			crate::clean::Key::Process {
 				id: process.clone(),
 				touched_at: 7,
@@ -83,7 +83,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		),
 		(
 			11,
-			ItemKind::Process,
+			NodeKind::Process,
 			crate::clean::Key::Process {
 				id: process,
 				touched_at: 11,
@@ -91,7 +91,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		),
 		(
 			1,
-			ItemKind::Sandbox,
+			NodeKind::Sandbox,
 			crate::clean::Key::Sandbox {
 				id: sandbox.clone(),
 				touched_at: 1,
@@ -99,7 +99,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		),
 		(
 			13,
-			ItemKind::Sandbox,
+			NodeKind::Sandbox,
 			crate::clean::Key::Sandbox {
 				id: sandbox,
 				touched_at: 13,
@@ -117,12 +117,12 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 	transaction.commit().unwrap();
 	keys.sort_by_key(|(touched_at, kind, _)| (*touched_at, *kind));
 	let cutoffs = [
-		(ItemKind::Checkout, 7),
-		(ItemKind::Object, 7),
-		(ItemKind::Process, 11),
-		(ItemKind::Sandbox, 13),
-		(ItemKind::AccountObject, 7),
-		(ItemKind::AccountProcess, 11),
+		(NodeKind::Checkout, 7),
+		(NodeKind::Object, 7),
+		(NodeKind::Process, 11),
+		(NodeKind::Sandbox, 13),
+		(NodeKind::AccountObject, 7),
+		(NodeKind::AccountProcess, 11),
 	];
 	let transaction = index.env.write_txn().unwrap();
 	for batch_size in [0, 1, 4, 20] {
@@ -137,13 +137,13 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		let actual = candidates
 			.into_iter()
 			.map(|candidate| {
-				let kind = match candidate.item {
-					Item::AccountObject { .. } => ItemKind::AccountObject,
-					Item::AccountProcess { .. } => ItemKind::AccountProcess,
-					Item::Checkout(_) => ItemKind::Checkout,
-					Item::Object(_) => ItemKind::Object,
-					Item::Process(_) => ItemKind::Process,
-					Item::Sandbox(_) => ItemKind::Sandbox,
+				let kind = match candidate.node {
+					Node::AccountObject { .. } => NodeKind::AccountObject,
+					Node::AccountProcess { .. } => NodeKind::AccountProcess,
+					Node::Checkout(_) => NodeKind::Checkout,
+					Node::Object(_) => NodeKind::Object,
+					Node::Process(_) => NodeKind::Process,
+					Node::Sandbox(_) => NodeKind::Sandbox,
 				};
 				(candidate.touched_at, kind.to_i32().unwrap())
 			})

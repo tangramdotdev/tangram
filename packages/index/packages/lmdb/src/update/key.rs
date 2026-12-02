@@ -8,7 +8,7 @@ pub enum Key {
 		kind: Kind,
 		version: u64,
 	},
-	/// The version last used to enqueue this item's parent updates.
+	/// The version last used to enqueue this node's parent updates.
 	/// An older unchanged update must enqueue the parents again using its older version.
 	/// Regular cleaning removes this key once the queue has advanced beyond its version.
 	PropagatedVersion {

@@ -458,7 +458,7 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 
-		// Create the index items.
+		// Create the index writes.
 		let put_batch = Self::sync_get_database_batch(
 			session,
 			nodes,
@@ -467,7 +467,7 @@ impl Component {
 			&tag_permissions,
 			touched_at,
 		)?;
-		batch.items.extend(put_batch.items);
+		batch.writes.extend(put_batch.writes);
 
 		// Grant public read access to the tags.
 		for id in public {
@@ -1541,7 +1541,7 @@ impl Component {
 			groups.insert(id, arg);
 		}
 
-		// Create the items. A group or a tag carries its ancestors that were created and its create permission, so that its item does not depend on another item.
+		// Create the writes. A group or a tag carries its ancestors that were created and its create permission, so that its write does not depend on another write.
 		let mut batch = tangram_index::write::Arg::default();
 		for node in nodes {
 			let id = Self::sync_get_database_node_id(node)?;
@@ -1563,8 +1563,8 @@ impl Component {
 						specifier: message.specifier.clone(),
 					};
 					batch
-						.items
-						.push(tangram_index::Item::PutGroup(Box::new(arg)));
+						.writes
+						.push(tangram_index::Write::PutGroup(Box::new(arg)));
 				},
 				tg::sync::PutNodeMessage::Object(_)
 				| tg::sync::PutNodeMessage::Process(_)
@@ -1578,12 +1578,12 @@ impl Component {
 						specifier: message.specifier.clone(),
 					};
 					batch
-						.items
-						.push(tangram_index::Item::PutOrganization(Box::new(arg)));
+						.writes
+						.push(tangram_index::Write::PutOrganization(Box::new(arg)));
 					if let Some(permission) = permission {
 						batch
-							.items
-							.push(tangram_index::Item::PutPermission(Box::new(permission)));
+							.writes
+							.push(tangram_index::Write::PutPermission(Box::new(permission)));
 					}
 				},
 				tg::sync::PutNodeMessage::Secret(message) => {
@@ -1598,8 +1598,8 @@ impl Component {
 						specifier: message.specifier.clone(),
 					};
 					batch
-						.items
-						.push(tangram_index::Item::PutSecret(Box::new(arg)));
+						.writes
+						.push(tangram_index::Write::PutSecret(Box::new(arg)));
 				},
 				tg::sync::PutNodeMessage::Tag(message) => {
 					let (permissions, version) = tag_permissions
@@ -1649,7 +1649,9 @@ impl Component {
 						touched_at,
 						version,
 					};
-					batch.items.push(tangram_index::Item::PutTag(Box::new(arg)));
+					batch
+						.writes
+						.push(tangram_index::Write::PutTag(Box::new(arg)));
 				},
 				tg::sync::PutNodeMessage::User(message) => {
 					let arg = tangram_index::user::put::Arg {
@@ -1658,12 +1660,12 @@ impl Component {
 						specifier: message.specifier.clone(),
 					};
 					batch
-						.items
-						.push(tangram_index::Item::PutUser(Box::new(arg)));
+						.writes
+						.push(tangram_index::Write::PutUser(Box::new(arg)));
 					if let Some(permission) = permission {
 						batch
-							.items
-							.push(tangram_index::Item::PutPermission(Box::new(permission)));
+							.writes
+							.push(tangram_index::Write::PutPermission(Box::new(permission)));
 					}
 				},
 			}

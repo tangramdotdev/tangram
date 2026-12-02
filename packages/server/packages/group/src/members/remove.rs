@@ -275,8 +275,8 @@ impl Component {
 			return Ok(ControlFlow::Break(None));
 		}
 		batch
-			.items
-			.push(tangram_index::Item::DeleteGroupMember(Box::new(
+			.writes
+			.push(tangram_index::Write::DeleteGroupMember(Box::new(
 				tangram_index::group::member::delete::Arg {
 					group: group_id.clone().try_into()?,
 					member: member.clone(),

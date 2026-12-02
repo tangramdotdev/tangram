@@ -416,8 +416,8 @@ impl Component {
 		// Record the destruction, unless a start reserved the next boot first.
 		tangram_server_core::checkpoint!(session.server, "sandbox.destroy.reserve", sandbox = %id)
 			.await;
-		let items = vec![tangram_index::Item::PutSandbox(Box::new(put_arg))];
-		let write_arg = tangram_index::write::Arg { items };
+		let writes = vec![tangram_index::Write::PutSandbox(Box::new(put_arg))];
+		let write_arg = tangram_index::write::Arg { writes };
 		let recorded = session
 			.server
 			.index

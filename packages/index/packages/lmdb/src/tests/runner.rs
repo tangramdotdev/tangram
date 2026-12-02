@@ -8,7 +8,7 @@ async fn a_runner_belongs_to_the_scheduler_that_it_first_connects_to() {
 		scheduler: tg::scheduler::Id::new(),
 	};
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutRunner(Box::new(first.clone()))],
+		writes: vec![tangram_index::Write::PutRunner(Box::new(first.clone()))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 
@@ -18,11 +18,11 @@ async fn a_runner_belongs_to_the_scheduler_that_it_first_connects_to() {
 		..first.clone()
 	};
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutRunner(Box::new(other))],
+		writes: vec![tangram_index::Write::PutRunner(Box::new(other))],
 	};
 	assert!(index.write(arg).await.unwrap().is_err());
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutRunner(Box::new(first.clone()))],
+		writes: vec![tangram_index::Write::PutRunner(Box::new(first.clone()))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	let runner = index.try_get_runner(&first.id).await.unwrap().unwrap();
@@ -41,7 +41,7 @@ async fn a_scheduler_lists_its_runners() {
 			scheduler: first.clone(),
 		};
 		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutRunner(Box::new(arg))],
+			writes: vec![tangram_index::Write::PutRunner(Box::new(arg))],
 		};
 		index.write(arg).await.unwrap().unwrap();
 	}

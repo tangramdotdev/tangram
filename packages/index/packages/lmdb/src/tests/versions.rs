@@ -313,11 +313,11 @@ fn object(
 }
 
 async fn put(index: &Index, objects: Vec<tangram_index::object::put::Arg>) {
-	let items = objects
+	let writes = objects
 		.into_iter()
-		.map(|arg| tangram_index::Item::PutObject(Box::new(arg)))
+		.map(|arg| tangram_index::Write::PutObject(Box::new(arg)))
 		.collect();
-	let arg = tangram_index::write::Arg { items };
+	let arg = tangram_index::write::Arg { writes };
 	index.write(arg).await.unwrap().unwrap();
 }
 
@@ -332,7 +332,7 @@ async fn associate(
 		touched_at: 0,
 	};
 	let arg = tangram_index::write::Arg {
-		items: vec![tangram_index::Item::PutAccountObject(Box::new(arg))],
+		writes: vec![tangram_index::Write::PutAccountObject(Box::new(arg))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 }

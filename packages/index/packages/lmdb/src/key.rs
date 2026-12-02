@@ -670,7 +670,7 @@ impl fdbt::TuplePack for Key {
 						object,
 						touched_at,
 					} => (
-						crate::clean::ItemKind::AccountObject.to_i32().unwrap(),
+						crate::clean::NodeKind::AccountObject.to_i32().unwrap(),
 						touched_at,
 						account.id().to_bytes().as_ref(),
 						object.to_bytes().as_ref(),
@@ -681,32 +681,32 @@ impl fdbt::TuplePack for Key {
 						process,
 						touched_at,
 					} => (
-						crate::clean::ItemKind::AccountProcess.to_i32().unwrap(),
+						crate::clean::NodeKind::AccountProcess.to_i32().unwrap(),
 						touched_at,
 						account.id().to_bytes().as_ref(),
 						process.to_bytes().as_ref(),
 					)
 						.pack(w, tuple_depth),
 					crate::clean::Key::Checkout { id, touched_at } => (
-						crate::clean::ItemKind::Checkout.to_i32().unwrap(),
+						crate::clean::NodeKind::Checkout.to_i32().unwrap(),
 						touched_at,
 						id.to_bytes().as_ref(),
 					)
 						.pack(w, tuple_depth),
 					crate::clean::Key::Object { id, touched_at } => (
-						crate::clean::ItemKind::Object.to_i32().unwrap(),
+						crate::clean::NodeKind::Object.to_i32().unwrap(),
 						touched_at,
 						id.to_bytes().as_ref(),
 					)
 						.pack(w, tuple_depth),
 					crate::clean::Key::Process { id, touched_at } => (
-						crate::clean::ItemKind::Process.to_i32().unwrap(),
+						crate::clean::NodeKind::Process.to_i32().unwrap(),
 						touched_at,
 						id.to_bytes().as_ref(),
 					)
 						.pack(w, tuple_depth),
 					crate::clean::Key::Sandbox { id, touched_at } => (
-						crate::clean::ItemKind::Sandbox.to_i32().unwrap(),
+						crate::clean::NodeKind::Sandbox.to_i32().unwrap(),
 						touched_at,
 						id.to_bytes().as_ref(),
 					)
@@ -1806,10 +1806,10 @@ impl fdbt::TupleUnpack<'_> for Key {
 			Kind::Clean => {
 				let (input, kind_value): (_, i32) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 				let (input, touched_at): (_, i64) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-				let kind = crate::clean::ItemKind::from_i32(kind_value)
-					.ok_or(fdbt::PackError::Message("invalid cleanup item kind".into()))?;
+				let kind = crate::clean::NodeKind::from_i32(kind_value)
+					.ok_or(fdbt::PackError::Message("invalid cleanup node kind".into()))?;
 				let (input, key) = match kind {
-					crate::clean::ItemKind::AccountObject => {
+					crate::clean::NodeKind::AccountObject => {
 						let (input, account): (_, Vec<u8>) =
 							fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 						let (input, object): (_, Vec<u8>) =
@@ -1830,7 +1830,7 @@ impl fdbt::TupleUnpack<'_> for Key {
 						};
 						(input, key)
 					},
-					crate::clean::ItemKind::AccountProcess => {
+					crate::clean::NodeKind::AccountProcess => {
 						let (input, account): (_, Vec<u8>) =
 							fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 						let (input, process): (_, Vec<u8>) =
@@ -1851,7 +1851,7 @@ impl fdbt::TupleUnpack<'_> for Key {
 						};
 						(input, key)
 					},
-					crate::clean::ItemKind::Checkout => {
+					crate::clean::NodeKind::Checkout => {
 						let (input, id): (_, Vec<u8>) =
 							fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 						let id = tg::Id::from_slice(&id)
@@ -1859,7 +1859,7 @@ impl fdbt::TupleUnpack<'_> for Key {
 						let key = crate::clean::Key::Checkout { id, touched_at };
 						(input, key)
 					},
-					crate::clean::ItemKind::Object => {
+					crate::clean::NodeKind::Object => {
 						let (input, id): (_, Vec<u8>) =
 							fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 						let id = tg::object::Id::from_slice(&id)
@@ -1867,7 +1867,7 @@ impl fdbt::TupleUnpack<'_> for Key {
 						let key = crate::clean::Key::Object { id, touched_at };
 						(input, key)
 					},
-					crate::clean::ItemKind::Process => {
+					crate::clean::NodeKind::Process => {
 						let (input, id): (_, Vec<u8>) =
 							fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 						let id = tg::process::Id::from_slice(&id)
@@ -1875,7 +1875,7 @@ impl fdbt::TupleUnpack<'_> for Key {
 						let key = crate::clean::Key::Process { id, touched_at };
 						(input, key)
 					},
-					crate::clean::ItemKind::Sandbox => {
+					crate::clean::NodeKind::Sandbox => {
 						let (input, id): (_, Vec<u8>) =
 							fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 						let id = tg::sandbox::Id::from_slice(&id)
@@ -1910,9 +1910,9 @@ impl fdbt::TupleUnpack<'_> for Key {
 
 			Kind::Propagation => {
 				let (input, child): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-				let child = unpack_item_id(&child)?;
+				let child = unpack_node_id(&child)?;
 				let (input, parent): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-				let parent = unpack_item_id(&parent)?;
+				let parent = unpack_node_id(&parent)?;
 				let key = Key::Update(crate::update::Key::Propagation { child, parent });
 				Ok((input, key))
 			},
@@ -1957,7 +1957,7 @@ impl fdbt::TupleUnpack<'_> for Key {
 			Kind::StorageAndMetadataUpdateVersion => {
 				let (input, version): (_, u64) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 				let (input, id): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-				let id = unpack_item_id(&id)?;
+				let id = unpack_node_id(&id)?;
 				let (input, source): (_, i32) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 				let source = match source {
 					0 => crate::update::Source::Put,
@@ -2124,7 +2124,7 @@ fn unpack_update_kind(
 	}
 }
 
-fn unpack_item_id(bytes: &[u8]) -> fdbt::PackResult<tg::Either<tg::object::Id, tg::process::Id>> {
+fn unpack_node_id(bytes: &[u8]) -> fdbt::PackResult<tg::Either<tg::object::Id, tg::process::Id>> {
 	let id =
 		tg::Id::from_slice(bytes).map_err(|_| fdbt::PackError::Message("invalid id".into()))?;
 	if let Ok(id) = tg::process::Id::try_from(id.clone()) {

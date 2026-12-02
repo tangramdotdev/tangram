@@ -434,7 +434,7 @@ impl Component {
 			scheduler: scheduler.clone(),
 		};
 		let arg = tangram_index::write::Arg {
-			items: vec![tangram_index::Item::PutRunner(Box::new(arg))],
+			writes: vec![tangram_index::Write::PutRunner(Box::new(arg))],
 		};
 		session.server.index.write(arg).await??;
 		Ok(())

@@ -9,7 +9,7 @@ pub enum Key {
 		partition: u64,
 		version: fdbt::Versionstamp,
 	},
-	/// The version last used to enqueue this item's parent updates.
+	/// The version last used to enqueue this node's parent updates.
 	/// An older unchanged update must enqueue the parents again using its older version.
 	/// Regular cleaning removes this key once the queue has advanced beyond its version.
 	PropagatedVersion {
@@ -61,10 +61,10 @@ pub enum StorageAndMetadataSource {
 	/// A propagation from a child.
 	Propagate,
 
-	/// A put of the item.
+	/// A put of the node.
 	Put,
 
-	/// A put of the item with an account, whose write puts the account's storage entries for the item and its children, so the update does not look up the accounts that store the item's parents.
+	/// A put of the node with an account, whose write puts the account's storage entries for the node and its children, so the update does not look up the accounts that store the node's parents.
 	PutWithAccount,
 }
 

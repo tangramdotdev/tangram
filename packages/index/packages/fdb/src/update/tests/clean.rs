@@ -89,9 +89,9 @@ async fn cleans_versions_after_collecting_their_objects_and_processes() {
 		let subject = tg::authorization::Subject::User(tg::user::Id::new());
 		let kinds = [Kind::Permission(subject)];
 		let arg = tangram_index::write::Arg {
-			items: vec![
-				tangram_index::Item::PutObject(Box::new(object)),
-				tangram_index::Item::PutProcess(Box::new(process)),
+			writes: vec![
+				tangram_index::Write::PutObject(Box::new(object)),
+				tangram_index::Write::PutProcess(Box::new(process)),
 			],
 		};
 		index.write(arg).await.unwrap().unwrap();
@@ -323,7 +323,7 @@ async fn unrelated_queue_progress_does_not_conflict_with_cleaning() {
 		drain(index).await;
 		enqueue(index, &unrelated_id, &kind).await;
 
-		// Pause cleanup after it has read the queue heads and selected this item's version.
+		// Pause cleanup after it has read the queue heads and selected this node's version.
 		let transaction = index.database.create_trx().unwrap();
 		let arg = crate::clean::TransactionArg {
 			batch_size: 100,
@@ -343,7 +343,7 @@ async fn unrelated_queue_progress_does_not_conflict_with_cleaning() {
 		};
 		assert!(!output.done);
 
-		// Consuming another item's queue entry must not invalidate the cleanup transaction.
+		// Consuming another node's queue entry must not invalidate the cleanup transaction.
 		assert_eq!(index.update_batch(queue, 100, 0, 2).await.unwrap().count, 1);
 		transaction.commit().await.unwrap();
 		assert!(version(index, &id, &kind).await.is_none());

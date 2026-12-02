@@ -132,8 +132,8 @@ impl Component {
 				tangram_server_core::database::retry!(result, "failed to list the group members");
 			for row in rows {
 				batch
-					.items
-					.push(tangram_index::Item::DeleteGroupMember(Box::new(
+					.writes
+					.push(tangram_index::Write::DeleteGroupMember(Box::new(
 						tangram_index::group::member::delete::Arg {
 							group: row.group,
 							member: row.member,
@@ -153,8 +153,8 @@ impl Component {
 			);
 			for row in rows {
 				batch
-					.items
-					.push(tangram_index::Item::DeleteOrganizationMember(Box::new(
+					.writes
+					.push(tangram_index::Write::DeleteOrganizationMember(Box::new(
 						tangram_index::organization::member::delete::Arg {
 							member: row.member,
 							organization: row.organization,
@@ -228,37 +228,37 @@ impl Component {
 
 		// Create the index deletions in descendant-first order.
 		for (id, _) in ids_and_specifiers {
-			let item = match id {
+			let write = match id {
 				id if id.kind() == tg::id::Kind::Group => {
-					tangram_index::Item::DeleteGroup(Box::new(tangram_index::group::delete::Arg {
+					tangram_index::Write::DeleteGroup(Box::new(tangram_index::group::delete::Arg {
 						id: id.clone().try_into()?,
 					}))
 				},
 				id if id.kind() == tg::id::Kind::Organization => {
-					tangram_index::Item::DeleteOrganization(Box::new(
+					tangram_index::Write::DeleteOrganization(Box::new(
 						tangram_index::organization::delete::Arg {
 							id: id.clone().try_into()?,
 						},
 					))
 				},
-				id if id.kind() == tg::id::Kind::Secret => tangram_index::Item::DeleteSecret(
+				id if id.kind() == tg::id::Kind::Secret => tangram_index::Write::DeleteSecret(
 					Box::new(tangram_index::secret::delete::Arg {
 						id: id.clone().try_into()?,
 					}),
 				),
 				id if id.kind() == tg::id::Kind::Tag => {
-					tangram_index::Item::DeleteTag(Box::new(tangram_index::tag::delete::Arg {
+					tangram_index::Write::DeleteTag(Box::new(tangram_index::tag::delete::Arg {
 						id: id.clone().try_into()?,
 					}))
 				},
 				id if id.kind() == tg::id::Kind::User => {
-					tangram_index::Item::DeleteUser(Box::new(tangram_index::user::delete::Arg {
+					tangram_index::Write::DeleteUser(Box::new(tangram_index::user::delete::Arg {
 						id: id.clone().try_into()?,
 					}))
 				},
 				_ => return Err(tg::error!("invalid named node kind")),
 			};
-			batch.items.push(item);
+			batch.writes.push(write);
 		}
 
 		// Delete the nodes and their specifier entries.

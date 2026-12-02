@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 use ../../util/archive.nu *
 
-# A put whose archive and index items span several indexer requests is archived and indexed.
+# A put whose archive items and index writes span several indexer requests is archived and indexed.
 
 skip_test --cloud
 let archive = spawn_archive

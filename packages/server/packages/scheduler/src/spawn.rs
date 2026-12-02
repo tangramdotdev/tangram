@@ -210,11 +210,11 @@ impl Scheduler {
 		};
 
 		// Write both, and send the write again until a server accepts it.
-		let items = vec![
-			tangram_index::Item::PutProcess(Box::new(record)),
-			tangram_index::Item::PutSchedulerProcess(Box::new(entry)),
+		let writes = vec![
+			tangram_index::Write::PutProcess(Box::new(record)),
+			tangram_index::Write::PutSchedulerProcess(Box::new(entry)),
 		];
-		let arg = tangram_index::write::Arg { items };
+		let arg = tangram_index::write::Arg { writes };
 		self.write_until_accepted(arg).await;
 
 		Ok(())
@@ -412,10 +412,10 @@ async fn delete_spawn(
 		sandbox: spawn.sandbox.clone(),
 		scheduler: scheduler.clone(),
 	};
-	let items = vec![tangram_index::Item::DeleteSchedulerProcess(Box::new(
+	let writes = vec![tangram_index::Write::DeleteSchedulerProcess(Box::new(
 		delete,
 	))];
-	let arg = tangram_index::write::Arg { items };
+	let arg = tangram_index::write::Arg { writes };
 	server
 		.components
 		.indexer

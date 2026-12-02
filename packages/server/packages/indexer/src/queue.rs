@@ -694,14 +694,14 @@ impl Indexer {
 	#[tracing::instrument(name = "index.process_entry", level = "debug", skip_all, fields(indexer = %self.id, bytes = bytes.len()), err(level = "debug"))]
 	async fn process_index_entry(&self, bytes: &[u8]) -> tg::Result<tg::Result<()>> {
 		let arg = tangram_index::write::Arg::deserialize(bytes)?;
-		tracing::debug!(items = arg.items.len(), "decoded the index entry");
+		tracing::debug!(writes = arg.writes.len(), "decoded the index entry");
 
-		// Wait for the object puts before writing the items.
+		// Wait for the object puts before applying the writes.
 		let puts = arg
-			.items
+			.writes
 			.iter()
-			.filter_map(|item| match item {
-				tangram_index::Item::PutObject(arg) => Some((arg.id.clone(), arg.put)),
+			.filter_map(|write| match write {
+				tangram_index::Write::PutObject(arg) => Some((arg.id.clone(), arg.put)),
 				_ => None,
 			})
 			.collect::<BTreeSet<_>>();

@@ -87,7 +87,6 @@ fn options() -> Option<crate::Options> {
 			rand::random::<u128>()
 		)),
 		max_process_depth: None,
-		max_write_operation_batch_size: 1024,
 		object_permission_time_to_touch: std::time::Duration::ZERO,
 		permission_update_partition_total: 1,
 		process_data_fragment_size: 16,
@@ -101,34 +100,41 @@ fn options() -> Option<crate::Options> {
 		usage_partition_total: 1,
 		usage_update_partition_total: 1,
 		verification: crate::VerificationConfig { concurrency: 64 },
-		write_item_transaction_concurrency: 1,
-		write_operation_batch_size: 1024,
-		write_transaction_concurrency: 1,
+		write_batch_concurrency: 1,
+		write_batch_size: 1024,
+		writer_batch_size: 1024,
+		writer_lane_count: 1,
 	};
 
 	Some(options)
 }
 
-fn put(sandbox: &tg::sandbox::Id, boot: u64, scheduler: &tg::scheduler::Id) -> tangram_index::Item {
+fn put(
+	sandbox: &tg::sandbox::Id,
+	boot: u64,
+	scheduler: &tg::scheduler::Id,
+) -> tangram_index::Write {
 	let arg = tangram_index::scheduler::sandbox::put::Arg {
 		boot,
 		request: b"request".to_vec(),
 		sandbox: sandbox.clone(),
 		scheduler: scheduler.clone(),
 	};
-	tangram_index::Item::PutSchedulerSandbox(Box::new(arg))
+	tangram_index::Write::PutSchedulerSandbox(Box::new(arg))
 }
 
-fn delete(sandbox: &tg::sandbox::Id, boot: u64) -> tangram_index::Item {
+fn delete(sandbox: &tg::sandbox::Id, boot: u64) -> tangram_index::Write {
 	let arg = tangram_index::scheduler::sandbox::delete::Arg {
 		boot,
 		sandbox: sandbox.clone(),
 	};
-	tangram_index::Item::DeleteSchedulerSandbox(Box::new(arg))
+	tangram_index::Write::DeleteSchedulerSandbox(Box::new(arg))
 }
 
-async fn write(index: &Index, item: tangram_index::Item) {
-	let arg = tangram_index::write::Arg { items: vec![item] };
+async fn write(index: &Index, write: tangram_index::Write) {
+	let arg = tangram_index::write::Arg {
+		writes: vec![write],
+	};
 	index.write(arg).await.unwrap().unwrap();
 }
 
@@ -145,14 +151,14 @@ fn put_process(
 	process: &tg::process::Id,
 	sandbox: &tg::sandbox::Id,
 	scheduler: &tg::scheduler::Id,
-) -> tangram_index::Item {
+) -> tangram_index::Write {
 	let arg = tangram_index::scheduler::process::put::Arg {
 		process: process.clone(),
 		request: b"request".to_vec(),
 		sandbox: sandbox.clone(),
 		scheduler: scheduler.clone(),
 	};
-	tangram_index::Item::PutSchedulerProcess(Box::new(arg))
+	tangram_index::Write::PutSchedulerProcess(Box::new(arg))
 }
 
 fn delete_process(
@@ -160,14 +166,14 @@ fn delete_process(
 	sandbox: &tg::sandbox::Id,
 	scheduler: &tg::scheduler::Id,
 	deleted_at: i64,
-) -> tangram_index::Item {
+) -> tangram_index::Write {
 	let arg = tangram_index::scheduler::process::delete::Arg {
 		deleted_at,
 		process: process.clone(),
 		sandbox: sandbox.clone(),
 		scheduler: scheduler.clone(),
 	};
-	tangram_index::Item::DeleteSchedulerProcess(Box::new(arg))
+	tangram_index::Write::DeleteSchedulerProcess(Box::new(arg))
 }
 
 async fn processes(index: &Index, scheduler: &tg::scheduler::Id) -> Vec<tg::process::Id> {

@@ -78,7 +78,7 @@ pub(super) struct Update {
 
 pub(super) enum Operation {
 	AggregateUsage,
-	Write(tangram_index::Item),
+	Write(tangram_index::Write),
 	Clean,
 	ExpireUsage,
 	GetUsage,
@@ -131,7 +131,7 @@ pub(super) enum Kind {
 }
 
 impl Request {
-	/// Get whether the request may be split across transactions. A write with a conditional put may not, because it applies whole or not at all, and neither may a request that is one operation.
+	/// Get whether the request may be split across transactions. A write request with a conditional put may not, because it applies whole or not at all, and neither may a request that is one operation.
 	#[must_use]
 	pub(super) fn splittable(&self) -> bool {
 		match self {
@@ -147,7 +147,7 @@ impl Request {
 			| Self::PutIndexer(_)
 			| Self::PutScheduler(_)
 			| Self::UpdateIndexer(_) => false,
-			Self::Write(arg) => tangram_index::write::conditional_sandbox_puts(&arg.items)
+			Self::Write(arg) => tangram_index::write::conditional_sandbox_puts(&arg.writes)
 				.next()
 				.is_none(),
 		}
@@ -158,20 +158,20 @@ impl Request {
 		match self {
 			Self::Write(arg) => {
 				// Apply deletes and tag puts ahead of other writes, because readers wait for them.
-				let urgent = arg.items.iter().all(|item| {
+				let urgent = arg.writes.iter().all(|write| {
 					matches!(
-						item,
-						tangram_index::Item::DeleteGroup(_)
-							| tangram_index::Item::DeleteGroupMember(_)
-							| tangram_index::Item::DeleteOrganization(_)
-							| tangram_index::Item::DeleteOrganizationMember(_)
-							| tangram_index::Item::DeletePermission(_)
-							| tangram_index::Item::DeleteSandbox(_)
-							| tangram_index::Item::DeleteSecret(_)
-							| tangram_index::Item::DeleteTag(_)
-							| tangram_index::Item::DeleteUser(_)
-							| tangram_index::Item::PutSecret(_)
-							| tangram_index::Item::PutTag(_)
+						write,
+						tangram_index::Write::DeleteGroup(_)
+							| tangram_index::Write::DeleteGroupMember(_)
+							| tangram_index::Write::DeleteOrganization(_)
+							| tangram_index::Write::DeleteOrganizationMember(_)
+							| tangram_index::Write::DeletePermission(_)
+							| tangram_index::Write::DeleteSandbox(_)
+							| tangram_index::Write::DeleteSecret(_)
+							| tangram_index::Write::DeleteTag(_)
+							| tangram_index::Write::DeleteUser(_)
+							| tangram_index::Write::PutSecret(_)
+							| tangram_index::Write::PutTag(_)
 					)
 				});
 				if urgent {

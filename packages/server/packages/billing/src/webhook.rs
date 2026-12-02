@@ -163,8 +163,8 @@ impl Component {
 
 			affected_users.extend(users.iter().map(|row| row.id.clone()));
 			let billing_ready = update.ready;
-			batch.items.extend(organizations.into_iter().map(|row| {
-				tangram_index::Item::PutOrganization(Box::new(
+			batch.writes.extend(organizations.into_iter().map(|row| {
+				tangram_index::Write::PutOrganization(Box::new(
 					tangram_index::organization::put::Arg {
 						billing_ready: Some(billing_ready),
 						id: row.id,
@@ -172,8 +172,8 @@ impl Component {
 					},
 				))
 			}));
-			batch.items.extend(users.into_iter().map(|row| {
-				tangram_index::Item::PutUser(Box::new(tangram_index::user::put::Arg {
+			batch.writes.extend(users.into_iter().map(|row| {
+				tangram_index::Write::PutUser(Box::new(tangram_index::user::put::Arg {
 					billing_ready: Some(billing_ready),
 					id: row.id,
 					specifier: row.specifier,

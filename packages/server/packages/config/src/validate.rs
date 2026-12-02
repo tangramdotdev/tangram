@@ -711,7 +711,7 @@ impl Config {
 			}
 			if indexer.enqueue.request_size == 0 {
 				return Err(tg::error!(
-					"the indexer batch request size must be greater than zero"
+					"the indexer enqueue request size must be greater than zero"
 				));
 			}
 		}

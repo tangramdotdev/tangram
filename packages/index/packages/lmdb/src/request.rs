@@ -126,20 +126,20 @@ impl Request {
 		match self {
 			Self::Write(arg) => {
 				// Apply deletes and tag puts ahead of other writes, because readers wait for them.
-				let urgent = arg.items.iter().all(|item| {
+				let urgent = arg.writes.iter().all(|write| {
 					matches!(
-						item,
-						tangram_index::Item::DeleteGroup(_)
-							| tangram_index::Item::DeleteGroupMember(_)
-							| tangram_index::Item::DeleteOrganization(_)
-							| tangram_index::Item::DeleteOrganizationMember(_)
-							| tangram_index::Item::DeletePermission(_)
-							| tangram_index::Item::DeleteSandbox(_)
-							| tangram_index::Item::DeleteSecret(_)
-							| tangram_index::Item::DeleteTag(_)
-							| tangram_index::Item::DeleteUser(_)
-							| tangram_index::Item::PutSecret(_)
-							| tangram_index::Item::PutTag(_)
+						write,
+						tangram_index::Write::DeleteGroup(_)
+							| tangram_index::Write::DeleteGroupMember(_)
+							| tangram_index::Write::DeleteOrganization(_)
+							| tangram_index::Write::DeleteOrganizationMember(_)
+							| tangram_index::Write::DeletePermission(_)
+							| tangram_index::Write::DeleteSandbox(_)
+							| tangram_index::Write::DeleteSecret(_)
+							| tangram_index::Write::DeleteTag(_)
+							| tangram_index::Write::DeleteUser(_)
+							| tangram_index::Write::PutSecret(_)
+							| tangram_index::Write::PutTag(_)
 					)
 				});
 				if urgent {

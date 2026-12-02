@@ -555,8 +555,6 @@ pub struct FdbIndex {
 
 	pub instance: Option<String>,
 
-	pub max_write_operation_batch_size: usize,
-
 	pub permission_update_partition_total: u64,
 
 	/// The maximum size in bytes of each fragment of stored process data.
@@ -581,11 +579,13 @@ pub struct FdbIndex {
 
 	pub verification: FdbIndexVerification,
 
-	pub write_item_transaction_concurrency: usize,
+	pub write_batch_concurrency: usize,
 
-	pub write_operation_batch_size: usize,
+	pub write_batch_size: usize,
 
-	pub write_transaction_concurrency: usize,
+	pub writer_batch_size: usize,
+
+	pub writer_lane_count: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -611,7 +611,7 @@ pub struct LmdbIndex {
 
 	pub write_channel_capacity: usize,
 
-	pub write_operation_batch_size: usize,
+	pub writer_batch_size: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -658,7 +658,7 @@ pub struct IndexerBillingCleanup {
 
 #[derive(Clone, Debug)]
 pub struct IndexerEnqueue {
-	/// The maximum number of encoded item bytes in each indexer request.
+	/// The maximum number of encoded bytes of archive items and index writes in each indexer request.
 	pub request_size: usize,
 
 	pub retry: Retry,
@@ -2632,7 +2632,6 @@ impl Default for FdbIndex {
 			cleaning_partition_total: 1,
 			cluster: PathBuf::from("/etc/foundationdb/fdb.cluster"),
 			instance: None,
-			max_write_operation_batch_size: 1_000,
 			permission_update_partition_total: 1,
 			process_data_fragment_size: 10_000,
 			read_channel_capacity: 256,
@@ -2644,9 +2643,10 @@ impl Default for FdbIndex {
 			usage_partition_total: 1,
 			usage_update_partition_total: 1,
 			verification: FdbIndexVerification::default(),
-			write_item_transaction_concurrency: 16,
-			write_operation_batch_size: 8_000,
-			write_transaction_concurrency: 256,
+			write_batch_concurrency: 16,
+			write_batch_size: 1_000,
+			writer_batch_size: 8_000,
+			writer_lane_count: 256,
 		}
 	}
 }
@@ -2664,7 +2664,7 @@ impl Default for LmdbIndex {
 			read_transaction_concurrency: 4,
 			usage_partition_total: 1,
 			write_channel_capacity: 256,
-			write_operation_batch_size: 8_000,
+			writer_batch_size: 8_000,
 		}
 	}
 }
