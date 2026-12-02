@@ -1,0 +1,66 @@
+use ../../util/test.nu *
+
+# The token of the sync that pushed a remote process's output authorizes a read of the output while the remote fails to record the sync in its index, and after the remote records it.
+let root_token = random chars
+let remote = server spawn --name remote --config {
+	advanced: { checkpoints: true, multi_server: true },
+	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
+	roles: [api indexer scheduler],
+}
+let created = tg --url $remote.url --token $root_token runner create | from json
+let runner = server spawn --name runner --config {
+	advanced: { checkpoints: true },
+	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
+	roles: [api indexer runner],
+	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
+}
+let alice = tg --url $remote.url login --verbose --name alice | from json
+let local = server spawn --name local --config {
+	remotes: { default: { token: $alice.token, url: $remote.url } },
+}
+
+# The build returns a directory that the runner creates and pushes to the remote.
+let path = artifact {
+	tangram.ts: 'export default () => tg.directory({ "hello.txt": tg.file("hello") });',
+}
+let output = tg --url $local.url put --no-tokens 'tg.directory({ "hello.txt": tg.file("hello") })' | referent node
+
+# Hold the runner's push of the build's outcome.
+let outcome = checkpoint watch --url $runner.url runner.process.outcome.sync.started
+let referent = tg --url $local.url build --remote --cached=false --detach $path | str trim
+let process = $referent | referent node
+checkpoint wait $outcome --timeout 50sec | ignore
+
+# Make the remote's waits for indexing fail, so that the remote cannot record the outcome's sync in its index, and then release the push.
+tg --url $remote.url --token $root_token checkpoint panic indexer.wait.complete
+checkpoint unwatch $outcome
+success (tg --url $local.url wait $referent | complete) 'the build should finish'
+
+# Get the outcome's sync token, which is the only token that the outcome carries for the output.
+let data = tg --url $local.url process get --remote $process | from json
+assert equal ($data.output.node.value | referent node) $output
+let tokens = $data.output.options.tokens.remote
+assert equal ($tokens | length) 1
+let sync = $tokens | first | token body | get resource
+assert ($sync | str starts-with 'syn_')
+
+# Wait for an attempt to record the sync to fail.
+let failed = checkpoint watch --url $remote.url --token $root_token sync.service.record.failed --params { id: $sync }
+checkpoint wait $failed | ignore
+
+# Read the output with the sync token while the index has not recorded the sync.
+let token = $tokens | first | url encode --all
+let url = $'($output)?tokens[remote][0]=($token)'
+let get = timeout 15s tg --url $local.url object get --remote --bytes $url | complete
+success $get 'the sync token should authorize the output while the index has not recorded the sync'
+
+# Let the remote record the sync, and wait for the service of the sync to stop.
+let stopped = checkpoint watch --url $remote.url --token $root_token sync.service.stopped --params { subject: $"syncs.service.($sync)" }
+tg --url $remote.url --token $root_token checkpoint unpanic indexer.wait.complete
+checkpoint unwatch $failed
+checkpoint pass $stopped | ignore
+checkpoint unwatch $stopped
+
+# Read the output with the sync token once the index has recorded the sync.
+let get = timeout 15s tg --url $local.url object get --remote --bytes $url | complete
+success $get 'the sync token should authorize the output once the index has recorded the sync'

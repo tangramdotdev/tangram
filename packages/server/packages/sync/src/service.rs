@@ -3,6 +3,7 @@ use {
 	futures::FutureExt as _,
 	std::{
 		collections::BTreeMap,
+		ops::ControlFlow,
 		sync::{Arc, Mutex},
 	},
 	tangram_client::prelude::*,
@@ -258,36 +259,56 @@ impl Component {
 		tangram_server_core::checkpoint!(server, "sync.service.finish").await;
 	}
 
-	/// Record in the index that the sync finished, after its permissions are indexed, so that verification does not ask the sync's service once it stops.
+	/// Record in the index that the sync finished, after its permissions are indexed, retrying until the record succeeds, so that the service answers verification requests until the index can.
 	async fn sync_service_record(server: Server, id: tg::sync::Id) {
-		let result = async {
-			// Wait for the sync's permissions to be indexed.
-			let session = server.session(&server.context);
-			Self::sync_service_await_indexing(&session).await?;
-
-			// Record that the sync finished.
-			let time_to_live = server.config.sync.permission_time_to_live.as_secs();
-			let time_to_live = i64::try_from(time_to_live)
-				.map_err(|source| tg::error!(!source, "invalid sync permission ttl"))?;
-			let expires_at = server.clock.unix_timestamp() + time_to_live;
-			let arg = tangram_index::sync::put::Arg {
-				expires_at,
-				id: id.clone(),
-			};
-			let arg = tangram_index::write::Arg {
-				items: vec![tangram_index::Item::PutSync(Box::new(arg))],
-			};
-			server.components.indexer.write(&server, arg).await?;
-
-			// Wait for the record to be indexed.
-			Self::sync_service_await_indexing(&session).await?;
-
-			Ok::<_, tg::Error>(())
-		}
+		// Record the sync until an attempt succeeds, because the service stays up until the index records it.
+		let options = tangram_futures::retry::Options {
+			max_retries: u64::MAX,
+			..server.config.sync.retry.clone().into()
+		};
+		let result = tangram_futures::retry::retry(&options, || {
+			let server = server.clone();
+			let id = id.clone();
+			async move {
+				let result = Self::sync_service_record_attempt(&server, &id).await;
+				let Err(error) = result else {
+					return Ok(ControlFlow::Break(()));
+				};
+				tracing::warn!(error = %error.trace(), %id, "failed to record that the sync finished");
+				tangram_server_core::checkpoint!(server, "sync.service.record.failed", id = %id)
+					.await;
+				Ok::<_, tg::Error>(ControlFlow::Continue(error))
+			}
+		})
 		.await;
 		if let Err(error) = result {
 			tracing::error!(error = %error.trace(), %id, "failed to record that the sync finished");
 		}
+	}
+
+	async fn sync_service_record_attempt(server: &Server, id: &tg::sync::Id) -> tg::Result<()> {
+		// Wait for the sync's permissions to be indexed.
+		let session = server.session(&server.context);
+		Self::sync_service_await_indexing(&session).await?;
+
+		// Record that the sync finished.
+		let time_to_live = server.config.sync.permission_time_to_live.as_secs();
+		let time_to_live = i64::try_from(time_to_live)
+			.map_err(|source| tg::error!(!source, "invalid sync permission ttl"))?;
+		let expires_at = server.clock.unix_timestamp() + time_to_live;
+		let arg = tangram_index::sync::put::Arg {
+			expires_at,
+			id: id.clone(),
+		};
+		let arg = tangram_index::write::Arg {
+			items: vec![tangram_index::Item::PutSync(Box::new(arg))],
+		};
+		server.components.indexer.write(server, arg).await?;
+
+		// Wait for the record to be indexed.
+		Self::sync_service_await_indexing(&session).await?;
+
+		Ok(())
 	}
 
 	async fn sync_service_await_indexing(session: &Session) -> tg::Result<()> {
