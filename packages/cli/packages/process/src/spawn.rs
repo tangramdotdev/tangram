@@ -242,6 +242,7 @@ pub struct Sandbox {
 		num_args = 0..=1,
 		overrides_with = "spawn.sandbox.disabled",
 		require_equals = true,
+		short = 's',
 		value_name = "SANDBOX",
 	)]
 	value: Option<tg::Either<bool, tg::Referent<tg::sandbox::Id>>>,
