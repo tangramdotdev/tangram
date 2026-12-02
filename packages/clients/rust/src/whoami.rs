@@ -11,12 +11,9 @@ pub struct Arg {
 }
 
 impl tg::Session {
-	pub async fn get_current_user(
-		&self,
-		arg: tg::user::current::Arg,
-	) -> tg::Result<Option<tg::user::get::Output>> {
+	pub async fn whoami(&self, arg: tg::whoami::Arg) -> tg::Result<tg::Principal> {
 		let method = http::Method::GET;
-		let uri = Uri::builder().path("/user").build().unwrap();
+		let uri = Uri::builder().path("/whoami").build().unwrap();
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
@@ -28,9 +25,6 @@ impl tg::Session {
 			.send_with_retry(request)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
-		if response.status() == http::StatusCode::UNAUTHORIZED {
-			return Ok(None);
-		}
 		if !response.status().is_success() {
 			let status = response.status();
 			let error = response

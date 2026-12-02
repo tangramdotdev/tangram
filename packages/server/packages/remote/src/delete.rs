@@ -24,8 +24,14 @@ impl Component {
 				.await;
 		}
 		Self::verify_request_can_mutate_remotes(session)?;
-		if matches!(session.context.principal, tg::Principal::Anonymous) {
-			return Err(tg::error!("unauthenticated"));
+		// Refuse a caller that names no principal and owns no remotes, which is an anonymous caller or a runner.
+		if arg.principal.is_none()
+			&& self
+				.try_resolve_remote_arg_principal(session, None)
+				.await?
+				.is_none()
+		{
+			return Err(Self::no_remotes_error(session));
 		}
 		let Some(principal) = self
 			.try_resolve_remote_selector_principal(session, remote, arg.principal)

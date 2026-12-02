@@ -10,7 +10,7 @@ let region_a = server spawn --instance $instance --region a --name region-a --ur
 let region_b = server spawn --instance $instance --region b --name region-b --url (instance region url $instance b)
 let alice = tg --url $region_b.url login --verbose --name alice | from json
 
-assert equal (tg --url $region_a.url whoami --location='local(b)' | from json).id $alice.user.id
+assert equal (tg --url $region_a.url whoami --location='local(b)') $alice.user.id
 tg --url $region_a.url logout --location='local(b)'
-failure (tg --url $region_b.url --token $alice.token whoami --local | complete) "the selected region's session must be revoked"
-failure (tg --url $region_b.url whoami --local | complete) "the local CLI token must be cleared"
+assert equal (tg --url $region_b.url --token $alice.token whoami --local) 'anonymous' "the selected region's session must be revoked"
+assert equal (tg --url $region_b.url whoami --local) 'anonymous' "the local CLI token must be cleared"

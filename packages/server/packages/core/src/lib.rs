@@ -92,6 +92,7 @@ pub mod user;
 pub mod verify;
 pub mod vfs;
 pub mod watch;
+pub mod whoami;
 pub mod write;
 
 #[derive(Clone)]
@@ -172,6 +173,7 @@ pub struct Components {
 	pub verify: Box<dyn self::verify::Component>,
 	pub vfs: Box<dyn self::vfs::Component>,
 	pub watch: Box<dyn self::watch::Component>,
+	pub whoami: Box<dyn self::whoami::Component>,
 	pub write: Box<dyn self::write::Component>,
 }
 

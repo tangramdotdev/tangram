@@ -47,17 +47,6 @@ impl tg::instance::User for Session {
 			.await
 	}
 
-	async fn get_current_user(
-		&self,
-		arg: tg::user::current::Arg,
-	) -> tg::Result<Option<tg::user::get::Output>> {
-		self.server
-			.components
-			.user
-			.get_current_user(self, arg)
-			.await
-	}
-
 	async fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,

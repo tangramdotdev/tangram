@@ -26,11 +26,6 @@ pub trait User: Send + Sync + 'static {
 		arg: tg::user::token::list::Arg,
 	) -> BoxFuture<'_, tg::Result<tg::user::token::list::Output>>;
 
-	fn get_current_user(
-		&self,
-		arg: tg::user::current::Arg,
-	) -> BoxFuture<'_, tg::Result<Option<tg::user::get::Output>>>;
-
 	fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,
@@ -93,13 +88,6 @@ where
 		arg: tg::user::token::list::Arg,
 	) -> BoxFuture<'_, tg::Result<tg::user::token::list::Output>> {
 		self.list_user_tokens(arg).boxed()
-	}
-
-	fn get_current_user(
-		&self,
-		arg: tg::user::current::Arg,
-	) -> BoxFuture<'_, tg::Result<Option<tg::user::get::Output>>> {
-		self.get_current_user(arg).boxed()
 	}
 
 	fn create_login(

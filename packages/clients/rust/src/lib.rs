@@ -131,6 +131,7 @@ pub mod usage;
 pub mod user;
 pub mod value;
 pub mod watch;
+pub mod whoami;
 pub mod write;
 
 pub mod prelude {

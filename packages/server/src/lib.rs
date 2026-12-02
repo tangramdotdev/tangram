@@ -56,6 +56,7 @@ fn components(arg: &tangram_server_core::component::Arg<'_>) -> tg::Result<Compo
 	let verify = Box::new(tangram_server_verify::Component::new());
 	let vfs = Box::new(tangram_server_vfs::Component::new());
 	let watch = Box::new(tangram_server_watch::Component::new());
+	let whoami = Box::new(tangram_server_whoami::Component::new());
 	let write = Box::new(tangram_server_write::Component::new());
 	let components = Components {
 		authentication,
@@ -99,6 +100,7 @@ fn components(arg: &tangram_server_core::component::Arg<'_>) -> tg::Result<Compo
 		verify,
 		vfs,
 		watch,
+		whoami,
 		write,
 	};
 

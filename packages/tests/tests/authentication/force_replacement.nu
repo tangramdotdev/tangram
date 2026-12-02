@@ -26,8 +26,8 @@ for mode in [single batch sync] {
 	let ready = { data: { object: { id: cus_mock } }, id: $'evt_ready_($mode)', type: customer.updated }
 	assert equal (send_stripe_webhook $a $secret $ready) 200
 	$invalidations | each { |invalidated| checkpoint pass $invalidated 0 } | ignore
-	success (tg --url $a.url --token $user.token remote list | complete)
-	success (tg --url $b.url --token $user.token remote list | complete)
+	assert equal (tg --url $a.url --token $user.token whoami) $user.user.id
+	assert equal (tg --url $b.url --token $user.token whoami) $user.user.id
 	match $mode {
 		single => { tg --url $a.url --token $root tag put --force $mode $target },
 		batch => {
@@ -44,7 +44,7 @@ for mode in [single batch sync] {
 	}
 	$invalidations | each { |invalidated| checkpoint pass $invalidated 1; checkpoint unwatch $invalidated } | ignore
 	for server in [$a $b] {
-		failure (tg --url $server.url --token $user.token remote list | complete) $'($mode) replacement retained the deleted user token'
+		assert equal (tg --url $server.url --token $user.token whoami) 'anonymous' $'($mode) replacement retained the deleted user token'
 	}
 }
 stop_stripe $stripe

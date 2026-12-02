@@ -49,10 +49,17 @@ impl Component {
 			return Ok(output);
 		}
 
-		// Resolve the principal.
-		let principal = self
-			.resolve_remote_arg_principal(session, arg.principal)
-			.await?;
+		// Resolve the principal, and list no remotes for a principal that owns none.
+		let Some(principal) = self
+			.try_resolve_remote_arg_principal(session, arg.principal)
+			.await?
+		else {
+			let output = tg::remote::list::Output {
+				cursor: None,
+				data: Vec::new(),
+			};
+			return Ok(output);
+		};
 
 		// Read an extra row to determine whether another page exists.
 		let mut rows = session

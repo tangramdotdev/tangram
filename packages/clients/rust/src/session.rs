@@ -124,6 +124,10 @@ impl tg::Instance for tg::Session {
 		self.health(arg)
 	}
 
+	fn whoami(&self, arg: tg::whoami::Arg) -> impl Future<Output = tg::Result<tg::Principal>> {
+		self.whoami(arg)
+	}
+
 	fn index(
 		&self,
 		arg: tg::index::Arg,

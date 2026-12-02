@@ -106,6 +106,7 @@ tangram_cli_user = { workspace = true }
 tangram_cli_view = { workspace = true }
 tangram_cli_wait = { workspace = true }
 tangram_cli_watch = { workspace = true }
+tangram_cli_whoami = { workspace = true }
 tangram_cli_write = { workspace = true }
 tangram_client = { workspace = true }
 tangram_fdb = { workspace = true, optional = true }

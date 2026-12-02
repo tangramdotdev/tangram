@@ -11,7 +11,7 @@ let local_auth_enabled = server spawn --config {
 } --name local-auth-enabled
 
 let output = tg remote put default $remote_alice.url | complete
-failure $output "An unauthenticated request should not be able to manage remotes."
+failure $output "An anonymous request should not be able to manage remotes."
 snapshot --normalize $output.stderr '
 	error an error occurred
 	-> failed to put the remote
@@ -20,7 +20,7 @@ snapshot --normalize $output.stderr '
 	   status = 500 Internal Server Error
 	-> failed to put the remote
 	   remote = default
-	-> unauthenticated
+	-> unauthorized
 
 '
 

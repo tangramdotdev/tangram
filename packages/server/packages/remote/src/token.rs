@@ -11,7 +11,9 @@ impl Component {
 		token: Option<String>,
 	) -> tg::Result<()> {
 		Self::verify_request_can_mutate_remotes(session)?;
-		let principal = self.resolve_remote_arg_principal(session, None).await?;
+		let Some(principal) = self.try_resolve_remote_arg_principal(session, None).await? else {
+			return Err(tg::error!("failed to find the remote"));
+		};
 		let remote = remote.to_owned();
 		let n = session
 			.server

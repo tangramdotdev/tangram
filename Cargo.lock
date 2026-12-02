@@ -9455,6 +9455,7 @@ dependencies = [
  "tangram_cli_view",
  "tangram_cli_wait",
  "tangram_cli_watch",
+ "tangram_cli_whoami",
  "tangram_cli_write",
  "tangram_client",
  "tangram_fdb",
@@ -10280,6 +10281,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tangram_cli_whoami"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "tangram_cli_core",
+ "tangram_client",
+]
+
+[[package]]
 name = "tangram_cli_write"
 version = "0.0.0"
 dependencies = [
@@ -10934,6 +10944,7 @@ dependencies = [
  "tangram_server_verify",
  "tangram_server_vfs",
  "tangram_server_watch",
+ "tangram_server_whoami",
  "tangram_server_write",
  "tangram_tests_util",
  "tokio",
@@ -12264,6 +12275,19 @@ dependencies = [
  "tangram_util",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "tangram_server_whoami"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "http",
+ "mime",
+ "serde_json",
+ "tangram_client",
+ "tangram_http",
+ "tangram_server_core",
 ]
 
 [[package]]

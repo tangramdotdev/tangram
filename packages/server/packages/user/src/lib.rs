@@ -7,7 +7,6 @@ use {
 };
 
 pub mod billing;
-pub mod current;
 pub mod get;
 pub mod login;
 pub mod logout;
@@ -56,7 +55,6 @@ impl Component {
 				self.try_get_user_usage_request(session, request, Some(user))
 					.await
 			},
-			(http::Method::GET, ["user"]) => self.get_current_user_request(session, request).await,
 			(http::Method::POST, ["user", "billing", "manage"]) => {
 				self.manage_user_billing_request(session, request).await
 			},
@@ -114,14 +112,6 @@ impl tangram_server_core::user::Component for Component {
 		arg: tg::user::token::list::Arg,
 	) -> BoxFuture<'a, tg::Result<tg::user::token::list::Output>> {
 		self.list_user_tokens(session, arg).boxed()
-	}
-
-	fn get_current_user<'a>(
-		&'a self,
-		session: &'a Session,
-		arg: tg::user::current::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::user::get::Output>>> {
-		self.get_current_user(session, arg).boxed()
 	}
 
 	fn create_login<'a>(

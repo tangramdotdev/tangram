@@ -1,23 +1,19 @@
 use ../../util/test.nu *
 
-# whoami returns the logged-in user and reports not-logged-in for an anonymous client.
+# whoami prints the principal, which is root on a server without authentication, the user when logged in, and anonymous after logout.
+
+let open = server spawn --name open
+assert equal (tg whoami) 'root' "whoami should print root on a server without authentication"
 
 let local_default = server spawn --config { authentication: { users: { providers: { insecure: true } } }, verification: { permissions: { initial: false, final: false } } }
 
 let alice = tg login --verbose --name alice | from json
-let me = tg user whoami | from json
-assert ($me.id == $alice.user.id) "whoami should return the logged-in user"
+assert equal (tg whoami) $alice.user.id "whoami should print the logged-in user"
 
-# An anonymous client has no current user.
-let config = mktemp
-{} | to json | save -f $config
-let output = with-env { TANGRAM_CONFIG: $config } { tg user whoami | complete }
-failure $output "an anonymous client should not be logged in"
-snapshot --normalize $output.stderr '
-	error an error occurred
-	-> not logged in
-
-'
+# A client is anonymous after it logs out, and so is its revoked token.
+tg logout
+assert equal (tg whoami) 'anonymous' "whoami should print anonymous after logout"
+assert equal (tg --token $alice.token whoami) 'anonymous' "the revoked token should be anonymous"
 
 # A named-remote login persists its token for subsequent commands at that location.
 let remote = server spawn --config { authentication: { users: { providers: { insecure: true } } }, verification: { permissions: { initial: false, final: false } } }
@@ -29,13 +25,5 @@ let bob = tg login -r=staging --name bob | from json
 let staging = tg remote get staging | from json
 assert (($staging | get --optional token) == null) "remote get should not return the saved token"
 
-let remote_user = tg whoami -r=staging | from json
-assert ($remote_user.id == $bob.id) "whoami -r=staging should return the remote user"
-
-let output = tg whoami --local | complete
-failure $output "whoami --local should not return a remote user"
-snapshot --normalize $output.stderr '
-	error an error occurred
-	-> not logged in
-
-'
+assert equal (tg whoami -r=staging) $bob.id "whoami -r=staging should print the remote user"
+assert equal (tg whoami --local) 'root' "whoami --local should print the local principal rather than the remote user"

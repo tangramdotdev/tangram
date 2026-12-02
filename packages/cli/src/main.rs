@@ -203,7 +203,7 @@ enum Command {
 
 	Watch(tangram_cli_watch::Args),
 
-	Whoami(tangram_cli_user::whoami::Args),
+	Whoami(tangram_cli_whoami::Args),
 
 	Write(tangram_cli_write::Args),
 }
@@ -721,7 +721,7 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 
 		Command::Watch(args) => tangram_cli_watch::run(cli, args).boxed_local().await,
 
-		Command::Whoami(args) => tangram_cli_user::whoami::run(cli, args).boxed_local().await,
+		Command::Whoami(args) => tangram_cli_whoami::run(cli, args).boxed_local().await,
 
 		Command::Write(args) => tangram_cli_write::run(cli, args).boxed_local().await,
 	}

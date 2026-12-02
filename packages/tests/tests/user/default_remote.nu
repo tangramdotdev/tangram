@@ -14,7 +14,7 @@ let local = server spawn --name local --config {
 let login = tg login --verbose --name alice | from json
 assert equal $login.user.id $alice.user.id
 assert equal $login.location 'remote'
-assert equal (tg whoami | from json).id $alice.user.id
+assert equal (tg whoami) $alice.user.id
 assert equal (tg user get alice | from json).id $alice.user.id
 assert equal (tg usage | from json) $expected_usage
 assert equal (tg user usage | from json) $expected_usage
@@ -69,6 +69,6 @@ tg --url $remote.url --token $alice.token tag delete --local foo/bar
 tg group delete foo
 tg organization delete acme
 tg logout
-failure (tg whoami | complete)
+assert equal (tg whoami) 'anonymous'
 let remote_config = tg remote get default | from json
 assert ($remote_config.token? == null)

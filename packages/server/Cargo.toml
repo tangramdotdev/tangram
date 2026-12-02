@@ -83,6 +83,7 @@ tangram_server_user = { workspace = true }
 tangram_server_verify = { workspace = true }
 tangram_server_vfs = { workspace = true }
 tangram_server_watch = { workspace = true }
+tangram_server_whoami = { workspace = true }
 tangram_server_write = { workspace = true }
 
 [dev-dependencies]

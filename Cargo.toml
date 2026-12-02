@@ -62,6 +62,7 @@ default-members = [
   "packages/cli/packages/viewer",
   "packages/cli/packages/wait",
   "packages/cli/packages/watch",
+  "packages/cli/packages/whoami",
   "packages/cli/packages/write",
 ]
 members = [
@@ -184,6 +185,7 @@ members = [
   "packages/server/packages/vfs",
   "packages/server/packages/vfs/packages/core",
   "packages/server/packages/watch",
+  "packages/server/packages/whoami",
   "packages/server/packages/write",
   "packages/tests/packages/runner",
   "packages/tests/packages/supervisor",
@@ -439,6 +441,7 @@ tangram_cli_view = { path = "packages/cli/packages/view" }
 tangram_cli_viewer = { path = "packages/cli/packages/viewer" }
 tangram_cli_wait = { path = "packages/cli/packages/wait" }
 tangram_cli_watch = { path = "packages/cli/packages/watch" }
+tangram_cli_whoami = { path = "packages/cli/packages/whoami" }
 tangram_cli_write = { path = "packages/cli/packages/write" }
 tangram_client = { path = "packages/clients/rust" }
 tangram_compiler = { path = "packages/compiler" }
@@ -544,6 +547,7 @@ tangram_server_verify = { path = "packages/server/packages/verify" }
 tangram_server_vfs = { path = "packages/server/packages/vfs" }
 tangram_server_vfs_core = { path = "packages/server/packages/vfs/packages/core" }
 tangram_server_watch = { path = "packages/server/packages/watch" }
+tangram_server_whoami = { path = "packages/server/packages/whoami" }
 tangram_server_write = { path = "packages/server/packages/write" }
 tangram_tests_util = { path = "packages/tests/packages/util" }
 tangram_uri = { path = "packages/uri" }

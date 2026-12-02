@@ -6,7 +6,6 @@ pub mod login;
 pub mod logout;
 pub mod token;
 pub mod usage;
-pub mod whoami;
 
 /// Manage the user.
 #[derive(Clone, Debug, clap::Args)]
@@ -24,7 +23,6 @@ pub enum Command {
 	Logout(self::logout::Args),
 	Token(self::token::Args),
 	Usage(self::usage::Args),
-	Whoami(self::whoami::Args),
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
@@ -46,9 +44,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		},
 		Command::Usage(args) => {
 			crate::usage::run(cli, args).await?;
-		},
-		Command::Whoami(args) => {
-			crate::whoami::run(cli, args).await?;
 		},
 	}
 	Ok(())
