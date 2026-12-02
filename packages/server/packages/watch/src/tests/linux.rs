@@ -1,12 +1,4 @@
-use {
-	crate::linux::Watcher,
-	std::{
-		sync::{Arc, atomic::AtomicBool},
-		time::Duration,
-	},
-	tangram_util::fs::Temp,
-	tokio::sync::mpsc,
-};
+use {crate::linux::Watcher, std::time::Duration, tangram_util::fs::Temp};
 
 #[tokio::test]
 async fn replacing_a_watched_directory_releases_the_moved_inode() {
@@ -14,9 +6,7 @@ async fn replacing_a_watched_directory_releases_the_moved_inode() {
 	let temp = Temp::new().unwrap();
 	let path = temp.path().join("directory");
 	std::fs::create_dir_all(&path).unwrap();
-	let (sender, mut receiver) = mpsc::channel(64);
-	let overflowed = Arc::new(AtomicBool::new(false));
-	let watcher = Watcher::new(path.clone(), sender, overflowed).unwrap();
+	let mut watcher = Watcher::new().unwrap();
 	watcher.watch_path(&path, false).unwrap();
 
 	// Replace the directory repeatedly while keeping the moved directories alive.
@@ -33,17 +23,17 @@ async fn replacing_a_watched_directory_releases_the_moved_inode() {
 	}
 	let current = path.join("current");
 	std::fs::write(&current, "current").unwrap();
-	loop {
-		let message = tokio::time::timeout(Duration::from_secs(10), receiver.recv())
+	let mut buffer = vec![0u8; 4096];
+	'outer: loop {
+		let size = tokio::time::timeout(Duration::from_secs(10), Watcher::read(&watcher.fd(), &mut buffer))
 			.await
 			.unwrap()
 			.unwrap();
-		let crate::watch::Message::Event { event, .. } = message else {
-			continue;
-		};
-		assert!(!event.paths.iter().any(|path| path.ends_with("old")));
-		if event.paths.contains(&current) {
-			break;
+		for event in watcher.events(&buffer[..size]) {
+			assert!(!event.paths.iter().any(|path| path.ends_with("old")));
+			if event.paths.contains(&current) {
+				break 'outer;
+			}
 		}
 	}
 }

@@ -13,7 +13,7 @@ use {
 	tangram_server_checkin_core::Graph,
 	tangram_server_core::{
 		Server, Session,
-		watch::{CreateArg, Key, LockWriteGuard, Snapshot, UpdateArg},
+		watch::{CreateArg, Key, LockWrite, Snapshot, UpdateArg},
 	},
 };
 
@@ -142,7 +142,7 @@ impl std::ops::Deref for Component {
 impl tangram_server_core::component::Lifecycle for Component {
 	fn stop<'a>(&'a self, server: &'a Server) -> BoxFuture<'a, ()> {
 		async move {
-			self.watches.clear();
+			self.watches.close();
 			#[cfg(target_os = "macos")]
 			tokio::fs::remove_dir_all(server.path.join("watch/sentinels"))
 				.await
@@ -154,64 +154,110 @@ impl tangram_server_core::component::Lifecycle for Component {
 	}
 
 	fn abort(&self) {
-		self.watches.clear();
+		self.watches.close();
 	}
 }
 
 impl tangram_server_core::watch::Component for Component {
-	fn can_reuse(&self, key: &Key, id: &tg::watch::Id, graph: &Graph, version: u64) -> bool {
-		self.watches
-			.get_by_key(key)
-			.filter(|watch| watch.id() == id)
-			.is_some_and(|watch| watch.can_reuse(graph, version))
-	}
+	fn begin_lock_write<'a>(
+		&'a self,
+		key: &'a Key,
+		id: &'a tg::watch::Id,
+		graph: &'a Graph,
+		version: u64,
+	) -> BoxFuture<'a, tg::Result<LockWrite>> {
+		async move {
+			let watch = self
+				.watches
+				.get_by_key(key)
+				.filter(|watch| watch.id() == id)
+				.ok_or_else(|| tg::error!("the watch changed during checkin"))?;
+			let lock_write = watch
+				.begin_lock_write(graph, version)
+				.await
+				.ok_or_else(|| tg::error!("files were modified during checkin"))?;
 
-	fn create(&self, server: &Server, key: Key, arg: CreateArg<'_>) -> tg::Result<()> {
-		let checkpoint = Self::watch_checkpoint(server);
-		let clock = server.clock.clone();
-		let config = server.config.watch.clone().unwrap_or_default();
-		let id = tg::watch::Id::new();
-		let expire = self.watch_expire(server, id.clone());
-		let new_arg = NewArg {
-			checkpoint,
-			clock,
-			config,
-			expire,
-			graph: arg.graph,
-			id,
-			lock: arg.lock,
-			next: arg.next,
-			#[cfg(target_os = "macos")]
-			sentinel_dir: server.path.join("watch/sentinels"),
-			solutions: arg.solutions,
-			spawn_index_task: arg.spawn_index_task,
-		};
-		if self
-			.watches
-			.try_insert_vacant_with(key, |key| Arc::new(Watch::new(key, new_arg)))
-			.is_err()
-		{
-			return Err(tg::error!("the watch changed during checkin"));
+			Ok(lock_write)
 		}
-
-		Ok(())
+		.boxed()
 	}
 
-	fn directory_matches_disk(
-		&self,
-		graph: &Graph,
-		path: &Path,
-		root: &Path,
-		ignore: bool,
-		store_path: Option<&Path>,
-	) -> bool {
-		self::watch::directory_matches_disk(graph, path, root, ignore, store_path)
-	}
+	fn create<'a>(
+		&'a self,
+		server: &'a Server,
+		key: Key,
+		arg: CreateArg<'a>,
+	) -> BoxFuture<'a, tg::Result<()>> {
+		async move {
+			let CreateArg {
+				graph,
+				lock,
+				next,
+				solutions,
+				spawn_index_task,
+			} = arg;
+			let checkpoint = Self::watch_checkpoint(server);
+			let clock = server.clock.clone();
+			let config = server.config.watch.clone().unwrap_or_default();
+			let id = tg::watch::Id::new();
+			let expire = self.watch_expire(server, id.clone());
+			let new_arg = NewArg {
+				checkpoint,
+				clock,
+				config,
+				expire,
+				graph,
+				id,
+				lock,
+				next,
+				#[cfg(target_os = "macos")]
+				sentinel_dir: server.path.join("watch/sentinels"),
+				solutions,
+			};
 
-	fn invalidate_objects(&self, objects: &[tg::object::Id]) {
-		for watch in self.watches.all() {
-			watch.invalidate_objects(objects);
+			// Create the watch, which watches its paths.
+			let watch = Arc::new(Watch::new(key.clone(), new_arg).await);
+
+			// Insert the watch and spawn the index task while holding the watch's state, so that no snapshot is created before the index task is spawned.
+			let mut state = watch.lock().await;
+			if !self.watches.try_insert_vacant(key, watch.clone()) {
+				return Err(tg::error!("the watch changed during checkin"));
+			}
+			state.index_task.replace(spawn_index_task());
+			drop(state);
+
+			Ok(())
 		}
+		.boxed()
+	}
+
+	fn invalidate_objects<'a>(&'a self, objects: &'a [tg::object::Id]) -> BoxFuture<'a, ()> {
+		async move {
+			for watch in self.watches.all() {
+				watch.invalidate_objects(objects).await;
+			}
+		}
+		.boxed()
+	}
+
+	fn is_current<'a>(
+		&'a self,
+		key: &'a Key,
+		id: &'a tg::watch::Id,
+		graph: &'a Graph,
+		version: u64,
+	) -> BoxFuture<'a, bool> {
+		async move {
+			let Some(watch) = self
+				.watches
+				.get_by_key(key)
+				.filter(|watch| watch.id() == id)
+			else {
+				return false;
+			};
+			watch.is_current(graph, version).await
+		}
+		.boxed()
 	}
 
 	fn list_watches<'a>(
@@ -222,10 +268,6 @@ impl tangram_server_core::watch::Component for Component {
 		self.list_watches(session, arg).boxed()
 	}
 
-	fn metadata_matches_disk(&self, graph: &Graph, path: &Path) -> bool {
-		self::watch::metadata_matches_disk(graph, path)
-	}
-
 	fn request<'a>(
 		&'a self,
 		session: &'a Session,
@@ -234,14 +276,17 @@ impl tangram_server_core::watch::Component for Component {
 		self.request(session, request).boxed()
 	}
 
-	fn reset_timeout(&self, key: &Key, id: &tg::watch::Id) {
-		if let Some(watch) = self
-			.watches
-			.get_by_key(key)
-			.filter(|watch| watch.id() == id)
-		{
-			watch.reset_timeout();
+	fn reset_timeout<'a>(&'a self, key: &'a Key, id: &'a tg::watch::Id) -> BoxFuture<'a, ()> {
+		async move {
+			if let Some(watch) = self
+				.watches
+				.get_by_key(key)
+				.filter(|watch| watch.id() == id)
+			{
+				watch.reset_timeout().await;
+			}
 		}
+		.boxed()
 	}
 
 	fn touch_watch<'a>(
@@ -290,35 +335,24 @@ impl tangram_server_core::watch::Component for Component {
 		self.try_get_watch(session, watch).boxed()
 	}
 
-	fn try_reserve_lock_write(
-		&self,
-		key: &Key,
-		id: &tg::watch::Id,
-		graph: &Graph,
-		version: u64,
-	) -> tg::Result<LockWriteGuard> {
-		let watch = self
-			.watches
-			.get_by_key(key)
-			.filter(|watch| watch.id() == id)
-			.ok_or_else(|| tg::error!("the watch changed during checkin"))?;
-		let lock_write_guard = watch
-			.try_reserve_lock_write(graph, version)
-			.ok_or_else(|| tg::error!("files were modified during checkin"))?;
+	fn update<'a>(
+		&'a self,
+		key: &'a Key,
+		id: &'a tg::watch::Id,
+		arg: UpdateArg<'a>,
+	) -> BoxFuture<'a, tg::Result<()>> {
+		async move {
+			let watch = self
+				.watches
+				.get_by_key(key)
+				.filter(|watch| watch.id() == id)
+				.ok_or_else(|| tg::error!("the watch changed during checkin"))?;
+			if !watch.update(arg).await {
+				return Err(tg::error!("files were modified during checkin"));
+			}
 
-		Ok(lock_write_guard)
-	}
-
-	fn update(&self, key: &Key, id: &tg::watch::Id, arg: UpdateArg<'_>) -> tg::Result<()> {
-		let watch = self
-			.watches
-			.get_by_key(key)
-			.filter(|watch| watch.id() == id)
-			.ok_or_else(|| tg::error!("the watch changed during checkin"))?;
-		if !watch.update(arg) {
-			return Err(tg::error!("files were modified during checkin"));
+			Ok(())
 		}
-
-		Ok(())
+		.boxed()
 	}
 }

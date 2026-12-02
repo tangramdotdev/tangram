@@ -45,7 +45,7 @@ impl Component {
 
 		// Send the touch message to every matching watch.
 		for watch in watches {
-			let sender = watch.state.lock().unwrap().sender.clone();
+			let sender = watch.sender();
 			let (notification_sender, notification_receiver) = tokio::sync::oneshot::channel();
 			let message = crate::watch::Message::Event {
 				event: crate::event::Event::new(kind, arg.paths.clone()),

@@ -212,7 +212,8 @@ def force_unmount_vfs_macos [path: string] {
 	)
 	for store_path in $store_paths {
 		let output = (^timeout --kill-after 2s 5 umount -f $store_path | complete)
-		if $output.exit_code != 0 {
+		# A mount whose mount point no longer exists cannot be unmounted by path and cannot affect a test.
+		if $output.exit_code != 0 and ($store_path | path exists) {
 			error make { msg: $'failed to unmount the test VFS: ($store_path)', help: ($output.stderr | str trim) }
 		}
 	}

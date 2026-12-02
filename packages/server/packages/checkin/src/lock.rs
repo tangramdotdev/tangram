@@ -17,10 +17,11 @@ impl Component {
 		next: usize,
 		lock: Option<Arc<tg::graph::data::Leaf>>,
 		root: &Path,
-		reserve_lock_write: impl FnOnce() -> tg::Result<Option<crate::watch::LockWriteGuard>>,
+		begin_lock_write: impl Future<Output = tg::Result<Option<crate::watch::LockWrite>>>
+		+ Send,
 	) -> tg::Result<(
 		Option<Arc<tg::graph::data::Leaf>>,
-		Option<crate::watch::LockWriteGuard>,
+		Option<crate::watch::LockWrite>,
 	)> {
 		// Get the root node.
 		let root_index = graph.paths.get(root).unwrap();
@@ -41,7 +42,7 @@ impl Component {
 			if arg.options.locked && lock.is_some() {
 				return Err(tg::error!("the lock is out of date"));
 			}
-			let lock_write_guard = reserve_lock_write()?;
+			let lock_write = begin_lock_write.await?;
 			match root_node.variant {
 				Variant::Directory(_) => {
 					let lockfile_path = root.join(tg::module::LOCKFILE_FILE_NAME);
@@ -50,19 +51,19 @@ impl Component {
 				Variant::File(_) => {
 					let lockfile_path = root.with_extension("lock");
 					tangram_util::fs::remove(&lockfile_path).await.ok();
-					tg::file::xattrs::remove_lock(root).ok();
+					Self::checkin_remove_lockattr(root).await;
 				},
 				Variant::Object => unreachable!(),
 				Variant::Symlink(_) => (),
 			}
-			return Ok((None, lock_write_guard));
+			return Ok((None, lock_write));
 		}
 
 		// Do not write a lock if the lock was not changed during solving and is stored as requested.
 		let lock_kind = arg.options.lock.unwrap();
 		if let Some(lock) = &lock
 			&& !Self::checkin_lock_changed(graph, next, lock)
-			&& Self::checkin_lock_is_stored_as(root, &root_node.variant, lock_kind)
+			&& Self::checkin_lock_is_stored_as(root, &root_node.variant, lock_kind).await
 		{
 			return Ok((Some(lock.clone()), None));
 		}
@@ -83,14 +84,14 @@ impl Component {
 		if let Some(lock) = &lock
 			&& !new_lock.nodes.is_empty()
 			&& new_lock.nodes == lock.nodes
-			&& Self::checkin_lock_is_stored_as(root, &root_node.variant, lock_kind)
+			&& Self::checkin_lock_is_stored_as(root, &root_node.variant, lock_kind).await
 		{
 			return Ok((Some(lock.clone()), None));
 		}
 
 		let lock = Arc::new(new_lock);
 		let expected = (!lock.nodes.is_empty()).then(|| lock.clone());
-		let lock_write_guard = reserve_lock_write()?;
+		let lock_write = begin_lock_write.await?;
 
 		// If the root is a directory, then write a lockfile. Otherwise, write a file lock.
 		match root_node.variant {
@@ -103,7 +104,7 @@ impl Component {
 
 				// Do not write an empty lock.
 				if lock.nodes.is_empty() {
-					return Ok((expected, lock_write_guard));
+					return Ok((expected, lock_write));
 				}
 
 				// Serialize the lock.
@@ -139,11 +140,11 @@ impl Component {
 						tangram_util::fs::remove(&lockfile_path).await.ok();
 
 						// Remove an existing lockattr.
-						tg::file::xattrs::remove_lock(root).ok();
+						Self::checkin_remove_lockattr(root).await;
 
 						// Do not write an empty lock.
 						if lock.nodes.is_empty() {
-							return Ok((expected, lock_write_guard));
+							return Ok((expected, lock_write));
 						}
 
 						// Serialize the lock.
@@ -151,13 +152,18 @@ impl Component {
 							.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
 
 						// Write the lockattr.
-						tg::file::xattrs::write_lock(root, &contents)
-							.map_err(|error| tg::error!(!error, "failed to write the lockattr"))?;
+						tokio::task::spawn_blocking({
+							let root = root.to_owned();
+							move || tg::file::xattrs::write_lock(&root, &contents)
+						})
+						.await
+						.map_err(|error| tg::error!(!error, "the lockattr write task panicked"))?
+						.map_err(|error| tg::error!(!error, "failed to write the lockattr"))?;
 					},
 
 					tg::checkin::Lock::File => {
 						// Remove an existing lockattr.
-						tg::file::xattrs::remove_lock(root).ok();
+						Self::checkin_remove_lockattr(root).await;
 
 						// Get the lockfile path.
 						let lockfile_path = root.with_extension("lock");
@@ -167,7 +173,7 @@ impl Component {
 
 						// Do not write an empty lock.
 						if lock.nodes.is_empty() {
-							return Ok((expected, lock_write_guard));
+							return Ok((expected, lock_write));
 						}
 
 						// Serialize the lock.
@@ -188,7 +194,7 @@ impl Component {
 			Variant::Symlink(_) => {},
 		}
 
-		Ok((expected, lock_write_guard))
+		Ok((expected, lock_write))
 	}
 
 	fn checkin_lock_changed(graph: &Graph, next: usize, lock: &tg::graph::data::Leaf) -> bool {
@@ -266,7 +272,14 @@ impl Component {
 		})
 	}
 
-	fn checkin_lock_is_stored_as(
+	async fn checkin_remove_lockattr(root: &Path) {
+		let root = root.to_owned();
+		tokio::task::spawn_blocking(move || tg::file::xattrs::remove_lock(&root).ok())
+			.await
+			.ok();
+	}
+
+	async fn checkin_lock_is_stored_as(
 		root: &Path,
 		variant: &Variant,
 		lock_kind: tg::checkin::Lock,
@@ -277,9 +290,15 @@ impl Component {
 		}
 
 		// Determine where the file's lock is stored.
-		let lockfile_exists =
-			std::fs::metadata(root.with_extension("lock")).is_ok_and(|metadata| metadata.is_file());
-		let lockattr_exists = tg::file::xattrs::read_lock(root).ok().flatten().is_some();
+		let lockfile_exists = tokio::fs::metadata(root.with_extension("lock"))
+			.await
+			.is_ok_and(|metadata| metadata.is_file());
+		let lockattr_exists = tokio::task::spawn_blocking({
+			let root = root.to_owned();
+			move || tg::file::xattrs::read_lock(&root).ok().flatten().is_some()
+		})
+		.await
+		.unwrap_or(false);
 
 		// Compare it with the requested storage. An automatic lock keeps whichever of the two exists, so it is stored as requested when exactly one exists.
 		match lock_kind {
