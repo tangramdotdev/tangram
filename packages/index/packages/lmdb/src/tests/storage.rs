@@ -88,7 +88,7 @@ fn new_index(usage_partition_total: u64) -> (tempfile::TempDir, Index) {
 		read_transaction_concurrency: 4,
 		usage_partition_total,
 		write_channel_capacity: 256,
-		write_operation_batch_size: 100_000,
+		writer_batch_size: 100_000,
 	})
 	.unwrap();
 	let mut transaction = index.env.write_txn().unwrap();
@@ -1373,7 +1373,7 @@ fn rejects_zero_usage_partitions() {
 		read_transaction_concurrency: 4,
 		usage_partition_total: 0,
 		write_channel_capacity: 256,
-		write_operation_batch_size: 100_000,
+		writer_batch_size: 100_000,
 	});
 	assert!(result.is_err());
 }

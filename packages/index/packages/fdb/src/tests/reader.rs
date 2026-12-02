@@ -15,7 +15,6 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 		)),
 		max_process_depth: None,
 		object_permission_time_to_touch: std::time::Duration::ZERO,
-		max_write_operation_batch_size: 1024,
 		permission_update_partition_total: 1,
 		process_data_fragment_size: 16,
 		process_permission_time_to_touch: std::time::Duration::ZERO,
@@ -29,8 +28,9 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 		usage_update_partition_total: 1,
 		verification: crate::VerificationConfig { concurrency: 64 },
 		write_batch_concurrency: 1,
-		write_operation_batch_size: 1024,
-		write_transaction_concurrency: 1,
+		write_batch_size: 1024,
+		writer_batch_size: 1024,
+		writer_lane_count: 1,
 	};
 	super::run(&options, async |index| {
 		// Create a tree that a token grants and a resource tree whose subtree is not granted.

@@ -31,7 +31,6 @@ pub struct Metrics {
 pub(super) struct Arg {
 	pub database: Arc<fdb::Database>,
 	pub max_process_depth: Option<u64>,
-	pub max_write_operation_batch_size: usize,
 	pub metrics: Metrics,
 	pub object_permission_time_to_touch: std::time::Duration,
 	pub partition_totals: crate::PartitionTotals,
@@ -43,8 +42,9 @@ pub(super) struct Arg {
 	pub storage_relation_batch_size: usize,
 	pub subspace: fdbt::Subspace,
 	pub write_batch_concurrency: usize,
-	pub write_operation_batch_size: usize,
-	pub write_transaction_concurrency: usize,
+	pub write_batch_size: usize,
+	pub writer_batch_size: usize,
+	pub writer_lane_count: usize,
 }
 
 struct RequestTracker {
@@ -79,7 +79,6 @@ impl Index {
 		let Arg {
 			database,
 			max_process_depth,
-			max_write_operation_batch_size,
 			metrics,
 			object_permission_time_to_touch,
 			partition_totals,
@@ -91,8 +90,9 @@ impl Index {
 			storage_relation_batch_size,
 			subspace,
 			write_batch_concurrency,
-			write_operation_batch_size,
-			write_transaction_concurrency,
+			write_batch_size,
+			writer_batch_size,
+			writer_lane_count,
 		} = arg;
 		let write_batch_semaphore = Arc::new(tokio::sync::Semaphore::new(write_batch_concurrency));
 		let config = ExecutionConfig {
@@ -106,14 +106,10 @@ impl Index {
 		};
 
 		// Run the batches in lanes, which run their transactions one after another and run concurrently with each other, and stop draining requests while the lanes hold two batches of operations per lane, so that a large push does not grow the lanes without bound.
-		let mut lanes = Lanes::new(
-			write_transaction_concurrency,
-			write_operation_batch_size,
-			max_write_operation_batch_size,
-		);
-		let bound = write_transaction_concurrency
+		let mut lanes = Lanes::new(writer_lane_count, writer_batch_size, write_batch_size);
+		let bound = writer_lane_count
 			.max(1)
-			.saturating_mul(max_write_operation_batch_size.max(1))
+			.saturating_mul(write_batch_size.max(1))
 			.saturating_mul(2);
 		let mut running = stream::FuturesUnordered::new();
 		let mut open = [true; 3];

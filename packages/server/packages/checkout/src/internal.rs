@@ -468,7 +468,7 @@ impl Component {
 				.all(|entry| actual.get(&entry.node.id) == Some(&entry.node))
 			{
 				let touched_at = session.server.clock.unix_timestamp();
-				let mut batch = tangram_index::write::Arg::default();
+				let mut arg = tangram_index::write::Arg::default();
 				for entry in &entries {
 					let node = &entry.node;
 					let mut dependencies = node.parent.iter().cloned().collect::<Vec<_>>();
@@ -480,19 +480,17 @@ impl Component {
 						dependencies.push(target.clone());
 					}
 					// Replace a tag checkout so that a changed target does not retain its old dependency.
-					batch
-						.writes
-						.push(tangram_index::Write::PutCheckout(Box::new(
-							tangram_index::checkout::put::Arg {
-								dependencies,
-								id: node.id.clone(),
-								put: uuid::Uuid::now_v7().into_bytes(),
-								replace: tag,
-								touched_at,
-							},
-						)));
+					arg.writes.push(tangram_index::Write::PutCheckout(Box::new(
+						tangram_index::checkout::put::Arg {
+							dependencies,
+							id: node.id.clone(),
+							put: uuid::Uuid::now_v7().into_bytes(),
+							replace: tag,
+							touched_at,
+						},
+					)));
 				}
-				session.server.index.write(batch).await??;
+				session.server.index.write(arg).await??;
 				tangram_server_core::checkpoint!(session.server, "checkout.named.materialize")
 					.await;
 				self.materialize_named_checkout_entries_with_lock(

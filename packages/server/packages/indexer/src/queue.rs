@@ -694,7 +694,7 @@ impl Indexer {
 	#[tracing::instrument(name = "index.process_entry", level = "debug", skip_all, fields(indexer = %self.id, bytes = bytes.len()), err(level = "debug"))]
 	async fn process_index_entry(&self, bytes: &[u8]) -> tg::Result<tg::Result<()>> {
 		let arg = tangram_index::write::Arg::deserialize(bytes)?;
-		tracing::debug!(items = arg.writes.len(), "decoded the index entry");
+		tracing::debug!(writes = arg.writes.len(), "decoded the index entry");
 
 		// Wait for the object puts before applying the writes.
 		let puts = arg

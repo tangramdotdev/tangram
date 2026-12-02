@@ -22,7 +22,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		read_transaction_concurrency: 4,
 		usage_partition_total: 1,
 		write_channel_capacity: 256,
-		write_operation_batch_size: 1,
+		writer_batch_size: 1,
 	};
 	let index = Index::new(&config).unwrap();
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());

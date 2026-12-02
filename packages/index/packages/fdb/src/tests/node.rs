@@ -12,7 +12,6 @@ fn options_with_cluster(cluster: std::path::PathBuf) -> crate::Options {
 		cluster,
 		instance: Some(format!("index_node_test_{:032x}/", rand::random::<u128>())),
 		max_process_depth: None,
-		max_write_operation_batch_size: 1024,
 		object_permission_time_to_touch: std::time::Duration::ZERO,
 		permission_update_partition_total: 1,
 		process_data_fragment_size: 16,
@@ -27,8 +26,9 @@ fn options_with_cluster(cluster: std::path::PathBuf) -> crate::Options {
 		usage_update_partition_total: 1,
 		verification: crate::VerificationConfig { concurrency: 1 },
 		write_batch_concurrency: 1,
-		write_operation_batch_size: 1024,
-		write_transaction_concurrency: 1,
+		write_batch_size: 1024,
+		writer_batch_size: 1024,
+		writer_lane_count: 1,
 	}
 }
 
@@ -99,7 +99,7 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 		];
 		for (put, delete) in nodes {
 			let replacement = tg::group::Id::new();
-			let batch = tangram_index::write::Arg {
+			let arg = tangram_index::write::Arg {
 				writes: vec![
 					put,
 					tangram_index::Write::PutGroup(Box::new(tangram_index::group::put::Arg {
@@ -112,7 +112,7 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 					delete,
 				],
 			};
-			index.write(batch).await.unwrap().unwrap();
+			index.write(arg).await.unwrap().unwrap();
 			let ids = index
 				.try_get_ids_for_specifiers(std::slice::from_ref(&specifier))
 				.await

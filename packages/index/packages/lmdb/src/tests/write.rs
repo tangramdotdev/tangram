@@ -1322,7 +1322,7 @@ async fn concurrent_sandbox_put_preserves_the_winner() {
 fn execute_write_requests(
 	index: &Index,
 	requests: Vec<crate::Request>,
-	write_operation_batch_size: usize,
+	writer_batch_size: usize,
 ) -> Vec<tg::Result<crate::Response>> {
 	let (sender_high, receiver_high) = crossbeam_channel::unbounded();
 	let (sender_medium, receiver_medium) = crossbeam_channel::unbounded();
@@ -1348,7 +1348,7 @@ fn execute_write_requests(
 		receiver_medium: &receiver_medium,
 		subspace: &index.subspace,
 		usage_partition_total: index.usage_partition_total(),
-		write_operation_batch_size,
+		writer_batch_size,
 	};
 	Index::writer_task(arg);
 	receivers
@@ -1373,7 +1373,7 @@ async fn process_rejection_commits_the_other_writes_and_requests() {
 	let mut conflicting = process_arg(existing.clone(), tg::process::Status::Finished);
 	conflicting.principal = tg::Principal::User(tg::user::Id::new());
 	conflicting.data.as_mut().unwrap().host = "conflict".into();
-	let batch = tangram_index::write::Arg {
+	let arg = tangram_index::write::Arg {
 		writes: vec![
 			tangram_index::Write::PutProcess(Box::new(process_arg(
 				before.clone(),
@@ -1387,7 +1387,7 @@ async fn process_rejection_commits_the_other_writes_and_requests() {
 		],
 	};
 	let requests = vec![
-		crate::Request::Write(batch),
+		crate::Request::Write(arg),
 		put_processes_request(vec![process_arg(
 			unrelated.clone(),
 			tg::process::Status::Finished,
@@ -1647,10 +1647,10 @@ async fn process_rejection_skips_its_captures() {
 			time_to_touch: None,
 			version: None,
 		});
-	let batch = tangram_index::write::Arg {
+	let arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutProcess(Box::new(conflicting))],
 	};
-	let results = execute_write_requests(&index, vec![crate::Request::Write(batch)], 64);
+	let results = execute_write_requests(&index, vec![crate::Request::Write(arg)], 64);
 	assert!(matches!(&results[0], Ok(crate::Response::Mutation(Err(_)))));
 
 	// Verify that the subject did not receive the permission.
@@ -1696,10 +1696,10 @@ async fn process_acceptance_puts_its_captures() {
 			time_to_touch: None,
 			version: None,
 		});
-	let batch = tangram_index::write::Arg {
+	let arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutProcess(Box::new(arg))],
 	};
-	let results = execute_write_requests(&index, vec![crate::Request::Write(batch)], 64);
+	let results = execute_write_requests(&index, vec![crate::Request::Write(arg)], 64);
 	assert!(matches!(&results[0], Ok(crate::Response::Mutation(Ok(())))));
 
 	// Verify that the subject received the permission.

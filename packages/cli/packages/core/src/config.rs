@@ -934,9 +934,6 @@ pub struct FdbIndex {
 	pub instance: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_write_operation_batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub permission_update_partition_total: Option<u64>,
 
 	/// The maximum size in bytes of each fragment of stored process data.
@@ -975,10 +972,13 @@ pub struct FdbIndex {
 	pub write_batch_concurrency: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_operation_batch_size: Option<usize>,
+	pub write_batch_size: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_transaction_concurrency: Option<usize>,
+	pub writer_batch_size: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub writer_lane_count: Option<usize>,
 }
 
 #[serde_as]
@@ -1017,7 +1017,7 @@ pub struct LmdbIndex {
 	pub write_channel_capacity: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_operation_batch_size: Option<usize>,
+	pub writer_batch_size: Option<usize>,
 }
 
 #[serde_as]

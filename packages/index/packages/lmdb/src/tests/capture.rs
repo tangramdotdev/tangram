@@ -136,7 +136,7 @@ async fn restarting_permission_capture_retains_original_roots_and_partial_permis
 		read_transaction_concurrency: 4,
 		usage_partition_total: 1,
 		write_channel_capacity: 256,
-		write_operation_batch_size: 1,
+		writer_batch_size: 1,
 	};
 	let index = Index::new(&config).unwrap();
 	let entries = index.permission_capture_batch(1, 0, 1).await.unwrap();

@@ -22,7 +22,7 @@ enum Item {
 }
 
 impl Component {
-	#[tracing::instrument(name = "indexer.enqueue_items", level = "debug", skip_all, fields(archive = arg.archive.items.len(), index = arg.index.writes.len()), err(level = "debug"))]
+	#[tracing::instrument(name = "indexer.enqueue", level = "debug", skip_all, fields(archive = arg.archive.items.len(), index = arg.index.writes.len()), err(level = "debug"))]
 	pub(crate) async fn enqueue(&self, server: &Server, arg: EnqueueArg) -> tg::Result<()> {
 		// Group the archive items and the index writes by the indexer that they target, which is chosen by a write's affinity, or at random for an archive item or a write without one.
 		let start = tangram_server_core::service::start();

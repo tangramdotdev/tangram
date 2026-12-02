@@ -29,7 +29,7 @@ fn new_index() -> (tempfile::TempDir, Index) {
 		read_transaction_concurrency: 4,
 		usage_partition_total: 1,
 		write_channel_capacity: 256,
-		write_operation_batch_size: 100_000,
+		writer_batch_size: 100_000,
 	};
 	let index = Index::new(&config).unwrap();
 	(dir, index)

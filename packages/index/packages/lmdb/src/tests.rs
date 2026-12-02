@@ -61,7 +61,7 @@ fn new_index_with_options(
 		read_transaction_concurrency: 4,
 		usage_partition_total,
 		write_channel_capacity: 256,
-		write_operation_batch_size: 1,
+		writer_batch_size: 1,
 	};
 	let index = Index::new(&config).unwrap();
 	let mut transaction = index.env.write_txn().unwrap();
