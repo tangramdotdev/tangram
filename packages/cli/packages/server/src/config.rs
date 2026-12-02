@@ -1763,14 +1763,12 @@ fn resolve_process(source: Process) -> server::Process {
 		if let Some(value) = source.ack_threshold {
 			target.stdio_relay.ack_threshold = value;
 		}
-		if let Some(value) = source.max_retransmits {
-			target.stdio_relay.max_retransmits = value;
-		}
 		if let Some(value) = source.message_overhead {
 			target.stdio_relay.message_overhead = value;
 		}
-		if let Some(value) = source.timeout {
-			target.stdio_relay.timeout = value;
+		if let Some(value) = source.retry {
+			target.stdio_relay.retry =
+				resolve_retry_with_default(value, target.stdio_relay.retry.clone().into()).into();
 		}
 		if let Some(value) = source.window {
 			target.stdio_relay.window = value;
@@ -1913,14 +1911,11 @@ fn resolve_service(source: Service, target: &mut tangram_messenger::service::Opt
 	if let Some(value) = source.idle_timeout {
 		target.idle_timeout = value;
 	}
-	if let Some(value) = source.recovery_timeout {
-		target.recovery_timeout = value;
+	if let Some(value) = source.request_ack_timeout {
+		target.request_ack_timeout = value;
 	}
-	if let Some(value) = source.request_timeout {
-		target.request_timeout = value;
-	}
-	if let Some(value) = source.retry_interval {
-		target.retry_interval = value;
+	if let Some(value) = source.retry {
+		target.retry = resolve_retry_with_default(value, target.retry.clone().into()).into();
 	}
 }
 

@@ -233,9 +233,8 @@ merge! {
 	super::StdioRelay {
 		ack_delay,
 		ack_threshold,
-		max_retransmits,
 		message_overhead,
-		timeout,
+		retry: section,
 		window,
 	}
 	super::Pagination { default_limit, max_limit }
@@ -353,9 +352,8 @@ merge! {
 		attempt_time_to_live,
 		heartbeat_interval,
 		idle_timeout,
-		recovery_timeout,
-		request_timeout,
-		retry_interval,
+		request_ack_timeout,
+		retry: section,
 	}
 	super::SyncGet {
 		channel_capacity,

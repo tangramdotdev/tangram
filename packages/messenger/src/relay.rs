@@ -19,7 +19,7 @@ use {
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Options {
 	/// How long a receiver waits after its consumer drains before it acknowledges fewer than `ack_threshold` bytes.
 	pub ack_delay: Duration,
@@ -27,14 +27,11 @@ pub struct Options {
 	/// The number of consumed bytes at which a receiver acknowledges without waiting for `ack_delay`.
 	pub ack_threshold: u64,
 
-	/// The number of consecutive retransmissions without a response after which an end times out.
-	pub max_retransmits: u32,
-
 	/// The number of bytes that each message counts against the window in addition to its payload.
 	pub message_overhead: u64,
 
-	/// How long a sender waits for an acknowledgment before it retransmits.
-	pub timeout: Duration,
+	/// The retry options for retransmitting unacknowledged messages and probing an idle peer.
+	pub retry: tangram_futures::retry::Options,
 
 	/// The number of unacknowledged bytes that a receiver allows its peer to send.
 	pub window: u64,
@@ -108,7 +105,7 @@ struct Outgoing {
 	abort: Option<Bytes>,
 	acknowledged: u64,
 	alive: Option<oneshot::Receiver<()>>,
-	attempts: u32,
+	attempts: u64,
 	deadline: Instant,
 	end: Option<u64>,
 	events: mpsc::Receiver<SendEvent>,
@@ -226,7 +223,7 @@ where
 		acknowledged: 0,
 		alive: Some(alive),
 		attempts: 0,
-		deadline: now + options.timeout,
+		deadline: now + options.retry_delay(0),
 		end: None,
 		events,
 		finished: false,
@@ -269,17 +266,37 @@ impl Options {
 	/// Get the duration after which an end that has not heard from its peer stops.
 	#[must_use]
 	pub fn peer_timeout(&self) -> Duration {
-		self.timeout * self.max_retransmits
+		let mut total = Duration::ZERO;
+		for attempt in 0..=self.retry.max_retries {
+			let multiplier = 1_u32
+				.checked_shl(attempt.min(31).try_into().unwrap())
+				.unwrap_or(u32::MAX);
+			let delay = self
+				.retry
+				.backoff
+				.saturating_mul(multiplier)
+				.saturating_add(self.retry.jitter)
+				.min(self.retry.max_delay);
+			total = total.saturating_add(delay);
+			if delay == self.retry.max_delay {
+				let remaining = self.retry.max_retries - attempt;
+				let remaining = u32::try_from(remaining).unwrap_or(u32::MAX);
+				total = total.saturating_add(self.retry.max_delay.saturating_mul(remaining));
+				break;
+			}
+		}
+		total
 	}
 
 	pub fn validate(&self) -> Result<(), Error> {
-		if self.timeout.is_zero()
+		if self.retry.backoff.is_zero()
+			|| self.retry.max_delay.is_zero()
+			|| self.retry.max_retries == 0
 			|| self.window == 0
 			|| self.ack_threshold == 0
-			|| self.max_retransmits == 0
 		{
 			return Err(Error::Options(
-				"the timeout, window, ack threshold, and max retransmits must be greater than zero",
+				"the retry backoff, max delay, max retries, window, and ack threshold must be greater than zero",
 			));
 		}
 		if self.ack_threshold > self.window {
@@ -287,12 +304,20 @@ impl Options {
 				"the ack threshold must not exceed the window",
 			));
 		}
-		if self.ack_delay >= self.timeout {
+		if self.ack_delay >= self.min_retry_delay() {
 			return Err(Error::Options(
-				"the ack delay must be less than the timeout",
+				"the ack delay must be less than the retry backoff",
 			));
 		}
 		Ok(())
+	}
+
+	fn min_retry_delay(&self) -> Duration {
+		self.retry.backoff.min(self.retry.max_delay)
+	}
+
+	fn retry_delay(&self, attempt: u64) -> Duration {
+		tangram_futures::retry::delay_for_attempt(attempt, &self.retry)
 	}
 }
 
@@ -464,8 +489,10 @@ where
 				},
 				() = released(&mut self.hold), if self.hold.is_some() => {
 					// Give the peer the full timeout from the moment that the hold ends.
-					self.heard = Instant::now();
+					let now = Instant::now();
+					self.heard = now;
 					self.send.attempts = 0;
+					self.send.deadline = now + self.options.retry_delay(0);
 				},
 			}
 		}
@@ -542,7 +569,7 @@ where
 	) -> Result<(), Error> {
 		self.publish(message).await?;
 		if self.send.unacknowledged.is_empty() {
-			self.send.deadline = Instant::now() + self.options.timeout;
+			self.send.deadline = Instant::now() + self.options.retry_delay(0);
 		}
 		let entry = Entry {
 			kind,
@@ -575,7 +602,7 @@ where
 			.is_none_or(|entry| entry.sequence <= received);
 		if progressed || complete {
 			self.send.attempts = 0;
-			self.send.deadline = Instant::now() + self.options.timeout;
+			self.send.deadline = Instant::now() + self.options.retry_delay(0);
 		}
 		self.send.received = self.send.received.max(received);
 		if sequence > self.send.acknowledged {
@@ -594,7 +621,7 @@ where
 			.unacknowledged
 			.back()
 			.is_some_and(|entry| entry.sequence > self.send.received)
-			&& self.send.last_resend.elapsed() >= self.options.timeout
+			&& self.send.last_resend.elapsed() >= self.options.min_retry_delay()
 		{
 			// A repeated acknowledgment that has not received every message means the peer is missing a message.
 			self.resend().await?;
@@ -606,24 +633,25 @@ where
 
 	async fn retransmit(&mut self) -> Result<(), Error> {
 		let now = Instant::now();
-		self.send.deadline = now + self.options.timeout;
 
 		// Skip the probe of an idle sender that knows the peer's window and heard from the peer recently, so that an idle connection is kept alive by one side.
 		if self.send.unacknowledged.is_empty()
 			&& self.send.window.is_some()
-			&& now.duration_since(self.heard) < self.options.timeout
+			&& now.duration_since(self.heard) < self.options.min_retry_delay()
 		{
 			self.send.attempts = 0;
+			self.send.deadline = now + self.options.retry_delay(0);
 			return Ok(());
 		}
 
 		// Resend what the peer has not received, or probe it, so that both sides know the other is alive.
 		if self.hold.is_none() {
 			self.send.attempts += 1;
-			if self.send.attempts > self.options.max_retransmits {
+			if self.send.attempts > self.options.retry.max_retries {
 				return Err(Error::Timeout);
 			}
 		}
+		self.send.deadline = now + self.options.retry_delay(self.send.attempts);
 		let resent = self.resend().await?;
 		if resent == 0 {
 			self.publish(Message::Probe).await?;

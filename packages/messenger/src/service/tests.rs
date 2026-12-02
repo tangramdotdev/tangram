@@ -44,9 +44,13 @@ fn options() -> Options {
 		attempt_time_to_live: Duration::from_millis(200),
 		heartbeat_interval: Duration::from_millis(20),
 		idle_timeout: Duration::from_millis(100),
-		recovery_timeout: Duration::from_millis(500),
-		request_timeout: Duration::from_millis(500),
-		retry_interval: Duration::from_millis(10),
+		request_ack_timeout: Duration::from_millis(50),
+		retry: tangram_futures::retry::Options {
+			backoff: Duration::from_millis(10),
+			jitter: Duration::ZERO,
+			max_delay: Duration::from_millis(50),
+			max_retries: 8,
+		},
 	}
 }
 
@@ -94,7 +98,7 @@ async fn a_request_is_answered_without_waiting_for_a_heartbeat() {
 		..options()
 	};
 	let messenger = TestMessenger::default();
-	let server = server(&messenger, options).await;
+	let server = server(&messenger, options.clone()).await;
 	let record = Arc::new(Record::default());
 	let client =
 		Arc::new(Client::new(messenger.clone(), "test.service", options, record.clone()).unwrap());
@@ -133,24 +137,28 @@ async fn the_connections_of_a_client_share_one_response_subscription() {
 }
 
 #[tokio::test]
-async fn a_request_sent_before_the_server_starts_is_recovered_when_the_server_announces() {
-	// Use a retry interval far longer than the test, so that only the announcement can deliver the request in time.
+async fn a_request_sent_before_the_server_starts_is_resent_when_the_server_announces() {
+	// Use an ack timeout and retry backoff far longer than the test, so that only the announcement can deliver the request in time.
 	let options = Options {
 		attempt_time_to_live: Duration::from_secs(60),
 		heartbeat_interval: Duration::from_secs(30),
 		idle_timeout: Duration::from_secs(60),
-		recovery_timeout: Duration::from_secs(60),
-		request_timeout: Duration::from_secs(60),
-		retry_interval: Duration::from_secs(30),
+		request_ack_timeout: Duration::from_secs(60),
+		retry: tangram_futures::retry::Options {
+			backoff: Duration::from_secs(30),
+			jitter: Duration::ZERO,
+			max_delay: Duration::from_secs(30),
+			max_retries: 3,
+		},
 	};
 	let messenger = TestMessenger::default();
-	let client = client(&messenger, options);
+	let client = client(&messenger, options.clone());
 	let request = spawn_request(&client, "early");
 	tokio::time::sleep(Duration::from_millis(50)).await;
 	let server = server(&messenger, options).await;
 	let (_, reply) = tokio::time::timeout(Duration::from_secs(5), server.next())
 		.await
-		.expect("the announcement must recover the request")
+		.expect("the announcement must resend the request")
 		.unwrap();
 	reply.send(&Bytes::from("late")).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("late"));
@@ -222,7 +230,7 @@ async fn a_request_is_resent_until_the_server_acknowledges_it() {
 	let (_, reply) = server.next().await.unwrap();
 
 	// The server holds the acknowledgment, so the client resends.
-	tokio::time::sleep(options().retry_interval * 5).await;
+	tokio::time::sleep(options().request_ack_timeout * 3).await;
 	assert!(record.count("request_sent") > 1);
 	assert_eq!(record.count("acknowledged"), 0);
 
@@ -236,7 +244,7 @@ async fn a_request_is_resent_until_the_server_acknowledges_it() {
 	.await
 	.unwrap();
 	let sent = record.count("request_sent");
-	tokio::time::sleep(options().retry_interval * 5).await;
+	tokio::time::sleep(options().request_ack_timeout * 3).await;
 	assert_eq!(record.count("request_sent"), sent);
 	reply.send(&Bytes::from("done")).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("done"));
@@ -277,17 +285,36 @@ async fn a_request_times_out_without_an_server() {
 }
 
 #[tokio::test]
-async fn a_request_is_recovered_by_a_new_server_after_the_first_stops() {
+async fn a_request_is_retried_by_a_new_server_after_the_first_stops() {
 	let messenger = TestMessenger::default();
 	let first = server(&messenger, options()).await;
 	let client = client(&messenger, options());
 	let request = spawn_request(&client, "moved");
-	first.next().await.unwrap();
+	let (_, reply) = first.next().await.unwrap();
+	reply.acknowledge();
 	drop(first);
 	let second = server(&messenger, options()).await;
 	let (_, reply) = second.next().await.unwrap();
 	reply.send(&Bytes::from("second")).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("second"));
+}
+
+#[tokio::test]
+async fn an_acknowledged_request_is_retried_after_attempt_expiration() {
+	let messenger = TestMessenger::default();
+	let first = server(&messenger, options()).await;
+	let client = client(&messenger, options());
+	let request = spawn_request(&client, "expired");
+	let (_, reply) = first.next().await.unwrap();
+	reply.acknowledge();
+	drop(first);
+
+	// Let the attempt expire before starting the replacement server.
+	tokio::time::sleep(options().attempt_time_to_live + Duration::from_millis(50)).await;
+	let second = server(&messenger, options()).await;
+	let (_, reply) = second.next().await.unwrap();
+	reply.send(&Bytes::from("recovered")).unwrap();
+	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("recovered"));
 }
 
 #[tokio::test]
@@ -400,12 +427,31 @@ async fn a_stray_cancellation_does_not_affect_a_request() {
 #[tokio::test]
 async fn invalid_options_are_rejected() {
 	let messenger = TestMessenger::default();
-	let options = Options {
-		retry_interval: Duration::ZERO,
-		..options()
-	};
-	let result = Server::<Bytes, Bytes>::start(&messenger, "test", options, Arc::new(Ignore)).await;
-	assert!(matches!(result, Err(Error::Options(_))));
+	let invalid = [
+		Options {
+			request_ack_timeout: Duration::ZERO,
+			..options()
+		},
+		Options {
+			retry: tangram_futures::retry::Options {
+				backoff: Duration::ZERO,
+				..options().retry
+			},
+			..options()
+		},
+		Options {
+			retry: tangram_futures::retry::Options {
+				max_delay: Duration::ZERO,
+				..options().retry
+			},
+			..options()
+		},
+	];
+	for options in invalid {
+		let result =
+			Server::<Bytes, Bytes>::start(&messenger, "test", options, Arc::new(Ignore)).await;
+		assert!(matches!(result, Err(Error::Options(_))));
+	}
 }
 
 #[test]

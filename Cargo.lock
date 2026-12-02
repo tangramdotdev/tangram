@@ -10729,6 +10729,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tangram_either",
+ "tangram_futures",
  "tokio",
  "uuid",
 ]
@@ -12064,6 +12065,7 @@ dependencies = [
  "bytes",
  "futures",
  "tangram_client",
+ "tangram_futures",
  "tangram_messenger",
  "tangram_messenger_memory",
  "tangram_server_checkpoint_core",

@@ -429,7 +429,7 @@ impl<M: StreamMethod> tangram_server_core::holder::Stream for Stream<'_, M> {
 				StreamSide::Read => (ack_subject, data_subject),
 				StreamSide::Write => (data_subject, ack_subject),
 			};
-			let options = session.server.config.process.stdio_relay;
+			let options = session.server.config.process.stdio_relay.clone();
 			let hold = self.start.clone().map(|start| start.map(|_| ()).boxed());
 			let result = tangram_messenger::relay::open_with_hold::<M::Send, M::Receive, _>(
 				&session.server.messenger,

@@ -54,9 +54,13 @@ fn options() -> Options {
 		attempt_time_to_live: Duration::from_millis(200),
 		heartbeat_interval: Duration::from_millis(20),
 		idle_timeout: Duration::from_millis(100),
-		recovery_timeout: Duration::from_millis(500),
-		request_timeout: Duration::from_millis(500),
-		retry_interval: Duration::from_millis(10),
+		request_ack_timeout: Duration::from_millis(50),
+		retry: tangram_futures::retry::Options {
+			backoff: Duration::from_millis(10),
+			jitter: Duration::ZERO,
+			max_delay: Duration::from_millis(50),
+			max_retries: 8,
+		},
 	}
 }
 

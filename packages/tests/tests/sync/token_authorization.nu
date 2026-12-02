@@ -7,7 +7,7 @@ let remote = server spawn --cloud --name remote --config {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	sync: {
-		service: { recovery_timeout: 1, request_timeout: 1 },
+		service: { request_ack_timeout: 0.2, retry: { backoff: 0.05, jitter: 0.05, max_delay: 0.2, max_retries: 2 } },
 		get: { store: { lmdb: $store, memory: $store, scylla: $store } },
 	},
 }

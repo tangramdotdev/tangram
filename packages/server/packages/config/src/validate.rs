@@ -18,6 +18,7 @@ impl Config {
 		self.validate_wakeup_intervals()?;
 		self.validate_runner()?;
 		self.validate_regions()?;
+		self.validate_retries()?;
 		self.validate_usage()?;
 		self.validate_verification()?;
 
@@ -30,6 +31,15 @@ impl Config {
 			.http2
 			.validate()
 			.map_err(|source| tg::error!(!source, "invalid HTTP/2 configuration"))?;
+		self.process.attach.service.validate().map_err(|source| {
+			tg::error!(!source, "invalid process attach service configuration")
+		})?;
+		self.process.control_service.validate().map_err(|source| {
+			tg::error!(!source, "invalid process control service configuration")
+		})?;
+		self.sandbox.control_service.validate().map_err(|source| {
+			tg::error!(!source, "invalid sandbox control service configuration")
+		})?;
 		self.sync
 			.service
 			.validate()
@@ -1091,6 +1101,51 @@ impl Config {
 		Ok(())
 	}
 
+	fn validate_retries(&self) -> tg::Result<()> {
+		if let Some(super::Archive::S3(s3)) = &self.archive {
+			validate_reconnect(&s3.reconnect, "S3 archive")?;
+			validate_retry(&s3.retry, "S3 archive")?;
+		}
+		validate_retry(&self.control.get_retry, "control get")?;
+		validate_retry(&self.control.request_retry, "control request")?;
+		validate_retry(&self.control.stream_retry, "control stream")?;
+		match &self.database {
+			super::Database::Postgres(database) => {
+				validate_retry(&database.retry, "Postgres database")?;
+			},
+			super::Database::Sqlite(database) => {
+				validate_retry(&database.retry, "SQLite database")?;
+			},
+			super::Database::Turso(database) => {
+				validate_retry(&database.retry, "Turso database")?;
+			},
+		}
+		validate_retry(&self.indexer.enqueue.retry, "indexer enqueue")?;
+		validate_retry(&self.indexer.request.retry, "indexer request")?;
+		validate_retry(&self.indexer.retry, "indexer")?;
+		validate_retry(&self.object.archive_queue.retry, "object archive queue")?;
+		validate_retry(&self.object.index_queue.retry, "object index queue")?;
+		validate_retry(&self.process.push_retry, "process push")?;
+		validate_retry(&self.process.stdio_open_retry, "process stdio open")?;
+		validate_retry(&self.process.stdio_relay_retry, "process stdio relay")?;
+		if let Some(regions) = &self.regions {
+			for region in regions {
+				if let Some(reconnect) = &region.reconnect {
+					validate_reconnect(reconnect, "region")?;
+				}
+				if let Some(retry) = &region.retry {
+					validate_retry(retry, "region")?;
+				}
+			}
+		}
+		validate_retry(&self.scheduler.offer_retry, "scheduler offer")?;
+		validate_retry(&self.scheduler.request.retry, "scheduler request")?;
+		validate_retry(&self.sync.retry, "sync")?;
+		validate_retry(&self.verification.write_retry, "verification write")?;
+
+		Ok(())
+	}
+
 	fn validate_usage(&self) -> tg::Result<()> {
 		self.usage.validate()?;
 
@@ -1107,6 +1162,26 @@ impl Config {
 
 		Ok(())
 	}
+}
+
+fn validate_reconnect(config: &super::Reconnect, name: &str) -> tg::Result<()> {
+	if config.backoff.is_zero() || config.max_delay.is_zero() {
+		return Err(tg::error!(
+			"the {name} reconnect backoff and max delay must be greater than zero"
+		));
+	}
+
+	Ok(())
+}
+
+fn validate_retry(config: &super::Retry, name: &str) -> tg::Result<()> {
+	if config.backoff.is_zero() || config.max_delay.is_zero() {
+		return Err(tg::error!(
+			"the {name} retry backoff and max delay must be greater than zero"
+		));
+	}
+
+	Ok(())
 }
 
 fn validate_capacity_threshold(config: &super::CapacityThreshold, name: &str) -> tg::Result<()> {

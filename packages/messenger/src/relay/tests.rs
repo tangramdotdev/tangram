@@ -4,9 +4,13 @@ fn options() -> Options {
 	Options {
 		ack_delay: Duration::from_millis(2),
 		ack_threshold: 128,
-		max_retransmits: 10,
 		message_overhead: 8,
-		timeout: Duration::from_millis(20),
+		retry: tangram_futures::retry::Options {
+			backoff: Duration::from_millis(20),
+			jitter: Duration::ZERO,
+			max_delay: Duration::from_millis(20),
+			max_retries: 9,
+		},
 		window: 256,
 	}
 }
@@ -91,7 +95,7 @@ async fn the_sender_finishes_once_the_stream_is_polled_to_its_end() {
 	let first_receiver = tokio::spawn(drain(first_receiver));
 	receiver.next().await.unwrap().unwrap();
 	receiver.next().await.unwrap().unwrap();
-	tokio::time::sleep(options().timeout * 2).await;
+	tokio::time::sleep(options().retry.backoff * 2).await;
 	assert!(!sender.is_finished());
 	assert!(receiver.next().await.is_none());
 	finished(sender).await;
@@ -110,7 +114,7 @@ async fn an_unpolled_receiver_holds_back_the_window_and_keeps_the_sender_alive()
 
 	// Poll one item and then stop, so that the window fills, and stall well past the peer timeout.
 	let mut received = vec![receiver.next().await.unwrap().unwrap()];
-	tokio::time::sleep(options().peer_timeout() + options().timeout * 10).await;
+	tokio::time::sleep(options().peer_timeout() + options().retry.backoff * 10).await;
 	assert!(!sender.is_finished());
 
 	// Polling again lets the rest through.
@@ -166,7 +170,7 @@ async fn an_idle_sender_keeps_the_receiver_alive() {
 	let first_receiver = tokio::spawn(drain(first_receiver));
 
 	// Stay idle well past the peer timeout before sending anything.
-	tokio::time::sleep(options().peer_timeout() + options().timeout * 10).await;
+	tokio::time::sleep(options().peer_timeout() + options().retry.backoff * 10).await;
 	sender.send(Bytes::from_static(b"a")).await.unwrap();
 	let sender = tokio::spawn(sender.finish());
 	let item = receiver.next().await.unwrap().unwrap();
@@ -217,7 +221,7 @@ async fn dropping_a_receiver_resets_the_connection_before_the_end_and_acknowledg
 	let second_sender = tokio::spawn(second_sender.finish());
 	let first_receiver = tokio::spawn(drain(first_receiver));
 	receiver.next().await.unwrap().unwrap();
-	tokio::time::sleep(options().timeout * 2).await;
+	tokio::time::sleep(options().retry.backoff * 2).await;
 	drop(receiver);
 	finished(sender).await;
 	finished(second_sender).await;
@@ -290,7 +294,17 @@ async fn an_end_times_out_after_its_hold_is_released() {
 async fn invalid_options_are_rejected() {
 	let invalid = [
 		Options {
-			timeout: Duration::ZERO,
+			retry: tangram_futures::retry::Options {
+				backoff: Duration::ZERO,
+				..options().retry
+			},
+			..options()
+		},
+		Options {
+			retry: tangram_futures::retry::Options {
+				max_retries: 0,
+				..options().retry
+			},
 			..options()
 		},
 		Options {
@@ -302,7 +316,7 @@ async fn invalid_options_are_rejected() {
 			..options()
 		},
 		Options {
-			ack_delay: options().timeout,
+			ack_delay: options().retry.backoff,
 			..options()
 		},
 	];

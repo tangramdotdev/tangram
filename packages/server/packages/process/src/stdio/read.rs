@@ -750,7 +750,7 @@ impl Component {
 			mut start,
 		} = opened;
 		let timeout = stdio_arg.timeout;
-		let options = session.server.config.process.stdio_relay;
+		let options = session.server.config.process.stdio_relay.clone();
 		let streams = stdio_arg.streams.clone();
 		let mut items = receiver;
 

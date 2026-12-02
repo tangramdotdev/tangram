@@ -5,7 +5,7 @@ let root_token = random chars
 let remote = server spawn --name remote --config {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token } },
-	sync: { service: { retry_interval: 0.1 } },
+	sync: { service: { request_ack_timeout: 0.1, retry: { backoff: 0.01, jitter: 0.01, max_delay: 0.1, max_retries: 10 } } },
 }
 let local = server spawn --name local --config {
 	remotes: { default: { token: $root_token, url: $remote.url } },

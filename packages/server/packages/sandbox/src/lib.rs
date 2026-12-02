@@ -67,7 +67,7 @@ impl Component {
 		let client = service::Client::new(
 			arg.messenger.clone(),
 			self::control::service::SUBJECT,
-			arg.config.sandbox.control_service,
+			arg.config.sandbox.control_service.clone(),
 			observer,
 		)
 		.map_err(|source| tg::error!(!source, "failed to create the sandbox control client"))?;

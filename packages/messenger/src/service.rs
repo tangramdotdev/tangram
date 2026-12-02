@@ -65,7 +65,7 @@ pub enum Event<'a, Req> {
 /// An observer that ignores every event.
 pub struct Ignore;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Options {
 	/// How long an attempt lives without a heartbeat, and how long an acknowledged response is retained.
 	pub attempt_time_to_live: Duration,
@@ -76,14 +76,11 @@ pub struct Options {
 	/// How long a client without pending requests waits before it stops.
 	pub idle_timeout: Duration,
 
-	/// How long a client waits to re-register its requests after its attempt changes or expires.
-	pub recovery_timeout: Duration,
+	/// How long a client waits for an acknowledgment of a request before retrying.
+	pub request_ack_timeout: Duration,
 
-	/// How long a client waits for its first acknowledgment of a request.
-	pub request_timeout: Duration,
-
-	/// How long to wait before retransmitting an unacknowledged message.
-	pub retry_interval: Duration,
+	/// The retry options for requests and responses.
+	pub retry: tangram_futures::retry::Options,
 }
 
 #[derive(Clone, Debug)]
@@ -144,17 +141,19 @@ impl Options {
 	pub fn validate(&self) -> Result<(), Error> {
 		if self.attempt_time_to_live.is_zero()
 			|| self.heartbeat_interval.is_zero()
-			|| self.retry_interval.is_zero()
+			|| self.request_ack_timeout.is_zero()
+			|| self.retry.backoff.is_zero()
+			|| self.retry.max_delay.is_zero()
 		{
 			return Err(Error::Options(
-				"the attempt ttl, heartbeat interval, and retry interval must be greater than zero",
+				"the attempt ttl, heartbeat interval, request ack timeout, retry backoff, and retry max delay must be greater than zero",
 			));
 		}
 		Ok(())
 	}
 
-	fn tick(&self) -> Duration {
-		std::cmp::min(self.heartbeat_interval, self.retry_interval)
+	fn publish_timeout(&self) -> Duration {
+		std::cmp::min(self.heartbeat_interval, self.request_ack_timeout)
 	}
 }
 

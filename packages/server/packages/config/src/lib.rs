@@ -3011,14 +3011,7 @@ impl Default for Process {
 			children_wakeup_interval: Duration::from_mins(1),
 			control: tg::process::control::Config::default(),
 			control_channel_capacity: 512,
-			control_service: tangram_messenger::service::Options {
-				attempt_time_to_live: Duration::from_secs(10),
-				heartbeat_interval: Duration::from_secs(1),
-				idle_timeout: Duration::from_secs(60),
-				recovery_timeout: Duration::from_secs(10),
-				request_timeout: Duration::from_secs(10),
-				retry_interval: Duration::from_secs(1),
-			},
+			control_service: service_default(),
 			default_children_page_size: 256,
 			default_log_read_size: 4096,
 			id_proof_window: Duration::from_mins(2),
@@ -3044,9 +3037,13 @@ impl Default for Process {
 			stdio_relay: tangram_messenger::relay::Options {
 				ack_delay: Duration::from_millis(100),
 				ack_threshold: 1024 * 1024,
-				max_retransmits: 10,
 				message_overhead: 512,
-				timeout: Duration::from_secs(1),
+				retry: tangram_futures::retry::Options {
+					backoff: Duration::from_millis(250),
+					jitter: Duration::from_millis(50),
+					max_delay: Duration::from_secs(1),
+					max_retries: 10,
+				},
 				window: 2 * 1024 * 1024,
 			},
 			stdio_relay_retry: Retry {
@@ -3081,14 +3078,7 @@ impl Default for ProcessAttach {
 			max_operations: 64,
 			max_pending_messages: 64,
 			max_unacknowledged_responses: 196,
-			service: tangram_messenger::service::Options {
-				attempt_time_to_live: Duration::from_secs(10),
-				heartbeat_interval: Duration::from_secs(1),
-				idle_timeout: Duration::from_secs(60),
-				recovery_timeout: Duration::from_secs(10),
-				request_timeout: Duration::from_secs(10),
-				retry_interval: Duration::from_secs(1),
-			},
+			service: service_default(),
 			spawn_channel_capacity: 64,
 		}
 	}
@@ -3246,14 +3236,7 @@ impl Default for Sandbox {
 			cgroup_cleanup_timeout: Duration::from_secs(5),
 			connect_timeout: Duration::from_secs(30),
 			control_channel_capacity: 256,
-			control_service: tangram_messenger::service::Options {
-				attempt_time_to_live: Duration::from_secs(10),
-				heartbeat_interval: Duration::from_secs(1),
-				idle_timeout: Duration::from_secs(60),
-				recovery_timeout: Duration::from_secs(10),
-				request_timeout: Duration::from_secs(10),
-				retry_interval: Duration::from_secs(1),
-			},
+			control_service: service_default(),
 			default_processes_page_size: 256,
 			http2: tangram_http::http2::Config::default(),
 			id_proof_window: Duration::from_mins(2),
@@ -3325,14 +3308,7 @@ impl Default for Sync {
 			push_channel_capacity: 1024,
 			put: SyncPut::default(),
 			retry: sync_retry_default(),
-			service: tangram_messenger::service::Options {
-				attempt_time_to_live: Duration::from_secs(10),
-				heartbeat_interval: Duration::from_secs(1),
-				idle_timeout: Duration::from_secs(60),
-				recovery_timeout: Duration::from_secs(10),
-				request_timeout: Duration::from_secs(10),
-				retry_interval: Duration::from_secs(1),
-			},
+			service: service_default(),
 		}
 	}
 }
@@ -3715,6 +3691,21 @@ fn default_login_time_to_live() -> Duration {
 
 fn default_authentication_token_time_to_live() -> Duration {
 	Duration::from_hours(24)
+}
+
+fn service_default() -> tangram_messenger::service::Options {
+	tangram_messenger::service::Options {
+		attempt_time_to_live: Duration::from_secs(10),
+		heartbeat_interval: Duration::from_secs(1),
+		idle_timeout: Duration::from_secs(60),
+		request_ack_timeout: Duration::from_secs(1),
+		retry: tangram_futures::retry::Options {
+			backoff: Duration::from_millis(100),
+			jitter: Duration::from_millis(100),
+			max_delay: Duration::from_secs(1),
+			max_retries: 5,
+		},
+	}
 }
 
 fn sync_retry_default() -> Retry {

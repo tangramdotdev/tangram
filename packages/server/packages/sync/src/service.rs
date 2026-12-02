@@ -105,7 +105,7 @@ impl Component {
 			service::Error::Timeout => tg::error!(
 				code = tg::error::Code::HeartbeatExpiration,
 				%sync,
-				"failed to recover the sync request"
+				"the sync request timed out"
 			),
 			error => tg::error!(!error, "the sync request failed"),
 		})?;
@@ -129,9 +129,10 @@ impl Component {
 	) -> tg::Result<()> {
 		// Start answering the sync's verification requests, and register the service so that the requests on this server skip the messenger.
 		tangram_server_core::checkpoint!(server, "sync.service.subscribe").await;
-		let options = server.config.sync.service;
+		let options = server.config.sync.service.clone();
 		let observer = Arc::new(observer(server.checkpoints.clone()));
-		let service = service::Server::start(&server.messenger, SUBJECT, id, options, observer);
+		let service =
+			service::Server::start(&server.messenger, SUBJECT, id, options.clone(), observer);
 		self.servers.insert(id.clone(), service.clone());
 
 		// Stop and unregister the service when this task ends, even if it panics or is aborted.
@@ -152,7 +153,7 @@ impl Component {
 		let mut record = None;
 		let mut recorded = false;
 		let mut retained = BTreeMap::<tg::Id, Vec<Retained>>::new();
-		let mut prune = tokio::time::interval(options.retry_interval);
+		let mut prune = tokio::time::interval(options.heartbeat_interval);
 		prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		let mut finish_closed = false;
 		let mut cancelled_at = None;

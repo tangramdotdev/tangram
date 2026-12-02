@@ -14,7 +14,7 @@ use {
 	},
 };
 
-/// The server end of a service, which yields the incoming requests. Stopping it stops answering new requests and drains the responses, and clients recover their requests with the next server that starts on the same subject.
+/// The server end of a service, which yields the incoming requests. Stopping it stops answering new requests and drains the responses, and clients retry their requests with the next server that starts on the same subject.
 pub struct Server<Req, Res> {
 	shared: Arc<Shared<Req, Res>>,
 }
@@ -93,6 +93,12 @@ struct Entry {
 	received: bool,
 
 	response: Option<Message>,
+
+	/// The number of times the response has been resent.
+	retry_attempt: u64,
+
+	/// When to resend an unacknowledged response.
+	retry_at: Option<Instant>,
 }
 
 impl<Req, Res> Server<Req, Res>
@@ -100,7 +106,7 @@ where
 	Req: Payload,
 	Res: Payload,
 {
-	/// Start answering requests on a subject. The server announces itself, so that clients that arrived before it recover their requests immediately.
+	/// Start answering requests on a subject. The server announces itself, so that clients that arrived before it resend their requests immediately.
 	pub async fn start<M>(
 		messenger: &M,
 		subject: impl Into<String>,
@@ -222,10 +228,11 @@ where
 		mut commands: mpsc::UnboundedReceiver<Command>,
 		mut stop: watch::Receiver<bool>,
 	) {
-		let mut retry = interval(self.options.retry_interval);
-		retry.set_missed_tick_behavior(MissedTickBehavior::Skip);
+		let mut expire = interval(self.options.heartbeat_interval);
+		expire.set_missed_tick_behavior(MissedTickBehavior::Skip);
 		let mut stopping_at = None;
 		loop {
+			let next_retry = self.next_retry_at();
 			tokio::select! {
 				() = async { stop.wait_for(|stop| *stop).await.ok(); }, if stopping_at.is_none() => {
 					// Stop delivering new requests, and drain the responses for at most the attempt ttl.
@@ -244,9 +251,11 @@ where
 						Command::Respond { attempt, id, response } => self.respond(attempt, id, response).await,
 					}
 				},
-				_ = retry.tick() => {
-					self.expire();
+				() = async { tokio::time::sleep_until(next_retry.unwrap()).await }, if next_retry.is_some() => {
 					self.send_responses().await;
+				},
+				_ = expire.tick() => {
+					self.expire();
 				},
 			}
 			self.update_status();
@@ -281,6 +290,7 @@ where
 					&& entry.response.is_some()
 				{
 					entry.acknowledged_at.get_or_insert_with(Instant::now);
+					entry.retry_at = None;
 					let event = Event::ResponseAcknowledged {
 						attempt: &attempt,
 						id: &id,
@@ -345,17 +355,21 @@ where
 		}
 
 		// Extend the attempt and respond.
-		entry.expires_at = Instant::now() + time_to_live;
+		let now = Instant::now();
+		entry.expires_at = now + time_to_live;
 		let response = Message::HeartbeatResponse {
 			attempt: attempt.clone(),
 			id: id.clone(),
 			time_to_live,
 		};
+		let delay = tangram_futures::retry::delay_for_attempt(1, &self.options.retry);
 		let heartbeat = Entry {
 			acknowledged_at: None,
 			cancelled: None,
 			received: true,
 			response: Some(response.clone()),
+			retry_attempt: 0,
+			retry_at: Some(now + delay),
 		};
 		entry.entries.insert(id.clone(), heartbeat);
 		let event = Event::HeartbeatResponded {
@@ -382,7 +396,7 @@ where
 			attempt
 		});
 
-		// Accept requests only under a live attempt of the client. A request under an unknown or expired attempt is recovered when the client resends it under a new one.
+		// Accept requests only under a live attempt of the client. A request under an unknown or expired attempt is retried when the client resends it under a new one.
 		let Some(entry) = self.state.attempts.get(&attempt) else {
 			return;
 		};
@@ -423,6 +437,8 @@ where
 			cancelled: Some(cancelled_sender),
 			received: false,
 			response: None,
+			retry_attempt: 0,
+			retry_at: None,
 		};
 		self.state
 			.attempts
@@ -476,7 +492,10 @@ where
 			id,
 			response,
 		};
+		let delay = tangram_futures::retry::delay_for_attempt(1, &self.options.retry);
 		entry.response = Some(message.clone());
+		entry.retry_attempt = 0;
+		entry.retry_at = Some(Instant::now() + delay);
 		self.publish(&client, message).await;
 	}
 
@@ -537,7 +556,18 @@ where
 			.retain(|_, attempt| attempts.contains_key(attempt));
 	}
 
+	fn next_retry_at(&self) -> Option<Instant> {
+		self.state
+			.attempts
+			.values()
+			.flat_map(|attempt| attempt.entries.values())
+			.filter(|entry| entry.acknowledged_at.is_none() && entry.response.is_some())
+			.filter_map(|entry| entry.retry_at)
+			.min()
+	}
+
 	async fn send_responses(&mut self) {
+		let now = Instant::now();
 		let mut responses = self
 			.state
 			.attempts
@@ -547,7 +577,9 @@ where
 					.entries
 					.iter()
 					.filter(|(_, entry)| {
-						entry.acknowledged_at.is_none() && entry.response.is_some()
+						entry.acknowledged_at.is_none()
+							&& entry.response.is_some()
+							&& entry.retry_at.is_some_and(|retry_at| now >= retry_at)
 					})
 					.map(|(id, _)| (attempt.clone(), id.clone()))
 			})
@@ -559,13 +591,20 @@ where
 		}
 
 		// Resume at the next response if a slow messenger exhausts this batch's time.
-		let timeout = self.options.retry_interval;
+		let timeout = self.options.publish_timeout();
 		let future = async {
 			for (attempt, id) in responses {
 				self.state.response_cursor = Some((attempt.clone(), id.clone()));
-				let entry = &self.state.attempts[&attempt];
+				let entry = self.state.attempts.get_mut(&attempt).unwrap();
 				let client = entry.client.clone();
-				let message = entry.entries[&id].response.clone().unwrap();
+				let response_entry = entry.entries.get_mut(&id).unwrap();
+				response_entry.retry_attempt = response_entry.retry_attempt.saturating_add(1);
+				let delay = tangram_futures::retry::delay_for_attempt(
+					response_entry.retry_attempt,
+					&self.options.retry,
+				);
+				response_entry.retry_at = Some(Instant::now() + delay);
+				let message = response_entry.response.clone().unwrap();
 				self.publish(&client, message).await;
 			}
 		};
@@ -594,7 +633,7 @@ where
 	/// Publish a message to a client, whose identity is the subject that its responses are published to.
 	async fn publish(&self, client: &str, message: Message) {
 		tokio::time::timeout(
-			self.options.retry_interval,
+			self.options.publish_timeout(),
 			self.messenger.publish(client.to_owned(), message),
 		)
 		.await

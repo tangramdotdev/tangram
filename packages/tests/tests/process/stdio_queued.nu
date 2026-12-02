@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn --config {
 	advanced: { checkpoints: true },
 	process: {
-		stdio_relay: { ack_delay: 0.01, max_retransmits: 2, timeout: 0.1 },
+		stdio_relay: { ack_delay: 0.01, retry: { backoff: 0.1, jitter: 0, max_delay: 0.1, max_retries: 2 } },
 		stdio_relay_retry: { max_retries: 1 },
 	},
 	runner: { cpus: 1, overcommit: { cpu: 1 } },

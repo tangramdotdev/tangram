@@ -51,7 +51,7 @@ impl Component {
 		let client = tangram_server_service::Client::new(
 			arg.messenger.clone(),
 			self::service::SUBJECT,
-			arg.config.sync.service,
+			arg.config.sync.service.clone(),
 			observer,
 		)
 		.map_err(|source| tg::error!(!source, "failed to create the sync client"))?;

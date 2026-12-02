@@ -9,6 +9,7 @@ use {
 	std::{
 		collections::{BTreeMap, BTreeSet},
 		marker::PhantomData,
+		ops::ControlFlow,
 		sync::{Arc, Mutex},
 	},
 	tokio::{
@@ -30,12 +31,10 @@ pub struct Client<Req, Res, M> {
 	subjects: Arc<Mutex<BTreeMap<String, Arc<Connection<Req>>>>>,
 }
 
-/// A pending request. Dropping it cancels the request at the server.
-struct Request<Req, Res> {
-	connection: Arc<Connection<Req>>,
+/// Cancels a request at the server if the request future is dropped or fails before receiving a response.
+struct CancelGuard<Req> {
+	connection: Option<Arc<Connection<Req>>>,
 	id: String,
-	marker: PhantomData<fn() -> Res>,
-	receiver: watch::Receiver<Output>,
 }
 
 /// The connection for one subject, which a task runs. Its ID is the subject that its responses are published to.
@@ -66,15 +65,18 @@ struct Route {
 
 #[derive(Clone)]
 enum Output {
+	Acknowledged,
 	Pending,
 	Ready(Result<Bytes, Error>),
+	Retry,
 }
 
 enum Command<Req> {
 	Cancel(String),
 	Request {
+		bytes: Bytes,
 		id: String,
-		request: Req,
+		request: Arc<Req>,
 		sender: watch::Sender<Output>,
 	},
 }
@@ -105,8 +107,6 @@ struct Attempt {
 }
 
 struct Heartbeat {
-	acknowledged: bool,
-	retry_at: Instant,
 	sent_at: Instant,
 }
 
@@ -114,10 +114,9 @@ struct Pending<Req> {
 	acknowledged: bool,
 	attempts: BTreeSet<String>,
 	bytes: Bytes,
-	deadline: Option<Instant>,
-	request: Req,
-	retry_at: Instant,
-	sender: watch::Sender<Output>,
+	request: Arc<Req>,
+	response: Option<Bytes>,
+	sender: Option<watch::Sender<Output>>,
 
 	/// When the request was last sent, from which an attempt that it establishes is timed.
 	sent_at: Instant,
@@ -161,8 +160,66 @@ where
 
 	/// Send a request to the server of a subject and wait for its response. The server may start before or after the request is sent. Dropping the future cancels the request at the server.
 	pub async fn request(&self, subject: &str, request: Req) -> Result<Res, Error> {
-		let mut request = self.send(subject, request)?;
-		request.wait().await
+		let mut stopped = self.stopped.subscribe();
+		if *stopped.borrow() {
+			return Err(Error::Stopped);
+		}
+		let bytes = request.serialize().map_err(Error::messenger)?;
+		let id = id();
+		let request = Arc::new(request);
+		let cancel = Mutex::new(CancelGuard {
+			connection: None,
+			id: id.clone(),
+		});
+		let future = tangram_futures::retry::retry(&self.options.retry, || {
+			let bytes = bytes.clone();
+			let id = id.clone();
+			let request = request.clone();
+			let cancel = &cancel;
+			async move {
+				let mut receiver = self.send(subject, cancel, id, request, bytes)?;
+				let deadline = tokio::time::sleep(self.options.request_ack_timeout);
+				tokio::pin!(deadline);
+				let mut acknowledged = false;
+				loop {
+					let output = receiver.borrow_and_update().clone();
+					match output {
+						Output::Acknowledged => {
+							acknowledged = true;
+						},
+						Output::Pending => {},
+						Output::Ready(result) => {
+							let response = Res::deserialize(result?).map_err(Error::messenger)?;
+							return Ok(ControlFlow::Break(response));
+						},
+						Output::Retry => {
+							return Ok(ControlFlow::Continue(Error::Timeout));
+						},
+					}
+					tokio::select! {
+						changed = receiver.changed() => {
+							changed.map_err(|_| Error::Closed)?;
+						},
+						() = &mut deadline, if !acknowledged => {
+							return Ok(ControlFlow::Continue(Error::Timeout));
+						},
+					}
+				}
+			}
+		});
+		let response = tokio::select! {
+			result = future => result?,
+			result = stopped.wait_for(|stopped| *stopped) => {
+				return Err(if result.is_ok() {
+					Error::Stopped
+				} else {
+					Error::Closed
+				});
+			},
+		};
+		cancel.lock().unwrap().connection = None;
+
+		Ok(response)
 	}
 
 	/// Stop every connection, failing their pending requests with `Error::Stopped`.
@@ -170,14 +227,26 @@ where
 		self.stopped.send_replace(true);
 	}
 
-	fn send(&self, subject: &str, request: Req) -> Result<Request<Req, Res>, Error> {
-		let id = id();
+	fn send(
+		&self,
+		subject: &str,
+		cancel: &Mutex<CancelGuard<Req>>,
+		id: String,
+		request: Arc<Req>,
+		bytes: Bytes,
+	) -> Result<watch::Receiver<Output>, Error> {
 		let (sender, receiver) = watch::channel(Output::Pending);
 		let command = Command::Request {
-			id: id.clone(),
+			bytes,
+			id,
 			request,
 			sender,
 		};
+		let existing = cancel.lock().unwrap().connection.clone();
+		if let Some(connection) = existing {
+			connection.sender.send(command).map_err(|_| Error::Closed)?;
+			return Ok(receiver);
+		}
 
 		// Send the request while holding the lock, so that an idle connection cannot remove itself between being found and receiving the request.
 		let mut subjects = self.subjects.lock().unwrap();
@@ -194,14 +263,9 @@ where
 		};
 		connection.sender.send(command).map_err(|_| Error::Closed)?;
 		drop(subjects);
+		cancel.lock().unwrap().connection = Some(connection);
 
-		let request = Request {
-			connection,
-			id,
-			marker: PhantomData,
-			receiver,
-		};
-		Ok(request)
+		Ok(receiver)
 	}
 
 	fn spawn(&self, subject: &str) -> Arc<Connection<Req>> {
@@ -223,7 +287,7 @@ where
 		let task = Task {
 			messenger: self.messenger.clone(),
 			observer: self.observer.clone(),
-			options: self.options,
+			options: self.options.clone(),
 			pool: self.pool.clone(),
 			state,
 			subjects: self.subjects.clone(),
@@ -308,24 +372,6 @@ impl Pool {
 	}
 }
 
-impl<Req, Res: Payload> Request<Req, Res> {
-	/// Wait for the response.
-	async fn wait(&mut self) -> Result<Res, Error> {
-		loop {
-			let output = self.receiver.borrow_and_update().clone();
-			match output {
-				Output::Pending => {
-					self.receiver.changed().await.map_err(|_| Error::Closed)?;
-				},
-				Output::Ready(result) => {
-					let response = Res::deserialize(result?).map_err(Error::messenger)?;
-					return Ok(response);
-				},
-			}
-		}
-	}
-}
-
 impl<Req, M> Task<Req, M>
 where
 	Req: Payload,
@@ -373,7 +419,7 @@ where
 		};
 		self.observer.observe(event).await;
 
-		let mut tick = interval(self.options.tick());
+		let mut tick = interval(self.options.heartbeat_interval);
 		tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
 		let mut closed_at = None;
 		let mut stopping = false;
@@ -393,28 +439,36 @@ where
 								self.cancel(&id, request.attempts, request.sent_without_attempt).await;
 							}
 						},
-						Some(Command::Request { id, request, sender }) => {
+						Some(Command::Request { bytes, id, request, sender }) => {
 							self.state.idle_at = None;
+							if let Some(existing) = self.state.requests.get_mut(&id) {
+								if let Some(response) = existing.response.take() {
+									let existing = self.state.requests.remove(&id).unwrap();
+									sender.send_replace(Output::Ready(Ok(response)));
+									self.cancel(&id, existing.attempts, false).await;
+									continue;
+								}
+								if existing.acknowledged {
+									existing.sender = Some(sender.clone());
+									sender.send_replace(Output::Acknowledged);
+									continue;
+								}
+								existing.sender = Some(sender);
+								self.send_request(&id).await;
+								continue;
+							}
 
 							// Start the heartbeats one interval after a request arrives at a client without pending requests, because the request establishes the attempt itself.
 							if self.state.requests.is_empty() {
 								self.state.heartbeat_at = Instant::now() + self.options.heartbeat_interval;
 							}
-							let bytes = match request.serialize() {
-								Ok(bytes) => bytes,
-								Err(error) => {
-									sender.send_replace(Output::Ready(Err(Error::messenger(error))));
-									continue;
-								},
-							};
 							let pending = Pending {
 								acknowledged: false,
 								attempts: BTreeSet::new(),
 								bytes,
-								deadline: Some(Instant::now() + self.options.request_timeout),
 								request,
-								retry_at: Instant::now(),
-								sender,
+								response: None,
+								sender: Some(sender),
 								sent_at: Instant::now(),
 								sent_without_attempt: false,
 							};
@@ -457,11 +511,11 @@ where
 						return;
 					}
 
-					// Resend the pending requests without an attempt to a server that has just started, so that they establish a new one.
+					// Retry acknowledged requests and resend unacknowledged requests without an attempt to a server that has just started, so that they establish a new one.
 					if closed_at.is_none() && !self.state.requests.is_empty() {
 						self.state.attempt = None;
-						self.recover();
-						self.send_requests().await;
+						self.retry_acknowledged();
+						self.resend_unacknowledged().await;
 					}
 				},
 				_ = tick.tick() => {
@@ -481,7 +535,7 @@ where
 	/// Run the periodic work, and return whether the client stopped after being idle.
 	async fn tick(&mut self, open: bool, commands: &mpsc::UnboundedReceiver<Command<Req>>) -> bool {
 		let now = Instant::now();
-		let options = self.options;
+		let options = self.options.clone();
 		self.state
 			.heartbeats
 			.retain(|_, heartbeat| now < heartbeat.sent_at + options.attempt_time_to_live);
@@ -495,7 +549,7 @@ where
 			return now >= idle_at + options.idle_timeout && self.remove_idle(commands);
 		}
 
-		// Recover the requests if the attempt expired.
+		// Retry acknowledged requests if the attempt expired.
 		if self
 			.state
 			.attempt
@@ -503,70 +557,27 @@ where
 			.is_some_and(|attempt| now >= attempt.deadline)
 		{
 			self.state.attempt = None;
-			self.recover();
+			self.retry_acknowledged();
 		}
 
-		// Fail the requests that were not acknowledged in time.
-		let expired = self
-			.state
-			.requests
-			.iter()
-			.filter_map(|(id, request)| {
-				request
-					.deadline
-					.filter(|deadline| now >= *deadline)
-					.map(|_| id.clone())
-			})
-			.collect::<Vec<_>>();
-		for id in expired {
-			let request = self.state.requests.remove(&id).unwrap();
-			request
-				.sender
-				.send_replace(Output::Ready(Err(Error::Timeout)));
-		}
-		if self.state.requests.is_empty() {
-			return false;
-		}
-
-		// Start a heartbeat if one is due.
+		// Send a heartbeat if one is due.
 		if now >= self.state.heartbeat_at {
-			let heartbeat = Heartbeat {
-				acknowledged: false,
-				retry_at: now,
-				sent_at: now,
-			};
-			self.state.heartbeats.insert(id(), heartbeat);
+			let id = id();
+			let heartbeat = Heartbeat { sent_at: now };
+			self.state.heartbeats.insert(id.clone(), heartbeat);
 			self.state.heartbeat_at = now + options.heartbeat_interval;
+			let message = Message::Heartbeat {
+				client: self.state.client.clone(),
+				id: id.clone(),
+			};
+			self.publish(server_subject(&self.state.subject), message)
+				.await;
+			let event = Event::HeartbeatSent {
+				client: &self.state.client,
+				id: &id,
+			};
+			self.observer.observe(event).await;
 		}
-
-		// Send the heartbeats that are due, bounding the batch so that a slow messenger cannot delay the deadlines.
-		let due = self
-			.state
-			.heartbeats
-			.iter_mut()
-			.filter(|(_, heartbeat)| !heartbeat.acknowledged && now >= heartbeat.retry_at)
-			.map(|(id, heartbeat)| {
-				heartbeat.retry_at = now + options.retry_interval;
-				id.clone()
-			})
-			.collect::<Vec<_>>();
-		let future = async {
-			for id in due {
-				let message = Message::Heartbeat {
-					client: self.state.client.clone(),
-					id: id.clone(),
-				};
-				self.publish(server_subject(&self.state.subject), message)
-					.await;
-				let event = Event::HeartbeatSent {
-					client: &self.state.client,
-					id: &id,
-				};
-				self.observer.observe(event).await;
-			}
-		};
-		tokio::time::timeout(options.tick(), future).await.ok();
-		self.send_requests().await;
 
 		false
 	}
@@ -599,13 +610,13 @@ where
 							id: attempt.clone(),
 						});
 						if changed {
-							self.recover();
+							self.retry_acknowledged();
 							let event = Event::Attempt {
 								attempt: &attempt,
 								client: &self.state.client,
 							};
 							self.observer.observe(event).await;
-							self.send_requests().await;
+							self.resend_unacknowledged().await;
 						}
 					}
 				}
@@ -623,6 +634,9 @@ where
 				let Some(request) = self.state.requests.get(&id) else {
 					return;
 				};
+				if request.acknowledged {
+					return;
+				}
 				let (sent_at, sent_without_attempt) =
 					(request.sent_at, request.sent_without_attempt);
 
@@ -652,16 +666,17 @@ where
 					},
 				}
 
-				// Mark the request acknowledged, so that the client stops resending it and waits for the response.
+				// Mark the request acknowledged, so that the client stops retrying it and waits for the response.
 				if let Some(request) = self.state.requests.get_mut(&id) {
 					request.attempts.insert(attempt.clone());
 					request.acknowledged = true;
-					request.deadline = None;
-					request.sender.send_replace(Output::Pending);
+					if let Some(sender) = &request.sender {
+						sender.send_replace(Output::Acknowledged);
+					}
 					let event = Event::Acknowledged {
 						attempt: &attempt,
 						id: &id,
-						request: &request.request,
+						request: request.request.as_ref(),
 					};
 					self.observer.observe(event).await;
 				}
@@ -672,10 +687,17 @@ where
 				response,
 			} => {
 				// A response from any attempt satisfies the request.
-				if let Some(mut request) = self.state.requests.remove(&id) {
-					request.attempts.remove(&attempt);
-					request.sender.send_replace(Output::Ready(Ok(response)));
-					self.cancel(&id, request.attempts, false).await;
+				if let Some(request) = self.state.requests.get_mut(&id) {
+					let sender = request.sender.take().filter(|sender| !sender.is_closed());
+					if let Some(sender) = sender {
+						let mut request = self.state.requests.remove(&id).unwrap();
+						request.attempts.remove(&attempt);
+						sender.send_replace(Output::Ready(Ok(response)));
+						self.cancel(&id, request.attempts, false).await;
+					} else {
+						request.attempts.remove(&attempt);
+						request.response = Some(response);
+					}
 				}
 				let event = Event::Responded {
 					attempt: &attempt,
@@ -696,34 +718,37 @@ where
 		}
 	}
 
-	/// Mark the requests unacknowledged, so that they are sent under the current attempt, and fail them if they are not recovered in time.
-	fn recover(&mut self) {
-		let now = Instant::now();
+	/// Signal acknowledged requests to retry through their retry loops when the current attempt is lost or replaced.
+	fn retry_acknowledged(&mut self) {
 		for request in self.state.requests.values_mut() {
+			if !request.acknowledged {
+				continue;
+			}
 			request.acknowledged = false;
-			request.retry_at = now;
-			request
-				.deadline
-				.get_or_insert(now + self.options.recovery_timeout);
-			request.sender.send_replace(Output::Pending);
+			if let Some(sender) = request.sender.take() {
+				sender.send_replace(Output::Retry);
+			}
 		}
 	}
 
-	async fn send_requests(&mut self) {
-		let now = Instant::now();
-		let mut ids = self
+	/// Resend active unacknowledged requests immediately after a server starts or a new attempt is established.
+	async fn resend_unacknowledged(&mut self) {
+		let ids = self
 			.state
 			.requests
 			.iter()
-			.filter(|(_, request)| !request.acknowledged && now >= request.retry_at)
-			.map(|(id, request)| (request.retry_at, id.clone()))
+			.filter(|(_, request)| {
+				!request.acknowledged
+					&& request
+						.sender
+						.as_ref()
+						.is_some_and(|sender| !sender.is_closed())
+			})
+			.map(|(id, _)| id.clone())
 			.collect::<Vec<_>>();
-		ids.sort_unstable();
-
-		// Bound the batch so that a slow messenger cannot prevent heartbeats and deadlines from running.
-		let timeout = self.options.tick();
+		let timeout = self.options.publish_timeout();
 		let future = async {
-			for (_, id) in ids {
+			for id in ids {
 				self.send_request(&id).await;
 			}
 		};
@@ -747,7 +772,6 @@ where
 				request.sent_without_attempt = true;
 			},
 		}
-		request.retry_at = now + self.options.retry_interval;
 		request.sent_at = now;
 		let message = Message::Request {
 			attempt: attempt.clone(),
@@ -761,7 +785,7 @@ where
 		let event = Event::RequestSent {
 			attempt: attempt.as_deref(),
 			id,
-			request: &request.request,
+			request: request.request.as_ref(),
 		};
 		self.observer.observe(event).await;
 	}
@@ -785,9 +809,9 @@ where
 
 	fn fail(&mut self, error: &Error) {
 		for (_, request) in std::mem::take(&mut self.state.requests) {
-			request
-				.sender
-				.send_replace(Output::Ready(Err(error.clone())));
+			if let Some(sender) = request.sender {
+				sender.send_replace(Output::Ready(Err(error.clone())));
+			}
 		}
 	}
 
@@ -808,7 +832,7 @@ where
 
 	async fn publish(&self, subject: String, message: Message) {
 		tokio::time::timeout(
-			self.options.retry_interval,
+			self.options.publish_timeout(),
 			self.messenger.publish(subject, message),
 		)
 		.await
@@ -827,11 +851,13 @@ impl Drop for Route {
 	}
 }
 
-impl<Req, Res> Drop for Request<Req, Res> {
+impl<Req> Drop for CancelGuard<Req> {
 	fn drop(&mut self) {
-		self.connection
-			.sender
-			.send(Command::Cancel(self.id.clone()))
-			.ok();
+		if let Some(connection) = self.connection.take() {
+			connection
+				.sender
+				.send(Command::Cancel(self.id.clone()))
+				.ok();
+		}
 	}
 }

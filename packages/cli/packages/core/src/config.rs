@@ -1797,14 +1797,10 @@ pub struct StdioRelay {
 	pub ack_threshold: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_retransmits: Option<u32>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub message_overhead: Option<u64>,
 
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub timeout: Option<Duration>,
+	pub retry: Option<Retry>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub window: Option<u64>,
@@ -2579,15 +2575,10 @@ pub struct Service {
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub recovery_timeout: Option<Duration>,
+	pub request_ack_timeout: Option<Duration>,
 
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub request_timeout: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry_interval: Option<Duration>,
+	pub retry: Option<Retry>,
 }
 
 #[serde_as]

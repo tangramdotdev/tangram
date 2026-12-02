@@ -337,7 +337,7 @@ impl Component {
 		nonce: &tg::process::Nonce,
 	) -> tg::Result<Sender> {
 		// Start the attach service, and register it so that the requests on this server skip the messenger.
-		let options = session.server.config.process.attach.service;
+		let options = session.server.config.process.attach.service.clone();
 		let observer = Arc::new(service::Checkpoints::new(
 			session.server.checkpoints.clone(),
 			NAME,
@@ -457,11 +457,11 @@ impl Component {
 		stopper: Stopper,
 	) -> tg::Result<()> {
 		// Answer each request once the attach can, retaining it until then.
-		let options = server.config.process.attach.service;
+		let options = &server.config.process.attach.service;
 		let mut state = State::default();
 		let mut finished_at = None::<Instant>;
 		let mut retained = Vec::<(Request, service::Reply<Response>)>::new();
-		let mut prune = tokio::time::interval(options.retry_interval);
+		let mut prune = tokio::time::interval(options.heartbeat_interval);
 		prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		loop {
 			tokio::select! {

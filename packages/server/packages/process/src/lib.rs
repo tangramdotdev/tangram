@@ -95,7 +95,7 @@ impl Component {
 		let client = service::Client::new(
 			arg.messenger.clone(),
 			self::attach::service::SUBJECT,
-			arg.config.process.attach.service,
+			arg.config.process.attach.service.clone(),
 			observer,
 		)
 		.map_err(|source| tg::error!(!source, "failed to create the process attach client"))?;
@@ -113,7 +113,7 @@ impl Component {
 		let client = service::Client::new(
 			arg.messenger.clone(),
 			self::control::service::SUBJECT,
-			arg.config.process.control_service,
+			arg.config.process.control_service.clone(),
 			observer,
 		)
 		.map_err(|source| tg::error!(!source, "failed to create the process control client"))?;

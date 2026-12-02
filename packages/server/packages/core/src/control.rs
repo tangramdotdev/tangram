@@ -100,9 +100,9 @@ impl Server {
 			let mut acknowledged = false;
 			let mut initial = true;
 			let mut retry_after = None;
-			let mut retry_delay = retry.backoff;
+			let mut retry_attempt = 0_u64;
 			let mut retry_waited = false;
-			let max_delay = retry.max_delay;
+			let retry_options = retry.clone();
 			let mut retries = std::pin::pin!(tangram_futures::retry::stream(retry));
 			loop {
 				// After a response that asks for the request again, from a server that does not hold the item or that cannot act on the request until the item starts, wait for a holder's response before sending the request again, without spending a retry, because the response shows that a handoff or a start is in progress.
@@ -182,8 +182,12 @@ impl Server {
 								tg::error!(!source, "failed to acknowledge the control response")
 							})?;
 						acknowledged = false;
-						retry_after = Some(retry_delay);
-						retry_delay = (retry_delay * 2).min(max_delay);
+						retry_attempt = retry_attempt.saturating_add(1);
+						let delay = tangram_futures::retry::delay_for_attempt(
+							retry_attempt,
+							&retry_options,
+						);
+						retry_after = Some(delay);
 					},
 					Ok(Ok(ReceiveControlRequestOutput::Response { id, response })) => {
 						let ack = ack(id);

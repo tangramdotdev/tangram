@@ -297,7 +297,7 @@ async fn nonce() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
 		"advanced": { "checkpoints": true },
-		"process": { "attach": { "service": { "request_timeout": 5 } } },
+		"process": { "attach": { "service": { "request_ack_timeout": 1, "retry": { "max_retries": 3 } } } },
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	let (command, _) = command(&server, None).await?;
@@ -343,7 +343,7 @@ async fn nonce_principal() -> tg::Result<()> {
 	config.merge(serde_json::json!({
 		"advanced": { "checkpoints": true },
 		"authentication": { "root": { "token": root_token }, "users": { "providers": { "insecure": true } } },
-		"process": { "attach": { "service": { "request_timeout": 5 } } },
+		"process": { "attach": { "service": { "request_ack_timeout": 1, "retry": { "max_retries": 3 } } } },
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	let alice = server.login("alice").await?;

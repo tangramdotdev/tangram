@@ -5,7 +5,7 @@ let root_token = random chars
 let remote_destination = server spawn --name remote-destination --config {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-	sync: { service: { attempt_ttl: 0.1, recovery_timeout: 0.1, request_timeout: 1.0 } },
+	sync: { service: { attempt_ttl: 0.1, request_ack_timeout: 0.2, retry: { backoff: 0.05, jitter: 0.05, max_delay: 0.2, max_retries: 2 } } },
 }
 let alice = tg --url $remote_destination.url login --verbose --name alice | from json
 let bob = tg --url $remote_destination.url login --verbose --name bob | from json

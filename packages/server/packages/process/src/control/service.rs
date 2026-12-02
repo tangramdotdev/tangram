@@ -222,7 +222,7 @@ impl Component {
 		state: State,
 	) -> Handle {
 		// Start the control service, and register it so that the requests on this server skip the messenger. A reconnect replaces the service of the connection that it reconnects.
-		let options = session.server.config.process.control_service;
+		let options = session.server.config.process.control_service.clone();
 		let observer = Arc::new(service::Checkpoints::new(
 			session.server.checkpoints.clone(),
 			NAME,
