@@ -7,31 +7,46 @@ let server = server spawn --config {
 	runner: { sandbox_pool_size: 1 },
 }
 
-# Create the FIFOs through which the process reports that it started and waits to continue.
+# Create the FIFOs that the client uses to forward the process's stdin and stdout.
 let directory = mktemp -d
 let started = $directory | path join started
 let resume = $directory | path join resume
 ^mkfifo $started $resume
 
-# Give the process the FIFOs through a mount on Linux, and at their host paths on macOS, where the sandbox can read the host's temporary directory and a sandbox with a mount is never claimed from the pool.
-let mount_args = if $nu.os-info.name == 'linux' { [--mount $'($directory):/fifo'] } else { [] }
-let fifo = if $nu.os-info.name == 'linux' { '/fifo' } else { $directory }
-
-# Run a process in a new sandbox claimed from the pool, which writes a file in the sandbox's temporary directory before it reports that it started and reads the file after it resumes.
+# Run a process in a sandbox claimed from the pool, which writes a file before it reports that it started and reads the file after it resumes.
+let script = '
+	file="${TMPDIR:-/tmp}/file"
+	echo kept > "$file"
+	echo started
+	read -r line
+	read -r contents < "$file"
+	echo "$line $contents"
+'
 let take = checkpoint watch runner.sandbox.pool.take
 let run = job spawn {
 	let id = job id
-	tg run --no-tokens --sandbox ...$mount_args --executable /bin/sh -- -c 'file="${TMPDIR:-/tmp}/file"; echo kept > "$file"; echo started > "$1/started"; read -r line < "$1/resume"; read -r contents < "$file"; echo "$line $contents"' sh $fifo | complete | job send --tag $id 0
+	let output = ^bash -e -o pipefail -c '
+		exec 3<>"$1"
+		tg run --no-tokens --sandbox --stdin inherit --stdout inherit --stderr inherit --executable /bin/sh -- -ec "$3" <&3 | {
+			read -r line
+			printf "%s\n" "$line" > "$2"
+			cat
+		}
+	' bash $resume $started $script | complete
+	if $output.exit_code != 0 { print --stderr $output.stderr }
+	$output | job send --tag $id 0
 }
 checkpoint pass $take | ignore
 checkpoint unwatch $take
 
 # Wait for the process to start, clean while it runs, and then let it resume.
-success (timeout 30s cat $started | complete) 'the process should start'
+let output = timeout 30s cat $started | complete
+success $output 'the process should start'
+assert equal $output.stdout "started\n"
 success (tg clean | complete) 'the clean should succeed'
-^sh -c 'echo resumed > "$1"' sh $resume
+success (timeout 30s sh -c 'echo resumed > "$1"' sh $resume | complete) 'the process should resume'
 
 # The process finishes successfully with its output.
-let output = job recv --tag $run --timeout 60sec
+let output = job recv --tag $run --timeout 30sec
 success $output 'the process should succeed'
 assert equal ($output.stdout | str trim) 'resumed kept'
