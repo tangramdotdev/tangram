@@ -24,17 +24,19 @@ pub struct Component {}
 enum Inner {
 	Blob(BlobInner),
 	Cache(CacheInner),
+	Empty,
 }
 
 struct BlobInner {
 	entry: usize,
-	reader: tangram_server_core::read::Reader,
 	index: Index,
+	reader: tangram_server_core::read::Reader,
 }
 
 struct CacheInner {
-	session: Session,
 	process: tg::process::Id,
+	session: Session,
+	tokens: Vec<tg::authorization::Token>,
 }
 
 impl Component {
@@ -99,40 +101,36 @@ impl Component {
 		if streams.contains(&tg::process::stdio::Stream::Stdin) {
 			return Err(tg::error!("invalid stdio stream"));
 		}
-		let output = session
-			.server
-			.components
-			.process
-			.try_get_process_local(session, id, false, false, &[])
-			.await?
-			.ok_or_else(|| tg::error!("expected the process to exist"))?;
-
-		let mut inner = if let Some(log) = output.data.log {
-			let blob = tg::Blob::with_referent(log);
-			let mut reader = session.server.components.read.reader(session, blob).await?;
-			let index = Self::read_log_index_from_blob(&mut reader).await?;
-			Inner::Blob(BlobInner {
-				entry: 0,
-				reader,
-				index,
-			})
+		let tokens = arg.tokens.local_authorization();
+		let mut inner = if end.as_ref().is_some_and(|end| end.combined_position == 0) {
+			Self::authorize_process_log(session, id, tokens).await?;
+			Inner::Empty
 		} else {
-			// Authorize.
-			let permission = tg::authorization::Permission::Process(
-				tg::authorization::permission::process::Permission::NodeLogObjects,
-			);
-			let authorized = session
-				.authorize(id.clone(), permission)
+			let output = session
+				.server
+				.components
+				.process
+				.try_get_process_local(session, id, false, false, tokens)
 				.await?
-				.check_exhaustion()?;
-			if !authorized.permissions.contains(permission) {
-				return Err(tg::error!("unauthorized"));
-			}
+				.ok_or_else(|| tg::error!("expected the process to exist"))?;
 
-			Inner::Cache(CacheInner {
-				session: session.clone(),
-				process: id.clone(),
-			})
+			if let Some(log) = output.data.log {
+				let blob = tg::Blob::with_referent(log);
+				let mut reader = session.server.components.read.reader(session, blob).await?;
+				let index = Self::read_log_index_from_blob(&mut reader).await?;
+				Inner::Blob(BlobInner {
+					entry: 0,
+					index,
+					reader,
+				})
+			} else {
+				Self::authorize_process_log(session, id, tokens).await?;
+				Inner::Cache(CacheInner {
+					process: id.clone(),
+					session: session.clone(),
+					tokens: tokens.to_vec(),
+				})
+			}
 		};
 
 		// Resolve the requested window against the current log length.
@@ -306,6 +304,26 @@ impl Component {
 
 		Ok((end, stream))
 	}
+
+	async fn authorize_process_log(
+		session: &Session,
+		id: &tg::process::Id,
+		tokens: &[tg::authorization::Token],
+	) -> tg::Result<()> {
+		let permission = tg::authorization::Permission::Process(
+			tg::authorization::permission::process::Permission::NodeLogObjects,
+		);
+		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let authorized = session
+			.authorize(resource, permission)
+			.await?
+			.check_exhaustion()?;
+		if !authorized.permissions.contains(permission) {
+			return Err(tg::error!("unauthorized"));
+		}
+
+		Ok(())
+	}
 }
 
 impl Inner {
@@ -318,6 +336,7 @@ impl Inner {
 		match self {
 			Inner::Blob(inner) => inner.try_read(position, length, streams).await,
 			Inner::Cache(inner) => inner.try_read(position, length, streams).await,
+			Inner::Empty => Ok(Vec::new()),
 		}
 	}
 
@@ -328,6 +347,7 @@ impl Inner {
 		match self {
 			Inner::Blob(inner) => inner.try_get_length(streams).await,
 			Inner::Cache(inner) => inner.try_get_length(streams).await,
+			Inner::Empty => Ok(Some(0)),
 		}
 	}
 
@@ -340,7 +360,7 @@ impl Inner {
 			.server
 			.components
 			.process
-			.try_get_process_local(&inner.session, &inner.process, false, false, &[])
+			.try_get_process_local(&inner.session, &inner.process, false, false, &inner.tokens)
 			.await?
 		else {
 			return Ok(false);
@@ -359,8 +379,8 @@ impl Inner {
 		let index = Component::read_log_index_from_blob(&mut reader).await?;
 		*self = Inner::Blob(BlobInner {
 			entry: 0,
-			reader,
 			index,
+			reader,
 		});
 
 		Ok(true)

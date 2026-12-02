@@ -475,6 +475,7 @@ impl Component {
 
 			Some(wakeups)
 		};
+		let mut delivered = false;
 		let mut positioned = false;
 		let mut outcome = None;
 		'outer: loop {
@@ -496,6 +497,44 @@ impl Component {
 						]
 						.into(),
 					})
+				} else if data.status.is_finished() {
+					let streams = BTreeSet::from([
+						tg::process::stdio::Stream::Stderr,
+						tg::process::stdio::Stream::Stdout,
+					]);
+					let arg = tangram_cache::log::length::Arg {
+						process: id.clone(),
+						streams,
+					};
+					let (end, length) = tokio::try_join!(
+						session.server.cache.try_get_log_end(id),
+						session.server.cache.try_get_log_length(arg),
+					)
+					.map_err(|error| tg::error!(!error, "failed to get the log state"))?;
+					if let Some(end) = end {
+						Some(tg::process::stdio::End {
+							combined_position: end.position,
+							stream_positions: [
+								(tg::process::stdio::Stream::Stderr, end.stderr_position),
+								(tg::process::stdio::Stream::Stdout, end.stdout_position),
+							]
+							.into(),
+						})
+					} else if length.unwrap_or_default() == 0 {
+						if delivered {
+							return Err(tg::error!("the process log expired"));
+						}
+						Some(tg::process::stdio::End {
+							combined_position: 0,
+							stream_positions: [
+								(tg::process::stdio::Stream::Stderr, 0),
+								(tg::process::stdio::Stream::Stdout, 0),
+							]
+							.into(),
+						})
+					} else {
+						None
+					}
 				} else {
 					session.server.cache.try_get_log_end(id).await?.map(|end| {
 						tg::process::stdio::End {
@@ -567,6 +606,7 @@ impl Component {
 				{
 					break 'outer;
 				}
+				delivered = true;
 				if arg.length.is_some_and(|length| length == 0) {
 					break;
 				}
@@ -593,6 +633,7 @@ impl Component {
 			let Some(wakeups) = &mut wakeups else {
 				break;
 			};
+			tangram_server_core::checkpoint!(session.server, "process.stdio.log.read.wait", process = %id).await;
 			let Some(()) = wakeups.next().await else {
 				break;
 			};

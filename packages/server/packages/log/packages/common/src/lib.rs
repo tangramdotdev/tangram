@@ -8,9 +8,13 @@ use {
 
 pub struct Writer<I> {
 	index: Index,
-	input: tokio::io::DuplexStream,
-	length: u64,
+	inner: Option<WriterInner>,
 	instance: I,
+	length: u64,
+}
+
+struct WriterInner {
+	input: tokio::io::DuplexStream,
 	task: Task<tg::Result<tg::write::Output>>,
 }
 
@@ -50,22 +54,11 @@ where
 {
 	#[must_use]
 	pub fn new(instance: &I) -> Self {
-		let (input, reader) = tokio::io::duplex(64 * 1024);
-		let task = Task::spawn({
-			let instance = instance.clone();
-			move |_| async move {
-				let arg = tg::write::Arg {
-					checkout_pointers: Some(true),
-				};
-				instance.write(arg, reader).await
-			}
-		});
 		Self {
 			index: Index::default(),
-			input,
-			length: 0,
+			inner: None,
 			instance: instance.clone(),
-			task,
+			length: 0,
 		}
 	}
 
@@ -97,7 +90,19 @@ where
 			tg::process::stdio::Stream::Stdin => return Err(tg::error!("invalid log stream")),
 			tg::process::stdio::Stream::Stdout => self.index.stdout.push(position),
 		}
-		self.input
+		let inner = self.inner.get_or_insert_with(|| {
+			let (input, reader) = tokio::io::duplex(64 * 1024);
+			let instance = self.instance.clone();
+			let task = Task::spawn(move |_| async move {
+				let arg = tg::write::Arg {
+					checkout_pointers: Some(true),
+				};
+				instance.write(arg, reader).await
+			});
+			WriterInner { input, task }
+		});
+		inner
+			.input
 			.write_all(&bytes)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to write a log entry"))?;
@@ -106,14 +111,16 @@ where
 		Ok(())
 	}
 
-	pub async fn end(self) -> tg::Result<tg::Referent<tg::blob::Id>> {
+	pub async fn end(self) -> tg::Result<Option<tg::Referent<tg::blob::Id>>> {
 		let Self {
 			index,
-			input,
-			length,
+			inner,
 			instance,
-			task,
+			length,
 		} = self;
+		let Some(WriterInner { input, task }) = inner else {
+			return Ok(None);
+		};
 		drop(input);
 		let entries = task
 			.wait()
@@ -144,6 +151,6 @@ where
 		blob.store_with_instance(&instance).await?;
 		let blob = blob.to_referent();
 
-		Ok(blob)
+		Ok(Some(blob))
 	}
 }

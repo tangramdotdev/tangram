@@ -20,7 +20,11 @@ for mode in [--eager --lazy] {
 		tg checkpoint unwatch runner.process.log.finish $log_watch
 		success (timeout 10s tg wait $process | complete)
 		let data = tg get --no-tokens $process | from json
-		assert ($data.log? | is-not-empty)
+		if $empty {
+			assert equal $data.log? null
+		} else {
+			assert ($data.log? | is-not-empty)
+		}
 		tg push --process-log-objects $mode $process
 		let remote_data = tg --url $remote.url get --no-tokens $process | from json
 		assert equal $data $remote_data

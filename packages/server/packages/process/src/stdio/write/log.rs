@@ -51,11 +51,27 @@ impl Component {
 		if streams.iter().any(|stream| !log_streams.contains(stream)) {
 			return Err(tg::error!("the process stream is not a log"));
 		}
-		// A log that has ended accepts only replays of the chunks before its end. A stored log ends after every chunk.
+		// A log that has ended accepts only replays of the chunks before its end. A stored log ends after every chunk, and a finished process without a log or cached chunks ended empty.
 		let end = if let Some(end) = session.server.cache.try_get_log_end(id).await? {
 			Some(end.position)
-		} else if data.is_some_and(|data| data.log.is_some()) {
+		} else if data.as_ref().is_some_and(|data| data.log.is_some()) {
 			Some(u64::MAX)
+		} else if data.as_ref().is_some_and(|data| data.status.is_finished()) {
+			let arg = log::length::Arg {
+				process: id.clone(),
+				streams: BTreeSet::from([
+					tg::process::stdio::Stream::Stderr,
+					tg::process::stdio::Stream::Stdout,
+				]),
+			};
+			let length = session
+				.server
+				.cache
+				.try_get_log_length(arg)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to get the log length"))?
+				.unwrap_or_default();
+			(length == 0).then_some(0)
 		} else {
 			None
 		};
@@ -258,7 +274,7 @@ impl Component {
 			.try_get_process_with_data(id)
 			.await?
 			.and_then(|(_, data)| data);
-		if data.is_some_and(|data| data.log.is_some()) {
+		if data.as_ref().is_some_and(|data| data.log.is_some()) {
 			return Ok(Output {
 				closed: true,
 				position: end.position,
@@ -274,6 +290,31 @@ impl Component {
 				return Err(tg::error!("the log end positions do not match"));
 			}
 		} else {
+			if data.as_ref().is_some_and(|data| data.status.is_finished()) {
+				let arg = log::length::Arg {
+					process: id.clone(),
+					streams: BTreeSet::from([
+						tg::process::stdio::Stream::Stderr,
+						tg::process::stdio::Stream::Stdout,
+					]),
+				};
+				let length = session
+					.server
+					.cache
+					.try_get_log_length(arg)
+					.await
+					.map_err(|error| tg::error!(!error, "failed to get the log length"))?
+					.unwrap_or_default();
+				if length == 0 {
+					if end.position != 0 {
+						return Err(tg::error!("the log end positions do not match"));
+					}
+					return Ok(Output {
+						closed: true,
+						position: 0,
+					});
+				}
+			}
 			let arg = log::end::Arg {
 				end,
 				process: id.clone(),

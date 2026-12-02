@@ -103,7 +103,7 @@ struct FinishProcessRunArg {
 	index_receiver: tokio::sync::oneshot::Receiver<()>,
 	location: tg::Location,
 	log_buffered_receiver: tokio::sync::oneshot::Receiver<tg::Result<()>>,
-	log_task: Option<Task<tg::Result<tg::Referent<tg::blob::Id>>>>,
+	log_task: Option<Task<tg::Result<Option<tg::Referent<tg::blob::Id>>>>>,
 	outcome_sync: tokio::sync::oneshot::Sender<()>,
 	processes: Arc<tangram_server_process_core::Processes>,
 	ready_receiver: tokio::sync::oneshot::Receiver<()>,
@@ -1385,7 +1385,7 @@ impl Component {
 		tangram_server_core::checkpoint!(session.server, "runner.process.output.stored", process = %id).await;
 		let log = match log_task {
 			Some(task) => match task.wait().await {
-				Ok(result) => result.map(Some),
+				Ok(result) => result,
 				Err(error) => Err(tg::error!(!error, "the process log write task panicked")),
 			},
 			None => Ok(None),
@@ -1813,7 +1813,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: WriteProcessLogTaskArg,
-	) -> tg::Result<tg::Referent<tg::blob::Id>> {
+	) -> tg::Result<Option<tg::Referent<tg::blob::Id>>> {
 		let WriteProcessLogTaskArg {
 			id,
 			location,
@@ -1824,10 +1824,14 @@ impl Component {
 		let mut writer = tangram_server_log_common::Writer::new(session);
 		let clock = session.server.clock.clone();
 
-		// Stream the log chunks to the process's location as one stdio write.
+		// Stream the log chunks to the process's location once the process writes a chunk.
 		let capacity = session.server.config.runner.log_channel_capacity;
-		let (sender, chunks) = tokio::sync::mpsc::channel(capacity);
+		let (sender, mut chunks) = tokio::sync::mpsc::channel(capacity);
 		let write = async {
+			let Some(first) = chunks.recv().await else {
+				return Ok(());
+			};
+			let first = first?;
 			let session = Self::try_get_process_session(session, &id)
 				.ok_or_else(|| tg::error!(%id, "failed to get the process session"))?;
 			let arg = tg::process::stdio::write::stream::Arg {
@@ -1836,7 +1840,9 @@ impl Component {
 				streams,
 				tokens: tg::authorization::Tokens::default(),
 			};
-			let chunks = tokio_stream::wrappers::ReceiverStream::new(chunks).boxed();
+			let chunks = futures::stream::once(future::ready(Ok(first)))
+				.chain(tokio_stream::wrappers::ReceiverStream::new(chunks))
+				.boxed();
 			session
 				.write_process_stdio_all(&tg::Either::Right(id.clone()), arg, chunks)
 				.await

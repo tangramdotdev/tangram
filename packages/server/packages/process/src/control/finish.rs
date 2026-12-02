@@ -1,5 +1,7 @@
 use {
-	crate::Component, std::hash::BuildHasher as _, tangram_client::prelude::*,
+	crate::Component,
+	std::{collections::BTreeSet, hash::BuildHasher as _},
+	tangram_client::prelude::*,
 	tangram_server_core::Session,
 };
 
@@ -50,6 +52,22 @@ impl Component {
 	) -> tg::Result<()> {
 		if !data.stdout.is_log() && !data.stderr.is_log() {
 			return Ok(());
+		}
+		if data.log.is_none() {
+			let arg = tangram_cache::log::length::Arg {
+				process: id.clone(),
+				streams: BTreeSet::from([
+					tg::process::stdio::Stream::Stderr,
+					tg::process::stdio::Stream::Stdout,
+				]),
+			};
+			let (end, length) = tokio::try_join!(
+				session.server.cache.try_get_log_end(id),
+				session.server.cache.try_get_log_length(arg),
+			)?;
+			if end.is_none() && length.is_none() {
+				return Ok(());
+			}
 		}
 		let finished_at = data
 			.finished_at
