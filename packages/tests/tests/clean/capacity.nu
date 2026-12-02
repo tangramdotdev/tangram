@@ -24,9 +24,9 @@ tg index
 
 # Advance the clock to wake cleaning, and wait for it to delete the object.
 advance_time $local 1min
-mut hit = 0
-while (checkpoint pass $delete $hit | get params.object) != $object {
-	$hit += 1
+
+while (checkpoint pass $delete | get params.object) != $object {
+
 }
 checkpoint unwatch $delete
 let output = tg object get $object | complete

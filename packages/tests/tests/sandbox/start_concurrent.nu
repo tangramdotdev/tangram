@@ -21,8 +21,8 @@ let starts = [0 1] | each { |_|
 		$output.status | job send --tag $job_id 0
 	}
 }
-checkpoint wait $reserve 0 | ignore
-checkpoint wait $reserve 1 | ignore
+checkpoint wait $reserve | ignore
+checkpoint wait $reserve --after 0 | ignore
 checkpoint unwatch $reserve
 
 # One start creates the next boot, and the other finds the sandbox already starting.

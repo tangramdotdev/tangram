@@ -17,7 +17,7 @@ impl Component {
 		let Some(checkpoints) = Self::checkpoint_state(session)? else {
 			return Ok(None);
 		};
-		let watch = checkpoints.watch(checkpoint, arg.params);
+		let watch = checkpoints.watch(checkpoint, arg);
 		let output = tg::checkpoint::watch::Output { watch };
 		Ok(Some(output))
 	}

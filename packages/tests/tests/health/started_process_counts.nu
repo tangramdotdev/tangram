@@ -20,7 +20,7 @@ let path = artifact {
 }
 let watch = tg checkpoint watch runner.process.start | from json | get watch
 let build = tg build --detach --verbose $path | from json
-tg checkpoint wait runner.process.start $watch 0 | ignore
+tg checkpoint wait runner.process.start $watch | ignore
 tg checkpoint continue runner.process.start $watch 0
 tg checkpoint unwatch runner.process.start $watch
 

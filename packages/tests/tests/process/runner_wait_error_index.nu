@@ -24,7 +24,7 @@ tg --token $root_token index --database
 # Hold the error object's index batch before the runner stores the error.
 let object_watch = tg --token $root_token checkpoint watch index.write --params '{"finished_process":false}' | from json | get watch
 tg --token $root_token cancel $process $spawned.lease
-tg --token $root_token checkpoint wait --timeout 10s runner.process.finish $finish_watch 0 | ignore
+tg --token $root_token checkpoint wait --timeout 10s runner.process.finish $finish_watch | ignore
 
 # Attach the wait before preparing the finished-process permissions.
 let params = { process: $process } | to json --raw
@@ -36,18 +36,18 @@ let wait_job = job spawn {
 	let output = http post --raw --max-time 30sec --unix-socket $socket --headers { Accept: 'text/event-stream', Authorization: $'Bearer ($bob.token)' } $'http://localhost/processes/($process)/wait?($query)' ''
 	$output | job send --tag $job_id 0
 }
-tg --token $root_token checkpoint wait --timeout 10s process.wait.attach $attach_watch 0 | ignore
+tg --token $root_token checkpoint wait --timeout 10s process.wait.attach $attach_watch | ignore
 tg --token $root_token checkpoint unwatch process.wait.attach $attach_watch
 let process_watch = tg --token $root_token checkpoint watch index.write --params '{"finished_process":true}' | from json | get watch
 tg --token $root_token checkpoint unwatch runner.process.finish $finish_watch
-tg --token $root_token checkpoint wait --timeout 10s index.write $object_watch 0 | ignore
+tg --token $root_token checkpoint wait --timeout 10s index.write $object_watch | ignore
 let output = job recv --tag $wait_job --timeout 10sec
 let output = $output | lines | window 2 | where {|pair| $pair.0 == 'event: outcome' } | last | get 1 | str substring 6.. | from json
 assert equal $output.exit 1 "the runner wait must return before permission preparation completes"
 tg --token $root_token checkpoint unwatch index.write $object_watch
-tg --token $root_token checkpoint wait --timeout 10s index.write $process_watch 0 | ignore
+tg --token $root_token checkpoint wait --timeout 10s index.write $process_watch | ignore
 assert (not ($output.error | str contains 'tokens')) "waiting must not mint error capabilities"
-tg --token $root_token checkpoint wait --timeout 10s process.control.finish $control_watch 0 | ignore
+tg --token $root_token checkpoint wait --timeout 10s process.control.finish $control_watch | ignore
 
 # Authorization must wait for the finished-process batch.
 let read_job = job spawn {

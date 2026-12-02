@@ -39,7 +39,7 @@ async fn control_early_finish() -> tg::Result<()> {
 			.await?;
 		let parent = build(&server, &package).await?;
 		server
-			.wait_checkpoint(None, "process.control.finish.submitted", submitted, 0)
+			.wait_checkpoint(None, "process.control.finish.submitted", submitted)
 			.await?;
 		server
 			.unwatch_checkpoint(None, "process.control.finish.submitted", submitted)
@@ -82,7 +82,7 @@ async fn control_early_finish() -> tg::Result<()> {
 			("process.control.header", header_watch),
 			("process.control.finish", finish_watch),
 		] {
-			server.wait_checkpoint(None, name, watch, 0).await?;
+			server.wait_checkpoint(None, name, watch).await?;
 		}
 		server
 			.unwatch_checkpoint(None, "process.control.header", header_watch)

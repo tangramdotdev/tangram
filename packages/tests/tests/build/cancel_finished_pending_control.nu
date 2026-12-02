@@ -21,14 +21,14 @@ let control_watch = tg --url $local_owner.url --token $root_token checkpoint wat
 let path = artifact { tangram.ts: 'export default () => "done";' }
 let id = checkin push $local_owner $path --token $root_token
 let spawned = tg --url $local_owner.url --token $root_token build --detach --verbose $id | from json
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | complete)
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | complete)
 let cancel = job spawn {
 	let job_id = job id
 	let output = tg --url $local_owner.url --token $root_token cancel $spawned.process $spawned.lease | complete
 	$output | job send --tag $job_id 0
 }
-success (tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.cancel.index $index_watch 0 | complete)
-success (tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.cancel.control $control_watch 0 | complete)
+success (tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.cancel.index $index_watch | complete)
+success (tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.cancel.control $control_watch | complete)
 tg --url $runner.url checkpoint unwatch runner.process.finish $finish_watch
 success (timeout 30s tg --url $local_owner.url --token $root_token wait $spawned.process | complete)
 tg --url $local_owner.url --token $root_token index

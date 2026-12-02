@@ -27,7 +27,7 @@ def check_event [kind: string] {
 		| get watch
 	)
 	let checkin = checkin_background $path
-	tg checkpoint wait checkin.watch.snapshot $snapshot_watch 0 | ignore
+	tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 
 	# Deliver an extra notification without changing the watched root.
 	tg watch touch $path $path --kind $kind
@@ -45,7 +45,7 @@ def check_event [kind: string] {
 		| get watch
 	)
 	let checkin = checkin_background $path
-	tg checkpoint wait checkin.watch.snapshot $snapshot_watch 0 | ignore
+	tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 
 	# Change the watched root and synchronously deliver the event.
 	match $kind {

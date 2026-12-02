@@ -66,7 +66,7 @@ let process = tg --url $local.url build --no-tokens --detach --remote $path | re
 
 # Hold the runner after it installs the parent sandbox, then replace the
 # scheduler before the parent requests its child sandbox.
-tg --url $runner.url checkpoint wait runner.process.start $start_watch 0 | ignore
+tg --url $runner.url checkpoint wait runner.process.start $start_watch | ignore
 
 let pid = server_pid $remote.directory
 kill --signal 9 $pid

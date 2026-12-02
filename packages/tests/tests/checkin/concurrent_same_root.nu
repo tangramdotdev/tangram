@@ -52,11 +52,11 @@ let checkins = [a.txt b.txt] | each { |file|
 
 # Create both subscriptions while holding the shared root task before output.
 for hit in 0..1 {
-	tg checkpoint wait checkin.progress.subscribe $subscribe_watch $hit | ignore
+	tg checkpoint wait checkin.progress.subscribe $subscribe_watch | ignore
 	tg checkpoint continue checkin.progress.subscribe $subscribe_watch $hit
-	tg checkpoint wait checkin.progress.subscribed $subscribed_watch $hit | ignore
+	tg checkpoint wait checkin.progress.subscribed $subscribed_watch | ignore
 }
-tg checkpoint wait checkin.progress.output $output_watch 0 | ignore
+tg checkpoint wait checkin.progress.output $output_watch | ignore
 
 # Both receivers exist before the single terminal output is broadcast.
 for hit in 0..1 {

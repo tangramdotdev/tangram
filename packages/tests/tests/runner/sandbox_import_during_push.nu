@@ -40,11 +40,11 @@ let contents_watch = tg --url $remote.url --token $root_token checkpoint watch s
 let padding_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $padding } | to json --raw) | from json | get watch
 let retain_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.request.retain --params ({ node: $contents } | to json --raw) | from json | get watch
 job spawn { tg --url $local.url build --remote $path | complete | job send 0 }
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $contents_watch 0 | complete) 'the push should reach the held contents'
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $padding_watch 0 | complete) 'the push should reach the held padding'
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $contents_watch | complete) 'the push should reach the held contents'
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $padding_watch | complete) 'the push should reach the held padding'
 
 # Wait until the sandbox's read of the contents is waiting on the push.
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.service.request.retain $retain_watch 0 | complete) 'the sandbox should wait for the contents'
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.service.request.retain $retain_watch | complete) 'the sandbox should wait for the contents'
 tg --url $remote.url --token $root_token checkpoint unwatch sync.service.request.retain $retain_watch
 
 # Deliver the contents while keeping the package push open through the other blob.

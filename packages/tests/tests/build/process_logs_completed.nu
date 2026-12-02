@@ -13,7 +13,7 @@ let path = artifact {
 }
 let id = tg build --no-tokens --detach $path | referent node
 tg wait $id | ignore
-tg checkpoint wait --timeout 10s runner.process.control.finished $watch 0 | ignore
+tg checkpoint wait --timeout 10s runner.process.control.finished $watch | ignore
 tg checkpoint continue runner.process.control.finished $watch 0
 tg checkpoint unwatch runner.process.control.finished $watch
 

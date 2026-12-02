@@ -102,14 +102,14 @@ let pull = job spawn {
 	)
 	$output | job send --tag $job_id 0
 }
-tg --url $remote.url checkpoint wait sync.put.database.node $database_watch 0 | ignore
-tg --url $remote.url checkpoint wait sync.put.queue.database $ancestor_queue_watch 0 | ignore
+tg --url $remote.url checkpoint wait sync.put.database.node $database_watch | ignore
+tg --url $remote.url checkpoint wait sync.put.queue.database $ancestor_queue_watch | ignore
 tg --url $remote.url checkpoint continue sync.put.queue.database $ancestor_queue_watch 0
 tg --url $remote.url checkpoint continue sync.put.database.node $database_watch 0
-tg --url $remote.url checkpoint wait sync.put.queue.database $descendants_queue_watch 0 | ignore
-tg --url $remote.url checkpoint wait sync.put.database.node $ancestor_database_watch 0 | ignore
+tg --url $remote.url checkpoint wait sync.put.queue.database $descendants_queue_watch | ignore
+tg --url $remote.url checkpoint wait sync.put.database.node $ancestor_database_watch | ignore
 tg --url $remote.url checkpoint continue sync.put.database.node $ancestor_database_watch 0
-tg --url $remote.url checkpoint wait sync.put.input.end $end_watch 0 | ignore
+tg --url $remote.url checkpoint wait sync.put.input.end $end_watch | ignore
 tg --url $remote.url checkpoint continue sync.put.input.end $end_watch 0
 tg --url $remote.url checkpoint continue sync.put.queue.database $descendants_queue_watch 0
 tg --url $remote.url checkpoint unwatch sync.put.database.node $ancestor_database_watch

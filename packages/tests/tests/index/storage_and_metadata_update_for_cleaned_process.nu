@@ -33,7 +33,7 @@ let batch_watch = (
 	| from json
 	| get watch
 )
-tg checkpoint wait indexer.update.storage_and_metadata.batch $batch_watch 0 | ignore
+tg checkpoint wait indexer.update.storage_and_metadata.batch $batch_watch | ignore
 
 # Putting the process queues a storage and metadata update for it.
 $data | tg process put $process
@@ -47,7 +47,7 @@ let delete_watch = (
 
 # Wait for cleaning to delete the process, so that the queued storage and metadata update refers to a process that is gone.
 advance_time $local 2sec
-tg checkpoint wait cleaning.process.delete $delete_watch 0 | ignore
+tg checkpoint wait cleaning.process.delete $delete_watch | ignore
 tg checkpoint continue cleaning.process.delete $delete_watch 0
 tg checkpoint unwatch cleaning.process.delete $delete_watch
 

@@ -17,7 +17,7 @@ checkpoint pass $time_to_live | ignore
 advance_time $server 4sec
 let output = tg checkin --no-tokens --watch $path | referent node
 assert equal $output $id
-checkpoint pass $time_to_live 1 | ignore
+checkpoint pass $time_to_live | ignore
 checkpoint unwatch $time_to_live
 
 # Advance the clock past the ttl since the watch was created.

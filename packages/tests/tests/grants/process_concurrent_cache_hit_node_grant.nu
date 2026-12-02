@@ -42,11 +42,11 @@ let finish_watch = (
 
 # Hold A's shared child after it runs but before the runner marks it finished.
 let first = tg build --detach --verbose $"($path)#a" | from json
-tg checkpoint wait runner.process.finish $finish_watch 0 | ignore
+tg checkpoint wait runner.process.finish $finish_watch | ignore
 
 # B must find the active child and add its parent-child edge on the cache-hit path.
 let second = tg build --detach --verbose $"($path)#b" | from json
-tg checkpoint wait process.spawn.child.add $child_watch 0 | ignore
+tg checkpoint wait process.spawn.child.add $child_watch | ignore
 tg checkpoint continue process.spawn.child.add $child_watch 0
 tg checkpoint unwatch process.spawn.child.add $child_watch
 tg checkpoint continue runner.process.finish $finish_watch 0

@@ -58,12 +58,12 @@ let pull = job spawn {
 	let output = tg --url $local.url pull $process ancestor/child | complete
 	$output | job send --tag $job_id 0
 }
-tg --url $remote.url checkpoint wait sync.put.database.node.send $send_watch 0 | ignore
-tg --url $local.url checkpoint wait sync.get.store.process $store_watch 0 | ignore
+tg --url $remote.url checkpoint wait sync.put.database.node.send $send_watch | ignore
+tg --url $local.url checkpoint wait sync.get.store.process $store_watch | ignore
 tg --url $remote.url checkpoint continue sync.put.database.node.send $send_watch 0
-tg --url $local.url checkpoint wait sync.get.input.node.ancestor $ancestor_watch 0 | ignore
+tg --url $local.url checkpoint wait sync.get.input.node.ancestor $ancestor_watch | ignore
 tg --url $local.url checkpoint continue sync.get.store.process $store_watch 0
-tg --url $local.url checkpoint wait sync.get.store.process.end $store_end_watch 0 | ignore
+tg --url $local.url checkpoint wait sync.get.store.process.end $store_end_watch | ignore
 tg --url $local.url checkpoint continue sync.get.store.process.end $store_end_watch 0
 tg --url $local.url checkpoint continue sync.get.input.node.ancestor $ancestor_watch 0
 tg --url $local.url checkpoint unwatch sync.get.input.node.ancestor $ancestor_watch

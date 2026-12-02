@@ -33,7 +33,7 @@ let wait_watch = (
 
 # Hold the first request while it waits for tasks.
 let first = index_background $local.url
-tg --url $local.url checkpoint wait indexer.request.wait $wait_watch 0 | ignore
+tg --url $local.url checkpoint wait indexer.request.wait $wait_watch | ignore
 
 # Queue a later request while the first batch is waiting for local tasks.
 let receive_watch = (
@@ -45,11 +45,11 @@ let second = index_background $local.url
 tg --url $local.url checkpoint continue indexer.request.wait $wait_watch 0
 
 # The later request starts its own local wait after the first batch finishes.
-tg --url $local.url checkpoint wait indexer.request.receive $receive_watch 0 | ignore
+tg --url $local.url checkpoint wait indexer.request.receive $receive_watch | ignore
 
 tg --url $local.url checkpoint continue indexer.request.receive $receive_watch 0
 tg --url $local.url checkpoint unwatch indexer.request.receive $receive_watch
-tg --url $local.url checkpoint wait indexer.request.wait $wait_watch 1 | ignore
+tg --url $local.url checkpoint wait indexer.request.wait $wait_watch | ignore
 
 # The first request must finish even while the later local wait remains blocked.
 let output = job recv --tag $first --timeout 10sec

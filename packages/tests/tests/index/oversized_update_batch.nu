@@ -7,7 +7,7 @@ let local = server spawn --cloud --config {
 	tracing: { stderr_format: 'json' },
 }
 let watch = tg checkpoint watch indexer.update.storage_and_metadata.batch | from json | get watch
-tg checkpoint wait indexer.update.storage_and_metadata.batch $watch 0 | ignore
+tg checkpoint wait indexer.update.storage_and_metadata.batch $watch | ignore
 
 # Distinct children make the queued updates exceed the transaction's read conflict limit.
 for directory in 0..<256 {

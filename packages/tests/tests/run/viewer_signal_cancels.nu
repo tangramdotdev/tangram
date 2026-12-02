@@ -38,7 +38,7 @@ for entry in ([
 	}
 
 	# Wait for the wait lease to attach, which also means that the shell has written the run's process ID.
-	let hit = tg checkpoint wait process.wait.attach $watch $entry.index | from json
+	let hit = tg checkpoint wait process.wait.attach $watch | from json
 	let pid = open --raw $pid_path | str trim | into int
 	let process = $hit.params.process
 	let sandbox = tg process get $process | from json | get sandbox

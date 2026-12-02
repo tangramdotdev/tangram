@@ -50,7 +50,7 @@ checkpoint unwatch $connected
 
 # Hold the runner's heartbeats, and advance the remote's clock past the runner ttl, so that the scheduler declares the runner dead and ends the boot while the runner keeps starting it.
 let heartbeat = checkpoint watch runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $remote.url
-checkpoint wait $heartbeat 0 | ignore
+checkpoint wait $heartbeat | ignore
 let expired = checkpoint watch scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $remote.url
 advance_time $remote 4sec
 checkpoint pass $expired | ignore
@@ -66,7 +66,7 @@ let start = job spawn {
 # Let a heartbeat reach the scheduler, which does not acknowledge it, and advance the remote's clock past the runner's scheduler ttl, so that the runner's control connection ends and the runner connects again, learns that the first boot ended, and accepts the offer of the next boot.
 let offered = checkpoint watch runner.control.offer_boot.accepted --params { sandbox: $sandbox } --url $runner.url
 checkpoint continue $heartbeat 0
-checkpoint wait $heartbeat 1 | ignore
+checkpoint wait $heartbeat | ignore
 let connect = checkpoint watch scheduler.runner.connect --params { runner: $created.data.id } --token $root_token --url $remote.url
 advance_time $remote 2sec
 checkpoint unwatch $heartbeat

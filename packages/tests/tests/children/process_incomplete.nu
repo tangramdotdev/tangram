@@ -38,7 +38,7 @@ let pull = job spawn {
 	let output = tg pull $process | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait sync.get.store.process $watch 0 | ignore
+tg checkpoint wait sync.get.store.process $watch | ignore
 
 # The direct children list is authoritative even though the child process was not pulled.
 let children = tg process children --local $process | from json

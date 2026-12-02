@@ -15,10 +15,10 @@ let path = artifact {
 	',
 }
 let id = tg build --no-tokens --detach $path | referent node
-tg checkpoint wait --timeout 10s index.write $batch 0 | ignore
+tg checkpoint wait --timeout 10s index.write $batch | ignore
 
 # EOF must reach persistence while the child's initial index write is pending.
-let child = tg checkpoint wait --timeout 10s process.stdio.log.end $end 0 | from json | get params.process
+let child = tg checkpoint wait --timeout 10s process.stdio.log.end $end | from json | get params.process
 tg checkpoint unwatch process.stdio.log.end $end
 tg checkpoint unwatch index.write $batch
 tg checkpoint unwatch runner.process.finish $finish

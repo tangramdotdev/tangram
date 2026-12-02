@@ -37,7 +37,7 @@ let initial_watch = (
 	| get watch
 )
 let initial_checkin = checkin_background $path
-let initial_hit = tg checkpoint wait checkin.watch.publish $initial_watch 0 | from json
+let initial_hit = tg checkpoint wait checkin.watch.publish $initial_watch | from json
 tg checkpoint continue checkin.watch.publish $initial_watch 0
 tg checkpoint unwatch checkin.watch.publish $initial_watch
 let initial_output = job recv --tag $initial_checkin --timeout 10sec
@@ -56,7 +56,7 @@ let update_watch = (
 	| get watch
 )
 let update_checkin = checkin_background $path a
-let update_hit = tg checkpoint wait checkin.watch.publish $update_watch 0 | from json
+let update_hit = tg checkpoint wait checkin.watch.publish $update_watch | from json
 tg checkpoint continue checkin.watch.publish $update_watch 0
 tg checkpoint unwatch checkin.watch.publish $update_watch
 let update_output = job recv --tag $update_checkin --timeout 10sec

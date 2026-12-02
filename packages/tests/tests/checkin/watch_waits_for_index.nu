@@ -35,7 +35,7 @@ let index_watch = (
 	| get watch
 )
 let first = checkin_background $path
-tg checkpoint wait checkin.index $index_watch 0 | ignore
+tg checkpoint wait checkin.index $index_watch | ignore
 
 # A distinct checkin task must wait for the watch's pending index operation.
 let second = update_background $path

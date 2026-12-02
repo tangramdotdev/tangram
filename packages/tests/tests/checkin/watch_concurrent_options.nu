@@ -31,7 +31,7 @@ let snapshot_watch = (
 	| get watch
 )
 let solved_checkin = checkin_background $path
-tg checkpoint wait checkin.watch.snapshot $snapshot_watch 0 | ignore
+tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 
 # Run a concurrent no-solve checkin, which gets its own watch without disturbing the solved watch.
 let unsolved = tg checkin --no-tokens $path --watch --no-checkout-pointers --no-lock --no-solve | referent node

@@ -49,7 +49,7 @@ let push_watch = (
 
 # Start the first build and wait for it to reach its outcome sync.
 let process = tg --url $local_first.url build --no-tokens --detach --remote --user $alice.user.id $path | referent node
-let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $push_watch 0 | complete
+let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $push_watch | complete
 success $output "the first build should reach its outcome sync"
 
 # Index the first process, so that the second build finds it, and require a cached process, so that a new process cannot win over the cache hit.

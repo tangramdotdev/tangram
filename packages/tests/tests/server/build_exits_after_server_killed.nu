@@ -24,7 +24,7 @@ let build = job spawn {
 }
 
 # Wait until the viewer has received the process's log message.
-success (tg checkpoint wait --timeout 30s process.stdio.read.ack $watch 0 | complete) 'the viewer must receive the process log'
+success (tg checkpoint wait --timeout 30s process.stdio.read.ack $watch | complete) 'the viewer must receive the process log'
 
 # Kill the server.
 let pid = server_pid $server.directory

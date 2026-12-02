@@ -21,7 +21,7 @@ for entry in (['echo output' 'printf output'] | enumerate) {
 		| complete
 		| job send --tag $id 0
 	}
-	let hit = tg checkpoint wait process.wait.attach $watch 0 | from json
+	let hit = tg checkpoint wait process.wait.attach $watch | from json
 	tg checkpoint continue process.wait.attach $watch 0
 	tg checkpoint unwatch process.wait.attach $watch
 	let process = $hit.params.process

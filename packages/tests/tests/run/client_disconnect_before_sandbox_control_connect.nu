@@ -33,7 +33,7 @@ let run = job spawn {
 }
 
 # Wait for the run to reach sandbox control, which also means that the shell has written the run's process ID.
-let hit = tg checkpoint wait sandbox.control.connect $watch 0 | from json
+let hit = tg checkpoint wait sandbox.control.connect $watch | from json
 let sandbox = $hit.params.sandbox
 let pid = open --raw $pid_path | str trim | into int
 

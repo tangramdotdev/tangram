@@ -45,6 +45,7 @@ async fn checkout(external: bool) -> tg::Result<()> {
 
 	// Hold the checkout while its file is open, and again when it finds that a process has the file open for writing.
 	let arg = tg::checkpoint::watch::Arg {
+		panic: false,
 		params: [("id".to_owned(), id.to_string().into())].into(),
 	};
 	let writing = "checkout.file.write";
@@ -54,6 +55,7 @@ async fn checkout(external: bool) -> tg::Result<()> {
 		.unwrap()
 		.watch;
 	let arg = tg::checkpoint::watch::Arg {
+		panic: false,
 		params: tg::checkpoint::Params::new(),
 	};
 	let waiting = "file.writers";
@@ -85,7 +87,7 @@ async fn checkout(external: bool) -> tg::Result<()> {
 		}
 	});
 	session
-		.try_wait_checkpoint_hit(writing, writing_watch, 0)
+		.try_wait_checkpoint_hit(writing, writing_watch, None)
 		.await?
 		.unwrap();
 
@@ -117,7 +119,7 @@ async fn checkout(external: bool) -> tg::Result<()> {
 	// Wait until the checkout finds that the child has its file open for writing. If the checkout returns instead, then its file cannot be executed.
 	let early = tokio::select! {
 		result = &mut checkout => Some(result),
-		result = session.try_wait_checkpoint_hit(waiting, waiting_watch, 0) => {
+		result = session.try_wait_checkpoint_hit(waiting, waiting_watch, None) => {
 			result?.unwrap();
 			None
 		},

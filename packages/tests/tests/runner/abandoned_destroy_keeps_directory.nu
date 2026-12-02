@@ -51,7 +51,7 @@ checkpoint wait $shutdown | ignore
 
 # Hold the runner's heartbeats, and advance the remote's clock past the runner ttl, so that the scheduler declares the runner dead and ends the boot during the destroy, which leaves the sandbox stopped on the runner.
 let heartbeat = checkpoint watch runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $url
-checkpoint wait $heartbeat 0 | ignore
+checkpoint wait $heartbeat | ignore
 let expired = checkpoint watch scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $url
 let abandoned = checkpoint watch runner.boot.abandoned --params { sandbox: $sandbox } --url $runner.url
 advance_time $remote 4sec

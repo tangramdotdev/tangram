@@ -60,7 +60,7 @@ let snapshot_watch = (
 	| get watch
 )
 let checkin = checkin_background $path
-tg checkpoint wait checkin.watch.snapshot $snapshot_watch 0 | ignore
+tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 
 # Change the lockfile and synchronously deliver its watch event.
 let lockfile_path = $path | path join tangram.lock

@@ -23,11 +23,11 @@ let sandbox = tg sandbox create --no-tokens --no-ttl --memory 134217728 | refere
 # Hold a process just before the runner spawns it in the sandbox.
 let start = checkpoint watch runner.process.start
 let held = tg spawn --no-tokens $'--sandbox=($sandbox)' $succeed | referent node
-checkpoint wait $start 0 | ignore
+checkpoint wait $start | ignore
 
 # Exceed the sandbox's memory max with another process, which kills the sandbox.
 let process = tg spawn --no-tokens $'--sandbox=($sandbox)' $allocate | referent node
-checkpoint pass $start 1 | ignore
+checkpoint pass $start --after 0 | ignore
 let output = tg wait $process | complete
 success $output 'the allocating process should finish'
 

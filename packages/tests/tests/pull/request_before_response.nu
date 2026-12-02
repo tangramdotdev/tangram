@@ -26,8 +26,8 @@ let pull = job spawn {
 	$output | job send --tag $job_id 0
 }
 
-tg --url $remote.url checkpoint wait sync.request.response $response_watch 0 | ignore
-tg --url $remote.url checkpoint wait sync.put.input.node $node_watch 0 | ignore
+tg --url $remote.url checkpoint wait sync.request.response $response_watch | ignore
+tg --url $remote.url checkpoint wait sync.put.input.node $node_watch | ignore
 tg --url $remote.url checkpoint continue sync.put.input.node $node_watch 0
 tg --url $remote.url checkpoint unwatch sync.put.input.node $node_watch
 tg --url $remote.url checkpoint continue sync.request.response $response_watch 0

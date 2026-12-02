@@ -48,7 +48,7 @@ let pid = server_pid $runner.directory
 kill --signal 9 $pid
 wait_for_exit $pid "the runner must exit"
 let runner = server start $runner
-checkpoint wait $restarted 0 | ignore
+checkpoint wait $restarted | ignore
 
 # Start the sandbox while the connection is held, which reserves its next boot.
 success (timeout 30s tg --url $remote.url --token $root_token sandbox start $sandbox | complete) "the start should be accepted"

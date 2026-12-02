@@ -20,7 +20,7 @@ let checkpoint = checkpoint watch archive.wait
 let output = 0x[00 68 65 6c 6c 6f] | timeout 10 tg object put --no-tokens --bytes --kind blob | complete
 success $output
 let id = $output.stdout | referent node
-checkpoint wait $checkpoint 0
+checkpoint wait $checkpoint
 
 # Put the object again, so that the cache has a newer put than the one the held archive item waits for.
 let output = 0x[00 68 65 6c 6c 6f] | timeout 10 tg object put --no-tokens --bytes --kind blob | complete

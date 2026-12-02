@@ -11,7 +11,7 @@ let path = artifact {
 # Hold the process before it finishes.
 let watch = tg checkpoint watch runner.process.finish | from json | get watch
 let process = tg build --no-tokens --detach $path | referent node
-tg checkpoint wait runner.process.finish $watch 0 | ignore
+tg checkpoint wait runner.process.finish $watch | ignore
 
 # Follow the status while the process is held, wait for the request to reach the server, then let the process finish.
 let subscribed = checkpoint watch process.status.subscribed --params { process: $process }

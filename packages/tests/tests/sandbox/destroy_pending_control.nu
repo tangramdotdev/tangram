@@ -21,8 +21,8 @@ let destroyer = job spawn {
 	let output = http post --allow-errors --full --max-time 20sec --unix-socket $socket --content-type application/json $'http://localhost/sandboxes/($sandbox)/destroy' '{}'
 	$output | job send --tag $job_id 0
 }
-tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.destroy.index $index 0 | ignore
-tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.destroy.control $control 0 | ignore
+tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.destroy.index $index | ignore
+tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.destroy.control $control | ignore
 tg --url $runner.url sandbox destroy $sandbox
 timeout 10s tg --url $local_owner.url sandbox wait $sandbox | ignore
 tg --url $local_owner.url index

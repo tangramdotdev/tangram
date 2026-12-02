@@ -11,7 +11,7 @@ let local_api = server spawn --instance $instance --name local-api --config { ro
 # Queue a batch on A, and stop A as soon as its processing is released.
 let batch_watch = tg --url $local_a.url checkpoint watch index.write | from json | get watch
 let object = tg --url $local_a.url put --no-tokens 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | referent node
-tg --url $local_a.url checkpoint wait index.write $batch_watch 0 | ignore
+tg --url $local_a.url checkpoint wait index.write $batch_watch | ignore
 tg --url $local_a.url checkpoint unwatch index.write $batch_watch
 server stop $local_a
 

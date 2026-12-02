@@ -45,7 +45,9 @@ timeout 10s tg --url $local_owner.url wait $second | ignore
 tg --url $local_owner.url index
 
 # Wait for the runner to discard the state of both processes.
-let processes = [0 1] | each { |hit| checkpoint wait $removed $hit | get params.process }
+let first_hit = checkpoint wait $removed
+let second_hit = checkpoint wait $removed --after $first_hit.hit
+let processes = [$first_hit.params.process $second_hit.params.process]
 checkpoint unwatch $removed
 assert equal ($processes | sort) ([$first $second] | sort) 'the individual runner process state should retire'
 tg --url $local_owner.url index

@@ -24,14 +24,14 @@ failure (tg --url $b.url --token $alice.token sandbox create --no-tokens --no-ne
 let invalidated = checkpoint watch authentication.cache.invalidated --params { id: $alice.user.id, kind: principal } --token $root --url $b.url
 let ready = { data: { object: { id: cus_mock } }, id: evt_ready, type: customer.updated }
 assert equal (send_stripe_webhook $a $secret $ready) 200
-checkpoint pass $invalidated 0 | ignore
+checkpoint pass $invalidated | ignore
 let sandbox = tg --url $b.url --token $alice.token sandbox create --no-tokens --no-network | referent node
 tg --url $b.url --token $alice.token sandbox destroy $sandbox
 
 { id: cus_mock, invoice_settings: { default_payment_method: null } } | to json | save --force $stripe.customer_path
 let unready = { data: { object: { id: cus_mock } }, id: evt_unready, type: customer.updated }
 assert equal (send_stripe_webhook $a $secret $unready) 200
-checkpoint pass $invalidated 1 | ignore
+checkpoint pass $invalidated | ignore
 checkpoint unwatch $invalidated
 let output = tg --url $b.url --token $alice.token sandbox create --no-tokens --no-network | complete
 failure $output 'the other region retained cached billing readiness'

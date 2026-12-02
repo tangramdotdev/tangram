@@ -53,7 +53,7 @@ let push = job spawn {
 	let output = tg --no-quiet --url $alice_local.url push $directory o+e>| tee { save --append $push_log } | complete
 	$output | job send --tag $job_id 0
 }
-tg --url $remote.url --token $root_token checkpoint wait sync.get.store.object $blob_watch 0 | ignore
+tg --url $remote.url --token $root_token checkpoint wait sync.get.store.object $blob_watch | ignore
 wait_for_log { log: $push_log } 'tokens[remote][0]'
 let push_lines = open --raw $push_log | lines | where {|line| $line =~ 'tokens\[' }
 let referent = $push_lines | first | str trim | str replace --regex '^info ' ''
@@ -85,7 +85,7 @@ let pull = job spawn {
 }
 
 # The pull reaches the blob before it has arrived.
-let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.put.store.object $queue_watch 0 | complete
+let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.put.store.object $queue_watch | complete
 if $output.exit_code != 0 {
 	let pull_output = try { job recv --tag $pull --timeout 1sec } catch { null }
 	error make { msg: $"the pull should reach the held blob while the push is in progress:\n($pull_output)" }

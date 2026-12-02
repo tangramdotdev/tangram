@@ -190,6 +190,9 @@ checkpoint pass $end | ignore
 checkpoint unwatch $end
 ```
 
+Use `checkpoint wait` to await a hit while keeping it paused. Pass `--after <hit>`
+to await a later hit while earlier hits stay paused.
+
 - **The virtual clock** for a timer that reads the server's clock: spawn the server
   with `--now` and move it with `advance_time`.
 

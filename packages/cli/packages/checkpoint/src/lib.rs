@@ -2,8 +2,6 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*};
 
 pub mod abort;
 pub mod continue_;
-pub mod panic;
-pub mod unpanic;
 pub mod unwatch;
 pub mod wait;
 pub mod watch;
@@ -18,11 +16,13 @@ pub struct Args {
 #[derive(Clone, Debug, clap::Subcommand)]
 pub enum Command {
 	Abort(self::abort::Args),
+	/// Continue a paused hit.
 	Continue(self::continue_::Args),
-	Panic(self::panic::Args),
-	Unpanic(self::unpanic::Args),
+	/// Remove a watch and release its paused hits.
 	Unwatch(self::unwatch::Args),
+	/// Wait for the oldest paused hit and return it.
 	Wait(self::wait::Args),
+	/// Watch for hits to pause or panic.
 	Watch(self::watch::Args),
 }
 
@@ -33,12 +33,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		},
 		Command::Continue(args) => {
 			crate::continue_::run(cli, args).await?;
-		},
-		Command::Panic(args) => {
-			crate::panic::run(cli, args).await?;
-		},
-		Command::Unpanic(args) => {
-			crate::unpanic::run(cli, args).await?;
 		},
 		Command::Unwatch(args) => {
 			crate::unwatch::run(cli, args).await?;

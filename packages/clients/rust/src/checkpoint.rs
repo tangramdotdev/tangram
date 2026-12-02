@@ -1,11 +1,9 @@
 use std::collections::BTreeMap;
 
 mod continue_;
-mod unpanic;
 mod unwatch;
 
 pub mod abort;
-pub mod panic;
 pub mod wait;
 pub mod watch;
 

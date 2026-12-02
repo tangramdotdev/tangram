@@ -5,6 +5,9 @@ use {
 
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
+	#[serde(default)]
+	pub panic: bool,
+
 	#[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
 	pub params: tg::checkpoint::Params,
 }

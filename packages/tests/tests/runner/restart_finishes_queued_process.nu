@@ -13,7 +13,7 @@ let insert = checkpoint watch runner.process.state.insert
 job spawn {
 	tg spawn --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'exit 0' | complete | ignore
 }
-let hit = checkpoint wait $insert 0
+let hit = checkpoint wait $insert
 let second = $hit.params.process
 tg index
 assert equal (tg process get $second | from json | get status) queued

@@ -57,8 +57,8 @@ let process = tg --url $local.url run --no-tokens --detach $path --remote | refe
 let empty_process = tg --url $local.url run --no-tokens --detach $"($path)#empty" --remote | referent node
 
 # Wait for the runner to connect each process's control and index it, and then for the remote to index the starts.
-for hit in [0 1] {
-	checkpoint pass $connected $hit | ignore
+for _ in [0 1] {
+	checkpoint pass $connected | ignore
 }
 checkpoint unwatch $connected
 tg --url $remote.url --token $root_token index

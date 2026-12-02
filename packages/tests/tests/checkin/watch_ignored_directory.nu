@@ -26,7 +26,7 @@ let checkin = job spawn {
 	let output = tg checkin --no-tokens --watch $path | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait checkin.watch.snapshot $snapshot_watch 0 | ignore
+tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 
 for i in 0..20 {
 	let file = $path | path join target debug $"obj_($i).o"

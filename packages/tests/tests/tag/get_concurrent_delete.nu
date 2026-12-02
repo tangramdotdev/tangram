@@ -23,7 +23,7 @@ let get = job spawn {
 	$output | job send --tag $job_id 0
 }
 
-tg checkpoint wait tag.get.read $watch 0 | ignore
+tg checkpoint wait tag.get.read $watch | ignore
 tg tag delete test
 tg checkpoint continue tag.get.read $watch 0
 tg checkpoint unwatch tag.get.read $watch

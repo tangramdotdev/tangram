@@ -17,7 +17,7 @@ let creator = job spawn {
 	let output = timeout 20s tg --url $local_owner.url sandbox create --no-tokens | complete
 	$output | job send --tag $job_id 0
 }
-let sandbox = tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.control.connect $connect 0 | from json | get params.sandbox
+let sandbox = tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.control.connect $connect | from json | get params.sandbox
 let output = timeout 20s tg --url $local_owner.url sandbox get $sandbox | complete
 success $output
 assert equal ($output.stdout | from json | get data.status) starting

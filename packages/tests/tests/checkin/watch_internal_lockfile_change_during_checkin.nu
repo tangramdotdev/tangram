@@ -37,7 +37,7 @@ def update_background [path: path] {
 def wait_for_publish_or_update [watch: int, update: int] {
 	let update_tag = $update
 	let checkpoint = job spawn {
-		let output = tg checkpoint wait checkin.watch.publish $watch 0 | complete
+		let output = tg checkpoint wait checkin.watch.publish $watch | complete
 		{ checkpoint: $output } | job send --tag $update_tag 0
 	}
 	let result = try {

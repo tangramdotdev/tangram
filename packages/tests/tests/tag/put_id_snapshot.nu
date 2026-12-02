@@ -18,7 +18,7 @@ let put = job spawn {
 	$output | job send --tag $job_id 0
 }
 
-tg checkpoint wait tag.put.authorized $watch 0 | ignore
+tg checkpoint wait tag.put.authorized $watch | ignore
 let parent = tg group create parent | from json
 tg checkpoint continue tag.put.authorized $watch 0
 tg checkpoint unwatch tag.put.authorized $watch

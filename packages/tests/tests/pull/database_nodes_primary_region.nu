@@ -57,14 +57,14 @@ let pull = job spawn {
 	let output = tg --url $remote_secondary.url pull --group-children --process-output-objects routed | complete
 	$output | job send --tag $job_id 0
 }
-tg --url $local_source.url checkpoint wait sync.put.database.node.send $source_watch 0 | ignore
+tg --url $local_source.url checkpoint wait sync.put.database.node.send $source_watch | ignore
 tg --url $local_source.url checkpoint continue sync.put.database.node.send $source_watch 0
 tg --url $local_source.url checkpoint unwatch sync.put.database.node.send $source_watch
-tg --url $remote_secondary.url checkpoint wait sync.get.input.node.ancestor $secondary_watch 0 | ignore
+tg --url $remote_secondary.url checkpoint wait sync.get.input.node.ancestor $secondary_watch | ignore
 tg --url $remote_secondary.url checkpoint continue sync.get.input.node.ancestor $secondary_watch 0
 tg --url $remote_secondary.url checkpoint unwatch sync.get.input.node.ancestor $secondary_watch
-tg --url $remote_primary.url checkpoint wait sync.request.response $primary_response_watch 0 | ignore
-tg --url $remote_primary.url checkpoint wait sync.get.input.node.ancestor $primary_watch 0 | ignore
+tg --url $remote_primary.url checkpoint wait sync.request.response $primary_response_watch | ignore
+tg --url $remote_primary.url checkpoint wait sync.get.input.node.ancestor $primary_watch | ignore
 tg --url $remote_primary.url checkpoint continue sync.get.input.node.ancestor $primary_watch 0
 tg --url $remote_primary.url checkpoint unwatch sync.get.input.node.ancestor $primary_watch
 tg --url $remote_primary.url checkpoint continue sync.request.response $primary_response_watch 0

@@ -38,7 +38,7 @@ let run = job spawn {
 	$output | job send --tag $job_id 0
 }
 
-let hit = tg checkpoint wait process.wait.attach $watch 0 | from json
+let hit = tg checkpoint wait process.wait.attach $watch | from json
 let process = $hit.params.process
 let sandbox = tg process get $process | from json | get sandbox
 

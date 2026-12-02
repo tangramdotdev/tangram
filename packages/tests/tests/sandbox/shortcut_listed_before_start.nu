@@ -10,7 +10,7 @@ let spawn = job spawn {
 	let id = job id
 	tg spawn --no-tokens --verbose --sandbox --executable /bin/sh -- -c 'exit 0' | complete | job send --tag $id 0
 }
-let sandbox = checkpoint wait $connect 0 | get params.sandbox
+let sandbox = checkpoint wait $connect | get params.sandbox
 tg index
 let listed = tg sandbox list --status starting --expand | from json | where data.id == $sandbox
 assert equal ($listed | length) 1 'the sandbox should be listed before the process starts'

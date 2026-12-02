@@ -25,7 +25,7 @@ let watch = (
 	| get watch
 )
 tg --url $local_source.url push $process
-tg --url $remote.url checkpoint wait index.write $watch 0 | ignore
+tg --url $remote.url checkpoint wait index.write $watch | ignore
 
 let output = tg --url $remote.url process get --local $process | complete
 tg --url $remote.url checkpoint continue index.write $watch 0

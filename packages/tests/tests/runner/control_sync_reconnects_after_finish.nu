@@ -20,8 +20,8 @@ let synced = tg --url $runner.url checkpoint watch runner.process.outcome.sync.f
 let alice = tg --url $remote.url login --verbose --name alice | from json
 let path = artifact { tangram.ts: 'export default () => tg.file("reconnected outcome");' }
 let process = tg --url $remote.url --token $alice.token build --detach --no-tokens $path | referent node
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $watch 0 | complete)
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.finish.succeeded $finished 0 | complete)
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $watch | complete)
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.finish.succeeded $finished | complete)
 tg --url $runner.url checkpoint unwatch runner.process.control.finish.succeeded $finished
 let outcome = timeout 30s tg --url $remote.url --token $alice.token wait $process | from json
 tg --url $remote.url --token $alice.token index
@@ -34,7 +34,7 @@ wait_for_exit $remote_pid "the server must exit"
 let remote = server start $remote
 tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.started $watch
 
-success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.outcome.sync.finished $synced 0 | complete) "the outcome sync must complete after reconnect"
+success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.outcome.sync.finished $synced | complete) "the outcome sync must complete after reconnect"
 tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.finished $synced
 
 # The server must recover the outcome IDs from its index without another Finish.

@@ -18,16 +18,16 @@ let sandbox = tg sandbox create --no-tokens --memory $memory | referent node
 let start_watch = tg checkpoint watch runner.process.start | from json | get watch
 let shutdown_watch = tg checkpoint watch runner.sandbox.shutdown | from json | get watch
 let queued = tg spawn --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'sleep 1000' | referent node
-tg checkpoint wait --timeout 30s runner.process.start $start_watch 0 | ignore
+tg checkpoint wait --timeout 30s runner.process.start $start_watch | ignore
 
 # Exceed the sandbox's memory limit with a second process.
 let script = 'value=x; while :; do value="$value$value"; done'
 let running = tg spawn --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c $script | referent node
-tg checkpoint wait --timeout 30s runner.process.start $start_watch 1 | ignore
+tg checkpoint wait --timeout 30s runner.process.start $start_watch --after 0 | ignore
 tg checkpoint continue runner.process.start $start_watch 1
 
 # Release the queued process after the sandbox's server has shut down.
-tg checkpoint wait --timeout 30s runner.sandbox.shutdown $shutdown_watch 0 | ignore
+tg checkpoint wait --timeout 30s runner.sandbox.shutdown $shutdown_watch | ignore
 tg checkpoint continue runner.sandbox.shutdown $shutdown_watch 0
 tg checkpoint unwatch runner.sandbox.shutdown $shutdown_watch
 tg checkpoint continue runner.process.start $start_watch 0

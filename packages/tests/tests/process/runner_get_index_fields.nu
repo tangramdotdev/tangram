@@ -23,7 +23,7 @@ let finish_watch = tg --url $runner.url --token $root_token checkpoint watch run
 let path = artifact { tangram.ts: 'export default () => "output";' }
 let id = checkin push $remote $path --token $root_token
 let process = tg --url $remote.url --token $root_token build --no-tokens --detach $id | referent node
-tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | ignore
+tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let local = http get --unix-socket $socket --headers { Authorization: $'Bearer ($root_token)' } $'http://localhost/processes/($process)?location=remote'
 let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
@@ -39,8 +39,8 @@ let read_job = job spawn {
 	let output = http get --max-time 30sec --unix-socket $socket --headers { Authorization: $'Bearer ($alice.token)' } $'http://localhost/processes/($process)?($query)'
 	$output | job send --tag $job_id 0
 }
-tg --url $remote.url --token $root_token checkpoint wait --timeout 10s process.metadata $metadata_watch 0 | ignore
-tg --url $remote.url --token $root_token checkpoint wait --timeout 10s process.availability $availability_watch 0 | ignore
+tg --url $remote.url --token $root_token checkpoint wait --timeout 10s process.metadata $metadata_watch | ignore
+tg --url $remote.url --token $root_token checkpoint wait --timeout 10s process.availability $availability_watch | ignore
 tg --url $remote.url --token $root_token checkpoint unwatch process.metadata $metadata_watch
 tg --url $remote.url --token $root_token checkpoint unwatch process.availability $availability_watch
 let output = job recv --tag $read_job --timeout 10sec

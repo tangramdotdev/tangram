@@ -14,7 +14,7 @@ let watch = tg --url $local_producer.url --token $root_token checkpoint watch in
 
 let directory_id = tg --url $local_producer.url --token $root_token put --no-tokens 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | referent node
 tg --url $local_producer.url --token $root_token grant public object_subtree $directory_id | ignore
-tg --url $local_producer.url --token $root_token checkpoint wait index.write $watch 0 | ignore
+tg --url $local_producer.url --token $root_token checkpoint wait index.write $watch | ignore
 
 let pid = server_pid $local_producer.directory
 kill --signal 9 $pid

@@ -6,6 +6,10 @@ pub struct Args {
 	#[arg(index = 1)]
 	pub checkpoint: String,
 
+	/// Panic when a matching hit occurs.
+	#[arg(long)]
+	pub panic: bool,
+
 	#[arg(default_value = "{}", long, value_parser = parse_params)]
 	pub params: tg::checkpoint::Params,
 }
@@ -13,12 +17,13 @@ pub struct Args {
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::checkpoint::watch::Arg {
+		panic: args.panic,
 		params: args.params,
 	};
 	let output = client
 		.watch_checkpoint(&args.checkpoint, arg)
 		.await
-		.map_err(|error| tg::error!(!error, "failed to create the checkpoint watch"))?;
+		.map_err(|error| tg::error!(!error, "failed to watch the checkpoint"))?;
 	cli.print_serde(output, tangram_cli_core::print::Options::default())
 		.await?;
 	Ok(())

@@ -39,7 +39,7 @@ let request = job spawn {
 	)
 	$status | job send --tag $job_id 0
 }
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.tty.received $tty_watch 0 | complete) "the runner must receive the tty size request"
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.tty.received $tty_watch | complete) "the runner must receive the tty size request"
 
 # Kill the runner while it holds the acknowledged tty size request, so that it never sends a response.
 let runner_pid = server_pid $runner.directory

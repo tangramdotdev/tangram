@@ -16,7 +16,7 @@ for cache in [lmdb rocksdb fjall] {
 
 	# Advance the clock to wake log cache cleaning, and wait for it to delete the live log.
 	advance_time $local 1min
-	tg checkpoint wait --timeout 10s indexer.log_cache.delete $watch 0 | ignore
+	tg checkpoint wait --timeout 10s indexer.log_cache.delete $watch | ignore
 	let data = tg get --no-tokens $process | from json
 	assert ($data.log? | is-not-empty)
 	let output = tg log --no-timeout $process | complete

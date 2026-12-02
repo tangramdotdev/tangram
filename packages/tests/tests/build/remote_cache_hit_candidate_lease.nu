@@ -70,12 +70,12 @@ let start_watch = (
 
 # Start the first wrapper, then hold its local shared candidate before execution.
 let first = build_background $wrapper first
-tg checkpoint wait runner.process.start $start_watch 0 | ignore
+tg checkpoint wait runner.process.start $start_watch | ignore
 tg checkpoint continue runner.process.start $start_watch 0
-tg checkpoint wait runner.process.start $start_watch 1 | ignore
+tg checkpoint wait runner.process.start $start_watch | ignore
 
 # Hold the first caller immediately before it releases the candidate's lease.
-let cancel = tg checkpoint wait process.spawn.candidate.cancel $cancel_watch 0 | from json
+let cancel = tg checkpoint wait process.spawn.candidate.cancel $cancel_watch | from json
 let acquire_watch = (
 	tg checkpoint watch process.spawn.cached.lease.acquire --params ({ process: $cancel.params.process } | to json --raw)
 	| from json
@@ -84,14 +84,14 @@ let acquire_watch = (
 
 # Start the second wrapper and let it acquire a lease on the local candidate.
 let second = build_background $wrapper second
-tg checkpoint wait runner.process.start $start_watch 2 | ignore
+tg checkpoint wait runner.process.start $start_watch --after 1 | ignore
 tg checkpoint continue runner.process.start $start_watch 2
-let acquire = tg checkpoint wait process.spawn.cached.lease.acquire $acquire_watch 0 | from json
+let acquire = tg checkpoint wait process.spawn.cached.lease.acquire $acquire_watch | from json
 assert equal $acquire.params.process $cancel.params.process
 
 # Release the first lease, then start the candidate while the second lease remains.
 tg checkpoint continue process.spawn.candidate.cancel $cancel_watch 0
-tg checkpoint wait process.spawn.candidate.cancelled $cancelled_watch 0 | ignore
+tg checkpoint wait process.spawn.candidate.cancelled $cancelled_watch | ignore
 tg checkpoint continue process.spawn.candidate.cancelled $cancelled_watch 0
 tg checkpoint continue process.spawn.cached.lease.acquire $acquire_watch 0
 tg checkpoint continue runner.process.start $start_watch 1

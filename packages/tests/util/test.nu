@@ -1037,7 +1037,7 @@ def --env clear_inherited_env [] {
 	hide-env --ignore-errors TANGRAM_OUTPUT TANGRAM_TOKEN ...$reserved
 }
 
-# Watch a checkpoint and return a handle for the other checkpoint helpers. Without --url, the watch is on the server in $env.TANGRAM_URL.
+# Watch a checkpoint on the server in $env.TANGRAM_URL by default.
 export def "checkpoint watch" [
 	name: string
 	--params: record
@@ -1057,14 +1057,15 @@ export def "checkpoint watch" [
 # Wait for a hit of a watched checkpoint and return it.
 export def "checkpoint wait" [
 	checkpoint: record
-	hit: int = 0
+	--after: int
 	--timeout: duration = 30sec
 ] {
 	let seconds = $timeout / 1sec | math ceil
-	let output = tg ...$checkpoint.connection checkpoint wait --timeout $'($seconds)s' $checkpoint.name $checkpoint.watch $hit | complete
+	let after = if $after == null { [] } else { [--after ($after | into string)] }
+	let output = tg ...$checkpoint.connection checkpoint wait --timeout $'($seconds)s' $checkpoint.name $checkpoint.watch ...$after | complete
 	if $output.exit_code != 0 {
 		error make {
-			msg: $'the checkpoint ($checkpoint.name) did not reach hit ($hit) within ($timeout)'
+			msg: $'the checkpoint ($checkpoint.name) did not reach a hit within ($timeout)'
 			help: $output.stderr
 		}
 	}
@@ -1080,11 +1081,15 @@ export def "checkpoint continue" [checkpoint: record, hit: int = 0] {
 # Wait for a hit of a watched checkpoint, let it continue, and return it.
 export def "checkpoint pass" [
 	checkpoint: record
-	hit: int = 0
+	--after: int
 	--timeout: duration = 30sec
 ] {
-	let result = checkpoint wait $checkpoint $hit --timeout $timeout
-	checkpoint continue $checkpoint $hit
+	let result = if $after == null {
+		checkpoint wait $checkpoint --timeout $timeout
+	} else {
+		checkpoint wait $checkpoint --after $after --timeout $timeout
+	}
+	checkpoint continue $checkpoint $result.hit
 
 	$result
 }

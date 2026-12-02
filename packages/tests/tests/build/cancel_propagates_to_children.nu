@@ -21,9 +21,9 @@ let path = artifact {
 # Start the parent and wait for the child to start after it.
 let watch = tg checkpoint watch runner.process.start | from json | get watch
 let parent = tg build --detach --verbose $path | from json
-tg checkpoint wait runner.process.start $watch 0 | ignore
+tg checkpoint wait runner.process.start $watch | ignore
 tg checkpoint continue runner.process.start $watch 0
-let child = tg checkpoint wait runner.process.start $watch 1 | from json | get params.process
+let child = tg checkpoint wait runner.process.start $watch | from json | get params.process
 tg checkpoint continue runner.process.start $watch 1
 tg checkpoint unwatch runner.process.start $watch
 

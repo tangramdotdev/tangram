@@ -19,9 +19,9 @@ let finish_watch = tg --url $runner.url checkpoint watch runner.process.finish |
 let path = artifact { tangram.ts: 'export default async () => { await tg.build(child); }; export function child() { return "child"; }' }
 let id = checkin push $local_owner $path --token $root_token
 let process = tg --url $local_owner.url --token $root_token build --no-tokens --detach $id | referent node
-tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | ignore
+tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 tg --url $runner.url checkpoint continue runner.process.finish $finish_watch 0
-tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch 1 | ignore
+tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 
 # Incomplete indexed children and a missing process use the same fallback when control is unavailable.
 for id in [$process pcs_010000000000000000000000000000000000000000000000000000] {
@@ -33,7 +33,7 @@ for id in [$process pcs_010000000000000000000000000000000000000000000000000000] 
 		let output = tg --url $local_owner.url --token $root_token process children $id | complete
 		$output | job send --tag $job_id 0
 	}
-	tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.get.index $index_watch 0 | ignore
+	tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.get.index $index_watch | ignore
 	tg --url $local_owner.url --token $root_token checkpoint unwatch process.get.index $index_watch
 	let output = job recv --tag $get_job --timeout 5sec
 	failure $output "an unavailable indexed children list must be treated as a missing process"
@@ -54,13 +54,13 @@ let get_job = job spawn {
 	let output = tg --url $local_owner.url --token $root_token process children $process | complete
 	$output | job send --tag $job_id 0
 }
-tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.get.index $index_watch 0 | ignore
-tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.get.control $control_watch 0 | ignore
+tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.get.index $index_watch | ignore
+tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.get.control $control_watch | ignore
 
 # Complete the process before letting the request decide whether to wait for control.
 let submitted_watch = tg --url $local_owner.url --token $root_token checkpoint watch process.control.finish.submitted --params ({ process: $process } | to json --raw) | from json | get watch
 tg --url $runner.url checkpoint unwatch runner.process.finish $finish_watch
-tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.control.finish.submitted $submitted_watch 0 | ignore
+tg --url $local_owner.url --token $root_token checkpoint wait --timeout 10s process.control.finish.submitted $submitted_watch | ignore
 tg --url $local_owner.url --token $root_token index
 tg --url $local_owner.url --token $root_token checkpoint unwatch process.control.finish.submitted $submitted_watch
 tg --url $local_owner.url --token $root_token checkpoint unwatch process.get.index $index_watch

@@ -118,14 +118,13 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 	let spawn = tokio::spawn(async move { spawn.output().await });
 
 	// Wait for the spawn to observe the sandbox connection, and for the process to be submitted to the index.
-	api.wait_checkpoint(Some(root_token), "process.spawn.connection.wait", wait, 0)
+	api.wait_checkpoint(Some(root_token), "process.spawn.connection.wait", wait)
 		.await?;
 	remote
 		.wait_checkpoint(
 			Some(root_token),
 			"process.control.index.submitted",
 			submitted,
-			0,
 		)
 		.await?;
 
@@ -140,7 +139,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 		)
 		.await?;
 	remote
-		.wait_checkpoint(Some(root_token), "process.control.header", header, 0)
+		.wait_checkpoint(Some(root_token), "process.control.header", header)
 		.await?;
 	proxy.restore();
 	remote

@@ -33,7 +33,7 @@ let pid = server_pid $runner.directory
 kill --signal 9 $pid
 wait_for_exit $pid "the runner must exit"
 let runner = server start $runner
-checkpoint wait $restarted 0 | ignore
+checkpoint wait $restarted | ignore
 assert equal (tg --url $remote.url --token $root_token get $id | from json | get status) "started"
 
 # Kill the runner again before its connection ends the boot, start it again, and let both connections continue, so that the newer connection ends the boot.
@@ -41,7 +41,7 @@ let pid = server_pid $runner.directory
 kill --signal 9 $pid
 wait_for_exit $pid "the runner must exit"
 let runner = server start $runner
-checkpoint wait $restarted 1 | ignore
+checkpoint wait $restarted --after 0 | ignore
 checkpoint unwatch $restarted
 let trivial = artifact { tangram.ts: 'export default () => 42' }
 success (timeout 30s tg --url $local.url build --remote $trivial | complete) "new work must succeed after cleanup"

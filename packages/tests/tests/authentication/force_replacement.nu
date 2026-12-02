@@ -25,7 +25,7 @@ for mode in [single batch sync] {
 	let invalidations = [$a $b] | each { |server| checkpoint watch authentication.cache.invalidated --params { id: $user.user.id, kind: principal } --token $root --url $server.url }
 	let ready = { data: { object: { id: cus_mock } }, id: $'evt_ready_($mode)', type: customer.updated }
 	assert equal (send_stripe_webhook $a $secret $ready) 200
-	$invalidations | each { |invalidated| checkpoint pass $invalidated 0 } | ignore
+	$invalidations | each { |invalidated| checkpoint pass $invalidated } | ignore
 	assert equal (tg --url $a.url --token $user.token whoami) $user.user.id
 	assert equal (tg --url $b.url --token $user.token whoami) $user.user.id
 	match $mode {
@@ -42,7 +42,7 @@ for mode in [single batch sync] {
 			tg --url $source.url push --force $mode
 		},
 	}
-	$invalidations | each { |invalidated| checkpoint pass $invalidated 1; checkpoint unwatch $invalidated } | ignore
+	$invalidations | each { |invalidated| checkpoint pass $invalidated; checkpoint unwatch $invalidated } | ignore
 	for server in [$a $b] {
 		assert equal (tg --url $server.url --token $user.token whoami) 'anonymous' $'($mode) replacement retained the deleted user token'
 	}

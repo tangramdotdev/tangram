@@ -28,13 +28,13 @@ let checkout = job spawn {
 	let output = tg checkout dep | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait checkout.named.materialize $checkout_watch 0 | ignore
+tg checkpoint wait checkout.named.materialize $checkout_watch | ignore
 let replacement = job spawn {
 	let job_id = job id
 	let output = tg tag --force dep $second | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait indexer.database_index_queue.named_node $indexer_watch 0 | ignore
+tg checkpoint wait indexer.database_index_queue.named_node $indexer_watch | ignore
 tg checkpoint continue indexer.database_index_queue.named_node $indexer_watch 0
 tg checkpoint unwatch indexer.database_index_queue.named_node $indexer_watch
 tg checkpoint continue checkout.named.materialize $checkout_watch 0
@@ -61,13 +61,13 @@ let checkout = job spawn {
 	let output = tg checkout dep | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait checkout.named.materialize $checkout_watch 0 | ignore
+tg checkpoint wait checkout.named.materialize $checkout_watch | ignore
 let deletion = job spawn {
 	let job_id = job id
 	let output = tg tag delete dep | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait indexer.database_index_queue.named_node $indexer_watch 0 | ignore
+tg checkpoint wait indexer.database_index_queue.named_node $indexer_watch | ignore
 tg checkpoint continue indexer.database_index_queue.named_node $indexer_watch 0
 tg checkpoint unwatch indexer.database_index_queue.named_node $indexer_watch
 tg checkpoint continue checkout.named.materialize $checkout_watch 0

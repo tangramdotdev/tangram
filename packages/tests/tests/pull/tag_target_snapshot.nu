@@ -19,7 +19,7 @@ let pull = job spawn {
 	$output | job send --tag $job_id 0
 }
 
-tg --url $remote_destination.url checkpoint wait sync.get.database.authorized $watch 0 | ignore
+tg --url $remote_destination.url checkpoint wait sync.get.database.authorized $watch | ignore
 tg --url $remote_destination.url tag put --force race $destination_target
 tg --url $remote_destination.url checkpoint continue sync.get.database.authorized $watch 0
 tg --url $remote_destination.url checkpoint unwatch sync.get.database.authorized $watch

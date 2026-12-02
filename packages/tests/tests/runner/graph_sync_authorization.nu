@@ -43,8 +43,8 @@ let build = job spawn {
 	let output = tg --url $local.url build --remote $file | complete
 	$output | job send --tag $job_id 0
 }
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $store_watch 0 | complete) 'the upload should reach the held blob'
-let graph_request = tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.service.request $graph_watch 0 | complete
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $store_watch | complete) 'the upload should reach the held blob'
+let graph_request = tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.service.request $graph_watch | complete
 success $graph_request 'the runner should request the backing graph'
 tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $store_watch
 tg --url $remote.url --token $root_token checkpoint unwatch sync.service.request $graph_watch

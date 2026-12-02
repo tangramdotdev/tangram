@@ -22,7 +22,7 @@ let checkin = job spawn {
 	let output = tg checkin --no-tokens $path --watch | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait checkin.watch.publish $publish_watch 0 | ignore
+tg checkpoint wait checkin.watch.publish $publish_watch | ignore
 'changed' | save --force ($directory | path join a.txt)
 tg checkpoint continue checkin.watch.publish $publish_watch 0
 tg checkpoint unwatch checkin.watch.publish $publish_watch

@@ -34,8 +34,8 @@ let run = job spawn {
 }
 
 # Hold stdout reader creation while allowing the process to exit.
-tg checkpoint wait runner.process.control.reader.create $reader_watch 0 | ignore
-tg checkpoint wait runner.process.exited $exited_watch 0 | ignore
+tg checkpoint wait runner.process.control.reader.create $reader_watch | ignore
+tg checkpoint wait runner.process.exited $exited_watch | ignore
 tg checkpoint continue runner.process.exited $exited_watch 0
 tg checkpoint unwatch runner.process.exited $exited_watch
 

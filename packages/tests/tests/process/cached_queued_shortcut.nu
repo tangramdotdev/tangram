@@ -22,7 +22,7 @@ let first = job spawn {
 	let id = job id
 	tg process spawn --no-tokens --verbose --sandbox=true $command | complete | job send --tag $id 0
 }
-checkpoint wait $insert 0 | ignore
+checkpoint wait $insert | ignore
 tg index
 
 # A second spawn of the same command finds the queued process, and asks for its lease before the runner holds it.
@@ -31,7 +31,7 @@ let second = job spawn {
 	let id = job id
 	tg process spawn --no-tokens --verbose --sandbox=true $command | complete | job send --tag $id 0
 }
-checkpoint wait $lease 0 | ignore
+checkpoint wait $lease | ignore
 checkpoint unwatch $lease
 
 # Let the runner hold the first process, and every other process that it starts.

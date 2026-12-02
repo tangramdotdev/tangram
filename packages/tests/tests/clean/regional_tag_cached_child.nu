@@ -49,7 +49,7 @@ advance_time $secondary 23hr
 # The parent must reuse that exact process from the peer cache rather than execute a new child.
 let watch = tg --url $secondary.url checkpoint watch process.spawn.child.add --params ({ cached: true, child: $child } | to json --raw) | from json | get watch
 let parent = tg --url $primary.url build --no-tokens --detach $package | referent node
-tg --url $secondary.url checkpoint wait --timeout 30s process.spawn.child.add $watch 0 | ignore
+tg --url $secondary.url checkpoint wait --timeout 30s process.spawn.child.add $watch | ignore
 tg --url $secondary.url checkpoint continue process.spawn.child.add $watch 0
 tg --url $secondary.url checkpoint unwatch process.spawn.child.add $watch
 let outcome = tg --url $primary.url wait $parent | from json
@@ -98,11 +98,11 @@ advance_time $secondary 25hr
 
 # Wait for cleaning to delete the child's output graph, which the child retains until cleaning deletes it, passing deletions of other objects along the way.
 mut remaining = [$file $blob]
-mut hit = 0
+
 while ($remaining | is-not-empty) {
-	let object = checkpoint pass $delete $hit | get params.object
+	let object = checkpoint pass $delete | get params.object
 	$remaining = $remaining | where { $in != $object }
-	$hit += 1
+
 }
 checkpoint unwatch $delete
 tg --url $secondary.url index

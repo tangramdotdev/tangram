@@ -14,7 +14,7 @@ pub trait Checkpoint: Send + Sync + 'static {
 		&'a self,
 		checkpoint: &'a str,
 		watch: u64,
-		hit: u64,
+		after: Option<u64>,
 	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::wait::Output>>>;
 
 	fn try_continue_checkpoint_hit<'a>(
@@ -35,17 +35,6 @@ pub trait Checkpoint: Send + Sync + 'static {
 		checkpoint: &'a str,
 		arg: tg::checkpoint::abort::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
-
-	fn try_panic_checkpoint<'a>(
-		&'a self,
-		checkpoint: &'a str,
-		arg: tg::checkpoint::panic::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<()>>>;
-
-	fn try_unpanic_checkpoint<'a>(
-		&'a self,
-		checkpoint: &'a str,
-	) -> BoxFuture<'a, tg::Result<Option<()>>>;
 }
 
 impl<T> Checkpoint for T
@@ -64,9 +53,10 @@ where
 		&'a self,
 		checkpoint: &'a str,
 		watch: u64,
-		hit: u64,
+		after: Option<u64>,
 	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::wait::Output>>> {
-		self.try_wait_checkpoint_hit(checkpoint, watch, hit).boxed()
+		self.try_wait_checkpoint_hit(checkpoint, watch, after)
+			.boxed()
 	}
 
 	fn try_continue_checkpoint_hit<'a>(
@@ -93,20 +83,5 @@ where
 		arg: tg::checkpoint::abort::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>> {
 		self.try_abort_checkpoint(checkpoint, arg).boxed()
-	}
-
-	fn try_panic_checkpoint<'a>(
-		&'a self,
-		checkpoint: &'a str,
-		arg: tg::checkpoint::panic::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<()>>> {
-		self.try_panic_checkpoint(checkpoint, arg).boxed()
-	}
-
-	fn try_unpanic_checkpoint<'a>(
-		&'a self,
-		checkpoint: &'a str,
-	) -> BoxFuture<'a, tg::Result<Option<()>>> {
-		self.try_unpanic_checkpoint(checkpoint).boxed()
 	}
 }

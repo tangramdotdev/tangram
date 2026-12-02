@@ -35,8 +35,8 @@ let run = job spawn {
 }
 
 # Hold the first stdout read until the process has exited and its sandbox is destroyed.
-tg checkpoint wait process.stdio.read.request $read_watch 0 | ignore
-tg checkpoint wait runner.sandbox.destroyed $destroyed_watch 0 | ignore
+tg checkpoint wait process.stdio.read.request $read_watch | ignore
+tg checkpoint wait runner.sandbox.destroyed $destroyed_watch | ignore
 tg checkpoint continue runner.sandbox.destroyed $destroyed_watch 0
 tg checkpoint unwatch runner.sandbox.destroyed $destroyed_watch
 tg checkpoint continue process.stdio.read.request $read_watch 0

@@ -53,7 +53,7 @@ tg --url $url --token $root_token process status --until started $process | igno
 let finish = checkpoint watch runner.process.finish --params { process: $process } --url $runner.url
 let abandoned = checkpoint watch runner.boot.abandoned --params { sandbox: $sandbox } --url $runner.url
 let heartbeat = checkpoint watch runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $url
-checkpoint wait $heartbeat 0 | ignore
+checkpoint wait $heartbeat | ignore
 let expired = checkpoint watch scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $url
 advance_time $remote 4sec
 checkpoint pass $expired | ignore

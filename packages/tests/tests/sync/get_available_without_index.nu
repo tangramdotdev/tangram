@@ -53,10 +53,10 @@ let object_pull = job spawn {
 
 # Wait until the file is available and the final blob is held before letting the index task check the
 # graph.
-tg --url $local_client.url checkpoint wait sync.get.index.object.filter $object_filter_watch 0 | ignore
-tg --url $local_client.url checkpoint wait sync.get.input.object $object_input_watch 0 | ignore
+tg --url $local_client.url checkpoint wait sync.get.index.object.filter $object_filter_watch | ignore
+tg --url $local_client.url checkpoint wait sync.get.input.object $object_input_watch | ignore
 for watch in $stored_watches {
-	tg --url $local_client.url checkpoint wait sync.get.store.object.stored $watch 0 | ignore
+	tg --url $local_client.url checkpoint wait sync.get.store.object.stored $watch | ignore
 	tg --url $local_client.url checkpoint unwatch sync.get.store.object.stored $watch
 }
 tg --url $local_client.url checkpoint continue sync.get.index.object.filter $object_filter_watch 0
@@ -108,8 +108,8 @@ let process_pull = job spawn {
 }
 
 # Let the storage proof reach the graph before the index task checks availability.
-tg --url $local_client.url checkpoint wait sync.get.index.process.filter $process_filter_watch 0 | ignore
-tg --url $local_client.url checkpoint wait sync.get.store.process $process_store_watch 0 | ignore
+tg --url $local_client.url checkpoint wait sync.get.index.process.filter $process_filter_watch | ignore
+tg --url $local_client.url checkpoint wait sync.get.store.process $process_store_watch | ignore
 tg --url $local_client.url checkpoint unwatch sync.get.index.process.filter $process_filter_watch
 tg --url $local_client.url checkpoint unwatch sync.get.store.process $process_store_watch
 

@@ -16,12 +16,12 @@ impl tg::instance::Checkpoint for Instance {
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		hit: u64,
+		after: Option<u64>,
 	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::wait::Output>>> {
 		// SAFETY: The erased future borrows the instance and checkpoint for the returned future's lifetime.
 		unsafe {
 			std::mem::transmute::<_, BoxFuture<'_, _>>(
-				self.0.try_wait_checkpoint_hit(checkpoint, watch, hit),
+				self.0.try_wait_checkpoint_hit(checkpoint, watch, after),
 			)
 		}
 	}
@@ -61,27 +61,6 @@ impl tg::instance::Checkpoint for Instance {
 		// SAFETY: The erased future borrows the instance and checkpoint for the returned future's lifetime.
 		unsafe {
 			std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.try_abort_checkpoint(checkpoint, arg))
-		}
-	}
-
-	fn try_panic_checkpoint(
-		&self,
-		checkpoint: &str,
-		arg: tg::checkpoint::panic::Arg,
-	) -> impl Future<Output = tg::Result<Option<()>>> {
-		// SAFETY: The erased future borrows the instance and checkpoint for the returned future's lifetime.
-		unsafe {
-			std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.try_panic_checkpoint(checkpoint, arg))
-		}
-	}
-
-	fn try_unpanic_checkpoint(
-		&self,
-		checkpoint: &str,
-	) -> impl Future<Output = tg::Result<Option<()>>> {
-		// SAFETY: The erased future borrows the instance and checkpoint for the returned future's lifetime.
-		unsafe {
-			std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.try_unpanic_checkpoint(checkpoint))
 		}
 	}
 }

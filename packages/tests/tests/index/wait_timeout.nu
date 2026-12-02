@@ -15,14 +15,14 @@ let request = job spawn {
 	$output | job send --tag $id 0
 }
 
-tg checkpoint wait indexer.request.receive $receive_watch 0 | ignore
+tg checkpoint wait indexer.request.receive $receive_watch | ignore
 tg checkpoint continue indexer.request.receive $receive_watch 0
-tg checkpoint wait indexer.request.wait $wait_watch 0 | ignore
+tg checkpoint wait indexer.request.wait $wait_watch | ignore
 
 # Let the acknowledged request time out twice, so that its loop completes a full pass after a timeout.
 let timeout_watch = tg checkpoint watch control.request.timeout | from json | get watch
 for hit in [0 1] {
-	tg checkpoint wait control.request.timeout $timeout_watch $hit | ignore
+	tg checkpoint wait control.request.timeout $timeout_watch | ignore
 	tg checkpoint continue control.request.timeout $timeout_watch $hit
 }
 tg checkpoint unwatch control.request.timeout $timeout_watch

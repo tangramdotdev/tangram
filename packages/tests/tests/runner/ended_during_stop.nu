@@ -32,7 +32,7 @@ success (job recv --timeout 60sec) "the stop should be accepted"
 
 # Hold the runner's heartbeats, and advance the remote's clock past the runner ttl, so that the scheduler declares the runner dead and ends the boot while the runner stops it.
 let heartbeat = checkpoint watch runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $url
-checkpoint wait $heartbeat 0 | ignore
+checkpoint wait $heartbeat | ignore
 let expired = checkpoint watch scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $url
 advance_time $remote 4sec
 checkpoint pass $expired | ignore

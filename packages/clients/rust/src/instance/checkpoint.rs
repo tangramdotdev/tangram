@@ -23,10 +23,9 @@ pub trait Checkpoint: Clone + Unpin + Send + Sync + 'static {
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		hit: u64,
 	) -> impl Future<Output = tg::Result<tg::checkpoint::wait::Output>> + Send {
 		async move {
-			self.try_wait_checkpoint_hit(checkpoint, watch, hit)
+			self.try_wait_checkpoint_hit(checkpoint, watch, None)
 				.await?
 				.ok_or_else(|| tg::error!("failed to find the checkpoint watch"))
 		}
@@ -36,7 +35,7 @@ pub trait Checkpoint: Clone + Unpin + Send + Sync + 'static {
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		hit: u64,
+		after: Option<u64>,
 	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::wait::Output>>> + Send;
 
 	fn continue_checkpoint_hit(
@@ -94,37 +93,6 @@ pub trait Checkpoint: Clone + Unpin + Send + Sync + 'static {
 		checkpoint: &str,
 		arg: tg::checkpoint::abort::Arg,
 	) -> impl Future<Output = tg::Result<Option<()>>> + Send;
-
-	fn panic_checkpoint(
-		&self,
-		checkpoint: &str,
-		arg: tg::checkpoint::panic::Arg,
-	) -> impl Future<Output = tg::Result<()>> + Send {
-		async move {
-			self.try_panic_checkpoint(checkpoint, arg)
-				.await?
-				.ok_or_else(|| tg::error!("checkpoints are not enabled"))
-		}
-	}
-
-	fn try_panic_checkpoint(
-		&self,
-		checkpoint: &str,
-		arg: tg::checkpoint::panic::Arg,
-	) -> impl Future<Output = tg::Result<Option<()>>> + Send;
-
-	fn unpanic_checkpoint(&self, checkpoint: &str) -> impl Future<Output = tg::Result<()>> + Send {
-		async move {
-			self.try_unpanic_checkpoint(checkpoint)
-				.await?
-				.ok_or_else(|| tg::error!("checkpoints are not enabled"))
-		}
-	}
-
-	fn try_unpanic_checkpoint(
-		&self,
-		checkpoint: &str,
-	) -> impl Future<Output = tg::Result<Option<()>>> + Send;
 }
 
 impl tg::instance::Checkpoint for tg::Client {
@@ -142,10 +110,10 @@ impl tg::instance::Checkpoint for tg::Client {
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		hit: u64,
+		after: Option<u64>,
 	) -> tg::Result<Option<tg::checkpoint::wait::Output>> {
 		self.session(&self.context)
-			.try_wait_checkpoint_hit(checkpoint, watch, hit)
+			.try_wait_checkpoint_hit(checkpoint, watch, after)
 			.await
 	}
 
@@ -173,22 +141,6 @@ impl tg::instance::Checkpoint for tg::Client {
 	) -> tg::Result<Option<()>> {
 		self.session(&self.context)
 			.try_abort_checkpoint(checkpoint, arg)
-			.await
-	}
-
-	async fn try_panic_checkpoint(
-		&self,
-		checkpoint: &str,
-		arg: tg::checkpoint::panic::Arg,
-	) -> tg::Result<Option<()>> {
-		self.session(&self.context)
-			.try_panic_checkpoint(checkpoint, arg)
-			.await
-	}
-
-	async fn try_unpanic_checkpoint(&self, checkpoint: &str) -> tg::Result<Option<()>> {
-		self.session(&self.context)
-			.try_unpanic_checkpoint(checkpoint)
 			.await
 	}
 }

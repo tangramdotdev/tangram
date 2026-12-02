@@ -23,7 +23,7 @@ let local = server restart $local
 
 # Wait for a heartbeat that reports the runner's capacity after the stop.
 let heartbeat = checkpoint watch runner.control.heartbeat.received
-checkpoint pass $heartbeat 0
+checkpoint pass $heartbeat
 
 # Create a second sandbox that needs the same storage, and wait for a heartbeat after it is queued, so that the scheduler places it if the storage is available. It waits, because the stopped sandbox keeps its storage reserved.
 let enqueued = checkpoint watch scheduler.sandbox.enqueued
@@ -33,7 +33,7 @@ let second = job spawn {
 }
 checkpoint pass $enqueued
 checkpoint unwatch $enqueued
-checkpoint pass $heartbeat 1
+checkpoint pass $heartbeat
 checkpoint unwatch $heartbeat
 
 # The stopped sandbox starts again on its reserved storage.

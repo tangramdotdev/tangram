@@ -16,7 +16,7 @@ let request = job spawn {
 	$output | job send --tag $job_id 0
 }
 for watch in ($watches | first 2) {
-	tg --url $local.url checkpoint wait $watch.name $watch.watch 0 | ignore
+	tg --url $local.url checkpoint wait $watch.name $watch.watch | ignore
 }
 for watch in ($watches | first 2) {
 	tg --url $local.url checkpoint unwatch $watch.name $watch.watch

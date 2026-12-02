@@ -10,7 +10,7 @@ for directory in [true false] {
 	job spawn {
 		tg spawn --no-tokens --sandbox --executable /bin/sh -- -c 'exit 0' | complete | ignore
 	}
-	let sandbox = checkpoint wait $inserted 0 | get params.sandbox
+	let sandbox = checkpoint wait $inserted | get params.sandbox
 	tg index
 	let queued = tg ps --status queued | from json
 	assert equal ($queued | length) 1 'the process should be queued'

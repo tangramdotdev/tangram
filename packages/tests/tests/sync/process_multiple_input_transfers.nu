@@ -70,7 +70,7 @@ let build = job spawn {
 }
 # Both producer transfers must remain unfinished when the consumer needs their contents.
 for watch in $watches {
-	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $watch 0 | complete) 'both producers must start pushing'
+	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $watch | complete) 'both producers must start pushing'
 }
 assert equal (try { job recv --tag $build --timeout 0sec } catch { null }) null 'the build must wait for the input transfers'
 

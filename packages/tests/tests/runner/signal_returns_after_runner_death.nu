@@ -41,7 +41,7 @@ let signal = job spawn {
 	)
 	$status | job send --tag $job_id 0
 }
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.signal.received $signal_watch 0 | complete) "the runner must receive the signal request"
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.signal.received $signal_watch | complete) "the runner must receive the signal request"
 
 # Kill the runner while it holds the acknowledged signal request, so that it never sends a response.
 let runner_pid = server_pid $runner.directory

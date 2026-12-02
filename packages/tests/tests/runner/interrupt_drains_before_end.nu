@@ -40,8 +40,8 @@ tg --url $remote.url --token $root_token process status --until started $process
 # Interrupt the runner, and let two of its heartbeats reach the scheduler, so that the test continues past the point where a runner that ended its boot at the interrupt would have done so. The process is still running.
 let heartbeat = checkpoint watch runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $remote.url
 kill --signal 2 $runner.pid
-checkpoint pass $heartbeat 0 | ignore
-checkpoint pass $heartbeat 1 | ignore
+checkpoint pass $heartbeat | ignore
+checkpoint pass $heartbeat | ignore
 checkpoint unwatch $heartbeat
 assert equal (tg --url $remote.url --token $root_token process status --timeout 0 $process | from json) [started] "the scheduler should not end the running process's boot"
 

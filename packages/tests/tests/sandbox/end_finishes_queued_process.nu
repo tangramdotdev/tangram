@@ -39,7 +39,7 @@ for command in [stop destroy] {
 	job spawn {
 		tg --url $url --token $root_token spawn --no-tokens $'--sandbox=($sandbox)' $finish | complete | ignore
 	}
-	checkpoint wait $request 0 | ignore
+	checkpoint wait $request | ignore
 	tg --url $remote.url --token $root_token index
 	let queued = tg --url $remote.url --token $root_token ps --status queued | from json
 	assert equal ($queued | length) 1 'the process should be queued'

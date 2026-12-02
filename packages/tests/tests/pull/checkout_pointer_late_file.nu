@@ -43,10 +43,10 @@ let pull = job spawn {
 	$output | job send --tag $job_id 0
 }
 
-tg --url $local.url checkpoint wait sync.get.input.object $file_watch 0 | ignore
+tg --url $local.url checkpoint wait sync.get.input.object $file_watch | ignore
 
 # Publish the blob's default checkout before the file arrives.
-tg --url $local.url checkpoint wait sync.get.checkout.publish $publish_watch 0 | ignore
+tg --url $local.url checkpoint wait sync.get.checkout.publish $publish_watch | ignore
 tg --url $local.url checkpoint continue sync.get.checkout.publish $publish_watch 0
 tg --url $local.url checkpoint unwatch sync.get.checkout.publish $publish_watch
 tg --url $local.url checkpoint continue sync.get.input.object $file_watch 0

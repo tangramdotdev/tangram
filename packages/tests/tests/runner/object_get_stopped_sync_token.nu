@@ -44,7 +44,7 @@ let graph = $data.command.node | to json --raw | parse --regex '(?<id>gph_[0-9a-
 let subject = $"syncs.service.($token | token body | get resource)"
 mut hit = 0
 loop {
-	let params = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.service.stopped $stopped_watch $hit | from json | get params
+	let params = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.service.stopped $stopped_watch | from json | get params
 	tg --url $remote.url --token $root_token checkpoint continue sync.service.stopped $stopped_watch $hit
 	if $params.subject == $subject {
 		break

@@ -199,7 +199,7 @@ impl Server {
 		deserialize(&output)
 	}
 
-	/// Watch a checkpoint with the parameters, and return the watch's ID.
+	/// Watch a checkpoint with the parameters, and return the watch.
 	pub async fn watch_checkpoint(
 		&self,
 		token: Option<&str>,
@@ -223,13 +223,11 @@ impl Server {
 		token: Option<&str>,
 		name: &str,
 		watch: u64,
-		hit: u64,
 	) -> tg::Result<()> {
 		let watch = watch.to_string();
-		let hit = hit.to_string();
 		self.tg(
 			token,
-			["checkpoint", "wait", "--timeout", "30s", name, &watch, &hit],
+			["checkpoint", "wait", "--timeout", "30s", name, &watch],
 		)
 		.await?;
 		Ok(())

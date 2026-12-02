@@ -36,7 +36,7 @@ let snapshot_watch = (
 	| get watch
 )
 let update_a = checkin_background $path
-tg checkpoint wait checkin.watch.snapshot $snapshot_watch 0 | ignore
+tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 tg checkin --no-tokens $path --watch --no-checkout-pointers --no-lock --update b | ignore
 
 # The stale update must fail rather than overwrite the newer watcher revision.

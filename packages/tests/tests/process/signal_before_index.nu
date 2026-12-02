@@ -64,11 +64,11 @@ checkpoint pass $index | ignore
 
 # Let the index have the child, and then let the holder reply.
 checkpoint unwatch $write
-checkpoint pass $index 1 | ignore
+checkpoint pass $index | ignore
 checkpoint unwatch $index
 
 # Wait for the signal to be sent again, which the holder answers with its reply instead of signaling the child again.
-checkpoint pass $sent 1 | ignore
+checkpoint pass $sent | ignore
 checkpoint unwatch $sent
 checkpoint unwatch $response
 success (job recv --tag $signal --timeout 60sec) "the signal should succeed"

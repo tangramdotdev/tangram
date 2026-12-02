@@ -32,7 +32,7 @@ let path = artifact { tangram.ts: 'export default () => tg.file("control-sync-ou
 let id = checkin push $remote $path --token $root
 let spawned = tg --url $remote.url --token $root build --detach --verbose $id | from json
 let process = $spawned.process | referent node
-tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $output_watch 0 | ignore
+tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $output_watch | ignore
 tg --url $remote.url --token $root wait $process | ignore
 tg --url $remote.url --token $root grant $reader.user.id process_node $process | ignore
 tg --url $remote.url --token $root index --database

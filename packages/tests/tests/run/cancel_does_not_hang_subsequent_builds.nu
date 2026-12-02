@@ -36,7 +36,7 @@ let process = tg build --detach --verbose $long | from json
 tg cancel $process.process $process.lease
 
 # Wait until cancellation cleanup reaches the capacity release.
-tg checkpoint wait runner.sandbox.capacity.release $watch 0 | ignore
+tg checkpoint wait runner.sandbox.capacity.release $watch | ignore
 tg checkpoint continue runner.sandbox.capacity.release $watch 0
 tg checkpoint unwatch runner.sandbox.capacity.release $watch
 
