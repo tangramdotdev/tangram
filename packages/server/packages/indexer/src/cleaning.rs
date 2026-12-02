@@ -265,11 +265,7 @@ impl Component {
 				.iter()
 				.map(|object| object.id.clone())
 				.collect::<Vec<_>>();
-			server
-				.components
-				.watch
-				.invalidate_objects(&objects)
-				.await;
+			server.components.watch.invalidate_objects(&objects).await;
 		}
 
 		Ok(output)

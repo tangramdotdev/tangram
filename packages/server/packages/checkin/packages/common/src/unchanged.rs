@@ -3,9 +3,25 @@ use {
 	tangram_server_checkin_core::{Graph, Variant},
 };
 
-/// Determine if the metadata of a path on disk equals the metadata that the graph recorded for it. A path that the graph does not have is unchanged if it does not exist.
+/// How a path on disk differs from what the graph recorded for it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PathChange {
+	/// The path's metadata changed.
+	Modified,
+
+	/// The path no longer exists.
+	Removed,
+
+	/// The path is now a different file system object.
+	Replaced,
+
+	/// The path's metadata equals the metadata that the graph recorded.
+	Unchanged,
+}
+
+/// Determine how a path on disk differs from what the graph recorded for it. A path that the graph does not have is unchanged if it does not exist.
 #[must_use]
-pub fn path_unchanged(graph: &Graph, path: &Path) -> bool {
+pub fn path_change(graph: &Graph, path: &Path) -> PathChange {
 	let graph_index = graph.paths.get(path);
 	let graph_metadata = graph_index.and_then(|index| {
 		graph
@@ -15,18 +31,39 @@ pub fn path_unchanged(graph: &Graph, path: &Path) -> bool {
 	});
 	let path_metadata = std::fs::symlink_metadata(path);
 	match (graph_metadata, path_metadata) {
-		(Some(graph_metadata), Ok(path_metadata)) => metadata_equal(graph_metadata, &path_metadata),
-		(None, Err(error))
-			if graph_index.is_none()
-				&& matches!(
-					error.kind(),
-					std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-				) =>
-		{
-			true
+		(Some(graph_metadata), Ok(path_metadata)) => {
+			if metadata_equal(graph_metadata, &path_metadata) {
+				PathChange::Unchanged
+			} else if graph_metadata.dev() != path_metadata.dev()
+				|| graph_metadata.ino() != path_metadata.ino()
+				|| graph_metadata.file_type() != path_metadata.file_type()
+			{
+				PathChange::Replaced
+			} else {
+				PathChange::Modified
+			}
 		},
-		_ => false,
+		(None, Ok(_)) => PathChange::Replaced,
+		(graph_metadata, Err(error))
+			if matches!(
+				error.kind(),
+				std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+			) =>
+		{
+			if graph_metadata.is_none() && graph_index.is_none() {
+				PathChange::Unchanged
+			} else {
+				PathChange::Removed
+			}
+		},
+		(_, Err(_)) => PathChange::Modified,
 	}
+}
+
+/// Determine if the metadata of a path on disk equals the metadata that the graph recorded for it. A path that the graph does not have is unchanged if it does not exist.
+#[must_use]
+pub fn path_unchanged(graph: &Graph, path: &Path) -> bool {
+	path_change(graph, path) == PathChange::Unchanged
 }
 
 /// Determine if the entries of a directory on disk that are not ignored are the entries that the graph recorded for it.

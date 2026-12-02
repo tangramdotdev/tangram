@@ -17,8 +17,7 @@ impl Component {
 		next: usize,
 		lock: Option<Arc<tg::graph::data::Leaf>>,
 		root: &Path,
-		begin_lock_write: impl Future<Output = tg::Result<Option<crate::watch::LockWrite>>>
-		+ Send,
+		begin_lock_write: impl Future<Output = tg::Result<Option<crate::watch::LockWrite>>> + Send,
 	) -> tg::Result<(
 		Option<Arc<tg::graph::data::Leaf>>,
 		Option<crate::watch::LockWrite>,

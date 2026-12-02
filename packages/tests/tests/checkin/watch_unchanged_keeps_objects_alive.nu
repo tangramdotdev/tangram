@@ -7,7 +7,7 @@ let server = server spawn --now 2026-01-01T00:00:00Z --config {
 	indexer: { cleaning: {} }
 	object: { ttl: 10, ttt: 0 }
 	vfs: false
-	watch: { ttl: { secs: 100, nanos: 0 } }
+	watch: { ttl: 100 }
 }
 let path = artifact { file: 'hello' }
 let id = tg checkin --no-tokens --watch $path | referent node

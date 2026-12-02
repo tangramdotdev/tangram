@@ -1822,9 +1822,23 @@ pub enum VfsPassthrough {
 
 #[derive(Clone, Debug)]
 pub struct Watch {
+	pub barrier: WatchBarrier,
+
 	pub channel_capacity: usize,
 
 	pub time_to_live: Duration,
+}
+
+#[derive(Clone, Debug)]
+pub enum WatchBarrier {
+	Scan,
+
+	Sentinel(WatchBarrierSentinel),
+}
+
+#[derive(Clone, Debug)]
+pub struct WatchBarrierSentinel {
+	pub settle: Duration,
 }
 
 #[derive(Clone, Debug)]
@@ -3544,8 +3558,17 @@ impl Default for VfsNfs {
 impl Default for Watch {
 	fn default() -> Self {
 		Self {
+			barrier: WatchBarrier::Scan,
 			channel_capacity: 1024,
 			time_to_live: Duration::from_hours(1),
+		}
+	}
+}
+
+impl Default for WatchBarrierSentinel {
+	fn default() -> Self {
+		Self {
+			settle: Duration::from_millis(50),
 		}
 	}
 }
