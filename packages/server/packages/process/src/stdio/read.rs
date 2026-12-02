@@ -633,6 +633,7 @@ impl Component {
 			let Some(wakeups) = &mut wakeups else {
 				break;
 			};
+			tangram_server_core::checkpoint!(session.server, "process.stdio.log.read.wait", process = %id).await;
 			let Some(()) = wakeups.next().await else {
 				break;
 			};
