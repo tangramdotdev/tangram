@@ -15,11 +15,10 @@ let runner = server spawn --name runner --config {
 	runner: { heartbeat_interval: 0.1, id: $created.data.id, remote: default, token: $created.token.token },
 }
 
-# Hold a FIFO open for writing before the process starts, in a holder process that records its pid, so that the process's read blocks until the test kills the holder.
+# Create a FIFO that the process reads until the test writes to it.
 let directory = mktemp --directory
 let release = $directory | path join release
-let held = $directory | path join held
-mkfifo $release $held
+mkfifo $release
 let module = '
 	export default async () => {
 		await tg.host.readFile(RELEASE);
@@ -27,10 +26,6 @@ let module = '
 	};
 ' | str replace 'RELEASE' ($release | to json --raw)
 let path = artifact { tangram.ts: $module }
-job spawn {
-	do --ignore-errors { bash -c 'exec 3<> "$1"; echo $$ > "$2"; exec sleep 3600' _ $release $held }
-} | ignore
-let holder = open --raw $held | str trim | into int
 
 # Spawn a process on the remote that blocks reading the FIFO in its mount, and wait for it to start.
 let id = checkin push $remote $path --token $root_token
@@ -46,7 +41,7 @@ checkpoint unwatch $heartbeat
 assert equal (tg --url $remote.url --token $root_token process status --timeout 0 $process | from json) [started] "the scheduler should not end the running process's boot"
 
 # Release the process. The runner exits once the process finishes, and the process keeps its real outcome.
-^kill -KILL $holder
+success (timeout 30s sh -c 'echo resume > "$1"' sh $release | complete) "the process should resume"
 wait_for_exit --timeout 30sec $runner.pid "the runner should exit after the process finishes"
 let outcome = tg --url $remote.url --token $root_token wait $process | from json
 assert equal $outcome.exit 0 "the process should finish successfully during the runner's shutdown"
