@@ -880,7 +880,7 @@ impl Component {
 				.join(",");
 			crate::checkpoint!(
 				session.server,
-				"checkin.watch.publish",
+				"checkin.watch.update",
 				nodes = graph.nodes.len(),
 				path = %root.display(),
 				solve = arg.options.solve,

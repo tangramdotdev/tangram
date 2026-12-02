@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A checkin reusing a watcher waits for the checkin that published its graph to finish indexing.
+# A checkin reusing a watcher waits for the checkin that updated the watch to finish indexing.
 
 let local = server spawn --config {
 	advanced: {
@@ -28,7 +28,7 @@ def update_background [path: path] {
 	}
 }
 
-# Hold the first checkin after it publishes the watcher but before it indexes the graph.
+# Hold the first checkin after it updates the watch but before it indexes the graph.
 let index_watch = (
 	tg checkpoint watch checkin.index --params '{"updates":""}'
 	| from json

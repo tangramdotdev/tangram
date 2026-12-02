@@ -32,7 +32,7 @@ def check_event [kind: string] {
 	# Deliver an extra notification without changing the watched root.
 	tg watch touch $path $path --kind $kind
 
-	# The checkin must revalidate and publish its graph.
+	# The checkin must revalidate and update the watch with its graph.
 	tg checkpoint continue checkin.watch.snapshot $snapshot_watch 0
 	tg checkpoint unwatch checkin.watch.snapshot $snapshot_watch
 	let output = job recv --tag $checkin --timeout 10sec
