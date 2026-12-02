@@ -787,7 +787,15 @@ impl State {
 		};
 		#[cfg(target_os = "macos")]
 		let paths = {
-			let events = if self.scan { self.scan() } else { Vec::new() };
+			let scan_pending = self
+				.watcher
+				.as_ref()
+				.is_some_and(crate::darwin::Watcher::take_scan_pending);
+			let events = if self.scan || scan_pending {
+				self.scan()
+			} else {
+				Vec::new()
+			};
 			let mut paths = Vec::new();
 			for event in &events {
 				paths.extend(self.apply_event(event, true));
@@ -797,7 +805,7 @@ impl State {
 		#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 		let paths = Vec::new();
 
-		// Discard the graph if the channel or the watcher dropped events, so that the next checkin reads every path.
+		// Discard the graph if the event channel overflowed, so that the next checkin reads every path.
 		if self.overflowed.swap(false, Ordering::SeqCst) {
 			self.reset();
 		}
@@ -847,7 +855,7 @@ impl State {
 		let read_lock = lockfile_changed && self.lock_write.is_none();
 		let lock = read_lock.then(|| try_read_lock(&self.root));
 
-		// Discard the graph if the channel or the watcher dropped events, so that the next checkin reads every path.
+		// Discard the graph if the event channel overflowed or an event requires a full rescan.
 		let overflowed = self.overflowed.swap(false, Ordering::SeqCst);
 		let reset = overflowed || event.rescan;
 		if reset {

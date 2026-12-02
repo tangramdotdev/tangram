@@ -50,12 +50,8 @@ const FLAG_ITEM_IS_FILE: u32 = 0x0001_0000;
 const FLAG_ITEM_IS_DIR: u32 = 0x0002_0000;
 const FLAG_ITEM_CLONED: u32 = 0x0040_0000;
 
-const RESCAN_MASK: u32 = FLAG_MUST_SCAN_SUB_DIRS
-	| FLAG_USER_DROPPED
-	| FLAG_KERNEL_DROPPED
-	| FLAG_ROOT_CHANGED
-	| FLAG_MOUNT
-	| FLAG_UNMOUNT;
+const EVENT_LOSS_MASK: u32 = FLAG_MUST_SCAN_SUB_DIRS | FLAG_USER_DROPPED | FLAG_KERNEL_DROPPED;
+const ROOT_CHANGE_MASK: u32 = FLAG_ROOT_CHANGED | FLAG_MOUNT | FLAG_UNMOUNT;
 
 const MODIFY_MASK: u32 = FLAG_ITEM_MODIFIED
 	| FLAG_ITEM_INODE_META_MOD
@@ -153,6 +149,7 @@ pub struct BarrierHandle {
 #[derive(Default)]
 struct Barrier {
 	next: AtomicU64,
+	scan_pending: AtomicBool,
 	waiters: Mutex<BarrierWaiters>,
 }
 
@@ -356,6 +353,10 @@ impl Watcher {
 	pub fn roots(&self) -> &BTreeSet<PathBuf> {
 		&self.roots
 	}
+
+	pub fn take_scan_pending(&self) -> bool {
+		self.barrier.scan_pending.swap(false, Ordering::SeqCst)
+	}
 }
 
 impl BarrierHandle {
@@ -368,7 +369,7 @@ impl BarrierHandle {
 		let seq = self.barrier.next.fetch_add(1, Ordering::Relaxed);
 		let receiver = {
 			let mut waiters = self.barrier.waiters.lock().unwrap();
-			if waiters.closed {
+			if waiters.closed || self.barrier.scan_pending.load(Ordering::SeqCst) {
 				return Ok(());
 			}
 			let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -491,10 +492,25 @@ extern "C" fn callback(
 fn handle_event(state: &CallbackState, path: PathBuf, flags: u32) {
 	tracing::trace!(path = %path.display(), flags = format_args!("{flags:#x}"), "fsevent");
 
-	// Handle dropped events or root/mount changes by requesting a rescan and waking any waiting barriers.
-	if flags & RESCAN_MASK != 0 {
+	// Reset the watch after a root or mount change.
+	if flags & ROOT_CHANGE_MASK != 0 {
 		let event = Event::rescan(vec![path]);
 		send_event(state, event);
+		wake_all(&state.barrier);
+		return;
+	}
+
+	// Scan at the next barrier after losing events, and release any barrier that is waiting for a sentinel.
+	if flags & EVENT_LOSS_MASK != 0 {
+		let mut ignorer = state.ignorer.lock().unwrap();
+		if let Some(ignorer) = ignorer.as_mut()
+			&& let Err(error) = ignorer.invalidate(Path::new("/"))
+		{
+			tracing::warn!(%error, "failed to invalidate the ignorer");
+			let event = Event::rescan(vec![state.root.clone()]);
+			send_event(state, event);
+		}
+		state.barrier.scan_pending.store(true, Ordering::SeqCst);
 		wake_all(&state.barrier);
 		return;
 	}
