@@ -16,14 +16,14 @@ pub struct Args {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
-	let arg = tg::checkpoint::enable::Arg {
+	let arg = tg::checkpoint::watch::Arg {
 		panic: args.panic,
 		params: args.params,
 	};
 	let output = client
-		.enable_checkpoint(&args.checkpoint, arg)
+		.watch_checkpoint(&args.checkpoint, arg)
 		.await
-		.map_err(|error| tg::error!(!error, "failed to enable the checkpoint"))?;
+		.map_err(|error| tg::error!(!error, "failed to watch the checkpoint"))?;
 	cli.print_serde(output, tangram_cli_core::print::Options::default())
 		.await?;
 	Ok(())

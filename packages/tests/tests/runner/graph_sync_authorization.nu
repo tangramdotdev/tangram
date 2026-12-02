@@ -32,12 +32,12 @@ let path = artifact {
 # Build the file by ID so loading its contents must follow the pointer to the graph.
 let file = tg --url $local.url checkin ($path | path join tangram.ts) | referent node
 let graph = tg --url $local.url get --no-tokens $file | parse --regex '(?<id>gph_[a-z0-9]+)' | first | get id
-let graph_watch = tg --url $remote.url --token $root_token checkpoint enable sync.service.request --params ({ node: $graph } | to json --raw) | from json | get watch
+let graph_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.request --params ({ node: $graph } | to json --raw) | from json | get watch
 # Hold a descendant until the graph is requested so the file is authorized before its subtree.
 let blob = tg --url $local.url put --no-tokens 'tg.blob("import \"./tangram.ts\"; export const other = 2;")' | referent node
-let store_watch = tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blob } | to json --raw) | from json | get watch
+let store_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json --raw) | from json | get watch
 # Hold any index attempt, so that only the sync can authorize the build.
-let watch = tg --url $remote.url --token $root_token checkpoint enable verification.index.wait | from json | get watch
+let watch = tg --url $remote.url --token $root_token checkpoint watch verification.index.wait | from json | get watch
 let build = job spawn {
 	let job_id = job id
 	let output = tg --url $local.url build --remote $file | complete
@@ -46,9 +46,9 @@ let build = job spawn {
 success (tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $store_watch | complete) 'the upload should reach the held blob'
 let graph_request = tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.service.request $graph_watch | complete
 success $graph_request 'the runner should request the backing graph'
-tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $store_watch
-tg --url $remote.url --token $root_token checkpoint disable sync.service.request $graph_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $store_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.service.request $graph_watch
 let output = job recv --tag $build --timeout 10sec
 success $output 'the sync should authorize the build without waiting for indexing'
 assert equal ($output.stdout | str trim) '1'
-tg --url $remote.url --token $root_token checkpoint disable verification.index.wait $watch
+tg --url $remote.url --token $root_token checkpoint unwatch verification.index.wait $watch

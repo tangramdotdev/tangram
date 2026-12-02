@@ -35,7 +35,7 @@ impl State {
 		}
 	}
 
-	pub fn enable(&self, checkpoint: &str, arg: tg::checkpoint::enable::Arg) -> u64 {
+	pub fn watch(&self, checkpoint: &str, arg: tg::checkpoint::watch::Arg) -> u64 {
 		let mut checkpoints = self.checkpoints.lock().unwrap();
 		let checkpoint = checkpoints.entry(checkpoint.to_owned()).or_default();
 		let watch = checkpoint.next_watch;
@@ -100,7 +100,7 @@ impl State {
 		hit < watch.next_hit
 	}
 
-	pub fn disable(&self, checkpoint: &str, watch: u64) -> bool {
+	pub fn unwatch(&self, checkpoint: &str, watch: u64) -> bool {
 		let mut checkpoints = self.checkpoints.lock().unwrap();
 		checkpoints
 			.get_mut(checkpoint)

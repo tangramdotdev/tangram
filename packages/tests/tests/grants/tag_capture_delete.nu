@@ -17,8 +17,8 @@ let target = tg --token $alice.token put --no-tokens $expression | referent node
 tg --token $root_token index
 
 let params = { resource: $target } | to json --raw
-let advance = tg --token $root_token checkpoint enable permission_capture.advance --params $params | from json | get watch
-let advanced = tg --token $root_token checkpoint enable permission_capture.advanced --params $params | from json | get watch
+let advance = tg --token $root_token checkpoint watch permission_capture.advance --params $params | from json | get watch
+let advanced = tg --token $root_token checkpoint watch permission_capture.advanced --params $params | from json | get watch
 tg --token $alice.token tag put deleting $target --public
 tg --token $root_token index --database
 tg --token $root_token checkpoint wait --timeout 30s permission_capture.advance $advance | ignore
@@ -33,8 +33,8 @@ tg --token $root_token index --database
 failure (tg --token $bob.token get $reference | complete) "deletion must remove the tag's existing target access."
 tg --token $root_token checkpoint continue permission_capture.advance $advance 0
 tg --token $root_token checkpoint wait --timeout 30s permission_capture.advanced $advanced | ignore
-tg --token $root_token checkpoint disable permission_capture.advance $advance
-tg --token $root_token checkpoint disable permission_capture.advanced $advanced
+tg --token $root_token checkpoint unwatch permission_capture.advance $advance
+tg --token $root_token checkpoint unwatch permission_capture.advanced $advanced
 
 failure (tg --token $bob.token get $reference | complete) "a stale capture must not restore access through the deleted tag-read proof."
 failure (tg --token $bob.token tag get deleting | complete) "the tag must remain deleted."

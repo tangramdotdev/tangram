@@ -8,7 +8,7 @@ let local = server spawn --config {
 let path = artifact 'data'
 let node = tg checkin --no-tokens $path | referent node
 let watch = (
-	tg checkpoint enable tag.put.authorized --params ({ specifier: 'parent/tag' } | to json)
+	tg checkpoint watch tag.put.authorized --params ({ specifier: 'parent/tag' } | to json)
 	| from json
 	| get watch
 )
@@ -21,7 +21,7 @@ let put = job spawn {
 tg checkpoint wait tag.put.authorized $watch | ignore
 let parent = tg group create parent | from json
 tg checkpoint continue tag.put.authorized $watch 0
-tg checkpoint disable tag.put.authorized $watch
+tg checkpoint unwatch tag.put.authorized $watch
 
 let output = job recv --tag $put --timeout 10sec
 assert equal $output.exit_code 0 "the tag put should retry with the new parent ID"

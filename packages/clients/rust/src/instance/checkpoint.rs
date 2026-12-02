@@ -1,23 +1,23 @@
 use crate::prelude::*;
 
 pub trait Checkpoint: Clone + Unpin + Send + Sync + 'static {
-	fn enable_checkpoint(
+	fn watch_checkpoint(
 		&self,
 		checkpoint: &str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> impl Future<Output = tg::Result<tg::checkpoint::enable::Output>> + Send {
+		arg: tg::checkpoint::watch::Arg,
+	) -> impl Future<Output = tg::Result<tg::checkpoint::watch::Output>> + Send {
 		async move {
-			self.try_enable_checkpoint(checkpoint, arg)
+			self.try_watch_checkpoint(checkpoint, arg)
 				.await?
 				.ok_or_else(|| tg::error!("checkpoints are not enabled"))
 		}
 	}
 
-	fn try_enable_checkpoint(
+	fn try_watch_checkpoint(
 		&self,
 		checkpoint: &str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::enable::Output>>> + Send;
+		arg: tg::checkpoint::watch::Arg,
+	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::watch::Output>>> + Send;
 
 	fn wait_checkpoint_hit(
 		&self,
@@ -58,19 +58,19 @@ pub trait Checkpoint: Clone + Unpin + Send + Sync + 'static {
 		hit: u64,
 	) -> impl Future<Output = tg::Result<Option<()>>> + Send;
 
-	fn disable_checkpoint(
+	fn unwatch_checkpoint(
 		&self,
 		checkpoint: &str,
 		watch: u64,
 	) -> impl Future<Output = tg::Result<()>> + Send {
 		async move {
-			self.try_disable_checkpoint(checkpoint, watch)
+			self.try_unwatch_checkpoint(checkpoint, watch)
 				.await?
 				.ok_or_else(|| tg::error!("failed to find the checkpoint watch"))
 		}
 	}
 
-	fn try_disable_checkpoint(
+	fn try_unwatch_checkpoint(
 		&self,
 		checkpoint: &str,
 		watch: u64,
@@ -96,13 +96,13 @@ pub trait Checkpoint: Clone + Unpin + Send + Sync + 'static {
 }
 
 impl tg::instance::Checkpoint for tg::Client {
-	async fn try_enable_checkpoint(
+	async fn try_watch_checkpoint(
 		&self,
 		checkpoint: &str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> tg::Result<Option<tg::checkpoint::enable::Output>> {
+		arg: tg::checkpoint::watch::Arg,
+	) -> tg::Result<Option<tg::checkpoint::watch::Output>> {
 		self.session(&self.context)
-			.try_enable_checkpoint(checkpoint, arg)
+			.try_watch_checkpoint(checkpoint, arg)
 			.await
 	}
 
@@ -128,9 +128,9 @@ impl tg::instance::Checkpoint for tg::Client {
 			.await
 	}
 
-	async fn try_disable_checkpoint(&self, checkpoint: &str, watch: u64) -> tg::Result<Option<()>> {
+	async fn try_unwatch_checkpoint(&self, checkpoint: &str, watch: u64) -> tg::Result<Option<()>> {
 		self.session(&self.context)
-			.try_disable_checkpoint(checkpoint, watch)
+			.try_unwatch_checkpoint(checkpoint, watch)
 			.await
 	}
 

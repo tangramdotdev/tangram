@@ -30,12 +30,12 @@ let local = server spawn --name local --config {
 
 # Hold the process index and observe the process start.
 let index_watch = (
-	tg --url $runner.url checkpoint enable runner.process.index.started
+	tg --url $runner.url checkpoint watch runner.process.index.started
 	| from json
 	| get watch
 )
 let start_watch = (
-	tg --url $runner.url checkpoint enable runner.process.start
+	tg --url $runner.url checkpoint watch runner.process.start
 	| from json
 	| get watch
 )
@@ -76,7 +76,7 @@ success $output "the runner must return process children before indexing complet
 assert equal ($output.stdout | from json) []
 
 tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
-tg --url $runner.url checkpoint disable runner.process.start $start_watch
+tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
 
 # The child spawn must wait rather than fail while the parent index is held.
 let held = try { job recv --tag $build --timeout 5sec } catch { null }
@@ -86,7 +86,7 @@ if $held != null {
 
 # Release the index. The child spawn and build must complete.
 tg --url $runner.url checkpoint continue runner.process.index.started $index_watch 0
-tg --url $runner.url checkpoint disable runner.process.index.started $index_watch
+tg --url $runner.url checkpoint unwatch runner.process.index.started $index_watch
 let output = try { job recv --tag $build --timeout 30sec } catch { null }
 if $output == null {
 	error make { msg: "the build did not complete after the parent process index was released" }

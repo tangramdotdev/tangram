@@ -11,7 +11,7 @@ let alice = tg login --verbose --name alice | from json
 let path = artifact 'data'
 let target = tg --token $alice.token checkin --no-tokens $path | referent node
 let watch = (
-	tg --token $root_token checkpoint enable tag.put.authorized --params ({ specifier: 'parent/tag' } | to json)
+	tg --token $root_token checkpoint watch tag.put.authorized --params ({ specifier: 'parent/tag' } | to json)
 	| from json
 	| get watch
 )
@@ -24,7 +24,7 @@ let put = job spawn {
 tg --token $root_token checkpoint wait tag.put.authorized $watch | ignore
 let parent = tg --token $root_token group create parent | from json
 tg --token $root_token checkpoint continue tag.put.authorized $watch 0
-tg --token $root_token checkpoint disable tag.put.authorized $watch
+tg --token $root_token checkpoint unwatch tag.put.authorized $watch
 
 let output = job recv --tag $put --timeout 10sec
 failure $output "the tag put should be reauthorized against the new parent"

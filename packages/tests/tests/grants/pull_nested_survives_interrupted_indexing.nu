@@ -10,7 +10,7 @@ let config = {
 	indexer: { id: 'idx_0000000000000000000000000000' },
 }
 let local_producer = server spawn --name local-producer --directory $directory --config $config
-let watch = tg --url $local_producer.url --token $root_token checkpoint enable index.write | from json | get watch
+let watch = tg --url $local_producer.url --token $root_token checkpoint watch index.write | from json | get watch
 
 let nested_id = tg --url $local_producer.url --token $root_token put --no-tokens 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | referent node
 let directory_id = tg --url $local_producer.url --token $root_token put --no-tokens ('tg.directory({ "sub": ' + $nested_id + ' })') | referent node

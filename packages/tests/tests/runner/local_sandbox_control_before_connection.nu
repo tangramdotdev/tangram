@@ -14,15 +14,15 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
-let control_watch = tg --url $runner.url checkpoint enable runner.sandbox.control.connect | from json | get watch
-let state_watch = tg --url $runner.url checkpoint enable runner.sandbox.state.inserted | from json | get watch
+let control_watch = tg --url $runner.url checkpoint watch runner.sandbox.control.connect | from json | get watch
+let state_watch = tg --url $runner.url checkpoint watch runner.sandbox.state.inserted | from json | get watch
 let create = job spawn {
 	let job_id = job id
 	let output = tg --url $remote.url --token $root_token sandbox create --no-tokens | complete
 	$output | job send --tag $job_id 0
 }
 let sandbox = tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.state.inserted $state_watch | from json | get params.sandbox
-tg --url $runner.url checkpoint disable runner.sandbox.state.inserted $state_watch
+tg --url $runner.url checkpoint unwatch runner.sandbox.state.inserted $state_watch
 tg --url $runner.url checkpoint wait --timeout 10s runner.sandbox.control.connect $control_watch | ignore
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let status = job spawn {
@@ -42,6 +42,6 @@ assert equal (job recv --tag $status --timeout 10sec) 'event: end'
 let output = http post --full --allow-errors --max-time 10sec --unix-socket $socket --headers $headers $'http://localhost/sandboxes/($sandbox)/destroy' '{"location":"remote"}'
 assert equal $output.status 409
 
-tg --url $runner.url checkpoint disable runner.sandbox.control.connect $control_watch
+tg --url $runner.url checkpoint unwatch runner.sandbox.control.connect $control_watch
 success (job recv --tag $create --timeout 30sec)
 assert equal (timeout 30s tg --url $remote.url --token $root_token sandbox wait $sandbox | from json) {}

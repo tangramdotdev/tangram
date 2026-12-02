@@ -33,17 +33,17 @@ let dir = tg --url $remote.url --token $root_token put --no-tokens -k directory 
 
 # Hold command sync and the spawn reply so the child finishes before the guest client can wait for it.
 let sync_watch = (
-	tg --url $runner.url checkpoint enable runner.process.command.sync.started
+	tg --url $runner.url checkpoint watch runner.process.command.sync.started
 	| from json
 	| get watch
 )
 let spawn_watch = (
-	tg --url $runner.url checkpoint enable process.spawn.child.add
+	tg --url $runner.url checkpoint watch process.spawn.child.add
 	| from json
 	| get watch
 )
 let finished_watch = (
-	tg --url $runner.url checkpoint enable runner.process.finished
+	tg --url $runner.url checkpoint watch runner.process.finished
 	| from json
 	| get watch
 )
@@ -66,17 +66,17 @@ tg --url $runner.url checkpoint continue runner.process.finished $finished_watch
 
 # Release the spawn reply so the guest client can wait for the finished child.
 tg --url $runner.url checkpoint continue process.spawn.child.add $spawn_watch 0
-tg --url $runner.url checkpoint disable process.spawn.child.add $spawn_watch
+tg --url $runner.url checkpoint unwatch process.spawn.child.add $spawn_watch
 
 # The parent finishes only after the child's outcome reaches the guest client.
 let output = tg --url $runner.url checkpoint wait --timeout 60s runner.process.finished $finished_watch | complete
 success $output "the parent should finish"
 tg --url $runner.url checkpoint continue runner.process.finished $finished_watch 1
-tg --url $runner.url checkpoint disable runner.process.finished $finished_watch
+tg --url $runner.url checkpoint unwatch runner.process.finished $finished_watch
 
 # Release the sync.
 tg --url $runner.url checkpoint continue runner.process.command.sync.started $sync_watch 0
-tg --url $runner.url checkpoint disable runner.process.command.sync.started $sync_watch
+tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $sync_watch
 
 let output = try { job recv --tag $run --timeout 60sec } catch { null }
 if $output == null {

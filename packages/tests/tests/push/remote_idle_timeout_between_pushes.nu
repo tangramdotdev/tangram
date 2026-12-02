@@ -11,7 +11,7 @@ let local = server spawn --name local --config {
 }
 
 # Push an object.
-let idle = checkpoint enable http.connection.idle --url $remote.url
+let idle = checkpoint watch http.connection.idle --url $remote.url
 let a = tg put --no-tokens 'tg.file("a")' | referent node
 let output = tg push $a | complete
 success $output
@@ -19,7 +19,7 @@ success (tg --url $remote.url get $a --local | complete) "the first object shoul
 
 # Wait for the remote's idle timeout to close the pooled connection.
 checkpoint pass $idle
-checkpoint disable $idle
+checkpoint unwatch $idle
 
 # Push another object over the stale connection.
 let b = tg put --no-tokens 'tg.file("b")' | referent node

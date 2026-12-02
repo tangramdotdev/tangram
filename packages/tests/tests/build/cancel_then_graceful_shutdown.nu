@@ -10,7 +10,7 @@ let local = server spawn --config {
 	advanced: { checkpoints: true },
 }
 
-let watch = tg checkpoint enable process.wait.attach | from json | get watch
+let watch = tg checkpoint watch process.wait.attach | from json | get watch
 let build = job spawn {
 	let job_id = job id
 	# Keep a subprocess holding the log pipe open after cancellation kills its parent shell. The trailing command prevents a tail exec.
@@ -21,7 +21,7 @@ let build = job spawn {
 # Wait for output from the running build before sending the first Ctrl-C.
 let hit = tg checkpoint wait --timeout 10s process.wait.attach $watch | from json
 let process = $hit.params.process
-tg checkpoint disable process.wait.attach $watch
+tg checkpoint unwatch process.wait.attach $watch
 let log = timeout 15s tg log --no-timeout --stream stdout --length 6 $process | complete
 assert equal $log.stdout "ready\n" 'the build should produce a log before cancellation'
 let pid = job list | where id == $build | get 0.pids.0

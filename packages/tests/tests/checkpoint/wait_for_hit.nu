@@ -11,7 +11,7 @@ let local = server spawn --name local --config {
 }
 let first = tg --url $local.url put --no-tokens 'tg.file("first")' | referent node
 let second = tg --url $local.url put --no-tokens 'tg.file("second")' | referent node
-let watch = checkpoint enable sync.request.response --url $remote.url --token $root_token
+let watch = checkpoint watch sync.request.response --url $remote.url --token $root_token
 
 let first_push = job spawn {
 	let id = job id
@@ -29,6 +29,6 @@ assert equal (checkpoint wait $watch) $first_hit
 
 checkpoint continue $watch $first_hit.hit
 assert equal (checkpoint wait $watch) $second_hit
-checkpoint disable $watch
+checkpoint unwatch $watch
 success (job recv --tag $first_push --timeout 10sec)
 success (job recv --tag $second_push --timeout 10sec)

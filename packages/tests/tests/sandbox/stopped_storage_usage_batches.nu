@@ -25,10 +25,10 @@ let usage = {|sandbox| tg sandbox get $sandbox | from json | get data | get usag
 let stopped = $sandboxes | each {|sandbox| do $usage $sandbox }
 
 # Advance the clock, wait for the runner to report its stopped sandboxes, and await indexing. Every sandbox accrues storage usage.
-let updated = checkpoint enable runner.sandbox.stopped.updated
+let updated = checkpoint watch runner.sandbox.stopped.updated
 advance_time $local 5sec
 checkpoint pass $updated | ignore
-checkpoint disable $updated
+checkpoint unwatch $updated
 tg index
 let pending = $sandboxes | zip $stopped | where {|pair| (do $usage $pair.0) <= $pair.1 } | length
 assert equal $pending 0 "every stopped sandbox should accrue storage usage"

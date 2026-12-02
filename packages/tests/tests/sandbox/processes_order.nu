@@ -8,7 +8,7 @@ let local = server spawn --name local --config {
 let sandbox = tg sandbox create --no-tokens | referent node
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let path = artifact { tangram.ts: 'export default () => "done";' }
-let watch = tg checkpoint enable runner.process.state.insert | from json | get watch
+let watch = tg checkpoint watch runner.process.state.insert | from json | get watch
 let first = job spawn {
 	let job_id = job id
 	let process = tg spawn --no-tokens $'--sandbox=($sandbox)' $path | referent node
@@ -32,7 +32,7 @@ assert equal (job recv --tag $reader --timeout 10sec) { data: [$second], positio
 tg checkpoint continue runner.process.state.insert $watch 0
 let first = job recv --tag $first --timeout 10sec
 assert equal (job recv --tag $reader --timeout 10sec) { data: [$first], position: 1 }
-tg checkpoint disable runner.process.state.insert $watch
+tg checkpoint unwatch runner.process.state.insert $watch
 tg wait $first | ignore
 tg index
 tg wait $second | ignore

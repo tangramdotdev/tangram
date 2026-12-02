@@ -18,14 +18,14 @@ let scheduler = server spawn --instance $instance --name scheduler --config { ro
 
 # Connect the first runner to the scheduler.
 let first = tg --url $gateway.url --token $root runner create | from json
-let added = checkpoint enable scheduler.runner.added --url $scheduler.url --token $root --params { runner: $first.data.id }
+let added = checkpoint watch scheduler.runner.added --url $scheduler.url --token $root --params { runner: $first.data.id }
 let runner = server spawn --name first --config {
 	advanced: { checkpoints: true },
 	remotes: { default: { token: $first.token.token, url: $gateway.url } },
 	runner: { id: $first.data.id, remote: default, token: $first.token.token },
 }
 checkpoint pass $added | ignore
-checkpoint disable $added
+checkpoint unwatch $added
 wait_for_log $runner 'the runner is ready to accept work'
 
 # Start a client to check in the artifact and run the process on the remote.
@@ -42,7 +42,7 @@ let path = artifact {
 }
 
 # Hold the first runner before it answers the offer of the process's sandbox.
-let offer = checkpoint enable runner.control.offer_boot --url $runner.url
+let offer = checkpoint watch runner.control.offer_boot --url $runner.url
 let process = tg --url $local.url run --no-tokens --detach $path --remote | referent node
 checkpoint wait $offer | ignore
 
@@ -54,17 +54,17 @@ let gateway = server start $gateway
 
 # Connect a second runner, which could take the sandbox if the scheduler offered it again.
 let second = tg --url $gateway.url --token $root runner create | from json
-let added = checkpoint enable scheduler.runner.added --url $scheduler.url --token $root --params { runner: $second.data.id }
+let added = checkpoint watch scheduler.runner.added --url $scheduler.url --token $root --params { runner: $second.data.id }
 let other = server spawn --name second --config {
 	remotes: { default: { token: $second.token.token, url: $gateway.url } },
 	runner: { id: $second.data.id, remote: default, token: $second.token.token },
 }
 checkpoint pass $added | ignore
-checkpoint disable $added
+checkpoint unwatch $added
 wait_for_log $other 'the runner is ready to accept work'
 
 # Let the first runner answer the offer, which it does on a broken connection, after which it reconnects.
-checkpoint disable $offer
+checkpoint unwatch $offer
 
 # The process runs once and succeeds.
 let output = timeout 60s tg --url $local.url process wait $process | complete

@@ -24,7 +24,7 @@ let local = server spawn --name local --config {
 
 # Compute the ID of the output file, and hold its store on the remote, so that the runner's push of the outcome is in flight.
 let output = tg --url $local.url put --no-tokens 'tg.file("pushed while the runner stops")' | referent node
-let store = checkpoint enable sync.get.store.object --params { id: $output } --token $root_token --url $remote.url
+let store = checkpoint watch sync.get.store.object --params { id: $output } --token $root_token --url $remote.url
 
 # Build a process on the runner whose child, which the runner runs on the shortcut path, returns the file, and wait for it to finish.
 let path = artifact {
@@ -50,4 +50,4 @@ let stopped = try {
 	false
 }
 assert $stopped 'the stop should finish once the push drain timeout passes'
-checkpoint disable $store
+checkpoint unwatch $store

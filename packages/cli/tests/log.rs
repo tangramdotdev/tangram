@@ -31,7 +31,7 @@ async fn control_early_finish() -> tg::Result<()> {
 		let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 		let package = package(source)?;
 		let submitted = server
-			.enable_checkpoint(
+			.watch_checkpoint(
 				None,
 				"process.control.finish.submitted",
 				serde_json::json!({}),
@@ -42,7 +42,7 @@ async fn control_early_finish() -> tg::Result<()> {
 			.wait_checkpoint(None, "process.control.finish.submitted", submitted)
 			.await?;
 		server
-			.disable_checkpoint(None, "process.control.finish.submitted", submitted)
+			.unwatch_checkpoint(None, "process.control.finish.submitted", submitted)
 			.await?;
 		let finished = server
 			.get::<tg::process::Data>(None, &parent.to_string())
@@ -51,10 +51,10 @@ async fn control_early_finish() -> tg::Result<()> {
 
 		// Start a process whose control stream sends its finish before the header is returned.
 		let header_watch = server
-			.enable_checkpoint(None, "process.control.header", serde_json::json!({}))
+			.watch_checkpoint(None, "process.control.header", serde_json::json!({}))
 			.await?;
 		let finish_watch = server
-			.enable_checkpoint(None, "process.control.finish", serde_json::json!({}))
+			.watch_checkpoint(None, "process.control.finish", serde_json::json!({}))
 			.await?;
 		let finished = finished_data(finished, &parent);
 		let finish = tg::process::control::ClientRequestArg::Finish(
@@ -85,7 +85,7 @@ async fn control_early_finish() -> tg::Result<()> {
 			server.wait_checkpoint(None, name, watch).await?;
 		}
 		server
-			.disable_checkpoint(None, "process.control.header", header_watch)
+			.unwatch_checkpoint(None, "process.control.header", header_watch)
 			.await?;
 		let (mut control, header) = tokio::time::timeout(Duration::from_secs(10), pending)
 			.await
@@ -97,7 +97,7 @@ async fn control_early_finish() -> tg::Result<()> {
 		control.receive_ack("early-finish").await?;
 		control.close();
 		server
-			.disable_checkpoint(None, "process.control.finish", finish_watch)
+			.unwatch_checkpoint(None, "process.control.finish", finish_watch)
 			.await?;
 
 		// End the empty log.
@@ -105,7 +105,7 @@ async fn control_early_finish() -> tg::Result<()> {
 
 		// Reconnect after losing the acknowledged finish, which must not initialize the process again.
 		let started_watch = server
-			.enable_checkpoint(None, "process.control.index.started", serde_json::json!({}))
+			.watch_checkpoint(None, "process.control.index.started", serde_json::json!({}))
 			.await?;
 		let resume = tg::process::control::Mode::Resume {
 			lease: LEASE.parse()?,
@@ -120,7 +120,7 @@ async fn control_early_finish() -> tg::Result<()> {
 		)
 		.await;
 		server
-			.disable_checkpoint(None, "process.control.index.started", started_watch)
+			.unwatch_checkpoint(None, "process.control.index.started", started_watch)
 			.await?;
 		let (mut control, _) = connected?;
 		control.request("early-finish", finish).await?;

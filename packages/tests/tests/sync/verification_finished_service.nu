@@ -14,8 +14,8 @@ let local_source = server spawn --name local-source --config {
 }
 let file = tg --url $local_source.url put --no-tokens 'tg.file("private")' | referent node
 tg --url $remote_destination.url --token $root_token index --database
-let batch_watch = tg --url $remote_destination.url --token $root_token checkpoint enable index.write | from json | get watch
-let stopped_watch = tg --url $remote_destination.url --token $root_token checkpoint enable sync.service.stopped | from json | get watch
+let batch_watch = tg --url $remote_destination.url --token $root_token checkpoint watch index.write | from json | get watch
+let stopped_watch = tg --url $remote_destination.url --token $root_token checkpoint watch sync.service.stopped | from json | get watch
 let push_log = $env.TMPDIR | path join push.log
 '' | save --force $push_log
 let push = job spawn {
@@ -33,7 +33,7 @@ let token = $'http://localhost/($referent)' | url parse | get params | where {|p
 let referent = $'($file)?tokens[local][0]=($token | url encode --all)'
 # Hold the sync batch until verification has started contacting its service.
 tg --url $remote_destination.url --token $root_token checkpoint wait index.write $batch_watch | ignore
-let request_watch = tg --url $remote_destination.url --token $root_token checkpoint enable sync.service.request | from json | get watch
+let request_watch = tg --url $remote_destination.url --token $root_token checkpoint watch sync.service.request | from json | get watch
 let read = job spawn {
 	let job_id = job id
 	let output = tg --url $remote_destination.url --token $bob.token read $referent | complete
@@ -41,12 +41,12 @@ let read = job spawn {
 }
 tg --url $remote_destination.url --token $root_token checkpoint wait sync.service.request $request_watch | ignore
 assert equal (try { job recv --tag $read --timeout 0.2sec } catch { null }) null 'verification should still be waiting for a proof'
-tg --url $remote_destination.url --token $root_token checkpoint disable index.write $batch_watch
+tg --url $remote_destination.url --token $root_token checkpoint unwatch index.write $batch_watch
 success (job recv --tag $push --timeout 10sec) 'the sync should complete after its final index writes'
 tg --url $remote_destination.url --token $root_token checkpoint wait sync.service.stopped $stopped_watch | ignore
-tg --url $remote_destination.url --token $root_token checkpoint disable sync.service.stopped $stopped_watch
+tg --url $remote_destination.url --token $root_token checkpoint unwatch sync.service.stopped $stopped_watch
 # The service is gone before the verifier's request reaches it.
-tg --url $remote_destination.url --token $root_token checkpoint disable sync.service.request $request_watch
+tg --url $remote_destination.url --token $root_token checkpoint unwatch sync.service.request $request_watch
 let output = job recv --tag $read --timeout 10sec
 success $output 'verification should retry the index after the service timeout'
 assert equal $output.stdout 'private'

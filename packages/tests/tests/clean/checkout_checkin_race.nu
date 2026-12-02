@@ -14,8 +14,8 @@ let id = tg checkin --no-tokens --no-ignore --no-watch $path | referent node
 tg index
 
 # Hold the cleaner after it decides to remove the checkout.
-let delete = checkpoint enable cleaning.checkout.delete --params { checkout: $id }
-let deleted = checkpoint enable cleaning.checkout.deleted --params { checkout: $id }
+let delete = checkpoint watch cleaning.checkout.delete --params { checkout: $id }
+let deleted = checkpoint watch cleaning.checkout.deleted --params { checkout: $id }
 advance_time $server 11sec
 checkpoint wait $delete | ignore
 
@@ -27,8 +27,8 @@ tg index
 # Let the cleaner continue and wait for it to finish removing checkouts.
 checkpoint continue $delete
 checkpoint pass $deleted | ignore
-checkpoint disable $delete
-checkpoint disable $deleted
+checkpoint unwatch $delete
+checkpoint unwatch $deleted
 
 # The file is still readable.
 assert equal (tg read $id) 'hello'

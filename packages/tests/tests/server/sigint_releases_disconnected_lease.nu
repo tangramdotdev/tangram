@@ -14,10 +14,10 @@ let path = artifact {
 }
 
 # Start a build and wait until its wait guard attaches and the process runs.
-let watch = tg checkpoint enable process.wait.attach | from json | get watch
+let watch = tg checkpoint watch process.wait.attach | from json | get watch
 let build = job spawn { tg build $path | complete }
 let hit = tg checkpoint wait process.wait.attach $watch | from json
-tg checkpoint disable process.wait.attach $watch
+tg checkpoint unwatch process.wait.attach $watch
 success (timeout 30s tg log --no-timeout --length 6 $hit.params.process | complete) 'the build must start'
 
 # Stop accepting requests while the build client remains connected.

@@ -9,8 +9,8 @@ let local = server spawn --config {
 }
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
-let finish_watch = tg --token $root_token checkpoint enable runner.process.finish | from json | get watch
-let control_watch = tg --token $root_token checkpoint enable process.control.finish | from json | get watch
+let finish_watch = tg --token $root_token checkpoint watch runner.process.finish | from json | get watch
+let control_watch = tg --token $root_token checkpoint watch process.control.finish | from json | get watch
 let path = artifact {
 	tangram.ts: 'export default async () => { console.log("ready"); await tg.sleep(120); };',
 }
@@ -22,13 +22,13 @@ tg --token $root_token grant $bob.user.id process_node $process | ignore
 tg --token $root_token index --database
 
 # Hold the error object's index batch before the runner stores the error.
-let object_watch = tg --token $root_token checkpoint enable index.write --params '{"finished_process":false}' | from json | get watch
+let object_watch = tg --token $root_token checkpoint watch index.write --params '{"finished_process":false}' | from json | get watch
 tg --token $root_token cancel $process $spawned.lease
 tg --token $root_token checkpoint wait --timeout 10s runner.process.finish $finish_watch | ignore
 
 # Attach the wait before preparing the finished-process permissions.
 let params = { process: $process } | to json --raw
-let attach_watch = tg --token $root_token checkpoint enable process.wait.attach --params $params | from json | get watch
+let attach_watch = tg --token $root_token checkpoint watch process.wait.attach --params $params | from json | get watch
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let query = { lease: $spawned.lease } | url build-query
 let wait_job = job spawn {
@@ -37,14 +37,14 @@ let wait_job = job spawn {
 	$output | job send --tag $job_id 0
 }
 tg --token $root_token checkpoint wait --timeout 10s process.wait.attach $attach_watch | ignore
-tg --token $root_token checkpoint disable process.wait.attach $attach_watch
-let process_watch = tg --token $root_token checkpoint enable index.write --params '{"finished_process":true}' | from json | get watch
-tg --token $root_token checkpoint disable runner.process.finish $finish_watch
+tg --token $root_token checkpoint unwatch process.wait.attach $attach_watch
+let process_watch = tg --token $root_token checkpoint watch index.write --params '{"finished_process":true}' | from json | get watch
+tg --token $root_token checkpoint unwatch runner.process.finish $finish_watch
 tg --token $root_token checkpoint wait --timeout 10s index.write $object_watch | ignore
 let output = job recv --tag $wait_job --timeout 10sec
 let output = $output | lines | window 2 | where {|pair| $pair.0 == 'event: outcome' } | last | get 1 | str substring 6.. | from json
 assert equal $output.exit 1 "the runner wait must return before permission preparation completes"
-tg --token $root_token checkpoint disable index.write $object_watch
+tg --token $root_token checkpoint unwatch index.write $object_watch
 tg --token $root_token checkpoint wait --timeout 10s index.write $process_watch | ignore
 assert (not ($output.error | str contains 'tokens')) "waiting must not mint error capabilities"
 tg --token $root_token checkpoint wait --timeout 10s process.control.finish $control_watch | ignore
@@ -57,10 +57,10 @@ let read_job = job spawn {
 }
 let premature = try { job recv --tag $read_job --timeout 1sec } catch { null }
 assert equal $premature null "error authorization must wait for the finished-process batch"
-tg --token $root_token checkpoint disable index.write $process_watch
+tg --token $root_token checkpoint unwatch index.write $process_watch
 let read = job recv --tag $read_job --timeout 10sec
 success $read "error authorization must succeed after indexing without waiting for the control finish handler"
 assert ($read.stdout | str contains 'cancellation')
 failure (tg --token $bob.token get $output.error | complete) "node permission must not grant access to the error"
-tg --token $root_token checkpoint disable process.control.finish $control_watch
+tg --token $root_token checkpoint unwatch process.control.finish $control_watch
 tg --token $root_token index

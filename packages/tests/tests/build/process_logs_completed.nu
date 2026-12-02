@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A reader opened after the close notifications still reaches the stored end.
 let local = server spawn --config { advanced: { checkpoints: true }, runner: { process_state_ttl: 0.01 } }
-let watch = tg checkpoint enable runner.process.control.finished | from json | get watch
+let watch = tg checkpoint watch runner.process.control.finished | from json | get watch
 let path = artifact {
 	tangram.ts: '
 		export default function () {
@@ -15,7 +15,7 @@ let id = tg build --no-tokens --detach $path | referent node
 tg wait $id | ignore
 tg checkpoint wait --timeout 10s runner.process.control.finished $watch | ignore
 tg checkpoint continue runner.process.control.finished $watch 0
-tg checkpoint disable runner.process.control.finished $watch
+tg checkpoint unwatch runner.process.control.finished $watch
 
 # Restart to discard every in-memory close notification.
 let server = server restart $local

@@ -10,8 +10,8 @@ assert ($sandbox.time_to_live? | is-empty) "a sandbox should live until it is de
 tg sandbox destroy $default
 
 let id = tg sandbox create --no-tokens --ttl 1s | referent node
-let delete = checkpoint enable cleaning.sandbox.delete --params { sandbox: $id }
-let removed = checkpoint enable runner.sandbox.state.removed --params { sandbox: $id }
+let delete = checkpoint watch cleaning.sandbox.delete --params { sandbox: $id }
+let removed = checkpoint watch runner.sandbox.state.removed --params { sandbox: $id }
 
 let output = tg sandbox get $id | complete
 success $output
@@ -22,9 +22,9 @@ advance_time $local 1sec
 tg sandbox wait $id | ignore
 advance_time $local 1sec
 checkpoint pass $delete | ignore
-checkpoint disable $delete
+checkpoint unwatch $delete
 checkpoint pass $removed | ignore
-checkpoint disable $removed
+checkpoint unwatch $removed
 let output = tg sandbox get $id | complete
 failure $output
 snapshot --normalize $output.stderr '

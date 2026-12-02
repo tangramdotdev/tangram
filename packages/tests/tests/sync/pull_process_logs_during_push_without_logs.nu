@@ -37,7 +37,7 @@ tg --url $remote.url --token $root_token grant $bob.user.id process_subtree,proc
 
 # Hold the process's store read on alice's server so that the push stays open before the process reaches the remote.
 let watch = (
-	tg --url $alice_local.url checkpoint enable sync.put.store.process --params ({ id: $process } | to json)
+	tg --url $alice_local.url checkpoint watch sync.put.store.process --params ({ id: $process } | to json)
 	| from json
 	| get watch
 )
@@ -76,7 +76,7 @@ if $output != null {
 
 # Release the process. Both the push and the pull complete.
 tg --url $alice_local.url checkpoint continue sync.put.store.process $watch 0
-tg --url $alice_local.url checkpoint disable sync.put.store.process $watch
+tg --url $alice_local.url checkpoint unwatch sync.put.store.process $watch
 success (job recv --tag $push --timeout 30sec) "alice's push should complete"
 success (job recv --tag $pull --timeout 30sec) "bob's pull should complete"
 

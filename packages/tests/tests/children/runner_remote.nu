@@ -31,12 +31,12 @@ let path = artifact {
 		export function c() { return "c"; }
 	',
 }
-let finish_watch = tg --url $runner.url checkpoint enable runner.process.finish | from json | get watch
+let finish_watch = tg --url $runner.url checkpoint watch runner.process.finish | from json | get watch
 let process = tg --url $local.url build --no-tokens --remote --detach $path | referent node
 tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 
 # Hold control reads on the remote so children can only arrive from runner state.
-let response_watch = tg --url $remote.url --token $root_token checkpoint enable process.control.response.publish --params '{"kind":"get_children"}' | from json | get watch
+let response_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.response.publish --params '{"kind":"get_children"}' | from json | get watch
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let stream_job = job spawn {
 	let job_id = job id
@@ -71,16 +71,16 @@ assert equal ($tail | each { get process | split row '?' | first }) ($listed | s
 let empty = timeout 10s tg --url $runner.url process children --remote --length 0 $process | from json
 assert equal $empty []
 
-tg --url $remote.url --token $root_token checkpoint disable process.control.response.publish $response_watch
+tg --url $remote.url --token $root_token checkpoint unwatch process.control.response.publish $response_watch
 tg --url $runner.url checkpoint continue runner.process.finish $finish_watch 2
 tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 let params = { id: $process } | to json --raw
-let remote_finish_watch = tg --url $remote.url --token $root_token checkpoint enable process.control.finish --params $params | from json | get watch
+let remote_finish_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.finish --params $params | from json | get watch
 tg --url $runner.url checkpoint continue runner.process.finish $finish_watch 3
-tg --url $runner.url checkpoint disable runner.process.finish $finish_watch
+tg --url $runner.url checkpoint unwatch runner.process.finish $finish_watch
 tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.finish $remote_finish_watch | ignore
 assert equal (job recv --tag $stream_job --timeout 10sec) 'event: end' "the attached children stream must end before remote completion is published"
-tg --url $remote.url --token $root_token checkpoint disable process.control.finish $remote_finish_watch
+tg --url $remote.url --token $root_token checkpoint unwatch process.control.finish $remote_finish_watch
 let output = timeout 30s tg --url $local.url wait $process | complete
 success $output
 

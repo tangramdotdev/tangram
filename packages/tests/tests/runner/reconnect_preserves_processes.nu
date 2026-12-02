@@ -26,7 +26,7 @@ let path = artifact {
 }
 
 # Hold the process on the runner after it exits and before it finishes.
-let exit_watch = tg --url $runner.url checkpoint enable runner.process.exit | from json | get watch
+let exit_watch = tg --url $runner.url checkpoint watch runner.process.exit | from json | get watch
 let id = tg --url $local.url build --wait --no-tokens --remote --detach $path | referent node
 assert equal (tg --url $remote.url --token $root_token get $id | from json | get status) "started"
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.exit $exit_watch | complete) "the process must run on the runner"
@@ -39,7 +39,7 @@ let remote = server start $remote
 
 # Let the process finish after the restart.
 tg --url $runner.url checkpoint continue runner.process.exit $exit_watch 0
-tg --url $runner.url checkpoint disable runner.process.exit $exit_watch
+tg --url $runner.url checkpoint unwatch runner.process.exit $exit_watch
 
 let output = timeout 60s tg --url $local.url process wait $id | complete
 success $output "the process must finish after the runner reconnects"

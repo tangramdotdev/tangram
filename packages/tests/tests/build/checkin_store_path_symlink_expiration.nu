@@ -56,7 +56,7 @@ for case in [
 	}
 
 	set_time $server '2026-01-01T00:00:40Z'
-	let watch = tg --token $root_token checkpoint enable runner.process.start | from json | get watch
+	let watch = tg --token $root_token checkpoint watch runner.process.start | from json | get watch
 	let process = tg --token $root_token run --no-tokens $'--sandbox=($sandbox)' --detach $reference | referent node
 	let output = tg --token $root_token checkpoint wait --timeout 30s runner.process.start $watch | complete
 	success $output "the process must reach the start checkpoint"
@@ -65,7 +65,7 @@ for case in [
 	success $output "the process must be indexed before the input authorization token expires"
 	set_time $server $case.time
 	tg --token $root_token checkpoint continue runner.process.start $watch 0
-	tg --token $root_token checkpoint disable runner.process.start $watch
+	tg --token $root_token checkpoint unwatch runner.process.start $watch
 	let output = timeout 30s tg --token $root_token wait $process | from json
 	assert equal $output.exit 0
 	tg --token $root_token sandbox destroy $sandbox

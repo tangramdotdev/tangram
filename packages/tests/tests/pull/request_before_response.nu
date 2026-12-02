@@ -10,12 +10,12 @@ let local = server spawn --name local --config {
 }
 let file = tg --url $remote.url put --no-tokens 'tg.file("hello")' | referent node
 let response_watch = (
-	tg --url $remote.url checkpoint enable sync.request.response
+	tg --url $remote.url checkpoint watch sync.request.response
 	| from json
 	| get watch
 )
 let node_watch = (
-	tg --url $remote.url checkpoint enable sync.put.input.node
+	tg --url $remote.url checkpoint watch sync.put.input.node
 	| from json
 	| get watch
 )
@@ -29,8 +29,8 @@ let pull = job spawn {
 tg --url $remote.url checkpoint wait sync.request.response $response_watch | ignore
 tg --url $remote.url checkpoint wait sync.put.input.node $node_watch | ignore
 tg --url $remote.url checkpoint continue sync.put.input.node $node_watch 0
-tg --url $remote.url checkpoint disable sync.put.input.node $node_watch
+tg --url $remote.url checkpoint unwatch sync.put.input.node $node_watch
 tg --url $remote.url checkpoint continue sync.request.response $response_watch 0
-tg --url $remote.url checkpoint disable sync.request.response $response_watch
+tg --url $remote.url checkpoint unwatch sync.request.response $response_watch
 
 success (job recv --tag $pull --timeout 10sec)

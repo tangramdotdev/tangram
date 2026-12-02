@@ -18,7 +18,7 @@ let path = artifact {
 	tangram.ts: 'import a from "a/^1"; export default () => a;'
 }
 
-let lock_watch = checkpoint enable checkin.lock.write --params { path: $path }
+let lock_watch = checkpoint watch checkin.lock.write --params { path: $path }
 let checkin = job spawn {
 	let job_id = job id
 	let output = tg checkin --no-tokens --watch $path | complete
@@ -30,7 +30,7 @@ checkpoint wait $lock_watch | ignore
 'added during first lock write' | save ($path | path join added1.txt)
 
 checkpoint continue $lock_watch
-checkpoint disable $lock_watch
+checkpoint unwatch $lock_watch
 let output = job recv --tag $checkin --timeout 10sec
 success $output
 
@@ -43,7 +43,7 @@ assert equal (tg read $'($watched)?get=added1.txt') 'added during first lock wri
 let dep3 = artifact { tangram.ts: '// a 1.2.0' }
 tg tag -p a/1.2.0 $dep3
 
-let lock_watch = checkpoint enable checkin.lock.write --params { path: $path }
+let lock_watch = checkpoint watch checkin.lock.write --params { path: $path }
 let checkin = job spawn {
 	let job_id = job id
 	let output = tg checkin --no-tokens --watch $path --update a | complete
@@ -55,7 +55,7 @@ checkpoint wait $lock_watch | ignore
 'added during update lock write' | save ($path | path join added2.txt)
 
 checkpoint continue $lock_watch
-checkpoint disable $lock_watch
+checkpoint unwatch $lock_watch
 job recv --tag $checkin --timeout 10sec | ignore
 
 let watched = tg checkin --no-tokens --watch $path | referent node

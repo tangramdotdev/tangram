@@ -31,17 +31,17 @@ def receive_checkin [job: int] {
 }
 
 let output_watch = (
-	tg checkpoint enable checkin.progress.output
+	tg checkpoint watch checkin.progress.output
 	| from json
 	| get watch
 )
 let subscribe_watch = (
-	tg checkpoint enable checkin.progress.subscribe
+	tg checkpoint watch checkin.progress.subscribe
 	| from json
 	| get watch
 )
 let subscribed_watch = (
-	tg checkpoint enable checkin.progress.subscribed
+	tg checkpoint watch checkin.progress.subscribed
 	| from json
 	| get watch
 )
@@ -63,9 +63,9 @@ for hit in 0..1 {
 	tg checkpoint continue checkin.progress.subscribed $subscribed_watch $hit
 }
 tg checkpoint continue checkin.progress.output $output_watch 0
-tg checkpoint disable checkin.progress.output $output_watch
-tg checkpoint disable checkin.progress.subscribe $subscribe_watch
-tg checkpoint disable checkin.progress.subscribed $subscribed_watch
+tg checkpoint unwatch checkin.progress.output $output_watch
+tg checkpoint unwatch checkin.progress.subscribe $subscribe_watch
+tg checkpoint unwatch checkin.progress.subscribed $subscribed_watch
 
 for checkin in $checkins {
 	receive_checkin $checkin

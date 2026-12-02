@@ -29,7 +29,7 @@ let data = tg process get $process
 
 # Hold the update task so that the queue cannot drain.
 let batch_watch = (
-	tg checkpoint enable indexer.update.storage_and_metadata.batch
+	tg checkpoint watch indexer.update.storage_and_metadata.batch
 	| from json
 	| get watch
 )
@@ -40,7 +40,7 @@ $data | tg process put $process
 
 # Watch cleaning only now, so that the hit below is necessarily a deletion that follows the queued update.
 let delete_watch = (
-	tg checkpoint enable cleaning.process.delete --params $'{"process": "($process)"}'
+	tg checkpoint watch cleaning.process.delete --params $'{"process": "($process)"}'
 	| from json
 	| get watch
 )
@@ -49,11 +49,11 @@ let delete_watch = (
 advance_time $local 2sec
 tg checkpoint wait cleaning.process.delete $delete_watch | ignore
 tg checkpoint continue cleaning.process.delete $delete_watch 0
-tg checkpoint disable cleaning.process.delete $delete_watch
+tg checkpoint unwatch cleaning.process.delete $delete_watch
 
 # Release the update task.
 tg checkpoint continue indexer.update.storage_and_metadata.batch $batch_watch 0
-tg checkpoint disable indexer.update.storage_and_metadata.batch $batch_watch
+tg checkpoint unwatch indexer.update.storage_and_metadata.batch $batch_watch
 
 # The update queue must drain.
 let index = timeout 15 tg index | complete

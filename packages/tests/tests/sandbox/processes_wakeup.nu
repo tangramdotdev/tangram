@@ -15,7 +15,7 @@ let runner = server spawn --name runner --config {
 }
 let sandbox = tg --url $local_owner.url sandbox create --no-tokens | referent node
 tg --url $local_owner.url index
-let watch = tg --url $local_owner.url checkpoint enable sandbox.get.index | from json | get watch
+let watch = tg --url $local_owner.url checkpoint watch sandbox.get.index | from json | get watch
 let socket = $local_owner.url | str replace 'http+unix://' '' | url decode | path expand
 let reader = job spawn {
 	let job_id = job id
@@ -23,7 +23,7 @@ let reader = job spawn {
 	$output | job send --tag $job_id 0
 }
 tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.get.index $watch | ignore
-tg --url $local_owner.url checkpoint disable sandbox.get.index $watch
+tg --url $local_owner.url checkpoint unwatch sandbox.get.index $watch
 tg --url $runner.url sandbox destroy $sandbox
 let output = job recv --tag $reader --timeout 10sec
 assert ($output | str contains 'event: end')

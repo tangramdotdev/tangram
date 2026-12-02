@@ -58,7 +58,7 @@ let path = artifact {
 }
 
 let start_watch = (
-	tg --url $runner.url checkpoint enable runner.process.start
+	tg --url $runner.url checkpoint watch runner.process.start
 	| from json
 	| get watch
 )
@@ -75,7 +75,7 @@ wait_for_exit $pid
 let remote = server start $remote
 
 tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
-tg --url $runner.url checkpoint disable runner.process.start $start_watch
+tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
 
 let output = tg --url $local.url wait $process | from json
 assert equal $output.output 42

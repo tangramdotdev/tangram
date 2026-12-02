@@ -19,7 +19,7 @@ for order in [process sandbox] {
 	let local = server spawn --name $'local-($order)' --config {
 		remotes: { default: { token: $alice.token, url: $remote.url } },
 	}
-	let start_watch = tg --url $runner.url checkpoint enable runner.process.start | from json | get watch
+	let start_watch = tg --url $runner.url checkpoint watch runner.process.start | from json | get watch
 	let path = artifact {
 		tangram.ts: '
 			export default async function () {
@@ -37,35 +37,35 @@ for order in [process sandbox] {
 	# Let the scheduled parent initialize before watching the shortcut.
 	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch | complete)
 	tg --url $remote.url --token $root_token index
-	let sandbox_watch = tg --url $remote.url --token $root_token checkpoint enable sandbox.control.connect | from json | get watch
-	let process_watch = tg --url $remote.url --token $root_token checkpoint enable process.control.index.started | from json | get watch
-	let process_submitted = tg --url $remote.url --token $root_token checkpoint enable process.control.index.submitted | from json | get watch
-	let sandbox_submitted = tg --url $remote.url --token $root_token checkpoint enable sandbox.control.index.submitted | from json | get watch
+	let sandbox_watch = tg --url $remote.url --token $root_token checkpoint watch sandbox.control.connect | from json | get watch
+	let process_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.index.started | from json | get watch
+	let process_submitted = tg --url $remote.url --token $root_token checkpoint watch process.control.index.submitted | from json | get watch
+	let sandbox_submitted = tg --url $remote.url --token $root_token checkpoint watch sandbox.control.index.submitted | from json | get watch
 	tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
 	let sandbox = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.connect $sandbox_watch | from json | get params.sandbox
 	let process = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.index.started $process_watch | from json | get params.process
 	let start_write = if $order == sandbox {
 		let params = { started_process: true } | to json --raw
-		tg --url $remote.url --token $root_token checkpoint enable index.write --params $params | from json | get watch
+		tg --url $remote.url --token $root_token checkpoint watch index.write --params $params | from json | get watch
 	} else { null }
 
 	# Either stream can submit initialization while the other is still preparing.
 	if $order == process {
-		tg --url $remote.url --token $root_token checkpoint disable process.control.index.started $process_watch
+		tg --url $remote.url --token $root_token checkpoint unwatch process.control.index.started $process_watch
 		success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.index.submitted $process_submitted | complete)
 		tg --url $remote.url --token $root_token index
 		let sandboxes = tg --url $remote.url --token $alice.token sandbox list --owner $alice.user.id | from json | get node
 		assert ($sandbox in $sandboxes) "process initialization should index the sandbox with its owner"
-		tg --url $remote.url --token $root_token checkpoint disable sandbox.control.connect $sandbox_watch
+		tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.connect $sandbox_watch
 	} else {
-		tg --url $remote.url --token $root_token checkpoint disable sandbox.control.connect $sandbox_watch
+		tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.connect $sandbox_watch
 		success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.index.submitted $sandbox_submitted | complete)
-		tg --url $remote.url --token $root_token checkpoint disable process.control.index.started $process_watch
+		tg --url $remote.url --token $root_token checkpoint unwatch process.control.index.started $process_watch
 	}
 	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.index.submitted $process_submitted | complete)
 	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.index.submitted $sandbox_submitted | complete)
-	tg --url $remote.url --token $root_token checkpoint disable process.control.index.submitted $process_submitted
-	tg --url $remote.url --token $root_token checkpoint disable sandbox.control.index.submitted $sandbox_submitted
+	tg --url $remote.url --token $root_token checkpoint unwatch process.control.index.submitted $process_submitted
+	tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.index.submitted $sandbox_submitted
 	if $start_write != null {
 		success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s index.write $start_write | complete)
 		let index = job spawn {
@@ -74,17 +74,17 @@ for order in [process sandbox] {
 			$output | job send --tag $job_id 0
 		}
 		assert equal (try { job recv --tag $index --timeout 1sec } catch { null }) null "tg index must wait for the submitted initialization"
-		tg --url $remote.url --token $root_token checkpoint disable index.write $start_write
+		tg --url $remote.url --token $root_token checkpoint unwatch index.write $start_write
 		success (job recv --tag $index --timeout 30sec)
 	}
 	tg --url $remote.url --token $root_token index
 
 	# Hold terminal writes after submission, without holding their control responses.
 	let params = { finished_process: true } | to json --raw
-	let finish_write = tg --url $remote.url --token $root_token checkpoint enable index.write --params $params | from json | get watch
+	let finish_write = tg --url $remote.url --token $root_token checkpoint watch index.write --params $params | from json | get watch
 	let params = { destroyed_sandbox: true } | to json --raw
-	let destroy_write = tg --url $remote.url --token $root_token checkpoint enable index.write --params $params | from json | get watch
-	let destroyed = tg --url $runner.url checkpoint enable runner.sandbox.destroyed | from json | get watch
+	let destroy_write = tg --url $remote.url --token $root_token checkpoint watch index.write --params $params | from json | get watch
+	let destroyed = tg --url $runner.url checkpoint watch runner.sandbox.destroyed | from json | get watch
 	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch | complete)
 	let status = job spawn {
 		let job_id = job id
@@ -92,7 +92,7 @@ for order in [process sandbox] {
 		$output | job send --tag $job_id 0
 	}
 	assert equal (try { job recv --tag $status --timeout 1sec } catch { null }) null "the status stream must remain open while the process is running"
-	tg --url $runner.url checkpoint disable runner.process.start $start_watch
+	tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
 	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s index.write $finish_write | complete)
 
 	# Indexing must wait for the process write, but process control may already have closed.
@@ -102,7 +102,7 @@ for order in [process sandbox] {
 		$output | job send --tag $job_id 0
 	}
 	assert equal (try { job recv --tag $index --timeout 1sec } catch { null }) null "tg index must wait for the submitted process write"
-	tg --url $remote.url --token $root_token checkpoint disable index.write $finish_write
+	tg --url $remote.url --token $root_token checkpoint unwatch index.write $finish_write
 
 	# Allow process indexing to complete before waiting for sandbox teardown.
 	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s index.write $destroy_write | complete)
@@ -115,10 +115,10 @@ for order in [process sandbox] {
 		$output | job send --tag $job_id 0
 	}
 	assert equal (try { job recv --tag $sandbox_index --timeout 1sec } catch { null }) null "tg index must wait for the submitted sandbox write"
-	tg --url $remote.url --token $root_token checkpoint disable index.write $destroy_write
+	tg --url $remote.url --token $root_token checkpoint unwatch index.write $destroy_write
 	success (job recv --tag $index --timeout 30sec)
 	success (job recv --tag $sandbox_index --timeout 30sec)
-	tg --url $runner.url checkpoint disable runner.sandbox.destroyed $destroyed
+	tg --url $runner.url checkpoint unwatch runner.sandbox.destroyed $destroyed
 
 	# Process control may close after Finish is acknowledged, so observe completion after indexing commits.
 	let output = job recv --tag $status --timeout 10sec

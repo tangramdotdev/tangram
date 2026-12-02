@@ -15,7 +15,7 @@ let path = tg checkout $id | str trim
 # Put an untouched object whose removal shows that the cleaner has processed everything that expired with it.
 let sentinel = tg put --no-tokens 'tg.file("sentinel")' | referent node
 tg index
-let delete = checkpoint enable cleaning.object.delete --params { object: $sentinel }
+let delete = checkpoint watch cleaning.object.delete --params { object: $sentinel }
 
 # Reuse the checkout regularly.
 for _ in 1..2 {
@@ -29,7 +29,7 @@ for _ in 1..2 {
 # Advance the clock past the ttl since the checkout was created, and wait for the cleaner to remove the sentinel.
 advance_time $server 4sec
 checkpoint pass $delete | ignore
-checkpoint disable $delete
+checkpoint unwatch $delete
 
 # The reused checkout is still usable.
 assert equal (open ($path | path join hello.txt)) 'hello'

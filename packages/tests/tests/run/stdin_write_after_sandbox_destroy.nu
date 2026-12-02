@@ -16,22 +16,22 @@ let path = artifact {
 }
 
 let attach_watch = (
-	tg checkpoint enable process.wait.attach
+	tg checkpoint watch process.wait.attach
 	| from json
 	| get watch
 )
 let stdin_watch = (
-	tg checkpoint enable runner.process.control.stdin.write
+	tg checkpoint watch runner.process.control.stdin.write
 	| from json
 	| get watch
 )
 let destroyed_watch = (
-	tg checkpoint enable runner.sandbox.destroyed
+	tg checkpoint watch runner.sandbox.destroyed
 	| from json
 	| get watch
 )
 let retention_watch = (
-	tg checkpoint enable runner.process.control.retention.finished
+	tg checkpoint watch runner.process.control.retention.finished
 	| from json
 	| get watch
 )
@@ -61,7 +61,7 @@ let hit = tg checkpoint wait --timeout 10s process.wait.attach $attach_watch | f
 let process = $hit.params.process
 let pid = open --raw $pid_path | str trim | into int
 tg checkpoint continue process.wait.attach $attach_watch 0
-tg checkpoint disable process.wait.attach $attach_watch
+tg checkpoint unwatch process.wait.attach $attach_watch
 
 # Write to the process's stdin and hold the write in the runner.
 let write = job spawn {
@@ -75,16 +75,16 @@ let write = job spawn {
 tg checkpoint wait --timeout 10s runner.process.control.stdin.write $stdin_watch | ignore
 
 # Disconnect the client so that the wait lease is dropped and the sandbox is destroyed while the sandbox process is still running.
-let retention = checkpoint enable clock.sleep --params { duration: '1s' }
+let retention = checkpoint watch clock.sleep --params { duration: '1s' }
 kill --signal 9 $pid
 let output = tg checkpoint wait --timeout 10s runner.sandbox.destroyed $destroyed_watch | complete
 success $output "the sandbox should be destroyed while the stdin write is held"
 tg checkpoint continue runner.sandbox.destroyed $destroyed_watch 0
-tg checkpoint disable runner.sandbox.destroyed $destroyed_watch
+tg checkpoint unwatch runner.sandbox.destroyed $destroyed_watch
 
 # Advance the clock past the process state retention window once it starts.
 checkpoint pass $retention | ignore
-checkpoint disable $retention
+checkpoint unwatch $retention
 advance_time $local 1sec
 
 # Hold the retention window open so that the held write is not aborted before it is serviced.
@@ -93,7 +93,7 @@ success $output "process control should reach the end of its retention window"
 
 # Release the write, which is now serviced after the sandbox connection is gone.
 tg checkpoint continue runner.process.control.stdin.write $stdin_watch 0
-tg checkpoint disable runner.process.control.stdin.write $stdin_watch
+tg checkpoint unwatch runner.process.control.stdin.write $stdin_watch
 
 let output = try { job recv --tag $write --timeout 10sec } catch { null }
 if $output == null {
@@ -102,7 +102,7 @@ if $output == null {
 success $output "a stdin write serviced after the sandbox is destroyed must return EOF"
 
 tg checkpoint continue runner.process.control.retention.finished $retention_watch 0
-tg checkpoint disable runner.process.control.retention.finished $retention_watch
+tg checkpoint unwatch runner.process.control.retention.finished $retention_watch
 
 ^bash -c 'echo > "$1"' _ $trigger_path
 let output = try { job recv --tag $run --timeout 15sec } catch { null }

@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn --config { advanced: { checkpoints: true } }
 
 # Hold the runner before it observes the exit.
-let exited_watch = tg checkpoint enable runner.process.exited | from json | get watch
+let exited_watch = tg checkpoint watch runner.process.exited | from json | get watch
 
 # Run a process that exits immediately, holding the client's stdin open with a pipe so that it does not close the process's stdin on its own.
 let fifo_directory = mktemp -d
@@ -30,7 +30,7 @@ let output = ^bash -c 'exec "$1" process stdio write "$2" --stream stdin < /dev/
 success $output "the stdin close should succeed"
 
 # Release the runner and the client's stdin, and the run completes.
-tg checkpoint disable runner.process.exited $exited_watch
+tg checkpoint unwatch runner.process.exited $exited_watch
 ^bash -c ': > "$1"' _ $trigger_path
 let output = job recv --tag $run --timeout 30sec
 success $output "the run should complete"

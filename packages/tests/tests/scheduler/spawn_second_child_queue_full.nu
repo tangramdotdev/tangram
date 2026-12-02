@@ -28,11 +28,11 @@ let path = artifact {
 }
 
 # Hold the process before it runs, and fill the queue with a sandbox that waits for the capacity that the process holds.
-let start = checkpoint enable runner.process.start
+let start = checkpoint watch runner.process.start
 let root = tg build --detach --verbose $path | from json | get process
 checkpoint wait $start | ignore
 tg sandbox create --no-tokens | ignore
-checkpoint disable $start
+checkpoint unwatch $start
 
 let output = timeout 30s tg wait $root | complete
 success $output 'the process should spawn its second child while the queue is full'

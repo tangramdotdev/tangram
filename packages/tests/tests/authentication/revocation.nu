@@ -23,34 +23,34 @@ assert equal (send_stripe_webhook $a $secret $ready) 200
 
 let token = tg --url $a.url --token $alice.token user token create | from json
 assert equal (tg --url $b.url --token $token.token whoami) $alice.user.id
-let invalidated = checkpoint enable authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
+let invalidated = checkpoint watch authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
 tg --url $a.url --token $alice.token user token delete $token.id
 checkpoint pass $invalidated | ignore
-checkpoint disable $invalidated
+checkpoint unwatch $invalidated
 assert equal (tg --url $b.url --token $token.token whoami) 'anonymous' 'the other region retained the deleted user token'
 
 assert equal (tg --url $b.url --token $alice.token whoami) $alice.user.id
-let invalidated = checkpoint enable authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
+let invalidated = checkpoint watch authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
 tg --url $a.url --token $alice.token logout
 checkpoint pass $invalidated | ignore
-checkpoint disable $invalidated
+checkpoint unwatch $invalidated
 assert equal (tg --url $b.url --token $alice.token whoami) 'anonymous' 'the other region retained the logged-out session'
 
 let runner = tg --url $a.url --token $root runner create | from json
 let token = tg --url $a.url --token $root runner token create $runner.data.id | from json
 assert equal (tg --url $b.url --token $token.token whoami) $runner.data.id
-let invalidated = checkpoint enable authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
+let invalidated = checkpoint watch authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
 tg --url $a.url --token $root runner token delete $runner.data.id $token.id
 checkpoint pass $invalidated | ignore
-checkpoint disable $invalidated
+checkpoint unwatch $invalidated
 assert equal (tg --url $b.url --token $token.token whoami) 'anonymous' 'the other region retained the deleted runner token'
 
 let token = tg --url $a.url --token $root runner token create $runner.data.id | from json
 assert equal (tg --url $b.url --token $token.token whoami) $runner.data.id
-let invalidated = checkpoint enable authentication.cache.invalidated --params { id: $runner.data.id, kind: principal } --token $root --url $b.url
+let invalidated = checkpoint watch authentication.cache.invalidated --params { id: $runner.data.id, kind: principal } --token $root --url $b.url
 tg --url $a.url --token $root runner delete $runner.data.id
 checkpoint pass $invalidated | ignore
-checkpoint disable $invalidated
+checkpoint unwatch $invalidated
 assert equal (tg --url $b.url --token $token.token whoami) 'anonymous' 'the other region retained the deleted runner principal'
 
 stop_stripe $stripe

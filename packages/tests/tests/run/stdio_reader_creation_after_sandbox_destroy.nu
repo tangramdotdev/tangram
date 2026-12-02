@@ -17,12 +17,12 @@ let path = artifact {
 }
 
 let reader_watch = (
-	tg checkpoint enable runner.process.control.reader.create --params '{"stream":"stdout"}'
+	tg checkpoint watch runner.process.control.reader.create --params '{"stream":"stdout"}'
 	| from json
 	| get watch
 )
 let exited_watch = (
-	tg checkpoint enable runner.process.exited
+	tg checkpoint watch runner.process.exited
 	| from json
 	| get watch
 )
@@ -37,11 +37,11 @@ let run = job spawn {
 tg checkpoint wait runner.process.control.reader.create $reader_watch | ignore
 tg checkpoint wait runner.process.exited $exited_watch | ignore
 tg checkpoint continue runner.process.exited $exited_watch 0
-tg checkpoint disable runner.process.exited $exited_watch
+tg checkpoint unwatch runner.process.exited $exited_watch
 
 # Release the stdout reader creation after the process has exited.
 tg checkpoint continue runner.process.control.reader.create $reader_watch 0
-tg checkpoint disable runner.process.control.reader.create $reader_watch
+tg checkpoint unwatch runner.process.control.reader.create $reader_watch
 
 let output = job recv --tag $run --timeout 10sec
 success $output

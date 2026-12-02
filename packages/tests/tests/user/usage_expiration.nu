@@ -33,10 +33,10 @@ let carol = tg login --verbose --name carol | from json
 
 # Alice owns one retained object and one transient object. Bob owns one transient object.
 let kept = tg --token $alice.token put --no-tokens 'tg.file("keep")' | referent node
-let watch = tg --token $root_token checkpoint enable permission_capture.written --params ({ resource: $kept } | to json --raw) | from json | get watch
+let watch = tg --token $root_token checkpoint watch permission_capture.written --params ({ resource: $kept } | to json --raw) | from json | get watch
 tg --token $alice.token tag keep $kept
 success (tg --token $root_token checkpoint wait --timeout 10s permission_capture.written $watch | complete)
-tg --token $root_token checkpoint disable permission_capture.written $watch
+tg --token $root_token checkpoint unwatch permission_capture.written $watch
 tg --token $alice.token put --no-tokens 'tg.file("remove")' | referent node
 tg --token $bob.token put --no-tokens 'tg.file("remove")' | referent node
 tg --token $alice.token index --database

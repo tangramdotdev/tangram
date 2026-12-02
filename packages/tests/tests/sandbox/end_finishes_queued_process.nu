@@ -34,7 +34,7 @@ for command in [stop destroy] {
 	tg --url $remote.url --token $root_token spawn --no-tokens $'--sandbox=($sandbox)' $loop | ignore
 
 	# Spawn a second process in the sandbox, and hold the scheduler after it records the process and before it sends the process to the sandbox's runner.
-	let request = checkpoint enable scheduler.process.spawn --params { sandbox: $sandbox } --token $root_token --url $remote.url
+	let request = checkpoint watch scheduler.process.spawn --params { sandbox: $sandbox } --token $root_token --url $remote.url
 	let url = $remote.url
 	job spawn {
 		tg --url $url --token $root_token spawn --no-tokens $'--sandbox=($sandbox)' $finish | complete | ignore
@@ -47,7 +47,7 @@ for command in [stop destroy] {
 
 	# End the boot, and let the scheduler send the process to the runner of the boot that ended.
 	tg --url $remote.url --token $root_token sandbox $command --wait $sandbox
-	checkpoint disable $request
+	checkpoint unwatch $request
 
 	# The queued process finishes failed.
 	let outcome = tg --url $remote.url --token $root_token wait $process | from json

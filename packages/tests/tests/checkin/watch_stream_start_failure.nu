@@ -27,7 +27,7 @@ for existing_watch in [false true] {
 
 	# Watch for the existing watch to apply the edit of the root module.
 	let event = if $existing_watch {
-		checkpoint enable watch.event --params { path: ($package | path join tangram.ts) }
+		checkpoint watch watch.event --params { path: ($package | path join tangram.ts) }
 	}
 
 	# Import 4,100 external files to exceed the stream's path limit. Each module imports at most 900 files to stay under the object children limit.
@@ -47,7 +47,7 @@ for existing_watch in [false true] {
 	# Check in the expanded package after the existing watch applies the edit of the root module, which was written after the modules. The watched checkin fails to start the stream and discards the watch's graph.
 	if $existing_watch {
 		checkpoint wait $event | ignore
-		checkpoint disable $event
+		checkpoint unwatch $event
 	}
 	let first = tg checkin --no-tokens $package --no-watch | referent node
 	let watched = tg checkin --no-tokens $package --watch | referent node
@@ -69,10 +69,10 @@ for existing_watch in [false true] {
 	assert equal $recovered (tg checkin --no-tokens $package --no-watch | referent node) "the recovered checkin should reflect the reduced imports"
 
 	# Edit the remaining external dependency after recovery, and wait for the watch to apply the edit.
-	let event = checkpoint enable watch.event --params { path: ($external | path join '0.txt') }
+	let event = checkpoint watch watch.event --params { path: ($external | path join '0.txt') }
 	'after the recovery' | save --force ($external | path join '0.txt')
 	checkpoint wait $event | ignore
-	checkpoint disable $event
+	checkpoint unwatch $event
 	let plain = tg checkin --no-tokens $package --no-watch | referent node
 	assert ($plain != $recovered) "the external edit should change the recovered package"
 	let watched = tg checkin --no-tokens $package --watch | referent node

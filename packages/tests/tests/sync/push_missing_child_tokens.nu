@@ -15,7 +15,7 @@ def test [hold_verification: bool ...args] {
 
 	# Hold the remote's index writes.
 	let batch_watch = (
-		tg --url $remote.url checkpoint enable index.write
+		tg --url $remote.url checkpoint watch index.write
 		| from json
 		| get watch
 	)
@@ -30,7 +30,7 @@ def test [hold_verification: bool ...args] {
 
 	# Hold the destination's fallback before it awaits the queued index writes.
 	let retry_watch = (
-		tg --url $remote.url checkpoint enable sync.get.pending.index --params ({ id: $file } | to json)
+		tg --url $remote.url checkpoint watch sync.get.pending.index --params ({ id: $file } | to json)
 		| from json
 		| get watch
 	)
@@ -44,7 +44,7 @@ def test [hold_verification: bool ...args] {
 
 	# Hold storage verification so destination availability must cancel it.
 	let verification_watch = if $hold_verification {
-		tg --url $local.url --token $root_token checkpoint enable verification.index --params ({ resource: $file, storage: true } | to json)
+		tg --url $local.url --token $root_token checkpoint watch verification.index --params ({ resource: $file, storage: true } | to json)
 		| from json
 		| get watch
 	} else { null }
@@ -62,13 +62,13 @@ def test [hold_verification: bool ...args] {
 
 	# Release the retry and the pending index writes once the destination starts waiting.
 	tg --url $remote.url checkpoint wait sync.get.pending.index $retry_watch | ignore
-	tg --url $remote.url checkpoint disable sync.get.pending.index $retry_watch
-	tg --url $remote.url checkpoint disable index.write $batch_watch
+	tg --url $remote.url checkpoint unwatch sync.get.pending.index $retry_watch
+	tg --url $remote.url checkpoint unwatch index.write $batch_watch
 
 	let output = job recv --tag $push --timeout 30sec
 	success $output
 	if $hold_verification {
-		tg --url $local.url --token $root_token checkpoint disable verification.index $verification_watch
+		tg --url $local.url --token $root_token checkpoint unwatch verification.index $verification_watch
 	}
 
 	# The transfer must still fail when no location has the child.

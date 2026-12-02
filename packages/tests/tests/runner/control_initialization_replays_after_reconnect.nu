@@ -25,8 +25,8 @@ let local = server spawn --name local --config {
 }
 
 # Hold sandbox creation and process start on the remote.
-let sandbox_start_watch = tg --url $remote.url --token $root_token checkpoint enable sandbox.control.shortcut.received | from json | get watch
-let process_start_watch = tg --url $remote.url --token $root_token checkpoint enable process.control.start.received | from json | get watch
+let sandbox_start_watch = tg --url $remote.url --token $root_token checkpoint watch sandbox.control.shortcut.received | from json | get watch
+let process_start_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.start.received | from json | get watch
 
 let path = artifact {
 	"example.tg.ts": '

@@ -27,7 +27,7 @@ let long = artifact {
 }
 
 let watch = (
-	tg checkpoint enable runner.sandbox.capacity.release
+	tg checkpoint watch runner.sandbox.capacity.release
 	| from json
 	| get watch
 )
@@ -38,7 +38,7 @@ tg cancel $process.process $process.lease
 # Wait until cancellation cleanup reaches the capacity release.
 tg checkpoint wait runner.sandbox.capacity.release $watch | ignore
 tg checkpoint continue runner.sandbox.capacity.release $watch 0
-tg checkpoint disable runner.sandbox.capacity.release $watch
+tg checkpoint unwatch runner.sandbox.capacity.release $watch
 
 let short = artifact {
 	tangram.ts: '

@@ -32,9 +32,9 @@ let runner = server spawn --name runner --config {
 	runner: { cpus: 2, id: $created.data.id, remote: default, token: $created.token.token },
 }
 
-let inserted_watch = tg --url $runner.url checkpoint enable runner.process.state.inserted | from json | get watch
-let sync_watch = tg --url $runner.url checkpoint enable runner.process.command.sync.started | from json | get watch
-let start_watch = tg --url $runner.url checkpoint enable runner.process.control.start.succeeded | from json | get watch
+let inserted_watch = tg --url $runner.url checkpoint watch runner.process.state.inserted | from json | get watch
+let sync_watch = tg --url $runner.url checkpoint watch runner.process.command.sync.started | from json | get watch
+let start_watch = tg --url $runner.url checkpoint watch runner.process.control.start.succeeded | from json | get watch
 
 let path = artifact {
 	tangram.ts: '
@@ -75,17 +75,17 @@ success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.comma
 let started = tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.start.succeeded $start_watch | complete
 success $started "Start must succeed while command sync is paused"
 assert equal ($started.stdout | from json | get params.process) $parent
-tg --url $runner.url checkpoint disable runner.process.control.start.succeeded $start_watch
+tg --url $runner.url checkpoint unwatch runner.process.control.start.succeeded $start_watch
 
 # The imported module must execute and Finish must be indexed before command sync is released.
 let outcome = timeout 30s tg --url $remote.url --token $alice.token wait $parent | from json
 tg --url $remote.url --token $alice.token index
 assert equal $outcome.exit 0
 assert equal $outcome.output 42
-tg --url $runner.url checkpoint disable runner.process.state.inserted $inserted_watch
+tg --url $runner.url checkpoint unwatch runner.process.state.inserted $inserted_watch
 
 # Release command sync and require the enclosing build to succeed.
-tg --url $runner.url checkpoint disable runner.process.command.sync.started $sync_watch
+tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $sync_watch
 let output = job recv --tag $build --timeout 60sec
 success $output "the build should succeed"
 assert equal ($output.stdout | str trim) '42'

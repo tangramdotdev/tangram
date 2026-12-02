@@ -12,7 +12,7 @@ def test [...args] {
 
 	# Hold the remote's index writes.
 	let batch_watch = (
-		tg --url $remote.url checkpoint enable index.write
+		tg --url $remote.url checkpoint watch index.write
 		| from json
 		| get watch
 	)
@@ -27,7 +27,7 @@ def test [...args] {
 
 	# Hold the local fallback before it awaits the queued index writes.
 	let retry_watch = (
-		tg --url $remote.url checkpoint enable sync.get.pending.index --params ({ id: $file } | to json)
+		tg --url $remote.url checkpoint watch sync.get.pending.index --params ({ id: $file } | to json)
 		| from json
 		| get watch
 	)
@@ -41,8 +41,8 @@ def test [...args] {
 
 	# Release the retry and the pending index writes once the destination starts waiting.
 	tg --url $remote.url checkpoint wait sync.get.pending.index $retry_watch | ignore
-	tg --url $remote.url checkpoint disable sync.get.pending.index $retry_watch
-	tg --url $remote.url checkpoint disable index.write $batch_watch
+	tg --url $remote.url checkpoint unwatch sync.get.pending.index $retry_watch
+	tg --url $remote.url checkpoint unwatch index.write $batch_watch
 
 	let output = job recv --tag $push --timeout 30sec
 	success $output

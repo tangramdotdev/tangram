@@ -26,8 +26,8 @@ failure (tg --token $bob.token get --bytes $file | complete) "the reader must no
 failure (tg --token $root_token get --bytes $missing | complete) "the dependency must be unavailable even to root."
 
 let params = { resource: $file } | to json --raw
-let write = tg --token $root_token checkpoint enable permission_capture.write --params $params | from json | get watch
-let written = tg --token $root_token checkpoint enable permission_capture.written --params $params | from json | get watch
+let write = tg --token $root_token checkpoint watch permission_capture.write --params $params | from json | get watch
+let written = tg --token $root_token checkpoint watch permission_capture.written --params $params | from json | get watch
 let source = '
 	export default function () {
 		return tg.directory({
@@ -46,8 +46,8 @@ tg --token $root_token index --database
 tg --token $root_token checkpoint wait --timeout 30s permission_capture.write $write | ignore
 tg --token $root_token checkpoint continue permission_capture.write $write 0
 tg --token $root_token checkpoint wait --timeout 30s permission_capture.written $written | ignore
-tg --token $root_token checkpoint disable permission_capture.write $write
-tg --token $root_token checkpoint disable permission_capture.written $written
+tg --token $root_token checkpoint unwatch permission_capture.write $write
+tg --token $root_token checkpoint unwatch permission_capture.written $written
 
 # Remove temporary proofs and delegations, leaving only the captured process permissions.
 tg --token $root_token tag put retained $process

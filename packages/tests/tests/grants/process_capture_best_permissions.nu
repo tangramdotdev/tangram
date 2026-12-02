@@ -29,7 +29,7 @@ let object = http get --headers { Accept: application/json, Authorization: $'Bea
 let subtree_token = $object.tokens.local.0
 
 let params = { resource: $file } | to json --raw
-let written = tg --token $root_token checkpoint enable permission_capture.written --params $params | from json | get watch
+let written = tg --token $root_token checkpoint watch permission_capture.written --params $params | from json | get watch
 let source = '
 	export default function () {
 		return tg.File.withReferent({
@@ -55,4 +55,4 @@ tg --token $root_token index
 # Bob can delegate the file subtree only if capture preserved the subtree permission.
 let delegated = tg --token $bob.token grant $carol.user.id object_subtree $file | complete
 success $delegated "capture must preserve the subtree proof found after its initial node proof."
-tg --token $root_token checkpoint disable permission_capture.written $written
+tg --token $root_token checkpoint unwatch permission_capture.written $written

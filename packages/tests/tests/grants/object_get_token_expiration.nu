@@ -29,7 +29,7 @@ let first = get-object $socket $alice.token $directory
 # A proof accepted before it expires must still bound tokens returned after it expires, so they no longer grant access.
 let child = $first.children | columns | first
 let params = { resource: $child } | to json --raw
-let watch = tg --token $root_token checkpoint enable verification.index --params $params | from json | get watch
+let watch = tg --token $root_token checkpoint watch verification.index --params $params | from json | get watch
 let job = job spawn {
 	let job_id = job id
 	let output = get-object $socket $bob.token $child --token $first.tokens.local.0
@@ -39,7 +39,7 @@ tg --token $root_token checkpoint wait --timeout 10s verification.index $watch |
 advance_time $local 3sec
 tg --token $root_token checkpoint continue verification.index $watch 0
 let delayed = job recv --tag $job --timeout 10sec
-tg --token $root_token checkpoint disable verification.index $watch
+tg --token $root_token checkpoint unwatch verification.index $watch
 failure (tg --token $bob.token get --bytes (reference $child $delayed.tokens.local.0) | complete) "a token returned under an expired proof must not grant access."
 
 # The expired token is ignored, and Alice's explicit grant authorizes fresh tokens.

@@ -28,7 +28,7 @@ export const value = 42;
 ',
 }
 # Watch the sync services stop, before any sync starts.
-let stopped_watch = tg --url $remote.url --token $root_token checkpoint enable sync.service.stopped | from json | get watch
+let stopped_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.stopped | from json | get watch
 let output = tg --url $local.url build --remote --cached=false --detach $path | complete
 success $output "the build should start"
 let process = $output.stdout | str trim | split row '?' | first
@@ -51,7 +51,7 @@ loop {
 	}
 	$hit += 1
 }
-tg --url $remote.url --token $root_token checkpoint disable sync.service.stopped $stopped_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.service.stopped $stopped_watch
 let token = $token | url encode --all
 let output = timeout 30s tg --url $local.url object get --remote --bytes $graph | complete
 success $output "the object get without the token should succeed"

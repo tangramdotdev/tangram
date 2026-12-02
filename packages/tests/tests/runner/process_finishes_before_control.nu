@@ -8,11 +8,11 @@ let local = server spawn --config {
 }
 
 for checkpoint in [runner.process.control.connect process.control.header] {
-	let control_watch = tg --url $local.url checkpoint enable $checkpoint | from json | get watch
-	let stored_watch = tg --url $local.url checkpoint enable runner.process.output.stored | from json | get watch
-	let finished_watch = tg --url $local.url checkpoint enable runner.process.finished | from json | get watch
-	let sent_watch = tg --url $local.url checkpoint enable runner.process.control.finish.sent | from json | get watch
-	let received_watch = tg --url $local.url checkpoint enable process.control.finish | from json | get watch
+	let control_watch = tg --url $local.url checkpoint watch $checkpoint | from json | get watch
+	let stored_watch = tg --url $local.url checkpoint watch runner.process.output.stored | from json | get watch
+	let finished_watch = tg --url $local.url checkpoint watch runner.process.finished | from json | get watch
+	let sent_watch = tg --url $local.url checkpoint watch runner.process.control.finish.sent | from json | get watch
+	let received_watch = tg --url $local.url checkpoint watch process.control.finish | from json | get watch
 
 	# Exercise the artifact outcome without waiting for log writes on the held connection.
 	let artifact = 'tg.file({ "contents": tg.blob("#!/bin/sh\nprintf \"%s\" \"$1\" > \"$TANGRAM_OUTPUT\""), "executable": true })'
@@ -26,15 +26,15 @@ for checkpoint in [runner.process.control.connect process.control.header] {
 	# Store the output while the connection or initial indexing is held.
 	success (tg --url $local.url checkpoint wait --timeout 30s $checkpoint $control_watch | complete) "should reach $checkpoint"
 	success (tg --url $local.url checkpoint wait --timeout 30s runner.process.output.stored $stored_watch | complete) "output collection should not wait for control"
-	tg --url $local.url checkpoint disable runner.process.output.stored $stored_watch
+	tg --url $local.url checkpoint unwatch runner.process.output.stored $stored_watch
 	success (tg --url $local.url checkpoint wait --timeout 30s runner.process.finished $finished_watch | complete) "completion should not wait for the control connection or indexing"
-	tg --url $local.url checkpoint disable runner.process.finished $finished_watch
+	tg --url $local.url checkpoint unwatch runner.process.finished $finished_watch
 	success (tg --url $local.url checkpoint wait --timeout 30s runner.process.control.finish.sent $sent_watch | complete) "Finish should be queued before control returns"
-	tg --url $local.url checkpoint disable runner.process.control.finish.sent $sent_watch
-	tg --url $local.url checkpoint disable $checkpoint $control_watch
+	tg --url $local.url checkpoint unwatch runner.process.control.finish.sent $sent_watch
+	tg --url $local.url checkpoint unwatch $checkpoint $control_watch
 
 	success (tg --url $local.url checkpoint wait --timeout 30s process.control.finish $received_watch | complete) "the runner should send Finish"
-	tg --url $local.url checkpoint disable process.control.finish $received_watch
+	tg --url $local.url checkpoint unwatch process.control.finish $received_watch
 	let output = job recv --tag $build --timeout 30sec
 	success $output "the build should complete after control is released"
 	let file = $output.stdout | str trim

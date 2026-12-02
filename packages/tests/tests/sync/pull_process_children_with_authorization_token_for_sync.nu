@@ -33,8 +33,8 @@ tg --url $alice_local.url process put $process ($data | to json)
 let blocker = tg --url $alice_local.url put --no-tokens 'tg.blob("later")' | referent node
 
 # Keep the push open after the process is stored, before its permissions can be indexed.
-let stored_watch = tg --url $remote.url --token $root_token checkpoint enable sync.get.store.process --params ({ id: $process } | to json --raw) | from json | get watch
-let blocker_watch = tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blocker } | to json --raw) | from json | get watch
+let stored_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.process --params ({ id: $process } | to json --raw) | from json | get watch
+let blocker_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blocker } | to json --raw) | from json | get watch
 let push_log = $env.TMPDIR | path join push.log
 '' | save --force $push_log
 let push = job spawn {
@@ -66,6 +66,6 @@ assert equal ($output.0.process | split row '?' | first) $child 'the pull should
 assert equal $output.0.cached true 'the pull should preserve the cached flag'
 
 # Finish the incoming sync only after the pull has succeeded.
-tg --url $remote.url --token $root_token checkpoint disable sync.get.store.process $stored_watch
-tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $blocker_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.process $stored_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $blocker_watch
 success (job recv --tag $push --timeout 10sec) 'the push should finish'

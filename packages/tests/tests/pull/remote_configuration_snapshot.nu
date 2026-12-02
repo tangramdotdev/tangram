@@ -12,7 +12,7 @@ let object = tg --url $local_source.url put --no-tokens 'tg.file("contents")' | 
 tg --url $local.url remote put default $local_source.url --trusted
 
 let watch = (
-	tg --url $local.url checkpoint enable push.source.remote.resolved
+	tg --url $local.url checkpoint watch push.source.remote.resolved
 	| from json
 	| get watch
 )
@@ -27,7 +27,7 @@ success $output "the pull should resolve the source remote"
 
 tg --url $local.url remote put default $local_replacement.url
 tg --url $local.url checkpoint continue push.source.remote.resolved $watch 0
-tg --url $local.url checkpoint disable push.source.remote.resolved $watch
+tg --url $local.url checkpoint unwatch push.source.remote.resolved $watch
 
 let output = try { job recv --tag $pull --timeout 30sec } catch { null }
 if $output == null {

@@ -9,7 +9,7 @@ let remote = server spawn --name remote --config {
 	roles: [api indexer scheduler],
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
-let connection = checkpoint enable runner.connection.accept --params { runner: $created.data.id } --token $root_token --url $remote.url
+let connection = checkpoint watch runner.connection.accept --params { runner: $created.data.id } --token $root_token --url $remote.url
 let runner = server spawn --name runner --config {
 	remotes: { default: { token: $created.token.token, url: $remote.url } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
@@ -33,10 +33,10 @@ let id = checkin push $remote $path --token $root_token
 
 # Let the scheduler finish recovery and accept the runner before holding the index writes that recovery awaits.
 checkpoint pass $connection | ignore
-checkpoint disable $connection
+checkpoint unwatch $connection
 
 # Hold the index writes of the child, so that the index does not have it.
-let write = checkpoint enable index.write --token $root_token --url $remote.url
+let write = checkpoint watch index.write --token $root_token --url $remote.url
 let parent = tg --url $remote.url --token $root_token spawn --network --no-tokens $id | referent node
 checkpoint wait $write | ignore
 
@@ -50,9 +50,9 @@ success $ready "the stdio read should succeed"
 assert equal $ready.stdout "ready\n" "the child should print that it is ready"
 
 # Signal the child, and hold the holder's reply, so that the signal's read of the index finds no child, after which the signal is sent again once the index has the child.
-let response = checkpoint enable process.control.response.publish --params { kind: signal, process: $child } --token $root_token --url $remote.url
-let index = checkpoint enable process.signal.index --params { process: $child } --token $root_token --url $remote.url
-let sent = checkpoint enable process.control.request.sent --params { kind: signal, process: $child } --token $root_token --url $remote.url
+let response = checkpoint watch process.control.response.publish --params { kind: signal, process: $child } --token $root_token --url $remote.url
+let index = checkpoint watch process.signal.index --params { process: $child } --token $root_token --url $remote.url
+let sent = checkpoint watch process.control.request.sent --params { kind: signal, process: $child } --token $root_token --url $remote.url
 let url = $remote.url
 let signal = job spawn {
 	let id = job id
@@ -63,14 +63,14 @@ checkpoint wait $response | ignore
 checkpoint pass $index | ignore
 
 # Let the index have the child, and then let the holder reply.
-checkpoint disable $write
+checkpoint unwatch $write
 checkpoint pass $index | ignore
-checkpoint disable $index
+checkpoint unwatch $index
 
 # Wait for the signal to be sent again, which the holder answers with its reply instead of signaling the child again.
 checkpoint pass $sent | ignore
-checkpoint disable $sent
-checkpoint disable $response
+checkpoint unwatch $sent
+checkpoint unwatch $response
 success (job recv --tag $signal --timeout 60sec) "the signal should succeed"
 
 # Stop the child, which handles the pending signals in the order of their numbers, so that it exits with the number of signals that it received.

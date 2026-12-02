@@ -44,7 +44,7 @@ success (tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $w
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 
 # Start the sandbox, and hold the runner after it starts the boot and before it answers the offer, which also holds its heartbeats.
-let accepted = checkpoint enable runner.control.offer_boot.accepted --params { sandbox: $sandbox } --url $runner.url
+let accepted = checkpoint watch runner.control.offer_boot.accepted --params { sandbox: $sandbox } --url $runner.url
 let url = $remote.url
 let start = job spawn {
 	let job_id = job id
@@ -53,19 +53,19 @@ let start = job spawn {
 checkpoint wait $accepted | ignore
 
 # Hold the index writes, so that the scheduler keeps the ended boot's entry, and advance the remote's clock past the runner ttl, so that the scheduler expires the runner and ends the boot as stopped.
-let index = checkpoint enable index.write --token $root_token --url $remote.url
-let ended = checkpoint enable scheduler.boot.end --params { sandbox: $sandbox } --token $root_token --url $remote.url
+let index = checkpoint watch index.write --token $root_token --url $remote.url
+let ended = checkpoint watch scheduler.boot.end --params { sandbox: $sandbox } --token $root_token --url $remote.url
 advance_time $remote 4sec
 checkpoint pass $ended | ignore
-checkpoint disable $ended
+checkpoint unwatch $ended
 
 # Let the runner answer the offer, and advance the remote's clock past the runner's scheduler ttl, so that the runner's control connection ends and the runner connects again while the scheduler keeps the ended boot's entry.
-let connect = checkpoint enable scheduler.runner.connect --params { runner: $created.data.id } --token $root_token --url $remote.url
-checkpoint disable $accepted
+let connect = checkpoint watch scheduler.runner.connect --params { runner: $created.data.id } --token $root_token --url $remote.url
+checkpoint unwatch $accepted
 advance_time $remote 2sec
 checkpoint wait $connect | ignore
-checkpoint disable $connect
-checkpoint disable $index
+checkpoint unwatch $connect
+checkpoint unwatch $index
 
 # Wait for the first start, which succeeds or fails depending on whether it saw the boot start before the runner expired.
 job recv --tag $start --timeout 30sec | ignore

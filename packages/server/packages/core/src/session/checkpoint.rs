@@ -1,15 +1,15 @@
 use {crate::Session, tangram_client::prelude::*};
 
 impl tg::instance::Checkpoint for Session {
-	async fn try_enable_checkpoint(
+	async fn try_watch_checkpoint(
 		&self,
 		checkpoint: &str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> tg::Result<Option<tg::checkpoint::enable::Output>> {
+		arg: tg::checkpoint::watch::Arg,
+	) -> tg::Result<Option<tg::checkpoint::watch::Output>> {
 		self.server
 			.components
 			.checkpoint
-			.try_enable_checkpoint(self, checkpoint, arg)
+			.try_watch_checkpoint(self, checkpoint, arg)
 			.await
 	}
 
@@ -39,11 +39,11 @@ impl tg::instance::Checkpoint for Session {
 			.await
 	}
 
-	async fn try_disable_checkpoint(&self, checkpoint: &str, watch: u64) -> tg::Result<Option<()>> {
+	async fn try_unwatch_checkpoint(&self, checkpoint: &str, watch: u64) -> tg::Result<Option<()>> {
 		self.server
 			.components
 			.checkpoint
-			.try_disable_checkpoint(self, checkpoint, watch)
+			.try_unwatch_checkpoint(self, checkpoint, watch)
 			.await
 	}
 

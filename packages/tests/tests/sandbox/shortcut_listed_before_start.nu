@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let server = server spawn --config { advanced: { checkpoints: true } }
 
 # Hold the spawn when its sandbox's control connects, before the process starts.
-let connect = checkpoint enable sandbox.control.connect
+let connect = checkpoint watch sandbox.control.connect
 let spawn = job spawn {
 	let id = job id
 	tg spawn --no-tokens --verbose --sandbox --executable /bin/sh -- -c 'exit 0' | complete | job send --tag $id 0
@@ -17,7 +17,7 @@ assert equal ($listed | length) 1 'the sandbox should be listed before the proce
 assert equal ($listed | first | get data.status) starting
 
 # Let the spawn return, and the sandbox is listed with its process.
-checkpoint disable $connect
+checkpoint unwatch $connect
 let output = job recv --tag $spawn --timeout 30sec
 success $output 'the spawn should succeed'
 let process = $output.stdout | from json | get process

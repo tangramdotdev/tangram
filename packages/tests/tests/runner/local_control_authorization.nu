@@ -32,7 +32,7 @@ let value = ['tg.file({ "contents": tg.blob(' ($script | to json --raw) '), "exe
 let file = tg --url $remote.url --token $remote_root put --no-tokens $value | referent node
 
 for authority in [remote local] {
-	let watch = tg --url $runner.url --token $runner_root checkpoint enable runner.process.state.inserted | from json | get watch
+	let watch = tg --url $runner.url --token $runner_root checkpoint watch runner.process.state.inserted | from json | get watch
 	let arg = { command: { node: { executable: { node: { artifact: $file } } } }, sandbox: {}, stdin: pipe, stdout: pipe, stderr: pipe } | to json --raw
 	let spawn = job spawn {
 		let job_id = job id
@@ -41,7 +41,7 @@ for authority in [remote local] {
 		$output | job send --tag $job_id 0
 	}
 	tg --url $runner.url --token $runner_root checkpoint wait --timeout 30s runner.process.state.inserted $watch | ignore
-	tg --url $runner.url --token $runner_root checkpoint disable runner.process.state.inserted $watch
+	tg --url $runner.url --token $runner_root checkpoint unwatch runner.process.state.inserted $watch
 	let spawned = job recv --tag $spawn --timeout 30sec
 	let process = $spawned.process
 	let capability = $spawned.tokens.local.0 | token body

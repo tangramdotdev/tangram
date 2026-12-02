@@ -55,7 +55,7 @@ def checkin_background [path: path] {
 
 # Hold the next checkin after it snapshots the watch.
 let snapshot_watch = (
-	tg checkpoint enable checkin.watch.snapshot --params '{"solve":true,"updates":""}'
+	tg checkpoint watch checkin.watch.snapshot --params '{"solve":true,"updates":""}'
 	| from json
 	| get watch
 )
@@ -69,6 +69,6 @@ tg watch touch $path $lockfile_path
 
 # The checkin must reject the stale snapshot.
 tg checkpoint continue checkin.watch.snapshot $snapshot_watch 0
-tg checkpoint disable checkin.watch.snapshot $snapshot_watch
+tg checkpoint unwatch checkin.watch.snapshot $snapshot_watch
 let output = job recv --tag $checkin --timeout 10sec
 failure $output "the checkin should reject a concurrent lockfile change"

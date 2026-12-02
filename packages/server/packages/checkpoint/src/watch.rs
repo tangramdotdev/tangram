@@ -8,21 +8,21 @@ use {
 };
 
 impl Component {
-	pub(crate) async fn try_enable_checkpoint(
+	pub(crate) async fn try_watch_checkpoint(
 		&self,
 		session: &Session,
 		checkpoint: &str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> tg::Result<Option<tg::checkpoint::enable::Output>> {
+		arg: tg::checkpoint::watch::Arg,
+	) -> tg::Result<Option<tg::checkpoint::watch::Output>> {
 		let Some(checkpoints) = Self::checkpoint_state(session)? else {
 			return Ok(None);
 		};
-		let watch = checkpoints.enable(checkpoint, arg);
-		let output = tg::checkpoint::enable::Output { watch };
+		let watch = checkpoints.watch(checkpoint, arg);
+		let output = tg::checkpoint::watch::Output { watch };
 		Ok(Some(output))
 	}
 
-	pub(crate) async fn enable_checkpoint_request(
+	pub(crate) async fn watch_checkpoint_request(
 		&self,
 		session: &Session,
 		request: http::Request<BoxBody>,
@@ -32,11 +32,11 @@ impl Component {
 			.json()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
-		let arg: tg::checkpoint::enable::Arg = arg;
+		let arg: tg::checkpoint::watch::Arg = arg;
 		let Some(output) = self
-			.try_enable_checkpoint(session, checkpoint, arg)
+			.try_watch_checkpoint(session, checkpoint, arg)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to enable the checkpoint"))?
+			.map_err(|error| tg::error!(!error, "failed to watch the checkpoint"))?
 		else {
 			return Ok(http::Response::builder()
 				.not_found()

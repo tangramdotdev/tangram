@@ -13,8 +13,8 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
 let sandbox = tg --url $local_owner.url sandbox create --no-tokens | referent node
-let index = tg --url $local_owner.url checkpoint enable sandbox.destroy.index | from json | get watch
-let control = tg --url $local_owner.url checkpoint enable sandbox.destroy.control | from json | get watch
+let index = tg --url $local_owner.url checkpoint watch sandbox.destroy.index | from json | get watch
+let control = tg --url $local_owner.url checkpoint watch sandbox.destroy.control | from json | get watch
 let socket = $local_owner.url | str replace 'http+unix://' '' | url decode | path expand
 let destroyer = job spawn {
 	let job_id = job id
@@ -26,7 +26,7 @@ tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.destroy.control 
 tg --url $runner.url sandbox destroy $sandbox
 timeout 10s tg --url $local_owner.url sandbox wait $sandbox | ignore
 tg --url $local_owner.url index
-tg --url $local_owner.url checkpoint disable sandbox.destroy.index $index
+tg --url $local_owner.url checkpoint unwatch sandbox.destroy.index $index
 let output = job recv --tag $destroyer --timeout 5sec
 assert equal $output.status 409
-tg --url $local_owner.url checkpoint disable sandbox.destroy.control $control
+tg --url $local_owner.url checkpoint unwatch sandbox.destroy.control $control

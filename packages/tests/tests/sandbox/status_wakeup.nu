@@ -15,7 +15,7 @@ let runner = server spawn --name runner --config {
 }
 let sandbox = tg --url $local_owner.url sandbox create --no-tokens | referent node
 tg --url $local_owner.url index
-let watch = tg --url $local_owner.url checkpoint enable sandbox.get.control | from json | get watch
+let watch = tg --url $local_owner.url checkpoint watch sandbox.get.control | from json | get watch
 let reader = job spawn {
 	let job_id = job id
 	let output = timeout 10s tg --url $local_owner.url sandbox wait $sandbox | complete
@@ -26,4 +26,4 @@ tg --url $runner.url sandbox destroy $sandbox
 let output = job recv --tag $reader --timeout 15sec
 success $output
 assert equal ($output.stdout | from json) {}
-tg --url $local_owner.url checkpoint disable sandbox.get.control $watch
+tg --url $local_owner.url checkpoint unwatch sandbox.get.control $watch

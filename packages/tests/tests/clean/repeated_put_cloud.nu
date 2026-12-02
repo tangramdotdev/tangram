@@ -23,10 +23,10 @@ tg index
 assert equal (rows $keyspace) 2 'each put must store a row'
 
 # Clean the object.
-let delete = checkpoint enable cleaning.object.delete --params { object: ($id | referent node) }
+let delete = checkpoint watch cleaning.object.delete --params { object: ($id | referent node) }
 advance_time $local 2min
 checkpoint pass $delete | ignore
-checkpoint disable $delete
+checkpoint unwatch $delete
 assert equal (rows $keyspace) 0 'cleaning must delete the rows of both puts'
 let output = tg object get $id | complete
 failure $output 'the cleaned object must not be readable'

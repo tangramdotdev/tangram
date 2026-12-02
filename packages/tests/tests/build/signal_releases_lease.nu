@@ -15,7 +15,7 @@ let path = artifact {
 }
 
 # Start a build that waits for the process.
-let watch = tg checkpoint enable process.wait.attach | from json | get watch
+let watch = tg checkpoint watch process.wait.attach | from json | get watch
 let pid_path = mktemp
 let tangram = which tg | where type == external | get path | first
 let build = job spawn {
@@ -26,7 +26,7 @@ let build = job spawn {
 }
 let hit = tg checkpoint wait process.wait.attach $watch | from json
 tg checkpoint continue process.wait.attach $watch 0
-tg checkpoint disable process.wait.attach $watch
+tg checkpoint unwatch process.wait.attach $watch
 let process = $hit.params.process
 
 # Terminate the build, which exits without waiting for the process.

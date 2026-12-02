@@ -15,12 +15,12 @@ let path = artifact {
 
 # Hold the end of the command transfer and observe when the process finishes.
 let transfer_watch = (
-	tg --url $local.url checkpoint enable sync.put.end
+	tg --url $local.url checkpoint watch sync.put.end
 	| from json
 	| get watch
 )
 let finish_watch = (
-	tg --url $remote.url checkpoint enable runner.process.output.stored
+	tg --url $remote.url checkpoint watch runner.process.output.stored
 	| from json
 	| get watch
 )
@@ -37,9 +37,9 @@ success $output "the command transfer should send its objects"
 let output = tg --url $remote.url checkpoint wait --timeout 60s runner.process.output.stored $finish_watch | complete
 success $output "the process should finish while the end of the command transfer is held"
 tg --url $remote.url checkpoint continue runner.process.output.stored $finish_watch 0
-tg --url $remote.url checkpoint disable runner.process.output.stored $finish_watch
+tg --url $remote.url checkpoint unwatch runner.process.output.stored $finish_watch
 tg --url $local.url checkpoint continue sync.put.end $transfer_watch 0
-tg --url $local.url checkpoint disable sync.put.end $transfer_watch
+tg --url $local.url checkpoint unwatch sync.put.end $transfer_watch
 
 let output = try { job recv --tag $build --timeout 60sec } catch { null }
 assert ($output != null) "the build should finish"

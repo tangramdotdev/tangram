@@ -16,7 +16,7 @@ let path = artifact {
 let directory = $path | path join directory
 
 # Hold the first watched checkin after it reads the files, and change a file.
-let publish_watch = tg checkpoint enable checkin.watch.publish | from json | get watch
+let publish_watch = tg checkpoint watch checkin.watch.publish | from json | get watch
 let checkin = job spawn {
 	let job_id = job id
 	let output = tg checkin --no-tokens $path --watch | complete
@@ -25,7 +25,7 @@ let checkin = job spawn {
 tg checkpoint wait checkin.watch.publish $publish_watch | ignore
 'changed' | save --force ($directory | path join a.txt)
 tg checkpoint continue checkin.watch.publish $publish_watch 0
-tg checkpoint disable checkin.watch.publish $publish_watch
+tg checkpoint unwatch checkin.watch.publish $publish_watch
 job recv --tag $checkin --timeout 10sec | ignore
 
 # The next watched checkin must return the id of a cold checkin.

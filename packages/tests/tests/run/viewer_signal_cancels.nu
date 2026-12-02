@@ -17,7 +17,7 @@ let path = artifact {
 }
 
 let watch = (
-	tg checkpoint enable process.wait.attach
+	tg checkpoint watch process.wait.attach
 	| from json
 	| get watch
 )
@@ -56,4 +56,4 @@ for entry in ([
 	let state = tg sandbox get $sandbox | from json | get data
 	assert equal $state.status "destroyed" "cancelling the process should destroy its sandbox"
 }
-tg checkpoint disable process.wait.attach $watch
+tg checkpoint unwatch process.wait.attach $watch

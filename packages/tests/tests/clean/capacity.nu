@@ -18,7 +18,7 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 }
 
 # Watch every object deletion before the put, because capacity cleaning may collect the object as soon as it is indexed.
-let delete = checkpoint enable cleaning.object.delete
+let delete = checkpoint watch cleaning.object.delete
 let object = tg put --no-tokens 'tg.file("clean me")' | referent node
 tg index
 
@@ -28,6 +28,6 @@ advance_time $local 1min
 while (checkpoint pass $delete | get params.object) != $object {
 
 }
-checkpoint disable $delete
+checkpoint unwatch $delete
 let output = tg object get $object | complete
 failure $output "the object should be collected under capacity pressure"

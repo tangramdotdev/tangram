@@ -6,16 +6,16 @@ let local = server spawn --config {
 	advanced: { checkpoints: true },
 	runner: { process_state_ttl: 0 },
 }
-let finish_watch = tg checkpoint enable runner.process.finish | from json | get watch
-let control_watch = tg checkpoint enable runner.process.control.finished | from json | get watch
+let finish_watch = tg checkpoint watch runner.process.finish | from json | get watch
+let control_watch = tg checkpoint watch runner.process.control.finished | from json | get watch
 let path = artifact { tangram.ts: 'export default () => "done";' }
 let first = tg build --detach --verbose $path | from json
 let process = $first.process | split row '?' | first
 tg checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 tg index
 
-let batch_watch = tg checkpoint enable index.write --params '{"finished_process":true}' | from json | get watch
-tg checkpoint disable runner.process.finish $finish_watch
+let batch_watch = tg checkpoint watch index.write --params '{"finished_process":true}' | from json | get watch
+tg checkpoint unwatch runner.process.finish $finish_watch
 tg checkpoint wait --timeout 30s index.write $batch_watch | ignore
 tg checkpoint wait --timeout 30s runner.process.control.finished $control_watch | ignore
 
@@ -25,6 +25,6 @@ let second = $output.stdout | from json
 assert equal $second.cached true
 assert equal ($second.process | split row '?' | first) $process
 
-tg checkpoint disable runner.process.control.finished $control_watch
-tg checkpoint disable index.write $batch_watch
+tg checkpoint unwatch runner.process.control.finished $control_watch
+tg checkpoint unwatch index.write $batch_watch
 success (tg wait $second.process | complete)

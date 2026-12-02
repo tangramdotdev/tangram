@@ -57,10 +57,10 @@ let watches = [first second] | each {|text|
 	let value = ['tg.blob(' ($text | to json) ')'] | str join
 	let blob = tg --url $local.url put --no-tokens $value | referent node
 	let params = { id: $blob } | to json --raw
-	tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params $params | from json | get watch
+	tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params $params | from json | get watch
 }
 let capacities = $runners | each {|runner|
-	let watch = tg --url $runner.url checkpoint enable runner.sandbox.capacity.release | from json | get watch
+	let watch = tg --url $runner.url checkpoint watch runner.sandbox.capacity.release | from json | get watch
 	{ url: $runner.url, watch: $watch }
 }
 let build = job spawn {
@@ -76,11 +76,11 @@ assert equal (try { job recv --tag $build --timeout 0sec } catch { null }) null 
 
 # Release the transfers. The consumer reads both inputs.
 for watch in $watches {
-	tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $watch
+	tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $watch
 }
 let output = job recv --tag $build --timeout 60sec
 success $output
 assert equal ($output.stdout | from json) 'second first'
 for entry in $capacities {
-	tg --url $entry.url checkpoint disable runner.sandbox.capacity.release $entry.watch
+	tg --url $entry.url checkpoint unwatch runner.sandbox.capacity.release $entry.watch
 }

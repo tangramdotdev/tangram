@@ -42,7 +42,7 @@ let path = artifact {
 
 # Hold the outcome sync.
 let push_watch = (
-	tg --url $runner.url checkpoint enable runner.process.outcome.sync.started
+	tg --url $runner.url checkpoint watch runner.process.outcome.sync.started
 	| from json
 	| get watch
 )
@@ -76,7 +76,7 @@ if $output != null {
 
 # Release the sync. The read carries the authorization token for the process sync, so it retries until the contents land.
 tg --url $runner.url checkpoint continue runner.process.outcome.sync.started $push_watch 0
-tg --url $runner.url checkpoint disable runner.process.outcome.sync.started $push_watch
+tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.started $push_watch
 
 # The read completes with the pushed contents.
 let output = job recv --tag $read --timeout 30sec

@@ -43,7 +43,7 @@ let output = http post --full --allow-errors --max-time 10sec --unix-socket $soc
 assert equal $output.status 404 "an explicit local location must not match a remote-owned sandbox"
 tg --url $runner.url --token $root_token grant $alice.user.id parent $sandbox
 
-let report = tg --url $remote.url --token $root_token checkpoint enable sandbox.control.destroy | from json | get watch
+let report = tg --url $remote.url --token $root_token checkpoint watch sandbox.control.destroy | from json | get watch
 let output = http post --full --allow-errors --max-time 10sec --unix-socket $socket --headers $reader_headers $'http://localhost/sandboxes/($sandbox)/destroy' '{"location":"remote"}'
 assert equal $output.status 200
 tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sandbox.control.destroy $report | ignore
@@ -51,5 +51,5 @@ tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sandbox.c
 # Repeated destruction remains local while the owner has not committed the destruction report.
 let output = http post --full --allow-errors --max-time 10sec --unix-socket $socket --headers $reader_headers $'http://localhost/sandboxes/($sandbox)/destroy' '{"location":"remote"}'
 assert equal $output.status 409
-tg --url $remote.url --token $root_token checkpoint disable sandbox.control.destroy $report
+tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.destroy $report
 assert equal (timeout 30s tg --url $remote.url --token $root_token sandbox wait $sandbox | from json) {}

@@ -23,11 +23,11 @@ for multi_server in [false true] {
 	tg --url $local.url process status --until started $process | ignore
 
 	# Send SIGINT to the server, wait for its shutdown to stop the runner, and then let the shutdown continue.
-	let watch = tg --url $local.url checkpoint enable server.shutdown | from json | get watch
+	let watch = tg --url $local.url checkpoint watch server.shutdown | from json | get watch
 	let pid = server_pid $local.directory
 	^kill -INT $pid
 	tg --url $local.url checkpoint wait server.shutdown $watch | ignore
-	tg --url $local.url checkpoint disable server.shutdown $watch
+	tg --url $local.url checkpoint unwatch server.shutdown $watch
 
 	# Release the process by writing to the FIFO, which blocks until the process opens it. The server must exit once the process finishes.
 	^sh -c 'printf release > "$1"' _ $release

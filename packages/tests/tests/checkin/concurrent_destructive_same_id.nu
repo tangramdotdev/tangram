@@ -22,12 +22,12 @@ def checkin_background [path: path] {
 }
 
 let rename_watch = (
-	tg checkpoint enable checkin.checkout.destructive.rename
+	tg checkpoint watch checkin.checkout.destructive.rename
 	| from json
 	| get watch
 )
 let renamed_watch = (
-	tg checkpoint enable checkin.checkout.destructive.renamed
+	tg checkpoint watch checkin.checkout.destructive.renamed
 	| from json
 	| get watch
 )
@@ -46,8 +46,8 @@ tg checkpoint wait checkin.checkout.destructive.renamed $renamed_watch | ignore
 tg checkpoint continue checkin.checkout.destructive.rename $rename_watch 1
 
 tg checkpoint continue checkin.checkout.destructive.renamed $renamed_watch 0
-tg checkpoint disable checkin.checkout.destructive.renamed $renamed_watch
-tg checkpoint disable checkin.checkout.destructive.rename $rename_watch
+tg checkpoint unwatch checkin.checkout.destructive.renamed $renamed_watch
+tg checkpoint unwatch checkin.checkout.destructive.rename $rename_watch
 
 for checkin in $checkins {
 	let output = job recv --tag $checkin --timeout 10sec

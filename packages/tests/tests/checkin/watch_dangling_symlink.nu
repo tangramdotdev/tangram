@@ -18,10 +18,10 @@ assert equal $first $cold_first
 
 # Retarget the dangling symlink to an existing file.
 let link = $path | path join link
-let event = checkpoint enable watch.event --params { path: $link }
+let event = checkpoint watch watch.event --params { path: $link }
 ln -sf 'a.txt' $link
 checkpoint wait $event | ignore
-checkpoint disable $event
+checkpoint unwatch $event
 
 let second = tg checkin --no-tokens --watch $path | referent node
 let cold_second = tg checkin --no-tokens --no-watch $path | referent node
@@ -29,10 +29,10 @@ assert ($second != $first)
 assert equal $second $cold_second
 
 # Retarget the symlink back to a dangling target.
-let event = checkpoint enable watch.event --params { path: $link }
+let event = checkpoint watch watch.event --params { path: $link }
 ln -sf 'still_nonexistent' $link
 checkpoint wait $event | ignore
-checkpoint disable $event
+checkpoint unwatch $event
 
 let third = tg checkin --no-tokens --watch $path | referent node
 let cold_third = tg checkin --no-tokens --no-watch $path | referent node
@@ -48,10 +48,10 @@ ln -s 'missing_target' $root_link
 let root_first = tg checkin --no-tokens --watch --root $root_link | referent node
 assert equal $root_first (tg checkin --no-tokens --no-watch --root $root_link | referent node)
 
-let event = checkpoint enable watch.event --params { path: $root_link }
+let event = checkpoint watch watch.event --params { path: $root_link }
 ln -sf 'x.txt' $root_link
 checkpoint wait $event | ignore
-checkpoint disable $event
+checkpoint unwatch $event
 
 let root_second = tg checkin --no-tokens --watch --root $root_link | referent node
 let root_cold_second = tg checkin --no-tokens --no-watch --root $root_link | referent node

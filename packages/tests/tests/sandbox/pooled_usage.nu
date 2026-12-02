@@ -8,7 +8,7 @@ let local = server spawn --config {
 	advanced: { checkpoints: true },
 	runner: { memory_sampling_interval: 0.01, sandbox_pool_size: 1 },
 }
-let watch = tg checkpoint enable runner.sandbox.pool.take | from json | get watch
+let watch = tg checkpoint watch runner.sandbox.pool.take | from json | get watch
 let job = job spawn {
 	let job_id = job id
 	tg sandbox create --no-tokens --no-ttl --memory-min 1048576 | job send --tag $job_id 0
@@ -19,7 +19,7 @@ success (tg checkpoint wait --timeout 30s runner.sandbox.pool.take $watch | comp
 sleep 1sec
 let released_at = date now
 tg checkpoint continue runner.sandbox.pool.take $watch 0
-tg checkpoint disable runner.sandbox.pool.take $watch
+tg checkpoint unwatch runner.sandbox.pool.take $watch
 let sandbox = job recv --tag $job | referent node
 tg sandbox destroy --wait $sandbox
 let elapsed = (date now) - $released_at

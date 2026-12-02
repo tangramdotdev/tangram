@@ -4,7 +4,7 @@ use {
 };
 
 impl tg::Session {
-	pub async fn try_disable_checkpoint(
+	pub async fn try_unwatch_checkpoint(
 		&self,
 		checkpoint: &str,
 		watch: u64,

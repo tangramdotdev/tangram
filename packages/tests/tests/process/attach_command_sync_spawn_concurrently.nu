@@ -50,19 +50,19 @@ let command = (
 
 # Hold the executable blob so the scheduler receives the command before its full graph.
 let store_watch = (
-	tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blob } | to json --raw)
+	tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json --raw)
 	| from json
 	| get watch
 )
 let state_watch = (
-	tg --url $runner.url checkpoint enable runner.process.state.inserted
+	tg --url $runner.url checkpoint watch runner.process.state.inserted
 	| from json
 	| get watch
 )
 
 # Hold execution to isolate spawn ordering from concurrent artifact checkout.
-let run_watch = tg --url $runner.url checkpoint enable runner.process.run | from json | get watch
-let push_watch = tg --url $local.url checkpoint enable process.attach.command.push.finished | from json | get watch
+let run_watch = tg --url $runner.url checkpoint watch runner.process.run | from json | get watch
+let push_watch = tg --url $local.url checkpoint watch process.attach.command.push.finished | from json | get watch
 
 let run = job spawn {
 	let job_id = job id
@@ -71,15 +71,15 @@ let run = job spawn {
 }
 success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $store_watch | complete) "the command transfer should reach the executable blob"
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.state.inserted $state_watch | complete) "the process should be scheduled while the command transfer is blocked"
-tg --url $runner.url checkpoint disable runner.process.state.inserted $state_watch
+tg --url $runner.url checkpoint unwatch runner.process.state.inserted $state_watch
 let output = job recv --tag $run --timeout 30sec
 success $output "spawn should return while the command transfer is blocked"
 let process = $output.stdout | referent node
 
 # The client has exited, but the command transfer must continue in the background.
-tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $store_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $store_watch
 success (tg --url $local.url checkpoint wait --timeout 30s process.attach.command.push.finished $push_watch | complete) "the command transfer should finish after the spawn client exits"
-tg --url $local.url checkpoint disable process.attach.command.push.finished $push_watch
-tg --url $runner.url checkpoint disable runner.process.run $run_watch
+tg --url $local.url checkpoint unwatch process.attach.command.push.finished $push_watch
+tg --url $runner.url checkpoint unwatch runner.process.run $run_watch
 let output = tg --url $local.url process wait $process | from json
 assert equal $output.exit 0

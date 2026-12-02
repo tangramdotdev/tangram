@@ -13,7 +13,7 @@ let id = tg checkin --no-tokens $path | referent node
 tg tag put test $id
 let tag = tg tag get test | from json
 let watch = (
-	tg checkpoint enable tag.get.read --params ({ id: $tag.id } | to json)
+	tg checkpoint watch tag.get.read --params ({ id: $tag.id } | to json)
 	| from json
 	| get watch
 )
@@ -26,7 +26,7 @@ let get = job spawn {
 tg checkpoint wait tag.get.read $watch | ignore
 tg tag delete test
 tg checkpoint continue tag.get.read $watch 0
-tg checkpoint disable tag.get.read $watch
+tg checkpoint unwatch tag.get.read $watch
 
 let output = job recv --tag $get --timeout 10sec
 success $output

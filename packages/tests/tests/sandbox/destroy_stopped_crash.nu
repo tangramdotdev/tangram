@@ -19,7 +19,7 @@ let sandbox = tg --url $remote.url --token $root_token sandbox create --wait --n
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 
 # Destroy the sandbox, and kill the server after it records the destruction and before it hands the removal of the sandbox's directory to the scheduler.
-let remove = checkpoint enable sandbox.destroy.remove --params { sandbox: $sandbox } --token $root_token --url $remote.url
+let remove = checkpoint watch sandbox.destroy.remove --params { sandbox: $sandbox } --token $root_token --url $remote.url
 let url = $remote.url
 job spawn {
 	tg --url $url --token $root_token sandbox destroy $sandbox | complete | ignore

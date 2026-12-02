@@ -66,7 +66,7 @@ let blob = tg --url $local.url put --no-tokens 'tg.blob("first")' | referent nod
 let start_tag = random int 1000000..2000000
 def record_starts [runner: record, tag: int] {
 	let watch = (
-		tg --url $runner.url checkpoint enable runner.process.start
+		tg --url $runner.url checkpoint watch runner.process.start
 		| from json
 		| get watch
 	)
@@ -90,7 +90,7 @@ let recorders = $runners | each {|runner| record_starts $runner $start_tag }
 # Hold every runner's capacity release so the producer's runner stays busy after the producer finishes and the consumer lands on the third runner.
 let capacity_watches = $runners | each {|runner|
 	let watch = (
-		tg --url $runner.url checkpoint enable runner.sandbox.capacity.release
+		tg --url $runner.url checkpoint watch runner.sandbox.capacity.release
 		| from json
 		| get watch
 	)
@@ -99,14 +99,14 @@ let capacity_watches = $runners | each {|runner|
 
 # Hold the producer's output blob on the remote so that its push stays open.
 let blob_watch = (
-	tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blob } | to json)
+	tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json)
 	| from json
 	| get watch
 )
 
 # Watch the remote's store read of the blob so the test can prove the consumer's pull reaches the held object.
 let read_watch = (
-	tg --url $remote.url --token $root_token checkpoint enable sync.put.store.object --params ({ id: $blob } | to json)
+	tg --url $remote.url --token $root_token checkpoint watch sync.put.store.object --params ({ id: $blob } | to json)
 	| from json
 	| get watch
 )
@@ -115,13 +115,13 @@ let read_watch = (
 let read = job spawn {
 	let job_id = job id
 	let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 60s sync.put.store.object $read_watch | complete
-	tg --url $remote.url --token $root_token checkpoint disable sync.put.store.object $read_watch
+	tg --url $remote.url --token $root_token checkpoint unwatch sync.put.store.object $read_watch
 	$output | job send --tag $job_id 0
 }
 
 # Watch the control acknowledgement so the test can prove the consumer waits on the producer's sync.
 let ack_watch = (
-	tg --url $remote.url --token $root_token checkpoint enable sync.service.ack --params ({ node: $blob } | to json)
+	tg --url $remote.url --token $root_token checkpoint watch sync.service.ack --params ({ node: $blob } | to json)
 	| from json
 	| get watch
 )
@@ -139,7 +139,7 @@ success $output "the producer's push should reach its output blob"
 # The consumer asks the producer's sync to notify it when the blob is stored.
 let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 20s sync.service.ack $ack_watch | complete
 success $output "the producer's sync should acknowledge the consumer's request"
-tg --url $remote.url --token $root_token checkpoint disable sync.service.ack $ack_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.service.ack $ack_watch
 
 # The build waits for the blob rather than failing.
 let output = try { job recv --tag $wait --timeout 0sec } catch { null }
@@ -149,7 +149,7 @@ if $output != null {
 
 # Release the blob. The consumer's pull completes once the producer's push completes.
 tg --url $remote.url --token $root_token checkpoint continue sync.get.store.object $blob_watch 0
-tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $blob_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $blob_watch
 
 # The consumer reached the remote's store read.
 let output = job recv --tag $read --timeout 20sec
@@ -163,14 +163,14 @@ let output = tg --url $local.url read $file | complete
 success $output "the consumer's output should be readable"
 snapshot ($output.stdout | str trim) 'first second'
 for entry in $capacity_watches {
-	tg --url $entry.runner.url checkpoint disable runner.sandbox.capacity.release $entry.watch
+	tg --url $entry.runner.url checkpoint unwatch runner.sandbox.capacity.release $entry.watch
 }
 
 # The stealer ran on the parent's runner, and the producer and the consumer ran on the other two.
 let children = tg --url $local.url get $parent | from json | get children | each {|child| $child.process | split row '?' | first }
 let starts = 0..3 | each { job recv --tag $start_tag --timeout 30sec }
 for recorder in $recorders {
-	tg --url $recorder.url checkpoint disable runner.process.start $recorder.watch
+	tg --url $recorder.url checkpoint unwatch runner.process.start $recorder.watch
 }
 def runner_of [starts: list, process: string] {
 	$starts | where process == $process | get index | first

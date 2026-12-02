@@ -27,12 +27,12 @@ let command_value = (
 )
 let command = tg --url $remote.url put --no-tokens $command_value | referent node
 let file_watch = (
-	tg --url $local.url checkpoint enable sync.get.input.object --params ({ id: $file } | to json)
+	tg --url $local.url checkpoint watch sync.get.input.object --params ({ id: $file } | to json)
 	| from json
 	| get watch
 )
 let publish_watch = (
-	tg --url $local.url checkpoint enable sync.get.checkout.publish --params ({ artifact: $default_file } | to json)
+	tg --url $local.url checkpoint watch sync.get.checkout.publish --params ({ artifact: $default_file } | to json)
 	| from json
 	| get watch
 )
@@ -48,9 +48,9 @@ tg --url $local.url checkpoint wait sync.get.input.object $file_watch | ignore
 # Publish the blob's default checkout before the file arrives.
 tg --url $local.url checkpoint wait sync.get.checkout.publish $publish_watch | ignore
 tg --url $local.url checkpoint continue sync.get.checkout.publish $publish_watch 0
-tg --url $local.url checkpoint disable sync.get.checkout.publish $publish_watch
+tg --url $local.url checkpoint unwatch sync.get.checkout.publish $publish_watch
 tg --url $local.url checkpoint continue sync.get.input.object $file_watch 0
-tg --url $local.url checkpoint disable sync.get.input.object $file_watch
+tg --url $local.url checkpoint unwatch sync.get.input.object $file_watch
 
 success (job recv --tag $pull --timeout 10sec)
 

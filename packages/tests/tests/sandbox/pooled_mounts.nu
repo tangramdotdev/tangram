@@ -13,13 +13,13 @@ let local = server spawn --config {
 }
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten
 def create [args: list<string>] {
-	let checkpoint = checkpoint enable runner.sandbox.pool.take
+	let checkpoint = checkpoint watch runner.sandbox.pool.take
 	let job = job spawn {
 		let job_id = job id
 		tg sandbox create --no-tokens --no-ttl ...$args | job send --tag $job_id 0
 	}
 	checkpoint pass $checkpoint | ignore
-	checkpoint disable $checkpoint
+	checkpoint unwatch $checkpoint
 	job recv --tag $job | referent node
 }
 

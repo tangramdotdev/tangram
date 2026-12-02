@@ -30,7 +30,7 @@ tg checkin --no-tokens --watch --lock=file $module_path | ignore
 
 # Hold the next watched checkin after it writes its lock and before it publishes the watch.
 let publish_watch = (
-	tg checkpoint enable checkin.watch.publish --params ({ path: $module_path } | to json)
+	tg checkpoint watch checkin.watch.publish --params ({ path: $module_path } | to json)
 	| from json
 	| get watch
 )
@@ -45,6 +45,6 @@ tg checkpoint wait checkin.watch.publish $publish_watch | ignore
 tg watch touch $module_path ($path | path join package main.tg.lock)
 
 tg checkpoint continue checkin.watch.publish $publish_watch 0
-tg checkpoint disable checkin.watch.publish $publish_watch
+tg checkpoint unwatch checkin.watch.publish $publish_watch
 let output = job recv --tag $checkin --timeout 10sec
 success $output "the watched checkin should succeed"

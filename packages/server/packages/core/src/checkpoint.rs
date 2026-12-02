@@ -24,19 +24,12 @@ pub trait Component: crate::component::Lifecycle {
 		hit: u64,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
 
-	fn try_disable_checkpoint<'a>(
+	fn try_unwatch_checkpoint<'a>(
 		&'a self,
 		session: &'a Session,
 		checkpoint: &'a str,
 		watch: u64,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
-
-	fn try_enable_checkpoint<'a>(
-		&'a self,
-		session: &'a Session,
-		checkpoint: &'a str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::enable::Output>>>;
 
 	fn try_wait_checkpoint_hit<'a>(
 		&'a self,
@@ -45,6 +38,13 @@ pub trait Component: crate::component::Lifecycle {
 		watch: u64,
 		after: Option<u64>,
 	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::wait::Output>>>;
+
+	fn try_watch_checkpoint<'a>(
+		&'a self,
+		session: &'a Session,
+		checkpoint: &'a str,
+		arg: tg::checkpoint::watch::Arg,
+	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::watch::Output>>>;
 
 	fn request<'a>(
 		&'a self,

@@ -6,7 +6,7 @@ let server = server spawn --config { advanced: { checkpoints: true } }
 let tangram = which tg | where type == external | get path | first
 
 # Hold the spawn while its sandbox is being enqueued.
-let enqueued = checkpoint enable scheduler.sandbox.enqueued
+let enqueued = checkpoint watch scheduler.sandbox.enqueued
 let pid_path = mktemp
 let run = job spawn {
 	let id = job id

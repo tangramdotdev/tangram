@@ -27,7 +27,7 @@ let id = checkin push $remote $path --token $root_token
 let command = tg --url $url --token $root_token build $'($id)#sleep' | str trim
 
 # Spawn the process with a new sandbox, and hold the runner before the process connects.
-let connect = checkpoint enable runner.process.control.connect --url $runner.url
+let connect = checkpoint watch runner.process.control.connect --url $runner.url
 let job = job spawn {
 	let id = job id
 	timeout 60s tg --url $url --token $root_token process spawn --no-tokens $command | complete | job send --tag $id 0
@@ -40,7 +40,7 @@ let sandbox = tg --url $url --token $root_token process get $process | from json
 
 # Stop the sandbox while the process has not connected, and let the process continue.
 success (timeout 30s tg --url $url --token $root_token sandbox stop $sandbox | complete) "the stop should succeed"
-checkpoint disable $connect
+checkpoint unwatch $connect
 
 # The process fails, and the sandbox stops.
 let outcome = timeout 60s tg --url $url --token $root_token wait $process | from json

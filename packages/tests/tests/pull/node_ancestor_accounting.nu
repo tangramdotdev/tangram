@@ -28,26 +28,26 @@ tg --url $local_source.url push $process
 tg --url $remote.url wait $process
 
 let send_watch = (
-	tg --url $remote.url checkpoint enable sync.put.database.node.send --params ({
+	tg --url $remote.url checkpoint watch sync.put.database.node.send --params ({
 		id: $child.id,
 	} | to json)
 	| from json
 	| get watch
 )
 let store_watch = (
-	tg --url $local.url checkpoint enable sync.get.store.process --params ({ id: $process } | to json)
+	tg --url $local.url checkpoint watch sync.get.store.process --params ({ id: $process } | to json)
 	| from json
 	| get watch
 )
 let store_end_watch = (
-	tg --url $local.url checkpoint enable sync.get.store.process.end --params ({
+	tg --url $local.url checkpoint watch sync.get.store.process.end --params ({
 		id: $process,
 	} | to json)
 	| from json
 	| get watch
 )
 let ancestor_watch = (
-	tg --url $local.url checkpoint enable sync.get.input.node.ancestor --params ({
+	tg --url $local.url checkpoint watch sync.get.input.node.ancestor --params ({
 		id: $child.id,
 	} | to json)
 	| from json
@@ -66,9 +66,9 @@ tg --url $local.url checkpoint continue sync.get.store.process $store_watch 0
 tg --url $local.url checkpoint wait sync.get.store.process.end $store_end_watch | ignore
 tg --url $local.url checkpoint continue sync.get.store.process.end $store_end_watch 0
 tg --url $local.url checkpoint continue sync.get.input.node.ancestor $ancestor_watch 0
-tg --url $local.url checkpoint disable sync.get.input.node.ancestor $ancestor_watch
-tg --url $local.url checkpoint disable sync.get.store.process $store_watch
-tg --url $local.url checkpoint disable sync.get.store.process.end $store_end_watch
-tg --url $remote.url checkpoint disable sync.put.database.node.send $send_watch
+tg --url $local.url checkpoint unwatch sync.get.input.node.ancestor $ancestor_watch
+tg --url $local.url checkpoint unwatch sync.get.store.process $store_watch
+tg --url $local.url checkpoint unwatch sync.get.store.process.end $store_end_watch
+tg --url $remote.url checkpoint unwatch sync.put.database.node.send $send_watch
 success (job recv --tag $pull --timeout 10sec)
 assert equal (tg --url $local.url group get --local ancestor | from json | get id) $parent.id

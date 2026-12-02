@@ -40,7 +40,7 @@ failure (tg --url $bob_local.url get --local $file | complete) "bob should not h
 
 # Hold the blob's store write on the remote so that alice's push stays open.
 let watch = (
-	tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blob } | to json)
+	tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json)
 	| from json
 	| get watch
 )
@@ -80,7 +80,7 @@ if $output != null {
 
 # Release the blob. Both the push and the pull complete.
 tg --url $remote.url --token $root_token checkpoint continue sync.get.store.object $watch 0
-tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $watch
 success (job recv --tag $push --timeout 30sec) "alice's push should complete"
 success (job recv --tag $pull --timeout 30sec) "bob's pull should complete"
 let output = tg --url $bob_local.url get --local $file | complete

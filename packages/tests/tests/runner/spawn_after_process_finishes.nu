@@ -18,7 +18,7 @@ let local = server spawn --name local --config {
 }
 
 # Hold the spawn's watch of the process's status, so that the spawn observes the sandbox ending first.
-let status = checkpoint enable process.spawn.start.index --url $remote.url --token $root_token
+let status = checkpoint watch process.spawn.start.index --url $remote.url --token $root_token
 let path = artifact { tangram.ts: 'export default () => 42' }
 let build = job spawn {
 	let job_id = job id
@@ -30,4 +30,4 @@ checkpoint wait $status | ignore
 let output = job recv --tag $build --timeout 30sec
 success $output "the build must succeed when its process finishes before the spawn observes it"
 assert equal ($output.stdout | str trim) "42"
-checkpoint disable $status
+checkpoint unwatch $status

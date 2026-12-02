@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let server = server spawn --config { advanced: { checkpoints: true } }
 
 # Hold a write once it has written its blob, and clean while it is held.
-let written = checkpoint enable write.written
+let written = checkpoint watch write.written
 let write = job spawn {
 	let id = job id
 	'hello, world!' | tg write --no-tokens | complete | job send --tag $id 0
@@ -13,7 +13,7 @@ let write = job spawn {
 checkpoint wait $written | ignore
 success (tg clean | complete) 'the clean should succeed'
 checkpoint continue $written
-checkpoint disable $written
+checkpoint unwatch $written
 
 # The write completes, and its blob has its contents.
 let output = job recv --tag $write --timeout 60sec

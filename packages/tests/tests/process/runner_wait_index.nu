@@ -26,8 +26,8 @@ for location in [local remote] {
 	let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 	for case in [{ field: output, both: false, inherited: false }, { field: error, both: false, inherited: false }, { field: error, both: true, inherited: false }, { field: output, both: false, inherited: true }] {
 		let field = $case.field
-		let finish_watch = tg --url $runner.url --token $root_token checkpoint enable runner.process.finish | from json | get watch
-		let control_watch = tg --url $local_owner.url --token $root_token checkpoint enable process.control.finish | from json | get watch
+		let finish_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.finish | from json | get watch
+		let control_watch = tg --url $local_owner.url --token $root_token checkpoint watch process.control.finish | from json | get watch
 		let source = if $case.inherited {
 			'export default async () => {
 				const directory = await tg.directory({ shared: tg.file("output inherited"), private: tg.file("private") });
@@ -57,7 +57,7 @@ for location in [local remote] {
 
 		# Attach the reader before completion, then hold the finished-process batch.
 		let params = { process: $process } | to json --raw
-		let attach_watch = tg --url $runner.url --token $root_token checkpoint enable process.wait.attach --params $params | from json | get watch
+		let attach_watch = tg --url $runner.url --token $root_token checkpoint watch process.wait.attach --params $params | from json | get watch
 		let query = { lease: $spawned.lease, location: $location } | url build-query
 		let wait_job = job spawn {
 			let job_id = job id
@@ -71,13 +71,13 @@ for location in [local remote] {
 			$output | job send --tag $job_id 0
 		}
 		success (tg --url $runner.url --token $root_token checkpoint wait --timeout 10s process.wait.attach $attach_watch --after 0 | complete) "the node reader must attach before completion"
-		tg --url $runner.url --token $root_token checkpoint disable process.wait.attach $attach_watch
+		tg --url $runner.url --token $root_token checkpoint unwatch process.wait.attach $attach_watch
 		let batch_params = '{"finished_process":true}'
-		let batch_watch = tg --url $runner.url --token $root_token checkpoint enable index.write --params $batch_params | from json | get watch
-		tg --url $runner.url --token $root_token checkpoint disable runner.process.finish $finish_watch
+		let batch_watch = tg --url $runner.url --token $root_token checkpoint watch index.write --params $batch_params | from json | get watch
+		tg --url $runner.url --token $root_token checkpoint unwatch runner.process.finish $finish_watch
 		success (tg --url $runner.url --token $root_token checkpoint wait --timeout 30s index.write $batch_watch | complete) "the finished-process batch must reach the checkpoint"
 		let premature = try { job recv --tag $wait_job --timeout 1sec } catch { null }
-		tg --url $runner.url --token $root_token checkpoint disable index.write $batch_watch
+		tg --url $runner.url --token $root_token checkpoint unwatch index.write $batch_watch
 		success (tg --url $local_owner.url --token $root_token checkpoint wait --timeout 30s process.control.finish $control_watch | complete) "the control finish handler must reach the checkpoint"
 		let output = if $premature != null { $premature } else {
 			try { job recv --tag $wait_job --timeout 10sec } catch {
@@ -114,7 +114,7 @@ for location in [local remote] {
 		}
 		success $read "the field grant must authorize the object before the control finish handler runs"
 		assert ($read.stdout | str contains (if $field == output { 'output' } else { 'runner error' }))
-		tg --url $local_owner.url --token $root_token checkpoint disable process.control.finish $control_watch
+		tg --url $local_owner.url --token $root_token checkpoint unwatch process.control.finish $control_watch
 		failure (tg --url $runner.url --token $bob.token get $object_id | complete) "node permission must not grant access to the object"
 		failure (tg --url $runner.url --token $bob.token get $node_object | complete) "a live node reader must not receive output or error capabilities"
 		if $field == output and not $case.inherited {

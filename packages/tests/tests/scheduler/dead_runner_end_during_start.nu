@@ -43,7 +43,7 @@ success (tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $w
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 
 # Kill the runner, start it again, and hold its connection once it has read the sandboxes that the index records on it.
-let restarted = checkpoint enable scheduler.runner.restarted --params { runner: $created.data.id } --token $root_token --url $remote.url
+let restarted = checkpoint watch scheduler.runner.restarted --params { runner: $created.data.id } --token $root_token --url $remote.url
 let pid = server_pid $runner.directory
 kill --signal 9 $pid
 wait_for_exit $pid "the runner must exit"
@@ -55,7 +55,7 @@ success (timeout 30s tg --url $remote.url --token $root_token sandbox start $san
 
 # Let the connection continue. The sandbox starts on the restarted runner with its files.
 checkpoint pass $restarted
-checkpoint disable $restarted
+checkpoint unwatch $restarted
 let output = timeout 60s tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $read | complete
 success $output "the read should succeed"
 assert ($output.stdout | str contains "hello") "the file should survive the restart"

@@ -10,13 +10,13 @@ let local = server spawn --root --config {
 	scheduler: { default_storage: 67108864 },
 }
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten
-let checkpoint = checkpoint enable runner.sandbox.pool.take
+let checkpoint = checkpoint watch runner.sandbox.pool.take
 let job = job spawn {
 	let job_id = job id
 	tg sandbox create --no-tokens --no-ttl --storage-min 16777216 --storage 134217728 ...$mounts | job send --tag $job_id 0
 }
 checkpoint pass $checkpoint | ignore
-checkpoint disable $checkpoint
+checkpoint unwatch $checkpoint
 let sandbox = job recv --tag $job | referent node
 let script = r#'
 	set -eu

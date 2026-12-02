@@ -10,8 +10,8 @@ let local = server spawn --config {
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
 let carol = tg login --verbose --name carol | from json
-let runner_finish_watch = tg --token $root_token checkpoint enable runner.process.finish | from json | get watch
-let finish_watch = tg --token $root_token checkpoint enable process.control.finish | from json | get watch
+let runner_finish_watch = tg --token $root_token checkpoint watch runner.process.finish | from json | get watch
+let finish_watch = tg --token $root_token checkpoint watch process.control.finish | from json | get watch
 let path = artifact { tangram.ts: 'export default () => tg.file("output");' }
 let id = checkin push $local $path --token $alice.token
 let spawned = tg --token $alice.token build --detach --no-tokens --verbose $id | from json
@@ -63,7 +63,7 @@ snapshot --normalize $output.stderr '
 
 # Attach the node reader while the process is active, then finish without publishing to the index.
 let params = { process: $process } | to json --raw
-let attach_watch = tg --token $root_token checkpoint enable process.wait.attach --params $params | from json | get watch
+let attach_watch = tg --token $root_token checkpoint watch process.wait.attach --params $params | from json | get watch
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let query = { location: 'local(hint)', timeout: 0 } | url build-query
 for endpoint in ['' '/status' '/children'] {
@@ -77,8 +77,8 @@ let wait_job = job spawn {
 	$output | job send --tag $job_id 0
 }
 tg --token $root_token checkpoint wait --timeout 10s process.wait.attach $attach_watch | ignore
-tg --token $root_token checkpoint disable process.wait.attach $attach_watch
-tg --token $root_token checkpoint disable runner.process.finish $runner_finish_watch
+tg --token $root_token checkpoint unwatch process.wait.attach $attach_watch
+tg --token $root_token checkpoint unwatch runner.process.finish $runner_finish_watch
 tg --token $root_token checkpoint wait --timeout 30s process.control.finish $finish_watch | ignore
 let result = job recv --tag $wait_job --timeout 10sec
 let result = $result | lines | window 2 | where {|pair| $pair.0 == 'event: outcome' } | last | get 1 | str substring 6.. | from json
@@ -102,4 +102,4 @@ let output = tg --token $bob.token cat $result.output.value | complete
 success $output "an output reader must read the result"
 assert equal $output.stdout 'output'
 tg --token $root_token checkpoint continue process.control.finish $finish_watch 0
-tg --token $root_token checkpoint disable process.control.finish $finish_watch
+tg --token $root_token checkpoint unwatch process.control.finish $finish_watch

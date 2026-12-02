@@ -24,9 +24,9 @@ let runner = server spawn --name runner --config {
 	runner: { cpus: 3, id: $created.data.id, remote: default, token: $created.token.token },
 }
 
-let inserted_watch = tg --url $runner.url checkpoint enable runner.process.state.inserted | from json | get watch
-let sync_watch = tg --url $runner.url checkpoint enable runner.process.command.sync.started | from json | get watch
-let finished_watch = tg --url $runner.url checkpoint enable runner.process.finished | from json | get watch
+let inserted_watch = tg --url $runner.url checkpoint watch runner.process.state.inserted | from json | get watch
+let sync_watch = tg --url $runner.url checkpoint watch runner.process.command.sync.started | from json | get watch
+let finished_watch = tg --url $runner.url checkpoint watch runner.process.finished | from json | get watch
 
 let path = artifact {
 	tangram.ts: '
@@ -75,12 +75,12 @@ let finished = tg --url $runner.url checkpoint wait --timeout 30s runner.process
 success $finished "the child should finish while its parent command sync is held"
 assert equal ($finished.stdout | from json | get params.process) $child "the child should finish first"
 tg --url $runner.url checkpoint continue runner.process.finished $finished_watch 0
-tg --url $runner.url checkpoint disable runner.process.finished $finished_watch
-tg --url $runner.url checkpoint disable runner.process.state.inserted $inserted_watch
+tg --url $runner.url checkpoint unwatch runner.process.finished $finished_watch
+tg --url $runner.url checkpoint unwatch runner.process.state.inserted $inserted_watch
 
 # Release the parent's command sync.
 tg --url $runner.url checkpoint continue runner.process.command.sync.started $sync_watch 0
-tg --url $runner.url checkpoint disable runner.process.command.sync.started $sync_watch
+tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $sync_watch
 
 let output = job recv --tag $build --timeout 60sec
 success $output "the build should succeed"

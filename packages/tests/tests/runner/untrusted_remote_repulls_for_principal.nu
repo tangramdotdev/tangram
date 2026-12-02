@@ -32,7 +32,7 @@ assert equal (tg --url $runner.url availability --local $artifact_a | from json)
 
 # The process can read its executable node; the untrusted runner must prove access to its contents separately.
 let watch = (
-	tg --url $runner.url checkpoint enable sync.get.input.object --params ({ id: $contents } | to json)
+	tg --url $runner.url checkpoint watch sync.get.input.object --params ({ id: $contents } | to json)
 	| from json
 	| get watch
 )
@@ -45,7 +45,7 @@ let build = job spawn {
 let output = tg --url $runner.url checkpoint wait --timeout 30s sync.get.input.object $watch | complete
 success $output "Bob's process should re-pull artifact A's contents from an untrusted remote"
 tg --url $runner.url checkpoint continue sync.get.input.object $watch 0
-tg --url $runner.url checkpoint disable sync.get.input.object $watch
+tg --url $runner.url checkpoint unwatch sync.get.input.object $watch
 
 let output = try { job recv --tag $build --timeout 30sec } catch { null }
 if $output == null {

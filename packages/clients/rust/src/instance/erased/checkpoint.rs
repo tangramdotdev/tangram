@@ -4,11 +4,11 @@ use {
 };
 
 pub trait Checkpoint: Send + Sync + 'static {
-	fn try_enable_checkpoint<'a>(
+	fn try_watch_checkpoint<'a>(
 		&'a self,
 		checkpoint: &'a str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::enable::Output>>>;
+		arg: tg::checkpoint::watch::Arg,
+	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::watch::Output>>>;
 
 	fn try_wait_checkpoint_hit<'a>(
 		&'a self,
@@ -24,7 +24,7 @@ pub trait Checkpoint: Send + Sync + 'static {
 		hit: u64,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
 
-	fn try_disable_checkpoint<'a>(
+	fn try_unwatch_checkpoint<'a>(
 		&'a self,
 		checkpoint: &'a str,
 		watch: u64,
@@ -41,12 +41,12 @@ impl<T> Checkpoint for T
 where
 	T: tg::instance::Checkpoint,
 {
-	fn try_enable_checkpoint<'a>(
+	fn try_watch_checkpoint<'a>(
 		&'a self,
 		checkpoint: &'a str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::enable::Output>>> {
-		self.try_enable_checkpoint(checkpoint, arg).boxed()
+		arg: tg::checkpoint::watch::Arg,
+	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::watch::Output>>> {
+		self.try_watch_checkpoint(checkpoint, arg).boxed()
 	}
 
 	fn try_wait_checkpoint_hit<'a>(
@@ -69,12 +69,12 @@ where
 			.boxed()
 	}
 
-	fn try_disable_checkpoint<'a>(
+	fn try_unwatch_checkpoint<'a>(
 		&'a self,
 		checkpoint: &'a str,
 		watch: u64,
 	) -> BoxFuture<'a, tg::Result<Option<()>>> {
-		self.try_disable_checkpoint(checkpoint, watch).boxed()
+		self.try_unwatch_checkpoint(checkpoint, watch).boxed()
 	}
 
 	fn try_abort_checkpoint<'a>(

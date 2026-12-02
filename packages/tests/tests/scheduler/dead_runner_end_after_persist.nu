@@ -17,8 +17,8 @@ let runner = server spawn --name runner --config {
 wait_for_log $runner 'the runner is ready to accept work'
 
 # Hold the scheduler's first write of a new sandbox, and hold the runner once it receives the boot's offer.
-let persist = checkpoint enable scheduler.sandbox.persist --token $root_token --url $remote.url
-let offer = checkpoint enable runner.control.offer_boot --url $runner.url
+let persist = checkpoint watch scheduler.sandbox.persist --token $root_token --url $remote.url
+let offer = checkpoint watch runner.control.offer_boot --url $runner.url
 let url = $remote.url
 let create = job spawn {
 	let id = job id
@@ -34,6 +34,6 @@ wait_for_exit $pid "the runner must exit"
 success (timeout 60s tg --url $remote.url --token $root_token runner delete $created.data.id | complete) "the runner should be deleted"
 
 # Release the first write. The sandbox is stopped rather than left starting.
-checkpoint disable $persist
+checkpoint unwatch $persist
 job recv --tag $create --timeout 60sec | ignore
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until stopped $sandbox | complete) "the sandbox should be stopped"

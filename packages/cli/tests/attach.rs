@@ -127,7 +127,7 @@ async fn attach_remote() -> tg::Result<()> {
 	let (id, lease) = build(&remote, &package, &[]).await?;
 	let params = serde_json::json!({ "process": id.to_string() });
 	let release = remote
-		.enable_checkpoint(None, "process.wait.release", params)
+		.watch_checkpoint(None, "process.wait.release", params)
 		.await?;
 	let mut attach = Attach::open(&local, None, attach_arg(&id, Some(lease), "remote")?).await?;
 	attach.output().await?;
@@ -142,7 +142,7 @@ async fn attach_remote() -> tg::Result<()> {
 		.continue_checkpoint(None, "process.wait.release", release, 0)
 		.await?;
 	remote
-		.disable_checkpoint(None, "process.wait.release", release)
+		.unwatch_checkpoint(None, "process.wait.release", release)
 		.await?;
 	assert_ne!(status(&remote, &id).await?, "finished");
 	remote
@@ -216,11 +216,11 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 	// Store an executable command only on the local server, and hold its push and its run.
 	let (command, blob) = command(&local, None).await?;
 	let run = runner
-		.enable_checkpoint(None, "runner.process.run", serde_json::json!({}))
+		.watch_checkpoint(None, "runner.process.run", serde_json::json!({}))
 		.await?;
 	let params = serde_json::json!({ "id": blob });
 	let store = remote
-		.enable_checkpoint(Some(root_token), "sync.get.store.object", params)
+		.watch_checkpoint(Some(root_token), "sync.get.store.object", params)
 		.await?;
 
 	// Run the command through a connection that sends its requests once the header arrives.
@@ -270,10 +270,10 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 		})?
 		.map_err(|_| tg::error!("the connection task ended"))?;
 	remote
-		.disable_checkpoint(Some(root_token), "sync.get.store.object", store)
+		.unwatch_checkpoint(Some(root_token), "sync.get.store.object", store)
 		.await?;
 	runner
-		.disable_checkpoint(None, "runner.process.run", run)
+		.unwatch_checkpoint(None, "runner.process.run", run)
 		.await?;
 
 	// The buffered requests do not block the command sync, and every request completes.
@@ -306,11 +306,11 @@ async fn nonce() -> tg::Result<()> {
 	let nonce = tg::process::Nonce::new();
 	let heartbeat = "process.attach.service.heartbeat.request";
 	let watch = server
-		.enable_checkpoint(None, heartbeat, serde_json::json!({}))
+		.watch_checkpoint(None, heartbeat, serde_json::json!({}))
 		.await?;
 	let wait = tokio::spawn(wait_by_nonce(server.client()?, None, nonce));
 	server.wait_checkpoint(None, heartbeat, watch).await?;
-	server.disable_checkpoint(None, heartbeat, watch).await?;
+	server.unwatch_checkpoint(None, heartbeat, watch).await?;
 
 	// Spawn the process through an attach with the nonce.
 	let outcome = attach_with_nonce(&server, None, command, nonce).await?;
@@ -354,7 +354,7 @@ async fn nonce_principal() -> tg::Result<()> {
 	let nonce = tg::process::Nonce::new();
 	let heartbeat = "process.attach.service.heartbeat.request";
 	let watch = server
-		.enable_checkpoint(Some(root_token), heartbeat, serde_json::json!({}))
+		.watch_checkpoint(Some(root_token), heartbeat, serde_json::json!({}))
 		.await?;
 	let wait = tokio::spawn(wait_by_nonce(
 		server.client()?,
@@ -365,7 +365,7 @@ async fn nonce_principal() -> tg::Result<()> {
 		.wait_checkpoint(Some(root_token), heartbeat, watch)
 		.await?;
 	server
-		.disable_checkpoint(Some(root_token), heartbeat, watch)
+		.unwatch_checkpoint(Some(root_token), heartbeat, watch)
 		.await?;
 
 	// Spawn the process as alice through an attach with the nonce.
@@ -437,7 +437,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 		// Spawn the process on the scheduler, and wait for the runner to record it.
 		let inserted = "runner.process.state.inserted";
 		let watch = runner
-			.enable_checkpoint(Some(runner_root), inserted, serde_json::json!({}))
+			.watch_checkpoint(Some(runner_root), inserted, serde_json::json!({}))
 			.await?;
 		let arg = serde_json::from_value::<tg::process::spawn::Arg>(serde_json::json!({
 			"command": { "node": { "executable": { "node": { "artifact": file } } } },
@@ -465,7 +465,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 			.wait_checkpoint(Some(runner_root), inserted, watch)
 			.await?;
 		runner
-			.disable_checkpoint(Some(runner_root), inserted, watch)
+			.unwatch_checkpoint(Some(runner_root), inserted, watch)
 			.await?;
 		let spawned = tokio::time::timeout(Duration::from_secs(30), spawn)
 			.await

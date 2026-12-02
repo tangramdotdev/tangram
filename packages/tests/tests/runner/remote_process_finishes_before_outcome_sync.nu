@@ -20,10 +20,10 @@ let local = server spawn --name local --config {
 }
 
 # Hold the outcome sync while the remote receives Finish.
-let sync_watch = tg --url $runner.url checkpoint enable runner.process.outcome.sync.started | from json | get watch
-let synced_watch = tg --url $runner.url checkpoint enable runner.process.outcome.sync.finished | from json | get watch
-let finished_watch = tg --url $runner.url checkpoint enable runner.process.control.finish.succeeded | from json | get watch
-let received_watch = tg --url $remote.url --token $root_token checkpoint enable process.control.finish | from json | get watch
+let sync_watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.started | from json | get watch
+let synced_watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.finished | from json | get watch
+let finished_watch = tg --url $runner.url checkpoint watch runner.process.control.finish.succeeded | from json | get watch
+let received_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.finish | from json | get watch
 let artifact = 'tg.file({ "contents": tg.blob("#!/bin/sh\nprintf hello > \"$TANGRAM_OUTPUT\""), "executable": true })'
 let file = tg --url $local.url put --no-tokens $artifact | referent node
 let build = job spawn {
@@ -37,9 +37,9 @@ success $received "the remote should receive Finish while the outcome sync is bl
 let process = $received.stdout | from json | get params.id
 
 # Let the server process Finish while outcome sync remains paused.
-tg --url $remote.url --token $root_token checkpoint disable process.control.finish $received_watch
+tg --url $remote.url --token $root_token checkpoint unwatch process.control.finish $received_watch
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.finish.succeeded $finished_watch | complete) "Finish must succeed while outcome sync is paused"
-tg --url $runner.url checkpoint disable runner.process.control.finish.succeeded $finished_watch
+tg --url $runner.url checkpoint unwatch runner.process.control.finish.succeeded $finished_watch
 let output = job recv --tag $build --timeout 30sec
 success $output "the build must return its outcome before sync completes"
 let outcome = timeout 30s tg --url $remote.url --token $alice.token wait $process | from json
@@ -64,9 +64,9 @@ let output = try { job recv --tag $read --timeout 1sec } catch { null }
 assert ($output == null) "the output must remain unavailable while sync is paused"
 
 # Release sync and require the previously returned referent to become readable.
-tg --url $runner.url checkpoint disable runner.process.outcome.sync.started $sync_watch
+tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.started $sync_watch
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.finished $synced_watch | complete) "the outcome sync should complete"
-tg --url $runner.url checkpoint disable runner.process.outcome.sync.finished $synced_watch
+tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.finished $synced_watch
 let output = job recv --tag $read --timeout 30sec
 success $output "the output read must complete after sync"
 assert equal $output.stdout hello

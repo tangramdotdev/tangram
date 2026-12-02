@@ -17,7 +17,7 @@ let id = tg --token $alice.token put --no-tokens 'tg.file("private")' | referent
 advance_time $local 1sec
 let sentinel = tg --token $alice.token put --no-tokens 'tg.file("sentinel")' | referent node
 tg --token $root_token index
-let delete = checkpoint enable cleaning.object.delete --params { object: $sentinel } --token $root_token
+let delete = checkpoint watch cleaning.object.delete --params { object: $sentinel } --token $root_token
 
 # Eve pulls the object by its id regularly, which fails because she has no access to it.
 for _ in 1..2 {
@@ -29,7 +29,7 @@ for _ in 1..2 {
 # Advance the clock past the ttl of both objects, and wait for the cleaner to remove the sentinel.
 advance_time $local 4sec
 checkpoint pass $delete | ignore
-checkpoint disable $delete
+checkpoint unwatch $delete
 
 # The object is removed, so Alice can no longer get it.
 failure (tg --token $alice.token object get $id | complete) "the object should be removed"

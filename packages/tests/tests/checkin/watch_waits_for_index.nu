@@ -30,7 +30,7 @@ def update_background [path: path] {
 
 # Hold the first checkin after it publishes the watcher but before it indexes the graph.
 let index_watch = (
-	tg checkpoint enable checkin.index --params '{"updates":""}'
+	tg checkpoint watch checkin.index --params '{"updates":""}'
 	| from json
 	| get watch
 )
@@ -48,7 +48,7 @@ assert ($early == null) "the second checkin should wait for the first checkin to
 
 # Complete indexing and verify that both checkins succeed.
 tg checkpoint continue checkin.index $index_watch 0
-tg checkpoint disable checkin.index $index_watch
+tg checkpoint unwatch checkin.index $index_watch
 let first_output = job recv --tag $first --timeout 10sec
 let second_output = job recv --tag $second --timeout 10sec
 success $first_output

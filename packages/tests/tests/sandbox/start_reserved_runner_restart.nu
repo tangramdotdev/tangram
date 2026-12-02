@@ -43,7 +43,7 @@ success (tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $w
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 
 # Start the sandbox, and hold the scheduler after it reserves the next boot and before it holds the boot.
-let enqueue = checkpoint enable scheduler.sandbox.reserved --params { sandbox: $sandbox } --token $root_token --url $remote.url
+let enqueue = checkpoint watch scheduler.sandbox.reserved --params { sandbox: $sandbox } --token $root_token --url $remote.url
 let url = $remote.url
 let start = job spawn {
 	let id = job id
@@ -52,16 +52,16 @@ let start = job spawn {
 checkpoint wait $enqueue | ignore
 
 # Crash the runner, start it again, and wait for the scheduler to finish its connection.
-let added = checkpoint enable scheduler.runner.added --params { runner: $created.data.id } --token $root_token --url $remote.url
+let added = checkpoint watch scheduler.runner.added --params { runner: $created.data.id } --token $root_token --url $remote.url
 let pid = server_pid $runner.directory
 kill --signal 9 $pid
 wait_for_exit $pid
 let runner = server start $runner
 checkpoint wait $added | ignore
-checkpoint disable $added
+checkpoint unwatch $added
 
 # Let the start enqueue the boot. The sandbox starts on the restarted runner with its file.
-checkpoint disable $enqueue
+checkpoint unwatch $enqueue
 let output = job recv --tag $start --timeout 60sec
 success $output "the start should succeed after the runner restarts"
 assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) started "the sandbox should be started"

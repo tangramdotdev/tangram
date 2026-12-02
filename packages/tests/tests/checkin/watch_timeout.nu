@@ -14,10 +14,10 @@ let path = artifact {
 }
 
 # Check in with a watch, and wait for its ttl timer to start.
-let time_to_live = checkpoint enable clock.sleep --params { duration: '1s' }
+let time_to_live = checkpoint watch clock.sleep --params { duration: '1s' }
 let id = tg checkin --no-tokens $path --watch | referent node
 checkpoint pass $time_to_live | ignore
-checkpoint disable $time_to_live
+checkpoint unwatch $time_to_live
 let object = tg get $id --blobs --depth=inf --no-tokens --pretty
 snapshot $object '
 	tg.directory({
@@ -36,8 +36,8 @@ advance_time $local 999ms
 assert equal (tg watch list | from json | length) 1 "the watch should remain before its ttl expires"
 
 # The watch is removed once its ttl elapses.
-let removed = checkpoint enable watch.removed
+let removed = checkpoint watch watch.removed
 advance_time $local 1ms
 checkpoint pass $removed | ignore
-checkpoint disable $removed
+checkpoint unwatch $removed
 assert (tg watch list | from json | is-empty) "the watch should be removed after its ttl expires"

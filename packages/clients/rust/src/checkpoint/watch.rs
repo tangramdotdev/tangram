@@ -18,11 +18,11 @@ pub struct Output {
 }
 
 impl tg::Session {
-	pub async fn try_enable_checkpoint(
+	pub async fn try_watch_checkpoint(
 		&self,
 		checkpoint: &str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> tg::Result<Option<tg::checkpoint::enable::Output>> {
+		arg: tg::checkpoint::watch::Arg,
+	) -> tg::Result<Option<tg::checkpoint::watch::Output>> {
 		super::validate(checkpoint)?;
 		let method = http::Method::POST;
 		let uri = format!("/checkpoints/{checkpoint}/watches");

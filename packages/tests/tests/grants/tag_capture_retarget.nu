@@ -17,8 +17,8 @@ let replacement = tg --token $alice.token put --no-tokens 'tg.file("new")' | ref
 tg --token $root_token index
 
 let params = { resource: $old } | to json --raw
-let advance = tg --token $root_token checkpoint enable permission_capture.advance --params $params | from json | get watch
-let advanced = tg --token $root_token checkpoint enable permission_capture.advanced --params $params | from json | get watch
+let advance = tg --token $root_token checkpoint watch permission_capture.advance --params $params | from json | get watch
+let advanced = tg --token $root_token checkpoint watch permission_capture.advanced --params $params | from json | get watch
 tg --token $alice.token tag put race $old --public
 tg --token $root_token index --database
 tg --token $root_token checkpoint wait --timeout 30s permission_capture.advance $advance | ignore
@@ -34,8 +34,8 @@ failure (tg --token $bob.token get $old | complete) "retargeting must clear the 
 
 tg --token $root_token checkpoint continue permission_capture.advance $advance 0
 tg --token $root_token checkpoint wait --timeout 30s permission_capture.advanced $advanced | ignore
-tg --token $root_token checkpoint disable permission_capture.advance $advance
-tg --token $root_token checkpoint disable permission_capture.advanced $advanced
+tg --token $root_token checkpoint unwatch permission_capture.advance $advance
+tg --token $root_token checkpoint unwatch permission_capture.advanced $advanced
 
 failure (tg --token $bob.token get $old | complete) "the old capture must not restore permission on the old target."
 success (tg --token $bob.token get $replacement | complete) "the current tag must confer access to its replacement target."

@@ -61,7 +61,7 @@ let module = $"($path)/example.tg.ts"
 
 # Run once and wait for the child command permissions to be indexed.
 let initial_index_watch = (
-	tg --url $runner.url checkpoint enable index.write.finished --params '{"command_object_permission":true}'
+	tg --url $runner.url checkpoint watch index.write.finished --params '{"command_object_permission":true}'
 	| from json
 	| get watch
 )
@@ -73,7 +73,7 @@ let initial_run = job spawn {
 let output = tg --url $runner.url checkpoint wait --timeout 30s index.write.finished $initial_index_watch | complete
 success $output "the initial child command permissions should finish indexing"
 tg --url $runner.url checkpoint continue index.write.finished $initial_index_watch 0
-tg --url $runner.url checkpoint disable index.write.finished $initial_index_watch
+tg --url $runner.url checkpoint unwatch index.write.finished $initial_index_watch
 let output = try { job recv --tag $initial_run --timeout 30sec } catch { null }
 if $output == null {
 	error make { msg: "the initial run did not complete" }
@@ -82,12 +82,12 @@ success $output "the initial process should succeed"
 
 # Hold the reused child command until its permissions are indexed.
 let command_sync_watch = (
-	tg --url $runner.url checkpoint enable runner.process.command.sync.started
+	tg --url $runner.url checkpoint watch runner.process.command.sync.started
 	| from json
 	| get watch
 )
 let index_batch_watch = (
-	tg --url $runner.url checkpoint enable index.write.finished --params '{"command_object_permission":true}'
+	tg --url $runner.url checkpoint watch index.write.finished --params '{"command_object_permission":true}'
 	| from json
 	| get watch
 )
@@ -99,11 +99,11 @@ let run = job spawn {
 let output = tg --url $runner.url checkpoint wait --timeout 30s index.write.finished $index_batch_watch | complete
 success $output "the child command permissions should finish indexing"
 tg --url $runner.url checkpoint continue index.write.finished $index_batch_watch 0
-tg --url $runner.url checkpoint disable index.write.finished $index_batch_watch
+tg --url $runner.url checkpoint unwatch index.write.finished $index_batch_watch
 let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.command.sync.started $command_sync_watch | complete
 success $output "the child command sync should start"
 tg --url $runner.url checkpoint continue runner.process.command.sync.started $command_sync_watch 0
-tg --url $runner.url checkpoint disable runner.process.command.sync.started $command_sync_watch
+tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $command_sync_watch
 
 let output = try { job recv --tag $run --timeout 30sec } catch { null }
 if $output == null {

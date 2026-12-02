@@ -199,8 +199,8 @@ impl Server {
 		deserialize(&output)
 	}
 
-	/// Enable a checkpoint with the parameters, and return the watch.
-	pub async fn enable_checkpoint(
+	/// Watch a checkpoint with the parameters, and return the watch.
+	pub async fn watch_checkpoint(
 		&self,
 		token: Option<&str>,
 		name: &str,
@@ -208,7 +208,7 @@ impl Server {
 	) -> tg::Result<u64> {
 		let params = params.to_string();
 		let output = self
-			.tg(token, ["checkpoint", "enable", name, "--params", &params])
+			.tg(token, ["checkpoint", "watch", name, "--params", &params])
 			.await?;
 		let output = deserialize::<serde_json::Value>(&output)?;
 		let watch = output["watch"]
@@ -249,14 +249,14 @@ impl Server {
 	}
 
 	/// Stop watching a checkpoint, which lets every held hit continue.
-	pub async fn disable_checkpoint(
+	pub async fn unwatch_checkpoint(
 		&self,
 		token: Option<&str>,
 		name: &str,
 		watch: u64,
 	) -> tg::Result<()> {
 		let watch = watch.to_string();
-		self.tg(token, ["checkpoint", "disable", name, &watch])
+		self.tg(token, ["checkpoint", "unwatch", name, &watch])
 			.await?;
 		Ok(())
 	}

@@ -32,7 +32,7 @@ let command = tg --url $url --token $root_token build $'($id)#hello' | str trim
 let sandbox = tg --url $url --token $root_token sandbox create --wait --no-tokens | referent node
 
 # Stop the sandbox, and hold the runner's teardown of the boot once the sandbox has shut down.
-let shutdown = checkpoint enable runner.sandbox.shutdown --params { sandbox: $sandbox } --url $runner.url
+let shutdown = checkpoint watch runner.sandbox.shutdown --params { sandbox: $sandbox } --url $runner.url
 let stop = job spawn {
 	let id = job id
 	timeout 60s tg --url $url --token $root_token sandbox stop --wait $sandbox | complete | job send --tag $id 0
@@ -40,13 +40,13 @@ let stop = job spawn {
 checkpoint wait $shutdown | ignore
 
 # Spawn into the sandbox, and wait for the runner to refuse the process, because the boot is over.
-let refused = checkpoint enable runner.process.refused --params { sandbox: $sandbox } --url $runner.url
+let refused = checkpoint watch runner.process.refused --params { sandbox: $sandbox } --url $runner.url
 let process = tg --url $url --token $root_token process spawn --no-tokens --verbose $'--sandbox=($sandbox)' $command | from json | get process
 checkpoint pass $refused | ignore
-checkpoint disable $refused
+checkpoint unwatch $refused
 
 # Let the teardown continue.
-checkpoint disable $shutdown
+checkpoint unwatch $shutdown
 success (job recv --tag $stop --timeout 60sec) "the stop should succeed"
 
 # The process ends failed without running, and the sandbox is stopped.

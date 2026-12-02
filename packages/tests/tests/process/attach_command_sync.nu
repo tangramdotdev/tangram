@@ -51,17 +51,17 @@ let command = (
 
 # Hold the executable blob so the scheduler receives the command before its full graph.
 let store_watch = (
-	tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blob } | to json --raw)
+	tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json --raw)
 	| from json
 	| get watch
 )
 let retain_watch = (
-	tg --url $remote.url --token $root_token checkpoint enable sync.service.request.retain --params ({ node: $blob } | to json --raw)
+	tg --url $remote.url --token $root_token checkpoint watch sync.service.request.retain --params ({ node: $blob } | to json --raw)
 	| from json
 	| get watch
 )
 let state_watch = (
-	tg --url $runner.url checkpoint enable runner.process.state.inserted
+	tg --url $runner.url checkpoint watch runner.process.state.inserted
 	| from json
 	| get watch
 )
@@ -80,13 +80,13 @@ success $output "the command push should reach the executable blob"
 let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.state.inserted $state_watch | complete
 success $output "the process should be scheduled before the command push finishes"
 tg --url $runner.url checkpoint continue runner.process.state.inserted $state_watch 0
-tg --url $runner.url checkpoint disable runner.process.state.inserted $state_watch
+tg --url $runner.url checkpoint unwatch runner.process.state.inserted $state_watch
 
 # The runner uses the authorization token for the command sync to request the executable from the in-flight push.
 let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.service.request.retain $retain_watch | complete
 success $output "the runner should request the in-flight executable with its authorization token for the sync"
 tg --url $remote.url --token $root_token checkpoint continue sync.service.request.retain $retain_watch 0
-tg --url $remote.url --token $root_token checkpoint disable sync.service.request.retain $retain_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.service.request.retain $retain_watch
 
 # The process cannot finish until the held command graph is stored.
 let output = try { job recv --tag $run --timeout 1sec } catch { null }
@@ -94,7 +94,7 @@ assert equal $output null "the run should wait for the held command"
 
 # Release the command transfer and verify that the process completes.
 tg --url $remote.url --token $root_token checkpoint continue sync.get.store.object $store_watch 0
-tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $store_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $store_watch
 let output = job recv --tag $run --timeout 30sec
 success $output "the run should complete after the command push finishes"
 assert ($output.stdout | str contains 'hello') "the process should produce its output"

@@ -1037,8 +1037,8 @@ def --env clear_inherited_env [] {
 	hide-env --ignore-errors TANGRAM_OUTPUT TANGRAM_TOKEN ...$reserved
 }
 
-# Enable a checkpoint watch on the server in $env.TANGRAM_URL by default.
-export def "checkpoint enable" [
+# Watch a checkpoint on the server in $env.TANGRAM_URL by default.
+export def "checkpoint watch" [
 	name: string
 	--params: record
 	--token: string
@@ -1049,7 +1049,7 @@ export def "checkpoint enable" [
 		(if $token == null { [] } else { [--token $token] })
 	] | flatten
 	let params = $params | default {} | to json --raw
-	let watch = tg ...$connection checkpoint enable $name --params $params | from json | get watch
+	let watch = tg ...$connection checkpoint watch $name --params $params | from json | get watch
 
 	{ connection: $connection, name: $name, watch: $watch }
 }
@@ -1095,8 +1095,8 @@ export def "checkpoint pass" [
 }
 
 # Stop watching a checkpoint, which lets every held hit continue.
-export def "checkpoint disable" [checkpoint: record] {
-	tg ...$checkpoint.connection checkpoint disable $checkpoint.name $checkpoint.watch
+export def "checkpoint unwatch" [checkpoint: record] {
+	tg ...$checkpoint.connection checkpoint unwatch $checkpoint.name $checkpoint.watch
 }
 
 # Read the pid of the server that holds the lock in a directory.

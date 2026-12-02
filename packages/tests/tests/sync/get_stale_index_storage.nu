@@ -40,28 +40,28 @@ assert equal (tg --url $local_client.url availability --local $file | from json)
 # Hold the file's blob so that the index task selects the stale lookup before the graph computes the
 # file as available.
 let file_blob_input_watch = (
-	tg --url $local_client.url checkpoint enable sync.get.input.object --params ({ id: $file_blob } | to json)
+	tg --url $local_client.url checkpoint watch sync.get.input.object --params ({ id: $file_blob } | to json)
 	| from json
 	| get watch
 )
 
 # Hold the last object to arrive so that the root cannot finish before the stale value lands.
 let deep_blob_input_watch = (
-	tg --url $local_client.url checkpoint enable sync.get.input.object --params ({ id: $deep_blob } | to json)
+	tg --url $local_client.url checkpoint watch sync.get.input.object --params ({ id: $deep_blob } | to json)
 	| from json
 	| get watch
 )
 
 # Hold the index task immediately before it checks the graph.
 let filter_watch = (
-	tg --url $local_client.url checkpoint enable sync.get.index.object.filter --params ({ id: $file } | to json)
+	tg --url $local_client.url checkpoint watch sync.get.index.object.filter --params ({ id: $file } | to json)
 	| from json
 	| get watch
 )
 
 # Hold the stale index request until the file has become available in the graph.
 let index_watch = (
-	tg --url $local_client.url checkpoint enable sync.get.index.object --params ({ id: $file } | to json)
+	tg --url $local_client.url checkpoint watch sync.get.index.object --params ({ id: $file } | to json)
 	| from json
 	| get watch
 )
@@ -77,22 +77,22 @@ let pull = job spawn {
 tg --url $local_client.url checkpoint wait sync.get.input.object $file_blob_input_watch | ignore
 tg --url $local_client.url checkpoint wait sync.get.index.object.filter $filter_watch | ignore
 tg --url $local_client.url checkpoint continue sync.get.index.object.filter $filter_watch 0
-tg --url $local_client.url checkpoint disable sync.get.index.object.filter $filter_watch
+tg --url $local_client.url checkpoint unwatch sync.get.index.object.filter $filter_watch
 tg --url $local_client.url checkpoint wait sync.get.index.object $index_watch | ignore
 
 # Let the file's blob arrive, then wait until every object except the deeper branch's blob has
 # arrived. The graph has now computed that the file is available.
 tg --url $local_client.url checkpoint continue sync.get.input.object $file_blob_input_watch 0
-tg --url $local_client.url checkpoint disable sync.get.input.object $file_blob_input_watch
+tg --url $local_client.url checkpoint unwatch sync.get.input.object $file_blob_input_watch
 tg --url $local_client.url checkpoint wait sync.get.input.object $deep_blob_input_watch | ignore
 
 # Let the index task write the stale value over the computed one.
 tg --url $local_client.url checkpoint continue sync.get.index.object $index_watch 0
-tg --url $local_client.url checkpoint disable sync.get.index.object $index_watch
+tg --url $local_client.url checkpoint unwatch sync.get.index.object $index_watch
 
 # Release the last object. Nothing is missing and nothing errors.
 tg --url $local_client.url checkpoint continue sync.get.input.object $deep_blob_input_watch 0
-tg --url $local_client.url checkpoint disable sync.get.input.object $deep_blob_input_watch
+tg --url $local_client.url checkpoint unwatch sync.get.input.object $deep_blob_input_watch
 
 let output = job recv --tag $pull --timeout 10sec
 success $output "the pull must end once every object has been transferred"

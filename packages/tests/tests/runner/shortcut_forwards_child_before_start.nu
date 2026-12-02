@@ -28,8 +28,8 @@ let runner = server spawn --name runner --config {
 }
 
 # Hold Start on the server while the shortcut process runs on the runner.
-let start_watch = tg --url $remote.url --token $root_token checkpoint enable process.control.start.received | from json | get watch
-let finished_watch = tg --url $runner.url checkpoint enable runner.process.finished | from json | get watch
+let start_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.start.received | from json | get watch
+let finished_watch = tg --url $runner.url checkpoint watch runner.process.finished | from json | get watch
 
 let path = artifact {
 	tangram.ts: '
@@ -73,11 +73,11 @@ let finished = tg --url $runner.url checkpoint wait --timeout 2s runner.process.
 if $finished.exit_code == 0 {
 	tg --url $runner.url checkpoint continue runner.process.finished $finished_watch 0
 }
-tg --url $runner.url checkpoint disable runner.process.finished $finished_watch
+tg --url $runner.url checkpoint unwatch runner.process.finished $finished_watch
 
 # Release Start so the server can initialize the shortcut process.
 tg --url $remote.url --token $root_token checkpoint continue process.control.start.received $start_watch 0
-tg --url $remote.url --token $root_token checkpoint disable process.control.start.received $start_watch
+tg --url $remote.url --token $root_token checkpoint unwatch process.control.start.received $start_watch
 
 let output = job recv --tag $build --timeout 60sec
 assert (not ($output.stderr | str contains "invalid owner")) "the forwarded child must not be owned by the shortcut process"

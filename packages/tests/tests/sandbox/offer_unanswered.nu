@@ -17,8 +17,8 @@ let runner = server spawn --name runner --config {
 }
 
 # Hold the runner before it answers the offer, so that the scheduler's wait for the answer times out.
-let create = checkpoint enable runner.control.offer_boot --url $runner.url
-let unanswered = checkpoint enable scheduler.boot.offer.unanswered --token $root_token --url $remote.url
+let create = checkpoint watch runner.control.offer_boot --url $runner.url
+let unanswered = checkpoint watch scheduler.boot.offer.unanswered --token $root_token --url $remote.url
 let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens | referent node
 checkpoint wait $create | ignore
 
@@ -29,10 +29,10 @@ let stop = job spawn {
 	timeout 30s tg --url $url --token $root_token sandbox stop --wait $sandbox | complete | job send --tag $id 0
 }
 checkpoint pass $unanswered | ignore
-checkpoint disable $unanswered
+checkpoint unwatch $unanswered
 
 # Let the runner answer. The stop completes once the runner holds the boot.
-checkpoint disable $create
+checkpoint unwatch $create
 let output = job recv --tag $stop --timeout 30sec
 success $output "the stop should succeed after the runner answers the offer"
 assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the sandbox should be stopped"

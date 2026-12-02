@@ -17,7 +17,7 @@ let path = artifact {
 }
 
 let watch = (
-	tg checkpoint enable sandbox.control.connect
+	tg checkpoint watch sandbox.control.connect
 	| from json
 	| get watch
 )
@@ -43,7 +43,7 @@ assert equal $output.exit_code (-9) "the tg process should be killed"
 
 # Let the sandbox connect and verify that dropping the attach lease destroys it.
 tg checkpoint continue sandbox.control.connect $watch 0
-tg checkpoint disable sandbox.control.connect $watch
+tg checkpoint unwatch sandbox.control.connect $watch
 success (timeout 30s tg sandbox status --until destroyed $sandbox | complete) "the sandbox should be destroyed when tg run disconnects"
 tg index
 let state = tg sandbox get $sandbox | from json | get data

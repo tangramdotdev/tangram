@@ -25,7 +25,7 @@ success (tg run --no-tokens $'--sandbox=($sandbox)' $command | complete) "the pr
 tg sandbox stop --wait $sandbox
 
 # Start the sandbox without waiting, and hold the offer of its next boot at the runner.
-let create = checkpoint enable runner.control.offer_boot --params { sandbox: $sandbox }
+let create = checkpoint watch runner.control.offer_boot --params { sandbox: $sandbox }
 tg sandbox start $sandbox
 checkpoint wait $create | ignore
 
@@ -35,6 +35,6 @@ assert equal ($data.boot? | default 0) 1 "the get should report the next boot"
 assert equal $data.status starting
 
 # Let the boot start, and destroy the sandbox.
-checkpoint disable $create
+checkpoint unwatch $create
 success (timeout 30s tg sandbox start --wait $sandbox | complete) "the start should finish"
 tg sandbox destroy $sandbox

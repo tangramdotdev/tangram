@@ -16,7 +16,7 @@ let local = server spawn --cloud --config {
 }
 
 # Put an object, and hold its archive item before it reads the put from the cache.
-let checkpoint = checkpoint enable archive.wait
+let checkpoint = checkpoint watch archive.wait
 let output = 0x[00 68 65 6c 6c 6f] | timeout 10 tg object put --no-tokens --bytes --kind blob | complete
 success $output
 let id = $output.stdout | referent node
@@ -27,7 +27,7 @@ let output = 0x[00 68 65 6c 6c 6f] | timeout 10 tg object put --no-tokens --byte
 success $output
 
 # The archive item of the older put must finish without an upload, so that the archive item of the newer put uploads the object.
-checkpoint disable $checkpoint
+checkpoint unwatch $checkpoint
 let requests = http get --max-time 30sec $'($archive.url)/requests?count=1'
 assert equal ($requests | length) 1 'the newer put must be uploaded'
 assert equal $requests.0.path $'/($id)'

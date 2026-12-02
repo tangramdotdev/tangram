@@ -18,7 +18,7 @@ let event = {
 	id: 'evt_concurrent',
 	type: 'customer.updated',
 }
-let watch = tg --token $root_token checkpoint enable billing.webhook.store | from json | get watch
+let watch = tg --token $root_token checkpoint watch billing.webhook.store | from json | get watch
 let first = job spawn {
 	let id = job id
 	let status = send_stripe_webhook $local $webhook_secret $event
@@ -39,7 +39,7 @@ assert equal (job recv --tag $second --timeout 10sec) 200
 
 tg --token $root_token checkpoint continue billing.webhook.store $watch 0
 assert equal (job recv --tag $first --timeout 10sec) 200
-tg --token $root_token checkpoint disable billing.webhook.store $watch
+tg --token $root_token checkpoint unwatch billing.webhook.store $watch
 
 let output = tg --token $alice.token sandbox create --no-tokens --no-network | complete
 failure $output 'the delayed duplicate must not overwrite the committed billing state'

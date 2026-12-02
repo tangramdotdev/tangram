@@ -27,13 +27,13 @@ let spin = tg build $'($path)#spin' | str trim
 let sandbox = tg sandbox create --wait --no-tokens --cpu 1 | referent node
 let spawned = tg process spawn --no-tokens --verbose --sandbox=true --mount $"($mount):/target" $spin | from json
 assert equal (tg get $spawned.process | from json | get status) queued
-let not_ready = checkpoint enable process.control.response.publish --params { kind: not_ready, process: $spawned.process }
+let not_ready = checkpoint watch process.control.response.publish --params { kind: not_ready, process: $spawned.process }
 let signal = job spawn {
 	let id = job id
 	timeout 30s tg signal --signal KILL $spawned.process | complete | job send --tag $id 0
 }
 checkpoint pass $not_ready | ignore
-checkpoint disable $not_ready
+checkpoint unwatch $not_ready
 tg sandbox destroy $sandbox
 let output = job recv --tag $signal --timeout 30sec
 success $output "the signal should reach the process once it starts"
@@ -44,7 +44,7 @@ assert ($outcome.exit != 0) "the signal should kill the process"
 let sandbox = tg sandbox create --wait --no-tokens --cpu 1 | referent node
 let spawned = tg process spawn --no-tokens --verbose --sandbox=true --mount $"($mount):/target" --tty=24,80 $spin | from json
 assert equal (tg get $spawned.process | from json | get status) queued
-let not_ready = checkpoint enable process.control.response.publish --params { kind: not_ready, process: $spawned.process }
+let not_ready = checkpoint watch process.control.response.publish --params { kind: not_ready, process: $spawned.process }
 let body = { size: { cols: 100, rows: 40 } } | to json --raw
 let resize = job spawn {
 	let id = job id
@@ -52,7 +52,7 @@ let resize = job spawn {
 	$status | job send --tag $id 0
 }
 checkpoint pass $not_ready | ignore
-checkpoint disable $not_ready
+checkpoint unwatch $not_ready
 tg sandbox destroy $sandbox
 let status = job recv --tag $resize --timeout 30sec
 assert equal $status 200 "the resize should reach the process once it starts"

@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let server = server spawn --config {
 	advanced: { checkpoints: true },
 }
-let watch = tg checkpoint enable process.stdio.read.ack | from json | get watch
+let watch = tg checkpoint watch process.stdio.read.ack | from json | get watch
 
 let path = artifact {
 	tangram.ts: '

@@ -22,7 +22,7 @@ let path = artifact {
 }
 
 # Hold the process before it finishes and advance the clocks past the sync token's ttl.
-let watch = tg --url $runner.url checkpoint enable runner.process.finish | from json | get watch
+let watch = tg --url $runner.url checkpoint watch runner.process.finish | from json | get watch
 let build = job spawn {
 	let id = job id
 	timeout 60s tg --url $remote.url --token $root_token build $path | complete | job send --tag $id 0
@@ -31,7 +31,7 @@ tg --url $runner.url checkpoint wait runner.process.finish $watch | ignore
 advance_time $remote 10sec
 advance_time $runner 10sec
 tg --url $runner.url checkpoint continue runner.process.finish $watch 0
-tg --url $runner.url checkpoint disable runner.process.finish $watch
+tg --url $runner.url checkpoint unwatch runner.process.finish $watch
 
 # The outcome is pushed to the remote.
 let output = job recv --tag $build --timeout 60sec

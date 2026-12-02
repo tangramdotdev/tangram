@@ -22,18 +22,18 @@ let path = artifact {
 }
 
 # Hold the waiter before execution while it borrows the parent's capacity.
-let start = checkpoint enable runner.process.start
+let start = checkpoint watch runner.process.start
 let root = tg build --detach --verbose $path | from json | get process
-let enqueued = checkpoint enable scheduler.sandbox.enqueued
+let enqueued = checkpoint watch scheduler.sandbox.enqueued
 checkpoint pass $start | ignore
 checkpoint pass $enqueued | ignore
 checkpoint wait $start | ignore
 
 # Queue and index the parent's leaf before the waiter asks to build the same command.
 checkpoint pass $enqueued | ignore
-checkpoint disable $enqueued
+checkpoint unwatch $enqueued
 tg index
-checkpoint disable $start
+checkpoint unwatch $start
 
 let output = timeout 30s tg wait $root | complete
 success $output 'the shared child should run on the capacity that its parent lends'

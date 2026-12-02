@@ -6,7 +6,7 @@ use {
 };
 
 impl Component {
-	pub(crate) async fn try_disable_checkpoint(
+	pub(crate) async fn try_unwatch_checkpoint(
 		&self,
 		session: &Session,
 		checkpoint: &str,
@@ -15,13 +15,13 @@ impl Component {
 		let Some(checkpoints) = Self::checkpoint_state(session)? else {
 			return Ok(None);
 		};
-		if !checkpoints.disable(checkpoint, watch) {
+		if !checkpoints.unwatch(checkpoint, watch) {
 			return Ok(None);
 		}
 		Ok(Some(()))
 	}
 
-	pub(crate) async fn disable_checkpoint_request(
+	pub(crate) async fn unwatch_checkpoint_request(
 		&self,
 		session: &Session,
 		_request: http::Request<BoxBody>,
@@ -32,9 +32,9 @@ impl Component {
 			.parse()
 			.map_err(|error| tg::error!(argument, !error, "invalid checkpoint watch"))?;
 		let Some(()) = self
-			.try_disable_checkpoint(session, checkpoint, watch)
+			.try_unwatch_checkpoint(session, checkpoint, watch)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to disable the checkpoint watch"))?
+			.map_err(|error| tg::error!(!error, "failed to remove the checkpoint watch"))?
 		else {
 			return Ok(http::Response::builder()
 				.not_found()

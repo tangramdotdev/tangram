@@ -58,19 +58,19 @@ for location in [remote 'local(east)'] {
 
 		# Hold the executable blob so the scheduler receives the command before its full graph.
 		let store_watch = (
-			tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blob } | to json --raw)
+			tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json --raw)
 			| from json
 			| get watch
 		)
 		let state_watch = (
-			tg --url $runner.url checkpoint enable runner.process.state.inserted
+			tg --url $runner.url checkpoint watch runner.process.state.inserted
 			| from json
 			| get watch
 		)
 
 		# Hold execution to isolate spawn ordering from concurrent artifact checkout.
-		let run_watch = tg --url $runner.url checkpoint enable runner.process.run | from json | get watch
-		let push_watch = tg --url $local.url checkpoint enable process.spawn.command.push.finished | from json | get watch
+		let run_watch = tg --url $runner.url checkpoint watch runner.process.run | from json | get watch
+		let push_watch = tg --url $local.url checkpoint watch process.spawn.command.push.finished | from json | get watch
 		let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 		let command = if $inline {
 			{ node: { executable: { node: { artifact: $file } }, host: $host } }
@@ -93,16 +93,16 @@ for location in [remote 'local(east)'] {
 		}
 		success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $store_watch | complete) "the push should reach the held command object"
 		success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.state.inserted $state_watch | complete) "the process should be scheduled"
-		tg --url $runner.url checkpoint disable runner.process.state.inserted $state_watch
+		tg --url $runner.url checkpoint unwatch runner.process.state.inserted $state_watch
 		let events = job recv --tag $spawn --timeout 30sec
 		assert (not ($events | str contains 'event: error')) "the direct spawn request should succeed"
 		let output = $events | lines | where { $in starts-with 'data: ' } | last | str substring 6.. | from json
 		# The direct spawn client has exited while the command graph is still in flight.
-		tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $store_watch
+		tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $store_watch
 		success (tg --url $local.url checkpoint wait --timeout 30s process.spawn.command.push.finished $push_watch | complete) "the command push should complete after the spawn response"
-		tg --url $local.url checkpoint disable process.spawn.command.push.finished $push_watch
+		tg --url $local.url checkpoint unwatch process.spawn.command.push.finished $push_watch
 		success (tg --url $remote.url --token $root_token get $blob | complete) "the remote should store the command blob once the push finishes"
-		tg --url $runner.url checkpoint disable runner.process.run $run_watch
+		tg --url $runner.url checkpoint unwatch runner.process.run $run_watch
 		let result = tg --url $remote.url --token $root_token process wait $output.process | from json
 		assert equal $result.exit 0 ($result | to json --raw)
 	}

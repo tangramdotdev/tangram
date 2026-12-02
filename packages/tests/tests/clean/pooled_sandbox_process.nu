@@ -18,13 +18,13 @@ let mount_args = if $nu.os-info.name == 'linux' { [--mount $'($directory):/fifo'
 let fifo = if $nu.os-info.name == 'linux' { '/fifo' } else { $directory }
 
 # Run a process in a new sandbox claimed from the pool, which writes a file in the sandbox's temporary directory before it reports that it started and reads the file after it resumes.
-let take = checkpoint enable runner.sandbox.pool.take
+let take = checkpoint watch runner.sandbox.pool.take
 let run = job spawn {
 	let id = job id
 	tg run --no-tokens --sandbox ...$mount_args --executable /bin/sh -- -c 'file="${TMPDIR:-/tmp}/file"; echo kept > "$file"; echo started > "$1/started"; read -r line < "$1/resume"; read -r contents < "$file"; echo "$line $contents"' sh $fifo | complete | job send --tag $id 0
 }
 checkpoint pass $take | ignore
-checkpoint disable $take
+checkpoint unwatch $take
 
 # Wait for the process to start, clean while it runs, and then let it resume.
 success (timeout 30s cat $started | complete) 'the process should start'

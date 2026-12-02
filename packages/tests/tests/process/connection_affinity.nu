@@ -25,7 +25,7 @@ let url = $'http://127.0.0.1:($port)'
 # Hold every control request that either server sends over the messenger. An attach's command sync can reach the server before the attach registers its nonce, and then asks the attach service over the messenger.
 let checkpoints = [process.control.service.heartbeat.start sandbox.control.service.heartbeat.start]
 let watches = [$first $second] | each { |server|
-	$checkpoints | each { |name| checkpoint enable $name --url $server.url --token $root_token }
+	$checkpoints | each { |name| checkpoint watch $name --url $server.url --token $root_token }
 } | flatten
 
 # Spawn a runner and a local server whose clients open a connection for every concurrent request.
@@ -54,5 +54,5 @@ for index in 1..4 {
 	assert equal $read.stdout hello
 }
 
-$watches | each { |watch| checkpoint disable $watch } | ignore
+$watches | each { |watch| checkpoint unwatch $watch } | ignore
 job kill $proxy

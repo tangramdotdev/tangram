@@ -27,8 +27,8 @@ let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
 
-let start_watch = tg --url $runner.url checkpoint enable runner.process.start | from json | get watch
-let header_watch = tg --url $remote.url --token $root_token checkpoint enable process.control.header | from json | get watch
+let start_watch = tg --url $runner.url checkpoint watch runner.process.start | from json | get watch
+let header_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.header | from json | get watch
 let path = artifact {
 	tangram.ts: '
 		export default async function () {
@@ -52,7 +52,7 @@ tg --url $remote.url --token $root_token checkpoint continue process.control.hea
 # Hold the child's control header, so that the child's control service answers while the runner has no token for the child.
 let started = tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch | from json
 let child = $started.params.process
-tg --url $runner.url checkpoint disable runner.process.start $start_watch
+tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
 success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.header $header_watch | complete) "the remote should hold the child's control header"
 
 # Send a request with a token and a process header, and return the response status.
@@ -81,6 +81,6 @@ assert equal (claim $socket $script $alice.token $child) 403 "a user should not 
 assert equal (claim $socket $script $created.token.token 'invalid') 400 "a malformed process header should be rejected"
 
 # Release the child's control header and let the build complete.
-tg --url $remote.url --token $root_token checkpoint disable process.control.header $header_watch
+tg --url $remote.url --token $root_token checkpoint unwatch process.control.header $header_watch
 let output = job recv --tag $build --timeout 30sec
 success $output "the build should succeed"

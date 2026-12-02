@@ -21,8 +21,8 @@ let local = server spawn --name local --config {
 }
 
 # Hold the shortcut sandbox's connection on the remote, and watch the sandboxes become active on the runner.
-let shortcut_watch = tg --url $remote.url --token $root_token checkpoint enable sandbox.control.shortcut.received | from json | get watch
-let state_watch = tg --url $runner.url checkpoint enable runner.sandbox.state.inserted | from json | get watch
+let shortcut_watch = tg --url $remote.url --token $root_token checkpoint watch sandbox.control.shortcut.received | from json | get watch
+let state_watch = tg --url $runner.url checkpoint watch runner.sandbox.state.inserted | from json | get watch
 let path = artifact {
 	tangram.ts: '
 		export default async function () {
@@ -44,10 +44,10 @@ tg --url $runner.url checkpoint continue runner.sandbox.state.inserted $state_wa
 # The remote receives the child's sandbox connection, and the child's sandbox becomes active while the connection is held.
 success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.shortcut.received $shortcut_watch | complete) "the remote should receive the child's sandbox connection"
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.state.inserted $state_watch | complete) "the shortcut sandbox should become active before its header"
-tg --url $runner.url checkpoint disable runner.sandbox.state.inserted $state_watch
+tg --url $runner.url checkpoint unwatch runner.sandbox.state.inserted $state_watch
 
 # Release the connection, and the child completes.
-tg --url $remote.url --token $root_token checkpoint disable sandbox.control.shortcut.received $shortcut_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.shortcut.received $shortcut_watch
 let output = job recv --tag $build --timeout 30sec
 success $output "the child should complete with its own sandbox and output permissions"
 let read = tg --url $local.url read ($output.stdout | str trim) | complete

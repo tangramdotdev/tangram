@@ -16,22 +16,22 @@ let runner = server spawn --name runner --config {
 }
 
 # Hold the runner before it accepts the sandbox, so that the scheduler has offered the boot and has no reply.
-let create = checkpoint enable runner.control.offer_boot --url $runner.url
+let create = checkpoint watch runner.control.offer_boot --url $runner.url
 let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens | referent node
 checkpoint wait $create | ignore
 
 # Stop the sandbox, and wait for the scheduler to reply that it is not ready for the stop.
-let not_ready = checkpoint enable sandbox.control.response.publish --params { kind: not_ready, sandbox: $sandbox } --token $root_token --url $remote.url
+let not_ready = checkpoint watch sandbox.control.response.publish --params { kind: not_ready, sandbox: $sandbox } --token $root_token --url $remote.url
 let url = $remote.url
 let stop = job spawn {
 	let id = job id
 	timeout 30s tg --url $url --token $root_token sandbox stop --wait $sandbox | complete | job send --tag $id 0
 }
 checkpoint wait $not_ready | ignore
-checkpoint disable $not_ready
+checkpoint unwatch $not_ready
 
 # Let the runner accept the sandbox. The stop reaches the runner once the sandbox connects.
-checkpoint disable $create
+checkpoint unwatch $create
 let output = job recv --tag $stop --timeout 30sec
 success $output "the stop should succeed after the runner accepts the sandbox"
 assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the sandbox should be stopped"

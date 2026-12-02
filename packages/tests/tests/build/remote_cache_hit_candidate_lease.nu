@@ -53,17 +53,17 @@ def build_background [path: string, name: string] {
 }
 
 let cancel_watch = (
-	tg checkpoint enable process.spawn.candidate.cancel
+	tg checkpoint watch process.spawn.candidate.cancel
 	| from json
 	| get watch
 )
 let cancelled_watch = (
-	tg checkpoint enable process.spawn.candidate.cancelled
+	tg checkpoint watch process.spawn.candidate.cancelled
 	| from json
 	| get watch
 )
 let start_watch = (
-	tg checkpoint enable runner.process.start
+	tg checkpoint watch runner.process.start
 	| from json
 	| get watch
 )
@@ -77,7 +77,7 @@ tg checkpoint wait runner.process.start $start_watch | ignore
 # Hold the first caller immediately before it releases the candidate's lease.
 let cancel = tg checkpoint wait process.spawn.candidate.cancel $cancel_watch | from json
 let acquire_watch = (
-	tg checkpoint enable process.spawn.cached.lease.acquire --params ({ process: $cancel.params.process } | to json --raw)
+	tg checkpoint watch process.spawn.cached.lease.acquire --params ({ process: $cancel.params.process } | to json --raw)
 	| from json
 	| get watch
 )
@@ -95,10 +95,10 @@ tg checkpoint wait process.spawn.candidate.cancelled $cancelled_watch | ignore
 tg checkpoint continue process.spawn.candidate.cancelled $cancelled_watch 0
 tg checkpoint continue process.spawn.cached.lease.acquire $acquire_watch 0
 tg checkpoint continue runner.process.start $start_watch 1
-tg checkpoint disable process.spawn.cached.lease.acquire $acquire_watch
-tg checkpoint disable process.spawn.candidate.cancel $cancel_watch
-tg checkpoint disable process.spawn.candidate.cancelled $cancelled_watch
-tg checkpoint disable runner.process.start $start_watch
+tg checkpoint unwatch process.spawn.cached.lease.acquire $acquire_watch
+tg checkpoint unwatch process.spawn.candidate.cancel $cancel_watch
+tg checkpoint unwatch process.spawn.candidate.cancelled $cancelled_watch
+tg checkpoint unwatch runner.process.start $start_watch
 
 for build in [$first $second] {
 	let output = try { job recv --tag $build --timeout 30sec } catch { null }

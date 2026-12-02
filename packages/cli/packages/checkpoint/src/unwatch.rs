@@ -13,8 +13,8 @@ pub struct Args {
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	client
-		.disable_checkpoint(&args.checkpoint, args.watch)
+		.unwatch_checkpoint(&args.checkpoint, args.watch)
 		.await
-		.map_err(|error| tg::error!(!error, "failed to disable the checkpoint watch"))?;
+		.map_err(|error| tg::error!(!error, "failed to remove the checkpoint watch"))?;
 	Ok(())
 }

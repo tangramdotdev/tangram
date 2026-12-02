@@ -25,7 +25,7 @@ let first_runner = server spawn --name first --config {
 wait_for_log $first_runner 'the runner is ready to accept work'
 
 # Hold the scheduler's handoff write, so that the boot stays in the scheduler's saved queue, and let the runner start the sandbox.
-let handoff = checkpoint enable scheduler.boot.handoff --token $root --url $scheduler.url
+let handoff = checkpoint watch scheduler.boot.handoff --token $root --url $scheduler.url
 let sandbox = tg --url $gateway.url --token $root sandbox create --no-tokens | referent node
 checkpoint wait $handoff | ignore
 success (timeout 60s tg --url $gateway.url --token $root sandbox status $sandbox --until started | complete) "the sandbox must start"
@@ -39,30 +39,30 @@ let second_runner = server spawn --name second --config {
 wait_for_log $second_runner 'the runner is ready to accept work'
 
 # Hold both runners' next connections, and crash the scheduler before its handoff write.
-let first_connection = checkpoint enable runner.connection.start --token $root --url $gateway.url --params { runner: $first.data.id }
-let second_connection = checkpoint enable runner.connection.start --token $root --url $gateway.url --params { runner: $second.data.id }
+let first_connection = checkpoint watch runner.connection.start --token $root --url $gateway.url --params { runner: $first.data.id }
+let second_connection = checkpoint watch runner.connection.start --token $root --url $gateway.url --params { runner: $second.data.id }
 let pid = server_pid $scheduler.directory
 kill --signal 9 $pid
 wait_for_exit $pid "the scheduler must exit"
 let scheduler = server start $scheduler
 
 # Let the first runner report the sandbox to the restarted scheduler, while the second runner's report is held, so that the recovery continues.
-let added = checkpoint enable scheduler.runner.added --token $root --url $scheduler.url --params { runner: $first.data.id }
-checkpoint disable $first_connection
+let added = checkpoint watch scheduler.runner.added --token $root --url $scheduler.url --params { runner: $first.data.id }
+checkpoint unwatch $first_connection
 checkpoint pass $added | ignore
-checkpoint disable $added
+checkpoint unwatch $added
 
 # Crash the first runner and start it again before the recovery ends.
 let pid = server_pid $first_runner.directory
 kill --signal 9 $pid
 wait_for_exit $pid "the first runner must exit"
-let added = checkpoint enable scheduler.runner.added --token $root --url $scheduler.url --params { runner: $first.data.id }
+let added = checkpoint watch scheduler.runner.added --token $root --url $scheduler.url --params { runner: $first.data.id }
 let first_runner = server start $first_runner
 checkpoint pass $added | ignore
-checkpoint disable $added
+checkpoint unwatch $added
 
 # Let the second runner report, which ends the recovery.
-checkpoint disable $second_connection
+checkpoint unwatch $second_connection
 
 # The sandbox is stopped, and starts again.
 success (timeout 60s tg --url $gateway.url --token $root sandbox status $sandbox --until stopped | complete) "the sandbox must be stopped"

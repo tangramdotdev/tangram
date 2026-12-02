@@ -10,10 +10,10 @@ let local = server spawn --config {
 
 # Rename a directory, and wait for the watch to apply the rename's destination event.
 def rename [from: string, to: string] {
-	let event = checkpoint enable watch.event --params { path: $to }
+	let event = checkpoint watch watch.event --params { path: $to }
 	mv $from $to
 	checkpoint wait $event | ignore
-	checkpoint disable $event
+	checkpoint unwatch $event
 }
 
 let path = artifact {
@@ -41,10 +41,10 @@ assert ($watched == $first) "the watched checkin should notice the rename back"
 
 # Create a file in the subdirectory, and wait for the watch to apply the creation.
 let file = $directory | path join subdirectory c.txt
-let event = checkpoint enable watch.event --params { path: $file }
+let event = checkpoint watch watch.event --params { path: $file }
 'c' | save $file
 checkpoint wait $event | ignore
-checkpoint disable $event
+checkpoint unwatch $event
 
 # The next watched checkin must return the id of a cold checkin.
 let cold = tg checkin --no-watch --no-tokens $path | referent node

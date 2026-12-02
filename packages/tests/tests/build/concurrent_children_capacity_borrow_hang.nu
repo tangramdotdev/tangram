@@ -32,7 +32,7 @@ let path = artifact {
 }
 
 let finish_watch = (
-	tg checkpoint enable runner.process.finish
+	tg checkpoint watch runner.process.finish
 	| from json
 	| get watch
 )
@@ -42,7 +42,7 @@ let finish_watch = (
 let top = tg build --no-tokens --detach $path | referent node
 tg checkpoint wait runner.process.finish $finish_watch | ignore
 tg checkpoint continue runner.process.finish $finish_watch 0
-tg checkpoint disable runner.process.finish $finish_watch
+tg checkpoint unwatch runner.process.finish $finish_watch
 
 let result = tg wait $top | from json
 assert ($result.exit == 0) "the build must succeed"

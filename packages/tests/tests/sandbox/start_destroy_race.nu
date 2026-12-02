@@ -39,8 +39,8 @@ def stopped_sandbox [write: string] {
 # Hold a start and a destroy of a stopped sandbox just before each changes the sandbox in the index.
 def hold [url: string, sandbox: string, --wait] {
 	let flags = if $wait { ['--wait'] } else { [] }
-	let start_reserve = checkpoint enable sandbox.start.reserve --params { sandbox: $sandbox }
-	let destroy_reserve = checkpoint enable sandbox.destroy.reserve --params { sandbox: $sandbox }
+	let start_reserve = checkpoint watch sandbox.start.reserve --params { sandbox: $sandbox }
+	let destroy_reserve = checkpoint watch sandbox.destroy.reserve --params { sandbox: $sandbox }
 	let start = job spawn {
 		let id = job id
 		timeout 30s tg --url $url sandbox start ...$flags $sandbox | complete | job send --tag $id 0
@@ -63,8 +63,8 @@ checkpoint continue $held.start_reserve
 let output = job recv --tag $held.start --timeout 30sec
 failure $output "the start should fail after the destroy"
 assert ($output.stderr | str contains 'the sandbox was destroyed')
-checkpoint disable $held.start_reserve
-checkpoint disable $held.destroy_reserve
+checkpoint unwatch $held.start_reserve
+checkpoint unwatch $held.destroy_reserve
 success (timeout 30s tg sandbox destroy --wait $sandbox | complete) "the sandbox should be destroyed"
 assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
 
@@ -78,16 +78,16 @@ success $output "the read should succeed"
 assert ($output.stdout | str contains 'hello') "the file should survive the start"
 checkpoint continue $held.destroy_reserve
 success (job recv --tag $held.destroy --timeout 30sec) "the destroy should succeed"
-checkpoint disable $held.start_reserve
-checkpoint disable $held.destroy_reserve
+checkpoint unwatch $held.start_reserve
+checkpoint unwatch $held.destroy_reserve
 success (timeout 30s tg sandbox destroy --wait $sandbox | complete) "the sandbox should be destroyed"
 assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
 
 # Release a start and a destroy together. Either the start fails because the destroy was first, or the start succeeds, and the sandbox is then destroyed.
 let sandbox = stopped_sandbox $write
 let held = hold --wait $url $sandbox
-checkpoint disable $held.start_reserve
-checkpoint disable $held.destroy_reserve
+checkpoint unwatch $held.start_reserve
+checkpoint unwatch $held.destroy_reserve
 success (job recv --tag $held.destroy --timeout 30sec) "the destroy should succeed"
 let output = job recv --tag $held.start --timeout 30sec
 if $output.exit_code != 0 {

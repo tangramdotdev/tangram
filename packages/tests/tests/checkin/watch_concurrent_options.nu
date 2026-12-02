@@ -26,7 +26,7 @@ def checkin_background [path: path] {
 
 # Hold a solved checkin after it snapshots the solved watch.
 let snapshot_watch = (
-	tg checkpoint enable checkin.watch.snapshot --params '{"solve":true,"updates":""}'
+	tg checkpoint watch checkin.watch.snapshot --params '{"solve":true,"updates":""}'
 	| from json
 	| get watch
 )
@@ -36,7 +36,7 @@ tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 # Run a concurrent no-solve checkin, which gets its own watch without disturbing the solved watch.
 let unsolved = tg checkin --no-tokens $path --watch --no-checkout-pointers --no-lock --no-solve | referent node
 tg checkpoint continue checkin.watch.snapshot $snapshot_watch 0
-tg checkpoint disable checkin.watch.snapshot $snapshot_watch
+tg checkpoint unwatch checkin.watch.snapshot $snapshot_watch
 let solved_output = job recv --tag $solved_checkin --timeout 10sec
 success $solved_output "the solved checkin should succeed alongside a concurrent no-solve checkin"
 assert equal ($solved_output.stdout | referent node) $initial_solved

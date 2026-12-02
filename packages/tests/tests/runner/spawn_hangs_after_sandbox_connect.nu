@@ -19,8 +19,8 @@ let local = server spawn --name local --config {
 	remotes: { default: { token: $root_token, url: $remote.url } },
 }
 
-let connect_watch = tg --url $runner.url checkpoint enable runner.process.control.connect | from json | get watch
-let wait_watch = tg --url $remote.url --token $root_token checkpoint enable process.spawn.connection.wait | from json | get watch
+let connect_watch = tg --url $runner.url checkpoint watch runner.process.control.connect | from json | get watch
+let wait_watch = tg --url $remote.url --token $root_token checkpoint watch process.spawn.connection.wait | from json | get watch
 
 let path = artifact { tangram.ts: 'export default () => 42' }
 let build = job spawn {
@@ -36,7 +36,7 @@ let runner_pid = server_pid $runner.directory
 kill --signal 9 $runner_pid
 wait_for_exit $runner_pid
 tg --url $remote.url --token $root_token checkpoint continue process.spawn.connection.wait $wait_watch 0
-tg --url $remote.url --token $root_token checkpoint disable process.spawn.connection.wait $wait_watch
+tg --url $remote.url --token $root_token checkpoint unwatch process.spawn.connection.wait $wait_watch
 
 # Advance the remote's clock past the runner ttl so that the scheduler expires the dead runner.
 advance_time $remote 4sec

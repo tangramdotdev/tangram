@@ -20,7 +20,7 @@ let runner = server spawn --name runner --config {
 let alice = tg --url $runner.url login --verbose --name alice | from json
 let remote_alice = tg --url $remote.url login --verbose --name alice | from json
 tg --url $runner.url --token $alice.token remote put default $remote.url
-let finish_watch = tg --url $runner.url --token $runner_root checkpoint enable runner.process.finish | from json | get watch
+let finish_watch = tg --url $runner.url --token $runner_root checkpoint watch runner.process.finish | from json | get watch
 let path = artifact { tangram.ts: 'export default () => tg.file("private output");' }
 let id = checkin push $remote $path --token $remote_root
 let spawned = tg --url $remote.url --token $remote_root build --detach --no-tokens --verbose $id | from json
@@ -41,11 +41,11 @@ for response in [$remote_response $local_response] {
 
 # The owning server must accept its node capability without searching the index for other permissions.
 let params = { resource: $process } | to json --raw
-let index_watch = tg --url $remote.url --token $remote_root checkpoint enable verification.index --params $params | from json | get watch
+let index_watch = tg --url $remote.url --token $remote_root checkpoint watch verification.index --params $params | from json | get watch
 let query = { 'tokens[local][0]': $remote_response.tokens.local.0 } | url build-query
 let output = http get --max-time 10sec --unix-socket $remote_socket --headers { Authorization: $'Bearer ($remote_alice.token)' } $'http://localhost/processes/($process)?($query)'
 assert equal $output.data.status started
-tg --url $remote.url --token $remote_root checkpoint disable verification.index $index_watch
+tg --url $remote.url --token $remote_root checkpoint unwatch verification.index $index_watch
 
 let headers = { Authorization: $'Bearer ($alice.token)' }
 let query = { location: remote } | url build-query
@@ -58,7 +58,7 @@ let denied = http get --allow-errors --full --unix-socket $runner_socket --heade
 assert equal $denied.status 404
 
 # A remote-only capability must actually reach the owning server.
-let response_watch = tg --url $remote.url --token $remote_root checkpoint enable process.control.response.publish --params '{"kind":"get"}' | from json | get watch
+let response_watch = tg --url $remote.url --token $remote_root checkpoint watch process.control.response.publish --params '{"kind":"get"}' | from json | get watch
 let query = { location: remote, 'tokens[remote][0]': $remote_response.tokens.local.0 } | url build-query
 let remote_job = job spawn {
 	let job_id = job id
@@ -68,16 +68,16 @@ let remote_job = job spawn {
 tg --url $remote.url --token $remote_root checkpoint wait --timeout 10s process.control.response.publish $response_watch | ignore
 
 # A local node capability can read the same state without the remote or an index authorization search.
-let index_watch = tg --url $runner.url --token $runner_root checkpoint enable verification.index --params $params | from json | get watch
+let index_watch = tg --url $runner.url --token $runner_root checkpoint watch verification.index --params $params | from json | get watch
 let query = { location: remote, 'tokens[local][0]': $local_response.tokens.local.0 } | url build-query
 let output = http get --max-time 10sec --unix-socket $runner_socket --headers $headers $'http://localhost/processes/($process)?($query)'
 assert equal $output.location remote
 assert equal $output.data.status started
 assert ($output.tokens.local? | is-not-empty)
-tg --url $runner.url --token $runner_root checkpoint disable verification.index $index_watch
+tg --url $runner.url --token $runner_root checkpoint unwatch verification.index $index_watch
 
 tg --url $remote.url --token $remote_root checkpoint continue process.control.response.publish $response_watch 0
-tg --url $remote.url --token $remote_root checkpoint disable process.control.response.publish $response_watch
+tg --url $remote.url --token $remote_root checkpoint unwatch process.control.response.publish $response_watch
 let output = job recv --tag $remote_job --timeout 10sec
 assert equal $output.location remote
 assert ($output.tokens.remote? | is-not-empty)
@@ -95,9 +95,9 @@ let targets = [
 ]
 let waits = $targets | each { |target|
 	let params = { resource: $process, token_resource: $process } | to json --raw
-	let index_watch = tg --url $target.server.url --token $target.root checkpoint enable verification.index --params $params | from json | get watch
+	let index_watch = tg --url $target.server.url --token $target.root checkpoint watch verification.index --params $params | from json | get watch
 	let params = { process: $process } | to json --raw
-	let attach_watch = tg --url $target.server.url --token $target.root checkpoint enable process.wait.attach --params $params | from json | get watch
+	let attach_watch = tg --url $target.server.url --token $target.root checkpoint watch process.wait.attach --params $params | from json | get watch
 	let socket = $target.server.url | str replace 'http+unix://' '' | url decode | path expand
 	let headers = { Accept: 'text/event-stream', Authorization: $'Bearer ($target.reader)' }
 	let query = { lease: $spawned.lease, location: $target.location, 'tokens[local][0]': $target.token } | url build-query
@@ -107,12 +107,12 @@ let waits = $targets | each { |target|
 		$response | job send --tag $job_id 0
 	}
 	tg --url $target.server.url --token $target.root checkpoint wait --timeout 10s process.wait.attach $attach_watch | ignore
-	tg --url $target.server.url --token $target.root checkpoint disable process.wait.attach $attach_watch
+	tg --url $target.server.url --token $target.root checkpoint unwatch process.wait.attach $attach_watch
 	{ index_watch: $index_watch, job: $wait_job, target: $target }
 }
 
 tg --url $runner.url --token $runner_root checkpoint continue runner.process.finish $finish_watch 0
-tg --url $runner.url --token $runner_root checkpoint disable runner.process.finish $finish_watch
+tg --url $runner.url --token $runner_root checkpoint unwatch runner.process.finish $finish_watch
 timeout 30s tg --url $remote.url --token $remote_root wait $process | ignore
 
 for wait in $waits {
@@ -120,5 +120,5 @@ for wait in $waits {
 	let output = $response | into string | lines | window 2 | where {|pair| $pair.0 == 'event: outcome' } | last | get 1 | str substring 6.. | from json
 	assert equal $output.exit 0
 	assert ($output.output.value | str contains 'tokens[') "waiting with an output object capability must mint an output capability"
-	tg --url $wait.target.server.url --token $wait.target.root checkpoint disable verification.index $wait.index_watch
+	tg --url $wait.target.server.url --token $wait.target.root checkpoint unwatch verification.index $wait.index_watch
 }

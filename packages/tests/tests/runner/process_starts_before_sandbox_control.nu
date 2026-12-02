@@ -20,10 +20,10 @@ let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
 
-let connect_watch = tg --url $remote.url --token $root_token checkpoint enable sandbox.control.connect | from json | get watch
-let pool_watch = tg --url $runner.url checkpoint enable runner.sandbox.pool.take | from json | get watch
-let state_watch = tg --url $runner.url checkpoint enable runner.sandbox.state.inserted | from json | get watch
-let start_watch = tg --url $runner.url checkpoint enable runner.process.start | from json | get watch
+let connect_watch = tg --url $remote.url --token $root_token checkpoint watch sandbox.control.connect | from json | get watch
+let pool_watch = tg --url $runner.url checkpoint watch runner.sandbox.pool.take | from json | get watch
+let state_watch = tg --url $runner.url checkpoint watch runner.sandbox.state.inserted | from json | get watch
+let start_watch = tg --url $runner.url checkpoint watch runner.process.start | from json | get watch
 let path = artifact {
 	tangram.ts: 'export default () => 42',
 }
@@ -35,11 +35,11 @@ let build = job spawn {
 
 # The assigned identity activates an IDless physical sandbox without waiting for control.
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch | complete) "the scheduled sandbox should take a pooled sandbox"
-tg --url $runner.url checkpoint disable runner.sandbox.pool.take $pool_watch
+tg --url $runner.url checkpoint unwatch runner.sandbox.pool.take $pool_watch
 success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.connect $connect_watch | complete) "sandbox control should begin connecting"
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.state.inserted $state_watch | complete) "the sandbox should become active before sandbox control connects"
-tg --url $runner.url checkpoint disable runner.sandbox.state.inserted $state_watch
+tg --url $runner.url checkpoint unwatch runner.sandbox.state.inserted $state_watch
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch | complete) "the assigned process should start before sandbox control connects"
-tg --url $runner.url checkpoint disable runner.process.start $start_watch
-tg --url $remote.url --token $root_token checkpoint disable sandbox.control.connect $connect_watch
+tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
+tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.connect $connect_watch
 success (job recv --tag $build --timeout 30sec) "the build should complete after sandbox control connects"

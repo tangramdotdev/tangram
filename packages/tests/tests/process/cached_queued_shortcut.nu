@@ -17,7 +17,7 @@ let path = artifact {
 let command = tg build $'($path)#hello' | str trim
 
 # Hold the first process before this server's runner holds it.
-let insert = checkpoint enable runner.process.state.insert
+let insert = checkpoint watch runner.process.state.insert
 let first = job spawn {
 	let id = job id
 	tg process spawn --no-tokens --verbose --sandbox=true $command | complete | job send --tag $id 0
@@ -26,16 +26,16 @@ checkpoint wait $insert | ignore
 tg index
 
 # A second spawn of the same command finds the queued process, and asks for its lease before the runner holds it.
-let lease = checkpoint enable process.control.request.sent --params { kind: acquire_lease }
+let lease = checkpoint watch process.control.request.sent --params { kind: acquire_lease }
 let second = job spawn {
 	let id = job id
 	tg process spawn --no-tokens --verbose --sandbox=true $command | complete | job send --tag $id 0
 }
 checkpoint wait $lease | ignore
-checkpoint disable $lease
+checkpoint unwatch $lease
 
 # Let the runner hold the first process, and every other process that it starts.
-checkpoint disable $insert
+checkpoint unwatch $insert
 
 # Both spawns return the one process.
 let first = job recv --tag $first --timeout 30sec

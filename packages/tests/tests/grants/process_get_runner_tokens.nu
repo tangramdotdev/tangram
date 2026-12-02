@@ -27,7 +27,7 @@ let stranger = tg login --verbose --name stranger | from json
 let path = artifact {
 	tangram.ts: 'export default async () => await tg.build(child); export function child() { return tg.file("runner-output"); }'
 }
-let retention = tg --token $root checkpoint enable runner.process.control.retention.finished | from json | get watch
+let retention = tg --token $root checkpoint watch runner.process.control.retention.finished | from json | get watch
 let spawned = tg --token $root build --detach --verbose $path | from json
 let process = $spawned.process | referent node
 let token = $spawned.tokens.local.0
@@ -65,4 +65,4 @@ for flags in [[false false] [true false] [false true] [true true]] {
 	}
 	if $flags.1 { assert not ('node_log_objects' in ($result.availability | columns)) }
 }
-tg --token $root checkpoint disable runner.process.control.retention.finished $retention
+tg --token $root checkpoint unwatch runner.process.control.retention.finished $retention

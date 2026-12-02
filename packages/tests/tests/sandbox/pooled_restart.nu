@@ -11,13 +11,13 @@ for size in [0 1] {
 		runner: { backend: { kind: builtin, storage_limits: true }, sandbox_pool_size: $size, storage: 536870912 },
 	}
 	let sandbox = if $size == 1 {
-		let checkpoint = checkpoint enable runner.sandbox.pool.take
+		let checkpoint = checkpoint watch runner.sandbox.pool.take
 		let job = job spawn {
 			let job_id = job id
 			tg sandbox create --no-tokens --no-ttl ...$mounts | job send --tag $job_id 0
 		}
 		checkpoint pass $checkpoint | ignore
-		checkpoint disable $checkpoint
+		checkpoint unwatch $checkpoint
 		job recv --tag $job | referent node
 	} else {
 		tg sandbox create --no-tokens --no-ttl ...$mounts | referent node

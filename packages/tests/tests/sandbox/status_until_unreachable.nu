@@ -7,13 +7,13 @@ let local = server spawn --config { advanced: { checkpoints: true } }
 # Waiting for a stopped sandbox to start fails once the sandbox is destroyed.
 let sandbox = tg sandbox create --wait --no-tokens | referent node
 tg sandbox stop --wait $sandbox
-let subscribed = checkpoint enable sandbox.status.subscribed --params { sandbox: $sandbox }
+let subscribed = checkpoint watch sandbox.status.subscribed --params { sandbox: $sandbox }
 let status = job spawn {
 	let id = job id
 	tg sandbox status --until started $sandbox | complete | job send --tag $id 0
 }
 checkpoint pass $subscribed
-checkpoint disable $subscribed
+checkpoint unwatch $subscribed
 tg sandbox destroy $sandbox
 let output = job recv --tag $status --timeout 60sec
 failure $output "waiting for a destroyed sandbox to start should fail"

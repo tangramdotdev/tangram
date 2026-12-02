@@ -1,12 +1,12 @@
 use crate::prelude::*;
 
 impl tg::instance::Checkpoint for tg::Session {
-	fn try_enable_checkpoint(
+	fn try_watch_checkpoint(
 		&self,
 		checkpoint: &str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::enable::Output>>> {
-		self.try_enable_checkpoint(checkpoint, arg)
+		arg: tg::checkpoint::watch::Arg,
+	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::watch::Output>>> {
+		self.try_watch_checkpoint(checkpoint, arg)
 	}
 
 	fn try_wait_checkpoint_hit(
@@ -27,12 +27,12 @@ impl tg::instance::Checkpoint for tg::Session {
 		self.try_continue_checkpoint_hit(checkpoint, watch, hit)
 	}
 
-	fn try_disable_checkpoint(
+	fn try_unwatch_checkpoint(
 		&self,
 		checkpoint: &str,
 		watch: u64,
 	) -> impl Future<Output = tg::Result<Option<()>>> {
-		self.try_disable_checkpoint(checkpoint, watch)
+		self.try_unwatch_checkpoint(checkpoint, watch)
 	}
 
 	fn try_abort_checkpoint(

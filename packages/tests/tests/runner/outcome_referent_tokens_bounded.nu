@@ -38,15 +38,15 @@ export const child = async () => {
 };
 ' | str replace 'COUNT' ($count | into string)
 let path = artifact { tangram.ts: $module }
-let command_watch = tg --url $runner.url checkpoint enable runner.process.command.sync.started | from json | get watch
-let watch = tg --url $runner.url checkpoint enable runner.process.outcome.sync.finished | from json | get watch
+let command_watch = tg --url $runner.url checkpoint watch runner.process.command.sync.started | from json | get watch
+let watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.finished | from json | get watch
 let referent = tg --url $local.url build --remote --detach $path | str trim
 let process = $referent | referent node
 success (tg --url $local.url wait $referent | complete) 'the build should finish'
 let command_sync = tg --url $runner.url checkpoint wait --timeout 60s runner.process.command.sync.started $command_watch | from json | get params.sync
 success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.outcome.sync.finished $watch | complete) 'the runner should push the outcome'
-tg --url $runner.url checkpoint disable runner.process.command.sync.started $command_watch
-tg --url $runner.url checkpoint disable runner.process.outcome.sync.finished $watch
+tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $command_watch
+tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.finished $watch
 tg --url $remote.url --token $root_token index
 def is-sync [] { $in | token body | get resource | str starts-with 'syn_' }
 def sync-resources [tokens: record] { $tokens | values | flatten | where { is-sync } | each { token body | get resource } }

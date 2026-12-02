@@ -30,12 +30,12 @@ let path = artifact {
 }
 
 let child_watch = (
-	tg checkpoint enable process.spawn.child.add --params '{"cached":true}'
+	tg checkpoint watch process.spawn.child.add --params '{"cached":true}'
 	| from json
 	| get watch
 )
 let finish_watch = (
-	tg checkpoint enable runner.process.finish
+	tg checkpoint watch runner.process.finish
 	| from json
 	| get watch
 )
@@ -48,9 +48,9 @@ tg checkpoint wait runner.process.finish $finish_watch | ignore
 let second = tg build --detach --verbose $"($path)#b" | from json
 tg checkpoint wait process.spawn.child.add $child_watch | ignore
 tg checkpoint continue process.spawn.child.add $child_watch 0
-tg checkpoint disable process.spawn.child.add $child_watch
+tg checkpoint unwatch process.spawn.child.add $child_watch
 tg checkpoint continue runner.process.finish $finish_watch 0
-tg checkpoint disable runner.process.finish $finish_watch
+tg checkpoint unwatch runner.process.finish $finish_watch
 
 for build in [$first $second] {
 	let output = tg wait $build.process | complete

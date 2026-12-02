@@ -1,16 +1,14 @@
 use {super::Instance, crate::prelude::*, futures::future::BoxFuture};
 
 impl tg::instance::Checkpoint for Instance {
-	fn try_enable_checkpoint(
+	fn try_watch_checkpoint(
 		&self,
 		checkpoint: &str,
-		arg: tg::checkpoint::enable::Arg,
-	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::enable::Output>>> {
+		arg: tg::checkpoint::watch::Arg,
+	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::watch::Output>>> {
 		// SAFETY: The erased future borrows the instance and checkpoint for the returned future's lifetime.
 		unsafe {
-			std::mem::transmute::<_, BoxFuture<'_, _>>(
-				self.0.try_enable_checkpoint(checkpoint, arg),
-			)
+			std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.try_watch_checkpoint(checkpoint, arg))
 		}
 	}
 
@@ -42,7 +40,7 @@ impl tg::instance::Checkpoint for Instance {
 		}
 	}
 
-	fn try_disable_checkpoint(
+	fn try_unwatch_checkpoint(
 		&self,
 		checkpoint: &str,
 		watch: u64,
@@ -50,7 +48,7 @@ impl tg::instance::Checkpoint for Instance {
 		// SAFETY: The erased future borrows the instance and checkpoint for the returned future's lifetime.
 		unsafe {
 			std::mem::transmute::<_, BoxFuture<'_, _>>(
-				self.0.try_disable_checkpoint(checkpoint, watch),
+				self.0.try_unwatch_checkpoint(checkpoint, watch),
 			)
 		}
 	}

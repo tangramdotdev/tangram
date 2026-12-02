@@ -23,12 +23,12 @@ let runner = server spawn --name runner --config {
 wait_for_log $runner 'the runner is ready to accept work'
 
 # Hold the sandbox's connection, then crash the runner and destroy the sandbox before its connection.
-let connect = checkpoint enable sandbox.control.connect --token $root_token --url $remote.url
+let connect = checkpoint watch sandbox.control.connect --token $root_token --url $remote.url
 let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens --cpu 1 | referent node
 checkpoint wait $connect | ignore
 let pid = server_pid $runner.directory
 kill --signal 9 $pid
 wait_for_exit $pid
-checkpoint disable $connect
+checkpoint unwatch $connect
 success (timeout 30s tg --url $remote.url --token $root_token sandbox destroy --wait $sandbox | complete) "the destroy should finish once the runner expires"
 assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) destroyed

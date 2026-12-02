@@ -6,7 +6,7 @@ let local = server spawn --cloud --config {
 	indexer: { cleaning: false },
 	tracing: { stderr_format: 'json' },
 }
-let watch = tg checkpoint enable indexer.update.storage_and_metadata.batch | from json | get watch
+let watch = tg checkpoint watch indexer.update.storage_and_metadata.batch | from json | get watch
 tg checkpoint wait indexer.update.storage_and_metadata.batch $watch | ignore
 
 # Distinct children make the queued updates exceed the transaction's read conflict limit.
@@ -18,6 +18,6 @@ for directory in 0..<256 {
 	{ entries: $entries } | to json --raw | tg object put --no-tokens --bytes --kind directory | ignore
 }
 
-tg checkpoint disable indexer.update.storage_and_metadata.batch $watch
+tg checkpoint unwatch indexer.update.storage_and_metadata.batch $watch
 let output = timeout 30 tg index | complete
 success $output 'the oversized update batch must drain'

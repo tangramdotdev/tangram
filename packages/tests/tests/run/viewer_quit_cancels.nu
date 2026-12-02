@@ -23,7 +23,7 @@ let path = artifact {
 }
 
 let watch = (
-	tg checkpoint enable process.wait.attach
+	tg checkpoint watch process.wait.attach
 	| from json
 	| get watch
 )
@@ -44,7 +44,7 @@ let sandbox = tg process get $process | from json | get sandbox
 
 "q" | save --append $trigger_path
 tg checkpoint continue process.wait.attach $watch 0
-tg checkpoint disable process.wait.attach $watch
+tg checkpoint unwatch process.wait.attach $watch
 let output = job recv --tag $run --timeout 10sec
 success $output "q should exit the viewer successfully"
 

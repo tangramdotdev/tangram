@@ -47,11 +47,11 @@ let blob = tg --url $secondary.url object children --local $file | from json | g
 advance_time $secondary 23hr
 
 # The parent must reuse that exact process from the peer cache rather than execute a new child.
-let watch = tg --url $secondary.url checkpoint enable process.spawn.child.add --params ({ cached: true, child: $child } | to json --raw) | from json | get watch
+let watch = tg --url $secondary.url checkpoint watch process.spawn.child.add --params ({ cached: true, child: $child } | to json --raw) | from json | get watch
 let parent = tg --url $primary.url build --no-tokens --detach $package | referent node
 tg --url $secondary.url checkpoint wait --timeout 30s process.spawn.child.add $watch | ignore
 tg --url $secondary.url checkpoint continue process.spawn.child.add $watch 0
-tg --url $secondary.url checkpoint disable process.spawn.child.add $watch
+tg --url $secondary.url checkpoint unwatch process.spawn.child.add $watch
 let outcome = tg --url $primary.url wait $parent | from json
 tg --url $primary.url index
 assert equal $outcome.exit 0 "the parent should finish using its peer cache hit"
@@ -76,10 +76,10 @@ tg --url $primary.url tag put retained-parent $parent
 tg --url $primary.url index --database
 tg --url $secondary.url index --database
 assert equal (tg --url $secondary.url tag get retained-parent | from json | get target.id) $parent
-let delete = checkpoint enable --url $secondary.url cleaning.process.delete --params { process: $process_sentinel }
+let delete = checkpoint watch --url $secondary.url cleaning.process.delete --params { process: $process_sentinel }
 advance_time $secondary 2hr
 checkpoint pass $delete | ignore
-checkpoint disable $delete
+checkpoint unwatch $delete
 tg --url $secondary.url index
 failure (tg --url $secondary.url process get --location='local(secondary)' $process_sentinel | complete) "process GC should collect the unreferenced process while retaining the cached child"
 
@@ -93,7 +93,7 @@ for id in [$file $blob] {
 }
 
 # The peer copy should expire independently while the primary parent remains tagged.
-let delete = checkpoint enable --url $secondary.url cleaning.object.delete
+let delete = checkpoint watch --url $secondary.url cleaning.object.delete
 advance_time $secondary 25hr
 
 # Wait for cleaning to delete the child's output graph, which the child retains until cleaning deletes it, passing deletions of other objects along the way.
@@ -104,7 +104,7 @@ while ($remaining | is-not-empty) {
 	$remaining = $remaining | where { $in != $object }
 
 }
-checkpoint disable $delete
+checkpoint unwatch $delete
 tg --url $secondary.url index
 failure (tg --url $secondary.url process get --location='local(secondary)' $child | complete) "the peer cached child should expire without an orphan parent reference"
 for id in [$file $blob] {

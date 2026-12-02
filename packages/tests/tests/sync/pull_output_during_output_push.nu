@@ -38,7 +38,7 @@ let path = artifact {
 
 # Hold the outcome sync.
 let push_watch = (
-	tg --url $runner.url checkpoint enable runner.process.outcome.sync.started
+	tg --url $runner.url checkpoint watch runner.process.outcome.sync.started
 	| from json
 	| get watch
 )
@@ -67,7 +67,7 @@ if $output != null {
 
 # Release the sync. The pull completes and Bob reads the output.
 tg --url $runner.url checkpoint continue runner.process.outcome.sync.started $push_watch 0
-tg --url $runner.url checkpoint disable runner.process.outcome.sync.started $push_watch
+tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.started $push_watch
 success (job recv --tag $pull --timeout 30sec) "bob's pull should complete"
 let output = tg --url $bob_local.url read ($file | split row '?' | first) | complete
 success $output "bob should read the output"

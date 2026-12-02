@@ -41,10 +41,10 @@ for kind in [object process] {
 	# Hold the node before storage and leave a second object held until every read has completed.
 	let checkpoint = if $kind == object { 'sync.get.store.object' } else { 'sync.put.store.process' }
 	let url = if $kind == object { $remote.url } else { $local.url }
-	let watch = tg --url $url --token $root_token checkpoint enable $checkpoint --params ({ id: $node } | to json --raw) | from json | get watch
-	let blocker_watch = tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blocker } | to json --raw) | from json | get watch
-	let ack_watch = tg --url $remote.url --token $root_token checkpoint enable sync.service.ack --params ({ node: $node } | to json --raw) | from json | get watch
-	let blocker_ack_watch = tg --url $remote.url --token $root_token checkpoint enable sync.service.ack --params ({ node: $blocker } | to json --raw) | from json | get watch
+	let watch = tg --url $url --token $root_token checkpoint watch $checkpoint --params ({ id: $node } | to json --raw) | from json | get watch
+	let blocker_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blocker } | to json --raw) | from json | get watch
+	let ack_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.ack --params ({ node: $node } | to json --raw) | from json | get watch
+	let blocker_ack_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.ack --params ({ node: $blocker } | to json --raw) | from json | get watch
 	let push_log = $env.TMPDIR | path join $'push-($kind).log'
 	'' | save --force $push_log
 	let push = job spawn {
@@ -80,9 +80,9 @@ for kind in [object process] {
 		$output | job send --tag $job_id 0
 	}
 	tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.service.ack $blocker_ack_watch | ignore
-	tg --url $remote.url --token $root_token checkpoint disable sync.service.ack $ack_watch
-	tg --url $remote.url --token $root_token checkpoint disable sync.service.ack $blocker_ack_watch
-	tg --url $url --token $root_token checkpoint disable $checkpoint $watch
+	tg --url $remote.url --token $root_token checkpoint unwatch sync.service.ack $ack_watch
+	tg --url $remote.url --token $root_token checkpoint unwatch sync.service.ack $blocker_ack_watch
+	tg --url $url --token $root_token checkpoint unwatch $checkpoint $watch
 
 	# All waiting reads complete before the held object allows the sync to finish.
 	for read in $reads {
@@ -106,7 +106,7 @@ for kind in [object process] {
 	} else {
 		assert equal $output.data.output.node 5
 	}
-	tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $blocker_watch
+	tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $blocker_watch
 	job recv --tag $blocked_read --timeout 10sec | ignore
 	success (job recv --tag $push --timeout 10sec) 'the push should finish once the last object is released'
 }
