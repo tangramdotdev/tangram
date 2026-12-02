@@ -1,4 +1,5 @@
 use {
+	std::collections::BTreeMap,
 	tangram_cli_core::{
 		Cli,
 		config::{
@@ -17,9 +18,9 @@ use {
 			Pagination, PermissionSearch, PermissionSearches, PermissionSubtree, Pool,
 			PostgresDatabase, PostgresDatabaseConnection, Process, Progress, Read, Reconnect,
 			Region, Remote, RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner,
-			RunnerBackend, RunnerResources, S3Archive, Sandbox, SandboxNetwork,
-			SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest, ScyllaCache,
-			ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
+			RunnerBackend, RunnerRemote, RunnerRemotes, RunnerResources, S3Archive, Sandbox,
+			SandboxNetwork, SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest,
+			ScyllaCache, ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
 			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution, SecretKey,
 			Secrets, ServerClient, Service, Spawn, SqliteDatabase, SyncGet, SyncGetCheckout,
 			SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject,
@@ -2077,12 +2078,46 @@ fn resolve_runner(source: Runner) -> tg::Result<server::Runner> {
 	if let Some(value) = source.memory {
 		target.memory = Some(value);
 	}
-	if let Some(value) = source.remote {
-		target.remote = Some(value);
+	if let Some(value) = source.remotes {
+		target.remotes = Some(resolve_runner_remotes(value)?);
 	}
 	if let Some(value) = source.token {
 		target.token = Some(value);
 	}
+
+	Ok(target)
+}
+
+fn resolve_runner_remotes(
+	source: RunnerRemotes,
+) -> tg::Result<BTreeMap<String, server::RunnerRemote>> {
+	let target = match source {
+		RunnerRemotes::Bool(false) => BTreeMap::new(),
+		RunnerRemotes::Bool(true) => {
+			let remote = server::RunnerRemote::Name("default".to_owned());
+			BTreeMap::from([("default".to_owned(), remote)])
+		},
+		RunnerRemotes::List(names) => names
+			.into_iter()
+			.map(|name| (name.clone(), server::RunnerRemote::Name(name)))
+			.collect(),
+		RunnerRemotes::Map(remotes) => remotes
+			.into_iter()
+			.map(|(name, remote)| {
+				let remote = match remote {
+					RunnerRemote::Name(source) => server::RunnerRemote::Name(source),
+					RunnerRemote::Remote(remote) => {
+						server::RunnerRemote::Remote(resolve_remote(remote)?)
+					},
+				};
+				Ok((name, remote))
+			})
+			.collect::<tg::Result<_>>()?,
+		RunnerRemotes::Name(name) => {
+			let remote = server::RunnerRemote::Name(name);
+			BTreeMap::from([("default".to_owned(), remote)])
+		},
+	};
 
 	Ok(target)
 }
@@ -2934,6 +2969,76 @@ mod tests {
 		super::*,
 		std::{path::Path, time::Duration},
 	};
+
+	#[test]
+	fn resolves_runner_remotes() {
+		let resolve = |runner: serde_json::Value| {
+			let source: Config = serde_json::from_value(serde_json::json!({
+				"remotes": {
+					"default": { "token": "default", "url": "http://default" },
+					"foo": { "trusted": true, "url": "http://foo" },
+				},
+				"runner": runner,
+			}))
+			.unwrap();
+			resolve_server_config(&source).unwrap()
+		};
+		let names = |config: &server::Config| {
+			config.runner_remotes().unwrap().map(|remotes| {
+				remotes
+					.into_iter()
+					.map(|(name, remote)| (name, remote.url.to_string()))
+					.collect::<Vec<_>>()
+			})
+		};
+
+		// Resolve each form of the runner's remotes.
+		let config = resolve(serde_json::json!({}));
+		assert_eq!(names(&config), None);
+		let config = resolve(serde_json::json!({ "remotes": false }));
+		assert_eq!(names(&config), Some(vec![]));
+		let config = resolve(serde_json::json!({ "remotes": true }));
+		assert_eq!(
+			names(&config),
+			Some(vec![("default".to_owned(), "http://default".to_owned())])
+		);
+		assert_eq!(
+			config.runner_remotes().unwrap().unwrap()["default"]
+				.token
+				.as_deref(),
+			Some("default")
+		);
+		let config = resolve(serde_json::json!({ "remote": "foo" }));
+		assert_eq!(
+			names(&config),
+			Some(vec![("default".to_owned(), "http://foo".to_owned())])
+		);
+		assert!(config.runner_remotes().unwrap().unwrap()["default"].trusted);
+		let config = resolve(serde_json::json!({ "remotes": ["default", "foo"] }));
+		assert_eq!(
+			names(&config),
+			Some(vec![
+				("default".to_owned(), "http://default".to_owned()),
+				("foo".to_owned(), "http://foo".to_owned()),
+			])
+		);
+		let config = resolve(serde_json::json!({
+			"remotes": { "default": "foo", "mirror": { "url": "http://mirror" } },
+		}));
+		assert_eq!(
+			names(&config),
+			Some(vec![
+				("default".to_owned(), "http://foo".to_owned()),
+				("mirror".to_owned(), "http://mirror".to_owned()),
+			])
+		);
+		config.validate().unwrap();
+
+		// Reject a name that is not a configured remote.
+		let config = resolve(serde_json::json!({ "remotes": ["missing"] }));
+		assert!(config.runner_remotes().is_err());
+		assert!(config.validate().is_err());
+	}
 
 	#[test]
 	fn resolves_authentication_cache() {

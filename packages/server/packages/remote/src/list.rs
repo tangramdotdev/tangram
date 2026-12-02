@@ -32,23 +32,6 @@ impl Component {
 			Cursor::V0 { after } => after,
 		});
 
-		// List only the runner's configured remote for a caller restricted to it.
-		if arg.principal.is_none() && Self::is_runner_remote_caller(session) {
-			let data = self
-				.try_get_runner_remote(session)
-				.await?
-				.filter(|row| after.as_ref().is_none_or(|after| row.id > *after))
-				.map(|row| {
-					let data = row.into();
-					let output = tg::remote::get::Output { data };
-					item(output, arg.expand)
-				})
-				.into_iter()
-				.collect();
-			let output = tg::remote::list::Output { cursor: None, data };
-			return Ok(output);
-		}
-
 		// Resolve the principal, and list no remotes for a principal that owns none.
 		let Some(principal) = self
 			.try_resolve_remote_arg_principal(session, arg.principal)

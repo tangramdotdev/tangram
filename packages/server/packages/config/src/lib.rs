@@ -1204,7 +1204,8 @@ pub struct Runner {
 	/// The time that a graceful stop of the runner waits for the pushes of finished processes' objects before it abandons them.
 	pub push_drain_timeout: Duration,
 
-	pub remote: Option<String>,
+	/// The runner's remotes by name, which replace the runner's remotes at startup when they are configured.
+	pub remotes: Option<BTreeMap<String, RunnerRemote>>,
 
 	pub resources: RunnerResources,
 
@@ -1239,6 +1240,14 @@ pub struct Runner {
 	pub storage: Option<u64>,
 
 	pub token: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum RunnerRemote {
+	/// The name of one of the configured remotes, whose settings the runner's remote copies.
+	Name(String),
+
+	Remote(Remote),
 }
 
 #[derive(Clone, Debug)]
@@ -2075,6 +2084,40 @@ impl Config {
 	#[must_use]
 	pub fn primary_region(&self) -> Option<&str> {
 		self.primary_region.as_deref()
+	}
+
+	/// Resolve the runner's configured remotes, copying the settings of each remote that names one of the configured remotes.
+	pub fn runner_remotes(&self) -> tg::Result<Option<BTreeMap<String, Remote>>> {
+		let Some(remotes) = &self.runner.remotes else {
+			return Ok(None);
+		};
+		let mut output = BTreeMap::new();
+		for (name, remote) in remotes {
+			let remote = match remote {
+				RunnerRemote::Name(source) => self
+					.remotes
+					.as_ref()
+					.and_then(|remotes| remotes.get(source))
+					.cloned()
+					.ok_or_else(
+						|| tg::error!(%name, remote = %source, "failed to find the remote of the runner's remote"),
+					)?,
+				RunnerRemote::Remote(remote) => remote.clone(),
+			};
+			output.insert(name.clone(), remote);
+		}
+
+		Ok(Some(output))
+	}
+
+	/// Get the name of the runner's configured default remote, through which it connects to its scheduler.
+	#[must_use]
+	pub fn runner_default_remote(&self) -> Option<&str> {
+		self.runner
+			.remotes
+			.as_ref()?
+			.get_key_value("default")
+			.map(|(name, _)| name.as_str())
 	}
 
 	#[must_use]
@@ -3174,7 +3217,7 @@ impl Default for Runner {
 			progress_log_interval: Duration::from_secs(1),
 			progress_update_interval: Duration::from_millis(100),
 			push_drain_timeout: Duration::from_secs(30),
-			remote: None,
+			remotes: None,
 			resources: RunnerResources::default(),
 			restart_delay: Duration::from_secs(1),
 			sandbox_channel_capacity: 256,
@@ -3752,6 +3795,45 @@ fn default_scheduler_max_offers_per_runner() -> usize {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn resolves_runner_remotes() {
+		let default = Remote {
+			token: Some("token".to_owned()),
+			trusted: true,
+			url: "http://default".parse().unwrap(),
+		};
+		let mirror = Remote {
+			token: None,
+			trusted: false,
+			url: "http://mirror".parse().unwrap(),
+		};
+		let mut config = Config {
+			remotes: Some(BTreeMap::from([("foo".to_owned(), default.clone())])),
+			..Default::default()
+		};
+		assert!(config.runner_remotes().unwrap().is_none());
+		assert_eq!(config.runner_default_remote(), None);
+
+		config.runner.remotes = Some(BTreeMap::from([
+			("default".to_owned(), RunnerRemote::Name("foo".to_owned())),
+			("mirror".to_owned(), RunnerRemote::Remote(mirror.clone())),
+		]));
+		let remotes = config.runner_remotes().unwrap().unwrap();
+		assert_eq!(remotes.len(), 2);
+		assert_eq!(remotes["default"].url, default.url);
+		assert_eq!(remotes["default"].token, default.token);
+		assert!(remotes["default"].trusted);
+		assert_eq!(remotes["mirror"].url, mirror.url);
+		assert_eq!(config.runner_default_remote(), Some("default"));
+
+		config.runner.remotes = Some(BTreeMap::from([(
+			"default".to_owned(),
+			RunnerRemote::Name("missing".to_owned()),
+		)]));
+		assert!(config.runner_remotes().is_err());
+		assert!(config.validate().is_err());
+	}
 
 	#[test]
 	fn hardening_preserves_optional_storage_limits() {

@@ -22,14 +22,14 @@ impl Component {
 			return self.put_remote_primary_region(session, remote, arg).await;
 		}
 		Self::verify_request_can_mutate_remotes(session)?;
-		// Refuse a caller that names no principal and owns no remotes, which is an anonymous caller or a runner.
+		// Refuse a caller that names no principal and owns no remotes, which is an anonymous caller.
 		if arg.principal.is_none()
 			&& self
 				.try_resolve_remote_arg_principal(session, None)
 				.await?
 				.is_none()
 		{
-			return Err(Self::no_remotes_error(session));
+			return Err(tg::error!("unauthorized"));
 		}
 		if arg.trusted && !matches!(session.context.principal, tg::Principal::Root) {
 			return Err(tg::error!("unauthorized"));
@@ -103,7 +103,7 @@ impl Component {
 		}
 
 		// Fail if the authorized principal no longer exists, because its specifier can now name a different node.
-		if !matches!(principal, tg::Principal::Root) {
+		if !matches!(principal, tg::Principal::Root | tg::Principal::Runner(_)) {
 			let id = Self::remote_principal_id(principal)?;
 			let specifier =
 				match tangram_server_node_common::specifier::try_get_specifier_for_id_with_transaction(

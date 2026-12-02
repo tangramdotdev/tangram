@@ -966,6 +966,8 @@ impl Config {
 	}
 
 	fn validate_runner(&self) -> tg::Result<()> {
+		self.runner_remotes()
+			.map_err(|source| tg::error!(!source, "invalid runner remotes configuration"))?;
 		if self.runner.log_buffer_size < tg::process::stdio::MAX_CHUNK_SIZE {
 			return Err(tg::error!(
 				"the runner log buffer size must be at least the maximum stdio chunk size"

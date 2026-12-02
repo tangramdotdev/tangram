@@ -84,9 +84,12 @@ impl Component {
 			.config
 			.roles
 			.contains(&tangram_server_core::config::Role::Runner)
-			.then(|| session.server.config.runner.remote.clone())
+			.then(|| session.server.config.runner_default_remote())
 			.flatten()
-			.map(|name| tg::Location::Remote(tg::location::Remote { name, region: None }));
+			.map(|name| {
+				let name = name.to_owned();
+				tg::Location::Remote(tg::location::Remote { name, region: None })
+			});
 		Ok(Some(Process {
 			debug: data.debug,
 			host: data.host,
@@ -138,11 +141,14 @@ impl Component {
 				.config
 				.roles
 				.contains(&tangram_server_core::config::Role::Runner)
-				.then(|| session.server.config.runner.remote.clone())
+				.then(|| session.server.config.runner_default_remote())
 				.flatten()
 				.map_or_else(
 					|| tg::Location::Local(tg::location::Local::default()),
-					|name| tg::Location::Remote(tg::location::Remote { name, region: None }),
+					|name| {
+						let name = name.to_owned();
+						tg::Location::Remote(tg::location::Remote { name, region: None })
+					},
 				)
 		});
 		Ok(Some(Sandbox {
@@ -210,10 +216,10 @@ impl Component {
 				}
 
 				// Send the runner's token only to the runner's remote.
-				let runner = &session.server.config.runner;
-				if runner.remote.as_deref() != Some(remote) {
+				if session.server.config.runner_default_remote() != Some(remote) {
 					return Ok(RemoteToken::default());
 				}
+				let runner = &session.server.config.runner;
 				let output = RemoteToken {
 					process: Some(id.clone()),
 					sandbox: None,
@@ -230,10 +236,10 @@ impl Component {
 				{
 					return Ok(RemoteToken::default());
 				}
-				let runner = &session.server.config.runner;
-				if runner.remote.as_deref() != Some(remote) {
+				if session.server.config.runner_default_remote() != Some(remote) {
 					return Ok(RemoteToken::default());
 				}
+				let runner = &session.server.config.runner;
 				if runner.id.as_ref().is_some_and(|runner| runner != id) {
 					return Ok(RemoteToken::default());
 				}
@@ -270,10 +276,10 @@ impl Component {
 				{
 					return Ok(RemoteToken::default());
 				}
-				let runner = &session.server.config.runner;
-				if runner.remote.as_deref() != Some(remote) {
+				if session.server.config.runner_default_remote() != Some(remote) {
 					return Ok(RemoteToken::default());
 				}
+				let runner = &session.server.config.runner;
 				let output = RemoteToken {
 					process: None,
 					sandbox: Some(id.clone()),

@@ -525,18 +525,18 @@ impl Component {
 		{
 			return false;
 		}
-		let config = &session.server.config.runner;
-		let runner_location = config.remote.as_ref().map_or_else(
+		let remote = session.server.config.runner_default_remote();
+		let runner_location = remote.map_or_else(
 			|| tg::Location::Local(tg::location::Local::default()),
 			|name| {
 				tg::Location::Remote(tg::location::Remote {
-					name: name.clone(),
+					name: name.to_owned(),
 					region: None,
 				})
 			},
 		);
 		match location {
-			tg::Location::Local(local) if config.remote.is_none() => local
+			tg::Location::Local(local) if remote.is_none() => local
 				.region
 				.as_deref()
 				.is_none_or(|region| Some(region) == session.server.config.region.as_deref()),

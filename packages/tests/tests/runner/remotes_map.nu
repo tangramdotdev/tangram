@@ -1,0 +1,49 @@
+use ../../util/test.nu *
+
+# A runner configured with a map of remotes gets a remote for each entry, copying the settings of a named remote or using a full remote, connects to its scheduler through the remote named default, and gives its remotes to its processes.
+
+let root_token = random chars
+let remote = server spawn --name remote --config {
+	advanced: { multi_server: true },
+	authentication: { root: { token: $root_token } },
+	roles: [api indexer scheduler],
+}
+let created = tg --url $remote.url --token $root_token runner create | from json
+let runner = server spawn --name runner --config {
+	remotes: {
+		scheduler: { token: $created.token.token, url: $remote.url },
+	},
+	runner: {
+		id: $created.data.id,
+		remotes: {
+			default: scheduler,
+			mirror: { url: "http://localhost:9999" },
+		},
+		token: $created.token.token,
+	},
+}
+
+# Run a process on the runner that logs its token and stays alive.
+let path = artifact {
+	tangram.ts: '
+		export default async function () {
+			console.log(tg.process.env.TANGRAM_TOKEN);
+			await tg.sleep(60);
+		}
+	'
+}
+let id = checkin push $remote $path --token $root_token
+let process = tg --url $remote.url --token $root_token build --no-tokens --detach --verbose $id | from json
+timeout 30s tg --url $remote.url --token $root_token log --no-timeout --length 1 $process.process | ignore
+let token = tg --url $remote.url --token $root_token log $process.process | str trim
+
+# The process on the runner uses the runner's remotes.
+let remotes = tg --url $runner.url --token $token remote list --expand | from json | get data | select name url | sort-by name
+let expected = [
+	{ name: default, url: $remote.url },
+	{ name: mirror, url: "http://localhost:9999" },
+]
+assert equal $remotes $expected "the runner should have the configured remotes"
+
+tg --url $remote.url --token $root_token cancel $process.process $process.lease
+tg --url $remote.url --token $root_token wait $process.process

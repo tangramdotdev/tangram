@@ -1,7 +1,7 @@
 use {
 	crate::Component,
 	futures::FutureExt as _,
-	indoc::{formatdoc, indoc},
+	indoc::formatdoc,
 	std::{collections::BTreeMap, ops::ControlFlow},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
@@ -16,19 +16,42 @@ impl Component {
 		if !server.is_primary_region() {
 			return Ok(());
 		}
-		let Some(remotes) = &server.config.remotes else {
-			return Ok(());
-		};
+
+		// Set the root principal's remotes.
+		if let Some(remotes) = &server.config.remotes {
+			Self::set_principal_config_remotes(server, &tg::Principal::Root, remotes).await?;
+		}
+
+		// Set the remotes of this server's runner.
+		if let Some(id) = server.components.runner.local_runner_id(server)
+			&& let Some(remotes) = server.config.runner_remotes()?
+		{
+			let principal = tg::Principal::Runner(id);
+			Self::set_principal_config_remotes(server, &principal, &remotes).await?;
+		}
+
+		Ok(())
+	}
+
+	/// Replace the principal's remotes with the configured remotes, preserving the ID of each remote that keeps its name and its token when the configuration sets none.
+	async fn set_principal_config_remotes(
+		server: &Server,
+		principal: &tg::Principal,
+		remotes: &BTreeMap<String, tangram_server_core::config::Remote>,
+	) -> tg::Result<()> {
 		for name in remotes.keys() {
 			crate::validate_name(name)?;
 		}
-		let remotes = remotes.clone();
 		server
 			.database
 			.run(|transaction| {
+				let principal = principal.clone();
 				let remotes = remotes.clone();
-				async move { Self::set_config_remotes_with_transaction(transaction, &remotes).await }
-					.boxed()
+				async move {
+					Self::set_config_remotes_with_transaction(transaction, &principal, &remotes)
+						.await
+				}
+				.boxed()
 			})
 			.await?;
 		Ok(())
@@ -36,6 +59,7 @@ impl Component {
 
 	async fn set_config_remotes_with_transaction(
 		transaction: &Transaction<'_>,
+		principal: &tg::Principal,
 		remotes: &BTreeMap<String, tangram_server_core::config::Remote>,
 	) -> tg::Result<ControlFlow<(), Error>> {
 		#[derive(db::row::Deserialize)]
@@ -47,35 +71,44 @@ impl Component {
 
 			token: Option<String>,
 		}
-		let statement = indoc!(
+
+		// Read the principal's previous remotes.
+		let p = transaction.p();
+		let principal = Self::remote_principal_parameter(principal);
+		let statement = formatdoc!(
 			r"
 				select id, name, token
 				from remotes
-				where principal is null;
+				where coalesce(principal, '') = {p}1;
 			",
 		);
+		let params = db::params![principal.as_deref().unwrap_or_default()];
 		let result = transaction
-			.query_all_into::<Row>(statement.into(), db::params![])
+			.query_all_into::<Row>(statement.into(), params)
 			.await;
 		let previous =
 			tangram_server_core::database::retry!(result, "failed to execute the statement")
 				.into_iter()
 				.map(|row| (row.name, (row.id, row.token)))
 				.collect::<BTreeMap<_, _>>();
-		let statement = indoc!(
+
+		// Delete the principal's previous remotes.
+		let statement = formatdoc!(
 			r"
 				delete from remotes
-				where principal is null;
+				where coalesce(principal, '') = {p}1;
 			",
 		);
-		let result = transaction.execute(statement.into(), db::params![]).await;
+		let params = db::params![principal.as_deref().unwrap_or_default()];
+		let result = transaction.execute(statement.into(), params).await;
 		tangram_server_core::database::retry!(result, "failed to delete the remotes");
+
+		// Insert the configured remotes.
 		for (name, remote) in remotes {
-			let p = transaction.p();
 			let statement = formatdoc!(
 				r"
 					insert into remotes (id, name, principal, token, trusted, url)
-					values ({p}1, {p}2, null, {p}3, {p}4, {p}5);
+					values ({p}1, {p}2, {p}3, {p}4, {p}5, {p}6);
 				",
 			);
 			let existing = previous.get(name);
@@ -87,6 +120,7 @@ impl Component {
 			let params = db::params![
 				id.to_string(),
 				name.clone(),
+				principal.clone(),
 				token,
 				remote.trusted,
 				remote.url.to_string()
@@ -94,6 +128,7 @@ impl Component {
 			let result = transaction.execute(statement.into(), params).await;
 			tangram_server_core::database::retry!(result, "failed to insert the remote");
 		}
+
 		Ok(ControlFlow::Break(()))
 	}
 }

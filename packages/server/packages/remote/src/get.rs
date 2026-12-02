@@ -53,18 +53,6 @@ impl Component {
 		remote: &tg::remote::Selector,
 		principal: Option<tg::principal::Selector>,
 	) -> tg::Result<Option<Row>> {
-		// Get only the runner's remote for a caller restricted to it.
-		if principal.is_none() && Self::is_runner_remote_caller(session) {
-			let row = self
-				.try_get_runner_remote(session)
-				.await?
-				.filter(|row| match remote {
-					tg::remote::Selector::Id(id) => row.id == *id,
-					tg::remote::Selector::Name(name) => row.name == *name,
-				});
-			return Ok(row);
-		}
-
 		// Resolve the principal and get the remote.
 		let Some(principal) = self
 			.try_resolve_remote_selector_principal(session, remote, principal)
@@ -77,40 +65,23 @@ impl Component {
 		Ok(row)
 	}
 
+	/// Get whether the caller is a process or sandbox on this server's runner, which uses the runner's configured remotes.
 	pub(crate) fn is_runner_remote_caller(session: &Session) -> bool {
-		// A runner, or a process or sandbox on a runner, may use only the runner's configured remote.
-		match &session.context.principal {
-			tg::Principal::Runner(_) => true,
-			tg::Principal::Process(_) | tg::Principal::Sandbox(_) => {
-				session
-					.server
-					.config
-					.roles
-					.contains(&tangram_server_core::config::Role::Runner)
-					&& session.server.config.runner.remote.is_some()
-			},
-			_ => false,
-		}
-	}
-
-	pub(crate) async fn try_get_runner_remote(&self, session: &Session) -> tg::Result<Option<Row>> {
-		let runner = session
+		matches!(
+			session.context.principal,
+			tg::Principal::Process(_) | tg::Principal::Sandbox(_)
+		) && session
 			.server
 			.config
 			.roles
-			.contains(&tangram_server_core::config::Role::Runner);
-		let Some(name) = runner
-			.then(|| session.server.config.runner.remote.clone())
-			.flatten()
-		else {
-			return Ok(None);
-		};
-		let remote = tg::remote::Selector::Name(name);
-		let row = self
-			.try_get_remote_row(session, &remote, &tg::Principal::Root)
-			.await?;
-
-		Ok(row)
+			.contains(&tangram_server_core::config::Role::Runner)
+			&& session
+				.server
+				.config
+				.runner
+				.remotes
+				.as_ref()
+				.is_some_and(|remotes| !remotes.is_empty())
 	}
 
 	async fn try_get_remote_row(

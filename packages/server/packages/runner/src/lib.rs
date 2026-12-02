@@ -686,7 +686,7 @@ impl Component {
 		control_stopper: Stopper,
 	) -> tg::Result<ControlFlow<(), tg::Error>> {
 		// Get the location.
-		let location = session.server.config.runner.remote.as_ref().map_or_else(
+		let location = session.server.config.runner_default_remote().map_or_else(
 			|| tg::Location::Local(tg::location::Local::default()),
 			|name| {
 				tg::Location::Remote(tg::location::Remote {

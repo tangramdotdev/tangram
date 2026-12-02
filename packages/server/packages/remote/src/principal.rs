@@ -20,17 +20,7 @@ impl Component {
 		Ok(())
 	}
 
-	/// Create the error for a caller that owns no remotes, which tells a runner to configure its remote.
-	pub(crate) fn no_remotes_error(session: &Session) -> tg::Error {
-		if matches!(session.context.principal, tg::Principal::Runner(_)) {
-			return tg::error!(
-				"a runner cannot own remotes; set runner.remote in the runner's configuration"
-			);
-		}
-		tg::error!("unauthorized")
-	}
-
-	/// Resolve the principal whose remotes a request uses from the arg, or else from the session, where the anonymous principal and runners own no remotes.
+	/// Resolve the principal whose remotes a request uses from the arg, or else from the session, where the anonymous principal owns no remotes and a process or sandbox on this server's runner uses the runner's remotes.
 	pub(crate) async fn try_resolve_remote_arg_principal(
 		&self,
 		session: &Session,
@@ -46,6 +36,17 @@ impl Component {
 			return Ok(Some(principal));
 		}
 		let principal = match &session.context.principal {
+			tg::Principal::Process(_) | tg::Principal::Sandbox(_)
+				if Self::is_runner_remote_caller(session) =>
+			{
+				let id = session
+					.server
+					.components
+					.runner
+					.local_runner_id(&session.server)
+					.ok_or_else(|| tg::error!("failed to get the runner"))?;
+				tg::Principal::Runner(id)
+			},
 			tg::Principal::Process(_) | tg::Principal::Sandbox(_) => {
 				self.resolve_remote_context_principal(session, &session.context.principal)
 					.await?
@@ -53,11 +54,12 @@ impl Component {
 			principal => principal.clone(),
 		};
 		let principal = match principal {
-			tg::Principal::Anonymous | tg::Principal::Runner(_) => None,
+			tg::Principal::Anonymous => None,
 			tg::Principal::Group(id) => Some(tg::Principal::Group(id)),
 			tg::Principal::Organization(id) => Some(tg::Principal::Organization(id)),
 			tg::Principal::Process(_) => return Err(tg::error!("unauthorized")),
 			tg::Principal::Root => Some(tg::Principal::Root),
+			tg::Principal::Runner(id) => Some(tg::Principal::Runner(id)),
 			tg::Principal::Sandbox(_) => return Err(tg::error!("unauthorized")),
 			tg::Principal::User(id) => Some(tg::Principal::User(id)),
 		};
@@ -165,6 +167,10 @@ impl Component {
 			let authorized = matches!(session.context.principal, tg::Principal::Root);
 			return Ok(authorized);
 		}
+		if matches!(principal, tg::Principal::Runner(_)) {
+			let authorized = session.context.principal == *principal;
+			return Ok(authorized);
+		}
 		let id = Self::remote_principal_id(principal)?;
 		let permission = tangram_server_grant_common::write_permission_for_resource(&id)?;
 		let authorization = session
@@ -235,6 +241,9 @@ impl Component {
 					))
 				},
 				tg::Principal::Root => Ok(ControlFlow::Break(Some(tg::Principal::Root))),
+				tg::Principal::Runner(id) => {
+					Ok(ControlFlow::Break(Some(tg::Principal::Runner(id.clone()))))
+				},
 				tg::Principal::User(id) => {
 					let id = id.clone();
 					let specifier = match tangram_server_node_common::specifier::try_get_specifier_for_id_with_transaction(
@@ -250,9 +259,8 @@ impl Component {
 						specifier.map(|_| tg::Principal::User(id)),
 					))
 				},
-				tg::Principal::Process(_)
-				| tg::Principal::Anonymous
-				| tg::Principal::Runner(_)
+				tg::Principal::Anonymous
+				| tg::Principal::Process(_)
 				| tg::Principal::Sandbox(_) => Err(tg::error!("invalid remote principal")),
 			},
 			tg::principal::Selector::Specifier(specifier) => {

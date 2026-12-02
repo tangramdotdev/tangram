@@ -2006,8 +2006,9 @@ pub struct Runner {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub push_drain_timeout: Option<Duration>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub remote: Option<String>,
+	/// The runner's remotes, which may also be set with the alias `remote`.
+	#[serde(alias = "remote", default, skip_serializing_if = "Option::is_none")]
+	pub remotes: Option<RunnerRemotes>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub resources: Option<RunnerResources>,
@@ -2074,6 +2075,28 @@ pub struct Runner {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub token: Option<String>,
+}
+
+/// The runner's remotes: `true` for one remote named `default` with the settings of the remote named `default`, the name of a remote for one remote named `default` with its settings, a list of names of remotes to copy with their names, or a map from the runner's remote names to remotes.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(untagged)]
+pub enum RunnerRemotes {
+	Bool(bool),
+
+	List(Vec<String>),
+
+	Map(BTreeMap<String, RunnerRemote>),
+
+	Name(String),
+}
+
+/// A runner's remote: the name of a remote whose settings it copies, or a remote.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(untagged)]
+pub enum RunnerRemote {
+	Name(String),
+
+	Remote(Remote),
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -4138,6 +4161,66 @@ mod tests {
 		assert_eq!(config.tokio_single_threaded, Some(true));
 		assert!(matches!(config.tracing, Some(BoolOr::Bool(false))));
 		assert!(matches!(config.vfs, Some(BoolOr::Bool(false))));
+	}
+
+	#[test]
+	fn parses_runner_remotes() {
+		let parse = |value: serde_json::Value| serde_json::from_value::<Runner>(value);
+		let runner = parse(serde_json::json!({ "remotes": true })).unwrap();
+		assert!(matches!(runner.remotes, Some(RunnerRemotes::Bool(true))));
+		let runner = parse(serde_json::json!({ "remotes": false })).unwrap();
+		assert!(matches!(runner.remotes, Some(RunnerRemotes::Bool(false))));
+		let runner = parse(serde_json::json!({ "remote": "foo" })).unwrap();
+		assert!(matches!(runner.remotes, Some(RunnerRemotes::Name(name)) if name == "foo"));
+		let runner = parse(serde_json::json!({ "remotes": ["foo", "bar"] })).unwrap();
+		assert!(
+			matches!(runner.remotes, Some(RunnerRemotes::List(names)) if names == ["foo", "bar"])
+		);
+		let runner = parse(serde_json::json!({
+			"remotes": {
+				"default": "foo",
+				"mirror": { "token": "token", "trusted": true, "url": "http://mirror" },
+			},
+		}))
+		.unwrap();
+		let Some(RunnerRemotes::Map(remotes)) = runner.remotes else {
+			panic!("expected a map");
+		};
+		assert!(matches!(&remotes["default"], RunnerRemote::Name(name) if name == "foo"));
+		let RunnerRemote::Remote(mirror) = &remotes["mirror"] else {
+			panic!("expected a remote");
+		};
+		assert_eq!(mirror.token.as_deref(), Some("token"));
+		assert_eq!(mirror.trusted, Some(true));
+		assert!(parse(serde_json::json!({ "remote": "foo", "remotes": "bar" })).is_err());
+		assert!(parse(serde_json::json!({ "remotes": { "mirror": { "unknown": 1 } } })).is_err());
+		assert!(parse(serde_json::json!({ "remotes": 1 })).is_err());
+	}
+
+	#[test]
+	fn merges_runner_remotes() {
+		let temp = Temp::new().unwrap();
+		std::fs::create_dir(temp.path()).unwrap();
+		let system = temp.path().join("system.json");
+		let user = temp.path().join("user.json");
+		std::fs::write(
+			&system,
+			r#"{"runner": {"id": "rnr_0000000000000000000000000000", "remotes": ["foo"]}}"#,
+		)
+		.unwrap();
+		std::fs::write(&user, r#"{"runner": {"remote": "bar"}}"#).unwrap();
+		let config = Cli::try_read_config_with_paths(None, &system, Some(&user))
+			.unwrap()
+			.unwrap();
+		let runner = config.runner.unwrap();
+		assert!(runner.id.is_some());
+		assert!(matches!(runner.remotes, Some(RunnerRemotes::Name(name)) if name == "bar"));
+		std::fs::write(&user, r#"{"runner": {}}"#).unwrap();
+		let config = Cli::try_read_config_with_paths(None, &system, Some(&user))
+			.unwrap()
+			.unwrap();
+		let runner = config.runner.unwrap();
+		assert!(matches!(runner.remotes, Some(RunnerRemotes::List(names)) if names == ["foo"]));
 	}
 
 	#[test]

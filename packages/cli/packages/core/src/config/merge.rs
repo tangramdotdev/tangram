@@ -265,7 +265,7 @@ merge! {
 		progress_log_interval,
 		progress_update_interval,
 		push_drain_timeout,
-		remote,
+		remotes,
 		resources: section,
 		restart_delay,
 		sandbox_channel_capacity,
