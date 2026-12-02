@@ -44,7 +44,7 @@ pub struct Watch {
 
 	sender: tokio::sync::mpsc::Sender<Message>,
 
-	state: Arc<Mutex<State>>,
+	state: StateLock,
 
 	#[expect(dead_code)]
 	task: Task<()>,
@@ -73,6 +73,12 @@ pub struct NewArg {
 	pub sentinel_dir: PathBuf,
 
 	pub solutions: Solutions,
+}
+
+#[derive(Clone)]
+struct StateLock {
+	cancelled_lock_writes: Arc<std::sync::Mutex<Vec<u64>>>,
+	state: Arc<Mutex<State>>,
 }
 
 pub struct State {
@@ -133,7 +139,7 @@ pub enum Message {
 }
 
 impl Watch {
-	pub async fn new(key: Key, arg: NewArg) -> Self {
+	pub async fn new(key: Key, arg: NewArg) -> tg::Result<Self> {
 		let NewArg {
 			checkpoint,
 			clock,
@@ -203,17 +209,21 @@ impl Watch {
 			#[cfg(any(target_os = "linux", target_os = "macos"))]
 			watcher: None,
 		};
-		let state = Arc::new(Mutex::new(state));
+		let state = StateLock {
+			cancelled_lock_writes: Arc::new(std::sync::Mutex::new(Vec::new())),
+			state: Arc::new(Mutex::new(state)),
+		};
 
 		// Clean the graph and watch its paths.
 		Self::with_state(&state, move |state| {
 			graph.clean(&state.root, next);
 			state.graph = graph;
 			#[cfg(target_os = "linux")]
-			state.create_watcher();
+			state.create_watcher()?;
 			state.watch_paths(next);
+			Ok::<_, tg::Error>(())
 		})
-		.await;
+		.await?;
 
 		// Spawn the checkpoint task so holding a `watch.event` checkpoint does not block event processing or barriers.
 		let (checkpoint_sender, checkpoint_task) = if let Some(checkpoint) = checkpoint {
@@ -234,7 +244,7 @@ impl Watch {
 			move |_| Self::task(state, receiver, checkpoint_sender)
 		});
 
-		Self {
+		let watch = Self {
 			checkpoint_task,
 			clock,
 			expire,
@@ -244,17 +254,19 @@ impl Watch {
 			state,
 			task,
 			time_to_live,
-		}
+		};
+
+		Ok(watch)
 	}
 
 	async fn task(
-		state: Arc<Mutex<State>>,
+		state: StateLock,
 		mut receiver: tokio::sync::mpsc::Receiver<Message>,
 		checkpoint_sender: Option<tokio::sync::mpsc::UnboundedSender<PathBuf>>,
 	) {
 		// Get the inotify descriptor, which lives as long as the watch.
 		#[cfg(target_os = "linux")]
-		let fd = state
+		let mut fd = state
 			.lock()
 			.await
 			.watcher
@@ -266,21 +278,29 @@ impl Watch {
 		loop {
 			// Wait for a message, or on Linux for events to read.
 			#[cfg(target_os = "linux")]
-			let read = async {
-				match &fd {
-					Some(fd) => crate::linux::Watcher::read(fd, &mut buffer)
-						.await
-						.map(|size| buffer[..size].to_vec()),
-					None => std::future::pending().await,
+			let message = {
+				let read = async {
+					match &fd {
+						Some(fd) => crate::linux::Watcher::read(fd, &mut buffer)
+							.await
+							.map(|size| buffer[..size].to_vec()),
+						None => std::future::pending().await,
+					}
+				};
+				let input = tokio::select! {
+					message = receiver.recv() => futures::future::Either::Left(message),
+					result = read => futures::future::Either::Right(result),
+				};
+				match input {
+					futures::future::Either::Left(message) => message,
+					futures::future::Either::Right(result) => {
+						// Stop reading if the descriptor cannot be read.
+						if !Self::read(&state, checkpoint_sender.clone(), result).await {
+							fd.take();
+						}
+						continue;
+					},
 				}
-			};
-			#[cfg(target_os = "linux")]
-			let message = tokio::select! {
-				message = receiver.recv() => message,
-				result = read => {
-					Self::read(&state, checkpoint_sender.clone(), result).await;
-					continue;
-				},
 			};
 			#[cfg(not(target_os = "linux"))]
 			let message = receiver.recv().await;
@@ -327,41 +347,48 @@ impl Watch {
 
 	#[cfg(target_os = "linux")]
 	async fn read(
-		state: &Arc<Mutex<State>>,
+		state: &StateLock,
 		checkpoint_sender: Option<tokio::sync::mpsc::UnboundedSender<PathBuf>>,
 		result: std::io::Result<Vec<u8>>,
-	) {
+	) -> bool {
 		Self::with_state(state, move |state| {
-			// Discard the graph if the inotify descriptor cannot be read, so that the next checkin reads every path.
+			// Discard the graph and drop the watcher if the inotify descriptor cannot be read, so that every later checkin reads every path.
 			let bytes = match result {
-				Ok(bytes) => bytes,
+				Ok(bytes) if !bytes.is_empty() => bytes,
+				Ok(_) => {
+					tracing::error!("the inotify descriptor was closed");
+					state.reset();
+					state.watcher.take();
+					return false;
+				},
 				Err(error) => {
 					tracing::error!(%error, "failed to read from the inotify descriptor");
 					state.reset();
-					return;
+					state.watcher.take();
+					return false;
 				},
 			};
 
 			// Apply the events.
 			let Some(watcher) = state.watcher.as_mut() else {
-				return;
+				return true;
 			};
 			for event in watcher.events(&bytes) {
 				let paths = state.apply_event(&event, false);
 				State::checkpoint(checkpoint_sender.as_ref(), paths);
 			}
+
+			true
 		})
-		.await;
+		.await
 	}
 
 	pub async fn invalidate_objects(&self, objects: &[tg::object::Id]) {
-		let objects = objects.to_vec();
-		self.with(move |state| {
-			if objects.iter().any(|id| state.graph.ids.contains_key(id)) {
-				state.reset();
-			}
-		})
-		.await;
+		let state = self.state.lock().await;
+		if !objects.iter().any(|id| state.graph.ids.contains_key(id)) {
+			return;
+		}
+		Self::with_guard(state, State::reset).await;
 	}
 
 	#[must_use]
@@ -393,42 +420,45 @@ impl Watch {
 		self.sender.clone()
 	}
 
-	pub async fn lock(&self) -> tokio::sync::MutexGuard<'_, State> {
+	pub async fn lock(&self) -> OwnedMutexGuard<State> {
 		self.state.lock().await
 	}
 
 	pub async fn is_current(&self, graph: &Graph, version: u64) -> bool {
+		// Answer without accessing the filesystem if a lock write is in progress or the watch has not changed.
+		let state = self.state.lock().await;
+		if state.lock_write.is_some() {
+			return false;
+		}
+		if state.version == version {
+			return true;
+		}
+
+		// Otherwise, determine if the changed paths are unchanged.
 		let graph = graph.clone();
-		self.with(move |state| state.lock_write.is_none() && state.is_current(&graph, version))
-			.await
+		let (_, current) =
+			Self::with_guard(state, move |state| state.is_current(&graph, version)).await;
+		current
 	}
 
 	pub async fn begin_lock_write(&self, graph: &Graph, version: u64) -> Option<LockWrite> {
+		let cancelled_lock_writes = self.state.cancelled_lock_writes.clone();
 		let graph = graph.clone();
-		let version = self
-			.with(move |state| {
-				if state.lock_write.is_some() || !state.is_current(&graph, version) {
-					return None;
-				}
-				let version = state.version;
-				state.lock_write = Some(version);
-				Some(version)
-			})
-			.await?;
-
-		// Cancel the lock write if the guard is dropped.
-		let state = self.state.clone();
-		let lock_write = LockWrite::new(version, move || {
-			if let Ok(mut state) = state.try_lock() {
-				state.cancel_lock_write(version);
-			} else if let Ok(handle) = tokio::runtime::Handle::try_current() {
-				handle.spawn(async move {
-					state.lock().await.cancel_lock_write(version);
-				});
+		self.with(move |state| {
+			if state.lock_write.is_some() || !state.is_current(&graph, version) {
+				return None;
 			}
-		});
+			let version = state.version;
+			state.lock_write = Some(version);
 
-		Some(lock_write)
+			// Create the guard here, so that the lock write is cancelled even if this call is cancelled. A dropped guard records its cancellation, which is applied when the state is next locked.
+			let lock_write = LockWrite::new(version, move || {
+				cancelled_lock_writes.lock().unwrap().push(version);
+			});
+
+			Some(lock_write)
+		})
+		.await
 	}
 
 	pub fn get(&self) -> impl Future<Output = tg::Result<Snapshot>> + Send + use<> {
@@ -474,7 +504,7 @@ impl Watch {
 		}
 	}
 
-	async fn barrier(state: &Arc<Mutex<State>>, sender: &tokio::sync::mpsc::Sender<Message>) {
+	async fn barrier(state: &StateLock, sender: &tokio::sync::mpsc::Sender<Message>) {
 		// Wait until the watcher has delivered every event from prior writes, and reset the watch if it cannot.
 		#[cfg(target_os = "macos")]
 		{
@@ -521,7 +551,7 @@ impl Watch {
 		let version = lock_write_version.unwrap_or(version);
 
 		// Update the state while holding its lock until the index task is spawned.
-		let state = self.state.clone().lock_owned().await;
+		let state = self.state.lock().await;
 		let (mut state, updated) = Self::with_guard(state, move |state| {
 			state.update(graph, lock, lock_write_version, next, solutions, version)
 		})
@@ -577,13 +607,13 @@ impl Watch {
 	}
 
 	async fn with_state<T>(
-		state: &Arc<Mutex<State>>,
+		state: &StateLock,
 		f: impl FnOnce(&mut State) -> T + Send + 'static,
 	) -> T
 	where
 		T: Send + 'static,
 	{
-		let state = state.clone().lock_owned().await;
+		let state = state.lock().await;
 		let (_, output) = Self::with_guard(state, f).await;
 		output
 	}
@@ -606,6 +636,20 @@ impl Watch {
 			Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
 			Err(_) => std::future::pending().await,
 		}
+	}
+}
+
+impl StateLock {
+	async fn lock(&self) -> OwnedMutexGuard<State> {
+		let mut state = self.state.clone().lock_owned().await;
+
+		// Apply the cancellations of the lock writes whose guards were dropped.
+		let versions = std::mem::take(&mut *self.cancelled_lock_writes.lock().unwrap());
+		for version in versions {
+			state.cancel_lock_write(version);
+		}
+
+		state
 	}
 }
 
@@ -649,9 +693,10 @@ impl State {
 		}
 		let mut removed_paths = graph.clean(&self.root, next);
 
-		// Update the state, and collect the paths that events removed from the graph.
+		// Update the state, and collect the paths that events removed from the graph. Remove the index task, so that no snapshot is created until the index task for this update is spawned.
 		removed_paths.extend(self.removed_paths.drain());
 		self.graph = graph;
+		self.index_task.take();
 		self.changed_paths.clear();
 		self.lock = lock;
 		self.lock_write.take();
@@ -900,7 +945,7 @@ impl State {
 			let watcher = self
 				.watcher
 				.as_ref()
-				.ok_or_else(|| tg::error!("failed to create the inotify instance"))?;
+				.ok_or_else(|| tg::error!("the inotify descriptor was closed"))?;
 			let next = if watcher.is_empty() { 0 } else { next };
 			self.update_paths_linux(next)?;
 			Ok(next)
@@ -1065,16 +1110,11 @@ impl State {
 	}
 
 	#[cfg(target_os = "linux")]
-	fn create_watcher(&mut self) {
+	fn create_watcher(&mut self) -> tg::Result<()> {
 		// Create the inotify instance, which lives as long as the watch so that its task can wait on it.
-		match crate::linux::Watcher::new() {
-			Ok(watcher) => {
-				self.watcher.replace(watcher);
-			},
-			Err(error) => {
-				tracing::warn!(%error, "failed to create the watcher");
-			},
-		}
+		let watcher = crate::linux::Watcher::new()?;
+		self.watcher.replace(watcher);
+		Ok(())
 	}
 
 	#[cfg(target_os = "macos")]

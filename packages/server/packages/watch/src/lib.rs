@@ -215,8 +215,17 @@ impl tangram_server_core::watch::Component for Component {
 				solutions,
 			};
 
-			// Create the watch, which watches its paths.
-			let watch = Arc::new(Watch::new(key.clone(), new_arg).await);
+			// Create the watch, which watches its paths. If it cannot be created, then index the checkin without a watch.
+			let watch = match Watch::new(key.clone(), new_arg).await {
+				Ok(watch) => Arc::new(watch),
+				Err(error) => {
+					tracing::warn!(%error, "failed to create the watch");
+					return spawn_index_task()
+						.wait()
+						.await
+						.map_err(|error| tg::error!(!error, "the indexing task panicked"))?;
+				},
+			};
 
 			// Insert the watch and spawn the index task while holding the watch's state, so that no snapshot is created before the index task is spawned.
 			let mut state = watch.lock().await;
