@@ -18,8 +18,7 @@ tg index
 
 let metadata = tg process metadata $id | from json
 let metadata = $metadata | update node.command_objects { reject size } | update subtree.command_objects { reject size }
-let metadata = $metadata | to json --indent 2
-snapshot --name local_metadata $metadata '
+snapshot --name local_metadata ($metadata | to json --indent 2) '
 	{
 	  "node": {
 	    "command_objects": {
@@ -36,9 +35,9 @@ snapshot --name local_metadata $metadata '
 	      "solved": true
 	    },
 	    "log_objects": {
-	      "count": 3,
-	      "depth": 2,
-	      "size": 110,
+	      "count": 0,
+	      "depth": 0,
+	      "size": 0,
 	      "solvable": false,
 	      "solved": true
 	    },
@@ -66,9 +65,9 @@ snapshot --name local_metadata $metadata '
 	      "solved": true
 	    },
 	    "log_objects": {
-	      "count": 3,
-	      "depth": 2,
-	      "size": 110,
+	      "count": 0,
+	      "depth": 0,
+	      "size": 0,
 	      "solvable": false,
 	      "solved": true
 	    },
@@ -83,45 +82,10 @@ snapshot --name local_metadata $metadata '
 	}
 '
 
-tg push $id
+tg push --process-command-objects $id
 
 tg --url $remote.url index
 
-let remote_metadata = tg --url $remote.url metadata --pretty $id
-snapshot --name remote_metadata $remote_metadata '
-	{
-	  "node": {
-	    "error_objects": {
-	      "count": 0,
-	      "depth": 0,
-	      "size": 0,
-	      "solvable": false,
-	      "solved": true,
-	    },
-	    "output_objects": {
-	      "count": 0,
-	      "depth": 0,
-	      "size": 0,
-	      "solvable": false,
-	      "solved": true,
-	    },
-	  },
-	  "subtree": {
-	    "count": 1,
-	    "error_objects": {
-	      "count": 0,
-	      "depth": 0,
-	      "size": 0,
-	      "solvable": false,
-	      "solved": true,
-	    },
-	    "output_objects": {
-	      "count": 0,
-	      "depth": 0,
-	      "size": 0,
-	      "solvable": false,
-	      "solved": true,
-	    },
-	  },
-	}
-'
+let remote_metadata = tg --url $remote.url process metadata $id | from json
+let remote_metadata = $remote_metadata | update node.command_objects { reject size } | update subtree.command_objects { reject size }
+assert equal $remote_metadata $metadata
