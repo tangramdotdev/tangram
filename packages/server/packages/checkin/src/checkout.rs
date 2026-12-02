@@ -161,9 +161,11 @@ impl Component {
 		.map_err(|error| tg::error!(!error, "the destructive checkin xattr task panicked"))??;
 		if id.is_directory() {
 			let permissions = std::fs::Permissions::from_mode(0o755);
-			std::fs::set_permissions(src, permissions).map_err(
-				|error| tg::error!(!error, path = %src.display(), "failed to set permissions"),
-			)?;
+			tokio::fs::set_permissions(src, permissions)
+				.await
+				.map_err(
+					|error| tg::error!(!error, path = %src.display(), "failed to set permissions"),
+				)?;
 		}
 		crate::checkpoint!(
 			session.server,
@@ -220,10 +222,18 @@ impl Component {
 				)?;
 		}
 		if !done {
-			let times = std::fs::FileTimes::new()
-				.set_accessed(std::time::SystemTime::UNIX_EPOCH)
-				.set_modified(std::time::SystemTime::UNIX_EPOCH);
-			std::fs::set_times_nofollow(&dst, times).map_err(
+			tokio::task::spawn_blocking({
+				let dst = dst.clone();
+				move || {
+					let times = std::fs::FileTimes::new()
+						.set_accessed(std::time::SystemTime::UNIX_EPOCH)
+						.set_modified(std::time::SystemTime::UNIX_EPOCH);
+					std::fs::set_times_nofollow(&dst, times)
+				}
+			})
+			.await
+			.map_err(|error| tg::error!(!error, "the set times task panicked"))?
+			.map_err(
 				|error| tg::error!(!error, path = %dst.display(), "failed to set the modified time"),
 			)?;
 		}

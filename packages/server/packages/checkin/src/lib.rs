@@ -556,8 +556,7 @@ impl Component {
 
 		// Revalidate the lock before reusing a watched graph.
 		let lock = if arg.options.lock.is_some() {
-			let current = tangram_server_checkin_core::try_read_lock(root)
-				.map_err(|error| tg::error!(!error, "failed to read the lock"))?;
+			let current = Self::checkin_try_read_lock(root).await?;
 			if lock.as_deref() != current.as_ref() {
 				graph = Graph::default();
 				solutions = Solutions::default();
@@ -626,7 +625,8 @@ impl Component {
 					.server
 					.components
 					.watch
-					.can_reuse(&watch_key, id, &collected, *version);
+					.is_current(&watch_key, id, &collected, *version)
+					.await;
 				if !current {
 					return Err(tg::error!("files were modified during checkin"));
 				}
@@ -765,34 +765,29 @@ impl Component {
 			.map(Path::to_owned);
 		let root_unchanged_before_lock = arg.options.lock.is_some()
 			&& !arg.options.destructive
-			&& session
-				.server
-				.components
-				.watch
-				.metadata_matches_disk(&graph, root);
-		let lockfile_parent_unchanged_before_lock =
-			lockfile_parent.as_deref().is_some_and(|parent| {
-				session
-					.server
-					.components
-					.watch
-					.metadata_matches_disk(&graph, parent)
-			});
-		let reserve_lock_write = || match &watch_observation {
-			WatchObservation::Present { id, version } => {
-				let lock_write_guard = session
-					.server
-					.components
-					.watch
-					.try_reserve_lock_write(&watch_key, id, &graph, *version)?;
+			&& Self::checkin_path_unchanged(&graph, root).await;
+		let lockfile_parent_unchanged_before_lock = match lockfile_parent.as_deref() {
+			Some(parent) => Self::checkin_path_unchanged(&graph, parent).await,
+			None => false,
+		};
+		let begin_lock_write = async {
+			match &watch_observation {
+				WatchObservation::Present { id, version } => {
+					let lock_write = session
+						.server
+						.components
+						.watch
+						.begin_lock_write(&watch_key, id, &graph, *version)
+						.await?;
 
-				Ok(Some(lock_write_guard))
-			},
-			WatchObservation::Vacant => Ok(None),
+					Ok(Some(lock_write))
+				},
+				WatchObservation::Vacant => Ok(None),
+			}
 		};
 		progress.spinner("locking", "locking");
-		let (lock, lock_write_guard) = self
-			.checkin_write_lock(&arg, &graph, next, lock, root, reserve_lock_write)
+		let (lock, lock_write) = self
+			.checkin_write_lock(&arg, &graph, next, lock, root, begin_lock_write)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to create the lock"))?;
 		progress.finish("locking");
@@ -806,28 +801,33 @@ impl Component {
 				.is_some_and(|node| node.variant.is_directory());
 			if root_unchanged_before_lock
 				&& (!root_is_dir
-					|| session.server.components.watch.directory_matches_disk(
+					|| Self::checkin_directory_unchanged(
 						&graph,
 						root,
 						root,
 						arg.options.ignore,
 						store_path.as_deref(),
-					)) {
-				let metadata = std::fs::symlink_metadata(root)
+					)
+					.await)
+			{
+				let metadata = tokio::fs::symlink_metadata(root)
+					.await
 					.map_err(|error| tg::error!(!error, "failed to read the root metadata"))?;
 				let index = graph.paths.get(root).unwrap();
 				graph.nodes.get_mut(index).unwrap().path_metadata = Some(metadata);
 			}
 			if let Some(parent) = &lockfile_parent
 				&& lockfile_parent_unchanged_before_lock
-				&& session.server.components.watch.directory_matches_disk(
+				&& Self::checkin_directory_unchanged(
 					&graph,
 					parent,
 					root,
 					arg.options.ignore,
 					store_path.as_deref(),
-				) {
-				let metadata = std::fs::symlink_metadata(parent).map_err(|error| {
+				)
+				.await
+			{
+				let metadata = tokio::fs::symlink_metadata(parent).await.map_err(|error| {
 					tg::error!(!error, "failed to read the lockfile parent metadata")
 				})?;
 				let index = graph.paths.get(parent).unwrap();
@@ -880,7 +880,7 @@ impl Component {
 				.join(",");
 			crate::checkpoint!(
 				session.server,
-				"checkin.watch.publish",
+				"checkin.watch.update",
 				nodes = graph.nodes.len(),
 				path = %root.display(),
 				solve = arg.options.solve,
@@ -889,9 +889,8 @@ impl Component {
 			.await;
 
 			// Verify that the lock has the expected contents.
-			if lock_write_guard.is_some() {
-				let actual_lock = tangram_server_checkin_core::try_read_lock(root)
-					.map_err(|error| tg::error!(!error, "failed to read the lock"))?;
+			if lock_write.is_some() {
+				let actual_lock = Self::checkin_try_read_lock(root).await?;
 				if lock.as_deref() != actual_lock.as_ref() {
 					return Err(tg::error!("the lock was modified during checkin"));
 				}
@@ -905,7 +904,7 @@ impl Component {
 					let update_arg = watch::UpdateArg {
 						graph: graph.clone(),
 						lock,
-						lock_write_guard,
+						lock_write,
 						next,
 						solutions,
 						spawn_index_task,
@@ -915,7 +914,8 @@ impl Component {
 						.server
 						.components
 						.watch
-						.update(&watch_key, &id, update_arg)?;
+						.update(&watch_key, &id, update_arg)
+						.await?;
 				},
 				WatchObservation::Vacant => {
 					let spawn_index_task =
@@ -927,11 +927,12 @@ impl Component {
 						solutions,
 						spawn_index_task,
 					};
-					session.server.components.watch.create(
-						&session.server,
-						watch_key,
-						create_arg,
-					)?;
+					session
+						.server
+						.components
+						.watch
+						.create(&session.server, watch_key, create_arg)
+						.await?;
 				},
 			}
 		} else {
@@ -947,6 +948,51 @@ impl Component {
 		let output = TaskOutput { graph };
 
 		Ok(output)
+	}
+
+	async fn checkin_path_unchanged(graph: &Graph, path: &Path) -> bool {
+		let graph = graph.clone();
+		let path = path.to_owned();
+		tokio::task::spawn_blocking(move || {
+			tangram_server_checkin_common::path_unchanged(&graph, &path)
+		})
+		.await
+		.unwrap_or(false)
+	}
+
+	async fn checkin_directory_unchanged(
+		graph: &Graph,
+		path: &Path,
+		root: &Path,
+		ignore: bool,
+		store_path: Option<&Path>,
+	) -> bool {
+		let graph = graph.clone();
+		let path = path.to_owned();
+		let root = root.to_owned();
+		let store_path = store_path.map(Path::to_owned);
+		tokio::task::spawn_blocking(move || {
+			tangram_server_checkin_common::directory_unchanged(
+				&graph,
+				&path,
+				&root,
+				ignore,
+				store_path.as_deref(),
+			)
+		})
+		.await
+		.unwrap_or(false)
+	}
+
+	async fn checkin_try_read_lock(root: &Path) -> tg::Result<Option<tg::graph::data::Leaf>> {
+		let root = root.to_owned();
+		let lock =
+			tokio::task::spawn_blocking(move || tangram_server_checkin_core::try_read_lock(&root))
+				.await
+				.map_err(|error| tg::error!(!error, "the lock read task panicked"))?
+				.map_err(|error| tg::error!(!error, "failed to read the lock"))?;
+
+		Ok(lock)
 	}
 
 	async fn checkin_touch_watched_root(
@@ -988,7 +1034,12 @@ impl Component {
 		}
 
 		// Reset the watch's ttl timer.
-		session.server.components.watch.reset_timeout(watch_key, id);
+		session
+			.server
+			.components
+			.watch
+			.reset_timeout(watch_key, id)
+			.await;
 
 		Ok(true)
 	}

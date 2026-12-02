@@ -1,7 +1,7 @@
 use {
 	crate::{
 		event::{Event, EventKind},
-		watch::{Inode, Message, State},
+		watch::Inode,
 	},
 	std::{
 		collections::{BTreeMap, HashMap, HashSet},
@@ -11,10 +11,9 @@ use {
 			unix::{ffi::OsStrExt as _, fs::MetadataExt as _},
 		},
 		path::{Path, PathBuf},
-		sync::{Arc, Mutex, atomic::AtomicBool},
+		sync::Arc,
 	},
 	tangram_client::prelude::*,
-	tangram_futures::task::Task,
 	tokio::io::unix::AsyncFd,
 };
 
@@ -34,29 +33,7 @@ const SYMLINK_MASK: u32 =
 
 pub struct Watcher {
 	fd: Arc<AsyncFd<OwnedFd>>,
-
-	map: Arc<Mutex<WatchMap>>,
-
-	overflowed: Arc<AtomicBool>,
-
-	read_lock: Arc<Mutex<()>>,
-
-	root: PathBuf,
-
-	sender: tokio::sync::mpsc::Sender<Message>,
-
-	#[expect(dead_code)]
-	task: Task<()>,
-}
-
-#[derive(Clone)]
-pub struct DrainHandle {
-	fd: Arc<AsyncFd<OwnedFd>>,
-	map: Arc<Mutex<WatchMap>>,
-	overflowed: Arc<AtomicBool>,
-	read_lock: Arc<Mutex<()>>,
-	root: PathBuf,
-	sender: tokio::sync::mpsc::Sender<Message>,
+	map: WatchMap,
 }
 
 #[derive(Default)]
@@ -71,11 +48,7 @@ struct WatchEntry {
 }
 
 impl Watcher {
-	pub fn new(
-		root: PathBuf,
-		sender: tokio::sync::mpsc::Sender<Message>,
-		overflowed: Arc<AtomicBool>,
-	) -> tg::Result<Self> {
+	pub fn new() -> tg::Result<Self> {
 		// SAFETY: `inotify_init1` returns a new file descriptor or -1 on error.
 		let raw_fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
 		if raw_fd < 0 {
@@ -89,46 +62,22 @@ impl Watcher {
 			unsafe { AsyncFd::register_with_interest(owned_fd, tokio::io::Interest::READABLE) }
 				.map_err(|error| tg::error!(!error, "failed to register the inotify fd"))?;
 		let fd = Arc::new(fd);
-		let map = Arc::new(Mutex::new(WatchMap::default()));
-		let read_lock = Arc::new(Mutex::new(()));
+		let map = WatchMap::default();
 
-		// Spawn the background reader task.
-		let task = Task::spawn({
-			let fd = fd.clone();
-			let map = map.clone();
-			let overflowed = overflowed.clone();
-			let read_lock = read_lock.clone();
-			let root = root.clone();
-			let sender = sender.clone();
-			move |_stop| async move {
-				Self::read_task(fd, map, read_lock, root, sender, overflowed).await;
-			}
-		});
-
-		Ok(Self {
-			fd,
-			map,
-			overflowed,
-			read_lock,
-			root,
-			sender,
-			task,
-		})
+		Ok(Self { fd, map })
 	}
 
 	#[must_use]
-	pub fn drain_handle(&self) -> DrainHandle {
-		DrainHandle {
-			fd: self.fd.clone(),
-			map: self.map.clone(),
-			overflowed: self.overflowed.clone(),
-			read_lock: self.read_lock.clone(),
-			root: self.root.clone(),
-			sender: self.sender.clone(),
-		}
+	pub fn fd(&self) -> Arc<AsyncFd<OwnedFd>> {
+		self.fd.clone()
 	}
 
-	pub fn watch_path(&self, path: &Path, is_symlink: bool) -> tg::Result<()> {
+	#[must_use]
+	pub fn is_empty(&self) -> bool {
+		self.map.paths.is_empty()
+	}
+
+	pub fn watch_path(&mut self, path: &Path, is_symlink: bool) -> tg::Result<()> {
 		// Stat the path without following symlinks to identify the inode.
 		let metadata = std::fs::symlink_metadata(path)
 			.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
@@ -137,15 +86,17 @@ impl Watcher {
 			number: metadata.ino(),
 		};
 
-		let mut map = self.map.lock().unwrap();
-		if let Some(existing) = map.paths.get(path) {
+		// Keep the watch if the path is still the same inode, and otherwise remove it.
+		if let Some(existing) = self.map.paths.get(path) {
 			if existing.inode == inode {
 				return Ok(());
 			}
 			let old_wd = existing.wd;
-			map.remove_path_entry(path, old_wd, self.fd.as_raw_fd());
+			self.map
+				.remove_path_entry(path, old_wd, self.fd.as_raw_fd());
 		}
 
+		// Watch the path.
 		let c_path = CString::new(path.as_os_str().as_bytes())
 			.map_err(|error| tg::error!(!error, "the path contains an interior nul byte"))?;
 		let mask = if is_symlink { SYMLINK_MASK } else { WATCH_MASK };
@@ -156,9 +107,11 @@ impl Watcher {
 			return Err(tg::error!(!error, "failed to watch the path"));
 		}
 
+		// Record the watch.
 		let entry = WatchEntry { inode, wd };
-		map.paths.insert(path.to_owned(), entry);
-		map.descriptors
+		self.map.paths.insert(path.to_owned(), entry);
+		self.map
+			.descriptors
 			.entry(wd)
 			.or_default()
 			.insert(path.to_owned());
@@ -166,81 +119,72 @@ impl Watcher {
 		Ok(())
 	}
 
-	pub fn unwatch_path(&self, path: &Path) {
-		let mut map = self.map.lock().unwrap();
-		let Some(entry) = map.paths.get(path) else {
+	pub fn unwatch_path(&mut self, path: &Path) {
+		let Some(entry) = self.map.paths.get(path) else {
 			return;
 		};
 		let wd = entry.wd;
-		map.remove_path_entry(path, wd, self.fd.as_raw_fd());
+		self.map.remove_path_entry(path, wd, self.fd.as_raw_fd());
 	}
 
-	async fn read_task(
-		fd: Arc<AsyncFd<OwnedFd>>,
-		map: Arc<Mutex<WatchMap>>,
-		read_lock: Arc<Mutex<()>>,
-		root: PathBuf,
-		sender: tokio::sync::mpsc::Sender<Message>,
-		overflowed: Arc<AtomicBool>,
-	) {
+	pub fn clear(&mut self) {
+		// Unwatch every path. Events that are already queued for them are ignored, because their descriptors are no longer known.
+		for wd in std::mem::take(&mut self.map.descriptors).into_keys() {
+			// SAFETY: `self.fd` is a valid inotify fd and `wd` was returned by `inotify_add_watch`.
+			unsafe {
+				libc::inotify_rm_watch(self.fd.as_raw_fd(), wd);
+			}
+		}
+		self.map.paths.clear();
+	}
+
+	pub async fn read(fd: &AsyncFd<OwnedFd>, buffer: &mut [u8]) -> std::io::Result<usize> {
 		loop {
-			let Ok(mut guard) = fd.readable().await else {
-				return;
-			};
-			let result = guard.try_io(|inner| {
-				let _lock = read_lock.lock().unwrap();
-				Self::drain_nonblocking(inner.as_raw_fd(), &map, &root, &sender, &overflowed)
-			});
-			match result {
-				Ok(Ok(())) => return,
-				Ok(Err(error)) => {
-					tracing::error!(%error, "failed to read from the inotify descriptor");
-					return;
-				},
-				Err(_would_block) => {},
+			let mut guard = fd.readable().await?;
+			let result = guard.try_io(|fd| Self::read_nonblocking(fd.as_raw_fd(), buffer));
+			if let Ok(result) = result {
+				return result;
 			}
 		}
 	}
 
-	fn drain_nonblocking(
-		raw_fd: i32,
-		map: &Mutex<WatchMap>,
-		root: &Path,
-		sender: &tokio::sync::mpsc::Sender<Message>,
-		overflowed: &AtomicBool,
-	) -> std::io::Result<()> {
+	pub fn drain(&mut self) -> Vec<Event> {
+		// Get the size of the events that are queued now, so that events that arrive later do not prolong the drain.
+		let raw_fd = self.fd.as_raw_fd();
+		let mut size: libc::c_int = 0;
+		// SAFETY: `raw_fd` is a valid inotify fd and `size` is writable.
+		let result = unsafe { libc::ioctl(raw_fd, libc::FIONREAD, &raw mut size) };
+		if result < 0 {
+			let error = std::io::Error::last_os_error();
+			tracing::error!(%error, "failed to get the size of the queued inotify events");
+			return vec![Event::rescan(Vec::new())];
+		}
+		let mut remaining = usize::try_from(size).unwrap();
+
+		// Read the events.
+		let mut events = Vec::new();
 		let mut buffer = [0u8; 4096];
-		loop {
-			// SAFETY: `raw_fd` is a valid non-blocking inotify fd and `buffer` is writable for `buffer.len()` bytes.
-			let n = unsafe {
-				libc::read(
-					raw_fd,
-					buffer.as_mut_ptr().cast::<libc::c_void>(),
-					buffer.len(),
-				)
-			};
-			if n < 0 {
-				let error = std::io::Error::last_os_error();
-				if error.kind() == std::io::ErrorKind::Interrupted {
-					continue;
-				}
-				return Err(error);
+		while remaining > 0 {
+			match Self::read_nonblocking(raw_fd, &mut buffer) {
+				Ok(0) => break,
+				Ok(size) => {
+					events.extend(self.events(&buffer[..size]));
+					remaining = remaining.saturating_sub(size);
+				},
+				Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+				Err(error) => {
+					tracing::error!(%error, "failed to read from the inotify descriptor");
+					events.push(Event::rescan(Vec::new()));
+					break;
+				},
 			}
-			if n == 0 {
-				return Ok(());
-			}
-			let bytes = &buffer[..usize::try_from(n).unwrap()];
-			Self::process_buffer(bytes, map, root, sender, overflowed);
 		}
+
+		events
 	}
 
-	fn process_buffer(
-		bytes: &[u8],
-		map: &Mutex<WatchMap>,
-		root: &Path,
-		sender: &tokio::sync::mpsc::Sender<Message>,
-		overflowed: &AtomicBool,
-	) {
+	pub fn events(&mut self, bytes: &[u8]) -> Vec<Event> {
+		let mut events = Vec::new();
 		let header_size = std::mem::size_of::<libc::inotify_event>();
 		let mut offset = 0;
 		while offset + header_size <= bytes.len() {
@@ -259,16 +203,19 @@ impl Watcher {
 
 			let mask = raw.mask;
 			if mask & (libc::IN_Q_OVERFLOW | libc::IN_UNMOUNT) != 0 {
-				let event = Event::rescan(vec![root.to_owned()]);
-				Self::send_event(sender, overflowed, event);
+				events.push(Event::rescan(Vec::new()));
 				continue;
 			}
 			if mask & libc::IN_IGNORED != 0 {
-				let mut map = map.lock().unwrap();
-				if let Some(paths) = map.descriptors.remove(&raw.wd) {
+				if let Some(paths) = self.map.descriptors.remove(&raw.wd) {
 					for path in paths {
-						if map.paths.get(&path).is_some_and(|entry| entry.wd == raw.wd) {
-							map.paths.remove(&path);
+						if self
+							.map
+							.paths
+							.get(&path)
+							.is_some_and(|entry| entry.wd == raw.wd)
+						{
+							self.map.paths.remove(&path);
 						}
 					}
 				}
@@ -284,19 +231,16 @@ impl Watcher {
 				None
 			};
 
-			let event_paths = {
-				let map = map.lock().unwrap();
-				let Some(base_paths) = map.descriptors.get(&raw.wd) else {
-					continue;
-				};
-				base_paths
-					.iter()
-					.map(|base| match &name {
-						Some(name) if !name.is_empty() => base.join(name),
-						_ => base.clone(),
-					})
-					.collect::<Vec<_>>()
+			let Some(base_paths) = self.map.descriptors.get(&raw.wd) else {
+				continue;
 			};
+			let event_paths = base_paths
+				.iter()
+				.map(|base| match &name {
+					Some(name) if !name.is_empty() => base.join(name),
+					_ => base.clone(),
+				})
+				.collect::<Vec<_>>();
 			if event_paths.is_empty() {
 				continue;
 			}
@@ -314,39 +258,30 @@ impl Watcher {
 				continue;
 			};
 
-			let event = Event::new(kind, event_paths);
-			Self::send_event(sender, overflowed, event);
+			events.push(Event::new(kind, event_paths));
 		}
+
+		events
 	}
 
-	fn send_event(
-		sender: &tokio::sync::mpsc::Sender<Message>,
-		overflowed: &AtomicBool,
-		event: Event,
-	) {
-		let message = Message::Event {
-			event,
-			sender: None,
-		};
-		let result = sender.try_send(message);
-		if let Err(tokio::sync::mpsc::error::TrySendError::Full(message)) = result {
-			State::resend_after_overflow(overflowed, sender, message);
-		}
-	}
-}
-
-impl DrainHandle {
-	pub fn drain(&self) {
-		let _lock = self.read_lock.lock().unwrap();
-		if let Err(error) = Watcher::drain_nonblocking(
-			self.fd.as_raw_fd(),
-			&self.map,
-			&self.root,
-			&self.sender,
-			&self.overflowed,
-		) && error.kind() != std::io::ErrorKind::WouldBlock
-		{
-			tracing::error!(%error, "failed to read from the inotify descriptor");
+	fn read_nonblocking(raw_fd: i32, buffer: &mut [u8]) -> std::io::Result<usize> {
+		loop {
+			// SAFETY: `raw_fd` is a valid non-blocking inotify fd and `buffer` is writable for `buffer.len()` bytes.
+			let n = unsafe {
+				libc::read(
+					raw_fd,
+					buffer.as_mut_ptr().cast::<libc::c_void>(),
+					buffer.len(),
+				)
+			};
+			if n < 0 {
+				let error = std::io::Error::last_os_error();
+				if error.kind() == std::io::ErrorKind::Interrupted {
+					continue;
+				}
+				return Err(error);
+			}
+			return Ok(usize::try_from(n).unwrap());
 		}
 	}
 }

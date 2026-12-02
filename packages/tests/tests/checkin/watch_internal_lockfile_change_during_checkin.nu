@@ -34,17 +34,17 @@ def update_background [path: path] {
 	}
 }
 
-def wait_for_publish_or_update [watch: int, update: int] {
+def wait_for_checkpoint_or_update [watch: int, update: int] {
 	let update_tag = $update
 	let checkpoint = job spawn {
-		let output = tg checkpoint wait checkin.watch.publish $watch | complete
+		let output = tg checkpoint wait checkin.watch.update $watch | complete
 		{ checkpoint: $output } | job send --tag $update_tag 0
 	}
 	let result = try {
 		job recv --tag $update --timeout 10sec
 	} catch {
 		try { job kill $checkpoint }
-		error make { msg: 'timed out waiting for the update to publish the watch' }
+		error make { msg: 'timed out waiting for the update to reach the watch update checkpoint' }
 	}
 	if 'checkpoint' in $result {
 		success $result.checkpoint
@@ -52,17 +52,17 @@ def wait_for_publish_or_update [watch: int, update: int] {
 	}
 	try { job kill $checkpoint }
 	success $result
-	error make { msg: 'the update completed before publishing the watch' }
+	error make { msg: 'the update completed before updating the watch' }
 }
 
-# Hold the update after it writes the new lock but before it publishes the watch.
-let publish_watch = (
-	tg checkpoint watch checkin.watch.publish --params '{"solve":true,"updates":"a"}'
+# Hold the update after it writes the new lock but before it updates the watch.
+let checkpoint_watch = (
+	tg checkpoint watch checkin.watch.update --params '{"solve":true,"updates":"a"}'
 	| from json
 	| get watch
 )
 let update = update_background $path
-wait_for_publish_or_update $publish_watch $update
+wait_for_checkpoint_or_update $checkpoint_watch $update
 
 # Synchronously deliver an extra notification for an unchanged source path.
 tg watch touch $path $source_path
@@ -71,9 +71,9 @@ tg watch touch $path $source_path
 let lockfile_path = $path | path join tangram.lock
 tg watch touch $path $lockfile_path
 
-# The update must still be able to publish the watch.
-tg checkpoint continue checkin.watch.publish $publish_watch 0
-tg checkpoint unwatch checkin.watch.publish $publish_watch
+# The update must still be able to update the watch.
+tg checkpoint continue checkin.watch.update $checkpoint_watch 0
+tg checkpoint unwatch checkin.watch.update $checkpoint_watch
 let output = job recv --tag $update --timeout 10sec
 success $output
 
@@ -83,19 +83,19 @@ let dependency_path = artifact {
 tg tag -p a/1.2.0 $dependency_path
 
 # Hold another update with its internal lock write pending.
-let publish_watch = (
-	tg checkpoint watch checkin.watch.publish --params '{"solve":true,"updates":"a"}'
+let checkpoint_watch = (
+	tg checkpoint watch checkin.watch.update --params '{"solve":true,"updates":"a"}'
 	| from json
 	| get watch
 )
 let update = update_background $path
-wait_for_publish_or_update $publish_watch $update
+wait_for_checkpoint_or_update $checkpoint_watch $update
 
 # An external write during that window must not be mistaken for the internal write.
 { nodes: [] } | to json | save --force $lockfile_path
 tg watch touch $path $lockfile_path
 
-tg checkpoint continue checkin.watch.publish $publish_watch 0
-tg checkpoint unwatch checkin.watch.publish $publish_watch
+tg checkpoint continue checkin.watch.update $checkpoint_watch 0
+tg checkpoint unwatch checkin.watch.update $checkpoint_watch
 let output = job recv --tag $update --timeout 10sec
 failure $output "the update should reject an external lockfile write"

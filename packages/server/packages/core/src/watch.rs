@@ -1,10 +1,7 @@
 use {
 	crate::{Server, Session},
 	futures::future::BoxFuture,
-	std::{
-		path::{Path, PathBuf},
-		sync::Arc,
-	},
+	std::{path::PathBuf, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_futures::task::Shared,
 	tangram_http::body::Boxed as BoxBody,
@@ -37,34 +34,44 @@ pub struct CreateArg<'a> {
 pub struct UpdateArg<'a> {
 	pub graph: Graph,
 	pub lock: Option<Arc<tg::graph::data::Leaf>>,
-	pub lock_write_guard: Option<LockWriteGuard>,
+	pub lock_write: Option<LockWrite>,
 	pub next: usize,
 	pub solutions: Solutions,
 	pub spawn_index_task: Box<dyn FnOnce() -> Shared<tg::Result<()>> + Send + 'a>,
 	pub version: u64,
 }
 
-pub struct LockWriteGuard {
+pub struct LockWrite {
 	on_drop: Option<Box<dyn FnOnce() + Send + Sync>>,
 	version: u64,
 }
 
 /// The watch component.
 pub trait Component: crate::component::Lifecycle {
-	fn can_reuse(&self, key: &Key, id: &tg::watch::Id, graph: &Graph, version: u64) -> bool;
+	fn begin_lock_write<'a>(
+		&'a self,
+		key: &'a Key,
+		id: &'a tg::watch::Id,
+		graph: &'a Graph,
+		version: u64,
+	) -> BoxFuture<'a, tg::Result<LockWrite>>;
 
-	fn create(&self, server: &Server, key: Key, arg: CreateArg<'_>) -> tg::Result<()>;
+	fn create<'a>(
+		&'a self,
+		server: &'a Server,
+		key: Key,
+		arg: CreateArg<'a>,
+	) -> BoxFuture<'a, tg::Result<()>>;
 
-	fn directory_matches_disk(
-		&self,
-		graph: &Graph,
-		path: &Path,
-		root: &Path,
-		ignore: bool,
-		store_path: Option<&Path>,
-	) -> bool;
+	fn invalidate_objects<'a>(&'a self, objects: &'a [tg::object::Id]) -> BoxFuture<'a, ()>;
 
-	fn invalidate_objects(&self, objects: &[tg::object::Id]);
+	fn is_current<'a>(
+		&'a self,
+		key: &'a Key,
+		id: &'a tg::watch::Id,
+		graph: &'a Graph,
+		version: u64,
+	) -> BoxFuture<'a, bool>;
 
 	fn list_watches<'a>(
 		&'a self,
@@ -72,15 +79,13 @@ pub trait Component: crate::component::Lifecycle {
 		arg: tg::watch::list::Arg,
 	) -> BoxFuture<'a, tg::Result<tg::watch::list::Output>>;
 
-	fn metadata_matches_disk(&self, graph: &Graph, path: &Path) -> bool;
-
 	fn request<'a>(
 		&'a self,
 		session: &'a Session,
 		request: http::Request<BoxBody>,
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>>;
 
-	fn reset_timeout(&self, key: &Key, id: &tg::watch::Id);
+	fn reset_timeout<'a>(&'a self, key: &'a Key, id: &'a tg::watch::Id) -> BoxFuture<'a, ()>;
 
 	fn touch_watch<'a>(
 		&'a self,
@@ -103,18 +108,15 @@ pub trait Component: crate::component::Lifecycle {
 		watch: &'a tg::watch::Selector,
 	) -> BoxFuture<'a, tg::Result<Option<tg::watch::get::Output>>>;
 
-	fn try_reserve_lock_write(
-		&self,
-		key: &Key,
-		id: &tg::watch::Id,
-		graph: &Graph,
-		version: u64,
-	) -> tg::Result<LockWriteGuard>;
-
-	fn update(&self, key: &Key, id: &tg::watch::Id, arg: UpdateArg<'_>) -> tg::Result<()>;
+	fn update<'a>(
+		&'a self,
+		key: &'a Key,
+		id: &'a tg::watch::Id,
+		arg: UpdateArg<'a>,
+	) -> BoxFuture<'a, tg::Result<()>>;
 }
 
-impl LockWriteGuard {
+impl LockWrite {
 	#[must_use]
 	pub fn new(version: u64, on_drop: impl FnOnce() + Send + Sync + 'static) -> Self {
 		let on_drop = Some(Box::new(on_drop) as Box<dyn FnOnce() + Send + Sync>);
@@ -127,12 +129,12 @@ impl LockWriteGuard {
 		self.version
 	}
 
-	pub fn commit(mut self) {
+	pub fn finish(mut self) {
 		self.on_drop.take();
 	}
 }
 
-impl Drop for LockWriteGuard {
+impl Drop for LockWrite {
 	fn drop(&mut self) {
 		if let Some(on_drop) = self.on_drop.take() {
 			on_drop();

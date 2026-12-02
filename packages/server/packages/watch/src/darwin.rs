@@ -119,17 +119,17 @@ unsafe extern "C" {
 
 pub struct Watcher {
 	barrier: Arc<Barrier>,
-	queue: DispatchQueue,
 	roots: BTreeSet<PathBuf>,
 	same_volume: bool,
 	sentinel_dir: PathBuf,
 	sentinel_prefix: String,
-	stream: FSEventStreamRef,
+	stream: Option<Stream>,
 }
 
-// SAFETY: `FSEventStreamRef` and `DispatchQueue` are thread-safe to stop, invalidate, and release from any thread.
-unsafe impl Send for Watcher {}
-unsafe impl Sync for Watcher {}
+struct Stream {
+	queue: DispatchQueue,
+	stream: FSEventStreamRef,
+}
 
 pub struct WatcherArg {
 	pub id: tg::watch::Id,
@@ -329,15 +329,17 @@ impl Watcher {
 			}
 		}
 
-		Ok(Self {
+		let stream = Some(Stream { queue, stream });
+		let watcher = Self {
 			barrier,
-			queue,
 			roots,
 			same_volume,
 			sentinel_dir,
 			sentinel_prefix,
 			stream,
-		})
+		};
+
+		Ok(watcher)
 	}
 
 	#[must_use]
@@ -406,8 +408,16 @@ impl Drop for SentinelGuard {
 			.unwrap()
 			.pending
 			.remove(&self.seq);
-		if !self.removed {
-			std::fs::remove_file(&self.path).ok();
+		if self.removed {
+			return;
+		}
+
+		// Remove the sentinel on a blocking thread.
+		let path = std::mem::take(&mut self.path);
+		if let Ok(handle) = tokio::runtime::Handle::try_current() {
+			handle.spawn_blocking(move || std::fs::remove_file(path).ok());
+		} else {
+			std::fs::remove_file(path).ok();
 		}
 	}
 }
@@ -419,6 +429,23 @@ impl Drop for Watcher {
 			waiters.closed = true;
 			waiters.pending.clear();
 		}
+
+		// Stop the stream on a blocking thread, because stopping it waits for the FSEvents daemon and for callbacks that are running.
+		let stream = self.stream.take();
+		if let Ok(handle) = tokio::runtime::Handle::try_current() {
+			handle.spawn_blocking(move || drop(stream));
+		}
+	}
+}
+
+// SAFETY: The stream and its dispatch queue may be stopped, invalidated, and released from any thread.
+unsafe impl Send for Stream {}
+
+// SAFETY: The stream and its dispatch queue are only accessed when the stream is dropped.
+unsafe impl Sync for Stream {}
+
+impl Drop for Stream {
+	fn drop(&mut self) {
 		// SAFETY: `self.stream` and `self.queue` are valid and owned by `self`. Stopping and invalidating ensures no callbacks execute after `FSEventStreamInvalidate` returns.
 		unsafe {
 			FSEventStreamStop(self.stream);

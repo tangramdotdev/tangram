@@ -11112,6 +11112,7 @@ dependencies = [
  "petgraph",
  "tangram_client",
  "tangram_ignore",
+ "tangram_server_checkin_core",
  "tangram_util",
 ]
 

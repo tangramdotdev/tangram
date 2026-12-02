@@ -14,6 +14,7 @@ pub struct Watches(Mutex<State>);
 
 #[derive(Default)]
 struct State {
+	closed: bool,
 	ids: HashMap<tg::watch::Id, Arc<Watch>, tg::id::BuildHasher>,
 	keys: HashMap<Key, tg::watch::Id, fnv::FnvBuildHasher>,
 	paths: HashMap<(tg::Principal, PathBuf), BTreeSet<tg::watch::Id>, fnv::FnvBuildHasher>,
@@ -31,9 +32,10 @@ impl Watches {
 		state.ids.values().cloned().collect()
 	}
 
-	pub fn clear(&self) {
+	pub fn close(&self) {
 		let watches = {
 			let mut state = self.0.lock().unwrap();
+			state.closed = true;
 			state.keys.clear();
 			state.paths.clear();
 			std::mem::take(&mut state.ids)
@@ -113,24 +115,18 @@ impl Watches {
 		Self::remove_inner(&mut state, id)
 	}
 
-	pub fn try_insert_vacant_with(
-		&self,
-		key: Key,
-		create: impl FnOnce(Key) -> Arc<Watch>,
-	) -> Result<(), ()> {
+	pub fn try_insert_vacant(&self, key: Key, watch: Arc<Watch>) -> bool {
 		let mut state = self.0.lock().unwrap();
-		if state.keys.contains_key(&key) {
-			return Err(());
+		if state.closed || state.keys.contains_key(&key) {
+			return false;
 		}
-		let watch = create(key);
 		let id = watch.id().clone();
-		let key = watch.key().clone();
 		let path_key = (key.principal.clone(), key.path.clone());
 		state.keys.insert(key, id.clone());
 		state.paths.entry(path_key).or_default().insert(id.clone());
 		state.ids.insert(id, watch);
 
-		Ok(())
+		true
 	}
 
 	fn remove_inner(state: &mut State, id: &tg::watch::Id) -> Option<Arc<Watch>> {

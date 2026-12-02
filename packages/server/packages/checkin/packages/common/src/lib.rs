@@ -1,8 +1,12 @@
 use {indoc::indoc, tangram_client::prelude::*};
 
 mod lock;
+mod unchanged;
 
-pub use self::lock::strip_lock;
+pub use self::{
+	lock::strip_lock,
+	unchanged::{directory_unchanged, directory_unchanged_with_ignorer, path_unchanged},
+};
 
 /// Create the ignorer for check-ins.
 pub fn create_ignorer() -> tg::Result<tangram_ignore::Ignorer> {
