@@ -21,13 +21,13 @@ let local = server spawn --root --config {
 	runner: { backend: { kind: gvisor, max_filesystem_size: 33554432, path: $runsc, platform: systrap, storage_limits: true }, sandbox_pool_size: 1, storage: 536870912 },
 }
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten
-let checkpoint = checkpoint watch runner.sandbox.pool.take
+let checkpoint = checkpoint enable runner.sandbox.pool.take
 let job = job spawn {
 	let job_id = job id
 	tg sandbox create --no-tokens --no-ttl | job send --tag $job_id 0
 }
 checkpoint pass $checkpoint | ignore
-checkpoint unwatch $checkpoint
+checkpoint disable $checkpoint
 let sandbox = job recv --tag $job | referent node
 tg sandbox destroy $sandbox
 tg sandbox wait $sandbox | ignore

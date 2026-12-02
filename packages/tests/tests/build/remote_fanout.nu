@@ -44,13 +44,13 @@ let runners = ["runner1", "runner2", "runner3", "runner4"] | each { |name|
 
 # Block any attempt by a parent to release an awaited child's lease.
 let release_watches = $runners | each { |runner|
-	tg --url $runner.url checkpoint watch runner.process.child_lease.release
+	tg --url $runner.url checkpoint enable runner.process.child_lease.release
 	| from json
 	| get watch
 }
 
 # Hold each process as it finishes, so that the children overlap across the runners.
-let finish_watches = $runners | each { |runner| checkpoint watch runner.process.finish --url $runner.url }
+let finish_watches = $runners | each { |runner| checkpoint enable runner.process.finish --url $runner.url }
 
 # Start the local server.
 let config = {
@@ -84,11 +84,11 @@ let id = tg build --no-tokens --remote --detach $path | referent node
 
 # Wait for every runner to hold a finishing child, which proves that the children run concurrently, and then let them finish.
 $finish_watches | par-each { |watch| checkpoint wait $watch } | ignore
-$finish_watches | each { |watch| checkpoint unwatch $watch } | ignore
+$finish_watches | each { |watch| checkpoint disable $watch } | ignore
 let output = timeout 10s tg wait $id | complete
 for entry in ($runners | enumerate) {
 	let watch = $release_watches | get $entry.index
-	tg --url $entry.item.url checkpoint unwatch runner.process.child_lease.release $watch
+	tg --url $entry.item.url checkpoint disable runner.process.child_lease.release $watch
 }
 success $output "the parent should not release leases for children it waited for"
 snapshot ($output.stdout | str trim) '{"exit":0,"output":[0,1,2,3,4,5,6,7]}'

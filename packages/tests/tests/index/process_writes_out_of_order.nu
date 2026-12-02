@@ -18,20 +18,20 @@ let runner = server spawn --config {
 let alice = tg --url $remote.url login --verbose --name alice | from json
 
 # Hold the process's started and finished writes, and its sandbox's destroyed write so that no other write is in flight.
-let started = checkpoint watch index.write --params { started_process: true } --url $remote.url --token $root
-let finished = checkpoint watch index.write --params { finished_process: true } --url $remote.url --token $root
-let destroyed = checkpoint watch index.write --params { destroyed_sandbox: true } --url $remote.url --token $root
+let started = checkpoint enable index.write --params { started_process: true } --url $remote.url --token $root
+let finished = checkpoint enable index.write --params { finished_process: true } --url $remote.url --token $root
+let destroyed = checkpoint enable index.write --params { destroyed_sandbox: true } --url $remote.url --token $root
 let path = artifact { tangram.ts: 'export default () => tg.file("hello")' }
 tg --url $remote.url --token $alice.token build --detach $path | ignore
 for checkpoint in [$started $finished $destroyed] { checkpoint wait $checkpoint | ignore }
 
 # Index the finished write, then the started write.
-let committed = checkpoint watch index.write.finished --params { finished_process: true } --url $remote.url --token $root
-checkpoint unwatch $finished
+let committed = checkpoint enable index.write.finished --params { finished_process: true } --url $remote.url --token $root
+checkpoint disable $finished
 checkpoint wait $committed | ignore
-checkpoint unwatch $committed
-checkpoint unwatch $started
-checkpoint unwatch $destroyed
+checkpoint disable $committed
+checkpoint disable $started
+checkpoint disable $destroyed
 tg --url $remote.url --token $root index
 
 # The process must be charged to alice.

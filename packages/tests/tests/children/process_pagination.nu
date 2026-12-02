@@ -18,7 +18,7 @@ let path = artifact {
 		}
 	'
 }
-let watch = tg checkpoint watch runner.process.control.retention.finished | from json | get watch
+let watch = tg checkpoint enable runner.process.control.retention.finished | from json | get watch
 let build = tg build --detach --verbose $path | from json
 tg wait $build.process
 
@@ -49,7 +49,7 @@ let output = http get --raw --max-time 10sec --unix-socket $socket $'http://loca
 let chunks = $output | lines | where { $in starts-with 'data: ' } | each { str substring 6.. | from json }
 assert equal ($chunks | get position) [1 2]
 
-tg checkpoint unwatch runner.process.control.retention.finished $watch
+tg checkpoint disable runner.process.control.retention.finished $watch
 
 def child_names [] {
 	each { |child|

@@ -30,13 +30,13 @@ let local = server spawn --name local --config {
 
 # Watch the command sync so it can be held.
 let sync_watch = (
-	tg --url $runner.url checkpoint watch runner.process.command.sync.started
+	tg --url $runner.url checkpoint enable runner.process.command.sync.started
 	| from json
 	| get watch
 )
 
 # Keep the output unavailable on the remote so the wait must confer sync authorization.
-let output_watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.started | from json | get watch
+let output_watch = tg --url $runner.url checkpoint enable runner.process.outcome.sync.started | from json | get watch
 
 # The child spawn takes the runner shortcut, so the runner must sync its command.
 let path = artifact {
@@ -57,7 +57,7 @@ let build = job spawn {
 }
 
 # Hold the command sync.
-let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.command.sync.started $sync_watch 0 | complete
+let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.command.sync.started $sync_watch | complete
 success $output "the runner must sync the child command on the shortcut path"
 
 # The runner-backed wait can return the output while the command sync is held.
@@ -70,8 +70,8 @@ let file = $output.stdout | str trim
 
 # Release the command sync.
 tg --url $runner.url checkpoint continue runner.process.command.sync.started $sync_watch 0
-tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $sync_watch
-tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.started $output_watch
+tg --url $runner.url checkpoint disable runner.process.command.sync.started $sync_watch
+tg --url $runner.url checkpoint disable runner.process.outcome.sync.started $output_watch
 
 # The returned referent must allow the user to read the output.
 let read = tg --url $local.url cat $file | complete

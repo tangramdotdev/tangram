@@ -44,32 +44,32 @@ let command = tg --url $local.url put --no-tokens $value | referent node | str t
 
 # Hold the executable blob so that the command push is in progress when the remote restarts.
 let store_watch = (
-	tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json --raw)
+	tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blob } | to json --raw)
 	| from json
 	| get watch
 )
-let push_watch = tg --url $local.url checkpoint watch process.attach.command.push.finished | from json | get watch
+let push_watch = tg --url $local.url checkpoint enable process.attach.command.push.finished | from json | get watch
 let run = job spawn {
 	let job_id = job id
 	let output = tg --url $local.url process spawn --no-tokens --cached=false --sandbox --no-tty --remote --user $alice.user.id $command | complete
 	$output | job send --tag $job_id 0
 }
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $store_watch 0 | complete) "the command push should reach the executable blob"
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $store_watch | complete) "the command push should reach the executable blob"
 let output = job recv --tag $run --timeout 30sec
 success $output "spawn should return while the command push is blocked"
 
 # Terminate the remote, wait for the command push attempt to fail, and then kill and restart the remote, so that the command push must retry against a server that has no attach for its nonce.
-let failure_watch = tg --url $local.url checkpoint watch push.attempt.failed | from json | get watch
+let failure_watch = tg --url $local.url checkpoint enable push.attempt.failed | from json | get watch
 let pid = server_pid $remote.directory
 kill --signal 15 $pid
-success (tg --url $local.url checkpoint wait --timeout 30s push.attempt.failed $failure_watch 0 | complete) "the command push attempt must fail when the remote terminates"
+success (tg --url $local.url checkpoint wait --timeout 30s push.attempt.failed $failure_watch | complete) "the command push attempt must fail when the remote terminates"
 # Kill the remote, which may already have exited from its graceful shutdown.
 try { kill --signal 9 $pid }
 wait_for_exit $pid "the remote must exit after it is killed"
 let remote = server start $remote
-tg --url $local.url checkpoint unwatch push.attempt.failed $failure_watch
+tg --url $local.url checkpoint disable push.attempt.failed $failure_watch
 
 # The retried push must complete.
-let finished = tg --url $local.url checkpoint wait --timeout 60s process.attach.command.push.finished $push_watch 0 | complete
-tg --url $local.url checkpoint unwatch process.attach.command.push.finished $push_watch
+let finished = tg --url $local.url checkpoint wait --timeout 60s process.attach.command.push.finished $push_watch | complete
+tg --url $local.url checkpoint disable process.attach.command.push.finished $push_watch
 success $finished "the command push should complete after the remote restarts"

@@ -37,10 +37,10 @@ for io in $transports {
 		'
 	}
 	let command = tg build $module --arg-string $target --arg-string $foreign | str trim
-	let watch = tg checkpoint watch tag.get.read | from json | get watch
+	let watch = tg checkpoint enable tag.get.read | from json | get watch
 	let output = timeout 15s tg run $'--sandbox=($sandbox)' $command | complete
 	success $output 'the tag target must be readable through the VFS authorization fallback'
 	assert equal ($output.stdout | str trim) 'ok'
-	tg checkpoint unwatch tag.get.read $watch
+	tg checkpoint disable tag.get.read $watch
 	server stop $local
 }

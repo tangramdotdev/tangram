@@ -25,7 +25,7 @@ let local = server spawn --name local --config {
 }
 let path = artifact { tangram.ts: 'export default () => 1;' }
 # Hold any index attempt, so that only the sync can authorize the build.
-let watch = tg --url $remote.url --token $root_token checkpoint watch verification.index.wait | from json | get watch
+let watch = tg --url $remote.url --token $root_token checkpoint enable verification.index.wait | from json | get watch
 let build = job spawn {
 	let job_id = job id
 	let output = tg --url $local.url build --remote $path | complete
@@ -34,4 +34,4 @@ let build = job spawn {
 let output = job recv --tag $build --timeout 10sec
 success $output 'the sync should authorize the build without waiting for indexing'
 assert equal ($output.stdout | str trim) '1'
-tg --url $remote.url --token $root_token checkpoint unwatch verification.index.wait $watch
+tg --url $remote.url --token $root_token checkpoint disable verification.index.wait $watch

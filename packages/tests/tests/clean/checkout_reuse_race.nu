@@ -19,8 +19,8 @@ tg touch $id
 tg index
 
 # Hold the cleaner after it decides to remove the checkout.
-let delete = checkpoint watch cleaning.checkout.delete --params { checkout: $id }
-let deleted = checkpoint watch cleaning.checkout.deleted --params { checkout: $id }
+let delete = checkpoint enable cleaning.checkout.delete --params { checkout: $id }
+let deleted = checkpoint enable cleaning.checkout.deleted --params { checkout: $id }
 advance_time $server 5sec
 checkpoint wait $delete | ignore
 
@@ -31,8 +31,8 @@ assert equal $reused $path
 # Let the cleaner continue and wait for it to finish removing checkouts.
 checkpoint continue $delete
 checkpoint pass $deleted | ignore
-checkpoint unwatch $delete
-checkpoint unwatch $deleted
+checkpoint disable $delete
+checkpoint disable $deleted
 
 # The reused checkout is still usable.
 assert equal (open ($reused | path join hello.txt)) 'hello'

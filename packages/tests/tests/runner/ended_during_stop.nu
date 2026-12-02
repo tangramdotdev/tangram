@@ -23,7 +23,7 @@ let url = $remote.url
 let sandbox = tg --url $url --token $root_token sandbox create --wait --ttl 1h --no-tokens | referent node
 
 # Stop the sandbox, and hold the runner's teardown of the boot once the sandbox has shut down.
-let shutdown = checkpoint watch runner.sandbox.shutdown --params { sandbox: $sandbox } --url $runner.url
+let shutdown = checkpoint enable runner.sandbox.shutdown --params { sandbox: $sandbox } --url $runner.url
 let stop = job spawn {
 	timeout 60s tg --url $url --token $root_token sandbox stop $sandbox | complete | job send 0
 }
@@ -31,22 +31,22 @@ checkpoint wait $shutdown | ignore
 success (job recv --timeout 60sec) "the stop should be accepted"
 
 # Hold the runner's heartbeats, and advance the remote's clock past the runner ttl, so that the scheduler declares the runner dead and ends the boot while the runner stops it.
-let heartbeat = checkpoint watch runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $url
-checkpoint wait $heartbeat 0 | ignore
-let expired = checkpoint watch scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $url
+let heartbeat = checkpoint enable runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $url
+checkpoint wait $heartbeat | ignore
+let expired = checkpoint enable scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $url
 advance_time $remote 4sec
 checkpoint pass $expired | ignore
-checkpoint unwatch $expired
+checkpoint disable $expired
 tg --url $url --token $root_token index
 let ended = tg --url $url --token $root_token sandbox get $sandbox | from json | get data
 assert equal $ended.status stopped "the scheduler should stop the sandbox when it declares the runner dead"
 
 # Let the runner's teardown continue, and wait for the runner to discard the boot's state.
-let removed = checkpoint watch runner.sandbox.state.removed --params { sandbox: $sandbox } --url $runner.url
-checkpoint unwatch $heartbeat
-checkpoint unwatch $shutdown
+let removed = checkpoint enable runner.sandbox.state.removed --params { sandbox: $sandbox } --url $runner.url
+checkpoint disable $heartbeat
+checkpoint disable $shutdown
 checkpoint pass $removed | ignore
-checkpoint unwatch $removed
+checkpoint disable $removed
 
 # The sandbox keeps the end that the scheduler recorded.
 tg --url $url --token $root_token index

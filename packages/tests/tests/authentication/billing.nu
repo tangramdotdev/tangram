@@ -21,18 +21,18 @@ let alice = tg --url $a.url login --verbose --email alice@example.com --name ali
 with-env { BROWSER: 'false' } { tg --url $a.url --token $alice.token user billing manage }
 tg --url $b.url --token $alice.token index --database
 failure (tg --url $b.url --token $alice.token sandbox create --no-tokens --no-network | complete)
-let invalidated = checkpoint watch authentication.cache.invalidated --params { id: $alice.user.id, kind: principal } --token $root --url $b.url
+let invalidated = checkpoint enable authentication.cache.invalidated --params { id: $alice.user.id, kind: principal } --token $root --url $b.url
 let ready = { data: { object: { id: cus_mock } }, id: evt_ready, type: customer.updated }
 assert equal (send_stripe_webhook $a $secret $ready) 200
-checkpoint pass $invalidated 0 | ignore
+checkpoint pass $invalidated | ignore
 let sandbox = tg --url $b.url --token $alice.token sandbox create --no-tokens --no-network | referent node
 tg --url $b.url --token $alice.token sandbox destroy $sandbox
 
 { id: cus_mock, invoice_settings: { default_payment_method: null } } | to json | save --force $stripe.customer_path
 let unready = { data: { object: { id: cus_mock } }, id: evt_unready, type: customer.updated }
 assert equal (send_stripe_webhook $a $secret $unready) 200
-checkpoint pass $invalidated 1 | ignore
-checkpoint unwatch $invalidated
+checkpoint pass $invalidated | ignore
+checkpoint disable $invalidated
 let output = tg --url $b.url --token $alice.token sandbox create --no-tokens --no-network | complete
 failure $output 'the other region retained cached billing readiness'
 assert ($output.stderr | str contains 'billing is not ready') 'the other region retained cached billing readiness'

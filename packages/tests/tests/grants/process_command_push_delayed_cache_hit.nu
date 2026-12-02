@@ -30,11 +30,11 @@ let local = server spawn --name local --config {
 
 # Watch the command synces so they can be held, and watch the finished processes.
 let push_watch = (
-	tg --url $runner.url checkpoint watch runner.process.command.sync.started
+	tg --url $runner.url checkpoint enable runner.process.command.sync.started
 	| from json
 	| get watch
 )
-let finished_watch = tg --url $runner.url checkpoint watch runner.process.finished | from json | get watch
+let finished_watch = tg --url $runner.url checkpoint enable runner.process.finished | from json | get watch
 
 # tangram.ts and dep.tg.ts import each other. foo and bar both build dep, so one of them receives
 # it as a cache hit while dep's command sync is still held.
@@ -74,15 +74,15 @@ let build = job spawn {
 }
 
 # Hold every command sync until dep, foo, and bar have finished, then release them all by unwatching.
-let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.command.sync.started $push_watch 0 | complete
+let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.command.sync.started $push_watch | complete
 success $output "the runner must push a child command on the shortcut path"
 for index in 0..2 {
-	let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.finished $finished_watch $index | complete
+	let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.finished $finished_watch | complete
 	success $output "dep, foo, and bar must finish while the command synces are held"
 	tg --url $runner.url checkpoint continue runner.process.finished $finished_watch $index
 }
-tg --url $runner.url checkpoint unwatch runner.process.finished $finished_watch
-tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $push_watch
+tg --url $runner.url checkpoint disable runner.process.finished $finished_watch
+tg --url $runner.url checkpoint disable runner.process.command.sync.started $push_watch
 
 # The build must complete and the user must read the output.
 let result = try { job recv --tag $build --timeout 60sec } catch { null }

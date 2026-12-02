@@ -20,13 +20,13 @@ let wait_job = job spawn {
 	| ignore
 }
 assert equal (job recv --tag $wait_job --timeout 10sec) 'data: "started"'
-let destroy_watch = tg checkpoint watch sandbox.control.destroy | from json | get watch
+let destroy_watch = tg checkpoint enable sandbox.control.destroy | from json | get watch
 tg sandbox destroy $sandbox
-tg checkpoint wait --timeout 30s sandbox.control.destroy $destroy_watch 0 | ignore
+tg checkpoint wait --timeout 30s sandbox.control.destroy $destroy_watch | ignore
 assert equal (job recv --tag $wait_job --timeout 10sec) 'data: "destroyed"'
 assert equal (job recv --tag $wait_job --timeout 10sec) 'event: end'
 
 # New wait requests can still read a destroyed sandbox after completion is published.
 tg checkpoint continue sandbox.control.destroy $destroy_watch 0
-tg checkpoint unwatch sandbox.control.destroy $destroy_watch
+tg checkpoint disable sandbox.control.destroy $destroy_watch
 assert equal (timeout 10s tg sandbox wait $sandbox | from json) {}

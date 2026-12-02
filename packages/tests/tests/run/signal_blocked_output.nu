@@ -11,7 +11,7 @@ for entry in (['echo output' 'printf output'] | enumerate) {
 	^mkfifo $fifo
 
 	# Run a process whose output fills the pipe to a reader that never reads.
-	let watch = tg checkpoint watch process.wait.attach | from json | get watch
+	let watch = tg checkpoint enable process.wait.attach | from json | get watch
 	let pid_path = $directory | path join 'pid'
 	let reader_path = $directory | path join 'reader'
 	let script = $'while true; do ($entry.item); done'
@@ -21,9 +21,9 @@ for entry in (['echo output' 'printf output'] | enumerate) {
 		| complete
 		| job send --tag $id 0
 	}
-	let hit = tg checkpoint wait process.wait.attach $watch 0 | from json
+	let hit = tg checkpoint wait process.wait.attach $watch | from json
 	tg checkpoint continue process.wait.attach $watch 0
-	tg checkpoint unwatch process.wait.attach $watch
+	tg checkpoint disable process.wait.attach $watch
 	let process = $hit.params.process
 
 	# Terminate tg run, which forwards the signal, and wait for the process to finish.

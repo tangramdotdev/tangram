@@ -17,10 +17,10 @@ success (tg sandbox stop $queued | complete) "the stop should return on acceptan
 success (tg sandbox start $queued | complete) "the start should return on acceptance"
 
 # Releasing the capacity lets the sandbox start, and once the runner has it ready without the stop, it stays started.
-let ready = checkpoint watch runner.sandbox.ready --params { sandbox: $queued }
+let ready = checkpoint enable runner.sandbox.ready --params { sandbox: $queued }
 tg sandbox destroy --wait $started
 checkpoint pass $ready | ignore
-checkpoint unwatch $ready
+checkpoint disable $ready
 success (timeout 30s tg sandbox status --until started $queued | complete) "the sandbox should start"
 assert equal (tg sandbox get $queued | from json | get data.status) started
 tg sandbox destroy $queued

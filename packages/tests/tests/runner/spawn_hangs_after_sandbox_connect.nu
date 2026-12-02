@@ -19,8 +19,8 @@ let local = server spawn --name local --config {
 	remotes: { default: { token: $root_token, url: $remote.url } },
 }
 
-let connect_watch = tg --url $runner.url checkpoint watch runner.process.control.connect | from json | get watch
-let wait_watch = tg --url $remote.url --token $root_token checkpoint watch process.spawn.connection.wait | from json | get watch
+let connect_watch = tg --url $runner.url checkpoint enable runner.process.control.connect | from json | get watch
+let wait_watch = tg --url $remote.url --token $root_token checkpoint enable process.spawn.connection.wait | from json | get watch
 
 let path = artifact { tangram.ts: 'export default () => 42' }
 let build = job spawn {
@@ -29,14 +29,14 @@ let build = job spawn {
 	$output | job send --tag $job_id 0
 }
 
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.connect $connect_watch 0 | complete) "the runner must reach the process control connect checkpoint"
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.spawn.connection.wait $wait_watch 0 | complete) "the spawner must reach the connection wait checkpoint"
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.connect $connect_watch | complete) "the runner must reach the process control connect checkpoint"
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.spawn.connection.wait $wait_watch | complete) "the spawner must reach the connection wait checkpoint"
 
 let runner_pid = server_pid $runner.directory
 kill --signal 9 $runner_pid
 wait_for_exit $runner_pid
 tg --url $remote.url --token $root_token checkpoint continue process.spawn.connection.wait $wait_watch 0
-tg --url $remote.url --token $root_token checkpoint unwatch process.spawn.connection.wait $wait_watch
+tg --url $remote.url --token $root_token checkpoint disable process.spawn.connection.wait $wait_watch
 
 # Advance the remote's clock past the runner ttl so that the scheduler expires the dead runner.
 advance_time $remote 4sec

@@ -32,14 +32,14 @@ def checkin_background [path: path, update?: string] {
 
 # Record the graph size when the initial watch is published.
 let initial_watch = (
-	tg checkpoint watch checkin.watch.publish --params '{"updates":""}'
+	tg checkpoint enable checkin.watch.publish --params '{"updates":""}'
 	| from json
 	| get watch
 )
 let initial_checkin = checkin_background $path
-let initial_hit = tg checkpoint wait checkin.watch.publish $initial_watch 0 | from json
+let initial_hit = tg checkpoint wait checkin.watch.publish $initial_watch | from json
 tg checkpoint continue checkin.watch.publish $initial_watch 0
-tg checkpoint unwatch checkin.watch.publish $initial_watch
+tg checkpoint disable checkin.watch.publish $initial_watch
 let initial_output = job recv --tag $initial_checkin --timeout 10sec
 success $initial_output
 let initial_id = $initial_output.stdout | referent node
@@ -51,14 +51,14 @@ let a_1_1_path = artifact {
 tg tag -p a/1.1.0 $a_1_1_path
 
 let update_watch = (
-	tg checkpoint watch checkin.watch.publish --params '{"updates":"a"}'
+	tg checkpoint enable checkin.watch.publish --params '{"updates":"a"}'
 	| from json
 	| get watch
 )
 let update_checkin = checkin_background $path a
-let update_hit = tg checkpoint wait checkin.watch.publish $update_watch 0 | from json
+let update_hit = tg checkpoint wait checkin.watch.publish $update_watch | from json
 tg checkpoint continue checkin.watch.publish $update_watch 0
-tg checkpoint unwatch checkin.watch.publish $update_watch
+tg checkpoint disable checkin.watch.publish $update_watch
 let update_output = job recv --tag $update_checkin --timeout 10sec
 success $update_output
 let update_id = $update_output.stdout | referent node

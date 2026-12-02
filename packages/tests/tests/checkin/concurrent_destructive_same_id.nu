@@ -22,12 +22,12 @@ def checkin_background [path: path] {
 }
 
 let rename_watch = (
-	tg checkpoint watch checkin.checkout.destructive.rename
+	tg checkpoint enable checkin.checkout.destructive.rename
 	| from json
 	| get watch
 )
 let renamed_watch = (
-	tg checkpoint watch checkin.checkout.destructive.renamed
+	tg checkpoint enable checkin.checkout.destructive.renamed
 	| from json
 	| get watch
 )
@@ -35,19 +35,19 @@ let renamed_watch = (
 let checkins = [$first $second] | each { |path| checkin_background $path }
 
 # Park both checkins before they rename their roots.
-tg checkpoint wait checkin.checkout.destructive.rename $rename_watch 0 | ignore
-tg checkpoint wait checkin.checkout.destructive.rename $rename_watch 1 | ignore
+tg checkpoint wait checkin.checkout.destructive.rename $rename_watch | ignore
+tg checkpoint wait checkin.checkout.destructive.rename $rename_watch --after 0 | ignore
 
 # Let the winner rename, then hold it before it makes the destination read-only.
 tg checkpoint continue checkin.checkout.destructive.rename $rename_watch 0
-tg checkpoint wait checkin.checkout.destructive.renamed $renamed_watch 0 | ignore
+tg checkpoint wait checkin.checkout.destructive.renamed $renamed_watch | ignore
 
 # The loser renames while the destination is still writable.
 tg checkpoint continue checkin.checkout.destructive.rename $rename_watch 1
 
 tg checkpoint continue checkin.checkout.destructive.renamed $renamed_watch 0
-tg checkpoint unwatch checkin.checkout.destructive.renamed $renamed_watch
-tg checkpoint unwatch checkin.checkout.destructive.rename $rename_watch
+tg checkpoint disable checkin.checkout.destructive.renamed $renamed_watch
+tg checkpoint disable checkin.checkout.destructive.rename $rename_watch
 
 for checkin in $checkins {
 	let output = job recv --tag $checkin --timeout 10sec

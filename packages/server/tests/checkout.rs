@@ -44,21 +44,23 @@ async fn checkout(external: bool) -> tg::Result<()> {
 	let temp = Temp::new().unwrap();
 
 	// Hold the checkout while its file is open, and again when it finds that a process has the file open for writing.
-	let arg = tg::checkpoint::watch::Arg {
+	let arg = tg::checkpoint::enable::Arg {
+		panic: false,
 		params: [("id".to_owned(), id.to_string().into())].into(),
 	};
 	let writing = "checkout.file.write";
 	let writing_watch = session
-		.try_watch_checkpoint(writing, arg)
+		.try_enable_checkpoint(writing, arg)
 		.await?
 		.unwrap()
 		.watch;
-	let arg = tg::checkpoint::watch::Arg {
+	let arg = tg::checkpoint::enable::Arg {
+		panic: false,
 		params: tg::checkpoint::Params::new(),
 	};
 	let waiting = "file.writers";
 	let waiting_watch = session
-		.try_watch_checkpoint(waiting, arg)
+		.try_enable_checkpoint(waiting, arg)
 		.await?
 		.unwrap()
 		.watch;
@@ -85,7 +87,7 @@ async fn checkout(external: bool) -> tg::Result<()> {
 		}
 	});
 	session
-		.try_wait_checkpoint_hit(writing, writing_watch, 0)
+		.try_wait_checkpoint_hit(writing, writing_watch, None)
 		.await?
 		.unwrap();
 
@@ -111,13 +113,13 @@ async fn checkout(external: bool) -> tg::Result<()> {
 	let spawner = std::thread::spawn(move || command.spawn());
 	host.read_u8().await.unwrap();
 	session
-		.try_unwatch_checkpoint(writing, writing_watch)
+		.try_disable_checkpoint(writing, writing_watch)
 		.await?;
 
 	// Wait until the checkout finds that the child has its file open for writing. If the checkout returns instead, then its file cannot be executed.
 	let early = tokio::select! {
 		result = &mut checkout => Some(result),
-		result = session.try_wait_checkpoint_hit(waiting, waiting_watch, 0) => {
+		result = session.try_wait_checkpoint_hit(waiting, waiting_watch, None) => {
 			result?.unwrap();
 			None
 		},
@@ -128,7 +130,7 @@ async fn checkout(external: bool) -> tg::Result<()> {
 	let mut child = spawner.join().unwrap().unwrap();
 	child.wait().unwrap();
 	session
-		.try_unwatch_checkpoint(waiting, waiting_watch)
+		.try_disable_checkpoint(waiting, waiting_watch)
 		.await?;
 	let output = match early {
 		Some(result) => result,

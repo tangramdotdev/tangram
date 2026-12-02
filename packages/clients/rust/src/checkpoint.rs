@@ -1,13 +1,11 @@
 use std::collections::BTreeMap;
 
 mod continue_;
-mod unpanic;
-mod unwatch;
+mod disable;
 
 pub mod abort;
-pub mod panic;
+pub mod enable;
 pub mod wait;
-pub mod watch;
 
 #[derive(Clone, Debug, derive_more::From, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(untagged)]

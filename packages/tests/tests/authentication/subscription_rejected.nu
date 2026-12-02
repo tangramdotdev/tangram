@@ -33,14 +33,14 @@ assert equal (tg --url $b.url --token $token.token whoami) 'anonymous' 'the serv
 # Correcting permissions restores subscription delivery and caching.
 reload_nats $nats { authorization: { users: [{ user: test, password: test, permissions: { publish: '>', subscribe: '>' } }] } }
 # Advance each server's clock past the resubscribe delay that follows its rejected subscription, and wait for it to resubscribe.
-let readies = [$a $b] | each { |server| checkpoint watch authentication.cache.ready --token $root --url $server.url }
+let readies = [$a $b] | each { |server| checkpoint enable authentication.cache.ready --token $root --url $server.url }
 advance_times [$a $b] 1sec
-$readies | each { |ready| checkpoint pass $ready; checkpoint unwatch $ready } | ignore
+$readies | each { |ready| checkpoint pass $ready; checkpoint disable $ready } | ignore
 let token = tg --url $a.url --token $root runner token create $runner.data.id | from json
 assert equal (tg --url $b.url --token $token.token whoami) $runner.data.id
-let invalidated = checkpoint watch authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
+let invalidated = checkpoint enable authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
 tg --url $a.url --token $root runner token delete $runner.data.id $token.id
 checkpoint pass $invalidated | ignore
-checkpoint unwatch $invalidated
+checkpoint disable $invalidated
 assert equal (tg --url $b.url --token $token.token whoami) 'anonymous' 'the restored subscription did not invalidate the token'
 stop_nats $nats

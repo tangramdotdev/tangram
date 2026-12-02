@@ -7,12 +7,12 @@ let local = server spawn --config {
 }
 
 let control_watch = (
-	tg checkpoint watch runner.process.control.connect
+	tg checkpoint enable runner.process.control.connect
 	| from json
 	| get watch
 )
 let start_watch = (
-	tg checkpoint watch runner.process.start
+	tg checkpoint enable runner.process.start
 	| from json
 	| get watch
 )
@@ -31,12 +31,12 @@ let build = job spawn {
 }
 
 # Hold process control before it connects, then allow the process to start and wait for the runner to start it.
-let output = tg checkpoint wait --timeout 10s runner.process.control.connect $control_watch 0 | complete
+let output = tg checkpoint wait --timeout 10s runner.process.control.connect $control_watch | complete
 success $output "process control must reach the connection checkpoint"
-let output = tg checkpoint wait --timeout 10s runner.process.start $start_watch 0 | complete
+let output = tg checkpoint wait --timeout 10s runner.process.start $start_watch | complete
 success $output "the process must reach the start checkpoint"
 tg checkpoint continue runner.process.start $start_watch 0
-tg checkpoint unwatch runner.process.start $start_watch
+tg checkpoint disable runner.process.start $start_watch
 wait_for_log $local 'started the process'
 
 # Send SIGTERM to the server while process control remains blocked.

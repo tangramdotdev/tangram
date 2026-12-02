@@ -53,52 +53,52 @@ def build_background [path: string, name: string] {
 }
 
 let cancel_watch = (
-	tg checkpoint watch process.spawn.candidate.cancel
+	tg checkpoint enable process.spawn.candidate.cancel
 	| from json
 	| get watch
 )
 let cancelled_watch = (
-	tg checkpoint watch process.spawn.candidate.cancelled
+	tg checkpoint enable process.spawn.candidate.cancelled
 	| from json
 	| get watch
 )
 let start_watch = (
-	tg checkpoint watch runner.process.start
+	tg checkpoint enable runner.process.start
 	| from json
 	| get watch
 )
 
 # Start the first wrapper, then hold its local shared candidate before execution.
 let first = build_background $wrapper first
-tg checkpoint wait runner.process.start $start_watch 0 | ignore
+tg checkpoint wait runner.process.start $start_watch | ignore
 tg checkpoint continue runner.process.start $start_watch 0
-tg checkpoint wait runner.process.start $start_watch 1 | ignore
+tg checkpoint wait runner.process.start $start_watch | ignore
 
 # Hold the first caller immediately before it releases the candidate's lease.
-let cancel = tg checkpoint wait process.spawn.candidate.cancel $cancel_watch 0 | from json
+let cancel = tg checkpoint wait process.spawn.candidate.cancel $cancel_watch | from json
 let acquire_watch = (
-	tg checkpoint watch process.spawn.cached.lease.acquire --params ({ process: $cancel.params.process } | to json --raw)
+	tg checkpoint enable process.spawn.cached.lease.acquire --params ({ process: $cancel.params.process } | to json --raw)
 	| from json
 	| get watch
 )
 
 # Start the second wrapper and let it acquire a lease on the local candidate.
 let second = build_background $wrapper second
-tg checkpoint wait runner.process.start $start_watch 2 | ignore
+tg checkpoint wait runner.process.start $start_watch --after 1 | ignore
 tg checkpoint continue runner.process.start $start_watch 2
-let acquire = tg checkpoint wait process.spawn.cached.lease.acquire $acquire_watch 0 | from json
+let acquire = tg checkpoint wait process.spawn.cached.lease.acquire $acquire_watch | from json
 assert equal $acquire.params.process $cancel.params.process
 
 # Release the first lease, then start the candidate while the second lease remains.
 tg checkpoint continue process.spawn.candidate.cancel $cancel_watch 0
-tg checkpoint wait process.spawn.candidate.cancelled $cancelled_watch 0 | ignore
+tg checkpoint wait process.spawn.candidate.cancelled $cancelled_watch | ignore
 tg checkpoint continue process.spawn.candidate.cancelled $cancelled_watch 0
 tg checkpoint continue process.spawn.cached.lease.acquire $acquire_watch 0
 tg checkpoint continue runner.process.start $start_watch 1
-tg checkpoint unwatch process.spawn.cached.lease.acquire $acquire_watch
-tg checkpoint unwatch process.spawn.candidate.cancel $cancel_watch
-tg checkpoint unwatch process.spawn.candidate.cancelled $cancelled_watch
-tg checkpoint unwatch runner.process.start $start_watch
+tg checkpoint disable process.spawn.cached.lease.acquire $acquire_watch
+tg checkpoint disable process.spawn.candidate.cancel $cancel_watch
+tg checkpoint disable process.spawn.candidate.cancelled $cancelled_watch
+tg checkpoint disable runner.process.start $start_watch
 
 for build in [$first $second] {
 	let output = try { job recv --tag $build --timeout 30sec } catch { null }

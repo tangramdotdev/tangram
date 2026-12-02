@@ -55,12 +55,12 @@ def checkin_background [path: path] {
 
 # Hold the next checkin after it snapshots the watch.
 let snapshot_watch = (
-	tg checkpoint watch checkin.watch.snapshot --params '{"solve":true,"updates":""}'
+	tg checkpoint enable checkin.watch.snapshot --params '{"solve":true,"updates":""}'
 	| from json
 	| get watch
 )
 let checkin = checkin_background $path
-tg checkpoint wait checkin.watch.snapshot $snapshot_watch 0 | ignore
+tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 
 # Change the lockfile and synchronously deliver its watch event.
 let lockfile_path = $path | path join tangram.lock
@@ -69,6 +69,6 @@ tg watch touch $path $lockfile_path
 
 # The checkin must reject the stale snapshot.
 tg checkpoint continue checkin.watch.snapshot $snapshot_watch 0
-tg checkpoint unwatch checkin.watch.snapshot $snapshot_watch
+tg checkpoint disable checkin.watch.snapshot $snapshot_watch
 let output = job recv --tag $checkin --timeout 10sec
 failure $output "the checkin should reject a concurrent lockfile change"

@@ -12,12 +12,12 @@ tg index
 advance_time $local 1sec
 tg touch $touched
 tg index
-let delete = checkpoint watch cleaning.object.delete --params { object: $untouched }
+let delete = checkpoint enable cleaning.object.delete --params { object: $untouched }
 advance_time $local 1sec
 
 # Wait for cleaning to collect the untouched object.
 checkpoint pass $delete | ignore
-checkpoint unwatch $delete
+checkpoint disable $delete
 let output = tg object get $untouched | complete
 failure $output "the untouched object should be collected"
 

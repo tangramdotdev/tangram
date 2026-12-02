@@ -14,7 +14,7 @@ let path = artifact {
 }
 
 # Hold the scheduler's reply to the spawn while its queue is full.
-let reply = checkpoint watch scheduler.response.publish
+let reply = checkpoint enable scheduler.response.publish
 let spawn = job spawn {
 	let id = job id
 	tg build --detach --verbose $path | complete | job send --tag $id 0
@@ -23,7 +23,7 @@ checkpoint wait $reply | ignore
 
 # Free room in the queue while the runner stays occupied, and let the spawn retry.
 tg sandbox destroy --wait $queued
-checkpoint unwatch $reply
+checkpoint disable $reply
 let output = job recv --tag $spawn --timeout 30sec
 success $output 'the spawn should succeed once the queue has room'
 let process = $output.stdout | from json | get process

@@ -18,12 +18,12 @@ let path = artifact {
 }
 
 let read_watch = (
-	tg checkpoint watch process.stdio.read.request --params '{"stream":"stdout"}'
+	tg checkpoint enable process.stdio.read.request --params '{"stream":"stdout"}'
 	| from json
 	| get watch
 )
 let destroyed_watch = (
-	tg checkpoint watch runner.sandbox.destroyed
+	tg checkpoint enable runner.sandbox.destroyed
 	| from json
 	| get watch
 )
@@ -35,12 +35,12 @@ let run = job spawn {
 }
 
 # Hold the first stdout read until the process has exited and its sandbox is destroyed.
-tg checkpoint wait process.stdio.read.request $read_watch 0 | ignore
-tg checkpoint wait runner.sandbox.destroyed $destroyed_watch 0 | ignore
+tg checkpoint wait process.stdio.read.request $read_watch | ignore
+tg checkpoint wait runner.sandbox.destroyed $destroyed_watch | ignore
 tg checkpoint continue runner.sandbox.destroyed $destroyed_watch 0
-tg checkpoint unwatch runner.sandbox.destroyed $destroyed_watch
+tg checkpoint disable runner.sandbox.destroyed $destroyed_watch
 tg checkpoint continue process.stdio.read.request $read_watch 0
-tg checkpoint unwatch process.stdio.read.request $read_watch
+tg checkpoint disable process.stdio.read.request $read_watch
 
 let output = job recv --tag $run --timeout 10sec
 success $output

@@ -17,7 +17,7 @@ let path = artifact {
 }
 
 let watch = (
-	tg checkpoint watch process.wait.attach
+	tg checkpoint enable process.wait.attach
 	| from json
 	| get watch
 )
@@ -33,7 +33,7 @@ let run = job spawn {
 }
 
 # Wait for the wait lease to attach, which also means that the shell has written the run's process ID.
-let hit = tg checkpoint wait process.wait.attach $watch 0 | from json
+let hit = tg checkpoint wait process.wait.attach $watch | from json
 let pid = open --raw $pid_path | str trim | into int
 let process = $hit.params.process
 let sandbox = tg process get $process | from json | get sandbox
@@ -43,7 +43,7 @@ let output = job recv --tag $run --timeout 10sec
 assert equal $output.exit_code (-9) "the tg process should be killed"
 
 tg checkpoint continue process.wait.attach $watch 0
-tg checkpoint unwatch process.wait.attach $watch
+tg checkpoint disable process.wait.attach $watch
 
 let outcome = tg wait $process | from json
 assert equal $outcome.exit 1 "disconnecting the wait lease should cancel the process"

@@ -58,19 +58,19 @@ server stop $runner
 let runner = server spawn --name runner-fresh --config $runner_config
 
 # Hold the parent's command sync while Start proceeds independently, and watch the parent finish.
-let sync_watch = tg --url $runner.url checkpoint watch runner.process.command.sync.started | from json | get watch
-let finished_watch = tg --url $runner.url checkpoint watch runner.process.finished | from json | get watch
+let sync_watch = tg --url $runner.url checkpoint enable runner.process.command.sync.started | from json | get watch
+let finished_watch = tg --url $runner.url checkpoint enable runner.process.finished | from json | get watch
 let spawned = tg --url $remote.url --token $root_token build --detach --verbose $"($id)#second" | from json
 let grandparent = $spawned.process | split row '?' | first
-success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.command.sync.started $sync_watch 0 | complete) "the parent should reach its command sync"
+success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.command.sync.started $sync_watch | complete) "the parent should reach its command sync"
 
 # Keep the parent's command sync pending until the parent finishes, which requires the child's cache lookup to succeed.
-success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.finished $finished_watch 0 | complete) "the parent should finish while its command sync is pending"
-tg --url $runner.url checkpoint unwatch runner.process.finished $finished_watch
+success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.finished $finished_watch | complete) "the parent should finish while its command sync is pending"
+tg --url $runner.url checkpoint disable runner.process.finished $finished_watch
 
 # Release the parent's command sync.
 tg --url $runner.url checkpoint continue runner.process.command.sync.started $sync_watch 0
-tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $sync_watch
+tg --url $runner.url checkpoint disable runner.process.command.sync.started $sync_watch
 
 let output = timeout 60s tg --url $remote.url --token $root_token wait $grandparent | complete
 success $output "the second build should finish"

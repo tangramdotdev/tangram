@@ -9,7 +9,7 @@ let server = server spawn --config {
 }
 
 # Hold the scheduler's index write, and create a sandbox.
-let persist = checkpoint watch scheduler.sandbox.persist
+let persist = checkpoint enable scheduler.sandbox.persist
 let url = $server.url
 let create = job spawn {
 	let id = job id
@@ -27,7 +27,7 @@ let pending = try {
 assert $pending 'the create should wait for the index write after the sandbox is discarded'
 
 # The create replies once the index write is released, and the sandbox records the failure.
-checkpoint unwatch $persist
+checkpoint disable $persist
 let output = job recv --tag $create --timeout 30sec
 success $output 'the create should reply once the index write finishes'
 let sandbox = $output.stdout | str trim

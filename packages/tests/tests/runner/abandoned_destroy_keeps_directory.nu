@@ -45,32 +45,32 @@ let sandbox = tg --url $url --token $root_token sandbox create --wait --ttl 1h -
 success (tg --url $url --token $root_token run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 
 # Destroy the sandbox, and hold the runner's teardown once the sandbox has shut down.
-let shutdown = checkpoint watch runner.sandbox.shutdown --params { sandbox: $sandbox } --url $runner.url
+let shutdown = checkpoint enable runner.sandbox.shutdown --params { sandbox: $sandbox } --url $runner.url
 success (tg --url $url --token $root_token sandbox destroy $sandbox | complete) "the destroy should be accepted"
 checkpoint wait $shutdown | ignore
 
 # Hold the runner's heartbeats, and advance the remote's clock past the runner ttl, so that the scheduler declares the runner dead and ends the boot during the destroy, which leaves the sandbox stopped on the runner.
-let heartbeat = checkpoint watch runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $url
-checkpoint wait $heartbeat 0 | ignore
-let expired = checkpoint watch scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $url
-let abandoned = checkpoint watch runner.boot.abandoned --params { sandbox: $sandbox } --url $runner.url
+let heartbeat = checkpoint enable runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $url
+checkpoint wait $heartbeat | ignore
+let expired = checkpoint enable scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $url
+let abandoned = checkpoint enable runner.boot.abandoned --params { sandbox: $sandbox } --url $runner.url
 advance_time $remote 4sec
 checkpoint pass $expired | ignore
-checkpoint unwatch $expired
+checkpoint disable $expired
 tg --url $url --token $root_token index
 assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the scheduler should stop the sandbox"
 
 # Let the runner's teardown continue once the runner abandoned the boot, which it learns from the index's record of the end.
 checkpoint pass $abandoned | ignore
-checkpoint unwatch $abandoned
-checkpoint unwatch $shutdown
+checkpoint disable $abandoned
+checkpoint disable $shutdown
 
 # Let the runner's heartbeats continue, and advance the remote's clock past the runner's scheduler ttl, so that the runner connects again.
-let connect = checkpoint watch scheduler.runner.connect --params { runner: $created.data.id } --token $root_token --url $url
-checkpoint unwatch $heartbeat
+let connect = checkpoint enable scheduler.runner.connect --params { runner: $created.data.id } --token $root_token --url $url
+checkpoint disable $heartbeat
 advance_time $remote 2sec
 checkpoint pass $connect | ignore
-checkpoint unwatch $connect
+checkpoint disable $connect
 
 # The sandbox starts again on the runner with its files.
 success (timeout 60s tg --url $url --token $root_token sandbox start --wait $sandbox | complete) "the sandbox should start"

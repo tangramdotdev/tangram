@@ -28,17 +28,17 @@ let local = server spawn --name local --config {
 
 # Watch the process state, control connection, and start.
 let control_watch = (
-	tg --url $runner.url checkpoint watch runner.process.control.connect
+	tg --url $runner.url checkpoint enable runner.process.control.connect
 	| from json
 	| get watch
 )
 let start_watch = (
-	tg --url $runner.url checkpoint watch runner.process.start
+	tg --url $runner.url checkpoint enable runner.process.start
 	| from json
 	| get watch
 )
 let state_watch = (
-	tg --url $runner.url checkpoint watch runner.process.state.inserted
+	tg --url $runner.url checkpoint enable runner.process.state.inserted
 	| from json
 	| get watch
 )
@@ -53,20 +53,20 @@ let build = job spawn {
 }
 
 # Hold process control before it connects. The assigned process must load its remote command and start.
-let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.state.inserted $state_watch 0 | complete
+let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.state.inserted $state_watch | complete
 success $output "the assigned process state should be stored before process control connects"
 tg --url $runner.url checkpoint continue runner.process.state.inserted $state_watch 0
-tg --url $runner.url checkpoint unwatch runner.process.state.inserted $state_watch
+tg --url $runner.url checkpoint disable runner.process.state.inserted $state_watch
 
-let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.connect $control_watch 0 | complete
+let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.connect $control_watch | complete
 success $output "process control should reach the connection checkpoint"
-let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch 0 | complete
+let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch | complete
 success $output "the assigned process should start before process control connects"
 
 tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
-tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
+tg --url $runner.url checkpoint disable runner.process.start $start_watch
 tg --url $runner.url checkpoint continue runner.process.control.connect $control_watch 0
-tg --url $runner.url checkpoint unwatch runner.process.control.connect $control_watch
+tg --url $runner.url checkpoint disable runner.process.control.connect $control_watch
 
 let output = try { job recv --tag $build --timeout 30sec } catch { null }
 if $output == null {

@@ -19,7 +19,7 @@ let sandbox = tg --url $remote.url --token $root_token sandbox create --no-token
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 
 # Start the sandbox, and hold the start once its reservation of the next boot applies.
-let reserved = checkpoint watch scheduler.sandbox.reserved --params { sandbox: $sandbox } --token $root_token --url $remote.url
+let reserved = checkpoint enable scheduler.sandbox.reserved --params { sandbox: $sandbox } --token $root_token --url $remote.url
 let url = $remote.url
 let start = job spawn {
 	let id = job id
@@ -37,5 +37,5 @@ assert ($data.status != 'destroyed') "the deletion should not destroy the reserv
 assert ($data.status != 'stopped') "the deletion should not end the reserved boot"
 
 # Let the start continue.
-checkpoint unwatch $reserved
+checkpoint disable $reserved
 job recv --tag $start --timeout 60sec | ignore

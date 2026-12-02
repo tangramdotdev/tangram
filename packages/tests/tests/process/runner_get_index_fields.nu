@@ -19,11 +19,11 @@ let runner = server spawn --name runner --config {
 }
 let alice = tg --url $runner.url login --verbose --name alice | from json
 tg --url $runner.url --token $alice.token remote put default $remote.url
-let finish_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.finish | from json | get watch
+let finish_watch = tg --url $runner.url --token $root_token checkpoint enable runner.process.finish | from json | get watch
 let path = artifact { tangram.ts: 'export default () => "output";' }
 let id = checkin push $remote $path --token $root_token
 let process = tg --url $remote.url --token $root_token build --no-tokens --detach $id | referent node
-tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | ignore
+tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let local = http get --unix-socket $socket --headers { Authorization: $'Bearer ($root_token)' } $'http://localhost/processes/($process)?location=remote'
 let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
@@ -31,18 +31,18 @@ let owned = http get --unix-socket $remote_socket --headers { Authorization: $'B
 
 # Hold both index-only reads; a sequential implementation cannot reach the second one.
 let params = { id: $process } | to json --raw
-let metadata_watch = tg --url $remote.url --token $root_token checkpoint watch process.metadata --params $params | from json | get watch
-let availability_watch = tg --url $remote.url --token $root_token checkpoint watch process.availability --params $params | from json | get watch
+let metadata_watch = tg --url $remote.url --token $root_token checkpoint enable process.metadata --params $params | from json | get watch
+let availability_watch = tg --url $remote.url --token $root_token checkpoint enable process.availability --params $params | from json | get watch
 let query = { availability: true, location: 'remote(a)', metadata: true, 'tokens[local][0]': $local.tokens.local.0, 'tokens[remote][0]': $owned.tokens.local.0 } | url build-query
 let read_job = job spawn {
 	let job_id = job id
 	let output = http get --max-time 30sec --unix-socket $socket --headers { Authorization: $'Bearer ($alice.token)' } $'http://localhost/processes/($process)?($query)'
 	$output | job send --tag $job_id 0
 }
-tg --url $remote.url --token $root_token checkpoint wait --timeout 10s process.metadata $metadata_watch 0 | ignore
-tg --url $remote.url --token $root_token checkpoint wait --timeout 10s process.availability $availability_watch 0 | ignore
-tg --url $remote.url --token $root_token checkpoint unwatch process.metadata $metadata_watch
-tg --url $remote.url --token $root_token checkpoint unwatch process.availability $availability_watch
+tg --url $remote.url --token $root_token checkpoint wait --timeout 10s process.metadata $metadata_watch | ignore
+tg --url $remote.url --token $root_token checkpoint wait --timeout 10s process.availability $availability_watch | ignore
+tg --url $remote.url --token $root_token checkpoint disable process.metadata $metadata_watch
+tg --url $remote.url --token $root_token checkpoint disable process.availability $availability_watch
 let output = job recv --tag $read_job --timeout 10sec
 assert equal $output.location remote
 assert equal $output.data.status started
@@ -53,4 +53,4 @@ assert ('availability' in ($output | columns))
 let query = { location: 'remote(missing)', metadata: true, 'tokens[local][0]': $local.tokens.local.0, 'tokens[remote][0]': $owned.tokens.local.0 } | url build-query
 let output = http get --allow-errors --full --max-time 10sec --unix-socket $socket --headers { Authorization: $'Bearer ($alice.token)' } $'http://localhost/processes/($process)?($query)'
 assert equal $output.status 500
-tg --url $runner.url --token $root_token checkpoint unwatch runner.process.finish $finish_watch
+tg --url $runner.url --token $root_token checkpoint disable runner.process.finish $finish_watch

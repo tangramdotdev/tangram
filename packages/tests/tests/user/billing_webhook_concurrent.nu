@@ -18,13 +18,13 @@ let event = {
 	id: 'evt_concurrent',
 	type: 'customer.updated',
 }
-let watch = tg --token $root_token checkpoint watch billing.webhook.store | from json | get watch
+let watch = tg --token $root_token checkpoint enable billing.webhook.store | from json | get watch
 let first = job spawn {
 	let id = job id
 	let status = send_stripe_webhook $local $webhook_secret $event
 	$status | job send --tag $id 0
 }
-success (tg --token $root_token checkpoint wait --timeout 10s billing.webhook.store $watch 0 | complete)
+success (tg --token $root_token checkpoint wait --timeout 10s billing.webhook.store $watch | complete)
 
 { id: 'cus_mock', invoice_settings: { default_payment_method: null } } | to json | save --force $stripe.customer_path
 let second = job spawn {
@@ -32,14 +32,14 @@ let second = job spawn {
 	let status = send_stripe_webhook $local $webhook_secret $event
 	$status | job send --tag $id 0
 }
-success (tg --token $root_token checkpoint wait --timeout 10s billing.webhook.store $watch 1 | complete)
+success (tg --token $root_token checkpoint wait --timeout 10s billing.webhook.store $watch --after 0 | complete)
 
 tg --token $root_token checkpoint continue billing.webhook.store $watch 1
 assert equal (job recv --tag $second --timeout 10sec) 200
 
 tg --token $root_token checkpoint continue billing.webhook.store $watch 0
 assert equal (job recv --tag $first --timeout 10sec) 200
-tg --token $root_token checkpoint unwatch billing.webhook.store $watch
+tg --token $root_token checkpoint disable billing.webhook.store $watch
 
 let output = tg --token $alice.token sandbox create --no-tokens --no-network | complete
 failure $output 'the delayed duplicate must not overwrite the committed billing state'

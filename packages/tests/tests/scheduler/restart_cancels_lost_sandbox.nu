@@ -23,27 +23,27 @@ let runner = server spawn --name runner --config {
 wait_for_log $runner 'the runner is ready to accept work'
 
 # Hold the scheduler's writes of the sandbox and the runner's control connection of the boot, and create a sandbox, which returns once the runner accepts it.
-let persist = checkpoint watch scheduler.sandbox.persist --token $root --url $scheduler.url
-let handoff = checkpoint watch scheduler.boot.handoff --token $root --url $scheduler.url
-let connect = checkpoint watch sandbox.control.connect --token $root --url $gateway.url
+let persist = checkpoint enable scheduler.sandbox.persist --token $root --url $scheduler.url
+let handoff = checkpoint enable scheduler.boot.handoff --token $root --url $scheduler.url
+let connect = checkpoint enable sandbox.control.connect --token $root --url $gateway.url
 let sandbox = tg --url $gateway.url --token $root sandbox create --no-tokens | referent node
 checkpoint wait $connect | ignore
 
 # Hold the runner's next connection, and crash the scheduler before its writes of the sandbox.
-let connection = checkpoint watch runner.connection.start --token $root --url $gateway.url --params { runner: $created.data.id }
+let connection = checkpoint enable runner.connection.start --token $root --url $gateway.url --params { runner: $created.data.id }
 let pid = server_pid $scheduler.directory
 kill --signal 9 $pid
 wait_for_exit $pid "the scheduler must exit"
 let scheduler = server start $scheduler
 
 # Let the runner report the boot to the restarted scheduler, whose index does not have the boot.
-let added = checkpoint watch scheduler.runner.added --token $root --url $scheduler.url --params { runner: $created.data.id }
-checkpoint unwatch $connection
+let added = checkpoint enable scheduler.runner.added --token $root --url $scheduler.url --params { runner: $created.data.id }
+checkpoint disable $connection
 checkpoint pass $added | ignore
-checkpoint unwatch $added
+checkpoint disable $added
 
 # Let the boot's control connection proceed. The runner ends the boot, and the sandbox is destroyed.
-checkpoint unwatch $connect
+checkpoint disable $connect
 success (timeout 60s tg --url $gateway.url --token $root sandbox status $sandbox --until destroyed | complete) "the sandbox must be destroyed"
 assert equal (tg --url $gateway.url --token $root sandbox get $sandbox | from json | get data.status) destroyed
 

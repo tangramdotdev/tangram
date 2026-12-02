@@ -18,7 +18,7 @@ let runner = server spawn --name runner --config {
 wait_for_log $runner 'the runner is ready to accept work'
 
 # Hold the runner once it receives the offer of the boot of a sandbox with a zero ttl, and kill it before it answers.
-let offer = checkpoint watch runner.control.offer_boot --url $runner.url
+let offer = checkpoint enable runner.control.offer_boot --url $runner.url
 let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens --ttl 0s | referent node
 checkpoint wait $offer | ignore
 let pid = server_pid $runner.directory
@@ -26,10 +26,10 @@ kill --signal 9 $pid
 wait_for_exit $pid "the runner must exit"
 
 # Advance the remote's clock past the runner ttl, so that the scheduler declares the runner dead with the offer unanswered.
-let expired = checkpoint watch scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $remote.url
+let expired = checkpoint enable scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $remote.url
 advance_time $remote 4sec
 checkpoint pass $expired | ignore
-checkpoint unwatch $expired
+checkpoint disable $expired
 
 # The sandbox is destroyed.
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until destroyed $sandbox | complete) "the sandbox should be destroyed"

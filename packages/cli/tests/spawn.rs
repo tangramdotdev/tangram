@@ -80,21 +80,21 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 
 	// Watch the checkpoints around the spawn's wait for the process to start.
 	let wait = api
-		.watch_checkpoint(
+		.enable_checkpoint(
 			Some(root_token),
 			"process.spawn.connection.wait",
 			serde_json::json!({}),
 		)
 		.await?;
 	let submitted = remote
-		.watch_checkpoint(
+		.enable_checkpoint(
 			Some(root_token),
 			"process.control.index.submitted",
 			serde_json::json!({}),
 		)
 		.await?;
 	let header = remote
-		.watch_checkpoint(
+		.enable_checkpoint(
 			Some(root_token),
 			"process.control.header",
 			serde_json::json!({}),
@@ -118,14 +118,13 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 	let spawn = tokio::spawn(async move { spawn.output().await });
 
 	// Wait for the spawn to observe the sandbox connection, and for the process to be submitted to the index.
-	api.wait_checkpoint(Some(root_token), "process.spawn.connection.wait", wait, 0)
+	api.wait_checkpoint(Some(root_token), "process.spawn.connection.wait", wait)
 		.await?;
 	remote
 		.wait_checkpoint(
 			Some(root_token),
 			"process.control.index.submitted",
 			submitted,
-			0,
 		)
 		.await?;
 
@@ -140,7 +139,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 		)
 		.await?;
 	remote
-		.wait_checkpoint(Some(root_token), "process.control.header", header, 0)
+		.wait_checkpoint(Some(root_token), "process.control.header", header)
 		.await?;
 	proxy.restore();
 	remote
@@ -149,16 +148,16 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 	api.continue_checkpoint(Some(root_token), "process.spawn.connection.wait", wait, 0)
 		.await?;
 	remote
-		.unwatch_checkpoint(
+		.disable_checkpoint(
 			Some(root_token),
 			"process.control.index.submitted",
 			submitted,
 		)
 		.await?;
 	remote
-		.unwatch_checkpoint(Some(root_token), "process.control.header", header)
+		.disable_checkpoint(Some(root_token), "process.control.header", header)
 		.await?;
-	api.unwatch_checkpoint(Some(root_token), "process.spawn.connection.wait", wait)
+	api.disable_checkpoint(Some(root_token), "process.spawn.connection.wait", wait)
 		.await?;
 
 	// The spawn succeeds even though the notifications were lost, and the process completes.

@@ -9,18 +9,18 @@ let local = server spawn --config {
 }
 
 # Hold the index write of a put so the wait's first pass finds it pending.
-let batch_watch = tg --url $local.url checkpoint watch index.write | from json | get watch
-let wait_watch = tg --url $local.url checkpoint watch indexer.request.wait | from json | get watch
+let batch_watch = tg --url $local.url checkpoint enable index.write | from json | get watch
+let wait_watch = tg --url $local.url checkpoint enable indexer.request.wait | from json | get watch
 tg --url $local.url put --no-tokens -k directory 'tg.directory({})' | ignore
 let request = job spawn {
 	let job_id = job id
 	let output = tg --url $local.url index | complete
 	$output | job send --tag $job_id 0
 }
-tg --url $local.url checkpoint wait --timeout 10s index.write $batch_watch 0 | ignore
-tg --url $local.url checkpoint wait --timeout 10s indexer.request.wait $wait_watch 0 | ignore
+tg --url $local.url checkpoint wait --timeout 10s index.write $batch_watch | ignore
+tg --url $local.url checkpoint wait --timeout 10s indexer.request.wait $wait_watch | ignore
 tg --url $local.url checkpoint continue indexer.request.wait $wait_watch 0
-tg --url $local.url checkpoint unwatch indexer.request.wait $wait_watch
+tg --url $local.url checkpoint disable indexer.request.wait $wait_watch
 
 # The wait is pending on the held write.
 let early = try { job recv --tag $request --timeout 0sec } catch { null }
@@ -28,6 +28,6 @@ assert ($early == null) "the wait should be pending on the held index write"
 
 # Release the write. The wait must finish without a poll interval tick.
 tg --url $local.url checkpoint continue index.write $batch_watch 0
-tg --url $local.url checkpoint unwatch index.write $batch_watch
+tg --url $local.url checkpoint disable index.write $batch_watch
 let output = job recv --tag $request --timeout 30sec
 success $output

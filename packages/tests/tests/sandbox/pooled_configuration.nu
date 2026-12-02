@@ -48,13 +48,13 @@ for backend in $backends {
 
 		for connected in [false true] {
 			let network = if $connected { [--network] } else { [] }
-			let checkpoint = checkpoint watch runner.sandbox.pool.take
+			let checkpoint = checkpoint enable runner.sandbox.pool.take
 			let job = job spawn {
 				let job_id = job id
 				tg sandbox create --no-tokens --no-ttl --cpu-min 0.25 --cpu $bounds.cpu --memory-min 33554432 --memory $bounds.memory --hostname configured --mount $'($source):/target,ro' --mount $'($source):/etc,ro' ...$mounts ...$network | job send --tag $job_id 0
 			}
 			checkpoint pass $checkpoint | ignore
-			checkpoint unwatch $checkpoint
+			checkpoint disable $checkpoint
 			let sandbox = job recv --tag $job | referent node
 			let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c $script | complete
 			success $output 'the configured sandbox should run a workload'

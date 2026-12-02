@@ -11,16 +11,16 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
-let connect = tg --url $local_owner.url checkpoint watch sandbox.control.connect | from json | get watch
+let connect = tg --url $local_owner.url checkpoint enable sandbox.control.connect | from json | get watch
 let creator = job spawn {
 	let job_id = job id
 	let output = timeout 20s tg --url $local_owner.url sandbox create --no-tokens | complete
 	$output | job send --tag $job_id 0
 }
-let sandbox = tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.control.connect $connect 0 | from json | get params.sandbox
+let sandbox = tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.control.connect $connect | from json | get params.sandbox
 let output = timeout 20s tg --url $local_owner.url sandbox get $sandbox | complete
 success $output
 assert equal ($output.stdout | from json | get data.status) starting
-tg --url $local_owner.url checkpoint unwatch sandbox.control.connect $connect
+tg --url $local_owner.url checkpoint disable sandbox.control.connect $connect
 success (job recv --tag $creator --timeout 20sec)
 tg --url $local_owner.url sandbox destroy --wait $sandbox

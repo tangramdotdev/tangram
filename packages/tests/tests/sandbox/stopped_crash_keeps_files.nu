@@ -10,13 +10,13 @@ for size in [0 1] {
 
 	# Create a sandbox, claiming it from the pool if the pool has a sandbox.
 	let sandbox = if $size == 1 {
-		let take = checkpoint watch runner.sandbox.pool.take
+		let take = checkpoint enable runner.sandbox.pool.take
 		let create = job spawn {
 			let id = job id
 			tg sandbox create --wait --no-tokens --no-ttl | job send --tag $id 0
 		}
 		checkpoint pass $take | ignore
-		checkpoint unwatch $take
+		checkpoint disable $take
 		job recv --tag $create --timeout 60sec | referent node
 	} else {
 		tg sandbox create --wait --no-tokens --no-ttl | referent node

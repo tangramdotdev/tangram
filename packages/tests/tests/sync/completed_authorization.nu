@@ -14,8 +14,8 @@ let local_source = server spawn --name local-source --config {
 }
 let file = tg --url $local_source.url put --no-tokens 'tg.file("private")' | referent node
 tg --url $remote_destination.url --token $root_token index --database
-let enqueue_watch = tg --url $remote_destination.url --token $root_token checkpoint watch sync.get.index.enqueue | from json | get watch
-let stopped_watch = tg --url $remote_destination.url --token $root_token checkpoint watch sync.service.stopped | from json | get watch
+let enqueue_watch = tg --url $remote_destination.url --token $root_token checkpoint enable sync.get.index.enqueue | from json | get watch
+let stopped_watch = tg --url $remote_destination.url --token $root_token checkpoint enable sync.service.stopped | from json | get watch
 let push_log = $env.TMPDIR | path join push.log
 '' | save --force $push_log
 let push = job spawn {
@@ -32,16 +32,16 @@ let token = $'http://localhost/($referent)' | url parse | get params | where {|p
 } | first
 let referent = $'($file)?tokens[local][0]=($token | url encode --all)'
 # Read while the batch that indexes the sync's permissions is held. The sync's service may verify the read before its permissions are indexed, so the read may complete either before or after the indexing.
-tg --url $remote_destination.url --token $root_token checkpoint wait sync.get.index.enqueue $enqueue_watch 0 | ignore
+tg --url $remote_destination.url --token $root_token checkpoint wait sync.get.index.enqueue $enqueue_watch | ignore
 let read = job spawn {
 	let job_id = job id
 	let output = tg --url $remote_destination.url --token $bob.token read $referent | complete
 	$output | job send --tag $job_id 0
 }
-tg --url $remote_destination.url --token $root_token checkpoint unwatch sync.get.index.enqueue $enqueue_watch
+tg --url $remote_destination.url --token $root_token checkpoint disable sync.get.index.enqueue $enqueue_watch
 success (job recv --tag $push --timeout 10sec) 'the sync should complete after its final index writes'
-tg --url $remote_destination.url --token $root_token checkpoint wait sync.service.stopped $stopped_watch 0 | ignore
-tg --url $remote_destination.url --token $root_token checkpoint unwatch sync.service.stopped $stopped_watch
+tg --url $remote_destination.url --token $root_token checkpoint wait sync.service.stopped $stopped_watch | ignore
+tg --url $remote_destination.url --token $root_token checkpoint disable sync.service.stopped $stopped_watch
 let output = job recv --tag $read --timeout 10sec
 success $output 'the sync token should authorize the read during the sync'
 assert equal $output.stdout 'private'

@@ -17,7 +17,7 @@ let path = artifact {
 }
 
 let watch = (
-	tg checkpoint watch sandbox.control.connect
+	tg checkpoint enable sandbox.control.connect
 	| from json
 	| get watch
 )
@@ -33,7 +33,7 @@ let run = job spawn {
 }
 
 # Wait for the run to reach sandbox control, which also means that the shell has written the run's process ID.
-let hit = tg checkpoint wait sandbox.control.connect $watch 0 | from json
+let hit = tg checkpoint wait sandbox.control.connect $watch | from json
 let sandbox = $hit.params.sandbox
 let pid = open --raw $pid_path | str trim | into int
 
@@ -43,7 +43,7 @@ assert equal $output.exit_code (-9) "the tg process should be killed"
 
 # Let the sandbox connect and verify that dropping the attach lease destroys it.
 tg checkpoint continue sandbox.control.connect $watch 0
-tg checkpoint unwatch sandbox.control.connect $watch
+tg checkpoint disable sandbox.control.connect $watch
 success (timeout 30s tg sandbox status --until destroyed $sandbox | complete) "the sandbox should be destroyed when tg run disconnects"
 tg index
 let state = tg sandbox get $sandbox | from json | get data

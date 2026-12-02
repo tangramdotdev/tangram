@@ -302,7 +302,7 @@ async fn a_runner_control_stream_that_ends_with_an_end_message_removes_the_runne
 	// Start a scheduler, connect a runner, and connect a sandbox on the runner.
 	let (server, runner, sandbox, sender) = start_runner_with_sandbox().await?;
 	let token = Some(ROOT_TOKEN);
-	let watch = watch_checkpoint(&server, "runner.control.ended").await?;
+	let watch = enable_checkpoint(&server, "runner.control.ended").await?;
 
 	// End the control stream with an end message, and wait for the server to handle its end.
 	let mut sender = sender;
@@ -330,7 +330,7 @@ async fn a_runner_control_stream_that_ends_with_an_end_message_removes_the_runne
 	server
 		.tg(
 			token,
-			["checkpoint", "unwatch", "runner.control.ended", &watch],
+			["checkpoint", "disable", "runner.control.ended", &watch],
 		)
 		.await?;
 
@@ -356,7 +356,7 @@ async fn a_runner_control_stream_that_ends_without_an_end_message_keeps_the_runn
 	// Start a scheduler, connect a runner, and connect a sandbox on the runner.
 	let (server, runner, sandbox, sender) = start_runner_with_sandbox().await?;
 	let token = Some(ROOT_TOKEN);
-	let watch = watch_checkpoint(&server, "runner.control.ended").await?;
+	let watch = enable_checkpoint(&server, "runner.control.ended").await?;
 
 	// End the control stream cleanly without an end message, and wait for the server to handle its end.
 	drop(sender);
@@ -377,7 +377,7 @@ async fn a_runner_control_stream_that_ends_without_an_end_message_keeps_the_runn
 	server
 		.tg(
 			token,
-			["checkpoint", "unwatch", "runner.control.ended", &watch],
+			["checkpoint", "disable", "runner.control.ended", &watch],
 		)
 		.await?;
 
@@ -708,9 +708,9 @@ async fn start_runner_with_sandbox() -> tg::Result<(
 }
 
 /// Watch a checkpoint, and return the watch.
-async fn watch_checkpoint(server: &Server, checkpoint: &str) -> tg::Result<String> {
+async fn enable_checkpoint(server: &Server, checkpoint: &str) -> tg::Result<String> {
 	let output = server
-		.tg(Some(ROOT_TOKEN), ["checkpoint", "watch", checkpoint])
+		.tg(Some(ROOT_TOKEN), ["checkpoint", "enable", checkpoint])
 		.await?;
 	let output = serde_json::from_str::<serde_json::Value>(&output)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the watch"))?;

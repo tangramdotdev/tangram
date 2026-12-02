@@ -26,31 +26,31 @@ for location in [local remote] {
 	} else {
 		$local_owner
 	}
-	let finish_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.finish | from json | get watch
-	let retention_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.control.retention.finished | from json | get watch
+	let finish_watch = tg --url $runner.url --token $root_token checkpoint enable runner.process.finish | from json | get watch
+	let retention_watch = tg --url $runner.url --token $root_token checkpoint enable runner.process.control.retention.finished | from json | get watch
 	let path = artifact { tangram.ts: 'export default () => "done";' }
 	let id = checkin push $local_owner $path --token $root_token
 	let process = tg --url $local_owner.url --token $root_token build --no-tokens --detach $id | referent node
-	success (tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | complete) "the runner must reach the finish checkpoint"
+	success (tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.finish $finish_watch | complete) "the runner must reach the finish checkpoint"
 	let params = { process: $process } | to json --raw
-	let delete_watch = tg --url $local_owner.url --token $root_token checkpoint watch cleaning.process.delete --params $params | from json | get watch
-	tg --url $runner.url --token $root_token checkpoint unwatch runner.process.finish $finish_watch
+	let delete_watch = tg --url $local_owner.url --token $root_token checkpoint enable cleaning.process.delete --params $params | from json | get watch
+	tg --url $runner.url --token $root_token checkpoint disable runner.process.finish $finish_watch
 
 	# Hold the runner state after completion has been published, then advance the clocks past the ttl and wait for cleaning.
-	success (tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.control.retention.finished $retention_watch 0 | complete) "the runner must finish retention"
+	success (tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.control.retention.finished $retention_watch | complete) "the runner must finish retention"
 	advance_time $local_owner 3sec
 	if $location == remote {
 		advance_time $runner 3sec
 	}
-	success (tg --url $local_owner.url --token $root_token checkpoint wait --timeout 30s cleaning.process.delete $delete_watch 0 | complete) "cleaning must delete the process"
+	success (tg --url $local_owner.url --token $root_token checkpoint wait --timeout 30s cleaning.process.delete $delete_watch | complete) "cleaning must delete the process"
 	let owner_socket = $local_owner.url | str replace 'http+unix://' '' | url decode | path expand
 	let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 	let headers = { Authorization: $'Bearer ($root_token)' }
 	if $location == remote {
-		let removed = checkpoint watch runner.process.state.removed --url $runner.url --token $root_token --params { process: $process }
-		tg --url $runner.url --token $root_token checkpoint unwatch runner.process.control.retention.finished $retention_watch
+		let removed = checkpoint enable runner.process.state.removed --url $runner.url --token $root_token --params { process: $process }
+		tg --url $runner.url --token $root_token checkpoint disable runner.process.control.retention.finished $retention_watch
 		checkpoint pass $removed
-		checkpoint unwatch $removed
+		checkpoint disable $removed
 		let response = http get --allow-errors --full --max-time 10sec --unix-socket $socket --headers $headers $'http://localhost/processes/($process)?location=remote'
 		assert equal $response.status 404 "the remote runner state should expire"
 	}
@@ -65,8 +65,8 @@ for location in [local remote] {
 	let response = http post --allow-errors --full --max-time 10sec --unix-socket $socket --headers ($headers | insert Accept 'text/event-stream') $'http://localhost/processes/($process)/wait?location=($location)' ''
 	assert equal $response.status 404 $'($location) process wait must not return the cleaned process'
 
-	tg --url $local_owner.url --token $root_token checkpoint unwatch cleaning.process.delete $delete_watch
+	tg --url $local_owner.url --token $root_token checkpoint disable cleaning.process.delete $delete_watch
 	if $location == local {
-		tg --url $runner.url --token $root_token checkpoint unwatch runner.process.control.retention.finished $retention_watch
+		tg --url $runner.url --token $root_token checkpoint disable runner.process.control.retention.finished $retention_watch
 	}
 }

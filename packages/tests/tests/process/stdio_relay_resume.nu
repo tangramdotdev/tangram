@@ -31,8 +31,8 @@ for case in [
 	{ checkpoint: process.stdio.read.relay.data, reopen: process.stdio.write.reopen }
 ] {
 	let checkpoint = $case.checkpoint
-	let watch = tg --url $remote.url --token $root_token checkpoint watch $checkpoint | from json | get watch
-	let reopen_watch = tg --url $remote.url --token $root_token checkpoint watch $case.reopen | from json | get watch
+	let watch = tg --url $remote.url --token $root_token checkpoint enable $checkpoint | from json | get watch
+	let reopen_watch = tg --url $remote.url --token $root_token checkpoint enable $case.reopen | from json | get watch
 	let line = "" | fill --character x --width 4194304
 	let run = job spawn {
 		let job_id = job id
@@ -41,16 +41,16 @@ for case in [
 	}
 	# Let several items through before failing the relay, so the new relay must skip what was already delivered.
 	for index in 0..4 {
-		tg --url $remote.url --token $root_token checkpoint wait --timeout 30s $checkpoint $watch $index | ignore
+		tg --url $remote.url --token $root_token checkpoint wait --timeout 30s $checkpoint $watch | ignore
 		tg --url $remote.url --token $root_token checkpoint continue $checkpoint $watch $index
 	}
-	let hit = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s $checkpoint $watch 5 | from json
-	tg --url $remote.url --token $root_token checkpoint panic $checkpoint --params ({ open: $hit.params.open } | to json --raw)
-	tg --url $remote.url --token $root_token checkpoint unwatch $checkpoint $watch
+	let hit = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s $checkpoint $watch | from json
+	tg --url $remote.url --token $root_token checkpoint enable --panic $checkpoint --params ({ open: $hit.params.open } | to json --raw)
+	tg --url $remote.url --token $root_token checkpoint disable $checkpoint $watch
 
 	# The failed relay must be reopened.
-	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s $case.reopen $reopen_watch 0 | complete) "the relay must be reopened"
-	tg --url $remote.url --token $root_token checkpoint unwatch $case.reopen $reopen_watch
+	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s $case.reopen $reopen_watch | complete) "the relay must be reopened"
+	tg --url $remote.url --token $root_token checkpoint disable $case.reopen $reopen_watch
 	let output = job recv --tag $run --timeout 60sec
 	success $output
 	let lines = $output.stdout | lines

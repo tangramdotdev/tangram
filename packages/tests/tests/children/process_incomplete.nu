@@ -29,7 +29,7 @@ assert equal ($remote_children | length) 1 "the remote process should have a chi
 
 # Pause a pull after storing the process data but before the sync finishes.
 let watch = (
-	tg checkpoint watch sync.get.store.process --params ({ id: $process } | to json)
+	tg checkpoint enable sync.get.store.process --params ({ id: $process } | to json)
 	| from json
 	| get watch
 )
@@ -38,7 +38,7 @@ let pull = job spawn {
 	let output = tg pull $process | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait sync.get.store.process $watch 0 | ignore
+tg checkpoint wait sync.get.store.process $watch | ignore
 
 # The direct children list is authoritative even though the child process was not pulled.
 let children = tg process children --local $process | from json
@@ -53,7 +53,7 @@ success (tg process get $child_id | complete) "the child process should still be
 
 # Complete the pull and confirm the direct children list remains available locally.
 tg checkpoint continue sync.get.store.process $watch 0
-tg checkpoint unwatch sync.get.store.process $watch
+tg checkpoint disable sync.get.store.process $watch
 success (job recv --tag $pull --timeout 10sec)
 let local_children = tg process children --local $process | from json
 assert equal $local_children $remote_children "the complete local children should be readable"

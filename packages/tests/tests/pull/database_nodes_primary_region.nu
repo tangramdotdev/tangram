@@ -33,22 +33,22 @@ tg --url $remote_secondary.url remote put default $local_source.url
 tg --url $remote_secondary.url pull $sandbox
 
 let source_watch = (
-	tg --url $local_source.url checkpoint watch sync.put.database.node.send --params ({ id: $tag.id } | to json)
+	tg --url $local_source.url checkpoint enable sync.put.database.node.send --params ({ id: $tag.id } | to json)
 	| from json
 	| get watch
 )
 let secondary_watch = (
-	tg --url $remote_secondary.url checkpoint watch sync.get.input.node.ancestor --params ({ id: $tag.id } | to json)
+	tg --url $remote_secondary.url checkpoint enable sync.get.input.node.ancestor --params ({ id: $tag.id } | to json)
 	| from json
 	| get watch
 )
 let primary_response_watch = (
-	tg --url $remote_primary.url checkpoint watch sync.request.response
+	tg --url $remote_primary.url checkpoint enable sync.request.response
 	| from json
 	| get watch
 )
 let primary_watch = (
-	tg --url $remote_primary.url checkpoint watch sync.get.input.node.ancestor --params ({ id: $tag.id } | to json)
+	tg --url $remote_primary.url checkpoint enable sync.get.input.node.ancestor --params ({ id: $tag.id } | to json)
 	| from json
 	| get watch
 )
@@ -57,18 +57,18 @@ let pull = job spawn {
 	let output = tg --url $remote_secondary.url pull --group-children --process-output-objects routed | complete
 	$output | job send --tag $job_id 0
 }
-tg --url $local_source.url checkpoint wait sync.put.database.node.send $source_watch 0 | ignore
+tg --url $local_source.url checkpoint wait sync.put.database.node.send $source_watch | ignore
 tg --url $local_source.url checkpoint continue sync.put.database.node.send $source_watch 0
-tg --url $local_source.url checkpoint unwatch sync.put.database.node.send $source_watch
-tg --url $remote_secondary.url checkpoint wait sync.get.input.node.ancestor $secondary_watch 0 | ignore
+tg --url $local_source.url checkpoint disable sync.put.database.node.send $source_watch
+tg --url $remote_secondary.url checkpoint wait sync.get.input.node.ancestor $secondary_watch | ignore
 tg --url $remote_secondary.url checkpoint continue sync.get.input.node.ancestor $secondary_watch 0
-tg --url $remote_secondary.url checkpoint unwatch sync.get.input.node.ancestor $secondary_watch
-tg --url $remote_primary.url checkpoint wait sync.request.response $primary_response_watch 0 | ignore
-tg --url $remote_primary.url checkpoint wait sync.get.input.node.ancestor $primary_watch 0 | ignore
+tg --url $remote_secondary.url checkpoint disable sync.get.input.node.ancestor $secondary_watch
+tg --url $remote_primary.url checkpoint wait sync.request.response $primary_response_watch | ignore
+tg --url $remote_primary.url checkpoint wait sync.get.input.node.ancestor $primary_watch | ignore
 tg --url $remote_primary.url checkpoint continue sync.get.input.node.ancestor $primary_watch 0
-tg --url $remote_primary.url checkpoint unwatch sync.get.input.node.ancestor $primary_watch
+tg --url $remote_primary.url checkpoint disable sync.get.input.node.ancestor $primary_watch
 tg --url $remote_primary.url checkpoint continue sync.request.response $primary_response_watch 0
-tg --url $remote_primary.url checkpoint unwatch sync.request.response $primary_response_watch
+tg --url $remote_primary.url checkpoint disable sync.request.response $primary_response_watch
 success (job recv --tag $pull)
 
 # The primary region records the tag and preserves its target permissions from the secondary region's token.

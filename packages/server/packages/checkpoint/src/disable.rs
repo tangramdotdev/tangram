@@ -1,41 +1,40 @@
 use {
 	crate::Component,
 	tangram_client::prelude::*,
-	tangram_http::{
-		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
-	},
+	tangram_http::{body::Boxed as BoxBody, response::Ext as _, response::builder::Ext as _},
 	tangram_server_core::Session,
 };
 
 impl Component {
-	pub(crate) async fn try_panic_checkpoint(
+	pub(crate) async fn try_disable_checkpoint(
 		&self,
 		session: &Session,
 		checkpoint: &str,
-		arg: tg::checkpoint::panic::Arg,
+		watch: u64,
 	) -> tg::Result<Option<()>> {
 		let Some(checkpoints) = Self::checkpoint_state(session)? else {
 			return Ok(None);
 		};
-		checkpoints.panic(checkpoint, arg.params);
+		if !checkpoints.disable(checkpoint, watch) {
+			return Ok(None);
+		}
 		Ok(Some(()))
 	}
 
-	pub(crate) async fn panic_checkpoint_request(
+	pub(crate) async fn disable_checkpoint_request(
 		&self,
 		session: &Session,
-		request: http::Request<BoxBody>,
+		_request: http::Request<BoxBody>,
 		checkpoint: &str,
+		watch: &str,
 	) -> tg::Result<http::Response<BoxBody>> {
-		let arg = request
-			.json()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
-		let arg: tg::checkpoint::panic::Arg = arg;
+		let watch = watch
+			.parse()
+			.map_err(|error| tg::error!(argument, !error, "invalid checkpoint watch"))?;
 		let Some(()) = self
-			.try_panic_checkpoint(session, checkpoint, arg)
+			.try_disable_checkpoint(session, checkpoint, watch)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to register the checkpoint panic"))?
+			.map_err(|error| tg::error!(!error, "failed to disable the checkpoint watch"))?
 		else {
 			return Ok(http::Response::builder()
 				.not_found()

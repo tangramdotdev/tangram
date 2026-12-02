@@ -23,24 +23,24 @@ let started = tg --url $url --token $root_token sandbox create --wait --no-token
 success (timeout 30s tg --url $url --token $root_token sandbox start $sandbox | complete) "the start should return on acceptance"
 
 # Hold the index writes, and stop the queued boot, so that the scheduler ends the boot while the index has not recorded the stop.
-let write = checkpoint watch index.write --token $root_token --url $url
-let end = checkpoint watch scheduler.boot.end --params { sandbox: $sandbox, status: stopped } --token $root_token --url $url
+let write = checkpoint enable index.write --token $root_token --url $url
+let end = checkpoint enable scheduler.boot.end --params { sandbox: $sandbox, status: stopped } --token $root_token --url $url
 let stop = job spawn {
 	let id = job id
 	timeout 30s tg --url $url --token $root_token sandbox stop $sandbox | complete | job send --tag $id 0
 }
 checkpoint pass $end | ignore
-checkpoint unwatch $end
+checkpoint disable $end
 
 # Start the sandbox again while the index still records the stopped boot as starting, and let the scheduler answer the start.
-let reply = checkpoint watch sandbox.control.response.publish --params { kind: start, sandbox: $sandbox } --token $root_token --url $url
+let reply = checkpoint enable sandbox.control.response.publish --params { kind: start, sandbox: $sandbox } --token $root_token --url $url
 let start = job spawn {
 	let id = job id
 	timeout 30s tg --url $url --token $root_token sandbox start $sandbox | complete | job send --tag $id 0
 }
 checkpoint pass $reply | ignore
-checkpoint unwatch $reply
-checkpoint unwatch $write
+checkpoint disable $reply
+checkpoint disable $write
 success (job recv --tag $stop --timeout 30sec) "the stop should succeed"
 success (job recv --tag $start --timeout 30sec) "the start should succeed"
 

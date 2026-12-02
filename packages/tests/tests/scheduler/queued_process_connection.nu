@@ -21,19 +21,19 @@ let path = artifact {
 }
 
 # Start a blocker that holds the runner's only capacity until it is cancelled.
-let start = checkpoint watch runner.process.start
+let start = checkpoint enable runner.process.start
 let blocker = tg build --no-tokens --detach --verbose $"($path)#blocker" | from json
 checkpoint pass $start
-checkpoint unwatch $start
+checkpoint disable $start
 
 # Build the child, which must be enqueued while the blocker runs.
-let enqueued = checkpoint watch scheduler.sandbox.enqueued
+let enqueued = checkpoint enable scheduler.sandbox.enqueued
 let child = job spawn {
 	let job_id = job id
 	tg build $"($path)#child" | complete | job send --tag $job_id 0
 }
 checkpoint pass $enqueued
-checkpoint unwatch $enqueued
+checkpoint disable $enqueued
 
 # Cancel the blocker, which makes the child runnable.
 tg cancel $blocker.process $blocker.lease

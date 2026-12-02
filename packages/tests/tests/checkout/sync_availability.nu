@@ -16,15 +16,15 @@ for internal in [true false] {
 	let value = $'checkout-($internal)'
 	let directory = tg --url $source.url put --no-tokens ('tg.directory({ "file": tg.file(' + ($value | to json --raw) + ') })') | referent node
 	let blob = tg --url $source.url put --no-tokens ('tg.blob(' + ($value | to json --raw) + ')') | referent node
-	let watch = tg --url $destination.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json --raw) | from json | get watch
-	let request_watch = tg --url $destination.url --token $root_token checkpoint watch sync.service.request --params ({ node: $directory } | to json --raw) | from json | get watch
+	let watch = tg --url $destination.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blob } | to json --raw) | from json | get watch
+	let request_watch = tg --url $destination.url --token $root_token checkpoint enable sync.service.request --params ({ node: $directory } | to json --raw) | from json | get watch
 	let log = $env.TMPDIR | path join $'push-($internal).log'
 	let push = job spawn {
 		let job_id = job id
 		let output = tg --no-quiet --url $source.url push $directory o+e>| tee { save --force $log } | complete
 		$output | job send --tag $job_id 0
 	}
-	tg --url $destination.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $watch 0 | ignore
+	tg --url $destination.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $watch | ignore
 	wait_for_log { log: $log } 'tokens[remote]'
 	let referent = open --raw $log | lines | where {|line| $line =~ 'tokens\[remote\]' } | first | str trim | str replace --regex '^info ' '' | str replace --all 'tokens[remote]' 'tokens[local]'
 	let path = $env.TMPDIR | path join $'checkout-($internal)'
@@ -37,11 +37,11 @@ for internal in [true false] {
 		}
 		$output | job send --tag $job_id 0
 	}
-	tg --url $destination.url --token $root_token checkpoint wait --timeout 10s sync.service.request $request_watch 0 | ignore
-	tg --url $destination.url --token $root_token checkpoint unwatch sync.service.request $request_watch
+	tg --url $destination.url --token $root_token checkpoint wait --timeout 10s sync.service.request $request_watch | ignore
+	tg --url $destination.url --token $root_token checkpoint disable sync.service.request $request_watch
 	let premature = try { job recv --tag $checkout --timeout 1sec } catch { null }
 	assert equal $premature null 'checkout must wait for the stored subtree'
-	tg --url $destination.url --token $root_token checkpoint unwatch sync.get.store.object $watch
+	tg --url $destination.url --token $root_token checkpoint disable sync.get.store.object $watch
 	success (job recv --tag $push --timeout 10sec) 'the push should finish'
 	let output = job recv --tag $checkout --timeout 10sec
 	success $output 'checkout should finish when the subtree arrives'

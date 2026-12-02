@@ -9,11 +9,11 @@ let first = tg spawn --no-tokens --verbose --sandbox --executable /bin/sh -- -c 
 let sandbox = tg process get $first.process | from json | get sandbox
 
 # Spawn a second process in the sandbox, and hold it before the runner holds it.
-let insert = checkpoint watch runner.process.state.insert
+let insert = checkpoint enable runner.process.state.insert
 job spawn {
 	tg spawn --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'exit 0' | complete | ignore
 }
-let hit = checkpoint wait $insert 0
+let hit = checkpoint wait $insert
 let second = $hit.params.process
 tg index
 assert equal (tg process get $second | from json | get status) queued

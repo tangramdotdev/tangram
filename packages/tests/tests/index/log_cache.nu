@@ -9,19 +9,19 @@ for cache in [lmdb rocksdb fjall] {
 		process: { log_ttl: 0 },
 		scheduler: { runner_ttl: 300 },
 	}
-	let watch = tg checkpoint watch indexer.log_cache.delete | from json | get watch
+	let watch = tg checkpoint enable indexer.log_cache.delete | from json | get watch
 	let path = artifact { tangram.ts: 'export default function () { console.log("stdout"); console.error("stderr"); }' }
 	let process = tg build --no-tokens --detach $path | referent node
 	timeout 10s tg wait $process | ignore
 
 	# Advance the clock to wake log cache cleaning, and wait for it to delete the live log.
 	advance_time $local 1min
-	tg checkpoint wait --timeout 10s indexer.log_cache.delete $watch 0 | ignore
+	tg checkpoint wait --timeout 10s indexer.log_cache.delete $watch | ignore
 	let data = tg get --no-tokens $process | from json
 	assert ($data.log? | is-not-empty)
 	let output = tg log --no-timeout $process | complete
 	success $output
 	assert equal $output.stdout "stdout\n"
 	assert equal $output.stderr "stderr\n"
-	tg checkpoint unwatch indexer.log_cache.delete $watch
+	tg checkpoint disable indexer.log_cache.delete $watch
 }

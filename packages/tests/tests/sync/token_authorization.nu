@@ -24,9 +24,9 @@ let bob_local = server spawn --name bob-local --config {
 # Hold Alice's private object before storage and leave a second object held to keep the sync open.
 let private = tg --url $alice_local.url put --no-tokens 'tg.file("private")' | referent node
 let blocker = tg --url $alice_local.url put --no-tokens 'tg.file("blocker")' | referent node
-let private_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $private } | to json --raw) | from json | get watch
-let blocker_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blocker } | to json --raw) | from json | get watch
-let ack_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.ack --params ({ node: $private } | to json --raw) | from json | get watch
+let private_watch = tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $private } | to json --raw) | from json | get watch
+let blocker_watch = tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blocker } | to json --raw) | from json | get watch
+let ack_watch = tg --url $remote.url --token $root_token checkpoint enable sync.service.ack --params ({ node: $private } | to json --raw) | from json | get watch
 let push_log = $env.TMPDIR | path join push.log
 '' | save --force $push_log
 let push = job spawn {
@@ -34,7 +34,7 @@ let push = job spawn {
 	let output = tg --no-quiet --url $alice_local.url push $private $blocker o+e>| tee { save --append $push_log } | complete
 	$output | job send --tag $job_id 0
 }
-tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $private_watch 0 | ignore
+tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $private_watch | ignore
 wait_for_log { log: $push_log } 'tokens[remote]'
 let referent = open --raw $push_log | lines | where {|line| $line =~ 'tokens\[remote\]' } | first | str trim | str replace --regex '^info ' ''
 let sync = $'http://localhost/($referent)' | url parse | get params | where key == 'tokens[remote][0]' | first | get value
@@ -50,9 +50,9 @@ let read = job spawn {
 	} $'http://localhost/objects/($private)?($query)'
 	$output | job send --tag $job_id 0
 }
-tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.service.ack $ack_watch 0 | ignore
-tg --url $remote.url --token $root_token checkpoint unwatch sync.service.ack $ack_watch
-tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $private_watch
+tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.service.ack $ack_watch | ignore
+tg --url $remote.url --token $root_token checkpoint disable sync.service.ack $ack_watch
+tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $private_watch
 # The concurrent storage lookup saw missing bytes; the authorized read retries after availability is proven.
 assert equal (job recv --tag $read --timeout 10sec | get status) 200
 let output = http get --allow-errors --full --max-time 10sec --unix-socket $socket --headers {
@@ -60,8 +60,8 @@ let output = http get --allow-errors --full --max-time 10sec --unix-socket $sock
 	Authorization: $'Bearer ($bob.token)',
 } $'http://localhost/objects/($private)?($query)'
 assert equal $output.status 200
-tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $blocker_watch 0 | ignore
-tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $blocker_watch
+tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $blocker_watch | ignore
+tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $blocker_watch
 success (job recv --tag $push --timeout 10sec) "Alice's push must finish"
 
 # Polling must not expose stored bytes without authorization.

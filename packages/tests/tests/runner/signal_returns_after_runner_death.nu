@@ -29,7 +29,7 @@ let log = timeout 30s tg --url $local.url process log --no-timeout --length 6 $p
 assert equal $log ready
 
 # Hold the runner after it receives and acknowledges the signal request but before it responds.
-let signal_watch = tg --url $runner.url checkpoint watch runner.process.control.signal.received | from json | get watch
+let signal_watch = tg --url $runner.url checkpoint enable runner.process.control.signal.received | from json | get watch
 let local_socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let body = { signal: TERM, tokens: $spawned.tokens } | to json --raw
 let signal = job spawn {
@@ -41,7 +41,7 @@ let signal = job spawn {
 	)
 	$status | job send --tag $job_id 0
 }
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.signal.received $signal_watch 0 | complete) "the runner must receive the signal request"
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.signal.received $signal_watch | complete) "the runner must receive the signal request"
 
 # Kill the runner while it holds the acknowledged signal request, so that it never sends a response.
 let runner_pid = server_pid $runner.directory

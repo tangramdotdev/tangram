@@ -27,13 +27,13 @@ let sandbox = tg sandbox create --no-tokens --cpu 1 | referent node
 assert equal (tg sandbox get $sandbox | from json | get data.status) starting
 
 # Spawn a process into the queued sandbox, and then free the runner once the scheduler replies that it is not ready for the spawn.
-let reply = checkpoint watch sandbox.control.response.publish --params { kind: not_ready, sandbox: $sandbox }
+let reply = checkpoint enable sandbox.control.response.publish --params { kind: not_ready, sandbox: $sandbox }
 let run = job spawn {
 	let id = job id
 	timeout 30s tg run --no-tokens $'--sandbox=($sandbox)' $command | complete | job send --tag $id 0
 }
 checkpoint pass $reply | ignore
-checkpoint unwatch $reply
+checkpoint disable $reply
 tg sandbox destroy $filler
 let output = job recv --tag $run --timeout 30sec
 success $output "the process should run once the sandbox starts"

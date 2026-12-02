@@ -18,13 +18,13 @@ for backend in $backends {
 			{ args: [--storage-min 16777216], result: expanded },
 		] {
 			let sandbox = if $size == 1 {
-				let checkpoint = checkpoint watch runner.sandbox.pool.take
+				let checkpoint = checkpoint enable runner.sandbox.pool.take
 				let job = job spawn {
 					let job_id = job id
 					tg sandbox create --no-tokens --no-ttl ...$case.args ...$mounts | job send --tag $job_id 0
 				}
 				checkpoint pass $checkpoint | ignore
-				checkpoint unwatch $checkpoint
+				checkpoint disable $checkpoint
 				job recv --tag $job | referent node
 			} else {
 				tg sandbox create --no-tokens --no-ttl ...$case.args ...$mounts | referent node

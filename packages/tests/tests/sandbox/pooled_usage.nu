@@ -8,18 +8,18 @@ let local = server spawn --config {
 	advanced: { checkpoints: true },
 	runner: { memory_sampling_interval: 0.01, sandbox_pool_size: 1 },
 }
-let watch = tg checkpoint watch runner.sandbox.pool.take | from json | get watch
+let watch = tg checkpoint enable runner.sandbox.pool.take | from json | get watch
 let job = job spawn {
 	let job_id = job id
 	tg sandbox create --no-tokens --no-ttl --memory-min 1048576 | job send --tag $job_id 0
 }
-success (tg checkpoint wait --timeout 30s runner.sandbox.pool.take $watch 0 | complete) 'the sandbox should come from the warm pool'
+success (tg checkpoint wait --timeout 30s runner.sandbox.pool.take $watch | complete) 'the sandbox should come from the warm pool'
 
 # Hold the claim before assignment while the physical sandbox remains alive, for a real second, because usage is charged for real elapsed time, and a second of pool wait exceeds the tens of milliseconds by which the measured time after the release exceeds the assigned lifetime.
 sleep 1sec
 let released_at = date now
 tg checkpoint continue runner.sandbox.pool.take $watch 0
-tg checkpoint unwatch runner.sandbox.pool.take $watch
+tg checkpoint disable runner.sandbox.pool.take $watch
 let sandbox = job recv --tag $job | referent node
 tg sandbox destroy --wait $sandbox
 let elapsed = (date now) - $released_at

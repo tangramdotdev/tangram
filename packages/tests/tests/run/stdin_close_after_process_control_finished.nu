@@ -16,22 +16,22 @@ let path = artifact {
 }
 
 let attach_watch = (
-	tg checkpoint watch process.wait.attach
+	tg checkpoint enable process.wait.attach
 	| from json
 	| get watch
 )
 let write_watch = (
-	tg checkpoint watch process.stdio.write.request --params '{"close":"true","stream":"stdin"}'
+	tg checkpoint enable process.stdio.write.request --params '{"close":"true","stream":"stdin"}'
 	| from json
 	| get watch
 )
 let destroyed_watch = (
-	tg checkpoint watch runner.sandbox.destroyed
+	tg checkpoint enable runner.sandbox.destroyed
 	| from json
 	| get watch
 )
 let control_finished_watch = (
-	tg checkpoint watch runner.process.control.finished
+	tg checkpoint enable runner.process.control.finished
 	| from json
 	| get watch
 )
@@ -57,11 +57,11 @@ let run = job spawn {
 }
 
 # Get the process while it is still running. The attached wait lease also means that the shell has written the run's process ID.
-let hit = tg checkpoint wait --timeout 10s process.wait.attach $attach_watch 0 | from json
+let hit = tg checkpoint wait --timeout 10s process.wait.attach $attach_watch | from json
 let process = $hit.params.process
 let pid = open --raw $pid_path | str trim | into int
 tg checkpoint continue process.wait.attach $attach_watch 0
-tg checkpoint unwatch process.wait.attach $attach_watch
+tg checkpoint disable process.wait.attach $attach_watch
 
 # Hold a stdin close after it has subscribed to process status but before it sends a control request.
 let close = job spawn {
@@ -72,29 +72,29 @@ let close = job spawn {
 	)
 	$output | job send --tag $job_id 0
 }
-let output = tg checkpoint wait --timeout 10s process.stdio.write.request $write_watch 0 | complete
+let output = tg checkpoint wait --timeout 10s process.stdio.write.request $write_watch | complete
 success $output "the stdin close should reach the server"
 
 # Disconnect the client, destroy the sandbox, and wait until its process control task has exited.
-let retention = checkpoint watch clock.sleep --params { duration: '1s' }
+let retention = checkpoint enable clock.sleep --params { duration: '1s' }
 kill --signal 9 $pid
-let output = tg checkpoint wait --timeout 10s runner.sandbox.destroyed $destroyed_watch 0 | complete
+let output = tg checkpoint wait --timeout 10s runner.sandbox.destroyed $destroyed_watch | complete
 success $output "the sandbox should be destroyed while the stdin close is held"
 tg checkpoint continue runner.sandbox.destroyed $destroyed_watch 0
-tg checkpoint unwatch runner.sandbox.destroyed $destroyed_watch
+tg checkpoint disable runner.sandbox.destroyed $destroyed_watch
 
 # Advance the clock past the process state retention window once it starts.
 checkpoint pass $retention | ignore
-checkpoint unwatch $retention
+checkpoint disable $retention
 advance_time $local 1sec
-let output = tg checkpoint wait --timeout 10s runner.process.control.finished $control_finished_watch 0 | complete
+let output = tg checkpoint wait --timeout 10s runner.process.control.finished $control_finished_watch | complete
 success $output "the process control task should finish while the stdin close is held"
 tg checkpoint continue runner.process.control.finished $control_finished_watch 0
-tg checkpoint unwatch runner.process.control.finished $control_finished_watch
+tg checkpoint disable runner.process.control.finished $control_finished_watch
 
 # Release the close after there is no control handler left to acknowledge it.
 tg checkpoint continue process.stdio.write.request $write_watch 0
-tg checkpoint unwatch process.stdio.write.request $write_watch
+tg checkpoint disable process.stdio.write.request $write_watch
 let output = try { job recv --tag $close --timeout 10sec } catch { null }
 if $output == null {
 	error make { msg: 'the stdin close did not complete' }

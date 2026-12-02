@@ -40,10 +40,10 @@ let bob_local = server spawn --name bob-local --config {
 }
 let unrelated_path = artifact { tangram.ts: 'export default () => tg.file("unrelated")' }
 # Wait for the scheduler to accept the unrelated user's sandbox, which waits because the connected runner is not eligible to run it.
-let enqueued = checkpoint watch scheduler.sandbox.enqueued --token $root_token --url $remote.url
+let enqueued = checkpoint enable scheduler.sandbox.enqueued --token $root_token --url $remote.url
 let build = build_background $bob_local.url $bob.user.id $unrelated_path
 checkpoint pass $enqueued | ignore
-checkpoint unwatch $enqueued
+checkpoint disable $enqueued
 let premature = try { job recv --tag $build --timeout 0sec } catch { null }
 assert equal $premature null "the organization runner should not run an unrelated user's build"
 

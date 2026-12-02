@@ -68,29 +68,29 @@ with socket.socket() as listener:
 		let args = [--no-tokens --no-ttl --cpu 1 --memory 268435456 --storage-min 134217728 --storage 134217728 --hostname configured --network --port $'127.0.0.1:($port):8080' --mount $'($source):/target,ro'] | append $mounts
 
 		# Remove the source before configuration and restore it after the mount failure, so cold fallback can succeed.
-		let configure = checkpoint watch runner.sandbox.pool.configure
-		let reject = checkpoint watch runner.sandbox.pool.reject
+		let configure = checkpoint enable runner.sandbox.pool.configure
+		let reject = checkpoint enable runner.sandbox.pool.reject
 		let job = job spawn {
 			let job_id = job id
 			tg sandbox create ...$args | job send --tag $job_id 0
 		}
 		checkpoint wait $configure | ignore
 		mv $source $saved
-		checkpoint unwatch $configure
+		checkpoint disable $configure
 		checkpoint wait $reject | ignore
 		mv $saved $source
-		checkpoint unwatch $reject
+		checkpoint disable $reject
 		let sandbox = job recv --tag $job | referent node
 		check_sandbox $sandbox $port
 
 		# Claim the replacement warm sandbox with the same published port and storage reservation.
-		let take = checkpoint watch runner.sandbox.pool.take
+		let take = checkpoint enable runner.sandbox.pool.take
 		let job = job spawn {
 			let job_id = job id
 			tg sandbox create ...$args | job send --tag $job_id 0
 		}
 		checkpoint pass $take | ignore
-		checkpoint unwatch $take
+		checkpoint disable $take
 		let sandbox = job recv --tag $job | referent node
 		check_sandbox $sandbox $port
 		server stop $local

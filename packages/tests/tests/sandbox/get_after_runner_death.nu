@@ -34,13 +34,13 @@ kill --signal 9 $runner_pid
 wait_for_exit $runner_pid
 
 # Wait for the get to read the index and wait on the runner's control, then advance the remote's clock past the runner ttl so that the scheduler expires the runner.
-let index = checkpoint watch sandbox.get.index --params { sandbox: $sandbox } --token $root_token --url $remote.url
+let index = checkpoint enable sandbox.get.index --params { sandbox: $sandbox } --token $root_token --url $remote.url
 let get = job spawn {
 	let job_id = job id
 	tg --url $remote.url --token $root_token sandbox get $sandbox | complete | job send --tag $job_id 0
 }
 checkpoint pass $index | ignore
-checkpoint unwatch $index
+checkpoint disable $index
 advance_time $remote 4sec
 let output = job recv --tag $get --timeout 15sec
 success $output "the sandbox get must complete before the control read timeout"

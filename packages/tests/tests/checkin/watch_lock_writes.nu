@@ -36,10 +36,10 @@ for kind in [directory attr file] {
 	assert ($output.stderr | str contains 'the lock is out of date')
 
 	# Observe a subsequent source edit through native filesystem notifications.
-	let event = checkpoint watch watch.event --params { path: $source }
+	let event = checkpoint enable watch.event --params { path: $source }
 	'import a from "a/^1"; // after failure' | save --force $source
 	checkpoint wait $event | ignore
-	checkpoint unwatch $event
+	checkpoint disable $event
 	let id = tg checkin --no-tokens --watch --no-checkout-pointers $'--lock=($lock)' $path | referent node
 	let id = if $kind == directory { $'($id)?get=tangram.ts' } else { $id }
 	assert (tg read $id | str contains '// after failure') 'the watch should detect source edits after a failed checkin'

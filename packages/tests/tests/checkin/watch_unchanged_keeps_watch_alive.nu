@@ -9,7 +9,7 @@ let server = server spawn --now 2026-01-01T00:00:00Z --config {
 let path = artifact { file: 'hello' }
 
 # Check in with a watch, and wait for its ttl timer to start.
-let time_to_live = checkpoint watch clock.sleep --params { duration: '7s' }
+let time_to_live = checkpoint enable clock.sleep --params { duration: '7s' }
 let id = tg checkin --no-tokens --watch $path | referent node
 checkpoint pass $time_to_live | ignore
 
@@ -17,8 +17,8 @@ checkpoint pass $time_to_live | ignore
 advance_time $server 4sec
 let output = tg checkin --no-tokens --watch $path | referent node
 assert equal $output $id
-checkpoint pass $time_to_live 1 | ignore
-checkpoint unwatch $time_to_live
+checkpoint pass $time_to_live | ignore
+checkpoint disable $time_to_live
 
 # Advance the clock past the ttl since the watch was created.
 advance_time $server 4sec

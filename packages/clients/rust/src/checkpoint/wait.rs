@@ -5,6 +5,7 @@ use {
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
+	pub hit: u64,
 	pub params: tg::checkpoint::Params,
 }
 
@@ -13,11 +14,14 @@ impl tg::Session {
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		hit: u64,
+		after: Option<u64>,
 	) -> tg::Result<Option<tg::checkpoint::wait::Output>> {
 		super::validate(checkpoint)?;
 		let method = http::Method::POST;
-		let uri = format!("/checkpoints/{checkpoint}/watches/{watch}/hits/{hit}/wait");
+		let uri = match after {
+			Some(after) => format!("/checkpoints/{checkpoint}/watches/{watch}/wait/{after}"),
+			None => format!("/checkpoints/{checkpoint}/watches/{watch}/wait"),
+		};
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)

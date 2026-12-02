@@ -31,17 +31,17 @@ def receive_checkin [job: int] {
 }
 
 let output_watch = (
-	tg checkpoint watch checkin.progress.output
+	tg checkpoint enable checkin.progress.output
 	| from json
 	| get watch
 )
 let subscribe_watch = (
-	tg checkpoint watch checkin.progress.subscribe
+	tg checkpoint enable checkin.progress.subscribe
 	| from json
 	| get watch
 )
 let subscribed_watch = (
-	tg checkpoint watch checkin.progress.subscribed
+	tg checkpoint enable checkin.progress.subscribed
 	| from json
 	| get watch
 )
@@ -52,20 +52,20 @@ let checkins = [a.txt b.txt] | each { |file|
 
 # Create both subscriptions while holding the shared root task before output.
 for hit in 0..1 {
-	tg checkpoint wait checkin.progress.subscribe $subscribe_watch $hit | ignore
+	tg checkpoint wait checkin.progress.subscribe $subscribe_watch | ignore
 	tg checkpoint continue checkin.progress.subscribe $subscribe_watch $hit
-	tg checkpoint wait checkin.progress.subscribed $subscribed_watch $hit | ignore
+	tg checkpoint wait checkin.progress.subscribed $subscribed_watch | ignore
 }
-tg checkpoint wait checkin.progress.output $output_watch 0 | ignore
+tg checkpoint wait checkin.progress.output $output_watch | ignore
 
 # Both receivers exist before the single terminal output is broadcast.
 for hit in 0..1 {
 	tg checkpoint continue checkin.progress.subscribed $subscribed_watch $hit
 }
 tg checkpoint continue checkin.progress.output $output_watch 0
-tg checkpoint unwatch checkin.progress.output $output_watch
-tg checkpoint unwatch checkin.progress.subscribe $subscribe_watch
-tg checkpoint unwatch checkin.progress.subscribed $subscribed_watch
+tg checkpoint disable checkin.progress.output $output_watch
+tg checkpoint disable checkin.progress.subscribe $subscribe_watch
+tg checkpoint disable checkin.progress.subscribed $subscribed_watch
 
 for checkin in $checkins {
 	receive_checkin $checkin

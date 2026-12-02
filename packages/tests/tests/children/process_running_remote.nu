@@ -42,18 +42,18 @@ let path = artifact {
 
 # Hold each runner finish before its state becomes available to the parent.
 let finish_watch = (
-	tg --url $runner.url checkpoint watch runner.process.finish
+	tg --url $runner.url checkpoint enable runner.process.finish
 	| from json
 	| get watch
 )
 let process = tg --url $local.url build --no-tokens --detach --remote $path | referent node
 
 # Hold the first child's finish so that the parent keeps running while its indexed children list is incomplete.
-tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | ignore
+tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 
 # Start a paginated stream that must receive the later children from the runner.
 let response_watch = (
-	tg --url $remote.url --token $root_token checkpoint watch process.control.response.publish --params '{"kind":"get_children"}'
+	tg --url $remote.url --token $root_token checkpoint enable process.control.response.publish --params '{"kind":"get_children"}'
 	| from json
 	| get watch
 )
@@ -64,17 +64,17 @@ let stream_job = job spawn {
 }
 
 # Let the stream read the first child and reach the current end of the list.
-tg --url $remote.url --token $root_token checkpoint wait process.control.response.publish $response_watch 0 | ignore
+tg --url $remote.url --token $root_token checkpoint wait process.control.response.publish $response_watch | ignore
 tg --url $remote.url --token $root_token checkpoint continue process.control.response.publish $response_watch 0
-tg --url $remote.url --token $root_token checkpoint wait process.control.response.publish $response_watch 1 | ignore
+tg --url $remote.url --token $root_token checkpoint wait process.control.response.publish $response_watch | ignore
 tg --url $remote.url --token $root_token checkpoint continue process.control.response.publish $response_watch 1
-tg --url $remote.url --token $root_token checkpoint unwatch process.control.response.publish $response_watch
+tg --url $remote.url --token $root_token checkpoint disable process.control.response.publish $response_watch
 
 # Let the parent spawn the remaining children, holding each finish in turn.
 tg --url $runner.url checkpoint continue runner.process.finish $finish_watch 0
-tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch 1 | ignore
+tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 tg --url $runner.url checkpoint continue runner.process.finish $finish_watch 1
-tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch 2 | ignore
+tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 
 # The stream must wake for each child and preserve their spawn order across pages.
 let output = job recv --tag $stream_job --timeout 30sec
@@ -93,9 +93,9 @@ assert equal $tail ($listed | skip 1) "the tail should be readable relative to t
 
 # Release the remaining finishes and confirm the build completes.
 tg --url $runner.url checkpoint continue runner.process.finish $finish_watch 2
-tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch 3 | ignore
+tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 tg --url $runner.url checkpoint continue runner.process.finish $finish_watch 3
-tg --url $runner.url checkpoint unwatch runner.process.finish $finish_watch
+tg --url $runner.url checkpoint disable runner.process.finish $finish_watch
 let output = tg --url $local.url wait $process | complete
 success $output "the parent should finish after its finish checkpoint continues"
 

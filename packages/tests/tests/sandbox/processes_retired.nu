@@ -23,7 +23,7 @@ let runner_socket = $runner.url | str replace 'http+unix://' '' | url decode | p
 let local_owner_socket = $local_owner.url | str replace 'http+unix://' '' | url decode | path expand
 let local_client_socket = $local_client.url | str replace 'http+unix://' '' | url decode | path expand
 let path = artifact { tangram.ts: 'export default () => "done";' }
-let removed = checkpoint watch runner.process.state.removed --url $runner.url
+let removed = checkpoint enable runner.process.state.removed --url $runner.url
 let reader = job spawn {
 	let job_id = job id
 	http get --raw --max-time 30sec --unix-socket $runner_socket $'http://localhost/sandboxes/($sandbox)/processes?size=1&length=2'
@@ -45,8 +45,10 @@ timeout 10s tg --url $local_owner.url wait $second | ignore
 tg --url $local_owner.url index
 
 # Wait for the runner to discard the state of both processes.
-let processes = [0 1] | each { |hit| checkpoint wait $removed $hit | get params.process }
-checkpoint unwatch $removed
+let first_hit = checkpoint wait $removed
+let second_hit = checkpoint wait $removed --after $first_hit.hit
+let processes = [$first_hit.params.process $second_hit.params.process]
+checkpoint disable $removed
 assert equal ($processes | sort) ([$first $second] | sort) 'the individual runner process state should retire'
 tg --url $local_owner.url index
 for socket in [$runner_socket $local_owner_socket $local_client_socket] {

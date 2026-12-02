@@ -27,13 +27,12 @@ for kind in [sandbox process] {
 	let checkpoint = $'runner.($kind).control.connect'
 	let control_watch = if $kind == 'sandbox' {
 		let params = { shortcut: 'true' } | to json --raw
-		tg --url $runner.url checkpoint watch $checkpoint --params $params | from json | get watch
+		tg --url $runner.url checkpoint enable $checkpoint --params $params | from json | get watch
 	} else {
-		tg --url $runner.url checkpoint watch $checkpoint | from json | get watch
+		tg --url $runner.url checkpoint enable $checkpoint | from json | get watch
 	}
-	let control_hit = if $kind == 'sandbox' { 0 } else { 1 }
-	let pool_watch = tg --url $runner.url checkpoint watch runner.sandbox.pool.take | from json | get watch
-	let start_watch = tg --url $runner.url checkpoint watch runner.process.start | from json | get watch
+	let pool_watch = tg --url $runner.url checkpoint enable runner.sandbox.pool.take | from json | get watch
+	let start_watch = tg --url $runner.url checkpoint enable runner.process.start | from json | get watch
 	let path = artifact {
 		tangram.ts: '
 			export default async function () {
@@ -53,27 +52,27 @@ for kind in [sandbox process] {
 	}
 
 	# Let the parent start, then hold the child's sandbox before activation.
-	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch 0 | complete)
+	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch | complete)
 	tg --url $runner.url checkpoint continue runner.sandbox.pool.take $pool_watch 0
-	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch 0 | complete)
+	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch | complete)
 	tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
 	if $kind == 'process' {
-		success (tg --url $runner.url checkpoint wait --timeout 30s $checkpoint $control_watch 0 | complete)
+		success (tg --url $runner.url checkpoint wait --timeout 30s $checkpoint $control_watch | complete)
 		tg --url $runner.url checkpoint continue $checkpoint $control_watch 0
 	}
-	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch 1 | complete)
-	tg --url $runner.url checkpoint unwatch runner.sandbox.pool.take $pool_watch
-	success (tg --url $runner.url checkpoint wait --timeout 30s $checkpoint $control_watch $control_hit | complete)
-	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch 1 | complete) "the child should start before its handshake"
+	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch | complete)
+	tg --url $runner.url checkpoint disable runner.sandbox.pool.take $pool_watch
+	success (tg --url $runner.url checkpoint wait --timeout 30s $checkpoint $control_watch | complete)
+	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch | complete) "the child should start before its handshake"
 	tg --url $runner.url checkpoint continue runner.process.start $start_watch 1
 
 	# Reject only new runner-authenticated connections; the parent's assigned control streams remain valid.
 	tg --url $remote.url --token $root_token runner token delete $created.data.id $created.token.id
-	tg --url $runner.url checkpoint unwatch $checkpoint $control_watch
+	tg --url $runner.url checkpoint disable $checkpoint $control_watch
 	let output = job recv --tag $build --timeout 30sec
 	success $output "the parent should catch the rejected shortcut handshake"
 	assert equal ($output.stdout | str trim) '42'
-	tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
+	tg --url $runner.url checkpoint disable runner.process.start $start_watch
 
 	# A scheduled build requires the sole CPU allocation, proving that the failed child released its borrow.
 	let followup = artifact { tangram.ts: 'export default () => 43' }

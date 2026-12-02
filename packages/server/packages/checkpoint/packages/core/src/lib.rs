@@ -1,5 +1,5 @@
 use {
-	std::{collections::BTreeMap, sync::Mutex},
+	std::{collections::BTreeMap, ops::Bound, sync::Mutex},
 	tangram_client::prelude::*,
 };
 
@@ -11,20 +11,20 @@ pub struct State {
 struct Checkpoint {
 	aborts: Vec<tg::checkpoint::Params>,
 	next_watch: u64,
-	panics: Vec<tg::checkpoint::Params>,
 	watches: BTreeMap<u64, Watch>,
 }
 
 struct Watch {
 	hits: BTreeMap<u64, Hit>,
 	next_hit: u64,
+	panic: bool,
 	params: tg::checkpoint::Params,
 	sender: tokio::sync::watch::Sender<u64>,
 }
 
 struct Hit {
 	params: tg::checkpoint::Params,
-	sender: Option<tokio::sync::oneshot::Sender<()>>,
+	sender: tokio::sync::oneshot::Sender<()>,
 }
 
 impl State {
@@ -35,7 +35,7 @@ impl State {
 		}
 	}
 
-	pub fn watch(&self, checkpoint: &str, params: tg::checkpoint::Params) -> u64 {
+	pub fn enable(&self, checkpoint: &str, arg: tg::checkpoint::enable::Arg) -> u64 {
 		let mut checkpoints = self.checkpoints.lock().unwrap();
 		let checkpoint = checkpoints.entry(checkpoint.to_owned()).or_default();
 		let watch = checkpoint.next_watch;
@@ -44,7 +44,8 @@ impl State {
 		let entry = Watch {
 			hits: BTreeMap::new(),
 			next_hit: 0,
-			params,
+			panic: arg.panic,
+			params: arg.params,
 			sender,
 		};
 		checkpoint.watches.insert(watch, entry);
@@ -55,38 +56,51 @@ impl State {
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		hit: u64,
-	) -> Option<tg::checkpoint::Params> {
+		after: Option<u64>,
+	) -> tg::Result<Option<tg::checkpoint::wait::Output>> {
+		let start = after.map_or(Bound::Unbounded, Bound::Excluded);
 		loop {
 			let mut receiver = {
 				let checkpoints = self.checkpoints.lock().unwrap();
-				let checkpoint = checkpoints.get(checkpoint)?;
-				let watch = checkpoint.watches.get(&watch)?;
-				if let Some(hit) = watch.hits.get(&hit) {
-					return Some(hit.params.clone());
+				let Some(watch) = checkpoints
+					.get(checkpoint)
+					.and_then(|checkpoint| checkpoint.watches.get(&watch))
+				else {
+					return Ok(None);
+				};
+				if watch.panic {
+					return Err(tg::error!("the checkpoint watch does not hold hits"));
+				}
+				if let Some((&hit, entry)) = watch.hits.range((start, Bound::Unbounded)).next() {
+					let output = tg::checkpoint::wait::Output {
+						hit,
+						params: entry.params.clone(),
+					};
+					return Ok(Some(output));
 				}
 				watch.sender.subscribe()
 			};
-			receiver.changed().await.ok()?;
+			if receiver.changed().await.is_err() {
+				return Ok(None);
+			}
 		}
 	}
 
 	pub fn continue_hit(&self, checkpoint: &str, watch: u64, hit: u64) -> bool {
 		let mut checkpoints = self.checkpoints.lock().unwrap();
-		let Some(hit) = checkpoints
+		let Some(watch) = checkpoints
 			.get_mut(checkpoint)
 			.and_then(|checkpoint| checkpoint.watches.get_mut(&watch))
-			.and_then(|watch| watch.hits.get_mut(&hit))
 		else {
 			return false;
 		};
-		if let Some(sender) = hit.sender.take() {
-			sender.send(()).ok();
+		if let Some(entry) = watch.hits.remove(&hit) {
+			entry.sender.send(()).ok();
 		}
-		true
+		hit < watch.next_hit
 	}
 
-	pub fn unwatch(&self, checkpoint: &str, watch: u64) -> bool {
+	pub fn disable(&self, checkpoint: &str, watch: u64) -> bool {
 		let mut checkpoints = self.checkpoints.lock().unwrap();
 		checkpoints
 			.get_mut(checkpoint)
@@ -100,24 +114,10 @@ impl State {
 		checkpoint.aborts.push(params);
 	}
 
-	pub fn panic(&self, checkpoint: &str, params: tg::checkpoint::Params) {
-		let mut checkpoints = self.checkpoints.lock().unwrap();
-		let checkpoint = checkpoints.entry(checkpoint.to_owned()).or_default();
-		checkpoint.panics.push(params);
-	}
-
-	pub fn unpanic(&self, checkpoint: &str) {
-		let mut checkpoints = self.checkpoints.lock().unwrap();
-		let Some(checkpoint) = checkpoints.get_mut(checkpoint) else {
-			return;
-		};
-		checkpoint.panics.clear();
-	}
-
 	pub async fn hit(&self, checkpoint: &str, params: tg::checkpoint::Params) {
-		let panic = {
-			let checkpoints = self.checkpoints.lock().unwrap();
-			let Some(checkpoint) = checkpoints.get(checkpoint) else {
+		let receivers = {
+			let mut checkpoints = self.checkpoints.lock().unwrap();
+			let Some(checkpoint) = checkpoints.get_mut(checkpoint) else {
 				return;
 			};
 			if checkpoint
@@ -127,17 +127,14 @@ impl State {
 			{
 				std::process::abort();
 			}
-			checkpoint
-				.panics
-				.iter()
-				.any(|expected| params_match(expected, &params))
-		};
-		assert!(!panic, "checkpoint panic");
-		let receivers = {
-			let mut checkpoints = self.checkpoints.lock().unwrap();
-			let Some(checkpoint) = checkpoints.get_mut(checkpoint) else {
-				return;
-			};
+			if checkpoint
+				.watches
+				.values()
+				.any(|watch| watch.panic && params_match(&watch.params, &params))
+			{
+				drop(checkpoints);
+				panic!("checkpoint panic");
+			}
 			let mut receivers = Vec::new();
 			for watch in checkpoint.watches.values_mut() {
 				if !params_match(&watch.params, &params) {
@@ -148,7 +145,7 @@ impl State {
 				let (sender, receiver) = tokio::sync::oneshot::channel();
 				let entry = Hit {
 					params: params.clone(),
-					sender: Some(sender),
+					sender,
 				};
 				watch.hits.insert(hit, entry);
 				watch.sender.send_replace(watch.next_hit);

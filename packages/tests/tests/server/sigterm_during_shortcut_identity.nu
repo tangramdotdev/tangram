@@ -24,13 +24,12 @@ for kind in [sandbox process] {
 	let checkpoint = $'runner.($kind).control.connect'
 	let control_watch = if $kind == 'sandbox' {
 		let params = { shortcut: 'true' } | to json --raw
-		tg --url $runner.url checkpoint watch $checkpoint --params $params | from json | get watch
+		tg --url $runner.url checkpoint enable $checkpoint --params $params | from json | get watch
 	} else {
-		tg --url $runner.url checkpoint watch $checkpoint | from json | get watch
+		tg --url $runner.url checkpoint enable $checkpoint | from json | get watch
 	}
-	let control_hit = if $kind == 'sandbox' { 0 } else { 1 }
-	let pool_watch = tg --url $runner.url checkpoint watch runner.sandbox.pool.take | from json | get watch
-	let start_watch = tg --url $runner.url checkpoint watch runner.process.start | from json | get watch
+	let pool_watch = tg --url $runner.url checkpoint enable runner.sandbox.pool.take | from json | get watch
+	let start_watch = tg --url $runner.url checkpoint enable runner.process.start | from json | get watch
 	let path = artifact {
 		tangram.ts: '
 			export default () => tg.build(child).sandbox();
@@ -39,17 +38,17 @@ for kind in [sandbox process] {
 	}
 	let build = job spawn { tg --url $local.url build --remote $path | complete | ignore }
 
-	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch 0 | complete)
+	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch | complete)
 	tg --url $runner.url checkpoint continue runner.sandbox.pool.take $pool_watch 0
-	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch 0 | complete)
+	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch | complete)
 	tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
 	if $kind == 'process' {
-		success (tg --url $runner.url checkpoint wait --timeout 30s $checkpoint $control_watch 0 | complete)
+		success (tg --url $runner.url checkpoint wait --timeout 30s $checkpoint $control_watch | complete)
 		tg --url $runner.url checkpoint continue $checkpoint $control_watch 0
 	}
-	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch 1 | complete)
-	tg --url $runner.url checkpoint unwatch runner.sandbox.pool.take $pool_watch
-	success (tg --url $runner.url checkpoint wait --timeout 30s $checkpoint $control_watch $control_hit | complete)
+	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch | complete)
+	tg --url $runner.url checkpoint disable runner.sandbox.pool.take $pool_watch
+	success (tg --url $runner.url checkpoint wait --timeout 30s $checkpoint $control_watch | complete)
 
 	# Leave the handshake blocked and terminate the runner.
 	let pid = server_pid $runner.directory

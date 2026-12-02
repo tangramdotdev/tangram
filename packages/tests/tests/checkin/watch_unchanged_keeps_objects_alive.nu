@@ -16,7 +16,7 @@ tg index
 # Put an untouched object whose removal shows that the cleaner has processed everything that expired with it.
 let sentinel = tg put --no-tokens 'tg.file("sentinel")' | referent node
 tg index
-let delete = checkpoint watch cleaning.object.delete --params { object: $sentinel }
+let delete = checkpoint enable cleaning.object.delete --params { object: $sentinel }
 
 # Check in the unchanged directory regularly.
 for _ in 1..2 {
@@ -29,7 +29,7 @@ for _ in 1..2 {
 # Advance the clock past the ttl since the first checkin, and wait for the cleaner to remove the sentinel.
 advance_time $server 4sec
 checkpoint pass $delete | ignore
-checkpoint unwatch $delete
+checkpoint disable $delete
 
 # The artifact is still usable.
 assert equal (tg read $'($id)?get=file') 'hello'

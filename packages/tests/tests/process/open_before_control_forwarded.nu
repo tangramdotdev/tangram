@@ -42,23 +42,23 @@ let value = ['tg.command({"executable":{"artifact":' $file '},"host":' ($host | 
 let command = tg --url $local.url put --no-tokens $value | referent node | str trim
 
 # Hold the process control header, and run the process with its stdout read by the client.
-let header_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.header | from json | get watch
-let write_watch = tg --url $remote.url --token $root_token checkpoint watch process.stdio.write.response | from json | get watch
-let claimed_watch = tg --url $remote.url --token $root_token checkpoint watch process.stdio.read.open.claimed | from json | get watch
+let header_watch = tg --url $remote.url --token $root_token checkpoint enable process.control.header | from json | get watch
+let write_watch = tg --url $remote.url --token $root_token checkpoint enable process.stdio.write.response | from json | get watch
+let claimed_watch = tg --url $remote.url --token $root_token checkpoint enable process.stdio.read.open.claimed | from json | get watch
 let run = job spawn {
 	let job_id = job id
 	tg --url $local.url run --cached=false --no-tty --remote --user $alice.user.id --stdin null $command | complete | job send --tag $job_id 0
 }
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.header $header_watch 0 | complete) "the runner should connect process control"
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.header $header_watch | complete) "the runner should connect process control"
 
 # The client's read, forwarded by the local server, claims the open, and the runner writes the process's stdout to it, while its process control connection is held.
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.stdio.read.open.claimed $claimed_watch 0 | complete) "the client's read should claim the open"
-tg --url $remote.url --token $root_token checkpoint unwatch process.stdio.read.open.claimed $claimed_watch
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.stdio.write.response $write_watch 0 | complete) "the runner should open stdout before process control connects"
-tg --url $remote.url --token $root_token checkpoint unwatch process.stdio.write.response $write_watch
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.stdio.read.open.claimed $claimed_watch | complete) "the client's read should claim the open"
+tg --url $remote.url --token $root_token checkpoint disable process.stdio.read.open.claimed $claimed_watch
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.stdio.write.response $write_watch | complete) "the runner should open stdout before process control connects"
+tg --url $remote.url --token $root_token checkpoint disable process.stdio.write.response $write_watch
 
 # Release the header, and the run completes with its output.
-tg --url $remote.url --token $root_token checkpoint unwatch process.control.header $header_watch
+tg --url $remote.url --token $root_token checkpoint disable process.control.header $header_watch
 let output = job recv --tag $run --timeout 30sec
 success $output "the run should complete"
 assert ($output.stdout | str contains 'hello') "the process should produce its output"

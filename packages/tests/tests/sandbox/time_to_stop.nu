@@ -31,10 +31,10 @@ assert equal $data.time_to_stop 5 "the sandbox should record its time to stop"
 success (tg run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 
 # Advance the clock past the time to stop, and wait for the server to receive the stop.
-let stopped = checkpoint watch sandbox.control.stop --params { sandbox: $sandbox }
+let stopped = checkpoint enable sandbox.control.stop --params { sandbox: $sandbox }
 advance_time $local 6sec
 checkpoint pass $stopped
-checkpoint unwatch $stopped
+checkpoint disable $stopped
 tg sandbox stop --wait $sandbox
 assert equal (tg sandbox get $sandbox | from json | get data.status) stopped "the sandbox should stop after its time to stop"
 

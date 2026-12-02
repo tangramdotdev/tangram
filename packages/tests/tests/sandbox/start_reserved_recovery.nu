@@ -44,7 +44,7 @@ success (tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $w
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 
 # Start the sandbox, and kill the scheduler's server after the scheduler reserves the next boot and before it holds the boot.
-let enqueue = checkpoint watch scheduler.sandbox.reserved --params { sandbox: $sandbox } --token $root_token --url $remote.url
+let enqueue = checkpoint enable scheduler.sandbox.reserved --params { sandbox: $sandbox } --token $root_token --url $remote.url
 let start = job spawn {
 	let id = job id
 	try { http post --allow-errors --max-time 30sec --headers { Authorization: $'Bearer ($root_token)' } --unix-socket $socket --content-type application/json $'http://localhost/sandboxes/($sandbox)/start' '{}' } catch { null } | ignore

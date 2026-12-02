@@ -52,15 +52,15 @@ let path = artifact {
 	'
 }
 
-let connected = checkpoint watch runner.process.index.signal --url $runner.url
+let connected = checkpoint enable runner.process.index.signal --url $runner.url
 let process = tg --url $local.url run --no-tokens --detach $path --remote | referent node
 let empty_process = tg --url $local.url run --no-tokens --detach $"($path)#empty" --remote | referent node
 
 # Wait for the runner to connect each process's control and index it, and then for the remote to index the starts.
-for hit in [0 1] {
-	checkpoint pass $connected $hit | ignore
+for _ in [0 1] {
+	checkpoint pass $connected | ignore
 }
-checkpoint unwatch $connected
+checkpoint disable $connected
 tg --url $remote.url --token $root_token index
 
 # Wait for the remote to receive each stream's log, reading exactly the expected length without a timeout.

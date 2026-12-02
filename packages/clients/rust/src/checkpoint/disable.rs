@@ -4,10 +4,14 @@ use {
 };
 
 impl tg::Session {
-	pub async fn try_unpanic_checkpoint(&self, checkpoint: &str) -> tg::Result<Option<()>> {
+	pub async fn try_disable_checkpoint(
+		&self,
+		checkpoint: &str,
+		watch: u64,
+	) -> tg::Result<Option<()>> {
 		super::validate(checkpoint)?;
 		let method = http::Method::DELETE;
-		let uri = format!("/checkpoints/{checkpoint}/panic");
+		let uri = format!("/checkpoints/{checkpoint}/watches/{watch}");
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)

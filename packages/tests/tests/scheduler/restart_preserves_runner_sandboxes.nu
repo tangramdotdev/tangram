@@ -58,7 +58,7 @@ let path = artifact {
 }
 
 let start_watch = (
-	tg --url $runner.url checkpoint watch runner.process.start
+	tg --url $runner.url checkpoint enable runner.process.start
 	| from json
 	| get watch
 )
@@ -66,7 +66,7 @@ let process = tg --url $local.url build --no-tokens --detach --remote $path | re
 
 # Hold the runner after it installs the parent sandbox, then replace the
 # scheduler before the parent requests its child sandbox.
-tg --url $runner.url checkpoint wait runner.process.start $start_watch 0 | ignore
+tg --url $runner.url checkpoint wait runner.process.start $start_watch | ignore
 
 let pid = server_pid $remote.directory
 kill --signal 9 $pid
@@ -75,7 +75,7 @@ wait_for_exit $pid
 let remote = server start $remote
 
 tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
-tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
+tg --url $runner.url checkpoint disable runner.process.start $start_watch
 
 let output = tg --url $local.url wait $process | from json
 assert equal $output.output 42

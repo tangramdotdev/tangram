@@ -32,12 +32,12 @@ let local = server spawn --name local --config {
 
 # Hold the starts on the remote so the child runs while the server has not started its sandbox or process.
 let sandbox_start_watch = (
-	tg --url $remote.url --token $root_token checkpoint watch sandbox.control.shortcut.received
+	tg --url $remote.url --token $root_token checkpoint enable sandbox.control.shortcut.received
 	| from json
 	| get watch
 )
 let process_start_watch = (
-	tg --url $remote.url --token $root_token checkpoint watch process.control.start.received
+	tg --url $remote.url --token $root_token checkpoint enable process.control.start.received
 	| from json
 	| get watch
 )
@@ -45,17 +45,17 @@ let process_start_watch = (
 # Watch the child's starts and finish on the runner.
 let params = { shortcut: 'true' } | to json --raw
 let sandbox_sent_watch = (
-	tg --url $runner.url checkpoint watch runner.sandbox.control.connect --params $params
+	tg --url $runner.url checkpoint enable runner.sandbox.control.connect --params $params
 	| from json
 	| get watch
 )
 let process_sent_watch = (
-	tg --url $runner.url checkpoint watch runner.process.control.start.sent
+	tg --url $runner.url checkpoint enable runner.process.control.start.sent
 	| from json
 	| get watch
 )
 let finish_watch = (
-	tg --url $runner.url checkpoint watch runner.process.finish
+	tg --url $runner.url checkpoint enable runner.process.finish
 	| from json
 	| get watch
 )
@@ -72,33 +72,33 @@ let build = job spawn {
 }
 
 # The shortcut child connects its sandbox control and its process control.
-let output = tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.control.connect $sandbox_sent_watch 0 | complete
+let output = tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.control.connect $sandbox_sent_watch | complete
 success $output "the shortcut child should connect its sandbox control"
 tg --url $runner.url checkpoint continue runner.sandbox.control.connect $sandbox_sent_watch 0
-tg --url $runner.url checkpoint unwatch runner.sandbox.control.connect $sandbox_sent_watch
+tg --url $runner.url checkpoint disable runner.sandbox.control.connect $sandbox_sent_watch
 
-let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.start.sent $process_sent_watch 0 | complete
+let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.start.sent $process_sent_watch | complete
 success $output "the shortcut child should start its process control connection"
 tg --url $runner.url checkpoint continue runner.process.control.start.sent $process_sent_watch 0
-tg --url $runner.url checkpoint unwatch runner.process.control.start.sent $process_sent_watch
+tg --url $runner.url checkpoint disable runner.process.control.start.sent $process_sent_watch
 
 # The remote receives both starts and is held there.
-let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.shortcut.received $sandbox_start_watch 0 | complete
+let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.shortcut.received $sandbox_start_watch | complete
 success $output "the remote should receive the sandbox start"
-let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.start.received $process_start_watch 0 | complete
+let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.start.received $process_start_watch | complete
 success $output "the remote should receive the process start"
 
 # The child finishes on the runner while the remote has not started its sandbox or process.
-let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | complete
+let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | complete
 success $output "the child should finish before the remote starts its sandbox and process"
 tg --url $runner.url checkpoint continue runner.process.finish $finish_watch 0
-tg --url $runner.url checkpoint unwatch runner.process.finish $finish_watch
+tg --url $runner.url checkpoint disable runner.process.finish $finish_watch
 
 # Release the remote.
 tg --url $remote.url --token $root_token checkpoint continue sandbox.control.shortcut.received $sandbox_start_watch 0
-tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.shortcut.received $sandbox_start_watch
+tg --url $remote.url --token $root_token checkpoint disable sandbox.control.shortcut.received $sandbox_start_watch
 tg --url $remote.url --token $root_token checkpoint continue process.control.start.received $process_start_watch 0
-tg --url $remote.url --token $root_token checkpoint unwatch process.control.start.received $process_start_watch
+tg --url $remote.url --token $root_token checkpoint disable process.control.start.received $process_start_watch
 
 let output = try { job recv --tag $build --timeout 30sec } catch { null }
 if $output == null {

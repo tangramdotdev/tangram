@@ -20,7 +20,7 @@ let sandbox = tg --url $remote.url --token $root_token sandbox create --wait --n
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 
 # Start the sandbox, and hold the connection of its next boot, which the runner accepted.
-let connect = checkpoint watch sandbox.control.connect --params { sandbox: $sandbox } --token $root_token --url $remote.url
+let connect = checkpoint enable sandbox.control.connect --params { sandbox: $sandbox } --token $root_token --url $remote.url
 let url = $remote.url
 let start = job spawn {
 	let id = job id
@@ -29,13 +29,13 @@ let start = job spawn {
 checkpoint wait $connect | ignore
 
 # Crash the runner, start it again, and wait for the scheduler to finish its connection.
-let added = checkpoint watch scheduler.runner.added --params { runner: $created.data.id } --token $root_token --url $remote.url
+let added = checkpoint enable scheduler.runner.added --params { runner: $created.data.id } --token $root_token --url $remote.url
 let pid = server_pid $runner.directory
 kill --signal 9 $pid
 wait_for_exit $pid
 let runner = server start $runner
 checkpoint wait $added | ignore
-checkpoint unwatch $added
+checkpoint disable $added
 
 # The connection stops the sandbox with the restart's error, and the start fails.
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until stopped $sandbox | complete) "the sandbox should stop"
@@ -45,4 +45,4 @@ assert equal $data.error.message 'runner restarted'
 let output = job recv --tag $start --timeout 60sec
 failure $output "the start should fail"
 assert ($output.stderr | str contains 'runner restarted') "the start should report the restart"
-checkpoint unwatch $connect
+checkpoint disable $connect

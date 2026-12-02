@@ -20,17 +20,17 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: default, sandbox_state_ttl: 0, token: $created.token.token },
 	sandbox: { status_wakeup_interval: 3600.0 },
 }
-let connect_watch = tg --url $remote.url --token $root_token checkpoint watch sandbox.control.connect | from json | get watch
-let state_watch = tg --url $runner.url checkpoint watch runner.sandbox.state.inserted | from json | get watch
+let connect_watch = tg --url $remote.url --token $root_token checkpoint enable sandbox.control.connect | from json | get watch
+let state_watch = tg --url $runner.url checkpoint enable runner.sandbox.state.inserted | from json | get watch
 let create_job = job spawn {
 	let job_id = job id
 	let output = tg --url $remote.url --token $root_token sandbox create --no-tokens | complete
 	$output | job send --tag $job_id 0
 }
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.state.inserted $state_watch 0 | complete) "the runner must insert the sandbox state"
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.state.inserted $state_watch | complete) "the runner must insert the sandbox state"
 tg --url $runner.url checkpoint continue runner.sandbox.state.inserted $state_watch 0
-tg --url $runner.url checkpoint unwatch runner.sandbox.state.inserted $state_watch
-let sandbox = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.connect $connect_watch 0 | from json | get params.sandbox
+tg --url $runner.url checkpoint disable runner.sandbox.state.inserted $state_watch
+let sandbox = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.connect $connect_watch | from json | get params.sandbox
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let query = { location: 'remote(hint)' } | url build-query
 let output = http get --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)?($query)'
@@ -42,11 +42,11 @@ let status = http get --max-time 10sec --raw --unix-socket $socket $'http://loca
 assert ($status | str contains started)
 
 tg --url $remote.url --token $root_token checkpoint continue sandbox.control.connect $connect_watch 0
-tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.connect $connect_watch
+tg --url $remote.url --token $root_token checkpoint disable sandbox.control.connect $connect_watch
 success (job recv --tag $create_job --timeout 10sec)
 
 # Status completion uses runner notifications, not the delayed destroy commit.
-let destroy_watch = tg --url $remote.url --token $root_token checkpoint watch sandbox.control.destroy | from json | get watch
+let destroy_watch = tg --url $remote.url --token $root_token checkpoint enable sandbox.control.destroy | from json | get watch
 let wait_job = job spawn {
 	let job_id = job id
 	http get --max-time 30sec --raw --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/status?($query)'
@@ -56,20 +56,20 @@ let wait_job = job spawn {
 	| ignore
 }
 assert equal (job recv --tag $wait_job --timeout 10sec) 'data: "started"'
-let delete = checkpoint watch --url $remote.url --token $root_token cleaning.sandbox.delete --params { sandbox: $sandbox }
-let removed = checkpoint watch --url $runner.url runner.sandbox.state.removed --params { sandbox: $sandbox }
+let delete = checkpoint enable --url $remote.url --token $root_token cleaning.sandbox.delete --params { sandbox: $sandbox }
+let removed = checkpoint enable --url $runner.url runner.sandbox.state.removed --params { sandbox: $sandbox }
 tg --url $remote.url --token $root_token sandbox destroy $sandbox
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.destroy $destroy_watch 0 | complete) "the control destroy handler must reach the checkpoint"
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sandbox.control.destroy $destroy_watch | complete) "the control destroy handler must reach the checkpoint"
 assert equal (job recv --tag $wait_job --timeout 10sec) 'data: "destroyed"'
 assert equal (job recv --tag $wait_job --timeout 10sec) 'event: end'
 tg --url $remote.url --token $root_token checkpoint continue sandbox.control.destroy $destroy_watch 0
-tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.destroy $destroy_watch
+tg --url $remote.url --token $root_token checkpoint disable sandbox.control.destroy $destroy_watch
 
 # Wait for both index expiry and remote runner state expiry before expecting missing reads.
 checkpoint pass $delete | ignore
-checkpoint unwatch $delete
+checkpoint disable $delete
 checkpoint pass $removed | ignore
-checkpoint unwatch $removed
+checkpoint disable $removed
 failure (tg --url $remote.url --token $root_token sandbox get $sandbox | complete) "the sandbox should expire"
 let status = http get --allow-errors --full --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/status?location=remote&timeout=0'
 assert equal $status.status 404 "the remote runner state should expire"

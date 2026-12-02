@@ -22,19 +22,19 @@ tg sandbox stop --wait $first
 let local = server restart $local
 
 # Wait for a heartbeat that reports the runner's capacity after the stop.
-let heartbeat = checkpoint watch runner.control.heartbeat.received
-checkpoint pass $heartbeat 0
+let heartbeat = checkpoint enable runner.control.heartbeat.received
+checkpoint pass $heartbeat
 
 # Create a second sandbox that needs the same storage, and wait for a heartbeat after it is queued, so that the scheduler places it if the storage is available. It waits, because the stopped sandbox keeps its storage reserved.
-let enqueued = checkpoint watch scheduler.sandbox.enqueued
+let enqueued = checkpoint enable scheduler.sandbox.enqueued
 let second = job spawn {
 	let job_id = job id
 	tg sandbox create --wait --no-tokens --storage-min 50331648 --storage 50331648 | complete | job send --tag $job_id 0
 }
 checkpoint pass $enqueued
-checkpoint unwatch $enqueued
-checkpoint pass $heartbeat 1
-checkpoint unwatch $heartbeat
+checkpoint disable $enqueued
+checkpoint pass $heartbeat
+checkpoint disable $heartbeat
 
 # The stopped sandbox starts again on its reserved storage.
 success (timeout 60s tg sandbox start --wait $first | complete) "the stopped sandbox should start on its reserved storage"

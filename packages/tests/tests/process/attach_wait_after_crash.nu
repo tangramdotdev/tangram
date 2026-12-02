@@ -28,16 +28,16 @@ let path = artifact {
 }
 
 # Start the build and wait for its child to run.
-let run_watch = tg --url $runner.url checkpoint watch runner.process.run | from json | get watch
+let run_watch = tg --url $runner.url checkpoint enable runner.process.run | from json | get watch
 let build = job spawn {
 	let job_id = job id
 	let output = tg --url $local.url build --remote $path | complete
 	$output | job send --tag $job_id 0
 }
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.run $run_watch 0 | complete) "the parent should run"
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.run $run_watch | complete) "the parent should run"
 tg --url $runner.url checkpoint continue runner.process.run $run_watch 0
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.run $run_watch 1 | complete) "the child should run"
-tg --url $runner.url checkpoint unwatch runner.process.run $run_watch
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.run $run_watch | complete) "the child should run"
+tg --url $runner.url checkpoint disable runner.process.run $run_watch
 
 # Crash and restart the remote without removing its runners while the child runs.
 let pid = server_pid $remote.directory

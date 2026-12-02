@@ -10,8 +10,8 @@ let indexer = server spawn --instance $instance --name indexer --config { roles:
 let api = server spawn --instance $instance --name api --config { roles: [api] }
 
 # Hold the indexer's queue write and processing, so that it accepts the enqueue without answering it.
-let write = checkpoint watch indexer.queue.write --url $indexer.url
-let process = checkpoint watch index.write --url $indexer.url
+let write = checkpoint enable indexer.queue.write --url $indexer.url
+let process = checkpoint enable index.write --url $indexer.url
 let url = $api.url
 let put = job spawn {
 	let id = job id

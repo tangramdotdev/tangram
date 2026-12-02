@@ -6,7 +6,7 @@ let local = server spawn --config {
 	advanced: { checkpoints: true }
 }
 let watch = (
-	tg checkpoint watch group.create.authorized --params ({ specifier: 'parent/child' } | to json)
+	tg checkpoint enable group.create.authorized --params ({ specifier: 'parent/child' } | to json)
 	| from json
 	| get watch
 )
@@ -16,10 +16,10 @@ let create = job spawn {
 	$output | job send --tag $job_id 0
 }
 
-tg checkpoint wait group.create.authorized $watch 0 | ignore
+tg checkpoint wait group.create.authorized $watch | ignore
 let parent = tg group create parent | from json
 tg checkpoint continue group.create.authorized $watch 0
-tg checkpoint unwatch group.create.authorized $watch
+tg checkpoint disable group.create.authorized $watch
 
 let output = job recv --tag $create --timeout 10sec
 assert equal $output.exit_code 0 "group creation should retry with the new ancestor ID"

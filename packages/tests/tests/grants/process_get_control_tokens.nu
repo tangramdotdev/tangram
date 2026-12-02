@@ -27,12 +27,12 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: default, token: $created.token.token }
 }
 let reader = tg --url $remote.url login --verbose --name reader | from json
-let output_watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.started | from json | get watch
+let output_watch = tg --url $runner.url checkpoint enable runner.process.outcome.sync.started | from json | get watch
 let path = artifact { tangram.ts: 'export default () => tg.file("control-sync-output");' }
 let id = checkin push $remote $path --token $root
 let spawned = tg --url $remote.url --token $root build --detach --verbose $id | from json
 let process = $spawned.process | referent node
-tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $output_watch 0 | ignore
+tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $output_watch | ignore
 tg --url $remote.url --token $root wait $process | ignore
 tg --url $remote.url --token $root grant $reader.user.id process_node $process | ignore
 tg --url $remote.url --token $root index --database
@@ -46,7 +46,7 @@ let pull = job spawn {
 }
 let pending = try { job recv --tag $pull --timeout 1sec } catch { null }
 assert equal $pending null 'the pull must wait for the pending object transfer'
-tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.started $output_watch
+tg --url $runner.url checkpoint disable runner.process.outcome.sync.started $output_watch
 let output = job recv --tag $pull --timeout 30sec
 success $output 'the output tokens must authorize the pull after the transfer completes'
 assert equal $output.stdout 'control-sync-output'

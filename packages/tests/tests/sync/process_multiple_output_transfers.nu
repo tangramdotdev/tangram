@@ -43,11 +43,11 @@ let watches = [first second] | each {|text|
 	let value = ['tg.blob(' ($text | to json) ')'] | str join
 	let blob = tg --url $local_source.url put --no-tokens $value | referent node
 	let params = { id: $blob } | to json --raw
-	let store = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params $params | from json | get watch
+	let store = tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params $params | from json | get watch
 	{ store: $store }
 }
 let capacities = $runners | each {|runner|
-	let watch = tg --url $runner.url checkpoint watch runner.sandbox.capacity.release | from json | get watch
+	let watch = tg --url $runner.url checkpoint enable runner.sandbox.capacity.release | from json | get watch
 	{ url: $runner.url, watch: $watch }
 }
 let build = job spawn {
@@ -56,12 +56,12 @@ let build = job spawn {
 	$output | job send --tag $id 0
 }
 for watch in $watches {
-	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $watch.store 0 | complete) 'both producers must start pushing'
+	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $watch.store | complete) 'both producers must start pushing'
 }
 let output = job recv --tag $build --timeout 30sec
 success $output
 let referent = $output.stdout | str trim
-let ack = tg --url $remote.url --token $root_token checkpoint watch sync.service.ack | from json | get watch
+let ack = tg --url $remote.url --token $root_token checkpoint enable sync.service.ack | from json | get watch
 let checkout_path = $env.TMPDIR | path join checkout
 let checkout = job spawn {
 	let id = job id
@@ -70,14 +70,14 @@ let checkout = job spawn {
 }
 assert equal (try { job recv --tag $checkout --timeout 1sec } catch { null }) null 'checkout must wait for the output transfers'
 # Checkout can wait on a file before discovering its blob.
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.service.ack $ack 0 | complete) 'checkout must wait on the output sync'
-tg --url $remote.url --token $root_token checkpoint unwatch sync.service.ack $ack
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.service.ack $ack | complete) 'checkout must wait on the output sync'
+tg --url $remote.url --token $root_token checkpoint disable sync.service.ack $ack
 for watch in $watches {
-	tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $watch.store
+	tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $watch.store
 }
 success (job recv --tag $checkout --timeout 60sec)
 assert equal (open --raw ($checkout_path | path join first)) first
 assert equal (open --raw ($checkout_path | path join second)) second
 for entry in $capacities {
-	tg --url $entry.url checkpoint unwatch runner.sandbox.capacity.release $entry.watch
+	tg --url $entry.url checkpoint disable runner.sandbox.capacity.release $entry.watch
 }

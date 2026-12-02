@@ -42,9 +42,9 @@ let server = server spawn --name indefinite --config {
 	roles: [api indexer scheduler],
 	scheduler: { unplaceable_timeout: null },
 }
-let unplaced = checkpoint watch scheduler.sandbox.unplaced --params { placeable: false } --url $server.url
+let unplaced = checkpoint enable scheduler.sandbox.unplaced --params { placeable: false } --url $server.url
 let sandbox = tg --url $server.url sandbox create --no-tokens | str trim
 checkpoint pass $unplaced | ignore
-checkpoint unwatch $unplaced
+checkpoint disable $unplaced
 let data = tg --url $server.url sandbox get $sandbox | from json
 assert equal $data.data.status 'starting'

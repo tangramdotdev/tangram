@@ -31,9 +31,9 @@ checkin push $remote $path --token $root_token | ignore
 tg --url $cache.url build $id | ignore
 
 # Hold the runner before it accepts an offer, hold the remote's cache lookup, and build the cached process.
-let offer = checkpoint watch runner.control.offer_boot --url $runner.url
-let enqueued = checkpoint watch scheduler.sandbox.enqueued --token $root_token --url $url
-let cached = checkpoint watch process.spawn.cached.region_or_remote --token $root_token --url $url
+let offer = checkpoint enable runner.control.offer_boot --url $runner.url
+let enqueued = checkpoint enable scheduler.sandbox.enqueued --token $root_token --url $url
+let cached = checkpoint enable process.spawn.cached.region_or_remote --token $root_token --url $url
 let build = job spawn {
 	let job = job id
 	timeout 30s tg --url $url --token $root_token build $id | complete | job send --tag $job 0
@@ -41,10 +41,10 @@ let build = job spawn {
 
 # Wait for the candidate sandbox to be enqueued and offered to the runner, and then let the cache lookup continue, so that the cache hit wins and cancels the candidate while its offer is unanswered.
 checkpoint pass $enqueued | ignore
-checkpoint unwatch $enqueued
+checkpoint disable $enqueued
 let candidate = checkpoint wait $offer | get params.sandbox
 checkpoint pass $cached | ignore
-checkpoint unwatch $cached
+checkpoint disable $cached
 
 # Lose the runner before it answers the offer.
 let pid = server_pid $runner.directory
@@ -52,10 +52,10 @@ kill --signal 9 $pid
 wait_for_exit $pid
 
 # Advance the remote's clock past the runner ttl, so that the scheduler removes the runner.
-let removed = checkpoint watch scheduler.runner.removed --params { runner: $created.data.id } --token $root_token --url $url
+let removed = checkpoint enable scheduler.runner.removed --params { runner: $created.data.id } --token $root_token --url $url
 advance_time $remote 4sec
 checkpoint pass $removed | ignore
-checkpoint unwatch $removed
+checkpoint disable $removed
 
 # The build succeeds with the cache hit, and the candidate is destroyed.
 success (job recv --tag $build --timeout 30sec) "the cache hit should win"

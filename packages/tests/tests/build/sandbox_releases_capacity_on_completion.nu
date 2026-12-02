@@ -41,17 +41,17 @@ let second_path = artifact {
 }
 
 let watch = (
-	tg checkpoint watch runner.sandbox.capacity.release
+	tg checkpoint enable runner.sandbox.capacity.release
 	| from json
 	| get watch
 )
 
 # Hold the first sandbox immediately before it releases the runner's only CPU.
 let first = build_background $first_path
-tg checkpoint wait runner.sandbox.capacity.release $watch 0 | ignore
+tg checkpoint wait runner.sandbox.capacity.release $watch | ignore
 receive_build $first
 tg checkpoint continue runner.sandbox.capacity.release $watch 0
-tg checkpoint unwatch runner.sandbox.capacity.release $watch
+tg checkpoint disable runner.sandbox.capacity.release $watch
 
 # The released capacity must allow another build to start.
 receive_build (build_background $second_path)

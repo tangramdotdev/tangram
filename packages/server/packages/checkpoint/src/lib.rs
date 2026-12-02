@@ -7,11 +7,9 @@ use {
 
 mod abort;
 mod continue_;
-mod panic;
-mod unpanic;
-mod unwatch;
+mod disable;
+mod enable;
 mod wait;
-mod watch;
 
 /// The component.
 #[derive(Clone, Default)]
@@ -32,24 +30,16 @@ impl Component {
 		let path = request.uri().path().to_owned();
 		let path_components = path.split('/').skip(1).collect::<Vec<_>>();
 		match (method, path_components.as_slice()) {
-			(http::Method::DELETE, ["checkpoints", checkpoint, "panic"]) => {
-				self.unpanic_checkpoint_request(session, request, checkpoint)
-					.await
-			},
 			(http::Method::DELETE, ["checkpoints", checkpoint, "watches", watch]) => {
-				self.unwatch_checkpoint_request(session, request, checkpoint, watch)
+				self.disable_checkpoint_request(session, request, checkpoint, watch)
 					.await
 			},
 			(http::Method::POST, ["checkpoints", checkpoint, "abort"]) => {
 				self.abort_checkpoint_request(session, request, checkpoint)
 					.await
 			},
-			(http::Method::POST, ["checkpoints", checkpoint, "panic"]) => {
-				self.panic_checkpoint_request(session, request, checkpoint)
-					.await
-			},
 			(http::Method::POST, ["checkpoints", checkpoint, "watches"]) => {
-				self.watch_checkpoint_request(session, request, checkpoint)
+				self.enable_checkpoint_request(session, request, checkpoint)
 					.await
 			},
 			(
@@ -74,12 +64,12 @@ impl Component {
 					checkpoint,
 					"watches",
 					watch,
-					"hits",
-					hit,
 					"wait",
+					rest @ ..,
 				],
-			) => {
-				self.wait_checkpoint_hit_request(session, request, checkpoint, watch, hit)
+			) if rest.len() <= 1 => {
+				let after = rest.first().copied();
+				self.wait_checkpoint_hit_request(session, request, checkpoint, watch, after)
 					.await
 			},
 			(_, _) => Ok(tangram_server_core::http::not_found()),
@@ -120,31 +110,23 @@ impl tangram_server_core::checkpoint::Component for Component {
 			.boxed()
 	}
 
-	fn try_panic_checkpoint<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		checkpoint: &'a str,
-		arg: tg::checkpoint::panic::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<()>>> {
-		self.try_panic_checkpoint(session, checkpoint, arg).boxed()
-	}
-
-	fn try_unpanic_checkpoint<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		checkpoint: &'a str,
-	) -> BoxFuture<'a, tg::Result<Option<()>>> {
-		self.try_unpanic_checkpoint(session, checkpoint).boxed()
-	}
-
-	fn try_unwatch_checkpoint<'a>(
+	fn try_disable_checkpoint<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		checkpoint: &'a str,
 		watch: u64,
 	) -> BoxFuture<'a, tg::Result<Option<()>>> {
-		self.try_unwatch_checkpoint(session, checkpoint, watch)
+		self.try_disable_checkpoint(session, checkpoint, watch)
 			.boxed()
+	}
+
+	fn try_enable_checkpoint<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		checkpoint: &'a str,
+		arg: tg::checkpoint::enable::Arg,
+	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::enable::Output>>> {
+		self.try_enable_checkpoint(session, checkpoint, arg).boxed()
 	}
 
 	fn try_wait_checkpoint_hit<'a>(
@@ -152,19 +134,10 @@ impl tangram_server_core::checkpoint::Component for Component {
 		session: &'a tangram_server_core::Session,
 		checkpoint: &'a str,
 		watch: u64,
-		hit: u64,
+		after: Option<u64>,
 	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::wait::Output>>> {
-		self.try_wait_checkpoint_hit(session, checkpoint, watch, hit)
+		self.try_wait_checkpoint_hit(session, checkpoint, watch, after)
 			.boxed()
-	}
-
-	fn try_watch_checkpoint<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		checkpoint: &'a str,
-		arg: tg::checkpoint::watch::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::watch::Output>>> {
-		self.try_watch_checkpoint(session, checkpoint, arg).boxed()
 	}
 
 	fn request<'a>(

@@ -32,7 +32,7 @@ let command = tg --url $url --token $root_token build $'($id)#sleep' | str trim
 let sandbox = tg --url $url --token $root_token sandbox create --wait --no-tokens | referent node
 
 # Spawn into the sandbox, and hold the runner once it has accepted the process.
-let accepted = checkpoint watch runner.process.accepted --params { sandbox: $sandbox } --url $runner.url
+let accepted = checkpoint enable runner.process.accepted --params { sandbox: $sandbox } --url $runner.url
 let process = tg --url $url --token $root_token process spawn --no-tokens --verbose $'--sandbox=($sandbox)' $command | from json | get process
 checkpoint wait $accepted | ignore
 
@@ -41,7 +41,7 @@ let stop = job spawn {
 	let id = job id
 	timeout 60s tg --url $url --token $root_token sandbox stop --wait $sandbox | complete | job send --tag $id 0
 }
-checkpoint unwatch $accepted
+checkpoint disable $accepted
 success (job recv --tag $stop --timeout 60sec) "the stop should succeed"
 
 # The process ends failed, and the sandbox is stopped.

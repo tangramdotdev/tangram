@@ -20,7 +20,7 @@ let carol = tg --url $remote.url login --verbose --name carol | from json
 
 for field in [output error log] {
 	let operation = if $field == log { 'get' } else { 'wait' }
-	let push_watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.started | from json | get watch
+	let push_watch = tg --url $runner.url checkpoint enable runner.process.outcome.sync.started | from json | get watch
 	let source = if $field == output {
 		'export default () => tg.file("indexed output");'
 	} else if $field == error {
@@ -31,7 +31,7 @@ for field in [output error log] {
 	let path = artifact { tangram.ts: $source }
 	let spawned = tg --url $remote.url --token $root_token build --detach --verbose $path | from json
 	let process = $spawned.process | split row '?' | first
-	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $push_watch 0 | complete) "the outcome sync must be held"
+	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $push_watch | complete) "the outcome sync must be held"
 	tg --url $remote.url --token $root_token grant $alice.user.id process_node,process_node_output_objects,process_node_error_objects,process_node_log_objects $process | ignore
 	tg --url $remote.url --token $root_token grant $bob.user.id process_node $process | ignore
 	tg --url $remote.url --token $root_token index --database
@@ -39,9 +39,9 @@ for field in [output error log] {
 	timeout 30s tg --url $remote.url --token $root_token wait $process | ignore
 	tg --url $remote.url --token $root_token index
 	# Hold the control response, so that the index answers and a live runner response cannot supply the token.
-	let indexed_watch = tg --url $remote.url --token $root_token checkpoint watch process.get.control | from json | get watch
+	let indexed_watch = tg --url $remote.url --token $root_token checkpoint enable process.get.control | from json | get watch
 	let output = timeout 30s tg --url $remote.url --token $root_token $operation $process | from json
-	tg --url $remote.url --token $root_token checkpoint unwatch process.get.control $indexed_watch
+	tg --url $remote.url --token $root_token checkpoint disable process.get.control $indexed_watch
 	let object = if $field == output { $output.output.value } else if $field == error { $output.error } else { $output.log }
 
 	# Read the output or error as another user while the outcome sync is held, which succeeds only through the sync.
@@ -54,10 +54,10 @@ for field in [output error log] {
 	}
 
 	# Hold the control response so an automatic wait must return the indexed outcome.
-	let control_watch = tg --url $remote.url --token $root_token checkpoint watch process.get.control | from json | get watch
+	let control_watch = tg --url $remote.url --token $root_token checkpoint enable process.get.control | from json | get watch
 	let automatic = timeout 10s tg --url $remote.url --token $root_token $operation $process | from json
 	assert equal ($automatic | to json | normalize_tokens) ($output | to json | normalize_tokens) "an automatic wait must retain the indexed tokens"
-	tg --url $remote.url --token $root_token checkpoint unwatch process.get.control $control_watch
+	tg --url $remote.url --token $root_token checkpoint disable process.get.control $control_watch
 
 	tg --url $remote.url --token $bob.token index
 	let node_output_objects = timeout 10s tg --url $remote.url --token $bob.token $operation $process | from json
@@ -90,7 +90,7 @@ for field in [output error log] {
 	let authorized = timeout 10s tg --url $remote.url --token $alice.token $operation $process | from json
 	let authorized_object = if $field == output { $authorized.output.value } else if $field == error { $authorized.error } else { $authorized.log }
 	assert ($authorized_object | str contains 'tokens') "field permission must expose the authorization token for the process sync"
-	tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.started $push_watch
+	tg --url $runner.url checkpoint disable runner.process.outcome.sync.started $push_watch
 	let read = timeout 30s tg --url $remote.url --token $alice.token get $authorized_object | complete
 	success $read "the indexed authorization token for the sync must allow reading the result"
 	if $read_job != null {

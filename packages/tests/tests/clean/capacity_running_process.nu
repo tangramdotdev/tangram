@@ -46,13 +46,13 @@ success (timeout 60s sh -c 'echo started > "$1"' sh $started | complete) 'the pr
 tg index
 
 # Advance the clock to wake cleaning, and wait for it to delete the old object, which it decides in the same batch as the process's object.
-let delete = checkpoint watch cleaning.object.delete
+let delete = checkpoint enable cleaning.object.delete
 advance_time $local 1hr
-mut hit = 0
-while (checkpoint pass $delete $hit | get params.object) != $old {
-	$hit += 1
+
+while (checkpoint pass $delete | get params.object) != $old {
+
 }
-checkpoint unwatch $delete
+checkpoint disable $delete
 let get = tg object get $old | complete
 failure $get 'the old object should be removed'
 

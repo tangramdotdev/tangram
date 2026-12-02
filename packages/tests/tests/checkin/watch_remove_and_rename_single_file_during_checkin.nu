@@ -22,30 +22,30 @@ def check_event [kind: string] {
 
 	# Hold an incremental checkin after it snapshots the watched file.
 	let snapshot_watch = (
-		tg checkpoint watch checkin.watch.snapshot --params '{"solve":true,"updates":""}'
+		tg checkpoint enable checkin.watch.snapshot --params '{"solve":true,"updates":""}'
 		| from json
 		| get watch
 	)
 	let checkin = checkin_background $path
-	tg checkpoint wait checkin.watch.snapshot $snapshot_watch 0 | ignore
+	tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 
 	# Deliver an extra notification without changing the watched root.
 	tg watch touch $path $path --kind $kind
 
 	# The checkin must revalidate and publish its graph.
 	tg checkpoint continue checkin.watch.snapshot $snapshot_watch 0
-	tg checkpoint unwatch checkin.watch.snapshot $snapshot_watch
+	tg checkpoint disable checkin.watch.snapshot $snapshot_watch
 	let output = job recv --tag $checkin --timeout 10sec
 	success $output
 
 	# Hold an incremental checkin after it snapshots the watched file.
 	let snapshot_watch = (
-		tg checkpoint watch checkin.watch.snapshot --params '{"solve":true,"updates":""}'
+		tg checkpoint enable checkin.watch.snapshot --params '{"solve":true,"updates":""}'
 		| from json
 		| get watch
 	)
 	let checkin = checkin_background $path
-	tg checkpoint wait checkin.watch.snapshot $snapshot_watch 0 | ignore
+	tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 
 	# Change the watched root and synchronously deliver the event.
 	match $kind {
@@ -62,7 +62,7 @@ def check_event [kind: string] {
 
 	# The checkin must reject the stale snapshot.
 	tg checkpoint continue checkin.watch.snapshot $snapshot_watch 0
-	tg checkpoint unwatch checkin.watch.snapshot $snapshot_watch
+	tg checkpoint disable checkin.watch.snapshot $snapshot_watch
 	let output = job recv --tag $checkin --timeout 10sec
 	failure $output $"the checkin should reject a concurrent ($kind) event"
 }

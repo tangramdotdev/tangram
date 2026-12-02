@@ -15,7 +15,7 @@ let path = artifact {
 }
 
 # Start a build that waits for the process.
-let watch = tg checkpoint watch process.wait.attach | from json | get watch
+let watch = tg checkpoint enable process.wait.attach | from json | get watch
 let pid_path = mktemp
 let tangram = which tg | where type == external | get path | first
 let first = job spawn {
@@ -24,9 +24,9 @@ let first = job spawn {
 	| complete
 	| job send --tag $id 0
 }
-let hit = tg checkpoint wait process.wait.attach $watch 0 | from json
+let hit = tg checkpoint wait process.wait.attach $watch | from json
 tg checkpoint continue process.wait.attach $watch 0
-tg checkpoint unwatch process.wait.attach $watch
+tg checkpoint disable process.wait.attach $watch
 let process = $hit.params.process
 
 # Start a detached build of the same module, which shares the process.

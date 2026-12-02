@@ -3,16 +3,16 @@ use ../../util/test.nu *
 # Killing a sandbox while its process is logging must not block indexing.
 
 let local = server spawn --config { advanced: { checkpoints: true } }
-let watch = tg checkpoint watch runner.sandbox.pool.take | from json | get watch
+let watch = tg checkpoint enable runner.sandbox.pool.take | from json | get watch
 let spawn = job spawn {
 	let job_id = job id
 	let output = tg --url $local.url spawn --sandbox --verbose --executable /bin/sh -- -c 'echo ready; while :; do :; done' | complete
 	$output | job send --tag $job_id 0
 }
 
-let claimed = tg checkpoint wait --timeout 10s runner.sandbox.pool.take $watch 0 | from json
+let claimed = tg checkpoint wait --timeout 10s runner.sandbox.pool.take $watch | from json
 let pid = $claimed.params.pid | into int
-tg checkpoint unwatch runner.sandbox.pool.take $watch
+tg checkpoint disable runner.sandbox.pool.take $watch
 
 let output = job recv --tag $spawn --timeout 10sec
 success $output

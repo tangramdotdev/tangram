@@ -30,33 +30,33 @@ def receive_checkin [job: int] {
 }
 
 let output_watch = (
-	tg checkpoint watch checkin.progress.output
+	tg checkpoint enable checkin.progress.output
 	| from json
 	| get watch
 )
 let subscribe_watch = (
-	tg checkpoint watch checkin.progress.subscribe
+	tg checkpoint enable checkin.progress.subscribe
 	| from json
 	| get watch
 )
 
 # Let the first checkin subscribe, but hold the shared task before it outputs.
 let first = checkin_background $path
-let subscribe_hit = tg checkpoint wait checkin.progress.subscribe $subscribe_watch 0 | from json
+let subscribe_hit = tg checkpoint wait checkin.progress.subscribe $subscribe_watch | from json
 let subscribed_watch = (
-	tg checkpoint watch checkin.progress.subscribed --params ($subscribe_hit.params | to json --raw)
+	tg checkpoint enable checkin.progress.subscribed --params ($subscribe_hit.params | to json --raw)
 	| from json
 	| get watch
 )
 tg checkpoint continue checkin.progress.subscribe $subscribe_watch 0
-tg checkpoint wait checkin.progress.subscribed $subscribed_watch 0 | ignore
+tg checkpoint wait checkin.progress.subscribed $subscribed_watch | ignore
 tg checkpoint continue checkin.progress.subscribed $subscribed_watch 0
-tg checkpoint unwatch checkin.progress.subscribed $subscribed_watch
-tg checkpoint wait checkin.progress.output $output_watch 0 | ignore
+tg checkpoint disable checkin.progress.subscribed $subscribed_watch
+tg checkpoint wait checkin.progress.output $output_watch | ignore
 
 # Hold the second checkin before it subscribes, then let the shared task output.
 let second = checkin_background $path
-tg checkpoint wait checkin.progress.subscribe $subscribe_watch 1 | ignore
+tg checkpoint wait checkin.progress.subscribe $subscribe_watch | ignore
 tg checkpoint continue checkin.progress.output $output_watch 0
 receive_checkin $first
 
@@ -64,5 +64,5 @@ receive_checkin $first
 tg checkpoint continue checkin.progress.subscribe $subscribe_watch 1
 receive_checkin $second
 
-tg checkpoint unwatch checkin.progress.output $output_watch
-tg checkpoint unwatch checkin.progress.subscribe $subscribe_watch
+tg checkpoint disable checkin.progress.output $output_watch
+tg checkpoint disable checkin.progress.subscribe $subscribe_watch

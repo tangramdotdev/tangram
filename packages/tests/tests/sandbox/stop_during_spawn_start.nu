@@ -28,7 +28,7 @@ let command = tg --url $url --token $root_token build $'($id)#hello' | str trim
 let sandbox = tg --url $url --token $root_token sandbox create --wait --no-tokens | referent node
 
 # Spawn into the sandbox, and hold the runner after it accepts the process and before the process connects.
-let connect = checkpoint watch runner.process.control.connect --url $runner.url
+let connect = checkpoint enable runner.process.control.connect --url $runner.url
 let job = job spawn {
 	let id = job id
 	timeout 60s tg --url $url --token $root_token process spawn --no-tokens $'--sandbox=($sandbox)' $command | complete | job send --tag $id 0
@@ -38,7 +38,7 @@ let process = $hit.params.process
 
 # Stop the sandbox while the process is starting, which returns once the runner accepts the stop, and let the process continue.
 success (timeout 30s tg --url $url --token $root_token sandbox stop $sandbox | complete) "the stop should succeed"
-checkpoint unwatch $connect
+checkpoint disable $connect
 
 # The spawn returns the process, which finishes.
 let output = job recv --tag $job --timeout 60sec

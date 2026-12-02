@@ -46,14 +46,14 @@ export const child = async () => await data.text();
 
 # Hold the store of a blob that only the parent imports, so the parent's command push is still in progress when the child starts.
 let pad = tg --url $local.url put --no-tokens 'tg.blob("padding")' | referent node
-let store = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $pad } | to json --raw) | from json | get watch
+let store = tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $pad } | to json --raw) | from json | get watch
 let build = job spawn {
 	let job_id = job id
 	let output = timeout 60s tg --url $local.url build --remote $path | complete
 	$output | job send --tag $job_id 0
 }
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $store 0 | complete) 'the push should reach the held blob'
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $store | complete) 'the push should reach the held blob'
 let output = job recv --tag $build --timeout 90sec
-tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $store
+tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $store
 success $output 'the child should be authorized by its tokens while the parent command push is in progress'
 assert equal ($output.stdout | str trim) '"hello"'

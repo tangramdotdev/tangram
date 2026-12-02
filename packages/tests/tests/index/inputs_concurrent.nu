@@ -7,7 +7,7 @@ let local = server spawn --config {
 }
 let waits = [indexer.request.wait index.wait.database_index_queue]
 let watches = $waits | each {|name|
-	let watch = tg --url $local.url checkpoint watch $name | from json | get watch
+	let watch = tg --url $local.url checkpoint enable $name | from json | get watch
 	{ name: $name, watch: $watch }
 }
 let request = job spawn {
@@ -16,10 +16,10 @@ let request = job spawn {
 	$output | job send --tag $job_id 0
 }
 for watch in ($watches | first 2) {
-	tg --url $local.url checkpoint wait $watch.name $watch.watch 0 | ignore
+	tg --url $local.url checkpoint wait $watch.name $watch.watch | ignore
 }
 for watch in ($watches | first 2) {
-	tg --url $local.url checkpoint unwatch $watch.name $watch.watch
+	tg --url $local.url checkpoint disable $watch.name $watch.watch
 }
 let output = job recv --tag $request --timeout 10sec
 success $output

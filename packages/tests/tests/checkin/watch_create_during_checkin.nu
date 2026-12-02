@@ -20,19 +20,19 @@ tg checkin --no-tokens $path --watch | ignore
 tg watch touch $path $directory
 
 # Hold a watched checkin after it reads the directory again, create a file in the directory, and let the checkin publish after the watch applies the creation.
-let event = checkpoint watch watch.event --params { path: ($directory | path join b.txt) }
-let publish_watch = tg checkpoint watch checkin.watch.publish | from json | get watch
+let event = checkpoint enable watch.event --params { path: ($directory | path join b.txt) }
+let publish_watch = tg checkpoint enable checkin.watch.publish | from json | get watch
 let checkin = job spawn {
 	let job_id = job id
 	let output = tg checkin --no-tokens $path --watch | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait checkin.watch.publish $publish_watch 0 | ignore
+tg checkpoint wait checkin.watch.publish $publish_watch | ignore
 'b' | save ($directory | path join b.txt)
 checkpoint wait $event | ignore
-checkpoint unwatch $event
+checkpoint disable $event
 tg checkpoint continue checkin.watch.publish $publish_watch 0
-tg checkpoint unwatch checkin.watch.publish $publish_watch
+tg checkpoint disable checkin.watch.publish $publish_watch
 job recv --tag $checkin --timeout 10sec | ignore
 
 # The next watched checkin must return the id of a cold checkin.

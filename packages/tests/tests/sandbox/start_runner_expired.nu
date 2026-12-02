@@ -19,13 +19,13 @@ let runner = server spawn --name runner --config {
 let stopped = tg --url $remote.url --token $root_token sandbox create --no-tokens --cpu 1 | referent node
 tg --url $remote.url --token $root_token sandbox stop --wait $stopped
 let started = tg --url $remote.url --token $root_token sandbox create --no-tokens --cpu 1 | referent node
-let enqueued = checkpoint watch scheduler.sandbox.enqueued --params { sandbox: $stopped } --token $root_token --url $remote.url
+let enqueued = checkpoint enable scheduler.sandbox.enqueued --params { sandbox: $stopped } --token $root_token --url $remote.url
 let start = job spawn {
 	let job_id = job id
 	tg --url $remote.url --token $root_token sandbox start --wait $stopped | complete | job send --tag $job_id 0
 }
 checkpoint pass $enqueued
-checkpoint unwatch $enqueued
+checkpoint disable $enqueued
 
 # Kill the runner and advance the remote's clock past the runner ttl so that the scheduler expires it.
 let runner_pid = server_pid $runner.directory

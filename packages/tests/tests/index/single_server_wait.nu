@@ -11,28 +11,28 @@ let url = $local.url
 tg --url $url sandbox create --wait --no-tokens | ignore
 tg --url $url index
 
-let receive_watch = tg --url $url checkpoint watch indexer.request.receive | from json | get watch
-let wait_watch = tg --url $url checkpoint watch indexer.request.wait | from json | get watch
+let receive_watch = tg --url $url checkpoint enable indexer.request.receive | from json | get watch
+let wait_watch = tg --url $url checkpoint enable indexer.request.wait | from json | get watch
 let request = job spawn {
 	let id = job id
 	let output = tg --url $url index | complete
 	$output | job send --tag $id 0
 }
 
-tg --url $url checkpoint wait indexer.request.receive $receive_watch 0 | ignore
+tg --url $url checkpoint wait indexer.request.receive $receive_watch | ignore
 tg --url $url checkpoint continue indexer.request.receive $receive_watch 0
-tg --url $url checkpoint wait indexer.request.wait $wait_watch 0 | ignore
+tg --url $url checkpoint wait indexer.request.wait $wait_watch | ignore
 
 # Let the acknowledged request time out twice, so that its loop completes a full pass after a timeout.
-let timeout_watch = tg --url $url checkpoint watch control.request.timeout | from json | get watch
+let timeout_watch = tg --url $url checkpoint enable control.request.timeout | from json | get watch
 for hit in [0 1] {
-	tg --url $url checkpoint wait control.request.timeout $timeout_watch $hit | ignore
+	tg --url $url checkpoint wait control.request.timeout $timeout_watch | ignore
 	tg --url $url checkpoint continue control.request.timeout $timeout_watch $hit
 }
-tg --url $url checkpoint unwatch control.request.timeout $timeout_watch
-tg --url $url checkpoint unwatch indexer.request.wait $wait_watch
+tg --url $url checkpoint disable control.request.timeout $timeout_watch
+tg --url $url checkpoint disable indexer.request.wait $wait_watch
 
 # Any replacement request would be held at the next receive checkpoint.
 let output = job recv --tag $request --timeout 10sec
 success $output "the original request through the memory messenger must finish"
-tg --url $url checkpoint unwatch indexer.request.receive $receive_watch
+tg --url $url checkpoint disable indexer.request.receive $receive_watch

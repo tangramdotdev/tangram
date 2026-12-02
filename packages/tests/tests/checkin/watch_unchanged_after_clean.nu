@@ -14,10 +14,10 @@ let id = tg checkin --no-tokens --watch $path | referent node
 tg index
 
 # Advance the clock past the object ttl while the watch is alive, and wait for the cleaner to remove the root object.
-let delete = checkpoint watch cleaning.object.delete --params { object: $id }
+let delete = checkpoint enable cleaning.object.delete --params { object: $id }
 advance_time $server 11sec
 checkpoint pass $delete | ignore
-checkpoint unwatch $delete
+checkpoint disable $delete
 
 # Check in the unchanged directory again.
 let output = tg checkin --no-tokens --watch $path | referent node

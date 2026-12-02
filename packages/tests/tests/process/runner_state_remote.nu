@@ -20,14 +20,14 @@ let local = server spawn --name local --config {
 	remotes: { default: { token: $root_token, url: $remote.url } },
 }
 
-let finish_watch = tg --url $runner.url checkpoint watch runner.process.finish | from json | get watch
-let remote_finish_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.finish | from json | get watch
+let finish_watch = tg --url $runner.url checkpoint enable runner.process.finish | from json | get watch
+let remote_finish_watch = tg --url $remote.url --token $root_token checkpoint enable process.control.finish | from json | get watch
 let path = artifact {
 	tangram.ts: 'export default function () { return tg.file("runner output"); }',
 }
 let spawned = tg --url $local.url build --remote --detach --verbose $path | from json
 let process = $spawned.process | split row '?' | first
-tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch 0 | ignore
+tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 
 # Preserve the remote capability alongside any locally issued capability.
 let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
@@ -57,22 +57,22 @@ let status_job = job spawn {
 }
 assert equal (job recv --tag $status_job --timeout 10sec) 'data: "started"'
 let params = { process: $process } | to json --raw
-let attach_watch = tg --url $runner.url checkpoint watch process.wait.attach --params $params | from json | get watch
+let attach_watch = tg --url $runner.url checkpoint enable process.wait.attach --params $params | from json | get watch
 let wait_query = { lease: $spawned.lease, location: 'remote(hint)' } | url build-query
 let wait_job = job spawn {
 	let job_id = job id
 	let output = http post --raw --max-time 30sec --unix-socket $socket --headers { Accept: 'text/event-stream' } $'http://localhost/processes/($process)/wait?($wait_query)' ''
 	$output | job send --tag $job_id 0
 }
-tg --url $runner.url checkpoint wait --timeout 10s process.wait.attach $attach_watch 0 | ignore
-tg --url $runner.url checkpoint unwatch process.wait.attach $attach_watch
+tg --url $runner.url checkpoint wait --timeout 10s process.wait.attach $attach_watch | ignore
+tg --url $runner.url checkpoint disable process.wait.attach $attach_watch
 let snapshot = tg --url $runner.url process status --remote --timeout 0 $process | from json
 assert equal $snapshot [started]
 
 # The remote cannot publish completion until both runner readers have returned.
 tg --url $runner.url checkpoint continue runner.process.finish $finish_watch 0
-tg --url $runner.url checkpoint unwatch runner.process.finish $finish_watch
-tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.finish $remote_finish_watch 0 | ignore
+tg --url $runner.url checkpoint disable runner.process.finish $finish_watch
+tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.finish $remote_finish_watch | ignore
 assert equal (job recv --tag $status_job --timeout 10sec) 'data: "finished"'
 assert equal (job recv --tag $status_job --timeout 10sec) 'event: end'
 let output = job recv --tag $wait_job --timeout 10sec
@@ -84,7 +84,7 @@ assert equal $contents 'runner output'
 
 # The normal remote path still serves the process after completion is published.
 tg --url $remote.url --token $root_token checkpoint continue process.control.finish $remote_finish_watch 0
-tg --url $remote.url --token $root_token checkpoint unwatch process.control.finish $remote_finish_watch
+tg --url $remote.url --token $root_token checkpoint disable process.control.finish $remote_finish_watch
 let output = timeout 30s tg --url $local.url wait --remote $process | complete
 success $output "the owning remote must eventually publish completion"
 let query = { location: remote, 'tokens[remote][0]': $remote_token } | url build-query

@@ -14,12 +14,12 @@ tg tag dep $first
 
 # Race a replacement against a checkout holding the checkout lock.
 let checkout_watch = (
-	tg checkpoint watch checkout.named.materialize
+	tg checkpoint enable checkout.named.materialize
 	| from json
 	| get watch
 )
 let indexer_watch = (
-	tg checkpoint watch indexer.database_index_queue.named_node
+	tg checkpoint enable indexer.database_index_queue.named_node
 	| from json
 	| get watch
 )
@@ -28,17 +28,17 @@ let checkout = job spawn {
 	let output = tg checkout dep | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait checkout.named.materialize $checkout_watch 0 | ignore
+tg checkpoint wait checkout.named.materialize $checkout_watch | ignore
 let replacement = job spawn {
 	let job_id = job id
 	let output = tg tag --force dep $second | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait indexer.database_index_queue.named_node $indexer_watch 0 | ignore
+tg checkpoint wait indexer.database_index_queue.named_node $indexer_watch | ignore
 tg checkpoint continue indexer.database_index_queue.named_node $indexer_watch 0
-tg checkpoint unwatch indexer.database_index_queue.named_node $indexer_watch
+tg checkpoint disable indexer.database_index_queue.named_node $indexer_watch
 tg checkpoint continue checkout.named.materialize $checkout_watch 0
-tg checkpoint unwatch checkout.named.materialize $checkout_watch
+tg checkpoint disable checkout.named.materialize $checkout_watch
 success (job recv --tag $checkout --timeout 10sec)
 success (job recv --tag $replacement --timeout 10sec)
 
@@ -47,12 +47,12 @@ assert equal (open $path) 'second' "expected checkout to use the replacement tar
 
 # Race a deletion against a checkout holding the checkout lock.
 let checkout_watch = (
-	tg checkpoint watch checkout.named.materialize
+	tg checkpoint enable checkout.named.materialize
 	| from json
 	| get watch
 )
 let indexer_watch = (
-	tg checkpoint watch indexer.database_index_queue.named_node
+	tg checkpoint enable indexer.database_index_queue.named_node
 	| from json
 	| get watch
 )
@@ -61,17 +61,17 @@ let checkout = job spawn {
 	let output = tg checkout dep | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait checkout.named.materialize $checkout_watch 0 | ignore
+tg checkpoint wait checkout.named.materialize $checkout_watch | ignore
 let deletion = job spawn {
 	let job_id = job id
 	let output = tg tag delete dep | complete
 	$output | job send --tag $job_id 0
 }
-tg checkpoint wait indexer.database_index_queue.named_node $indexer_watch 0 | ignore
+tg checkpoint wait indexer.database_index_queue.named_node $indexer_watch | ignore
 tg checkpoint continue indexer.database_index_queue.named_node $indexer_watch 0
-tg checkpoint unwatch indexer.database_index_queue.named_node $indexer_watch
+tg checkpoint disable indexer.database_index_queue.named_node $indexer_watch
 tg checkpoint continue checkout.named.materialize $checkout_watch 0
-tg checkpoint unwatch checkout.named.materialize $checkout_watch
+tg checkpoint disable checkout.named.materialize $checkout_watch
 success (job recv --tag $checkout --timeout 10sec)
 success (job recv --tag $deletion --timeout 10sec)
 failure (tg checkout dep | complete) "expected checkout not to use the deleted tag"

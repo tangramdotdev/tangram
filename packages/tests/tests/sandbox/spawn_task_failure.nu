@@ -17,7 +17,7 @@ let process = $output.process
 let sandbox = tg process get $process | from json | get sandbox
 
 # Panic the runner's sandbox task during teardown so that the boot ends without its control stream recording the end.
-tg checkpoint panic runner.sandbox.capacity.release --params ({ sandbox: $sandbox } | to json)
+tg checkpoint enable --panic runner.sandbox.capacity.release --params ({ sandbox: $sandbox } | to json)
 tg sandbox destroy $sandbox
 
 let output = timeout 10s tg sandbox wait $sandbox | complete

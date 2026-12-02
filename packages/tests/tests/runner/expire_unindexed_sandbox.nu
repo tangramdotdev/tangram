@@ -26,17 +26,17 @@ let path = artifact {
 }
 
 # Spawn a process with a new sandbox, and hold the sandbox's control connection before the runner's record of the sandbox is submitted.
-let connect = checkpoint watch sandbox.control.connect --token $root_token --url $remote.url
-let submitted = checkpoint watch sandbox.control.index.submitted --token $root_token --url $remote.url
+let connect = checkpoint enable sandbox.control.connect --token $root_token --url $remote.url
+let submitted = checkpoint enable sandbox.control.index.submitted --token $root_token --url $remote.url
 let process = tg --url $local.url build --no-tokens --remote --detach $path | referent node
 let sandbox = checkpoint wait $connect | get params.sandbox
 tg --url $remote.url --token $root_token index
 
 # Hold the index, and let the connection submit the runner's record of the sandbox, which is then not indexed.
-let write = checkpoint watch index.write --token $root_token --url $remote.url
-checkpoint unwatch $connect
+let write = checkpoint enable index.write --token $root_token --url $remote.url
+checkpoint disable $connect
 checkpoint wait $submitted | ignore
-let index = checkpoint watch scheduler.runner.index --params { runner: $created.data.id } --token $root_token --url $remote.url
+let index = checkpoint enable scheduler.runner.index --params { runner: $created.data.id } --token $root_token --url $remote.url
 
 # Kill the runner and advance the remote's clock past the runner ttl, so that the scheduler removes the runner.
 let runner_pid = server_pid $runner.directory
@@ -46,9 +46,9 @@ advance_time $remote 4sec
 
 # Release the index once the scheduler is about to await indexing after it removes the runner.
 checkpoint pass $index | ignore
-checkpoint unwatch $index
-checkpoint unwatch $write
-checkpoint unwatch $submitted
+checkpoint disable $index
+checkpoint disable $write
+checkpoint disable $submitted
 
 # The sandbox is destroyed, and its process finishes with the expiration's error.
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until destroyed $sandbox | complete) 'the sandbox should be destroyed'

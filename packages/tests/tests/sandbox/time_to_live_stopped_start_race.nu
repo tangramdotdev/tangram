@@ -34,8 +34,8 @@ def hold [server: record, write: string] {
 	let sandbox = tg sandbox create --wait --no-tokens --ttl 5s | referent node
 	success (tg run --no-tokens $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 	tg sandbox stop --wait $sandbox
-	let destroy_reserve = checkpoint watch sandbox.destroy.reserve --params { sandbox: $sandbox }
-	let start_reserve = checkpoint watch sandbox.start.reserve --params { sandbox: $sandbox }
+	let destroy_reserve = checkpoint enable sandbox.destroy.reserve --params { sandbox: $sandbox }
+	let start_reserve = checkpoint enable sandbox.start.reserve --params { sandbox: $sandbox }
 	advance_time $server 6sec
 	checkpoint wait $destroy_reserve | ignore
 	let start = job spawn {
@@ -51,12 +51,12 @@ let held = hold $local $write
 let sandbox = $held.sandbox
 checkpoint continue $held.start_reserve
 success (job recv --tag $held.start --timeout 30sec) "the start should succeed"
-let updated = checkpoint watch runner.sandbox.stopped.updated
+let updated = checkpoint enable runner.sandbox.stopped.updated
 checkpoint continue $held.destroy_reserve
 checkpoint pass $updated | ignore
-checkpoint unwatch $updated
-checkpoint unwatch $held.start_reserve
-checkpoint unwatch $held.destroy_reserve
+checkpoint disable $updated
+checkpoint disable $held.start_reserve
+checkpoint disable $held.destroy_reserve
 let output = tg run --no-tokens $'--sandbox=($sandbox)' $read | complete
 success $output "the read should succeed"
 assert ($output.stdout | str contains 'hello') "the file should survive the expiry"
@@ -71,7 +71,7 @@ checkpoint continue $held.start_reserve
 let output = job recv --tag $held.start --timeout 30sec
 failure $output "the start should fail after the expiry"
 assert ($output.stderr | str contains 'the sandbox was destroyed')
-checkpoint unwatch $held.start_reserve
-checkpoint unwatch $held.destroy_reserve
+checkpoint disable $held.start_reserve
+checkpoint disable $held.destroy_reserve
 assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
 failure (tg run --no-tokens $'--sandbox=($sandbox)' $read | complete) "a process should not run in the destroyed sandbox"

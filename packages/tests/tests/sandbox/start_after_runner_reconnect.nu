@@ -41,12 +41,12 @@ let sandbox = tg --url $remote.url --token $root_token sandbox create --no-token
 success (tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 
 # Hold the runner's heartbeats and advance the remote's clock past the runner ttl, so that the remote expires the runner and stops the sandbox while the runner keeps holding its boot.
-let heartbeat = checkpoint watch runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $remote.url
-let expired = checkpoint watch scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $remote.url
+let heartbeat = checkpoint enable runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $remote.url
+let expired = checkpoint enable scheduler.runner.expired --params { runner: $created.data.id } --token $root_token --url $remote.url
 advance_time $remote 4sec
 checkpoint pass $expired
-checkpoint unwatch $expired
-checkpoint unwatch $heartbeat
+checkpoint disable $expired
+checkpoint disable $heartbeat
 tg --url $remote.url --token $root_token index
 assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the remote should stop the sandbox when the runner expires"
 

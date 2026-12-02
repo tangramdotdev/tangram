@@ -27,7 +27,7 @@ let spawned = tg --url $local.url spawn --remote --network --tty=24,80 --verbose
 let process = $spawned.process
 
 # Hold the runner after it receives and acknowledges the tty size request but before it responds.
-let tty_watch = tg --url $runner.url checkpoint watch runner.process.control.tty.received | from json | get watch
+let tty_watch = tg --url $runner.url checkpoint enable runner.process.control.tty.received | from json | get watch
 let local_socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let body = { size: { cols: 100, rows: 30 }, tokens: $spawned.tokens } | to json --raw
 let request = job spawn {
@@ -39,7 +39,7 @@ let request = job spawn {
 	)
 	$status | job send --tag $job_id 0
 }
-success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.tty.received $tty_watch 0 | complete) "the runner must receive the tty size request"
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.tty.received $tty_watch | complete) "the runner must receive the tty size request"
 
 # Kill the runner while it holds the acknowledged tty size request, so that it never sends a response.
 let runner_pid = server_pid $runner.directory

@@ -39,7 +39,7 @@ tg --url $alice_local.url index
 # Hold the blob's store write on the remote so the push stays open after the directory and the file are
 # stored.
 let blob_watch = (
-	tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json)
+	tg --url $remote.url --token $root_token checkpoint enable sync.get.store.object --params ({ id: $blob } | to json)
 	| from json
 	| get watch
 )
@@ -53,7 +53,7 @@ let push = job spawn {
 	let output = tg --no-quiet --url $alice_local.url push $directory o+e>| tee { save --append $push_log } | complete
 	$output | job send --tag $job_id 0
 }
-tg --url $remote.url --token $root_token checkpoint wait sync.get.store.object $blob_watch 0 | ignore
+tg --url $remote.url --token $root_token checkpoint wait sync.get.store.object $blob_watch | ignore
 wait_for_log { log: $push_log } 'tokens[remote][0]'
 let push_lines = open --raw $push_log | lines | where {|line| $line =~ 'tokens\[' }
 let referent = $push_lines | first | str trim | str replace --regex '^info ' ''
@@ -72,7 +72,7 @@ success $stored "the directory should be stored on the remote while the blob is 
 
 # Watch the remote's store read of the blob so the test can prove the pull reaches the held object.
 let queue_watch = (
-	tg --url $remote.url --token $root_token checkpoint watch sync.put.store.object --params ({ id: $blob } | to json)
+	tg --url $remote.url --token $root_token checkpoint enable sync.put.store.object --params ({ id: $blob } | to json)
 	| from json
 	| get watch
 )
@@ -85,13 +85,13 @@ let pull = job spawn {
 }
 
 # The pull reaches the blob before it has arrived.
-let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.put.store.object $queue_watch 0 | complete
+let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.put.store.object $queue_watch | complete
 if $output.exit_code != 0 {
 	let pull_output = try { job recv --tag $pull --timeout 1sec } catch { null }
 	error make { msg: $"the pull should reach the held blob while the push is in progress:\n($pull_output)" }
 }
 tg --url $remote.url --token $root_token checkpoint continue sync.put.store.object $queue_watch 0
-tg --url $remote.url --token $root_token checkpoint unwatch sync.put.store.object $queue_watch
+tg --url $remote.url --token $root_token checkpoint disable sync.put.store.object $queue_watch
 
 # The pull waits for the blob rather than finishing without it.
 let output = try { job recv --tag $pull --timeout 3sec } catch { null }
@@ -101,7 +101,7 @@ if $output != null {
 
 # Release the blob so the push completes.
 tg --url $remote.url --token $root_token checkpoint continue sync.get.store.object $blob_watch 0
-tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $blob_watch
+tg --url $remote.url --token $root_token checkpoint disable sync.get.store.object $blob_watch
 let output = job recv --tag $push --timeout 30sec
 success $output "the push should complete after the blob is released"
 

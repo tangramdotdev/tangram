@@ -42,14 +42,14 @@ let path = artifact {
 
 # Hold the outcome sync.
 let push_watch = (
-	tg --url $runner.url checkpoint watch runner.process.outcome.sync.started
+	tg --url $runner.url checkpoint enable runner.process.outcome.sync.started
 	| from json
 	| get watch
 )
 
 # Start the first build and wait for it to reach its outcome sync.
 let process = tg --url $local_first.url build --no-tokens --detach --remote --user $alice.user.id $path | referent node
-let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $push_watch 0 | complete
+let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $push_watch | complete
 success $output "the first build should reach its outcome sync"
 
 # Index the first process, so that the second build finds it, and require a cached process, so that a new process cannot win over the cache hit.
@@ -76,7 +76,7 @@ if $output != null {
 
 # Release the sync. The read carries the authorization token for the process sync, so it retries until the contents land.
 tg --url $runner.url checkpoint continue runner.process.outcome.sync.started $push_watch 0
-tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.started $push_watch
+tg --url $runner.url checkpoint disable runner.process.outcome.sync.started $push_watch
 
 # The read completes with the pushed contents.
 let output = job recv --tag $read --timeout 30sec

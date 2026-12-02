@@ -31,7 +31,7 @@ let command = tg --url $url --token $root_token build $'($id)#hello' | str trim
 let sandbox = tg --url $url --token $root_token sandbox create --wait --no-tokens | referent node
 
 # Spawn into the sandbox, and hold the scheduler before it sends the spawn to the sandbox's runner.
-let spawn = checkpoint watch scheduler.process.spawn --params { sandbox: $sandbox } --token $root_token --url $url
+let spawn = checkpoint enable scheduler.process.spawn --params { sandbox: $sandbox } --token $root_token --url $url
 let job = job spawn {
 	let id = job id
 	timeout 60s tg --url $url --token $root_token process spawn --no-tokens $'--sandbox=($sandbox)' $command | complete | job send --tag $id 0
@@ -47,7 +47,7 @@ success (timeout 30s tg --url $url --token $root_token sandbox stop --wait $sand
 success (timeout 30s tg --url $url --token $root_token sandbox start --wait $sandbox | complete) "the start should succeed"
 
 # Let the scheduler offer the process, which is for the boot that ended. The runner says no, and the scheduler finishes the process as failed.
-checkpoint unwatch $spawn
+checkpoint disable $spawn
 job recv --tag $job --timeout 60sec | ignore
 let outcome = tg --url $url --token $root_token wait $process | from json
 assert equal $outcome.exit 1 "the process should fail"

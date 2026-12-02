@@ -19,7 +19,7 @@ let runner = server spawn --name runner --config {
 let url = $remote.url
 
 # Hold the runner after it accepts the boot and before it sends its yes.
-let accepted = checkpoint watch runner.control.offer_boot.accepted --url $runner.url
+let accepted = checkpoint enable runner.control.offer_boot.accepted --url $runner.url
 
 # Create a sandbox whose creation fails on the runner.
 let job = job spawn {
@@ -36,6 +36,6 @@ assert equal $data.status destroyed
 assert equal $data.error.source.node.message "sandbox mounts at or beneath /dev, /proc, and /sys are not supported" "the sandbox should record the creation error"
 
 # Let the runner send its yes, and the create returns the sandbox.
-checkpoint unwatch $accepted
+checkpoint disable $accepted
 let output = job recv --tag $job --timeout 60sec
 success $output "the create should return the sandbox"

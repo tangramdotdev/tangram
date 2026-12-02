@@ -5,17 +5,17 @@ where
 	L: tg::instance::Checkpoint,
 	R: tg::instance::Checkpoint,
 {
-	fn try_watch_checkpoint(
+	fn try_enable_checkpoint(
 		&self,
 		checkpoint: &str,
-		arg: tg::checkpoint::watch::Arg,
-	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::watch::Output>>> {
+		arg: tg::checkpoint::enable::Arg,
+	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::enable::Output>>> {
 		match self {
-			tg::Either::Left(instance) => {
-				instance.try_watch_checkpoint(checkpoint, arg).left_future()
-			},
+			tg::Either::Left(instance) => instance
+				.try_enable_checkpoint(checkpoint, arg)
+				.left_future(),
 			tg::Either::Right(instance) => instance
-				.try_watch_checkpoint(checkpoint, arg)
+				.try_enable_checkpoint(checkpoint, arg)
 				.right_future(),
 		}
 	}
@@ -24,14 +24,14 @@ where
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		hit: u64,
+		after: Option<u64>,
 	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::wait::Output>>> {
 		match self {
 			tg::Either::Left(instance) => instance
-				.try_wait_checkpoint_hit(checkpoint, watch, hit)
+				.try_wait_checkpoint_hit(checkpoint, watch, after)
 				.left_future(),
 			tg::Either::Right(instance) => instance
-				.try_wait_checkpoint_hit(checkpoint, watch, hit)
+				.try_wait_checkpoint_hit(checkpoint, watch, after)
 				.right_future(),
 		}
 	}
@@ -52,17 +52,17 @@ where
 		}
 	}
 
-	fn try_unwatch_checkpoint(
+	fn try_disable_checkpoint(
 		&self,
 		checkpoint: &str,
 		watch: u64,
 	) -> impl Future<Output = tg::Result<Option<()>>> {
 		match self {
 			tg::Either::Left(instance) => instance
-				.try_unwatch_checkpoint(checkpoint, watch)
+				.try_disable_checkpoint(checkpoint, watch)
 				.left_future(),
 			tg::Either::Right(instance) => instance
-				.try_unwatch_checkpoint(checkpoint, watch)
+				.try_disable_checkpoint(checkpoint, watch)
 				.right_future(),
 		}
 	}
@@ -79,33 +79,6 @@ where
 			tg::Either::Right(instance) => instance
 				.try_abort_checkpoint(checkpoint, arg)
 				.right_future(),
-		}
-	}
-
-	fn try_panic_checkpoint(
-		&self,
-		checkpoint: &str,
-		arg: tg::checkpoint::panic::Arg,
-	) -> impl Future<Output = tg::Result<Option<()>>> {
-		match self {
-			tg::Either::Left(instance) => {
-				instance.try_panic_checkpoint(checkpoint, arg).left_future()
-			},
-			tg::Either::Right(instance) => instance
-				.try_panic_checkpoint(checkpoint, arg)
-				.right_future(),
-		}
-	}
-
-	fn try_unpanic_checkpoint(
-		&self,
-		checkpoint: &str,
-	) -> impl Future<Output = tg::Result<Option<()>>> {
-		match self {
-			tg::Either::Left(instance) => instance.try_unpanic_checkpoint(checkpoint).left_future(),
-			tg::Either::Right(instance) => {
-				instance.try_unpanic_checkpoint(checkpoint).right_future()
-			},
 		}
 	}
 }

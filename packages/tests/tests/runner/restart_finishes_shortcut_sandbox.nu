@@ -6,11 +6,11 @@ for directory in [true false] {
 	let server = server spawn --config { advanced: { checkpoints: true } }
 
 	# Spawn a process with a new sandbox, and hold it once the runner created the sandbox, before the process starts.
-	let inserted = checkpoint watch runner.sandbox.state.inserted
+	let inserted = checkpoint enable runner.sandbox.state.inserted
 	job spawn {
 		tg spawn --no-tokens --sandbox --executable /bin/sh -- -c 'exit 0' | complete | ignore
 	}
-	let sandbox = checkpoint wait $inserted 0 | get params.sandbox
+	let sandbox = checkpoint wait $inserted | get params.sandbox
 	tg index
 	let queued = tg ps --status queued | from json
 	assert equal ($queued | length) 1 'the process should be queued'
