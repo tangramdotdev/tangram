@@ -1517,14 +1517,16 @@ async fn publish_checkin(
 	path: PathBuf,
 	solve: bool,
 ) -> tg::Result<tg::Referent<tg::object::Id>> {
-	let path_display = path.display().to_string();
+	// Resolve dependencies again after earlier steps have updated their tags.
 	let options = tg::checkin::Options {
 		lock: None,
 		root: true,
 		solve,
 		source_dependencies: false,
+		watch: Some(false),
 		..tg::checkin::Options::default()
 	};
+	let path_display = path.display().to_string();
 	let args = tg::checkin::Arg {
 		path,
 		options,
