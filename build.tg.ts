@@ -212,28 +212,26 @@ export const image = async (arg: {
 		);
 	}
 
-	// Give each executable library paths that hold only the libraries that it needs, so that the image does not carry the toolchain.
-	const strategy = { TANGRAM_LINKER_LIBRARY_PATH_STRATEGY: "isolate" };
-	const packageArg = { build: buildMachine, env: strategy, host };
+	const packageArg = { build: buildMachine, host };
 	const executable = (directory: Promise<tg.Directory>, path: string) =>
 		directory.then((directory) => directory.get(path)).then(tg.File.expect);
 
 	// Collect the programs that the server runs, the entrypoint, and the GNU env that the entrypoint uses to give a command the default actions for SIGINT and SIGQUIT, which the utilities' env cannot do, without the rest of their packages.
-	const squashfs = squashfsTools.runtime(packageArg);
-	const xtables = iptables.runtime(packageArg);
+	const squashfs = squashfsTools.build(packageArg);
+	const xtables = iptables.build(packageArg);
 	const bin: Record<string, tg.Unresolved<tg.Artifact>> = {
 		"cloud-hypervisor": executable(
 			cloudHypervisor({ host }),
 			"bin/cloud-hypervisor",
 		),
-		curl: executable(curl.runtime(packageArg), "bin/curl"),
+		curl: executable(curl.build(packageArg), "bin/curl"),
 		"docker-entrypoint.sh": source_
 			.get("packages/release/image/entrypoint.sh")
 			.then(tg.File.expect),
 		env: executable(std.utils.coreutils.build(packageArg), "bin/env"),
-		fusermount3: executable(libfuse.runtime(packageArg), "bin/fusermount3"),
+		fusermount3: executable(libfuse.build(packageArg), "bin/fusermount3"),
 		mksquashfs: executable(squashfs, "bin/mksquashfs"),
-		nft: executable(nftables.runtime(packageArg), "bin/nft"),
+		nft: executable(nftables.build(packageArg), "bin/nft"),
 		passt: executable(passt(packageArg), "bin/passt"),
 		pasta: tg.symlink("passt"),
 		unsquashfs: executable(squashfs, "bin/unsquashfs"),
@@ -260,7 +258,6 @@ export const image = async (arg: {
 			})
 				.then((directory) => directory.get("bin/tangram"))
 				.then(tg.File.expect)
-				.then(std.wrap.runtime)
 		: arg.release!.get("tangram").then(tg.File.expect);
 	bin["tangram"] = tangram;
 	bin["tg"] = tg.symlink("tangram");
@@ -295,7 +292,7 @@ export const image = async (arg: {
 	// Add a shell and the basic utilities as a layer of their own.
 	const utils = await std.bootstrap.utils(host).then(tg.Directory.expect);
 
-	// Run the server by default, start a server on demand for any other command, and keep the state directory in a volume. The entrypoint runs a server command directly, and stops the server that any other command started when the command exits. The CLI reads the packaged configuration, which serves from the state directory, by default.
+	// Run the server by default, start a server on demand for any other command, and keep the state directory in a volume. The entrypoint runs a server command directly, and stops the server that any other command started when the command exits. The CLI reads the packaged configuration, which serves from the state directory, by default. The image copies each wrapper with only the files that it loads at run time, so that it does not hold the toolchains that built them.
 	return await std.image({
 		cmd: ["serve"],
 		entrypoint: ["/bin/docker-entrypoint.sh"],
