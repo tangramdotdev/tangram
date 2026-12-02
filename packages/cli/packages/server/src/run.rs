@@ -187,7 +187,10 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				.build()
 				.map_err(|error| tg::error!(!error, "failed to create the tokio runtime"))?;
 			let result = runtime.block_on(future);
-			drop(runtime);
+
+			// Shut down the runtime without waiting for its blocking tasks, such as DNS lookups whose results nothing awaits after the server has shut down, so that the process exits promptly.
+			runtime.shutdown_background();
+
 			result
 		})
 		.await
