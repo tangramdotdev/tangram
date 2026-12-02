@@ -27,8 +27,8 @@ assert ($output.stderr | str contains "failed to find the remote") $"the request
 # A runner may not add a remote, or delete one by ID.
 let output = tg --token $token.token remote put other $remote.url | complete
 failure $output "a runner should not add a remote"
-assert ($output.stderr | str contains "unauthorized") $"the request should be unauthorized: ($output.stderr)"
+assert ($output.stderr | str contains "a runner cannot own remotes; set runner.remote in the runner's configuration") $"the request should tell the runner to configure its remote: ($output.stderr)"
 let output = tg --token $token.token remote delete $default.id | complete
 failure $output "a runner should not delete a remote by ID"
-assert ($output.stderr | str contains "unauthorized") $"the request should be unauthorized: ($output.stderr)"
+assert ($output.stderr | str contains "a runner cannot own remotes; set runner.remote in the runner's configuration") $"the request should tell the runner to configure its remote: ($output.stderr)"
 assert equal (tg --token $root remote get default | from json).url $remote.url "the remote should remain"

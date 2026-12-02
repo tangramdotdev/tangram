@@ -29,7 +29,7 @@ impl Component {
 				.await?
 				.is_none()
 		{
-			return Err(tg::error!("unauthorized"));
+			return Err(Self::no_remotes_error(session));
 		}
 		if arg.trusted && !matches!(session.context.principal, tg::Principal::Root) {
 			return Err(tg::error!("unauthorized"));

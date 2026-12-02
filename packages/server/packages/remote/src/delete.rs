@@ -31,7 +31,7 @@ impl Component {
 				.await?
 				.is_none()
 		{
-			return Err(tg::error!("unauthorized"));
+			return Err(Self::no_remotes_error(session));
 		}
 		let Some(principal) = self
 			.try_resolve_remote_selector_principal(session, remote, arg.principal)

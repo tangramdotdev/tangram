@@ -20,6 +20,16 @@ impl Component {
 		Ok(())
 	}
 
+	/// Create the error for a caller that owns no remotes, which tells a runner to configure its remote.
+	pub(crate) fn no_remotes_error(session: &Session) -> tg::Error {
+		if matches!(session.context.principal, tg::Principal::Runner(_)) {
+			return tg::error!(
+				"a runner cannot own remotes; set runner.remote in the runner's configuration"
+			);
+		}
+		tg::error!("unauthorized")
+	}
+
 	/// Resolve the principal whose remotes a request uses from the arg, or else from the session, where the anonymous principal and runners own no remotes.
 	pub(crate) async fn try_resolve_remote_arg_principal(
 		&self,
