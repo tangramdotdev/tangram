@@ -4,46 +4,20 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let path = artifact {
-	tangram.ts: '
-		export function a() { return tg.directory({
-			"b": tg.build(b),
-			"c": tg.build(c),
-			"d": tg.build(d),
-			"e": tg.build(e),
-		}); }
-		export function b() { return tg.directory({
-			"f": tg.build(f),
-		}); }
-		export function c() { return tg.directory({
-			"g": tg.build(g),
-		}); }
-		export function d() { return tg.directory({
-			"h": tg.build(h),
-		}); }
-		export function e() { return tg.file("e"); }
-		export function f() { return tg.file("f"); }
-		export function g() { return tg.file("g"); }
-		export function h() { return tg.file("h"); }
-	'
+# Store the leaves, then store the directories that refer to them.
+def put-directory [entries: record] {
+	let entries = $entries | transpose name id | each { |entry| $'"($entry.name)":($entry.id)' } | str join ','
+	tg put --no-tokens ('tg.directory({' + $entries + '})') | referent node
 }
 
-# Build all exports and get their object IDs.
-let a_id = tg build --no-tokens ($path + '#a') | str trim
-
-let b_id = tg build --no-tokens ($path + '#b') | str trim
-
-let c_id = tg build --no-tokens ($path + '#c') | str trim
-
-let d_id = tg build --no-tokens ($path + '#d') | str trim
-
-let e_id = tg build --no-tokens ($path + '#e') | str trim
-
-let f_id = tg build --no-tokens ($path + '#f') | str trim
-
-let g_id = tg build --no-tokens ($path + '#g') | str trim
-
-let h_id = tg build --no-tokens ($path + '#h') | str trim
+let e_id = tg put --no-tokens 'tg.file("e")' | referent node
+let f_id = tg put --no-tokens 'tg.file("f")' | referent node
+let g_id = tg put --no-tokens 'tg.file("g")' | referent node
+let h_id = tg put --no-tokens 'tg.file("h")' | referent node
+let b_id = put-directory { f: $f_id }
+let c_id = put-directory { g: $g_id }
+let d_id = put-directory { h: $h_id }
+let a_id = put-directory { b: $b_id, c: $c_id, d: $d_id, e: $e_id }
 
 # Tag c and h.
 tg tag c $c_id
