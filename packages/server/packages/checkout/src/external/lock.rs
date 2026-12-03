@@ -5,6 +5,7 @@ use {
 		path::PathBuf,
 	},
 	tangram_client::prelude::*,
+	tangram_server_checkin_core::FileLockfile,
 	tangram_server_core::Session,
 };
 
@@ -50,10 +51,13 @@ impl Component {
 			let path = state.path.join(tg::module::LOCKFILE_FILE_NAME);
 			Output::File { contents, path }
 		} else if state.artifact.is_file() {
+			// Read the sibling lockfile.
+			let lockfile = tangram_server_checkin_core::read_file_lockfile(&state.path)?;
+
+			// Determine the lock kind.
 			let lock_kind = state.arg.lock.unwrap();
 			let lock_kind = if matches!(lock_kind, tg::checkout::Lock::Auto) {
-				let lockfile_path = state.path.with_extension("lock");
-				if std::fs::metadata(&lockfile_path).is_ok_and(|metadata| metadata.is_file()) {
+				if matches!(lockfile, FileLockfile::Lock(_)) {
 					tg::checkout::Lock::File
 				} else {
 					tg::checkout::Lock::Attr
@@ -68,9 +72,25 @@ impl Component {
 					Output::Attr(contents)
 				},
 				tg::checkout::Lock::File => {
+					// Do not write the lock over the checkout or over a sibling that is not a lock.
+					let Some(path) = tangram_server_checkin_core::file_lockfile_path(&state.path)
+					else {
+						return Err(tg::error!(
+							path = %state.path.display(),
+							"the checkout path has the lock extension"
+						));
+					};
+					if matches!(lockfile, FileLockfile::Other) {
+						return Err(tg::error!(
+							path = %path.display(),
+							"the lockfile path has a file that is not a lock"
+						));
+					}
+
+					// Serialize the lock.
 					let contents = serde_json::to_vec_pretty(&lock)
 						.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
-					let path = state.path.with_extension("lock");
+
 					Output::File { contents, path }
 				},
 				tg::checkout::Lock::Auto => unreachable!(),
@@ -85,8 +105,11 @@ impl Component {
 	pub(super) fn checkout_write_lock(state: &super::State) -> tg::Result<()> {
 		match &state.lock {
 			Some(Output::Attr(_)) => {
-				// The shared xattr writer has already written the lock xattr.
-				std::fs::remove_file(state.path.with_extension("lock")).ok();
+				// The shared xattr writer has already written the lock xattr. Remove the sibling only if it is a lock.
+				let lockfile = tangram_server_checkin_core::read_file_lockfile(&state.path)?;
+				if matches!(lockfile, FileLockfile::Lock(_)) {
+					std::fs::remove_file(state.path.with_extension("lock")).ok();
+				}
 			},
 			Some(Output::File { contents, path }) => {
 				if state.artifact.is_file() {
