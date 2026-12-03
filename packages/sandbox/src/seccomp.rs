@@ -13,6 +13,12 @@ const SYS_FUTEX_WAKE: libc::c_long = 454;
 const SYS_MAP_SHADOW_STACK: libc::c_long = 453;
 const SYS_MSEAL: libc::c_long = 462;
 
+// The libc crate does not define this syscall number for the aarch64 musl target.
+#[cfg(target_arch = "aarch64")]
+const SYS_KEXEC_FILE_LOAD: libc::c_long = 294;
+#[cfg(target_arch = "x86_64")]
+const SYS_KEXEC_FILE_LOAD: libc::c_long = 320;
+
 const CLONE_NAMESPACE_FLAGS: u32 = libc::CLONE_NEWCGROUP as u32
 	| libc::CLONE_NEWIPC as u32
 	| libc::CLONE_NEWNET as u32
@@ -635,7 +641,7 @@ fn denied_syscalls() -> Vec<u32> {
 		libc::SYS_iopl,
 		libc::SYS_kcmp,
 		#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
-		libc::SYS_kexec_file_load,
+		SYS_KEXEC_FILE_LOAD,
 		libc::SYS_kexec_load,
 		libc::SYS_lookup_dcookie,
 		SYS_MAP_SHADOW_STACK,
