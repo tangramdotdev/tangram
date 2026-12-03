@@ -40,7 +40,7 @@ impl Component {
 		}
 
 		// Create the lock.
-		let (lock, module) = self
+		let lock = self
 			.checkout_create_lock(session, &state.artifact, state.arg.dependencies)
 			.map_err(|error| tg::error!(!error, "failed to create the lock"))?;
 
@@ -56,14 +56,8 @@ impl Component {
 			let path = state.path.join(tg::module::LOCKFILE_FILE_NAME);
 			Output::File { contents, path }
 		} else if state.artifact.is_file() {
-			// Get the path of the lockfile, which only a module has. The file is a module if the path's name declares it to be one, or if the artifact is a module, in which case the checkout writes its module xattr.
-			let module =
-				module.is_some() || tg::module::try_module_kind_for_name(&state.path).is_some();
-			let lockfile_path = if module {
-				tg::module::lockfile_path_for_module(&state.path)
-			} else {
-				None
-			};
+			// Get the path of the lockfile, which only a file whose name is a module's has.
+			let lockfile_path = tg::module::lockfile_path_for_module(&state.path);
 
 			// Determine the lock kind.
 			let lock_kind = state.arg.lock.unwrap();
@@ -89,11 +83,11 @@ impl Component {
 					}
 				},
 				tg::checkout::Lock::File => {
-					// Do not write a lockfile for a file that is not a module.
+					// Do not write a lockfile for a file whose name is not a module's.
 					let Some(path) = lockfile_path else {
 						return Err(tg::error!(
 							path = %state.path.display(),
-							"cannot write a lockfile for a file that is not a module"
+							"cannot write a lockfile for a file whose name is not a module's"
 						));
 					};
 
@@ -144,7 +138,7 @@ impl Component {
 		session: &Session,
 		artifact: &tg::artifact::Id,
 		dependencies: bool,
-	) -> tg::Result<(tg::graph::data::Leaf, Option<tg::module::Kind>)> {
+	) -> tg::Result<tg::graph::data::Leaf> {
 		// Create the state.
 		let mut state = State {
 			dependencies,
@@ -157,7 +151,7 @@ impl Component {
 
 		// Create the nodes.
 		let edge = tg::graph::data::Edge::Object(artifact.clone());
-		let index = self.checkout_create_lock_inner(session, &mut state, &edge)?;
+		self.checkout_create_lock_inner(session, &mut state, &edge)?;
 		let nodes: Vec<_> = state
 			.nodes
 			.into_iter()
@@ -169,19 +163,13 @@ impl Component {
 			})
 			.collect::<tg::Result<_>>()?;
 
-		// Get the module kind of the artifact, if it is a file.
-		let module = match nodes.get(index) {
-			Some(tg::graph::data::Node::File(file)) => file.module,
-			_ => None,
-		};
-
 		// Create the lock.
 		let lock = tg::graph::data::Leaf { nodes };
 
 		// Strip the lock.
 		let lock = tangram_server_checkin_common::strip_lock(lock, false);
 
-		Ok((lock, module))
+		Ok(lock)
 	}
 
 	fn checkout_create_lock_inner(

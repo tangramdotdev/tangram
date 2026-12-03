@@ -32,7 +32,7 @@ tg checkout --lock=attr --dependencies=false $id --path $path
 tg checkout --force --dependencies=false $id --path $path
 
 # The sibling lockfile should not exist.
-let lockfile_path = $path | path parse | update extension "lock" | path join
+let lockfile_path = $"($path).lock"
 assert (not ($lockfile_path | path exists))
 
 # The xattr should exist.

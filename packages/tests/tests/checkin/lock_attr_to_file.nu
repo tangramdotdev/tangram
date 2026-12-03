@@ -23,6 +23,6 @@ tg checkin --no-tokens --no-watch --lock=attr $module_path | ignore
 tg checkin --no-tokens --no-watch --lock=file $module_path | ignore
 
 # The lock should be in the sibling lockfile and not in the xattr.
-assert ($path | path join package main.tg.lock | path exists) 'the lockfile should exist'
+assert ($path | path join package main.tg.ts.lock | path exists) 'the lockfile should exist'
 let xattrs = xattr_list $module_path | where { |name| $name == 'user.tangram.lock' }
 assert ($xattrs | is-empty) 'the xattr should not exist'

@@ -42,7 +42,7 @@ let checkin = job spawn {
 tg checkpoint wait checkin.watch.update $checkpoint_watch | ignore
 
 # Synchronously deliver the event of the lockfile, which the checkin's own lock write causes.
-tg watch touch $module_path ($path | path join package main.tg.lock)
+tg watch touch $module_path ($path | path join package main.tg.ts.lock)
 
 tg checkpoint continue checkin.watch.update $checkpoint_watch 0
 tg checkpoint unwatch checkin.watch.update $checkpoint_watch

@@ -212,24 +212,16 @@ pub fn try_module_kind_for_file(path: &Path) -> tg::Result<Option<tg::module::Ki
 	tg::file::xattrs::read_module(path)
 }
 
-/// Get the path of the lockfile of a module, which is its sibling with the `lock` extension. A module with the `lock` extension in any case has none, because that path is the module itself on a case-insensitive file system.
+/// Get the path of the lockfile of a file, which only a file whose name is a module's has. It is `tangram.lock` beside a root module, and otherwise the module's name with `.lock` appended, such as `foo.tg.ts.lock`. The lock of any other file, including a module by its module xattr, is only in its lockattr.
 #[must_use]
 pub fn lockfile_path_for_module(path: &Path) -> Option<PathBuf> {
-	if path
-		.extension()
-		.is_some_and(|extension| extension.eq_ignore_ascii_case("lock"))
-	{
-		return None;
+	try_module_kind_for_name(path)?;
+	if is_root_module_path(path) {
+		return Some(path.with_file_name(LOCKFILE_FILE_NAME));
 	}
-	Some(path.with_extension("lock"))
-}
-
-/// Get the path of the lockfile of a file, which only a module has. The lock of any other file is only in its lockattr.
-pub fn try_lockfile_path_for_file(path: &Path) -> tg::Result<Option<PathBuf>> {
-	if try_module_kind_for_file(path)?.is_none() {
-		return Ok(None);
-	}
-	Ok(lockfile_path_for_module(path))
+	let mut name = path.file_name()?.to_owned();
+	name.push(".lock");
+	Some(path.with_file_name(name))
 }
 
 pub async fn try_get_root_module_file_name(

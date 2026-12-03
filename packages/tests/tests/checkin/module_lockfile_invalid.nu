@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Checking in a module whose sibling with the lock extension is not a Tangram lock fails and leaves the sibling unchanged, because that path is the module's lockfile.
+# Checking in a module whose lockfile is not a Tangram lock fails and leaves the lockfile unchanged.
 
 let local = server spawn
 
@@ -9,9 +9,9 @@ let path = artifact {
 	bar.tg.ts: '
 		import "foo"
 	'
-	bar.tg.lock: 'version = 4'
+	bar.tg.ts.lock: 'version = 4'
 }
-let lockfile_path = $path | path join 'bar.tg.lock'
+let lockfile_path = $path | path join 'bar.tg.ts.lock'
 let contents = open --raw $lockfile_path
 
 tg tag foo ($path | path join 'foo.tg.ts')

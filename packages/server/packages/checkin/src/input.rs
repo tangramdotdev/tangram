@@ -204,8 +204,8 @@ impl Component {
 			|error| tg::error!(!error, path = %item.path.display(), "failed to get the metadata"),
 		)?;
 
-		// Skip ignored files, unless the path is in the store path.
-		if !state
+		// Skip ignored files, unless the path is in the store path. A file's dependency on an ignored path, such as an import of a lockfile, is an error.
+		let ignored = !state
 			.store_path
 			.is_some_and(|store_path| item.path.starts_with(store_path))
 			&& state
@@ -221,8 +221,19 @@ impl Component {
 				})
 				.transpose()
 				.map_err(|error| tg::error!(!error, "failed to ignore"))?
-				.is_some_and(|ignore| ignore)
-		{
+				.is_some_and(|ignore| ignore);
+		if ignored {
+			if let Some(Parent {
+				variant: ParentVariant::FileDependency(reference),
+				..
+			}) = &item.parent
+			{
+				return Err(tg::error!(
+					path = %item.path.display(),
+					%reference,
+					"cannot depend on an ignored path"
+				));
+			}
 			return Ok(());
 		}
 

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# --lock=file fails for a file with a tag dependency that is not a module, such as a Cargo.toml beside a Cargo.lock, and leaves the sibling with the lock extension unchanged, because only a module has a lockfile.
+# --lock=file fails for a file with a tag dependency that is not a module, such as a Cargo.toml beside a Cargo.lock, and leaves the sibling with the lock extension unchanged, because only a file whose name is a module's has a lockfile.
 
 let local = server spawn
 
@@ -46,8 +46,8 @@ success $output 'the checkin of a file that is not a module should succeed'
 
 # The checkin should fail rather than write a lockfile.
 let output = tg checkin --no-tokens --lock=file $path | complete
-failure $output 'the checkin should not write a lockfile for a file that is not a module'
-assert ($output.stderr | str contains 'cannot write a lockfile for a file that is not a module')
+failure $output "the checkin should not write a lockfile for a file whose name is not a module's"
+assert ($output.stderr | str contains "cannot write a lockfile for a file whose name is not a module's")
 
 # The sibling should be unchanged.
 assert equal (open --raw $lockfile_path) $contents 'the checkins should leave the sibling unchanged'

@@ -1335,11 +1335,15 @@ impl Compiler {
 	/// Find the lockfile for a given path.
 	pub async fn find_lockfile_for_path(&self, path: &Path) -> Option<document::Lockfile> {
 		// Find the lockfile of the file, and the nearest lockfile of an ancestor.
-		let mut paths = vec![path.with_extension("lock")];
+		let mut paths = tg::module::lockfile_path_for_module(path)
+			.into_iter()
+			.collect::<Vec<_>>();
 		for ancestor in path.parent()?.ancestors() {
 			let candidate = ancestor.join(tg::module::LOCKFILE_FILE_NAME);
 			if tokio::fs::try_exists(&candidate).await.unwrap_or(false) {
-				paths.push(candidate);
+				if !paths.contains(&candidate) {
+					paths.push(candidate);
+				}
 				break;
 			}
 		}

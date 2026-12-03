@@ -2,7 +2,7 @@ use {
 	crate::{Component, Graph, Variant},
 	std::{
 		collections::{BTreeMap, HashSet, VecDeque},
-		path::{Path, PathBuf},
+		path::Path,
 		sync::Arc,
 	},
 	tangram_client::prelude::*,
@@ -36,9 +36,9 @@ impl Component {
 			return Ok((lock, None));
 		}
 
-		// Get the path of the lockfile of a file, which only a module has.
+		// Get the path of the lockfile of a file, which only a file whose name is a module's has.
 		let lockfile_path = if root_node.variant.is_file() {
-			Self::checkin_file_lockfile_path(root).await?
+			tg::module::lockfile_path_for_module(root)
 		} else {
 			None
 		};
@@ -176,18 +176,18 @@ impl Component {
 					},
 
 					tg::checkin::Lock::File => {
-						// Do not write a lockfile for a file that is not a module.
+						// Do not write a lockfile for a file whose name is not a module's.
 						if lockfile_path.is_none() && !lock.nodes.is_empty() {
 							return Err(tg::error!(
 								path = %root.display(),
-								"cannot write a lockfile for a file that is not a module"
+								"cannot write a lockfile for a file whose name is not a module's"
 							));
 						}
 
 						// Remove an existing lockattr.
 						Self::checkin_remove_lockattr(root).await;
 
-						// A file that is not a module has no lockfile to remove or write.
+						// A file whose name is not a module's has no lockfile to remove or write.
 						let Some(lockfile_path) = lockfile_path else {
 							return Ok((expected, lock_write));
 						};
@@ -294,13 +294,6 @@ impl Component {
 			}
 			false
 		})
-	}
-
-	async fn checkin_file_lockfile_path(root: &Path) -> tg::Result<Option<PathBuf>> {
-		let root = root.to_owned();
-		tokio::task::spawn_blocking(move || tg::module::try_lockfile_path_for_file(&root))
-			.await
-			.map_err(|error| tg::error!(!error, "the lockfile path task panicked"))?
 	}
 
 	async fn checkin_lockfile_exists(lockfile_path: Option<&Path>) -> bool {

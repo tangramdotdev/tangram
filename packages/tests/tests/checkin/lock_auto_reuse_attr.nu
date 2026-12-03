@@ -48,7 +48,7 @@ let path = artifact {
 
 tg checkin --no-tokens ($path | path join 'foo.tg.ts') --update a | referent node
 
-let lockfile_path = $path | path join 'foo.tg.lock'
+let lockfile_path = $path | path join 'foo.tg.ts.lock'
 assert (not ($lockfile_path | path exists))
 
 let lock = xattr_read 'user.tangram.lock' ($path | path join 'foo.tg.ts') | from json
