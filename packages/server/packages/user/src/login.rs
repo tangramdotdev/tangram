@@ -30,7 +30,7 @@ pub(super) fn create_token() -> String {
 }
 
 pub(super) fn create_code() -> String {
-	let bytes = rand::random::<[u8; 5]>();
+	let bytes = rand::random::<[u8; 16]>();
 	tg::id::ENCODING.encode(&bytes)
 }
 
@@ -417,5 +417,21 @@ impl Component {
 		}
 
 		Ok(ControlFlow::Break(user))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn create_code_has_128_bits_of_entropy() {
+		let first = create_code();
+		let second = create_code();
+		assert_eq!(first.len(), 26);
+		assert_eq!(second.len(), 26);
+		assert_ne!(first, second);
+		let decoded = tg::id::ENCODING.decode(first.as_bytes()).unwrap();
+		assert_eq!(decoded.len(), 16);
 	}
 }
