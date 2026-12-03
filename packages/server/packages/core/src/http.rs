@@ -123,14 +123,21 @@ impl Server {
 				Listener::Tcp(listener)
 			},
 			Some("https") => {
-				let host = url.host().ok_or_else(|| tg::error!(%url, "invalid url"))?;
-				let port = url
-					.port_or_known_default()
-					.ok_or_else(|| tg::error!(%url, "invalid url"))?;
-				let listener = tokio::net::TcpListener::bind(format!("{host}:{port}"))
-					.await
-					.map_err(|error| tg::error!(!error, "failed to bind"))?;
-				Listener::Tcp(listener)
+				#[cfg(not(feature = "tls"))]
+				{
+					return Err(tg::error!("tls is not enabled"));
+				}
+				#[cfg(feature = "tls")]
+				{
+					let host = url.host().ok_or_else(|| tg::error!(%url, "invalid url"))?;
+					let port = url
+						.port_or_known_default()
+						.ok_or_else(|| tg::error!(%url, "invalid url"))?;
+					let listener = tokio::net::TcpListener::bind(format!("{host}:{port}"))
+						.await
+						.map_err(|error| tg::error!(!error, "failed to bind"))?;
+					Listener::Tcp(listener)
+				}
 			},
 			Some("http+unix") => {
 				let path = url.host().ok_or_else(|| tg::error!(%url, "invalid url"))?;
@@ -173,6 +180,11 @@ impl Server {
 		origin: Origin,
 		stopper: Stopper,
 	) {
+		#[cfg(not(feature = "tls"))]
+		if matches!(config.url.scheme(), Some("https")) || config.tls.is_some() {
+			tracing::error!(url = %config.url, "tls is not enabled");
+			return;
+		}
 		#[cfg(feature = "tls")]
 		let tls = if matches!(config.url.scheme(), Some("https")) {
 			let Some(tls_config) = config.tls.as_ref() else {
@@ -824,4 +836,18 @@ fn request_timeout_response() -> http::Response<BoxBody> {
 		.bytes(bytes)
 		.unwrap()
 		.boxed_body()
+}
+
+#[cfg(all(test, not(feature = "tls")))]
+mod tests {
+	use super::*;
+
+	#[tokio::test]
+	async fn listen_rejects_https_without_tls_feature() {
+		let url = "https://127.0.0.1:0".parse().unwrap();
+		let Err(error) = Server::listen(&url).await else {
+			panic!("expected https listener to be rejected without the tls feature");
+		};
+		assert_eq!(error.to_string(), "tls is not enabled");
+	}
 }
