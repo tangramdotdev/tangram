@@ -33,9 +33,6 @@ import nodejs from "nodejs" with {
 import nushell from "nushell" with {
 	source: "../packages/packages/nushell.tg.ts",
 };
-import openssl from "openssl" with {
-	source: "../packages/packages/openssl.tg.ts",
-};
 import passt from "passt" with { source: "../packages/packages/passt.tg.ts" };
 import procps from "procps" with {
 	source: "../packages/packages/procps.tg.ts",
@@ -742,7 +739,7 @@ const buildIntegration = async (arg: {
 	// Link the proxied dependencies with mold, so that rustflags that select mold also work in the proxy's sandboxes.
 	const sdk = { linker: "mold" as const };
 
-	// Link libcap-ng, libseccomp, and OpenSSL statically, because the test sandboxes do not contain the host's libraries.
+	// Link libcap-ng and libseccomp statically, because the test sandboxes do not contain the host's libraries.
 	const capNg = libcapNg({ build: host, host });
 	const seccomp = libseccomp({ build: host, host });
 	const env = await std.env.arg(bunEnvArg(host), {
@@ -750,8 +747,6 @@ const buildIntegration = async (arg: {
 		LIBCAPNG_LINK_TYPE: "static",
 		LIBSECCOMP_LIB_PATH: tg`${seccomp}/lib`,
 		LIBSECCOMP_LINK_TYPE: "static",
-		OPENSSL_DIR: openssl({ build: host, host }),
-		OPENSSL_STATIC: "1",
 	});
 
 	// Run the build on the host in the repository.
@@ -817,18 +812,17 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
 		envs.push({ TGRUSTC_RUNNER_PASSTHROUGH: "v8" });
 	}
 
-	// On Linux, `openssl-sys` locates openssl with pkg-config on behalf of the `native-tls` that `oauth2` pulls into `tangram_server`, and `tangram_vfs` links virtiofsd, which needs libcap-ng and libseccomp. On macOS, `native-tls` uses the Security framework, so none of these libraries are in the dependency graph. Standalone builds link them statically.
+	// On Linux, `tangram_vfs` links virtiofsd, which needs libcap-ng and libseccomp. On macOS, neither library is in the dependency graph. Standalone builds link them statically.
 	if (std.triple.os(host) === "linux") {
 		const capNg = libcapNg(cLibraryArg);
 		const seccomp = libseccomp(cLibraryArg);
-		envs.push(openssl(cLibraryArg), capNg, seccomp);
+		envs.push(capNg, seccomp);
 		if (standalone) {
 			envs.push({
 				LIBCAPNG_LIB_PATH: tg`${capNg}/lib`,
 				LIBCAPNG_LINK_TYPE: "static",
 				LIBSECCOMP_LIB_PATH: tg`${seccomp}/lib`,
 				LIBSECCOMP_LINK_TYPE: "static",
-				OPENSSL_STATIC: "1",
 				PKG_CONFIG_ALL_STATIC: "1",
 			});
 		}

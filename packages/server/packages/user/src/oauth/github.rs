@@ -365,33 +365,16 @@ impl Component {
 	) -> tg::Result<()> {
 		// Exchange the code.
 		let client = github_client(&github)?;
-		let http_client = oauth2::reqwest::ClientBuilder::new()
-			.redirect(oauth2::reqwest::redirect::Policy::none())
+		let http_client = reqwest::Client::builder()
+			.redirect(reqwest::redirect::Policy::none())
 			.user_agent(tg::Client::user_agent(env!("CARGO_PKG_VERSION")))
 			.build()
 			.map_err(|error| tg::error!(!error, "failed to build the HTTP client"))?;
-		let http_client_ = http_client.clone();
 		let token = client
 			.exchange_code(oauth2::AuthorizationCode::new(authorization_code))
 			.request_async(&move |request: oauth2::HttpRequest| {
-				let http_client = http_client_.clone();
-				async move {
-					let response = http_client
-						.execute(request.try_into().map_err(Box::new)?)
-						.await
-						.map_err(Box::new)?;
-					let mut builder = http::Response::builder().status(response.status());
-					#[cfg(not(target_arch = "wasm32"))]
-					{
-						builder = builder.version(response.version());
-					}
-					for (name, value) in response.headers() {
-						builder = builder.header(name, value);
-					}
-					builder
-						.body(response.bytes().await.map_err(Box::new)?.to_vec())
-						.map_err(oauth2::HttpClientError::Http)
-				}
+				let http_client = http_client.clone();
+				async move { send_oauth_request(http_client, request).await }
 			})
 			.await
 			.map_err(|error| match error {
@@ -652,6 +635,22 @@ fn github_client(
 	)
 }
 
+async fn send_oauth_request(
+	client: reqwest::Client,
+	request: oauth2::HttpRequest,
+) -> Result<oauth2::HttpResponse, oauth2::HttpClientError<reqwest::Error>> {
+	let request = reqwest::Request::try_from(request).map_err(Box::new)?;
+	let response = client.execute(request).await.map_err(Box::new)?;
+	let mut builder = http::Response::builder()
+		.status(response.status())
+		.version(response.version());
+	for (name, value) in response.headers() {
+		builder = builder.header(name, value);
+	}
+	let body = response.bytes().await.map_err(Box::new)?.to_vec();
+	builder.body(body).map_err(oauth2::HttpClientError::Http)
+}
+
 fn parse_query(input: &str) -> tg::Result<BTreeMap<String, String>> {
 	input
 		.split('&')
@@ -676,4 +675,76 @@ fn required_form_value<'a>(form: &'a BTreeMap<String, String>, key: &str) -> tg:
 	form.get(key)
 		.map(String::as_str)
 		.ok_or_else(|| tg::error!(%key, "missing form value"))
+}
+
+#[cfg(test)]
+mod tests {
+	use {
+		super::*,
+		tokio::io::{AsyncReadExt as _, AsyncWriteExt as _},
+	};
+
+	#[tokio::test]
+	async fn send_oauth_request_preserves_request_and_does_not_follow_redirects() {
+		// Start a local HTTP server that echoes the request and returns a redirect.
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let address = listener.local_addr().unwrap();
+		let server = tokio::spawn(async move {
+			let (mut stream, _) = listener.accept().await.unwrap();
+			let mut received = Vec::new();
+			let mut chunk = [0; 1024];
+			loop {
+				let n = stream.read(&mut chunk).await.unwrap();
+				assert!(n > 0, "unexpected EOF while reading request");
+				received.extend_from_slice(&chunk[..n]);
+				if received.ends_with(b"\r\n\r\ncode=abc&client_id=xyz") {
+					break;
+				}
+			}
+			let received = String::from_utf8(received).unwrap();
+			let response = concat!(
+				"HTTP/1.1 302 Found\r\n",
+				"location: https://example.com/redirected\r\n",
+				"x-test-response: ok\r\n",
+				"content-length: 11\r\n",
+				"\r\n",
+				"hello world",
+			);
+			stream.write_all(response.as_bytes()).await.unwrap();
+			received
+		});
+
+		// Send an OAuth HTTP request with redirects disabled.
+		let client = reqwest::Client::builder()
+			.redirect(reqwest::redirect::Policy::none())
+			.user_agent("tangram-test/0.0.0")
+			.build()
+			.unwrap();
+		let request = http::Request::builder()
+			.method(http::Method::POST)
+			.uri(format!("http://{address}/login/oauth/access_token"))
+			.header(http::header::ACCEPT, "application/json")
+			.header(
+				http::header::CONTENT_TYPE,
+				"application/x-www-form-urlencoded",
+			)
+			.body(b"code=abc&client_id=xyz".to_vec())
+			.unwrap();
+		let response = send_oauth_request(client, request).await.unwrap();
+		let received = server.await.unwrap();
+
+		// Assert the request and response were preserved without following redirects.
+		assert!(received.starts_with("POST /login/oauth/access_token HTTP/1.1\r\n"));
+		assert!(received.contains("accept: application/json\r\n"));
+		assert!(received.contains("content-type: application/x-www-form-urlencoded\r\n"));
+		assert!(received.contains("user-agent: tangram-test/0.0.0\r\n"));
+		assert!(received.ends_with("\r\n\r\ncode=abc&client_id=xyz"));
+		assert_eq!(response.status(), http::StatusCode::FOUND);
+		assert_eq!(
+			response.headers().get(http::header::LOCATION).unwrap(),
+			"https://example.com/redirected",
+		);
+		assert_eq!(response.headers().get("x-test-response").unwrap(), "ok");
+		assert_eq!(response.body(), b"hello world");
+	}
 }
