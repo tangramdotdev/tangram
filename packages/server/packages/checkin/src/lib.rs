@@ -763,7 +763,11 @@ impl Component {
 			path = %root.display(),
 		)
 		.await;
-		let lockfile_path = tangram_server_checkin_core::lockfile_path(root);
+		let lockfile_path = if arg.options.lock.is_some() && !arg.options.destructive {
+			tangram_server_checkin_core::lockfile_path(root)?
+		} else {
+			None
+		};
 		let lockfile_parent = lockfile_path
 			.as_deref()
 			.and_then(Path::parent)

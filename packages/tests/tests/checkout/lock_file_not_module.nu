@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A checkout with --lock=file of a file with a tag dependency beside a sibling with the lock extension that is not a Tangram lock fails without replacing the sibling.
+# A checkout with --lock=file of a file with a tag dependency to a path that is not a module's, such as a Cargo.toml beside a Cargo.lock, fails without replacing the sibling with the lock extension, because only a module has a lockfile.
 
 let local = server spawn
 
@@ -37,8 +37,8 @@ let lockfile = open --raw $lockfile_path
 
 # The checkout should fail rather than replace the sibling.
 let output = tg checkout --lock=file --dependencies=false $id --path $path | complete
-failure $output 'the checkout should not replace a sibling that is not a Tangram lock'
-assert ($output.stderr | str contains 'the lockfile path has a file that is not a lock')
+failure $output 'the checkout should not write a lockfile for a file that is not a module'
+assert ($output.stderr | str contains 'cannot write a lockfile for a file that is not a module')
 
 # The sibling should be unchanged, and the failed checkout should leave nothing at the path.
 assert equal (open --raw $lockfile_path) $lockfile 'the failed checkout should leave the sibling unchanged'

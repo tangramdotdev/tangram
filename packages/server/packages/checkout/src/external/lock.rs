@@ -5,13 +5,18 @@ use {
 		path::PathBuf,
 	},
 	tangram_client::prelude::*,
-	tangram_server_checkin_core::FileLockfile,
 	tangram_server_core::Session,
 };
 
 pub(super) enum Output {
-	Attr(Vec<u8>),
-	File { contents: Vec<u8>, path: PathBuf },
+	Attr {
+		contents: Vec<u8>,
+		lockfile_path: Option<PathBuf>,
+	},
+	File {
+		contents: Vec<u8>,
+		path: PathBuf,
+	},
 }
 
 struct State {
@@ -35,7 +40,7 @@ impl Component {
 		}
 
 		// Create the lock.
-		let lock = self
+		let (lock, module) = self
 			.checkout_create_lock(session, &state.artifact, state.arg.dependencies)
 			.map_err(|error| tg::error!(!error, "failed to create the lock"))?;
 
@@ -51,13 +56,22 @@ impl Component {
 			let path = state.path.join(tg::module::LOCKFILE_FILE_NAME);
 			Output::File { contents, path }
 		} else if state.artifact.is_file() {
-			// Read the sibling lockfile.
-			let lockfile = tangram_server_checkin_core::read_file_lockfile(&state.path)?;
+			// Get the path of the lockfile, which only a module has. The file is a module if the path's name declares it to be one, or if the artifact is a module, in which case the checkout writes its module xattr.
+			let module =
+				module.is_some() || tg::module::try_module_kind_for_name(&state.path).is_some();
+			let lockfile_path = if module {
+				tg::module::lockfile_path_for_module(&state.path)
+			} else {
+				None
+			};
 
 			// Determine the lock kind.
 			let lock_kind = state.arg.lock.unwrap();
 			let lock_kind = if matches!(lock_kind, tg::checkout::Lock::Auto) {
-				if matches!(lockfile, FileLockfile::Lock(_)) {
+				let lockfile_exists = lockfile_path.as_ref().is_some_and(|lockfile_path| {
+					std::fs::metadata(lockfile_path).is_ok_and(|metadata| metadata.is_file())
+				});
+				if lockfile_exists {
 					tg::checkout::Lock::File
 				} else {
 					tg::checkout::Lock::Attr
@@ -69,23 +83,19 @@ impl Component {
 				tg::checkout::Lock::Attr => {
 					let contents = serde_json::to_vec(&lock)
 						.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
-					Output::Attr(contents)
+					Output::Attr {
+						contents,
+						lockfile_path,
+					}
 				},
 				tg::checkout::Lock::File => {
-					// Do not write the lock over the checkout or over a sibling that is not a lock.
-					let Some(path) = tangram_server_checkin_core::file_lockfile_path(&state.path)
-					else {
+					// Do not write a lockfile for a file that is not a module.
+					let Some(path) = lockfile_path else {
 						return Err(tg::error!(
 							path = %state.path.display(),
-							"the checkout path has the lock extension"
+							"cannot write a lockfile for a file that is not a module"
 						));
 					};
-					if matches!(lockfile, FileLockfile::Other) {
-						return Err(tg::error!(
-							path = %path.display(),
-							"the lockfile path has a file that is not a lock"
-						));
-					}
 
 					// Serialize the lock.
 					let contents = serde_json::to_vec_pretty(&lock)
@@ -104,13 +114,18 @@ impl Component {
 
 	pub(super) fn checkout_write_lock(state: &super::State) -> tg::Result<()> {
 		match &state.lock {
-			Some(Output::Attr(_)) => {
-				// The shared xattr writer has already written the lock xattr. Remove the sibling only if it is a lock.
-				let lockfile = tangram_server_checkin_core::read_file_lockfile(&state.path)?;
-				if matches!(lockfile, FileLockfile::Lock(_)) {
-					std::fs::remove_file(state.path.with_extension("lock")).ok();
-				}
+			Some(Output::Attr {
+				lockfile_path: Some(lockfile_path),
+				..
+			}) => {
+				// The shared xattr writer has already written the lock xattr. Remove the lockfile of a module.
+				std::fs::remove_file(lockfile_path).ok();
 			},
+			Some(Output::Attr {
+				lockfile_path: None,
+				..
+			})
+			| None => {},
 			Some(Output::File { contents, path }) => {
 				if state.artifact.is_file() {
 					std::fs::remove_file(path).ok();
@@ -119,7 +134,6 @@ impl Component {
 					|error| tg::error!(!error, path = %path.display(), "failed to write the lockfile"),
 				)?;
 			},
-			None => {},
 		}
 
 		Ok(())
@@ -130,7 +144,7 @@ impl Component {
 		session: &Session,
 		artifact: &tg::artifact::Id,
 		dependencies: bool,
-	) -> tg::Result<tg::graph::data::Leaf> {
+	) -> tg::Result<(tg::graph::data::Leaf, Option<tg::module::Kind>)> {
 		// Create the state.
 		let mut state = State {
 			dependencies,
@@ -143,7 +157,7 @@ impl Component {
 
 		// Create the nodes.
 		let edge = tg::graph::data::Edge::Object(artifact.clone());
-		self.checkout_create_lock_inner(session, &mut state, &edge)?;
+		let index = self.checkout_create_lock_inner(session, &mut state, &edge)?;
 		let nodes: Vec<_> = state
 			.nodes
 			.into_iter()
@@ -155,13 +169,19 @@ impl Component {
 			})
 			.collect::<tg::Result<_>>()?;
 
+		// Get the module kind of the artifact, if it is a file.
+		let module = match nodes.get(index) {
+			Some(tg::graph::data::Node::File(file)) => file.module,
+			_ => None,
+		};
+
 		// Create the lock.
 		let lock = tg::graph::data::Leaf { nodes };
 
 		// Strip the lock.
 		let lock = tangram_server_checkin_common::strip_lock(lock, false);
 
-		Ok(lock)
+		Ok((lock, module))
 	}
 
 	fn checkout_create_lock_inner(

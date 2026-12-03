@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Updating a file whose sibling with the lock extension is not a Tangram lock, such as a Cargo.toml beside a Cargo.lock, succeeds and leaves the sibling unchanged, and so does listing its outdated dependencies.
+# Updating a file that is not a module beside a sibling with the lock extension, such as a Cargo.toml beside a Cargo.lock, succeeds and leaves the sibling unchanged, and so does listing its outdated dependencies.
 
 let local = server spawn
 
@@ -19,9 +19,9 @@ let lockfile_path = $path | path join Cargo.lock
 let contents = open --raw $lockfile_path
 
 let output = tg update $manifest_path | complete
-success $output 'the update of a file beside a lockfile that is not a Tangram lock should succeed'
+success $output 'the update of a file that is not a module beside a sibling with the lock extension should succeed'
 
 let output = tg outdated $manifest_path | complete
-success $output 'listing the outdated dependencies of a file beside a lockfile that is not a Tangram lock should succeed'
+success $output 'listing the outdated dependencies of a file that is not a module beside a sibling with the lock extension should succeed'
 
 assert equal (open --raw $lockfile_path) $contents 'the sibling lockfile should be unchanged'

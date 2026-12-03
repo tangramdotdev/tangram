@@ -1,4 +1,7 @@
-use {crate::prelude::*, std::path::Path};
+use {
+	crate::prelude::*,
+	std::path::{Path, PathBuf},
+};
 
 pub use self::{
 	config::Config,
@@ -177,6 +180,56 @@ pub fn is_non_root_module_path(path: &Path) -> bool {
 	};
 	!tg::module::ROOT_MODULE_FILE_NAMES.contains(&name)
 		&& (name.ends_with(".tg.js") || name.ends_with(".tg.py") || name.ends_with(".tg.ts"))
+}
+
+/// Get the kind of the module that a file's name declares it to be.
+#[must_use]
+pub fn try_module_kind_for_name(path: &Path) -> Option<tg::module::Kind> {
+	let name = path.file_name()?.to_str()?;
+	if name == "tangram.js" || name.ends_with(".tg.js") {
+		return Some(tg::module::Kind::JavaScript);
+	}
+	if name == "tangram.ts" || name.ends_with(".tg.ts") {
+		return Some(tg::module::Kind::TypeScript);
+	}
+	if name == "tangram.py" || name.ends_with(".tg.py") {
+		return Some(tg::module::Kind::Python);
+	}
+	if let Some(format) = tg::module::config::Format::for_path(path) {
+		return Some(format.kind());
+	}
+	if let Some(language) = tg::interface::Language::for_path(path) {
+		return Some(language.kind());
+	}
+	None
+}
+
+/// Get the kind of the module that a file is, which its name declares, or else its module xattr.
+pub fn try_module_kind_for_file(path: &Path) -> tg::Result<Option<tg::module::Kind>> {
+	if let Some(kind) = try_module_kind_for_name(path) {
+		return Ok(Some(kind));
+	}
+	tg::file::xattrs::read_module(path)
+}
+
+/// Get the path of the lockfile of a module, which is its sibling with the `lock` extension. A module with the `lock` extension in any case has none, because that path is the module itself on a case-insensitive file system.
+#[must_use]
+pub fn lockfile_path_for_module(path: &Path) -> Option<PathBuf> {
+	if path
+		.extension()
+		.is_some_and(|extension| extension.eq_ignore_ascii_case("lock"))
+	{
+		return None;
+	}
+	Some(path.with_extension("lock"))
+}
+
+/// Get the path of the lockfile of a file, which only a module has. The lock of any other file is only in its lockattr.
+pub fn try_lockfile_path_for_file(path: &Path) -> tg::Result<Option<PathBuf>> {
+	if try_module_kind_for_file(path)?.is_none() {
+		return Ok(None);
+	}
+	Ok(lockfile_path_for_module(path))
 }
 
 pub async fn try_get_root_module_file_name(

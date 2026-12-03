@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Checking out a file with a tag dependency beside a sibling with the lock extension that is not a Tangram lock, such as a Cargo.toml beside a Cargo.lock, writes a lockattr and leaves the sibling unchanged, with the default lock mode and with --lock=attr.
+# Checking out a file with a tag dependency to a path that is not a module's, such as a Cargo.toml beside a Cargo.lock, writes a lockattr and leaves the sibling with the lock extension unchanged, with the default lock mode and with --lock=attr.
 
 let local = server spawn
 
@@ -39,7 +39,7 @@ for args in [[] ['--lock=attr']] {
 
 	# Check out the file beside the Cargo lockfile.
 	let output = tg checkout --dependencies=false ...$args $id --path $path | complete
-	success $output 'the checkout of a file beside a sibling that is not a Tangram lock should succeed'
+	success $output 'the checkout of a file that is not a module beside a sibling with the lock extension should succeed'
 
 	# The xattr should exist.
 	let xattrs = xattr_list $path | where { |name| $name == 'user.tangram.lock' }

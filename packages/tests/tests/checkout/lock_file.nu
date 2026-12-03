@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# --lock=file writes a sibling lockfile for a file with a tag dependency.
+# --lock=file writes a sibling lockfile for a module with a tag dependency.
 
 let tmp = mktemp --directory
 
@@ -27,7 +27,7 @@ let artifact = artifact {
 }
 let id = tg build $artifact
 
-let path = $tmp | path join "checkout"
+let path = $tmp | path join "checkout.tg.ts"
 tg checkout --lock=file --dependencies=false $id --path $path
 
 # The sibling lockfile should exist.

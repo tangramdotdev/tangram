@@ -11150,7 +11150,6 @@ dependencies = [
  "tangram_http",
  "tangram_index",
  "tangram_server_checkin_common",
- "tangram_server_checkin_core",
  "tangram_server_core",
  "tangram_server_node_common",
  "tangram_server_tag_common",

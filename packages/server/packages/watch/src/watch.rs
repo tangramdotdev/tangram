@@ -175,13 +175,12 @@ impl Watch {
 			solutions,
 		} = arg;
 
-		// Get the path of the lockfile, which a watch without a lock does not have, nor a root with the lock extension.
-		let lockfile_path = key
-			.options
-			.lock
-			.is_some()
-			.then(|| lockfile_path(&key.path))
-			.flatten();
+		// Get the path of the lockfile, which a watch without a lock does not have, nor a file that is not a module.
+		let lockfile_path = if key.options.lock.is_some() {
+			lockfile_path(&key.path)?
+		} else {
+			None
+		};
 
 		// Create the channel.
 		let (sender, receiver) = tokio::sync::mpsc::channel::<Message>(config.channel_capacity);
@@ -837,11 +836,7 @@ impl State {
 				}
 			}
 		}
-		// Treat the lockfile path as the lockfile only if the graph has no node for it, such as a file that a module imports, whose changes invalidate the graph as any other path's do.
-		let lockfile_path = self
-			.lockfile_path
-			.clone()
-			.filter(|lockfile_path| self.graph.paths.get(lockfile_path).is_none());
+		let lockfile_path = self.lockfile_path.clone();
 		let lockfile_changed = lockfile_path
 			.as_ref()
 			.is_some_and(|lockfile_path| paths.remove(lockfile_path.as_path()));

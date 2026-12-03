@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Checking in a file whose sibling with the lock extension is not a Tangram lock, such as a Cargo.toml beside a Cargo.lock, succeeds, yields the same artifact as checking in the file without the sibling, and leaves the sibling unchanged.
+# Checking in a file that is not a module beside a sibling with the lock extension, such as a Cargo.toml beside a Cargo.lock, succeeds, yields the same artifact as checking in the file without the sibling, and leaves the sibling unchanged, because only a module has a lockfile.
 
 let local = server spawn
 
@@ -30,6 +30,6 @@ let expected = tg checkin --no-tokens ($path | path join alone Cargo.toml) | ref
 
 # Check in the manifest beside the Cargo lockfile.
 let output = tg checkin --no-tokens ($path | path join beside_lockfile Cargo.toml) | complete
-success $output 'the checkin of a file beside a lockfile that is not a Tangram lock should succeed'
+success $output 'the checkin of a file that is not a module beside a sibling with the lock extension should succeed'
 assert equal ($output.stdout | referent node) $expected 'the checkin should yield the same artifact as the file without the sibling lockfile'
 assert equal (open --raw $lockfile_path) $contents 'the checkin should leave the sibling lockfile unchanged'

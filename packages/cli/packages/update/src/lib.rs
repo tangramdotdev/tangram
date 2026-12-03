@@ -98,17 +98,17 @@ pub async fn try_read_lock(path: PathBuf) -> tg::Result<Option<tg::graph::data::
 			let lockfile_path = path.join(tg::module::LOCKFILE_FILE_NAME);
 			try_read_lockfile(&lockfile_path)?
 		} else if std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
-			// The sibling with the lock extension is the file's lockfile only if it deserializes as a lock, which a `Cargo.lock` beside a `Cargo.toml` does not.
-			let lockfile_path = path.with_extension("lock");
-			let lock = try_read_lockfile(&lockfile_path)?.and_then(|contents| {
-				serde_json::from_slice::<tg::graph::data::Leaf>(&contents).ok()
-			});
-			if lock.is_some() {
-				return Ok(lock);
+			// Read the lockfile, which only a module has.
+			let contents = match tg::module::try_lockfile_path_for_file(&path)? {
+				Some(lockfile_path) => try_read_lockfile(&lockfile_path)?,
+				None => None,
+			};
+			if contents.is_some() {
+				contents
+			} else {
+				// Fall back to xattr.
+				tg::file::xattrs::read_lock(&path).ok().flatten()
 			}
-
-			// Fall back to xattr.
-			tg::file::xattrs::read_lock(&path).ok().flatten()
 		} else {
 			None
 		};

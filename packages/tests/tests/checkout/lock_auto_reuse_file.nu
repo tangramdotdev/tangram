@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# The default lock mode reuses an existing lockfile for a file dependency lock.
+# The default lock mode reuses an existing lockfile for a module's dependency lock.
 
 let tmp = mktemp --directory
 
@@ -27,7 +27,7 @@ let artifact = artifact {
 }
 let id = tg build $artifact
 
-let path = $tmp | path join "checkout"
+let path = $tmp | path join "checkout.tg.ts"
 tg checkout --lock=file --dependencies=false $id --path $path
 tg checkout --force --dependencies=false $id --path $path
 

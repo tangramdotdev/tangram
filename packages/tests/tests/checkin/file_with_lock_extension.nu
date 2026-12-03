@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Checking in a file with the lock extension in any case, whose lockfile path is the file itself on a case-insensitive file system, leaves the file unchanged, even when its contents are a lock.
+# Checking in a file with the lock extension in any case, which is not a module and so has no lockfile, leaves the file unchanged, even when its contents are a lock.
 
 let local = server spawn
 
