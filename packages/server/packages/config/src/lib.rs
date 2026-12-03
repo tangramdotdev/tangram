@@ -283,9 +283,17 @@ pub struct Secrets {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SecretKey {
+	pub algorithm: SecretAlgorithm,
+
 	pub id: String,
 
 	pub path: PathBuf,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SecretAlgorithm {
+	#[default]
+	Aes256Gcm,
 }
 
 #[derive(Clone, Debug)]

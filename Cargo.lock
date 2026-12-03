@@ -10833,7 +10833,6 @@ dependencies = [
 name = "tangram_server_authentication"
 version = "0.0.0"
 dependencies = [
- "blake3",
  "futures",
  "indoc",
  "moka",
@@ -11758,7 +11757,6 @@ dependencies = [
 name = "tangram_server_runner"
 version = "0.0.0"
 dependencies = [
- "blake3",
  "bytes",
  "crossterm",
  "dashmap",
@@ -12043,7 +12041,6 @@ dependencies = [
 name = "tangram_server_user"
 version = "0.0.0"
 dependencies = [
- "blake3",
  "futures",
  "http",
  "indoc",

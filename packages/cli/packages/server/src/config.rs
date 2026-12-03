@@ -20,11 +20,11 @@ use {
 			RunnerBackend, RunnerResources, S3Archive, Sandbox, SandboxNetwork,
 			SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest, ScyllaCache,
 			ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
-			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution, SecretKey,
-			Secrets, ServerClient, Service, Spawn, SqliteDatabase, SyncGet, SyncGetCheckout,
-			SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject,
-			SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore,
-			TokenPreviousSecret, TokenSecret, TokenSecrets, TursoDatabase, Usage,
+			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution,
+			SecretAlgorithm, SecretKey, Secrets, ServerClient, Service, Spawn, SqliteDatabase,
+			SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
+			SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve,
+			SyncPutStore, TokenPreviousSecret, TokenSecret, TokenSecrets, TursoDatabase, Usage,
 			UserAuthentication, Verification, VerificationIndex, VerificationPermissions, Vfs,
 			VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch, WatchBarrier, Write,
 		},
@@ -422,11 +422,24 @@ fn resolve_secrets(source: Secrets) -> tg::Result<server::Secrets> {
 }
 
 fn resolve_secret_key(source: SecretKey) -> tg::Result<server::SecretKey> {
+	let algorithm = source
+		.algorithm
+		.map_or_else(server::SecretAlgorithm::default, resolve_secret_algorithm);
 	let id = required(source.id, "secrets.keys[].id")?;
 	let path = required(source.path, "secrets.keys[].path")?;
-	let target = server::SecretKey { id, path };
+	let target = server::SecretKey {
+		algorithm,
+		id,
+		path,
+	};
 
 	Ok(target)
+}
+
+fn resolve_secret_algorithm(source: SecretAlgorithm) -> server::SecretAlgorithm {
+	match source {
+		SecretAlgorithm::Aes256Gcm => server::SecretAlgorithm::Aes256Gcm,
+	}
 }
 
 fn resolve_billing(source: Billing) -> tg::Result<server::Billing> {
@@ -2941,6 +2954,34 @@ mod tests {
 		super::*,
 		std::{path::Path, time::Duration},
 	};
+
+	#[test]
+	fn resolves_secrets() {
+		let source: Secrets = serde_json::from_value(serde_json::json!({
+			"keys": [
+				{ "id": "a", "path": "/tmp/a" },
+				{ "algorithm": "aes_256_gcm", "id": "b", "path": "/tmp/b" },
+			]
+		}))
+		.unwrap();
+		let serialized = serde_json::to_value(&source).unwrap();
+		assert_eq!(serialized["keys"][0].get("algorithm"), None);
+		assert_eq!(serialized["keys"][1]["algorithm"], "aes_256_gcm");
+		let target = resolve_secrets(source).unwrap();
+		assert_eq!(target.keys.len(), 2);
+		assert_eq!(target.keys[0].algorithm, server::SecretAlgorithm::Aes256Gcm);
+		assert_eq!(target.keys[0].id, "a");
+		assert_eq!(target.keys[0].path, Path::new("/tmp/a"));
+		assert_eq!(target.keys[1].algorithm, server::SecretAlgorithm::Aes256Gcm);
+		assert_eq!(target.keys[1].id, "b");
+		assert_eq!(target.keys[1].path, Path::new("/tmp/b"));
+		assert!(
+			serde_json::from_value::<Secrets>(serde_json::json!({
+				"keys": [{ "algorithm": "unknown", "id": "c", "path": "/tmp/c" }]
+			}))
+			.is_err()
+		);
+	}
 
 	#[test]
 	fn resolves_authentication_cache() {
