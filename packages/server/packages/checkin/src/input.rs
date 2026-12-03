@@ -204,8 +204,8 @@ impl Component {
 			|error| tg::error!(!error, path = %item.path.display(), "failed to get the metadata"),
 		)?;
 
-		// Skip ignored files, unless the path is in the store path.
-		if !state
+		// Skip ignored files, unless the path is in the store path. A file's dependency on an ignored path, such as an import of a lockfile, is an error.
+		let ignored = !state
 			.store_path
 			.is_some_and(|store_path| item.path.starts_with(store_path))
 			&& state
@@ -221,8 +221,19 @@ impl Component {
 				})
 				.transpose()
 				.map_err(|error| tg::error!(!error, "failed to ignore"))?
-				.is_some_and(|ignore| ignore)
-		{
+				.is_some_and(|ignore| ignore);
+		if ignored {
+			if let Some(Parent {
+				variant: ParentVariant::FileDependency(reference),
+				..
+			}) = &item.parent
+			{
+				return Err(tg::error!(
+					path = %item.path.display(),
+					%reference,
+					"cannot depend on an ignored path"
+				));
+			}
 			return Ok(());
 		}
 
@@ -463,7 +474,7 @@ impl Component {
 					dependencies.insert(reference, None);
 				}
 			}
-		} else if let Some(kind) = Self::checkin_detect_module_kind(&path)? {
+		} else if let Some(kind) = tg::module::try_module_kind_for_file(&path)? {
 			// Update the node.
 			state
 				.graph
@@ -964,28 +975,6 @@ impl Component {
 					.ok()?,
 			),
 		}
-	}
-
-	fn checkin_detect_module_kind(path: &Path) -> tg::Result<Option<tg::module::Kind>> {
-		let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-			return Ok(None);
-		};
-		if name == "tangram.js" || name.ends_with(".tg.js") {
-			return Ok(Some(tg::module::Kind::JavaScript));
-		}
-		if name == "tangram.ts" || name.ends_with(".tg.ts") {
-			return Ok(Some(tg::module::Kind::TypeScript));
-		}
-		if name == "tangram.py" || name.ends_with(".tg.py") {
-			return Ok(Some(tg::module::Kind::Python));
-		}
-		if let Some(format) = tg::module::config::Format::for_path(path) {
-			return Ok(Some(format.kind()));
-		}
-		if let Some(language) = tg::interface::Language::for_path(path) {
-			return Ok(Some(language.kind()));
-		}
-		tg::file::xattrs::read_module(path)
 	}
 }
 

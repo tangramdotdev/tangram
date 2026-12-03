@@ -15,7 +15,7 @@ tg tag foo ($path | path join 'foo.tg.ts')
 tg checkin --no-tokens --no-lock ($path | path join 'bar.tg.ts') | referent node
 
 # The sibling lockfile should not exist.
-let lockfile_path = $path | path join 'bar.tg.lock'
+let lockfile_path = $path | path join 'bar.tg.ts.lock'
 assert (not ($lockfile_path | path exists))
 
 # The xattr should not exist.

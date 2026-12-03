@@ -35,7 +35,7 @@ snapshot $object '
 	})
 '
 
-let lockfile_path = $path | path join 'bar.tg.lock'
+let lockfile_path = $path | path join 'bar.tg.ts.lock'
 assert (not ($lockfile_path | path exists))
 
 let xattrs = xattr_list ($path | path join 'bar.tg.ts') | where { |name| $name == 'user.tangram.lock' }

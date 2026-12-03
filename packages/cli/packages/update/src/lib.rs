@@ -98,8 +98,11 @@ pub async fn try_read_lock(path: PathBuf) -> tg::Result<Option<tg::graph::data::
 			let lockfile_path = path.join(tg::module::LOCKFILE_FILE_NAME);
 			try_read_lockfile(&lockfile_path)?
 		} else if std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
-			let lockfile_path = path.with_extension("lock");
-			let contents = try_read_lockfile(&lockfile_path)?;
+			// Read the lockfile, which only a file whose name is a module's has.
+			let contents = match tg::module::lockfile_path_for_module(&path) {
+				Some(lockfile_path) => try_read_lockfile(&lockfile_path)?,
+				None => None,
+			};
 			if contents.is_some() {
 				contents
 			} else {

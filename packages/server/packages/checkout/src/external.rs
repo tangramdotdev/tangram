@@ -649,7 +649,7 @@ impl Component {
 		// Write all file xattrs with the required xattrs taking priority over tokens.
 		let lock = if path == state.path {
 			match &state.lock {
-				Some(lock::Output::Attr(contents)) => Some(contents.as_slice()),
+				Some(lock::Output::Attr { contents, .. }) => Some(contents.as_slice()),
 				Some(lock::Output::File { .. }) | None => None,
 			}
 		} else {

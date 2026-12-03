@@ -38,7 +38,7 @@ let path = artifact {
 	foo.tg.ts: '
 		import a from "a/^1";
 	'
-	foo.tg.lock: $lock
+	foo.tg.ts.lock: $lock
 }
 
 let id = tg checkin --no-tokens ($path | path join 'foo.tg.ts') --update a --lock=file | referent node
@@ -66,7 +66,7 @@ snapshot $object '
 	})
 '
 
-let lock = open ($path | path join 'foo.tg.lock')
+let lock = open ($path | path join 'foo.tg.ts.lock')
 snapshot $lock '
 	{
 	  "nodes": [

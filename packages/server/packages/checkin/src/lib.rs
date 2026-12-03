@@ -765,7 +765,8 @@ impl Component {
 		.await;
 		let lockfile_path = tangram_server_checkin_core::lockfile_path(root);
 		let lockfile_parent = lockfile_path
-			.parent()
+			.as_deref()
+			.and_then(Path::parent)
 			.filter(|parent| *parent != root && graph.paths.get(parent).is_some())
 			.map(Path::to_owned);
 		let root_unchanged_before_lock = arg.options.lock.is_some()

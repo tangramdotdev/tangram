@@ -20,6 +20,8 @@ pub fn create_ignorer() -> tg::Result<tangram_ignore::Ignorer> {
 			.git
 			.tangram
 			tangram.lock
+			*.tg.*.lock
+			*.tgi.*.lock
 		"
 	);
 	tangram_ignore::Ignorer::new(file_names, Some(global))

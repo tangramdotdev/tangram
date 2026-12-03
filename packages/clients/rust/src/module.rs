@@ -1,4 +1,7 @@
-use {crate::prelude::*, std::path::Path};
+use {
+	crate::prelude::*,
+	std::path::{Path, PathBuf},
+};
 
 pub use self::{
 	config::Config,
@@ -177,6 +180,48 @@ pub fn is_non_root_module_path(path: &Path) -> bool {
 	};
 	!tg::module::ROOT_MODULE_FILE_NAMES.contains(&name)
 		&& (name.ends_with(".tg.js") || name.ends_with(".tg.py") || name.ends_with(".tg.ts"))
+}
+
+/// Get the kind of the module that a file's name declares it to be.
+#[must_use]
+pub fn try_module_kind_for_name(path: &Path) -> Option<tg::module::Kind> {
+	let name = path.file_name()?.to_str()?;
+	if name == "tangram.js" || name.ends_with(".tg.js") {
+		return Some(tg::module::Kind::JavaScript);
+	}
+	if name == "tangram.ts" || name.ends_with(".tg.ts") {
+		return Some(tg::module::Kind::TypeScript);
+	}
+	if name == "tangram.py" || name.ends_with(".tg.py") {
+		return Some(tg::module::Kind::Python);
+	}
+	if let Some(format) = tg::module::config::Format::for_path(path) {
+		return Some(format.kind());
+	}
+	if let Some(language) = tg::interface::Language::for_path(path) {
+		return Some(language.kind());
+	}
+	None
+}
+
+/// Get the kind of the module that a file is, which its name declares, or else its module xattr.
+pub fn try_module_kind_for_file(path: &Path) -> tg::Result<Option<tg::module::Kind>> {
+	if let Some(kind) = try_module_kind_for_name(path) {
+		return Ok(Some(kind));
+	}
+	tg::file::xattrs::read_module(path)
+}
+
+/// Get the path of the lockfile of a file, which only a file whose name is a module's has. It is `tangram.lock` beside a root module, and otherwise the module's name with `.lock` appended, such as `foo.tg.ts.lock`. The lock of any other file, including a module by its module xattr, is only in its lockattr.
+#[must_use]
+pub fn lockfile_path_for_module(path: &Path) -> Option<PathBuf> {
+	try_module_kind_for_name(path)?;
+	if is_root_module_path(path) {
+		return Some(path.with_file_name(LOCKFILE_FILE_NAME));
+	}
+	let mut name = path.file_name()?.to_owned();
+	name.push(".lock");
+	Some(path.with_file_name(name))
 }
 
 pub async fn try_get_root_module_file_name(

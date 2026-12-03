@@ -9,8 +9,14 @@ use {
 };
 
 pub(super) enum Output {
-	Attr(Vec<u8>),
-	File { contents: Vec<u8>, path: PathBuf },
+	Attr {
+		contents: Vec<u8>,
+		lockfile_path: Option<PathBuf>,
+	},
+	File {
+		contents: Vec<u8>,
+		path: PathBuf,
+	},
 }
 
 struct State {
@@ -50,10 +56,16 @@ impl Component {
 			let path = state.path.join(tg::module::LOCKFILE_FILE_NAME);
 			Output::File { contents, path }
 		} else if state.artifact.is_file() {
+			// Get the path of the lockfile, which only a file whose name is a module's has.
+			let lockfile_path = tg::module::lockfile_path_for_module(&state.path);
+
+			// Determine the lock kind.
 			let lock_kind = state.arg.lock.unwrap();
 			let lock_kind = if matches!(lock_kind, tg::checkout::Lock::Auto) {
-				let lockfile_path = state.path.with_extension("lock");
-				if std::fs::metadata(&lockfile_path).is_ok_and(|metadata| metadata.is_file()) {
+				let lockfile_exists = lockfile_path.as_ref().is_some_and(|lockfile_path| {
+					std::fs::metadata(lockfile_path).is_ok_and(|metadata| metadata.is_file())
+				});
+				if lockfile_exists {
 					tg::checkout::Lock::File
 				} else {
 					tg::checkout::Lock::Attr
@@ -65,12 +77,24 @@ impl Component {
 				tg::checkout::Lock::Attr => {
 					let contents = serde_json::to_vec(&lock)
 						.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
-					Output::Attr(contents)
+					Output::Attr {
+						contents,
+						lockfile_path,
+					}
 				},
 				tg::checkout::Lock::File => {
+					// Do not write a lockfile for a file whose name is not a module's.
+					let Some(path) = lockfile_path else {
+						return Err(tg::error!(
+							path = %state.path.display(),
+							"cannot write a lockfile for a file whose name is not a module's"
+						));
+					};
+
+					// Serialize the lock.
 					let contents = serde_json::to_vec_pretty(&lock)
 						.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
-					let path = state.path.with_extension("lock");
+
 					Output::File { contents, path }
 				},
 				tg::checkout::Lock::Auto => unreachable!(),
@@ -84,10 +108,18 @@ impl Component {
 
 	pub(super) fn checkout_write_lock(state: &super::State) -> tg::Result<()> {
 		match &state.lock {
-			Some(Output::Attr(_)) => {
-				// The shared xattr writer has already written the lock xattr.
-				std::fs::remove_file(state.path.with_extension("lock")).ok();
+			Some(Output::Attr {
+				lockfile_path: Some(lockfile_path),
+				..
+			}) => {
+				// The shared xattr writer has already written the lock xattr. Remove the lockfile of a module.
+				std::fs::remove_file(lockfile_path).ok();
 			},
+			Some(Output::Attr {
+				lockfile_path: None,
+				..
+			})
+			| None => {},
 			Some(Output::File { contents, path }) => {
 				if state.artifact.is_file() {
 					std::fs::remove_file(path).ok();
@@ -96,7 +128,6 @@ impl Component {
 					|error| tg::error!(!error, path = %path.display(), "failed to write the lockfile"),
 				)?;
 			},
-			None => {},
 		}
 
 		Ok(())

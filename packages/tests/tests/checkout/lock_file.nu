@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# --lock=file writes a sibling lockfile for a file with a tag dependency.
+# --lock=file writes a sibling lockfile for a module with a tag dependency.
 
 let tmp = mktemp --directory
 
@@ -27,11 +27,11 @@ let artifact = artifact {
 }
 let id = tg build $artifact
 
-let path = $tmp | path join "checkout"
+let path = $tmp | path join "checkout.tg.ts"
 tg checkout --lock=file --dependencies=false $id --path $path
 
 # The sibling lockfile should exist.
-let lockfile_path = $path | path parse | update extension "lock" | path join
+let lockfile_path = $"($path).lock"
 assert ($lockfile_path | path exists)
 
 # The xattr should not exist.

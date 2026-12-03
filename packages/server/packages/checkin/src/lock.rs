@@ -36,6 +36,13 @@ impl Component {
 			return Ok((lock, None));
 		}
 
+		// Get the path of the lockfile of a file, which only a file whose name is a module's has.
+		let lockfile_path = if root_node.variant.is_file() {
+			tg::module::lockfile_path_for_module(root)
+		} else {
+			None
+		};
+
 		// If the root is not solvable, then remove an existing lock and return.
 		if !root_node.solvable {
 			if arg.options.locked && lock.is_some() {
@@ -48,8 +55,9 @@ impl Component {
 					tangram_util::fs::remove(&lockfile_path).await.ok();
 				},
 				Variant::File(_) => {
-					let lockfile_path = root.with_extension("lock");
-					tangram_util::fs::remove(&lockfile_path).await.ok();
+					if let Some(lockfile_path) = &lockfile_path {
+						tangram_util::fs::remove(lockfile_path).await.ok();
+					}
 					Self::checkin_remove_lockattr(root).await;
 				},
 				Variant::Object => unreachable!(),
@@ -62,7 +70,13 @@ impl Component {
 		let lock_kind = arg.options.lock.unwrap();
 		if let Some(lock) = &lock
 			&& !Self::checkin_lock_changed(graph, next, lock)
-			&& Self::checkin_lock_is_stored_as(root, &root_node.variant, lock_kind).await
+			&& Self::checkin_lock_is_stored_as(
+				root,
+				&root_node.variant,
+				lock_kind,
+				lockfile_path.as_deref(),
+			)
+			.await
 		{
 			return Ok((Some(lock.clone()), None));
 		}
@@ -83,7 +97,13 @@ impl Component {
 		if let Some(lock) = &lock
 			&& !new_lock.nodes.is_empty()
 			&& new_lock.nodes == lock.nodes
-			&& Self::checkin_lock_is_stored_as(root, &root_node.variant, lock_kind).await
+			&& Self::checkin_lock_is_stored_as(
+				root,
+				&root_node.variant,
+				lock_kind,
+				lockfile_path.as_deref(),
+			)
+			.await
 		{
 			return Ok((Some(lock.clone()), None));
 		}
@@ -118,11 +138,7 @@ impl Component {
 
 			Variant::File(_) => {
 				let lock_kind = if matches!(lock_kind, tg::checkin::Lock::Auto) {
-					let lockfile_path = root.with_extension("lock");
-					if tokio::fs::metadata(&lockfile_path)
-						.await
-						.is_ok_and(|metadata| metadata.is_file())
-					{
+					if Self::checkin_lockfile_exists(lockfile_path.as_deref()).await {
 						tg::checkin::Lock::File
 					} else {
 						tg::checkin::Lock::Attr
@@ -132,11 +148,10 @@ impl Component {
 				};
 				match lock_kind {
 					tg::checkin::Lock::Attr => {
-						// Get the lockfile path.
-						let lockfile_path = root.with_extension("lock");
-
 						// Remove an existing lockfile.
-						tangram_util::fs::remove(&lockfile_path).await.ok();
+						if let Some(lockfile_path) = &lockfile_path {
+							tangram_util::fs::remove(lockfile_path).await.ok();
+						}
 
 						// Remove an existing lockattr.
 						Self::checkin_remove_lockattr(root).await;
@@ -161,11 +176,21 @@ impl Component {
 					},
 
 					tg::checkin::Lock::File => {
+						// Do not write a lockfile for a file whose name is not a module's.
+						if lockfile_path.is_none() && !lock.nodes.is_empty() {
+							return Err(tg::error!(
+								path = %root.display(),
+								"cannot write a lockfile for a file whose name is not a module's"
+							));
+						}
+
 						// Remove an existing lockattr.
 						Self::checkin_remove_lockattr(root).await;
 
-						// Get the lockfile path.
-						let lockfile_path = root.with_extension("lock");
+						// A file whose name is not a module's has no lockfile to remove or write.
+						let Some(lockfile_path) = lockfile_path else {
+							return Ok((expected, lock_write));
+						};
 
 						// Remove an existing lockfile.
 						tangram_util::fs::remove(&lockfile_path).await.ok();
@@ -271,6 +296,15 @@ impl Component {
 		})
 	}
 
+	async fn checkin_lockfile_exists(lockfile_path: Option<&Path>) -> bool {
+		let Some(lockfile_path) = lockfile_path else {
+			return false;
+		};
+		tokio::fs::metadata(lockfile_path)
+			.await
+			.is_ok_and(|metadata| metadata.is_file())
+	}
+
 	async fn checkin_remove_lockattr(root: &Path) {
 		let root = root.to_owned();
 		tokio::task::spawn_blocking(move || tg::file::xattrs::remove_lock(&root).ok())
@@ -282,6 +316,7 @@ impl Component {
 		root: &Path,
 		variant: &Variant,
 		lock_kind: tg::checkin::Lock,
+		lockfile_path: Option<&Path>,
 	) -> bool {
 		// A directory stores its lock only in its lockfile.
 		if !variant.is_file() {
@@ -289,9 +324,7 @@ impl Component {
 		}
 
 		// Determine where the file's lock is stored.
-		let lockfile_exists = tokio::fs::metadata(root.with_extension("lock"))
-			.await
-			.is_ok_and(|metadata| metadata.is_file());
+		let lockfile_exists = Self::checkin_lockfile_exists(lockfile_path).await;
 		let lockattr_exists = tokio::task::spawn_blocking({
 			let root = root.to_owned();
 			move || tg::file::xattrs::read_lock(&root).ok().flatten().is_some()

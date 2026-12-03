@@ -175,13 +175,13 @@ impl Watch {
 			solutions,
 		} = arg;
 
-		// Get the path of the lockfile, which a watch without a lock does not have, nor a root whose lockfile path is the root itself.
+		// Get the path of the lockfile, which a watch without a lock does not have, nor a file whose name is not a module's.
 		let lockfile_path = key
 			.options
 			.lock
 			.is_some()
 			.then(|| lockfile_path(&key.path))
-			.filter(|lockfile_path| lockfile_path != &key.path);
+			.flatten();
 
 		// Create the channel.
 		let (sender, receiver) = tokio::sync::mpsc::channel::<Message>(config.channel_capacity);

@@ -4,11 +4,14 @@ use {
 };
 
 pub fn try_read_lock(path: &Path) -> tg::Result<Option<tg::graph::data::Leaf>> {
-	// Try to read the lock contents.
+	// Try to read the lock contents. A module's lock is in its lockfile if it has one, and a file's lock is otherwise in its lockattr.
 	let contents = if path.is_dir() {
-		try_read_lockfile(&lockfile_path(path))?
+		try_read_lockfile(&path.join(tg::module::LOCKFILE_FILE_NAME))?
 	} else if std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
-		let contents = try_read_lockfile(&lockfile_path(path))?;
+		let contents = match tg::module::lockfile_path_for_module(path) {
+			Some(lockfile_path) => try_read_lockfile(&lockfile_path)?,
+			None => None,
+		};
 		if contents.is_some() {
 			contents
 		} else {
@@ -32,13 +35,13 @@ pub fn try_read_lock(path: &Path) -> tg::Result<Option<tg::graph::data::Leaf>> {
 	Ok(Some(lock))
 }
 
-/// Get the path of the lockfile of a checkin root, which is `tangram.lock` in a directory and the sibling with the `lock` extension of a file.
+/// Get the path of the lockfile of a checkin root, which is `tangram.lock` in a directory and the lockfile of a module. A file whose name is not a module's has none.
 #[must_use]
-pub fn lockfile_path(path: &Path) -> PathBuf {
+pub fn lockfile_path(path: &Path) -> Option<PathBuf> {
 	if path.is_dir() {
-		path.join(tg::module::LOCKFILE_FILE_NAME)
+		Some(path.join(tg::module::LOCKFILE_FILE_NAME))
 	} else {
-		path.with_extension("lock")
+		tg::module::lockfile_path_for_module(path)
 	}
 }
 
