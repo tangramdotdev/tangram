@@ -21,10 +21,10 @@ mod tests;
 	after_help = "Run a process directly with: tg <reference> [options] [-- args]",
 	arg_required_else_help = true,
 	args_override_self = true,
-	before_help = tangram_cli_core::before_help(),
+	before_help = tangram_cli_core::before_help(&version()),
 	disable_help_subcommand = true,
 	name = "tangram",
-	version = tangram_cli_core::version(),
+	version = version(),
 )]
 struct Args {
 	#[command(subcommand)]
@@ -324,7 +324,7 @@ async fn main_inner(
 	command: Command,
 ) -> std::process::ExitCode {
 	// Create the CLI.
-	let mut cli = Cli::new(args, argument_order);
+	let mut cli = Cli::new(args, argument_order, version());
 
 	// Handle internal commands.
 	let command = match command {
@@ -725,4 +725,9 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 
 		Command::Write(args) => tangram_cli_write::run(cli, args).boxed_local().await,
 	}
+}
+
+// Get the version with the commit hash, which only this crate reads, so that a change to the commit hash recompiles only this crate.
+fn version() -> String {
+	tangram_cli_core::version(option_env!("TANGRAM_CLI_COMMIT_HASH"))
 }

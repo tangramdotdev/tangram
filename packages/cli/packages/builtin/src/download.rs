@@ -37,9 +37,13 @@ pub struct Args {
 	pub url: Uri,
 }
 
-pub async fn run(args: Args, progress_interval: std::time::Duration) -> tg::Result<()> {
+pub async fn run(
+	args: Args,
+	progress_interval: std::time::Duration,
+	version: &str,
+) -> tg::Result<()> {
 	let output = super::util::resolve_path(args.output_named, args.output_positional);
-	let user_agent = tg::Client::user_agent(&tangram_cli_core::version());
+	let user_agent = tg::Client::user_agent(version);
 	let response = reqwest::Client::new()
 		.get(args.url.as_str())
 		.header(reqwest::header::USER_AGENT, user_agent)

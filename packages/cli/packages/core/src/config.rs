@@ -4208,7 +4208,7 @@ mod tests {
 		std::fs::write(&system, system_contents).unwrap();
 		std::fs::write(&user, r#"{"tracing":{"stderr_format":"json"}}"#).unwrap();
 		let args = Args::parse_from(["tg", "--config", user.to_str().unwrap()]);
-		let mut cli = Cli::new(args.global, Vec::new());
+		let mut cli = Cli::new(args.global, Vec::new(), crate::version(None));
 		cli.config = Cli::try_read_config_with_paths(None, &system, Some(&user)).unwrap();
 
 		cli.write_token("token".to_owned()).unwrap();
