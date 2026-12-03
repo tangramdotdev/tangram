@@ -849,6 +849,15 @@ impl Server {
 			let mut listeners = Vec::with_capacity(http_listeners.len());
 			let mut streams = Vec::new();
 			for listener_config in &http_listeners {
+				#[cfg(not(feature = "tls"))]
+				if matches!(listener_config.url.scheme(), Some("https"))
+					|| listener_config.tls.is_some()
+				{
+					return Err(tg::error!(
+						url = %listener_config.url,
+						"tls is not enabled"
+					));
+				}
 				if matches!(listener_config.url.scheme(), Some("http+stdio")) {
 					let stream = Self::connect(&listener_config.url).await.map_err(|error| {
 						tg::error!(
