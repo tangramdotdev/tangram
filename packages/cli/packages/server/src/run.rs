@@ -1,6 +1,11 @@
 use {
 	futures::FutureExt as _,
-	std::{collections::BTreeMap, ffi::OsString, path::PathBuf},
+	std::{
+		collections::BTreeMap,
+		ffi::OsString,
+		path::PathBuf,
+		time::{Duration, Instant},
+	},
 	tangram_cli_core::{Cli, RemoteOptions},
 	tangram_client::prelude::*,
 	tangram_server::{Owned as Server, Shutdown},
@@ -188,8 +193,15 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				.map_err(|error| tg::error!(!error, "failed to create the tokio runtime"))?;
 			let result = runtime.block_on(future);
 
-			// Shut down the runtime without waiting for its blocking tasks, such as DNS lookups whose results nothing awaits after the server has shut down, so that the process exits promptly.
-			runtime.shutdown_background();
+			// Shut down the runtime with a short timeout so that orphaned blocking tasks, such as DNS lookups whose results nothing awaits after the server has shut down, do not prevent the process from exiting promptly.
+			let timeout = Duration::from_millis(100);
+			let start = Instant::now();
+			runtime.shutdown_timeout(timeout);
+			if start.elapsed() >= timeout {
+				tracing::warn!(
+					"timed out waiting for the server runtime's blocking tasks to finish"
+				);
+			}
 
 			result
 		})
