@@ -50,3 +50,4 @@ tangram_server = { workspace = true }
 tangram_uri = { workspace = true }
 tangram_util = { workspace = true }
 tokio = { workspace = true }
+tracing = { workspace = true }
