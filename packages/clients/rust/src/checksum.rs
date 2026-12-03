@@ -62,6 +62,19 @@ impl Checksum {
 	}
 
 	#[must_use]
+	pub fn constant_time_eq(&self, other: &Self) -> bool {
+		if self.algorithm != other.algorithm {
+			return false;
+		}
+		match (&self.body, &other.body) {
+			(Body::Bytes(a), Body::Bytes(b)) => {
+				aws_lc_rs::constant_time::verify_slices_are_equal(a, b).is_ok()
+			},
+			_ => false,
+		}
+	}
+
+	#[must_use]
 	pub fn is_any(&self) -> bool {
 		matches!(self.body, Body::Any)
 	}
@@ -399,5 +412,29 @@ mod tests {
 		let sri = "sha512-wVJ82JPBJHc9gRkRlwyP5uhX1t9dySJr2KFgYUwM2WOk3eorlLt9NgIe+dhl1c6ilKgt1JoLsmn1H256V/eUIQ==";
 		let checksum: Checksum = sri.parse().unwrap();
 		assert_eq!(checksum, expected_checksum);
+	}
+
+	#[test]
+	fn constant_time_eq() {
+		let mut writer = Writer::new(Algorithm::Sha256);
+		writer.update(b"secret");
+		let a = writer.finalize();
+		let b: Checksum = a.to_string().parse().unwrap();
+		let mut writer = Writer::new(Algorithm::Sha256);
+		writer.update(b"other");
+		let c = writer.finalize();
+		let mut writer = Writer::new(Algorithm::Blake3);
+		writer.update(b"secret");
+		let d = writer.finalize();
+		let any: Checksum = "sha256:any".parse().unwrap();
+		let none: Checksum = "sha256:none".parse().unwrap();
+
+		assert!(a.constant_time_eq(&b));
+		assert!(!a.constant_time_eq(&c));
+		assert!(!a.constant_time_eq(&d));
+		assert!(!a.constant_time_eq(&any));
+		assert!(!a.constant_time_eq(&none));
+		assert!(!any.constant_time_eq(&any));
+		assert!(!none.constant_time_eq(&none));
 	}
 }

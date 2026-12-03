@@ -571,10 +571,13 @@ impl Component {
 						.get_by_id(sandbox.value())
 				})
 				.and_then(|sandbox| {
-					sandbox
-						.processes
-						.get(id)
-						.map(|process| process.inner_token.borrow().as_deref() == Some(value))
+					sandbox.processes.get(id).map(|process| {
+						process
+							.inner_token
+							.borrow()
+							.as_deref()
+							.is_some_and(|expected| token::matches(value, expected))
+					})
 				})
 				.unwrap_or(false),
 			tg::Principal::Sandbox(id) => server
@@ -583,7 +586,13 @@ impl Component {
 				.state()
 				.sandboxes()
 				.get_by_id(id)
-				.is_some_and(|sandbox| sandbox.token.borrow().as_deref() == Some(value)),
+				.is_some_and(|sandbox| {
+					sandbox
+						.token
+						.borrow()
+						.as_deref()
+						.is_some_and(|expected| token::matches(value, expected))
+				}),
 			_ => false,
 		};
 		if matches {

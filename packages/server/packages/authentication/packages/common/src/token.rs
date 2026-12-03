@@ -339,6 +339,15 @@ mod tests {
 	}
 
 	#[test]
+	fn token_matches_compares_in_constant_time() {
+		let (_, first) = create(tg::principal::Kind::Process);
+		let (_, second) = create(tg::principal::Kind::Process);
+		assert!(matches(&first, &first));
+		assert!(!matches(&first, &second));
+		assert!(!matches(&first, "short"));
+	}
+
+	#[test]
 	fn token_rejects_malformed_bytes() {
 		let (_, token) = create(tg::principal::Kind::Runner);
 		let bytes = tg::id::ENCODING.decode(token.as_bytes()).unwrap();

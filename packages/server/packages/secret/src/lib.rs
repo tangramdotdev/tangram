@@ -380,8 +380,31 @@ fn verify_checksum(id: &tg::secret::Id, value: &str, expected: &tg::Checksum) ->
 		return Err(tg::error!(secret = %id, "a secret's checksum must not be any"));
 	}
 	let actual = checksum(value, expected.algorithm());
-	if &actual != expected {
+	if !actual.constant_time_eq(expected) {
 		return Err(tg::error!(secret = %id, %expected, "the secret's checksum does not match"));
 	}
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn verify_checksum_matches_and_rejects_mismatches() {
+		let id = tg::secret::Id::new();
+		let expected = checksum("super-secret", tg::checksum::Algorithm::Blake3);
+		verify_checksum(&id, "super-secret", &expected).unwrap();
+
+		let error = verify_checksum(&id, "wrong-secret", &expected).unwrap_err();
+		assert_eq!(error.to_string(), "the secret's checksum does not match");
+
+		let any: tg::Checksum = "blake3:any".parse().unwrap();
+		let error = verify_checksum(&id, "super-secret", &any).unwrap_err();
+		assert_eq!(error.to_string(), "a secret's checksum must not be any");
+
+		let none: tg::Checksum = "blake3:none".parse().unwrap();
+		let error = verify_checksum(&id, "super-secret", &none).unwrap_err();
+		assert_eq!(error.to_string(), "the secret's checksum does not match");
+	}
 }
