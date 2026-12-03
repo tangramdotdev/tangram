@@ -19,8 +19,9 @@ def main [
 	let context_path = mktemp --directory
 	let binary_path = $context_path | path join tangram
 	let library_path = $context_path | path join libcap-ng.so.0
-	^install -m 555 $source_path $binary_path
+	^install -m 755 $source_path $binary_path
 	patchelf --set-rpath /lib $binary_path
+	chmod 555 $binary_path
 	^install -m 555 /usr/lib/libcap-ng.so.0.0.0 $library_path
 	$"FROM ($base)\nCOPY libcap-ng.so.0 /lib/libcap-ng.so.0\nCOPY tangram /bin/tangram\n" | save ($context_path | path join Dockerfile)
 
