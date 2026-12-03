@@ -41,4 +41,3 @@ tangram_server_remote_core = { workspace = true }
 tangram_uri = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-uuid = { workspace = true }

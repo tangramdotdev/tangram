@@ -10,6 +10,12 @@ use {
 	tangram_server_core::{Session, config::Github},
 };
 
+struct ClaimedGithubLogin {
+	claimed: bool,
+	code: String,
+	pkce_verifier: Option<String>,
+}
+
 #[derive(Clone)]
 struct GithubIdentity {
 	access_token: String,
@@ -50,8 +56,9 @@ impl Component {
 			})?
 			.to_owned();
 
-		// Create the state.
-		let state = crate::login::create_token();
+		// Create the state and PKCE challenge.
+		let state = crate::login::create_state();
+		let (pkce_challenge, pkce_verifier) = oauth2::PkceCodeChallenge::new_random_sha256();
 		let now = session.server.clock.unix_timestamp();
 
 		// Update the login.
@@ -60,10 +67,17 @@ impl Component {
 			.database
 			.run(|transaction| {
 				let code = code.clone();
+				let pkce_verifier = pkce_verifier.secret().clone();
 				let state = state.clone();
 				async move {
-					Self::oauth_github_authorize_with_transaction(transaction, &code, &state, now)
-						.await
+					Self::oauth_github_authorize_with_transaction(
+						transaction,
+						&code,
+						&state,
+						&pkce_verifier,
+						now,
+					)
+					.await
 				}
 				.boxed()
 			})
@@ -71,7 +85,10 @@ impl Component {
 
 		// Create the authorization URL.
 		let client = github_client(github)?;
-		let (url, _) = client.authorize_url(|| oauth2::CsrfToken::new(state)).url();
+		let (url, _) = client
+			.authorize_url(|| oauth2::CsrfToken::new(state))
+			.set_pkce_challenge(pkce_challenge)
+			.url();
 
 		// Create the response.
 		let response = http::Response::builder()
@@ -88,6 +105,7 @@ impl Component {
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		code: &str,
 		state: &str,
+		pkce_verifier: &str,
 		now: i64,
 	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
 		#[derive(db::row::Deserialize)]
@@ -122,12 +140,15 @@ impl Component {
 		let statement = formatdoc!(
 			"
 				update logins
-				set state = {p}1, updated_at = {p}2
-				where code = {p}3 and status = 'started';
+				set state = {p}1, pkce_verifier = {p}2, updated_at = {p}3
+				where code = {p}4 and status = 'started';
 			"
 		);
 		let result = transaction
-			.execute(statement.into(), db::params![state, now, code])
+			.execute(
+				statement.into(),
+				db::params![state, pkce_verifier, now, code],
+			)
 			.await;
 		tangram_server_core::database::retry!(result, "failed to execute the statement");
 
@@ -166,7 +187,11 @@ impl Component {
 			.to_owned();
 
 		// Claim the login state.
-		let (code, claimed) = self.claim_github_login_state(session, &state).await?;
+		let ClaimedGithubLogin {
+			claimed,
+			code,
+			pkce_verifier,
+		} = self.claim_github_login_state(session, &state).await?;
 		if !claimed {
 			if self.login_succeeded(session, &code).await? {
 				return Self::login_redirect(session, "succeeded", &code, None);
@@ -176,7 +201,13 @@ impl Component {
 
 		// Complete the login.
 		if let Err(error) = self
-			.complete_github_login_with_code(session, github, authorization_code, code.clone())
+			.complete_github_login_with_code(
+				session,
+				github,
+				authorization_code,
+				code.clone(),
+				pkce_verifier,
+			)
 			.await
 		{
 			self.finish_login_with_error(session, &code, error.to_string())
@@ -244,10 +275,10 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &str,
-	) -> tg::Result<(String, bool)> {
+	) -> tg::Result<ClaimedGithubLogin> {
 		// Claim the login state.
 		let now = session.server.clock.unix_timestamp();
-		let (code, claimed) = session
+		let login = session
 			.server
 			.database
 			.run(|transaction| {
@@ -258,25 +289,26 @@ impl Component {
 				.boxed()
 			})
 			.await?;
-		Ok((code, claimed))
+		Ok(login)
 	}
 
 	async fn claim_github_login_state_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		state: &str,
 		now: i64,
-	) -> tg::Result<ControlFlow<(String, bool), tangram_server_core::database::Error>> {
+	) -> tg::Result<ControlFlow<ClaimedGithubLogin, tangram_server_core::database::Error>> {
 		#[derive(db::row::Deserialize)]
 		struct Row {
 			claimed_at: Option<i64>,
 			code: String,
 			expires_at: i64,
+			pkce_verifier: Option<String>,
 		}
 
 		let p = transaction.p();
 		let statement = formatdoc!(
 			"
-				select claimed_at, expires_at, code
+				select claimed_at, code, expires_at, pkce_verifier
 				from logins
 				where provider = 'github' and state = {p}1;
 			"
@@ -290,7 +322,12 @@ impl Component {
 			return Err(tg::error!("the login has expired"));
 		}
 		if row.claimed_at.is_some() {
-			return Ok(ControlFlow::Break((row.code, false)));
+			let login = ClaimedGithubLogin {
+				claimed: false,
+				code: row.code,
+				pkce_verifier: None,
+			};
+			return Ok(ControlFlow::Break(login));
 		}
 		let statement = formatdoc!(
 			"
@@ -303,8 +340,15 @@ impl Component {
 			.execute(statement.into(), db::params![now, state])
 			.await;
 		let n = tangram_server_core::database::retry!(result, "failed to execute the statement");
+		let claimed = n == 1;
+		let pkce_verifier = if claimed { row.pkce_verifier } else { None };
+		let login = ClaimedGithubLogin {
+			claimed,
+			code: row.code,
+			pkce_verifier,
+		};
 
-		Ok(ControlFlow::Break((row.code, n == 1)))
+		Ok(ControlFlow::Break(login))
 	}
 
 	async fn login_succeeded(&self, session: &Session, code: &str) -> tg::Result<bool> {
@@ -362,8 +406,11 @@ impl Component {
 		github: Github,
 		authorization_code: String,
 		code: String,
+		pkce_verifier: Option<String>,
 	) -> tg::Result<()> {
 		// Exchange the code.
+		let pkce_verifier =
+			pkce_verifier.ok_or_else(|| tg::error!("missing login pkce verifier"))?;
 		let client = github_client(&github)?;
 		let http_client = reqwest::Client::builder()
 			.redirect(reqwest::redirect::Policy::none())
@@ -372,6 +419,7 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to build the HTTP client"))?;
 		let token = client
 			.exchange_code(oauth2::AuthorizationCode::new(authorization_code))
+			.set_pkce_verifier(oauth2::PkceCodeVerifier::new(pkce_verifier))
 			.request_async(&move |request: oauth2::HttpRequest| {
 				let http_client = http_client.clone();
 				async move { send_oauth_request(http_client, request).await }
@@ -746,5 +794,112 @@ mod tests {
 		);
 		assert_eq!(response.headers().get("x-test-response").unwrap(), "ok");
 		assert_eq!(response.body(), b"hello world");
+	}
+
+	#[tokio::test]
+	async fn github_oauth_pkce_s256_challenge_and_verifier() {
+		// Start a local HTTP server that captures the token exchange request body.
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let address = listener.local_addr().unwrap();
+		let server = tokio::spawn(async move {
+			let (mut stream, _) = listener.accept().await.unwrap();
+			let mut received = Vec::new();
+			let mut chunk = [0; 1024];
+			loop {
+				let n = stream.read(&mut chunk).await.unwrap();
+				assert!(n > 0, "unexpected EOF while reading request");
+				received.extend_from_slice(&chunk[..n]);
+				if let Some(header_end) =
+					received.windows(4).position(|window| window == b"\r\n\r\n")
+				{
+					let headers = String::from_utf8_lossy(&received[..header_end]);
+					let content_length = headers
+						.lines()
+						.find_map(|line| {
+							let (name, value) = line.split_once(':')?;
+							name.eq_ignore_ascii_case("content-length")
+								.then(|| value.trim().parse::<usize>().ok())
+								.flatten()
+						})
+						.unwrap_or(0);
+					let body_start = header_end + 4;
+					if received.len() >= body_start + content_length {
+						break;
+					}
+				}
+			}
+			let body_start = received
+				.windows(4)
+				.position(|window| window == b"\r\n\r\n")
+				.unwrap()
+				+ 4;
+			let body = String::from_utf8(received[body_start..].to_vec()).unwrap();
+			let payload = r#"{"access_token":"gho_test","token_type":"bearer"}"#;
+			let response = format!(
+				"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{payload}",
+				payload.len(),
+			);
+			stream.write_all(response.as_bytes()).await.unwrap();
+			body
+		});
+
+		// Build the authorize URL with state and PKCE S256 challenge.
+		let github = Github {
+			auth_url: "https://github.com/login/oauth/authorize".to_owned(),
+			client_id: "test-client-id".to_owned(),
+			client_secret: "test-client-secret".to_owned(),
+			redirect_url: "https://api.tangram.dev/oauth/github/callback".to_owned(),
+			token_url: format!("http://{address}/login/oauth/access_token"),
+		};
+		let client = github_client(&github).unwrap();
+		let state = crate::login::create_state();
+		let (pkce_challenge, pkce_verifier) = oauth2::PkceCodeChallenge::new_random_sha256();
+		let expected_challenge = pkce_challenge.as_str().to_owned();
+		let expected_verifier = pkce_verifier.secret().clone();
+		let (authorize_url, _) = client
+			.authorize_url(|| oauth2::CsrfToken::new(state.clone()))
+			.set_pkce_challenge(pkce_challenge)
+			.url();
+		let query = parse_query(authorize_url.query().unwrap()).unwrap();
+		assert_eq!(query.get("state").map(String::as_str), Some(state.as_str()));
+		assert_eq!(
+			query.get("code_challenge_method").map(String::as_str),
+			Some("S256")
+		);
+		assert_eq!(
+			query.get("code_challenge").map(String::as_str),
+			Some(expected_challenge.as_str())
+		);
+
+		// Exchange the authorization code with the PKCE verifier.
+		let http_client = reqwest::Client::builder()
+			.redirect(reqwest::redirect::Policy::none())
+			.build()
+			.unwrap();
+		let token = client
+			.exchange_code(oauth2::AuthorizationCode::new("test-auth-code".to_owned()))
+			.set_pkce_verifier(oauth2::PkceCodeVerifier::new(expected_verifier.clone()))
+			.request_async(&move |request: oauth2::HttpRequest| {
+				let http_client = http_client.clone();
+				async move { send_oauth_request(http_client, request).await }
+			})
+			.await
+			.unwrap();
+		assert_eq!(token.access_token().secret(), "gho_test");
+
+		// Assert the token request included the matching PKCE verifier.
+		let body = server.await.unwrap();
+		let form = parse_query(&body).unwrap();
+		assert_eq!(
+			form.get("code_verifier").map(String::as_str),
+			Some(expected_verifier.as_str())
+		);
+		assert_eq!(
+			oauth2::PkceCodeChallenge::from_code_verifier_sha256(&oauth2::PkceCodeVerifier::new(
+				expected_verifier
+			))
+			.as_str(),
+			expected_challenge.as_str()
+		);
 	}
 }
