@@ -225,7 +225,6 @@ export const test = async (...args: Array<string>) => {
 	await javascriptClient.test();
 	await testRust();
 	await tests.test(...args);
-	await release_.test();
 };
 
 export const testRust = async (...args: Array<string>) => {

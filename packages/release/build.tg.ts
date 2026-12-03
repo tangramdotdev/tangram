@@ -37,8 +37,8 @@ import apkKey from "./keys/tangram-apk.rsa.pub" with { type: "file" };
 import openrc from "./openrc/tangram" with { type: "file" };
 import logrotate from "./openrc/tangram.logrotate" with { type: "file" };
 import spec from "./rpm/tangram.spec" with { type: "file" };
+import enter from "./smoke/enter.sh" with { type: "file" };
 import service from "./systemd/tangram.service" with { type: "file" };
-import enter from "./tests/enter.sh" with { type: "file" };
 
 /** The arg of a package build: the release target's compiled directory with its `tangram` executable, the target, and the release version. */
 export type Arg = {
@@ -404,7 +404,7 @@ export const repository = async (arg: {
 	return output;
 };
 
-/** Smoke test the artifacts of an x86_64 Linux release target, as a directory with the output of each test's build. Each test is a sandboxed build that installs an artifact the way a user would in a root filesystem, which it enters with `tests/enter.sh`, starts the server the way the artifact intends, and builds through the server with the server's sandbox. Only the tests that install packages from a distribution's repositories have network access. */
+/** Smoke test the artifacts of an x86_64 Linux release target, as a directory with the output of each test's build. Each test is a sandboxed build that installs an artifact the way a user would in a root filesystem, which it enters with `smoke/enter.sh`, starts the server the way the artifact intends, and builds through the server with the server's sandbox. Only the tests that install packages from a distribution's repositories have network access. */
 export const test = async (arg: TestArg) => {
 	// Start the tests of the target's artifacts.
 	const { apk, apt, image, rpm, tarball, target } = arg;
