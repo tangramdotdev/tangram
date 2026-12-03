@@ -116,6 +116,10 @@ export let host: tg.Host = {
 		return syscall("host_value_parse", value);
 	},
 
+	randomBytes(length: number): Uint8Array {
+		return syscall("host_random_bytes", length);
+	},
+
 	read(
 		fd: number,
 		length?: number | null,

@@ -89,6 +89,8 @@ declare global {
 
 	function syscall(syscall: "host_parallelism"): number;
 
+	function syscall(syscall: "host_random_bytes", length: number): Uint8Array;
+
 	function syscall(syscall: "host_value_parse", value: string): tg.Value.Data;
 
 	function syscall(syscall: "host_value_stringify", value: tg.Value.Data): string;

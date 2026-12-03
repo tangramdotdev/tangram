@@ -176,6 +176,12 @@ pub fn parallelism(_ctx: qjs::Ctx<'_>) -> Result<usize> {
 	Result(Ok(crate::host::Host::parallelism()))
 }
 
+pub fn random_bytes(_ctx: qjs::Ctx<'_>, length: usize) -> Result<Uint8Array> {
+	Result(Ok(Uint8Array::from(crate::host::Host::random_bytes(
+		length,
+	))))
+}
+
 pub fn value_parse(_ctx: qjs::Ctx<'_>, value: String) -> Result<Serde<tg::value::Data>> {
 	let result = value
 		.parse::<tg::Value>()

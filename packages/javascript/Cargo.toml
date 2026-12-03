@@ -43,6 +43,7 @@ hyper-util = { workspace = true }
 libc = { workspace = true }
 num = { workspace = true }
 percent-encoding = { workspace = true }
+rand = { workspace = true }
 rquickjs = { workspace = true, optional = true }
 rustls = { workspace = true }
 rustls-platform-verifier = { workspace = true }
