@@ -66,7 +66,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	config.access = args.access.unwrap_or(cli.server_config().access);
 	config.directory = Some(directory);
 	config.manager = args.manager.or_else(|| cli.declared_server_manager());
-	config.version = Some(tangram_cli_core::version());
+	config.version = Some(cli.version.clone());
 
 	// Set the URL.
 	if let Some(url) = &cli.args.url {

@@ -62,7 +62,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		Command::Compress(args) => compress::run(args, progress_interval).await,
 		Command::Config(args) => config::run(cli, args).await,
 		Command::Decompress(args) => decompress::run(args, progress_interval).await,
-		Command::Download(args) => download::run(args, progress_interval).await,
+		Command::Download(args) => download::run(args, progress_interval, &cli.version).await,
 		Command::Extract(args) => extract::run(args, progress_interval).await,
 		#[cfg(any(feature = "quickjs", feature = "v8"))]
 		Command::JavaScript(args) => javascript::run(cli, args).await,

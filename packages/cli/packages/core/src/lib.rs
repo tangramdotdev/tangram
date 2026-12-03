@@ -23,6 +23,7 @@ pub struct Cli {
 	pub config: Option<Config>,
 	pub exit: Option<std::process::ExitCode>,
 	pub health: Option<tg::Health>,
+	pub version: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -149,16 +150,15 @@ pub struct Start {
 }
 
 #[must_use]
-pub fn before_help() -> String {
-	let version = version();
+pub fn before_help(version: &str) -> String {
 	let logo = include_str!("tangram.ascii").trim_end();
 	format!("Tangram {version}\n\n{logo}")
 }
 
 #[must_use]
-pub fn version() -> String {
+pub fn version(commit: Option<&str>) -> String {
 	let mut version = env!("CARGO_PKG_VERSION").to_owned();
-	if let Some(commit) = option_env!("TANGRAM_CLI_COMMIT_HASH") {
+	if let Some(commit) = commit {
 		version.push('+');
 		version.push_str(commit);
 	}
@@ -227,7 +227,7 @@ impl Start {
 
 impl Cli {
 	#[must_use]
-	pub fn new(args: Args, argument_order: Vec<ArgumentKind>) -> Self {
+	pub fn new(args: Args, argument_order: Vec<ArgumentKind>, version: String) -> Self {
 		Self {
 			args,
 			argument_order,
@@ -235,6 +235,7 @@ impl Cli {
 			config: None,
 			exit: None,
 			health: None,
+			version,
 		}
 	}
 
