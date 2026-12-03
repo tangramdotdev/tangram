@@ -48,6 +48,7 @@ pub fn syscall<'s>(
 		"host_mkdtemp" => async_(scope, &args, self::host::mkdtemp),
 		"host_object_id" => sync(scope, &args, self::host::object_id),
 		"host_parallelism" => sync(scope, &args, self::host::parallelism),
+		"host_random_bytes" => sync(scope, &args, self::host::random_bytes),
 		"host_read" => async_(scope, &args, self::host::read),
 		"host_read_file" => async_(scope, &args, self::host::read_file),
 		"host_remove" => async_(scope, &args, self::host::remove),

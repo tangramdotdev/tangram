@@ -355,6 +355,10 @@ export let host: Host = {
 		return JSON.parse(getNative().parseValue(value)) as tg.Value.Data;
 	},
 
+	randomBytes(length: number): Uint8Array {
+		return crypto.randomFillSync(new Uint8Array(length));
+	},
+
 	async read(
 		fd: number,
 		length?: number | null,

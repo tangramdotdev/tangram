@@ -10546,6 +10546,7 @@ dependencies = [
  "libc",
  "num",
  "percent-encoding",
+ "rand 0.10.4",
  "rquickjs",
  "rustls",
  "rustls-platform-verifier",
