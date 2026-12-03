@@ -25,8 +25,9 @@ pub(super) struct LoginIdentity {
 	pub subject: String,
 }
 
-pub(super) fn create_token() -> String {
-	tg::id::ENCODING.encode(uuid::Uuid::now_v7().as_bytes())
+pub(super) fn create_state() -> String {
+	let bytes = rand::random::<[u8; 32]>();
+	tg::id::ENCODING.encode(&bytes)
 }
 
 pub(super) fn create_code() -> String {
@@ -433,5 +434,16 @@ mod tests {
 		assert_ne!(first, second);
 		let decoded = tg::id::ENCODING.decode(first.as_bytes()).unwrap();
 		assert_eq!(decoded.len(), 16);
+	}
+
+	#[test]
+	fn create_state_has_256_bits_of_entropy() {
+		let first = create_state();
+		let second = create_state();
+		assert_eq!(first.len(), 52);
+		assert_eq!(second.len(), 52);
+		assert_ne!(first, second);
+		let decoded = tg::id::ENCODING.decode(first.as_bytes()).unwrap();
+		assert_eq!(decoded.len(), 32);
 	}
 }

@@ -12065,7 +12065,6 @@ dependencies = [
  "tangram_uri",
  "tokio",
  "tracing",
- "uuid",
 ]
 
 [[package]]
