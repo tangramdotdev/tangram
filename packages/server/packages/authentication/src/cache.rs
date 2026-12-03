@@ -209,7 +209,7 @@ impl Component {
 						};
 						let (kind, id) = match &invalidation {
 							Invalidation::Principal(principal) => ("principal", principal.to_string()),
-							Invalidation::Token(hash) => ("token", blake3::Hash::from_bytes(*hash).to_hex().to_string()),
+							Invalidation::Token(hash) => ("token", hash.clone()),
 						};
 						if let Err(error) = self.cache.invalidate(invalidation).await {
 							tracing::error!(error = %error.trace(), "failed to invalidate an authentication entry");

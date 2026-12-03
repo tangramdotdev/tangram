@@ -36,6 +36,7 @@ create table logins (
 	name text,
 	email text,
 	state text unique,
+	pkce_verifier text,
 	claimed_at integer,
 	expires_at integer not null,
 	interval integer not null,

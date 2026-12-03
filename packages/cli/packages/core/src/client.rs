@@ -2,7 +2,6 @@ use {
 	crate::{
 		Cli,
 		server::{Action, Stop, server_manager_hint},
-		version,
 	},
 	tangram_client::prelude::*,
 };
@@ -42,13 +41,13 @@ impl Cli {
 				.health
 				.as_ref()
 				.and_then(|health| health.version.as_ref())
-			&& server_version != &version()
+			&& *server_version != self.version
 		{
 			let diagnostic = tg::Diagnostic {
 				location: None,
 				message: format!(
 					"the server version ({server_version}) differs from the CLI version ({}); restart the server to use the installed version",
-					version()
+					self.version
 				),
 				severity: tg::diagnostic::Severity::Warning,
 			};
@@ -123,7 +122,7 @@ impl Cli {
 			let server_version = health.version.clone();
 			self.health.replace(health);
 			if let Some(server_version) =
-				server_version.filter(|server_version| version() != *server_version)
+				server_version.filter(|server_version| *server_version != self.version)
 			{
 				// Stop the server if `tangram server start` started it, and otherwise leave it running, so that the version mismatch warning is printed.
 				client.disconnect().await;
@@ -136,7 +135,7 @@ impl Cli {
 							location: None,
 							message: format!(
 								"the server version ({server_version}) differs from the CLI version ({}); restarting the local server",
-								version()
+								self.version
 							),
 							severity: tg::diagnostic::Severity::Warning,
 						};
@@ -281,7 +280,7 @@ impl Cli {
 
 		let arg = tg::Arg {
 			url: Some(url),
-			version: Some(version()),
+			version: Some(self.version.clone()),
 			token,
 			http,
 			pool,

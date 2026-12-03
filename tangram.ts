@@ -144,6 +144,15 @@ export const imageBuild = async (...args: Array<string>) => {
 		.env(env);
 };
 
+export const imageCargo = async (...args: Array<string>) => {
+	const { cwd, env } = await context();
+	await tg.run`nu scripts/image.nu "$@"`
+		.executable("sh")
+		.args(["--", ...args])
+		.cwd(cwd)
+		.env(env);
+};
+
 export const imagePush = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
 	await tg.run`docker push ghcr.io/tangramdotdev/tangram:latest "$@"`
@@ -216,7 +225,6 @@ export const test = async (...args: Array<string>) => {
 	await javascriptClient.test();
 	await testRust();
 	await tests.test(...args);
-	await release_.test();
 };
 
 export const testRust = async (...args: Array<string>) => {

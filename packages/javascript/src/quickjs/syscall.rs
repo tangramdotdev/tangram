@@ -68,6 +68,7 @@ pub fn syscall<'javascript>(
 		"host_mkdtemp" => qjs::Function::new(ctx.clone(), Async(self::host::mkdtemp)),
 		"host_object_id" => qjs::Function::new(ctx.clone(), self::host::object_id),
 		"host_parallelism" => qjs::Function::new(ctx.clone(), self::host::parallelism),
+		"host_random_bytes" => qjs::Function::new(ctx.clone(), self::host::random_bytes),
 		"host_read" => qjs::Function::new(ctx.clone(), Async(self::host::read)),
 		"host_read_file" => qjs::Function::new(ctx.clone(), Async(self::host::read_file)),
 		"host_remove" => qjs::Function::new(ctx.clone(), Async(self::host::remove)),

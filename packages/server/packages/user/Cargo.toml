@@ -17,7 +17,6 @@ doctest = false
 workspace = true
 
 [dependencies]
-blake3 = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 indoc = { workspace = true }
@@ -25,6 +24,7 @@ mime = { workspace = true }
 oauth2 = { workspace = true }
 octocrab = { workspace = true }
 rand = { workspace = true }
+reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tangram_billing = { workspace = true }
@@ -41,4 +41,3 @@ tangram_server_remote_core = { workspace = true }
 tangram_uri = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-uuid = { workspace = true }

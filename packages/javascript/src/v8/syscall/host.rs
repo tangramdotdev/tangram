@@ -189,6 +189,15 @@ pub fn parallelism(
 	Ok(crate::host::Host::parallelism())
 }
 
+pub fn random_bytes(
+	_state: Rc<State>,
+	_scope: &mut v8::PinScope<'_, '_>,
+	args: (usize,),
+) -> tg::Result<Bytes> {
+	let (length,) = args;
+	Ok(crate::host::Host::random_bytes(length))
+}
+
 pub fn value_parse(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,

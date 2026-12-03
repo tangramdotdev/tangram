@@ -571,10 +571,13 @@ impl Component {
 						.get_by_id(sandbox.value())
 				})
 				.and_then(|sandbox| {
-					sandbox
-						.processes
-						.get(id)
-						.map(|process| process.inner_token.borrow().as_deref() == Some(value))
+					sandbox.processes.get(id).map(|process| {
+						process
+							.inner_token
+							.borrow()
+							.as_deref()
+							.is_some_and(|expected| token::matches(value, expected))
+					})
 				})
 				.unwrap_or(false),
 			tg::Principal::Sandbox(id) => server
@@ -583,7 +586,13 @@ impl Component {
 				.state()
 				.sandboxes()
 				.get_by_id(id)
-				.is_some_and(|sandbox| sandbox.token.borrow().as_deref() == Some(value)),
+				.is_some_and(|sandbox| {
+					sandbox
+						.token
+						.borrow()
+						.as_deref()
+						.is_some_and(|expected| token::matches(value, expected))
+				}),
 			_ => false,
 		};
 		if matches {
@@ -603,7 +612,7 @@ impl Component {
 		token: &str,
 		kind: tg::principal::Kind,
 	) -> tg::Result<Option<Entry>> {
-		let hash = token::hash_bytes(token);
+		let hash = token::hash(token);
 		if let Some(entry) = self.cache.get(&hash).await {
 			return Ok(Some(entry));
 		}
@@ -620,15 +629,13 @@ impl Component {
 	async fn authenticate_token_from_database(
 		&self,
 		server: &Server,
-		hash: &tangram_server_core::authentication::cache::Hash,
+		hash: &str,
 		kind: tg::principal::Kind,
 	) -> tg::Result<Option<Entry>> {
-		let hash = blake3::Hash::from_bytes(*hash).to_hex().to_string();
-
 		// Read the token from the read connection.
 		let options = db::ConnectionOptions::default();
 		let entry =
-			Self::authenticate_token_from_database_with_options(server, &hash, kind, options)
+			Self::authenticate_token_from_database_with_options(server, hash, kind, options)
 				.await?;
 		if entry.is_some() {
 			return Ok(entry);
@@ -640,7 +647,7 @@ impl Component {
 			..Default::default()
 		};
 		let entry =
-			Self::authenticate_token_from_database_with_options(server, &hash, kind, options)
+			Self::authenticate_token_from_database_with_options(server, hash, kind, options)
 				.await?;
 
 		Ok(entry)

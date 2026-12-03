@@ -54,14 +54,9 @@ pub fn create(kind: tg::principal::Kind) -> (tg::token::Id, String) {
 
 #[must_use]
 pub fn hash(token: &str) -> String {
-	blake3::Hash::from_bytes(hash_bytes(token))
-		.to_hex()
-		.to_string()
-}
-
-#[must_use]
-pub fn hash_bytes(token: &str) -> [u8; 32] {
-	*blake3::hash(token.as_bytes()).as_bytes()
+	let mut writer = tg::checksum::Writer::new(tg::checksum::Algorithm::Blake3);
+	writer.update(token.as_bytes());
+	writer.finalize().to_string()
 }
 
 #[must_use]
@@ -330,6 +325,26 @@ mod tests {
 		};
 		assert_eq!(unsigned.kind, tg::principal::Kind::User);
 		assert_eq!(Token::Unsigned(unsigned).to_string(), token);
+	}
+
+	#[test]
+	fn token_hash_uses_checksum_format() {
+		let (_, token) = create(tg::principal::Kind::User);
+		let hashed = hash(&token);
+		let expected = format!("blake3:{}", blake3::hash(token.as_bytes()).to_hex());
+		assert_eq!(hashed, expected);
+		let parsed: tg::Checksum = hashed.parse().unwrap();
+		assert_eq!(parsed.algorithm(), tg::checksum::Algorithm::Blake3);
+		assert_eq!(parsed.to_string(), hashed);
+	}
+
+	#[test]
+	fn token_matches_compares_in_constant_time() {
+		let (_, first) = create(tg::principal::Kind::Process);
+		let (_, second) = create(tg::principal::Kind::Process);
+		assert!(matches(&first, &first));
+		assert!(!matches(&first, &second));
+		assert!(!matches(&first, "short"));
 	}
 
 	#[test]

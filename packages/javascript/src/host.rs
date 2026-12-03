@@ -301,6 +301,13 @@ impl Host {
 		std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
 	}
 
+	#[must_use]
+	pub fn random_bytes(length: usize) -> Bytes {
+		let mut bytes = vec![0u8; length];
+		rand::fill(bytes.as_mut_slice());
+		bytes.into()
+	}
+
 	pub async fn read(
 		&self,
 		fd: i32,

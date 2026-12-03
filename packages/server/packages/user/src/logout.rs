@@ -90,15 +90,13 @@ impl Component {
 			})
 			.await?;
 
-		let hash = blake3::Hash::from_hex(token)
-			.map_err(|error| tg::error!(!error, "failed to parse the token hash"))?;
 		session
 			.server
 			.components
 			.authentication
 			.invalidate_authentication(
 				&session.server,
-				tangram_server_core::authentication::cache::Invalidation::Token(*hash.as_bytes()),
+				tangram_server_core::authentication::cache::Invalidation::Token(token),
 			)
 			.await;
 

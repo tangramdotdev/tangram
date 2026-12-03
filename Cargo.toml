@@ -238,7 +238,7 @@ astral-tokio-tar = "0.7"
 async-broadcast = "0.7"
 async-channel = "2"
 async-compression = { version = "0.4", features = ["all"] }
-async-nats = "0.53"
+async-nats = { version = "0.53", default-features = false, features = ["aws-lc-rs", "nkeys", "nuid"] }
 async_zip = { version = "0.0.19", features = ["full"] }
 aws-credential-types = "1"
 aws-lc-rs = "1"
@@ -302,7 +302,7 @@ num = "0.4"
 num-derive = "0.5"
 num-traits = "0.2"
 nu-ansi-term = "0.50"
-oauth2 = { version = "5.0.0", default-features = false, features = ["native-tls", "reqwest"] }
+oauth2 = { version = "5.0.0", default-features = false }
 octocrab = { version = "0.54", default-features = false, features = [
   "default-client",
   "follow-redirect",

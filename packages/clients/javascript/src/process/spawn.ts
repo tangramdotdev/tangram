@@ -1259,11 +1259,12 @@ let normalizeNetworkForPorts = (
 /** Create a nonce that names an attach from 128 random bits, encoded with the symbols of IDs. */
 function createNonce(): string {
 	let symbols = "0123456789abcdefghjkmnpqrstvwxyz";
+	let bytes = tg.host.randomBytes(16);
 	let nonce = "";
 	let buffer = 0;
 	let bits = 0;
-	for (let index = 0; index < 16; index++) {
-		buffer = (buffer << 8) | Math.floor(Math.random() * 256);
+	for (let byte of bytes) {
+		buffer = (buffer << 8) | byte;
 		bits += 8;
 		while (bits >= 5) {
 			bits -= 5;

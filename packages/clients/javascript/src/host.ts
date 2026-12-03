@@ -63,6 +63,8 @@ export type Host = {
 
 	parseValue(value: string): tg.Value.Data;
 
+	randomBytes(length: number): Uint8Array;
+
 	read(
 		fd: number,
 		length?: number | null,

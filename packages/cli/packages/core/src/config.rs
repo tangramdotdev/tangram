@@ -490,6 +490,10 @@ pub struct Secrets {
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SecretKey {
+	/// The algorithm that the key uses.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub algorithm: Option<SecretAlgorithm>,
+
 	/// The key's ID, which is stored with each value that the key encrypts.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub id: Option<String>,
@@ -497,6 +501,13 @@ pub struct SecretKey {
 	/// The path of a file that contains the key's 32 bytes, either raw or hex encoded.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub enum SecretAlgorithm {
+	#[default]
+	#[serde(rename = "aes_256_gcm")]
+	Aes256Gcm,
 }
 
 #[serde_as]
@@ -4208,7 +4219,7 @@ mod tests {
 		std::fs::write(&system, system_contents).unwrap();
 		std::fs::write(&user, r#"{"tracing":{"stderr_format":"json"}}"#).unwrap();
 		let args = Args::parse_from(["tg", "--config", user.to_str().unwrap()]);
-		let mut cli = Cli::new(args.global, Vec::new());
+		let mut cli = Cli::new(args.global, Vec::new(), crate::version(None));
 		cli.config = Cli::try_read_config_with_paths(None, &system, Some(&user)).unwrap();
 
 		cli.write_token("token".to_owned()).unwrap();

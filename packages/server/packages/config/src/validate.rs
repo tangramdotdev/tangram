@@ -130,6 +130,20 @@ impl Config {
 				"the HTTP max arg length must be greater than zero"
 			));
 		}
+		for listener in &self.http.listeners {
+			if listener.url.scheme() == Some("https") && listener.tls.is_none() {
+				return Err(tg::error!(
+					url = %listener.url,
+					"missing tls configuration for https listener"
+				));
+			}
+			if listener.tls.is_some() && listener.url.scheme() != Some("https") {
+				return Err(tg::error!(
+					url = %listener.url,
+					"tls configuration requires an https listener"
+				));
+			}
+		}
 		if let super::Messenger::Memory(memory) = &self.messenger
 			&& memory.subscription_capacity == 0
 		{
@@ -1240,4 +1254,40 @@ where
 	}
 
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use {super::*, std::path::PathBuf};
+
+	#[test]
+	fn validate_rejects_https_listener_without_tls_config() {
+		let mut config = Config::default();
+		config.http.listeners.push(crate::HttpListener {
+			tls: None,
+			url: "https://127.0.0.1:8443".parse().unwrap(),
+		});
+		let error = config.validate().unwrap_err();
+		assert_eq!(
+			error.to_string(),
+			"missing tls configuration for https listener"
+		);
+	}
+
+	#[test]
+	fn validate_rejects_tls_config_on_non_https_listener() {
+		let mut config = Config::default();
+		config.http.listeners.push(crate::HttpListener {
+			tls: Some(crate::HttpTls {
+				certificate: PathBuf::from("/tmp/cert.pem"),
+				key: PathBuf::from("/tmp/key.pem"),
+			}),
+			url: "http://127.0.0.1:8476".parse().unwrap(),
+		});
+		let error = config.validate().unwrap_err();
+		assert_eq!(
+			error.to_string(),
+			"tls configuration requires an https listener"
+		);
+	}
 }
