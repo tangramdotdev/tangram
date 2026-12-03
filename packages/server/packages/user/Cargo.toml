@@ -17,7 +17,6 @@ doctest = false
 workspace = true
 
 [dependencies]
-blake3 = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 indoc = { workspace = true }

@@ -603,7 +603,7 @@ impl Component {
 		token: &str,
 		kind: tg::principal::Kind,
 	) -> tg::Result<Option<Entry>> {
-		let hash = token::hash_bytes(token);
+		let hash = token::hash(token);
 		if let Some(entry) = self.cache.get(&hash).await {
 			return Ok(Some(entry));
 		}
@@ -620,15 +620,13 @@ impl Component {
 	async fn authenticate_token_from_database(
 		&self,
 		server: &Server,
-		hash: &tangram_server_core::authentication::cache::Hash,
+		hash: &str,
 		kind: tg::principal::Kind,
 	) -> tg::Result<Option<Entry>> {
-		let hash = blake3::Hash::from_bytes(*hash).to_hex().to_string();
-
 		// Read the token from the read connection.
 		let options = db::ConnectionOptions::default();
 		let entry =
-			Self::authenticate_token_from_database_with_options(server, &hash, kind, options)
+			Self::authenticate_token_from_database_with_options(server, hash, kind, options)
 				.await?;
 		if entry.is_some() {
 			return Ok(entry);
@@ -640,7 +638,7 @@ impl Component {
 			..Default::default()
 		};
 		let entry =
-			Self::authenticate_token_from_database_with_options(server, &hash, kind, options)
+			Self::authenticate_token_from_database_with_options(server, hash, kind, options)
 				.await?;
 
 		Ok(entry)

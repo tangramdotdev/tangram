@@ -79,19 +79,20 @@ impl Component {
 			})
 			.await?;
 
-		if let Some(hash) = deleted {
-			session
-				.server
-				.components
-				.authentication
-				.invalidate_authentication(
-					&session.server,
-					tangram_server_core::authentication::cache::Invalidation::Token(hash),
-				)
-				.await;
-		}
+		let Some(hash) = deleted else {
+			return Ok(None);
+		};
+		session
+			.server
+			.components
+			.authentication
+			.invalidate_authentication(
+				&session.server,
+				tangram_server_core::authentication::cache::Invalidation::Token(hash),
+			)
+			.await;
 
-		Ok(deleted.map(|_| ()))
+		Ok(Some(()))
 	}
 
 	async fn try_delete_runner_token_primary_region(
@@ -142,10 +143,6 @@ impl Component {
 			)
 			.await;
 		let hash = tangram_server_core::database::retry!(result, "failed to execute the statement");
-		let hash = hash
-			.map(|hash| blake3::Hash::from_hex(hash).map(|hash| *hash.as_bytes()))
-			.transpose()
-			.map_err(|error| tg::error!(!error, "failed to parse the token hash"))?;
 
 		Ok(ControlFlow::Break(hash))
 	}
