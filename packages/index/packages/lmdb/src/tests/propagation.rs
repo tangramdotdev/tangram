@@ -210,7 +210,7 @@ fn process_arg(
 		account: None,
 		boot: None,
 		cached: false,
-		captures: tangram_index::permission::capture::Captures::default(),
+		captures: tangram_index::capture::Captures::default(),
 		children: Some(children),
 		command: Some(vec![command.clone()]),
 		command_id: command.clone(),

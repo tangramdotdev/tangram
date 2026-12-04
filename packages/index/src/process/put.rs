@@ -23,9 +23,9 @@ pub struct Arg {
 	#[tangram_serialize(
 		default,
 		id = 21,
-		skip_serializing_if = "crate::permission::capture::Captures::is_empty"
+		skip_serializing_if = "crate::capture::Captures::is_empty"
 	)]
-	pub captures: crate::permission::capture::Captures,
+	pub captures: crate::capture::Captures,
 
 	#[tangram_serialize(id = 0)]
 	pub children: Option<Vec<tg::process::data::Child>>,
@@ -615,7 +615,7 @@ impl Arg {
 			account: None,
 			boot: existing.boot,
 			cached: false,
-			captures: crate::permission::capture::Captures::default(),
+			captures: crate::capture::Captures::default(),
 			children: None,
 			command: None,
 			command_id: existing.command_id.clone(),

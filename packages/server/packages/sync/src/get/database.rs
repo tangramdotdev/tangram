@@ -1607,11 +1607,10 @@ impl Component {
 						.cloned()
 						.ok_or_else(|| tg::error!("missing the tag permissions"))?;
 					let target = Self::sync_get_database_tag_target(&message.target)?;
-					let mut proven =
-						tangram_server_authorization_common::permission_capture_permissions(
-							&message.target,
-						)?
-						.empty_like();
+					let mut proven = tangram_server_authorization_common::capturable_permissions(
+						&message.target,
+					)?
+					.empty_like();
 					for permission in permissions {
 						proven.insert(permission.into());
 					}

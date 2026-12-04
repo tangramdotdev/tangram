@@ -6,11 +6,11 @@ use {
 
 #[derive(Clone, Debug)]
 pub enum Key {
+	Capture { id: Vec<u8>, partition: u64 },
 	Checkout(crate::checkout::Key),
 	Clean(crate::clean::Key),
 	Delegation(crate::delegation::Key),
 	Permission(crate::permission::Key),
-	PermissionCapture { id: Vec<u8>, partition: u64 },
 	Group(crate::group::Key),
 	Indexer(crate::indexer::Key),
 	Node(crate::node::Key),
@@ -99,7 +99,7 @@ pub enum Kind {
 	OwnerProcess = 80,
 	Propagation = 81,
 	PropagationClean = 82,
-	PermissionCapture = 90,
+	Capture = 90,
 	Runner = 91,
 	SchedulerRunner = 92,
 	SchedulerSandbox = 93,
@@ -119,12 +119,9 @@ impl fdbt::TuplePack for Key {
 		tuple_depth: fdbt::TupleDepth,
 	) -> std::io::Result<fdbt::VersionstampOffset> {
 		match self {
-			Key::PermissionCapture { id, partition } => (
-				Kind::PermissionCapture.to_i32().unwrap(),
-				*partition,
-				id.as_slice(),
-			)
-				.pack(w, tuple_depth),
+			Key::Capture { id, partition } => {
+				(Kind::Capture.to_i32().unwrap(), *partition, id.as_slice()).pack(w, tuple_depth)
+			},
 			Key::Delegation(crate::delegation::Key::Delegation {
 				resource,
 				source,
@@ -901,10 +898,10 @@ impl fdbt::TupleUnpack<'_> for Key {
 		let kind = Kind::from_i32(kind).ok_or(fdbt::PackError::Message("invalid kind".into()))?;
 
 		match kind {
-			Kind::PermissionCapture => {
+			Kind::Capture => {
 				let (input, partition): (_, u64) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 				let (input, id): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-				Ok((input, Key::PermissionCapture { id, partition }))
+				Ok((input, Key::Capture { id, partition }))
 			},
 			Kind::DelegationSubject => {
 				let (input, subject): (_, String) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;

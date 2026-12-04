@@ -4,36 +4,34 @@ use {
 	std::{collections::BTreeMap, ops::ControlFlow},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
-	tangram_index::permission::capture::{Entry, enqueue},
+	tangram_index::capture::{Entry, enqueue},
 };
 
 impl Indexer {
-	pub(super) async fn permission_capture_task(
+	pub(super) async fn capture_task(
 		&self,
-		config: &tangram_server_core::config::IndexerPermissionCapture,
+		config: &tangram_server_core::config::IndexerCapture,
 		partition_start: u64,
 		partition_end: u64,
 		stopper: &Stopper,
 	) -> tg::Result<()> {
 		if config.concurrency == 0 || config.batch_size == 0 || config.poll_interval.is_zero() {
-			return Err(tg::error!("invalid permission capture task configuration"));
+			return Err(tg::error!("invalid capture task configuration"));
 		}
 		if partition_start == partition_end {
 			stopper.wait().await;
 			return Ok(());
 		}
-		let futures =
-			partition::ranges(partition_start, partition_end, config.concurrency).map(|range| {
-				self.permission_capture_partition_task(config, range.start, range.end, stopper)
-			});
+		let futures = partition::ranges(partition_start, partition_end, config.concurrency)
+			.map(|range| self.capture_partition_task(config, range.start, range.end, stopper));
 		future::try_join_all(futures).await?;
 
 		Ok(())
 	}
 
-	async fn permission_capture_partition_task(
+	async fn capture_partition_task(
 		&self,
-		config: &tangram_server_core::config::IndexerPermissionCapture,
+		config: &tangram_server_core::config::IndexerCapture,
 		partition_start: u64,
 		partition_end: u64,
 		stopper: &Stopper,
@@ -44,13 +42,13 @@ impl Indexer {
 			}
 
 			// Register for a wake before reading, so that a wake during the read ends the next sleep.
-			let wake = self.component.permission_capture_wake.notified();
+			let wake = self.component.capture_wake.notified();
 			tokio::pin!(wake);
 			wake.as_mut().enable();
 
 			let result = tokio::select! {
 				() = stopper.wait() => return Ok(()),
-				result = self.server.index.permission_capture_batch(
+				result = self.server.index.capture_batch(
 					config.batch_size,
 					partition_start,
 					partition_end,
@@ -59,7 +57,7 @@ impl Indexer {
 			let entries = match result {
 				Ok(entries) => entries,
 				Err(error) => {
-					tracing::error!(error = %error.trace(), "failed to read permission capture entries");
+					tracing::error!(error = %error.trace(), "failed to read capture entries");
 					tokio::select! {
 						() = stopper.wait() => return Ok(()),
 						() = tokio::time::sleep(config.retry_delay) => {},
@@ -79,7 +77,7 @@ impl Indexer {
 			for entry in entries {
 				let flow = tokio::select! {
 					() = stopper.wait() => return Ok(()),
-					flow = self.permission_capture_attempt(&entry) => flow,
+					flow = self.capture_attempt(&entry) => flow,
 				};
 				if let ControlFlow::Continue(error) = flow {
 					tracing::error!(error = %error.trace(), "failed to capture permissions");
@@ -96,9 +94,9 @@ impl Indexer {
 	}
 
 	/// Capture an entry's permissions once and complete it, and return `Continue` if reading or writing the index failed, so that the entry is captured again.
-	async fn permission_capture_attempt(&self, entry: &Entry) -> ControlFlow<(), tg::Error> {
+	async fn capture_attempt(&self, entry: &Entry) -> ControlFlow<(), tg::Error> {
 		// Capture the best permissions that the search finds, and end the capture with what it found if it fails for a reason that capturing again cannot fix.
-		match self.permission_capture_entry(entry).boxed().await {
+		match self.capture_entry(entry).boxed().await {
 			Ok(ControlFlow::Break(())) => (),
 			Ok(ControlFlow::Continue(error)) => return ControlFlow::Continue(error),
 			Err(error) => {
@@ -107,17 +105,14 @@ impl Indexer {
 		}
 
 		// Complete the entry.
-		if let Err(error) = self.server.index.complete_permission_capture(entry).await {
+		if let Err(error) = self.server.index.complete_capture(entry).await {
 			return ControlFlow::Continue(error);
 		}
 
 		ControlFlow::Break(())
 	}
 
-	async fn permission_capture_entry(
-		&self,
-		entry: &Entry,
-	) -> tg::Result<ControlFlow<(), tg::Error>> {
+	async fn capture_entry(&self, entry: &Entry) -> tg::Result<ControlFlow<(), tg::Error>> {
 		let arg = &entry.arg;
 		if let Some(version) = &arg.version {
 			let id = tg::tag::Id::try_from(arg.resource.clone())?;
@@ -134,12 +129,8 @@ impl Indexer {
 			}
 		}
 		for root in &arg.roots {
-			self.permission_capture_checkpoint_with_resource(
-				"permission_capture.started",
-				arg,
-				&root.node,
-			)
-			.await;
+			self.capture_checkpoint_with_resource("capture.started", arg, &root.node)
+				.await;
 		}
 		let mut context = self.server.context.clone();
 		context.principal = arg.principal.clone();
@@ -178,11 +169,7 @@ impl Indexer {
 			if covers_subtree(&root.node, output.permissions) || output.permissions.is_empty() {
 				continue;
 			}
-			let children = match self
-				.try_get_permission_capture_children(&root.node)
-				.boxed()
-				.await
-			{
+			let children = match self.try_get_capture_children(&root.node).boxed().await {
 				Ok(Some(children)) => children,
 				Ok(None) => continue,
 				Err(source) => {
@@ -209,19 +196,11 @@ impl Indexer {
 		resource: &tg::Id,
 		permissions: tg::authorization::permission::Set,
 	) -> tg::Result<ControlFlow<(), tg::Error>> {
-		self.permission_capture_checkpoint_with_resource(
-			"permission_capture.advance",
-			arg,
-			resource,
-		)
-		.await;
-		if !permissions.is_empty() {
-			self.permission_capture_checkpoint_with_resource(
-				"permission_capture.write",
-				arg,
-				resource,
-			)
+		self.capture_checkpoint_with_resource("capture.advance", arg, resource)
 			.await;
+		if !permissions.is_empty() {
+			self.capture_checkpoint_with_resource("capture.write", arg, resource)
+				.await;
 			let subject = match arg.resource.kind() {
 				tg::id::Kind::Process => {
 					let process = tg::process::Id::try_from(arg.resource.clone())?;
@@ -231,7 +210,7 @@ impl Indexer {
 					let tag = tg::tag::Id::try_from(arg.resource.clone())?;
 					tg::authorization::Subject::Tag(tag)
 				},
-				_ => return Err(tg::error!("invalid permission capture resource")),
+				_ => return Err(tg::error!("invalid capture resource")),
 			};
 			let permission = tangram_index::permission::put::Arg {
 				created_at: self.server.clock.unix_timestamp(),
@@ -245,24 +224,16 @@ impl Indexer {
 			if let Err(error) = self.server.index.put_permissions(&[permission]).await {
 				return Ok(ControlFlow::Continue(error));
 			}
-			self.permission_capture_checkpoint_with_resource(
-				"permission_capture.written",
-				arg,
-				resource,
-			)
-			.await;
+			self.capture_checkpoint_with_resource("capture.written", arg, resource)
+				.await;
 		}
-		self.permission_capture_checkpoint_with_resource(
-			"permission_capture.advanced",
-			arg,
-			resource,
-		)
-		.await;
+		self.capture_checkpoint_with_resource("capture.advanced", arg, resource)
+			.await;
 
 		Ok(ControlFlow::Break(()))
 	}
 
-	async fn try_get_permission_capture_children(
+	async fn try_get_capture_children(
 		&self,
 		resource: &tg::Id,
 	) -> tg::Result<Option<Vec<tg::Referent<tg::Id>>>> {
@@ -287,7 +258,7 @@ impl Indexer {
 			.map(|children| children.nodes))
 	}
 
-	async fn permission_capture_checkpoint_with_resource(
+	async fn capture_checkpoint_with_resource(
 		&self,
 		name: &str,
 		arg: &enqueue::Arg,
@@ -354,7 +325,7 @@ fn node_permission(resource: &tg::Id) -> tg::Result<tg::authorization::permissio
 		.into())
 	} else {
 		Err(tg::error!(
-			"a permission capture resource must be an object or process"
+			"a capture resource must be an object or process"
 		))
 	}
 }

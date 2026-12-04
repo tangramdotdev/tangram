@@ -6,7 +6,7 @@ use {
 
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
-	/// Also wait for the permission capture queue to be empty, and for the index updates that the captures produce.
+	/// Also wait for the capture queue to be empty, and for the index updates that the captures produce.
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub capture: bool,
 

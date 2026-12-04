@@ -6,7 +6,7 @@ let root_token = random chars
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 	advanced: { checkpoints: true }
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
-	indexer: { permission_capture: { delegation_ttl: 60 } }
+	indexer: { capture: { delegation_ttl: 60 } }
 	object: { permission_ttl: 60 }
 	scheduler: { runner_ttl: 300 }
 	sync: { permission_ttl: 60 }
@@ -26,8 +26,8 @@ failure (tg --token $bob.token get --bytes $file | complete) "the reader must no
 failure (tg --token $root_token get --bytes $missing | complete) "the dependency must be unavailable even to root."
 
 let params = { resource: $file } | to json --raw
-let write = tg --token $root_token checkpoint watch permission_capture.write --params $params | from json | get watch
-let written = tg --token $root_token checkpoint watch permission_capture.written --params $params | from json | get watch
+let write = tg --token $root_token checkpoint watch capture.write --params $params | from json | get watch
+let written = tg --token $root_token checkpoint watch capture.written --params $params | from json | get watch
 let source = '
 	export default function () {
 		return tg.directory({
@@ -43,11 +43,11 @@ assert equal ($finished.output.value | split row '?' | first) $directory
 
 tg --token $alice.token grant $bob.user.id process_node_output_objects $process | ignore
 tg --token $root_token index --database
-tg --token $root_token checkpoint wait --timeout 30s permission_capture.write $write | ignore
-tg --token $root_token checkpoint continue permission_capture.write $write 0
-tg --token $root_token checkpoint wait --timeout 30s permission_capture.written $written | ignore
-tg --token $root_token checkpoint unwatch permission_capture.write $write
-tg --token $root_token checkpoint unwatch permission_capture.written $written
+tg --token $root_token checkpoint wait --timeout 30s capture.write $write | ignore
+tg --token $root_token checkpoint continue capture.write $write 0
+tg --token $root_token checkpoint wait --timeout 30s capture.written $written | ignore
+tg --token $root_token checkpoint unwatch capture.write $write
+tg --token $root_token checkpoint unwatch capture.written $written
 
 # Remove temporary proofs and delegations, leaving only the captured process permissions.
 tg --token $root_token tag put retained $process

@@ -155,7 +155,7 @@ impl Component {
 					account: None,
 					boot: Some(boot),
 					cached: false,
-					captures: tangram_index::permission::capture::Captures::default(),
+					captures: tangram_index::capture::Captures::default(),
 					children: None,
 					command: Some(
 						parent_data
@@ -195,7 +195,7 @@ impl Component {
 			account,
 			boot: None,
 			cached: child.cached,
-			captures: tangram_index::permission::capture::Captures::default(),
+			captures: tangram_index::capture::Captures::default(),
 			children: None,
 			command: None,
 			command_id: command.clone().into(),

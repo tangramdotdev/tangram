@@ -2041,7 +2041,7 @@ impl Component {
 			.components
 			.process
 			.create_process_sandbox_permission_arg(session, id, sandbox, now)?;
-		let mut captures = tangram_index::permission::capture::Captures::default();
+		let mut captures = tangram_index::capture::Captures::default();
 		captures.permissions.push(permission_arg);
 
 		// Give the parent of a process whose ID the runner derived the creator's permission, and give a public process the public permission, which apply only if the put is accepted.

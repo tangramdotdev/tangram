@@ -6,7 +6,7 @@ let root_token = random chars
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 	advanced: { checkpoints: true }
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
-	indexer: { permission_capture: { delegation_ttl: 60 } }
+	indexer: { capture: { delegation_ttl: 60 } }
 	object: { permission_ttl: 60 }
 	scheduler: { runner_ttl: 300 }
 	verification: { permissions: { initial: false } }
@@ -29,7 +29,7 @@ let object = http get --headers { Accept: application/json, Authorization: $'Bea
 let subtree_token = $object.tokens.local.0
 
 let params = { resource: $file } | to json --raw
-let written = tg --token $root_token checkpoint watch permission_capture.written --params $params | from json | get watch
+let written = tg --token $root_token checkpoint watch capture.written --params $params | from json | get watch
 let source = '
 	export default function () {
 		return tg.File.withReferent({
@@ -42,7 +42,7 @@ let module = artifact { tangram.ts: $source }
 let process = tg --token $alice.token build --no-tokens --detach $module | referent node
 let finished = tg --token $alice.token wait $process | from json
 assert equal $finished.exit 0
-tg --token $root_token checkpoint wait --timeout 30s permission_capture.written $written | ignore
+tg --token $root_token checkpoint wait --timeout 30s capture.written $written | ignore
 
 # Hold capture before descent, then remove temporary permissions and delegations.
 tg --token $alice.token grant $bob.user.id process_node_output_objects $process | ignore
@@ -55,4 +55,4 @@ tg --token $root_token index
 # Bob can delegate the file subtree only if capture preserved the subtree permission.
 let delegated = tg --token $bob.token grant $carol.user.id object_subtree $file | complete
 success $delegated "capture must preserve the subtree proof found after its initial node proof."
-tg --token $root_token checkpoint unwatch permission_capture.written $written
+tg --token $root_token checkpoint unwatch capture.written $written

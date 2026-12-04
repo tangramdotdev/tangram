@@ -108,7 +108,7 @@ async fn replacing_or_removing_an_object_checkout_removes_the_previous_relations
 				Some(checkout_a.clone()),
 			))),
 			tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
-				captures: tangram_index::permission::capture::Captures::default(),
+				captures: tangram_index::capture::Captures::default(),
 				groups: Vec::new(),
 				permissions: Vec::new(),
 				touched_at: 0,

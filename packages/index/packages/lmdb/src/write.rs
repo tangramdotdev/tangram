@@ -64,13 +64,8 @@ impl Index {
 					)?;
 				},
 
-				tangram_index::Write::EnqueuePermissionCapture(arg) => {
-					Self::enqueue_permission_capture_with_transaction(
-						db,
-						subspace,
-						transaction,
-						arg,
-					)?;
+				tangram_index::Write::EnqueueCapture(arg) => {
+					Self::enqueue_capture_with_transaction(db, subspace, transaction, arg)?;
 				},
 
 				tangram_index::Write::DeleteCheckout(arg) => {

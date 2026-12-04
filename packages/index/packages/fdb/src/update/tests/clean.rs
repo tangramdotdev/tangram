@@ -60,7 +60,7 @@ async fn cleans_versions_after_collecting_their_objects_and_processes() {
 			account: None,
 			boot: None,
 			cached: false,
-			captures: tangram_index::permission::capture::Captures::default(),
+			captures: tangram_index::capture::Captures::default(),
 			children: None,
 			command: Some(vec![object_id.clone()]),
 			command_id: object_id.clone(),

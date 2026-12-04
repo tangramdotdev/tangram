@@ -4,7 +4,7 @@ use {
 	num::ToPrimitive as _,
 	std::ops::Bound,
 	tangram_client::prelude::*,
-	tangram_index::permission::capture::{Captures, Entry, enqueue},
+	tangram_index::capture::{Captures, Entry, enqueue},
 };
 
 impl Index {
@@ -47,39 +47,37 @@ impl Index {
 			{
 				continue;
 			}
-			Self::enqueue_permission_capture_with_transaction(db, subspace, transaction, enqueue)?;
+			Self::enqueue_capture_with_transaction(db, subspace, transaction, enqueue)?;
 		}
 
 		Ok(())
 	}
 
-	pub(crate) fn enqueue_permission_capture_with_transaction(
+	pub(crate) fn enqueue_capture_with_transaction(
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
 		arg: &enqueue::Arg,
 	) -> tg::Result<()> {
 		arg.validate()?;
-		if !Self::permission_capture_resource_current(db, subspace, transaction, arg)? {
+		if !Self::capture_resource_current(db, subspace, transaction, arg)? {
 			return Ok(());
 		}
 		let key = Self::pack(
 			subspace,
-			&Key::PermissionCapture {
+			&Key::Capture {
 				id: arg.id.clone(),
 				partition: 0,
 			},
 		);
-		let bytes = tangram_serialize::to_vec(arg).map_err(|error| {
-			tg::error!(!error, "failed to encode a permission capture argument")
-		})?;
-		db.put(transaction, &key, &bytes).map_err(|error| {
-			tg::error!(!error, "failed to enqueue a permission capture argument")
-		})?;
+		let bytes = tangram_serialize::to_vec(arg)
+			.map_err(|error| tg::error!(!error, "failed to encode a capture argument"))?;
+		db.put(transaction, &key, &bytes)
+			.map_err(|error| tg::error!(!error, "failed to enqueue a capture argument"))?;
 		Ok(())
 	}
 
-	pub(crate) fn permission_capture_batch_with_transaction(
+	pub(crate) fn capture_batch_with_transaction(
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &lmdb::RoTxn<'_>,
@@ -90,37 +88,33 @@ impl Index {
 		if batch_size == 0 || partition_start >= partition_end {
 			return Ok(Vec::new());
 		}
-		let begin = subspace.pack(&(Kind::PermissionCapture.to_i32().unwrap(), partition_start));
-		let end = subspace.pack(&(Kind::PermissionCapture.to_i32().unwrap(), partition_end));
+		let begin = subspace.pack(&(Kind::Capture.to_i32().unwrap(), partition_start));
+		let end = subspace.pack(&(Kind::Capture.to_i32().unwrap(), partition_end));
 		let range = (
 			Bound::Included(begin.as_slice()),
 			Bound::Excluded(end.as_slice()),
 		);
 		let entries = db
 			.range(transaction, &range)
-			.map_err(|error| tg::error!(!error, "failed to read permission capture entrys"))?
+			.map_err(|error| tg::error!(!error, "failed to read capture entrys"))?
 			.take(batch_size)
 			.map(|entry| {
-				let (key, bytes) = entry.map_err(|error| {
-					tg::error!(!error, "failed to read a permission capture argument")
-				})?;
-				let Key::PermissionCapture { partition, .. } = Self::unpack(subspace, key)
-					.map_err(|error| {
-						tg::error!(!error, "failed to decode a permission capture queue key")
-					})?
+				let (key, bytes) = entry
+					.map_err(|error| tg::error!(!error, "failed to read a capture argument"))?;
+				let Key::Capture { partition, .. } = Self::unpack(subspace, key)
+					.map_err(|error| tg::error!(!error, "failed to decode a capture queue key"))?
 				else {
-					return Err(tg::error!("unexpected permission capture key"));
+					return Err(tg::error!("unexpected capture key"));
 				};
-				let arg = tangram_serialize::from_slice(bytes).map_err(|error| {
-					tg::error!(!error, "failed to decode a permission capture argument")
-				})?;
+				let arg = tangram_serialize::from_slice(bytes)
+					.map_err(|error| tg::error!(!error, "failed to decode a capture argument"))?;
 				Ok(Entry { arg, partition })
 			})
 			.collect::<tg::Result<Vec<_>>>()?;
 		Ok(entries)
 	}
 
-	pub(crate) fn complete_permission_capture_with_transaction(
+	pub(crate) fn complete_capture_with_transaction(
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
@@ -128,18 +122,17 @@ impl Index {
 	) -> tg::Result<()> {
 		let key = Self::pack(
 			subspace,
-			&Key::PermissionCapture {
+			&Key::Capture {
 				id: entry.arg.id.clone(),
 				partition: entry.partition,
 			},
 		);
-		db.delete(transaction, &key).map_err(|error| {
-			tg::error!(!error, "failed to delete a permission capture argument")
-		})?;
+		db.delete(transaction, &key)
+			.map_err(|error| tg::error!(!error, "failed to delete a capture argument"))?;
 		Ok(())
 	}
 
-	fn permission_capture_resource_current(
+	fn capture_resource_current(
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &lmdb::RoTxn<'_>,

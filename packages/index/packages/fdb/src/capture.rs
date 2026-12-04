@@ -4,7 +4,7 @@ use {
 	num::ToPrimitive as _,
 	std::ops::ControlFlow,
 	tangram_client::prelude::*,
-	tangram_index::permission::capture::{Captures, Entry, enqueue},
+	tangram_index::capture::{Captures, Entry, enqueue},
 };
 
 impl Index {
@@ -70,7 +70,7 @@ impl Index {
 				}
 			}
 			crate::propagate!(
-				Self::enqueue_permission_capture_with_transaction(
+				Self::enqueue_capture_with_transaction(
 					txn,
 					subspace,
 					enqueue,
@@ -83,32 +83,31 @@ impl Index {
 		Ok(ControlFlow::Break(()))
 	}
 
-	pub(crate) async fn enqueue_permission_capture_with_transaction(
+	pub(crate) async fn enqueue_capture_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
 		arg: &enqueue::Arg,
 		partition_total: u64,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
 		arg.validate()?;
-		if !crate::propagate!(Self::permission_capture_resource_current(txn, subspace, arg).await) {
+		if !crate::propagate!(Self::capture_resource_current(txn, subspace, arg).await) {
 			return Ok(ControlFlow::Break(()));
 		}
 		let partition = Self::partition_for_id(&arg.id, partition_total);
 		let key = Self::pack(
 			subspace,
-			&Key::PermissionCapture {
+			&Key::Capture {
 				id: arg.id.clone(),
 				partition,
 			},
 		);
-		let bytes = tangram_serialize::to_vec(arg).map_err(|error| {
-			tg::error!(!error, "failed to encode a permission capture argument")
-		})?;
+		let bytes = tangram_serialize::to_vec(arg)
+			.map_err(|error| tg::error!(!error, "failed to encode a capture argument"))?;
 		txn.set(&key, &bytes);
 		Ok(ControlFlow::Break(()))
 	}
 
-	pub(crate) async fn permission_capture_batch_with_transaction(
+	pub(crate) async fn capture_batch_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
 		batch_size: usize,
@@ -118,8 +117,8 @@ impl Index {
 		if batch_size == 0 || partition_start >= partition_end {
 			return Ok(ControlFlow::Break(Vec::new()));
 		}
-		let begin = subspace.pack(&(Kind::PermissionCapture.to_i32().unwrap(), partition_start));
-		let end = subspace.pack(&(Kind::PermissionCapture.to_i32().unwrap(), partition_end));
+		let begin = subspace.pack(&(Kind::Capture.to_i32().unwrap(), partition_start));
+		let end = subspace.pack(&(Kind::Capture.to_i32().unwrap(), partition_end));
 		let range = fdb::RangeOption {
 			limit: Some(batch_size),
 			..fdb::RangeOption::from((begin, end))
@@ -129,30 +128,27 @@ impl Index {
 		let entries = rows
 			.iter()
 			.map(|row| {
-				let Key::PermissionCapture { partition, .. } = Self::unpack(subspace, row.key())
-					.map_err(|error| {
-						tg::error!(!error, "failed to decode a permission capture queue key")
-					})?
+				let Key::Capture { partition, .. } = Self::unpack(subspace, row.key())
+					.map_err(|error| tg::error!(!error, "failed to decode a capture queue key"))?
 				else {
-					return Err(tg::error!("unexpected permission capture key"));
+					return Err(tg::error!("unexpected capture key"));
 				};
-				let arg = tangram_serialize::from_slice(row.value()).map_err(|error| {
-					tg::error!(!error, "failed to decode a permission capture argument")
-				})?;
+				let arg = tangram_serialize::from_slice(row.value())
+					.map_err(|error| tg::error!(!error, "failed to decode a capture argument"))?;
 				Ok(Entry { arg, partition })
 			})
 			.collect::<tg::Result<Vec<_>>>()?;
 		Ok(ControlFlow::Break(entries))
 	}
 
-	pub(crate) fn complete_permission_capture_with_transaction(
+	pub(crate) fn complete_capture_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
 		entry: &Entry,
 	) {
 		let key = Self::pack(
 			subspace,
-			&Key::PermissionCapture {
+			&Key::Capture {
 				id: entry.arg.id.clone(),
 				partition: entry.partition,
 			},
@@ -160,7 +156,7 @@ impl Index {
 		txn.clear(&key);
 	}
 
-	async fn permission_capture_resource_current(
+	async fn capture_resource_current(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
 		arg: &enqueue::Arg,

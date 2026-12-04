@@ -45,7 +45,7 @@ impl Arg {
 					));
 				},
 			}
-			super::capture::validate_permissions(&self.resource, self.permissions)?;
+			crate::capture::validate_permissions(&self.resource, self.permissions)?;
 		}
 		Ok(())
 	}

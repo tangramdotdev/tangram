@@ -622,15 +622,13 @@ impl Component {
 		roots: impl IntoIterator<Item = tg::Referent<tg::Id>>,
 		principal: tg::Principal,
 		created_at: i64,
-	) -> tg::Result<tangram_index::permission::capture::Captures> {
+	) -> tg::Result<tangram_index::capture::Captures> {
 		let roots = roots
 			.into_iter()
 			.map(|resource| {
 				let permissions =
-					tangram_server_authorization_common::permission_capture_permissions(
-						&resource.node,
-					)?
-					.empty_like();
+					tangram_server_authorization_common::capturable_permissions(&resource.node)?
+						.empty_like();
 				Ok((resource, permissions))
 			})
 			.collect::<tg::Result<Vec<_>>>()?;
@@ -646,7 +644,7 @@ impl Component {
 		roots: impl IntoIterator<Item = (tg::Referent<tg::Id>, tg::authorization::permission::Set)>,
 		principal: tg::Principal,
 		created_at: i64,
-	) -> tg::Result<tangram_index::permission::capture::Captures> {
+	) -> tg::Result<tangram_index::capture::Captures> {
 		let subject = match resource.kind() {
 			tg::id::Kind::Process if version.is_none() => {
 				let process = tg::process::Id::try_from(resource.clone())?;
@@ -656,14 +654,13 @@ impl Component {
 				let tag = tg::tag::Id::try_from(resource.clone())?;
 				tg::authorization::Subject::Tag(tag)
 			},
-			_ => return Err(tg::error!("invalid permission capture resource or version")),
+			_ => return Err(tg::error!("invalid capture resource or version")),
 		};
-		let mut captures = tangram_index::permission::capture::Captures::default();
+		let mut captures = tangram_index::capture::Captures::default();
 		let mut pending = Vec::new();
 		for (mut resource, mut proven) in roots {
-			let requested = tangram_server_authorization_common::permission_capture_permissions(
-				&resource.node,
-			)?;
+			let requested =
+				tangram_server_authorization_common::capturable_permissions(&resource.node)?;
 			let accepted = proven;
 			for permission in requested.iter() {
 				if accepted.iter().any(|proof| proof.implies(permission)) {
@@ -721,7 +718,7 @@ impl Component {
 					.server
 					.config
 					.indexer
-					.permission_capture
+					.capture
 					.delegation_time_to_live
 					.as_secs(),
 			)
@@ -756,9 +753,8 @@ impl Component {
 			resource.options.tokens = tg::authorization::Tokens::with_authorization(tokens);
 			pending.push(resource);
 		}
-		if session.server.config.indexer.permission_capture.enabled {
-			captures.enqueues =
-				enqueue_permission_capture_args(principal, resource, version, pending);
+		if session.server.config.indexer.capture.enabled {
+			captures.enqueues = enqueue_capture_args(principal, resource, version, pending);
 		}
 
 		Ok(captures)
@@ -776,7 +772,7 @@ impl tangram_server_core::authorization::Component for Component {
 		roots: Vec<tg::Referent<tg::Id>>,
 		principal: tg::Principal,
 		created_at: i64,
-	) -> tg::Result<tangram_index::permission::capture::Captures> {
+	) -> tg::Result<tangram_index::capture::Captures> {
 		Self::create_captures(session, resource, version, roots, principal, created_at)
 	}
 
@@ -788,7 +784,7 @@ impl tangram_server_core::authorization::Component for Component {
 		roots: Vec<(tg::Referent<tg::Id>, tg::authorization::permission::Set)>,
 		principal: tg::Principal,
 		created_at: i64,
-	) -> tg::Result<tangram_index::permission::capture::Captures> {
+	) -> tg::Result<tangram_index::capture::Captures> {
 		Self::create_captures_with_permissions(
 			session, resource, version, roots, principal, created_at,
 		)
@@ -939,20 +935,20 @@ impl tangram_server_core::authorization::Component for Component {
 	}
 }
 
-/// Create one permission capture entry per root, so that each entry's size is bounded by one root and its tokens.
-fn enqueue_permission_capture_args(
+/// Create one capture entry per root, so that each entry's size is bounded by one root and its tokens.
+fn enqueue_capture_args(
 	principal: tg::Principal,
 	resource: tg::Id,
 	version: Option<String>,
 	mut roots: Vec<tg::Referent<tg::Id>>,
-) -> Vec<tangram_index::permission::capture::enqueue::Arg> {
+) -> Vec<tangram_index::capture::enqueue::Arg> {
 	// Clone the shared fields for every root but the last, which takes them.
 	let Some(last) = roots.pop() else {
 		return Vec::new();
 	};
 	let mut args = roots
 		.into_iter()
-		.map(|root| tangram_index::permission::capture::enqueue::Arg {
+		.map(|root| tangram_index::capture::enqueue::Arg {
 			id: uuid::Uuid::now_v7().as_bytes().to_vec(),
 			principal: principal.clone(),
 			resource: resource.clone(),
@@ -960,7 +956,7 @@ fn enqueue_permission_capture_args(
 			version: version.clone(),
 		})
 		.collect::<Vec<_>>();
-	let arg = tangram_index::permission::capture::enqueue::Arg {
+	let arg = tangram_index::capture::enqueue::Arg {
 		id: uuid::Uuid::now_v7().as_bytes().to_vec(),
 		principal,
 		resource,

@@ -2,13 +2,12 @@ use {
 	crate::{Index, Request, Response},
 	std::collections::BTreeMap,
 	tangram_client::prelude::*,
-	tangram_index::permission::{
-		Expiration,
+	tangram_index::{
 		capture::{Entry, enqueue},
+		permission::Expiration,
 	},
 };
 
-mod capture;
 mod delete;
 mod get;
 mod key;
@@ -90,41 +89,37 @@ pub(crate) struct PermissionIndexEntry<'a> {
 }
 
 impl Index {
-	pub async fn enqueue_permission_capture(&self, arg: enqueue::Arg) -> tg::Result<()> {
+	pub async fn enqueue_capture(&self, arg: enqueue::Arg) -> tg::Result<()> {
 		let arg = tangram_index::write::Arg {
-			writes: vec![tangram_index::Write::EnqueuePermissionCapture(Box::new(
-				arg,
-			))],
+			writes: vec![tangram_index::Write::EnqueueCapture(Box::new(arg))],
 		};
 		self.write(arg).await??;
 		Ok(())
 	}
 
-	pub async fn permission_capture_batch(
+	pub async fn capture_batch(
 		&self,
 		batch_size: usize,
 		partition_start: u64,
 		partition_end: u64,
 	) -> tg::Result<Vec<Entry>> {
-		let request = tangram_index::read::Request::PermissionCaptureBatch {
+		let request = tangram_index::read::Request::CaptureBatch {
 			batch_size,
 			partition_end,
 			partition_start,
 		};
 		let response = self.send_read_request(request).await?;
-		let tangram_index::read::Response::PermissionCaptureBatch(entries) = response else {
-			return Err(tg::error!("unexpected permission capture batch response"));
+		let tangram_index::read::Response::CaptureBatch(entries) = response else {
+			return Err(tg::error!("unexpected capture batch response"));
 		};
 		Ok(entries)
 	}
 
-	pub async fn complete_permission_capture(&self, entry: &Entry) -> tg::Result<()> {
-		let request = Request::CompletePermissionCapture(entry.clone());
+	pub async fn complete_capture(&self, entry: &Entry) -> tg::Result<()> {
+		let request = Request::Capture(entry.clone());
 		let response = self.send_write_request(request).await?;
 		let Response::Unit = response else {
-			return Err(tg::error!(
-				"unexpected permission capture completion response"
-			));
+			return Err(tg::error!("unexpected capture completion response"));
 		};
 		Ok(())
 	}
@@ -416,28 +411,22 @@ impl PermissionEntry {
 }
 
 impl tangram_index::permission::Index for Index {
-	async fn enqueue_permission_capture(
-		&self,
-		arg: tangram_index::permission::capture::enqueue::Arg,
-	) -> tg::Result<()> {
-		self.enqueue_permission_capture(arg).await
+	async fn enqueue_capture(&self, arg: tangram_index::capture::enqueue::Arg) -> tg::Result<()> {
+		self.enqueue_capture(arg).await
 	}
 
-	async fn permission_capture_batch(
+	async fn capture_batch(
 		&self,
 		batch_size: usize,
 		partition_start: u64,
 		partition_end: u64,
-	) -> tg::Result<Vec<tangram_index::permission::capture::Entry>> {
-		self.permission_capture_batch(batch_size, partition_start, partition_end)
+	) -> tg::Result<Vec<tangram_index::capture::Entry>> {
+		self.capture_batch(batch_size, partition_start, partition_end)
 			.await
 	}
 
-	async fn complete_permission_capture(
-		&self,
-		entry: &tangram_index::permission::capture::Entry,
-	) -> tg::Result<()> {
-		self.complete_permission_capture(entry).await
+	async fn complete_capture(&self, entry: &tangram_index::capture::Entry) -> tg::Result<()> {
+		self.complete_capture(entry).await
 	}
 
 	async fn get_permissions(

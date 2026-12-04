@@ -49,7 +49,7 @@ pub enum Write {
 	DeleteUser(Box<crate::user::delete::Arg>),
 
 	#[tangram_serialize(id = 30)]
-	EnqueuePermissionCapture(Box<crate::permission::capture::enqueue::Arg>),
+	EnqueueCapture(Box<crate::capture::enqueue::Arg>),
 
 	#[tangram_serialize(id = 8)]
 	PutCheckout(Box<crate::checkout::put::Arg>),
@@ -175,11 +175,11 @@ impl Write {
 }
 
 impl Write {
-	/// Get the process that grants authority and the other process that receives it, for a delegation or a permission capture from one process to another.
+	/// Get the process that grants authority and the other process that receives it, for a delegation or a capture from one process to another.
 	#[must_use]
 	pub fn process_grant(&self) -> Option<(tg::process::Id, tg::process::Id)> {
 		match self {
-			Self::EnqueuePermissionCapture(arg) => arg.process_grant(),
+			Self::EnqueueCapture(arg) => arg.process_grant(),
 			Self::PutDelegation(arg) => arg.process_grant(),
 			_ => None,
 		}

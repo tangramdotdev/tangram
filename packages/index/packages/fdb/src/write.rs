@@ -88,9 +88,9 @@ impl Index {
 					);
 				},
 
-				tangram_index::Write::EnqueuePermissionCapture(arg) => {
+				tangram_index::Write::EnqueueCapture(arg) => {
 					crate::propagate!(
-						Self::enqueue_permission_capture_with_transaction(
+						Self::enqueue_capture_with_transaction(
 							txn,
 							subspace,
 							arg,

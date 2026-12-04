@@ -9,9 +9,9 @@ pub struct Arg {
 	#[tangram_serialize(
 		default,
 		id = 9,
-		skip_serializing_if = "crate::permission::capture::Captures::is_empty"
+		skip_serializing_if = "crate::capture::Captures::is_empty"
 	)]
-	pub captures: crate::permission::capture::Captures,
+	pub captures: crate::capture::Captures,
 
 	/// The groups to put before the tag, so that the index finds the tag's ancestors when it puts their visibility entries.
 	#[tangram_serialize(default, id = 11, skip_serializing_if = "Vec::is_empty")]

@@ -203,10 +203,10 @@ impl Component {
 		self.index_inner(arg.database).await?;
 		progress.finish("index");
 
-		// Wait for the permission capture queue to be empty, and then for the index updates that the captures produced.
+		// Wait for the capture queue to be empty, and then for the index updates that the captures produced.
 		if arg.capture || arg.usage {
-			progress.spinner("capture", "waiting for permission capture");
-			self.wait_for_permission_capture(server).await?;
+			progress.spinner("capture", "waiting for capture");
+			self.wait_for_capture(server).await?;
 			self.index_inner(arg.database).await?;
 			progress.finish("capture");
 		}
@@ -221,20 +221,18 @@ impl Component {
 		Ok(())
 	}
 
-	async fn wait_for_permission_capture(&self, server: &Server) -> tg::Result<()> {
+	async fn wait_for_capture(&self, server: &Server) -> tg::Result<()> {
 		let partition_total = server.index.permission_update_partition_total();
 		loop {
-			// Wake this server's permission capture tasks, so that they do not wait out their poll interval.
-			self.permission_capture_wake.notify_waiters();
+			// Wake this server's capture tasks, so that they do not wait out their poll interval.
+			self.capture_wake.notify_waiters();
 
-			// Check whether the permission capture queue is empty.
+			// Check whether the capture queue is empty.
 			let entries = server
 				.index
-				.permission_capture_batch(1, 0, partition_total)
+				.capture_batch(1, 0, partition_total)
 				.await
-				.map_err(|error| {
-					tg::error!(!error, "failed to read the permission capture queue")
-				})?;
+				.map_err(|error| tg::error!(!error, "failed to read the capture queue"))?;
 			if entries.is_empty() {
 				break;
 			}

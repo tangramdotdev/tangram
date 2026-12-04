@@ -628,6 +628,8 @@ pub struct Indexer {
 
 	pub cache: IndexerCache,
 
+	pub capture: IndexerCapture,
+
 	pub cleaning: IndexerCleaning,
 
 	pub database_index_queue: IndexerDatabaseIndexQueue,
@@ -639,8 +641,6 @@ pub struct Indexer {
 	pub log_cache: IndexerLogCache,
 
 	pub object_cache_partitions: IndexerPartitions,
-
-	pub permission_capture: IndexerPermissionCapture,
 
 	pub queue: IndexerQueue,
 
@@ -678,7 +678,7 @@ pub struct IndexerCache {
 }
 
 #[derive(Clone, Debug)]
-pub struct IndexerPermissionCapture {
+pub struct IndexerCapture {
 	pub batch_size: usize,
 	pub concurrency: usize,
 	pub delegation_time_to_live: Duration,
@@ -2702,13 +2702,13 @@ impl Default for Indexer {
 		Self {
 			billing_cleanup: IndexerBillingCleanup::default(),
 			cache: IndexerCache::default(),
+			capture: IndexerCapture::default(),
 			cleaning: IndexerCleaning::default(),
 			database_index_queue: IndexerDatabaseIndexQueue::default(),
 			enqueue: IndexerEnqueue::default(),
 			id: None,
 			log_cache: IndexerLogCache::default(),
 			object_cache_partitions: IndexerPartitions::default(),
-			permission_capture: IndexerPermissionCapture::default(),
 			queue: IndexerQueue::default(),
 			request: IndexerRequest::default(),
 			retry: retry.into(),
@@ -2746,7 +2746,7 @@ impl Default for IndexerCache {
 	}
 }
 
-impl Default for IndexerPermissionCapture {
+impl Default for IndexerCapture {
 	fn default() -> Self {
 		Self {
 			batch_size: 16,

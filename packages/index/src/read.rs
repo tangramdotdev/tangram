@@ -5,6 +5,11 @@ pub type ResponseSender = tokio::sync::oneshot::Sender<tg::Result<Response>>;
 pub type Sender = tokio::sync::mpsc::Sender<(Request, ResponseSender)>;
 
 pub enum Request {
+	CaptureBatch {
+		batch_size: usize,
+		partition_end: u64,
+		partition_start: u64,
+	},
 	ContainsIds {
 		ids: Vec<tg::Id>,
 	},
@@ -44,11 +49,6 @@ pub enum Request {
 	},
 	ListSandboxesForOwner {
 		arg: crate::sandbox::list::Arg,
-	},
-	PermissionCaptureBatch {
-		batch_size: usize,
-		partition_end: u64,
-		partition_start: u64,
 	},
 	ProcessHasAncestor {
 		ancestor: tg::process::Id,
@@ -144,6 +144,7 @@ pub enum Request {
 }
 
 pub enum Response {
+	CaptureBatch(Vec<crate::capture::Entry>),
 	ContainsIds(Vec<bool>),
 	GetIndexers(Vec<crate::indexer::Indexer>),
 	GetPermissions(Vec<Vec<tg::authorization::Permission>>),
@@ -157,7 +158,6 @@ pub enum Response {
 	ListProcesses(crate::process::list::Output),
 	ListSandboxIds(Vec<tg::sandbox::Id>),
 	ListSandboxes(crate::sandbox::list::Output),
-	PermissionCaptureBatch(Vec<crate::permission::capture::Entry>),
 	ProcessHasAncestor(bool),
 	TryGetAncestors(Option<Vec<tg::Id>>),
 	TryGetCachedProcesses(Vec<(tg::process::Id, crate::process::Process, tg::process::Data)>),

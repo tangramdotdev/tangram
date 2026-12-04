@@ -9,24 +9,24 @@ use {
 			Config, Control, Database, DatabaseIndexQueue, DatabasePool, Dax, FdbIndex,
 			FdbIndexVerification, FilesystemProjectIds, FjallCache, Github, Http, HttpListener,
 			HttpTls, IdMap, Index, IndexQueue, Indexer, IndexerBillingCleanup, IndexerCache,
-			IndexerCleaning, IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerLogCache,
-			IndexerPartitions, IndexerPermissionCapture, IndexerQueue, IndexerRequest,
-			IndexerUpdate, IndexerUpdates, IndexerUsage, IndexerUsageAggregation,
-			IndexerUsageExpiration, IndexerWriter, Insecure, JavaScript, JavaScriptEngine,
-			LmdbCache, LmdbIndex, MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache,
-			Pagination, PermissionSearch, PermissionSearches, PermissionSubtree, Pool,
-			PostgresDatabase, PostgresDatabaseConnection, Process, Progress, Read, Reconnect,
-			Region, Remote, RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner,
-			RunnerBackend, RunnerResources, S3Archive, Sandbox, SandboxNetwork,
-			SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest, ScyllaCache,
-			ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
-			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution,
-			SecretAlgorithm, SecretKey, Secrets, ServerClient, Service, Spawn, SqliteDatabase,
-			SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
-			SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve,
-			SyncPutStore, TokenPreviousSecret, TokenSecret, TokenSecrets, TursoDatabase, Usage,
-			UserAuthentication, Verification, VerificationIndex, VerificationPermissions, Vfs,
-			VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch, WatchBarrier, Write,
+			IndexerCapture, IndexerCleaning, IndexerDatabaseIndexQueue, IndexerEnqueue,
+			IndexerLogCache, IndexerPartitions, IndexerQueue, IndexerRequest, IndexerUpdate,
+			IndexerUpdates, IndexerUsage, IndexerUsageAggregation, IndexerUsageExpiration,
+			IndexerWriter, Insecure, JavaScript, JavaScriptEngine, LmdbCache, LmdbIndex,
+			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, Pagination,
+			PermissionSearch, PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
+			PostgresDatabaseConnection, Process, Progress, Read, Reconnect, Region, Remote,
+			RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner, RunnerBackend,
+			RunnerResources, S3Archive, Sandbox, SandboxNetwork, SandboxNetworkFirewall, Scheduler,
+			SchedulerCache, SchedulerRequest, ScyllaCache, ScyllaCacheCapacity,
+			ScyllaCachePercentileSpeculativeExecution, ScyllaCacheSimpleSpeculativeExecution,
+			ScyllaCacheSpeculativeExecution, SecretAlgorithm, SecretKey, Secrets, ServerClient,
+			Service, Spawn, SqliteDatabase, SyncGet, SyncGetCheckout, SyncGetDatabase,
+			SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject, SyncOptions, SyncPut,
+			SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore, TokenPreviousSecret,
+			TokenSecret, TokenSecrets, TursoDatabase, Usage, UserAuthentication, Verification,
+			VerificationIndex, VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs,
+			VfsPassthrough, Watch, WatchBarrier, Write,
 		},
 	},
 	tangram_client::prelude::*,
@@ -1010,8 +1010,8 @@ fn resolve_indexer(source: &Indexer) -> server::Indexer {
 	if let Some(source) = source.cache {
 		target.cache = resolve_indexer_cache(source);
 	}
-	if let Some(source) = source.permission_capture {
-		target.permission_capture = resolve_indexer_permission_capture(source);
+	if let Some(source) = source.capture {
+		target.capture = resolve_indexer_capture(source);
 	}
 	if let Some(source) = source.cleaning {
 		target.cleaning = resolve_indexer_cleaning(source);
@@ -1089,10 +1089,8 @@ fn resolve_indexer_cache(source: IndexerCache) -> server::IndexerCache {
 	target
 }
 
-fn resolve_indexer_permission_capture(
-	source: BoolOr<IndexerPermissionCapture>,
-) -> server::IndexerPermissionCapture {
-	let mut target = server::IndexerPermissionCapture::default();
+fn resolve_indexer_capture(source: BoolOr<IndexerCapture>) -> server::IndexerCapture {
+	let mut target = server::IndexerCapture::default();
 	let (enabled, source) = match source {
 		BoolOr::Bool(enabled) => (enabled, None),
 		BoolOr::Value(source) => (true, Some(source)),

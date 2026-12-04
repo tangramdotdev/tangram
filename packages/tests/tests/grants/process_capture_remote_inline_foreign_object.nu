@@ -26,7 +26,7 @@ failure (tg --url $runner.url --token $reader.token get --bytes $file | complete
 failure (tg --url $remote.url --token $eve.token get --bytes $file | complete) "the spawning parent must not have access to the private file."
 
 let params = { resource: $file } | to json --raw
-let advanced = tg --url $runner.url --token $runner_root checkpoint watch permission_capture.advanced --params $params | from json | get watch
+let advanced = tg --url $runner.url --token $runner_root checkpoint watch capture.advanced --params $params | from json | get watch
 let indexing = tg --url $runner.url --token $runner_root checkpoint watch runner.process.index.started | from json | get watch
 let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let arg = {
@@ -52,8 +52,8 @@ assert (not ($events | str contains 'event: error')) "the remote must accept the
 let spawned = $events | lines | where { $in starts-with 'data: ' } | last | str substring 6.. | from json
 let process = $spawned.process
 tg --url $remote.url --token $eve.token wait $process | ignore
-tg --url $runner.url --token $runner_root checkpoint wait --timeout 30s permission_capture.advanced $advanced | ignore
-tg --url $runner.url --token $runner_root checkpoint unwatch permission_capture.advanced $advanced
+tg --url $runner.url --token $runner_root checkpoint wait --timeout 30s capture.advanced $advanced | ignore
+tg --url $runner.url --token $runner_root checkpoint unwatch capture.advanced $advanced
 tg --url $runner.url --token $runner_root wait --local $process | ignore
 tg --url $runner.url --token $runner_root index
 tg --url $runner.url --token $runner_root index

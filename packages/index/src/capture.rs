@@ -39,13 +39,11 @@ pub fn validate_permissions(
 		}
 	} else {
 		return Err(tg::error!(
-			"a permission capture resource must be an object or process"
+			"a capture resource must be an object or process"
 		));
 	};
 	if !allowed.contains(permissions) {
-		return Err(tg::error!(
-			"a permission capture permission must be a read permission"
-		));
+		return Err(tg::error!("a capture permission must be a read permission"));
 	}
 	Ok(())
 }
@@ -75,7 +73,7 @@ impl Captures {
 		let enqueues = self
 			.enqueues
 			.into_iter()
-			.map(|arg| crate::Write::EnqueuePermissionCapture(Box::new(arg)));
+			.map(|arg| crate::Write::EnqueueCapture(Box::new(arg)));
 		permissions.chain(delegations).chain(enqueues)
 	}
 }

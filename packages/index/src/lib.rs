@@ -5,6 +5,7 @@ mod tests;
 
 pub use self::write::{Affinity, Write};
 
+pub mod capture;
 pub mod checkout;
 pub mod clean;
 pub mod delegation;
