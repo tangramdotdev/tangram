@@ -5,7 +5,10 @@ use {
 	reflink_copy::reflink,
 	std::{
 		collections::HashSet,
-		os::unix::fs::PermissionsExt as _,
+		os::{
+			fd::{AsFd as _, BorrowedFd},
+			unix::{ffi::OsStrExt as _, fs::PermissionsExt as _},
+		},
 		panic::AssertUnwindSafe,
 		path::{Path, PathBuf},
 		pin::pin,
@@ -330,34 +333,98 @@ impl Component {
 		}
 
 		// Set the owner of the checkout, and of a lockfile beside it.
-		Self::checkout_set_owner_inner(&state.path, peer.uid, peer.gid)?;
+		Self::checkout_set_owner_at_path(session, &state.path, peer)?;
 		if let Some(lock::Output::File { path, .. }) = &state.lock
 			&& !path.starts_with(&state.path)
 		{
-			Self::checkout_set_owner_inner(path, peer.uid, peer.gid)?;
+			Self::checkout_set_owner_at_path(session, path, peer)?;
 		}
 
 		Ok(())
 	}
 
-	fn checkout_set_owner_inner(path: &Path, uid: u32, gid: u32) -> tg::Result<()> {
-		std::os::unix::fs::lchown(path, Some(uid), Some(gid)).map_err(
-			|error| tg::error!(!error, path = %path.display(), "failed to set the owner"),
+	fn checkout_set_owner_at_path(
+		session: &Session,
+		path: &Path,
+		peer: tangram_server_core::context::Peer,
+	) -> tg::Result<()> {
+		let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+			return Err(
+				tg::error!(path = %path.display(), "expected a path with a parent and a name"),
+			);
+		};
+		let flags = rustix::fs::OFlags::RDONLY
+			| rustix::fs::OFlags::DIRECTORY
+			| rustix::fs::OFlags::CLOEXEC;
+		let parent = rustix::fs::open(parent, flags, rustix::fs::Mode::empty()).map_err(
+			|error| tg::error!(!error, path = %parent.display(), "failed to open the directory"),
 		)?;
-		let metadata = std::fs::symlink_metadata(path).map_err(
-			|error| tg::error!(!error, path = %path.display(), "failed to get the metadata"),
+		Self::checkout_set_owner_inner(session, parent.as_fd(), Path::new(name), peer)
+	}
+
+	// Set the owner of an entry of a directory and of everything below it. The user can replace a path while this runs, so that a path that named something that the checkout created comes to name something else. So this opens every entry once without following a symbolic link, refers to the entry by its descriptor from then on, leaves alone an entry that the server does not own, and gives a directory away only after everything in it.
+	fn checkout_set_owner_inner(
+		session: &Session,
+		directory: BorrowedFd<'_>,
+		name: &Path,
+		peer: tangram_server_core::context::Peer,
+	) -> tg::Result<()> {
+		// Open the entry itself, even if it is a symbolic link.
+		#[cfg(target_os = "linux")]
+		let flags = rustix::fs::OFlags::PATH | rustix::fs::OFlags::NOFOLLOW;
+		#[cfg(not(target_os = "linux"))]
+		let flags =
+			rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::SYMLINK | rustix::fs::OFlags::NONBLOCK;
+		let flags = flags | rustix::fs::OFlags::CLOEXEC;
+		let fd = rustix::fs::openat(directory, name, flags, rustix::fs::Mode::empty()).map_err(
+			|error| tg::error!(!error, name = %name.display(), "failed to open the entry"),
 		)?;
-		if !metadata.is_dir() {
+
+		// Leave alone an entry that the server does not own, because the checkout did not create it.
+		let stat = rustix::fs::fstat(&fd).map_err(
+			|error| tg::error!(!error, name = %name.display(), "failed to get the metadata"),
+		)?;
+		if stat.st_uid != unsafe { libc::geteuid() } {
 			return Ok(());
 		}
-		let entries = std::fs::read_dir(path).map_err(
-			|error| tg::error!(!error, path = %path.display(), "failed to read the directory"),
-		)?;
-		for entry in entries {
-			let entry =
-				entry.map_err(|error| tg::error!(!error, "failed to read the directory entry"))?;
-			Self::checkout_set_owner_inner(&entry.path(), uid, gid)?;
+
+		// Set the owner of the entries of a directory before the directory, so that the user cannot change the directory while this reads it.
+		if rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::Directory {
+			futures::executor::block_on(tangram_server_core::checkpoint!(
+				session.server,
+				"checkout.owner.directory",
+				name = %name.display(),
+			));
+			let flags = rustix::fs::OFlags::RDONLY
+				| rustix::fs::OFlags::DIRECTORY
+				| rustix::fs::OFlags::CLOEXEC;
+			let entries = rustix::fs::openat(&fd, ".", flags, rustix::fs::Mode::empty())
+				.and_then(rustix::fs::Dir::new)
+				.map_err(
+					|error| tg::error!(!error, name = %name.display(), "failed to read the directory"),
+				)?;
+			for entry in entries {
+				let entry = entry
+					.map_err(|error| tg::error!(!error, "failed to read the directory entry"))?;
+				let entry = entry.file_name().to_bytes();
+				if entry == b"." || entry == b".." {
+					continue;
+				}
+				let entry = Path::new(std::ffi::OsStr::from_bytes(entry));
+				Self::checkout_set_owner_inner(session, fd.as_fd(), entry, peer)?;
+			}
 		}
+
+		// Set the owner of the entry by its descriptor.
+		let uid = Some(rustix::fs::Uid::from_raw(peer.uid));
+		let gid = Some(rustix::fs::Gid::from_raw(peer.gid));
+		#[cfg(target_os = "linux")]
+		let result = rustix::fs::chownat(&fd, "", uid, gid, rustix::fs::AtFlags::EMPTY_PATH);
+		#[cfg(not(target_os = "linux"))]
+		let result = rustix::fs::fchown(&fd, uid, gid);
+		result.map_err(
+			|error| tg::error!(!error, name = %name.display(), "failed to set the owner"),
+		)?;
 
 		Ok(())
 	}

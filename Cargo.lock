@@ -11008,6 +11008,7 @@ dependencies = [
  "mime",
  "num",
  "reflink-copy",
+ "rustix 1.1.6",
  "serde_json",
  "tangram_client",
  "tangram_database",
