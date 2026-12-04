@@ -1729,6 +1729,8 @@ impl Component {
 
 			store_path: store_source,
 
+			tangram_image_path: session.server.tangram_image_path.clone(),
+
 			tangram_path: session.server.tangram_path.clone(),
 
 			tangram_socket_path,

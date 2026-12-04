@@ -326,9 +326,11 @@ impl Server {
 		// Create the regions.
 		let regions = DashMap::default();
 
-		// Get the tangram executable path.
+		// Get the path that runs tangram, and the path of the file that holds its code, which differ when a Tangram wrapper runs tangram.
 		let tangram_path = tangram_util::env::current_exe()
 			.map_err(|error| tg::error!(!error, "failed to get the tangram executable path"))?;
+		let tangram_image_path = tangram_util::env::current_image()
+			.map_err(|error| tg::error!(!error, "failed to get the tangram image path"))?;
 
 		// Create the cache.
 		let cache = Self::create_cache(&config, &path).await?;
@@ -363,6 +365,7 @@ impl Server {
 			config: &config,
 			messenger: &messenger,
 			path: &path,
+			tangram_image_path: &tangram_image_path,
 			tangram_path: &tangram_path,
 		};
 		let components = components(&arg)
@@ -389,6 +392,7 @@ impl Server {
 			path,
 			regions,
 			shutdown,
+			tangram_image_path,
 			tangram_path,
 			temps,
 			version,

@@ -183,7 +183,7 @@ pub(crate) async fn spawn(
 		true,
 	);
 	add_mount(
-		arg.tangram_path.clone(),
+		arg.tangram_image_path.clone(),
 		Sandbox::guest_libexec_tangram_path(),
 		true,
 	);

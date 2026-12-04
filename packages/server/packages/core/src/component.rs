@@ -13,6 +13,7 @@ pub struct Arg<'a> {
 	pub config: &'a Config,
 	pub messenger: &'a Messenger,
 	pub path: &'a Path,
+	pub tangram_image_path: &'a Path,
 	pub tangram_path: &'a Path,
 }
 

@@ -89,7 +89,12 @@ impl Component {
 		let sandbox_tasks = tangram_futures::task::Map::default();
 
 		// Prepare the runner's reusable sandbox assets.
-		let sandbox_assets = crate::assets::Assets::new(arg.path, arg.tangram_path, arg.config)?;
+		let sandbox_assets = crate::assets::Assets::new(
+			arg.path,
+			arg.tangram_image_path,
+			arg.tangram_path,
+			arg.config,
+		)?;
 
 		// Create the task handle.
 		let task = Mutex::new(None);

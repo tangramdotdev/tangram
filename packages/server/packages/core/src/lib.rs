@@ -126,6 +126,7 @@ pub struct State {
 	pub path: PathBuf,
 	pub regions: DashMap<String, tg::Client, fnv::FnvBuildHasher>,
 	pub shutdown: tokio::sync::watch::Sender<Option<Shutdown>>,
+	pub tangram_image_path: PathBuf,
 	pub tangram_path: PathBuf,
 	pub temps: DashSet<PathBuf, fnv::FnvBuildHasher>,
 	pub version: String,
