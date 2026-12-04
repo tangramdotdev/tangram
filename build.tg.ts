@@ -427,7 +427,12 @@ export const release = async (arg: {
 		standalone,
 	});
 	const packages = ["tangram_cli", ...(darwin ? ["tangram_vfs_provider"] : [])];
-	const command = cargo.build({ ...options, packages, targetDir: true });
+	const command = cargo.build({
+		...options,
+		packages,
+		targetDir: true,
+		trackedEnv: ["TANGRAM_CLI_COMMIT_HASH"],
+	});
 
 	return command;
 };
