@@ -286,7 +286,7 @@ impl Component {
 					account: None,
 					boot: None,
 					cached: false,
-					captures: tangram_index::permission::capture::Captures::default(),
+					captures: tangram_index::capture::Captures::default(),
 					children: data.children.clone(),
 					command: Some(
 						data.command

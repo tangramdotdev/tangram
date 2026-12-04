@@ -11,7 +11,7 @@ async fn process_location_survives_partial_and_finished_updates() {
 			account: None,
 			boot: None,
 			cached: false,
-			captures: tangram_index::permission::capture::Captures::default(),
+			captures: tangram_index::capture::Captures::default(),
 			children: None,
 			command: Some(vec![command.clone().into()]),
 			command_id: command.clone().into(),

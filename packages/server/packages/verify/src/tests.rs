@@ -45,7 +45,7 @@ fn exhaustion_preserves_partial_proofs_and_independent_batch_outcomes() {
 }
 
 #[test]
-fn permission_capture_preserves_partial_proofs_without_hiding_exhaustion() {
+fn capture_preserves_partial_proofs_without_hiding_exhaustion() {
 	use {
 		crate::Component,
 		tangram_client as tg,

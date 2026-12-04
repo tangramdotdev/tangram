@@ -225,7 +225,7 @@ impl Index {
 				Response::ExpireUsageOutput(tangram_index::usage::expire::Output::default())
 			},
 			Request::Write(_) => Response::Mutation(Ok(())),
-			Request::CompletePermissionCapture(_)
+			Request::Capture(_)
 			| Request::PutIndexer(_)
 			| Request::PutScheduler(_)
 			| Request::UpdateIndexer(_) => Response::Unit,
@@ -246,7 +246,7 @@ impl Index {
 				let operations = arg.writes.into_iter().map(Operation::Write).collect();
 				(operations, Kind::Write)
 			},
-			Request::CompletePermissionCapture(_)
+			Request::Capture(_)
 			| Request::PutIndexer(_)
 			| Request::PutScheduler(_)
 			| Request::UpdateIndexer(_) => unreachable!(),
@@ -684,7 +684,7 @@ impl Index {
 				request,
 				Request::AggregateUsage(_)
 					| Request::Write(_)
-					| Request::CompletePermissionCapture(_)
+					| Request::Capture(_)
 					| Request::Clean(_)
 					| Request::ExpireUsage(_)
 					| Request::GetUsage { .. }
@@ -827,8 +827,8 @@ impl Index {
 		let partition_total = partition_totals.cleaning;
 		let usage_partition_total = partition_totals.usage;
 		let response = match request {
-			Request::CompletePermissionCapture(entry) => {
-				Self::complete_permission_capture_with_transaction(txn, subspace, entry);
+			Request::Capture(entry) => {
+				Self::complete_capture_with_transaction(txn, subspace, entry);
 				Response::Unit
 			},
 			Request::AggregateUsage(arg) => {
@@ -1086,7 +1086,7 @@ fn write_kind(write: &tangram_index::Write) -> &'static str {
 		tangram_index::Write::DeleteSecret(_) => "delete_secret",
 		tangram_index::Write::DeleteTag(_) => "delete_tag",
 		tangram_index::Write::DeleteUser(_) => "delete_user",
-		tangram_index::Write::EnqueuePermissionCapture(_) => "enqueue_permission_capture",
+		tangram_index::Write::EnqueueCapture(_) => "enqueue_capture",
 		tangram_index::Write::PutAccountObject(_) => "put_account_object",
 		tangram_index::Write::PutAccountProcess(_) => "put_account_process",
 		tangram_index::Write::PutCheckout(_) => "put_checkout",

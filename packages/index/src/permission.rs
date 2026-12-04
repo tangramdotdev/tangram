@@ -1,6 +1,5 @@
 use tangram_client::prelude::*;
 
-pub mod capture;
 pub mod delete;
 pub mod get;
 pub mod put;
@@ -33,21 +32,21 @@ pub struct Fact {
 }
 
 pub trait Index {
-	fn enqueue_permission_capture(
+	fn enqueue_capture(
 		&self,
-		arg: crate::permission::capture::enqueue::Arg,
+		arg: crate::capture::enqueue::Arg,
 	) -> impl Future<Output = tg::Result<()>> + Send;
 
-	fn permission_capture_batch(
+	fn capture_batch(
 		&self,
 		batch_size: usize,
 		partition_start: u64,
 		partition_end: u64,
-	) -> impl Future<Output = tg::Result<Vec<crate::permission::capture::Entry>>> + Send;
+	) -> impl Future<Output = tg::Result<Vec<crate::capture::Entry>>> + Send;
 
-	fn complete_permission_capture(
+	fn complete_capture(
 		&self,
-		entry: &crate::permission::capture::Entry,
+		entry: &crate::capture::Entry,
 	) -> impl Future<Output = tg::Result<()>> + Send;
 
 	fn get_permissions(

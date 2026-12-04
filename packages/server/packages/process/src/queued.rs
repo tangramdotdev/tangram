@@ -25,10 +25,7 @@ impl Component {
 		let (captures, permissions) = if permissions {
 			Self::create_queued_process_permissions(session, &id, &process.data, public)?
 		} else {
-			(
-				tangram_index::permission::capture::Captures::default(),
-				Vec::new(),
-			)
+			(tangram_index::capture::Captures::default(), Vec::new())
 		};
 
 		// Create the record.
@@ -81,7 +78,7 @@ impl Component {
 		data: &tg::process::Data,
 		public: bool,
 	) -> tg::Result<(
-		tangram_index::permission::capture::Captures,
+		tangram_index::capture::Captures,
 		Vec<tangram_index::permission::put::Arg>,
 	)> {
 		let config = &session.server.config.process;

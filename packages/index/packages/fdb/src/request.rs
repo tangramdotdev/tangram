@@ -11,9 +11,9 @@ pub(super) enum Priority {
 pub(super) enum Request {
 	AggregateUsage(tangram_index::usage::aggregate::Arg),
 	Write(tangram_index::write::Arg),
+	Capture(tangram_index::capture::Entry),
 	Clean(Clean),
 	ExpireUsage(tangram_index::usage::expire::Arg),
-	CompletePermissionCapture(tangram_index::permission::capture::Entry),
 	GetUsage {
 		account: tangram_index::usage::Account,
 		delta_time_to_live: std::time::Duration,
@@ -143,7 +143,7 @@ impl Request {
 			| Self::TouchObjects(_)
 			| Self::TouchProcesses(_)
 			| Self::Update(_) => true,
-			Self::CompletePermissionCapture(_)
+			Self::Capture(_)
 			| Self::PutIndexer(_)
 			| Self::PutScheduler(_)
 			| Self::UpdateIndexer(_) => false,
@@ -181,8 +181,8 @@ impl Request {
 				}
 			},
 			Self::AggregateUsage(_)
+			| Self::Capture(_)
 			| Self::Clean(_)
-			| Self::CompletePermissionCapture(_)
 			| Self::ExpireUsage(_)
 			| Self::Update(_) => Priority::Low,
 			Self::GetUsage { .. }

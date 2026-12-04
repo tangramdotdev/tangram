@@ -545,7 +545,7 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
-		let mut captures = tangram_index::permission::capture::Captures::default();
+		let mut captures = tangram_index::capture::Captures::default();
 		let permission_arg =
 			Self::create_process_sandbox_permission_arg(session, &id, sandbox_id, touched_at)?;
 		captures.permissions.push(permission_arg);

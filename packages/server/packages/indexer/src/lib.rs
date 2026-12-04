@@ -37,6 +37,7 @@ const SINGLE_SERVER_ID: &str = "idx_0000000000000000000000000000";
 pub struct Component(Arc<State>);
 
 pub struct State {
+	pub(crate) capture_wake: tokio::sync::Notify,
 	pub(crate) index_changed: tokio::sync::Notify,
 	pub(crate) index_tasks: tangram_futures::task::Set<tg::Result<()>>,
 	pub(crate) index_wait_receiver: Mutex<Option<index::wait::Receiver>>,
@@ -45,7 +46,6 @@ pub struct State {
 	pub(crate) indexer_cache_task: Mutex<Option<Task<()>>>,
 	pub(crate) indexer_task: Mutex<Option<Task<()>>>,
 	pub(crate) indexers: tangram_server_core::service::Cache<request::Kind>,
-	pub(crate) permission_capture_wake: tokio::sync::Notify,
 }
 
 #[derive(Clone)]
@@ -72,7 +72,7 @@ struct Tasks {
 	archive_queue: SharedTask<tg::Result<()>>,
 	archive_sequence_reservations: SharedTask<tg::Result<()>>,
 	billing_cleanup: Task<tg::Result<()>>,
-	permission_capture: SharedTask<tg::Result<()>>,
+	capture: SharedTask<tg::Result<()>>,
 	cleaning: Task<tg::Result<()>>,
 	database_index_queue: Task<tg::Result<()>>,
 	permission_update: Task<tg::Result<()>>,
@@ -105,8 +105,8 @@ impl Component {
 		let index_changed = tokio::sync::Notify::new();
 		let index_tasks = tangram_futures::task::Set::default();
 
-		// Create the notification that wakes the permission capture tasks.
-		let permission_capture_wake = tokio::sync::Notify::new();
+		// Create the notification that wakes the capture tasks.
+		let capture_wake = tokio::sync::Notify::new();
 
 		// Create the task handles.
 		let index_wait_task = Mutex::new(None);
@@ -115,6 +115,7 @@ impl Component {
 
 		// Create the state.
 		let state = State {
+			capture_wake,
 			index_changed,
 			index_tasks,
 			index_wait_receiver,
@@ -123,7 +124,6 @@ impl Component {
 			indexer_cache_task,
 			indexer_task,
 			indexers,
-			permission_capture_wake,
 		};
 
 		Self(Arc::new(state))
@@ -356,17 +356,17 @@ impl Component {
 		});
 
 		// Service capture separately so its verification can await indexing.
-		let permission_capture_task = SharedTask::spawn({
+		let capture_task = SharedTask::spawn({
 			let indexer = indexer.clone();
 			let config = config.clone();
 			move |stopper| async move {
-				if !config.permission_capture.enabled {
+				if !config.capture.enabled {
 					stopper.wait().await;
 					return Ok(());
 				}
 				indexer
-					.permission_capture_task(
-						&config.permission_capture,
+					.capture_task(
+						&config.capture,
 						config.updates.permissions.partitions.start,
 						config.updates.permissions.partitions.end,
 						&stopper,
@@ -562,7 +562,7 @@ impl Component {
 			archive_queue: archive_queue_task,
 			archive_sequence_reservations: archive_sequence_reservations_task,
 			billing_cleanup: billing_cleanup_task,
-			permission_capture: permission_capture_task,
+			capture: capture_task,
 			cleaning: cleaning_task,
 			database_index_queue: database_index_queue_task,
 			permission_update: permission_update_task,
@@ -583,7 +583,7 @@ impl Component {
 		// Monitor the request and queue tasks at the indexer level.
 		let mut monitored = [
 			("archive queue", tasks.archive_queue.clone()),
-			("permission capture", tasks.permission_capture.clone()),
+			("capture", tasks.capture.clone()),
 			("index queue", tasks.index_queue.clone()),
 			("request", tasks.request.clone()),
 			("wait", tasks.wait.clone()),
@@ -668,7 +668,7 @@ impl Indexer {
 			archive_queue,
 			archive_sequence_reservations,
 			billing_cleanup,
-			permission_capture,
+			capture,
 			cleaning,
 			database_index_queue,
 			permission_update,
@@ -687,8 +687,8 @@ impl Indexer {
 		} = tasks;
 
 		// Cancel capture before stopping the index requests it may be awaiting.
-		permission_capture.stop();
-		permission_capture
+		capture.stop();
+		capture
 			.wait()
 			.await
 			.map_err(|error| tg::error!(!error, "the capture task panicked"))??;

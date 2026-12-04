@@ -20,7 +20,7 @@ pub trait Component: crate::component::Lifecycle {
 		roots: Vec<tg::Referent<tg::Id>>,
 		principal: tg::Principal,
 		created_at: i64,
-	) -> tg::Result<tangram_index::permission::capture::Captures>;
+	) -> tg::Result<tangram_index::capture::Captures>;
 
 	fn create_captures_with_permissions(
 		&self,
@@ -30,7 +30,7 @@ pub trait Component: crate::component::Lifecycle {
 		roots: Vec<(tg::Referent<tg::Id>, tg::authorization::permission::Set)>,
 		principal: tg::Principal,
 		created_at: i64,
-	) -> tg::Result<tangram_index::permission::capture::Captures>;
+	) -> tg::Result<tangram_index::capture::Captures>;
 
 	fn add_permanent_token_to_object_reference<'a>(
 		&'a self,

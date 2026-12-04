@@ -1042,6 +1042,9 @@ pub struct Indexer {
 	pub cache: Option<IndexerCache>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub capture: Option<BoolOr<IndexerCapture>>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cleaning: Option<BoolOr<IndexerCleaning>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1058,9 +1061,6 @@ pub struct Indexer {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub object_cache_partitions: Option<IndexerPartitions>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub permission_capture: Option<BoolOr<IndexerPermissionCapture>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub queue: Option<IndexerQueue>,
@@ -1124,7 +1124,7 @@ pub struct IndexerCache {
 #[serde_as]
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct IndexerPermissionCapture {
+pub struct IndexerCapture {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub batch_size: Option<usize>,
 

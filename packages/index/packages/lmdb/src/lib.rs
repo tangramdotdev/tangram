@@ -9,6 +9,7 @@ use {
 };
 
 mod ancestor;
+mod capture;
 mod checkout;
 mod clean;
 mod delegation;

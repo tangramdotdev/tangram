@@ -71,7 +71,7 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 			(
 				tangram_index::Write::PutTag(Box::new(tangram_index::tag::put::Arg {
 					account: None,
-					captures: tangram_index::permission::capture::Captures::default(),
+					captures: tangram_index::capture::Captures::default(),
 					id: tag.clone(),
 					name: "test".to_owned(),
 					parent: None,

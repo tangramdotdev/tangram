@@ -142,7 +142,7 @@ impl Component {
 		} = options;
 		let now = session.server.clock.unix_timestamp();
 
-		// Associate the command and outcome objects with their syncs, both for the permission capture and in the stored data.
+		// Associate the command and outcome objects with their syncs, both for the capture and in the stored data.
 		let mut token_data = arg.data.clone();
 		if let Some(sync) = &command_sync {
 			Self::inherit_process_command_authorization_tokens_for_sync(&mut token_data, sync);

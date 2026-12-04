@@ -533,7 +533,7 @@ fn arg(id: &tg::process::Id, data: tg::process::Data) -> Arg {
 		account: None,
 		boot: Some(0),
 		cached: false,
-		captures: crate::permission::capture::Captures::default(),
+		captures: crate::capture::Captures::default(),
 		children: None,
 		command: None,
 		command_id: tg::command::Id::new(b"command").into(),

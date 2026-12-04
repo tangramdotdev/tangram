@@ -103,7 +103,7 @@ async fn deleting_a_process_deletes_all_permissions_it_holds() {
 					account: None,
 					boot: None,
 					cached: false,
-					captures: tangram_index::permission::capture::Captures::default(),
+					captures: tangram_index::capture::Captures::default(),
 					children: None,
 					command: Some(vec![command.clone()]),
 					command_id: command.clone(),

@@ -144,12 +144,12 @@ impl Index {
 				)?;
 				tangram_index::read::Response::VerifyBatch(output)
 			},
-			tangram_index::read::Request::PermissionCaptureBatch {
+			tangram_index::read::Request::CaptureBatch {
 				batch_size,
 				partition_end,
 				partition_start,
 			} => {
-				let entries = Self::permission_capture_batch_with_transaction(
+				let entries = Self::capture_batch_with_transaction(
 					db,
 					subspace,
 					transaction,
@@ -157,7 +157,7 @@ impl Index {
 					partition_start,
 					partition_end,
 				)?;
-				tangram_index::read::Response::PermissionCaptureBatch(entries)
+				tangram_index::read::Response::CaptureBatch(entries)
 			},
 			tangram_index::read::Request::ContainsIds { ids } => {
 				let output = Self::contains_ids_with_transaction(db, subspace, transaction, &ids)?;

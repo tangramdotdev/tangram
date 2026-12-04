@@ -2,11 +2,11 @@ use {
 	super::new_index,
 	crate::{Config, Index},
 	tangram_client::prelude::*,
-	tangram_index::permission::capture::enqueue,
+	tangram_index::capture::enqueue,
 };
 
 #[tokio::test]
-async fn permission_capture_reads_are_bounded_and_leave_entries_until_completed() {
+async fn capture_reads_are_bounded_and_leave_entries_until_completed() {
 	let (_directory, index) = new_index();
 	for byte in 1..=3 {
 		let mut arg = arg(
@@ -16,22 +16,10 @@ async fn permission_capture_reads_are_bounded_and_leave_entries_until_completed(
 		arg.id = vec![byte; 16];
 		enqueue(&index, arg).await;
 	}
-	assert!(
-		index
-			.permission_capture_batch(8, 1, 2)
-			.await
-			.unwrap()
-			.is_empty()
-	);
-	assert!(
-		index
-			.permission_capture_batch(0, 0, 1)
-			.await
-			.unwrap()
-			.is_empty()
-	);
-	let first = index.permission_capture_batch(2, 0, 1).await.unwrap();
-	let second = index.permission_capture_batch(2, 0, 1).await.unwrap();
+	assert!(index.capture_batch(8, 1, 2).await.unwrap().is_empty());
+	assert!(index.capture_batch(0, 0, 1).await.unwrap().is_empty());
+	let first = index.capture_batch(2, 0, 1).await.unwrap();
+	let second = index.capture_batch(2, 0, 1).await.unwrap();
 	assert_eq!(first.len(), 2);
 	assert_eq!(
 		first.iter().map(|entry| &entry.arg.id).collect::<Vec<_>>(),
@@ -39,28 +27,20 @@ async fn permission_capture_reads_are_bounded_and_leave_entries_until_completed(
 	);
 	assert!(first.iter().all(|entry| entry.partition == 0));
 	for entry in &first {
-		index.complete_permission_capture(entry).await.unwrap();
+		index.complete_capture(entry).await.unwrap();
 	}
 	for entry in &first {
-		index.complete_permission_capture(entry).await.unwrap();
+		index.complete_capture(entry).await.unwrap();
 	}
-	let remaining = index.permission_capture_batch(8, 0, 1).await.unwrap();
+	let remaining = index.capture_batch(8, 0, 1).await.unwrap();
 	assert_eq!(remaining.len(), 1);
 	assert_eq!(remaining[0].arg.id, vec![3; 16]);
 	for entry in &remaining {
-		index.complete_permission_capture(entry).await.unwrap();
+		index.complete_capture(entry).await.unwrap();
 	}
-	assert!(
-		index
-			.permission_capture_batch(8, 0, 1)
-			.await
-			.unwrap()
-			.is_empty()
-	);
+	assert!(index.capture_batch(8, 0, 1).await.unwrap().is_empty());
 	let transaction = index.env.read_txn().unwrap();
-	let prefix = index
-		.subspace
-		.pack(&(crate::Kind::PermissionCapture as i32,));
+	let prefix = index.subspace.pack(&(crate::Kind::Capture as i32,));
 	assert_eq!(
 		index.db.prefix_iter(&transaction, &prefix).unwrap().count(),
 		0
@@ -68,7 +48,7 @@ async fn permission_capture_reads_are_bounded_and_leave_entries_until_completed(
 }
 
 #[tokio::test]
-async fn permission_capture_retries_failed_entries_with_new_arrivals() {
+async fn capture_retries_failed_entries_with_new_arrivals() {
 	let (_directory, index) = new_index();
 	for byte in 1..=2 {
 		let mut arg = arg(
@@ -78,12 +58,9 @@ async fn permission_capture_retries_failed_entries_with_new_arrivals() {
 		arg.id = vec![byte; 16];
 		enqueue(&index, arg).await;
 	}
-	let entries = index.permission_capture_batch(2, 0, 1).await.unwrap();
+	let entries = index.capture_batch(2, 0, 1).await.unwrap();
 	assert_eq!(entries.len(), 2);
-	index
-		.complete_permission_capture(&entries[1])
-		.await
-		.unwrap();
+	index.complete_capture(&entries[1]).await.unwrap();
 	for byte in 3..=5 {
 		let mut arg = arg(
 			(tg::process::Id::new().into(), None),
@@ -91,16 +68,16 @@ async fn permission_capture_retries_failed_entries_with_new_arrivals() {
 		);
 		arg.id = vec![byte; 16];
 		enqueue(&index, arg).await;
-		let retry = index.permission_capture_batch(2, 0, 1).await.unwrap();
+		let retry = index.capture_batch(2, 0, 1).await.unwrap();
 		assert_eq!(retry.len(), 2);
 		assert_eq!(retry[0].arg.id, entries[0].arg.id);
 		assert_eq!(retry[1].arg.id, vec![byte; 16]);
-		index.complete_permission_capture(&retry[1]).await.unwrap();
+		index.complete_capture(&retry[1]).await.unwrap();
 	}
 }
 
 #[tokio::test]
-async fn restarting_permission_capture_retains_original_roots_and_partial_permissions() {
+async fn restarting_capture_retains_original_roots_and_partial_permissions() {
 	let (directory, index) = new_index();
 	let first = object_id(b"partial");
 	let second = object_id(b"pending");
@@ -112,7 +89,7 @@ async fn restarting_permission_capture_retains_original_roots_and_partial_permis
 		vec![first_root, root(second.clone())],
 	);
 	enqueue(&index, arg.clone()).await;
-	let entries = index.permission_capture_batch(1, 0, 1).await.unwrap();
+	let entries = index.capture_batch(1, 0, 1).await.unwrap();
 	assert_eq!(entries.len(), 1);
 	let write = permission_args(
 		0,
@@ -139,7 +116,7 @@ async fn restarting_permission_capture_retains_original_roots_and_partial_permis
 		writer_batch_size: 1,
 	};
 	let index = Index::new(&config).unwrap();
-	let entries = index.permission_capture_batch(1, 0, 1).await.unwrap();
+	let entries = index.capture_batch(1, 0, 1).await.unwrap();
 	assert_eq!(entries[0].arg.roots.len(), 2);
 	assert_eq!(
 		entries[0].arg.roots[0].options.tokens,
@@ -155,26 +132,20 @@ async fn restarting_permission_capture_retains_original_roots_and_partial_permis
 	);
 	write_permissions(&index, write).await;
 	for entry in &entries {
-		index.complete_permission_capture(entry).await.unwrap();
+		index.complete_capture(entry).await.unwrap();
 	}
 	assert_eq!(permissions(&index, &second, &subject).len(), 1);
-	assert!(
-		index
-			.permission_capture_batch(1, 0, 1)
-			.await
-			.unwrap()
-			.is_empty()
-	);
+	assert!(index.capture_batch(1, 0, 1).await.unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn stale_tag_permission_capture_cannot_restore_permissions_or_delegations() {
+async fn stale_tag_capture_cannot_restore_permissions_or_delegations() {
 	let (_directory, index) = new_index();
 	let object = object_id(b"tagged");
 	let id = tg::tag::Id::new();
 	let mut tag = tangram_index::tag::put::Arg {
 		account: None,
-		captures: tangram_index::permission::capture::Captures::default(),
+		captures: tangram_index::capture::Captures::default(),
 		id: id.clone(),
 		name: "test".into(),
 		parent: None,
@@ -198,12 +169,12 @@ async fn stale_tag_permission_capture_cannot_restore_permissions_or_delegations(
 	let write_arg = tangram_index::write::Arg {
 		writes: vec![
 			tangram_index::Write::PutDelegation(Box::new(delegation.clone())),
-			tangram_index::Write::EnqueuePermissionCapture(Box::new(arg.clone())),
+			tangram_index::Write::EnqueueCapture(Box::new(arg.clone())),
 		],
 	};
 	index.write(write_arg).await.unwrap().unwrap();
 	enqueue(&index, arg.clone()).await;
-	let entries = index.permission_capture_batch(1, 0, 1).await.unwrap();
+	let entries = index.capture_batch(1, 0, 1).await.unwrap();
 	let write = permission_args(
 		0,
 		destination.clone(),
@@ -252,15 +223,9 @@ async fn stale_tag_permission_capture_cannot_restore_permissions_or_delegations(
 		0
 	);
 	for entry in &entries {
-		index.complete_permission_capture(entry).await.unwrap();
+		index.complete_capture(entry).await.unwrap();
 	}
-	assert!(
-		index
-			.permission_capture_batch(8, 0, 1)
-			.await
-			.unwrap()
-			.is_empty()
-	);
+	assert!(index.capture_batch(8, 0, 1).await.unwrap().is_empty());
 	let transaction = index.env.read_txn().unwrap();
 	let prefix = Index::pack(
 		&index.subspace,
@@ -281,7 +246,7 @@ async fn stale_tag_permission_capture_cannot_restore_permissions_or_delegations(
 }
 
 #[tokio::test]
-async fn immediate_permissions_have_no_permission_capture_entry() {
+async fn immediate_permissions_have_no_capture_entry() {
 	let (_directory, index) = new_index();
 	let object = object_id(b"fast");
 	let process = tg::process::Id::new();
@@ -300,13 +265,7 @@ async fn immediate_permissions_have_no_permission_capture_entry() {
 		.len(),
 		0
 	);
-	assert!(
-		index
-			.permission_capture_batch(8, 0, 1)
-			.await
-			.unwrap()
-			.is_empty()
-	);
+	assert!(index.capture_batch(8, 0, 1).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -392,7 +351,7 @@ async fn process_children_and_objects_report_completeness_and_preserve_child_opt
 		account: None,
 		boot: None,
 		cached: false,
-		captures: tangram_index::permission::capture::Captures::default(),
+		captures: tangram_index::capture::Captures::default(),
 		children: Some(vec![child.clone()]),
 		command: None,
 		command_id: command.clone(),
@@ -490,7 +449,7 @@ fn arg(destination: (tg::Id, Option<String>), roots: Vec<tg::Referent<tg::Id>>) 
 }
 
 async fn enqueue(index: &Index, arg: enqueue::Arg) {
-	index.enqueue_permission_capture(arg).await.unwrap();
+	index.enqueue_capture(arg).await.unwrap();
 }
 
 fn permissions(

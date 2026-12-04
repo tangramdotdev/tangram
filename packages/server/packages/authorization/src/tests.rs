@@ -24,7 +24,7 @@ fn capture_entries_stay_bounded_when_roots_share_a_token() {
 	// Enqueue the capture and check the size of each entry.
 	let principal = tg::Principal::Process(tg::process::Id::new());
 	let resource = tg::Id::from(tg::process::Id::new());
-	let args = super::enqueue_permission_capture_args(principal, resource, None, roots);
+	let args = super::enqueue_capture_args(principal, resource, None, roots);
 	let mut count = 0;
 	for arg in args {
 		count += arg.roots.len();

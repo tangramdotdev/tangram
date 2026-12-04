@@ -27,19 +27,19 @@ impl Arg {
 
 	pub fn validate(&self) -> tg::Result<()> {
 		if self.id.len() != 16 {
-			return Err(tg::error!("invalid permission capture identity"));
+			return Err(tg::error!("invalid capture identity"));
 		}
 		match self.resource.kind() {
 			tg::id::Kind::Process if self.version.is_none() => {},
 			tg::id::Kind::Tag if self.version.is_some() => {},
-			_ => return Err(tg::error!("invalid permission capture resource or version")),
+			_ => return Err(tg::error!("invalid capture resource or version")),
 		}
 		for root in &self.roots {
 			if !root.node.kind().is_object()
 				&& (self.resource.kind() == tg::id::Kind::Process
 					|| root.node.kind() != tg::id::Kind::Process)
 			{
-				return Err(tg::error!("invalid permission capture root"));
+				return Err(tg::error!("invalid capture root"));
 			}
 		}
 		Ok(())

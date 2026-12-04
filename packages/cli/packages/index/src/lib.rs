@@ -4,7 +4,7 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*};
 #[derive(Clone, Debug, clap::Args)]
 #[group(skip)]
 pub struct Args {
-	/// Also wait for the permission capture queue to be empty, and for the index updates that the captures produce.
+	/// Also wait for the capture queue to be empty, and for the index updates that the captures produce.
 	#[arg(long)]
 	pub capture: bool,
 

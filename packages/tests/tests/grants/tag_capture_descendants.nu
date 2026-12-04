@@ -6,7 +6,7 @@ let root_token = random chars
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 	advanced: { checkpoints: true }
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
-	indexer: { permission_capture: { delegation_ttl: 60 } }
+	indexer: { capture: { delegation_ttl: 60 } }
 	object: { permission_ttl: 60 }
 	scheduler: { runner_ttl: 300 }
 }
@@ -26,15 +26,15 @@ failure (tg --token $root_token get --bytes $missing | complete) "the dependency
 
 # Pause the descendant write so completion is observed independently of tg index.
 let params = { resource: $file } | to json --raw
-let advance = tg --token $root_token checkpoint watch permission_capture.advance --params $params | from json | get watch
-let advanced = tg --token $root_token checkpoint watch permission_capture.advanced --params $params | from json | get watch
+let advance = tg --token $root_token checkpoint watch capture.advance --params $params | from json | get watch
+let advanced = tg --token $root_token checkpoint watch capture.advanced --params $params | from json | get watch
 tg --token $alice.token tag put captured $directory --public
 tg --token $root_token index --database
-tg --token $root_token checkpoint wait --timeout 30s permission_capture.advance $advance | ignore
-tg --token $root_token checkpoint continue permission_capture.advance $advance 0
-tg --token $root_token checkpoint wait --timeout 30s permission_capture.advanced $advanced | ignore
-tg --token $root_token checkpoint unwatch permission_capture.advance $advance
-tg --token $root_token checkpoint unwatch permission_capture.advanced $advanced
+tg --token $root_token checkpoint wait --timeout 30s capture.advance $advance | ignore
+tg --token $root_token checkpoint continue capture.advance $advance 0
+tg --token $root_token checkpoint wait --timeout 30s capture.advanced $advanced | ignore
+tg --token $root_token checkpoint unwatch capture.advance $advance
+tg --token $root_token checkpoint unwatch capture.advanced $advanced
 
 # Expire every source proof and delegation, then use raw ids without inherited tokens.
 advance_time $local 2min

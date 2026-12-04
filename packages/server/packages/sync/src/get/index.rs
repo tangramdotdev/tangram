@@ -852,7 +852,7 @@ impl Component {
 			.await?;
 		let touched_at = session.server.clock.unix_timestamp();
 		let (
-			permission_capture_writes,
+			capture_writes,
 			put_checkout_args,
 			mut put_permission_args,
 			put_object_args,
@@ -874,8 +874,8 @@ impl Component {
 					),
 				}
 			}
-			let permission_capture_writes =
-				Self::sync_get_index_permission_capture_writes(session, &graph, sync, touched_at)?;
+			let capture_writes =
+				Self::sync_get_index_capture_writes(session, &graph, sync, touched_at)?;
 			let put_checkout_args = graph
 				.checkouts()
 				.iter()
@@ -889,7 +889,7 @@ impl Component {
 				.collect::<Vec<_>>();
 			let storage_roots = graph.remote_roots().iter().cloned().collect::<Vec<_>>();
 			(
-				permission_capture_writes,
+				capture_writes,
 				put_checkout_args,
 				args.0,
 				args.1,
@@ -938,7 +938,7 @@ impl Component {
 					.into_iter()
 					.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
 			)
-			.chain(permission_capture_writes)
+			.chain(capture_writes)
 			.chain(account_writes)
 			.collect::<Vec<_>>();
 
@@ -1041,7 +1041,7 @@ impl Component {
 		Ok(put_sandbox_args)
 	}
 
-	fn sync_get_index_permission_capture_writes(
+	fn sync_get_index_capture_writes(
 		session: &Session,
 		graph: &Graph,
 		sync: &tg::sync::Id,
@@ -1355,7 +1355,7 @@ impl Component {
 							account: None,
 							boot: None,
 							cached: false,
-							captures: tangram_index::permission::capture::Captures::default(),
+							captures: tangram_index::capture::Captures::default(),
 							children: Some(children),
 							command: Some(command_objects),
 							command_id,
