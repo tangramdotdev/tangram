@@ -25,6 +25,7 @@ libc = { workspace = true }
 mime = { workspace = true }
 num = { workspace = true }
 reflink-copy = { workspace = true }
+rustix = { workspace = true }
 serde_json = { workspace = true }
 tangram_client = { workspace = true }
 tangram_database = { workspace = true }
