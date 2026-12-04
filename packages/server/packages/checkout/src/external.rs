@@ -292,6 +292,10 @@ impl Component {
 				Self::checkout_write_lock(&state)
 					.map_err(|error| tg::error!(!error, "failed to write the lock"))?;
 
+				// Set the owner if necessary.
+				Self::checkout_set_owner(&session, &state)
+					.map_err(|error| tg::error!(!error, "failed to set the owner"))?;
+
 				Ok::<_, tg::Error>(())
 			}
 		})
@@ -308,6 +312,54 @@ impl Component {
 		let output = tg::checkout::Output { paths: vec![path] };
 
 		Ok(output)
+	}
+
+	// Give a checkout by a server that runs as root to the user who asked for it over the server's socket, so that the user owns what they check out as if they had created it.
+	fn checkout_set_owner(session: &Session, state: &State) -> tg::Result<()> {
+		// Only a server that runs as root creates files that it can give away, and only a request from the host has a user of the host as its peer.
+		if unsafe { libc::geteuid() } != 0 {
+			return Ok(());
+		}
+		let (tangram_server_core::context::Origin::Host, Some(peer)) =
+			(session.context.origin, session.context.peer)
+		else {
+			return Ok(());
+		};
+		if peer.uid == 0 {
+			return Ok(());
+		}
+
+		// Set the owner of the checkout, and of a lockfile beside it.
+		Self::checkout_set_owner_inner(&state.path, peer.uid, peer.gid)?;
+		if let Some(lock::Output::File { path, .. }) = &state.lock
+			&& !path.starts_with(&state.path)
+		{
+			Self::checkout_set_owner_inner(path, peer.uid, peer.gid)?;
+		}
+
+		Ok(())
+	}
+
+	fn checkout_set_owner_inner(path: &Path, uid: u32, gid: u32) -> tg::Result<()> {
+		std::os::unix::fs::lchown(path, Some(uid), Some(gid)).map_err(
+			|error| tg::error!(!error, path = %path.display(), "failed to set the owner"),
+		)?;
+		let metadata = std::fs::symlink_metadata(path).map_err(
+			|error| tg::error!(!error, path = %path.display(), "failed to get the metadata"),
+		)?;
+		if !metadata.is_dir() {
+			return Ok(());
+		}
+		let entries = std::fs::read_dir(path).map_err(
+			|error| tg::error!(!error, path = %path.display(), "failed to read the directory"),
+		)?;
+		for entry in entries {
+			let entry =
+				entry.map_err(|error| tg::error!(!error, "failed to read the directory entry"))?;
+			Self::checkout_set_owner_inner(&entry.path(), uid, gid)?;
+		}
+
+		Ok(())
 	}
 
 	fn checkout_dependency(
