@@ -5,7 +5,7 @@ use {
 	reflink_copy::reflink,
 	std::{
 		collections::HashSet,
-		os::unix::fs::{MetadataExt as _, PermissionsExt as _},
+		os::unix::fs::PermissionsExt as _,
 		panic::AssertUnwindSafe,
 		path::{Path, PathBuf},
 		pin::pin,
@@ -293,7 +293,7 @@ impl Component {
 					.map_err(|error| tg::error!(!error, "failed to write the lock"))?;
 
 				// Set the owner if necessary.
-				Self::checkout_set_owner(&state)
+				Self::checkout_set_owner(&session, &state)
 					.map_err(|error| tg::error!(!error, "failed to set the owner"))?;
 
 				Ok::<_, tg::Error>(())
@@ -314,32 +314,27 @@ impl Component {
 		Ok(output)
 	}
 
-	// Give a checkout by a server that runs as root to the owner of the directory that holds it, so that a user who asks for a checkout into their own directory can change and remove it.
-	fn checkout_set_owner(state: &State) -> tg::Result<()> {
-		// Only a server that runs as root creates files that it can give away.
+	// Give a checkout by a server that runs as root to the user who asked for it over the server's socket, so that the user owns what they check out as if they had created it.
+	fn checkout_set_owner(session: &Session, state: &State) -> tg::Result<()> {
+		// Only a server that runs as root creates files that it can give away, and only a request from the host has a user of the host as its peer.
 		if unsafe { libc::geteuid() } != 0 {
 			return Ok(());
 		}
-
-		// Get the owner of the directory that holds the checkout.
-		let parent = state
-			.path
-			.parent()
-			.ok_or_else(|| tg::error!("expected the checkout path to have a parent"))?;
-		let metadata = std::fs::metadata(parent).map_err(
-			|error| tg::error!(!error, path = %parent.display(), "failed to get the metadata"),
-		)?;
-		let (uid, gid) = (metadata.uid(), metadata.gid());
-		if uid == 0 {
+		let (tangram_server_core::context::Origin::Host, Some(peer)) =
+			(session.context.origin, session.context.peer)
+		else {
+			return Ok(());
+		};
+		if peer.uid == 0 {
 			return Ok(());
 		}
 
 		// Set the owner of the checkout, and of a lockfile beside it.
-		Self::checkout_set_owner_inner(&state.path, uid, gid)?;
+		Self::checkout_set_owner_inner(&state.path, peer.uid, peer.gid)?;
 		if let Some(lock::Output::File { path, .. }) = &state.lock
 			&& !path.starts_with(&state.path)
 		{
-			Self::checkout_set_owner_inner(path, uid, gid)?;
+			Self::checkout_set_owner_inner(path, peer.uid, peer.gid)?;
 		}
 
 		Ok(())
