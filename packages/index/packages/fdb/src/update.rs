@@ -5,7 +5,7 @@ mod tests;
 pub(super) use key::{Key, Kind, StorageAndMetadataSource, UsageKind};
 
 use {
-	super::{Index, Kind as KeyKind, Request, Response},
+	super::{Index, Kind as KeyKind},
 	foundationdb as fdb,
 	foundationdb_tuple::{self as fdbt, Subspace},
 	futures::{TryStreamExt as _, future},
@@ -330,16 +330,41 @@ impl Index {
 		partition_start: u64,
 		partition_end: u64,
 	) -> tg::Result<tangram_index::update::Output> {
-		let request = Request::Update(crate::Update {
-			batch_size,
-			kind,
-			partition_end,
-			partition_start,
-		});
-		let response = self.send_write_request(request).await?;
-		let Response::UpdateOutput(output) = response else {
-			return Err(tg::error!("unexpected write response"));
+		let options = crate::transaction::Options {
+			batch_priority: true,
+			metrics: &self.metrics,
 		};
+		let subspace = self.subspace.clone();
+		let max_process_depth = self.max_process_depth;
+		let object_permission_time_to_touch = self.object_permission_time_to_touch;
+		let process_permission_time_to_touch = self.process_permission_time_to_touch;
+		let partition_totals = self.partition_totals;
+		let storage_relation_batch_size = self.storage_relation_batch_size;
+		let operation = async move |txn: &fdb::Transaction, batch_size: usize| {
+			Self::update_with_transaction(
+				txn,
+				&subspace,
+				batch_size,
+				kind,
+				partition_start,
+				partition_end,
+				max_process_depth,
+				object_permission_time_to_touch,
+				process_permission_time_to_touch,
+				partition_totals,
+				storage_relation_batch_size,
+			)
+			.await
+		};
+		let merge = |output: &mut tangram_index::update::Output, next| output.merge(next);
+		let output = crate::transaction::run_with_batch_size(
+			&self.database,
+			options,
+			batch_size,
+			operation,
+			merge,
+		)
+		.await?;
 
 		Ok(output)
 	}

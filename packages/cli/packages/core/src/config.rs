@@ -932,6 +932,23 @@ pub struct FdbIndexVerification {
 }
 
 #[serde_as]
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FdbIndexWrite {
+	/// The number of write tasks, each of which applies the writes that wait in one transaction at a time.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub concurrency: Option<usize>,
+
+	/// The maximum estimated bytes of the writes that wait for a write task.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub queue_size: Option<usize>,
+
+	/// The estimated bytes of the keys and values that a transaction sets, at which a write task stops taking writes.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub transaction_size: Option<usize>,
+}
+
+#[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FdbIndex {
@@ -980,16 +997,7 @@ pub struct FdbIndex {
 	pub verification: Option<FdbIndexVerification>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_batch_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub writer_batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub writer_lane_count: Option<usize>,
+	pub write: Option<FdbIndexWrite>,
 }
 
 #[serde_as]

@@ -1,5 +1,5 @@
 use {
-	crate::{Index, Key as IndexKey, Request, Response},
+	crate::{Index, Key as IndexKey},
 	foundationdb as fdb, foundationdb_tuple as fdbt,
 	std::ops::ControlFlow,
 	tangram_client::prelude::*,
@@ -21,10 +21,18 @@ impl Index {
 		&self,
 		arg: tangram_index::usage::expire::Arg,
 	) -> tg::Result<tangram_index::usage::expire::Output> {
-		let response = self.send_write_request(Request::ExpireUsage(arg)).await?;
-		let Response::ExpireUsageOutput(output) = response else {
-			return Err(tg::error!("unexpected write response"));
+		let options = crate::transaction::Options {
+			batch_priority: true,
+			metrics: &self.metrics,
 		};
+		let subspace = self.subspace.clone();
+		let partition_total = self.partition_totals.usage;
+		let operation = async move |txn: &fdb::Transaction, _| {
+			Self::expire_usage_with_transaction(txn, &subspace, &arg, partition_total).await
+		};
+		let output = crate::transaction::run_with_options(&self.database, options, operation)
+			.await
+			.map_err(crate::transaction::Error::into_error)?;
 
 		Ok(output)
 	}
@@ -33,12 +41,17 @@ impl Index {
 		&self,
 		arg: tangram_index::usage::aggregate::Arg,
 	) -> tg::Result<tangram_index::usage::aggregate::Output> {
-		let response = self
-			.send_write_request(Request::AggregateUsage(arg))
-			.await?;
-		let Response::AggregateUsageOutput(output) = response else {
-			return Err(tg::error!("unexpected write response"));
+		let options = crate::transaction::Options {
+			batch_priority: true,
+			metrics: &self.metrics,
 		};
+		let subspace = self.subspace.clone();
+		let operation = async move |txn: &fdb::Transaction, _| {
+			Self::aggregate_usage_with_transaction(txn, &subspace, &arg).await
+		};
+		let output = crate::transaction::run_with_options(&self.database, options, operation)
+			.await
+			.map_err(crate::transaction::Error::into_error)?;
 
 		Ok(output)
 	}
@@ -50,16 +63,28 @@ impl Index {
 		now: jiff::Timestamp,
 		delta_time_to_live: std::time::Duration,
 	) -> tg::Result<tangram_index::usage::Aggregate> {
-		let request = Request::GetUsage {
-			account: account.clone(),
-			delta_time_to_live,
-			now,
-			period,
+		let options = crate::transaction::Options {
+			batch_priority: true,
+			metrics: &self.metrics,
 		};
-		let response = self.send_write_request(request).await?;
-		let Response::Usage(output) = response else {
-			return Err(tg::error!("unexpected write response"));
+		let subspace = self.subspace.clone();
+		let account = account.clone();
+		let partition_total = self.partition_totals.usage;
+		let operation = async move |txn: &fdb::Transaction, _| {
+			Self::get_usage_with_transaction(
+				txn,
+				&subspace,
+				&account,
+				period,
+				now,
+				delta_time_to_live,
+				partition_total,
+			)
+			.await
 		};
+		let output = crate::transaction::run_with_options(&self.database, options, operation)
+			.await
+			.map_err(crate::transaction::Error::into_error)?;
 
 		Ok(output)
 	}

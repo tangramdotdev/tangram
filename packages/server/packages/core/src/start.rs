@@ -537,10 +537,9 @@ impl Server {
 						usage_partition_total: options.usage_partition_total,
 						usage_update_partition_total: options.usage_update_partition_total,
 						verification,
-						write_batch_concurrency: options.write_batch_concurrency,
-						write_batch_size: options.write_batch_size,
-						writer_batch_size: options.writer_batch_size,
-						writer_lane_count: options.writer_lane_count,
+						write_concurrency: options.write.concurrency,
+						write_queue_size: options.write.queue_size,
+						write_transaction_size: options.write.transaction_size,
 					};
 					Index::new_fdb(&options)
 						.map_err(|error| tg::error!(!error, "failed to create the index"))?

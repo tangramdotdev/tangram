@@ -3,7 +3,7 @@ mod update;
 pub(super) use key::{Key, NodeKind};
 
 use {
-	super::{Index, Kind, Request, Response},
+	super::{Index, Kind},
 	foundationdb as fdb,
 	foundationdb_tuple::Subspace,
 	futures::{StreamExt as _, TryStreamExt as _, future},
@@ -63,20 +63,38 @@ impl Index {
 			partition_start,
 			time_to_touch,
 		} = arg;
-		let request = Request::Clean(crate::Clean {
-			batch_size,
-			max_object_touched_at,
-			max_process_touched_at,
-			max_sandbox_touched_at,
-			now,
-			partition_end,
-			partition_start,
-			time_to_touch,
-		});
-		let response = self.send_write_request(request).await?;
-		let Response::CleanOutput(output) = response else {
-			return Err(tg::error!("unexpected write response"));
+		let options = crate::transaction::Options {
+			batch_priority: true,
+			metrics: &self.metrics,
 		};
+		let subspace = self.subspace.clone();
+		let partition_totals = self.partition_totals;
+		let operation = async move |txn: &fdb::Transaction, batch_size: usize| {
+			let arg = TransactionArg {
+				batch_size,
+				max_object_touched_at,
+				max_process_touched_at,
+				max_sandbox_touched_at,
+				now,
+				partition_end,
+				partition_start,
+				partition_totals,
+				subspace: &subspace,
+				time_to_touch,
+				txn,
+			};
+			Self::clean_with_transaction(arg).await
+		};
+		let merge = |output: &mut tangram_index::clean::Output, next| output.merge(next);
+		let output = crate::transaction::run_with_batch_size(
+			&self.database,
+			options,
+			batch_size,
+			operation,
+			merge,
+		)
+		.await?;
+
 		Ok(output)
 	}
 
