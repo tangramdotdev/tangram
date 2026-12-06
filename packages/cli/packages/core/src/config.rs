@@ -934,6 +934,23 @@ pub struct FdbIndexVerification {
 #[serde_as]
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct FdbIndexRead {
+	/// The maximum number of requests that a read task reads in one transaction.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub batch_size: Option<usize>,
+
+	/// The number of read tasks, each of which reads the requests that wait in one transaction at a time.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub concurrency: Option<usize>,
+
+	/// The maximum number of requests that wait for a read task.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub queue_size: Option<usize>,
+}
+
+#[serde_as]
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct FdbIndexWrite {
 	/// The number of write tasks, each of which applies the writes that wait in one transaction at a time.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -969,17 +986,7 @@ pub struct FdbIndex {
 	pub process_data_fragment_size: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub read_channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub read_request_batch_size: Option<usize>,
-
-	/// The maximum number of concurrent read transactions per reader task.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub read_task_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub read_task_count: Option<usize>,
+	pub read: Option<FdbIndexRead>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub storage_and_metadata_update_partition_total: Option<u64>,

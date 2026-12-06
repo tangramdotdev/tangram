@@ -4,7 +4,6 @@ use {
 	futures::{StreamExt as _, stream::FuturesUnordered},
 	std::{ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
-	tokio::task::JoinSet,
 };
 
 #[cfg(test)]
@@ -16,101 +15,47 @@ type Batch = Vec<(
 )>;
 
 pub(super) struct Arg {
+	/// The maximum number of requests that a read task reads in one transaction.
+	pub batch_size: usize,
 	pub database: Arc<fdb::Database>,
 	pub partition_totals: crate::PartitionTotals,
-	pub read_request_batch_size: usize,
-	pub read_task_concurrency: usize,
-	pub read_task_count: usize,
-	pub receiver: tangram_index::read::Receiver,
+	pub receiver: tokio::sync::Mutex<tangram_index::read::Receiver>,
 	pub subspace: fdbt::Subspace,
 	pub verification_concurrency: usize,
 }
 
 impl Index {
-	pub(super) async fn reader_task(arg: Arg) {
-		let Arg {
-			database,
-			partition_totals,
-			read_request_batch_size,
-			read_task_concurrency,
-			read_task_count,
-			receiver,
-			subspace,
-			verification_concurrency,
-		} = arg;
-
-		// Spawn the readers with a shared batch channel.
-		let (sender, batches) = async_channel::bounded(read_task_count);
-		let mut tasks = JoinSet::new();
-		for _ in 0..read_task_count {
-			let database = database.clone();
-			let receiver = batches.clone();
-			let subspace = subspace.clone();
-			tasks.spawn(async move {
-				Self::reader_worker_task(
-					database,
-					partition_totals,
-					read_task_concurrency,
-					receiver,
-					subspace,
-					verification_concurrency,
-				)
-				.await;
-			});
-		}
-		drop(batches);
-
-		// Produce the batches and close the channel when the requests end.
-		Self::reader_batch_task(receiver, sender, read_request_batch_size).await;
-
-		// Drain the readers before exiting.
-		while let Some(result) = tasks.join_next().await {
-			if let Err(error) = result {
-				tracing::error!(%error, "an index reader task failed");
-			}
-		}
-	}
-
-	async fn reader_worker_task(
-		database: Arc<fdb::Database>,
-		partition_totals: crate::PartitionTotals,
-		read_task_concurrency: usize,
-		receiver: async_channel::Receiver<Batch>,
-		subspace: fdbt::Subspace,
-		verification_concurrency: usize,
-	) {
-		receiver
-			.for_each_concurrent(read_task_concurrency, |requests| {
-				Self::execute_read_batch(
-					verification_concurrency,
-					&database,
-					partition_totals,
-					&subspace,
-					requests,
-				)
-			})
+	/// Take the requests that wait and read them in one transaction, until the requests end.
+	pub(super) async fn read_task(arg: Arc<Arg>) {
+		while let Some(requests) = Self::take_read_requests(&arg.receiver, arg.batch_size).await {
+			Self::execute_read_batch(
+				arg.verification_concurrency,
+				&arg.database,
+				arg.partition_totals,
+				&arg.subspace,
+				requests,
+			)
 			.await;
+		}
 	}
 
-	async fn reader_batch_task(
-		mut receiver: tangram_index::read::Receiver,
-		sender: async_channel::Sender<Batch>,
-		read_request_batch_size: usize,
-	) {
-		while let Some(request) = receiver.recv().await {
-			// Freeze the batch before opening its transaction.
-			let mut requests = Vec::with_capacity(read_request_batch_size);
+	/// Wait for a request, and then take the requests that wait, up to the batch size, so that the batch is fixed before its transaction opens.
+	async fn take_read_requests(
+		receiver: &tokio::sync::Mutex<tangram_index::read::Receiver>,
+		batch_size: usize,
+	) -> Option<Batch> {
+		let mut receiver = receiver.lock().await;
+		let request = receiver.recv().await?;
+		let mut requests = Vec::with_capacity(batch_size);
+		requests.push(request);
+		while requests.len() < batch_size {
+			let Ok(request) = receiver.try_recv() else {
+				break;
+			};
 			requests.push(request);
-			while requests.len() < read_request_batch_size {
-				let Ok(request) = receiver.try_recv() else {
-					break;
-				};
-				requests.push(request);
-			}
-			if sender.send(requests).await.is_err() {
-				return;
-			}
 		}
+
+		Some(requests)
 	}
 
 	pub(super) async fn send_read_request(
@@ -118,7 +63,7 @@ impl Index {
 		request: tangram_index::read::Request,
 	) -> tg::Result<tangram_index::read::Response> {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
-		self.reader_sender
+		self.read_sender
 			.send((request, sender))
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the read request"))?;

@@ -556,6 +556,18 @@ pub struct FdbIndexVerification {
 }
 
 #[derive(Clone, Debug)]
+pub struct FdbIndexRead {
+	/// The maximum number of requests that a read task reads in one transaction.
+	pub batch_size: usize,
+
+	/// The number of read tasks, each of which reads the requests that wait in one transaction at a time.
+	pub concurrency: usize,
+
+	/// The maximum number of requests that wait for a read task.
+	pub queue_size: usize,
+}
+
+#[derive(Clone, Debug)]
 pub struct FdbIndexWrite {
 	/// The number of write tasks, each of which applies the writes that wait in one transaction at a time.
 	pub concurrency: usize,
@@ -580,14 +592,7 @@ pub struct FdbIndex {
 	/// The maximum size in bytes of each fragment of stored process data.
 	pub process_data_fragment_size: usize,
 
-	pub read_channel_capacity: usize,
-
-	pub read_request_batch_size: usize,
-
-	/// The maximum number of concurrent read transactions per reader task.
-	pub read_task_concurrency: usize,
-
-	pub read_task_count: usize,
+	pub read: FdbIndexRead,
 
 	pub storage_and_metadata_update_partition_total: u64,
 
@@ -2654,6 +2659,16 @@ impl Default for FdbIndexVerification {
 	}
 }
 
+impl Default for FdbIndexRead {
+	fn default() -> Self {
+		Self {
+			batch_size: 64,
+			concurrency: 64,
+			queue_size: 256,
+		}
+	}
+}
+
 impl Default for FdbIndexWrite {
 	fn default() -> Self {
 		Self {
@@ -2672,10 +2687,7 @@ impl Default for FdbIndex {
 			instance: None,
 			permission_update_partition_total: 1,
 			process_data_fragment_size: 10_000,
-			read_channel_capacity: 256,
-			read_request_batch_size: 64,
-			read_task_concurrency: 16,
-			read_task_count: 4,
+			read: FdbIndexRead::default(),
 			storage_and_metadata_update_partition_total: 1,
 			storage_relation_batch_size: 8,
 			usage_partition_total: 1,

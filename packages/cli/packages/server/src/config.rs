@@ -7,19 +7,19 @@ use {
 			CapacityThreshold, CapacityThresholdDirection, Checkin, CheckinBlob, CheckinCheckout,
 			CheckinCopy, CheckinSolve, Checkout, ClientProcessControl, CloudHypervisorBackend,
 			Config, Control, Database, DatabaseIndexQueue, DatabasePool, Dax, FdbIndex,
-			FdbIndexVerification, FdbIndexWrite, FilesystemProjectIds, FjallCache, Github, Http,
-			HttpListener, HttpTls, IdMap, Index, IndexQueue, Indexer, IndexerBillingCleanup,
-			IndexerCache, IndexerCapture, IndexerCleaning, IndexerDatabaseIndexQueue,
-			IndexerEnqueue, IndexerLogCache, IndexerPartitions, IndexerQueue, IndexerRequest,
-			IndexerUpdate, IndexerUpdates, IndexerUsage, IndexerUsageAggregation,
-			IndexerUsageExpiration, IndexerWriter, Insecure, JavaScript, JavaScriptEngine,
-			LmdbCache, LmdbIndex, MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache,
-			Pagination, PermissionSearch, PermissionSearches, PermissionSubtree, Pool,
-			PostgresDatabase, PostgresDatabaseConnection, Process, Progress, Read, Reconnect,
-			Region, Remote, RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner,
-			RunnerBackend, RunnerResources, S3Archive, Sandbox, SandboxNetwork,
-			SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest, ScyllaCache,
-			ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
+			FdbIndexRead, FdbIndexVerification, FdbIndexWrite, FilesystemProjectIds, FjallCache,
+			Github, Http, HttpListener, HttpTls, IdMap, Index, IndexQueue, Indexer,
+			IndexerBillingCleanup, IndexerCache, IndexerCapture, IndexerCleaning,
+			IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerLogCache, IndexerPartitions,
+			IndexerQueue, IndexerRequest, IndexerUpdate, IndexerUpdates, IndexerUsage,
+			IndexerUsageAggregation, IndexerUsageExpiration, IndexerWriter, Insecure, JavaScript,
+			JavaScriptEngine, LmdbCache, LmdbIndex, MemoryMessenger, Messenger, NatsMessenger,
+			Object, ObjectCache, Pagination, PermissionSearch, PermissionSearches,
+			PermissionSubtree, Pool, PostgresDatabase, PostgresDatabaseConnection, Process,
+			Progress, Read, Reconnect, Region, Remote, RemoteCache, Retry, RocksdbCache, Role,
+			RootAuthentication, Runner, RunnerBackend, RunnerResources, S3Archive, Sandbox,
+			SandboxNetwork, SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest,
+			ScyllaCache, ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
 			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution,
 			SecretAlgorithm, SecretKey, Secrets, ServerClient, Service, Spawn, SqliteDatabase,
 			SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
@@ -921,17 +921,8 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	if let Some(value) = source.storage_and_metadata_update_partition_total {
 		target.storage_and_metadata_update_partition_total = value;
 	}
-	if let Some(value) = source.read_channel_capacity {
-		target.read_channel_capacity = value;
-	}
-	if let Some(value) = source.read_request_batch_size {
-		target.read_request_batch_size = value;
-	}
-	if let Some(value) = source.read_task_count {
-		target.read_task_count = value;
-	}
-	if let Some(value) = source.read_task_concurrency {
-		target.read_task_concurrency = value;
+	if let Some(source) = &source.read {
+		target.read = resolve_fdb_index_read(source);
 	}
 	if let Some(value) = source.storage_relation_batch_size {
 		target.storage_relation_batch_size = value;
@@ -944,6 +935,20 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	}
 	if let Some(source) = &source.write {
 		target.write = resolve_fdb_index_write(source);
+	}
+	target
+}
+
+fn resolve_fdb_index_read(source: &FdbIndexRead) -> server::FdbIndexRead {
+	let mut target = server::FdbIndexRead::default();
+	if let Some(value) = source.batch_size {
+		target.batch_size = value;
+	}
+	if let Some(value) = source.concurrency {
+		target.concurrency = value;
+	}
+	if let Some(value) = source.queue_size {
+		target.queue_size = value;
 	}
 	target
 }
@@ -3974,15 +3979,19 @@ mod tests {
 
 	#[test]
 	fn resolves_fdb_read_concurrency() {
+		let read = FdbIndexRead {
+			batch_size: Some(3),
+			concurrency: Some(7),
+			queue_size: None,
+		};
 		let source = FdbIndex {
-			read_task_concurrency: Some(7),
-			read_task_count: Some(3),
+			read: Some(read),
 			..FdbIndex::default()
 		};
 		let target = resolve_fdb_index(source);
 
-		assert_eq!(target.read_task_concurrency, 7);
-		assert_eq!(target.read_task_count, 3);
+		assert_eq!(target.read.batch_size, 3);
+		assert_eq!(target.read.concurrency, 7);
 	}
 
 	#[test]
