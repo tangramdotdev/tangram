@@ -6,21 +6,12 @@ impl Index {
 		account: &index::usage::Account,
 		period: index::usage::Period,
 		now: jiff::Timestamp,
-		delta_time_to_live: std::time::Duration,
 	) -> tg::Result<index::usage::Aggregate> {
 		match self {
 			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => {
-				index
-					.get_usage(account, period, now, delta_time_to_live)
-					.await
-			},
+			Self::Fdb(index) => index.get_usage(account, period, now).await,
 			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => {
-				index
-					.get_usage(account, period, now, delta_time_to_live)
-					.await
-			},
+			Self::Lmdb(index) => index.get_usage(account, period, now).await,
 		}
 	}
 
@@ -50,10 +41,8 @@ impl index::usage::Index for Index {
 		account: &index::usage::Account,
 		period: index::usage::Period,
 		now: jiff::Timestamp,
-		delta_time_to_live: std::time::Duration,
 	) -> tg::Result<index::usage::Aggregate> {
-		self.get_usage(account, period, now, delta_time_to_live)
-			.await
+		self.get_usage(account, period, now).await
 	}
 
 	async fn start_usage(&self, at: jiff::Timestamp) -> tg::Result<()> {

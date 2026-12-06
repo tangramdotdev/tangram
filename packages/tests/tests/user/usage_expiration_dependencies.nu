@@ -3,10 +3,12 @@ use ../../util/test.nu *
 # The minimum retention windows preserve children until their parents can be aggregated.
 
 def --wrapped usage [token: string, ...period: string] {
+	tg --token $token index
 	tg --token $token usage ...$period | from json
 }
 
 def --wrapped unavailable [token: string, ...period: string] {
+	tg --token $token index
 	let output = tg --token $token usage ...$period | complete
 	failure $output "expired usage should be unavailable"
 	assert ($output.stderr | str contains "usage is unavailable for the requested period")
@@ -28,7 +30,7 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 let alice = tg login --verbose --name alice | from json
 let object = tg --token $alice.token put --no-tokens 'tg.file("keep")' | referent node
 tg --token $alice.token tag keep $object
-tg --token $alice.token index --database
+tg --token $alice.token index --database --capture
 
 # The first hour remains available immediately before the day closes.
 set_time $local '2026-01-01T23:59:59Z'

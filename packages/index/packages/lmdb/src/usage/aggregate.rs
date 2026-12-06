@@ -196,7 +196,6 @@ impl Index {
 				account,
 				hour,
 				partition,
-				true,
 			)?;
 			count += 1;
 		}
@@ -211,8 +210,92 @@ impl Index {
 		account: &tangram_index::usage::Account,
 		hour: i64,
 		partition: u64,
-		clear_aggregation: bool,
 	) -> tg::Result<tangram_index::usage::PartitionAggregate> {
+		let period = tangram_index::usage::Period::from_kind_and_start(
+			tangram_index::usage::PeriodKind::Hour,
+			hour,
+		)?;
+		let (old, aggregate) = Self::compute_usage_hour_with_transaction(
+			db,
+			subspace,
+			transaction,
+			account,
+			hour,
+			partition,
+		)?;
+		Self::put_usage_aggregate_with_transaction(
+			db,
+			subspace,
+			transaction,
+			account,
+			partition,
+			period,
+			aggregate,
+		)?;
+		Self::clear_usage_aggregation_with_transaction(
+			db,
+			subspace,
+			transaction,
+			account,
+			hour,
+			partition,
+		)?;
+
+		let changed = aggregate != old;
+		if storage_changed(old, aggregate) {
+			let next = hour
+				.checked_add(60 * 60)
+				.ok_or_else(|| tg::error!("the usage hour overflowed"))?;
+			Self::put_usage_aggregation_with_transaction(
+				db,
+				subspace,
+				transaction,
+				account,
+				next,
+				partition,
+			)?;
+		}
+		let day = tangram_index::usage::Period::containing(
+			tangram_index::usage::PeriodKind::Day,
+			period.start(),
+		);
+		let closing_hour = tangram_index::usage::closing_hour(day)?;
+		if hour == closing_hour {
+			Self::aggregate_usage_day_with_transaction(
+				db,
+				subspace,
+				transaction,
+				account,
+				partition,
+				day,
+				hour,
+			)?;
+		} else if changed {
+			Self::put_usage_aggregation_with_transaction(
+				db,
+				subspace,
+				transaction,
+				account,
+				closing_hour,
+				partition,
+			)?;
+		}
+
+		Ok(aggregate)
+	}
+
+	/// Compute an hour's aggregate from the previous hour's aggregate and the hour's deltas, and return the hour's stored aggregate with it.
+	pub(crate) fn compute_usage_hour_with_transaction(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &lmdb::RoTxn<'_>,
+		account: &tangram_index::usage::Account,
+		hour: i64,
+		partition: u64,
+	) -> tg::Result<(
+		tangram_index::usage::PartitionAggregate,
+		tangram_index::usage::PartitionAggregate,
+	)> {
 		let period = tangram_index::usage::Period::from_kind_and_start(
 			tangram_index::usage::PeriodKind::Hour,
 			hour,
@@ -276,68 +359,8 @@ impl Index {
 			sandbox_storage_consumption,
 			sandbox_storage_reservation,
 		};
-		if !clear_aggregation {
-			return Ok(aggregate);
-		}
-		Self::put_usage_aggregate_with_transaction(
-			db,
-			subspace,
-			transaction,
-			account,
-			partition,
-			period,
-			aggregate,
-		)?;
-		Self::clear_usage_aggregation_with_transaction(
-			db,
-			subspace,
-			transaction,
-			account,
-			hour,
-			partition,
-		)?;
 
-		let changed = aggregate != old;
-		if storage_changed(old, aggregate) {
-			let next = hour
-				.checked_add(60 * 60)
-				.ok_or_else(|| tg::error!("the usage hour overflowed"))?;
-			Self::put_usage_aggregation_with_transaction(
-				db,
-				subspace,
-				transaction,
-				account,
-				next,
-				partition,
-			)?;
-		}
-		let day = tangram_index::usage::Period::containing(
-			tangram_index::usage::PeriodKind::Day,
-			period.start(),
-		);
-		let closing_hour = tangram_index::usage::closing_hour(day)?;
-		if hour == closing_hour {
-			Self::aggregate_usage_day_with_transaction(
-				db,
-				subspace,
-				transaction,
-				account,
-				partition,
-				day,
-				hour,
-			)?;
-		} else if changed {
-			Self::put_usage_aggregation_with_transaction(
-				db,
-				subspace,
-				transaction,
-				account,
-				closing_hour,
-				partition,
-			)?;
-		}
-
-		Ok(aggregate)
+		Ok((old, aggregate))
 	}
 
 	pub(crate) fn aggregate_usage_day_with_transaction(
@@ -438,7 +461,7 @@ impl Index {
 	pub(crate) fn try_get_usage_aggregate_with_transaction(
 		db: &Db,
 		subspace: &fdbt::Subspace,
-		transaction: &lmdb::RwTxn<'_>,
+		transaction: &lmdb::RoTxn<'_>,
 		account: &tangram_index::usage::Account,
 		partition: u64,
 		period: tangram_index::usage::Period,
@@ -606,7 +629,7 @@ impl Index {
 	fn get_usage_deltas_with_transaction(
 		db: &Db,
 		subspace: &fdbt::Subspace,
-		transaction: &lmdb::RwTxn<'_>,
+		transaction: &lmdb::RoTxn<'_>,
 		account: &tangram_index::usage::Account,
 		hour: i64,
 		partition: u64,

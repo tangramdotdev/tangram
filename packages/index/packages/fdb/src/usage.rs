@@ -42,30 +42,16 @@ impl Index {
 		account: &tangram_index::usage::Account,
 		period: tangram_index::usage::Period,
 		now: jiff::Timestamp,
-		delta_time_to_live: std::time::Duration,
 	) -> tg::Result<tangram_index::usage::Aggregate> {
-		let options = crate::transaction::Options {
-			batch_priority: true,
-			metrics: &self.metrics,
-		};
 		let subspace = self.subspace.clone();
 		let account = account.clone();
 		let partition_total = self.partition_totals.usage;
-		let operation = async move |txn: &fdb::Transaction, _| {
-			Self::get_usage_with_transaction(
-				txn,
-				&subspace,
-				&account,
-				period,
-				now,
-				delta_time_to_live,
-				partition_total,
-			)
-			.await
-		};
-		let output = crate::transaction::run_with_options(&self.database, options, operation)
-			.await
-			.map_err(crate::transaction::Error::into_error)?;
+		let output = crate::run(&self.database, async move |txn| {
+			Self::get_usage_with_transaction(txn, &subspace, &account, period, now, partition_total)
+				.await
+		})
+		.await
+		.map_err(|error| tg::error!(!error, "failed to get the usage"))?;
 
 		Ok(output)
 	}
@@ -121,10 +107,8 @@ impl tangram_index::usage::Index for Index {
 		account: &tangram_index::usage::Account,
 		period: tangram_index::usage::Period,
 		now: jiff::Timestamp,
-		delta_time_to_live: std::time::Duration,
 	) -> tg::Result<tangram_index::usage::Aggregate> {
-		self.get_usage(account, period, now, delta_time_to_live)
-			.await
+		self.get_usage(account, period, now).await
 	}
 
 	async fn start_usage(&self, at: jiff::Timestamp) -> tg::Result<()> {

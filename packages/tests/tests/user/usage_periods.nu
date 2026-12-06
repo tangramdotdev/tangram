@@ -3,6 +3,7 @@ use ../../util/test.nu *
 # Usage period selectors use exact UTC boundaries and reject ambiguous or unrepresentable input.
 
 def --wrapped usage [token: string, ...period: string] {
+	tg --token $token index
 	tg --token $token usage ...$period | from json
 }
 

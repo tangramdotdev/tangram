@@ -5,7 +5,6 @@ pub(super) type Sender<T> = tokio::sync::oneshot::Sender<tg::Result<T>>;
 /// A request to the writer task, with the sender for its output.
 pub(super) enum Request {
 	Clean(Clean, Sender<tangram_index::clean::Output>),
-	GetUsage(GetUsage, Sender<tangram_index::usage::Aggregate>),
 	Update(
 		tangram_index::update::Arg,
 		Sender<tangram_index::update::Output>,
@@ -26,13 +25,6 @@ pub(super) struct Clean {
 	pub usage: Option<tangram_index::clean::Usage>,
 }
 
-pub(super) struct GetUsage {
-	pub account: tangram_index::usage::Account,
-	pub delta_time_to_live: std::time::Duration,
-	pub now: jiff::Timestamp,
-	pub period: tangram_index::usage::Period,
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum Priority {
 	High,
@@ -41,12 +33,11 @@ pub(super) enum Priority {
 }
 
 impl Request {
-	/// Get the priority of the request. A caller waits for a high priority write and for a usage get, and the background work is low.
+	/// Get the priority of the request. A caller waits for a high priority write, and the background work is low.
 	#[must_use]
 	pub(super) fn priority(&self) -> Priority {
 		match self {
 			Self::Clean(..) | Self::Update(..) => Priority::Low,
-			Self::GetUsage(..) => Priority::High,
 			Self::Write(arg, _) => match arg.priority() {
 				tangram_index::write::Priority::High => Priority::High,
 				tangram_index::write::Priority::Low => Priority::Low,

@@ -43,6 +43,30 @@ pub(crate) fn update_arg(
 	}
 }
 
+/// Aggregate the usage through a time, and then get an account's usage for a period.
+pub(crate) async fn get_usage(
+	index: &Index,
+	account: &tangram_index::usage::Account,
+	period: tangram_index::usage::Period,
+	now: jiff::Timestamp,
+	delta_time_to_live: std::time::Duration,
+) -> tangram_client::Result<tangram_index::usage::Aggregate> {
+	loop {
+		let arg = tangram_index::update::Arg {
+			batch_size: 1_000,
+			delta_time_to_live,
+			kind: tangram_index::update::Kind::UsageAggregation,
+			now,
+			partition_end: index.usage_partition_total,
+			partition_start: 0,
+		};
+		if index.update(arg).await?.count == 0 {
+			break;
+		}
+	}
+	index.get_usage(account, period, now).await
+}
+
 fn new_index() -> (tempfile::TempDir, Index) {
 	new_index_with_usage_partition_total(1)
 }

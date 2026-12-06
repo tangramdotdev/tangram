@@ -1,7 +1,7 @@
 use {
 	super::{
 		Db, Index, Request,
-		request::{Clean, GetUsage, Priority, Sender},
+		request::{Clean, Priority, Sender},
 	},
 	crossbeam_channel as crossbeam, foundationdb_tuple as fdbt, heed as lmdb,
 	std::collections::VecDeque,
@@ -68,27 +68,6 @@ impl Index {
 			match request {
 				Request::Clean(clean, sender) => {
 					let result = Self::run_clean(&arg, &clean);
-					sender.send(result).ok();
-				},
-				Request::GetUsage(get, sender) => {
-					let GetUsage {
-						account,
-						delta_time_to_live,
-						now,
-						period,
-					} = get;
-					let result = Self::run_transaction(arg.env, |transaction| {
-						Self::get_usage_with_transaction(
-							arg.db,
-							arg.subspace,
-							transaction,
-							&account,
-							period,
-							now,
-							delta_time_to_live,
-							arg.usage_partition_total,
-						)
-					});
 					sender.send(result).ok();
 				},
 				Request::Update(update, sender) => {

@@ -192,7 +192,7 @@ impl Index {
 
 			crate::propagate!(
 				Self::aggregate_usage_hour_with_transaction(
-					txn, subspace, account, hour, partition, true,
+					txn, subspace, account, hour, partition
 				)
 				.await
 			);
@@ -208,8 +208,68 @@ impl Index {
 		account: &tangram_index::usage::Account,
 		hour: i64,
 		partition: u64,
-		clear_aggregation: bool,
 	) -> tg::Result<ControlFlow<tangram_index::usage::PartitionAggregate, fdb::FdbError>> {
+		let period = tangram_index::usage::Period::from_kind_and_start(
+			tangram_index::usage::PeriodKind::Hour,
+			hour,
+		)?;
+		let (old, aggregate) = crate::propagate!(
+			Self::compute_usage_hour_with_transaction(txn, subspace, account, hour, partition)
+				.await
+		);
+		Self::put_usage_aggregate_with_transaction(
+			txn, subspace, account, partition, period, aggregate,
+		);
+		Self::clear_usage_aggregation_with_transaction(txn, subspace, account, hour, partition);
+
+		let changed = aggregate != old;
+		if storage_changed(old, aggregate) {
+			let next = hour
+				.checked_add(60 * 60)
+				.ok_or_else(|| tg::error!("the usage hour overflowed"))?;
+			Self::put_usage_aggregation_with_transaction(txn, subspace, account, next, partition);
+		}
+		let day = tangram_index::usage::Period::containing(
+			tangram_index::usage::PeriodKind::Day,
+			period.start(),
+		);
+		let closing_hour = tangram_index::usage::closing_hour(day)?;
+		if hour == closing_hour {
+			crate::propagate!(
+				Self::aggregate_usage_day_with_transaction(
+					txn, subspace, account, partition, day, hour,
+				)
+				.await
+			);
+		} else if changed {
+			Self::put_usage_aggregation_with_transaction(
+				txn,
+				subspace,
+				account,
+				closing_hour,
+				partition,
+			);
+		}
+
+		Ok(ControlFlow::Break(aggregate))
+	}
+
+	/// Compute an hour's aggregate from the previous hour's aggregate and the hour's deltas, and return the hour's stored aggregate with it.
+	pub(crate) async fn compute_usage_hour_with_transaction(
+		txn: &fdb::Transaction,
+		subspace: &fdbt::Subspace,
+		account: &tangram_index::usage::Account,
+		hour: i64,
+		partition: u64,
+	) -> tg::Result<
+		ControlFlow<
+			(
+				tangram_index::usage::PartitionAggregate,
+				tangram_index::usage::PartitionAggregate,
+			),
+			fdb::FdbError,
+		>,
+	> {
 		let period = tangram_index::usage::Period::from_kind_and_start(
 			tangram_index::usage::PeriodKind::Hour,
 			hour,
@@ -279,44 +339,8 @@ impl Index {
 			sandbox_storage_consumption,
 			sandbox_storage_reservation,
 		};
-		if !clear_aggregation {
-			return Ok(ControlFlow::Break(aggregate));
-		}
-		Self::put_usage_aggregate_with_transaction(
-			txn, subspace, account, partition, period, aggregate,
-		);
-		Self::clear_usage_aggregation_with_transaction(txn, subspace, account, hour, partition);
 
-		let changed = aggregate != old;
-		if storage_changed(old, aggregate) {
-			let next = hour
-				.checked_add(60 * 60)
-				.ok_or_else(|| tg::error!("the usage hour overflowed"))?;
-			Self::put_usage_aggregation_with_transaction(txn, subspace, account, next, partition);
-		}
-		let day = tangram_index::usage::Period::containing(
-			tangram_index::usage::PeriodKind::Day,
-			period.start(),
-		);
-		let closing_hour = tangram_index::usage::closing_hour(day)?;
-		if hour == closing_hour {
-			crate::propagate!(
-				Self::aggregate_usage_day_with_transaction(
-					txn, subspace, account, partition, day, hour,
-				)
-				.await
-			);
-		} else if changed {
-			Self::put_usage_aggregation_with_transaction(
-				txn,
-				subspace,
-				account,
-				closing_hour,
-				partition,
-			);
-		}
-
-		Ok(ControlFlow::Break(aggregate))
+		Ok(ControlFlow::Break((old, aggregate)))
 	}
 
 	pub(crate) async fn aggregate_usage_day_with_transaction(
