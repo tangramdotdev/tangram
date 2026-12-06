@@ -25,8 +25,8 @@ impl Index {
 	pub(crate) async fn aggregate_usage_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
-		arg: &tangram_index::usage::aggregate::Arg,
-	) -> tg::Result<ControlFlow<tangram_index::usage::aggregate::Output, fdb::FdbError>> {
+		arg: &tangram_index::update::Arg,
+	) -> tg::Result<ControlFlow<tangram_index::update::Output, fdb::FdbError>> {
 		let current_hour = arg.now.as_second().div_euclid(60 * 60) * 60 * 60;
 		let delta_cutoff = delta_cutoff(arg.now, arg.delta_time_to_live)?;
 		let mut candidates = Vec::new();
@@ -89,9 +89,57 @@ impl Index {
 				break;
 			}
 		}
-		let output = tangram_index::usage::aggregate::Output { count };
+		let output = tangram_index::update::Output {
+			count,
+			processes_with_depth_exceeded: Vec::new(),
+		};
 
 		Ok(ControlFlow::Break(output))
+	}
+
+	/// Get whether an aggregation entry remains for an hour that ended before now.
+	pub(crate) async fn contains_ended_usage_aggregation_with_transaction(
+		txn: &fdb::Transaction,
+		subspace: &fdbt::Subspace,
+		now: jiff::Timestamp,
+		partition_total: u64,
+	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
+		let current_hour = now.as_second().div_euclid(60 * 60) * 60 * 60;
+		let futures = (0..partition_total).map(|partition| {
+			let start = Self::pack(
+				subspace,
+				&(Kind::UsageAggregation.to_i32().unwrap(), partition),
+			);
+			let end = Self::pack(
+				subspace,
+				&(
+					Kind::UsageAggregation.to_i32().unwrap(),
+					partition,
+					current_hour,
+				),
+			);
+			async move {
+				let range = fdb::RangeOption {
+					limit: Some(1),
+					mode: fdb::options::StreamingMode::WantAll,
+					..fdb::RangeOption::from((start.as_slice(), end.as_slice()))
+				};
+				let result = txn.get_range(&range, 1, true).await;
+				let entries = crate::retry!(result);
+
+				Ok::<_, tg::Error>(ControlFlow::Break(!entries.is_empty()))
+			}
+		});
+		let results = future::try_join_all(futures).await?;
+		let mut contains = false;
+		for result in results {
+			match result {
+				ControlFlow::Break(value) => contains |= value,
+				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+			}
+		}
+
+		Ok(ControlFlow::Break(contains))
 	}
 
 	pub(crate) async fn aggregate_usage_for_account_with_transaction(

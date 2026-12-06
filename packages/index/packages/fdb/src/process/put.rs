@@ -452,14 +452,14 @@ impl Index {
 					txn,
 					subspace,
 					id,
-					partition_totals.usage_update,
+					partition_totals.usage_propagation_update,
 					touched_at,
 				),
 				Self::enqueue_account_process_relationships(
 					txn,
 					subspace,
 					id,
-					partition_totals.usage_update,
+					partition_totals.usage_propagation_update,
 					touched_at,
 				),
 			)?;

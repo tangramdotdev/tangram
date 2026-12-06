@@ -34,12 +34,30 @@ fn add_delta_to_partition(
 	transaction.commit().unwrap();
 }
 
+fn expire_usage(
+	index: &Index,
+	arg: &tangram_index::usage::expire::Arg,
+) -> tg::Result<tangram_index::usage::expire::Output> {
+	let mut transaction = index.env.write_txn().unwrap();
+	let output = Index::expire_usage_with_transaction(
+		&index.db,
+		&index.subspace,
+		&mut transaction,
+		arg,
+		index.usage_partition_total,
+	)?;
+	transaction.commit().unwrap();
+
+	Ok(output)
+}
+
 async fn aggregate(index: &Index, now: jiff::Timestamp) {
 	loop {
 		let output = index
-			.aggregate_usage(tangram_index::usage::aggregate::Arg {
+			.update(tangram_index::update::Arg {
 				batch_size: 1_000,
 				delta_time_to_live: crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+				kind: tangram_index::update::Kind::UsageAggregation,
 				now,
 				partition_end: 1,
 				partition_start: 0,
@@ -192,8 +210,9 @@ async fn usage_unavailability_is_scoped_by_account_and_partition() {
 
 	let retained = std::time::Duration::from_hours(365 * 24);
 	let now = jiff::Timestamp::new(2 * 60 * 60, 0).unwrap();
-	index
-		.expire_usage(tangram_index::usage::expire::Arg {
+	expire_usage(
+		&index,
+		&tangram_index::usage::expire::Arg {
 			batch_size: 1_000,
 			day_time_to_live: retained,
 			delta_time_to_live: retained,
@@ -203,9 +222,9 @@ async fn usage_unavailability_is_scoped_by_account_and_partition() {
 			partition_end: 1,
 			partition_start: 0,
 			week_time_to_live: retained,
-		})
-		.await
-		.unwrap();
+		},
+	)
+	.unwrap();
 
 	let error = index
 		.get_usage(
@@ -605,7 +624,7 @@ async fn expire_usage_preserves_aggregates_before_deleting_deltas() {
 		partition_start: 0,
 		week_time_to_live: retained,
 	};
-	index.expire_usage(arg.clone()).await.unwrap();
+	expire_usage(&index, &arg).unwrap();
 	let actual = index
 		.get_usage(
 			&account,
@@ -621,7 +640,7 @@ async fn expire_usage_preserves_aggregates_before_deleting_deltas() {
 		hour_time_to_live: std::time::Duration::ZERO,
 		..arg
 	};
-	index.expire_usage(arg.clone()).await.unwrap();
+	expire_usage(&index, &arg).unwrap();
 	let actual = index
 		.get_usage(
 			&account,
@@ -636,7 +655,7 @@ async fn expire_usage_preserves_aggregates_before_deleting_deltas() {
 	let now = jiff::Timestamp::new(24 * 60 * 60, 0).unwrap();
 	aggregate(&index, now).await;
 	let arg = tangram_index::usage::expire::Arg { now, ..arg };
-	index.expire_usage(arg).await.unwrap();
+	expire_usage(&index, &arg).unwrap();
 	let error = index
 		.get_usage(
 			&account,
@@ -686,7 +705,7 @@ async fn expire_usage_preserves_a_zero_storage_checkpoint() {
 		partition_start: 0,
 		week_time_to_live: retained,
 	};
-	index.expire_usage(arg).await.unwrap();
+	expire_usage(&index, &arg).unwrap();
 
 	let usage = index
 		.get_usage(
@@ -1018,7 +1037,7 @@ fn expire_arg(now: jiff::Timestamp) -> tangram_index::usage::expire::Arg {
 
 async fn expire(index: &Index, now: jiff::Timestamp) {
 	for _ in 0..16 {
-		let output = index.expire_usage(expire_arg(now)).await.unwrap();
+		let output = expire_usage(index, &expire_arg(now)).unwrap();
 		if output.done {
 			break;
 		}

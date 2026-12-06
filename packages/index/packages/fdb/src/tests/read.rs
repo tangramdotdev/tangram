@@ -24,7 +24,7 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 		storage_and_metadata_update_partition_total: 1,
 		storage_relation_batch_size: 8,
 		usage_partition_total: 1,
-		usage_update_partition_total: 1,
+		usage_propagation_update_partition_total: 1,
 		verification: crate::VerificationConfig { concurrency: 64 },
 		write_concurrency: 1,
 		write_queue_size: 64 * 1024 * 1024,
@@ -143,7 +143,12 @@ fn token(
 async fn drain(index: &Index) {
 	for _ in 0..100 {
 		let output = index
-			.update(tangram_index::update::Kind::StorageAndMetadata, 1024, 0, 1)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::StorageAndMetadata,
+				1024,
+				0,
+				1,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {

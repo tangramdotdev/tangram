@@ -118,6 +118,7 @@ async fn clean_processes(index: &Index) -> Vec<tg::process::Id> {
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		};
 		let output = index.clean(arg).await.unwrap();
 		processes.extend(output.processes);
@@ -146,6 +147,7 @@ async fn clean_with_cutoff(
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::from_secs(time_to_touch),
+			usage: None,
 		};
 		let output = index.clean(arg).await.unwrap();
 		processes.extend(output.processes);
@@ -258,6 +260,7 @@ async fn cleaning_a_process_deletes_its_data() {
 		partition_end: 1,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	index.clean(arg).await.unwrap();
 
@@ -615,6 +618,7 @@ async fn processes_are_listed_by_creator_and_owner_and_status() {
 		partition_end: 1,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	index.clean(arg).await.unwrap();
 

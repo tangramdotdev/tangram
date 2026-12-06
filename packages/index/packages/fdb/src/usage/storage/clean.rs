@@ -193,7 +193,7 @@ impl Index {
 					&id,
 					&crate::update::Kind::Usage(crate::update::UsageKind::Clean(account.clone())),
 					crate::update::Source::Put,
-					partition_totals.usage_update,
+					partition_totals.usage_propagation_update,
 				);
 			}
 			entry.reference_count = reference_count;
@@ -280,7 +280,7 @@ impl Index {
 			&tg::Either::Left(object.clone()),
 			&crate::update::Kind::Usage(crate::update::UsageKind::Clean(account.clone())),
 			crate::update::Source::Put,
-			partition_totals.usage_update,
+			partition_totals.usage_propagation_update,
 		);
 		let value =
 			crate::propagate!(Self::try_get_object_with_transaction(txn, subspace, object).await)
@@ -362,7 +362,7 @@ impl Index {
 			&tg::Either::Right(process.clone()),
 			&crate::update::Kind::Usage(crate::update::UsageKind::Clean(account.clone())),
 			crate::update::Source::Put,
-			partition_totals.usage_update,
+			partition_totals.usage_propagation_update,
 		);
 		let value = value
 			.ok_or_else(|| tg::error!(%process, "a process with a storage entry is missing"))?;

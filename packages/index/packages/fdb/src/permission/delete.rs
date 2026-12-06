@@ -53,7 +53,7 @@ impl Index {
 							txn,
 							subspace,
 							&object,
-							partition_totals.usage_update
+							partition_totals.usage_propagation_update
 						)
 						.await
 					);
@@ -63,7 +63,7 @@ impl Index {
 							txn,
 							subspace,
 							&process,
-							partition_totals.usage_update
+							partition_totals.usage_propagation_update
 						)
 						.await
 					);

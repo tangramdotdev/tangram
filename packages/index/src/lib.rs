@@ -141,17 +141,16 @@ pub trait Index:
 		ids: &[tg::Id],
 	) -> impl Future<Output = tg::Result<Vec<Option<tg::Specifier>>>> + Send;
 
+	/// Get the transaction ID of the oldest update of a kind that has not been processed. For a usage aggregation, whose entries have no transaction ID, this is zero while an entry remains for an hour that ended before now.
 	fn try_get_oldest_update_transaction_id(
 		&self,
 		kind: crate::update::Kind,
+		now: jiff::Timestamp,
 	) -> impl Future<Output = tg::Result<Option<u64>>> + Send;
 
 	fn update(
 		&self,
-		kind: crate::update::Kind,
-		batch_size: usize,
-		partition_start: u64,
-		partition_end: u64,
+		arg: crate::update::Arg,
 	) -> impl Future<Output = tg::Result<crate::update::Output>> + Send;
 
 	fn clean(
@@ -173,5 +172,5 @@ pub trait Index:
 	fn storage_and_metadata_update_partition_total(&self) -> u64;
 
 	#[must_use]
-	fn usage_update_partition_total(&self) -> u64;
+	fn usage_propagation_update_partition_total(&self) -> u64;
 }

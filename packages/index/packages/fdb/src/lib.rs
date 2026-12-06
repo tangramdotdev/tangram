@@ -69,7 +69,7 @@ pub struct Options {
 	/// The maximum number of requests that wait for a read task.
 	pub read_queue_size: usize,
 	pub storage_relation_batch_size: usize,
-	pub usage_update_partition_total: u64,
+	pub usage_propagation_update_partition_total: u64,
 	pub usage_partition_total: u64,
 	pub verification: VerificationConfig,
 	/// The number of write tasks, each of which applies the writes that wait in one transaction at a time.
@@ -90,7 +90,7 @@ pub(crate) struct PartitionTotals {
 	pub cleaning: u64,
 	pub permission_update: u64,
 	pub storage_and_metadata_update: u64,
-	pub usage_update: u64,
+	pub usage_propagation_update: u64,
 	pub usage: u64,
 }
 
@@ -100,7 +100,8 @@ impl PartitionTotals {
 		match kind {
 			tangram_index::update::Kind::Permission => self.permission_update,
 			tangram_index::update::Kind::StorageAndMetadata => self.storage_and_metadata_update,
-			tangram_index::update::Kind::Usage => self.usage_update,
+			tangram_index::update::Kind::UsageAggregation => self.usage,
+			tangram_index::update::Kind::UsagePropagation => self.usage_propagation_update,
 		}
 	}
 }
@@ -122,7 +123,7 @@ impl Index {
 			cleaning: options.cleaning_partition_total,
 			permission_update: options.permission_update_partition_total,
 			storage_and_metadata_update: options.storage_and_metadata_update_partition_total,
-			usage_update: options.usage_update_partition_total,
+			usage_propagation_update: options.usage_propagation_update_partition_total,
 			usage: options.usage_partition_total,
 		};
 
@@ -189,7 +190,10 @@ impl Index {
 				"storage and metadata update",
 				options.storage_and_metadata_update_partition_total,
 			),
-			("usage update", options.usage_update_partition_total),
+			(
+				"usage update",
+				options.usage_propagation_update_partition_total,
+			),
 			("usage", options.usage_partition_total),
 		] {
 			if partition_total == 0 {
@@ -298,8 +302,8 @@ impl Index {
 	}
 
 	#[must_use]
-	pub fn usage_update_partition_total(&self) -> u64 {
-		self.partition_totals.usage_update
+	pub fn usage_propagation_update_partition_total(&self) -> u64 {
+		self.partition_totals.usage_propagation_update
 	}
 }
 
@@ -356,19 +360,16 @@ impl tangram_index::Index for Index {
 	async fn try_get_oldest_update_transaction_id(
 		&self,
 		kind: tangram_index::update::Kind,
+		now: jiff::Timestamp,
 	) -> tg::Result<Option<u64>> {
-		self.try_get_oldest_update_transaction_id(kind).await
+		self.try_get_oldest_update_transaction_id(kind, now).await
 	}
 
 	async fn update(
 		&self,
-		kind: tangram_index::update::Kind,
-		batch_size: usize,
-		partition_start: u64,
-		partition_end: u64,
+		arg: tangram_index::update::Arg,
 	) -> tg::Result<tangram_index::update::Output> {
-		self.update(kind, batch_size, partition_start, partition_end)
-			.await
+		self.update(arg).await
 	}
 
 	async fn clean(
@@ -398,7 +399,7 @@ impl tangram_index::Index for Index {
 		self.storage_and_metadata_update_partition_total()
 	}
 
-	fn usage_update_partition_total(&self) -> u64 {
-		self.usage_update_partition_total()
+	fn usage_propagation_update_partition_total(&self) -> u64 {
+		self.usage_propagation_update_partition_total()
 	}
 }

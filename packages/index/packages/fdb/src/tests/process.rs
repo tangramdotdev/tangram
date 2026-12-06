@@ -33,7 +33,7 @@ fn options_with_cluster(cluster: std::path::PathBuf) -> crate::Options {
 		storage_and_metadata_update_partition_total: 1,
 		storage_relation_batch_size: 8,
 		usage_partition_total: 1,
-		usage_update_partition_total: 1,
+		usage_propagation_update_partition_total: 1,
 		verification: crate::VerificationConfig { concurrency: 1 },
 		write_concurrency: 1,
 		write_queue_size: 64 * 1024 * 1024,
@@ -144,6 +144,7 @@ async fn clean_processes(index: &Index) -> Vec<tg::process::Id> {
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		};
 		let output = index.clean(arg).await.unwrap();
 		processes.extend(output.processes);
@@ -172,6 +173,7 @@ async fn clean_with_cutoff(
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::from_secs(time_to_touch),
+			usage: None,
 		};
 		let output = index.clean(arg).await.unwrap();
 		processes.extend(output.processes);
@@ -394,6 +396,7 @@ async fn cleaning_a_process_deletes_its_data() {
 				partition_end: 1,
 				partition_start: 0,
 				time_to_touch: std::time::Duration::ZERO,
+				usage: None,
 			};
 			let output = index.clean(arg).await.unwrap();
 			if output.done {

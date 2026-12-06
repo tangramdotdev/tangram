@@ -24,8 +24,8 @@ impl Index {
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
-		arg: &tangram_index::usage::aggregate::Arg,
-	) -> tg::Result<tangram_index::usage::aggregate::Output> {
+		arg: &tangram_index::update::Arg,
+	) -> tg::Result<tangram_index::update::Output> {
 		let current_hour = arg.now.as_second().div_euclid(60 * 60) * 60 * 60;
 		let delta_cutoff = delta_cutoff(arg.now, arg.delta_time_to_live)?;
 		let mut candidates = Vec::new();
@@ -79,9 +79,58 @@ impl Index {
 				break;
 			}
 		}
-		let output = tangram_index::usage::aggregate::Output { count };
+		let output = tangram_index::update::Output {
+			count,
+			processes_with_depth_exceeded: Vec::new(),
+		};
 
 		Ok(output)
+	}
+
+	/// Get whether an aggregation entry remains for an hour that ended before now.
+	pub(crate) fn contains_ended_usage_aggregation_with_transaction(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &lmdb::RoTxn<'_>,
+		now: jiff::Timestamp,
+	) -> tg::Result<bool> {
+		let current_hour = now.as_second().div_euclid(60 * 60) * 60 * 60;
+		let kind = Kind::UsageAggregation.to_i32().unwrap();
+		let end = fdbt::Subspace::from_bytes(Self::pack(subspace, &(kind,)))
+			.range()
+			.1;
+
+		// Read the first entry of each partition, which is the entry for its earliest hour.
+		let mut next = 0u64;
+		loop {
+			let start = Self::pack(subspace, &(kind, next));
+			let range = (
+				std::ops::Bound::Included(start.as_slice()),
+				std::ops::Bound::Excluded(end.as_slice()),
+			);
+			let entry = db
+				.range(transaction, &range)
+				.map_err(|error| tg::error!(!error, "failed to get the usage aggregations"))?
+				.next()
+				.transpose()
+				.map_err(|error| tg::error!(!error, "failed to read a usage aggregation"))?;
+			let Some((key, _)) = entry else {
+				return Ok(false);
+			};
+			let Key::Usage(crate::usage::Key::Aggregation {
+				hour, partition, ..
+			}) = Self::unpack(subspace, key)?
+			else {
+				return Err(tg::error!("unexpected key type"));
+			};
+			if hour < current_hour {
+				return Ok(true);
+			}
+			let Some(partition) = partition.checked_add(1) else {
+				return Ok(false);
+			};
+			next = partition;
+		}
 	}
 
 	#[allow(clippy::too_many_arguments)]

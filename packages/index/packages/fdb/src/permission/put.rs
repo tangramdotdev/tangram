@@ -92,7 +92,7 @@ impl Index {
 					&id,
 					&kind,
 					crate::update::Source::Put,
-					partition_totals.usage_update,
+					partition_totals.usage_propagation_update,
 				);
 			}
 		}

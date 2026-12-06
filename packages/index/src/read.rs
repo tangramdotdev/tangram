@@ -78,6 +78,7 @@ pub enum Request {
 	},
 	TryGetOldestUpdateTransactionId {
 		kind: crate::update::Kind,
+		now: jiff::Timestamp,
 	},
 	TryGetOrganizations {
 		ids: Vec<tg::organization::Id>,

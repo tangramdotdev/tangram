@@ -134,6 +134,7 @@ async fn replacing_or_removing_an_object_checkout_removes_the_previous_relations
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		})
 		.await
 		.unwrap();
@@ -171,6 +172,7 @@ async fn replacing_or_removing_an_object_checkout_removes_the_previous_relations
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		})
 		.await
 		.unwrap();
@@ -209,6 +211,7 @@ async fn replacing_or_removing_an_object_checkout_removes_the_previous_relations
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		})
 		.await
 		.unwrap();

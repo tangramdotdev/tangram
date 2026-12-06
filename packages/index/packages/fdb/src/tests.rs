@@ -26,6 +26,23 @@ struct Network {
 	thread: JoinHandle<()>,
 }
 
+/// Create the arg for an update of a kind that is not a usage aggregation.
+pub(crate) fn update_arg(
+	kind: tangram_index::update::Kind,
+	batch_size: usize,
+	partition_start: u64,
+	partition_end: u64,
+) -> tangram_index::update::Arg {
+	tangram_index::update::Arg {
+		batch_size,
+		delta_time_to_live: std::time::Duration::ZERO,
+		kind,
+		now: jiff::Timestamp::UNIX_EPOCH,
+		partition_end,
+		partition_start,
+	}
+}
+
 pub(crate) async fn run(options: &crate::Options, test: impl AsyncFnOnce(&Index)) {
 	NETWORK.get_or_init(|| {
 		// Boot and stop the network on one thread, because stopping the network requires the thread local state that booting it creates.

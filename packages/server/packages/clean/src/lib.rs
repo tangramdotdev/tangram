@@ -4,7 +4,10 @@ use {
 	std::{ops::ControlFlow, panic::AssertUnwindSafe, time::Duration},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
-	tangram_futures::{stream::Ext as _, task::Task},
+	tangram_futures::{
+		stream::{Ext as _, TryExt as _},
+		task::Task,
+	},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
 	tangram_index::prelude::*,
 	tangram_server_core::Session,
@@ -118,83 +121,88 @@ impl Component {
 			None,
 		);
 
-		// For manual cleaning, process all partitions.
+		// For manual cleaning, process all partitions, first without the usage, and then with it.
 		let partition_total = session.server.index.cleaning_partition_total();
-		loop {
-			let inner_output = match session
-				.server
-				.components
-				.indexer
-				.clean_batch(
-					&session.server,
-					tangram_server_core::indexer::CleanBatchArg {
-						batch_size,
-						now,
-						object_time_to_live,
-						partition_end: partition_total,
-						partition_start: 0,
-						process_time_to_live,
-						sandbox_time_to_live,
-						time_to_touch,
-					},
-				)
-				.await
-			{
-				Ok(inner_output) => inner_output,
-				Err(error) => {
-					progress.error(error);
-					break;
-				},
-			};
-
-			// Get the number of nodes cleaned.
-			let checkouts = inner_output.checkouts.len().to_u64().unwrap();
-			let objects = inner_output.objects.len().to_u64().unwrap();
-			let processes = inner_output.processes.len().to_u64().unwrap();
-			let sandboxes = inner_output.sandboxes.len().to_u64().unwrap();
-			output.checkout_bytes += inner_output.checkout_bytes;
-			output.checkout_files += inner_output.checkout_files;
-			output.checkouts += checkouts;
-			output.object_bytes += inner_output.object_bytes;
-			output.objects += objects;
-			output.processes += processes;
-			output.sandboxes += sandboxes;
-			output.unfinished_cutoff =
-				match (output.unfinished_cutoff, inner_output.unfinished_cutoff) {
-					(Some(existing), Some(cutoff)) => Some(existing.min(cutoff)),
-					(existing, cutoff) => existing.or(cutoff),
-				};
-			progress.increment("checkouts", checkouts);
-			progress.increment("objects", objects);
-			progress.increment("processes", processes);
-			progress.increment("sandboxes", sandboxes);
-			if inner_output.done {
-				break;
-			}
-		}
-
-		// Expire the usage data.
-		let usage = session.server.config.usage;
 		let usage_partition_total = session.server.index.usage_partition_total();
-		let now = jiff::Timestamp::new(now, 0).unwrap();
-		loop {
-			let output = session
-				.server
-				.index
-				.expire_usage(tangram_index::usage::expire::Arg {
-					batch_size,
-					day_time_to_live: usage.day_time_to_live,
-					delta_time_to_live: usage.delta_time_to_live,
-					hour_time_to_live: usage.hour_time_to_live,
-					month_time_to_live: usage.month_time_to_live,
-					now,
-					partition_end: usage_partition_total,
-					partition_start: 0,
-					week_time_to_live: usage.week_time_to_live,
-				})
-				.await?;
-			if output.done {
-				break;
+		let usage =
+			tangram_server_core::indexer::clean_usage(&session.server, 0, usage_partition_total);
+		let usages = if usage.is_some() {
+			vec![None, usage]
+		} else {
+			vec![None]
+		};
+		for usage in usages {
+			// Wait for capture and indexing, so that the clean does not expire usage that a pending capture or update changes.
+			if usage.is_some() {
+				let arg = tg::index::Arg {
+					capture: true,
+					database: true,
+					..Default::default()
+				};
+				session
+					.server
+					.components
+					.indexer
+					.index(session, arg)
+					.await
+					.map_err(|error| tg::error!(!error, "failed to index"))?
+					.try_last()
+					.await
+					.map_err(|error| tg::error!(!error, "failed to index"))?;
+			}
+
+			loop {
+				let inner_output = match session
+					.server
+					.components
+					.indexer
+					.clean_batch(
+						&session.server,
+						tangram_server_core::indexer::CleanBatchArg {
+							batch_size,
+							now,
+							object_time_to_live,
+							partition_end: partition_total,
+							partition_start: 0,
+							process_time_to_live,
+							sandbox_time_to_live,
+							time_to_touch,
+							usage: usage.clone(),
+						},
+					)
+					.await
+				{
+					Ok(inner_output) => inner_output,
+					Err(error) => {
+						progress.error(error);
+						break;
+					},
+				};
+
+				// Get the number of nodes cleaned.
+				let checkouts = inner_output.checkouts.len().to_u64().unwrap();
+				let objects = inner_output.objects.len().to_u64().unwrap();
+				let processes = inner_output.processes.len().to_u64().unwrap();
+				let sandboxes = inner_output.sandboxes.len().to_u64().unwrap();
+				output.checkout_bytes += inner_output.checkout_bytes;
+				output.checkout_files += inner_output.checkout_files;
+				output.checkouts += checkouts;
+				output.object_bytes += inner_output.object_bytes;
+				output.objects += objects;
+				output.processes += processes;
+				output.sandboxes += sandboxes;
+				output.unfinished_cutoff =
+					match (output.unfinished_cutoff, inner_output.unfinished_cutoff) {
+						(Some(existing), Some(cutoff)) => Some(existing.min(cutoff)),
+						(existing, cutoff) => existing.or(cutoff),
+					};
+				progress.increment("checkouts", checkouts);
+				progress.increment("objects", objects);
+				progress.increment("processes", processes);
+				progress.increment("sandboxes", sandboxes);
+				if inner_output.done {
+					break;
+				}
 			}
 		}
 

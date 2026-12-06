@@ -131,33 +131,22 @@ impl index::Index for Index {
 	async fn try_get_oldest_update_transaction_id(
 		&self,
 		kind: index::update::Kind,
+		now: jiff::Timestamp,
 	) -> tg::Result<Option<u64>> {
 		match self {
 			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => index.try_get_oldest_update_transaction_id(kind).await,
+			Self::Fdb(index) => index.try_get_oldest_update_transaction_id(kind, now).await,
 			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.try_get_oldest_update_transaction_id(kind).await,
+			Self::Lmdb(index) => index.try_get_oldest_update_transaction_id(kind, now).await,
 		}
 	}
 
-	async fn update(
-		&self,
-		kind: index::update::Kind,
-		batch_size: usize,
-		partition_start: u64,
-		partition_end: u64,
-	) -> tg::Result<index::update::Output> {
-		#[cfg(not(feature = "foundationdb"))]
-		let _ = (partition_start, partition_end);
+	async fn update(&self, arg: index::update::Arg) -> tg::Result<index::update::Output> {
 		match self {
 			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => {
-				index
-					.update(kind, batch_size, partition_start, partition_end)
-					.await
-			},
+			Self::Fdb(index) => index.update(arg).await,
 			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.update(kind, batch_size).await,
+			Self::Lmdb(index) => index.update(arg).await,
 		}
 	}
 
@@ -215,12 +204,12 @@ impl index::Index for Index {
 		}
 	}
 
-	fn usage_update_partition_total(&self) -> u64 {
+	fn usage_propagation_update_partition_total(&self) -> u64 {
 		match self {
 			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => index.usage_update_partition_total(),
+			Self::Fdb(index) => index.usage_propagation_update_partition_total(),
 			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.usage_update_partition_total(),
+			Self::Lmdb(index) => index.usage_propagation_update_partition_total(),
 		}
 	}
 }

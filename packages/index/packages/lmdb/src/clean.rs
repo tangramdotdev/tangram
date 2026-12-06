@@ -60,6 +60,7 @@ impl Index {
 			partition_end: _,
 			partition_start: _,
 			time_to_touch,
+			usage,
 		} = arg;
 		let clean = crate::Clean {
 			batch_size,
@@ -68,6 +69,7 @@ impl Index {
 			max_sandbox_touched_at,
 			now,
 			time_to_touch,
+			usage,
 		};
 		let output = self
 			.send_writer_request(|sender| Request::Clean(clean, sender))

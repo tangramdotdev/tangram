@@ -11,7 +11,7 @@ async fn cleaning_supports_different_partition_totals() {
 		cleaning: 1,
 		permission_update: 3,
 		storage_and_metadata_update: 4,
-		usage_update: 2,
+		usage_propagation_update: 2,
 		usage: 1,
 	};
 	super::run_with_partition_totals(partition_totals, async |index| {
@@ -38,7 +38,10 @@ async fn cleaning_supports_different_partition_totals() {
 		assign(index, &blocker, &kind, queue, last).await;
 		enqueue(index, &id, &kind).await;
 		assign(index, &id, &kind, queue, 0).await;
-		index.update(queue, 100, 0, 1).await.unwrap();
+		index
+			.update(crate::tests::update_arg(queue, 100, 0, 1))
+			.await
+			.unwrap();
 		let expected = version(index, &id, &kind).await.unwrap();
 		index.clean(clean_arg(100, 0, 1)).await.unwrap();
 		assert_eq!(version(index, &id, &kind).await, Some(expected));
@@ -201,7 +204,12 @@ async fn cleaning_respects_other_partitions_and_newer_versions() {
 		enqueue(index, &id, &kind).await;
 		assign(index, &id, &kind, queue, partition).await;
 		index
-			.update(queue, 100, partition, partition + 1)
+			.update(crate::tests::update_arg(
+				queue,
+				100,
+				partition,
+				partition + 1,
+			))
 			.await
 			.unwrap();
 		let expected = version(index, &id, &kind).await.unwrap();
@@ -344,7 +352,14 @@ async fn unrelated_queue_progress_does_not_conflict_with_cleaning() {
 		assert!(!output.done);
 
 		// Consuming another node's queue entry must not invalidate the cleanup transaction.
-		assert_eq!(index.update(queue, 100, 0, 2).await.unwrap().count, 1);
+		assert_eq!(
+			index
+				.update(crate::tests::update_arg(queue, 100, 0, 2))
+				.await
+				.unwrap()
+				.count,
+			1
+		);
 		transaction.commit().await.unwrap();
 		assert!(version(index, &id, &kind).await.is_none());
 	})
@@ -472,7 +487,12 @@ async fn drain(index: &Index) {
 			tangram_index::update::Kind::StorageAndMetadata,
 		] {
 			count += index
-				.update(kind, 100, 0, index.partition_totals.update(kind))
+				.update(crate::tests::update_arg(
+					kind,
+					100,
+					0,
+					index.partition_totals.update(kind),
+				))
 				.await
 				.unwrap()
 				.count;
@@ -498,6 +518,7 @@ fn clean_arg(
 		partition_end,
 		partition_start,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	}
 }
 

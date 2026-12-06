@@ -62,7 +62,10 @@ impl Index {
 			partition_end,
 			partition_start,
 			time_to_touch,
+			usage,
 		} = arg;
+
+		// Clean.
 		let options = crate::transaction::Options {
 			batch_priority: true,
 			metrics: &self.metrics,
@@ -86,7 +89,7 @@ impl Index {
 			Self::clean_with_transaction(arg).await
 		};
 		let merge = |output: &mut tangram_index::clean::Output, next| output.merge(next);
-		let output = crate::transaction::run_with_batch_size(
+		let mut output = crate::transaction::run_with_batch_size(
 			&self.database,
 			options,
 			batch_size,
@@ -94,6 +97,14 @@ impl Index {
 			merge,
 		)
 		.await?;
+
+		// Expire the usage.
+		if let Some(usage) = usage {
+			let arg = tangram_index::usage::expire::Arg::with_clean(batch_size, now, &usage)?;
+			let expired = self.expire_usage(arg).await?;
+			output.done &= expired.done;
+			output.usage = expired.deleted;
+		}
 
 		Ok(output)
 	}

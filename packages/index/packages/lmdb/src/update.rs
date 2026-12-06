@@ -101,12 +101,10 @@ impl Index {
 	pub async fn try_get_oldest_update_transaction_id(
 		&self,
 		kind: tangram_index::update::Kind,
+		now: jiff::Timestamp,
 	) -> tg::Result<Option<u64>> {
-		let response = self
-			.send_read_request(
-				tangram_index::read::Request::TryGetOldestUpdateTransactionId { kind },
-			)
-			.await?;
+		let request = tangram_index::read::Request::TryGetOldestUpdateTransactionId { kind, now };
+		let response = self.send_read_request(request).await?;
 		let tangram_index::read::Response::TryGetOldestUpdateTransactionId(output) = response
 		else {
 			return Err(tg::error!("unexpected read response"));
@@ -146,12 +144,10 @@ impl Index {
 
 	pub async fn update(
 		&self,
-		kind: tangram_index::update::Kind,
-		batch_size: usize,
+		arg: tangram_index::update::Arg,
 	) -> tg::Result<tangram_index::update::Output> {
-		let update = crate::Update { batch_size, kind };
 		let output = self
-			.send_writer_request(|sender| Request::Update(update, sender))
+			.send_writer_request(|sender| Request::Update(arg, sender))
 			.await?;
 
 		Ok(output)
@@ -181,7 +177,11 @@ impl Index {
 				)?;
 				return Ok(output);
 			},
-			tangram_index::update::Kind::Permission | tangram_index::update::Kind::Usage => (),
+			tangram_index::update::Kind::UsageAggregation => {
+				return Err(tg::error!("a usage aggregation has no update queue"));
+			},
+			tangram_index::update::Kind::Permission
+			| tangram_index::update::Kind::UsagePropagation => (),
 		}
 
 		// Read the queue entries.
@@ -2892,7 +2892,10 @@ fn update_version_key_kind(kind: tangram_index::update::Kind) -> KeyKind {
 	match kind {
 		tangram_index::update::Kind::Permission => KeyKind::PermissionUpdateVersion,
 		tangram_index::update::Kind::StorageAndMetadata => KeyKind::StorageAndMetadataUpdateVersion,
-		tangram_index::update::Kind::Usage => KeyKind::UsageUpdateVersion,
+		tangram_index::update::Kind::UsageAggregation => {
+			unreachable!("a usage aggregation has no update versions")
+		},
+		tangram_index::update::Kind::UsagePropagation => KeyKind::UsageUpdateVersion,
 	}
 }
 

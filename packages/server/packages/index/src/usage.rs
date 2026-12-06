@@ -1,30 +1,6 @@
 use {super::Index, tangram_client::prelude::*, tangram_index as index};
 
 impl Index {
-	pub async fn expire_usage(
-		&self,
-		arg: index::usage::expire::Arg,
-	) -> tg::Result<index::usage::expire::Output> {
-		match self {
-			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => index.expire_usage(arg).await,
-			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.expire_usage(arg).await,
-		}
-	}
-
-	pub async fn aggregate_usage(
-		&self,
-		arg: index::usage::aggregate::Arg,
-	) -> tg::Result<index::usage::aggregate::Output> {
-		match self {
-			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => index.aggregate_usage(arg).await,
-			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.aggregate_usage(arg).await,
-		}
-	}
-
 	pub async fn get_usage(
 		&self,
 		account: &index::usage::Account,
@@ -69,20 +45,6 @@ impl Index {
 }
 
 impl index::usage::Index for Index {
-	async fn expire_usage(
-		&self,
-		arg: index::usage::expire::Arg,
-	) -> tg::Result<index::usage::expire::Output> {
-		self.expire_usage(arg).await
-	}
-
-	async fn aggregate_usage(
-		&self,
-		arg: index::usage::aggregate::Arg,
-	) -> tg::Result<index::usage::aggregate::Output> {
-		self.aggregate_usage(arg).await
-	}
-
 	async fn get_usage(
 		&self,
 		account: &index::usage::Account,

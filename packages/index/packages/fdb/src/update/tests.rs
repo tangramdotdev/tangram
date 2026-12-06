@@ -40,6 +40,7 @@ async fn propagation_preserves_the_wait_version() {
 			let oldest = index
 				.try_get_oldest_update_transaction_id(
 					tangram_index::update::Kind::StorageAndMetadata,
+					jiff::Timestamp::UNIX_EPOCH,
 				)
 				.await
 				.unwrap();
@@ -48,14 +49,22 @@ async fn propagation_preserves_the_wait_version() {
 				"the wait cutoff lost its pending propagation: {oldest:?} > {cutoff}"
 			);
 			index
-				.update(tangram_index::update::Kind::StorageAndMetadata, 1, 0, 2)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::StorageAndMetadata,
+					1,
+					0,
+					2,
+				))
 				.await
 				.unwrap();
 		}
 		assert_eq!(count(index, &top.id).await, Some(3));
 		drain(index).await;
 		let oldest = index
-			.try_get_oldest_update_transaction_id(tangram_index::update::Kind::StorageAndMetadata)
+			.try_get_oldest_update_transaction_id(
+				tangram_index::update::Kind::StorageAndMetadata,
+				jiff::Timestamp::UNIX_EPOCH,
+			)
 			.await
 			.unwrap();
 		assert!(oldest.is_none());
@@ -112,12 +121,12 @@ async fn older_propagation_through_a_completed_node_preserves_the_wait_version()
 
 		// Update the middle directory before the older leaf update, which completes it with the newer version.
 		index
-			.update(
+			.update(crate::tests::update_arg(
 				tangram_index::update::Kind::StorageAndMetadata,
 				1,
 				partition,
 				partition + 1,
-			)
+			))
 			.await
 			.unwrap();
 
@@ -139,12 +148,12 @@ async fn older_propagation_through_a_completed_node_preserves_the_wait_version()
 				"the wait cutoff lost its pending propagation: {transaction_id} > {cutoff}"
 			);
 			index
-				.update(
+				.update(crate::tests::update_arg(
 					tangram_index::update::Kind::StorageAndMetadata,
 					1,
 					partition,
 					partition + 1,
-				)
+				))
 				.await
 				.unwrap();
 		}
@@ -196,7 +205,7 @@ async fn run(test: impl AsyncFnOnce(&Index)) {
 		cleaning: 2,
 		permission_update: 2,
 		storage_and_metadata_update: 2,
-		usage_update: 2,
+		usage_propagation_update: 2,
 		usage: 1,
 	};
 	run_with_partition_totals(partition_totals, test).await;
@@ -227,7 +236,7 @@ async fn run_with_partition_totals(
 		read_concurrency: 4,
 		read_queue_size: 256,
 		storage_relation_batch_size: 8,
-		usage_update_partition_total: partition_totals.usage_update,
+		usage_propagation_update_partition_total: partition_totals.usage_propagation_update,
 		usage_partition_total: partition_totals.usage,
 		write_concurrency: 1,
 		write_queue_size: 64 * 1024 * 1024,
@@ -251,7 +260,12 @@ async fn count(index: &Index, id: &tg::object::Id) -> Option<u64> {
 async fn drain(index: &Index) {
 	for _ in 0..100 {
 		if index
-			.update(tangram_index::update::Kind::StorageAndMetadata, 1024, 0, 2)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::StorageAndMetadata,
+				1024,
+				0,
+				2,
+			))
 			.await
 			.unwrap()
 			.count

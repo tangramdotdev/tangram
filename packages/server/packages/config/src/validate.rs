@@ -597,7 +597,8 @@ impl Config {
 					"storage and metadata",
 					&indexer.updates.storage_and_metadata,
 				),
-				("usage", &indexer.updates.usage),
+				("usage aggregation", &indexer.updates.usage_aggregation),
+				("usage propagation", &indexer.updates.usage_propagation),
 			] {
 				if update.batch_size == 0 {
 					return Err(tg::error!(
@@ -607,35 +608,6 @@ impl Config {
 				if update.concurrency == 0 {
 					return Err(tg::error!(
 						"the indexer {name} update concurrency must be greater than zero"
-					));
-				}
-			}
-			if indexer.usage.aggregation.enabled {
-				if indexer.usage.aggregation.batch_size == 0 {
-					return Err(tg::error!(
-						"the indexer usage aggregation batch size must be greater than zero"
-					));
-				}
-				if indexer.usage.aggregation.concurrency == 0 {
-					return Err(tg::error!(
-						"the indexer usage aggregation concurrency must be greater than zero"
-					));
-				}
-				if indexer.usage.aggregation.poll_interval.is_zero() {
-					return Err(tg::error!(
-						"the indexer usage aggregation poll interval must be greater than zero"
-					));
-				}
-			}
-			if indexer.usage.expiration.enabled {
-				if indexer.usage.expiration.batch_size == 0 {
-					return Err(tg::error!(
-						"the indexer usage expiration batch size must be greater than zero"
-					));
-				}
-				if indexer.usage.expiration.poll_interval.is_zero() {
-					return Err(tg::error!(
-						"the indexer usage expiration poll interval must be greater than zero"
 					));
 				}
 			}
@@ -657,9 +629,14 @@ impl Config {
 						index.storage_and_metadata_update_partition_total,
 					),
 					(
-						"usage update",
-						&indexer.updates.usage.partitions,
-						index.usage_update_partition_total,
+						"usage aggregation update",
+						&indexer.updates.usage_aggregation.partitions,
+						index.usage_partition_total,
+					),
+					(
+						"usage propagation update",
+						&indexer.updates.usage_propagation.partitions,
+						index.usage_propagation_update_partition_total,
 					),
 					(
 						"usage",
@@ -679,7 +656,16 @@ impl Config {
 						&indexer.updates.storage_and_metadata.partitions,
 						1,
 					),
-					("usage update", &indexer.updates.usage.partitions, 1),
+					(
+						"usage aggregation update",
+						&indexer.updates.usage_aggregation.partitions,
+						index.usage_partition_total,
+					),
+					(
+						"usage propagation update",
+						&indexer.updates.usage_propagation.partitions,
+						1,
+					),
 					(
 						"usage",
 						&indexer.usage_partitions,

@@ -2,7 +2,6 @@ use tangram_client::prelude::*;
 
 pub use tg::usage::{Account, Aggregate, Period, PeriodKind};
 
-pub mod aggregate;
 pub mod compute;
 pub mod expire;
 pub mod storage;
@@ -92,16 +91,6 @@ pub fn serialize_timestamp(timestamp: i64) -> [u8; 8] {
 }
 
 pub trait Index {
-	fn expire_usage(
-		&self,
-		arg: crate::usage::expire::Arg,
-	) -> impl Future<Output = tg::Result<crate::usage::expire::Output>> + Send;
-
-	fn aggregate_usage(
-		&self,
-		arg: crate::usage::aggregate::Arg,
-	) -> impl Future<Output = tg::Result<crate::usage::aggregate::Output>> + Send;
-
 	fn get_usage(
 		&self,
 		account: &crate::usage::Account,

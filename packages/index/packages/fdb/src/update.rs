@@ -252,12 +252,10 @@ impl Index {
 	pub async fn try_get_oldest_update_transaction_id(
 		&self,
 		kind: tangram_index::update::Kind,
+		now: jiff::Timestamp,
 	) -> tg::Result<Option<u64>> {
-		let response = self
-			.send_read_request(
-				tangram_index::read::Request::TryGetOldestUpdateTransactionId { kind },
-			)
-			.await?;
+		let request = tangram_index::read::Request::TryGetOldestUpdateTransactionId { kind, now };
+		let response = self.send_read_request(request).await?;
 		let tangram_index::read::Response::TryGetOldestUpdateTransactionId(output) = response
 		else {
 			return Err(tg::error!("unexpected read response"));
@@ -325,11 +323,16 @@ impl Index {
 
 	pub async fn update(
 		&self,
-		kind: tangram_index::update::Kind,
-		batch_size: usize,
-		partition_start: u64,
-		partition_end: u64,
+		arg: tangram_index::update::Arg,
 	) -> tg::Result<tangram_index::update::Output> {
+		let tangram_index::update::Arg {
+			batch_size,
+			delta_time_to_live,
+			kind,
+			now,
+			partition_end,
+			partition_start,
+		} = arg;
 		let options = crate::transaction::Options {
 			batch_priority: true,
 			metrics: &self.metrics,
@@ -341,6 +344,17 @@ impl Index {
 		let partition_totals = self.partition_totals;
 		let storage_relation_batch_size = self.storage_relation_batch_size;
 		let operation = async move |txn: &fdb::Transaction, batch_size: usize| {
+			if kind == tangram_index::update::Kind::UsageAggregation {
+				let arg = tangram_index::update::Arg {
+					batch_size,
+					delta_time_to_live,
+					kind,
+					now,
+					partition_end,
+					partition_start,
+				};
+				return Self::aggregate_usage_with_transaction(txn, &subspace, &arg).await;
+			}
 			Self::update_with_transaction(
 				txn,
 				&subspace,
@@ -403,7 +417,11 @@ impl Index {
 				);
 				return Ok(ControlFlow::Break(output));
 			},
-			tangram_index::update::Kind::Permission | tangram_index::update::Kind::Usage => (),
+			tangram_index::update::Kind::UsageAggregation => {
+				return Err(tg::error!("a usage aggregation has no update queue"));
+			},
+			tangram_index::update::Kind::Permission
+			| tangram_index::update::Kind::UsagePropagation => (),
 		}
 
 		// Read the queue entries.
@@ -897,7 +915,7 @@ impl Index {
 				txn,
 				subspace,
 				id,
-				partition_totals.usage_update,
+				partition_totals.usage_propagation_update,
 				object.touched_at,
 			)
 			.await
@@ -1008,7 +1026,7 @@ impl Index {
 		id: &tg::Either<tg::object::Id, tg::process::Id>,
 		account: &tangram_index::usage::Account,
 		cursor: Option<&UsageCursor>,
-		usage_update_partition_total: u64,
+		usage_propagation_update_partition_total: u64,
 		storage_relation_batch_size: usize,
 		touched_at: i64,
 		version: &fdbt::Versionstamp,
@@ -1080,7 +1098,7 @@ impl Index {
 				&id,
 				&kind,
 				Source::Put,
-				usage_update_partition_total,
+				usage_propagation_update_partition_total,
 				Some(version),
 			);
 		}
@@ -4201,7 +4219,10 @@ fn update_version_key_kind(kind: tangram_index::update::Kind) -> KeyKind {
 	match kind {
 		tangram_index::update::Kind::Permission => KeyKind::PermissionUpdateVersion,
 		tangram_index::update::Kind::StorageAndMetadata => KeyKind::StorageAndMetadataUpdateVersion,
-		tangram_index::update::Kind::Usage => KeyKind::UsageUpdateVersion,
+		tangram_index::update::Kind::UsageAggregation => {
+			unreachable!("a usage aggregation has no update versions")
+		},
+		tangram_index::update::Kind::UsagePropagation => KeyKind::UsageUpdateVersion,
 	}
 }
 

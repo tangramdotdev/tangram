@@ -209,6 +209,7 @@ async fn clean(index: &crate::Index, max_process_touched_at: i64) {
 		partition_end: 1,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	index.clean(arg).await.unwrap();
 }

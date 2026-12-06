@@ -534,7 +534,8 @@ impl Server {
 							.storage_and_metadata_update_partition_total,
 						storage_relation_batch_size: options.storage_relation_batch_size,
 						usage_partition_total: options.usage_partition_total,
-						usage_update_partition_total: options.usage_update_partition_total,
+						usage_propagation_update_partition_total: options
+							.usage_propagation_update_partition_total,
 						verification,
 						write_concurrency: options.write.concurrency,
 						write_queue_size: options.write.queue_size,

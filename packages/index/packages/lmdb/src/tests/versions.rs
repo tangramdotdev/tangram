@@ -48,7 +48,10 @@ async fn a_batch_preserves_an_older_propagation_when_combining_updates() {
 		transaction.commit().unwrap();
 	}
 	let oldest = index
-		.try_get_oldest_update_transaction_id(tangram_index::update::Kind::StorageAndMetadata)
+		.try_get_oldest_update_transaction_id(
+			tangram_index::update::Kind::StorageAndMetadata,
+			jiff::Timestamp::UNIX_EPOCH,
+		)
 		.await
 		.unwrap();
 	assert!(oldest.is_some_and(|version| version <= cutoff));
@@ -82,14 +85,20 @@ async fn a_batch_preserves_an_older_storage_propagation_when_combining_updates()
 	associate(&index, &account, &second.id).await;
 	assert_eq!(
 		index
-			.update(tangram_index::update::Kind::Usage, 2)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				2
+			))
 			.await
 			.unwrap()
 			.count,
 		2
 	);
 	let oldest = index
-		.try_get_oldest_update_transaction_id(tangram_index::update::Kind::Usage)
+		.try_get_oldest_update_transaction_id(
+			tangram_index::update::Kind::UsagePropagation,
+			jiff::Timestamp::UNIX_EPOCH,
+		)
 		.await
 		.unwrap();
 	assert!(
@@ -97,7 +106,7 @@ async fn a_batch_preserves_an_older_storage_propagation_when_combining_updates()
 		"the storage wait lost its pending descendants: {oldest:?} > {cutoff}"
 	);
 	assert!(!associated(&index, &account, &bottom.id));
-	drain(&index, tangram_index::update::Kind::Usage).await;
+	drain(&index, tangram_index::update::Kind::UsagePropagation).await;
 	assert!(associated(&index, &account, &bottom.id));
 }
 
@@ -115,14 +124,20 @@ async fn late_storage_puts_preserve_the_oldest_version() {
 	associate(&index, &account, &middle.id).await;
 	assert_eq!(
 		index
-			.update(tangram_index::update::Kind::Usage, 1)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				1
+			))
 			.await
 			.unwrap()
 			.count,
 		1
 	);
 	let oldest = index
-		.try_get_oldest_update_transaction_id(tangram_index::update::Kind::Usage)
+		.try_get_oldest_update_transaction_id(
+			tangram_index::update::Kind::UsagePropagation,
+			jiff::Timestamp::UNIX_EPOCH,
+		)
 		.await
 		.unwrap();
 	assert!(
@@ -130,7 +145,7 @@ async fn late_storage_puts_preserve_the_oldest_version() {
 		"the late storage put lost its pending descendants: {oldest:?} > {cutoff}"
 	);
 	assert!(!associated(&index, &account, &leaf.id));
-	drain(&index, tangram_index::update::Kind::Usage).await;
+	drain(&index, tangram_index::update::Kind::UsagePropagation).await;
 	assert!(associated(&index, &account, &leaf.id));
 
 	// Collection removes the retained versions without evicting the cached objects.
@@ -148,6 +163,7 @@ async fn late_storage_puts_preserve_the_oldest_version() {
 		partition_end: 1,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	for _ in 0..20 {
 		if index.clean(arg.clone()).await.unwrap().done {
@@ -178,7 +194,7 @@ async fn late_storage_puts_preserve_the_oldest_version() {
 		);
 	}
 	associate(&index, &account, &top.id).await;
-	drain(&index, tangram_index::update::Kind::Usage).await;
+	drain(&index, tangram_index::update::Kind::UsagePropagation).await;
 	assert!(associated(&index, &account, &leaf.id));
 }
 
@@ -236,9 +252,16 @@ async fn propagation_versions_reset_and_repeated_updates_stop() {
 			.unwrap();
 			transaction.commit().unwrap();
 		}
-		assert_eq!(index.update(queue, 1).await.unwrap().count, 1);
+		assert_eq!(
+			index
+				.update(crate::tests::update_arg(queue, 1))
+				.await
+				.unwrap()
+				.count,
+			1
+		);
 		let oldest = index
-			.try_get_oldest_update_transaction_id(queue)
+			.try_get_oldest_update_transaction_id(queue, jiff::Timestamp::UNIX_EPOCH)
 			.await
 			.unwrap();
 		assert_eq!(
@@ -259,6 +282,7 @@ async fn propagation_versions_reset_and_repeated_updates_stop() {
 		partition_end: 1,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	let mut done = false;
 	for _ in 0..10 {
@@ -356,7 +380,13 @@ fn associated(
 
 async fn drain(index: &Index, kind: tangram_index::update::Kind) {
 	for _ in 0..100 {
-		if index.update(kind, 100).await.unwrap().count == 0 {
+		if index
+			.update(crate::tests::update_arg(kind, 100))
+			.await
+			.unwrap()
+			.count
+			== 0
+		{
 			return;
 		}
 	}

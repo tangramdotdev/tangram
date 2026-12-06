@@ -2041,7 +2041,7 @@ impl fdbt::TupleUnpack<'_> for Key {
 			Kind::PermissionUpdate | Kind::UsageUpdate => {
 				let update_kind = match kind {
 					Kind::PermissionUpdate => tangram_index::update::Kind::Permission,
-					Kind::UsageUpdate => tangram_index::update::Kind::Usage,
+					Kind::UsageUpdate => tangram_index::update::Kind::UsagePropagation,
 					_ => unreachable!(),
 				};
 				let (input, id): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
@@ -2087,7 +2087,7 @@ impl fdbt::TupleUnpack<'_> for Key {
 					Kind::PermissionUpdateClean | Kind::PermissionUpdateVersion => {
 						tangram_index::update::Kind::Permission
 					},
-					Kind::UsageUpdateVersion => tangram_index::update::Kind::Usage,
+					Kind::UsageUpdateVersion => tangram_index::update::Kind::UsagePropagation,
 					_ => unreachable!(),
 				};
 				let (input, partition): (_, u64) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
@@ -2181,7 +2181,10 @@ fn unpack_update_kind(
 		tangram_index::update::Kind::StorageAndMetadata => Err(fdbt::PackError::Message(
 			"invalid storage and metadata update kind".into(),
 		)),
-		tangram_index::update::Kind::Usage => {
+		tangram_index::update::Kind::UsageAggregation => Err(fdbt::PackError::Message(
+			"invalid usage aggregation update kind".into(),
+		)),
+		tangram_index::update::Kind::UsagePropagation => {
 			let (input, kind): (_, i32) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 			let (input, kind) = match kind {
 				0 | 3 => {

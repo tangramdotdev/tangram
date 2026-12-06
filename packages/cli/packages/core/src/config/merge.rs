@@ -148,7 +148,6 @@ merge! {
 		request: section,
 		retry: section,
 		updates: section,
-		usage: section,
 		usage_partitions: section,
 		writer: section,
 	}
@@ -167,13 +166,13 @@ merge! {
 		wait_concurrency,
 	}
 	super::IndexerWriter { channel_capacity, concurrency }
-	super::IndexerUsage { aggregation, expiration }
 	super::IndexerUpdates {
 		max_process_depth,
 		permissions: section,
 		poll_interval,
 		storage_and_metadata: section,
-		usage: section,
+		usage_aggregation: section,
+		usage_propagation: section,
 	}
 	super::IndexerUpdate { batch_size, concurrency, partitions: section }
 	super::Object {

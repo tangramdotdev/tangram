@@ -16,28 +16,6 @@ pub(super) mod storage;
 pub(super) use key::Key;
 
 impl Index {
-	pub async fn expire_usage(
-		&self,
-		arg: tangram_index::usage::expire::Arg,
-	) -> tg::Result<tangram_index::usage::expire::Output> {
-		let output = self
-			.send_writer_request(|sender| Request::ExpireUsage(arg, sender))
-			.await?;
-
-		Ok(output)
-	}
-
-	pub async fn aggregate_usage(
-		&self,
-		arg: tangram_index::usage::aggregate::Arg,
-	) -> tg::Result<tangram_index::usage::aggregate::Output> {
-		let output = self
-			.send_writer_request(|sender| Request::AggregateUsage(arg, sender))
-			.await?;
-
-		Ok(output)
-	}
-
 	pub async fn get_usage(
 		&self,
 		account: &tangram_index::usage::Account,
@@ -105,20 +83,6 @@ impl Index {
 }
 
 impl tangram_index::usage::Index for Index {
-	async fn expire_usage(
-		&self,
-		arg: tangram_index::usage::expire::Arg,
-	) -> tg::Result<tangram_index::usage::expire::Output> {
-		self.expire_usage(arg).await
-	}
-
-	async fn aggregate_usage(
-		&self,
-		arg: tangram_index::usage::aggregate::Arg,
-	) -> tg::Result<tangram_index::usage::aggregate::Output> {
-		self.aggregate_usage(arg).await
-	}
-
 	async fn get_usage(
 		&self,
 		account: &tangram_index::usage::Account,
