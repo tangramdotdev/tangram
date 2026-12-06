@@ -572,9 +572,9 @@ impl Server {
 						read_channel_capacity: options.read_channel_capacity,
 						read_request_batch_size: options.read_request_batch_size,
 						read_transaction_concurrency: options.read_transaction_concurrency,
+						transaction_size: options.transaction_size,
 						usage_partition_total: options.usage_partition_total,
 						write_channel_capacity: options.write_channel_capacity,
-						writer_batch_size: options.writer_batch_size,
 					};
 					Index::new_lmdb(&config)
 						.map_err(|error| tg::error!(!error, "failed to create the index"))?

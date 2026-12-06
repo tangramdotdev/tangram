@@ -5,7 +5,7 @@ mod update;
 pub(super) use key::{Key, NodeKind};
 
 use {
-	super::{Db, Index, Kind, Request, Response},
+	super::{Db, Index, Kind, Request},
 	foundationdb_tuple as fdbt, heed as lmdb,
 	num_traits::ToPrimitive as _,
 	std::ops::Bound,
@@ -61,19 +61,19 @@ impl Index {
 			partition_start: _,
 			time_to_touch,
 		} = arg;
-		let request = Request::Clean(crate::Clean {
+		let clean = crate::Clean {
 			batch_size,
 			max_object_touched_at,
 			max_process_touched_at,
 			max_sandbox_touched_at,
 			now,
 			time_to_touch,
-		});
-		let response = self.send_write_request(request).await?;
-		match response {
-			Response::CleanOutput(output) => Ok(output),
-			_ => Err(tg::error!("unexpected write response")),
-		}
+		};
+		let output = self
+			.send_writer_request(|sender| Request::Clean(clean, sender))
+			.await?;
+
+		Ok(output)
 	}
 
 	pub(super) fn clean_with_transaction(

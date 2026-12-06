@@ -1001,14 +1001,14 @@ fn resolve_lmdb_index(source: LmdbIndex) -> server::LmdbIndex {
 	if let Some(value) = source.read_transaction_concurrency {
 		target.read_transaction_concurrency = value;
 	}
+	if let Some(value) = source.transaction_size {
+		target.transaction_size = value;
+	}
 	if let Some(value) = source.usage_partition_total {
 		target.usage_partition_total = value;
 	}
 	if let Some(value) = source.write_channel_capacity {
 		target.write_channel_capacity = value;
-	}
-	if let Some(value) = source.writer_batch_size {
-		target.writer_batch_size = value;
 	}
 	target
 }

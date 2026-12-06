@@ -626,11 +626,12 @@ pub struct LmdbIndex {
 
 	pub read_transaction_concurrency: usize,
 
+	/// The estimated bytes of the keys and values that a transaction sets, at which the writer task stops taking writes.
+	pub transaction_size: usize,
+
 	pub usage_partition_total: u64,
 
 	pub write_channel_capacity: usize,
-
-	pub writer_batch_size: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -2709,9 +2710,9 @@ impl Default for LmdbIndex {
 			read_channel_capacity: 256,
 			read_request_batch_size: 64,
 			read_transaction_concurrency: 4,
+			transaction_size: 1024 * 1024,
 			usage_partition_total: 1,
 			write_channel_capacity: 256,
-			writer_batch_size: 8_000,
 		}
 	}
 }

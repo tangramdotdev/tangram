@@ -1,8 +1,10 @@
 use {
-	super::{Db, Index, Request, Response},
+	super::{Db, Index, Request},
 	foundationdb_tuple as fdbt, heed as lmdb,
 	tangram_client::prelude::*,
 };
+
+pub(crate) mod size;
 
 impl Index {
 	pub async fn write(
@@ -12,13 +14,11 @@ impl Index {
 		if arg.is_empty() {
 			return Ok(Ok(Vec::new()));
 		}
-		let request = Request::Write(arg);
-		let response = self.send_write_request(request).await?;
-		let Response::Write(result) = response else {
-			return Err(tg::error!("unexpected write response"));
-		};
+		let output = self
+			.send_writer_request(|sender| Request::Write(arg, sender))
+			.await?;
 
-		Ok(result)
+		Ok(output)
 	}
 
 	pub(crate) fn write_with_transaction(

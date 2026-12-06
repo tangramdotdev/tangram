@@ -1,16 +1,20 @@
 use {
 	super::{
-		Db, Index, Request, Response,
-		request::{Kind, Operation, Priority},
+		Db, Index, Request,
+		request::{Clean, GetUsage, Priority, Sender, Update},
 	},
 	crossbeam_channel as crossbeam, foundationdb_tuple as fdbt, heed as lmdb,
 	std::collections::VecDeque,
 	tangram_client::prelude::*,
 };
 
-pub(super) type RequestReceiver = crossbeam::Receiver<(Request, ResponseSender)>;
-pub(super) type RequestSender = crossbeam::Sender<(Request, ResponseSender)>;
-pub(super) type ResponseSender = tokio::sync::oneshot::Sender<tg::Result<Response>>;
+pub(super) type RequestReceiver = crossbeam::Receiver<Request>;
+pub(super) type RequestSender = crossbeam::Sender<Request>;
+
+type Write = (
+	tangram_index::write::Arg,
+	Sender<tg::Result<Vec<tangram_index::write::Output>>>,
+);
 
 #[derive(Clone, Copy)]
 pub(super) struct Arg<'a> {
@@ -24,255 +28,126 @@ pub(super) struct Arg<'a> {
 	pub receiver_low: &'a RequestReceiver,
 	pub receiver_medium: &'a RequestReceiver,
 	pub subspace: &'a fdbt::Subspace,
+
+	/// The estimated bytes of the keys and values that a transaction sets, at which the writer task stops taking writes.
+	pub transaction_size: usize,
+
 	pub usage_partition_total: u64,
-	pub writer_batch_size: usize,
 }
 
-struct RequestTracker {
-	remaining: usize,
-	response: tg::Result<Response>,
-	sender: Option<ResponseSender>,
-}
-
-struct Batch {
-	requests: Vec<Request>,
-	tracker_indices: Vec<usize>,
+/// The requests that wait for the writer task, by priority.
+#[derive(Default)]
+struct Queues {
+	high: VecDeque<Request>,
+	low: VecDeque<Request>,
+	medium: VecDeque<Request>,
 }
 
 impl Index {
+	/// Run the requests in priority order in the only write transaction, until the requests end. Writes share a transaction up to the transaction size, and every other request runs alone in its own transaction.
 	pub(super) fn writer_task(arg: Arg<'_>) {
-		let Arg {
-			db,
-			env,
-			max_process_depth,
-			object_permission_time_to_touch,
-			process_data_fragment_size,
-			process_permission_time_to_touch,
-			receiver_high,
-			receiver_low,
-			receiver_medium,
-			subspace,
-			usage_partition_total,
-			writer_batch_size,
-		} = arg;
-		let mut trackers: Vec<RequestTracker> = Vec::new();
-		let mut queue_high: VecDeque<Batch> = VecDeque::new();
-		let mut queue_medium: VecDeque<Batch> = VecDeque::new();
-		let mut queue_low: VecDeque<Batch> = VecDeque::new();
-
+		let mut queues = Queues::default();
 		loop {
-			// Drain high-priority requests.
-			queue_high.extend(Self::create_batches(
-				Self::drain_receiver(receiver_high),
-				&mut trackers,
-				writer_batch_size,
-			));
-
-			// Drain medium-priority requests.
-			queue_medium.extend(Self::create_batches(
-				Self::drain_receiver(receiver_medium),
-				&mut trackers,
-				writer_batch_size,
-			));
-
-			// If all queues are empty, try low-priority requests.
-			if queue_high.is_empty() && queue_medium.is_empty() && queue_low.is_empty() {
-				queue_low.extend(Self::create_batches(
-					Self::drain_receiver(receiver_low),
-					&mut trackers,
-					writer_batch_size,
-				));
-			}
-
-			// If still empty, block until a request arrives.
-			if queue_high.is_empty() && queue_medium.is_empty() && queue_low.is_empty() {
+			// Take the requests that wait, and if there are none, block until one arrives.
+			Self::drain_receivers(&arg, &mut queues);
+			if queues.is_empty() {
 				crossbeam::select! {
-					recv(receiver_high) -> result => {
-						if let Ok(item) = result {
-							queue_high.extend(Self::create_batches(
-								vec![item],
-								&mut trackers,
-								writer_batch_size,
-							));
-						}
-					},
-					recv(receiver_medium) -> result => {
-						if let Ok(item) = result {
-							queue_medium.extend(Self::create_batches(
-								vec![item],
-								&mut trackers,
-								writer_batch_size,
-							));
-						}
-					},
-					recv(receiver_low) -> result => {
-						if let Ok(item) = result {
-							queue_low.extend(Self::create_batches(
-								vec![item],
-								&mut trackers,
-								writer_batch_size,
-							));
-						}
-					},
+					recv(arg.receiver_high) -> result => queues.high.extend(result),
+					recv(arg.receiver_medium) -> result => queues.medium.extend(result),
+					recv(arg.receiver_low) -> result => queues.low.extend(result),
 				}
-
-				// After waking, drain all receivers.
-				queue_high.extend(Self::create_batches(
-					Self::drain_receiver(receiver_high),
-					&mut trackers,
-					writer_batch_size,
-				));
-				queue_medium.extend(Self::create_batches(
-					Self::drain_receiver(receiver_medium),
-					&mut trackers,
-					writer_batch_size,
-				));
-				queue_low.extend(Self::create_batches(
-					Self::drain_receiver(receiver_low),
-					&mut trackers,
-					writer_batch_size,
-				));
+				Self::drain_receivers(&arg, &mut queues);
 			}
 
-			// Pop a batch from high-priority first, then medium, then low-priority.
-			let batch = if let Some(batch) = queue_high.pop_front() {
-				batch
-			} else if let Some(batch) = queue_medium.pop_front() {
-				batch
-			} else if let Some(batch) = queue_low.pop_front() {
-				batch
-			} else {
+			// Take the next request, or stop if the requests ended.
+			let Some(request) = queues.pop() else {
 				break;
 			};
 
-			// Begin a write transaction.
-			let result = env
-				.write_txn()
-				.map_err(|error| tg::error!(!error, "failed to begin a transaction"));
-			let mut transaction = match result {
-				Ok(transaction) => transaction,
-				Err(error) => {
-					for tracker_index in &batch.tracker_indices {
-						Self::fail_tracker(&mut trackers[*tracker_index], &error);
-					}
-					continue;
+			// Run the request.
+			match request {
+				Request::AggregateUsage(aggregate, sender) => {
+					let result = Self::run_transaction(arg.env, |transaction| {
+						Self::aggregate_usage_with_transaction(
+							arg.db,
+							arg.subspace,
+							transaction,
+							&aggregate,
+						)
+					});
+					sender.send(result).ok();
 				},
-			};
-
-			// Process all requests in the batch.
-			let mut results: Vec<tg::Result<Response>> = Vec::new();
-			for request in batch.requests {
-				let result = match request {
-					Request::AggregateUsage(arg) => {
-						Self::aggregate_usage_with_transaction(db, subspace, &mut transaction, &arg)
-							.map(Response::AggregateUsageOutput)
-					},
-					Request::Write(arg) => Self::write_with_transaction(
-						db,
-						subspace,
-						&mut transaction,
-						&arg,
-						process_data_fragment_size,
-						usage_partition_total,
-					)
-					.map(Response::Write),
-					Request::Clean(crate::Clean {
-						batch_size,
-						max_object_touched_at,
-						max_process_touched_at,
-						max_sandbox_touched_at,
-						now,
-						time_to_touch,
-					}) => Self::clean_with_transaction(crate::clean::TransactionArg {
-						batch_size,
-						db,
-						max_object_touched_at,
-						max_process_touched_at,
-						max_sandbox_touched_at,
-						now,
-						subspace,
-						time_to_touch,
-						usage_partition_total,
-						transaction: &mut transaction,
-					})
-					.map(Response::CleanOutput),
-					Request::ExpireUsage(arg) => Self::expire_usage_with_transaction(
-						db,
-						subspace,
-						&mut transaction,
-						&arg,
-						usage_partition_total,
-					)
-					.map(Response::ExpireUsageOutput),
-					Request::GetUsage {
+				Request::Clean(clean, sender) => {
+					let result = Self::run_transaction(arg.env, |transaction| {
+						Self::run_clean(&arg, transaction, &clean)
+					});
+					sender.send(result).ok();
+				},
+				Request::ExpireUsage(expire, sender) => {
+					let result = Self::run_transaction(arg.env, |transaction| {
+						Self::expire_usage_with_transaction(
+							arg.db,
+							arg.subspace,
+							transaction,
+							&expire,
+							arg.usage_partition_total,
+						)
+					});
+					sender.send(result).ok();
+				},
+				Request::GetUsage(get, sender) => {
+					let GetUsage {
 						account,
 						delta_time_to_live,
 						now,
 						period,
-					} => Self::get_usage_with_transaction(
-						db,
-						subspace,
-						&mut transaction,
-						&account,
-						period,
-						now,
-						delta_time_to_live,
-						usage_partition_total,
-					)
-					.map(Response::Usage),
-					Request::Update(crate::Update { batch_size, kind }) => {
+					} = get;
+					let result = Self::run_transaction(arg.env, |transaction| {
+						Self::get_usage_with_transaction(
+							arg.db,
+							arg.subspace,
+							transaction,
+							&account,
+							period,
+							now,
+							delta_time_to_live,
+							arg.usage_partition_total,
+						)
+					});
+					sender.send(result).ok();
+				},
+				Request::Update(update, sender) => {
+					let Update { batch_size, kind } = update;
+					let result = Self::run_transaction(arg.env, |transaction| {
 						Self::update_with_transaction(
-							db,
-							subspace,
-							&mut transaction,
+							arg.db,
+							arg.subspace,
+							transaction,
 							batch_size,
 							kind,
-							max_process_depth,
-							object_permission_time_to_touch,
-							process_permission_time_to_touch,
-							usage_partition_total,
+							arg.max_process_depth,
+							arg.object_permission_time_to_touch,
+							arg.process_permission_time_to_touch,
+							arg.usage_partition_total,
 						)
-						.map(Response::UpdateOutput)
-					},
-				};
-				let failed = result.is_err();
-				results.push(result);
-				if failed {
-					break;
-				}
-			}
-
-			// Abort failed transactions so a commit error does not hide the original failure.
-			let commit_result = if let Some(Err(error)) = results.last() {
-				drop(transaction);
-				Err(error.clone())
-			} else {
-				transaction
-					.commit()
-					.map_err(|error| tg::error!(!error, "failed to commit the transaction"))
-			};
-
-			// Merge the results into the trackers and send completed responses.
-			let mut results = results.into_iter();
-			for tracker_index in &batch.tracker_indices {
-				let result = match commit_result {
-					Err(ref error) => Err(error.clone()),
-					Ok(()) => results.next().unwrap(),
-				};
-				Self::complete_tracker(&mut trackers[*tracker_index], result);
-			}
-
-			// Clean up completed trackers.
-			while trackers
-				.last()
-				.is_some_and(|tracker| tracker.remaining == 0 && tracker.sender.is_none())
-			{
-				trackers.pop();
+					});
+					sender.send(result).ok();
+				},
+				Request::Write(write, sender) => {
+					let writes = queues.take_writes((write, sender), arg.transaction_size);
+					Self::run_writes(&arg, writes);
+				},
 			}
 		}
 	}
 
-	pub(super) async fn send_write_request(&self, request: Request) -> tg::Result<Response> {
+	/// Send a request to the writer task and wait for its output.
+	pub(super) async fn send_writer_request<T>(
+		&self,
+		request: impl FnOnce(Sender<T>) -> Request,
+	) -> tg::Result<T> {
+		let (sender, receiver) = tokio::sync::oneshot::channel();
+		let request = request(sender);
 		let sender = match request.priority() {
 			Priority::High => &self.writer_sender_high,
 			Priority::Low => &self.writer_sender_low,
@@ -281,308 +156,168 @@ impl Index {
 		let Some(sender) = sender else {
 			return Err(tg::error!("the writer is unavailable"));
 		};
-		let (response_sender, response_receiver) = tokio::sync::oneshot::channel();
 		sender
-			.send((request, response_sender))
-			.map_err(|error| tg::error!(!error, "failed to send the write request"))?;
-		let response = response_receiver
+			.send(request)
+			.map_err(|_| tg::error!("failed to send the request to the writer"))?;
+		let output = receiver
 			.await
-			.map_err(|error| tg::error!(!error, "failed to receive the write response"))??;
+			.map_err(|error| tg::error!(!error, "failed to receive the writer's response"))??;
 
-		Ok(response)
+		Ok(output)
 	}
 
-	fn drain_receiver(receiver: &RequestReceiver) -> Vec<(Request, ResponseSender)> {
-		let mut requests = Vec::new();
-		while let Ok(item) = receiver.try_recv() {
-			requests.push(item);
-		}
-		requests
+	/// Move the requests that wait in the channels to the queues.
+	fn drain_receivers(arg: &Arg<'_>, queues: &mut Queues) {
+		queues.high.extend(arg.receiver_high.try_iter());
+		queues.medium.extend(arg.receiver_medium.try_iter());
+		queues.low.extend(arg.receiver_low.try_iter());
 	}
 
-	fn create_batches(
-		requests: Vec<(Request, ResponseSender)>,
-		trackers: &mut Vec<RequestTracker>,
-		max_operations: usize,
-	) -> Vec<Batch> {
-		if requests.is_empty() {
-			return Vec::new();
-		}
-
-		let mut batches: Vec<Batch> = Vec::new();
-		let mut current_batch = Batch {
-			requests: Vec::new(),
-			tracker_indices: Vec::new(),
-		};
-		let mut current_count: usize = 0;
-
-		for (request, sender) in requests {
-			let tracker_idx = trackers.len();
-			trackers.push(RequestTracker {
-				remaining: 0,
-				response: Ok(Self::create_initial_response(&request)),
-				sender: Some(sender),
-			});
-			let operation_count = match &request {
-				Request::Write(arg) => Some(arg.writes.len()),
-				_ => None,
-			};
-			if let Some(count) = operation_count {
-				if !current_batch.requests.is_empty()
-					&& current_count.saturating_add(count) > max_operations
-				{
-					batches.push(current_batch);
-					current_batch = Batch {
-						requests: Vec::new(),
-						tracker_indices: Vec::new(),
-					};
-					current_count = 0;
-				}
-				current_batch.requests.push(request);
-				current_batch.tracker_indices.push(tracker_idx);
-				trackers[tracker_idx].remaining = 1;
-				current_count = current_count.saturating_add(count);
-				if current_count >= max_operations {
-					batches.push(current_batch);
-					current_batch = Batch {
-						requests: Vec::new(),
-						tracker_indices: Vec::new(),
-					};
-					current_count = 0;
-				}
-				continue;
-			}
-
-			let (operations, kind) = Self::request_into_operations(request);
-			let mut iter = operations.into_iter().peekable();
-			let mut remaining_count = iter.len();
-
-			while remaining_count > 0 {
-				let space = max_operations.saturating_sub(current_count);
-				if space == 0 {
-					if !current_batch.requests.is_empty() {
-						batches.push(current_batch);
-						current_batch = Batch {
-							requests: Vec::new(),
-							tracker_indices: Vec::new(),
-						};
-						current_count = 0;
-					}
-					continue;
-				}
-
-				let take = remaining_count.min(space);
-				let chunk: Vec<_> = iter.by_ref().take(take).collect();
-				current_batch
-					.requests
-					.push(Self::request_from_operations(chunk, &kind));
-				current_batch.tracker_indices.push(tracker_idx);
-				trackers[tracker_idx].remaining += 1;
-				current_count += take;
-				remaining_count -= take;
-
-				if remaining_count > 0 {
-					batches.push(current_batch);
-					current_batch = Batch {
-						requests: Vec::new(),
-						tracker_indices: Vec::new(),
-					};
-					current_count = 0;
-				}
-			}
-		}
-
-		if !current_batch.requests.is_empty() {
-			batches.push(current_batch);
-		}
-
-		batches
-	}
-
-	fn create_initial_response(request: &Request) -> Response {
-		match request {
-			Request::AggregateUsage(_) => {
-				Response::AggregateUsageOutput(tangram_index::usage::aggregate::Output::default())
-			},
-			Request::Clean(_) => Response::CleanOutput(tangram_index::clean::Output::default()),
-			Request::ExpireUsage(_) => {
-				Response::ExpireUsageOutput(tangram_index::usage::expire::Output::default())
-			},
-			Request::Write(_) => Response::Write(Ok(Vec::new())),
-			Request::GetUsage { .. } => Response::Usage(tangram_index::usage::Aggregate::default()),
-			Request::Update(_) => Response::UpdateOutput(tangram_index::update::Output::default()),
-		}
-	}
-
-	fn request_into_operations(request: Request) -> (Vec<Operation>, Kind) {
-		match request {
-			Request::AggregateUsage(arg) => {
-				(vec![Operation::AggregateUsage], Kind::AggregateUsage(arg))
-			},
-			Request::Write(_) => unreachable!(),
-			Request::Clean(crate::Clean {
-				batch_size,
-				max_object_touched_at,
-				max_process_touched_at,
-				max_sandbox_touched_at,
-				now,
-				time_to_touch,
-			}) => {
-				let operations = Vec::from_fn(batch_size, |_| Operation::Clean);
-				(
-					operations,
-					Kind::Clean {
-						max_object_touched_at,
-						max_process_touched_at,
-						max_sandbox_touched_at,
-						now,
-						time_to_touch,
-					},
-				)
-			},
-			Request::ExpireUsage(arg) => (vec![Operation::ExpireUsage], Kind::ExpireUsage(arg)),
-			Request::GetUsage {
-				account,
-				delta_time_to_live,
-				now,
-				period,
-			} => (
-				vec![Operation::GetUsage],
-				Kind::GetUsage {
-					account,
-					delta_time_to_live,
-					now,
-					period,
-				},
-			),
-			Request::Update(crate::Update { batch_size, kind }) => {
-				let operations = Vec::from_fn(batch_size, |_| Operation::Update);
-				(operations, Kind::Update { kind })
-			},
-		}
-	}
-
-	fn request_from_operations(operations: Vec<Operation>, kind: &Kind) -> Request {
-		match kind {
-			Kind::AggregateUsage(arg) => {
-				let operations: [Operation; 1] = operations.try_into().ok().unwrap();
-				let [Operation::AggregateUsage] = operations else {
-					unreachable!();
-				};
-				Request::AggregateUsage(arg.clone())
-			},
-			Kind::Clean {
-				max_object_touched_at,
-				max_process_touched_at,
-				max_sandbox_touched_at,
-				now,
-				time_to_touch,
-			} => Request::Clean(crate::Clean {
-				batch_size: operations.len(),
-				max_object_touched_at: *max_object_touched_at,
-				max_process_touched_at: *max_process_touched_at,
-				max_sandbox_touched_at: *max_sandbox_touched_at,
-				now: *now,
-				time_to_touch: *time_to_touch,
-			}),
-			Kind::ExpireUsage(arg) => {
-				let operations: [Operation; 1] = operations.try_into().ok().unwrap();
-				let [Operation::ExpireUsage] = operations else {
-					unreachable!();
-				};
-				Request::ExpireUsage(arg.clone())
-			},
-			Kind::GetUsage {
-				account,
-				delta_time_to_live,
-				now,
-				period,
-			} => {
-				let operations: [Operation; 1] = operations.try_into().ok().unwrap();
-				let [Operation::GetUsage] = operations else {
-					unreachable!();
-				};
-				Request::GetUsage {
-					account: account.clone(),
-					delta_time_to_live: *delta_time_to_live,
-					now: *now,
-					period: *period,
-				}
-			},
-			Kind::Update { kind } => Request::Update(crate::Update {
-				batch_size: operations.len(),
-				kind: *kind,
-			}),
-		}
-	}
-
-	fn merge_response(target: &mut tg::Result<Response>, source: Response) {
-		let Ok(target) = target else {
-			return;
-		};
-		match (target, source) {
-			(Response::AggregateUsageOutput(existing), Response::AggregateUsageOutput(new)) => {
-				existing.count += new.count;
-			},
-			(Response::Write(existing), Response::Write(new)) => match (existing.as_mut(), new) {
-				(Ok(existing), Ok(new)) => existing.extend(new),
-				(Ok(_), Err(error)) => *existing = Err(error),
-				(Err(_), _) => (),
-			},
-			(Response::CleanOutput(existing), Response::CleanOutput(new)) => {
-				existing.checkout_bytes += new.checkout_bytes;
-				existing.checkout_files += new.checkout_files;
-				existing.checkouts.extend(new.checkouts);
-				existing.object_bytes += new.object_bytes;
-				existing.objects.extend(new.objects);
-				existing.processes.extend(new.processes);
-				existing.sandboxes.extend(new.sandboxes);
-				existing.merge_unfinished_cutoff(new.unfinished_cutoff);
-				existing.done = new.done;
-			},
-			(Response::ExpireUsageOutput(existing), Response::ExpireUsageOutput(new)) => {
-				*existing = new;
-			},
-			(Response::UpdateOutput(existing), Response::UpdateOutput(new)) => {
-				existing.merge(new);
-			},
-			(Response::Usage(existing), Response::Usage(new)) => {
-				*existing = new;
-			},
-			_ => {},
-		}
-	}
-
-	fn complete_tracker(tracker: &mut RequestTracker, result: tg::Result<Response>) {
+	/// Apply the writes of each call in one transaction, and send each call its output. If one call fails, the transaction is aborted and every call fails.
+	fn run_writes(arg: &Arg<'_>, writes: Vec<Write>) {
+		let result = Self::run_transaction(arg.env, |transaction| {
+			writes
+				.iter()
+				.map(|(write, _)| {
+					Self::write_with_transaction(
+						arg.db,
+						arg.subspace,
+						transaction,
+						write,
+						arg.process_data_fragment_size,
+						arg.usage_partition_total,
+					)
+				})
+				.collect::<tg::Result<Vec<_>>>()
+		});
 		match result {
-			Ok(response) => Self::merge_response(&mut tracker.response, response),
+			Ok(outputs) => {
+				for ((_, sender), output) in std::iter::zip(writes, outputs) {
+					sender.send(Ok(output)).ok();
+				}
+			},
 			Err(error) => {
-				if tracker.response.is_ok() {
-					tracker.response = Err(error);
+				for (_, sender) in writes {
+					sender.send(Err(error.clone())).ok();
 				}
 			},
 		}
-		tracker.remaining -= 1;
-		if tracker.remaining == 0
-			&& let Some(sender) = tracker.sender.take()
-		{
-			sender
-				.send(std::mem::replace(&mut tracker.response, Ok(Response::Unit)))
-				.ok();
-		}
 	}
 
-	fn fail_tracker(tracker: &mut RequestTracker, error: &tg::Error) {
-		if tracker.response.is_ok() {
-			tracker.response = Err(error.clone());
+	fn run_clean(
+		arg: &Arg<'_>,
+		transaction: &mut lmdb::RwTxn<'_>,
+		clean: &Clean,
+	) -> tg::Result<tangram_index::clean::Output> {
+		let arg = crate::clean::TransactionArg {
+			batch_size: clean.batch_size,
+			db: arg.db,
+			max_object_touched_at: clean.max_object_touched_at,
+			max_process_touched_at: clean.max_process_touched_at,
+			max_sandbox_touched_at: clean.max_sandbox_touched_at,
+			now: clean.now,
+			subspace: arg.subspace,
+			time_to_touch: clean.time_to_touch,
+			transaction,
+			usage_partition_total: arg.usage_partition_total,
+		};
+		Self::clean_with_transaction(arg)
+	}
+
+	/// Run an operation in a write transaction, and commit it if the operation succeeds.
+	fn run_transaction<T>(
+		env: &lmdb::Env,
+		operation: impl FnOnce(&mut lmdb::RwTxn<'_>) -> tg::Result<T>,
+	) -> tg::Result<T> {
+		let mut transaction = env
+			.write_txn()
+			.map_err(|error| tg::error!(!error, "failed to begin a transaction"))?;
+		let output = operation(&mut transaction)?;
+		transaction
+			.commit()
+			.map_err(|error| tg::error!(!error, "failed to commit the transaction"))?;
+
+		Ok(output)
+	}
+}
+
+impl Queues {
+	fn is_empty(&self) -> bool {
+		self.high.is_empty() && self.medium.is_empty() && self.low.is_empty()
+	}
+
+	/// Take the next request in priority order.
+	fn pop(&mut self) -> Option<Request> {
+		self.high
+			.pop_front()
+			.or_else(|| self.medium.pop_front())
+			.or_else(|| self.low.pop_front())
+	}
+
+	/// Take the writes that follow a write in priority order, until their estimated size reaches the transaction size or a queue's next request is not a write.
+	fn take_writes(&mut self, write: Write, transaction_size: usize) -> Vec<Write> {
+		let mut size = crate::write::size::arg(&write.0);
+		let mut writes = vec![write];
+		for queue in [&mut self.high, &mut self.medium, &mut self.low] {
+			while size < transaction_size && matches!(queue.front(), Some(Request::Write(..))) {
+				let Some(Request::Write(write, sender)) = queue.pop_front() else {
+					unreachable!();
+				};
+				size += crate::write::size::arg(&write);
+				writes.push((write, sender));
+			}
 		}
-		tracker.remaining -= 1;
-		if tracker.remaining == 0
-			&& let Some(sender) = tracker.sender.take()
-		{
-			sender
-				.send(std::mem::replace(&mut tracker.response, Ok(Response::Unit)))
-				.ok();
-		}
+
+		writes
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use {super::*, crate::request::Update};
+
+	fn write() -> Write {
+		let arg = tangram_index::sync::put::Arg {
+			expires_at: 0,
+			id: tg::sync::Id::new(),
+		};
+		let write = tangram_index::Write::PutSync(Box::new(arg));
+		let arg = tangram_index::write::Arg {
+			writes: vec![write],
+		};
+		let (sender, _) = tokio::sync::oneshot::channel();
+		(arg, sender)
+	}
+
+	fn request() -> Request {
+		let (arg, sender) = write();
+		Request::Write(arg, sender)
+	}
+
+	#[test]
+	fn writes_share_a_transaction_up_to_the_transaction_size() {
+		let mut queues = Queues::default();
+		queues.medium.extend([request(), request(), request()]);
+		let size = crate::write::size::arg(&write().0);
+		let writes = queues.take_writes(write(), 2 * size);
+		assert_eq!(writes.len(), 2);
+		assert_eq!(queues.medium.len(), 2);
+	}
+
+	#[test]
+	fn writes_are_not_taken_past_another_request() {
+		let mut queues = Queues::default();
+		let update = Update {
+			batch_size: 1,
+			kind: tangram_index::update::Kind::Permission,
+		};
+		let (sender, _) = tokio::sync::oneshot::channel();
+		queues.high.extend([request()]);
+		queues
+			.low
+			.extend([request(), Request::Update(update, sender), request()]);
+		let writes = queues.take_writes(write(), usize::MAX);
+		assert_eq!(writes.len(), 3);
+		assert!(matches!(queues.pop(), Some(Request::Update(..))));
 	}
 }
