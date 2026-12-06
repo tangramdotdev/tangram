@@ -12,6 +12,9 @@ pub enum Write {
 	#[tangram_serialize(id = 25)]
 	DeleteDelegations(Box<crate::delegation::delete::Arg>),
 
+	#[tangram_serialize(id = 39)]
+	DeleteCapture(Box<crate::capture::delete::Arg>),
+
 	#[tangram_serialize(id = 22)]
 	DeleteCheckout(Box<crate::checkout::delete::Arg>),
 
@@ -63,6 +66,9 @@ pub enum Write {
 	#[tangram_serialize(id = 10)]
 	PutGroup(Box<crate::group::put::Arg>),
 
+	#[tangram_serialize(id = 40)]
+	PutIndexer(Box<crate::indexer::put::Arg>),
+
 	#[tangram_serialize(id = 11)]
 	PutGroupMember(Box<crate::group::member::put::Arg>),
 
@@ -90,6 +96,9 @@ pub enum Write {
 	#[tangram_serialize(id = 17)]
 	PutSandbox(Box<crate::sandbox::put::Arg>),
 
+	#[tangram_serialize(id = 41)]
+	PutScheduler(Box<crate::scheduler::put::Arg>),
+
 	#[tangram_serialize(id = 36)]
 	PutSchedulerProcess(Box<crate::scheduler::process::put::Arg>),
 
@@ -107,6 +116,34 @@ pub enum Write {
 
 	#[tangram_serialize(id = 19)]
 	PutUser(Box<crate::user::put::Arg>),
+
+	#[tangram_serialize(id = 42)]
+	TouchCheckouts(Box<crate::checkout::touch::Arg>),
+
+	#[tangram_serialize(id = 43)]
+	TouchObjects(Box<crate::object::touch::Arg>),
+
+	#[tangram_serialize(id = 44)]
+	TouchProcesses(Box<crate::process::touch::Arg>),
+
+	#[tangram_serialize(id = 45)]
+	UpdateIndexer(Box<crate::indexer::update::Arg>),
+}
+
+/// The output of a write that returns one.
+#[derive(Clone, Debug)]
+pub enum Output {
+	Checkouts(Vec<Option<crate::checkout::Checkout>>),
+	Objects(Vec<Option<crate::object::Object>>),
+	Processes(Vec<Option<(crate::process::Process, Option<tg::process::Data>)>>),
+}
+
+/// The priority of a call's writes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Priority {
+	High,
+	Low,
+	Normal,
 }
 
 /// What a write changes in common with other writes, so that writes with the same affinity run in sequence in one transaction rather than conflict in concurrent ones.
@@ -154,6 +191,44 @@ impl Arg {
 	pub fn is_empty(&self) -> bool {
 		self.writes.is_empty()
 	}
+
+	/// Get the priority of the writes, which is high if a caller waits for every one of them, low if every one of them is background work, and normal otherwise.
+	#[must_use]
+	pub fn priority(&self) -> Priority {
+		let high = self.writes.iter().all(|write| {
+			matches!(
+				write,
+				Write::DeleteGroup(_)
+					| Write::DeleteGroupMember(_)
+					| Write::DeleteOrganization(_)
+					| Write::DeleteOrganizationMember(_)
+					| Write::DeletePermission(_)
+					| Write::DeleteSandbox(_)
+					| Write::DeleteSecret(_)
+					| Write::DeleteTag(_)
+					| Write::DeleteUser(_)
+					| Write::PutIndexer(_)
+					| Write::PutScheduler(_)
+					| Write::PutSecret(_)
+					| Write::PutTag(_)
+					| Write::TouchCheckouts(_)
+					| Write::TouchObjects(_)
+					| Write::TouchProcesses(_)
+					| Write::UpdateIndexer(_)
+			)
+		});
+		if high {
+			return Priority::High;
+		}
+		let low = self
+			.writes
+			.iter()
+			.all(|write| matches!(write, Write::DeleteCapture(_)));
+		if low {
+			return Priority::Low;
+		}
+		Priority::Normal
+	}
 }
 
 impl Write {
@@ -171,6 +246,17 @@ impl Write {
 			Self::PutSchedulerProcess(arg) => Some(Affinity::Sandbox(arg.sandbox.clone())),
 			_ => None,
 		}
+	}
+}
+
+impl Write {
+	/// Get whether this write returns an output.
+	#[must_use]
+	pub fn has_output(&self) -> bool {
+		matches!(
+			self,
+			Self::TouchCheckouts(_) | Self::TouchObjects(_) | Self::TouchProcesses(_)
+		)
 	}
 }
 
@@ -215,6 +301,107 @@ impl Affinity {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn touches_and_registry_writes_roundtrip() {
+		// Create the writes.
+		let indexer = tg::indexer::Id::new();
+		let object = tg::object::Id::from(tg::blob::Id::new(b"object"));
+		let process = tg::process::Id::new();
+		let scheduler = tg::scheduler::Id::new();
+		let arg = Arg {
+			writes: vec![
+				crate::Write::DeleteCapture(Box::new(crate::capture::delete::Arg {
+					id: vec![1; 16],
+					partition: 3,
+				})),
+				crate::Write::PutIndexer(Box::new(crate::indexer::put::Arg {
+					indexer: crate::indexer::Indexer::new(indexer.clone()),
+				})),
+				crate::Write::PutScheduler(Box::new(crate::scheduler::put::Arg {
+					scheduler: crate::scheduler::Scheduler::new(scheduler.clone()),
+				})),
+				crate::Write::TouchCheckouts(Box::new(crate::checkout::touch::Arg {
+					ids: vec![object.clone().into()],
+					time_to_touch: std::time::Duration::from_secs(1),
+					touched_at: 2,
+				})),
+				crate::Write::TouchObjects(Box::new(crate::object::touch::Arg {
+					account: None,
+					ids: vec![object.clone()],
+					permissions: None,
+					time_to_touch: std::time::Duration::from_secs(1),
+					touched_at: 2,
+				})),
+				crate::Write::TouchProcesses(Box::new(crate::process::touch::Arg {
+					account: None,
+					data: true,
+					ids: vec![process.clone()],
+					permissions: None,
+					put_account: false,
+					time_to_touch: std::time::Duration::from_secs(1),
+					touched_at: 2,
+				})),
+				crate::Write::UpdateIndexer(Box::new(crate::indexer::update::Arg {
+					id: indexer.clone(),
+					value: crate::indexer::update::Value::IndexReadSequence(7),
+				})),
+			],
+		};
+
+		// Serialize and deserialize the arg.
+		let bytes = arg.serialize().unwrap();
+		let arg = Arg::deserialize(&bytes).unwrap();
+
+		// Verify the deserialized writes.
+		assert_eq!(arg.priority(), Priority::Normal);
+		let crate::Write::DeleteCapture(delete) = &arg.writes[0] else {
+			panic!();
+		};
+		assert_eq!((delete.id.as_slice(), delete.partition), (&[1; 16][..], 3));
+		let crate::Write::PutIndexer(put) = &arg.writes[1] else {
+			panic!();
+		};
+		assert_eq!(put.indexer.id, indexer);
+		let crate::Write::PutScheduler(put) = &arg.writes[2] else {
+			panic!();
+		};
+		assert_eq!(put.scheduler.id, scheduler);
+		let crate::Write::TouchCheckouts(touch) = &arg.writes[3] else {
+			panic!();
+		};
+		assert_eq!(touch.ids, vec![tg::Id::from(object.clone())]);
+		let crate::Write::TouchObjects(touch) = &arg.writes[4] else {
+			panic!();
+		};
+		assert_eq!(touch.ids, vec![object]);
+		let crate::Write::TouchProcesses(touch) = &arg.writes[5] else {
+			panic!();
+		};
+		assert_eq!((touch.ids.as_slice(), touch.data), (&[process][..], true));
+		let crate::Write::UpdateIndexer(update) = &arg.writes[6] else {
+			panic!();
+		};
+		assert!(matches!(
+			update.value,
+			crate::indexer::update::Value::IndexReadSequence(7)
+		));
+		assert!(arg.writes[3..6].iter().all(crate::Write::has_output));
+		assert_eq!(
+			Arg {
+				writes: arg.writes[1..].to_vec()
+			}
+			.priority(),
+			Priority::High
+		);
+		assert_eq!(
+			Arg {
+				writes: arg.writes[..1].to_vec()
+			}
+			.priority(),
+			Priority::Low
+		);
+	}
 
 	#[test]
 	fn serialization_roundtrip() {

@@ -1,5 +1,5 @@
 use {
-	crate::{Db, Index, Key as IndexKey, Kind, Request, Response},
+	crate::{Db, Index, Key as IndexKey, Kind},
 	foundationdb_tuple as fdbt, heed as lmdb,
 	num_traits::ToPrimitive as _,
 	tangram_client::prelude::*,
@@ -23,11 +23,11 @@ impl Index {
 	}
 
 	pub async fn put_indexer(&self, arg: tangram_index::indexer::put::Arg) -> tg::Result<()> {
-		let request = Request::PutIndexer(arg);
-		let response = self.send_write_request(request).await?;
-		let Response::Unit = response else {
-			return Err(tg::error!("unexpected write response"));
+		let write = tangram_index::Write::PutIndexer(Box::new(arg));
+		let arg = tangram_index::write::Arg {
+			writes: vec![write],
 		};
+		self.write(arg).await??;
 
 		Ok(())
 	}
@@ -46,11 +46,11 @@ impl Index {
 	}
 
 	pub async fn update_indexer(&self, arg: tangram_index::indexer::update::Arg) -> tg::Result<()> {
-		let request = Request::UpdateIndexer(arg);
-		let response = self.send_write_request(request).await?;
-		let Response::Unit = response else {
-			return Err(tg::error!("unexpected write response"));
+		let write = tangram_index::Write::UpdateIndexer(Box::new(arg));
+		let arg = tangram_index::write::Arg {
+			writes: vec![write],
 		};
+		self.write(arg).await??;
 
 		Ok(())
 	}

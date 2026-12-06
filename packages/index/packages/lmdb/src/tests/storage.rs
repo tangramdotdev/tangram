@@ -124,7 +124,7 @@ async fn command_objects_can_be_empty_or_multiple_without_a_stored_command() {
 		index.write(arg).await.unwrap().unwrap();
 		loop {
 			let output = index
-				.update_batch(tangram_index::update::Kind::StorageAndMetadata, 100)
+				.update(tangram_index::update::Kind::StorageAndMetadata, 100)
 				.await
 				.unwrap();
 			if output.count == 0 {
@@ -293,7 +293,7 @@ async fn account_storage_deduplicates_a_diamond_and_cleans() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -359,7 +359,7 @@ async fn account_storage_traverses_process_relationships() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -420,7 +420,7 @@ async fn account_storage_traverses_new_process_relationships() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -441,7 +441,7 @@ async fn account_storage_traverses_new_process_relationships() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -479,7 +479,7 @@ async fn account_storage_traverses_objects_indexed_after_their_parents() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -503,7 +503,7 @@ async fn account_storage_traverses_objects_indexed_after_their_parents() {
 		.unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -576,7 +576,7 @@ async fn account_storage_traverses_a_tagged_process_log_indexed_later() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -620,7 +620,7 @@ async fn account_storage_traverses_a_tagged_process_log_indexed_later() {
 		.unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -660,7 +660,7 @@ async fn account_storage_traverses_processes_indexed_after_their_parents() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -684,7 +684,7 @@ async fn account_storage_traverses_processes_indexed_after_their_parents() {
 		.unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -883,7 +883,7 @@ async fn account_storage_is_not_retained_by_a_tag_without_permissions() {
 			let arg = tangram_index::write::Arg { writes };
 			index.write(arg).await.unwrap().unwrap();
 			while index
-				.update_batch(tangram_index::update::Kind::Usage, 100)
+				.update(tangram_index::update::Kind::Usage, 100)
 				.await
 				.unwrap()
 				.count
@@ -1331,7 +1331,7 @@ async fn put_objects(index: &Index, objects: Vec<tangram_index::object::put::Arg
 async fn update_usage(index: &Index) {
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Usage, 100)
+			.update(tangram_index::update::Kind::Usage, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -1390,7 +1390,7 @@ async fn subtree_storage_requires_node_storage() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::StorageAndMetadata, 100)
+			.update(tangram_index::update::Kind::StorageAndMetadata, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -1413,7 +1413,7 @@ async fn subtree_storage_requires_node_storage() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::StorageAndMetadata, 100)
+			.update(tangram_index::update::Kind::StorageAndMetadata, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -1490,7 +1490,7 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 				.unwrap()
 				.unwrap();
 			while index
-				.update_batch(tangram_index::update::Kind::Usage, 100)
+				.update(tangram_index::update::Kind::Usage, 100)
 				.await
 				.unwrap()
 				.count
@@ -1507,7 +1507,7 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 			tag.touched_at = created_at + 1;
 			index.put_tags(&[tag]).await.unwrap();
 			while index
-				.update_batch(tangram_index::update::Kind::Usage, 100)
+				.update(tangram_index::update::Kind::Usage, 100)
 				.await
 				.unwrap()
 				.count
@@ -1633,7 +1633,7 @@ async fn tag_storage_follows_captured_object_permissions() {
 				index.put_permissions(&[arg]).await.unwrap();
 			}
 			while index
-				.update_batch(tangram_index::update::Kind::Usage, 100)
+				.update(tangram_index::update::Kind::Usage, 100)
 				.await
 				.unwrap()
 				.count
@@ -1675,7 +1675,7 @@ async fn tag_storage_follows_captured_object_permissions() {
 			};
 			index.put_tags(&[arg]).await.unwrap();
 			while index
-				.update_batch(tangram_index::update::Kind::Usage, 100)
+				.update(tangram_index::update::Kind::Usage, 100)
 				.await
 				.unwrap()
 				.count
@@ -1852,7 +1852,7 @@ async fn tag_storage_follows_captured_process_permissions() {
 			};
 			index.put_permissions(&[arg]).await.unwrap();
 			while index
-				.update_batch(tangram_index::update::Kind::Usage, 100)
+				.update(tangram_index::update::Kind::Usage, 100)
 				.await
 				.unwrap()
 				.count
@@ -1872,7 +1872,7 @@ async fn tag_storage_follows_captured_process_permissions() {
 			};
 			index.write(arg).await.unwrap().unwrap();
 			while index
-				.update_batch(tangram_index::update::Kind::Usage, 100)
+				.update(tangram_index::update::Kind::Usage, 100)
 				.await
 				.unwrap()
 				.count
@@ -1989,7 +1989,7 @@ async fn tag_storage_updates_permissions_after_push_retention_and_capture() {
 	};
 	index.put_permissions(&[permission.clone()]).await.unwrap();
 	while index
-		.update_batch(tangram_index::update::Kind::Usage, 100)
+		.update(tangram_index::update::Kind::Usage, 100)
 		.await
 		.unwrap()
 		.count
@@ -2035,7 +2035,7 @@ async fn tag_storage_updates_permissions_after_push_retention_and_capture() {
 	.into();
 	index.put_permissions(&[permission]).await.unwrap();
 	while index
-		.update_batch(tangram_index::update::Kind::Usage, 100)
+		.update(tangram_index::update::Kind::Usage, 100)
 		.await
 		.unwrap()
 		.count
@@ -2075,7 +2075,7 @@ async fn account_storage_uses_cached_references_until_a_parent_changes() {
 	};
 	index.write(arg).await.unwrap().unwrap();
 	while index
-		.update_batch(tangram_index::update::Kind::Usage, 100)
+		.update(tangram_index::update::Kind::Usage, 100)
 		.await
 		.unwrap()
 		.count
@@ -2305,7 +2305,7 @@ async fn tag_storage_merges_queued_permissions_and_retains_the_other_tag() {
 		index.put_permissions(&[arg]).await.unwrap();
 	}
 	while index
-		.update_batch(tangram_index::update::Kind::Usage, 100)
+		.update(tangram_index::update::Kind::Usage, 100)
 		.await
 		.unwrap()
 		.count
@@ -2440,7 +2440,7 @@ async fn tag_storage_expands_permissions_during_propagation() {
 		}
 		assert_eq!(
 			index
-				.update_batch(tangram_index::update::Kind::Usage, 1)
+				.update(tangram_index::update::Kind::Usage, 1)
 				.await
 				.unwrap()
 				.count,
@@ -2472,7 +2472,7 @@ async fn tag_storage_expands_permissions_during_propagation() {
 	let mut drained = false;
 	for _ in 0..128 {
 		if index
-			.update_batch(tangram_index::update::Kind::Usage, 1)
+			.update(tangram_index::update::Kind::Usage, 1)
 			.await
 			.unwrap()
 			.count
@@ -2649,7 +2649,7 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 		index.put_permissions(&[arg]).await.unwrap();
 	}
 	while index
-		.update_batch(tangram_index::update::Kind::Usage, 100)
+		.update(tangram_index::update::Kind::Usage, 100)
 		.await
 		.unwrap()
 		.count
@@ -2677,7 +2677,7 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 	} else {
 		assert_eq!(
 			index
-				.update_batch(tangram_index::update::Kind::Usage, 1)
+				.update(tangram_index::update::Kind::Usage, 1)
 				.await
 				.unwrap()
 				.count,
@@ -2714,7 +2714,7 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 	}
 	transaction.commit().unwrap();
 	while index
-		.update_batch(tangram_index::update::Kind::Usage, 100)
+		.update(tangram_index::update::Kind::Usage, 100)
 		.await
 		.unwrap()
 		.count

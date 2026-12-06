@@ -48,7 +48,7 @@ async fn propagation_preserves_the_wait_version() {
 				"the wait cutoff lost its pending propagation: {oldest:?} > {cutoff}"
 			);
 			index
-				.update_batch(tangram_index::update::Kind::StorageAndMetadata, 1, 0, 2)
+				.update(tangram_index::update::Kind::StorageAndMetadata, 1, 0, 2)
 				.await
 				.unwrap();
 		}
@@ -112,7 +112,7 @@ async fn older_propagation_through_a_completed_node_preserves_the_wait_version()
 
 		// Update the middle directory before the older leaf update, which completes it with the newer version.
 		index
-			.update_batch(
+			.update(
 				tangram_index::update::Kind::StorageAndMetadata,
 				1,
 				partition,
@@ -139,7 +139,7 @@ async fn older_propagation_through_a_completed_node_preserves_the_wait_version()
 				"the wait cutoff lost its pending propagation: {transaction_id} > {cutoff}"
 			);
 			index
-				.update_batch(
+				.update(
 					tangram_index::update::Kind::StorageAndMetadata,
 					1,
 					partition,
@@ -253,7 +253,7 @@ async fn count(index: &Index, id: &tg::object::Id) -> Option<u64> {
 async fn drain(index: &Index) {
 	for _ in 0..100 {
 		if index
-			.update_batch(tangram_index::update::Kind::StorageAndMetadata, 1024, 0, 2)
+			.update(tangram_index::update::Kind::StorageAndMetadata, 1024, 0, 2)
 			.await
 			.unwrap()
 			.count

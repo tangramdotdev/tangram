@@ -11,10 +11,10 @@ impl Index {
 	pub(crate) async fn touch_objects_with_account_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
-		arg: &crate::TouchObjects,
+		arg: &tangram_index::object::touch::Arg,
 		partition_totals: crate::PartitionTotals,
 	) -> tg::Result<ControlFlow<Vec<Option<tangram_index::object::Object>>, fdb::FdbError>> {
-		let crate::TouchObjects {
+		let tangram_index::object::touch::Arg {
 			account,
 			ids,
 			permissions,

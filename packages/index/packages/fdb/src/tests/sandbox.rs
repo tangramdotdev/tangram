@@ -52,7 +52,7 @@ async fn put(index: &Index, arg: tangram_index::sandbox::put::Arg) -> tg::Result
 	let arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutSandbox(Box::new(arg))],
 	};
-	index.write(arg).await.unwrap()
+	index.write(arg).await.unwrap().map(|_| ())
 }
 
 async fn status(index: &Index, id: &tg::sandbox::Id) -> (u64, tg::sandbox::Status) {
@@ -153,6 +153,7 @@ async fn write_again(
 	})
 	.await
 	.unwrap()
+	.map(|_| ())
 }
 
 /// Check that a retry of a write of a stopped sandbox, whose earlier attempt may have committed, is accepted as its own write if the index has what it produces, and is rejected otherwise.

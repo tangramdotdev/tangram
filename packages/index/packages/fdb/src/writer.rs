@@ -224,15 +224,8 @@ impl Index {
 			Request::ExpireUsage(_) => {
 				Response::ExpireUsageOutput(tangram_index::usage::expire::Output::default())
 			},
-			Request::Write(_) => Response::Mutation(Ok(())),
-			Request::Capture(_)
-			| Request::PutIndexer(_)
-			| Request::PutScheduler(_)
-			| Request::UpdateIndexer(_) => Response::Unit,
+			Request::Write(_) => Response::Write(Ok(Vec::new())),
 			Request::GetUsage { .. } => Response::Usage(tangram_index::usage::Aggregate::default()),
-			Request::TouchCheckouts(_) => Response::Checkouts(Vec::new()),
-			Request::TouchObjects(_) => Response::Objects(Vec::new()),
-			Request::TouchProcesses(_) => Response::Processes(Vec::new()),
 			Request::Update(_) => Response::UpdateOutput(tangram_index::update::Output::default()),
 		}
 	}
@@ -246,10 +239,6 @@ impl Index {
 				let operations = arg.writes.into_iter().map(Operation::Write).collect();
 				(operations, Kind::Write)
 			},
-			Request::Capture(_)
-			| Request::PutIndexer(_)
-			| Request::PutScheduler(_)
-			| Request::UpdateIndexer(_) => unreachable!(),
 			Request::Clean(crate::Clean {
 				batch_size,
 				max_object_touched_at,
@@ -289,64 +278,6 @@ impl Index {
 					period,
 				},
 			),
-			Request::TouchCheckouts(crate::TouchCheckouts {
-				ids,
-				time_to_touch,
-				touched_at,
-			}) => {
-				let operations = ids.into_iter().map(Operation::TouchCheckout).collect();
-				(
-					operations,
-					Kind::TouchCheckouts {
-						time_to_touch,
-						touched_at,
-					},
-				)
-			},
-			Request::TouchObjects(crate::TouchObjects {
-				account,
-				ids,
-				permissions,
-				time_to_touch,
-				touched_at,
-			}) => {
-				let permissions = Self::operation_permissions(permissions, ids.len());
-				let operations = std::iter::zip(ids, permissions)
-					.map(|(id, permissions)| Operation::TouchObject(id, permissions))
-					.collect();
-				(
-					operations,
-					Kind::TouchObjects {
-						account,
-						time_to_touch,
-						touched_at,
-					},
-				)
-			},
-			Request::TouchProcesses(crate::TouchProcesses {
-				account,
-				data,
-				ids,
-				permissions,
-				put_account,
-				time_to_touch,
-				touched_at,
-			}) => {
-				let permissions = Self::operation_permissions(permissions, ids.len());
-				let operations = std::iter::zip(ids, permissions)
-					.map(|(id, permissions)| Operation::TouchProcess(id, permissions))
-					.collect();
-				(
-					operations,
-					Kind::TouchProcesses {
-						account,
-						data,
-						put_account,
-						time_to_touch,
-						touched_at,
-					},
-				)
-			},
 			Request::Update(crate::Update {
 				batch_size,
 				kind,
@@ -427,69 +358,6 @@ impl Index {
 					period: *period,
 				}
 			},
-			Kind::TouchCheckouts {
-				time_to_touch,
-				touched_at,
-			} => {
-				let ids = operations
-					.into_iter()
-					.map(|operation| match operation {
-						Operation::TouchCheckout(id) => id,
-						_ => unreachable!(),
-					})
-					.collect();
-				Request::TouchCheckouts(crate::TouchCheckouts {
-					ids,
-					time_to_touch: *time_to_touch,
-					touched_at: *touched_at,
-				})
-			},
-			Kind::TouchObjects {
-				account,
-				time_to_touch,
-				touched_at,
-			} => {
-				let (ids, permissions): (Vec<_>, Vec<_>) = operations
-					.into_iter()
-					.map(|operation| match operation {
-						Operation::TouchObject(id, permissions) => (id, permissions),
-						_ => unreachable!(),
-					})
-					.unzip();
-				let permissions = permissions.into_iter().collect();
-				Request::TouchObjects(crate::TouchObjects {
-					account: account.clone(),
-					ids,
-					permissions,
-					time_to_touch: *time_to_touch,
-					touched_at: *touched_at,
-				})
-			},
-			Kind::TouchProcesses {
-				account,
-				data,
-				put_account,
-				time_to_touch,
-				touched_at,
-			} => {
-				let (ids, permissions): (Vec<_>, Vec<_>) = operations
-					.into_iter()
-					.map(|operation| match operation {
-						Operation::TouchProcess(id, permissions) => (id, permissions),
-						_ => unreachable!(),
-					})
-					.unzip();
-				let permissions = permissions.into_iter().collect();
-				Request::TouchProcesses(crate::TouchProcesses {
-					account: account.clone(),
-					data: *data,
-					ids,
-					permissions,
-					put_account: *put_account,
-					time_to_touch: *time_to_touch,
-					touched_at: *touched_at,
-				})
-			},
 			Kind::Update {
 				kind,
 				partition_start,
@@ -503,16 +371,6 @@ impl Index {
 		}
 	}
 
-	fn operation_permissions(
-		permissions: Option<Vec<tg::authorization::permission::Set>>,
-		length: usize,
-	) -> Vec<Option<tg::authorization::permission::Set>> {
-		match permissions {
-			Some(permissions) => permissions.into_iter().map(Some).collect(),
-			None => vec![None; length],
-		}
-	}
-
 	fn merge_response(target: &mut tg::Result<Response>, source: Response) {
 		let Ok(target) = target else {
 			return;
@@ -521,19 +379,10 @@ impl Index {
 			(Response::AggregateUsageOutput(existing), Response::AggregateUsageOutput(new)) => {
 				existing.count += new.count;
 			},
-			(Response::Checkouts(existing), Response::Checkouts(new)) => {
-				existing.extend(new);
-			},
-			(Response::Mutation(existing), Response::Mutation(new)) => {
-				if existing.is_ok() {
-					*existing = new;
-				}
-			},
-			(Response::Objects(existing), Response::Objects(new)) => {
-				existing.extend(new);
-			},
-			(Response::Processes(existing), Response::Processes(new)) => {
-				existing.extend(new);
+			(Response::Write(existing), Response::Write(new)) => match (existing.as_mut(), new) {
+				(Ok(existing), Ok(new)) => existing.extend(new),
+				(Ok(_), Err(error)) => *existing = Err(error),
+				(Err(_), _) => (),
 			},
 			(Response::CleanOutput(existing), Response::CleanOutput(new)) => {
 				existing.checkout_bytes += new.checkout_bytes;
@@ -622,7 +471,7 @@ impl Index {
 					},
 				};
 				match result {
-					Ok(result) => Self::complete_tracker(&tracker, Ok(Response::Mutation(result))),
+					Ok(result) => Self::complete_tracker(&tracker, Ok(Response::Write(result))),
 					Err(error) => Self::fail_tracker(&tracker, &error),
 				}
 			},
@@ -684,7 +533,6 @@ impl Index {
 				request,
 				Request::AggregateUsage(_)
 					| Request::Write(_)
-					| Request::Capture(_)
 					| Request::Clean(_)
 					| Request::ExpireUsage(_)
 					| Request::GetUsage { .. }
@@ -824,13 +672,8 @@ impl Index {
 			storage_relation_batch_size,
 			..
 		} = config;
-		let partition_total = partition_totals.cleaning;
 		let usage_partition_total = partition_totals.usage;
 		let response = match request {
-			Request::Capture(entry) => {
-				Self::complete_capture_with_transaction(txn, subspace, entry);
-				Response::Unit
-			},
 			Request::AggregateUsage(arg) => {
 				let result = Self::aggregate_usage_with_transaction(txn, subspace, arg).await;
 				let output = crate::propagate!(result);
@@ -847,7 +690,7 @@ impl Index {
 				)
 				.await;
 				let result = crate::propagate!(result);
-				Response::Mutation(result)
+				Response::Write(result)
 			},
 			Request::Clean(crate::Clean {
 				batch_size,
@@ -902,55 +745,6 @@ impl Index {
 				let output = crate::propagate!(result);
 				Response::Usage(output)
 			},
-			Request::PutIndexer(arg) => {
-				let result = Self::put_indexer_with_transaction(txn, subspace, arg).await;
-				crate::propagate!(result);
-				Response::Unit
-			},
-			Request::PutScheduler(arg) => {
-				let result = Self::put_scheduler_with_transaction(txn, subspace, arg).await;
-				crate::propagate!(result);
-				Response::Unit
-			},
-			Request::TouchCheckouts(crate::TouchCheckouts {
-				ids,
-				time_to_touch,
-				touched_at,
-			}) => {
-				let result = Self::touch_checkouts_with_transaction(
-					txn,
-					subspace,
-					ids,
-					*touched_at,
-					*time_to_touch,
-					partition_total,
-				)
-				.await;
-				let output = crate::propagate!(result);
-				Response::Checkouts(output)
-			},
-			Request::TouchObjects(arg) => {
-				let result = Self::touch_objects_with_account_with_transaction(
-					txn,
-					subspace,
-					arg,
-					partition_totals,
-				)
-				.await;
-				let output = crate::propagate!(result);
-				Response::Objects(output)
-			},
-			Request::TouchProcesses(arg) => {
-				let result = Self::touch_processes_with_account_with_transaction(
-					txn,
-					subspace,
-					arg,
-					partition_totals,
-				)
-				.await;
-				let output = crate::propagate!(result);
-				Response::Processes(output)
-			},
 			Request::Update(crate::Update {
 				batch_size,
 				kind,
@@ -973,11 +767,6 @@ impl Index {
 				.await;
 				let output = crate::propagate!(result);
 				Response::UpdateOutput(output)
-			},
-			Request::UpdateIndexer(arg) => {
-				let result = Self::update_indexer_with_transaction(txn, subspace, arg).await;
-				crate::propagate!(result);
-				Response::Unit
 			},
 		};
 
@@ -1073,6 +862,7 @@ impl Metrics {
 fn write_kind(write: &tangram_index::Write) -> &'static str {
 	match write {
 		tangram_index::Write::PutRunner(_) => "put_runner",
+		tangram_index::Write::DeleteCapture(_) => "delete_capture",
 		tangram_index::Write::DeleteCheckout(_) => "delete_checkout",
 		tangram_index::Write::DeleteDelegations(_) => "delete_delegations",
 		tangram_index::Write::DeleteGroup(_) => "delete_group",
@@ -1093,18 +883,24 @@ fn write_kind(write: &tangram_index::Write) -> &'static str {
 		tangram_index::Write::PutDelegation(_) => "put_delegation",
 		tangram_index::Write::PutGroup(_) => "put_group",
 		tangram_index::Write::PutGroupMember(_) => "put_group_member",
+		tangram_index::Write::PutIndexer(_) => "put_indexer",
 		tangram_index::Write::PutObject(_) => "put_object",
 		tangram_index::Write::PutOrganization(_) => "put_organization",
 		tangram_index::Write::PutOrganizationMember(_) => "put_organization_member",
 		tangram_index::Write::PutPermission(_) => "put_permission",
 		tangram_index::Write::PutProcess(_) => "put_process",
 		tangram_index::Write::PutSandbox(_) => "put_sandbox",
+		tangram_index::Write::PutScheduler(_) => "put_scheduler",
 		tangram_index::Write::PutSchedulerProcess(_) => "put_scheduler_process",
 		tangram_index::Write::PutSchedulerSandbox(_) => "put_scheduler_sandbox",
 		tangram_index::Write::PutSecret(_) => "put_secret",
 		tangram_index::Write::PutSync(_) => "put_sync",
 		tangram_index::Write::PutTag(_) => "put_tag",
 		tangram_index::Write::PutUser(_) => "put_user",
+		tangram_index::Write::TouchCheckouts(_) => "touch_checkouts",
+		tangram_index::Write::TouchObjects(_) => "touch_objects",
+		tangram_index::Write::TouchProcesses(_) => "touch_processes",
+		tangram_index::Write::UpdateIndexer(_) => "update_indexer",
 	}
 }
 
@@ -1117,19 +913,19 @@ mod tests {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let tracker = Arc::new(Mutex::new(RequestTracker {
 			remaining: 3,
-			response: Ok(Response::Mutation(Ok(()))),
+			response: Ok(Response::Write(Ok(Vec::new()))),
 			sender: Some(sender),
 		}));
 		Index::complete_tracker(
 			&tracker,
-			Ok(Response::Mutation(Err(tg::error!("first rejection")))),
+			Ok(Response::Write(Err(tg::error!("first rejection")))),
 		);
-		Index::complete_tracker(&tracker, Ok(Response::Mutation(Ok(()))));
+		Index::complete_tracker(&tracker, Ok(Response::Write(Ok(Vec::new()))));
 		Index::complete_tracker(
 			&tracker,
-			Ok(Response::Mutation(Err(tg::error!("second rejection")))),
+			Ok(Response::Write(Err(tg::error!("second rejection")))),
 		);
-		let Response::Mutation(result) = receiver.await.unwrap().unwrap() else {
+		let Response::Write(result) = receiver.await.unwrap().unwrap() else {
 			panic!()
 		};
 		assert_eq!(
@@ -1143,12 +939,12 @@ mod tests {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let tracker = Arc::new(Mutex::new(RequestTracker {
 			remaining: 2,
-			response: Ok(Response::Mutation(Ok(()))),
+			response: Ok(Response::Write(Ok(Vec::new()))),
 			sender: Some(sender),
 		}));
 		Index::complete_tracker(
 			&tracker,
-			Ok(Response::Mutation(Err(tg::error!("logic rejection")))),
+			Ok(Response::Write(Err(tg::error!("logic rejection")))),
 		);
 		Index::fail_tracker(&tracker, &tg::error!("transaction failure"));
 		let error = receiver.await.unwrap().err().unwrap();

@@ -44,11 +44,6 @@ pub trait Index {
 		partition_end: u64,
 	) -> impl Future<Output = tg::Result<Vec<crate::capture::Entry>>> + Send;
 
-	fn complete_capture(
-		&self,
-		entry: &crate::capture::Entry,
-	) -> impl Future<Output = tg::Result<()>> + Send;
-
 	fn get_permissions(
 		&self,
 		args: &[crate::permission::get::Arg],

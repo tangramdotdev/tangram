@@ -90,7 +90,7 @@ async fn writes_with_the_same_affinity_submitted_together_share_a_transaction() 
 		.map(operation_count)
 		.collect::<Vec<_>>();
 	assert_eq!(counts, [1, 2]);
-	complete(batch, &Ok(Response::Mutation(Ok(()))));
+	complete(batch, &Ok(Response::Write(Ok(Vec::new()))));
 	assert!(first.await.unwrap().is_ok());
 	assert!(second.await.unwrap().is_ok());
 }
@@ -168,12 +168,12 @@ async fn a_request_split_across_lanes_answers_once_with_the_first_error() {
 	// The request answers only after both parts complete, with the first rejection.
 	complete(
 		&batches[0].1,
-		&Ok(Response::Mutation(Err(tg::error!("rejected")))),
+		&Ok(Response::Write(Err(tg::error!("rejected")))),
 	);
 	let mut receiver = receiver;
 	assert!(receiver.try_recv().is_err());
-	complete(&batches[1].1, &Ok(Response::Mutation(Ok(()))));
-	let Response::Mutation(result) = receiver.await.unwrap().unwrap() else {
+	complete(&batches[1].1, &Ok(Response::Write(Ok(Vec::new()))));
+	let Response::Write(result) = receiver.await.unwrap().unwrap() else {
 		panic!()
 	};
 	assert_eq!(result.unwrap_err().message().as_deref(), Some("rejected"));
@@ -190,13 +190,13 @@ async fn writes_larger_than_a_batch_are_split_and_answer_once() {
 			break;
 		};
 		sizes.push(batch.requests.iter().map(operation_count).sum::<usize>());
-		complete(&batch, &Ok(Response::Mutation(Ok(()))));
+		complete(&batch, &Ok(Response::Write(Ok(Vec::new()))));
 		lanes.complete(lane);
 	}
 	assert_eq!(sizes, [1_000, 1_000, 500]);
 	assert!(matches!(
 		receiver.await.unwrap().unwrap(),
-		Response::Mutation(Ok(()))
+		Response::Write(Ok(_))
 	));
 }
 
@@ -229,10 +229,10 @@ async fn a_write_with_a_conditional_put_is_never_split() {
 		[3],
 		"the conditional write was split across transactions"
 	);
-	complete(batch, &Ok(Response::Mutation(Ok(()))));
+	complete(batch, &Ok(Response::Write(Ok(Vec::new()))));
 	assert!(matches!(
 		receiver.await.unwrap().unwrap(),
-		Response::Mutation(Ok(()))
+		Response::Write(Ok(_))
 	));
 }
 

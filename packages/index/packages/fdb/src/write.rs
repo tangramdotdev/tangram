@@ -6,13 +6,16 @@ use {
 };
 
 impl Index {
-	pub async fn write(&self, arg: tangram_index::write::Arg) -> tg::Result<tg::Result<()>> {
+	pub async fn write(
+		&self,
+		arg: tangram_index::write::Arg,
+	) -> tg::Result<tg::Result<Vec<tangram_index::write::Output>>> {
 		if arg.is_empty() {
-			return Ok(Ok(()));
+			return Ok(Ok(Vec::new()));
 		}
 		let request = Request::Write(arg);
 		let response = self.send_write_request(request).await?;
-		let Response::Mutation(result) = response else {
+		let Response::Write(result) = response else {
 			return Err(tg::error!("unexpected write response"));
 		};
 
@@ -26,7 +29,7 @@ impl Index {
 		partition_totals: crate::PartitionTotals,
 		process_data_fragment_size: usize,
 		maybe_committed: bool,
-	) -> tg::Result<ControlFlow<tg::Result<()>, fdb::FdbError>> {
+	) -> tg::Result<ControlFlow<tg::Result<Vec<tangram_index::write::Output>>, fdb::FdbError>> {
 		let partition_total = partition_totals.cleaning;
 
 		// Read the records of the sandboxes that the conditional puts change.
@@ -51,12 +54,13 @@ impl Index {
 					Self::is_write_applied_with_transaction(txn, subspace, writes).await
 				);
 				if applied {
-					return Ok(ControlFlow::Break(Ok(())));
+					return Ok(ControlFlow::Break(Ok(Vec::new())));
 				}
 			}
 			return Ok(ControlFlow::Break(Err(error)));
 		}
 
+		let mut outputs = Vec::new();
 		let mut rejection = None;
 		for write in writes {
 			// Skip a grant from a finished process to a process that it does not list as a child.
@@ -76,6 +80,9 @@ impl Index {
 			}
 
 			match write {
+				tangram_index::Write::DeleteCapture(arg) => {
+					Self::delete_capture_with_transaction(txn, subspace, arg);
+				},
 				tangram_index::Write::DeleteDelegations(arg) => {
 					crate::propagate!(
 						Self::delete_delegations_for_subject_with_transaction(
@@ -246,6 +253,9 @@ impl Index {
 						.await
 					);
 				},
+				tangram_index::Write::PutIndexer(arg) => {
+					crate::propagate!(Self::put_indexer_with_transaction(txn, subspace, arg).await);
+				},
 				tangram_index::Write::PutGroupMember(arg) => {
 					crate::propagate!(Self::put_group_members_with_transaction(
 						txn,
@@ -346,6 +356,11 @@ impl Index {
 						rejection.get_or_insert(error);
 					}
 				},
+				tangram_index::Write::PutScheduler(arg) => {
+					crate::propagate!(
+						Self::put_scheduler_with_transaction(txn, subspace, arg).await
+					);
+				},
 				tangram_index::Write::PutSchedulerProcess(arg) => {
 					crate::propagate!(
 						Self::put_scheduler_process_with_transaction(txn, subspace, arg).await
@@ -387,11 +402,56 @@ impl Index {
 							.await
 					);
 				},
+				tangram_index::Write::TouchCheckouts(arg) => {
+					let output = crate::propagate!(
+						Self::touch_checkouts_with_transaction(
+							txn,
+							subspace,
+							&arg.ids,
+							arg.touched_at,
+							arg.time_to_touch,
+							partition_total,
+						)
+						.await
+					);
+					outputs.push(tangram_index::write::Output::Checkouts(output));
+				},
+				tangram_index::Write::TouchObjects(arg) => {
+					arg.validate()?;
+					let output = crate::propagate!(
+						Self::touch_objects_with_account_with_transaction(
+							txn,
+							subspace,
+							arg,
+							partition_totals,
+						)
+						.await
+					);
+					outputs.push(tangram_index::write::Output::Objects(output));
+				},
+				tangram_index::Write::TouchProcesses(arg) => {
+					arg.validate()?;
+					let output = crate::propagate!(
+						Self::touch_processes_with_account_with_transaction(
+							txn,
+							subspace,
+							arg,
+							partition_totals,
+						)
+						.await
+					);
+					outputs.push(tangram_index::write::Output::Processes(output));
+				},
+				tangram_index::Write::UpdateIndexer(arg) => {
+					crate::propagate!(
+						Self::update_indexer_with_transaction(txn, subspace, arg).await
+					);
+				},
 			}
 		}
 
 		// Return the first rejection, since a rejected write does not affect the other writes.
-		let result = rejection.map_or(Ok(()), Err);
+		let result = rejection.map_or(Ok(outputs), Err);
 
 		Ok(ControlFlow::Break(result))
 	}

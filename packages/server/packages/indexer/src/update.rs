@@ -39,12 +39,9 @@ impl Indexer {
 			let output = tangram_futures::retry(&retry, || async {
 				let futures = partition::ranges(partition_start, partition_end, config.concurrency)
 					.map(|range| {
-						self.server.index.update_batch(
-							kind,
-							config.batch_size,
-							range.start,
-							range.end,
-						)
+						self.server
+							.index
+							.update(kind, config.batch_size, range.start, range.end)
 					});
 				let result = future::try_join_all(futures).await.map(|outputs| {
 					outputs.into_iter().fold(

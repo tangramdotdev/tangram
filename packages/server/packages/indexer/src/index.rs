@@ -125,7 +125,7 @@ impl Component {
 			.filter(|arg| arg.data.is_some())
 			.map(|arg| arg.id.clone())
 			.collect::<Vec<_>>();
-		let result = server.index.write(arg).await?;
+		let result = server.index.write(arg).await?.map(|_| ());
 		for id in sandboxes {
 			server
 				.components

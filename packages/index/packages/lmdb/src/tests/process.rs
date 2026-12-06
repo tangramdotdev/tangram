@@ -808,7 +808,7 @@ async fn process_status(index: &Index, id: &tg::process::Id) -> Option<tg::proce
 
 async fn write_all(index: &Index, writes: Vec<tangram_index::Write>) -> tg::Result<()> {
 	let arg = tangram_index::write::Arg { writes };
-	index.write(arg).await.unwrap()
+	index.write(arg).await.unwrap().map(|_| ())
 }
 
 #[tokio::test]

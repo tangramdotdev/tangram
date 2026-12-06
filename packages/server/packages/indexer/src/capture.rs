@@ -4,7 +4,10 @@ use {
 	std::{collections::BTreeMap, ops::ControlFlow},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
-	tangram_index::capture::{Entry, enqueue},
+	tangram_index::{
+		capture::{Entry, enqueue},
+		prelude::*,
+	},
 };
 
 impl Indexer {
@@ -104,9 +107,13 @@ impl Indexer {
 			},
 		}
 
-		// Complete the entry.
-		if let Err(error) = self.server.index.complete_capture(entry).await {
-			return ControlFlow::Continue(error);
+		// Delete the entry.
+		let arg = tangram_index::write::Arg {
+			writes: vec![entry.delete()],
+		};
+		match self.server.index.write(arg).await {
+			Ok(Ok(_)) => (),
+			Ok(Err(error)) | Err(error) => return ControlFlow::Continue(error),
 		}
 
 		ControlFlow::Break(())

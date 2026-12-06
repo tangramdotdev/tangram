@@ -5,13 +5,16 @@ use {
 };
 
 impl Index {
-	pub async fn write(&self, arg: tangram_index::write::Arg) -> tg::Result<tg::Result<()>> {
+	pub async fn write(
+		&self,
+		arg: tangram_index::write::Arg,
+	) -> tg::Result<tg::Result<Vec<tangram_index::write::Output>>> {
 		if arg.is_empty() {
-			return Ok(Ok(()));
+			return Ok(Ok(Vec::new()));
 		}
 		let request = Request::Write(arg);
 		let response = self.send_write_request(request).await?;
-		let Response::Mutation(result) = response else {
+		let Response::Write(result) = response else {
 			return Err(tg::error!("unexpected write response"));
 		};
 
@@ -25,7 +28,7 @@ impl Index {
 		arg: &tangram_index::write::Arg,
 		process_data_fragment_size: usize,
 		usage_partition_total: u64,
-	) -> tg::Result<tg::Result<()>> {
+	) -> tg::Result<tg::Result<Vec<tangram_index::write::Output>>> {
 		// Reject all of the call's writes if one changes a stopped sandbox that is no longer stopped at the boot that the change names.
 		let result = tangram_index::write::check_conditions(&arg.writes, |id| {
 			let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(id.clone()));
@@ -39,6 +42,7 @@ impl Index {
 			return Ok(Err(error));
 		}
 
+		let mut outputs = Vec::new();
 		let mut rejection = None;
 		for write in &arg.writes {
 			// Skip a grant from a finished process to a process that it does not list as a child.
@@ -55,6 +59,9 @@ impl Index {
 			}
 
 			match write {
+				tangram_index::Write::DeleteCapture(arg) => {
+					Self::delete_capture_with_transaction(db, subspace, transaction, arg)?;
+				},
 				tangram_index::Write::DeleteDelegations(arg) => {
 					Self::delete_delegations_for_subject_with_transaction(
 						db,
@@ -186,6 +193,9 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
+				tangram_index::Write::PutIndexer(arg) => {
+					Self::put_indexer_with_transaction(db, subspace, transaction, arg)?;
+				},
 				tangram_index::Write::PutGroupMember(arg) => {
 					Self::put_group_members_with_transaction(
 						db,
@@ -274,6 +284,9 @@ impl Index {
 						rejection.get_or_insert(error);
 					}
 				},
+				tangram_index::Write::PutScheduler(arg) => {
+					Self::put_scheduler_with_transaction(db, subspace, transaction, arg)?;
+				},
 				tangram_index::Write::PutSchedulerProcess(arg) => {
 					Self::put_scheduler_process_with_transaction(db, subspace, transaction, arg)?;
 				},
@@ -307,11 +320,47 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
+				tangram_index::Write::TouchCheckouts(arg) => {
+					let output = Self::touch_checkouts_with_transaction(
+						db,
+						subspace,
+						transaction,
+						&arg.ids,
+						arg.touched_at,
+						arg.time_to_touch,
+					)?;
+					outputs.push(tangram_index::write::Output::Checkouts(output));
+				},
+				tangram_index::Write::TouchObjects(arg) => {
+					arg.validate()?;
+					let output = Self::touch_objects_with_account_with_transaction(
+						db,
+						subspace,
+						transaction,
+						arg,
+						usage_partition_total,
+					)?;
+					outputs.push(tangram_index::write::Output::Objects(output));
+				},
+				tangram_index::Write::TouchProcesses(arg) => {
+					arg.validate()?;
+					let output = Self::touch_processes_with_account_with_transaction(
+						db,
+						subspace,
+						transaction,
+						arg,
+						usage_partition_total,
+					)?;
+					outputs.push(tangram_index::write::Output::Processes(output));
+				},
+				tangram_index::Write::UpdateIndexer(arg) => {
+					Self::update_indexer_with_transaction(db, subspace, transaction, arg)?;
+				},
 			}
 		}
 
 		// Return the first rejection, since a rejected write does not affect the other writes.
-		let result = rejection.map_or(Ok(()), Err);
+		let result = rejection.map_or(Ok(outputs), Err);
 
 		Ok(result)
 	}

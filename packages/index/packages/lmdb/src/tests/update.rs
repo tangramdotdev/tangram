@@ -8,7 +8,7 @@ async fn drain_permission_updates(index: &Index) -> usize {
 	let mut count = 0;
 	loop {
 		let output = index
-			.update_batch(tangram_index::update::Kind::Permission, 100)
+			.update(tangram_index::update::Kind::Permission, 100)
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -338,7 +338,7 @@ async fn separates_update_queues() {
 	}
 
 	let output = index
-		.update_batch(tangram_index::update::Kind::StorageAndMetadata, 100)
+		.update(tangram_index::update::Kind::StorageAndMetadata, 100)
 		.await
 		.unwrap();
 	assert_eq!(output.count, 1);
@@ -365,7 +365,7 @@ async fn separates_update_queues() {
 	);
 
 	let output = index
-		.update_batch(tangram_index::update::Kind::Permission, 100)
+		.update(tangram_index::update::Kind::Permission, 100)
 		.await
 		.unwrap();
 	assert_eq!(output.count, 1);
@@ -385,7 +385,7 @@ async fn separates_update_queues() {
 	);
 
 	let output = index
-		.update_batch(tangram_index::update::Kind::Usage, 100)
+		.update(tangram_index::update::Kind::Usage, 100)
 		.await
 		.unwrap();
 	assert_eq!(output.count, 1);

@@ -5,8 +5,11 @@ pub mod process;
 pub mod put;
 pub mod sandbox;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(
+	Clone, Debug, Eq, PartialEq, tangram_serialize::Deserialize, tangram_serialize::Serialize,
+)]
 pub struct Scheduler {
+	#[tangram_serialize(id = 0)]
 	pub id: tg::scheduler::Id,
 }
 

@@ -4,12 +4,23 @@ pub mod get;
 pub mod put;
 pub mod update;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(
+	Clone, Debug, Eq, PartialEq, tangram_serialize::Deserialize, tangram_serialize::Serialize,
+)]
 pub struct Indexer {
+	#[tangram_serialize(id = 0)]
 	pub archive_read_sequence: u64,
+
+	#[tangram_serialize(id = 1)]
 	pub archive_write_sequence: u64,
+
+	#[tangram_serialize(id = 2)]
 	pub id: tg::indexer::Id,
+
+	#[tangram_serialize(id = 3)]
 	pub index_read_sequence: u64,
+
+	#[tangram_serialize(id = 4)]
 	pub index_write_sequence: u64,
 }
 

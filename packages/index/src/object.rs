@@ -6,6 +6,7 @@ use {
 pub use tg::object::storage;
 
 pub mod put;
+pub mod touch;
 
 #[derive(
 	Clone, Debug, Eq, PartialEq, tangram_serialize::Deserialize, tangram_serialize::Serialize,

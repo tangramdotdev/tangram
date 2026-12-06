@@ -1,8 +1,4 @@
-use {
-	crate::{Index, Request, Response},
-	std::time::Duration,
-	tangram_client::prelude::*,
-};
+use {crate::Index, std::time::Duration, tangram_client::prelude::*};
 
 mod get;
 mod key;
@@ -39,15 +35,20 @@ impl Index {
 		if ids.is_empty() {
 			return Ok(vec![]);
 		}
-		let request = Request::TouchCheckouts(crate::TouchCheckouts {
+		let arg = tangram_index::checkout::touch::Arg {
 			ids: ids.to_vec(),
 			time_to_touch,
 			touched_at,
-		});
-		let response = self.send_write_request(request).await?;
-		let Response::Checkouts(checkouts) = response else {
-			return Err(tg::error!("unexpected write response"));
 		};
+		let write = tangram_index::Write::TouchCheckouts(Box::new(arg));
+		let arg = tangram_index::write::Arg {
+			writes: vec![write],
+		};
+		let output = self.write(arg).await??.into_iter().next();
+		let Some(tangram_index::write::Output::Checkouts(checkouts)) = output else {
+			return Err(tg::error!("unexpected write output"));
+		};
+
 		Ok(checkouts)
 	}
 }

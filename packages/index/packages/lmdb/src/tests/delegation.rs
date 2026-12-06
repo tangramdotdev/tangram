@@ -459,7 +459,7 @@ async fn verified(
 async fn drain(index: &Index) {
 	for _ in 0..100 {
 		if index
-			.update_batch(tangram_index::update::Kind::Permission, 100)
+			.update(tangram_index::update::Kind::Permission, 100)
 			.await
 			.unwrap()
 			.count

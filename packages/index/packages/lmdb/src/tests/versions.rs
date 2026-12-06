@@ -32,7 +32,7 @@ async fn a_batch_preserves_an_older_propagation_when_combining_updates() {
 	// Select both entries before the leaf lowers the middle's pending version.
 	{
 		let mut transaction = index.env.write_txn().unwrap();
-		let output = Index::update_batch_with_transaction(
+		let output = Index::update_with_transaction(
 			&index.db,
 			&index.subspace,
 			&mut transaction,
@@ -82,7 +82,7 @@ async fn a_batch_preserves_an_older_storage_propagation_when_combining_updates()
 	associate(&index, &account, &second.id).await;
 	assert_eq!(
 		index
-			.update_batch(tangram_index::update::Kind::Usage, 2)
+			.update(tangram_index::update::Kind::Usage, 2)
 			.await
 			.unwrap()
 			.count,
@@ -115,7 +115,7 @@ async fn late_storage_puts_preserve_the_oldest_version() {
 	associate(&index, &account, &middle.id).await;
 	assert_eq!(
 		index
-			.update_batch(tangram_index::update::Kind::Usage, 1)
+			.update(tangram_index::update::Kind::Usage, 1)
 			.await
 			.unwrap()
 			.count,
@@ -236,7 +236,7 @@ async fn propagation_versions_reset_and_repeated_updates_stop() {
 			.unwrap();
 			transaction.commit().unwrap();
 		}
-		assert_eq!(index.update_batch(queue, 1).await.unwrap().count, 1);
+		assert_eq!(index.update(queue, 1).await.unwrap().count, 1);
 		let oldest = index
 			.try_get_oldest_update_transaction_id(queue)
 			.await
@@ -356,7 +356,7 @@ fn associated(
 
 async fn drain(index: &Index, kind: tangram_index::update::Kind) {
 	for _ in 0..100 {
-		if index.update_batch(kind, 100).await.unwrap().count == 0 {
+		if index.update(kind, 100).await.unwrap().count == 0 {
 			return;
 		}
 	}

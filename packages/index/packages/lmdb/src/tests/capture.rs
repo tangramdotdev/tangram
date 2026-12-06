@@ -27,16 +27,16 @@ async fn capture_reads_are_bounded_and_leave_entries_until_completed() {
 	);
 	assert!(first.iter().all(|entry| entry.partition == 0));
 	for entry in &first {
-		index.complete_capture(entry).await.unwrap();
+		delete_capture(&index, entry).await;
 	}
 	for entry in &first {
-		index.complete_capture(entry).await.unwrap();
+		delete_capture(&index, entry).await;
 	}
 	let remaining = index.capture_batch(8, 0, 1).await.unwrap();
 	assert_eq!(remaining.len(), 1);
 	assert_eq!(remaining[0].arg.id, vec![3; 16]);
 	for entry in &remaining {
-		index.complete_capture(entry).await.unwrap();
+		delete_capture(&index, entry).await;
 	}
 	assert!(index.capture_batch(8, 0, 1).await.unwrap().is_empty());
 	let transaction = index.env.read_txn().unwrap();
@@ -60,7 +60,7 @@ async fn capture_retries_failed_entries_with_new_arrivals() {
 	}
 	let entries = index.capture_batch(2, 0, 1).await.unwrap();
 	assert_eq!(entries.len(), 2);
-	index.complete_capture(&entries[1]).await.unwrap();
+	delete_capture(&index, &entries[1]).await;
 	for byte in 3..=5 {
 		let mut arg = arg(
 			(tg::process::Id::new().into(), None),
@@ -72,7 +72,7 @@ async fn capture_retries_failed_entries_with_new_arrivals() {
 		assert_eq!(retry.len(), 2);
 		assert_eq!(retry[0].arg.id, entries[0].arg.id);
 		assert_eq!(retry[1].arg.id, vec![byte; 16]);
-		index.complete_capture(&retry[1]).await.unwrap();
+		delete_capture(&index, &retry[1]).await;
 	}
 }
 
@@ -132,7 +132,7 @@ async fn restarting_capture_retains_original_roots_and_partial_permissions() {
 	);
 	write_permissions(&index, write).await;
 	for entry in &entries {
-		index.complete_capture(entry).await.unwrap();
+		delete_capture(&index, entry).await;
 	}
 	assert_eq!(permissions(&index, &second, &subject).len(), 1);
 	assert!(index.capture_batch(1, 0, 1).await.unwrap().is_empty());
@@ -223,7 +223,7 @@ async fn stale_tag_capture_cannot_restore_permissions_or_delegations() {
 		0
 	);
 	for entry in &entries {
-		index.complete_capture(entry).await.unwrap();
+		delete_capture(&index, entry).await;
 	}
 	assert!(index.capture_batch(8, 0, 1).await.unwrap().is_empty());
 	let transaction = index.env.read_txn().unwrap();
@@ -446,6 +446,13 @@ fn arg(destination: (tg::Id, Option<String>), roots: Vec<tg::Referent<tg::Id>>) 
 		roots,
 		version,
 	}
+}
+
+async fn delete_capture(index: &Index, entry: &tangram_index::capture::Entry) {
+	let arg = tangram_index::write::Arg {
+		writes: vec![entry.delete()],
+	};
+	index.write(arg).await.unwrap().unwrap();
 }
 
 async fn enqueue(index: &Index, arg: enqueue::Arg) {

@@ -285,6 +285,7 @@ impl Component {
 				.write(arg)
 				.await
 				.and_then(std::convert::identity)
+				.map(|_| ())
 		};
 		result
 			.map_err(|error| tg::error!(!error, %id, "failed to put the process in the index"))?;

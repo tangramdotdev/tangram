@@ -114,17 +114,17 @@ impl Index {
 		Ok(entries)
 	}
 
-	pub(crate) fn complete_capture_with_transaction(
+	pub(crate) fn delete_capture_with_transaction(
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
-		entry: &Entry,
+		arg: &tangram_index::capture::delete::Arg,
 	) -> tg::Result<()> {
 		let key = Self::pack(
 			subspace,
 			&Key::Capture {
-				id: entry.arg.id.clone(),
-				partition: entry.partition,
+				id: arg.id.clone(),
+				partition: arg.partition,
 			},
 		);
 		db.delete(transaction, &key)
