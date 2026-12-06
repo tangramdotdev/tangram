@@ -1,13 +1,14 @@
 use {
 	super::{Indexer, partition},
 	futures::future,
-	std::ops::ControlFlow,
+	std::ops::{ControlFlow, Range},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
 	tangram_index::prelude::*,
 };
 
 impl Indexer {
+	/// Run the updates of a kind in this indexer's partitions, with one loop for each share of the partitions, so that a slow batch in one share does not delay the others.
 	pub(super) async fn update_task(
 		&self,
 		kind: tangram_index::update::Kind,
@@ -20,6 +21,27 @@ impl Indexer {
 			stopper.wait().await;
 			return Ok(());
 		}
+		let finish_tasks = tangram_futures::task::Map::<tg::process::Id, ()>::default();
+		let futures = partition::ranges(partition_start, partition_end, config.concurrency).map(
+			|partitions| {
+				self.update_partitions(kind, config.batch_size, partitions, &finish_tasks, stopper)
+			},
+		);
+		future::try_join_all(futures).await?;
+		finish_tasks.wait().await;
+
+		Ok(())
+	}
+
+	/// Update one batch after another in a range of partitions until the indexer stops, and wait for the poll interval when the partitions have no updates.
+	async fn update_partitions(
+		&self,
+		kind: tangram_index::update::Kind,
+		batch_size: usize,
+		partitions: Range<u64>,
+		finish_tasks: &tangram_futures::task::Map<tg::process::Id, ()>,
+		stopper: &Stopper,
+	) -> tg::Result<()> {
 		let checkpoint = match kind {
 			tangram_index::update::Kind::Permission => "indexer.update.permission.batch",
 			tangram_index::update::Kind::StorageAndMetadata => {
@@ -27,31 +49,16 @@ impl Indexer {
 			},
 			tangram_index::update::Kind::Usage => "indexer.update.usage.batch",
 		};
-		let finish_tasks = tangram_futures::task::Map::<tg::process::Id, ()>::default();
 		let poll_interval = self.server.config.indexer.updates.poll_interval;
 		let retry = self.server.config.indexer.retry.clone().into();
-		loop {
-			if stopper.stopped() {
-				finish_tasks.wait().await;
-				return Ok(());
-			}
+		while !stopper.stopped() {
 			tangram_server_core::checkpoint!(self.server, checkpoint).await;
 			let output = tangram_futures::retry(&retry, || async {
-				let futures = partition::ranges(partition_start, partition_end, config.concurrency)
-					.map(|range| {
-						self.server
-							.index
-							.update(kind, config.batch_size, range.start, range.end)
-					});
-				let result = future::try_join_all(futures).await.map(|outputs| {
-					outputs.into_iter().fold(
-						tangram_index::update::Output::default(),
-						|mut output, next| {
-							output.merge(next);
-							output
-						},
-					)
-				});
+				let result = self
+					.server
+					.index
+					.update(kind, batch_size, partitions.start, partitions.end)
+					.await;
 				match result {
 					Ok(output) => Ok(ControlFlow::Break(output)),
 					Err(error) => {
@@ -62,30 +69,30 @@ impl Indexer {
 				}
 			})
 			.await?;
-			if output.count > 0 {
-				tracing::debug!(
-					?kind,
-					count = output.count,
-					"processed an index update batch"
-				);
-			}
 			if output.count == 0 {
 				tokio::select! {
 					() = stopper.wait() => {},
 					() = tokio::time::sleep(poll_interval) => {},
 				}
-			} else {
-				self.component.index_changed.notify_waiters();
-				for process in output.processes_with_depth_exceeded {
-					let indexer = self.clone();
-					finish_tasks.get_or_spawn(process.clone(), |_| async move {
-						if let Err(error) = indexer.finish_process_for_max_depth(&process).await {
-							tracing::error!(error = %error.trace(), %process, "failed to finish the process that exceeded the maximum depth");
-						}
-					});
-				}
+				continue;
+			}
+			tracing::debug!(
+				?kind,
+				count = output.count,
+				"processed an index update batch"
+			);
+			self.component.index_changed.notify_waiters();
+			for process in output.processes_with_depth_exceeded {
+				let indexer = self.clone();
+				finish_tasks.get_or_spawn(process.clone(), |_| async move {
+					if let Err(error) = indexer.finish_process_for_max_depth(&process).await {
+						tracing::error!(error = %error.trace(), %process, "failed to finish the process that exceeded the maximum depth");
+					}
+				});
 			}
 		}
+
+		Ok(())
 	}
 
 	async fn finish_process_for_max_depth(&self, id: &tg::process::Id) -> tg::Result<()> {
