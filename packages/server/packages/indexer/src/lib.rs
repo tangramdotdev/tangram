@@ -82,8 +82,8 @@ struct Tasks {
 	object_cache: Task<tg::Result<()>>,
 	queue_checkpoints: SharedTask<tg::Result<()>>,
 	request: SharedTask<tg::Result<()>>,
-	usage_propagation_update: Task<tg::Result<()>>,
 	usage_aggregation_update: Task<tg::Result<()>>,
+	usage_propagation_update: Task<tg::Result<()>>,
 	wait: SharedTask<tg::Result<()>>,
 	write: SharedTask<tg::Result<()>>,
 }
@@ -552,8 +552,8 @@ impl Component {
 			object_cache: object_cache_task,
 			queue_checkpoints: queue_checkpoints_task,
 			request: request_task,
-			usage_propagation_update: usage_propagation_update_task,
 			usage_aggregation_update: usage_aggregation_update_task,
+			usage_propagation_update: usage_propagation_update_task,
 			wait: wait_task,
 			write: write_task,
 		};
@@ -657,8 +657,8 @@ impl Indexer {
 			object_cache,
 			queue_checkpoints,
 			request,
-			usage_propagation_update,
 			usage_aggregation_update,
+			usage_propagation_update,
 			wait,
 			write,
 		} = tasks;
