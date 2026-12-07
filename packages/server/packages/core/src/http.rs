@@ -1,5 +1,8 @@
 use {
-	crate::{Context, Origin, Server},
+	crate::{
+		Context, Origin, Server,
+		context::{Client, Credentials},
+	},
 	futures::{FutureExt as _, future},
 	std::{
 		path::Path,
@@ -217,8 +220,6 @@ impl Server {
 			.with_description("Number of active HTTP connections")
 			.build();
 
-		let service = self.service(origin, stopper.clone());
-
 		loop {
 			// Accept a new connection.
 			let accept = async {
@@ -257,18 +258,21 @@ impl Server {
 			};
 			task_tracker.spawn({
 				let server = self.clone();
-				let service = service.clone();
 				let stopper = stopper.clone();
 				#[cfg(feature = "tls")]
 				let tls = tls.clone();
 				async move {
 					match stream {
 						Stream::Stdio(stream) => {
+							let client = Client::Stream;
+							let service = server.service(origin, client, stopper.clone());
 							server
 								.serve_connection(stream, service, idle_timeout, http2, stopper)
 								.await;
 						},
 						Stream::Tcp(stream) => {
+							let client = Client::Tcp;
+							let service = server.service(origin, client, stopper.clone());
 							#[cfg(feature = "tls")]
 							if let Some(tls) = tls {
 								match tls.accept(stream).await {
@@ -301,12 +305,27 @@ impl Server {
 								.await;
 						},
 						Stream::Unix(stream) => {
+							// Refuse a connection whose peer's credentials cannot be read, so that every Unix client carries its credentials.
+							let credentials = match unix_credentials(&stream) {
+								Ok(credentials) => credentials,
+								Err(error) => {
+									tracing::error!(
+										?error,
+										"failed to get the credentials of the peer"
+									);
+									return;
+								},
+							};
+							let client = Client::Unix(credentials);
+							let service = server.service(origin, client, stopper.clone());
 							server
 								.serve_connection(stream, service, idle_timeout, http2, stopper)
 								.await;
 						},
 						#[cfg(feature = "vsock")]
 						Stream::Vsock(stream) => {
+							let client = Client::Stream;
+							let service = server.service(origin, client, stopper.clone());
 							server
 								.serve_connection(stream, service, idle_timeout, http2, stopper)
 								.await;
@@ -325,7 +344,7 @@ impl Server {
 		task_tracker.wait().await;
 	}
 
-	fn service(&self, origin: Origin, stopper: Stopper) -> Service {
+	fn service(&self, origin: Origin, client: Client, stopper: Stopper) -> Service {
 		let builder = tower::ServiceBuilder::new()
 			.layer(tangram_http::layer::metrics::MetricsLayer::new())
 			.layer(tangram_http::layer::tracing::TracingLayer::new())
@@ -373,6 +392,7 @@ impl Server {
 		Service::new(builder.service_fn({
 			let server = self.clone();
 			move |mut request: http::Request<BoxBody>| {
+				let client = client.clone();
 				let origin = origin;
 				let server = server.clone();
 				let stopper = stopper.clone();
@@ -384,6 +404,7 @@ impl Server {
 
 					let context = Context {
 						billing_ready: false,
+						client: Some(client),
 						id: None,
 						local_process_control: false,
 						origin,
@@ -404,7 +425,8 @@ impl Server {
 	where
 		S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 	{
-		let service = self.service(origin, stopper.clone());
+		let client = Client::Stream;
+		let service = self.service(origin, client, stopper.clone());
 		let idle_timeout = self.http_idle_timeout();
 		let http2 = self.config.http.http2;
 		self.serve_connection(stream, service, idle_timeout, http2, stopper)
@@ -836,6 +858,92 @@ fn request_timeout_response() -> http::Response<BoxBody> {
 		.bytes(bytes)
 		.unwrap()
 		.boxed_body()
+}
+
+// Get the uid, the gid, and the supplementary groups of the process at the other end of a Unix socket.
+#[cfg(target_os = "linux")]
+fn unix_credentials(stream: &tokio::net::UnixStream) -> std::io::Result<Credentials> {
+	use std::os::fd::AsRawFd as _;
+
+	// Get the uid and the gid.
+	let credentials = stream.peer_cred()?;
+	let uid = credentials.uid();
+	let gid = credentials.gid();
+
+	// Get the supplementary groups, growing the buffer until it is large enough.
+	const SO_PEERGROUPS: libc::c_int = 59;
+	let fd = stream.as_raw_fd();
+	let mut groups = vec![0 as libc::gid_t; 64];
+	loop {
+		let mut length = libc::socklen_t::try_from(groups.len() * size_of::<libc::gid_t>())
+			.map_err(std::io::Error::other)?;
+		// SAFETY: The buffer is valid for writes of the length that is passed.
+		let ret = unsafe {
+			libc::getsockopt(
+				fd,
+				libc::SOL_SOCKET,
+				SO_PEERGROUPS,
+				groups.as_mut_ptr().cast(),
+				&raw mut length,
+			)
+		};
+		if ret == 0 {
+			groups.truncate(length as usize / size_of::<libc::gid_t>());
+			break;
+		}
+		let error = std::io::Error::last_os_error();
+		if error.raw_os_error() != Some(libc::ERANGE) {
+			return Err(error);
+		}
+		let len = (length as usize / size_of::<libc::gid_t>()).max(groups.len() * 2);
+		groups.resize(len, 0);
+	}
+
+	let credentials = Credentials { gid, groups, uid };
+
+	Ok(credentials)
+}
+
+// Get the uid, the gid, and the supplementary groups of the process at the other end of a Unix socket.
+#[cfg(target_os = "macos")]
+fn unix_credentials(stream: &tokio::net::UnixStream) -> std::io::Result<Credentials> {
+	use std::os::fd::AsRawFd as _;
+
+	// Get the credentials, whose first group is the effective gid.
+	let fd = stream.as_raw_fd();
+	// SAFETY: The struct is plain data, for which zeroes are valid.
+	let mut xucred: libc::xucred = unsafe { std::mem::zeroed() };
+	let mut length =
+		libc::socklen_t::try_from(size_of::<libc::xucred>()).map_err(std::io::Error::other)?;
+	// SAFETY: The struct is valid for writes of the length that is passed.
+	let ret = unsafe {
+		libc::getsockopt(
+			fd,
+			libc::SOL_LOCAL,
+			libc::LOCAL_PEERCRED,
+			(&raw mut xucred).cast(),
+			&raw mut length,
+		)
+	};
+	if ret != 0 {
+		return Err(std::io::Error::last_os_error());
+	}
+	if xucred.cr_version != libc::XUCRED_VERSION {
+		return Err(std::io::Error::other("invalid peer credentials version"));
+	}
+	let count = usize::try_from(xucred.cr_ngroups)
+		.map_err(std::io::Error::other)?
+		.min(xucred.cr_groups.len());
+	let Some((gid, groups)) = xucred.cr_groups[..count].split_first() else {
+		return Err(std::io::Error::other("missing the peer's groups"));
+	};
+	let credentials = Credentials {
+		gid: *gid,
+		groups: groups.to_vec(),
+		uid: xucred.cr_uid,
+	};
+
+	Ok(credentials)
 }
 
 #[cfg(all(test, not(feature = "tls")))]
