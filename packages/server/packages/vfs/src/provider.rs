@@ -1143,7 +1143,6 @@ impl Provider {
 			id: None,
 			local_process_control: false,
 			origin: self.origin,
-			peer: None,
 			principal: self
 				.principal
 				.lock()
@@ -1167,7 +1166,6 @@ impl Provider {
 			id: None,
 			local_process_control: false,
 			origin: tangram_server_core::context::Origin::Host,
-			peer: None,
 			principal,
 			process: None,
 			sandbox: None,
