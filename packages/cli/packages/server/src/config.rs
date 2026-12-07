@@ -1052,9 +1052,6 @@ fn resolve_indexer(source: &Indexer) -> server::Indexer {
 	if let Some(source) = source.updates {
 		target.updates = resolve_indexer_updates(&source);
 	}
-	if let Some(source) = source.usage_partitions {
-		target.usage_partitions = resolve_indexer_partitions(source);
-	}
 	if let Some(source) = source.writer {
 		target.writer = resolve_indexer_writer(source);
 	}
@@ -3613,11 +3610,8 @@ mod tests {
 					"permissions": { "partitions": { "end": 11, "start": 5 } },
 					"max_process_depth": 64,
 					"storage_and_metadata": { "partitions": { "end": 12, "start": 6 } },
+					"usage_aggregation": { "partitions": { "end": 7, "start": 1 } },
 					"usage_propagation": { "partitions": { "end": 13, "start": 7 } },
-				},
-				"usage_partitions": {
-					"end": 7,
-					"start": 1,
 				},
 			},
 		}))
@@ -3687,8 +3681,8 @@ mod tests {
 		);
 		assert_eq!(target.indexer.updates.usage_propagation.partitions.end, 13);
 		assert_eq!(target.indexer.updates.usage_propagation.partitions.start, 7);
-		assert_eq!(target.indexer.usage_partitions.end, 7);
-		assert_eq!(target.indexer.usage_partitions.start, 1);
+		assert_eq!(target.indexer.updates.usage_aggregation.partitions.end, 7);
+		assert_eq!(target.indexer.updates.usage_aggregation.partitions.start, 1);
 	}
 
 	#[test]

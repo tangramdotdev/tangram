@@ -662,8 +662,6 @@ pub struct Indexer {
 
 	pub updates: IndexerUpdates,
 
-	pub usage_partitions: IndexerPartitions,
-
 	pub writer: IndexerWriter,
 }
 
@@ -2713,7 +2711,6 @@ impl Default for Indexer {
 			request: IndexerRequest::default(),
 			retry: retry.into(),
 			updates: IndexerUpdates::default(),
-			usage_partitions: IndexerPartitions::default(),
 			writer: IndexerWriter::default(),
 		}
 	}

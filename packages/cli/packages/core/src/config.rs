@@ -1090,9 +1090,6 @@ pub struct Indexer {
 	pub updates: Option<IndexerUpdates>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub usage_partitions: Option<IndexerPartitions>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub writer: Option<IndexerWriter>,
 }
 

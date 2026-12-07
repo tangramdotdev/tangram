@@ -638,11 +638,6 @@ impl Config {
 						&indexer.updates.usage_propagation.partitions,
 						index.usage_propagation_update_partition_total,
 					),
-					(
-						"usage",
-						&indexer.usage_partitions,
-						index.usage_partition_total,
-					),
 				],
 				super::Index::Lmdb(index) => [
 					("cleaning", &indexer.cleaning.partitions, 1),
@@ -665,11 +660,6 @@ impl Config {
 						"usage propagation update",
 						&indexer.updates.usage_propagation.partitions,
 						1,
-					),
-					(
-						"usage",
-						&indexer.usage_partitions,
-						index.usage_partition_total,
 					),
 				],
 			};

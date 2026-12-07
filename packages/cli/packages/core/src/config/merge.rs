@@ -148,7 +148,6 @@ merge! {
 		request: section,
 		retry: section,
 		updates: section,
-		usage_partitions: section,
 		writer: section,
 	}
 	super::IndexerEnqueue { request_size, retry: section }

@@ -79,7 +79,13 @@ impl Indexer {
 			let time_to_touch = self.server.config.clean_time_to_touch();
 
 			// Clean each range, and expire the usage with the first range, so that the ranges do not expire the same usage.
-			let usage_partitions = &self.server.config.indexer.usage_partitions;
+			let usage_partitions = &self
+				.server
+				.config
+				.indexer
+				.updates
+				.usage_aggregation
+				.partitions;
 			let mut usage = tangram_server_core::indexer::clean_usage(
 				&self.server,
 				usage_partitions.start,
