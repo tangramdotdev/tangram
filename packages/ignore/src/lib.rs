@@ -22,7 +22,9 @@ pub enum Error {
 pub struct Ignorer {
 	file_names: Vec<OsString>,
 	global: Option<File>,
-	root: Node,
+
+	// The root node, which is read when it is first needed.
+	root: Option<Node>,
 }
 
 #[derive(Debug)]
@@ -47,7 +49,7 @@ struct Pattern {
 
 impl Ignorer {
 	pub fn new(file_names: Vec<OsString>, global: Option<&str>) -> Result<Self, Error> {
-		let root = Self::node_with_path_and_file_names(Path::new("/"), &file_names)?;
+		let root = None;
 		let global = if let Some(global) = global {
 			Some(Self::file_with_contents(global)?)
 		} else {
@@ -66,10 +68,12 @@ impl Ignorer {
 		};
 		let mut components = relative.components().peekable();
 		if components.peek().is_none() {
-			self.root = Self::node_with_path_and_file_names(Path::new("/"), &self.file_names)?;
+			self.root = None;
 			return Ok(());
 		}
-		let mut node = &mut self.root;
+		let Some(mut node) = self.root.as_mut() else {
+			return Ok(());
+		};
 		while let Some(component) = components.next() {
 			let std::path::Component::Normal(name) = component else {
 				return Err(Error::Path);
@@ -124,7 +128,17 @@ impl Ignorer {
 		} else {
 			std::fs::symlink_metadata(path)?.is_dir()
 		};
+		self.matches_with(root, path, is_directory, &mut read_file)
+	}
 
+	/// Determine whether a path is ignored, reading the ignore files with a function that gets the contents of a file, or none if it does not exist.
+	pub fn matches_with(
+		&mut self,
+		root: Option<&Path>,
+		path: &Path,
+		is_directory: bool,
+		read: &mut dyn FnMut(&Path) -> std::io::Result<Option<String>>,
+	) -> Result<bool, Error> {
 		// Split the path into components.
 		let components = path
 			.strip_prefix("/")
@@ -137,23 +151,28 @@ impl Ignorer {
 			.collect::<Result<Vec<_>, _>>()?;
 
 		// Get or create the parent nodes.
+		if self.root.is_none() {
+			let node = Self::node_with_path_and_file_names(Path::new("/"), &self.file_names, read)?;
+			self.root = Some(node);
+		}
 		let mut path = PathBuf::from("/");
-		let mut current = &mut self.root;
+		let mut current = self.root.as_mut().unwrap();
 		for (index, name) in components.iter().enumerate() {
 			path.push(name);
 			if index + 1 == components.len() {
 				break;
 			}
 			if !current.children.contains_key(*name) {
-				let child = Self::node_with_path_and_file_names(&path, &self.file_names)?;
+				let child = Self::node_with_path_and_file_names(&path, &self.file_names, read)?;
 				current.children.insert((*name).to_owned(), child);
 			}
 			current = current.children.get_mut(*name).unwrap();
 		}
 
 		// Collect the parent nodes.
-		let mut nodes = vec![&self.root];
-		let mut current = &self.root;
+		let root_node = self.root.as_ref().unwrap();
+		let mut nodes = vec![root_node];
+		let mut current = root_node;
 		for name in components.iter().take(components.len().saturating_sub(1)) {
 			current = current.children.get(*name).unwrap();
 			nodes.push(current);
@@ -197,22 +216,15 @@ impl Ignorer {
 		Ok(false)
 	}
 
-	fn node_with_path_and_file_names(path: &Path, file_names: &[OsString]) -> Result<Node, Error> {
+	fn node_with_path_and_file_names(
+		path: &Path,
+		file_names: &[OsString],
+		read: &mut dyn FnMut(&Path) -> std::io::Result<Option<String>>,
+	) -> Result<Node, Error> {
 		let mut files = Vec::new();
 		for name in file_names {
-			let contents = match std::fs::read_to_string(path.join(name)) {
-				Ok(contents) => contents,
-				Err(error)
-					if matches!(
-						error.kind(),
-						std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-					) =>
-				{
-					continue;
-				},
-				Err(error) => {
-					return Err(error.into());
-				},
+			let Some(contents) = read(&path.join(name))? else {
+				continue;
 			};
 			let file = Self::file_with_contents(&contents)?;
 			files.push(file);
@@ -299,5 +311,21 @@ impl Ignorer {
 		let glob_set = glob_set.build()?;
 
 		Ok(File { glob_set, patterns })
+	}
+}
+
+// Read a file, or get none if it does not exist.
+fn read_file(path: &Path) -> std::io::Result<Option<String>> {
+	match std::fs::read_to_string(path) {
+		Ok(contents) => Ok(Some(contents)),
+		Err(error)
+			if matches!(
+				error.kind(),
+				std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+			) =>
+		{
+			Ok(None)
+		},
+		Err(error) => Err(error),
 	}
 }

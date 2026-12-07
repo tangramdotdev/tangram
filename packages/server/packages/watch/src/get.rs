@@ -26,7 +26,7 @@ impl Component {
 				watch.data()
 			},
 			tg::watch::Selector::Path(path) => {
-				let path = Self::canonicalize_watch_path(path).await?;
+				let path = Self::canonicalize_watch_path(session, path).await?;
 				let mut watches = self.watches.get_by_path(&session.context.principal, &path);
 				match watches.len() {
 					0 => return Ok(None),

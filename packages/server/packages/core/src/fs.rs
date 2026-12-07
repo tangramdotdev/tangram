@@ -449,6 +449,20 @@ impl Filesystem {
 		Ok(())
 	}
 
+	/// Get the name of the root module file in a directory, if it has one.
+	pub fn try_get_root_module_file_name(&self, path: &Path) -> tg::Result<Option<&'static str>> {
+		let mut name = None;
+		for name_ in tg::module::ROOT_MODULE_FILE_NAMES {
+			if self.try_exists(&path.join(name_))? {
+				if name.is_some() {
+					return Err(tg::error!("found multiple root modules"));
+				}
+				name = Some(*name_);
+			}
+		}
+		Ok(name)
+	}
+
 	/// Get an xattr object for an already-opened file descriptor.
 	#[must_use]
 	pub fn file_xattrs<'a>(&'a self, file: &'a File) -> FileXattrs<'a> {

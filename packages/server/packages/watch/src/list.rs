@@ -31,7 +31,7 @@ impl Component {
 			Cursor::V0 { id, path } => (path, id),
 		});
 		let path = match &arg.path {
-			Some(path) => Some(Self::canonicalize_watch_path(path).await?),
+			Some(path) => Some(Self::canonicalize_watch_path(session, path).await?),
 			None => None,
 		};
 

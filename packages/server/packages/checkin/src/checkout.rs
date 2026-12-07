@@ -15,6 +15,7 @@ use {
 	tangram_server_core::{
 		Session,
 		config::{CheckinCopy, CheckinHash},
+		fs::Filesystem,
 		temp::Temp,
 	},
 	tangram_util::{iter::Ext as _, path},
@@ -22,6 +23,7 @@ use {
 
 pub(super) struct CheckinCheckoutArg<'a> {
 	pub arg: &'a tg::checkin::Arg,
+	pub filesystem: &'a Filesystem,
 	pub graph: &'a Graph,
 	pub graph_data: &'a mut GraphData,
 	pub index_checkout_args: &'a mut IndexCheckoutArgs,
@@ -56,6 +58,7 @@ impl Component {
 	) -> tg::Result<Option<[u8; 16]>> {
 		let CheckinCheckoutArg {
 			arg,
+			filesystem,
 			graph,
 			graph_data,
 			index_checkout_args,
@@ -143,11 +146,18 @@ impl Component {
 				.into_iter()
 				.batches(session.server.config.checkin.checkout.batch_size)
 				.map(|batch| {
+					let filesystem = filesystem.clone();
 					let session = session.clone();
 					async move {
 						let progress = progress.clone();
 						tokio::task::spawn_blocking(move || {
-							Self::checkin_checkout_inner(&session, copy, batch, &progress)
+							Self::checkin_checkout_inner(
+								&session,
+								&filesystem,
+								copy,
+								batch,
+								&progress,
+							)
 						})
 						.await
 						.map_err(|error| tg::error!(!error, "the checkin checkout task panicked"))?
@@ -480,6 +490,7 @@ impl Component {
 
 	fn checkin_checkout_inner(
 		session: &Session,
+		filesystem: &Filesystem,
 		copy: CheckinCopy,
 		batch: Vec<CheckoutFile>,
 		progress: &tg::progress::Handle<super::TaskOutput>,
@@ -492,7 +503,31 @@ impl Component {
 		let puts = session.server.components.checkout.puts();
 		let touched_at = session.server.clock.unix_timestamp();
 		let mut output = Vec::with_capacity(batch.len());
+
+		// Record put tokens for files that are already checked out without assuming the caller's credentials.
+		let mut pending = Vec::new();
 		for file in batch {
+			// If the file is already checked out, then record a put token for it while holding its mutex, so that the cleaner cannot remove it, and continue without copying the file. Dropping a temp removes it.
+			let checkout = tg::Id::from(file.id.clone());
+			let checkout_path = session.server.checkout_path().join(file.id.to_string());
+			let guard = puts.lock_sync(&checkout);
+			let exists = checkout_path.exists();
+			let put = exists.then(|| guard.put(touched_at));
+			drop(guard);
+			if let Some(put) = put {
+				output.push((checkout, put));
+				progress.increment("files", 1);
+				progress.increment("bytes", file.metadata.len());
+				continue;
+			}
+			pending.push((checkout, checkout_path, file));
+		}
+		if pending.is_empty() {
+			return Ok(output);
+		}
+
+		let mut published = BTreeMap::new();
+		for (checkout, checkout_path, file) in pending {
 			let CheckoutFile {
 				blob,
 				id,
@@ -503,15 +538,8 @@ impl Component {
 			} = file;
 			let size = metadata.len();
 
-			// If the file is already checked out, then record a put token for it while holding its mutex, so that the cleaner cannot remove it, and continue without copying the file. Dropping a temp removes it.
-			let checkout = tg::Id::from(id.clone());
-			let checkout_path = session.server.checkout_path().join(id.to_string());
-			let guard = puts.lock_sync(&checkout);
-			let exists = checkout_path.exists();
-			let put = exists.then(|| guard.put(touched_at));
-			drop(guard);
-			if let Some(put) = put {
-				output.push((checkout, put));
+			if let Some(put) = published.get(&checkout) {
+				output.push((checkout, *put));
 				progress.increment("files", 1);
 				progress.increment("bytes", size);
 				continue;
@@ -522,11 +550,14 @@ impl Component {
 				progress.increment("bytes", size);
 				temp
 			} else {
+				// Open the file as the caller.
+				let source = filesystem.open(&path)?;
+
 				// Copy the file to a temp and hash the copy, so that the bytes that are checked out are the bytes that were hashed. The hash reports the bytes of the copy as progress.
 				let temp = Temp::new(&session.server);
 				let mut reader: Box<dyn std::io::Read> = match copy {
 					CheckinCopy::Reflink => {
-						reflink_copy::reflink_or_copy(&path, temp.path()).map_err(
+						tangram_server_core::fs::clone_or_copy(&source, temp.path()).map_err(
 							|error| tg::error!(!error, path = %path.display(), "failed to copy the file"),
 						)?;
 						let file = std::fs::File::open(temp.path()).map_err(
@@ -535,9 +566,6 @@ impl Component {
 						Box::new(file)
 					},
 					CheckinCopy::Stream => {
-						let source = std::fs::File::open(&path).map_err(
-							|error| tg::error!(!error, path = %path.display(), "failed to open the file"),
-						)?;
 						let destination = std::fs::File::create_new(temp.path()).map_err(
 							|error| tg::error!(!error, path = %temp.path().display(), "failed to create the file"),
 						)?;
@@ -612,7 +640,6 @@ impl Component {
 				.publish_sync(&checkout, touched_at, src, dst)
 				.map_err(|error| tg::error!(!error, "failed to rename the file"))?;
 			let done = !renamed;
-			output.push((checkout, put));
 
 			// Set the file times.
 			if !done {
@@ -623,6 +650,9 @@ impl Component {
 					|error| tg::error!(!error, path = %dst.display(), "failed to set the modified time"),
 				)?;
 			}
+
+			published.insert(checkout.clone(), put);
+			output.push((checkout, put));
 
 			progress.increment("files", 1);
 		}

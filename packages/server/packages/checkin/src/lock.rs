@@ -6,12 +6,15 @@ use {
 		sync::Arc,
 	},
 	tangram_client::prelude::*,
+	tangram_server_core::fs::Filesystem,
 };
 
 impl Component {
+	#[allow(clippy::too_many_arguments)]
 	#[tracing::instrument(level = "trace", skip_all)]
 	pub(super) async fn checkin_write_lock(
 		&self,
+		filesystem: &Filesystem,
 		arg: &tg::checkin::Arg,
 		graph: &Graph,
 		next: usize,
@@ -52,13 +55,13 @@ impl Component {
 			match root_node.variant {
 				Variant::Directory(_) => {
 					let lockfile_path = root.join(tg::module::LOCKFILE_FILE_NAME);
-					tangram_util::fs::remove(&lockfile_path).await.ok();
+					Self::checkin_remove_lock_path(filesystem, &lockfile_path).await;
 				},
 				Variant::File(_) => {
 					if let Some(lockfile_path) = &lockfile_path {
-						tangram_util::fs::remove(lockfile_path).await.ok();
+						Self::checkin_remove_lock_path(filesystem, lockfile_path).await;
 					}
-					Self::checkin_remove_lockattr(root).await;
+					Self::checkin_remove_lockattr(filesystem, root).await;
 				},
 				Variant::Object => unreachable!(),
 				Variant::Symlink(_) => (),
@@ -71,6 +74,7 @@ impl Component {
 		if let Some(lock) = &lock
 			&& !Self::checkin_lock_changed(graph, next, lock)
 			&& Self::checkin_lock_is_stored_as(
+				filesystem,
 				root,
 				&root_node.variant,
 				lock_kind,
@@ -98,6 +102,7 @@ impl Component {
 			&& !new_lock.nodes.is_empty()
 			&& new_lock.nodes == lock.nodes
 			&& Self::checkin_lock_is_stored_as(
+				filesystem,
 				root,
 				&root_node.variant,
 				lock_kind,
@@ -119,7 +124,7 @@ impl Component {
 				let lockfile_path = root.join(tg::module::LOCKFILE_FILE_NAME);
 
 				// Remove an existing lockfile.
-				tangram_util::fs::remove(&lockfile_path).await.ok();
+				Self::checkin_remove_lock_path(filesystem, &lockfile_path).await;
 
 				// Do not write an empty lock.
 				if lock.nodes.is_empty() {
@@ -131,14 +136,12 @@ impl Component {
 					.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
 
 				// Write the lockfile.
-				tokio::fs::write(&lockfile_path, contents)
-					.await
-					.map_err(|error| tg::error!(!error, "failed to write the lock"))?;
+				Self::checkin_write_lockfile(filesystem, &lockfile_path, contents).await?;
 			},
 
 			Variant::File(_) => {
 				let lock_kind = if matches!(lock_kind, tg::checkin::Lock::Auto) {
-					if Self::checkin_lockfile_exists(lockfile_path.as_deref()).await {
+					if Self::checkin_lockfile_exists(filesystem, lockfile_path.as_deref()).await {
 						tg::checkin::Lock::File
 					} else {
 						tg::checkin::Lock::Attr
@@ -150,11 +153,11 @@ impl Component {
 					tg::checkin::Lock::Attr => {
 						// Remove an existing lockfile.
 						if let Some(lockfile_path) = &lockfile_path {
-							tangram_util::fs::remove(lockfile_path).await.ok();
+							Self::checkin_remove_lock_path(filesystem, lockfile_path).await;
 						}
 
 						// Remove an existing lockattr.
-						Self::checkin_remove_lockattr(root).await;
+						Self::checkin_remove_lockattr(filesystem, root).await;
 
 						// Do not write an empty lock.
 						if lock.nodes.is_empty() {
@@ -167,8 +170,12 @@ impl Component {
 
 						// Write the lockattr.
 						tokio::task::spawn_blocking({
+							let filesystem = filesystem.clone();
 							let root = root.to_owned();
-							move || tg::file::xattrs::write_lock(&root, &contents)
+							move || {
+								let object = filesystem.xattrs(&root)?;
+								tg::file::xattrs::write_lock_with_object(&object, &contents)
+							}
 						})
 						.await
 						.map_err(|error| tg::error!(!error, "the lockattr write task panicked"))?
@@ -185,7 +192,7 @@ impl Component {
 						}
 
 						// Remove an existing lockattr.
-						Self::checkin_remove_lockattr(root).await;
+						Self::checkin_remove_lockattr(filesystem, root).await;
 
 						// A file whose name is not a module's has no lockfile to remove or write.
 						let Some(lockfile_path) = lockfile_path else {
@@ -193,7 +200,7 @@ impl Component {
 						};
 
 						// Remove an existing lockfile.
-						tangram_util::fs::remove(&lockfile_path).await.ok();
+						Self::checkin_remove_lock_path(filesystem, &lockfile_path).await;
 
 						// Do not write an empty lock.
 						if lock.nodes.is_empty() {
@@ -205,9 +212,7 @@ impl Component {
 							.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
 
 						// Write the lockfile.
-						tokio::fs::write(&lockfile_path, contents)
-							.await
-							.map_err(|error| tg::error!(!error, "failed to write the lock"))?;
+						Self::checkin_write_lockfile(filesystem, &lockfile_path, contents).await?;
 					},
 
 					tg::checkin::Lock::Auto => unreachable!(),
@@ -296,23 +301,65 @@ impl Component {
 		})
 	}
 
-	async fn checkin_lockfile_exists(lockfile_path: Option<&Path>) -> bool {
+	async fn checkin_remove_lock_path(filesystem: &Filesystem, path: &Path) {
+		tokio::task::spawn_blocking({
+			let filesystem = filesystem.clone();
+			let path = path.to_owned();
+			move || filesystem.remove(&path)
+		})
+		.await
+		.ok();
+	}
+
+	async fn checkin_write_lockfile(
+		filesystem: &Filesystem,
+		path: &Path,
+		contents: Vec<u8>,
+	) -> tg::Result<()> {
+		tokio::task::spawn_blocking({
+			let filesystem = filesystem.clone();
+			let path = path.to_owned();
+			move || filesystem.write(&path, &contents)
+		})
+		.await
+		.map_err(|error| tg::error!(!error, "the lockfile write task panicked"))?
+		.map_err(|error| tg::error!(!error, "failed to write the lock"))?;
+		Ok(())
+	}
+
+	async fn checkin_lockfile_exists(
+		filesystem: &Filesystem,
+		lockfile_path: Option<&Path>,
+	) -> bool {
 		let Some(lockfile_path) = lockfile_path else {
 			return false;
 		};
-		tokio::fs::metadata(lockfile_path)
-			.await
-			.is_ok_and(|metadata| metadata.is_file())
+		tokio::task::spawn_blocking({
+			let filesystem = filesystem.clone();
+			let lockfile_path = lockfile_path.to_owned();
+			move || {
+				filesystem
+					.metadata(&lockfile_path)
+					.is_ok_and(|metadata| metadata.is_file())
+			}
+		})
+		.await
+		.unwrap_or(false)
 	}
 
-	async fn checkin_remove_lockattr(root: &Path) {
+	async fn checkin_remove_lockattr(filesystem: &Filesystem, root: &Path) {
+		let filesystem = filesystem.clone();
 		let root = root.to_owned();
-		tokio::task::spawn_blocking(move || tg::file::xattrs::remove_lock(&root).ok())
-			.await
-			.ok();
+		tokio::task::spawn_blocking(move || {
+			let object = filesystem.xattrs(&root).ok()?;
+			tg::file::xattrs::remove_lock_with_object(&object).ok()
+		})
+		.await
+		.ok();
 	}
 
 	async fn checkin_lock_is_stored_as(
+		filesystem: &Filesystem,
 		root: &Path,
 		variant: &Variant,
 		lock_kind: tg::checkin::Lock,
@@ -324,10 +371,19 @@ impl Component {
 		}
 
 		// Determine where the file's lock is stored.
-		let lockfile_exists = Self::checkin_lockfile_exists(lockfile_path).await;
+		let lockfile_exists = Self::checkin_lockfile_exists(filesystem, lockfile_path).await;
 		let lockattr_exists = tokio::task::spawn_blocking({
+			let filesystem = filesystem.clone();
 			let root = root.to_owned();
-			move || tg::file::xattrs::read_lock(&root).ok().flatten().is_some()
+			move || {
+				let Ok(object) = filesystem.xattrs(&root) else {
+					return false;
+				};
+				tg::file::xattrs::read_lock_with_object(&object)
+					.ok()
+					.flatten()
+					.is_some()
+			}
 		})
 		.await
 		.unwrap_or(false);
