@@ -1,5 +1,5 @@
 use {
-	crate::{Context, Origin, Server, context::Peer},
+	crate::{Context, Origin, Server},
 	futures::{FutureExt as _, future},
 	std::{
 		path::Path,
@@ -217,7 +217,7 @@ impl Server {
 			.with_description("Number of active HTTP connections")
 			.build();
 
-		let service = self.service(origin, None, stopper.clone());
+		let service = self.service(origin, stopper.clone());
 
 		loop {
 			// Accept a new connection.
@@ -301,12 +301,6 @@ impl Server {
 								.await;
 						},
 						Stream::Unix(stream) => {
-							// Serve the connection with the user and the group of its peer.
-							let peer = stream.peer_cred().ok().map(|credentials| Peer {
-								gid: credentials.gid(),
-								uid: credentials.uid(),
-							});
-							let service = server.service(origin, peer, stopper.clone());
 							server
 								.serve_connection(stream, service, idle_timeout, http2, stopper)
 								.await;
@@ -331,7 +325,7 @@ impl Server {
 		task_tracker.wait().await;
 	}
 
-	fn service(&self, origin: Origin, peer: Option<Peer>, stopper: Stopper) -> Service {
+	fn service(&self, origin: Origin, stopper: Stopper) -> Service {
 		let builder = tower::ServiceBuilder::new()
 			.layer(tangram_http::layer::metrics::MetricsLayer::new())
 			.layer(tangram_http::layer::tracing::TracingLayer::new())
@@ -393,7 +387,6 @@ impl Server {
 						id: None,
 						local_process_control: false,
 						origin,
-						peer,
 						principal: tg::Principal::Anonymous,
 						process: None,
 						sandbox: None,
@@ -411,7 +404,7 @@ impl Server {
 	where
 		S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 	{
-		let service = self.service(origin, None, stopper.clone());
+		let service = self.service(origin, stopper.clone());
 		let idle_timeout = self.http_idle_timeout();
 		let http2 = self.config.http.http2;
 		self.serve_connection(stream, service, idle_timeout, http2, stopper)
