@@ -527,10 +527,9 @@ impl Server {
 							.permission_update_partition_total,
 						process_data_fragment_size: options.process_data_fragment_size,
 						process_permission_time_to_touch: config.process.permission_time_to_touch,
-						read_channel_capacity: options.read_channel_capacity,
-						read_request_batch_size: options.read_request_batch_size,
-						read_task_concurrency: options.read_task_concurrency,
-						read_task_count: options.read_task_count,
+						read_batch_size: options.read.batch_size,
+						read_concurrency: options.read.concurrency,
+						read_queue_size: options.read.queue_size,
 						storage_and_metadata_update_partition_total: options
 							.storage_and_metadata_update_partition_total,
 						storage_relation_batch_size: options.storage_relation_batch_size,

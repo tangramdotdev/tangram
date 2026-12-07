@@ -15,7 +15,7 @@ mod organization;
 mod page;
 mod permission;
 mod process;
-mod reader;
+mod read;
 mod runner;
 mod sandbox;
 mod scheduler;
@@ -46,7 +46,7 @@ pub struct Index {
 	object_permission_time_to_touch: std::time::Duration,
 	partition_totals: PartitionTotals,
 	process_permission_time_to_touch: std::time::Duration,
-	reader_sender: tangram_index::read::Sender,
+	read_sender: tangram_index::read::Sender,
 	storage_relation_batch_size: usize,
 	subspace: fdbt::Subspace,
 	write_queue: write::queue::Handle,
@@ -62,11 +62,12 @@ pub struct Options {
 	pub process_data_fragment_size: usize,
 	pub process_permission_time_to_touch: std::time::Duration,
 	pub storage_and_metadata_update_partition_total: u64,
-	pub read_channel_capacity: usize,
-	pub read_request_batch_size: usize,
-	/// The maximum number of concurrent read transactions per reader task.
-	pub read_task_concurrency: usize,
-	pub read_task_count: usize,
+	/// The maximum number of requests that a read task reads in one transaction.
+	pub read_batch_size: usize,
+	/// The number of read tasks, each of which reads the requests that wait in one transaction at a time.
+	pub read_concurrency: usize,
+	/// The maximum number of requests that wait for a read task.
+	pub read_queue_size: usize,
 	pub storage_relation_batch_size: usize,
 	pub usage_update_partition_total: u64,
 	pub usage_partition_total: u64,
@@ -127,30 +128,19 @@ impl Index {
 
 		let metrics = Metrics::new();
 
-		// Spawn the reader task.
-		let (reader_sender, reader_receiver) =
-			tokio::sync::mpsc::channel(options.read_channel_capacity);
-		tokio::spawn({
-			let database = database.clone();
-			let subspace = subspace.clone();
-			let verification_concurrency = options.verification.concurrency;
-			let read_request_batch_size = options.read_request_batch_size;
-			let read_task_concurrency = options.read_task_concurrency;
-			let read_task_count = options.read_task_count;
-			async move {
-				let arg = reader::Arg {
-					database,
-					partition_totals,
-					read_request_batch_size,
-					read_task_concurrency,
-					read_task_count,
-					receiver: reader_receiver,
-					subspace,
-					verification_concurrency,
-				};
-				Self::reader_task(arg).await;
-			}
+		// Spawn the read tasks.
+		let (read_sender, read_receiver) = tokio::sync::mpsc::channel(options.read_queue_size);
+		let arg = Arc::new(read::Arg {
+			batch_size: options.read_batch_size,
+			database: database.clone(),
+			partition_totals,
+			receiver: tokio::sync::Mutex::new(read_receiver),
+			subspace: subspace.clone(),
+			verification_concurrency: options.verification.concurrency,
 		});
+		for _ in 0..options.read_concurrency {
+			tokio::spawn(Self::read_task(arg.clone()));
+		}
 
 		// Spawn the write tasks.
 		let write_queue = Arc::new(write::queue::Queue::new(options.write_queue_size));
@@ -174,7 +164,7 @@ impl Index {
 			object_permission_time_to_touch: options.object_permission_time_to_touch,
 			partition_totals,
 			process_permission_time_to_touch: options.process_permission_time_to_touch,
-			reader_sender,
+			read_sender,
 			storage_relation_batch_size: options.storage_relation_batch_size,
 			subspace,
 			write_queue: write::queue::Handle(write_queue),
@@ -213,29 +203,24 @@ impl Index {
 				"the FDB index process data fragment size must be greater than zero"
 			));
 		}
-		if options.read_channel_capacity == 0 {
+		if options.read_batch_size == 0 {
 			return Err(tg::error!(
-				"the FDB index read channel capacity must be greater than zero"
+				"the FDB index read batch size must be greater than zero"
 			));
 		}
-		if options.read_request_batch_size == 0 {
+		if options.read_concurrency == 0 {
 			return Err(tg::error!(
-				"the FDB index read request batch size must be greater than zero"
+				"the FDB index read concurrency must be greater than zero"
+			));
+		}
+		if options.read_queue_size == 0 {
+			return Err(tg::error!(
+				"the FDB index read queue size must be greater than zero"
 			));
 		}
 		if options.storage_relation_batch_size == 0 {
 			return Err(tg::error!(
 				"the FDB index storage relation batch size must be greater than zero"
-			));
-		}
-		if options.read_task_count == 0 {
-			return Err(tg::error!(
-				"the FDB index read task count must be greater than zero"
-			));
-		}
-		if options.read_task_concurrency == 0 {
-			return Err(tg::error!(
-				"the FDB index read task concurrency must be greater than zero"
 			));
 		}
 		if options.write_concurrency == 0 {
