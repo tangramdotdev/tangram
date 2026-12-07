@@ -10,7 +10,7 @@ pub(crate) type Output = tg::Result<tg::Result<Vec<tangram_index::write::Output>
 
 /// The queue of the writes that wait for a write task.
 pub(crate) struct Queue {
-	/// Notifies the write tasks when a call's writes are pushed and when a task's transaction ends.
+	/// Notifies one write task when a call's writes are pushed and when a take leaves entries in the queue, and every write task when the queue is closed.
 	notify: tokio::sync::Notify,
 
 	/// The estimated bytes of the writes that the queue has room for.
@@ -117,15 +117,15 @@ impl Queue {
 			let index = usize::from(!high);
 			state.entries[index].push_back(entry);
 		}
-		self.notify.notify_waiters();
+		self.notify.notify_one();
 
 		Ok(receiver)
 	}
 
-	/// Take the entries that wait, in priority order, until their estimated size reaches the transaction size, and leave queued every entry with an affinity that is in another task's transaction, so that the tasks' transactions do not conflict.
+	/// Take the entries that wait, in priority order, until their estimated size reaches the transaction size, and leave queued every entry with an affinity that is in another task's transaction, so that the tasks' transactions do not conflict. If entries are left in the queue, then notify another task, so that it takes them.
 	pub(crate) fn take(&self, transaction_size: usize) -> Option<Batch> {
-		let mut state = self.state.lock().unwrap();
-		let state = &mut *state;
+		let mut guard = self.state.lock().unwrap();
+		let state = &mut *guard;
 		let mut batch = Batch {
 			affinities: BTreeSet::new(),
 			entries: Vec::new(),
@@ -159,25 +159,29 @@ impl Queue {
 		if batch.entries.is_empty() {
 			return None;
 		}
+		let remaining = state.entries.iter().any(|entries| !entries.is_empty());
+		drop(guard);
+
+		// Notify another task if entries are left in the queue.
+		if remaining {
+			self.notify.notify_one();
+		}
 
 		Some(batch)
 	}
 
-	/// Release the affinities of a task's transaction once it ends, and notify the tasks, so that one takes the entries that waited for them.
+	/// Release the affinities of a task's transaction once it ends. The task takes the entries that waited for them when it takes from the queue again.
 	pub(crate) fn release(&self, affinities: &BTreeSet<tangram_index::Affinity>) {
 		if affinities.is_empty() {
 			return;
 		}
-		{
-			let mut state = self.state.lock().unwrap();
-			for affinity in affinities {
-				state.affinities.remove(affinity);
-			}
+		let mut state = self.state.lock().unwrap();
+		for affinity in affinities {
+			state.affinities.remove(affinity);
 		}
-		self.notify.notify_waiters();
 	}
 
-	/// Get a future that completes when a call's writes are pushed, a task's transaction ends, or the queue is closed.
+	/// Get a future that completes when a call's writes are pushed, a take leaves entries in the queue, or the queue is closed.
 	pub(crate) fn notified(&self) -> tokio::sync::futures::Notified<'_> {
 		self.notify.notified()
 	}
@@ -302,6 +306,30 @@ mod tests {
 		let last = queue.take(usize::MAX).unwrap();
 		assert_eq!(last.entries.len(), 1);
 		assert_eq!(last.entries[0].writes.len(), 2);
+	}
+
+	#[tokio::test]
+	async fn a_take_that_leaves_entries_notifies_another_task() {
+		let queue = Queue::new(usize::MAX);
+		push(&queue, vec![sync()]).await;
+		push(&queue, vec![sync()]).await;
+
+		// Consume the permit that the pushes stored.
+		let first = queue.notified();
+		tokio::pin!(first);
+		assert!(first.as_mut().enable());
+
+		// A take that leaves an entry notifies the waiting task, and a take that leaves none does not.
+		let second = queue.notified();
+		tokio::pin!(second);
+		assert!(!second.as_mut().enable());
+		assert_eq!(queue.take(1).unwrap().entries.len(), 1);
+		assert!(second.as_mut().enable());
+		let third = queue.notified();
+		tokio::pin!(third);
+		assert!(!third.as_mut().enable());
+		assert_eq!(queue.take(1).unwrap().entries.len(), 1);
+		assert!(!third.as_mut().enable());
 	}
 
 	#[tokio::test]
