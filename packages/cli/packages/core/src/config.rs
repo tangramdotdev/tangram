@@ -1075,7 +1075,7 @@ pub struct Indexer {
 	pub log_cache: Option<BoolOr<IndexerLogCache>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_cache_partitions: Option<IndexerPartitions>,
+	pub object_cache: Option<IndexerObjectCache>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub queue: Option<IndexerQueue>,
@@ -1259,6 +1259,13 @@ pub struct IndexerLogCache {
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub poll_interval: Option<Duration>,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IndexerObjectCache {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub partitions: Option<IndexerPartitions>,
 }
 
 #[serde_as]

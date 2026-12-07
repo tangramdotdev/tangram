@@ -652,7 +652,7 @@ pub struct Indexer {
 
 	pub log_cache: IndexerLogCache,
 
-	pub object_cache_partitions: IndexerPartitions,
+	pub object_cache: IndexerObjectCache,
 
 	pub queue: IndexerQueue,
 
@@ -761,6 +761,11 @@ pub struct IndexerLogCache {
 	pub enabled: bool,
 	pub partitions: IndexerPartitions,
 	pub poll_interval: Duration,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct IndexerObjectCache {
+	pub partitions: IndexerPartitions,
 }
 
 #[derive(Clone, Debug)]
@@ -2706,7 +2711,7 @@ impl Default for Indexer {
 			enqueue: IndexerEnqueue::default(),
 			id: None,
 			log_cache: IndexerLogCache::default(),
-			object_cache_partitions: IndexerPartitions::default(),
+			object_cache: IndexerObjectCache::default(),
 			queue: IndexerQueue::default(),
 			request: IndexerRequest::default(),
 			retry: retry.into(),

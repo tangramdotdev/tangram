@@ -143,7 +143,7 @@ merge! {
 		enqueue: section,
 		id,
 		log_cache,
-		object_cache_partitions: section,
+		object_cache: section,
 		queue: section,
 		request: section,
 		retry: section,
@@ -153,6 +153,7 @@ merge! {
 	super::IndexerEnqueue { request_size, retry: section }
 	super::IndexerBillingCleanup { poll_interval, webhook_time_to_live }
 	super::IndexerCache { poll_interval }
+	super::IndexerObjectCache { partitions: section }
 	super::IndexerPartitions { end, start }
 	super::IndexerQueue { memory }
 	super::IndexerRequest {

@@ -397,7 +397,7 @@ impl Component {
 			let indexer = indexer.clone();
 			move |stopper| async move {
 				indexer
-					.object_cache_task(&config.object_cache_partitions, cache.as_ref(), &stopper)
+					.object_cache_task(&config.object_cache.partitions, cache.as_ref(), &stopper)
 					.await
 			}
 		});

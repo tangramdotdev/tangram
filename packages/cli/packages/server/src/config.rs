@@ -10,22 +10,23 @@ use {
 			FdbIndexRead, FdbIndexVerification, FdbIndexWrite, FilesystemProjectIds, FjallCache,
 			Github, Http, HttpListener, HttpTls, IdMap, Index, IndexQueue, Indexer,
 			IndexerBillingCleanup, IndexerCache, IndexerCapture, IndexerCleaning,
-			IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerLogCache, IndexerPartitions,
-			IndexerQueue, IndexerRequest, IndexerUpdate, IndexerUpdates, IndexerWriter, Insecure,
-			JavaScript, JavaScriptEngine, LmdbCache, LmdbIndex, MemoryMessenger, Messenger,
-			NatsMessenger, Object, ObjectCache, Pagination, PermissionSearch, PermissionSearches,
-			PermissionSubtree, Pool, PostgresDatabase, PostgresDatabaseConnection, Process,
-			Progress, Read, Reconnect, Region, Remote, RemoteCache, Retry, RocksdbCache, Role,
-			RootAuthentication, Runner, RunnerBackend, RunnerResources, S3Archive, Sandbox,
-			SandboxNetwork, SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest,
-			ScyllaCache, ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
-			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution,
-			SecretAlgorithm, SecretKey, Secrets, ServerClient, Service, Spawn, SqliteDatabase,
-			SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
-			SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve,
-			SyncPutStore, TokenPreviousSecret, TokenSecret, TokenSecrets, TursoDatabase, Usage,
-			UserAuthentication, Verification, VerificationIndex, VerificationPermissions, Vfs,
-			VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch, WatchBarrier, Write,
+			IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerLogCache, IndexerObjectCache,
+			IndexerPartitions, IndexerQueue, IndexerRequest, IndexerUpdate, IndexerUpdates,
+			IndexerWriter, Insecure, JavaScript, JavaScriptEngine, LmdbCache, LmdbIndex,
+			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, Pagination,
+			PermissionSearch, PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
+			PostgresDatabaseConnection, Process, Progress, Read, Reconnect, Region, Remote,
+			RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner, RunnerBackend,
+			RunnerResources, S3Archive, Sandbox, SandboxNetwork, SandboxNetworkFirewall, Scheduler,
+			SchedulerCache, SchedulerRequest, ScyllaCache, ScyllaCacheCapacity,
+			ScyllaCachePercentileSpeculativeExecution, ScyllaCacheSimpleSpeculativeExecution,
+			ScyllaCacheSpeculativeExecution, SecretAlgorithm, SecretKey, Secrets, ServerClient,
+			Service, Spawn, SqliteDatabase, SyncGet, SyncGetCheckout, SyncGetDatabase,
+			SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject, SyncOptions, SyncPut,
+			SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore, TokenPreviousSecret,
+			TokenSecret, TokenSecrets, TursoDatabase, Usage, UserAuthentication, Verification,
+			VerificationIndex, VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs,
+			VfsPassthrough, Watch, WatchBarrier, Write,
 		},
 	},
 	tangram_client::prelude::*,
@@ -1037,8 +1038,8 @@ fn resolve_indexer(source: &Indexer) -> server::Indexer {
 	if let Some(source) = source.log_cache {
 		target.log_cache = resolve_indexer_log_cache(source);
 	}
-	if let Some(source) = source.object_cache_partitions {
-		target.object_cache_partitions = resolve_indexer_partitions(source);
+	if let Some(source) = source.object_cache {
+		target.object_cache = resolve_indexer_object_cache(source);
 	}
 	if let Some(source) = source.queue {
 		target.queue = resolve_indexer_queue(source);
@@ -1267,6 +1268,15 @@ fn resolve_indexer_log_cache(source: BoolOr<IndexerLogCache>) -> server::Indexer
 			target.poll_interval = value;
 		}
 	}
+	target
+}
+
+fn resolve_indexer_object_cache(source: IndexerObjectCache) -> server::IndexerObjectCache {
+	let mut target = server::IndexerObjectCache::default();
+	if let Some(source) = source.partitions {
+		target.partitions = resolve_indexer_partitions(source);
+	}
+
 	target
 }
 
@@ -3590,9 +3600,11 @@ mod tests {
 						"start": 4,
 					},
 				},
-				"object_cache_partitions": {
-					"end": 8,
-					"start": 2,
+				"object_cache": {
+					"partitions": {
+						"end": 8,
+						"start": 2,
+					},
 				},
 				"request": {
 					"concurrency": 43,
@@ -3643,8 +3655,8 @@ mod tests {
 		assert_eq!(target.indexer.cleaning.partitions.start, 3);
 		assert_eq!(target.indexer.log_cache.partitions.end, 10);
 		assert_eq!(target.indexer.log_cache.partitions.start, 4);
-		assert_eq!(target.indexer.object_cache_partitions.end, 8);
-		assert_eq!(target.indexer.object_cache_partitions.start, 2);
+		assert_eq!(target.indexer.object_cache.partitions.end, 8);
+		assert_eq!(target.indexer.object_cache.partitions.start, 2);
 		assert_eq!(target.indexer.request.concurrency, 43);
 		assert_eq!(
 			target.indexer.request.poll_interval,
