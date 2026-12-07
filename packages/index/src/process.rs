@@ -11,6 +11,7 @@ pub mod data;
 pub mod list;
 pub mod object;
 pub mod put;
+pub mod touch;
 
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub struct Process {

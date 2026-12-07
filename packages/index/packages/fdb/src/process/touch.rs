@@ -11,7 +11,7 @@ impl Index {
 	pub(crate) async fn touch_processes_with_account_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
-		arg: &crate::TouchProcesses,
+		arg: &tangram_index::process::touch::Arg,
 		partition_totals: crate::PartitionTotals,
 	) -> tg::Result<
 		ControlFlow<
@@ -20,7 +20,7 @@ impl Index {
 		>,
 	> {
 		let partition_total = partition_totals.cleaning;
-		let crate::TouchProcesses {
+		let tangram_index::process::touch::Arg {
 			account,
 			data,
 			ids,

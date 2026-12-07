@@ -141,16 +141,16 @@ impl Index {
 		Ok(ControlFlow::Break(entries))
 	}
 
-	pub(crate) fn complete_capture_with_transaction(
+	pub(crate) fn delete_capture_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
-		entry: &Entry,
+		arg: &tangram_index::capture::delete::Arg,
 	) {
 		let key = Self::pack(
 			subspace,
 			&Key::Capture {
-				id: entry.arg.id.clone(),
-				partition: entry.partition,
+				id: arg.id.clone(),
+				partition: arg.partition,
 			},
 		);
 		txn.clear(&key);

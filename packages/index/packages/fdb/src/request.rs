@@ -1,5 +1,3 @@
-use tangram_client::prelude::*;
-
 #[derive(Clone, Copy)]
 pub(super) enum Priority {
 	High,
@@ -11,7 +9,6 @@ pub(super) enum Priority {
 pub(super) enum Request {
 	AggregateUsage(tangram_index::usage::aggregate::Arg),
 	Write(tangram_index::write::Arg),
-	Capture(tangram_index::capture::Entry),
 	Clean(Clean),
 	ExpireUsage(tangram_index::usage::expire::Arg),
 	GetUsage {
@@ -20,13 +17,7 @@ pub(super) enum Request {
 		now: jiff::Timestamp,
 		period: tangram_index::usage::Period,
 	},
-	PutIndexer(tangram_index::indexer::put::Arg),
-	PutScheduler(tangram_index::scheduler::put::Arg),
-	TouchCheckouts(TouchCheckouts),
-	TouchObjects(TouchObjects),
-	TouchProcesses(TouchProcesses),
 	Update(Update),
-	UpdateIndexer(tangram_index::indexer::update::Arg),
 }
 
 #[derive(Clone)]
@@ -39,33 +30,6 @@ pub(super) struct Clean {
 	pub partition_end: u64,
 	pub partition_start: u64,
 	pub time_to_touch: std::time::Duration,
-}
-
-#[derive(Clone)]
-pub(super) struct TouchCheckouts {
-	pub ids: Vec<tg::Id>,
-	pub time_to_touch: std::time::Duration,
-	pub touched_at: i64,
-}
-
-#[derive(Clone)]
-pub(super) struct TouchObjects {
-	pub account: Option<tangram_index::usage::Account>,
-	pub ids: Vec<tg::object::Id>,
-	pub permissions: Option<Vec<tg::authorization::permission::Set>>,
-	pub time_to_touch: std::time::Duration,
-	pub touched_at: i64,
-}
-
-#[derive(Clone)]
-pub(super) struct TouchProcesses {
-	pub account: Option<tangram_index::usage::Account>,
-	pub data: bool,
-	pub ids: Vec<tg::process::Id>,
-	pub permissions: Option<Vec<tg::authorization::permission::Set>>,
-	pub put_account: bool,
-	pub time_to_touch: std::time::Duration,
-	pub touched_at: i64,
 }
 
 #[derive(Clone)]
@@ -82,9 +46,6 @@ pub(super) enum Operation {
 	Clean,
 	ExpireUsage,
 	GetUsage,
-	TouchCheckout(tg::Id),
-	TouchObject(tg::object::Id, Option<tg::authorization::permission::Set>),
-	TouchProcess(tg::process::Id, Option<tg::authorization::permission::Set>),
 	Update,
 }
 
@@ -107,22 +68,6 @@ pub(super) enum Kind {
 		now: jiff::Timestamp,
 		period: tangram_index::usage::Period,
 	},
-	TouchCheckouts {
-		time_to_touch: std::time::Duration,
-		touched_at: i64,
-	},
-	TouchObjects {
-		account: Option<tangram_index::usage::Account>,
-		time_to_touch: std::time::Duration,
-		touched_at: i64,
-	},
-	TouchProcesses {
-		account: Option<tangram_index::usage::Account>,
-		data: bool,
-		put_account: bool,
-		time_to_touch: std::time::Duration,
-		touched_at: i64,
-	},
 	Update {
 		kind: tangram_index::update::Kind,
 		partition_end: u64,
@@ -131,7 +76,7 @@ pub(super) enum Kind {
 }
 
 impl Request {
-	/// Get whether the request may be split across transactions. A write request with a conditional put may not, because it applies whole or not at all, and neither may a request that is one operation.
+	/// Get whether the request may be split across transactions. A write request with a conditional put may not, because it applies whole or not at all, and neither may a write request with a write that returns an output, nor a request that is one operation.
 	#[must_use]
 	pub(super) fn splittable(&self) -> bool {
 		match self {
@@ -139,59 +84,28 @@ impl Request {
 			| Self::Clean(_)
 			| Self::ExpireUsage(_)
 			| Self::GetUsage { .. }
-			| Self::TouchCheckouts(_)
-			| Self::TouchObjects(_)
-			| Self::TouchProcesses(_)
 			| Self::Update(_) => true,
-			Self::Capture(_)
-			| Self::PutIndexer(_)
-			| Self::PutScheduler(_)
-			| Self::UpdateIndexer(_) => false,
-			Self::Write(arg) => tangram_index::write::conditional_sandbox_puts(&arg.writes)
-				.next()
-				.is_none(),
+			Self::Write(arg) => {
+				tangram_index::write::conditional_sandbox_puts(&arg.writes)
+					.next()
+					.is_none()
+					&& !arg.writes.iter().any(tangram_index::Write::has_output)
+			},
 		}
 	}
 
 	#[must_use]
 	pub(super) fn priority(&self) -> Priority {
 		match self {
-			Self::Write(arg) => {
-				// Apply deletes and tag puts ahead of other writes, because readers wait for them.
-				let urgent = arg.writes.iter().all(|write| {
-					matches!(
-						write,
-						tangram_index::Write::DeleteGroup(_)
-							| tangram_index::Write::DeleteGroupMember(_)
-							| tangram_index::Write::DeleteOrganization(_)
-							| tangram_index::Write::DeleteOrganizationMember(_)
-							| tangram_index::Write::DeletePermission(_)
-							| tangram_index::Write::DeleteSandbox(_)
-							| tangram_index::Write::DeleteSecret(_)
-							| tangram_index::Write::DeleteTag(_)
-							| tangram_index::Write::DeleteUser(_)
-							| tangram_index::Write::PutSecret(_)
-							| tangram_index::Write::PutTag(_)
-					)
-				});
-				if urgent {
-					Priority::High
-				} else {
-					Priority::Medium
-				}
+			Self::Write(arg) => match arg.priority() {
+				tangram_index::write::Priority::High => Priority::High,
+				tangram_index::write::Priority::Low => Priority::Low,
+				tangram_index::write::Priority::Normal => Priority::Medium,
 			},
-			Self::AggregateUsage(_)
-			| Self::Capture(_)
-			| Self::Clean(_)
-			| Self::ExpireUsage(_)
-			| Self::Update(_) => Priority::Low,
-			Self::GetUsage { .. }
-			| Self::PutIndexer(_)
-			| Self::PutScheduler(_)
-			| Self::TouchCheckouts(_)
-			| Self::TouchObjects(_)
-			| Self::TouchProcesses(_)
-			| Self::UpdateIndexer(_) => Priority::High,
+			Self::AggregateUsage(_) | Self::Clean(_) | Self::ExpireUsage(_) | Self::Update(_) => {
+				Priority::Low
+			},
+			Self::GetUsage { .. } => Priority::High,
 		}
 	}
 }

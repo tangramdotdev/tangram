@@ -1,6 +1,6 @@
 use {
 	crate::{
-		request::{Clean, Request, TouchCheckouts, TouchObjects, TouchProcesses, Update},
+		request::{Clean, Request, Update},
 		response::Response,
 	},
 	foundationdb as fdb, foundationdb_tuple as fdbt,
@@ -371,7 +371,10 @@ impl tangram_index::Index for Index {
 		self.visible(ids, principal).await
 	}
 
-	async fn write(&self, arg: tangram_index::write::Arg) -> tg::Result<tg::Result<()>> {
+	async fn write(
+		&self,
+		arg: tangram_index::write::Arg,
+	) -> tg::Result<tg::Result<Vec<tangram_index::write::Output>>> {
 		self.write(arg).await
 	}
 
@@ -407,14 +410,14 @@ impl tangram_index::Index for Index {
 		self.try_get_oldest_update_transaction_id(kind).await
 	}
 
-	async fn update_batch(
+	async fn update(
 		&self,
 		kind: tangram_index::update::Kind,
 		batch_size: usize,
 		partition_start: u64,
 		partition_end: u64,
 	) -> tg::Result<tangram_index::update::Output> {
-		self.update_batch(kind, batch_size, partition_start, partition_end)
+		self.update(kind, batch_size, partition_start, partition_end)
 			.await
 	}
 

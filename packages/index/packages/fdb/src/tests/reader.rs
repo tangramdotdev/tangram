@@ -145,7 +145,7 @@ fn token(
 async fn drain(index: &Index) {
 	for _ in 0..100 {
 		let output = index
-			.update_batch(tangram_index::update::Kind::StorageAndMetadata, 1024, 0, 1)
+			.update(tangram_index::update::Kind::StorageAndMetadata, 1024, 0, 1)
 			.await
 			.unwrap();
 		if output.count == 0 {

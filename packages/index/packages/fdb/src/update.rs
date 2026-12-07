@@ -323,7 +323,7 @@ impl Index {
 		Ok(ControlFlow::Break(transaction_id))
 	}
 
-	pub async fn update_batch(
+	pub async fn update(
 		&self,
 		kind: tangram_index::update::Kind,
 		batch_size: usize,

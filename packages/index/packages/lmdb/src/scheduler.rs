@@ -1,5 +1,5 @@
 use {
-	crate::{Db, Index, Key as IndexKey, Kind, Request, Response},
+	crate::{Db, Index, Key as IndexKey, Kind},
 	foundationdb_tuple as fdbt, heed as lmdb,
 	num_traits::ToPrimitive as _,
 	tangram_client::prelude::*,
@@ -26,11 +26,11 @@ impl Index {
 	}
 
 	pub async fn put_scheduler(&self, arg: tangram_index::scheduler::put::Arg) -> tg::Result<()> {
-		let request = Request::PutScheduler(arg);
-		let response = self.send_write_request(request).await?;
-		let Response::Unit = response else {
-			return Err(tg::error!("unexpected write response"));
+		let write = tangram_index::Write::PutScheduler(Box::new(arg));
+		let arg = tangram_index::write::Arg {
+			writes: vec![write],
 		};
+		self.write(arg).await??;
 
 		Ok(())
 	}

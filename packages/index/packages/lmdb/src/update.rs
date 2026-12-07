@@ -144,7 +144,7 @@ impl Index {
 		Ok(Some(version))
 	}
 
-	pub async fn update_batch(
+	pub async fn update(
 		&self,
 		kind: tangram_index::update::Kind,
 		batch_size: usize,
@@ -159,7 +159,7 @@ impl Index {
 	}
 
 	#[allow(clippy::too_many_arguments)]
-	pub(super) fn update_batch_with_transaction(
+	pub(super) fn update_with_transaction(
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,

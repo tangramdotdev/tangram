@@ -1394,8 +1394,8 @@ async fn process_rejection_commits_the_other_writes_and_requests() {
 		)]),
 	];
 	let results = execute_write_requests(&index, requests, 64);
-	assert!(matches!(&results[0], Ok(crate::Response::Mutation(Err(_)))));
-	assert!(matches!(&results[1], Ok(crate::Response::Mutation(Ok(())))));
+	assert!(matches!(&results[0], Ok(crate::Response::Write(Err(_)))));
+	assert!(matches!(&results[1], Ok(crate::Response::Write(Ok(_)))));
 	assert!(index.try_get_process(&before).await.unwrap().is_some());
 	assert!(index.try_get_process(&after).await.unwrap().is_some());
 	assert!(index.try_get_process(&unrelated).await.unwrap().is_some());
@@ -1433,8 +1433,8 @@ async fn process_rejection_commits_the_other_bulk_writes() {
 		)]),
 	];
 	let results = execute_write_requests(&index, requests, 1);
-	assert!(matches!(&results[0], Ok(crate::Response::Mutation(Err(_)))));
-	assert!(matches!(&results[1], Ok(crate::Response::Mutation(Ok(())))));
+	assert!(matches!(&results[0], Ok(crate::Response::Write(Err(_)))));
+	assert!(matches!(&results[1], Ok(crate::Response::Write(Ok(_)))));
 	assert!(index.try_get_process(&before).await.unwrap().is_some());
 	assert!(index.try_get_process(&rejected).await.unwrap().is_none());
 	assert!(index.try_get_process(&after).await.unwrap().is_some());
@@ -1497,8 +1497,8 @@ async fn sandbox_rejection_preserves_permissions_and_unrelated_writes() {
 		)]),
 	];
 	let results = execute_write_requests(&index, requests, 64);
-	assert!(matches!(&results[0], Ok(crate::Response::Mutation(Err(_)))));
-	assert!(matches!(&results[1], Ok(crate::Response::Mutation(Ok(())))));
+	assert!(matches!(&results[0], Ok(crate::Response::Write(Err(_)))));
+	assert!(matches!(&results[1], Ok(crate::Response::Write(Ok(_)))));
 	assert!(index.try_get_sandbox(&unrelated).await.unwrap().is_some());
 	assert_ne!(
 		index
@@ -1651,7 +1651,7 @@ async fn process_rejection_skips_its_captures() {
 		writes: vec![tangram_index::Write::PutProcess(Box::new(conflicting))],
 	};
 	let results = execute_write_requests(&index, vec![crate::Request::Write(arg)], 64);
-	assert!(matches!(&results[0], Ok(crate::Response::Mutation(Err(_)))));
+	assert!(matches!(&results[0], Ok(crate::Response::Write(Err(_)))));
 
 	// Verify that the subject did not receive the permission.
 	let arg = tangram_index::verify::Arg {
@@ -1700,7 +1700,7 @@ async fn process_acceptance_puts_its_captures() {
 		writes: vec![tangram_index::Write::PutProcess(Box::new(arg))],
 	};
 	let results = execute_write_requests(&index, vec![crate::Request::Write(arg)], 64);
-	assert!(matches!(&results[0], Ok(crate::Response::Mutation(Ok(())))));
+	assert!(matches!(&results[0], Ok(crate::Response::Write(Ok(_)))));
 
 	// Verify that the subject received the permission.
 	let arg = tangram_index::verify::Arg {

@@ -32,15 +32,6 @@ impl Index {
 		}
 	}
 
-	pub async fn complete_capture(&self, entry: &index::capture::Entry) -> tg::Result<()> {
-		match self {
-			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => index.complete_capture(entry).await,
-			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.complete_capture(entry).await,
-		}
-	}
-
 	pub async fn get_permissions(
 		&self,
 		args: &[index::permission::get::Arg],
@@ -88,10 +79,6 @@ impl index::permission::Index for Index {
 	) -> tg::Result<Vec<index::capture::Entry>> {
 		self.capture_batch(batch_size, partition_start, partition_end)
 			.await
-	}
-
-	async fn complete_capture(&self, entry: &index::capture::Entry) -> tg::Result<()> {
-		self.complete_capture(entry).await
 	}
 
 	async fn get_permissions(

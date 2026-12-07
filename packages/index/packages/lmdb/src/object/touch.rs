@@ -10,10 +10,10 @@ impl Index {
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
-		arg: &crate::TouchObjects,
+		arg: &tangram_index::object::touch::Arg,
 		usage_partition_total: u64,
 	) -> tg::Result<Vec<Option<tangram_index::object::Object>>> {
-		let crate::TouchObjects {
+		let tangram_index::object::touch::Arg {
 			account,
 			ids,
 			permissions,

@@ -71,7 +71,10 @@ impl index::Index for Index {
 		}
 	}
 
-	async fn write(&self, arg: index::write::Arg) -> tg::Result<tg::Result<()>> {
+	async fn write(
+		&self,
+		arg: index::write::Arg,
+	) -> tg::Result<tg::Result<Vec<index::write::Output>>> {
 		match self {
 			#[cfg(feature = "foundationdb")]
 			Self::Fdb(index) => index.write(arg).await,
@@ -137,7 +140,7 @@ impl index::Index for Index {
 		}
 	}
 
-	async fn update_batch(
+	async fn update(
 		&self,
 		kind: index::update::Kind,
 		batch_size: usize,
@@ -150,11 +153,11 @@ impl index::Index for Index {
 			#[cfg(feature = "foundationdb")]
 			Self::Fdb(index) => {
 				index
-					.update_batch(kind, batch_size, partition_start, partition_end)
+					.update(kind, batch_size, partition_start, partition_end)
 					.await
 			},
 			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.update_batch(kind, batch_size).await,
+			Self::Lmdb(index) => index.update(kind, batch_size).await,
 		}
 	}
 

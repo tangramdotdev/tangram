@@ -117,11 +117,12 @@ impl Lanes {
 	}
 
 	fn write_parts(&mut self, arg: tangram_index::write::Arg) -> Vec<(usize, Request)> {
-		// Send writes that include a conditional put whole to their first affinity's lane, because they apply whole or not at all.
+		// Send writes that include a conditional put whole to their first affinity's lane, because they apply whole or not at all, and writes that return an output, so that the outputs stay in the order of the writes.
 		let first = arg.writes.iter().find_map(tangram_index::Write::affinity);
 		if tangram_index::write::conditional_sandbox_puts(&arg.writes)
 			.next()
 			.is_some()
+			|| arg.writes.iter().any(tangram_index::Write::has_output)
 		{
 			let lane = first.map_or_else(|| self.least_loaded(), |first| self.lane(&first));
 			return vec![(lane, Request::Write(arg))];

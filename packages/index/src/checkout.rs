@@ -5,6 +5,7 @@ use {
 
 pub mod delete;
 pub mod put;
+pub mod touch;
 
 #[derive(
 	Clone, Debug, Eq, PartialEq, tangram_serialize::Deserialize, tangram_serialize::Serialize,

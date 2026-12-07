@@ -1,5 +1,6 @@
 use tangram_client::prelude::*;
 
+pub mod delete;
 pub mod enqueue;
 
 /// The permissions, delegations, and capture that grant a resource a principal's authority over a set of roots.
@@ -19,6 +20,18 @@ pub struct Captures {
 pub struct Entry {
 	pub arg: enqueue::Arg,
 	pub partition: u64,
+}
+
+impl Entry {
+	/// Create the write that deletes this entry from the capture queue.
+	#[must_use]
+	pub fn delete(&self) -> crate::Write {
+		let arg = delete::Arg {
+			id: self.arg.id.clone(),
+			partition: self.partition,
+		};
+		crate::Write::DeleteCapture(Box::new(arg))
+	}
 }
 
 pub fn validate_permissions(

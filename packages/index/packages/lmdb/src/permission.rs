@@ -1,5 +1,5 @@
 use {
-	crate::{Index, Request, Response},
+	crate::Index,
 	std::collections::BTreeMap,
 	tangram_client::prelude::*,
 	tangram_index::{
@@ -113,15 +113,6 @@ impl Index {
 			return Err(tg::error!("unexpected capture batch response"));
 		};
 		Ok(entries)
-	}
-
-	pub async fn complete_capture(&self, entry: &Entry) -> tg::Result<()> {
-		let request = Request::Capture(entry.clone());
-		let response = self.send_write_request(request).await?;
-		let Response::Unit = response else {
-			return Err(tg::error!("unexpected capture completion response"));
-		};
-		Ok(())
 	}
 
 	pub async fn get_permissions(
@@ -423,10 +414,6 @@ impl tangram_index::permission::Index for Index {
 	) -> tg::Result<Vec<tangram_index::capture::Entry>> {
 		self.capture_batch(batch_size, partition_start, partition_end)
 			.await
-	}
-
-	async fn complete_capture(&self, entry: &tangram_index::capture::Entry) -> tg::Result<()> {
-		self.complete_capture(entry).await
 	}
 
 	async fn get_permissions(

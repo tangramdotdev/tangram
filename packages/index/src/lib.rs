@@ -99,10 +99,11 @@ pub trait Index:
 		principal: &tg::Principal,
 	) -> impl Future<Output = tg::Result<Vec<bool>>> + Send;
 
+	/// Apply the writes, and return the outputs of the writes that return one, in the order of those writes.
 	fn write(
 		&self,
 		arg: crate::write::Arg,
-	) -> impl Future<Output = tg::Result<tg::Result<()>>> + Send;
+	) -> impl Future<Output = tg::Result<tg::Result<Vec<crate::write::Output>>>> + Send;
 
 	fn try_get_ancestors(
 		&self,
@@ -145,7 +146,7 @@ pub trait Index:
 		kind: crate::update::Kind,
 	) -> impl Future<Output = tg::Result<Option<u64>>> + Send;
 
-	fn update_batch(
+	fn update(
 		&self,
 		kind: crate::update::Kind,
 		batch_size: usize,

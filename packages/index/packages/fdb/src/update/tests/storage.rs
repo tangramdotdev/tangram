@@ -510,7 +510,7 @@ async fn step(index: &Index, selected: &Key) {
 	.unwrap();
 	assert_eq!(
 		index
-			.update_batch(tangram_index::update::Kind::Usage, 1, 0, 1)
+			.update(tangram_index::update::Kind::Usage, 1, 0, 1)
 			.await
 			.unwrap()
 			.count,
@@ -521,7 +521,7 @@ async fn step(index: &Index, selected: &Key) {
 async fn drain(index: &Index) {
 	for _ in 0..100 {
 		if index
-			.update_batch(tangram_index::update::Kind::Usage, 100, 0, 2)
+			.update(tangram_index::update::Kind::Usage, 100, 0, 2)
 			.await
 			.unwrap()
 			.count

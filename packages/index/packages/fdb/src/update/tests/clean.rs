@@ -38,7 +38,7 @@ async fn cleaning_supports_different_partition_totals() {
 		assign(index, &blocker, &kind, queue, last).await;
 		enqueue(index, &id, &kind).await;
 		assign(index, &id, &kind, queue, 0).await;
-		index.update_batch(queue, 100, 0, 1).await.unwrap();
+		index.update(queue, 100, 0, 1).await.unwrap();
 		let expected = version(index, &id, &kind).await.unwrap();
 		index.clean(clean_arg(100, 0, 1)).await.unwrap();
 		assert_eq!(version(index, &id, &kind).await, Some(expected));
@@ -201,7 +201,7 @@ async fn cleaning_respects_other_partitions_and_newer_versions() {
 		enqueue(index, &id, &kind).await;
 		assign(index, &id, &kind, queue, partition).await;
 		index
-			.update_batch(queue, 100, partition, partition + 1)
+			.update(queue, 100, partition, partition + 1)
 			.await
 			.unwrap();
 		let expected = version(index, &id, &kind).await.unwrap();
@@ -344,7 +344,7 @@ async fn unrelated_queue_progress_does_not_conflict_with_cleaning() {
 		assert!(!output.done);
 
 		// Consuming another node's queue entry must not invalidate the cleanup transaction.
-		assert_eq!(index.update_batch(queue, 100, 0, 2).await.unwrap().count, 1);
+		assert_eq!(index.update(queue, 100, 0, 2).await.unwrap().count, 1);
 		transaction.commit().await.unwrap();
 		assert!(version(index, &id, &kind).await.is_none());
 	})
@@ -472,7 +472,7 @@ async fn drain(index: &Index) {
 			tangram_index::update::Kind::StorageAndMetadata,
 		] {
 			count += index
-				.update_batch(kind, 100, 0, index.partition_totals.update(kind))
+				.update(kind, 100, 0, index.partition_totals.update(kind))
 				.await
 				.unwrap()
 				.count;
