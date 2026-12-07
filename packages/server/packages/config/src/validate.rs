@@ -616,22 +616,22 @@ impl Config {
 					(
 						"permission update",
 						&indexer.updates.permissions.partitions,
-						index.permission_update_partition_total,
+						index.permissions_partition_total,
 					),
 					(
 						"storage and metadata update",
 						&indexer.updates.storage_and_metadata.partitions,
-						index.storage_and_metadata_update_partition_total,
+						index.storage_and_metadata_partition_total,
 					),
 					(
 						"usage aggregation update",
 						&indexer.updates.usage_aggregation.partitions,
-						index.usage_partition_total,
+						index.usage_aggregation_partition_total,
 					),
 					(
 						"usage propagation update",
 						&indexer.updates.usage_propagation.partitions,
-						index.usage_propagation_update_partition_total,
+						index.usage_propagation_partition_total,
 					),
 				],
 				super::Index::Lmdb(index) => [
@@ -649,7 +649,7 @@ impl Config {
 					(
 						"usage aggregation update",
 						&indexer.updates.usage_aggregation.partitions,
-						index.usage_partition_total,
+						index.usage_aggregation_partition_total,
 					),
 					(
 						"usage propagation update",

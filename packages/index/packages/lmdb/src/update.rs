@@ -163,7 +163,7 @@ impl Index {
 		max_process_depth: Option<u64>,
 		object_permission_time_to_touch: std::time::Duration,
 		process_permission_time_to_touch: std::time::Duration,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<tangram_index::update::Output> {
 		// Update the storage and metadata, whose queue entries have no per-node update values.
 		match kind {
@@ -265,7 +265,7 @@ impl Index {
 							subspace,
 							transaction,
 							&entry,
-							usage_partition_total,
+							usage_aggregation_partition_total,
 							Some(*permissions),
 							Some(version),
 							None,
@@ -282,7 +282,7 @@ impl Index {
 							subspace,
 							transaction,
 							&entry,
-							usage_partition_total,
+							usage_aggregation_partition_total,
 							Some(*permissions),
 							Some(version),
 						)

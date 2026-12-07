@@ -203,10 +203,10 @@ async fn duplicate_updates_are_idempotent() {
 async fn run(test: impl AsyncFnOnce(&Index)) {
 	let partition_totals = crate::PartitionTotals {
 		cleaning: 2,
-		permission_update: 2,
-		storage_and_metadata_update: 2,
-		usage_propagation_update: 2,
-		usage: 1,
+		permissions: 2,
+		storage_and_metadata: 2,
+		usage_aggregation: 1,
+		usage_propagation: 2,
 	};
 	run_with_partition_totals(partition_totals, test).await;
 }
@@ -222,7 +222,7 @@ async fn run_with_partition_totals(
 		verification: crate::VerificationConfig { concurrency: 1 },
 		cleaning_partition_total: partition_totals.cleaning,
 		cluster,
-		permission_update_partition_total: partition_totals.permission_update,
+		permissions_partition_total: partition_totals.permissions,
 		process_data_fragment_size: 16,
 		process_permission_time_to_touch: std::time::Duration::ZERO,
 		instance: Some(format!(
@@ -231,13 +231,13 @@ async fn run_with_partition_totals(
 		)),
 		max_process_depth: None,
 		object_permission_time_to_touch: std::time::Duration::ZERO,
-		storage_and_metadata_update_partition_total: partition_totals.storage_and_metadata_update,
+		storage_and_metadata_partition_total: partition_totals.storage_and_metadata,
 		read_batch_size: 1,
 		read_concurrency: 4,
 		read_queue_size: 256,
 		storage_relation_batch_size: 8,
-		usage_propagation_update_partition_total: partition_totals.usage_propagation_update,
-		usage_partition_total: partition_totals.usage,
+		usage_aggregation_partition_total: partition_totals.usage_aggregation,
+		usage_propagation_partition_total: partition_totals.usage_propagation,
 		write_concurrency: 1,
 		write_queue_size: 64 * 1024 * 1024,
 		write_transaction_size: 1024 * 1024,

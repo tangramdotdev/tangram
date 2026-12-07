@@ -166,11 +166,11 @@ pub trait Index:
 	fn cleaning_partition_total(&self) -> u64;
 
 	#[must_use]
-	fn permission_update_partition_total(&self) -> u64;
+	fn permissions_partition_total(&self) -> u64;
 
 	#[must_use]
-	fn storage_and_metadata_update_partition_total(&self) -> u64;
+	fn storage_and_metadata_partition_total(&self) -> u64;
 
 	#[must_use]
-	fn usage_propagation_update_partition_total(&self) -> u64;
+	fn usage_propagation_partition_total(&self) -> u64;
 }

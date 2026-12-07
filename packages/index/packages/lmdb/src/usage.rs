@@ -26,7 +26,7 @@ impl Index {
 		let db = self.db;
 		let env = self.env.clone();
 		let subspace = self.subspace.clone();
-		let partition_total = self.usage_partition_total;
+		let partition_total = self.usage_aggregation_partition_total;
 		let output = tokio::task::spawn_blocking(move || {
 			let transaction = env
 				.read_txn()
@@ -88,8 +88,8 @@ impl Index {
 	}
 
 	#[must_use]
-	pub fn usage_partition_total(&self) -> u64 {
-		self.usage_partition_total
+	pub fn usage_aggregation_partition_total(&self) -> u64 {
+		self.usage_aggregation_partition_total
 	}
 }
 
@@ -107,7 +107,7 @@ impl tangram_index::usage::Index for Index {
 		self.start_usage(at).await
 	}
 
-	fn usage_partition_total(&self) -> u64 {
-		self.usage_partition_total()
+	fn usage_aggregation_partition_total(&self) -> u64 {
+		self.usage_aggregation_partition_total()
 	}
 }

@@ -65,7 +65,7 @@ impl Index {
 						&arg.resource,
 						&arg.subject,
 						permission,
-						partition_totals.permission_update,
+						partition_totals.permissions,
 					);
 				}
 			}
@@ -92,7 +92,7 @@ impl Index {
 					&id,
 					&kind,
 					crate::update::Source::Put,
-					partition_totals.usage_propagation_update,
+					partition_totals.usage_propagation,
 				);
 			}
 		}

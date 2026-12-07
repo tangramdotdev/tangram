@@ -32,7 +32,7 @@ pub(super) struct Arg<'a> {
 	/// The estimated bytes of the keys and values that a transaction sets, at which the writer task stops taking writes.
 	pub transaction_size: usize,
 
-	pub usage_partition_total: u64,
+	pub usage_aggregation_partition_total: u64,
 }
 
 /// The requests that wait for the writer task, by priority.
@@ -79,7 +79,8 @@ impl Index {
 							time_to_touch: clean.time_to_touch,
 							transaction,
 							usage: clean.usage.as_ref(),
-							usage_partition_total: arg.usage_partition_total,
+							usage_aggregation_partition_total: arg
+								.usage_aggregation_partition_total,
 						};
 						Self::clean_with_transaction(arg)
 					});
@@ -143,7 +144,7 @@ impl Index {
 						transaction,
 						write,
 						arg.process_data_fragment_size,
-						arg.usage_partition_total,
+						arg.usage_aggregation_partition_total,
 					)
 				})
 				.collect::<tg::Result<Vec<_>>>()
@@ -184,7 +185,7 @@ impl Index {
 			arg.max_process_depth,
 			arg.object_permission_time_to_touch,
 			arg.process_permission_time_to_touch,
-			arg.usage_partition_total,
+			arg.usage_aggregation_partition_total,
 		)
 	}
 

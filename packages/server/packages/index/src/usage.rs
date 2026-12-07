@@ -25,12 +25,12 @@ impl Index {
 	}
 
 	#[must_use]
-	pub fn usage_partition_total(&self) -> u64 {
+	pub fn usage_aggregation_partition_total(&self) -> u64 {
 		match self {
 			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => index.usage_partition_total(),
+			Self::Fdb(index) => index.usage_aggregation_partition_total(),
 			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.usage_partition_total(),
+			Self::Lmdb(index) => index.usage_aggregation_partition_total(),
 		}
 	}
 }
@@ -49,7 +49,7 @@ impl index::usage::Index for Index {
 		self.start_usage(at).await
 	}
 
-	fn usage_partition_total(&self) -> u64 {
-		self.usage_partition_total()
+	fn usage_aggregation_partition_total(&self) -> u64 {
+		self.usage_aggregation_partition_total()
 	}
 }

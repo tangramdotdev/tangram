@@ -468,7 +468,7 @@ impl Index {
 		put: Option<&tangram_index::object::put::Arg>,
 	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
 		let cleaning_partition_total = partition_totals.cleaning;
-		let usage_partition_total = partition_totals.usage;
+		let usage_aggregation_partition_total = partition_totals.usage_aggregation;
 		let entry_key = Key::Usage(crate::usage::Key::AccountObject {
 			account: arg.account.clone(),
 			object: arg.object.clone(),
@@ -516,7 +516,7 @@ impl Index {
 						&tg::Either::Left(arg.object.clone()),
 						&arg.account,
 						arg.touched_at,
-						partition_totals.usage_propagation_update,
+						partition_totals.usage_propagation,
 						version
 					)
 					.await
@@ -538,7 +538,7 @@ impl Index {
 						&tg::Either::Left(arg.object.clone()),
 						&arg.account,
 						arg.touched_at,
-						partition_totals.usage_propagation_update,
+						partition_totals.usage_propagation,
 						Some(version)
 					)
 					.await
@@ -574,7 +574,7 @@ impl Index {
 		let reverse_key = Self::pack(subspace, &reverse_key);
 		txn.set(&reverse_key, &[]);
 		Self::put_account_object_clean_key(txn, subspace, arg, cleaning_partition_total);
-		let usage_partition = rand::random_range(0..usage_partition_total);
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 
 		Self::add_usage_delta(
 			txn,
@@ -606,7 +606,7 @@ impl Index {
 					&tg::Either::Left(arg.object.clone()),
 					&arg.account,
 					arg.touched_at,
-					partition_totals.usage_propagation_update,
+					partition_totals.usage_propagation,
 					version
 				)
 				.await
@@ -625,7 +625,7 @@ impl Index {
 		version: Option<&fdbt::Versionstamp>,
 	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
 		let cleaning_partition_total = partition_totals.cleaning;
-		let usage_partition_total = partition_totals.usage;
+		let usage_aggregation_partition_total = partition_totals.usage_aggregation;
 		let entry_key = Key::Usage(crate::usage::Key::AccountProcess {
 			account: arg.account.clone(),
 			process: arg.process.clone(),
@@ -658,7 +658,7 @@ impl Index {
 						arg.touched_at,
 						tangram_index::usage::DeltaKind::ProcessCount,
 						1,
-						rand::random_range(0..usage_partition_total),
+						rand::random_range(0..usage_aggregation_partition_total),
 					);
 				}
 				txn.set(&entry_key, &entry.serialize()?);
@@ -685,7 +685,7 @@ impl Index {
 						&tg::Either::Right(arg.process.clone()),
 						&arg.account,
 						arg.touched_at,
-						partition_totals.usage_propagation_update,
+						partition_totals.usage_propagation,
 						version
 					)
 					.await
@@ -707,7 +707,7 @@ impl Index {
 						&tg::Either::Right(arg.process.clone()),
 						&arg.account,
 						arg.touched_at,
-						partition_totals.usage_propagation_update,
+						partition_totals.usage_propagation,
 						Some(version)
 					)
 					.await
@@ -737,7 +737,7 @@ impl Index {
 		let reverse_key = Self::pack(subspace, &reverse_key);
 		txn.set(&reverse_key, &[]);
 		Self::put_account_process_clean_key(txn, subspace, arg, cleaning_partition_total);
-		let usage_partition = rand::random_range(0..usage_partition_total);
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 
 		if entry.stores_node() {
 			Self::add_usage_delta(
@@ -758,7 +758,7 @@ impl Index {
 				&tg::Either::Right(arg.process.clone()),
 				&arg.account,
 				arg.touched_at,
-				partition_totals.usage_propagation_update,
+				partition_totals.usage_propagation,
 				version
 			)
 			.await

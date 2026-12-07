@@ -204,7 +204,7 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
 		args: &[tangram_index::object::put::Arg],
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<()> {
 		for object in args {
 			Self::put_object(db, subspace, transaction, object)?;
@@ -221,7 +221,7 @@ impl Index {
 					subspace,
 					transaction,
 					&entry,
-					usage_partition_total,
+					usage_aggregation_partition_total,
 					None,
 					None,
 					Some(object),

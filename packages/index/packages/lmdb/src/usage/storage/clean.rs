@@ -108,7 +108,7 @@ impl Index {
 		object: &tg::object::Id,
 		now: i64,
 		touched_at: i64,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<()> {
 		let candidate = Candidate::Object {
 			account: account.clone(),
@@ -121,7 +121,7 @@ impl Index {
 			transaction,
 			&candidate,
 			now,
-			usage_partition_total,
+			usage_aggregation_partition_total,
 		)
 	}
 
@@ -134,7 +134,7 @@ impl Index {
 		process: &tg::process::Id,
 		now: i64,
 		touched_at: i64,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<()> {
 		let candidate = Candidate::Process {
 			account: account.clone(),
@@ -147,7 +147,7 @@ impl Index {
 			transaction,
 			&candidate,
 			now,
-			usage_partition_total,
+			usage_aggregation_partition_total,
 		)
 	}
 
@@ -157,7 +157,7 @@ impl Index {
 		transaction: &mut lmdb::RwTxn<'_>,
 		candidate: &Candidate,
 		now: i64,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<()> {
 		let clean_key = match candidate {
 			Candidate::Object {
@@ -245,7 +245,7 @@ impl Index {
 						at: now,
 						delta,
 						kind: tangram_index::usage::DeltaKind::ProcessCount,
-						partition: rand::random_range(0..usage_partition_total),
+						partition: rand::random_range(0..usage_aggregation_partition_total),
 					};
 					Self::add_usage_delta(db, subspace, transaction, delta)?;
 				}
@@ -276,7 +276,7 @@ impl Index {
 				account,
 				object,
 				now,
-				usage_partition_total,
+				usage_aggregation_partition_total,
 			)?,
 			Candidate::Process {
 				account, process, ..
@@ -287,7 +287,7 @@ impl Index {
 				account,
 				process,
 				now,
-				usage_partition_total,
+				usage_aggregation_partition_total,
 			)?,
 		}
 		db.delete(transaction, &clean_key)
@@ -375,7 +375,7 @@ impl Index {
 		account: &tangram_index::usage::Account,
 		object: &tg::object::Id,
 		now: i64,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<()> {
 		let children = crate::page::collect(|after| {
 			Self::get_object_children_page_with_transaction(
@@ -409,7 +409,7 @@ impl Index {
 			&tg::Either::Left(object.clone()),
 			account,
 		)?;
-		let usage_partition = rand::random_range(0..usage_partition_total);
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 		let entry = tangram_index::usage::DeltaArg {
 			account,
 			at: now,
@@ -448,7 +448,7 @@ impl Index {
 		account: &tangram_index::usage::Account,
 		process: &tg::process::Id,
 		now: i64,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<()> {
 		let stored = Self::get_account_storage_entry_with_transaction(
 			db,
@@ -516,7 +516,7 @@ impl Index {
 			&tg::Either::Right(process.clone()),
 			account,
 		)?;
-		let usage_partition = rand::random_range(0..usage_partition_total);
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 		if stored {
 			let entry = tangram_index::usage::DeltaArg {
 				account,

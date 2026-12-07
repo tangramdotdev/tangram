@@ -55,13 +55,13 @@ pub struct Index {
 pub struct Options {
 	pub cleaning_partition_total: u64,
 	pub cluster: std::path::PathBuf,
-	pub permission_update_partition_total: u64,
+	pub permissions_partition_total: u64,
 	pub instance: Option<String>,
 	pub max_process_depth: Option<u64>,
 	pub object_permission_time_to_touch: std::time::Duration,
 	pub process_data_fragment_size: usize,
 	pub process_permission_time_to_touch: std::time::Duration,
-	pub storage_and_metadata_update_partition_total: u64,
+	pub storage_and_metadata_partition_total: u64,
 	/// The maximum number of requests that a read task reads in one transaction.
 	pub read_batch_size: usize,
 	/// The number of read tasks, each of which reads the requests that wait in one transaction at a time.
@@ -69,8 +69,8 @@ pub struct Options {
 	/// The maximum number of requests that wait for a read task.
 	pub read_queue_size: usize,
 	pub storage_relation_batch_size: usize,
-	pub usage_propagation_update_partition_total: u64,
-	pub usage_partition_total: u64,
+	pub usage_aggregation_partition_total: u64,
+	pub usage_propagation_partition_total: u64,
 	pub verification: VerificationConfig,
 	/// The number of write tasks, each of which applies the writes that wait in one transaction at a time.
 	pub write_concurrency: usize,
@@ -88,20 +88,20 @@ pub struct VerificationConfig {
 #[derive(Clone, Copy)]
 pub(crate) struct PartitionTotals {
 	pub cleaning: u64,
-	pub permission_update: u64,
-	pub storage_and_metadata_update: u64,
-	pub usage_propagation_update: u64,
-	pub usage: u64,
+	pub permissions: u64,
+	pub storage_and_metadata: u64,
+	pub usage_aggregation: u64,
+	pub usage_propagation: u64,
 }
 
 impl PartitionTotals {
 	#[must_use]
 	fn update(self, kind: tangram_index::update::Kind) -> u64 {
 		match kind {
-			tangram_index::update::Kind::Permission => self.permission_update,
-			tangram_index::update::Kind::StorageAndMetadata => self.storage_and_metadata_update,
-			tangram_index::update::Kind::UsageAggregation => self.usage,
-			tangram_index::update::Kind::UsagePropagation => self.usage_propagation_update,
+			tangram_index::update::Kind::Permission => self.permissions,
+			tangram_index::update::Kind::StorageAndMetadata => self.storage_and_metadata,
+			tangram_index::update::Kind::UsageAggregation => self.usage_aggregation,
+			tangram_index::update::Kind::UsagePropagation => self.usage_propagation,
 		}
 	}
 }
@@ -121,10 +121,10 @@ impl Index {
 
 		let partition_totals = PartitionTotals {
 			cleaning: options.cleaning_partition_total,
-			permission_update: options.permission_update_partition_total,
-			storage_and_metadata_update: options.storage_and_metadata_update_partition_total,
-			usage_propagation_update: options.usage_propagation_update_partition_total,
-			usage: options.usage_partition_total,
+			permissions: options.permissions_partition_total,
+			storage_and_metadata: options.storage_and_metadata_partition_total,
+			usage_aggregation: options.usage_aggregation_partition_total,
+			usage_propagation: options.usage_propagation_partition_total,
 		};
 
 		let metrics = Metrics::new();
@@ -182,19 +182,19 @@ impl Index {
 		}
 		for (name, partition_total) in [
 			("cleaning", options.cleaning_partition_total),
+			("permissions", options.permissions_partition_total),
 			(
-				"permission update",
-				options.permission_update_partition_total,
+				"storage and metadata",
+				options.storage_and_metadata_partition_total,
 			),
 			(
-				"storage and metadata update",
-				options.storage_and_metadata_update_partition_total,
+				"usage aggregation",
+				options.usage_aggregation_partition_total,
 			),
 			(
-				"usage update",
-				options.usage_propagation_update_partition_total,
+				"usage propagation",
+				options.usage_propagation_partition_total,
 			),
-			("usage", options.usage_partition_total),
 		] {
 			if partition_total == 0 {
 				return Err(tg::error!(
@@ -292,18 +292,18 @@ impl Index {
 	}
 
 	#[must_use]
-	pub fn permission_update_partition_total(&self) -> u64 {
-		self.partition_totals.permission_update
+	pub fn permissions_partition_total(&self) -> u64 {
+		self.partition_totals.permissions
 	}
 
 	#[must_use]
-	pub fn storage_and_metadata_update_partition_total(&self) -> u64 {
-		self.partition_totals.storage_and_metadata_update
+	pub fn storage_and_metadata_partition_total(&self) -> u64 {
+		self.partition_totals.storage_and_metadata
 	}
 
 	#[must_use]
-	pub fn usage_propagation_update_partition_total(&self) -> u64 {
-		self.partition_totals.usage_propagation_update
+	pub fn usage_propagation_partition_total(&self) -> u64 {
+		self.partition_totals.usage_propagation
 	}
 }
 
@@ -391,15 +391,15 @@ impl tangram_index::Index for Index {
 		self.cleaning_partition_total()
 	}
 
-	fn permission_update_partition_total(&self) -> u64 {
-		self.permission_update_partition_total()
+	fn permissions_partition_total(&self) -> u64 {
+		self.permissions_partition_total()
 	}
 
-	fn storage_and_metadata_update_partition_total(&self) -> u64 {
-		self.storage_and_metadata_update_partition_total()
+	fn storage_and_metadata_partition_total(&self) -> u64 {
+		self.storage_and_metadata_partition_total()
 	}
 
-	fn usage_propagation_update_partition_total(&self) -> u64 {
-		self.usage_propagation_update_partition_total()
+	fn usage_propagation_partition_total(&self) -> u64 {
+		self.usage_propagation_partition_total()
 	}
 }

@@ -979,7 +979,7 @@ pub struct FdbIndex {
 	pub instance: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub permission_update_partition_total: Option<u64>,
+	pub permissions_partition_total: Option<u64>,
 
 	/// The maximum size in bytes of each fragment of stored process data.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -989,16 +989,16 @@ pub struct FdbIndex {
 	pub read: Option<FdbIndexRead>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub storage_and_metadata_update_partition_total: Option<u64>,
+	pub storage_and_metadata_partition_total: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub storage_relation_batch_size: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub usage_partition_total: Option<u64>,
+	pub usage_aggregation_partition_total: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub usage_propagation_update_partition_total: Option<u64>,
+	pub usage_propagation_partition_total: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub verification: Option<FdbIndexVerification>,
@@ -1040,7 +1040,7 @@ pub struct LmdbIndex {
 	pub transaction_size: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub usage_partition_total: Option<u64>,
+	pub usage_aggregation_partition_total: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_channel_capacity: Option<usize>,

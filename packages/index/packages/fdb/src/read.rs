@@ -555,7 +555,7 @@ impl Index {
 					transaction,
 					subspace,
 					*now,
-					partition_totals.usage,
+					partition_totals.usage_aggregation,
 				)
 				.await;
 				let output = crate::propagate!(result).then_some(0);

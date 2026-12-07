@@ -11,7 +11,7 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
 		arg: &tangram_index::process::touch::Arg,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<Vec<Option<(tangram_index::process::Process, Option<tg::process::Data>)>>> {
 		let tangram_index::process::touch::Arg {
 			account,
@@ -47,7 +47,7 @@ impl Index {
 						subspace,
 						transaction,
 						&arg,
-						usage_partition_total,
+						usage_aggregation_partition_total,
 						Some(tg::authorization::permission::Set::Process(
 							tg::authorization::permission::process::Set::all(),
 						)),
@@ -65,7 +65,7 @@ impl Index {
 					&arg,
 					permissions,
 					*time_to_touch,
-					usage_partition_total,
+					usage_aggregation_partition_total,
 				)?;
 			}
 		}

@@ -909,8 +909,8 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	if let Some(value) = source.cluster {
 		target.cluster = value;
 	}
-	if let Some(value) = source.permission_update_partition_total {
-		target.permission_update_partition_total = value;
+	if let Some(value) = source.permissions_partition_total {
+		target.permissions_partition_total = value;
 	}
 	if let Some(value) = source.process_data_fragment_size {
 		target.process_data_fragment_size = value;
@@ -918,8 +918,8 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	if let Some(value) = source.instance {
 		target.instance = Some(value);
 	}
-	if let Some(value) = source.storage_and_metadata_update_partition_total {
-		target.storage_and_metadata_update_partition_total = value;
+	if let Some(value) = source.storage_and_metadata_partition_total {
+		target.storage_and_metadata_partition_total = value;
 	}
 	if let Some(source) = &source.read {
 		target.read = resolve_fdb_index_read(source);
@@ -927,11 +927,11 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	if let Some(value) = source.storage_relation_batch_size {
 		target.storage_relation_batch_size = value;
 	}
-	if let Some(value) = source.usage_propagation_update_partition_total {
-		target.usage_propagation_update_partition_total = value;
+	if let Some(value) = source.usage_propagation_partition_total {
+		target.usage_propagation_partition_total = value;
 	}
-	if let Some(value) = source.usage_partition_total {
-		target.usage_partition_total = value;
+	if let Some(value) = source.usage_aggregation_partition_total {
+		target.usage_aggregation_partition_total = value;
 	}
 	if let Some(source) = &source.write {
 		target.write = resolve_fdb_index_write(source);
@@ -1004,8 +1004,8 @@ fn resolve_lmdb_index(source: LmdbIndex) -> server::LmdbIndex {
 	if let Some(value) = source.transaction_size {
 		target.transaction_size = value;
 	}
-	if let Some(value) = source.usage_partition_total {
-		target.usage_partition_total = value;
+	if let Some(value) = source.usage_aggregation_partition_total {
+		target.usage_aggregation_partition_total = value;
 	}
 	if let Some(value) = source.write_channel_capacity {
 		target.write_channel_capacity = value;
@@ -3881,23 +3881,23 @@ mod tests {
 	fn resolves_index_partition_totals() {
 		let fdb = resolve_fdb_index(FdbIndex {
 			cleaning_partition_total: Some(128),
-			permission_update_partition_total: Some(256),
-			storage_and_metadata_update_partition_total: Some(512),
-			usage_propagation_update_partition_total: Some(1_024),
-			usage_partition_total: Some(512),
+			permissions_partition_total: Some(256),
+			storage_and_metadata_partition_total: Some(512),
+			usage_aggregation_partition_total: Some(512),
+			usage_propagation_partition_total: Some(1_024),
 			..FdbIndex::default()
 		});
 		let lmdb = resolve_lmdb_index(LmdbIndex {
-			usage_partition_total: Some(2),
+			usage_aggregation_partition_total: Some(2),
 			..LmdbIndex::default()
 		});
 
 		assert_eq!(fdb.cleaning_partition_total, 128);
-		assert_eq!(fdb.permission_update_partition_total, 256);
-		assert_eq!(fdb.storage_and_metadata_update_partition_total, 512);
-		assert_eq!(fdb.usage_propagation_update_partition_total, 1_024);
-		assert_eq!(fdb.usage_partition_total, 512);
-		assert_eq!(lmdb.usage_partition_total, 2);
+		assert_eq!(fdb.permissions_partition_total, 256);
+		assert_eq!(fdb.storage_and_metadata_partition_total, 512);
+		assert_eq!(fdb.usage_propagation_partition_total, 1_024);
+		assert_eq!(fdb.usage_aggregation_partition_total, 512);
+		assert_eq!(lmdb.usage_aggregation_partition_total, 2);
 	}
 
 	#[test]

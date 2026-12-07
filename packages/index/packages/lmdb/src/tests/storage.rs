@@ -72,7 +72,7 @@ fn process_arg(
 	}
 }
 
-fn new_index(usage_partition_total: u64) -> (tempfile::TempDir, Index) {
+fn new_index(usage_aggregation_partition_total: u64) -> (tempfile::TempDir, Index) {
 	let dir = tempfile::TempDir::new().unwrap();
 	let index = Index::new(&Config {
 		map_size: 1 << 30,
@@ -87,7 +87,7 @@ fn new_index(usage_partition_total: u64) -> (tempfile::TempDir, Index) {
 		read_request_batch_size: 64,
 		read_transaction_concurrency: 4,
 		transaction_size: 100_000,
-		usage_partition_total,
+		usage_aggregation_partition_total,
 		write_channel_capacity: 256,
 	})
 	.unwrap();
@@ -1404,7 +1404,7 @@ fn get_account_object_entry(
 }
 
 #[test]
-fn rejects_zero_usage_partitions() {
+fn rejects_zero_usage_aggregation_partitions() {
 	let dir = tempfile::TempDir::new().unwrap();
 	let result = Index::new(&Config {
 		map_size: 1 << 30,
@@ -1419,7 +1419,7 @@ fn rejects_zero_usage_partitions() {
 		read_request_batch_size: 64,
 		read_transaction_concurrency: 4,
 		transaction_size: 100_000,
-		usage_partition_total: 0,
+		usage_aggregation_partition_total: 0,
 		write_channel_capacity: 256,
 	});
 	assert!(result.is_err());

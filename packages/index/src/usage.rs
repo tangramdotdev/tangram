@@ -101,7 +101,7 @@ pub trait Index {
 	fn start_usage(&self, at: jiff::Timestamp) -> impl Future<Output = tg::Result<()>> + Send;
 
 	#[must_use]
-	fn usage_partition_total(&self) -> u64;
+	fn usage_aggregation_partition_total(&self) -> u64;
 }
 
 impl PartitionAggregate {

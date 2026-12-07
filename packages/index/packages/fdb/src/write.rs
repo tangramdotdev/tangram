@@ -104,7 +104,7 @@ impl Index {
 							txn,
 							subspace,
 							arg,
-							partition_totals.permission_update
+							partition_totals.permissions
 						)
 						.await
 					);

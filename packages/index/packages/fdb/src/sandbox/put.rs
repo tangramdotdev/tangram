@@ -77,7 +77,7 @@ impl Index {
 		ControlFlow<tg::Result<Option<(u64, tangram_index::sandbox::Sandbox)>>, fdb::FdbError>,
 	> {
 		let partition_total = partition_totals.cleaning;
-		let usage_partition_total = partition_totals.usage;
+		let usage_aggregation_partition_total = partition_totals.usage_aggregation;
 		let key = Key::Sandbox(crate::sandbox::Key::Sandbox(arg.id.clone()));
 		let key = Self::pack(subspace, &key);
 		let result = txn.get(&key, false).await;
@@ -152,7 +152,7 @@ impl Index {
 				txn,
 				subspace,
 				arg,
-				usage_partition_total,
+				usage_aggregation_partition_total,
 			));
 		}
 

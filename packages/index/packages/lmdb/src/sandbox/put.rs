@@ -12,7 +12,7 @@ impl Index {
 		transaction: &mut lmdb::RwTxn<'_>,
 		args: &[tangram_index::sandbox::put::Arg],
 		process_data_fragment_size: usize,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<tg::Result<()>> {
 		let mut rejection = None;
 		for arg in args {
@@ -21,7 +21,7 @@ impl Index {
 				subspace,
 				transaction,
 				arg,
-				usage_partition_total,
+				usage_aggregation_partition_total,
 			)?;
 			let zero_end = match result {
 				Ok(zero_end) => zero_end,
@@ -41,7 +41,7 @@ impl Index {
 					boot,
 					&sandbox,
 					process_data_fragment_size,
-					usage_partition_total,
+					usage_aggregation_partition_total,
 				)?;
 			}
 
@@ -53,7 +53,7 @@ impl Index {
 					transaction,
 					std::slice::from_ref(process.as_ref()),
 					process_data_fragment_size,
-					usage_partition_total,
+					usage_aggregation_partition_total,
 				)?;
 				if let Err(error) = result {
 					rejection.get_or_insert(error);
@@ -72,7 +72,7 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
 		arg: &tangram_index::sandbox::put::Arg,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<tg::Result<Option<(u64, tangram_index::sandbox::Sandbox)>>> {
 		let key = Key::Sandbox(crate::sandbox::Key::Sandbox(arg.id.clone()));
 		let key = Self::pack(subspace, &key);
@@ -139,7 +139,13 @@ impl Index {
 				sandbox_count: 1,
 				usage: data.data.usage.as_ref(),
 			};
-			Self::put_compute_usage(db, subspace, transaction, arg, usage_partition_total)?;
+			Self::put_compute_usage(
+				db,
+				subspace,
+				transaction,
+				arg,
+				usage_aggregation_partition_total,
+			)?;
 		}
 
 		if let Some(existing) = &existing {
@@ -262,7 +268,7 @@ impl Index {
 		boot: u64,
 		sandbox: &tangram_index::sandbox::Sandbox,
 		process_data_fragment_size: usize,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<()> {
 		// Get the unfinished processes of the boot.
 		let id_bytes = id.to_bytes();
@@ -308,7 +314,7 @@ impl Index {
 			transaction,
 			&args,
 			process_data_fragment_size,
-			usage_partition_total,
+			usage_aggregation_partition_total,
 		)?
 		.map_err(|error| tg::error!(!error, %id, "failed to fail the processes of the boot"))?;
 

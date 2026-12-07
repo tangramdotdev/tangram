@@ -11,7 +11,7 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
 		arg: &tangram_index::object::touch::Arg,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<Vec<Option<tangram_index::object::Object>>> {
 		let tangram_index::object::touch::Arg {
 			account,
@@ -46,7 +46,7 @@ impl Index {
 					&entry,
 					permissions,
 					*time_to_touch,
-					usage_partition_total,
+					usage_aggregation_partition_total,
 				)?;
 			}
 		}

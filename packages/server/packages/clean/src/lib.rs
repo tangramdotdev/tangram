@@ -120,9 +120,13 @@ impl Component {
 
 		// For manual cleaning, process all partitions, and expire the usage.
 		let partition_total = session.server.index.cleaning_partition_total();
-		let usage_partition_total = session.server.index.usage_partition_total();
-		let usage =
-			tangram_server_core::indexer::clean_usage(&session.server, 0, usage_partition_total);
+		let usage_aggregation_partition_total =
+			session.server.index.usage_aggregation_partition_total();
+		let usage = tangram_server_core::indexer::clean_usage(
+			&session.server,
+			0,
+			usage_aggregation_partition_total,
+		);
 		loop {
 			let inner_output = match session
 				.server

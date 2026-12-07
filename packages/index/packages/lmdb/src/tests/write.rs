@@ -1353,7 +1353,7 @@ fn execute_write_requests(
 		receiver_medium: &receiver_medium,
 		subspace: &index.subspace,
 		transaction_size,
-		usage_partition_total: index.usage_partition_total(),
+		usage_aggregation_partition_total: index.usage_aggregation_partition_total(),
 	};
 	Index::writer_task(arg);
 	receivers

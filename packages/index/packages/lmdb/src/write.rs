@@ -27,7 +27,7 @@ impl Index {
 		transaction: &mut lmdb::RwTxn<'_>,
 		arg: &tangram_index::write::Arg,
 		process_data_fragment_size: usize,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<tg::Result<Vec<tangram_index::write::Output>>> {
 		// Reject all of the call's writes if one changes a stopped sandbox that is no longer stopped at the boot that the change names.
 		let result = tangram_index::write::check_conditions(&arg.writes, |id| {
@@ -210,7 +210,7 @@ impl Index {
 						subspace,
 						transaction,
 						std::slice::from_ref(arg),
-						usage_partition_total,
+						usage_aggregation_partition_total,
 					)?;
 				},
 				tangram_index::Write::PutAccountObject(arg) => {
@@ -219,7 +219,7 @@ impl Index {
 						subspace,
 						transaction,
 						arg,
-						usage_partition_total,
+						usage_aggregation_partition_total,
 						None,
 						None,
 						None,
@@ -231,7 +231,7 @@ impl Index {
 						subspace,
 						transaction,
 						arg,
-						usage_partition_total,
+						usage_aggregation_partition_total,
 						None,
 						None,
 					)?;
@@ -259,7 +259,7 @@ impl Index {
 						transaction,
 						std::slice::from_ref(arg),
 						process_data_fragment_size,
-						usage_partition_total,
+						usage_aggregation_partition_total,
 					)?;
 					if let Err(error) = result {
 						rejection.get_or_insert(error);
@@ -278,7 +278,7 @@ impl Index {
 						transaction,
 						std::slice::from_ref(arg),
 						process_data_fragment_size,
-						usage_partition_total,
+						usage_aggregation_partition_total,
 					)?;
 					if let Err(error) = result {
 						rejection.get_or_insert(error);
@@ -338,7 +338,7 @@ impl Index {
 						subspace,
 						transaction,
 						arg,
-						usage_partition_total,
+						usage_aggregation_partition_total,
 					)?;
 					outputs.push(tangram_index::write::Output::Objects(output));
 				},
@@ -349,7 +349,7 @@ impl Index {
 						subspace,
 						transaction,
 						arg,
-						usage_partition_total,
+						usage_aggregation_partition_total,
 					)?;
 					outputs.push(tangram_index::write::Output::Processes(output));
 				},
