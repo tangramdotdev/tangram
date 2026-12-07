@@ -75,7 +75,7 @@ impl Index {
 						txn,
 						subspace,
 						&subject,
-						partition_totals.permission_update
+						partition_totals.permissions
 					)
 					.await
 				);
@@ -93,7 +93,7 @@ impl Index {
 							txn,
 							subspace,
 							id,
-							partition_totals.usage_propagation_update,
+							partition_totals.usage_propagation,
 						)
 						.await
 					);
@@ -104,7 +104,7 @@ impl Index {
 							txn,
 							subspace,
 							id,
-							partition_totals.usage_propagation_update,
+							partition_totals.usage_propagation,
 						)
 						.await
 					);
@@ -223,7 +223,7 @@ impl Index {
 							txn,
 							subspace,
 							&object,
-							partition_totals.usage_propagation_update
+							partition_totals.usage_propagation
 						)
 						.await
 					);
@@ -232,7 +232,7 @@ impl Index {
 							txn,
 							subspace,
 							&object,
-							partition_totals.usage_propagation_update,
+							partition_totals.usage_propagation,
 							arg.touched_at
 						)
 						.await
@@ -243,7 +243,7 @@ impl Index {
 							txn,
 							subspace,
 							&process,
-							partition_totals.usage_propagation_update
+							partition_totals.usage_propagation
 						)
 						.await
 					);
@@ -252,7 +252,7 @@ impl Index {
 							txn,
 							subspace,
 							&process,
-							partition_totals.usage_propagation_update,
+							partition_totals.usage_propagation,
 							arg.touched_at
 						)
 						.await

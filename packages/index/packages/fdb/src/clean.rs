@@ -412,7 +412,7 @@ impl Index {
 						txn,
 						subspace,
 						&arg,
-						partition_totals.usage
+						partition_totals.usage_aggregation
 					)
 					.await
 				);
@@ -656,7 +656,7 @@ impl Index {
 				&resource,
 				&subject,
 				permission,
-				partition_totals.permission_update,
+				partition_totals.permissions,
 			);
 		}
 		Ok(ControlFlow::Break(count))

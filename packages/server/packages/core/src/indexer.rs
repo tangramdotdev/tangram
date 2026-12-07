@@ -85,7 +85,7 @@ pub fn clean_usage(
 	if !config.enabled {
 		return None;
 	}
-	let partition_total = server.index.usage_partition_total();
+	let partition_total = server.index.usage_aggregation_partition_total();
 	let partition_end = partition_end.min(partition_total);
 	let partition_start = partition_start.min(partition_total);
 	if partition_end <= partition_start {

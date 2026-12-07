@@ -15,7 +15,7 @@ impl Index {
 		arg: &tangram_index::usage::storage::put::ObjectArg,
 		permissions: Option<tg::authorization::permission::Set>,
 		time_to_touch: std::time::Duration,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<()> {
 		let key = Key::Usage(crate::usage::Key::AccountObject {
 			account: arg.account.clone(),
@@ -32,7 +32,7 @@ impl Index {
 					subspace,
 					transaction,
 					arg,
-					usage_partition_total,
+					usage_aggregation_partition_total,
 					Some(permissions),
 					None,
 					None,
@@ -62,7 +62,7 @@ impl Index {
 		arg: &tangram_index::usage::storage::put::ProcessArg,
 		permissions: Option<tg::authorization::permission::Set>,
 		time_to_touch: std::time::Duration,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<()> {
 		let key = Key::Usage(crate::usage::Key::AccountProcess {
 			account: arg.account.clone(),
@@ -79,7 +79,7 @@ impl Index {
 					subspace,
 					transaction,
 					arg,
-					usage_partition_total,
+					usage_aggregation_partition_total,
 					Some(permissions),
 					None,
 				)?;
@@ -495,7 +495,7 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
 		arg: &tangram_index::usage::storage::put::ObjectArg,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 		permissions: Option<tg::authorization::permission::Set>,
 		version: Option<u64>,
 		put: Option<&tangram_index::object::put::Arg>,
@@ -599,7 +599,7 @@ impl Index {
 		db.put(transaction, &reverse_key, &[])
 			.map_err(|error| tg::error!(!error, "failed to put the object account"))?;
 		Self::put_account_object_clean_key(db, subspace, transaction, arg)?;
-		let usage_partition = rand::random_range(0..usage_partition_total);
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 
 		let entry = tangram_index::usage::DeltaArg {
 			account: &arg.account,
@@ -634,7 +634,7 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
 		arg: &tangram_index::usage::storage::put::ProcessArg,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 		permissions: Option<tg::authorization::permission::Set>,
 		version: Option<u64>,
 	) -> tg::Result<bool> {
@@ -669,7 +669,7 @@ impl Index {
 						at: arg.touched_at,
 						delta: 1,
 						kind: tangram_index::usage::DeltaKind::ProcessCount,
-						partition: rand::random_range(0..usage_partition_total),
+						partition: rand::random_range(0..usage_aggregation_partition_total),
 					};
 					Self::add_usage_delta(db, subspace, transaction, delta)?;
 				}
@@ -742,7 +742,7 @@ impl Index {
 		db.put(transaction, &reverse_key, &[])
 			.map_err(|error| tg::error!(!error, "failed to put the process account"))?;
 		Self::put_account_process_clean_key(db, subspace, transaction, arg)?;
-		let usage_partition = rand::random_range(0..usage_partition_total);
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 
 		if entry.stores_node() {
 			let entry = tangram_index::usage::DeltaArg {

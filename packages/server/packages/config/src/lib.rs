@@ -587,20 +587,20 @@ pub struct FdbIndex {
 
 	pub instance: Option<String>,
 
-	pub permission_update_partition_total: u64,
+	pub permissions_partition_total: u64,
 
 	/// The maximum size in bytes of each fragment of stored process data.
 	pub process_data_fragment_size: usize,
 
 	pub read: FdbIndexRead,
 
-	pub storage_and_metadata_update_partition_total: u64,
+	pub storage_and_metadata_partition_total: u64,
 
 	pub storage_relation_batch_size: usize,
 
-	pub usage_partition_total: u64,
+	pub usage_aggregation_partition_total: u64,
 
-	pub usage_propagation_update_partition_total: u64,
+	pub usage_propagation_partition_total: u64,
 
 	pub verification: FdbIndexVerification,
 
@@ -629,7 +629,7 @@ pub struct LmdbIndex {
 	/// The estimated bytes of the keys and values that a transaction sets, at which the writer task stops taking writes.
 	pub transaction_size: usize,
 
-	pub usage_partition_total: u64,
+	pub usage_aggregation_partition_total: u64,
 
 	pub write_channel_capacity: usize,
 }
@@ -2663,13 +2663,13 @@ impl Default for FdbIndex {
 			cleaning_partition_total: 1,
 			cluster: PathBuf::from("/etc/foundationdb/fdb.cluster"),
 			instance: None,
-			permission_update_partition_total: 1,
+			permissions_partition_total: 1,
 			process_data_fragment_size: 10_000,
 			read: FdbIndexRead::default(),
-			storage_and_metadata_update_partition_total: 1,
+			storage_and_metadata_partition_total: 1,
 			storage_relation_batch_size: 8,
-			usage_partition_total: 1,
-			usage_propagation_update_partition_total: 1,
+			usage_aggregation_partition_total: 1,
+			usage_propagation_partition_total: 1,
 			verification: FdbIndexVerification::default(),
 			write: FdbIndexWrite::default(),
 		}
@@ -2688,7 +2688,7 @@ impl Default for LmdbIndex {
 			read_request_batch_size: 64,
 			read_transaction_concurrency: 4,
 			transaction_size: 1024 * 1024,
-			usage_partition_total: 1,
+			usage_aggregation_partition_total: 1,
 			write_channel_capacity: 256,
 		}
 	}

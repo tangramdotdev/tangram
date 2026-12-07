@@ -523,19 +523,19 @@ impl Server {
 								u64::try_from(config.indexer.updates.max_process_depth).unwrap()
 							}),
 						object_permission_time_to_touch: config.object.permission_time_to_touch,
-						permission_update_partition_total: options
-							.permission_update_partition_total,
+						permissions_partition_total: options.permissions_partition_total,
 						process_data_fragment_size: options.process_data_fragment_size,
 						process_permission_time_to_touch: config.process.permission_time_to_touch,
 						read_batch_size: options.read.batch_size,
 						read_concurrency: options.read.concurrency,
 						read_queue_size: options.read.queue_size,
-						storage_and_metadata_update_partition_total: options
-							.storage_and_metadata_update_partition_total,
+						storage_and_metadata_partition_total: options
+							.storage_and_metadata_partition_total,
 						storage_relation_batch_size: options.storage_relation_batch_size,
-						usage_partition_total: options.usage_partition_total,
-						usage_propagation_update_partition_total: options
-							.usage_propagation_update_partition_total,
+						usage_aggregation_partition_total: options
+							.usage_aggregation_partition_total,
+						usage_propagation_partition_total: options
+							.usage_propagation_partition_total,
 						verification,
 						write_concurrency: options.write.concurrency,
 						write_queue_size: options.write.queue_size,
@@ -574,7 +574,8 @@ impl Server {
 						read_request_batch_size: options.read_request_batch_size,
 						read_transaction_concurrency: options.read_transaction_concurrency,
 						transaction_size: options.transaction_size,
-						usage_partition_total: options.usage_partition_total,
+						usage_aggregation_partition_total: options
+							.usage_aggregation_partition_total,
 						write_channel_capacity: options.write_channel_capacity,
 					};
 					Index::new_lmdb(&config)

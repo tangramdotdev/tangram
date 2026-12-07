@@ -9,10 +9,10 @@ use {
 async fn cleaning_supports_different_partition_totals() {
 	let partition_totals = crate::PartitionTotals {
 		cleaning: 1,
-		permission_update: 3,
-		storage_and_metadata_update: 4,
-		usage_propagation_update: 2,
-		usage: 1,
+		permissions: 3,
+		storage_and_metadata: 4,
+		usage_aggregation: 1,
+		usage_propagation: 2,
 	};
 	super::run_with_partition_totals(partition_totals, async |index| {
 		let missing = directory(&[]).id;

@@ -25,7 +25,7 @@ impl Index {
 	) -> tg::Result<tangram_index::usage::Aggregate> {
 		let subspace = self.subspace.clone();
 		let account = account.clone();
-		let partition_total = self.partition_totals.usage;
+		let partition_total = self.partition_totals.usage_aggregation;
 		let output = crate::run(&self.database, async move |txn| {
 			Self::get_usage_with_transaction(txn, &subspace, &account, period, now, partition_total)
 				.await
@@ -76,8 +76,8 @@ impl Index {
 	}
 
 	#[must_use]
-	pub fn usage_partition_total(&self) -> u64 {
-		self.partition_totals.usage
+	pub fn usage_aggregation_partition_total(&self) -> u64 {
+		self.partition_totals.usage_aggregation
 	}
 }
 
@@ -95,7 +95,7 @@ impl tangram_index::usage::Index for Index {
 		self.start_usage(at).await
 	}
 
-	fn usage_partition_total(&self) -> u64 {
-		self.usage_partition_total()
+	fn usage_aggregation_partition_total(&self) -> u64 {
+		self.usage_aggregation_partition_total()
 	}
 }

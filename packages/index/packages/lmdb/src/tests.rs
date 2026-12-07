@@ -57,7 +57,7 @@ pub(crate) async fn get_usage(
 			delta_time_to_live,
 			kind: tangram_index::update::Kind::UsageAggregation,
 			now,
-			partition_end: index.usage_partition_total,
+			partition_end: index.usage_aggregation_partition_total,
 			partition_start: 0,
 		};
 		if index.update(arg).await?.count == 0 {
@@ -68,11 +68,13 @@ pub(crate) async fn get_usage(
 }
 
 fn new_index() -> (tempfile::TempDir, Index) {
-	new_index_with_usage_partition_total(1)
+	new_index_with_usage_aggregation_partition_total(1)
 }
 
-fn new_index_with_usage_partition_total(usage_partition_total: u64) -> (tempfile::TempDir, Index) {
-	new_index_with_options(usage_partition_total, std::time::Duration::ZERO)
+fn new_index_with_usage_aggregation_partition_total(
+	usage_aggregation_partition_total: u64,
+) -> (tempfile::TempDir, Index) {
+	new_index_with_options(usage_aggregation_partition_total, std::time::Duration::ZERO)
 }
 
 fn new_index_with_permission_time_to_touch(
@@ -82,7 +84,7 @@ fn new_index_with_permission_time_to_touch(
 }
 
 fn new_index_with_options(
-	usage_partition_total: u64,
+	usage_aggregation_partition_total: u64,
 	permission_time_to_touch: std::time::Duration,
 ) -> (tempfile::TempDir, Index) {
 	let dir = tempfile::TempDir::new().unwrap();
@@ -99,7 +101,7 @@ fn new_index_with_options(
 		read_request_batch_size: 64,
 		read_transaction_concurrency: 4,
 		transaction_size: 1,
-		usage_partition_total,
+		usage_aggregation_partition_total,
 		write_channel_capacity: 256,
 	};
 	let index = Index::new(&config).unwrap();

@@ -157,7 +157,7 @@ impl Index {
 			subspace,
 			&tg::Either::Left(id.clone()),
 			source,
-			partition_totals.storage_and_metadata_update,
+			partition_totals.storage_and_metadata,
 		);
 
 		Ok(())

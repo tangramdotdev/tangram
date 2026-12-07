@@ -1,5 +1,5 @@
 use {
-	super::{super::Index, new_index, new_index_with_usage_partition_total},
+	super::{super::Index, new_index, new_index_with_usage_aggregation_partition_total},
 	num_traits::ToPrimitive as _,
 	tangram_client::prelude::*,
 };
@@ -44,7 +44,7 @@ fn expire_usage(
 		&index.subspace,
 		&mut transaction,
 		arg,
-		index.usage_partition_total,
+		index.usage_aggregation_partition_total,
 	)?;
 	transaction.commit().unwrap();
 
@@ -173,7 +173,7 @@ async fn usage_start_time_is_initialized_once() {
 
 #[tokio::test]
 async fn usage_unavailability_is_scoped_by_account_and_partition() {
-	let (_dir, index) = new_index_with_usage_partition_total(2);
+	let (_dir, index) = new_index_with_usage_aggregation_partition_total(2);
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	let other = tangram_index::usage::Account::User(tg::user::Id::new());
 	let period = hour(0);
@@ -526,7 +526,7 @@ async fn aggregates_hourly_storage_gauges_into_a_day() {
 
 #[tokio::test]
 async fn aggregates_signed_storage_across_partitions() {
-	let (_dir, index) = new_index_with_usage_partition_total(2);
+	let (_dir, index) = new_index_with_usage_aggregation_partition_total(2);
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
 	add_delta_to_partition(
 		&index,

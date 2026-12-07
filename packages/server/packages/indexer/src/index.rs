@@ -215,7 +215,7 @@ impl Component {
 	}
 
 	async fn wait_for_capture(&self, server: &Server) -> tg::Result<()> {
-		let partition_total = server.index.permission_update_partition_total();
+		let partition_total = server.index.permissions_partition_total();
 		loop {
 			// Wake this server's capture tasks, so that they do not wait out their poll interval.
 			self.capture_wake.notify_waiters();

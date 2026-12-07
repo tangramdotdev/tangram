@@ -53,7 +53,7 @@ impl Index {
 							txn,
 							subspace,
 							&object,
-							partition_totals.usage_propagation_update
+							partition_totals.usage_propagation
 						)
 						.await
 					);
@@ -63,7 +63,7 @@ impl Index {
 							txn,
 							subspace,
 							&process,
-							partition_totals.usage_propagation_update
+							partition_totals.usage_propagation
 						)
 						.await
 					);
@@ -94,7 +94,7 @@ impl Index {
 					&resource,
 					&subject,
 					*permission,
-					partition_totals.permission_update,
+					partition_totals.permissions,
 				);
 			}
 		}
@@ -138,7 +138,7 @@ impl Index {
 						&arg.resource,
 						&arg.subject,
 						permission,
-						partition_totals.permission_update,
+						partition_totals.permissions,
 					);
 				}
 			}

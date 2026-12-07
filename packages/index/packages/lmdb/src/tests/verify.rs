@@ -342,7 +342,7 @@ fn new_index() -> (tempfile::TempDir, Index) {
 		read_request_batch_size: 64,
 		read_transaction_concurrency: 4,
 		transaction_size: 100_000,
-		usage_partition_total: 1,
+		usage_aggregation_partition_total: 1,
 		write_channel_capacity: 256,
 	})
 	.unwrap();

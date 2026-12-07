@@ -184,7 +184,7 @@ impl Index {
 						now,
 						tangram_index::usage::DeltaKind::ProcessCount,
 						delta,
-						rand::random_range(0..partition_totals.usage),
+						rand::random_range(0..partition_totals.usage_aggregation),
 					);
 				}
 				Self::enqueue_update_with_kind(
@@ -193,7 +193,7 @@ impl Index {
 					&id,
 					&crate::update::Kind::Usage(crate::update::UsageKind::Clean(account.clone())),
 					crate::update::Source::Put,
-					partition_totals.usage_propagation_update,
+					partition_totals.usage_propagation,
 				);
 			}
 			entry.reference_count = reference_count;
@@ -247,7 +247,7 @@ impl Index {
 		now: i64,
 		partition_totals: crate::PartitionTotals,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
-		let usage_partition_total = partition_totals.usage;
+		let usage_aggregation_partition_total = partition_totals.usage_aggregation;
 		let key = Key::Usage(crate::usage::Key::AccountObject {
 			account: account.clone(),
 			object: object.clone(),
@@ -264,7 +264,7 @@ impl Index {
 			&tg::Either::Left(object.clone()),
 			account,
 		);
-		let usage_partition = rand::random_range(0..usage_partition_total);
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 		Self::add_usage_delta(
 			txn,
 			subspace,
@@ -280,7 +280,7 @@ impl Index {
 			&tg::Either::Left(object.clone()),
 			&crate::update::Kind::Usage(crate::update::UsageKind::Clean(account.clone())),
 			crate::update::Source::Put,
-			partition_totals.usage_propagation_update,
+			partition_totals.usage_propagation,
 		);
 		let value =
 			crate::propagate!(Self::try_get_object_with_transaction(txn, subspace, object).await)
@@ -326,7 +326,7 @@ impl Index {
 		let value = crate::propagate!(value);
 
 		// Delete the entry.
-		let usage_partition_total = partition_totals.usage;
+		let usage_aggregation_partition_total = partition_totals.usage_aggregation;
 		let key = Key::Usage(crate::usage::Key::AccountProcess {
 			account: account.clone(),
 			process: process.clone(),
@@ -343,7 +343,7 @@ impl Index {
 			&tg::Either::Right(process.clone()),
 			account,
 		);
-		let usage_partition = rand::random_range(0..usage_partition_total);
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 		if stored {
 			Self::add_usage_delta(
 				txn,
@@ -362,7 +362,7 @@ impl Index {
 			&tg::Either::Right(process.clone()),
 			&crate::update::Kind::Usage(crate::update::UsageKind::Clean(account.clone())),
 			crate::update::Source::Put,
-			partition_totals.usage_propagation_update,
+			partition_totals.usage_propagation,
 		);
 		let value = value
 			.ok_or_else(|| tg::error!(%process, "a process with a storage entry is missing"))?;

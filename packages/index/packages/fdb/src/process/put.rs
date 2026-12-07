@@ -423,7 +423,7 @@ impl Index {
 				&tg::Either::Left(object),
 				&crate::update::Kind::Permission(tg::authorization::Subject::Process(id.clone())),
 				crate::update::Source::Put,
-				partition_totals.permission_update,
+				partition_totals.permissions,
 			);
 		}
 
@@ -445,21 +445,21 @@ impl Index {
 				subspace,
 				&tg::Either::Right(id.clone()),
 				crate::update::StorageAndMetadataSource::Put,
-				partition_totals.storage_and_metadata_update,
+				partition_totals.storage_and_metadata,
 			);
 			let (parents, relationships) = futures::try_join!(
 				Self::enqueue_account_process_from_parents(
 					txn,
 					subspace,
 					id,
-					partition_totals.usage_propagation_update,
+					partition_totals.usage_propagation,
 					touched_at,
 				),
 				Self::enqueue_account_process_relationships(
 					txn,
 					subspace,
 					id,
-					partition_totals.usage_propagation_update,
+					partition_totals.usage_propagation,
 					touched_at,
 				),
 			)?;

@@ -760,7 +760,7 @@ impl Index {
 		partition_totals: crate::PartitionTotals,
 	) -> tg::Result<ControlFlow<tangram_index::update::Output, fdb::FdbError>> {
 		let cleaning_partition_total = partition_totals.cleaning;
-		let partition_total = partition_totals.storage_and_metadata_update;
+		let partition_total = partition_totals.storage_and_metadata;
 
 		// Read the queue entries.
 		let key_kind = KeyKind::StorageAndMetadataUpdateVersion.to_i32().unwrap();
@@ -902,7 +902,7 @@ impl Index {
 				&tg::Either::Left(id.clone()),
 				&Kind::Permission(subject),
 				Source::Put,
-				partition_totals.permission_update,
+				partition_totals.permissions,
 			);
 		}
 
@@ -915,7 +915,7 @@ impl Index {
 				txn,
 				subspace,
 				id,
-				partition_totals.usage_propagation_update,
+				partition_totals.usage_propagation,
 				object.touched_at,
 			)
 			.await
@@ -1026,7 +1026,7 @@ impl Index {
 		id: &tg::Either<tg::object::Id, tg::process::Id>,
 		account: &tangram_index::usage::Account,
 		cursor: Option<&UsageCursor>,
-		usage_propagation_update_partition_total: u64,
+		usage_propagation_partition_total: u64,
 		storage_relation_batch_size: usize,
 		touched_at: i64,
 		version: &fdbt::Versionstamp,
@@ -1098,7 +1098,7 @@ impl Index {
 				&id,
 				&kind,
 				Source::Put,
-				usage_propagation_update_partition_total,
+				usage_propagation_partition_total,
 				Some(version),
 			);
 		}

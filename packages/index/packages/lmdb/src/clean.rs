@@ -43,7 +43,7 @@ pub(super) struct TransactionArg<'a, 'b> {
 	pub subspace: &'a fdbt::Subspace,
 	pub time_to_touch: std::time::Duration,
 	pub usage: Option<&'a tangram_index::clean::Usage>,
-	pub usage_partition_total: u64,
+	pub usage_aggregation_partition_total: u64,
 	pub transaction: &'a mut lmdb::RwTxn<'b>,
 }
 
@@ -92,7 +92,7 @@ impl Index {
 			subspace,
 			time_to_touch,
 			usage,
-			usage_partition_total,
+			usage_aggregation_partition_total,
 			transaction,
 		} = arg;
 
@@ -165,7 +165,7 @@ impl Index {
 						object,
 						now,
 						candidate.touched_at,
-						usage_partition_total,
+						usage_aggregation_partition_total,
 					)?;
 					continue;
 				},
@@ -178,7 +178,7 @@ impl Index {
 						process,
 						now,
 						candidate.touched_at,
-						usage_partition_total,
+						usage_aggregation_partition_total,
 					)?;
 					continue;
 				},
@@ -301,7 +301,7 @@ impl Index {
 					subspace,
 					transaction,
 					&arg,
-					usage_partition_total,
+					usage_aggregation_partition_total,
 				)?;
 				output.done &= expired.done;
 				output.usage = expired.deleted;

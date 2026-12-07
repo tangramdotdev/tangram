@@ -480,7 +480,7 @@ impl Index {
 		transaction: &mut lmdb::RwTxn<'_>,
 		args: &[tangram_index::process::put::Arg],
 		process_data_fragment_size: usize,
-		usage_partition_total: u64,
+		usage_aggregation_partition_total: u64,
 	) -> tg::Result<tg::Result<()>> {
 		let mut rejection = None;
 		for process in args {
@@ -508,7 +508,7 @@ impl Index {
 					subspace,
 					transaction,
 					&entry,
-					usage_partition_total,
+					usage_aggregation_partition_total,
 					None,
 					None,
 				)?;

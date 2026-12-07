@@ -53,7 +53,7 @@ pub struct Config {
 	pub read_request_batch_size: usize,
 	pub read_transaction_concurrency: usize,
 	pub transaction_size: usize,
-	pub usage_partition_total: u64,
+	pub usage_aggregation_partition_total: u64,
 	pub write_channel_capacity: usize,
 }
 
@@ -65,7 +65,7 @@ pub struct Index {
 	reader_sender: Option<tangram_index::read::Sender>,
 	#[cfg_attr(not(test), allow(dead_code))]
 	subspace: fdbt::Subspace,
-	usage_partition_total: u64,
+	usage_aggregation_partition_total: u64,
 	writer_handle: Option<std::thread::JoinHandle<()>>,
 	writer_sender_high: Option<writer::RequestSender>,
 	writer_sender_low: Option<writer::RequestSender>,
@@ -156,7 +156,7 @@ impl Index {
 			let object_permission_time_to_touch = config.object_permission_time_to_touch;
 			let process_data_fragment_size = config.process_data_fragment_size;
 			let process_permission_time_to_touch = config.process_permission_time_to_touch;
-			let usage_partition_total = config.usage_partition_total;
+			let usage_aggregation_partition_total = config.usage_aggregation_partition_total;
 			let transaction_size = config.transaction_size;
 			move || {
 				Self::writer_task(writer::Arg {
@@ -171,7 +171,7 @@ impl Index {
 					receiver_medium: &writer_receiver_medium,
 					subspace: &subspace,
 					transaction_size,
-					usage_partition_total,
+					usage_aggregation_partition_total,
 				});
 			}
 		});
@@ -182,7 +182,7 @@ impl Index {
 			reader_handles,
 			reader_sender: Some(reader_sender),
 			subspace,
-			usage_partition_total: config.usage_partition_total,
+			usage_aggregation_partition_total: config.usage_aggregation_partition_total,
 			writer_handle: Some(writer_handle),
 			writer_sender_high: Some(writer_sender_high),
 			writer_sender_low: Some(writer_sender_low),
@@ -216,9 +216,9 @@ impl Index {
 				"the LMDB index read transaction concurrency must be greater than zero"
 			));
 		}
-		if config.usage_partition_total == 0 {
+		if config.usage_aggregation_partition_total == 0 {
 			return Err(tg::error!(
-				"the LMDB index usage partition total must be greater than zero"
+				"the LMDB index usage aggregation partition total must be greater than zero"
 			));
 		}
 		if config.write_channel_capacity == 0 {
@@ -372,15 +372,15 @@ impl tangram_index::Index for Index {
 		1
 	}
 
-	fn permission_update_partition_total(&self) -> u64 {
+	fn permissions_partition_total(&self) -> u64 {
 		1
 	}
 
-	fn storage_and_metadata_update_partition_total(&self) -> u64 {
+	fn storage_and_metadata_partition_total(&self) -> u64 {
 		1
 	}
 
-	fn usage_propagation_update_partition_total(&self) -> u64 {
+	fn usage_propagation_partition_total(&self) -> u64 {
 		1
 	}
 }
