@@ -200,6 +200,42 @@ async fn duplicate_updates_are_idempotent() {
 	.await;
 }
 
+#[tokio::test]
+async fn updates_of_a_node_share_its_partition() {
+	run(async |index| {
+		// Enqueue two updates for the same directory in separate transactions.
+		let partition_total = 4;
+		let id = tg::Either::Left(directory(&[]).id);
+		for _ in 0..2 {
+			crate::run(&index.database, async |txn| {
+				Index::enqueue_update(
+					txn,
+					&index.subspace,
+					&id,
+					super::StorageAndMetadataSource::Put,
+					partition_total,
+				);
+				Ok(ControlFlow::Break(()))
+			})
+			.await
+			.unwrap();
+		}
+
+		// Both updates must be in the partition of the directory's ID.
+		let entries = queue(index).await;
+		let tg::Either::Left(object) = &id else {
+			unreachable!()
+		};
+		let partition = Index::partition_for_id(object.to_bytes().as_ref(), partition_total);
+		let partitions = entries
+			.iter()
+			.map(|(partition, _)| *partition)
+			.collect::<Vec<_>>();
+		assert_eq!(partitions, vec![partition, partition]);
+	})
+	.await;
+}
+
 async fn run(test: impl AsyncFnOnce(&Index)) {
 	let partition_totals = crate::PartitionTotals {
 		cleaning: 2,

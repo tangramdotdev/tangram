@@ -154,7 +154,7 @@ impl Index {
 		source: StorageAndMetadataSource,
 		partition_total: u64,
 	) {
-		let partition = rand::random_range(0..partition_total);
+		let partition = Self::partition_for_node(id, partition_total);
 		let version = fdbt::Versionstamp::incomplete(0);
 		let key = crate::Key::Update(Key::StorageAndMetadataUpdate {
 			id: id.clone(),
@@ -218,7 +218,7 @@ impl Index {
 		);
 		txn.set(&key, value);
 
-		let partition = rand::random_range(0..partition_total);
+		let partition = Self::partition_for_node(id, partition_total);
 		if let Some(version) = version {
 			let key = Self::pack(
 				subspace,
@@ -3741,7 +3741,7 @@ impl Index {
 			txn.set(&Self::pack(subspace, &key), version.as_bytes());
 
 			// Enqueue the update on the parent.
-			let partition = rand::random_range(0..partition_total);
+			let partition = Self::partition_for_node(&parent, partition_total);
 			let key = crate::Key::Update(Key::StorageAndMetadataUpdate {
 				id: parent,
 				partition,
@@ -4177,7 +4177,7 @@ impl Index {
 			txn.set(&key, &value);
 		}
 
-		let partition = rand::random_range(0..partition_total);
+		let partition = Self::partition_for_node(id, partition_total);
 		let key = Self::pack(
 			subspace,
 			&crate::Key::Update(crate::update::Key::UpdateVersion {
