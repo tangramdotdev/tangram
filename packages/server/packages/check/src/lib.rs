@@ -46,6 +46,12 @@ impl Component {
 		if !session.server.checkouts_enabled() {
 			return Err(tg::error!("checkouts are disabled"));
 		}
+
+		// Refuse a caller that may not name paths if a module is a path.
+		if arg.modules.iter().any(is_path_module) {
+			session.filesystem()?;
+		}
+
 		// Create the compiler.
 		let compiler = session.create_compiler();
 
@@ -222,4 +228,9 @@ impl tangram_server_core::check::Component for Component {
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>> {
 		self.request(session, request).boxed()
 	}
+}
+
+fn is_path_module(module: &tg::module::Data) -> bool {
+	module.kind != tg::module::Kind::TypeScriptDeclaration
+		&& matches!(module.referent.node, tg::module::data::Source::Path(_))
 }

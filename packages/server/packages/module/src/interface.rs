@@ -30,6 +30,11 @@ impl Component {
 			return Err(tg::error!("unauthorized"));
 		}
 
+		// Refuse a caller that may not name paths if the module is a path.
+		if matches!(arg.module.referent.node, tg::module::data::Source::Path(_)) {
+			session.filesystem()?;
+		}
+
 		// Get the interface with the types that the module's checker infers.
 		#[cfg(all(feature = "javascript", feature = "python"))]
 		let interface = {

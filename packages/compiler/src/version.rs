@@ -83,9 +83,11 @@ impl Compiler {
 		};
 
 		// Get the modified time.
-		let metadata = tokio::fs::symlink_metadata(&path)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
+		let metadata = self
+			.filesystem
+			.try_symlink_metadata(path)
+			.await?
+			.ok_or_else(|| tg::error!(path = %path.display(), "the path does not exist"))?;
 		let modified = metadata.modified().map_err(|error| {
 			tg::error!(source = error, "failed to get the last modification time")
 		})?;

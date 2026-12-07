@@ -813,12 +813,16 @@ async fn resolve_path(
 	let reference = match &module.referent.node {
 		tg::module::data::Source::Path(source) => {
 			let source = source.parent().unwrap().join(&path);
-			let metadata = match tokio::fs::metadata(&source).await {
-				Ok(metadata) => metadata,
-				Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-				Err(error) => {
-					return Err(tg::error!(!error, "failed to inspect the python import"));
-				},
+			let filesystem: &dyn crate::Filesystem = resolver
+				.compiler
+				.as_ref()
+				.map_or(&crate::fs::Host, |compiler| &*compiler.filesystem);
+			let Some(metadata) = filesystem
+				.try_metadata(&source)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to inspect the python import"))?
+			else {
+				return Ok(None);
 			};
 			if (kind == tg::module::Kind::Directory && !metadata.is_dir())
 				|| (kind == tg::module::Kind::Python && !metadata.is_file())

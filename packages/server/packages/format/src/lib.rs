@@ -6,7 +6,7 @@ use {
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
 	tangram_ignore as ignore,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, fs::Filesystem},
 };
 
 /// The component.
@@ -22,13 +22,20 @@ impl Component {
 	pub(crate) async fn format(&self, session: &Session, arg: tg::format::Arg) -> tg::Result<()> {
 		session.verify_request_from_host()?;
 
+		// Get the caller's view of the filesystem.
+		let filesystem = session.filesystem()?;
+
 		// Canonicalize the path's parent.
 		if !arg.path.is_absolute() {
 			return Err(tg::error!(path = ?arg.path, "the path must be absolute"));
 		}
-		let path = tangram_util::fs::canonicalize_parent(&arg.path)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to canonicalize the path's parent"))?;
+		let path = tokio::task::spawn_blocking({
+			let filesystem = filesystem.clone();
+			move || filesystem.canonicalize_parent(&arg.path)
+		})
+		.await
+		.map_err(|error| tg::error!(!error, "the canonicalize task panicked"))?
+		.map_err(|error| tg::error!(!error, "failed to canonicalize the path's parent"))?;
 
 		// Create the ignore matcher.
 		let mut ignore = tangram_server_checkin_common::create_ignorer()
@@ -38,7 +45,7 @@ impl Component {
 		tokio::task::spawn_blocking({
 			let component = self.clone();
 			let session = session.clone();
-			move || component.format_inner(&session, &path, &mut ignore)
+			move || component.format_inner(&session, &filesystem, &path, &mut ignore)
 		})
 		.await
 		.map_err(|error| tg::error!(!error, "the format task panicked"))??;
@@ -49,16 +56,22 @@ impl Component {
 	fn format_inner(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		path: &Path,
 		ignore: &mut ignore::Ignorer,
 	) -> tg::Result<()> {
-		let metadata = std::fs::symlink_metadata(path)
+		let metadata = filesystem
+			.symlink_metadata(path)
 			.map_err(|error| tg::error!(!error, "failed to read the metadata"))?;
 		if metadata.is_dir() {
-			self.format_directory(session, path, ignore)
+			self.format_directory(session, filesystem, path, ignore)
 				.map_err(|error| tg::error!(!error, "failed to format the directory"))?;
-		} else if path.is_file() && tg::module::is_module_path(path) {
-			Self::format_file(path)
+		} else if filesystem
+			.metadata(path)
+			.is_ok_and(|metadata| metadata.is_file())
+			&& tg::module::is_module_path(path)
+		{
+			Self::format_file(filesystem, path)
 				.map_err(|error| tg::error!(!error, "failed to format the file"))?;
 		}
 		Ok(())
@@ -67,34 +80,30 @@ impl Component {
 	fn format_directory(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		path: &Path,
 		ignore: &mut ignore::Ignorer,
 	) -> tg::Result<()> {
 		// Read the directory entries.
-		let mut entries = Vec::new();
-		let mut read_dir = std::fs::read_dir(path)
-			.map_err(|error| tg::error!(source = error, "failed to read the directory"))?;
-		while let Some(entry) = read_dir
-			.next()
-			.transpose()
-			.map_err(|error| tg::error!(source = error, "failed to read the directory entry"))?
-		{
-			entries.push(entry);
-		}
-		drop(read_dir);
+		let entries = filesystem.read_dir(path)?;
 
 		// Handle the directory entries.
 		for entry in entries {
 			// Get the path.
-			let path = entry.path();
+			let path = path.join(&entry.name);
 
 			// Check to see if the path should be ignored.
-			let file_type = entry
-				.file_type()
-				.map_err(|error| tg::error!(!error, "failed to get the file type"))?;
-			let is_directory = file_type.is_dir();
+			let is_directory = entry.file_type.is_dir();
+			let mut read = |path: &Path| {
+				let Some(bytes) = filesystem.try_read(path).map_err(std::io::Error::other)? else {
+					return Ok(None);
+				};
+				let string = String::from_utf8(bytes)
+					.map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+				Ok(Some(string))
+			};
 			if ignore
-				.matches(None, path.as_ref(), Some(is_directory))
+				.matches_with(None, path.as_ref(), is_directory, &mut read)
 				.map_err(|error| {
 					tg::error!(!error, "failed to check if the path should be ignored")
 				})? {
@@ -102,16 +111,19 @@ impl Component {
 			}
 
 			// Recurse.
-			self.format_inner(session, &path, ignore)
+			self.format_inner(session, filesystem, &path, ignore)
 				.map_err(|error| tg::error!(!error, "failed to format the path"))?;
 		}
 
 		Ok(())
 	}
 
-	fn format_file(path: &Path) -> tg::Result<()> {
+	fn format_file(filesystem: &Filesystem, path: &Path) -> tg::Result<()> {
 		// Get the text.
-		let text = std::fs::read_to_string(path)
+		let bytes = filesystem
+			.read(path)
+			.map_err(|error| tg::error!(!error, "failed to read the module"))?;
+		let text = String::from_utf8(bytes)
 			.map_err(|error| tg::error!(!error, "failed to read the module"))?;
 
 		// Format the text.
@@ -121,9 +133,9 @@ impl Component {
 		)?;
 
 		// Write the text.
-		std::fs::write(path, text.as_bytes()).map_err(
-			|error| tg::error!(!error, path = %path.display(), "failed to write the formatted module"),
-		)?;
+		filesystem
+			.write(path, text.as_bytes())
+			.map_err(|error| tg::error!(!error, "failed to write the formatted module"))?;
 
 		Ok(())
 	}

@@ -1,7 +1,7 @@
 use {
 	crate::{
-		Compiler, check, code_action, completion, diagnostics, document_link, folding_range, hover,
-		inlay_hint, semantic_tokens, symbols,
+		Compiler, Filesystem, check, code_action, completion, diagnostics, document_link,
+		folding_range, hover, inlay_hint, semantic_tokens, symbols,
 	},
 	futures::{FutureExt as _, future::BoxFuture},
 	tangram_client::prelude::*,
@@ -13,16 +13,17 @@ pub(crate) struct Backend;
 /// Get the module of a config's interface: the interface beside the config, which the config imports, or else the interface for configs in its runtime package.
 pub async fn try_get_interface_module<I>(
 	instance: &I,
+	filesystem: &dyn Filesystem,
 	module: &tg::module::Data,
 	text: &str,
 ) -> tg::Result<Option<tg::module::Data>>
 where
 	I: tg::Instance,
 {
-	if let Some(module) = try_get_sibling_interface_module(instance, module).await? {
+	if let Some(module) = try_get_sibling_interface_module(instance, filesystem, module).await? {
 		return Ok(Some(module));
 	}
-	let module = try_get_runtime_interface_module(instance, module, text).await?;
+	let module = try_get_runtime_interface_module(instance, filesystem, module, text).await?;
 	Ok(module)
 }
 
@@ -202,7 +203,9 @@ impl Compiler {
 		module: &tg::module::Data,
 	) -> tg::Result<tg::Interface> {
 		let text = self.load_module(module).await?;
-		let Some(module) = try_get_interface_module(&self.instance, module, &text).await? else {
+		let Some(module) =
+			try_get_interface_module(&self.instance, &*self.filesystem, module, &text).await?
+		else {
 			return Ok(tg::Interface::default());
 		};
 		let interface = self.read_interface(&module).await?;
@@ -227,20 +230,22 @@ impl Compiler {
 				modules.extend(path_interface_modules(&path.with_file_name(stem)));
 			}
 		} else if let Some(module) =
-			try_get_sibling_interface_module(&self.instance, module).await?
+			try_get_sibling_interface_module(&self.instance, &*self.filesystem, module).await?
 		{
 			modules.push(module);
 		}
 
 		// Add the interface in the runtime package.
-		let package = try_resolve_runtime_package(&self.instance, module, &text).await?;
+		let package =
+			try_resolve_runtime_package(&self.instance, &*self.filesystem, module, &text).await?;
 		if let Some(package) = package
 			&& let tg::module::data::Source::Path(path) = &package.referent.node
 		{
 			let path = path.join(tg::module::config::RUNTIME_INTERFACE_FILE_STEM);
 			modules.extend(path_interface_modules(&path));
 		} else if let Some(module) =
-			try_get_runtime_interface_module(&self.instance, module, &text).await?
+			try_get_runtime_interface_module(&self.instance, &*self.filesystem, module, &text)
+				.await?
 		{
 			modules.push(module);
 		}
@@ -289,6 +294,7 @@ impl Compiler {
 /// Get the module of the interface beside a config, which the config imports.
 async fn try_get_sibling_interface_module<I>(
 	instance: &I,
+	filesystem: &dyn Filesystem,
 	module: &tg::module::Data,
 ) -> tg::Result<Option<tg::module::Data>>
 where
@@ -328,13 +334,12 @@ where
 		let name = format!("{stem}.{}", language.extension());
 		let reference = format!("./{name}").parse::<tg::Reference>()?;
 		let exists = match (&module.referent.node, &dependencies) {
-			(tg::module::data::Source::Path(path), _) => {
-				tokio::fs::try_exists(path.with_file_name(&name))
-					.await
-					.map_err(|error| {
-						tg::error!(!error, "failed to determine whether the interface exists")
-					})?
-			},
+			(tg::module::data::Source::Path(path), _) => filesystem
+				.try_exists(&path.with_file_name(&name))
+				.await
+				.map_err(|error| {
+					tg::error!(!error, "failed to determine whether the interface exists")
+				})?,
 			(_, Some(dependencies)) => dependencies.contains_key(&reference),
 			(_, None) => false,
 		};
@@ -370,6 +375,7 @@ where
 /// Get the module of the interface for configs in a config's runtime package, if the runtime is a package that has one.
 async fn try_get_runtime_interface_module<I>(
 	instance: &I,
+	filesystem: &dyn Filesystem,
 	module: &tg::module::Data,
 	text: &str,
 ) -> tg::Result<Option<tg::module::Data>>
@@ -377,7 +383,8 @@ where
 	I: tg::Instance,
 {
 	// Resolve the runtime's package.
-	let Some(package) = try_resolve_runtime_package(instance, module, text).await? else {
+	let Some(package) = try_resolve_runtime_package(instance, filesystem, module, text).await?
+	else {
 		return Ok(None);
 	};
 	let stem = tg::module::config::RUNTIME_INTERFACE_FILE_STEM;
@@ -389,7 +396,7 @@ where
 		let referent = match &package.referent.node {
 			tg::module::data::Source::Path(path) => {
 				let path = path.join(&name);
-				let exists = tokio::fs::try_exists(&path).await.map_err(|error| {
+				let exists = filesystem.try_exists(&path).await.map_err(|error| {
 					tg::error!(!error, "failed to determine whether the interface exists")
 				})?;
 				if !exists {
@@ -450,6 +457,7 @@ where
 /// Resolve a config's runtime as an artifact, returning it if it is a package directory and `None` if it is a single file.
 async fn try_resolve_runtime_package<I>(
 	instance: &I,
+	filesystem: &dyn Filesystem,
 	module: &tg::module::Data,
 	text: &str,
 ) -> tg::Result<Option<tg::module::Data>>
@@ -474,10 +482,14 @@ where
 
 	// Determine whether the runtime is a directory.
 	let directory = match &package.referent.node {
-		tg::module::data::Source::Path(path) => tokio::fs::metadata(path)
+		tg::module::data::Source::Path(path) => filesystem
+			.try_metadata(path)
 			.await
 			.map_err(
 				|error| tg::error!(!error, path = %path.display(), "failed to get the metadata of the runtime"),
+			)?
+			.ok_or_else(
+				|| tg::error!(path = %path.display(), "failed to get the metadata of the runtime"),
 			)?
 			.is_dir(),
 		tg::module::data::Source::Edge(tg::graph::data::Edge::Index(_)) => {

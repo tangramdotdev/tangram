@@ -104,8 +104,10 @@ fn compiler() -> tangram_compiler::Shared {
 		..Default::default()
 	};
 	let client = tg::Client::new(arg).unwrap();
+	let filesystem = std::sync::Arc::new(tangram_compiler::fs::Host);
 	let instance = tg::instance::dynamic::Instance::new(client);
 	Compiler::start(
+		filesystem,
 		instance,
 		"/test/store".into(),
 		"/test/library".into(),

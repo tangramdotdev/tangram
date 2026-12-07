@@ -167,13 +167,9 @@ impl Compiler {
 		let tg::module::data::Source::Path(path) = &module.referent.node else {
 			return Ok(());
 		};
-		let metadata = match tokio::fs::symlink_metadata(&path).await {
-			Ok(metadata) => metadata,
-			Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-				document.modified = None;
-				return Ok(());
-			},
-			Err(error) => return Err(tg::error!(!error, "failed to get the metadata")),
+		let Some(metadata) = self.filesystem.try_symlink_metadata(path).await? else {
+			document.modified = None;
+			return Ok(());
 		};
 		let modified = metadata.modified().map_err(|error| {
 			tg::error!(source = error, "failed to get the last modification time")
