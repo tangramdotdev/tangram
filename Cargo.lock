@@ -11147,11 +11147,13 @@ dependencies = [
  "http",
  "hyper",
  "hyper-util",
+ "io-uring",
  "libc",
  "num",
  "opentelemetry",
  "rand 0.10.4",
  "reqwest",
+ "rustix 1.1.6",
  "rustls",
  "rustls-pemfile",
  "semver",
@@ -11206,6 +11208,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "uuid",
+ "xattr",
 ]
 
 [[package]]

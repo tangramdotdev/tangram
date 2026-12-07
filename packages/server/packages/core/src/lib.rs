@@ -56,6 +56,7 @@ pub mod control;
 pub mod cursor;
 pub mod document;
 pub mod format;
+pub mod fs;
 pub mod get;
 pub mod grant;
 pub mod group;
