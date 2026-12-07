@@ -246,6 +246,17 @@ impl Index {
 		Ok(())
 	}
 
+	fn partition_for_node(
+		id: &tg::Either<tg::object::Id, tg::process::Id>,
+		partition_total: u64,
+	) -> u64 {
+		let id_bytes = match id {
+			tg::Either::Left(id) => id.to_bytes(),
+			tg::Either::Right(id) => id.to_bytes(),
+		};
+		Self::partition_for_id(id_bytes.as_ref(), partition_total)
+	}
+
 	fn partition_for_id(id_bytes: &[u8], partition_total: u64) -> u64 {
 		let len = id_bytes.len();
 		let start = len.saturating_sub(8);
