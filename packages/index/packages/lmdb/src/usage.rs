@@ -1,5 +1,5 @@
 use {
-	crate::{Db, Index, Key as IndexKey, Request, Response},
+	crate::{Db, Index, Key as IndexKey, Request},
 	foundationdb_tuple as fdbt, heed as lmdb,
 	tangram_client::prelude::*,
 };
@@ -20,10 +20,9 @@ impl Index {
 		&self,
 		arg: tangram_index::usage::expire::Arg,
 	) -> tg::Result<tangram_index::usage::expire::Output> {
-		let response = self.send_write_request(Request::ExpireUsage(arg)).await?;
-		let Response::ExpireUsageOutput(output) = response else {
-			return Err(tg::error!("unexpected write response"));
-		};
+		let output = self
+			.send_writer_request(|sender| Request::ExpireUsage(arg, sender))
+			.await?;
 
 		Ok(output)
 	}
@@ -32,12 +31,9 @@ impl Index {
 		&self,
 		arg: tangram_index::usage::aggregate::Arg,
 	) -> tg::Result<tangram_index::usage::aggregate::Output> {
-		let response = self
-			.send_write_request(Request::AggregateUsage(arg))
+		let output = self
+			.send_writer_request(|sender| Request::AggregateUsage(arg, sender))
 			.await?;
-		let Response::AggregateUsageOutput(output) = response else {
-			return Err(tg::error!("unexpected write response"));
-		};
 
 		Ok(output)
 	}
@@ -49,16 +45,15 @@ impl Index {
 		now: jiff::Timestamp,
 		delta_time_to_live: std::time::Duration,
 	) -> tg::Result<tangram_index::usage::Aggregate> {
-		let request = Request::GetUsage {
+		let get = crate::request::GetUsage {
 			account: account.clone(),
 			delta_time_to_live,
 			now,
 			period,
 		};
-		let response = self.send_write_request(request).await?;
-		let Response::Usage(output) = response else {
-			return Err(tg::error!("unexpected write response"));
-		};
+		let output = self
+			.send_writer_request(|sender| Request::GetUsage(get, sender))
+			.await?;
 
 		Ok(output)
 	}

@@ -1321,16 +1321,18 @@ async fn concurrent_sandbox_put_preserves_the_winner() {
 
 fn execute_write_requests(
 	index: &Index,
-	requests: Vec<crate::Request>,
-	writer_batch_size: usize,
-) -> Vec<tg::Result<crate::Response>> {
+	requests: Vec<tangram_index::write::Arg>,
+	transaction_size: usize,
+) -> Vec<tg::Result<tg::Result<Vec<tangram_index::write::Output>>>> {
 	let (sender_high, receiver_high) = crossbeam_channel::unbounded();
 	let (sender_medium, receiver_medium) = crossbeam_channel::unbounded();
 	let (sender_low, receiver_low) = crossbeam_channel::unbounded();
 	let mut receivers = Vec::new();
 	for request in requests {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
-		sender_medium.send((request, sender)).unwrap();
+		sender_medium
+			.send(crate::Request::Write(request, sender))
+			.unwrap();
 		receivers.push(receiver);
 	}
 	drop(sender_high);
@@ -1347,8 +1349,8 @@ fn execute_write_requests(
 		receiver_low: &receiver_low,
 		receiver_medium: &receiver_medium,
 		subspace: &index.subspace,
+		transaction_size,
 		usage_partition_total: index.usage_partition_total(),
-		writer_batch_size,
 	};
 	Index::writer_task(arg);
 	receivers
@@ -1387,15 +1389,15 @@ async fn process_rejection_commits_the_other_writes_and_requests() {
 		],
 	};
 	let requests = vec![
-		crate::Request::Write(arg),
+		arg,
 		put_processes_request(vec![process_arg(
 			unrelated.clone(),
 			tg::process::Status::Finished,
 		)]),
 	];
-	let results = execute_write_requests(&index, requests, 64);
-	assert!(matches!(&results[0], Ok(crate::Response::Write(Err(_)))));
-	assert!(matches!(&results[1], Ok(crate::Response::Write(Ok(_)))));
+	let results = execute_write_requests(&index, requests, 1024 * 1024);
+	assert!(matches!(&results[0], Ok(Err(_))));
+	assert!(matches!(&results[1], Ok(Ok(_))));
 	assert!(index.try_get_process(&before).await.unwrap().is_some());
 	assert!(index.try_get_process(&after).await.unwrap().is_some());
 	assert!(index.try_get_process(&unrelated).await.unwrap().is_some());
@@ -1433,8 +1435,8 @@ async fn process_rejection_commits_the_other_bulk_writes() {
 		)]),
 	];
 	let results = execute_write_requests(&index, requests, 1);
-	assert!(matches!(&results[0], Ok(crate::Response::Write(Err(_)))));
-	assert!(matches!(&results[1], Ok(crate::Response::Write(Ok(_)))));
+	assert!(matches!(&results[0], Ok(Err(_))));
+	assert!(matches!(&results[1], Ok(Ok(_))));
 	assert!(index.try_get_process(&before).await.unwrap().is_some());
 	assert!(index.try_get_process(&rejected).await.unwrap().is_none());
 	assert!(index.try_get_process(&after).await.unwrap().is_some());
@@ -1456,7 +1458,7 @@ async fn unexpected_write_failure_aborts_all_coalesced_requests() {
 		.into_iter()
 		.map(|id| put_processes_request(vec![process_arg(id, tg::process::Status::Finished)]))
 		.collect();
-	let results = execute_write_requests(&index, requests, 64);
+	let results = execute_write_requests(&index, requests, 1024 * 1024);
 	assert!(results.iter().all(Result::is_err));
 	assert!(index.try_get_process(&before).await.unwrap().is_none());
 	assert!(index.try_get_process(&after).await.unwrap().is_none());
@@ -1496,9 +1498,9 @@ async fn sandbox_rejection_preserves_permissions_and_unrelated_writes() {
 			tg::sandbox::Status::Destroyed,
 		)]),
 	];
-	let results = execute_write_requests(&index, requests, 64);
-	assert!(matches!(&results[0], Ok(crate::Response::Write(Err(_)))));
-	assert!(matches!(&results[1], Ok(crate::Response::Write(Ok(_)))));
+	let results = execute_write_requests(&index, requests, 1024 * 1024);
+	assert!(matches!(&results[0], Ok(Err(_))));
+	assert!(matches!(&results[1], Ok(Ok(_))));
 	assert!(index.try_get_sandbox(&unrelated).await.unwrap().is_some());
 	assert_ne!(
 		index
@@ -1650,8 +1652,8 @@ async fn process_rejection_skips_its_captures() {
 	let arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutProcess(Box::new(conflicting))],
 	};
-	let results = execute_write_requests(&index, vec![crate::Request::Write(arg)], 64);
-	assert!(matches!(&results[0], Ok(crate::Response::Write(Err(_)))));
+	let results = execute_write_requests(&index, vec![arg], 1024 * 1024);
+	assert!(matches!(&results[0], Ok(Err(_))));
 
 	// Verify that the subject did not receive the permission.
 	let arg = tangram_index::verify::Arg {
@@ -1699,8 +1701,8 @@ async fn process_acceptance_puts_its_captures() {
 	let arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutProcess(Box::new(arg))],
 	};
-	let results = execute_write_requests(&index, vec![crate::Request::Write(arg)], 64);
-	assert!(matches!(&results[0], Ok(crate::Response::Write(Ok(_)))));
+	let results = execute_write_requests(&index, vec![arg], 1024 * 1024);
+	assert!(matches!(&results[0], Ok(Ok(_))));
 
 	// Verify that the subject received the permission.
 	let arg = tangram_index::verify::Arg {
@@ -1747,18 +1749,18 @@ async fn a_sandbox_carries_its_initial_process() {
 	);
 }
 
-fn put_processes_request(args: Vec<tangram_index::process::put::Arg>) -> crate::Request {
+fn put_processes_request(args: Vec<tangram_index::process::put::Arg>) -> tangram_index::write::Arg {
 	let writes = args
 		.into_iter()
 		.map(|arg| tangram_index::Write::PutProcess(Box::new(arg)))
 		.collect();
-	crate::Request::Write(tangram_index::write::Arg { writes })
+	tangram_index::write::Arg { writes }
 }
 
-fn put_sandboxes_request(args: Vec<tangram_index::sandbox::put::Arg>) -> crate::Request {
+fn put_sandboxes_request(args: Vec<tangram_index::sandbox::put::Arg>) -> tangram_index::write::Arg {
 	let writes = args
 		.into_iter()
 		.map(|arg| tangram_index::Write::PutSandbox(Box::new(arg)))
 		.collect();
-	crate::Request::Write(tangram_index::write::Arg { writes })
+	tangram_index::write::Arg { writes }
 }

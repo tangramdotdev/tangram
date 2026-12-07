@@ -1,8 +1,5 @@
 use {
-	crate::{
-		request::{Clean, Request, Update},
-		response::Response,
-	},
+	crate::request::{Clean, Request, Update},
 	crossbeam_channel as crossbeam, foundationdb_tuple as fdbt, heed as lmdb,
 	std::{path::PathBuf, sync::Arc},
 	tangram_client::prelude::*,
@@ -24,7 +21,6 @@ mod permission;
 mod process;
 mod reader;
 mod request;
-mod response;
 mod runner;
 mod sandbox;
 mod scheduler;
@@ -56,9 +52,9 @@ pub struct Config {
 	pub read_channel_capacity: usize,
 	pub read_request_batch_size: usize,
 	pub read_transaction_concurrency: usize,
+	pub transaction_size: usize,
 	pub usage_partition_total: u64,
 	pub write_channel_capacity: usize,
-	pub writer_batch_size: usize,
 }
 
 pub struct Index {
@@ -161,7 +157,7 @@ impl Index {
 			let process_data_fragment_size = config.process_data_fragment_size;
 			let process_permission_time_to_touch = config.process_permission_time_to_touch;
 			let usage_partition_total = config.usage_partition_total;
-			let writer_batch_size = config.writer_batch_size;
+			let transaction_size = config.transaction_size;
 			move || {
 				Self::writer_task(writer::Arg {
 					db: &db,
@@ -174,8 +170,8 @@ impl Index {
 					receiver_low: &writer_receiver_low,
 					receiver_medium: &writer_receiver_medium,
 					subspace: &subspace,
+					transaction_size,
 					usage_partition_total,
-					writer_batch_size,
 				});
 			}
 		});
@@ -230,9 +226,9 @@ impl Index {
 				"the LMDB index write channel capacity must be greater than zero"
 			));
 		}
-		if config.writer_batch_size == 0 {
+		if config.transaction_size == 0 {
 			return Err(tg::error!(
-				"the LMDB index writer batch size must be greater than zero"
+				"the LMDB index transaction size must be greater than zero"
 			));
 		}
 

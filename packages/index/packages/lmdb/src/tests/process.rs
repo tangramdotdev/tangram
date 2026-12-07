@@ -384,9 +384,9 @@ fn a_zero_process_data_fragment_size_is_rejected() {
 		read_channel_capacity: 256,
 		read_request_batch_size: 64,
 		read_transaction_concurrency: 4,
+		transaction_size: 1,
 		usage_partition_total: 1,
 		write_channel_capacity: 256,
-		writer_batch_size: 1,
 	};
 	assert!(Index::new(&config).is_err());
 }

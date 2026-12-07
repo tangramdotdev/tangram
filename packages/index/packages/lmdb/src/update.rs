@@ -3,7 +3,7 @@ mod key;
 pub(super) use key::{Key, Kind, UsageKind};
 
 use {
-	super::{Db, Index, Kind as KeyKind, Request, Response},
+	super::{Db, Index, Kind as KeyKind, Request},
 	foundationdb_tuple as fdbt, heed as lmdb,
 	num_traits::ToPrimitive as _,
 	std::collections::{BTreeMap, BTreeSet},
@@ -149,11 +149,10 @@ impl Index {
 		kind: tangram_index::update::Kind,
 		batch_size: usize,
 	) -> tg::Result<tangram_index::update::Output> {
-		let request = Request::Update(crate::Update { batch_size, kind });
-		let response = self.send_write_request(request).await?;
-		let Response::UpdateOutput(output) = response else {
-			return Err(tg::error!("unexpected write response"));
-		};
+		let update = crate::Update { batch_size, kind };
+		let output = self
+			.send_writer_request(|sender| Request::Update(update, sender))
+			.await?;
 
 		Ok(output)
 	}

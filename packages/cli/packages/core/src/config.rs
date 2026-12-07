@@ -1037,13 +1037,13 @@ pub struct LmdbIndex {
 	pub read_transaction_concurrency: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub transaction_size: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub usage_partition_total: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub writer_batch_size: Option<usize>,
 }
 
 #[serde_as]
