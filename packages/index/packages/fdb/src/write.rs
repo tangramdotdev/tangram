@@ -1,9 +1,13 @@
 use {
-	super::{Index, Request, Response},
+	super::Index,
 	foundationdb as fdb, foundationdb_tuple as fdbt,
 	std::{collections::BTreeMap, ops::ControlFlow},
 	tangram_client::prelude::*,
 };
+
+pub(crate) mod queue;
+pub(crate) mod size;
+pub(crate) mod task;
 
 impl Index {
 	pub async fn write(
@@ -13,13 +17,12 @@ impl Index {
 		if arg.is_empty() {
 			return Ok(Ok(Vec::new()));
 		}
-		let request = Request::Write(arg);
-		let response = self.send_write_request(request).await?;
-		let Response::Write(result) = response else {
-			return Err(tg::error!("unexpected write response"));
-		};
+		let receiver = self.write_queue.0.push(arg).await?;
+		let output = receiver
+			.await
+			.map_err(|error| tg::error!(!error, "failed to receive the write output"))??;
 
-		Ok(result)
+		Ok(output)
 	}
 
 	pub(crate) async fn write_with_transaction(

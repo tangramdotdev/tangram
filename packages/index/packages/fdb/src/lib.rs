@@ -1,12 +1,4 @@
-use {
-	crate::{
-		request::{Clean, Request, Update},
-		response::Response,
-	},
-	foundationdb as fdb, foundationdb_tuple as fdbt,
-	std::sync::Arc,
-	tangram_client::prelude::*,
-};
+use {foundationdb as fdb, foundationdb_tuple as fdbt, std::sync::Arc, tangram_client::prelude::*};
 
 mod ancestor;
 mod capture;
@@ -24,8 +16,6 @@ mod page;
 mod permission;
 mod process;
 mod reader;
-mod request;
-mod response;
 mod runner;
 mod sandbox;
 mod scheduler;
@@ -41,23 +31,25 @@ mod user;
 mod verify;
 mod visible;
 mod write;
-mod writer;
 
 pub(crate) use error::{propagate, retry};
 pub(crate) use transaction::run;
 pub(crate) use {
 	key::{Key, Kind},
-	writer::Metrics,
+	transaction::Metrics,
 };
 
 pub struct Index {
 	database: Arc<fdb::Database>,
+	max_process_depth: Option<u64>,
+	metrics: Metrics,
+	object_permission_time_to_touch: std::time::Duration,
 	partition_totals: PartitionTotals,
+	process_permission_time_to_touch: std::time::Duration,
 	reader_sender: tangram_index::read::Sender,
+	storage_relation_batch_size: usize,
 	subspace: fdbt::Subspace,
-	writer_sender_high: writer::RequestSender,
-	writer_sender_low: writer::RequestSender,
-	writer_sender_medium: writer::RequestSender,
+	write_queue: write::queue::Handle,
 }
 
 pub struct Options {
@@ -79,11 +71,12 @@ pub struct Options {
 	pub usage_update_partition_total: u64,
 	pub usage_partition_total: u64,
 	pub verification: VerificationConfig,
-	/// The maximum number of concurrent transactions that apply writes.
-	pub write_batch_concurrency: usize,
-	pub write_batch_size: usize,
-	pub writer_batch_size: usize,
-	pub writer_lane_count: usize,
+	/// The number of write tasks, each of which applies the writes that wait in one transaction at a time.
+	pub write_concurrency: usize,
+	/// The maximum estimated bytes of the writes that wait for a write task.
+	pub write_queue_size: usize,
+	/// The estimated bytes of the keys and values that a transaction sets, at which a write task stops taking writes.
+	pub write_transaction_size: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -134,10 +127,6 @@ impl Index {
 
 		let metrics = Metrics::new();
 
-		let (writer_sender_high, writer_receiver_high) = tokio::sync::mpsc::unbounded_channel();
-		let (writer_sender_medium, writer_receiver_medium) = tokio::sync::mpsc::unbounded_channel();
-		let (writer_sender_low, writer_receiver_low) = tokio::sync::mpsc::unbounded_channel();
-
 		// Spawn the reader task.
 		let (reader_sender, reader_receiver) =
 			tokio::sync::mpsc::channel(options.read_channel_capacity);
@@ -163,51 +152,32 @@ impl Index {
 			}
 		});
 
-		// Spawn the writer task.
-		let max_process_depth = options.max_process_depth;
-		let write_batch_size = options.write_batch_size;
-		let object_permission_time_to_touch = options.object_permission_time_to_touch;
-		let process_data_fragment_size = options.process_data_fragment_size;
-		let process_permission_time_to_touch = options.process_permission_time_to_touch;
-		let storage_relation_batch_size = options.storage_relation_batch_size;
-		let write_batch_concurrency = options.write_batch_concurrency;
-		let writer_batch_size = options.writer_batch_size;
-		let writer_lane_count = options.writer_lane_count;
-		tokio::spawn({
-			let database = database.clone();
-			let metrics = metrics.clone();
-			let subspace = subspace.clone();
-			async move {
-				let arg = writer::Arg {
-					database,
-					max_process_depth,
-					metrics,
-					object_permission_time_to_touch,
-					partition_totals,
-					process_data_fragment_size,
-					process_permission_time_to_touch,
-					receiver_high: writer_receiver_high,
-					receiver_low: writer_receiver_low,
-					receiver_medium: writer_receiver_medium,
-					storage_relation_batch_size,
-					subspace,
-					write_batch_concurrency,
-					write_batch_size,
-					writer_batch_size,
-					writer_lane_count,
-				};
-				Self::writer_task(arg).await;
-			}
+		// Spawn the write tasks.
+		let write_queue = Arc::new(write::queue::Queue::new(options.write_queue_size));
+		let arg = Arc::new(write::task::Arg {
+			database: database.clone(),
+			metrics: metrics.clone(),
+			partition_totals,
+			process_data_fragment_size: options.process_data_fragment_size,
+			queue: write_queue.clone(),
+			subspace: subspace.clone(),
+			transaction_size: options.write_transaction_size,
 		});
+		for _ in 0..options.write_concurrency {
+			tokio::spawn(Self::write_task(arg.clone()));
+		}
 
 		let index = Self {
 			database,
+			max_process_depth: options.max_process_depth,
+			metrics,
+			object_permission_time_to_touch: options.object_permission_time_to_touch,
 			partition_totals,
+			process_permission_time_to_touch: options.process_permission_time_to_touch,
 			reader_sender,
+			storage_relation_batch_size: options.storage_relation_batch_size,
 			subspace,
-			writer_sender_high,
-			writer_sender_low,
-			writer_sender_medium,
+			write_queue: write::queue::Handle(write_queue),
 		};
 
 		Ok(index)
@@ -268,24 +238,19 @@ impl Index {
 				"the FDB index read task concurrency must be greater than zero"
 			));
 		}
-		if options.write_batch_size == 0 {
+		if options.write_concurrency == 0 {
 			return Err(tg::error!(
-				"the FDB index write batch size must be greater than zero"
+				"the FDB index write concurrency must be greater than zero"
 			));
 		}
-		if options.writer_batch_size == 0 {
+		if options.write_queue_size == 0 {
 			return Err(tg::error!(
-				"the FDB index writer batch size must be greater than zero"
+				"the FDB index write queue size must be greater than zero"
 			));
 		}
-		if options.write_batch_concurrency == 0 {
+		if options.write_transaction_size == 0 {
 			return Err(tg::error!(
-				"the FDB index write batch concurrency must be greater than zero"
-			));
-		}
-		if options.writer_lane_count == 0 {
-			return Err(tg::error!(
-				"the FDB index writer lane count must be greater than zero"
+				"the FDB index write transaction size must be greater than zero"
 			));
 		}
 

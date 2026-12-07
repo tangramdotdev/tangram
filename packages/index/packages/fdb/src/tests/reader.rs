@@ -27,10 +27,9 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 		usage_partition_total: 1,
 		usage_update_partition_total: 1,
 		verification: crate::VerificationConfig { concurrency: 64 },
-		write_batch_concurrency: 1,
-		write_batch_size: 1024,
-		writer_batch_size: 1024,
-		writer_lane_count: 1,
+		write_concurrency: 1,
+		write_queue_size: 64 * 1024 * 1024,
+		write_transaction_size: 1024 * 1024,
 	};
 	super::run(&options, async |index| {
 		// Create a tree that a token grants and a resource tree whose subtree is not granted.

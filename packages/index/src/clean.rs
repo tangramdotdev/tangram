@@ -59,6 +59,20 @@ pub fn unfinished_cutoff(
 
 impl Output {
 	/// Merge the unfinished cutoff of another clean, keeping the earliest.
+	/// Merge the output of a later clean into this output.
+	pub fn merge(&mut self, other: Self) {
+		self.checkout_bytes += other.checkout_bytes;
+		self.checkout_files += other.checkout_files;
+		self.checkouts.extend(other.checkouts);
+		self.done = other.done;
+		self.object_bytes += other.object_bytes;
+		self.objects.extend(other.objects);
+		self.permissions += other.permissions;
+		self.processes.extend(other.processes);
+		self.sandboxes.extend(other.sandboxes);
+		self.merge_unfinished_cutoff(other.unfinished_cutoff);
+	}
+
 	pub fn merge_unfinished_cutoff(&mut self, cutoff: Option<i64>) {
 		self.unfinished_cutoff = match (self.unfinished_cutoff, cutoff) {
 			(Some(existing), Some(cutoff)) => Some(existing.min(cutoff)),

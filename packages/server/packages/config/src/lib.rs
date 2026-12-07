@@ -556,6 +556,18 @@ pub struct FdbIndexVerification {
 }
 
 #[derive(Clone, Debug)]
+pub struct FdbIndexWrite {
+	/// The number of write tasks, each of which applies the writes that wait in one transaction at a time.
+	pub concurrency: usize,
+
+	/// The maximum estimated bytes of the writes that wait for a write task.
+	pub queue_size: usize,
+
+	/// The estimated bytes of the keys and values that a transaction sets, at which a write task stops taking writes.
+	pub transaction_size: usize,
+}
+
+#[derive(Clone, Debug)]
 pub struct FdbIndex {
 	pub cleaning_partition_total: u64,
 
@@ -587,13 +599,7 @@ pub struct FdbIndex {
 
 	pub verification: FdbIndexVerification,
 
-	pub write_batch_concurrency: usize,
-
-	pub write_batch_size: usize,
-
-	pub writer_batch_size: usize,
-
-	pub writer_lane_count: usize,
+	pub write: FdbIndexWrite,
 }
 
 #[derive(Clone, Debug)]
@@ -2648,6 +2654,16 @@ impl Default for FdbIndexVerification {
 	}
 }
 
+impl Default for FdbIndexWrite {
+	fn default() -> Self {
+		Self {
+			concurrency: 16,
+			queue_size: 64 * 1024 * 1024,
+			transaction_size: 1024 * 1024,
+		}
+	}
+}
+
 impl Default for FdbIndex {
 	fn default() -> Self {
 		Self {
@@ -2665,10 +2681,7 @@ impl Default for FdbIndex {
 			usage_partition_total: 1,
 			usage_update_partition_total: 1,
 			verification: FdbIndexVerification::default(),
-			write_batch_concurrency: 16,
-			write_batch_size: 1_000,
-			writer_batch_size: 8_000,
-			writer_lane_count: 256,
+			write: FdbIndexWrite::default(),
 		}
 	}
 }

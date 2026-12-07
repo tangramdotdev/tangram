@@ -250,6 +250,55 @@ impl Write {
 }
 
 impl Write {
+	/// Get the name of this write's kind.
+	#[must_use]
+	pub fn kind(&self) -> &'static str {
+		match self {
+			Self::DeleteCapture(_) => "delete_capture",
+			Self::DeleteCheckout(_) => "delete_checkout",
+			Self::DeleteDelegations(_) => "delete_delegations",
+			Self::DeleteGroup(_) => "delete_group",
+			Self::DeleteGroupMember(_) => "delete_group_member",
+			Self::DeleteOrganization(_) => "delete_organization",
+			Self::DeleteOrganizationMember(_) => "delete_organization_member",
+			Self::DeletePermission(_) => "delete_permission",
+			Self::DeleteSandbox(_) => "delete_sandbox",
+			Self::DeleteSchedulerProcess(_) => "delete_scheduler_process",
+			Self::DeleteSchedulerSandbox(_) => "delete_scheduler_sandbox",
+			Self::DeleteSecret(_) => "delete_secret",
+			Self::DeleteTag(_) => "delete_tag",
+			Self::DeleteUser(_) => "delete_user",
+			Self::EnqueueCapture(_) => "enqueue_capture",
+			Self::PutAccountObject(_) => "put_account_object",
+			Self::PutAccountProcess(_) => "put_account_process",
+			Self::PutCheckout(_) => "put_checkout",
+			Self::PutDelegation(_) => "put_delegation",
+			Self::PutGroup(_) => "put_group",
+			Self::PutGroupMember(_) => "put_group_member",
+			Self::PutIndexer(_) => "put_indexer",
+			Self::PutObject(_) => "put_object",
+			Self::PutOrganization(_) => "put_organization",
+			Self::PutOrganizationMember(_) => "put_organization_member",
+			Self::PutPermission(_) => "put_permission",
+			Self::PutProcess(_) => "put_process",
+			Self::PutRunner(_) => "put_runner",
+			Self::PutSandbox(_) => "put_sandbox",
+			Self::PutScheduler(_) => "put_scheduler",
+			Self::PutSchedulerProcess(_) => "put_scheduler_process",
+			Self::PutSchedulerSandbox(_) => "put_scheduler_sandbox",
+			Self::PutSecret(_) => "put_secret",
+			Self::PutSync(_) => "put_sync",
+			Self::PutTag(_) => "put_tag",
+			Self::PutUser(_) => "put_user",
+			Self::TouchCheckouts(_) => "touch_checkouts",
+			Self::TouchObjects(_) => "touch_objects",
+			Self::TouchProcesses(_) => "touch_processes",
+			Self::UpdateIndexer(_) => "update_indexer",
+		}
+	}
+}
+
+impl Write {
 	/// Get whether this write returns an output.
 	#[must_use]
 	pub fn has_output(&self) -> bool {

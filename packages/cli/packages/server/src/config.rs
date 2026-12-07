@@ -7,26 +7,26 @@ use {
 			CapacityThreshold, CapacityThresholdDirection, Checkin, CheckinBlob, CheckinCheckout,
 			CheckinCopy, CheckinSolve, Checkout, ClientProcessControl, CloudHypervisorBackend,
 			Config, Control, Database, DatabaseIndexQueue, DatabasePool, Dax, FdbIndex,
-			FdbIndexVerification, FilesystemProjectIds, FjallCache, Github, Http, HttpListener,
-			HttpTls, IdMap, Index, IndexQueue, Indexer, IndexerBillingCleanup, IndexerCache,
-			IndexerCapture, IndexerCleaning, IndexerDatabaseIndexQueue, IndexerEnqueue,
-			IndexerLogCache, IndexerPartitions, IndexerQueue, IndexerRequest, IndexerUpdate,
-			IndexerUpdates, IndexerUsage, IndexerUsageAggregation, IndexerUsageExpiration,
-			IndexerWriter, Insecure, JavaScript, JavaScriptEngine, LmdbCache, LmdbIndex,
-			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, Pagination,
-			PermissionSearch, PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
-			PostgresDatabaseConnection, Process, Progress, Read, Reconnect, Region, Remote,
-			RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner, RunnerBackend,
-			RunnerResources, S3Archive, Sandbox, SandboxNetwork, SandboxNetworkFirewall, Scheduler,
-			SchedulerCache, SchedulerRequest, ScyllaCache, ScyllaCacheCapacity,
-			ScyllaCachePercentileSpeculativeExecution, ScyllaCacheSimpleSpeculativeExecution,
-			ScyllaCacheSpeculativeExecution, SecretAlgorithm, SecretKey, Secrets, ServerClient,
-			Service, Spawn, SqliteDatabase, SyncGet, SyncGetCheckout, SyncGetDatabase,
-			SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject, SyncOptions, SyncPut,
-			SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore, TokenPreviousSecret,
-			TokenSecret, TokenSecrets, TursoDatabase, Usage, UserAuthentication, Verification,
-			VerificationIndex, VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs,
-			VfsPassthrough, Watch, WatchBarrier, Write,
+			FdbIndexVerification, FdbIndexWrite, FilesystemProjectIds, FjallCache, Github, Http,
+			HttpListener, HttpTls, IdMap, Index, IndexQueue, Indexer, IndexerBillingCleanup,
+			IndexerCache, IndexerCapture, IndexerCleaning, IndexerDatabaseIndexQueue,
+			IndexerEnqueue, IndexerLogCache, IndexerPartitions, IndexerQueue, IndexerRequest,
+			IndexerUpdate, IndexerUpdates, IndexerUsage, IndexerUsageAggregation,
+			IndexerUsageExpiration, IndexerWriter, Insecure, JavaScript, JavaScriptEngine,
+			LmdbCache, LmdbIndex, MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache,
+			Pagination, PermissionSearch, PermissionSearches, PermissionSubtree, Pool,
+			PostgresDatabase, PostgresDatabaseConnection, Process, Progress, Read, Reconnect,
+			Region, Remote, RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner,
+			RunnerBackend, RunnerResources, S3Archive, Sandbox, SandboxNetwork,
+			SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest, ScyllaCache,
+			ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
+			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution,
+			SecretAlgorithm, SecretKey, Secrets, ServerClient, Service, Spawn, SqliteDatabase,
+			SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
+			SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve,
+			SyncPutStore, TokenPreviousSecret, TokenSecret, TokenSecrets, TursoDatabase, Usage,
+			UserAuthentication, Verification, VerificationIndex, VerificationPermissions, Vfs,
+			VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch, WatchBarrier, Write,
 		},
 	},
 	tangram_client::prelude::*,
@@ -942,17 +942,22 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	if let Some(value) = source.usage_partition_total {
 		target.usage_partition_total = value;
 	}
-	if let Some(value) = source.write_batch_size {
-		target.write_batch_size = value;
+	if let Some(source) = &source.write {
+		target.write = resolve_fdb_index_write(source);
 	}
-	if let Some(value) = source.write_batch_concurrency {
-		target.write_batch_concurrency = value;
+	target
+}
+
+fn resolve_fdb_index_write(source: &FdbIndexWrite) -> server::FdbIndexWrite {
+	let mut target = server::FdbIndexWrite::default();
+	if let Some(value) = source.concurrency {
+		target.concurrency = value;
 	}
-	if let Some(value) = source.writer_batch_size {
-		target.writer_batch_size = value;
+	if let Some(value) = source.queue_size {
+		target.queue_size = value;
 	}
-	if let Some(value) = source.writer_lane_count {
-		target.writer_lane_count = value;
+	if let Some(value) = source.transaction_size {
+		target.transaction_size = value;
 	}
 	target
 }
