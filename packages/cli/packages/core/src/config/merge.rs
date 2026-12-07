@@ -143,18 +143,17 @@ merge! {
 		enqueue: section,
 		id,
 		log_cache,
-		object_cache_partitions: section,
+		object_cache: section,
 		queue: section,
 		request: section,
 		retry: section,
 		updates: section,
-		usage: section,
-		usage_partitions: section,
 		writer: section,
 	}
 	super::IndexerEnqueue { request_size, retry: section }
 	super::IndexerBillingCleanup { poll_interval, webhook_time_to_live }
 	super::IndexerCache { poll_interval }
+	super::IndexerObjectCache { partitions: section }
 	super::IndexerPartitions { end, start }
 	super::IndexerQueue { memory }
 	super::IndexerRequest {
@@ -167,13 +166,13 @@ merge! {
 		wait_concurrency,
 	}
 	super::IndexerWriter { channel_capacity, concurrency }
-	super::IndexerUsage { aggregation, expiration }
 	super::IndexerUpdates {
 		max_process_depth,
 		permissions: section,
 		poll_interval,
 		storage_and_metadata: section,
-		usage: section,
+		usage_aggregation: section,
+		usage_propagation: section,
 	}
 	super::IndexerUpdate { batch_size, concurrency, partitions: section }
 	super::Object {

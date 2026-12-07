@@ -1,5 +1,5 @@
 use {
-	crate::request::{Clean, Request, Update},
+	crate::request::{Clean, Request},
 	crossbeam_channel as crossbeam, foundationdb_tuple as fdbt, heed as lmdb,
 	std::{path::PathBuf, sync::Arc},
 	tangram_client::prelude::*,
@@ -341,18 +341,16 @@ impl tangram_index::Index for Index {
 	async fn try_get_oldest_update_transaction_id(
 		&self,
 		kind: tangram_index::update::Kind,
+		now: jiff::Timestamp,
 	) -> tg::Result<Option<u64>> {
-		self.try_get_oldest_update_transaction_id(kind).await
+		self.try_get_oldest_update_transaction_id(kind, now).await
 	}
 
 	async fn update(
 		&self,
-		kind: tangram_index::update::Kind,
-		batch_size: usize,
-		_partition_start: u64,
-		_partition_end: u64,
+		arg: tangram_index::update::Arg,
 	) -> tg::Result<tangram_index::update::Output> {
-		self.update(kind, batch_size).await
+		self.update(arg).await
 	}
 
 	async fn clean(
@@ -382,7 +380,7 @@ impl tangram_index::Index for Index {
 		1
 	}
 
-	fn usage_update_partition_total(&self) -> u64 {
+	fn usage_propagation_update_partition_total(&self) -> u64 {
 		1
 	}
 }

@@ -241,7 +241,10 @@ async fn write(index: &Index, writes: Vec<tangram_index::Write>) {
 async fn drain(index: &Index) {
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::StorageAndMetadata, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::StorageAndMetadata,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {

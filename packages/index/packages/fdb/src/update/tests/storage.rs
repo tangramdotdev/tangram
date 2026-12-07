@@ -239,7 +239,10 @@ async fn puts(index: &Index, late: bool) {
 	step(index, old).await;
 	assert!(!associated(index, &account, &leaf.id).await);
 	let oldest = index
-		.try_get_oldest_update_transaction_id(tangram_index::update::Kind::Usage)
+		.try_get_oldest_update_transaction_id(
+			tangram_index::update::Kind::UsagePropagation,
+			jiff::Timestamp::UNIX_EPOCH,
+		)
 		.await
 		.unwrap();
 	assert!(
@@ -282,6 +285,7 @@ async fn puts(index: &Index, late: bool) {
 		partition_end: 2,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	for _ in 0..20 {
 		let done = index.clean(arg.clone()).await.unwrap().done;
@@ -374,7 +378,10 @@ async fn pages(index: &Index) {
 		"the older traversal skipped the page already visited by the newer traversal"
 	);
 	let oldest = index
-		.try_get_oldest_update_transaction_id(tangram_index::update::Kind::Usage)
+		.try_get_oldest_update_transaction_id(
+			tangram_index::update::Kind::UsagePropagation,
+			jiff::Timestamp::UNIX_EPOCH,
+		)
 		.await
 		.unwrap();
 	assert!(oldest.is_some_and(|version| version <= cutoff));
@@ -510,7 +517,12 @@ async fn step(index: &Index, selected: &Key) {
 	.unwrap();
 	assert_eq!(
 		index
-			.update(tangram_index::update::Kind::Usage, 1, 0, 1)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				1,
+				0,
+				1
+			))
 			.await
 			.unwrap()
 			.count,
@@ -521,7 +533,12 @@ async fn step(index: &Index, selected: &Key) {
 async fn drain(index: &Index) {
 	for _ in 0..100 {
 		if index
-			.update(tangram_index::update::Kind::Usage, 100, 0, 2)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+				0,
+				2,
+			))
 			.await
 			.unwrap()
 			.count

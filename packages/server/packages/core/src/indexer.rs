@@ -62,6 +62,9 @@ pub struct CleanBatchArg {
 
 	/// The margin before the creation of the oldest unfinished process, within which the clean keeps every item.
 	pub time_to_touch: Duration,
+
+	/// The usage to expire, if any.
+	pub usage: Option<tangram_index::clean::Usage>,
 }
 
 /// The archive items and the index writes to enqueue with an indexer.
@@ -69,4 +72,34 @@ pub struct CleanBatchArg {
 pub struct EnqueueArg {
 	pub archive: crate::archive::batch::Arg,
 	pub index: tangram_index::write::Arg,
+}
+
+/// Get the usage for a clean to expire in a range of usage partitions, if usage is enabled and the range is not empty.
+#[must_use]
+pub fn clean_usage(
+	server: &Server,
+	partition_start: u64,
+	partition_end: u64,
+) -> Option<tangram_index::clean::Usage> {
+	let config = server.config.usage;
+	if !config.enabled {
+		return None;
+	}
+	let partition_total = server.index.usage_partition_total();
+	let partition_end = partition_end.min(partition_total);
+	let partition_start = partition_start.min(partition_total);
+	if partition_end <= partition_start {
+		return None;
+	}
+	let usage = tangram_index::clean::Usage {
+		day_time_to_live: config.day_time_to_live,
+		delta_time_to_live: config.delta_time_to_live,
+		hour_time_to_live: config.hour_time_to_live,
+		month_time_to_live: config.month_time_to_live,
+		partition_end,
+		partition_start,
+		week_time_to_live: config.week_time_to_live,
+	};
+
+	Some(usage)
 }

@@ -36,6 +36,7 @@ async fn finished_syncs_are_recorded_until_they_expire() {
 		partition_end: 1,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	index.clean(arg).await.unwrap();
 	let syncs = index.try_get_syncs(&ids).await.unwrap();

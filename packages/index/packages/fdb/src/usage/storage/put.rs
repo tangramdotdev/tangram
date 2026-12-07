@@ -516,7 +516,7 @@ impl Index {
 						&tg::Either::Left(arg.object.clone()),
 						&arg.account,
 						arg.touched_at,
-						partition_totals.usage_update,
+						partition_totals.usage_propagation_update,
 						version
 					)
 					.await
@@ -538,7 +538,7 @@ impl Index {
 						&tg::Either::Left(arg.object.clone()),
 						&arg.account,
 						arg.touched_at,
-						partition_totals.usage_update,
+						partition_totals.usage_propagation_update,
 						Some(version)
 					)
 					.await
@@ -606,7 +606,7 @@ impl Index {
 					&tg::Either::Left(arg.object.clone()),
 					&arg.account,
 					arg.touched_at,
-					partition_totals.usage_update,
+					partition_totals.usage_propagation_update,
 					version
 				)
 				.await
@@ -685,7 +685,7 @@ impl Index {
 						&tg::Either::Right(arg.process.clone()),
 						&arg.account,
 						arg.touched_at,
-						partition_totals.usage_update,
+						partition_totals.usage_propagation_update,
 						version
 					)
 					.await
@@ -707,7 +707,7 @@ impl Index {
 						&tg::Either::Right(arg.process.clone()),
 						&arg.account,
 						arg.touched_at,
-						partition_totals.usage_update,
+						partition_totals.usage_propagation_update,
 						Some(version)
 					)
 					.await
@@ -758,7 +758,7 @@ impl Index {
 				&tg::Either::Right(arg.process.clone()),
 				&arg.account,
 				arg.touched_at,
-				partition_totals.usage_update,
+				partition_totals.usage_propagation_update,
 				version
 			)
 			.await

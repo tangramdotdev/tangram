@@ -51,7 +51,7 @@ async fn concurrent_waits_share_update_reads() {
 		})
 		.await
 		.unwrap();
-	assert_eq!(reads.load(Ordering::Relaxed), 4);
+	assert_eq!(reads.load(Ordering::Relaxed), 5);
 	assert_eq!(state.waits.len(), 1024);
 	state
 		.set_update_target_transactions(async { panic!("existing targets must not be read again") })
@@ -64,7 +64,7 @@ async fn concurrent_waits_share_update_reads() {
 		})
 		.await
 		.unwrap();
-	assert_eq!(reads.load(Ordering::Relaxed), 7);
+	assert_eq!(reads.load(Ordering::Relaxed), 9);
 	assert!(state.waits.is_empty());
 	for receiver in receivers {
 		receiver.await.unwrap().unwrap();

@@ -124,7 +124,10 @@ async fn command_objects_can_be_empty_or_multiple_without_a_stored_command() {
 		index.write(arg).await.unwrap().unwrap();
 		loop {
 			let output = index
-				.update(tangram_index::update::Kind::StorageAndMetadata, 100)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::StorageAndMetadata,
+					100,
+				))
 				.await
 				.unwrap();
 			if output.count == 0 {
@@ -215,6 +218,7 @@ async fn cleans_command_cache_key_without_command_objects() {
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		};
 		if index.clean(arg).await.unwrap().done {
 			break;
@@ -261,8 +265,7 @@ async fn get_usage(
 
 	// Read with a delta ttl that spans from the deltas' synthetic times to the current time, so that their later deltas are not dropped as late.
 	let delta_time_to_live = std::time::Duration::from_secs(u64::from(u32::MAX));
-	index
-		.get_usage(account, period, now, delta_time_to_live)
+	crate::tests::get_usage(index, account, period, now, delta_time_to_live)
 		.await
 		.unwrap()
 }
@@ -293,7 +296,10 @@ async fn account_storage_deduplicates_a_diamond_and_cleans() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -316,6 +322,7 @@ async fn account_storage_deduplicates_a_diamond_and_cleans() {
 				partition_end: 1,
 				partition_start: 0,
 				time_to_touch: std::time::Duration::ZERO,
+				usage: None,
 			})
 			.await
 			.unwrap();
@@ -359,7 +366,10 @@ async fn account_storage_traverses_process_relationships() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -420,7 +430,10 @@ async fn account_storage_traverses_new_process_relationships() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -441,7 +454,10 @@ async fn account_storage_traverses_new_process_relationships() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -479,7 +495,10 @@ async fn account_storage_traverses_objects_indexed_after_their_parents() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -503,7 +522,10 @@ async fn account_storage_traverses_objects_indexed_after_their_parents() {
 		.unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -576,7 +598,10 @@ async fn account_storage_traverses_a_tagged_process_log_indexed_later() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -595,6 +620,7 @@ async fn account_storage_traverses_a_tagged_process_log_indexed_later() {
 				partition_end: 1,
 				partition_start: 0,
 				time_to_touch: std::time::Duration::ZERO,
+				usage: None,
 			})
 			.await
 			.unwrap();
@@ -620,7 +646,10 @@ async fn account_storage_traverses_a_tagged_process_log_indexed_later() {
 		.unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -660,7 +689,10 @@ async fn account_storage_traverses_processes_indexed_after_their_parents() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -684,7 +716,10 @@ async fn account_storage_traverses_processes_indexed_after_their_parents() {
 		.unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -755,6 +790,7 @@ async fn account_storage_is_retained_by_a_tag() {
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		})
 		.await
 		.unwrap();
@@ -783,6 +819,7 @@ async fn account_storage_is_retained_by_a_tag() {
 				partition_end: 1,
 				partition_start: 0,
 				time_to_touch: std::time::Duration::ZERO,
+				usage: None,
 			})
 			.await
 			.unwrap();
@@ -883,7 +920,10 @@ async fn account_storage_is_not_retained_by_a_tag_without_permissions() {
 			let arg = tangram_index::write::Arg { writes };
 			index.write(arg).await.unwrap().unwrap();
 			while index
-				.update(tangram_index::update::Kind::Usage, 100)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::UsagePropagation,
+					100,
+				))
 				.await
 				.unwrap()
 				.count
@@ -914,6 +954,7 @@ async fn account_storage_is_not_retained_by_a_tag_without_permissions() {
 					partition_end: 1,
 					partition_start: 0,
 					time_to_touch: std::time::Duration::ZERO,
+					usage: None,
 				};
 				if index.clean(arg).await.unwrap().done {
 					break;
@@ -996,6 +1037,7 @@ async fn touching_an_object_with_its_account_updates_both_lifetimes() {
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		})
 		.await
 		.unwrap();
@@ -1050,6 +1092,7 @@ async fn touching_a_process_with_its_account_updates_both_lifetimes() {
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		})
 		.await
 		.unwrap();
@@ -1096,6 +1139,7 @@ async fn touching_with_an_account_honors_time_to_touch() {
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		})
 		.await
 		.unwrap();
@@ -1331,7 +1375,10 @@ async fn put_objects(index: &Index, objects: Vec<tangram_index::object::put::Arg
 async fn update_usage(index: &Index) {
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Usage, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -1390,7 +1437,10 @@ async fn subtree_storage_requires_node_storage() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::StorageAndMetadata, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::StorageAndMetadata,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -1413,7 +1463,10 @@ async fn subtree_storage_requires_node_storage() {
 	index.write(arg).await.unwrap().unwrap();
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::StorageAndMetadata, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::StorageAndMetadata,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -1490,7 +1543,10 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 				.unwrap()
 				.unwrap();
 			while index
-				.update(tangram_index::update::Kind::Usage, 100)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::UsagePropagation,
+					100,
+				))
 				.await
 				.unwrap()
 				.count
@@ -1507,7 +1563,10 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 			tag.touched_at = created_at + 1;
 			index.put_tags(&[tag]).await.unwrap();
 			while index
-				.update(tangram_index::update::Kind::Usage, 100)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::UsagePropagation,
+					100,
+				))
 				.await
 				.unwrap()
 				.count
@@ -1547,6 +1606,7 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 					partition_end: 1,
 					partition_start: 0,
 					time_to_touch: std::time::Duration::ZERO,
+					usage: None,
 				};
 				if index.clean(arg).await.unwrap().done {
 					break;
@@ -1633,7 +1693,10 @@ async fn tag_storage_follows_captured_object_permissions() {
 				index.put_permissions(&[arg]).await.unwrap();
 			}
 			while index
-				.update(tangram_index::update::Kind::Usage, 100)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::UsagePropagation,
+					100,
+				))
 				.await
 				.unwrap()
 				.count
@@ -1675,7 +1738,10 @@ async fn tag_storage_follows_captured_object_permissions() {
 			};
 			index.put_tags(&[arg]).await.unwrap();
 			while index
-				.update(tangram_index::update::Kind::Usage, 100)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::UsagePropagation,
+					100,
+				))
 				.await
 				.unwrap()
 				.count
@@ -1691,6 +1757,7 @@ async fn tag_storage_follows_captured_object_permissions() {
 					partition_end: 1,
 					partition_start: 0,
 					time_to_touch: std::time::Duration::ZERO,
+					usage: None,
 				};
 				if index.clean(arg).await.unwrap().done {
 					break;
@@ -1728,6 +1795,7 @@ async fn tag_storage_follows_captured_object_permissions() {
 					partition_end: 1,
 					partition_start: 0,
 					time_to_touch: std::time::Duration::ZERO,
+					usage: None,
 				};
 				if index.clean(arg).await.unwrap().done {
 					break;
@@ -1739,15 +1807,15 @@ async fn tag_storage_follows_captured_object_permissions() {
 				now,
 			);
 			assert_eq!(
-				index
-					.get_usage(
-						&account,
-						period,
-						now,
-						crate::tests::USAGE_DELTA_TIME_TO_LIVE
-					)
-					.await
-					.unwrap(),
+				crate::tests::get_usage(
+					&index,
+					&account,
+					period,
+					now,
+					crate::tests::USAGE_DELTA_TIME_TO_LIVE
+				)
+				.await
+				.unwrap(),
 				tangram_index::usage::Aggregate::default()
 			);
 		}
@@ -1852,7 +1920,10 @@ async fn tag_storage_follows_captured_process_permissions() {
 			};
 			index.put_permissions(&[arg]).await.unwrap();
 			while index
-				.update(tangram_index::update::Kind::Usage, 100)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::UsagePropagation,
+					100,
+				))
 				.await
 				.unwrap()
 				.count
@@ -1872,7 +1943,10 @@ async fn tag_storage_follows_captured_process_permissions() {
 			};
 			index.write(arg).await.unwrap().unwrap();
 			while index
-				.update(tangram_index::update::Kind::Usage, 100)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::UsagePropagation,
+					100,
+				))
 				.await
 				.unwrap()
 				.count
@@ -1883,15 +1957,15 @@ async fn tag_storage_follows_captured_process_permissions() {
 				tangram_index::usage::PeriodKind::Hour,
 				now,
 			);
-			let usage = index
-				.get_usage(
-					&account,
-					period,
-					now,
-					crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-				)
-				.await
-				.unwrap();
+			let usage = crate::tests::get_usage(
+				&index,
+				&account,
+				period,
+				now,
+				crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+			)
+			.await
+			.unwrap();
 			let (object_count, object_size, process_count) = match case {
 				0 => (0, 0, 1),
 				1 => (2, 5, 0),
@@ -1914,6 +1988,7 @@ async fn tag_storage_follows_captured_process_permissions() {
 					partition_end: 1,
 					partition_start: 0,
 					time_to_touch: std::time::Duration::ZERO,
+					usage: None,
 				};
 				if index.clean(arg).await.unwrap().done {
 					break;
@@ -1925,15 +2000,15 @@ async fn tag_storage_follows_captured_process_permissions() {
 				now,
 			);
 			assert_eq!(
-				index
-					.get_usage(
-						&account,
-						period,
-						now,
-						crate::tests::USAGE_DELTA_TIME_TO_LIVE
-					)
-					.await
-					.unwrap(),
+				crate::tests::get_usage(
+					&index,
+					&account,
+					period,
+					now,
+					crate::tests::USAGE_DELTA_TIME_TO_LIVE
+				)
+				.await
+				.unwrap(),
 				tangram_index::usage::Aggregate::default()
 			);
 		}
@@ -1989,7 +2064,10 @@ async fn tag_storage_updates_permissions_after_push_retention_and_capture() {
 	};
 	index.put_permissions(&[permission.clone()]).await.unwrap();
 	while index
-		.update(tangram_index::update::Kind::Usage, 100)
+		.update(crate::tests::update_arg(
+			tangram_index::update::Kind::UsagePropagation,
+			100,
+		))
 		.await
 		.unwrap()
 		.count
@@ -2007,6 +2085,7 @@ async fn tag_storage_updates_permissions_after_push_retention_and_capture() {
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		};
 		if index.clean(arg).await.unwrap().done {
 			break;
@@ -2015,15 +2094,15 @@ async fn tag_storage_updates_permissions_after_push_retention_and_capture() {
 	let now = jiff::Timestamp::new(created_at + 2 * 3600, 0).unwrap();
 	let period =
 		tangram_index::usage::Period::containing(tangram_index::usage::PeriodKind::Hour, now);
-	let usage = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.object_count, 1);
 	assert_eq!(usage.object_size, 1);
 
@@ -2035,21 +2114,24 @@ async fn tag_storage_updates_permissions_after_push_retention_and_capture() {
 	.into();
 	index.put_permissions(&[permission]).await.unwrap();
 	while index
-		.update(tangram_index::update::Kind::Usage, 100)
+		.update(crate::tests::update_arg(
+			tangram_index::update::Kind::UsagePropagation,
+			100,
+		))
 		.await
 		.unwrap()
 		.count
 		!= 0
 	{}
-	let usage = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.object_count, 2);
 	assert_eq!(usage.object_size, 3);
 }
@@ -2075,7 +2157,10 @@ async fn account_storage_uses_cached_references_until_a_parent_changes() {
 	};
 	index.write(arg).await.unwrap().unwrap();
 	while index
-		.update(tangram_index::update::Kind::Usage, 100)
+		.update(crate::tests::update_arg(
+			tangram_index::update::Kind::UsagePropagation,
+			100,
+		))
 		.await
 		.unwrap()
 		.count
@@ -2305,7 +2390,10 @@ async fn tag_storage_merges_queued_permissions_and_retains_the_other_tag() {
 		index.put_permissions(&[arg]).await.unwrap();
 	}
 	while index
-		.update(tangram_index::update::Kind::Usage, 100)
+		.update(crate::tests::update_arg(
+			tangram_index::update::Kind::UsagePropagation,
+			100,
+		))
 		.await
 		.unwrap()
 		.count
@@ -2314,15 +2402,15 @@ async fn tag_storage_merges_queued_permissions_and_retains_the_other_tag() {
 	let now = jiff::Timestamp::new(created_at, 0).unwrap();
 	let period =
 		tangram_index::usage::Period::containing(tangram_index::usage::PeriodKind::Hour, now);
-	let usage = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.object_count, 2);
 	assert_eq!(usage.object_size, 5);
 	assert_eq!(usage.process_count, 0);
@@ -2339,6 +2427,7 @@ async fn tag_storage_merges_queued_permissions_and_retains_the_other_tag() {
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
+			usage: None,
 		};
 		if index.clean(arg).await.unwrap().done {
 			break;
@@ -2347,15 +2436,15 @@ async fn tag_storage_merges_queued_permissions_and_retains_the_other_tag() {
 	let now = jiff::Timestamp::new(created_at + 2 * 3600, 0).unwrap();
 	let period =
 		tangram_index::usage::Period::containing(tangram_index::usage::PeriodKind::Hour, now);
-	let usage = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.object_count, 1);
 	assert_eq!(usage.object_size, 3);
 	assert_eq!(usage.process_count, 0);
@@ -2440,7 +2529,10 @@ async fn tag_storage_expands_permissions_during_propagation() {
 		}
 		assert_eq!(
 			index
-				.update(tangram_index::update::Kind::Usage, 1)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::UsagePropagation,
+					1
+				))
 				.await
 				.unwrap()
 				.count,
@@ -2456,7 +2548,10 @@ async fn tag_storage_expands_permissions_during_propagation() {
 	assert!(leaves.iter().all(|process| entry(process).is_none()));
 	assert!(
 		index
-			.try_get_oldest_update_transaction_id(tangram_index::update::Kind::Usage)
+			.try_get_oldest_update_transaction_id(
+				tangram_index::update::Kind::UsagePropagation,
+				jiff::Timestamp::UNIX_EPOCH
+			)
 			.await
 			.unwrap()
 			.is_some()
@@ -2472,7 +2567,10 @@ async fn tag_storage_expands_permissions_during_propagation() {
 	let mut drained = false;
 	for _ in 0..128 {
 		if index
-			.update(tangram_index::update::Kind::Usage, 1)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::UsagePropagation,
+				1,
+			))
 			.await
 			.unwrap()
 			.count
@@ -2520,15 +2618,15 @@ async fn tag_storage_expands_permissions_during_propagation() {
 	let now = jiff::Timestamp::new(7200, 0).unwrap();
 	let period =
 		tangram_index::usage::Period::containing(tangram_index::usage::PeriodKind::Hour, now);
-	let usage = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.object_count, 7);
 	assert_eq!(usage.object_size, 28);
 	assert_eq!(usage.process_count, 7);
@@ -2649,7 +2747,10 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 		index.put_permissions(&[arg]).await.unwrap();
 	}
 	while index
-		.update(tangram_index::update::Kind::Usage, 100)
+		.update(crate::tests::update_arg(
+			tangram_index::update::Kind::UsagePropagation,
+			100,
+		))
 		.await
 		.unwrap()
 		.count
@@ -2677,7 +2778,10 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 	} else {
 		assert_eq!(
 			index
-				.update(tangram_index::update::Kind::Usage, 1)
+				.update(crate::tests::update_arg(
+					tangram_index::update::Kind::UsagePropagation,
+					1
+				))
 				.await
 				.unwrap()
 				.count,
@@ -2714,7 +2818,10 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 	}
 	transaction.commit().unwrap();
 	while index
-		.update(tangram_index::update::Kind::Usage, 100)
+		.update(crate::tests::update_arg(
+			tangram_index::update::Kind::UsagePropagation,
+			100,
+		))
 		.await
 		.unwrap()
 		.count
@@ -2777,6 +2884,7 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 				partition_end: 1,
 				partition_start: 0,
 				time_to_touch: std::time::Duration::ZERO,
+				usage: None,
 			};
 			if index.clean(arg).await.unwrap().done {
 				break;
@@ -2807,15 +2915,15 @@ async fn tag_storage_with_cleanup_before_a_queued_permission_addition(
 	let now = jiff::Timestamp::new(18000, 0).unwrap();
 	let period =
 		tangram_index::usage::Period::containing(tangram_index::usage::PeriodKind::Hour, now);
-	let usage = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(
 		usage.object_count,
 		if processes {

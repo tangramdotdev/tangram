@@ -22,7 +22,7 @@ fn options_with_cluster(cluster: std::path::PathBuf) -> crate::Options {
 		storage_and_metadata_update_partition_total: 1,
 		storage_relation_batch_size: 8,
 		usage_partition_total: 1,
-		usage_update_partition_total: 1,
+		usage_propagation_update_partition_total: 1,
 		verification: crate::VerificationConfig { concurrency: 1 },
 		write_concurrency: 1,
 		write_queue_size: 64 * 1024 * 1024,

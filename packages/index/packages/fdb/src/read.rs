@@ -546,7 +546,22 @@ impl Index {
 				let output = crate::propagate!(result);
 				tangram_index::read::Response::TryGetObjects(output)
 			},
-			tangram_index::read::Request::TryGetOldestUpdateTransactionId { kind } => {
+			tangram_index::read::Request::TryGetOldestUpdateTransactionId {
+				kind: tangram_index::update::Kind::UsageAggregation,
+				now,
+			} => {
+				// A usage aggregation's entries have no transaction ID, so it is as old as possible while an entry remains for an hour that ended.
+				let result = Self::contains_ended_usage_aggregation_with_transaction(
+					transaction,
+					subspace,
+					*now,
+					partition_totals.usage,
+				)
+				.await;
+				let output = crate::propagate!(result).then_some(0);
+				tangram_index::read::Response::TryGetOldestUpdateTransactionId(output)
+			},
+			tangram_index::read::Request::TryGetOldestUpdateTransactionId { kind, now: _ } => {
 				let result = Self::try_get_oldest_update_transaction_id_with_transaction(
 					transaction,
 					subspace,

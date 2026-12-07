@@ -8,7 +8,7 @@ impl Index {
 	pub(crate) fn try_get_usage_started_with_transaction(
 		db: &Db,
 		subspace: &fdbt::Subspace,
-		transaction: &lmdb::RwTxn<'_>,
+		transaction: &lmdb::RoTxn<'_>,
 	) -> tg::Result<Option<i64>> {
 		let key = Self::pack(subspace, &Key::Usage(crate::usage::Key::Started));
 		let value = db
@@ -23,7 +23,7 @@ impl Index {
 	pub(crate) fn try_get_usage_unavailable_with_transaction(
 		db: &Db,
 		subspace: &fdbt::Subspace,
-		transaction: &lmdb::RwTxn<'_>,
+		transaction: &lmdb::RoTxn<'_>,
 		account: &tangram_index::usage::Account,
 		kind: tangram_index::usage::PeriodKind,
 		partition: u64,

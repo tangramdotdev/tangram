@@ -211,13 +211,6 @@ impl Component {
 			progress.finish("capture");
 		}
 
-		// Aggregate usage for every hour before the current hour.
-		if arg.usage {
-			progress.spinner("usage", "aggregating usage");
-			Self::aggregate_usage_through_now(server).await?;
-			progress.finish("usage");
-		}
-
 		Ok(())
 	}
 
@@ -238,30 +231,6 @@ impl Component {
 			}
 
 			tokio::time::sleep(server.config.indexer.request.poll_interval).await;
-		}
-
-		Ok(())
-	}
-
-	async fn aggregate_usage_through_now(server: &Server) -> tg::Result<()> {
-		let now = server.clock.now();
-		let partition_total = server.index.usage_partition_total();
-		loop {
-			let arg = tangram_index::usage::aggregate::Arg {
-				batch_size: server.config.indexer.usage.aggregation.batch_size,
-				delta_time_to_live: server.config.usage.delta_time_to_live,
-				now,
-				partition_end: partition_total,
-				partition_start: 0,
-			};
-			let output = server
-				.index
-				.aggregate_usage(arg)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to aggregate usage"))?;
-			if output.count == 0 {
-				break;
-			}
 		}
 
 		Ok(())

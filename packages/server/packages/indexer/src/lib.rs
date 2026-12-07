@@ -24,7 +24,6 @@ mod object;
 mod partition;
 mod request;
 mod update;
-mod usage;
 mod wait;
 
 pub mod queue;
@@ -83,9 +82,8 @@ struct Tasks {
 	object_cache: Task<tg::Result<()>>,
 	queue_checkpoints: SharedTask<tg::Result<()>>,
 	request: SharedTask<tg::Result<()>>,
-	usage_update: Task<tg::Result<()>>,
-	usage_aggregation: Task<tg::Result<()>>,
-	usage_expiration: Task<tg::Result<()>>,
+	usage_aggregation_update: Task<tg::Result<()>>,
+	usage_propagation_update: Task<tg::Result<()>>,
 	wait: SharedTask<tg::Result<()>>,
 	write: SharedTask<tg::Result<()>>,
 }
@@ -399,7 +397,7 @@ impl Component {
 			let indexer = indexer.clone();
 			move |stopper| async move {
 				indexer
-					.object_cache_task(&config.object_cache_partitions, cache.as_ref(), &stopper)
+					.object_cache_task(&config.object_cache.partitions, cache.as_ref(), &stopper)
 					.await
 			}
 		});
@@ -420,46 +418,6 @@ impl Component {
 					return Ok(());
 				}
 				indexer.billing_cleanup_task(&stopper).await
-			}
-		});
-
-		// Spawn the usage aggregation task.
-		let usage_aggregation_task = Task::spawn({
-			let config = config.clone();
-			let indexer = indexer.clone();
-			move |stopper| async move {
-				if !usage_enabled || !config.usage.aggregation.enabled {
-					stopper.wait().await;
-					return Ok(());
-				}
-				indexer
-					.usage_aggregation_task(
-						&config.usage.aggregation,
-						config.usage_partitions.start,
-						config.usage_partitions.end,
-						&stopper,
-					)
-					.await
-			}
-		});
-
-		// Spawn the usage expiration task.
-		let usage_expiration_task = Task::spawn({
-			let config = config.clone();
-			let indexer = indexer.clone();
-			move |stopper| async move {
-				if !usage_enabled || !config.usage.expiration.enabled {
-					stopper.wait().await;
-					return Ok(());
-				}
-				indexer
-					.usage_expiration_task(
-						&config.usage.expiration,
-						config.usage_partitions.start,
-						config.usage_partitions.end,
-						&stopper,
-					)
-					.await
 			}
 		});
 
@@ -497,17 +455,38 @@ impl Component {
 			}
 		});
 
-		// Spawn the usage update task.
-		let usage_update_task = Task::spawn({
+		// Spawn the usage aggregation update task.
+		let usage_aggregation_update_task = Task::spawn({
+			let config = config.clone();
+			let indexer = indexer.clone();
+			move |stopper| async move {
+				if !usage_enabled {
+					stopper.wait().await;
+					return Ok(());
+				}
+				indexer
+					.update_task(
+						tangram_index::update::Kind::UsageAggregation,
+						&config.updates.usage_aggregation,
+						config.updates.usage_aggregation.partitions.start,
+						config.updates.usage_aggregation.partitions.end,
+						&stopper,
+					)
+					.await
+			}
+		});
+
+		// Spawn the usage propagation update task.
+		let usage_propagation_update_task = Task::spawn({
 			let config = config.clone();
 			let indexer = indexer.clone();
 			move |stopper| async move {
 				indexer
 					.update_task(
-						tangram_index::update::Kind::Usage,
-						&config.updates.usage,
-						config.updates.usage.partitions.start,
-						config.updates.usage.partitions.end,
+						tangram_index::update::Kind::UsagePropagation,
+						&config.updates.usage_propagation,
+						config.updates.usage_propagation.partitions.start,
+						config.updates.usage_propagation.partitions.end,
 						&stopper,
 					)
 					.await
@@ -573,9 +552,8 @@ impl Component {
 			object_cache: object_cache_task,
 			queue_checkpoints: queue_checkpoints_task,
 			request: request_task,
-			usage_update: usage_update_task,
-			usage_aggregation: usage_aggregation_task,
-			usage_expiration: usage_expiration_task,
+			usage_aggregation_update: usage_aggregation_update_task,
+			usage_propagation_update: usage_propagation_update_task,
 			wait: wait_task,
 			write: write_task,
 		};
@@ -679,9 +657,8 @@ impl Indexer {
 			object_cache,
 			queue_checkpoints,
 			request,
-			usage_update,
-			usage_aggregation,
-			usage_expiration,
+			usage_aggregation_update,
+			usage_propagation_update,
 			wait,
 			write,
 		} = tasks;
@@ -704,10 +681,9 @@ impl Indexer {
 		log_cache.stop();
 		storage_and_metadata_update.stop();
 		object_cache.stop();
-		usage_update.stop();
+		usage_propagation_update.stop();
 		billing_cleanup.stop();
-		usage_aggregation.stop();
-		usage_expiration.stop();
+		usage_aggregation_update.stop();
 		for (name, task) in [
 			("cleaning", cleaning),
 			("database index queue", database_index_queue),
@@ -715,10 +691,9 @@ impl Indexer {
 			("log cache", log_cache),
 			("storage and metadata update", storage_and_metadata_update),
 			("object cache", object_cache),
-			("usage update", usage_update),
+			("usage propagation update", usage_propagation_update),
 			("billing cleanup", billing_cleanup),
-			("usage aggregation", usage_aggregation),
-			("usage expiration", usage_expiration),
+			("usage aggregation update", usage_aggregation_update),
 		] {
 			wait_for_stopped_task(name, task).await?;
 		}

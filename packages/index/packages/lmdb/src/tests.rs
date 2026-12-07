@@ -28,6 +28,45 @@ use super::{Config, Index};
 /// The usage delta ttl that the tests aggregate and read usage with.
 const USAGE_DELTA_TIME_TO_LIVE: std::time::Duration = std::time::Duration::from_hours(1);
 
+/// Create the arg for an update of a kind that is not a usage aggregation.
+pub(crate) fn update_arg(
+	kind: tangram_index::update::Kind,
+	batch_size: usize,
+) -> tangram_index::update::Arg {
+	tangram_index::update::Arg {
+		batch_size,
+		delta_time_to_live: USAGE_DELTA_TIME_TO_LIVE,
+		kind,
+		now: jiff::Timestamp::UNIX_EPOCH,
+		partition_end: 1,
+		partition_start: 0,
+	}
+}
+
+/// Aggregate the usage through a time, and then get an account's usage for a period.
+pub(crate) async fn get_usage(
+	index: &Index,
+	account: &tangram_index::usage::Account,
+	period: tangram_index::usage::Period,
+	now: jiff::Timestamp,
+	delta_time_to_live: std::time::Duration,
+) -> tangram_client::Result<tangram_index::usage::Aggregate> {
+	loop {
+		let arg = tangram_index::update::Arg {
+			batch_size: 1_000,
+			delta_time_to_live,
+			kind: tangram_index::update::Kind::UsageAggregation,
+			now,
+			partition_end: index.usage_partition_total,
+			partition_start: 0,
+		};
+		if index.update(arg).await?.count == 0 {
+			break;
+		}
+	}
+	index.get_usage(account, period, now).await
+}
+
 fn new_index() -> (tempfile::TempDir, Index) {
 	new_index_with_usage_partition_total(1)
 }

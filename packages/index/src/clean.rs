@@ -15,6 +15,20 @@ pub struct Arg {
 
 	/// The margin before the creation of the oldest unfinished process, which is the largest time to touch of the nodes that the clean removes, because a node that a process uses may have been touched up to one time to touch before the process was created.
 	pub time_to_touch: std::time::Duration,
+
+	/// The usage to expire, if any.
+	pub usage: Option<Usage>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Usage {
+	pub day_time_to_live: std::time::Duration,
+	pub delta_time_to_live: std::time::Duration,
+	pub hour_time_to_live: std::time::Duration,
+	pub month_time_to_live: std::time::Duration,
+	pub partition_end: u64,
+	pub partition_start: u64,
+	pub week_time_to_live: std::time::Duration,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -31,6 +45,9 @@ pub struct Output {
 
 	/// The time after which the clean kept every node because a process created then is unfinished, if this lowered a cutoff that the caller passed.
 	pub unfinished_cutoff: Option<i64>,
+
+	/// The number of usage entries that the clean expired.
+	pub usage: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -58,7 +75,6 @@ pub fn unfinished_cutoff(
 }
 
 impl Output {
-	/// Merge the unfinished cutoff of another clean, keeping the earliest.
 	/// Merge the output of a later clean into this output.
 	pub fn merge(&mut self, other: Self) {
 		self.checkout_bytes += other.checkout_bytes;
@@ -71,8 +87,10 @@ impl Output {
 		self.processes.extend(other.processes);
 		self.sandboxes.extend(other.sandboxes);
 		self.merge_unfinished_cutoff(other.unfinished_cutoff);
+		self.usage += other.usage;
 	}
 
+	/// Merge the unfinished cutoff of another clean, keeping the earliest.
 	pub fn merge_unfinished_cutoff(&mut self, cutoff: Option<i64>) {
 		self.unfinished_cutoff = match (self.unfinished_cutoff, cutoff) {
 			(Some(existing), Some(cutoff)) => Some(existing.min(cutoff)),

@@ -600,7 +600,7 @@ pub struct FdbIndex {
 
 	pub usage_partition_total: u64,
 
-	pub usage_update_partition_total: u64,
+	pub usage_propagation_update_partition_total: u64,
 
 	pub verification: FdbIndexVerification,
 
@@ -652,7 +652,7 @@ pub struct Indexer {
 
 	pub log_cache: IndexerLogCache,
 
-	pub object_cache_partitions: IndexerPartitions,
+	pub object_cache: IndexerObjectCache,
 
 	pub queue: IndexerQueue,
 
@@ -661,10 +661,6 @@ pub struct Indexer {
 	pub retry: Retry,
 
 	pub updates: IndexerUpdates,
-
-	pub usage: IndexerUsage,
-
-	pub usage_partitions: IndexerPartitions,
 
 	pub writer: IndexerWriter,
 }
@@ -768,30 +764,8 @@ pub struct IndexerLogCache {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct IndexerUsage {
-	pub aggregation: IndexerUsageAggregation,
-
-	pub expiration: IndexerUsageExpiration,
-}
-
-#[derive(Clone, Debug)]
-pub struct IndexerUsageAggregation {
-	pub batch_size: usize,
-
-	pub concurrency: usize,
-
-	pub enabled: bool,
-
-	pub poll_interval: Duration,
-}
-
-#[derive(Clone, Debug)]
-pub struct IndexerUsageExpiration {
-	pub batch_size: usize,
-
-	pub enabled: bool,
-
-	pub poll_interval: Duration,
+pub struct IndexerObjectCache {
+	pub partitions: IndexerPartitions,
 }
 
 #[derive(Clone, Debug)]
@@ -804,7 +778,10 @@ pub struct IndexerUpdates {
 
 	pub storage_and_metadata: IndexerUpdate,
 
-	pub usage: IndexerUpdate,
+	/// The usage aggregation, whose partitions are usage partitions.
+	pub usage_aggregation: IndexerUpdate,
+
+	pub usage_propagation: IndexerUpdate,
 }
 
 #[derive(Clone, Debug)]
@@ -2692,7 +2669,7 @@ impl Default for FdbIndex {
 			storage_and_metadata_update_partition_total: 1,
 			storage_relation_batch_size: 8,
 			usage_partition_total: 1,
-			usage_update_partition_total: 1,
+			usage_propagation_update_partition_total: 1,
 			verification: FdbIndexVerification::default(),
 			write: FdbIndexWrite::default(),
 		}
@@ -2734,13 +2711,11 @@ impl Default for Indexer {
 			enqueue: IndexerEnqueue::default(),
 			id: None,
 			log_cache: IndexerLogCache::default(),
-			object_cache_partitions: IndexerPartitions::default(),
+			object_cache: IndexerObjectCache::default(),
 			queue: IndexerQueue::default(),
 			request: IndexerRequest::default(),
 			retry: retry.into(),
 			updates: IndexerUpdates::default(),
-			usage: IndexerUsage::default(),
-			usage_partitions: IndexerPartitions::default(),
 			writer: IndexerWriter::default(),
 		}
 	}
@@ -2853,27 +2828,6 @@ impl Default for IndexerLogCache {
 	}
 }
 
-impl Default for IndexerUsageAggregation {
-	fn default() -> Self {
-		Self {
-			batch_size: 1024,
-			concurrency: 1,
-			enabled: true,
-			poll_interval: Duration::from_secs(1),
-		}
-	}
-}
-
-impl Default for IndexerUsageExpiration {
-	fn default() -> Self {
-		Self {
-			batch_size: 1024,
-			enabled: true,
-			poll_interval: Duration::from_secs(1),
-		}
-	}
-}
-
 impl Default for IndexerUpdates {
 	fn default() -> Self {
 		Self {
@@ -2881,7 +2835,8 @@ impl Default for IndexerUpdates {
 			permissions: IndexerUpdate::default(),
 			poll_interval: Duration::from_millis(100),
 			storage_and_metadata: IndexerUpdate::default(),
-			usage: IndexerUpdate::default(),
+			usage_aggregation: IndexerUpdate::default(),
+			usage_propagation: IndexerUpdate::default(),
 		}
 	}
 }

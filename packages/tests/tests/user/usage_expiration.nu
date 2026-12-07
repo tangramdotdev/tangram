@@ -3,10 +3,12 @@ use ../../util/test.nu *
 # Usage expiration preserves coarser aggregates, expires each period independently, and retains zero storage checkpoints.
 
 def --wrapped usage [token: string, ...period: string] {
+	tg --token $token index
 	tg --token $token usage ...$period | from json
 }
 
 def --wrapped unavailable [token: string, ...period: string] {
+	tg --token $token index
 	let output = tg --token $token usage ...$period | complete
 	failure $output "expired usage should be unavailable"
 	assert ($output.stderr | str contains "usage is unavailable for the requested period")

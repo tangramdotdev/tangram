@@ -1,7 +1,7 @@
 use {
 	super::{
 		Db, Index, Request,
-		request::{Clean, GetUsage, Priority, Sender, Update},
+		request::{Priority, Sender},
 	},
 	crossbeam_channel as crossbeam, foundationdb_tuple as fdbt, heed as lmdb,
 	std::collections::VecDeque,
@@ -66,70 +66,28 @@ impl Index {
 
 			// Run the request.
 			match request {
-				Request::AggregateUsage(aggregate, sender) => {
-					let result = Self::run_transaction(arg.env, |transaction| {
-						Self::aggregate_usage_with_transaction(
-							arg.db,
-							arg.subspace,
-							transaction,
-							&aggregate,
-						)
-					});
-					sender.send(result).ok();
-				},
 				Request::Clean(clean, sender) => {
 					let result = Self::run_transaction(arg.env, |transaction| {
-						Self::run_clean(&arg, transaction, &clean)
-					});
-					sender.send(result).ok();
-				},
-				Request::ExpireUsage(expire, sender) => {
-					let result = Self::run_transaction(arg.env, |transaction| {
-						Self::expire_usage_with_transaction(
-							arg.db,
-							arg.subspace,
+						let arg = crate::clean::TransactionArg {
+							batch_size: clean.batch_size,
+							db: arg.db,
+							max_object_touched_at: clean.max_object_touched_at,
+							max_process_touched_at: clean.max_process_touched_at,
+							max_sandbox_touched_at: clean.max_sandbox_touched_at,
+							now: clean.now,
+							subspace: arg.subspace,
+							time_to_touch: clean.time_to_touch,
 							transaction,
-							&expire,
-							arg.usage_partition_total,
-						)
-					});
-					sender.send(result).ok();
-				},
-				Request::GetUsage(get, sender) => {
-					let GetUsage {
-						account,
-						delta_time_to_live,
-						now,
-						period,
-					} = get;
-					let result = Self::run_transaction(arg.env, |transaction| {
-						Self::get_usage_with_transaction(
-							arg.db,
-							arg.subspace,
-							transaction,
-							&account,
-							period,
-							now,
-							delta_time_to_live,
-							arg.usage_partition_total,
-						)
+							usage: clean.usage.as_ref(),
+							usage_partition_total: arg.usage_partition_total,
+						};
+						Self::clean_with_transaction(arg)
 					});
 					sender.send(result).ok();
 				},
 				Request::Update(update, sender) => {
-					let Update { batch_size, kind } = update;
 					let result = Self::run_transaction(arg.env, |transaction| {
-						Self::update_with_transaction(
-							arg.db,
-							arg.subspace,
-							transaction,
-							batch_size,
-							kind,
-							arg.max_process_depth,
-							arg.object_permission_time_to_touch,
-							arg.process_permission_time_to_touch,
-							arg.usage_partition_total,
-						)
+						Self::run_update(&arg, transaction, &update)
 					});
 					sender.send(result).ok();
 				},
@@ -204,24 +162,30 @@ impl Index {
 		}
 	}
 
-	fn run_clean(
+	fn run_update(
 		arg: &Arg<'_>,
 		transaction: &mut lmdb::RwTxn<'_>,
-		clean: &Clean,
-	) -> tg::Result<tangram_index::clean::Output> {
-		let arg = crate::clean::TransactionArg {
-			batch_size: clean.batch_size,
-			db: arg.db,
-			max_object_touched_at: clean.max_object_touched_at,
-			max_process_touched_at: clean.max_process_touched_at,
-			max_sandbox_touched_at: clean.max_sandbox_touched_at,
-			now: clean.now,
-			subspace: arg.subspace,
-			time_to_touch: clean.time_to_touch,
+		update: &tangram_index::update::Arg,
+	) -> tg::Result<tangram_index::update::Output> {
+		if update.kind == tangram_index::update::Kind::UsageAggregation {
+			return Self::aggregate_usage_with_transaction(
+				arg.db,
+				arg.subspace,
+				transaction,
+				update,
+			);
+		}
+		Self::update_with_transaction(
+			arg.db,
+			arg.subspace,
 			transaction,
-			usage_partition_total: arg.usage_partition_total,
-		};
-		Self::clean_with_transaction(arg)
+			update.batch_size,
+			update.kind,
+			arg.max_process_depth,
+			arg.object_permission_time_to_touch,
+			arg.process_permission_time_to_touch,
+			arg.usage_partition_total,
+		)
 	}
 
 	/// Run an operation in a write transaction, and commit it if the operation succeeds.
@@ -274,7 +238,7 @@ impl Queues {
 
 #[cfg(test)]
 mod tests {
-	use {super::*, crate::request::Update};
+	use super::*;
 
 	fn write() -> Write {
 		let arg = tangram_index::sync::put::Arg {
@@ -307,9 +271,13 @@ mod tests {
 	#[test]
 	fn writes_are_not_taken_past_another_request() {
 		let mut queues = Queues::default();
-		let update = Update {
+		let update = tangram_index::update::Arg {
 			batch_size: 1,
+			delta_time_to_live: std::time::Duration::ZERO,
 			kind: tangram_index::update::Kind::Permission,
+			now: jiff::Timestamp::UNIX_EPOCH,
+			partition_end: 1,
+			partition_start: 0,
 		};
 		let (sender, _) = tokio::sync::oneshot::channel();
 		queues.high.extend([request()]);

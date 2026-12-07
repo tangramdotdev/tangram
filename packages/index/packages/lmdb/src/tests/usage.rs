@@ -34,12 +34,30 @@ fn add_delta_to_partition(
 	transaction.commit().unwrap();
 }
 
+fn expire_usage(
+	index: &Index,
+	arg: &tangram_index::usage::expire::Arg,
+) -> tg::Result<tangram_index::usage::expire::Output> {
+	let mut transaction = index.env.write_txn().unwrap();
+	let output = Index::expire_usage_with_transaction(
+		&index.db,
+		&index.subspace,
+		&mut transaction,
+		arg,
+		index.usage_partition_total,
+	)?;
+	transaction.commit().unwrap();
+
+	Ok(output)
+}
+
 async fn aggregate(index: &Index, now: jiff::Timestamp) {
 	loop {
 		let output = index
-			.aggregate_usage(tangram_index::usage::aggregate::Arg {
+			.update(tangram_index::update::Arg {
 				batch_size: 1_000,
 				delta_time_to_live: crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+				kind: tangram_index::update::Kind::UsageAggregation,
 				now,
 				partition_end: 1,
 				partition_start: 0,
@@ -131,25 +149,25 @@ async fn usage_start_time_is_initialized_once() {
 	index.start_usage(second).await.unwrap();
 
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());
-	let error = index
-		.get_usage(
-			&account,
-			hour(0),
-			second,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap_err();
+	let error = crate::tests::get_usage(
+		&index,
+		&account,
+		hour(0),
+		second,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap_err();
 	assert!(error.to_string().contains("usage is unavailable"));
-	let usage = index
-		.get_usage(
-			&account,
-			hour(60 * 60),
-			second,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		hour(60 * 60),
+		second,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage, tangram_index::usage::Aggregate::default());
 }
 
@@ -192,8 +210,9 @@ async fn usage_unavailability_is_scoped_by_account_and_partition() {
 
 	let retained = std::time::Duration::from_hours(365 * 24);
 	let now = jiff::Timestamp::new(2 * 60 * 60, 0).unwrap();
-	index
-		.expire_usage(tangram_index::usage::expire::Arg {
+	expire_usage(
+		&index,
+		&tangram_index::usage::expire::Arg {
 			batch_size: 1_000,
 			day_time_to_live: retained,
 			delta_time_to_live: retained,
@@ -203,24 +222,29 @@ async fn usage_unavailability_is_scoped_by_account_and_partition() {
 			partition_end: 1,
 			partition_start: 0,
 			week_time_to_live: retained,
-		})
-		.await
-		.unwrap();
+		},
+	)
+	.unwrap();
 
-	let error = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap_err();
+	let error = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap_err();
 	assert!(error.to_string().contains("usage is unavailable"));
-	let usage = index
-		.get_usage(&other, period, now, crate::tests::USAGE_DELTA_TIME_TO_LIVE)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&other,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage, tangram_index::usage::Aggregate::default());
 	let mut transaction = index.env.write_txn().unwrap();
 	let cutoff = Index::try_get_usage_unavailable_with_transaction(
@@ -348,15 +372,15 @@ async fn aggregates_compute_and_carries_storage_across_empty_hours() {
 	);
 
 	let now = jiff::Timestamp::new(3 * 60 * 60, 0).unwrap();
-	let first = index
-		.get_usage(
-			&account,
-			hour(0),
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let first = crate::tests::get_usage(
+		&index,
+		&account,
+		hour(0),
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(first.sandbox_cpu_consumption, 3);
 	assert_eq!(first.sandbox_memory_consumption, 5);
 	assert_eq!(first.object_count, 1);
@@ -365,30 +389,30 @@ async fn aggregates_compute_and_carries_storage_across_empty_hours() {
 
 	let period = tangram_index::usage::Period::day("1970-01-01").unwrap();
 	let during_third = jiff::Timestamp::new(2 * 60 * 60 + 1, 0).unwrap();
-	let partial = index
-		.get_usage(
-			&account,
-			period,
-			during_third,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let partial = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		during_third,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(partial.sandbox_cpu_consumption, 3);
 	assert_eq!(partial.sandbox_memory_consumption, 5);
 	assert_eq!(partial.object_count, 3);
 	assert_eq!(partial.object_size, 30);
 	assert_eq!(partial.sandbox_count, 1);
 
-	let third = index
-		.get_usage(
-			&account,
-			hour(2 * 60 * 60),
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let third = crate::tests::get_usage(
+		&index,
+		&account,
+		hour(2 * 60 * 60),
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(third.sandbox_cpu_consumption, 0);
 	assert_eq!(third.sandbox_memory_consumption, 0);
 	assert_eq!(third.object_count, 1);
@@ -410,15 +434,15 @@ async fn aggregates_late_storage_deltas_into_future_hours() {
 	let now = jiff::Timestamp::new(3 * 60 * 60 + 30 * 60, 0).unwrap();
 	aggregate(&index, now).await;
 	let period = hour(3 * 60 * 60);
-	let usage = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.object_count, 1);
 
 	add_delta(
@@ -429,15 +453,15 @@ async fn aggregates_late_storage_deltas_into_future_hours() {
 		1,
 	);
 	aggregate(&index, now).await;
-	let usage = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.object_count, 2);
 }
 
@@ -483,15 +507,15 @@ async fn aggregates_hourly_storage_gauges_into_a_day() {
 
 	let period = tangram_index::usage::Period::day("1970-01-01").unwrap();
 	let now = jiff::Timestamp::new(24 * 60 * 60, 0).unwrap();
-	let usage = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.sandbox_cpu_consumption, 3);
 	assert_eq!(usage.sandbox_memory_consumption, 0);
 	assert_eq!(usage.object_count, 2);
@@ -523,15 +547,15 @@ async fn aggregates_signed_storage_across_partitions() {
 
 	let period = tangram_index::usage::Period::day("1970-01-01").unwrap();
 	let now = jiff::Timestamp::new(4 * 60 * 60, 0).unwrap();
-	let usage = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.object_count, 2);
 }
 
@@ -583,15 +607,15 @@ async fn expire_usage_preserves_aggregates_before_deleting_deltas() {
 	);
 	let now = jiff::Timestamp::new(2 * 60 * 60, 0).unwrap();
 	let period = hour(0);
-	let expected = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let expected = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	aggregate(&index, now).await;
 	let retained = std::time::Duration::new(365 * 86_400, 0);
 	let arg = tangram_index::usage::expire::Arg {
@@ -605,54 +629,126 @@ async fn expire_usage_preserves_aggregates_before_deleting_deltas() {
 		partition_start: 0,
 		week_time_to_live: retained,
 	};
-	index.expire_usage(arg.clone()).await.unwrap();
-	let actual = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	expire_usage(&index, &arg).unwrap();
+	let actual = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(actual, expected);
 
 	let arg = tangram_index::usage::expire::Arg {
 		hour_time_to_live: std::time::Duration::ZERO,
 		..arg
 	};
-	index.expire_usage(arg.clone()).await.unwrap();
-	let actual = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	expire_usage(&index, &arg).unwrap();
+	let actual = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(actual, expected);
 
 	let now = jiff::Timestamp::new(24 * 60 * 60, 0).unwrap();
 	aggregate(&index, now).await;
 	let arg = tangram_index::usage::expire::Arg { now, ..arg };
-	index.expire_usage(arg).await.unwrap();
-	let error = index
-		.get_usage(
-			&account,
-			period,
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap_err();
+	expire_usage(&index, &arg).unwrap();
+	let error = crate::tests::get_usage(
+		&index,
+		&account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap_err();
 	assert!(error.to_string().contains("usage is unavailable"));
 	let day = tangram_index::usage::Period::day("1970-01-01").unwrap();
-	let actual = index
-		.get_usage(&account, day, now, crate::tests::USAGE_DELTA_TIME_TO_LIVE)
-		.await
-		.unwrap();
+	let actual = crate::tests::get_usage(
+		&index,
+		&account,
+		day,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(actual.object_count, 24);
+}
+
+#[tokio::test]
+async fn cleaning_expires_usage_with_the_remaining_batch_size() {
+	let (_dir, index) = new_index();
+
+	// Put an object to clean and an expired usage delta.
+	let id = tg::object::Id::new(tg::object::Kind::Blob, &vec![0].into());
+	let object = tangram_index::object::put::Arg {
+		account: None,
+		checkout: None,
+		children: std::collections::BTreeSet::new(),
+		id: id.clone(),
+		metadata: tg::object::Metadata::default(),
+		put: [1; 16],
+		storage: tg::object::storage::Set::NODE,
+		time_to_touch: std::time::Duration::ZERO,
+		touched_at: 0,
+	};
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutObject(Box::new(object))],
+	};
+	index.write(arg).await.unwrap().unwrap();
+	let account = tangram_index::usage::Account::User(tg::user::Id::new());
+	add_delta(
+		&index,
+		&account,
+		1,
+		tangram_index::usage::DeltaKind::ObjectCount,
+		1,
+	);
+	let now = 2 * 60 * 60;
+	aggregate(&index, jiff::Timestamp::new(now, 0).unwrap()).await;
+
+	// Clean with a batch size that the object exhausts, and expect no usage to expire.
+	let retained = std::time::Duration::from_hours(24 * 365);
+	let usage = tangram_index::clean::Usage {
+		day_time_to_live: retained,
+		delta_time_to_live: std::time::Duration::ZERO,
+		hour_time_to_live: retained,
+		month_time_to_live: retained,
+		partition_end: 1,
+		partition_start: 0,
+		week_time_to_live: retained,
+	};
+	let arg = tangram_index::clean::Arg {
+		batch_size: 1,
+		max_object_touched_at: 0,
+		max_process_touched_at: i64::MIN,
+		max_sandbox_touched_at: i64::MIN,
+		now,
+		partition_end: 1,
+		partition_start: 0,
+		time_to_touch: std::time::Duration::ZERO,
+		usage: Some(usage),
+	};
+	let output = index.clean(arg.clone()).await.unwrap();
+	assert_eq!(output.objects.len(), 1);
+	assert_eq!(output.objects[0].id, id);
+	assert_eq!(output.usage, 0);
+	assert!(!output.done);
+
+	// Clean again, and expect the usage to expire with the remaining batch size.
+	let output = index.clean(arg).await.unwrap();
+	assert!(output.objects.is_empty());
+	assert_eq!(output.usage, 1);
+	assert!(!output.done);
 }
 
 #[tokio::test]
@@ -686,17 +782,17 @@ async fn expire_usage_preserves_a_zero_storage_checkpoint() {
 		partition_start: 0,
 		week_time_to_live: retained,
 	};
-	index.expire_usage(arg).await.unwrap();
+	expire_usage(&index, &arg).unwrap();
 
-	let usage = index
-		.get_usage(
-			&account,
-			hour(3 * 60 * 60),
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		hour(3 * 60 * 60),
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage, tangram_index::usage::Aggregate::default());
 }
 
@@ -712,15 +808,15 @@ async fn get_current_usage_does_not_queue_future_aggregation() {
 		1,
 	);
 	let now = jiff::Timestamp::new(1, 0).unwrap();
-	let usage = index
-		.get_usage(
-			&account,
-			hour(0),
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		hour(0),
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.object_count, 1);
 
 	let transaction = index.env.write_txn().unwrap();
@@ -834,15 +930,15 @@ async fn records_compute_once_when_a_sandbox_is_destroyed() {
 		.unwrap();
 
 	let now = jiff::Timestamp::new(60 * 60, 0).unwrap();
-	let usage = index
-		.get_usage(
-			&account,
-			hour(0),
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		hour(0),
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.sandbox_cpu_consumption, 123);
 	assert_eq!(usage.sandbox_cpu_reservation, 789);
 	assert_eq!(usage.sandbox_memory_consumption, 456);
@@ -895,15 +991,15 @@ async fn records_compute_once_when_destroy_precedes_start() {
 		index.write(arg).await.unwrap().unwrap();
 	}
 	let now = jiff::Timestamp::new(60 * 60, 0).unwrap();
-	let usage = index
-		.get_usage(
-			&account,
-			hour(0),
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		hour(0),
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage.sandbox_cpu_consumption, 123);
 	assert_eq!(usage.sandbox_cpu_reservation, 789);
 	assert_eq!(usage.sandbox_memory_consumption, 456);
@@ -987,15 +1083,15 @@ async fn does_not_record_compute_without_a_destroyed_sandbox_account() {
 		.unwrap();
 
 	let now = jiff::Timestamp::new(60 * 60, 0).unwrap();
-	let usage = index
-		.get_usage(
-			&account,
-			hour(0),
-			now,
-			crate::tests::USAGE_DELTA_TIME_TO_LIVE,
-		)
-		.await
-		.unwrap();
+	let usage = crate::tests::get_usage(
+		&index,
+		&account,
+		hour(0),
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
+	.unwrap();
 	assert_eq!(usage, tangram_index::usage::Aggregate::default());
 }
 
@@ -1018,7 +1114,7 @@ fn expire_arg(now: jiff::Timestamp) -> tangram_index::usage::expire::Arg {
 
 async fn expire(index: &Index, now: jiff::Timestamp) {
 	for _ in 0..16 {
-		let output = index.expire_usage(expire_arg(now)).await.unwrap();
+		let output = expire_usage(index, &expire_arg(now)).unwrap();
 		if output.done {
 			break;
 		}
@@ -1036,9 +1132,14 @@ async fn usage(
 	period: tangram_index::usage::Period,
 	now: jiff::Timestamp,
 ) -> Option<tangram_index::usage::Aggregate> {
-	match index
-		.get_usage(account, period, now, crate::tests::USAGE_DELTA_TIME_TO_LIVE)
-		.await
+	match crate::tests::get_usage(
+		index,
+		account,
+		period,
+		now,
+		crate::tests::USAGE_DELTA_TIME_TO_LIVE,
+	)
+	.await
 	{
 		Ok(usage) => Some(usage),
 		Err(error) if error.to_string().contains("usage is unavailable") => None,

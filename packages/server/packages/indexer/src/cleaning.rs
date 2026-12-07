@@ -78,6 +78,19 @@ impl Indexer {
 			let batch_size = config.batch_size;
 			let time_to_touch = self.server.config.clean_time_to_touch();
 
+			// Clean each range, and expire the usage with the first range, so that the ranges do not expire the same usage.
+			let usage_partitions = &self
+				.server
+				.config
+				.indexer
+				.updates
+				.usage_aggregation
+				.partitions;
+			let mut usage = tangram_server_core::indexer::clean_usage(
+				&self.server,
+				usage_partitions.start,
+				usage_partitions.end,
+			);
 			let futures = partition::ranges(partition_start, partition_end, config.concurrency)
 				.map(|range| {
 					self.component.clean_batch(
@@ -91,9 +104,11 @@ impl Indexer {
 							process_time_to_live,
 							sandbox_time_to_live,
 							time_to_touch,
+							usage: usage.take(),
 						},
 					)
-				});
+				})
+				.collect::<Vec<_>>();
 			let results = future::join_all(futures).await;
 			let mut done = true;
 			let mut failed = false;
@@ -164,6 +179,7 @@ impl Component {
 			process_time_to_live,
 			sandbox_time_to_live,
 			time_to_touch,
+			usage,
 		} = arg;
 		let max_object_touched_at = now - object_time_to_live.as_secs().to_i64().unwrap();
 		let max_process_touched_at = now - process_time_to_live.as_secs().to_i64().unwrap();
@@ -181,6 +197,7 @@ impl Component {
 				partition_end,
 				partition_start,
 				time_to_touch,
+				usage,
 			})
 			.await?;
 

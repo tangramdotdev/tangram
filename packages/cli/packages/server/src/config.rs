@@ -10,23 +10,23 @@ use {
 			FdbIndexRead, FdbIndexVerification, FdbIndexWrite, FilesystemProjectIds, FjallCache,
 			Github, Http, HttpListener, HttpTls, IdMap, Index, IndexQueue, Indexer,
 			IndexerBillingCleanup, IndexerCache, IndexerCapture, IndexerCleaning,
-			IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerLogCache, IndexerPartitions,
-			IndexerQueue, IndexerRequest, IndexerUpdate, IndexerUpdates, IndexerUsage,
-			IndexerUsageAggregation, IndexerUsageExpiration, IndexerWriter, Insecure, JavaScript,
-			JavaScriptEngine, LmdbCache, LmdbIndex, MemoryMessenger, Messenger, NatsMessenger,
-			Object, ObjectCache, Pagination, PermissionSearch, PermissionSearches,
-			PermissionSubtree, Pool, PostgresDatabase, PostgresDatabaseConnection, Process,
-			Progress, Read, Reconnect, Region, Remote, RemoteCache, Retry, RocksdbCache, Role,
-			RootAuthentication, Runner, RunnerBackend, RunnerResources, S3Archive, Sandbox,
-			SandboxNetwork, SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest,
-			ScyllaCache, ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
-			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution,
-			SecretAlgorithm, SecretKey, Secrets, ServerClient, Service, Spawn, SqliteDatabase,
-			SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
-			SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve,
-			SyncPutStore, TokenPreviousSecret, TokenSecret, TokenSecrets, TursoDatabase, Usage,
-			UserAuthentication, Verification, VerificationIndex, VerificationPermissions, Vfs,
-			VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch, WatchBarrier, Write,
+			IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerLogCache, IndexerObjectCache,
+			IndexerPartitions, IndexerQueue, IndexerRequest, IndexerUpdate, IndexerUpdates,
+			IndexerWriter, Insecure, JavaScript, JavaScriptEngine, LmdbCache, LmdbIndex,
+			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, Pagination,
+			PermissionSearch, PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
+			PostgresDatabaseConnection, Process, Progress, Read, Reconnect, Region, Remote,
+			RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner, RunnerBackend,
+			RunnerResources, S3Archive, Sandbox, SandboxNetwork, SandboxNetworkFirewall, Scheduler,
+			SchedulerCache, SchedulerRequest, ScyllaCache, ScyllaCacheCapacity,
+			ScyllaCachePercentileSpeculativeExecution, ScyllaCacheSimpleSpeculativeExecution,
+			ScyllaCacheSpeculativeExecution, SecretAlgorithm, SecretKey, Secrets, ServerClient,
+			Service, Spawn, SqliteDatabase, SyncGet, SyncGetCheckout, SyncGetDatabase,
+			SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject, SyncOptions, SyncPut,
+			SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore, TokenPreviousSecret,
+			TokenSecret, TokenSecrets, TursoDatabase, Usage, UserAuthentication, Verification,
+			VerificationIndex, VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs,
+			VfsPassthrough, Watch, WatchBarrier, Write,
 		},
 	},
 	tangram_client::prelude::*,
@@ -927,8 +927,8 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	if let Some(value) = source.storage_relation_batch_size {
 		target.storage_relation_batch_size = value;
 	}
-	if let Some(value) = source.usage_update_partition_total {
-		target.usage_update_partition_total = value;
+	if let Some(value) = source.usage_propagation_update_partition_total {
+		target.usage_propagation_update_partition_total = value;
 	}
 	if let Some(value) = source.usage_partition_total {
 		target.usage_partition_total = value;
@@ -1038,8 +1038,8 @@ fn resolve_indexer(source: &Indexer) -> server::Indexer {
 	if let Some(source) = source.log_cache {
 		target.log_cache = resolve_indexer_log_cache(source);
 	}
-	if let Some(source) = source.object_cache_partitions {
-		target.object_cache_partitions = resolve_indexer_partitions(source);
+	if let Some(source) = source.object_cache {
+		target.object_cache = resolve_indexer_object_cache(source);
 	}
 	if let Some(source) = source.queue {
 		target.queue = resolve_indexer_queue(source);
@@ -1051,13 +1051,7 @@ fn resolve_indexer(source: &Indexer) -> server::Indexer {
 		target.retry = resolve_retry_with_default(source, target.retry);
 	}
 	if let Some(source) = source.updates {
-		target.updates = resolve_indexer_updates(source);
-	}
-	if let Some(source) = source.usage {
-		target.usage = resolve_indexer_usage(source);
-	}
-	if let Some(source) = source.usage_partitions {
-		target.usage_partitions = resolve_indexer_partitions(source);
+		target.updates = resolve_indexer_updates(&source);
 	}
 	if let Some(source) = source.writer {
 		target.writer = resolve_indexer_writer(source);
@@ -1277,7 +1271,16 @@ fn resolve_indexer_log_cache(source: BoolOr<IndexerLogCache>) -> server::Indexer
 	target
 }
 
-fn resolve_indexer_updates(source: IndexerUpdates) -> server::IndexerUpdates {
+fn resolve_indexer_object_cache(source: IndexerObjectCache) -> server::IndexerObjectCache {
+	let mut target = server::IndexerObjectCache::default();
+	if let Some(source) = source.partitions {
+		target.partitions = resolve_indexer_partitions(source);
+	}
+
+	target
+}
+
+fn resolve_indexer_updates(source: &IndexerUpdates) -> server::IndexerUpdates {
 	let mut target = server::IndexerUpdates::default();
 	if let Some(source) = source.permissions {
 		target.permissions = resolve_indexer_update(source);
@@ -1291,62 +1294,11 @@ fn resolve_indexer_updates(source: IndexerUpdates) -> server::IndexerUpdates {
 	if let Some(source) = source.storage_and_metadata {
 		target.storage_and_metadata = resolve_indexer_update(source);
 	}
-	if let Some(source) = source.usage {
-		target.usage = resolve_indexer_update(source);
+	if let Some(source) = source.usage_aggregation {
+		target.usage_aggregation = resolve_indexer_update(source);
 	}
-	target
-}
-
-fn resolve_indexer_usage(source: IndexerUsage) -> server::IndexerUsage {
-	let mut target = server::IndexerUsage::default();
-	if let Some(source) = source.aggregation {
-		target.aggregation = resolve_indexer_usage_aggregation(source);
-	}
-	if let Some(source) = source.expiration {
-		target.expiration = resolve_indexer_usage_expiration(source);
-	}
-	target
-}
-
-fn resolve_indexer_usage_aggregation(
-	source: BoolOr<IndexerUsageAggregation>,
-) -> server::IndexerUsageAggregation {
-	let mut target = server::IndexerUsageAggregation::default();
-	let (enabled, source) = match source {
-		BoolOr::Bool(enabled) => (enabled, None),
-		BoolOr::Value(source) => (true, Some(source)),
-	};
-	target.enabled = enabled;
-	if let Some(source) = source {
-		if let Some(value) = source.batch_size {
-			target.batch_size = value;
-		}
-		if let Some(value) = source.concurrency {
-			target.concurrency = value;
-		}
-		if let Some(value) = source.poll_interval {
-			target.poll_interval = value;
-		}
-	}
-	target
-}
-
-fn resolve_indexer_usage_expiration(
-	source: BoolOr<IndexerUsageExpiration>,
-) -> server::IndexerUsageExpiration {
-	let mut target = server::IndexerUsageExpiration::default();
-	let (enabled, source) = match source {
-		BoolOr::Bool(enabled) => (enabled, None),
-		BoolOr::Value(source) => (true, Some(source)),
-	};
-	target.enabled = enabled;
-	if let Some(source) = source {
-		if let Some(value) = source.batch_size {
-			target.batch_size = value;
-		}
-		if let Some(value) = source.poll_interval {
-			target.poll_interval = value;
-		}
+	if let Some(source) = source.usage_propagation {
+		target.usage_propagation = resolve_indexer_update(source);
 	}
 	target
 }
@@ -3325,7 +3277,6 @@ mod tests {
 			"checkouts": false,
 			"indexer": {
 				"log_cache": false,
-				"usage": { "aggregation": true },
 			},
 			"usage": true,
 		}))
@@ -3337,8 +3288,6 @@ mod tests {
 		assert!(server::Config::default().checkouts);
 		let indexer = source.indexer.unwrap();
 		assert!(matches!(indexer.log_cache, Some(BoolOr::Bool(false))));
-		let usage = indexer.usage.unwrap();
-		assert!(matches!(usage.aggregation, Some(BoolOr::Bool(true))));
 	}
 
 	#[test]
@@ -3651,9 +3600,11 @@ mod tests {
 						"start": 4,
 					},
 				},
-				"object_cache_partitions": {
-					"end": 8,
-					"start": 2,
+				"object_cache": {
+					"partitions": {
+						"end": 8,
+						"start": 2,
+					},
 				},
 				"request": {
 					"concurrency": 43,
@@ -3671,11 +3622,8 @@ mod tests {
 					"permissions": { "partitions": { "end": 11, "start": 5 } },
 					"max_process_depth": 64,
 					"storage_and_metadata": { "partitions": { "end": 12, "start": 6 } },
-					"usage": { "partitions": { "end": 13, "start": 7 } },
-				},
-				"usage_partitions": {
-					"end": 7,
-					"start": 1,
+					"usage_aggregation": { "partitions": { "end": 7, "start": 1 } },
+					"usage_propagation": { "partitions": { "end": 13, "start": 7 } },
 				},
 			},
 		}))
@@ -3707,8 +3655,8 @@ mod tests {
 		assert_eq!(target.indexer.cleaning.partitions.start, 3);
 		assert_eq!(target.indexer.log_cache.partitions.end, 10);
 		assert_eq!(target.indexer.log_cache.partitions.start, 4);
-		assert_eq!(target.indexer.object_cache_partitions.end, 8);
-		assert_eq!(target.indexer.object_cache_partitions.start, 2);
+		assert_eq!(target.indexer.object_cache.partitions.end, 8);
+		assert_eq!(target.indexer.object_cache.partitions.start, 2);
 		assert_eq!(target.indexer.request.concurrency, 43);
 		assert_eq!(
 			target.indexer.request.poll_interval,
@@ -3743,10 +3691,10 @@ mod tests {
 			target.indexer.updates.storage_and_metadata.partitions.start,
 			6
 		);
-		assert_eq!(target.indexer.updates.usage.partitions.end, 13);
-		assert_eq!(target.indexer.updates.usage.partitions.start, 7);
-		assert_eq!(target.indexer.usage_partitions.end, 7);
-		assert_eq!(target.indexer.usage_partitions.start, 1);
+		assert_eq!(target.indexer.updates.usage_propagation.partitions.end, 13);
+		assert_eq!(target.indexer.updates.usage_propagation.partitions.start, 7);
+		assert_eq!(target.indexer.updates.usage_aggregation.partitions.end, 7);
+		assert_eq!(target.indexer.updates.usage_aggregation.partitions.start, 1);
 	}
 
 	#[test]
@@ -3883,7 +3831,8 @@ mod tests {
 						start: Some(4),
 					}),
 				}),
-				usage: Some(IndexerUpdate {
+				usage_aggregation: None,
+				usage_propagation: Some(IndexerUpdate {
 					batch_size: Some(33),
 					concurrency: Some(4),
 					partitions: Some(IndexerPartitions {
@@ -3905,76 +3854,10 @@ mod tests {
 		assert_eq!(target.updates.storage_and_metadata.concurrency, 3);
 		assert_eq!(target.updates.storage_and_metadata.partitions.end, 10);
 		assert_eq!(target.updates.storage_and_metadata.partitions.start, 4);
-		assert_eq!(target.updates.usage.batch_size, 33);
-		assert_eq!(target.updates.usage.concurrency, 4);
-		assert_eq!(target.updates.usage.partitions.end, 11);
-		assert_eq!(target.updates.usage.partitions.start, 5);
-	}
-
-	#[test]
-	fn resolves_indexer_usage_aggregation() {
-		let source = Indexer {
-			usage: Some(IndexerUsage {
-				aggregation: Some(BoolOr::Value(IndexerUsageAggregation {
-					batch_size: Some(11),
-					concurrency: Some(2),
-					poll_interval: Some(Duration::from_millis(250)),
-				})),
-				..IndexerUsage::default()
-			}),
-			..Indexer::default()
-		};
-		let target = resolve_indexer(&source);
-
-		assert_eq!(target.usage.aggregation.batch_size, 11);
-		assert_eq!(target.usage.aggregation.concurrency, 2);
-		assert!(target.usage.aggregation.enabled);
-		assert_eq!(
-			target.usage.aggregation.poll_interval,
-			Duration::from_millis(250)
-		);
-
-		let source = Indexer {
-			usage: Some(IndexerUsage {
-				aggregation: Some(BoolOr::Bool(false)),
-				..IndexerUsage::default()
-			}),
-			..Indexer::default()
-		};
-		let target = resolve_indexer(&source);
-		assert!(!target.usage.aggregation.enabled);
-	}
-
-	#[test]
-	fn resolves_indexer_usage_expiration() {
-		let source = Indexer {
-			usage: Some(IndexerUsage {
-				expiration: Some(BoolOr::Value(IndexerUsageExpiration {
-					batch_size: Some(11),
-					poll_interval: Some(Duration::from_millis(250)),
-				})),
-				..IndexerUsage::default()
-			}),
-			..Indexer::default()
-		};
-		let target = resolve_indexer(&source);
-
-		assert_eq!(target.usage.expiration.batch_size, 11);
-		assert!(target.usage.expiration.enabled);
-		assert_eq!(
-			target.usage.expiration.poll_interval,
-			Duration::from_millis(250)
-		);
-
-		let source = Indexer {
-			usage: Some(IndexerUsage {
-				expiration: Some(BoolOr::Bool(false)),
-				..IndexerUsage::default()
-			}),
-			..Indexer::default()
-		};
-		let target = resolve_indexer(&source);
-		assert!(!target.usage.expiration.enabled);
+		assert_eq!(target.updates.usage_propagation.batch_size, 33);
+		assert_eq!(target.updates.usage_propagation.concurrency, 4);
+		assert_eq!(target.updates.usage_propagation.partitions.end, 11);
+		assert_eq!(target.updates.usage_propagation.partitions.start, 5);
 	}
 
 	#[test]
@@ -4000,7 +3883,7 @@ mod tests {
 			cleaning_partition_total: Some(128),
 			permission_update_partition_total: Some(256),
 			storage_and_metadata_update_partition_total: Some(512),
-			usage_update_partition_total: Some(1_024),
+			usage_propagation_update_partition_total: Some(1_024),
 			usage_partition_total: Some(512),
 			..FdbIndex::default()
 		});
@@ -4012,7 +3895,7 @@ mod tests {
 		assert_eq!(fdb.cleaning_partition_total, 128);
 		assert_eq!(fdb.permission_update_partition_total, 256);
 		assert_eq!(fdb.storage_and_metadata_update_partition_total, 512);
-		assert_eq!(fdb.usage_update_partition_total, 1_024);
+		assert_eq!(fdb.usage_propagation_update_partition_total, 1_024);
 		assert_eq!(fdb.usage_partition_total, 512);
 		assert_eq!(lmdb.usage_partition_total, 2);
 	}

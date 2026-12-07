@@ -118,8 +118,11 @@ impl Component {
 			None,
 		);
 
-		// For manual cleaning, process all partitions.
+		// For manual cleaning, process all partitions, and expire the usage.
 		let partition_total = session.server.index.cleaning_partition_total();
+		let usage_partition_total = session.server.index.usage_partition_total();
+		let usage =
+			tangram_server_core::indexer::clean_usage(&session.server, 0, usage_partition_total);
 		loop {
 			let inner_output = match session
 				.server
@@ -136,6 +139,7 @@ impl Component {
 						process_time_to_live,
 						sandbox_time_to_live,
 						time_to_touch,
+						usage: usage.clone(),
 					},
 				)
 				.await
@@ -169,31 +173,6 @@ impl Component {
 			progress.increment("processes", processes);
 			progress.increment("sandboxes", sandboxes);
 			if inner_output.done {
-				break;
-			}
-		}
-
-		// Expire the usage data.
-		let usage = session.server.config.usage;
-		let usage_partition_total = session.server.index.usage_partition_total();
-		let now = jiff::Timestamp::new(now, 0).unwrap();
-		loop {
-			let output = session
-				.server
-				.index
-				.expire_usage(tangram_index::usage::expire::Arg {
-					batch_size,
-					day_time_to_live: usage.day_time_to_live,
-					delta_time_to_live: usage.delta_time_to_live,
-					hour_time_to_live: usage.hour_time_to_live,
-					month_time_to_live: usage.month_time_to_live,
-					now,
-					partition_end: usage_partition_total,
-					partition_start: 0,
-					week_time_to_live: usage.week_time_to_live,
-				})
-				.await?;
-			if output.done {
 				break;
 			}
 		}

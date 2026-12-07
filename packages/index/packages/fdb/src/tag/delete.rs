@@ -91,7 +91,7 @@ impl Index {
 						txn,
 						subspace,
 						id,
-						partition_totals.usage_update,
+						partition_totals.usage_propagation_update,
 					)
 					.await
 				);
@@ -106,7 +106,7 @@ impl Index {
 						txn,
 						subspace,
 						id,
-						partition_totals.usage_update,
+						partition_totals.usage_propagation_update,
 					)
 					.await
 				);

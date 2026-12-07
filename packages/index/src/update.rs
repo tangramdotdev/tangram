@@ -4,7 +4,26 @@ use tangram_client::prelude::*;
 pub enum Kind {
 	Permission,
 	StorageAndMetadata,
-	Usage,
+	UsageAggregation,
+	UsagePropagation,
+}
+
+#[derive(Clone, Debug)]
+pub struct Arg {
+	/// The maximum number of entries to process.
+	pub batch_size: usize,
+
+	/// The age after which a usage delta expires, which a usage aggregation uses to drop late deltas.
+	pub delta_time_to_live: std::time::Duration,
+
+	pub kind: Kind,
+
+	/// The current time. A usage aggregation processes the entries of the hours that ended before it.
+	pub now: jiff::Timestamp,
+
+	pub partition_end: u64,
+
+	pub partition_start: u64,
 }
 
 #[derive(Clone, Debug, Default)]

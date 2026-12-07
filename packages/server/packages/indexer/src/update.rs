@@ -47,18 +47,27 @@ impl Indexer {
 			tangram_index::update::Kind::StorageAndMetadata => {
 				"indexer.update.storage_and_metadata.batch"
 			},
-			tangram_index::update::Kind::Usage => "indexer.update.usage.batch",
+			tangram_index::update::Kind::UsageAggregation => {
+				"indexer.update.usage_aggregation.batch"
+			},
+			tangram_index::update::Kind::UsagePropagation => {
+				"indexer.update.usage_propagation.batch"
+			},
 		};
 		let poll_interval = self.server.config.indexer.updates.poll_interval;
 		let retry = self.server.config.indexer.retry.clone().into();
 		while !stopper.stopped() {
 			tangram_server_core::checkpoint!(self.server, checkpoint).await;
+			let arg = tangram_index::update::Arg {
+				batch_size,
+				delta_time_to_live: self.server.config.usage.delta_time_to_live,
+				kind,
+				now: self.server.clock.now(),
+				partition_end: partitions.end,
+				partition_start: partitions.start,
+			};
 			let output = tangram_futures::retry(&retry, || async {
-				let result = self
-					.server
-					.index
-					.update(kind, batch_size, partitions.start, partitions.end)
-					.await;
+				let result = self.server.index.update(arg.clone()).await;
 				match result {
 					Ok(output) => Ok(ControlFlow::Break(output)),
 					Err(error) => {

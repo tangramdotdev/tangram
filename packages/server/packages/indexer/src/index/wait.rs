@@ -280,7 +280,7 @@ impl State {
 			tangram_server_core::checkpoint!(server, "index.wait.updates", ?kind).await;
 			server
 				.index
-				.try_get_oldest_update_transaction_id(kind)
+				.try_get_oldest_update_transaction_id(kind, server.clock.now())
 				.await
 		})
 		.await?;
@@ -432,9 +432,12 @@ impl State {
 		let oldests = future::try_join3(
 			read(tangram_index::update::Kind::Permission),
 			read(tangram_index::update::Kind::StorageAndMetadata),
-			read(tangram_index::update::Kind::Usage),
+			read(tangram_index::update::Kind::UsagePropagation),
 		)
 		.await?;
+
+		// Read the usage aggregation after the other kinds, because a usage propagation that those reads show as processed may have added an aggregation entry.
+		let usage_aggregation = read(tangram_index::update::Kind::UsageAggregation).await?;
 		let ids = self
 			.waits
 			.iter()
@@ -445,7 +448,7 @@ impl State {
 				else {
 					return None;
 				};
-				[oldests.0, oldests.1, oldests.2]
+				[oldests.0, oldests.1, oldests.2, usage_aggregation]
 					.into_iter()
 					.all(|oldest| oldest.is_none_or(|oldest| oldest > transaction_id))
 					.then(|| id.clone())

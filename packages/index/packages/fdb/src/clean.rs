@@ -46,6 +46,7 @@ pub(super) struct TransactionArg<'a> {
 	pub subspace: &'a Subspace,
 	pub time_to_touch: std::time::Duration,
 	pub txn: &'a fdb::Transaction,
+	pub usage: Option<&'a tangram_index::clean::Usage>,
 }
 
 impl Index {
@@ -62,7 +63,10 @@ impl Index {
 			partition_end,
 			partition_start,
 			time_to_touch,
+			usage,
 		} = arg;
+
+		// Clean.
 		let options = crate::transaction::Options {
 			batch_priority: true,
 			metrics: &self.metrics,
@@ -82,6 +86,7 @@ impl Index {
 				subspace: &subspace,
 				time_to_touch,
 				txn,
+				usage: usage.as_ref(),
 			};
 			Self::clean_with_transaction(arg).await
 		};
@@ -113,6 +118,7 @@ impl Index {
 			subspace,
 			time_to_touch,
 			txn,
+			usage,
 		} = arg;
 		let partition_total = partition_totals.cleaning;
 
@@ -382,6 +388,7 @@ impl Index {
 			)
 			.await
 		);
+		let remaining_batch_size = remaining_batch_size.saturating_sub(propagations);
 		output.done = delegations == 0
 			&& permissions == 0
 			&& scheduler_processes == 0
@@ -389,6 +396,30 @@ impl Index {
 			&& candidates.is_empty()
 			&& propagated_versions == 0
 			&& propagations == 0;
+
+		// Expire the usage with the remaining batch size, and leave the clean undone if the batch size is exhausted, because usage may remain to expire.
+		if let Some(usage) = usage {
+			if remaining_batch_size == 0 {
+				output.done = false;
+			} else {
+				let arg = tangram_index::usage::expire::Arg::with_clean(
+					remaining_batch_size,
+					now,
+					usage,
+				)?;
+				let expired = crate::propagate!(
+					Self::expire_usage_with_transaction(
+						txn,
+						subspace,
+						&arg,
+						partition_totals.usage
+					)
+					.await
+				);
+				output.done &= expired.done;
+				output.usage = expired.deleted;
+			}
+		}
 
 		Ok(ControlFlow::Break(output))
 	}

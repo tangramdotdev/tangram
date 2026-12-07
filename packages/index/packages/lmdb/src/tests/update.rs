@@ -8,7 +8,10 @@ async fn drain_permission_updates(index: &Index) -> usize {
 	let mut count = 0;
 	loop {
 		let output = index
-			.update(tangram_index::update::Kind::Permission, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::Permission,
+				100,
+			))
 			.await
 			.unwrap();
 		if output.count == 0 {
@@ -326,11 +329,11 @@ async fn separates_update_queues() {
 	for kind in [
 		tangram_index::update::Kind::Permission,
 		tangram_index::update::Kind::StorageAndMetadata,
-		tangram_index::update::Kind::Usage,
+		tangram_index::update::Kind::UsagePropagation,
 	] {
 		assert!(
 			index
-				.try_get_oldest_update_transaction_id(kind)
+				.try_get_oldest_update_transaction_id(kind, jiff::Timestamp::UNIX_EPOCH)
 				.await
 				.unwrap()
 				.is_some()
@@ -338,60 +341,87 @@ async fn separates_update_queues() {
 	}
 
 	let output = index
-		.update(tangram_index::update::Kind::StorageAndMetadata, 100)
+		.update(crate::tests::update_arg(
+			tangram_index::update::Kind::StorageAndMetadata,
+			100,
+		))
 		.await
 		.unwrap();
 	assert_eq!(output.count, 1);
 	assert_eq!(
 		index
-			.try_get_oldest_update_transaction_id(tangram_index::update::Kind::StorageAndMetadata)
+			.try_get_oldest_update_transaction_id(
+				tangram_index::update::Kind::StorageAndMetadata,
+				jiff::Timestamp::UNIX_EPOCH
+			)
 			.await
 			.unwrap(),
 		None
 	);
 	assert!(
 		index
-			.try_get_oldest_update_transaction_id(tangram_index::update::Kind::Permission)
+			.try_get_oldest_update_transaction_id(
+				tangram_index::update::Kind::Permission,
+				jiff::Timestamp::UNIX_EPOCH
+			)
 			.await
 			.unwrap()
 			.is_some()
 	);
 	assert!(
 		index
-			.try_get_oldest_update_transaction_id(tangram_index::update::Kind::Usage)
+			.try_get_oldest_update_transaction_id(
+				tangram_index::update::Kind::UsagePropagation,
+				jiff::Timestamp::UNIX_EPOCH
+			)
 			.await
 			.unwrap()
 			.is_some()
 	);
 
 	let output = index
-		.update(tangram_index::update::Kind::Permission, 100)
+		.update(crate::tests::update_arg(
+			tangram_index::update::Kind::Permission,
+			100,
+		))
 		.await
 		.unwrap();
 	assert_eq!(output.count, 1);
 	assert_eq!(
 		index
-			.try_get_oldest_update_transaction_id(tangram_index::update::Kind::Permission)
+			.try_get_oldest_update_transaction_id(
+				tangram_index::update::Kind::Permission,
+				jiff::Timestamp::UNIX_EPOCH
+			)
 			.await
 			.unwrap(),
 		None
 	);
 	assert!(
 		index
-			.try_get_oldest_update_transaction_id(tangram_index::update::Kind::Usage)
+			.try_get_oldest_update_transaction_id(
+				tangram_index::update::Kind::UsagePropagation,
+				jiff::Timestamp::UNIX_EPOCH
+			)
 			.await
 			.unwrap()
 			.is_some()
 	);
 
 	let output = index
-		.update(tangram_index::update::Kind::Usage, 100)
+		.update(crate::tests::update_arg(
+			tangram_index::update::Kind::UsagePropagation,
+			100,
+		))
 		.await
 		.unwrap();
 	assert_eq!(output.count, 1);
 	assert_eq!(
 		index
-			.try_get_oldest_update_transaction_id(tangram_index::update::Kind::Usage)
+			.try_get_oldest_update_transaction_id(
+				tangram_index::update::Kind::UsagePropagation,
+				jiff::Timestamp::UNIX_EPOCH
+			)
 			.await
 			.unwrap(),
 		None

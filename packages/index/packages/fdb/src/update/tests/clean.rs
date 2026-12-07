@@ -11,7 +11,7 @@ async fn cleaning_supports_different_partition_totals() {
 		cleaning: 1,
 		permission_update: 3,
 		storage_and_metadata_update: 4,
-		usage_update: 2,
+		usage_propagation_update: 2,
 		usage: 1,
 	};
 	super::run_with_partition_totals(partition_totals, async |index| {
@@ -38,7 +38,10 @@ async fn cleaning_supports_different_partition_totals() {
 		assign(index, &blocker, &kind, queue, last).await;
 		enqueue(index, &id, &kind).await;
 		assign(index, &id, &kind, queue, 0).await;
-		index.update(queue, 100, 0, 1).await.unwrap();
+		index
+			.update(crate::tests::update_arg(queue, 100, 0, 1))
+			.await
+			.unwrap();
 		let expected = version(index, &id, &kind).await.unwrap();
 		index.clean(clean_arg(100, 0, 1)).await.unwrap();
 		assert_eq!(version(index, &id, &kind).await, Some(expected));
@@ -201,7 +204,12 @@ async fn cleaning_respects_other_partitions_and_newer_versions() {
 		enqueue(index, &id, &kind).await;
 		assign(index, &id, &kind, queue, partition).await;
 		index
-			.update(queue, 100, partition, partition + 1)
+			.update(crate::tests::update_arg(
+				queue,
+				100,
+				partition,
+				partition + 1,
+			))
 			.await
 			.unwrap();
 		let expected = version(index, &id, &kind).await.unwrap();
@@ -287,6 +295,7 @@ async fn concurrent_propagation_conflicts_with_cleaning() {
 			subspace: &index.subspace,
 			time_to_touch: std::time::Duration::ZERO,
 			txn: &transaction,
+			usage: None,
 		};
 		let ControlFlow::Break(output) = Index::clean_with_transaction(arg).await.unwrap() else {
 			panic!("the cleaning transaction failed");
@@ -337,6 +346,7 @@ async fn unrelated_queue_progress_does_not_conflict_with_cleaning() {
 			subspace: &index.subspace,
 			time_to_touch: std::time::Duration::ZERO,
 			txn: &transaction,
+			usage: None,
 		};
 		let ControlFlow::Break(output) = Index::clean_with_transaction(arg).await.unwrap() else {
 			panic!("the cleaning transaction failed");
@@ -344,7 +354,14 @@ async fn unrelated_queue_progress_does_not_conflict_with_cleaning() {
 		assert!(!output.done);
 
 		// Consuming another node's queue entry must not invalidate the cleanup transaction.
-		assert_eq!(index.update(queue, 100, 0, 2).await.unwrap().count, 1);
+		assert_eq!(
+			index
+				.update(crate::tests::update_arg(queue, 100, 0, 2))
+				.await
+				.unwrap()
+				.count,
+			1
+		);
 		transaction.commit().await.unwrap();
 		assert!(version(index, &id, &kind).await.is_none());
 	})
@@ -390,6 +407,59 @@ async fn replacing_propagated_versions_replaces_cleanup_entries() {
 		index.clean(clean_arg(100, 0, 2)).await.unwrap();
 		assert_eq!(count_clean_entries(index).await, 0);
 		assert_eq!(count_versions(index).await, 0);
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn cleaning_expires_usage_in_the_same_transaction() {
+	run(async |index| {
+		// Put an object to clean and an expired usage delta.
+		let object = directory(&[]);
+		let id = object.id.clone();
+		put(index, vec![object]).await;
+		drain(index).await;
+		let account = tangram_index::usage::Account::User(tg::user::Id::new());
+		let key = crate::Key::Usage(crate::usage::Key::Delta {
+			account,
+			hour: 0,
+			kind: tangram_index::usage::DeltaKind::ObjectCount,
+			partition: 0,
+		});
+		let key = Index::pack(&index.subspace, &key);
+		crate::run(&index.database, async |txn| {
+			txn.atomic_op(
+				&key,
+				&1i64.to_le_bytes(),
+				foundationdb::options::MutationType::Add,
+			);
+			Ok(ControlFlow::Break(()))
+		})
+		.await
+		.unwrap();
+
+		// Clean with the usage, and expect the clean's output and the expired usage.
+		let retained = std::time::Duration::from_hours(24 * 365);
+		let usage = tangram_index::clean::Usage {
+			day_time_to_live: retained,
+			delta_time_to_live: std::time::Duration::ZERO,
+			hour_time_to_live: retained,
+			month_time_to_live: retained,
+			partition_end: 1,
+			partition_start: 0,
+			week_time_to_live: retained,
+		};
+		let arg = tangram_index::clean::Arg {
+			now: 2 * 60 * 60,
+			usage: Some(usage),
+			..clean_arg(100, 0, 2)
+		};
+		let output = index.clean(arg).await.unwrap();
+		assert_eq!(output.objects.len(), 1);
+		assert_eq!(output.objects[0].id, id);
+		assert_eq!(output.usage, 1);
+		assert!(!output.done);
+		assert_eq!(count_keys(index, &[crate::Kind::UsageDelta]).await, 0);
 	})
 	.await;
 }
@@ -472,7 +542,12 @@ async fn drain(index: &Index) {
 			tangram_index::update::Kind::StorageAndMetadata,
 		] {
 			count += index
-				.update(kind, 100, 0, index.partition_totals.update(kind))
+				.update(crate::tests::update_arg(
+					kind,
+					100,
+					0,
+					index.partition_totals.update(kind),
+				))
 				.await
 				.unwrap()
 				.count;
@@ -498,6 +573,7 @@ fn clean_arg(
 		partition_end,
 		partition_start,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	}
 }
 

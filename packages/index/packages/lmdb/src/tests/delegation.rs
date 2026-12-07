@@ -79,6 +79,7 @@ async fn delegation_traversal_and_propagation() {
 		partition_end: 1,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	index.clean(arg).await.unwrap();
 	drain(&index).await;
@@ -121,6 +122,7 @@ async fn expired_delegations_remove_temporary_permissions() {
 		partition_end: 1,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	index.clean(arg).await.unwrap();
 	drain(&index).await;
@@ -364,6 +366,7 @@ async fn clean(index: &Index) {
 		partition_end: 1,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	index.clean(arg).await.unwrap();
 	drain(index).await;
@@ -459,7 +462,10 @@ async fn verified(
 async fn drain(index: &Index) {
 	for _ in 0..100 {
 		if index
-			.update(tangram_index::update::Kind::Permission, 100)
+			.update(crate::tests::update_arg(
+				tangram_index::update::Kind::Permission,
+				100,
+			))
 			.await
 			.unwrap()
 			.count

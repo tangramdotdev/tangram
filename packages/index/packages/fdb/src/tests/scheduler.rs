@@ -97,7 +97,7 @@ fn options() -> Option<crate::Options> {
 		storage_and_metadata_update_partition_total: 1,
 		storage_relation_batch_size: 8,
 		usage_partition_total: 1,
-		usage_update_partition_total: 1,
+		usage_propagation_update_partition_total: 1,
 		verification: crate::VerificationConfig { concurrency: 64 },
 		write_concurrency: 1,
 		write_queue_size: 64 * 1024 * 1024,
@@ -189,6 +189,7 @@ async fn clean(index: &Index, max_process_touched_at: i64) {
 		partition_end: 1,
 		partition_start: 0,
 		time_to_touch: std::time::Duration::ZERO,
+		usage: None,
 	};
 	index.clean(arg).await.unwrap();
 }

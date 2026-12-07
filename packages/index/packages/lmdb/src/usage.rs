@@ -1,5 +1,5 @@
 use {
-	crate::{Db, Index, Key as IndexKey, Request},
+	crate::{Db, Index, Key as IndexKey},
 	foundationdb_tuple as fdbt, heed as lmdb,
 	tangram_client::prelude::*,
 };
@@ -16,44 +16,33 @@ pub(super) mod storage;
 pub(super) use key::Key;
 
 impl Index {
-	pub async fn expire_usage(
-		&self,
-		arg: tangram_index::usage::expire::Arg,
-	) -> tg::Result<tangram_index::usage::expire::Output> {
-		let output = self
-			.send_writer_request(|sender| Request::ExpireUsage(arg, sender))
-			.await?;
-
-		Ok(output)
-	}
-
-	pub async fn aggregate_usage(
-		&self,
-		arg: tangram_index::usage::aggregate::Arg,
-	) -> tg::Result<tangram_index::usage::aggregate::Output> {
-		let output = self
-			.send_writer_request(|sender| Request::AggregateUsage(arg, sender))
-			.await?;
-
-		Ok(output)
-	}
-
 	pub async fn get_usage(
 		&self,
 		account: &tangram_index::usage::Account,
 		period: tangram_index::usage::Period,
 		now: jiff::Timestamp,
-		delta_time_to_live: std::time::Duration,
 	) -> tg::Result<tangram_index::usage::Aggregate> {
-		let get = crate::request::GetUsage {
-			account: account.clone(),
-			delta_time_to_live,
-			now,
-			period,
-		};
-		let output = self
-			.send_writer_request(|sender| Request::GetUsage(get, sender))
-			.await?;
+		let account = account.clone();
+		let db = self.db;
+		let env = self.env.clone();
+		let subspace = self.subspace.clone();
+		let partition_total = self.usage_partition_total;
+		let output = tokio::task::spawn_blocking(move || {
+			let transaction = env
+				.read_txn()
+				.map_err(|error| tg::error!(!error, "failed to begin a read transaction"))?;
+			Self::get_usage_with_transaction(
+				&db,
+				&subspace,
+				&transaction,
+				&account,
+				period,
+				now,
+				partition_total,
+			)
+		})
+		.await
+		.map_err(|error| tg::error!(!error, "failed to join the task"))??;
 
 		Ok(output)
 	}
@@ -105,29 +94,13 @@ impl Index {
 }
 
 impl tangram_index::usage::Index for Index {
-	async fn expire_usage(
-		&self,
-		arg: tangram_index::usage::expire::Arg,
-	) -> tg::Result<tangram_index::usage::expire::Output> {
-		self.expire_usage(arg).await
-	}
-
-	async fn aggregate_usage(
-		&self,
-		arg: tangram_index::usage::aggregate::Arg,
-	) -> tg::Result<tangram_index::usage::aggregate::Output> {
-		self.aggregate_usage(arg).await
-	}
-
 	async fn get_usage(
 		&self,
 		account: &tangram_index::usage::Account,
 		period: tangram_index::usage::Period,
 		now: jiff::Timestamp,
-		delta_time_to_live: std::time::Duration,
 	) -> tg::Result<tangram_index::usage::Aggregate> {
-		self.get_usage(account, period, now, delta_time_to_live)
-			.await
+		self.get_usage(account, period, now).await
 	}
 
 	async fn start_usage(&self, at: jiff::Timestamp) -> tg::Result<()> {

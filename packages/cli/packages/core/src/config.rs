@@ -998,7 +998,7 @@ pub struct FdbIndex {
 	pub usage_partition_total: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub usage_update_partition_total: Option<u64>,
+	pub usage_propagation_update_partition_total: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub verification: Option<FdbIndexVerification>,
@@ -1075,7 +1075,7 @@ pub struct Indexer {
 	pub log_cache: Option<BoolOr<IndexerLogCache>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_cache_partitions: Option<IndexerPartitions>,
+	pub object_cache: Option<IndexerObjectCache>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub queue: Option<IndexerQueue>,
@@ -1088,12 +1088,6 @@ pub struct Indexer {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub updates: Option<IndexerUpdates>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub usage: Option<IndexerUsage>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub usage_partitions: Option<IndexerPartitions>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub writer: Option<IndexerWriter>,
@@ -1269,39 +1263,9 @@ pub struct IndexerLogCache {
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct IndexerUsage {
+pub struct IndexerObjectCache {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub aggregation: Option<BoolOr<IndexerUsageAggregation>>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub expiration: Option<BoolOr<IndexerUsageExpiration>>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerUsageAggregation {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub poll_interval: Option<Duration>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerUsageExpiration {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub poll_interval: Option<Duration>,
+	pub partitions: Option<IndexerPartitions>,
 }
 
 #[serde_as]
@@ -1321,8 +1285,12 @@ pub struct IndexerUpdates {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub storage_and_metadata: Option<IndexerUpdate>,
 
+	/// The usage aggregation, whose partitions are usage partitions.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub usage: Option<IndexerUpdate>,
+	pub usage_aggregation: Option<IndexerUpdate>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub usage_propagation: Option<IndexerUpdate>,
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
