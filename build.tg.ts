@@ -392,10 +392,10 @@ export const release = async (arg: {
 	if (image && platform !== "linux-gnu") {
 		throw new Error("the container image requires a GNU Linux target");
 	}
-	const standalone = image
-		? ({ glibcVersion: "2.39", libraries: ["libfdb_c.so"] } as const)
+	const standalone: boolean | std.sdk.StandaloneArg = image
+		? { glibcVersion: "2.39", libraries: ["libfdb_c.so"] }
 		: platform === "linux-gnu"
-			? ({ glibcVersion } as const)
+			? { glibcVersion }
 			: true;
 
 	// Give the image's executable the path of the image's libraries. Link the C runtime of a musl target dynamically, or statically for the static target, because Rust links it statically by default. The static target links as a static position-independent executable, which is what rustc produces for musl with a static C runtime. Link it with the default linker, because mold gives a static executable a program interpreter, which makes it crash at start.
@@ -410,7 +410,7 @@ export const release = async (arg: {
 		TANGRAM_CLI_COMMIT_HASH: arg.commit,
 		...(flags === undefined
 			? {}
-			: { RUSTFLAGS: tg.Mutation.suffix(flags, " ") }),
+			: { RUSTFLAGS: await tg.Mutation.suffix(flags, " ") }),
 	};
 
 	// Create the command.
