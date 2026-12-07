@@ -61,6 +61,9 @@ import source from "." with { type: "directory" };
 import { glibcVersion } from "./packages/release/glibc.tg.ts";
 import { context } from "./scripts/context.tg.ts";
 
+/** The path from the root of the repository to the file that holds the id of the target directory that the last warm build kept. */
+const warmTargetDirectoryPath = "target/.tangram-target-directory";
+
 export type Arg = cargo.Arg & {
 	/** Enable every feature of the CLI, like `cargo build --all-features`. */
 	allFeatures?: boolean;
@@ -143,6 +146,40 @@ export const build = async (...args: tg.Args<Arg>) => {
 	});
 
 	return directory;
+};
+
+/** Build Tangram in a sandbox from the target directory that the last such build kept, so that Cargo compiles only what changed, and keep the new target directory. Run it with `tg run ./build.tg.ts#warm` from within the repository. The id of the kept directory is in `target/.tangram-target-directory`, and a build starts from an empty target directory when the file is missing or its directory is no longer available. */
+export const warm = async (...args: tg.Args<Arg>) => {
+	const { cwd } = await context();
+	const path = tg.path.join(cwd, warmTargetDirectoryPath);
+
+	// Read the target directory that the last build kept.
+	let warmTargetDir: tg.Directory | undefined;
+	if (await tg.host.exists(path)) {
+		try {
+			const id = tg.encoding.utf8.decode(await tg.host.readFile(path)).trim();
+			const directory = tg.Directory.withId(id as tg.Directory.Id);
+			await directory.entries;
+			warmTargetDir = directory;
+		} catch {
+			warmTargetDir = undefined;
+		}
+	}
+
+	// Build from the target directory and keep the new one.
+	const output = await build(...args, {
+		keepTargetDir: true,
+		...std.args.optional("warmTargetDir", warmTargetDir),
+	});
+
+	// Write the id of the new target directory.
+	const target = await output.get("target").then(tg.Directory.expect);
+	await tg.run`mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1"`
+		.executable("sh")
+		.args(["--", warmTargetDirectoryPath, target.id])
+		.cwd(cwd);
+
+	return output;
 };
 
 /** Build a native executable that runs after checkout without a Tangram wrapper or artifact store. */
@@ -802,11 +839,13 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
 		disableDefaultFeatures = false,
 		env: env_,
 		host: host_,
+		keepTargetDir,
 		profile,
 		proxy = false,
 		sdk,
 		source: source_ = source,
 		standalone = false,
+		warmTargetDir,
 	} = merged;
 	const host = host_ ?? std.triple.host();
 	const build = build_ ?? host;
@@ -921,6 +960,7 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
 		disableDefaultFeatures,
 		env,
 		features,
+		...std.args.optional("keepTargetDir", keepTargetDir),
 		pre: await pre,
 		...std.args.optional("profile", profile),
 		proxy,
@@ -928,6 +968,7 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
 		source: source_,
 		standalone,
 		useCargoVendor: true,
+		...std.args.optional("warmTargetDir", warmTargetDir),
 	};
 };
 
