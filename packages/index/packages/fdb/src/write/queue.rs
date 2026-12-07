@@ -122,7 +122,7 @@ impl Queue {
 		Ok(receiver)
 	}
 
-	/// Take the entries that wait, in priority order, until their estimated size reaches the transaction size, and leave queued every entry with an affinity that is in another task's transaction, so that the tasks' transactions do not conflict. If entries are left in the queue, then notify another task, so that it takes them.
+	/// Take the entries that wait, in priority order, until their estimated size reaches the transaction size, and leave queued every entry with an affinity that is in another task's transaction, so that the tasks' transactions do not conflict, and every entry with an affinity of an entry that was left before it, so that a later entry does not pass an earlier one. If entries are left in the queue, then notify another task, so that it takes them.
 	pub(crate) fn take(&self, transaction_size: usize) -> Option<Batch> {
 		let mut guard = self.state.lock().unwrap();
 		let state = &mut *guard;
@@ -130,6 +130,7 @@ impl Queue {
 			affinities: BTreeSet::new(),
 			entries: Vec::new(),
 		};
+		let mut blocked = BTreeSet::new();
 		let mut size = 0;
 		for entries in &mut state.entries {
 			let mut skipped = Vec::new();
@@ -138,9 +139,12 @@ impl Queue {
 					break;
 				};
 				let busy = entry.affinities.iter().any(|affinity| {
-					state.affinities.contains(affinity) && !batch.affinities.contains(affinity)
+					blocked.contains(affinity)
+						|| (state.affinities.contains(affinity)
+							&& !batch.affinities.contains(affinity))
 				});
 				if busy {
+					blocked.extend(entry.affinities.iter().cloned());
 					skipped.push(entry);
 					continue;
 				}
@@ -287,13 +291,13 @@ mod tests {
 		let batch = queue.take(1).unwrap();
 		assert_eq!(batch.entries.len(), 1);
 
-		// The first sandbox's writes wait for the first task, and the rest are taken in order.
+		// The first sandbox's writes wait for the first task, and so do the second sandbox's writes that follow an entry that waits for both.
 		push(&queue, vec![sandbox(&first)]).await;
 		push(&queue, vec![sandbox(&second)]).await;
 		push(&queue, vec![sandbox(&first), sandbox(&second)]).await;
 		push(&queue, vec![sandbox(&second)]).await;
 		let other = queue.take(usize::MAX).unwrap();
-		assert_eq!(other.entries.len(), 2);
+		assert_eq!(other.entries.len(), 1);
 		assert!(queue.take(usize::MAX).is_none());
 
 		// The writes that waited are taken in order once the first task's transaction ends.
@@ -304,8 +308,9 @@ mod tests {
 		queue.release(&other.affinities);
 		queue.release(&next.affinities);
 		let last = queue.take(usize::MAX).unwrap();
-		assert_eq!(last.entries.len(), 1);
+		assert_eq!(last.entries.len(), 2);
 		assert_eq!(last.entries[0].writes.len(), 2);
+		assert_eq!(last.entries[1].writes.len(), 1);
 	}
 
 	#[tokio::test]
