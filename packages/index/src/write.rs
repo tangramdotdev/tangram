@@ -66,11 +66,11 @@ pub enum Write {
 	#[tangram_serialize(id = 10)]
 	PutGroup(Box<crate::group::put::Arg>),
 
-	#[tangram_serialize(id = 40)]
-	PutIndexer(Box<crate::indexer::put::Arg>),
-
 	#[tangram_serialize(id = 11)]
 	PutGroupMember(Box<crate::group::member::put::Arg>),
+
+	#[tangram_serialize(id = 40)]
+	PutIndexer(Box<crate::indexer::put::Arg>),
 
 	#[tangram_serialize(id = 12)]
 	PutObject(Box<crate::object::put::Arg>),

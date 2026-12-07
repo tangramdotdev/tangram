@@ -193,9 +193,6 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Write::PutIndexer(arg) => {
-					Self::put_indexer_with_transaction(db, subspace, transaction, arg)?;
-				},
 				tangram_index::Write::PutGroupMember(arg) => {
 					Self::put_group_members_with_transaction(
 						db,
@@ -203,6 +200,9 @@ impl Index {
 						transaction,
 						std::slice::from_ref(arg),
 					)?;
+				},
+				tangram_index::Write::PutIndexer(arg) => {
+					Self::put_indexer_with_transaction(db, subspace, transaction, arg)?;
 				},
 				tangram_index::Write::PutObject(arg) => {
 					Self::put_objects_with_transaction(

@@ -253,15 +253,15 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Write::PutIndexer(arg) => {
-					crate::propagate!(Self::put_indexer_with_transaction(txn, subspace, arg).await);
-				},
 				tangram_index::Write::PutGroupMember(arg) => {
 					crate::propagate!(Self::put_group_members_with_transaction(
 						txn,
 						subspace,
 						std::slice::from_ref(arg),
 					));
+				},
+				tangram_index::Write::PutIndexer(arg) => {
+					crate::propagate!(Self::put_indexer_with_transaction(txn, subspace, arg).await);
 				},
 				tangram_index::Write::PutObject(arg) => {
 					crate::propagate!(
