@@ -685,6 +685,73 @@ async fn expire_usage_preserves_aggregates_before_deleting_deltas() {
 }
 
 #[tokio::test]
+async fn cleaning_expires_usage_with_the_remaining_batch_size() {
+	let (_dir, index) = new_index();
+
+	// Put an object to clean and an expired usage delta.
+	let id = tg::object::Id::new(tg::object::Kind::Blob, &vec![0].into());
+	let object = tangram_index::object::put::Arg {
+		account: None,
+		checkout: None,
+		children: std::collections::BTreeSet::new(),
+		id: id.clone(),
+		metadata: tg::object::Metadata::default(),
+		put: [1; 16],
+		storage: tg::object::storage::Set::NODE,
+		time_to_touch: std::time::Duration::ZERO,
+		touched_at: 0,
+	};
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutObject(Box::new(object))],
+	};
+	index.write(arg).await.unwrap().unwrap();
+	let account = tangram_index::usage::Account::User(tg::user::Id::new());
+	add_delta(
+		&index,
+		&account,
+		1,
+		tangram_index::usage::DeltaKind::ObjectCount,
+		1,
+	);
+	let now = 2 * 60 * 60;
+	aggregate(&index, jiff::Timestamp::new(now, 0).unwrap()).await;
+
+	// Clean with a batch size that the object exhausts, and expect no usage to expire.
+	let retained = std::time::Duration::from_hours(24 * 365);
+	let usage = tangram_index::clean::Usage {
+		day_time_to_live: retained,
+		delta_time_to_live: std::time::Duration::ZERO,
+		hour_time_to_live: retained,
+		month_time_to_live: retained,
+		partition_end: 1,
+		partition_start: 0,
+		week_time_to_live: retained,
+	};
+	let arg = tangram_index::clean::Arg {
+		batch_size: 1,
+		max_object_touched_at: 0,
+		max_process_touched_at: i64::MIN,
+		max_sandbox_touched_at: i64::MIN,
+		now,
+		partition_end: 1,
+		partition_start: 0,
+		time_to_touch: std::time::Duration::ZERO,
+		usage: Some(usage),
+	};
+	let output = index.clean(arg.clone()).await.unwrap();
+	assert_eq!(output.objects.len(), 1);
+	assert_eq!(output.objects[0].id, id);
+	assert_eq!(output.usage, 0);
+	assert!(!output.done);
+
+	// Clean again, and expect the usage to expire with the remaining batch size.
+	let output = index.clean(arg).await.unwrap();
+	assert!(output.objects.is_empty());
+	assert_eq!(output.usage, 1);
+	assert!(!output.done);
+}
+
+#[tokio::test]
 async fn expire_usage_preserves_a_zero_storage_checkpoint() {
 	let (_dir, index) = new_index();
 	let account = tangram_index::usage::Account::User(tg::user::Id::new());

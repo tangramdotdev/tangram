@@ -1,7 +1,7 @@
 use {
 	super::{
 		Db, Index, Request,
-		request::{Clean, Priority, Sender},
+		request::{Priority, Sender},
 	},
 	crossbeam_channel as crossbeam, foundationdb_tuple as fdbt, heed as lmdb,
 	std::collections::VecDeque,
@@ -67,7 +67,22 @@ impl Index {
 			// Run the request.
 			match request {
 				Request::Clean(clean, sender) => {
-					let result = Self::run_clean(&arg, &clean);
+					let result = Self::run_transaction(arg.env, |transaction| {
+						let arg = crate::clean::TransactionArg {
+							batch_size: clean.batch_size,
+							db: arg.db,
+							max_object_touched_at: clean.max_object_touched_at,
+							max_process_touched_at: clean.max_process_touched_at,
+							max_sandbox_touched_at: clean.max_sandbox_touched_at,
+							now: clean.now,
+							subspace: arg.subspace,
+							time_to_touch: clean.time_to_touch,
+							transaction,
+							usage: clean.usage.as_ref(),
+							usage_partition_total: arg.usage_partition_total,
+						};
+						Self::clean_with_transaction(arg)
+					});
 					sender.send(result).ok();
 				},
 				Request::Update(update, sender) => {
@@ -145,45 +160,6 @@ impl Index {
 				}
 			},
 		}
-	}
-
-	/// Run a clean in one transaction, and then expire the usage in another.
-	fn run_clean(arg: &Arg<'_>, clean: &Clean) -> tg::Result<tangram_index::clean::Output> {
-		// Clean.
-		let mut output = Self::run_transaction(arg.env, |transaction| {
-			let arg = crate::clean::TransactionArg {
-				batch_size: clean.batch_size,
-				db: arg.db,
-				max_object_touched_at: clean.max_object_touched_at,
-				max_process_touched_at: clean.max_process_touched_at,
-				max_sandbox_touched_at: clean.max_sandbox_touched_at,
-				now: clean.now,
-				subspace: arg.subspace,
-				time_to_touch: clean.time_to_touch,
-				transaction,
-				usage_partition_total: arg.usage_partition_total,
-			};
-			Self::clean_with_transaction(arg)
-		})?;
-
-		// Expire the usage.
-		if let Some(usage) = &clean.usage {
-			let expire =
-				tangram_index::usage::expire::Arg::with_clean(clean.batch_size, clean.now, usage)?;
-			let expired = Self::run_transaction(arg.env, |transaction| {
-				Self::expire_usage_with_transaction(
-					arg.db,
-					arg.subspace,
-					transaction,
-					&expire,
-					arg.usage_partition_total,
-				)
-			})?;
-			output.done &= expired.done;
-			output.usage = expired.deleted;
-		}
-
-		Ok(output)
 	}
 
 	fn run_update(

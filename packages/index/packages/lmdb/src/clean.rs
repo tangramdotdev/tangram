@@ -42,6 +42,7 @@ pub(super) struct TransactionArg<'a, 'b> {
 	pub now: i64,
 	pub subspace: &'a fdbt::Subspace,
 	pub time_to_touch: std::time::Duration,
+	pub usage: Option<&'a tangram_index::clean::Usage>,
 	pub usage_partition_total: u64,
 	pub transaction: &'a mut lmdb::RwTxn<'b>,
 }
@@ -90,6 +91,7 @@ impl Index {
 			now,
 			subspace,
 			time_to_touch,
+			usage,
 			usage_partition_total,
 			transaction,
 		} = arg;
@@ -276,12 +278,35 @@ impl Index {
 			transaction,
 			remaining_batch_size,
 		)?;
+		let remaining_batch_size = remaining_batch_size.saturating_sub(propagated_versions);
 		output.done = delegations == 0
 			&& permissions == 0
 			&& scheduler_processes == 0
 			&& syncs == 0
 			&& candidates.is_empty()
 			&& propagated_versions == 0;
+
+		// Expire the usage with the remaining batch size, and leave the clean undone if the batch size is exhausted, because usage may remain to expire.
+		if let Some(usage) = usage {
+			if remaining_batch_size == 0 {
+				output.done = false;
+			} else {
+				let arg = tangram_index::usage::expire::Arg::with_clean(
+					remaining_batch_size,
+					now,
+					usage,
+				)?;
+				let expired = Self::expire_usage_with_transaction(
+					db,
+					subspace,
+					transaction,
+					&arg,
+					usage_partition_total,
+				)?;
+				output.done &= expired.done;
+				output.usage = expired.deleted;
+			}
+		}
 
 		Ok(output)
 	}

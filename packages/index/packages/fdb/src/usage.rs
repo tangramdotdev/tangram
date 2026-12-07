@@ -17,26 +17,6 @@ pub(super) mod storage;
 pub(super) use key::Key;
 
 impl Index {
-	pub(crate) async fn expire_usage(
-		&self,
-		arg: tangram_index::usage::expire::Arg,
-	) -> tg::Result<tangram_index::usage::expire::Output> {
-		let options = crate::transaction::Options {
-			batch_priority: true,
-			metrics: &self.metrics,
-		};
-		let subspace = self.subspace.clone();
-		let partition_total = self.partition_totals.usage;
-		let operation = async move |txn: &fdb::Transaction, _| {
-			Self::expire_usage_with_transaction(txn, &subspace, &arg, partition_total).await
-		};
-		let output = crate::transaction::run_with_options(&self.database, options, operation)
-			.await
-			.map_err(crate::transaction::Error::into_error)?;
-
-		Ok(output)
-	}
-
 	pub async fn get_usage(
 		&self,
 		account: &tangram_index::usage::Account,
