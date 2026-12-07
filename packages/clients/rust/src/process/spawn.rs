@@ -960,14 +960,15 @@ impl<O: 'static> tg::Process<O> {
 		}
 
 		if !has_outcome && outcome.error.is_none() && outcome.output.is_none() && exists {
+			// Check in the output and then remove it.
 			let entry = tg::checkin::Arg {
 				options: tg::checkin::Options {
-					destructive: true,
 					deterministic: true,
 					ignore: false,
 					lock: None,
 					locked: true,
 					root: true,
+					watch: Some(false),
 					..Default::default()
 				},
 				path: output_path.clone(),
@@ -976,6 +977,9 @@ impl<O: 'static> tg::Process<O> {
 			let checkin = tg::checkin::checkin_with_instance(&instance, entry)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to check in the output"))?;
+			tangram_util::fs::remove(&output_path).await.map_err(
+				|error| tg::error!(!error, path = %output_path.display(), "failed to remove the output"),
+			)?;
 			let artifact = tg::Artifact::with_referent(checkin.artifact);
 			outcome.output = Some(tg::Value::from(artifact).to_data());
 		}

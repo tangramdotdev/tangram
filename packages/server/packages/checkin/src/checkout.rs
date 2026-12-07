@@ -409,10 +409,7 @@ impl Component {
 		.map_err(|error| tg::error!(!error, "the destructive checkin copy task panicked"))?
 	}
 
-	pub(super) fn checkin_checkout_destructive_copy_inner(
-		src: &Path,
-		dst: &Path,
-	) -> tg::Result<()> {
+	fn checkin_checkout_destructive_copy_inner(src: &Path, dst: &Path) -> tg::Result<()> {
 		let metadata = std::fs::symlink_metadata(src).map_err(
 			|error| tg::error!(!error, path = %src.display(), "failed to get the metadata"),
 		)?;

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A directory checked in destructively leaves a checkout whose files another user can check in, while preserving their modes and dependencies.
+# A directory that a process outputs leaves a checkout whose files another user can check in, while preserving their modes and dependencies.
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 	vfs: false
@@ -15,7 +15,14 @@ chmod 444 ($path | path join data)
 chmod 555 ($path | path join bin run)
 let modes = ['data', 'bin/run'] | each { |name| ls -l ($path | path join $name) | get mode | first }
 
-let id = tg --token $alice.token checkin --no-tokens --destructive --no-ignore $path | referent node
+# Copy the directory to the output of a process, giving the process the host's programs on Linux, whose sandboxes do not have them otherwise.
+let mounts = if $nu.os-info.name == 'linux' {
+	[/usr /lib /lib64] | where { path exists } | each { |path| [--mount $'($path):($path),ro'] } | flatten
+} else {
+	[]
+}
+let id = tg --token $alice.token run --no-tokens --sandbox ...$mounts --mount $'($path):/input,ro' --executable /bin/sh -- -c 'cp -a /input "$TANGRAM_OUTPUT"' | referent node
+
 let checkout = tg --token $alice.token checkout $id | str trim
 for name in ['data', 'bin/run'] {
 	let path = $checkout | path join $name

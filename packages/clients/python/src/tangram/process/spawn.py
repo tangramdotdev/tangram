@@ -659,12 +659,12 @@ async def wait_unsandboxed(
                 and outcome["error"] is None
                 and "output" not in outcome
             ):
+                # Check in the output and then remove it.
                 output = await last_output(
                     await client.checkin(
                         output_path,
                         options={
                             "checkout_pointers": True,
-                            "destructive": True,
                             "deterministic": True,
                             "ignore": False,
                             "local_dependencies": True,
@@ -678,6 +678,7 @@ async def wait_unsandboxed(
                 )
                 if output is None:
                     raise ValueError("stream ended without output")
+                await host.remove(output_path)
                 outcome["output"] = Object.with_referent(output["artifact"])
     except BaseException as exception:
         error = exception
