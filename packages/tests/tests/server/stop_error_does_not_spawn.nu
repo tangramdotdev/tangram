@@ -21,7 +21,7 @@ with open(sys.argv[1], "w") as lock:
 let holder = job spawn {
 	^python3 -c $script ($directory | path join 'lock') $ready $release | complete | job send 0
 }
-wait_for_fifo $ready
+open --raw $ready | collect | ignore
 
 let output = tg --start -d $directory server stop | complete
 failure $output

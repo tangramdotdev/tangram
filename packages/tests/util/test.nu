@@ -1145,19 +1145,14 @@ while True:
 	let job = job spawn {
 		^python3 -c $script $lock $manager $ready $ping $pong | complete | job send 0
 	}
-	wait_for_fifo $ready
+	open --raw $ready | collect | ignore
 	{ job: $job, ping: $ping, pong: $pong }
 }
 
 # Wait for a stubborn server to answer, which shows that it is still running.
 export def "stubborn_server ping" [server: record] {
 	'ping' | save --append $server.ping
-	wait_for_fifo $server.pong
-}
-
-# Wait until a writer opens a FIFO, writes to it, and closes it. Read the FIFO to its end, because `ignore` closes the FIFO as soon as it opens, and the writer then fails with a broken pipe when it writes.
-export def wait_for_fifo [path: string] {
-	open --raw $path | collect | ignore
+	open --raw $server.pong | collect | ignore
 }
 
 # Wait until a server's log contains some text, following the log rather than polling it.
