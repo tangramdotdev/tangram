@@ -110,7 +110,7 @@ impl crate::Messenger for TestMessenger {
 		crate::Error,
 	>
 	where
-		T: Payload,
+		T: Payload + Clone,
 	{
 		let (sender, mut receiver) = mpsc::unbounded_channel();
 		self.state
@@ -121,7 +121,7 @@ impl crate::Messenger for TestMessenger {
 		let stream =
 			futures::stream::poll_fn(move |cx| receiver.poll_recv(cx)).map(|(subject, bytes)| {
 				let payload = T::deserialize(bytes)?;
-				let message = crate::Message { subject, payload };
+				let message = crate::Message { payload, subject };
 				Ok(message)
 			});
 		Ok(stream)
@@ -136,7 +136,7 @@ impl crate::Messenger for TestMessenger {
 		crate::Error,
 	>
 	where
-		T: Payload,
+		T: Payload + Clone,
 	{
 		self.subscribe(subject).await
 	}

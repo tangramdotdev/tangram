@@ -1,7 +1,7 @@
 use {
-	bytes::Bytes,
 	futures::Stream,
 	std::{
+		any::Any,
 		collections::HashMap,
 		marker::PhantomData,
 		pin::Pin,
@@ -33,9 +33,9 @@ struct State {
 }
 
 pub struct Subscription<T> {
-	receiver: Receiver<RawMessage>,
 	_guard: SubscriptionGuard,
 	marker: PhantomData<fn() -> T>,
+	receiver: Receiver<Message<Arc<dyn Payload>>>,
 }
 
 struct SubscriptionGuard {
@@ -60,20 +60,14 @@ struct SubscriptionNode {
 
 #[derive(Default)]
 struct Subscriptions {
-	plain: HashMap<u64, Sender<RawMessage>>,
-	queue_groups: HashMap<String, HashMap<u64, Sender<RawMessage>>>,
-}
-
-#[derive(Clone)]
-struct RawMessage {
-	payload: Bytes,
-	subject: Arc<str>,
+	plain: HashMap<u64, Sender<Message<Arc<dyn Payload>>>>,
+	queue_groups: HashMap<String, HashMap<u64, Sender<Message<Arc<dyn Payload>>>>>,
 }
 
 #[derive(Default)]
 struct Matches {
-	plain: Vec<Sender<RawMessage>>,
-	queue_groups: HashMap<String, Vec<Sender<RawMessage>>>,
+	plain: Vec<Sender<Message<Arc<dyn Payload>>>>,
+	queue_groups: HashMap<String, Vec<Sender<Message<Arc<dyn Payload>>>>>,
 }
 
 impl Messenger {
@@ -91,7 +85,7 @@ impl Messenger {
 		queue_group: Option<String>,
 	) -> Result<Subscription<T>, Error>
 	where
-		T: Payload,
+		T: Payload + Clone,
 	{
 		let tokens = subscription_tokens(&subject)?;
 		if let Some(queue_group) = queue_group.as_deref() {
@@ -114,17 +108,18 @@ impl Messenger {
 			subject,
 			subscription_id,
 		};
-		Ok(Subscription {
-			receiver,
+		let subscription = Subscription {
 			_guard: guard,
 			marker: PhantomData,
-		})
+			receiver,
+		};
+		Ok(subscription)
 	}
 }
 
 impl<T> Stream for Subscription<T>
 where
-	T: Payload,
+	T: Payload + Clone,
 {
 	type Item = Result<Message<T>, Error>;
 
@@ -133,10 +128,19 @@ where
 		let Some(message) = ready!(this.receiver.poll_recv(context)) else {
 			return Poll::Ready(None);
 		};
-		let subject = message.subject.to_string();
-		let message = T::deserialize(message.payload)
-			.map(|payload| Message { subject, payload })
-			.map_err(Error::deserialization);
+		let subject = message.subject;
+		let payload = if (&*message.payload as &dyn Any).is::<T>() {
+			let payload = (message.payload as Arc<dyn Any + Send + Sync>)
+				.downcast::<T>()
+				.unwrap();
+			Ok(Arc::unwrap_or_clone(payload))
+		} else {
+			message
+				.payload
+				.serialize()
+				.and_then(|bytes| T::deserialize(bytes).map_err(Error::deserialization))
+		};
+		let message = payload.map(|payload| Message { payload, subject });
 		Poll::Ready(Some(message))
 	}
 }
@@ -162,7 +166,7 @@ impl SubscriptionTrie {
 		tokens: &[&str],
 		subscription_id: u64,
 		queue_group: Option<&str>,
-		sender: Sender<RawMessage>,
+		sender: Sender<Message<Arc<dyn Payload>>>,
 	) {
 		let mut node = &mut self.root;
 		for token in tokens {
@@ -249,7 +253,7 @@ impl Subscriptions {
 		&mut self,
 		subscription_id: u64,
 		queue_group: Option<&str>,
-		sender: Sender<RawMessage>,
+		sender: Sender<Message<Arc<dyn Payload>>>,
 	) {
 		if let Some(queue_group) = queue_group {
 			self.queue_groups
@@ -298,12 +302,12 @@ impl tangram_messenger::Messenger for Messenger {
 		T: Payload,
 	{
 		let tokens = publish_tokens(&subject)?;
-		let payload = payload.serialize()?;
 		let matches = self.state.subscriptions.read().unwrap().matches(&tokens);
-		let message = RawMessage {
-			payload,
-			subject: subject.into(),
-		};
+		if matches.plain.is_empty() && matches.queue_groups.is_empty() {
+			return Ok(());
+		}
+		let payload: Arc<dyn Payload> = Arc::new(payload);
+		let message = Message { payload, subject };
 		for sender in matches.plain {
 			sender.try_send(message.clone()).ok();
 		}
@@ -319,7 +323,7 @@ impl tangram_messenger::Messenger for Messenger {
 		subject: String,
 	) -> Result<impl Stream<Item = Result<Message<T>, Error>> + Send + 'static, Error>
 	where
-		T: Payload,
+		T: Payload + Clone,
 	{
 		self.subscribe_inner(subject, None)
 	}
@@ -330,7 +334,7 @@ impl tangram_messenger::Messenger for Messenger {
 		queue_group: String,
 	) -> Result<impl Stream<Item = Result<Message<T>, Error>> + Send + 'static, Error>
 	where
-		T: Payload,
+		T: Payload + Clone,
 	{
 		self.subscribe_inner(subject, Some(queue_group))
 	}
@@ -528,5 +532,91 @@ mod tests {
 				.await
 				.is_err()
 		);
+	}
+
+	#[derive(Clone, Debug)]
+	struct CountingPayload {
+		deserializations: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+		serializations: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+		value: String,
+	}
+
+	impl tangram_messenger::Payload for CountingPayload {
+		fn serialize(&self) -> Result<Bytes, tangram_messenger::Error> {
+			self.serializations
+				.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+			Ok(Bytes::from(self.value.clone()))
+		}
+
+		fn deserialize(bytes: Bytes) -> Result<Self, tangram_messenger::Error> {
+			let value = String::from_utf8(bytes.to_vec())
+				.map_err(tangram_messenger::Error::deserialization)?;
+			let payload = Self {
+				deserializations: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(1)),
+				serializations: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+				value,
+			};
+			Ok(payload)
+		}
+	}
+
+	#[tokio::test]
+	async fn same_type_skips_serialization() {
+		let messenger = messenger();
+		let mut first = messenger
+			.subscribe::<CountingPayload>("foo.bar".into())
+			.await
+			.unwrap();
+		let mut second = messenger
+			.subscribe::<CountingPayload>("foo.*".into())
+			.await
+			.unwrap();
+		let serializations = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+		let payload = CountingPayload {
+			deserializations: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+			serializations: serializations.clone(),
+			value: "hello".into(),
+		};
+		messenger.publish("foo.bar".into(), payload).await.unwrap();
+
+		let first = first.next().await.unwrap().unwrap();
+		let second = second.next().await.unwrap().unwrap();
+		assert_eq!(first.payload.value, "hello");
+		assert_eq!(second.payload.value, "hello");
+		assert_eq!(serializations.load(std::sync::atomic::Ordering::SeqCst), 0);
+		assert_eq!(
+			first
+				.payload
+				.deserializations
+				.load(std::sync::atomic::Ordering::SeqCst),
+			0,
+		);
+		assert_eq!(
+			second
+				.payload
+				.deserializations
+				.load(std::sync::atomic::Ordering::SeqCst),
+			0,
+		);
+	}
+
+	#[tokio::test]
+	async fn mismatched_type_falls_back_to_serialization() {
+		let messenger = messenger();
+		let mut subscription = messenger
+			.subscribe::<Bytes>("foo.bar".into())
+			.await
+			.unwrap();
+		let serializations = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+		let payload = CountingPayload {
+			deserializations: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+			serializations: serializations.clone(),
+			value: "hello".into(),
+		};
+		messenger.publish("foo.bar".into(), payload).await.unwrap();
+
+		let message = subscription.next().await.unwrap().unwrap();
+		assert_eq!(message.payload, Bytes::from_static(b"hello"));
+		assert_eq!(serializations.load(std::sync::atomic::Ordering::SeqCst), 1);
 	}
 }

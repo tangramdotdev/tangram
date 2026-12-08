@@ -111,7 +111,7 @@ impl Messenger {
 		messenger::Error,
 	>
 	where
-		T: messenger::Payload,
+		T: messenger::Payload + Clone,
 	{
 		let prefix = self.prefix(region);
 		let subject = Self::prefixed(&prefix, subject);
@@ -206,7 +206,7 @@ impl messenger::Messenger for Messenger {
 		messenger::Error,
 	>
 	where
-		T: messenger::Payload,
+		T: messenger::Payload + Clone,
 	{
 		self.subscribe_to_region(self.region.as_deref(), subject)
 			.await
@@ -221,7 +221,7 @@ impl messenger::Messenger for Messenger {
 		messenger::Error,
 	>
 	where
-		T: messenger::Payload,
+		T: messenger::Payload + Clone,
 	{
 		let prefix = self.prefix(self.region.as_deref());
 		let subject = Self::prefixed(&prefix, subject);

@@ -39,14 +39,14 @@ impl tangram_messenger::Messenger for Messenger {
 		subject: String,
 	) -> Result<impl futures::Stream<Item = Result<Message<T>, Error>> + Send + 'static, Error>
 	where
-		T: Payload,
+		T: Payload + Clone,
 	{
 		let subscriber = self.client.subscribe(subject).await.map_err(Error::other)?;
 		let stream = subscriber.map(|message| {
 			T::deserialize(message.payload)
 				.map(|payload| Message {
-					subject: message.subject.to_string(),
 					payload,
+					subject: message.subject.to_string(),
 				})
 				.map_err(Error::deserialization)
 		});
@@ -59,7 +59,7 @@ impl tangram_messenger::Messenger for Messenger {
 		queue_group: String,
 	) -> Result<impl futures::Stream<Item = Result<Message<T>, Error>> + Send + 'static, Error>
 	where
-		T: Payload,
+		T: Payload + Clone,
 	{
 		let subscriber = self
 			.client
@@ -69,8 +69,8 @@ impl tangram_messenger::Messenger for Messenger {
 		let stream = subscriber.map(|message| {
 			T::deserialize(message.payload)
 				.map(|payload| Message {
-					subject: message.subject.to_string(),
 					payload,
+					subject: message.subject.to_string(),
 				})
 				.map_err(Error::deserialization)
 		});

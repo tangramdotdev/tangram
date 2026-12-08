@@ -29,7 +29,7 @@ where
 		>,
 	> + Send
 	where
-		T: Payload,
+		T: Payload + Clone,
 	{
 		match self {
 			Either::Left(messenger) => messenger
@@ -54,7 +54,7 @@ where
 		>,
 	> + Send
 	where
-		T: Payload,
+		T: Payload + Clone,
 	{
 		match self {
 			Either::Left(messenger) => messenger

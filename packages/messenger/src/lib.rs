@@ -12,9 +12,10 @@ pub mod prelude {
 	pub use super::Messenger as _;
 }
 
+#[derive(Clone)]
 pub struct Message<T> {
-	pub subject: String,
 	pub payload: T,
+	pub subject: String,
 }
 
 #[derive(Debug, derive_more::Display, derive_more::Error)]
@@ -45,7 +46,7 @@ pub trait Messenger {
 		>,
 	> + Send
 	where
-		T: Payload;
+		T: Payload + Clone;
 
 	fn queue_subscribe<T>(
 		&self,
@@ -58,7 +59,7 @@ pub trait Messenger {
 		>,
 	> + Send
 	where
-		T: Payload;
+		T: Payload + Clone;
 }
 
 impl Error {
