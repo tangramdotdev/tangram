@@ -30,7 +30,7 @@ let follower = job spawn {
 	}
 	$output | job send --tag $job_id 0
 }
-open --raw $ready | ignore
+wait_for_fifo $ready
 
 # Make requests that rotate the log several times.
 for index in 1..20 {

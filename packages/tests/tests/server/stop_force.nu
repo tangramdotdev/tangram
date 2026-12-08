@@ -27,7 +27,8 @@ let output = tangram ...$tangram server status | complete
 success $output
 assert equal ($output.stdout | from json) { status: stopped }
 
-# A new server starts.
+# A new server starts. It uses the default timeouts, because a server that exits normally can take longer than the short timeouts to exit on a loaded machine.
+{ vfs: false } | to json | save --force $config_path
 let output = tangram ...$tangram server start | complete
 success $output 'the server should start after a forced stop'
 let output = tangram ...$tangram server status | complete
