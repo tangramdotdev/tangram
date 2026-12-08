@@ -7,7 +7,7 @@ let server_directory = $directory | path join 'server'
 let config_path = $directory | path join 'config.json'
 
 # Reject a relative TLS certificate path.
-{ http: { listeners: [{ url: 'http://localhost:0', tls: { certificate: 'certificate.pem', key: '/key.pem' } }] }, vfs: false } | to json | save -f $config_path
+{ http: { listeners: [{ url: 'https://localhost:0', tls: { certificate: 'certificate.pem', key: '/key.pem' } }] }, vfs: false } | to json | save -f $config_path
 let output = tangram -c $config_path -d $server_directory serve | complete
 failure $output 'the server must reject a relative TLS certificate path'
 assert ($output.stderr | str contains 'the TLS certificate path must be absolute')
