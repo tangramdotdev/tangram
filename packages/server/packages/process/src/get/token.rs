@@ -105,13 +105,16 @@ impl Component {
 		};
 
 		if command {
-			let mut options = tg::referent::Options::default();
-			for mut object in data.command.objects() {
+			let mut objects = data.command.objects();
+			for object in &mut objects {
 				if let Some(token) = create_token(&object.node)? {
 					object.options.tokens.insert_local_authorization(token);
 				}
-				options.tokens.inherit(&object.options.tokens);
 			}
+			let mut options = tg::referent::Options::default();
+			options
+				.tokens
+				.inherit_all(objects.iter().map(|object| &object.options.tokens));
 			data.command.options.tokens.inherit(&options.tokens);
 			if let tg::Either::Left(command) = &mut data.command.node {
 				command.inherit_location_and_tokens(&options);
