@@ -27,7 +27,7 @@ for location in [local remote] {
 		$local_owner
 	}
 	let finish_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.finish | from json | get watch
-	let retention_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.control.retention.finished | from json | get watch
+	let retention_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.control.linger.finished | from json | get watch
 	let path = artifact { tangram.ts: 'export default () => "done";' }
 	let id = checkin push $local_owner $path --token $root_token
 	let process = tg --url $local_owner.url --token $root_token build --no-tokens --detach $id | referent node
@@ -37,7 +37,7 @@ for location in [local remote] {
 	tg --url $runner.url --token $root_token checkpoint unwatch runner.process.finish $finish_watch
 
 	# Hold the runner state after completion has been published, then advance the clocks past the ttl and wait for cleaning.
-	success (tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.control.retention.finished $retention_watch | complete) "the runner must finish retention"
+	success (tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.control.linger.finished $retention_watch | complete) "the runner must finish retention"
 	advance_time $local_owner 3sec
 	if $location == remote {
 		advance_time $runner 3sec
@@ -48,7 +48,7 @@ for location in [local remote] {
 	let headers = { Authorization: $'Bearer ($root_token)' }
 	if $location == remote {
 		let removed = checkpoint watch runner.process.state.removed --url $runner.url --token $root_token --params { process: $process }
-		tg --url $runner.url --token $root_token checkpoint unwatch runner.process.control.retention.finished $retention_watch
+		tg --url $runner.url --token $root_token checkpoint unwatch runner.process.control.linger.finished $retention_watch
 		checkpoint pass $removed
 		checkpoint unwatch $removed
 		let response = http get --allow-errors --full --max-time 10sec --unix-socket $socket --headers $headers $'http://localhost/processes/($process)?location=remote'
@@ -67,6 +67,6 @@ for location in [local remote] {
 
 	tg --url $local_owner.url --token $root_token checkpoint unwatch cleaning.process.delete $delete_watch
 	if $location == local {
-		tg --url $runner.url --token $root_token checkpoint unwatch runner.process.control.retention.finished $retention_watch
+		tg --url $runner.url --token $root_token checkpoint unwatch runner.process.control.linger.finished $retention_watch
 	}
 }

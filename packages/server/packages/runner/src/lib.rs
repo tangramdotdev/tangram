@@ -19,6 +19,7 @@ use {
 };
 
 mod assets;
+mod push;
 #[cfg(test)]
 mod tests;
 
@@ -52,8 +53,8 @@ pub struct State {
 	#[cfg(target_os = "linux")]
 	pub ip_pool: tangram_sandbox::network::ip::Pool,
 
-	/// The tasks that push the objects of finished processes to their locations, which a graceful stop waits for.
-	pub push_tasks: tangram_futures::task::Map<tg::process::Id, ()>,
+	/// The centralized queue that persists, prioritizes, and limits concurrent runner object pushes.
+	pub push_queue: crate::push::Queue,
 
 	pub sandbox_assets: crate::assets::Assets,
 
@@ -84,8 +85,8 @@ impl Component {
 				.map(|range| (range.min.to_bits(), range.max.to_bits())),
 		);
 
-		// Create the push and sandbox tasks.
-		let push_tasks = tangram_futures::task::Map::default();
+		// Create the push queue and sandbox tasks.
+		let push_queue = crate::push::Queue::new(arg.config.runner.push_concurrency);
 		let sandbox_tasks = tangram_futures::task::Map::default();
 
 		// Prepare the runner's reusable sandbox assets.
@@ -115,7 +116,7 @@ impl Component {
 			#[cfg(target_os = "linux")]
 			ip_pool,
 
-			push_tasks,
+			push_queue,
 
 			sandbox_assets,
 
@@ -1490,13 +1491,10 @@ impl std::ops::Deref for Component {
 impl tangram_server_core::component::Lifecycle for Component {
 	fn start<'a>(&'a self, server: &'a Server) -> BoxFuture<'a, tg::Result<()>> {
 		async move {
-			// Load the directories of the sandboxes on this runner before accepting work.
-			if server
-				.config
-				.roles
-				.contains(&tangram_server_core::config::Role::Runner)
-			{
+			// Load the directories of the sandboxes and persisted pushes on this runner before accepting work.
+			if let Some(runner) = self.local_runner_id(server) {
 				self.load_sandbox_directories(server).await;
+				self.push_queue.start(server, runner).await?;
 			}
 
 			// Spawn the runner task.
@@ -1508,7 +1506,7 @@ impl tangram_server_core::component::Lifecycle for Component {
 		.boxed()
 	}
 
-	fn stop<'a>(&'a self, server: &'a Server) -> BoxFuture<'a, ()> {
+	fn stop<'a>(&'a self, _server: &'a Server) -> BoxFuture<'a, ()> {
 		async move {
 			// Stop the runner task.
 			let task = self.task.lock().unwrap().take();
@@ -1523,18 +1521,9 @@ impl tangram_server_core::component::Lifecycle for Component {
 				tracing::trace!("runner task");
 			}
 
-			// Wait for the pushes of finished processes' objects while the components that they use still run, and abandon the pushes that the push drain timeout outlasts.
-			let timeout = server.config.runner.push_drain_timeout;
-			if tokio::time::timeout(timeout, self.push_tasks.wait())
-				.await
-				.is_err()
-			{
-				for process in self.push_tasks.keys() {
-					tracing::warn!(%process, "abandoned the push of a finished process's objects");
-				}
-				self.push_tasks.abort_all();
-			}
-			tracing::trace!("push tasks");
+			// Stop in-flight push workers without deleting persisted index entries, so that pending pushes resume when the runner starts again.
+			self.push_queue.stop().await;
+			tracing::trace!("push queue");
 
 			// Abort the sandbox tasks.
 			self.sandbox_tasks.abort_all();
@@ -1552,6 +1541,7 @@ impl tangram_server_core::component::Lifecycle for Component {
 	}
 
 	fn abort(&self) {
+		self.push_queue.abort();
 		self.sandbox_tasks.abort_all();
 	}
 }
@@ -1602,6 +1592,28 @@ impl tangram_server_core::runner::Component for Component {
 
 	fn local_runner_id(&self, server: &tangram_server_core::Server) -> Option<tg::runner::Id> {
 		self.local_runner_id(server)
+	}
+
+	fn push_attach_command(
+		&self,
+		session: &tangram_server_core::Session,
+		location: tg::Location,
+		nonce: tg::process::Nonce,
+		objects: Vec<tg::Referent<tg::object::Id>>,
+	) -> tokio::sync::oneshot::Receiver<tg::Result<()>> {
+		self.push_queue
+			.push_attach_command(session, location, nonce, objects)
+	}
+
+	fn push_scheduled_command<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		location: tg::Location,
+		objects: Vec<tg::Referent<tg::object::Id>>,
+	) -> BoxFuture<'a, tg::Result<tg::Referent<tg::sync::Id>>> {
+		self.push_queue
+			.push_scheduled_command(session, location, objects)
+			.boxed()
 	}
 
 	fn resolve_sandbox_backend(

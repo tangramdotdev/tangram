@@ -37,6 +37,8 @@ pub(super) struct RunProcessControlTaskArg {
 
 	pub finished: tangram_server_runner_core::sandbox::Unaccepted,
 
+	pub linger_stopper: Stopper,
+
 	pub local: tokio::sync::mpsc::Receiver<local::Message>,
 
 	pub location: tg::Location,
@@ -45,8 +47,6 @@ pub(super) struct RunProcessControlTaskArg {
 
 	/// The process, which the control task finishes as failed through its boot if no server answers its finish.
 	pub process: tg::runner::control::Process,
-
-	pub retention_stopper: Stopper,
 
 	pub sandbox: tangram_sandbox::Sandbox,
 
@@ -215,11 +215,11 @@ impl Component {
 			exited,
 			finish,
 			finished,
+			linger_stopper,
 			local,
 			location,
 			outcome_sync,
 			process,
-			retention_stopper,
 			sandbox,
 			sandbox_process,
 			stderr,
@@ -326,8 +326,11 @@ impl Component {
 		tangram_server_core::checkpoint!(session.server, "runner.process.control.finish.succeeded")
 			.await;
 
-		// Retain control until the command and outcome pushes complete.
-		outcome_sync.await.ok();
+		// Keep control open until the command and outcome pushes complete, or until the runner stops.
+		tokio::select! {
+			_ = outcome_sync => {},
+			() = linger_stopper.wait() => {},
+		}
 
 		let stdio_task = async {
 			stdio_task
@@ -338,18 +341,15 @@ impl Component {
 
 			Ok::<_, tg::Error>(())
 		};
-		let retention_time_to_live = session.server.config.runner.process_state_time_to_live;
+		let linger_time_to_live = session.server.config.runner.process_state_time_to_live;
 		tokio::select! {
 			result = stdio_task => result?,
-			() = retention_stopper.wait() => {},
-			() = session.server.clock.sleep(retention_time_to_live) => {},
+			() = linger_stopper.wait() => {},
+			() = session.server.clock.sleep(linger_time_to_live) => {},
 		}
 
-		tangram_server_core::checkpoint!(
-			session.server,
-			"runner.process.control.retention.finished"
-		)
-		.await;
+		tangram_server_core::checkpoint!(session.server, "runner.process.control.linger.finished")
+			.await;
 
 		// Abort the other tasks.
 		handler_task.abort();

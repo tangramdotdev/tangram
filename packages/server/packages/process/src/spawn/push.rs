@@ -13,17 +13,38 @@ impl Component {
 		command: &mut tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
 		location: &tg::Location,
 	) -> tg::Result<()> {
-		let nodes = Self::spawn_process_command_nodes(command)?;
-		if nodes.is_empty() {
+		let objects = Self::spawn_process_command_objects(command)?;
+		if objects.is_empty() {
+			return Ok(());
+		}
+
+		// Route through the runner's centralized push queue when this server has a runner.
+		if session
+			.server
+			.components
+			.runner
+			.local_runner_id(&session.server)
+			.is_some()
+		{
+			let sync = session
+				.server
+				.components
+				.runner
+				.push_scheduled_command(session, location.clone(), objects)
+				.await?;
+			Self::set_spawn_process_command_sync(command, &sync);
 			return Ok(());
 		}
 
 		// Push the command objects, associating them with the destination sync before sending the spawn request.
+		let nodes = objects
+			.into_iter()
+			.map(|object| object.map(Into::into))
+			.collect();
 		let arg = crate::PushProcessObjectsArg {
 			join: None,
 			location: location.clone(),
 			nodes,
-			process_command_objects: true,
 			sync: None,
 		};
 		let output = self.push_process_objects(session, arg).await?;

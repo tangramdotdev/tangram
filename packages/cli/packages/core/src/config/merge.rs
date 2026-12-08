@@ -262,7 +262,7 @@ merge! {
 		progress_log_delay,
 		progress_log_interval,
 		progress_update_interval,
-		push_drain_timeout,
+		push_concurrency,
 		remote,
 		resources: section,
 		restart_delay,

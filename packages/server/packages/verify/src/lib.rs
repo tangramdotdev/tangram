@@ -142,6 +142,18 @@ impl Component {
 			// Prove the permissions that the principal has on every resource or on its own resource.
 			if subject.is_none()
 				&& (matches!(session.context.principal, tg::Principal::Root)
+					|| (session.context.origin == tangram_server_core::context::Origin::Host
+						&& matches!(
+							&session.context.principal,
+							tg::Principal::Runner(runner)
+								if session
+									.server
+									.components
+									.runner
+									.local_runner_id(&session.server)
+									.as_ref()
+									== Some(runner)
+						))
 					|| Self::principal_is_resource(session, item)
 					|| self.sandbox_owns_process(session, item).await?)
 			{

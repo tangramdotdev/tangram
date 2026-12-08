@@ -96,9 +96,18 @@ impl Index {
 			transaction,
 		} = arg;
 
-		// Lower the cutoffs to the creation time of the oldest unfinished process, less the time to touch, so that the clean keeps every node that an unfinished process may use.
-		let oldest_unfinished_created_at =
+		// Lower the cutoffs to the creation time of the oldest unfinished process or pending runner push, less the time to touch, so that the clean keeps every node that an unfinished process or pending runner push may use.
+		let oldest_unfinished_process_created_at =
 			Self::try_get_oldest_unfinished_process_created_at(db, subspace, transaction)?;
+		let oldest_runner_push_created_at =
+			Self::try_get_oldest_runner_push_created_at(db, subspace, transaction)?;
+		let oldest_unfinished_created_at = match (
+			oldest_unfinished_process_created_at,
+			oldest_runner_push_created_at,
+		) {
+			(Some(a), Some(b)) => Some(a.min(b)),
+			(a, b) => a.or(b),
+		};
 		let unfinished_cutoff =
 			tangram_index::clean::unfinished_cutoff(oldest_unfinished_created_at, time_to_touch);
 		let lower =

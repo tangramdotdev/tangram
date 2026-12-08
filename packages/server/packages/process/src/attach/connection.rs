@@ -34,7 +34,7 @@ impl Component {
 		// Create a sync for the command objects when an upstream hop will push them.
 		let sync = if options.arg.push
 			&& let tg::Either::Left(spawn) = &mut options.arg.process
-			&& !Self::spawn_process_command_nodes(&spawn.command)?.is_empty()
+			&& !Self::spawn_process_command_objects(&spawn.command)?.is_empty()
 		{
 			let sync = session.server.components.sync.prepare_sync(session, None)?;
 			// Attach the sync's tokens to the command, so that the upstream hop can push its objects.

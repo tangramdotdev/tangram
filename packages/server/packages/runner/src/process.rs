@@ -48,6 +48,8 @@ pub(super) struct SpawnProcessTaskArg<'a> {
 
 	pub guest_url: &'a tangram_uri::Uri,
 
+	pub linger_stopper: Stopper,
+
 	pub location: tg::Location,
 
 	pub process: tg::runner::control::Process,
@@ -59,8 +61,6 @@ pub(super) struct SpawnProcessTaskArg<'a> {
 	pub processes: Arc<tangram_server_process_core::Processes>,
 
 	pub public: bool,
-
-	pub retention_stopper: Stopper,
 
 	pub sandbox: &'a tangram_sandbox::Sandbox,
 
@@ -81,11 +81,11 @@ struct ProcessTaskArg {
 	boot: Arc<Boot>,
 	event_sender: tokio::sync::mpsc::UnboundedSender<tg::Result<Event>>,
 	guest_url: tangram_uri::Uri,
+	linger_stopper: Stopper,
 	location: tg::Location,
 	process: tg::runner::control::Process,
 	processes: Arc<tangram_server_process_core::Processes>,
 	public: bool,
-	retention_stopper: Stopper,
 	sandbox: tangram_sandbox::Sandbox,
 	sandbox_create: Option<tg::process::control::SandboxCreate>,
 	sandbox_ready_receiver: Option<tokio::sync::oneshot::Receiver<()>>,
@@ -94,7 +94,7 @@ struct ProcessTaskArg {
 
 struct FinishProcessRunArg {
 	boot: Arc<Boot>,
-	command_push: Option<Task<tg::Result<()>>>,
+	command_push: Option<tokio::sync::oneshot::Receiver<tg::Result<()>>>,
 	control: control::ProcessControlSender,
 	event_sender: tokio::sync::mpsc::UnboundedSender<tg::Result<Event>>,
 	exited: Stopper,
@@ -109,6 +109,7 @@ struct FinishProcessRunArg {
 	ready_receiver: tokio::sync::oneshot::Receiver<()>,
 	run_task: Task<tg::Result<RunProcessOutcome>>,
 	sandbox: tangram_sandbox::Sandbox,
+	shortcut: bool,
 	state: tg::process::State,
 	stderr_buffered_receiver: tokio::sync::oneshot::Receiver<tg::Result<()>>,
 	stdout_buffered_receiver: tokio::sync::oneshot::Receiver<tg::Result<()>>,
@@ -285,18 +286,18 @@ impl Component {
 		let location = arg.location;
 		let sandbox_ready_receiver = arg.sandbox_ready_receiver;
 		let sandbox_stopper = arg.process_stopper.clone();
-		let retention_stopper = arg.retention_stopper;
+		let linger_stopper = arg.linger_stopper;
 		arg.process_tasks.spawn(
 			async move {
 				let arg = ProcessTaskArg {
 					boot,
 					event_sender: event_sender.clone(),
 					guest_url,
+					linger_stopper,
 					location,
 					process,
 					processes,
 					public,
-					retention_stopper,
 					sandbox,
 					sandbox_create,
 					sandbox_ready_receiver,
@@ -326,11 +327,11 @@ impl Component {
 			boot,
 			event_sender,
 			guest_url,
+			linger_stopper,
 			location,
 			process,
 			processes,
 			public,
-			retention_stopper,
 			sandbox,
 			sandbox_create,
 			mut sandbox_ready_receiver,
@@ -417,7 +418,6 @@ impl Component {
 
 		// Determine the process's identity. A process on the shortcut path derives its ID from the runner's ID, so that it starts without waiting for the server, and its start proves the derivation, its parent, and its sandbox.
 		let (outcome_sync_sender, outcome_sync_receiver) = tokio::sync::oneshot::channel();
-		let mut command_push = None;
 		let (inner_token_sender, inner_token) = tokio::sync::watch::channel(None::<String>);
 		let (id, command_session, shortcut) = match (id, token) {
 			(Some(id), Some(token)) => {
@@ -473,23 +473,6 @@ impl Component {
 					sandbox,
 				};
 
-				// Push the command objects concurrently with the start, joining the process's command sync through its control service.
-				if !Self::is_local_process_location(session, &location) {
-					let component = self.clone();
-					let session = command_session.clone();
-					let data = state.to_data();
-					let id = id.clone();
-					let location = location.clone();
-					command_push = Some(Task::spawn(move |_| {
-						async move {
-							component
-								.push_process_command(&session, &id, &data, &location)
-								.await
-						}
-						.in_current_span()
-					}));
-				}
-
 				(id, Some(command_session), Some((proof, shortcut)))
 			},
 			_ => {
@@ -524,8 +507,15 @@ impl Component {
 		let command_session = command_session.unwrap_or_else(|| session.clone());
 		let sandbox_index = sandbox.index();
 
-		// Store the process state before starting the process.
+		// Store the process state before starting the process, and enqueue any shortcut command push after the boot has accepted the process.
 		let mut data = state.to_data();
+		let command_push =
+			if shortcut.is_some() && !Self::is_local_process_location(&session, &location) {
+				self.enqueue_process_command(&command_session, &id, &data, &location)
+					.await?
+			} else {
+				None
+			};
 		let mut children = indexmap::IndexMap::default();
 		for child in data.children.take().unwrap_or_default() {
 			let id = child.process.node.clone();
@@ -914,6 +904,7 @@ impl Component {
 			ready_receiver,
 			run_task,
 			sandbox: sandbox.clone(),
+			shortcut: shortcut.is_some(),
 			state: state.clone(),
 			stderr_buffered_receiver,
 			stdout_buffered_receiver,
@@ -952,11 +943,11 @@ impl Component {
 						exited,
 						finish: finish_receiver,
 						finished: unaccepted,
+						linger_stopper,
 						local: control_receiver,
 						location,
 						outcome_sync: outcome_sync_receiver,
 						process: unfinished,
-						retention_stopper,
 						sandbox,
 						sandbox_process: sandbox_process_receiver,
 						stderr,
@@ -1222,6 +1213,7 @@ impl Component {
 			ready_receiver,
 			run_task,
 			sandbox,
+			shortcut,
 			state,
 			stderr_buffered_receiver,
 			stdout_buffered_receiver,
@@ -1495,35 +1487,30 @@ impl Component {
 		tangram_server_core::checkpoint!(session.server, "runner.process.control.finish.sent", process = %id).await;
 		tracing::debug!(process = %id, "sent the process finish request");
 
-		// Push the outcome objects concurrently with the finish request, and retain control until the pushes complete. Track the push, so that a graceful stop waits for it.
-		let component = self.clone();
-		let session = session.clone();
-		let mut outcome_task = self.push_tasks.spawn(id.clone(), move |_| {
+		// Enqueue the outcome push independently of any shortcut command push, and keep control open until both pushes complete.
+		let outcome_push = if Self::is_local_process_location(session, &location) {
+			None
+		} else {
+			self.enqueue_process_outcome(session, &id, &location, &data, shortcut)
+				.await?
+		};
+		tokio::spawn(
 			async move {
-				if let Some(task) = command_push {
-					let result = task
-						.wait()
-						.await
-						.map_err(|error| tg::error!(!error, "the command push task panicked"))
-						.and_then(|result| result);
-					if let Err(error) = result {
-						tracing::error!(error = %error.trace(), process = %id, "failed to push the process command");
+				let command = async {
+					if let Some(receiver) = command_push {
+						receiver.await.ok();
 					}
-				}
-				// Push the outcome objects to a location that this server does not store, joining the process's outcome sync through its control service.
-				if !Self::is_local_process_location(&session, &location) {
-					let result = component
-						.push_process_outcome(&session, &id, &location, &data)
-						.await;
-					if let Err(error) = result {
-						tracing::error!(error = %error.trace(), process = %id, "failed to push the process outcome");
+				};
+				let outcome = async {
+					if let Some(receiver) = outcome_push {
+						receiver.await.ok();
 					}
-				}
+				};
+				futures::future::join(command, outcome).await;
 				outcome_sync.send(()).ok();
 			}
-			.in_current_span()
-		});
-		outcome_task.detach();
+			.in_current_span(),
+		);
 		let output = FinishProcessRunOutput {
 			buffered,
 			index_task,
@@ -1532,92 +1519,92 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn push_process_command(
+	async fn enqueue_process_command(
 		&self,
 		session: &Session,
 		id: &tg::process::Id,
 		data: &tg::process::Data,
 		location: &tg::Location,
-	) -> tg::Result<()> {
-		let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Command);
-		tangram_server_core::checkpoint!(session.server, "runner.process.command.sync.started", sync = %sync).await;
+	) -> tg::Result<Option<tokio::sync::oneshot::Receiver<tg::Result<()>>>> {
 		let mut data = data.clone();
 		Self::inherit_process_control_tokens(&mut data, location);
-		let nodes = data
-			.command
-			.objects()
-			.into_iter()
-			.map(|node| node.map(Into::into))
-			.collect();
+		let objects = data.command.objects();
+		if objects.is_empty() {
+			let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Command);
+			tangram_server_core::checkpoint!(
+				session.server,
+				"runner.process.command.sync.started",
+				sync = %sync
+			)
+			.await;
+			tangram_server_core::checkpoint!(
+				session.server,
+				"runner.process.command.sync.finished"
+			)
+			.await;
+			return Ok(None);
+		}
 		let join = tg::sync::Join::Process(tg::sync::join::Process {
 			id: id.clone(),
 			kind: tg::sync::join::Kind::Command,
 		});
-		let arg = tangram_server_core::process::PushProcessObjectsArg {
-			join: Some(join),
-			location: location.clone(),
-			nodes,
-			process_command_objects: false,
-			sync: None,
-		};
-		let output = session
-			.server
-			.components
-			.process
-			.push_process_objects(session, arg)
+		let receiver = self
+			.push_queue
+			.enqueue_process_push(
+				session,
+				tangram_index::runner::push::Priority::ShortcutCommand,
+				join,
+				location.clone(),
+				objects,
+			)
 			.await?;
-		output
-			.task
-			.wait()
-			.await
-			.map_err(|error| tg::error!(!error, "the command push task panicked"))??;
-		tangram_server_core::checkpoint!(session.server, "runner.process.command.sync.finished")
-			.await;
-		Ok(())
+
+		Ok(Some(receiver))
 	}
 
-	async fn push_process_outcome(
+	async fn enqueue_process_outcome(
 		&self,
 		session: &Session,
 		id: &tg::process::Id,
 		location: &tg::Location,
 		data: &tg::process::Data,
-	) -> tg::Result<()> {
-		let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Outcome);
-		tangram_server_core::checkpoint!(session.server, "runner.process.outcome.sync.started", process = %id, sync = %sync).await;
+		shortcut: bool,
+	) -> tg::Result<Option<tokio::sync::oneshot::Receiver<tg::Result<()>>>> {
 		let mut data = data.clone();
 		Self::inherit_process_control_tokens(&mut data, location);
-		let nodes = Self::process_control_outcome_objects(&data)
-			.into_iter()
-			.map(|node| node.map(Into::into))
-			.collect::<Vec<_>>();
-		if !nodes.is_empty() {
-			let join = tg::sync::Join::Process(tg::sync::join::Process {
-				id: id.clone(),
-				kind: tg::sync::join::Kind::Outcome,
-			});
-			let arg = tangram_server_core::process::PushProcessObjectsArg {
-				join: Some(join),
-				location: location.clone(),
-				nodes,
-				process_command_objects: false,
-				sync: None,
-			};
-			let output = session
-				.server
-				.components
-				.process
-				.push_process_objects(session, arg)
-				.await?;
-			output
-				.task
-				.wait()
-				.await
-				.map_err(|error| tg::error!(!error, "the outcome push task panicked"))??;
-		}
-		tangram_server_core::checkpoint!(session.server, "runner.process.outcome.sync.finished", process = %id)
+		let objects = Self::process_control_outcome_objects(&data);
+		if objects.is_empty() {
+			let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Outcome);
+			tangram_server_core::checkpoint!(
+				session.server,
+				"runner.process.outcome.sync.started",
+				process = %id,
+				sync = %sync
+			)
 			.await;
-		Ok(())
+			tangram_server_core::checkpoint!(
+				session.server,
+				"runner.process.outcome.sync.finished",
+				process = %id
+			)
+			.await;
+			return Ok(None);
+		}
+		let priority = if shortcut {
+			tangram_index::runner::push::Priority::ShortcutOutcome
+		} else {
+			tangram_index::runner::push::Priority::ScheduledOutcome
+		};
+		let join = tg::sync::Join::Process(tg::sync::join::Process {
+			id: id.clone(),
+			kind: tg::sync::join::Kind::Outcome,
+		});
+		let receiver = self
+			.push_queue
+			.enqueue_process_push(session, priority, join, location.clone(), objects)
+			.await?;
+
+		Ok(Some(receiver))
 	}
 
 	fn process_control_outcome_objects(
@@ -1913,7 +1900,7 @@ impl Component {
 		Ok(blob)
 	}
 
-	#[tracing::instrument(name = "process.retain", level = "debug", skip_all, fields(process = %arg.id), err(level = "debug"))]
+	#[tracing::instrument(name = "process.linger", level = "debug", skip_all, fields(process = %arg.id), err(level = "debug"))]
 	async fn finish_process_task(&self, arg: FinishProcessTaskArg) -> tg::Result<()> {
 		let FinishProcessTaskArg {
 			control_task,

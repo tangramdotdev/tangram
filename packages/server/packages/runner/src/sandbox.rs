@@ -222,7 +222,7 @@ struct Ending {
 	teardown: Teardown,
 }
 
-struct RetainSandboxTaskArg {
+struct LingerSandboxTaskArg {
 	boot: Arc<Boot>,
 	control: Option<control::Control>,
 	process_tasks: JoinSet<tg::Result<()>>,
@@ -495,7 +495,7 @@ impl Component {
 		};
 
 		// End the boot, and then forget it, which lets a later boot of the sandbox create.
-		let retained = match result {
+		let lingered = match result {
 			Ok(output) => {
 				let SandboxTaskOutput {
 					connected,
@@ -503,7 +503,7 @@ impl Component {
 					ending,
 					guard,
 					process_tasks,
-					session: retained_session,
+					session: linger_session,
 				} = output;
 				let teardown = ending.teardown;
 				self.end_boot(session, &end, ending, Some(&mut control), connected)
@@ -515,13 +515,13 @@ impl Component {
 					Teardown::Destroy => Some(control),
 					Teardown::Stop => None,
 				};
-				let retain = RetainSandboxTaskArg {
+				let linger = LingerSandboxTaskArg {
 					boot: boot.clone(),
 					control,
 					process_tasks,
 					stopper: end.stopper.clone(),
 				};
-				Some((guard, retain, retained_session))
+				Some((guard, linger, linger_session))
 			},
 			Err(Failed { control, error }) => {
 				let ending = self.failed_boot_ending(session, &end, &error).await;
@@ -536,10 +536,10 @@ impl Component {
 		self.state.boots.remove(&id, boot.number);
 		self.state.sandboxes.notify_updated();
 
-		// Retain the ended boot's state and control stream, and then discard them.
-		if let Some((guard, retain, session)) = retained {
-			if let Err(error) = self.retain_sandbox_task(&session, retain).boxed().await {
-				tracing::error!(error = %error.trace(), sandbox = %id, "failed to retain the sandbox");
+		// Linger the ended boot's state and control stream, and then discard them.
+		if let Some((guard, linger, session)) = lingered {
+			if let Err(error) = self.linger_sandbox_task(&session, linger).boxed().await {
+				tracing::error!(error = %error.trace(), sandbox = %id, "failed to linger the sandbox");
 			}
 			drop(guard);
 		}
@@ -1133,13 +1133,13 @@ impl Component {
 			let arg = SpawnProcessTaskArg {
 				boot: boot.clone(),
 				guest_url: &create_output.guest_url,
+				linger_stopper: stopper.clone(),
 				location: location.clone(),
 				process,
 				process_stopper: &process_stopper,
 				process_tasks: &mut process_tasks,
 				processes: processes.clone(),
 				public,
-				retention_stopper: stopper.clone(),
 				sandbox: &create_output.sandbox,
 				sandbox_create,
 				sandbox_ready_receiver: Some(sandbox_ready_receiver),
@@ -2030,13 +2030,13 @@ impl Component {
 								let arg = SpawnProcessTaskArg {
 									boot: boot.clone(),
 									guest_url: &guest_url,
+									linger_stopper: stopper.clone(),
 									location: location.clone(),
 									process,
 									process_stopper: &process_stopper,
 									process_tasks: &mut process_tasks,
 									processes: processes.clone(),
 									public,
-									retention_stopper: stopper.clone(),
 									sandbox: &sandbox,
 									sandbox_create: None,
 									sandbox_ready_receiver: None,
@@ -2448,20 +2448,20 @@ impl Component {
 		Ok(output)
 	}
 
-	#[tracing::instrument(name = "sandbox.retain", level = "debug", skip_all, fields(sandbox = %arg.boot.sandbox), err(level = "debug"))]
-	async fn retain_sandbox_task(
+	#[tracing::instrument(name = "sandbox.linger", level = "debug", skip_all, fields(sandbox = %arg.boot.sandbox), err(level = "debug"))]
+	async fn linger_sandbox_task(
 		&self,
 		session: &Session,
-		arg: RetainSandboxTaskArg,
+		arg: LingerSandboxTaskArg,
 	) -> tg::Result<()> {
-		let RetainSandboxTaskArg {
+		let LingerSandboxTaskArg {
 			boot,
 			control,
 			mut process_tasks,
 			stopper,
 		} = arg;
 
-		// Await the process tasks while they retain their state and control streams.
+		// Await the process tasks while they linger their state and control streams.
 		let tasks = async {
 			while let Some(result) = process_tasks.join_next().await {
 				result
@@ -2474,17 +2474,17 @@ impl Component {
 			return tasks.await;
 		};
 
-		// Retain the sandbox state and control stream after the process tasks, while serving the control stream.
-		let retain = async {
+		// Linger the sandbox state and control stream after the process tasks, while serving the control stream.
+		let linger = async {
 			tasks.await?;
-			let retention_time_to_live = session.server.config.runner.sandbox_state_time_to_live;
+			let linger_time_to_live = session.server.config.runner.sandbox_state_time_to_live;
 			tokio::select! {
-				() = session.server.clock.sleep(retention_time_to_live) => {},
+				() = session.server.clock.sleep(linger_time_to_live) => {},
 				() = stopper.wait() => {},
 			}
 			Ok::<_, tg::Error>(())
 		};
-		self.serve_control_while(session, &boot, Phase::Ended, &mut control, retain)
+		self.serve_control_while(session, &boot, Phase::Ended, &mut control, linger)
 			.await
 	}
 

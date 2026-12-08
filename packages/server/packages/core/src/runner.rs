@@ -131,6 +131,21 @@ pub trait Component: crate::component::Lifecycle {
 	/// Get the ID of this server's runner, if the server has the runner role.
 	fn local_runner_id(&self, server: &Server) -> Option<tg::runner::Id>;
 
+	fn push_attach_command(
+		&self,
+		session: &Session,
+		location: tg::Location,
+		nonce: tg::process::Nonce,
+		objects: Vec<tg::Referent<tg::object::Id>>,
+	) -> tokio::sync::oneshot::Receiver<tg::Result<()>>;
+
+	fn push_scheduled_command<'a>(
+		&'a self,
+		session: &'a Session,
+		location: tg::Location,
+		objects: Vec<tg::Referent<tg::object::Id>>,
+	) -> BoxFuture<'a, tg::Result<tg::Referent<tg::sync::Id>>>;
+
 	fn resolve_sandbox_backend(&self, server: &Server) -> tg::Result<tangram_sandbox::Backend>;
 
 	#[expect(clippy::too_many_arguments)]
