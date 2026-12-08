@@ -4315,7 +4315,7 @@ mod tests {
 			let value = serde_json::json!({
 				"sandbox": {name: 1.5, permission_name: 2},
 				"scheduler": {runner_name: 30},
-				"watch": {name: {"secs": 5, "nanos": 0}},
+				"watch": {name: 5},
 			});
 			let config: Config = serde_json::from_value(value).unwrap();
 			let value = serde_json::to_value(config).unwrap();
@@ -4324,7 +4324,7 @@ mod tests {
 				serde_json::json!({
 					"sandbox": {"time_to_live": 1.5, "process_permission_time_to_live": 2.0},
 					"scheduler": {"runner_time_to_live": 30.0},
-					"watch": {"time_to_live": {"secs": 5, "nanos": 0}},
+					"watch": {"time_to_live": 5.0},
 				})
 			);
 		}
