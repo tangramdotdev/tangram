@@ -2051,31 +2051,16 @@ impl Component {
 			)?;
 			let config = &session.server.config.process;
 			let creator = tg::Principal::Process(parent.clone());
-			let permission = tangram_server_process_core::permission::creator_permission_arg(
+			let permissions = tangram_server_process_core::permission::spawn_permission_args(
 				&creator,
-				id,
-				now,
-				config.permission_time_to_live,
-				config.permission_time_to_touch,
-			)?;
-			captures.permissions.extend(permission);
-			let permission = tangram_server_process_core::permission::owner_permission_arg(
 				&data.owner,
+				public,
 				id,
 				now,
 				config.permission_time_to_live,
 				config.permission_time_to_touch,
 			)?;
-			captures.permissions.extend(permission);
-			if public {
-				let permission = tangram_server_process_core::permission::public_permission_arg(
-					id,
-					now,
-					config.permission_time_to_live,
-					config.permission_time_to_touch,
-				)?;
-				captures.permissions.push(permission);
-			}
+			captures.permissions.extend(permissions);
 		}
 
 		let destination = id.clone().into();
