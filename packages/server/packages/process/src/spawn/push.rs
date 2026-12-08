@@ -42,6 +42,7 @@ impl Component {
 			.map(|object| object.map(Into::into))
 			.collect();
 		let arg = crate::PushProcessObjectsArg {
+			eager: false,
 			join: None,
 			location: location.clone(),
 			nodes,

@@ -16,6 +16,7 @@ impl Component {
 		arg: PushProcessObjectsArg,
 	) -> tg::Result<PushProcessObjectsOutput> {
 		let PushProcessObjectsArg {
+			eager,
 			join,
 			location,
 			nodes,
@@ -50,7 +51,7 @@ impl Component {
 		let arg = tg::push::Arg {
 			ancestors: tg::node::AncestorsPull::default(),
 			destination: Some(location),
-			eager: true,
+			eager,
 			force: false,
 			group_children: false,
 			metadata: false,

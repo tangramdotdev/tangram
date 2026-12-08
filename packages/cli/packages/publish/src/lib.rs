@@ -343,7 +343,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	// Push.
 	let arg = tg::push::Arg {
 		destination: Some(location.clone()),
-		eager: true,
 		force: args.force,
 		nodes: items.into_iter().map(|node| node.map(Into::into)).collect(),
 		metadata: false,
@@ -463,7 +462,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	push_tag_ancestors(cli, &client, &location, &specifiers, args.force).await?;
 	let arg = tg::push::Arg {
 		destination: Some(location.clone()),
-		eager: true,
 		force: args.force,
 		nodes: processes,
 		metadata: false,

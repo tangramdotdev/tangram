@@ -280,13 +280,14 @@ impl Queue {
 		if !action.descendants && !action.send {
 			return Ok(());
 		}
+		let tokens = graph.get_node_local_tokens(&node.id);
 		let node = DatabaseNode {
 			descendants: action.descendants,
 			eager: node.eager,
 			id: node.id,
 			selector: node.selector,
 			send: action.send,
-			tokens: node.local_tokens,
+			tokens,
 		};
 		self.pending_nodes.fetch_add(1, Ordering::Relaxed);
 		if self.database.force_send(node).is_err() {
@@ -367,12 +368,13 @@ impl Queue {
 		if !action.descendants && !action.send {
 			return Ok(());
 		}
+		let tokens = graph.get_node_local_tokens(&id);
 		let node = SandboxNode {
 			descendants: action.descendants,
 			eager: node.eager,
 			id: node.id,
 			send: action.send,
-			tokens: node.local_tokens,
+			tokens,
 		};
 		self.pending_nodes.fetch_add(1, Ordering::Relaxed);
 		if self.sandbox.force_send(node).is_err() {

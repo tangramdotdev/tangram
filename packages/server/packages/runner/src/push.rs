@@ -456,6 +456,7 @@ impl Queue {
 				join => (Some(join.clone()), None),
 			};
 			let arg = tangram_server_core::process::PushProcessObjectsArg {
+				eager: false,
 				join,
 				location: push.location.clone(),
 				nodes,
@@ -524,6 +525,7 @@ impl Queue {
 			.map(|object| object.map(Into::into))
 			.collect();
 		let arg = tangram_server_core::process::PushProcessObjectsArg {
+			eager: false,
 			join: None,
 			location: location.clone(),
 			nodes,
@@ -632,6 +634,7 @@ impl Queue {
 			.map(|object| object.map(Into::into))
 			.collect();
 		let arg = tangram_server_core::process::PushProcessObjectsArg {
+			eager: false,
 			join: Some(tg::sync::Join::Attach(nonce)),
 			location: location.clone(),
 			nodes,

@@ -8,6 +8,8 @@ use {
 };
 
 pub struct PushProcessObjectsArg {
+	pub eager: bool,
+
 	/// The sync that the push joins, when the push does not know the sync.
 	pub join: Option<tg::sync::Join>,
 

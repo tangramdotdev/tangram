@@ -126,16 +126,28 @@ impl Component {
 			state.graph.lock().unwrap().finish_node_remote_found(&id);
 		}
 		if node.descendants {
-			for child in &children {
+			if node.eager {
+				for child in &children {
+					state
+						.queue
+						.enqueue(node.eager, child.clone(), node.tokens.clone())?;
+				}
 				state
-					.queue
-					.enqueue(node.eager, child.clone(), node.tokens.clone())?;
+					.graph
+					.lock()
+					.unwrap()
+					.finish_node_remote_descendants(&id, &children);
+			} else {
+				let mut graph = state.graph.lock().unwrap();
+				for child in &children {
+					graph.update_root_tokens(
+						child,
+						&node.tokens,
+						&tg::authorization::tokens::Entry::default(),
+					);
+				}
+				graph.finish_node_remote_descendants(&id, &[]);
 			}
-			state
-				.graph
-				.lock()
-				.unwrap()
-				.finish_node_remote_descendants(&id, &children);
 		}
 		state.queue.finish_node();
 

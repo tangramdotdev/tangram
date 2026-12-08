@@ -147,23 +147,37 @@ impl Component {
 		)
 		.await;
 
-		// Update the graph and enqueue the children.
+		// Update the graph and enqueue the children eagerly, or retain their tokens for lazy requests from the getter.
 		if node.descendants {
-			let children = output
-				.children
-				.iter()
-				.map(|child| child.node.clone())
-				.collect::<Vec<_>>();
-			for child in output.children {
-				let mut tokens = child.options.tokens.local_entry();
-				tokens.inherit(&node.tokens);
-				state.queue.enqueue(node.eager, child.node, tokens)?;
+			if node.eager {
+				let children = output
+					.children
+					.iter()
+					.map(|child| child.node.clone())
+					.collect::<Vec<_>>();
+				for child in output.children {
+					let mut tokens = child.options.tokens.local_entry();
+					tokens.inherit(&node.tokens);
+					state.queue.enqueue(node.eager, child.node, tokens)?;
+				}
+				state
+					.graph
+					.lock()
+					.unwrap()
+					.finish_node_remote_descendants(&node.id, &children);
+			} else {
+				let mut graph = state.graph.lock().unwrap();
+				for child in output.children {
+					let mut tokens = child.options.tokens.local_entry();
+					tokens.inherit(&node.tokens);
+					graph.update_root_tokens(
+						&child.node,
+						&tokens,
+						&tg::authorization::tokens::Entry::default(),
+					);
+				}
+				graph.finish_node_remote_descendants(&node.id, &[]);
 			}
-			state
-				.graph
-				.lock()
-				.unwrap()
-				.finish_node_remote_descendants(&node.id, &children);
 		}
 		state.queue.finish_node();
 
@@ -265,7 +279,9 @@ impl Component {
 						},
 					}
 					.ok_or_else(|| tg::error!("failed to find the group"))?;
+					let children = children.iter().map(|child| child.node.clone()).collect();
 					tg::sync::PutNodeMessage::Group(tg::sync::PutNodeGroupMessage {
+						children,
 						id,
 						name: group.name,
 						parent: group.parent,
@@ -287,7 +303,9 @@ impl Component {
 						},
 					}
 					.ok_or_else(|| tg::error!("failed to find the organization"))?;
+					let children = children.iter().map(|child| child.node.clone()).collect();
 					tg::sync::PutNodeMessage::Organization(tg::sync::PutNodeOrganizationMessage {
+						children,
 						id,
 						name: organization.name,
 						specifier,
@@ -339,6 +357,7 @@ impl Component {
 						parent: data.parent,
 						specifier: data.specifier,
 						target,
+						target_included: !children.is_empty(),
 						tokens: Vec::new(),
 					})
 				},
@@ -355,7 +374,9 @@ impl Component {
 						ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 					}
 					.ok_or_else(|| tg::error!("failed to find the user"))?;
+					let children = children.iter().map(|child| child.node.clone()).collect();
 					tg::sync::PutNodeMessage::User(tg::sync::PutNodeUserMessage {
+						children,
 						emails: user.emails,
 						id,
 						name: user.name,

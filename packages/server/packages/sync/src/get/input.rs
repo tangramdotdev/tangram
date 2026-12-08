@@ -100,7 +100,7 @@ impl Component {
 					let eager = {
 						let graph = state.graph.lock().unwrap();
 						let requested = graph.get_object_requested(&message.id);
-						requested.is_none_or(|requested| requested.eager)
+						requested.map_or(state.arg.eager, |requested| requested.eager)
 					};
 
 					// Update the graph with data and metadata.
@@ -199,7 +199,7 @@ impl Component {
 					let eager = {
 						let graph = state.graph.lock().unwrap();
 						let requested = graph.get_process_requested(&message.id);
-						requested.is_none_or(|requested| requested.eager)
+						requested.map_or(state.arg.eager, |requested| requested.eager)
 					};
 					let data: tg::process::Data = serde_json::from_slice(&message.bytes)
 						.map_err(|error| tg::error!(!error, "failed to deserialize the process"))?;
@@ -421,12 +421,66 @@ impl Component {
 			self.sync_get_input_node_ancestor(session, state, parent.as_ref(), specifier)
 				.await?;
 		}
-		{
+		let children = if state.arg.eager {
+			Vec::new()
+		} else {
+			match &message {
+				tg::sync::PutNodeMessage::Group(message) => message.children.clone(),
+				tg::sync::PutNodeMessage::Object(_)
+				| tg::sync::PutNodeMessage::Process(_)
+				| tg::sync::PutNodeMessage::Secret(_) => Vec::new(),
+				tg::sync::PutNodeMessage::Organization(message) => message.children.clone(),
+				tg::sync::PutNodeMessage::Sandbox(message) => {
+					if state.arg.sandbox_processes {
+						message
+							.processes
+							.iter()
+							.cloned()
+							.map(tg::Id::from)
+							.collect()
+					} else {
+						Vec::new()
+					}
+				},
+				tg::sync::PutNodeMessage::Tag(message) => {
+					if message.target_included {
+						vec![message.target.clone()]
+					} else {
+						Vec::new()
+					}
+				},
+				tg::sync::PutNodeMessage::User(message) => message.children.clone(),
+			}
+		};
+		let enqueue = {
 			let mut graph = state.graph.lock().unwrap();
 			if let Some((_, specifier)) = &ancestor {
 				graph.resolve_local_selector(specifier, id.clone());
 			}
+			let mut enqueue = Vec::new();
+			if !children.is_empty() {
+				let mut local_tokens = graph.get_node_local_tokens(&id);
+				let mut remote_tokens = graph.get_node_remote_tokens(&id);
+				if let Some((_, specifier)) = &ancestor {
+					let selector = tg::Selector::Specifier(specifier.clone());
+					local_tokens.inherit(&state.arg.root_tokens(&selector).local_entry());
+					if let Some(root) = state.arg.get.iter().find(|node| node.node == selector) {
+						remote_tokens.inherit(&root.options.tokens.local_entry());
+					}
+				}
+				for child in children {
+					graph.insert_local_root(child.clone());
+					graph.update_root_tokens(&child, &local_tokens, &remote_tokens);
+					enqueue.push((child, local_tokens.clone(), remote_tokens.clone()));
+				}
+			}
 			graph.update_node_local_message(message)?;
+			enqueue
+		};
+		for (child, local_tokens, remote_tokens) in enqueue {
+			state
+				.queue
+				.enqueue(false, child, local_tokens, remote_tokens)?;
 		}
 		state.progress.increment_transferred_node(&id);
 		if state.graph.lock().unwrap().end_local() {
