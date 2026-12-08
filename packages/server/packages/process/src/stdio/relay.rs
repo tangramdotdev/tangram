@@ -3,9 +3,11 @@ use {bytes::Bytes, tangram_client::prelude::*, tangram_messenger::relay};
 pub(crate) use crate::__tangram_server_process_stdio_relay_attempt as attempt;
 
 /// A stdio protocol message from the side that reads the stdio data back to the side that writes it.
+#[derive(Clone)]
 pub(crate) struct Ack(pub(crate) tg::process::stdio::read::ClientMessage);
 
 /// The stdio data carried on a relay.
+#[derive(Clone)]
 pub(crate) struct Data(pub(crate) tg::process::stdio::write::Data);
 
 /// Get the subject on which the side that writes the stdio data sends it.

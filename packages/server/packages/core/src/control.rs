@@ -42,7 +42,7 @@ impl Server {
 		>,
 	) -> tg::Result<Response>
 	where
-		I: Payload,
+		I: Clone + Payload,
 		Response: Send + 'static,
 		O: Clone + Payload,
 	{
@@ -65,7 +65,7 @@ impl Server {
 		>,
 	) -> tg::Result<futures::future::BoxFuture<'static, tg::Result<Response>>>
 	where
-		I: Payload,
+		I: Clone + Payload,
 		Response: Send + 'static,
 		O: Clone + Payload,
 	{
