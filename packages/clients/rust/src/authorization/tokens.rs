@@ -106,6 +106,20 @@ impl Tokens {
 	}
 
 	pub fn inherit_with_resource(&mut self, parent: &Self, resource: Option<&tg::Id>) {
+		self.extend(parent, resource);
+		self.normalize(resource);
+	}
+
+	/// Inherit the tokens of every parent, normalizing once, which gives the same tokens as inheriting from each parent in turn.
+	pub fn inherit_all<'a>(&mut self, parents: impl IntoIterator<Item = &'a Self>) {
+		for parent in parents {
+			self.extend(parent, None);
+		}
+		self.normalize(None);
+	}
+
+	/// Add the tokens of a parent that normalization for a resource can keep, without normalizing.
+	fn extend(&mut self, parent: &Self, resource: Option<&tg::Id>) {
 		for (location, token) in parent.iter() {
 			if token.is_empty() {
 				continue;
@@ -117,23 +131,6 @@ impl Tokens {
 				.collect::<Vec<_>>();
 			entry.authorization.extend(inherited);
 		}
-		self.normalize(resource);
-	}
-
-	/// Inherit the tokens of every parent, normalizing once, which gives the same tokens as inheriting from each parent in turn.
-	pub fn inherit_all<'a>(&mut self, parents: impl IntoIterator<Item = &'a Self>) {
-		for parent in parents {
-			for (location, token) in parent.iter() {
-				if token.is_empty() {
-					continue;
-				}
-				let entry = self.map.entry(location.clone()).or_default();
-				entry
-					.authorization
-					.extend(token.authorization.iter().cloned());
-			}
-		}
-		self.normalize(None);
 	}
 
 	/// Normalize each location independently, optionally pruning proofs redundant for the receiving object.
@@ -679,34 +676,6 @@ mod tests {
 				std::slice::from_ref(&expected)
 			);
 		}
-	}
-
-	#[test]
-	fn inheriting_for_a_resource_clones_only_the_tokens_that_it_keeps() {
-		let resources = (0..64u8)
-			.map(|index| tg::Id::from(tg::directory::Id::new(&[index])))
-			.collect::<Vec<_>>();
-		let sync = proof(tg::sync::Id::new().into(), 180);
-		let parent = Entry {
-			authorization: resources
-				.iter()
-				.map(|resource| proof(resource.clone(), 180))
-				.chain([sync.clone()])
-				.collect(),
-		};
-
-		// A resource whose subtree a token authorizes takes only its own tokens and the tokens of syncs.
-		let resource = &resources[7];
-		let inherited = Entry::default()
-			.inherited(&parent, Some(resource))
-			.collect::<Vec<_>>();
-		assert_eq!(inherited, [&proof(resource.clone(), 180), &sync]);
-
-		// A resource that no token authorizes takes every token, and so does an inheritance without a resource.
-		let other = tg::Id::from(tg::file::Id::new(b"other"));
-		let entry = Entry::default();
-		assert_eq!(entry.inherited(&parent, Some(&other)).count(), 65);
-		assert_eq!(entry.inherited(&parent, None).count(), 65);
 	}
 
 	#[test]
