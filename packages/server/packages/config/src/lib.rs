@@ -382,7 +382,7 @@ pub struct Checkin {
 
 	pub checkout: CheckinCheckout,
 
-	/// How a checkin with checkout pointers copies each file to a temp before it hashes the copy.
+	/// How a checkin with checkout pointers copies each file that is not checked out yet to a temp, whose hash must match the hash of the file.
 	pub copy: CheckinCopy,
 
 	pub solve: CheckinSolve,
@@ -406,7 +406,7 @@ pub enum CheckinCopy {
 	#[default]
 	Reflink,
 
-	/// Read the file once, writing the temp while hashing the bytes that are read.
+	/// Read the file again, writing the temp while hashing the bytes that are read.
 	Stream,
 }
 
