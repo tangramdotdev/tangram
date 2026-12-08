@@ -12,7 +12,11 @@ use {
 		pin::pin,
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::{Session, config::CheckinCopy, temp::Temp},
+	tangram_server_core::{
+		Session,
+		config::{CheckinCopy, CheckinHash},
+		temp::Temp,
+	},
 	tangram_util::{iter::Ext as _, path},
 };
 
@@ -24,21 +28,23 @@ pub(super) struct CheckinCheckoutArg<'a> {
 	pub next: usize,
 	pub progress: &'a tg::progress::Handle<super::TaskOutput>,
 	pub root: &'a Path,
+	pub temps: &'a mut super::blob::Temps,
 }
 
-/// A file to check out, with the blob that the checkin hashed in place.
+/// A file to check out, with the blob that the checkin hashed in place, or the temp that holds the copy that the checkin hashed.
 struct CheckoutFile {
 	blob: tg::blob::Id,
 	id: tg::object::Id,
 	metadata: std::fs::Metadata,
 	path: PathBuf,
 	references: Vec<tg::Reference>,
+	temp: Option<Temp>,
 }
 
 /// A reader that writes every byte that it reads to an output.
-struct Tee {
-	destination: std::fs::File,
-	source: std::fs::File,
+pub(super) struct Tee {
+	pub destination: std::fs::File,
+	pub source: std::fs::File,
 }
 
 impl Component {
@@ -56,6 +62,7 @@ impl Component {
 			next,
 			progress,
 			root,
+			temps,
 		} = arg;
 		let put = if arg.options.destructive {
 			progress.spinner("checking", "checking");
@@ -82,10 +89,11 @@ impl Component {
 				path = %root.display(),
 			)
 			.await;
+			let hash = session.server.config.checkin.hash;
 			let files = graph
 				.nodes
 				.range(next..)
-				.filter_map(|(_, node)| {
+				.filter_map(|(index, node)| {
 					let metadata = node.path_metadata.as_ref()?.clone();
 					let file = node.variant.try_unwrap_file_ref().ok()?;
 					let id = node.id.as_ref()?.clone();
@@ -95,12 +103,17 @@ impl Component {
 						Contents::Write(output) => output.id.clone(),
 					};
 					let references = file.dependencies.keys().cloned().collect::<Vec<_>>();
+					let temp = match hash {
+						CheckinHash::Copy => Some(temps.remove(index)?),
+						CheckinHash::Source => None,
+					};
 					let file = CheckoutFile {
 						blob,
 						id,
 						metadata,
 						path,
 						references,
+						temp,
 					};
 					Some(file)
 				})
@@ -489,10 +502,11 @@ impl Component {
 				metadata,
 				path,
 				references,
+				temp,
 			} = file;
 			let size = metadata.len();
 
-			// If the file is already checked out, then record a put token for it while holding its mutex, so that the cleaner cannot remove it, and continue without copying the file.
+			// If the file is already checked out, then record a put token for it while holding its mutex, so that the cleaner cannot remove it, and continue without copying the file. Dropping a temp removes it.
 			let checkout = tg::Id::from(id.clone());
 			let checkout_path = session.server.checkout_path().join(id.to_string());
 			let guard = puts.lock_sync(&checkout);
@@ -506,46 +520,53 @@ impl Component {
 				continue;
 			}
 
-			// Copy the file to a temp and hash the copy, so that the bytes that are checked out are the bytes that were hashed. The hash reports the bytes of the copy as progress.
-			let temp = Temp::new(&session.server);
-			let mut reader: Box<dyn std::io::Read> = match copy {
-				CheckinCopy::Reflink => {
-					reflink_copy::reflink_or_copy(&path, temp.path()).map_err(
-						|error| tg::error!(!error, path = %path.display(), "failed to copy the file"),
+			// Use the temp that the checkin copied and hashed, if there is one.
+			let temp = if let Some(temp) = temp {
+				progress.increment("bytes", size);
+				temp
+			} else {
+				// Copy the file to a temp and hash the copy, so that the bytes that are checked out are the bytes that were hashed. The hash reports the bytes of the copy as progress.
+				let temp = Temp::new(&session.server);
+				let mut reader: Box<dyn std::io::Read> = match copy {
+					CheckinCopy::Reflink => {
+						reflink_copy::reflink_or_copy(&path, temp.path()).map_err(
+							|error| tg::error!(!error, path = %path.display(), "failed to copy the file"),
+						)?;
+						let file = std::fs::File::open(temp.path()).map_err(
+							|error| tg::error!(!error, path = %temp.path().display(), "failed to open the file"),
+						)?;
+						Box::new(file)
+					},
+					CheckinCopy::Stream => {
+						let source = std::fs::File::open(&path).map_err(
+							|error| tg::error!(!error, path = %path.display(), "failed to open the file"),
+						)?;
+						let destination = std::fs::File::create_new(temp.path()).map_err(
+							|error| tg::error!(!error, path = %temp.path().display(), "failed to create the file"),
+						)?;
+						Box::new(Tee {
+							destination,
+							source,
+						})
+					},
+				};
+				let copied = session
+					.server
+					.components
+					.write
+					.write_inner_sync(session, &mut reader, None, progress)
+					.map_err(
+						|error| tg::error!(!error, path = %path.display(), "failed to hash the copy"),
 					)?;
-					let file = std::fs::File::open(temp.path()).map_err(
-						|error| tg::error!(!error, path = %temp.path().display(), "failed to open the file"),
-					)?;
-					Box::new(file)
-				},
-				CheckinCopy::Stream => {
-					let source = std::fs::File::open(&path).map_err(
-						|error| tg::error!(!error, path = %path.display(), "failed to open the file"),
-					)?;
-					let destination = std::fs::File::create_new(temp.path()).map_err(
-						|error| tg::error!(!error, path = %temp.path().display(), "failed to create the file"),
-					)?;
-					Box::new(Tee {
-						destination,
-						source,
-					})
-				},
+				drop(reader);
+				if copied.id != blob {
+					return Err(tg::error!(
+						path = %path.display(),
+						"the file was modified during the checkin"
+					));
+				}
+				temp
 			};
-			let copied = session
-				.server
-				.components
-				.write
-				.write_inner_sync(session, &mut reader, None, progress)
-				.map_err(
-					|error| tg::error!(!error, path = %path.display(), "failed to hash the copy"),
-				)?;
-			drop(reader);
-			if copied.id != blob {
-				return Err(tg::error!(
-					path = %path.display(),
-					"the file was modified during the checkin"
-				));
-			}
 
 			// Make the copied file writable so its xattrs can be updated.
 			let dst = temp.path();

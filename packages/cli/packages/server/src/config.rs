@@ -5,10 +5,10 @@ use {
 			Advanced, Archive, ArchiveQueue, Authentication, AuthenticationCache,
 			AuthenticationProviders, AuthenticationTokens, Authorization, Billing, BoolOr, Cache,
 			CapacityThreshold, CapacityThresholdDirection, Checkin, CheckinBlob, CheckinCheckout,
-			CheckinCopy, CheckinSolve, Checkout, ClientProcessControl, CloudHypervisorBackend,
-			Config, Control, Database, DatabaseIndexQueue, DatabasePool, Dax, FdbIndex,
-			FdbIndexRead, FdbIndexVerification, FdbIndexWrite, FilesystemProjectIds, FjallCache,
-			Github, Http, HttpListener, HttpTls, IdMap, Index, IndexQueue, Indexer,
+			CheckinCopy, CheckinHash, CheckinSolve, Checkout, ClientProcessControl,
+			CloudHypervisorBackend, Config, Control, Database, DatabaseIndexQueue, DatabasePool,
+			Dax, FdbIndex, FdbIndexRead, FdbIndexVerification, FdbIndexWrite, FilesystemProjectIds,
+			FjallCache, Github, Http, HttpListener, HttpTls, IdMap, Index, IndexQueue, Indexer,
 			IndexerBillingCleanup, IndexerCache, IndexerCapture, IndexerCleaning,
 			IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerLogCache, IndexerObjectCache,
 			IndexerPartitions, IndexerQueue, IndexerRequest, IndexerUpdate, IndexerUpdates,
@@ -622,6 +622,9 @@ fn resolve_checkin(source: Checkin) -> server::Checkin {
 	if let Some(source) = source.copy {
 		target.copy = resolve_checkin_copy(source);
 	}
+	if let Some(source) = source.hash {
+		target.hash = resolve_checkin_hash(source);
+	}
 	if let Some(source) = source.solve {
 		target.solve = resolve_checkin_solve(source);
 	}
@@ -651,6 +654,13 @@ fn resolve_checkin_copy(source: CheckinCopy) -> server::CheckinCopy {
 	match source {
 		CheckinCopy::Reflink => server::CheckinCopy::Reflink,
 		CheckinCopy::Stream => server::CheckinCopy::Stream,
+	}
+}
+
+fn resolve_checkin_hash(source: CheckinHash) -> server::CheckinHash {
+	match source {
+		CheckinHash::Copy => server::CheckinHash::Copy,
+		CheckinHash::Source => server::CheckinHash::Source,
 	}
 }
 
