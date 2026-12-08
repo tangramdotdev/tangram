@@ -1145,14 +1145,14 @@ while True:
 	let job = job spawn {
 		^python3 -c $script $lock $manager $ready $ping $pong | complete | job send 0
 	}
-	open --raw $ready | ignore
+	open --raw $ready | collect | ignore
 	{ job: $job, ping: $ping, pong: $pong }
 }
 
 # Wait for a stubborn server to answer, which shows that it is still running.
 export def "stubborn_server ping" [server: record] {
 	'ping' | save --append $server.ping
-	open --raw $server.pong | ignore
+	open --raw $server.pong | collect | ignore
 }
 
 # Wait until a server's log contains some text, following the log rather than polling it.
