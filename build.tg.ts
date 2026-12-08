@@ -489,13 +489,27 @@ export const testProxy = async () => {
 };
 
 export type IntegrationArg = {
+	/** The greatest number of tests from one directory that run in one sandbox. A change to a test runs the other tests of its sandbox again. Default: 16. */
+	batchSize?: number;
+
 	/** Regular expressions that select tests by their paths relative to packages/tests/tests. */
 	filters?: Array<string>;
+
+	/** The number of tests that run at the same time in one sandbox. Default: 1. */
+	jobs?: number;
 };
 
 /** Run the integration tests in cached sandboxes, with Tangram and the test runner built on the host in target/integration. Run it with `tg run ./build.tg.ts#testIntegration`. */
 export const testIntegration = async (arg: IntegrationArg = {}) => {
-	const { filters = [] } = arg;
+	const { batchSize = 16, filters = [], jobs = 1 } = arg;
+	tg.assert(
+		Number.isInteger(batchSize) && batchSize >= 1,
+		"the batch size must be a positive integer",
+	);
+	tg.assert(
+		Number.isInteger(jobs) && jobs >= 1,
+		"the number of jobs must be a positive integer",
+	);
 	const host = std.triple.host();
 	const { cwd: root } = await context();
 
@@ -637,7 +651,7 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 		},
 	);
 
-	// Group the tests into batches of at most 16 tests from one directory.
+	// Group the tests into batches of at most the batch size from one directory.
 	const directories = new Map<string, Array<string>>();
 	for (const test of selected) {
 		const directory = test.includes("/")
@@ -647,7 +661,6 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 		tests.push(test);
 		directories.set(directory, tests);
 	}
-	const batchSize = 16;
 	const batches: Array<{ directory: string; tests: Array<string> }> = [];
 	for (const [directory, tests] of directories) {
 		for (let start = 0; start < tests.length; start += batchSize) {
@@ -655,7 +668,7 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 		}
 	}
 
-	// Run tests from one directory in a sandbox, one test at a time, and read each test's result from the runner's output. A run name makes the command unique, so that its result does not come from the cache.
+	// Run tests from one directory in a sandbox, and read each test's result from the runner's output. A run name makes the command unique, so that its result does not come from the cache.
 	const runTests = async (
 		directory: string,
 		tests: Array<string>,
@@ -711,7 +724,7 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 			unshare --user --map-user 1000 --map-group 1000 --mount --keep-caps \\
 				sh -c 'mount --bind "$1" "$2" && mount --bind "$3" "$4" && mount --bind "$5" /etc/passwd && shift 5 && exec tangram_tests_runner "$@"' \\
 				sh ${batchRepository} '${root}' "$PWD/copy" '${root}/${path}' "$PWD/passwd" \\
-				run --jobs 1 --no-progress-details -- ${filters} 2> log || true
+				run --jobs ${`${jobs}`} --no-progress-details -- ${filters} 2> log || true
 			cat log >&2
 			cp log ${tg.output}
 		`
