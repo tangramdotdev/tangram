@@ -82,24 +82,15 @@ impl Component {
 		Vec<tangram_index::permission::put::Arg>,
 	)> {
 		let config = &session.server.config.process;
-		let mut permissions = tangram_server_process_core::permission::creator_permission_arg(
+		let permissions = tangram_server_process_core::permission::spawn_permission_args(
 			&data.creator,
+			&data.owner,
+			public,
 			id,
 			data.created_at,
 			config.permission_time_to_live,
 			config.permission_time_to_touch,
-		)?
-		.into_iter()
-		.collect::<Vec<_>>();
-		if public {
-			let permission = tangram_server_process_core::permission::public_permission_arg(
-				id,
-				data.created_at,
-				config.permission_time_to_live,
-				config.permission_time_to_touch,
-			)?;
-			permissions.push(permission);
-		}
+		)?;
 		let roots = data
 			.command
 			.objects()

@@ -239,15 +239,24 @@ impl Component {
 				.as_secs()
 				.to_i64()
 				.unwrap();
+		let config = &session.server.config.process;
 		let mut subjects = Vec::new();
 		match &session.context.principal {
 			tg::Principal::Anonymous | tg::Principal::Root => (),
 			principal => subjects.push(principal.try_to_subject()?),
 		}
-		if arg.public || matches!(session.context.principal, tg::Principal::Anonymous) {
+		let owner_permission = tangram_server_process_core::permission::owner_permission_arg(
+			&arg.data.owner,
+			id,
+			now,
+			config.permission_time_to_live,
+			config.permission_time_to_touch,
+		)?;
+		if owner_permission.is_none()
+			&& (arg.public || matches!(session.context.principal, tg::Principal::Anonymous))
+		{
 			subjects.push(tg::authorization::Subject::Public);
 		}
-		let config = &session.server.config.process;
 		let permissions = tg::authorization::permission::process::Set::NODE;
 		for subject in subjects {
 			let permission = tangram_server_process_core::permission::permission_arg(
@@ -260,6 +269,7 @@ impl Component {
 			)?;
 			put_process_arg.permissions.push(permission);
 		}
+		put_process_arg.permissions.extend(owner_permission);
 		put_process_arg.account = session
 			.server
 			.components

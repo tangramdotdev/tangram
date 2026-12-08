@@ -27,6 +27,62 @@ pub fn creator_permission_arg(
 	Ok(Some(arg))
 }
 
+/// Create the direct permissions for a newly spawned process: the creator's parent permission, a public parent permission when the owner is anonymous, and the temporary public permission when the process is public and not already granted public parent permission.
+pub fn spawn_permission_args(
+	creator: &tg::Principal,
+	owner: &tg::Principal,
+	public: bool,
+	id: &tg::process::Id,
+	created_at: i64,
+	time_to_live: std::time::Duration,
+	time_to_touch: std::time::Duration,
+) -> tg::Result<Vec<tangram_index::permission::put::Arg>> {
+	let mut permissions = Vec::new();
+	if let Some(permission) =
+		creator_permission_arg(creator, id, created_at, time_to_live, time_to_touch)?
+	{
+		permissions.push(permission);
+	}
+	let anonymous_creator = matches!(creator, tg::Principal::Anonymous);
+	let anonymous_owner = matches!(owner, tg::Principal::Anonymous);
+	if !anonymous_creator
+		&& let Some(permission) =
+			owner_permission_arg(owner, id, created_at, time_to_live, time_to_touch)?
+	{
+		permissions.push(permission);
+	}
+	if public && !anonymous_creator && !anonymous_owner {
+		let permission = public_permission_arg(id, created_at, time_to_live, time_to_touch)?;
+		permissions.push(permission);
+	}
+	Ok(permissions)
+}
+
+/// Create the permission that lets anyone use a process that the anonymous principal owns, because the anonymous principal holds no permissions of its own.
+pub fn owner_permission_arg(
+	principal: &tg::Principal,
+	id: &tg::process::Id,
+	created_at: i64,
+	time_to_live: std::time::Duration,
+	time_to_touch: std::time::Duration,
+) -> tg::Result<Option<tangram_index::permission::put::Arg>> {
+	if !matches!(principal, tg::Principal::Anonymous) {
+		return Ok(None);
+	}
+	let permissions = tg::authorization::permission::process::Set::from_permission(
+		tg::authorization::permission::process::Permission::Parent,
+	);
+	let arg = permission_arg(
+		tg::authorization::Subject::Public,
+		permissions,
+		id,
+		created_at,
+		time_to_live,
+		time_to_touch,
+	)?;
+	Ok(Some(arg))
+}
+
 /// Create the temporary permission that lets anyone read a public process, its children, and their command, error, log, and output objects.
 pub fn public_permission_arg(
 	id: &tg::process::Id,

@@ -554,26 +554,19 @@ impl Component {
 				.as_ref()
 				.ok_or_else(|| tg::error!("a process on the shortcut path must have a parent"))?;
 
-			// Give the parent, which is the process's creator, its permission, and give a public process the public permission, which apply only if the put is accepted.
+			// Give the parent, which is the process's creator, its permission, give the public permission when the owner is anonymous or the process is public, and apply them only if the put is accepted.
 			let config = &session.server.config.process;
 			let creator = tg::Principal::Process(parent.clone());
-			let permission = tangram_server_process_core::permission::creator_permission_arg(
+			let permissions = tangram_server_process_core::permission::spawn_permission_args(
 				&creator,
+				&data.owner,
+				public,
 				&id,
 				touched_at,
 				config.permission_time_to_live,
 				config.permission_time_to_touch,
 			)?;
-			captures.permissions.extend(permission);
-			if public {
-				let permission = tangram_server_process_core::permission::public_permission_arg(
-					&id,
-					touched_at,
-					config.permission_time_to_live,
-					config.permission_time_to_touch,
-				)?;
-				captures.permissions.push(permission);
-			}
+			captures.permissions.extend(permissions);
 
 			// Give the process the parent's access to its command.
 			let destination = id.clone().into();
