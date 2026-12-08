@@ -1822,6 +1822,7 @@ mod tests {
 	};
 
 	mod budget;
+	mod fanout;
 	mod resume;
 
 	#[test]
