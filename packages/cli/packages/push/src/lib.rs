@@ -263,7 +263,7 @@ pub fn print_push_or_pull_amounts(cli: &Cli, action: &str, amounts: &tg::push::A
 impl Eager {
 	#[must_use]
 	pub fn get(&self) -> bool {
-		self.eager.or(self.lazy.map(|v| !v)).unwrap_or(true)
+		self.eager.or(self.lazy.map(|v| !v)).unwrap_or(false)
 	}
 }
 

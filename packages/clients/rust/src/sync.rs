@@ -398,6 +398,10 @@ pub enum PutNodeMessage {
 	tangram_serialize::Serialize,
 )]
 pub struct PutNodeGroupMessage {
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[tangram_serialize(default, id = 4, skip_serializing_if = "Vec::is_empty")]
+	pub children: Vec<tg::Id>,
+
 	#[tangram_serialize(id = 0)]
 	pub id: tg::group::Id,
 
@@ -443,6 +447,10 @@ pub struct PutNodeObjectMessage {
 	tangram_serialize::Serialize,
 )]
 pub struct PutNodeOrganizationMessage {
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[tangram_serialize(default, id = 3, skip_serializing_if = "Vec::is_empty")]
+	pub children: Vec<tg::Id>,
+
 	#[tangram_serialize(id = 0)]
 	pub id: tg::organization::Id,
 
@@ -549,6 +557,10 @@ pub struct PutNodeTagMessage {
 	#[tangram_serialize(id = 1)]
 	pub target: tg::Id,
 
+	#[serde(default, skip_serializing_if = "is_false")]
+	#[tangram_serialize(default, id = 6, skip_serializing_if = "is_false")]
+	pub target_included: bool,
+
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Vec::is_empty")]
 	pub tokens: Vec<tg::authorization::Token>,
@@ -563,6 +575,10 @@ pub struct PutNodeTagMessage {
 	tangram_serialize::Serialize,
 )]
 pub struct PutNodeUserMessage {
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[tangram_serialize(default, id = 4, skip_serializing_if = "Vec::is_empty")]
+	pub children: Vec<tg::Id>,
+
 	#[tangram_serialize(id = 0)]
 	pub emails: Vec<String>,
 

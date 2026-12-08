@@ -347,6 +347,7 @@ impl Component {
 			.map(|object| object.map(Into::into))
 			.collect();
 		let arg = crate::PushProcessObjectsArg {
+			eager: false,
 			join: Some(tg::sync::Join::Attach(nonce)),
 			location: location.clone(),
 			nodes,

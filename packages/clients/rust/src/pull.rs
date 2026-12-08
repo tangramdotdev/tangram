@@ -71,7 +71,7 @@ impl Default for Arg {
 		Self {
 			ancestors: tg::node::AncestorsPull::default(),
 			destination: Some(tg::Location::Local(tg::location::Local::default())),
-			eager: true,
+			eager: false,
 			force: false,
 			group_children: false,
 			nodes: Vec::new(),
