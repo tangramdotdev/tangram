@@ -302,6 +302,7 @@ impl Config {
 				"runner progress channel capacity",
 				self.runner.progress_channel_capacity,
 			),
+			("runner push concurrency", self.runner.push_concurrency),
 			(
 				"runner sandbox channel capacity",
 				self.runner.sandbox_channel_capacity,

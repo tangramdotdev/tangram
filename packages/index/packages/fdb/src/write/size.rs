@@ -44,6 +44,9 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 		// A delete of a permission, its reverse, its expiration, and the update that it enqueues.
 		tangram_index::Write::DeletePermission(_) => 4 * RELATION,
 
+		// A delete of a runner push and its created at key.
+		tangram_index::Write::DeleteRunnerPush(_) => 2 * RELATION,
+
 		// A delete of a record and its clean key.
 		tangram_index::Write::DeleteSandbox(_) => RECORD + 2 * RELATION,
 
@@ -93,6 +96,11 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 
 		// A put of a record and its scheduler's relation.
 		tangram_index::Write::PutRunner(_) => RECORD + 2 * RELATION,
+
+		// A put of a runner push and its created at key.
+		tangram_index::Write::PutRunnerPush(arg) => {
+			RECORD + arg.push.objects.len() * RELATION + RELATION
+		},
 
 		// A put of a record, its clean key, its relations to its principal, runner, and scheduler, its permissions, and the process that it carries.
 		tangram_index::Write::PutSandbox(arg) => {

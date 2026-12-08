@@ -72,7 +72,7 @@ fn spawn_command_authorization_tokens_for_sync_survive_forwarding() {
 			);
 			let json = serde_json::to_value(&command).unwrap();
 			let command = serde_json::from_value(json).unwrap();
-			let objects = Component::spawn_process_command_nodes(&command).unwrap();
+			let objects = Component::spawn_process_command_objects(&command).unwrap();
 			assert_eq!(objects.len(), count);
 			for object in objects {
 				assert_eq!(
@@ -114,13 +114,13 @@ fn spawn_command_uses_push_output_tokens() {
 		let mut command = tg::Referent::with_node(node);
 		let mut expected = std::collections::BTreeMap::new();
 		let mut tokens = tg::authorization::Tokens::default();
-		for object in Component::spawn_process_command_nodes(&command).unwrap() {
+		for object in Component::spawn_process_command_objects(&command).unwrap() {
 			let body = tg::authorization::Body {
 				expires_at: i64::MAX,
 				permissions: vec![tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Subtree,
 				)],
-				resource: object.node.clone(),
+				resource: object.node.clone().into(),
 			};
 			let token = tg::authorization::Token::sign(body, &key).unwrap();
 			tokens.insert_authorization(location.clone(), token.clone());
@@ -132,7 +132,7 @@ fn spawn_command_uses_push_output_tokens() {
 		Component::update_spawn_process_command_for_location(&mut command, &location);
 
 		// Verify that each command object carries its authorization token from the push.
-		let objects = Component::spawn_process_command_nodes(&command).unwrap();
+		let objects = Component::spawn_process_command_objects(&command).unwrap();
 		assert_eq!(objects.len(), expected.len());
 		for object in objects {
 			assert_eq!(

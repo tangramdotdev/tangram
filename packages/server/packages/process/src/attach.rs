@@ -282,6 +282,34 @@ impl Component {
 		location: &tg::Location,
 		nonce: tg::process::Nonce,
 	) -> oneshot::Receiver<tg::Result<()>> {
+		if session
+			.server
+			.components
+			.runner
+			.local_runner_id(&session.server)
+			.is_some()
+		{
+			let objects = match Self::spawn_process_command_objects(command) {
+				Ok(objects) => objects,
+				Err(error) => {
+					let (sender, receiver) = oneshot::channel();
+					sender.send(Err(error)).ok();
+					return receiver;
+				},
+			};
+			if objects.is_empty() {
+				let (sender, receiver) = oneshot::channel();
+				sender.send(Ok(())).ok();
+				return receiver;
+			}
+			return session.server.components.runner.push_attach_command(
+				session,
+				location.clone(),
+				nonce,
+				objects,
+			);
+		}
+
 		// Keep transferring after the connection has been dropped.
 		let (sender, receiver) = oneshot::channel();
 		let component = self.clone();
@@ -308,17 +336,20 @@ impl Component {
 		location: &tg::Location,
 		nonce: tg::process::Nonce,
 	) -> tg::Result<()> {
-		let nodes = Self::spawn_process_command_nodes(command)?;
-		if nodes.is_empty() {
+		let objects = Self::spawn_process_command_objects(command)?;
+		if objects.is_empty() {
 			return Ok(());
 		}
 		tangram_server_core::checkpoint!(session.server, "process.attach.command.push.started")
 			.await;
+		let nodes = objects
+			.into_iter()
+			.map(|object| object.map(Into::into))
+			.collect();
 		let arg = crate::PushProcessObjectsArg {
 			join: Some(tg::sync::Join::Attach(nonce)),
 			location: location.clone(),
 			nodes,
-			process_command_objects: true,
 			sync: None,
 		};
 		let output = self.push_process_objects(session, arg).await?;

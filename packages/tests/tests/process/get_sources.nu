@@ -17,7 +17,7 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: default, stdio_drained_ttl: 0, token: $created.token.token },
 }
 let finish_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.finish | from json | get watch
-let retention_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.control.retention.finished | from json | get watch
+let retention_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.control.linger.finished | from json | get watch
 let path = artifact { tangram.ts: 'export default () => { console.log("finished log"); return "done"; };' }
 let id = checkin push $local_owner $path --token $root_token
 let process = tg --url $local_owner.url --token $root_token build --no-tokens --detach $id | referent node
@@ -44,7 +44,7 @@ for operation in [get status children] {
 
 # Retain finished control state while the owner transfers its finished log.
 tg --url $runner.url --token $root_token checkpoint unwatch runner.process.finish $finish_watch
-tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.control.retention.finished $retention_watch | ignore
+tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.control.linger.finished $retention_watch | ignore
 tg --url $local_owner.url --token $root_token index
 let indexed = tg --url $local_owner.url --token $root_token get $process | from json
 assert ($indexed.log? | is-not-empty) "the finished index must contain a finished log"
@@ -90,4 +90,4 @@ let output = tg --url $runner.url --token $root_token get --remote $process | fr
 assert equal ($output.log | referent node) ($indexed.log | referent node)
 let log = tg --url $local_owner.url --token $root_token process log $process | str trim
 assert equal $log 'finished log'
-tg --url $runner.url --token $root_token checkpoint unwatch runner.process.control.retention.finished $retention_watch
+tg --url $runner.url --token $root_token checkpoint unwatch runner.process.control.linger.finished $retention_watch

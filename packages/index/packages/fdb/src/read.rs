@@ -343,6 +343,12 @@ impl Index {
 				let output = crate::propagate!(result);
 				tangram_index::read::Response::TryGetRunner(output)
 			},
+			tangram_index::read::Request::GetRunnerPushes { runner } => {
+				let result =
+					Self::get_runner_pushes_with_transaction(transaction, subspace, runner).await;
+				let output = crate::propagate!(result);
+				tangram_index::read::Response::GetRunnerPushes(output)
+			},
 			tangram_index::read::Request::GetRunnerSandboxes { runner } => {
 				let result =
 					Self::get_runner_sandboxes_with_transaction(transaction, subspace, runner)

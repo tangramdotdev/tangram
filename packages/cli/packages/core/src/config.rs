@@ -2001,10 +2001,9 @@ pub struct Runner {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub progress_update_interval: Option<Duration>,
 
-	/// The time that a graceful stop of the runner waits for the pushes of finished processes' objects before it abandons them.
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	/// The maximum number of object pushes that the runner runs concurrently.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub push_drain_timeout: Option<Duration>,
+	pub push_concurrency: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub remote: Option<String>,

@@ -160,6 +160,11 @@ impl Index {
 						std::slice::from_ref(arg),
 					));
 				},
+				tangram_index::Write::DeleteRunnerPush(arg) => {
+					crate::propagate!(
+						Self::delete_runner_push_with_transaction(txn, subspace, arg).await
+					);
+				},
 				tangram_index::Write::DeleteSandbox(arg) => {
 					crate::propagate!(
 						Self::delete_sandboxes_with_transaction(
@@ -343,6 +348,11 @@ impl Index {
 					if let Err(error) = result {
 						return Ok(ControlFlow::Break(Err(error)));
 					}
+				},
+				tangram_index::Write::PutRunnerPush(arg) => {
+					crate::propagate!(
+						Self::put_runner_push_with_transaction(txn, subspace, arg).await
+					);
 				},
 				tangram_index::Write::PutSandbox(arg) => {
 					let result = crate::propagate!(

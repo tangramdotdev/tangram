@@ -108,6 +108,8 @@ pub enum Kind {
 	SchedulerProcessDeletedAt = 98,
 	UnfinishedProcess = 99,
 	Secret = 100,
+	RunnerPush = 101,
+	RunnerPushCreatedAt = 102,
 }
 
 impl fdbt::TuplePack for Key {
@@ -281,6 +283,32 @@ impl fdbt::TuplePack for Key {
 			Key::Runner(crate::runner::Key::Runner(runner)) => {
 				(Kind::Runner.to_i32().unwrap(), runner.to_bytes().as_ref()).pack(w, tuple_depth)
 			},
+
+			Key::Runner(crate::runner::Key::RunnerPush {
+				priority,
+				runner,
+				sequence,
+			}) => (
+				Kind::RunnerPush.to_i32().unwrap(),
+				runner.to_bytes().as_ref(),
+				priority.to_i32().unwrap(),
+				*sequence,
+			)
+				.pack(w, tuple_depth),
+
+			Key::Runner(crate::runner::Key::RunnerPushCreatedAt {
+				created_at,
+				priority,
+				runner,
+				sequence,
+			}) => (
+				Kind::RunnerPushCreatedAt.to_i32().unwrap(),
+				*created_at,
+				runner.to_bytes().as_ref(),
+				priority.to_i32().unwrap(),
+				*sequence,
+			)
+				.pack(w, tuple_depth),
 
 			Key::Runner(crate::runner::Key::RunnerSandbox { runner, sandbox }) => (
 				Kind::RunnerSandbox.to_i32().unwrap(),
@@ -1096,6 +1124,48 @@ impl fdbt::TupleUnpack<'_> for Key {
 				let runner = tg::runner::Id::from_slice(&runner)
 					.map_err(|_| fdbt::PackError::Message("invalid runner id".into()))?;
 				Ok((input, Key::Runner(crate::runner::Key::Runner(runner))))
+			},
+
+			Kind::RunnerPush => {
+				let (input, runner): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let (input, priority): (_, i32) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let (input, sequence): (_, u64) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let runner = tg::runner::Id::from_slice(&runner)
+					.map_err(|_| fdbt::PackError::Message("invalid runner id".into()))?;
+				let priority = tangram_index::runner::push::Priority::from_i32(priority)
+					.ok_or_else(|| {
+						fdbt::PackError::Message("invalid runner push priority".into())
+					})?;
+				Ok((
+					input,
+					Key::Runner(crate::runner::Key::RunnerPush {
+						priority,
+						runner,
+						sequence,
+					}),
+				))
+			},
+
+			Kind::RunnerPushCreatedAt => {
+				let (input, created_at): (_, i64) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let (input, runner): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let (input, priority): (_, i32) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let (input, sequence): (_, u64) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let runner = tg::runner::Id::from_slice(&runner)
+					.map_err(|_| fdbt::PackError::Message("invalid runner id".into()))?;
+				let priority = tangram_index::runner::push::Priority::from_i32(priority)
+					.ok_or_else(|| {
+						fdbt::PackError::Message("invalid runner push priority".into())
+					})?;
+				Ok((
+					input,
+					Key::Runner(crate::runner::Key::RunnerPushCreatedAt {
+						created_at,
+						priority,
+						runner,
+						sequence,
+					}),
+				))
 			},
 
 			Kind::RunnerSandbox => {

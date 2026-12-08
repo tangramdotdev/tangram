@@ -3,6 +3,17 @@ use tangram_client::prelude::*;
 #[derive(Clone, Debug)]
 pub enum Key {
 	Runner(tg::runner::Id),
+	RunnerPush {
+		priority: tangram_index::runner::push::Priority,
+		runner: tg::runner::Id,
+		sequence: u64,
+	},
+	RunnerPushCreatedAt {
+		created_at: i64,
+		priority: tangram_index::runner::push::Priority,
+		runner: tg::runner::Id,
+		sequence: u64,
+	},
 	RunnerSandbox {
 		runner: tg::runner::Id,
 		sandbox: tg::sandbox::Id,

@@ -15,8 +15,6 @@ pub struct PushProcessObjectsArg {
 
 	pub nodes: Vec<tg::Referent<tg::Id>>,
 
-	pub process_command_objects: bool,
-
 	pub sync: Option<tg::Referent<tg::sync::Id>>,
 }
 

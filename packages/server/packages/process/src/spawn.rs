@@ -823,20 +823,18 @@ impl Component {
 		Err(tg::error!("expected an output"))
 	}
 
-	pub(super) fn spawn_process_command_nodes(
+	pub(super) fn spawn_process_command_objects(
 		command: &tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
-	) -> tg::Result<Vec<tg::Referent<tg::Id>>> {
-		let nodes = match &command.node {
-			tg::Either::Left(command) => Self::spawn_process_command_referents(command)?
-				.into_iter()
-				.map(|referent| referent.map(Into::into))
-				.collect(),
+	) -> tg::Result<Vec<tg::Referent<tg::object::Id>>> {
+		let objects = match &command.node {
+			tg::Either::Left(command) => Self::spawn_process_command_referents(command)?,
 			tg::Either::Right(id) => vec![tg::Referent::new(
 				id.clone().into(),
 				command.options.clone(),
 			)],
 		};
-		Ok(nodes)
+
+		Ok(objects)
 	}
 
 	fn spawn_process_command_referents(

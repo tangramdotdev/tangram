@@ -1,6 +1,42 @@
 use {super::Index, tangram_client::prelude::*};
 
 impl Index {
+	pub async fn delete_runner_push(
+		&self,
+		arg: tangram_index::runner::push::delete::Arg,
+	) -> tg::Result<()> {
+		match self {
+			#[cfg(feature = "foundationdb")]
+			Self::Fdb(index) => index.delete_runner_push(arg).await,
+			#[cfg(feature = "lmdb")]
+			Self::Lmdb(index) => index.delete_runner_push(arg).await,
+		}
+	}
+
+	pub async fn get_runner_pushes(
+		&self,
+		runner: &tg::runner::Id,
+	) -> tg::Result<Vec<tangram_index::runner::push::Entry>> {
+		match self {
+			#[cfg(feature = "foundationdb")]
+			Self::Fdb(index) => index.get_runner_pushes(runner).await,
+			#[cfg(feature = "lmdb")]
+			Self::Lmdb(index) => index.get_runner_pushes(runner).await,
+		}
+	}
+
+	pub async fn put_runner_push(
+		&self,
+		arg: tangram_index::runner::push::put::Arg,
+	) -> tg::Result<()> {
+		match self {
+			#[cfg(feature = "foundationdb")]
+			Self::Fdb(index) => index.put_runner_push(arg).await,
+			#[cfg(feature = "lmdb")]
+			Self::Lmdb(index) => index.put_runner_push(arg).await,
+		}
+	}
+
 	pub async fn get_scheduler_runners(
 		&self,
 		scheduler: &tg::scheduler::Id,

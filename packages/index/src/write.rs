@@ -33,6 +33,9 @@ pub enum Write {
 	#[tangram_serialize(id = 4)]
 	DeleteOrganizationMember(Box<crate::organization::member::delete::Arg>),
 
+	#[tangram_serialize(id = 46)]
+	DeleteRunnerPush(Box<crate::runner::push::delete::Arg>),
+
 	#[tangram_serialize(id = 5)]
 	DeleteSandbox(Box<crate::sandbox::delete::Arg>),
 
@@ -92,6 +95,9 @@ pub enum Write {
 
 	#[tangram_serialize(id = 32)]
 	PutRunner(Box<crate::runner::put::Arg>),
+
+	#[tangram_serialize(id = 47)]
+	PutRunnerPush(Box<crate::runner::push::put::Arg>),
 
 	#[tangram_serialize(id = 17)]
 	PutSandbox(Box<crate::sandbox::put::Arg>),
@@ -262,6 +268,7 @@ impl Write {
 			Self::DeleteOrganization(_) => "delete_organization",
 			Self::DeleteOrganizationMember(_) => "delete_organization_member",
 			Self::DeletePermission(_) => "delete_permission",
+			Self::DeleteRunnerPush(_) => "delete_runner_push",
 			Self::DeleteSandbox(_) => "delete_sandbox",
 			Self::DeleteSchedulerProcess(_) => "delete_scheduler_process",
 			Self::DeleteSchedulerSandbox(_) => "delete_scheduler_sandbox",
@@ -282,6 +289,7 @@ impl Write {
 			Self::PutPermission(_) => "put_permission",
 			Self::PutProcess(_) => "put_process",
 			Self::PutRunner(_) => "put_runner",
+			Self::PutRunnerPush(_) => "put_runner_push",
 			Self::PutSandbox(_) => "put_sandbox",
 			Self::PutScheduler(_) => "put_scheduler",
 			Self::PutSchedulerProcess(_) => "put_scheduler_process",

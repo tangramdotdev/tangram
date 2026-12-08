@@ -17,6 +17,9 @@ pub enum Request {
 	GetPermissions {
 		args: Vec<crate::permission::get::Arg>,
 	},
+	GetRunnerPushes {
+		runner: tg::runner::Id,
+	},
 	GetRunnerSandboxes {
 		runner: tg::runner::Id,
 	},
@@ -149,6 +152,7 @@ pub enum Response {
 	ContainsIds(Vec<bool>),
 	GetIndexers(Vec<crate::indexer::Indexer>),
 	GetPermissions(Vec<Vec<tg::authorization::Permission>>),
+	GetRunnerPushes(Vec<crate::runner::push::Entry>),
 	GetRunnerSandboxes(Vec<tg::sandbox::Id>),
 	GetSchedulerProcesses(Vec<crate::scheduler::process::QueuedProcess>),
 	GetSchedulerRunners(Vec<tg::runner::Id>),

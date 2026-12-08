@@ -1211,8 +1211,8 @@ pub struct Runner {
 
 	pub progress_update_interval: Duration,
 
-	/// The time that a graceful stop of the runner waits for the pushes of finished processes' objects before it abandons them.
-	pub push_drain_timeout: Duration,
+	/// The maximum number of object pushes that the runner runs concurrently.
+	pub push_concurrency: usize,
 
 	pub remote: Option<String>,
 
@@ -3179,7 +3179,7 @@ impl Default for Runner {
 			progress_log_delay: Duration::from_secs(2),
 			progress_log_interval: Duration::from_secs(1),
 			progress_update_interval: Duration::from_millis(100),
-			push_drain_timeout: Duration::from_secs(30),
+			push_concurrency: 4,
 			remote: None,
 			resources: RunnerResources::default(),
 			restart_delay: Duration::from_secs(1),

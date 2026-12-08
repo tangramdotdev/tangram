@@ -19,7 +19,6 @@ impl Component {
 			join,
 			location,
 			nodes,
-			process_command_objects,
 			sync,
 		} = arg;
 
@@ -58,7 +57,7 @@ impl Component {
 			nodes,
 			organization_children: false,
 			process_children: false,
-			process_command_objects,
+			process_command_objects: false,
 			process_error_objects: false,
 			process_log_objects: false,
 			process_output_objects: false,
