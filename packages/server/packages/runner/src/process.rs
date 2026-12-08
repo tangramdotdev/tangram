@@ -2044,7 +2044,7 @@ impl Component {
 		let mut captures = tangram_index::capture::Captures::default();
 		captures.permissions.push(permission_arg);
 
-		// Give the parent of a process whose ID the runner derived the creator's permission, and give a public process the public permission, which apply only if the put is accepted.
+		// Give the parent of a process whose ID the runner derived the creator's permission, and give the public permission when the owner is anonymous or the process is public, which apply only if the put is accepted.
 		if shortcut {
 			let parent = parent.ok_or_else(
 				|| tg::error!(%id, "a process on the shortcut path must have a parent"),
@@ -2053,6 +2053,14 @@ impl Component {
 			let creator = tg::Principal::Process(parent.clone());
 			let permission = tangram_server_process_core::permission::creator_permission_arg(
 				&creator,
+				id,
+				now,
+				config.permission_time_to_live,
+				config.permission_time_to_touch,
+			)?;
+			captures.permissions.extend(permission);
+			let permission = tangram_server_process_core::permission::owner_permission_arg(
+				&data.owner,
 				id,
 				now,
 				config.permission_time_to_live,

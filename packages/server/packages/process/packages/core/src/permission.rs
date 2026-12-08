@@ -27,6 +27,31 @@ pub fn creator_permission_arg(
 	Ok(Some(arg))
 }
 
+/// Create the permission that lets anyone use a process that the anonymous principal owns, because the anonymous principal holds no permissions of its own.
+pub fn owner_permission_arg(
+	principal: &tg::Principal,
+	id: &tg::process::Id,
+	created_at: i64,
+	time_to_live: std::time::Duration,
+	time_to_touch: std::time::Duration,
+) -> tg::Result<Option<tangram_index::permission::put::Arg>> {
+	if !matches!(principal, tg::Principal::Anonymous) {
+		return Ok(None);
+	}
+	let permissions = tg::authorization::permission::process::Set::from_permission(
+		tg::authorization::permission::process::Permission::Parent,
+	);
+	let arg = permission_arg(
+		tg::authorization::Subject::Public,
+		permissions,
+		id,
+		created_at,
+		time_to_live,
+		time_to_touch,
+	)?;
+	Ok(Some(arg))
+}
+
 /// Create the temporary permission that lets anyone read a public process, its children, and their command, error, log, and output objects.
 pub fn public_permission_arg(
 	id: &tg::process::Id,

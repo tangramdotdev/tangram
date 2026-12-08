@@ -91,6 +91,16 @@ impl Component {
 		)?
 		.into_iter()
 		.collect::<Vec<_>>();
+		if data.owner != data.creator {
+			let permission = tangram_server_process_core::permission::owner_permission_arg(
+				&data.owner,
+				id,
+				data.created_at,
+				config.permission_time_to_live,
+				config.permission_time_to_touch,
+			)?;
+			permissions.extend(permission);
+		}
 		if public {
 			let permission = tangram_server_process_core::permission::public_permission_arg(
 				id,
