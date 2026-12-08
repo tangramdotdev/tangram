@@ -347,6 +347,14 @@ impl Arg {
 			descriptors.extend(options.filesystem_fd.as_mut());
 			descriptors.extend(options.fuse_fd.as_mut());
 			descriptors.extend(options.user_namespace_fd.as_mut());
+			for bind in options
+				.mounts
+				.binds
+				.iter_mut()
+				.chain(&mut options.mounts.ro_binds)
+			{
+				descriptors.extend(bind.fd.as_mut());
+			}
 			if let Some(Network::Pasta { fd } | Network::Veth { fd, .. }) = &mut options.network {
 				descriptors.push(fd);
 			}

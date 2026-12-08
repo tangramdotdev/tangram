@@ -600,6 +600,48 @@ pub(super) fn fremove_xattr(
 	with_credentials(credentials, || file.remove_xattr(name))
 }
 
+/// Check read, write, and execute/search access on an open descriptor with the client's credentials.
+pub(super) fn check_access(
+	credentials: Option<&Credentials>,
+	fd: BorrowedFd<'_>,
+	read: bool,
+	write: bool,
+	exec: bool,
+) -> std::io::Result<()> {
+	let mut access = 0;
+	if read {
+		access |= libc::R_OK;
+	}
+	if write {
+		access |= libc::W_OK;
+	}
+	if exec {
+		access |= libc::X_OK;
+	}
+	let check = || {
+		// Check access on the pinned descriptor with faccessat2 directly, because glibc's faccessat wrapper rejects AT_EMPTY_PATH with EINVAL.
+		// SAFETY: The descriptor is open and the empty path is a valid NUL-terminated C string.
+		let ret = unsafe {
+			libc::syscall(
+				libc::SYS_faccessat2,
+				fd.as_raw_fd(),
+				c"".as_ptr(),
+				access,
+				libc::AT_EACCESS | libc::AT_EMPTY_PATH,
+			)
+		};
+		if ret != 0 {
+			return Err(std::io::Error::last_os_error());
+		}
+		Ok(())
+	};
+	if let Some(credentials) = credentials {
+		with_credentials(credentials, check)
+	} else {
+		check()
+	}
+}
+
 /// Construct a `/proc/self/fd/<fd>` path for an open file descriptor.
 pub(super) fn descriptor_path(fd: impl AsFd) -> PathBuf {
 	PathBuf::from(format!("/proc/self/fd/{}", fd.as_fd().as_raw_fd()))

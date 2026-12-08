@@ -126,6 +126,16 @@ pub(crate) fn validate(arg: &Arg) -> tg::Result<()> {
 	Ok(())
 }
 
+pub(crate) fn clone_descriptor(fd: RawFd) -> tg::Result<OwnedFd> {
+	let source = open_bind_descriptor(fd)
+		.map_err(|error| tg::error!(!error, "failed to open the mount source descriptor"))?;
+	let directory = fd_is_directory(source.as_raw_fd())
+		.map_err(|error| tg::error!(!error, "failed to inspect the mount source"))?;
+	let source = clone_mount(source.as_raw_fd(), directory)
+		.map_err(|error| tg::error!(!error, "failed to clone the mount source"))?;
+	Ok(source)
+}
+
 pub(crate) fn clone_source(path: &Path) -> tg::Result<OwnedFd> {
 	let source = open_absolute_path(path).map_err(
 		|error| tg::error!(!error, path = %path.display(), "failed to open the mount source"),

@@ -20,6 +20,8 @@ pub struct SpawnSandboxTaskArg {
 
 	pub creator: tg::Principal,
 
+	pub handoff: Option<crate::handoff::Handoff>,
+
 	pub id: Option<tg::sandbox::Id>,
 
 	pub location: tg::Location,

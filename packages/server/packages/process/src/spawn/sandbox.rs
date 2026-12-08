@@ -519,18 +519,25 @@ impl Component {
 		public: bool,
 		enqueue_stopper: Option<Stopper>,
 	) -> tg::Result<NewSandboxOutput> {
-		let super::local::SandboxArg { arg, owner } = output
+		let super::local::SandboxArg {
+			arg,
+			mount_fds,
+			owner,
+		} = output
 			.sandbox_arg
 			.clone()
 			.ok_or_else(|| tg::error!("missing the sandbox arg"))?;
 		let process = Self::spawn_process_runner_arg(output, lease);
 		if let Some(allocation) = output.allocation.take() {
 			let location = session.local_location(arg.location.as_ref())?;
+			let handoff =
+				mount_fds.map(|mounts| tangram_server_runner_core::handoff::Handoff { mounts });
 			let spawn_sandbox_task_arg = tangram_server_runner_core::sandbox::SpawnSandboxTaskArg {
 				allocation,
 				arg,
 				boot: 0,
 				creator: session.context.principal.clone(),
+				handoff,
 				id: None,
 				location,
 				owner,
@@ -591,6 +598,21 @@ impl Component {
 			open.offer();
 		}
 
+		// Pin a sandbox with host mounts to this server's runner, and hand off the opened descriptors.
+		let runner = if mount_fds.is_some() {
+			let runner = session
+				.server
+				.components
+				.runner
+				.local_runner_id(&session.server)
+				.ok_or_else(|| {
+					tg::error!("a server without a local runner cannot mount host paths")
+				})?;
+			Some(runner)
+		} else {
+			None
+		};
+
 		let owner_ancestors = session
 			.server
 			.components
@@ -607,23 +629,66 @@ impl Component {
 			parent: output.parent_sandbox.clone(),
 			process: Some(process),
 			public,
-			runner: None,
+			runner,
 			sandbox: sandbox.clone(),
 			scheduler: output.scheduler.clone(),
 			token: output.sandbox_token.clone(),
 		};
-		let enqueue_output = session
+		if let Some(mounts) = mount_fds {
+			let handoff = tangram_server_runner_core::handoff::Handoff { mounts };
+			session
+				.server
+				.components
+				.runner
+				.state()
+				.handoffs()
+				.insert(sandbox.clone(), 0, handoff);
+		}
+		let result = session
 			.server
 			.components
 			.scheduler
 			.try_enqueue_sandbox(session, request, EnqueueWait::Wait(enqueue_stopper))
-			.await
-			.map_err(|error| {
-				tg::error!(!error, sandbox = %sandbox, process = ?output.id, "failed to enqueue the sandbox")
-			})?;
+			.await;
+		let enqueue_output = match result {
+			Ok(output) => output,
+			Err(error) => {
+				session
+					.server
+					.components
+					.runner
+					.state()
+					.handoffs()
+					.remove(&sandbox, 0);
+				return Err(tg::error!(
+					!error,
+					sandbox = %sandbox,
+					process = ?output.id,
+					"failed to enqueue the sandbox"
+				));
+			},
+		};
 		let scheduler = match enqueue_output {
-			EnqueueOutput::Cancelled => return Ok(NewSandboxOutput::Cancelled),
-			EnqueueOutput::Declined => return Ok(NewSandboxOutput::Declined),
+			EnqueueOutput::Cancelled => {
+				session
+					.server
+					.components
+					.runner
+					.state()
+					.handoffs()
+					.remove(&sandbox, 0);
+				return Ok(NewSandboxOutput::Cancelled);
+			},
+			EnqueueOutput::Declined => {
+				session
+					.server
+					.components
+					.runner
+					.state()
+					.handoffs()
+					.remove(&sandbox, 0);
+				return Ok(NewSandboxOutput::Declined);
+			},
 			EnqueueOutput::Enqueued(scheduler) => scheduler,
 		};
 		output.scheduler = Some(scheduler);

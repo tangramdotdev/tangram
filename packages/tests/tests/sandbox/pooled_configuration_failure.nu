@@ -58,7 +58,6 @@ for backend in $backends {
 		} else {
 			$'source-($backend)' | path expand
 		}
-		let saved = $'($source)-saved'
 		mkdir $source
 		"hello\n" | save ($source | path join message)
 		let port = python3 -c 'import socket
@@ -67,18 +66,24 @@ with socket.socket() as listener:
     print(listener.getsockname()[1])' | str trim
 		let args = [--no-tokens --no-ttl --cpu 1 --memory 268435456 --storage-min 134217728 --storage 134217728 --hostname configured --network --port $'127.0.0.1:($port):8080' --mount $'($source):/target,ro'] | append $mounts
 
-		# Remove the source before configuration and restore it after the mount failure, so cold fallback can succeed.
+		# Make the warm sandbox's resolv.conf a directory before configuration, so writing it fails after binding the published port and cold fallback can succeed.
 		let configure = checkpoint watch runner.sandbox.pool.configure
 		let reject = checkpoint watch runner.sandbox.pool.reject
 		let job = job spawn {
 			let job_id = job id
 			tg sandbox create ...$args | job send --tag $job_id 0
 		}
-		checkpoint wait $configure | ignore
-		mv $source $saved
+		let hit = checkpoint wait $configure
+		let resolv = $hit.params.path | path join etc resolv.conf
+		if $root {
+			^sudo -n rm -f $resolv
+			^sudo -n mkdir $resolv
+		} else {
+			rm -f $resolv
+			mkdir $resolv
+		}
 		checkpoint unwatch $configure
 		checkpoint wait $reject | ignore
-		mv $saved $source
 		checkpoint unwatch $reject
 		let sandbox = job recv --tag $job | referent node
 		check_sandbox $sandbox $port

@@ -1,6 +1,7 @@
 use {
 	crate::Component,
 	futures::FutureExt as _,
+	std::{os::fd::OwnedFd, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
@@ -14,8 +15,11 @@ impl Component {
 	pub(crate) async fn try_create_sandbox(
 		&self,
 		session: &Session,
-		arg: tg::sandbox::create::Arg,
+		mut arg: tg::sandbox::create::Arg,
 	) -> tg::Result<Option<tg::sandbox::create::Output>> {
+		// Validate and open the mount sources as the caller.
+		let mount_fds = session.validate_sandbox_mounts(&mut arg.mounts).await?;
+
 		let parent = session
 			.server
 			.try_get_request_origin_sandbox(session.context.origin)?
@@ -41,7 +45,8 @@ impl Component {
 						.await?
 				},
 				tg::Location::Local(_) => {
-					self.try_create_sandbox_local(session, arg.clone()).await?
+					self.try_create_sandbox_local(session, arg.clone(), mount_fds.clone())
+						.await?
 				},
 				tg::Location::Remote(tg::location::Remote {
 					name: remote,
@@ -78,6 +83,7 @@ impl Component {
 		&self,
 		session: &Session,
 		mut arg: tg::sandbox::create::Arg,
+		mount_fds: Option<Vec<Arc<OwnedFd>>>,
 	) -> tg::Result<Option<tg::sandbox::create::Output>> {
 		// Authorize and normalize the sandbox request.
 		session
@@ -143,6 +149,21 @@ impl Component {
 			None
 		};
 
+		// Pin a sandbox with host mounts to this server's runner, and hand off the opened descriptors.
+		let runner = if mount_fds.is_some() {
+			let runner = session
+				.server
+				.components
+				.runner
+				.local_runner_id(&session.server)
+				.ok_or_else(|| {
+					tg::error!("a server without a local runner cannot mount host paths")
+				})?;
+			Some(runner)
+		} else {
+			None
+		};
+
 		// Enqueue the sandbox, which the scheduler accepts once its record is durable.
 		let owner_ancestors = session
 			.server
@@ -160,14 +181,24 @@ impl Component {
 			parent: None,
 			process: None,
 			public: false,
-			runner: None,
+			runner,
 			sandbox: id.clone(),
 			scheduler: None,
 			token: Some(token),
 		};
 		let data =
 			tangram_server_scheduler_core::sandbox_data(&request, tg::sandbox::Status::Starting);
-		let output = session
+		if let Some(mounts) = mount_fds {
+			let handoff = tangram_server_runner_core::handoff::Handoff { mounts };
+			session
+				.server
+				.components
+				.runner
+				.state()
+				.handoffs()
+				.insert(id.clone(), 0, handoff);
+		}
+		let result = session
 			.server
 			.components
 			.scheduler
@@ -176,12 +207,31 @@ impl Component {
 				request,
 				tangram_server_core::scheduler::EnqueueWait::Fail,
 			)
-			.await
-			.map_err(|error| tg::error!(!error, %id, "failed to enqueue the sandbox"))?;
+			.await;
+		let output = match result {
+			Ok(output) => output,
+			Err(error) => {
+				session
+					.server
+					.components
+					.runner
+					.state()
+					.handoffs()
+					.remove(&id, 0);
+				return Err(tg::error!(!error, %id, "failed to enqueue the sandbox"));
+			},
+		};
 		if !matches!(
 			output,
 			tangram_server_core::scheduler::EnqueueOutput::Enqueued(_)
 		) {
+			session
+				.server
+				.components
+				.runner
+				.state()
+				.handoffs()
+				.remove(&id, 0);
 			return Ok(None);
 		}
 

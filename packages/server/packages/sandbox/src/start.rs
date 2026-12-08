@@ -327,7 +327,7 @@ impl Component {
 		let data = indexed.data.unwrap().data;
 		let stopped_boot = data.boot;
 		let boot = stopped_boot + 1;
-		let arg = tg::sandbox::create::Arg {
+		let mut arg = tg::sandbox::create::Arg {
 			cpu: data.cpu,
 			host: None,
 			hostname: data.hostname.clone(),
@@ -341,6 +341,17 @@ impl Component {
 			time_to_stop: data.time_to_stop,
 			wait: false,
 		};
+
+		// Validate and open the mount sources as the starting caller.
+		let mount_fds = session.validate_sandbox_mounts(&mut arg.mounts).await?;
+		let parent = session
+			.server
+			.try_get_request_origin_sandbox(session.context.origin)?
+			.map(|sandbox| sandbox.id.clone());
+		if let Some(parent) = parent {
+			self.validate_sandbox_create_arg_with_parent(session, &arg, &parent)
+				.await?;
+		}
 		let token = session
 			.server
 			.components
@@ -348,7 +359,27 @@ impl Component {
 			.create_sandbox_authentication_token(&session.server, id.clone())?;
 
 		// Get the sandbox's scheduler, which is the scheduler that first queued the sandbox, or for a sandbox that its runner's server created on the shortcut path, the scheduler of its runner, because a sandbox and a runner each belong to one scheduler for their whole lives.
-		let runner = indexed.runner;
+		// Require the sandbox with host mounts to start on this server's runner.
+		let mut runner = indexed.runner;
+		if mount_fds.is_some() {
+			let local = session
+				.server
+				.components
+				.runner
+				.local_runner_id(&session.server)
+				.ok_or_else(|| {
+					tg::error!("a server without a local runner cannot mount host paths")
+				})?;
+			if let Some(placed) = &runner
+				&& placed != &local
+			{
+				return Err(tg::error!(
+					%id,
+					"cannot mount host paths on another runner"
+				));
+			}
+			runner = Some(local);
+		}
 		let scheduler = if let Some(scheduler) = indexed.scheduler {
 			scheduler
 		} else if let Some(runner) = &runner {
@@ -390,7 +421,17 @@ impl Component {
 		// Ask the scheduler to start the boot, which it accepts once the index applied the start's write.
 		tangram_server_core::checkpoint!(session.server, "sandbox.start.enqueue", sandbox = %id)
 			.await;
-		let output = session
+		if let Some(mounts) = mount_fds {
+			let handoff = tangram_server_runner_core::handoff::Handoff { mounts };
+			session
+				.server
+				.components
+				.runner
+				.state()
+				.handoffs()
+				.insert(id.clone(), boot, handoff);
+		}
+		let result = session
 			.server
 			.components
 			.scheduler
@@ -399,12 +440,31 @@ impl Component {
 				request,
 				tangram_server_core::scheduler::EnqueueWait::Fail,
 			)
-			.await
-			.map_err(|error| tg::error!(!error, %id, "failed to enqueue the sandbox"))?;
+			.await;
+		let output = match result {
+			Ok(output) => output,
+			Err(error) => {
+				session
+					.server
+					.components
+					.runner
+					.state()
+					.handoffs()
+					.remove(id, boot);
+				return Err(tg::error!(!error, %id, "failed to enqueue the sandbox"));
+			},
+		};
 		if !matches!(
 			output,
 			tangram_server_core::scheduler::EnqueueOutput::Enqueued(_)
 		) {
+			session
+				.server
+				.components
+				.runner
+				.state()
+				.handoffs()
+				.remove(id, boot);
 			return Ok(None);
 		}
 

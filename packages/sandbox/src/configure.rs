@@ -22,6 +22,8 @@ pub(crate) struct Arg {
 	pub(crate) fds: [i32; 6],
 	pub(crate) gid: u32,
 	pub(crate) hostname: Option<String>,
+	#[serde(default)]
+	pub(crate) mount_fds: Vec<Option<i32>>,
 	pub(crate) mounts: Vec<tg::sandbox::Mount>,
 	pub(crate) network: Option<Network>,
 	pub(crate) pid: Option<u32>,
@@ -58,6 +60,11 @@ pub fn run() -> tg::Result<ExitCode> {
 	if arg.hostname.is_some() || !arg.mounts.is_empty() {
 		enter_user(arg.fds[3])?;
 	}
+	// Validate the inherited mount descriptors.
+	for fd in arg.mount_fds.iter().flatten() {
+		crate::linux::validate_descriptor(*fd)?;
+	}
+
 	// Clone the sources in a private host mount namespace before entering the sandbox mount namespace.
 	let sources = if arg.mounts.is_empty() {
 		Vec::new()
@@ -65,7 +72,14 @@ pub fn run() -> tg::Result<ExitCode> {
 		crate::linux::unshare(libc::CLONE_NEWNS, "failed to prepare the mount sources")?;
 		arg.mounts
 			.iter()
-			.map(|mount| crate::mount::clone_source(&mount.source))
+			.enumerate()
+			.map(|(index, mount)| {
+				if let Some(fd) = arg.mount_fds.get(index).copied().flatten() {
+					crate::mount::clone_descriptor(fd)
+				} else {
+					crate::mount::clone_source(&mount.source)
+				}
+			})
 			.collect::<tg::Result<Vec<_>>>()?
 	};
 	// Translate the workload identity when the runtime added a child user namespace.
@@ -157,6 +171,9 @@ pub(crate) async fn command(path: &Path, arg: &Arg, deadline: Instant) -> tg::Re
 		.stderr(Stdio::piped());
 	for fd in arg.fds {
 		crate::run::inherit_fd(&mut command, fd);
+	}
+	for fd in arg.mount_fds.iter().flatten() {
+		crate::run::inherit_fd(&mut command, *fd);
 	}
 	let mut child = command
 		.spawn()
@@ -289,6 +306,7 @@ mod tests {
 			fds: [0; 6],
 			gid: 0,
 			hostname: None,
+			mount_fds: Vec::new(),
 			mounts: Vec::new(),
 			network: None,
 			pid: None,

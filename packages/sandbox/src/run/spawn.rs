@@ -149,43 +149,49 @@ pub(crate) async fn spawn(
 		}],
 		..Default::default()
 	};
-	let mut add_mount = |source: PathBuf, target: PathBuf, readonly: bool| {
-		let mount = crate::mount::Bind {
-			devices: false,
-			fd: None,
-			source,
-			target,
+	let mut add_mount =
+		|source: PathBuf, target: PathBuf, readonly: bool, fd: Option<std::os::fd::RawFd>| {
+			let mount = crate::mount::Bind {
+				devices: false,
+				fd,
+				source,
+				target,
+			};
+			if readonly {
+				mounts.ro_binds.push(mount);
+			} else {
+				mounts.binds.push(mount);
+			}
 		};
-		if readonly {
-			mounts.ro_binds.push(mount);
-		} else {
-			mounts.binds.push(mount);
-		}
-	};
 	add_mount(
 		Sandbox::host_tmp_path_from_root(&filesystem_path),
 		Sandbox::guest_tmp_path_from_root(&arg.path),
 		false,
+		None,
 	);
 	add_mount(
 		Sandbox::host_passwd_path_from_root(&arg.path),
 		"/etc/passwd".into(),
 		true,
+		None,
 	);
 	add_mount(
 		Sandbox::host_nsswitch_path_from_root(&arg.path),
 		"/etc/nsswitch.conf".into(),
 		true,
+		None,
 	);
 	add_mount(
 		arg.store_path.clone(),
 		Sandbox::guest_store_path_from_host_store_path(&arg.store_path),
 		true,
+		None,
 	);
 	add_mount(
 		arg.tangram_image_path.clone(),
 		Sandbox::guest_libexec_tangram_path(),
 		true,
+		None,
 	);
 	add_mount(
 		arg.tangram_socket_path
@@ -193,24 +199,27 @@ pub(crate) async fn spawn(
 			.ok_or_else(|| tg::error!("missing the tangram socket path"))?,
 		Sandbox::guest_tangram_socket_path_from_root(&arg.path),
 		false,
+		None,
 	);
 	add_mount(
 		Sandbox::host_output_path_from_root(&filesystem_path),
 		Sandbox::guest_output_path_from_root(&arg.path),
 		false,
+		None,
 	);
 	if !matches!(serve_arg.url.scheme(), Some("http+stdio")) {
 		add_mount(
 			Sandbox::host_listen_path_from_root(&arg.path),
 			Sandbox::guest_listen_path_from_root(&arg.path),
 			false,
+			None,
 		);
 	}
 
 	// Bind the namespace socket, the resolver configuration, and the user mounts.
 	if arg.prepare || arg.backend.sends_root() {
 		let source = arg.path.join("namespaces.sock");
-		add_mount(source, crate::configuration_socket_path(), true);
+		add_mount(source, crate::configuration_socket_path(), true, None);
 	}
 	if arg.prepare {
 		let resolver = Sandbox::host_resolv_conf_path_from_root(&arg.path);
@@ -222,16 +231,26 @@ pub(crate) async fn spawn(
 	}
 	let resolv_conf_path = Sandbox::host_resolv_conf_path_from_root(&arg.path);
 	if resolv_conf_path.exists() {
-		add_mount(resolv_conf_path, "/etc/resolv.conf".into(), true);
+		add_mount(resolv_conf_path, "/etc/resolv.conf".into(), true, None);
 	}
-	for mount in &arg.mounts {
-		add_mount(mount.source.clone(), mount.target.clone(), mount.readonly);
+	for (index, mount) in arg.mounts.iter().enumerate() {
+		let fd = arg
+			.mount_fds
+			.get(index)
+			.and_then(Option::as_ref)
+			.map(std::os::fd::AsRawFd::as_raw_fd);
+		add_mount(
+			mount.source.clone(),
+			mount.target.clone(),
+			mount.readonly,
+			fd,
+		);
 	}
 
 	// Mount the root filesystem directories that the user mounts cover.
 	for target in crate::guest::covered_rootfs_directories(&arg.rootfs_path, &arg.mounts) {
 		let source = crate::guest::rootfs_path(&arg.rootfs_path, &target);
-		add_mount(source, target, true);
+		add_mount(source, target, true, None);
 	}
 
 	// Create the network launch configuration.

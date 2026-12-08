@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A boot that fails right after its runner accepts it, before the scheduler receives the runner's yes and records the handoff, ends.
 
-if $nu.os-info.name != 'linux' { skip_test 'this test requires linux mount validation' }
+if $nu.os-info.name != 'linux' { skip_test 'this test requires linux' }
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
@@ -14,7 +14,7 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
 	remotes: { default: { token: $created.token.token, url: $remote.url } },
-	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
+	runner: { backend: { kind: bubblewrap, path: "/nonexistent/bwrap" }, id: $created.data.id, remote: "default", sandbox_pool_size: 0, token: $created.token.token },
 }
 let url = $remote.url
 
@@ -24,7 +24,7 @@ let accepted = checkpoint watch runner.control.offer_boot.accepted --url $runner
 # Create a sandbox whose creation fails on the runner.
 let job = job spawn {
 	let id = job id
-	timeout 60s tg --url $url --token $root_token sandbox create --no-tokens --mount /tmp:/dev/target,ro | complete | job send --tag $id 0
+	timeout 60s tg --url $url --token $root_token sandbox create --no-tokens | complete | job send --tag $id 0
 }
 let hit = checkpoint wait $accepted
 let sandbox = $hit.params.sandbox
@@ -33,7 +33,7 @@ let sandbox = $hit.params.sandbox
 success (timeout 30s tg --url $url --token $root_token sandbox status --until destroyed $sandbox | complete) "the sandbox should be destroyed while the yes is held"
 let data = tg --url $url --token $root_token sandbox get $sandbox | from json | get data
 assert equal $data.status destroyed
-assert equal $data.error.source.node.message "sandbox mounts at or beneath /dev, /proc, and /sys are not supported" "the sandbox should record the creation error"
+assert equal $data.error.message "the sandbox process exited" "the sandbox should record the creation error"
 
 # Let the runner send its yes, and the create returns the sandbox.
 checkpoint unwatch $accepted

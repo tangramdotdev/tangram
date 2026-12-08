@@ -27,25 +27,17 @@ let runner = server spawn --name runner --config {
 wait_for_log $runner 'the runner is ready to accept work'
 let url = $remote.url
 
-# Create a FIFO to mount, whose read blocks the command until the process is canceled, because nothing writes to it.
-let directory = mktemp --directory
-let fifo = $directory | path join fifo
-mkfifo $fifo
+# Create a module that blocks until the process is canceled.
 let module = '
-	export function block() {
-		return tg.command({
-			args: ["-ec", "read line < \"$0\"", FIFO],
-			executable: "/bin/sh",
-			host: tg.host.current,
-		});
+	export default async function () {
+		await tg.sleep(60);
 	}
-' | str replace 'FIFO' ($fifo | to json --raw)
+'
 let path = artifact { tangram.ts: $module }
 let id = checkin push $remote $path --token $root_token
-let command = tg --url $url --token $root_token build $'($id)#block' | str trim
 
 # Spawn the command in a new sandbox with a nonzero ttl, and wait for it to start.
-let process = tg --url $url --token $root_token spawn --sandbox --ttl 1h --mount $'($directory):($directory)' --no-tokens --verbose $command | from json | get process
+let process = tg --url $url --token $root_token spawn --sandbox --ttl 1h --no-tokens --verbose $id | from json | get process
 let sandbox = tg --url $url --token $root_token process get $process | from json | get sandbox
 tg --url $url --token $root_token process status --until started $process | ignore
 
