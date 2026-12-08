@@ -304,7 +304,7 @@ impl Component {
 			},
 			Variant::Object => unreachable!(),
 			Variant::Symlink(_) => {
-				Self::checkin_visit_symlink(session, state, stack, index)?;
+				Self::checkin_visit_symlink(state, stack, index)?;
 			},
 		}
 
@@ -654,7 +654,6 @@ impl Component {
 	}
 
 	fn checkin_visit_symlink(
-		session: &Session,
 		state: &mut State,
 		stack: &mut Vec<Item>,
 		index: usize,
@@ -669,16 +668,7 @@ impl Component {
 			.as_ref()
 			.unwrap()
 			.clone();
-		let mut target = state.filesystem.read_link(&path)?;
-
-		// If the target is absolute, then get the host path if necessary.
-		if target.is_absolute() {
-			target = session
-				.server
-				.components
-				.runner
-				.host_path_for_guest_path(session, &target)?;
-		}
+		let target = state.filesystem.read_link(&path)?;
 
 		// Canonicalize the target.
 		let Ok(absolute_target) = state
@@ -688,18 +678,15 @@ impl Component {
 			return Ok(());
 		};
 
-		// Check for an artifact symlink.
-		let checkout_path = session.server.checkout_path();
-		let store_path = session.server.store_path();
-		let target_in_artifact_path = absolute_target
-			.strip_prefix(&checkout_path)
-			.map(|path| (&checkout_path, path))
-			.or_else(|_| {
-				absolute_target
-					.strip_prefix(&store_path)
-					.map(|path| (&store_path, path))
-			});
-		if let Ok((artifact_path, path_in_artifact_path)) = target_in_artifact_path {
+		// Check for an artifact symlink, whose target is in the store as the caller names it.
+		let store_paths = state.filesystem.store_paths();
+		let target_in_artifact_path = store_paths.iter().find_map(|store_path| {
+			absolute_target
+				.strip_prefix(store_path)
+				.ok()
+				.map(|path| (store_path, path))
+		});
+		if let Some((artifact_path, path_in_artifact_path)) = target_in_artifact_path {
 			// Get the artifact.
 			let mut components = path_in_artifact_path.components();
 			let Some(artifact) = components.next().and_then(|component| {

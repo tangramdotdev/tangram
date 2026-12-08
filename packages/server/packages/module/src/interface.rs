@@ -72,17 +72,10 @@ impl Component {
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 
 		// Get the arg.
-		let mut arg: tg::module::interface::Arg = request
+		let arg: tg::module::interface::Arg = request
 			.json()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the request body"))?;
-		if let tg::module::data::Source::Path(path) = &mut arg.module.referent.node {
-			*path = session
-				.server
-				.components
-				.runner
-				.host_path_for_guest_path(session, path)?;
-		}
 
 		// Get the interface.
 		let output = self

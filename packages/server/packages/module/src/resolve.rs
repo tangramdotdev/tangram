@@ -759,48 +759,10 @@ impl Component {
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 
 		// Get the arg.
-		let mut arg: tg::module::resolve::Arg = request
+		let arg: tg::module::resolve::Arg = request
 			.json()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the request body"))?;
-		if let Some(referrer) = &mut arg.referrer
-			&& !matches!(referrer.kind, tg::module::Kind::TypeScriptDeclaration)
-			&& let tg::module::data::Source::Path(path) = &mut referrer.referent.node
-		{
-			*path = session
-				.server
-				.components
-				.runner
-				.host_path_for_guest_path(session, path)?;
-		}
-		let referrer_is_edge = arg.referrer.as_ref().is_some_and(|referrer| {
-			matches!(referrer.referent.node, tg::module::data::Source::Edge(_))
-		});
-		if !referrer_is_edge {
-			let reference = &arg.import.reference;
-			let mut node = reference.node().clone();
-			if let tg::reference::Node::Path(path) = &mut node
-				&& path.is_absolute()
-			{
-				*path = session
-					.server
-					.components
-					.runner
-					.host_path_for_guest_path(session, path)?;
-			}
-			let mut options = reference.options().clone();
-			if let Some(source) = &mut options.source
-				&& source.is_absolute()
-			{
-				*source = session
-					.server
-					.components
-					.runner
-					.host_path_for_guest_path(session, source)?;
-			}
-			let export = reference.export().map(str::to_owned);
-			arg.import.reference = tg::Reference::new(node, options, export);
-		}
 
 		// Resolve the module.
 		let mut output = self
@@ -810,11 +772,7 @@ impl Component {
 		if !matches!(output.module.kind, tg::module::Kind::TypeScriptDeclaration)
 			&& let tg::module::data::Source::Path(path) = &mut output.module.referent.node
 		{
-			*path = session
-				.server
-				.components
-				.runner
-				.guest_path_for_host_path(session, path)?;
+			*path = session.client_path(path)?;
 		}
 
 		// Create the response.

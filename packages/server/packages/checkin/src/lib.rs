@@ -110,24 +110,17 @@ impl Component {
 		// Get the caller's view of the filesystem.
 		let filesystem = session.filesystem()?;
 
-		// Resolve the watch preference before matching checkin tasks and watches.
-		arg.options.watch = Some(arg.options.watch());
+		// Resolve the watch preference before matching checkin tasks and watches, and do not watch the paths of a caller in a sandbox, which the server cannot watch at the paths that the caller names.
+		arg.options.watch = Some(arg.options.watch() && !filesystem.is_sandbox());
 
 		// Canonicalize against the mounted store, whose parents exist even without a physical checkout.
-		arg.path = session
-			.server
-			.components
-			.runner
-			.host_path_for_guest_path_with_store_path(
-				session,
-				&arg.path,
-				&session.server.store_path(),
-			)?;
 		if !arg.path.is_absolute() {
 			return Err(tg::error!(path = ?arg.path, "the path must be absolute"));
 		}
 		arg.path = tokio::task::spawn_blocking({
-			let filesystem = filesystem.clone();
+			let filesystem = filesystem
+				.clone()
+				.with_store_path(session.server.store_path());
 			let path = arg.path.clone();
 			move || filesystem.canonicalize_parent(&path)
 		})
@@ -137,7 +130,7 @@ impl Component {
 
 		// Recognize the store path after resolving parent symlinks and traversal components.
 		if let Some(output) = self
-			.try_checkin_store_path(session, &arg.path, arg.options.public)
+			.try_checkin_store_path(session, &filesystem, &arg.path, arg.options.public)
 			.await?
 		{
 			let capacity = session.server.config.progress.channel_capacity;
@@ -725,7 +718,16 @@ impl Component {
 			path = %root.display(),
 		)
 		.await;
-		let lockfile_path = tangram_server_checkin_core::lockfile_path(root);
+		let root_is_directory = graph
+			.paths
+			.get(root)
+			.and_then(|index| graph.nodes.get(index))
+			.is_some_and(|node| node.variant.is_directory());
+		let lockfile_path = if root_is_directory {
+			Some(root.join(tg::module::LOCKFILE_FILE_NAME))
+		} else {
+			tg::module::lockfile_path_for_module(root)
+		};
 		let lockfile_parent = lockfile_path
 			.as_deref()
 			.and_then(Path::parent)
@@ -1073,6 +1075,10 @@ impl Component {
 		let output = tokio::task::spawn_blocking(move || {
 			let mut output = None;
 			for ancestor in path.ancestors() {
+				// Stop at the first ancestor that is outside the caller's directories, because every ancestor above it is outside them too.
+				if !filesystem.is_reachable(ancestor) {
+					break;
+				}
 				let metadata = filesystem.symlink_metadata(ancestor)?;
 				if metadata.is_dir()
 					&& filesystem

@@ -6,7 +6,7 @@ use {
 		path::{Path, PathBuf},
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, fs::Filesystem},
 };
 
 pub type Paths = BTreeMap<(usize, tg::Reference), tg::graph::data::Edge<tg::object::Id>>;
@@ -15,14 +15,14 @@ impl Component {
 	pub(super) async fn try_checkin_store_path(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		path: &Path,
 		public: bool,
 	) -> tg::Result<Option<tg::checkin::Output>> {
-		let checkout_path = session.server.checkout_path();
-		let store_path = session.server.store_path();
-		let Ok(path) = path
-			.strip_prefix(&checkout_path)
-			.or_else(|_| path.strip_prefix(&store_path))
+		let Some(path) = filesystem
+			.store_paths()
+			.iter()
+			.find_map(|store_path| path.strip_prefix(store_path).ok().map(Path::to_owned))
 		else {
 			return Ok(None);
 		};

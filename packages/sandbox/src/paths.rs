@@ -1,60 +1,49 @@
 use {
 	crate::Sandbox,
 	std::path::{Path, PathBuf},
+	tangram_client::prelude::*,
 };
 
 impl Sandbox {
+	/// Get the host directories that the sandbox shares at guest paths, as mounts from the host path to the guest path, which are the user mounts, the temporary and output directories, and the store.
 	#[must_use]
-	pub fn host_path_for_guest_path(&self, path: &Path) -> Option<PathBuf> {
+	pub fn directories(&self) -> Vec<tg::sandbox::Mount> {
 		#[cfg(target_os = "macos")]
 		{
-			match self.0.arg.backend {
-				crate::Backend::Seatbelt => Some(path.to_owned()),
-				_ => unreachable!(),
-			}
+			let root = tg::sandbox::Mount {
+				readonly: false,
+				source: self.0.arg.path.clone(),
+				target: self.0.arg.path.clone(),
+			};
+			let mounts = self.0.arg.mounts.iter().map(|mount| tg::sandbox::Mount {
+				readonly: mount.readonly,
+				source: mount.source.clone(),
+				target: mount.source.clone(),
+			});
+			std::iter::once(root).chain(mounts).collect()
 		}
 
 		#[cfg(target_os = "linux")]
 		{
-			let mut path_maps = self
-				.0
-				.arg
-				.mounts
-				.iter()
-				.map(|mount| (mount.target.clone(), mount.source.clone()))
-				.collect::<Vec<_>>();
-			if self.0.arg.backend.uses_linux_namespaces() {
-				path_maps.push((
-					Self::guest_listen_path_from_root(&self.0.arg.path),
-					Self::host_listen_path_from_root(&self.0.arg.path),
-				));
-				if let Some(tangram_socket_path) = &self.0.arg.tangram_socket_path {
-					path_maps.push((
-						self.guest_tangram_socket_path(),
-						tangram_socket_path.clone(),
-					));
-				}
-			}
-			path_maps.extend([
-				(
-					self.guest_tmp_path(),
-					Self::host_tmp_path_from_root(&self.host_filesystem_path()),
-				),
-				(self.guest_output_path(), self.host_output_path()),
-				(self.guest_store_path(), self.0.arg.store_path.clone()),
+			let mut directories = self.0.arg.mounts.clone();
+			directories.extend([
+				tg::sandbox::Mount {
+					readonly: false,
+					source: Self::host_tmp_path_from_root(&self.host_filesystem_path()),
+					target: self.guest_tmp_path(),
+				},
+				tg::sandbox::Mount {
+					readonly: false,
+					source: self.host_output_path(),
+					target: self.guest_output_path(),
+				},
+				tg::sandbox::Mount {
+					readonly: true,
+					source: self.0.arg.store_path.clone(),
+					target: self.guest_store_path(),
+				},
 			]);
-			if self.0.arg.backend.uses_linux_namespaces() {
-				path_maps.push((
-					PathBuf::from("/"),
-					Self::host_upper_path_from_root(&self.host_filesystem_path()),
-				));
-			}
-			Self::map_path(
-				path,
-				path_maps
-					.iter()
-					.map(|(guest, host)| (guest.as_path(), host.as_path())),
-			)
+			directories
 		}
 	}
 
@@ -71,60 +60,6 @@ impl Sandbox {
 	#[must_use]
 	pub fn guest_output_path_for_process(&self, process: &crate::Process) -> PathBuf {
 		self.guest_output_path().join(process.index.to_string())
-	}
-
-	#[must_use]
-	pub fn guest_path_for_host_path(&self, path: &Path) -> Option<PathBuf> {
-		#[cfg(target_os = "macos")]
-		{
-			match self.0.arg.backend {
-				crate::Backend::Seatbelt => Some(path.to_owned()),
-				_ => unreachable!(),
-			}
-		}
-
-		#[cfg(target_os = "linux")]
-		{
-			let mut path_maps = self
-				.0
-				.arg
-				.mounts
-				.iter()
-				.map(|mount| (mount.source.clone(), mount.target.clone()))
-				.collect::<Vec<_>>();
-			if self.0.arg.backend.uses_linux_namespaces() {
-				path_maps.push((
-					Self::host_listen_path_from_root(&self.0.arg.path),
-					Self::guest_listen_path_from_root(&self.0.arg.path),
-				));
-				if let Some(tangram_socket_path) = &self.0.arg.tangram_socket_path {
-					path_maps.push((
-						tangram_socket_path.clone(),
-						self.guest_tangram_socket_path(),
-					));
-				}
-			}
-			path_maps.extend([
-				(
-					Self::host_tmp_path_from_root(&self.host_filesystem_path()),
-					self.guest_tmp_path(),
-				),
-				(self.host_output_path(), self.guest_output_path()),
-				(self.0.arg.store_path.clone(), self.guest_store_path()),
-			]);
-			if self.0.arg.backend.uses_linux_namespaces() {
-				path_maps.push((
-					Self::host_upper_path_from_root(&self.host_filesystem_path()),
-					PathBuf::from("/"),
-				));
-			}
-			Self::map_path(
-				path,
-				path_maps
-					.iter()
-					.map(|(host, guest)| (host.as_path(), guest.as_path())),
-			)
-		}
 	}
 
 	#[must_use]
@@ -348,25 +283,5 @@ impl Sandbox {
 	#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
 	pub(crate) fn host_work_path_from_root(root_path: &Path) -> PathBuf {
 		root_path.join("work")
-	}
-
-	#[cfg_attr(not(target_os = "linux"), expect(dead_code))]
-	pub(crate) fn map_path<'a>(
-		path: &Path,
-		path_maps: impl Iterator<Item = (&'a Path, &'a Path)>,
-	) -> Option<PathBuf> {
-		let mut best: Option<(&Path, &Path, usize)> = None;
-		for (from, to) in path_maps {
-			if !path.starts_with(from) {
-				continue;
-			}
-			let len = from.components().count();
-			if best.is_none_or(|(_, _, best_len)| len >= best_len) {
-				best = Some((from, to, len));
-			}
-		}
-		let (from, to, _) = best?;
-		let suffix = path.strip_prefix(from).unwrap();
-		Some(to.join(suffix))
 	}
 }

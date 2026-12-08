@@ -52,7 +52,7 @@ impl Component {
 	pub(crate) async fn checkout_external(
 		&self,
 		session: &Session,
-		mut arg: tg::checkout::Arg,
+		arg: tg::checkout::Arg,
 		artifact: tg::Referent<tg::artifact::Id>,
 	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::checkout::Output>>> + Send + use<>,
@@ -60,15 +60,9 @@ impl Component {
 		// Get the caller's view of the filesystem.
 		let filesystem = session.filesystem()?;
 
-		let path = arg
-			.path
-			.as_mut()
-			.ok_or_else(|| tg::error!("expected the path to be set"))?;
-		*path = session
-			.server
-			.components
-			.runner
-			.host_path_for_guest_path(session, path)?;
+		if arg.path.is_none() {
+			return Err(tg::error!("expected the path to be set"));
+		}
 
 		let capacity = session.server.config.progress.channel_capacity;
 		let progress = tg::progress::Handle::new(capacity);
@@ -140,26 +134,6 @@ impl Component {
 
 		let stream = progress
 			.stream(session.server.config.progress.interval)
-			.and_then({
-				let session = session.clone();
-				move |event| {
-					let session = session.clone();
-					async move {
-						if let tg::progress::Event::Output(mut output) = event {
-							for path in &mut output.paths {
-								*path = session
-									.server
-									.components
-									.runner
-									.host_path_for_guest_path(&session, path)?;
-							}
-							Ok(tg::progress::Event::Output(output))
-						} else {
-							Ok(event)
-						}
-					}
-				}
-			})
 			.attach(task);
 
 		Ok(stream)
@@ -699,7 +673,11 @@ impl Component {
 		// Wait until no child process has executable files open for writing.
 		#[cfg(not(target_os = "macos"))]
 		for path in executables {
-			session.server.wait_for_file_writers_sync(&path);
+			session
+				.server
+				.wait_for_file_writers_with_open_sync(&path, || {
+					filesystem.open(&path).map_err(std::io::Error::other)
+				});
 		}
 
 		// Recurse into subdirectories now that they exist.
@@ -841,7 +819,11 @@ impl Component {
 
 		// Wait until no child process has the file open for writing, so that it can be executed when the checkout returns.
 		if node.executable {
-			session.server.wait_for_file_writers_sync(path);
+			session
+				.server
+				.wait_for_file_writers_with_open_sync(path, || {
+					filesystem.open(path).map_err(std::io::Error::other)
+				});
 		}
 
 		// Increment the progress.

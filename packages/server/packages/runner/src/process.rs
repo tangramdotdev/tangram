@@ -2576,8 +2576,6 @@ impl Component {
 
 		// Check in the output, destructively only if the sandbox ended every process in it, and otherwise check in the output and then remove it.
 		if !has_outcome && outcome.error.is_none() && outcome.output.is_none() && exists {
-			let host_path = path;
-			let path = Self::guest_path_for_host_path(session, &host_path)?;
 			let arg = tg::checkin::Arg {
 				options: tg::checkin::Options {
 					destructive: terminated,
@@ -2589,7 +2587,7 @@ impl Component {
 					watch: Some(false),
 					..Default::default()
 				},
-				path,
+				path: path.clone(),
 				updates: Vec::new(),
 			};
 			let checkin_output = session
@@ -2604,8 +2602,8 @@ impl Component {
 				.and_then(|event| event.try_unwrap_output().ok())
 				.ok_or_else(|| tg::error!("stream ended without output"))?;
 			if !terminated {
-				tangram_util::fs::remove(&host_path).await.map_err(
-					|error| tg::error!(!error, path = %host_path.display(), "failed to remove the output"),
+				tangram_util::fs::remove(&path).await.map_err(
+					|error| tg::error!(!error, path = %path.display(), "failed to remove the output"),
 				)?;
 			}
 			let artifact = tg::Artifact::with_referent(checkin_output.artifact);

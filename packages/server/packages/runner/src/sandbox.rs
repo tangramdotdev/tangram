@@ -40,7 +40,6 @@ use {
 mod control;
 mod get;
 mod listener;
-mod path;
 #[cfg(test)]
 mod tests;
 

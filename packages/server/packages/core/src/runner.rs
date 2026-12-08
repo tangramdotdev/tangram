@@ -1,10 +1,7 @@
 use {
 	crate::{Server, Session},
 	futures::{future::BoxFuture, stream::BoxStream},
-	std::{
-		ops::ControlFlow,
-		path::{Path, PathBuf},
-	},
+	std::ops::ControlFlow,
 	tangram_client::prelude::*,
 	tangram_http::body::Boxed as BoxBody,
 };
@@ -116,17 +113,6 @@ pub trait Component: crate::component::Lifecycle {
 		session: &'a Session,
 		request: http::Request<BoxBody>,
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>>;
-
-	fn guest_path_for_host_path(&self, session: &Session, path: &Path) -> tg::Result<PathBuf>;
-
-	fn host_path_for_guest_path(&self, session: &Session, path: &Path) -> tg::Result<PathBuf>;
-
-	fn host_path_for_guest_path_with_store_path(
-		&self,
-		session: &Session,
-		path: &Path,
-		store_path: &Path,
-	) -> tg::Result<PathBuf>;
 
 	/// Get the ID of this server's runner, if the server has the runner role.
 	fn local_runner_id(&self, server: &Server) -> Option<tg::runner::Id>;
