@@ -1,17 +1,22 @@
 use {
 	crate::{
-		Component, {Graph, GraphData, IndexCheckoutArgs, Variant},
+		Component, {Contents, Graph, GraphData, IndexCheckoutArgs, Variant},
 	},
 	futures::stream::{self, StreamExt as _, TryStreamExt as _},
 	num::ToPrimitive,
 	std::{
 		collections::{BTreeMap, BTreeSet},
+		io::Write as _,
 		os::unix::fs::PermissionsExt as _,
-		path::Path,
+		path::{Path, PathBuf},
 		pin::pin,
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::{Session, temp::Temp},
+	tangram_server_core::{
+		Session,
+		config::{CheckinCopy, CheckinHash},
+		temp::Temp,
+	},
 	tangram_util::{iter::Ext as _, path},
 };
 
@@ -24,6 +29,22 @@ pub(super) struct CheckinCheckoutArg<'a> {
 	pub progress: &'a tg::progress::Handle<super::TaskOutput>,
 	pub root: &'a Path,
 	pub temps: &'a mut super::blob::Temps,
+}
+
+/// A file to check out, with the blob that the checkin hashed in place, or the temp that holds the copy that the checkin hashed.
+struct CheckoutFile {
+	blob: tg::blob::Id,
+	id: tg::object::Id,
+	metadata: std::fs::Metadata,
+	path: PathBuf,
+	references: Vec<tg::Reference>,
+	temp: Option<Temp>,
+}
+
+/// A reader that writes every byte that it reads to an output.
+pub(super) struct Tee {
+	pub destination: std::fs::File,
+	pub source: std::fs::File,
 }
 
 impl Component {
@@ -62,6 +83,13 @@ impl Component {
 			progress.finish("copying");
 			Some(put)
 		} else {
+			crate::checkpoint!(
+				session.server,
+				"checkin.checkout.copy",
+				path = %root.display(),
+			)
+			.await;
+			let hash = session.server.config.checkin.hash;
 			let files = graph
 				.nodes
 				.range(next..)
@@ -69,17 +97,32 @@ impl Component {
 					let metadata = node.path_metadata.as_ref()?.clone();
 					let file = node.variant.try_unwrap_file_ref().ok()?;
 					let id = node.id.as_ref()?.clone();
-					let temp = temps.remove(index)?;
+					let path = node.path.clone()?;
+					let blob = match file.contents.as_ref()? {
+						Contents::Id { id, .. } => id.clone(),
+						Contents::Write(output) => output.id.clone(),
+					};
 					let references = file.dependencies.keys().cloned().collect::<Vec<_>>();
-					let size = metadata.len();
-					Some((temp, metadata, id, references, size))
+					let temp = match hash {
+						CheckinHash::Copy => Some(temps.remove(index)?),
+						CheckinHash::Source => None,
+					};
+					let file = CheckoutFile {
+						blob,
+						id,
+						metadata,
+						path,
+						references,
+						temp,
+					};
+					Some(file)
 				})
 				.collect::<Vec<_>>();
 
 			// Start the progress indicator.
 			progress.spinner("copying", "copying");
 			let files_total = files.len().to_u64().unwrap();
-			let bytes_total = files.iter().map(|(_, _, _, _, size)| size).sum();
+			let bytes_total = files.iter().map(|file| file.metadata.len()).sum();
 			progress.start(
 				"files".to_owned(),
 				"files".to_owned(),
@@ -95,6 +138,7 @@ impl Component {
 				Some(bytes_total),
 			);
 
+			let copy = session.server.config.checkin.copy;
 			let batches = files
 				.into_iter()
 				.batches(session.server.config.checkin.checkout.batch_size)
@@ -103,7 +147,7 @@ impl Component {
 					async move {
 						let progress = progress.clone();
 						tokio::task::spawn_blocking(move || {
-							Self::checkin_checkout_inner(&session, batch, &progress)
+							Self::checkin_checkout_inner(&session, copy, batch, &progress)
 						})
 						.await
 						.map_err(|error| tg::error!(!error, "the checkin checkout task panicked"))?
@@ -439,13 +483,8 @@ impl Component {
 
 	fn checkin_checkout_inner(
 		session: &Session,
-		batch: Vec<(
-			Temp,
-			std::fs::Metadata,
-			tg::object::Id,
-			Vec<tg::Reference>,
-			u64,
-		)>,
+		copy: CheckinCopy,
+		batch: Vec<CheckoutFile>,
 		progress: &tg::progress::Handle<super::TaskOutput>,
 	) -> tg::Result<Vec<(tg::Id, [u8; 16])>> {
 		let xattr_capabilities = session
@@ -456,8 +495,18 @@ impl Component {
 		let puts = session.server.components.checkout.puts();
 		let touched_at = session.server.clock.unix_timestamp();
 		let mut output = Vec::with_capacity(batch.len());
-		for (temp, metadata, id, references, size) in batch {
-			// If the file is already checked out, then record a put token for it while holding its mutex, so that the cleaner cannot remove it, and continue. Dropping the temp removes it.
+		for file in batch {
+			let CheckoutFile {
+				blob,
+				id,
+				metadata,
+				path,
+				references,
+				temp,
+			} = file;
+			let size = metadata.len();
+
+			// If the file is already checked out, then record a put token for it while holding its mutex, so that the cleaner cannot remove it, and continue without copying the file. Dropping a temp removes it.
 			let checkout = tg::Id::from(id.clone());
 			let checkout_path = session.server.checkout_path().join(id.to_string());
 			let guard = puts.lock_sync(&checkout);
@@ -466,8 +515,58 @@ impl Component {
 			drop(guard);
 			if let Some(put) = put {
 				output.push((checkout, put));
+				progress.increment("files", 1);
+				progress.increment("bytes", size);
 				continue;
 			}
+
+			// Use the temp that the checkin copied and hashed, if there is one.
+			let temp = if let Some(temp) = temp {
+				progress.increment("bytes", size);
+				temp
+			} else {
+				// Copy the file to a temp and hash the copy, so that the bytes that are checked out are the bytes that were hashed. The hash reports the bytes of the copy as progress.
+				let temp = Temp::new(&session.server);
+				let mut reader: Box<dyn std::io::Read> = match copy {
+					CheckinCopy::Reflink => {
+						reflink_copy::reflink_or_copy(&path, temp.path()).map_err(
+							|error| tg::error!(!error, path = %path.display(), "failed to copy the file"),
+						)?;
+						let file = std::fs::File::open(temp.path()).map_err(
+							|error| tg::error!(!error, path = %temp.path().display(), "failed to open the file"),
+						)?;
+						Box::new(file)
+					},
+					CheckinCopy::Stream => {
+						let source = std::fs::File::open(&path).map_err(
+							|error| tg::error!(!error, path = %path.display(), "failed to open the file"),
+						)?;
+						let destination = std::fs::File::create_new(temp.path()).map_err(
+							|error| tg::error!(!error, path = %temp.path().display(), "failed to create the file"),
+						)?;
+						Box::new(Tee {
+							destination,
+							source,
+						})
+					},
+				};
+				let copied = session
+					.server
+					.components
+					.write
+					.write_inner_sync(session, &mut reader, None, progress)
+					.map_err(
+						|error| tg::error!(!error, path = %path.display(), "failed to hash the copy"),
+					)?;
+				drop(reader);
+				if copied.id != blob {
+					return Err(tg::error!(
+						path = %path.display(),
+						"the file was modified during the checkin"
+					));
+				}
+				temp
+			};
 
 			// Make the copied file writable so its xattrs can be updated.
 			let dst = temp.path();
@@ -529,7 +628,6 @@ impl Component {
 			}
 
 			progress.increment("files", 1);
-			progress.increment("bytes", size);
 		}
 
 		Ok(output)
@@ -768,5 +866,13 @@ impl Component {
 			nodes.push(artifact.id());
 		}
 		Ok(nodes)
+	}
+}
+
+impl std::io::Read for Tee {
+	fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+		let length = self.source.read(buffer)?;
+		self.destination.write_all(&buffer[..length])?;
+		Ok(length)
 	}
 }

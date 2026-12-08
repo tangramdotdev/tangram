@@ -3,22 +3,18 @@ use {
 		Component, {CacheArgs, Contents, Graph, IndexObjectArgs},
 	},
 	futures::{StreamExt as _, TryStreamExt as _, stream},
-	std::{
-		collections::{BTreeMap, BTreeSet},
-		io::Write as _,
-	},
+	std::collections::{BTreeMap, BTreeSet},
 	tangram_client::prelude::*,
-	tangram_server_core::{Session, config::CheckinCopy, temp::Temp, write::Destination},
+	tangram_server_core::{
+		Session,
+		config::{CheckinCopy, CheckinHash},
+		temp::Temp,
+		write::Destination,
+	},
 };
 
 /// The temps that hold the copies of the files that were hashed, by node index.
 pub(super) type Temps = BTreeMap<usize, Temp>;
-
-/// A reader that writes every byte that it reads to an output.
-struct Tee {
-	input: std::fs::File,
-	output: std::fs::File,
-}
 
 pub(super) struct CheckinCreateBlobsArg<'a> {
 	pub arg: &'a tg::checkin::Arg,
@@ -71,7 +67,9 @@ impl Component {
 		);
 
 		let checkout_pointers = arg.options.checkout_pointers;
-		let copy = (checkout_pointers && !arg.options.destructive)
+		let copy = (checkout_pointers
+			&& !arg.options.destructive
+			&& session.server.config.checkin.hash == CheckinHash::Copy)
 			.then_some(session.server.config.checkin.copy);
 		let outputs = stream::iter(nodes)
 			.map(|(index, path, _)| {
@@ -81,7 +79,7 @@ impl Component {
 					let (blob, temp) = tokio::task::spawn_blocking({
 						let path = path.clone();
 						move || {
-							// Hash the file, copying it to a temp first if it is checked out, so that the bytes that are hashed are the bytes that are checked out.
+							// Hash the file, copying it to a temp first if it is checked out and the checkin hashes the copy, so that the bytes that are hashed are the bytes that are checked out. Otherwise, hash the file in place, and the checkout hashes the copy that it makes.
 							let destination = if checkout_pointers {
 								None
 							} else {
@@ -99,15 +97,16 @@ impl Component {
 									Box::new(file)
 								},
 								(Some(CheckinCopy::Stream), Some(temp)) => {
-									let file = std::fs::File::open(&path).map_err(
+									let source = std::fs::File::open(&path).map_err(
 										|error| tg::error!(!error, path = %path.display(), "failed to open the file"),
 									)?;
-									let output = std::fs::File::create_new(temp.path()).map_err(
-										|error| tg::error!(!error, path = %temp.path().display(), "failed to create the file"),
-									)?;
-									Box::new(Tee {
-										input: file,
-										output,
+									let destination = std::fs::File::create_new(temp.path())
+										.map_err(
+											|error| tg::error!(!error, path = %temp.path().display(), "failed to create the file"),
+										)?;
+									Box::new(super::checkout::Tee {
+										destination,
+										source,
 									})
 								},
 								_ => {
@@ -235,13 +234,5 @@ impl Component {
 		}
 
 		Ok(temps)
-	}
-}
-
-impl std::io::Read for Tee {
-	fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-		let length = self.input.read(buffer)?;
-		self.output.write_all(&buffer[..length])?;
-		Ok(length)
 	}
 }

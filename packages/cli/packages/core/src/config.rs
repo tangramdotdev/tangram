@@ -660,6 +660,9 @@ pub struct Checkin {
 	pub copy: Option<CheckinCopy>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub hash: Option<CheckinHash>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub solve: Option<CheckinSolve>,
 }
 
@@ -687,6 +690,13 @@ pub struct CheckinCheckout {
 pub enum CheckinCopy {
 	Reflink,
 	Stream,
+}
+
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckinHash {
+	Copy,
+	Source,
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]

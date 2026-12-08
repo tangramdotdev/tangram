@@ -382,8 +382,11 @@ pub struct Checkin {
 
 	pub checkout: CheckinCheckout,
 
-	/// How a checkin with checkout pointers copies each file to a temp before it hashes the copy.
+	/// How a checkin with checkout pointers copies a file to a temp.
 	pub copy: CheckinCopy,
+
+	/// Which bytes a checkin with checkout pointers hashes.
+	pub hash: CheckinHash,
 
 	pub solve: CheckinSolve,
 }
@@ -406,8 +409,18 @@ pub enum CheckinCopy {
 	#[default]
 	Reflink,
 
-	/// Read the file once, writing the temp while hashing the bytes that are read.
+	/// Read the file, writing the temp while hashing the bytes that are read.
 	Stream,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum CheckinHash {
+	/// Copy every file to a temp first and hash the copy.
+	Copy,
+
+	/// Hash each file in place, and copy only the files that are not checked out yet to a temp, whose hash must match the hash of the file.
+	#[default]
+	Source,
 }
 
 #[derive(Clone, Debug)]
