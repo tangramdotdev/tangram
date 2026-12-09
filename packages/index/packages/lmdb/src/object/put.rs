@@ -43,9 +43,7 @@ impl Index {
 				.as_ref()
 				.and_then(|existing| existing.checkout.clone())
 		} else {
-			arg.checkout
-				.clone()
-				.or_else(|| merged.and_then(|existing| existing.checkout.clone()))
+			arg.checkout.clone()
 		};
 		let previous_checkout = existing
 			.as_ref()

@@ -247,7 +247,7 @@ impl Component {
 				marked: None,
 				metadata: output.as_ref().map(|object| object.metadata.clone()),
 				permissions,
-				put: output.as_ref().map(|object| object.put),
+				put: None,
 				requested: None,
 				storage: output.as_ref().map(|object| object.storage),
 			};
@@ -379,7 +379,6 @@ impl Component {
 							bytes: None,
 							id: node.id.unwrap_blob_ref().clone(),
 							metadata: output.as_ref().map(|object| object.metadata.clone()),
-							put: uuid::Uuid::now_v7().into_bytes(),
 						};
 						checkout_sender.send(node).await.map_err(|_| {
 							tg::error!("failed to send the blob to the checkout task")
@@ -448,7 +447,7 @@ impl Component {
 				marked: None,
 				metadata: Some(object.metadata),
 				permissions: Some(permissions),
-				put: Some(object.put),
+				put: None,
 				requested: None,
 				storage: Some(object.storage),
 			};

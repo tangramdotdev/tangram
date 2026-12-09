@@ -262,3 +262,54 @@ async fn an_older_put_does_not_replace_the_object_checkout() {
 	assert!(relationship_exists(&index, &object, &checkout_a));
 	assert!(!relationship_exists(&index, &object, &checkout_b));
 }
+
+#[tokio::test]
+async fn a_newer_incomplete_put_without_a_checkout_removes_the_object_checkout() {
+	let object = tg::object::Id::new(
+		tg::object::Kind::Blob,
+		&b"object".as_slice().to_vec().into(),
+	);
+	let checkout_a = tg::artifact::Id::from(tg::file::Id::new(b"checkout_a"));
+
+	for reverse in [false, true] {
+		let (_directory, index) = super::new_index();
+		let older = object_arg(object.clone(), Some(checkout_a.clone()));
+		let mut newer = object_arg(object.clone(), None);
+		newer.metadata = tg::object::Metadata::default();
+		newer.put = [2; 16];
+		newer.storage = tg::object::storage::Set::NODE;
+		let (first, second) = if reverse {
+			(newer, older)
+		} else {
+			(older, newer)
+		};
+
+		let arg = tangram_index::write::Arg {
+			writes: vec![
+				tangram_index::Write::PutCheckout(Box::new(put_checkout_arg(checkout_a.clone()))),
+				tangram_index::Write::PutObject(Box::new(first)),
+			],
+		};
+		index.write(arg).await.unwrap().unwrap();
+		let arg = tangram_index::write::Arg {
+			writes: vec![tangram_index::Write::PutObject(Box::new(second))],
+		};
+		index.write(arg).await.unwrap().unwrap();
+
+		let indexed = index
+			.try_get_objects(std::slice::from_ref(&object))
+			.await
+			.unwrap()
+			.pop()
+			.unwrap()
+			.unwrap();
+		assert_eq!(indexed.put, [2; 16]);
+		assert_eq!(indexed.checkout, None);
+		assert_eq!(indexed.metadata, complete_metadata());
+		assert_eq!(
+			indexed.storage,
+			tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
+		);
+		assert!(!relationship_exists(&index, &object, &checkout_a));
+	}
+}

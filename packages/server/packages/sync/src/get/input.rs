@@ -107,15 +107,13 @@ impl Component {
 					let checkout = Self::sync_get_checkout_pointers_enabled(session)
 						&& matches!(data, tg::object::Data::Blob(_));
 					let metadata = message.metadata.clone();
-					let put = uuid::Uuid::now_v7().into_bytes();
-					let graph_put = (!checkout).then_some(put);
 					let arg = UpdateObjectLocalArg {
 						data: Some(&data),
 						id: &message.id,
 						marked: None,
 						metadata,
 						permissions: None,
-						put: graph_put,
+						put: None,
 						requested: None,
 						storage: None,
 					};
@@ -166,7 +164,6 @@ impl Component {
 							bytes: Some(message.bytes),
 							id,
 							metadata: message.metadata,
-							put,
 						};
 						checkout_sender.send(node).await.map_err(|_| {
 							tg::error!("failed to send the blob to the checkout task")
@@ -180,7 +177,7 @@ impl Component {
 							id: message.id,
 							length: None,
 							metadata: message.metadata,
-							put,
+							put: uuid::Uuid::now_v7().into_bytes(),
 							storage: tg::object::storage::Set::empty(),
 							transferred_bytes,
 						};

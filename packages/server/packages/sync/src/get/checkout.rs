@@ -34,7 +34,6 @@ struct Blob {
 	length: u64,
 	metadata: Option<tg::object::Metadata>,
 	published: bool,
-	put: [u8; 16],
 	received: bool,
 	registered: bool,
 	storage: tg::object::storage::Set,
@@ -83,7 +82,6 @@ pub struct ObjectNode {
 	pub bytes: Option<Bytes>,
 	pub id: tg::blob::Id,
 	pub metadata: Option<tg::object::Metadata>,
-	pub put: [u8; 16],
 }
 
 impl Component {
@@ -222,13 +220,7 @@ impl Component {
 
 		match node.bytes {
 			Some(bytes) => {
-				Self::sync_get_checkout_insert_received(
-					state,
-					&node.id,
-					bytes,
-					node.metadata,
-					node.put,
-				)?;
+				Self::sync_get_checkout_insert_received(state, &node.id, bytes, node.metadata)?;
 			},
 			None => Self::sync_get_checkout_queue_load(state, node.id, true),
 		}
@@ -313,7 +305,6 @@ impl Component {
 		id: &tg::blob::Id,
 		bytes: Bytes,
 		metadata: Option<tg::object::Metadata>,
-		put: [u8; 16],
 	) -> tg::Result<()> {
 		if let Some(blob) = state.blobs.get_mut(id) {
 			blob.registered = true;
@@ -337,7 +328,6 @@ impl Component {
 			length,
 			metadata,
 			published: false,
-			put,
 			received: true,
 			registered: true,
 			storage: tg::object::storage::Set::empty(),
@@ -423,7 +413,6 @@ impl Component {
 				continue;
 			};
 			let metadata = index.as_ref().map(|object| object.metadata.clone());
-			let put = object.put;
 			let storage = index.map(|object| object.storage);
 			let (data, graph_data, length) = if let Some(bytes) = object.bytes {
 				let bytes = Bytes::from(bytes.into_owned());
@@ -473,7 +462,6 @@ impl Component {
 				length,
 				metadata: metadata.clone(),
 				published: false,
-				put,
 				received: false,
 				registered,
 				storage: storage.unwrap_or_default(),
@@ -487,7 +475,7 @@ impl Component {
 				marked: None,
 				metadata,
 				permissions: None,
-				put: Some(blob.put),
+				put: None,
 				requested: None,
 				storage,
 			};
@@ -920,7 +908,7 @@ impl Component {
 				id: id.clone().into(),
 				length: Some(blob.length),
 				metadata: blob.metadata.take(),
-				put: blob.put,
+				put: uuid::Uuid::now_v7().into_bytes(),
 				storage: std::mem::take(&mut blob.storage),
 				transferred_bytes: blob.transferred_bytes,
 			};
