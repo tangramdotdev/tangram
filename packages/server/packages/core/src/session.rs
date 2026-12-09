@@ -1,5 +1,5 @@
 use {
-	crate::{Context, Server},
+	crate::{Context, Server, context::Client, fs::Filesystem},
 	futures::{Stream, stream::BoxStream},
 	std::ops::ControlFlow,
 	tangram_client::prelude::*,
@@ -32,6 +32,50 @@ impl Session {
 	#[must_use]
 	pub fn new(server: Server, context: Context) -> Self {
 		Self { context, server }
+	}
+
+	/// Get the client's view of the filesystem, or fail if the client may not name paths.
+	pub fn filesystem(&self) -> tg::Result<Filesystem> {
+		// Act as the server for the server itself.
+		let credentials = match &self.context.client {
+			None => return Ok(Filesystem::host(None)),
+			Some(Client::Stream | Client::Tcp) => {
+				return Err(tg::error!(
+					"a client that is not connected to the server's unix socket cannot name paths"
+				));
+			},
+			Some(Client::Unix(credentials)) => credentials,
+		};
+
+		// Act as the server for a client in a sandbox, whose paths the call sites translate.
+		if matches!(self.context.origin, crate::Origin::Sandbox(_)) {
+			return Ok(Filesystem::host(None));
+		}
+
+		// Act as the server for a client with the server's uid, and as the client for another user if the server runs as root.
+		// SAFETY: This call has no preconditions.
+		let uid = unsafe { libc::geteuid() };
+		if credentials.uid == uid {
+			return Ok(Filesystem::host(None));
+		}
+		if uid != 0 {
+			return Err(tg::error!(
+				uid = %credentials.uid,
+				"a server that does not run as root cannot name paths for another user"
+			));
+		}
+		#[cfg(target_os = "macos")]
+		{
+			return Err(tg::error!(
+				uid = %credentials.uid,
+				"a server on macos cannot name paths for another user"
+			));
+		}
+		#[cfg(target_os = "linux")]
+		{
+			let filesystem = Filesystem::host(Some(credentials.clone()));
+			Ok(filesystem)
+		}
 	}
 
 	pub fn verify_request_from_host(&self) -> tg::Result<()> {
