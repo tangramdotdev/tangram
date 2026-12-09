@@ -34,10 +34,17 @@ impl Index {
 			}
 		});
 
-		let checkout = arg
-			.checkout
-			.clone()
-			.or_else(|| merged.and_then(|existing| existing.checkout.clone()));
+		// Keep the checkout of a newer put, because the cache keeps the checkout pointer of the newer put and reads the object's bytes from that checkout.
+		let older = existing
+			.as_ref()
+			.is_some_and(|existing| existing.put > arg.put);
+		let checkout = if older {
+			existing
+				.as_ref()
+				.and_then(|existing| existing.checkout.clone())
+		} else {
+			arg.checkout.clone()
+		};
 		let previous_checkout = existing
 			.as_ref()
 			.and_then(|existing| existing.checkout.clone());
