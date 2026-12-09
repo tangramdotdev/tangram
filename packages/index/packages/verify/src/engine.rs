@@ -60,7 +60,7 @@ struct TokenSearch {
 }
 
 struct ActiveSearch {
-	dependency_edges: Option<usize>,
+	edges_before: Option<usize>,
 	key: Key,
 	search: PermissionSearch,
 }
@@ -634,8 +634,9 @@ impl TokenSearch {
 						}
 						if let Some(outcome) = active.search.outcome() {
 							// Charge the edges that a dependency's search admitted to the shared budget.
-							if let Some(edges) = active.dependency_edges {
-								let edges = self.state.verification_edges().saturating_sub(edges);
+							if let Some(edges_before) = active.edges_before {
+								let edges =
+									self.state.verification_edges().saturating_sub(edges_before);
 								self.dependency_edges = self.dependency_edges.saturating_add(edges);
 							}
 							self.final_search
@@ -650,7 +651,7 @@ impl TokenSearch {
 					};
 
 					// Search the dependencies of the roots with one budget for all of them, so that the work for a request does not grow with the number of its dependencies.
-					let dependency_edges = if self.roots.contains(&key) {
+					let edges_before = if self.roots.contains(&key) {
 						None
 					} else {
 						let budget = self
@@ -674,7 +675,7 @@ impl TokenSearch {
 						.unwrap_or_else(|| self.state.ancestor_or_descendant(&key));
 					let search = PermissionSearch::new(self.config, &key, initial, &self.state)?;
 					let active = ActiveSearch {
-						dependency_edges,
+						edges_before,
 						key,
 						search,
 					};
