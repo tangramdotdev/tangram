@@ -89,6 +89,11 @@ pub fn run(command_arg: &crate::run::Command, arg: &Arg, prepared: &Prepared) ->
 		.arg("--overlay2=none")
 		.arg("--root")
 		.arg(state);
+	#[cfg(target_arch = "x86_64")]
+	if matches!(arg.platform, crate::Platform::Systrap) {
+		// Disable systrap syscall binary patching because usertrap can misidentify bytes preceding a syscall instruction as mov eax, sysno and corrupt the surrounding instruction.
+		command.arg("--systrap-disable-syscall-patching=true");
+	}
 	let network = match prepared.network {
 		None => "none",
 		Some(Network::Host) => "host",
@@ -177,6 +182,19 @@ fn spec(
 	let setup_uid = unsafe { libc::geteuid() };
 	let setup_gid = unsafe { libc::getegid() };
 
+	// Create the OCI namespaces, passing the launcher's prepared network namespace when sandbox networking is enabled so that runsc inspects its interfaces instead of creating an empty namespace.
+	let mut namespaces = vec![
+		serde_json::json!({ "type": "user" }),
+		serde_json::json!({ "type": "mount" }),
+		serde_json::json!({ "type": "pid" }),
+		serde_json::json!({ "type": "ipc" }),
+		serde_json::json!({ "type": "uts" }),
+	];
+	if matches!(prepared.network, Some(Network::Sandbox)) {
+		let path = format!("/proc/{}/ns/net", std::process::id());
+		namespaces.push(serde_json::json!({ "type": "network", "path": path }));
+	}
+
 	// Create the OCI specification.
 	let spec = serde_json::json!({
 		"ociVersion": "1.2.0", "hostname": arg.hostname.clone().unwrap_or_else(|| "tangram".into()),
@@ -184,7 +202,7 @@ fn spec(
 		"linux": {
 			"gidMappings": [{ "containerID": arg.gid, "hostID": setup_gid, "size": 1 }],
 			"uidMappings": [{ "containerID": arg.uid, "hostID": setup_uid, "size": 1 }],
-			"namespaces": [{ "type": "user" }, { "type": "mount" }, { "type": "pid" }, { "type": "ipc" }, { "type": "uts" }],
+			"namespaces": namespaces,
 		},
 	});
 
