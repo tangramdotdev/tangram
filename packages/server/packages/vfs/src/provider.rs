@@ -1140,6 +1140,7 @@ impl Provider {
 		// Fetch as the mount principal.
 		let context = Context {
 			billing_ready: false,
+			client: None,
 			id: None,
 			local_process_control: false,
 			origin: self.origin,
@@ -1163,6 +1164,7 @@ impl Provider {
 		// The provider is a host service acting as the mount's principal.
 		let context = Context {
 			billing_ready: false,
+			client: None,
 			id: None,
 			local_process_control: false,
 			origin: tangram_server_core::context::Origin::Host,
