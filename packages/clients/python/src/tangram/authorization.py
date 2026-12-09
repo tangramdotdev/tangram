@@ -65,6 +65,8 @@ class Entry:
         self.normalize()
 
     def normalize(self, resource: str | None = None) -> None:
+        if len(self.authorization) <= 1:
+            return
         # Keep the latest equivalent proofs per resource.
         resources: dict[str, list[Token]] = {}
         authorization = []

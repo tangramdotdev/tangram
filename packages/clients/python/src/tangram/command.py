@@ -328,6 +328,7 @@ class Command(Object, Generic[_Args, _Output]):  # noqa: UP046
             )
         options = deepcopy(module.referent.options or {})
         module.referent.options = deepcopy(options)
+        options.pop("tokens", None)
         for name in ("id", "name", "path", "tag"):
             module.referent.options.pop(name, None)
         arg = Command.module_arg(module, target.get("export"), args)

@@ -404,15 +404,16 @@ impl Component {
 		let tg::module::data::Source::Edge(edge) = &referent.node else {
 			return Ok(());
 		};
-		let resource = match edge {
+		let resource: tg::Id = match edge {
 			tg::graph::data::Edge::Index(_) => return Err(tg::error!("missing graph")),
 			tg::graph::data::Edge::Object(object) => object.clone().into(),
 			tg::graph::data::Edge::Pointer(pointer) => pointer.graph.clone().into(),
 		};
-		let token = Self::create_module_resolution_token(session, resource, authorization)?;
+		let token = Self::create_module_resolution_token(session, resource.clone(), authorization)?;
 		if let Some(token) = token {
 			referent.options.tokens.insert_local_authorization(token);
 		}
+		referent.options.tokens.normalize(Some(&resource));
 
 		Ok(())
 	}

@@ -844,11 +844,14 @@ impl Component {
 		let mut referents = BTreeMap::<tg::object::Id, tg::referent::Options>::new();
 		for object in builder.objects() {
 			let referent = object.to_referent();
+			let resource = tg::Id::from(referent.node.clone());
 			let options = referents.entry(referent.node).or_default();
 			if options.location.is_none() {
 				options.location = referent.options.location;
 			}
-			options.tokens.inherit(&referent.options.tokens);
+			options
+				.tokens
+				.inherit_with_resource(&referent.options.tokens, Some(&resource));
 		}
 		let referents = referents
 			.into_iter()

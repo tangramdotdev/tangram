@@ -478,7 +478,9 @@ impl Component {
 			},
 			tg::value::Data::Object(object) => {
 				if let Some(token) = create_token(&object.node)? {
+					let resource = tg::Id::from(object.node.clone());
 					object.options.tokens.insert_local_authorization(token);
+					object.options.tokens.normalize(Some(&resource));
 				}
 			},
 			tg::value::Data::Mutation(mutation) => {
@@ -510,11 +512,13 @@ impl Component {
 		if let Some(id) = children.into_iter().next()
 			&& let Some(token) = create_token(&id)?
 		{
+			let resource = tg::Id::from(id);
 			module
 				.referent
 				.options
 				.tokens
 				.insert_local_authorization(token);
+			module.referent.options.tokens.normalize(Some(&resource));
 		}
 		Ok(())
 	}
@@ -589,7 +593,9 @@ impl Component {
 			if let tg::template::data::Component::Artifact(artifact) = component
 				&& let Some(token) = create_token(&artifact.node.clone().into())?
 			{
+				let resource = tg::Id::from(artifact.node.clone());
 				artifact.options.tokens.insert_local_authorization(token);
+				artifact.options.tokens.normalize(Some(&resource));
 			}
 		}
 		Ok(())

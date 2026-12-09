@@ -60,6 +60,29 @@ impl Component {
 		id: &tg::object::Id,
 		arg: tg::object::put::Arg,
 	) -> tg::Result<tg::object::put::Output> {
+		self.put_object_local_inner(session, id, arg, false, None)
+			.await
+	}
+
+	pub(crate) async fn put_object_cached(
+		&self,
+		session: &Session,
+		id: &tg::object::Id,
+		arg: tg::object::put::Arg,
+		max_expires_at: Option<i64>,
+	) -> tg::Result<tg::object::put::Output> {
+		self.put_object_local_inner(session, id, arg, true, max_expires_at)
+			.await
+	}
+
+	async fn put_object_local_inner(
+		&self,
+		session: &Session,
+		id: &tg::object::Id,
+		arg: tg::object::put::Arg,
+		cached: bool,
+		max_expires_at: Option<i64>,
+	) -> tg::Result<tg::object::put::Output> {
 		let now = session.server.clock.unix_timestamp();
 		let permission_expires_at = now
 			+ session
@@ -134,12 +157,14 @@ impl Component {
 			.usage_account(session, &session.context.principal)
 			.await?;
 		let public = arg.public;
+		let permission_expires_at =
+			max_expires_at.map_or(permission_expires_at, |max| permission_expires_at.min(max));
 		let mut subjects = Vec::new();
 		match &session.context.principal {
 			tg::Principal::Anonymous | tg::Principal::Root => (),
 			principal => subjects.push(principal.try_to_subject()?),
 		}
-		if public || matches!(session.context.principal, tg::Principal::Anonymous) {
+		if !cached && (public || matches!(session.context.principal, tg::Principal::Anonymous)) {
 			subjects.push(tg::authorization::Subject::Public);
 		}
 		let permissions = subjects

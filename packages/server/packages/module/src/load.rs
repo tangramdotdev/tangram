@@ -172,19 +172,25 @@ impl Component {
 					},
 				..
 			} => {
-				let object = edge.try_unwrap_object_ref().map_or_else(
-					|_| {
-						let pointer = edge
-							.try_unwrap_pointer_ref()
-							.map_err(|_| tg::error!("expected a file"))?;
+				let (graph, resource, object) = match edge {
+					tg::graph::data::Edge::Index(_) => return Err(tg::error!("expected a file")),
+					tg::graph::data::Edge::Object(object) => {
+						let resource = tg::Id::from(object.clone());
+						(None, resource, tg::Object::with_id(object.clone()))
+					},
+					tg::graph::data::Edge::Pointer(pointer) => {
 						let pointer = tg::graph::Pointer::try_from_data(pointer.clone())?;
-						let graph = &pointer.graph;
+						let graph = pointer.graph.clone();
+						let resource = tg::Id::from(graph.id());
 						graph.state().set_tokens(options.tokens.clone());
 						graph.state().inherit_location(options.location.as_ref());
-						Ok::<_, tg::Error>(tg::Artifact::with_pointer(pointer).into())
+						(
+							Some(graph),
+							resource,
+							tg::Artifact::with_pointer(pointer).into(),
+						)
 					},
-					|object| Ok(tg::Object::with_id(object.clone())),
-				)?;
+				};
 				object.state().inherit_location(options.location.as_ref());
 				object.state().set_tokens(options.tokens.clone());
 				let file = object
@@ -212,7 +218,12 @@ impl Component {
 					.read_to_string(&mut text)
 					.await
 					.map_err(|error| tg::error!(!error, "failed to read the module text"))?;
-				let tokens = file.to_referent().options.tokens;
+				let mut tokens = file.to_referent().options.tokens;
+				if let Some(graph) = &graph {
+					tokens.inherit_with_resource(&graph.state().tokens(), Some(&resource));
+				} else {
+					tokens.normalize(Some(&resource));
+				}
 				Ok(tg::module::load::Output { text, tokens })
 			},
 

@@ -197,11 +197,28 @@ class Finder(importlib.abc.MetaPathFinder):
         self.inherit_tokens(module, output.get("tokens", {}))
         return output["text"]
 
+    def module_resource(self, module: Module) -> str | None:
+        node = module.data["referent"]["node"]
+        if isinstance(node, dict):
+            graph = node.get("graph")
+            return graph if isinstance(graph, str) else None
+        if isinstance(node, str):
+            if node.startswith((".", "/")):
+                return None
+            if node.startswith("graph="):
+                for part in node.split("&"):
+                    if part.startswith("graph="):
+                        return part[len("graph=") :]
+                return None
+            return node
+        return None
+
     def inherit_tokens(self, module: Module, tokens: dict[str, list[str]]) -> None:
         if tokens:
             options = module.data["referent"].setdefault("options", {})
+            resource = self.module_resource(module)
             self.tg.Authorization.Tokens.Data.inherit(
-                options.setdefault("tokens", {}), tokens
+                options.setdefault("tokens", {}), tokens, resource=resource
             )
 
     def load(self, module: Module) -> ModuleType:

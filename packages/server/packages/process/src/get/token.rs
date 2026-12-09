@@ -105,16 +105,20 @@ impl Component {
 		};
 
 		if command {
-			let mut options = tg::referent::Options::default();
-			for mut object in data.command.objects() {
-				if let Some(token) = create_token(&object.node)? {
-					object.options.tokens.insert_local_authorization(token);
-				}
-				options.tokens.inherit(&object.options.tokens);
-			}
-			data.command.options.tokens.inherit(&options.tokens);
-			if let tg::Either::Left(command) = &mut data.command.node {
-				command.inherit_location_and_tokens(&options);
+			match &mut data.command.node {
+				tg::Either::Left(command) => {
+					Self::add_tokens_to_process_get_command(session, command, &mut create_token)?;
+				},
+				tg::Either::Right(id) => {
+					if let Some(token) = create_token(&id.clone().into())? {
+						let resource = tg::Id::from(id.clone());
+						data.command
+							.options
+							.tokens
+							.insert_local_authorization(token);
+						data.command.options.tokens.normalize(Some(&resource));
+					}
+				},
 			}
 		}
 		if error && let Some(error) = &mut data.error {
@@ -217,6 +221,43 @@ impl Component {
 				.components
 				.authorization
 				.add_tokens_to_value_data(output, &mut create_token)?;
+		}
+
+		Ok(())
+	}
+
+	fn add_tokens_to_process_get_command(
+		session: &Session,
+		data: &mut tg::process::data::Command,
+		create_token: &mut CreateObjectToken<'_>,
+	) -> tg::Result<()> {
+		if let Some(artifact) = &data.executable.node.artifact {
+			let id = tg::object::Id::from(artifact.clone());
+			if let Some(token) = create_token(&id)? {
+				let resource = tg::Id::from(id);
+				data.executable
+					.options
+					.tokens
+					.insert_local_authorization(token);
+				data.executable.options.tokens.normalize(Some(&resource));
+			}
+		}
+		for value in data.args.iter_mut().chain(data.env.values_mut()) {
+			let (tg::command::data::Value::String(value) | tg::command::data::Value::Value(value)) =
+				value;
+			session
+				.server
+				.components
+				.authorization
+				.add_tokens_to_value_data(value, create_token)?;
+		}
+		if let Some(stdin) = &mut data.stdin {
+			let id = tg::object::Id::from(stdin.node.clone());
+			if let Some(token) = create_token(&id)? {
+				let resource = tg::Id::from(id);
+				stdin.options.tokens.insert_local_authorization(token);
+				stdin.options.tokens.normalize(Some(&resource));
+			}
 		}
 
 		Ok(())
