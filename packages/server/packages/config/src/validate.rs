@@ -302,7 +302,6 @@ impl Config {
 				"runner progress channel capacity",
 				self.runner.progress_channel_capacity,
 			),
-			("runner push concurrency", self.runner.push_concurrency),
 			(
 				"runner sandbox channel capacity",
 				self.runner.sandbox_channel_capacity,
@@ -971,6 +970,11 @@ impl Config {
 		if self.runner.log_buffer_size < tg::process::stdio::MAX_CHUNK_SIZE {
 			return Err(tg::error!(
 				"the runner log buffer size must be at least the maximum stdio chunk size"
+			));
+		}
+		if self.runner.push_concurrency == Some(0) {
+			return Err(tg::error!(
+				"the runner push concurrency must be greater than zero"
 			));
 		}
 

@@ -2011,7 +2011,7 @@ fn resolve_runner(source: Runner) -> tg::Result<server::Runner> {
 		target.progress_update_interval = value;
 	}
 	if let Some(value) = source.push_concurrency {
-		target.push_concurrency = value;
+		target.push_concurrency = Some(value);
 	}
 	if let Some(value) = source.restart_delay {
 		target.restart_delay = value;

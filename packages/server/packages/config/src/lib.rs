@@ -1211,8 +1211,8 @@ pub struct Runner {
 
 	pub progress_update_interval: Duration,
 
-	/// The maximum number of object pushes that the runner runs concurrently.
-	pub push_concurrency: usize,
+	/// The maximum number of object pushes that the runner runs concurrently. Unlimited by default.
+	pub push_concurrency: Option<usize>,
 
 	pub remote: Option<String>,
 
@@ -3179,7 +3179,7 @@ impl Default for Runner {
 			progress_log_delay: Duration::from_secs(2),
 			progress_log_interval: Duration::from_secs(1),
 			progress_update_interval: Duration::from_millis(100),
-			push_concurrency: 4,
+			push_concurrency: None,
 			remote: None,
 			resources: RunnerResources::default(),
 			restart_delay: Duration::from_secs(1),

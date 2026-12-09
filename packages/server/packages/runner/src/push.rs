@@ -20,7 +20,7 @@ pub struct Queue {
 }
 
 struct Inner {
-	concurrency: usize,
+	concurrency: Option<usize>,
 	state: Mutex<State>,
 	tasks: tangram_futures::task::Set<()>,
 }
@@ -69,7 +69,7 @@ struct ScheduledCommand {
 
 impl Queue {
 	#[must_use]
-	pub fn new(concurrency: usize) -> Self {
+	pub fn new(concurrency: Option<usize>) -> Self {
 		let state = State {
 			active: 0,
 			next_sequence: 0,
@@ -296,7 +296,11 @@ impl Queue {
 		let Some(runner) = state.runner.clone() else {
 			return;
 		};
-		while state.active < self.inner.concurrency {
+		while self
+			.inner
+			.concurrency
+			.is_none_or(|concurrency| state.active < concurrency)
+		{
 			let Some(Reverse(item)) = state.pending.pop() else {
 				break;
 			};
