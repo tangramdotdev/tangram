@@ -83,13 +83,18 @@ impl Component {
 		Ok(selector)
 	}
 
-	pub(crate) async fn canonicalize_watch_path(path: &Path) -> tg::Result<PathBuf> {
+	pub(crate) async fn canonicalize_watch_path(
+		session: &Session,
+		path: &Path,
+	) -> tg::Result<PathBuf> {
 		if !path.is_absolute() {
 			return Err(tg::error!(argument, path = ?path, "the path must be absolute"));
 		}
-		let path = tangram_util::fs::canonicalize_parent(path).await.map_err(
-			|error| tg::error!(!error, path = %path.display(), "failed to canonicalize the path's parent"),
-		)?;
+		let filesystem = session.filesystem()?;
+		let path = path.to_owned();
+		let path = tokio::task::spawn_blocking(move || filesystem.canonicalize_parent(&path))
+			.await
+			.map_err(|error| tg::error!(!error, "the canonicalize task panicked"))??;
 
 		Ok(path)
 	}

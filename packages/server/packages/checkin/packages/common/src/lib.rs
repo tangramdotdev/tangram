@@ -6,8 +6,9 @@ mod unchanged;
 pub use self::{
 	lock::strip_lock,
 	unchanged::{
-		PathChange, directory_unchanged, directory_unchanged_with_ignorer, path_change,
-		path_unchanged,
+		Disk, Host, PathChange, directory_unchanged, directory_unchanged_with_disk,
+		directory_unchanged_with_ignorer, path_change, path_change_with_disk, path_unchanged,
+		path_unchanged_with_disk,
 	},
 };
 

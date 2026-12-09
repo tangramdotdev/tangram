@@ -16,7 +16,10 @@ use {
 		Contents, Directory, File, Graph, Node, ObjectOptions, Referrer, Solution, Solutions,
 		Symlink, Variant,
 	},
-	tangram_server_core::{Session, checkin, checkin::TaskOutput, checkpoint, watch},
+	tangram_server_core::{
+		Session, checkin, checkin::TaskOutput, checkpoint, context::Credentials, fs::Filesystem,
+		watch,
+	},
 	tracing::Instrument as _,
 };
 
@@ -54,6 +57,7 @@ pub struct State {
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct TaskKey {
+	credentials: Option<Credentials>,
 	options: tg::checkin::Options,
 	principal: tg::Principal,
 	root: PathBuf,
@@ -103,6 +107,9 @@ impl Component {
 			return Err(tg::error!("check-in is not supported in multi-server mode"));
 		}
 
+		// Get the caller's view of the filesystem.
+		let filesystem = session.filesystem()?;
+
 		// Resolve the watch preference before matching checkin tasks and watches.
 		arg.options.watch = Some(arg.options.watch());
 
@@ -119,9 +126,14 @@ impl Component {
 		if !arg.path.is_absolute() {
 			return Err(tg::error!(path = ?arg.path, "the path must be absolute"));
 		}
-		arg.path = tangram_util::fs::canonicalize_parent(&arg.path)
-			.await
-			.map_err(|error| tg::error!(!error, path = %arg.path.display(), "failed to canonicalize the path's parent"))?;
+		arg.path = tokio::task::spawn_blocking({
+			let filesystem = filesystem.clone();
+			let path = arg.path.clone();
+			move || filesystem.canonicalize_parent(&path)
+		})
+		.await
+		.map_err(|error| tg::error!(!error, "the canonicalize task panicked"))?
+		.map_err(|error| tg::error!(!error, path = %arg.path.display(), "failed to canonicalize the path's parent"))?;
 
 		// Recognize the store path after resolving parent symlinks and traversal components.
 		if let Some(output) = self
@@ -146,7 +158,7 @@ impl Component {
 		let (root, ignorer) = if arg.options.root {
 			(arg.path.clone(), ignorer)
 		} else {
-			self.checkin_find_root_path(&arg.path, ignorer)
+			self.checkin_find_root_path(&filesystem, &arg.path, ignorer)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to find the root path"))?
 		};
@@ -155,6 +167,7 @@ impl Component {
 
 		// Get or spawn the checkin task for the root.
 		let key = TaskKey {
+			credentials: filesystem.credentials().cloned(),
 			options: arg.options.clone(),
 			principal: session.context.principal.clone(),
 			root: root.clone(),
@@ -167,12 +180,18 @@ impl Component {
 			|progress, _stop| {
 				let component = self.clone();
 				let session = session.clone();
+				let filesystem = filesystem.clone();
 				let arg = arg.clone();
 				let root = root.clone();
 				async move {
-					let result = AssertUnwindSafe(
-						component.checkin_task(&session, arg, &root, ignorer, &progress),
-					)
+					let result = AssertUnwindSafe(component.checkin_task(
+						&session,
+						&filesystem,
+						arg,
+						&root,
+						ignorer,
+						&progress,
+					))
 					.catch_unwind()
 					.boxed()
 					.await;
@@ -409,6 +428,7 @@ impl Component {
 	async fn checkin_task(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		arg: tg::checkin::Arg,
 		root: &Path,
 		ignorer: Option<ignore::Ignorer>,
@@ -420,21 +440,30 @@ impl Component {
 		}
 
 		// Find the checkout store, skipping server data directories.
-		let tangram_path = root.join(".tangram");
-		let store_path = tangram_path.join("store");
-		let store_path = if tokio::fs::try_exists(&store_path)
-			.await
-			.is_ok_and(|exists| exists)
-			&& !tokio::fs::try_exists(tangram_path.join("version"))
-				.await
-				.map_err(|error| {
-					tg::error!(!error, "failed to check for the server directory version")
-				})? {
-			Some(store_path)
-		} else {
-			None
-		};
+		let store_path = tokio::task::spawn_blocking({
+			let filesystem = filesystem.clone();
+			let tangram_path = root.join(".tangram");
+			move || {
+				let store_path = tangram_path.join("store");
+				let store_path = if filesystem
+					.try_exists(&store_path)
+					.is_ok_and(|exists| exists)
+					&& !filesystem
+						.try_exists(&tangram_path.join("version"))
+						.map_err(|error| {
+							tg::error!(!error, "failed to check for the server directory version")
+						})? {
+					Some(store_path)
+				} else {
+					None
+				};
+				Ok::<_, tg::Error>(store_path)
+			}
+		})
+		.await
+		.map_err(|error| tg::error!(!error, "the checkout store task panicked"))??;
 		let watch_key = watch::Key {
+			credentials: filesystem.credentials().cloned(),
 			options: arg.options.clone(),
 			path: root.to_owned(),
 			principal: session.context.principal.clone(),
@@ -490,7 +519,7 @@ impl Component {
 
 		// Revalidate the lock before reusing a watched graph.
 		let lock = if arg.options.lock.is_some() {
-			let current = Self::checkin_try_read_lock(root).await?;
+			let current = Self::checkin_try_read_lock(filesystem, root).await?;
 			if lock.as_deref() != current.as_ref() {
 				graph = Graph::default();
 				solutions = Solutions::default();
@@ -523,6 +552,7 @@ impl Component {
 		let mut graph = loop {
 			// Collect input.
 			let collected = tokio::task::spawn_blocking({
+				let filesystem = filesystem.clone();
 				let session = session.clone();
 				let arg = arg.clone();
 				let ignorer = ignorer.take();
@@ -534,6 +564,7 @@ impl Component {
 				move || {
 					let arg = input::CheckinInputArg {
 						arg: &arg,
+						filesystem: &filesystem,
 						fixup_sender,
 						graph: &mut graph,
 						ignorer,
@@ -626,6 +657,7 @@ impl Component {
 		// Create blobs.
 		let create_blobs_arg = blob::CheckinCreateBlobsArg {
 			arg: &arg,
+			filesystem,
 			graph: &mut graph,
 			next,
 			cache_args: &mut cache_args,
@@ -666,6 +698,7 @@ impl Component {
 			}
 			let checkout_arg = checkout::CheckinCheckoutArg {
 				arg: &arg,
+				filesystem,
 				graph: &graph,
 				graph_data: &mut graph_data,
 				index_checkout_args: &mut index_checkout_args,
@@ -700,9 +733,9 @@ impl Component {
 			.map(Path::to_owned);
 		let root_unchanged_before_lock = arg.options.lock.is_some()
 			&& !arg.options.destructive
-			&& Self::checkin_path_unchanged(&graph, root).await;
+			&& Self::checkin_path_unchanged(filesystem, &graph, root).await;
 		let lockfile_parent_unchanged_before_lock = match lockfile_parent.as_deref() {
-			Some(parent) => Self::checkin_path_unchanged(&graph, parent).await,
+			Some(parent) => Self::checkin_path_unchanged(filesystem, &graph, parent).await,
 			None => false,
 		};
 		let begin_lock_write = async {
@@ -722,7 +755,7 @@ impl Component {
 		};
 		progress.spinner("locking", "locking");
 		let (lock, lock_write) = self
-			.checkin_write_lock(&arg, &graph, next, lock, root, begin_lock_write)
+			.checkin_write_lock(filesystem, &arg, &graph, next, lock, root, begin_lock_write)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to create the lock"))?;
 		progress.finish("locking");
@@ -737,6 +770,7 @@ impl Component {
 			if root_unchanged_before_lock
 				&& (!root_is_dir
 					|| Self::checkin_directory_unchanged(
+						filesystem,
 						&graph,
 						root,
 						root,
@@ -745,15 +779,21 @@ impl Component {
 					)
 					.await)
 			{
-				let metadata = tokio::fs::symlink_metadata(root)
-					.await
-					.map_err(|error| tg::error!(!error, "failed to read the root metadata"))?;
+				let metadata = tokio::task::spawn_blocking({
+					let filesystem = filesystem.clone();
+					let root = root.to_owned();
+					move || filesystem.symlink_metadata(&root)
+				})
+				.await
+				.map_err(|error| tg::error!(!error, "the metadata task panicked"))?
+				.map_err(|error| tg::error!(!error, "failed to read the root metadata"))?;
 				let index = graph.paths.get(root).unwrap();
 				graph.nodes.get_mut(index).unwrap().path_metadata = Some(metadata);
 			}
 			if let Some(parent) = &lockfile_parent
 				&& lockfile_parent_unchanged_before_lock
 				&& Self::checkin_directory_unchanged(
+					filesystem,
 					&graph,
 					parent,
 					root,
@@ -762,7 +802,14 @@ impl Component {
 				)
 				.await
 			{
-				let metadata = tokio::fs::symlink_metadata(parent).await.map_err(|error| {
+				let metadata = tokio::task::spawn_blocking({
+					let filesystem = filesystem.clone();
+					let parent = parent.clone();
+					move || filesystem.symlink_metadata(&parent)
+				})
+				.await
+				.map_err(|error| tg::error!(!error, "the metadata task panicked"))?
+				.map_err(|error| {
 					tg::error!(!error, "failed to read the lockfile parent metadata")
 				})?;
 				let index = graph.paths.get(parent).unwrap();
@@ -825,7 +872,7 @@ impl Component {
 
 			// Verify that the lock has the expected contents.
 			if lock_write.is_some() {
-				let actual_lock = Self::checkin_try_read_lock(root).await?;
+				let actual_lock = Self::checkin_try_read_lock(filesystem, root).await?;
 				if lock.as_deref() != actual_lock.as_ref() {
 					return Err(tg::error!("the lock was modified during checkin"));
 				}
@@ -885,17 +932,23 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn checkin_path_unchanged(graph: &Graph, path: &Path) -> bool {
+	async fn checkin_path_unchanged(filesystem: &Filesystem, graph: &Graph, path: &Path) -> bool {
 		let graph = graph.clone();
 		let path = path.to_owned();
+		let filesystem = filesystem.clone();
 		tokio::task::spawn_blocking(move || {
-			tangram_server_checkin_common::path_unchanged(&graph, &path)
+			tangram_server_checkin_common::path_unchanged_with_disk(
+				&Disk(&filesystem),
+				&graph,
+				&path,
+			)
 		})
 		.await
 		.unwrap_or(false)
 	}
 
 	async fn checkin_directory_unchanged(
+		filesystem: &Filesystem,
 		graph: &Graph,
 		path: &Path,
 		root: &Path,
@@ -906,8 +959,10 @@ impl Component {
 		let path = path.to_owned();
 		let root = root.to_owned();
 		let store_path = store_path.map(Path::to_owned);
+		let filesystem = filesystem.clone();
 		tokio::task::spawn_blocking(move || {
-			tangram_server_checkin_common::directory_unchanged(
+			tangram_server_checkin_common::directory_unchanged_with_disk(
+				&Disk(&filesystem),
 				&graph,
 				&path,
 				&root,
@@ -919,13 +974,41 @@ impl Component {
 		.unwrap_or(false)
 	}
 
-	async fn checkin_try_read_lock(root: &Path) -> tg::Result<Option<tg::graph::data::Leaf>> {
+	async fn checkin_try_read_lock(
+		filesystem: &Filesystem,
+		root: &Path,
+	) -> tg::Result<Option<tg::graph::data::Leaf>> {
+		let filesystem = filesystem.clone();
 		let root = root.to_owned();
-		let lock =
-			tokio::task::spawn_blocking(move || tangram_server_checkin_core::try_read_lock(&root))
-				.await
-				.map_err(|error| tg::error!(!error, "the lock read task panicked"))?
-				.map_err(|error| tg::error!(!error, "failed to read the lock"))?;
+		let lock = tokio::task::spawn_blocking(move || {
+			let metadata = filesystem.symlink_metadata(&root)?;
+			let contents = if metadata.is_dir() {
+				let lockfile_path = root.join(tg::module::LOCKFILE_FILE_NAME);
+				filesystem.try_read(&lockfile_path)?
+			} else if metadata.is_file() {
+				let lockfile = tg::module::lockfile_path_for_module(&root)
+					.map(|path| filesystem.try_read(&path))
+					.transpose()?
+					.flatten();
+				if let Some(lockfile) = lockfile {
+					Some(lockfile)
+				} else {
+					let object = filesystem.xattrs(&root)?;
+					tg::file::xattrs::read_lock_with_object(&object)?
+				}
+			} else {
+				None
+			};
+			let Some(contents) = contents else {
+				return Ok(None);
+			};
+			let lock = serde_json::from_slice(&contents)
+				.map_err(|error| tg::error!(!error, "failed to deserialize the lock"))?;
+			Ok::<_, tg::Error>(Some(lock))
+		})
+		.await
+		.map_err(|error| tg::error!(!error, "the lock read task panicked"))?
+		.map_err(|error| tg::error!(!error, "failed to read the lock"))?;
 
 		Ok(lock)
 	}
@@ -981,21 +1064,25 @@ impl Component {
 
 	pub(crate) async fn checkin_find_root_path(
 		&self,
+		filesystem: &Filesystem,
 		path: &Path,
 		mut ignorer: Option<ignore::Ignorer>,
 	) -> tg::Result<(PathBuf, Option<ignore::Ignorer>)> {
+		let filesystem = filesystem.clone();
 		let path = path.to_owned();
 		let output = tokio::task::spawn_blocking(move || {
 			let mut output = None;
 			for ancestor in path.ancestors() {
-				let metadata = std::fs::symlink_metadata(ancestor).map_err(
-					|error| tg::error!(!error, path = %path.display(), "failed to get the metadata"),
-				)?;
+				let metadata = filesystem.symlink_metadata(ancestor)?;
 				if metadata.is_dir()
-					&& tg::module::try_get_root_module_file_name_sync(ancestor)?.is_some()
+					&& filesystem
+						.try_get_root_module_file_name(ancestor)?
+						.is_some()
 					&& ignorer
 						.as_mut()
-						.map(|ignorer| path_is_ignored_within(ignorer, ancestor, &path))
+						.map(|ignorer| {
+							path_is_ignored_within(&filesystem, ignorer, ancestor, &path)
+						})
 						.transpose()?
 						.is_none_or(|ignore| !ignore)
 				{
@@ -1117,11 +1204,44 @@ impl tangram_server_core::checkin::Component for Component {
 	}
 }
 
+pub(crate) struct Disk<'a>(pub(crate) &'a Filesystem);
+
+impl tangram_server_checkin_common::Disk for Disk<'_> {
+	fn read_dir(&self, path: &Path) -> std::io::Result<Vec<std::ffi::OsString>> {
+		let entries = self
+			.0
+			.read_dir(path)
+			.map_err(std::io::Error::other)?
+			.into_iter()
+			.map(|entry| entry.name)
+			.collect();
+		Ok(entries)
+	}
+
+	fn try_read_to_string(&self, path: &Path) -> std::io::Result<Option<String>> {
+		let Some(bytes) = self.0.try_read(path).map_err(std::io::Error::other)? else {
+			return Ok(None);
+		};
+		let string = String::from_utf8(bytes)
+			.map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+		Ok(Some(string))
+	}
+
+	fn try_symlink_metadata(&self, path: &Path) -> std::io::Result<Option<std::fs::Metadata>> {
+		self.0
+			.try_symlink_metadata(path)
+			.map_err(std::io::Error::other)
+	}
+}
+
 fn path_is_ignored_within(
+	filesystem: &Filesystem,
 	ignorer: &mut ignore::Ignorer,
 	root: &Path,
 	path: &Path,
 ) -> tg::Result<bool> {
+	use tangram_server_checkin_common::Disk as _;
+
 	// Check each path from the root down to the path, so that a path inside an ignored directory is ignored.
 	let mut paths = path
 		.ancestors()
@@ -1129,9 +1249,15 @@ fn path_is_ignored_within(
 		.collect::<Vec<_>>();
 	paths.reverse();
 	for path in paths {
-		let ignored = ignorer.matches(Some(root), path, None).map_err(
-			|error| tg::error!(!error, path = %path.display(), "failed to check if the path is ignored"),
-		)?;
+		let is_directory = filesystem
+			.try_symlink_metadata(path)?
+			.is_some_and(|metadata| metadata.is_dir());
+		let mut read = |path: &Path| Disk(filesystem).try_read_to_string(path);
+		let ignored = ignorer
+			.matches_with(Some(root), path, is_directory, &mut read)
+			.map_err(
+				|error| tg::error!(!error, path = %path.display(), "failed to check if the path is ignored"),
+			)?;
 		if ignored {
 			return Ok(true);
 		}

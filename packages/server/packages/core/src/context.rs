@@ -38,7 +38,7 @@ pub enum Client {
 	Unix(Credentials),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Credentials {
 	pub gid: u32,
 	pub groups: Vec<u32>,

@@ -7,11 +7,13 @@ use {
 	},
 	tangram_client::prelude::*,
 	tangram_ignore as ignore,
-	tangram_server_core::Session,
+	tangram_server_checkin_common::Disk as _,
+	tangram_server_core::{Session, fs::Filesystem},
 };
 
 struct State<'a> {
 	arg: &'a tg::checkin::Arg,
+	filesystem: &'a Filesystem,
 	fixup_sender: Option<std::sync::mpsc::Sender<super::fixup::Message>>,
 	graph: &'a mut Graph,
 	ignorer: Option<ignore::Ignorer>,
@@ -40,6 +42,7 @@ enum ParentVariant {
 
 pub(super) struct CheckinInputArg<'a> {
 	pub arg: &'a tg::checkin::Arg,
+	pub filesystem: &'a Filesystem,
 	pub fixup_sender: Option<std::sync::mpsc::Sender<super::fixup::Message>>,
 	pub graph: &'a mut Graph,
 	pub ignorer: Option<ignore::Ignorer>,
@@ -55,6 +58,7 @@ impl Component {
 	pub(super) fn checkin_input(session: &Session, arg: CheckinInputArg<'_>) -> tg::Result<()> {
 		let CheckinInputArg {
 			arg,
+			filesystem,
 			fixup_sender,
 			graph,
 			ignorer,
@@ -84,6 +88,7 @@ impl Component {
 		// Create the state.
 		let mut state = State {
 			arg,
+			filesystem,
 			fixup_sender,
 			graph,
 			ignorer,
@@ -103,16 +108,12 @@ impl Component {
 
 		// Collect the store path entries.
 		let store_entries = if let Some(store_path) = store_path {
-			let read_dir = std::fs::read_dir(store_path).map_err(
-				|error| tg::error!(!error, path = %store_path.display(), "failed to read the store directory"),
-			)?;
-			let mut entries = Vec::new();
-			for entry in read_dir {
-				let entry = entry
-					.map_err(|error| tg::error!(!error, "failed to get the directory entry"))?;
-				entries.push((entry.path(), entry.file_name()));
-			}
-			entries
+			filesystem
+				.read_dir(store_path)
+				.map_err(|error| tg::error!(!error, "failed to read the store directory"))?
+				.into_iter()
+				.map(|entry| (store_path.join(&entry.name), entry.name))
+				.collect()
 		} else {
 			Vec::new()
 		};
@@ -200,9 +201,7 @@ impl Component {
 		}
 
 		// Get the metadata.
-		let metadata = std::fs::symlink_metadata(&item.path).map_err(
-			|error| tg::error!(!error, path = %item.path.display(), "failed to get the metadata"),
-		)?;
+		let metadata = state.filesystem.symlink_metadata(&item.path)?;
 
 		// Skip ignored files, unless the path is in the store path. A file's dependency on an ignored path, such as an import of a lockfile, is an error.
 		let ignored = !state
@@ -217,7 +216,9 @@ impl Component {
 					} else {
 						None
 					};
-					ignorer.matches(root, &item.path, Some(metadata.is_dir()))
+					let mut read =
+						|path: &Path| super::Disk(state.filesystem).try_read_to_string(path);
+					ignorer.matches_with(root, &item.path, metadata.is_dir(), &mut read)
 				})
 				.transpose()
 				.map_err(|error| tg::error!(!error, "failed to ignore"))?
@@ -250,8 +251,7 @@ impl Component {
 				module: None,
 			})
 		} else if metadata.is_symlink() {
-			let path = std::fs::read_link(&item.path)
-				.map_err(|error| tg::error!(!error, "failed to read the symlink"))?;
+			let path = state.filesystem.read_link(&item.path)?;
 			Variant::Symlink(Symlink {
 				artifact: None,
 				path: Some(path),
@@ -341,15 +341,11 @@ impl Component {
 			.path
 			.as_ref()
 			.unwrap();
-		let read_dir = std::fs::read_dir(path).map_err(
-			|error| tg::error!(!error, path = %path.display(), "failed to read the directory"),
-		)?;
+		let entries = state.filesystem.read_dir(path)?;
 		let mut names = Vec::new();
-		for result in read_dir {
-			let entry =
-				result.map_err(|error| tg::error!(!error, "failed to get the directory entry"))?;
+		for entry in entries {
 			let name = entry
-				.file_name()
+				.name
 				.to_str()
 				.ok_or_else(|| tg::error!("expected the entry name to be a string"))?
 				.to_owned();
@@ -404,8 +400,8 @@ impl Component {
 
 		// Get the dependencies.
 		let mut dependencies = BTreeMap::new();
-		let file_tokens = Self::checkin_read_file_tokens(&path)?;
-		if let Some(references) = Self::checkin_read_dependencies_xattr(&path)? {
+		let file_tokens = Self::checkin_read_file_tokens_with_filesystem(state.filesystem, &path)?;
+		if let Some(references) = Self::checkin_read_dependencies_xattr(state.filesystem, &path)? {
 			// Create the dependencies and push items for path dependencies.
 			for mut reference in references {
 				let mut options = reference.options().clone();
@@ -426,9 +422,7 @@ impl Component {
 						variant: ParentVariant::FileDependency(reference.clone()),
 					};
 					let referent = path.parent().unwrap().join(reference_path);
-					let referent = tangram_util::fs::canonicalize_sync(&referent).map_err(
-						|error| tg::error!(!error, path = %referent.display(), "failed to canonicalize the path"),
-					)?;
+					let referent = state.filesystem.canonicalize(&referent)?;
 					stack.push(Item {
 						path: referent,
 						parent: Some(parent),
@@ -474,7 +468,8 @@ impl Component {
 					dependencies.insert(reference, None);
 				}
 			}
-		} else if let Some(kind) = tg::module::try_module_kind_for_file(&path)? {
+		} else if let Some(kind) = Self::checkin_try_module_kind_for_file(state.filesystem, &path)?
+		{
 			// Update the node.
 			state
 				.graph
@@ -487,9 +482,10 @@ impl Component {
 				.replace(kind);
 
 			// Read the module.
-			let contents = std::fs::read(&path).map_err(
-				|error| tg::error!(!error, path = %path.display(), "failed to read the module"),
-			)?;
+			let contents = state
+				.filesystem
+				.read(&path)
+				.map_err(|error| tg::error!(!error, "failed to read the module"))?;
 			let text = String::from_utf8(contents).map_err(
 				|error| tg::error!(!error, path = %path.display(), "the module is not valid utf-8"),
 			)?;
@@ -526,13 +522,9 @@ impl Component {
 					};
 					let referent = path.parent().unwrap().join(reference_path);
 					let result = if matches!(import.kind, Some(tg::module::Kind::Symlink)) {
-						tangram_util::fs::canonicalize_parent_sync(&referent).map_err(
-							|error| tg::error!(!error, path = %referent.display(), "failed to canonicalize the path"),
-						)
+						state.filesystem.canonicalize_parent(&referent)
 					} else {
-						tangram_util::fs::canonicalize_sync(&referent).map_err(
-							|error| tg::error!(!error, path = %referent.display(), "failed to canonicalize the path"),
-						)
+						state.filesystem.canonicalize(&referent)
 					};
 					dependencies.insert(reference, None);
 					let referent = match result {
@@ -623,8 +615,33 @@ impl Component {
 		Ok(())
 	}
 
-	fn checkin_read_dependencies_xattr(path: &Path) -> tg::Result<Option<Vec<tg::Reference>>> {
-		tg::file::xattrs::read_dependencies_for_checkin(path)
+	fn checkin_read_dependencies_xattr(
+		filesystem: &Filesystem,
+		path: &Path,
+	) -> tg::Result<Option<Vec<tg::Reference>>> {
+		let object = filesystem.xattrs(path)?;
+		tg::file::xattrs::read_dependencies_for_checkin_with_object(&object)
+	}
+
+	fn checkin_try_module_kind_for_file(
+		filesystem: &Filesystem,
+		path: &Path,
+	) -> tg::Result<Option<tg::module::Kind>> {
+		if let Some(kind) = tg::module::try_module_kind_for_name(path) {
+			return Ok(Some(kind));
+		}
+		let object = filesystem.xattrs(path)?;
+		tg::file::xattrs::read_module_with_object(&object)
+	}
+
+	fn checkin_read_file_tokens_with_filesystem(
+		filesystem: &Filesystem,
+		path: &Path,
+	) -> tg::Result<tg::authorization::Tokens> {
+		let object = filesystem.xattrs(path)?;
+		let token = tg::file::xattrs::read_token_with_object(&object)?;
+		let tokens = tg::authorization::Tokens::with_authorization(token);
+		Ok(tokens)
 	}
 
 	pub(super) fn checkin_read_file_tokens(path: &Path) -> tg::Result<tg::authorization::Tokens> {
@@ -652,8 +669,7 @@ impl Component {
 			.as_ref()
 			.unwrap()
 			.clone();
-		let mut target = std::fs::read_link(&path)
-			.map_err(|error| tg::error!(!error, "failed to read the symlink"))?;
+		let mut target = state.filesystem.read_link(&path)?;
 
 		// If the target is absolute, then get the host path if necessary.
 		if target.is_absolute() {
@@ -665,8 +681,9 @@ impl Component {
 		}
 
 		// Canonicalize the target.
-		let Ok(absolute_target) =
-			tangram_util::fs::canonicalize_parent_sync(path.parent().unwrap().join(&target))
+		let Ok(absolute_target) = state
+			.filesystem
+			.canonicalize_parent(&path.parent().unwrap().join(&target))
 		else {
 			return Ok(());
 		};

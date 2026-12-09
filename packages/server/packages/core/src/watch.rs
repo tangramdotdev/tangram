@@ -1,5 +1,5 @@
 use {
-	crate::{Server, Session},
+	crate::{Server, Session, context::Credentials},
 	futures::future::BoxFuture,
 	std::{path::PathBuf, sync::Arc},
 	tangram_client::prelude::*,
@@ -10,8 +10,13 @@ use {
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Key {
+	/// The credentials of the callers that share the watch, so that a caller never reuses a watch of another user's view of the filesystem.
+	pub credentials: Option<Credentials>,
+
 	pub options: tg::checkin::Options,
+
 	pub path: PathBuf,
+
 	pub principal: tg::Principal,
 }
 

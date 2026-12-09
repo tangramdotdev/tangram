@@ -27,7 +27,7 @@ impl Component {
 				vec![watch]
 			},
 			tg::watch::Selector::Path(path) => {
-				let path = Self::canonicalize_watch_path(path).await?;
+				let path = Self::canonicalize_watch_path(session, path).await?;
 				let watches = self.watches.get_by_path(&session.context.principal, &path);
 				if watches.is_empty() {
 					return Err(tg::error!(path = %path.display(), "expected a watch"));

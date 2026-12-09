@@ -8,6 +8,7 @@ use {
 	tangram_server_core::{
 		Session,
 		config::{CheckinCopy, CheckinHash},
+		fs::Filesystem,
 		temp::Temp,
 		write::Destination,
 	},
@@ -18,6 +19,7 @@ pub(super) type Temps = BTreeMap<usize, Temp>;
 
 pub(super) struct CheckinCreateBlobsArg<'a> {
 	pub arg: &'a tg::checkin::Arg,
+	pub filesystem: &'a Filesystem,
 	pub graph: &'a mut Graph,
 	pub next: usize,
 	pub cache_args: &'a mut CacheArgs,
@@ -35,6 +37,7 @@ impl Component {
 	) -> tg::Result<Temps> {
 		let CheckinCreateBlobsArg {
 			arg,
+			filesystem,
 			graph,
 			next,
 			cache_args,
@@ -77,44 +80,49 @@ impl Component {
 				let session = session.clone();
 				async move {
 					let (blob, temp) = tokio::task::spawn_blocking({
+						let filesystem = filesystem.clone();
 						let path = path.clone();
 						move || {
-							// Hash the file, copying it to a temp first if it is checked out and the checkin hashes the copy, so that the bytes that are hashed are the bytes that are checked out. Otherwise, hash the file in place, and the checkout hashes the copy that it makes.
+							// Open the file as the caller.
+							let file = filesystem.open(&path)?;
+
+							// Hash the file as the server, copying it to a temp first if it is checked out and the checkin hashes the copy, so that the bytes that are hashed are the bytes that are checked out. Otherwise, hash the file in place, and the checkout hashes the copy that it makes.
 							let destination = if checkout_pointers {
 								None
 							} else {
 								Some(Destination::Cache)
 							};
 							let temp = copy.map(|_| Temp::new(&session.server));
+							let mut permissions = None;
 							let mut reader: Box<dyn std::io::Read> = match (copy, &temp) {
 								(Some(CheckinCopy::Reflink), Some(temp)) => {
-									reflink_copy::reflink_or_copy(&path, temp.path()).map_err(
-										|error| tg::error!(!error, path = %path.display(), "failed to copy the file"),
-									)?;
+									tangram_server_core::fs::clone_or_copy(&file, temp.path())
+										.map_err(
+											|error| tg::error!(!error, path = %path.display(), "failed to copy the file"),
+										)?;
 									let file = std::fs::File::open(temp.path()).map_err(
 										|error| tg::error!(!error, path = %temp.path().display(), "failed to open the file"),
 									)?;
 									Box::new(file)
 								},
 								(Some(CheckinCopy::Stream), Some(temp)) => {
-									let source = std::fs::File::open(&path).map_err(
-										|error| tg::error!(!error, path = %path.display(), "failed to open the file"),
-									)?;
+									permissions = Some(
+										file.metadata()
+											.map_err(
+												|error| tg::error!(!error, path = %path.display(), "failed to get the metadata"),
+											)?
+											.permissions(),
+									);
 									let destination = std::fs::File::create_new(temp.path())
 										.map_err(
 											|error| tg::error!(!error, path = %temp.path().display(), "failed to create the file"),
 										)?;
 									Box::new(super::checkout::Tee {
 										destination,
-										source,
+										source: file,
 									})
 								},
-								_ => {
-									let file = std::fs::File::open(&path).map_err(
-										|error| tg::error!(!error, path = %path.display(), "failed to open the file"),
-									)?;
-									Box::new(file)
-								},
+								_ => Box::new(file),
 							};
 							let blob = session
 								.server
@@ -132,12 +140,7 @@ impl Component {
 							drop(reader);
 
 							// Give a streamed copy the file's permissions, as a reflink does.
-							if let (Some(CheckinCopy::Stream), Some(temp)) = (copy, &temp) {
-								let permissions = std::fs::metadata(&path)
-									.map_err(
-										|error| tg::error!(!error, path = %path.display(), "failed to get the metadata"),
-									)?
-									.permissions();
+							if let (Some(permissions), Some(temp)) = (permissions, &temp) {
 								std::fs::set_permissions(temp.path(), permissions).map_err(
 									|error| tg::error!(!error, path = %temp.path().display(), "failed to set permissions"),
 								)?;

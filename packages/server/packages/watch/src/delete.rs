@@ -29,7 +29,7 @@ impl Component {
 				}
 			},
 			tg::watch::Selector::Path(path) => {
-				let path = Self::canonicalize_watch_path(path).await?;
+				let path = Self::canonicalize_watch_path(session, path).await?;
 				let removed = self
 					.watches
 					.remove_by_path(&session.context.principal, &path);
