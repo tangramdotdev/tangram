@@ -1,29 +1,87 @@
 use {
-	super::Entry,
+	super::{Entry, Filesystem, Root as FilesystemRoot},
 	crate::context::Credentials,
 	io_uring::types,
 	rustix::fs::{AtFlags, FileType, Mode, OFlags, ResolveFlags},
 	std::{
-		ffi::{CString, OsString},
-		fs::{File, Metadata},
+		collections::VecDeque,
+		ffi::{CString, OsStr, OsString},
+		fs::{File, Metadata, Permissions},
 		mem::DropGuard,
 		os::{
 			fd::{AsFd, AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd},
-			unix::ffi::OsStringExt as _,
+			unix::{ffi::OsStringExt as _, fs::PermissionsExt as _},
 		},
 		path::{Component, Path, PathBuf},
-		sync::OnceLock,
+		sync::{Arc, OnceLock},
 	},
 	xattr::FileExt as _,
 };
 
 pub(super) mod uring;
 
+/// The most symlinks that a canonicalization follows, which is the kernel's limit.
+const MAX_SYMLINKS: usize = 40;
+
 static CREDENTIALS: OnceLock<Credentials> = OnceLock::new();
+
+/// A directory beneath which the caller's paths that start with its prefix are resolved.
+#[derive(Debug)]
+pub(super) struct Root {
+	pub fd: Option<Arc<OwnedFd>>,
+	pub prefix: PathBuf,
+	pub readonly: bool,
+}
 
 /// Check whether `io_uring` batching should be used for these credentials.
 pub(super) fn supports_batch(credentials: Option<&Credentials>) -> bool {
 	credentials.is_some() && uring::is_available()
+}
+
+/// Open the directories beneath which a filesystem resolves the client's paths, as the server.
+pub(super) fn roots(filesystem: &Filesystem) -> Vec<Root> {
+	if matches!(filesystem.root, FilesystemRoot::Host) {
+		return Vec::new();
+	}
+	let mut roots = Vec::new();
+
+	// Add the store, which the client names at a path of its own.
+	if let Some(alias) = &filesystem.store.alias {
+		let root = Root {
+			fd: open_directory(&alias.server),
+			prefix: alias.client.clone(),
+			readonly: true,
+		};
+		roots.push(root);
+	}
+
+	// Add the sandbox's directories.
+	match &filesystem.root {
+		FilesystemRoot::Chroot(fd) => {
+			let root = Root {
+				fd: Some(fd.clone()),
+				prefix: PathBuf::from("/"),
+				readonly: false,
+			};
+			roots.push(root);
+		},
+		FilesystemRoot::Host => unreachable!(),
+		FilesystemRoot::Mounts(mounts) => {
+			for mount in mounts {
+				if roots.iter().any(|root| root.prefix == mount.target) {
+					continue;
+				}
+				let root = Root {
+					fd: open_directory(&mount.source),
+					prefix: mount.target.clone(),
+					readonly: mount.readonly,
+				};
+				roots.push(root);
+			}
+		},
+	}
+
+	roots
 }
 
 /// Run a closure with this thread's filesystem credentials temporarily switched to `credentials`, restoring the server's credentials via a `DropGuard`. Used once per `(thread, user)` to register an `io_uring` personality, and as a fallback when `io_uring` or a specific opcode is unavailable.
@@ -57,7 +115,7 @@ pub(super) fn open_at(
 	};
 	let dirfd = root.map_or(libc::AT_FDCWD, |root| root.as_raw_fd());
 	let resolve = if root.is_some() {
-		libc::RESOLVE_BENEATH
+		(ResolveFlags::IN_ROOT | ResolveFlags::NO_MAGICLINKS).bits()
 	} else {
 		0
 	};
@@ -65,10 +123,55 @@ pub(super) fn open_at(
 		.flags(u64::from(flags.bits()))
 		.mode(u64::from(mode.bits()))
 		.resolve(resolve);
-	if let Some(result) = uring::openat2(credentials, dirfd, path, &how) {
-		return result;
+	let mut attempts = 0;
+	loop {
+		match uring::openat2(credentials, dirfd, path, &how) {
+			Some(Err(error))
+				if root.is_some()
+					&& error.raw_os_error() == Some(libc::EAGAIN)
+					&& attempts < 16 =>
+			{
+				attempts += 1;
+			},
+			Some(result) => return result,
+			None => break,
+		}
 	}
 	with_credentials(credentials, || open_at_direct(root, path, flags, mode))
+}
+
+/// Create a directory relative to an optional root directory and open it.
+pub(super) fn create_dir(
+	credentials: Option<&Credentials>,
+	root: Option<BorrowedFd<'_>>,
+	path: &Path,
+) -> std::io::Result<File> {
+	if credentials.is_none() && root.is_none() {
+		std::fs::create_dir(path)?;
+		return File::open(path);
+	}
+	let (parent, name) = split(path)?;
+	let directory = open_at(
+		credentials,
+		root,
+		parent,
+		OFlags::PATH | OFlags::DIRECTORY,
+		Mode::empty(),
+	)?;
+	mkdir_in_dir(
+		credentials,
+		directory.as_fd(),
+		name,
+		Mode::from_raw_mode(0o777),
+	)?;
+	let fd = open_at(
+		credentials,
+		Some(directory.as_fd()),
+		Path::new(name),
+		OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+		Mode::empty(),
+	)?;
+	Ok(File::from(fd))
 }
 
 /// Create a directory relative to an optional root directory.
@@ -80,16 +183,7 @@ pub(super) fn mkdir_at(
 ) -> std::io::Result<()> {
 	let (dir, name) = open_parent(credentials, root, path)?;
 	let dirfd = dir.as_ref().map_or(rustix::fs::CWD, AsFd::as_fd);
-	let Some(credentials) = credentials else {
-		rustix::fs::mkdirat(dirfd, name, mode)?;
-		return Ok(());
-	};
-	if let Some(result) = uring::mkdirat(credentials, dirfd.as_raw_fd(), name, mode.bits()) {
-		return result;
-	}
-	with_credentials(credentials, || {
-		rustix::fs::mkdirat(dirfd, name, mode).map_err(std::io::Error::from)
-	})
+	mkdir_in_dir(credentials, dirfd, name.as_os_str(), mode)
 }
 
 /// Create a symlink relative to an optional root directory.
@@ -122,21 +216,7 @@ pub(super) fn unlink_at(
 ) -> std::io::Result<()> {
 	let (dir, name) = open_parent(credentials, root, path)?;
 	let dirfd = dir.as_ref().map_or(rustix::fs::CWD, AsFd::as_fd);
-	let Some(credentials) = credentials else {
-		rustix::fs::unlinkat(dirfd, name, flags)?;
-		return Ok(());
-	};
-	let raw_flags = if flags.contains(AtFlags::REMOVEDIR) {
-		libc::AT_REMOVEDIR
-	} else {
-		0
-	};
-	if let Some(result) = uring::unlinkat(credentials, dirfd.as_raw_fd(), name, raw_flags) {
-		return result;
-	}
-	with_credentials(credentials, || {
-		rustix::fs::unlinkat(dirfd, name, flags).map_err(std::io::Error::from)
-	})
+	unlink_in_dir(credentials, dirfd, name.as_os_str(), flags)
 }
 
 /// Create a directory and its missing parents.
@@ -160,14 +240,13 @@ pub(super) fn create_dir_all(
 		}
 		match mkdir_at(credentials, root, &current, Mode::from_raw_mode(0o777)) {
 			Ok(()) => (),
-			Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-				let meta = metadata(credentials, root, &current, true)?;
-				if !meta.is_dir() {
-					return Err(error);
-				}
-			},
+			Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
 			Err(error) => return Err(error),
 		}
+	}
+	let metadata = metadata(credentials, root, path, true)?;
+	if !metadata.is_dir() {
+		return Err(std::io::Error::from_raw_os_error(libc::ENOTDIR));
 	}
 	Ok(())
 }
@@ -263,6 +342,55 @@ pub(super) fn canonicalize(
 	std::fs::read_link(descriptor_path(&fd))
 }
 
+/// Canonicalize a path beneath a root, resolving its symlinks and its traversal components without leaving the root, which gives the path relative to the root.
+pub(super) fn canonicalize_beneath(
+	credentials: Option<&Credentials>,
+	root: BorrowedFd<'_>,
+	path: &Path,
+) -> std::io::Result<PathBuf> {
+	let mut pending = components(path);
+	let mut resolved = PathBuf::new();
+	let mut symlinks = 0;
+	while let Some(component) = pending.pop_front() {
+		// Leave the last component for a parent component, but never leave the root.
+		if component == OsStr::new("..") {
+			resolved.pop();
+			continue;
+		}
+
+		// Open the component without following it, which resolves only the component because the resolved path has no symlinks.
+		let candidate = resolved.join(&component);
+		let fd = open_at(
+			credentials,
+			Some(root),
+			&candidate,
+			OFlags::PATH | OFlags::NOFOLLOW,
+			Mode::empty(),
+		)?;
+		let stat = rustix::fs::fstat(&fd)?;
+
+		// Replace a symlink with its target, from the root for an absolute target.
+		if FileType::from_raw_mode(stat.st_mode) == FileType::Symlink {
+			symlinks += 1;
+			if symlinks > MAX_SYMLINKS {
+				return Err(std::io::Error::from_raw_os_error(libc::ELOOP));
+			}
+			let target = rustix::fs::readlinkat(&fd, "", Vec::new())?;
+			let target = PathBuf::from(OsString::from_vec(target.into_bytes()));
+			if target.is_absolute() {
+				resolved.clear();
+			}
+			for component in components(&target).into_iter().rev() {
+				pending.push_front(component);
+			}
+			continue;
+		}
+
+		resolved.push(component);
+	}
+	Ok(resolved)
+}
+
 /// Create a file as a clone of a source file, removing it if the filesystem cannot clone it.
 pub(super) fn clone_file(
 	credentials: Option<&Credentials>,
@@ -270,17 +398,47 @@ pub(super) fn clone_file(
 	source: &File,
 	path: &Path,
 ) -> std::io::Result<File> {
-	let fd = open_at(
-		credentials,
-		root,
-		path,
-		OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL,
-		Mode::from_raw_mode(0o666),
-	)?;
+	let (directory, name) = match root {
+		Some(root) => {
+			let (parent, name) = split(path)?;
+			let directory = open_at(
+				credentials,
+				Some(root),
+				parent,
+				OFlags::PATH | OFlags::DIRECTORY,
+				Mode::empty(),
+			)?;
+			(Some(directory), name)
+		},
+		None => (None, path.as_os_str()),
+	};
+	let fd = match &directory {
+		Some(directory) => open_at(
+			credentials,
+			Some(directory.as_fd()),
+			Path::new(name),
+			OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW,
+			Mode::from_raw_mode(0o666),
+		)?,
+		None => open_at(
+			credentials,
+			None,
+			path,
+			OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL,
+			Mode::from_raw_mode(0o666),
+		)?,
+	};
 	let destination = File::from(fd);
 	if let Err(error) = clone_into(source, &destination) {
 		drop(destination);
-		unlink_at(credentials, root, path, AtFlags::empty()).ok();
+		match &directory {
+			Some(directory) => {
+				unlink_in_dir(credentials, directory.as_fd(), name, AtFlags::empty()).ok();
+			},
+			None => {
+				unlink_at(credentials, None, path, AtFlags::empty()).ok();
+			},
+		}
 		return Err(error);
 	}
 	Ok(destination)
@@ -305,18 +463,28 @@ pub(super) fn remove(
 	if credentials.is_none() && root.is_none() {
 		return tangram_util::fs::remove_sync(path);
 	}
-	remove_inner(credentials, root, path)
-}
-
-fn remove_inner(
-	credentials: Option<&Credentials>,
-	root: Option<BorrowedFd<'_>>,
-	path: &Path,
-) -> std::io::Result<()> {
-	let fd = open_at(
+	let (parent, name) = split(path)?;
+	let directory = open_at(
 		credentials,
 		root,
-		path,
+		parent,
+		OFlags::RDONLY | OFlags::DIRECTORY,
+		Mode::empty(),
+	)?;
+	remove_entry(credentials, directory.as_fd(), name)
+}
+
+// Remove an entry of a directory, and the entry's contents if it is a directory, through descriptors, so that no symlink is followed.
+fn remove_entry(
+	credentials: Option<&Credentials>,
+	directory: BorrowedFd<'_>,
+	name: &OsStr,
+) -> std::io::Result<()> {
+	// Restore owner access to an entry that is not a symlink through its descriptor, so that a non-traversable directory can be removed.
+	let fd = open_at(
+		credentials,
+		Some(directory),
+		Path::new(name),
 		OFlags::PATH | OFlags::NOFOLLOW,
 		Mode::empty(),
 	)?;
@@ -329,8 +497,7 @@ fn remove_inner(
 			0o600
 		};
 		if stat.st_mode & mode != mode {
-			let permissions =
-				std::os::unix::fs::PermissionsExt::from_mode((stat.st_mode & 0o7777) | mode);
+			let permissions = Permissions::from_mode((stat.st_mode & 0o7777) | mode);
 			let fd_path = descriptor_path(&fd);
 			if let Some(credentials) = credentials {
 				with_credentials(credentials, || {
@@ -343,18 +510,36 @@ fn remove_inner(
 		}
 	}
 	drop(fd);
+
+	// Remove the entry, removing the contents of a directory first.
 	if file_type == FileType::Directory {
-		for entry in read_dir(credentials, root, path)? {
-			remove_inner(credentials, root, &path.join(entry.name))?;
+		let child = open_at(
+			credentials,
+			Some(directory),
+			Path::new(name),
+			OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+			Mode::empty(),
+		)?;
+		let names = rustix::fs::Dir::read_from(&child)?
+			.map(|entry| {
+				entry.map(|entry| OsString::from_vec(entry.file_name().to_bytes().to_vec()))
+			})
+			.collect::<Result<Vec<_>, _>>()?;
+		for child_name in names {
+			if child_name == OsStr::new(".") || child_name == OsStr::new("..") {
+				continue;
+			}
+			remove_entry(credentials, child.as_fd(), &child_name)?;
 		}
-		unlink_at(credentials, root, path, AtFlags::REMOVEDIR)?;
+		unlink_in_dir(credentials, directory, name, AtFlags::REMOVEDIR)?;
 	} else {
-		unlink_at(credentials, root, path, AtFlags::empty())?;
+		unlink_in_dir(credentials, directory, name, AtFlags::empty())?;
 	}
+
 	Ok(())
 }
 
-/// Open an object without following a final symlink, for reading or writing its extended attributes.
+/// Open an object without following a final symlink, and without blocking on a special file, for reading or writing its extended attributes.
 pub(super) fn open_object(
 	credentials: Option<&Credentials>,
 	root: Option<BorrowedFd<'_>>,
@@ -364,7 +549,7 @@ pub(super) fn open_object(
 		credentials,
 		root,
 		path,
-		OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+		OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY,
 		Mode::empty(),
 	)?;
 	Ok(File::from(fd))
@@ -426,13 +611,11 @@ pub(super) fn name_to_cstring(name: &str) -> std::io::Result<CString> {
 }
 
 /// Construct an `OpenHow` for `BatchOp::CreateFile`.
-pub(super) fn create_open_how(beneath: bool) -> types::OpenHow {
+pub(super) fn create_open_how() -> types::OpenHow {
 	let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::CLOEXEC;
-	let resolve = if beneath { libc::RESOLVE_BENEATH } else { 0 };
 	types::OpenHow::new()
 		.flags(u64::from(flags.bits()))
 		.mode(0o666)
-		.resolve(resolve)
 }
 
 /// Convert a raw fd returned by `io_uring` into a `File`.
@@ -448,8 +631,16 @@ fn open_at_direct(
 	mode: Mode,
 ) -> std::io::Result<OwnedFd> {
 	if let Some(root) = root {
-		let fd = rustix::fs::openat2(root, path, flags, mode, ResolveFlags::BENEATH)?;
-		return Ok(fd);
+		let resolve = ResolveFlags::IN_ROOT | ResolveFlags::NO_MAGICLINKS;
+		let mut attempts = 0;
+		loop {
+			match rustix::fs::openat2(root, path, flags, mode, resolve) {
+				Err(rustix::io::Errno::AGAIN) if attempts < 16 => {
+					attempts += 1;
+				},
+				result => return result.map_err(std::io::Error::from),
+			}
+		}
 	}
 	let fd = rustix::fs::openat(rustix::fs::CWD, path, flags, mode)?;
 	Ok(fd)
@@ -475,7 +666,65 @@ fn open_parent<'a>(
 	Ok((Some(dir), Path::new(name)))
 }
 
-fn split(path: &Path) -> std::io::Result<(&Path, &std::ffi::OsStr)> {
+fn mkdir_in_dir(
+	credentials: Option<&Credentials>,
+	directory: BorrowedFd<'_>,
+	name: &OsStr,
+	mode: Mode,
+) -> std::io::Result<()> {
+	let Some(credentials) = credentials else {
+		rustix::fs::mkdirat(directory, name, mode)?;
+		return Ok(());
+	};
+	if let Some(result) = uring::mkdirat(
+		credentials,
+		directory.as_raw_fd(),
+		Path::new(name),
+		mode.bits(),
+	) {
+		return result;
+	}
+	with_credentials(credentials, || {
+		rustix::fs::mkdirat(directory, name, mode).map_err(std::io::Error::from)
+	})
+}
+
+fn unlink_in_dir(
+	credentials: Option<&Credentials>,
+	directory: BorrowedFd<'_>,
+	name: &OsStr,
+	flags: AtFlags,
+) -> std::io::Result<()> {
+	let Some(credentials) = credentials else {
+		rustix::fs::unlinkat(directory, name, flags)?;
+		return Ok(());
+	};
+	let raw_flags = if flags.contains(AtFlags::REMOVEDIR) {
+		libc::AT_REMOVEDIR
+	} else {
+		0
+	};
+	if let Some(result) = uring::unlinkat(
+		credentials,
+		directory.as_raw_fd(),
+		Path::new(name),
+		raw_flags,
+	) {
+		return result;
+	}
+	with_credentials(credentials, || {
+		rustix::fs::unlinkat(directory, name, flags).map_err(std::io::Error::from)
+	})
+}
+
+// Open a directory as the server, or get none if it cannot be opened, so that a path in it fails when it is used.
+fn open_directory(path: &Path) -> Option<Arc<OwnedFd>> {
+	let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+	let fd = rustix::fs::open(path, flags, Mode::empty()).ok()?;
+	Some(Arc::new(fd))
+}
+
+fn split(path: &Path) -> std::io::Result<(&Path, &OsStr)> {
 	let name = path
 		.file_name()
 		.ok_or_else(|| std::io::Error::from_raw_os_error(libc::EINVAL))?;
@@ -484,6 +733,17 @@ fn split(path: &Path) -> std::io::Result<(&Path, &std::ffi::OsStr)> {
 		_ => Path::new("."),
 	};
 	Ok((parent, name))
+}
+
+// Get the normal and parent components of a path.
+fn components(path: &Path) -> VecDeque<OsString> {
+	path.components()
+		.filter_map(|component| match component {
+			Component::Normal(name) => Some(name.to_owned()),
+			Component::ParentDir => Some(OsString::from("..")),
+			Component::CurDir | Component::Prefix(_) | Component::RootDir => None,
+		})
+		.collect()
 }
 
 // Get the server's credentials, cached once for the process.

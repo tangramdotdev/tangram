@@ -1565,31 +1565,6 @@ impl tangram_server_core::runner::Component for Component {
 			.boxed()
 	}
 
-	fn guest_path_for_host_path(
-		&self,
-		session: &tangram_server_core::Session,
-		path: &std::path::Path,
-	) -> tg::Result<std::path::PathBuf> {
-		Self::guest_path_for_host_path(session, path)
-	}
-
-	fn host_path_for_guest_path(
-		&self,
-		session: &tangram_server_core::Session,
-		path: &std::path::Path,
-	) -> tg::Result<std::path::PathBuf> {
-		Self::host_path_for_guest_path(session, path)
-	}
-
-	fn host_path_for_guest_path_with_store_path(
-		&self,
-		session: &tangram_server_core::Session,
-		path: &std::path::Path,
-		store_path: &std::path::Path,
-	) -> tg::Result<std::path::PathBuf> {
-		Self::host_path_for_guest_path_with_store_path(session, path, store_path)
-	}
-
 	fn local_runner_id(&self, server: &tangram_server_core::Server) -> Option<tg::runner::Id> {
 		self.local_runner_id(server)
 	}

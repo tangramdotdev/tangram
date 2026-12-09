@@ -207,10 +207,12 @@ pub(crate) async fn spawn(
 		);
 	}
 
-	// Bind the resolver configuration and user mounts.
-	if arg.prepare {
+	// Bind the namespace socket, the resolver configuration, and the user mounts.
+	if arg.prepare || arg.backend.sends_root() {
 		let source = arg.path.join("namespaces.sock");
 		add_mount(source, crate::configuration_socket_path(), true);
+	}
+	if arg.prepare {
 		let resolver = Sandbox::host_resolv_conf_path_from_root(&arg.path);
 		if !resolver.exists() {
 			std::fs::write(&resolver, "").map_err(|error| {

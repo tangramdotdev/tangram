@@ -47,6 +47,11 @@ impl Backend {
 	}
 
 	#[must_use]
+	pub fn sends_root(&self) -> bool {
+		matches!(self, Self::Builtin | Self::Bubblewrap { .. })
+	}
+
+	#[must_use]
 	pub fn uses_linux_namespaces(&self) -> bool {
 		matches!(
 			self,

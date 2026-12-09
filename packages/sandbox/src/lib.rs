@@ -116,6 +116,10 @@ pub struct State {
 
 	pid: u32,
 
+	/// The sandbox's root directory, which its init sent, for a sandbox in Linux namespaces, until the sandbox stops.
+	#[cfg(target_os = "linux")]
+	root: std::sync::Mutex<Option<Arc<std::os::fd::OwnedFd>>>,
+
 	stderr: self::stderr::Stderr,
 
 	stopped: AtomicBool,
@@ -427,13 +431,27 @@ impl Sandbox {
 			},
 		};
 
-		// Prepare the namespace handoff through a directory descriptor so that deep sandbox paths fit in a Unix socket address.
+		// Prepare the namespace handoff through a directory descriptor so that deep sandbox paths fit in a Unix socket address. A sandbox in Linux namespaces always sends its root, and a pooled sandbox sends its namespaces too.
+		let handoff = arg.backend.sends_root() || arg.prepare;
 		#[cfg(target_os = "linux")]
-		let namespace_listener = if arg.prepare {
+		let namespace_listener = if handoff {
 			use std::os::{fd::AsRawFd as _, unix::fs::PermissionsExt as _};
 			let directory = std::fs::File::open(&arg.path)
 				.map_err(|error| tg::error!(!error, "failed to open the sandbox directory"))?;
 			let address = format!("/proc/self/fd/{}/namespaces.sock", directory.as_raw_fd());
+
+			// Remove the socket of an earlier boot of the sandbox.
+			match std::fs::remove_file(&address) {
+				Ok(()) => (),
+				Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+				Err(error) => {
+					return Err(tg::error!(
+						!error,
+						"failed to remove the sandbox namespace socket"
+					));
+				},
+			}
+
 			let listener = tokio::net::UnixListener::bind(&address).map_err(|error| {
 				tg::error!(!error, "failed to bind the sandbox namespace socket")
 			})?;
@@ -454,7 +472,7 @@ impl Sandbox {
 			http2: arg.http2,
 			library_paths,
 			listen: false,
-			namespaces: arg.prepare.then(configuration_socket_path),
+			namespaces: handoff.then(configuration_socket_path),
 			output_path: Self::guest_output_path_from_root(&arg.path),
 			tangram_path: Self::guest_tangram_path_from_host_tangram_path(&arg.tangram_path),
 			url,
@@ -652,19 +670,33 @@ impl Sandbox {
 				.await
 				.map_err(|error| tg::error!(!error, "the namespace receive task panicked"))?
 			};
-			let result = tokio::time::timeout_at(deadline, receive)
-				.await
-				.map_err(|error| {
-					tg::error!(
-						!error,
-						phase = %"receive namespaces",
-						timeout = ?arg.connect_timeout,
-						"timed out receiving the sandbox namespaces"
-					)
-				})
-				.and_then(|result| result);
+			let receive = async {
+				tokio::time::timeout_at(deadline, receive)
+					.await
+					.map_err(|error| {
+						tg::error!(
+							!error,
+							phase = %"receive namespaces",
+							timeout = ?arg.connect_timeout,
+							"timed out receiving the sandbox namespaces"
+						)
+					})
+					.and_then(|result| result)
+					.map(Some)
+			};
+
+			// Receive the namespaces. A sandbox that is not pooled and whose process exits first has no root, and its exit is reported when the sandbox is waited for.
+			let result = if arg.prepare {
+				receive.await
+			} else {
+				let mut exit = exit.clone();
+				tokio::select! {
+					result = receive => result,
+					_ = exit.wait_for(Option::is_some) => Ok(None),
+				}
+			};
 			match result {
-				Ok(namespaces) => Some(namespaces),
+				Ok(namespaces) => namespaces,
 				Err(error) => {
 					// Kill the sandbox process and wait for it, so that its resources are released after it exits.
 					drop(kill_sender);
@@ -675,6 +707,17 @@ impl Sandbox {
 		} else {
 			None
 		};
+
+		// Retain the sandbox's root, and retain the namespaces only for a pooled sandbox.
+		#[cfg(target_os = "linux")]
+		let root = namespaces
+			.as_ref()
+			.map(|namespaces| namespaces.files[2].try_clone())
+			.transpose()
+			.map_err(|error| tg::error!(!error, "failed to clone the sandbox's root"))?
+			.map(Arc::new);
+		#[cfg(target_os = "linux")]
+		let namespaces = namespaces.filter(|_| arg.prepare);
 
 		// Create the sandbox state.
 		let sandbox = Self(Arc::new(State {
@@ -711,6 +754,9 @@ impl Sandbox {
 			next_process_index: AtomicU64::new(1),
 
 			pid,
+
+			#[cfg(target_os = "linux")]
+			root: std::sync::Mutex::new(root),
 
 			stderr,
 
@@ -847,6 +893,11 @@ impl Sandbox {
 	}
 
 	#[must_use]
+	pub fn backend(&self) -> &Backend {
+		&self.0.arg.backend
+	}
+
+	#[must_use]
 	pub fn index(&self) -> u64 {
 		self.0.arg.index
 	}
@@ -855,6 +906,13 @@ impl Sandbox {
 	#[must_use]
 	pub fn pid(&self) -> u32 {
 		self.0.pid
+	}
+
+	/// Get the sandbox's root directory, beneath which the paths that a process in the sandbox names resolve, for a sandbox in Linux namespaces that has not stopped.
+	#[cfg(target_os = "linux")]
+	#[must_use]
+	pub fn root(&self) -> Option<Arc<std::os::fd::OwnedFd>> {
+		self.0.root.lock().unwrap().clone()
 	}
 
 	async fn listen(
@@ -1105,6 +1163,8 @@ impl Sandbox {
 		self.cleanup_cgroup().await?;
 		#[cfg(target_os = "linux")]
 		drop(self.0.namespaces.lock().unwrap().take());
+		#[cfg(target_os = "linux")]
+		drop(self.0.root.lock().unwrap().take());
 		#[cfg(target_os = "linux")]
 		self.stop_network().await?;
 

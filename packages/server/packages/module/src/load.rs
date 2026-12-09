@@ -309,19 +309,10 @@ impl Component {
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 
 		// Get the arg.
-		let mut arg: tg::module::load::Arg = request
+		let arg: tg::module::load::Arg = request
 			.json()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the request body"))?;
-		if !matches!(arg.module.kind, tg::module::Kind::TypeScriptDeclaration)
-			&& let tg::module::data::Source::Path(path) = &mut arg.module.referent.node
-		{
-			*path = session
-				.server
-				.components
-				.runner
-				.host_path_for_guest_path(session, path)?;
-		}
 
 		// Load the module.
 		let output = self

@@ -1,7 +1,14 @@
 use {
-	crate::{Context, Server, context::Client, fs::Filesystem},
+	crate::{
+		Context, Server,
+		context::{Client, Credentials},
+		fs::{Filesystem, Mount, Root},
+	},
 	futures::{Stream, stream::BoxStream},
-	std::ops::ControlFlow,
+	std::{
+		ops::ControlFlow,
+		path::{Path, PathBuf},
+	},
 	tangram_client::prelude::*,
 	tokio::io::{AsyncBufRead, AsyncRead, AsyncWrite},
 };
@@ -36,27 +43,90 @@ impl Session {
 
 	/// Get the client's view of the filesystem, or fail if the client may not name paths.
 	pub fn filesystem(&self) -> tg::Result<Filesystem> {
-		// Act as the server for the server itself.
-		let credentials = match &self.context.client {
-			None => return Ok(Filesystem::host(None)),
-			Some(Client::Stream | Client::Tcp) => {
-				return Err(tg::error!(
-					"a client that is not connected to the server's unix socket cannot name paths"
-				));
-			},
-			Some(Client::Unix(credentials)) => credentials,
+		let store_paths = vec![self.server.checkout_path(), self.server.store_path()];
+
+		// Act as the server on the host for the server itself, which names a sandbox's store at the sandbox's path of the store if it acts for a sandbox.
+		let Some(client) = &self.context.client else {
+			let filesystem = Filesystem::host(None).with_server_store_paths(store_paths);
+			let sandbox = self
+				.server
+				.try_get_request_origin_sandbox(self.context.origin)
+				.ok()
+				.flatten()
+				.and_then(|sandbox| sandbox.sandbox.clone());
+			let Some(sandbox) = sandbox else {
+				return Ok(filesystem);
+			};
+			let filesystem = filesystem
+				.with_store_alias(sandbox.guest_store_path(), self.server.checkout_path());
+			return Ok(filesystem);
 		};
 
-		// Act as the server for a client in a sandbox, whose paths the call sites translate.
+		// Resolve the paths of a client in a sandbox in the sandbox's root.
 		if matches!(self.context.origin, crate::Origin::Sandbox(_)) {
-			return Ok(Filesystem::host(None));
+			let sandbox = self
+				.server
+				.try_get_request_origin_sandbox(self.context.origin)?
+				.ok_or_else(|| tg::error!("failed to find the origin sandbox"))?;
+			let id = sandbox.id.clone();
+			let sandbox = sandbox
+				.sandbox
+				.clone()
+				.ok_or_else(|| tg::error!(%id, "failed to get the origin sandbox"))?;
+
+			// Act with the credentials of a client on a unix socket, which are the host's credentials of the process in the sandbox, and act as the server for a client on another connection, which only the sandbox can reach, because the sandbox's root confines it to the sandbox's own files.
+			let credentials = match client {
+				Client::Stream | Client::Tcp => None,
+				Client::Unix(credentials) => Self::filesystem_credentials(credentials)?,
+			};
+
+			let root = Self::sandbox_root(&sandbox)?;
+			let filesystem = Filesystem::new(credentials, root)
+				.with_server_store_paths(store_paths)
+				.with_store_alias(sandbox.guest_store_path(), self.server.checkout_path());
+			return Ok(filesystem);
 		}
 
-		// Act as the server for a client with the server's uid, and as the client for another user if the server runs as root.
+		// Refuse a client on the host that is not connected to the server's unix socket, which has no credentials.
+		let Client::Unix(credentials) = client else {
+			return Err(tg::error!(
+				"a client that is not connected to the server's unix socket cannot name paths"
+			));
+		};
+		let credentials = Self::filesystem_credentials(credentials)?;
+		let filesystem = Filesystem::host(credentials).with_server_store_paths(store_paths);
+
+		Ok(filesystem)
+	}
+
+	/// Get the path at which the client names a path in the server's store, which is the path in the store of the client's sandbox for a client in a sandbox.
+	pub fn client_path(&self, path: &Path) -> tg::Result<PathBuf> {
+		let Some(sandbox) = self
+			.server
+			.try_get_request_origin_sandbox(self.context.origin)?
+		else {
+			return Ok(path.to_owned());
+		};
+		let id = sandbox.id.clone();
+		let sandbox = sandbox
+			.sandbox
+			.clone()
+			.ok_or_else(|| tg::error!(%id, "failed to get the origin sandbox"))?;
+		let guest_store = sandbox.guest_store_path();
+		for store in [self.server.checkout_path(), self.server.store_path()] {
+			if let Ok(rest) = path.strip_prefix(&store) {
+				return Ok(guest_store.join(rest));
+			}
+		}
+		Ok(path.to_owned())
+	}
+
+	// Get the credentials with which to act for a client with credentials, which are none to act as the server for a client with the server's uid, and the client's for another user if the server runs as root.
+	fn filesystem_credentials(credentials: &Credentials) -> tg::Result<Option<Credentials>> {
 		// SAFETY: This call has no preconditions.
 		let uid = unsafe { libc::geteuid() };
 		if credentials.uid == uid {
-			return Ok(Filesystem::host(None));
+			return Ok(None);
 		}
 		if uid != 0 {
 			return Err(tg::error!(
@@ -73,9 +143,46 @@ impl Session {
 		}
 		#[cfg(target_os = "linux")]
 		{
-			let filesystem = Filesystem::host(Some(credentials.clone()));
-			Ok(filesystem)
+			Ok(Some(credentials.clone()))
 		}
+	}
+
+	// Get the root of a sandbox, in which the paths of a client in the sandbox are resolved.
+	fn sandbox_root(sandbox: &tangram_sandbox::Sandbox) -> tg::Result<Root> {
+		let mounts = || {
+			sandbox
+				.directories()
+				.into_iter()
+				.map(|mount| Mount {
+					readonly: mount.readonly,
+					source: mount.source,
+					target: mount.target,
+				})
+				.collect::<Vec<_>>()
+		};
+		let root = match sandbox.backend() {
+			#[cfg(target_os = "linux")]
+			tangram_sandbox::Backend::Builtin | tangram_sandbox::Backend::Bubblewrap { .. } => {
+				let fd = sandbox
+					.root()
+					.ok_or_else(|| tg::error!("failed to get the sandbox's root"))?;
+				Root::Chroot(fd)
+			},
+
+			#[cfg(target_os = "linux")]
+			tangram_sandbox::Backend::CloudHypervisor(_)
+			| tangram_sandbox::Backend::Gvisor { .. } => Root::Mounts(mounts()),
+
+			#[cfg(target_os = "macos")]
+			tangram_sandbox::Backend::Seatbelt => Root::Mounts(mounts()),
+
+			_ => {
+				return Err(tg::error!(
+					"the sandbox's backend is not supported on this platform"
+				));
+			},
+		};
+		Ok(root)
 	}
 
 	pub fn verify_request_from_host(&self) -> tg::Result<()> {

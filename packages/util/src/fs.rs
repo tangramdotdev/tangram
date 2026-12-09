@@ -133,6 +133,20 @@ pub fn canonicalize_parent_sync(path: impl AsRef<Path>) -> std::io::Result<PathB
 pub fn has_writers_sync(path: impl AsRef<Path>) -> std::io::Result<bool> {
 	#[cfg(target_os = "linux")]
 	{
+		let file = std::fs::File::open(path)?;
+		has_writers_with_file_sync(&file)
+	}
+	#[cfg(not(target_os = "linux"))]
+	{
+		let _ = path;
+		Ok(false)
+	}
+}
+
+/// Return whether any process has a file open for writing, given the file opened for reading. On other platforms, this is always false.
+pub fn has_writers_with_file_sync(file: &std::fs::File) -> std::io::Result<bool> {
+	#[cfg(target_os = "linux")]
+	{
 		use std::os::fd::AsRawFd as _;
 
 		// Handle the signal that the kernel sends if another process opens the file for writing while the lease is held.
@@ -140,7 +154,6 @@ pub fn has_writers_sync(path: impl AsRef<Path>) -> std::io::Result<bool> {
 		HANDLER.call_once(handle_lease_break_signal);
 
 		// Attempt to acquire a read lease, which the kernel grants only if no process has the file open for writing.
-		let file = std::fs::File::open(path)?;
 		let fd = file.as_raw_fd();
 		// SAFETY: The file descriptor is open for the duration of the call.
 		let result = unsafe { libc::fcntl(fd, libc::F_SETLEASE, libc::F_RDLCK) };
@@ -160,7 +173,7 @@ pub fn has_writers_sync(path: impl AsRef<Path>) -> std::io::Result<bool> {
 	}
 	#[cfg(not(target_os = "linux"))]
 	{
-		let _ = path;
+		let _ = file;
 		Ok(false)
 	}
 }

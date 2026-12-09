@@ -36,8 +36,12 @@ impl<'a> Batch<'a> {
 	pub fn mkdir(&mut self, path: &Path) -> tg::Result<()> {
 		#[cfg(target_os = "linux")]
 		if self.can_batch() {
-			let path = self.filesystem.resolve(path)?.to_owned();
-			self.ops.push(BatchItem::Mkdir { path });
+			if !path.is_absolute() {
+				return Err(tg::error!(path = %path.display(), "the path must be absolute"));
+			}
+			self.ops.push(BatchItem::Mkdir {
+				path: path.to_owned(),
+			});
 			return Ok(());
 		}
 		self.filesystem.create_dir_all(path)
@@ -47,9 +51,13 @@ impl<'a> Batch<'a> {
 	pub fn symlink(&mut self, target: &Path, path: &Path) -> tg::Result<()> {
 		#[cfg(target_os = "linux")]
 		if self.can_batch() {
-			let path = self.filesystem.resolve(path)?.to_owned();
-			let target = target.to_owned();
-			self.ops.push(BatchItem::Symlink { path, target });
+			if !path.is_absolute() {
+				return Err(tg::error!(path = %path.display(), "the path must be absolute"));
+			}
+			self.ops.push(BatchItem::Symlink {
+				path: path.to_owned(),
+				target: target.to_owned(),
+			});
 			return Ok(());
 		}
 		self.filesystem.symlink(target, path)
@@ -59,8 +67,12 @@ impl<'a> Batch<'a> {
 	pub fn create(&mut self, path: &Path) -> tg::Result<()> {
 		#[cfg(target_os = "linux")]
 		if self.can_batch() {
-			let path = self.filesystem.resolve(path)?.to_owned();
-			self.ops.push(BatchItem::Create { path });
+			if !path.is_absolute() {
+				return Err(tg::error!(path = %path.display(), "the path must be absolute"));
+			}
+			self.ops.push(BatchItem::Create {
+				path: path.to_owned(),
+			});
 			return Ok(());
 		}
 		let file = self.filesystem.create(path)?;
@@ -80,6 +92,8 @@ impl<'a> Batch<'a> {
 	#[cfg(target_os = "linux")]
 	fn can_batch(&self) -> bool {
 		linux::supports_batch(self.filesystem.credentials.as_ref())
+			&& !self.filesystem.is_sandbox()
+			&& self.filesystem.store.alias.is_none()
 	}
 
 	#[cfg(target_os = "linux")]
@@ -97,7 +111,7 @@ impl<'a> Batch<'a> {
 					)?;
 					linux::uring::BatchOp::CreateFile {
 						dirfd: libc::AT_FDCWD,
-						how: linux::create_open_how(false),
+						how: linux::create_open_how(),
 						path,
 					}
 				},

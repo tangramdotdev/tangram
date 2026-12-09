@@ -298,6 +298,15 @@ impl Server {
 
 	/// Wait until no process has the file open for writing, so that it can be executed. A child process holds copies of the server's file descriptors from when it forks until it executes its program, and Linux refuses to execute a file that any process has open for writing. The wait ends with a warning after one second, or at once if the filesystem cannot report if a process has the file open for writing.
 	pub fn wait_for_file_writers_sync(&self, path: &Path) {
+		self.wait_for_file_writers_with_open_sync(path, || std::fs::File::open(path));
+	}
+
+	/// Wait until no process has a file open for writing, opening the file for reading with a function.
+	pub fn wait_for_file_writers_with_open_sync(
+		&self,
+		path: &Path,
+		open: impl Fn() -> std::io::Result<std::fs::File>,
+	) {
 		const TIMEOUT: Duration = Duration::from_secs(1);
 		static FAILED: Once = Once::new();
 		static TIMED_OUT: Once = Once::new();
@@ -305,7 +314,7 @@ impl Server {
 		let mut duration = Duration::from_micros(100);
 		loop {
 			// Return if no process has the file open for writing, or if the filesystem cannot report it.
-			match tangram_util::fs::has_writers_sync(path) {
+			match open().and_then(|file| tangram_util::fs::has_writers_with_file_sync(&file)) {
 				Ok(false) => return,
 				Ok(true) => (),
 				Err(error) => {
