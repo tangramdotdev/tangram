@@ -124,6 +124,8 @@ impl Queue {
 			let mut state = self.inner.state.lock().unwrap();
 			state.stopped = true;
 			state.pending.clear();
+			state.runner = None;
+			state.server = None;
 		}
 		self.inner.tasks.abort_all();
 		let results = self.inner.tasks.wait().await;
@@ -141,6 +143,8 @@ impl Queue {
 			let mut state = self.inner.state.lock().unwrap();
 			state.stopped = true;
 			state.pending.clear();
+			state.runner = None;
+			state.server = None;
 		}
 		self.inner.tasks.abort_all();
 	}
