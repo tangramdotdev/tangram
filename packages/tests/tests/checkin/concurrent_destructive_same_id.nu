@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Two destructive checkins of identical content race to rename their roots to the same checkout path. The loser must treat the existing destination as already checked out rather than failing.
+# Two processes that output identical directories race to rename their outputs to the same checkout path. The loser must treat the existing destination as already checked out rather than failing.
 #
 # The destination is only made read-only after the rename, so the loser must be released while the destination is still writable. A rename that is not no-replace reports ENOTEMPTY there rather than the tolerated EEXIST, because the destination is a non-empty directory.
 
@@ -10,13 +10,18 @@ let local = server spawn --config {
 	},
 }
 
-let first = artifact { a.txt: 'hello' }
-let second = artifact { a.txt: 'hello' }
+# Give the processes the host's programs on Linux, whose sandboxes do not have them otherwise.
+let mounts = if $nu.os-info.name == 'linux' {
+	[/usr /lib /lib64] | where { path exists } | each { |path| [--mount $'($path):($path),ro'] } | flatten
+} else {
+	[]
+}
 
-def checkin_background [path: path] {
+def run_background [mounts: list<string>, name: string] {
 	job spawn {
 		let job_id = job id
-		let output = tg checkin --no-tokens --destructive --no-ignore $path | complete
+		let script = 'mkdir "$TANGRAM_OUTPUT" && printf hello > "$TANGRAM_OUTPUT/a.txt"'
+		let output = tg run --no-tokens --sandbox ...$mounts --executable /bin/sh -- -c $script sh $name | complete
 		$output | job send --tag $job_id 0
 	}
 }
@@ -32,9 +37,9 @@ let renamed_watch = (
 	| get watch
 )
 
-let checkins = [$first $second] | each { |path| checkin_background $path }
+let runs = [first second] | each { |name| run_background $mounts $name }
 
-# Park both checkins before they rename their roots.
+# Park both checkins before they rename their outputs.
 tg checkpoint wait checkin.checkout.destructive.rename $rename_watch | ignore
 tg checkpoint wait checkin.checkout.destructive.rename $rename_watch --after 0 | ignore
 
@@ -49,7 +54,9 @@ tg checkpoint continue checkin.checkout.destructive.renamed $renamed_watch 0
 tg checkpoint unwatch checkin.checkout.destructive.renamed $renamed_watch
 tg checkpoint unwatch checkin.checkout.destructive.rename $rename_watch
 
-for checkin in $checkins {
-	let output = job recv --tag $checkin --timeout 10sec
-	success $output "the losing destructive checkin should succeed"
+let outputs = $runs | each { |run| job recv --tag $run --timeout 10sec }
+for output in $outputs {
+	success $output 'the losing destructive checkin should succeed'
 }
+let ids = $outputs | each { |output| $output.stdout | str trim }
+assert equal ($ids | uniq | length) 1 'the processes should output the same artifact'

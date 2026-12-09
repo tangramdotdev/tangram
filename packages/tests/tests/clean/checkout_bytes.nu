@@ -6,7 +6,7 @@ let local = server spawn --name file
 
 # Check in a file whose blob is stored through a checkout pointer.
 let path = artifact 'hello'
-let id = tg checkin --no-tokens --destructive --no-ignore --checkout-pointers $path | referent node
+let id = tg checkin --no-tokens --no-ignore --checkout-pointers $path | referent node
 tg index
 let object_bytes = tg object metadata $id | from json | get node.size
 
@@ -38,7 +38,8 @@ let path = artifact {
 	link: (symlink 'first')
 	nested: { second: 'world!' }
 }
-let id = tg checkin --no-tokens --destructive --no-ignore --checkout-pointers $path | referent node
+let id = tg checkin --no-tokens --no-ignore --no-checkout-pointers $path | referent node
+tg checkout $id | ignore
 let output = tg clean | complete
 success $output
 let summary = $output.stdout | from json

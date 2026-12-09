@@ -426,10 +426,10 @@ export let waitUnsandboxed = async (
 				outcome_.error === null &&
 				outcome_.output === undefined
 			) {
+				// Check in the output and then remove it.
 				let stream = await tg.client.checkin({
 					options: {
 						checkoutPointers: true,
-						destructive: true,
 						deterministic: true,
 						ignore: false,
 						localDependencies: true,
@@ -446,6 +446,7 @@ export let waitUnsandboxed = async (
 				if (output === null) {
 					throw new Error("stream ended without output");
 				}
+				await tg.host.remove(outputPath);
 				let artifact = tg.Artifact.withReferent(output.artifact);
 				outcome_.output = artifact;
 			}
