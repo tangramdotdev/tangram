@@ -12,6 +12,10 @@ pub struct Args {
 	#[arg(long = "permission", required = true)]
 	pub permissions: Vec<tg::authorization::Permission>,
 
+	/// The principal that scopes the token.
+	#[arg(long)]
+	pub principal: Option<tg::Principal>,
+
 	/// The resource that the token authorizes.
 	#[arg(long)]
 	pub resource: tg::Id,
@@ -19,13 +23,19 @@ pub struct Args {
 	/// The ID of the secret that the token names.
 	#[arg(default_value_t = 0, long)]
 	pub secret_id: u64,
+
+	/// The sync that scopes the token.
+	#[arg(long)]
+	pub sync: Option<tg::sync::Id>,
 }
 
 pub fn run(args: Args) -> tg::Result<()> {
 	let body = tg::authorization::Body {
 		expires_at: args.expires_at,
 		permissions: args.permissions,
+		principal: args.principal,
 		resource: args.resource,
+		sync: args.sync,
 	};
 	let secret = tg::authorization::Secret::new(
 		args.secret_id,

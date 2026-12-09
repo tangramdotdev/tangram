@@ -53,10 +53,14 @@ for kind in [object process] {
 		$output | job send --tag $job_id 0
 	}
 	tg --url $url --token $root_token checkpoint wait --timeout 10s $checkpoint $watch | ignore
-	wait_for_log { log: $push_log } 'tokens[remote]'
-	let referent = open --raw $push_log | lines | where {|line| $line =~ 'tokens\[remote\]' } | first | str trim | str replace --regex '^info ' ''
-	let sync = $'http://localhost/($referent)' | url parse | get params | where key == 'tokens[remote][0]' | first | get value
-	let query = { 'tokens[local][0]': $sync } | url build-query
+	wait_for_log { log: $push_log } $node
+	wait_for_log { log: $push_log } $blocker
+	let node_referent = open --raw $push_log | lines | where {|line| ($line | str contains $node) and ($line =~ 'tokens\[remote\]') } | first | str trim | str replace --regex '^info ' ''
+	let node_sync = $'http://localhost/($node_referent)' | url parse | get params | where key == 'tokens[remote][0]' | first | get value
+	let query = { 'tokens[local][0]': $node_sync } | url build-query
+	let blocker_referent = open --raw $push_log | lines | where {|line| ($line | str contains $blocker) and ($line =~ 'tokens\[remote\]') } | first | str trim | str replace --regex '^info ' ''
+	let blocker_sync = $'http://localhost/($blocker_referent)' | url parse | get params | where key == 'tokens[remote][0]' | first | get value
+	let blocker_query = { 'tokens[local][0]': $blocker_sync } | url build-query
 	let endpoint = if $kind == object { 'objects' } else { 'processes' }
 	let uri = $'http://localhost/($endpoint)/($node)?($query)'
 
@@ -76,7 +80,7 @@ for kind in [object process] {
 	assert equal ($attempts | uniq | length) 1 'the reads should share the client attempt'
 	let blocked_read = job spawn {
 		let job_id = job id
-		let output = http get --max-time 30sec --unix-socket $socket --headers $headers $'http://localhost/objects/($blocker)?($query)'
+		let output = http get --max-time 30sec --unix-socket $socket --headers $headers $'http://localhost/objects/($blocker)?($blocker_query)'
 		$output | job send --tag $job_id 0
 	}
 	tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.service.ack $blocker_ack_watch | ignore

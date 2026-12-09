@@ -76,7 +76,9 @@ fn tokens(resource: tg::Id, location: &tg::Location) -> tg::authorization::Token
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
+			principal: None,
 			resource,
+			sync: None,
 		},
 		secret_id: 0,
 		signature: vec![0; 16],

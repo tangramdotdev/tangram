@@ -535,7 +535,10 @@ impl Component {
 		let control = output
 			.reply
 			.and_then(Result::ok)
-			.and_then(Self::try_get_process_data_from_holder_reply);
+			.and_then(|reply| {
+				Self::try_get_process_data_from_holder_reply(session, id, reply).transpose()
+			})
+			.transpose()?;
 
 		let (data, location, metadata) = match (control, output.indexed) {
 			(None, None) => return Ok(None),
@@ -588,13 +591,23 @@ impl Component {
 
 	/// Get the process's data from its holder's reply to a get request.
 	pub(super) fn try_get_process_data_from_holder_reply(
+		session: &Session,
+		id: &tg::process::Id,
 		reply: tg::process::control::ClientResponseOutput,
-	) -> Option<tg::process::Data> {
-		let mut output = reply.try_unwrap_get().ok()?;
+	) -> tg::Result<Option<tg::process::Data>> {
+		let Ok(mut output) = reply.try_unwrap_get() else {
+			return Ok(None);
+		};
 		if let Some(sync) = &output.sync {
-			Self::inherit_process_authorization_tokens_for_sync(&mut output.data, sync);
+			output.data = output.data.without_location_and_tokens();
+			Self::add_process_outcome_sync_tokens(
+				session,
+				&tg::Principal::Process(id.clone()),
+				&mut output.data,
+				&sync.node,
+			)?;
 		}
-		Some(output.data)
+		Ok(Some(output.data))
 	}
 
 	pub(crate) async fn get_process_from_index(

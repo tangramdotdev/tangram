@@ -126,13 +126,14 @@ fn error_with_location_and_tokens_inherits_the_outer_tokens_into_an_inline_error
 }
 
 #[test]
-fn without_location_and_tokens_except_sync_keeps_only_the_outer_sync_tokens() {
+fn without_location_and_tokens_except_sync_keeps_only_local_sync_tokens() {
 	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
 	let sync = sync_token(&key);
 	let file = tg::object::Id::from(tg::file::Id::new(b"file"));
+	let file_sync = sync_token_for(&key, file.clone().into());
 	let read = object_token(&key, file.clone().into());
 	let outer = tg::authorization::Tokens::with_authorization([sync.clone(), read.clone()]);
-	let inner = tg::authorization::Tokens::with_authorization([sync.clone(), read]);
+	let inner = tg::authorization::Tokens::with_authorization([file_sync.clone(), read]);
 	let mut data = process_data();
 	data.command.options.tokens = outer.clone();
 	data.log = Some(tg::Referent::with_node_and_tokens(
@@ -173,10 +174,10 @@ fn without_location_and_tokens_except_sync_keeps_only_the_outer_sync_tokens() {
 	assert_eq!(output.options.tokens.local_authorization(), [sync]);
 	let mut objects = Vec::new();
 	output.node.children_with_tokens(&mut objects);
-	assert!(
-		objects
-			.iter()
-			.all(|object| object.options.tokens.is_empty())
+	assert_eq!(objects.len(), 1);
+	assert_eq!(
+		objects[0].options.tokens.local_authorization(),
+		std::slice::from_ref(&file_sync)
 	);
 }
 
@@ -191,12 +192,18 @@ fn process_data() -> Data {
 }
 
 fn sync_token(key: &tg::authorization::Secret) -> tg::authorization::Token {
+	sync_token_for(key, tg::file::Id::new(b"sync").into())
+}
+
+fn sync_token_for(key: &tg::authorization::Secret, resource: tg::Id) -> tg::authorization::Token {
 	let body = tg::authorization::Body {
 		expires_at: i64::MAX,
-		permissions: vec![tg::authorization::Permission::Sync(
-			tg::authorization::permission::sync::Permission::Read,
+		permissions: vec![tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
 		)],
-		resource: tg::sync::Id::new().into(),
+		principal: Some(tg::Principal::Root),
+		resource,
+		sync: Some(tg::sync::Id::new()),
 	};
 	tg::authorization::Token::sign(body, key).unwrap()
 }
@@ -207,7 +214,9 @@ fn object_token(key: &tg::authorization::Secret, resource: tg::Id) -> tg::author
 		permissions: vec![tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Node,
 		)],
+		principal: None,
 		resource,
+		sync: None,
 	};
 	tg::authorization::Token::sign(body, key).unwrap()
 }

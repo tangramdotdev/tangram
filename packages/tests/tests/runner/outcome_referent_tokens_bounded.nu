@@ -48,8 +48,8 @@ success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.outco
 tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $command_watch
 tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.finished $watch
 tg --url $remote.url --token $root_token index
-def is-sync [] { $in | token body | get resource | str starts-with 'syn_' }
-def sync-resources [tokens: record] { $tokens | values | flatten | where { is-sync } | each { token body | get resource } }
+def is-sync [] { $in | token body | get -o sync | default '' | str starts-with 'syn_' }
+def sync-ids [tokens: record] { $tokens | values | flatten | where { is-sync } | each { token body | get sync } | uniq }
 
 # Get the stored processes. Reading a process creates a read token for each output object, so only the sync tokens come from the stored record.
 tg --url $remote.url --token $root_token index
@@ -60,21 +60,21 @@ let child = tg --url $remote.url --token $root_token process get --local $child 
 for data in [$root $child] {
 	assert equal $data.status finished
 
-	# The output objects carry no sync tokens of their own.
-	let inner = $data.output.node | each {|item| $item.value | referent tokens local | where { is-sync } } | flatten
-	assert equal ($inner | length) 0 'the output object referents should not repeat the sync token'
+	# The outer output referent carries no sync tokens.
+	let outer = sync-ids ($data.output.options.tokens? | default {})
+	assert equal ($outer | length) 0 'the outer output referent should carry no sync tokens'
 
-	# The outer output referent carries the outcome sync token once.
-	let outcome = sync-resources ($data.output.options.tokens? | default {})
-	assert equal ($outcome | length) 1 'the output referent should carry the outcome sync token once'
+	# Each output object referent carries at most one token, scoped to itself.
+	for item in $data.output.node {
+		let id = $item.value | referent node
+		let tokens = $item.value | referent tokens local
+		assert equal ($tokens | length) 1 'each output object referent should carry one token'
+		assert equal ($tokens | first | token body | get resource) $id
+	}
 }
 assert equal ($child.output.node | length) $count
 
-# The scheduled root's command referent carries only the sync of the spawn's command push, because the runner does not push a scheduled process's command.
-let root_command = sync-resources ($root.command.options.tokens? | default {})
-assert equal ($root_command | length) 1 'the scheduled command referent should carry only the spawn push sync token'
+# The scheduled root's command referent carries no floating sync tokens, and each command object carries at most one token scoped to itself.
+let root_command = sync-ids ($root.command.options.tokens? | default {})
+assert equal ($root_command | length) 0 'the outer command referent should carry no floating sync tokens'
 assert ($command_sync not-in $root_command) 'the scheduled command referent should not carry an unused command sync token'
-
-# The shortcut child's command referent carries the sync under which the runner pushed its command objects, and the spawn push sync that delivered the module objects it shares with the root.
-let child_command = sync-resources ($child.command.options.tokens? | default {})
-assert equal ($child_command | sort) ([$command_sync $root_command.0] | sort) 'the shortcut command referent should carry the command sync and spawn push sync tokens'

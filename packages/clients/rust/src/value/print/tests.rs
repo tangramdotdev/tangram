@@ -140,7 +140,9 @@ fn token() -> tg::authorization::Token {
 		permissions: vec![tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		)],
+		principal: None,
 		resource: tg::file::Id::new(b"source").into(),
+		sync: None,
 	};
 	tg::authorization::Token::sign(body, &secret).unwrap()
 }

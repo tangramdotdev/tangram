@@ -25,16 +25,74 @@ impl Component {
 		permissions: Vec<tg::authorization::Permission>,
 		expires_at: i64,
 	) -> tg::Result<Option<tg::authorization::Token>> {
+		Self::create_token_with_sync(session, resource, permissions, None, None, expires_at)
+	}
+
+	pub(crate) fn create_token_with_sync(
+		session: &Session,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		principal: Option<tg::Principal>,
+		sync: Option<tg::sync::Id>,
+		expires_at: i64,
+	) -> tg::Result<Option<tg::authorization::Token>> {
 		let Some(secret) = session.server.authorization_tokens.secret.as_ref() else {
 			return Ok(None);
 		};
 		let body = tg::authorization::Body {
 			expires_at,
 			permissions,
+			principal,
 			resource,
+			sync,
 		};
 		let token = tg::authorization::Token::sign(body, secret)?;
 		Ok(Some(token))
+	}
+
+	pub(crate) fn create_sync_join_token(
+		session: &Session,
+		id: &tg::sync::Id,
+	) -> tg::Result<Option<tg::authorization::Token>> {
+		let expires_at = session.server.clock.unix_timestamp()
+			+ session
+				.server
+				.config
+				.sync
+				.permission_time_to_live
+				.as_secs()
+				.to_i64()
+				.unwrap();
+		let permission = tg::authorization::Permission::Sync(
+			tg::authorization::permission::sync::Permission::Join,
+		);
+		Self::create_token(session, id.clone().into(), vec![permission], expires_at)
+	}
+
+	pub(crate) fn create_sync_scoped_token(
+		session: &Session,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		principal: tg::Principal,
+		sync: tg::sync::Id,
+	) -> tg::Result<Option<tg::authorization::Token>> {
+		let expires_at = session.server.clock.unix_timestamp()
+			+ session
+				.server
+				.config
+				.sync
+				.permission_time_to_live
+				.as_secs()
+				.to_i64()
+				.unwrap();
+		Self::create_token_with_sync(
+			session,
+			resource,
+			permissions,
+			Some(principal),
+			Some(sync),
+			expires_at,
+		)
 	}
 
 	pub(crate) async fn authorize_owner(
@@ -69,6 +127,9 @@ impl Component {
 		permissions: tg::authorization::permission::Set,
 		token: &tg::authorization::Token,
 	) -> bool {
+		if token.body.sync.is_some() {
+			return false;
+		}
 		if !matches!(resource, tg::Selector::Id(id) if token.body.resource == *id) {
 			return false;
 		}
@@ -105,13 +166,16 @@ impl Component {
 	}
 
 	#[must_use]
-	pub(crate) fn try_get_sync_id_from_token(
+	pub(crate) fn try_get_sync_join_id_from_token(
 		session: &Session,
 		token: &tg::authorization::Token,
 	) -> Option<tg::sync::Id> {
+		if token.body.sync.is_some() {
+			return None;
+		}
 		let id = token.body.resource.clone().try_into().ok()?;
 		let permission = tg::authorization::Permission::Sync(
-			tg::authorization::permission::sync::Permission::Read,
+			tg::authorization::permission::sync::Permission::Join,
 		);
 		(Self::verify_token(session, token) && token.body.authorizes(permission)).then_some(id)
 	}
@@ -184,7 +248,7 @@ impl Component {
 		if trusted {
 			// Trust the remote tokens by signing their exact permissions locally.
 			for token in &entry.authorization {
-				if token.body.resource.kind() == tg::id::Kind::Sync {
+				if token.body.sync.is_some() || token.body.resource.kind() == tg::id::Kind::Sync {
 					continue;
 				}
 				let body = &token.body;
@@ -689,7 +753,7 @@ impl Component {
 					if !Self::verify_token(session, token) {
 						continue;
 					}
-					if token.body.resource == resource.node {
+					if token.body.resource == resource.node && !token.body.is_scoped() {
 						for permission in requested.iter() {
 							if token.body.authorizes(permission) {
 								proven.insert(permission.into());
@@ -739,8 +803,14 @@ impl Component {
 			};
 			sources.insert(source);
 			for token in &tokens {
-				if let Some(sync) = Self::try_get_sync_id_from_token(session, token) {
-					sources.insert(tg::authorization::Subject::Sync(sync));
+				if token.body.resource == resource.node
+					&& requested
+						.iter()
+						.all(|permission| token.body.authorizes(permission))
+					&& let Some(token_principal) = &token.body.principal
+					&& !token_principal.is_root()
+				{
+					sources.insert(token_principal.to_subject());
 				}
 			}
 			for source in sources {
@@ -855,6 +925,25 @@ impl tangram_server_core::authorization::Component for Component {
 		Self::create_read_token(session, id)
 	}
 
+	fn create_sync_join_token<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		id: &'a tg::sync::Id,
+	) -> tg::Result<Option<tg::authorization::Token>> {
+		Self::create_sync_join_token(session, id)
+	}
+
+	fn create_sync_scoped_token<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		principal: tg::Principal,
+		sync: tg::sync::Id,
+	) -> tg::Result<Option<tg::authorization::Token>> {
+		Self::create_sync_scoped_token(session, resource, permissions, principal, sync)
+	}
+
 	fn create_token<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
@@ -865,12 +954,24 @@ impl tangram_server_core::authorization::Component for Component {
 		Self::create_token(session, resource, permissions, expires_at)
 	}
 
-	fn try_get_sync_id_from_token<'a>(
+	fn create_token_with_sync<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		principal: Option<tg::Principal>,
+		sync: Option<tg::sync::Id>,
+		expires_at: i64,
+	) -> tg::Result<Option<tg::authorization::Token>> {
+		Self::create_token_with_sync(session, resource, permissions, principal, sync, expires_at)
+	}
+
+	fn try_get_sync_join_id_from_token<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		token: &'a tg::authorization::Token,
 	) -> Option<tg::sync::Id> {
-		Self::try_get_sync_id_from_token(session, token)
+		Self::try_get_sync_join_id_from_token(session, token)
 	}
 
 	fn update_error_data_referents_for_location<'a>(

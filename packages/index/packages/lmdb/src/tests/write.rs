@@ -439,7 +439,9 @@ async fn process_child_tokens_belong_to_the_parent() {
 		permissions: vec![tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Parent,
 		)],
+		principal: None,
 		resource: child.clone().into(),
+		sync: None,
 	};
 	let token = tg::authorization::Token::sign(body, &key).unwrap();
 	let options = tg::referent::Options {

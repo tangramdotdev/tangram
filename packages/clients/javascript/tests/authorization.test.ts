@@ -8,8 +8,10 @@ const { Authorization } = tg;
 let fixtures = (): Array<{
 	expires_at: string;
 	permissions: Array<string>;
+	principal?: string;
 	resource: string;
 	secret_id: number;
+	sync?: string;
 	token: string;
 }> =>
 	JSON.parse(
@@ -25,7 +27,9 @@ test("token decoding matches the shared fixtures", () => {
 		assert.deepEqual(token.body, {
 			expiresAt: BigInt(fixture.expires_at),
 			permissions: fixture.permissions,
+			principal: fixture.principal ?? null,
 			resource: fixture.resource,
+			sync: fixture.sync ?? null,
 		});
 		assert.equal(token.secretId, BigInt(fixture.secret_id));
 		assert.ok(token.signature.length > 0);

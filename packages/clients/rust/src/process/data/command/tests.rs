@@ -262,7 +262,9 @@ fn inheritance_normalizes_object_referents() {
 		permissions: vec![tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		)],
+		principal: None,
 		resource,
+		sync: None,
 	};
 	let direct = tg::authorization::Token::sign(body, &key).unwrap();
 	command.executable.options.tokens =
@@ -315,10 +317,12 @@ fn tokens() -> tg::authorization::Tokens {
 	let token = tg::authorization::Token::sign(
 		tg::authorization::Body {
 			expires_at: i64::MAX,
-			permissions: vec![tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
 			)],
-			resource: tg::sync::Id::new().into(),
+			principal: Some(tg::Principal::Root),
+			resource: tg::file::Id::new(b"file").into(),
+			sync: Some(tg::sync::Id::new()),
 		},
 		&key,
 	)

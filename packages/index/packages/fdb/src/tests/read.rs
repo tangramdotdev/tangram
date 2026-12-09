@@ -137,7 +137,9 @@ fn token(
 	tg::authorization::Body {
 		expires_at: i64::MAX,
 		permissions,
+		principal: None,
 		resource,
+		sync: None,
 	}
 }
 

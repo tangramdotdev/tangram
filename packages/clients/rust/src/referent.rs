@@ -241,13 +241,13 @@ impl Options {
 		self.tokens.clear();
 	}
 
-	/// Clear the location and every token except the local authorization tokens for syncs.
+	/// Clear the location and every token except the local scoped sync authorization tokens.
 	pub fn clear_location_and_tokens_except_sync(&mut self) {
 		let authorization = self
 			.tokens
 			.local_authorization()
 			.iter()
-			.filter(|token| token.body.resource.kind() == tg::id::Kind::Sync)
+			.filter(|token| token.body.sync.is_some())
 			.cloned()
 			.collect::<Vec<_>>();
 		self.location = None;
@@ -371,7 +371,9 @@ mod tests {
 				permissions: vec![tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Subtree,
 				)],
+				principal: None,
 				resource: id.clone().into(),
+				sync: None,
 			},
 			secret_id: 0,
 			signature: vec![0; 16],
@@ -386,10 +388,12 @@ mod tests {
 		let sync = tg::authorization::Token {
 			body: tg::authorization::Body {
 				expires_at: i64::MAX,
-				permissions: vec![tg::authorization::Permission::Sync(
-					tg::authorization::permission::sync::Permission::Read,
+				permissions: vec![tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
 				)],
-				resource: tg::sync::Id::new().into(),
+				principal: Some(tg::Principal::Root),
+				resource: id.clone().into(),
+				sync: Some(tg::sync::Id::new()),
 			},
 			secret_id: 0,
 			signature: vec![0; 16],

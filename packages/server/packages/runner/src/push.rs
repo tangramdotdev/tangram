@@ -61,7 +61,7 @@ struct Persisted {
 }
 
 struct ScheduledCommand {
-	header: oneshot::Sender<tg::Result<tg::Referent<tg::sync::Id>>>,
+	header: oneshot::Sender<tg::Result<Vec<tg::Referent<tg::Id>>>>,
 	location: tg::Location,
 	objects: Vec<tg::Referent<tg::object::Id>>,
 	session: Session,
@@ -211,13 +211,13 @@ impl Queue {
 		Ok(done_receiver)
 	}
 
-	/// Enqueue a scheduled command push at highest priority, returning the destination sync once the push opens and persists to the index.
+	/// Enqueue a scheduled command push at highest priority, returning the destination nodes with their scoped sync tokens once the push opens and persists to the index.
 	pub async fn push_scheduled_command(
 		&self,
 		session: &Session,
 		location: tg::Location,
 		objects: Vec<tg::Referent<tg::object::Id>>,
-	) -> tg::Result<tg::Referent<tg::sync::Id>> {
+	) -> tg::Result<Vec<tg::Referent<tg::Id>>> {
 		let (header_sender, header_receiver) = oneshot::channel();
 		let mut session = session.clone();
 		session.context.stopper = None;
@@ -242,11 +242,11 @@ impl Queue {
 			state.pending.push(Reverse(pending));
 		}
 		self.dispatch();
-		let sync = header_receiver
+		let nodes = header_receiver
 			.await
 			.map_err(|_| tg::error!("the scheduled command push was cancelled"))??;
 
-		Ok(sync)
+		Ok(nodes)
 	}
 
 	/// Enqueue an attach command push at highest priority, returning a receiver that resolves when the push completes.
@@ -573,8 +573,8 @@ impl Queue {
 			return;
 		}
 
-		// Deliver the sync header to the caller before completing the transfer.
-		if header.send(Ok(output.sync)).is_err() {
+		// Deliver the destination node tokens to the caller before completing the transfer.
+		if header.send(Ok(output.nodes)).is_err() {
 			output.task.abort();
 			let delete_arg = tangram_index::runner::push::delete::Arg {
 				priority,

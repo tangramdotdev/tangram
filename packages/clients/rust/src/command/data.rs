@@ -176,6 +176,14 @@ impl Value {
 			Self::Value(value) => Self::Value(value.without_location_and_tokens()),
 		}
 	}
+
+	#[must_use]
+	pub fn without_location_and_tokens_except_sync(self) -> Self {
+		match self {
+			Self::String(value) => Self::String(value.without_location_and_tokens_except_sync()),
+			Self::Value(value) => Self::Value(value.without_location_and_tokens_except_sync()),
+		}
+	}
 }
 
 impl Executable {
