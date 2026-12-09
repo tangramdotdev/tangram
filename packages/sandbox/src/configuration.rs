@@ -24,7 +24,11 @@ pub(crate) struct Namespaces {
 
 impl Sandbox {
 	/// Configure an exclusively owned warm sandbox before assigning it to a workload.
-	pub async fn configure(&mut self, request: tg::sandbox::create::Arg) -> tg::Result<()> {
+	pub async fn configure(
+		&mut self,
+		request: tg::sandbox::create::Arg,
+		mount_fds: Vec<Option<Arc<OwnedFd>>>,
+	) -> tg::Result<()> {
 		let state = Arc::get_mut(&mut self.0)
 			.ok_or_else(|| tg::error!("the warm sandbox is already shared"))?;
 		if state.activated.load(Ordering::Relaxed) || state.stopped.load(Ordering::SeqCst) {
@@ -207,10 +211,15 @@ impl Sandbox {
 			let mut fds = [0; 6];
 			fds[..5].copy_from_slice(&namespaces.files.each_ref().map(OwnedFd::as_raw_fd));
 			fds[5] = namespaces.network_user.as_raw_fd();
+			let mount_fds = mount_fds
+				.iter()
+				.map(|fd| fd.as_ref().map(std::os::fd::AsRawFd::as_raw_fd))
+				.collect();
 			let mut input = configure::Arg {
 				fds,
 				gid: namespaces.gid,
 				hostname,
+				mount_fds,
 				mounts: mounts.to_vec(),
 				network: network_arg,
 				pid: namespaces.nested.then_some(namespaces.pid),
@@ -249,6 +258,7 @@ impl Sandbox {
 						fds,
 						gid: namespaces.gid,
 						hostname: None,
+						mount_fds: Vec::new(),
 						mounts: Vec::new(),
 						network: input.network.take(),
 						pid: input.pid,

@@ -7,6 +7,7 @@ use {
 };
 
 pub mod capacity;
+pub mod handoff;
 pub mod process;
 #[cfg(target_os = "linux")]
 pub mod project;
@@ -38,6 +39,8 @@ pub struct State {
 
 	#[cfg(target_os = "linux")]
 	pub filesystem_project_ids: crate::project::Pool,
+
+	pub handoffs: crate::handoff::Handoffs,
 
 	pub heartbeat_index: AtomicU64,
 
@@ -90,6 +93,8 @@ impl State {
 			#[cfg(target_os = "linux")]
 			filesystem_project_ids: crate::project::Pool::new(config.filesystem_project_ids),
 
+			handoffs: crate::handoff::Handoffs::new(),
+
 			heartbeat_index: AtomicU64::new(0),
 
 			id: Mutex::new(None),
@@ -122,6 +127,11 @@ impl State {
 				4096,
 			),
 		}
+	}
+
+	#[must_use]
+	pub fn handoffs(&self) -> &crate::handoff::Handoffs {
+		&self.handoffs
 	}
 
 	#[must_use]

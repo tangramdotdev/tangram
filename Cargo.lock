@@ -11844,6 +11844,7 @@ dependencies = [
  "tangram_server_core",
  "tangram_server_remote_common",
  "tangram_server_remote_core",
+ "tangram_server_runner_core",
  "tangram_server_sandbox_common",
  "tangram_server_sandbox_core",
  "tangram_server_scheduler_core",

@@ -1257,6 +1257,9 @@ impl Component {
 				None
 			};
 			if let Some(answer) = answer {
+				if matches!(answer, tg::runner::control::Answer::Ended) {
+					state.handoffs().remove(&request.sandbox, request.boot);
+				}
 				let output = tg::runner::control::OfferBootClientResponseOutput { answer };
 				let message = Self::create_runner_control_response(
 					id.clone(),
@@ -1336,6 +1339,7 @@ impl Component {
 			};
 
 			// Spawn the sandbox task.
+			let handoff = state.handoffs().take(&sandbox, request.boot);
 			let _ = self.spawn_sandbox_task(
 				&session.server,
 				tangram_server_runner_core::sandbox::SpawnSandboxTaskArg {
@@ -1343,6 +1347,7 @@ impl Component {
 					arg: request.arg,
 					boot: request.boot,
 					creator: request.creator,
+					handoff,
 					id: Some(sandbox.clone()),
 					location: location.clone(),
 					owner: request.owner,

@@ -35,6 +35,7 @@ tangram_serialize = { workspace = true }
 tangram_server_core = { workspace = true }
 tangram_server_remote_common = { workspace = true }
 tangram_server_remote_core = { workspace = true }
+tangram_server_runner_core = { workspace = true }
 tangram_server_sandbox_common = { workspace = true }
 tangram_server_sandbox_core = { workspace = true }
 tangram_server_scheduler_core = { workspace = true }

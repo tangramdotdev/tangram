@@ -188,6 +188,9 @@ pub struct Arg {
 
 	pub memory_sampling_interval: Duration,
 
+	#[cfg(target_os = "linux")]
+	pub mount_fds: Vec<Option<Arc<std::os::fd::OwnedFd>>>,
+
 	pub mounts: Vec<tg::sandbox::Mount>,
 
 	pub network: Option<Network>,
@@ -548,10 +551,11 @@ impl Sandbox {
 			},
 		};
 
-		// Release the inherited FUSE socket.
+		// Release the inherited FUSE socket and mount descriptors.
 		#[cfg(target_os = "linux")]
 		let arg = Arg {
 			fuse_fd: None,
+			mount_fds: Vec::new(),
 			..arg
 		};
 

@@ -696,6 +696,47 @@ impl Filesystem {
 		Ok(name)
 	}
 
+	/// Check read, write, and execute/search access on an open descriptor with the client's credentials.
+	#[cfg(target_os = "linux")]
+	pub(crate) fn check_access(
+		&self,
+		fd: std::os::fd::BorrowedFd<'_>,
+		read: bool,
+		write: bool,
+		exec: bool,
+	) -> std::io::Result<()> {
+		linux::check_access(self.credentials.as_ref(), fd, read, write, exec)
+	}
+
+	/// Check read, write, and execute/search access on a path with the client's credentials.
+	#[cfg(target_os = "macos")]
+	pub(crate) fn check_access_path(
+		&self,
+		path: &Path,
+		read: bool,
+		write: bool,
+		exec: bool,
+	) -> std::io::Result<()> {
+		let Target::Path { path, .. } = self.target(path, true)?;
+		let mut access = rustix::fs::Access::empty();
+		if read {
+			access |= rustix::fs::Access::READ_OK;
+		}
+		if write {
+			access |= rustix::fs::Access::WRITE_OK;
+		}
+		if exec {
+			access |= rustix::fs::Access::EXEC_OK;
+		}
+		rustix::fs::accessat(
+			rustix::fs::CWD,
+			path.as_ref(),
+			access,
+			rustix::fs::AtFlags::EACCESS,
+		)
+		.map_err(std::io::Error::from)
+	}
+
 	/// Get an xattr object for an already-opened file descriptor.
 	#[must_use]
 	pub fn file_xattrs<'a>(&'a self, file: &'a File) -> FileXattrs<'a> {

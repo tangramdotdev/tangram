@@ -1,9 +1,61 @@
 use {
-	crate::Session,
+	crate::{Session, fs::Filesystem},
 	futures::{Stream, stream::BoxStream},
-	std::ops::ControlFlow,
+	std::{
+		ops::ControlFlow,
+		os::fd::OwnedFd,
+		path::{Path, PathBuf},
+		sync::Arc,
+	},
 	tangram_client::prelude::*,
 };
+
+impl Session {
+	/// Validate and open the sources of a sandbox's mounts through the client's view of the filesystem, which requires that the client may read each source, and write each source of a writable mount, and replace each source with its canonical path, returning the pinned descriptors so that the sandbox mounts what the client opened. A client in a sandbox names mount sources that the creation checks against its sandbox's mounts instead.
+	pub async fn validate_sandbox_mounts(
+		&self,
+		mounts: &mut [tg::sandbox::Mount],
+	) -> tg::Result<Option<Vec<Arc<OwnedFd>>>> {
+		// Leave the mounts of a client in a sandbox to the check against its sandbox's mounts.
+		if mounts.is_empty() || matches!(self.context.origin, crate::Origin::Sandbox(_)) {
+			return Ok(None);
+		}
+
+		// Open and check each source as the client.
+		let filesystem = self
+			.filesystem()
+			.map_err(|error| tg::error!(!error, "failed to validate the mount sources"))?;
+		let sources = mounts
+			.iter()
+			.map(|mount| (mount.source.clone(), mount.readonly))
+			.collect::<Vec<_>>();
+		let opened = tokio::task::spawn_blocking(move || {
+			sources
+				.into_iter()
+				.map(|(source, readonly)| {
+					if !source.is_absolute() {
+						return Err(
+							tg::error!(path = %source.display(), "the mount source must be absolute"),
+						);
+					}
+					let (source, fd) = open_mount(&filesystem, &source, !readonly)?;
+					Ok((source, Arc::new(fd)))
+				})
+				.collect::<tg::Result<Vec<_>>>()
+		})
+		.await
+		.map_err(|error| tg::error!(!error, "the mount validation task panicked"))??;
+
+		// Replace the sources and collect the pinned descriptors.
+		let mut fds = Vec::with_capacity(opened.len());
+		for (mount, (source, fd)) in mounts.iter_mut().zip(opened) {
+			mount.source = source;
+			fds.push(fd);
+		}
+
+		Ok(Some(fds))
+	}
+}
 
 impl tg::instance::Sandbox for Session {
 	async fn try_create_sandbox(
@@ -139,4 +191,44 @@ impl tg::instance::Sandbox for Session {
 			.get_sandbox_control_stream(self, arg, stream)
 			.await
 	}
+}
+
+#[cfg(target_os = "linux")]
+fn open_mount(filesystem: &Filesystem, path: &Path, write: bool) -> tg::Result<(PathBuf, OwnedFd)> {
+	use std::os::fd::{AsFd as _, AsRawFd as _};
+
+	let fd = filesystem.open_path(path).map_err(
+		|error| tg::error!(!error, path = %path.display(), "the path is not accessible"),
+	)?;
+	let stat = rustix::fs::fstat(&fd).map_err(
+		|error| tg::error!(!error, path = %path.display(), "the path is not accessible"),
+	)?;
+	if stat.st_nlink == 0 {
+		let error = std::io::Error::from(std::io::ErrorKind::NotFound);
+		return Err(tg::error!(!error, path = %path.display(), "the path is not accessible"));
+	}
+	let exec = rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::Directory;
+	filesystem
+		.check_access(fd.as_fd(), true, write, exec)
+		.map_err(
+			|error| tg::error!(!error, path = %path.display(), "the path is not accessible"),
+		)?;
+	let fd_path = format!("/proc/self/fd/{}", fd.as_raw_fd());
+	let resolved = std::fs::read_link(&fd_path).map_err(
+		|error| tg::error!(!error, path = %path.display(), "failed to canonicalize the path"),
+	)?;
+	Ok((resolved, fd))
+}
+
+#[cfg(target_os = "macos")]
+fn open_mount(filesystem: &Filesystem, path: &Path, write: bool) -> tg::Result<(PathBuf, OwnedFd)> {
+	let resolved = filesystem.canonicalize(path)?;
+	let exec = filesystem.metadata(&resolved)?.is_dir();
+	filesystem
+		.check_access_path(&resolved, true, write, exec)
+		.map_err(
+			|error| tg::error!(!error, path = %path.display(), "the path is not accessible"),
+		)?;
+	let file = filesystem.open(&resolved)?;
+	Ok((resolved, file.into()))
 }

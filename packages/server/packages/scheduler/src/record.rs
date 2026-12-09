@@ -287,7 +287,7 @@ impl Scheduler {
 			principal: tg::Principal::Sandbox(id.clone()),
 			process,
 			processes,
-			runner: request.runner.clone(),
+			runner: (request.boot > 0).then(|| request.runner.clone()).flatten(),
 			scheduler: Some(self.id.clone()),
 			sequence,
 			stopped_boot: None,

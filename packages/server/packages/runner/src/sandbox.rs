@@ -76,6 +76,7 @@ struct SandboxTaskArg {
 	created_at: i64,
 	creator: tg::Principal,
 	event_sender: tokio::sync::mpsc::UnboundedSender<tg::Result<Event>>,
+	handoff: Option<tangram_server_runner_core::handoff::Handoff>,
 	id: tg::sandbox::Id,
 	kept: Arc<AtomicBool>,
 	location: tg::Location,
@@ -474,6 +475,7 @@ impl Component {
 			created_at,
 			creator: arg.creator,
 			event_sender,
+			handoff: arg.handoff,
 			id: id.clone(),
 			kept,
 			location: arg.location,
@@ -800,6 +802,7 @@ impl Component {
 			created_at,
 			creator,
 			event_sender,
+			handoff,
 			id,
 			kept,
 			location,
@@ -872,7 +875,9 @@ impl Component {
 					if placed {
 						return Err(tg::error!(%id, "the sandbox's directory was lost"));
 					}
-					return component.create_sandbox_with_pool(&session, arg, &id).await;
+					return component
+						.create_sandbox_with_pool(&session, arg, handoff, &id)
+						.await;
 				};
 
 				// Report the storage usage of the previous boot's stopped directory until the start, which ends the stopped period, using the previous boot's state while the runner retains it, and its local record otherwise.
@@ -915,7 +920,7 @@ impl Component {
 
 				// Create the sandbox on its directory, which a failure keeps.
 				let result = component
-					.create_sandbox_inner(&session, arg, directory)
+					.create_sandbox_inner(&session, arg, handoff, directory)
 					.await;
 				if result.is_err() {
 					kept.store(true, Ordering::Release);
@@ -924,7 +929,7 @@ impl Component {
 			}
 			.boxed()
 		} else {
-			self.create_sandbox_with_pool(session, arg.clone(), &id)
+			self.create_sandbox_with_pool(session, arg.clone(), handoff, &id)
 				.boxed()
 		};
 		let capacity = session.server.config.runner.sandbox_channel_capacity;
@@ -1233,6 +1238,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: tg::sandbox::create::Arg,
+		handoff: Option<tangram_server_runner_core::handoff::Handoff>,
 		id: &tg::sandbox::Id,
 	) -> tg::Result<CreateSandboxOutput> {
 		// Validate the sandbox's network and mounts before claiming a warm sandbox.
@@ -1242,7 +1248,10 @@ impl Component {
 		#[cfg(target_os = "linux")]
 		validate_native_mounts(&self.resolve_sandbox_backend(&session.server)?, &arg)?;
 		if let Some(task) = self.sandbox_pool.take(&arg, self, session) {
-			if let Some(output) = self.claim_pooled_sandbox(session, &arg, id, task).await {
+			if let Some(output) = self
+				.claim_pooled_sandbox(session, &arg, handoff.as_ref(), id, task)
+				.await
+			{
 				return Ok(output);
 			}
 		} else {
@@ -1253,7 +1262,8 @@ impl Component {
 		let directory = Directory::New {
 			sandbox: id.clone(),
 		};
-		self.create_sandbox_inner(session, arg, directory).await
+		self.create_sandbox_inner(session, arg, handoff, directory)
+			.await
 	}
 
 	/// Claim a warm sandbox from the pool, waiting for it if it is not ready, or return `None` if it fails, so that the caller creates a sandbox cold.
@@ -1261,12 +1271,16 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::sandbox::create::Arg,
+		handoff: Option<&tangram_server_runner_core::handoff::Handoff>,
 		id: &tg::sandbox::Id,
 		task: Task<tg::Result<CreateSandboxOutput>>,
 	) -> Option<CreateSandboxOutput> {
 		// Wait for the warm sandbox and configure it.
 		let result = match flatten_create_sandbox_result(task.wait().await) {
-			Ok(output) => self.configure_pooled_sandbox(session, arg, output).await,
+			Ok(output) => {
+				self.configure_pooled_sandbox(session, arg, handoff, output)
+					.await
+			},
 			Err(error) => Err(error),
 		};
 		let output = match result {
@@ -1303,6 +1317,9 @@ impl Component {
 		#[cfg_attr(not(target_os = "linux"), expect(unused_variables))] session: &Session,
 		#[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
 		arg: &tg::sandbox::create::Arg,
+		#[cfg_attr(not(target_os = "linux"), expect(unused_variables))] handoff: Option<
+			&tangram_server_runner_core::handoff::Handoff,
+		>,
 		#[cfg_attr(not(target_os = "linux"), expect(unused_mut))] mut output: CreateSandboxOutput,
 	) -> tg::Result<CreateSandboxOutput> {
 		#[cfg(target_os = "linux")]
@@ -1323,9 +1340,15 @@ impl Component {
 			} else {
 				configure.storage = None;
 			}
-			tangram_server_core::checkpoint!(session.server, "runner.sandbox.pool.configure",)
-				.await;
-			if let Err(error) = output.sandbox.configure(configure).await {
+			let mount_fds = handoff
+				.map_or_default(|handoff| handoff.mounts.iter().cloned().map(Some).collect());
+			tangram_server_core::checkpoint!(
+				session.server,
+				"runner.sandbox.pool.configure",
+				path = %output.temp.path().display(),
+			)
+			.await;
+			if let Err(error) = output.sandbox.configure(configure, mount_fds).await {
 				tangram_server_core::checkpoint!(session.server, "runner.sandbox.pool.reject",)
 					.await;
 				if let Err(error) = self::pool::destroy(output).await {
@@ -1368,6 +1391,9 @@ impl Component {
 		&self,
 		session: &Session,
 		mut arg: tg::sandbox::create::Arg,
+		#[cfg_attr(not(target_os = "linux"), expect(unused_variables))] handoff: Option<
+			tangram_server_runner_core::handoff::Handoff,
+		>,
 		directory: Directory,
 	) -> tg::Result<CreateSandboxOutput> {
 		let isolation = self.resolve_sandbox_backend(&session.server)?;
@@ -1699,6 +1725,10 @@ impl Component {
 			memory: arg.memory,
 
 			memory_sampling_interval: session.server.config.runner.memory_sampling_interval,
+
+			#[cfg(target_os = "linux")]
+			mount_fds: handoff
+				.map_or_default(|handoff| handoff.mounts.into_iter().map(Some).collect()),
 
 			mounts,
 

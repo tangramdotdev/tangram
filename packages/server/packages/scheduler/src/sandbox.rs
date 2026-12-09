@@ -592,6 +592,13 @@ impl SchedulerState {
 			status,
 		};
 		let boot = entry.boot;
+		scheduler
+			.server
+			.components
+			.runner
+			.state()
+			.handoffs()
+			.remove(id, boot);
 		let source =
 			tg::error!(sandbox = %id, "the sandbox was removed before a runner accepted it");
 		self.finish_accept(scheduler, id, Path::Handled, Err(source));
