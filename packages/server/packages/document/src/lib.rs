@@ -57,6 +57,12 @@ impl Component {
 		if !session.server.checkouts_enabled() {
 			return Err(tg::error!("checkouts are disabled"));
 		}
+
+		// Refuse a caller that may not name paths if the module is a path.
+		if matches!(arg.module.referent.node, tg::module::data::Source::Path(_)) {
+			session.filesystem()?;
+		}
+
 		// Create the compiler.
 		let compiler = session.create_compiler();
 

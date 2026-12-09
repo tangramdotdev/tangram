@@ -31,6 +31,8 @@ mod javascript;
 #[cfg(feature = "javascript")]
 mod util;
 
+pub use self::fs::Filesystem;
+
 pub mod analyze;
 pub mod call_hierarchy;
 pub mod check;
@@ -44,6 +46,7 @@ pub mod document_highlight;
 pub mod document_link;
 pub mod folding_range;
 pub mod format;
+pub mod fs;
 pub mod graphs;
 pub mod hover;
 pub mod implementation;
@@ -85,6 +88,9 @@ pub struct Compiler(Arc<State>);
 pub struct State {
 	/// The documents, keyed by source identity.
 	documents: DashMap<document::Key, Document, fnv::FnvBuildHasher>,
+
+	/// The caller's view of the filesystem.
+	filesystem: Arc<dyn Filesystem>,
 
 	/// The Tangram instance.
 	instance: tg::instance::dynamic::Instance,
@@ -158,6 +164,7 @@ impl Shared {
 impl Compiler {
 	#[must_use]
 	pub fn start(
+		filesystem: Arc<dyn Filesystem>,
 		instance: tg::instance::dynamic::Instance,
 		store_path: PathBuf,
 		library_path: PathBuf,
@@ -179,6 +186,8 @@ impl Compiler {
 		// Create the compiler.
 		let compiler = Self(Arc::new(State {
 			documents,
+
+			filesystem,
 
 			instance,
 
@@ -877,9 +886,11 @@ impl Compiler {
 		if let Ok(kind) = tg::module::module_kind_for_path(path) {
 			return Ok(kind);
 		}
-		let metadata = tokio::fs::symlink_metadata(path)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
+		let metadata = self
+			.filesystem
+			.try_symlink_metadata(path)
+			.await?
+			.ok_or_else(|| tg::error!(path = %path.display(), "the path does not exist"))?;
 		if metadata.is_dir() {
 			Ok(tg::module::Kind::Directory)
 		} else if metadata.is_file() {
@@ -1340,7 +1351,12 @@ impl Compiler {
 			.collect::<Vec<_>>();
 		for ancestor in path.parent()?.ancestors() {
 			let candidate = ancestor.join(tg::module::LOCKFILE_FILE_NAME);
-			if tokio::fs::try_exists(&candidate).await.unwrap_or(false) {
+			if self
+				.filesystem
+				.try_exists(&candidate)
+				.await
+				.unwrap_or(false)
+			{
 				if !paths.contains(&candidate) {
 					paths.push(candidate);
 				}
@@ -1351,7 +1367,7 @@ impl Compiler {
 		// Get the modification times of the lockfiles that exist.
 		let mut files = Vec::new();
 		for path in paths {
-			let Ok(metadata) = tokio::fs::symlink_metadata(&path).await else {
+			let Ok(Some(metadata)) = self.filesystem.try_symlink_metadata(&path).await else {
 				continue;
 			};
 			let Ok(mtime) = metadata.modified() else {
@@ -1361,7 +1377,10 @@ impl Compiler {
 		}
 
 		// Hash the lock attribute of the file.
-		let attr = tg::file::xattrs::read_lock(path)
+		let attr = self
+			.filesystem
+			.read_lock(path)
+			.await
 			.ok()
 			.flatten()
 			.map(|lock| {

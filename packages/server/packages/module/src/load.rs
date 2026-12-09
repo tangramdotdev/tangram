@@ -64,8 +64,10 @@ impl Component {
 			&& let Some(language) = arg.language
 		{
 			let mut output = self.load_module_inner(session, &arg.module).await?;
+			let filesystem = session.compiler_filesystem();
 			let module = tangram_compiler::config::try_get_interface_module(
 				session,
+				&*filesystem,
 				&arg.module,
 				&output.text,
 			)
@@ -133,8 +135,16 @@ impl Component {
 					},
 				..
 			} => {
-				// Otherwise, load from the path.
-				let text = tokio::fs::read_to_string(&path).await.map_err(
+				// Otherwise, load from the path as the caller.
+				let bytes = tokio::task::spawn_blocking({
+					let filesystem = session.filesystem()?;
+					let path = path.clone();
+					move || filesystem.read(&path)
+				})
+				.await
+				.map_err(|error| tg::error!(!error, "the read task panicked"))?
+				.map_err(|error| tg::error!(!error, "failed to read the file"))?;
+				let text = String::from_utf8(bytes).map_err(
 					|error| tg::error!(!error, path = %path.display(), "failed to read the file"),
 				)?;
 				Ok(tg::module::load::Output {

@@ -41,6 +41,11 @@ impl Component {
 			return Err(tg::error!("checkouts are disabled"));
 		}
 		session.verify_request_from_host()?;
+
+		// Refuse a caller that may not name paths, because the language server acts on the caller's files.
+		session.filesystem()?;
+
+		// Serve the language server.
 		let compiler = session.create_compiler();
 		let result = match session.context.stopper.clone() {
 			Some(stopper) => {

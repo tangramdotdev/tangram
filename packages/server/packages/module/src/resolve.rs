@@ -85,9 +85,14 @@ impl Component {
 				},
 
 				tg::module::data::Source::Path(path) => {
-					let metadata = tokio::fs::symlink_metadata(&path)
-						.await
-						.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
+					let metadata = tokio::task::spawn_blocking({
+						let filesystem = session.filesystem()?;
+						let path = path.clone();
+						move || filesystem.symlink_metadata(&path)
+					})
+					.await
+					.map_err(|error| tg::error!(!error, "the metadata task panicked"))?
+					.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
 					if metadata.is_dir() {
 						tg::module::Kind::Directory
 					} else if metadata.is_file() {
@@ -469,13 +474,23 @@ impl Component {
 			} else {
 				path.to_owned()
 			};
-			let path =
-				tangram_util::fs::canonicalize_parent(&referrer.node.parent().unwrap().join(path))
-					.await
-					.map_err(|error| tg::error!(!error, "failed to canonicalize the path"))?;
-			let metadata = tokio::fs::symlink_metadata(&path)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
+			let filesystem = session.filesystem()?;
+			let path = tokio::task::spawn_blocking({
+				let filesystem = filesystem.clone();
+				let path = referrer.node.parent().unwrap().join(path);
+				move || filesystem.canonicalize_parent(&path)
+			})
+			.await
+			.map_err(|error| tg::error!(!error, "the canonicalize task panicked"))?
+			.map_err(|error| tg::error!(!error, "failed to canonicalize the path"))?;
+			let metadata = tokio::task::spawn_blocking({
+				let filesystem = filesystem.clone();
+				let path = path.clone();
+				move || filesystem.symlink_metadata(&path)
+			})
+			.await
+			.map_err(|error| tg::error!(!error, "the metadata task panicked"))?
+			.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
 			if metadata.is_dir()
 				&& matches!(
 					import.kind,
@@ -488,12 +503,13 @@ impl Component {
 							| tg::module::Kind::TypeScript
 					)
 				)
-				&& let Some(root_module_name) =
-					tg::module::try_get_root_module_file_name_with_instance(
-						session,
-						tg::Either::Right(&path),
-					)
-					.await?
+				&& let Some(root_module_name) = tokio::task::spawn_blocking({
+					let filesystem = filesystem.clone();
+					let path = path.clone();
+					move || filesystem.try_get_root_module_file_name(&path)
+				})
+				.await
+				.map_err(|error| tg::error!(!error, "the root module task panicked"))??
 			{
 				let path = path.join(root_module_name);
 				let source = tg::module::data::Source::Path(path);
