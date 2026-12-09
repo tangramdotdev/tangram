@@ -371,6 +371,7 @@ pub(crate) struct State {
 	verification_dependencies: BTreeMap<Key, BTreeSet<Key>>,
 	verification_expirations: BTreeMap<(Key, Key), i64>,
 	verification_dependents: BTreeMap<Key, BTreeSet<Key>>,
+	verification_edges: usize,
 	verification_log: Vec<Key>,
 	verified_subjects: BTreeSet<(
 		Option<tg::authorization::Subject>,
@@ -1112,11 +1113,14 @@ impl State {
 			.entry(dependency.clone())
 			.or_default()
 			.insert(dependent.clone());
-		if inserted {
-			self.verification_dependencies
+		if inserted
+			&& self
+				.verification_dependencies
 				.entry(dependent.clone())
 				.or_default()
-				.insert(dependency.clone());
+				.insert(dependency.clone())
+		{
+			self.verification_edges += 1;
 		}
 		if self.is_verified(dependency) {
 			let expires_at = self.expires_at(dependency).min(
@@ -1144,13 +1148,9 @@ impl State {
 	}
 
 	/// Count the proof edges that the state retains.
-	#[cfg(test)]
 	#[must_use]
 	pub(crate) fn verification_edges(&self) -> usize {
-		self.verification_dependencies
-			.values()
-			.map(BTreeSet::len)
-			.sum()
+		self.verification_edges
 	}
 
 	pub(crate) fn add_verification_conjunction(
@@ -1164,10 +1164,14 @@ impl State {
 				.entry(dependency.clone())
 				.or_default()
 				.insert((other.clone(), dependent.clone()));
-			self.verification_dependencies
+			let inserted = self
+				.verification_dependencies
 				.entry(dependent.clone())
 				.or_default()
 				.insert(dependency.clone());
+			if inserted {
+				self.verification_edges += 1;
+			}
 		}
 		if self.is_verified(first) && self.is_verified(second) {
 			let expires_at = self.expires_at(first).min(self.expires_at(second));

@@ -46,8 +46,9 @@ enum Resolution {
 }
 
 struct TokenSearch {
-	active: Option<(Key, PermissionSearch)>,
+	active: Option<ActiveSearch>,
 	config: super::Config,
+	dependency_edges: usize,
 	final_search: FinalSearch,
 	inflight: Vec<Read>,
 	initial: BTreeMap<Key, Outcome>,
@@ -56,6 +57,12 @@ struct TokenSearch {
 	roots: Vec<Key>,
 	state: State,
 	tokens: Vec<tg::authorization::Body>,
+}
+
+struct ActiveSearch {
+	dependency_edges: Option<usize>,
+	key: Key,
+	search: PermissionSearch,
 }
 
 enum TokenPhase {
@@ -592,6 +599,7 @@ impl TokenSearch {
 		Self {
 			active: None,
 			config,
+			dependency_edges: 0,
 			final_search,
 			inflight: Vec::new(),
 			initial: BTreeMap::new(),
@@ -613,8 +621,8 @@ impl TokenSearch {
 			match &mut self.phase {
 				TokenPhase::Complete => return Ok(Vec::new()),
 				TokenPhase::Final => {
-					if let Some((key, search)) = &mut self.active {
-						let reads = search.take_reads(
+					if let Some(active) = &mut self.active {
+						let reads = active.search.take_reads(
 							self.config,
 							&self.principal,
 							&self.tokens,
@@ -624,8 +632,14 @@ impl TokenSearch {
 						if !reads.is_empty() {
 							return Ok(reads);
 						}
-						if let Some(outcome) = search.outcome() {
-							self.final_search.apply(&mut self.state, key, outcome);
+						if let Some(outcome) = active.search.outcome() {
+							// Charge the edges that a dependency's search admitted to the shared budget.
+							if let Some(edges) = active.dependency_edges {
+								let edges = self.state.verification_edges().saturating_sub(edges);
+								self.dependency_edges = self.dependency_edges.saturating_add(edges);
+							}
+							self.final_search
+								.apply(&mut self.state, &active.key, outcome);
 							self.active = None;
 							continue;
 						}
@@ -634,13 +648,37 @@ impl TokenSearch {
 						self.phase = TokenPhase::Complete;
 						continue;
 					};
+
+					// Search the dependencies of the roots with one budget for all of them, so that the work for a request does not grow with the number of its dependencies.
+					let dependency_edges = if self.roots.contains(&key) {
+						None
+					} else {
+						let budget = self
+							.config
+							.permissions
+							.ancestor
+							.max_edges
+							.saturating_mul(self.roots.len());
+						if self.dependency_edges >= budget {
+							self.final_search
+								.apply(&mut self.state, &key, Outcome::Exhausted);
+							continue;
+						}
+						Some(self.state.verification_edges())
+					};
+
 					let initial = self
 						.initial
 						.get(&key)
 						.copied()
 						.unwrap_or_else(|| self.state.ancestor_or_descendant(&key));
 					let search = PermissionSearch::new(self.config, &key, initial, &self.state)?;
-					self.active = Some((key, search));
+					let active = ActiveSearch {
+						dependency_edges,
+						key,
+						search,
+					};
+					self.active = Some(active);
 				},
 				TokenPhase::Initial(search) => {
 					let reads = search.take_reads(&mut self.state, limit)?;
@@ -666,7 +704,7 @@ impl TokenSearch {
 				.active
 				.as_mut()
 				.ok_or_else(|| tg::error!("received a fact without an active final search"))?
-				.1
+				.search
 				.apply(&mut self.state, read, output),
 			TokenPhase::Initial(search) => search.apply(&mut self.state, read, output),
 		}

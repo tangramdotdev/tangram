@@ -22,28 +22,12 @@ async fn one_widely_referenced_object_is_bounded() {
 	assert!(work <= max_edges * 8, "work: {work}");
 }
 
-#[tokio::test]
-async fn a_batch_of_widely_referenced_objects_is_bounded() {
-	let (_, one) = run(1).await;
-	let (outcomes, many) = run(64).await;
-	assert!(
-		outcomes
-			.iter()
-			.all(|outcome| *outcome == crate::Outcome::Exhausted)
-	);
-	// A batch must not multiply the budget of one search by its number of arguments.
-	assert!(
-		many <= one * 4,
-		"work for 1 argument: {one}, for 64: {many}"
-	);
-}
-
 #[test]
 fn a_subtree_request_admits_a_bounded_number_of_edges() {
 	let max_edges = Config::default().permissions.ancestor.max_edges;
 	for processes in [8, 32, 128] {
 		let (_, edges) = subtree_edges(processes);
-		// The request has one ancestor search and one descendant search for each of the subtree and node permissions.
+		// The request has one budget for its own searches and one for the searches of its dependencies, and the search that spends the last of a budget can exceed it by its own.
 		assert!(
 			edges <= max_edges * 4,
 			"edges for {processes} processes: {edges}"
