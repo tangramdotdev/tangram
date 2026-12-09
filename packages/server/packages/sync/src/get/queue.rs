@@ -123,6 +123,7 @@ impl Component {
 
 		// Send the get end message.
 		Self::sync_get_pending_available(&state).await?;
+		state.get_sender.lock().unwrap().take();
 		state
 			.sender
 			.send(Ok(tg::sync::GetMessage::End))
@@ -151,6 +152,7 @@ impl Component {
 		let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
 			descendants: true,
 			eager,
+			priority: tg::sync::Priority::Normal,
 			selector,
 			tokens: tg::authorization::Tokens::with_local_entry(remote_tokens),
 		});
@@ -222,6 +224,7 @@ impl Component {
 					let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
 						descendants: true,
 						eager: node.eager,
+						priority: tg::sync::Priority::Normal,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: tg::authorization::Tokens::with_local_entry(node.remote_tokens),
 					});
@@ -490,6 +493,7 @@ impl Component {
 					let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
 						descendants: true,
 						eager: node.eager,
+						priority: tg::sync::Priority::Normal,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: tg::authorization::Tokens::with_local_entry(node.remote_tokens),
 					});
