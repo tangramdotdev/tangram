@@ -224,6 +224,10 @@ pub struct GetNodeMessage {
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_false")]
 	pub eager: bool,
 
+	#[serde(default, skip_serializing_if = "Priority::is_normal")]
+	#[tangram_serialize(default, id = 4, skip_serializing_if = "Priority::is_normal")]
+	pub priority: Priority,
+
 	#[tangram_serialize(id = 0)]
 	pub selector: tg::Selector<tg::Id>,
 
@@ -234,6 +238,29 @@ pub struct GetNodeMessage {
 		skip_serializing_if = "tg::authorization::Tokens::is_empty"
 	)]
 	pub tokens: tg::authorization::Tokens,
+}
+
+#[derive(
+	Clone,
+	Copy,
+	Debug,
+	Default,
+	Eq,
+	Hash,
+	PartialEq,
+	serde::Deserialize,
+	serde::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Priority {
+	#[tangram_serialize(id = 1)]
+	High,
+
+	#[default]
+	#[tangram_serialize(id = 0)]
+	Normal,
 }
 
 #[derive(
@@ -703,6 +730,18 @@ impl Arg {
 			tokens.inherit(&root.options.tokens);
 		}
 		tokens
+	}
+}
+
+impl Priority {
+	#[must_use]
+	pub fn is_high(&self) -> bool {
+		matches!(self, Self::High)
+	}
+
+	#[must_use]
+	pub fn is_normal(&self) -> bool {
+		matches!(self, Self::Normal)
 	}
 }
 

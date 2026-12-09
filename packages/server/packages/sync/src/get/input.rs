@@ -566,6 +566,7 @@ impl Component {
 			let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
 				descendants: false,
 				eager: state.arg.eager,
+				priority: tg::sync::Priority::Normal,
 				selector,
 				tokens: tg::authorization::Tokens::default(),
 			});

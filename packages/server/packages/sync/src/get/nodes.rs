@@ -58,6 +58,7 @@ impl Component {
 				let message = tg::sync::GetNodeMessage {
 					descendants: true,
 					eager: arg.eager,
+					priority: tg::sync::Priority::Normal,
 					selector: tg::Selector::Specifier(specifier.clone()),
 					tokens,
 				};

@@ -5,6 +5,8 @@ use {
 	tangram_server_core::Session,
 };
 
+const MAX_HIGH_PRIORITY_IDS: usize = 65_536;
+
 impl Component {
 	#[tracing::instrument(level = "trace", name = "input", ret, skip_all)]
 	pub(super) async fn sync_put_input_task(
@@ -20,14 +22,33 @@ impl Component {
 					tracing::trace!(selector = %message.selector, "received get node");
 					match message.selector {
 						tg::Selector::Id(id) => {
-							state.queue.enqueue_root_with_descendants(
+							if !state.arg.put.is_empty() {
+								let in_scope = state.put_scope.lock().unwrap().contains(&id);
+								if !in_scope {
+									if message.priority.is_high() {
+										let mut high_priority = state.high_priority.lock().unwrap();
+										if high_priority.len() < MAX_HIGH_PRIORITY_IDS {
+											high_priority.insert(id);
+										}
+									}
+									continue;
+								}
+							}
+							let eager =
+								message.eager || (!state.arg.put.is_empty() && state.arg.eager);
+							state.queue.enqueue_root_with_descendants_and_priority(
 								message.descendants,
-								message.eager,
+								eager,
 								id,
+								message.priority,
 								message.tokens.local_entry(),
 							)?;
 						},
 						tg::Selector::Specifier(specifier) => {
+							if !state.arg.put.is_empty() {
+								tracing::trace!(%specifier, "ignoring get specifier outside push scope");
+								continue;
+							}
 							let inserted = state.graph.lock().unwrap().insert_remote_selector(
 								message.descendants,
 								message.eager,
