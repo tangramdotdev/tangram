@@ -372,6 +372,7 @@ pub(crate) struct State {
 	verification_expirations: BTreeMap<(Key, Key), i64>,
 	verification_dependents: BTreeMap<Key, BTreeSet<Key>>,
 	verification_edges: usize,
+	verification_guards: BTreeMap<Key, BTreeSet<Key>>,
 	verification_log: Vec<Key>,
 	verified_subjects: BTreeSet<(
 		Option<tg::authorization::Subject>,
@@ -411,6 +412,8 @@ pub(crate) struct FinalSearch {
 	outcomes: BTreeMap<Key, Outcome>,
 	pending: VecDeque<Key>,
 	queued: BTreeSet<Key>,
+	verification_revision: usize,
+	waiting: BTreeMap<Key, BTreeSet<Key>>,
 }
 
 #[must_use]
@@ -1147,6 +1150,24 @@ impl State {
 			.is_some_and(|conjunctions| conjunctions.contains(&(second.clone(), dependent.clone())))
 	}
 
+	/// Get the guards that a key waits for, which are the first halves of its conjunctions when it is a dependency only as their second half and none of them is verified.
+	#[must_use]
+	pub(crate) fn unverified_guards(&self, key: &Key) -> Vec<Key> {
+		let Some(guards) = self.verification_guards.get(key) else {
+			return Vec::new();
+		};
+		if self
+			.verification_dependents
+			.get(key)
+			.is_some_and(|dependents| !dependents.is_empty())
+			|| guards.iter().any(|guard| self.is_verified(guard))
+		{
+			return Vec::new();
+		}
+
+		guards.iter().cloned().collect()
+	}
+
 	/// Count the proof edges that the state retains.
 	#[must_use]
 	pub(crate) fn verification_edges(&self) -> usize {
@@ -1159,6 +1180,10 @@ impl State {
 		second: &Key,
 		dependent: &Key,
 	) {
+		self.verification_guards
+			.entry(second.clone())
+			.or_default()
+			.insert(first.clone());
 		for (dependency, other) in [(first, second), (second, first)] {
 			self.verification_conjunctions
 				.entry(dependency.clone())
@@ -1498,11 +1523,14 @@ impl FinalSearch {
 			outcomes: BTreeMap::new(),
 			pending,
 			queued,
+			verification_revision: 0,
+			waiting: BTreeMap::new(),
 		}
 	}
 
 	pub(crate) fn next(&mut self, state: &mut State) -> Option<Key> {
 		self.enqueue_changed(state, None);
+		self.enqueue_guarded(state);
 		while let Some(key) = self.pending.pop_front() {
 			self.queued.remove(&key);
 			match state.outcome(&key) {
@@ -1559,10 +1587,25 @@ impl FinalSearch {
 
 	fn enqueue_dependencies(&mut self, state: &State, key: &Key) {
 		for dependency in state.verification_dependencies(key) {
-			if (dependency.2.is_some() || state.sync_access.contains(&dependency))
-				&& !self.outcomes.contains_key(&dependency)
-				&& self.queued.insert(dependency.clone())
+			if !(dependency.2.is_some() || state.sync_access.contains(&dependency))
+				|| self.outcomes.contains_key(&dependency)
 			{
+				continue;
+			}
+
+			// Search the second half of a conjunction only once one of its guards is verified, because it cannot verify its dependent before then.
+			let guards = state.unverified_guards(&dependency);
+			if !guards.is_empty() {
+				for guard in guards {
+					self.waiting
+						.entry(guard)
+						.or_default()
+						.insert(dependency.clone());
+				}
+				continue;
+			}
+
+			if self.queued.insert(dependency.clone()) {
 				self.pending.push_back(dependency);
 			}
 		}
@@ -1577,6 +1620,21 @@ impl FinalSearch {
 				continue;
 			}
 			self.pending.push_back(key);
+		}
+	}
+
+	fn enqueue_guarded(&mut self, state: &State) {
+		for guard in state.verification_changes_since(&mut self.verification_revision) {
+			let Some(dependencies) = self.waiting.remove(&guard) else {
+				continue;
+			};
+			for dependency in dependencies {
+				if !self.outcomes.contains_key(&dependency)
+					&& self.queued.insert(dependency.clone())
+				{
+					self.pending.push_back(dependency);
+				}
+			}
 		}
 	}
 }
@@ -1820,6 +1878,35 @@ mod tests {
 		search.apply(&mut state, &parent, Outcome::Verified);
 		assert_eq!(search.next(&mut state), None);
 		assert_eq!(search.outcome(&state, &parent), Outcome::Verified);
+	}
+
+	#[test]
+	fn a_final_search_searches_the_second_half_of_a_conjunction_only_after_its_guard_is_verified() {
+		for verified in [false, true] {
+			let guard = subtree_key(0);
+			let source = (
+				guard.0.clone(),
+				guard.1,
+				Some(tg::authorization::Subject::Process(tg::process::Id::new())),
+			);
+			let dependent = subtree_key(1);
+			let mut state = State::default();
+			state.sync_access.insert(guard.clone());
+			state.add_verification_conjunction(&guard, &source, &dependent);
+			let mut search = FinalSearch::new([dependent.clone()]);
+
+			assert_eq!(search.next(&mut state), Some(dependent.clone()));
+			search.apply(&mut state, &dependent, Outcome::Exhausted);
+			assert_eq!(search.next(&mut state), Some(guard.clone()));
+			if verified {
+				state.verify_with_expiration(guard.clone(), 100);
+				search.apply(&mut state, &guard, Outcome::Verified);
+				assert_eq!(search.next(&mut state), Some(source.clone()));
+			} else {
+				search.apply(&mut state, &guard, Outcome::Exhausted);
+				assert_eq!(search.next(&mut state), None);
+			}
+		}
 	}
 
 	#[test]
