@@ -2261,7 +2261,9 @@ mod tests {
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
+			principal: None,
 			resource: object.clone().into(),
+			sync: None,
 		};
 		let args = [
 			arg(object.clone().into(), Some(token)),
@@ -2301,7 +2303,9 @@ mod tests {
 		let token = tg::authorization::Body {
 			expires_at: i64::MAX,
 			permissions: vec![permission],
+			principal: None,
 			resource: parent.clone().into(),
+			sync: None,
 		};
 		let args = [
 			arg(child.clone().into(), Some(token)),
@@ -2342,7 +2346,9 @@ mod tests {
 		tg::authorization::Body {
 			expires_at: i64::MAX,
 			permissions: Vec::new(),
+			principal: None,
 			resource: resource.into(),
+			sync: None,
 		}
 	}
 

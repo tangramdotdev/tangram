@@ -1907,7 +1907,9 @@ mod tests {
 			permissions: vec![crate::authorization::Permission::Object(
 				crate::authorization::permission::object::Permission::Subtree,
 			)],
+			principal: None,
 			resource: id.clone().into(),
+			sync: None,
 		};
 		let token = crate::authorization::Token::sign(body, &secret).unwrap();
 		let tgon = crate::Referent::with_node_and_local_tokens(id.clone(), Some(token.clone()))
@@ -1937,7 +1939,9 @@ mod tests {
 			permissions: vec![crate::authorization::Permission::Object(
 				crate::authorization::permission::object::Permission::Subtree,
 			)],
+			principal: None,
 			resource: id.clone().into(),
+			sync: None,
 		};
 		let local_key =
 			crate::authorization::Secret::generate(0, crate::authorization::Algorithm::Blake3);

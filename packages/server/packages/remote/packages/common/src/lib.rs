@@ -35,7 +35,9 @@ mod tests {
 				permissions: vec![tg::authorization::Permission::Process(
 					tg::authorization::permission::process::Permission::Node,
 				)],
+				principal: None,
 				resource: resource.clone().into(),
+				sync: None,
 			},
 			secret_id: 0,
 			signature: vec![0; 16],
@@ -54,10 +56,12 @@ mod tests {
 		let sync = tg::authorization::Token::sign(
 			tg::authorization::Body {
 				expires_at: i64::MAX,
-				permissions: vec![tg::authorization::Permission::Sync(
-					tg::authorization::permission::sync::Permission::Read,
+				permissions: vec![tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::Node,
 				)],
-				resource: tg::sync::Id::new().into(),
+				principal: Some(tg::Principal::Root),
+				resource: tg::process::Id::new().into(),
+				sync: Some(tg::sync::Id::new()),
 			},
 			&key,
 		)

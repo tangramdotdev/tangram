@@ -1,23 +1,26 @@
 use tangram_client::prelude::*;
 
 #[test]
-fn capture_entries_stay_bounded_when_roots_share_a_token() {
-	// Create a sync token that every root carries, as a finished process's outputs do.
+fn capture_entries_stay_bounded_when_roots_carry_sync_tokens() {
+	// Create a scoped sync token for each root, as a finished process's outputs do.
 	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-	let body = tg::authorization::Body {
-		expires_at: i64::MAX,
-		permissions: vec![tg::authorization::Permission::Sync(
-			tg::authorization::permission::sync::Permission::Read,
-		)],
-		resource: tg::sync::Id::new().into(),
-	};
-	let token = tg::authorization::Token::sign(body, &key).unwrap();
+	let sync = tg::sync::Id::new();
 
 	// Create the roots.
 	let roots = Vec::from_fn(513, |index| {
-		let id = tg::blob::Id::new(format!("blob {index}").as_bytes());
-		let mut root = tg::Referent::with_node(tg::Id::from(id));
-		root.options.tokens = tg::authorization::Tokens::with_authorization([token.clone()]);
+		let id = tg::Id::from(tg::blob::Id::new(format!("blob {index}").as_bytes()));
+		let body = tg::authorization::Body {
+			expires_at: i64::MAX,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			)],
+			principal: Some(tg::Principal::Root),
+			resource: id.clone(),
+			sync: Some(sync.clone()),
+		};
+		let token = tg::authorization::Token::sign(body, &key).unwrap();
+		let mut root = tg::Referent::with_node(id);
+		root.options.tokens = tg::authorization::Tokens::with_authorization([token]);
 		root
 	});
 

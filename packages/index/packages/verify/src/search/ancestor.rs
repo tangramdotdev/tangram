@@ -1321,6 +1321,9 @@ impl Search {
 			state.verify_ancestor_or_descendant(dependent.clone());
 			return true;
 		}
+		if matches!(permission.subject, tg::authorization::Subject::Sync(_)) {
+			return true;
+		}
 		if let tg::authorization::Subject::Tag(tag) = &permission.subject {
 			if !permission.permission.is_read_like() {
 				return true;
@@ -1334,17 +1337,6 @@ impl Search {
 				(tag.clone().into(), read, dependent.2.clone()),
 				depth + 1,
 			);
-		}
-		if let tg::authorization::Subject::Sync(sync) = &permission.subject {
-			if !permission.permission.is_read_like() {
-				return true;
-			}
-			let permission = tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
-			);
-			let access = (sync.clone().into(), permission, dependent.2.clone());
-			state.sync_access.insert(access.clone());
-			return self.add_dependency(state, dependent, access, depth + 1);
 		}
 		let source = (
 			permission.resource.clone(),

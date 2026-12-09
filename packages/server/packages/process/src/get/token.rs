@@ -71,12 +71,18 @@ impl Component {
 			.ok_or_else(|| tg::error!("the object permission expiration overflowed"))?
 			.min(expires_at);
 		let data = &mut output.data;
-		let permits =
-			|permission| permissions.contains(tg::authorization::Permission::Process(permission));
-		let command = permits(Permission::NodeCommandObjects);
-		let error = permits(Permission::NodeErrorObjects);
-		let log = permits(Permission::NodeLogObjects);
-		let output = permits(Permission::NodeOutputObjects);
+		let command = permissions.contains(tg::authorization::Permission::Process(
+			Permission::NodeCommandObjects,
+		));
+		let error = permissions.contains(tg::authorization::Permission::Process(
+			Permission::NodeErrorObjects,
+		));
+		let log = permissions.contains(tg::authorization::Permission::Process(
+			Permission::NodeLogObjects,
+		));
+		let output = permissions.contains(tg::authorization::Permission::Process(
+			Permission::NodeOutputObjects,
+		));
 
 		// Collect the objects of the permitted fields.
 		let mut objects = BTreeSet::new();
@@ -226,7 +232,7 @@ impl Component {
 		Ok(())
 	}
 
-	fn add_tokens_to_process_get_command(
+	pub(crate) fn add_tokens_to_process_get_command(
 		session: &Session,
 		data: &mut tg::process::data::Command,
 		create_token: &mut CreateObjectToken<'_>,
@@ -263,7 +269,7 @@ impl Component {
 		Ok(())
 	}
 
-	fn add_tokens_to_process_get_error(
+	pub(crate) fn add_tokens_to_process_get_error(
 		session: &Session,
 		data: &mut tg::error::Data,
 		create_token: &mut CreateObjectToken<'_>,
@@ -297,7 +303,9 @@ impl Component {
 				},
 				tg::Either::Right(id) => {
 					if let Some(token) = create_token(&id.clone().into())? {
+						let resource = tg::Id::from(id.clone());
 						source.options.tokens.insert_local_authorization(token);
+						source.options.tokens.normalize(Some(&resource));
 					}
 				},
 			}

@@ -2,6 +2,7 @@ use {
 	dashmap::DashMap,
 	futures::{FutureExt as _, future::BoxFuture, prelude::*, stream::BoxStream},
 	std::{
+		collections::BTreeMap,
 		ops::ControlFlow,
 		panic::AssertUnwindSafe,
 		sync::{Arc, Mutex},
@@ -147,7 +148,7 @@ impl Component {
 		tg::sync::Header,
 		BoxStream<'static, tg::Result<tg::sync::Message>>,
 	)> {
-		// Join the command sync of the attach that a nonce names, giving the requested nodes the sync's tokens.
+		// Join the command sync of the attach that a nonce names, or the process sync.
 		let sync = match arg.sync.take() {
 			Some(tg::sync::Join::Attach(nonce)) => {
 				let sync = session
@@ -157,7 +158,6 @@ impl Component {
 					.try_resolve_process_command_sync(session, &nonce)
 					.await?
 					.ok_or_else(|| tg::error!("failed to find the command sync of the attach"))?;
-				Self::inherit_sync_tokens(&mut arg, &sync);
 				Some(sync)
 			},
 			Some(tg::sync::Join::Process(process)) => {
@@ -170,7 +170,6 @@ impl Component {
 					.ok_or_else(
 						|| tg::error!(process = %process.id, "failed to find the sync of the process"),
 					)?;
-				Self::inherit_sync_tokens(&mut arg, &sync);
 				Some(sync)
 			},
 			Some(tg::sync::Join::Sync(sync)) => Some(sync),
@@ -180,7 +179,38 @@ impl Component {
 		// Verify or create the sync before starting the transfer.
 		let sync = Self::prepare_sync(session, sync)?;
 		arg.sync = Some(tg::sync::Join::Sync(sync.clone()));
-		let header = tg::sync::Header { sync: Some(sync) };
+		let mut tokens = BTreeMap::new();
+		for referent in &arg.get {
+			let tg::Selector::Id(id) = &referent.node else {
+				continue;
+			};
+			let permissions = if id.kind().is_object() {
+				vec![tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				)]
+			} else if id.kind() == tg::id::Kind::Process {
+				Self::process_sync_token_permissions(&arg)
+			} else {
+				continue;
+			};
+			if let Some(token) = session
+				.server
+				.components
+				.authorization
+				.create_sync_scoped_token(
+					session,
+					id.clone(),
+					permissions,
+					session.context.principal.clone(),
+					sync.node.clone(),
+				)? {
+				tokens.insert(id.clone(), token);
+			}
+		}
+		let header = tg::sync::Header {
+			sync: Some(sync),
+			tokens,
+		};
 
 		// Start the transfer.
 		let capacity = session.server.config.sync.channel_capacity;
@@ -240,21 +270,58 @@ impl Component {
 		Ok((header, stream.boxed()))
 	}
 
-	/// Give the requested nodes the tokens of the sync that they join.
-	fn inherit_sync_tokens(arg: &mut tg::sync::Arg, sync: &tg::Referent<tg::sync::Id>) {
-		let authorization = sync.options.tokens.local_authorization().iter().cloned();
-		let tokens = tg::authorization::Tokens::with_authorization(authorization);
-		if tokens.is_empty() {
-			return;
+	fn process_sync_token_permissions(arg: &tg::sync::Arg) -> Vec<tg::authorization::Permission> {
+		let mut permissions = Vec::new();
+		if arg.process_children {
+			permissions.push(tg::authorization::Permission::Process(
+				tg::authorization::permission::process::Permission::Subtree,
+			));
+			if arg.process_command_objects {
+				permissions.push(tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::SubtreeCommandObjects,
+				));
+			}
+			if arg.process_error_objects {
+				permissions.push(tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::SubtreeErrorObjects,
+				));
+			}
+			if arg.process_log_objects {
+				permissions.push(tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::SubtreeLogObjects,
+				));
+			}
+			if arg.process_output_objects {
+				permissions.push(tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::SubtreeOutputObjects,
+				));
+			}
+		} else {
+			permissions.push(tg::authorization::Permission::Process(
+				tg::authorization::permission::process::Permission::Node,
+			));
+			if arg.process_command_objects {
+				permissions.push(tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::NodeCommandObjects,
+				));
+			}
+			if arg.process_error_objects {
+				permissions.push(tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::NodeErrorObjects,
+				));
+			}
+			if arg.process_log_objects {
+				permissions.push(tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::NodeLogObjects,
+				));
+			}
+			if arg.process_output_objects {
+				permissions.push(tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::NodeOutputObjects,
+				));
+			}
 		}
-		let roots = arg
-			.get
-			.iter()
-			.map(|referent| {
-				tg::Referent::with_node_and_tokens(referent.node.clone(), tokens.clone())
-			})
-			.collect::<Vec<_>>();
-		arg.roots.extend(roots);
+		permissions
 	}
 
 	pub(crate) fn prepare_sync(
@@ -273,7 +340,7 @@ impl Component {
 						.server
 						.components
 						.authorization
-						.try_get_sync_id_from_token(session, token)
+						.try_get_sync_join_id_from_token(session, token)
 						.as_ref()
 						== Some(&sync.node)
 				});
@@ -285,7 +352,7 @@ impl Component {
 			tg::sync::Id::new()
 		};
 
-		// Issue a fresh token for the sync, so that a new attempt of the sync holds an unexpired token.
+		// Issue a fresh join token for the sync, so that a new attempt of the sync holds an unexpired token.
 		let sync = Self::refresh_sync(session, id)?;
 
 		Ok(sync)
@@ -299,7 +366,7 @@ impl Component {
 			.server
 			.components
 			.authorization
-			.create_read_token(session, &id.clone().into())?;
+			.create_sync_join_token(session, &id)?;
 		let sync = tg::Referent::with_node_and_local_tokens(id, token);
 		Ok(sync)
 	}

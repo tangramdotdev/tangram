@@ -423,16 +423,6 @@ impl Search {
 			} => principal
 				.to_id()
 				.map(|resource| (resource, *permission, None)),
-			Read::SubjectPermissions {
-				subject: tg::authorization::Subject::Sync(sync),
-				..
-			} if self.token_subject != Some(tg::authorization::Subject::Sync(sync.clone())) => Some((
-				sync.clone().into(),
-				tg::authorization::Permission::Sync(
-					tg::authorization::permission::sync::Permission::Read,
-				),
-				None,
-			)),
 			_ => None,
 		};
 		let source = source.map(|(resource, permission, subject)| {
@@ -1118,7 +1108,8 @@ impl Search {
 			tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Node,
 			)
-			| tg::authorization::Permission::Sandbox(_) => {},
+			| tg::authorization::Permission::Sandbox(_)
+			| tg::authorization::Permission::Sync(_) => {},
 			tg::authorization::Permission::Process(permission) => {
 				let Ok(process) = tg::process::Id::try_from(resource.clone()) else {
 					self.exhausted = true;
@@ -1164,21 +1155,6 @@ impl Search {
 						self.queue_fallback(depth, fallback);
 					}
 				}
-			},
-			tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
-			) => {
-				let Ok(sync) = tg::sync::Id::try_from(resource) else {
-					self.exhausted = true;
-					return;
-				};
-				self.queues.entry(depth).or_default().push_back(
-					DescendantTask::SubjectPermissions {
-						after: None,
-						depth: depth + 1,
-						subject: tg::authorization::Subject::Sync(sync),
-					},
-				);
 			},
 			tg::authorization::Permission::Group(_)
 			| tg::authorization::Permission::Organization(_)

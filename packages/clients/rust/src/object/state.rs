@@ -299,6 +299,11 @@ impl State {
 		}
 
 		// Collect uncovered authorization proofs and authorization tokens for pending syncs.
+		let root = {
+			let inner = self.0.read().unwrap();
+			inner.id.is_some() || !inner.tokens.is_empty()
+		}
+		.then(|| tg::Id::from(self.id()));
 		let mut tokens = tg::authorization::Tokens::default();
 		for location in locations {
 			let mut entry = tg::authorization::tokens::Entry::default();
@@ -317,15 +322,11 @@ impl State {
 				let inner = state.0.read().unwrap();
 				let mut covered = covered;
 				if let (Some(id), Some(state_entry)) = (&id, inner.tokens.get(&location)) {
-					entry.authorization.extend(
-						state_entry
+					if !covered {
+						entry
 							.authorization
-							.iter()
-							.filter(|token| {
-								!covered || token.body.resource.kind() == tg::id::Kind::Sync
-							})
-							.cloned(),
-					);
+							.extend(state_entry.authorization.iter().cloned());
+					}
 					covered |= state_entry
 						.authorization
 						.iter()
@@ -336,6 +337,7 @@ impl State {
 					stack.extend(states.iter().map(|child| (child.clone(), covered)));
 				}
 			}
+			entry.normalize(root.as_ref());
 			if !entry.is_empty() {
 				tokens.set(location, entry);
 			}
@@ -618,7 +620,9 @@ mod tests {
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
+			principal: None,
 			resource: parent.id().into(),
+			sync: None,
 		};
 		let token = tg::authorization::Token::sign(body, &key).unwrap();
 		parent
@@ -647,7 +651,9 @@ mod tests {
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
+			principal: None,
 			resource: first.id().into(),
+			sync: None,
 		};
 		let token = tg::authorization::Token::sign(body, &key).unwrap();
 		let tokens = tg::authorization::Tokens::with_authorization([token]);

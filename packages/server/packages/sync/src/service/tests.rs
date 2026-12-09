@@ -21,6 +21,9 @@ fn empty_requests_are_notified_when_a_child_enters_the_graph() {
 		permissions: tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::empty(),
 		),
+		principal: None,
+		root: None,
+		root_permissions: None,
 		storage: tg::storage::Set::Object(tg::object::storage::Set::empty()),
 	};
 	assert!(
@@ -71,17 +74,18 @@ fn requests_wait_for_their_own_requirements() {
 		permissions,
 		tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 	);
-	assert!(Component::sync_service_result(&graph, None, &permissions_arg).is_none());
-	assert!(Component::sync_service_result(&graph, None, &storage_arg).is_none());
+	let principal = tg::Principal::Root;
+	assert!(Component::sync_service_result(&graph, &principal, None, &permissions_arg).is_none());
+	assert!(Component::sync_service_result(&graph, &principal, None, &storage_arg).is_none());
 	graph.lock().unwrap().update_object_local_permissions(
 		&id,
 		tg::authorization::permission::Set::Object(permissions),
 	);
-	let output = Component::sync_service_result(&graph, None, &permissions_arg)
+	let output = Component::sync_service_result(&graph, &principal, None, &permissions_arg)
 		.unwrap()
 		.unwrap();
 	assert!(matches!(output, Some(protocol::Output::Object(output)) if output.storage.is_empty()));
-	assert!(Component::sync_service_result(&graph, None, &storage_arg).is_none());
+	assert!(Component::sync_service_result(&graph, &principal, None, &storage_arg).is_none());
 	let update = UpdateObjectLocalArg {
 		data: None,
 		id: &id,
@@ -93,7 +97,7 @@ fn requests_wait_for_their_own_requirements() {
 		storage: Some(tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE),
 	};
 	graph.lock().unwrap().update_object_local(update);
-	assert!(Component::sync_service_result(&graph, None, &storage_arg).is_some());
+	assert!(Component::sync_service_result(&graph, &principal, None, &storage_arg).is_some());
 }
 
 #[test]
@@ -115,10 +119,14 @@ fn finished_sync_distinguishes_missing_from_permission_only_success() {
 		} else {
 			Ok(())
 		};
+		let principal = tg::Principal::Root;
 		let permissions =
-			Component::sync_service_result(&graph, Some(&result), &permissions_arg).unwrap();
+			Component::sync_service_result(&graph, &principal, Some(&result), &permissions_arg)
+				.unwrap();
 		assert!(matches!(permissions, Ok(Some(_))));
-		let storage = Component::sync_service_result(&graph, Some(&result), &storage_arg).unwrap();
+		let storage =
+			Component::sync_service_result(&graph, &principal, Some(&result), &storage_arg)
+				.unwrap();
 		assert_eq!(storage.is_err(), failure);
 		if !failure {
 			assert!(matches!(storage, Ok(None)));

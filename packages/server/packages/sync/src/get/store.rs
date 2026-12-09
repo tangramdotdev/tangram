@@ -305,17 +305,9 @@ impl Component {
 					options: tg::referent::Options::default(),
 					output: None,
 					parent: None,
-					permissions: [
-						Self::sync_get_create_permission(session, &id.clone().into(), None)?,
-						Self::sync_get_create_permission(
-							session,
-							&id.clone().into(),
-							Some(&state.id),
-						)?,
-					]
-					.into_iter()
-					.flatten()
-					.collect(),
+					permissions: Self::sync_get_create_permission(session, &id.clone().into())?
+						.into_iter()
+						.collect(),
 					principal: session.context.principal.clone(),
 					sandbox: None,
 					sequence: 0,

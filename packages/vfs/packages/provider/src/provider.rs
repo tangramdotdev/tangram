@@ -3091,7 +3091,9 @@ mod tests {
 			body: tg::authorization::Body {
 				expires_at: i64::MAX,
 				permissions: vec![permission],
+				principal: None,
 				resource: tg::object::Id::from(artifact.clone()).into(),
+				sync: None,
 			},
 			secret_id: 0,
 			signature: vec![0; 16],

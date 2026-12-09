@@ -32,6 +32,7 @@ fn exhaustion_preserves_partial_proofs_and_independent_batch_outcomes() {
 	let outputs = Component::verify_outputs(
 		vec![Some(partial), Some(complete), None],
 		vec![storage, empty_storage, empty_storage],
+		vec![Vec::new(); 3],
 		&requirements,
 		&[true, true, false],
 	);
@@ -68,6 +69,7 @@ fn capture_preserves_partial_proofs_without_hiding_exhaustion() {
 	let outputs = Component::verify_outputs(
 		vec![None, Some(partial)],
 		vec![storage; 2],
+		vec![Vec::new(); 2],
 		&requirements,
 		&[true; 2],
 	);

@@ -77,6 +77,21 @@ pub trait Component: crate::Component {
 		id: &'a tg::Id,
 	) -> tg::Result<Option<tg::authorization::Token>>;
 
+	fn create_sync_join_token<'a>(
+		&'a self,
+		session: &'a Session,
+		id: &'a tg::sync::Id,
+	) -> tg::Result<Option<tg::authorization::Token>>;
+
+	fn create_sync_scoped_token<'a>(
+		&'a self,
+		session: &'a Session,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		principal: tg::Principal,
+		sync: tg::sync::Id,
+	) -> tg::Result<Option<tg::authorization::Token>>;
+
 	fn create_token<'a>(
 		&'a self,
 		session: &'a Session,
@@ -85,7 +100,17 @@ pub trait Component: crate::Component {
 		expires_at: i64,
 	) -> tg::Result<Option<tg::authorization::Token>>;
 
-	fn try_get_sync_id_from_token<'a>(
+	fn create_token_with_sync<'a>(
+		&'a self,
+		session: &'a Session,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		principal: Option<tg::Principal>,
+		sync: Option<tg::sync::Id>,
+		expires_at: i64,
+	) -> tg::Result<Option<tg::authorization::Token>>;
+
+	fn try_get_sync_join_id_from_token<'a>(
 		&'a self,
 		session: &'a Session,
 		token: &'a tg::authorization::Token,

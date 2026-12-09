@@ -359,7 +359,9 @@ fn token(contents: &str) -> tg::authorization::Token {
 		permissions: vec![tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		)],
+		principal: None,
 		resource: file.id().into(),
+		sync: None,
 	};
 	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
 	let mut token = tg::authorization::Token::sign(body, &key).unwrap();

@@ -4,6 +4,9 @@ use {
 };
 
 const VERSION: u8 = 0;
+const VERSION_SCOPED: u8 = 1;
+const FLAG_PRINCIPAL: u8 = 1 << 0;
+const FLAG_SYNC: u8 = 1 << 1;
 
 #[derive(
 	Clone,
@@ -41,10 +44,20 @@ pub struct Token {
 pub struct Body {
 	#[tangram_serialize(id = 0)]
 	pub expires_at: i64,
+
 	#[tangram_serialize(id = 1)]
 	pub permissions: Vec<tg::authorization::Permission>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(id = 4, default, skip_serializing_if = "Option::is_none")]
+	pub principal: Option<tg::Principal>,
+
 	#[tangram_serialize(id = 2)]
 	pub resource: tg::Id,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(id = 3, default, skip_serializing_if = "Option::is_none")]
+	pub sync: Option<tg::sync::Id>,
 }
 
 #[derive(
@@ -117,11 +130,18 @@ impl Secret {
 }
 
 impl Token {
-	/// Compare the resources and permissions without considering expiration or verifying signatures.
+	/// Compare the resources, scopes, and permissions without considering expiration or verifying signatures.
 	#[must_use]
 	pub fn covers(&self, other: &Self) -> bool {
+		let same_scope =
+			self.body.principal == other.body.principal && self.body.sync == other.body.sync;
+		let covers_scope = same_scope
+			|| (self.body.principal.is_none()
+				&& self.body.sync.is_none()
+				&& other.body.sync.is_none());
 		self == other
 			|| (self.body.resource == other.body.resource
+				&& covers_scope
 				&& other
 					.body
 					.permissions
@@ -135,13 +155,15 @@ impl Token {
 		self.body.resource == *resource && self.body.authorizes(permission)
 	}
 
-	/// Check object containment coverage through the same permission rules as other resource kinds.
+	/// Check unconditional object containment coverage through the same permission rules as other resource kinds.
 	#[must_use]
 	pub fn authorizes_object_subtree(&self, resource: &tg::Id) -> bool {
 		let subtree = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
-		self.authorizes(resource, subtree)
+		self.body.principal.is_none()
+			&& self.body.sync.is_none()
+			&& self.authorizes(resource, subtree)
 	}
 
 	pub fn sign(mut body: Body, secret: &Secret) -> tg::Result<Self> {
@@ -195,11 +217,11 @@ impl Token {
 		let Some((&version, mut reader)) = bytes.split_first() else {
 			return Err(tg::error!("missing the version"));
 		};
-		if version != VERSION {
+		if !matches!(version, VERSION | VERSION_SCOPED) {
 			return Err(tg::error!("unsupported token version"));
 		}
 
-		// Read the expiration, the permissions, and the resource.
+		// Read the expiration, the permissions, the resource, and the optional scope.
 		let expires_at = reader
 			.read_uvarint()
 			.map_err(|error| tg::error!(!error, "failed to read the expiration"))?;
@@ -218,6 +240,30 @@ impl Token {
 					.ok_or_else(|| tg::error!("invalid permissions"))
 			})
 			.collect::<tg::Result<Vec<_>>>()?;
+		let (principal, sync) = if version == VERSION_SCOPED {
+			let Some((&flags, rest)) = reader.split_first() else {
+				return Err(tg::error!("missing the token flags"));
+			};
+			reader = rest;
+			if flags == 0 || flags & !(FLAG_PRINCIPAL | FLAG_SYNC) != 0 {
+				return Err(tg::error!("invalid token flags"));
+			}
+			let principal = if flags & FLAG_PRINCIPAL != 0 {
+				Some(read_principal(&mut reader)?)
+			} else {
+				None
+			};
+			let sync = if flags & FLAG_SYNC != 0 {
+				let id = tg::Id::from_reader(&mut reader)?;
+				let id = tg::sync::Id::try_from(id).map_err(|_| tg::error!("invalid sync id"))?;
+				Some(id)
+			} else {
+				None
+			};
+			(principal, sync)
+		} else {
+			(None, None)
+		};
 
 		// Read the secret ID and the signature.
 		let secret_id = reader
@@ -231,8 +277,11 @@ impl Token {
 		let body = Body {
 			expires_at,
 			permissions,
+			principal,
 			resource,
+			sync,
 		};
+		body.validate()?;
 		let token = Self {
 			body,
 			secret_id,
@@ -255,6 +304,15 @@ impl Body {
 		{
 			return Err(tg::error!("invalid permissions"));
 		}
+		if (self.principal.is_some() || self.sync.is_some())
+			&& !self.resource.kind().is_object()
+			&& self.resource.kind() != tg::id::Kind::Process
+		{
+			return Err(tg::error!("invalid scoped token resource"));
+		}
+		if self.sync.is_some() && self.principal.is_none() {
+			return Err(tg::error!("a sync token requires a principal"));
+		}
 		Ok(())
 	}
 
@@ -273,7 +331,12 @@ impl Body {
 			.any(|granted| granted.implies(permission))
 	}
 
-	/// Encode the version, the expiration, the permissions, and the resource, which are the bytes that the signature covers.
+	#[must_use]
+	pub fn is_scoped(&self) -> bool {
+		self.principal.is_some() || self.sync.is_some()
+	}
+
+	/// Encode the version, the expiration, the permissions, the resource, and the optional scope, which are the bytes that the signature covers.
 	pub fn to_bytes(&self) -> tg::Result<Vec<u8>> {
 		let expires_at =
 			u64::try_from(self.expires_at).map_err(|_| tg::error!("invalid expiration"))?;
@@ -282,10 +345,28 @@ impl Body {
 			.iter()
 			.fold(0u64, |mask, permission| mask | (1 << permission.id()));
 		let mut bytes = Vec::new();
-		bytes.push(VERSION);
+		let scoped = self.principal.is_some() || self.sync.is_some();
+		let version = if scoped { VERSION_SCOPED } else { VERSION };
+		bytes.push(version);
 		bytes.write_uvarint(expires_at).unwrap();
 		bytes.write_uvarint(permissions).unwrap();
 		self.resource.to_writer(&mut bytes)?;
+		if scoped {
+			let mut flags = 0u8;
+			if self.principal.is_some() {
+				flags |= FLAG_PRINCIPAL;
+			}
+			if self.sync.is_some() {
+				flags |= FLAG_SYNC;
+			}
+			bytes.push(flags);
+			if let Some(principal) = &self.principal {
+				write_principal(principal, &mut bytes)?;
+			}
+			if let Some(sync) = &self.sync {
+				tg::Id::from(sync.clone()).to_writer(&mut bytes)?;
+			}
+		}
 		Ok(bytes)
 	}
 }
@@ -329,6 +410,59 @@ impl std::str::FromStr for Token {
 		let token = Self::from_slice(&bytes)?;
 		Ok(token)
 	}
+}
+
+fn write_principal(principal: &tg::Principal, writer: &mut impl std::io::Write) -> tg::Result<()> {
+	writer
+		.write_all(&[principal.kind() as u8])
+		.map_err(|error| tg::error!(!error, "failed to write the principal kind"))?;
+	if let Some(id) = principal.to_id() {
+		id.to_writer(writer)?;
+	}
+	Ok(())
+}
+
+fn read_principal(reader: &mut &[u8]) -> tg::Result<tg::Principal> {
+	let Some((&kind, rest)) = reader.split_first() else {
+		return Err(tg::error!("missing the principal kind"));
+	};
+	*reader = rest;
+	let principal = match kind {
+		0 => tg::Principal::Anonymous,
+		1 => tg::Principal::Group(
+			tg::Id::from_reader(reader)?
+				.try_into()
+				.map_err(|_| tg::error!("invalid group principal id"))?,
+		),
+		2 => tg::Principal::Organization(
+			tg::Id::from_reader(reader)?
+				.try_into()
+				.map_err(|_| tg::error!("invalid organization principal id"))?,
+		),
+		3 => tg::Principal::Process(
+			tg::Id::from_reader(reader)?
+				.try_into()
+				.map_err(|_| tg::error!("invalid process principal id"))?,
+		),
+		4 => tg::Principal::Root,
+		5 => tg::Principal::Runner(
+			tg::Id::from_reader(reader)?
+				.try_into()
+				.map_err(|_| tg::error!("invalid runner principal id"))?,
+		),
+		6 => tg::Principal::Sandbox(
+			tg::Id::from_reader(reader)?
+				.try_into()
+				.map_err(|_| tg::error!("invalid sandbox principal id"))?,
+		),
+		7 => tg::Principal::User(
+			tg::Id::from_reader(reader)?
+				.try_into()
+				.map_err(|_| tg::error!("invalid user principal id"))?,
+		),
+		_ => return Err(tg::error!("invalid principal kind")),
+	};
+	Ok(principal)
 }
 
 #[cfg(test)]
@@ -385,7 +519,7 @@ mod tests {
 			(
 				tg::id::Kind::Sync,
 				tg::authorization::Permission::Sync(
-					tg::authorization::permission::sync::Permission::Read,
+					tg::authorization::permission::sync::Permission::Join,
 				),
 			),
 			(
@@ -405,11 +539,68 @@ mod tests {
 			let body = tg::authorization::Body {
 				expires_at: 20,
 				permissions: vec![permission],
+				principal: None,
 				resource: tg::Id::new_uuidv7(kind),
+				sync: None,
 			};
 
 			body.validate().unwrap();
 		}
+		let sync = tg::sync::Id::new();
+		let principal = tg::Principal::Process(tg::process::Id::new());
+		for (kind, permission) in [
+			(
+				tg::id::Kind::File,
+				tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				),
+			),
+			(
+				tg::id::Kind::Process,
+				tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::Node,
+				),
+			),
+		] {
+			let body = tg::authorization::Body {
+				expires_at: 20,
+				permissions: vec![permission],
+				principal: Some(principal.clone()),
+				resource: tg::Id::new_uuidv7(kind),
+				sync: Some(sync.clone()),
+			};
+			body.validate().unwrap();
+		}
+		let invalid = tg::authorization::Body {
+			expires_at: 20,
+			permissions: vec![tg::authorization::Permission::Group(
+				tg::authorization::permission::group::Permission::Read,
+			)],
+			principal: Some(principal.clone()),
+			resource: tg::Id::new_uuidv7(tg::id::Kind::Group),
+			sync: Some(sync.clone()),
+		};
+		assert!(invalid.validate().is_err());
+		let missing_principal = tg::authorization::Body {
+			expires_at: 20,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			)],
+			principal: None,
+			resource: tg::Id::new_uuidv7(tg::id::Kind::File),
+			sync: Some(sync),
+		};
+		assert!(missing_principal.validate().is_err());
+		let principal_only = tg::authorization::Body {
+			expires_at: 20,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			)],
+			principal: Some(principal),
+			resource: tg::Id::new_uuidv7(tg::id::Kind::File),
+			sync: None,
+		};
+		principal_only.validate().unwrap();
 	}
 
 	#[test]
@@ -441,7 +632,9 @@ mod tests {
 			let body = tg::authorization::Body {
 				expires_at: 120,
 				permissions: vec![granted],
+				principal: None,
 				resource: resource.clone(),
+				sync: None,
 			};
 			let token = tg::authorization::Token::sign(body, &key).unwrap();
 			assert!(token.authorizes(&resource, granted));
@@ -462,22 +655,39 @@ mod tests {
 			tg::authorization::Algorithm::HmacSha256,
 		] {
 			let secret = tg::authorization::Secret::generate(0, algorithm);
-			let body = tg::authorization::Body {
-				expires_at: 20,
-				permissions: vec![tg::authorization::Permission::Object(
-					tg::authorization::permission::object::Permission::Subtree,
-				)],
-				resource: tg::Id::new_uuidv7(tg::id::Kind::File),
-			};
-			let token = tg::authorization::Token::sign(body.clone(), &secret).unwrap();
-			let string = token.to_string();
+			let cases = [
+				(None, None),
+				(Some(tg::Principal::Anonymous), None),
+				(Some(tg::Principal::Root), Some(tg::sync::Id::new())),
+				(
+					Some(tg::Principal::Process(tg::process::Id::new())),
+					Some(tg::sync::Id::new()),
+				),
+				(
+					Some(tg::Principal::User(tg::user::Id::new())),
+					Some(tg::sync::Id::new()),
+				),
+			];
+			for (principal, sync) in cases {
+				let body = tg::authorization::Body {
+					expires_at: 20,
+					permissions: vec![tg::authorization::Permission::Object(
+						tg::authorization::permission::object::Permission::Subtree,
+					)],
+					principal,
+					resource: tg::Id::new_uuidv7(tg::id::Kind::File),
+					sync,
+				};
+				let token = tg::authorization::Token::sign(body.clone(), &secret).unwrap();
+				let string = token.to_string();
 
-			let parsed = string.parse::<tg::authorization::Token>().unwrap();
+				let parsed = string.parse::<tg::authorization::Token>().unwrap();
 
-			assert_eq!(parsed, token);
-			assert_eq!(parsed.body, body);
-			assert_eq!(parsed.secret_id, 0);
-			parsed.verify_at(&secret, 15).unwrap();
+				assert_eq!(parsed, token);
+				assert_eq!(parsed.body, body);
+				assert_eq!(parsed.secret_id, 0);
+				parsed.verify_at(&secret, 15).unwrap();
+			}
 		}
 	}
 
@@ -502,7 +712,9 @@ mod tests {
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
+			principal: None,
 			resource: tg::Id::new_uuidv7(tg::id::Kind::File),
+			sync: None,
 		};
 		let token = tg::authorization::Token::sign(body, &secret).unwrap();
 
@@ -521,7 +733,9 @@ mod tests {
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
+			principal: None,
 			resource: tg::Id::new_uuidv7(tg::id::Kind::File),
+			sync: None,
 		};
 		let token = tg::authorization::Token::sign(body, &secret).unwrap();
 
@@ -536,8 +750,12 @@ mod tests {
 		struct Fixture {
 			expires_at: String,
 			permissions: Vec<String>,
+			#[serde(default)]
+			principal: Option<String>,
 			resource: String,
 			secret_id: u64,
+			#[serde(default)]
+			sync: Option<String>,
 			token: String,
 		}
 		let fixtures: Vec<Fixture> =
@@ -555,7 +773,11 @@ mod tests {
 					.iter()
 					.map(|permission| permission.parse().unwrap())
 					.collect(),
+				principal: fixture
+					.principal
+					.map(|principal| principal.parse().unwrap()),
 				resource: fixture.resource.parse().unwrap(),
+				sync: fixture.sync.map(|sync| sync.parse().unwrap()),
 			};
 			let token = tg::authorization::Token::sign(body, &secret).unwrap();
 			assert_eq!(token.to_string(), fixture.token);
@@ -575,7 +797,9 @@ mod tests {
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
+			principal: None,
 			resource: tg::Id::new_uuidv7(tg::id::Kind::File),
+			sync: None,
 		};
 		let token = tg::authorization::Token::sign(body, &secret).unwrap();
 
@@ -592,13 +816,15 @@ mod tests {
 			permissions: vec![tg::authorization::Permission::Process(
 				tg::authorization::permission::process::Permission::Subtree,
 			)],
+			principal: None,
 			resource: tg::Id::new_uuidv7(tg::id::Kind::Process),
+			sync: None,
 		};
 		let token = tg::authorization::Token::sign(body, &secret).unwrap();
 		let bytes = token.to_bytes().unwrap();
 
 		let mut version = bytes.clone();
-		version[0] = 1;
+		version[0] = 2;
 		assert!(tg::authorization::Token::from_slice(&version).is_err());
 		let signature = token.signature.len();
 		assert!(tg::authorization::Token::from_slice(&bytes[..bytes.len() - signature]).is_err());
@@ -629,7 +855,9 @@ mod tests {
 			permissions: vec![tg::authorization::Permission::Process(
 				tg::authorization::permission::process::Permission::SubtreeOutputObjects,
 			)],
+			principal: None,
 			resource: tg::Id::new_uuidv7(tg::id::Kind::Process),
+			sync: None,
 		};
 		let token = tg::authorization::Token::sign(body, &secret).unwrap();
 
@@ -646,7 +874,9 @@ mod tests {
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
+			principal: None,
 			resource: tg::Id::new_uuidv7(tg::id::Kind::File),
+			sync: None,
 		};
 		let token = tg::authorization::Token::sign(body, &secret).unwrap();
 		let mut tokens = tg::authorization::Tokens::default();
@@ -687,7 +917,9 @@ mod tests {
 					.into_iter()
 					.map(tg::authorization::Permission::Process)
 					.collect(),
+				principal: None,
 				resource: resource.clone(),
+				sync: None,
 			},
 			secret_id: 0,
 			signature: vec![0; 16],
@@ -731,7 +963,9 @@ mod tests {
 				permissions: vec![tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Subtree,
 				)],
+				principal: None,
 				resource,
+				sync: None,
 			},
 			secret_id,
 			signature: vec![0; 16],
