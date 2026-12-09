@@ -2,9 +2,9 @@ use {
 	crate::Component,
 	futures::{FutureExt as _, Stream, TryStreamExt as _},
 	num::ToPrimitive as _,
-	reflink_copy::reflink,
 	std::{
 		collections::HashSet,
+		fs::Permissions,
 		os::unix::fs::PermissionsExt as _,
 		panic::AssertUnwindSafe,
 		path::{Path, PathBuf},
@@ -12,7 +12,7 @@ use {
 	},
 	tangram_client::prelude::*,
 	tangram_futures::{stream::Ext as _, task::Task},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, fs::Filesystem},
 	tangram_util::read::InspectReader,
 };
 
@@ -40,6 +40,14 @@ pub struct Item {
 	pub node: tg::graph::data::Node,
 }
 
+struct FileXattrs {
+	capabilities: tg::file::xattrs::Options,
+	lock: Option<Vec<u8>>,
+	module: Option<String>,
+	references: Vec<tg::Reference>,
+	token: Option<tg::authorization::Token>,
+}
+
 impl Component {
 	pub(crate) async fn checkout_external(
 		&self,
@@ -49,6 +57,9 @@ impl Component {
 	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::checkout::Output>>> + Send + use<>,
 	> {
+		// Get the caller's view of the filesystem.
+		let filesystem = session.filesystem()?;
+
 		let path = arg
 			.path
 			.as_mut()
@@ -99,6 +110,7 @@ impl Component {
 
 				let result = AssertUnwindSafe(component.checkout_task(
 					&session,
+					&filesystem,
 					artifact_id,
 					arg,
 					&progress,
@@ -205,6 +217,7 @@ impl Component {
 	async fn checkout_task(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		artifact: tg::artifact::Id,
 		arg: tg::checkout::Arg,
 		progress: &tg::progress::Handle<tg::checkout::Output>,
@@ -219,91 +232,99 @@ impl Component {
 		if !path.is_absolute() {
 			return Err(tg::error!(?path, "the path must be absolute"));
 		}
-		let path = tangram_util::fs::canonicalize_parent(path)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to canonicalize the path's parent"))?;
-
-		// Determine the store path.
-		let store_path: Option<PathBuf> = if artifact.is_directory() {
-			Some(path.join(".tangram/store"))
-		} else {
-			None
-		};
-
-		// Check if an artifact exists at the path.
-		let exists = tokio::fs::try_exists(&path).await.unwrap_or(false);
-
-		// If an artifact exists, and this is not a forced checkout, then return an error.
-		if exists && !arg.force {
-			return Err(tg::error!(
-				"there is an existing file system object at the path"
-			));
-		}
-
-		// If an artifact exists, and this is a forced checkout, then return an error.
-		if exists && arg.force {
-			tangram_util::fs::remove(&path).await.ok();
-		}
 
 		// Checkout.
-		let result = Task::spawn_blocking({
+		let path = Task::spawn_blocking({
 			let component = self.clone();
+			let filesystem = filesystem.clone();
 			let session = session.clone();
-			let path = path.clone();
 			let progress = progress.clone();
 			move |_| {
-				// Probe the destination filesystem's xattr value size.
-				let directory = path
-					.parent()
-					.ok_or_else(|| tg::error!("expected the checkout path to have a parent"))?;
-				let xattr_capabilities = crate::xattrs::probe(directory)?;
+				// Canonicalize the path's parent.
+				let path = filesystem.canonicalize_parent(&path).map_err(|error| {
+					tg::error!(!error, "failed to canonicalize the path's parent")
+				})?;
 
-				// Create the state.
-				let mut state = State {
-					arg,
-					artifact,
-					graphs: tangram_server_core::graph::Graphs::default(),
-					lock: None,
-					path,
-					progress,
-					store_path,
-					store_path_created: false,
-					visited: HashSet::default(),
-					visited_graphs: HashSet::default(),
-					visiting: HashSet::default(),
-					xattr_capabilities,
+				// Determine the store path.
+				let store_path: Option<PathBuf> = if artifact.is_directory() {
+					Some(path.join(".tangram/store"))
+				} else {
+					None
 				};
 
-				// Prepare the lock so all file xattrs share the space budget.
-				state.lock = component.checkout_prepare_lock(&session, &state)?;
+				// Check if an artifact exists at the path.
+				let exists = filesystem.try_exists(&path).unwrap_or(false);
 
-				// Get the item.
-				let edge = tg::graph::data::Edge::Object(state.artifact.clone());
-				let item = Self::checkout_get_item(&session, &state.graphs, edge, None)
-					.map_err(|error| tg::error!(!error, "failed to get the item"))?;
+				// If an artifact exists, and this is not a forced checkout, then return an error.
+				if exists && !arg.force {
+					return Err(tg::error!(
+						"there is an existing file system object at the path"
+					));
+				}
+
+				// If an artifact exists, and this is a forced checkout, then remove it.
+				if exists && arg.force {
+					filesystem.remove(&path).ok();
+				}
 
 				// Check out the artifact.
-				let path = state.path.clone();
-				component
-					.checkout_artifact(&session, &mut state, &path, &item)
-					.map_err(|error| tg::error!(!error, "failed to check out the artifact"))?;
+				let checkout = || {
+					// Probe the destination filesystem's xattr value size.
+					let directory = path
+						.parent()
+						.ok_or_else(|| tg::error!("expected the checkout path to have a parent"))?;
+					let xattr_capabilities =
+						crate::xattrs::probe_with_filesystem(&filesystem, directory)?;
 
-				// Write the lock if necessary.
-				Self::checkout_write_lock(&state)
-					.map_err(|error| tg::error!(!error, "failed to write the lock"))?;
+					// Create the state.
+					let mut state = State {
+						arg,
+						artifact,
+						graphs: tangram_server_core::graph::Graphs::default(),
+						lock: None,
+						path: path.clone(),
+						progress,
+						store_path,
+						store_path_created: false,
+						visited: HashSet::default(),
+						visited_graphs: HashSet::default(),
+						visiting: HashSet::default(),
+						xattr_capabilities,
+					};
 
-				Ok::<_, tg::Error>(())
+					// Prepare the lock so all file xattrs share the space budget.
+					state.lock = component.checkout_prepare_lock(&session, &filesystem, &state)?;
+
+					// Get the item.
+					let edge = tg::graph::data::Edge::Object(state.artifact.clone());
+					let item = Self::checkout_get_item(&session, &state.graphs, edge, None)
+						.map_err(|error| tg::error!(!error, "failed to get the item"))?;
+
+					// Check out the artifact.
+					let path = state.path.clone();
+					component
+						.checkout_artifact(&session, &filesystem, &mut state, &path, &item)
+						.map_err(|error| tg::error!(!error, "failed to check out the artifact"))?;
+
+					// Write the lock if necessary.
+					Self::checkout_write_lock(&filesystem, &state)
+						.map_err(|error| tg::error!(!error, "failed to write the lock"))?;
+
+					Ok::<_, tg::Error>(())
+				};
+
+				// Remove the output if checkout failed.
+				if let Err(error) = checkout() {
+					filesystem.remove(&path).ok();
+					return Err(error);
+				}
+
+				Ok::<_, tg::Error>(path)
 			}
 		})
 		.wait()
 		.await
-		.map_err(|error| tg::error!(!error, "the checkout task panicked"))?;
-
-		// Remove the output if checkout failed.
-		if let Err(error) = result {
-			tangram_util::fs::remove(&path).await.ok();
-			return Err(error);
-		}
+		.map_err(|error| tg::error!(!error, "the checkout task panicked"))??;
 
 		let output = tg::checkout::Output { paths: vec![path] };
 
@@ -313,6 +334,7 @@ impl Component {
 	fn checkout_dependency(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		state: &mut State,
 		item: &Item,
 	) -> tg::Result<()> {
@@ -322,7 +344,7 @@ impl Component {
 
 		// If the item is in a graph, then check out the graph.
 		if let Some(graph_id) = &item.graph {
-			self.checkout_graph(session, state, graph_id)?;
+			self.checkout_graph(session, filesystem, state, graph_id)?;
 			return Ok(());
 		}
 
@@ -334,7 +356,8 @@ impl Component {
 			.as_ref()
 			.ok_or_else(|| tg::error!("cannot check out a dependency without a store path"))?;
 		if !state.store_path_created {
-			std::fs::create_dir_all(store_path)
+			filesystem
+				.create_dir_all(store_path)
 				.map_err(|error| tg::error!(!error, "failed to create the store directory"))?;
 			state.store_path_created = true;
 		}
@@ -342,7 +365,7 @@ impl Component {
 
 		// Save and clear the visiting set for the dependency checkout. Dependencies are checked out to a separate location and should have their own cycle detection.
 		let visiting = std::mem::take(&mut state.visiting);
-		let result = self.checkout_artifact(session, state, &path, item);
+		let result = self.checkout_artifact(session, filesystem, state, &path, item);
 		state.visiting = visiting;
 
 		result
@@ -351,6 +374,7 @@ impl Component {
 	fn checkout_graph(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		state: &mut State,
 		graph_id: &tg::graph::Id,
 	) -> tg::Result<()> {
@@ -371,7 +395,8 @@ impl Component {
 			.clone()
 			.ok_or_else(|| tg::error!("cannot check out a dependency without a store path"))?;
 		if !state.store_path_created {
-			std::fs::create_dir_all(&store_path)
+			filesystem
+				.create_dir_all(&store_path)
 				.map_err(|error| tg::error!(!error, "failed to create the store directory"))?;
 			state.store_path_created = true;
 		}
@@ -387,7 +412,7 @@ impl Component {
 
 			// Save and clear the visiting set for the dependency checkout.
 			let visiting = std::mem::take(&mut state.visiting);
-			let result = self.checkout_artifact(session, state, &path, &item);
+			let result = self.checkout_artifact(session, filesystem, state, &path, &item);
 			state.visiting = visiting;
 
 			result?;
@@ -459,6 +484,7 @@ impl Component {
 	fn checkout_artifact(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		state: &mut State,
 		path: &Path,
 		item: &Item,
@@ -466,57 +492,219 @@ impl Component {
 		// Checkout the artifact.
 		match &item.node {
 			tg::graph::data::Node::Directory(node) => {
-				self.checkout_directory(session, state, path, item, node)?;
+				self.checkout_directory(session, filesystem, state, path, item, node, false)?;
 			},
 			tg::graph::data::Node::File(node) => {
-				self.checkout_file(session, state, path, item, node)?;
+				self.checkout_file(session, filesystem, state, path, item, node)?;
 			},
 			tg::graph::data::Node::Symlink(node) => {
-				self.checkout_symlink(session, state, path, item, node)?;
+				self.checkout_symlink(session, filesystem, state, path, item, node)?;
 			},
 		}
 
 		Ok(())
 	}
 
+	#[expect(clippy::too_many_arguments)]
 	fn checkout_directory(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		state: &mut State,
 		path: &Path,
 		item: &Item,
 		node: &tg::graph::data::Directory,
+		created: bool,
 	) -> tg::Result<()> {
 		let Item { graph, id, .. } = item;
 
 		// Add to visiting set to detect cycles.
 		state.visiting.insert(id.clone());
 
-		// Create the directory.
-		std::fs::create_dir_all(path).map_err(
-			|error| tg::error!(!error, path = %path.display(), "failed to create the directory"),
-		)?;
+		// Create the directory if its parent batch did not already create it.
+		if !created {
+			filesystem.create_dir_all(path)?;
+		}
 
-		// Collect all entries, recursively flattening branches.
+		// Collect all entries and get their items directly as the server.
 		let entries = tangram_server_core::directory::collect_directory_entries(
 			&session.server.cache,
 			&state.graphs,
 			node,
 			graph.as_ref(),
-		)?;
-
-		// Recurse into the entries.
-		for (name, edge) in entries {
-			let path = path.join(&name);
+		)?
+		.into_iter()
+		.map(|(name, edge)| {
 			let item = Self::checkout_get_item(session, &state.graphs, edge, graph.as_ref())
 				.map_err(|error| tg::error!(!error, "failed to get the item"))?;
+			Ok((name, item))
+		})
+		.collect::<tg::Result<Vec<_>>>()?;
 
-			// Check for a cycle.
-			if state.visiting.contains(&item.id) {
-				return Err(tg::error!("detected a directory cycle"));
+		// Enqueue direct children in chunks so that open descriptors and io_uring batches stay bounded.
+		let mut subdirs = Vec::new();
+		#[cfg(not(target_os = "macos"))]
+		let mut executables = Vec::new();
+		for chunk in entries.chunks(64) {
+			let mut batch = filesystem.batch();
+			#[cfg(not(target_os = "macos"))]
+			let mut pending_files = Vec::new();
+			for (name, child) in chunk {
+				let child_path = path.join(name);
+
+				// Check for a cycle.
+				if state.visiting.contains(&child.id) {
+					return Err(tg::error!("detected a directory cycle"));
+				}
+
+				match &child.node {
+					tg::graph::data::Node::Directory(dir) => {
+						batch.mkdir(&child_path)?;
+						subdirs.push((child_path, child.clone(), dir.clone()));
+					},
+					tg::graph::data::Node::Symlink(sym) => {
+						let target = self.checkout_symlink_target(
+							session,
+							filesystem,
+							state,
+							&child_path,
+							child,
+							sym,
+						)?;
+						batch.symlink(&target, &child_path)?;
+						#[cfg(target_os = "macos")]
+						if let Some(token) = session
+							.server
+							.components
+							.authorization
+							.create_permanent_object_token(session, &child.id)?
+						{
+							tg::file::xattrs::write_token_with_object(
+								&filesystem.xattrs(&child_path)?,
+								&token,
+							)?;
+						}
+						state.progress.increment("artifacts", 1);
+					},
+					tg::graph::data::Node::File(file) => {
+						let references = self
+							.checkout_file_dependencies(session, filesystem, state, child, file)?;
+						#[cfg(target_os = "macos")]
+						{
+							Self::checkout_file_direct(
+								session,
+								filesystem,
+								state,
+								&child_path,
+								child,
+								file,
+								references,
+							)?;
+						}
+						#[cfg(not(target_os = "macos"))]
+						{
+							let contents = file
+								.contents
+								.clone()
+								.ok_or_else(|| tg::error!("missing contents"))?;
+							let permissions =
+								Permissions::from_mode(if file.executable { 0o755 } else { 0o644 });
+							let xattrs = FileXattrs::new(
+								session,
+								state,
+								&child_path,
+								&child.id,
+								file,
+								references,
+							)?;
+							if file.executable {
+								executables.push(child_path.clone());
+							}
+							batch.create(&child_path)?;
+							pending_files.push((
+								child_path,
+								child.id.clone(),
+								contents,
+								permissions,
+								xattrs,
+							));
+						}
+					},
+				}
 			}
 
-			self.checkout_artifact(session, state, &path, &item)
+			let files = batch.flush()?;
+			#[cfg(target_os = "macos")]
+			let _ = files;
+
+			// Populate each created file and batch its xattrs.
+			#[cfg(not(target_os = "macos"))]
+			if !pending_files.is_empty() {
+				let mut populated = Vec::with_capacity(pending_files.len());
+				let mut total_xattrs = 0;
+				for ((file_path, id, contents, permissions, xattrs), file) in
+					pending_files.into_iter().zip(files)
+				{
+					Self::populate_file(
+						session,
+						&state.progress,
+						&file_path,
+						&id,
+						&contents,
+						permissions,
+						&file,
+					)?;
+					let encoded = xattrs.encode()?;
+					total_xattrs += encoded.len();
+					populated.push((file, xattrs, encoded));
+				}
+
+				if total_xattrs > 0 {
+					let mut xattr_ops = Vec::with_capacity(total_xattrs);
+					for (file, _, encoded) in &populated {
+						for (name, value) in encoded {
+							xattr_ops.push((file, name.as_str(), value.as_slice()));
+						}
+					}
+					let xattr_results = filesystem.set_xattrs(&xattr_ops)?;
+					let mut offset = 0;
+					for (file, xattrs, encoded) in &populated {
+						let range = offset..offset + encoded.len();
+						offset += encoded.len();
+						let mut capacity_hit = false;
+						for (index, result) in xattr_results[range].iter().enumerate() {
+							if let Err(error) = result {
+								if tg::file::xattrs::is_capacity_error(error) {
+									capacity_hit = true;
+									break;
+								}
+								let name = &encoded[index].0;
+								return Err(
+									tg::error!(source = error.to_string(), %name, "failed to write a file xattr"),
+								);
+							}
+						}
+						if capacity_hit {
+							xattrs.write(filesystem, file)?;
+						}
+					}
+				}
+
+				state
+					.progress
+					.increment("artifacts", populated.len().to_u64().unwrap());
+			}
+		}
+
+		// Wait until no child process has executable files open for writing.
+		#[cfg(not(target_os = "macos"))]
+		for path in executables {
+			session.server.wait_for_file_writers_sync(&path);
+		}
+
+		// Recurse into subdirectories now that they exist.
+		for (child_path, child, dir) in subdirs {
+			self.checkout_directory(session, filesystem, state, &child_path, &child, &dir, true)
 				.map_err(|error| tg::error!(!error, "failed to check out the artifact"))?;
 		}
 
@@ -530,7 +718,7 @@ impl Component {
 			.authorization
 			.create_permanent_object_token(session, id)?
 		{
-			tg::file::xattrs::write_token(path, &token)?;
+			tg::file::xattrs::write_token_with_object(&filesystem.xattrs(path)?, &token)?;
 		}
 
 		// Increment the progress.
@@ -542,14 +730,25 @@ impl Component {
 	fn checkout_file(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		state: &mut State,
 		path: &Path,
 		item: &Item,
 		node: &tg::graph::data::File,
 	) -> tg::Result<()> {
-		let Item { graph, id, .. } = item;
+		let references = self.checkout_file_dependencies(session, filesystem, state, item, node)?;
+		Self::checkout_file_direct(session, filesystem, state, path, item, node, references)
+	}
 
-		// Check out the dependencies.
+	fn checkout_file_dependencies(
+		&self,
+		session: &Session,
+		filesystem: &Filesystem,
+		state: &mut State,
+		item: &Item,
+		node: &tg::graph::data::File,
+	) -> tg::Result<Vec<tg::Reference>> {
+		let Item { graph, .. } = item;
 		let mut references = Vec::with_capacity(node.dependencies.len());
 		for (reference, dependency) in &node.dependencies {
 			let mut reference = reference.clone();
@@ -583,94 +782,62 @@ impl Component {
 				.add_permanent_token_to_object_reference(session, &mut reference, &item.id)?;
 			references.push(reference);
 			if item.id != state.artifact {
-				self.checkout_dependency(session, state, &item)
+				self.checkout_dependency(session, filesystem, state, &item)
 					.map_err(|error| tg::error!(!error, "failed to check out the dependency"))?;
 			}
 		}
+		Ok(references)
+	}
 
-		let mut done = false;
+	fn checkout_file_direct(
+		session: &Session,
+		filesystem: &Filesystem,
+		state: &mut State,
+		path: &Path,
+		item: &Item,
+		node: &tg::graph::data::File,
+		references: Vec<tg::Reference>,
+	) -> tg::Result<()> {
+		let Item { id, .. } = item;
 		let contents = node
 			.contents
 			.as_ref()
 			.ok_or_else(|| tg::error!("missing contents"))?;
+		let permissions = Permissions::from_mode(if node.executable { 0o755 } else { 0o644 });
 
-		let src = &session.server.checkout_path().join(id.to_string());
-		let dst = path;
-
-		// Attempt to reflink the file.
-		let result = reflink(src, dst);
-		if result.is_ok() {
-			let len = std::fs::symlink_metadata(dst)
+		// Attempt to clone the file from the server's checkout.
+		let src = session.server.checkout_path().join(id.to_string());
+		let source = std::fs::File::open(&src).ok();
+		let file = source
+			.as_ref()
+			.and_then(|source| filesystem.clone_file(source, path).ok());
+		let file = if let Some(file) = file {
+			let len = file
+				.metadata()
 				.map_err(|error| tg::error!(!error, "failed to get the metadata"))?
 				.len();
 			state.progress.increment("bytes", len);
-
-			// Set the permissions.
-			let mode = if node.executable { 0o755 } else { 0o644 };
-			let permissions = std::fs::Permissions::from_mode(mode);
-			std::fs::set_permissions(dst, permissions)
+			file.set_permissions(permissions)
 				.map_err(|error| tg::error!(!error, "failed to set the permissions"))?;
-
-			done = true;
-		}
-
-		// Otherwise, write the file.
-		if !done {
-			let blob = tg::Blob::with_id(contents.clone());
-			let mut reader = session
-				.server
-				.components
-				.read
-				.reader_sync(session, blob)
-				.map_err(|error| tg::error!(!error, "failed to create the reader"))?;
-			let mut reader = InspectReader::new(&mut reader, {
-				|buffer| {
-					let len = buffer.len().to_u64().unwrap();
-					state.progress.increment("bytes", len);
-				}
-			});
-			let mut file = std::fs::File::create(path)
-				.map_err(|error| tg::error!(!error, ?path, "failed to create the file"))?;
-			futures::executor::block_on(tangram_server_core::checkpoint!(
-				session.server,
-				"checkout.file.write",
-				id = %id,
-			));
-			std::io::copy(&mut reader, &mut file)
-				.map_err(|error| tg::error!(!error, ?path, "failed to write to the file"))?;
-
-			// Set the permissions.
-			let mode = if node.executable { 0o755 } else { 0o644 };
-			let permissions = std::fs::Permissions::from_mode(mode);
-			std::fs::set_permissions(path, permissions)
-				.map_err(|error| tg::error!(!error, "failed to set the permissions"))?;
-		}
+			file
+		} else {
+			let file = filesystem.create(path)?;
+			Self::populate_file_from_blob(
+				session,
+				&state.progress,
+				path,
+				id,
+				contents,
+				permissions,
+				&file,
+			)?;
+			file
+		};
 
 		// Write all file xattrs with the required xattrs taking priority over tokens.
-		let lock = if path == state.path {
-			match &state.lock {
-				Some(lock::Output::Attr { contents, .. }) => Some(contents.as_slice()),
-				Some(lock::Output::File { .. }) | None => None,
-			}
-		} else {
-			None
-		};
-		let module = node.module.as_ref().map(ToString::to_string);
-		let required = [
-			tg::file::xattrs::Required::Lock(lock),
-			tg::file::xattrs::Required::Module(module.as_ref().map(String::as_bytes)),
-		];
-		let token = session
-			.server
-			.components
-			.authorization
-			.create_permanent_object_token(session, id)?;
-		let xattrs = tg::file::xattrs::Arg {
-			dependencies: (!references.is_empty()).then_some(references.as_slice()),
-			required: &required,
-			token: token.as_ref(),
-		};
-		tg::file::xattrs::write(path, xattrs, state.xattr_capabilities)?;
+		let xattrs = FileXattrs::new(session, state, path, id, node, references)?;
+		xattrs.write(filesystem, &file)?;
+		drop(file);
 
 		// Wait until no child process has the file open for writing, so that it can be executed when the checkout returns.
 		if node.executable {
@@ -683,17 +850,107 @@ impl Component {
 		Ok(())
 	}
 
+	#[cfg(not(target_os = "macos"))]
+	fn populate_file(
+		session: &Session,
+		progress: &tg::progress::Handle<tg::checkout::Output>,
+		path: &Path,
+		id: &tg::artifact::Id,
+		contents: &tg::blob::Id,
+		permissions: Permissions,
+		dst: &std::fs::File,
+	) -> tg::Result<()> {
+		let src = session.server.checkout_path().join(id.to_string());
+		if let Ok(source) = std::fs::File::open(&src)
+			&& tangram_server_core::fs::clone_into(&source, dst).is_ok()
+		{
+			let len = dst
+				.metadata()
+				.map_err(|error| tg::error!(!error, "failed to get the metadata"))?
+				.len();
+			progress.increment("bytes", len);
+			dst.set_permissions(permissions)
+				.map_err(|error| tg::error!(!error, "failed to set the permissions"))?;
+			return Ok(());
+		}
+		Self::populate_file_from_blob(session, progress, path, id, contents, permissions, dst)
+	}
+
+	fn populate_file_from_blob(
+		session: &Session,
+		progress: &tg::progress::Handle<tg::checkout::Output>,
+		path: &Path,
+		id: &tg::artifact::Id,
+		contents: &tg::blob::Id,
+		permissions: Permissions,
+		mut dst: &std::fs::File,
+	) -> tg::Result<()> {
+		futures::executor::block_on(tangram_server_core::checkpoint!(
+			session.server,
+			"checkout.file.write",
+			id = %id,
+		));
+		let blob = tg::Blob::with_id(contents.clone());
+		let mut reader = session
+			.server
+			.components
+			.read
+			.reader_sync(session, blob)
+			.map_err(|error| tg::error!(!error, "failed to create the reader"))?;
+		let mut reader = InspectReader::new(&mut reader, {
+			|buffer| {
+				let len = buffer.len().to_u64().unwrap();
+				progress.increment("bytes", len);
+			}
+		});
+		std::io::copy(&mut reader, &mut dst)
+			.map_err(|error| tg::error!(!error, ?path, "failed to write to the file"))?;
+		dst.set_permissions(permissions)
+			.map_err(|error| tg::error!(!error, "failed to set the permissions"))?;
+		Ok(())
+	}
+
 	fn checkout_symlink(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		state: &mut State,
 		path: &Path,
 		item: &Item,
 		node: &tg::graph::data::Symlink,
 	) -> tg::Result<()> {
-		let Item { graph, .. } = item;
+		let target = self.checkout_symlink_target(session, filesystem, state, path, item, node)?;
 
-		// Render the target.
+		// Create the symlink.
+		filesystem.symlink(&target, path)?;
+
+		// Retain the symlink authorization token on macOS, where symlink xattrs are supported.
+		#[cfg(target_os = "macos")]
+		if let Some(token) = session
+			.server
+			.components
+			.authorization
+			.create_permanent_object_token(session, &item.id)?
+		{
+			tg::file::xattrs::write_token_with_object(&filesystem.xattrs(path)?, &token)?;
+		}
+
+		// Increment the progress.
+		state.progress.increment("artifacts", 1);
+
+		Ok(())
+	}
+
+	fn checkout_symlink_target(
+		&self,
+		session: &Session,
+		filesystem: &Filesystem,
+		state: &mut State,
+		path: &Path,
+		item: &Item,
+		node: &tg::graph::data::Symlink,
+	) -> tg::Result<PathBuf> {
+		let Item { graph, .. } = item;
 		let target = if let Some(edge) = node.artifact.clone() {
 			let mut target = PathBuf::new();
 
@@ -708,7 +965,7 @@ impl Component {
 			} else {
 				// If the symlink's artifact is another artifact, then check it out and use the artifact's path.
 				let dependency_id = dependency_item.id.clone();
-				self.checkout_dependency(session, state, &dependency_item)?;
+				self.checkout_dependency(session, filesystem, state, &dependency_item)?;
 
 				// Update the target.
 				let store_path = state
@@ -736,26 +993,7 @@ impl Component {
 		} else {
 			return Err(tg::error!("invalid symlink"));
 		};
-
-		// Create the symlink.
-		std::os::unix::fs::symlink(target, path)
-			.map_err(|error| tg::error!(!error, "failed to create the symlink"))?;
-
-		// Retain the symlink authorization token on macOS, where symlink xattrs are supported.
-		#[cfg(target_os = "macos")]
-		if let Some(token) = session
-			.server
-			.components
-			.authorization
-			.create_permanent_object_token(session, &item.id)?
-		{
-			tg::file::xattrs::write_token(path, &token)?;
-		}
-
-		// Increment the progress.
-		state.progress.increment("artifacts", 1);
-
-		Ok(())
+		Ok(target)
 	}
 
 	fn checkout_get_item(
@@ -861,5 +1099,70 @@ impl Component {
 		let id = tg::artifact::Id::new(kind, &bytes);
 		let item = Item { graph, id, node };
 		Ok(item)
+	}
+}
+
+impl FileXattrs {
+	fn new(
+		session: &Session,
+		state: &State,
+		path: &Path,
+		id: &tg::artifact::Id,
+		node: &tg::graph::data::File,
+		references: Vec<tg::Reference>,
+	) -> tg::Result<Self> {
+		let lock = if path == state.path {
+			match &state.lock {
+				Some(lock::Output::Attr { contents, .. }) => Some(contents.clone()),
+				Some(lock::Output::File { .. }) | None => None,
+			}
+		} else {
+			None
+		};
+		let module = node.module.as_ref().map(ToString::to_string);
+		let token = session
+			.server
+			.components
+			.authorization
+			.create_permanent_object_token(session, id)?;
+		let xattrs = Self {
+			capabilities: state.xattr_capabilities,
+			lock,
+			module,
+			references,
+			token,
+		};
+		Ok(xattrs)
+	}
+
+	#[cfg(not(target_os = "macos"))]
+	fn encode(&self) -> tg::Result<Vec<(String, Vec<u8>)>> {
+		let required = self.required();
+		let arg = self.arg(&required);
+		tg::file::xattrs::encode_new(arg, self.capabilities)
+	}
+
+	fn write(&self, filesystem: &Filesystem, file: &std::fs::File) -> tg::Result<()> {
+		let required = self.required();
+		let arg = self.arg(&required);
+		tg::file::xattrs::write_with_object(&filesystem.file_xattrs(file), arg, self.capabilities)
+	}
+
+	fn required(&self) -> [tg::file::xattrs::Required<'_>; 2] {
+		[
+			tg::file::xattrs::Required::Lock(self.lock.as_deref()),
+			tg::file::xattrs::Required::Module(self.module.as_ref().map(String::as_bytes)),
+		]
+	}
+
+	fn arg<'a>(
+		&'a self,
+		required: &'a [tg::file::xattrs::Required<'a>],
+	) -> tg::file::xattrs::Arg<'a> {
+		tg::file::xattrs::Arg {
+			dependencies: (!self.references.is_empty()).then_some(self.references.as_slice()),
+			required,
+			token: self.token.as_ref(),
+		}
 	}
 }

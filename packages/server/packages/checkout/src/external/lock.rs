@@ -5,7 +5,7 @@ use {
 		path::PathBuf,
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, fs::Filesystem},
 };
 
 pub(super) enum Output {
@@ -32,6 +32,7 @@ impl Component {
 	pub(super) fn checkout_prepare_lock(
 		&self,
 		session: &Session,
+		filesystem: &Filesystem,
 		state: &super::State,
 	) -> tg::Result<Option<Output>> {
 		// Do not write a lock if the lock arg is not set.
@@ -63,7 +64,9 @@ impl Component {
 			let lock_kind = state.arg.lock.unwrap();
 			let lock_kind = if matches!(lock_kind, tg::checkout::Lock::Auto) {
 				let lockfile_exists = lockfile_path.as_ref().is_some_and(|lockfile_path| {
-					std::fs::metadata(lockfile_path).is_ok_and(|metadata| metadata.is_file())
+					filesystem
+						.metadata(lockfile_path)
+						.is_ok_and(|metadata| metadata.is_file())
 				});
 				if lockfile_exists {
 					tg::checkout::Lock::File
@@ -106,14 +109,17 @@ impl Component {
 		Ok(Some(output))
 	}
 
-	pub(super) fn checkout_write_lock(state: &super::State) -> tg::Result<()> {
+	pub(super) fn checkout_write_lock(
+		filesystem: &Filesystem,
+		state: &super::State,
+	) -> tg::Result<()> {
 		match &state.lock {
 			Some(Output::Attr {
 				lockfile_path: Some(lockfile_path),
 				..
 			}) => {
 				// The shared xattr writer has already written the lock xattr. Remove the lockfile of a module.
-				std::fs::remove_file(lockfile_path).ok();
+				filesystem.remove_file(lockfile_path).ok();
 			},
 			Some(Output::Attr {
 				lockfile_path: None,
@@ -122,11 +128,11 @@ impl Component {
 			| None => {},
 			Some(Output::File { contents, path }) => {
 				if state.artifact.is_file() {
-					std::fs::remove_file(path).ok();
+					filesystem.remove_file(path).ok();
 				}
-				std::fs::write(path, contents).map_err(
-					|error| tg::error!(!error, path = %path.display(), "failed to write the lockfile"),
-				)?;
+				filesystem
+					.write(path, contents)
+					.map_err(|error| tg::error!(!error, "failed to write the lockfile"))?;
 			},
 		}
 

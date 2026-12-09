@@ -11007,7 +11007,6 @@ dependencies = [
  "libc",
  "mime",
  "num",
- "reflink-copy",
  "serde_json",
  "tangram_client",
  "tangram_database",
