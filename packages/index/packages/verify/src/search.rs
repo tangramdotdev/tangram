@@ -1143,6 +1143,16 @@ impl State {
 			.is_some_and(|conjunctions| conjunctions.contains(&(second.clone(), dependent.clone())))
 	}
 
+	/// Count the proof edges that the state retains.
+	#[cfg(test)]
+	#[must_use]
+	pub(crate) fn verification_edges(&self) -> usize {
+		self.verification_dependencies
+			.values()
+			.map(BTreeSet::len)
+			.sum()
+	}
+
 	pub(crate) fn add_verification_conjunction(
 		&mut self,
 		first: &Key,
