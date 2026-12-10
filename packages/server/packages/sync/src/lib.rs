@@ -617,7 +617,7 @@ impl std::ops::Deref for Component {
 	}
 }
 
-impl tangram_server_core::component::Lifecycle for Component {
+impl tangram_server_core::Component for Component {
 	fn stop<'a>(&'a self, _server: &'a tangram_server_core::Server) -> BoxFuture<'a, ()> {
 		async move {
 			// Enqueue interrupted transfers before stopping their control tasks.

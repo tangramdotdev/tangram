@@ -52,7 +52,7 @@ pub struct LockWrite {
 }
 
 /// The watch component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn begin_lock_write<'a>(
 		&'a self,
 		key: &'a Key,

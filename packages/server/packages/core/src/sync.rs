@@ -7,7 +7,7 @@ use {
 };
 
 /// The sync component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn sync<'a>(
 		&'a self,
 		session: &'a Session,

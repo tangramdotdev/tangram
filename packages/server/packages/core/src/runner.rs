@@ -20,7 +20,7 @@ pub struct SandboxControl {
 }
 
 /// The runner component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn try_get_runner_data<'a>(
 		&'a self,
 		session: &'a Session,

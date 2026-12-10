@@ -14,7 +14,7 @@ mod tests;
 const PUTS_MUTEX_COUNT: usize = 64;
 
 /// The checkout component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn checkout<'a>(
 		&'a self,
 		session: &'a Session,

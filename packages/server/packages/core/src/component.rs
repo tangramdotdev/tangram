@@ -17,7 +17,7 @@ pub struct Arg<'a> {
 	pub tangram_path: &'a Path,
 }
 
-pub trait Lifecycle: Send + Sync + 'static {
+pub trait Component: Send + Sync + 'static {
 	fn start<'a>(&'a self, _server: &'a Server) -> BoxFuture<'a, tg::Result<()>> {
 		future::ok(()).boxed()
 	}

@@ -10,7 +10,7 @@ use {
 pub use tangram_server_checkin_core::write::Output;
 
 /// The write component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn write<'a>(
 		&'a self,
 		session: &'a Session,

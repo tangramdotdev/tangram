@@ -11,7 +11,7 @@ pub type CreateObjectToken<'a> =
 	dyn FnMut(&tg::object::Id) -> tg::Result<Option<tg::authorization::Token>> + 'a;
 
 /// The authorization component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn create_captures(
 		&self,
 		session: &Session,

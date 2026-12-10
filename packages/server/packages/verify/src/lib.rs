@@ -991,7 +991,7 @@ impl Item {
 	}
 }
 
-impl tangram_server_core::component::Lifecycle for Component {}
+impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::verify::Component for Component {
 	fn verify_batch<'a>(

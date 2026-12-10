@@ -4,7 +4,7 @@ use {
 };
 
 /// The tag component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn delete_tags<'a>(
 		&'a self,
 		session: &'a Session,

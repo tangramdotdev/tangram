@@ -6,7 +6,7 @@ use {
 };
 
 /// The get component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn try_get<'a>(
 		&'a self,
 		session: &'a Session,

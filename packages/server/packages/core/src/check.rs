@@ -4,7 +4,7 @@ use {
 };
 
 /// The check component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn check<'a>(
 		&'a self,
 		session: &'a Session,

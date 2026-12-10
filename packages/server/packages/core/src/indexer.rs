@@ -7,7 +7,7 @@ use {
 };
 
 /// The indexer component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn index<'a>(
 		&'a self,
 		session: &'a Session,

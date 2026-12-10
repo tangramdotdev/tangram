@@ -34,7 +34,7 @@ pub enum Holder {
 }
 
 /// The sandbox component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn try_create_sandbox<'a>(
 		&'a self,
 		session: &'a Session,

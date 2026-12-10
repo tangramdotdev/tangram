@@ -8,7 +8,7 @@ use {
 pub use tangram_server_read_core::{File, Loader, Object, ReadFuture, Reader};
 
 /// The read component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn reader<'a>(
 		&'a self,
 		session: &'a Session,

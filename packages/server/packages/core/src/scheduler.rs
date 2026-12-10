@@ -28,7 +28,7 @@ pub enum EnqueueOutput {
 }
 
 /// The scheduler component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn add_sandbox_parent<'a>(
 		&'a self,
 		session: &'a Session,

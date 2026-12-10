@@ -8,7 +8,7 @@ pub struct IndexOutput {
 }
 
 /// The node component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn collect_named_subtrees_with_transaction<'a>(
 		&'a self,
 		transaction: &'a crate::database::Transaction<'_>,

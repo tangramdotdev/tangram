@@ -726,7 +726,7 @@ impl Component {
 	}
 }
 
-impl tangram_server_core::component::Lifecycle for Component {}
+impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::write::Component for Component {
 	fn write_inner_sync<'a>(

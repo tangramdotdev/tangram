@@ -19,7 +19,7 @@ impl Component {
 	}
 }
 
-impl tangram_server_core::component::Lifecycle for Component {}
+impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::node::Component for Component {
 	fn collect_named_subtrees_with_transaction<'a>(

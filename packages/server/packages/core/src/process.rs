@@ -56,7 +56,7 @@ pub type HolderHandle = Box<
 >;
 
 /// The process component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn try_get_process_local<'a>(
 		&'a self,
 		session: &'a Session,

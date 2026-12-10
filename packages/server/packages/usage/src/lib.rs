@@ -292,7 +292,7 @@ impl Component {
 	}
 }
 
-impl tangram_server_core::component::Lifecycle for Component {
+impl tangram_server_core::Component for Component {
 	fn start<'a>(&'a self, server: &'a Server) -> BoxFuture<'a, tg::Result<()>> {
 		Self::start_usage(server).boxed()
 	}

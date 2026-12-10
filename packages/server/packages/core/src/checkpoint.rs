@@ -8,7 +8,7 @@ use {
 pub use tangram_server_checkpoint_core::State;
 
 /// The checkpoint component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn try_abort_checkpoint<'a>(
 		&'a self,
 		session: &'a Session,

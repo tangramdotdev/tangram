@@ -1,10 +1,13 @@
-use {
-	super::*,
-	std::os::unix::fs::{MetadataExt as _, PermissionsExt as _},
-};
+use super::*;
 
 #[cfg(target_os = "linux")]
-use std::{os::fd::OwnedFd, sync::Arc};
+use std::{
+	os::{
+		fd::OwnedFd,
+		unix::fs::{MetadataExt as _, PermissionsExt as _},
+	},
+	sync::Arc,
+};
 
 #[tokio::test]
 async fn open_acts_as_the_server_without_credentials() {

@@ -93,7 +93,7 @@ impl Component {
 	}
 }
 
-impl tangram_server_core::component::Lifecycle for Component {}
+impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::group::Component for Component {
 	fn create_parent_groups_with_transaction<'a>(

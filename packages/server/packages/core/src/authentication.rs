@@ -7,7 +7,7 @@ use {
 pub use tangram_server_authentication_core::{Entry, Process, RemoteToken, cache};
 
 /// The authentication component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn try_get_authenticated_principal_remote_token<'a>(
 		&'a self,
 		session: &'a Session,

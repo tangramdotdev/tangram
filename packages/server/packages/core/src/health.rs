@@ -4,7 +4,7 @@ use {
 };
 
 /// The health component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn health<'a>(
 		&'a self,
 		session: &'a Session,

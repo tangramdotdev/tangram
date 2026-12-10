@@ -6,7 +6,7 @@ use {
 pub use tangram_server_clock_core::{Clock, Elapsed, Instant, Interval, Real, Sleep, Virtual};
 
 /// The clock component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn try_advance_clock<'a>(
 		&'a self,
 		session: &'a Session,

@@ -7,7 +7,7 @@ use {
 };
 
 /// The lsp component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn lsp<'a>(
 		&'a self,
 		session: &'a Session,

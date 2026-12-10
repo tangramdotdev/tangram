@@ -136,10 +136,10 @@ impl Session {
 		}
 		#[cfg(target_os = "macos")]
 		{
-			return Err(tg::error!(
+			Err(tg::error!(
 				uid = %credentials.uid,
 				"a server on macos cannot name paths for another user"
-			));
+			))
 		}
 		#[cfg(target_os = "linux")]
 		{

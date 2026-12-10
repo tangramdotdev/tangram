@@ -201,7 +201,7 @@ impl Component {
 	}
 }
 
-impl tangram_server_core::component::Lifecycle for Component {}
+impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::document::Component for Component {
 	fn document<'a>(

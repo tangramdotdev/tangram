@@ -6,7 +6,7 @@ use {
 };
 
 /// The usage component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn get_usage_regions<'a>(
 		&'a self,
 		session: &'a Session,

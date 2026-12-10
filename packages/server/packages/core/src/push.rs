@@ -16,7 +16,7 @@ pub struct PushOrPullForProcessArg<'a> {
 }
 
 /// The push component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn push<'a>(
 		&'a self,
 		session: &'a Session,

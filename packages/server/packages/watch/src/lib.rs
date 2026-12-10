@@ -144,7 +144,7 @@ impl std::ops::Deref for Component {
 	}
 }
 
-impl tangram_server_core::component::Lifecycle for Component {
+impl tangram_server_core::Component for Component {
 	fn stop<'a>(&'a self, server: &'a Server) -> BoxFuture<'a, ()> {
 		async move {
 			self.watches.close();

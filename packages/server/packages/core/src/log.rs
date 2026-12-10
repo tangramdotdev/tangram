@@ -6,7 +6,7 @@ use {
 };
 
 /// The log component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn process_log_stream<'a>(
 		&'a self,
 		session: &'a Session,

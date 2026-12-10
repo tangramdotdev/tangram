@@ -13,7 +13,7 @@ pub struct CheckoutFile {
 }
 
 /// The object component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn archive_object_batch<'a>(
 		&'a self,
 		server: &'a crate::Server,

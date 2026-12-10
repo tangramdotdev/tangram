@@ -210,7 +210,7 @@ impl Component {
 	}
 }
 
-impl tangram_server_core::component::Lifecycle for Component {}
+impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::check::Component for Component {
 	fn check<'a>(

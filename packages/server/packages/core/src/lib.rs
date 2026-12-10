@@ -32,7 +32,7 @@ mod region;
 mod start;
 
 pub use {
-	self::session::Session,
+	self::{component::Component, session::Session},
 	tangram_server_archive as archive, tangram_server_cache as cache,
 	tangram_server_config::{self as config, Config},
 	tangram_server_database as database, tangram_server_directory as directory,

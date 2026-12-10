@@ -4,7 +4,7 @@ use {
 };
 
 /// The group component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn create_group<'a>(
 		&'a self,
 		session: &'a Session,

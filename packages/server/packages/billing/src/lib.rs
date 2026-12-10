@@ -171,7 +171,7 @@ impl std::ops::Deref for Component {
 	}
 }
 
-impl tangram_server_core::component::Lifecycle for Component {}
+impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::billing::Component for Component {
 	fn verify_billing<'a>(

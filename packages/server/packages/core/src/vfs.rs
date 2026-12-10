@@ -23,7 +23,7 @@ pub struct MountArg<'a> {
 }
 
 /// The vfs component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn mount<'a>(
 		&'a self,
 		server: &'a CoreServer,

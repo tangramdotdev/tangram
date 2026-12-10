@@ -61,7 +61,7 @@ pub struct Page {
 }
 
 /// The list component.
-pub trait Component: crate::component::Lifecycle {
+pub trait Component: crate::Component {
 	fn list_page<'a>(
 		&'a self,
 		session: &'a Session,
