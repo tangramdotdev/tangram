@@ -6,14 +6,20 @@ const repository_path = path self '../'
 def main [
 	--dev # Use the dev profile instead of the release profile.
 	--directory: path = ~/.tangram/bin # The directory in which to install the CLI.
+	--proxy # Compile the dependencies in sandboxes with the rustc proxy, which requires a running server, instead of with Cargo alone.
 ] {
 	# Build the CLI.
 	cd $repository_path
 	let profile = if $dev { 'debug' } else { 'release' }
 	let profile_args = if $dev { ['--profile', 'dev'] } else { ['--release'] }
 	let commit = python3 scripts/version.py | str trim
+	let build_args = ['build', '--all-features', ...$profile_args, '--package', 'tangram_cli', '--bin', 'tangram']
 	with-env { TANGRAM_CLI_COMMIT_HASH: $commit } {
-		cargo build --all-features ...$profile_args --package tangram_cli --bin tangram
+		if $proxy {
+			tg run --build ./build.tg.ts#run -- ...$build_args
+		} else {
+			cargo ...$build_args
+		}
 	}
 	let target_path = cargo metadata --format-version 1 --no-deps | from json | get target_directory
 	let source_path = $target_path | path join $profile tangram

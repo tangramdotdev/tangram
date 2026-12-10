@@ -6,6 +6,7 @@ use ./identifiers.nu
 def main [
 	--tangram: path # A prebuilt tangram executable to embed instead of building one with Cargo.
 	--no-build
+	--proxy # Compile the dependencies in sandboxes with the rustc proxy, which requires a running server, instead of with Cargo alone.
 	--vfs-provider: path # A prebuilt libtangram_vfs_provider.a to link instead of building one with Cargo.
 	--release
 ] {
@@ -21,7 +22,8 @@ def main [
 	let release_args = if $release { ["--release"] } else { [] }
 	let tangram_args = if $tangram != null { ["--tangram" ($tangram | path expand)] } else { [] }
 	let vfs_provider_args = if $vfs_provider != null { ["--vfs-provider" ($vfs_provider | path expand)] } else { [] }
-	let build_args = [...$release_args ...$tangram_args ...$vfs_provider_args]
+	let proxy_args = if $proxy { ["--proxy"] } else { [] }
+	let build_args = [...$release_args ...$tangram_args ...$vfs_provider_args ...$proxy_args]
 
 	cd $root
 	if not $no_build {
