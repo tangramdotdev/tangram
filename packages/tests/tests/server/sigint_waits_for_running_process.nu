@@ -1,9 +1,13 @@
 use ../../util/test.nu *
 
-# SIGINT waits for running processes and their final index writes in both process modes.
+# SIGINT waits for running processes and their final index writes with and without durable queues.
 
-for multi_server in [false true] {
-	let local = server spawn --config { advanced: { checkpoints: true, multi_server: $multi_server } }
+for durable in [false true] {
+	let local = server spawn --config {
+		advanced: { checkpoints: true },
+		indexer: { queue: { durable: $durable } },
+		scheduler: { durable: $durable },
+	}
 
 	# Create a FIFO, so that the process's read blocks until the test writes to it.
 	let directory = mktemp --directory

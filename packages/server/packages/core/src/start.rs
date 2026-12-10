@@ -767,14 +767,14 @@ impl Server {
 	}
 
 	async fn start_tasks(&self) -> tg::Result<Tasks> {
-		// Start the indexer component.
+		// Start the indexer component, which returns once the indexer accepts requests.
 		self.components
 			.indexer
 			.start(self)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to start the indexer"))?;
 
-		// Start the scheduler component.
+		// Start the scheduler component after the indexer, which it uses.
 		self.components
 			.scheduler
 			.start(self)
@@ -1016,6 +1016,9 @@ impl Server {
 		// Stop the sandbox component.
 		self.components.sandbox.stop(self).await;
 
+		// Stop the scheduler component before the indexer, which it uses.
+		self.components.scheduler.stop(self).await;
+
 		// Finish the archive tasks after their producers have stopped.
 		self.components.object.wait_archive_tasks().await;
 
@@ -1024,9 +1027,6 @@ impl Server {
 
 		// Stop the indexer component.
 		self.components.indexer.stop(self).await;
-
-		// Stop the scheduler component.
-		self.components.scheduler.stop(self).await;
 
 		// Remove the temp paths.
 		self.temps

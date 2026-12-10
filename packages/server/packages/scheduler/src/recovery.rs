@@ -113,9 +113,9 @@ impl SavedBoot {
 }
 
 impl Scheduler {
-	/// Reload the accepted requests from the index. A single server does not reload them, because its index writes are not durable when it acknowledges them and its clients do not survive its restart, and it ends what its previous run left when it starts instead.
+	/// Reload the accepted requests from the index if the scheduler is durable. A scheduler that is not durable does not reload them, and ends what its previous run left when it starts instead.
 	pub(super) async fn recover(&self, state: &mut SchedulerState) -> tg::Result<()> {
-		if !self.server.config.advanced.multi_server {
+		if !self.server.config.scheduler.durable {
 			return Ok(());
 		}
 
@@ -760,12 +760,17 @@ impl SchedulerState {
 }
 
 impl Component {
-	/// End the boots in this single server's queue, and the sandboxes of the runners other than this server's that connected to it, whose connections can no longer expire after the restart. Stop each, or destroy it if its ttl is zero. This server's runner ends its own sandboxes when it connects. Return the messages that tell the scheduling task of each boot of the other runners that the end ended, so that the task remembers them and tells each runner when it connects again.
+	/// End the boots in the queue of this scheduler, which is not durable, and the sandboxes of the runners other than this server's that connected to it, whose connections can no longer expire after the restart. Stop each, or destroy it if its ttl is zero. This server's runner ends its own sandboxes when it connects. Return the messages that tell the scheduling task of each boot of the other runners that the end ended, so that the task remembers them and tells each runner when it connects again.
 	pub(super) async fn end_previous_run(
 		&self,
 		server: &Server,
 	) -> tg::Result<Vec<super::HolderMessage>> {
-		// Get the scheduler's ID. A single server applies its index writes in its own process, so none of its previous run's writes are pending.
+		// Await indexing if the indexer's queues are durable, because the previous run's writes that the queues recovered may not be applied yet. The indexer accepts requests before the scheduler starts.
+		if server.config.indexer.queue.durable {
+			super::record::index(server).await?;
+		}
+
+		// Get the scheduler's ID.
 		let id = Self::scheduler_id(&server.config.scheduler)?;
 		let error = tg::error::Data {
 			code: Some(tg::error::Code::Internal),

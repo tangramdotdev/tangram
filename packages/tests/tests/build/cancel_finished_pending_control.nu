@@ -4,9 +4,11 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let local_owner = server spawn --name local-owner --config {
-	advanced: { checkpoints: true, multi_server: true },
+	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token } },
+	indexer: { queue: { durable: true } },
 	roles: [api indexer scheduler],
+	scheduler: { durable: true },
 }
 let created = tg --url $local_owner.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {

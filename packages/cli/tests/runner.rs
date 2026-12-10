@@ -32,10 +32,10 @@ async fn destroy_sandbox_requires_ownership() -> tg::Result<()> {
 	let root_token = "root";
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "multi_server": true },
 		"authentication": { "root": { "token": root_token } },
+		"indexer": { "queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
-		"scheduler": { "runner_time_to_live": 300 },
+		"scheduler": { "durable": true, "runner_time_to_live": 300 },
 	}));
 	let remote = Server::start(tangram, config).await?;
 	let created = remote.create_runner(root_token, None).await?;
@@ -633,11 +633,11 @@ async fn start_runner_with_sandbox() -> tg::Result<(
 		"advanced": {
 			"checkpoints": true,
 			"clock": { "start": now },
-			"multi_server": true,
 		},
 		"authentication": { "root": { "token": ROOT_TOKEN } },
+		"indexer": { "queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
-		"scheduler": { "runner_time_to_live": 3 },
+		"scheduler": { "durable": true, "runner_time_to_live": 3 },
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	let runner = server.create_runner(ROOT_TOKEN, None).await?;

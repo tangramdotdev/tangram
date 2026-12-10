@@ -6,9 +6,11 @@ let root_token = random chars
 # Spawn a scheduler with checkpoints enabled and no local runner.
 let store = { object_max_batch: 1 }
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true, multi_server: true },
+	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
+	indexer: { queue: { durable: true } },
 	roles: [api indexer scheduler],
+	scheduler: { durable: true },
 	sync: { get: { store: { lmdb: $store, memory: $store, scylla: $store } } },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json

@@ -4,11 +4,13 @@ use ../../util/test.nu *
 
 let directory = mktemp -d
 let config = {
-	advanced: { checkpoints: true, multi_server: true },
+	advanced: { checkpoints: true },
 	indexer: {
+		queue: { durable: true },
 		enqueue: { request_size: 64 },
 		id: 'idx_0000000000000000000000000000',
 	},
+	scheduler: { durable: true },
 }
 let local = server spawn --name local --directory $directory --config $config
 let watch = tg --url $local.url checkpoint watch index.write | from json | get watch

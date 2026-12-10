@@ -6,9 +6,10 @@ let root_token = random chars
 
 # Spawn the remote. It holds no runner role, so the build can only complete by way of the runner.
 let remote = server spawn --name remote --config {
-	advanced: { multi_server: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
+	indexer: { queue: { durable: true } },
 	roles: [api indexer scheduler],
+	scheduler: { durable: true },
 }
 
 # Create the runner and its token.

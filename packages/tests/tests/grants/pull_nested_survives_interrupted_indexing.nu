@@ -5,9 +5,10 @@ use ../../util/test.nu *
 let directory = mktemp -d
 let root_token = random chars
 let config = {
-	advanced: { checkpoints: true, multi_server: true },
+	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-	indexer: { id: 'idx_0000000000000000000000000000' },
+	indexer: { id: 'idx_0000000000000000000000000000', queue: { durable: true } },
+	scheduler: { durable: true },
 }
 let local_producer = server spawn --name local-producer --directory $directory --config $config
 let watch = tg --url $local_producer.url --token $root_token checkpoint watch index.write | from json | get watch

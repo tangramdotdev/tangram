@@ -4,13 +4,10 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let config = {
-	advanced: {
-		multi_server: true,
-	},
 	authentication: { root: { token: $root_token } },
-	indexer: { id: 'idx_0000000000000000000000000000' },
+	indexer: { id: 'idx_0000000000000000000000000000', queue: { durable: true } },
 	roles: [api indexer scheduler],
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	scheduler: { default_cpu: 1, default_memory: 1_073_741_824, durable: true },
 }
 let remote = server spawn --name remote --config $config
 let created = tg --url $remote.url --token $root_token runner create | from json

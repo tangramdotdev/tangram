@@ -16,7 +16,7 @@ impl Component {
 		if arg.is_empty() {
 			return Ok(());
 		}
-		if server.config.advanced.multi_server {
+		if server.config.indexer.queue.durable {
 			let arg = tangram_server_core::indexer::EnqueueArg {
 				index: arg,
 				..Default::default()

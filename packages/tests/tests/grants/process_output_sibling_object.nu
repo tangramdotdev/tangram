@@ -3,8 +3,9 @@ use ../../util/test.nu *
 # A child can name a sibling's output without gaining access to it.
 
 let local = server spawn --config {
-	advanced: { multi_server: true },
 	authentication: { users: { providers: { insecure: true } } },
+	indexer: { queue: { durable: true } },
+	scheduler: { durable: true },
 }
 let alice = tg login --verbose --name alice | from json
 let eve = tg login --verbose --name eve | from json

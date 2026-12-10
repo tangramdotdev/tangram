@@ -6,9 +6,11 @@ vfs skip_unless_supported
 # A delayed import must retain authorization after the command sync expires.
 let root_token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true, multi_server: true },
+	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
+	indexer: { queue: { durable: true } },
 	roles: [api indexer scheduler],
+	scheduler: { durable: true },
 	sync: { service: { attempt_ttl: 0.1 } },
 	verification: { permissions: { initial: false, final: false } },
 }

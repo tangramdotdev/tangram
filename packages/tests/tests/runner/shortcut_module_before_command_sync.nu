@@ -15,9 +15,11 @@ let searches = {
 
 # Spawn the remote and create the runner.
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true, multi_server: true },
+	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
+	indexer: { queue: { durable: true } },
 	roles: [api indexer scheduler],
+	scheduler: { durable: true },
 	verification: { permissions: { initial: $searches, final: $searches } },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
