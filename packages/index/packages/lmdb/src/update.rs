@@ -2599,13 +2599,30 @@ impl Index {
 		let mut related_iter = db
 			.prefix_iter(transaction, &prefix)
 			.map_err(|error| tg::error!(!error, "failed to get the related resources"))?;
-		let prefix = Self::pack(
-			subspace,
-			&(
-				crate::Kind::SubjectPermission.to_i32().unwrap(),
-				subject.to_string(),
+		let prefix = match relation {
+			Relation::ObjectParents(_) => Self::pack(
+				subspace,
+				&(
+					crate::Kind::SubjectPermission.to_i32().unwrap(),
+					subject.to_string(),
+				),
 			),
-		);
+
+			// Read only the subject's permissions on processes when every related resource is a process. An ID's bytes begin with its version, padding, and kind, and the packed bytes end with a terminator, so the key without the terminator is the prefix of the subject's permissions on processes.
+			Relation::ObjectProcesses(_) | Relation::ProcessParents(_) => {
+				let process = tg::Id::from(tg::process::Id::new()).to_bytes();
+				let mut prefix = Self::pack(
+					subspace,
+					&(
+						crate::Kind::SubjectPermission.to_i32().unwrap(),
+						subject.to_string(),
+						&process[..3],
+					),
+				);
+				prefix.pop();
+				prefix
+			},
+		};
 		let mut subject_iter = db
 			.prefix_iter(transaction, &prefix)
 			.map_err(|error| tg::error!(!error, "failed to get the subject permissions"))?;
