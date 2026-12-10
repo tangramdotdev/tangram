@@ -8,6 +8,7 @@ const repository_path = path self '../../'
 # Build Tangram and the test runner, then run the CLI tests with the runner in packages/tests/packages/runner.
 def main [
 	--accept (-a) # Accept all new and updated snapshots.
+	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
 	--clean # Clean up leftover test resources from FoundationDB, PostgreSQL, and ScyllaDB.
 	--cpus: int # Limit the build and the tests to this many CPUs, which also sets the default number of jobs. This requires Linux.
 	--jobs (-j): int # The number of concurrent tests to run.
@@ -84,8 +85,10 @@ def main [
 	let packages = ['--package' 'tangram_tests_runner' '--package' 'tangram_tests_supervisor' '--package' 'tangram_scylla_client']
 	let packages = if $node { $packages | append ['--package' 'tangram_javascript_native'] } else { $packages }
 	let target_path = $env.CARGO_TARGET_DIR? | default ($repository_path | path join 'target') | path join $profile
+	let cargo = if $bootstrap { [cargo] } else { [tg run --build ./build.tg.ts#run --] }
+	let path = $env.PATH
 	if $tangram_path != null {
-		run_limited $limit [cargo build ...$profile_args ...$packages]
+		run_limited $limit [...$cargo build ...$profile_args ...$packages]
 		let tangram_path = $tangram_path | path expand
 		let bin_path = $repository_path | path join 'target/test-bin'
 		mkdir $bin_path
@@ -94,7 +97,7 @@ def main [
 		path add $target_path
 		path add $bin_path
 	} else {
-		run_limited $limit [cargo build ...$profile_args --all-features --package tangram_cli ...$packages]
+		run_limited $limit [...$cargo build ...$profile_args --all-features --package tangram_cli ...$packages]
 		ln -sf tangram ($target_path | path join 'tg')
 		path add $target_path
 	}
@@ -105,18 +108,19 @@ def main [
 		exec tangram_tests_runner clean ...$release_args
 	}
 
-	# Build the Node.js client.
+	# Build the Node.js client with the tangram that was on the path before the build's binaries were added to it.
+	let bootstrap_args = if $bootstrap { ['--bootstrap'] } else { [] }
 	if $node {
 		let client_profile = if $release { 'release' } else { 'dev' }
 		let client_build_args = if $tangram_path == null { ['--skip-extension-build'] } else { [] }
-		^node packages/clients/javascript/build.ts --profile $client_profile ...$client_build_args
+		with-env { PATH: $path } { ^node packages/clients/javascript/build.ts --profile $client_profile ...$client_build_args ...$bootstrap_args }
 	}
 
 	# Build the Python client with an installed Python 3.12 or later.
 	if $python {
 		let client_profile = if $release { 'release' } else { 'dev' }
 		let python_executable = $env.TANGRAM_PYTHON? | default 'python3'
-		^$python_executable packages/clients/python/build.py --profile $client_profile
+		with-env { PATH: $path } { ^$python_executable packages/clients/python/build.py --profile $client_profile ...$bootstrap_args }
 		path add ($repository_path | path join '.venv/bin')
 	}
 

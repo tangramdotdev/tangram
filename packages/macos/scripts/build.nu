@@ -3,8 +3,8 @@
 use ./identifiers.nu
 
 def main [
+	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
 	--cargo-target-dir: path
-	--proxy # Compile the dependencies in sandboxes with the rustc proxy, which requires a running server, instead of with Cargo alone.
 	--tangram: path # A prebuilt tangram executable for this Mac's architecture to embed instead of building one with Cargo.
 	--vfs-provider: path # A prebuilt libtangram_vfs_provider.a for this Mac's architecture to link instead of building one with Cargo.
 	--release
@@ -22,8 +22,8 @@ def main [
 	if $prebuilt and ($tangram == null or $vfs_provider == null) {
 		error make {msg: '--tangram and --vfs-provider must be passed together'}
 	}
-	if $prebuilt and $proxy {
-		error make {msg: '--proxy cannot be passed with --tangram and --vfs-provider'}
+	if $prebuilt and $bootstrap {
+		error make {msg: '--bootstrap cannot be passed with --tangram and --vfs-provider'}
 	}
 	let library_search_path = if $prebuilt { $path | path join "build/Libraries" } else { $cargo_target_dir | path join $profile }
 	let project = ($path | path join "Tangram.xcodeproj")
@@ -62,10 +62,10 @@ def main [
 	} else {
 		let profile_args = if $release { ['--release'] } else { [] }
 		let build_args = ['build', ...$profile_args, '-p', 'tangram_cli', '-p', 'tangram_vfs_provider']
-		if $proxy {
-			tg run --build ./build.tg.ts#run -- ...$build_args
-		} else {
+		if $bootstrap {
 			cargo ...$build_args
+		} else {
+			tg run --build ./build.tg.ts#run -- ...$build_args
 		}
 	}
 

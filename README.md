@@ -24,7 +24,7 @@ To get started, run the install script below, or download the [latest release](h
 curl -fsSL https://tangram.dev/install.sh | sh
 ```
 
-To build and install from a local checkout, run `tg run .#install`. This installs the release binary at `~/.tangram/bin/tangram` and creates a `tg` symlink alongside it. Add `~/.tangram/bin` to your `PATH` if needed. Use `tg run .#installDev` to install a dev build instead. If Tangram is not installed yet, bootstrap with `nu scripts/install.nu`.
+To build and install from a local checkout, run `tg run .#install`. This installs the release binary at `~/.tangram/bin/tangram` and creates a `tg` symlink alongside it. Add `~/.tangram/bin` to your `PATH` if needed. Use `tg run .#installDev` to install a dev build instead. If Tangram is not installed yet, run `nu scripts/install.nu --bootstrap`.
 
 Create a file at the root of your project called `tangram.ts` with the following content:
 
@@ -157,6 +157,16 @@ JavaScript client exports `test`; and `scripts/cloud/tangram.ts` exports
 `databases`, `init`, `deinit`, `server`, and `runner` for the local cloud
 environment, such as `tg run ./scripts/cloud#init`. Root exports compose
 package commands but do not reexport them.
+
+Every script that builds Tangram compiles through Tangram: Cargo runs on the host
+in the repository's target directory, and the rustc proxy compiles each crate
+outside the workspace in a sandbox. This requires a running server and the
+packages repository checked out next to this one. Pass `--bootstrap` to build
+with Cargo alone instead, such as `tg run .#install -- --bootstrap`. The root
+exports that forward their arguments, such as `build`, `run`, and `testRust`,
+take it only as the first argument. `tg run` itself requires a server, so
+without one, run the scripts directly, such as `nu scripts/install.nu --bootstrap`
+or `nu packages/tests/test.nu --bootstrap`.
 
 Each task sets the working directory expected by its underlying tools and adds
 its package and repository `node_modules/.bin` directories to the inherited

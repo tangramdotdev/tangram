@@ -16,7 +16,9 @@ On Linux, pass `--cpus` and `--memory` to run the build and the tests in a
 systemd user scope limited to that many CPUs and that much memory without swap,
 for example `tg run ./packages/tests#test -- --cpus 8 --memory 20GiB sandbox`. Every
 server and sandbox that the tests start inherits the limits, and `--cpus` also
-sets the default number of jobs.
+sets the default number of jobs. The limits do not apply to the crates that the
+build compiles in sandboxes, which the Tangram server runs, unless you pass
+`--bootstrap` to build with Cargo alone.
 
 ## Cloud databases
 

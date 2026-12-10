@@ -13,6 +13,7 @@ const scylla_image = 'scylladb/scylla:2026.3.0'
 
 # Run the shared cloud databases for the CLI tests in the foreground. This is supported on Linux and macOS.
 def main [
+	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
 	--release # Use a release build of the Scylla client.
 ] {
 	if $nu.os-info.name not-in ['linux', 'macos'] {
@@ -20,8 +21,9 @@ def main [
 	}
 	let profile = if $release { 'release' } else { 'debug' }
 	let target_path = $env.CARGO_TARGET_DIR? | default ($repository_path | path join 'target') | path expand
+	let cargo = if $bootstrap { [cargo] } else { [(which tg | get 0.path) run --build ./build.tg.ts#run --] }
 	path add ($target_path | path join $profile)
-	run_databases $profile $target_path
+	run_databases $profile $target_path $cargo
 }
 
 def check_docker [] {
@@ -57,6 +59,7 @@ scylla_image=$8
 repository_path=$9
 profile=${10}
 target_path=${11}
+cargo=("${@:12}")
 started_at=$SECONDS
 build_pid=''
 progress_pid=''
@@ -446,7 +449,7 @@ starting=true
 set -m
 (
 	cd "$repository_path" || exit 1
-	cargo build --package tangram_scylla_client --target-dir "$target_path" ${build_args[@]+"${build_args[@]}"} >"$state_path/logs/scylla_client.log" 2>&1 || exit $?
+	"${cargo[@]}" build --package tangram_scylla_client --target-dir "$target_path" ${build_args[@]+"${build_args[@]}"} </dev/null >"$state_path/logs/scylla_client.log" 2>&1 || exit $?
 	progress_result scylla_client success
 ) &
 build_pid=$!
@@ -587,7 +590,7 @@ def ensure_docker_image [image: string] {
 	}
 }
 
-def run_databases [profile: string, target_path: string] {
+def run_databases [profile: string, target_path: string, cargo: list<string>] {
 	# Check the required programs.
 	let lock_command = database_lock_command
 	let commands = if $nu.os-info.name == 'linux' {
@@ -672,7 +675,7 @@ def run_databases [profile: string, target_path: string] {
 	print -e $"database logs will be written to ($state_path | path join 'logs')"
 
 	# Run the supervisor in the foreground.
-	exec bash -c (database_supervisor) _ $nu.os-info.name $state_path $cluster_path $database_pool_path $foundationdb_container_name $foundationdb_image $scylla_container_name $scylla_image $repository_path $profile $target_path
+	exec bash -c (database_supervisor) _ $nu.os-info.name $state_path $cluster_path $database_pool_path $foundationdb_container_name $foundationdb_image $scylla_container_name $scylla_image $repository_path $profile $target_path ...$cargo
 }
 
 def tcp_port_open [port: int] {

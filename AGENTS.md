@@ -16,7 +16,7 @@ When a change spans several pull requests that build on each other, open them as
 
 ## Repository scripts
 
-Use Tangram as the interface for repository scripts: `tg run .#<export>` from the root, or `tg run ./packages/<package>#<export>` for a package. Pass script arguments after `--`, such as `tg run ./packages/tests#test -- --offline build`. These exports run tools directly on the host without sandboxing. Keep OS-specific operations in the existing Nushell, Python, and Node scripts as appropriate.
+Use Tangram as the interface for repository scripts: `tg run .#<export>` from the root, or `tg run ./packages/<package>#<export>` for a package. Pass script arguments after `--`, such as `tg run ./packages/tests#test -- --offline build`. These exports run tools directly on the host without sandboxing, except that a script that builds Tangram compiles the crates outside the workspace in sandboxes with the rustc proxy. A new script that builds Tangram must do so too, with `tg run --build ./build.tg.ts#run -- <cargo arguments>` from the root, and accept `--bootstrap` to run Cargo alone, for when there is no server. Keep OS-specific operations in the existing Nushell, Python, and Node scripts as appropriate.
 
 ## Checking
 
@@ -40,7 +40,7 @@ To run all tests, run `tg run .#test`. The most important tests are the integrat
 
 The FoundationDB index tests and the cloud instance tests in `packages/cli/tests` and `packages/server/tests` use the cloud databases too, and skip themselves when they are not running.
 
-To run the Rust tests of one crate, build the workspace with all features and filter by package, such as `cargo nextest run --workspace --all-features -E 'package(tangram_server_process)'`. Never use `cargo nextest run --package` or `cargo test --package`, because a crate whose backends are behind features does not compile on its own.
+To run the Rust tests of one crate, build the workspace with all features and filter by package, such as `tg run .#testRust -- -E 'package(tangram_server_process)'`. Never use `cargo nextest run --package` or `cargo test --package`, because a crate whose backends are behind features does not compile on its own.
 
 ## macOS
 

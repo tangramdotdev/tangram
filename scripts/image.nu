@@ -5,13 +5,19 @@ const repository_path = path self '../'
 # Build the CLI with Cargo on the host and replace the executable of an existing container image with it.
 def main [
 	--base: string = 'ghcr.io/tangramdotdev/tangram@sha256:437ca6c080c8d5549e911484ec216610394d611b1816b1916ad7d89813dffe87' # The image whose executable to replace, which supplies the libraries in /lib and the other programs.
+	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
 	--push # Push the image and print its reference by digest.
 	--repository: string = 'ghcr.io/tangramdotdev/tangram' # The repository of the image.
 	--tag: string = 'cargo' # The tag of the image.
 ] {
 	# Build the CLI.
 	cd $repository_path
-	cargo build --release --all-features --package tangram_cli --bin tangram
+	let build_args = ['build', '--release', '--all-features', '--package', 'tangram_cli', '--bin', 'tangram']
+	if $bootstrap {
+		cargo ...$build_args
+	} else {
+		tg run --build ./build.tg.ts#run -- ...$build_args
+	}
 	let target_path = cargo metadata --format-version 1 --no-deps | from json | get target_directory
 	let source_path = $target_path | path join release tangram
 
