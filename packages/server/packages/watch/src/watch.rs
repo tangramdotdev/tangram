@@ -11,7 +11,7 @@ use {
 		time::Duration,
 	},
 	tangram_client::prelude::*,
-	tangram_futures::{task::Shared, task::Task},
+	tangram_futures::task::Task,
 	tangram_server_checkin_common::path_unchanged,
 	tangram_server_checkin_core::{Graph, Solutions, lockfile_path, try_read_lock},
 	tangram_server_clock_core::Clock,
@@ -22,6 +22,10 @@ use {
 pub type Checkpoint = Arc<dyn Fn(PathBuf) -> BoxFuture<'static, ()> + Send + Sync>;
 
 pub type Expire = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
+
+pub type IndexReceiver = tokio::sync::watch::Receiver<Option<tg::Result<()>>>;
+
+pub type IndexSender = tokio::sync::watch::Sender<Option<tg::Result<()>>>;
 
 #[cfg(target_os = "macos")]
 type PlatformWatcher = crate::darwin::Watcher;
@@ -103,7 +107,8 @@ pub struct State {
 
 	pub ignore: bool,
 
-	pub index_task: Option<Shared<tg::Result<()>>>,
+	/// The result of enqueueing the index writes of the checkin that created the current version, which is absent until an indexer accepts them, and which a snapshot waits for.
+	pub index: IndexReceiver,
 
 	pub lock: Option<Arc<tg::graph::data::Leaf>>,
 
@@ -205,7 +210,7 @@ impl Watch {
 
 			ignore: key.options.ignore,
 
-			index_task: None,
+			index: tokio::sync::watch::channel(None).1,
 
 			lock,
 
@@ -506,24 +511,20 @@ impl Watch {
 			Self::apply_delivered_events(&sender).await;
 
 			loop {
-				// Get the index task and the version that it indexes.
-				let (index_task, version) = {
-					let state = state.lock().await;
-					(state.index_task.clone(), state.version)
-				};
-				let index_task =
-					index_task.ok_or_else(|| tg::error!("the watch has no index task"))?;
+				// Get the result of enqueueing the index writes of the checkin that created the current version.
+				let mut index = state.lock().await.index.clone();
 
-				// Wait for the index task.
-				let result = index_task
-					.wait()
+				// Wait until an indexer accepts the index writes, without holding the state.
+				let result = index
+					.wait_for(Option::is_some)
 					.await
-					.map_err(|error| tg::error!(!error, "the indexing task panicked"))
+					.map(|result| result.clone().unwrap())
+					.map_err(|_| tg::error!("the watch's checkin was not indexed"))
 					.and_then(|result| result);
 
-				// Create the snapshot, and try again if the watch changed while the index task ran.
+				// Create the snapshot, and try again if a checkin updated the watch in the meantime.
 				let state = state.lock().await;
-				if state.version != version {
+				if !state.index.same_channel(&index) {
 					continue;
 				}
 				result?;
@@ -595,47 +596,52 @@ impl Watch {
 		barrier_receiver.await.ok()
 	}
 
-	pub async fn update(&self, arg: UpdateArg<'_>) -> bool {
+	pub async fn update(&self, arg: UpdateArg<'_>) -> tg::Result<bool> {
 		let UpdateArg {
 			graph,
+			index,
 			lock,
 			lock_write,
 			next,
 			solutions,
-			spawn_index_task,
 			version,
 		} = arg;
 		let lock_write_version = lock_write.as_ref().map(LockWrite::version);
 		let version = lock_write_version.unwrap_or(version);
 
-		// Update the state while holding its lock until the index task is spawned.
+		// Update the state, which begins the index of the new version, so that no snapshot is created before an indexer accepts the update's index writes.
 		let state = self.state.lock().await;
-		let (mut state, updated) = Self::with_guard(state, move |state| {
+		let (mut state, sender) = Self::with_guard(state, move |state| {
 			state.update(graph, lock, lock_write_version, next, solutions, version)
 		})
 		.await;
 
 		// If the watch was not updated, then cancel the lock write.
-		if !updated {
+		let Some(sender) = sender else {
 			if let Some(lock_write) = lock_write {
 				state.cancel_lock_write(lock_write.version());
 				lock_write.finish();
 			}
-			return false;
-		}
+			return Ok(false);
+		};
 
-		// Spawn the index task and reset the timeout task.
-		state.index_task.replace(spawn_index_task());
+		// Reset the timeout task, and release the state.
 		state.timeout_task.replace(Self::spawn_timeout_task(
 			&self.clock,
 			self.time_to_live,
 			&self.expire,
 		));
+		drop(state);
+
+		// Enqueue the index writes without holding the state, and send the result to the snapshots that wait for it.
+		let result = index.await;
+		sender.send_replace(Some(result.clone()));
 		if let Some(lock_write) = lock_write {
 			lock_write.finish();
 		}
+		result?;
 
-		true
+		Ok(true)
 	}
 
 	pub async fn reset_timeout(&self) {
@@ -742,17 +748,17 @@ impl State {
 		next: usize,
 		solutions: Solutions,
 		version: u64,
-	) -> bool {
+	) -> Option<IndexSender> {
 		// Verify that the checkin's snapshot is current.
 		if self.lock_write != lock_write || !self.is_current(&graph, version) {
-			return false;
+			return None;
 		}
 		let mut removed_paths = graph.clean(&self.root, next);
 
-		// Update the state, and collect the paths that events removed from the graph. Remove the index task, so that no snapshot is created until the index task for this update is spawned.
+		// Update the state, and collect the paths that events removed from the graph. Begin the index, so that no snapshot is created until an indexer accepts this update's index writes.
 		removed_paths.extend(self.removed_paths.drain());
 		self.graph = graph;
-		self.index_task.take();
+		let sender = self.begin_index();
 		self.changed_paths.clear();
 		self.disk_lock = DiskLock::Known(lock.clone());
 		self.lock = lock;
@@ -768,7 +774,14 @@ impl State {
 		let _ = removed_paths;
 		self.watch_paths(next);
 
-		true
+		Some(sender)
+	}
+
+	/// Begin the index of the current version, and return the sender for the result of enqueueing its index writes. A snapshot fails if the sender is dropped without a result.
+	pub fn begin_index(&mut self) -> IndexSender {
+		let (sender, receiver) = tokio::sync::watch::channel(None);
+		self.index = receiver;
+		sender
 	}
 
 	fn barrier(&mut self) -> Vec<PathBuf> {

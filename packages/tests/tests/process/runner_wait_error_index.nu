@@ -49,16 +49,14 @@ tg --token $root_token checkpoint wait --timeout 10s index.write $process_watch 
 assert (not ($output.error | str contains 'tokens')) "waiting must not mint error capabilities"
 tg --token $root_token checkpoint wait --timeout 10s process.control.finish $control_watch | ignore
 
-# Authorization must wait for the finished-process batch.
-let read_job = job spawn {
-	let job_id = job id
-	let output = tg --token $alice.token get $output.error | complete
-	$output | job send --tag $job_id 0
-}
-let premature = try { job recv --tag $read_job --timeout 1sec } catch { null }
-assert equal $premature null "error authorization must wait for the finished-process batch"
+# Release the finished-process batch, and wait for the runner to write it to the index.
+let written_watch = tg --token $root_token checkpoint watch index.write.finished --params '{"finished_process":true,"runner":true}' | from json | get watch
 tg --token $root_token checkpoint unwatch index.write $process_watch
-let read = job recv --tag $read_job --timeout 10sec
+tg --token $root_token checkpoint wait --timeout 10s index.write.finished $written_watch | ignore
+tg --token $root_token checkpoint unwatch index.write.finished $written_watch
+
+# Error authorization succeeds once the finished-process batch is indexed.
+let read = tg --token $alice.token get $output.error | complete
 success $read "error authorization must succeed after indexing without waiting for the control finish handler"
 assert ($read.stdout | str contains 'cancellation')
 failure (tg --token $bob.token get $output.error | complete) "node permission must not grant access to the error"

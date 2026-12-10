@@ -198,8 +198,8 @@ impl tangram_server_core::watch::Component for Component {
 				graph,
 				lock,
 				next,
+				index,
 				solutions,
-				spawn_index_task,
 			} = arg;
 			let checkpoint = Self::watch_checkpoint(server);
 			let clock = server.clock.clone();
@@ -225,20 +225,25 @@ impl tangram_server_core::watch::Component for Component {
 				Ok(watch) => Arc::new(watch),
 				Err(error) => {
 					tracing::warn!(%error, "failed to create the watch");
-					return spawn_index_task()
-						.wait()
-						.await
-						.map_err(|error| tg::error!(!error, "the indexing task panicked"))?;
+					return index.await;
 				},
 			};
 
-			// Insert the watch and spawn the index task while holding the watch's state, so that no snapshot is created before the index task is spawned.
+			// Insert the watch and begin its index while holding the watch's state, so that no snapshot is created before an indexer accepts the index writes.
 			let mut state = watch.lock().await;
-			if !self.watches.try_insert_vacant(key, watch.clone()) {
+			if !self.watches.try_insert_vacant(key.clone(), watch.clone()) {
 				return Err(tg::error!("the watch changed during checkin"));
 			}
-			state.index_task.replace(spawn_index_task());
+			let sender = state.begin_index();
 			drop(state);
+
+			// Enqueue the index writes without holding the watch's state, and send the result to the snapshots that wait for it. Remove the watch if the enqueue fails.
+			let result = index.await;
+			sender.send_replace(Some(result.clone()));
+			if result.is_err() {
+				self.watches.remove_if_id(&key, watch.id());
+			}
+			result?;
 
 			Ok(())
 		}
@@ -361,7 +366,7 @@ impl tangram_server_core::watch::Component for Component {
 				.get_by_key(key)
 				.filter(|watch| watch.id() == id)
 				.ok_or_else(|| tg::error!("the watch changed during checkin"))?;
-			if !watch.update(arg).await {
+			if !watch.update(arg).await? {
 				return Err(tg::error!("files were modified during checkin"));
 			}
 

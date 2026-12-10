@@ -2,12 +2,10 @@ use {
 	crate::{
 		Component, {Graph, IndexCheckoutArgs, IndexObjectArgs},
 	},
-	futures::FutureExt as _,
 	indexmap::IndexMap,
 	num::ToPrimitive as _,
 	std::{collections::VecDeque, path::Path},
 	tangram_client::prelude::*,
-	tangram_index::prelude::*,
 	tangram_server_core::Session,
 };
 
@@ -229,42 +227,34 @@ impl Component {
 		Ok(args)
 	}
 
-	pub(super) fn checkin_index_task(
+	pub(super) async fn checkin_enqueue_index(
 		session: &Session,
 		arg: tangram_index::write::Arg,
 		checkin_arg: &tg::checkin::Arg,
 		root: &Path,
-	) -> tangram_futures::task::Shared<tg::Result<()>> {
+	) -> tg::Result<()> {
 		let updates = checkin_arg
 			.updates
 			.iter()
 			.map(ToString::to_string)
 			.collect::<Vec<_>>()
 			.join(",");
-		let root = root.to_owned();
-		let server = session.server.clone();
-		let task = async move {
-			crate::checkpoint!(
-				server,
-				"checkin.index",
-				path = %root.display(),
-				updates,
-			)
-			.await;
-			let result = server
-				.index
-				.write(arg)
-				.await
-				.and_then(std::convert::identity)
-				.map(|_| ())
-				.map_err(|error| tg::error!(!error, "failed to index the checkin"));
-			if let Err(error) = &result {
-				tracing::error!(error = %error.trace(), "failed to index the checkin");
-			}
+		crate::checkpoint!(
+			session.server,
+			"checkin.index",
+			path = %root.display(),
+			updates,
+		)
+		.await;
+		let arg = tangram_server_core::indexer::EnqueueArg::with_index(arg);
+		session
+			.server
+			.components
+			.indexer
+			.enqueue(&session.server, arg)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to index the checkin"))?;
 
-			result
-		}
-		.boxed();
-		session.server.components.indexer.spawn_index_task(task)
+		Ok(())
 	}
 }
