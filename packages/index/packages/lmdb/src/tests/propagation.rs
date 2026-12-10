@@ -187,6 +187,7 @@ fn object_arg(
 		children,
 		id,
 		metadata,
+		permissions: Vec::new(),
 		put: [1; 16],
 		storage: tg::object::storage::Set::NODE,
 		time_to_touch: std::time::Duration::ZERO,

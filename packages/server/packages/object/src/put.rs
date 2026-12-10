@@ -131,17 +131,6 @@ impl Component {
 			.usage_account(session, &session.context.principal)
 			.await?;
 		let public = arg.public;
-		let arg = tangram_index::object::put::Arg {
-			account,
-			checkout: None,
-			children,
-			id: id.clone(),
-			metadata,
-			put,
-			storage: tg::object::storage::Set::NODE,
-			time_to_touch: session.server.config.object.time_to_touch,
-			touched_at: now,
-		};
 		let mut subjects = Vec::new();
 		match &session.context.principal {
 			tg::Principal::Anonymous | tg::Principal::Root => (),
@@ -150,24 +139,34 @@ impl Component {
 		if public || matches!(session.context.principal, tg::Principal::Anonymous) {
 			subjects.push(tg::authorization::Subject::Public);
 		}
-		let put_permission =
-			subjects
-				.into_iter()
-				.map(|subject| tangram_index::permission::put::Arg {
-					created_at: now,
-					permissions: tg::authorization::Permission::Object(permission).into(),
-					resource: id.clone().into(),
-					source: tangram_index::permission::Source::Direct {
-						expires_at: Some(permission_expires_at),
-					},
-					subject,
-					time_to_touch: Some(session.server.config.object.permission_time_to_touch),
-					version: None,
-				});
+		let permissions = subjects
+			.into_iter()
+			.map(|subject| tangram_index::permission::put::Arg {
+				created_at: now,
+				permissions: tg::authorization::Permission::Object(permission).into(),
+				resource: id.clone().into(),
+				source: tangram_index::permission::Source::Direct {
+					expires_at: Some(permission_expires_at),
+				},
+				subject,
+				time_to_touch: Some(session.server.config.object.permission_time_to_touch),
+				version: None,
+			})
+			.collect();
+		let arg = tangram_index::object::put::Arg {
+			account,
+			checkout: None,
+			children,
+			id: id.clone(),
+			metadata,
+			permissions,
+			put,
+			storage: tg::object::storage::Set::NODE,
+			time_to_touch: session.server.config.object.time_to_touch,
+			touched_at: now,
+		};
 		let arg = tangram_index::write::Arg {
-			writes: std::iter::once(tangram_index::Write::PutObject(Box::new(arg)))
-				.chain(put_permission.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))))
-				.collect(),
+			writes: vec![tangram_index::Write::PutObject(Box::new(arg))],
 		};
 		self.put_object_and_index(&session.server, put_arg, arg)
 			.await?;

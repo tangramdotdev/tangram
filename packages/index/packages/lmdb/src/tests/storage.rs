@@ -26,6 +26,7 @@ fn object_arg(
 			},
 			..Default::default()
 		},
+		permissions: Vec::new(),
 		put: [1; 16],
 		storage: tg::object::storage::Set::NODE,
 		time_to_touch: std::time::Duration::ZERO,

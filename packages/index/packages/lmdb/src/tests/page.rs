@@ -13,6 +13,7 @@ async fn object_children_are_returned_in_pages() {
 		children: children.clone(),
 		id: parent.clone(),
 		metadata: tg::object::Metadata::default(),
+		permissions: Vec::new(),
 		put: [1; 16],
 		storage: tg::object::storage::Set::NODE,
 		time_to_touch: std::time::Duration::ZERO,

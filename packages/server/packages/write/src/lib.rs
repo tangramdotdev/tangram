@@ -525,7 +525,7 @@ impl Component {
 		permission_expires_at: i64,
 	) -> tg::Result<tangram_index::write::Arg> {
 		// Create the index args.
-		let (put_checkout_args, put_object_args, put_permission_args) = Self::write_index_args(
+		let (put_checkout_args, put_object_args) = Self::write_index_args(
 			blob,
 			checkout_pointer,
 			touched_at,
@@ -555,11 +555,6 @@ impl Component {
 				put_object_args
 					.into_iter()
 					.map(|arg| tangram_index::Write::PutObject(Box::new(arg))),
-			)
-			.chain(
-				put_permission_args
-					.into_iter()
-					.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
 			)
 			.collect::<Vec<_>>();
 
@@ -591,7 +586,6 @@ impl Component {
 	) -> (
 		Vec<tangram_index::checkout::put::Arg>,
 		Vec<tangram_index::object::put::Arg>,
-		Vec<tangram_index::permission::put::Arg>,
 	) {
 		// Collect the blobs in topological order.
 		let mut blobs = Vec::new();
@@ -618,6 +612,7 @@ impl Component {
 				children,
 				id,
 				metadata: blob.metadata.clone(),
+				permissions: Vec::new(),
 				put: blob.put,
 				storage: tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 				time_to_touch,
@@ -639,8 +634,8 @@ impl Component {
 			vec![]
 		};
 
-		// Grant the subject subtree read access to the blob, since it produced the entire blob.
-		let put_permission_args = principal
+		// Grant the subject subtree read access to the blob with the blob's put, since it produced the entire blob.
+		let permissions = principal
 			.map(|principal| tangram_index::permission::put::Arg {
 				created_at: touched_at,
 				permissions: tg::authorization::Permission::Object(
@@ -658,9 +653,13 @@ impl Component {
 				version: None,
 			})
 			.into_iter()
-			.collect();
+			.collect::<Vec<_>>();
+		let root = tg::object::Id::from(blob.id.clone());
+		if let Some(arg) = put_object_args.iter_mut().find(|arg| arg.id == root) {
+			arg.permissions = permissions;
+		}
 
-		(put_checkout_args, put_object_args, put_permission_args)
+		(put_checkout_args, put_object_args)
 	}
 
 	pub(crate) async fn write_request(

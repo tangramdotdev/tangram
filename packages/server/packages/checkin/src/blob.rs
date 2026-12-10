@@ -205,6 +205,7 @@ impl Component {
 					children,
 					id: id.clone(),
 					metadata,
+					permissions: Vec::new(),
 					put: output.put,
 					storage: tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 					time_to_touch: session.server.config.object.time_to_touch,

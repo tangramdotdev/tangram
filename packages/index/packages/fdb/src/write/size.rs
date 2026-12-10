@@ -82,11 +82,15 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 		| tangram_index::Write::PutScheduler(_)
 		| tangram_index::Write::UpdateIndexer(_) => RECORD,
 
-		// A put of a record, a relation to and from each child, a propagation from each child of an incomplete object, the clean key, the update that it enqueues, and the storage entry of its account.
+		// A put of a record, a relation to and from each child, a propagation from each child of an incomplete object, the clean key, the update that it enqueues, the storage entry of its account, and its permissions.
 		tangram_index::Write::PutObject(arg) => {
 			let relations = if arg.complete() { 2 } else { 3 };
 			let account = if arg.account.is_some() { ACCOUNT } else { 0 };
-			RECORD + arg.children.len() * relations * RELATION + 2 * RELATION + account
+			RECORD
+				+ arg.children.len() * relations * RELATION
+				+ 2 * RELATION
+				+ account
+				+ arg.permissions.len() * PERMISSION
 		},
 
 		// A put of a permission, its reverse, its expiration, and the update that it enqueues.
@@ -239,6 +243,7 @@ mod tests {
 				children,
 				id: tg::object::Id::from(tg::blob::Id::new(b"object")),
 				metadata,
+				permissions: Vec::new(),
 				put: [0; 16],
 				storage: tangram_index::object::storage::Set::default(),
 				time_to_touch: std::time::Duration::ZERO,

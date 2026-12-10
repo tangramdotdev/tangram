@@ -172,6 +172,17 @@ impl Index {
 		for object in args {
 			crate::propagate!(Self::put_object(txn, subspace, object, partition_totals).await);
 
+			// Put the object's permissions after the object, even if the object was already indexed, so that a repeated put grants its permissions.
+			crate::propagate!(
+				Self::put_permissions_with_transaction(
+					txn,
+					subspace,
+					&object.permissions,
+					partition_totals
+				)
+				.await
+			);
+
 			// Put the account's storage entry with the object's put, so that it does not read the object or propagate to the children, whose entries the writes put.
 			if let Some(account) = &object.account {
 				let entry = tangram_index::usage::storage::put::ObjectArg {

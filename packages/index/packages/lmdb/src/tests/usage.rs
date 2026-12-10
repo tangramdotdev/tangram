@@ -696,6 +696,7 @@ async fn cleaning_expires_usage_with_the_remaining_batch_size() {
 		children: std::collections::BTreeSet::new(),
 		id: id.clone(),
 		metadata: tg::object::Metadata::default(),
+		permissions: Vec::new(),
 		put: [1; 16],
 		storage: tg::object::storage::Set::NODE,
 		time_to_touch: std::time::Duration::ZERO,

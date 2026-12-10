@@ -216,6 +216,9 @@ impl Index {
 		for object in args {
 			Self::put_object(db, subspace, transaction, object)?;
 
+			// Put the object's permissions after the object, even if the object was already indexed, so that a repeated put grants its permissions.
+			Self::put_permissions_with_transaction(db, subspace, transaction, &object.permissions)?;
+
 			// Put the account's storage entry with the object's put, so that it does not read the object or propagate to the children, whose entries the write puts.
 			if let Some(account) = &object.account {
 				let entry = tangram_index::usage::storage::put::ObjectArg {

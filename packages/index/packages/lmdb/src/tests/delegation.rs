@@ -383,6 +383,7 @@ fn put_object(id: &tg::object::Id, children: BTreeSet<tg::object::Id>) -> tangra
 		children,
 		id: id.clone(),
 		metadata: tg::object::Metadata::default(),
+		permissions: Vec::new(),
 		put: [1; 16],
 		storage: tg::object::storage::Set::NODE,
 		time_to_touch: Duration::ZERO,
