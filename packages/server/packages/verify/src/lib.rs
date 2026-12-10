@@ -264,9 +264,6 @@ impl Component {
 				.filter_map(|token| {
 					let principal = token.body.principal.clone()?;
 					let sync = token.body.sync.clone();
-					if sync.is_some() && sync.as_ref() == current_sync {
-						return None;
-					}
 					if Self::sync_token_implied_permissions(&token.body, id).is_empty() {
 						return None;
 					}
@@ -294,7 +291,15 @@ impl Component {
 		// Collect the syncs that still need resolution for unproven items.
 		let ids = std::iter::zip(items.iter(), &proofs)
 			.filter(|(item, _)| !item.proven())
-			.flat_map(|(_, item_proofs)| item_proofs.iter().filter_map(|proof| proof.sync.clone()))
+			.flat_map(|(_, item_proofs)| {
+				item_proofs.iter().filter_map(|proof| {
+					proof
+						.sync
+						.as_ref()
+						.filter(|sync| Some(*sync) != current_sync)
+						.cloned()
+				})
+			})
 			.collect::<BTreeSet<_>>()
 			.into_iter()
 			.collect::<Vec<_>>();
@@ -314,9 +319,9 @@ impl Component {
 				.collect::<BTreeSet<_>>()
 		};
 
-		// For finished syncs and principal-only tokens that missed the direct check, search the index when searching is enabled.
+		// Search the index for scoped proofs that missed the direct check when searching is enabled, including incrementally indexed runner sync roots.
 		if search {
-			Self::verify_syncs_search_index(session, items, &proofs, Some(&finished)).await?;
+			Self::verify_syncs_search_index(session, items, &proofs, None).await?;
 		}
 
 		// Ask each remaining unfinished sync for what each unproven item is missing.
@@ -340,7 +345,7 @@ impl Component {
 				let Some(sync) = proof.sync.clone() else {
 					continue;
 				};
-				if finished.contains(&sync) {
+				if Some(&sync) == current_sync || finished.contains(&sync) {
 					continue;
 				}
 				let implied = Self::sync_token_implied_permissions(&proof.body, id);

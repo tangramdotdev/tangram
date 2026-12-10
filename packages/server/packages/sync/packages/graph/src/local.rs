@@ -1,14 +1,14 @@
 use {
 	super::{
-		Graph, Node, Parent,
+		Graph, Node, NodeKey, Parent,
 		state::{Aspects, Facts, Published},
 	},
 	tangram_client::prelude::*,
 };
 
 impl Graph {
-	pub(super) fn insert_local_edge(&mut self, parent: Parent, child: usize) {
-		let node = self.nodes.get_index_mut(child).unwrap().1;
+	pub(super) fn insert_local_edge(&mut self, parent: Parent, child: NodeKey) {
+		let node = &mut self.nodes.get_by_key_mut(child).unwrap().1;
 		if !node.parents_mut().insert(parent) {
 			return;
 		}
@@ -23,7 +23,7 @@ impl Graph {
 		self.update_local_dependency(parent, None, &facts);
 		let permissions = self
 			.nodes
-			.get_index(parent.index())
+			.get_by_key(parent.key())
 			.unwrap()
 			.1
 			.local_permissions();
@@ -50,7 +50,7 @@ impl Graph {
 		old: Option<&Published>,
 		new: &Published,
 	) {
-		let node = self.nodes.get_index_mut(parent.index()).unwrap().1;
+		let node = &mut self.nodes.get_by_key_mut(parent.key()).unwrap().1;
 		let update =
 			|dependencies: &mut super::state::Dependencies, old: Option<&Facts>, new: &Facts| {
 				if let Some(old) = old {
@@ -104,19 +104,19 @@ impl Graph {
 				);
 			},
 		}
-		self.queue_local(parent.index());
+		self.queue_local(parent.key());
 	}
 
-	pub(super) fn queue_local(&mut self, index: usize) {
-		if self.local_queued.insert(index) {
-			self.local_queue.push_back(index);
+	pub(super) fn queue_local(&mut self, key: NodeKey) {
+		if self.local_queued.insert(key) {
+			self.local_queue.push_back(key);
 		}
 	}
 
 	fn inherit_local_permissions(
 		&mut self,
 		parent: Parent,
-		child: usize,
+		child: NodeKey,
 		permissions: tg::authorization::permission::Set,
 	) {
 		let mut inherited = permissions.empty_like();
@@ -142,7 +142,7 @@ impl Graph {
 		if inherited.is_empty() {
 			return;
 		}
-		let node = self.nodes.get_index_mut(child).unwrap().1;
+		let node = &mut self.nodes.get_by_key_mut(child).unwrap().1;
 		let permissions = match node {
 			Node::Object(node) => &mut node.local_permissions,
 			Node::Process(node) => &mut node.local_permissions,
@@ -157,12 +157,15 @@ impl Graph {
 
 	pub(super) fn propagate_local(&mut self) {
 		let mut changed = std::collections::BTreeSet::new();
-		while let Some(index) = self.local_queue.pop_front() {
-			self.local_queued.remove(&index);
+		while let Some(key) = self.local_queue.pop_front() {
+			self.local_queued.remove(&key);
+			let Some((id, _)) = self.nodes.get_by_key(key) else {
+				continue;
+			};
 			if self.changed.is_some() {
-				changed.insert(self.nodes.get_index(index).unwrap().0.clone());
+				changed.insert(id.clone());
 			}
-			let node = self.nodes.get_index_mut(index).unwrap().1;
+			let node = &mut self.nodes.get_by_key_mut(key).unwrap().1;
 			let old = Self::published_local_facts(node);
 			Self::compute_local_state(node);
 			Self::publish_local_facts(node);
@@ -192,9 +195,9 @@ impl Graph {
 
 			// Send each new permission down and each newly established aggregate fact up.
 			if let Some(permissions) = permissions {
-				let parent = match self.nodes.get_index(index).unwrap().1 {
-					Node::Object(_) => Parent::Object(index),
-					Node::Process(_) => Parent::Process(index),
+				let parent = match self.nodes.get_by_key(key).unwrap().1 {
+					Node::Object(_) => Parent::Object(key),
+					Node::Process(_) => Parent::Process(key),
 					_ => unreachable!(),
 				};
 				for child in children.unwrap() {
@@ -206,7 +209,7 @@ impl Graph {
 					self.update_local_dependency(parent, Some(&old), &new);
 				}
 			}
-			self.update_local_end(index);
+			self.update_local_end(key);
 		}
 		if let Some(sender) = self
 			.changed
@@ -223,6 +226,9 @@ impl Graph {
 			Node::Object(node) => {
 				let children = node.state.dependencies.facts();
 				if node.children.is_some() {
+					if node.marked && children.marked {
+						node.marked_subtree = true;
+					}
 					if node.local_storage.contains(tg::object::storage::Set::NODE)
 						&& children.storage
 					{
@@ -409,6 +415,7 @@ impl Graph {
 		match node {
 			Node::Object(node) => {
 				let facts = Facts {
+					marked: node.marked_subtree,
 					metadata: node
 						.metadata
 						.as_ref()
@@ -428,6 +435,7 @@ impl Graph {
 				let storage = node.local_storage;
 				let metadata = node.metadata.clone().unwrap_or_default();
 				let core = Facts {
+					marked: false,
 					metadata: tg::object::metadata::Subtree {
 						count: metadata.subtree.count,
 						..Default::default()
@@ -440,6 +448,7 @@ impl Graph {
 				};
 				let objects = Aspects {
 					command_objects: Facts {
+						marked: false,
 						metadata: metadata.subtree.command_objects,
 						permissions: Self::contains_process_permission(
 							node.local_permissions,
@@ -448,6 +457,7 @@ impl Graph {
 						storage: storage.contains(tg::process::storage::Set::SUBTREE_COMMAND_OBJECTS),
 					},
 					error_objects: Facts {
+						marked: false,
 						metadata: metadata.subtree.error_objects,
 						permissions: Self::contains_process_permission(
 							node.local_permissions,
@@ -456,6 +466,7 @@ impl Graph {
 						storage: storage.contains(tg::process::storage::Set::SUBTREE_ERROR_OBJECTS),
 					},
 					log_objects: Facts {
+						marked: false,
 						metadata: metadata.subtree.log_objects,
 						permissions: Self::contains_process_permission(
 							node.local_permissions,
@@ -464,6 +475,7 @@ impl Graph {
 						storage: storage.contains(tg::process::storage::Set::SUBTREE_LOG_OBJECTS),
 					},
 					output_objects: Facts {
+						marked: false,
 						metadata: metadata.subtree.output_objects,
 						permissions: Self::contains_process_permission(
 							node.local_permissions,

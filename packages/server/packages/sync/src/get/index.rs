@@ -1,19 +1,20 @@
 use {
 	crate::{
 		Component,
-		get::State,
-		graph::{Graph, Node, UpdateObjectLocalArg, UpdateProcessLocalArg},
+		get::{Requester, State},
+		graph::{Graph, Node, NodeKey, Root, UpdateObjectLocalArg, UpdateProcessLocalArg},
 	},
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _},
 	num::ToPrimitive as _,
 	std::{
-		collections::BTreeSet,
+		collections::{BTreeSet, HashMap, HashSet},
 		ops::ControlFlow,
 		sync::{Arc, Mutex},
+		time::{Duration, Instant},
 	},
 	tangram_cache::prelude::*,
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
+	tangram_futures::{stream::TryExt as _, task::Stopper},
 	tangram_index::prelude::*,
 	tangram_server_core::Session,
 	tokio_stream::wrappers::ReceiverStream,
@@ -22,11 +23,21 @@ use {
 pub struct ObjectNode {
 	pub id: tg::object::Id,
 	pub missing: bool,
+	pub requesters: Vec<Requester>,
 }
 
 pub struct ProcessNode {
 	pub id: tg::process::Id,
 	pub missing: bool,
+	pub requesters: Vec<Requester>,
+}
+
+#[derive(Clone, Copy)]
+struct IndexCreateArgs<'a> {
+	per_subject: bool,
+	principal: &'a tg::Principal,
+	public: bool,
+	roots: Option<&'a [tg::Id]>,
 }
 
 impl Component {
@@ -182,6 +193,11 @@ impl Component {
 		nodes: Vec<ObjectNode>,
 		retry_sender: Option<&tokio::sync::mpsc::Sender<tg::Either<ObjectNode, ProcessNode>>>,
 	) -> tg::Result<()> {
+		if state.runner.is_some() {
+			return self
+				.sync_get_index_runner_object_batch(session, state, nodes, retry_sender)
+				.await;
+		}
 		for node in &nodes {
 			tangram_server_core::checkpoint!(session.server, "sync.get.index.object.filter", id = %node.id).await;
 		}
@@ -194,7 +210,7 @@ impl Component {
 			})
 		};
 		for node in available_nodes {
-			if Self::sync_get_checkout_pointers_enabled(session) {
+			if Self::sync_get_checkout_pointers_enabled(session, false) {
 				self.sync_get_queue_checkout_object(
 					session,
 					state,
@@ -260,7 +276,7 @@ impl Component {
 
 			// Send the object's availability.
 			if availability.subtree {
-				if Self::sync_get_checkout_pointers_enabled(session) {
+				if Self::sync_get_checkout_pointers_enabled(session, false) {
 					self.sync_get_queue_checkout_object(
 						session,
 						state,
@@ -372,7 +388,7 @@ impl Component {
 						graph.update_object_local(arg);
 						graph.update_checkout_object(&node.id, &data)?;
 					}
-					if Self::sync_get_checkout_pointers_enabled(session)
+					if Self::sync_get_checkout_pointers_enabled(session, false)
 						&& matches!(&data, tg::object::Data::Blob(_))
 					{
 						let node = super::checkout::ObjectNode {
@@ -415,6 +431,402 @@ impl Component {
 		Self::sync_get_index_close_queue_if_end(state);
 
 		Ok(())
+	}
+
+	async fn sync_get_index_runner_object_batch(
+		&self,
+		session: &Session,
+		state: &State,
+		nodes: Vec<ObjectNode>,
+		retry_sender: Option<&tokio::sync::mpsc::Sender<tg::Either<ObjectNode, ProcessNode>>>,
+	) -> tg::Result<()> {
+		for node in nodes {
+			let mut retry_requesters = Vec::new();
+			for requester in node.requesters {
+				let result = self
+					.sync_get_index_runner_object_requester(session, state, &node.id, &requester)
+					.await;
+				match result {
+					Ok(true) => {},
+					Ok(false) => {
+						if retry_sender.is_some() {
+							retry_requesters.push(requester);
+						} else {
+							let error =
+								tg::error!(missing, id = %node.id, "failed to find the object");
+							self.sync_get_index_fail_roots(
+								state,
+								&node.id.clone().into(),
+								&requester.principal,
+								error,
+							)
+							.await;
+						}
+					},
+					Err(error) => {
+						self.sync_get_index_fail_roots(
+							state,
+							&node.id.clone().into(),
+							&requester.principal,
+							error,
+						)
+						.await;
+					},
+				}
+			}
+			if !retry_requesters.is_empty()
+				&& let Some(retry_sender) = retry_sender
+			{
+				let retry_node = ObjectNode {
+					id: node.id,
+					missing: node.missing,
+					requesters: retry_requesters,
+				};
+				retry_sender
+					.send(tg::Either::Left(retry_node))
+					.await
+					.map_err(|_| tg::error!("failed to send the object to the retry queue"))?;
+			}
+		}
+
+		Ok(())
+	}
+
+	async fn sync_get_index_runner_object_requester(
+		&self,
+		session: &Session,
+		state: &State,
+		id: &tg::object::Id,
+		requester: &Requester,
+	) -> tg::Result<bool> {
+		let required = match &requester.availability {
+			tg::Availability::Object(availability) => availability.clone(),
+			tg::Availability::Process(_) => tg::object::Availability { subtree: true },
+		};
+		let subject = Graph::principal_subject(&requester.principal);
+		let available = {
+			let mut graph = state.graph.lock().unwrap();
+			Self::sync_get_try_verify_same_sync_object_tokens(
+				session,
+				state,
+				&mut graph,
+				id,
+				&requester.principal,
+				&requester.local_tokens,
+			);
+			graph.is_object_available_for_subject(id, subject.as_ref(), &required)
+		};
+		if available {
+			if required.subtree {
+				Self::sync_get_index_send_object_available(state, id).await?;
+			}
+			state.flush_notify.notify_one();
+			return Ok(true);
+		}
+		let context = tangram_server_core::context::Context {
+			principal: requester.principal.clone(),
+			..session.context.clone()
+		};
+		let root_session = session.server.session(&context);
+		let tokens = tg::authorization::Tokens::with_local_entry(requester.local_tokens.clone());
+		let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+		let permissions = tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::NODE,
+		);
+		let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
+		let verified = root_session
+			.verify(resource, permissions, storage, Some(&state.id))
+			.await?
+			.check_exhaustion()?;
+		if verified.outcome != tangram_server_core::authorization::Outcome::Satisfied {
+			return Ok(false);
+		}
+		let mut touched_objects = session
+			.server
+			.components
+			.object
+			.touch_authorized_objects(
+				&root_session,
+				std::slice::from_ref(id),
+				std::slice::from_ref(&verified.permissions),
+			)
+			.await?;
+		let touched = touched_objects.pop().flatten();
+		let verified_storage = match verified.storage {
+			tg::storage::Set::Object(storage) => storage,
+			tg::storage::Set::Process(_) => return Err(tg::error!("expected object storage")),
+		};
+		let available = {
+			let mut graph = state.graph.lock().unwrap();
+			let storage = touched
+				.as_ref()
+				.map_or(verified_storage, |object| object.storage | verified_storage);
+			let arg = UpdateObjectLocalArg {
+				data: None,
+				id,
+				marked: None,
+				metadata: touched.map(|object| object.metadata),
+				permissions: None,
+				put: None,
+				requested: None,
+				storage: Some(storage),
+			};
+			graph.update_object_local(arg);
+			if let (Some(subject), tg::authorization::permission::Set::Object(object_permissions)) =
+				(&subject, verified.permissions)
+			{
+				graph.update_object_subject_permissions(id, subject, object_permissions);
+			}
+			graph.is_object_available_for_subject(id, subject.as_ref(), &required)
+		};
+		if available {
+			if required.subtree {
+				Self::sync_get_index_send_object_available(state, id).await?;
+			}
+			state.flush_notify.notify_one();
+		} else if required.subtree {
+			let bytes = session
+				.server
+				.components
+				.object
+				.try_get_object_local_with_server(&session.server, id, false)
+				.await
+				.map_err(|error| tg::error!(!error, %id, "failed to get the object locally"))?
+				.ok_or_else(|| tg::error!(%id, "expected the object to exist"))?
+				.bytes;
+			let data = tg::object::Data::deserialize(id.kind(), bytes)
+				.map_err(|error| tg::error!(!error, %id, "failed to deserialize the object"))?;
+			let arg = UpdateObjectLocalArg {
+				data: Some(&data),
+				id,
+				marked: None,
+				metadata: None,
+				permissions: None,
+				put: None,
+				requested: None,
+				storage: None,
+			};
+			state.graph.lock().unwrap().update_object_local(arg);
+			let empty_remote = tg::authorization::tokens::Entry::default();
+			Self::sync_get_enqueue_object_children_with_principal(
+				state,
+				id,
+				&data,
+				None,
+				&requester.local_tokens,
+				&empty_remote,
+				Some(&requester.principal),
+				requester.priority,
+			);
+		}
+		Ok(true)
+	}
+
+	async fn sync_get_index_runner_process_batch(
+		&self,
+		session: &Session,
+		state: &State,
+		nodes: Vec<ProcessNode>,
+		retry_sender: Option<&tokio::sync::mpsc::Sender<tg::Either<ObjectNode, ProcessNode>>>,
+	) -> tg::Result<()> {
+		for node in nodes {
+			let mut retry_requesters = Vec::new();
+			for requester in node.requesters {
+				let result = self
+					.sync_get_index_runner_process_requester(session, state, &node.id, &requester)
+					.await;
+				match result {
+					Ok(true) => {},
+					Ok(false) => {
+						if retry_sender.is_some() {
+							retry_requesters.push(requester);
+						} else {
+							let error =
+								tg::error!(missing, id = %node.id, "failed to find the process");
+							self.sync_get_index_fail_roots(
+								state,
+								&node.id.clone().into(),
+								&requester.principal,
+								error,
+							)
+							.await;
+						}
+					},
+					Err(error) => {
+						self.sync_get_index_fail_roots(
+							state,
+							&node.id.clone().into(),
+							&requester.principal,
+							error,
+						)
+						.await;
+					},
+				}
+			}
+			if !retry_requesters.is_empty()
+				&& let Some(retry_sender) = retry_sender
+			{
+				let retry_node = ProcessNode {
+					id: node.id,
+					missing: node.missing,
+					requesters: retry_requesters,
+				};
+				retry_sender
+					.send(tg::Either::Right(retry_node))
+					.await
+					.map_err(|_| tg::error!("failed to send the process to the retry queue"))?;
+			}
+		}
+
+		Ok(())
+	}
+
+	async fn sync_get_index_runner_process_requester(
+		&self,
+		session: &Session,
+		state: &State,
+		id: &tg::process::Id,
+		requester: &Requester,
+	) -> tg::Result<bool> {
+		let required = match &requester.availability {
+			tg::Availability::Process(availability) => availability.clone(),
+			tg::Availability::Object(_) => Self::sync_get_default_process_availability(&state.arg),
+		};
+		let subject = Graph::principal_subject(&requester.principal);
+		let current = {
+			let mut graph = state.graph.lock().unwrap();
+			Self::sync_get_try_verify_same_sync_process_tokens(
+				session,
+				state,
+				&mut graph,
+				id,
+				&requester.principal,
+				&requester.local_tokens,
+			);
+			graph.process_availability_for_subject(id, subject.as_ref())
+		};
+		if let Some(availability) = current
+			&& Graph::process_availability_satisfies(&availability, &required)
+		{
+			Self::sync_get_index_send_process_available(state, id, &availability).await?;
+			state.flush_notify.notify_one();
+			return Ok(true);
+		}
+		let context = tangram_server_core::context::Context {
+			principal: requester.principal.clone(),
+			..session.context.clone()
+		};
+		let root_session = session.server.session(&context);
+		let tokens = tg::authorization::Tokens::with_local_entry(requester.local_tokens.clone());
+		let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+		let permissions = Self::sync_get_process_permissions_for_availability(&required);
+		let storage = tg::storage::Set::Process(tg::process::storage::Set::NODE);
+		let verified = root_session
+			.verify(resource, permissions, storage, Some(&state.id))
+			.await?
+			.check_exhaustion()?;
+		if verified.outcome != tangram_server_core::authorization::Outcome::Satisfied {
+			return Ok(false);
+		}
+		let mut touched_processes = session
+			.server
+			.components
+			.process
+			.touch_authorized_processes_with_data(
+				&root_session,
+				std::slice::from_ref(id),
+				std::slice::from_ref(&verified.permissions),
+			)
+			.await?;
+		let Some((process, Some(mut data))) = touched_processes.pop().flatten() else {
+			return Ok(false);
+		};
+		let needs_children = required.subtree
+			|| required.subtree_command_objects
+			|| required.subtree_error_objects
+			|| required.subtree_log_objects
+			|| required.subtree_output_objects;
+		if needs_children {
+			session
+				.server
+				.components
+				.process
+				.set_process_children_from_index(&root_session, id, process.set.children, &mut data)
+				.await?;
+		}
+		let verified_storage = match verified.storage {
+			tg::storage::Set::Process(storage) => storage,
+			tg::storage::Set::Object(_) => return Err(tg::error!("expected process storage")),
+		};
+		let current = {
+			let mut graph = state.graph.lock().unwrap();
+			let arg = UpdateProcessLocalArg {
+				data: Some(&data),
+				id,
+				marked: None,
+				metadata: Some(process.metadata.clone()),
+				permissions: None,
+				requested: None,
+				storage: Some(process.storage | verified_storage),
+			};
+			graph.update_process_local(arg);
+			if let (
+				Some(subject),
+				tg::authorization::permission::Set::Process(process_permissions),
+			) = (&subject, verified.permissions)
+			{
+				graph.update_process_subject_permissions(id, subject, process_permissions);
+			}
+			graph.process_availability_for_subject(id, subject.as_ref())
+		};
+		if let Some(availability) = &current {
+			Self::sync_get_index_send_process_available(state, id, availability).await?;
+		}
+		let available = current
+			.as_ref()
+			.is_some_and(|current| Graph::process_availability_satisfies(current, &required));
+		if available {
+			state.flush_notify.notify_one();
+		} else {
+			let empty_remote = tg::authorization::tokens::Entry::default();
+			Self::sync_get_enqueue_process_children_with_principal(
+				state,
+				id,
+				&data,
+				current.as_ref(),
+				&required,
+				&requester.local_tokens,
+				&empty_remote,
+				Some(&requester.principal),
+				requester.priority,
+			);
+		}
+		Ok(true)
+	}
+
+	async fn sync_get_index_fail_roots(
+		&self,
+		state: &State,
+		id: &tg::Id,
+		principal: &tg::Principal,
+		error: tg::Error,
+	) {
+		let tg::Either::Left(error) = error.to_data_or_id() else {
+			unreachable!()
+		};
+		let failed = state
+			.graph
+			.lock()
+			.unwrap()
+			.fail_roots_depending_on(id, Some(principal));
+		for root in failed {
+			let message = tg::sync::GetMessage::Root(tg::sync::GetRootMessage {
+				error: Some(error.clone()),
+				id: root.id,
+				sequence: root.sequence,
+			});
+			state.sender.send(Ok(message)).await.ok();
+		}
 	}
 
 	async fn sync_get_index_touch_object(
@@ -486,6 +898,11 @@ impl Component {
 		nodes: Vec<ProcessNode>,
 		retry_sender: Option<&tokio::sync::mpsc::Sender<tg::Either<ObjectNode, ProcessNode>>>,
 	) -> tg::Result<()> {
+		if state.runner.is_some() {
+			return self
+				.sync_get_index_runner_process_batch(session, state, nodes, retry_sender)
+				.await;
+		}
 		for node in &nodes {
 			tangram_server_core::checkpoint!(session.server, "sync.get.index.process.filter", id = %node.id).await;
 		}
@@ -748,6 +1165,458 @@ impl Component {
 		}
 	}
 
+	pub(super) async fn sync_get_roots_task(
+		&self,
+		session: &Session,
+		state: &State,
+		stopper: Stopper,
+	) -> tg::Result<()> {
+		let linger_time_to_live = session.server.config.sync.get.linger_time_to_live;
+		let linger_capacity = session.server.config.sync.get.linger_capacity;
+		let gc_period =
+			(linger_time_to_live / 4).clamp(Duration::from_secs(1), Duration::from_secs(15));
+		let mut gc_interval = tokio::time::interval(gc_period);
+		gc_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+		let mut waiting_index = Vec::<u64>::new();
+		let mut queued_index = Vec::<u64>::new();
+		let mut index_wait = None::<futures::future::BoxFuture<'static, tg::Result<()>>>;
+		let mut check_complete = true;
+
+		loop {
+			if check_complete {
+				check_complete = false;
+				let complete = state.graph.lock().unwrap().take_complete_roots();
+				if !complete.is_empty() {
+					let written = self
+						.sync_get_index_put_roots(session, state, complete, &stopper)
+						.await?;
+					if stopper.stopped() {
+						return Ok(());
+					}
+					if !written.is_empty() {
+						if index_wait.is_some() {
+							queued_index.extend(written);
+						} else {
+							waiting_index.extend(written);
+							let session = session.clone();
+							let sync = state.id.clone();
+							index_wait =
+								Some(Self::sync_get_index_wait_roots(session, sync).boxed());
+						}
+					}
+					check_complete = true;
+				}
+			}
+			tokio::select! {
+				biased;
+				() = stopper.wait() => {
+					break;
+				},
+				result = async { index_wait.as_mut().unwrap().await }, if index_wait.is_some() => {
+					index_wait = None;
+					result?;
+					let now = Instant::now();
+					{
+						let mut graph = state.graph.lock().unwrap();
+						for sequence in waiting_index.drain(..) {
+							graph.mark_root_indexed(sequence, now);
+						}
+						graph.gc(now, linger_time_to_live, linger_capacity);
+					}
+					if !queued_index.is_empty() {
+						std::mem::swap(&mut waiting_index, &mut queued_index);
+						let session = session.clone();
+						let sync = state.id.clone();
+						index_wait = Some(Self::sync_get_index_wait_roots(session, sync).boxed());
+					}
+				},
+				() = std::future::ready(()), if check_complete => {},
+				() = state.flush_notify.notified() => {
+					check_complete = true;
+				},
+				_ = gc_interval.tick() => {
+					state
+						.graph
+						.lock()
+						.unwrap()
+						.gc(Instant::now(), linger_time_to_live, linger_capacity);
+				},
+			}
+		}
+
+		Ok(())
+	}
+
+	async fn sync_get_index_put_roots(
+		&self,
+		session: &Session,
+		state: &State,
+		roots: Vec<Root>,
+		stopper: &Stopper,
+	) -> tg::Result<Vec<u64>> {
+		session
+			.server
+			.cache
+			.flush()
+			.await
+			.map_err(|error| tg::error!(!error, "failed to flush the cache"))?;
+
+		let options = session.server.config.sync.retry.clone().into();
+		let mut written = Vec::with_capacity(roots.len());
+		for root in roots {
+			let result = tangram_futures::retry(&options, || {
+				self.sync_get_index_put_root_attempt(session, &state.graph, &state.id, &root)
+			})
+			.await;
+			if stopper.stopped() {
+				continue;
+			}
+			let error = match result {
+				Ok(()) => {
+					written.push(root.sequence);
+					None
+				},
+				Err(error) => {
+					state.graph.lock().unwrap().fail_root(root.sequence);
+					let tg::Either::Left(error) = error.to_data_or_id() else {
+						unreachable!()
+					};
+					Some(error)
+				},
+			};
+			let message = tg::sync::GetMessage::Root(tg::sync::GetRootMessage {
+				error,
+				id: root.id,
+				sequence: root.sequence,
+			});
+			state
+				.sender
+				.send(Ok(message))
+				.await
+				.map_err(|error| tg::error!(!error, "failed to send the root message"))?;
+		}
+
+		Ok(written)
+	}
+
+	async fn sync_get_index_wait_roots(session: Session, sync: tg::sync::Id) -> tg::Result<()> {
+		// Wait for indexing to finish, retrying on transient failures so sync.service continues answering reads until the index reflects the writes.
+		let options = tangram_futures::retry::Options {
+			max_retries: u64::MAX,
+			..session.server.config.sync.retry.clone().into()
+		};
+		tangram_futures::retry(&options, || {
+			let session = session.clone();
+			let sync = sync.clone();
+			async move {
+				let result = async {
+					session
+						.server
+						.components
+						.indexer
+						.index(&session, tg::index::Arg::default())
+						.await?
+						.try_last()
+						.await?;
+					Ok::<_, tg::Error>(())
+				}
+				.await;
+				let Err(error) = result else {
+					return Ok(ControlFlow::Break(()));
+				};
+				tracing::warn!(error = %error.trace(), %sync, "failed to await root indexing");
+				tangram_server_core::checkpoint!(
+					session.server,
+					"sync.service.record.failed",
+					id = %sync
+				)
+				.await;
+				Ok::<_, tg::Error>(ControlFlow::Continue(error))
+			}
+		})
+		.await?;
+
+		Ok(())
+	}
+
+	async fn sync_get_index_put_root_attempt(
+		&self,
+		session: &Session,
+		graph: &Arc<Mutex<Graph>>,
+		sync: &tg::sync::Id,
+		root: &Root,
+	) -> tg::Result<ControlFlow<(), tg::Error>> {
+		let writes = self
+			.sync_get_index_root_writes(session, graph, sync, root)
+			.await?;
+		let arg = tangram_index::write::Arg { writes };
+		tangram_server_core::checkpoint!(session.server, "sync.get.index.enqueue", sync = %sync)
+			.await;
+		match session
+			.server
+			.components
+			.indexer
+			.enqueue(
+				&session.server,
+				tangram_server_core::indexer::EnqueueArg::with_index(arg),
+			)
+			.await
+		{
+			Ok(()) => Ok(ControlFlow::Break(())),
+			Err(error) => {
+				let error = tg::error!(!error, "failed to index the root");
+				Ok(ControlFlow::Continue(error))
+			},
+		}
+	}
+
+	async fn sync_get_index_root_writes(
+		&self,
+		session: &Session,
+		graph: &Arc<Mutex<Graph>>,
+		sync: &tg::sync::Id,
+		root: &Root,
+	) -> tg::Result<Vec<tangram_index::Write>> {
+		let account = session
+			.server
+			.components
+			.usage
+			.usage_account(session, &root.principal)
+			.await?;
+		let touched_at = session.server.clock.unix_timestamp();
+		let roots = std::slice::from_ref(&root.id);
+		let (capture_writes, put_permission_args, mut put_object_args, put_process_args) = {
+			let graph = graph.lock().unwrap();
+			let arg = IndexCreateArgs {
+				per_subject: true,
+				principal: &root.principal,
+				public: root.public,
+				roots: Some(roots),
+			};
+			let (_, put_permission_args, put_object_args, put_process_args) =
+				Self::sync_get_index_create_args(session, &graph, arg)?;
+			let capture_writes = Self::sync_get_index_capture_writes(
+				session,
+				&graph,
+				sync,
+				touched_at,
+				Some(roots),
+				&root.principal,
+				true,
+			)?;
+			(
+				capture_writes,
+				put_permission_args,
+				put_object_args,
+				put_process_args,
+			)
+		};
+
+		// Give each object put the permissions on its object, and create the writes to index the processes, objects, and permissions.
+		let put_permission_args = tangram_index::object::put::bundle_permissions(
+			&mut put_object_args,
+			put_permission_args,
+		);
+		let mut writes = put_process_args
+			.into_iter()
+			.map(|arg| tangram_index::Write::PutProcess(Box::new(arg)))
+			.chain(
+				put_object_args
+					.into_iter()
+					.map(|arg| tangram_index::Write::PutObject(Box::new(arg))),
+			)
+			.chain(
+				put_permission_args
+					.into_iter()
+					.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
+			)
+			.chain(capture_writes)
+			.collect::<Vec<_>>();
+		if let Some(account) = &account {
+			if let Ok(process) = tg::process::Id::try_from(root.id.clone()) {
+				let entry = tangram_index::usage::storage::put::ProcessArg {
+					account: account.clone(),
+					process,
+					touched_at,
+				};
+				writes.push(tangram_index::Write::PutAccountProcess(Box::new(entry)));
+			} else if let Ok(object_id) = tg::object::Id::try_from(root.id.clone()) {
+				tangram_index::usage::storage::put::put_account_objects(
+					&mut writes,
+					account,
+					std::slice::from_ref(&object_id),
+					touched_at,
+				);
+			}
+		}
+
+		Ok(writes)
+	}
+
+	pub(super) async fn sync_get_index_put_partial_runner(
+		&self,
+		session: &Session,
+		graph: Arc<Mutex<Graph>>,
+		sync: &tg::sync::Id,
+	) -> tg::Result<()> {
+		session
+			.server
+			.cache
+			.flush()
+			.await
+			.map_err(|error| tg::error!(!error, "failed to flush the cache"))?;
+
+		let complete = graph.lock().unwrap().take_complete_roots();
+		let mut writes = Vec::new();
+		let mut indexed_objects = HashMap::<tg::object::Id, usize, tg::id::BuildHasher>::default();
+		let mut indexed_processes = HashSet::<tg::process::Id, tg::id::BuildHasher>::default();
+		for root in &complete {
+			let root_writes = self
+				.sync_get_index_root_writes(session, &graph, sync, root)
+				.await?;
+			for write in root_writes {
+				match write {
+					tangram_index::Write::PutObject(arg) => {
+						if let Some(&position) = indexed_objects.get(&arg.id) {
+							if let tangram_index::Write::PutObject(existing) = &mut writes[position]
+							{
+								existing.permissions.extend(arg.permissions);
+								existing.storage = existing.storage | arg.storage;
+							}
+							continue;
+						}
+						indexed_objects.insert(arg.id.clone(), writes.len());
+						writes.push(tangram_index::Write::PutObject(arg));
+					},
+					tangram_index::Write::PutProcess(arg) => {
+						if !indexed_processes.insert(arg.id.clone()) {
+							continue;
+						}
+						writes.push(tangram_index::Write::PutProcess(arg));
+					},
+					write => writes.push(write),
+				}
+			}
+		}
+
+		// Also persist any unindexed stored objects and processes that were not part of a complete root.
+		let touched_at = session.server.clock.unix_timestamp();
+		{
+			let graph = graph.lock().unwrap();
+			let keys = graph.topological_order(None)?;
+			for key in keys {
+				let Some((id, node)) = graph.nodes().get_by_key(key) else {
+					continue;
+				};
+				match node {
+					Node::Object(node) => {
+						if !node.marked() || node.indexed() {
+							continue;
+						}
+						let id = tg::object::Id::try_from(id.clone())?;
+						if indexed_objects.contains_key(&id) {
+							continue;
+						}
+						indexed_objects.insert(id.clone(), writes.len());
+						let Some(put) = node.put() else {
+							continue;
+						};
+						let Some(children) = node.children() else {
+							continue;
+						};
+						let Some(metadata) = node.metadata().cloned() else {
+							continue;
+						};
+						let children = children
+							.iter()
+							.filter_map(|child_key| {
+								graph
+									.nodes()
+									.get_by_key(*child_key)
+									.and_then(|(child_id, _)| {
+										tg::object::Id::try_from(child_id.clone()).ok()
+									})
+							})
+							.collect::<BTreeSet<_>>();
+						let arg = tangram_index::object::put::Arg {
+							account: None,
+							cached: true,
+							checkout: None,
+							children,
+							id,
+							metadata,
+							permissions: Vec::new(),
+							put,
+							storage: node.local_storage(),
+							time_to_touch: session.server.config.object.time_to_touch,
+							touched_at,
+						};
+						writes.push(tangram_index::Write::PutObject(Box::new(arg)));
+					},
+					Node::Process(node) => {
+						if !node.marked() || node.indexed() {
+							continue;
+						}
+						let id = tg::process::Id::try_from(id.clone())?;
+						if !indexed_processes.insert(id.clone()) {
+							continue;
+						}
+						let Some(arg) = Self::sync_get_index_build_put_process_arg(
+							session,
+							&graph,
+							&id,
+							node,
+							&session.context.principal,
+							touched_at,
+						)?
+						else {
+							continue;
+						};
+						writes.push(tangram_index::Write::PutProcess(Box::new(arg)));
+					},
+					_ => {},
+				}
+			}
+		}
+
+		if writes.is_empty() {
+			return Ok(());
+		}
+
+		let options = session.server.config.sync.retry.clone().into();
+		tangram_futures::retry(&options, || {
+			let writes = writes.clone();
+			async move {
+				let arg = tangram_index::write::Arg { writes };
+				tangram_server_core::checkpoint!(
+					session.server,
+					"sync.get.index.enqueue",
+					sync = %sync
+				)
+				.await;
+				match session
+					.server
+					.components
+					.indexer
+					.enqueue(
+						&session.server,
+						tangram_server_core::indexer::EnqueueArg::with_index(arg),
+					)
+					.await
+				{
+					Ok(()) => Ok(ControlFlow::Break(())),
+					Err(error) => {
+						let error = tg::error!(!error, "failed to index the partial runner sync");
+						Ok(ControlFlow::Continue(error))
+					},
+				}
+			}
+		})
+		.await?;
+
+		Ok(())
+	}
+
 	pub(super) async fn sync_get_index_put(
 		&self,
 		session: &Session,
@@ -819,15 +1688,15 @@ impl Component {
 		let process_objects = {
 			let graph = graph.lock().unwrap();
 			let mut process_objects = BTreeSet::new();
-			for (_, node) in graph.nodes() {
+			for (_, _, node) in graph.nodes().iter() {
 				let Node::Process(process) = node else {
 					continue;
 				};
 				if !process.marked() {
 					continue;
 				}
-				for (object_index, _) in process.objects().map_or_default(Vec::as_slice) {
-					let (id, object) = graph.nodes().get_index(*object_index).unwrap();
+				for (object_key, _) in process.objects().map_or_default(Vec::as_slice) {
+					let (id, object) = graph.nodes().get_by_key(*object_key).unwrap();
 					let stored = object
 						.unwrap_object_ref()
 						.local_storage()
@@ -859,7 +1728,13 @@ impl Component {
 			storage_roots,
 		) = {
 			let mut graph = graph.lock().unwrap();
-			let args = Self::sync_get_index_create_args(session, &graph, public)
+			let arg = IndexCreateArgs {
+				per_subject: false,
+				principal: &session.context.principal,
+				public,
+				roots: None,
+			};
+			let args = Self::sync_get_index_create_args(session, &graph, arg)
 				.map_err(|error| tg::error!(!error, "failed to create the index args"))?;
 			for (resource, permissions) in &args.0 {
 				match resource.kind() {
@@ -873,8 +1748,15 @@ impl Component {
 					),
 				}
 			}
-			let capture_writes =
-				Self::sync_get_index_capture_writes(session, &graph, sync, touched_at)?;
+			let capture_writes = Self::sync_get_index_capture_writes(
+				session,
+				&graph,
+				sync,
+				touched_at,
+				None,
+				&session.context.principal,
+				false,
+			)?;
 			let put_checkout_args = graph
 				.checkouts()
 				.iter()
@@ -1071,20 +1953,53 @@ impl Component {
 		graph: &Graph,
 		sync: &tg::sync::Id,
 		created_at: i64,
+		roots: Option<&[tg::Id]>,
+		principal: &tg::Principal,
+		per_subject: bool,
 	) -> tg::Result<Vec<tangram_index::Write>> {
+		let subject = per_subject
+			.then(|| Graph::principal_subject(principal))
+			.flatten();
+		let keys = graph.topological_order(roots)?;
 		let mut writes = Vec::new();
-		for (id, node) in graph.nodes() {
-			let Node::Process(node) = node else {
+		for key in keys {
+			let Some((id, Node::Process(node))) = graph.nodes().get_by_key(key) else {
 				continue;
 			};
-			if !node.marked() {
+			if !node.marked() || node.indexed() {
 				continue;
 			}
 			let process = tg::process::Id::try_from(id.clone())?;
 			let mut roots = Vec::new();
-			for (index, _) in node.objects().map_or_default(Vec::as_slice) {
-				let (id, _) = graph.nodes().get_index(*index).unwrap();
-				let permissions = graph.object_local_permissions(&id.clone().try_into()?);
+			for (object_key, _) in node.objects().map_or_default(Vec::as_slice) {
+				let (id, object_node) = graph.nodes().get_by_key(*object_key).unwrap();
+				let permissions = if per_subject {
+					let object_node = object_node.unwrap_object_ref();
+					let permissions = if let Some(subject) = &subject {
+						object_node
+							.subject_permissions()
+							.get(subject)
+							.copied()
+							.unwrap_or_else(tg::authorization::permission::object::Set::empty)
+					} else {
+						let subtree = object_node
+							.local_storage()
+							.contains(tg::object::storage::Set::SUBTREE);
+						if subtree {
+							Graph::object_permissions(true)
+						} else if object_node
+							.local_storage()
+							.contains(tg::object::storage::Set::NODE)
+						{
+							Graph::object_permissions(false)
+						} else {
+							tg::authorization::permission::object::Set::empty()
+						}
+					};
+					tg::authorization::permission::Set::Object(permissions)
+				} else {
+					graph.object_local_permissions(&id.clone().try_into()?)
+				};
 				let subtree = tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Subtree,
 				);
@@ -1099,7 +2014,7 @@ impl Component {
 							session,
 							id.clone(),
 							vec![subtree],
-							session.context.principal.clone(),
+							principal.clone(),
 							sync.clone(),
 						)?
 				};
@@ -1132,21 +2047,22 @@ impl Component {
 	fn sync_get_index_create_args(
 		session: &Session,
 		graph: &Graph,
-		public: bool,
+		arg: IndexCreateArgs<'_>,
 	) -> tg::Result<(
 		Vec<(tg::Id, tg::authorization::permission::Set)>,
 		Vec<tangram_index::permission::put::Arg>,
 		Vec<tangram_index::object::put::Arg>,
 		Vec<tangram_index::process::put::Arg>,
 	)> {
-		// Get a reverse topological ordering using Tarjan's algorithm.
-		let sccs = petgraph::algo::tarjan_scc(graph);
-		for scc in &sccs {
-			if scc.len() > 1 {
-				return Err(tg::error!("the graph had a cycle"));
-			}
-		}
-		let indices = sccs.into_iter().flatten().collect::<Vec<_>>();
+		let IndexCreateArgs {
+			per_subject,
+			principal,
+			public,
+			roots,
+		} = arg;
+
+		// Get a reverse topological ordering and detect cycles.
+		let keys = graph.topological_order(roots)?;
 
 		let touched_at = session.server.clock.unix_timestamp();
 
@@ -1154,13 +2070,14 @@ impl Component {
 		let mut graph_permissions = Vec::new();
 		let mut put_permission_args = Vec::new();
 		let mut permission_subjects = Vec::new();
-		match &session.context.principal {
+		match principal {
 			tg::Principal::Anonymous | tg::Principal::Root => (),
 			principal => permission_subjects.push(principal.try_to_subject()?),
 		}
-		if public || matches!(session.context.principal, tg::Principal::Anonymous) {
+		if public || matches!(principal, tg::Principal::Anonymous) {
 			permission_subjects.push(tg::authorization::Subject::Public);
 		}
+		let subject = Graph::principal_subject(principal);
 		let expires_at = touched_at
 			+ session
 				.server
@@ -1170,11 +2087,14 @@ impl Component {
 				.as_secs()
 				.to_i64()
 				.unwrap();
-		let mut object_covered = vec![false; graph.nodes().len()];
-		let mut process_covered =
-			vec![tg::authorization::permission::process::Set::empty(); graph.nodes().len()];
-		for index in indices.iter().rev().copied() {
-			let (id, node) = graph.nodes().get_index(index).unwrap();
+		let mut object_covered = HashSet::<NodeKey, fnv::FnvBuildHasher>::default();
+		let mut process_covered = HashMap::<
+			NodeKey,
+			tg::authorization::permission::process::Set,
+			fnv::FnvBuildHasher,
+		>::default();
+		for key in keys.iter().rev().copied() {
+			let (id, node) = graph.nodes().get_by_key(key).unwrap();
 			match node {
 				Node::Group(_)
 				| Node::Organization(_)
@@ -1184,16 +2104,50 @@ impl Component {
 				| Node::User(_) => {},
 				Node::Object(node) => {
 					let id = tg::object::Id::try_from(id.clone())?;
-					let proven = graph.object_local_permissions(&id);
-					let node_permission = tg::authorization::Permission::Object(
-						tg::authorization::permission::object::Permission::Node,
-					);
-					let availability = node
-						.local_availability()
-						.is_some_and(|availability| availability.subtree);
+					let (proven_node, availability) = if per_subject {
+						let proven_node = subject.as_ref().map_or_else(
+							|| {
+								node.local_storage()
+									.contains(tg::object::storage::Set::NODE)
+							},
+							|subject| {
+								node.subject_permissions()
+									.get(subject)
+									.is_some_and(|permissions| {
+										permissions.contains(
+											tg::authorization::permission::object::Set::NODE,
+										)
+									})
+							},
+						);
+						let availability = node
+							.local_storage()
+							.contains(tg::object::storage::Set::SUBTREE)
+							&& subject.as_ref().is_none_or(|subject| {
+								node.subject_permissions()
+									.get(subject)
+									.is_some_and(|permissions| {
+										permissions.contains(
+											tg::authorization::permission::object::Set::SUBTREE,
+										)
+									})
+							});
+						(proven_node, availability)
+					} else {
+						let proven = graph.object_local_permissions(&id);
+						let node_permission = tg::authorization::Permission::Object(
+							tg::authorization::permission::object::Permission::Node,
+						);
+						let availability = node
+							.local_availability()
+							.is_some_and(|availability| availability.subtree);
+						(
+							node.marked() || proven.contains(node_permission),
+							availability,
+						)
+					};
 					let mut subtree = false;
-					if (node.marked() || proven.contains(node_permission)) && !object_covered[index]
-					{
+					if proven_node && !object_covered.contains(&key) {
 						let permissions = Graph::object_permissions(availability);
 						let permissions = tg::authorization::permission::Set::Object(permissions);
 						subtree = availability;
@@ -1214,22 +2168,38 @@ impl Component {
 							});
 						}
 					}
-					let covered = object_covered[index] || subtree;
+					let covered = object_covered.contains(&key) || subtree;
 					if covered && let Some(children) = node.children() {
-						for child in children {
-							object_covered[*child] = true;
-						}
+						object_covered.extend(children.iter().copied());
 					}
 				},
 				Node::Process(node) => {
-					let tg::authorization::permission::Set::Process(mut permissions) =
-						graph.process_local_permissions(&id.clone().try_into()?)
-					else {
-						return Err(tg::error!("expected process permissions"));
+					let mut permissions = if per_subject {
+						match &subject {
+							Some(subject) => node
+								.subject_permissions()
+								.get(subject)
+								.copied()
+								.unwrap_or_else(tg::authorization::permission::process::Set::empty),
+							None => {
+								Graph::process_permissions_set_for_storage(node.local_storage())
+							},
+						}
+					} else {
+						let tg::authorization::permission::Set::Process(permissions) =
+							graph.process_local_permissions(&id.clone().try_into()?)
+						else {
+							return Err(tg::error!("expected process permissions"));
+						};
+						permissions
 					};
+					let node_covered = process_covered
+						.get(&key)
+						.copied()
+						.unwrap_or_else(tg::authorization::permission::process::Set::empty);
 					Self::sync_get_index_remove_process_permissions_covered_by_ancestors(
 						&mut permissions,
-						process_covered[index],
+						node_covered,
 					);
 					if !permissions.is_empty() {
 						let resource = tg::Id::from(tg::process::Id::try_from(id.clone())?);
@@ -1253,46 +2223,35 @@ impl Component {
 					}
 					let subtree_permissions =
 						Self::sync_get_index_process_subtree_permissions(permissions);
-					let mut covered = process_covered[index];
+					let mut covered = node_covered;
 					covered.insert(subtree_permissions);
 					if let Some(children) = node.children() {
 						for child in children {
-							process_covered[*child].insert(covered);
+							process_covered
+								.entry(*child)
+								.or_insert_with(tg::authorization::permission::process::Set::empty)
+								.insert(covered);
 						}
 					}
 				},
 			}
 		}
 
-		// Create the args.
+		// Create the object and process put args from the reachable nodes.
 		let mut put_object_args = Vec::new();
 		let mut put_process_args = Vec::new();
-		let mut visited = std::collections::HashSet::new();
-		let mut stack = graph
-			.nodes()
-			.iter()
-			.enumerate()
-			.filter_map(|(index, (_, node))| node.parents().is_empty().then_some(index))
-			.collect::<Vec<_>>();
-		while let Some(index) = stack.pop() {
-			if !visited.insert(index) {
-				continue;
-			}
-			let (id, node) = graph.nodes().get_index(index).unwrap();
+		for key in keys.iter().rev().copied() {
+			let (id, node) = graph.nodes().get_by_key(key).unwrap();
 			match node {
-				Node::Group(node)
-				| Node::Organization(node)
-				| Node::Sandbox(node)
-				| Node::Secret(node)
-				| Node::Tag(node)
-				| Node::User(node) => {
-					if let Some(children) = node.children() {
-						stack.extend(children.iter().copied());
-					}
-				},
+				Node::Group(_)
+				| Node::Organization(_)
+				| Node::Sandbox(_)
+				| Node::Secret(_)
+				| Node::Tag(_)
+				| Node::User(_) => {},
 				Node::Object(node) => {
 					let id = tg::object::Id::try_from(id.clone())?;
-					if node.marked() {
+					if node.marked() && !node.indexed() {
 						let put = node.put().ok_or_else(
 							|| tg::error!(%id, "the stored object was missing its put"),
 						)?;
@@ -1300,10 +2259,10 @@ impl Component {
 							.children()
 							.unwrap()
 							.iter()
-							.map(|index| {
+							.map(|child_key| {
 								graph
 									.nodes()
-									.get_index(*index)
+									.get_by_key(*child_key)
 									.unwrap()
 									.0
 									.clone()
@@ -1328,97 +2287,15 @@ impl Component {
 						};
 						put_object_args.push(arg);
 					}
-					if let Some(children) = node.children() {
-						stack.extend(children.iter().copied());
-					}
 				},
 				Node::Process(node) => {
 					let id = tg::process::Id::try_from(id.clone())?;
-					if node.marked() {
-						let data = node
-							.data()
-							.ok_or_else(|| tg::error!("expected the process data to be set"))?;
-						let children = data
-							.children
-							.clone()
-							.ok_or_else(|| tg::error!("expected the process children to be set"))?;
-						let command_id = data.command.command_id()?.into();
-						let storage = node.local_storage();
-						let metadata = node.metadata().cloned().unwrap();
-						let objects = node
-							.objects()
-							.unwrap()
-							.iter()
-							.copied()
-							.map(|(index, kind)| {
-								let id: tg::object::Id = graph
-									.nodes()
-									.get_index(index)
-									.unwrap()
-									.0
-									.clone()
-									.try_into()?;
-								Ok((id, kind))
-							})
-							.collect::<tg::Result<Vec<_>>>()?;
-						let mut command_objects = Vec::new();
-						let mut error_objects = Vec::new();
-						let mut log_object = None;
-						let mut output_objects = Vec::new();
-						for (object, kind) in objects {
-							match kind {
-								tangram_index::process::object::Kind::Command => {
-									command_objects.push(object);
-								},
-								tangram_index::process::object::Kind::Error => {
-									error_objects.push(object);
-								},
-								tangram_index::process::object::Kind::Log => {
-									log_object = Some(object);
-								},
-								tangram_index::process::object::Kind::Output => {
-									output_objects.push(object);
-								},
-							}
-						}
-						let arg = tangram_index::process::put::Arg {
-							account: None,
-							boot: None,
-							cached: false,
-							captures: tangram_index::capture::Captures::default(),
-							children: Some(children),
-							command: Some(command_objects),
-							command_id,
-							data: Some(data.clone().without_location_and_tokens()),
-							error: Some(
-								(!error_objects.is_empty()).then_some(error_objects).into(),
-							),
-							id: id.clone(),
-							location: None,
-							log: Some(log_object.into()),
-							metadata,
-							options: tg::referent::Options::default(),
-							output: Some(
-								(!output_objects.is_empty())
-									.then_some(output_objects)
-									.into(),
-							),
-							parent: None,
-							permissions: Vec::new(),
-							principal: session.context.principal.clone(),
-							sandbox: None,
-							sequence: 0,
-							storage,
-							time_to_touch: session.server.config.process.time_to_touch,
-							touched_at,
-						};
+					if node.marked()
+						&& !node.indexed()
+						&& let Some(arg) = Self::sync_get_index_build_put_process_arg(
+							session, graph, &id, node, principal, touched_at,
+						)? {
 						put_process_args.push(arg);
-					}
-					if let Some(children) = node.children() {
-						stack.extend(children.iter().copied());
-					}
-					if let Some(objects) = node.objects() {
-						stack.extend(objects.iter().map(|(index, _)| *index));
 					}
 				},
 			}
@@ -1430,6 +2307,88 @@ impl Component {
 			put_object_args,
 			put_process_args,
 		))
+	}
+
+	fn sync_get_index_build_put_process_arg(
+		session: &Session,
+		graph: &Graph,
+		id: &tg::process::Id,
+		node: &crate::graph::ProcessNode,
+		principal: &tg::Principal,
+		touched_at: i64,
+	) -> tg::Result<Option<tangram_index::process::put::Arg>> {
+		let Some(data) = node.data() else {
+			return Ok(None);
+		};
+		let command_id = data.command.command_id()?.into();
+		let storage = node.local_storage();
+		let metadata = node.metadata().cloned().unwrap_or_default();
+		let objects = node
+			.objects()
+			.map_or_default(Vec::as_slice)
+			.iter()
+			.copied()
+			.map(|(object_key, kind)| {
+				let id: tg::object::Id = graph
+					.nodes()
+					.get_by_key(object_key)
+					.unwrap()
+					.0
+					.clone()
+					.try_into()?;
+				Ok((id, kind))
+			})
+			.collect::<tg::Result<Vec<_>>>()?;
+		let mut command_objects = Vec::new();
+		let mut error_objects = Vec::new();
+		let mut log_object = None;
+		let mut output_objects = Vec::new();
+		for (object, kind) in objects {
+			match kind {
+				tangram_index::process::object::Kind::Command => {
+					command_objects.push(object);
+				},
+				tangram_index::process::object::Kind::Error => {
+					error_objects.push(object);
+				},
+				tangram_index::process::object::Kind::Log => {
+					log_object = Some(object);
+				},
+				tangram_index::process::object::Kind::Output => {
+					output_objects.push(object);
+				},
+			}
+		}
+		let arg = tangram_index::process::put::Arg {
+			account: None,
+			boot: None,
+			cached: false,
+			captures: tangram_index::capture::Captures::default(),
+			children: data.children.clone(),
+			command: Some(command_objects),
+			command_id,
+			data: Some(data.clone().without_location_and_tokens()),
+			error: Some((!error_objects.is_empty()).then_some(error_objects).into()),
+			id: id.clone(),
+			location: None,
+			log: Some(log_object.into()),
+			metadata,
+			options: tg::referent::Options::default(),
+			output: Some(
+				(!output_objects.is_empty())
+					.then_some(output_objects)
+					.into(),
+			),
+			parent: None,
+			permissions: Vec::new(),
+			principal: principal.clone(),
+			sandbox: None,
+			sequence: 0,
+			storage,
+			time_to_touch: session.server.config.process.time_to_touch,
+			touched_at,
+		};
+		Ok(Some(arg))
 	}
 
 	fn sync_get_index_remove_process_permissions_covered_by_ancestors(

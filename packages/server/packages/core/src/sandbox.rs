@@ -216,6 +216,11 @@ pub trait Component: crate::Component {
 		id: &'a tg::sandbox::Id,
 	) -> BoxFuture<'a, tg::Result<ConnectionFuture>>;
 
+	fn try_get_sandbox_control_runner<'a>(
+		&'a self,
+		id: &'a tg::sandbox::Id,
+	) -> BoxFuture<'a, tg::Result<Option<tg::runner::Id>>>;
+
 	fn try_get_sandbox_from_index<'a>(
 		&'a self,
 		session: &'a Session,

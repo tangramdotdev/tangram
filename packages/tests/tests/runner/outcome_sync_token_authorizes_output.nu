@@ -46,10 +46,13 @@ assert ($sync | str starts-with 'syn_')
 
 # Make the remote's waits for indexing fail, so that the remote cannot record the outcome's sync in its index, and then release the push.
 let panic = tg --url $remote.url --token $root_token checkpoint watch --panic indexer.wait.complete | from json | get watch
+let finished = checkpoint watch --url $runner.url runner.process.outcome.sync.finished --params { process: $process }
+let failed = checkpoint watch --url $remote.url --token $root_token sync.service.record.failed --params { id: $sync }
 checkpoint unwatch $outcome
 
-# Wait for an attempt to record the sync to fail.
-let failed = checkpoint watch --url $remote.url --token $root_token sync.service.record.failed --params { id: $sync }
+# Wait for the runner's outcome push to finish even while indexing waits fail, and for an attempt to await indexing to fail.
+checkpoint pass $finished | ignore
+checkpoint unwatch $finished
 checkpoint wait $failed | ignore
 
 # Read the output with the sync token while the index has not recorded the sync.
@@ -58,12 +61,10 @@ let url = $'($output)?tokens[remote][0]=($token)'
 let get = timeout 15s tg --url $local.url object get --remote --bytes $url | complete
 success $get 'the sync token should authorize the output while the index has not recorded the sync'
 
-# Let the remote record the sync, and wait for the service of the sync to stop.
-let stopped = checkpoint watch --url $remote.url --token $root_token sync.service.stopped --params { subject: $"syncs.service.($sync)" }
+# Let the remote finish indexing the outcome.
 tg --url $remote.url --token $root_token checkpoint unwatch indexer.wait.complete $panic
 checkpoint unwatch $failed
-checkpoint pass $stopped | ignore
-checkpoint unwatch $stopped
+success (tg --url $remote.url --token $root_token index | complete) 'the remote should finish indexing'
 
 # Read the output with the sync token once the index has recorded the sync.
 let get = timeout 15s tg --url $local.url object get --remote --bytes $url | complete

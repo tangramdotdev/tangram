@@ -580,6 +580,36 @@ impl Component {
 		events: tokio::sync::mpsc::UnboundedSender<Event>,
 		enqueue_stopper: Option<Stopper>,
 	) -> tg::Result<Option<(tg::process::spawn::Output, Option<tg::sandbox::Id>)>> {
+		// Associate command objects with the parent process's runner sync when a process running on a remote runner schedules a child here.
+		if arg.cached != Some(true)
+			&& cache_location.is_none()
+			&& let tg::Principal::Process(parent) = &session.context.principal
+			&& session
+				.server
+				.components
+				.runner
+				.state()
+				.try_get_process_sandbox(parent)
+				.is_none()
+			&& let Some(parent_sandbox) = &parent_sandbox
+			&& let Some(runner) = Self::try_resolve_sandbox_runner(session, parent_sandbox).await?
+			&& session
+				.server
+				.components
+				.runner
+				.local_runner_id(&session.server)
+				.as_ref()
+				!= Some(&runner)
+		{
+			let sync = tg::sync::Id::with_runner(&runner);
+			Self::add_spawn_process_command_sync_tokens(
+				session,
+				&session.context.principal,
+				&mut arg.command,
+				&sync,
+			)?;
+		}
+
 		let command = Self::spawn_process_resolve_command(session, &mut arg)?;
 
 		// Determine whether the process is cacheable.

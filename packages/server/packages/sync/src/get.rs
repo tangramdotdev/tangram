@@ -3,7 +3,7 @@ use {
 	crate::Component,
 	futures::{FutureExt as _, stream::BoxStream},
 	std::{
-		collections::BTreeSet,
+		collections::{BTreeSet, HashMap},
 		sync::{Arc, Mutex},
 	},
 	tangram_client::prelude::*,
@@ -24,6 +24,7 @@ mod store;
 
 pub(super) struct SyncGetArg {
 	pub(super) graph: Arc<Mutex<Graph>>,
+	pub(super) runner: Option<tg::runner::Id>,
 	pub(super) sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
 	pub(super) stream: BoxStream<'static, tg::sync::PutMessage>,
 	pub(super) sync_arg: tg::sync::Arg,
@@ -32,6 +33,7 @@ pub(super) struct SyncGetArg {
 
 pub(super) struct State {
 	pub(super) arg: tg::sync::Arg,
+	pub(super) flush_notify: tokio::sync::Notify,
 	pub(super) get_sender:
 		Arc<Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>>,
 	pub(super) graph: Arc<Mutex<Graph>>,
@@ -39,8 +41,21 @@ pub(super) struct State {
 	pending: Mutex<BTreeSet<tg::Id>>,
 	progress: Progress,
 	queue: Queue,
+	pub(super) requested_principals: Mutex<HashMap<tg::Id, Vec<Requester>, tg::id::BuildHasher>>,
+	pub(super) runner: Option<tg::runner::Id>,
 	sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
 	pub(super) service: service::Handle,
+}
+
+#[derive(Clone)]
+pub(super) struct Requester {
+	pub(super) authorized: Option<tg::Availability>,
+	pub(super) availability: tg::Availability,
+	pub(super) local_tokens: tg::authorization::tokens::Entry,
+	pub(super) principal: tg::Principal,
+	pub(super) priority: tg::sync::Priority,
+	pub(super) sent: bool,
+	pub(super) stored: bool,
 }
 
 struct Completion {
@@ -63,14 +78,16 @@ struct SyncGetTouchAuthorizedProcessesWithDataArg<'a> {
 }
 
 impl Component {
-	pub(super) fn sync_get_checkout_pointers_enabled(session: &Session) -> bool {
-		session.server.config.sync.get.checkout_pointers
+	pub(super) fn sync_get_checkout_pointers_enabled(session: &Session, runner: bool) -> bool {
+		!runner
+			&& session.server.config.sync.get.checkout_pointers
 			&& session.server.checkout_pointers_enabled()
 	}
 
 	pub(super) async fn sync_get(&self, session: &Session, arg: SyncGetArg) -> tg::Result<()> {
 		let SyncGetArg {
 			graph,
+			runner,
 			sender,
 			stream,
 			sync_arg,
@@ -103,22 +120,27 @@ impl Component {
 			.and_then(tg::sync::Join::sync)
 			.map_or_else(tg::sync::Id::new, |sync| sync.node.clone());
 		let get_sender = Arc::new(Mutex::new(Some(sender.clone())));
+		let is_runner = runner.is_some();
 		let service_arg = service::SpawnArg {
 			eager: sync_arg.eager,
 			get_sender: get_sender.clone(),
 			graph: graph.clone(),
 			id: id.clone(),
 			principal: session.context.principal.clone(),
+			runner: is_runner,
 		};
 		let service = self.spawn_sync_service_task(session, service_arg);
 		let state = Arc::new(State {
 			arg: sync_arg,
+			flush_notify: tokio::sync::Notify::new(),
 			get_sender,
 			graph,
 			id,
 			pending: Mutex::default(),
 			progress,
 			queue,
+			requested_principals: Mutex::default(),
+			runner,
 			sender,
 			service,
 		});
@@ -140,14 +162,22 @@ impl Component {
 				if completion.enqueued {
 					state.service.finish(completion.result);
 				} else {
+					if state.runner.is_some() {
+						state.service.disconnect();
+					}
 					component.spawn_sync_get_index_partial_task(&session, state, completion.result);
 				}
 			}
 		});
 		let result = async {
 			// Enqueue the nodes.
-			let nodes_future =
-				Self::sync_get_nodes(&state.arg, &state.graph, &state.queue, &state.sender);
+			let nodes_future = Self::sync_get_nodes(
+				&state.arg,
+				&state.graph,
+				&state.queue,
+				is_runner,
+				&state.sender,
+			);
 
 			// Create the channels.
 			let config = &session.server.config.sync.get;
@@ -163,6 +193,17 @@ impl Component {
 				tokio::sync::mpsc::channel::<self::index::ObjectNode>(config.channel_capacity);
 			let (index_process_sender, index_process_receiver) =
 				tokio::sync::mpsc::channel::<self::index::ProcessNode>(config.channel_capacity);
+
+			// Spawn the incremental root-flush and GC task for long-lived runner syncs.
+			let roots_task = is_runner.then(|| {
+				let component = self.clone();
+				let session = session.clone();
+				let state = state.clone();
+				Task::spawn(|stop| {
+					async move { component.sync_get_roots_task(&session, &state, stop).await }
+						.instrument(tracing::Span::current())
+				})
+			});
 
 			// Create the input future.
 			let input_future = {
@@ -260,6 +301,24 @@ impl Component {
 				store_future
 			)?;
 
+			if let Some(roots_task) = roots_task {
+				roots_task.stop();
+				roots_task
+					.wait()
+					.await
+					.map_err(|error| tg::error!(!error, "the roots task panicked"))??;
+			}
+
+			if is_runner {
+				// Stop and await the progress task.
+				progress_task.stop();
+				progress_task
+					.wait()
+					.await
+					.map_err(|error| tg::error!(!error, "the progress task panicked"))?;
+				return Ok(());
+			}
+
 			// Send the get output before indexing.
 			self.sync_get_output(session, &state, &get).await?;
 
@@ -315,9 +374,13 @@ impl Component {
 		state: Arc<State>,
 		result: tg::Result<()>,
 	) -> tg::Result<()> {
-		let indexed = self
-			.sync_get_index_put_partial(session, state.graph.clone(), &state.id)
-			.await;
+		let indexed = if state.runner.is_some() {
+			self.sync_get_index_put_partial_runner(session, state.graph.clone(), &state.id)
+				.await
+		} else {
+			self.sync_get_index_put_partial(session, state.graph.clone(), &state.id)
+				.await
+		};
 		if let Err(error) = &indexed {
 			tracing::error!(error = %error.trace(), "failed to index the partial sync");
 		}
@@ -330,7 +393,15 @@ impl Component {
 		session: &Session,
 		id: &tg::Id,
 	) -> tg::Result<Option<tangram_index::permission::put::Arg>> {
-		if matches!(session.context.principal, tg::Principal::Root) {
+		Self::sync_get_create_permission_for_principal(session, &session.context.principal, id)
+	}
+
+	fn sync_get_create_permission_for_principal(
+		session: &Session,
+		principal: &tg::Principal,
+		id: &tg::Id,
+	) -> tg::Result<Option<tangram_index::permission::put::Arg>> {
+		if matches!(principal, tg::Principal::Root) {
 			return Ok(None);
 		}
 		let created_at = session.server.clock.unix_timestamp();
@@ -350,7 +421,7 @@ impl Component {
 			_ => tangram_server_grant_common::admin_permission_for_resource(id)?,
 		};
 		let permissions = tg::authorization::permission::Set::from_permission(permission);
-		let subject = match &session.context.principal {
+		let subject = match principal {
 			tg::Principal::Anonymous => tg::authorization::Subject::Public,
 			principal => principal.try_to_subject()?,
 		};
@@ -367,6 +438,95 @@ impl Component {
 		};
 
 		Ok(Some(arg))
+	}
+
+	pub(super) fn sync_get_default_process_availability(
+		arg: &tg::sync::Arg,
+	) -> tg::process::Availability {
+		tg::process::Availability {
+			node_command_objects: arg.process_command_objects,
+			node_error_objects: arg.process_error_objects,
+			node_log_objects: arg.process_log_objects,
+			node_output_objects: arg.process_output_objects,
+			subtree: arg.process_children,
+			subtree_command_objects: arg.process_children && arg.process_command_objects,
+			subtree_error_objects: arg.process_children && arg.process_error_objects,
+			subtree_log_objects: arg.process_children && arg.process_log_objects,
+			subtree_output_objects: arg.process_children && arg.process_output_objects,
+		}
+	}
+
+	pub(super) fn sync_get_process_permissions_for_availability(
+		availability: &tg::process::Availability,
+	) -> tg::authorization::permission::Set {
+		use tg::authorization::permission::process::Set;
+		let mut permissions = Set::NODE;
+		if availability.node_command_objects {
+			permissions.insert(Set::NODE_COMMAND_OBJECTS);
+		}
+		if availability.node_error_objects {
+			permissions.insert(Set::NODE_ERROR_OBJECTS);
+		}
+		if availability.node_log_objects {
+			permissions.insert(Set::NODE_LOG_OBJECTS);
+		}
+		if availability.node_output_objects {
+			permissions.insert(Set::NODE_OUTPUT_OBJECTS);
+		}
+		if availability.subtree {
+			permissions.insert(Set::SUBTREE);
+		}
+		if availability.subtree_command_objects {
+			permissions.insert(Set::SUBTREE_COMMAND_OBJECTS);
+		}
+		if availability.subtree_error_objects {
+			permissions.insert(Set::SUBTREE_ERROR_OBJECTS);
+		}
+		if availability.subtree_log_objects {
+			permissions.insert(Set::SUBTREE_LOG_OBJECTS);
+		}
+		if availability.subtree_output_objects {
+			permissions.insert(Set::SUBTREE_OUTPUT_OBJECTS);
+		}
+		tg::authorization::permission::Set::Process(permissions)
+	}
+
+	pub(super) fn sync_get_process_availability_for_child(
+		availability: &tg::process::Availability,
+	) -> tg::process::Availability {
+		tg::process::Availability {
+			node_command_objects: availability.subtree_command_objects,
+			node_error_objects: availability.subtree_error_objects,
+			node_log_objects: availability.subtree_log_objects,
+			node_output_objects: availability.subtree_output_objects,
+			subtree: availability.subtree,
+			subtree_command_objects: availability.subtree_command_objects,
+			subtree_error_objects: availability.subtree_error_objects,
+			subtree_log_objects: availability.subtree_log_objects,
+			subtree_output_objects: availability.subtree_output_objects,
+		}
+	}
+
+	pub(super) fn sync_get_availability_descendants(availability: &tg::Availability) -> bool {
+		match availability {
+			tg::Availability::Object(availability) => availability.subtree,
+			tg::Availability::Process(availability) => Graph::process_any_available(availability),
+		}
+	}
+
+	pub(super) fn sync_get_merge_availability(
+		existing: &mut tg::Availability,
+		new: &tg::Availability,
+	) {
+		match (existing, new) {
+			(tg::Availability::Object(existing), tg::Availability::Object(new)) => {
+				existing.subtree |= new.subtree;
+			},
+			(tg::Availability::Process(existing), tg::Availability::Process(new)) => {
+				existing.merge(new);
+			},
+			_ => {},
+		}
 	}
 
 	async fn sync_get_touch_authorized_objects(

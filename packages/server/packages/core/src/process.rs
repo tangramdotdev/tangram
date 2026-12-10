@@ -451,11 +451,4 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		nonce: &'a tg::process::Nonce,
 	) -> BoxFuture<'a, tg::Result<Option<tg::Referent<tg::sync::Id>>>>;
-
-	fn try_resolve_process_control_sync<'a>(
-		&'a self,
-		session: &'a Session,
-		id: &'a tg::process::Id,
-		kind: tg::sync::join::Kind,
-	) -> BoxFuture<'a, tg::Result<Option<tg::Referent<tg::sync::Id>>>>;
 }

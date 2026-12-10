@@ -104,7 +104,9 @@ impl Component {
 					state.queue.close_if_end();
 				},
 
-				tg::sync::GetMessage::Output(_) | tg::sync::GetMessage::Progress(_) => (),
+				tg::sync::GetMessage::Output(_)
+				| tg::sync::GetMessage::Progress(_)
+				| tg::sync::GetMessage::Root(_) => (),
 
 				tg::sync::GetMessage::End => {
 					tracing::trace!("received end");

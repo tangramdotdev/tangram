@@ -272,12 +272,16 @@ impl Component {
 					break;
 				},
 				tg::sync::Message::Get(
-					tg::sync::GetMessage::Node(_) | tg::sync::GetMessage::Available(_),
+					tg::sync::GetMessage::Available(_)
+					| tg::sync::GetMessage::Node(_)
+					| tg::sync::GetMessage::Root(_),
 				)
 				| tg::sync::Message::Put(
-					tg::sync::PutMessage::Missing(_)
+					tg::sync::PutMessage::Available(_)
+					| tg::sync::PutMessage::Missing(_)
 					| tg::sync::PutMessage::Node(_)
-					| tg::sync::PutMessage::Pending(_),
+					| tg::sync::PutMessage::Pending(_)
+					| tg::sync::PutMessage::Root(_),
 				) => {
 					return Err(tg::error!("unexpected primary region sync message"));
 				},

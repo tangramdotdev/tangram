@@ -792,16 +792,6 @@ impl tangram_server_core::process::Component for Component {
 			.boxed()
 	}
 
-	fn try_resolve_process_control_sync<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		id: &'a tg::process::Id,
-		kind: tg::sync::join::Kind,
-	) -> BoxFuture<'a, tg::Result<Option<tg::Referent<tg::sync::Id>>>> {
-		self.try_resolve_process_control_sync(session, id, kind)
-			.boxed()
-	}
-
 	fn try_get_process_attach_stream<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

@@ -24,6 +24,9 @@ struct State {
 pub(crate) enum Request {
 	#[tangram_serialize(id = 0)]
 	Authorize(AuthorizeRequest),
+
+	#[tangram_serialize(id = 1)]
+	Runner(RunnerRequest),
 }
 
 /// A request that verifies that a principal may act for the sandbox.
@@ -33,10 +36,17 @@ pub(crate) struct AuthorizeRequest {
 	pub principal: tg::Principal,
 }
 
+/// A request for the runner that hosts the sandbox.
+#[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
+pub(crate) struct RunnerRequest {}
+
 #[derive(Clone, Debug, Default, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub(crate) struct Response {
 	#[tangram_serialize(id = 0, default, skip_serializing_if = "Option::is_none")]
 	pub error: Option<tg::error::Data>,
+
+	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
+	pub runner: Option<tg::runner::Id>,
 }
 
 impl State {
@@ -48,16 +58,26 @@ impl State {
 				let tg::Either::Left(error) = error.to_data_or_id() else {
 					unreachable!()
 				};
-				Response { error: Some(error) }
+				Response {
+					error: Some(error),
+					..Default::default()
+				}
 			},
 		}
 	}
 
 	fn response_inner(&self, request: &Request) -> tg::Result<Response> {
-		match request {
-			Request::Authorize(request) => self.authorize(&request.principal)?,
-		}
-		Ok(Response::default())
+		let response = match request {
+			Request::Authorize(request) => {
+				self.authorize(&request.principal)?;
+				Response::default()
+			},
+			Request::Runner(_) => Response {
+				runner: self.runner.clone(),
+				..Default::default()
+			},
+		};
+		Ok(response)
 	}
 
 	/// Verify that a principal is the sandbox, the runner that hosts it, or the root.
@@ -168,6 +188,19 @@ impl Component {
 			.await?
 			.ok_or_else(|| tg::error!(%id, "failed to find the sandbox control service"))?;
 		Ok(())
+	}
+
+	/// Get the runner hosting a sandbox from its control service, if one is active.
+	pub async fn try_get_sandbox_control_runner(
+		&self,
+		id: &tg::sandbox::Id,
+	) -> tg::Result<Option<tg::runner::Id>> {
+		let request = Request::Runner(RunnerRequest {});
+		let runner = self
+			.request_sandbox_control_service(id, request)
+			.await?
+			.and_then(|response| response.runner);
+		Ok(runner)
 	}
 
 	/// Ask a control service, over the local channel if it runs on this server. A sandbox with no control service resolves to `None` once the request times out.

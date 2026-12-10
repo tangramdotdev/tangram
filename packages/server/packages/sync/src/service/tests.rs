@@ -75,17 +75,23 @@ fn requests_wait_for_their_own_requirements() {
 		tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 	);
 	let principal = tg::Principal::Root;
-	assert!(Component::sync_service_result(&graph, &principal, None, &permissions_arg).is_none());
-	assert!(Component::sync_service_result(&graph, &principal, None, &storage_arg).is_none());
+	assert!(
+		Component::sync_service_result(&graph, &principal, false, None, &permissions_arg).is_none()
+	);
+	assert!(
+		Component::sync_service_result(&graph, &principal, false, None, &storage_arg).is_none()
+	);
 	graph.lock().unwrap().update_object_local_permissions(
 		&id,
 		tg::authorization::permission::Set::Object(permissions),
 	);
-	let output = Component::sync_service_result(&graph, &principal, None, &permissions_arg)
+	let output = Component::sync_service_result(&graph, &principal, false, None, &permissions_arg)
 		.unwrap()
 		.unwrap();
 	assert!(matches!(output, Some(protocol::Output::Object(output)) if output.storage.is_empty()));
-	assert!(Component::sync_service_result(&graph, &principal, None, &storage_arg).is_none());
+	assert!(
+		Component::sync_service_result(&graph, &principal, false, None, &storage_arg).is_none()
+	);
 	let update = UpdateObjectLocalArg {
 		data: None,
 		id: &id,
@@ -97,7 +103,9 @@ fn requests_wait_for_their_own_requirements() {
 		storage: Some(tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE),
 	};
 	graph.lock().unwrap().update_object_local(update);
-	assert!(Component::sync_service_result(&graph, &principal, None, &storage_arg).is_some());
+	assert!(
+		Component::sync_service_result(&graph, &principal, false, None, &storage_arg).is_some()
+	);
 }
 
 #[test]
@@ -120,12 +128,17 @@ fn finished_sync_distinguishes_missing_from_permission_only_success() {
 			Ok(())
 		};
 		let principal = tg::Principal::Root;
-		let permissions =
-			Component::sync_service_result(&graph, &principal, Some(&result), &permissions_arg)
-				.unwrap();
+		let permissions = Component::sync_service_result(
+			&graph,
+			&principal,
+			false,
+			Some(&result),
+			&permissions_arg,
+		)
+		.unwrap();
 		assert!(matches!(permissions, Ok(Some(_))));
 		let storage =
-			Component::sync_service_result(&graph, &principal, Some(&result), &storage_arg)
+			Component::sync_service_result(&graph, &principal, false, Some(&result), &storage_arg)
 				.unwrap();
 		assert_eq!(storage.is_err(), failure);
 		if !failure {
@@ -209,12 +222,26 @@ fn retained_verify_requests_send_high_priority_get_node() {
 		tg::authorization::permission::object::Set::NODE,
 		tg::object::storage::Set::NODE,
 	);
-	Component::sync_service_request_node(&graph, &get_sender, false, &mut requested, &node_arg);
+	Component::sync_service_request_node(
+		&graph,
+		&get_sender,
+		false,
+		false,
+		&mut requested,
+		&node_arg,
+	);
 	assert!(receiver.try_recv().is_err());
 
 	// Once the node is known to this sync's graph, a node-only verify request sends a high-priority GetNodeMessage with descendants = false.
 	graph.lock().unwrap().insert_local_root(id.clone().into());
-	Component::sync_service_request_node(&graph, &get_sender, false, &mut requested, &node_arg);
+	Component::sync_service_request_node(
+		&graph,
+		&get_sender,
+		false,
+		false,
+		&mut requested,
+		&node_arg,
+	);
 	let message = receiver.try_recv().unwrap().unwrap();
 	let tg::sync::GetMessage::Node(message) = message else {
 		panic!("expected get node message");
@@ -224,7 +251,14 @@ fn retained_verify_requests_send_high_priority_get_node() {
 	assert!(message.priority.is_high());
 
 	// A duplicate node-only request is deduplicated.
-	Component::sync_service_request_node(&graph, &get_sender, false, &mut requested, &node_arg);
+	Component::sync_service_request_node(
+		&graph,
+		&get_sender,
+		false,
+		false,
+		&mut requested,
+		&node_arg,
+	);
 	assert!(receiver.try_recv().is_err());
 
 	// Upgrading to a subtree request sends once with descendants = true.
@@ -233,7 +267,14 @@ fn retained_verify_requests_send_high_priority_get_node() {
 		tg::authorization::permission::object::Set::SUBTREE,
 		tg::object::storage::Set::NODE,
 	);
-	Component::sync_service_request_node(&graph, &get_sender, false, &mut requested, &subtree_arg);
+	Component::sync_service_request_node(
+		&graph,
+		&get_sender,
+		false,
+		false,
+		&mut requested,
+		&subtree_arg,
+	);
 	let message = receiver.try_recv().unwrap().unwrap();
 	let tg::sync::GetMessage::Node(message) = message else {
 		panic!("expected get node message");
@@ -253,8 +294,68 @@ fn retained_verify_requests_send_high_priority_get_node() {
 		tg::authorization::permission::object::Set::NODE,
 		tg::object::storage::Set::NODE,
 	);
-	Component::sync_service_request_node(&graph, &get_sender, false, &mut requested, &other_arg);
+	Component::sync_service_request_node(
+		&graph,
+		&get_sender,
+		false,
+		false,
+		&mut requested,
+		&other_arg,
+	);
 	assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn runner_sync_requests_high_priority_node_for_second_principal() {
+	let graph = graph();
+	let id: tg::object::Id = tg::blob::Id::new(b"shared").into();
+	let process_a = tg::Principal::Process(tg::process::Id::new());
+	let process_b = tg::Principal::Process(tg::process::Id::new());
+	let subject_a = Graph::principal_subject(&process_a).unwrap();
+
+	// Mark the object as received and proven for process A only.
+	let data = tg::object::Data::Blob(tg::blob::Data::Leaf(tg::blob::data::Leaf {
+		bytes: bytes::Bytes::from_static(b"shared"),
+	}));
+	{
+		let mut graph = graph.lock().unwrap();
+		let arg = UpdateObjectLocalArg {
+			data: Some(&data),
+			id: &id,
+			marked: Some(true),
+			metadata: Some(tg::object::Metadata::default()),
+			permissions: None,
+			put: None,
+			requested: None,
+			storage: Some(tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE),
+		};
+		graph.update_object_local(arg);
+		graph.update_object_subject_permissions(
+			&id,
+			&subject_a,
+			tg::authorization::permission::object::Set::NODE,
+		);
+	}
+
+	let (sender, mut receiver) = tokio::sync::mpsc::channel(4);
+	let get_sender = Mutex::new(Some(sender));
+	let mut requested = std::collections::BTreeMap::new();
+
+	// A node-only request for process B must still send a high-priority GetNodeMessage for process B.
+	let mut arg = protocol::VerifyArg::object(
+		id.clone(),
+		tg::authorization::permission::object::Set::NODE,
+		tg::object::storage::Set::empty(),
+	);
+	arg.principal = Some(process_b.clone());
+	Component::sync_service_request_node(&graph, &get_sender, false, true, &mut requested, &arg);
+	let message = receiver.try_recv().unwrap().unwrap();
+	let tg::sync::GetMessage::Node(message) = message else {
+		panic!("expected get node message");
+	};
+	assert_eq!(message.selector, tg::Selector::Id(id.into()));
+	assert_eq!(message.principal, Some(process_b));
+	assert!(message.priority.is_high());
 }
 
 fn graph() -> Mutex<Graph> {

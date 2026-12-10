@@ -236,11 +236,14 @@ impl Queue {
 			},
 			tg::id::Kind::Process => {
 				let node = raw::ProcessNode {
+					availability: None,
 					descendants,
 					eager,
 					id: id.try_into()?,
 					local_tokens: tokens,
 					parent: None,
+					principal: None,
+					priority: tg::sync::Priority::Normal,
 					remote_tokens: tg::authorization::tokens::Entry::default(),
 				};
 				self.enqueue_process_with_graph(graph, node, priority)?;
@@ -265,6 +268,8 @@ impl Queue {
 					kind: None,
 					local_tokens: tokens,
 					parent: None,
+					principal: None,
+					priority,
 					remote_tokens: tg::authorization::tokens::Entry::default(),
 				};
 				self.enqueue_object_with_graph(graph, node, priority)?;
@@ -682,6 +687,7 @@ impl Component {
 						.update_object_remote_missing(&node.id);
 					state.remote_notify.notify_waiters();
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+						principal: None,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: Vec::new(),
 					});
@@ -859,6 +865,7 @@ impl Component {
 						.update_process_remote_missing(&node.id);
 					state.remote_notify.notify_waiters();
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+						principal: None,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: Vec::new(),
 					});

@@ -64,12 +64,11 @@ async fn runner_pushes_order_by_priority_and_sequence() {
 	});
 	let make_push = |created_at: i64| tangram_index::runner::push::Push {
 		created_at,
-		join: tg::sync::Join::Process(tg::sync::join::Process {
-			id: tg::process::Id::new(),
-			kind: tg::sync::join::Kind::Outcome,
-		}),
+		join: tg::sync::Join::Runner(runner.clone()),
 		location: location.clone(),
 		objects: Vec::new(),
+		principal: None,
+		process: None,
 	};
 	let entries = [
 		(
@@ -162,15 +161,14 @@ async fn clean_respects_oldest_pending_runner_push() {
 		priority: tangram_index::runner::push::Priority::ShortcutOutcome,
 		push: tangram_index::runner::push::Push {
 			created_at: 100,
-			join: tg::sync::Join::Process(tg::sync::join::Process {
-				id: tg::process::Id::new(),
-				kind: tg::sync::join::Kind::Outcome,
-			}),
+			join: tg::sync::Join::Runner(runner.clone()),
 			location: tg::Location::Remote(tg::location::Remote {
 				name: "default".to_owned(),
 				region: None,
 			}),
 			objects: Vec::new(),
+			principal: None,
+			process: None,
 		},
 		runner: runner.clone(),
 		sequence: 0,

@@ -2,20 +2,20 @@ use {super::*, std::collections::BinaryHeap};
 
 #[test]
 fn pending_orders_by_priority_then_fifo_sequence() {
+	let runner = tg::runner::Id::new();
 	let make = |priority: Priority, sequence: u64| Pending {
 		kind: Kind::Persisted(Persisted {
 			done: None,
 			push: tangram_index::runner::push::Push {
 				created_at: 0,
-				join: tg::sync::Join::Process(tg::sync::join::Process {
-					id: tg::process::Id::new(),
-					kind: tg::sync::join::Kind::Outcome,
-				}),
+				join: tg::sync::Join::Runner(runner.clone()),
 				location: tg::Location::Remote(tg::location::Remote {
 					name: "default".to_owned(),
 					region: None,
 				}),
 				objects: Vec::new(),
+				principal: None,
+				process: None,
 			},
 			session: None,
 		}),

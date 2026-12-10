@@ -169,6 +169,7 @@ impl Component {
 				let node = super::index::ProcessNode {
 					id: id.try_into()?,
 					missing: true,
+					requesters: Vec::new(),
 				};
 				self.sync_get_index_process_batch(session, state, vec![node], None)
 					.await?;
@@ -177,6 +178,7 @@ impl Component {
 				let node = super::index::ObjectNode {
 					id: id.try_into()?,
 					missing: true,
+					requesters: Vec::new(),
 				};
 				self.sync_get_index_object_batch(session, state, checkout_sender, vec![node], None)
 					.await?;

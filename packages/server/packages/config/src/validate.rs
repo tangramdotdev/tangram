@@ -1032,11 +1032,6 @@ impl Config {
 				"the runner log buffer size must be at least the maximum stdio chunk size"
 			));
 		}
-		if self.runner.push_concurrency == Some(0) {
-			return Err(tg::error!(
-				"the runner push concurrency must be greater than zero"
-			));
-		}
 
 		let container = self.runner.backend.resources(&self.runner.resources);
 		self.runner.resources.filesystem_project_ids.validate()?;

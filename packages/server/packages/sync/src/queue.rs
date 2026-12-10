@@ -23,15 +23,20 @@ pub struct ObjectNode {
 	pub kind: Option<ObjectKind>,
 	pub local_tokens: tg::authorization::tokens::Entry,
 	pub parent: Option<tg::Id>,
+	pub principal: Option<tg::Principal>,
+	pub priority: tg::sync::Priority,
 	pub remote_tokens: tg::authorization::tokens::Entry,
 }
 
 pub struct ProcessNode {
+	pub availability: Option<tg::process::Availability>,
 	pub descendants: bool,
 	pub eager: bool,
 	pub id: tg::process::Id,
 	pub local_tokens: tg::authorization::tokens::Entry,
 	pub parent: Option<tg::process::Id>,
+	pub principal: Option<tg::Principal>,
+	pub priority: tg::sync::Priority,
 	pub remote_tokens: tg::authorization::tokens::Entry,
 }
 
@@ -94,11 +99,14 @@ impl Queue {
 			},
 			tg::id::Kind::Process => {
 				self.enqueue_process(ProcessNode {
+					availability: None,
 					descendants,
 					eager,
 					id: id.try_into()?,
 					local_tokens,
 					parent: None,
+					principal: None,
+					priority: tg::sync::Priority::Normal,
 					remote_tokens,
 				});
 			},
@@ -114,15 +122,18 @@ impl Queue {
 			_ => {
 				let id = tg::object::Id::try_from(id)
 					.map_err(|_| tg::error!("invalid sync node kind"))?;
-				self.enqueue_object(ObjectNode {
+				let node = ObjectNode {
 					descendants,
 					eager,
 					id,
 					kind: None,
 					local_tokens,
 					parent: None,
+					principal: None,
+					priority: tg::sync::Priority::Normal,
 					remote_tokens,
-				});
+				};
+				self.enqueue_object(node);
 			},
 		}
 

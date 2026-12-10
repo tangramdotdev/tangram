@@ -18,21 +18,29 @@ impl Component {
 			return Ok(());
 		}
 
-		// Route through the runner's centralized push queue when this server has a runner.
-		if session
-			.server
-			.components
-			.runner
-			.local_runner_id(&session.server)
-			.is_some()
-		{
-			let nodes = session
+		// Route through the runner's single push sync when a process running on this runner spawns a scheduled child on its home remote.
+		if let tg::Principal::Process(parent) = &session.context.principal
+			&& session
 				.server
 				.components
 				.runner
-				.push_scheduled_command(session, location.clone(), objects)
+				.local_runner_id(&session.server)
+				.is_some()
+			&& Self::spawn_process_runner_matches_location(session, location)
+			&& session
+				.server
+				.components
+				.runner
+				.state()
+				.try_get_process_sandbox(parent)
+				.is_some()
+		{
+			session
+				.server
+				.components
+				.runner
+				.enqueue_scheduled_command(session, location.clone(), objects)
 				.await?;
-			Self::set_spawn_process_command_node_tokens(command, &nodes);
 			return Ok(());
 		}
 

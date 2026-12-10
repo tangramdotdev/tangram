@@ -13,6 +13,7 @@ impl Component {
 		arg: &tg::sync::Arg,
 		graph: &Mutex<Graph>,
 		queue: &Queue,
+		runner: bool,
 		sender: &mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
 	) -> tg::Result<Vec<tg::Referent<tg::Selector<tg::Id>>>> {
 		// Enqueue the nodes.
@@ -21,11 +22,13 @@ impl Component {
 			Self::sync_get_node(arg, graph, queue, sender, node).await?;
 		}
 
-		// Close the queue only after all nodes have been enqueued and completed.
-		let mut graph = graph.lock().unwrap();
-		graph.set_get_open(false);
-		if graph.end_local() {
-			queue.close();
+		// Close the queue only for one-shot syncs; runner syncs keep get open for streaming roots.
+		if !runner {
+			let mut graph = graph.lock().unwrap();
+			graph.set_get_open(false);
+			if graph.end_local() {
+				queue.close();
+			}
 		}
 
 		Ok(get)
@@ -58,8 +61,10 @@ impl Component {
 				let message = tg::sync::GetNodeMessage {
 					descendants: true,
 					eager: arg.eager,
+					principal: None,
 					priority: tg::sync::Priority::Normal,
 					selector: tg::Selector::Specifier(specifier.clone()),
+					stored: false,
 					tokens,
 				};
 				sender

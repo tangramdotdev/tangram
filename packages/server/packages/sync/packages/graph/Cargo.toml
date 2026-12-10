@@ -21,12 +21,10 @@ derive_more = { workspace = true }
 fnv = { workspace = true }
 indexmap = { workspace = true }
 num = { workspace = true }
-petgraph = { workspace = true }
 smallvec = { workspace = true }
 tangram_client = { workspace = true }
 tangram_index = { workspace = true }
 tangram_serialize = { workspace = true }
-tangram_util = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]

@@ -287,6 +287,13 @@ impl tangram_server_core::sandbox::Component for Component {
 		self.subscribe_sandbox_connection(session, id).boxed()
 	}
 
+	fn try_get_sandbox_control_runner<'a>(
+		&'a self,
+		id: &'a tg::sandbox::Id,
+	) -> BoxFuture<'a, tg::Result<Option<tg::runner::Id>>> {
+		self.try_get_sandbox_control_runner(id).boxed()
+	}
+
 	fn try_get_sandbox_from_index<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

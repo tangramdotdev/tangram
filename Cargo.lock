@@ -11956,7 +11956,6 @@ dependencies = [
  "indoc",
  "mime",
  "num",
- "petgraph",
  "serde_json",
  "tangram_cache",
  "tangram_client",
@@ -11990,13 +11989,11 @@ dependencies = [
  "fnv",
  "indexmap 2.14.2",
  "num",
- "petgraph",
  "serde_json",
  "smallvec",
  "tangram_client",
  "tangram_index",
  "tangram_serialize",
- "tangram_util",
  "tokio",
 ]
 

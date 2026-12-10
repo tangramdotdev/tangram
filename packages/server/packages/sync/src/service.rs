@@ -22,10 +22,15 @@ pub(crate) const NAME: &str = "sync.service";
 /// The subject under which the sync services serve the subjects of their syncs.
 pub(crate) const SUBJECT: &str = "syncs.service";
 
-/// The handle with which a sync tells its service that it finished.
+/// The handle with which a sync tells its service that it disconnected or finished.
 #[derive(Clone)]
 pub(super) struct Handle {
-	sender: tokio::sync::mpsc::UnboundedSender<tg::Result<()>>,
+	sender: tokio::sync::mpsc::UnboundedSender<Event>,
+}
+
+enum Event {
+	Disconnect,
+	Finish(tg::Result<()>),
 }
 
 pub(super) struct SpawnArg {
@@ -35,16 +40,18 @@ pub(super) struct SpawnArg {
 	pub(super) graph: Arc<Mutex<Graph>>,
 	pub(super) id: tg::sync::Id,
 	pub(super) principal: tg::Principal,
+	pub(super) runner: bool,
 }
 
 struct TaskArg {
 	eager: bool,
-	finish: tokio::sync::mpsc::UnboundedReceiver<tg::Result<()>>,
+	finish: tokio::sync::mpsc::UnboundedReceiver<Event>,
 	get_sender: Arc<Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>>,
 	graph: Arc<Mutex<Graph>>,
 	id: tg::sync::Id,
 	nodes: tokio::sync::mpsc::UnboundedReceiver<Vec<tg::Id>>,
 	principal: tg::Principal,
+	runner: bool,
 	server: Server,
 	stopper: Stopper,
 }
@@ -65,8 +72,12 @@ pub(crate) enum Request {
 pub(crate) struct Response(pub tg::sync::service::Response);
 
 impl Handle {
+	pub fn disconnect(&self) {
+		self.sender.send(Event::Disconnect).ok();
+	}
+
 	pub fn finish(&self, result: tg::Result<()>) {
-		self.sender.send(result).ok();
+		self.sender.send(Event::Finish(result)).ok();
 	}
 }
 
@@ -78,6 +89,7 @@ impl Component {
 			graph,
 			id,
 			principal,
+			runner,
 		} = arg;
 		let (sender, finish) = tokio::sync::mpsc::unbounded_channel();
 		let handle = Handle { sender };
@@ -96,6 +108,7 @@ impl Component {
 						id,
 						nodes,
 						principal,
+						runner,
 						server,
 						stopper,
 					};
@@ -158,6 +171,7 @@ impl Component {
 			id,
 			mut nodes,
 			principal,
+			runner,
 			server,
 			stopper,
 		} = arg;
@@ -189,7 +203,7 @@ impl Component {
 		let mut finished = None::<tg::Result<()>>;
 		let mut record = None;
 		let mut recorded = false;
-		let mut requested = BTreeMap::<tg::Id, bool>::new();
+		let mut requested = BTreeMap::<(tg::Id, Option<tg::Principal>), bool>::new();
 		let mut retained = BTreeMap::<tg::Id, Vec<Retained>>::new();
 		let mut prune = tokio::time::interval(options.heartbeat_interval);
 		prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -198,27 +212,60 @@ impl Component {
 		let result = loop {
 			tokio::select! {
 				() = stopper.wait() => {
-					let error = tg::error!(code = tg::error::Code::Cancellation, "the server is stopping");
-					self.sync_service_finish(server, &graph, principal, &mut finished, &mut retained, Err(error)).await;
+					if runner {
+						Self::sync_service_finish_runner(server, &graph, principal, &mut finished, &mut retained).await;
+					} else {
+						let error = tg::error!(code = tg::error::Code::Cancellation, "the server is stopping");
+						self.sync_service_finish(server, &graph, principal, &mut finished, &mut retained, Err(error)).await;
+					}
 					break Ok(());
 				},
-				result = finish.recv(), if !finish_closed => {
-					let result = if let Some(result) = result {
-						result
-					} else {
-						finish_closed = true;
-						Err(tg::error!(code = tg::error::Code::Cancellation, "the sync was cancelled"))
-					};
-					// Reject the requests of a cancelled sync for one attempt ttl, instead of staying subscribed while requesters retry.
-					if finished.is_none()
-						&& cancelled_at.is_none()
-						&& result.as_ref().err().is_some_and(error_is_cancellation)
-					{
-						cancelled_at = Some(Instant::now());
-					}
-					self.sync_service_finish(server, &graph, principal, &mut finished, &mut retained, result).await;
-					if record.is_none() && !recorded {
-						record = Some(Self::sync_service_record(server.clone(), id.clone()).boxed());
+				event = finish.recv(), if !finish_closed => {
+					match event {
+						Some(Event::Disconnect) => {
+							if runner {
+								Self::sync_service_finish_runner(server, &graph, principal, &mut finished, &mut retained).await;
+							}
+						},
+						Some(Event::Finish(result)) => {
+							if runner {
+								// For a long-lived runner sync, answer hits from the graph until the partial flush commits in the index, drop misses so callers retry on the reconnected server, and do not record Kind::Sync finished or enter a cancellation rejection window.
+								Self::sync_service_finish_runner(server, &graph, principal, &mut finished, &mut retained).await;
+								if record.is_none() && !recorded {
+									record = Some(Self::sync_service_wait_indexing(server.clone(), id.clone()).boxed());
+								}
+							} else {
+								// Reject the requests of a cancelled sync for one attempt ttl, instead of staying subscribed while requesters retry.
+								if finished.is_none()
+									&& cancelled_at.is_none()
+									&& result.as_ref().err().is_some_and(error_is_cancellation)
+								{
+									cancelled_at = Some(Instant::now());
+								}
+								self.sync_service_finish(server, &graph, principal, &mut finished, &mut retained, result).await;
+								if record.is_none() && !recorded {
+									record = Some(Self::sync_service_record(server.clone(), id.clone()).boxed());
+								}
+							}
+						},
+						None => {
+							finish_closed = true;
+							let result = Err(tg::error!(code = tg::error::Code::Cancellation, "the sync was cancelled"));
+							if runner {
+								Self::sync_service_finish_runner(server, &graph, principal, &mut finished, &mut retained).await;
+								if record.is_none() && !recorded {
+									record = Some(Self::sync_service_wait_indexing(server.clone(), id.clone()).boxed());
+								}
+							} else {
+								if finished.is_none() && cancelled_at.is_none() {
+									cancelled_at = Some(Instant::now());
+								}
+								self.sync_service_finish(server, &graph, principal, &mut finished, &mut retained, result).await;
+								if record.is_none() && !recorded {
+									record = Some(Self::sync_service_record(server.clone(), id.clone()).boxed());
+								}
+							}
+						},
 					}
 				},
 				() = async { record.as_mut().unwrap().await }, if record.is_some() => {
@@ -236,7 +283,7 @@ impl Component {
 						let Some(requests) = retained.remove(&id) else {
 							continue;
 						};
-						let requests = Self::sync_service_answer(server, &graph, principal, finished.as_ref(), requests);
+						let requests = Self::sync_service_answer(server, &graph, principal, runner, finished.as_ref(), requests);
 						if !requests.is_empty() {
 							if finished.is_none() {
 								for request in &requests {
@@ -244,12 +291,15 @@ impl Component {
 										&graph,
 										&get_sender,
 										eager,
+										runner,
 										&mut requested,
 										&request.arg,
 									);
 								}
 							}
 							retained.insert(id, requests);
+						} else if runner {
+							requested.retain(|(requested_id, _), _| requested_id != &id);
 						}
 					}
 				},
@@ -260,7 +310,12 @@ impl Component {
 					let Request::Verify(arg) = request;
 					let node = arg.node.clone();
 					let request = Retained { arg, reply };
-					let requests = Self::sync_service_answer(server, &graph, principal, finished.as_ref(), vec![request]);
+					if runner && finished.is_some() {
+						// Answer hits from the partial graph while waiting for indexing to commit; ignore misses so callers retry on the reconnected runner sync.
+						let _ = Self::sync_service_answer(server, &graph, principal, true, None, vec![request]);
+						continue;
+					}
+					let requests = Self::sync_service_answer(server, &graph, principal, runner, finished.as_ref(), vec![request]);
 					if let Some(request) = requests.into_iter().next() {
 						tangram_server_core::checkpoint!(server, "sync.service.request.retain", node = %node).await;
 						if finished.is_none() {
@@ -268,6 +323,7 @@ impl Component {
 								&graph,
 								&get_sender,
 								eager,
+								runner,
 								&mut requested,
 								&request.arg,
 							);
@@ -282,14 +338,25 @@ impl Component {
 						requests.retain(|request| !request.reply.is_cancelled());
 						!requests.is_empty()
 					});
+					if runner {
+						requested.retain(|(id, principal), _| {
+							retained.values().any(|requests| {
+								requests.iter().any(|request| {
+									(&request.arg.node == id || request.arg.root.as_ref() == Some(id))
+										&& &request.arg.principal == principal
+								})
+							})
+						});
+					}
 				},
 			}
 
-			// Stop once a cancelled sync has rejected requests for one attempt ttl, or once the index records that the sync finished and the sync has no attempts left.
+			// Stop once a cancelled sync has rejected requests for one attempt ttl, once a runner sync's partial flush has committed in the index, or once the index records that a one-shot sync finished and has no attempts left.
 			let now = Instant::now();
 			let status = service.status();
 			if cancelled_at
 				.is_some_and(|cancelled_at| now >= cancelled_at + options.attempt_time_to_live)
+				|| (runner && recorded)
 				|| (recorded && status.attempts == 0)
 			{
 				break Ok(());
@@ -310,35 +377,63 @@ impl Component {
 		graph: &Mutex<Graph>,
 		get_sender: &Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>,
 		eager: bool,
-		requested: &mut BTreeMap<tg::Id, bool>,
+		runner: bool,
+		requested: &mut BTreeMap<(tg::Id, Option<tg::Principal>), bool>,
 		arg: &tg::sync::service::VerifyArg,
 	) {
 		let descendants = Self::sync_service_request_descendants(arg);
+		let (target, target_descendants) = if runner {
+			let graph = graph.lock().unwrap();
+			if let Some(root) = &arg.root {
+				if !graph.has_local_node_for_service(root)
+					|| !graph.node_local_received_for_principal(root, arg.principal.as_ref())
+				{
+					(root.clone(), true)
+				} else if !descendants
+					&& graph.node_local_received_for_principal(&arg.node, arg.principal.as_ref())
+				{
+					return;
+				} else {
+					(arg.node.clone(), descendants)
+				}
+			} else if !descendants
+				&& graph.node_local_received_for_principal(&arg.node, arg.principal.as_ref())
+			{
+				return;
+			} else {
+				(arg.node.clone(), descendants)
+			}
+		} else {
+			let (in_local_graph, received) = {
+				let graph = graph.lock().unwrap();
+				let reachable = arg
+					.root
+					.as_ref()
+					.is_none_or(|root| graph.is_descendant(root, &arg.node, arg.root_permissions));
+				(
+					reachable && graph.has_local_node_for_service(&arg.node),
+					graph.node_local_received(&arg.node),
+				)
+			};
+			if !in_local_graph || (!descendants && received) {
+				return;
+			}
+			(arg.node.clone(), descendants)
+		};
+		let key = (target.clone(), arg.principal.clone());
 		if requested
-			.get(&arg.node)
-			.is_some_and(|existing| *existing || !descendants)
+			.get(&key)
+			.is_some_and(|existing| *existing || !target_descendants)
 		{
 			return;
 		}
-		let (in_local_graph, received) = {
-			let graph = graph.lock().unwrap();
-			let reachable = arg
-				.root
-				.as_ref()
-				.is_none_or(|root| graph.is_descendant(root, &arg.node, arg.root_permissions));
-			(
-				reachable && graph.has_local_node_for_service(&arg.node),
-				graph.node_local_received(&arg.node),
-			)
-		};
-		if !in_local_graph || (!descendants && received) {
-			return;
-		}
 		let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
-			descendants,
+			descendants: target_descendants,
 			eager,
+			principal: arg.principal.clone(),
 			priority: tg::sync::Priority::High,
-			selector: tg::Selector::Id(arg.node.clone()),
+			selector: tg::Selector::Id(target),
+			stored: false,
 			tokens: tg::authorization::Tokens::default(),
 		});
 		// Hold the lock across `try_send` so a high-priority request can never race past `GetMessage::End`.
@@ -347,7 +442,7 @@ impl Component {
 			return;
 		};
 		if sender.try_send(Ok(message)).is_ok() {
-			requested.insert(arg.node.clone(), descendants);
+			requested.insert(key, target_descendants);
 		}
 	}
 
@@ -393,9 +488,53 @@ impl Component {
 		}
 		*finished = Some(result);
 		for requests in std::mem::take(retained).into_values() {
-			Self::sync_service_answer(server, graph, principal, finished.as_ref(), requests);
+			Self::sync_service_answer(server, graph, principal, false, finished.as_ref(), requests);
 		}
 		tangram_server_core::checkpoint!(server, "sync.service.finish").await;
+	}
+
+	/// Answer any retained hits for a disconnecting runner sync and drop retained misses so callers retry on the reconnected sync.
+	async fn sync_service_finish_runner(
+		server: &Server,
+		graph: &Mutex<Graph>,
+		principal: &tg::Principal,
+		finished: &mut Option<tg::Result<()>>,
+		retained: &mut BTreeMap<tg::Id, Vec<Retained>>,
+	) {
+		if finished.is_some() {
+			return;
+		}
+		*finished = Some(Ok(()));
+		for requests in std::mem::take(retained).into_values() {
+			let _ = Self::sync_service_answer(server, graph, principal, true, None, requests);
+		}
+		tangram_server_core::checkpoint!(server, "sync.service.finish").await;
+	}
+
+	/// Wait for the partial flush of a disconnecting runner sync to commit in the index without recording `Kind::Sync` finished.
+	async fn sync_service_wait_indexing(server: Server, id: tg::sync::Id) {
+		let options = tangram_futures::retry::Options {
+			max_retries: u64::MAX,
+			..server.config.sync.retry.clone().into()
+		};
+		let result = tangram_futures::retry::retry(&options, || {
+			let server = server.clone();
+			let id = id.clone();
+			async move {
+				let session = server.session(&server.context);
+				match Self::sync_service_await_indexing(&session).await {
+					Ok(()) => Ok(ControlFlow::Break(())),
+					Err(error) => {
+						tracing::warn!(error = %error.trace(), %id, "failed to await runner sync indexing");
+						Ok::<_, tg::Error>(ControlFlow::Continue(error))
+					},
+				}
+			}
+		})
+		.await;
+		if let Err(error) = result {
+			tracing::error!(error = %error.trace(), %id, "failed to await runner sync indexing");
+		}
 	}
 
 	/// Record in the index that the sync finished, after its permissions are indexed, retrying until the record succeeds, so that the service answers verification requests until the index can.
@@ -474,6 +613,7 @@ impl Component {
 		server: &Server,
 		graph: &Mutex<Graph>,
 		principal: &tg::Principal,
+		runner: bool,
 		finished: Option<&tg::Result<()>>,
 		requests: Vec<Retained>,
 	) -> Vec<Retained> {
@@ -482,7 +622,8 @@ impl Component {
 			if request.reply.is_cancelled() {
 				continue;
 			}
-			let result = Self::sync_service_result(graph, principal, finished, &request.arg);
+			let result =
+				Self::sync_service_result(graph, principal, runner, finished, &request.arg);
 			let Some(result) = result else {
 				remaining.push(request);
 				continue;
@@ -497,22 +638,44 @@ impl Component {
 	fn sync_service_result(
 		graph: &Mutex<Graph>,
 		principal: &tg::Principal,
+		runner: bool,
 		finished: Option<&tg::Result<()>>,
 		arg: &tg::sync::service::VerifyArg,
 	) -> Option<tg::Result<Option<tg::sync::service::Output>>> {
-		if arg
-			.principal
-			.as_ref()
-			.is_some_and(|expected| expected != principal)
+		if !runner
+			&& arg
+				.principal
+				.as_ref()
+				.is_some_and(|expected| expected != principal)
 		{
 			return Some(Ok(None));
 		}
-		let result = graph
-			.lock()
-			.unwrap()
-			.try_verify_node_local_service_output(arg);
+		let graph = graph.lock().unwrap();
+		let result = if runner {
+			graph.try_verify_node_local_service_output_for_principal(arg)
+		} else {
+			graph.try_verify_node_local_service_output(arg)
+		};
 		match result {
-			Ok(None) => finished.map(|result| result.clone().map(|()| None)),
+			Ok(None) => {
+				if let Some(root) = &arg.root {
+					let root_forbids_descendants = root != &arg.node
+						&& matches!(
+							arg.root_permissions,
+							Some(tg::authorization::permission::Set::Object(permissions))
+								if !permissions.contains(
+									tg::authorization::permission::object::Set::SUBTREE
+								)
+						);
+					let closed_non_descendant = root.kind().is_object()
+						&& graph.is_object_subtree_closed(root, arg.node.kind())
+						&& !graph.is_structural_descendant(root, &arg.node);
+					if root_forbids_descendants || closed_non_descendant {
+						return Some(Ok(None));
+					}
+				}
+				finished.map(|result| result.clone().map(|()| None))
+			},
 			result => Some(result),
 		}
 	}

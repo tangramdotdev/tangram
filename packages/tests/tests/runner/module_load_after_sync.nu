@@ -48,8 +48,9 @@ for graph in [false true] {
 		child.tg.ts: $child,
 	}
 
-	# Start the build and find the sync of its command.
+	# Start the build and wait for its command push to finish committing to the index.
 	let command_watch = tg --url $runner.url checkpoint watch runner.process.command.sync.started | from json | get watch
+	let finished_watch = tg --url $runner.url checkpoint watch runner.process.command.sync.finished | from json | get watch
 	let start_watch = tg --url $runner.url checkpoint watch runner.process.start | from json | get watch
 	let build = job spawn {
 		let id = job id
@@ -57,17 +58,15 @@ for graph in [false true] {
 	}
 	tg --url $runner.url checkpoint wait runner.process.start $start_watch | ignore
 	tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
-	let sync = tg --url $runner.url checkpoint wait runner.process.command.sync.started $command_watch | from json | get params.sync
-	let params = { subject: $"syncs.service.($sync)" } | to json --raw
-	let stopped_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.stopped --params $params | from json | get watch
+	tg --url $runner.url checkpoint wait runner.process.command.sync.started $command_watch | ignore
 	tg --url $runner.url checkpoint continue runner.process.command.sync.started $command_watch 0
 	tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $command_watch
 
-	# Hold the gate child, which delays the import, until the command sync expires.
+	# Hold the gate child, which delays the import, until the command push commits.
 	tg --url $runner.url checkpoint wait runner.process.start $start_watch | ignore
-	tg --url $remote.url --token $root_token checkpoint wait sync.service.stopped $stopped_watch | ignore
-	tg --url $remote.url --token $root_token checkpoint continue sync.service.stopped $stopped_watch 0
-	tg --url $remote.url --token $root_token checkpoint unwatch sync.service.stopped $stopped_watch
+	tg --url $runner.url checkpoint wait runner.process.command.sync.finished $finished_watch | ignore
+	tg --url $runner.url checkpoint continue runner.process.command.sync.finished $finished_watch 0
+	tg --url $runner.url checkpoint unwatch runner.process.command.sync.finished $finished_watch
 	tg --url $runner.url checkpoint continue runner.process.start $start_watch 1
 	tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
 

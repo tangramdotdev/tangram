@@ -37,6 +37,7 @@ pub(super) struct Aspects<T> {
 /// The facts a dependency contributes to its parents.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct Facts {
+	pub marked: bool,
 	pub metadata: tg::object::metadata::Subtree,
 	pub permissions: bool,
 	pub storage: bool,
@@ -47,6 +48,7 @@ pub(super) struct Facts {
 pub(super) struct Dependencies {
 	count: Field,
 	depth: Field,
+	marked: usize,
 	permitted: usize,
 	size: Field,
 	solvable: Field,
@@ -95,11 +97,13 @@ impl Dependencies {
 	}
 
 	pub fn update(&mut self, old: &Facts, new: &Facts) {
+		debug_assert!(!old.marked || new.marked, "marked must not regress");
 		debug_assert!(!old.storage || new.storage, "storage must not regress");
 		debug_assert!(
 			!old.permissions || new.permissions,
 			"permissions must not regress"
 		);
+		self.marked += usize::from(!old.marked && new.marked);
 		self.permitted += usize::from(!old.permissions && new.permissions);
 		self.stored += usize::from(!old.storage && new.storage);
 		self.count.update(old.metadata.count, new.metadata.count);
@@ -113,6 +117,7 @@ impl Dependencies {
 			old.metadata.solved.map(u64::from),
 			new.metadata.solved.map(u64::from),
 		);
+		debug_assert!(self.marked <= self.total);
 		debug_assert!(self.permitted <= self.total);
 		debug_assert!(self.stored <= self.total);
 	}
@@ -133,6 +138,7 @@ impl Dependencies {
 				.then_some(self.solved.sum == self.total as u64),
 		};
 		Facts {
+			marked: self.marked == self.total,
 			metadata,
 			permissions: self.permitted == self.total,
 			storage: self.stored == self.total,

@@ -148,7 +148,8 @@ impl Component {
 		tg::sync::Header,
 		BoxStream<'static, tg::Result<tg::sync::Message>>,
 	)> {
-		// Join the command sync of the attach that a nonce names, or the process sync.
+		// Join the command sync of an attach, a runner's long-lived push sync, or an explicit sync.
+		let mut runner = None;
 		let sync = match arg.sync.take() {
 			Some(tg::sync::Join::Attach(nonce)) => {
 				let sync = session
@@ -160,16 +161,21 @@ impl Component {
 					.ok_or_else(|| tg::error!("failed to find the command sync of the attach"))?;
 				Some(sync)
 			},
-			Some(tg::sync::Join::Process(process)) => {
-				let sync = session
-					.server
-					.components
-					.process
-					.try_resolve_process_control_sync(session, &process.id, process.kind)
-					.await?
-					.ok_or_else(
-						|| tg::error!(process = %process.id, "failed to find the sync of the process"),
-					)?;
+			Some(tg::sync::Join::Runner(runner_id)) => {
+				match &session.context.principal {
+					tg::Principal::Runner(principal_runner) if principal_runner == &runner_id => (),
+					tg::Principal::Root => (),
+					_ => {
+						return Err(tg::error!(
+							unauthorized,
+							runner = %runner_id,
+							"unauthorized"
+						));
+					},
+				}
+				let id = tg::sync::Id::with_runner(&runner_id);
+				let sync = Self::refresh_sync(session, id)?;
+				runner = Some(runner_id);
 				Some(sync)
 			},
 			Some(tg::sync::Join::Sync(sync)) => Some(sync),
@@ -225,6 +231,7 @@ impl Component {
 						arg,
 						stream,
 						sender.clone(),
+						runner,
 						trust,
 					))
 					.catch_unwind()
@@ -472,10 +479,11 @@ impl Component {
 		arg: tg::sync::Arg,
 		mut stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 		sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::Message>>,
+		runner: Option<tg::runner::Id>,
 		trust: bool,
 	) -> tg::Result<()> {
 		// Create the graph.
-		let checkout_pointers = Self::sync_get_checkout_pointers_enabled(session);
+		let checkout_pointers = Self::sync_get_checkout_pointers_enabled(session, runner.is_some());
 		let mut graph = Graph::new(&arg, checkout_pointers);
 		graph.set_get_open(true);
 		let graph = Arc::new(Mutex::new(graph));
@@ -537,6 +545,7 @@ impl Component {
 			async move {
 				let arg = self::get::SyncGetArg {
 					graph,
+					runner,
 					sender: get_output_sender,
 					stream,
 					sync_arg: arg,

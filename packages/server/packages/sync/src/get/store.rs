@@ -19,15 +19,17 @@ pub struct ObjectNode {
 	pub id: tg::object::Id,
 	pub length: Option<u64>,
 	pub metadata: Option<tg::object::Metadata>,
+	pub principals: Vec<tg::Principal>,
 	pub put: [u8; 16],
 	pub storage: tg::object::storage::Set,
 	pub transferred_bytes: u64,
 }
 
 pub struct ProcessNode {
-	pub id: tg::process::Id,
 	pub bytes: Bytes,
+	pub id: tg::process::Id,
 	pub metadata: Option<tg::process::Metadata>,
+	pub principals: Vec<tg::Principal>,
 }
 
 impl Component {
@@ -207,6 +209,17 @@ impl Component {
 					storage: Some(node.storage | tg::object::storage::Set::NODE),
 				};
 				graph.update_object_local(arg);
+				if state.runner.is_some() {
+					for principal in &node.principals {
+						if let Some(subject) = crate::graph::Graph::principal_subject(principal) {
+							graph.update_object_subject_permissions(
+								&node.id,
+								&subject,
+								tg::authorization::permission::object::Set::NODE,
+							);
+						}
+					}
+				}
 			}
 		}
 
@@ -227,6 +240,9 @@ impl Component {
 		let end = state.graph.lock().unwrap().end_local();
 		if end {
 			state.queue.close();
+		}
+		if state.runner.is_some() {
+			state.flush_notify.notify_one();
 		}
 
 		Ok(())
@@ -266,6 +282,7 @@ impl Component {
 			tg::process::Id,
 			tg::process::Data,
 			Option<tg::process::Metadata>,
+			Vec<tg::Principal>,
 		)> = nodes
 			.into_iter()
 			.map(|node| {
@@ -273,15 +290,42 @@ impl Component {
 					tg::error!(!error, "failed to deserialize the process data")
 				})?;
 				tangram_server_process_common::validate_process_data(&data)?;
-				Ok((node.id, data, node.metadata))
+				Ok((node.id, data, node.metadata, node.principals))
 			})
 			.collect::<tg::Result<_>>()?;
 
 		// Write the processes to the index.
 		let now = session.server.clock.unix_timestamp();
+		let is_runner = state.runner.is_some();
 		let put_processes: Vec<_> = batch
 			.iter()
-			.map(|(id, data, metadata)| {
+			.map(|(id, data, metadata, principals)| {
+				let id_resource = tg::Id::from(id.clone());
+				let permissions = if is_runner {
+					principals
+						.iter()
+						.filter_map(|principal| {
+							Self::sync_get_create_permission_for_principal(
+								session,
+								principal,
+								&id_resource,
+							)
+							.transpose()
+						})
+						.collect::<tg::Result<Vec<_>>>()?
+				} else {
+					Self::sync_get_create_permission(session, &id_resource)?
+						.into_iter()
+						.collect()
+				};
+				let principal = if is_runner {
+					principals
+						.first()
+						.cloned()
+						.unwrap_or_else(|| session.context.principal.clone())
+				} else {
+					session.context.principal.clone()
+				};
 				Ok(tangram_index::process::put::Arg {
 					account: None,
 					boot: None,
@@ -305,10 +349,8 @@ impl Component {
 					options: tg::referent::Options::default(),
 					output: None,
 					parent: None,
-					permissions: Self::sync_get_create_permission(session, &id.clone().into())?
-						.into_iter()
-						.collect(),
-					principal: session.context.principal.clone(),
+					permissions,
+					principal,
 					sandbox: None,
 					sequence: 0,
 					storage: tg::process::storage::Set::NODE,
@@ -330,25 +372,50 @@ impl Component {
 			.and_then(std::convert::identity)
 			.map_err(|error| tg::error!(!error, "failed to put the processes in the index"))?;
 
-		// Check process_node permission after the index has committed the process writes and their permissions.
-		let permission = tg::authorization::Permission::Process(
-			tg::authorization::permission::process::Permission::Node,
-		);
-		let authorizations = session
-			.authorize_batch(
-				batch
-					.iter()
-					.map(|(id, _, _)| (tg::Referent::with_node(id.clone()), permission.into()))
-					.collect::<Vec<_>>(),
-				Some(&state.id),
-			)
-			.await?;
-		tangram_server_core::authorization::check_exhaustion(&authorizations)?;
-
 		// Update the graph.
-		{
+		if is_runner {
 			let mut graph = state.graph.lock().unwrap();
-			for ((id, data, metadata), authorization) in batch.iter().zip(&authorizations) {
+			for (id, data, metadata, principals) in &batch {
+				let arg = UpdateProcessLocalArg {
+					data: Some(data),
+					id,
+					marked: Some(true),
+					metadata: metadata.clone(),
+					permissions: None,
+					requested: None,
+					storage: Some(tg::process::storage::Set::NODE),
+				};
+				graph.update_process_local(arg);
+				for principal in principals {
+					if let Some(subject) = crate::graph::Graph::principal_subject(principal) {
+						graph.update_process_subject_permissions(
+							id,
+							&subject,
+							tg::authorization::permission::process::Set::NODE,
+						);
+					}
+				}
+			}
+		} else {
+			// Check process_node permission after the index has committed the process writes and their permissions.
+			let permission = tg::authorization::Permission::Process(
+				tg::authorization::permission::process::Permission::Node,
+			);
+			let authorizations = session
+				.authorize_batch(
+					batch
+						.iter()
+						.map(|(id, _, _, _)| {
+							(tg::Referent::with_node(id.clone()), permission.into())
+						})
+						.collect::<Vec<_>>(),
+					Some(&state.id),
+				)
+				.await?;
+			tangram_server_core::authorization::check_exhaustion(&authorizations)?;
+
+			let mut graph = state.graph.lock().unwrap();
+			for ((id, data, metadata, _), authorization) in batch.iter().zip(&authorizations) {
 				let metadata = metadata.clone();
 				let arg = UpdateProcessLocalArg {
 					data: Some(data),
@@ -366,17 +433,20 @@ impl Component {
 		// Update the progress.
 		let processes = count.to_u64().unwrap();
 		state.progress.increment_transferred(processes, 0, 0);
-		for (id, _, _) in &batch {
+		for (id, _, _, _) in &batch {
 			tangram_server_core::checkpoint!(session.server, "sync.get.store.process", id = %id)
 				.await;
 		}
 
 		let end = state.graph.lock().unwrap().end_local();
-		for (id, _, _) in &batch {
+		for (id, _, _, _) in &batch {
 			tangram_server_core::checkpoint!(session.server, "sync.get.store.process.end", end, id = %id).await;
 		}
 		if end {
 			state.queue.close();
+		}
+		if is_runner {
+			state.flush_notify.notify_one();
 		}
 
 		Ok(())

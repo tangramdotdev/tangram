@@ -114,6 +114,13 @@ pub trait Component: crate::Component {
 		request: http::Request<BoxBody>,
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>>;
 
+	fn enqueue_scheduled_command<'a>(
+		&'a self,
+		session: &'a Session,
+		location: tg::Location,
+		objects: Vec<tg::Referent<tg::object::Id>>,
+	) -> BoxFuture<'a, tg::Result<()>>;
+
 	/// Get the ID of this server's runner, if the server has the runner role.
 	fn local_runner_id(&self, server: &Server) -> Option<tg::runner::Id>;
 
@@ -124,13 +131,6 @@ pub trait Component: crate::Component {
 		nonce: tg::process::Nonce,
 		objects: Vec<tg::Referent<tg::object::Id>>,
 	) -> tokio::sync::oneshot::Receiver<tg::Result<()>>;
-
-	fn push_scheduled_command<'a>(
-		&'a self,
-		session: &'a Session,
-		location: tg::Location,
-		objects: Vec<tg::Referent<tg::object::Id>>,
-	) -> BoxFuture<'a, tg::Result<Vec<tg::Referent<tg::Id>>>>;
 
 	fn resolve_sandbox_backend(&self, server: &Server) -> tg::Result<tangram_sandbox::Backend>;
 

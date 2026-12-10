@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# With bounded push concurrency, a runner prioritizes scheduled outcomes ahead of shortcut outcomes and shortcut commands.
+# When multiple pushes queue before the single runner sync connects, a runner prioritizes scheduled outcomes ahead of shortcut outcomes and shortcut commands.
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
@@ -17,7 +17,6 @@ let runner = server spawn --name runner --config {
 	runner: {
 		cpus: 2,
 		id: $created.data.id,
-		push_concurrency: 1,
 		remote: "default",
 		token: $created.token.token,
 	},
@@ -27,6 +26,7 @@ let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
 
+let push_connect = checkpoint watch runner.push.connect --url $runner.url
 let command_started = checkpoint watch runner.process.command.sync.started --url $runner.url
 let outcome_started = checkpoint watch runner.process.outcome.sync.started --url $runner.url
 
@@ -45,22 +45,20 @@ let referent = tg --url $local.url build --remote --detach $path | str trim
 let root = $referent | referent node
 let root_buffered = checkpoint watch runner.process.buffered --params { process: $root } --url $runner.url
 
-# Hold child1's command push, occupying the runner's single push concurrency slot.
-checkpoint wait $command_started | ignore
-
-# Wait until the root scheduled process has finished and enqueued its outcome push (along with child1/child2 pushes).
+# Wait until the runner reaches its push connection checkpoint and the root process finishes and buffers its outcome push.
+checkpoint wait $push_connect | ignore
 checkpoint pass $root_buffered | ignore
 checkpoint unwatch $root_buffered
 
-# Release child1's command push. The very next push to start must be the root scheduled outcome push.
-checkpoint continue $command_started 0
+# Release the runner sync connection. The first outcome push to start must be the root scheduled outcome push.
+checkpoint unwatch $push_connect
 let first_outcome = checkpoint wait $outcome_started
 assert equal $first_outcome.params.process $root 'the scheduled outcome push must run ahead of shortcut pushes'
 
-# Release the remaining outcome pushes, then verify child2's shortcut command push runs last.
+# Release the remaining outcome pushes, then verify the shortcut command pushes run.
 checkpoint unwatch $outcome_started
-let second_command = checkpoint wait $command_started --after 0
-assert ($second_command != null) 'the second shortcut command push should run after the higher-priority pushes'
+let first_command = checkpoint wait $command_started
+assert ($first_command != null) 'the shortcut command pushes should run after the higher-priority pushes'
 checkpoint unwatch $command_started
 
 let outcome = timeout 30s tg --url $local.url wait $referent | complete

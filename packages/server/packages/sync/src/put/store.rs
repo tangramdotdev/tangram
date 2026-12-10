@@ -137,6 +137,7 @@ impl Component {
 						.update_object_remote_missing(&node.id);
 					state.remote_notify.notify_waiters();
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+						principal: None,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: Vec::new(),
 					});
@@ -203,9 +204,10 @@ impl Component {
 			if send {
 				let message = tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(
 					tg::sync::PutNodeObjectMessage {
-						id: node.id.clone(),
 						bytes: output.bytes.clone(),
+						id: node.id.clone(),
 						metadata: output.metadata,
+						principal: None,
 					},
 				));
 				state
@@ -252,6 +254,8 @@ impl Component {
 						kind: node.kind,
 						local_tokens: node.tokens.clone(),
 						parent: Some(node.id.clone().into()),
+						principal: None,
+						priority,
 						remote_tokens: tg::authorization::tokens::Entry::default(),
 					};
 					state
@@ -471,6 +475,7 @@ impl Component {
 						.update_process_remote_missing(&node.id);
 					state.remote_notify.notify_waiters();
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+						principal: None,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: Vec::new(),
 					});
@@ -626,9 +631,10 @@ impl Component {
 					.map_err(|error| tg::error!(!error, "failed to serialize the process"))?;
 				let message = tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Process(
 					tg::sync::PutNodeProcessMessage {
-						id: node.id.clone(),
 						bytes: bytes.into(),
+						id: node.id.clone(),
 						metadata: output.metadata,
+						principal: None,
 					},
 				));
 				state
@@ -672,11 +678,14 @@ impl Component {
 						tg::sync::Priority::Normal
 					};
 					let child_node = crate::queue::ProcessNode {
+						availability: None,
 						descendants: true,
 						eager: node.eager,
 						id,
 						local_tokens: node.tokens.clone(),
 						parent: Some(node.id.clone()),
+						principal: None,
+						priority: tg::sync::Priority::Normal,
 						remote_tokens: tg::authorization::tokens::Entry::default(),
 					};
 					state
@@ -705,6 +714,8 @@ impl Component {
 						kind: Some(crate::graph::ObjectKind::Command),
 						local_tokens: node.tokens.clone(),
 						parent: Some(node.id.clone().into()),
+						principal: None,
+						priority: tg::sync::Priority::Normal,
 						remote_tokens: tg::authorization::tokens::Entry::default(),
 					};
 					state
@@ -741,6 +752,8 @@ impl Component {
 								kind: Some(crate::graph::ObjectKind::Error),
 								local_tokens: node.tokens.clone(),
 								parent: Some(node.id.clone().into()),
+								principal: None,
+								priority,
 								remote_tokens: tg::authorization::tokens::Entry::default(),
 							};
 							state
@@ -767,6 +780,8 @@ impl Component {
 							kind: Some(crate::graph::ObjectKind::Error),
 							local_tokens: node.tokens.clone(),
 							parent: Some(node.id.clone().into()),
+							principal: None,
+							priority: tg::sync::Priority::Normal,
 							remote_tokens: tg::authorization::tokens::Entry::default(),
 						};
 						state
@@ -800,6 +815,8 @@ impl Component {
 					kind: Some(crate::graph::ObjectKind::Log),
 					local_tokens: node.tokens.clone(),
 					parent: Some(node.id.clone().into()),
+					principal: None,
+					priority: tg::sync::Priority::Normal,
 					remote_tokens: tg::authorization::tokens::Entry::default(),
 				};
 				state
@@ -833,6 +850,8 @@ impl Component {
 						kind: Some(crate::graph::ObjectKind::Output),
 						local_tokens: node.tokens.clone(),
 						parent: Some(node.id.clone().into()),
+						principal: None,
+						priority,
 						remote_tokens: tg::authorization::tokens::Entry::default(),
 					};
 					state

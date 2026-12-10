@@ -1,10 +1,7 @@
 use crate::prelude::*;
 
-/// The key derivation context for the sync of a process's command objects.
-const PROCESS_COMMAND_CONTEXT: &str = "tangram process command sync id v1";
-
-/// The key derivation context for the sync of a process's outcome objects.
-const PROCESS_OUTCOME_CONTEXT: &str = "tangram process outcome sync id v1";
+/// The key derivation context for a runner's sync.
+const RUNNER_CONTEXT: &str = "tangram runner sync id v1";
 
 #[derive(
 	Clone,
@@ -32,14 +29,10 @@ impl tg::sync::Id {
 		Self(tg::Id::new_uuidv7(tg::id::Kind::Sync))
 	}
 
-	/// Derive the ID of one of a process's syncs, so that every server computes the same sync for the process.
+	/// Derive the ID of a runner's sync, so that every server computes the same sync for the runner.
 	#[must_use]
-	pub fn with_process(process: &tg::process::Id, kind: tg::sync::join::Kind) -> Self {
-		let context = match kind {
-			tg::sync::join::Kind::Command => PROCESS_COMMAND_CONTEXT,
-			tg::sync::join::Kind::Outcome => PROCESS_OUTCOME_CONTEXT,
-		};
-		let hash = blake3::derive_key(context, &process.to_bytes());
+	pub fn with_runner(runner: &tg::runner::Id) -> Self {
+		let hash = blake3::derive_key(RUNNER_CONTEXT, &runner.to_bytes());
 		Self(tg::Id::new(tg::id::Kind::Sync, tg::id::Body::Blake3(hash)))
 	}
 

@@ -1514,11 +1514,14 @@ impl Component {
 		data: &tg::process::Data,
 		location: &tg::Location,
 	) -> tg::Result<Option<tokio::sync::oneshot::Receiver<tg::Result<()>>>> {
+		let runner = self
+			.local_runner_id(&session.server)
+			.ok_or_else(|| tg::error!("the runner is not configured"))?;
 		let mut data = data.clone();
 		Self::inherit_process_control_tokens(&mut data, location);
 		let objects = data.command.objects();
 		if objects.is_empty() {
-			let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Command);
+			let sync = tg::sync::Id::with_runner(&runner);
 			tangram_server_core::checkpoint!(
 				session.server,
 				"runner.process.command.sync.started",
@@ -1532,10 +1535,7 @@ impl Component {
 			.await;
 			return Ok(None);
 		}
-		let join = tg::sync::Join::Process(tg::sync::join::Process {
-			id: id.clone(),
-			kind: tg::sync::join::Kind::Command,
-		});
+		let join = tg::sync::Join::Runner(runner);
 		let receiver = self
 			.push_queue
 			.enqueue_process_push(
@@ -1544,6 +1544,7 @@ impl Component {
 				join,
 				location.clone(),
 				objects,
+				Some(id.clone()),
 			)
 			.await?;
 
@@ -1558,11 +1559,14 @@ impl Component {
 		data: &tg::process::Data,
 		shortcut: bool,
 	) -> tg::Result<Option<tokio::sync::oneshot::Receiver<tg::Result<()>>>> {
+		let runner = self
+			.local_runner_id(&session.server)
+			.ok_or_else(|| tg::error!("the runner is not configured"))?;
 		let mut data = data.clone();
 		Self::inherit_process_control_tokens(&mut data, location);
 		let objects = Self::process_control_outcome_objects(&data);
 		if objects.is_empty() {
-			let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Outcome);
+			let sync = tg::sync::Id::with_runner(&runner);
 			tangram_server_core::checkpoint!(
 				session.server,
 				"runner.process.outcome.sync.started",
@@ -1583,13 +1587,17 @@ impl Component {
 		} else {
 			tangram_index::runner::push::Priority::ScheduledOutcome
 		};
-		let join = tg::sync::Join::Process(tg::sync::join::Process {
-			id: id.clone(),
-			kind: tg::sync::join::Kind::Outcome,
-		});
+		let join = tg::sync::Join::Runner(runner);
 		let receiver = self
 			.push_queue
-			.enqueue_process_push(session, priority, join, location.clone(), objects)
+			.enqueue_process_push(
+				session,
+				priority,
+				join,
+				location.clone(),
+				objects,
+				Some(id.clone()),
+			)
 			.await?;
 
 		Ok(Some(receiver))

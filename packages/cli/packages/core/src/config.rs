@@ -2031,10 +2031,6 @@ pub struct Runner {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub progress_update_interval: Option<Duration>,
 
-	/// The maximum number of object pushes that the runner runs concurrently. Unlimited by default.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub push_concurrency: Option<usize>,
-
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub remote: Option<String>,
 

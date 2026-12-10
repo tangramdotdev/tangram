@@ -24,6 +24,7 @@ fn local_authorization_sync_token_collection_scales() {
 	let arg = tg::sync::Arg::default();
 	let mut graph = Graph::new(&arg, false);
 	let mut expected = tg::authorization::tokens::Entry::default();
+	let mut last_key = None;
 	let mut last = None;
 	for index in 0..count {
 		let id: tg::object::Id = tg::blob::Id::new(&index.to_le_bytes()).into();
@@ -43,21 +44,18 @@ fn local_authorization_sync_token_collection_scales() {
 		if index == 0 {
 			tokens.authorization.push(sync.clone());
 		}
-		let parents = index
-			.checked_sub(1)
-			.map(super::Parent::Object)
-			.into_iter()
-			.collect();
+		let parents = last_key.map(super::Parent::Object).into_iter().collect();
 		let node = super::ObjectNode {
 			local_permissions: Some(required),
 			local_tokens: tokens,
 			parents,
 			..Default::default()
 		};
-		graph
+		let node_key = graph
 			.nodes
 			.insert(id.clone().into(), super::Node::Object(node));
 		expected.authorization = vec![token, sync.clone()];
+		last_key = Some(node_key);
 		last = Some(id);
 	}
 	let id = last.unwrap();
@@ -83,6 +81,7 @@ fn ancestor_token_collection_scales() {
 		let arg = tg::sync::Arg::default();
 		let mut graph = Graph::new(&arg, false);
 		let mut expected = Vec::new();
+		let mut last_key = None;
 		let mut last = None;
 		for index in 0..count {
 			let id: tg::Id = tg::blob::Id::new(&index.to_le_bytes()).into();
@@ -100,18 +99,15 @@ fn ancestor_token_collection_scales() {
 			let tokens = tg::authorization::tokens::Entry {
 				authorization: vec![token],
 			};
-			let parents = index
-				.checked_sub(1)
-				.map(super::Parent::Object)
-				.into_iter()
-				.collect();
+			let parents = last_key.map(super::Parent::Object).into_iter().collect();
 			let node = super::ObjectNode {
 				local_tokens: tokens.clone(),
 				parents,
 				remote_tokens: tokens,
 				..Default::default()
 			};
-			graph.nodes.insert(id.clone(), super::Node::Object(node));
+			let node_key = graph.nodes.insert(id.clone(), super::Node::Object(node));
+			last_key = Some(node_key);
 			last = Some(id);
 		}
 		expected.sort_by_cached_key(ToString::to_string);
@@ -1179,18 +1175,13 @@ fn permutations<const N: usize>(values: [usize; N]) -> Vec<[usize; N]> {
 fn assert_object_reference(graph: &Graph, root: &tg::object::Id, granted: bool) {
 	// Walk the known edges to determine the inherited permissions.
 	let mut reachable = std::collections::BTreeSet::new();
-	let mut pending = vec![
-		graph
-			.nodes()
-			.get_index_of(&tg::Id::from(root.clone()))
-			.unwrap(),
-	];
-	while let Some(index) = pending.pop() {
-		if reachable.insert(index) {
+	let mut pending = vec![graph.nodes().get_key(&tg::Id::from(root.clone())).unwrap()];
+	while let Some(key) = pending.pop() {
+		if reachable.insert(key) {
 			pending.extend(
 				graph
 					.nodes()
-					.get_index(index)
+					.get_by_key(key)
 					.unwrap()
 					.1
 					.children()
@@ -1201,9 +1192,9 @@ fn assert_object_reference(graph: &Graph, root: &tg::object::Id, granted: bool) 
 	}
 
 	// Compare the stored facts with independent subtree walks.
-	for (index, (id, node)) in graph.nodes().iter().enumerate() {
+	for (key, id, node) in graph.nodes().iter() {
 		let node = node.unwrap_object_ref();
-		let (metadata, stored) = reference_object(graph, index);
+		let (metadata, stored) = reference_object(graph, key);
 		assert_eq!(
 			node.metadata()
 				.map_or_default(|metadata| metadata.subtree.clone()),
@@ -1222,25 +1213,20 @@ fn assert_object_reference(graph: &Graph, root: &tg::object::Id, granted: bool) 
 		let permissions = graph.object_local_permissions(&id.clone().try_into().unwrap());
 		assert_eq!(
 			!permissions.is_empty(),
-			node.marked() || granted && reachable.contains(&index)
+			node.marked() || granted && reachable.contains(&key)
 		);
 		assert_eq!(
 			permissions.contains(tg::authorization::permission::Set::Object(
 				tg::authorization::permission::object::Set::SUBTREE,
 			)),
-			stored || granted && reachable.contains(&index)
+			stored || granted && reachable.contains(&key)
 		);
 	}
 }
 
 // Recompute from the input node metadata and topology, without consulting any derived fields or counters.
-fn reference_object(graph: &Graph, index: usize) -> (tg::object::metadata::Subtree, bool) {
-	let node = graph
-		.nodes()
-		.get_index(index)
-		.unwrap()
-		.1
-		.unwrap_object_ref();
+fn reference_object(graph: &Graph, key: super::NodeKey) -> (tg::object::metadata::Subtree, bool) {
+	let node = graph.nodes().get_by_key(key).unwrap().1.unwrap_object_ref();
 	let Some(children) = node.children() else {
 		return (tg::object::metadata::Subtree::default(), false);
 	};
@@ -1279,12 +1265,12 @@ fn reference_process(
 	let children = node.children().map(|children| {
 		children
 			.iter()
-			.map(|index| {
+			.map(|key| {
 				reference_process(
 					graph,
 					graph
 						.nodes()
-						.get_index(*index)
+						.get_by_key(*key)
 						.unwrap()
 						.1
 						.unwrap_process_ref(),
@@ -1683,6 +1669,496 @@ fn verify_node_local_service_output_respects_root_subtree_scope() {
 			.unwrap()
 			.is_none()
 	);
+}
+
+#[test]
+fn multi_principal_marked_and_unmarked_isolation() {
+	let arg = tg::sync::Arg::default();
+	let mut graph = Graph::new(&arg, false);
+	let process_a = tg::process::Id::new();
+	let process_b = tg::process::Id::new();
+	let subject_a = tg::authorization::Subject::Process(process_a);
+	let subject_b = tg::authorization::Subject::Process(process_b);
+
+	// Subtree 1: fully transferred for process_a -> available for process_a, NOT for process_b until process_b proves it.
+	let transferred_root = tg::object::Id::from(tg::blob::Id::new(b"transferred-root"));
+	let transferred_child = tg::object::Id::from(tg::blob::Id::new(b"transferred-child"));
+	update_object(
+		&mut graph,
+		&transferred_root,
+		std::slice::from_ref(&transferred_child),
+	);
+	update_object(&mut graph, &transferred_child, &[]);
+	graph.update_object_subject_permissions(
+		&transferred_root,
+		&subject_a,
+		tg::authorization::permission::object::Set::NODE,
+	);
+	graph.update_object_subject_permissions(
+		&transferred_child,
+		&subject_a,
+		tg::authorization::permission::object::Set::NODE,
+	);
+	let subtree = tg::object::Availability { subtree: true };
+	assert!(graph.is_object_available_for_subject(&transferred_root, Some(&subject_a), &subtree));
+	assert!(!graph.is_object_available_for_subject(&transferred_root, Some(&subject_b), &subtree));
+
+	// Subtree 2: skipped via index hit for process_a (marked = false) -> NOT available for process_b.
+	let indexed_root = tg::object::Id::from(tg::blob::Id::new(b"indexed-root"));
+	let indexed_child = tg::object::Id::from(tg::blob::Id::new(b"indexed-child"));
+	update_object(
+		&mut graph,
+		&indexed_root,
+		std::slice::from_ref(&indexed_child),
+	);
+	let update = UpdateObjectLocalArg {
+		data: None,
+		id: &indexed_child,
+		marked: Some(false),
+		metadata: None,
+		permissions: None,
+		put: None,
+		requested: None,
+		storage: Some(tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE),
+	};
+	graph.update_object_local(update);
+	graph.update_object_subject_permissions(
+		&indexed_root,
+		&subject_a,
+		tg::authorization::permission::object::Set::NODE,
+	);
+	graph.update_object_subject_permissions(
+		&indexed_child,
+		&subject_a,
+		tg::authorization::permission::object::Set::SUBTREE,
+	);
+	assert!(graph.is_object_available_for_subject(&indexed_root, Some(&subject_a), &subtree));
+	assert!(!graph.is_object_available_for_subject(&indexed_root, Some(&subject_b), &subtree));
+
+	// Once process_b also proves indexed_root and indexed_child, indexed_root becomes available for process_b.
+	graph.update_object_subject_permissions(
+		&indexed_root,
+		&subject_b,
+		tg::authorization::permission::object::Set::NODE,
+	);
+	graph.update_object_subject_permissions(
+		&indexed_child,
+		&subject_b,
+		tg::authorization::permission::object::Set::SUBTREE,
+	);
+	assert!(graph.is_object_available_for_subject(&indexed_root, Some(&subject_b), &subtree));
+}
+
+#[test]
+fn roots_linger_and_gc_in_place() {
+	let arg = tg::sync::Arg::default();
+	let mut graph = Graph::new(&arg, false);
+	let process_0 = tg::process::Id::new();
+	let process_1 = tg::process::Id::new();
+	let root_0 = tg::object::Id::from(tg::blob::Id::new(b"root-0"));
+	let shared = tg::object::Id::from(tg::blob::Id::new(b"shared"));
+	let root_1 = tg::object::Id::from(tg::blob::Id::new(b"root-1"));
+
+	let subject_0 = tg::authorization::Subject::Process(process_0.clone());
+	let subject_1 = tg::authorization::Subject::Process(process_1.clone());
+
+	let root_entry_0 = super::Root {
+		availability: tg::Availability::Object(tg::object::Availability { subtree: true }),
+		flushing: false,
+		id: root_0.clone().into(),
+		principal: tg::Principal::Process(process_0.clone()),
+		public: false,
+		sequence: 0,
+	};
+	graph.insert_root(root_entry_0);
+	update_object(&mut graph, &root_0, std::slice::from_ref(&shared));
+	update_object(&mut graph, &shared, &[]);
+	graph.update_object_subject_permissions(
+		&root_0,
+		&subject_0,
+		tg::authorization::permission::object::Set::NODE,
+	);
+	graph.update_object_subject_permissions(
+		&shared,
+		&subject_0,
+		tg::authorization::permission::object::Set::NODE,
+	);
+
+	let complete = graph.take_complete_roots();
+	assert_eq!(complete.len(), 1);
+	assert_eq!(complete[0].sequence, 0);
+	assert!(graph.take_complete_roots().is_empty());
+
+	// Mark root 0 as indexed at t0; its nodes linger while within ttl and capacity.
+	let t0 = std::time::Instant::now();
+	graph.mark_root_indexed(0, t0);
+	assert_eq!(graph.gc(t0, std::time::Duration::from_secs(60), 10), 0);
+	assert!(graph.contains_node(&root_0.clone().into()));
+	assert!(graph.contains_node(&shared.clone().into()));
+
+	// Verify that a lingering node still answers sync.service verification for process_0, and rejects process_1.
+	let verify_0 = tg::sync::service::VerifyArg {
+		node: shared.clone().into(),
+		permissions: tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::SUBTREE,
+		),
+		principal: Some(tg::Principal::Process(process_0.clone())),
+		root: Some(root_0.clone().into()),
+		root_permissions: Some(tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::SUBTREE,
+		)),
+		storage: tg::storage::Set::Object(tg::object::storage::Set::SUBTREE),
+	};
+	assert!(
+		graph
+			.try_verify_node_local_service_output_for_principal(&verify_0)
+			.unwrap()
+			.is_some()
+	);
+	let verify_1 = tg::sync::service::VerifyArg {
+		node: shared.clone().into(),
+		permissions: tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::SUBTREE,
+		),
+		principal: Some(tg::Principal::Process(process_1.clone())),
+		root: Some(root_0.clone().into()),
+		root_permissions: Some(tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::SUBTREE,
+		)),
+		storage: tg::storage::Set::Object(tg::object::storage::Set::SUBTREE),
+	};
+	assert!(
+		graph
+			.try_verify_node_local_service_output_for_principal(&verify_1)
+			.unwrap()
+			.is_none()
+	);
+	let verify_1_storage_only = tg::sync::service::VerifyArg {
+		node: shared.clone().into(),
+		permissions: tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::empty(),
+		),
+		principal: Some(tg::Principal::Process(process_1.clone())),
+		root: None,
+		root_permissions: None,
+		storage: tg::storage::Set::Object(tg::object::storage::Set::NODE),
+	};
+	assert!(
+		graph
+			.try_verify_node_local_service_output_for_principal(&verify_1_storage_only)
+			.unwrap()
+			.is_none()
+	);
+	assert!(graph.node_local_received_for_principal(
+		&shared.clone().into(),
+		Some(&tg::Principal::Process(process_0))
+	));
+	assert!(!graph.node_local_received_for_principal(
+		&shared.clone().into(),
+		Some(&tg::Principal::Process(process_1.clone()))
+	));
+
+	// Pin shared with a new unindexed root_1; GC past ttl evicts root_0 while keeping root_1 and shared.
+	let root_entry_1 = super::Root {
+		availability: tg::Availability::Object(tg::object::Availability { subtree: true }),
+		flushing: false,
+		id: root_1.clone().into(),
+		principal: tg::Principal::Process(process_1),
+		public: false,
+		sequence: 1,
+	};
+	graph.insert_root(root_entry_1);
+	update_object(&mut graph, &root_1, std::slice::from_ref(&shared));
+	graph.update_object_subject_permissions(
+		&root_1,
+		&subject_1,
+		tg::authorization::permission::object::Set::NODE,
+	);
+	graph.update_object_subject_permissions(
+		&shared,
+		&subject_1,
+		tg::authorization::permission::object::Set::NODE,
+	);
+	let t1 = t0 + std::time::Duration::from_secs(120);
+	assert_eq!(graph.gc(t1, std::time::Duration::from_secs(60), 10), 1);
+	assert!(!graph.contains_node(&root_0.clone().into()));
+	assert!(graph.contains_node(&root_1.clone().into()));
+	assert!(graph.contains_node(&shared.clone().into()));
+
+	// After marking root_1 as indexed and advancing past ttl, both remaining nodes are collected in-place.
+	graph.mark_root_indexed(1, t1);
+	let t2 = t1 + std::time::Duration::from_secs(120);
+	assert_eq!(graph.gc(t2, std::time::Duration::from_secs(60), 10), 2);
+	assert!(graph.nodes().is_empty());
+}
+
+#[test]
+fn object_root_node_only_availability_completes_without_children() {
+	let arg = tg::sync::Arg::default();
+	let mut graph = Graph::new(&arg, false);
+	let process = tg::process::Id::new();
+	let subject = tg::authorization::Subject::Process(process.clone());
+	let parent = tg::object::Id::from(tg::blob::Id::new(b"node-only-parent"));
+	let missing_child = tg::object::Id::from(tg::blob::Id::new(b"node-only-missing-child"));
+
+	let root = super::Root {
+		availability: tg::Availability::Object(tg::object::Availability { subtree: false }),
+		flushing: false,
+		id: parent.clone().into(),
+		principal: tg::Principal::Process(process),
+		public: false,
+		sequence: 0,
+	};
+	graph.insert_root(root);
+
+	update_object(&mut graph, &parent, std::slice::from_ref(&missing_child));
+	graph.update_object_subject_permissions(
+		&parent,
+		&subject,
+		tg::authorization::permission::object::Set::NODE,
+	);
+
+	// Subtree availability is still false, while node-only availability is complete.
+	assert!(!graph.is_object_available_for_subject(
+		&parent,
+		Some(&subject),
+		&tg::object::Availability { subtree: true },
+	));
+	let complete = graph.take_complete_roots();
+	assert_eq!(complete.len(), 1);
+	assert_eq!(complete[0].sequence, 0);
+}
+
+#[test]
+fn process_roots_respect_availability_per_subject_and_gc() {
+	let arg = tg::sync::Arg::default();
+	let mut graph = Graph::new(&arg, false);
+	let principal_a_id = tg::process::Id::new();
+	let principal_b_id = tg::process::Id::new();
+	let subject_a = tg::authorization::Subject::Process(principal_a_id.clone());
+	let subject_b = tg::authorization::Subject::Process(principal_b_id.clone());
+
+	let parent_id = tg::process::Id::new();
+	let child_id = tg::process::Id::new();
+	let command_id = tg::command::Id::new(b"process-root-command");
+	let output_id = tg::object::Id::from(tg::blob::Id::new(b"process-root-output"));
+
+	let mut child_data = process_data(&command_id, Some(&[]));
+	child_data.output = Some(tg::Referent::with_node(tg::value::Data::Object(
+		tg::Referent::with_node(output_id.clone()),
+	)));
+	let parent_data = process_data(&command_id, Some(std::slice::from_ref(&child_id)));
+
+	// Register a process root requiring subtree + subtree_output_objects for principal_a.
+	let root_a = super::Root {
+		availability: tg::Availability::Process(tg::process::Availability {
+			subtree: true,
+			subtree_output_objects: true,
+			..Default::default()
+		}),
+		flushing: false,
+		id: parent_id.clone().into(),
+		principal: tg::Principal::Process(principal_a_id.clone()),
+		public: false,
+		sequence: 0,
+	};
+	graph.insert_root(root_a);
+
+	// Register a second root for principal_b on the same process; it must stay isolated.
+	let root_b = super::Root {
+		availability: tg::Availability::Process(tg::process::Availability {
+			subtree: true,
+			subtree_output_objects: true,
+			..Default::default()
+		}),
+		flushing: false,
+		id: parent_id.clone().into(),
+		principal: tg::Principal::Process(principal_b_id.clone()),
+		public: false,
+		sequence: 1,
+	};
+	graph.insert_root(root_b);
+
+	// Store parent and child processes and grant subject_a NODE on both, without output_id yet.
+	graph.update_process_local(UpdateProcessLocalArg {
+		data: Some(&parent_data),
+		id: &parent_id,
+		marked: Some(true),
+		metadata: None,
+		permissions: None,
+		requested: None,
+		storage: Some(tg::process::storage::Set::NODE),
+	});
+	graph.update_process_local(UpdateProcessLocalArg {
+		data: Some(&child_data),
+		id: &child_id,
+		marked: Some(true),
+		metadata: None,
+		permissions: None,
+		requested: None,
+		storage: Some(tg::process::storage::Set::NODE),
+	});
+	graph.update_process_subject_permissions(
+		&parent_id,
+		&subject_a,
+		tg::authorization::permission::process::Set::NODE,
+	);
+	graph.update_process_subject_permissions(
+		&child_id,
+		&subject_a,
+		tg::authorization::permission::process::Set::NODE,
+	);
+
+	// Subtree without output objects is not yet complete for root_a.
+	assert!(graph.take_complete_roots().is_empty());
+
+	// Failing a missing output object for principal_b fails root_b without touching root_a.
+	let failed = graph.fail_roots_depending_on(
+		&output_id.clone().into(),
+		Some(&tg::Principal::Process(principal_b_id.clone())),
+	);
+	assert_eq!(failed.len(), 1);
+	assert_eq!(failed[0].sequence, 1);
+
+	// Store output_id and prove it for subject_a -> root_a becomes complete!
+	update_object(&mut graph, &output_id, &[]);
+	graph.update_object_subject_permissions(
+		&output_id,
+		&subject_a,
+		tg::authorization::permission::object::Set::NODE,
+	);
+	let complete = graph.take_complete_roots();
+	assert_eq!(complete.len(), 1);
+	assert_eq!(complete[0].sequence, 0);
+
+	// Verify sync.service verification answers for principal_a and rejects principal_b.
+	let verify_a = tg::sync::service::VerifyArg {
+		node: output_id.clone().into(),
+		permissions: tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::SUBTREE,
+		),
+		principal: Some(tg::Principal::Process(principal_a_id)),
+		root: Some(parent_id.clone().into()),
+		root_permissions: Some(tg::authorization::permission::Set::Process(
+			tg::authorization::permission::process::Set::SUBTREE_OUTPUT_OBJECTS,
+		)),
+		storage: tg::storage::Set::Object(tg::object::storage::Set::SUBTREE),
+	};
+	assert!(
+		graph
+			.try_verify_node_local_service_output_for_principal(&verify_a)
+			.unwrap()
+			.is_some()
+	);
+	let verify_b = tg::sync::service::VerifyArg {
+		principal: Some(tg::Principal::Process(principal_b_id)),
+		..verify_a
+	};
+	assert!(
+		graph
+			.try_verify_node_local_service_output_for_principal(&verify_b)
+			.unwrap()
+			.is_none()
+	);
+	let _ = subject_b;
+
+	// Mark root_a as indexed and verify GC collects process + child process + objects in-place after ttl.
+	let t0 = std::time::Instant::now();
+	graph.mark_root_indexed(0, t0);
+	assert_eq!(graph.gc(t0, std::time::Duration::from_secs(60), 10), 0);
+	let t1 = t0 + std::time::Duration::from_secs(120);
+	assert!(graph.gc(t1, std::time::Duration::from_secs(60), 10) >= 3);
+	assert!(!graph.contains_node(&parent_id.into()));
+	assert!(!graph.contains_node(&child_id.into()));
+	assert!(!graph.contains_node(&output_id.into()));
+}
+
+#[test]
+fn received_stored_and_object_stored_subtree() {
+	let arg = tg::sync::Arg::default();
+	let mut graph = Graph::new(&arg, false);
+	let process = tg::process::Id::new();
+	let subject = tg::authorization::Subject::Process(process);
+	let parent = tg::object::Id::from(tg::directory::Id::new(b"received-parent"));
+	let marked_child = tg::file::Id::new(b"received-marked-child");
+	let indexed_child = tg::file::Id::new(b"received-indexed-child");
+	let parent_id = tg::Id::from(parent.clone());
+
+	// Receiving bytes sets `received` and records children without marking the node stored or available.
+	let entries = std::collections::BTreeMap::from([
+		(
+			"0".to_owned(),
+			tg::graph::data::Edge::Object(tg::artifact::Id::from(marked_child.clone())),
+		),
+		(
+			"1".to_owned(),
+			tg::graph::data::Edge::Object(tg::artifact::Id::from(indexed_child.clone())),
+		),
+	]);
+	let parent_data = tg::object::Data::Directory(tg::directory::Data::Node(
+		tg::graph::data::Directory::Leaf(tg::graph::data::DirectoryLeaf { entries }),
+	));
+	let mut expected_children = std::collections::BTreeSet::new();
+	parent_data.children(&mut expected_children);
+	let expected_children = expected_children.into_iter().collect::<Vec<_>>();
+	let arg = UpdateObjectLocalArg {
+		data: Some(&parent_data),
+		id: &parent,
+		marked: None,
+		metadata: None,
+		permissions: None,
+		put: None,
+		requested: None,
+		storage: None,
+	};
+	graph.update_object_local(arg);
+	graph.mark_node_received(&parent_id);
+	assert!(graph.node_received(&parent_id));
+	assert!(!graph.node_stored(&parent_id));
+	assert!(!graph.object_stored_subtree(&parent));
+	assert_eq!(
+		graph.object_children(&parent),
+		Some(expected_children.clone())
+	);
+	graph.update_object_subject_permissions(
+		&parent,
+		&subject,
+		tg::authorization::permission::object::Set::NODE,
+	);
+	assert!(!graph.is_object_available_for_subject(
+		&parent,
+		Some(&subject),
+		&tg::object::Availability { subtree: false },
+	));
+
+	// Once the parent is stored and its children are stored (one marked, one indexed), `object_stored_subtree` is true.
+	let arg = UpdateObjectLocalArg {
+		data: None,
+		id: &parent,
+		marked: Some(true),
+		metadata: None,
+		permissions: None,
+		put: None,
+		requested: None,
+		storage: Some(tg::object::storage::Set::NODE),
+	};
+	graph.update_object_local(arg);
+	assert!(graph.node_stored(&parent_id));
+	assert!(!graph.object_stored_subtree(&parent));
+
+	update_object(&mut graph, &expected_children[0], &[]);
+	let indexed_update = UpdateObjectLocalArg {
+		data: None,
+		id: &expected_children[1],
+		marked: Some(false),
+		metadata: None,
+		permissions: None,
+		put: None,
+		requested: None,
+		storage: Some(tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE),
+	};
+	graph.update_object_local(indexed_update);
+	assert!(graph.object_stored_subtree(&parent));
 }
 
 // Create a branch whose second child is a leaf of two files, which are the root graph's nodes at indices two and three.

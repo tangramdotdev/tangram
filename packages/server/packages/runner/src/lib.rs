@@ -86,7 +86,7 @@ impl Component {
 		);
 
 		// Create the push queue and sandbox tasks.
-		let push_queue = crate::push::Queue::new(arg.config.runner.push_concurrency);
+		let push_queue = crate::push::Queue::new();
 		let sandbox_tasks = tangram_futures::task::Map::default();
 
 		// Prepare the runner's reusable sandbox assets.
@@ -1570,6 +1570,17 @@ impl tangram_server_core::runner::Component for Component {
 			.boxed()
 	}
 
+	fn enqueue_scheduled_command<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		location: tg::Location,
+		objects: Vec<tg::Referent<tg::object::Id>>,
+	) -> BoxFuture<'a, tg::Result<()>> {
+		self.push_queue
+			.enqueue_scheduled_command(session, location, objects)
+			.boxed()
+	}
+
 	fn local_runner_id(&self, server: &tangram_server_core::Server) -> Option<tg::runner::Id> {
 		self.local_runner_id(server)
 	}
@@ -1583,17 +1594,6 @@ impl tangram_server_core::runner::Component for Component {
 	) -> tokio::sync::oneshot::Receiver<tg::Result<()>> {
 		self.push_queue
 			.push_attach_command(session, location, nonce, objects)
-	}
-
-	fn push_scheduled_command<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		location: tg::Location,
-		objects: Vec<tg::Referent<tg::object::Id>>,
-	) -> BoxFuture<'a, tg::Result<Vec<tg::Referent<tg::Id>>>> {
-		self.push_queue
-			.push_scheduled_command(session, location, objects)
-			.boxed()
 	}
 
 	fn resolve_sandbox_backend(

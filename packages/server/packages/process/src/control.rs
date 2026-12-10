@@ -29,13 +29,6 @@ pub(crate) struct ClientMessage(pub(crate) tg::process::control::ClientMessage);
 #[derive(Clone)]
 pub(crate) struct ServerMessage(pub(crate) tg::process::control::ServerMessage);
 
-/// The syncs that push a process's command objects and outcome objects, so that each push is a transfer of its own.
-#[derive(Clone)]
-struct Syncs {
-	command: tg::Referent<tg::sync::Id>,
-	outcome: tg::Referent<tg::sync::Id>,
-}
-
 struct IndexProcessControlArg {
 	assign: bool,
 	boot: u64,
@@ -163,21 +156,6 @@ impl Component {
 			..session.context.clone()
 		};
 		let process_session = session.server.session(&context);
-
-		// An in-process runner stores its outcome locally, so it needs no syncs.
-		let syncs = if local_process_control {
-			None
-		} else {
-			let command = process_session.server.components.sync.refresh_sync(
-				&process_session,
-				tg::sync::Id::with_process(&id, tg::sync::join::Kind::Command),
-			)?;
-			let outcome = process_session.server.components.sync.refresh_sync(
-				&process_session,
-				tg::sync::Id::with_process(&id, tg::sync::join::Kind::Outcome),
-			)?;
-			Some(Syncs { command, outcome })
-		};
 		let mut parent = None;
 		let resumed = matches!(&arg.mode, tg::process::control::Mode::Resume { .. });
 		match arg.mode {
@@ -199,14 +177,10 @@ impl Component {
 
 				// Restore the runner that hosts the process's sandbox, so that the service of a resumed process answers its runner as the service of its start did.
 				if runner.is_none()
+					&& !local_process_control
 					&& let Some(sandbox) = &process.sandbox
 				{
-					runner = session
-						.server
-						.index
-						.try_get_sandbox(sandbox)
-						.await?
-						.and_then(|sandbox| sandbox.runner);
+					runner = Self::try_resolve_sandbox_runner(session, sandbox).await?;
 				}
 			},
 			tg::process::control::Mode::Start(start) => {
@@ -240,16 +214,28 @@ impl Component {
 						return Err(error);
 					},
 				};
+
+				// Resolve the runner hosting the process's sandbox after start verification succeeds.
+				if runner.is_none()
+					&& !local_process_control
+					&& let Some(sandbox) = &data.sandbox
+				{
+					runner = Self::try_resolve_sandbox_runner(session, sandbox).await?;
+				}
 				parent.clone_from(&start_parent);
 				options.tokens.clear();
 
-				// Associate the command with the command sync only on the shortcut path, where the runner pushes the command objects under it.
-				if shortcut && let Some(syncs) = &syncs {
+				// Associate the command with the runner sync only on the shortcut path, where the runner pushes the command objects under it.
+				let sync = runner
+					.as_ref()
+					.filter(|_| !local_process_control)
+					.map(tg::sync::Id::with_runner);
+				if shortcut && let Some(sync) = &sync {
 					Self::add_process_command_sync_tokens(
 						&process_session,
 						&tg::Principal::Process(id.clone()),
 						&mut data,
-						&syncs.command.node,
+						sync,
 					)?;
 				}
 				let index_arg = IndexProcessControlArg {
@@ -280,12 +266,18 @@ impl Component {
 				}
 			},
 		}
+
+		// An in-process runner stores its outcome locally, so it needs no sync.
+		let sync = runner
+			.as_ref()
+			.filter(|_| !local_process_control)
+			.map(tg::sync::Id::with_runner);
+
 		// Answer the requests for the process for as long as the connection lasts.
 		let service_arg = service::Arg {
 			indexed: resumed,
 			parent,
 			runner,
-			syncs: syncs.is_some(),
 		};
 		let service = self.spawn_process_control_service_task(&process_session, &id, service_arg);
 
@@ -346,7 +338,7 @@ impl Component {
 			let session = process_session.clone();
 			let id = id.clone();
 			let forwarded_requests = forwarded_requests.clone();
-			let syncs = syncs.clone();
+			let sync = sync.clone();
 			move |_| async move {
 				while let Some(message) = control.recv_without_ack().await? {
 					match message {
@@ -407,23 +399,25 @@ impl Component {
 							match request.arg {
 								tg::process::control::ClientRequestArg::Finish(arg) => {
 									let result = async {
-										let command_sync = syncs
+										let command_sync = sync
 											.as_ref()
 											.filter(|_| shortcut)
-											.map(|syncs| {
-												session.server.components.sync.refresh_sync(
-													&session,
-													syncs.command.node.clone(),
-												)
+											.map(|sync| {
+												session
+													.server
+													.components
+													.sync
+													.refresh_sync(&session, sync.clone())
 											})
 											.transpose()?;
-										let outcome_sync = syncs
+										let outcome_sync = sync
 											.as_ref()
-											.map(|syncs| {
-												session.server.components.sync.refresh_sync(
-													&session,
-													syncs.outcome.node.clone(),
-												)
+											.map(|sync| {
+												session
+													.server
+													.components
+													.sync
+													.refresh_sync(&session, sync.clone())
 											})
 											.transpose()?;
 										component
@@ -459,14 +453,14 @@ impl Component {
 							if let Some(tg::process::control::ClientResponseOutput::Get(output)) =
 								&mut response.output
 							{
-								output.sync = syncs
+								output.sync = sync
 									.as_ref()
-									.map(|syncs| {
+									.map(|sync| {
 										session
 											.server
 											.components
 											.sync
-											.refresh_sync(&session, syncs.outcome.node.clone())
+											.refresh_sync(&session, sync.clone())
 									})
 									.transpose()?;
 							}
@@ -782,6 +776,31 @@ impl Component {
 			));
 		}
 		Ok(())
+	}
+
+	pub(crate) async fn try_resolve_sandbox_runner(
+		session: &Session,
+		sandbox: &tg::sandbox::Id,
+	) -> tg::Result<Option<tg::runner::Id>> {
+		let runner = session
+			.server
+			.index
+			.try_get_sandbox(sandbox)
+			.await
+			.map_err(
+				|error| tg::error!(!error, %sandbox, "failed to get the sandbox from the index"),
+			)?
+			.and_then(|sandbox| sandbox.runner);
+		if runner.is_some() {
+			return Ok(runner);
+		}
+		let runner = session
+			.server
+			.components
+			.sandbox
+			.try_get_sandbox_control_runner(sandbox)
+			.await?;
+		Ok(runner)
 	}
 
 	fn process_control_server_response(
