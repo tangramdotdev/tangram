@@ -67,10 +67,10 @@ pub struct CleanBatchArg {
 	pub usage: Option<tangram_index::clean::Usage>,
 }
 
-/// The archive items and the index writes to enqueue with an indexer.
+/// The archive writes and the index writes to enqueue with an indexer.
 #[derive(Clone, Debug, Default)]
 pub struct EnqueueArg {
-	pub archive: crate::archive::batch::Arg,
+	pub archive: crate::archive::write::Arg,
 	pub index: tangram_index::write::Arg,
 }
 

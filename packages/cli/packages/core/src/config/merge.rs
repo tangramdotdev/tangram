@@ -135,6 +135,7 @@ merge! {
 		stream_window_size,
 	}
 	super::Indexer {
+		archive_writer: section,
 		billing_cleanup: section,
 		cache: section,
 		capture,
@@ -142,20 +143,22 @@ merge! {
 		database_index_queue,
 		enqueue: section,
 		id,
+		index_writer: section,
 		log_cache,
 		object_cache: section,
 		queue: section,
 		request: section,
 		retry: section,
 		updates: section,
-		writer: section,
 	}
+	super::IndexerArchiveWriter { concurrency, retry: section, sequence_reservation_size }
 	super::IndexerEnqueue { request_size, retry: section }
+	super::IndexerIndexWriter { concurrency, retry: section, sequence_reservation_size }
 	super::IndexerBillingCleanup { poll_interval, webhook_time_to_live }
 	super::IndexerCache { poll_interval }
 	super::IndexerObjectCache { partitions: section }
 	super::IndexerPartitions { end, start }
-	super::IndexerQueue { memory }
+	super::IndexerQueue { channel_capacity, concurrency, memory }
 	super::IndexerRequest {
 		channel_capacity,
 		concurrency,
@@ -165,7 +168,6 @@ merge! {
 		timeout,
 		wait_concurrency,
 	}
-	super::IndexerWriter { channel_capacity, concurrency }
 	super::IndexerUpdates {
 		max_process_depth,
 		permissions: section,
@@ -176,9 +178,7 @@ merge! {
 	}
 	super::IndexerUpdate { batch_size, concurrency, partitions: section }
 	super::Object {
-		archive_queue: section,
 		cache: section,
-		index_queue: section,
 		permission_time_to_live,
 		permission_time_to_touch,
 		put_timeout,
@@ -188,8 +188,6 @@ merge! {
 		time_to_touch,
 	}
 	super::ObjectCache { batch_size, capacity, partition_total, poll_interval }
-	super::ArchiveQueue { concurrency, retry: section, sequence_reservation_size }
-	super::IndexQueue { concurrency, retry: section, sequence_reservation_size }
 	super::Process {
 		attach: section,
 		children_wakeup_interval,

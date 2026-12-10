@@ -53,15 +53,15 @@ fn drops_only_written_payloads_when_over_the_memory_limit() {
 	let sequence = queues.try_allocate_sequence(Kind::Index).unwrap();
 	queues.insert_entry(Kind::Index, sequence, bytes::Bytes::from_static(b"one"));
 	assert_eq!(queues.memory.used, 7);
-	assert!(!queues.write_finished(Kind::Index, 0));
-	assert!(!queues.write_finished(Kind::Index, 1));
+	assert!(!queues.queue_item_write_finished(Kind::Index, 0));
+	assert!(!queues.queue_item_write_finished(Kind::Index, 1));
 
 	// Drop the payload once its write finishes.
-	queues.finish_write(Kind::Index, 1, true);
+	queues.finish_queue_item_write(Kind::Index, 1, true);
 	assert_eq!(queues.memory.used, 4);
-	queues.finish_write(Kind::Index, 0, false);
-	assert!(queues.write_finished(Kind::Index, 0));
-	assert!(queues.write_finished(Kind::Index, 1));
+	queues.finish_queue_item_write(Kind::Index, 0, false);
+	assert!(queues.queue_item_write_finished(Kind::Index, 0));
+	assert!(queues.queue_item_write_finished(Kind::Index, 1));
 	assert_eq!(queues.memory.used, 4);
 
 	// Read the dropped payload from the cache.

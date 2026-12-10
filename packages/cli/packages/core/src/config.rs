@@ -1061,6 +1061,9 @@ pub struct LmdbIndex {
 #[serde(deny_unknown_fields)]
 pub struct Indexer {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub archive_writer: Option<IndexerArchiveWriter>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub billing_cleanup: Option<IndexerBillingCleanup>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1082,6 +1085,9 @@ pub struct Indexer {
 	pub id: Option<tg::indexer::Id>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub index_writer: Option<IndexerIndexWriter>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub log_cache: Option<BoolOr<IndexerLogCache>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1098,15 +1104,38 @@ pub struct Indexer {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub updates: Option<IndexerUpdates>,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IndexerArchiveWriter {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub concurrency: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub writer: Option<IndexerWriter>,
+	pub retry: Option<Retry>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub sequence_reservation_size: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IndexerIndexWriter {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub concurrency: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub retry: Option<Retry>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub sequence_reservation_size: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerEnqueue {
-	/// The maximum number of encoded bytes of archive items and index writes in each indexer request.
+	/// The maximum number of encoded bytes of archive writes and index writes in each indexer request.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request_size: Option<usize>,
 
@@ -1205,6 +1234,12 @@ pub struct IndexerPartitions {
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerQueue {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub channel_capacity: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub concurrency: Option<usize>,
+
 	/// The maximum number of queue entry payload bytes to hold in memory.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub memory: Option<usize>,
@@ -1241,16 +1276,6 @@ pub struct IndexerRequest {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub wait_concurrency: Option<usize>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerWriter {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
 }
 
 #[serde_as]
@@ -1365,13 +1390,7 @@ pub struct NatsMessenger {
 #[serde(deny_unknown_fields)]
 pub struct Object {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub archive_queue: Option<ArchiveQueue>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<ObjectCache>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub index_queue: Option<IndexQueue>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(
@@ -1421,32 +1440,6 @@ pub struct ObjectCache {
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub poll_interval: Option<Duration>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ArchiveQueue {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry: Option<Retry>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub sequence_reservation_size: Option<u64>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexQueue {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry: Option<Retry>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub sequence_reservation_size: Option<u64>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]

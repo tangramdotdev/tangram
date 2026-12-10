@@ -1,8 +1,8 @@
 use {tangram_archive as archive, tangram_client::prelude::*};
 
-pub use archive::object;
+pub use {self::write::Write, archive::object};
 
-pub mod batch;
+pub mod write;
 
 #[derive(derive_more::IsVariant, derive_more::TryUnwrap, derive_more::Unwrap)]
 #[try_unwrap(ref)]

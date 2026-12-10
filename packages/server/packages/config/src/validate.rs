@@ -253,8 +253,8 @@ impl Config {
 				self.indexer.request.channel_capacity,
 			),
 			(
-				"indexer writer channel capacity",
-				self.indexer.writer.channel_capacity,
+				"indexer queue channel capacity",
+				self.indexer.queue.channel_capacity,
 			),
 			(
 				"process attach high priority channel capacity",
@@ -695,9 +695,9 @@ impl Config {
 					"the indexer request concurrency must be greater than zero"
 				));
 			}
-			if indexer.writer.concurrency == 0 {
+			if indexer.queue.concurrency == 0 {
 				return Err(tg::error!(
-					"the indexer writer concurrency must be greater than zero"
+					"the indexer queue concurrency must be greater than zero"
 				));
 			}
 			if indexer.enqueue.request_size == 0 {
@@ -830,29 +830,29 @@ impl Config {
 			));
 		}
 
-		// Validate the archive queue configuration.
-		let queue = &self.object.archive_queue;
-		if queue.concurrency == 0 {
+		// Validate the archive writer configuration.
+		let writer = &self.indexer.archive_writer;
+		if writer.concurrency == 0 {
 			return Err(tg::error!(
-				"the archive queue concurrency must be greater than zero"
+				"the indexer archive writer concurrency must be greater than zero"
 			));
 		}
-		if queue.sequence_reservation_size == 0 {
+		if writer.sequence_reservation_size == 0 {
 			return Err(tg::error!(
-				"the archive queue sequence reservation size must be greater than zero"
+				"the indexer archive writer sequence reservation size must be greater than zero"
 			));
 		}
 
-		// Validate the index queue configuration.
-		let queue = &self.object.index_queue;
-		if queue.concurrency == 0 {
+		// Validate the index writer configuration.
+		let writer = &self.indexer.index_writer;
+		if writer.concurrency == 0 {
 			return Err(tg::error!(
-				"the index queue concurrency must be greater than zero"
+				"the indexer index writer concurrency must be greater than zero"
 			));
 		}
-		if queue.sequence_reservation_size == 0 {
+		if writer.sequence_reservation_size == 0 {
 			return Err(tg::error!(
-				"the index queue sequence reservation size must be greater than zero"
+				"the indexer index writer sequence reservation size must be greater than zero"
 			));
 		}
 
@@ -1119,8 +1119,8 @@ impl Config {
 		validate_retry(&self.indexer.enqueue.retry, "indexer enqueue")?;
 		validate_retry(&self.indexer.request.retry, "indexer request")?;
 		validate_retry(&self.indexer.retry, "indexer")?;
-		validate_retry(&self.object.archive_queue.retry, "object archive queue")?;
-		validate_retry(&self.object.index_queue.retry, "object index queue")?;
+		validate_retry(&self.indexer.archive_writer.retry, "indexer archive writer")?;
+		validate_retry(&self.indexer.index_writer.retry, "indexer index writer")?;
 		validate_retry(&self.process.push_retry, "process push")?;
 		validate_retry(&self.process.stdio_open_retry, "process stdio open")?;
 		validate_retry(&self.process.stdio_relay_retry, "process stdio relay")?;
