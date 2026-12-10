@@ -14,6 +14,7 @@ def require-command [command: string, help: string] {
 }
 
 def main [
+	--bootstrap # Skip the check of the secrets, because a release without a Tangram server reads the keys from the key bucket.
 	--prebuilt # Skip the Rust toolchain check, because the tangram executable and the VFS provider library are already built.
 	--signing
 	--release # Check the secrets that hold the Developer ID identity and the App Store Connect API key, and the Developer ID provisioning profile of the file system extension, instead of a development identity.
@@ -64,7 +65,8 @@ def main [
 				help: "Create a Developer ID provisioning profile for the extension's bundle identifier with the FSKit Module capability, and commit it there."
 			}
 		}
-		for secret in [release/developer-id release/app-store-connect-key release/app-store-connect-key-ids] {
+		let secrets = if $bootstrap { [] } else { [release/developer-id release/app-store-connect-key release/app-store-connect-key-ids] }
+		for secret in $secrets {
 			let output = (^tg secret get --local $secret | complete)
 			if $output.exit_code != 0 {
 				error make {

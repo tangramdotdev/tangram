@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import * as bootstrap from "./bootstrap.ts";
 import * as file from "./file.ts";
 import * as source from "./source.ts";
 import * as stage from "./stage.ts";
@@ -66,7 +67,12 @@ export const compile = async (target: Target, options: { retry: boolean }) => {
 
 			// Record the provenance of the files, which requires every file of the target, and stage them.
 			await source.assertRevision(commit);
-			await stage.record(temporary, target, commit, artifact.id);
+			await stage.record(
+				temporary,
+				target,
+				commit,
+				bootstrap.enabled ? undefined : artifact.id,
+			);
 			await stage.install(temporary, target, commit);
 		},
 	);

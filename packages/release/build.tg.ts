@@ -40,8 +40,9 @@ import spec from "./rpm/tangram.spec" with { type: "file" };
 import enter from "./smoke/enter.sh" with { type: "file" };
 import service from "./systemd/tangram.service" with { type: "file" };
 
-/** The arg of a package build: the release target's compiled directory with its `tangram` executable, the target, and the release version. */
+/** The arg of a package build: the release target's compiled directory with its `tangram` executable, the target, the release version, and the version of glibc that the executable requires when it is not the release's. */
 export type Arg = {
+	glibcVersion?: string | undefined;
 	release: tg.Directory;
 	target: string;
 	version: string;
@@ -140,7 +141,7 @@ export const deb = async (arg: Arg) => {
 Version: ${arg.version}
 Architecture: ${architecture}
 Maintainer: Tangram <support@tangram.dev>
-Depends: adduser, ca-certificates, fuse3, init-system-helpers, iptables, libcap-ng0, libc6 (>= ${glibcVersion}), libgcc-s1, nftables, passt, squashfs-tools, systemd
+Depends: adduser, ca-certificates, fuse3, init-system-helpers, iptables, libcap-ng0, libc6 (>= ${arg.glibcVersion ?? glibcVersion}), libgcc-s1, nftables, passt, squashfs-tools, systemd
 Homepage: https://tangram.dev
 Description: Tangram build system and package manager
  Includes the Tangram CLI and a systemd-managed server.

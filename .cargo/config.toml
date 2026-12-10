@@ -1,7 +1,6 @@
 [env]
 MACOSX_DEPLOYMENT_TARGET = "26.0"
 PYO3_CONFIG_FILE = { value = "packages/python/packages/build/pyo3.txt", relative = true }
-RUSTY_V8_MIRROR = "https://github.com/denoland/rusty_v8/releases/download"
 # Set the source date that the rustc proxy sets, so that a build with Cargo alone and a build through Tangram reuse each other's outputs.
 SOURCE_DATE_EPOCH = "946684800"
 

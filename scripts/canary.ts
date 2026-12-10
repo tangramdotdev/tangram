@@ -1,18 +1,35 @@
 import { $ } from "bun";
 import fs from "node:fs";
 import path from "node:path";
+import { compile } from "../packages/release/src/compile.ts";
 
 await $`rm -rf release && mkdir release`;
 
 const hash = (await $`python3 scripts/version.py`).text().trim();
 
-await $`cargo build --release --target aarch64-apple-darwin --target aarch64-unknown-linux-gnu --target x86_64-apple-darwin --target x86_64-unknown-linux-gnu`.env(
-	{
-		...process.env,
-		NODE_PATH: `${process.env.PWD}/node_modules`,
-		TANGRAM_CLI_COMMIT_HASH: hash,
-	},
-);
+// Compile each target with Cargo alone, or with the release's compilation, whose files replace Cargo's.
+if (process.argv.includes("--bootstrap")) {
+	await $`cargo build --release --target aarch64-apple-darwin --target aarch64-unknown-linux-gnu --target x86_64-apple-darwin --target x86_64-unknown-linux-gnu`.env(
+		{
+			...process.env,
+			TANGRAM_CLI_COMMIT_HASH: hash,
+		},
+	);
+} else {
+	const targets = {
+		"aarch64-darwin": "aarch64-apple-darwin",
+		"aarch64-linux-gnu": "aarch64-unknown-linux-gnu",
+		"x86_64-darwin": "x86_64-apple-darwin",
+		"x86_64-linux-gnu": "x86_64-unknown-linux-gnu",
+	} as const;
+	await Promise.all(
+		Object.entries(targets).map(async ([target, triple]) => {
+			await compile(target as keyof typeof targets, { retry: false });
+			await $`mkdir -p target/${triple}/release && mv release/tangram_${target} target/${triple}/release/tangram`;
+		}),
+	);
+	await $`rm -rf release && mkdir release`;
+}
 
 let releasePath: string;
 let archiveName: string;

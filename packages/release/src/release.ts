@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { parse, type ReleaseArg } from "./args.ts";
+import { type Command, parse, type ReleaseArg } from "./args.ts";
+import * as bootstrap from "./bootstrap.ts";
 import { compile } from "./compile.ts";
 import * as file from "./file.ts";
 import * as image from "./image.ts";
@@ -33,7 +34,19 @@ const localBuild = "pass --stage compile --stage package for a local build";
 /** Release Tangram, or run another command of the release program. Run `tg run .#release -- --help` for the arguments. */
 const main = async (args: Array<string>) => {
 	process.chdir(source.root);
-	const command = parse(args);
+	const command = parse(args.filter((arg) => arg !== "--bootstrap"));
+	if (!args.includes("--bootstrap")) {
+		await run(command);
+		return;
+	}
+	if (command.kind === "keys" || command.kind === "sparkle bootstrap") {
+		throw new Error(`${command.kind} does not accept --bootstrap`);
+	}
+	await bootstrap.run(() => run(command));
+};
+
+/** Run a command of the release program. */
+const run = async (command: Command) => {
 	switch (command.kind) {
 		case "help": {
 			console.log(command.usage);
@@ -71,7 +84,9 @@ const release = async (arg: ReleaseArg) => {
 
 	// Select the targets.
 	let selected = arg.targets;
-	if (selected.length === 0 && compile_) {
+	if (selected.length === 0 && compile_ && bootstrap.enabled) {
+		selected = await bootstrap.hostTargets();
+	} else if (selected.length === 0 && compile_) {
 		selected = targets.filter((target) =>
 			os() === "darwin" ? isDarwin(target) : !packaging || !isDarwin(target),
 		);
@@ -153,6 +168,10 @@ const release = async (arg: ReleaseArg) => {
 		);
 	}
 
+	if (bootstrap.enabled) {
+		bootstrap.check(arg.stages, selected, arg.sign);
+	}
+
 	// Remove the manifest of an earlier signed packaging, so that only this packaging's manifest can be published.
 	const version = arg.version ?? (await source.workspaceVersion());
 	const manifest = path.join(stage.directory, "manifest.json");
@@ -231,6 +250,9 @@ const packageRelease = async (
 
 	// Fetch the GNU Linux packages that other runs published for the release, so that the repository metadata of a signed packaging covers them.
 	const publishable = arg.sign && stableVersion.test(version);
+	if (publishable && bootstrap.enabled) {
+		await bootstrap.checkGlibc(gnu);
+	}
 	let published: Array<Target> = [];
 	if (publishable) {
 		await task("release", "fetch the published packages", () =>
