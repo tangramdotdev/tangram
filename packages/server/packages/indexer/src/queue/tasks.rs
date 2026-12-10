@@ -1,12 +1,18 @@
 use {
-	crate::{Indexer, IndexerState, queue, request},
+	crate::{Indexer, IndexerState, queue},
 	futures::{StreamExt as _, future},
 	std::{ops::ControlFlow, sync::Mutex},
 	tangram_client::prelude::*,
+	tangram_server_core::indexer::EnqueueArg,
 };
 
 #[cfg(test)]
 mod tests;
+
+type AssignOutput = (
+	Vec<(queue::Kind, u64)>,
+	Vec<(queue::Kind, u64, bytes::Bytes)>,
+);
 
 struct Assigned {
 	entries: Vec<(queue::Kind, u64, bytes::Bytes)>,
@@ -23,7 +29,7 @@ impl Indexer {
 		// Assign sequences in the order the requests arrive, and write the assigned requests' queue items concurrently, which stops reading the channel while the queue item writes are at the concurrency.
 		let concurrency = self.server.config.indexer.queue.concurrency;
 		tokio_stream::wrappers::ReceiverStream::new(receiver)
-			.then(|request| Self::assign_sequences(state, changed, request))
+			.filter_map(|request| self.assign_sequences(state, changed, request))
 			.for_each_concurrent(concurrency, |assigned| {
 				self.write_queue_items(state, changed, assigned)
 			})
@@ -33,42 +39,100 @@ impl Indexer {
 	}
 
 	async fn assign_sequences(
+		&self,
 		state: &Mutex<IndexerState>,
 		changed: &tokio::sync::Notify,
 		request: queue::Request,
-	) -> Assigned {
+	) -> Option<Assigned> {
 		let queue::Request {
 			arg,
 			assigned,
 			written,
 		} = request;
-		let request::EnqueueRequestArg { archive, index } = arg;
-		let mut entries = Vec::with_capacity(2);
-		let payloads = [(queue::Kind::Archive, archive), (queue::Kind::Index, index)];
-		for (kind, payload) in payloads {
-			let Some(payload) = payload else {
-				continue;
-			};
 
-			// Assign the sequence and record the entry, so that it can be processed before its queue item write finishes.
+		// Assign each entry's sequence and record the entry, so that it can be processed before its queue item write finishes. A durable queue records serialized entries, which it writes to the cache, and an in-memory queue records the typed writes.
+		let durable = state.lock().unwrap().queues.durable();
+		let result = if durable {
+			self.assign_serialized_sequences(state, changed, arg).await
+		} else {
+			Self::assign_writes_sequences(state, changed, arg).await
+		};
+		changed.notify_waiters();
+		let (sequences, entries) = match result {
+			Ok(output) => output,
+			Err(error) => {
+				assigned.send(Err(error)).ok();
+				return None;
+			},
+		};
+
+		// Send the assigned sequences, so that the request can be accepted once they are processed.
+		assigned.send(Ok(sequences)).ok();
+
+		Some(Assigned { entries, written })
+	}
+
+	async fn assign_serialized_sequences(
+		&self,
+		state: &Mutex<IndexerState>,
+		changed: &tokio::sync::Notify,
+		arg: EnqueueArg,
+	) -> tg::Result<AssignOutput> {
+		// Split the writes into entries no larger than an enqueue request, and encode each entry to write it as a queue item, so that a queue item is no larger than a request over NATS.
+		let args = crate::enqueue::split(arg, self.server.config.indexer.enqueue.request_size)?;
+		let mut sequences = Vec::new();
+		let mut entries = Vec::new();
+		for arg in args {
+			let EnqueueArg { archive, index } = arg;
+			let archive = (!archive.is_empty())
+				.then(|| archive.serialize())
+				.transpose()?;
+			let index = (!index.is_empty()).then(|| index.serialize()).transpose()?;
+			let payloads = [(queue::Kind::Archive, archive), (queue::Kind::Index, index)];
+			for (kind, payload) in payloads {
+				let Some(payload) = payload else {
+					continue;
+				};
+				let payload = bytes::Bytes::from(payload);
+				let sequence = Self::allocate_sequence(state, changed, kind).await;
+				state.lock().unwrap().queues.insert_serialized_entry(
+					kind,
+					sequence,
+					payload.clone(),
+				);
+				sequences.push((kind, sequence));
+				entries.push((kind, sequence, payload));
+			}
+		}
+		let output = (sequences, entries);
+
+		Ok(output)
+	}
+
+	async fn assign_writes_sequences(
+		state: &Mutex<IndexerState>,
+		changed: &tokio::sync::Notify,
+		arg: EnqueueArg,
+	) -> tg::Result<AssignOutput> {
+		// Move the typed writes into the entries.
+		let EnqueueArg { archive, index } = arg;
+		let archive = (!archive.is_empty()).then_some(queue::Writes::Archive(archive));
+		let index = (!index.is_empty()).then_some(queue::Writes::Index(index));
+		let writes = archive.into_iter().chain(index).collect::<Vec<_>>();
+		let mut sequences = Vec::new();
+		for writes in writes {
+			let kind = writes.kind();
 			let sequence = Self::allocate_sequence(state, changed, kind).await;
 			state
 				.lock()
 				.unwrap()
 				.queues
-				.insert_entry(kind, sequence, payload.clone());
-			entries.push((kind, sequence, payload));
+				.insert_writes_entry(sequence, writes);
+			sequences.push((kind, sequence));
 		}
-		changed.notify_waiters();
+		let output = (sequences, Vec::new());
 
-		// Send the assigned sequences, so that the request can be accepted once they are processed.
-		let sequences = entries
-			.iter()
-			.map(|(kind, sequence, _)| (*kind, *sequence))
-			.collect();
-		assigned.send(sequences).ok();
-
-		Assigned { entries, written }
+		Ok(output)
 	}
 
 	async fn allocate_sequence(
@@ -94,9 +158,15 @@ impl Indexer {
 		assigned: Assigned,
 	) {
 		let Assigned { entries, written } = assigned;
-		tangram_server_core::checkpoint!(self.server, "indexer.queue.write").await;
+
+		// Respond at once when there are no queue items to write, which is always the case for an in-memory queue.
+		if entries.is_empty() {
+			written.send(Ok(())).ok();
+			return;
+		}
 
 		// Write each entry as its own queue item.
+		tangram_server_core::checkpoint!(self.server, "indexer.queue.write").await;
 		let results = future::join_all(
 			entries
 				.iter()

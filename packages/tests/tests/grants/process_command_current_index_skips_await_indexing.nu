@@ -32,18 +32,20 @@ tg --url $local.url --token $alice.token grant $alice.user.id object_subtree $co
 tg --url $local.url --token $alice.token index --database
 let config = (
 	$local.config
+	| upsert advanced.checkpoints true
 	| upsert authorization.tokens null
 	| upsert indexer.queue.durable false
 	| upsert scheduler.durable false
-	| upsert roles [api runner scheduler]
 )
 
-# Restart without an indexer so attempting to await indexing fails.
+# Restart, and once the waits for indexing at startup are done, hold every request to await indexing, so that a run that awaits indexing does not finish.
 let pid = server_pid $local.directory
 kill --signal 2 $pid
 wait_for_exit $pid
 let local = server spawn --directory $directory --config $config
-failure (tg --url $local.url --token $alice.token index | complete)
+tg --url $local.url --token $root_token sandbox create --wait --no-tokens | ignore
+tg --url $local.url --token $root_token index
+let receive = tg --url $local.url --token $root_token checkpoint watch indexer.request.receive | from json | get watch
 
 let output = (
 	tg --url $local.url --token $alice.token run --cached=false --detach --local --stderr null --stdout null --verbose $command
@@ -53,3 +55,4 @@ success $output "a current subtree authorization should avoid awaiting indexing.
 let process = $output.stdout | from json | get process
 let output = tg --url $local.url --token $root_token wait $process | complete
 success $output "finishing with a current subtree authorization should avoid awaiting indexing."
+tg --url $local.url --token $root_token checkpoint unwatch indexer.request.receive $receive

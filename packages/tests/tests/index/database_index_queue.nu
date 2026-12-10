@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Index updates committed without an indexer are applied in commit order by a later indexer.
+# Index updates committed while the database index queue is disabled are applied in commit order by a later indexer.
 
 def stop [instance: record] {
 	let pid = server_pid $instance.directory
@@ -21,8 +21,8 @@ tg --url $local_seed.url --token $alice.token group create project | ignore
 tg --url $local_seed.url index --database
 stop $local_seed
 
-# Commit an update followed by a delete with the indexer disabled.
-let producer_config = $config | merge { roles: [api runner scheduler] }
+# Commit an update followed by a delete with the database index queue disabled.
+let producer_config = $config | merge { indexer: { database_index_queue: false } }
 let local_producer = server spawn --name local-producer --directory $directory --config $producer_config
 tg --url $local_producer.url --token $alice.token grant $bob.user.id read project | ignore
 tg --url $local_producer.url --token $alice.token revoke $bob.user.id read project | ignore

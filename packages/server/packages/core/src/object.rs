@@ -20,8 +20,6 @@ pub trait Component: crate::Component {
 		args: Vec<tangram_archive::object::put::Arg>,
 	) -> BoxFuture<'a, tg::Result<()>>;
 
-	fn wait_archive_tasks(&self) -> BoxFuture<'_, ()>;
-
 	fn post_object_batch<'a>(
 		&'a self,
 		session: &'a Session,

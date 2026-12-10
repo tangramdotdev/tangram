@@ -48,7 +48,7 @@ async fn cancelling_a_handler_releases_its_write() {
 	let state = IndexerState {
 		available: true,
 		enqueues: 1,
-		queues: queue::Queues::empty(usize::MAX),
+		queues: queue::Queues::with_memory_limit(usize::MAX),
 	};
 	let state = Arc::new(Mutex::new(state));
 	let changed = Arc::new(tokio::sync::Notify::new());
@@ -68,9 +68,16 @@ async fn cancelling_a_handler_releases_its_write() {
 
 #[test]
 fn messages_round_trip() {
-	let arg = super::EnqueueRequestArg {
-		archive: Some(bytes::Bytes::from_static(b"archive")),
-		index: None,
+	let write = tangram_server_core::archive::Write {
+		object: tangram_client::prelude::tg::blob::Id::new(b"blob").into(),
+		put: [0; 16],
+	};
+	let archive = tangram_server_core::archive::write::Arg {
+		writes: vec![write],
+	};
+	let arg = tangram_server_core::indexer::EnqueueArg {
+		archive,
+		index: tangram_index::write::Arg::default(),
 	};
 	let request = Request {
 		arg: RequestArg::Enqueue(arg),
@@ -87,6 +94,6 @@ fn messages_round_trip() {
 		panic!("expected an enqueue request");
 	};
 	assert_eq!(id, "request");
-	assert_eq!(arg.archive.unwrap(), &b"archive"[..]);
-	assert!(arg.index.is_none());
+	assert_eq!(arg.archive.writes.len(), 1);
+	assert!(arg.index.is_empty());
 }

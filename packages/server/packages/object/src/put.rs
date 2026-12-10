@@ -9,7 +9,6 @@ use {
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
 	tangram_server_core::{Server, Session},
-	tracing::Instrument as _,
 };
 
 impl Component {
@@ -344,28 +343,20 @@ impl Component {
 		object: tangram_server_core::cache::object::put::Arg,
 		index: tangram_index::write::Arg,
 	) -> tg::Result<()> {
-		if !server.config.advanced.multi_server {
-			self.put_object_inner(server, object)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to put the object"))?;
-			server
-				.components
-				.indexer
-				.write(server, index)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to index the object"))?;
-
-			return Ok(());
-		}
-
-		// Put the object while enqueueing its archive and index writes in one indexer request.
+		// Put the object, and then enqueue its archive and index writes in one indexer request.
 		let archive = Self::object_archive_write_arg(server, std::slice::from_ref(&object));
+		server
+			.cache
+			.put_object(object)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to put the object"))?;
 		let arg = tangram_server_core::indexer::EnqueueArg { archive, index };
-		let object_put = server.cache.put_object(object);
-		let enqueue = server.components.indexer.enqueue(server, arg);
-		let (object_result, enqueue_result) = future::join(object_put, enqueue).await;
-		object_result.map_err(|error| tg::error!(!error, "failed to put the object"))?;
-		enqueue_result.map_err(|error| tg::error!(!error, "failed to index the object"))?;
+		server
+			.components
+			.indexer
+			.enqueue(server, arg)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to index the object"))?;
 
 		Ok(())
 	}
@@ -396,20 +387,22 @@ impl Component {
 				.await
 				.map_err(|error| tg::error!(!error, "failed to put the object"));
 		}
-		if !server.config.advanced.multi_server {
-			return self.put_object_batch_inner(server, vec![arg]).await;
-		}
-
+		// Put the object, and then enqueue its archive writes.
 		let archive = Self::object_archive_write_arg(server, std::slice::from_ref(&arg));
-		let enqueue = tangram_server_core::indexer::EnqueueArg {
+		server
+			.cache
+			.put_object(arg)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to put the object"))?;
+		let arg = tangram_server_core::indexer::EnqueueArg {
 			archive,
 			..Default::default()
 		};
-		let archive = server.components.indexer.enqueue(server, enqueue);
-		let object_put = server.cache.put_object(arg);
-		let (object_result, archive_result) = future::join(object_put, archive).await;
-		object_result.map_err(|error| tg::error!(!error, "failed to put the object"))?;
-		archive_result
+		server
+			.components
+			.indexer
+			.enqueue(server, arg)
+			.await
 			.map_err(|error| tg::error!(!error, "failed to enqueue the object for archiving"))?;
 
 		Ok(())
@@ -440,28 +433,20 @@ impl Component {
 		objects: Vec<tangram_server_core::cache::object::put::Arg>,
 		index: tangram_index::write::Arg,
 	) -> tg::Result<()> {
-		if !server.config.advanced.multi_server {
-			self.put_object_batch_inner(server, objects)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to put the objects"))?;
-			server
-				.components
-				.indexer
-				.write(server, index)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to index the object batch"))?;
-
-			return Ok(());
-		}
-
-		// Put the objects while enqueueing their archive and index writes in one indexer request.
+		// Put the objects, and then enqueue their archive and index writes in one indexer request.
 		let archive = Self::object_archive_write_arg(server, &objects);
+		server
+			.cache
+			.put_object_batch(objects)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to put the objects"))?;
 		let arg = tangram_server_core::indexer::EnqueueArg { archive, index };
-		let object_put = server.cache.put_object_batch(objects);
-		let enqueue = server.components.indexer.enqueue(server, arg);
-		let (object_result, enqueue_result) = future::join(object_put, enqueue).await;
-		object_result.map_err(|error| tg::error!(!error, "failed to put the objects"))?;
-		enqueue_result.map_err(|error| tg::error!(!error, "failed to index the object batch"))?;
+		server
+			.components
+			.indexer
+			.enqueue(server, arg)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to index the object batch"))?;
 
 		Ok(())
 	}
@@ -493,51 +478,22 @@ impl Component {
 				.await
 				.map_err(|error| tg::error!(!error, "failed to put the objects"));
 		}
-		if !server.config.advanced.multi_server {
-			let archive_args = Self::object_archive_args(&args);
-			server
-				.cache
-				.put_object_batch(args)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to put the objects"))?;
-			self.archive_object_batch_task(server, archive_args);
-			return Ok(());
-		}
-
+		// Put the objects, and then enqueue their archive writes.
 		let archive = Self::object_archive_write_arg(server, &args);
-		let enqueue = tangram_server_core::indexer::EnqueueArg {
+		server
+			.cache
+			.put_object_batch(args)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to put the objects"))?;
+		let arg = tangram_server_core::indexer::EnqueueArg {
 			archive,
 			..Default::default()
 		};
-		let count = args.len();
-		let archive = server
+		server
 			.components
 			.indexer
-			.enqueue(server, enqueue)
-			.map(|result| {
-				tracing::debug!(
-					count,
-					success = result.is_ok(),
-					"completed the archive enqueue batch"
-				);
-				result
-			})
-			.instrument(tracing::debug_span!("object.archive_enqueue_batch", count));
-		let object_put = server
-			.cache
-			.put_object_batch(args)
-			.map(|result| {
-				tracing::debug!(
-					count,
-					success = result.is_ok(),
-					"completed the cache write batch"
-				);
-				result
-			})
-			.instrument(tracing::debug_span!("object.cache_write_batch", count));
-		let (object_result, archive_result) = future::join(object_put, archive).await;
-		object_result.map_err(|error| tg::error!(!error, "failed to put the objects"))?;
-		archive_result
+			.enqueue(server, arg)
+			.await
 			.map_err(|error| tg::error!(!error, "failed to enqueue the objects for archiving"))?;
 
 		Ok(())
@@ -559,47 +515,9 @@ impl Component {
 			.collect();
 		tangram_server_core::archive::write::Arg { writes }
 	}
-
-	fn object_archive_args(
-		args: &[tangram_server_core::cache::object::put::Arg],
-	) -> Vec<tangram_archive::object::put::Arg> {
-		args.iter()
-			.filter_map(|arg| {
-				arg.bytes
-					.as_ref()
-					.map(|bytes| tangram_archive::object::put::Arg {
-						bytes: bytes.clone(),
-						id: arg.id.clone(),
-						put: arg.put,
-					})
-			})
-			.collect()
-	}
 }
 
 impl Component {
-	pub(crate) fn archive_object_batch_task(
-		&self,
-		server: &Server,
-		args: Vec<tangram_archive::object::put::Arg>,
-	) {
-		if args.is_empty() {
-			return;
-		}
-		self.archive_tasks
-			.spawn({
-				let server = server.clone();
-				|_| async move {
-					let result = Self::archive_object_batch(&server, args).await;
-					if let Err(error) = &result {
-						tracing::error!(error = %error.trace(), "failed to archive the objects");
-					}
-					result
-				}
-			})
-			.detach();
-	}
-
 	pub(crate) async fn archive_object_batch(
 		server: &Server,
 		args: Vec<tangram_archive::object::put::Arg>,

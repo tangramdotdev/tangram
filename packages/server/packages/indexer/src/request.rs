@@ -3,7 +3,7 @@ use {
 	crate::Component,
 	std::sync::{Arc, Mutex},
 	tangram_client::prelude::*,
-	tangram_server_core::{Server, service},
+	tangram_server_core::{Server, indexer::EnqueueArg, service},
 };
 
 #[cfg(test)]
@@ -18,20 +18,10 @@ type Sender = service::Sender<Kind>;
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub(crate) enum RequestArg {
 	#[tangram_serialize(id = 0)]
-	Enqueue(EnqueueRequestArg),
+	Enqueue(EnqueueArg),
 
 	#[tangram_serialize(id = 1)]
 	Wait,
-}
-
-/// A serialized archive write arg and a serialized index write arg to write to the cache's queues as one entry each.
-#[derive(Clone, Debug, Default, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
-pub(crate) struct EnqueueRequestArg {
-	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
-	pub archive: Option<bytes::Bytes>,
-
-	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
-	pub index: Option<bytes::Bytes>,
 }
 
 #[derive(
@@ -120,12 +110,12 @@ impl Indexer {
 		Ok(())
 	}
 
-	#[tracing::instrument(name = "indexer.enqueue", level = "debug", skip_all, fields(archive = arg.archive.as_ref().map_or(0, bytes::Bytes::len), index = arg.index.as_ref().map_or(0, bytes::Bytes::len)), err(level = "debug"))]
+	#[tracing::instrument(name = "indexer.enqueue", level = "debug", skip_all, fields(archive = arg.archive.writes.len(), index = arg.index.writes.len()), err(level = "debug"))]
 	async fn handle_enqueue_request(
 		state: &Mutex<IndexerState>,
 		changed: &tokio::sync::Notify,
 		queue_sender: &queue::Sender,
-		arg: EnqueueRequestArg,
+		arg: EnqueueArg,
 	) -> tg::Result<()> {
 		// Send the request to the queue task, which records its entries for processing and writes them to the cache's queues.
 		let (assigned, assigned_receiver) = tokio::sync::oneshot::channel();
@@ -141,9 +131,9 @@ impl Indexer {
 			.map_err(|_| tg::error!("the indexer queue task stopped"))?;
 		let sequences = assigned_receiver
 			.await
-			.map_err(|_| tg::error!("the indexer queue task stopped"))?;
+			.map_err(|_| tg::error!("the indexer queue task stopped"))??;
 
-		// Accept the request when its entries are either written to the cache's queues or processed.
+		// Accept the request when its entries are either written to the cache's queues or processed. An in-memory queue writes no queue items, so its request is accepted once the entries are recorded.
 		let queued = async {
 			written_receiver
 				.await

@@ -1019,13 +1019,10 @@ impl Server {
 		// Stop the scheduler component before the indexer, which it uses.
 		self.components.scheduler.stop(self).await;
 
-		// Finish the archive tasks after their producers have stopped.
-		self.components.object.wait_archive_tasks().await;
-
 		// Finish the index tasks after their producers have stopped.
 		self.components.indexer.wait_index_tasks().await;
 
-		// Stop the indexer component.
+		// Stop the indexer component, which processes the entries that it accepted.
 		self.components.indexer.stop(self).await;
 
 		// Remove the temp paths.

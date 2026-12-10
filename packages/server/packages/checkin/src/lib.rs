@@ -924,7 +924,10 @@ impl Component {
 				.server
 				.components
 				.indexer
-				.write(&session.server, index_arg)
+				.enqueue(
+					&session.server,
+					tangram_server_core::indexer::EnqueueArg::with_index(index_arg),
+				)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to index the checkin"))?;
 		}

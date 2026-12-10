@@ -10,9 +10,9 @@ def stop [instance: record] {
 
 let directory = mktemp -d
 
-# Commit a database mutation with the indexer disabled.
+# Commit a database mutation with the database index queue disabled, so that its batch stays pending.
 let local_producer = server spawn --name local-producer --directory $directory --config {
-	roles: [api runner scheduler]
+	indexer: { database_index_queue: false }
 }
 let group = tg --url $local_producer.url group create project | from json
 stop $local_producer

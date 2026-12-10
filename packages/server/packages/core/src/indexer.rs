@@ -14,12 +14,6 @@ pub trait Component: crate::Component {
 		arg: tg::index::Arg,
 	) -> BoxFuture<'a, tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>>>;
 
-	fn write<'a>(
-		&'a self,
-		server: &'a Server,
-		arg: tangram_index::write::Arg,
-	) -> BoxFuture<'a, tg::Result<()>>;
-
 	fn request<'a>(
 		&'a self,
 		session: &'a Session,
@@ -68,9 +62,12 @@ pub struct CleanBatchArg {
 }
 
 /// The archive writes and the index writes to enqueue with an indexer.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub struct EnqueueArg {
+	#[tangram_serialize(id = 0)]
 	pub archive: crate::archive::write::Arg,
+
+	#[tangram_serialize(id = 1)]
 	pub index: tangram_index::write::Arg,
 }
 
@@ -102,4 +99,15 @@ pub fn clean_usage(
 	};
 
 	Some(usage)
+}
+
+impl EnqueueArg {
+	/// Create an arg that enqueues index writes without archive writes.
+	#[must_use]
+	pub fn with_index(index: tangram_index::write::Arg) -> Self {
+		Self {
+			archive: crate::archive::write::Arg::default(),
+			index,
+		}
+	}
 }
