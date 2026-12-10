@@ -192,13 +192,18 @@ def unit_starts [unit: string, path: path] {
 	false
 }
 
-# Poll the server at a URL until it is healthy, without starting one.
+# Poll the server at a URL until it is healthy, without starting one, for at most a minute. End a probe that is still running at the deadline, so that a server that accepts a connection and never answers does not hold up the restoration of the previous executable.
 def healthy [binary_path: path, url: string] {
-	for _ in 0..60 {
-		if (^$binary_path --no-start --url $url health | complete).exit_code == 0 {
+	let deadline = (date now) + 60sec
+	loop {
+		let remaining = (($deadline - (date now)) / 1sec) | math ceil
+		if $remaining <= 0 {
+			return false
+		}
+		let probe = ^timeout --kill-after 2 $"($remaining)s" $binary_path --no-start --url $url health | complete
+		if $probe.exit_code == 0 {
 			return true
 		}
 		sleep 1sec
 	}
-	false
 }
