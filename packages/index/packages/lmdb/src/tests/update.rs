@@ -804,6 +804,71 @@ async fn permission_updates_reach_a_shared_object_process_through_the_subject_pe
 }
 
 #[tokio::test]
+async fn permission_updates_reach_a_shared_object_process_for_a_subject_with_many_object_permissions()
+ {
+	let (_dir, index) = super::new_index();
+	let log = object_id(0);
+	put_log_object(&index, &log).await;
+
+	// Give a user subtree permissions on unrelated objects.
+	let subject = tg::authorization::Subject::User(tg::user::Id::new());
+	for n in 10..20 {
+		let object = object_id(n);
+		put_log_object(&index, &object).await;
+		let permission = subtree_permission_arg(&object, &subject);
+		index.put_permissions(&[permission]).await.unwrap();
+		drain_permission_updates(&index).await;
+	}
+
+	// Add processes that share the log object.
+	let mut processes = Vec::new();
+	for _ in 0..5 {
+		let process = tg::process::Id::new();
+		let writes = put_process_with_log_writes(&process, &log, None);
+		index
+			.write(tangram_index::write::Arg { writes })
+			.await
+			.unwrap()
+			.unwrap();
+		drain_permission_updates(&index).await;
+		processes.push(process);
+	}
+
+	// Give the user node permissions on two of the processes, and then a subtree permission on the log object.
+	for n in [1, 3] {
+		let permission = tangram_index::permission::put::Arg {
+			created_at: 0,
+			permissions: tg::authorization::Permission::Process(
+				tg::authorization::permission::process::Permission::Node,
+			)
+			.into(),
+			resource: processes[n].clone().into(),
+			source: tangram_index::permission::Source::Direct {
+				expires_at: Some(i64::MAX),
+			},
+			subject: subject.clone(),
+			time_to_touch: None,
+			version: None,
+		};
+		index.put_permissions(&[permission]).await.unwrap();
+		drain_permission_updates(&index).await;
+	}
+	let permission = subtree_permission_arg(&log, &subject);
+	index.put_permissions(&[permission]).await.unwrap();
+	drain_permission_updates(&index).await;
+
+	// Verify that the user materializes the log permission only on the processes with the node permission.
+	for (n, process) in processes.iter().enumerate() {
+		let entries =
+			object_permission_entries_for_resource(&index, &process.clone().into(), &subject);
+		assert_eq!(
+			has_materialized_node_log_objects(&entries),
+			n == 1 || n == 3
+		);
+	}
+}
+
+#[tokio::test]
 async fn permission_updates_reach_a_parent_object_for_a_subject_with_many_permissions() {
 	let (_dir, index) = super::new_index();
 	let child = object_id(0);
