@@ -1,7 +1,6 @@
 #!/usr/bin/env nu
 
 const repository_path = path self '../'
-const script_path = path self
 
 # Build and install the CLI or update a running systemd unit.
 def main [
@@ -17,6 +16,8 @@ def main [
 	if $url != null and $unit == null {
 		error make { msg: '--url requires --unit' }
 	}
+
+	let target = if $unit != null { unit_target $unit }
 
 	# Build the CLI.
 	cd $repository_path
@@ -34,8 +35,9 @@ def main [
 	let target_path = cargo metadata --format-version 1 --no-deps | from json | get target_directory
 	let source_path = $target_path | path join $profile tangram
 
-	if $unit != null {
-		main replace $source_path $unit --url $url
+	if $target != null {
+		let url_args = if $url != null { [$url] } else { [] }
+		^sudo flock --no-fork ($target.executable | path dirname) bash scripts/install-unit.sh $source_path $target.unit $target.executable ...$url_args
 		return
 	}
 
@@ -61,135 +63,21 @@ def main [
 	print -e $"($symbol) linked ($link_path) -> tangram"
 }
 
-# Replace a unit's executable and restore it if the restart or health check fails.
-def "main replace" [
-	source_path: path # The new executable.
-	unit: string # The systemd unit of the server.
-	--url: string # The URL to probe after the restart.
-] {
-	let target = unit_target $unit
-	let unit = $target.unit
-	let binary_path = $target.executable
-
-	# Verify the running executable under the lock because another install may have replaced it and still be restarting the unit.
-	let directory = $binary_path | path dirname
-	if $env.TANGRAM_INSTALL_LOCK? != $directory {
-		let url_args = if $url != null { ['--url', $url] } else { [] }
-		with-env { TANGRAM_INSTALL_LOCK: $directory } {
-			^flock --close $directory $nu.current-exe $script_path replace ($source_path | path expand) $unit ...$url_args
-		}
-		return
-	}
-	if not (unit_runs $unit $binary_path) {
-		error make { msg: $"the unit ($unit) must be running the file at ($binary_path), so that the file that it runs is known to be the one that is replaced" }
-	}
-
-	# Keep the previous executable for rollback and rename the new one into place.
-	let new_path = $"($binary_path).new"
-	let previous_path = $"($binary_path).previous"
-	^sudo install -m 755 $source_path $new_path
-	^sudo ln -f $binary_path $previous_path
-	^sudo mv -f $new_path $binary_path
-
-	try {
-		restart_unit $unit $binary_path $url
-	} catch {|error|
-		^sudo mv -f $previous_path $binary_path
-		if (^sudo systemctl restart $unit | complete).exit_code != 0 {
-			error make { msg: $"($error.msg), and after the previous executable was restored at ($binary_path), the unit ($unit) failed to restart" }
-		}
-		error make { msg: $"($error.msg), so the previous executable was restored at ($binary_path) and the unit ($unit) was restarted" }
-	}
-	print -e $"installed ($binary_path) and restarted ($unit)"
-}
-
-def restart_unit [unit: string, binary_path: path, url?: string] {
-	if (^sudo systemctl restart $unit | complete).exit_code != 0 {
-		error make { msg: $"the unit ($unit) failed to restart" }
-	}
-	if (^systemctl is-active --quiet $unit | complete).exit_code != 0 {
-		error make { msg: $"the unit ($unit) was not active after it restarted" }
-	}
-	if not (unit_starts $unit $binary_path) {
-		error make { msg: $"the unit ($unit) did not run the file at ($binary_path) after it restarted" }
-	}
-	if $url != null and not (healthy $binary_path $url) {
-		error make { msg: $"the server at ($url) did not become healthy" }
-	}
-}
-
-# Use the path named by ExecStart because multiple paths can refer to the running executable.
+# Resolve the unit and its executable before building the replacement.
 def unit_target [name: string] {
-	if $name =~ '[*?\[]' {
-		error make { msg: $"the unit must be named literally, not with a pattern: ($name)" }
-	}
-	let properties = ^systemctl show $name --property Id,LoadState,ExecStart,RootDirectory,RootImage | lines | parse --regex '^(?<key>[A-Za-z]+)=(?<value>.*)$'
-	let property = {|key| $properties | where key == $key | get value }
-	let units = do $property Id
-	if ($units | length) != 1 or (do $property LoadState) != ['loaded'] {
+	let properties = ^systemctl show --property Id,LoadState,ExecStart -- $name | lines
+	let units = $properties | parse 'Id={unit}'
+	if ($units | length) != 1 or 'LoadState=loaded' not-in $properties {
 		error make { msg: $"failed to find one loaded unit named ($name)" }
 	}
-	let unit = $units | first
-	for key in [RootDirectory RootImage] {
-		let value = do $property $key | first
-		if $value != '' {
-			error make { msg: $"the unit ($unit) runs in its own root, ($value), so its executable is not a file on the host" }
-		}
-	}
-	let commands = do $property ExecStart | parse --regex 'path=(?<path>.*?) ; argv\[\]=(?<argv>.*?) ; ignore_errors='
+	let unit = $units.0.unit
+	let commands = $properties | where { $in | str starts-with 'ExecStart=' } | parse --regex '\{ path=(?<path>.*?) ; argv\[\]='
 	if ($commands | length) != 1 {
-		error make { msg: $"failed to find the one command that the unit ($unit) runs" }
+		error make { msg: $"expected one ExecStart command for ($unit)" }
 	}
-	let command = $commands | first
-
-	# Skip the env wrapper's options and assignments.
-	let executable = if ($command.path | path basename) == 'env' {
-		let words = $command.argv | str trim | split row --regex '\s+' | skip 1 | skip while {|word| ($word | str starts-with '-') or ($word | str contains '=') }
-		if ($words | is-empty) { '' } else { $words | first }
-	} else {
-		$command.path
-	}
-	if ($executable | path basename) != 'tangram' {
-		error make { msg: $"the unit ($unit) does not run an executable named tangram" }
-	}
-	if not ($executable | str starts-with '/') {
-		error make { msg: $"the unit ($unit) does not name its executable with an absolute path: ($executable)" }
+	let executable = $commands.0.path
+	if not ($executable | str starts-with '/') or ($executable | path basename) != 'tangram' {
+		error make { msg: $"ExecStart for ($unit) must name the absolute path to tangram" }
 	}
 	{ executable: $executable, unit: $unit }
-}
-
-def unit_runs [unit: string, path: path] {
-	let show = ^systemctl show $unit --property MainPID --value | complete
-	let pid = $show.stdout | str trim
-	if $show.exit_code != 0 or $pid == '0' or $pid == '' {
-		return false
-	}
-	(^sudo test $"/proc/($pid)/exe" -ef $path | complete).exit_code == 0
-}
-
-# Wait for the server executable because systemd can report the unit active before exec.
-def unit_starts [unit: string, path: path] {
-	for _ in 0..50 {
-		if (unit_runs $unit $path) {
-			return true
-		}
-		sleep 200ms
-	}
-	false
-}
-
-# Give all probes one deadline so a stalled probe cannot hold up rollback.
-def healthy [binary_path: path, url: string] {
-	let deadline = (date now) + 60sec
-	loop {
-		let remaining = (($deadline - (date now)) / 1sec) | math ceil
-		if $remaining <= 0 {
-			return false
-		}
-		let probe = ^timeout --kill-after 2 $"($remaining)s" $binary_path --no-start --url $url health | complete
-		if $probe.exit_code == 0 {
-			return true
-		}
-		sleep 1sec
-	}
 }

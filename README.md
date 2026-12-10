@@ -188,13 +188,15 @@ area unchanged. Commands warn when the connected server's version differs;
 automatic local-server mode also restarts the server with the installed binary.
 
 To update the running systemd service from the Linux package, use
-`tg run .#install -- --unit tangram`. The installer uses sudo to replace the
-executable, restarts the unit, and verifies that it runs the new binary.
-The packaged unit uses `Type=notify`, so the restart also waits for readiness.
+`tg run .#install -- --unit tangram`. For a custom unit, its `ExecStart` must
+name the absolute path to `tangram` directly. The installer uses sudo to replace
+the executable, restart the unit, and verify that it runs the new binary. If
+verification fails or is interrupted, it restores the previous executable and
+restarts the unit. The packaged unit uses `Type=notify` to signal readiness.
 
-For an HTTP health check, pass the unit's URL. The packaged configuration at
-`/etc/tangram/config.json` points to `/var/lib/tangram/socket` by default.
-Nushell can pass the configured URL directly.
+To also check health, pass the unit's URL. The check runs with sudo so it can
+reach the packaged service's group-restricted socket at `/var/lib/tangram/socket`.
+In Nushell, read the URL from the package configuration.
 
 ```nu
 tg run .#install -- --unit tangram --url (open /etc/tangram/config.json).client.url
