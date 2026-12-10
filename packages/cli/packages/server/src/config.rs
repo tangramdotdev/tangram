@@ -3449,7 +3449,10 @@ mod tests {
 		let target = resolve_spawn(source);
 
 		assert_eq!(target.create_delay, Duration::from_millis(250));
-		assert_eq!(server::Spawn::default().create_delay, Duration::ZERO);
+		assert_eq!(
+			server::Spawn::default().create_delay,
+			Duration::from_millis(10)
+		);
 	}
 
 	#[test]

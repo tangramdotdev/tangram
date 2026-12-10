@@ -3114,7 +3114,7 @@ impl Default for Spawn {
 	fn default() -> Self {
 		Self {
 			authorization_batch_size: 16,
-			create_delay: Duration::ZERO,
+			create_delay: Duration::from_millis(10),
 			host: None,
 		}
 	}
