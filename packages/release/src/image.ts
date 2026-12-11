@@ -97,8 +97,7 @@ const load = async (platform: Platform, tag: string, fast: boolean) => {
 			tag,
 			"-",
 		];
-		const context =
-			"git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 tar --null -T - -cf -";
+		const context = `git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' file; do if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\\0' "$file"; fi; done | COPYFILE_DISABLE=1 tar --null -T - -cf -`;
 		await process_.exec([
 			"bash",
 			"-euo",

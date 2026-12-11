@@ -82,8 +82,12 @@ RUN set -eu; \
 
 # Install the FoundationDB client matching the embedded Rust binding.
 RUN set -eu; \
-    case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; esac; \
+    case "$TARGETARCH" in \
+        amd64) arch=x86_64; sha=617572467897d0360f76ffc33f24b58090ee691e3273750d2ff334cc71aae3fa ;; \
+        arm64) arch=aarch64; sha=cd080617d5ba235aeb9916b258a6a840bee5cc21e54be3599614e2aca58d605d ;; \
+    esac; \
     curl -fsSL "https://github.com/apple/foundationdb/releases/download/7.3.77/libfdb_c.$arch.so" -o /usr/lib/libfdb_c.so; \
+    echo "$sha  /usr/lib/libfdb_c.so" | sha256sum --check; \
     ldconfig
 
 COPY --from=build /output/tangram /usr/local/bin/tangram

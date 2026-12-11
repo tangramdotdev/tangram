@@ -169,7 +169,7 @@ const release = async (arg: ReleaseArg) => {
 	}
 
 	if (bootstrap.enabled) {
-		bootstrap.check(arg.stages, selected, arg.sign);
+		await bootstrap.check(arg.stages, selected, arg.sign);
 	}
 
 	// Remove the manifest of an earlier signed packaging, so that only this packaging's manifest can be published.
@@ -179,8 +179,10 @@ const release = async (arg: ReleaseArg) => {
 		await fs.rm(manifest);
 	}
 
-	// Compile and package each target.
+	// Compile and package each target. Without a server, check the glibc that a GNU Linux executable requires as soon as it is compiled, before any packaging of a signed release version.
 	const options = { retry: arg.retry };
+	const checkGlibc =
+		bootstrap.enabled && arg.sign && stableVersion.test(version);
 	await all(
 		selected.map(async (target) => {
 			if (compile_) {
@@ -188,6 +190,9 @@ const release = async (arg: ReleaseArg) => {
 			}
 			if (!packaging) {
 				return;
+			}
+			if (checkGlibc && isGnu(target)) {
+				await bootstrap.checkGlibc(target);
 			}
 			await packageTarget(target, version, arg);
 		}),
@@ -250,9 +255,6 @@ const packageRelease = async (
 
 	// Fetch the GNU Linux packages that other runs published for the release, so that the repository metadata of a signed packaging covers them.
 	const publishable = arg.sign && stableVersion.test(version);
-	if (publishable && bootstrap.enabled) {
-		await bootstrap.checkGlibc(gnu);
-	}
 	let published: Array<Target> = [];
 	if (publishable) {
 		await task("release", "fetch the published packages", () =>

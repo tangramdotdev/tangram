@@ -30,9 +30,13 @@ export let enabled = false;
 let directory = "";
 
 /** The programs that the builds run from each package that they depend on. */
+/** The C libraries that the compilation of a Linux target links statically, which are not part of the system. */
+const staticLibraries = ["cap-ng", "seccomp"];
+
 const programs: Record<string, Array<string>> = {
 	"apk-tools": ["apk"],
 	"util-linux": ["unshare"],
+	uidmap: ["newgidmap", "newuidmap"],
 	abuild: ["abuild-gzsplit", "abuild-tar"],
 	apt: ["apt-ftparchive"],
 	createrepo_c: ["createrepo_c"],
@@ -89,8 +93,8 @@ export const hostTargets = async (): Promise<Array<Target>> => {
 	return targets.filter((target) => target.startsWith(`${host[1]}-${host[2]}`));
 };
 
-/** Check that the host has the programs that the stages of the targets run before any work starts. */
-export const check = (
+/** Check that the host has the programs that the stages of the targets run, and the static libraries that the compilation of a Linux target links, before any work starts. */
+export const check = async (
 	stages: Array<Stage>,
 	selected: Array<Target>,
 	sign: boolean,
@@ -118,7 +122,7 @@ export const check = (
 		}
 	}
 	if (stages.includes("smoke")) {
-		packages.push("jq", "util-linux");
+		packages.push("jq", "uidmap", "util-linux");
 	}
 	required.push(...packages.flatMap((name) => programs[name]!));
 	const missing = [...new Set(required)].filter(
@@ -128,6 +132,24 @@ export const check = (
 		throw new Error(
 			`--bootstrap requires programs that are missing from the path: ${missing.sort().join(", ")}`,
 		);
+	}
+	if (stages.includes("compile") && os() === "linux") {
+		for (const name of staticLibraries) {
+			const variable = `${libraryVariable(name)}_LIB_PATH`;
+			const directory =
+				process.env[variable] ??
+				(await process_.text([
+					"pkg-config",
+					"--variable=libdir",
+					`lib${name}`,
+				]));
+			const library = path.join(directory.trim(), `lib${name}.a`);
+			if (!(await file.exists(library))) {
+				throw new Error(
+					`--bootstrap links lib${name} statically, but ${library} does not exist, so install the static library, or set ${variable} to the directory of one`,
+				);
+			}
+		}
 	}
 };
 
@@ -186,17 +208,19 @@ export const requiredGlibc = async (executable: string) => {
 	return version;
 };
 
-/** Check that the staged executables of GNU Linux targets do not require a newer glibc than the release supports, which depends on the machine that compiled them. */
-export const checkGlibc = async (selected: Array<Target>) => {
-	for (const target of selected) {
-		const version = await requiredGlibc(stage.binary(target));
-		if (Bun.semver.order(version, glibcVersion) > 0) {
-			throw new Error(
-				`${target} requires glibc ${version}, but the release supports glibc ${glibcVersion}, so compile it on an older distribution, or pass --no-sign for a local build`,
-			);
-		}
+/** Check that the staged executable of a GNU Linux target does not require a newer glibc than the release supports, which depends on the machine that compiled it. */
+export const checkGlibc = async (target: Target) => {
+	const version = await requiredGlibc(stage.binary(target));
+	if (Bun.semver.order(version, glibcVersion) > 0) {
+		throw new Error(
+			`${target} requires glibc ${version}, but the release supports glibc ${glibcVersion}, so compile it on an older distribution, or pass --no-sign for a local build`,
+		);
 	}
 };
+
+/** Get the prefix of the variables that configure the linking of a C library. */
+const libraryVariable = (name: string) =>
+	`LIB${name.replace("-", "").toUpperCase()}`;
 
 /** Create the command that compiles a target with Cargo alone. Link the C libraries of a Linux target that are not part of the system statically, as Tangram does. */
 const compileCommand = (arg: { commit: string; target: Target }) => {
@@ -208,8 +232,8 @@ const compileCommand = (arg: { commit: string; target: Target }) => {
 			: `${arch}-unknown-linux-${environment}`;
 	const lines = [`export TANGRAM_CLI_COMMIT_HASH=${commit}`];
 	if (platform === "linux") {
-		for (const name of ["cap-ng", "seccomp"]) {
-			const variable = `LIB${name.replace("-", "").toUpperCase()}`;
+		for (const name of staticLibraries) {
+			const variable = libraryVariable(name);
 			lines.push(
 				`export ${variable}_LIB_PATH="\${${variable}_LIB_PATH:-$(pkg-config --variable=libdir lib${name})}"`,
 				`export ${variable}_LINK_TYPE=static`,
@@ -229,7 +253,7 @@ const compileCommand = (arg: { commit: string; target: Target }) => {
 		...(platform === "darwin" ? ["tangram_vfs_provider"] : []),
 	];
 	lines.push(
-		`exec cargo build --release --target ${triple} ${packages.map((name) => `--package ${name}`).join(" ")}`,
+		`exec cargo build --locked --release --target ${triple} ${packages.map((name) => `--package ${name}`).join(" ")}`,
 	);
 
 	return lines.join("\n");
