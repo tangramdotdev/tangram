@@ -952,7 +952,7 @@ impl Component {
 			return Ok(None);
 		};
 
-		// Put the object in the cache with its archived put, so that the cache row cannot replace a pending put of the object whose archive item would then skip it.
+		// Put the object in the cache with its archived put, so that the cache row cannot replace a pending put of the object whose archive write would then skip it.
 		Self::spawn_put_object_in_cache_task(server, id.clone(), object.bytes.clone(), object.put);
 
 		Ok(Some(object.bytes))

@@ -24,7 +24,7 @@ pub(crate) enum RequestArg {
 	Wait,
 }
 
-/// A serialized archive arg and a serialized index write arg to write to the cache's queues as one entry each.
+/// A serialized archive write arg and a serialized index write arg to write to the cache's queues as one entry each.
 #[derive(Clone, Debug, Default, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub(crate) struct EnqueueRequestArg {
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
@@ -59,7 +59,7 @@ pub(super) struct Handler {
 	pub requests: tokio::task::JoinSet<tg::Result<()>>,
 	pub state: Arc<Mutex<IndexerState>>,
 	pub wait_sender: wait::Sender,
-	pub write_sender: queue::write::Sender,
+	pub queue_sender: queue::Sender,
 }
 
 struct HandleIndexerRequestArgs {
@@ -67,7 +67,7 @@ struct HandleIndexerRequestArgs {
 	request: Request,
 	sender: Sender,
 	wait_sender: wait::Sender,
-	write_sender: queue::write::Sender,
+	queue_sender: queue::Sender,
 }
 
 pub(super) struct Guard {
@@ -100,11 +100,11 @@ impl Indexer {
 			request,
 			sender,
 			wait_sender,
-			write_sender,
+			queue_sender,
 		} = args;
 		let result = match request.arg {
 			RequestArg::Enqueue(arg) => {
-				Self::handle_enqueue_request(&guard.state, &guard.changed, &write_sender, arg)
+				Self::handle_enqueue_request(&guard.state, &guard.changed, &queue_sender, arg)
 					.await
 					.map(|()| ResponseOutput::Enqueue)
 			},
@@ -124,30 +124,30 @@ impl Indexer {
 	async fn handle_enqueue_request(
 		state: &Mutex<IndexerState>,
 		changed: &tokio::sync::Notify,
-		write_sender: &queue::write::Sender,
+		queue_sender: &queue::Sender,
 		arg: EnqueueRequestArg,
 	) -> tg::Result<()> {
-		// Send the request to the write task, which records its entries for processing and writes them to the cache's queues.
+		// Send the request to the queue task, which records its entries for processing and writes them to the cache's queues.
 		let (assigned, assigned_receiver) = tokio::sync::oneshot::channel();
 		let (written, written_receiver) = tokio::sync::oneshot::channel();
-		let request = queue::write::Request {
+		let request = queue::Request {
 			arg,
 			assigned,
 			written,
 		};
-		write_sender
+		queue_sender
 			.send(request)
 			.await
-			.map_err(|_| tg::error!("the indexer write task stopped"))?;
+			.map_err(|_| tg::error!("the indexer queue task stopped"))?;
 		let sequences = assigned_receiver
 			.await
-			.map_err(|_| tg::error!("the indexer write task stopped"))?;
+			.map_err(|_| tg::error!("the indexer queue task stopped"))?;
 
 		// Accept the request when its entries are either written to the cache's queues or processed.
 		let queued = async {
 			written_receiver
 				.await
-				.map_err(|_| tg::error!("the indexer write task stopped"))?
+				.map_err(|_| tg::error!("the indexer queue task stopped"))?
 		};
 		let handled = Self::wait_for_processing(state, changed, &sequences);
 		tangram_server_core::control::accept::accept(queued, handled).await?;
@@ -229,7 +229,7 @@ impl service::Handler<Kind> for Handler {
 			request,
 			sender,
 			wait_sender: self.wait_sender.clone(),
-			write_sender: self.write_sender.clone(),
+			queue_sender: self.queue_sender.clone(),
 		};
 		self.requests
 			.spawn(async move { indexer.handle_indexer_request(args).await });

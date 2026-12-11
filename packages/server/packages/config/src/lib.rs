@@ -649,6 +649,8 @@ pub struct LmdbIndex {
 
 #[derive(Clone, Debug)]
 pub struct Indexer {
+	pub archive_writer: IndexerArchiveWriter,
+
 	pub billing_cleanup: IndexerBillingCleanup,
 
 	pub cache: IndexerCache,
@@ -663,6 +665,8 @@ pub struct Indexer {
 
 	pub id: Option<tg::indexer::Id>,
 
+	pub index_writer: IndexerIndexWriter,
+
 	pub log_cache: IndexerLogCache,
 
 	pub object_cache: IndexerObjectCache,
@@ -674,8 +678,24 @@ pub struct Indexer {
 	pub retry: Retry,
 
 	pub updates: IndexerUpdates,
+}
 
-	pub writer: IndexerWriter,
+#[derive(Clone, Debug)]
+pub struct IndexerArchiveWriter {
+	pub concurrency: usize,
+
+	pub retry: Retry,
+
+	pub sequence_reservation_size: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct IndexerIndexWriter {
+	pub concurrency: usize,
+
+	pub retry: Retry,
+
+	pub sequence_reservation_size: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -687,7 +707,7 @@ pub struct IndexerBillingCleanup {
 
 #[derive(Clone, Debug)]
 pub struct IndexerEnqueue {
-	/// The maximum number of encoded bytes of archive items and index writes in each indexer request.
+	/// The maximum number of encoded bytes of archive writes and index writes in each indexer request.
 	pub request_size: usize,
 
 	pub retry: Retry,
@@ -737,6 +757,11 @@ pub struct IndexerPartitions {
 
 #[derive(Clone, Debug)]
 pub struct IndexerQueue {
+	pub channel_capacity: usize,
+
+	/// The maximum number of concurrent queue item writes.
+	pub concurrency: usize,
+
 	/// The maximum number of queue entry payload bytes to hold in memory.
 	pub memory: usize,
 }
@@ -757,14 +782,6 @@ pub struct IndexerRequest {
 	pub timeout: Duration,
 
 	pub wait_concurrency: usize,
-}
-
-#[derive(Clone, Debug)]
-pub struct IndexerWriter {
-	pub channel_capacity: usize,
-
-	/// The maximum number of concurrent queue writes.
-	pub concurrency: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -831,11 +848,7 @@ pub struct NatsMessenger {
 
 #[derive(Clone, Debug)]
 pub struct Object {
-	pub archive_queue: ArchiveQueue,
-
 	pub cache: Option<ObjectCache>,
-
-	pub index_queue: IndexQueue,
 
 	pub permission_time_to_live: Duration,
 
@@ -861,24 +874,6 @@ pub struct ObjectCache {
 	pub partition_total: u64,
 
 	pub poll_interval: Duration,
-}
-
-#[derive(Clone, Debug)]
-pub struct ArchiveQueue {
-	pub concurrency: usize,
-
-	pub retry: Retry,
-
-	pub sequence_reservation_size: u64,
-}
-
-#[derive(Clone, Debug)]
-pub struct IndexQueue {
-	pub concurrency: usize,
-
-	pub retry: Retry,
-
-	pub sequence_reservation_size: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -2716,6 +2711,7 @@ impl Default for Indexer {
 			max_retries: u64::MAX,
 		};
 		Self {
+			archive_writer: IndexerArchiveWriter::default(),
 			billing_cleanup: IndexerBillingCleanup::default(),
 			cache: IndexerCache::default(),
 			capture: IndexerCapture::default(),
@@ -2723,13 +2719,33 @@ impl Default for Indexer {
 			database_index_queue: IndexerDatabaseIndexQueue::default(),
 			enqueue: IndexerEnqueue::default(),
 			id: None,
+			index_writer: IndexerIndexWriter::default(),
 			log_cache: IndexerLogCache::default(),
 			object_cache: IndexerObjectCache::default(),
 			queue: IndexerQueue::default(),
 			request: IndexerRequest::default(),
 			retry: retry.into(),
 			updates: IndexerUpdates::default(),
-			writer: IndexerWriter::default(),
+		}
+	}
+}
+
+impl Default for IndexerArchiveWriter {
+	fn default() -> Self {
+		Self {
+			concurrency: 64,
+			retry: queue_retry_default(),
+			sequence_reservation_size: 1024,
+		}
+	}
+}
+
+impl Default for IndexerIndexWriter {
+	fn default() -> Self {
+		Self {
+			concurrency: 64,
+			retry: queue_retry_default(),
+			sequence_reservation_size: 1024,
 		}
 	}
 }
@@ -2801,6 +2817,8 @@ impl Default for IndexerPartitions {
 impl Default for IndexerQueue {
 	fn default() -> Self {
 		Self {
+			channel_capacity: 1024,
+			concurrency: 64,
 			memory: 256 * 1024 * 1024,
 		}
 	}
@@ -2816,15 +2834,6 @@ impl Default for IndexerRequest {
 			retry: message_retry_default(),
 			timeout: Duration::from_secs(1),
 			wait_concurrency: 1024,
-		}
-	}
-}
-
-impl Default for IndexerWriter {
-	fn default() -> Self {
-		Self {
-			channel_capacity: 1024,
-			concurrency: 64,
 		}
 	}
 }
@@ -2893,9 +2902,7 @@ impl Default for NatsMessenger {
 impl Default for Object {
 	fn default() -> Self {
 		Self {
-			archive_queue: ArchiveQueue::default(),
 			cache: None,
-			index_queue: IndexQueue::default(),
 			permission_time_to_live: default_object_permission_time_to_live(),
 			permission_time_to_touch: default_time_to_touch(),
 			put_timeout: default_object_put_timeout(),
@@ -2919,26 +2926,6 @@ impl Default for ObjectCache {
 			capacity,
 			partition_total: 1,
 			poll_interval: Duration::from_secs(10),
-		}
-	}
-}
-
-impl Default for ArchiveQueue {
-	fn default() -> Self {
-		Self {
-			concurrency: 64,
-			retry: queue_retry_default(),
-			sequence_reservation_size: 1024,
-		}
-	}
-}
-
-impl Default for IndexQueue {
-	fn default() -> Self {
-		Self {
-			concurrency: 64,
-			retry: queue_retry_default(),
-			sequence_reservation_size: 1024,
 		}
 	}
 }

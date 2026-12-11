@@ -1,0 +1,328 @@
+use {
+	crate::{
+		Indexer, IndexerState,
+		object::ObjectPut,
+		queue::{Kind, Payload, Work},
+	},
+	std::{
+		collections::BTreeSet,
+		ops::ControlFlow,
+		sync::{Arc, Mutex},
+	},
+	tangram_client::prelude::*,
+	tangram_futures::task::Stopper,
+};
+
+impl Indexer {
+	pub(super) async fn write_task(
+		&self,
+		kind: Kind,
+		state: &Arc<Mutex<IndexerState>>,
+		changed: &Arc<tokio::sync::Notify>,
+		stopper: Stopper,
+	) -> tg::Result<()> {
+		if !self.server.config.advanced.multi_server {
+			stopper.wait().await;
+			return Ok(());
+		}
+		let concurrency = match kind {
+			Kind::Archive => self.server.config.indexer.archive_writer.concurrency,
+			Kind::Index => self.server.config.indexer.index_writer.concurrency,
+		};
+		let mut stopped = false;
+		let mut tasks = tokio::task::JoinSet::new();
+		loop {
+			let notified = changed.notified();
+
+			// Process the entries in sequence order up to the concurrency.
+			while !stopped && tasks.len() < concurrency {
+				let work = state.lock().unwrap().queues.pop_entry(kind);
+				let Some(work) = work else {
+					break;
+				};
+				tasks.spawn({
+					let indexer = self.clone();
+					let state = state.clone();
+					let changed = changed.clone();
+					async move { indexer.process_entry(kind, &state, &changed, work).await }
+				});
+			}
+
+			if stopped && tasks.is_empty() {
+				break;
+			}
+			tokio::select! {
+				() = stopper.wait(), if !stopped => {
+					stopped = true;
+				},
+				Some(result) = tasks.join_next() => {
+					result.map_err(|source| tg::error!(!source, "an entry write panicked"))??;
+				},
+				() = notified => {},
+			}
+		}
+
+		Ok(())
+	}
+
+	async fn process_entry(
+		&self,
+		kind: Kind,
+		state: &Mutex<IndexerState>,
+		changed: &tokio::sync::Notify,
+		work: Work,
+	) -> tg::Result<()> {
+		let Work { payload, sequence } = work;
+
+		// Process the entry.
+		self.process_entry_with_retry(kind, sequence, &payload)
+			.await?;
+		state
+			.lock()
+			.unwrap()
+			.queues
+			.finish_processing(kind, sequence);
+		changed.notify_waiters();
+
+		// Wait for the queue item write to finish, so that it cannot recreate the deleted queue item.
+		loop {
+			let notified = changed.notified();
+			if state
+				.lock()
+				.unwrap()
+				.queues
+				.queue_item_write_finished(kind, sequence)
+			{
+				break;
+			}
+			notified.await;
+		}
+
+		// Delete the queue item and complete the sequence.
+		self.delete_queue_item(kind, sequence).await?;
+		state.lock().unwrap().queues.complete(kind, sequence);
+		changed.notify_waiters();
+
+		Ok(())
+	}
+
+	async fn process_entry_with_retry(
+		&self,
+		kind: Kind,
+		sequence: u64,
+		payload: &Payload,
+	) -> tg::Result<()> {
+		let result = tangram_futures::retry(&self.retry_options(), || async {
+			let result = match self.read_entry(kind, sequence, payload).await {
+				Ok(Some(bytes)) => match kind {
+					Kind::Archive => self.process_archive_entry(&bytes).await,
+					Kind::Index => self.process_index_entry(&bytes).await,
+				},
+				Ok(None) => {
+					tracing::error!(
+						?kind,
+						sequence,
+						"discarding a queue entry because it is absent from the cache"
+					);
+					Ok(Ok(()))
+				},
+				Err(error) => Err(error),
+			};
+			match result {
+				Ok(result) => Ok(ControlFlow::Break(result)),
+				Err(error) => {
+					tracing::error!(error = %error.trace(), ?kind, sequence, "failed to process a queue entry");
+
+					Ok(ControlFlow::Continue(error))
+				},
+			}
+		})
+		.await?;
+
+		if let Err(error) = result {
+			tracing::error!(error = %error.trace(), ?kind, sequence, "discarding a rejected queue entry");
+		}
+
+		Ok(())
+	}
+
+	async fn read_entry(
+		&self,
+		kind: Kind,
+		sequence: u64,
+		payload: &Payload,
+	) -> tg::Result<Option<bytes::Bytes>> {
+		// Read a payload that was dropped from memory from the cache.
+		let payload = match payload {
+			Payload::Cache => self.try_get_queue_payload(kind, sequence).await?,
+			Payload::Memory(payload) => Some(payload.clone()),
+		};
+
+		Ok(payload)
+	}
+
+	#[tracing::instrument(name = "archive.process_entry", level = "debug", skip_all, fields(indexer = %self.id, bytes = bytes.len()), err(level = "debug"))]
+	async fn process_archive_entry(&self, bytes: &[u8]) -> tg::Result<tg::Result<()>> {
+		let arg = tangram_server_core::archive::write::Arg::deserialize(bytes)?;
+		tracing::debug!(writes = arg.writes.len(), "decoded the archive entry");
+
+		// Wait for the object puts and read their bytes from the cache.
+		tangram_server_core::checkpoint!(self.server, "archive.wait").await;
+		let puts = arg
+			.writes
+			.iter()
+			.map(|write| (write.object.clone(), write.put))
+			.collect::<Vec<_>>();
+		let objects = self
+			.try_wait_for_object_put_batch(&self.server.config.indexer.archive_writer.retry, &puts)
+			.await?;
+		let mut args = Vec::with_capacity(puts.len());
+		let mut replaced = Vec::new();
+		for ((id, put), object) in puts.into_iter().zip(objects) {
+			let bytes = match object {
+				ObjectPut::Present(tangram_server_core::cache::object::Object {
+					bytes: Some(bytes),
+					..
+				}) => bytes,
+				ObjectPut::Replaced => {
+					tracing::debug!(object = %id, ?put, "skipping an archive write because a newer put of the object replaced it");
+					replaced.push((id, put));
+					continue;
+				},
+				ObjectPut::Absent | ObjectPut::Present(_) => {
+					tracing::error!(object = %id, ?put, "discarding an archive write because the object put is absent from the cache");
+					continue;
+				},
+			};
+			let arg = tangram_archive::object::put::Arg {
+				bytes: bytes.into_owned().into(),
+				id,
+				put,
+			};
+			args.push(arg);
+		}
+
+		// Archive the objects.
+		self.server
+			.components
+			.object
+			.archive_object_batch(&self.server, args)
+			.await?;
+
+		// Put the object cache entries of the replaced puts, so that eviction deletes their rows. Evicting a put deletes only that put, and the newer put that replaced it keeps the object in the cache.
+		self.server
+			.components
+			.object
+			.put_object_cache_entry_batch(&self.server, replaced)
+			.await?;
+
+		Ok(Ok(()))
+	}
+
+	#[tracing::instrument(name = "index.process_entry", level = "debug", skip_all, fields(indexer = %self.id, bytes = bytes.len()), err(level = "debug"))]
+	async fn process_index_entry(&self, bytes: &[u8]) -> tg::Result<tg::Result<()>> {
+		let arg = tangram_index::write::Arg::deserialize(bytes)?;
+		tracing::debug!(writes = arg.writes.len(), "decoded the index entry");
+
+		// Wait for the object puts before applying the writes.
+		let puts = arg
+			.writes
+			.iter()
+			.filter_map(|write| match write {
+				tangram_index::Write::PutObject(arg) => Some((arg.id.clone(), arg.put)),
+				_ => None,
+			})
+			.collect::<BTreeSet<_>>();
+		let missing = self
+			.wait_for_object_put_batch(&self.server.config.indexer.index_writer.retry, puts)
+			.await?;
+		if let Some((id, put)) = missing.first() {
+			tracing::error!(%id, ?put, missing_count = missing.len(), "discarding an index queue entry because an object put is absent from the cache");
+			return Ok(Ok(()));
+		}
+		tangram_server_core::checkpoint!(self.server, "index.write").await;
+		let result = self.component.write_inner(&self.server, arg).await?;
+
+		Ok(result)
+	}
+
+	async fn try_get_queue_payload(
+		&self,
+		kind: Kind,
+		sequence: u64,
+	) -> tg::Result<Option<bytes::Bytes>> {
+		let indexer = self.id.clone();
+		let payload = match kind {
+			Kind::Archive => {
+				let arg =
+					tangram_server_core::cache::archive::queue::get::Arg { indexer, sequence };
+				self.server
+					.cache
+					.try_get_archive_queue_item(arg)
+					.await
+					.map_err(|error| tg::error!(!error, "failed to get an archive queue item"))?
+					.map(|item| item.payload)
+			},
+			Kind::Index => {
+				let arg = tangram_server_core::cache::index::queue::get::Arg { indexer, sequence };
+				self.server
+					.cache
+					.try_get_index_queue_item(arg)
+					.await
+					.map_err(|error| tg::error!(!error, "failed to get an index queue item"))?
+					.map(|item| item.payload)
+			},
+		};
+
+		Ok(payload)
+	}
+
+	async fn delete_queue_item(&self, kind: Kind, sequence: u64) -> tg::Result<()> {
+		tangram_futures::retry(&self.retry_options(), || async {
+			match self.delete_queue_item_inner(kind, sequence).await {
+				Ok(()) => Ok(ControlFlow::Break(())),
+				Err(error) => {
+					tracing::error!(error = %error.trace(), ?kind, sequence, "failed to delete the queue item");
+
+					Ok(ControlFlow::Continue(error))
+				},
+			}
+		})
+		.await?;
+
+		Ok(())
+	}
+
+	async fn delete_queue_item_inner(&self, kind: Kind, sequence: u64) -> tg::Result<()> {
+		let indexer = self.id.clone();
+		let sequences = vec![sequence];
+		match kind {
+			Kind::Archive => {
+				let arg = tangram_server_core::cache::archive::queue::delete::batch::Arg {
+					indexer,
+					sequences,
+				};
+				self.server
+					.cache
+					.delete_archive_queue_item_batch(arg)
+					.await
+					.map_err(|error| {
+						tg::error!(!error, "failed to delete the archive queue item")
+					})?;
+			},
+			Kind::Index => {
+				let arg = tangram_server_core::cache::index::queue::delete::batch::Arg {
+					indexer,
+					sequences,
+				};
+				self.server
+					.cache
+					.delete_index_queue_item_batch(arg)
+					.await
+					.map_err(|error| tg::error!(!error, "failed to delete the index queue item"))?;
+			},
+		}
+
+		Ok(())
+	}
+}

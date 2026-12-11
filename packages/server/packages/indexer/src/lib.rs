@@ -25,6 +25,7 @@ mod partition;
 mod request;
 mod update;
 mod wait;
+mod write;
 
 pub mod queue;
 
@@ -68,24 +69,24 @@ pub struct IndexerState {
 }
 
 struct Tasks {
-	archive_queue: SharedTask<tg::Result<()>>,
 	archive_sequence_reservations: SharedTask<tg::Result<()>>,
+	archive_write: SharedTask<tg::Result<()>>,
 	billing_cleanup: Task<tg::Result<()>>,
 	capture: SharedTask<tg::Result<()>>,
 	cleaning: Task<tg::Result<()>>,
 	database_index_queue: Task<tg::Result<()>>,
 	permission_update: Task<tg::Result<()>>,
-	index_queue: SharedTask<tg::Result<()>>,
 	index_sequence_reservations: SharedTask<tg::Result<()>>,
+	index_write: SharedTask<tg::Result<()>>,
 	log_cache: Task<tg::Result<()>>,
 	storage_and_metadata_update: Task<tg::Result<()>>,
 	object_cache: Task<tg::Result<()>>,
+	queue: SharedTask<tg::Result<()>>,
 	queue_checkpoints: SharedTask<tg::Result<()>>,
 	request: SharedTask<tg::Result<()>>,
 	usage_aggregation_update: Task<tg::Result<()>>,
 	usage_propagation_update: Task<tg::Result<()>>,
 	wait: SharedTask<tg::Result<()>>,
-	write: SharedTask<tg::Result<()>>,
 }
 
 impl Component {
@@ -242,40 +243,40 @@ impl Component {
 		let changed = Arc::new(tokio::sync::Notify::new());
 		let (checkpoint_sender, checkpoint_receiver) = tokio::sync::mpsc::unbounded_channel();
 
-		// Spawn the archive queue task.
-		let archive_queue_task = SharedTask::spawn({
+		// Spawn the archive write task.
+		let archive_write_task = SharedTask::spawn({
 			let indexer = indexer.clone();
 			let changed = changed.clone();
 			let state = state.clone();
 			move |stopper| async move {
 				indexer
-					.queue_task(queue::Kind::Archive, &state, &changed, stopper)
+					.write_task(queue::Kind::Archive, &state, &changed, stopper)
 					.await
 			}
 		});
 
-		// Spawn the index queue task.
-		let index_queue_task = SharedTask::spawn({
+		// Spawn the index write task.
+		let index_write_task = SharedTask::spawn({
 			let indexer = indexer.clone();
 			let changed = changed.clone();
 			let state = state.clone();
 			move |stopper| async move {
 				indexer
-					.queue_task(queue::Kind::Index, &state, &changed, stopper)
+					.write_task(queue::Kind::Index, &state, &changed, stopper)
 					.await
 			}
 		});
 
-		// Spawn the write task.
-		let (write_sender, write_receiver) =
-			tokio::sync::mpsc::channel(config.writer.channel_capacity);
-		let write_task = SharedTask::spawn({
+		// Spawn the queue task.
+		let (queue_sender, queue_receiver) =
+			tokio::sync::mpsc::channel(config.queue.channel_capacity);
+		let queue_task = SharedTask::spawn({
 			let indexer = indexer.clone();
 			let changed = changed.clone();
 			let state = state.clone();
 			move |stopper| async move {
 				tokio::select! {
-					result = indexer.write_task(&state, &changed, write_receiver) => result,
+					result = indexer.queue_task(&state, &changed, queue_receiver) => result,
 					() = stopper.wait() => Ok(()),
 				}
 			}
@@ -523,7 +524,7 @@ impl Component {
 				requests: tokio::task::JoinSet::new(),
 				state: state.clone(),
 				wait_sender: wait_sender.clone(),
-				write_sender: write_sender.clone(),
+				queue_sender: queue_sender.clone(),
 			};
 			let concurrency = config.request.concurrency;
 			let server = server.clone();
@@ -538,34 +539,34 @@ impl Component {
 		}
 
 		let tasks = Tasks {
-			archive_queue: archive_queue_task,
 			archive_sequence_reservations: archive_sequence_reservations_task,
+			archive_write: archive_write_task,
 			billing_cleanup: billing_cleanup_task,
 			capture: capture_task,
 			cleaning: cleaning_task,
 			database_index_queue: database_index_queue_task,
 			permission_update: permission_update_task,
-			index_queue: index_queue_task,
 			index_sequence_reservations: index_sequence_reservations_task,
+			index_write: index_write_task,
 			log_cache: log_cache_task,
 			storage_and_metadata_update: storage_and_metadata_update_task,
 			object_cache: object_cache_task,
+			queue: queue_task,
 			queue_checkpoints: queue_checkpoints_task,
 			request: request_task,
 			usage_aggregation_update: usage_aggregation_update_task,
 			usage_propagation_update: usage_propagation_update_task,
 			wait: wait_task,
-			write: write_task,
 		};
 
-		// Monitor the request and queue tasks at the indexer level.
+		// Monitor the request, queue, and write tasks at the indexer level.
 		let mut monitored = [
-			("archive queue", tasks.archive_queue.clone()),
+			("archive write", tasks.archive_write.clone()),
 			("capture", tasks.capture.clone()),
-			("index queue", tasks.index_queue.clone()),
+			("index write", tasks.index_write.clone()),
 			("request", tasks.request.clone()),
 			("wait", tasks.wait.clone()),
-			("write", tasks.write.clone()),
+			("queue", tasks.queue.clone()),
 			(
 				"archive sequence reservations",
 				tasks.archive_sequence_reservations.clone(),
@@ -643,24 +644,24 @@ impl Indexer {
 			tasks,
 		} = args;
 		let Tasks {
-			archive_queue,
 			archive_sequence_reservations,
+			archive_write,
 			billing_cleanup,
 			capture,
 			cleaning,
 			database_index_queue,
 			permission_update,
-			index_queue,
 			index_sequence_reservations,
+			index_write,
 			log_cache,
 			storage_and_metadata_update,
 			object_cache,
+			queue,
 			queue_checkpoints,
 			request,
 			usage_aggregation_update,
 			usage_propagation_update,
 			wait,
-			write,
 		} = tasks;
 
 		// Cancel capture before stopping the index requests it may be awaiting.
@@ -720,7 +721,7 @@ impl Indexer {
 		wait.wait()
 			.await
 			.map_err(|error| tg::error!(!error, "the indexer wait task panicked"))??;
-		// Stop the queue support tasks before the queue tasks.
+		// Stop the queue task and its support tasks before the write tasks.
 		for (name, task) in [
 			(
 				"archive sequence reservations",
@@ -728,7 +729,7 @@ impl Indexer {
 			),
 			("index sequence reservations", index_sequence_reservations),
 			("queue checkpoints", queue_checkpoints),
-			("write", write),
+			("queue", queue),
 		] {
 			task.stop();
 			task.wait()
@@ -736,8 +737,8 @@ impl Indexer {
 				.map_err(|error| tg::error!(!error, task = %name, "an indexer task panicked"))??;
 		}
 		for (name, task) in [
-			("archive queue", archive_queue),
-			("index queue", index_queue),
+			("archive write", archive_write),
+			("index write", index_write),
 		] {
 			task.stop();
 			task.wait()

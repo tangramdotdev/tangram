@@ -358,8 +358,8 @@ impl Component {
 			return Ok(());
 		}
 
-		// Put the object while enqueueing its archive and index batches in one indexer request.
-		let archive = Self::object_archive_batch(server, std::slice::from_ref(&object));
+		// Put the object while enqueueing its archive and index writes in one indexer request.
+		let archive = Self::object_archive_write_arg(server, std::slice::from_ref(&object));
 		let arg = tangram_server_core::indexer::EnqueueArg { archive, index };
 		let object_put = server.cache.put_object(object);
 		let enqueue = server.components.indexer.enqueue(server, arg);
@@ -400,7 +400,7 @@ impl Component {
 			return self.put_object_batch_inner(server, vec![arg]).await;
 		}
 
-		let archive = Self::object_archive_batch(server, std::slice::from_ref(&arg));
+		let archive = Self::object_archive_write_arg(server, std::slice::from_ref(&arg));
 		let enqueue = tangram_server_core::indexer::EnqueueArg {
 			archive,
 			..Default::default()
@@ -454,8 +454,8 @@ impl Component {
 			return Ok(());
 		}
 
-		// Put the objects while enqueueing their archive and index batches in one indexer request.
-		let archive = Self::object_archive_batch(server, &objects);
+		// Put the objects while enqueueing their archive and index writes in one indexer request.
+		let archive = Self::object_archive_write_arg(server, &objects);
 		let arg = tangram_server_core::indexer::EnqueueArg { archive, index };
 		let object_put = server.cache.put_object_batch(objects);
 		let enqueue = server.components.indexer.enqueue(server, arg);
@@ -504,7 +504,7 @@ impl Component {
 			return Ok(());
 		}
 
-		let archive = Self::object_archive_batch(server, &args);
+		let archive = Self::object_archive_write_arg(server, &args);
 		let enqueue = tangram_server_core::indexer::EnqueueArg {
 			archive,
 			..Default::default()
@@ -543,21 +543,21 @@ impl Component {
 		Ok(())
 	}
 
-	fn object_archive_batch(
+	fn object_archive_write_arg(
 		server: &Server,
 		args: &[tangram_server_core::cache::object::put::Arg],
-	) -> tangram_server_core::archive::batch::Arg {
+	) -> tangram_server_core::archive::write::Arg {
 		if server.archive.is_none() {
-			return tangram_server_core::archive::batch::Arg::default();
+			return tangram_server_core::archive::write::Arg::default();
 		}
-		let items = args
+		let writes = args
 			.iter()
-			.map(|arg| tangram_server_core::archive::batch::Item {
+			.map(|arg| tangram_server_core::archive::Write {
 				object: arg.id.clone(),
 				put: arg.put,
 			})
 			.collect();
-		tangram_server_core::archive::batch::Arg { items }
+		tangram_server_core::archive::write::Arg { writes }
 	}
 
 	fn object_archive_args(
