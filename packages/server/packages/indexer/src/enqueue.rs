@@ -1,8 +1,5 @@
 use {
-	crate::{
-		Component,
-		request::{EnqueueRequestArg, RequestArg},
-	},
+	crate::{Component, request::RequestArg},
 	futures::future,
 	std::collections::BTreeMap,
 	tangram_client::prelude::*,
@@ -11,14 +8,53 @@ use {
 
 #[derive(Default)]
 struct Request {
-	archive: tangram_server_core::archive::write::Arg,
-	index: tangram_index::write::Arg,
+	arg: EnqueueArg,
 	size: usize,
 }
 
 enum Write {
 	Archive(tangram_server_core::archive::Write),
 	Index(tangram_index::Write),
+}
+
+/// Split a call's archive writes and index writes into args whose encoded writes fit in the request size, measuring each write by encoding it, so that a write larger than the request size is in an arg by itself.
+pub(crate) fn split(arg: EnqueueArg, request_size: usize) -> tg::Result<Vec<EnqueueArg>> {
+	let mut args = Vec::new();
+	let mut request = Request::default();
+	let mut buffer = Vec::new();
+	let writes = arg
+		.archive
+		.writes
+		.into_iter()
+		.map(Write::Archive)
+		.chain(arg.index.writes.into_iter().map(Write::Index));
+	for write in writes {
+		buffer.clear();
+		match &write {
+			Write::Archive(write) => tangram_serialize::to_writer(&mut buffer, write),
+			Write::Index(write) => tangram_serialize::to_writer(&mut buffer, write),
+		}
+		.map_err(|error| {
+			tg::error!(
+				!error,
+				"failed to serialize an archive write or an index write"
+			)
+		})?;
+		let size = buffer.len();
+		if !request.is_empty() && request.size + size > request_size {
+			args.push(std::mem::take(&mut request).arg);
+		}
+		request.size += size;
+		match write {
+			Write::Archive(write) => request.arg.archive.writes.push(write),
+			Write::Index(write) => request.arg.index.writes.push(write),
+		}
+	}
+	if !request.is_empty() {
+		args.push(request.arg);
+	}
+
+	Ok(args)
 }
 
 impl Component {
@@ -28,15 +64,12 @@ impl Component {
 		let start = tangram_server_core::service::start();
 		let groups = group(arg, start);
 
-		// Pack each group's archive writes and index writes into requests.
+		// Split each group into requests that fit in a NATS message, and send a group as one request through the memory messenger.
 		let mut requests = Vec::new();
 		for (start, arg) in groups {
-			for request in pack(arg, server.config.indexer.enqueue.request_size)? {
+			for request in requests_for_messenger(&server.config, arg)? {
 				requests.push((start, request));
 			}
-		}
-		if requests.is_empty() {
-			return Ok(());
 		}
 
 		// Send each request to its target indexer until it answers, and move a request to another indexer only if the indexer is unavailable.
@@ -52,7 +85,7 @@ impl Component {
 		&self,
 		server: &Server,
 		start: u64,
-		arg: EnqueueRequestArg,
+		arg: EnqueueArg,
 	) -> tg::Result<()> {
 		let retry = server.config.indexer.enqueue.retry.clone().into();
 		let (_, output) = tangram_server_core::service::retry(
@@ -91,7 +124,7 @@ impl Component {
 
 impl Request {
 	fn is_empty(&self) -> bool {
-		self.archive.is_empty() && self.index.is_empty()
+		self.arg.archive.is_empty() && self.arg.index.is_empty()
 	}
 }
 
@@ -110,69 +143,23 @@ fn group(arg: EnqueueArg, start: u64) -> BTreeMap<u64, EnqueueArg> {
 	groups
 }
 
-fn pack(arg: EnqueueArg, request_size: usize) -> tg::Result<Vec<EnqueueRequestArg>> {
-	// Add whole archive writes and index writes to each request up to the request size, so that a write larger than the request size is in a request by itself.
-	let mut requests = Vec::new();
-	let mut request = Request::default();
-	let mut buffer = Vec::new();
-	let writes = arg
-		.archive
-		.writes
-		.into_iter()
-		.map(Write::Archive)
-		.chain(arg.index.writes.into_iter().map(Write::Index));
-	for write in writes {
-		buffer.clear();
-		match &write {
-			Write::Archive(write) => tangram_serialize::to_writer(&mut buffer, write),
-			Write::Index(write) => tangram_serialize::to_writer(&mut buffer, write),
-		}
-		.map_err(|error| {
-			tg::error!(
-				!error,
-				"failed to serialize an archive write or an index write"
-			)
-		})?;
-		let size = buffer.len();
-		if !request.is_empty() && request.size + size > request_size {
-			requests.push(std::mem::take(&mut request));
-		}
-		request.size += size;
-		match write {
-			Write::Archive(write) => request.archive.writes.push(write),
-			Write::Index(write) => request.index.writes.push(write),
-		}
+/// Split a group into requests that fit in a NATS message when the messenger is NATS, which encodes each request, and send it as one request through the memory messenger, which passes it through without encoding.
+fn requests_for_messenger(
+	config: &tangram_server_core::Config,
+	arg: EnqueueArg,
+) -> tg::Result<Vec<EnqueueArg>> {
+	match &config.messenger {
+		tangram_server_core::config::Messenger::Memory(_) => Ok(vec![arg]),
+		tangram_server_core::config::Messenger::Nats(_) => {
+			split(arg, config.indexer.enqueue.request_size)
+		},
 	}
-	if !request.is_empty() {
-		requests.push(request);
-	}
-
-	// Serialize each request's archive writes and index writes.
-	let requests = requests
-		.into_iter()
-		.map(|request| {
-			let archive = if request.archive.is_empty() {
-				None
-			} else {
-				Some(bytes::Bytes::from(request.archive.serialize()?))
-			};
-			let index = if request.index.is_empty() {
-				None
-			} else {
-				Some(bytes::Bytes::from(request.index.serialize()?))
-			};
-			let request = EnqueueRequestArg { archive, index };
-			Ok(request)
-		})
-		.collect::<tg::Result<_>>()?;
-
-	Ok(requests)
 }
 
 #[cfg(test)]
 mod tests {
 	use {
-		super::{group, pack},
+		super::{group, requests_for_messenger, split},
 		tangram_client::prelude::*,
 		tangram_server_core::indexer::EnqueueArg,
 	};
@@ -188,24 +175,10 @@ mod tests {
 	}
 
 	fn counts(arg: EnqueueArg, request_size: usize) -> Vec<(usize, usize)> {
-		pack(arg, request_size)
+		split(arg, request_size)
 			.unwrap()
 			.into_iter()
-			.map(|request| {
-				let archive = request.archive.map_or(0, |bytes| {
-					tangram_server_core::archive::write::Arg::deserialize(&bytes)
-						.unwrap()
-						.writes
-						.len()
-				});
-				let index = request.index.map_or(0, |bytes| {
-					tangram_index::write::Arg::deserialize(&bytes)
-						.unwrap()
-						.writes
-						.len()
-				});
-				(archive, index)
-			})
+			.map(|arg| (arg.archive.writes.len(), arg.index.writes.len()))
 			.collect()
 	}
 
@@ -256,7 +229,30 @@ mod tests {
 			archive: tangram_server_core::archive::write::Arg::default(),
 			index: tangram_index::write::Arg::default(),
 		};
-		assert!(pack(arg, 1).unwrap().is_empty());
+		assert!(split(arg, 1).unwrap().is_empty());
+	}
+
+	#[test]
+	fn splits_requests_only_for_the_nats_messenger() {
+		let writes = Vec::from_fn(3, |_| index_write());
+		let mut config = tangram_server_core::Config::default();
+		config.indexer.enqueue.request_size = size(&writes[0]);
+		let arg = EnqueueArg {
+			archive: tangram_server_core::archive::write::Arg::default(),
+			index: tangram_index::write::Arg { writes },
+		};
+
+		// The memory messenger sends the group as one request.
+		let requests = requests_for_messenger(&config, arg.clone()).unwrap();
+		assert_eq!(requests.len(), 1);
+		assert_eq!(requests[0].index.writes.len(), 3);
+
+		// The NATS messenger splits the group by the request size.
+		config.messenger = tangram_server_core::config::Messenger::Nats(
+			tangram_server_core::config::NatsMessenger::default(),
+		);
+		let requests = requests_for_messenger(&config, arg).unwrap();
+		assert_eq!(requests.len(), 3);
 	}
 
 	fn sandbox_put(id: &tg::sandbox::Id) -> tangram_index::Write {

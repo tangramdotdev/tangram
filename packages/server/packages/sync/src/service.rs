@@ -304,7 +304,14 @@ impl Component {
 		let arg = tangram_index::write::Arg {
 			writes: vec![tangram_index::Write::PutSync(Box::new(arg))],
 		};
-		server.components.indexer.write(server, arg).await?;
+		server
+			.components
+			.indexer
+			.enqueue(
+				server,
+				tangram_server_core::indexer::EnqueueArg::with_index(arg),
+			)
+			.await?;
 
 		// Wait for the record to be indexed.
 		Self::sync_service_await_indexing(&session).await?;

@@ -204,7 +204,10 @@ impl Scheduler {
 		self.server
 			.components
 			.indexer
-			.write(&self.server, arg)
+			.enqueue(
+				&self.server,
+				tangram_server_core::indexer::EnqueueArg::with_index(arg),
+			)
 			.await
 			.map_err(
 				|error| tg::error!(!error, %sandbox, "failed to record the end of the boot"),

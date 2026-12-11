@@ -228,14 +228,13 @@ impl Component {
 			id,
 			server: server.clone(),
 		};
-		let memory_limit = config.queue.memory;
 		let queues = if server.config.indexer.queue.durable {
-			let mut queues = queue::Queues::new(&indexer_state, memory_limit);
+			let mut queues = queue::Queues::with_indexer(&indexer_state, config.queue.memory);
 			queues.recover(&indexer).await?;
 			queues.reserve_initial_sequences(&indexer).await?;
 			queues
 		} else {
-			queue::Queues::empty(memory_limit)
+			queue::Queues::new()
 		};
 
 		// Create the shared queue state after recovery.
@@ -714,7 +713,15 @@ impl Indexer {
 			.wait_remote_object_put_tasks()
 			.await;
 		self.component.index_tasks.wait().await;
-		self.server.components.object.wait_archive_tasks().await;
+
+		// Wait for the enqueues in flight, which finish while the queue and write tasks run.
+		loop {
+			let notified = changed.notified();
+			if state.lock().unwrap().enqueues == 0 {
+				break;
+			}
+			notified.await;
+		}
 
 		// Checkpoint the queues, which the indexer recovers from when it restarts with the same ID.
 		if self.server.config.indexer.queue.durable {
@@ -870,14 +877,6 @@ impl tangram_server_core::indexer::Component for Component {
 		arg: tg::index::Arg,
 	) -> BoxFuture<'a, tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>>> {
 		self.index(session, arg).boxed()
-	}
-
-	fn write<'a>(
-		&'a self,
-		server: &'a tangram_server_core::Server,
-		arg: tangram_index::write::Arg,
-	) -> BoxFuture<'a, tg::Result<()>> {
-		self.write(server, arg).boxed()
 	}
 
 	fn request<'a>(

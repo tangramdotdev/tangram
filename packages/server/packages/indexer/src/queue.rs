@@ -1,10 +1,11 @@
 use {
-	super::{Indexer, request},
+	super::Indexer,
 	std::{
 		collections::{BTreeMap, BTreeSet},
 		ops::ControlFlow,
 	},
 	tangram_client::prelude::*,
+	tangram_server_core::indexer::EnqueueArg,
 };
 
 mod tasks;
@@ -32,14 +33,19 @@ pub(super) struct SequenceReservation {
 
 /// A request to the queue task to assign sequences to an enqueue's entries and queue them.
 pub(crate) struct Request {
-	pub arg: request::EnqueueRequestArg,
-	pub assigned: tokio::sync::oneshot::Sender<Vec<(Kind, u64)>>,
+	pub arg: EnqueueArg,
+	pub assigned: tokio::sync::oneshot::Sender<tg::Result<Vec<(Kind, u64)>>>,
 	pub written: tokio::sync::oneshot::Sender<tg::Result<()>>,
 }
 
 pub(super) struct Queues {
 	archive: Queue,
+
+	// Whether the entries are written to the cache's queues, which a durable indexer recovers from when it restarts, or are held only in memory.
+	durable: bool,
+
 	index: Queue,
+
 	memory: Memory,
 }
 
@@ -55,13 +61,26 @@ struct Memory {
 }
 
 pub(super) struct Work {
-	pub(super) payload: Payload,
+	/// The entry's payload, which is absent if it was dropped from memory and must be read from the cache.
+	pub(super) payload: Option<Payload>,
+
 	pub(super) sequence: u64,
 }
 
+/// The payload of a queue entry.
 pub(super) enum Payload {
-	Cache,
-	Memory(bytes::Bytes),
+	/// The serialized writes of an entry of a durable queue, which are also written to the cache as the entry's queue item.
+	Serialized(bytes::Bytes),
+
+	/// The typed writes of an entry of an in-memory queue, which are never serialized.
+	Writes(Writes),
+}
+
+/// The typed writes of a queue entry.
+#[derive(Clone, Debug)]
+pub(super) enum Writes {
+	Archive(tangram_server_core::archive::write::Arg),
+	Index(tangram_index::write::Arg),
 }
 
 struct Queue {
@@ -88,22 +107,25 @@ struct Queue {
 
 struct Entry {
 	item_written: bool,
-	payload: Option<bytes::Bytes>,
+	payload: Option<Payload>,
 	stamp: Option<u64>,
 }
 
 impl Queues {
+	/// Create queues that are not durable, which hold their entries only in memory, without sequence reservations or a memory limit, because no payload can be read back from the cache.
 	#[must_use]
-	pub fn empty(memory_limit: usize) -> Self {
+	pub fn new() -> Self {
 		Self {
 			archive: Queue::new(0, 0),
+			durable: false,
 			index: Queue::new(0, 0),
-			memory: Memory::new(memory_limit),
+			memory: Memory::new(usize::MAX),
 		}
 	}
 
+	/// Create durable queues, starting at the indexer's persisted sequences.
 	#[must_use]
-	pub fn new(indexer: &tangram_index::indexer::Indexer, memory_limit: usize) -> Self {
+	pub fn with_indexer(indexer: &tangram_index::indexer::Indexer, memory_limit: usize) -> Self {
 		let archive = Queue::new(
 			indexer.archive_read_sequence,
 			indexer.archive_write_sequence,
@@ -111,7 +133,20 @@ impl Queues {
 		let index = Queue::new(indexer.index_read_sequence, indexer.index_write_sequence);
 		Self {
 			archive,
+			durable: true,
 			index,
+			memory: Memory::new(memory_limit),
+		}
+	}
+
+	/// Create empty durable queues with a memory limit.
+	#[cfg(test)]
+	#[must_use]
+	pub fn with_memory_limit(memory_limit: usize) -> Self {
+		Self {
+			archive: Queue::new(0, 0),
+			durable: true,
+			index: Queue::new(0, 0),
 			memory: Memory::new(memory_limit),
 		}
 	}
@@ -164,7 +199,7 @@ impl Queues {
 				}
 			}
 			for (sequence, payload) in items {
-				self.insert_entry(kind, sequence, payload);
+				self.insert_serialized_entry(kind, sequence, payload);
 			}
 
 			sequence_start = sequence_end;
@@ -187,22 +222,40 @@ impl Queues {
 
 	#[must_use]
 	pub fn try_allocate_sequence(&mut self, kind: Kind) -> Option<u64> {
+		// Allocate a durable sequence only within the reservation, and record its pending queue item write.
+		let durable = self.durable;
 		let queue = self.queue_mut(kind);
-		if queue.write_sequence == queue.reserved_sequence_end {
+		if durable && queue.write_sequence == queue.reserved_sequence_end {
 			return None;
 		}
 		let sequence = queue.write_sequence;
 		queue.write_sequence += 1;
-		queue.item_writes.insert(sequence);
+		if durable {
+			queue.item_writes.insert(sequence);
+		}
 
 		Some(sequence)
 	}
 
-	pub fn insert_entry(&mut self, kind: Kind, sequence: u64, payload: bytes::Bytes) {
-		// Record the entry, holding its payload in memory.
+	/// Record an entry of a durable queue with its serialized writes.
+	pub fn insert_serialized_entry(&mut self, kind: Kind, sequence: u64, payload: bytes::Bytes) {
+		let payload = Payload::Serialized(payload);
+		self.insert_entry(kind, sequence, payload);
+	}
+
+	/// Record an entry of an in-memory queue with its typed writes.
+	pub fn insert_writes_entry(&mut self, sequence: u64, writes: Writes) {
+		let kind = writes.kind();
+		let payload = Payload::Writes(writes);
+		self.insert_entry(kind, sequence, payload);
+	}
+
+	fn insert_entry(&mut self, kind: Kind, sequence: u64, payload: Payload) {
+		// Record the entry, holding its payload in memory. An entry of an in-memory queue has no queue item, so its payload is never dropped.
+		let durable = self.durable;
 		let (queue, memory) = self.queue_and_memory_mut(kind);
-		let item_written = !queue.item_writes.contains(&sequence);
-		memory.used += payload.len();
+		let item_written = durable && !queue.item_writes.contains(&sequence);
+		memory.used += payload.size();
 		let mut entry = Entry {
 			item_written,
 			payload: Some(payload),
@@ -236,15 +289,19 @@ impl Queues {
 		!self.queue(kind).item_writes.contains(&sequence)
 	}
 
+	#[must_use]
+	pub fn durable(&self) -> bool {
+		self.durable
+	}
+
 	pub fn pop_entry(&mut self, kind: Kind) -> Option<Work> {
 		let (queue, memory) = self.queue_and_memory_mut(kind);
 		let (sequence, mut entry) = queue.entries.pop_first()?;
 		memory.release(&mut entry);
-		let payload = match entry.payload {
-			Some(payload) => Payload::Memory(payload),
-			None => Payload::Cache,
+		let work = Work {
+			payload: entry.payload,
+			sequence,
 		};
-		let work = Work { payload, sequence };
 
 		Some(work)
 	}
@@ -332,7 +389,7 @@ impl Queues {
 			};
 			entry.stamp = None;
 			if let Some(payload) = entry.payload.take() {
-				memory.used -= payload.len();
+				memory.used -= payload.size();
 			}
 		}
 	}
@@ -371,7 +428,7 @@ impl Memory {
 	}
 
 	fn make_evictable(&mut self, location: (Kind, u64), entry: &mut Entry) {
-		// Only an entry whose write has finished can be dropped from memory, so that it can always be read from the cache.
+		// Only an entry whose queue item write has finished can be dropped from memory, so that it can always be read from the cache.
 		if entry.payload.is_none() || !entry.item_written || entry.stamp.is_some() {
 			return;
 		}
@@ -385,7 +442,37 @@ impl Memory {
 			self.evictable.remove(&stamp);
 		}
 		if let Some(payload) = &entry.payload {
-			self.used -= payload.len();
+			self.used -= payload.size();
+		}
+	}
+}
+
+impl Payload {
+	/// Get the number of bytes that the payload counts against the memory limit, which only a serialized payload does, because only a serialized payload can be dropped.
+	fn size(&self) -> usize {
+		match self {
+			Self::Serialized(bytes) => bytes.len(),
+			Self::Writes(_) => 0,
+		}
+	}
+}
+
+impl Writes {
+	pub fn deserialize(kind: Kind, bytes: &[u8]) -> tg::Result<Self> {
+		let writes = match kind {
+			Kind::Archive => Self::Archive(tangram_server_core::archive::write::Arg::deserialize(
+				bytes,
+			)?),
+			Kind::Index => Self::Index(tangram_index::write::Arg::deserialize(bytes)?),
+		};
+		Ok(writes)
+	}
+
+	#[must_use]
+	pub fn kind(&self) -> Kind {
+		match self {
+			Self::Archive(_) => Kind::Archive,
+			Self::Index(_) => Kind::Index,
 		}
 	}
 }

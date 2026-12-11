@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config {
 	checkouts: false,
-	roles: [api],
+	roles: [api indexer],
 }
 let store_path = $local.directory | path join store
 
@@ -14,7 +14,7 @@ let blob = "hello" | tg write --no-tokens | referent node
 assert equal (tg read $blob) "hello" "expected object I/O to work without checkouts"
 assert (not ($store_path | path exists)) "expected object I/O not to create the store directory"
 
-# Named-node mutations must not wait for an indexer when there are no physical checkouts to maintain.
+# A tag succeeds with checkouts disabled.
 tg tag dep $blob
 
 let output = tg checkout dir_0000000000000000000000000000 | complete

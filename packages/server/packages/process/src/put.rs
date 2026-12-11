@@ -286,7 +286,10 @@ impl Component {
 				.server
 				.components
 				.indexer
-				.write(&session.server, arg)
+				.enqueue(
+					&session.server,
+					tangram_server_core::indexer::EnqueueArg::with_index(arg),
+				)
 				.await
 		} else {
 			session

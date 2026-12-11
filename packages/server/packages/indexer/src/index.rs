@@ -12,19 +12,12 @@ use {
 pub(crate) mod wait;
 
 impl Component {
-	pub(crate) async fn write(&self, server: &Server, arg: index::write::Arg) -> tg::Result<()> {
-		if arg.is_empty() {
-			return Ok(());
-		}
-		if server.config.indexer.queue.durable {
-			let arg = tangram_server_core::indexer::EnqueueArg {
-				index: arg,
-				..Default::default()
-			};
-			self.enqueue(server, arg).await?;
-
-			return Ok(());
-		}
+	pub(crate) async fn write_index(
+		&self,
+		server: &Server,
+		arg: index::write::Arg,
+	) -> tg::Result<tg::Result<()>> {
+		// Hit the write checkpoint with the kinds of writes, so that a test can hold a specific write.
 		let command_object_permission = arg.writes.iter().any(|write| {
 			matches!(
 				write,
@@ -62,52 +55,18 @@ impl Component {
 					.as_ref()
 					.is_some_and(|data| data.status.is_started())
 			});
-		self.index_tasks
-			.spawn({
-				let component = self.clone();
-				let server = server.clone();
-				|_| async move {
-					tangram_server_core::checkpoint!(
-						server,
-						"index.write",
-						child_process,
-						command_object_permission,
-						destroyed_sandbox,
-						finished_process,
-						started_process
-					)
-					.await;
-					let result = component.write_inner(&server, arg).await;
-					if result.is_ok() {
-						component.index_changed.notify_waiters();
-					}
+		tangram_server_core::checkpoint!(
+			server,
+			"index.write",
+			child_process,
+			command_object_permission,
+			destroyed_sandbox,
+			finished_process,
+			started_process
+		)
+		.await;
 
-					let result = result.and_then(std::convert::identity);
-					if let Err(error) = &result {
-						tracing::error!(error = %error.trace(), "failed to index the writes");
-					}
-					tangram_server_core::checkpoint!(
-						server,
-						"index.write.finished",
-						command_object_permission,
-						finished_process
-					)
-					.await;
-
-					result
-				}
-			})
-			.detach();
-
-		Ok(())
-	}
-
-	pub(crate) async fn write_inner(
-		&self,
-		server: &Server,
-		arg: index::write::Arg,
-	) -> tg::Result<tg::Result<()>> {
-		// Wake index-backed readers after the runner state has been persisted.
+		// Collect the sandboxes and processes whose statuses the writes change.
 		let sandboxes = arg
 			.writes
 			.iter()
@@ -125,19 +84,33 @@ impl Component {
 			.filter(|arg| arg.data.is_some())
 			.map(|arg| arg.id.clone())
 			.collect::<Vec<_>>();
-		let result = server.index.write(arg).await?.map(|_| ());
-		for id in sandboxes {
-			server
-				.components
-				.sandbox
-				.spawn_publish_sandbox_status_task(server, &id);
+
+		// Apply the writes, and wake the index-backed readers and the index waits.
+		let result = server.index.write(arg).await;
+		if result.is_ok() {
+			for id in sandboxes {
+				server
+					.components
+					.sandbox
+					.spawn_publish_sandbox_status_task(server, &id);
+			}
+			for id in processes {
+				server
+					.components
+					.process
+					.spawn_publish_process_status_task(server, &id);
+			}
+			self.index_changed.notify_waiters();
 		}
-		for id in processes {
-			server
-				.components
-				.process
-				.spawn_publish_process_status_task(server, &id);
-		}
+		tangram_server_core::checkpoint!(
+			server,
+			"index.write.finished",
+			command_object_permission,
+			finished_process
+		)
+		.await;
+		let result = result?.map(|_| ());
+
 		Ok(result)
 	}
 }
@@ -148,15 +121,6 @@ impl Component {
 		session: &Session,
 		arg: tg::index::Arg,
 	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>> {
-		if !session
-			.server
-			.config
-			.roles
-			.contains(&tangram_server_core::config::Role::Indexer)
-			&& !session.server.config.advanced.multi_server
-		{
-			return Err(tg::error!("cannot index when the indexer is disabled"));
-		}
 		let capacity = session.server.config.progress.channel_capacity;
 		let progress = tg::progress::Handle::new(capacity);
 		let task = Task::spawn({

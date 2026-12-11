@@ -579,6 +579,13 @@ impl Config {
 			));
 		}
 
+		// Require the indexer role on a single server, because a single server's index writes are enqueued with its own indexer.
+		if !self.advanced.multi_server && !self.roles.contains(&super::Role::Indexer) {
+			return Err(tg::error!(
+				"the indexer role is required when multi-server mode is disabled"
+			));
+		}
+
 		// Validate the indexer configuration.
 		if self.roles.contains(&super::Role::Indexer) {
 			let indexer = &self.indexer;

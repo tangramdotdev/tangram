@@ -186,7 +186,10 @@ impl Scheduler {
 		self.server
 			.components
 			.indexer
-			.write(&self.server, arg)
+			.enqueue(
+				&self.server,
+				tangram_server_core::indexer::EnqueueArg::with_index(arg),
+			)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to write the sandbox's handoff"))?;
 
@@ -348,7 +351,10 @@ impl Scheduler {
 				.server
 				.components
 				.indexer
-				.write(&self.server, arg.clone())
+				.enqueue(
+					&self.server,
+					tangram_server_core::indexer::EnqueueArg::with_index(arg.clone()),
+				)
 				.await;
 			let Err(error) = result else {
 				return;

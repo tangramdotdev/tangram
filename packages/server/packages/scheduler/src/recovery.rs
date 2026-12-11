@@ -703,7 +703,10 @@ impl SchedulerState {
 					.server
 					.components
 					.indexer
-					.write(&scheduler.server, arg)
+					.enqueue(
+						&scheduler.server,
+						tangram_server_core::indexer::EnqueueArg::with_index(arg),
+					)
 					.await
 					.map_err(
 						|error| tg::error!(!error, sandbox = %request.sandbox, "failed to remove the saved boot"),

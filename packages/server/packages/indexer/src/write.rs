@@ -2,7 +2,7 @@ use {
 	crate::{
 		Indexer, IndexerState,
 		object::ObjectPut,
-		queue::{Kind, Payload, Work},
+		queue::{Kind, Payload, Work, Writes},
 	},
 	std::{
 		collections::BTreeSet,
@@ -13,6 +13,9 @@ use {
 	tangram_futures::task::Stopper,
 };
 
+#[cfg(test)]
+mod tests;
+
 impl Indexer {
 	pub(super) async fn write_task(
 		&self,
@@ -21,48 +24,17 @@ impl Indexer {
 		changed: &Arc<tokio::sync::Notify>,
 		stopper: Stopper,
 	) -> tg::Result<()> {
-		if !self.server.config.indexer.queue.durable {
-			stopper.wait().await;
-			return Ok(());
-		}
 		let concurrency = match kind {
 			Kind::Archive => self.server.config.indexer.archive_writer.concurrency,
 			Kind::Index => self.server.config.indexer.index_writer.concurrency,
 		};
-		let mut stopped = false;
-		let mut tasks = tokio::task::JoinSet::new();
-		loop {
-			let notified = changed.notified();
-
-			// Process the entries in sequence order up to the concurrency.
-			while !stopped && tasks.len() < concurrency {
-				let work = state.lock().unwrap().queues.pop_entry(kind);
-				let Some(work) = work else {
-					break;
-				};
-				tasks.spawn({
-					let indexer = self.clone();
-					let state = state.clone();
-					let changed = changed.clone();
-					async move { indexer.process_entry(kind, &state, &changed, work).await }
-				});
-			}
-
-			if stopped && tasks.is_empty() {
-				break;
-			}
-			tokio::select! {
-				() = stopper.wait(), if !stopped => {
-					stopped = true;
-				},
-				Some(result) = tasks.join_next() => {
-					result.map_err(|source| tg::error!(!source, "an entry write panicked"))??;
-				},
-				() = notified => {},
-			}
-		}
-
-		Ok(())
+		process_entries(kind, state, changed, &stopper, concurrency, |work| {
+			let indexer = self.clone();
+			let state = state.clone();
+			let changed = changed.clone();
+			async move { indexer.process_entry(kind, &state, &changed, work).await }
+		})
+		.await
 	}
 
 	async fn process_entry(
@@ -75,7 +47,7 @@ impl Indexer {
 		let Work { payload, sequence } = work;
 
 		// Process the entry.
-		self.process_entry_with_retry(kind, sequence, &payload)
+		self.process_entry_with_retry(kind, sequence, payload.as_ref())
 			.await?;
 		state
 			.lock()
@@ -84,22 +56,25 @@ impl Indexer {
 			.finish_processing(kind, sequence);
 		changed.notify_waiters();
 
-		// Wait for the queue item write to finish, so that it cannot recreate the deleted queue item.
-		loop {
-			let notified = changed.notified();
-			if state
-				.lock()
-				.unwrap()
-				.queues
-				.queue_item_write_finished(kind, sequence)
-			{
-				break;
+		// Delete the queue item of a durable entry once its write finishes, so that the write cannot recreate the deleted queue item.
+		let durable = state.lock().unwrap().queues.durable();
+		if durable {
+			loop {
+				let notified = changed.notified();
+				if state
+					.lock()
+					.unwrap()
+					.queues
+					.queue_item_write_finished(kind, sequence)
+				{
+					break;
+				}
+				notified.await;
 			}
-			notified.await;
+			self.delete_queue_item(kind, sequence).await?;
 		}
 
-		// Delete the queue item and complete the sequence.
-		self.delete_queue_item(kind, sequence).await?;
+		// Complete the sequence.
 		state.lock().unwrap().queues.complete(kind, sequence);
 		changed.notify_waiters();
 
@@ -110,14 +85,12 @@ impl Indexer {
 		&self,
 		kind: Kind,
 		sequence: u64,
-		payload: &Payload,
+		payload: Option<&Payload>,
 	) -> tg::Result<()> {
 		let result = tangram_futures::retry(&self.retry_options(), || async {
 			let result = match self.read_entry(kind, sequence, payload).await {
-				Ok(Some(bytes)) => match kind {
-					Kind::Archive => self.process_archive_entry(&bytes).await,
-					Kind::Index => self.process_index_entry(&bytes).await,
-				},
+				Ok(Some(Writes::Archive(arg))) => self.process_archive_entry(arg).await,
+				Ok(Some(Writes::Index(arg))) => self.process_index_entry(arg).await,
 				Ok(None) => {
 					tracing::error!(
 						?kind,
@@ -150,22 +123,27 @@ impl Indexer {
 		&self,
 		kind: Kind,
 		sequence: u64,
-		payload: &Payload,
-	) -> tg::Result<Option<bytes::Bytes>> {
-		// Read a payload that was dropped from memory from the cache.
-		let payload = match payload {
-			Payload::Cache => self.try_get_queue_payload(kind, sequence).await?,
-			Payload::Memory(payload) => Some(payload.clone()),
+		payload: Option<&Payload>,
+	) -> tg::Result<Option<Writes>> {
+		// Take the typed writes of an in-memory entry, decode a serialized payload, and read a payload that was dropped from memory from the cache.
+		let writes = match payload {
+			Some(Payload::Writes(writes)) => Some(writes.clone()),
+			Some(Payload::Serialized(bytes)) => Some(Writes::deserialize(kind, bytes)?),
+			None => self
+				.try_get_queue_payload(kind, sequence)
+				.await?
+				.map(|bytes| Writes::deserialize(kind, &bytes))
+				.transpose()?,
 		};
 
-		Ok(payload)
+		Ok(writes)
 	}
 
-	#[tracing::instrument(name = "archive.process_entry", level = "debug", skip_all, fields(indexer = %self.id, bytes = bytes.len()), err(level = "debug"))]
-	async fn process_archive_entry(&self, bytes: &[u8]) -> tg::Result<tg::Result<()>> {
-		let arg = tangram_server_core::archive::write::Arg::deserialize(bytes)?;
-		tracing::debug!(writes = arg.writes.len(), "decoded the archive entry");
-
+	#[tracing::instrument(name = "archive.process_entry", level = "debug", skip_all, fields(indexer = %self.id, writes = arg.writes.len()), err(level = "debug"))]
+	async fn process_archive_entry(
+		&self,
+		arg: tangram_server_core::archive::write::Arg,
+	) -> tg::Result<tg::Result<()>> {
 		// Wait for the object puts and read their bytes from the cache.
 		tangram_server_core::checkpoint!(self.server, "archive.wait").await;
 		let puts = arg
@@ -219,11 +197,11 @@ impl Indexer {
 		Ok(Ok(()))
 	}
 
-	#[tracing::instrument(name = "index.process_entry", level = "debug", skip_all, fields(indexer = %self.id, bytes = bytes.len()), err(level = "debug"))]
-	async fn process_index_entry(&self, bytes: &[u8]) -> tg::Result<tg::Result<()>> {
-		let arg = tangram_index::write::Arg::deserialize(bytes)?;
-		tracing::debug!(writes = arg.writes.len(), "decoded the index entry");
-
+	#[tracing::instrument(name = "index.process_entry", level = "debug", skip_all, fields(indexer = %self.id, writes = arg.writes.len()), err(level = "debug"))]
+	async fn process_index_entry(
+		&self,
+		arg: tangram_index::write::Arg,
+	) -> tg::Result<tg::Result<()>> {
 		// Wait for the object puts before applying the writes.
 		let puts = arg
 			.writes
@@ -240,8 +218,7 @@ impl Indexer {
 			tracing::error!(%id, ?put, missing_count = missing.len(), "discarding an index queue entry because an object put is absent from the cache");
 			return Ok(Ok(()));
 		}
-		tangram_server_core::checkpoint!(self.server, "index.write").await;
-		let result = self.component.write_inner(&self.server, arg).await?;
+		let result = self.component.write_index(&self.server, arg).await?;
 
 		Ok(result)
 	}
@@ -325,4 +302,49 @@ impl Indexer {
 
 		Ok(())
 	}
+}
+
+/// Process a queue's entries in sequence order up to the concurrency until the stop, and then finish the entries in progress. An in-memory queue also processes every remaining entry after the stop, because nothing else holds its entries.
+async fn process_entries<F, Fut>(
+	kind: Kind,
+	state: &Mutex<IndexerState>,
+	changed: &tokio::sync::Notify,
+	stopper: &Stopper,
+	concurrency: usize,
+	process: F,
+) -> tg::Result<()>
+where
+	F: Fn(Work) -> Fut,
+	Fut: Future<Output = tg::Result<()>> + Send + 'static,
+{
+	let drain = !state.lock().unwrap().queues.durable();
+	let mut stopped = false;
+	let mut tasks = tokio::task::JoinSet::new();
+	loop {
+		let notified = changed.notified();
+
+		// Process the entries in sequence order up to the concurrency.
+		while (!stopped || drain) && tasks.len() < concurrency {
+			let work = state.lock().unwrap().queues.pop_entry(kind);
+			let Some(work) = work else {
+				break;
+			};
+			tasks.spawn(process(work));
+		}
+
+		if stopped && tasks.is_empty() {
+			break;
+		}
+		tokio::select! {
+			() = stopper.wait(), if !stopped => {
+				stopped = true;
+			},
+			Some(result) = tasks.join_next() => {
+				result.map_err(|source| tg::error!(!source, "an entry write panicked"))??;
+			},
+			() = notified => {},
+		}
+	}
+
+	Ok(())
 }

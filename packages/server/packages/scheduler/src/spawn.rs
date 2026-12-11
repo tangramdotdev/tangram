@@ -419,7 +419,7 @@ async fn delete_spawn(
 	server
 		.components
 		.indexer
-		.write(server, arg)
+		.enqueue(server, tangram_server_core::indexer::EnqueueArg::with_index(arg))
 		.await
 		.map_err(
 			|error| tg::error!(!error, sandbox = %spawn.sandbox, "failed to remove the process from the queue"),
