@@ -227,6 +227,7 @@ pub struct State<P> {
 	auto_unmount: bool,
 	no_opendir_support: bool,
 	options: Options,
+	owner: Option<Owner>,
 	passthrough_backings: Mutex<PassthroughBackings>,
 	passthrough_enabled: bool,
 	passthrough_permission_warning_emitted: AtomicBool,
@@ -234,6 +235,13 @@ pub struct State<P> {
 	pending_response_resources: Mutex<HashMap<u64, ResponseResources>>,
 	provider: P,
 	task: Mutex<Option<tangram_futures::task::Shared<()>>>,
+}
+
+/// The workload's UID and GID in the sandbox's user namespace.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Owner {
+	pub gid: u32,
+	pub uid: u32,
 }
 
 #[derive(Default)]
@@ -398,9 +406,9 @@ struct IoctlPointerInt<'a, const OPCODE: rustix::ioctl::Opcode, T> {
 	value: &'a mut T,
 }
 
-pub fn mount_dev_fuse(sendfd: &OwnedFd, path: &Path) -> std::io::Result<()> {
+pub fn mount_dev_fuse(sendfd: &OwnedFd, path: &Path, owner: Owner) -> std::io::Result<()> {
 	loop {
-		mount_dev_fuse_once(sendfd, path)?;
+		mount_dev_fuse_once(sendfd, path, owner)?;
 		loop {
 			match receive_mount_command(sendfd)? {
 				EXTERNAL_MOUNT_COMMIT => return Ok(()),
@@ -435,7 +443,7 @@ pub fn mount_dev_fuse(sendfd: &OwnedFd, path: &Path) -> std::io::Result<()> {
 	}
 }
 
-fn mount_dev_fuse_once(sendfd: &OwnedFd, path: &Path) -> std::io::Result<()> {
+fn mount_dev_fuse_once(sendfd: &OwnedFd, path: &Path, owner: Owner) -> std::io::Result<()> {
 	// Open the FUSE device.
 	let fd: OwnedFd = std::fs::File::options()
 		.read(true)
@@ -466,8 +474,11 @@ fn mount_dev_fuse_once(sendfd: &OwnedFd, path: &Path) -> std::io::Result<()> {
 	let mountinfo = std::fs::read_to_string("/proc/self/mountinfo")?;
 	let connection_id = connection::parse_connection_id(&mountinfo, path)?;
 
-	// Send the descriptor and the connection ID to the server.
-	let payload = connection_id.to_le_bytes();
+	// Send the workload's IDs with the descriptor so the server reports store ownership in the mount's user namespace.
+	let mut payload = [0u8; 16];
+	payload[..8].copy_from_slice(&connection_id.to_le_bytes());
+	payload[8..12].copy_from_slice(&owner.uid.to_le_bytes());
+	payload[12..].copy_from_slice(&owner.gid.to_le_bytes());
 	let iovecs = [IoSlice::new(&payload)];
 	let fds = [fd.as_fd()];
 	let mut cmsg_space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];

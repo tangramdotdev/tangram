@@ -117,6 +117,7 @@ where
 		auto_unmount: true,
 		no_opendir_support: false,
 		options: Options::default(),
+		owner: None,
 		passthrough_backings: Mutex::new(PassthroughBackings::default()),
 		passthrough_enabled,
 		passthrough_permission_warning_emitted: AtomicBool::new(false),
@@ -298,8 +299,10 @@ async fn requests_external_mount_fallbacks() {
 		assert_eq!(command[0], EXTERNAL_MOUNT_REMOUNT);
 
 		let fd: OwnedFd = std::fs::File::open("/dev/null").unwrap().into();
-		let connection_id = 42u64;
-		let payload = connection_id.to_le_bytes();
+		let mut payload = [0u8; 16];
+		payload[..8].copy_from_slice(&42u64.to_le_bytes());
+		payload[8..12].copy_from_slice(&7u32.to_le_bytes());
+		payload[12..].copy_from_slice(&8u32.to_le_bytes());
 		let iovecs = [IoSlice::new(&payload)];
 		let fds = [fd.as_fd()];
 		let mut cmsg_space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
@@ -313,6 +316,7 @@ async fn requests_external_mount_fallbacks() {
 		.await
 		.unwrap();
 	assert_eq!(mount.connection_id, Some(42));
+	assert_eq!(mount.owner, Some(Owner { gid: 8, uid: 7 }));
 	assert!(mount.ready.is_some());
 	client.await.unwrap();
 }
@@ -353,8 +357,10 @@ async fn serializes_external_mount_receives_during_fallback() {
 		assert_eq!(command[0], EXTERNAL_MOUNT_REMOUNT);
 
 		let fd: OwnedFd = std::fs::File::open("/dev/null").unwrap().into();
-		let connection_id = 42u64;
-		let payload = connection_id.to_le_bytes();
+		let mut payload = [0u8; 16];
+		payload[..8].copy_from_slice(&42u64.to_le_bytes());
+		payload[8..12].copy_from_slice(&7u32.to_le_bytes());
+		payload[12..].copy_from_slice(&8u32.to_le_bytes());
 		let iovecs = [IoSlice::new(&payload)];
 		let fds = [fd.as_fd()];
 		let mut cmsg_space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
@@ -638,6 +644,24 @@ fn failed_open_response_closes_provider_handle() {
 }
 
 #[test]
+fn reports_the_owner_of_a_mount_in_a_sandbox() {
+	// Preserve the provider's IDs on a host mount.
+	let attrs = crate::Attrs {
+		gid: 4,
+		uid: 3,
+		..crate::Attrs::new(AttrsInner::Directory)
+	};
+	let mut server = server();
+	let attr = server.fuse_attr_out(9, attrs).attr;
+	assert_eq!((attr.uid, attr.gid), (3, 4));
+
+	// Use the workload's IDs on a sandbox mount.
+	Arc::get_mut(&mut server.0).unwrap().owner = Some(Owner { gid: 8, uid: 7 });
+	let attr = server.fuse_attr_out(9, attrs).attr;
+	assert_eq!((attr.uid, attr.gid), (7, 8));
+}
+
+#[test]
 fn statx_reports_supported_metadata() {
 	// Convert the provider attributes.
 	let attrs = crate::Attrs {
@@ -649,7 +673,7 @@ fn statx_reports_supported_metadata() {
 		mtime: crate::Timestamp { nanos: 4, secs: 3 },
 		uid: 7,
 	};
-	let attr = Server::<TestProvider>::fuse_attr_out(9, attrs);
+	let attr = server().fuse_attr_out(9, attrs);
 	let statx = Server::<TestProvider>::fuse_statx_out(attr, 0);
 
 	// Verify the supported metadata.

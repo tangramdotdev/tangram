@@ -83,9 +83,9 @@ where
 		})
 	}
 
-	pub(super) fn mount(recvfd: &OwnedFd) -> Result<(Arc<OwnedFd>, Option<u64>)> {
+	pub(super) fn mount(recvfd: &OwnedFd) -> Result<(Arc<OwnedFd>, Option<(u64, Owner)>)> {
 		// Receive the mounted FUSE descriptor.
-		let mut read_buffer = [0u8; 8];
+		let mut read_buffer = [0u8; 16];
 		let mut iovecs = [IoSliceMut::new(&mut read_buffer)];
 		let mut cmsg_space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
 		let mut cmsg_buffer = RecvAncillaryBuffer::new(&mut cmsg_space);
@@ -105,10 +105,15 @@ where
 		let fd = fd.ok_or_else(|| std::io::Error::other("failed to receive the FUSE fd"))?;
 		rustix::io::fcntl_setfd(&fd, FdFlags::CLOEXEC).map_err(Error::from)?;
 
-		// A sandbox sends the connection ID with the descriptor, while fusermount3 sends a single byte.
-		let connection_id = (recv.bytes == 8).then(|| u64::from_le_bytes(read_buffer));
+		// A sandbox sends the connection ID and the workload's IDs with the descriptor, while fusermount3 sends a single byte.
+		let external = (recv.bytes == 16).then(|| {
+			let connection_id = u64::from_le_bytes(read_buffer[..8].try_into().unwrap());
+			let uid = u32::from_le_bytes(read_buffer[8..12].try_into().unwrap());
+			let gid = u32::from_le_bytes(read_buffer[12..].try_into().unwrap());
+			(connection_id, Owner { gid, uid })
+		});
 
-		Ok((Arc::new(fd), connection_id))
+		Ok((Arc::new(fd), external))
 	}
 
 	pub(super) fn init_handshake(
