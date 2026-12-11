@@ -81,11 +81,18 @@ export const run = async (...args: tg.Args<Arg>) => {
 		disableDefaultFeatures = false,
 		env: env_,
 		host: host_,
+		pre,
 		proxy = true,
 		source: source_ = source,
 	} = merged;
 	const host = host_ ?? std.triple.host();
-	const features = featureList(merged);
+
+	// Select features only for a caller that passes an arg, because Cargo rejects the features of the CLI for other packages and subcommands, and the CLI enables them by default.
+	const features = args.length > 0 ? featureList(merged) : [];
+
+	// Link the proxied dependencies with mold on Linux, so that rustflags that select mold also work in the proxy's sandboxes.
+	const sdk =
+		std.triple.os(host) === "linux" ? { linker: "mold" as const } : undefined;
 
 	// Hybrid builds share Cargo's target directory, so only sandboxed builds supply NODE_PATH and the V8 and Python artifacts watched by build scripts.
 	const env = await std.env.arg(env_ ?? null, bunEnvArg(host));
@@ -97,12 +104,17 @@ export const run = async (...args: tg.Args<Arg>) => {
 		host,
 		proxy,
 		source: source_,
+		...(pre !== undefined ? { pre } : {}),
+		...(sdk !== undefined ? { sdk } : {}),
 	});
 
 	return output;
 };
 
 export default run;
+
+/** Run a program that runs Cargo, such as maturin, like `run` runs Cargo. */
+export const exec = () => run({ pre: 'exec "$@"' });
 
 // Build targets.
 

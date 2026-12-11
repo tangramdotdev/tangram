@@ -15,6 +15,7 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--bootstrap", action="store_true")
     parser.add_argument("--profile", default="release")
     args = parser.parse_args()
     if sys.version_info < (3, 12):  # noqa: UP036
@@ -42,10 +43,23 @@ def main():
         check=True,
     )
     # Build the extension for its host interpreter rather than the embedded runtime.
+    prefix = (
+        [] if args.bootstrap else ["tg", "run", "--build", "./build.tg.ts#exec", "--"]
+    )
     with environment():
         subprocess.run(
-            [str(python), "-m", "maturin", "develop", "--profile", args.profile],
-            cwd=directory,
+            [
+                *prefix,
+                str(python),
+                "-m",
+                "maturin",
+                "develop",
+                "--manifest-path",
+                "packages/clients/python/native/Cargo.toml",
+                "--profile",
+                args.profile,
+            ],
+            cwd=root,
             env={
                 **os.environ,
                 "VIRTUAL_ENV": str(venv),

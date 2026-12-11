@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 
 let { values: args } = parseArgs({
 	options: {
+		bootstrap: { type: "boolean", default: false },
 		profile: { type: "string", default: "release" },
 		"skip-extension-build": { type: "boolean", default: false },
 	},
@@ -24,7 +25,11 @@ let libraryPath = resolve(targetPath, profilePath, libraryName);
 let nativeName = `tangram_javascript_native.${process.platform}-${process.arch}.node`;
 
 if (!args["skip-extension-build"]) {
-	await run("cargo", [
+	let [command, ...prefix] = args.bootstrap
+		? ["cargo"]
+		: ["tg", "run", "--build", "./build.tg.ts#run", "--"];
+	await run(command, [
+		...prefix,
 		"build",
 		"--manifest-path",
 		resolve(packagePath, "native/Cargo.toml"),

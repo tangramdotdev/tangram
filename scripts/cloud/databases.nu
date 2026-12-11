@@ -1,5 +1,6 @@
 # Run the local cloud databases in the foreground with temporary state.
 def main [
+	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
 	--foundationdb-version: string = '7.3.77' # The FoundationDB server version on macOS, which must match the FoundationDB client that Tangram links.
 ] {
 	# Check the required programs.
@@ -39,7 +40,12 @@ def main [
 	}
 
 	# Build the ScyllaDB client for the readiness check.
-	cargo build --release --package tangram_scylla_client
+	let build_args = ['build', '--release', '--package', 'tangram_scylla_client']
+	if $bootstrap {
+		cargo ...$build_args
+	} else {
+		tg run --build ./build.tg.ts#run -- ...$build_args
+	}
 	let target = cargo metadata --format-version 1 --no-deps | from json | get target_directory
 	let scylla = $target | path join release tangram_scylla_client
 
