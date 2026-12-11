@@ -46,13 +46,18 @@ impl Component {
 				.to_i64()
 				.unwrap();
 
-		// Create the destination.
-		let destination =
-			if session.server.checkouts_enabled() && !session.server.config.advanced.multi_server {
-				Destination::Temp(Temp::new(&session.server))
-			} else {
-				Destination::Cache
-			};
+		// Create the destination, which is a temp file that becomes the blob's checkout only if the write creates checkout pointers, and is otherwise the cache, so that every blob that the write indexes is in the cache.
+		let checkout_pointers = arg
+			.checkout_pointers
+			.unwrap_or(session.server.config.write.checkout_pointers);
+		let destination = if checkout_pointers
+			&& session.server.checkouts_enabled()
+			&& !session.server.config.advanced.multi_server
+		{
+			Destination::Temp(Temp::new(&session.server))
+		} else {
+			Destination::Cache
+		};
 
 		// Create the blob.
 		let blob = self
@@ -63,13 +68,7 @@ impl Component {
 		tangram_server_core::checkpoint!(session.server, "write.written").await;
 
 		// Rename the temp file to the checkouts directory if necessary.
-		let checkout_pointers = arg
-			.checkout_pointers
-			.unwrap_or(session.server.config.write.checkout_pointers);
-		let checkout_pointer = if session.server.checkouts_enabled()
-			&& let Destination::Temp(temp) = destination
-			&& checkout_pointers
-		{
+		let checkout_pointer = if let Destination::Temp(temp) = destination {
 			let data = tg::file::Data::Node(tg::file::data::Node {
 				contents: Some(blob.id.clone()),
 				dependencies: BTreeMap::new(),
