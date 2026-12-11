@@ -135,6 +135,7 @@ impl Component {
 				children,
 				id: object.id.clone(),
 				metadata,
+				permissions: Vec::new(),
 				put,
 				storage: tg::object::storage::Set::NODE,
 				time_to_touch: session.server.config.object.time_to_touch,
@@ -170,25 +171,27 @@ impl Component {
 			}
 		}
 
-		let mut put_permission_args = Vec::with_capacity(arg.objects.len());
-		for object in &arg.objects {
+		// Give each object put its permissions.
+		for put_object_arg in &mut put_object_args {
 			for subject in &subjects {
-				let permission = if subtree_objects.contains(&object.id) {
+				let permission = if subtree_objects.contains(&put_object_arg.id) {
 					tg::authorization::permission::object::Permission::Subtree
 				} else {
 					tg::authorization::permission::object::Permission::Node
 				};
-				put_permission_args.push(tangram_index::permission::put::Arg {
-					created_at: now,
-					permissions: tg::authorization::Permission::Object(permission).into(),
-					resource: object.id.clone().into(),
-					source: tangram_index::permission::Source::Direct {
-						expires_at: Some(permission_expires_at),
-					},
-					subject: subject.clone(),
-					time_to_touch: Some(session.server.config.object.permission_time_to_touch),
-					version: None,
-				});
+				put_object_arg
+					.permissions
+					.push(tangram_index::permission::put::Arg {
+						created_at: now,
+						permissions: tg::authorization::Permission::Object(permission).into(),
+						resource: put_object_arg.id.clone().into(),
+						source: tangram_index::permission::Source::Direct {
+							expires_at: Some(permission_expires_at),
+						},
+						subject: subject.clone(),
+						time_to_touch: Some(session.server.config.object.permission_time_to_touch),
+						version: None,
+					});
 			}
 		}
 		let account = session
@@ -208,11 +211,6 @@ impl Component {
 		let mut writes = put_object_args
 			.into_iter()
 			.map(|arg| tangram_index::Write::PutObject(Box::new(arg)))
-			.chain(
-				put_permission_args
-					.into_iter()
-					.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
-			)
 			.collect::<Vec<_>>();
 
 		// Put the account's storage entries for the objects in the batch roots' subtrees.

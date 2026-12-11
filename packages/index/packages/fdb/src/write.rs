@@ -272,6 +272,10 @@ impl Index {
 					crate::propagate!(Self::put_indexer_with_transaction(txn, subspace, arg).await);
 				},
 				tangram_index::Write::PutObject(arg) => {
+					if let Err(error) = arg.validate() {
+						rejection.get_or_insert(error);
+						continue;
+					}
 					crate::propagate!(
 						Self::put_objects_with_transaction(
 							txn,

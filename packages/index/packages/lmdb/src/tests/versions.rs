@@ -329,6 +329,7 @@ fn object(
 		children,
 		id,
 		metadata: tg::object::Metadata::default(),
+		permissions: Vec::new(),
 		put: [1; 16],
 		storage: tg::object::storage::Set::NODE,
 		time_to_touch: std::time::Duration::ZERO,

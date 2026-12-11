@@ -18,19 +18,21 @@ impl Component {
 		arg: index::write::Arg,
 	) -> tg::Result<tg::Result<()>> {
 		// Hit the write checkpoint with the kinds of writes, so that a test can hold a specific write.
+		let is_command_process_permission = |permission: &index::permission::put::Arg| {
+			permission.resource.kind() == tg::id::Kind::Command && permission.subject.is_process()
+		};
 		let command_object_permission = arg.writes.iter().any(|write| {
 			matches!(
 				write,
 				index::Write::PutObject(arg)
 					if arg.id.kind() == tg::object::Kind::Command
 			)
-		}) && arg.writes.iter().any(|write| {
-			matches!(
-				write,
-				index::Write::PutPermission(arg)
-					if arg.resource.kind() == tg::id::Kind::Command
-						&& arg.subject.is_process()
-			)
+		}) && arg.writes.iter().any(|write| match write {
+			index::Write::PutObject(arg) => {
+				arg.permissions.iter().any(is_command_process_permission)
+			},
+			index::Write::PutPermission(arg) => is_command_process_permission(arg),
+			_ => false,
 		});
 		let finished_process = arg
 			.writes

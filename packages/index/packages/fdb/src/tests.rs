@@ -14,6 +14,7 @@ use {
 
 mod checkout;
 mod node;
+mod object;
 mod process;
 mod read;
 mod sandbox;
@@ -99,6 +100,7 @@ pub(crate) fn directory(children: &[(&str, tg::object::Id)]) -> tangram_index::o
 		children: children.iter().map(|(_, id)| id.clone()).collect(),
 		id,
 		metadata,
+		permissions: Vec::new(),
 		put: [1; 16],
 		storage: tg::object::storage::Set::NODE,
 		time_to_touch: std::time::Duration::ZERO,

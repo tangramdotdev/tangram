@@ -854,7 +854,7 @@ impl Component {
 			capture_writes,
 			put_checkout_args,
 			mut put_permission_args,
-			put_object_args,
+			mut put_object_args,
 			put_process_args,
 			storage_roots,
 		) = {
@@ -918,7 +918,11 @@ impl Component {
 			}
 		}
 
-		// Create the writes to index the processes, objects, and permissions.
+		// Give each object put the permissions on its object, and create the writes to index the processes, objects, and permissions.
+		let put_permission_args = tangram_index::object::put::bundle_permissions(
+			&mut put_object_args,
+			put_permission_args,
+		);
 		let mut writes = put_process_args
 			.into_iter()
 			.map(|arg| tangram_index::Write::PutProcess(Box::new(arg)))
@@ -1293,6 +1297,7 @@ impl Component {
 							children,
 							id,
 							metadata,
+							permissions: Vec::new(),
 							put,
 							storage,
 							time_to_touch: session.server.config.object.time_to_touch,

@@ -27,6 +27,7 @@ fn object_arg(
 		children: BTreeSet::new(),
 		id,
 		metadata: complete_metadata(),
+		permissions: Vec::new(),
 		put: [1; 16],
 		storage: tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 		time_to_touch: std::time::Duration::ZERO,
@@ -312,4 +313,112 @@ async fn a_newer_incomplete_put_without_a_checkout_removes_the_object_checkout()
 		);
 		assert!(!relationship_exists(&index, &object, &checkout_a));
 	}
+}
+
+/// Create a permission on an object for a subject.
+fn object_permission(
+	id: &tg::object::Id,
+	subject: &tg::authorization::Subject,
+) -> tangram_index::permission::put::Arg {
+	tangram_index::permission::put::Arg {
+		created_at: 0,
+		permissions: tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Node,
+		)
+		.into(),
+		resource: id.clone().into(),
+		source: tangram_index::permission::Source::Direct {
+			expires_at: Some(100),
+		},
+		subject: subject.clone(),
+		time_to_touch: Some(std::time::Duration::ZERO),
+		version: None,
+	}
+}
+
+/// Get every order of the numbers below the length.
+fn permutations(length: usize) -> Vec<Vec<usize>> {
+	if length == 0 {
+		return vec![Vec::new()];
+	}
+	let mut output = Vec::new();
+	for order in permutations(length - 1) {
+		for position in 0..=order.len() {
+			let mut order = order.clone();
+			order.insert(position, length - 1);
+			output.push(order);
+		}
+	}
+	output
+}
+
+#[tokio::test]
+async fn an_object_put_grants_its_permissions_in_every_order() {
+	for order in permutations(3) {
+		let (_directory, index) = super::new_index();
+		let id = tg::object::Id::new(
+			tg::object::Kind::Blob,
+			&b"object".as_slice().to_vec().into(),
+		);
+		let subjects = [
+			tg::authorization::Subject::Process(tg::process::Id::new()),
+			tg::authorization::Subject::Process(tg::process::Id::new()),
+			tg::authorization::Subject::Process(tg::process::Id::new()),
+		];
+
+		// Create a put of the object with a permission, a repeated put of the object with another permission, and a separate permission.
+		let mut first = object_arg(id.clone(), None);
+		first.permissions = vec![object_permission(&id, &subjects[0])];
+		let mut second = object_arg(id.clone(), None);
+		second.permissions = vec![object_permission(&id, &subjects[1])];
+		let writes = [
+			tangram_index::Write::PutObject(Box::new(first)),
+			tangram_index::Write::PutObject(Box::new(second)),
+			tangram_index::Write::PutPermission(Box::new(object_permission(&id, &subjects[2]))),
+		];
+
+		// Apply the writes in the order.
+		for position in &order {
+			let arg = tangram_index::write::Arg {
+				writes: vec![writes[*position].clone()],
+			};
+			index.write(arg).await.unwrap().unwrap();
+		}
+
+		// Verify that every subject has its permission on the object.
+		let transaction = index.env.read_txn().unwrap();
+		let granted = Index::get_resource_permission_subjects_with_transaction(
+			&index.db,
+			&index.subspace,
+			&transaction,
+			&id.clone().into(),
+		)
+		.unwrap();
+		assert_eq!(
+			granted,
+			subjects.iter().cloned().collect(),
+			"the order {order:?} lost a permission"
+		);
+	}
+}
+
+#[tokio::test]
+async fn an_object_put_rejects_a_permission_on_another_resource() {
+	let (_directory, index) = super::new_index();
+	let id = tg::object::Id::new(
+		tg::object::Kind::Blob,
+		&b"object".as_slice().to_vec().into(),
+	);
+	let other = tg::object::Id::new(tg::object::Kind::Blob, &b"other".as_slice().to_vec().into());
+	let subject = tg::authorization::Subject::Process(tg::process::Id::new());
+	let mut arg = object_arg(id, None);
+	arg.permissions = vec![object_permission(&other, &subject)];
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutObject(Box::new(arg))],
+	};
+	let result = index.write(arg).await.unwrap();
+	assert!(
+		result.is_err(),
+		"the put should reject a permission on another object"
+	);
 }

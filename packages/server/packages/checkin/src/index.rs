@@ -72,7 +72,7 @@ impl Component {
 			}
 		}
 
-		// Create put object args in reverse topological order.
+		// Create put object args in reverse topological order, each with the permissions on its object.
 		let put_permission_args = Self::checkin_index_create_permissions(
 			session,
 			graph,
@@ -80,7 +80,11 @@ impl Component {
 			arg.options.public,
 			touched_at,
 		)?;
-		let put_index_object_args: Vec<_> = index_object_args.into_values().rev().collect();
+		let mut put_index_object_args: Vec<_> = index_object_args.into_values().rev().collect();
+		let put_permission_args = tangram_index::object::put::bundle_permissions(
+			&mut put_index_object_args,
+			put_permission_args,
+		);
 
 		// Create the index writes.
 		let arg = tangram_index::write::Arg {

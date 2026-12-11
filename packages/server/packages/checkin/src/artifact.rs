@@ -1199,6 +1199,7 @@ impl Component {
 			children: children_ids,
 			id: id.clone(),
 			metadata: metadata.clone(),
+			permissions: Vec::new(),
 			put,
 			storage: if stored {
 				tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE
@@ -1340,12 +1341,13 @@ impl Component {
 		// Create the index arg.
 		let mut children = std::collections::BTreeSet::new();
 		data.children(&mut children);
-		let put_object_arg = tangram_index::object::put::Arg {
+		let mut put_object_arg = tangram_index::object::put::Arg {
 			account: None,
 			checkout: None,
 			children,
 			id: id.clone(),
 			metadata: node.metadata.clone().unwrap_or_default(),
+			permissions: Vec::new(),
 			put,
 			storage: node.storage,
 			time_to_touch: session.server.config.object.time_to_touch,
@@ -1386,13 +1388,9 @@ impl Component {
 				version: None,
 			}
 		});
+		put_object_arg.permissions.extend(put_permission_arg);
 		let arg = tangram_index::write::Arg {
-			writes: std::iter::once(tangram_index::Write::PutObject(Box::new(put_object_arg)))
-				.chain(
-					put_permission_arg
-						.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
-				)
-				.collect(),
+			writes: vec![tangram_index::Write::PutObject(Box::new(put_object_arg))],
 		};
 		// Store and index the object.
 		session
@@ -1804,6 +1802,7 @@ impl Component {
 			children: children_ids,
 			id: id.clone(),
 			metadata,
+			permissions: Vec::new(),
 			put,
 			storage: tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 			time_to_touch,
