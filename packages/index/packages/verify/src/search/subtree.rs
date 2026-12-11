@@ -11,11 +11,6 @@ pub(crate) enum Action {
 	Read { reads: Vec<Read> },
 }
 
-struct Budget {
-	max_depth: usize,
-	remaining: usize,
-}
-
 #[derive(Clone, Copy)]
 enum Kind {
 	Object,
@@ -36,7 +31,6 @@ enum Phase {
 
 pub(crate) struct Search {
 	ancestor_or_descendant: HashMap<Key, Outcome>,
-	budget: Budget,
 	depth: usize,
 	kind: Kind,
 	next: Vec<tg::Id>,
@@ -52,22 +46,17 @@ impl Search {
 		self.root.2 = subject;
 	}
 
-	pub(crate) fn new_object(config: crate::SubtreeConfig, resource: &tg::Id) -> tg::Result<Self> {
+	pub(crate) fn new_object(resource: &tg::Id) -> tg::Result<Self> {
 		let root = tg::object::Id::try_from(resource.clone())?;
 		let permission = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
 		let root = tg::Id::from(root);
-		let budget = Budget {
-			max_depth: config.max_depth,
-			remaining: config.max_objects,
-		};
 
-		Ok(Self::new(budget, Kind::Object, root, permission))
+		Ok(Self::new(Kind::Object, root, permission))
 	}
 
 	pub(crate) fn new_process(
-		config: crate::SubtreeConfig,
 		permission: tg::authorization::permission::process::Permission,
 		resource: &tg::Id,
 	) -> tg::Result<Self> {
@@ -93,29 +82,19 @@ impl Search {
 		let subtree = permission;
 		let permission = tg::authorization::Permission::Process(permission);
 		let root = tg::Id::from(root);
-		let budget = Budget {
-			max_depth: config.max_depth,
-			remaining: config.max_processes,
-		};
 		let kind = Kind::Process { node, subtree };
 
-		Ok(Self::new(budget, kind, root, permission))
+		Ok(Self::new(kind, root, permission))
 	}
 
 	#[must_use]
-	fn new(
-		budget: Budget,
-		kind: Kind,
-		root: tg::Id,
-		permission: tg::authorization::Permission,
-	) -> Self {
+	fn new(kind: Kind, root: tg::Id, permission: tg::authorization::Permission) -> Self {
 		let nodes = vec![root.clone()];
 		let root_key = (root.clone(), permission, None);
 		let visited = HashSet::from([root]);
 
 		Self {
 			ancestor_or_descendant: HashMap::new(),
-			budget,
 			depth: 0,
 			kind,
 			next: Vec::new(),
@@ -235,7 +214,7 @@ impl Search {
 						self.phase = Phase::Nodes;
 						continue;
 					}
-					let reads = self.take_child_reads(max_reads, page_size)?;
+					let reads = self.take_child_reads(state, max_reads, page_size)?;
 					self.phase = Phase::Children;
 
 					return Ok(Action::Read { reads });
@@ -266,10 +245,10 @@ impl Search {
 					if nodes.is_empty() {
 						return Ok(self.complete(state, Outcome::Verified));
 					}
-					if nodes.len() > self.budget.remaining {
+					if nodes.len() > self.remaining(state) {
 						return Ok(self.complete(state, Outcome::Exhausted));
 					}
-					self.budget.remaining -= nodes.len();
+					self.charge(state, nodes.len());
 					let roots = nodes
 						.iter()
 						.map(|node| self.subtree_key(node))
@@ -342,7 +321,11 @@ impl Search {
 				Outcome::Exhausted => unreachable!(),
 				Outcome::Pending => {},
 			}
-			if !complete && !exhausted && !covered && !self.try_schedule_child(child.0, depth) {
+			if !complete
+				&& !exhausted
+				&& !covered
+				&& !self.try_schedule_child(state, child.0, depth)
+			{
 				exhausted = true;
 			}
 		}
@@ -431,7 +414,7 @@ impl Search {
 					},
 					Outcome::Exhausted => unreachable!(),
 					Outcome::Pending => {
-						if !self.try_schedule_child(child.0, self.depth) {
+						if !self.try_schedule_child(state, child.0, self.depth) {
 							self.complete(state, Outcome::Exhausted);
 
 							return;
@@ -458,22 +441,41 @@ impl Search {
 		(node.clone(), permission, self.root.2.clone())
 	}
 
-	fn try_schedule_child(&mut self, child: tg::Id, depth: usize) -> bool {
+	/// Get what remains of the subtree budget that all of the subtree searches of a verification share.
+	fn remaining(&self, state: &State) -> usize {
+		match self.kind {
+			Kind::Object => state.subtree_budget.remaining_objects(),
+			Kind::Process { .. } => state.subtree_budget.remaining_processes(),
+		}
+	}
+
+	fn charge(&self, state: &mut State, nodes: usize) {
+		match self.kind {
+			Kind::Object => state.subtree_budget.objects += nodes,
+			Kind::Process { .. } => state.subtree_budget.processes += nodes,
+		}
+	}
+
+	fn try_schedule_child(&mut self, state: &State, child: tg::Id, depth: usize) -> bool {
 		if !self.visited.insert(child.clone()) {
 			return true;
 		}
-		if depth == self.budget.max_depth {
+		if depth == state.subtree_budget.config.max_depth {
 			return false;
 		}
 		self.next.push(child);
 
-		self.next.len() <= self.budget.remaining
+		self.next.len() <= self.remaining(state)
 	}
 
-	fn take_child_reads(&mut self, max_reads: usize, page_size: usize) -> tg::Result<Vec<Read>> {
+	fn take_child_reads(
+		&mut self,
+		state: &State,
+		max_reads: usize,
+		page_size: usize,
+	) -> tg::Result<Vec<Read>> {
 		let available = self
-			.budget
-			.remaining
+			.remaining(state)
 			.saturating_sub(self.next.len())
 			.saturating_add(1);
 		let read_total = max_reads.min(self.pending.len()).min(available);
@@ -514,8 +516,7 @@ mod tests {
 		let root = object(0);
 		let incomplete = object(1);
 		let denied = object(2);
-		let mut search =
-			Search::new_object(crate::SubtreeConfig::default(), &root.clone().into()).unwrap();
+		let mut search = Search::new_object(&root.clone().into()).unwrap();
 		search.nodes = vec![incomplete.into(), denied.clone().into()];
 		search.phase = Phase::Nodes;
 
@@ -541,7 +542,7 @@ mod tests {
 		let root = object(0);
 		let child = object(1);
 		let resource = tg::Id::from(root.clone());
-		let mut search = Search::new_object(crate::SubtreeConfig::default(), &resource).unwrap();
+		let mut search = Search::new_object(&resource).unwrap();
 		search.phase = Phase::Complete {
 			outcome: Outcome::Exhausted,
 		};
@@ -577,7 +578,7 @@ mod tests {
 	fn an_initial_ancestor_or_descendant_outcome_is_not_requested_again() {
 		let root = object(0);
 		let resource = tg::Id::from(root);
-		let mut search = Search::new_object(crate::SubtreeConfig::default(), &resource).unwrap();
+		let mut search = Search::new_object(&resource).unwrap();
 		let subtree = search.subtree_key(&resource);
 		let node = search.node_key(&resource);
 		search
@@ -598,7 +599,7 @@ mod tests {
 		let root = object(0);
 		let child = object(1);
 		let resource = tg::Id::from(root);
-		let mut search = Search::new_object(crate::SubtreeConfig::default(), &resource).unwrap();
+		let mut search = Search::new_object(&resource).unwrap();
 		let parent = search.subtree_key(&resource);
 		let child = search.subtree_key(&child.into());
 		let node = search.node_key(&resource);
@@ -626,8 +627,7 @@ mod tests {
 		let process = tg::process::Id::new();
 		let resource = tg::Id::from(process);
 		let permission = tg::authorization::permission::process::Permission::SubtreeCommandObjects;
-		let mut search =
-			Search::new_process(crate::SubtreeConfig::default(), permission, &resource).unwrap();
+		let mut search = Search::new_process(permission, &resource).unwrap();
 		let mut state = State::default();
 
 		let Action::VerifyAncestorOrDescendant { roots } =

@@ -570,6 +570,7 @@ impl TokenSearch {
 		subject: Option<tg::authorization::Subject>,
 	) -> Self {
 		let mut state = State::default();
+		state.set_budget(config, roots.len());
 		state.set_token_subject(subject);
 		state.set_process_parent_delegation(process_parent_delegation);
 
@@ -634,12 +635,20 @@ impl TokenSearch {
 						self.phase = TokenPhase::Complete;
 						continue;
 					};
+
+					// Do not search a dependency of the roots once the budget of the verification admits no more nodes, so that the work for a request does not grow with the number of its dependencies.
+					if !self.roots.contains(&key) && self.state.budget_exhausted() {
+						self.final_search
+							.apply(&mut self.state, &key, Outcome::Exhausted);
+						continue;
+					}
+
 					let initial = self
 						.initial
 						.get(&key)
 						.copied()
 						.unwrap_or_else(|| self.state.ancestor_or_descendant(&key));
-					let search = PermissionSearch::new(self.config, &key, initial, &self.state)?;
+					let search = PermissionSearch::new(&key, initial, &self.state)?;
 					self.active = Some((key, search));
 				},
 				TokenPhase::Initial(search) => {
@@ -652,6 +661,9 @@ impl TokenSearch {
 							self.initial
 								.insert(root.clone(), search.outcome(&self.state, root));
 						}
+
+						// Give the final searches a budget of their own, which all of them share, so that a wide first search does not starve them.
+						self.state.set_budget(self.config, self.roots.len());
 						self.phase = TokenPhase::Final;
 					}
 				},
@@ -674,7 +686,7 @@ impl TokenSearch {
 }
 
 impl PermissionSearch {
-	fn new(config: super::Config, key: &Key, initial: Outcome, state: &State) -> tg::Result<Self> {
+	fn new(key: &Key, initial: Outcome, state: &State) -> tg::Result<Self> {
 		let current = state.outcome(key);
 		let phase = match current {
 			Outcome::Verified | Outcome::Denied => PermissionPhase::Complete(current),
@@ -683,7 +695,6 @@ impl PermissionSearch {
 				tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Subtree,
 				) => PermissionPhase::Subtree(Box::new(SubtreeEvaluation::new_object(
-					config.permissions.subtree,
 					&key.0,
 					initial,
                     key.2.as_ref(),
@@ -703,7 +714,6 @@ impl PermissionSearch {
 						| tg::authorization::permission::process::Permission::SubtreeLogObjects
 						| tg::authorization::permission::process::Permission::SubtreeOutputObjects),
 				) => PermissionPhase::Subtree(Box::new(SubtreeEvaluation::new_process(
-					config.permissions.subtree,
 					&key.0,
 					permission,
 					initial,
@@ -763,12 +773,11 @@ impl PermissionSearch {
 
 impl SubtreeEvaluation {
 	fn new_object(
-		config: super::SubtreeConfig,
 		resource: &tg::Id,
 		initial: Outcome,
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<Self> {
-		let mut search = SubtreeSearch::new_object(config, resource)?;
+		let mut search = SubtreeSearch::new_object(resource)?;
 		let root = (
 			resource.clone(),
 			tg::authorization::Permission::Object(
@@ -786,13 +795,12 @@ impl SubtreeEvaluation {
 	}
 
 	fn new_process(
-		config: super::SubtreeConfig,
 		resource: &tg::Id,
 		permission: tg::authorization::permission::process::Permission,
 		initial: Outcome,
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<Self> {
-		let mut search = SubtreeSearch::new_process(config, permission, resource)?;
+		let mut search = SubtreeSearch::new_process(permission, resource)?;
 		let root = (
 			resource.clone(),
 			tg::authorization::Permission::Process(permission),
@@ -1052,7 +1060,6 @@ impl ProcessSearch {
 					}
 					let resource = tg::Id::from(object);
 					*current = Some(Box::new(SubtreeEvaluation::new_object(
-						config.permissions.subtree,
 						&resource,
 						initial,
 						self.root.2.as_ref(),
@@ -1822,6 +1829,7 @@ mod tests {
 	};
 
 	mod budget;
+	mod fanout;
 	mod resume;
 
 	#[test]
@@ -2177,7 +2185,6 @@ mod tests {
 		state.deny_ancestor_or_descendant(&node);
 		state.deny_ancestor_or_descendant(&subtree);
 		let mut search = SubtreeEvaluation::new_process(
-			super::super::SubtreeConfig::default(),
 			&resource,
 			tg::authorization::permission::process::Permission::Subtree,
 			Outcome::Denied,

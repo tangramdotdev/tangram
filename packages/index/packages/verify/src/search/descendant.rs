@@ -1,7 +1,7 @@
 use {
 	super::{
-		Budget, DescendantCandidate, DescendantChecks, DescendantFallback, Key, MemberRead,
-		Outcome, Read, ReadOutput, State,
+		DescendantCandidate, DescendantChecks, DescendantFallback, Key, MemberRead, Outcome, Read,
+		ReadOutput, State,
 	},
 	std::collections::{BTreeMap, HashSet, VecDeque},
 	tangram_client::prelude::*,
@@ -82,8 +82,8 @@ enum DescendantTask {
 
 pub(super) struct Search {
 	verification_revision: usize,
-	budget: Budget,
 	complete: bool,
+	config: crate::SearchConfig,
 	pub(super) exhausted: bool,
 	queues: BTreeMap<usize, VecDeque<DescendantTask>>,
 	token_subject: Option<tg::authorization::Subject>,
@@ -104,15 +104,14 @@ impl Search {
 	) -> Self {
 		let token_subject = state.token_subject().cloned();
 		let verification_revision = state.verification_revision();
-		let budget = Budget::with_root_total(config, targets.len());
 		// Public permissions are checked only by the ancestor search, so a descendant search cannot deny.
 		let complete = false;
 		let unresolved = targets.into_iter().collect();
 		if config.max_nodes == 0 {
 			return Self {
 				verification_revision,
-				budget,
 				complete,
+				config,
 				exhausted: true,
 				queues: BTreeMap::new(),
 				token_subject,
@@ -170,8 +169,8 @@ impl Search {
 
 		Self {
 			verification_revision,
-			budget,
 			complete,
+			config,
 			exhausted: false,
 			queues,
 			token_subject,
@@ -187,7 +186,6 @@ impl Search {
 			.into_iter()
 			.filter(|target| self.unresolved.insert(target.clone()))
 			.collect::<Vec<_>>();
-		self.budget.add_root_total(config, added.len());
 		if !added.is_empty() && (config.max_edges > 0 || config.max_nodes > 0) {
 			self.exhausted = false;
 		}
@@ -217,7 +215,7 @@ impl Search {
 					member,
 					read,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::Member {
 						depth,
 						limit,
@@ -227,14 +225,14 @@ impl Search {
 				},
 				DescendantTask::Node { depth, key } => self.expand_node(state, depth, key),
 				DescendantTask::NodeImplications { depth, key } => {
-					self.expand_node_implications(depth, key);
+					self.expand_node_implications(state, depth, key);
 				},
 				DescendantTask::ObjectChildren {
 					after,
 					depth,
 					object,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::ObjectChildren {
 						after,
 						depth,
@@ -248,7 +246,7 @@ impl Search {
 					depth,
 					permission,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::CreatorProcesses {
 						after,
 						creator,
@@ -263,7 +261,7 @@ impl Search {
 					depth,
 					permission,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::CreatorSandboxes {
 						after,
 						creator,
@@ -278,7 +276,7 @@ impl Search {
 					owner,
 					permission,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::OwnerProcesses {
 						after,
 						depth,
@@ -293,7 +291,7 @@ impl Search {
 					owner,
 					permission,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::OwnerSandboxes {
 						after,
 						depth,
@@ -308,7 +306,7 @@ impl Search {
 					permission,
 					process,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::ProcessChildren {
 						after,
 						depth,
@@ -323,7 +321,7 @@ impl Search {
 					permission,
 					process,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::ProcessObjectChildren {
 						after,
 						depth,
@@ -341,20 +339,20 @@ impl Search {
 					reads.push(Read::ProcessObjectDescendants {
 						after,
 						depth,
-						limit: self.budget.config.page_size,
+						limit: self.config.page_size,
 						object,
 						source,
 					});
 				},
 				DescendantTask::Subject { depth, subject } => {
-					self.expand_subject(depth, subject);
+					self.expand_subject(state, depth, subject);
 				},
 				DescendantTask::SubjectPermissions {
 					after,
 					depth,
 					subject,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::SubjectPermissions {
 						after,
 						depth,
@@ -649,6 +647,7 @@ impl Search {
 				for (object, kind) in &objects {
 					if kinds.contains(kind) {
 						self.queue_process_object_descendants(
+							state,
 							depth + 1,
 							object.clone(),
 							source.clone().unwrap(),
@@ -721,6 +720,7 @@ impl Search {
 				}
 				for child in children {
 					self.queue_process_object_descendants(
+						state,
 						depth + 1,
 						child.try_into()?,
 						source.clone(),
@@ -782,10 +782,10 @@ impl Search {
 			} else {
 				state.verify_ancestor_or_descendant(key.clone());
 			}
-			if self.visited.contains(&key) || next_depth > self.budget.config.max_depth {
+			if self.visited.contains(&key) || next_depth > self.config.max_depth {
 				continue;
 			}
-			if !self.budget.add(1, 1, next_depth) {
+			if !state.descendant_budget.add(1, 1, next_depth) {
 				self.exhausted = true;
 				self.requeue_read(retry)?;
 
@@ -817,8 +817,11 @@ impl Search {
 				continue;
 			}
 			let neighbor = candidate.neighbor.clone();
-			if !self.visited.contains(&neighbor) && checks.depth < self.budget.config.max_depth {
-				if !self.budget.add(candidate.edges, 1, checks.depth + 1) {
+			if !self.visited.contains(&neighbor) && checks.depth < self.config.max_depth {
+				if !state
+					.descendant_budget
+					.add(candidate.edges, 1, checks.depth + 1)
+				{
 					self.exhausted = true;
 					self.queues
 						.entry(checks.depth)
@@ -863,7 +866,7 @@ impl Search {
 				.or_else(|| self.token_subject.clone());
 		}
 
-		if candidates.len() > self.budget.config.page_size {
+		if candidates.len() > self.config.page_size {
 			self.queue_fallback(depth, fallback);
 
 			return;
@@ -971,7 +974,7 @@ impl Search {
 				&container,
 				self.token_subject.as_ref(),
 			);
-			if !edge_known && !self.budget.add_edge() {
+			if !edge_known && !state.descendant_budget.add_edge() {
 				self.exhausted = true;
 				self.requeue_read(retry)?;
 
@@ -982,12 +985,10 @@ impl Search {
 				container.clone(),
 				self.token_subject.as_ref(),
 			);
-			if self.visited_subjects.contains(&container)
-				|| next_depth > self.budget.config.max_depth
-			{
+			if self.visited_subjects.contains(&container) || next_depth > self.config.max_depth {
 				continue;
 			}
-			if !self.budget.add_node(next_depth) {
+			if !state.descendant_budget.add_node(next_depth) {
 				self.exhausted = true;
 				self.requeue_read(retry)?;
 
@@ -1036,7 +1037,7 @@ impl Search {
 
 	fn expand_node(&mut self, state: &mut State, depth: usize, key: Key) {
 		if !self.visited.contains(&key) {
-			if !self.budget.add_node(depth) {
+			if !state.descendant_budget.add_node(depth) {
 				self.exhausted = true;
 				self.queues
 					.entry(depth)
@@ -1056,7 +1057,7 @@ impl Search {
 		}
 		let (resource, permission, _) = key.clone();
 		if !matches!(permission, tg::authorization::Permission::Object(_))
-			&& depth < self.budget.config.max_depth
+			&& depth < self.config.max_depth
 		{
 			self.queues
 				.entry(depth + 1)
@@ -1108,7 +1109,7 @@ impl Search {
 				let fallback = DescendantFallback::ObjectChildren {
 					object: object.clone(),
 				};
-				if self.unresolved.len() <= self.budget.config.page_size {
+				if self.unresolved.len() <= self.config.page_size {
 					let targets = self.unresolved.iter().cloned().collect::<Vec<_>>();
 					self.queue_object_checks(depth, &object, &targets, fallback);
 				} else {
@@ -1142,7 +1143,7 @@ impl Search {
 						permission,
 						process: process.clone(),
 					};
-					if self.unresolved.len() <= self.budget.config.page_size {
+					if self.unresolved.len() <= self.config.page_size {
 						let targets = self.unresolved.iter().cloned().collect::<Vec<_>>();
 						self.queue_process_checks(depth, &process, permission, &targets, fallback);
 					} else {
@@ -1155,7 +1156,7 @@ impl Search {
 						permission,
 						process: process.clone(),
 					};
-					if self.unresolved.len() <= self.budget.config.page_size {
+					if self.unresolved.len() <= self.config.page_size {
 						let targets = self.unresolved.iter().cloned().collect::<Vec<_>>();
 						self.queue_process_object_checks(
 							depth, &process, permission, &targets, fallback,
@@ -1188,7 +1189,7 @@ impl Search {
 		}
 	}
 
-	fn expand_node_implications(&mut self, depth: usize, key: Key) {
+	fn expand_node_implications(&mut self, state: &mut State, depth: usize, key: Key) {
 		let implied = crate::permissions_implied_by(key.1)
 			.into_iter()
 			.rev()
@@ -1196,7 +1197,10 @@ impl Search {
 			.map(|permission| (key.0.clone(), permission, key.2.clone()))
 			.filter(|key| !self.visited.contains(key))
 			.collect::<Vec<_>>();
-		if !self.budget.add(implied.len(), implied.len(), depth) {
+		if !state
+			.descendant_budget
+			.add(implied.len(), implied.len(), depth)
+		{
 			self.exhausted = true;
 			self.queues
 				.entry(depth)
@@ -1345,6 +1349,7 @@ impl Search {
 
 	fn queue_process_object_descendants(
 		&mut self,
+		state: &mut State,
 		depth: usize,
 		object: tg::object::Id,
 		source: Key,
@@ -1355,10 +1360,10 @@ impl Search {
 		{
 			return;
 		}
-		if depth > self.budget.config.max_depth {
+		if depth > self.config.max_depth {
 			return;
 		}
-		if !self.budget.add(1, 1, depth) {
+		if !state.descendant_budget.add(1, 1, depth) {
 			self.exhausted = true;
 			return;
 		}
@@ -1417,9 +1422,14 @@ impl Search {
 		}
 	}
 
-	fn expand_subject(&mut self, depth: usize, subject: tg::authorization::Subject) {
+	fn expand_subject(
+		&mut self,
+		state: &mut State,
+		depth: usize,
+		subject: tg::authorization::Subject,
+	) {
 		if !self.visited_subjects.contains(&subject) {
-			if !self.budget.add_node(depth) {
+			if !state.descendant_budget.add_node(depth) {
 				self.exhausted = true;
 				self.queues
 					.entry(depth)
@@ -1787,7 +1797,10 @@ mod tests {
 			max_depth: 1,
 			..Default::default()
 		};
-		let mut state = State::default();
+		let mut state = State {
+			descendant_budget: super::super::Budget::new(config, 1),
+			..Default::default()
+		};
 		let target = key(0);
 		let mut search = Search::new(
 			config,
@@ -1810,7 +1823,7 @@ mod tests {
 		};
 		search.apply(&mut state, read, output).unwrap();
 		assert!(!search.exhausted);
-		assert_eq!(search.budget.nodes, 0);
+		assert_eq!(state.descendant_budget.nodes, 0);
 
 		let shallow_parent = key(3);
 		let shallow_child = key(4);

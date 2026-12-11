@@ -2362,8 +2362,9 @@ async fn verify_object_process_permissions_scale_linearly() {
 
 #[tokio::test]
 async fn verify_process_aspect_denial_wins_over_an_exhausted_object() {
+	// Exhaust the search of the first object by its depth, because the objects share one budget of objects.
 	let subtree = tangram_index::verify::SubtreeConfig {
-		max_objects: 1,
+		max_depth: 0,
 		..Default::default()
 	};
 	let config = tangram_index::verify::Config {
