@@ -187,6 +187,21 @@ of the working-tree contents instead. Computing it leaves the staging
 area unchanged. Commands warn when the connected server's version differs;
 automatic local-server mode also restarts the server with the installed binary.
 
+To update the running systemd service from the Linux package, use
+`tg run .#install -- --unit tangram`. For a custom unit, its `ExecStart` must
+name the absolute path to `tangram` directly. The installer uses sudo to replace
+the executable, restart the unit, and verify that it runs the new binary. If
+verification fails or is interrupted, it restores the previous executable and
+restarts the unit. The packaged unit uses `Type=notify` to signal readiness.
+
+To also check health, pass the URL of the unit's server. The check runs with sudo
+so it can reach the packaged service's group-restricted socket at
+`/var/lib/tangram/socket`.
+
+```sh
+tg run .#install -- --unit tangram --url http+unix://%2Fvar%2Flib%2Ftangram%2Fsocket
+```
+
 ### Container image
 
 Tangram builds the container image itself. `build.tg.ts#image` builds the CLI
