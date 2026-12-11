@@ -205,6 +205,12 @@ impl Component {
 			store_future
 		)?;
 
+		// Hit a checkpoint once for each computation of a node's remote End state, so that a test can count how the End checks scale.
+		let remote_end_updates = state.graph.lock().unwrap().remote_end_updates();
+		for _ in 0..remote_end_updates {
+			tangram_server_core::checkpoint!(session.server, "sync.put.remote_end.update").await;
+		}
+
 		// Send the put end message after all futures complete.
 		tangram_server_core::checkpoint!(session.server, "sync.put.end").await;
 		state

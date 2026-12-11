@@ -37,6 +37,7 @@ pub struct Graph {
 	process_error_objects: bool,
 	process_log_objects: bool,
 	process_output_objects: bool,
+	remote_end_updates: u64,
 	remote_pending_roots: usize,
 	remote_roots: HashSet<tg::Id, fnv::FnvBuildHasher>,
 	remote_selectors: HashMap<tg::Specifier, RemoteSelector, fnv::FnvBuildHasher>,
@@ -248,6 +249,7 @@ impl Graph {
 			process_error_objects: arg.process_error_objects,
 			process_log_objects: arg.process_log_objects,
 			process_output_objects: arg.process_output_objects,
+			remote_end_updates: 0,
 			remote_pending_roots: 0,
 			remote_roots: HashSet::default(),
 			remote_selectors: HashMap::default(),
@@ -1886,6 +1888,12 @@ impl Graph {
 		!self.get_open && self.local_pending_roots == 0 && self.local_selectors.is_empty()
 	}
 
+	/// Get the number of times that the graph has computed a node's remote End state.
+	#[must_use]
+	pub fn remote_end_updates(&self) -> u64 {
+		self.remote_end_updates
+	}
+
 	#[must_use]
 	pub fn end_remote(&self) -> bool {
 		if !self.get_end_received {
@@ -2435,6 +2443,7 @@ impl Graph {
 		// Propagate the End transitions.
 		while let Some(index) = queue.pop_front() {
 			queued.remove(&index);
+			self.remote_end_updates += 1;
 			let remote_end = self.compute_remote_end(index);
 			let (id, node) = self.nodes.get_index(index).unwrap();
 			if node.remote_end() == remote_end {

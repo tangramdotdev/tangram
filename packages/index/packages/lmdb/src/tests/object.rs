@@ -36,6 +36,25 @@ fn object_arg(
 	}
 }
 
+async fn drain_updates(index: &Index) -> usize {
+	let mut count = 0;
+	for kind in [
+		tangram_index::update::Kind::Permission,
+		tangram_index::update::Kind::StorageAndMetadata,
+		tangram_index::update::Kind::UsagePropagation,
+	] {
+		loop {
+			let arg = crate::tests::update_arg(kind, 100);
+			let output = index.update(arg).await.unwrap();
+			if output.count == 0 {
+				break;
+			}
+			count += output.count;
+		}
+	}
+	count
+}
+
 fn put_checkout_arg(id: tg::artifact::Id) -> tangram_index::checkout::put::Arg {
 	tangram_index::checkout::put::Arg {
 		dependencies: Vec::new(),
@@ -422,4 +441,37 @@ async fn an_object_put_rejects_a_permission_on_another_resource() {
 		result.is_err(),
 		"the put should reject a permission on another object"
 	);
+}
+
+#[tokio::test]
+async fn repeating_an_unchanged_put_of_a_shared_child_enqueues_no_update() {
+	let (_directory, index) = super::new_index();
+	let time_to_touch = std::time::Duration::from_secs(100);
+
+	// Put a child and parents that share it.
+	let child = tg::object::Id::new(tg::object::Kind::Blob, &b"child".as_slice().to_vec().into());
+	let mut child_arg = object_arg(child.clone(), None);
+	child_arg.time_to_touch = time_to_touch;
+	let mut writes = vec![tangram_index::Write::PutObject(Box::new(child_arg.clone()))];
+	for n in 0..64u32 {
+		let parent = tg::object::Id::new(
+			tg::object::Kind::Directory,
+			&n.to_le_bytes().as_slice().to_vec().into(),
+		);
+		let mut arg = object_arg(parent, None);
+		arg.children = [child.clone()].into();
+		arg.time_to_touch = time_to_touch;
+		writes.push(tangram_index::Write::PutObject(Box::new(arg)));
+	}
+	let arg = tangram_index::write::Arg { writes };
+	index.write(arg).await.unwrap().unwrap();
+	assert!(drain_updates(&index).await > 0);
+
+	// Put the child again within the time to touch, which must not enqueue an update that would read its parents.
+	child_arg.touched_at += 1;
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutObject(Box::new(child_arg))],
+	};
+	index.write(arg).await.unwrap().unwrap();
+	assert_eq!(drain_updates(&index).await, 0);
 }
