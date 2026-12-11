@@ -3,6 +3,9 @@ use {
 	tangram_client::prelude::*,
 };
 
+#[cfg(test)]
+mod tests;
+
 pub struct State {
 	checkpoints: Mutex<BTreeMap<String, Checkpoint>>,
 }
@@ -16,8 +19,8 @@ struct Checkpoint {
 
 struct Watch {
 	hits: BTreeMap<u64, Hit>,
+	mode: tg::checkpoint::watch::Mode,
 	next_hit: u64,
-	panic: bool,
 	params: tg::checkpoint::Params,
 	sender: tokio::sync::watch::Sender<u64>,
 }
@@ -43,8 +46,8 @@ impl State {
 		let (sender, _) = tokio::sync::watch::channel(0);
 		let entry = Watch {
 			hits: BTreeMap::new(),
+			mode: arg.mode,
 			next_hit: 0,
-			panic: arg.panic,
 			params: arg.params,
 			sender,
 		};
@@ -52,13 +55,14 @@ impl State {
 		watch
 	}
 
+	/// Wait for the oldest paused hit of a pausing watch, or until a counting watch has seen enough matching hits.
 	pub async fn wait(
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		after: Option<u64>,
+		arg: tg::checkpoint::wait::Arg,
 	) -> tg::Result<Option<tg::checkpoint::wait::Output>> {
-		let start = after.map_or(Bound::Unbounded, Bound::Excluded);
+		let start = arg.after.map_or(Bound::Unbounded, Bound::Excluded);
 		loop {
 			let mut receiver = {
 				let checkpoints = self.checkpoints.lock().unwrap();
@@ -68,15 +72,42 @@ impl State {
 				else {
 					return Ok(None);
 				};
-				if watch.panic {
-					return Err(tg::error!("the checkpoint watch does not hold hits"));
-				}
-				if let Some((&hit, entry)) = watch.hits.range((start, Bound::Unbounded)).next() {
-					let output = tg::checkpoint::wait::Output {
-						hit,
-						params: entry.params.clone(),
-					};
-					return Ok(Some(output));
+				match watch.mode {
+					tg::checkpoint::watch::Mode::Count => {
+						if arg.after.is_some() {
+							return Err(tg::error!(
+								"the checkpoint watch counts hits and does not pause them"
+							));
+						}
+						let count = arg.count.unwrap_or(1);
+						if watch.next_hit >= count {
+							let output = tg::checkpoint::count::Output {
+								count: watch.next_hit,
+							};
+							let output = tg::checkpoint::wait::Output::Count(output);
+							return Ok(Some(output));
+						}
+					},
+					tg::checkpoint::watch::Mode::Panic => {
+						return Err(tg::error!("the checkpoint watch does not pause hits"));
+					},
+					tg::checkpoint::watch::Mode::Pause => {
+						if arg.count.is_some() {
+							return Err(tg::error!(
+								"the checkpoint watch pauses hits and does not count them"
+							));
+						}
+						if let Some((&hit, entry)) =
+							watch.hits.range((start, Bound::Unbounded)).next()
+						{
+							let output = tg::checkpoint::wait::Hit {
+								hit,
+								params: entry.params.clone(),
+							};
+							let output = tg::checkpoint::wait::Output::Hit(output);
+							return Ok(Some(output));
+						}
+					},
 				}
 				watch.sender.subscribe()
 			};
@@ -84,6 +115,15 @@ impl State {
 				return Ok(None);
 			}
 		}
+	}
+
+	/// Get the number of matching hits that a watch has seen.
+	pub fn count(&self, checkpoint: &str, watch: u64) -> Option<u64> {
+		let checkpoints = self.checkpoints.lock().unwrap();
+		checkpoints
+			.get(checkpoint)
+			.and_then(|checkpoint| checkpoint.watches.get(&watch))
+			.map(|watch| watch.next_hit)
 	}
 
 	pub fn continue_hit(&self, checkpoint: &str, watch: u64, hit: u64) -> bool {
@@ -127,29 +167,38 @@ impl State {
 			{
 				std::process::abort();
 			}
-			if checkpoint
-				.watches
-				.values()
-				.any(|watch| watch.panic && params_match(&watch.params, &params))
-			{
-				drop(checkpoints);
-				panic!("checkpoint panic");
-			}
+			let panic = checkpoint.watches.values().any(|watch| {
+				watch.mode == tg::checkpoint::watch::Mode::Panic
+					&& params_match(&watch.params, &params)
+			});
 			let mut receivers = Vec::new();
 			for watch in checkpoint.watches.values_mut() {
-				if !params_match(&watch.params, &params) {
+				// Skip a watch that does not match, and a pausing watch when the hit panics.
+				let pause = watch.mode == tg::checkpoint::watch::Mode::Pause;
+				if !params_match(&watch.params, &params) || (panic && pause) {
 					continue;
 				}
+
+				// Count the hit.
 				let hit = watch.next_hit;
 				watch.next_hit += 1;
+				watch.sender.send_replace(watch.next_hit);
+
+				// Pause the hit if the watch pauses hits.
+				if !pause {
+					continue;
+				}
 				let (sender, receiver) = tokio::sync::oneshot::channel();
 				let entry = Hit {
 					params: params.clone(),
 					sender,
 				};
 				watch.hits.insert(hit, entry);
-				watch.sender.send_replace(watch.next_hit);
 				receivers.push(receiver);
+			}
+			if panic {
+				drop(checkpoints);
+				panic!("checkpoint panic");
 			}
 			receivers
 		};

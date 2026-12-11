@@ -1037,9 +1037,10 @@ def --env clear_inherited_env [] {
 	hide-env --ignore-errors TANGRAM_OUTPUT TANGRAM_TOKEN ...$reserved
 }
 
-# Watch a checkpoint on the server in $env.TANGRAM_URL by default.
+# Watch a checkpoint on the server in $env.TANGRAM_URL by default. A watch pauses each matching hit, or counts it without pausing it with --count.
 export def "checkpoint watch" [
 	name: string
+	--count
 	--params: record
 	--token: string
 	--url: string
@@ -1049,20 +1050,23 @@ export def "checkpoint watch" [
 		(if $token == null { [] } else { [--token $token] })
 	] | flatten
 	let params = $params | default {} | to json --raw
-	let watch = tg ...$connection checkpoint watch $name --params $params | from json | get watch
+	let mode = if $count { [--count] } else { [] }
+	let watch = tg ...$connection checkpoint watch $name --params $params ...$mode | from json | get watch
 
 	{ connection: $connection, name: $name, watch: $watch }
 }
 
-# Wait for a hit of a watched checkpoint and return it.
+# Wait for a paused hit of a watched checkpoint and return it, or with --count, wait until a counting watch has seen at least that many hits and return the count.
 export def "checkpoint wait" [
 	checkpoint: record
 	--after: int
+	--count: int
 	--timeout: duration = 30sec
 ] {
 	let seconds = $timeout / 1sec | math ceil
 	let after = if $after == null { [] } else { [--after ($after | into string)] }
-	let output = tg ...$checkpoint.connection checkpoint wait --timeout $'($seconds)s' $checkpoint.name $checkpoint.watch ...$after | complete
+	let count = if $count == null { [] } else { [--count ($count | into string)] }
+	let output = tg ...$checkpoint.connection checkpoint wait --timeout $'($seconds)s' $checkpoint.name $checkpoint.watch ...$after ...$count | complete
 	if $output.exit_code != 0 {
 		error make {
 			msg: $'the checkpoint ($checkpoint.name) did not reach a hit within ($timeout)'
@@ -1073,7 +1077,12 @@ export def "checkpoint wait" [
 	$output.stdout | from json
 }
 
-# Let a held hit of a watched checkpoint continue.
+# Get the number of matching hits that a watched checkpoint has seen.
+export def "checkpoint count" [checkpoint: record] {
+	tg ...$checkpoint.connection checkpoint count $checkpoint.name $checkpoint.watch | from json | get count
+}
+
+# Let a paused hit of a watched checkpoint continue.
 export def "checkpoint continue" [checkpoint: record, hit: int = 0] {
 	tg ...$checkpoint.connection checkpoint continue $checkpoint.name $checkpoint.watch $hit
 }
@@ -1094,7 +1103,7 @@ export def "checkpoint pass" [
 	$result
 }
 
-# Stop watching a checkpoint, which lets every held hit continue.
+# Stop watching a checkpoint, which lets every paused hit continue.
 export def "checkpoint unwatch" [checkpoint: record] {
 	tg ...$checkpoint.connection checkpoint unwatch $checkpoint.name $checkpoint.watch
 }

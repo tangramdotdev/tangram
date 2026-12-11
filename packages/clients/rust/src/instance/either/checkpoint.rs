@@ -24,14 +24,29 @@ where
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		after: Option<u64>,
+		arg: tg::checkpoint::wait::Arg,
 	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::wait::Output>>> {
 		match self {
 			tg::Either::Left(instance) => instance
-				.try_wait_checkpoint_hit(checkpoint, watch, after)
+				.try_wait_checkpoint_hit(checkpoint, watch, arg)
 				.left_future(),
 			tg::Either::Right(instance) => instance
-				.try_wait_checkpoint_hit(checkpoint, watch, after)
+				.try_wait_checkpoint_hit(checkpoint, watch, arg)
+				.right_future(),
+		}
+	}
+
+	fn try_count_checkpoint_hits(
+		&self,
+		checkpoint: &str,
+		watch: u64,
+	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::count::Output>>> {
+		match self {
+			tg::Either::Left(instance) => instance
+				.try_count_checkpoint_hits(checkpoint, watch)
+				.left_future(),
+			tg::Either::Right(instance) => instance
+				.try_count_checkpoint_hits(checkpoint, watch)
 				.right_future(),
 		}
 	}

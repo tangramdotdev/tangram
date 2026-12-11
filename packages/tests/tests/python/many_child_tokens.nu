@@ -1,52 +1,35 @@
 use ../../util/test.nu *
 
-# Creating commands that reference a loaded directory must take time linear in the directory's entries, even when its entries hold more distinct tokens than fit in a cache.
+# Creating commands that reference a loaded directory succeeds when its entries hold more distinct tokens than fit in a cache. The client's unit tests check that collecting the tokens decodes none of them and derives each object's children once.
 
-def files [prefix: string, count: int] {
-    0..<$count | each {|index| { $'f($index)': $'($prefix) ($index)' } } | into record
+def files [count: int] {
+    0..<$count | each {|index| { $'f($index)': $'file ($index)' } } | into record
 }
 
 let local = server spawn
 
-let small = tg checkin --no-tokens (artifact (files small 500)) | referent node
-let large = tg checkin --no-tokens (artifact (files large 2000)) | referent node
+let directory = tg checkin --no-tokens (artifact (files 2000)) | referent node
 
 let path = artifact {
     'tangram.py': '
-        import time
-
         import tangram as tg
 
 
-        async def default(small: tg.Directory, large: tg.Directory):
-            async def measure(directory: tg.Directory, count: int) -> float:
-                start = time.monotonic()
-                for index in range(count):
-                    template = await tg.template(t"{directory}/f{str(index)}")
-                    command = await tg.command(
-                        args=[template], executable="sh", host=tg.host.current
-                    )
-                    command.id
-                return time.monotonic() - start
+        async def default(directory: tg.Directory):
+            # Load the directory, so that each entry holds its own token.
+            await directory.entries
 
-            # Load both directories, so that each entry holds its own token.
-            await small.entries
-            await large.entries
-
-            # Warm up, then time creating the commands in alternating rounds, keeping the fastest round for each directory.
-            await measure(small, 20)
-            small_elapsed = float("inf")
-            large_elapsed = float("inf")
-            for _ in range(3):
-                small_elapsed = min(small_elapsed, await measure(small, 100))
-                large_elapsed = min(large_elapsed, await measure(large, 100))
-            return {"large_elapsed": large_elapsed, "small_elapsed": small_elapsed}
+            # Create commands that reference the entries.
+            ids = set()
+            for index in range(200):
+                template = await tg.template(t"{directory}/f{str(index)}")
+                command = await tg.command(
+                    args=[template], executable="sh", host=tg.host.current
+                )
+                ids.add(command.id)
+            return len(ids)
     '
 }
 
-let output = tg build -A $small -A $large ($path | path join tangram.py) | from json
-print $output
-print $'ratio: ($output.large_elapsed / $output.small_elapsed)'
-
-# The large directory has four times as many entries, so its commands should take about four times as long.
-assert ($output.large_elapsed < ($output.small_elapsed * 8))
+let output = tg build -A $directory ($path | path join tangram.py) | from json
+assert equal $output 200

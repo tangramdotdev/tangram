@@ -14,8 +14,14 @@ pub trait Checkpoint: Send + Sync + 'static {
 		&'a self,
 		checkpoint: &'a str,
 		watch: u64,
-		after: Option<u64>,
+		arg: tg::checkpoint::wait::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::wait::Output>>>;
+
+	fn try_count_checkpoint_hits<'a>(
+		&'a self,
+		checkpoint: &'a str,
+		watch: u64,
+	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::count::Output>>>;
 
 	fn try_continue_checkpoint_hit<'a>(
 		&'a self,
@@ -53,10 +59,17 @@ where
 		&'a self,
 		checkpoint: &'a str,
 		watch: u64,
-		after: Option<u64>,
+		arg: tg::checkpoint::wait::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::wait::Output>>> {
-		self.try_wait_checkpoint_hit(checkpoint, watch, after)
-			.boxed()
+		self.try_wait_checkpoint_hit(checkpoint, watch, arg).boxed()
+	}
+
+	fn try_count_checkpoint_hits<'a>(
+		&'a self,
+		checkpoint: &'a str,
+		watch: u64,
+	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::count::Output>>> {
+		self.try_count_checkpoint_hits(checkpoint, watch).boxed()
 	}
 
 	fn try_continue_checkpoint_hit<'a>(

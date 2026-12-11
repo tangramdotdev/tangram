@@ -6,6 +6,10 @@ pub struct Args {
 	#[arg(index = 1)]
 	pub checkpoint: String,
 
+	/// Count each matching hit without pausing it.
+	#[arg(conflicts_with = "panic", long)]
+	pub count: bool,
+
 	/// Panic when a matching hit occurs.
 	#[arg(long)]
 	pub panic: bool,
@@ -16,8 +20,15 @@ pub struct Args {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
+	let mode = if args.count {
+		tg::checkpoint::watch::Mode::Count
+	} else if args.panic {
+		tg::checkpoint::watch::Mode::Panic
+	} else {
+		tg::checkpoint::watch::Mode::Pause
+	};
 	let arg = tg::checkpoint::watch::Arg {
-		panic: args.panic,
+		mode,
 		params: args.params,
 	};
 	let output = client

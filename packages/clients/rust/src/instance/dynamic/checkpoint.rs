@@ -16,12 +16,25 @@ impl tg::instance::Checkpoint for Instance {
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		after: Option<u64>,
+		arg: tg::checkpoint::wait::Arg,
 	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::wait::Output>>> {
 		// SAFETY: The erased future borrows the instance and checkpoint for the returned future's lifetime.
 		unsafe {
 			std::mem::transmute::<_, BoxFuture<'_, _>>(
-				self.0.try_wait_checkpoint_hit(checkpoint, watch, after),
+				self.0.try_wait_checkpoint_hit(checkpoint, watch, arg),
+			)
+		}
+	}
+
+	fn try_count_checkpoint_hits(
+		&self,
+		checkpoint: &str,
+		watch: u64,
+	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::count::Output>>> {
+		// SAFETY: The erased future borrows the instance and checkpoint for the returned future's lifetime.
+		unsafe {
+			std::mem::transmute::<_, BoxFuture<'_, _>>(
+				self.0.try_count_checkpoint_hits(checkpoint, watch),
 			)
 		}
 	}

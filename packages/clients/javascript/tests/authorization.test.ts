@@ -135,3 +135,51 @@ test("object handles expose structured tokens and collect current token data", (
 		remote: ["opaque-token"],
 	});
 });
+
+test("collecting the tokens of a loaded directory decodes no tokens and derives each handle's children once", () => {
+	// Create a loaded directory whose entries hold more distinct tokens than fit in a cache, in one location and then in three.
+	let directory = (locations: Array<string>): tg.Directory => {
+		let entries: { [name: string]: tg.Artifact } = {};
+		for (let index = 0; index < 2_000; index++) {
+			let file = tg.File.withId(
+				`fil_01${String(index).padStart(52, "0")}` as tg.File.Id,
+			);
+			file.state.tokens = Object.fromEntries(
+				locations.map((location) => [location, [token(index)]]),
+			);
+			entries[`f${index}`] = file;
+		}
+		return tg.Directory.withEntries(entries);
+	};
+	let one = directory(["local"]);
+	let three = directory(["local", "a", "b"]);
+
+	// Count the token decodes and the children derivations of each collection.
+	let fromData = Authorization.Token.fromData;
+	let children = tg.Object.Object.children;
+	let decodes = 0;
+	let derivations = 0;
+	Authorization.Token.fromData = (data) => {
+		decodes += 1;
+		return fromData(data);
+	};
+	tg.Object.Object.children = (object) => {
+		derivations += 1;
+		return children(object);
+	};
+	let collect = (directory: tg.Directory): number => {
+		derivations = 0;
+		let tokens = directory.state.collectTokens();
+		assert.equal(tokens.get("local")!.authorization.length, 2_000);
+		return derivations;
+	};
+	try {
+		let first = collect(one);
+		assert.equal(collect(one), first);
+		assert.equal(collect(three), first);
+	} finally {
+		Authorization.Token.fromData = fromData;
+		tg.Object.Object.children = children;
+	}
+	assert.equal(decodes, 0);
+});

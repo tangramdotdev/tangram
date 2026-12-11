@@ -6,10 +6,25 @@ use {
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
 	#[serde(default)]
-	pub panic: bool,
+	pub mode: Mode,
 
 	#[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
 	pub params: tg::checkpoint::Params,
+}
+
+/// What a watch does with each matching hit.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+	/// Count each matching hit without pausing it.
+	Count,
+
+	/// Panic at each matching hit.
+	Panic,
+
+	/// Pause each matching hit until it is continued.
+	#[default]
+	Pause,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
