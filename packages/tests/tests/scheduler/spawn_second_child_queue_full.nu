@@ -2,7 +2,6 @@ use ../../util/test.nu *
 
 # A process spawns a second child while the scheduler's queue is full and its first child waits for it, because the spawn returns instead of waiting for room in the queue, which the process's capacity would have to free.
 
-if $nu.os-info.name != 'linux' { skip_test 'this test requires linux sandboxes' }
 
 let local = server spawn --config {
 	advanced: { checkpoints: true },
