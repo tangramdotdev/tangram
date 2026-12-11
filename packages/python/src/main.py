@@ -203,7 +203,7 @@ class Finder(importlib.abc.MetaPathFinder):
             graph = node.get("graph")
             return graph if isinstance(graph, str) else None
         if isinstance(node, str):
-            if node.startswith((".", "/")):
+            if node.startswith((".", "/")) or node.isdigit():
                 return None
             if node.startswith("graph="):
                 for part in node.split("&"):
