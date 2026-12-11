@@ -82,12 +82,13 @@ impl qjs::loader::Resolver for Resolver {
 		let name = module.without_token().to_string();
 		let index = state.module_index(&module);
 		if let Some(index) = index {
+			let resource = crate::module::resource(&module);
 			state.modules.borrow_mut()[index]
 				.module
 				.referent
 				.options
 				.tokens
-				.inherit(&module.referent.options.tokens);
+				.inherit_with_resource(&module.referent.options.tokens, resource.as_ref());
 		} else {
 			state.push_module(Module {
 				module,
@@ -130,7 +131,12 @@ impl qjs::loader::Loader for Loader {
 				qjs::Error::Io(std::io::Error::other(error))
 			})?;
 		let tokens = &entry.module.referent.options.tokens;
-		module_data.referent.options.tokens.inherit(tokens);
+		let resource = crate::module::resource(&module_data);
+		module_data
+			.referent
+			.options
+			.tokens
+			.inherit_with_resource(tokens, resource.as_ref());
 
 		// Parse the source map.
 		let source_map = SourceMap::from_slice(entry.source_map.as_bytes()).ok();
@@ -144,7 +150,7 @@ impl qjs::loader::Loader for Loader {
 				.referent
 				.options
 				.tokens
-				.inherit(tokens);
+				.inherit_with_resource(tokens, resource.as_ref());
 			modules[index].source_map = source_map;
 		} else {
 			state.push_module(Module {

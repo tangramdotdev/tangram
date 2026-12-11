@@ -630,16 +630,31 @@ impl Component {
 				let session = session.clone();
 				let id = id.clone();
 				let bytes = output.bytes.clone();
+				let children = output
+					.children
+					.iter()
+					.map(|(id, child)| {
+						tg::Referent::with_node_and_tokens(id.clone(), child.tokens.clone())
+					})
+					.collect();
 				let metadata = output.metadata.clone();
+				let max_expires_at = output
+					.tokens
+					.local_authorization()
+					.iter()
+					.map(|token| token.body.expires_at)
+					.max();
 				async move {
 					let arg = tg::object::put::Arg {
 						bytes,
-						children: Vec::new(),
+						children,
 						location: None,
 						metadata,
 						public: false,
 					};
-					let result = component.put_object(&session, &id, arg).await;
+					let result = component
+						.put_object_cached(&session, &id, arg, max_expires_at)
+						.await;
 					if let Err(error) = result {
 						tracing::error!(error = %error.trace(), "failed to put the remote object");
 					}

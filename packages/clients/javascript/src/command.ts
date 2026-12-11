@@ -187,7 +187,7 @@ export class Command<
 				options: output.artifact.options ?? {},
 			};
 		}
-		let options = { ...module.referent.options };
+		let { tokens: _tokens, ...options } = module.referent.options ?? {};
 		let {
 			id: _id,
 			name: _name,

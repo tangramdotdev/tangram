@@ -231,12 +231,13 @@ fn existing_module<'s>(
 	let index = state.module_index(module)?;
 	let mut modules = state.modules.borrow_mut();
 	let entry = &mut modules[index];
+	let resource = crate::module::resource(&entry.data);
 	entry
 		.data
 		.referent
 		.options
 		.tokens
-		.inherit(&module.referent.options.tokens);
+		.inherit_with_resource(&module.referent.options.tokens, resource.as_ref());
 	let v8_module = entry.v8.as_ref().unwrap().clone();
 	Some(v8::Local::new(scope, v8_module))
 }

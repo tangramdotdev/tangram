@@ -169,6 +169,9 @@ export namespace Authorization {
 
 			// Keep the latest equivalent proofs per resource and prune proofs covered by the receiving object.
 			normalize(resource?: string): void {
+				if (this.authorization.length <= 1) {
+					return;
+				}
 				let resources = new Map<string, Array<Token>>();
 				let authorization: Array<Token> = [];
 				let distinct = new Map(

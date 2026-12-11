@@ -237,15 +237,20 @@ impl Provider {
 	pub fn seed_tokens(&self, id: &tg::Id, tokens: &tg::authorization::Tokens) {
 		let session = self.session();
 		let mut tokens = tokens.clone();
-		let authorization = tokens.remove_local_authorization();
-		for token in authorization.into_iter().filter(|token| {
-			session
-				.server
-				.components
-				.authorization
-				.verify_token(&session, token)
-		}) {
-			tokens.insert_local_authorization(token);
+		let authorization = tokens
+			.remove_local_authorization()
+			.into_iter()
+			.filter(|token| {
+				session
+					.server
+					.components
+					.authorization
+					.verify_token(&session, token)
+			})
+			.collect::<Vec<_>>();
+		if !authorization.is_empty() {
+			let entry = tg::authorization::tokens::Entry { authorization };
+			tokens.set_local(entry);
 		}
 		self.insert_tokens(id, &tokens, true);
 	}
