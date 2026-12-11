@@ -79,6 +79,7 @@ pub(super) struct Search {
 	delegation_search_started: bool,
 	dormant: HashMap<Key, Vec<AncestorTask>>,
 	guarded: HashMap<Key, Vec<(Key, Key, usize)>>,
+	guarded_delegations: HashMap<Key, Vec<(Key, usize)>>,
 	pub(super) incomplete: HashSet<Key>,
 	// Reference counting prunes acyclic stale branches; cycles remain live conservatively.
 	live_references: HashMap<Key, usize>,
@@ -159,6 +160,7 @@ impl Search {
 			delegation_search_started: false,
 			dormant: HashMap::new(),
 			guarded: HashMap::new(),
+			guarded_delegations: HashMap::new(),
 			incomplete,
 			live_references: HashMap::new(),
 			node_checks_started: HashSet::new(),
@@ -429,13 +431,27 @@ impl Search {
 									&& !self.add_conjunction(
 										state,
 										&dependent,
-										guard,
+										guard.clone(),
 										source.clone(),
 										depth + 1,
 									) {
 									return Ok(());
 								}
-								self.queue_delegation_root(state, &source, &source.0, depth + 1);
+
+								// Search the delegations of the second half only once its guard is verified, because it cannot verify its dependent before then.
+								if source == dependent || state.is_verified(&guard) {
+									self.queue_delegation_root(
+										state,
+										&source,
+										&source.0,
+										depth + 1,
+									);
+								} else {
+									self.guarded_delegations
+										.entry(guard)
+										.or_default()
+										.push((source, depth + 1));
+								}
 							}
 							self.queue_delegation_root(
 								state,
@@ -1620,11 +1636,12 @@ impl Search {
 
 	fn queue_guarded(&mut self, state: &mut State, verified: &[Key]) {
 		for guard in verified {
-			let Some(guarded) = self.guarded.remove(guard) else {
-				continue;
-			};
-			for (dependent, second, depth) in guarded {
+			for (dependent, second, depth) in self.guarded.remove(guard).unwrap_or_default() {
 				self.queue_dependency_first(state, &dependent, second, depth);
+			}
+			for (source, depth) in self.guarded_delegations.remove(guard).unwrap_or_default() {
+				let resource = source.0.clone();
+				self.queue_delegation_root(state, &source, &resource, depth);
 			}
 		}
 	}
