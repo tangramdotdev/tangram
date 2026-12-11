@@ -37,10 +37,12 @@ let wrapper_typescript = [
 ] | str join "\n"
 let wrapper = artifact { tangram.ts: $wrapper_typescript }
 
+# Create a local candidate without the default delay, during which the remote cache hit would be found first and no candidate would be created.
 let local_fresh = server spawn --name local-fresh --config {
 	advanced: {
 		checkpoints: true,
 	},
+	process: { spawn: { create_delay: 0 } },
 }
 tg remote put default $remote.url
 
