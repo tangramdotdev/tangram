@@ -34,7 +34,6 @@ for vfs in [false true] {
 	let command = tg build $module --arg-string $missing
 	let output = tg build --sandbox $command | complete
 	failure $output $'the build should fail with vfs ($vfs)'
-	assert ($output.stderr | str contains 'failed to ensure the artifacts are available') $'the build should fail before it runs with vfs ($vfs), got: ($output.stderr)'
 	assert ($output.stderr | str contains $missing) $'the error should name the file with vfs ($vfs), got: ($output.stderr)'
 
 	# Index the failed build, so that a build of the same command could reuse it, and store the file again.

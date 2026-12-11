@@ -627,15 +627,6 @@ impl tangram_server_core::checkout::Component for Component {
 		self.checkout_internal(session, artifacts).boxed()
 	}
 
-	fn checkout_ensure_artifacts_available(
-		&self,
-		session: &tangram_server_core::Session,
-		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
-		storage: tg::object::storage::Set,
-	) -> BoxStream<'static, tg::Result<tg::progress::Event<()>>> {
-		self.checkout_ensure_artifacts_available(session, artifacts, storage)
-	}
-
 	fn checkout_await_indexing<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

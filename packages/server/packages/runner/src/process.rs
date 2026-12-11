@@ -2717,26 +2717,51 @@ impl Component {
 			state.tokens.extend(tokens);
 		}
 
-		// Check out the artifacts, or ensure that they are available when the VFS is mounted, so that a process whose command references a missing artifact fails before it runs, unless the VFS can read them from the runner's remote.
-		let checkout = &session.server.components.checkout;
-		let stream = if session.server.components.vfs.mounted() {
-			if session.server.config.runner.remote.is_some() {
-				return Ok(());
-			}
-			let storage = tg::object::storage::Set::NODE;
-			checkout.checkout_ensure_artifacts_available(session, artifacts, storage)
-		} else {
-			checkout
-				.checkout_internal(session, artifacts)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to check out the artifacts"))?
-		};
+		// Get the artifacts as the VFS does when it is mounted, so that a process whose command references an artifact that is not available fails before it runs, without storing the artifacts' contents.
+		if session.server.components.vfs.mounted() {
+			self.get_process_artifacts(session, &artifacts).await?;
+			return Ok(());
+		}
+
+		// Check out the artifacts.
+		let stream = session
+			.server
+			.components
+			.checkout
+			.checkout_internal(session, artifacts)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to check out the artifacts"))?;
 
 		// Write progress.
 		self.write_progress_stream(session, progress, stderr, stream)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to log the progress stream"))?;
 
+		Ok(())
+	}
+
+	async fn get_process_artifacts(
+		&self,
+		session: &Session,
+		artifacts: &[tg::Referent<tg::artifact::Id>],
+	) -> tg::Result<()> {
+		let futures = artifacts.iter().map(|artifact| async move {
+			let id = tg::object::Id::from(artifact.node.clone());
+			let arg = tg::object::get::Arg {
+				tokens: artifact.options.tokens.clone(),
+				..Default::default()
+			};
+			session
+				.server
+				.components
+				.object
+				.try_get_object(session, &id, arg)
+				.await
+				.map_err(|error| tg::error!(!error, %id, "failed to get the artifact"))?
+				.ok_or_else(|| tg::error!(%id, "failed to find the artifact"))?;
+			Ok::<_, tg::Error>(())
+		});
+		future::try_join_all(futures).await?;
 		Ok(())
 	}
 }
