@@ -5,6 +5,7 @@ import json
 import tracemalloc
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import tangram as tg
 from tangram import authorization
@@ -110,6 +111,49 @@ class AuthorizationTests(unittest.TestCase):
         self.assertEqual(
             file.state.collect_tokens().to_data(), {"remote": ["opaque-token"]}
         )
+
+    def test_collecting_tokens_decodes_none_and_derives_children_once(self):
+        # Create directories whose entries hold more tokens than fit in a cache.
+        def directory(locations):
+            entries = {}
+            for index in range(2_000):
+                file = tg.File.with_id(f"fil_01{index:052}")
+                file.state.tokens = {location: [token(index)] for location in locations}
+                entries[f"f{index}"] = file
+            return tg.Directory(entries)
+
+        one = directory(["local"])
+        three = directory(["local", "a", "b"])
+
+        # Count the token decodes and the children derivations.
+        counts = {"decodes": 0, "derivations": 0}
+        from_data = authorization.Token.from_data.__func__
+        children = tg.object.Object._children
+
+        def counting_from_data(cls, data):
+            counts["decodes"] += 1
+            return from_data(cls, data)
+
+        def counting_children(self):
+            counts["derivations"] += 1
+            return children(self)
+
+        def collect(directory):
+            counts["derivations"] = 0
+            tokens = directory.state.collect_tokens()
+            self.assertEqual(len(tokens.get("local").authorization), 2_000)
+            return counts["derivations"]
+
+        with (
+            mock.patch.object(
+                authorization.Token, "from_data", classmethod(counting_from_data)
+            ),
+            mock.patch.object(tg.object.Object, "_children", counting_children),
+        ):
+            first = collect(one)
+            self.assertEqual(collect(one), first)
+            self.assertEqual(collect(three), first)
+        self.assertEqual(counts["decodes"], 0)
 
 
 if __name__ == "__main__":

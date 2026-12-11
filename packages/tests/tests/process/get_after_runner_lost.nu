@@ -3,14 +3,16 @@ use ../../util/test.nu *
 # Getting a process whose runner is gone must return the record the index already
 # has. The get races the index against a control request to the runner, and when
 # the index answers first with a process it has not yet seen finish, it blocks on
-# a runner that will never answer.
+# a runner that will never answer. The control request timeout and the runner ttl are an hour, so
+# that a get that blocks on the runner does not finish within the test's time limit.
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
 	authentication: { root: { token: $root_token } },
+	control: { request_timeout: 3600 },
 	roles: [api indexer scheduler],
 	scheduler: {
-		runner_ttl: 10.0,
+		runner_ttl: 3600,
 	},
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
@@ -60,9 +62,6 @@ assert equal $indexed.status started
 # its heartbeat, so the get has an answer to give the whole time.
 kill --signal 9 $runner.pid
 
-let start = (date now)
 let process = tg --url $remote.url --token $root_token get --no-tokens $id | from json
-let elapsed = (((date now) - $start) / 1sec | math round -p 2)
-assert ($elapsed < 5) $"getting a process without a runner took ($elapsed)s"
 assert ($process.command == $started.command) "the get must return the process"
 assert ($process.status == 'started') "the get must return the indexed process state"
