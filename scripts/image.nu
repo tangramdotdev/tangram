@@ -21,15 +21,20 @@ def main [
 	let target_path = cargo metadata --format-version 1 --no-deps | from json | get target_directory
 	let source_path = $target_path | path join release tangram
 
-	# Create the build context with the executable, which gets the image's library path, and libcap-ng, which the image lacks.
+	# Create the build context with the executable, which gets the image's library path, and the libraries that the image lacks, libcap-ng and libseccomp, from wherever the host's loader finds those that the executable links dynamically.
 	let context_path = mktemp --directory
 	let binary_path = $context_path | path join tangram
-	let library_path = $context_path | path join libcap-ng.so.0
 	^install -m 755 $source_path $binary_path
+	let libraries = ldd $binary_path
+		| lines
+		| parse --regex '^\s*(?<name>lib(?:cap-ng|seccomp)\.so\.\d+) => (?<path>/\S+)'
+	for library in $libraries {
+		^install -m 555 $library.path ($context_path | path join $library.name)
+	}
 	patchelf --set-rpath /lib $binary_path
 	chmod 555 $binary_path
-	^install -m 555 /usr/lib/libcap-ng.so.0.0.0 $library_path
-	$"FROM ($base)\nCOPY libcap-ng.so.0 /lib/libcap-ng.so.0\nCOPY tangram /bin/tangram\n" | save ($context_path | path join Dockerfile)
+	let copies = $libraries | each {|library| $"COPY ($library.name) /lib/($library.name)\n" } | str join
+	$"FROM ($base)\n($copies)COPY tangram /bin/tangram\n" | save ($context_path | path join Dockerfile)
 
 	# Build the image, and check that the executable loads its libraries and runs in it.
 	let image = $"($repository):($tag)"
