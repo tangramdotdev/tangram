@@ -16,6 +16,9 @@ def main [
 	if $url != null and $unit == null {
 		error make { msg: '--url requires --unit' }
 	}
+	if $url == '' {
+		error make { msg: '--url must not be empty' }
+	}
 
 	let target = if $unit != null { unit_target $unit }
 

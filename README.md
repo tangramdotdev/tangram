@@ -194,12 +194,12 @@ the executable, restart the unit, and verify that it runs the new binary. If
 verification fails or is interrupted, it restores the previous executable and
 restarts the unit. The packaged unit uses `Type=notify` to signal readiness.
 
-To also check health, pass the unit's URL. The check runs with sudo so it can
-reach the packaged service's group-restricted socket at `/var/lib/tangram/socket`.
-In Nushell, read the URL from the package configuration.
+To also check health, pass the URL of the unit's server. The check runs with sudo
+so it can reach the packaged service's group-restricted socket at
+`/var/lib/tangram/socket`.
 
-```nu
-tg run .#install -- --unit tangram --url (open /etc/tangram/config.json).client.url
+```sh
+tg run .#install -- --unit tangram --url http+unix://%2Fvar%2Flib%2Ftangram%2Fsocket
 ```
 
 ### Container image
