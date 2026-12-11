@@ -34,7 +34,9 @@ let path = artifact {
 				executable: { node: tg.Command.Executable.toData(object.executable) },
 				host: object.host,
 			};
+			// Spawn the child without the cache, so that the second run executes the child again instead of reusing the child of the first run.
 			let stream = await tg.client.spawnProcess({
+				cached: false,
 				command: { node: arg, options: command.options },
 				sandbox: {}, stderr: "log", stdin: "null", stdout: "log",
 			});
