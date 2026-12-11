@@ -69,6 +69,8 @@ pub struct Options {
 	/// The maximum number of requests that wait for a read task.
 	pub read_queue_size: usize,
 	pub storage_relation_batch_size: usize,
+	/// The maximum size in bytes of a transaction, or the FDB default when none is set.
+	pub transaction_size_limit: Option<usize>,
 	pub usage_aggregation_partition_total: u64,
 	pub usage_propagation_partition_total: u64,
 	pub verification: VerificationConfig,
@@ -112,6 +114,22 @@ impl Index {
 
 		let database = fdb::Database::new(Some(options.cluster.to_str().unwrap()))
 			.map_err(|error| tg::error!(!error, "failed to open the foundationdb cluster"))?;
+
+		// Set the size limit of the transactions that the database creates.
+		if let Some(transaction_size_limit) = options.transaction_size_limit {
+			let transaction_size_limit =
+				i32::try_from(transaction_size_limit).map_err(|source| {
+					tg::error!(!source, "the FDB index transaction size limit is too large")
+				})?;
+			database
+				.set_option(fdb::options::DatabaseOption::TransactionSizeLimit(
+					transaction_size_limit,
+				))
+				.map_err(|error| {
+					tg::error!(!error, "failed to set the FDB index transaction size limit")
+				})?;
+		}
+
 		let database = Arc::new(database);
 
 		let subspace = match &options.instance {

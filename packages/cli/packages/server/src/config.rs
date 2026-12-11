@@ -937,6 +937,9 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	if let Some(value) = source.storage_relation_batch_size {
 		target.storage_relation_batch_size = value;
 	}
+	if let Some(value) = source.transaction_size_limit {
+		target.transaction_size_limit = Some(value);
+	}
 	if let Some(value) = source.usage_propagation_partition_total {
 		target.usage_propagation_partition_total = value;
 	}
@@ -3926,6 +3929,19 @@ mod tests {
 
 		assert_eq!(target.read.batch_size, 3);
 		assert_eq!(target.read.concurrency, 7);
+	}
+
+	#[test]
+	fn resolves_fdb_transaction_size_limit() {
+		let source = FdbIndex {
+			transaction_size_limit: Some(65_536),
+			..FdbIndex::default()
+		};
+		let target = resolve_fdb_index(source);
+		assert_eq!(target.transaction_size_limit, Some(65_536));
+
+		let target = resolve_fdb_index(FdbIndex::default());
+		assert_eq!(target.transaction_size_limit, None);
 	}
 
 	#[test]

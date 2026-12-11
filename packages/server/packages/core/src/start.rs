@@ -532,6 +532,7 @@ impl Server {
 						storage_and_metadata_partition_total: options
 							.storage_and_metadata_partition_total,
 						storage_relation_batch_size: options.storage_relation_batch_size,
+						transaction_size_limit: options.transaction_size_limit,
 						usage_aggregation_partition_total: options
 							.usage_aggregation_partition_total,
 						usage_propagation_partition_total: options

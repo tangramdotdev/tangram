@@ -1004,6 +1004,10 @@ pub struct FdbIndex {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub storage_relation_batch_size: Option<usize>,
 
+	/// The maximum size in bytes of a transaction, including its keys, values, cleared ranges, and conflict ranges, or the FDB default of 10,000,000 when none is set.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub transaction_size_limit: Option<usize>,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub usage_aggregation_partition_total: Option<u64>,
 
