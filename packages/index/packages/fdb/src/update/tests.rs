@@ -275,6 +275,7 @@ async fn run_with_partition_totals(
 		read_concurrency: 4,
 		read_queue_size: 256,
 		storage_relation_batch_size: 8,
+		transaction_size_limit: None,
 		usage_aggregation_partition_total: partition_totals.usage_aggregation,
 		usage_propagation_partition_total: partition_totals.usage_propagation,
 		write_concurrency: 1,

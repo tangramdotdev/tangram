@@ -96,6 +96,7 @@ fn options() -> Option<crate::Options> {
 		read_queue_size: 256,
 		storage_and_metadata_partition_total: 1,
 		storage_relation_batch_size: 8,
+		transaction_size_limit: None,
 		usage_aggregation_partition_total: 1,
 		usage_propagation_partition_total: 1,
 		verification: crate::VerificationConfig { concurrency: 64 },

@@ -611,6 +611,9 @@ pub struct FdbIndex {
 
 	pub storage_relation_batch_size: usize,
 
+	/// The maximum size in bytes of a transaction, including its keys, values, cleared ranges, and conflict ranges, or the FDB default of 10,000,000 when none is set.
+	pub transaction_size_limit: Option<usize>,
+
 	pub usage_aggregation_partition_total: u64,
 
 	pub usage_propagation_partition_total: u64,
@@ -2708,6 +2711,7 @@ impl Default for FdbIndex {
 			read: FdbIndexRead::default(),
 			storage_and_metadata_partition_total: 1,
 			storage_relation_batch_size: 8,
+			transaction_size_limit: None,
 			usage_aggregation_partition_total: 1,
 			usage_propagation_partition_total: 1,
 			verification: FdbIndexVerification::default(),
