@@ -1,5 +1,5 @@
 use {
-	super::{ProcessQueue, process_queue, uncached_object_puts},
+	super::{ProcessQueue, discard_absent_object_writes, process_queue, uncached_object_puts},
 	crate::queue::{Kind, Queue, SequenceReservation, Work, Writes},
 	std::{
 		collections::BTreeMap,
@@ -132,17 +132,35 @@ async fn reads_no_more_queue_items_than_there_are_free_tasks() {
 	assert_eq!(largest.load(Ordering::SeqCst), 2);
 }
 
+fn object_id(name: &str) -> tangram_client::object::Id {
+	tangram_client::blob::Id::new(name.as_bytes()).into()
+}
+
 fn object_write(name: &str, cached: bool) -> tangram_index::Write {
+	object_write_with_children(
+		name,
+		cached,
+		tangram_client::object::storage::Set::NODE,
+		&[],
+	)
+}
+
+fn object_write_with_children(
+	name: &str,
+	cached: bool,
+	storage: tangram_client::object::storage::Set,
+	children: &[&str],
+) -> tangram_index::Write {
 	let arg = tangram_index::object::put::Arg {
 		account: None,
 		cached,
 		checkout: None,
-		children: std::collections::BTreeSet::new(),
-		id: tangram_client::blob::Id::new(name.as_bytes()).into(),
+		children: children.iter().map(|child| object_id(child)).collect(),
+		id: object_id(name),
 		metadata: tangram_client::object::Metadata::default(),
 		permissions: Vec::new(),
 		put: [1; 16],
-		storage: tangram_client::object::storage::Set::NODE,
+		storage,
 		time_to_touch: std::time::Duration::ZERO,
 		touched_at: 0,
 	};
@@ -165,4 +183,109 @@ fn waits_only_for_uncached_object_writes() {
 	assert_eq!(puts.len(), 1);
 	let id: tangram_client::object::Id = tangram_client::blob::Id::new(b"b").into();
 	assert!(puts.contains(&(id, [1; 16])));
+}
+
+fn checkout_write(name: &str) -> tangram_index::Write {
+	let arg = tangram_index::checkout::put::Arg {
+		dependencies: Vec::new(),
+		id: object_id(name).into(),
+		put: [1; 16],
+		replace: false,
+		touched_at: 0,
+	};
+	tangram_index::Write::PutCheckout(Box::new(arg))
+}
+
+fn missing(names: &[&str]) -> std::collections::BTreeSet<(tangram_client::object::Id, [u8; 16])> {
+	names
+		.iter()
+		.map(|name| (object_id(name), [1; 16]))
+		.collect()
+}
+
+fn kept_and_discarded(
+	writes: Vec<tangram_index::Write>,
+	missing: &std::collections::BTreeSet<(tangram_client::object::Id, [u8; 16])>,
+) -> (
+	Vec<Option<tangram_client::object::Id>>,
+	Vec<tangram_client::object::Id>,
+) {
+	let arg = tangram_index::write::Arg { writes };
+	let (arg, discarded) = discard_absent_object_writes(arg, missing);
+	let kept = arg
+		.writes
+		.iter()
+		.map(|write| match write {
+			tangram_index::Write::PutObject(put) => Some(put.id.clone()),
+			_ => None,
+		})
+		.collect();
+	let discarded = discarded.into_iter().map(|put| put.id).collect();
+	(kept, discarded)
+}
+
+#[test]
+fn discards_only_the_object_writes_whose_puts_are_missing() {
+	// Discard the missing uncached object write, and keep the cached object write, the present uncached object write, and the other writes.
+	let writes = vec![
+		object_write("a", true),
+		object_write("b", false),
+		checkout_write("c"),
+		object_write("d", false),
+	];
+	let (kept, discarded) = kept_and_discarded(writes, &missing(&["b"]));
+	assert_eq!(kept, [Some(object_id("a")), None, Some(object_id("d"))]);
+	assert_eq!(discarded, [object_id("b")]);
+}
+
+#[test]
+fn keeps_every_write_when_no_object_put_is_missing() {
+	let writes = vec![
+		object_write("a", true),
+		object_write("b", false),
+		checkout_write("c"),
+	];
+	let (kept, discarded) = kept_and_discarded(writes, &missing(&[]));
+	assert_eq!(kept, [Some(object_id("a")), Some(object_id("b")), None]);
+	assert_eq!(discarded, []);
+}
+
+#[test]
+fn discards_every_object_write_when_every_object_put_is_missing() {
+	// An index write whose object writes are all discarded leaves nothing to apply.
+	let writes = vec![object_write("a", false), object_write("b", false)];
+	let (kept, discarded) = kept_and_discarded(writes, &missing(&["a", "b"]));
+	assert_eq!(kept, []);
+	assert_eq!(discarded, [object_id("a"), object_id("b")]);
+
+	// The other writes remain.
+	let writes = vec![object_write("a", false), checkout_write("c")];
+	let (kept, discarded) = kept_and_discarded(writes, &missing(&["a"]));
+	assert_eq!(kept, [None]);
+	assert_eq!(discarded, [object_id("a")]);
+}
+
+#[test]
+fn discards_the_object_writes_whose_stored_subtrees_include_a_discarded_object() {
+	// Discard the parent and the grandparent that say that their subtrees are stored, and keep the parent that says that only its node is stored and the sibling.
+	let subtree =
+		tangram_client::object::storage::Set::NODE | tangram_client::object::storage::Set::SUBTREE;
+	let node = tangram_client::object::storage::Set::NODE;
+	let writes = vec![
+		object_write_with_children("grandparent", false, subtree, &["parent"]),
+		object_write_with_children("parent", false, subtree, &["child", "sibling"]),
+		object_write_with_children("child", false, subtree, &[]),
+		object_write_with_children("sibling", false, subtree, &[]),
+		object_write_with_children("node", false, node, &["child"]),
+	];
+	let (kept, discarded) = kept_and_discarded(writes, &missing(&["child"]));
+	assert_eq!(kept, [Some(object_id("sibling")), Some(object_id("node"))]);
+	assert_eq!(
+		discarded,
+		[
+			object_id("grandparent"),
+			object_id("parent"),
+			object_id("child")
+		]
+	);
 }
