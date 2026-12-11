@@ -28,18 +28,18 @@ fn index_writes(count: usize) -> Writes {
 }
 
 #[test]
-fn pops_each_entry_independently_in_sequence_order() {
+fn pops_each_sequence_independently_in_sequence_order() {
 	for kind in [Kind::Archive, Kind::Index] {
 		let mut queues = Queues::with_memory_limit(usize::MAX);
-		queues.insert_serialized_entry(kind, 1, bytes::Bytes::from_static(b"one"));
-		queues.insert_serialized_entry(kind, 0, bytes::Bytes::from_static(b"zero"));
-		let work = queues.pop_entry(kind).unwrap();
+		queues.insert_serialized_writes(kind, 1, bytes::Bytes::from_static(b"one"));
+		queues.insert_serialized_writes(kind, 0, bytes::Bytes::from_static(b"zero"));
+		let work = queues.pop_writes(kind).unwrap();
 		assert_eq!(work.sequence, 0);
 		assert_eq!(payload(&work), &b"zero"[..]);
-		let work = queues.pop_entry(kind).unwrap();
+		let work = queues.pop_writes(kind).unwrap();
 		assert_eq!(work.sequence, 1);
 		assert_eq!(payload(&work), &b"one"[..]);
-		assert!(queues.pop_entry(kind).is_none());
+		assert!(queues.pop_writes(kind).is_none());
 		assert_eq!(queues.memory.used, 0);
 	}
 }
@@ -47,9 +47,9 @@ fn pops_each_entry_independently_in_sequence_order() {
 #[test]
 fn keeps_the_queues_separate() {
 	let mut queues = Queues::with_memory_limit(usize::MAX);
-	queues.insert_serialized_entry(Kind::Archive, 0, bytes::Bytes::from_static(b"archive"));
-	assert!(queues.pop_entry(Kind::Index).is_none());
-	let work = queues.pop_entry(Kind::Archive).unwrap();
+	queues.insert_serialized_writes(Kind::Archive, 0, bytes::Bytes::from_static(b"archive"));
+	assert!(queues.pop_writes(Kind::Index).is_none());
+	let work = queues.pop_writes(Kind::Archive).unwrap();
 	assert_eq!(payload(&work), &b"archive"[..]);
 }
 
@@ -60,9 +60,9 @@ fn drops_only_written_payloads_when_over_the_memory_limit() {
 
 	// Keep a payload whose write has not finished, even over the memory limit.
 	let sequence = queues.try_allocate_sequence(Kind::Index).unwrap();
-	queues.insert_serialized_entry(Kind::Index, sequence, bytes::Bytes::from_static(b"zero"));
+	queues.insert_serialized_writes(Kind::Index, sequence, bytes::Bytes::from_static(b"zero"));
 	let sequence = queues.try_allocate_sequence(Kind::Index).unwrap();
-	queues.insert_serialized_entry(Kind::Index, sequence, bytes::Bytes::from_static(b"one"));
+	queues.insert_serialized_writes(Kind::Index, sequence, bytes::Bytes::from_static(b"one"));
 	assert_eq!(queues.memory.used, 7);
 	assert!(!queues.queue_item_write_finished(Kind::Index, 0));
 	assert!(!queues.queue_item_write_finished(Kind::Index, 1));
@@ -76,9 +76,9 @@ fn drops_only_written_payloads_when_over_the_memory_limit() {
 	assert_eq!(queues.memory.used, 4);
 
 	// Read the dropped payload from the cache.
-	let work = queues.pop_entry(Kind::Index).unwrap();
+	let work = queues.pop_writes(Kind::Index).unwrap();
 	assert!(matches!(work.payload, Some(Payload::Serialized(_))));
-	let work = queues.pop_entry(Kind::Index).unwrap();
+	let work = queues.pop_writes(Kind::Index).unwrap();
 	assert_eq!(work.sequence, 1);
 	assert!(work.payload.is_none());
 	assert_eq!(queues.memory.used, 0);
@@ -97,7 +97,7 @@ fn advances_the_read_sequence_only_after_contiguous_completions() {
 }
 
 #[test]
-fn coalesces_a_million_completions_behind_a_stalled_entry() {
+fn coalesces_a_million_completions_behind_a_stalled_sequence() {
 	let end = 1_000_001;
 	let mut queue = Queue::new(0, end);
 	for sequence in 1..end {
@@ -165,7 +165,7 @@ fn completes_the_last_sequences_that_can_be_reserved() {
 }
 
 #[test]
-fn completes_in_memory_entries_without_queue_items_or_evictions() {
+fn completes_in_memory_writes_without_queue_items_or_evictions() {
 	let mut queues = Queues::new();
 	queues.memory.limit = 0;
 
@@ -173,14 +173,14 @@ fn completes_in_memory_entries_without_queue_items_or_evictions() {
 	for count in [1, 2, 3] {
 		let sequence = queues.try_allocate_sequence(Kind::Index).unwrap();
 		assert!(queues.queue_item_write_finished(Kind::Index, sequence));
-		queues.insert_writes_entry(sequence, index_writes(count));
+		queues.insert_typed_writes(sequence, index_writes(count));
 	}
 	assert!(queues.memory.evictable.is_empty());
 	assert_eq!(queues.target_sequences().1, 3);
 
-	// Process and complete each entry from its typed writes.
+	// Process and complete each sequence from its typed writes.
 	for count in [1, 2, 3] {
-		let work = queues.pop_entry(Kind::Index).unwrap();
+		let work = queues.pop_writes(Kind::Index).unwrap();
 		let Some(Payload::Writes(Writes::Index(arg))) = &work.payload else {
 			panic!("expected the typed index writes");
 		};

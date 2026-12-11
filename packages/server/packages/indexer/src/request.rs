@@ -117,7 +117,7 @@ impl Indexer {
 		queue_sender: &queue::Sender,
 		arg: EnqueueArg,
 	) -> tg::Result<()> {
-		// Send the request to the queue task, which records its entries for processing and writes them to the cache's queues.
+		// Send the request to the queue task, which records its writes for processing and writes them to the cache's queues.
 		let (assigned, assigned_receiver) = tokio::sync::oneshot::channel();
 		let (written, written_receiver) = tokio::sync::oneshot::channel();
 		let request = queue::Request {
@@ -133,7 +133,7 @@ impl Indexer {
 			.await
 			.map_err(|_| tg::error!("the indexer queue task stopped"))??;
 
-		// Accept the request when its entries are either written to the cache's queues or processed. An in-memory queue writes no queue items, so its request is accepted once the entries are recorded.
+		// Accept the request when its writes are either written to the cache's queues or processed. An in-memory queue writes no queue items, so its request is accepted once the writes are recorded.
 		let queued = async {
 			written_receiver
 				.await

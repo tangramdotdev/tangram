@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# An enqueue returns once its entries are indexed, without waiting for the cache's queue write.
+# An enqueue returns once its writes are indexed, without waiting for the cache's queue write.
 
 let server = server spawn --config {
 	advanced: { checkpoints: true },
@@ -8,7 +8,7 @@ let server = server spawn --config {
 	scheduler: { durable: true },
 }
 
-# Hold the queue write, and put an object, which enqueues its index entries.
+# Hold the queue write, and put an object, which enqueues its index writes.
 let write = checkpoint watch indexer.queue.write
 let object = tg put --no-tokens 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | referent node
 

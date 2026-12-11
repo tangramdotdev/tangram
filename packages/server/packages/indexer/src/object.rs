@@ -25,7 +25,7 @@ impl Indexer {
 		retry: &tangram_server_core::config::Retry,
 		mut missing: BTreeSet<(tg::object::Id, [u8; 16])>,
 	) -> tg::Result<BTreeSet<(tg::object::Id, [u8; 16])>> {
-		// A queue entry can become visible before its concurrent object put completes.
+		// A queue's writes can become visible before its concurrent object put completes.
 		let options = retry.clone().into();
 		let attempts = tangram_futures::retry::stream(options);
 		futures::pin_mut!(attempts);

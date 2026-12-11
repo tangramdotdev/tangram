@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Queued index entries survive an indexer crash and are processed on restart.
+# Queued index writes survive an indexer crash and are processed on restart.
 
 let directory = mktemp -d
 let config = {

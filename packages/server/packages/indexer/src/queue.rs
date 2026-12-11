@@ -31,7 +31,7 @@ pub(super) struct SequenceReservation {
 	pub(super) kind: Kind,
 }
 
-/// A request to the queue task to assign sequences to an enqueue's entries and queue them.
+/// A request to the queue task to assign sequences to an enqueue's writes and queue them.
 pub(crate) struct Request {
 	pub arg: EnqueueArg,
 	pub assigned: tokio::sync::oneshot::Sender<tg::Result<Vec<(Kind, u64)>>>,
@@ -41,7 +41,7 @@ pub(crate) struct Request {
 pub(super) struct Queues {
 	archive: Queue,
 
-	// Whether the entries are written to the cache's queues, which a durable indexer recovers from when it restarts, or are held only in memory.
+	// Whether the writes are written to the cache's queues, which a durable indexer recovers from when it restarts, or are held only in memory.
 	durable: bool,
 
 	index: Queue,
@@ -50,7 +50,7 @@ pub(super) struct Queues {
 }
 
 struct Memory {
-	// The entries whose payloads can be dropped from memory, keyed by the order in which they became droppable.
+	// The held writes whose payloads can be dropped from memory, keyed by the order in which they became droppable.
 	evictable: BTreeMap<u64, (Kind, u64)>,
 
 	limit: usize,
@@ -61,22 +61,22 @@ struct Memory {
 }
 
 pub(super) struct Work {
-	/// The entry's payload, which is absent if it was dropped from memory and must be read from the cache.
+	/// The writes' payload, which is absent if it was dropped from memory and must be read from the cache.
 	pub(super) payload: Option<Payload>,
 
 	pub(super) sequence: u64,
 }
 
-/// The payload of a queue entry.
+/// The payload of a queue's writes.
 pub(super) enum Payload {
-	/// The serialized writes of an entry of a durable queue, which are also written to the cache as the entry's queue item.
+	/// The serialized writes of a durable queue, which are also written to the cache as their queue item.
 	Serialized(bytes::Bytes),
 
-	/// The typed writes of an entry of an in-memory queue, which are never serialized.
+	/// The typed writes of an in-memory queue, which are never serialized.
 	Writes(Writes),
 }
 
-/// The typed writes of a queue entry.
+/// The typed writes of a sequence of a queue.
 #[derive(Clone, Debug)]
 pub(super) enum Writes {
 	Archive(tangram_server_core::archive::write::Arg),
@@ -87,13 +87,13 @@ struct Queue {
 	// The completed ranges have exclusive ends and are disjoint and nonadjacent.
 	completed: BTreeMap<u64, u64>,
 
-	// The entries that have not been popped, keyed by sequence.
-	entries: BTreeMap<u64, Entry>,
+	// The writes held in memory that have not been popped, keyed by sequence.
+	held: BTreeMap<u64, Held>,
 
 	// The sequences whose queue item writes to the cache have not finished.
 	item_writes: BTreeSet<u64>,
 
-	// The sequences whose entries were processed and have not completed, because their queue item writes to the cache have not finished.
+	// The sequences whose writes were processed and have not completed, because their queue item writes to the cache have not finished.
 	processed: BTreeSet<u64>,
 
 	read_sequence: u64,
@@ -105,14 +105,15 @@ struct Queue {
 	write_sequence: u64,
 }
 
-struct Entry {
+/// The writes of one sequence held in memory.
+struct Held {
 	item_written: bool,
 	payload: Option<Payload>,
 	stamp: Option<u64>,
 }
 
 impl Queues {
-	/// Create queues that are not durable, which hold their entries only in memory, without sequence reservations or a memory limit, because no payload can be read back from the cache.
+	/// Create queues that are not durable, which hold their writes only in memory, without sequence reservations or a memory limit, because no payload can be read back from the cache.
 	#[must_use]
 	pub fn new() -> Self {
 		Self {
@@ -188,7 +189,7 @@ impl Queues {
 				"recovered the queue items"
 			);
 
-			// Complete the absent sequences and record each present one as an entry.
+			// Complete the absent sequences and hold the writes of each present one.
 			let sequences = items
 				.iter()
 				.map(|(sequence, _)| *sequence)
@@ -199,7 +200,7 @@ impl Queues {
 				}
 			}
 			for (sequence, payload) in items {
-				self.insert_serialized_entry(kind, sequence, payload);
+				self.insert_serialized_writes(kind, sequence, payload);
 			}
 
 			sequence_start = sequence_end;
@@ -237,32 +238,32 @@ impl Queues {
 		Some(sequence)
 	}
 
-	/// Record an entry of a durable queue with its serialized writes.
-	pub fn insert_serialized_entry(&mut self, kind: Kind, sequence: u64, payload: bytes::Bytes) {
+	/// Hold the serialized writes of a sequence of a durable queue.
+	pub fn insert_serialized_writes(&mut self, kind: Kind, sequence: u64, payload: bytes::Bytes) {
 		let payload = Payload::Serialized(payload);
-		self.insert_entry(kind, sequence, payload);
+		self.insert_writes(kind, sequence, payload);
 	}
 
-	/// Record an entry of an in-memory queue with its typed writes.
-	pub fn insert_writes_entry(&mut self, sequence: u64, writes: Writes) {
+	/// Hold the typed writes of a sequence of an in-memory queue.
+	pub fn insert_typed_writes(&mut self, sequence: u64, writes: Writes) {
 		let kind = writes.kind();
 		let payload = Payload::Writes(writes);
-		self.insert_entry(kind, sequence, payload);
+		self.insert_writes(kind, sequence, payload);
 	}
 
-	fn insert_entry(&mut self, kind: Kind, sequence: u64, payload: Payload) {
-		// Record the entry, holding its payload in memory. An entry of an in-memory queue has no queue item, so its payload is never dropped.
+	fn insert_writes(&mut self, kind: Kind, sequence: u64, payload: Payload) {
+		// Hold the writes' payload in memory. The writes of an in-memory queue have no queue item, so their payload is never dropped.
 		let durable = self.durable;
 		let (queue, memory) = self.queue_and_memory_mut(kind);
 		let item_written = durable && !queue.item_writes.contains(&sequence);
 		memory.used += payload.size();
-		let mut entry = Entry {
+		let mut held = Held {
 			item_written,
 			payload: Some(payload),
 			stamp: None,
 		};
-		memory.make_evictable((kind, sequence), &mut entry);
-		queue.entries.insert(sequence, entry);
+		memory.make_evictable((kind, sequence), &mut held);
+		queue.held.insert(sequence, held);
 
 		self.evict();
 	}
@@ -274,12 +275,12 @@ impl Queues {
 			return;
 		}
 
-		// Record the write, so that the entry's payload can be read from the cache if it is dropped from memory.
-		let Some(entry) = queue.entries.get_mut(&sequence) else {
+		// Record the write, so that the writes' payload can be read from the cache if it is dropped from memory.
+		let Some(held) = queue.held.get_mut(&sequence) else {
 			return;
 		};
-		entry.item_written = true;
-		memory.make_evictable((kind, sequence), entry);
+		held.item_written = true;
+		memory.make_evictable((kind, sequence), held);
 
 		self.evict();
 	}
@@ -294,12 +295,12 @@ impl Queues {
 		self.durable
 	}
 
-	pub fn pop_entry(&mut self, kind: Kind) -> Option<Work> {
+	pub fn pop_writes(&mut self, kind: Kind) -> Option<Work> {
 		let (queue, memory) = self.queue_and_memory_mut(kind);
-		let (sequence, mut entry) = queue.entries.pop_first()?;
-		memory.release(&mut entry);
+		let (sequence, mut held) = queue.held.pop_first()?;
+		memory.release(&mut held);
 		let work = Work {
-			payload: entry.payload,
+			payload: held.payload,
 			sequence,
 		};
 
@@ -378,17 +379,17 @@ impl Queues {
 	}
 
 	fn evict(&mut self) {
-		// Drop the most recently droppable payloads, because their entries are processed last.
+		// Drop the most recently droppable payloads, because their writes are processed last.
 		while self.memory.used > self.memory.limit {
 			let Some((_, (kind, sequence))) = self.memory.evictable.pop_last() else {
 				break;
 			};
 			let (queue, memory) = self.queue_and_memory_mut(kind);
-			let Some(entry) = queue.entries.get_mut(&sequence) else {
+			let Some(held) = queue.held.get_mut(&sequence) else {
 				continue;
 			};
-			entry.stamp = None;
-			if let Some(payload) = entry.payload.take() {
+			held.stamp = None;
+			if let Some(payload) = held.payload.take() {
 				memory.used -= payload.size();
 			}
 		}
@@ -427,21 +428,21 @@ impl Memory {
 		}
 	}
 
-	fn make_evictable(&mut self, location: (Kind, u64), entry: &mut Entry) {
-		// Only an entry whose queue item write has finished can be dropped from memory, so that it can always be read from the cache.
-		if entry.payload.is_none() || !entry.item_written || entry.stamp.is_some() {
+	fn make_evictable(&mut self, location: (Kind, u64), held: &mut Held) {
+		// Only writes whose queue item write has finished can be dropped from memory, so that it can always be read from the cache.
+		if held.payload.is_none() || !held.item_written || held.stamp.is_some() {
 			return;
 		}
 		self.stamp += 1;
-		entry.stamp = Some(self.stamp);
+		held.stamp = Some(self.stamp);
 		self.evictable.insert(self.stamp, location);
 	}
 
-	fn release(&mut self, entry: &mut Entry) {
-		if let Some(stamp) = entry.stamp.take() {
+	fn release(&mut self, held: &mut Held) {
+		if let Some(stamp) = held.stamp.take() {
 			self.evictable.remove(&stamp);
 		}
-		if let Some(payload) = &entry.payload {
+		if let Some(payload) = &held.payload {
 			self.used -= payload.size();
 		}
 	}
@@ -482,7 +483,7 @@ impl Queue {
 	fn new(read_sequence: u64, write_sequence: u64) -> Self {
 		Self {
 			completed: BTreeMap::new(),
-			entries: BTreeMap::new(),
+			held: BTreeMap::new(),
 			item_writes: BTreeSet::new(),
 			processed: BTreeSet::new(),
 			read_sequence,

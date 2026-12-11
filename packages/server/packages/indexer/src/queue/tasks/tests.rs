@@ -57,18 +57,18 @@ async fn an_in_memory_queue_records_the_typed_writes_of_a_local_enqueue() {
 		archive,
 		index: tangram_index::write::Arg::default(),
 	};
-	let (sequences, entries) = Indexer::assign_writes_sequences(&state, &changed, arg)
+	let (sequences, items) = Indexer::assign_writes_sequences(&state, &changed, arg)
 		.await
 		.unwrap();
 
-	// The entry holds the typed writes, and there is no queue item to write.
+	// The queue holds the typed writes, and there is no queue item to write.
 	assert_eq!(sequences, [(queue::Kind::Archive, 0)]);
-	assert_eq!(entries.len(), 0);
+	assert_eq!(items.len(), 0);
 	let work = state
 		.lock()
 		.unwrap()
 		.queues
-		.pop_entry(queue::Kind::Archive)
+		.pop_writes(queue::Kind::Archive)
 		.unwrap();
 	let Some(queue::Payload::Writes(queue::Writes::Archive(arg))) = work.payload else {
 		panic!("expected the typed archive writes");

@@ -28,16 +28,16 @@ impl Indexer {
 			Kind::Archive => self.server.config.indexer.archive_writer.concurrency,
 			Kind::Index => self.server.config.indexer.index_writer.concurrency,
 		};
-		process_entries(kind, state, changed, &stopper, concurrency, |work| {
+		process_queue(kind, state, changed, &stopper, concurrency, |work| {
 			let indexer = self.clone();
 			let state = state.clone();
 			let changed = changed.clone();
-			async move { indexer.process_entry(kind, &state, &changed, work).await }
+			async move { indexer.process_writes(kind, &state, &changed, work).await }
 		})
 		.await
 	}
 
-	async fn process_entry(
+	async fn process_writes(
 		&self,
 		kind: Kind,
 		state: &Mutex<IndexerState>,
@@ -46,8 +46,8 @@ impl Indexer {
 	) -> tg::Result<()> {
 		let Work { payload, sequence } = work;
 
-		// Process the entry.
-		self.process_entry_with_retry(kind, sequence, payload.as_ref())
+		// Process the writes.
+		self.process_writes_with_retry(kind, sequence, payload.as_ref())
 			.await?;
 		state
 			.lock()
@@ -56,7 +56,7 @@ impl Indexer {
 			.finish_processing(kind, sequence);
 		changed.notify_waiters();
 
-		// Delete the queue item of a durable entry once its write finishes, so that the write cannot recreate the deleted queue item.
+		// Delete the queue item of a durable queue's writes once its write finishes, so that the write cannot recreate the deleted queue item.
 		let durable = state.lock().unwrap().queues.durable();
 		if durable {
 			loop {
@@ -81,21 +81,21 @@ impl Indexer {
 		Ok(())
 	}
 
-	async fn process_entry_with_retry(
+	async fn process_writes_with_retry(
 		&self,
 		kind: Kind,
 		sequence: u64,
 		payload: Option<&Payload>,
 	) -> tg::Result<()> {
 		let result = tangram_futures::retry(&self.retry_options(), || async {
-			let result = match self.read_entry(kind, sequence, payload).await {
-				Ok(Some(Writes::Archive(arg))) => self.process_archive_entry(arg).await,
-				Ok(Some(Writes::Index(arg))) => self.process_index_entry(arg).await,
+			let result = match self.read_writes(kind, sequence, payload).await {
+				Ok(Some(Writes::Archive(arg))) => self.process_archive_writes(arg).await,
+				Ok(Some(Writes::Index(arg))) => self.process_index_writes(arg).await,
 				Ok(None) => {
 					tracing::error!(
 						?kind,
 						sequence,
-						"discarding a queue entry because it is absent from the cache"
+						"discarding queue writes because their queue item is absent from the cache"
 					);
 					Ok(Ok(()))
 				},
@@ -104,7 +104,7 @@ impl Indexer {
 			match result {
 				Ok(result) => Ok(ControlFlow::Break(result)),
 				Err(error) => {
-					tracing::error!(error = %error.trace(), ?kind, sequence, "failed to process a queue entry");
+					tracing::error!(error = %error.trace(), ?kind, sequence, "failed to process queue writes");
 
 					Ok(ControlFlow::Continue(error))
 				},
@@ -113,19 +113,19 @@ impl Indexer {
 		.await?;
 
 		if let Err(error) = result {
-			tracing::error!(error = %error.trace(), ?kind, sequence, "discarding a rejected queue entry");
+			tracing::error!(error = %error.trace(), ?kind, sequence, "discarding rejected queue writes");
 		}
 
 		Ok(())
 	}
 
-	async fn read_entry(
+	async fn read_writes(
 		&self,
 		kind: Kind,
 		sequence: u64,
 		payload: Option<&Payload>,
 	) -> tg::Result<Option<Writes>> {
-		// Take the typed writes of an in-memory entry, decode a serialized payload, and read a payload that was dropped from memory from the cache.
+		// Take the typed writes of an in-memory queue, decode a serialized payload, and read a payload that was dropped from memory from the cache.
 		let writes = match payload {
 			Some(Payload::Writes(writes)) => Some(writes.clone()),
 			Some(Payload::Serialized(bytes)) => Some(Writes::deserialize(kind, bytes)?),
@@ -139,8 +139,8 @@ impl Indexer {
 		Ok(writes)
 	}
 
-	#[tracing::instrument(name = "archive.process_entry", level = "debug", skip_all, fields(indexer = %self.id, writes = arg.writes.len()), err(level = "debug"))]
-	async fn process_archive_entry(
+	#[tracing::instrument(name = "archive.process_writes", level = "debug", skip_all, fields(indexer = %self.id, writes = arg.writes.len()), err(level = "debug"))]
+	async fn process_archive_writes(
 		&self,
 		arg: tangram_server_core::archive::write::Arg,
 	) -> tg::Result<tg::Result<()>> {
@@ -197,18 +197,18 @@ impl Indexer {
 		Ok(Ok(()))
 	}
 
-	#[tracing::instrument(name = "index.process_entry", level = "debug", skip_all, fields(indexer = %self.id, writes = arg.writes.len()), err(level = "debug"))]
-	async fn process_index_entry(
+	#[tracing::instrument(name = "index.process_writes", level = "debug", skip_all, fields(indexer = %self.id, writes = arg.writes.len()), err(level = "debug"))]
+	async fn process_index_writes(
 		&self,
 		arg: tangram_index::write::Arg,
 	) -> tg::Result<tg::Result<()>> {
-		// Wait for the cache puts of the object writes that are not cached, whose puts may still be in flight, and discard the entry if one of them never reaches the cache.
+		// Wait for the cache puts of the object writes that are not cached, whose puts may still be in flight, and discard the writes if one of them never reaches the cache.
 		let puts = uncached_object_puts(&arg);
 		let missing = self
 			.wait_for_object_put_batch(&self.server.config.object.put.concurrent_cache_retry, puts)
 			.await?;
 		if let Some((id, put)) = missing.first() {
-			tracing::error!(%id, ?put, missing_count = missing.len(), "discarding an index queue entry because an object put is absent from the cache");
+			tracing::error!(%id, ?put, missing_count = missing.len(), "discarding index queue writes because an object put is absent from the cache");
 			return Ok(Ok(()));
 		}
 		let result = self.component.write_index(&self.server, arg).await?;
@@ -297,8 +297,8 @@ impl Indexer {
 	}
 }
 
-/// Process a queue's entries in sequence order up to the concurrency until the stop, and then finish the entries in progress. An in-memory queue also processes every remaining entry after the stop, because nothing else holds its entries.
-async fn process_entries<F, Fut>(
+/// Process a queue's writes in sequence order up to the concurrency until the stop, and then finish the writes in progress. An in-memory queue also processes all of its remaining writes after the stop, because nothing else holds them.
+async fn process_queue<F, Fut>(
 	kind: Kind,
 	state: &Mutex<IndexerState>,
 	changed: &tokio::sync::Notify,
@@ -316,9 +316,9 @@ where
 	loop {
 		let notified = changed.notified();
 
-		// Process the entries in sequence order up to the concurrency.
+		// Process the writes in sequence order up to the concurrency.
 		while (!stopped || drain) && tasks.len() < concurrency {
-			let work = state.lock().unwrap().queues.pop_entry(kind);
+			let work = state.lock().unwrap().queues.pop_writes(kind);
 			let Some(work) = work else {
 				break;
 			};
@@ -333,7 +333,7 @@ where
 				stopped = true;
 			},
 			Some(result) = tasks.join_next() => {
-				result.map_err(|source| tg::error!(!source, "an entry write panicked"))??;
+				result.map_err(|source| tg::error!(!source, "a queue write panicked"))??;
 			},
 			() = notified => {},
 		}

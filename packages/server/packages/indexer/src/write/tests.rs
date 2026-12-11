@@ -1,5 +1,5 @@
 use {
-	super::{process_entries, uncached_object_puts},
+	super::{process_queue, uncached_object_puts},
 	crate::{
 		IndexerState,
 		queue::{Kind, Queues, SequenceReservation},
@@ -12,7 +12,7 @@ use {
 };
 
 async fn process_after_stop(queues: Queues) -> (usize, u64) {
-	// Insert entries, and stop before the queue is processed.
+	// Insert writes, and stop before the queue is processed.
 	let state = IndexerState {
 		available: false,
 		enqueues: 0,
@@ -24,22 +24,22 @@ async fn process_after_stop(queues: Queues) -> (usize, u64) {
 		let sequence = state.queues.try_allocate_sequence(Kind::Index).unwrap();
 		let writes = crate::queue::Writes::Index(tangram_index::write::Arg { writes: Vec::new() });
 		if state.queues.durable() {
-			state.queues.insert_serialized_entry(
+			state.queues.insert_serialized_writes(
 				Kind::Index,
 				sequence,
-				bytes::Bytes::from_static(b"entry"),
+				bytes::Bytes::from_static(b"writes"),
 			);
 		} else {
-			state.queues.insert_writes_entry(sequence, writes);
+			state.queues.insert_typed_writes(sequence, writes);
 		}
 	}
 	let changed = Arc::new(tokio::sync::Notify::new());
 	let stopper = Stopper::new();
 	stopper.stop();
 
-	// Process the queue, completing each entry.
+	// Process the queue, completing each sequence.
 	let processed = Arc::new(AtomicUsize::new(0));
-	process_entries(Kind::Index, &state, &changed, &stopper, 1, |work| {
+	process_queue(Kind::Index, &state, &changed, &stopper, 1, |work| {
 		let processed = processed.clone();
 		let state = state.clone();
 		async move {
@@ -67,7 +67,7 @@ async fn drains_an_in_memory_queue_after_the_stop() {
 }
 
 #[tokio::test]
-async fn leaves_the_entries_of_a_durable_queue_after_the_stop() {
+async fn leaves_the_writes_of_a_durable_queue_after_the_stop() {
 	let mut queues = Queues::with_memory_limit(usize::MAX);
 	let reservation = SequenceReservation {
 		end: 3,
