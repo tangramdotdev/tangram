@@ -415,7 +415,7 @@ where
 				let ProviderResponse::GetAttr { attrs } = response else {
 					return Err(Error::from_raw_os_error(libc::EIO));
 				};
-				let out = Self::fuse_attr_out(request.header.nodeid, self.owned(attrs));
+				let out = self.fuse_attr_out(request.header.nodeid, attrs);
 				Ok(Response::GetAttr(out))
 			},
 			RequestData::GetXattr(request, _) => {
@@ -487,7 +487,7 @@ where
 					return Ok(Response::Lookup(out));
 				};
 				let attrs = attrs.ok_or_else(|| Error::from_raw_os_error(libc::EIO))?;
-				let out = Self::fuse_entry_out_from_attrs(node, self.owned(attrs));
+				let out = self.fuse_entry_out_from_attrs(node, attrs);
 				Ok(Response::Lookup(out))
 			},
 			RequestData::Open(_) => {
@@ -589,7 +589,7 @@ where
 				let ProviderResponse::GetAttr { attrs } = response else {
 					return Err(Error::from_raw_os_error(libc::EIO));
 				};
-				let attr = Self::fuse_attr_out(request.header.nodeid, self.owned(attrs));
+				let attr = self.fuse_attr_out(request.header.nodeid, attrs);
 				let out = Self::fuse_statx_out(attr, data.getattr_flags);
 				Ok(Response::Statx(out))
 			},
@@ -670,7 +670,7 @@ where
 
 			let entry = FuseDirentPlusHeader {
 				dirent,
-				entry_out: Self::fuse_entry_out_from_attrs(node, self.owned(attr)),
+				entry_out: self.fuse_entry_out_from_attrs(node, attr),
 			};
 			response.extend_from_slice(entry.as_bytes());
 			response.extend_from_slice(&name);
@@ -843,20 +843,12 @@ where
 		Err(Error::from_raw_os_error(libc::ENOSYS))
 	}
 
-	/// Replace the owner of a node with the owner that the mount reports, if it reports one.
 	#[must_use]
-	pub(super) fn owned(&self, mut attrs: crate::Attrs) -> crate::Attrs {
-		if let Some(owner) = self.owner {
-			attrs.gid = owner.gid;
-			attrs.uid = owner.uid;
-		}
-
-		attrs
-	}
-
-	#[must_use]
-	pub(super) fn fuse_attr_out(node: u64, attr: crate::Attrs) -> fuse_attr_out {
+	pub(super) fn fuse_attr_out(&self, node: u64, attr: crate::Attrs) -> fuse_attr_out {
 		let attr_valid = if attr.cacheable { u64::MAX } else { 0 };
+		let (uid, gid) = self
+			.owner
+			.map_or((attr.uid, attr.gid), |owner| (owner.uid, owner.gid));
 
 		// Derive the inode metadata.
 		let (size, mode) = match attr.inner {
@@ -880,7 +872,7 @@ where
 				ctime: attr.ctime.secs,
 				ctimensec: attr.ctime.nanos,
 				flags: 0,
-				gid: attr.gid,
+				gid,
 				ino: node,
 				mode,
 				mtime: attr.mtime.secs,
@@ -888,7 +880,7 @@ where
 				nlink: 1,
 				rdev: 0,
 				size,
-				uid: attr.uid,
+				uid,
 			},
 			attr_valid,
 			attr_valid_nsec: 0,
@@ -897,9 +889,9 @@ where
 	}
 
 	#[must_use]
-	fn fuse_entry_out_from_attrs(node: u64, attr: crate::Attrs) -> fuse_entry_out {
+	fn fuse_entry_out_from_attrs(&self, node: u64, attr: crate::Attrs) -> fuse_entry_out {
 		let entry_valid = if attr.cacheable { u64::MAX } else { 0 };
-		let attr_out = Self::fuse_attr_out(node, attr);
+		let attr_out = self.fuse_attr_out(node, attr);
 		fuse_entry_out {
 			attr: attr_out.attr,
 			attr_valid: entry_valid,

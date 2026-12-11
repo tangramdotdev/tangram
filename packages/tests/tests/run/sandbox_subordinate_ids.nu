@@ -21,6 +21,7 @@ let local = server spawn --busybox --config {
 	runner: {
 		backend: ({ kind: builtin } | merge $maps),
 	},
+	vfs: { kind: fuse },
 }
 
 let script = 'while IFS= read -r line; do echo "$line"; done < /proc/self/uid_map; while IFS= read -r line; do echo "$line"; done < /proc/self/gid_map'
@@ -34,9 +35,10 @@ assert equal ($lines | get 1) [$maps.uid_map.count (id -u | into int) 1]
 assert equal ($lines | get 2) [0 $maps.gid_map.host $maps.gid_map.count]
 assert equal ($lines | get 3) [$maps.gid_map.count (id -g | into int) 1]
 
-# The runner can check in private files both during and after the workload.
+# The workload owns its store inputs, and the runner can check in private files both during and after the workload.
 let script = r#'
 	set -eu
+	test "$(stat -c %u:%g "$1")" = "$(id -u):$(id -g)"
 	umask 077
 	mkdir -p "$TANGRAM_OUTPUT/nested"
 	printf private > "$TANGRAM_OUTPUT/nested/file"
@@ -53,7 +55,7 @@ let command = artifact {
 		import busybox from "busybox";
 		export default (script: string, network: string) => tg.run({
 			executable: "/bin/sh",
-			args: ["-c", script],
+			args: ["-c", script, "sh", tg.file("input")],
 		}).env(tg.build(busybox)).sandbox().network(network === "true");
 	',
 }

@@ -70,14 +70,15 @@ pub fn run(
 	Ok(status)
 }
 
-pub(crate) fn mount_fuse(fd: i32, path: &Path) -> tg::Result<()> {
+pub(crate) fn mount_fuse(fd: i32, path: &Path, uid: u32, gid: u32) -> tg::Result<()> {
 	if fd < 0 {
 		return Err(tg::error!("the FUSE mount requires a valid descriptor"));
 	}
 
 	// SAFETY: The control descriptor is transferred by the launcher and exclusively owned here.
 	let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-	tangram_vfs::fuse::mount_dev_fuse(&fd, path)
+	let owner = tangram_vfs::fuse::Owner { gid, uid };
+	tangram_vfs::fuse::mount_dev_fuse(&fd, path, owner)
 		.map_err(|error| tg::error!(!error, "failed to mount the FUSE filesystem"))?;
 
 	Ok(())

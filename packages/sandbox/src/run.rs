@@ -762,7 +762,7 @@ fn prepare(arg: &mut Options, backend: &Backend) -> tg::Result<Prepared> {
 	// Prepare the sandbox filesystem.
 	let filesystem = prepare_filesystem(arg, filesystems, uid, gid)?;
 	if let (Some(fd), Some(path)) = (arg.fuse_fd, &arg.fuse_path) {
-		crate::builtin::run::mount_fuse(fd, path)?;
+		crate::builtin::run::mount_fuse(fd, path, uid, gid)?;
 	}
 
 	let output = Prepared {

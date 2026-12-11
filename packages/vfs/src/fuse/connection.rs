@@ -105,7 +105,7 @@ where
 		let fd = fd.ok_or_else(|| std::io::Error::other("failed to receive the FUSE fd"))?;
 		rustix::io::fcntl_setfd(&fd, FdFlags::CLOEXEC).map_err(Error::from)?;
 
-		// A sandbox sends the connection ID and the mounting user and group with the descriptor, while fusermount3 sends a single byte.
+		// A sandbox sends the connection ID and the workload's IDs with the descriptor, while fusermount3 sends a single byte.
 		let external = (recv.bytes == 16).then(|| {
 			let connection_id = u64::from_le_bytes(read_buffer[..8].try_into().unwrap());
 			let uid = u32::from_le_bytes(read_buffer[8..12].try_into().unwrap());

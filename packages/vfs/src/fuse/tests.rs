@@ -645,18 +645,20 @@ fn failed_open_response_closes_provider_handle() {
 
 #[test]
 fn reports_the_owner_of_a_mount_in_a_sandbox() {
-	// Use the server's own IDs when the mount reports no owner.
-	let attrs = crate::Attrs::new(AttrsInner::Directory);
+	// Preserve the provider's IDs on a host mount.
+	let attrs = crate::Attrs {
+		gid: 4,
+		uid: 3,
+		..crate::Attrs::new(AttrsInner::Directory)
+	};
 	let mut server = server();
-	let owned = server.owned(attrs);
-	assert_eq!((owned.uid, owned.gid), (attrs.uid, attrs.gid));
+	let attr = server.fuse_attr_out(9, attrs).attr;
+	assert_eq!((attr.uid, attr.gid), (3, 4));
 
-	// Use the owner that the mount reports.
+	// Use the workload's IDs on a sandbox mount.
 	Arc::get_mut(&mut server.0).unwrap().owner = Some(Owner { gid: 8, uid: 7 });
-	let owned = server.owned(attrs);
-	assert_eq!((owned.uid, owned.gid), (7, 8));
-	let attr = Server::<TestProvider>::fuse_attr_out(9, owned);
-	assert_eq!((attr.attr.uid, attr.attr.gid), (7, 8));
+	let attr = server.fuse_attr_out(9, attrs).attr;
+	assert_eq!((attr.uid, attr.gid), (7, 8));
 }
 
 #[test]
@@ -671,7 +673,7 @@ fn statx_reports_supported_metadata() {
 		mtime: crate::Timestamp { nanos: 4, secs: 3 },
 		uid: 7,
 	};
-	let attr = Server::<TestProvider>::fuse_attr_out(9, attrs);
+	let attr = server().fuse_attr_out(9, attrs);
 	let statx = Server::<TestProvider>::fuse_statx_out(attr, 0);
 
 	// Verify the supported metadata.
