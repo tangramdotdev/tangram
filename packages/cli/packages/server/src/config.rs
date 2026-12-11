@@ -1210,6 +1210,9 @@ fn resolve_indexer_partitions(source: IndexerPartitions) -> server::IndexerParti
 
 fn resolve_indexer_queue(source: IndexerQueue) -> server::IndexerQueue {
 	let mut target = server::IndexerQueue::default();
+	if let Some(value) = source.capacity {
+		target.capacity = value;
+	}
 	if let Some(value) = source.channel_capacity {
 		target.channel_capacity = value;
 	}
@@ -1219,8 +1222,8 @@ fn resolve_indexer_queue(source: IndexerQueue) -> server::IndexerQueue {
 	if let Some(value) = source.durable {
 		target.durable = value;
 	}
-	if let Some(value) = source.memory {
-		target.memory = value;
+	if let Some(value) = source.read_batch_size {
+		target.read_batch_size = value;
 	}
 	target
 }
@@ -1408,9 +1411,6 @@ fn resolve_object(source: &Object) -> server::Object {
 	}
 	if let Some(value) = source.queue_checkpoint_interval {
 		target.queue_checkpoint_interval = value;
-	}
-	if let Some(value) = source.queue_recovery_batch_size {
-		target.queue_recovery_batch_size = value;
 	}
 	if let Some(value) = source.time_to_live {
 		target.time_to_live = value;

@@ -3,6 +3,7 @@ use {
 	crate::IndexerState,
 	futures::StreamExt as _,
 	std::sync::{Arc, Mutex},
+	tangram_client::prelude::*,
 	tangram_server_core::service::Ack,
 };
 
@@ -48,7 +49,7 @@ async fn cancelling_a_handler_releases_its_write() {
 	let state = IndexerState {
 		available: true,
 		enqueues: 1,
-		queues: queue::Queues::with_memory_limit(usize::MAX),
+		queues: queue::Queues::with_capacity(usize::MAX),
 	};
 	let state = Arc::new(Mutex::new(state));
 	let changed = Arc::new(tokio::sync::Notify::new());
@@ -96,4 +97,61 @@ fn messages_round_trip() {
 	assert_eq!(id, "request");
 	assert_eq!(arg.archive.writes.len(), 1);
 	assert!(arg.index.is_empty());
+}
+
+/// Handle an enqueue request against a queue task that assigns its writes with the given overflow, completes their sequence, and answers the queue item write with the given result.
+async fn handle_enqueue(overflowed: bool, written: tg::Result<()>) -> tg::Result<()> {
+	let state = IndexerState {
+		available: true,
+		enqueues: 0,
+		queues: queue::Queues::new(usize::MAX),
+	};
+	let state = Arc::new(Mutex::new(state));
+	let changed = Arc::new(tokio::sync::Notify::new());
+	let (queue_sender, mut queue_receiver) = tokio::sync::mpsc::channel::<queue::Request>(1);
+	let task = tokio::spawn({
+		let state = state.clone();
+		async move {
+			let request = queue_receiver.recv().await.unwrap();
+			let sequence = state
+				.lock()
+				.unwrap()
+				.queues
+				.try_allocate_sequence(queue::Kind::Index)
+				.unwrap();
+			state
+				.lock()
+				.unwrap()
+				.queues
+				.complete(queue::Kind::Index, sequence);
+			let assignment = queue::Assignment {
+				overflowed,
+				sequences: vec![(queue::Kind::Index, sequence)],
+			};
+			request.assigned.send(Ok(assignment)).ok();
+			request.written.send(written).ok();
+		}
+	});
+	let arg = tangram_server_core::indexer::EnqueueArg::default();
+	let result = crate::Indexer::handle_enqueue_request(&state, &changed, &queue_sender, arg).await;
+	task.await.unwrap();
+	result
+}
+
+#[tokio::test]
+async fn accepts_an_overflowed_request_only_when_its_queue_item_write_succeeds() {
+	// The cache holds the only copy of an overflowed request's writes, so a failed write fails the request even though its sequence completed.
+	assert!(handle_enqueue(true, Ok(())).await.is_ok());
+	assert!(
+		handle_enqueue(true, Err(tg::error!("failed")))
+			.await
+			.is_err()
+	);
+
+	// A held request is accepted when its writes are processed, even if its queue item write failed.
+	assert!(
+		handle_enqueue(false, Err(tg::error!("failed")))
+			.await
+			.is_ok()
+	);
 }

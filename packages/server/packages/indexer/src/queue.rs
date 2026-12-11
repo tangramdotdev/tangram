@@ -34,45 +34,49 @@ pub(super) struct SequenceReservation {
 /// A request to the queue task to assign sequences to an enqueue's writes and queue them.
 pub(crate) struct Request {
 	pub arg: EnqueueArg,
-	pub assigned: tokio::sync::oneshot::Sender<tg::Result<Vec<(Kind, u64)>>>,
+	pub assigned: tokio::sync::oneshot::Sender<tg::Result<Assignment>>,
 	pub written: tokio::sync::oneshot::Sender<tg::Result<()>>,
+}
+
+/// The sequences that the queue task assigned to a request's writes.
+pub(crate) struct Assignment {
+	/// Whether the writes overflowed to the cache's queues, which then hold their only copy.
+	pub overflowed: bool,
+
+	pub sequences: Vec<(Kind, u64)>,
 }
 
 pub(super) struct Queues {
 	archive: Queue,
 
-	// Whether the writes are written to the cache's queues, which a durable indexer recovers from when it restarts, or are held only in memory.
+	// The maximum number of writes to hold in memory for the write tasks.
+	capacity: usize,
+
+	// Whether every request's writes are written to the cache's queues, which a durable indexer reads from when it restarts, or only the writes that overflow.
 	durable: bool,
 
+	// The number of writes held in memory, summed over both queues.
+	held: usize,
+
 	index: Queue,
-
-	memory: Memory,
 }
 
-struct Memory {
-	// The held writes whose payloads can be dropped from memory, keyed by the order in which they became droppable.
-	evictable: BTreeMap<u64, (Kind, u64)>,
-
-	limit: usize,
-
-	stamp: u64,
-
-	used: usize,
-}
-
+/// The writes of a sequence that a write task processes.
 pub(super) struct Work {
-	/// The writes' payload, which is absent if it was dropped from memory and must be read from the cache.
-	pub(super) payload: Option<Payload>,
+	/// Whether the writes have a queue item in the cache, which is deleted once they are processed.
+	pub(super) item: bool,
+
+	pub(super) payload: Payload,
 
 	pub(super) sequence: u64,
 }
 
-/// The payload of a queue's writes.
+/// The payload of a sequence's writes.
 pub(super) enum Payload {
-	/// The serialized writes of a durable queue, which are also written to the cache as their queue item.
+	/// The serialized writes of a queue item read from the cache.
 	Serialized(bytes::Bytes),
 
-	/// The typed writes of an in-memory queue, which are never serialized.
+	/// The typed writes handed to the write task in memory.
 	Writes(Writes),
 }
 
@@ -83,20 +87,38 @@ pub(super) enum Writes {
 	Index(tangram_index::write::Arg),
 }
 
+/// The next writes of a queue for its write task.
+pub(super) enum Next {
+	/// The writes of the next sequence, which are held in memory.
+	Held(Work),
+
+	/// A range of sequences with an exclusive end whose writes are only in the cache's queue, which the write task reads.
+	Items { end: u64, start: u64 },
+}
+
 struct Queue {
 	// The completed ranges have exclusive ends and are disjoint and nonadjacent.
 	completed: BTreeMap<u64, u64>,
 
-	// The writes held in memory that have not been popped, keyed by sequence.
-	held: BTreeMap<u64, Held>,
+	// The writes held in memory that have not been popped, keyed by sequence, which all follow the sequences whose writes are only in the cache.
+	held: BTreeMap<u64, Writes>,
 
 	// The sequences whose queue item writes to the cache have not finished.
 	item_writes: BTreeSet<u64>,
+
+	// The end of the sequences whose writes are only in the cache. The queue is overflowing while the pop sequence is before it.
+	item_sequence_end: u64,
+
+	// The next sequence to give to the write task.
+	pop_sequence: u64,
 
 	// The sequences whose writes were processed and have not completed, because their queue item writes to the cache have not finished.
 	processed: BTreeSet<u64>,
 
 	read_sequence: u64,
+
+	// The end of the sequences that a durable queue restored from the index when it started, whose queue items may have been deleted after they were processed.
+	recovered_sequence_end: u64,
 
 	reservation_pending: bool,
 
@@ -105,28 +127,22 @@ struct Queue {
 	write_sequence: u64,
 }
 
-/// The writes of one sequence held in memory.
-struct Held {
-	item_written: bool,
-	payload: Option<Payload>,
-	stamp: Option<u64>,
-}
-
 impl Queues {
-	/// Create queues that are not durable, which hold their writes only in memory, without sequence reservations or a memory limit, because no payload can be read back from the cache.
+	/// Create queues that are not durable, which hand their writes to the write tasks in memory, and write only the writes that overflow to the cache, without sequence reservations.
 	#[must_use]
-	pub fn new() -> Self {
+	pub fn new(capacity: usize) -> Self {
 		Self {
 			archive: Queue::new(0, 0),
+			capacity,
 			durable: false,
+			held: 0,
 			index: Queue::new(0, 0),
-			memory: Memory::new(usize::MAX),
 		}
 	}
 
-	/// Create durable queues, starting at the indexer's persisted sequences.
+	/// Create durable queues, starting at the indexer's persisted sequences, whose unprocessed writes the write tasks read from the cache.
 	#[must_use]
-	pub fn with_indexer(indexer: &tangram_index::indexer::Indexer, memory_limit: usize) -> Self {
+	pub fn with_indexer(indexer: &tangram_index::indexer::Indexer, capacity: usize) -> Self {
 		let archive = Queue::new(
 			indexer.archive_read_sequence,
 			indexer.archive_write_sequence,
@@ -134,79 +150,24 @@ impl Queues {
 		let index = Queue::new(indexer.index_read_sequence, indexer.index_write_sequence);
 		Self {
 			archive,
+			capacity,
 			durable: true,
+			held: 0,
 			index,
-			memory: Memory::new(memory_limit),
 		}
 	}
 
-	/// Create empty durable queues with a memory limit.
+	/// Create empty durable queues.
 	#[cfg(test)]
 	#[must_use]
-	pub fn with_memory_limit(memory_limit: usize) -> Self {
+	pub fn with_capacity(capacity: usize) -> Self {
 		Self {
 			archive: Queue::new(0, 0),
+			capacity,
 			durable: true,
+			held: 0,
 			index: Queue::new(0, 0),
-			memory: Memory::new(memory_limit),
 		}
-	}
-
-	#[tracing::instrument(name = "indexer.recover_queues", level = "info", skip_all, fields(indexer = %indexer.id), err(level = "debug"))]
-	pub async fn recover(&mut self, indexer: &Indexer) -> tg::Result<()> {
-		for kind in [Kind::Archive, Kind::Index] {
-			self.recover_queue(indexer, kind).await?;
-		}
-
-		Ok(())
-	}
-
-	async fn recover_queue(&mut self, indexer: &Indexer, kind: Kind) -> tg::Result<()> {
-		let queue = self.queue_mut(kind);
-		let start = queue.read_sequence;
-		let end = queue.reserved_sequence_end;
-		tracing::debug!(?kind, start, end, "recovering the queue");
-		let batch_size = indexer.server.config.object.queue_recovery_batch_size;
-		let mut sequence_start = start;
-		while sequence_start < end {
-			let sequence_end = sequence_start.saturating_add(batch_size).min(end);
-
-			// Read the queue items.
-			let items = indexer
-				.get_queue_items(kind, sequence_start, sequence_end)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to recover the queue items"))?;
-			let bytes = items
-				.iter()
-				.map(|(_, payload)| payload.len())
-				.sum::<usize>();
-			tracing::debug!(
-				?kind,
-				bytes,
-				count = items.len(),
-				sequence_start,
-				sequence_end,
-				"recovered the queue items"
-			);
-
-			// Complete the absent sequences and hold the writes of each present one.
-			let sequences = items
-				.iter()
-				.map(|(sequence, _)| *sequence)
-				.collect::<BTreeSet<_>>();
-			for sequence in sequence_start..sequence_end {
-				if !sequences.contains(&sequence) {
-					self.queue_mut(kind).complete(sequence);
-				}
-			}
-			for (sequence, payload) in items {
-				self.insert_serialized_writes(kind, sequence, payload);
-			}
-
-			sequence_start = sequence_end;
-		}
-
-		Ok(())
 	}
 
 	pub async fn reserve_initial_sequences(&mut self, indexer: &Indexer) -> tg::Result<()> {
@@ -221,9 +182,16 @@ impl Queues {
 		Ok(())
 	}
 
+	/// Get whether a request's writes can be held in memory: no queue of their kinds is overflowing, and the writes fit within the capacity, or nothing else is held, so that a request larger than the capacity is held alone.
+	#[must_use]
+	pub fn has_room(&self, kinds: &[Kind], count: usize) -> bool {
+		let overflowing = kinds.iter().any(|kind| self.queue(*kind).overflowing());
+		!overflowing && (self.held == 0 || self.held.saturating_add(count) <= self.capacity)
+	}
+
 	#[must_use]
 	pub fn try_allocate_sequence(&mut self, kind: Kind) -> Option<u64> {
-		// Allocate a durable sequence only within the reservation, and record its pending queue item write.
+		// Allocate a durable sequence only within the reservation.
 		let durable = self.durable;
 		let queue = self.queue_mut(kind);
 		if durable && queue.write_sequence == queue.reserved_sequence_end {
@@ -231,58 +199,30 @@ impl Queues {
 		}
 		let sequence = queue.write_sequence;
 		queue.write_sequence += 1;
-		if durable {
-			queue.item_writes.insert(sequence);
-		}
 
 		Some(sequence)
 	}
 
-	/// Hold the serialized writes of a sequence of a durable queue.
-	pub fn insert_serialized_writes(&mut self, kind: Kind, sequence: u64, payload: bytes::Bytes) {
-		let payload = Payload::Serialized(payload);
-		self.insert_writes(kind, sequence, payload);
-	}
-
-	/// Hold the typed writes of a sequence of an in-memory queue.
-	pub fn insert_typed_writes(&mut self, sequence: u64, writes: Writes) {
+	/// Hold a sequence's writes in memory for the write task, and record the pending write of its queue item if it has one.
+	pub fn insert_held_writes(&mut self, sequence: u64, writes: Writes, item: bool) {
 		let kind = writes.kind();
-		let payload = Payload::Writes(writes);
-		self.insert_writes(kind, sequence, payload);
-	}
-
-	fn insert_writes(&mut self, kind: Kind, sequence: u64, payload: Payload) {
-		// Hold the writes' payload in memory. The writes of an in-memory queue have no queue item, so their payload is never dropped.
-		let durable = self.durable;
-		let (queue, memory) = self.queue_and_memory_mut(kind);
-		let item_written = durable && !queue.item_writes.contains(&sequence);
-		memory.used += payload.size();
-		let mut held = Held {
-			item_written,
-			payload: Some(payload),
-			stamp: None,
-		};
-		memory.make_evictable((kind, sequence), &mut held);
-		queue.held.insert(sequence, held);
-
-		self.evict();
-	}
-
-	pub fn finish_queue_item_write(&mut self, kind: Kind, sequence: u64, succeeded: bool) {
-		let (queue, memory) = self.queue_and_memory_mut(kind);
-		queue.item_writes.remove(&sequence);
-		if !succeeded {
-			return;
+		self.held += writes.len();
+		let queue = self.queue_mut(kind);
+		if item {
+			queue.item_writes.insert(sequence);
 		}
+		queue.held.insert(sequence, writes);
+	}
 
-		// Record the write, so that the writes' payload can be read from the cache if it is dropped from memory.
-		let Some(held) = queue.held.get_mut(&sequence) else {
-			return;
-		};
-		held.item_written = true;
-		memory.make_evictable((kind, sequence), held);
+	/// Record a sequence whose writes are only in its queue item, whose write is pending, so that the write task reads it from the cache once the write finishes.
+	pub fn insert_item(&mut self, kind: Kind, sequence: u64) {
+		let queue = self.queue_mut(kind);
+		queue.item_writes.insert(sequence);
+		queue.item_sequence_end = queue.item_sequence_end.max(sequence + 1);
+	}
 
-		self.evict();
+	pub fn finish_queue_item_write(&mut self, kind: Kind, sequence: u64) {
+		self.queue_mut(kind).item_writes.remove(&sequence);
 	}
 
 	#[must_use]
@@ -295,16 +235,68 @@ impl Queues {
 		self.durable
 	}
 
-	pub fn pop_writes(&mut self, kind: Kind) -> Option<Work> {
-		let (queue, memory) = self.queue_and_memory_mut(kind);
-		let (sequence, mut held) = queue.held.pop_first()?;
-		memory.release(&mut held);
-		let work = Work {
-			payload: held.payload,
-			sequence,
-		};
+	/// Get the next writes of a queue in sequence order: the held writes of the next sequence, or a range of sequences to read from the cache that ends before the first queue item whose write has not finished.
+	pub fn pop_writes(&mut self, kind: Kind, batch_size: u64) -> Option<Next> {
+		let durable = self.durable;
+		let queue = self.queue_mut(kind);
 
-		Some(work)
+		// Take the held writes of the next sequence.
+		if let Some(entry) = queue.held.first_entry()
+			&& *entry.key() == queue.pop_sequence
+		{
+			let (sequence, writes) = entry.remove_entry();
+			queue.pop_sequence += 1;
+			self.held -= writes.len();
+			let work = Work {
+				item: durable,
+				payload: Payload::Writes(writes),
+				sequence,
+			};
+			return Some(Next::Held(work));
+		}
+
+		// Give a range of the sequences whose writes are only in the cache, up to the first pending queue item write.
+		if !queue.overflowing() {
+			return None;
+		}
+		let start = queue.pop_sequence;
+		let end = queue
+			.item_sequence_end
+			.min(start.saturating_add(batch_size));
+		let end = queue
+			.item_writes
+			.range(start..end)
+			.next()
+			.copied()
+			.unwrap_or(end);
+		if end == start {
+			return None;
+		}
+		queue.pop_sequence = end;
+
+		Some(Next::Items { end, start })
+	}
+
+	/// Complete the sequences of a range read from the cache whose queue items are absent, and get the ones that were not restored when the queue started, whose absence is unexpected.
+	pub fn complete_absent_items(
+		&mut self,
+		kind: Kind,
+		start: u64,
+		end: u64,
+		present: &BTreeSet<u64>,
+	) -> Vec<u64> {
+		let queue = self.queue_mut(kind);
+		let mut unexpected = Vec::new();
+		for sequence in start..end {
+			if present.contains(&sequence) {
+				continue;
+			}
+			if sequence >= queue.recovered_sequence_end {
+				unexpected.push(sequence);
+			}
+			queue.complete(sequence);
+		}
+		unexpected
 	}
 
 	pub fn start_reservation(
@@ -378,23 +370,6 @@ impl Queues {
 		(self.archive.write_sequence, self.index.write_sequence)
 	}
 
-	fn evict(&mut self) {
-		// Drop the most recently droppable payloads, because their writes are processed last.
-		while self.memory.used > self.memory.limit {
-			let Some((_, (kind, sequence))) = self.memory.evictable.pop_last() else {
-				break;
-			};
-			let (queue, memory) = self.queue_and_memory_mut(kind);
-			let Some(held) = queue.held.get_mut(&sequence) else {
-				continue;
-			};
-			held.stamp = None;
-			if let Some(payload) = held.payload.take() {
-				memory.used -= payload.size();
-			}
-		}
-	}
-
 	fn queue(&self, kind: Kind) -> &Queue {
 		match kind {
 			Kind::Archive => &self.archive,
@@ -406,54 +381,6 @@ impl Queues {
 		match kind {
 			Kind::Archive => &mut self.archive,
 			Kind::Index => &mut self.index,
-		}
-	}
-
-	fn queue_and_memory_mut(&mut self, kind: Kind) -> (&mut Queue, &mut Memory) {
-		let queue = match kind {
-			Kind::Archive => &mut self.archive,
-			Kind::Index => &mut self.index,
-		};
-		(queue, &mut self.memory)
-	}
-}
-
-impl Memory {
-	fn new(limit: usize) -> Self {
-		Self {
-			evictable: BTreeMap::new(),
-			limit,
-			stamp: 0,
-			used: 0,
-		}
-	}
-
-	fn make_evictable(&mut self, location: (Kind, u64), held: &mut Held) {
-		// Only writes whose queue item write has finished can be dropped from memory, so that it can always be read from the cache.
-		if held.payload.is_none() || !held.item_written || held.stamp.is_some() {
-			return;
-		}
-		self.stamp += 1;
-		held.stamp = Some(self.stamp);
-		self.evictable.insert(self.stamp, location);
-	}
-
-	fn release(&mut self, held: &mut Held) {
-		if let Some(stamp) = held.stamp.take() {
-			self.evictable.remove(&stamp);
-		}
-		if let Some(payload) = &held.payload {
-			self.used -= payload.size();
-		}
-	}
-}
-
-impl Payload {
-	/// Get the number of bytes that the payload counts against the memory limit, which only a serialized payload does, because only a serialized payload can be dropped.
-	fn size(&self) -> usize {
-		match self {
-			Self::Serialized(bytes) => bytes.len(),
-			Self::Writes(_) => 0,
 		}
 	}
 }
@@ -476,21 +403,38 @@ impl Writes {
 			Self::Index(_) => Kind::Index,
 		}
 	}
+
+	/// Get the number of writes, which counts against the queues' capacity.
+	#[must_use]
+	pub fn len(&self) -> usize {
+		match self {
+			Self::Archive(arg) => arg.writes.len(),
+			Self::Index(arg) => arg.writes.len(),
+		}
+	}
 }
 
 impl Queue {
+	/// Create a queue whose sequences from the read sequence to the write sequence are only in the cache, which is the case for a durable queue when it starts.
 	#[must_use]
 	fn new(read_sequence: u64, write_sequence: u64) -> Self {
 		Self {
 			completed: BTreeMap::new(),
 			held: BTreeMap::new(),
 			item_writes: BTreeSet::new(),
+			item_sequence_end: write_sequence,
+			pop_sequence: read_sequence,
 			processed: BTreeSet::new(),
 			read_sequence,
+			recovered_sequence_end: write_sequence,
 			reservation_pending: false,
 			reserved_sequence_end: write_sequence,
 			write_sequence,
 		}
+	}
+
+	fn overflowing(&self) -> bool {
+		self.pop_sequence < self.item_sequence_end
 	}
 
 	fn complete(&mut self, sequence: u64) {
@@ -582,6 +526,59 @@ impl Indexer {
 			.update_indexer(arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to reserve queue sequences"))?;
+
+		Ok(())
+	}
+
+	/// Read the queue items of a range of sequences from the cache, retrying a failed read.
+	pub(super) async fn get_queue_items_with_retry(
+		&self,
+		kind: Kind,
+		sequence_start: u64,
+		sequence_end: u64,
+	) -> tg::Result<Vec<(u64, bytes::Bytes)>> {
+		let items = tangram_futures::retry(&self.retry_options(), || async {
+			match self.get_queue_items(kind, sequence_start, sequence_end).await {
+				Ok(items) => Ok(ControlFlow::Break(items)),
+				Err(error) => {
+					tracing::error!(error = %error.trace(), ?kind, sequence_start, sequence_end, "failed to read the queue items");
+
+					Ok(ControlFlow::Continue(error))
+				},
+			}
+		})
+		.await?;
+
+		Ok(items)
+	}
+
+	/// Delete the queue items that a previous run of a queue that is not durable left in the cache, because its sequences start again from zero.
+	pub(super) async fn delete_previous_queue_items(&self) -> tg::Result<()> {
+		let sequence_end = u64::try_from(i64::MAX).unwrap();
+		let arg = tangram_server_core::cache::archive::queue::delete::range::Arg {
+			indexer: self.id.clone(),
+			sequence_end,
+			sequence_start: 0,
+		};
+		self.server
+			.cache
+			.delete_archive_queue_item_range(arg)
+			.await
+			.map_err(|error| {
+				tg::error!(!error, "failed to delete the previous archive queue items")
+			})?;
+		let arg = tangram_server_core::cache::index::queue::delete::range::Arg {
+			indexer: self.id.clone(),
+			sequence_end,
+			sequence_start: 0,
+		};
+		self.server
+			.cache
+			.delete_index_queue_item_range(arg)
+			.await
+			.map_err(|error| {
+				tg::error!(!error, "failed to delete the previous index queue items")
+			})?;
 
 		Ok(())
 	}

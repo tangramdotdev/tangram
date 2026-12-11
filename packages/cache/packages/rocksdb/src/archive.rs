@@ -24,6 +24,15 @@ impl Cache {
 		Ok(())
 	}
 
+	pub async fn delete_archive_queue_item_range(
+		&self,
+		arg: archive::queue::delete::range::Arg,
+	) -> tg::Result<()> {
+		let request = crate::request::Request::DeleteArchiveQueueItemRange(arg);
+		self.send_write_request(request).await?;
+		Ok(())
+	}
+
 	pub async fn get_archive_queue_items(
 		&self,
 		arg: archive::queue::get::batch::Arg,
@@ -102,6 +111,29 @@ impl Cache {
 			.collect()
 	}
 
+	pub(super) fn delete_archive_queue_item_range_with_transaction(
+		transaction: &mut crate::transaction::Transaction<'_>,
+		arg: &archive::queue::delete::range::Arg,
+	) -> tg::Result<()> {
+		// Delete the keys from the start through the key before the end, because the range deletion includes its end.
+		if arg.sequence_start >= arg.sequence_end {
+			return Ok(());
+		}
+		let start = Key::ArchiveQueue {
+			indexer: &arg.indexer,
+			sequence: arg.sequence_start,
+		}
+		.pack_to_vec();
+		let end = Key::ArchiveQueue {
+			indexer: &arg.indexer,
+			sequence: arg.sequence_end - 1,
+		}
+		.pack_to_vec();
+		Self::delete_key_range_with_transaction(transaction, &start, &end)?;
+
+		Ok(())
+	}
+
 	pub(super) fn put_archive_queue_item_with_transaction(
 		transaction: &mut crate::transaction::Transaction<'_>,
 		arg: archive::queue::put::Arg,
@@ -147,6 +179,13 @@ impl tangram_cache::archive::Cache for Cache {
 		arg: tangram_cache::archive::queue::delete::batch::Arg,
 	) -> tg::Result<()> {
 		self.delete_archive_queue_item_batch(arg).await
+	}
+
+	async fn delete_archive_queue_item_range(
+		&self,
+		arg: tangram_cache::archive::queue::delete::range::Arg,
+	) -> tg::Result<()> {
+		self.delete_archive_queue_item_range(arg).await
 	}
 
 	async fn get_archive_queue_items(

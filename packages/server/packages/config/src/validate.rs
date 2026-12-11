@@ -253,6 +253,7 @@ impl Config {
 				"indexer request channel capacity",
 				self.indexer.request.channel_capacity,
 			),
+			("indexer queue capacity", self.indexer.queue.capacity),
 			(
 				"indexer queue channel capacity",
 				self.indexer.queue.channel_capacity,
@@ -359,8 +360,8 @@ impl Config {
 		}
 		let sizes = [
 			(
-				"object queue recovery batch size",
-				self.object.queue_recovery_batch_size,
+				"indexer queue read batch size",
+				self.indexer.queue.read_batch_size,
 			),
 			(
 				"process default children page size",

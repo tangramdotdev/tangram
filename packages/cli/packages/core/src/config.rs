@@ -1231,6 +1231,10 @@ pub struct IndexerPartitions {
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerQueue {
+	/// The maximum number of archive writes and index writes to hold in memory for the write tasks. A request's writes beyond it are written to the cache's queues, from which the write tasks read them. The default is 65,536.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub capacity: Option<usize>,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub channel_capacity: Option<usize>,
 
@@ -1241,9 +1245,9 @@ pub struct IndexerQueue {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub durable: Option<bool>,
 
-	/// The maximum number of queue entry payload bytes to hold in memory.
+	/// The number of queue items that a write task reads from the cache's queues at once. The default is 1,024.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub memory: Option<usize>,
+	pub read_batch_size: Option<u64>,
 }
 
 #[serde_as]
@@ -1415,9 +1419,6 @@ pub struct Object {
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub queue_checkpoint_interval: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub queue_recovery_batch_size: Option<u64>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]

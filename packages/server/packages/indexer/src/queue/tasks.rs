@@ -9,14 +9,20 @@ use {
 #[cfg(test)]
 mod tests;
 
-type AssignOutput = (
-	Vec<(queue::Kind, u64)>,
-	Vec<(queue::Kind, u64, bytes::Bytes)>,
-);
-
 struct Assigned {
 	items: Vec<(queue::Kind, u64, bytes::Bytes)>,
 	written: tokio::sync::oneshot::Sender<tg::Result<()>>,
+}
+
+/// A part of a request's writes of one kind, which is assigned one sequence.
+struct Part {
+	kind: queue::Kind,
+
+	/// The serialized writes, which are written to the cache as the part's queue item.
+	payload: Option<bytes::Bytes>,
+
+	/// The typed writes, which are held in memory for the write task.
+	writes: Option<queue::Writes>,
 }
 
 impl Indexer {
@@ -50,15 +56,11 @@ impl Indexer {
 			written,
 		} = request;
 
-		// Assign each of the request's writes a sequence and hold them, so that they can be processed before their queue item writes finish. A durable queue holds serialized writes, which it writes to the cache, and an in-memory queue holds the typed writes.
-		let durable = state.lock().unwrap().queues.durable();
-		let result = if durable {
-			self.assign_serialized_sequences(state, changed, arg).await
-		} else {
-			Self::assign_writes_sequences(state, changed, arg).await
-		};
+		// Assign the request's writes their sequences, and hand them to the write tasks in memory or write them to the cache.
+		let request_size = self.server.config.indexer.enqueue.request_size;
+		let result = Self::assign_writes_sequences(state, changed, arg, request_size).await;
 		changed.notify_waiters();
-		let (sequences, items) = match result {
+		let (assignment, items) = match result {
 			Ok(output) => output,
 			Err(error) => {
 				assigned.send(Err(error)).ok();
@@ -66,73 +68,112 @@ impl Indexer {
 			},
 		};
 
-		// Send the assigned sequences, so that the request can be accepted once they are processed.
-		assigned.send(Ok(sequences)).ok();
+		// Send the assignment, so that the request can be accepted.
+		assigned.send(Ok(assignment)).ok();
 
 		Some(Assigned { items, written })
-	}
-
-	async fn assign_serialized_sequences(
-		&self,
-		state: &Mutex<IndexerState>,
-		changed: &tokio::sync::Notify,
-		arg: EnqueueArg,
-	) -> tg::Result<AssignOutput> {
-		// Split the writes into parts no larger than an enqueue request, and encode each part to write it as a queue item, so that a queue item is no larger than a request over NATS.
-		let args = crate::enqueue::split(arg, self.server.config.indexer.enqueue.request_size)?;
-		let mut sequences = Vec::new();
-		let mut items = Vec::new();
-		for arg in args {
-			let EnqueueArg { archive, index } = arg;
-			let archive = (!archive.is_empty())
-				.then(|| archive.serialize())
-				.transpose()?;
-			let index = (!index.is_empty()).then(|| index.serialize()).transpose()?;
-			let payloads = [(queue::Kind::Archive, archive), (queue::Kind::Index, index)];
-			for (kind, payload) in payloads {
-				let Some(payload) = payload else {
-					continue;
-				};
-				let payload = bytes::Bytes::from(payload);
-				let sequence = Self::allocate_sequence(state, changed, kind).await;
-				state.lock().unwrap().queues.insert_serialized_writes(
-					kind,
-					sequence,
-					payload.clone(),
-				);
-				sequences.push((kind, sequence));
-				items.push((kind, sequence, payload));
-			}
-		}
-		let output = (sequences, items);
-
-		Ok(output)
 	}
 
 	async fn assign_writes_sequences(
 		state: &Mutex<IndexerState>,
 		changed: &tokio::sync::Notify,
 		arg: EnqueueArg,
-	) -> tg::Result<AssignOutput> {
-		// Hold the typed writes.
+		request_size: usize,
+	) -> tg::Result<(queue::Assignment, Vec<(queue::Kind, u64, bytes::Bytes)>)> {
+		// Decide whether the request's writes are held in memory, which they are as a whole or not at all.
+		let kinds = [
+			(!arg.archive.is_empty()).then_some(queue::Kind::Archive),
+			(!arg.index.is_empty()).then_some(queue::Kind::Index),
+		]
+		.into_iter()
+		.flatten()
+		.collect::<Vec<_>>();
+		let count = arg.archive.writes.len() + arg.index.writes.len();
+		let (durable, room) = {
+			let state = state.lock().unwrap();
+			(state.queues.durable(), state.queues.has_room(&kinds, count))
+		};
+
+		// Create the parts. Held writes are typed. A durable queue writes every part to the cache and an in-memory queue writes the parts that overflow, each serialized and no larger than an enqueue request, so that a queue item is no larger than a request over NATS.
+		let parts = if durable || !room {
+			Self::serialized_parts(arg, request_size, room)?
+		} else {
+			Self::typed_parts(arg)
+		};
+
+		// Assign each part a sequence, and hold its writes in memory or record its queue item, so that the write task reads it from the cache once its write finishes.
+		let mut sequences = Vec::new();
+		let mut items = Vec::new();
+		for part in parts {
+			let Part {
+				kind,
+				payload,
+				writes,
+			} = part;
+			let sequence = Self::allocate_sequence(state, changed, kind).await;
+			let item = payload.is_some();
+			{
+				let mut state = state.lock().unwrap();
+				if let Some(writes) = writes {
+					state.queues.insert_held_writes(sequence, writes, item);
+				} else {
+					state.queues.insert_item(kind, sequence);
+				}
+			}
+			sequences.push((kind, sequence));
+			if let Some(payload) = payload {
+				items.push((kind, sequence, payload));
+			}
+		}
+		let assignment = queue::Assignment {
+			overflowed: !room,
+			sequences,
+		};
+		let output = (assignment, items);
+
+		Ok(output)
+	}
+
+	fn typed_parts(arg: EnqueueArg) -> Vec<Part> {
 		let EnqueueArg { archive, index } = arg;
 		let archive = (!archive.is_empty()).then_some(queue::Writes::Archive(archive));
 		let index = (!index.is_empty()).then_some(queue::Writes::Index(index));
-		let writes = archive.into_iter().chain(index).collect::<Vec<_>>();
-		let mut sequences = Vec::new();
-		for writes in writes {
-			let kind = writes.kind();
-			let sequence = Self::allocate_sequence(state, changed, kind).await;
-			state
-				.lock()
-				.unwrap()
-				.queues
-				.insert_typed_writes(sequence, writes);
-			sequences.push((kind, sequence));
-		}
-		let output = (sequences, Vec::new());
+		archive
+			.into_iter()
+			.chain(index)
+			.map(|writes| Part {
+				kind: writes.kind(),
+				payload: None,
+				writes: Some(writes),
+			})
+			.collect()
+	}
 
-		Ok(output)
+	fn serialized_parts(arg: EnqueueArg, request_size: usize, room: bool) -> tg::Result<Vec<Part>> {
+		let args = crate::enqueue::split(arg, request_size)?;
+		let mut parts = Vec::new();
+		for arg in args {
+			let EnqueueArg { archive, index } = arg;
+			let archive = (!archive.is_empty()).then_some(queue::Writes::Archive(archive));
+			let index = (!index.is_empty()).then_some(queue::Writes::Index(index));
+			for writes in archive.into_iter().chain(index) {
+				let payload = match &writes {
+					queue::Writes::Archive(arg) => arg.serialize()?,
+					queue::Writes::Index(arg) => arg.serialize()?,
+				};
+				let kind = writes.kind();
+				let payload = Some(bytes::Bytes::from(payload));
+				let writes = room.then_some(writes);
+				let part = Part {
+					kind,
+					payload,
+					writes,
+				};
+				parts.push(part);
+			}
+		}
+
+		Ok(parts)
 	}
 
 	async fn allocate_sequence(
@@ -159,7 +200,7 @@ impl Indexer {
 	) {
 		let Assigned { items, written } = assigned;
 
-		// Respond at once when there are no queue items to write, which is always the case for an in-memory queue.
+		// Respond at once when there are no queue items to write, which is the case for an in-memory queue whose writes are held.
 		if items.is_empty() {
 			written.send(Ok(())).ok();
 			return;
@@ -176,10 +217,8 @@ impl Indexer {
 
 		// Finish the queue item writes.
 		let mut state = state.lock().unwrap();
-		for ((kind, sequence, _), result) in items.iter().zip(&results) {
-			state
-				.queues
-				.finish_queue_item_write(*kind, *sequence, result.is_ok());
+		for (kind, sequence, _) in &items {
+			state.queues.finish_queue_item_write(*kind, *sequence);
 		}
 		drop(state);
 		changed.notify_waiters();

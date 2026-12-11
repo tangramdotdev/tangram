@@ -8,6 +8,20 @@ impl Cache {
 		}
 	}
 
+	pub fn delete_index_queue_item_range(&self, arg: index::queue::delete::range::Arg) {
+		let mut state = self.state();
+		let start = (arg.indexer.clone(), arg.sequence_start);
+		let end = (arg.indexer, arg.sequence_end);
+		let keys = state
+			.index_queue
+			.range(start..end)
+			.map(|(key, _)| key.clone())
+			.collect::<Vec<_>>();
+		for key in keys {
+			state.index_queue.remove(&key);
+		}
+	}
+
 	#[must_use]
 	pub fn get_index_queue_items(
 		&self,
@@ -44,6 +58,14 @@ impl tangram_cache::index::Cache for Cache {
 		arg: tangram_cache::index::queue::delete::batch::Arg,
 	) -> tg::Result<()> {
 		self.delete_index_queue_item_batch(arg);
+		Ok(())
+	}
+
+	async fn delete_index_queue_item_range(
+		&self,
+		arg: tangram_cache::index::queue::delete::range::Arg,
+	) -> tg::Result<()> {
+		self.delete_index_queue_item_range(arg);
 		Ok(())
 	}
 

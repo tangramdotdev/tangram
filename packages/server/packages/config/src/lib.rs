@@ -755,6 +755,9 @@ pub struct IndexerPartitions {
 
 #[derive(Clone, Debug)]
 pub struct IndexerQueue {
+	/// The maximum number of archive writes and index writes to hold in memory for the write tasks. A request's writes beyond it are written to the cache's queues, from which the write tasks read them.
+	pub capacity: usize,
+
 	pub channel_capacity: usize,
 
 	/// The maximum number of concurrent queue item writes.
@@ -763,8 +766,8 @@ pub struct IndexerQueue {
 	/// Whether the queues are written to the cache, with their sequences reserved in the index, so that the indexer recovers them when it restarts.
 	pub durable: bool,
 
-	/// The maximum number of queue entry payload bytes to hold in memory.
-	pub memory: usize,
+	/// The number of queue items that a write task reads from the cache's queues at once.
+	pub read_batch_size: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -860,8 +863,6 @@ pub struct Object {
 	pub put_timeout: Duration,
 
 	pub queue_checkpoint_interval: Duration,
-
-	pub queue_recovery_batch_size: u64,
 
 	pub time_to_live: Duration,
 
@@ -2831,10 +2832,11 @@ impl Default for IndexerPartitions {
 impl Default for IndexerQueue {
 	fn default() -> Self {
 		Self {
+			capacity: 65_536,
 			channel_capacity: 1024,
 			concurrency: 64,
 			durable: false,
-			memory: 256 * 1024 * 1024,
+			read_batch_size: 1024,
 		}
 	}
 }
@@ -2923,7 +2925,6 @@ impl Default for Object {
 			put: ObjectPut::default(),
 			put_timeout: default_object_put_timeout(),
 			queue_checkpoint_interval: Duration::from_secs(1),
-			queue_recovery_batch_size: 1024,
 			time_to_live: default_time_to_live(),
 			time_to_touch: default_time_to_touch(),
 		}

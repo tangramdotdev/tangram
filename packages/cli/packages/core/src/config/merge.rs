@@ -158,7 +158,7 @@ merge! {
 	super::IndexerCache { poll_interval }
 	super::IndexerObjectCache { partitions: section }
 	super::IndexerPartitions { end, start }
-	super::IndexerQueue { channel_capacity, concurrency, durable, memory }
+	super::IndexerQueue { capacity, channel_capacity, concurrency, durable, read_batch_size }
 	super::IndexerRequest {
 		channel_capacity,
 		concurrency,
@@ -184,7 +184,6 @@ merge! {
 		put: section,
 		put_timeout,
 		queue_checkpoint_interval,
-		queue_recovery_batch_size,
 		time_to_live,
 		time_to_touch,
 	}

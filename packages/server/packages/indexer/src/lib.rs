@@ -225,16 +225,18 @@ impl Component {
 			id,
 			server: server.clone(),
 		};
+		// Restore a durable queue's sequences, whose unprocessed writes the write tasks read from the cache, or delete the queue items that a previous run of a queue that is not durable left in the cache.
+		let capacity = config.queue.capacity;
 		let queues = if server.config.indexer.queue.durable {
-			let mut queues = queue::Queues::with_indexer(&indexer_state, config.queue.memory);
-			queues.recover(&indexer).await?;
+			let mut queues = queue::Queues::with_indexer(&indexer_state, capacity);
 			queues.reserve_initial_sequences(&indexer).await?;
 			queues
 		} else {
-			queue::Queues::new()
+			indexer.delete_previous_queue_items().await?;
+			queue::Queues::new(capacity)
 		};
 
-		// Create the shared queue state after recovery.
+		// Create the shared queue state.
 		let state = IndexerState {
 			available: false,
 			enqueues: 0,
@@ -532,7 +534,7 @@ impl Component {
 			move |stopper| async move { endpoint.run(&server, handler, concurrency, stopper).await }
 		});
 
-		// Accept enqueues after recovery and subscription, and report to the start that the indexer accepts requests.
+		// Accept enqueues after the queues are restored and the requests are subscribed, and report to the start that the indexer accepts requests.
 		state.lock().unwrap().available = true;
 		changed.notify_waiters();
 		if let Err(error) = self.indexers.refresh(server).await {

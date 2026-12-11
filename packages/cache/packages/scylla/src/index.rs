@@ -11,6 +11,7 @@ use {
 
 pub(super) struct Statements {
 	delete: scylla::statement::prepared::PreparedStatement,
+	delete_range: scylla::statement::prepared::PreparedStatement,
 	get: scylla::statement::prepared::PreparedStatement,
 	get_batch: scylla::statement::prepared::PreparedStatement,
 	put: scylla::statement::prepared::PreparedStatement,
@@ -39,6 +40,24 @@ impl Cache {
 			}
 		}))
 		.await?;
+
+		Ok(())
+	}
+
+	pub async fn delete_index_queue_item_range(
+		&self,
+		arg: index::queue::delete::range::Arg,
+	) -> tg::Result<()> {
+		let indexer = arg.indexer.to_bytes();
+		let sequence_end = sequence(arg.sequence_end)?;
+		let sequence_start = sequence(arg.sequence_start)?;
+		self.session
+			.execute_unpaged(
+				&self.statements.index.delete_range,
+				(indexer.as_ref(), sequence_start, sequence_end),
+			)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to delete a range of index queue items"))?;
 
 		Ok(())
 	}
@@ -130,6 +149,11 @@ impl Statements {
 			"delete from index_queue where indexer = ? and sequence = ?;",
 		)
 		.await?;
+		let delete_range = prepare(
+			session,
+			"delete from index_queue where indexer = ? and sequence >= ? and sequence < ?;",
+		)
+		.await?;
 		let get = prepare(
 			session,
 			indoc!(
@@ -165,6 +189,7 @@ impl Statements {
 		.await?;
 		let mut statements = Self {
 			delete,
+			delete_range,
 			get,
 			get_batch,
 			put,
@@ -172,6 +197,7 @@ impl Statements {
 		if let Some(handle) = execution_profile {
 			for statement in [
 				&mut statements.delete,
+				&mut statements.delete_range,
 				&mut statements.get,
 				&mut statements.get_batch,
 				&mut statements.put,
@@ -190,6 +216,13 @@ impl tangram_cache::index::Cache for Cache {
 		arg: tangram_cache::index::queue::delete::batch::Arg,
 	) -> tg::Result<()> {
 		self.delete_index_queue_item_batch(arg).await
+	}
+
+	async fn delete_index_queue_item_range(
+		&self,
+		arg: tangram_cache::index::queue::delete::range::Arg,
+	) -> tg::Result<()> {
+		self.delete_index_queue_item_range(arg).await
 	}
 
 	async fn get_index_queue_items(

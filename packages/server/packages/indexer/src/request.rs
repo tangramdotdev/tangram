@@ -117,7 +117,7 @@ impl Indexer {
 		queue_sender: &queue::Sender,
 		arg: EnqueueArg,
 	) -> tg::Result<()> {
-		// Send the request to the queue task, which records its writes for processing and writes them to the cache's queues.
+		// Send the request to the queue task, which hands its writes to the write tasks in memory or writes them to the cache's queues.
 		let (assigned, assigned_receiver) = tokio::sync::oneshot::channel();
 		let (written, written_receiver) = tokio::sync::oneshot::channel();
 		let request = queue::Request {
@@ -129,17 +129,23 @@ impl Indexer {
 			.send(request)
 			.await
 			.map_err(|_| tg::error!("the indexer queue task stopped"))?;
-		let sequences = assigned_receiver
+		let assignment = assigned_receiver
 			.await
 			.map_err(|_| tg::error!("the indexer queue task stopped"))??;
-
-		// Accept the request when its writes are either written to the cache's queues or processed. An in-memory queue writes no queue items, so its request is accepted once the writes are recorded.
 		let queued = async {
 			written_receiver
 				.await
 				.map_err(|_| tg::error!("the indexer queue task stopped"))?
 		};
-		let handled = Self::wait_for_processing(state, changed, &sequences);
+
+		// Accept a request whose writes overflowed to the cache's queues when their queue item writes finish, because the cache then holds their only copy.
+		if assignment.overflowed {
+			queued.await?;
+			return Ok(());
+		}
+
+		// Accept a request whose writes are held in memory when they are either written to the cache's queues or processed. An in-memory queue writes no queue items for them, so it accepts the request at once.
+		let handled = Self::wait_for_processing(state, changed, &assignment.sequences);
 		tangram_server_core::control::accept::accept(queued, handled).await?;
 
 		Ok(())

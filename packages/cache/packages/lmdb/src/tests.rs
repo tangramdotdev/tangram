@@ -508,3 +508,66 @@ async fn test_delete_removes_object() {
 		.unwrap();
 	assert!(output.object.is_none());
 }
+
+// A range deletion deletes the indexer's index queue items from the start up to the exclusive end, and leaves the others.
+#[tokio::test]
+async fn deletes_a_range_of_index_queue_items() {
+	let temp = tangram_util::fs::Temp::new().unwrap();
+	std::fs::create_dir(temp.path()).unwrap();
+	let config = Config {
+		map_size: 1024 * 1024 * 10,
+		max_readers: 1_000,
+		path: temp.path().join("test.lmdb"),
+		posix_sem_prefix: None,
+		read_batch_size: 64,
+		read_channel_capacity: 256,
+		read_concurrency: 4,
+		write_batch_size: 8_000,
+		write_channel_capacity: 256,
+	};
+	let cache = Cache::new(&config).unwrap();
+
+	// Put items of two indexers.
+	let indexer = tg::indexer::Id::new();
+	let other = tg::indexer::Id::new();
+	for (indexer, sequence) in (0..5)
+		.map(|sequence| (&indexer, sequence))
+		.chain([(&other, 2)])
+	{
+		let item = tangram_cache::index::queue::Item {
+			indexer: indexer.clone(),
+			payload: Bytes::from_static(b"payload"),
+			sequence,
+		};
+		let arg = tangram_cache::index::queue::put::Arg { item };
+		cache.put_index_queue_item(arg).await.unwrap();
+	}
+
+	// Delete the indexer's items from 1 up to 4.
+	let arg = tangram_cache::index::queue::delete::range::Arg {
+		indexer: indexer.clone(),
+		sequence_end: 4,
+		sequence_start: 1,
+	};
+	cache.delete_index_queue_item_range(arg).await.unwrap();
+
+	// Only the items outside the range and the other indexer's item remain.
+	let arg = tangram_cache::index::queue::get::batch::Arg {
+		indexer: indexer.clone(),
+		sequence_end: 5,
+		sequence_start: 0,
+	};
+	let sequences = cache
+		.get_index_queue_items(arg)
+		.await
+		.unwrap()
+		.into_iter()
+		.map(|item| item.sequence)
+		.collect::<Vec<_>>();
+	assert_eq!(sequences, vec![0, 4]);
+	let arg = tangram_cache::index::queue::get::Arg {
+		indexer: other,
+		sequence: 2,
+	};
+	assert!(cache.try_get_index_queue_item(arg).await.unwrap().is_some());
+}

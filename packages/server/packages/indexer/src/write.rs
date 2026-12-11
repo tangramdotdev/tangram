@@ -2,10 +2,10 @@ use {
 	crate::{
 		Indexer, IndexerState,
 		object::ObjectPut,
-		queue::{Kind, Payload, Work, Writes},
+		queue::{Kind, Next, Payload, Work, Writes},
 	},
 	std::{
-		collections::BTreeSet,
+		collections::{BTreeSet, VecDeque},
 		ops::ControlFlow,
 		sync::{Arc, Mutex},
 	},
@@ -28,13 +28,23 @@ impl Indexer {
 			Kind::Archive => self.server.config.indexer.archive_writer.concurrency,
 			Kind::Index => self.server.config.indexer.index_writer.concurrency,
 		};
-		process_queue(kind, state, changed, &stopper, concurrency, |work| {
+		let batch_size = self.server.config.indexer.queue.read_batch_size;
+		let queue = ProcessQueue {
+			batch_size,
+			changed,
+			concurrency,
+			kind,
+			state,
+			stopper: &stopper,
+		};
+		let read = |start, end| self.get_queue_items_with_retry(kind, start, end);
+		let process = |work| {
 			let indexer = self.clone();
 			let state = state.clone();
 			let changed = changed.clone();
 			async move { indexer.process_writes(kind, &state, &changed, work).await }
-		})
-		.await
+		};
+		process_queue(queue, read, process).await
 	}
 
 	async fn process_writes(
@@ -44,10 +54,14 @@ impl Indexer {
 		changed: &tokio::sync::Notify,
 		work: Work,
 	) -> tg::Result<()> {
-		let Work { payload, sequence } = work;
+		let Work {
+			item,
+			payload,
+			sequence,
+		} = work;
 
 		// Process the writes.
-		self.process_writes_with_retry(kind, sequence, payload.as_ref())
+		self.process_writes_with_retry(kind, sequence, &payload)
 			.await?;
 		state
 			.lock()
@@ -56,9 +70,8 @@ impl Indexer {
 			.finish_processing(kind, sequence);
 		changed.notify_waiters();
 
-		// Delete the queue item of a durable queue's writes once its write finishes, so that the write cannot recreate the deleted queue item.
-		let durable = state.lock().unwrap().queues.durable();
-		if durable {
+		// Delete the writes' queue item once its write finishes, so that the write cannot recreate the deleted queue item.
+		if item {
 			loop {
 				let notified = changed.notified();
 				if state
@@ -85,20 +98,12 @@ impl Indexer {
 		&self,
 		kind: Kind,
 		sequence: u64,
-		payload: Option<&Payload>,
+		payload: &Payload,
 	) -> tg::Result<()> {
 		let result = tangram_futures::retry(&self.retry_options(), || async {
-			let result = match self.read_writes(kind, sequence, payload).await {
-				Ok(Some(Writes::Archive(arg))) => self.process_archive_writes(arg).await,
-				Ok(Some(Writes::Index(arg))) => self.process_index_writes(arg).await,
-				Ok(None) => {
-					tracing::error!(
-						?kind,
-						sequence,
-						"discarding queue writes because their queue item is absent from the cache"
-					);
-					Ok(Ok(()))
-				},
+			let result = match Self::read_writes(kind, payload) {
+				Ok(Writes::Archive(arg)) => self.process_archive_writes(arg).await,
+				Ok(Writes::Index(arg)) => self.process_index_writes(arg).await,
 				Err(error) => Err(error),
 			};
 			match result {
@@ -119,21 +124,11 @@ impl Indexer {
 		Ok(())
 	}
 
-	async fn read_writes(
-		&self,
-		kind: Kind,
-		sequence: u64,
-		payload: Option<&Payload>,
-	) -> tg::Result<Option<Writes>> {
-		// Take the typed writes of an in-memory queue, decode a serialized payload, and read a payload that was dropped from memory from the cache.
+	fn read_writes(kind: Kind, payload: &Payload) -> tg::Result<Writes> {
+		// Take the typed writes that were handed over in memory, and decode the writes read from the cache.
 		let writes = match payload {
-			Some(Payload::Writes(writes)) => Some(writes.clone()),
-			Some(Payload::Serialized(bytes)) => Some(Writes::deserialize(kind, bytes)?),
-			None => self
-				.try_get_queue_payload(kind, sequence)
-				.await?
-				.map(|bytes| Writes::deserialize(kind, &bytes))
-				.transpose()?,
+			Payload::Writes(writes) => writes.clone(),
+			Payload::Serialized(bytes) => Writes::deserialize(kind, bytes)?,
 		};
 
 		Ok(writes)
@@ -216,37 +211,6 @@ impl Indexer {
 		Ok(result)
 	}
 
-	async fn try_get_queue_payload(
-		&self,
-		kind: Kind,
-		sequence: u64,
-	) -> tg::Result<Option<bytes::Bytes>> {
-		let indexer = self.id.clone();
-		let payload = match kind {
-			Kind::Archive => {
-				let arg =
-					tangram_server_core::cache::archive::queue::get::Arg { indexer, sequence };
-				self.server
-					.cache
-					.try_get_archive_queue_item(arg)
-					.await
-					.map_err(|error| tg::error!(!error, "failed to get an archive queue item"))?
-					.map(|item| item.payload)
-			},
-			Kind::Index => {
-				let arg = tangram_server_core::cache::index::queue::get::Arg { indexer, sequence };
-				self.server
-					.cache
-					.try_get_index_queue_item(arg)
-					.await
-					.map_err(|error| tg::error!(!error, "failed to get an index queue item"))?
-					.map(|item| item.payload)
-			},
-		};
-
-		Ok(payload)
-	}
-
 	async fn delete_queue_item(&self, kind: Kind, sequence: u64) -> tg::Result<()> {
 		tangram_futures::retry(&self.retry_options(), || async {
 			match self.delete_queue_item_inner(kind, sequence).await {
@@ -297,32 +261,81 @@ impl Indexer {
 	}
 }
 
-/// Process a queue's writes in sequence order up to the concurrency until the stop, and then finish the writes in progress. An in-memory queue also processes all of its remaining writes after the stop, because nothing else holds them.
-async fn process_queue<F, Fut>(
-	kind: Kind,
-	state: &Mutex<IndexerState>,
-	changed: &tokio::sync::Notify,
-	stopper: &Stopper,
+/// The state of a queue that its write task processes.
+struct ProcessQueue<'a> {
+	batch_size: u64,
+	changed: &'a tokio::sync::Notify,
 	concurrency: usize,
-	process: F,
+	kind: Kind,
+	state: &'a Mutex<IndexerState>,
+	stopper: &'a Stopper,
+}
+
+/// Process a queue's writes in sequence order up to the concurrency until the stop, and then finish the writes in progress. The writes are taken from memory while they are held there, and are otherwise read from the cache's queue a batch at a time. An in-memory queue also processes all of its remaining writes after the stop, because nothing else holds them.
+async fn process_queue<R, RFut, P, PFut>(
+	queue: ProcessQueue<'_>,
+	read: R,
+	process: P,
 ) -> tg::Result<()>
 where
-	F: Fn(Work) -> Fut,
-	Fut: Future<Output = tg::Result<()>> + Send + 'static,
+	R: Fn(u64, u64) -> RFut,
+	RFut: Future<Output = tg::Result<Vec<(u64, bytes::Bytes)>>>,
+	P: Fn(Work) -> PFut,
+	PFut: Future<Output = tg::Result<()>> + Send + 'static,
 {
+	let ProcessQueue {
+		batch_size,
+		changed,
+		concurrency,
+		kind,
+		state,
+		stopper,
+	} = queue;
 	let drain = !state.lock().unwrap().queues.durable();
 	let mut stopped = false;
 	let mut tasks = tokio::task::JoinSet::new();
+	let mut read_items = VecDeque::new();
 	loop {
 		let notified = changed.notified();
 
-		// Process the writes in sequence order up to the concurrency.
+		// Process the writes in sequence order up to the concurrency, reading the writes that are only in the cache a batch at a time.
 		while (!stopped || drain) && tasks.len() < concurrency {
-			let work = state.lock().unwrap().queues.pop_writes(kind);
-			let Some(work) = work else {
-				break;
-			};
-			tasks.spawn(process(work));
+			if let Some(work) = read_items.pop_front() {
+				tasks.spawn(process(work));
+				continue;
+			}
+			let next = state.lock().unwrap().queues.pop_writes(kind, batch_size);
+			match next {
+				None => break,
+				Some(Next::Held(work)) => {
+					tasks.spawn(process(work));
+				},
+				Some(Next::Items { end, start }) => {
+					let items = read(start, end).await?;
+					let present = items
+						.iter()
+						.map(|(sequence, _)| *sequence)
+						.collect::<BTreeSet<_>>();
+					let unexpected = state
+						.lock()
+						.unwrap()
+						.queues
+						.complete_absent_items(kind, start, end, &present);
+					changed.notify_waiters();
+					for sequence in unexpected {
+						tracing::error!(
+							?kind,
+							sequence,
+							"discarding queue writes because their queue item is absent from the cache"
+						);
+					}
+					read_items.extend(items.into_iter().map(|(sequence, payload)| Work {
+						item: true,
+						payload: Payload::Serialized(payload),
+						sequence,
+					}));
+				},
+			}
 		}
 
 		if stopped && tasks.is_empty() {

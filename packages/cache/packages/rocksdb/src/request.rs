@@ -1,6 +1,8 @@
 pub(super) enum Request {
 	DeleteArchiveQueueItemBatch(Vec<tangram_cache::archive::queue::delete::Arg>),
+	DeleteArchiveQueueItemRange(tangram_cache::archive::queue::delete::range::Arg),
 	DeleteIndexQueueItemBatch(Vec<tangram_cache::index::queue::delete::Arg>),
+	DeleteIndexQueueItemRange(tangram_cache::index::queue::delete::range::Arg),
 	DeleteLogCacheEntry(tangram_cache::log::cache::delete::Arg),
 	DeleteLog(tangram_cache::log::delete::Arg),
 	DeleteObject(super::object::delete::Request),

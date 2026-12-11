@@ -180,8 +180,14 @@ impl Cache {
 			Request::DeleteArchiveQueueItemBatch(args) => {
 				Self::split_items(args, write_batch_size, Request::DeleteArchiveQueueItemBatch)
 			},
+			Request::DeleteArchiveQueueItemRange(arg) => {
+				vec![(Request::DeleteArchiveQueueItemRange(arg), 1)]
+			},
 			Request::DeleteIndexQueueItemBatch(args) => {
 				Self::split_items(args, write_batch_size, Request::DeleteIndexQueueItemBatch)
+			},
+			Request::DeleteIndexQueueItemRange(arg) => {
+				vec![(Request::DeleteIndexQueueItemRange(arg), 1)]
 			},
 			Request::DeleteLogCacheEntry(arg) => vec![(Request::DeleteLogCacheEntry(arg), 1)],
 			Request::PutLogCacheEntry(arg) => vec![(Request::PutLogCacheEntry(arg), 1)],
@@ -243,9 +249,15 @@ impl Cache {
 			Request::DeleteArchiveQueueItemBatch(args) => args.iter().try_for_each(|arg| {
 				Self::delete_archive_queue_item_with_transaction(db, transaction, arg)
 			}),
+			Request::DeleteArchiveQueueItemRange(arg) => {
+				Self::delete_archive_queue_item_range_with_transaction(db, transaction, &arg)
+			},
 			Request::DeleteIndexQueueItemBatch(args) => args.iter().try_for_each(|arg| {
 				Self::delete_index_queue_item_with_transaction(db, transaction, arg)
 			}),
+			Request::DeleteIndexQueueItemRange(arg) => {
+				Self::delete_index_queue_item_range_with_transaction(db, transaction, &arg)
+			},
 			Request::DeleteLogCacheEntry(arg) => {
 				Self::delete_log_cache_entry_with_transaction(db, transaction, arg)
 			},
