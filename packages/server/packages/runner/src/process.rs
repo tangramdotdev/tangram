@@ -2717,16 +2717,14 @@ impl Component {
 			state.tokens.extend(tokens);
 		}
 
-		// Check out the artifacts, or ensure that they are stored when the VFS is mounted, so that a process whose command references a missing artifact fails before it runs, unless the VFS can read them from the runner's remote.
+		// Check out the artifacts, or ensure that they are available when the VFS is mounted, so that a process whose command references a missing artifact fails before it runs, unless the VFS can read them from the runner's remote.
 		let checkout = &session.server.components.checkout;
 		let stream = if session.server.components.vfs.mounted() {
 			if session.server.config.runner.remote.is_some() {
 				return Ok(());
 			}
-			checkout
-				.checkout_internal_ensure_stored(session, artifacts)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to ensure the artifacts are stored"))?
+			let storage = tg::object::storage::Set::NODE;
+			checkout.checkout_ensure_artifacts_available(session, artifacts, storage)
 		} else {
 			checkout
 				.checkout_internal(session, artifacts)

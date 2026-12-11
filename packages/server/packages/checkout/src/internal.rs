@@ -54,8 +54,29 @@ impl Component {
 		if !session.server.checkouts_enabled() {
 			return Err(tg::error!("checkouts are disabled"));
 		}
+		let storage = tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE;
+		let stream = self.checkout_internal_inner(session, artifacts, storage, true);
+		Ok(stream)
+	}
+
+	pub fn checkout_ensure_artifacts_available(
+		&self,
+		session: &Session,
+		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+		storage: tg::object::storage::Set,
+	) -> BoxStream<'static, tg::Result<tg::progress::Event<()>>> {
+		self.checkout_internal_inner(session, artifacts, storage, false)
+	}
+
+	fn checkout_internal_inner(
+		&self,
+		session: &Session,
+		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+		storage: tg::object::storage::Set,
+		checkout: bool,
+	) -> BoxStream<'static, tg::Result<tg::progress::Event<()>>> {
 		if artifacts.is_empty() {
-			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
+			return stream::once(future::ok(tg::progress::Event::Output(()))).boxed();
 		}
 
 		let capacity = session.server.config.progress.channel_capacity;
@@ -65,8 +86,7 @@ impl Component {
 			let session = session.clone();
 			let progress = progress.clone();
 			|_| async move {
-				// Ensure the artifacts and their subtrees are available.
-				let storage = tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE;
+				// Ensure the artifacts are available with the storage.
 				let result = component
 					.checkout_internal_ensure_available(&session, &artifacts, storage, &progress)
 					.await
@@ -76,6 +96,12 @@ impl Component {
 				if let Err(error) = result {
 					tracing::warn!(error = %error.trace());
 					progress.error(error);
+					return;
+				}
+
+				// Finish without a checkout if one was not requested.
+				if !checkout {
+					progress.output(());
 					return;
 				}
 
@@ -134,51 +160,10 @@ impl Component {
 			}
 		});
 
-		let stream = progress
+		progress
 			.stream(session.server.config.progress.interval)
 			.attach(task)
-			.boxed();
-
-		Ok(stream)
-	}
-
-	pub async fn checkout_internal_ensure_stored(
-		&self,
-		session: &Session,
-		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
-	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>> {
-		if artifacts.is_empty() {
-			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
-		}
-
-		let capacity = session.server.config.progress.channel_capacity;
-		let progress = tg::progress::Handle::new(capacity);
-		let task = Task::spawn({
-			let component = self.clone();
-			let session = session.clone();
-			let progress = progress.clone();
-			|_| async move {
-				// Ensure the artifacts are available, without requiring their subtrees to be stored.
-				let storage = tg::object::storage::Set::NODE;
-				let result = component
-					.checkout_internal_ensure_available(&session, &artifacts, storage, &progress)
-					.await
-					.map_err(|error| {
-						tg::error!(!error, "failed to ensure the artifacts are available")
-					});
-				match result {
-					Ok(()) => progress.output(()),
-					Err(error) => progress.error(error),
-				}
-			}
-		});
-
-		let stream = progress
-			.stream(session.server.config.progress.interval)
-			.attach(task)
-			.boxed();
-
-		Ok(stream)
+			.boxed()
 	}
 
 	pub async fn checkout_await_indexing(&self, session: &Session) -> tg::Result<()> {
