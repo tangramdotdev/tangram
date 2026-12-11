@@ -21,10 +21,17 @@ stage=$(mktemp -d -- "$(dirname -- "$executable")/.tangram-install.XXXXXXXX")
 finish() {
 	local status=$?
 	trap '' HUP INT TERM
+	set +e
 	if [[ $status != 0 && -e "$stage/previous" && ! "$stage/previous" -ef "$executable" ]]; then
 		echo "restoring $executable from $stage/previous" >&2
-		mv -fT -- "$stage/previous" "$executable"
-		systemctl restart -- "$unit"
+		# Keep the previous executable if it cannot be restored, and report a unit that does not restart.
+		if ! mv -fT -- "$stage/previous" "$executable"; then
+			echo "failed to restore $executable, whose previous version remains at $stage/previous" >&2
+			exit "$status"
+		fi
+		if ! systemctl restart -- "$unit"; then
+			echo "restored $executable, but failed to restart $unit" >&2
+		fi
 	fi
 	rm -r -- "$stage"
 	exit "$status"

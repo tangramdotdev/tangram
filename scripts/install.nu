@@ -22,9 +22,16 @@ def main [
 
 	let target = if $unit != null { unit_target $unit }
 
-	# Build the CLI.
+	# Find the executable that the build creates, and reject a unit that runs it, because the build replaces it before the unit can be checked and rolled back.
 	cd $repository_path
 	let profile = if $dev { 'debug' } else { 'release' }
+	let target_path = cargo metadata --format-version 1 --no-deps | from json | get target_directory
+	let source_path = $target_path | path join $profile tangram
+	if $target != null and ($target.executable | path expand) == ($source_path | path expand) {
+		error make { msg: $"($target.unit) runs the build's output at ($source_path), so build and restart the unit instead" }
+	}
+
+	# Build the CLI.
 	let profile_args = if $dev { ['--profile', 'dev'] } else { ['--release'] }
 	let commit = python3 scripts/version.py | str trim
 	let build_args = ['build', '--all-features', ...$profile_args, '--package', 'tangram_cli', '--bin', 'tangram']
@@ -35,8 +42,6 @@ def main [
 			tg run --build ./build.tg.ts#run -- ...$build_args
 		}
 	}
-	let target_path = cargo metadata --format-version 1 --no-deps | from json | get target_directory
-	let source_path = $target_path | path join $profile tangram
 
 	if $target != null {
 		let url_args = if $url != null { [$url] } else { [] }
