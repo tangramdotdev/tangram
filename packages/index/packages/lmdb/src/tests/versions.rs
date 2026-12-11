@@ -325,6 +325,7 @@ fn object(
 	let children = children.into_iter().collect::<BTreeSet<_>>();
 	tangram_index::object::put::Arg {
 		account: None,
+		cached: false,
 		checkout: None,
 		children,
 		id,

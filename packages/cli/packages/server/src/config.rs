@@ -1427,8 +1427,9 @@ fn resolve_object_put(source: ObjectPut) -> server::ObjectPut {
 	if let Some(value) = source.concurrent {
 		target.concurrent = value;
 	}
-	if let Some(source) = source.retry {
-		target.retry = resolve_retry_with_default(source, target.retry);
+	if let Some(source) = source.concurrent_cache_retry {
+		target.concurrent_cache_retry =
+			resolve_retry_with_default(source, target.concurrent_cache_retry);
 	}
 	target
 }
@@ -3512,7 +3513,7 @@ mod tests {
 			"object": {
 				"put": {
 					"concurrent": true,
-					"retry": {
+					"concurrent_cache_retry": {
 						"backoff": 0.04,
 						"jitter": 0.05,
 						"max_delay": 0.06,
@@ -3559,10 +3560,19 @@ mod tests {
 		assert_eq!(target.indexer.index_writer.concurrency, 42);
 		assert_eq!(target.indexer.index_writer.sequence_reservation_size, 300);
 		assert!(target.object.put.concurrent);
-		assert_eq!(target.object.put.retry.backoff, Duration::from_millis(40));
-		assert_eq!(target.object.put.retry.jitter, Duration::from_millis(50));
-		assert_eq!(target.object.put.retry.max_delay, Duration::from_millis(60));
-		assert_eq!(target.object.put.retry.max_retries, 7);
+		assert_eq!(
+			target.object.put.concurrent_cache_retry.backoff,
+			Duration::from_millis(40)
+		);
+		assert_eq!(
+			target.object.put.concurrent_cache_retry.jitter,
+			Duration::from_millis(50)
+		);
+		assert_eq!(
+			target.object.put.concurrent_cache_retry.max_delay,
+			Duration::from_millis(60)
+		);
+		assert_eq!(target.object.put.concurrent_cache_retry.max_retries, 7);
 		assert_eq!(target.object.put_timeout, Duration::from_millis(150));
 		assert_eq!(
 			target.object.queue_checkpoint_interval,

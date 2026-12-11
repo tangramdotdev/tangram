@@ -9,6 +9,7 @@ async fn object_children_are_returned_in_pages() {
 	let parent = object_id(0);
 	let object = tangram_index::object::put::Arg {
 		account: None,
+		cached: false,
 		checkout: None,
 		children: children.clone(),
 		id: parent.clone(),

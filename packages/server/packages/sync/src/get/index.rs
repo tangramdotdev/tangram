@@ -1293,6 +1293,7 @@ impl Component {
 						let checkout = graph.checkout_objects().get(&id).cloned();
 						let arg = tangram_index::object::put::Arg {
 							account: None,
+							cached: true,
 							checkout,
 							children,
 							id,

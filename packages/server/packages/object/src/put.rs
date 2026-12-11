@@ -155,6 +155,7 @@ impl Component {
 			.collect();
 		let arg = tangram_index::object::put::Arg {
 			account,
+			cached: false,
 			checkout: None,
 			children,
 			id: id.clone(),
@@ -491,15 +492,17 @@ impl Component {
 		if server.config.object.put.concurrent {
 			Self::put_and_enqueue_concurrently(server, put, arg).await
 		} else {
-			Self::put_then_enqueue(server, put, arg).await
+			Self::put_and_enqueue_serially(server, put, arg).await
 		}
 	}
 
 	async fn put_and_enqueue_concurrently(
 		server: &Server,
 		put: impl Future<Output = tg::Result<()>>,
-		arg: tangram_server_core::indexer::EnqueueArg,
+		mut arg: tangram_server_core::indexer::EnqueueArg,
 	) -> tg::Result<()> {
+		// Mark the object writes as not cached, because their objects' cache puts may still be in flight when the indexer applies them.
+		Self::set_object_writes_cached(&mut arg.index, false);
 		let enqueue = server.components.indexer.enqueue(server, arg);
 		let (put_result, enqueue_result) = future::join(put, enqueue).await;
 		put_result?;
@@ -508,12 +511,14 @@ impl Component {
 		Ok(())
 	}
 
-	async fn put_then_enqueue(
+	async fn put_and_enqueue_serially(
 		server: &Server,
 		put: impl Future<Output = tg::Result<()>>,
-		arg: tangram_server_core::indexer::EnqueueArg,
+		mut arg: tangram_server_core::indexer::EnqueueArg,
 	) -> tg::Result<()> {
+		// Put to the cache, and then mark the object writes as cached, because their objects' cache puts completed.
 		put.await?;
+		Self::set_object_writes_cached(&mut arg.index, true);
 		server
 			.components
 			.indexer
@@ -522,6 +527,14 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to enqueue the writes"))?;
 
 		Ok(())
+	}
+
+	fn set_object_writes_cached(arg: &mut tangram_index::write::Arg, cached: bool) {
+		for write in &mut arg.writes {
+			if let tangram_index::Write::PutObject(arg) = write {
+				arg.cached = cached;
+			}
+		}
 	}
 
 	fn object_archive_write_arg(

@@ -608,6 +608,7 @@ impl Component {
 			let id = blob.id.clone().into();
 			let arg = tangram_index::object::put::Arg {
 				account: None,
+				cached: false,
 				checkout,
 				children,
 				id,

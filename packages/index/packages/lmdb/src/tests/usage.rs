@@ -692,6 +692,7 @@ async fn cleaning_expires_usage_with_the_remaining_batch_size() {
 	let id = tg::object::Id::new(tg::object::Kind::Blob, &vec![0].into());
 	let object = tangram_index::object::put::Arg {
 		account: None,
+		cached: false,
 		checkout: None,
 		children: std::collections::BTreeSet::new(),
 		id: id.clone(),

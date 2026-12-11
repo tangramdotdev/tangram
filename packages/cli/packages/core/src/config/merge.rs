@@ -189,7 +189,7 @@ merge! {
 		time_to_touch,
 	}
 	super::ObjectCache { batch_size, capacity, partition_total, poll_interval }
-	super::ObjectPut { concurrent, retry: section }
+	super::ObjectPut { concurrent, concurrent_cache_retry: section }
 	super::Process {
 		attach: section,
 		children_wakeup_interval,

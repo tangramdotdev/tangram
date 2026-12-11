@@ -96,6 +96,7 @@ pub(crate) fn directory(children: &[(&str, tg::object::Id)]) -> tangram_index::o
 	};
 	tangram_index::object::put::Arg {
 		account: None,
+		cached: false,
 		checkout: None,
 		children: children.iter().map(|(_, id)| id.clone()).collect(),
 		id,

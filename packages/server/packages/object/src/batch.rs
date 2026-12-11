@@ -131,6 +131,7 @@ impl Component {
 			// Create the arg.
 			let arg = tangram_index::object::put::Arg {
 				account: None,
+				cached: false,
 				checkout: None,
 				children,
 				id: object.id.clone(),

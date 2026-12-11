@@ -183,6 +183,7 @@ fn object_arg(
 	};
 	tangram_index::object::put::Arg {
 		account: None,
+		cached: false,
 		checkout: None,
 		children,
 		id,

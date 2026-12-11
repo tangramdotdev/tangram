@@ -201,6 +201,7 @@ impl Component {
 				// Create the index message.
 				let index_message = tangram_index::object::put::Arg {
 					account: None,
+					cached: true,
 					checkout: None,
 					children,
 					id: id.clone(),

@@ -379,6 +379,7 @@ fn object(value: u8) -> tg::object::Id {
 fn put_object(id: &tg::object::Id, children: BTreeSet<tg::object::Id>) -> tangram_index::Write {
 	let arg = tangram_index::object::put::Arg {
 		account: None,
+		cached: false,
 		checkout: None,
 		children,
 		id: id.clone(),

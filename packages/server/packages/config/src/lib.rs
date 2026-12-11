@@ -870,11 +870,11 @@ pub struct Object {
 
 #[derive(Clone, Debug)]
 pub struct ObjectPut {
-	/// Whether a put writes an object to the cache concurrently with enqueueing its index and archive writes, which the indexer then waits for in the cache, instead of after the cache put. Every server in a deployment must set this consistently: a server that puts concurrently needs indexers that set it too, or an object that never reached the cache can be indexed.
+	/// Whether this server, when it puts an object, writes it to the cache concurrently with enqueueing its index and archive writes, instead of before. Its object writes then say that the object may not be in the cache yet, so that the indexer waits for it.
 	pub concurrent: bool,
 
-	/// The retry for an indexer's wait for a concurrent put to reach the cache before it discards the index write.
-	pub retry: Retry,
+	/// The retry for an indexer's wait for the cache put of an object write that does not say that its object is in the cache, before it discards the index write.
+	pub concurrent_cache_retry: Retry,
 }
 
 #[derive(Clone, Debug)]
@@ -2934,7 +2934,7 @@ impl Default for ObjectPut {
 	fn default() -> Self {
 		Self {
 			concurrent: false,
-			retry: queue_retry_default(),
+			concurrent_cache_retry: queue_retry_default(),
 		}
 	}
 }
