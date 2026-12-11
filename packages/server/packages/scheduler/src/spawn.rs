@@ -21,7 +21,7 @@ pub(super) struct Spawn {
 	pub(super) sandbox: tg::sandbox::Id,
 }
 
-/// Finish the saved spawns of a single server's previous run as failed, because its runner's boots ended with the run.
+/// Finish the saved spawns of the previous run of a scheduler that is not durable as failed, because its runner's boots ended with the run.
 pub(super) async fn end_spawns(
 	server: &Server,
 	scheduler: &tg::scheduler::Id,

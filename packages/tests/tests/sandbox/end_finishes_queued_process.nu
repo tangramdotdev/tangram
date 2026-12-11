@@ -5,9 +5,11 @@ use ../../util/test.nu *
 for command in [stop destroy] {
 	let root_token = random chars
 	let remote = server spawn --name $'remote-($command)' --config {
-		advanced: { checkpoints: true, multi_server: true },
+		advanced: { checkpoints: true },
 		authentication: { root: { token: $root_token } },
+		indexer: { queue: { durable: true } },
 		roles: [api indexer scheduler],
+		scheduler: { durable: true },
 	}
 	let created = tg --url $remote.url --token $root_token runner create | from json
 	let runner = server spawn --name $'runner-($command)' --config {

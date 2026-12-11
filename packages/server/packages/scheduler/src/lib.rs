@@ -60,7 +60,7 @@ const OWNER_ANCESTORS_CAPACITY: u64 = 65_536;
 pub struct Component(Arc<State>);
 
 pub struct State {
-	/// The messages of the boots that a single server's previous run left and that its start ended, which the scheduling task handles when it first starts, so that it remembers the boots as ended.
+	/// The messages of the boots that the previous run of a scheduler that is not durable left and that its start ended, which the scheduling task handles when it first starts, so that it remembers the boots as ended.
 	pub(crate) ended: Mutex<Vec<HolderMessage>>,
 
 	/// The ancestors of the owners of the sandboxes that this server enqueued, which is absent if the configuration does not remember them.
@@ -848,7 +848,7 @@ impl Scheduler {
 	) -> tg::Result<()> {
 		let mut state = SchedulerState::new();
 
-		// Remember the boots that the end of a single server's previous run ended.
+		// Remember the boots that the end of the previous run ended, if the scheduler is not durable.
 		let ended = std::mem::take(&mut *self.component.ended.lock().unwrap());
 		for message in ended {
 			state.handle_sandbox_holder_message(self, message);
@@ -1227,8 +1227,8 @@ impl tangram_server_core::Component for Component {
 			// Register the scheduler as unavailable until it recovers.
 			Self::register_scheduler(server).await?;
 
-			// End what a single server's previous run left before the server accepts requests, because a single server does not recover its requests.
-			if !server.config.advanced.multi_server
+			// End what the previous run left before the server accepts requests if the scheduler is not durable, because such a scheduler does not recover its requests.
+			if !server.config.scheduler.durable
 				&& server
 					.config
 					.roles

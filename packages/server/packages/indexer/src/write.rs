@@ -21,7 +21,7 @@ impl Indexer {
 		changed: &Arc<tokio::sync::Notify>,
 		stopper: Stopper,
 	) -> tg::Result<()> {
-		if !self.server.config.advanced.multi_server {
+		if !self.server.config.indexer.queue.durable {
 			stopper.wait().await;
 			return Ok(());
 		}

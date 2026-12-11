@@ -191,23 +191,27 @@ impl Component {
 	fn spawn_indexer_task(
 		&self,
 		server: &Server,
-		indexer_state: Option<tangram_index::indexer::Indexer>,
-	) -> Option<Task<()>> {
-		let indexer_state = indexer_state?;
+		indexer_state: tangram_index::indexer::Indexer,
+		ready: tokio::sync::oneshot::Sender<tg::Result<()>>,
+	) -> Task<()> {
 		let config = server.config.indexer.clone();
 		let component = self.clone();
 		let server = server.clone();
-		let task = Task::spawn(|stopper| async move {
+		Task::spawn(|stopper| async move {
+			// Report a failure before the indexer accepts requests to the start, and exit for crash recovery after.
+			let mut ready = Some(ready);
 			let result = component
-				.indexer_task(&server, &config, indexer_state, stopper)
+				.indexer_task(&server, &config, indexer_state, &mut ready, stopper)
 				.await;
 			if let Err(error) = result {
+				if let Some(ready) = ready.take() {
+					ready.send(Err(error)).ok();
+					return;
+				}
 				tracing::error!(error = %error.trace(), "the indexer failed; exiting for crash recovery");
 				std::process::exit(1);
 			}
-		});
-
-		Some(task)
+		})
 	}
 
 	pub(crate) async fn indexer_task(
@@ -215,6 +219,7 @@ impl Component {
 		server: &Server,
 		config: &tangram_server_core::config::Indexer,
 		indexer_state: tangram_index::indexer::Indexer,
+		ready: &mut Option<tokio::sync::oneshot::Sender<tg::Result<()>>>,
 		stopper: Stopper,
 	) -> tg::Result<()> {
 		let id = indexer_state.id.clone();
@@ -224,7 +229,7 @@ impl Component {
 			server: server.clone(),
 		};
 		let memory_limit = config.queue.memory;
-		let queues = if server.config.advanced.multi_server {
+		let queues = if server.config.indexer.queue.durable {
 			let mut queues = queue::Queues::new(&indexer_state, memory_limit);
 			queues.recover(&indexer).await?;
 			queues.reserve_initial_sequences(&indexer).await?;
@@ -288,7 +293,7 @@ impl Component {
 			let changed = changed.clone();
 			let state = state.clone();
 			move |stopper| async move {
-				if !indexer.server.config.advanced.multi_server {
+				if !indexer.server.config.indexer.queue.durable {
 					stopper.wait().await;
 					return Ok(());
 				}
@@ -305,7 +310,7 @@ impl Component {
 			let changed = changed.clone();
 			let state = state.clone();
 			move |stopper| async move {
-				if !indexer.server.config.advanced.multi_server {
+				if !indexer.server.config.indexer.queue.durable {
 					stopper.wait().await;
 					return Ok(());
 				}
@@ -321,7 +326,7 @@ impl Component {
 			let indexer = indexer.clone();
 			let state = state.clone();
 			move |stopper| async move {
-				if !indexer.server.config.advanced.multi_server {
+				if !indexer.server.config.indexer.queue.durable {
 					stopper.wait().await;
 					return Ok(());
 				}
@@ -531,11 +536,14 @@ impl Component {
 			move |stopper| async move { endpoint.run(&server, handler, concurrency, stopper).await }
 		});
 
-		// Accept enqueues after recovery and subscription.
+		// Accept enqueues after recovery and subscription, and report to the start that the indexer accepts requests.
 		state.lock().unwrap().available = true;
 		changed.notify_waiters();
 		if let Err(error) = self.indexers.refresh(server).await {
 			tracing::error!(error = %error.trace(), "failed to refresh the indexer cache");
+		}
+		if let Some(ready) = ready.take() {
+			ready.send(Ok(())).ok();
 		}
 
 		let tasks = Tasks {
@@ -709,7 +717,7 @@ impl Indexer {
 		self.server.components.object.wait_archive_tasks().await;
 
 		// Checkpoint the queues, which the indexer recovers from when it restarts with the same ID.
-		if self.server.config.advanced.multi_server {
+		if self.server.config.indexer.queue.durable {
 			self.checkpoint_queues_with_retry(checkpoints).await?;
 		}
 		request.stop();
@@ -778,9 +786,18 @@ impl tangram_server_core::Component for Component {
 			// Register the indexer before the server accepts requests, because a wait fails when no indexers are registered.
 			let indexer = Self::register_indexer(server).await?;
 
-			// Spawn the indexer task.
-			let task = self.spawn_indexer_task(server, indexer);
-			*self.indexer_task.lock().unwrap() = task;
+			// Spawn the indexer task, and wait until the indexer accepts requests, which a durable indexer does after it recovers its queues, so that the components that start after the indexer can use it.
+			if let Some(indexer) = indexer {
+				let (ready_sender, ready_receiver) = tokio::sync::oneshot::channel();
+				let task = self.spawn_indexer_task(server, indexer, ready_sender);
+				*self.indexer_task.lock().unwrap() = Some(task);
+				ready_receiver
+					.await
+					.map_err(|_| {
+						tg::error!("the indexer task stopped before it accepted requests")
+					})?
+					.map_err(|error| tg::error!(!error, "failed to start the indexer"))?;
+			}
 
 			Ok(())
 		}

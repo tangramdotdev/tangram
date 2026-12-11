@@ -3,8 +3,9 @@ use ../../util/test.nu *
 # An enqueue returns once its entries are indexed, without waiting for the cache's queue write.
 
 let server = server spawn --config {
-	advanced: { checkpoints: true, multi_server: true },
-	indexer: { id: 'idx_0000000000000000000000000000' },
+	advanced: { checkpoints: true },
+	indexer: { id: 'idx_0000000000000000000000000000', queue: { durable: true } },
+	scheduler: { durable: true },
 }
 
 # Hold the queue write, and put an object, which enqueues its index entries.

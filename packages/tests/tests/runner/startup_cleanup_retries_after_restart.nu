@@ -3,10 +3,11 @@ use ../../util/test.nu *
 # A runner that restarts while its first connection ends the boots that it no longer holds has them ended by its next connection.
 let root_token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true, multi_server: true },
+	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token } },
+	indexer: { queue: { durable: true } },
 	roles: [api indexer scheduler],
-	scheduler: { runner_ttl: 300 },
+	scheduler: { durable: true, runner_ttl: 300 },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {

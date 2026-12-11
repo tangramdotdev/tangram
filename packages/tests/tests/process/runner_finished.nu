@@ -5,13 +5,15 @@ use ../../util/test.nu *
 for location in [local remote] {
 	let root_token = random chars
 	let local_owner = server spawn --name $'owner-($location)' --now '2026-01-01T00:00:00Z' --config {
-		advanced: { checkpoints: true, multi_server: true },
+		advanced: { checkpoints: true },
 		authentication: { root: { token: $root_token } },
 		control: { read_timeout: 0.25 },
+		indexer: { queue: { durable: true } },
 		process: { ttl: 2 },
 		sandbox: { ttl: 2 },
 		roles: (if $location == local { [api indexer runner scheduler] } else { [api indexer scheduler] }),
 		runner: { process_state_ttl: 0 },
+		scheduler: { durable: true },
 	}
 	let runner = if $location == remote {
 		let created = tg --url $local_owner.url --token $root_token runner create | from json

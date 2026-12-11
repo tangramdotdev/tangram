@@ -3,9 +3,11 @@ use ../../util/test.nu *
 # A spawn must succeed when its process finishes and its sandbox's boot ends before the spawn observes that the process started.
 let root_token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true, multi_server: true },
+	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token } },
+	indexer: { queue: { durable: true } },
 	roles: [api indexer scheduler],
+	scheduler: { durable: true },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {

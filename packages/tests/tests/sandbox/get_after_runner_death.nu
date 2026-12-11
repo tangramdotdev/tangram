@@ -3,11 +3,12 @@ use ../../util/test.nu *
 # A sandbox get issued after its runner dies must observe the end of the sandbox's boot without waiting for the control read timeout, and the sandbox is then destroyed.
 let root_token = random chars
 let remote = server spawn --name remote --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true, multi_server: true },
+	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token } },
 	control: { read_timeout: 60 },
+	indexer: { queue: { durable: true } },
 	roles: [api indexer scheduler],
-	scheduler: { runner_ttl: 3 },
+	scheduler: { durable: true, runner_ttl: 3 },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {

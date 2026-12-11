@@ -1240,6 +1240,10 @@ pub struct IndexerQueue {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrency: Option<usize>,
 
+	/// Whether the queues are written to the cache, with their sequences reserved in the index, so that the indexer recovers them when it restarts. The default is false.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub durable: Option<bool>,
+
 	/// The maximum number of queue entry payload bytes to hold in memory.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub memory: Option<usize>,
@@ -2240,6 +2244,10 @@ pub struct Scheduler {
 	/// The storage bounds for a sandbox that omits them, where an omitted maximum means no limit.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub default_storage: Option<tg::sandbox::Resource<u64>>,
+
+	/// Whether a restarted scheduler recovers its accepted requests from the index, or ends what its previous run left. The default is false.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub durable: Option<bool>,
 
 	/// The hosts of the sandboxes that the scheduler accepts, which defaults to the server's host.
 	#[serde(default, skip_serializing_if = "Option::is_none")]

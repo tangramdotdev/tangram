@@ -6,9 +6,10 @@ let root_token = random chars
 
 # Spawn the remote and create the runner.
 let remote = server spawn --name remote --config {
-	advanced: { multi_server: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
+	indexer: { queue: { durable: true } },
 	roles: [api indexer scheduler],
+	scheduler: { durable: true },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 

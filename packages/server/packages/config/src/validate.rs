@@ -9,6 +9,7 @@ impl Config {
 		self.validate_sandbox()?;
 		self.validate_pagination()?;
 		self.validate_archive()?;
+		self.validate_durability()?;
 		self.validate_indexer()?;
 		self.validate_scheduler()?;
 		self.validate_queues()?;
@@ -535,6 +536,37 @@ impl Config {
 		// Validate the archive configuration.
 		if self.archive.is_some() && !matches!(&self.cache, super::Cache::Scylla(_)) {
 			return Err(tg::error!("an archive requires the scylla cache"));
+		}
+
+		Ok(())
+	}
+
+	fn validate_durability(&self) -> tg::Result<()> {
+		// Require durable queues and a durable scheduler on the servers that share state, each on the server that has its role, and reject the memory messenger, which servers cannot share.
+		if self.advanced.multi_server {
+			if self.roles.contains(&super::Role::Indexer) && !self.indexer.queue.durable {
+				return Err(tg::error!(
+					"the indexer queue must be durable in multi-server mode"
+				));
+			}
+			if self.roles.contains(&super::Role::Scheduler) && !self.scheduler.durable {
+				return Err(tg::error!(
+					"the scheduler must be durable in multi-server mode"
+				));
+			}
+			if matches!(self.messenger, super::Messenger::Memory(_)) {
+				return Err(tg::error!(
+					"the memory messenger is not supported in multi-server mode"
+				));
+			}
+			return Ok(());
+		}
+
+		// Require durable queues for a durable scheduler on a single server, because the scheduler recovers from the writes that the queues make durable.
+		if self.scheduler.durable && !self.indexer.queue.durable {
+			return Err(tg::error!(
+				"a durable scheduler requires a durable indexer queue"
+			));
 		}
 
 		Ok(())

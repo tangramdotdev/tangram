@@ -762,6 +762,9 @@ pub struct IndexerQueue {
 	/// The maximum number of concurrent queue item writes.
 	pub concurrency: usize,
 
+	/// Whether the queues are written to the cache, with their sequences reserved in the index, so that the indexer recovers them when it restarts.
+	pub durable: bool,
+
 	/// The maximum number of queue entry payload bytes to hold in memory.
 	pub memory: usize,
 }
@@ -1360,6 +1363,9 @@ pub struct Scheduler {
 
 	/// The storage bounds for a sandbox that omits them, where an omitted maximum means no limit.
 	pub default_storage: tg::sandbox::Resource<u64>,
+
+	/// Whether a restarted scheduler recovers its accepted requests from the index, or ends what its previous run left.
+	pub durable: bool,
 
 	/// The hosts of the sandboxes that the scheduler accepts, which a scheduler declines for any other host.
 	pub hosts: BTreeSet<String>,
@@ -2819,6 +2825,7 @@ impl Default for IndexerQueue {
 		Self {
 			channel_capacity: 1024,
 			concurrency: 64,
+			durable: false,
 			memory: 256 * 1024 * 1024,
 		}
 	}
@@ -3194,6 +3201,7 @@ impl Default for Scheduler {
 			default_cpu: tg::sandbox::Cpu::default(),
 			default_memory: tg::sandbox::Resource::default(),
 			default_storage: tg::sandbox::Resource::default(),
+			durable: false,
 			hosts: BTreeSet::from([tg::host::current().to_owned()]),
 			id: None,
 			max_offer_failures: default_scheduler_max_offer_failures(),

@@ -312,7 +312,7 @@ impl Cloud {
 	}
 }
 
-/// Give a multi-server indexer and scheduler IDs if the configuration does not set them.
+/// Give a multi-server indexer and scheduler IDs and make them durable if the configuration does not set them.
 pub(crate) fn assign_ids(config: &mut Config) {
 	let multi_server = config.value()["advanced"]["multi_server"]
 		.as_bool()
@@ -330,6 +330,12 @@ pub(crate) fn assign_ids(config: &mut Config) {
 	{
 		let id = tg::scheduler::Id::new();
 		config.merge(json!({ "scheduler": { "id": id.to_string() } }));
+	}
+	if multi_server && config.value()["indexer"]["queue"]["durable"].is_null() {
+		config.merge(json!({ "indexer": { "queue": { "durable": true } } }));
+	}
+	if multi_server && config.value()["scheduler"]["durable"].is_null() {
+		config.merge(json!({ "scheduler": { "durable": true } }));
 	}
 }
 

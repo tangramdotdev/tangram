@@ -5,11 +5,12 @@ use ../../util/test.nu *
 let directory = mktemp -d
 let root_token = random chars
 let config = {
-	advanced: { multi_server: true },
 	authentication: {
 		root: { token: $root_token },
 		users: { providers: { insecure: true } },
 	},
+	indexer: { queue: { durable: true } },
+	scheduler: { durable: true },
 }
 let local = server spawn --directory $directory --config $config
 let alice = tg --url $local.url login --verbose --name alice | from json
@@ -31,8 +32,9 @@ tg --url $local.url --token $alice.token grant $alice.user.id object_subtree $co
 tg --url $local.url --token $alice.token index --database
 let config = (
 	$local.config
-	| upsert advanced.multi_server false
 	| upsert authorization.tokens null
+	| upsert indexer.queue.durable false
+	| upsert scheduler.durable false
 	| upsert roles [api runner scheduler]
 )
 

@@ -184,9 +184,11 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 	let store = serde_json::json!({ "object_max_batch": 1 });
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "checkpoints": true, "multi_server": true },
+		"advanced": { "checkpoints": true },
 		"authentication": { "root": { "token": root_token }, "users": { "providers": { "insecure": true } } },
+		"indexer": { "queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
+		"scheduler": { "durable": true },
 		"sync": { "get": { "store": { "lmdb": store, "memory": store, "scylla": store } } },
 	}));
 	let remote = Server::start(tangram, config).await?;
@@ -394,9 +396,10 @@ async fn attach_control_authorization() -> tg::Result<()> {
 	let runner_root = "runner";
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "multi_server": true },
 		"authentication": { "root": { "token": remote_root }, "users": { "providers": { "insecure": true } } },
+		"indexer": { "queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
+		"scheduler": { "durable": true },
 	}));
 	let remote = Server::start(tangram, config).await?;
 	let remote_url = remote.client()?.url().to_string();

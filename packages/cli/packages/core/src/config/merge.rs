@@ -158,7 +158,7 @@ merge! {
 	super::IndexerCache { poll_interval }
 	super::IndexerObjectCache { partitions: section }
 	super::IndexerPartitions { end, start }
-	super::IndexerQueue { channel_capacity, concurrency, memory }
+	super::IndexerQueue { channel_capacity, concurrency, durable, memory }
 	super::IndexerRequest {
 		channel_capacity,
 		concurrency,
@@ -286,6 +286,7 @@ merge! {
 		default_cpu,
 		default_memory,
 		default_storage,
+		durable,
 		hosts,
 		id,
 		max_offer_failures,
