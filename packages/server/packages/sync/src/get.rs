@@ -63,8 +63,7 @@ struct SyncGetTouchAuthorizedProcessesWithDataArg<'a> {
 impl Component {
 	pub(super) fn sync_get_checkout_pointers_enabled(session: &Session) -> bool {
 		session.server.config.sync.get.checkout_pointers
-			&& session.server.checkouts_enabled()
-			&& !session.server.config.advanced.multi_server
+			&& session.server.checkout_pointers_enabled()
 	}
 
 	pub(super) async fn sync_get(&self, session: &Session, arg: SyncGetArg) -> tg::Result<()> {

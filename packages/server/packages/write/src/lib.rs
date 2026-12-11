@@ -50,10 +50,7 @@ impl Component {
 		let checkout_pointers = arg
 			.checkout_pointers
 			.unwrap_or(session.server.config.write.checkout_pointers);
-		let destination = if checkout_pointers
-			&& session.server.checkouts_enabled()
-			&& !session.server.config.advanced.multi_server
-		{
+		let destination = if checkout_pointers && session.server.checkout_pointers_enabled() {
 			Destination::Temp(Temp::new(&session.server))
 		} else {
 			Destination::Cache

@@ -266,6 +266,12 @@ impl Server {
 		self.config.checkouts
 	}
 
+	/// Whether the server creates checkout pointers, which refer to files on this server's disk that other servers cannot read.
+	#[must_use]
+	pub fn checkout_pointers_enabled(&self) -> bool {
+		self.checkouts_enabled() && !self.config.advanced.multi_server
+	}
+
 	#[must_use]
 	pub fn store_path(&self) -> PathBuf {
 		self.path.join("store")

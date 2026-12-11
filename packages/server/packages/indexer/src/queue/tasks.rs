@@ -139,7 +139,14 @@ impl Indexer {
 		}
 
 		// Write each part as its own queue item.
-		tangram_server_core::checkpoint!(self.server, "indexer.queue.write").await;
+		match queue.kind {
+			queue::Kind::Archive => {
+				tangram_server_core::checkpoint!(self.server, "indexer.archive_queue.write").await;
+			},
+			queue::Kind::Index => {
+				tangram_server_core::checkpoint!(self.server, "indexer.index_queue.write").await;
+			},
+		}
 		let results = future::join_all(
 			items
 				.iter()

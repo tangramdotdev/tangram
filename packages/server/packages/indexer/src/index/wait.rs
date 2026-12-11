@@ -286,17 +286,15 @@ impl State {
 		.await?;
 
 		// Pending shared work needs a surviving indexer after the private waits finish.
-		if server.config.advanced.multi_server
-			&& self.waits.values().any(|request| {
-				matches!(
-					request.state,
-					RequestState::Inputs {
-						indexers: Progress::Complete,
-						..
-					} | RequestState::Updates { .. }
-				)
-			})
-			&& indexers.is_empty()
+		if self.waits.values().any(|request| {
+			matches!(
+				request.state,
+				RequestState::Inputs {
+					indexers: Progress::Complete,
+					..
+				} | RequestState::Updates { .. }
+			)
+		}) && indexers.is_empty()
 			&& Component::get_indexers(server).await?.is_empty()
 		{
 			return Err(tg::error!("no indexers are available"));
