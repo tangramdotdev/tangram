@@ -135,7 +135,7 @@ merge! {
 		stream_window_size,
 	}
 	super::Indexer {
-		archive_writer: section,
+		archive_queue: section,
 		billing_cleanup: section,
 		cache: section,
 		capture,
@@ -143,22 +143,37 @@ merge! {
 		database_index_queue,
 		enqueue: section,
 		id,
-		index_writer: section,
+		index_queue: section,
 		log_cache,
 		object_cache: section,
-		queue: section,
 		request: section,
 		retry: section,
 		updates: section,
 	}
-	super::IndexerArchiveWriter { concurrency, retry: section, sequence_reservation_size }
+	super::IndexerArchiveQueue {
+		capacity,
+		channel_capacity,
+		concurrency,
+		durable,
+		read_batch_size,
+		sequence_reservation_size,
+		write_concurrency,
+		write_retry: section,
+	}
 	super::IndexerEnqueue { request_size, retry: section }
-	super::IndexerIndexWriter { concurrency, sequence_reservation_size }
+	super::IndexerIndexQueue {
+		capacity,
+		channel_capacity,
+		concurrency,
+		durable,
+		read_batch_size,
+		sequence_reservation_size,
+		write_concurrency,
+	}
 	super::IndexerBillingCleanup { poll_interval, webhook_time_to_live }
 	super::IndexerCache { poll_interval }
 	super::IndexerObjectCache { partitions: section }
 	super::IndexerPartitions { end, start }
-	super::IndexerQueue { capacity, channel_capacity, concurrency, durable, read_batch_size }
 	super::IndexerRequest {
 		channel_capacity,
 		concurrency,

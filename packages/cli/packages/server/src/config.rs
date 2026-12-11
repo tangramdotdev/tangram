@@ -8,13 +8,13 @@ use {
 			CheckinHash, CheckinSolve, Checkout, ClientProcessControl, CloudHypervisorBackend,
 			Config, Control, Database, DatabaseIndexQueue, DatabasePool, Dax, FdbIndex,
 			FdbIndexRead, FdbIndexVerification, FdbIndexWrite, FilesystemProjectIds, FjallCache,
-			Github, Http, HttpListener, HttpTls, IdMap, Index, Indexer, IndexerArchiveWriter,
+			Github, Http, HttpListener, HttpTls, IdMap, Index, Indexer, IndexerArchiveQueue,
 			IndexerBillingCleanup, IndexerCache, IndexerCapture, IndexerCleaning,
-			IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerIndexWriter, IndexerLogCache,
-			IndexerObjectCache, IndexerPartitions, IndexerQueue, IndexerRequest, IndexerUpdate,
-			IndexerUpdates, Insecure, JavaScript, JavaScriptEngine, LmdbCache, LmdbIndex,
-			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, ObjectPut, Pagination,
-			PermissionSearch, PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
+			IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerIndexQueue, IndexerLogCache,
+			IndexerObjectCache, IndexerPartitions, IndexerRequest, IndexerUpdate, IndexerUpdates,
+			Insecure, JavaScript, JavaScriptEngine, LmdbCache, LmdbIndex, MemoryMessenger,
+			Messenger, NatsMessenger, Object, ObjectCache, ObjectPut, Pagination, PermissionSearch,
+			PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
 			PostgresDatabaseConnection, Process, Progress, Read, Reconnect, Region, Remote,
 			RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner, RunnerBackend,
 			RunnerResources, S3Archive, Sandbox, SandboxNetwork, SandboxNetworkFirewall, Scheduler,
@@ -1024,8 +1024,8 @@ fn resolve_lmdb_index(source: LmdbIndex) -> server::LmdbIndex {
 }
 fn resolve_indexer(source: &Indexer) -> server::Indexer {
 	let mut target = server::Indexer::default();
-	if let Some(source) = source.archive_writer {
-		target.archive_writer = resolve_indexer_archive_writer(source);
+	if let Some(source) = source.archive_queue {
+		target.archive_queue = resolve_indexer_archive_queue(source);
 	}
 	if let Some(source) = source.billing_cleanup {
 		target.billing_cleanup = resolve_indexer_billing_cleanup(source);
@@ -1048,17 +1048,14 @@ fn resolve_indexer(source: &Indexer) -> server::Indexer {
 	if let Some(id) = &source.id {
 		target.id = Some(id.clone());
 	}
-	if let Some(source) = source.index_writer {
-		target.index_writer = resolve_indexer_index_writer(source);
+	if let Some(source) = source.index_queue {
+		target.index_queue = resolve_indexer_index_queue(source);
 	}
 	if let Some(source) = source.log_cache {
 		target.log_cache = resolve_indexer_log_cache(source);
 	}
 	if let Some(source) = source.object_cache {
 		target.object_cache = resolve_indexer_object_cache(source);
-	}
-	if let Some(source) = source.queue {
-		target.queue = resolve_indexer_queue(source);
 	}
 	if let Some(source) = source.request {
 		target.request = resolve_indexer_request(source);
@@ -1073,27 +1070,57 @@ fn resolve_indexer(source: &Indexer) -> server::Indexer {
 	target
 }
 
-fn resolve_indexer_archive_writer(source: IndexerArchiveWriter) -> server::IndexerArchiveWriter {
-	let mut target = server::IndexerArchiveWriter::default();
+fn resolve_indexer_archive_queue(source: IndexerArchiveQueue) -> server::IndexerArchiveQueue {
+	let mut target = server::IndexerArchiveQueue::default();
+	if let Some(value) = source.capacity {
+		target.capacity = value;
+	}
+	if let Some(value) = source.channel_capacity {
+		target.channel_capacity = value;
+	}
 	if let Some(value) = source.concurrency {
 		target.concurrency = value;
 	}
-	if let Some(source) = source.retry {
-		target.retry = resolve_retry_with_default(source, target.retry);
+	if let Some(value) = source.durable {
+		target.durable = value;
+	}
+	if let Some(value) = source.read_batch_size {
+		target.read_batch_size = value;
 	}
 	if let Some(value) = source.sequence_reservation_size {
 		target.sequence_reservation_size = value;
+	}
+	if let Some(value) = source.write_concurrency {
+		target.write_concurrency = value;
+	}
+	if let Some(source) = source.write_retry {
+		target.write_retry = resolve_retry_with_default(source, target.write_retry);
 	}
 	target
 }
 
-fn resolve_indexer_index_writer(source: IndexerIndexWriter) -> server::IndexerIndexWriter {
-	let mut target = server::IndexerIndexWriter::default();
+fn resolve_indexer_index_queue(source: IndexerIndexQueue) -> server::IndexerIndexQueue {
+	let mut target = server::IndexerIndexQueue::default();
+	if let Some(value) = source.capacity {
+		target.capacity = value;
+	}
+	if let Some(value) = source.channel_capacity {
+		target.channel_capacity = value;
+	}
 	if let Some(value) = source.concurrency {
 		target.concurrency = value;
 	}
+	if let Some(value) = source.durable {
+		target.durable = value;
+	}
+	if let Some(value) = source.read_batch_size {
+		target.read_batch_size = value;
+	}
 	if let Some(value) = source.sequence_reservation_size {
 		target.sequence_reservation_size = value;
+	}
+	if let Some(value) = source.write_concurrency {
+		target.write_concurrency = value;
 	}
 	target
 }
@@ -1204,26 +1231,6 @@ fn resolve_indexer_partitions(source: IndexerPartitions) -> server::IndexerParti
 	}
 	if let Some(value) = source.start {
 		target.start = value;
-	}
-	target
-}
-
-fn resolve_indexer_queue(source: IndexerQueue) -> server::IndexerQueue {
-	let mut target = server::IndexerQueue::default();
-	if let Some(value) = source.capacity {
-		target.capacity = value;
-	}
-	if let Some(value) = source.channel_capacity {
-		target.channel_capacity = value;
-	}
-	if let Some(value) = source.concurrency {
-		target.concurrency = value;
-	}
-	if let Some(value) = source.durable {
-		target.durable = value;
-	}
-	if let Some(value) = source.read_batch_size {
-		target.read_batch_size = value;
 	}
 	target
 }
@@ -3229,7 +3236,8 @@ mod tests {
 					"concurrency": 3,
 					"wait_concurrency": 5,
 				},
-				"queue": { "concurrency": 4 },
+				"archive_queue": { "concurrency": 4 },
+				"index_queue": { "concurrency": 7 },
 			},
 			"scheduler": { "request": { "concurrency": 6 } },
 		}))
@@ -3237,7 +3245,8 @@ mod tests {
 		let target = resolve_server_config(&source).unwrap();
 		assert_eq!(target.indexer.request.concurrency, 3);
 		assert_eq!(target.indexer.request.wait_concurrency, 5);
-		assert_eq!(target.indexer.queue.concurrency, 4);
+		assert_eq!(target.indexer.archive_queue.concurrency, 4);
+		assert_eq!(target.indexer.index_queue.concurrency, 7);
 		assert_eq!(target.scheduler.request.concurrency, 6);
 	}
 
@@ -3498,16 +3507,26 @@ mod tests {
 				"index_queue": { "wakeup_interval": 0.1 },
 			},
 			"indexer": {
-				"archive_writer": {
-					"concurrency": 41,
-					"retry": {
+				"archive_queue": {
+					"capacity": 11,
+					"channel_capacity": 12,
+					"concurrency": 13,
+					"durable": true,
+					"read_batch_size": 14,
+					"sequence_reservation_size": 200,
+					"write_concurrency": 41,
+					"write_retry": {
 						"max_retries": 4,
 					},
-					"sequence_reservation_size": 200,
 				},
-				"index_writer": {
-					"concurrency": 42,
+				"index_queue": {
+					"capacity": 21,
+					"channel_capacity": 22,
+					"concurrency": 23,
+					"durable": true,
+					"read_batch_size": 24,
 					"sequence_reservation_size": 300,
+					"write_concurrency": 42,
 				},
 			},
 			"object": {
@@ -3542,23 +3561,26 @@ mod tests {
 			target.database.index_queue().wakeup_interval,
 			Duration::from_millis(100)
 		);
-		assert_eq!(target.indexer.archive_writer.concurrency, 41);
-		assert_eq!(target.indexer.archive_writer.sequence_reservation_size, 200);
-		assert_eq!(
-			target.indexer.archive_writer.retry.backoff,
-			Duration::from_millis(25)
-		);
-		assert_eq!(
-			target.indexer.archive_writer.retry.jitter,
-			Duration::from_millis(25)
-		);
-		assert_eq!(
-			target.indexer.archive_writer.retry.max_delay,
-			Duration::from_secs(1)
-		);
-		assert_eq!(target.indexer.archive_writer.retry.max_retries, 4);
-		assert_eq!(target.indexer.index_writer.concurrency, 42);
-		assert_eq!(target.indexer.index_writer.sequence_reservation_size, 300);
+		let queue = &target.indexer.archive_queue;
+		assert_eq!(queue.capacity, 11);
+		assert_eq!(queue.channel_capacity, 12);
+		assert_eq!(queue.concurrency, 13);
+		assert!(queue.durable);
+		assert_eq!(queue.read_batch_size, 14);
+		assert_eq!(queue.sequence_reservation_size, 200);
+		assert_eq!(queue.write_concurrency, 41);
+		assert_eq!(queue.write_retry.backoff, Duration::from_millis(25));
+		assert_eq!(queue.write_retry.jitter, Duration::from_millis(25));
+		assert_eq!(queue.write_retry.max_delay, Duration::from_secs(1));
+		assert_eq!(queue.write_retry.max_retries, 4);
+		let queue = &target.indexer.index_queue;
+		assert_eq!(queue.capacity, 21);
+		assert_eq!(queue.channel_capacity, 22);
+		assert_eq!(queue.concurrency, 23);
+		assert!(queue.durable);
+		assert_eq!(queue.read_batch_size, 24);
+		assert_eq!(queue.sequence_reservation_size, 300);
+		assert_eq!(queue.write_concurrency, 42);
 		assert!(target.object.put.concurrent);
 		assert_eq!(
 			target.object.put.concurrent_cache_retry.backoff,

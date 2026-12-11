@@ -1,19 +1,19 @@
 use ../../util/test.nu *
 
-# A durable indexer whose queue overflowed to the cache processes its backlog after a crash, reading it from the cache.
+# A durable indexer whose index queue overflowed to the cache processes its backlog after a crash, reading it from the cache.
 
 let config = {
 	advanced: { checkpoints: true },
 	indexer: {
+		archive_queue: { durable: true },
 		id: 'idx_0000000000000000000000000000',
-		index_writer: { concurrency: 1 },
-		queue: { capacity: 2, durable: true },
+		index_queue: { capacity: 2, durable: true, write_concurrency: 1 },
 	},
 	scheduler: { durable: true },
 }
 let local = server spawn --name local --config $config
 
-# Hold the first put's index writes in the write task, so that the later puts' writes fill the queue's capacity and overflow.
+# Hold the first put's index writes in the write task, so that the later puts' writes fill the index queue's capacity and overflow.
 let write = tg --url $local.url checkpoint watch index.write | from json | get watch
 let first = tg --url $local.url put --no-tokens 'tg.file("0")' | referent node
 tg --url $local.url checkpoint wait index.write $write | ignore

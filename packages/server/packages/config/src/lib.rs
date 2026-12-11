@@ -649,7 +649,7 @@ pub struct LmdbIndex {
 
 #[derive(Clone, Debug)]
 pub struct Indexer {
-	pub archive_writer: IndexerArchiveWriter,
+	pub archive_queue: IndexerArchiveQueue,
 
 	pub billing_cleanup: IndexerBillingCleanup,
 
@@ -665,13 +665,11 @@ pub struct Indexer {
 
 	pub id: Option<tg::indexer::Id>,
 
-	pub index_writer: IndexerIndexWriter,
+	pub index_queue: IndexerIndexQueue,
 
 	pub log_cache: IndexerLogCache,
 
 	pub object_cache: IndexerObjectCache,
-
-	pub queue: IndexerQueue,
 
 	pub request: IndexerRequest,
 
@@ -681,19 +679,54 @@ pub struct Indexer {
 }
 
 #[derive(Clone, Debug)]
-pub struct IndexerArchiveWriter {
+pub struct IndexerArchiveQueue {
+	/// The maximum number of archive writes to hold in memory for the archive write task. A request's archive writes beyond it are written to the cache's archive queue, from which the write task reads them.
+	pub capacity: usize,
+
+	/// The capacity of the channel of requests to the archive queue task.
+	pub channel_capacity: usize,
+
+	/// The maximum number of concurrent archive queue item writes to the cache.
 	pub concurrency: usize,
 
-	pub retry: Retry,
+	/// Whether every archive write is written to the cache's archive queue, with its sequences reserved in the index, so that the indexer recovers the queue when it restarts.
+	pub durable: bool,
 
+	/// The maximum number of archive queue items that the write task reads from the cache at once, which is also limited to the number of its free tasks.
+	pub read_batch_size: u64,
+
+	/// The number of archive queue sequences to reserve in the index at once when the queue is durable.
 	pub sequence_reservation_size: u64,
+
+	/// The maximum number of archive queue sequences whose writes the write task applies concurrently.
+	pub write_concurrency: usize,
+
+	/// The retry options of the archive write task's wait for an object put to reach the cache.
+	pub write_retry: Retry,
 }
 
 #[derive(Clone, Debug)]
-pub struct IndexerIndexWriter {
+pub struct IndexerIndexQueue {
+	/// The maximum number of index writes to hold in memory for the index write task. A request's index writes beyond it are written to the cache's index queue, from which the write task reads them.
+	pub capacity: usize,
+
+	/// The capacity of the channel of requests to the index queue task.
+	pub channel_capacity: usize,
+
+	/// The maximum number of concurrent index queue item writes to the cache.
 	pub concurrency: usize,
 
+	/// Whether every index write is written to the cache's index queue, with its sequences reserved in the index, so that the indexer recovers the queue when it restarts.
+	pub durable: bool,
+
+	/// The maximum number of index queue items that the write task reads from the cache at once, which is also limited to the number of its free tasks.
+	pub read_batch_size: u64,
+
+	/// The number of index queue sequences to reserve in the index at once when the queue is durable.
 	pub sequence_reservation_size: u64,
+
+	/// The maximum number of index queue sequences whose writes the write task applies concurrently.
+	pub write_concurrency: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -751,23 +784,6 @@ pub struct IndexerPartitions {
 	pub end: u64,
 
 	pub start: u64,
-}
-
-#[derive(Clone, Debug)]
-pub struct IndexerQueue {
-	/// The maximum number of archive writes and index writes to hold in memory for the write tasks. A request's writes beyond it are written to the cache's queues, from which the write tasks read them.
-	pub capacity: usize,
-
-	pub channel_capacity: usize,
-
-	/// The maximum number of concurrent queue item writes.
-	pub concurrency: usize,
-
-	/// Whether the queues are written to the cache, with their sequences reserved in the index, so that the indexer recovers them when it restarts.
-	pub durable: bool,
-
-	/// The maximum number of queue items that a write task reads from the cache's queues at once, which is also limited to the number of its free tasks.
-	pub read_batch_size: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -2727,7 +2743,7 @@ impl Default for Indexer {
 			max_retries: u64::MAX,
 		};
 		Self {
-			archive_writer: IndexerArchiveWriter::default(),
+			archive_queue: IndexerArchiveQueue::default(),
 			billing_cleanup: IndexerBillingCleanup::default(),
 			cache: IndexerCache::default(),
 			capture: IndexerCapture::default(),
@@ -2735,10 +2751,9 @@ impl Default for Indexer {
 			database_index_queue: IndexerDatabaseIndexQueue::default(),
 			enqueue: IndexerEnqueue::default(),
 			id: None,
-			index_writer: IndexerIndexWriter::default(),
+			index_queue: IndexerIndexQueue::default(),
 			log_cache: IndexerLogCache::default(),
 			object_cache: IndexerObjectCache::default(),
-			queue: IndexerQueue::default(),
 			request: IndexerRequest::default(),
 			retry: retry.into(),
 			updates: IndexerUpdates::default(),
@@ -2746,21 +2761,31 @@ impl Default for Indexer {
 	}
 }
 
-impl Default for IndexerArchiveWriter {
+impl Default for IndexerArchiveQueue {
 	fn default() -> Self {
 		Self {
+			capacity: 65_536,
+			channel_capacity: 1024,
 			concurrency: 64,
-			retry: queue_retry_default(),
+			durable: false,
+			read_batch_size: 1024,
 			sequence_reservation_size: 1024,
+			write_concurrency: 64,
+			write_retry: queue_retry_default(),
 		}
 	}
 }
 
-impl Default for IndexerIndexWriter {
+impl Default for IndexerIndexQueue {
 	fn default() -> Self {
 		Self {
+			capacity: 65_536,
+			channel_capacity: 1024,
 			concurrency: 64,
+			durable: false,
+			read_batch_size: 1024,
 			sequence_reservation_size: 1024,
+			write_concurrency: 64,
 		}
 	}
 }
@@ -2826,18 +2851,6 @@ impl Default for IndexerDatabaseIndexQueue {
 impl Default for IndexerPartitions {
 	fn default() -> Self {
 		Self { end: 1, start: 0 }
-	}
-}
-
-impl Default for IndexerQueue {
-	fn default() -> Self {
-		Self {
-			capacity: 65_536,
-			channel_capacity: 1024,
-			concurrency: 64,
-			durable: false,
-			read_batch_size: 1024,
-		}
 	}
 }
 

@@ -11,7 +11,7 @@ for location in [remote 'local(east)'] {
 		let remote = server spawn --instance $instance --region east --url (instance region url $instance east) --name remote --config {
 			advanced: { checkpoints: true },
 			authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-			indexer: { queue: { durable: true } },
+			indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 			roles: [api indexer scheduler],
 			scheduler: { durable: true },
 			sync: { get: { store: { lmdb: $store, memory: $store, scylla: $store } } },

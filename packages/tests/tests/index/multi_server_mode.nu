@@ -8,11 +8,10 @@ let local = server spawn --config {
 		path: 'database.sqlite3',
 	},
 	indexer: {
-		queue: { durable: true },
-		archive_writer: { sequence_reservation_size: 2 },
+		archive_queue: { durable: true, sequence_reservation_size: 2 },
 		enqueue: { request_size: 64 },
 		id: 'idx_0000000000000000000000000000',
-		index_writer: { sequence_reservation_size: 2 },
+		index_queue: { durable: true, sequence_reservation_size: 2 },
 	},
 	object: {
 		queue_checkpoint_interval: 0.01,

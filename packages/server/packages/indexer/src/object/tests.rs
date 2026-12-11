@@ -50,7 +50,7 @@ async fn an_archive_write_waits_for_its_put_while_the_cache_has_an_older_put() {
 	};
 
 	// Wait for the newer put, as the archive write of the second put does.
-	let retry = tangram_server_core::config::IndexerArchiveWriter::default().retry;
+	let retry = tangram_server_core::config::IndexerArchiveQueue::default().write_retry;
 	let objects = try_wait_for_object_puts(&retry, &[(id, newer)], get)
 		.await
 		.unwrap();
@@ -68,7 +68,7 @@ async fn wait(cached: [u8; 16], put: [u8; 16]) -> (ObjectPut, Duration) {
 		let outputs = ids.iter().map(|_| output(&bytes, cached)).collect();
 		async move { Ok(outputs) }
 	};
-	let retry = tangram_server_core::config::IndexerArchiveWriter::default().retry;
+	let retry = tangram_server_core::config::IndexerArchiveQueue::default().write_retry;
 	let start = tokio::time::Instant::now();
 	let mut objects = try_wait_for_object_puts(&retry, &[(id, put)], get)
 		.await

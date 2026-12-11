@@ -5,7 +5,7 @@ use ../../util/test.nu *
 for durable in [false true] {
 	let local = server spawn --config {
 		advanced: { checkpoints: true },
-		indexer: { queue: { durable: $durable } },
+		indexer: { archive_queue: { durable: $durable }, index_queue: { durable: $durable } },
 		scheduler: { durable: $durable },
 	}
 

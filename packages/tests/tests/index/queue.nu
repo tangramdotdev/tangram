@@ -6,9 +6,10 @@ let directory = mktemp -d
 let config = {
 	advanced: { checkpoints: true },
 	indexer: {
-		queue: { durable: true },
+		archive_queue: { durable: true },
 		enqueue: { request_size: 64 },
 		id: 'idx_0000000000000000000000000000',
+		index_queue: { durable: true },
 	},
 	scheduler: { durable: true },
 }

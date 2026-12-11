@@ -1,16 +1,15 @@
 use ../../util/test.nu *
 
-# Writes beyond the indexer queue's capacity overflow to the cache's queues, and a burst of puts larger than the capacity is fully indexed.
+# Index writes beyond the index queue's capacity overflow to the cache's index queue, and a burst of puts larger than the capacity is fully indexed.
 
 let server = server spawn --config {
 	advanced: { checkpoints: true },
 	indexer: {
-		index_writer: { concurrency: 1 },
-		queue: { capacity: 2 },
+		index_queue: { capacity: 2, write_concurrency: 1 },
 	},
 }
 
-# Hold the first put's index writes in the write task, so that the later puts' writes fill the queue's capacity and overflow.
+# Hold the first put's index writes in the write task, so that the later puts' writes fill the index queue's capacity and overflow.
 let write = checkpoint watch index.write
 let first = tg put --no-tokens 'tg.file("0")' | referent node
 checkpoint wait $write | ignore

@@ -8,9 +8,9 @@ let local = server spawn --cloud --config {
 	advanced: { checkpoints: true, multi_server: true },
 	archive: $archive.config,
 	indexer: {
-		archive_writer: {
-			concurrency: 1,
-			retry: { max_delay: 1, max_retries: 1000000 },
+		archive_queue: {
+			write_concurrency: 1,
+			write_retry: { max_delay: 1, max_retries: 1000000 },
 		},
 	},
 }

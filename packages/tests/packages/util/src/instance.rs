@@ -331,8 +331,11 @@ pub(crate) fn assign_ids(config: &mut Config) {
 		let id = tg::scheduler::Id::new();
 		config.merge(json!({ "scheduler": { "id": id.to_string() } }));
 	}
-	if multi_server && config.value()["indexer"]["queue"]["durable"].is_null() {
-		config.merge(json!({ "indexer": { "queue": { "durable": true } } }));
+	if multi_server && config.value()["indexer"]["archive_queue"]["durable"].is_null() {
+		config.merge(json!({ "indexer": { "archive_queue": { "durable": true } } }));
+	}
+	if multi_server && config.value()["indexer"]["index_queue"]["durable"].is_null() {
+		config.merge(json!({ "indexer": { "index_queue": { "durable": true } } }));
 	}
 	if multi_server && config.value()["scheduler"]["durable"].is_null() {
 		config.merge(json!({ "scheduler": { "durable": true } }));

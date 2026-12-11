@@ -1,7 +1,10 @@
 use {
 	super::{Request, RequestArg, ResponseOutput, queue},
-	crate::IndexerState,
-	futures::StreamExt as _,
+	crate::{
+		Indexer, IndexerState,
+		queue::{Queue, Queues},
+	},
+	futures::{FutureExt as _, StreamExt as _},
 	std::sync::{Arc, Mutex},
 	tangram_client::prelude::*,
 	tangram_server_core::service::Ack,
@@ -49,7 +52,6 @@ async fn cancelling_a_handler_releases_its_write() {
 	let state = IndexerState {
 		available: true,
 		enqueues: 1,
-		queues: queue::Queues::with_capacity(usize::MAX),
 	};
 	let state = Arc::new(Mutex::new(state));
 	let changed = Arc::new(tokio::sync::Notify::new());
@@ -99,41 +101,77 @@ fn messages_round_trip() {
 	assert!(arg.index.is_empty());
 }
 
-/// Handle an enqueue request against a queue task that assigns its writes with the given overflow, completes their sequence, and answers the queue item write with the given result.
-async fn handle_enqueue(overflowed: bool, written: tg::Result<()>) -> tg::Result<()> {
-	let state = IndexerState {
-		available: true,
-		enqueues: 0,
-		queues: queue::Queues::new(usize::MAX),
+fn archive_arg() -> tangram_server_core::indexer::EnqueueArg {
+	let write = tangram_server_core::archive::Write {
+		object: tangram_client::prelude::tg::blob::Id::new(b"blob").into(),
+		put: [0; 16],
 	};
-	let state = Arc::new(Mutex::new(state));
-	let changed = Arc::new(tokio::sync::Notify::new());
-	let (queue_sender, mut queue_receiver) = tokio::sync::mpsc::channel::<queue::Request>(1);
+	let archive = tangram_server_core::archive::write::Arg {
+		writes: vec![write],
+	};
+	tangram_server_core::indexer::EnqueueArg {
+		archive,
+		index: tangram_index::write::Arg::default(),
+	}
+}
+
+fn index_arg() -> tangram_server_core::indexer::EnqueueArg {
+	let write =
+		tangram_index::Write::DeleteCheckout(Box::new(tangram_index::checkout::delete::Arg {
+			id: tg::tag::Id::new().into(),
+		}));
+	let index = tangram_index::write::Arg {
+		writes: vec![write],
+	};
+	tangram_server_core::indexer::EnqueueArg {
+		archive: tangram_server_core::archive::write::Arg::default(),
+		index,
+	}
+}
+
+/// Create an archive queue and an index queue that are not durable, and get the receivers of their queue tasks' requests.
+fn queues() -> (Queues, queue::Receiver, queue::Receiver) {
+	let (archive, archive_receiver) = Queue::with_capacity(queue::Kind::Archive, usize::MAX, false);
+	let (index, index_receiver) = Queue::with_capacity(queue::Kind::Index, usize::MAX, false);
+	let queues = Queues {
+		archive: Arc::new(archive),
+		index: Arc::new(index),
+	};
+	(queues, archive_receiver, index_receiver)
+}
+
+/// Answer a request to a queue task with the given overflow, completing its sequence, and get the sender of its queue item write's result.
+async fn answer(
+	queue: &Queue,
+	receiver: &mut queue::Receiver,
+	overflowed: bool,
+) -> tokio::sync::oneshot::Sender<tg::Result<()>> {
+	let request = receiver.recv().await.unwrap();
+	let sequence = {
+		let mut state = queue.state.lock().unwrap();
+		let sequence = state.try_allocate_sequence().unwrap();
+		state.complete(sequence);
+		sequence
+	};
+	let assignment = queue::Assignment {
+		overflowed,
+		sequences: vec![sequence],
+	};
+	request.assigned.send(Ok(assignment)).ok();
+	request.written
+}
+
+/// Handle an enqueue request of index writes against a queue task that assigns its writes with the given overflow, completes their sequence, and answers the queue item write with the given result.
+async fn handle_enqueue(overflowed: bool, written: tg::Result<()>) -> tg::Result<()> {
+	let (queues, _archive_receiver, mut index_receiver) = queues();
 	let task = tokio::spawn({
-		let state = state.clone();
+		let queue = queues.index.clone();
 		async move {
-			let request = queue_receiver.recv().await.unwrap();
-			let sequence = state
-				.lock()
-				.unwrap()
-				.queues
-				.try_allocate_sequence(queue::Kind::Index)
-				.unwrap();
-			state
-				.lock()
-				.unwrap()
-				.queues
-				.complete(queue::Kind::Index, sequence);
-			let assignment = queue::Assignment {
-				overflowed,
-				sequences: vec![(queue::Kind::Index, sequence)],
-			};
-			request.assigned.send(Ok(assignment)).ok();
-			request.written.send(written).ok();
+			let sender = answer(&queue, &mut index_receiver, overflowed).await;
+			sender.send(written).ok();
 		}
 	});
-	let arg = tangram_server_core::indexer::EnqueueArg::default();
-	let result = crate::Indexer::handle_enqueue_request(&state, &changed, &queue_sender, arg).await;
+	let result = Indexer::handle_enqueue_request(&queues, index_arg()).await;
 	task.await.unwrap();
 	result
 }
@@ -148,10 +186,55 @@ async fn accepts_an_overflowed_request_only_when_its_queue_item_write_succeeds()
 			.is_err()
 	);
 
-	// A held request is accepted when its writes are processed, even if its queue item write failed.
+	// A request whose writes are in memory is accepted when its writes are processed, even if its queue item write failed.
 	assert!(
 		handle_enqueue(false, Err(tg::error!("failed")))
 			.await
 			.is_ok()
 	);
+}
+
+#[tokio::test]
+async fn a_pending_queue_item_write_of_one_queue_does_not_block_the_other_queue() {
+	let (queues, mut archive_receiver, mut index_receiver) = queues();
+
+	// Overflow an archive request, whose queue item write stays pending.
+	let mut archive = Indexer::handle_enqueue_request(&queues, archive_arg()).boxed();
+	assert!(futures::poll!(&mut archive).is_pending());
+	let archive_written = answer(&queues.archive, &mut archive_receiver, true).await;
+	assert!(futures::poll!(&mut archive).is_pending());
+
+	// Accept an index request while the archive queue item write is pending.
+	let mut index = Indexer::handle_enqueue_request(&queues, index_arg()).boxed();
+	assert!(futures::poll!(&mut index).is_pending());
+	let index_written = answer(&queues.index, &mut index_receiver, true).await;
+	index_written.send(Ok(())).ok();
+	index.await.unwrap();
+	assert!(futures::poll!(&mut archive).is_pending());
+
+	// Accept the archive request once its queue item write finishes.
+	archive_written.send(Ok(())).ok();
+	archive.await.unwrap();
+}
+
+#[tokio::test]
+async fn accepts_a_request_with_both_kinds_only_when_both_queues_accept() {
+	let (queues, mut archive_receiver, mut index_receiver) = queues();
+
+	// Enqueue a request with archive writes and index writes, which both overflow.
+	let mut arg = archive_arg();
+	arg.index = index_arg().index;
+	let mut request = Indexer::handle_enqueue_request(&queues, arg).boxed();
+	assert!(futures::poll!(&mut request).is_pending());
+	let archive_written = answer(&queues.archive, &mut archive_receiver, true).await;
+	let index_written = answer(&queues.index, &mut index_receiver, true).await;
+	assert!(futures::poll!(&mut request).is_pending());
+
+	// The request is not accepted when only the index queue has accepted its writes.
+	index_written.send(Ok(())).ok();
+	assert!(futures::poll!(&mut request).is_pending());
+
+	// The request is accepted when the archive queue has accepted its writes too.
+	archive_written.send(Ok(())).ok();
+	request.await.unwrap();
 }

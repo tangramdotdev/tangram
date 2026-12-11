@@ -1,12 +1,11 @@
 use ../../util/test.nu *
 
-# An indexer whose queue is not durable does not apply the writes that a previous run overflowed to the cache, and indexes the writes of its own run.
+# An indexer whose index queue is not durable does not apply the writes that a previous run overflowed to the cache, and indexes the writes of its own run.
 
 let config = {
 	advanced: { checkpoints: true },
 	indexer: {
-		index_writer: { concurrency: 1 },
-		queue: { capacity: 2 },
+		index_queue: { capacity: 2, write_concurrency: 1 },
 	},
 }
 let local = server spawn --name local --config $config

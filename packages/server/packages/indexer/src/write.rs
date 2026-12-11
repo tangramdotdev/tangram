@@ -1,13 +1,13 @@
 use {
 	crate::{
-		Indexer, IndexerState,
+		Indexer,
 		object::ObjectPut,
-		queue::{Kind, Next, Payload, Work, Writes},
+		queue::{Kind, Next, Payload, Queue, Work, Writes},
 	},
 	std::{
 		collections::{BTreeSet, VecDeque},
 		ops::ControlFlow,
-		sync::{Arc, Mutex},
+		sync::Arc,
 	},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
@@ -17,68 +17,46 @@ use {
 mod tests;
 
 impl Indexer {
-	pub(super) async fn write_task(
-		&self,
-		kind: Kind,
-		state: &Arc<Mutex<IndexerState>>,
-		changed: &Arc<tokio::sync::Notify>,
-		stopper: Stopper,
-	) -> tg::Result<()> {
-		let concurrency = match kind {
-			Kind::Archive => self.server.config.indexer.archive_writer.concurrency,
-			Kind::Index => self.server.config.indexer.index_writer.concurrency,
-		};
-		let batch_size = self.server.config.indexer.queue.read_batch_size;
-		let queue = ProcessQueue {
-			batch_size,
-			changed,
-			concurrency,
-			kind,
-			state,
+	pub(super) async fn write_task(&self, queue: &Arc<Queue>, stopper: Stopper) -> tg::Result<()> {
+		let kind = queue.kind;
+		let arg = ProcessQueue {
+			batch_size: queue.options.read_batch_size,
+			concurrency: queue.options.write_concurrency,
+			queue,
 			stopper: &stopper,
 		};
 		let read = |start, end| self.get_queue_items_with_retry(kind, start, end);
 		let process = |work| {
 			let indexer = self.clone();
-			let state = state.clone();
-			let changed = changed.clone();
-			async move { indexer.process_writes(kind, &state, &changed, work).await }
+			let queue = queue.clone();
+			async move { indexer.process_writes(&queue, work).await }
 		};
-		process_queue(queue, read, process).await
+		process_queue(arg, read, process).await
 	}
 
-	async fn process_writes(
-		&self,
-		kind: Kind,
-		state: &Mutex<IndexerState>,
-		changed: &tokio::sync::Notify,
-		work: Work,
-	) -> tg::Result<()> {
+	async fn process_writes(&self, queue: &Queue, work: Work) -> tg::Result<()> {
 		let Work {
 			item,
 			payload,
 			sequence,
 		} = work;
+		let kind = queue.kind;
 
 		// Process the writes.
 		self.process_writes_with_retry(kind, sequence, &payload)
 			.await?;
-		state
-			.lock()
-			.unwrap()
-			.queues
-			.finish_processing(kind, sequence);
-		changed.notify_waiters();
+		queue.state.lock().unwrap().finish_processing(sequence);
+		queue.changed.notify_waiters();
 
 		// Delete the writes' queue item once its write finishes, so that the write cannot recreate the deleted queue item.
 		if item {
 			loop {
-				let notified = changed.notified();
-				if state
+				let notified = queue.changed.notified();
+				if queue
+					.state
 					.lock()
 					.unwrap()
-					.queues
-					.queue_item_write_finished(kind, sequence)
+					.queue_item_write_finished(sequence)
 				{
 					break;
 				}
@@ -88,8 +66,8 @@ impl Indexer {
 		}
 
 		// Complete the sequence.
-		state.lock().unwrap().queues.complete(kind, sequence);
-		changed.notify_waiters();
+		queue.state.lock().unwrap().complete(sequence);
+		queue.changed.notify_waiters();
 
 		Ok(())
 	}
@@ -147,7 +125,10 @@ impl Indexer {
 			.map(|write| (write.object.clone(), write.put))
 			.collect::<Vec<_>>();
 		let objects = self
-			.try_wait_for_object_put_batch(&self.server.config.indexer.archive_writer.retry, &puts)
+			.try_wait_for_object_put_batch(
+				&self.server.config.indexer.archive_queue.write_retry,
+				&puts,
+			)
 			.await?;
 		let mut args = Vec::with_capacity(puts.len());
 		let mut replaced = Vec::new();
@@ -261,19 +242,17 @@ impl Indexer {
 	}
 }
 
-/// The state of a queue that its write task processes.
+/// The queue that a write task processes.
 struct ProcessQueue<'a> {
 	batch_size: u64,
-	changed: &'a tokio::sync::Notify,
 	concurrency: usize,
-	kind: Kind,
-	state: &'a Mutex<IndexerState>,
+	queue: &'a Queue,
 	stopper: &'a Stopper,
 }
 
-/// Process a queue's writes in sequence order up to the concurrency until the stop, and then finish the writes in progress. The writes are taken from memory while they are held there, and are otherwise read from the cache's queue a batch at a time. An in-memory queue also processes all of its remaining writes after the stop, because nothing else holds them.
+/// Process a queue's writes in sequence order up to the concurrency until the stop, and then finish the writes in progress. The writes are taken from the queue's memory while they are there, and are otherwise read from the cache's queue a batch at a time. A queue that is not durable also processes all of its remaining writes after the stop, because nothing else holds them.
 async fn process_queue<R, RFut, P, PFut>(
-	queue: ProcessQueue<'_>,
+	arg: ProcessQueue<'_>,
 	read: R,
 	process: P,
 ) -> tg::Result<()>
@@ -285,20 +264,19 @@ where
 {
 	let ProcessQueue {
 		batch_size,
-		changed,
 		concurrency,
-		kind,
-		state,
+		queue,
 		stopper,
-	} = queue;
-	let drain = !state.lock().unwrap().queues.durable();
+	} = arg;
+	let kind = queue.kind;
+	let drain = !queue.state.lock().unwrap().durable();
 	let mut stopped = false;
 	let mut tasks = tokio::task::JoinSet::new();
 	let mut read_items = VecDeque::new();
 	loop {
-		let notified = changed.notified();
+		let notified = queue.changed.notified();
 
-		// Process the writes in sequence order up to the concurrency, reading the writes that are only in the cache a batch at a time, and no more queue items than there are free tasks, so that the queue items held in memory do not exceed the concurrency.
+		// Process the writes in sequence order up to the concurrency, reading the writes that are only in the cache a batch at a time, and no more queue items than there are free tasks, so that the queue items read from the cache and not yet processed do not exceed the concurrency.
 		while (!stopped || drain) && tasks.len() < concurrency {
 			if let Some(work) = read_items.pop_front() {
 				tasks.spawn(process(work));
@@ -306,24 +284,21 @@ where
 			}
 			let free = u64::try_from(concurrency - tasks.len()).unwrap_or(u64::MAX);
 			let batch_size = batch_size.min(free);
-			let next = state.lock().unwrap().queues.pop_writes(kind, batch_size);
+			let next = queue.state.lock().unwrap().pop_writes(batch_size);
 			match next {
 				None => break,
-				Some(Next::Held(work)) => {
-					tasks.spawn(process(work));
-				},
 				Some(Next::Items { end, start }) => {
 					let items = read(start, end).await?;
 					let present = items
 						.iter()
 						.map(|(sequence, _)| *sequence)
 						.collect::<BTreeSet<_>>();
-					let unexpected = state
+					let unexpected = queue
+						.state
 						.lock()
 						.unwrap()
-						.queues
-						.complete_absent_items(kind, start, end, &present);
-					changed.notify_waiters();
+						.complete_absent_items(start, end, &present);
+					queue.changed.notify_waiters();
 					for sequence in unexpected {
 						tracing::error!(
 							?kind,
@@ -336,6 +311,9 @@ where
 						payload: Payload::Serialized(payload),
 						sequence,
 					}));
+				},
+				Some(Next::Memory(work)) => {
+					tasks.spawn(process(work));
 				},
 			}
 		}

@@ -1,7 +1,7 @@
 use {
-	crate::Indexer,
+	crate::{Indexer, queue::Queue},
 	futures::{FutureExt as _, StreamExt as _, stream::FuturesUnordered},
-	std::{collections::BTreeMap, sync::Mutex},
+	std::collections::BTreeMap,
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
 	tangram_server_core::Server,
@@ -63,10 +63,10 @@ impl Indexer {
 		Ok(())
 	}
 
+	/// Answer each wait request once the object put tasks have finished and the index queue has processed the index writes that it was given before the request.
 	pub(super) async fn wait_task(
 		&self,
-		queues: &Mutex<super::IndexerState>,
-		changed: &tokio::sync::Notify,
+		queue: &Queue,
 		mut receiver: Receiver,
 		stopper: Stopper,
 	) -> tg::Result<()> {
@@ -75,7 +75,7 @@ impl Indexer {
 		interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		loop {
 			// Register before reading progress so changes during the reads wake the next pass.
-			let notified = changed.notified();
+			let notified = queue.changed.notified();
 			tokio::pin!(notified);
 			notified.as_mut().enable();
 
@@ -91,16 +91,13 @@ impl Indexer {
 			if !state.waits.is_empty() {
 				state.start_task_wait(&self.server);
 				let (read, target) = {
-					let state = queues.lock().unwrap();
-					(
-						state.queues.read_sequences().1,
-						state.queues.target_sequences().1,
-					)
+					let state = queue.state.lock().unwrap();
+					(state.read_sequence(), state.target_sequence())
 				};
 				state.poll_queues(read, target);
 			}
 
-			// Wake on new requests, task wait completion, queue changes, or the fallback tick.
+			// Wake on new requests, task wait completion, index queue changes, or the fallback tick.
 			tokio::select! {
 				() = stopper.wait() => return Ok(()),
 				request = receiver.recv(), if state.waits.len() < self.server.config.indexer.request.wait_concurrency => {

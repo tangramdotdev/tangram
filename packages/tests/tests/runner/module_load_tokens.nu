@@ -7,7 +7,7 @@ vfs skip_unless_supported
 let root_token = random chars
 let remote = server spawn --name remote --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-	indexer: { queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
 	scheduler: { durable: true },
 	verification: { permissions: { initial: false, final: false } },

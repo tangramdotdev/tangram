@@ -186,7 +186,7 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 	config.merge(serde_json::json!({
 		"advanced": { "checkpoints": true },
 		"authentication": { "root": { "token": root_token }, "users": { "providers": { "insecure": true } } },
-		"indexer": { "queue": { "durable": true } },
+		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
 		"scheduler": { "durable": true },
 		"sync": { "get": { "store": { "lmdb": store, "memory": store, "scylla": store } } },
@@ -397,7 +397,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
 		"authentication": { "root": { "token": remote_root }, "users": { "providers": { "insecure": true } } },
-		"indexer": { "queue": { "durable": true } },
+		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
 		"scheduler": { "durable": true },
 	}));

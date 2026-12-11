@@ -7,7 +7,7 @@ for command in [stop destroy] {
 	let remote = server spawn --name $'remote-($command)' --config {
 		advanced: { checkpoints: true },
 		authentication: { root: { token: $root_token } },
-		indexer: { queue: { durable: true } },
+		indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 		roles: [api indexer scheduler],
 		scheduler: { durable: true },
 	}

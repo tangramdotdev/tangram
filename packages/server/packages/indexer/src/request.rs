@@ -1,6 +1,11 @@
 use {
-	super::{Indexer, IndexerState, queue, wait},
+	super::{
+		Indexer, IndexerState,
+		queue::{self, Queue, Queues},
+		wait,
+	},
 	crate::Component,
+	futures::future,
 	std::sync::{Arc, Mutex},
 	tangram_client::prelude::*,
 	tangram_server_core::{Server, indexer::EnqueueArg, service},
@@ -46,18 +51,18 @@ pub(crate) struct Kind;
 pub(super) struct Handler {
 	pub changed: Arc<tokio::sync::Notify>,
 	pub indexer: Indexer,
+	pub queues: Queues,
 	pub requests: tokio::task::JoinSet<tg::Result<()>>,
 	pub state: Arc<Mutex<IndexerState>>,
 	pub wait_sender: wait::Sender,
-	pub queue_sender: queue::Sender,
 }
 
 struct HandleIndexerRequestArgs {
 	guard: Guard,
+	queues: Queues,
 	request: Request,
 	sender: Sender,
 	wait_sender: wait::Sender,
-	queue_sender: queue::Sender,
 }
 
 pub(super) struct Guard {
@@ -87,17 +92,15 @@ impl Indexer {
 	async fn handle_indexer_request(&self, args: HandleIndexerRequestArgs) -> tg::Result<()> {
 		let HandleIndexerRequestArgs {
 			mut guard,
+			queues,
 			request,
 			sender,
 			wait_sender,
-			queue_sender,
 		} = args;
 		let result = match request.arg {
-			RequestArg::Enqueue(arg) => {
-				Self::handle_enqueue_request(&guard.state, &guard.changed, &queue_sender, arg)
-					.await
-					.map(|()| ResponseOutput::Enqueue)
-			},
+			RequestArg::Enqueue(arg) => Self::handle_enqueue_request(&queues, arg)
+				.await
+				.map(|()| ResponseOutput::Enqueue),
 			RequestArg::Wait => self
 				.wait_for_indexing(&wait_sender, request.id.clone())
 				.await
@@ -111,21 +114,37 @@ impl Indexer {
 	}
 
 	#[tracing::instrument(name = "indexer.enqueue", level = "debug", skip_all, fields(archive = arg.archive.writes.len(), index = arg.index.writes.len()), err(level = "debug"))]
-	async fn handle_enqueue_request(
-		state: &Mutex<IndexerState>,
-		changed: &tokio::sync::Notify,
-		queue_sender: &queue::Sender,
-		arg: EnqueueArg,
-	) -> tg::Result<()> {
-		// Send the request to the queue task, which hands its writes to the write tasks in memory or writes them to the cache's queues.
+	async fn handle_enqueue_request(queues: &Queues, arg: EnqueueArg) -> tg::Result<()> {
+		// Route the archive writes and the index writes to their queues, which accept them independently, and accept the request when both queues have accepted their writes.
+		let EnqueueArg { archive, index } = arg;
+		let archive = async {
+			if archive.is_empty() {
+				return Ok(());
+			}
+			Self::enqueue_writes(&queues.archive, queue::Writes::Archive(archive)).await
+		};
+		let index = async {
+			if index.is_empty() {
+				return Ok(());
+			}
+			Self::enqueue_writes(&queues.index, queue::Writes::Index(index)).await
+		};
+		future::try_join(archive, index).await?;
+
+		Ok(())
+	}
+
+	async fn enqueue_writes(queue: &Queue, writes: queue::Writes) -> tg::Result<()> {
+		// Send the writes to the queue's queue task, which puts them in the queue's memory for the write task or writes them to the cache's queue.
 		let (assigned, assigned_receiver) = tokio::sync::oneshot::channel();
 		let (written, written_receiver) = tokio::sync::oneshot::channel();
 		let request = queue::Request {
-			arg,
 			assigned,
+			writes,
 			written,
 		};
-		queue_sender
+		queue
+			.sender
 			.send(request)
 			.await
 			.map_err(|_| tg::error!("the indexer queue task stopped"))?;
@@ -138,31 +157,27 @@ impl Indexer {
 				.map_err(|_| tg::error!("the indexer queue task stopped"))?
 		};
 
-		// Accept a request whose writes overflowed to the cache's queues when their queue item writes finish, because the cache then holds their only copy.
+		// Accept writes that overflowed to the cache's queue when their queue item writes finish, because the cache then holds their only copy.
 		if assignment.overflowed {
 			queued.await?;
 			return Ok(());
 		}
 
-		// Accept a request whose writes are held in memory when they are either written to the cache's queues or processed. An in-memory queue writes no queue items for them, so it accepts the request at once.
-		let handled = Self::wait_for_processing(state, changed, &assignment.sequences);
+		// Accept writes in memory when they are either written to the cache's queue or processed. A queue that is not durable writes no queue items for them, so it accepts them at once.
+		let handled = Self::wait_for_processing(queue, &assignment.sequences);
 		tangram_server_core::control::accept::accept(queued, handled).await?;
 
 		Ok(())
 	}
 
-	async fn wait_for_processing(
-		state: &Mutex<IndexerState>,
-		changed: &tokio::sync::Notify,
-		sequences: &[(queue::Kind, u64)],
-	) -> tg::Result<()> {
+	async fn wait_for_processing(queue: &Queue, sequences: &[u64]) -> tg::Result<()> {
 		loop {
-			let notified = changed.notified();
+			let notified = queue.changed.notified();
 			let processed = {
-				let state = state.lock().unwrap();
+				let state = queue.state.lock().unwrap();
 				sequences
 					.iter()
-					.all(|(kind, sequence)| state.queues.processing_finished(*kind, *sequence))
+					.all(|sequence| state.processing_finished(*sequence))
 			};
 			if processed {
 				return Ok(());
@@ -222,10 +237,10 @@ impl service::Handler<Kind> for Handler {
 		let indexer = self.indexer.clone();
 		let args = HandleIndexerRequestArgs {
 			guard,
+			queues: self.queues.clone(),
 			request,
 			sender,
 			wait_sender: self.wait_sender.clone(),
-			queue_sender: self.queue_sender.clone(),
 		};
 		self.requests
 			.spawn(async move { indexer.handle_indexer_request(args).await });

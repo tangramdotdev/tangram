@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let server = server spawn --config {
 	advanced: { checkpoints: true },
-	indexer: { id: 'idx_0000000000000000000000000000', queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, id: 'idx_0000000000000000000000000000', index_queue: { durable: true } },
 	scheduler: { durable: true },
 }
 

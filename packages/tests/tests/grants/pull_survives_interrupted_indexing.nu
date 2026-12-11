@@ -7,7 +7,7 @@ let root_token = random chars
 let config = {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-	indexer: { id: 'idx_0000000000000000000000000000', queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, id: 'idx_0000000000000000000000000000', index_queue: { durable: true } },
 	scheduler: { durable: true },
 }
 let local_producer = server spawn --name local-producer --directory $directory --config $config

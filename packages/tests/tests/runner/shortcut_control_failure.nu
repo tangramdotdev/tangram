@@ -6,7 +6,7 @@ for kind in [sandbox process] {
 	let root_token = random chars
 	let remote = server spawn --name $'remote-($kind)' --config {
 		authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-		indexer: { queue: { durable: true } },
+		indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 		roles: [api indexer scheduler],
 		scheduler: { default_cpu: 1, default_memory: 1_073_741_824, durable: true },
 	}

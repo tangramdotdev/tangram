@@ -57,17 +57,19 @@ pub struct Indexer {
 struct ShutdownArgs<'a> {
 	changed: &'a tokio::sync::Notify,
 	checkpoints: &'a queue::CheckpointSender,
+	queues: &'a queue::Queues,
 	state: &'a Mutex<IndexerState>,
 	tasks: Tasks,
 }
 
+/// The state of the indexer that is not about a queue, behind a lock that no queue shares.
 pub struct IndexerState {
 	available: bool,
 	enqueues: usize,
-	queues: queue::Queues,
 }
 
 struct Tasks {
+	archive_queue: SharedTask<tg::Result<()>>,
 	archive_sequence_reservations: SharedTask<tg::Result<()>>,
 	archive_write: SharedTask<tg::Result<()>>,
 	billing_cleanup: Task<tg::Result<()>>,
@@ -75,12 +77,12 @@ struct Tasks {
 	cleaning: Task<tg::Result<()>>,
 	database_index_queue: Task<tg::Result<()>>,
 	permission_update: Task<tg::Result<()>>,
+	index_queue: SharedTask<tg::Result<()>>,
 	index_sequence_reservations: SharedTask<tg::Result<()>>,
 	index_write: SharedTask<tg::Result<()>>,
 	log_cache: Task<tg::Result<()>>,
 	storage_and_metadata_update: Task<tg::Result<()>>,
 	object_cache: Task<tg::Result<()>>,
-	queue: SharedTask<tg::Result<()>>,
 	queue_checkpoints: SharedTask<tg::Result<()>>,
 	request: SharedTask<tg::Result<()>>,
 	usage_aggregation_update: Task<tg::Result<()>>,
@@ -225,22 +227,22 @@ impl Component {
 			id,
 			server: server.clone(),
 		};
-		// Restore a durable queue's sequences, whose unprocessed writes the write tasks read from the cache, or delete the queue items that a previous run of a queue that is not durable left in the cache.
-		let capacity = config.queue.capacity;
-		let queues = if server.config.indexer.queue.durable {
-			let mut queues = queue::Queues::with_indexer(&indexer_state, capacity);
-			queues.reserve_initial_sequences(&indexer).await?;
-			queues
-		} else {
-			indexer.delete_previous_queue_items().await?;
-			queue::Queues::new(capacity)
+		// Create the archive queue and the index queue, each of which restores its own sequences if it is durable.
+		let (archive_queue, archive_queue_receiver) = indexer
+			.create_queue(queue::Kind::Archive, &indexer_state)
+			.await?;
+		let (index_queue, index_queue_receiver) = indexer
+			.create_queue(queue::Kind::Index, &indexer_state)
+			.await?;
+		let queues = queue::Queues {
+			archive: Arc::new(archive_queue),
+			index: Arc::new(index_queue),
 		};
 
-		// Create the shared queue state.
+		// Create the indexer state, which is independent of the queues' states.
 		let state = IndexerState {
 			available: false,
 			enqueues: 0,
-			queues,
 		};
 		let state = Arc::new(Mutex::new(state));
 		let changed = Arc::new(tokio::sync::Notify::new());
@@ -249,37 +251,36 @@ impl Component {
 		// Spawn the archive write task.
 		let archive_write_task = SharedTask::spawn({
 			let indexer = indexer.clone();
-			let changed = changed.clone();
-			let state = state.clone();
-			move |stopper| async move {
-				indexer
-					.write_task(queue::Kind::Archive, &state, &changed, stopper)
-					.await
-			}
+			let queue = queues.archive.clone();
+			move |stopper| async move { indexer.write_task(&queue, stopper).await }
 		});
 
 		// Spawn the index write task.
 		let index_write_task = SharedTask::spawn({
 			let indexer = indexer.clone();
-			let changed = changed.clone();
-			let state = state.clone();
+			let queue = queues.index.clone();
+			move |stopper| async move { indexer.write_task(&queue, stopper).await }
+		});
+
+		// Spawn the archive queue task.
+		let archive_queue_task = SharedTask::spawn({
+			let indexer = indexer.clone();
+			let queue = queues.archive.clone();
 			move |stopper| async move {
-				indexer
-					.write_task(queue::Kind::Index, &state, &changed, stopper)
-					.await
+				tokio::select! {
+					result = indexer.queue_task(&queue, archive_queue_receiver) => result,
+					() = stopper.wait() => Ok(()),
+				}
 			}
 		});
 
-		// Spawn the queue task.
-		let (queue_sender, queue_receiver) =
-			tokio::sync::mpsc::channel(config.queue.channel_capacity);
-		let queue_task = SharedTask::spawn({
+		// Spawn the index queue task.
+		let index_queue_task = SharedTask::spawn({
 			let indexer = indexer.clone();
-			let changed = changed.clone();
-			let state = state.clone();
+			let queue = queues.index.clone();
 			move |stopper| async move {
 				tokio::select! {
-					result = indexer.queue_task(&state, &changed, queue_receiver) => result,
+					result = indexer.queue_task(&queue, index_queue_receiver) => result,
 					() = stopper.wait() => Ok(()),
 				}
 			}
@@ -289,14 +290,15 @@ impl Component {
 		let archive_sequence_reservations_task = SharedTask::spawn({
 			let indexer = indexer.clone();
 			let changed = changed.clone();
+			let queue = queues.archive.clone();
 			let state = state.clone();
 			move |stopper| async move {
-				if !indexer.server.config.indexer.queue.durable {
+				if !queue.options.durable {
 					stopper.wait().await;
 					return Ok(());
 				}
 				tokio::select! {
-					result = indexer.sequence_reservations_task(&state, &changed, queue::Kind::Archive) => result,
+					result = indexer.sequence_reservations_task(&state, &changed, &queue) => result,
 					() = stopper.wait() => Ok(()),
 				}
 			}
@@ -306,14 +308,15 @@ impl Component {
 		let index_sequence_reservations_task = SharedTask::spawn({
 			let indexer = indexer.clone();
 			let changed = changed.clone();
+			let queue = queues.index.clone();
 			let state = state.clone();
 			move |stopper| async move {
-				if !indexer.server.config.indexer.queue.durable {
+				if !queue.options.durable {
 					stopper.wait().await;
 					return Ok(());
 				}
 				tokio::select! {
-					result = indexer.sequence_reservations_task(&state, &changed, queue::Kind::Index) => result,
+					result = indexer.sequence_reservations_task(&state, &changed, &queue) => result,
 					() = stopper.wait() => Ok(()),
 				}
 			}
@@ -322,14 +325,14 @@ impl Component {
 		// Spawn the queue checkpoints task.
 		let queue_checkpoints_task = SharedTask::spawn({
 			let indexer = indexer.clone();
-			let state = state.clone();
+			let queues = queues.clone();
 			move |stopper| async move {
-				if !indexer.server.config.indexer.queue.durable {
+				if !queues.archive.options.durable && !queues.index.options.durable {
 					stopper.wait().await;
 					return Ok(());
 				}
 				tokio::select! {
-					result = indexer.queue_checkpoints_task(&state, checkpoint_receiver) => result,
+					result = indexer.queue_checkpoints_task(&queues, checkpoint_receiver) => result,
 					() = stopper.wait() => Ok(()),
 				}
 			}
@@ -503,13 +506,8 @@ impl Component {
 		// Spawn the wait task.
 		let wait_task = SharedTask::spawn({
 			let indexer = indexer.clone();
-			let state = state.clone();
-			let changed = changed.clone();
-			move |stopper| async move {
-				indexer
-					.wait_task(&state, &changed, wait_receiver, stopper)
-					.await
-			}
+			let queue = queues.index.clone();
+			move |stopper| async move { indexer.wait_task(&queue, wait_receiver, stopper).await }
 		});
 
 		// Subscribe to the indexer's requests, and spawn the request task.
@@ -524,10 +522,10 @@ impl Component {
 			let handler = request::Handler {
 				changed: changed.clone(),
 				indexer: indexer.clone(),
+				queues: queues.clone(),
 				requests: tokio::task::JoinSet::new(),
 				state: state.clone(),
 				wait_sender: wait_sender.clone(),
-				queue_sender: queue_sender.clone(),
 			};
 			let concurrency = config.request.concurrency;
 			let server = server.clone();
@@ -545,6 +543,7 @@ impl Component {
 		}
 
 		let tasks = Tasks {
+			archive_queue: archive_queue_task,
 			archive_sequence_reservations: archive_sequence_reservations_task,
 			archive_write: archive_write_task,
 			billing_cleanup: billing_cleanup_task,
@@ -552,12 +551,12 @@ impl Component {
 			cleaning: cleaning_task,
 			database_index_queue: database_index_queue_task,
 			permission_update: permission_update_task,
+			index_queue: index_queue_task,
 			index_sequence_reservations: index_sequence_reservations_task,
 			index_write: index_write_task,
 			log_cache: log_cache_task,
 			storage_and_metadata_update: storage_and_metadata_update_task,
 			object_cache: object_cache_task,
-			queue: queue_task,
 			queue_checkpoints: queue_checkpoints_task,
 			request: request_task,
 			usage_aggregation_update: usage_aggregation_update_task,
@@ -567,12 +566,13 @@ impl Component {
 
 		// Monitor the request, queue, and write tasks at the indexer level.
 		let mut monitored = [
+			("archive queue", tasks.archive_queue.clone()),
 			("archive write", tasks.archive_write.clone()),
 			("capture", tasks.capture.clone()),
+			("index queue", tasks.index_queue.clone()),
 			("index write", tasks.index_write.clone()),
 			("request", tasks.request.clone()),
 			("wait", tasks.wait.clone()),
-			("queue", tasks.queue.clone()),
 			(
 				"archive sequence reservations",
 				tasks.archive_sequence_reservations.clone(),
@@ -601,6 +601,7 @@ impl Component {
 		let args = ShutdownArgs {
 			changed: &changed,
 			checkpoints: &checkpoint_sender,
+			queues: &queues,
 			state: &state,
 			tasks,
 		};
@@ -646,10 +647,12 @@ impl Indexer {
 		let ShutdownArgs {
 			changed,
 			checkpoints,
+			queues,
 			state,
 			tasks,
 		} = args;
 		let Tasks {
+			archive_queue,
 			archive_sequence_reservations,
 			archive_write,
 			billing_cleanup,
@@ -657,12 +660,12 @@ impl Indexer {
 			cleaning,
 			database_index_queue,
 			permission_update,
+			index_queue,
 			index_sequence_reservations,
 			index_write,
 			log_cache,
 			storage_and_metadata_update,
 			object_cache,
-			queue,
 			queue_checkpoints,
 			request,
 			usage_aggregation_update,
@@ -722,7 +725,7 @@ impl Indexer {
 		}
 
 		// Checkpoint the queues, which the indexer recovers from when it restarts with the same ID.
-		if self.server.config.indexer.queue.durable {
+		if queues.archive.options.durable || queues.index.options.durable {
 			self.checkpoint_queues_with_retry(checkpoints).await?;
 		}
 		request.stop();
@@ -734,7 +737,7 @@ impl Indexer {
 		wait.wait()
 			.await
 			.map_err(|error| tg::error!(!error, "the indexer wait task panicked"))??;
-		// Stop the queue task and its support tasks before the write tasks.
+		// Stop the queue tasks and their support tasks before the write tasks.
 		for (name, task) in [
 			(
 				"archive sequence reservations",
@@ -742,7 +745,8 @@ impl Indexer {
 			),
 			("index sequence reservations", index_sequence_reservations),
 			("queue checkpoints", queue_checkpoints),
-			("queue", queue),
+			("archive queue", archive_queue),
+			("index queue", index_queue),
 		] {
 			task.stop();
 			task.wait()

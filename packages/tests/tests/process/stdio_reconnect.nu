@@ -7,7 +7,7 @@ const proxy_path = path self ../../util/stdio_reset_proxy.js
 let root_token = random chars
 let remote = server spawn --name remote --config {
 	authentication: { root: { token: $root_token } },
-	indexer: { queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
 	scheduler: { durable: true },
 }
