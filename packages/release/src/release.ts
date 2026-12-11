@@ -5,6 +5,7 @@ import * as bootstrap from "./bootstrap.ts";
 import { compile } from "./compile.ts";
 import * as file from "./file.ts";
 import * as image from "./image.ts";
+import * as interrupt from "./interrupt.ts";
 import * as keys from "./keys.ts";
 import * as macos from "./macos.ts";
 import * as package_ from "./package.ts";
@@ -33,6 +34,7 @@ const localBuild = "pass --stage compile --stage package for a local build";
 
 /** Release Tangram, or run another command of the release program. Run `tg run .#release -- --help` for the arguments. */
 const main = async (args: Array<string>) => {
+	interrupt.install();
 	process.chdir(source.root);
 	const command = parse(args.filter((arg) => arg !== "--bootstrap"));
 	if (!args.includes("--bootstrap")) {

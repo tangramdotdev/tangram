@@ -85,7 +85,7 @@ export const atomicWrite = async (file: string, data: string | Uint8Array) => {
 	}
 };
 
-/** Create a temporary directory in a parent directory with a prefix, run a function with it, and remove it afterwards. */
+/** Create a temporary directory in a parent directory with a prefix, run a function with it, and remove it afterwards, also when SIGINT or SIGTERM interrupts the release. */
 export const withTemporaryDirectory = async <T>(
 	parent: string,
 	prefix: string,
@@ -93,8 +93,12 @@ export const withTemporaryDirectory = async <T>(
 ): Promise<T> => {
 	await fs.mkdir(parent, { recursive: true });
 	const directory = await fs.mkdtemp(path.join(parent, prefix));
+	const cleanup = () => {
+		Bun.spawnSync(["chmod", "-R", "u+w", directory]);
+		fsSync.rmSync(directory, { force: true, recursive: true });
+	};
 	try {
-		return await f(directory);
+		return await withCleanup(cleanup, async () => await f(directory));
 	} finally {
 		await remove(directory);
 	}
