@@ -765,10 +765,8 @@ impl Component {
 		&self,
 		server: &Server,
 	) -> tg::Result<Vec<super::HolderMessage>> {
-		// Await indexing if the indexer's queues are durable, because the previous run's writes that the queues recovered may not be applied yet. The indexer accepts requests before the scheduler starts.
-		if server.config.indexer.queue.durable {
-			super::record::index(server).await?;
-		}
+		// Await indexing, because writes that the previous run enqueued may not be applied yet.
+		super::record::index(server).await?;
 
 		// Get the scheduler's ID.
 		let id = Self::scheduler_id(&server.config.scheduler)?;
