@@ -165,6 +165,75 @@ async fn older_propagation_through_a_completed_node_preserves_the_wait_version()
 }
 
 #[tokio::test]
+async fn a_deep_chain_queued_in_one_batch_completes() {
+	run(async |index| {
+		// Put a chain of directories from the leaf up, one write each, so that every node is queued in one batch.
+		let leaf = directory(&[]);
+		let mut ids = vec![leaf.id.clone()];
+		put(index, vec![leaf]).await;
+		for _ in 1..32 {
+			let child = ids.last().unwrap().clone();
+			let parent = directory(&[("child", child)]);
+			ids.push(parent.id.clone());
+			put(index, vec![parent]).await;
+		}
+
+		// Drain the updates and verify that every directory is complete with its depth.
+		drain(index).await;
+		let objects = index.try_get_objects(&ids).await.unwrap();
+		for (depth, object) in objects.into_iter().enumerate() {
+			let object = object.unwrap();
+			assert!(
+				object.complete(),
+				"the directory at depth {depth} is incomplete"
+			);
+			let count = u64::try_from(depth).unwrap() + 1;
+			assert_eq!(object.metadata.subtree.count, Some(count));
+			assert_eq!(object.metadata.subtree.depth, Some(count));
+		}
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn a_wide_directory_queued_in_one_batch_with_its_children_completes() {
+	run(async |index| {
+		// Put a directory with distinct children in one write, so that the directory and its children are queued in one batch.
+		let leaf = directory(&[]);
+		let children = (0..1000)
+			.map(|index| directory(&[(&format!("leaf{index}"), leaf.id.clone())]))
+			.collect::<Vec<_>>();
+		let names = (0..children.len())
+			.map(|index| format!("child{index}"))
+			.collect::<Vec<_>>();
+		let entries = names
+			.iter()
+			.zip(&children)
+			.map(|(name, child)| (name.as_str(), child.id.clone()))
+			.collect::<Vec<_>>();
+		let parent = directory(&entries);
+		let mut objects = vec![parent.clone(), leaf.clone()];
+		objects.extend(children.iter().cloned());
+		put(index, objects).await;
+
+		// Drain the updates and verify that every node is complete.
+		drain(index).await;
+		let ids = children
+			.iter()
+			.map(|child| child.id.clone())
+			.chain([leaf.id, parent.id.clone()])
+			.collect::<Vec<_>>();
+		let objects = index.try_get_objects(&ids).await.unwrap();
+		for (id, object) in ids.iter().zip(objects) {
+			assert!(object.unwrap().complete(), "the object {id} is incomplete");
+		}
+		let expected = 2 * u64::try_from(children.len()).unwrap() + 1;
+		assert_eq!(count(index, &parent.id).await, Some(expected));
+	})
+	.await;
+}
+
+#[tokio::test]
 async fn duplicate_updates_are_idempotent() {
 	run(async |index| {
 		// Put a directory whose child is complete.

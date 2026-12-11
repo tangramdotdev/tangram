@@ -261,6 +261,18 @@ async fn try_get_process(
 		.unwrap()
 }
 
+/// Run the storage and metadata updates until the queue is empty.
+async fn drain(index: &Index) {
+	for _ in 0..100 {
+		let arg =
+			crate::tests::update_arg(tangram_index::update::Kind::StorageAndMetadata, 1024, 0, 1);
+		if index.update(arg).await.unwrap().count == 0 {
+			return;
+		}
+	}
+	panic!("the storage and metadata updates did not drain");
+}
+
 #[tokio::test]
 async fn rewriting_process_data_replaces_its_fragments() {
 	let Some(options) = options() else {
@@ -992,6 +1004,66 @@ async fn the_clean_keeps_what_was_touched_after_the_oldest_unfinished_process_wa
 		assert_eq!(processes, expected);
 		assert_eq!(cutoff, None);
 		assert_eq!(unfinished_processes(index).await, Vec::new());
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn a_process_queued_in_one_batch_with_its_children_and_objects_completes() {
+	let Some(options) = options() else {
+		return;
+	};
+	super::run(&options, async |index| {
+		// Create the objects of the processes.
+		let leaf = super::directory(&[]);
+		let command = super::directory(&[("leaf", leaf.id.clone())]);
+		let output = super::directory(&[("output", leaf.id.clone())]);
+
+		// Create a finished parent and its finished children, which share the objects.
+		let parent = tg::process::Id::new();
+		let children = (0..4).map(|_| tg::process::Id::new()).collect::<Vec<_>>();
+		let arg = |id: &tg::process::Id, children: &[tg::process::Id]| {
+			let data = process_data(tg::process::Status::Finished, String::new());
+			let mut arg = process_arg(id, data);
+			arg.children = Some(
+				children
+					.iter()
+					.map(|child| tg::process::data::Child {
+						cached: false,
+						process: tg::Referent::with_node(child.clone()),
+					})
+					.collect(),
+			);
+			arg.command = Some(vec![command.id.clone()]);
+			arg.command_id = command.id.clone();
+			arg.error = Some(tg::update::Update::Clear);
+			arg.log = Some(tg::update::Update::Clear);
+			arg.output = Some(tg::update::Update::Set(vec![output.id.clone()]));
+			arg
+		};
+
+		// Put the objects and the processes in one write, so that every node is queued in one batch.
+		let objects = [leaf, command.clone(), output.clone()]
+			.into_iter()
+			.map(|object| tangram_index::Write::PutObject(Box::new(object)));
+		let processes = std::iter::once(arg(&parent, &children))
+			.chain(children.iter().map(|child| arg(child, &[])))
+			.map(|process| tangram_index::Write::PutProcess(Box::new(process)));
+		let writes = objects.chain(processes).collect();
+		let write = tangram_index::write::Arg { writes };
+		index.write(write).await.unwrap().unwrap();
+
+		// Drain the updates and verify that every process is complete.
+		drain(index).await;
+		for id in children.iter().chain([&parent]) {
+			let process = try_get_process(index, id).await.unwrap();
+			assert!(process.complete(), "the process {id} is incomplete");
+		}
+		let process = try_get_process(index, &parent).await.unwrap();
+		assert_eq!(process.metadata.subtree.count, Some(5));
+		assert_eq!(process.metadata.subtree.depth, Some(2));
+		assert_eq!(process.metadata.node.command_objects.count, Some(2));
+		assert_eq!(process.metadata.node.output_objects.count, Some(2));
 	})
 	.await;
 }
