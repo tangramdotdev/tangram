@@ -1245,7 +1245,7 @@ pub struct IndexerQueue {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub durable: Option<bool>,
 
-	/// The number of queue items that a write task reads from the cache's queues at once. The default is 1,024.
+	/// The maximum number of queue items that a write task reads from the cache's queues at once, which is also limited to the number of its free tasks. The default is 1,024.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_batch_size: Option<u64>,
 }

@@ -97,6 +97,66 @@ async fn leaves_the_writes_of_a_durable_queue_after_the_stop() {
 	assert_eq!(read_sequence, 1);
 }
 
+#[tokio::test]
+async fn reads_no_more_queue_items_than_there_are_free_tasks() {
+	// Overflow ten sequences' writes to the cache, and stop before the queue is processed.
+	let state = IndexerState {
+		available: false,
+		enqueues: 0,
+		queues: Queues::new(1),
+	};
+	let state = Arc::new(Mutex::new(state));
+	let mut items = BTreeMap::new();
+	for _ in 0..10 {
+		let mut state = state.lock().unwrap();
+		let sequence = state.queues.try_allocate_sequence(Kind::Index).unwrap();
+		let arg = tangram_index::write::Arg { writes: Vec::new() };
+		state.queues.insert_item(Kind::Index, sequence);
+		state.queues.finish_queue_item_write(Kind::Index, sequence);
+		items.insert(sequence, bytes::Bytes::from(arg.serialize().unwrap()));
+	}
+	let changed = Arc::new(tokio::sync::Notify::new());
+	let stopper = Stopper::new();
+	stopper.stop();
+
+	// Process the queue with a batch size larger than the concurrency, recording the largest range read.
+	let largest = Arc::new(AtomicUsize::new(0));
+	let processed = Arc::new(AtomicUsize::new(0));
+	let queue = ProcessQueue {
+		batch_size: 100,
+		changed: &changed,
+		concurrency: 2,
+		kind: Kind::Index,
+		state: &state,
+		stopper: &stopper,
+	};
+	let read = |start: u64, end: u64| {
+		largest.fetch_max(usize::try_from(end - start).unwrap(), Ordering::SeqCst);
+		let items = items
+			.range(start..end)
+			.map(|(sequence, payload)| (*sequence, payload.clone()))
+			.collect::<Vec<_>>();
+		async move { Ok(items) }
+	};
+	let process = |work: crate::queue::Work| {
+		let processed = processed.clone();
+		let state = state.clone();
+		async move {
+			processed.fetch_add(1, Ordering::SeqCst);
+			state
+				.lock()
+				.unwrap()
+				.queues
+				.complete(Kind::Index, work.sequence);
+			Ok(())
+		}
+	};
+	process_queue(queue, read, process).await.unwrap();
+
+	assert_eq!(processed.load(Ordering::SeqCst), 10);
+	assert_eq!(largest.load(Ordering::SeqCst), 2);
+}
+
 fn object_write(name: &str, cached: bool) -> tangram_index::Write {
 	let arg = tangram_index::object::put::Arg {
 		account: None,

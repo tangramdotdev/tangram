@@ -298,12 +298,14 @@ where
 	loop {
 		let notified = changed.notified();
 
-		// Process the writes in sequence order up to the concurrency, reading the writes that are only in the cache a batch at a time.
+		// Process the writes in sequence order up to the concurrency, reading the writes that are only in the cache a batch at a time, and no more queue items than there are free tasks, so that the queue items held in memory do not exceed the concurrency.
 		while (!stopped || drain) && tasks.len() < concurrency {
 			if let Some(work) = read_items.pop_front() {
 				tasks.spawn(process(work));
 				continue;
 			}
+			let free = u64::try_from(concurrency - tasks.len()).unwrap_or(u64::MAX);
+			let batch_size = batch_size.min(free);
 			let next = state.lock().unwrap().queues.pop_writes(kind, batch_size);
 			match next {
 				None => break,

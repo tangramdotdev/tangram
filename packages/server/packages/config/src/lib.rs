@@ -766,7 +766,7 @@ pub struct IndexerQueue {
 	/// Whether the queues are written to the cache, with their sequences reserved in the index, so that the indexer recovers them when it restarts.
 	pub durable: bool,
 
-	/// The number of queue items that a write task reads from the cache's queues at once.
+	/// The maximum number of queue items that a write task reads from the cache's queues at once, which is also limited to the number of its free tasks.
 	pub read_batch_size: u64,
 }
 
