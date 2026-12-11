@@ -1442,23 +1442,10 @@ impl Component {
 					index_receiver
 						.await
 						.map_err(|_| tg::error!("the process connection failed before indexing"))?;
-					let inner = session.clone();
-					let task = async move {
-						component
-							.index_finished_process_task(&inner, arg)
-							.boxed()
-							.await
-					}
-					.in_current_span()
-					.boxed();
-					session
-						.server
-						.components
-						.indexer
-						.spawn_index_task(task)
-						.wait()
+					component
+						.index_finished_process_task(&session, arg)
+						.boxed()
 						.await
-						.map_err(|_| tg::error!("the finished process index task panicked"))?
 				}
 				.in_current_span()
 			}
@@ -1713,6 +1700,14 @@ impl Component {
 		if let Err(error) = &result {
 			tracing::error!(error = %error.trace(), process = %id, "failed to index the finished process");
 		}
+		tangram_server_core::checkpoint!(
+			session.server,
+			"index.write.finished",
+			command_object_permission = false,
+			finished_process = true,
+			runner = true
+		)
+		.await;
 		result?;
 		tracing::debug!(process = %id, "indexed the finished process");
 

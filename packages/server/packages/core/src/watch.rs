@@ -3,7 +3,6 @@ use {
 	futures::future::BoxFuture,
 	std::{path::PathBuf, sync::Arc},
 	tangram_client::prelude::*,
-	tangram_futures::task::Shared,
 	tangram_http::body::Boxed as BoxBody,
 	tangram_server_checkin_core::{Graph, Solutions},
 };
@@ -30,19 +29,31 @@ pub struct Snapshot {
 
 pub struct CreateArg<'a> {
 	pub graph: Graph,
+
+	/// The enqueue of the checkin's index writes, which the watch awaits without holding its state, and whose result a snapshot of the checkin's version waits for, so that none is created before an indexer accepts its writes.
+	pub index: BoxFuture<'a, tg::Result<()>>,
+
 	pub lock: Option<Arc<tg::graph::data::Leaf>>,
+
 	pub next: usize,
+
 	pub solutions: Solutions,
-	pub spawn_index_task: Box<dyn FnOnce() -> Shared<tg::Result<()>> + Send + 'a>,
 }
 
 pub struct UpdateArg<'a> {
 	pub graph: Graph,
+
+	/// The enqueue of the checkin's index writes, which the watch awaits without holding its state, and whose result a snapshot of the checkin's version waits for, so that none is created before an indexer accepts its writes.
+	pub index: BoxFuture<'a, tg::Result<()>>,
+
 	pub lock: Option<Arc<tg::graph::data::Leaf>>,
+
 	pub lock_write: Option<LockWrite>,
+
 	pub next: usize,
+
 	pub solutions: Solutions,
-	pub spawn_index_task: Box<dyn FnOnce() -> Shared<tg::Result<()>> + Send + 'a>,
+
 	pub version: u64,
 }
 

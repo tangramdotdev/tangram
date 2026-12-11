@@ -848,7 +848,7 @@ impl Component {
 			);
 		}
 
-		// Create or update the watcher and spawn its index task.
+		// Create or update the watcher, which enqueues the index writes, or enqueue them without a watcher.
 		if session
 			.server
 			.config
@@ -883,15 +883,14 @@ impl Component {
 			// Create or update the watcher.
 			match watch_observation {
 				WatchObservation::Present { id, version } => {
-					let spawn_index_task =
-						Box::new(|| Self::checkin_index_task(session, index_arg, &arg, root));
+					let index = Self::checkin_enqueue_index(session, index_arg, &arg, root).boxed();
 					let update_arg = watch::UpdateArg {
 						graph: graph.clone(),
+						index,
 						lock,
 						lock_write,
 						next,
 						solutions,
-						spawn_index_task,
 						version,
 					};
 					session
@@ -902,14 +901,13 @@ impl Component {
 						.await?;
 				},
 				WatchObservation::Vacant => {
-					let spawn_index_task =
-						Box::new(|| Self::checkin_index_task(session, index_arg, &arg, root));
+					let index = Self::checkin_enqueue_index(session, index_arg, &arg, root).boxed();
 					let create_arg = watch::CreateArg {
 						graph: graph.clone(),
+						index,
 						lock,
 						next,
 						solutions,
-						spawn_index_task,
 					};
 					session
 						.server
