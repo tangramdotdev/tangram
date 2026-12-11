@@ -1195,6 +1195,7 @@ impl Component {
 		// Create the index message.
 		let index_message = tangram_index::object::put::Arg {
 			account: None,
+			cached: true,
 			checkout: None,
 			children: children_ids,
 			id: id.clone(),
@@ -1343,6 +1344,7 @@ impl Component {
 		data.children(&mut children);
 		let mut put_object_arg = tangram_index::object::put::Arg {
 			account: None,
+			cached: false,
 			checkout: None,
 			children,
 			id: id.clone(),
@@ -1798,6 +1800,7 @@ impl Component {
 		// Create the index message.
 		let index_message = tangram_index::object::put::Arg {
 			account: None,
+			cached: true,
 			checkout: None,
 			children: children_ids,
 			id: id.clone(),

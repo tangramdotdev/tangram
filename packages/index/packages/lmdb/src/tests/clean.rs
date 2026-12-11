@@ -40,6 +40,7 @@ async fn object_output_includes_the_deleted_put_and_touched_at() {
 		let id = tg::object::Id::new(tg::object::Kind::Blob, &vec![0].into());
 		let object = tangram_index::object::put::Arg {
 			account: None,
+			cached: false,
 			checkout: None,
 			children: BTreeSet::new(),
 			id: id.clone(),
@@ -86,6 +87,7 @@ async fn deleting_a_process_deletes_all_permissions_it_holds() {
 	let put_object = |id| {
 		tangram_index::Write::PutObject(Box::new(tangram_index::object::put::Arg {
 			account: None,
+			cached: false,
 			checkout: None,
 			children: BTreeSet::new(),
 			id,
@@ -190,6 +192,7 @@ async fn account_and_entity_candidates_share_the_clean_batch() {
 		writes: vec![
 			tangram_index::Write::PutObject(Box::new(tangram_index::object::put::Arg {
 				account: None,
+				cached: false,
 				checkout: None,
 				children: BTreeSet::new(),
 				id: object.clone(),
@@ -282,6 +285,7 @@ async fn cleaning_respects_each_kind_cutoff() {
 			);
 			let arg = tangram_index::object::put::Arg {
 				account: None,
+				cached: false,
 				checkout: None,
 				children: BTreeSet::new(),
 				id,

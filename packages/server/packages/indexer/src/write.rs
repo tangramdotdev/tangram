@@ -202,17 +202,10 @@ impl Indexer {
 		&self,
 		arg: tangram_index::write::Arg,
 	) -> tg::Result<tg::Result<()>> {
-		// Wait for the object puts before applying the writes.
-		let puts = arg
-			.writes
-			.iter()
-			.filter_map(|write| match write {
-				tangram_index::Write::PutObject(arg) => Some((arg.id.clone(), arg.put)),
-				_ => None,
-			})
-			.collect::<BTreeSet<_>>();
+		// Wait for the cache puts of the object writes that are not cached, whose puts may still be in flight, and discard the entry if one of them never reaches the cache.
+		let puts = uncached_object_puts(&arg);
 		let missing = self
-			.wait_for_object_put_batch(&self.server.config.indexer.index_writer.retry, puts)
+			.wait_for_object_put_batch(&self.server.config.object.put.concurrent_cache_retry, puts)
 			.await?;
 		if let Some((id, put)) = missing.first() {
 			tracing::error!(%id, ?put, missing_count = missing.len(), "discarding an index queue entry because an object put is absent from the cache");
@@ -347,4 +340,15 @@ where
 	}
 
 	Ok(())
+}
+
+/// Get the puts of an index write's object writes that do not say that their objects are in the cache, which are the only ones that the indexer waits for in the cache.
+fn uncached_object_puts(arg: &tangram_index::write::Arg) -> BTreeSet<(tg::object::Id, [u8; 16])> {
+	arg.writes
+		.iter()
+		.filter_map(|write| match write {
+			tangram_index::Write::PutObject(arg) if !arg.cached => Some((arg.id.clone(), arg.put)),
+			_ => None,
+		})
+		.collect()
 }

@@ -1159,7 +1159,10 @@ impl Config {
 		validate_retry(&self.indexer.request.retry, "indexer request")?;
 		validate_retry(&self.indexer.retry, "indexer")?;
 		validate_retry(&self.indexer.archive_writer.retry, "indexer archive writer")?;
-		validate_retry(&self.indexer.index_writer.retry, "indexer index writer")?;
+		validate_retry(
+			&self.object.put.concurrent_cache_retry,
+			"object put concurrent cache",
+		)?;
 		validate_retry(&self.process.push_retry, "process push")?;
 		validate_retry(&self.process.stdio_open_retry, "process stdio open")?;
 		validate_retry(&self.process.stdio_relay_retry, "process stdio relay")?;

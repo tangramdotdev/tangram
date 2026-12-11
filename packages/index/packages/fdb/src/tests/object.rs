@@ -3,6 +3,7 @@ use {super::super::Index, std::collections::BTreeSet, tangram_client::prelude::*
 fn object_arg(id: &tg::object::Id) -> tangram_index::object::put::Arg {
 	tangram_index::object::put::Arg {
 		account: None,
+		cached: false,
 		checkout: None,
 		children: BTreeSet::new(),
 		id: id.clone(),

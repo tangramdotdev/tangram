@@ -6,6 +6,10 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "Option::is_none")]
 	pub account: Option<crate::usage::Account>,
 
+	/// Whether the producer guarantees that the object's cache put completed before this write was enqueued or written, so that the indexer can apply the write without checking the cache. False means that the put may still be in flight. The index does not store it.
+	#[tangram_serialize(default, id = 10, skip_serializing_if = "std::ops::Not::not")]
+	pub cached: bool,
+
 	#[tangram_serialize(id = 0)]
 	pub checkout: Option<tg::artifact::Id>,
 
@@ -76,5 +80,40 @@ impl Arg {
 			));
 		}
 		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use {super::Arg, std::collections::BTreeSet, tangram_client::prelude::*};
+
+	fn arg(cached: bool) -> Arg {
+		Arg {
+			account: None,
+			cached,
+			checkout: None,
+			children: BTreeSet::new(),
+			id: tg::blob::Id::new(b"blob").into(),
+			metadata: tg::object::Metadata::default(),
+			permissions: Vec::new(),
+			put: [1; 16],
+			storage: super::Set::NODE,
+			time_to_touch: std::time::Duration::ZERO,
+			touched_at: 0,
+		}
+	}
+
+	#[test]
+	fn cached_round_trips_and_defaults_to_false() {
+		// A cached write keeps its flag through serialization.
+		let bytes = tangram_serialize::to_vec(&arg(true)).unwrap();
+		let decoded = tangram_serialize::from_slice::<Arg>(&bytes).unwrap();
+		assert!(decoded.cached);
+
+		// A write that does not say that its object is cached omits the field and decodes as not cached.
+		let bytes_uncached = tangram_serialize::to_vec(&arg(false)).unwrap();
+		assert!(bytes_uncached.len() < bytes.len());
+		let decoded = tangram_serialize::from_slice::<Arg>(&bytes_uncached).unwrap();
+		assert!(!decoded.cached);
 	}
 }

@@ -239,6 +239,7 @@ mod tests {
 			}
 			let arg = tangram_index::object::put::Arg {
 				account: None,
+				cached: false,
 				checkout: None,
 				children,
 				id: tg::object::Id::from(tg::blob::Id::new(b"object")),

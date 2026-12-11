@@ -693,8 +693,6 @@ pub struct IndexerArchiveWriter {
 pub struct IndexerIndexWriter {
 	pub concurrency: usize,
 
-	pub retry: Retry,
-
 	pub sequence_reservation_size: u64,
 }
 
@@ -857,6 +855,8 @@ pub struct Object {
 
 	pub permission_time_to_touch: Duration,
 
+	pub put: ObjectPut,
+
 	pub put_timeout: Duration,
 
 	pub queue_checkpoint_interval: Duration,
@@ -866,6 +866,15 @@ pub struct Object {
 	pub time_to_live: Duration,
 
 	pub time_to_touch: Duration,
+}
+
+#[derive(Clone, Debug)]
+pub struct ObjectPut {
+	/// Whether this server, when it puts an object, writes it to the cache concurrently with enqueueing its index and archive writes, instead of before. Its object writes then say that the object may not be in the cache yet, so that the indexer waits for it.
+	pub concurrent: bool,
+
+	/// The retry for an indexer's wait for the cache put of an object write that does not say that its object is in the cache, before it discards the index write.
+	pub concurrent_cache_retry: Retry,
 }
 
 #[derive(Clone, Debug)]
@@ -2750,7 +2759,6 @@ impl Default for IndexerIndexWriter {
 	fn default() -> Self {
 		Self {
 			concurrency: 64,
-			retry: queue_retry_default(),
 			sequence_reservation_size: 1024,
 		}
 	}
@@ -2912,11 +2920,21 @@ impl Default for Object {
 			cache: None,
 			permission_time_to_live: default_object_permission_time_to_live(),
 			permission_time_to_touch: default_time_to_touch(),
+			put: ObjectPut::default(),
 			put_timeout: default_object_put_timeout(),
 			queue_checkpoint_interval: Duration::from_secs(1),
 			queue_recovery_batch_size: 1024,
 			time_to_live: default_time_to_live(),
 			time_to_touch: default_time_to_touch(),
+		}
+	}
+}
+
+impl Default for ObjectPut {
+	fn default() -> Self {
+		Self {
+			concurrent: false,
+			concurrent_cache_retry: queue_retry_default(),
 		}
 	}
 }

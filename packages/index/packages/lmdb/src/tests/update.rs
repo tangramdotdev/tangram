@@ -144,6 +144,7 @@ async fn process_permissions_promote_to_non_expiring_direct_permissions() {
 	let put_object = |id: tg::object::Id, children| {
 		tangram_index::Write::PutObject(Box::new(tangram_index::object::put::Arg {
 			account: None,
+			cached: false,
 			checkout: None,
 			children,
 			id,
@@ -853,6 +854,7 @@ async fn materialized_permissions_are_rewritten_only_when_their_expiration_moves
 	let subject = tg::authorization::Subject::User(tg::user::Id::new());
 	let put_object = tangram_index::object::put::Arg {
 		account: None,
+		cached: false,
 		checkout: None,
 		children: BTreeSet::from([child.clone()]),
 		id: parent.clone(),
@@ -1031,6 +1033,7 @@ fn node_log_objects() -> tg::authorization::Permission {
 async fn put_log_object(index: &Index, log: &tg::object::Id) {
 	let object = tangram_index::object::put::Arg {
 		account: None,
+		cached: false,
 		checkout: None,
 		children: BTreeSet::new(),
 		id: log.clone(),
@@ -1147,6 +1150,7 @@ fn put_parent_object_writes(
 ) -> Vec<tangram_index::Write> {
 	let put_object = tangram_index::object::put::Arg {
 		account: None,
+		cached: false,
 		checkout: None,
 		children: BTreeSet::from([child.clone()]),
 		id: parent.clone(),
