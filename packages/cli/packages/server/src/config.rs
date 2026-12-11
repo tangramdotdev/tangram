@@ -13,7 +13,7 @@ use {
 			IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerIndexWriter, IndexerLogCache,
 			IndexerObjectCache, IndexerPartitions, IndexerQueue, IndexerRequest, IndexerUpdate,
 			IndexerUpdates, Insecure, JavaScript, JavaScriptEngine, LmdbCache, LmdbIndex,
-			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, Pagination,
+			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, ObjectPut, Pagination,
 			PermissionSearch, PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
 			PostgresDatabaseConnection, Process, Progress, Read, Reconnect, Region, Remote,
 			RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner, RunnerBackend,
@@ -1092,9 +1092,6 @@ fn resolve_indexer_index_writer(source: IndexerIndexWriter) -> server::IndexerIn
 	if let Some(value) = source.concurrency {
 		target.concurrency = value;
 	}
-	if let Some(source) = source.retry {
-		target.retry = resolve_retry_with_default(source, target.retry);
-	}
 	if let Some(value) = source.sequence_reservation_size {
 		target.sequence_reservation_size = value;
 	}
@@ -1403,6 +1400,9 @@ fn resolve_object(source: &Object) -> server::Object {
 	if let Some(value) = source.permission_time_to_touch {
 		target.permission_time_to_touch = value;
 	}
+	if let Some(source) = source.put {
+		target.put = resolve_object_put(source);
+	}
 	if let Some(value) = source.put_timeout {
 		target.put_timeout = value;
 	}
@@ -1419,6 +1419,17 @@ fn resolve_object(source: &Object) -> server::Object {
 		target.time_to_touch = value;
 	}
 
+	target
+}
+
+fn resolve_object_put(source: ObjectPut) -> server::ObjectPut {
+	let mut target = server::ObjectPut::default();
+	if let Some(value) = source.concurrent {
+		target.concurrent = value;
+	}
+	if let Some(source) = source.retry {
+		target.retry = resolve_retry_with_default(source, target.retry);
+	}
 	target
 }
 
@@ -3495,16 +3506,19 @@ mod tests {
 				},
 				"index_writer": {
 					"concurrency": 42,
+					"sequence_reservation_size": 300,
+				},
+			},
+			"object": {
+				"put": {
+					"concurrent": true,
 					"retry": {
 						"backoff": 0.04,
 						"jitter": 0.05,
 						"max_delay": 0.06,
 						"max_retries": 7,
 					},
-					"sequence_reservation_size": 300,
 				},
-			},
-			"object": {
 				"put_timeout": 0.15,
 				"queue_checkpoint_interval": 0.2,
 			},
@@ -3544,19 +3558,11 @@ mod tests {
 		assert_eq!(target.indexer.archive_writer.retry.max_retries, 4);
 		assert_eq!(target.indexer.index_writer.concurrency, 42);
 		assert_eq!(target.indexer.index_writer.sequence_reservation_size, 300);
-		assert_eq!(
-			target.indexer.index_writer.retry.backoff,
-			Duration::from_millis(40)
-		);
-		assert_eq!(
-			target.indexer.index_writer.retry.jitter,
-			Duration::from_millis(50)
-		);
-		assert_eq!(
-			target.indexer.index_writer.retry.max_delay,
-			Duration::from_millis(60)
-		);
-		assert_eq!(target.indexer.index_writer.retry.max_retries, 7);
+		assert!(target.object.put.concurrent);
+		assert_eq!(target.object.put.retry.backoff, Duration::from_millis(40));
+		assert_eq!(target.object.put.retry.jitter, Duration::from_millis(50));
+		assert_eq!(target.object.put.retry.max_delay, Duration::from_millis(60));
+		assert_eq!(target.object.put.retry.max_retries, 7);
 		assert_eq!(target.object.put_timeout, Duration::from_millis(150));
 		assert_eq!(
 			target.object.queue_checkpoint_interval,

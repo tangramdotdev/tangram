@@ -1126,9 +1126,6 @@ pub struct IndexerIndexWriter {
 	pub concurrency: Option<usize>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry: Option<Retry>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sequence_reservation_size: Option<u64>,
 }
 
@@ -1408,6 +1405,9 @@ pub struct Object {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub permission_time_to_touch: Option<Duration>,
 
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub put: Option<ObjectPut>,
+
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub put_timeout: Option<Duration>,
@@ -1426,6 +1426,18 @@ pub struct Object {
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(alias = "ttt", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_touch: Option<Duration>,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectPut {
+	/// Whether a put writes an object to the cache concurrently with enqueueing its index and archive writes, which the indexer then waits for in the cache, instead of after the cache put. Every server in a deployment must set this consistently: a server that puts concurrently needs indexers that set it too, or an object that never reached the cache can be indexed. The default is false.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub concurrent: Option<bool>,
+
+	/// The retry for an indexer's wait for a concurrent put to reach the cache before it discards the index write.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub retry: Option<Retry>,
 }
 
 #[serde_as]

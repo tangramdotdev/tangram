@@ -153,7 +153,7 @@ merge! {
 	}
 	super::IndexerArchiveWriter { concurrency, retry: section, sequence_reservation_size }
 	super::IndexerEnqueue { request_size, retry: section }
-	super::IndexerIndexWriter { concurrency, retry: section, sequence_reservation_size }
+	super::IndexerIndexWriter { concurrency, sequence_reservation_size }
 	super::IndexerBillingCleanup { poll_interval, webhook_time_to_live }
 	super::IndexerCache { poll_interval }
 	super::IndexerObjectCache { partitions: section }
@@ -181,6 +181,7 @@ merge! {
 		cache: section,
 		permission_time_to_live,
 		permission_time_to_touch,
+		put: section,
 		put_timeout,
 		queue_checkpoint_interval,
 		queue_recovery_batch_size,
@@ -188,6 +189,7 @@ merge! {
 		time_to_touch,
 	}
 	super::ObjectCache { batch_size, capacity, partition_total, poll_interval }
+	super::ObjectPut { concurrent, retry: section }
 	super::Process {
 		attach: section,
 		children_wakeup_interval,

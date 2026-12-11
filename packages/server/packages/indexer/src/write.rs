@@ -202,21 +202,22 @@ impl Indexer {
 		&self,
 		arg: tangram_index::write::Arg,
 	) -> tg::Result<tg::Result<()>> {
-		// Wait for the object puts before applying the writes.
-		let puts = arg
-			.writes
-			.iter()
-			.filter_map(|write| match write {
-				tangram_index::Write::PutObject(arg) => Some((arg.id.clone(), arg.put)),
-				_ => None,
-			})
-			.collect::<BTreeSet<_>>();
-		let missing = self
-			.wait_for_object_put_batch(&self.server.config.indexer.index_writer.retry, puts)
-			.await?;
-		if let Some((id, put)) = missing.first() {
-			tracing::error!(%id, ?put, missing_count = missing.len(), "discarding an index queue entry because an object put is absent from the cache");
-			return Ok(Ok(()));
+		// Wait for the object puts before applying the writes if puts are concurrent, because then an object put may not have reached the cache. Otherwise, every producer puts its objects to the cache before it enqueues their writes.
+		let config = &self.server.config.object.put;
+		if config.concurrent {
+			let puts = arg
+				.writes
+				.iter()
+				.filter_map(|write| match write {
+					tangram_index::Write::PutObject(arg) => Some((arg.id.clone(), arg.put)),
+					_ => None,
+				})
+				.collect::<BTreeSet<_>>();
+			let missing = self.wait_for_object_put_batch(&config.retry, puts).await?;
+			if let Some((id, put)) = missing.first() {
+				tracing::error!(%id, ?put, missing_count = missing.len(), "discarding an index queue entry because an object put is absent from the cache");
+				return Ok(Ok(()));
+			}
 		}
 		let result = self.component.write_index(&self.server, arg).await?;
 
