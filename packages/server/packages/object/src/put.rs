@@ -11,6 +11,9 @@ use {
 	tangram_server_core::{Server, Session},
 };
 
+#[cfg(test)]
+mod tests;
+
 impl Component {
 	pub async fn put_object(
 		&self,
@@ -501,8 +504,8 @@ impl Component {
 		put: impl Future<Output = tg::Result<()>>,
 		mut arg: tangram_server_core::indexer::EnqueueArg,
 	) -> tg::Result<()> {
-		// Mark the object writes as not cached, because their objects' cache puts may still be in flight when the indexer applies them.
-		Self::set_object_writes_cached(&mut arg.index, false);
+		// Mark the object writes as not cached, because their objects' cache puts may still be in flight when the indexer applies them, and reduce each one's storage to its node, because the indexer may discard a child's write whose put never reaches the cache, and the index derives a stored subtree once every child has one.
+		mark_object_writes_uncached(&mut arg.index);
 		let enqueue = server.components.indexer.enqueue(server, arg);
 		let (put_result, enqueue_result) = future::join(put, enqueue).await;
 		put_result?;
@@ -518,7 +521,7 @@ impl Component {
 	) -> tg::Result<()> {
 		// Put to the cache, and then mark the object writes as cached, because their objects' cache puts completed.
 		put.await?;
-		Self::set_object_writes_cached(&mut arg.index, true);
+		mark_object_writes_cached(&mut arg.index);
 		server
 			.components
 			.indexer
@@ -527,14 +530,6 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to enqueue the writes"))?;
 
 		Ok(())
-	}
-
-	fn set_object_writes_cached(arg: &mut tangram_index::write::Arg, cached: bool) {
-		for write in &mut arg.writes {
-			if let tangram_index::Write::PutObject(arg) = write {
-				arg.cached = cached;
-			}
-		}
 	}
 
 	fn object_archive_write_arg(
@@ -600,5 +595,24 @@ impl Component {
 		.await?;
 
 		Ok(())
+	}
+}
+
+/// Mark the object writes as cached, keeping the storage that their producers gave.
+fn mark_object_writes_cached(arg: &mut tangram_index::write::Arg) {
+	for write in &mut arg.writes {
+		if let tangram_index::Write::PutObject(arg) = write {
+			arg.cached = true;
+		}
+	}
+}
+
+/// Mark the object writes as not cached, and reduce each one's storage to its node, so that an uncached object write claims only its own node.
+fn mark_object_writes_uncached(arg: &mut tangram_index::write::Arg) {
+	for write in &mut arg.writes {
+		if let tangram_index::Write::PutObject(arg) = write {
+			arg.cached = false;
+			arg.storage = tg::object::storage::Set::NODE;
+		}
 	}
 }

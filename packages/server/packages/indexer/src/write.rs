@@ -178,15 +178,22 @@ impl Indexer {
 		&self,
 		arg: tangram_index::write::Arg,
 	) -> tg::Result<tg::Result<()>> {
-		// Wait for the cache puts of the object writes that are not cached, whose puts may still be in flight, and discard the writes if one of them never reaches the cache.
+		// Wait for the cache puts of the object writes that are not cached, whose puts may still be in flight.
 		let puts = uncached_object_puts(&arg);
 		let missing = self
 			.wait_for_object_put_batch(&self.server.config.object.put.concurrent_cache_retry, puts)
 			.await?;
-		if let Some((id, put)) = missing.first() {
-			tracing::error!(%id, ?put, missing_count = missing.len(), "discarding index queue writes because an object put is absent from the cache");
+
+		// Discard the object writes whose objects never reached the cache.
+		let (arg, discarded) = discard_absent_object_writes(arg, &missing);
+		for put in &discarded {
+			tracing::error!(id = %put.id, put = ?put.put, "discarding an object write because the object put is absent from the cache");
+		}
+		if !discarded.is_empty() && arg.is_empty() {
 			return Ok(Ok(()));
 		}
+
+		// Apply the remaining writes.
 		let result = self.component.write_index(&self.server, arg).await?;
 
 		Ok(result)
@@ -344,4 +351,29 @@ fn uncached_object_puts(arg: &tangram_index::write::Arg) -> BTreeSet<(tg::object
 			_ => None,
 		})
 		.collect()
+}
+
+/// Split an index write's writes into the writes to apply and the object writes to discard, which are the object writes whose puts are missing from the cache. An uncached object write claims only its own node, so discarding one never leaves a stored subtree that includes it.
+fn discard_absent_object_writes(
+	arg: tangram_index::write::Arg,
+	missing: &BTreeSet<(tg::object::Id, [u8; 16])>,
+) -> (
+	tangram_index::write::Arg,
+	Vec<tangram_index::object::put::Arg>,
+) {
+	let mut writes = Vec::with_capacity(arg.writes.len());
+	let mut puts = Vec::new();
+	for write in arg.writes {
+		match write {
+			tangram_index::Write::PutObject(put)
+				if missing.contains(&(put.id.clone(), put.put)) =>
+			{
+				puts.push(*put);
+			},
+			write => writes.push(write),
+		}
+	}
+	let arg = tangram_index::write::Arg { writes };
+
+	(arg, puts)
 }
