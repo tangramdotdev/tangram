@@ -1,6 +1,7 @@
 use super::{
-	Arc, AtomicBool, Error, Features, HashMap, Io, IoUring, Mutex, Options, OwnedFd, Passthrough,
-	PassthroughBackings, Path, Provider, RequestLimits, Result, Server, State, WorkerEvent,
+	Arc, AtomicBool, Error, Features, HashMap, Io, IoUring, Mutex, Options, OwnedFd, Owner,
+	Passthrough, PassthroughBackings, Path, Provider, RequestLimits, Result, Server, State,
+	WorkerEvent,
 	connection::{Connection, MountControl},
 	fusermount3,
 	read_write::ReadWriteStartupContext,
@@ -12,6 +13,7 @@ type SqpollRing = IoUring<io_uring::squeue::Entry128>;
 pub(super) struct Mount {
 	pub(super) connection_id: Option<u64>,
 	fd: Arc<OwnedFd>,
+	pub(super) owner: Option<Owner>,
 	pub(super) ready: Option<Arc<MountControl>>,
 }
 
@@ -57,14 +59,17 @@ where
 		let (result, recvfd) = tokio::task::spawn_blocking(move || (Self::mount(&recvfd), recvfd))
 			.await
 			.map_err(Error::other)?;
-		let (fd, connection_id) =
+		let (fd, external) =
 			result.inspect_err(|error| tracing::error!(%error, "failed to mount"))?;
+		let connection_id = external.map(|(connection_id, _)| connection_id);
+		let owner = external.map(|(_, owner)| owner);
 		let ready = connection_id
 			.is_some()
 			.then(|| Arc::new(MountControl::new(recvfd)));
 		let mount = Mount {
 			connection_id,
 			fd,
+			owner,
 			ready,
 		};
 		Ok(mount)
@@ -74,6 +79,7 @@ where
 		// Identify an external connection, which requires an in-namespace remount for a fallback.
 		let external_mount = mount.connection_id.is_some();
 		let auto_unmount = !external_mount;
+		let owner = mount.owner;
 
 		// Prepare the FUSE connection.
 		let supports_no_opendir = provider.supports_no_opendir();
@@ -87,6 +93,7 @@ where
 			auto_unmount,
 			no_opendir_support: connection.features.no_opendir_support,
 			options: config.options,
+			owner,
 			passthrough_backings: Mutex::new(PassthroughBackings::default()),
 			passthrough_enabled: connection.features.passthrough,
 			passthrough_permission_warning_emitted: AtomicBool::new(false),
@@ -333,11 +340,14 @@ where
 		})
 		.await
 		.map_err(Error::other)?;
-		let (fd, connection_id) =
+		let (fd, external) =
 			result.inspect_err(|error| tracing::error!(%error, "failed to remount"))?;
+		let connection_id = external.map(|(connection_id, _)| connection_id);
+		let owner = external.map(|(_, owner)| owner);
 		let mount = Mount {
 			connection_id,
 			fd,
+			owner,
 			ready: Some(ready),
 		};
 

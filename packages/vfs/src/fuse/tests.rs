@@ -117,6 +117,7 @@ where
 		auto_unmount: true,
 		no_opendir_support: false,
 		options: Options::default(),
+		owner: None,
 		passthrough_backings: Mutex::new(PassthroughBackings::default()),
 		passthrough_enabled,
 		passthrough_permission_warning_emitted: AtomicBool::new(false),
@@ -298,8 +299,10 @@ async fn requests_external_mount_fallbacks() {
 		assert_eq!(command[0], EXTERNAL_MOUNT_REMOUNT);
 
 		let fd: OwnedFd = std::fs::File::open("/dev/null").unwrap().into();
-		let connection_id = 42u64;
-		let payload = connection_id.to_le_bytes();
+		let mut payload = [0u8; 16];
+		payload[..8].copy_from_slice(&42u64.to_le_bytes());
+		payload[8..12].copy_from_slice(&7u32.to_le_bytes());
+		payload[12..].copy_from_slice(&8u32.to_le_bytes());
 		let iovecs = [IoSlice::new(&payload)];
 		let fds = [fd.as_fd()];
 		let mut cmsg_space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
@@ -313,6 +316,7 @@ async fn requests_external_mount_fallbacks() {
 		.await
 		.unwrap();
 	assert_eq!(mount.connection_id, Some(42));
+	assert_eq!(mount.owner, Some(Owner { gid: 8, uid: 7 }));
 	assert!(mount.ready.is_some());
 	client.await.unwrap();
 }
@@ -353,8 +357,10 @@ async fn serializes_external_mount_receives_during_fallback() {
 		assert_eq!(command[0], EXTERNAL_MOUNT_REMOUNT);
 
 		let fd: OwnedFd = std::fs::File::open("/dev/null").unwrap().into();
-		let connection_id = 42u64;
-		let payload = connection_id.to_le_bytes();
+		let mut payload = [0u8; 16];
+		payload[..8].copy_from_slice(&42u64.to_le_bytes());
+		payload[8..12].copy_from_slice(&7u32.to_le_bytes());
+		payload[12..].copy_from_slice(&8u32.to_le_bytes());
 		let iovecs = [IoSlice::new(&payload)];
 		let fds = [fd.as_fd()];
 		let mut cmsg_space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
@@ -635,6 +641,22 @@ fn failed_open_response_closes_provider_handle() {
 	server.rollback_response_resources(&fd, 1);
 
 	assert_eq!(closes.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn reports_the_owner_of_a_mount_in_a_sandbox() {
+	// Use the server's own IDs when the mount reports no owner.
+	let attrs = crate::Attrs::new(AttrsInner::Directory);
+	let mut server = server();
+	let owned = server.owned(attrs);
+	assert_eq!((owned.uid, owned.gid), (attrs.uid, attrs.gid));
+
+	// Use the owner that the mount reports.
+	Arc::get_mut(&mut server.0).unwrap().owner = Some(Owner { gid: 8, uid: 7 });
+	let owned = server.owned(attrs);
+	assert_eq!((owned.uid, owned.gid), (7, 8));
+	let attr = Server::<TestProvider>::fuse_attr_out(9, owned);
+	assert_eq!((attr.attr.uid, attr.attr.gid), (7, 8));
 }
 
 #[test]

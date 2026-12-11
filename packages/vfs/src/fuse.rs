@@ -227,6 +227,7 @@ pub struct State<P> {
 	auto_unmount: bool,
 	no_opendir_support: bool,
 	options: Options,
+	owner: Option<Owner>,
 	passthrough_backings: Mutex<PassthroughBackings>,
 	passthrough_enabled: bool,
 	passthrough_permission_warning_emitted: AtomicBool,
@@ -234,6 +235,13 @@ pub struct State<P> {
 	pending_response_resources: Mutex<HashMap<u64, ResponseResources>>,
 	provider: P,
 	task: Mutex<Option<tangram_futures::task::Shared<()>>>,
+}
+
+/// The owner that a mount in a sandbox's user namespace reports for every node, as IDs in that namespace, which is where the kernel interprets them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Owner {
+	gid: u32,
+	uid: u32,
 }
 
 #[derive(Default)]
@@ -466,8 +474,11 @@ fn mount_dev_fuse_once(sendfd: &OwnedFd, path: &Path) -> std::io::Result<()> {
 	let mountinfo = std::fs::read_to_string("/proc/self/mountinfo")?;
 	let connection_id = connection::parse_connection_id(&mountinfo, path)?;
 
-	// Send the descriptor and the connection ID to the server.
-	let payload = connection_id.to_le_bytes();
+	// Send the descriptor, the connection ID, and the mounting user and group to the server, which reports them as the owner of every node, because the kernel interprets the owner in the mount's user namespace, where the server's own IDs may not be mapped.
+	let mut payload = [0u8; 16];
+	payload[..8].copy_from_slice(&connection_id.to_le_bytes());
+	payload[8..12].copy_from_slice(&uid.to_le_bytes());
+	payload[12..].copy_from_slice(&gid.to_le_bytes());
 	let iovecs = [IoSlice::new(&payload)];
 	let fds = [fd.as_fd()];
 	let mut cmsg_space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];

@@ -415,7 +415,7 @@ where
 				let ProviderResponse::GetAttr { attrs } = response else {
 					return Err(Error::from_raw_os_error(libc::EIO));
 				};
-				let out = Self::fuse_attr_out(request.header.nodeid, attrs);
+				let out = Self::fuse_attr_out(request.header.nodeid, self.owned(attrs));
 				Ok(Response::GetAttr(out))
 			},
 			RequestData::GetXattr(request, _) => {
@@ -487,7 +487,7 @@ where
 					return Ok(Response::Lookup(out));
 				};
 				let attrs = attrs.ok_or_else(|| Error::from_raw_os_error(libc::EIO))?;
-				let out = Self::fuse_entry_out_from_attrs(node, attrs);
+				let out = Self::fuse_entry_out_from_attrs(node, self.owned(attrs));
 				Ok(Response::Lookup(out))
 			},
 			RequestData::Open(_) => {
@@ -589,7 +589,7 @@ where
 				let ProviderResponse::GetAttr { attrs } = response else {
 					return Err(Error::from_raw_os_error(libc::EIO));
 				};
-				let attr = Self::fuse_attr_out(request.header.nodeid, attrs);
+				let attr = Self::fuse_attr_out(request.header.nodeid, self.owned(attrs));
 				let out = Self::fuse_statx_out(attr, data.getattr_flags);
 				Ok(Response::Statx(out))
 			},
@@ -670,7 +670,7 @@ where
 
 			let entry = FuseDirentPlusHeader {
 				dirent,
-				entry_out: Self::fuse_entry_out_from_attrs(node, attr),
+				entry_out: Self::fuse_entry_out_from_attrs(node, self.owned(attr)),
 			};
 			response.extend_from_slice(entry.as_bytes());
 			response.extend_from_slice(&name);
@@ -841,6 +841,17 @@ where
 	fn handle_unsupported_request(header: fuse_in_header, request: u32) -> Result<Response> {
 		tracing::trace!(?header, %request, "unsupported request");
 		Err(Error::from_raw_os_error(libc::ENOSYS))
+	}
+
+	/// Replace the owner of a node with the owner that the mount reports, if it reports one.
+	#[must_use]
+	pub(super) fn owned(&self, mut attrs: crate::Attrs) -> crate::Attrs {
+		if let Some(owner) = self.owner {
+			attrs.gid = owner.gid;
+			attrs.uid = owner.uid;
+		}
+
+		attrs
 	}
 
 	#[must_use]
