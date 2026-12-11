@@ -9,7 +9,7 @@ let config = {
 		root: { token: $root_token },
 		users: { providers: { insecure: true } },
 	},
-	indexer: { queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	scheduler: { durable: true },
 }
 let local = server spawn --directory $directory --config $config
@@ -34,7 +34,8 @@ let config = (
 	$local.config
 	| upsert advanced.checkpoints true
 	| upsert authorization.tokens null
-	| upsert indexer.queue.durable false
+	| upsert indexer.archive_queue.durable false
+	| upsert indexer.index_queue.durable false
 	| upsert scheduler.durable false
 )
 

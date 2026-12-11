@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let root_token = random chars
 let config = {
 	authentication: { root: { token: $root_token } },
-	indexer: { id: 'idx_0000000000000000000000000000', queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, id: 'idx_0000000000000000000000000000', index_queue: { durable: true } },
 	roles: [api indexer scheduler],
 	scheduler: { default_cpu: 1, default_memory: 1_073_741_824, durable: true },
 }

@@ -146,7 +146,7 @@ impl Cache {
 			process,
 		})
 		.pack_to_vec();
-		Self::delete_log_range_with_transaction(db, transaction, &start, &end)?;
+		Self::delete_key_range_with_transaction(db, transaction, &start, &end)?;
 		let start = CacheKey::Log(Key::Entry {
 			position: 0,
 			process,
@@ -157,7 +157,7 @@ impl Cache {
 			process,
 		})
 		.pack_to_vec();
-		Self::delete_log_range_with_transaction(db, transaction, &start, &end)?;
+		Self::delete_key_range_with_transaction(db, transaction, &start, &end)?;
 		for stream in [
 			tg::process::stdio::Stream::Stderr,
 			tg::process::stdio::Stream::Stdout,
@@ -174,13 +174,13 @@ impl Cache {
 				stream,
 			})
 			.pack_to_vec();
-			Self::delete_log_range_with_transaction(db, transaction, &start, &end)?;
+			Self::delete_key_range_with_transaction(db, transaction, &start, &end)?;
 		}
 
 		Ok(())
 	}
 
-	fn delete_log_range_with_transaction(
+	pub(super) fn delete_key_range_with_transaction(
 		db: &Db,
 		transaction: &mut lmdb::RwTxn<'_>,
 		start: &[u8],
@@ -191,7 +191,7 @@ impl Cache {
 		loop {
 			let Some((key, _)) = db
 				.get_greater_than_or_equal_to(transaction, &current)
-				.map_err(|error| tg::error!(!error, "failed to iterate the log entries"))?
+				.map_err(|error| tg::error!(!error, "failed to iterate the keys"))?
 			else {
 				break;
 			};
@@ -204,7 +204,7 @@ impl Cache {
 		}
 		for key in keys {
 			db.delete(transaction, &key)
-				.map_err(|error| tg::error!(!error, "failed to delete the log entry"))?;
+				.map_err(|error| tg::error!(!error, "failed to delete a key"))?;
 		}
 
 		Ok(())

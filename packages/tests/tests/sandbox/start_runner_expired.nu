@@ -6,7 +6,7 @@ let root_token = random chars
 let remote = server spawn --name remote --now '2026-01-01T00:00:00Z' --config {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token } },
-	indexer: { queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
 	scheduler: { default_cpu: 1, runner_ttl: 3, durable: true },
 }

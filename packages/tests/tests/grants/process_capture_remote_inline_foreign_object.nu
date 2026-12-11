@@ -6,7 +6,7 @@ let remote_root = random chars
 let runner_root = random chars
 let remote = server spawn --name remote --config {
 	authentication: { root: { token: $remote_root }, users: { providers: { insecure: true } } }
-	indexer: { queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler]
 	scheduler: { durable: true },
 }

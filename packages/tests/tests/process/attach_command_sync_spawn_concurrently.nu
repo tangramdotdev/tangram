@@ -8,7 +8,7 @@ let store = { object_max_batch: 1 }
 let remote = server spawn --name remote --config {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-	indexer: { queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
 	scheduler: { durable: true },
 	sync: { get: { store: { lmdb: $store, memory: $store, scylla: $store } } },

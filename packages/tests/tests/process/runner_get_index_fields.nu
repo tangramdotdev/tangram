@@ -7,7 +7,7 @@ let instance = instance --primary-region a --regions [{ name: a }]
 let remote = server spawn --instance $instance --region a --url (instance region url $instance a) --name remote --config {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-	indexer: { queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
 	scheduler: { durable: true },
 }

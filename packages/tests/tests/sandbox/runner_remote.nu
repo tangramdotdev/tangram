@@ -7,7 +7,7 @@ let remote = server spawn --name remote --config {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token } },
 	control: { read_timeout: 0.25 },
-	indexer: { cleaning: {}, queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, cleaning: {}, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
 	sandbox: { ttl: 0 },
 	scheduler: { durable: true },

@@ -8,7 +8,7 @@ for location in [local remote] {
 		advanced: { checkpoints: true },
 		authentication: { root: { token: $root_token } },
 		control: { read_timeout: 0.25 },
-		indexer: { queue: { durable: true } },
+		indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 		process: { ttl: 2 },
 		sandbox: { ttl: 2 },
 		roles: (if $location == local { [api indexer runner scheduler] } else { [api indexer scheduler] }),

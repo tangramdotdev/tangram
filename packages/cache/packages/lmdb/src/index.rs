@@ -25,6 +25,15 @@ impl Cache {
 		Ok(())
 	}
 
+	pub async fn delete_index_queue_item_range(
+		&self,
+		arg: index::queue::delete::range::Arg,
+	) -> tg::Result<()> {
+		let request = crate::request::Request::DeleteIndexQueueItemRange(arg);
+		self.send_write_request(request).await?;
+		Ok(())
+	}
+
 	pub async fn get_index_queue_items(
 		&self,
 		arg: index::queue::get::batch::Arg,
@@ -108,6 +117,30 @@ impl Cache {
 		Ok(())
 	}
 
+	pub(super) fn delete_index_queue_item_range_with_transaction(
+		db: &Db,
+		transaction: &mut lmdb::RwTxn<'_>,
+		arg: &index::queue::delete::range::Arg,
+	) -> tg::Result<()> {
+		// Delete the keys from the start through the key before the end, because the range deletion includes its end.
+		if arg.sequence_start >= arg.sequence_end {
+			return Ok(());
+		}
+		let start = Key::IndexQueue {
+			indexer: &arg.indexer,
+			sequence: arg.sequence_start,
+		}
+		.pack_to_vec();
+		let end = Key::IndexQueue {
+			indexer: &arg.indexer,
+			sequence: arg.sequence_end - 1,
+		}
+		.pack_to_vec();
+		Self::delete_key_range_with_transaction(db, transaction, &start, &end)?;
+
+		Ok(())
+	}
+
 	pub(super) fn put_index_queue_item_with_transaction(
 		db: &Db,
 		transaction: &mut lmdb::RwTxn<'_>,
@@ -154,6 +187,13 @@ impl tangram_cache::index::Cache for Cache {
 		arg: tangram_cache::index::queue::delete::batch::Arg,
 	) -> tg::Result<()> {
 		self.delete_index_queue_item_batch(arg).await
+	}
+
+	async fn delete_index_queue_item_range(
+		&self,
+		arg: tangram_cache::index::queue::delete::range::Arg,
+	) -> tg::Result<()> {
+		self.delete_index_queue_item_range(arg).await
 	}
 
 	async fn get_index_queue_items(

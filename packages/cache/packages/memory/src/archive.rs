@@ -8,6 +8,20 @@ impl Cache {
 		}
 	}
 
+	pub fn delete_archive_queue_item_range(&self, arg: archive::queue::delete::range::Arg) {
+		let mut state = self.state();
+		let start = (arg.indexer.clone(), arg.sequence_start);
+		let end = (arg.indexer, arg.sequence_end);
+		let keys = state
+			.archive_queue
+			.range(start..end)
+			.map(|(key, _)| key.clone())
+			.collect::<Vec<_>>();
+		for key in keys {
+			state.archive_queue.remove(&key);
+		}
+	}
+
 	#[must_use]
 	pub fn get_archive_queue_items(
 		&self,
@@ -44,6 +58,14 @@ impl tangram_cache::archive::Cache for Cache {
 		arg: tangram_cache::archive::queue::delete::batch::Arg,
 	) -> tg::Result<()> {
 		self.delete_archive_queue_item_batch(arg);
+		Ok(())
+	}
+
+	async fn delete_archive_queue_item_range(
+		&self,
+		arg: tangram_cache::archive::queue::delete::range::Arg,
+	) -> tg::Result<()> {
+		self.delete_archive_queue_item_range(arg);
 		Ok(())
 	}
 

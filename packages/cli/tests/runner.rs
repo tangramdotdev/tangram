@@ -33,7 +33,7 @@ async fn destroy_sandbox_requires_ownership() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
 		"authentication": { "root": { "token": root_token } },
-		"indexer": { "queue": { "durable": true } },
+		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
 		"scheduler": { "durable": true, "runner_time_to_live": 300 },
 	}));
@@ -635,7 +635,7 @@ async fn start_runner_with_sandbox() -> tg::Result<(
 			"clock": { "start": now },
 		},
 		"authentication": { "root": { "token": ROOT_TOKEN } },
-		"indexer": { "queue": { "durable": true } },
+		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
 		"scheduler": { "durable": true, "runner_time_to_live": 3 },
 	}));

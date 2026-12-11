@@ -7,7 +7,7 @@ for location in [local remote] {
 	let local_owner = server spawn --name $'local-owner-($location)' --config {
 		advanced: { checkpoints: true },
 		authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-		indexer: { queue: { durable: ($location != local) } },
+		indexer: { archive_queue: { durable: ($location != local) }, index_queue: { durable: ($location != local) } },
 		roles: (if $location == local { [api indexer runner scheduler] } else { [api indexer scheduler] }),
 		scheduler: { durable: ($location != local) },
 	}

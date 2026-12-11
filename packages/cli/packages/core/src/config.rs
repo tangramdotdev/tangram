@@ -1061,7 +1061,7 @@ pub struct LmdbIndex {
 #[serde(deny_unknown_fields)]
 pub struct Indexer {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub archive_writer: Option<IndexerArchiveWriter>,
+	pub archive_queue: Option<IndexerArchiveQueue>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub billing_cleanup: Option<IndexerBillingCleanup>,
@@ -1085,16 +1085,13 @@ pub struct Indexer {
 	pub id: Option<tg::indexer::Id>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub index_writer: Option<IndexerIndexWriter>,
+	pub index_queue: Option<IndexerIndexQueue>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub log_cache: Option<BoolOr<IndexerLogCache>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub object_cache: Option<IndexerObjectCache>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub queue: Option<IndexerQueue>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request: Option<IndexerRequest>,
@@ -1108,25 +1105,70 @@ pub struct Indexer {
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct IndexerArchiveWriter {
+pub struct IndexerArchiveQueue {
+	/// The maximum number of archive writes to hold in memory for the archive write task. A request's archive writes beyond it are written to the cache's archive queue, from which the write task reads them. The default is 65,536.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub capacity: Option<usize>,
+
+	/// The capacity of the channel of requests to the archive queue task. The default is 1,024.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub channel_capacity: Option<usize>,
+
+	/// The maximum number of concurrent archive queue item writes to the cache. The default is 64.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrency: Option<usize>,
 
+	/// Whether every archive write is written to the cache's archive queue, with its sequences reserved in the index, so that the indexer recovers the queue when it restarts. The default is false.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry: Option<Retry>,
+	pub durable: Option<bool>,
 
+	/// The maximum number of archive queue items that the write task reads from the cache at once, which is also limited to the number of its free tasks. The default is 1,024.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub read_batch_size: Option<u64>,
+
+	/// The number of archive queue sequences to reserve in the index at once when the queue is durable. The default is 1,024.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sequence_reservation_size: Option<u64>,
+
+	/// The maximum number of archive queue sequences whose writes the write task applies concurrently. The default is 64.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub write_concurrency: Option<usize>,
+
+	/// The retry options of the archive write task's wait for an object put to reach the cache.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub write_retry: Option<Retry>,
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct IndexerIndexWriter {
+pub struct IndexerIndexQueue {
+	/// The maximum number of index writes to hold in memory for the index write task. A request's index writes beyond it are written to the cache's index queue, from which the write task reads them. The default is 65,536.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub capacity: Option<usize>,
+
+	/// The capacity of the channel of requests to the index queue task. The default is 1,024.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub channel_capacity: Option<usize>,
+
+	/// The maximum number of concurrent index queue item writes to the cache. The default is 64.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrency: Option<usize>,
 
+	/// Whether every index write is written to the cache's index queue, with its sequences reserved in the index, so that the indexer recovers the queue when it restarts. The default is false.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub durable: Option<bool>,
+
+	/// The maximum number of index queue items that the write task reads from the cache at once, which is also limited to the number of its free tasks. The default is 1,024.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub read_batch_size: Option<u64>,
+
+	/// The number of index queue sequences to reserve in the index at once when the queue is durable. The default is 1,024.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sequence_reservation_size: Option<u64>,
+
+	/// The maximum number of index queue sequences whose writes the write task applies concurrently. The default is 64.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub write_concurrency: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
@@ -1226,24 +1268,6 @@ pub struct IndexerPartitions {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub start: Option<u64>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerQueue {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	/// Whether the queues are written to the cache, with their sequences reserved in the index, so that the indexer recovers them when it restarts. The default is false.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub durable: Option<bool>,
-
-	/// The maximum number of queue entry payload bytes to hold in memory.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub memory: Option<usize>,
 }
 
 #[serde_as]
@@ -1415,9 +1439,6 @@ pub struct Object {
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub queue_checkpoint_interval: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub queue_recovery_batch_size: Option<u64>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
