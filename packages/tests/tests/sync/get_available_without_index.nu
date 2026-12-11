@@ -45,9 +45,10 @@ let stored_watches = [$file $file_blob] | each {|id|
 	| get watch
 }
 
+# Pull eagerly, so that the remote sends every object of the directory, whose arrivals the checkpoints hold.
 let object_pull = job spawn {
 	let job_id = job id
-	let output = tg --url $local_client.url pull $directory | complete
+	let output = tg --url $local_client.url pull --eager $directory | complete
 	$output | job send --tag $job_id 0
 }
 
@@ -101,9 +102,10 @@ let process_index_watch = (
 	| get watch
 )
 
+# Pull eagerly, as above.
 let process_pull = job spawn {
 	let job_id = job id
-	let output = tg --url $local_client.url pull $process | complete
+	let output = tg --url $local_client.url pull --eager $process | complete
 	$output | job send --tag $job_id 0
 }
 

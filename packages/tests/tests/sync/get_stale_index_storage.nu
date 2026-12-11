@@ -66,9 +66,10 @@ let index_watch = (
 	| get watch
 )
 
+# Pull eagerly, so that the remote sends every object of the directory, whose arrivals the checkpoints hold.
 let pull = job spawn {
 	let job_id = job id
-	let output = tg --url $local_client.url pull $directory | complete
+	let output = tg --url $local_client.url pull --eager $directory | complete
 	$output | job send --tag $job_id 0
 }
 

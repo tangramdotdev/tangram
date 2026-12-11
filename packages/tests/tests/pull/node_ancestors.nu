@@ -94,10 +94,11 @@ let end_watch = (
 	| from json
 	| get watch
 )
+# Pull eagerly, so that the remote sends the groups whose database nodes the checkpoints hold.
 let pull = job spawn {
 	let job_id = job id
 	let output = (
-		tg --url $local_coalesced.url pull --group-children coalesced/child/grandchild coalesced
+		tg --url $local_coalesced.url pull --eager --group-children coalesced/child/grandchild coalesced
 		| complete
 	)
 	$output | job send --tag $job_id 0
