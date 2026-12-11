@@ -24,6 +24,13 @@ pub trait Component: crate::Component {
 		hit: u64,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
 
+	fn try_count_checkpoint_hits<'a>(
+		&'a self,
+		session: &'a Session,
+		checkpoint: &'a str,
+		watch: u64,
+	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::count::Output>>>;
+
 	fn try_unwatch_checkpoint<'a>(
 		&'a self,
 		session: &'a Session,
@@ -36,7 +43,7 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		checkpoint: &'a str,
 		watch: u64,
-		after: Option<u64>,
+		arg: tg::checkpoint::wait::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::wait::Output>>>;
 
 	fn try_watch_checkpoint<'a>(

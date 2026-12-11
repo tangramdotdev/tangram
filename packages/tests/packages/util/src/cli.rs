@@ -233,7 +233,7 @@ impl Server {
 		Ok(())
 	}
 
-	/// Let a held hit of a watched checkpoint continue.
+	/// Let a paused hit of a watched checkpoint continue.
 	pub async fn continue_checkpoint(
 		&self,
 		token: Option<&str>,
@@ -248,7 +248,7 @@ impl Server {
 		Ok(())
 	}
 
-	/// Stop watching a checkpoint, which lets every held hit continue.
+	/// Stop watching a checkpoint, which lets every paused hit continue.
 	pub async fn unwatch_checkpoint(
 		&self,
 		token: Option<&str>,

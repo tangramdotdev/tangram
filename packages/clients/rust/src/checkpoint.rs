@@ -4,6 +4,7 @@ mod continue_;
 mod unwatch;
 
 pub mod abort;
+pub mod count;
 pub mod wait;
 pub mod watch;
 

@@ -23,9 +23,10 @@ pub trait Checkpoint: Clone + Unpin + Send + Sync + 'static {
 		&self,
 		checkpoint: &str,
 		watch: u64,
+		arg: tg::checkpoint::wait::Arg,
 	) -> impl Future<Output = tg::Result<tg::checkpoint::wait::Output>> + Send {
 		async move {
-			self.try_wait_checkpoint_hit(checkpoint, watch, None)
+			self.try_wait_checkpoint_hit(checkpoint, watch, arg)
 				.await?
 				.ok_or_else(|| tg::error!("failed to find the checkpoint watch"))
 		}
@@ -35,8 +36,26 @@ pub trait Checkpoint: Clone + Unpin + Send + Sync + 'static {
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		after: Option<u64>,
+		arg: tg::checkpoint::wait::Arg,
 	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::wait::Output>>> + Send;
+
+	fn count_checkpoint_hits(
+		&self,
+		checkpoint: &str,
+		watch: u64,
+	) -> impl Future<Output = tg::Result<tg::checkpoint::count::Output>> + Send {
+		async move {
+			self.try_count_checkpoint_hits(checkpoint, watch)
+				.await?
+				.ok_or_else(|| tg::error!("failed to find the checkpoint watch"))
+		}
+	}
+
+	fn try_count_checkpoint_hits(
+		&self,
+		checkpoint: &str,
+		watch: u64,
+	) -> impl Future<Output = tg::Result<Option<tg::checkpoint::count::Output>>> + Send;
 
 	fn continue_checkpoint_hit(
 		&self,
@@ -110,10 +129,20 @@ impl tg::instance::Checkpoint for tg::Client {
 		&self,
 		checkpoint: &str,
 		watch: u64,
-		after: Option<u64>,
+		arg: tg::checkpoint::wait::Arg,
 	) -> tg::Result<Option<tg::checkpoint::wait::Output>> {
 		self.session(&self.context)
-			.try_wait_checkpoint_hit(checkpoint, watch, after)
+			.try_wait_checkpoint_hit(checkpoint, watch, arg)
+			.await
+	}
+
+	async fn try_count_checkpoint_hits(
+		&self,
+		checkpoint: &str,
+		watch: u64,
+	) -> tg::Result<Option<tg::checkpoint::count::Output>> {
+		self.session(&self.context)
+			.try_count_checkpoint_hits(checkpoint, watch)
 			.await
 	}
 

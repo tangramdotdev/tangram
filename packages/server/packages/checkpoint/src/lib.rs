@@ -7,6 +7,7 @@ use {
 
 mod abort;
 mod continue_;
+mod count;
 mod unwatch;
 mod wait;
 mod watch;
@@ -34,6 +35,10 @@ impl Component {
 				self.unwatch_checkpoint_request(session, request, checkpoint, watch)
 					.await
 			},
+			(http::Method::GET, ["checkpoints", checkpoint, "watches", watch, "count"]) => {
+				self.count_checkpoint_hits_request(session, request, checkpoint, watch)
+					.await
+			},
 			(http::Method::POST, ["checkpoints", checkpoint, "abort"]) => {
 				self.abort_checkpoint_request(session, request, checkpoint)
 					.await
@@ -57,19 +62,8 @@ impl Component {
 				self.continue_checkpoint_hit_request(session, request, checkpoint, watch, hit)
 					.await
 			},
-			(
-				http::Method::POST,
-				[
-					"checkpoints",
-					checkpoint,
-					"watches",
-					watch,
-					"wait",
-					rest @ ..,
-				],
-			) if rest.len() <= 1 => {
-				let after = rest.first().copied();
-				self.wait_checkpoint_hit_request(session, request, checkpoint, watch, after)
+			(http::Method::POST, ["checkpoints", checkpoint, "watches", watch, "wait"]) => {
+				self.wait_checkpoint_hit_request(session, request, checkpoint, watch)
 					.await
 			},
 			(_, _) => Ok(tangram_server_core::http::not_found()),
@@ -110,6 +104,16 @@ impl tangram_server_core::checkpoint::Component for Component {
 			.boxed()
 	}
 
+	fn try_count_checkpoint_hits<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		checkpoint: &'a str,
+		watch: u64,
+	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::count::Output>>> {
+		self.try_count_checkpoint_hits(session, checkpoint, watch)
+			.boxed()
+	}
+
 	fn try_unwatch_checkpoint<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
@@ -125,9 +129,9 @@ impl tangram_server_core::checkpoint::Component for Component {
 		session: &'a tangram_server_core::Session,
 		checkpoint: &'a str,
 		watch: u64,
-		after: Option<u64>,
+		arg: tg::checkpoint::wait::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<tg::checkpoint::wait::Output>>> {
-		self.try_wait_checkpoint_hit(session, checkpoint, watch, after)
+		self.try_wait_checkpoint_hit(session, checkpoint, watch, arg)
 			.boxed()
 	}
 
