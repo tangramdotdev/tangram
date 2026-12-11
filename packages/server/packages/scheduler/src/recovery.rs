@@ -72,7 +72,7 @@ pub(super) enum SavedBoot {
 }
 
 /// Decide a boot that this scheduler saved or offered and that no runner holds as far as this scheduler knows, from the index's record of its sandbox, which is the one decision of a restarted scheduler's saved boots and of a restarted runner's unanswered offers and claims.
-pub(super) fn decide_saved_boot(
+pub(super) fn recover_boot(
 	boot: u64,
 	indexed: Option<&tangram_index::sandbox::Sandbox>,
 ) -> SavedBoot {
@@ -630,7 +630,7 @@ impl SchedulerState {
 		// Decide the saved boots that no runner claimed.
 		for (id, request) in recovery.requests {
 			let indexed = statuses.remove(&id);
-			match decide_saved_boot(request.boot, indexed.as_ref()) {
+			match recover_boot(request.boot, indexed.as_ref()) {
 				// Record the destruction of a sandbox that is being destroyed.
 				SavedBoot::Destroying { error } => {
 					self.finish_destroy_sandbox(scheduler, request, error);
@@ -764,10 +764,7 @@ impl SchedulerState {
 
 impl Component {
 	/// End the boots in the queue of this scheduler, which is not durable, and the sandboxes of the runners other than this server's that connected to it, whose connections can no longer expire after the restart. Stop each, or destroy it if its ttl is zero. This server's runner ends its own sandboxes when it connects. Return the messages that tell the scheduling task of each boot of the other runners that the end ended, so that the task remembers them and tells each runner when it connects again.
-	pub(super) async fn end_previous_run(
-		&self,
-		server: &Server,
-	) -> tg::Result<Vec<super::HolderMessage>> {
+	pub(super) async fn end_boots(&self, server: &Server) -> tg::Result<Vec<super::HolderMessage>> {
 		// Await indexing, because writes that the previous run enqueued may not be applied yet.
 		super::record::index(server).await?;
 

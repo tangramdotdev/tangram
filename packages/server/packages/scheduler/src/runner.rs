@@ -204,7 +204,7 @@ pub(super) fn decide_unanswered_offers(
 ) -> BTreeMap<tg::sandbox::Id, super::recovery::SavedBoot> {
 	std::iter::zip(unanswered, indexed)
 		.map(|(offer, indexed)| {
-			let decision = super::recovery::decide_saved_boot(offer.boot, indexed.as_ref());
+			let decision = super::recovery::recover_boot(offer.boot, indexed.as_ref());
 			(offer.sandbox.clone(), decision)
 		})
 		.collect()

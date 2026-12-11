@@ -1234,7 +1234,7 @@ impl tangram_server_core::Component for Component {
 					.roles
 					.contains(&tangram_server_core::config::Role::Scheduler)
 			{
-				let ended = self.end_previous_run(server).await?;
+				let ended = self.end_boots(server).await?;
 				*self.ended.lock().unwrap() = ended;
 			}
 

@@ -1,5 +1,5 @@
 use {
-	super::{RecoveredBoot, Recovery, SavedBoot, decide_saved_boot},
+	super::{RecoveredBoot, Recovery, SavedBoot, recover_boot},
 	crate::{SchedulerState, runner::tests::request, sandbox::is_held_by_runner},
 	std::collections::{BTreeMap, BTreeSet},
 	tangram_client::prelude::*,
@@ -130,7 +130,7 @@ fn a_saved_boot_that_the_index_shows_ended_is_never_offered_again() {
 	let runner = tg::runner::Id::new();
 	let request = saved(&sandbox, 1);
 	let decide = |indexed: Option<tangram_index::sandbox::Sandbox>| {
-		decide_saved_boot(request.boot, indexed.as_ref())
+		recover_boot(request.boot, indexed.as_ref())
 	};
 
 	// A boot that its runner stopped or whose sandbox it destroyed, and a boot that a later boot replaced, ended.
