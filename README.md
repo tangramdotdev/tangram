@@ -168,6 +168,14 @@ take it only as the first argument. `tg run` itself requires a server, so
 without one, run the scripts directly, such as `nu scripts/install.nu --bootstrap`
 or `nu packages/tests/test.nu --bootstrap`.
 
+The release, the image, and the canary take `--bootstrap` too. For a release
+without a server, run `bun packages/release/src/release.ts --bootstrap` with the
+arguments of `tg run .#release`. It compiles the targets that the machine compiles
+without a cross toolchain, and packages, signs, and smoke tests them with the
+host's programs, which it lists if any are missing. A GNU Linux executable
+requires the glibc of the machine that compiled it, so compile a release that you
+publish on a distribution as old as Ubuntu 22.04.
+
 Each task sets the working directory expected by its underlying tools and adds
 its package and repository `node_modules/.bin` directories to the inherited
 PATH. Bun manifests remain for dependency management and JavaScript packaging;
@@ -196,7 +204,8 @@ This loads the image for this machine's architecture into Docker as
 build for another architecture, which cross-compiles, `-- --tag <tag>` to
 choose another tag, and `-- --fast` to compile each crate in its own cached
 process with the `fast` profile, so that a small change rebuilds quickly. Push
-the loaded image with `tg run .#imagePush`.
+the loaded image with `tg run .#imagePush`. Pass `-- --bootstrap` to build the
+image on any machine with Docker and `packages/release/image/Dockerfile` instead.
 
 Without a Tangram server, replace the executable of an existing image instead:
 

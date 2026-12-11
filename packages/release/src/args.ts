@@ -28,7 +28,7 @@ export type Command =
 
 const localBuild = "pass --stage compile --stage package for a local build";
 
-export const releaseUsage = `Usage: tg run .#release -- [--stage <compile|package|smoke|publish>] [--target <target>] [--version <version>] [--build-number <number>] [--no-sign] [--allow-no-smoke] [--retry]
+export const releaseUsage = `Usage: tg run .#release -- [--bootstrap] [--stage <compile|package|smoke|publish>] [--target <target>] [--version <version>] [--build-number <number>] [--no-sign] [--allow-no-smoke] [--retry]
 
 Release Tangram. For each target, the compile stage builds the standalone executable with Cargo in its target directory, compiling each crate in a sandboxed Tangram build, and stages it in release/, and the package stage packages it in sandboxed Tangram builds: the tarball, and the deb and rpm of a GNU Linux target or the apk of a musl Linux target. The targets run concurrently. After every target is packaged, the package stage builds the macOS app, the AUR package, and the Linux repositories, the smoke stage smoke tests each target's artifacts, and the publish stage publishes the release.
 Publishing is additive, so that machines that build different targets can each publish theirs. The publish stage publishes this run's targets and records them in the release's record, which also records the source commit, and then it updates the indexes over every target that the release has published: the apt and rpm repositories, the container image index, the Homebrew formula, the AUR package, and the GitHub release notes. A run refuses to add to a release that records a different commit, and a run of the same targets from the same commit replaces them. Signed packaging fetches the GNU Linux packages that other runs published, so that the repository metadata covers them.
@@ -37,6 +37,7 @@ Without --target, the compile stage builds every target on Linux and the macOS t
 Each staged target includes its source revision and file checksums in release/tangram_<target>.json, and packaging rejects stale or changed files. macOS targets require both the tangram executable and its matching VFS provider library.
 The smoke stage runs on an x86_64 Linux machine, which smoke tests its x86_64 Linux targets: for each artifact, a sandboxed Tangram build installs it the way a user would, from the tarball, the apt, rpm, or apk repository, or the container image, starts the server the way the artifact intends, and builds through it. A run whose smoke stage would include a target that this machine cannot smoke test, such as a macOS or aarch64 target, or that publishes without the smoke stage, requires --allow-no-smoke, which leaves such targets without smoke tests; this is checked before any work starts. Run \`tg run ./packages/release#smoke -- [--target <target>]\` to smoke test the packaged targets alone.
 Use --retry to retry failed builds.
+Use --bootstrap to release without a Tangram server, by running \`bun packages/release/src/release.ts --bootstrap\` with the same arguments. It compiles with Cargo alone, by default only the targets that this machine compiles without a cross toolchain, and packages, signs, and smoke tests with the same scripts on the host, whose programs it checks for before any work starts. It builds the container image with Docker, and reads the keys from the private key bucket with the authenticated cf CLI. A GNU Linux executable requires the glibc of the machine that compiled it, so signed packaging of a release version rejects one that requires a newer glibc than the release supports.
 The package stage builds a container image for each GNU Linux target with Tangram and std.image, which requires Linux, and saves it under release/image/.
 Packaging a macOS target requires both macOS targets, aarch64-darwin and x86_64-darwin, a Mac, and a numeric --version, and includes Tangram.dmg, a universal app that combines both targets' tangram executables and VFS provider libraries. Signed macOS packaging also requires a positive --build-number, and includes the Sparkle appcast.
 Signing reads the release's keys from the local Tangram secrets that \`tg run ./packages/release#keys\` creates. The package stage signs the rpm and apk packages in sandboxed Tangram builds, generates the repository metadata over them in a sandboxed Tangram build, and then signs the metadata in sandboxed Tangram builds, which read the apt, rpm, and apk keys from their secrets and are never cached. On a Mac, it signs the macOS binaries, the app, and the disk image with the Developer ID identity in a temporary keychain, notarizes them with the App Store Connect API key, and signs the Sparkle update in a sandboxed Tangram build.
@@ -44,12 +45,12 @@ Use --no-sign for local unsigned packages and repository metadata.
 Existing assets can be replaced, including for version 0.0.0.
 
 Other commands, run with \`bun packages/release/src/release.ts <command>\`:
-  image build [--fast] [--platform <linux/amd64|linux/arm64>] [--tag <tag>]  Build the container image and load it into Docker.
-  image publish [--tag <tag>]  Build the container image for every platform, push each one, and publish an index of them.
+  image build [--bootstrap] [--fast] [--platform <linux/amd64|linux/arm64>] [--tag <tag>]  Build the container image and load it into Docker.
+  image publish [--bootstrap] [--tag <tag>]  Build the container image for every platform, push each one, and publish an index of them.
   keys  Download the release's keys from the private key bucket with the authenticated cf CLI, and create or update their local Tangram secrets. Also run as \`tg run ./packages/release#keys\`.
   sparkle bootstrap  Create the production Sparkle key, or recover it from the key bucket, store it in its local Tangram secret, and write packages/macos/SparklePublicKey.txt.`;
 
-export const smokeUsage = `Usage: tg run ./packages/release#smoke -- [--target <target>] [--version <version>] [--allow-no-smoke] [--retry]
+export const smokeUsage = `Usage: tg run ./packages/release#smoke -- [--bootstrap] [--target <target>] [--version <version>] [--allow-no-smoke] [--retry]
 
 Smoke test the packaged release targets, which runs the release's smoke stage alone. Run \`tg run .#release -- --help\` for the arguments.`;
 

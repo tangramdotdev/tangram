@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as path from "node:path";
+import * as bootstrap from "./bootstrap.ts";
 import * as file from "./file.ts";
 import * as process_ from "./process.ts";
 import * as source from "./source.ts";
@@ -147,8 +148,11 @@ export const put = async (key: Key, value: string) => {
 	});
 };
 
-/** Read the value of a key's local Tangram secret. */
+/** Read the value of a key's local Tangram secret, or download it from the bucket with `--bootstrap`. */
 export const read = async (key: Key) => {
+	if (bootstrap.enabled) {
+		return encode(key, await download(key.object));
+	}
 	const output = await process_
 		.run(["tg", "secret", "read", "--local", key.secret], {
 			stderr: "capture",

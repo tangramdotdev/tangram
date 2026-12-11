@@ -1,9 +1,11 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { parse, type ReleaseArg } from "./args.ts";
+import { type Command, parse, type ReleaseArg } from "./args.ts";
+import * as bootstrap from "./bootstrap.ts";
 import { compile } from "./compile.ts";
 import * as file from "./file.ts";
 import * as image from "./image.ts";
+import * as interrupt from "./interrupt.ts";
 import * as keys from "./keys.ts";
 import * as macos from "./macos.ts";
 import * as package_ from "./package.ts";
@@ -32,8 +34,21 @@ const localBuild = "pass --stage compile --stage package for a local build";
 
 /** Release Tangram, or run another command of the release program. Run `tg run .#release -- --help` for the arguments. */
 const main = async (args: Array<string>) => {
+	interrupt.install();
 	process.chdir(source.root);
-	const command = parse(args);
+	const command = parse(args.filter((arg) => arg !== "--bootstrap"));
+	if (!args.includes("--bootstrap")) {
+		await run(command);
+		return;
+	}
+	if (command.kind === "keys" || command.kind === "sparkle bootstrap") {
+		throw new Error(`${command.kind} does not accept --bootstrap`);
+	}
+	await bootstrap.run(() => run(command));
+};
+
+/** Run a command of the release program. */
+const run = async (command: Command) => {
 	switch (command.kind) {
 		case "help": {
 			console.log(command.usage);
@@ -71,7 +86,9 @@ const release = async (arg: ReleaseArg) => {
 
 	// Select the targets.
 	let selected = arg.targets;
-	if (selected.length === 0 && compile_) {
+	if (selected.length === 0 && compile_ && bootstrap.enabled) {
+		selected = await bootstrap.hostTargets();
+	} else if (selected.length === 0 && compile_) {
 		selected = targets.filter((target) =>
 			os() === "darwin" ? isDarwin(target) : !packaging || !isDarwin(target),
 		);
@@ -153,6 +170,10 @@ const release = async (arg: ReleaseArg) => {
 		);
 	}
 
+	if (bootstrap.enabled) {
+		await bootstrap.check(arg.stages, selected, arg.sign);
+	}
+
 	// Remove the manifest of an earlier signed packaging, so that only this packaging's manifest can be published.
 	const version = arg.version ?? (await source.workspaceVersion());
 	const manifest = path.join(stage.directory, "manifest.json");
@@ -160,8 +181,10 @@ const release = async (arg: ReleaseArg) => {
 		await fs.rm(manifest);
 	}
 
-	// Compile and package each target.
+	// Compile and package each target. Without a server, check the glibc that a GNU Linux executable requires as soon as it is compiled, before any packaging of a signed release version.
 	const options = { retry: arg.retry };
+	const checkGlibc =
+		bootstrap.enabled && arg.sign && stableVersion.test(version);
 	await all(
 		selected.map(async (target) => {
 			if (compile_) {
@@ -169,6 +192,9 @@ const release = async (arg: ReleaseArg) => {
 			}
 			if (!packaging) {
 				return;
+			}
+			if (checkGlibc && isGnu(target)) {
+				await bootstrap.checkGlibc(target);
 			}
 			await packageTarget(target, version, arg);
 		}),

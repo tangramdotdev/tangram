@@ -280,7 +280,7 @@ export const sparkle = async (arg: {
 	return output;
 };
 
-/** The shell functions of the OpenPGP signing builds. Neither gpg nor rpmsign reads SOURCE_DATE_EPOCH, which std sets for reproducible builds, so each signature carries the time that it was made. `gnupg_import` imports the secret key from SIGNING_KEY into a temporary home, whose agent stops when the script exits, and `gnupg_verify <public key> <fingerprint> <signature> [<file>]` verifies a signature in a separate home that holds only the public key, and checks that the key with the fingerprint made it. */
+/** The shell functions of the OpenPGP signing builds. Neither gpg nor rpmsign reads SOURCE_DATE_EPOCH, which std sets for reproducible builds, so each signature carries the time that it was made. `gnupg_import` imports the secret key from SIGNING_KEY into a temporary home, which is removed and whose agent stops when the script exits, so that the key does not outlive a build that runs on the host, and `gnupg_verify <public key> <fingerprint> <signature> [<file>]` verifies a signature in a separate home that holds only the public key, and checks that the key with the fingerprint made it. */
 const gnupgFunctions = `
 	set -eu
 	umask 077
@@ -292,7 +292,7 @@ const gnupgFunctions = `
 	gnupg_import() {
 		GNUPGHOME=$(gnupg_home)
 		export GNUPGHOME
-		trap 'gpg-connect-agent --no-autostart killagent /bye > /dev/null 2>&1 || true' EXIT
+		trap 'gpg-connect-agent --no-autostart killagent /bye > /dev/null 2>&1 || true; rm -rf "$GNUPGHOME"' EXIT
 		printf '%s\\n' "$SIGNING_KEY" | gpg --batch --no-tty --quiet --import
 		unset SIGNING_KEY
 	}
@@ -304,6 +304,7 @@ const gnupgFunctions = `
 		gpg --homedir "$verify" --batch --no-tty --quiet --import "$key"
 		gpg --homedir "$verify" --batch --no-tty --status-fd 1 --verify "$@" 2>/dev/null > "$verify/status"
 		grep -q "^\\[GNUPG:\\] VALIDSIG $fingerprint " "$verify/status"
+		rm -rf "$verify"
 	}
 `;
 

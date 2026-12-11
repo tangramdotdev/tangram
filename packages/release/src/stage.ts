@@ -1,13 +1,14 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import * as bootstrap from "./bootstrap.ts";
 import * as file from "./file.ts";
 import * as source from "./source.ts";
 import { binaryName, isDarwin, providerName, type Target } from "./target.ts";
 import { Artifact } from "./tg.ts";
 
-/** The provenance of a staged target, in release/tangram_<target>.json: the source revision that it was compiled from, the compiled artifact that packaging builds from, and the checksum of every compiled file. */
+/** The provenance of a staged target, in release/tangram_<target>.json: the source revision that it was compiled from, the compiled artifact that packaging builds from, which a compilation with `--bootstrap` does not have, and the checksum of every compiled file. */
 export type Provenance = {
-	artifact: string;
+	artifact?: string | undefined;
 	commit: string;
 	files: Record<string, string>;
 	target: Target;
@@ -38,7 +39,7 @@ export const record = async (
 	directory: string,
 	target: Target,
 	commit: string,
-	artifact: string,
+	artifact: string | undefined,
 ) => {
 	for (const { name } of files(target)) {
 		if ((await file.type(path.join(directory, name))) !== "file") {
@@ -105,15 +106,19 @@ export const validate = async (
 	}
 };
 
-/** Get the compiled artifact of a validated target, the directory that its compile built, which packaging builds from. */
+/** Get the compiled artifact of a validated target, the directory that its compile built, which packaging builds from, or a directory with its staged executable with `--bootstrap`. */
 export const artifact = async (directory: string, target: Target) => {
+	if (bootstrap.enabled) {
+		const executable = path.resolve(directory, binaryName(target));
+		return new Artifact(await bootstrap.release(executable));
+	}
 	const provenance = await read(directory, target);
 	if (
 		typeof provenance.artifact !== "string" ||
 		!/^dir_[0-9a-z]+$/.test(provenance.artifact)
 	) {
 		throw new Error(
-			`the release metadata has no compiled artifact for ${target}; compile the target again`,
+			`the release metadata has no compiled artifact for ${target}; compile the target again without --bootstrap, or package it with --bootstrap`,
 		);
 	}
 	return new Artifact(provenance.artifact);

@@ -1,11 +1,13 @@
+import * as fs from "node:fs/promises";
+import * as bootstrap from "./bootstrap.ts";
 import * as process_ from "./process.ts";
 
-/** An artifact in the Tangram store, a directory or a file. */
+/** An artifact in the Tangram store, a directory or a file, which its path on the host identifies with `--bootstrap`. */
 export class Artifact {
 	readonly id: string;
 
 	constructor(id: string) {
-		if (!/^(dir|fil)_[0-9a-z]+$/.test(id)) {
+		if (!bootstrap.enabled && !/^(dir|fil)_[0-9a-z]+$/.test(id)) {
 			throw new Error(`expected an artifact, got ${id}`);
 		}
 		this.id = id;
@@ -63,6 +65,9 @@ export const build = async (
 	arg: Value,
 	options: BuildOptions = {},
 ) => {
+	if (bootstrap.enabled) {
+		return await bootstrap.build(module, name, arg);
+	}
 	const output = await process_.text(buildCommand(module, name, arg, options));
 	const id = reference(output);
 
@@ -77,6 +82,11 @@ export const buildCheckout = async (
 	path: string,
 	options: BuildOptions = {},
 ) => {
+	if (bootstrap.enabled) {
+		const output = await bootstrap.build(module, name, arg);
+		await fs.cp(output, path, { recursive: true });
+		return;
+	}
 	const command = [
 		...buildCommand(module, name, arg, options),
 		`--checkout=${path}`,
@@ -99,6 +109,9 @@ export const buildArtifact = async (
 
 /** Check in a file or directory, and get its artifact. */
 export const checkin = async (path: string) => {
+	if (bootstrap.enabled) {
+		return new Artifact(path);
+	}
 	const output = await process_.text([
 		"tg",
 		"checkin",
@@ -113,6 +126,10 @@ export const checkin = async (path: string) => {
 
 /** Check out an artifact at a path. */
 export const checkout = async (artifact: Artifact, path: string) => {
+	if (bootstrap.enabled) {
+		await fs.cp(artifact.id, path, { recursive: true });
+		return;
+	}
 	await process_.run(["tg", "checkout", artifact.id, "--path", path], {
 		stdout: "ignore",
 	});
@@ -121,7 +138,9 @@ export const checkout = async (artifact: Artifact, path: string) => {
 /** Run a command on the host, such as the one that a build created, printing its output. */
 export const run = async (command: string, options: RunOptions = {}) => {
 	await process_.exec(
-		["tg", "run", ...(options.retry === true ? ["--retry"] : []), command],
+		bootstrap.enabled
+			? ["bash", "-euo", "pipefail", "-c", command]
+			: ["tg", "run", ...(options.retry === true ? ["--retry"] : []), command],
 		{ env: options.env },
 	);
 };

@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import * as bootstrap from "./bootstrap.ts";
 import * as bundle from "./bundle.ts";
 import * as codesign from "./codesign.ts";
 import * as dmg from "./dmg.ts";
@@ -169,7 +170,13 @@ const app = async (arg: Options & { provider: string; tangram: string }) => {
 	step("Checking the macOS release environment");
 	await process_.exec(
 		sign
-			? ["nu", doctor, "--prebuilt", "--release"]
+			? [
+					"nu",
+					doctor,
+					"--prebuilt",
+					"--release",
+					...(bootstrap.enabled ? ["--bootstrap"] : []),
+				]
 			: ["nu", doctor, "--prebuilt"],
 	);
 

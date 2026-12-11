@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import * as bootstrap from "./bootstrap.ts";
 import * as file from "./file.ts";
 import * as process_ from "./process.ts";
 import * as source from "./source.ts";
@@ -78,6 +79,37 @@ export const isPlatform = (value: string): value is Platform =>
 
 /** Build the image for a platform and load it into Docker under a tag. */
 const load = async (platform: Platform, tag: string, fast: boolean) => {
+	if (bootstrap.enabled) {
+		// Send only the files that Git does not ignore, because the checkout can hold large local files.
+		const build = [
+			"docker",
+			"build",
+			"--build-arg",
+			`TANGRAM_CLI_COMMIT_HASH=${await source.revision()}`,
+			"--build-arg",
+			`PROFILE=${fast ? "fast" : "release"}`,
+			"--file",
+			"packages/release/image/Dockerfile",
+			"--load",
+			"--platform",
+			platform,
+			"--tag",
+			tag,
+			"-",
+		];
+		const context = `git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' file; do if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\\0' "$file"; fi; done | COPYFILE_DISABLE=1 tar --null -T - -cf -`;
+		await process_.exec([
+			"bash",
+			"-euo",
+			"pipefail",
+			"-c",
+			`${context} | "$@"`,
+			"_",
+			...build,
+		]);
+		info(`loaded ${tag} for ${platform}`);
+		return;
+	}
 	if (process.platform !== "linux") {
 		throw new Error("building the container image with Tangram requires Linux");
 	}
