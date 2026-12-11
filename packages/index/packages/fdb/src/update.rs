@@ -759,9 +759,6 @@ impl Index {
 		max_process_depth: Option<u64>,
 		partition_totals: crate::PartitionTotals,
 	) -> tg::Result<ControlFlow<tangram_index::update::Output, fdb::FdbError>> {
-		let cleaning_partition_total = partition_totals.cleaning;
-		let partition_total = partition_totals.storage_and_metadata;
-
 		// Read the queue entries.
 		let key_kind = KeyKind::StorageAndMetadataUpdateVersion.to_i32().unwrap();
 		let mut keys = Vec::new();
@@ -814,65 +811,107 @@ impl Index {
 			txn.clear(key);
 		}
 
-		// Update the nodes in version order.
+		// Update the nodes concurrently, starting them in version order, since each update writes only the node's record and entries keyed by the node, and a child's update enqueues a parent that read the child's record before the child's update wrote it.
 		let mut nodes = nodes.into_iter().collect::<Vec<_>>();
 		nodes.sort_by(|(_, (_, _, left)), (_, (_, _, right))| left.cmp(right));
+		let result = future::try_join_all(nodes.iter().map(|(id, (put, accounts, version))| {
+			Self::update_storage_and_metadata_node(
+				txn,
+				subspace,
+				id,
+				*put,
+				*accounts,
+				version,
+				max_process_depth,
+				partition_totals,
+			)
+		}))
+		.await;
+
+		// Collect the processes that exceeded the maximum depth in version order.
 		let mut output = tangram_index::update::Output::default();
-		for (id, (put, accounts, version)) in nodes {
-			let changed = match &id {
-				tg::Either::Left(id) => {
-					// Enqueue the permission and usage updates that depend on a put object.
-					if put {
-						crate::propagate!(
-							Self::enqueue_object_put_updates(
-								txn,
-								subspace,
-								id,
-								accounts,
-								partition_totals
-							)
-							.await
-						);
-					}
-					crate::propagate!(Self::update_object(txn, subspace, id).await)
-				},
-				tg::Either::Right(id) => {
-					let process_output = crate::propagate!(
-						Self::update_process(txn, subspace, id, max_process_depth).await
-					);
-					if process_output.depth_exceeded {
-						output.processes_with_depth_exceeded.push(id.clone());
-					}
-					process_output.changed
-				},
+		for ((id, _), result) in nodes.iter().zip(result?) {
+			let depth_exceeded = match result {
+				ControlFlow::Break(value) => value,
+				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 			};
-
-			// Enqueue an update on each waiting parent when the node was put or changed, or when the version is older than the version of the latest propagation to the parent.
-			let force = put || changed;
-			let propagations = crate::propagate!(
-				Self::enqueue_waiting_parents(txn, subspace, &id, &version, force, partition_total)
-					.await
-			);
-
-			// Schedule the deletion of the propagations from the node when it is complete, since the node can no longer change.
-			if !propagations {
-				continue;
+			if depth_exceeded && let tg::Either::Right(id) = id {
+				output.processes_with_depth_exceeded.push(id.clone());
 			}
+		}
+		output.count = keys.len();
+
+		Ok(ControlFlow::Break(output))
+	}
+
+	/// Update a node of a storage and metadata batch, and return whether the node is a process whose depth exceeds the maximum.
+	#[allow(clippy::too_many_arguments)]
+	async fn update_storage_and_metadata_node(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		id: &tg::Either<tg::object::Id, tg::process::Id>,
+		put: bool,
+		accounts: bool,
+		version: &fdbt::Versionstamp,
+		max_process_depth: Option<u64>,
+		partition_totals: crate::PartitionTotals,
+	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
+		// Update the node.
+		let (changed, depth_exceeded) = match id {
+			tg::Either::Left(id) => {
+				// Enqueue the permission and usage updates that depend on a put object.
+				if put {
+					crate::propagate!(
+						Self::enqueue_object_put_updates(
+							txn,
+							subspace,
+							id,
+							accounts,
+							partition_totals
+						)
+						.await
+					);
+				}
+				let changed = crate::propagate!(Self::update_object(txn, subspace, id).await);
+				(changed, false)
+			},
+			tg::Either::Right(id) => {
+				let output = crate::propagate!(
+					Self::update_process(txn, subspace, id, max_process_depth).await
+				);
+				(output.changed, output.depth_exceeded)
+			},
+		};
+
+		// Enqueue an update on each waiting parent when the node was put or changed, or when the version is older than the version of the latest propagation to the parent.
+		let force = put || changed;
+		let propagations = crate::propagate!(
+			Self::enqueue_waiting_parents(
+				txn,
+				subspace,
+				id,
+				version,
+				force,
+				partition_totals.storage_and_metadata,
+			)
+			.await
+		);
+
+		// Schedule the deletion of the propagations from the node when it is complete, since the node can no longer change.
+		if propagations {
 			crate::propagate!(
 				Self::schedule_complete_node_propagation_clean(
 					txn,
 					subspace,
-					&id,
-					&version,
-					cleaning_partition_total,
+					id,
+					version,
+					partition_totals.cleaning,
 				)
 				.await
 			);
 		}
 
-		output.count = keys.len();
-
-		Ok(ControlFlow::Break(output))
+		Ok(ControlFlow::Break(depth_exceeded))
 	}
 
 	async fn enqueue_object_put_updates(
