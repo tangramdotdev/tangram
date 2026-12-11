@@ -15,7 +15,7 @@ use {
 pub type Receiver<E> = mpsc::Receiver<Message<E>>;
 pub type Response<E> = Result<ControlFlow<Output, E>, tg::Error>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Request {
 	CreatorProcesses {
 		after: Option<Vec<u8>>,
@@ -201,87 +201,18 @@ pub struct Message<E> {
 	pub sender: oneshot::Sender<Result<ControlFlow<Output, E>, tg::Error>>,
 }
 
-#[derive(Clone, Eq, Hash, PartialEq)]
-enum CacheKey {
-	Group(tg::group::Id),
-	Id(tg::Id),
-	MemberGroups {
-		after: Option<Vec<u8>>,
-		limit: usize,
-		member: tg::Id,
-	},
-	MemberOrganizations {
-		after: Option<Vec<u8>>,
-		limit: usize,
-		member: tg::Id,
-	},
-	ObjectChild {
-		child: tg::object::Id,
-		parent: tg::object::Id,
-	},
-	ObjectIndexed(tg::object::Id),
-	ObjectParents {
-		after: Option<Vec<u8>>,
-		limit: usize,
-		object: tg::object::Id,
-	},
-	ObjectProcesses {
-		after: Option<Vec<u8>>,
-		limit: usize,
-		object: tg::object::Id,
-	},
-	Process(tg::process::Id),
-	ProcessChild {
-		child: tg::process::Id,
-		parent: tg::process::Id,
-	},
-	ProcessObject {
-		object: tg::object::Id,
-		process: tg::process::Id,
-	},
-	ProcessObjectPermission {
-		object: tg::object::Id,
-		permission: tg::authorization::permission::object::Permission,
-		process: tg::process::Id,
-	},
-	ProcessObjects {
-		after: Option<Vec<u8>>,
-		limit: usize,
-		process: tg::process::Id,
-	},
-	ProcessParents {
-		after: Option<Vec<u8>>,
-		limit: usize,
-		process: tg::process::Id,
-	},
-	ResourcePermissions {
-		after: Option<Vec<u8>>,
-		limit: usize,
-		resource: tg::Id,
-	},
-	SandboxPrincipals(tg::sandbox::Id),
-	Secret(tg::secret::Id),
-	Specifier(tg::Specifier),
-	Tag(tg::tag::Id),
-	TargetTags {
-		after: Option<Vec<u8>>,
-		limit: usize,
-		target: tg::Id,
-	},
-}
-
 enum CacheEntry<E> {
 	Pending(Vec<oneshot::Sender<Option<Response<E>>>>),
 	Ready(Response<E>),
 }
 
 pub struct Cache<E> {
-	entries: Arc<Mutex<HashMap<CacheKey, CacheEntry<E>>>>,
+	entries: Arc<Mutex<HashMap<Request, CacheEntry<E>>>>,
 }
 
 struct CacheMissGuard<E> {
 	cache: Cache<E>,
-	key: Option<CacheKey>,
+	key: Option<Request>,
 }
 
 pub struct Client<E> {
@@ -326,127 +257,6 @@ where
 			}
 		})
 		.await;
-}
-
-impl Request {
-	#[must_use]
-	fn cache_key(&self) -> Option<CacheKey> {
-		let key = match self {
-			Self::Group { group } => CacheKey::Group(group.clone()),
-			Self::Id { id } => CacheKey::Id(id.clone()),
-			Self::MemberGroups {
-				after,
-				limit,
-				member,
-			} => CacheKey::MemberGroups {
-				after: after.clone(),
-				limit: *limit,
-				member: member.clone(),
-			},
-			Self::MemberOrganizations {
-				after,
-				limit,
-				member,
-			} => CacheKey::MemberOrganizations {
-				after: after.clone(),
-				limit: *limit,
-				member: member.clone(),
-			},
-			Self::ObjectChild { child, parent } => CacheKey::ObjectChild {
-				child: child.clone(),
-				parent: parent.clone(),
-			},
-			Self::ObjectIndexed { object } => CacheKey::ObjectIndexed(object.clone()),
-			Self::ObjectParents {
-				after,
-				limit,
-				object,
-			} => CacheKey::ObjectParents {
-				after: after.clone(),
-				limit: *limit,
-				object: object.clone(),
-			},
-			Self::ObjectProcesses {
-				after,
-				limit,
-				object,
-			} => CacheKey::ObjectProcesses {
-				after: after.clone(),
-				limit: *limit,
-				object: object.clone(),
-			},
-			Self::Process { process } => CacheKey::Process(process.clone()),
-			Self::ProcessChild { child, parent } => CacheKey::ProcessChild {
-				child: child.clone(),
-				parent: parent.clone(),
-			},
-			Self::ProcessObject { object, process } => CacheKey::ProcessObject {
-				object: object.clone(),
-				process: process.clone(),
-			},
-			Self::ProcessObjectPermission {
-				object,
-				permission,
-				process,
-			} => CacheKey::ProcessObjectPermission {
-				object: object.clone(),
-				permission: *permission,
-				process: process.clone(),
-			},
-			Self::ProcessObjects {
-				after,
-				limit,
-				process,
-			} => CacheKey::ProcessObjects {
-				after: after.clone(),
-				limit: *limit,
-				process: process.clone(),
-			},
-			Self::ProcessParents {
-				after,
-				limit,
-				process,
-			} => CacheKey::ProcessParents {
-				after: after.clone(),
-				limit: *limit,
-				process: process.clone(),
-			},
-			Self::ResourcePermissions {
-				after,
-				limit,
-				resource,
-			} => CacheKey::ResourcePermissions {
-				after: after.clone(),
-				limit: *limit,
-				resource: resource.clone(),
-			},
-			Self::SandboxPrincipals { sandbox } => CacheKey::SandboxPrincipals(sandbox.clone()),
-			Self::Secret { secret } => CacheKey::Secret(secret.clone()),
-			Self::Specifier { specifier } => CacheKey::Specifier(specifier.clone()),
-			Self::Tag { tag } => CacheKey::Tag(tag.clone()),
-			Self::TargetTags {
-				after,
-				limit,
-				target,
-			} => CacheKey::TargetTags {
-				after: after.clone(),
-				limit: *limit,
-				target: target.clone(),
-			},
-			Self::Delegations { .. }
-			| Self::GroupMembers { .. }
-			| Self::ObjectChildren { .. }
-			| Self::CreatorProcesses { .. }
-			| Self::CreatorSandboxes { .. }
-			| Self::OwnerProcesses { .. }
-			| Self::OwnerSandboxes { .. }
-			| Self::OrganizationMembers { .. }
-			| Self::ProcessChildren { .. }
-			| Self::SubjectPermissions { .. } => return None,
-		};
-
-		Some(key)
-	}
 }
 
 impl Output {
@@ -674,15 +484,10 @@ where
 
 	pub(crate) async fn read(&self, request: Request) -> Response<E> {
 		tokio::task::consume_budget().await;
-		let Some(key) = request.cache_key() else {
-			self.record_read(&request);
-
-			return Self::request(self.sender.clone(), request).await;
-		};
 		let mut miss = loop {
 			let receiver = {
 				let mut entries = self.cache.entries.lock().unwrap();
-				match entries.entry(key.clone()) {
+				match entries.entry(request.clone()) {
 					std::collections::hash_map::Entry::Occupied(mut entry) => match entry.get_mut()
 					{
 						CacheEntry::Pending(waiters) => {
@@ -698,7 +503,7 @@ where
 
 						break CacheMissGuard {
 							cache: self.cache.clone(),
-							key: Some(key.clone()),
+							key: Some(request.clone()),
 						};
 					},
 				}
@@ -894,6 +699,50 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn paged_fact_requests_are_deduplicated() {
+		let requests = Arc::new(AtomicUsize::new(0));
+		let (client, receiver) = channel::<!>(2);
+		let provide = serve(receiver, 2, {
+			let requests = requests.clone();
+			move |_| {
+				let requests = requests.clone();
+				async move {
+					requests.fetch_add(1, Ordering::SeqCst);
+					let output = Output::Delegations {
+						delegations: Vec::new(),
+						next: None,
+					};
+
+					Ok(ControlFlow::Break(output))
+				}
+			}
+		});
+		let verify = async move {
+			let request = Request::Delegations {
+				after: None,
+				limit: 1,
+				resource: tg::user::Id::new().into(),
+			};
+			let first = client.read(request.clone());
+			let second = client.read(request);
+
+			futures::try_join!(first, second)
+		};
+		let (responses, ()) = futures::future::join(verify, provide).await;
+
+		let (first, second) = responses.unwrap();
+		assert!(matches!(
+			first,
+			ControlFlow::Break(Output::Delegations { .. })
+		));
+		assert!(matches!(
+			second,
+			ControlFlow::Break(Output::Delegations { .. })
+		));
+		assert_eq!(requests.load(Ordering::SeqCst), 1);
+	}
+
+	#[tokio::test]
 	async fn fact_cache_is_shared_across_channels() {
 		let requests = Arc::new(AtomicUsize::new(0));
 		let cache = Cache::<!>::new();
@@ -984,7 +833,7 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn object_child_pages_are_not_cached() {
+	async fn object_child_pages_are_cached() {
 		let requests = Arc::new(AtomicUsize::new(0));
 		let (client, receiver) = channel::<!>(2);
 		let provide = serve(receiver, 2, {
@@ -1016,7 +865,7 @@ mod tests {
 
 		let response = response.unwrap();
 		assert!(matches!(response, ControlFlow::Break(Output::Ids { .. })));
-		assert_eq!(requests.load(Ordering::SeqCst), 2);
+		assert_eq!(requests.load(Ordering::SeqCst), 1);
 	}
 
 	#[tokio::test]
