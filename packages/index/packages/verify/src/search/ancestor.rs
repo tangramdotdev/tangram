@@ -1,7 +1,7 @@
 use {
 	super::{
-		AncestorCandidate, AncestorChecks, AncestorNodeFacts, AncestorNodeRead, Budget,
-		DelegationRead, Key, Outcome, Read, ReadOutput, State,
+		AncestorCandidate, AncestorChecks, AncestorNodeFacts, AncestorNodeRead, DelegationRead,
+		Key, Outcome, Read, ReadOutput, State,
 	},
 	std::{
 		collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
@@ -74,11 +74,11 @@ struct MembershipPage {
 
 pub(super) struct Search {
 	verification_revision: usize,
-	budget: Budget,
-	fact_budget: usize,
+	config: crate::SearchConfig,
 	incomplete_nodes: HashSet<tg::Id>,
 	delegation_search_started: bool,
 	dormant: HashMap<Key, Vec<AncestorTask>>,
+	guarded: HashMap<Key, Vec<(Key, Key, usize)>>,
 	pub(super) incomplete: HashSet<Key>,
 	// Reference counting prunes acyclic stale branches; cycles remain live conservatively.
 	live_references: HashMap<Key, usize>,
@@ -133,16 +133,15 @@ impl Search {
 		principal: &tg::Principal,
 		roots: &[Key],
 		tokens: Vec<tg::authorization::Body>,
-		state: &State,
+		state: &mut State,
 	) -> Self {
 		let verification_revision = state.verification_revision();
-		let mut budget = Budget::with_root_total(config, roots.len());
 		let mut incomplete = HashSet::new();
 		let mut queues = BTreeMap::<_, VecDeque<_>>::new();
 		let unresolved = roots.iter().cloned().collect();
 		let mut visited = HashSet::new();
 		for root in roots {
-			if !budget.add_node(0) {
+			if !state.ancestor_budget.add_node(0) {
 				incomplete.insert(root.clone());
 				continue;
 			}
@@ -155,11 +154,11 @@ impl Search {
 
 		let mut search = Self {
 			verification_revision,
-			fact_budget: budget.config.max_edges,
+			config,
 			incomplete_nodes: HashSet::new(),
-			budget,
 			delegation_search_started: false,
 			dormant: HashMap::new(),
+			guarded: HashMap::new(),
 			incomplete,
 			live_references: HashMap::new(),
 			node_checks_started: HashSet::new(),
@@ -183,11 +182,19 @@ impl Search {
 	pub(super) fn take_reads(&mut self, state: &mut State, limit: usize) -> tg::Result<Vec<Read>> {
 		assert!(limit > 0);
 		let verified = state.verification_changes_since(&mut self.verification_revision);
+		self.queue_guarded(state, &verified);
 		self.remove_verified(state, verified);
 		let mut deferred = Vec::new();
 		let mut reads = Vec::new();
 		while reads.len() < limit && !self.unresolved.is_empty() {
 			let Some((depth, mut queue)) = self.queues.pop_first() else {
+				// Queue the second halves whose guards were verified since the search last looked.
+				let verified = state.verification_changes_since(&mut self.verification_revision);
+				if !verified.is_empty() {
+					self.queue_guarded(state, &verified);
+					self.remove_verified(state, verified);
+					continue;
+				}
 				if !self.delegation_search_started {
 					self.delegation_search_started = true;
 					if state.has_graph_scopes() {
@@ -224,7 +231,7 @@ impl Search {
 					read,
 					resource,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::Delegation {
 						after,
 						dependent,
@@ -240,7 +247,7 @@ impl Search {
 					depth,
 					group,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::GroupMembers {
 						after,
 						dependent,
@@ -296,7 +303,7 @@ impl Search {
 					if state.is_verified(&dependent) {
 						continue;
 					}
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::ObjectParents {
 						after,
 						dependent,
@@ -311,7 +318,7 @@ impl Search {
 					depth,
 					organization,
 				} => {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::OrganizationMembers {
 						after,
 						dependent,
@@ -330,7 +337,7 @@ impl Search {
 					if state.is_verified(&dependent) {
 						continue;
 					}
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					reads.push(Read::ProcessParents {
 						after,
 						dependent,
@@ -384,11 +391,11 @@ impl Search {
 						else {
 							return Err(tg::error!("expected delegation facts"));
 						};
-						self.fact_budget = self
-							.fact_budget
-							.saturating_sub(delegations.len().saturating_add(1));
+						state
+							.ancestor_budget
+							.add_facts(delegations.len().saturating_add(1));
 						self.apply_delegations(state, depth, &dependent, &delegations);
-						if self.fact_budget == 0 && after.is_some() {
+						if !state.ancestor_budget.has_fact_capacity() && after.is_some() {
 							self.incomplete.insert(dependent.clone());
 							None
 						} else {
@@ -607,13 +614,13 @@ impl Search {
 				continue;
 			}
 			let edges = candidate.edges.saturating_sub(1);
-			if !self.budget.has_edge_capacity(edges) {
+			if !state.ancestor_budget.has_edge_capacity(edges) {
 				self.incomplete.insert(checks.dependent);
 
 				return;
 			}
 			for _ in 0..edges {
-				self.budget.add_edge();
+				state.ancestor_budget.add_edge();
 			}
 			debug_assert!(self.source_verifys(&candidate.dependency));
 			let expires_at = self.source_expiration(&candidate.dependency).unwrap();
@@ -780,7 +787,7 @@ impl Search {
 			let member = subject_for_member(member)?;
 			let edge_known =
 				state.has_membership_dependency(&member, &page.container, dependent.2.as_ref());
-			if !edge_known && !self.budget.add_edge() {
+			if !edge_known && !state.ancestor_budget.add_edge() {
 				self.incomplete.insert(dependent.clone());
 
 				return Ok(());
@@ -815,7 +822,7 @@ impl Search {
 			ReadOutput::ObjectProcesses { processes, .. } => processes.len(),
 			_ => 1,
 		};
-		self.fact_budget = self.fact_budget.saturating_sub(count.saturating_add(1));
+		state.ancestor_budget.add_facts(count.saturating_add(1));
 		let resource = key.0.clone();
 		let pending = self
 			.pending_nodes
@@ -836,7 +843,7 @@ impl Search {
 				if let Some(after) = after {
 					next.push(AncestorNodeRead::Delegations {
 						after: Some(after),
-						limit: self.budget.config.page_size,
+						limit: self.config.page_size,
 						resource,
 					});
 				}
@@ -848,7 +855,7 @@ impl Search {
 				let (after, processes) = output.into_object_processes()?;
 				pending.facts.object_processes.extend(processes);
 				if let Some(after) = after {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					next.push(AncestorNodeRead::ObjectProcesses {
 						after: Some(after),
 						limit,
@@ -861,7 +868,7 @@ impl Search {
 				permissions_for_search.clone_from(&permissions);
 				pending.facts.permissions.extend(permissions);
 				if let Some(after) = after {
-					let limit = self.budget.config.page_size;
+					let limit = self.config.page_size;
 					next.push(AncestorNodeRead::ResourcePermissions {
 						after: Some(after),
 						limit,
@@ -883,7 +890,7 @@ impl Search {
 				pending.facts.parent = output.into_tag()?.and_then(|tag| tag.parent);
 			},
 		}
-		if self.fact_budget == 0 && !next.is_empty() {
+		if !state.ancestor_budget.has_fact_capacity() && !next.is_empty() {
 			self.incomplete.insert(key.clone());
 			self.incomplete_nodes.insert(resource.clone());
 			next.clear();
@@ -924,7 +931,7 @@ impl Search {
 	}
 
 	fn queue_node_reads(&mut self, depth: usize, key: &Key) {
-		let limit = self.budget.config.page_size;
+		let limit = self.config.page_size;
 		let resource = key.0.clone();
 		let mut reads = vec![AncestorNodeRead::ResourcePermissions {
 			after: None,
@@ -1249,7 +1256,7 @@ impl Search {
 
 	fn queue_delegation_root(
 		&mut self,
-		state: &State,
+		state: &mut State,
 		dependent: &Key,
 		resource: &tg::Id,
 		depth: usize,
@@ -1260,12 +1267,14 @@ impl Search {
 		{
 			return;
 		}
-		if !self.budget.has_edge_capacity(1) || !self.budget.has_node_capacity(1, depth) {
+		if !state.ancestor_budget.has_edge_capacity(1)
+			|| !state.ancestor_budget.has_node_capacity(1, depth)
+		{
 			self.incomplete.insert(dependent.clone());
 			return;
 		}
-		self.budget.add_edge();
-		self.budget.add_node(depth);
+		state.ancestor_budget.add_edge();
+		state.ancestor_budget.add_node(depth);
 		if state.is_verified(dependent) {
 			return;
 		}
@@ -1383,7 +1392,7 @@ impl Search {
 		let direct = subject == tg::authorization::Subject::Public
 			|| state.is_subject_verified(&subject, dependent.2.as_ref());
 		let edge_known = state.has_subject_dependency(&subject, &source);
-		if !direct && !edge_known && !self.budget.add_edge() {
+		if !direct && !edge_known && !state.ancestor_budget.add_edge() {
 			self.incomplete.insert(dependent.clone());
 
 			return false;
@@ -1401,7 +1410,7 @@ impl Search {
 
 	fn queue_subject(
 		&mut self,
-		state: &State,
+		state: &mut State,
 		dependent: &Key,
 		depth: usize,
 		subject: tg::authorization::Subject,
@@ -1417,7 +1426,7 @@ impl Search {
 		{
 			return;
 		}
-		if !self.budget.add_node(depth) {
+		if !state.ancestor_budget.add_node(depth) {
 			self.incomplete.insert(dependent.clone());
 
 			return;
@@ -1562,7 +1571,7 @@ impl Search {
 		}
 		let edge_known = state.has_verification_dependency(&dependency, dependent);
 		if !edge_known {
-			if !self.budget.add_edge() {
+			if !state.ancestor_budget.add_edge() {
 				self.incomplete.insert(dependent.clone());
 				return false;
 			}
@@ -1584,52 +1593,100 @@ impl Search {
 	) -> bool {
 		state.sync_access.insert(first.clone());
 		if !state.has_verification_conjunction(&first, &second, dependent) {
-			if !self.budget.has_edge_capacity(2) {
+			if !state.ancestor_budget.has_edge_capacity(2) {
 				self.incomplete.insert(dependent.clone());
 				return false;
 			}
-			self.budget.add_edge();
-			self.budget.add_edge();
+			state.ancestor_budget.add_edge();
+			state.ancestor_budget.add_edge();
 			state.add_verification_conjunction(&first, &second, dependent);
 			self.add_live_dependency(state, dependent, &first);
 			self.add_live_dependency(state, dependent, &second);
 		}
 
+		// Search the second half before the other dependencies when its guard is verified, and hold it until its guard is verified otherwise, because it cannot verify its dependent before then.
+		if state.is_verified(&first) {
+			self.queue_dependency_first(state, dependent, second, depth);
+
+			return true;
+		}
+		self.guarded
+			.entry(first.clone())
+			.or_default()
+			.push((dependent.clone(), second, depth));
+
 		self.queue_dependency(state, dependent, first, depth)
-			&& self.queue_dependency(state, dependent, second, depth)
+	}
+
+	fn queue_guarded(&mut self, state: &mut State, verified: &[Key]) {
+		for guard in verified {
+			let Some(guarded) = self.guarded.remove(guard) else {
+				continue;
+			};
+			for (dependent, second, depth) in guarded {
+				self.queue_dependency_first(state, &dependent, second, depth);
+			}
+		}
 	}
 
 	fn queue_dependency(
 		&mut self,
-		state: &State,
+		state: &mut State,
 		dependent: &Key,
 		dependency: Key,
 		depth: usize,
 	) -> bool {
-		match state.ancestor_or_descendant(&dependency) {
-			Outcome::Verified | Outcome::Denied => return true,
+		if self.admit_dependency(state, dependent, &dependency, depth) {
+			let task = AncestorTask::Node {
+				depth,
+				key: dependency,
+			};
+			self.queues.entry(depth).or_default().push_back(task);
+		}
+
+		true
+	}
+
+	fn queue_dependency_first(
+		&mut self,
+		state: &mut State,
+		dependent: &Key,
+		dependency: Key,
+		depth: usize,
+	) {
+		if self.admit_dependency(state, dependent, &dependency, depth) {
+			let task = AncestorTask::Node {
+				depth,
+				key: dependency,
+			};
+			self.queues.entry(depth).or_default().push_front(task);
+		}
+	}
+
+	fn admit_dependency(
+		&mut self,
+		state: &mut State,
+		dependent: &Key,
+		dependency: &Key,
+		depth: usize,
+	) -> bool {
+		match state.ancestor_or_descendant(dependency) {
+			Outcome::Verified | Outcome::Denied => return false,
 			Outcome::Exhausted => unreachable!(),
 			Outcome::Pending => {},
 		}
-		if self.visited.contains(&dependency) {
-			return true;
+		if self.visited.contains(dependency) {
+			return false;
 		}
-		if depth > self.budget.config.max_depth {
+		if depth > self.config.max_depth {
 			self.incomplete.insert(dependent.clone());
-			return true;
+			return false;
 		}
-		if !self.budget.add_node(depth) {
-			self.incomplete.insert(dependency);
-			return true;
+		if !state.ancestor_budget.add_node(depth) {
+			self.incomplete.insert(dependency.clone());
+			return false;
 		}
 		self.visited.insert(dependency.clone());
-		self.queues
-			.entry(depth)
-			.or_default()
-			.push_back(AncestorTask::Node {
-				depth,
-				key: dependency,
-			});
 
 		true
 	}

@@ -46,9 +46,8 @@ enum Resolution {
 }
 
 struct TokenSearch {
-	active: Option<ActiveSearch>,
+	active: Option<(Key, PermissionSearch)>,
 	config: super::Config,
-	dependency_edges: usize,
 	final_search: FinalSearch,
 	inflight: Vec<Read>,
 	initial: BTreeMap<Key, Outcome>,
@@ -57,12 +56,6 @@ struct TokenSearch {
 	roots: Vec<Key>,
 	state: State,
 	tokens: Vec<tg::authorization::Body>,
-}
-
-struct ActiveSearch {
-	edges_before: Option<usize>,
-	key: Key,
-	search: PermissionSearch,
 }
 
 enum TokenPhase {
@@ -577,6 +570,7 @@ impl TokenSearch {
 		subject: Option<tg::authorization::Subject>,
 	) -> Self {
 		let mut state = State::default();
+		state.set_budget(config, roots.len());
 		state.set_token_subject(subject);
 		state.set_process_parent_delegation(process_parent_delegation);
 
@@ -599,7 +593,6 @@ impl TokenSearch {
 		Self {
 			active: None,
 			config,
-			dependency_edges: 0,
 			final_search,
 			inflight: Vec::new(),
 			initial: BTreeMap::new(),
@@ -621,8 +614,8 @@ impl TokenSearch {
 			match &mut self.phase {
 				TokenPhase::Complete => return Ok(Vec::new()),
 				TokenPhase::Final => {
-					if let Some(active) = &mut self.active {
-						let reads = active.search.take_reads(
+					if let Some((key, search)) = &mut self.active {
+						let reads = search.take_reads(
 							self.config,
 							&self.principal,
 							&self.tokens,
@@ -632,15 +625,8 @@ impl TokenSearch {
 						if !reads.is_empty() {
 							return Ok(reads);
 						}
-						if let Some(outcome) = active.search.outcome() {
-							// Charge the edges that a dependency's search admitted to the shared budget.
-							if let Some(edges_before) = active.edges_before {
-								let edges =
-									self.state.verification_edges().saturating_sub(edges_before);
-								self.dependency_edges = self.dependency_edges.saturating_add(edges);
-							}
-							self.final_search
-								.apply(&mut self.state, &active.key, outcome);
+						if let Some(outcome) = search.outcome() {
+							self.final_search.apply(&mut self.state, key, outcome);
 							self.active = None;
 							continue;
 						}
@@ -650,36 +636,20 @@ impl TokenSearch {
 						continue;
 					};
 
-					// Search the dependencies of the roots with one budget for all of them, so that the work for a request does not grow with the number of its dependencies.
-					let edges_before = if self.roots.contains(&key) {
-						None
-					} else {
-						let budget = self
-							.config
-							.permissions
-							.ancestor
-							.max_edges
-							.saturating_mul(self.roots.len());
-						if self.dependency_edges >= budget {
-							self.final_search
-								.apply(&mut self.state, &key, Outcome::Exhausted);
-							continue;
-						}
-						Some(self.state.verification_edges())
-					};
+					// Do not search a dependency of the roots once the budget of the verification admits no more nodes, so that the work for a request does not grow with the number of its dependencies.
+					if !self.roots.contains(&key) && self.state.budget_exhausted() {
+						self.final_search
+							.apply(&mut self.state, &key, Outcome::Exhausted);
+						continue;
+					}
 
 					let initial = self
 						.initial
 						.get(&key)
 						.copied()
 						.unwrap_or_else(|| self.state.ancestor_or_descendant(&key));
-					let search = PermissionSearch::new(self.config, &key, initial, &self.state)?;
-					let active = ActiveSearch {
-						edges_before,
-						key,
-						search,
-					};
-					self.active = Some(active);
+					let search = PermissionSearch::new(&key, initial, &self.state)?;
+					self.active = Some((key, search));
 				},
 				TokenPhase::Initial(search) => {
 					let reads = search.take_reads(&mut self.state, limit)?;
@@ -691,6 +661,9 @@ impl TokenSearch {
 							self.initial
 								.insert(root.clone(), search.outcome(&self.state, root));
 						}
+
+						// Give the final searches a budget of their own, which all of them share, so that a wide first search does not starve them.
+						self.state.set_budget(self.config, self.roots.len());
 						self.phase = TokenPhase::Final;
 					}
 				},
@@ -705,7 +678,7 @@ impl TokenSearch {
 				.active
 				.as_mut()
 				.ok_or_else(|| tg::error!("received a fact without an active final search"))?
-				.search
+				.1
 				.apply(&mut self.state, read, output),
 			TokenPhase::Initial(search) => search.apply(&mut self.state, read, output),
 		}
@@ -713,7 +686,7 @@ impl TokenSearch {
 }
 
 impl PermissionSearch {
-	fn new(config: super::Config, key: &Key, initial: Outcome, state: &State) -> tg::Result<Self> {
+	fn new(key: &Key, initial: Outcome, state: &State) -> tg::Result<Self> {
 		let current = state.outcome(key);
 		let phase = match current {
 			Outcome::Verified | Outcome::Denied => PermissionPhase::Complete(current),
@@ -722,7 +695,6 @@ impl PermissionSearch {
 				tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Subtree,
 				) => PermissionPhase::Subtree(Box::new(SubtreeEvaluation::new_object(
-					config.permissions.subtree,
 					&key.0,
 					initial,
                     key.2.as_ref(),
@@ -742,7 +714,6 @@ impl PermissionSearch {
 						| tg::authorization::permission::process::Permission::SubtreeLogObjects
 						| tg::authorization::permission::process::Permission::SubtreeOutputObjects),
 				) => PermissionPhase::Subtree(Box::new(SubtreeEvaluation::new_process(
-					config.permissions.subtree,
 					&key.0,
 					permission,
 					initial,
@@ -802,12 +773,11 @@ impl PermissionSearch {
 
 impl SubtreeEvaluation {
 	fn new_object(
-		config: super::SubtreeConfig,
 		resource: &tg::Id,
 		initial: Outcome,
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<Self> {
-		let mut search = SubtreeSearch::new_object(config, resource)?;
+		let mut search = SubtreeSearch::new_object(resource)?;
 		let root = (
 			resource.clone(),
 			tg::authorization::Permission::Object(
@@ -825,13 +795,12 @@ impl SubtreeEvaluation {
 	}
 
 	fn new_process(
-		config: super::SubtreeConfig,
 		resource: &tg::Id,
 		permission: tg::authorization::permission::process::Permission,
 		initial: Outcome,
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<Self> {
-		let mut search = SubtreeSearch::new_process(config, permission, resource)?;
+		let mut search = SubtreeSearch::new_process(permission, resource)?;
 		let root = (
 			resource.clone(),
 			tg::authorization::Permission::Process(permission),
@@ -1091,7 +1060,6 @@ impl ProcessSearch {
 					}
 					let resource = tg::Id::from(object);
 					*current = Some(Box::new(SubtreeEvaluation::new_object(
-						config.permissions.subtree,
 						&resource,
 						initial,
 						self.root.2.as_ref(),
@@ -2217,7 +2185,6 @@ mod tests {
 		state.deny_ancestor_or_descendant(&node);
 		state.deny_ancestor_or_descendant(&subtree);
 		let mut search = SubtreeEvaluation::new_process(
-			super::super::SubtreeConfig::default(),
 			&resource,
 			tg::authorization::permission::process::Permission::Subtree,
 			Outcome::Denied,

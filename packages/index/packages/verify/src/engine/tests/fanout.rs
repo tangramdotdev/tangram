@@ -8,14 +8,20 @@ use {
 };
 
 #[test]
-fn a_subtree_request_admits_a_bounded_number_of_edges() {
+fn a_subtree_request_does_a_bounded_amount_of_work() {
 	let max_edges = Config::default().permissions.ancestor.max_edges;
-	for processes in [8, 32, 128] {
-		let (_, edges) = subtree_edges(processes, None);
-		// The request has one budget for its own searches and one for the searches of its dependencies, and the search that spends the last of a budget can exceed it by its own.
+	for processes in [8, 32, 128, 450, 2000] {
+		let (outcome, edges, reads) = subtree_work(processes, None);
+		assert_ne!(outcome, crate::Outcome::Satisfied, "processes: {processes}");
+		// The first search and the final searches each have one budget of edges for the ancestor search and one for the descendant search.
 		assert!(
 			edges <= max_edges * 4,
 			"edges for {processes} processes: {edges}"
+		);
+		// Each admitted edge or node can request several facts.
+		assert!(
+			reads <= max_edges * 8,
+			"reads for {processes} processes: {reads}"
 		);
 	}
 }
@@ -24,14 +30,15 @@ fn a_subtree_request_admits_a_bounded_number_of_edges() {
 fn a_subtree_request_is_satisfied_through_one_of_many_processes() {
 	let max_edges = Config::default().permissions.ancestor.max_edges;
 	for grantor in [0, 100, 449] {
-		let (outcome, edges) = subtree_edges(450, Some(grantor));
+		let (outcome, edges, reads) = subtree_work(450, Some(grantor));
 		assert_eq!(outcome, crate::Outcome::Satisfied, "grantor: {grantor}");
 		assert!(edges <= max_edges * 4, "grantor: {grantor}, edges: {edges}");
+		assert!(reads <= max_edges * 8, "grantor: {grantor}, reads: {reads}");
 	}
 }
 
-// Verify the subtree permission on an object that is a command object of a number of processes, and count the proof edges that the search retains. No permission reaches the object unless there is a grantor, which is the process at an index in the order of the IDs that holds the node permission on the object and whose command objects a token of the request authorizes.
-fn subtree_edges(processes: usize, grantor: Option<usize>) -> (crate::Outcome, usize) {
+// Verify the subtree permission on an object that is a command object of a number of processes, and count the proof edges that the search retains and the reads that it makes. No permission reaches the object unless there is a grantor, which is the process at an index in the order of the IDs that holds the node permission on the object and whose command objects a token of the request authorizes.
+fn subtree_work(processes: usize, grantor: Option<usize>) -> (crate::Outcome, usize, usize) {
 	let permission = tg::authorization::Permission::Object(
 		tg::authorization::permission::object::Permission::Subtree,
 	);
@@ -89,8 +96,10 @@ fn subtree_edges(processes: usize, grantor: Option<usize>) -> (crate::Outcome, u
 		ReadOutput::ObjectProcesses { next, processes }
 	};
 	let mut batch = Batch::new(&[arg], Config::default(), &principal).unwrap();
+	let mut reads = 0;
 	while !batch.complete() {
 		for read in batch.take_reads(4).unwrap() {
+			reads += 1;
 			let output = match &read {
 				Read::AncestorNode {
 					read: AncestorNodeRead::ObjectProcesses { after, limit, .. },
@@ -129,7 +138,7 @@ fn subtree_edges(processes: usize, grantor: Option<usize>) -> (crate::Outcome, u
 		.sum();
 	let outcome = batch.into_outcomes().unwrap().pop().unwrap();
 
-	(outcome, edges)
+	(outcome, edges, reads)
 }
 
 fn process() -> tangram_index::process::Process {

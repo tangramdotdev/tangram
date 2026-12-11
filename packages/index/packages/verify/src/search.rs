@@ -324,10 +324,19 @@ pub(crate) enum Outcome {
 	Pending,
 }
 
+#[derive(Default)]
 struct Budget {
 	config: crate::SearchConfig,
 	edges: usize,
+	facts: usize,
 	nodes: usize,
+}
+
+#[derive(Default)]
+struct SubtreeBudget {
+	config: crate::SubtreeConfig,
+	objects: usize,
+	processes: usize,
 }
 
 pub(crate) struct AncestorOrDescendantSearch {
@@ -363,6 +372,7 @@ struct KeyEvaluation {
 #[derive(Default)]
 pub(crate) struct State {
 	// Retain admitted proof edges, evaluations, and traversal cursors, never database pages.
+	ancestor_budget: Budget,
 	ancestor_complete: BTreeSet<Key>,
 	ancestor_cursors: BTreeMap<Key, Vec<u8>>,
 	ancestor_facts: HashMap<tg::Id, Arc<AncestorNodeFacts>>,
@@ -371,7 +381,6 @@ pub(crate) struct State {
 	verification_dependencies: BTreeMap<Key, BTreeSet<Key>>,
 	verification_expirations: BTreeMap<(Key, Key), i64>,
 	verification_dependents: BTreeMap<Key, BTreeSet<Key>>,
-	verification_edges: usize,
 	verification_guards: BTreeMap<Key, BTreeSet<Key>>,
 	verification_log: Vec<Key>,
 	verified_subjects: BTreeSet<(
@@ -384,10 +393,12 @@ pub(crate) struct State {
 	derived_dependents: BTreeMap<Key, BTreeSet<Key>>,
 	derived_unresolved: BTreeMap<Key, usize>,
 	descendant: Option<DescendantSearch>,
+	descendant_budget: Budget,
 	evaluations: HashMap<Key, KeyEvaluation>,
 	newly_evaluated: BTreeSet<Key>,
 	process_facts: HashMap<tg::process::Id, Arc<ProcessFacts>>,
 	process_parent_delegation: bool,
+	subtree_budget: SubtreeBudget,
 	sync_access: BTreeSet<Key>,
 
 	token_subject: Option<tg::authorization::Subject>,
@@ -608,38 +619,26 @@ impl ReadOutput {
 
 impl Budget {
 	#[must_use]
-	fn new(config: crate::SearchConfig) -> Self {
+	fn new(mut config: crate::SearchConfig, root_total: usize) -> Self {
+		config.max_edges = config.max_edges.saturating_mul(root_total);
+		config.max_nodes = config.max_nodes.saturating_mul(root_total);
+
 		Self {
 			config,
 			edges: 0,
+			facts: 0,
 			nodes: 0,
 		}
 	}
 
 	#[must_use]
-	fn with_root_total(mut config: crate::SearchConfig, root_total: usize) -> Self {
-		config.max_edges = config.max_edges.saturating_mul(root_total);
-		config.max_nodes = config.max_nodes.saturating_mul(root_total);
-
-		Self::new(config)
-	}
-
-	fn add_root_total(&mut self, config: crate::SearchConfig, root_total: usize) {
-		debug_assert_eq!(self.config.max_depth, config.max_depth);
-		debug_assert_eq!(self.config.page_size, config.page_size);
-		self.config.max_edges = self
-			.config
-			.max_edges
-			.saturating_add(config.max_edges.saturating_mul(root_total));
-		self.config.max_nodes = self
-			.config
-			.max_nodes
-			.saturating_add(config.max_nodes.saturating_mul(root_total));
+	fn has_edge_capacity(&self, edges: usize) -> bool {
+		self.edges.saturating_add(edges) <= self.config.max_edges
 	}
 
 	#[must_use]
-	fn has_edge_capacity(&self, edges: usize) -> bool {
-		self.edges.saturating_add(edges) <= self.config.max_edges
+	fn has_fact_capacity(&self) -> bool {
+		self.facts < self.config.max_edges
 	}
 
 	#[must_use]
@@ -649,6 +648,10 @@ impl Budget {
 
 	fn add_edge(&mut self) -> bool {
 		self.add(1, 0, 0)
+	}
+
+	fn add_facts(&mut self, facts: usize) {
+		self.facts = self.facts.saturating_add(facts);
 	}
 
 	fn add_node(&mut self, depth: usize) -> bool {
@@ -666,6 +669,30 @@ impl Budget {
 		self.nodes += nodes;
 
 		true
+	}
+}
+
+impl SubtreeBudget {
+	#[must_use]
+	fn new(mut config: crate::SubtreeConfig, root_total: usize) -> Self {
+		config.max_objects = config.max_objects.saturating_mul(root_total);
+		config.max_processes = config.max_processes.saturating_mul(root_total);
+
+		Self {
+			config,
+			objects: 0,
+			processes: 0,
+		}
+	}
+
+	#[must_use]
+	fn remaining_objects(&self) -> usize {
+		self.config.max_objects.saturating_sub(self.objects)
+	}
+
+	#[must_use]
+	fn remaining_processes(&self) -> usize {
+		self.config.max_processes.saturating_sub(self.processes)
 	}
 }
 
@@ -923,6 +950,19 @@ impl KeyEvaluation {
 }
 
 impl State {
+	/// Set the budget that the searches share, which is the configured budget for each root of the verification. The first search has one budget, and all of the final searches share another.
+	pub(crate) fn set_budget(&mut self, config: crate::Config, root_total: usize) {
+		self.ancestor_budget = Budget::new(config.permissions.ancestor, root_total);
+		self.descendant_budget = Budget::new(config.permissions.descendant, root_total);
+		self.subtree_budget = SubtreeBudget::new(config.permissions.subtree, root_total);
+	}
+
+	/// Determine whether the budget admits no more nodes, so that no search of another key can start.
+	#[must_use]
+	pub(crate) fn budget_exhausted(&self) -> bool {
+		!self.ancestor_budget.has_node_capacity(1, 0)
+	}
+
 	pub(crate) fn set_token_subject(&mut self, subject: Option<tg::authorization::Subject>) {
 		self.token_subject = subject;
 	}
@@ -1116,14 +1156,11 @@ impl State {
 			.entry(dependency.clone())
 			.or_default()
 			.insert(dependent.clone());
-		if inserted
-			&& self
-				.verification_dependencies
+		if inserted {
+			self.verification_dependencies
 				.entry(dependent.clone())
 				.or_default()
-				.insert(dependency.clone())
-		{
-			self.verification_edges += 1;
+				.insert(dependency.clone());
 		}
 		if self.is_verified(dependency) {
 			let expires_at = self.expires_at(dependency).min(
@@ -1168,10 +1205,22 @@ impl State {
 		guards.iter().cloned().collect()
 	}
 
+	/// Determine whether a key is the second half of a conjunction whose guard is verified.
+	#[must_use]
+	pub(crate) fn has_verified_guard(&self, key: &Key) -> bool {
+		self.verification_guards
+			.get(key)
+			.is_some_and(|guards| guards.iter().any(|guard| self.is_verified(guard)))
+	}
+
 	/// Count the proof edges that the state retains.
+	#[cfg(test)]
 	#[must_use]
 	pub(crate) fn verification_edges(&self) -> usize {
-		self.verification_edges
+		self.verification_dependencies
+			.values()
+			.map(BTreeSet::len)
+			.sum()
 	}
 
 	pub(crate) fn add_verification_conjunction(
@@ -1189,14 +1238,10 @@ impl State {
 				.entry(dependency.clone())
 				.or_default()
 				.insert((other.clone(), dependent.clone()));
-			let inserted = self
-				.verification_dependencies
+			self.verification_dependencies
 				.entry(dependent.clone())
 				.or_default()
 				.insert(dependency.clone());
-			if inserted {
-				self.verification_edges += 1;
-			}
 		}
 		if self.is_verified(first) && self.is_verified(second) {
 			let expires_at = self.expires_at(first).min(self.expires_at(second));
@@ -1605,7 +1650,13 @@ impl FinalSearch {
 				continue;
 			}
 
-			if self.queued.insert(dependency.clone()) {
+			// Search the second half of a conjunction whose guard is verified before the other dependencies, because it is the closest to a proof.
+			if !self.queued.insert(dependency.clone()) {
+				continue;
+			}
+			if state.has_verified_guard(&dependency) {
+				self.pending.push_front(dependency);
+			} else {
 				self.pending.push_back(dependency);
 			}
 		}
