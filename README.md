@@ -144,7 +144,7 @@ have their hooks invoked automatically.
 | `cli`, `cliRelease`, `cliSudo` | Run the local CLI in debug, release, or elevated mode |
 | `run`, `runRelease` | Build and run a Tangram target with the local CLI |
 | `test`, `testRust` | Full test suite or the Rust tests |
-| `imageBuild`, `imagePush`, `imagePublish` | Build or publish the container image |
+| `image`, `imagePush`, `imagePublish` | Build or publish the container image |
 | `canary` | Build and publish the canary release |
 | `clean` | Remove checkout state, dependencies, and build output |
 
@@ -188,7 +188,7 @@ only to load, tag, and push it. Building it requires Linux, and uses the
 packages repository checked out next to this one.
 
 ```nu
-tg run .#imageBuild
+tg run .#image
 ```
 
 This loads the image for this machine's architecture into Docker as
@@ -197,6 +197,18 @@ build for another architecture, which cross-compiles, `-- --tag <tag>` to
 choose another tag, and `-- --fast` to compile each crate in its own cached
 process with the `fast` profile, so that a small change rebuilds quickly. Push
 the loaded image with `tg run .#imagePush`.
+
+Without a Tangram server, replace the executable of an existing image instead:
+
+```nu
+tg run .#image -- --bootstrap-and-monkey-patch
+```
+
+This builds the CLI with Cargo alone, copies it and the libraries that the
+image lacks into the published image, and tags the result
+`ghcr.io/tangramdotdev/tangram:cargo`. Name another image after the flag to
+replace its executable instead, and pass `--push` to push the result. It builds
+for x86_64 only, and the machine's glibc must not be newer than the image's.
 
 To build both architectures, push them, and publish a multiarchitecture image
 index:

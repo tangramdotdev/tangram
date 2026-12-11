@@ -143,17 +143,28 @@ export const cliSudo = async (...args_: Array<string>) => {
 		.env(env);
 };
 
-export const imageBuild = async (...args: Array<string>) => {
+/** Build the container image with Tangram and load it into Docker. With `--bootstrap-and-monkey-patch [<image>]`, build the CLI with Cargo alone instead, and replace the executable of an existing image with it, which is the published image by default. */
+export const image = async (...args_: Array<string>) => {
 	const { cwd, env } = await context();
-	await tg.run`bun packages/release/src/release.ts image build "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
+	const index = args_.indexOf("--bootstrap-and-monkey-patch");
+	if (index === -1) {
+		await tg.run`bun packages/release/src/release.ts image build "$@"`
+			.executable("sh")
+			.args(["--", ...args_])
+			.cwd(cwd)
+			.env(env);
+		return;
+	}
 
-export const imageCargo = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
+	// Take the image that follows the flag, if there is one, as the image whose executable to replace.
+	const next = args_[index + 1];
+	const base = next !== undefined && !next.startsWith("--") ? [next] : [];
+	const args = [
+		"--bootstrap",
+		...base.flatMap((image) => ["--base", image]),
+		...args_.slice(0, index),
+		...args_.slice(index + 1 + base.length),
+	];
 	await tg.run`nu scripts/image.nu "$@"`
 		.executable("sh")
 		.args(["--", ...args])
