@@ -20,7 +20,7 @@ let sandbox = ($list | where data.id == $create | first)
 if $nu.os-info.name == 'linux' {
 	assert ($sandbox.data.hostname == "sandbox-test")
 }
-assert (($sandbox.data.mounts | first) == "/tmp:/sandbox,ro")
+assert (($sandbox.data.mounts | first) == $"('/tmp' | path expand):/sandbox,ro")
 assert (($sandbox.data.network? | is-empty))
 assert (($sandbox | get --optional tokens.local) != null) "sandbox list should return a token"
 
