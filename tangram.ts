@@ -29,6 +29,10 @@ const parse = (args_: Array<string>) => {
 	return { args, bootstrap, cargo };
 };
 
+/** Get the shell commands that set `target` to Cargo's target directory, which `CARGO_TARGET_DIR` overrides, and put a profile's executables first on the path. */
+const target = (profile: string) =>
+	`target=\${CARGO_TARGET_DIR:-target}; case "$target" in /*) ;; *) target="$PWD/$target" ;; esac; PATH="$target/${profile}:$PATH"; export PATH;`;
+
 export const check = async (...args: Array<string>) => {
 	await checkRust(...args);
 	await checkPackages();
@@ -110,12 +114,7 @@ const cli = async (...args_: Array<string>) => {
 	const { cwd, env } = await context();
 	const { args, bootstrap } = parse(args_);
 	await build(...bootstrap, "--bin", "tangram");
-	const path = tg.path.join(cwd, "target/debug");
-	env.PATH = await tg.Mutation.prefix(
-		`${path}:${tg.path.join(cwd, "node_modules/.bin")}`,
-		":",
-	);
-	await tg.run`"\${CARGO_TARGET_DIR:-target}/debug/tangram" -c .config/tangram/config.json -d .tangram "$@"`
+	await tg.run`${target("debug")} "$target/debug/tangram" -c .config/tangram/config.json -d .tangram "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -126,12 +125,7 @@ export const cliRelease = async (...args_: Array<string>) => {
 	const { cwd, env } = await context();
 	const { args, bootstrap } = parse(args_);
 	await build(...bootstrap, "--release", "--bin", "tangram");
-	const path = tg.path.join(cwd, "target/release");
-	env.PATH = await tg.Mutation.prefix(
-		`${path}:${tg.path.join(cwd, "node_modules/.bin")}`,
-		":",
-	);
-	await tg.run`"\${CARGO_TARGET_DIR:-target}/release/tangram" -c .config/tangram/config.json -d .tangram "$@"`
+	await tg.run`${target("release")} "$target/release/tangram" -c .config/tangram/config.json -d .tangram "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -142,12 +136,7 @@ export const cliSudo = async (...args_: Array<string>) => {
 	const { cwd, env } = await context();
 	const { args, bootstrap } = parse(args_);
 	await build(...bootstrap);
-	const path = tg.path.join(cwd, "target/debug");
-	env.PATH = await tg.Mutation.prefix(
-		`${path}:${tg.path.join(cwd, "node_modules/.bin")}`,
-		":",
-	);
-	await tg.run`sudo target/debug/tangram -c .config/tangram/config.json -d .tangram "$@"`
+	await tg.run`${target("debug")} sudo "$target/debug/tangram" -c .config/tangram/config.json -d .tangram "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -216,12 +205,7 @@ export const run = async (...args_: Array<string>) => {
 	const { cwd, env } = await context();
 	const { args, bootstrap } = parse(args_);
 	await build(...bootstrap, "--bin", "tangram");
-	const path = tg.path.join(cwd, "target/debug");
-	env.PATH = await tg.Mutation.prefix(
-		`${path}:${tg.path.join(cwd, "node_modules/.bin")}`,
-		":",
-	);
-	await tg.run`"\${CARGO_TARGET_DIR:-target}/debug/tangram" -c .config/tangram/config.json -d .tangram run -b "$@"`
+	await tg.run`${target("debug")} "$target/debug/tangram" -c .config/tangram/config.json -d .tangram run -b "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -232,12 +216,7 @@ export const runRelease = async (...args_: Array<string>) => {
 	const { cwd, env } = await context();
 	const { args, bootstrap } = parse(args_);
 	await build(...bootstrap, "--release", "--bin", "tangram");
-	const path = tg.path.join(cwd, "target/release");
-	env.PATH = await tg.Mutation.prefix(
-		`${path}:${tg.path.join(cwd, "node_modules/.bin")}`,
-		":",
-	);
-	await tg.run`"\${CARGO_TARGET_DIR:-target}/release/tangram" -c .config/tangram/config.json -d .tangram run -b "$@"`
+	await tg.run`${target("release")} "$target/release/tangram" -c .config/tangram/config.json -d .tangram run -b "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
