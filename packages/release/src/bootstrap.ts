@@ -35,6 +35,7 @@ const staticLibraries = ["cap-ng", "seccomp"];
 
 const programs: Record<string, Array<string>> = {
 	"apk-tools": ["apk"],
+	"rpm-sign": ["rpmkeys", "rpmsign"],
 	"util-linux": ["unshare"],
 	uidmap: ["newgidmap", "newuidmap"],
 	abuild: ["abuild-gzsplit", "abuild-tar"],
@@ -45,7 +46,7 @@ const programs: Record<string, Array<string>> = {
 	jq: ["jq"],
 	openssl: ["openssl"],
 	pacman: ["makepkg"],
-	rpm: ["rpmbuild", "rpmkeys", "rpmsign"],
+	rpm: ["rpmbuild"],
 };
 
 /** Run a function of the release without a Tangram server. */
@@ -112,7 +113,7 @@ export const check = async (
 		if (selected.some(isGnu)) {
 			required.push("docker");
 			packages.push("apt", "createrepo_c", "dpkg", "pacman", "rpm");
-			packages.push("util-linux", ...(sign ? ["gnupg"] : []));
+			packages.push("util-linux", ...(sign ? ["gnupg", "rpm-sign"] : []));
 		}
 		if (selected.some(isMusl)) {
 			packages.push("abuild", "apk-tools", ...(sign ? ["openssl"] : []));
