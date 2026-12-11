@@ -223,6 +223,7 @@ export const runRelease = async (...args: Array<string>) => {
 
 export const test = async (...args: Array<string>) => {
 	await javascriptClient.test();
+	await pythonClient.test();
 	await testRust();
 	await tests.test(...args);
 };

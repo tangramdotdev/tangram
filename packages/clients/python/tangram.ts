@@ -22,3 +22,12 @@ export const format = async () => {
 			.env(env),
 	);
 };
+
+export const test = async (...args: Array<string>) => {
+	const { cwd, env } = await context("packages/clients/python");
+	await tg.run`uv run --locked --package tangram python -X pycache_prefix=../../../target/pycache -m unittest discover -s tests "$@"`
+		.executable("sh")
+		.args(["--", ...args])
+		.cwd(cwd)
+		.env(env);
+};
