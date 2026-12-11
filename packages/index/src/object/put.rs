@@ -79,6 +79,12 @@ impl Arg {
 				"an object put's permissions must be on the object"
 			));
 		}
+		if !self.cached && self.storage.contains(Set::SUBTREE) {
+			return Err(tg::error!(
+				object = %self.id,
+				"an uncached object put must not claim a stored subtree"
+			));
+		}
 		Ok(())
 	}
 }
@@ -88,6 +94,10 @@ mod tests {
 	use {super::Arg, std::collections::BTreeSet, tangram_client::prelude::*};
 
 	fn arg(cached: bool) -> Arg {
+		arg_with_storage(cached, super::Set::NODE)
+	}
+
+	fn arg_with_storage(cached: bool, storage: super::Set) -> Arg {
 		Arg {
 			account: None,
 			cached,
@@ -97,7 +107,7 @@ mod tests {
 			metadata: tg::object::Metadata::default(),
 			permissions: Vec::new(),
 			put: [1; 16],
-			storage: super::Set::NODE,
+			storage,
 			time_to_touch: std::time::Duration::ZERO,
 			touched_at: 0,
 		}
@@ -115,5 +125,13 @@ mod tests {
 		assert!(bytes_uncached.len() < bytes.len());
 		let decoded = tangram_serialize::from_slice::<Arg>(&bytes_uncached).unwrap();
 		assert!(!decoded.cached);
+	}
+
+	#[test]
+	fn an_uncached_put_may_claim_only_its_node() {
+		let subtree = super::Set::NODE | super::Set::SUBTREE;
+		assert!(arg_with_storage(false, subtree).validate().is_err());
+		assert!(arg_with_storage(false, super::Set::NODE).validate().is_ok());
+		assert!(arg_with_storage(true, subtree).validate().is_ok());
 	}
 }

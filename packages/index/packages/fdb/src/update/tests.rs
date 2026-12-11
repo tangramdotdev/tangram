@@ -28,6 +28,7 @@ async fn propagation_preserves_the_wait_version() {
 			solvable: Some(false),
 			solved: Some(true),
 		};
+		leaf.cached = true;
 		leaf.storage.insert(tg::object::storage::Set::SUBTREE);
 		put(index, vec![leaf]).await;
 		let cutoff = index.get_transaction_id().await.unwrap();
@@ -91,6 +92,7 @@ async fn older_propagation_through_a_completed_node_preserves_the_wait_version()
 			solvable: Some(false),
 			solved: Some(true),
 		};
+		leaf.cached = true;
 		leaf.storage.insert(tg::object::storage::Set::SUBTREE);
 		put(index, vec![leaf]).await;
 		let cutoff = index.get_transaction_id().await.unwrap();
@@ -174,6 +176,7 @@ async fn duplicate_updates_are_idempotent() {
 			solvable: Some(false),
 			solved: Some(true),
 		};
+		leaf.cached = true;
 		leaf.storage.insert(tg::object::storage::Set::SUBTREE);
 		let parent = directory(&[("leaf", leaf.id.clone())]);
 		put(index, vec![leaf, parent.clone()]).await;

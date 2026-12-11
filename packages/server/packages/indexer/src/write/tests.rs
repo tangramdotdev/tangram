@@ -137,30 +137,16 @@ fn object_id(name: &str) -> tangram_client::object::Id {
 }
 
 fn object_write(name: &str, cached: bool) -> tangram_index::Write {
-	object_write_with_children(
-		name,
-		cached,
-		tangram_client::object::storage::Set::NODE,
-		&[],
-	)
-}
-
-fn object_write_with_children(
-	name: &str,
-	cached: bool,
-	storage: tangram_client::object::storage::Set,
-	children: &[&str],
-) -> tangram_index::Write {
 	let arg = tangram_index::object::put::Arg {
 		account: None,
 		cached,
 		checkout: None,
-		children: children.iter().map(|child| object_id(child)).collect(),
+		children: std::collections::BTreeSet::new(),
 		id: object_id(name),
 		metadata: tangram_client::object::Metadata::default(),
 		permissions: Vec::new(),
 		put: [1; 16],
-		storage,
+		storage: tangram_client::object::storage::Set::NODE,
 		time_to_touch: std::time::Duration::ZERO,
 		touched_at: 0,
 	};
@@ -263,29 +249,4 @@ fn discards_every_object_write_when_every_object_put_is_missing() {
 	let (kept, discarded) = kept_and_discarded(writes, &missing(&["a"]));
 	assert_eq!(kept, [None]);
 	assert_eq!(discarded, [object_id("a")]);
-}
-
-#[test]
-fn discards_the_object_writes_whose_stored_subtrees_include_a_discarded_object() {
-	// Discard the parent and the grandparent that say that their subtrees are stored, and keep the parent that says that only its node is stored and the sibling.
-	let subtree =
-		tangram_client::object::storage::Set::NODE | tangram_client::object::storage::Set::SUBTREE;
-	let node = tangram_client::object::storage::Set::NODE;
-	let writes = vec![
-		object_write_with_children("grandparent", false, subtree, &["parent"]),
-		object_write_with_children("parent", false, subtree, &["child", "sibling"]),
-		object_write_with_children("child", false, subtree, &[]),
-		object_write_with_children("sibling", false, subtree, &[]),
-		object_write_with_children("node", false, node, &["child"]),
-	];
-	let (kept, discarded) = kept_and_discarded(writes, &missing(&["child"]));
-	assert_eq!(kept, [Some(object_id("sibling")), Some(object_id("node"))]);
-	assert_eq!(
-		discarded,
-		[
-			object_id("grandparent"),
-			object_id("parent"),
-			object_id("child")
-		]
-	);
 }

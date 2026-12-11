@@ -184,14 +184,10 @@ impl Indexer {
 			.wait_for_object_put_batch(&self.server.config.object.put.concurrent_cache_retry, puts)
 			.await?;
 
-		// Discard the object writes whose objects never reached the cache, and the object writes that depend on them.
+		// Discard the object writes whose objects never reached the cache.
 		let (arg, discarded) = discard_absent_object_writes(arg, &missing);
 		for put in &discarded {
-			if missing.contains(&(put.id.clone(), put.put)) {
-				tracing::error!(id = %put.id, put = ?put.put, "discarding an object write because the object put is absent from the cache");
-			} else {
-				tracing::error!(id = %put.id, put = ?put.put, "discarding an object write because the object put of an object in its stored subtree is absent from the cache");
-			}
+			tracing::error!(id = %put.id, put = ?put.put, "discarding an object write because the object put is absent from the cache");
 		}
 		if !discarded.is_empty() && arg.is_empty() {
 			return Ok(Ok(()));
@@ -357,7 +353,7 @@ fn uncached_object_puts(arg: &tangram_index::write::Arg) -> BTreeSet<(tg::object
 		.collect()
 }
 
-/// Split an index write's writes into the writes to apply and the object writes to discard, which are the object writes whose puts are missing from the cache and the object writes that say that their subtrees are stored and have a discarded child, so that the index never records an object or a stored subtree that is absent from the cache.
+/// Split an index write's writes into the writes to apply and the object writes to discard, which are the object writes whose puts are missing from the cache. An uncached object write claims only its own node, so discarding one never leaves a stored subtree that includes it.
 fn discard_absent_object_writes(
 	arg: tangram_index::write::Arg,
 	missing: &BTreeSet<(tg::object::Id, [u8; 16])>,
@@ -365,58 +361,15 @@ fn discard_absent_object_writes(
 	tangram_index::write::Arg,
 	Vec<tangram_index::object::put::Arg>,
 ) {
-	// Discard nothing if no object put is missing.
-	if missing.is_empty() {
-		return (arg, Vec::new());
-	}
-
-	// Mark the object writes whose puts are missing from the cache.
-	let mut discard = arg
-		.writes
-		.iter()
-		.map(|write| match write {
-			tangram_index::Write::PutObject(put) => missing.contains(&(put.id.clone(), put.put)),
-			_ => false,
-		})
-		.collect::<Vec<_>>();
-	let mut discarded = arg
-		.writes
-		.iter()
-		.zip(&discard)
-		.filter_map(|(write, discard)| match write {
-			tangram_index::Write::PutObject(put) if *discard => Some(put.id.clone()),
-			_ => None,
-		})
-		.collect::<BTreeSet<_>>();
-
-	// Mark the object writes that say that their subtrees are stored and have a discarded child, until no more are marked.
-	loop {
-		let mut changed = false;
-		for (write, discard) in arg.writes.iter().zip(&mut discard) {
-			let tangram_index::Write::PutObject(put) = write else {
-				continue;
-			};
-			if *discard
-				|| !put.storage.contains(tg::object::storage::Set::SUBTREE)
-				|| put.children.is_disjoint(&discarded)
-			{
-				continue;
-			}
-			*discard = true;
-			discarded.insert(put.id.clone());
-			changed = true;
-		}
-		if !changed {
-			break;
-		}
-	}
-
-	// Split the writes.
 	let mut writes = Vec::with_capacity(arg.writes.len());
 	let mut puts = Vec::new();
-	for (write, discard) in arg.writes.into_iter().zip(discard) {
+	for write in arg.writes {
 		match write {
-			tangram_index::Write::PutObject(put) if discard => puts.push(*put),
+			tangram_index::Write::PutObject(put)
+				if missing.contains(&(put.id.clone(), put.put)) =>
+			{
+				puts.push(*put);
+			},
 			write => writes.push(write),
 		}
 	}

@@ -23,7 +23,7 @@ fn object_arg(
 ) -> tangram_index::object::put::Arg {
 	tangram_index::object::put::Arg {
 		account: None,
-		cached: false,
+		cached: true,
 		checkout,
 		children: BTreeSet::new(),
 		id,

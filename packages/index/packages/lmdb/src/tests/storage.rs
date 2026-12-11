@@ -117,6 +117,7 @@ async fn command_objects_can_be_empty_or_multiple_without_a_stored_command() {
 			.iter()
 			.map(|id| {
 				let mut object = object_arg(id.clone(), [], 1);
+				object.cached = true;
 				object.storage.insert(tg::object::storage::Set::SUBTREE);
 				tangram_index::Write::PutObject(Box::new(object))
 			})
