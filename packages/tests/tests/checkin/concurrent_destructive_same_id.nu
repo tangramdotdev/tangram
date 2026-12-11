@@ -4,6 +4,11 @@ use ../../util/test.nu *
 #
 # The destination is only made read-only after the rename, so the loser must be released while the destination is still writable. A rename that is not no-replace reports ENOTEMPTY there rather than the tolerated EEXIST, because the destination is a non-empty directory.
 
+# A process's output is checked in destructively only when the runner terminated its sandbox, which only a linux backend can do.
+if $nu.os-info.name != 'linux' {
+	skip_test 'this test requires linux'
+}
+
 let local = server spawn --config {
 	advanced: {
 		checkpoints: true,

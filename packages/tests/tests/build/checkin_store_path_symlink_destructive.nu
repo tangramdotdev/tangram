@@ -12,11 +12,11 @@ let server = server spawn --config {
 	vfs: false
 }
 
-# Prepopulate the checkout for the same empty directory created below with the destructive check-in of a process's output, so that checkout reuses it. Give the process the host's programs on Linux, whose sandboxes do not have them otherwise.
+# Prepopulate the checkout for the same empty directory created below with the destructive check-in of a process's output, so that checkout reuses it. Give the process the host's programs, which a Linux sandbox does not have and a macOS sandbox does not execute otherwise.
 let mounts = if $nu.os-info.name == 'linux' {
 	[/usr /lib /lib64] | where { path exists } | each { |path| [--mount $'($path):($path),ro'] } | flatten
 } else {
-	[]
+	[--mount '/bin:/bin,ro']
 }
 tg run --no-tokens --sandbox ...$mounts --executable /bin/sh -- -c 'mkdir "$TANGRAM_OUTPUT"' | referent node
 
