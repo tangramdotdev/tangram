@@ -2,7 +2,6 @@ use ../../util/test.nu *
 
 # A spawn of a child that must wait to borrow its parent's capacity returns while the child is queued, and the child runs on the parent's capacity once the capacity is free.
 
-if $nu.os-info.name != 'linux' { skip_test 'this test requires linux sandboxes' }
 
 let local = server spawn --config {
 	runner: { sandbox_pool_size: 0, sandboxes: 1 },

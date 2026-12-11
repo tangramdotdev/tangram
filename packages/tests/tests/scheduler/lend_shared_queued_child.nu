@@ -2,7 +2,6 @@ use ../../util/test.nu *
 
 # A process that a parent spawns while a child borrows the parent's capacity runs when the child spawns the same process, instead of waiting forever for capacity.
 
-if $nu.os-info.name != 'linux' { skip_test 'this test requires linux sandboxes' }
 
 let local = server spawn --config {
 	advanced: { checkpoints: true },
