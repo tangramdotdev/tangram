@@ -61,6 +61,12 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
 	) -> BoxFuture<'a, tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>>>;
+
+	fn checkout_internal_ensure_stored<'a>(
+		&'a self,
+		session: &'a Session,
+		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+	) -> BoxFuture<'a, tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>>>;
 }
 
 #[derive(Default)]

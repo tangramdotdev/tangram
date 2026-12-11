@@ -65,9 +65,10 @@ impl Component {
 			let session = session.clone();
 			let progress = progress.clone();
 			|_| async move {
-				// Ensure the artifacts are available.
+				// Ensure the artifacts and their subtrees are available.
+				let storage = tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE;
 				let result = component
-					.checkout_internal_ensure_available(&session, &artifacts, &progress)
+					.checkout_internal_ensure_available(&session, &artifacts, storage, &progress)
 					.await
 					.map_err(|error| {
 						tg::error!(!error, "failed to ensure the artifacts are available")
@@ -129,6 +130,45 @@ impl Component {
 							.or(payload.downcast_ref::<&str>().copied());
 						progress.error(tg::error!(?message, "the task panicked"));
 					},
+				}
+			}
+		});
+
+		let stream = progress
+			.stream(session.server.config.progress.interval)
+			.attach(task)
+			.boxed();
+
+		Ok(stream)
+	}
+
+	pub async fn checkout_internal_ensure_stored(
+		&self,
+		session: &Session,
+		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>> {
+		if artifacts.is_empty() {
+			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
+		}
+
+		let capacity = session.server.config.progress.channel_capacity;
+		let progress = tg::progress::Handle::new(capacity);
+		let task = Task::spawn({
+			let component = self.clone();
+			let session = session.clone();
+			let progress = progress.clone();
+			|_| async move {
+				// Ensure the artifacts are available, without requiring their subtrees to be stored.
+				let storage = tg::object::storage::Set::NODE;
+				let result = component
+					.checkout_internal_ensure_available(&session, &artifacts, storage, &progress)
+					.await
+					.map_err(|error| {
+						tg::error!(!error, "failed to ensure the artifacts are available")
+					});
+				match result {
+					Ok(()) => progress.output(()),
+					Err(error) => progress.error(error),
 				}
 			}
 		});
@@ -556,6 +596,7 @@ impl Component {
 		&self,
 		session: &Session,
 		artifacts: &[tg::Referent<tg::artifact::Id>],
+		storage: tg::object::storage::Set,
 		progress: &tg::progress::Handle<()>,
 	) -> tg::Result<()> {
 		let mut tokens = BTreeMap::<tg::artifact::Id, tg::authorization::Tokens>::new();
@@ -577,9 +618,7 @@ impl Component {
 		let permissions = tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::SUBTREE,
 		);
-		let storage = tg::storage::Set::Object(
-			tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
-		);
+		let storage = tg::storage::Set::Object(storage);
 		let args = artifacts
 			.iter()
 			.map(|artifact| (artifact.clone(), permissions, storage));
