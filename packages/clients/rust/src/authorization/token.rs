@@ -5,9 +5,8 @@ use {
 
 const VERSION: u8 = 0;
 const VERSION_SCOPED: u8 = 1;
-const FLAG_SUBJECT: u8 = 1 << 0;
-const FLAG_ROOT: u8 = 1 << 2;
-const FLAG_SYNC: u8 = 1 << 1;
+const SUBJECT_AND_SYNC: u8 = 3;
+const SUBJECT_SYNC_AND_ROOT: u8 = 7;
 
 #[derive(
 	Clone,
@@ -138,21 +137,13 @@ impl Token {
 	/// Compare the resources, scopes, and permissions without considering expiration or verifying signatures.
 	#[must_use]
 	pub fn covers(&self, other: &Self) -> bool {
-		let same_scope = self.body.root == other.body.root
-			&& self.body.subject == other.body.subject
-			&& self.body.sync == other.body.sync;
-		let covers_scope = same_scope
-			|| (self.body.subject.is_none()
-				&& self.body.sync.is_none()
-				&& other.body.sync.is_none());
-		self == other
-			|| (self.body.resource == other.body.resource
-				&& covers_scope
-				&& other
-					.body
-					.permissions
-					.iter()
-					.all(|permission| self.authorizes(&other.body.resource, *permission)))
+		self.body.resource == other.body.resource
+			&& self.body.scope() == other.body.scope()
+			&& other
+				.body
+				.permissions
+				.iter()
+				.all(|p| self.body.authorizes(*p))
 	}
 
 	/// Check the resource and implied permission without verifying the signature or expiration.
@@ -246,38 +237,37 @@ impl Token {
 					.ok_or_else(|| tg::error!("invalid permissions"))
 			})
 			.collect::<tg::Result<Vec<_>>>()?;
-		let (subject, sync, root) = if version == VERSION_SCOPED {
+		let mut body = Body {
+			expires_at,
+			permissions,
+			resource,
+			root: None,
+			subject: None,
+			sync: None,
+		};
+		if version == VERSION_SCOPED {
 			let Some((&flags, rest)) = reader.split_first() else {
 				return Err(tg::error!("missing the token flags"));
 			};
 			reader = rest;
-			if flags == 0 || flags & !(FLAG_SUBJECT | FLAG_SYNC | FLAG_ROOT) != 0 {
+			if !matches!(flags, SUBJECT_AND_SYNC | SUBJECT_SYNC_AND_ROOT) {
 				return Err(tg::error!("invalid token flags"));
 			}
-			let subject = if flags & FLAG_SUBJECT != 0 {
-				Some(read_subject(&mut reader)?)
-			} else {
-				None
-			};
-			let sync = if flags & FLAG_SYNC != 0 {
-				let id = tg::Id::from_reader(&mut reader)?;
-				let id = tg::sync::Id::try_from(id).map_err(|_| tg::error!("invalid sync id"))?;
-				Some(id)
-			} else {
-				None
-			};
-			let root = if flags & FLAG_ROOT != 0 {
-				Some(
-					tg::object::Id::try_from(tg::Id::from_reader(&mut reader)?)
+			body.subject = Some(read_subject(&mut reader)?);
+			body.sync = Some(
+				tg::Id::from_reader(&mut reader)?
+					.try_into()
+					.map_err(|_| tg::error!("invalid sync id"))?,
+			);
+			if flags == SUBJECT_SYNC_AND_ROOT {
+				body.root = Some(
+					tg::Id::from_reader(&mut reader)?
+						.try_into()
 						.map_err(|_| tg::error!("invalid token root"))?,
-				)
-			} else {
-				None
-			};
-			(subject, sync, root)
-		} else {
-			(None, None, None)
-		};
+				);
+			}
+		}
+		body.validate()?;
 
 		// Read the secret ID and the signature.
 		let secret_id = reader
@@ -288,15 +278,6 @@ impl Token {
 		}
 		let signature = reader.to_vec();
 
-		let body = Body {
-			expires_at,
-			permissions,
-			resource,
-			root,
-			subject,
-			sync,
-		};
-		body.validate()?;
 		let token = Self {
 			body,
 			secret_id,
@@ -319,17 +300,22 @@ impl Body {
 		{
 			return Err(tg::error!("invalid permissions"));
 		}
-		if (self.subject.is_some() || self.sync.is_some())
-			&& !self.resource.kind().is_object()
-			&& self.resource.kind() != tg::id::Kind::Process
-		{
-			return Err(tg::error!("invalid scoped token resource"));
-		}
-		if self.root.is_some() && (self.subject.is_none() || !self.resource.kind().is_object()) {
-			return Err(tg::error!("invalid token root"));
-		}
-		if self.sync.is_some() != self.subject.is_some() {
-			return Err(tg::error!("expected both subject and sync"));
+		match (&self.subject, &self.sync, &self.root) {
+			(None, None, None) => {},
+			(Some(subject), Some(_), root) => {
+				if !subject.is_public() {
+					subject.try_to_principal()?;
+				}
+				if !self.resource.kind().is_object() {
+					if root.is_some() {
+						return Err(tg::error!("invalid token root"));
+					}
+					if self.resource.kind() != tg::id::Kind::Process {
+						return Err(tg::error!("invalid scoped token resource"));
+					}
+				}
+			},
+			_ => return Err(tg::error!("expected both subject and sync")),
 		}
 		Ok(())
 	}
@@ -351,7 +337,21 @@ impl Body {
 
 	#[must_use]
 	pub fn is_scoped(&self) -> bool {
-		self.subject.is_some() || self.sync.is_some()
+		self.subject.is_some() || self.sync.is_some() || self.root.is_some()
+	}
+
+	pub(super) fn scope(
+		&self,
+	) -> Option<(
+		&tg::authorization::Subject,
+		&tg::sync::Id,
+		Option<&tg::object::Id>,
+	)> {
+		Some((
+			self.subject.as_ref()?,
+			self.sync.as_ref()?,
+			self.root.as_ref(),
+		))
 	}
 
 	/// Encode the version, the expiration, the permissions, the resource, and the optional scope, which are the bytes that the signature covers.
@@ -363,31 +363,25 @@ impl Body {
 			.iter()
 			.fold(0u64, |mask, permission| mask | (1 << permission.id()));
 		let mut bytes = Vec::new();
-		let scoped = self.subject.is_some() || self.sync.is_some();
-		let version = if scoped { VERSION_SCOPED } else { VERSION };
-		bytes.push(version);
+		self.validate()?;
+		let scope = self.scope();
+		bytes.push(if scope.is_some() {
+			VERSION_SCOPED
+		} else {
+			VERSION
+		});
 		bytes.write_uvarint(expires_at).unwrap();
 		bytes.write_uvarint(permissions).unwrap();
 		self.resource.to_writer(&mut bytes)?;
-		if scoped {
-			let mut flags = 0u8;
-			if self.subject.is_some() {
-				flags |= FLAG_SUBJECT;
-			}
-			if self.sync.is_some() {
-				flags |= FLAG_SYNC;
-			}
-			if self.root.is_some() {
-				flags |= FLAG_ROOT;
-			}
-			bytes.push(flags);
-			if let Some(subject) = &self.subject {
-				write_subject(subject, &mut bytes)?;
-			}
-			if let Some(sync) = &self.sync {
-				tg::Id::from(sync.clone()).to_writer(&mut bytes)?;
-			}
-			if let Some(root) = &self.root {
+		if let Some((subject, sync, root)) = scope {
+			bytes.push(if root.is_some() {
+				SUBJECT_SYNC_AND_ROOT
+			} else {
+				SUBJECT_AND_SYNC
+			});
+			write_subject(subject, &mut bytes)?;
+			tg::Id::from(sync.clone()).to_writer(&mut bytes)?;
+			if let Some(root) = root {
 				tg::Id::from(root.clone()).to_writer(&mut bytes)?;
 			}
 		}
@@ -459,42 +453,24 @@ fn read_subject(reader: &mut &[u8]) -> tg::Result<tg::authorization::Subject> {
 		return Err(tg::error!("missing the subject kind"));
 	};
 	*reader = rest;
-	let subject = match kind {
-		0 => tg::authorization::Subject::Public,
-		1 => tg::authorization::Subject::Group(
-			tg::Id::from_reader(reader)?
-				.try_into()
-				.map_err(|_| tg::error!("invalid group subject id"))?,
-		),
-		2 => tg::authorization::Subject::Organization(
-			tg::Id::from_reader(reader)?
-				.try_into()
-				.map_err(|_| tg::error!("invalid organization subject id"))?,
-		),
-		3 => tg::authorization::Subject::Process(
-			tg::Id::from_reader(reader)?
-				.try_into()
-				.map_err(|_| tg::error!("invalid process subject id"))?,
-		),
-		4 => tg::authorization::Subject::Root,
-		5 => tg::authorization::Subject::Runner(
-			tg::Id::from_reader(reader)?
-				.try_into()
-				.map_err(|_| tg::error!("invalid runner subject id"))?,
-		),
-		6 => tg::authorization::Subject::Sandbox(
-			tg::Id::from_reader(reader)?
-				.try_into()
-				.map_err(|_| tg::error!("invalid sandbox subject id"))?,
-		),
-		7 => tg::authorization::Subject::User(
-			tg::Id::from_reader(reader)?
-				.try_into()
-				.map_err(|_| tg::error!("invalid user subject id"))?,
-		),
-		_ => return Err(tg::error!("invalid subject kind")),
+	use tg::{authorization::Subject, principal::Kind};
+	let subject = match Kind::try_from(kind)? {
+		Kind::Anonymous => Subject::Public,
+		Kind::Root => Subject::Root,
+		Kind::Group => Subject::Group(read_subject_id(reader)?),
+		Kind::Organization => Subject::Organization(read_subject_id(reader)?),
+		Kind::Process => Subject::Process(read_subject_id(reader)?),
+		Kind::Runner => Subject::Runner(read_subject_id(reader)?),
+		Kind::Sandbox => Subject::Sandbox(read_subject_id(reader)?),
+		Kind::User => Subject::User(read_subject_id(reader)?),
 	};
 	Ok(subject)
+}
+
+fn read_subject_id<T: TryFrom<tg::Id>>(reader: &mut &[u8]) -> tg::Result<T> {
+	tg::Id::from_reader(reader)?
+		.try_into()
+		.map_err(|_| tg::error!("invalid subject id"))
 }
 
 #[cfg(test)]

@@ -543,7 +543,7 @@ impl Component {
 				}
 			},
 			tg::value::Data::Object(object) => {
-				if let Some(token) = create_token(&object.node)? {
+				if let Some(token) = create_token(&object.node, &mut object.options.tokens)? {
 					let resource = tg::Id::from(object.node.clone());
 					object.options.tokens.insert_local_authorization(token);
 					object.options.tokens.normalize(Some(&resource));
@@ -576,7 +576,7 @@ impl Component {
 		let mut children = std::collections::BTreeSet::new();
 		module.children(&mut children);
 		if let Some(id) = children.into_iter().next()
-			&& let Some(token) = create_token(&id)?
+			&& let Some(token) = create_token(&id, &mut module.referent.options.tokens)?
 		{
 			let resource = tg::Id::from(id);
 			module
@@ -657,7 +657,8 @@ impl Component {
 	) -> tg::Result<()> {
 		for component in &mut data.components {
 			if let tg::template::data::Component::Artifact(artifact) = component
-				&& let Some(token) = create_token(&artifact.node.clone().into())?
+				&& let Some(token) =
+					create_token(&artifact.node.clone().into(), &mut artifact.options.tokens)?
 			{
 				let resource = tg::Id::from(artifact.node.clone());
 				artifact.options.tokens.insert_local_authorization(token);

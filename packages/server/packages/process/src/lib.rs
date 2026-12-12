@@ -19,6 +19,7 @@ mod push;
 mod queued;
 mod runner;
 mod sandbox;
+mod sync;
 
 pub(crate) use runner::Runner;
 
@@ -1058,5 +1059,25 @@ impl tangram_server_core::process::Component for Component {
 		request: http::Request<BoxBody>,
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>> {
 		self.request(session, request).boxed()
+	}
+}
+
+impl Component {
+	async fn try_get_process_sandbox_runner(
+		session: &tangram_server_core::Session,
+		id: &tg::sandbox::Id,
+	) -> tg::Result<Option<tg::runner::Id>> {
+		use tangram_index::prelude::*;
+		if let Some(sandbox) = session.server.index.try_get_sandbox(id).await?
+			&& let Some(runner) = sandbox.runner
+		{
+			return Ok(Some(runner));
+		}
+		session
+			.server
+			.components
+			.sandbox
+			.try_get_sandbox_control_runner(id)
+			.await
 	}
 }

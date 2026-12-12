@@ -135,6 +135,10 @@ pub trait Component: crate::Component {
 		request: http::Request<BoxBody>,
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>>;
 
+	fn try_get_sandbox_control_runner<'a>(
+		&'a self,
+		id: &'a tg::sandbox::Id,
+	) -> BoxFuture<'a, tg::Result<Option<tg::runner::Id>>>;
 	fn authorize_with_sandbox_control_service<'a>(
 		&'a self,
 		session: &'a Session,

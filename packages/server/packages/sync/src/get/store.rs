@@ -21,6 +21,10 @@ pub struct ObjectNode {
 	pub metadata: Option<tg::object::Metadata>,
 	pub put: [u8; 16],
 	pub storage: tg::object::storage::Set,
+	pub subject: Option<(
+		tg::authorization::Subject,
+		tg::authorization::permission::object::Set,
+	)>,
 	pub transferred_bytes: u64,
 }
 
@@ -211,6 +215,18 @@ impl Component {
 		}
 
 		for node in &nodes {
+			if let Some((subject, permissions)) = &node.subject {
+				state
+					.roots
+					.as_ref()
+					.unwrap()
+					.events
+					.send(super::roots::Event::Stored(
+						(node.id.clone(), subject.clone()),
+						*permissions,
+					))
+					.ok();
+			}
 			tangram_server_core::checkpoint!(session.server, "sync.get.store.object.stored", id = %node.id).await;
 		}
 

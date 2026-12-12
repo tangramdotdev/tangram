@@ -263,7 +263,7 @@ impl Component {
 				)
 				| tg::sync::Message::Put(
 					tg::sync::PutMessage::Root(_) | tg::sync::PutMessage::EndRoots,
-				) => return Err(tg::error!("unexpected dynamic root")),
+				) => return Err(tg::error!("unexpected sync root")),
 				tg::sync::Message::Get(tg::sync::GetMessage::End) => {
 					get_end_received = true;
 				},

@@ -11,7 +11,7 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		arg: tg::process::control::FinishClientRequestArg,
-		command_sync: Option<tg::Referent<tg::sync::Id>>,
+		command_sync: Option<(tg::Principal, tg::sync::Id)>,
 		outcome_sync: Option<tg::Referent<tg::sync::Id>>,
 	) -> tg::Result<tg::process::control::FinishServerResponseOutput> {
 		Self::spawn_publish_process_status_task(&session.server, id);
@@ -90,99 +90,6 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, %id, "failed to register the log cache expiration"),
 			)?;
-		Ok(())
-	}
-
-	pub(crate) fn add_process_command_sync_tokens(
-		session: &Session,
-		principal: &tg::Principal,
-		data: &mut tg::process::Data,
-		sync: &tg::sync::Id,
-	) -> tg::Result<()> {
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		let mut create_token = |object: &tg::object::Id| {
-			session
-				.server
-				.components
-				.authorization
-				.create_sync_scoped_token(
-					session,
-					object.clone().into(),
-					vec![subtree],
-					principal.clone(),
-					sync.clone(),
-				)
-		};
-		match &mut data.command.node {
-			tg::Either::Left(command) => {
-				Self::add_tokens_to_process_get_command(session, command, &mut create_token)?;
-			},
-			tg::Either::Right(id) => {
-				if let Some(token) = create_token(&id.clone().into())? {
-					let resource = tg::Id::from(id.clone());
-					data.command
-						.options
-						.tokens
-						.insert_local_authorization(token);
-					data.command.options.tokens.normalize(Some(&resource));
-				}
-			},
-		}
-		Ok(())
-	}
-
-	pub(crate) fn add_process_outcome_sync_tokens(
-		session: &Session,
-		principal: &tg::Principal,
-		data: &mut tg::process::Data,
-		sync: &tg::sync::Id,
-	) -> tg::Result<()> {
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		let mut create_token = |object: &tg::object::Id| {
-			session
-				.server
-				.components
-				.authorization
-				.create_sync_scoped_token(
-					session,
-					object.clone().into(),
-					vec![subtree],
-					principal.clone(),
-					sync.clone(),
-				)
-		};
-		if let Some(error) = &mut data.error {
-			match &mut error.node {
-				tg::Either::Left(error) => {
-					Self::add_tokens_to_process_get_error(session, error, &mut create_token)?;
-				},
-				tg::Either::Right(id) => {
-					if let Some(token) = create_token(&id.clone().into())? {
-						let resource = tg::Id::from(id.clone());
-						error.options.tokens.insert_local_authorization(token);
-						error.options.tokens.normalize(Some(&resource));
-					}
-				},
-			}
-		}
-		if let Some(log) = &mut data.log
-			&& let Some(token) = create_token(&log.node.clone().into())?
-		{
-			let resource = tg::Id::from(log.node.clone());
-			log.options.tokens.insert_local_authorization(token);
-			log.options.tokens.normalize(Some(&resource));
-		}
-		if let Some(output) = &mut data.output {
-			session
-				.server
-				.components
-				.authorization
-				.add_tokens_to_value_data(&mut output.node, &mut create_token)?;
-		}
 		Ok(())
 	}
 

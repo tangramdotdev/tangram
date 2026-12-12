@@ -32,10 +32,7 @@ class Token:
             a is not None
             and b is not None
             and a.resource == b.resource
-            and (
-                (a.root == b.root and a.subject == b.subject and a.sync == b.sync)
-                or (a.subject is None and a.sync is None and b.sync is None)
-            )
+            and a.scope == b.scope
             and all(self.authorizes(b.resource, needed) for needed in b.permissions)
         )
 
@@ -64,6 +61,10 @@ class Body:
     sync: str | None = None
     root: str | None = None
 
+    @property
+    def scope(self) -> tuple[str, str | None, str | None] | None:
+        return None if self.subject is None else (self.subject, self.sync, self.root)
+
 
 @dataclass
 class Entry:
@@ -79,63 +80,43 @@ class Entry:
     def normalize(self, resource: str | None = None) -> None:
         if len(self.authorization) <= 1:
             return
-        # Keep the latest equivalent proofs per resource.
-        resources: dict[str, list[Token]] = {}
-        authorization = []
         distinct = {token.to_data(): token for token in self.authorization}
+        scopes = {
+            token.body.scope
+            for token in distinct.values()
+            if resource is not None
+            and token.body is not None
+            and token.authorizes(resource, "object_subtree")
+        }
+        groups: dict[
+            tuple[str, tuple[str, str | None, str | None] | None], list[Token]
+        ] = {}
+        authorization = []
         for token in sorted(distinct.values(), key=compare):
-            if token.body is None:
-                authorization.append(token)
+            body = token.body
+            if body is None:
+                if None not in scopes:
+                    authorization.append(token)
                 continue
-            token_resource = token.body.resource
-            proofs = resources.get(token_resource, [])
-            if any(existing.covers(token) for existing in proofs):
+            if body.resource != resource and (None in scopes or body.scope in scopes):
                 continue
-            proofs = [
-                existing
-                for existing in proofs
-                if not (
-                    token.covers(existing)
-                    and (
-                        existing.body is None
-                        or (
-                            existing.body.subject is None and existing.body.sync is None
-                        )
-                        or token.body.expires_at >= existing.body.expires_at
-                    )
+            key = (body.resource, body.scope)
+            proofs = groups.setdefault(key, [])
+            if any(proof.covers(token) for proof in proofs):
+                continue
+            proofs[:] = [
+                proof
+                for proof in proofs
+                if not token.covers(proof)
+                or (
+                    body.scope is not None
+                    and proof.body is not None
+                    and proof.body.expires_at > body.expires_at
                 )
             ]
             proofs.append(token)
-            resources[token_resource] = proofs
-        for proofs in resources.values():
+        for proofs in groups.values():
             authorization.extend(proofs)
-        if resource is not None:
-            if any(
-                token.authorizes_object_subtree(resource) for token in authorization
-            ):
-                authorization = [
-                    token
-                    for token in authorization
-                    if token.body is not None and token.body.resource == resource
-                ]
-            else:
-                scopes = {
-                    (token.body.subject, token.body.sync, token.body.root)
-                    for token in authorization
-                    if token.body is not None
-                    and (token.body.subject is not None or token.body.sync is not None)
-                    and token.authorizes(resource, "object_subtree")
-                }
-                if scopes:
-                    authorization = [
-                        token
-                        for token in authorization
-                        if token.body is None
-                        or token.body.resource == resource
-                        or (token.body.subject is None and token.body.sync is None)
-                        or (token.body.subject, token.body.sync, token.body.root)
-                        not in scopes
-                    ]
         authorization.sort(key=lambda token: token.to_data())
         self.authorization = authorization
 
@@ -284,14 +265,10 @@ def decode(token: str) -> Token:
         position += 1
         if flags not in (3, 7):
             raise ValueError("invalid token flags")
-        if flags & 1:
-            subject, position = read_subject(data, position)
-        if flags & 2:
-            if subject is None:
-                raise ValueError("a sync token requires a subject")
-            sync, sync_kind, position = read_id(data, position)
-            if sync_kind != "sync":
-                raise ValueError("invalid sync id")
+        subject, position = read_subject(data, position)
+        sync, sync_kind, position = read_id(data, position)
+        if sync_kind != "sync":
+            raise ValueError("invalid sync id")
         if flags == 7:
             root, root_kind, position = read_id(data, position)
             if kind != "object" or root_kind != "object":

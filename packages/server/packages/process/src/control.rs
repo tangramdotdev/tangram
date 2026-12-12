@@ -14,7 +14,6 @@ use {
 		request::Ext as _,
 		response::{Ext as _, builder::Ext as _},
 	},
-	tangram_index::prelude::*,
 	tangram_messenger::Messenger,
 	tangram_server_core::Session,
 };
@@ -28,13 +27,6 @@ pub(crate) struct ClientMessage(pub(crate) tg::process::control::ClientMessage);
 
 #[derive(Clone)]
 pub(crate) struct ServerMessage(pub(crate) tg::process::control::ServerMessage);
-
-/// The syncs that push a process's command objects and outcome objects, so that each push is a transfer of its own.
-#[derive(Clone)]
-struct Syncs {
-	command: tg::Referent<tg::sync::Id>,
-	outcome: tg::Referent<tg::sync::Id>,
-}
 
 struct IndexProcessControlArg {
 	assign: bool,
@@ -164,20 +156,6 @@ impl Component {
 		};
 		let process_session = session.server.session(&context);
 
-		// An in-process runner stores its outcome locally, so it needs no syncs.
-		let syncs = if local_process_control {
-			None
-		} else {
-			let command = process_session.server.components.sync.refresh_sync(
-				&process_session,
-				tg::sync::Id::with_process(&id, tg::sync::join::Kind::Command),
-			)?;
-			let outcome = process_session.server.components.sync.refresh_sync(
-				&process_session,
-				tg::sync::Id::with_process(&id, tg::sync::join::Kind::Outcome),
-			)?;
-			Some(Syncs { command, outcome })
-		};
 		let mut parent = None;
 		let resumed = matches!(&arg.mode, tg::process::control::Mode::Resume { .. });
 		match arg.mode {
@@ -201,12 +179,7 @@ impl Component {
 				if runner.is_none()
 					&& let Some(sandbox) = &process.sandbox
 				{
-					runner = session
-						.server
-						.index
-						.try_get_sandbox(sandbox)
-						.await?
-						.and_then(|sandbox| sandbox.runner);
+					runner = Self::try_get_process_sandbox_runner(session, sandbox).await?;
 				}
 			},
 			tg::process::control::Mode::Start(start) => {
@@ -243,13 +216,20 @@ impl Component {
 				parent.clone_from(&start_parent);
 				options.tokens.clear();
 
-				// Associate the command with the command sync only on the shortcut path, where the runner pushes the command objects under it.
-				if shortcut && let Some(syncs) = &syncs {
+				// Resolve the runner through the sandbox before publishing the process control service.
+				if !local_process_control
+					&& runner.is_none()
+					&& let Some(sandbox) = &data.sandbox
+				{
+					runner = Self::try_get_process_sandbox_runner(session, sandbox).await?;
+				}
+				if let (Some(parent), Some(runner)) = (&parent, &runner) {
+					let sync = tg::sync::Id::with_runner(runner);
 					Self::add_process_command_sync_tokens(
 						&process_session,
-						&tg::Principal::Process(id.clone()),
+						&tg::Principal::Process(parent.clone()),
 						&mut data,
-						&syncs.command.node,
+						&sync,
 					)?;
 				}
 				let index_arg = IndexProcessControlArg {
@@ -280,12 +260,25 @@ impl Component {
 				}
 			},
 		}
-		// Answer the requests for the process for as long as the connection lasts.
+		// Use the authenticated runner for both pushes, retaining the process route for ordinary peers.
+		let sync = if local_process_control {
+			None
+		} else {
+			Some(runner.as_ref().map_or_else(
+				|| tg::sync::Id::with_process(&id, tg::sync::join::Kind::Outcome),
+				tg::sync::Id::with_runner,
+			))
+		};
+		let command_sync = parent
+			.as_ref()
+			.zip(sync.as_ref())
+			.map(|(parent, sync)| (tg::Principal::Process(parent.clone()), sync.clone()));
+
 		let service_arg = service::Arg {
 			indexed: resumed,
 			parent,
 			runner,
-			syncs: syncs.is_some(),
+			syncs: sync.is_some(),
 		};
 		let service = self.spawn_process_control_service_task(&process_session, &id, service_arg);
 
@@ -346,7 +339,7 @@ impl Component {
 			let session = process_session.clone();
 			let id = id.clone();
 			let forwarded_requests = forwarded_requests.clone();
-			let syncs = syncs.clone();
+
 			move |_| async move {
 				while let Some(message) = control.recv_without_ack().await? {
 					match message {
@@ -407,25 +400,9 @@ impl Component {
 							match request.arg {
 								tg::process::control::ClientRequestArg::Finish(arg) => {
 									let result = async {
-										let command_sync = syncs
-											.as_ref()
-											.filter(|_| shortcut)
-											.map(|syncs| {
-												session.server.components.sync.refresh_sync(
-													&session,
-													syncs.command.node.clone(),
-												)
-											})
-											.transpose()?;
-										let outcome_sync = syncs
-											.as_ref()
-											.map(|syncs| {
-												session.server.components.sync.refresh_sync(
-													&session,
-													syncs.outcome.node.clone(),
-												)
-											})
-											.transpose()?;
+										let command_sync = command_sync.clone();
+										let outcome_sync =
+											sync.clone().map(tg::Referent::with_node);
 										component
 											.finish_process_control_request(
 												&session,
@@ -459,16 +436,7 @@ impl Component {
 							if let Some(tg::process::control::ClientResponseOutput::Get(output)) =
 								&mut response.output
 							{
-								output.sync = syncs
-									.as_ref()
-									.map(|syncs| {
-										session
-											.server
-											.components
-											.sync
-											.refresh_sync(&session, syncs.outcome.node.clone())
-									})
-									.transpose()?;
+								output.sync = sync.clone().map(tg::Referent::with_node);
 							}
 							component
 								.publish_process_holder_response(&session.server, &id, response)

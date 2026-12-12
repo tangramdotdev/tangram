@@ -5,43 +5,87 @@ use {
 	tangram_server_core::Session,
 };
 
-const MAX_HIGH_PRIORITY_IDS: usize = 65_536;
-
 impl Component {
 	#[tracing::instrument(level = "trace", name = "input", ret, skip_all)]
 	pub(super) async fn sync_put_input_task(
 		&self,
 		session: &Session,
 		state: &State,
+		mut submissions: Option<crate::Submissions>,
 		mut stream: BoxStream<'static, tg::sync::GetMessage>,
 	) -> tg::Result<()> {
-		while let Some(message) = stream.next().await {
+		let mut early = std::collections::BTreeSet::new();
+		let scoped = submissions.is_some();
+		loop {
+			let message = tokio::select! {
+				submission = async { submissions.as_mut().unwrap().1.recv().await }, if submissions.is_some() => {
+					let message = if let Some(submission) = submission {
+						state.submit(&submissions.as_ref().unwrap().0, submission)?
+					} else {
+						submissions = None;
+						tg::sync::PutMessage::EndRoots
+					};
+					state.sender.send(Ok(message)).await.map_err(|_| tg::error!("the sync closed"))?;
+					continue;
+				},
+				message = stream.next() => {
+					let Some(message) = message else { break };
+					message
+				},
+			};
+			if scoped && matches!(message, tg::sync::GetMessage::Available(_)) {
+				continue;
+			}
+
 			match message {
 				tg::sync::GetMessage::Node(message) => {
 					tangram_server_core::checkpoint!(session.server, "sync.put.input.node").await;
 					tracing::trace!(selector = %message.selector, "received get node");
+					if scoped != message.subject.is_some()
+						|| scoped
+							&& !matches!(&message.selector,tg::Selector::Id(id) if id.kind().is_object())
+					{
+						return Err(tg::error!("unexpected sync subject or selector"));
+					}
 					match message.selector {
 						tg::Selector::Id(id) => {
-							if !state.arg.put.is_empty() {
-								let in_scope = state.put_scope.lock().unwrap().contains(&id);
-								if !in_scope {
-									if message.priority.is_high() {
-										let mut high_priority = state.high_priority.lock().unwrap();
-										if high_priority.len() < MAX_HIGH_PRIORITY_IDS {
-											high_priority.insert(id);
-										}
-									}
+							let key = (id.clone(), message.subject.clone());
+							if (scoped || !state.arg.put.is_empty())
+								&& !state.roots.lock().unwrap().scopes.contains_key(&key)
+							{
+								if scoped {
+									let missing = tg::sync::PutMissingMessage {
+										selector: tg::Selector::Id(id),
+										subject: message.subject,
+										tokens: Vec::new(),
+									};
+									state
+										.sender
+										.send(Ok(tg::sync::PutMessage::Missing(missing)))
+										.await
+										.map_err(|_| tg::error!("the sync closed"))?;
 									continue;
 								}
+								if message.priority.is_high()
+									&& early.len() < 65_536
+									&& early.insert(id.clone())
+								{
+									state.queue.promote(&id, (message.priority, message.kind));
+								}
+								continue;
+							}
+							if message.priority.is_high() {
+								state.queue.promote(&id, (message.priority, message.kind));
 							}
 							let eager =
 								message.eager || (!state.arg.put.is_empty() && state.arg.eager);
-							state.queue.enqueue_root_with_descendants_and_priority(
+							state.queue.enqueue_root(
 								message.descendants,
 								eager,
 								id,
-								message.priority,
 								message.tokens.local_entry(),
+								message.subject,
+								message.kind,
 							)?;
 						},
 						tg::Selector::Specifier(specifier) => {
@@ -106,10 +150,26 @@ impl Component {
 
 				tg::sync::GetMessage::Output(_) | tg::sync::GetMessage::Progress(_) => (),
 
-				tg::sync::GetMessage::Root(_) | tg::sync::GetMessage::Prioritize(_) => {
-					return Err(tg::error!("unexpected dynamic root"));
+				tg::sync::GetMessage::Root(result) => {
+					state.roots.lock().unwrap().complete(result, &state.queue)?;
+				},
+				tg::sync::GetMessage::Prioritize(message) if scoped => {
+					if state.roots.lock().unwrap().prioritize(
+						(message.id.clone().try_into()?, message.subject),
+						message.priority,
+					) {
+						state
+							.queue
+							.promote(&message.id, (message.priority, message.kind));
+					}
+				},
+				tg::sync::GetMessage::Prioritize(_) => {
+					return Err(tg::error!("unexpected sync root"));
 				},
 				tg::sync::GetMessage::End => {
+					if submissions.is_some() || !state.roots.lock().unwrap().is_empty() {
+						return Err(tg::error!("unfinished sync roots"));
+					}
 					tracing::trace!("received end");
 					state.graph.lock().unwrap().mark_get_end_received();
 					state.resolve_sender.close();

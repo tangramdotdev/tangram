@@ -37,11 +37,11 @@ success $output "the build should finish"
 
 # Read the graph with the token of the build's sync after the sync's service has stopped.
 let data = tg --url $local.url process get --remote $process | from json
-let token = $data.command.options.tokens.remote | first
+let token = ($data.command | to json --raw | parse --regex '(?<token>[0-9a-z]{70,})' | get token | where {|token| try { ($token | token body | get sync) != null } catch { false } } | first)
 let graph = $data.command.node | to json --raw | parse --regex '(?<id>gph_[0-9a-z]+)' | get id.0
 
 # Wait for the service of the token's sync to stop.
-let subject = $"syncs.service.($token | token body | get resource)"
+let subject = $"syncs.service.($token | token body | get sync)"
 mut hit = 0
 loop {
 	let params = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.service.stopped $stopped_watch | from json | get params

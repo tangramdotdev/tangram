@@ -174,11 +174,45 @@ impl Component {
 		checkout_sender: &tokio::sync::mpsc::Sender<super::checkout::ObjectNode>,
 		nodes: Vec<ObjectNode>,
 	) -> tg::Result<()> {
+		let mut groups = std::collections::BTreeMap::new();
+		for node in nodes {
+			groups
+				.entry(node.subject.clone())
+				.or_insert_with(Vec::new)
+				.push(node);
+		}
+		for (subject, nodes) in groups {
+			let local;
+			let session = if let Some(subject) = subject {
+				let context = tangram_server_core::context::Context {
+					principal: subject.try_to_principal()?,
+					..tangram_server_core::context::Context::root()
+				};
+				local = session.server.session(&context);
+				&local
+			} else {
+				session
+			};
+			self.sync_get_queue_objects(session, state, checkout_sender, nodes)
+				.await?;
+		}
+		Ok(())
+	}
+
+	async fn sync_get_queue_objects(
+		&self,
+		session: &Session,
+		state: &State,
+		checkout_sender: &tokio::sync::mpsc::Sender<super::checkout::ObjectNode>,
+		nodes: Vec<ObjectNode>,
+	) -> tg::Result<()> {
 		// Store the provided tokens.
 		{
 			let mut graph = state.graph.lock().unwrap();
 			for node in &nodes {
-				graph.update_object_tokens(&node.id, &node.local_tokens, &node.remote_tokens);
+				if node.subject.is_none() {
+					graph.update_object_tokens(&node.id, &node.local_tokens, &node.remote_tokens);
+				}
 			}
 		}
 
@@ -186,20 +220,88 @@ impl Component {
 		let ids = nodes.iter().map(|node| node.id.clone()).collect::<Vec<_>>();
 
 		// Authorize and touch the objects, then get their storage and metadata.
-		let (outputs, permissions) = self
-			.sync_get_touch_authorized_objects(session, &state.graph, &state.id, &ids)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to touch the objects"))?;
+		let (outputs, permissions) = if nodes[0].subject.is_some() {
+			use tg::authorization::permission::{Set, object};
+			let required = Set::Object(object::Set::NODE);
+			let mut requested = object::Set::NODE;
+			requested.insert(object::Set::SUBTREE);
+			let requested = Set::Object(requested);
+			let args: Vec<_> = nodes
+				.iter()
+				.map(|node| {
+					let tokens =
+						tg::authorization::Tokens::with_local_entry(node.local_tokens.clone());
+					(
+						tg::Referent::with_node_and_tokens(tg::Id::from(node.id.clone()), tokens),
+						requested,
+					)
+				})
+				.collect();
+			let permissions = session
+				.authorize_batch_with_required_without_search(args, required, Some(&state.id))
+				.await?
+				.into_iter()
+				.map(|output| {
+					output
+						.permissions
+						.contains(required)
+						.then_some(output.permissions)
+				})
+				.collect();
+			Self::sync_get_touch_objects(session, &ids, permissions).await?
+		} else {
+			self.sync_get_touch_authorized_objects(session, &state.graph, &state.id, &ids)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to touch the objects"))?
+		};
 
 		// Handle each node and output.
 		for ((node, output), permissions) in
 			std::iter::zip(std::iter::zip(nodes, outputs), permissions)
 		{
+			let mut subject = None;
+			let mut order = (tg::sync::Priority::Normal, None);
+			let mut descendants = true;
+			let mut output = output;
+			if let Some(principal) = node.subject {
+				let key = (node.id.clone(), principal.clone());
+				let roots = state.roots.as_ref().unwrap();
+				let required = tg::authorization::permission::Set::Object(
+					tg::authorization::permission::object::Set::SUBTREE,
+				);
+				let subtree = output.as_ref().is_some_and(|object| {
+					object.storage.contains(tg::object::storage::Set::SUBTREE)
+				}) && permissions.is_some_and(|p| p.contains(required));
+				if let Some(object) = &output
+					&& (subtree
+						|| !node.descendants
+							&& object.storage.contains(tg::object::storage::Set::NODE))
+				{
+					let update = UpdateObjectLocalArg {
+						data: None,
+						id: &node.id,
+						marked: None,
+						metadata: Some(object.metadata.clone()),
+						permissions: None,
+						put: None,
+						requested: None,
+						storage: Some(object.storage),
+					};
+					state.graph.lock().unwrap().update_object_local(update);
+					roots.available(key, subtree);
+					continue;
+				}
+				subject =
+					matches!(state.arg.sync, Some(tg::sync::Join::Runner(_))).then_some(principal);
+				order = roots.sent(key, subject.clone())?;
+				descendants = false;
+				output = None;
+			}
 			match output {
 				// If the object is absent, then send a get node message.
 				None => {
 					// Determine if the object has been requested.
-					let requested = {
+					let requested = descendants && {
 						let mut graph = state.graph.lock().unwrap();
 						let requested = graph.get_object_requested(&node.id);
 						if requested.is_some() {
@@ -224,11 +326,11 @@ impl Component {
 						continue;
 					}
 					let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
-						kind: None,
-						subject: None,
-						descendants: true,
+						kind: order.1,
+						subject,
+						descendants,
 						eager: node.eager,
-						priority: tg::sync::Priority::Normal,
+						priority: order.0,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: tg::authorization::Tokens::with_local_entry(node.remote_tokens),
 					});
@@ -630,6 +732,7 @@ impl Component {
 		state
 			.queue
 			.enqueue_objects(children.into_iter().map(|object| ObjectNode {
+				subject: None,
 				descendants: true,
 				eager: state.arg.eager,
 				id: object,
@@ -682,6 +785,7 @@ impl Component {
 		{
 			for command in data.command.objects() {
 				let node = ObjectNode {
+					subject: None,
 					descendants: true,
 					eager: state.arg.eager,
 					id: command.node,
@@ -706,6 +810,7 @@ impl Component {
 					state
 						.queue
 						.enqueue_objects(children.into_iter().map(|object| ObjectNode {
+							subject: None,
 							descendants: true,
 							eager: state.arg.eager,
 							id: object,
@@ -717,6 +822,7 @@ impl Component {
 				},
 				tg::Either::Right(error) => {
 					let node = ObjectNode {
+						subject: None,
 						descendants: true,
 						eager: state.arg.eager,
 						id: error.clone().into(),
@@ -736,6 +842,7 @@ impl Component {
 			&& let Some(log) = data.log.clone()
 		{
 			let node = ObjectNode {
+				subject: None,
 				descendants: true,
 				eager: state.arg.eager,
 				id: log.node.into(),
@@ -757,6 +864,7 @@ impl Component {
 			state
 				.queue
 				.enqueue_objects(children.into_iter().map(|object| ObjectNode {
+					subject: None,
 					descendants: true,
 					eager: state.arg.eager,
 					id: object,

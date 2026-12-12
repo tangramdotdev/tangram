@@ -10,17 +10,28 @@ use {
 	tangram_client::prelude::*,
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
-	tangram_server_core::{Session, messenger::Messenger, sync::InnerArg},
+	tangram_server_core::{
+		Session,
+		messenger::Messenger,
+		sync::{Direction, InnerArg, Roots},
+	},
 	tangram_server_sync_graph as graph,
 	tokio_stream::wrappers::ReceiverStream,
 	tracing::Instrument,
 };
 
-mod dynamic;
 mod get;
 mod progress;
 mod put;
 mod queue;
+mod root;
+
+type Submissions = (
+	tg::Location,
+	tokio::sync::mpsc::Receiver<tangram_server_core::sync::Submission>,
+);
+type Key = (tg::object::Id, tg::authorization::Subject);
+type Order = (tg::sync::Priority, Option<tg::sync::PushKind>);
 
 pub(crate) mod service;
 
@@ -152,7 +163,17 @@ impl Component {
 		// Join the command sync of the attach that a nonce names, or the process sync.
 		let sync = match arg.sync.take() {
 			Some(tg::sync::Join::Runner(runner)) => {
-				return self.sync_runner(session, runner, &arg, stream);
+				if !session.context.principal.is_root()
+					&& session.context.principal != tg::Principal::Runner(runner.clone())
+				{
+					return Err(tg::error!(unauthorized, "unauthorized runner"));
+				}
+				if arg.eager || !arg.get.is_empty() || !arg.put.is_empty() || !arg.roots.is_empty()
+				{
+					return Err(tg::error!("expected an empty runner sync"));
+				}
+				arg.sync = Some(tg::sync::Join::Runner(runner));
+				None
 			},
 			Some(tg::sync::Join::Attach(nonce)) => {
 				let sync = session
@@ -181,8 +202,13 @@ impl Component {
 		};
 
 		// Verify or create the sync before starting the transfer.
-		let sync = Self::prepare_sync(session, sync)?;
-		arg.sync = Some(tg::sync::Join::Sync(sync.clone()));
+		let sync = if let Some(tg::sync::Join::Runner(runner)) = &arg.sync {
+			tg::Referent::with_node(tg::sync::Id::with_runner(runner))
+		} else {
+			let sync = Self::prepare_sync(session, sync)?;
+			arg.sync = Some(tg::sync::Join::Sync(sync.clone()));
+			sync
+		};
 		let mut tokens = BTreeMap::new();
 		for referent in &arg.get {
 			let tg::Selector::Id(id) = &referent.node else {
@@ -230,6 +256,7 @@ impl Component {
 						stream,
 						sender.clone(),
 						trust,
+						None,
 					))
 					.catch_unwind()
 					.instrument(tracing::Span::current());
@@ -470,6 +497,50 @@ impl Component {
 		Ok(output)
 	}
 
+	async fn sync_roots(&self, session: &Session, roots: Roots) -> tg::Result<()> {
+		let Roots {
+			direction,
+			location,
+			submissions,
+		} = roots;
+		let (sender, receiver) =
+			tokio::sync::mpsc::channel(session.server.config.sync.push_channel_capacity.max(1));
+		let sync = match &direction {
+			Direction::Push(id) => Some(tg::sync::Join::Runner(id.clone())),
+			Direction::Pull => None,
+		};
+		let arg = tg::sync::Arg {
+			eager: false,
+			location: Some(location.clone().into()),
+			peer: Some(tg::Location::Local(tg::location::Local::default())),
+			sync,
+			..Default::default()
+		};
+		let inner = InnerArg {
+			arg: arg.clone(),
+			process: matches!(direction, Direction::Push(_)),
+			trust: false,
+		};
+		let stream = ReceiverStream::new(receiver).boxed();
+		let (header, input) = match self.sync_inner(session, inner, stream).await? {
+			ControlFlow::Break(result) => result,
+			ControlFlow::Continue(error) => return Err(error),
+		};
+		if let Direction::Push(runner) = &direction
+			&& header.sync.as_ref().map(|s| &s.node) != Some(&tg::sync::Id::with_runner(runner))
+		{
+			return Err(tg::error!("unexpected runner sync id"));
+		}
+		let roots = Roots {
+			direction,
+			location,
+			submissions,
+		};
+		self.sync_task(session, arg, input, sender, false, Some(roots))
+			.await?;
+		Ok(())
+	}
+
 	async fn sync_task(
 		&self,
 		session: &Session,
@@ -477,7 +548,25 @@ impl Component {
 		mut stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 		sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::Message>>,
 		trust: bool,
+		roots: Option<Roots>,
 	) -> tg::Result<()> {
+		// Route local submissions to the side responsible for announcing the roots.
+		let (get_roots, put_roots) = match roots {
+			Some(Roots {
+				direction: Direction::Pull,
+				location,
+				submissions,
+			}) => (Some((location, submissions)), None),
+			Some(Roots {
+				direction: Direction::Push(_),
+				location,
+				submissions,
+			}) => (None, Some((location, submissions))),
+			None => (None, None),
+		};
+		let sending = put_roots.is_some();
+		let receiving = !sending && matches!(arg.sync, Some(tg::sync::Join::Runner(_)));
+
 		// Create the graph.
 		let checkout_pointers = Self::sync_get_checkout_pointers_enabled(session);
 		let mut graph = Graph::new(&arg, checkout_pointers);
@@ -494,10 +583,24 @@ impl Component {
 			while let Some(message) = stream.try_next().await? {
 				match message {
 					tg::sync::Message::Get(message) => {
+						if receiving {
+							return Err(tg::error!("unexpected get message on a runner push"));
+						}
+						let end = sending && matches!(message, tg::sync::GetMessage::End);
 						put_input_sender.send(message).await.ok();
+						if end {
+							break;
+						}
 					},
 					tg::sync::Message::Put(message) => {
+						if sending {
+							return Err(tg::error!("unexpected put message on a runner push"));
+						}
+						let end = receiving && matches!(message, tg::sync::PutMessage::End);
 						get_input_sender.send(message).await.ok();
+						if end {
+							break;
+						}
 					},
 					tg::sync::Message::End => {
 						tracing::trace!("received end");
@@ -539,7 +642,11 @@ impl Component {
 			let stream = ReceiverStream::new(get_input_receiver).boxed();
 			let sender = get_output_sender.clone();
 			async move {
+				if sending {
+					return Ok(());
+				}
 				let arg = self::get::SyncGetArg {
+					roots: get_roots,
 					graph,
 					sender: get_output_sender,
 					stream,
@@ -568,9 +675,12 @@ impl Component {
 			let stream = ReceiverStream::new(put_input_receiver).boxed();
 			let sender = put_output_sender.clone();
 			async move {
+				if receiving {
+					return Ok(());
+				}
 				let result = Box::pin(
 					component
-						.sync_put(&session, arg, graph, stream, put_output_sender)
+						.sync_put(&session, arg, graph, stream, put_output_sender, put_roots)
 						.instrument(tracing::debug_span!("put")),
 				)
 				.await;

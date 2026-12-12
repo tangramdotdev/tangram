@@ -7,8 +7,11 @@ mod token;
 pub use tangram_index::verify::Outcome;
 
 /// A function that creates the token for an object, if any.
-pub type CreateObjectToken<'a> =
-	dyn FnMut(&tg::object::Id) -> tg::Result<Option<tg::authorization::Token>> + 'a;
+pub type CreateObjectToken<'a> = dyn FnMut(
+		&tg::object::Id,
+		&mut tg::authorization::Tokens,
+	) -> tg::Result<Option<tg::authorization::Token>>
+	+ 'a;
 
 /// The authorization component.
 pub trait Component: crate::Component {

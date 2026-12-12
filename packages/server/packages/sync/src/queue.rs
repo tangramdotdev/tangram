@@ -24,6 +24,7 @@ pub struct ObjectNode {
 	pub local_tokens: tg::authorization::tokens::Entry,
 	pub parent: Option<tg::Id>,
 	pub remote_tokens: tg::authorization::tokens::Entry,
+	pub subject: Option<tg::authorization::Subject>,
 }
 
 pub struct ProcessNode {
@@ -115,6 +116,7 @@ impl Queue {
 				let id = tg::object::Id::try_from(id)
 					.map_err(|_| tg::error!("invalid sync node kind"))?;
 				self.enqueue_object(ObjectNode {
+					subject: None,
 					descendants,
 					eager,
 					id,

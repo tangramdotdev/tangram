@@ -738,3 +738,93 @@ async fn connect_sandbox(
 		ControlFlow::Continue(error) => Err(error),
 	}
 }
+
+/// A second sync can finish a file when the peer supplies only its node and the destination already has its contents for this subject.
+#[tokio::test]
+async fn lazy_runner_push_reuses_an_indexed_child() -> tg::Result<()> {
+	use tg::sync::{GetMessage, Message, PutMessage, PutNodeMessage};
+	let mut config = Config::new();
+	config.merge(
+		serde_json::json!({"authentication":{"root":{"token":"root"}},"runner":{"sandbox_pool_size":0}}),
+	);
+	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
+	let session = server
+		.client()?
+		.session(&tg::Context::new(Some("root".to_owned())));
+	let arg = tg::sandbox::create::Arg {
+		wait: true,
+		..Default::default()
+	};
+	let sandbox = tg::Sandbox::create_with_arg_with_instance(&session, arg).await?;
+	let principal = tg::Principal::Sandbox(sandbox.id().clone());
+	let runner: tg::runner::Id = "rnr_0000000000000000000000000000".parse()?;
+
+	// Push the blob and the file on separate connections so they share only the index.
+	let leaf = tg::blob::data::Leaf {
+		bytes: "contents".into(),
+	};
+	let blob = tg::blob::Data::Leaf(leaf).serialize()?;
+	let contents = tg::blob::Id::new(&blob);
+	let node = tg::graph::data::File {
+		contents: Some(contents.clone()),
+		dependencies: std::collections::BTreeMap::new(),
+		executable: false,
+		module: None,
+	};
+	let file = tg::file::Data::Node(node).serialize()?;
+	let id = tg::file::Id::new(&file);
+	for (id, bytes) in [(tg::object::Id::from(contents), blob), (id.into(), file)] {
+		let arg = tg::sync::Arg {
+			sync: Some(tg::sync::Join::Runner(runner.clone())),
+			..Default::default()
+		};
+		let (sender, receiver) = futures::channel::mpsc::unbounded();
+		let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+			ControlFlow::Break(output) => output,
+			ControlFlow::Continue(error) => return Err(error),
+		};
+		let root = tg::sync::PutRootMessage {
+			availability: tg::object::Availability { subtree: true },
+			id: id.clone(),
+			kind: None,
+			principal: principal.clone(),
+			priority: tg::sync::Priority::Normal,
+			public: false,
+			sequence: 0,
+			tokens: tg::authorization::Tokens::default(),
+		};
+		let send = |message| sender.unbounded_send(Ok(Message::Put(message))).unwrap();
+		send(PutMessage::Root(root));
+		send(PutMessage::EndRoots);
+		let mut complete = false;
+		while let Some(message) = stream.next().await {
+			match message? {
+				Message::Get(GetMessage::Node(request)) => {
+					assert_eq!(request.selector, tg::Selector::Id(id.clone().into()));
+					assert_eq!(request.subject, Some(principal.to_subject()));
+					let object = tg::sync::PutNodeObjectMessage {
+						bytes: bytes.clone(),
+						id: id.clone(),
+						metadata: None,
+						permissions: None,
+						subject: request.subject,
+					};
+					send(PutMessage::Node(PutNodeMessage::Object(object)));
+				},
+				Message::Get(GetMessage::Root(result)) => {
+					if let Some(error) = result.error {
+						return Err(tg::Error::try_from(error)?);
+					}
+					complete = true;
+				},
+				Message::Get(GetMessage::End) => send(PutMessage::End),
+				Message::End => break,
+				_ => {},
+			}
+		}
+		assert!(complete);
+	}
+	sandbox.destroy_with_instance(&session).await?;
+	server.stop().await?;
+	Ok(())
+}

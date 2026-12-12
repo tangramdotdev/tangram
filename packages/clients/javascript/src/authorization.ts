@@ -45,10 +45,9 @@ export namespace Authorization {
 				(a !== null &&
 					b !== null &&
 					a.resource === b.resource &&
-					((a.root === b.root &&
-						a.subject === b.subject &&
-						a.sync === b.sync) ||
-						(a.subject === null && a.sync === null && b.sync === null)) &&
+					a.root === b.root &&
+					a.subject === b.subject &&
+					a.sync === b.sync &&
 					b.permissions.every((permission) =>
 						this.authorizes(b.resource, permission),
 					))
@@ -86,6 +85,12 @@ export namespace Authorization {
 		readonly resource: string;
 		readonly sync: string | null;
 	};
+
+	function scopeOf(body: Body): string | null {
+		return body.subject === null
+			? null
+			: JSON.stringify([body.subject, body.sync, body.root]);
+	}
 
 	export class Tokens {
 		#map: Map<string, Tokens.Entry>;
@@ -184,79 +189,51 @@ export namespace Authorization {
 				if (this.authorization.length <= 1) {
 					return;
 				}
-				let resources = new Map<string, Array<Token>>();
-				let authorization: Array<Token> = [];
 				let distinct = new Map(
 					this.authorization.map((token) => [token.toData(), token]),
 				);
+				let groups = new Map<string, Token[]>();
+				let scopes = new Set<string | null>();
+				let authorization: Token[] = [];
 				for (let token of [...distinct.values()].sort(compare)) {
-					let resource = token.body?.resource;
-					if (resource === undefined) {
+					let body = token.body;
+					if (body === null) {
 						authorization.push(token);
 						continue;
 					}
-					let proofs = resources.get(resource) ?? [];
-					if (proofs.some((existing) => existing.covers(token))) {
-						continue;
-					}
-					proofs = proofs.filter((existing) => {
-						let scoped =
-							existing.body !== null &&
-							(existing.body.subject !== null || existing.body.sync !== null);
-						return !(
-							token.covers(existing) &&
-							(!scoped ||
-								(token.body !== null &&
-									existing.body !== null &&
-									token.body.expiresAt >= existing.body.expiresAt))
-						);
-					});
-					proofs.push(token);
-					resources.set(resource, proofs);
-				}
-				for (let proofs of resources.values()) {
-					authorization.push(...proofs);
-				}
-				if (resource !== undefined) {
+					let scope = scopeOf(body);
 					if (
-						authorization.some((token) =>
-							token.authorizesObjectSubtree(resource),
+						resource !== undefined &&
+						token.authorizes(resource, "object_subtree")
+					)
+						scopes.add(scope);
+					let key = JSON.stringify([body.resource, scope]);
+					let group = groups.get(key) ?? [];
+					if (group.some((proof) => proof.covers(token))) continue;
+					group = group.filter(
+						(proof) =>
+							!token.covers(proof) ||
+							(scope !== null &&
+								proof.body !== null &&
+								proof.body.expiresAt > body.expiresAt),
+					);
+					group.push(token);
+					groups.set(key, group);
+				}
+				for (let group of groups.values()) {
+					for (let proof of group) {
+						let body = proof.body;
+						if (
+							body !== null &&
+							body.resource !== resource &&
+							(scopes.has(null) || scopes.has(scopeOf(body)))
 						)
-					) {
-						authorization = authorization.filter(
-							(token) => token.body?.resource === resource,
-						);
-					} else {
-						let scopes = new Set<string>();
-						for (let token of authorization) {
-							let body = token.body;
-							if (
-								body !== null &&
-								(body.subject !== null || body.sync !== null) &&
-								token.authorizes(resource, "object_subtree")
-							) {
-								scopes.add(
-									JSON.stringify([body.subject, body.sync, body.root]),
-								);
-							}
-						}
-						if (scopes.size > 0) {
-							authorization = authorization.filter((token) => {
-								let body = token.body;
-								if (
-									body === null ||
-									body.resource === resource ||
-									(body.subject === null && body.sync === null)
-								) {
-									return true;
-								}
-								return !scopes.has(
-									JSON.stringify([body.subject, body.sync, body.root]),
-								);
-							});
-						}
+							continue;
+						authorization.push(proof);
 					}
 				}
+				if (scopes.has(null))
+					authorization = authorization.filter((token) => token.body !== null);
 				authorization.sort((a, b) =>
 					a.toData() < b.toData() ? -1 : a.toData() > b.toData() ? 1 : 0,
 				);
@@ -367,19 +344,10 @@ export namespace Authorization {
 			if (flags === undefined || (flags !== 3 && flags !== 7)) {
 				throw new Error("invalid token flags");
 			}
-			if ((flags & 1) !== 0) {
-				[subject, position] = readSubject(bytes, position);
-			}
-			if ((flags & 2) !== 0) {
-				if (subject === null) {
-					throw new Error("a sync token requires a subject");
-				}
-				let syncKind: string;
-				[sync, syncKind, position] = readId(bytes, position);
-				if (syncKind !== "sync") {
-					throw new Error("invalid sync id");
-				}
-			}
+			[subject, position] = readSubject(bytes, position);
+			let syncKind: string;
+			[sync, syncKind, position] = readId(bytes, position);
+			if (syncKind !== "sync") throw new Error("invalid sync id");
 			if (flags === 7) {
 				let rootKind: string;
 				[root, rootKind, position] = readId(bytes, position);

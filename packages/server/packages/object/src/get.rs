@@ -272,28 +272,10 @@ impl Component {
 		let subtree = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
-		let sync_expirations = if permissions.contains(subtree) {
-			None
-		} else {
-			// When only Node is proven so far, derive scoped sync tokens for the object's children only from the (root, subject, sync) proofs that authorized this object.
-			let mut syncs =
-				BTreeMap::<(tg::object::Id, tg::authorization::Subject, tg::sync::Id), i64>::new();
-			for proven in &authorization.syncs {
-				let expiration = expires_at.min(proven.expires_at);
-				syncs
-					.entry((
-						proven.root.clone(),
-						proven.subject.clone(),
-						proven.sync.clone(),
-					))
-					.and_modify(|existing| *existing = (*existing).max(expiration))
-					.or_insert(expiration);
-			}
-			if syncs.is_empty() {
-				return Ok(());
-			}
-			Some(syncs)
-		};
+		let direct = permissions.contains(subtree);
+		if !direct && authorization.syncs.is_empty() {
+			return Ok(());
+		}
 
 		// Read the child relationships from the object bytes without consulting the index.
 		let data = tg::object::Data::deserialize(id.kind(), output.bytes.clone())
@@ -302,8 +284,8 @@ impl Component {
 		data.children(&mut children);
 		for id in children {
 			let mut tokens = tg::authorization::Tokens::default();
-			if let Some(syncs) = &sync_expirations {
-				for ((root, subject, sync), expiration) in syncs {
+			if !direct {
+				for proof in &authorization.syncs {
 					if let Some(token) = session
 						.server
 						.components
@@ -312,9 +294,9 @@ impl Component {
 							session,
 							id.clone().into(),
 							vec![subtree],
-							Some(root.clone()),
-							Some((subject.clone(), sync.clone())),
-							*expiration,
+							Some(proof.root.clone()),
+							Some((proof.subject.clone(), proof.sync.clone())),
+							expires_at.min(proof.expires_at),
 						)? {
 						tokens.insert_local_authorization(token);
 					}

@@ -1,13 +1,9 @@
 use {
-	super::{Input, Key, Order, Sender},
-	crate::{
-		Component,
-		service::{self, Request, Response},
-	},
-	futures::{StreamExt as _, TryStreamExt as _, stream::FuturesUnordered},
+	crate::{Component, Key, Order, graph::Graph, service::Response},
+	futures::{StreamExt as _, stream::FuturesUnordered},
 	std::{
 		collections::{BTreeMap, BTreeSet, VecDeque},
-		sync::Arc,
+		sync::{Arc, Mutex},
 		time::Duration,
 	},
 	tangram_cache::prelude::*,
@@ -16,46 +12,93 @@ use {
 		object::Id,
 		prelude::*,
 		sync::{
-			GetMessage, Message, PutMessage, PutRootMessage,
+			GetMessage, PutRootMessage,
 			service::{ObjectOutput, Output, VerifyArg},
 		},
 	},
 	tangram_index::prelude::*,
 	tangram_server_core::{Session, sync::Submission},
-	tangram_server_service::{Reply, Server},
-	tangram_server_sync_graph::dynamic::Graph,
+	tangram_server_service::Reply,
 	tokio::sync::{mpsc, oneshot},
 };
 
 type Completion = oneshot::Sender<tg::Result<()>>;
 
-enum Event {
+pub(crate) type Sender = mpsc::UnboundedSender<Event>;
+pub(super) struct Handle {
+	pub events: Sender,
+	expected: Mutex<BTreeMap<(Id, Option<Subject>), Subject>>,
+	orders: Arc<Mutex<BTreeMap<Key, Order>>>,
+}
+
+impl Handle {
+	pub fn new(events: Sender) -> Self {
+		Self {
+			events,
+			expected: Mutex::default(),
+			orders: Arc::default(),
+		}
+	}
+
+	pub fn available(&self, key: Key, subtree: bool) {
+		self.orders.lock().unwrap().remove(&key);
+		self.events.send(Event::Available(key, subtree)).ok();
+	}
+
+	pub fn sent(&self, key: Key, subject: Option<Subject>) -> tg::Result<Order> {
+		let order = self.orders.lock().unwrap().remove(&key).unwrap();
+		if self
+			.expected
+			.lock()
+			.unwrap()
+			.insert((key.0, subject), key.1)
+			.is_some()
+		{
+			return Err(tg::error!("duplicate object request"));
+		}
+		Ok(order)
+	}
+
+	pub fn receive(&self, id: &Id, subject: Option<Subject>) -> tg::Result<Subject> {
+		self.expected
+			.lock()
+			.unwrap()
+			.remove(&(id.clone(), subject))
+			.ok_or_else(|| tg::error!("unsolicited object"))
+	}
+}
+
+pub(crate) enum Event {
+	Add(PutRootMessage),
+	Available(Key, bool),
 	Clean,
+	End,
 	Enqueued(tg::Result<Vec<PutRootMessage>>),
 	Indexed(tg::Result<Vec<Id>>),
-	Input(tg::Result<Option<Message>>),
 	Missing(Key, bool),
-	Rechecked(u64, tg::Result<bool>),
-	Root(PutRootMessage, tg::Result<bool>),
-	Stored(Key, Set, tg::Result<tangram_index::object::put::Arg>),
+	MissingObject(Key),
+	Rechecked(u64, tg::Result<Option<Output>>),
+	Root(PutRootMessage, tg::Result<()>),
+	Stored(Key, Set),
 	Submission(Option<Submission>),
 	Tick,
 	Verify(VerifyArg, Reply<Response>),
 }
 
 #[derive(Default)]
-struct State {
+struct Roots {
 	changed: BTreeSet<Id>,
 	delegations: BTreeMap<Key, Vec<tg::authorization::Body>>,
 	dependents: BTreeMap<Id, BTreeSet<Key>>,
-	graph: Graph,
+	graph: Arc<Mutex<Graph>>,
 	lifetime: i64,
 	local: BTreeMap<u64, Completion>,
-	next_request: u64,
 	next_waiter: u64,
+	nodes: Vec<Key>,
+	orders: Arc<Mutex<BTreeMap<Key, Order>>>,
 	outgoing: VecDeque<GetMessage>,
-	queued: BTreeSet<(Order, u64, Key)>,
 	ready: Vec<PutRootMessage>,
+	remote_tokens: BTreeMap<Id, tg::authorization::tokens::Entry>,
 	requests: BTreeMap<Key, RequestState>,
 	source: Option<tg::Location>,
 	transfers: BTreeMap<Id, Subject>,
@@ -65,83 +108,132 @@ struct State {
 }
 
 struct RequestState {
+	child: bool,
 	order: Order,
-	parents: BTreeSet<(Key, u64)>,
-	remaining: usize,
 	requested: bool,
 	roots: Vec<PutRootMessage>,
-	sequence: u64,
 	tokens: Arc<tg::authorization::Tokens>,
 	waiting_for: Option<Subject>,
 }
 
 impl RequestState {
 	fn subtree(&self) -> bool {
-		!self.parents.is_empty() || self.roots.iter().any(|root| root.availability.subtree)
+		self.child || self.roots.iter().any(|root| root.availability.subtree)
 	}
 }
 
 impl Component {
-	pub(in crate::dynamic) async fn get_roots(
+	pub(super) async fn sync_get_nodes(
 		&self,
 		session: &Session,
+		get: &super::State,
 		runner: Option<tg::runner::Id>,
-		mut submissions: Option<mpsc::Receiver<Submission>>,
-		source: Option<tg::Location>,
-		mut input: Input,
-		sender: Sender,
+		submissions: Option<crate::Submissions>,
+		mut events: mpsc::UnboundedReceiver<Event>,
 	) -> tg::Result<()> {
 		let server = &session.server;
-		let sync = runner
-			.as_ref()
-			.map_or_else(tg::sync::Id::new, tg::sync::Id::with_runner);
-		let observer = Arc::new(service::observer(server.checkpoints.clone()));
-		let service = Server::start(
-			&server.messenger,
-			service::SUBJECT,
-			&sync,
-			server.config.sync.service.clone(),
-			observer,
-		);
-		self.servers.insert(sync.clone(), service.clone());
-		let _guard = std::mem::DropGuard::new(service.clone(), |service| {
-			service.stop();
-			self.servers
-				.remove_if(&sync, |_, current| current.is_stopped());
-		});
-		let store_config = &session.server.config.sync.get.store;
-		let store_config = match &session.server.config.cache {
-			tangram_server_core::config::Cache::Fjall(_) => &store_config.fjall,
-			tangram_server_core::config::Cache::Lmdb(_) => &store_config.lmdb,
-			tangram_server_core::config::Cache::Memory(_) => &store_config.memory,
-			tangram_server_core::config::Cache::Rocksdb(_) => &store_config.rocksdb,
-			tangram_server_core::config::Cache::Scylla(_) => &store_config.scylla,
-		};
-		let concurrency = store_config.object_concurrency;
-		let mut state = State {
+		let sync = get.id.clone();
+		let (source, mut submissions) = submissions.unzip();
+		let sender = &get.sender;
+		let mut state = Roots {
+			graph: get.graph.clone(),
+			orders: get
+				.roots
+				.as_ref()
+				.map_or_else(Arc::default, |roots| roots.orders.clone()),
 			source,
 			lifetime: i64::try_from(server.config.sync.permission_time_to_live.as_secs()).unwrap(),
-			..State::default()
+			..Default::default()
 		};
+
+		// Register the initial roots before polling the input.
+		let initial = &get.arg.get;
 		let mut sequence = 0;
-		let mut closed = false;
-		let mut draining = false;
+		for node in initial {
+			if let tg::Selector::Id(id) = &node.node
+				&& id.kind().is_object()
+			{
+				let root = crate::root::initial(
+					&get.arg,
+					id.clone().try_into()?,
+					&session.context.principal,
+					sequence,
+				);
+				sequence += 1;
+				if get.roots.is_none() {
+					get.graph.lock().unwrap().update_root_tokens(
+						id,
+						&root.tokens.local_entry(),
+						&node.options.tokens.local_entry(),
+					);
+				}
+				state
+					.remote_tokens
+					.entry(root.id.clone())
+					.or_default()
+					.inherit(&node.options.tokens.local_entry());
+				state.register(session, &sync, root, server.clock.unix_timestamp());
+			} else {
+				Self::sync_get_node(get, node).await?;
+			}
+		}
+		let mut closed = get.roots.is_none();
+
 		let mut missing = FuturesUnordered::new();
 		let mut checks = FuturesUnordered::new();
 		let mut rechecks = FuturesUnordered::new();
-		let mut storing = FuturesUnordered::new();
+
 		let mut enqueue = FuturesUnordered::new();
 		let mut indexing = FuturesUnordered::new();
 		let mut pending_index = Vec::new();
 		let mut tick = server.clock.interval(Duration::from_secs(1));
 		let mut cleaning = false;
-		let mut disconnect = false;
+
 		loop {
 			let now = server.clock.unix_timestamp();
 			state.notify(session, now);
+			for key in state.nodes.drain(..) {
+				let request = &state.requests[&key];
+				let subject = get.roots.as_ref().map(|roots| {
+					roots
+						.orders
+						.lock()
+						.unwrap()
+						.insert(key.clone(), request.order);
+					key.1.clone()
+				});
+				let remote_tokens = state.remote_tokens.remove(&key.0).unwrap_or_else(|| {
+					state
+						.source
+						.as_ref()
+						.map_or_else(tg::authorization::tokens::Entry::default, |location| {
+							request.tokens.for_location(location).local_entry()
+						})
+				});
+				let local_tokens = if subject.is_some() {
+					tg::authorization::tokens::Entry {
+						authorization: exact(&request.tokens, &key.0),
+					}
+				} else {
+					request.tokens.local_entry()
+				};
+				let node = crate::queue::ObjectNode {
+					descendants: request.subtree(),
+					eager: get.arg.eager,
+					id: key.0,
+					kind: None,
+					local_tokens,
+					parent: None,
+					remote_tokens,
+					subject,
+				};
+				get.queue.enqueue_object(node);
+			}
+
+			// Enqueue completed roots in batches and retain them until indexing catches up.
 			if !state.ready.is_empty() && enqueue.is_empty() {
 				let batch = std::mem::take(&mut state.ready);
-				let mut writes = state.writes(session, &batch, now);
+				let mut writes = state.writes(session, &batch, now)?;
 				let sync = sync.clone();
 				enqueue.push(async move {
 					let server = &session.server;
@@ -184,110 +276,68 @@ impl Component {
 						.map(|()| ids)
 				});
 			}
-			if disconnect && indexing.is_empty() && enqueue.is_empty() && state.ready.is_empty() {
-				return Ok(());
-			}
 			if closed
-				&& !draining
-				&& state.requests.is_empty()
-				&& enqueue.is_empty()
-				&& checks.is_empty()
+				&& (get.roots.is_none() || state.requests.is_empty())
+				&& state.outgoing.is_empty()
 				&& state.ready.is_empty()
-				&& storing.is_empty()
+				&& checks.is_empty()
+				&& enqueue.is_empty()
+				&& indexing.is_empty()
+				&& pending_index.is_empty()
 			{
-				state.outgoing.push_back(GetMessage::End);
-				draining = true;
+				break;
 			}
+
+			// Process a root, a verification request, or a completion from the queue or store.
 			let event = tokio::select! {
-				result = sender.reserve(), if (!state.outgoing.is_empty() || !state.queued.is_empty()) && !disconnect => {
-					if let Ok(permit) = result {
-						permit.send(Ok(Message::Get(state.next_message())));
-					} else {
-						disconnect = true;
-					}
+				permit = sender.reserve(), if !state.outgoing.is_empty() => {
+					permit.map_err(|_| tg::error!("the sync closed"))?.send(Ok(state.outgoing.pop_front().unwrap()));
 					continue;
 				},
-				incoming = input.try_next(), if !disconnect && storing.len() < concurrency.max(1) => Event::Input(incoming),
+				Some(event) = events.recv() => event,
 				submission = async { submissions.as_mut().unwrap().recv().await }, if submissions.is_some() && !closed => Event::Submission(submission),
-				Some((waiter, result)) = rechecks.next(), if !rechecks.is_empty() => Event::Rechecked(waiter, result),
-				Some((root, result)) = checks.next(), if !checks.is_empty() => Event::Root(root, result),
-				Some((key, permissions, result)) = storing.next(), if !storing.is_empty() => Event::Stored(key, permissions, result),
-				Some(result) = indexing.next(), if !indexing.is_empty() => Event::Indexed(result),
-				Some((Request::Verify(arg), reply)) = service.next() => Event::Verify(arg, reply),
+				Some((waiter, result)) = rechecks.next() => Event::Rechecked(waiter, result),
+				Some((root, result)) = checks.next() => Event::Root(root, result),
+				Some(result) = indexing.next() => Event::Indexed(result),
 				_ = tick.tick() => Event::Tick,
 				() = tokio::task::yield_now(), if cleaning => Event::Clean,
-				Some((key, ok)) = missing.next(), if !missing.is_empty() => Event::Missing(key, ok),
-				Some(result) = enqueue.next(), if !enqueue.is_empty() => Event::Enqueued(result),
+				Some((key, ok)) = missing.next() => Event::Missing(key, ok),
+				Some(result) = enqueue.next() => Event::Enqueued(result),
 			};
 			let now = server.clock.unix_timestamp();
 			match event {
-				Event::Input(incoming) => match incoming {
-					Ok(Some(Message::Put(PutMessage::Root(root))))
-						if runner.is_some() && !closed && root.sequence == sequence =>
-					{
-						sequence += 1;
-						checks.push(check(session, &sync, runner.as_ref(), root));
-					},
-					Ok(Some(Message::Put(PutMessage::EndRoots))) if runner.is_some() && !closed => {
-						closed = true;
-					},
-					Ok(Some(Message::Put(PutMessage::Node(tg::sync::PutNodeMessage::Object(
-						message,
-					))))) => {
-						let subject = state.subject(
-							&message.id,
-							message.subject.clone(),
-							runner.is_some(),
-						)?;
-						let key = (message.id.clone(), subject);
-						if !state.take_request(&key) {
-							return Err(tg::error!("unsolicited object"));
-						}
-						tangram_server_core::checkpoint!(session.server,"sync.get.input.object",id=%message.id).await;
-						storing.push(store(session, key, message));
-					},
-					Ok(Some(Message::Put(PutMessage::Missing(message)))) => {
-						let tg::Selector::Id(id) = message.selector else {
-							return Err(tg::error!("expected an object"));
-						};
-						let id = Id::try_from(id)?;
-						let subject = state.subject(&id, message.subject, runner.is_some())?;
-						let key = (id, subject);
-						if !state.take_request(&key) {
-							return Err(tg::error!("unsolicited missing object"));
-						}
-						let tokens = state.requests[&key].tokens.clone();
-						missing.push(verify_missing(session, &sync, key, tokens));
-					},
-					Ok(Some(Message::Put(PutMessage::End))) if draining => disconnect = true,
-					Ok(Some(Message::Get(GetMessage::End))) if runner.is_none() => {
-						sender
-							.send(Ok(Message::Put(PutMessage::End)))
-							.await
-							.map_err(|_| tg::error!("the pull closed"))?;
-					},
-					Ok(Some(
-						Message::Put(PutMessage::Progress(_) | PutMessage::Pending(_))
-						| Message::Get(GetMessage::Progress(_)),
-					)) if runner.is_none() => {},
-					Ok(None) | Err(_) => disconnect = true,
-					_ => return Err(tg::error!("unexpected object sync message")),
+				Event::Add(root) => {
+					if runner.is_none() || closed || root.sequence != sequence {
+						return Err(tg::error!("unexpected sync root"));
+					}
+					sequence += 1;
+					checks.push(check(session, runner.as_ref(), root));
 				},
+				Event::End => {
+					if closed || runner.is_none() {
+						return Err(tg::error!("unexpected end of roots"));
+					}
+					closed = true;
+				},
+				Event::MissingObject(key) => {
+					let tokens = state.requests[&key].tokens.clone();
+					missing.push(verify_missing(session, &sync, key, tokens));
+				},
+				Event::Available(key, subtree) => {
+					// A second root may have requested the subtree during a node lookup.
+					if !subtree && state.requests[&key].subtree() {
+						state.nodes.push(key);
+					} else {
+						state.finish(key, true, now);
+					}
+				},
+				Event::Stored(key, permissions) => state.receive(key, permissions, now),
 				Event::Submission(submission) => {
 					if let Some(Submission { completion, root }) = submission {
 						state.local.insert(sequence, completion);
-						let message = PutRootMessage {
-							availability: root.availability,
-							id: root.node.node,
-							kind: root.kind,
-							principal: root.principal,
-							priority: root.priority,
-							public: root.public,
-							sequence,
-							tokens: root.node.options.tokens,
-						};
+						let message = crate::root::submitted(root, sequence);
 						sequence += 1;
-						checks.push(check(session, &sync, None, message));
+						checks.push(check(session, None, message));
 					} else {
 						closed = true;
 					}
@@ -297,31 +347,20 @@ impl Component {
 						state.finish(key, ok, now);
 					}
 				},
-				Event::Root(root, result) => match result {
-					Err(error) => state.complete(root.sequence, Err(error)),
-					Ok(reuse) => {
-						let reusable = reuse
-							|| exact(&root.tokens, &root.id).iter().any(|token| {
-								token.body.sync.as_ref() == Some(&sync)
-									&& server.components.authorization.verify_token(session, token)
-									&& state
-										.graph
-										.delegated(&root.id, &token.body, now)
-										.contains(Set::SUBTREE)
-							});
-						state.add(root, reusable, now);
-					},
-				},
-				Event::Stored(key, permissions, result) => match result {
-					Ok(write) => state.receive(key, write, permissions, now),
-					Err(error) => {
-						tracing::debug!(%error,"failed to receive the object");
-						state.finish(key, false, now);
-					},
+				Event::Root(root, result) => {
+					if let Err(error) = result {
+						state.complete(root.sequence, Err(error));
+						continue;
+					}
+					state.register(session, &sync, root, now);
 				},
 				Event::Indexed(result) => {
 					for id in result? {
-						state.graph.linger(id, server.clock.unix_timestamp() + 5);
+						state
+							.graph
+							.lock()
+							.unwrap()
+							.linger(id, server.clock.unix_timestamp() + 5);
 					}
 					cleaning = true;
 				},
@@ -332,8 +371,10 @@ impl Component {
 					}
 				},
 				Event::Rechecked(waiter, result) => {
-					if state.waiters.contains_key(&waiter) && result.unwrap_or(false) {
-						state.respond(session, waiter, None);
+					if state.waiters.contains_key(&waiter)
+						&& let Ok(Some(output)) = result
+					{
+						state.respond(session, waiter, Some(output));
 					}
 				},
 				Event::Tick => {
@@ -344,54 +385,80 @@ impl Component {
 					cleaning = true;
 				},
 				Event::Clean => {
-					cleaning = state.graph.clean(now, 1024, 512);
+					cleaning = state.graph.lock().unwrap().clean(now, 1024, 512);
 				},
 				Event::Enqueued(result) => {
 					for root in result? {
+						state
+							.graph
+							.lock()
+							.unwrap()
+							.remove_local_root(&root.id.clone().into());
 						pending_index.push(root.id.clone());
 						state.complete(root.sequence, Ok(()));
 					}
 				},
 			}
 		}
+
+		// Close the queue after the final root completes.
+		let mut graph = get.graph.lock().unwrap();
+		graph.set_get_open(false);
+		if graph.end_local() {
+			get.queue.close();
+		}
+
+		Ok(())
 	}
 }
 
-impl State {
-	fn subject(&self, id: &Id, subject: Option<Subject>, runner: bool) -> tg::Result<Subject> {
-		if runner {
-			return subject.ok_or_else(|| tg::error!("missing object subject"));
-		}
-		self.transfers
-			.get(id)
-			.cloned()
-			.ok_or_else(|| tg::error!("unknown pull object"))
+impl Roots {
+	fn register(&mut self, session: &Session, sync: &tg::sync::Id, root: PutRootMessage, now: i64) {
+		let reuse = exact(&root.tokens, &root.id).iter().any(|token| {
+			token.body.sync.as_ref() == Some(sync)
+				&& session
+					.server
+					.components
+					.authorization
+					.verify_token(session, token)
+				&& self
+					.graph
+					.lock()
+					.unwrap()
+					.delegated(&root.id, &token.body, now)
+					.contains(Set::SUBTREE)
+		});
+		self.add(root, reuse, now);
 	}
 
-	fn take_request(&mut self, key: &Key) -> bool {
-		self.requests
-			.get_mut(key)
-			.is_some_and(|request| std::mem::take(&mut request.requested))
+	fn available(&self, id: &Id, subject: &Subject, now: i64, subtree: bool) -> bool {
+		let graph = self.graph.lock().unwrap();
+		let permissions = if subtree { Set::SUBTREE } else { Set::NODE };
+		let storage = if subtree {
+			tg::object::storage::Set::SUBTREE
+		} else {
+			tg::object::storage::Set::NODE
+		};
+		graph.permissions(id, subject, now).contains(permissions)
+			&& graph.stored(id).contains(storage)
 	}
 
 	fn add(&mut self, mut root: PutRootMessage, reuse: bool, now: i64) {
 		let key = (root.id.clone(), root.principal.to_subject());
-		self.graph.retain(&key.0);
-		if self
-			.graph
-			.permissions(&key.0, &key.1, now)
-			.contains(Set::SUBTREE)
-			&& self
-				.graph
-				.stored(&key.0)
-				.contains(tg::object::storage::Set::SUBTREE)
 		{
+			let mut graph = self.graph.lock().unwrap();
+			graph.insert_local_root(key.0.clone().into());
+			graph.retain(&key.0);
+		}
+		if self.available(&key.0, &key.1, now, root.availability.subtree) {
 			self.ready.push(root);
 			return;
 		}
 		if reuse {
-			self.graph.store_subtree(&key.0);
+			self.graph.lock().unwrap().store_subtree(&key.0);
 			self.graph
+				.lock()
+				.unwrap()
 				.record(&key.0, key.1.clone(), full(), now + self.lifetime);
 			self.changed.insert(key.0);
 			self.ready.push(root);
@@ -404,7 +471,7 @@ impl State {
 		self.request(
 			&key,
 			order,
-			None,
+			false,
 			Arc::new(std::mem::take(&mut root.tokens)),
 		);
 		self.requests.get_mut(&key).unwrap().roots.push(root);
@@ -414,64 +481,36 @@ impl State {
 		&mut self,
 		key: &Key,
 		order: Order,
-		parent: Option<(Key, u64)>,
+		child: bool,
 		tokens: Arc<tg::authorization::Tokens>,
 	) {
 		if let Some(request) = self.requests.get_mut(key) {
 			if !Arc::ptr_eq(&request.tokens, &tokens) {
 				Arc::make_mut(&mut request.tokens).inherit(&tokens);
 			}
-			if let Some(parent) = parent {
-				request.parents.insert(parent);
-			}
+			request.child |= child;
 			if order < request.order {
 				self.promote(key, order);
 			}
 			return;
 		}
-		self.graph.retain(&key.0);
+		self.graph.lock().unwrap().retain(&key.0);
 		self.transfers
 			.entry(key.0.clone())
 			.or_insert_with(|| key.1.clone());
-		let sequence = self.next_request;
-		self.next_request += 1;
-		self.queued.insert((order, sequence, key.clone()));
+
+		self.nodes.push(key.clone());
 		self.requests.insert(
 			key.clone(),
 			RequestState {
 				order,
-				parents: parent.into_iter().collect(),
-				remaining: 0,
+				child,
 				requested: true,
 				roots: Vec::new(),
-				sequence,
 				tokens,
 				waiting_for: None,
 			},
 		);
-	}
-
-	fn next_message(&mut self) -> GetMessage {
-		if let Some(message) = self.outgoing.pop_front() {
-			return message;
-		}
-		let ((priority, kind), _, key) = self.queued.pop_first().unwrap();
-		let tokens = self
-			.source
-			.as_ref()
-			.map_or_else(tg::authorization::Tokens::default, |source| {
-				self.requests[&key].tokens.for_location(source)
-			});
-		let message = tg::sync::GetNodeMessage {
-			descendants: false,
-			eager: false,
-			kind,
-			priority,
-			selector: tg::Selector::Id(key.0.into()),
-			subject: self.source.is_none().then_some(key.1),
-			tokens,
-		};
-		GetMessage::Node(message)
 	}
 
 	fn promote(&mut self, key: &Key, order: Order) {
@@ -483,11 +522,13 @@ impl State {
 			if request.order <= order {
 				continue;
 			}
-			let old = std::mem::replace(&mut request.order, order);
+			request.order = order;
 			if request.requested {
-				if self.queued.remove(&(old, request.sequence, key.clone())) {
-					self.queued.insert((order, request.sequence, key));
-				} else if self.source.is_none() {
+				if let Some(pending) = self.orders.lock().unwrap().get_mut(&key) {
+					*pending = order;
+					continue;
+				}
+				if self.source.is_none() {
 					// A promotion must never start a second transfer if the response is already on the wire.
 					let message = tg::sync::GetPrioritizeMessage {
 						id: key.0.into(),
@@ -502,6 +543,8 @@ impl State {
 			} else {
 				stack.extend(
 					self.graph
+						.lock()
+						.unwrap()
 						.children(&key.0)
 						.iter()
 						.map(|id| (id.clone(), key.1.clone())),
@@ -510,26 +553,29 @@ impl State {
 		}
 	}
 
-	fn receive(
-		&mut self,
-		key: Key,
-		write: tangram_index::object::put::Arg,
-		permissions: Set,
-		now: i64,
-	) {
-		self.graph.receive(write);
+	fn receive(&mut self, key: Key, permissions: Set, now: i64) {
+		self.requests.get_mut(&key).unwrap().requested = false;
+		self.graph.lock().unwrap().prove(&key.0);
 		if !self
 			.graph
+			.lock()
+			.unwrap()
 			.permissions(&key.0, &key.1, now)
 			.contains(Set::SUBTREE)
 		{
-			self.graph
-				.record(&key.0, key.1.clone(), Set::NODE, now + self.lifetime);
+			self.graph.lock().unwrap().record(
+				&key.0,
+				key.1.clone(),
+				Set::NODE,
+				now + self.lifetime,
+			);
 		}
 		self.changed.insert(key.0.clone());
 		if !self.requests[&key].subtree()
 			|| self
 				.graph
+				.lock()
+				.unwrap()
 				.attested(&key.0, permissions)
 				.contains(Set::SUBTREE)
 		{
@@ -551,24 +597,22 @@ impl State {
 	}
 
 	fn expand(&mut self, key: Key, now: i64) {
-		let children = self.graph.children(&key.0).clone();
+		let children = self
+			.graph
+			.lock()
+			.unwrap()
+			.request_children(&key.0, &key.1, now);
 		let request = self.requests.get_mut(&key).unwrap();
 		request.waiting_for = None;
 		let order = request.order;
 		let tokens = request.tokens.clone();
-		let sequence = request.sequence;
-		request.remaining = children.len();
+
 		if children.is_empty() {
 			self.finish(key, true, now);
 			return;
 		}
 		for child in children {
-			self.request(
-				&(child, key.1.clone()),
-				order,
-				Some((key.clone(), sequence)),
-				tokens.clone(),
-			);
+			self.request(&(child, key.1.clone()), order, true, tokens.clone());
 		}
 	}
 
@@ -578,13 +622,20 @@ impl State {
 			let Some(request) = self.requests.remove(&key) else {
 				continue;
 			};
-			self.graph.release(&key.0);
-			if success && request.subtree() {
-				self.graph.prove(&key.0);
-				self.graph.store_subtree(&key.0);
-				self.graph
-					.record(&key.0, key.1.clone(), full(), now + self.lifetime);
-			}
+			let parents = {
+				let mut graph = self.graph.lock().unwrap();
+				if success {
+					let permissions = if request.subtree() {
+						graph.prove(&key.0);
+						graph.store_subtree(&key.0);
+						full()
+					} else {
+						Set::NODE
+					};
+					graph.record(&key.0, key.1.clone(), permissions, now + self.lifetime);
+				}
+				graph.finish_request(&key.0, &key.1, success)
+			};
 			self.changed.insert(key.0.clone());
 			if self.transfers.get(&key.0) == Some(&key.1) {
 				self.transfers.remove(&key.0);
@@ -592,6 +643,8 @@ impl State {
 				for other in waiting {
 					if self
 						.graph
+						.lock()
+						.unwrap()
 						.attested(&key.0, Set::SUBTREE)
 						.contains(Set::SUBTREE)
 					{
@@ -601,21 +654,18 @@ impl State {
 					}
 				}
 			}
-			for (parent, sequence) in request.parents {
-				if let Some(parent_request) = self.requests.get_mut(&parent)
-					&& parent_request.sequence == sequence
-				{
-					parent_request.remaining -= 1;
-					if !success || parent_request.remaining == 0 {
-						done.push((parent, success));
-					}
-				}
+			for parent in parents {
+				done.push(((parent, key.1.clone()), success));
 			}
 			for root in request.roots {
 				if success {
 					self.ready.push(root);
 				} else {
-					self.graph.release(&root.id);
+					self.graph
+						.lock()
+						.unwrap()
+						.remove_local_root(&root.id.clone().into());
+					self.graph.lock().unwrap().release(&root.id);
 					self.complete(
 						root.sequence,
 						Err(tg::error!(id=%root.id,"failed to transfer the object")),
@@ -648,13 +698,18 @@ impl State {
 		session: &Session,
 		batch: &[PutRootMessage],
 		now: i64,
-	) -> Vec<tangram_index::Write> {
+	) -> tg::Result<Vec<tangram_index::Write>> {
 		let server = &session.server;
 		let expires_at =
 			now + i64::try_from(server.config.sync.permission_time_to_live.as_secs()).unwrap();
 		let mut writes = Vec::new();
 		for root in batch {
-			writes.extend(self.graph.take_writes(&root.id, root.availability.subtree));
+			writes.extend(self.graph.lock().unwrap().take_writes(
+				&root.id,
+				root.availability.subtree,
+				now,
+				server.config.object.time_to_touch,
+			)?);
 			let permissions = if root.availability.subtree {
 				Set::SUBTREE
 			} else {
@@ -673,29 +728,35 @@ impl State {
 			};
 			writes.push(tangram_index::Write::PutPermission(Box::new(arg)));
 		}
-		writes
+		Ok(writes)
 	}
+
 	fn answer(&self, arg: &VerifyArg, now: i64) -> Option<Output> {
 		let id = Id::try_from(arg.node.clone()).ok()?;
 		let subject = arg.principal.as_ref()?.to_subject();
-		let mut permissions = self.graph.permissions(&id, &subject, now);
+		let mut permissions = self.graph.lock().unwrap().permissions(&id, &subject, now);
 		if let Some(root) = &arg.root {
 			let root = Id::try_from(root.clone()).ok()?;
 			if let Some(scope) = arg.root_permissions
 				&& (!scope.contains(tg::authorization::permission::Set::Object(Set::SUBTREE))
-					|| !self.graph.is_descendant(&root, &id))
-			{
+					|| !self.graph.lock().unwrap().is_descendant(
+						&root.clone().into(),
+						&id.clone().into(),
+						arg.root_permissions,
+					)) {
 				return None;
 			}
 			if self
 				.graph
+				.lock()
+				.unwrap()
 				.permissions(&root, &subject, now)
 				.contains(Set::SUBTREE)
 			{
 				permissions = full();
 			}
 		}
-		let storage = self.graph.stored(&id);
+		let storage = self.graph.lock().unwrap().stored(&id);
 		let output = Output::Object(ObjectOutput {
 			permissions,
 			storage,
@@ -740,7 +801,7 @@ impl State {
 				.entry(object.clone())
 				.or_default()
 				.insert(waiter);
-			self.graph.retain(&object);
+			self.graph.lock().unwrap().retain(&object);
 			let key = (object.clone(), subject.clone());
 			let transfer = self
 				.transfers
@@ -794,6 +855,8 @@ impl State {
 			}
 			if self
 				.graph
+				.lock()
+				.unwrap()
 				.delegated(&key.0, &token.body, now)
 				.contains(Set::SUBTREE)
 			{
@@ -824,6 +887,8 @@ impl State {
 		};
 		let proven = bodies.iter().any(|body| {
 			self.graph
+				.lock()
+				.unwrap()
 				.delegated(&key.0, body, now)
 				.contains(Set::SUBTREE)
 		});
@@ -877,7 +942,7 @@ impl State {
 				&& let Some(set) = self.watching.get_mut(&id)
 			{
 				if set.remove(&waiter) {
-					self.graph.release(&id);
+					self.graph.lock().unwrap().release(&id);
 				}
 				if set.is_empty() {
 					self.watching.remove(&id);
@@ -906,9 +971,9 @@ fn full() -> Set {
 }
 
 // Cover indexing and cleaning between the caller's first lookup and registration.
-async fn recheck(session: &Session, arg: VerifyArg) -> tg::Result<bool> {
+async fn recheck(session: &Session, arg: VerifyArg) -> tg::Result<Option<Output>> {
 	let tg::storage::Set::Object(storage) = arg.storage else {
-		return Ok(false);
+		return Ok(None);
 	};
 	if !storage.is_empty() {
 		let id = Id::try_from(arg.node.clone())?;
@@ -919,14 +984,22 @@ async fn recheck(session: &Session, arg: VerifyArg) -> tg::Result<bool> {
 			.await?
 			.is_some_and(|object| object.storage.contains(storage))
 		{
-			return Ok(false);
+			return Ok(None);
 		}
 	}
+	let tg::authorization::permission::Set::Object(permissions) = arg.permissions else {
+		return Ok(None);
+	};
+	let output = Output::Object(ObjectOutput {
+		permissions,
+		storage,
+		tokens: Vec::new(),
+	});
 	if arg.permissions.is_empty() {
-		return Ok(true);
+		return Ok(Some(output));
 	}
 	if arg.root_permissions.is_some() {
-		return Ok(false);
+		return Ok(None);
 	}
 	let subject = arg.principal.unwrap().to_subject();
 	let checks = std::iter::once(arg.node)
@@ -948,15 +1021,15 @@ async fn recheck(session: &Session, arg: VerifyArg) -> tg::Result<bool> {
 			))
 		}
 	});
-	Ok(hit)
+	Ok(hit.then_some(output))
 }
 
 async fn check(
 	session: &Session,
-	sync: &tg::sync::Id,
+
 	runner: Option<&tg::runner::Id>,
 	root: PutRootMessage,
-) -> (PutRootMessage, tg::Result<bool>) {
+) -> (PutRootMessage, tg::Result<()>) {
 	let result = async {
 		let server = &session.server;
 		if root.public {
@@ -999,85 +1072,11 @@ async fn check(
 		{
 			return Err(tg::error!(unauthorized, "invalid pull principal"));
 		}
-		let context = tangram_server_core::context::Context {
-			principal: root.principal.clone(),
-			..tangram_server_core::context::Context::root()
-		};
-		let local = server.session(&context);
-		let resource = tg::Referent::with_node_and_local_tokens(
-			tg::Id::from(root.id.clone()),
-			exact(&root.tokens, &root.id),
-		);
-		let permissions = tg::authorization::permission::Set::Object(Set::SUBTREE);
-		let storage = tg::storage::Set::Object(tg::object::storage::Set::SUBTREE);
-		let output = local
-			.verify(resource, permissions, storage, Some(sync))
-			.await?;
-		Ok(output.permissions.contains(permissions) && output.storage.contains(storage))
+		Ok(())
 	}
 	.await;
 	(root, result)
 }
-
-async fn store(
-	session: &Session,
-	key: Key,
-	message: tg::sync::PutNodeObjectMessage,
-) -> (Key, Set, tg::Result<tangram_index::object::put::Arg>) {
-	let result = async {
-		let id = message.id;
-		let bytes = message.bytes;
-		if tg::object::Id::new(id.kind(), &bytes) != id {
-			return Err(tg::error!("invalid object id"));
-		}
-		let data = tg::object::Data::deserialize(id.kind(), bytes.clone())?;
-		data.check_limits(bytes.len())?;
-		let length = match &data {
-			tg::object::Data::Blob(blob) => Some(blob.length()),
-			_ => None,
-		};
-		let mut children = BTreeSet::new();
-		data.children(&mut children);
-		let node =
-			tg::object::metadata::Node::with_data_and_size(&data, bytes.len().try_into().unwrap());
-		let metadata = tg::object::Metadata {
-			node,
-			..Default::default()
-		};
-		let put = uuid::Uuid::now_v7().into_bytes();
-		let arg = tangram_server_core::cache::object::put::Arg {
-			bytes: Some(bytes),
-			checkout_pointer: None,
-			id: id.clone(),
-			length,
-			put,
-		};
-		tangram_server_core::checkpoint!(session.server,"sync.get.store.object",id=%id).await;
-		session
-			.server
-			.components
-			.object
-			.put_object_batch(&session.server, vec![arg])
-			.await?;
-		let write = tangram_index::object::put::Arg {
-			account: None,
-			cached: true,
-			checkout: None,
-			children,
-			id,
-			metadata,
-			permissions: Vec::new(),
-			put,
-			storage: tg::object::storage::Set::NODE,
-			time_to_touch: session.server.config.object.time_to_touch,
-			touched_at: session.server.clock.unix_timestamp(),
-		};
-		Ok(write)
-	}
-	.await;
-	(key, message.permissions.unwrap_or_default(), result)
-}
-
 fn exact(tokens: &tg::authorization::Tokens, id: &Id) -> Vec<tg::authorization::Token> {
 	let resource = tg::Id::from(id.clone());
 	tokens
@@ -1114,6 +1113,7 @@ async fn verify_missing(
 	.await;
 	(key, result.unwrap_or(false))
 }
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -1123,9 +1123,11 @@ mod tests {
 			.try_into()
 			.unwrap()
 	}
+
 	fn subject() -> Subject {
 		Subject::Process(tg::process::Id::new())
 	}
+
 	fn root(key: &Key, sequence: u64) -> PutRootMessage {
 		PutRootMessage {
 			availability: tg::object::Availability { subtree: true },
@@ -1138,35 +1140,46 @@ mod tests {
 			tokens: tg::authorization::Tokens::default(),
 		}
 	}
-	fn receive(state: &mut State, key: &Key, children: &[Id]) {
-		let request = &state.requests[key];
-		assert!(
-			state
-				.queued
-				.remove(&(request.order, request.sequence, key.clone()))
-		);
 
-		assert!(state.take_request(key));
-		let write = tangram_index::object::put::Arg {
-			account: None,
-			cached: true,
-			checkout: None,
-			children: children.iter().cloned().collect(),
-			id: key.0.clone(),
-			metadata: tg::object::Metadata::default(),
-			permissions: Vec::new(),
-			put: [0; 16],
-			storage: tg::object::storage::Set::NODE,
-			time_to_touch: Duration::ZERO,
-			touched_at: 0,
+	fn directory(children: &[Id]) -> tg::object::Data {
+		let entries = children
+			.iter()
+			.enumerate()
+			.map(|(i, id)| {
+				(
+					i.to_string(),
+					tg::graph::data::Edge::Object(id.clone().try_into().unwrap()),
+				)
+			})
+			.collect();
+		let leaf = tg::graph::data::DirectoryLeaf { entries };
+		tg::object::Data::Directory(tg::directory::Data::Node(tg::graph::data::Directory::Leaf(
+			leaf,
+		)))
+	}
+
+	fn receive(state: &mut Roots, key: &Key, children: &[Id]) {
+		let index = state.nodes.iter().position(|node| node == key).unwrap();
+		state.nodes.remove(index);
+		let data = directory(children);
+		let update = crate::graph::UpdateObjectLocalArg {
+			data: Some(&data),
+			id: &key.0,
+			marked: Some(true),
+			metadata: Some(tg::object::Metadata::default()),
+			permissions: None,
+			put: Some([1; 16]),
+			requested: None,
+			storage: Some(tg::object::storage::Set::NODE),
 		};
-		state.receive(key.clone(), write, Set::SUBTREE, 0);
+		state.graph.lock().unwrap().update_object_local(update);
+		state.receive(key.clone(), Set::SUBTREE, 0);
 	}
 
 	#[test]
 	fn shared_file_uses_one_blob_transfer_in_either_order() {
 		for early in [true, false] {
-			let mut state = State::default();
+			let mut state = Roots::default();
 			let child = (id(), subject());
 			let blob = (id(), child.1.clone());
 			let parent = (id(), subject());
@@ -1181,7 +1194,10 @@ mod tests {
 			if !early {
 				receive(&mut state, &file, std::slice::from_ref(&blob.0));
 				assert!(state.ready.is_empty());
-				assert_eq!(state.graph.permissions(&file.0, &file.1, 0), Set::NODE);
+				assert_eq!(
+					state.graph.lock().unwrap().permissions(&file.0, &file.1, 0),
+					Set::NODE
+				);
 				let order = (
 					tg::sync::Priority::High,
 					Some(tg::sync::PushKind::ScheduledCommand),
@@ -1191,9 +1207,21 @@ mod tests {
 				receive(&mut state, &blob, &[]);
 			}
 			assert_eq!(state.ready.len(), 2);
-			assert!(state.queued.is_empty());
-			let mut writes = state.graph.take_writes(&child.0, true);
-			writes.extend(state.graph.take_writes(&parent.0, true));
+			assert_eq!(state.nodes, Vec::<Key>::new());
+			let mut writes = state
+				.graph
+				.lock()
+				.unwrap()
+				.take_writes(&child.0, true, 0, Duration::ZERO)
+				.unwrap();
+			writes.extend(
+				state
+					.graph
+					.lock()
+					.unwrap()
+					.take_writes(&parent.0, true, 0, Duration::ZERO)
+					.unwrap(),
+			);
 			assert_eq!(writes.len(), 3);
 			assert!(state.requests.is_empty());
 		}
@@ -1201,7 +1229,7 @@ mod tests {
 
 	#[test]
 	fn failed_blob_transfer_resumes_traversal_for_the_other_subject() {
-		let mut state = State::default();
+		let mut state = Roots::default();
 		let child = (id(), subject());
 		let blob = (id(), child.1.clone());
 		let parent = (child.0.clone(), subject());
@@ -1209,10 +1237,7 @@ mod tests {
 			state.add(root(key, sequence), false, 0);
 			receive(&mut state, key, std::slice::from_ref(&blob.0));
 		}
-		let request = &state.requests[&blob];
-		state
-			.queued
-			.remove(&(request.order, request.sequence, blob.clone()));
+		state.nodes.retain(|key| key != &blob);
 		state.finish(blob.clone(), false, 0);
 		assert!(state.ready.is_empty());
 		receive(&mut state, &(blob.0, parent.1), &[]);
@@ -1222,14 +1247,14 @@ mod tests {
 
 	#[test]
 	fn repeated_roots_complete_individually_without_repeating_the_transfer() {
-		let mut state = State::default();
+		let mut state = Roots::default();
 		let key = (id(), subject());
 		state.add(root(&key, 0), false, 0);
 		state.add(root(&key, 1), false, 0);
-		assert_eq!(state.queued.len(), 1);
+		assert_eq!(state.nodes.len(), 1);
 		receive(&mut state, &key, &[]);
 		state.add(root(&key, 2), false, 0);
-		assert!(state.queued.is_empty());
+		assert_eq!(state.nodes, Vec::<Key>::new());
 		assert_eq!(
 			state
 				.ready
@@ -1241,22 +1266,63 @@ mod tests {
 	}
 
 	#[test]
+	fn reject_a_response_until_the_request_is_sent() {
+		let handle = Handle::new(mpsc::unbounded_channel().0);
+		let key = (id(), subject());
+		let subject = Some(key.1.clone());
+		handle
+			.orders
+			.lock()
+			.unwrap()
+			.insert(key.clone(), (tg::sync::Priority::Normal, None));
+		assert!(handle.receive(&key.0, subject.clone()).is_err());
+		handle.sent(key.clone(), subject.clone()).unwrap();
+		assert_eq!(handle.receive(&key.0, subject.clone()).unwrap(), key.1);
+		assert!(handle.receive(&key.0, subject).is_err());
+	}
+
+	#[test]
+	fn reuse_an_indexed_child_only_for_the_same_subject() {
+		let mut state = Roots::default();
+		let child = (id(), subject());
+
+		// Reuse the indexed subtree without transferring it through this sync.
+		state.add(root(&child, 0), true, 0);
+		let parent = (id(), child.1.clone());
+		state.add(root(&parent, 1), false, 0);
+		receive(&mut state, &parent, std::slice::from_ref(&child.0));
+		assert_eq!(state.nodes, Vec::<Key>::new());
+		assert_eq!(state.ready.len(), 2);
+		let other = (id(), subject());
+		state.add(root(&other, 2), false, 0);
+		receive(&mut state, &other, std::slice::from_ref(&child.0));
+		assert_eq!(state.nodes.len(), 1);
+		assert_eq!(state.ready.len(), 2);
+	}
+
+	#[test]
 	fn a_node_root_does_not_require_or_prove_its_children() {
-		let mut state = State::default();
+		let mut state = Roots::default();
 		let key = (id(), subject());
 		let mut root = root(&key, 0);
 		root.availability.subtree = false;
 		state.add(root, false, 0);
 		receive(&mut state, &key, &[id()]);
 		assert_eq!(state.ready.len(), 1);
-		assert!(state.queued.is_empty());
-		assert_eq!(state.graph.permissions(&key.0, &key.1, 0), Set::NODE);
-		assert_eq!(state.graph.stored(&key.0), tg::object::storage::Set::NODE);
+		assert_eq!(state.nodes, Vec::<Key>::new());
+		assert_eq!(
+			state.graph.lock().unwrap().permissions(&key.0, &key.1, 0),
+			Set::NODE
+		);
+		assert_eq!(
+			state.graph.lock().unwrap().stored(&key.0),
+			tg::object::storage::Set::NODE
+		);
 	}
 
 	#[test]
 	fn promotion_reorders_queued_requests_and_never_repeats_a_sent_request() {
-		let mut state = State::default();
+		let mut state = Roots::default();
 		let a = (id(), subject());
 		let b = (id(), subject());
 		state.add(root(&a, 0), false, 0);
@@ -1266,32 +1332,36 @@ mod tests {
 			Some(tg::sync::PushKind::ScheduledCommand),
 		);
 		state.promote(&b, order);
-		let GetMessage::Node(message) = state.next_message() else {
-			panic!()
-		};
-		assert_eq!(message.subject, Some(b.1));
-		assert!(message.priority.is_high());
-		assert!(matches!(state.next_message(), GetMessage::Node(_)));
-		state.promote(&a, order);
-		state.promote(&a, order);
-		assert!(matches!(state.next_message(), GetMessage::Prioritize(_)));
-		assert!(state.queued.is_empty());
+		state.promote(&b, order);
+		assert!(matches!(
+			state.outgoing.pop_front(),
+			Some(GetMessage::Prioritize(_))
+		));
 		assert!(state.outgoing.is_empty());
+		assert_eq!(state.nodes.len(), 2);
 	}
 
 	#[test]
 	fn a_signed_root_requires_subtree_permission() {
-		let mut state = State::default();
+		let state = Roots::default();
 		let root = id();
 		let file = id();
 		let subject = subject();
-		state.graph.retain(&root);
+		state.graph.lock().unwrap().retain(&root);
 		let mut arg = VerifyArg::object(file, Set::NODE, tg::object::storage::Set::empty());
 		arg.principal = Some(subject.try_to_principal().unwrap());
 		arg.root = Some(root.clone().into());
-		state.graph.record(&root, subject.clone(), Set::NODE, 10);
+		state
+			.graph
+			.lock()
+			.unwrap()
+			.record(&root, subject.clone(), Set::NODE, 10);
 		assert!(state.answer(&arg, 0).is_none());
-		state.graph.record(&root, subject, full(), 10);
+		state
+			.graph
+			.lock()
+			.unwrap()
+			.record(&root, subject, full(), 10);
 		assert!(state.answer(&arg, 0).is_some());
 		assert!(state.answer(&arg, 11).is_none());
 	}

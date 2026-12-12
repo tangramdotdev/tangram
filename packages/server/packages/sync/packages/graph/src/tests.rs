@@ -1553,42 +1553,25 @@ fn a_graph_leaf_received_before_its_branch_is_an_error() {
 }
 
 #[test]
-fn high_priority_bumps_requested_unsent_object() {
-	let arg = tg::sync::Arg::default();
-	let mut graph = Graph::new(&arg, false);
-	let id = tg::object::Id::from(tg::blob::Id::new(b"blob"));
-
-	let (first, _) = graph.update_object_remote(true, &id, None, None, None);
-	assert!(first.send);
-
-	// A normal duplicate does not re-send.
-	let (normal, _) = graph.update_object_remote(false, &id, None, None, None);
-	assert!(!normal.send);
-
-	// A high-priority request bumps the already-queued unsent node.
-	let (bumped, _) = graph.update_object_remote_with_priority(
-		false,
-		false,
-		&id,
-		None,
-		None,
-		None,
-		tg::sync::Priority::High,
+fn repeated_requests_only_schedule_one_send() {
+	let mut graph = Graph::new(&tg::sync::Arg::default(), false);
+	let id = tg::blob::Id::new(b"object").into();
+	assert!(
+		graph
+			.update_object_remote(false, &id, None, None, None)
+			.0
+			.send
 	);
-	assert!(bumped.send);
-
-	// Once sent, even a high-priority request does not re-send.
+	let (upgrade, _) = graph.update_object_remote_inner(true, true, &id, None, None, None);
+	assert!(!upgrade.send);
+	assert!(upgrade.descendants);
 	graph.update_object_remote_sent(&id);
-	let (after_sent, _) = graph.update_object_remote_with_priority(
-		false,
-		false,
-		&id,
-		None,
-		None,
-		None,
-		tg::sync::Priority::High,
+	assert!(
+		!graph
+			.update_object_remote(true, &id, None, None, None)
+			.0
+			.send
 	);
-	assert!(!after_sent.send);
 }
 
 #[test]

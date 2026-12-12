@@ -3,7 +3,7 @@ use {
 	crate::Component,
 	futures::stream::BoxStream,
 	std::{
-		collections::{BTreeSet, HashSet},
+		collections::BTreeSet,
 		sync::{Arc, Mutex},
 	},
 	tangram_client::prelude::*,
@@ -18,20 +18,19 @@ mod input;
 mod priority;
 mod queue;
 mod resolve;
+mod roots;
 mod sandbox;
 mod store;
 
 struct State {
 	arg: tg::sync::Arg,
 	graph: Arc<Mutex<Graph>>,
-	high_priority: Mutex<HashSet<tg::Id>>,
 	pending: Mutex<BTreeSet<tg::Id>>,
 	progress: Progress,
-	put_scope: Mutex<HashSet<tg::Id>>,
-	put_sent: Mutex<HashSet<tg::Id>>,
 	queue: self::queue::Queue,
 	remote_notify: tokio::sync::Notify,
 	resolve_sender: async_channel::Sender<self::resolve::Node>,
+	roots: Mutex<roots::Roots>,
 	sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::PutMessage>>,
 	sources: tokio::sync::OnceCell<(Vec<String>, Vec<tangram_server_core::location::Remote>)>,
 }
@@ -59,6 +58,7 @@ impl Component {
 		graph: Arc<Mutex<Graph>>,
 		stream: BoxStream<'static, tg::sync::GetMessage>,
 		sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::PutMessage>>,
+		submissions: Option<crate::Submissions>,
 	) -> tg::Result<()> {
 		// Create the progress.
 		let progress = Progress::new();
@@ -66,31 +66,25 @@ impl Component {
 		// Create the queue.
 		let (queue_database_sender, queue_database_receiver) =
 			async_channel::unbounded::<self::queue::DatabaseNode>();
-		let (queue_object_sender, queue_object_receiver) =
-			self::priority::unbounded::<self::queue::ObjectNode>();
-		let (queue_process_sender, queue_process_receiver) =
-			self::priority::unbounded::<self::queue::ProcessNode>();
 		let (queue_sandbox_sender, queue_sandbox_receiver) =
 			async_channel::unbounded::<self::queue::SandboxNode>();
 		let queue = self::queue::Queue::new(
+			session.server.config.sync.put.channel_capacity,
 			queue_database_sender,
 			graph.clone(),
-			queue_object_sender,
-			queue_process_sender,
 			queue_sandbox_sender,
 		);
 		let (resolve_sender, resolve_receiver) = async_channel::unbounded();
 
 		// Create the state.
-		let put_scope = arg.put.iter().cloned().collect();
+
 		let state = Arc::new(State {
+			roots: Mutex::default(),
 			arg,
 			graph,
-			high_priority: Mutex::default(),
 			pending: Mutex::default(),
 			progress,
-			put_scope: Mutex::new(put_scope),
-			put_sent: Mutex::default(),
+
 			queue,
 			remote_notify: tokio::sync::Notify::new(),
 			resolve_sender,
@@ -99,10 +93,26 @@ impl Component {
 		});
 
 		// Enqueue the nodes.
-		for node in &state.arg.put {
-			let selector = tg::Selector::Id(node.clone());
-			let tokens = state.arg.root_tokens(&selector).local_entry();
-			state.queue.enqueue(state.arg.eager, node.clone(), tokens)?;
+		for id in &state.arg.put {
+			if id.kind().is_object() {
+				let sequence = state.roots.lock().unwrap().next_sequence();
+				let root = crate::root::initial(
+					&state.arg,
+					id.clone().try_into()?,
+					&session.context.principal,
+					sequence,
+				);
+				state.add_root(&root)?;
+			} else {
+				state.roots.lock().unwrap().include(id.clone());
+				let tokens = state
+					.arg
+					.root_tokens(&tg::Selector::Id(id.clone()))
+					.local_entry();
+				state
+					.queue
+					.enqueue_root(true, state.arg.eager, id.clone(), tokens, None, None)?;
+			}
 		}
 
 		// Create the channels.
@@ -113,16 +123,12 @@ impl Component {
 			tokio::sync::mpsc::channel::<self::index::ObjectNode>(capacity);
 		let (index_process_sender, index_process_receiver) =
 			tokio::sync::mpsc::channel::<self::index::ProcessNode>(capacity);
-		let (store_object_sender, store_object_receiver) =
-			self::priority::bounded::<self::store::ObjectNode>(capacity);
-		let (store_process_sender, store_process_receiver) =
-			self::priority::bounded::<self::store::ProcessNode>(capacity);
 		let (sandbox_sender, sandbox_receiver) =
 			tokio::sync::mpsc::channel::<self::sandbox::Node>(capacity);
 
 		// Create the input future.
 		let input_future = self
-			.sync_put_input_task(session, &state, stream)
+			.sync_put_input_task(session, &state, submissions, stream)
 			.instrument(tracing::Span::current());
 
 		// Create the queue future.
@@ -130,14 +136,10 @@ impl Component {
 			database_sender,
 			state: state.clone(),
 			queue_database_receiver,
-			queue_object_receiver,
-			queue_process_receiver,
 			queue_sandbox_receiver,
 			index_object_sender,
 			index_process_sender,
 			sandbox_sender,
-			store_object_sender,
-			store_process_sender,
 		};
 		let queue_future = self
 			.sync_put_queue(session, queue_arg)
@@ -160,12 +162,7 @@ impl Component {
 
 		// Create the store future.
 		let store_future = self
-			.sync_put_store(
-				session,
-				state.clone(),
-				store_object_receiver,
-				store_process_receiver,
-			)
+			.sync_put_store(session, state.clone())
 			.instrument(tracing::Span::current());
 
 		// Create the sandbox future.

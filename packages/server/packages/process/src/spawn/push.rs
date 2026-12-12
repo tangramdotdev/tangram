@@ -112,38 +112,11 @@ impl Component {
 		command: &mut tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
 		sync: &tg::sync::Id,
 	) -> tg::Result<()> {
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		let mut error = None;
+		let mut tokens = crate::sync::Tokens::new(session, principal, sync);
 		Self::update_spawn_process_command_object_tokens(command, &mut |target, id| {
-			if error.is_some() {
-				return;
-			}
-			let resource = tg::Id::from(id.clone());
-			match session
-				.server
-				.components
-				.authorization
-				.create_sync_scoped_token(
-					session,
-					resource.clone(),
-					vec![subtree],
-					principal.clone(),
-					sync.clone(),
-				) {
-				Ok(Some(token)) => {
-					target.insert_local_authorization(token);
-					target.normalize(Some(&resource));
-				},
-				Ok(None) => {},
-				Err(err) => error = Some(err),
-			}
+			tokens.insert(target, id);
 		});
-		if let Some(error) = error {
-			return Err(error);
-		}
-		Ok(())
+		tokens.finish()
 	}
 
 	#[cfg(test)]
