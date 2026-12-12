@@ -1083,6 +1083,13 @@ impl Component {
 impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::push::Component for Component {
+	fn push_or_pull_roots<'a>(
+		&'a self,
+		session: &'a Session,
+		roots: tangram_server_core::sync::Roots,
+	) -> BoxFuture<'a, tg::Result<()>> {
+		session.server.components.sync.sync_roots(session, roots)
+	}
 	fn push<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

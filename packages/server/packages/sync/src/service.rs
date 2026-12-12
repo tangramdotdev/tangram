@@ -335,6 +335,8 @@ impl Component {
 			return;
 		}
 		let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
+			kind: None,
+			subject: None,
 			descendants,
 			eager,
 			priority: tg::sync::Priority::High,
@@ -457,7 +459,7 @@ impl Component {
 		Ok(())
 	}
 
-	async fn sync_service_await_indexing(session: &Session) -> tg::Result<()> {
+	pub(crate) async fn sync_service_await_indexing(session: &Session) -> tg::Result<()> {
 		session
 			.server
 			.components
@@ -518,7 +520,7 @@ impl Component {
 	}
 
 	/// Create the response to a request, with a token for the verified permissions.
-	fn sync_service_response(
+	pub(crate) fn sync_service_response(
 		server: &Server,
 		arg: &tg::sync::service::VerifyArg,
 		result: tg::Result<Option<tg::sync::service::Output>>,

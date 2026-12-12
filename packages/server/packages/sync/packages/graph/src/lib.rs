@@ -8,6 +8,7 @@ use {
 	tangram_util::iter::Ext as _,
 };
 
+pub mod dynamic;
 mod local;
 mod state;
 #[cfg(test)]

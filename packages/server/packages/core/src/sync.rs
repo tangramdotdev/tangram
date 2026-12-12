@@ -8,6 +8,11 @@ use {
 
 /// The sync component.
 pub trait Component: crate::Component {
+	fn sync_roots<'a>(
+		&'a self,
+		session: &'a Session,
+		roots: Roots,
+	) -> BoxFuture<'a, tg::Result<()>>;
 	fn sync<'a>(
 		&'a self,
 		session: &'a Session,
@@ -74,4 +79,29 @@ pub struct InnerArg {
 	pub arg: tg::sync::Arg,
 	pub process: bool,
 	pub trust: bool,
+}
+
+pub struct Submission {
+	pub completion: tokio::sync::oneshot::Sender<tg::Result<()>>,
+	pub root: Root,
+}
+
+pub struct Root {
+	pub availability: tg::object::Availability,
+	pub kind: Option<tg::sync::PushKind>,
+	pub node: tg::Referent<tg::object::Id>,
+	pub principal: tg::Principal,
+	pub priority: tg::sync::Priority,
+	pub public: bool,
+}
+
+pub enum Direction {
+	Pull,
+	Push(tg::runner::Id),
+}
+
+pub struct Roots {
+	pub direction: Direction,
+	pub location: tg::Location,
+	pub submissions: tokio::sync::mpsc::Receiver<Submission>,
 }

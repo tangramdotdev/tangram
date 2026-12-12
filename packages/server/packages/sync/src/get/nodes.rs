@@ -56,6 +56,8 @@ impl Component {
 					.unwrap()
 					.insert_local_selector(specifier.clone());
 				let message = tg::sync::GetNodeMessage {
+					kind: None,
+					subject: None,
 					descendants: true,
 					eager: arg.eager,
 					priority: tg::sync::Priority::Normal,
