@@ -195,65 +195,41 @@ fn graph_notifies_ancestors_and_inherited_children_without_retaining_control() {
 	assert!(receiver.is_closed());
 }
 
-#[test]
-fn retained_verify_requests_send_high_priority_get_node() {
+#[tokio::test]
+async fn a_blocked_read_survives_a_full_channel_and_stops_at_end() {
+	use futures::FutureExt as _;
 	let graph = graph();
-	let (sender, mut receiver) = tokio::sync::mpsc::channel(8);
-	let get_sender = Mutex::new(Some(sender));
-	let mut requested = std::collections::BTreeMap::new();
-	let id: tg::object::Id = tg::blob::Id::new(b"urgent").into();
-
-	// An unknown node not in this sync's graph does not send a GetNodeMessage.
-	let node_arg = protocol::VerifyArg::object(
+	let mut reads = super::Reads::default();
+	let id = tg::object::Id::from(tg::blob::Id::new(b"urgent"));
+	let mut arg = protocol::VerifyArg::object(
 		id.clone(),
 		tg::authorization::permission::object::Set::NODE,
 		tg::object::storage::Set::NODE,
 	);
-	Component::sync_service_request_node(&graph, &get_sender, false, &mut requested, &node_arg);
-	assert!(receiver.try_recv().is_err());
-
-	// Once the node is known to this sync's graph, a node-only verify request sends a high-priority GetNodeMessage with descendants = false.
+	reads.request(&graph.lock().unwrap(), &arg);
+	assert!(reads.pending.is_empty());
 	graph.lock().unwrap().insert_local_root(id.clone().into());
-	Component::sync_service_request_node(&graph, &get_sender, false, &mut requested, &node_arg);
-	let message = receiver.try_recv().unwrap().unwrap();
-	let tg::sync::GetMessage::Node(message) = message else {
-		panic!("expected get node message");
+	reads.request(&graph.lock().unwrap(), &arg);
+	reads.request(&graph.lock().unwrap(), &arg);
+	assert_eq!(reads.pending.len(), 1);
+
+	let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+	sender.try_send(Ok(tg::sync::GetMessage::End)).unwrap();
+	let channel = Mutex::new(Some(sender));
+	assert!(reads.send(&channel, false).now_or_never().is_none());
+	receiver.try_recv().unwrap().unwrap();
+	reads.send(&channel, false).await;
+	let tg::sync::GetMessage::Node(node) = receiver.try_recv().unwrap().unwrap() else {
+		panic!()
 	};
-	assert_eq!(message.selector, tg::Selector::Id(id.clone().into()));
-	assert!(!message.descendants);
-	assert!(message.priority.is_high());
-
-	// A duplicate node-only request is deduplicated.
-	Component::sync_service_request_node(&graph, &get_sender, false, &mut requested, &node_arg);
-	assert!(receiver.try_recv().is_err());
-
-	// Upgrading to a subtree request sends once with descendants = true.
-	let subtree_arg = protocol::VerifyArg::object(
-		id.clone(),
-		tg::authorization::permission::object::Set::SUBTREE,
-		tg::object::storage::Set::NODE,
-	);
-	Component::sync_service_request_node(&graph, &get_sender, false, &mut requested, &subtree_arg);
-	let message = receiver.try_recv().unwrap().unwrap();
-	let tg::sync::GetMessage::Node(message) = message else {
-		panic!("expected get node message");
-	};
-	assert!(message.descendants);
-	assert!(message.priority.is_high());
-
-	// Once get_sender is closed before GetMessage::End, nothing further is sent.
-	get_sender.lock().unwrap().take();
-	let other: tg::object::Id = tg::blob::Id::new(b"after-end").into();
-	graph
-		.lock()
-		.unwrap()
-		.insert_local_root(other.clone().into());
-	let other_arg = protocol::VerifyArg::object(
-		other,
-		tg::authorization::permission::object::Set::NODE,
-		tg::object::storage::Set::NODE,
-	);
-	Component::sync_service_request_node(&graph, &get_sender, false, &mut requested, &other_arg);
+	assert!(node.priority.is_high());
+	assert_eq!(node.selector, tg::Selector::Id(id.into()));
+	assert!(!node.descendants);
+	arg.storage = tg::storage::Set::Object(tg::object::storage::Set::SUBTREE);
+	reads.request(&graph.lock().unwrap(), &arg);
+	assert_eq!(reads.pending.len(), 1);
+	channel.lock().unwrap().take();
+	reads.send(&channel, false).await;
 	assert!(receiver.try_recv().is_err());
 }
 

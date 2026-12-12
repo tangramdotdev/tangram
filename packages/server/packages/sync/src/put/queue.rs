@@ -19,10 +19,12 @@ use {
 pub(super) struct Queue {
 	database: async_channel::Sender<DatabaseNode>,
 	graph: Arc<Mutex<Graph>>,
-	object: super::priority::Sender<ObjectNode>,
+	object: super::priority::Queue<ObjectNode>,
 	pending_nodes: AtomicUsize,
-	process: super::priority::Sender<ProcessNode>,
+	process: super::priority::Queue<ProcessNode>,
 	sandbox: async_channel::Sender<SandboxNode>,
+	pub store_object: super::priority::Queue<super::store::ObjectNode>,
+	pub store_process: super::priority::Queue<super::store::ProcessNode>,
 }
 
 pub(super) struct DatabaseNode {
@@ -40,7 +42,6 @@ pub(super) struct ObjectNode {
 	pub eager: bool,
 	pub id: tg::object::Id,
 	pub kind: Option<ObjectKind>,
-	pub priority: tg::sync::Priority,
 	pub send: bool,
 }
 
@@ -49,7 +50,6 @@ pub(super) struct ProcessNode {
 	pub descendants: bool,
 	pub eager: bool,
 	pub id: tg::process::Id,
-	pub priority: tg::sync::Priority,
 	pub send: bool,
 }
 
@@ -66,30 +66,27 @@ pub(super) struct SyncPutQueueArg {
 	pub index_object_sender: tokio::sync::mpsc::Sender<super::index::ObjectNode>,
 	pub index_process_sender: tokio::sync::mpsc::Sender<super::index::ProcessNode>,
 	pub queue_database_receiver: async_channel::Receiver<DatabaseNode>,
-	pub queue_object_receiver: super::priority::Receiver<ObjectNode>,
-	pub queue_process_receiver: super::priority::Receiver<ProcessNode>,
 	pub queue_sandbox_receiver: async_channel::Receiver<SandboxNode>,
 	pub sandbox_sender: tokio::sync::mpsc::Sender<super::sandbox::Node>,
 	pub state: Arc<State>,
-	pub store_object_sender: super::priority::Sender<super::store::ObjectNode>,
-	pub store_process_sender: super::priority::Sender<super::store::ProcessNode>,
 }
 
 impl Queue {
 	pub fn new(
+		capacity: usize,
 		database: async_channel::Sender<DatabaseNode>,
 		graph: Arc<Mutex<Graph>>,
-		object: super::priority::Sender<ObjectNode>,
-		process: super::priority::Sender<ProcessNode>,
 		sandbox: async_channel::Sender<SandboxNode>,
 	) -> Self {
 		Self {
 			database,
 			graph,
-			object,
+			object: super::priority::Queue::new(usize::MAX),
 			pending_nodes: AtomicUsize::new(0),
-			process,
+			process: super::priority::Queue::new(usize::MAX),
 			sandbox,
+			store_object: super::priority::Queue::new(capacity),
+			store_process: super::priority::Queue::new(capacity),
 		}
 	}
 
@@ -102,24 +99,30 @@ impl Queue {
 		self.enqueue_with_descendants(true, eager, id, tokens)
 	}
 
-	pub fn enqueue_root_with_descendants_and_priority(
+	pub fn promote(&self, id: &tg::Id) {
+		match id.kind() {
+			tg::id::Kind::Process => {
+				self.process.promote(id);
+				self.store_process.promote(id);
+			},
+			kind if kind.is_object() => {
+				self.object.promote(id);
+				self.store_object.promote(id);
+			},
+			_ => {},
+		}
+	}
+
+	pub fn enqueue_root(
 		&self,
 		descendants: bool,
 		eager: bool,
 		id: tg::Id,
-		priority: tg::sync::Priority,
 		tokens: tg::authorization::tokens::Entry,
 	) -> tg::Result<()> {
 		let mut graph = self.graph.lock().unwrap();
 		graph.insert_remote_root(id.clone());
-		self.enqueue_with_descendants_with_graph(
-			&mut graph,
-			descendants,
-			eager,
-			id,
-			priority,
-			tokens,
-		)
+		self.enqueue_with_descendants_with_graph(&mut graph, descendants, eager, id, tokens)
 	}
 
 	pub fn enqueue_with_descendants(
@@ -130,32 +133,17 @@ impl Queue {
 		tokens: tg::authorization::tokens::Entry,
 	) -> tg::Result<()> {
 		let mut graph = self.graph.lock().unwrap();
-		self.enqueue_with_descendants_with_graph(
-			&mut graph,
-			descendants,
-			eager,
-			id,
-			tg::sync::Priority::Normal,
-			tokens,
-		)
+		self.enqueue_with_descendants_with_graph(&mut graph, descendants, eager, id, tokens)
 	}
 
-	pub fn enqueue_object_with_priority(
-		&self,
-		node: raw::ObjectNode,
-		priority: tg::sync::Priority,
-	) -> tg::Result<()> {
+	pub fn enqueue_object(&self, node: raw::ObjectNode) -> tg::Result<()> {
 		let mut graph = self.graph.lock().unwrap();
-		self.enqueue_object_with_graph(&mut graph, node, priority)
+		self.enqueue_object_with_graph(&mut graph, node)
 	}
 
-	pub fn enqueue_process_with_priority(
-		&self,
-		node: raw::ProcessNode,
-		priority: tg::sync::Priority,
-	) -> tg::Result<()> {
+	pub fn enqueue_process(&self, node: raw::ProcessNode) -> tg::Result<()> {
 		let mut graph = self.graph.lock().unwrap();
-		self.enqueue_process_with_graph(&mut graph, node, priority)
+		self.enqueue_process_with_graph(&mut graph, node)
 	}
 
 	pub fn resolve(&self, specifier: &tg::Specifier, id: Option<tg::Id>) -> tg::Result<()> {
@@ -198,6 +186,8 @@ impl Queue {
 			self.object.close();
 			self.process.close();
 			self.sandbox.close();
+			self.store_object.close();
+			self.store_process.close();
 		}
 
 		end
@@ -214,7 +204,6 @@ impl Queue {
 		descendants: bool,
 		eager: bool,
 		id: tg::Id,
-		priority: tg::sync::Priority,
 		tokens: tg::authorization::tokens::Entry,
 	) -> tg::Result<()> {
 		match id.kind() {
@@ -243,7 +232,7 @@ impl Queue {
 					parent: None,
 					remote_tokens: tg::authorization::tokens::Entry::default(),
 				};
-				self.enqueue_process_with_graph(graph, node, priority)?;
+				self.enqueue_process_with_graph(graph, node)?;
 			},
 			tg::id::Kind::Sandbox => {
 				let node = raw::SandboxNode {
@@ -267,7 +256,7 @@ impl Queue {
 					parent: None,
 					remote_tokens: tg::authorization::tokens::Entry::default(),
 				};
-				self.enqueue_object_with_graph(graph, node, priority)?;
+				self.enqueue_object_with_graph(graph, node)?;
 			},
 		}
 
@@ -310,18 +299,16 @@ impl Queue {
 		&self,
 		graph: &mut Graph,
 		node: raw::ObjectNode,
-		priority: tg::sync::Priority,
 	) -> tg::Result<()> {
 		graph.update_object_tokens(&node.id, &node.local_tokens, &node.remote_tokens);
 		let parent = node.parent.clone();
-		let (action, _) = graph.update_object_remote_with_priority(
+		let (action, _) = graph.update_object_remote_inner(
 			node.descendants,
 			node.eager,
 			&node.id,
 			parent,
 			node.kind,
 			None,
-			priority,
 		);
 		let available = graph.object_remote_available(&node.id);
 		let skip = !action.descendants && !action.send && node.parent.is_none() && !available;
@@ -334,11 +321,10 @@ impl Queue {
 			eager: node.eager,
 			id: node.id,
 			kind: node.kind,
-			priority,
 			send: action.send,
 		};
 		self.pending_nodes.fetch_add(1, Ordering::Relaxed);
-		if self.object.force_send(priority, node).is_err() {
+		if self.object.push(node.id.clone().into(), node).is_err() {
 			self.decrement_pending_nodes();
 			return Err(tg::error!("failed to enqueue the object"));
 		}
@@ -350,18 +336,11 @@ impl Queue {
 		&self,
 		graph: &mut Graph,
 		node: raw::ProcessNode,
-		priority: tg::sync::Priority,
 	) -> tg::Result<()> {
 		graph.update_process_tokens(&node.id, &node.local_tokens, &node.remote_tokens);
 		let parent = node.parent.clone().map(Into::into);
-		let (action, _) = graph.update_process_remote_with_priority(
-			node.descendants,
-			node.eager,
-			&node.id,
-			parent,
-			None,
-			priority,
-		);
+		let (action, _) =
+			graph.update_process_remote_inner(node.descendants, node.eager, &node.id, parent, None);
 		let available = graph.process_remote_available(&node.id);
 		let skip = !action.descendants && !action.send && node.parent.is_none() && !available;
 		if skip {
@@ -372,11 +351,10 @@ impl Queue {
 			descendants: action.descendants,
 			eager: node.eager,
 			id: node.id,
-			priority,
 			send: action.send,
 		};
 		self.pending_nodes.fetch_add(1, Ordering::Relaxed);
-		if self.process.force_send(priority, node).is_err() {
+		if self.process.push(node.id.clone().into(), node).is_err() {
 			self.decrement_pending_nodes();
 			return Err(tg::error!("failed to enqueue the process"));
 		}
@@ -424,13 +402,9 @@ impl Component {
 			index_object_sender,
 			index_process_sender,
 			queue_database_receiver,
-			queue_object_receiver,
-			queue_process_receiver,
 			queue_sandbox_receiver,
 			sandbox_sender,
 			state,
-			store_object_sender,
-			store_process_sender,
 		} = arg;
 
 		// Create the database future.
@@ -466,24 +440,19 @@ impl Component {
 		let object_batch_size = session.server.config.sync.put.queue.object_batch_size;
 		let object_batch_timeout = session.server.config.sync.put.queue.object_batch_timeout;
 		let object_concurrency = session.server.config.sync.put.queue.object_concurrency;
-		let objects_future = queue_object_receiver
-			.into_batch_stream(object_batch_size, object_batch_timeout)
+		let objects_future = state
+			.queue
+			.object
+			.batches(object_batch_size, object_batch_timeout)
 			.map(Ok)
 			.try_for_each_concurrent(object_concurrency, |nodes| {
 				let component = self.clone();
 				let session = session.clone();
 				let state = state.clone();
 				let index_object_sender = index_object_sender.clone();
-				let store_object_sender = store_object_sender.clone();
 				async move {
 					component
-						.sync_put_queue_object_batch(
-							&session,
-							&state,
-							nodes,
-							index_object_sender,
-							store_object_sender,
-						)
+						.sync_put_queue_object_batch(&session, &state, nodes, index_object_sender)
 						.await
 				}
 			});
@@ -492,24 +461,19 @@ impl Component {
 		let process_batch_size = session.server.config.sync.put.queue.process_batch_size;
 		let process_batch_timeout = session.server.config.sync.put.queue.process_batch_timeout;
 		let process_concurrency = session.server.config.sync.put.queue.process_concurrency;
-		let processes_future = queue_process_receiver
-			.into_batch_stream(process_batch_size, process_batch_timeout)
+		let processes_future = state
+			.queue
+			.process
+			.batches(process_batch_size, process_batch_timeout)
 			.map(Ok)
 			.try_for_each_concurrent(process_concurrency, |nodes| {
 				let component = self.clone();
 				let session = session.clone();
 				let state = state.clone();
 				let index_process_sender = index_process_sender.clone();
-				let store_process_sender = store_process_sender.clone();
 				async move {
 					component
-						.sync_put_queue_process_batch(
-							&session,
-							&state,
-							nodes,
-							index_process_sender,
-							store_process_sender,
-						)
+						.sync_put_queue_process_batch(&session, &state, nodes, index_process_sender)
 						.await
 				}
 			});
@@ -551,7 +515,6 @@ impl Component {
 		state: &State,
 		mut nodes: Vec<ObjectNode>,
 		index_object_sender: tokio::sync::mpsc::Sender<super::index::ObjectNode>,
-		store_object_sender: super::priority::Sender<super::store::ObjectNode>,
 	) -> tg::Result<()> {
 		// Refresh the destination's availability and skip already-sent duplicates.
 		for node in &mut nodes {
@@ -701,7 +664,6 @@ impl Component {
 			if !node.descendants && !node.send {
 				state.queue.finish_node();
 			} else {
-				let priority = node.priority;
 				let node = super::store::ObjectNode {
 					descendants: node.descendants,
 					eager: node.eager,
@@ -711,8 +673,10 @@ impl Component {
 					send: node.send,
 					tokens: authorization.tokens,
 				};
-				store_object_sender
-					.send(priority, node)
+				state
+					.queue
+					.store_object
+					.send(node.id.clone().into(), node)
 					.await
 					.map_err(|_| tg::error!("failed to send the object to the store task"))?;
 			}
@@ -729,7 +693,6 @@ impl Component {
 		state: &State,
 		mut nodes: Vec<ProcessNode>,
 		index_process_sender: tokio::sync::mpsc::Sender<super::index::ProcessNode>,
-		store_process_sender: super::priority::Sender<super::store::ProcessNode>,
 	) -> tg::Result<()> {
 		// Refresh the destination's availability and skip already-sent duplicates.
 		for node in &mut nodes {
@@ -879,7 +842,6 @@ impl Component {
 			if !node.descendants && !node.send {
 				state.queue.finish_node();
 			} else {
-				let priority = node.priority;
 				let node = super::store::ProcessNode {
 					descendants: node.descendants,
 					eager: node.eager,
@@ -888,8 +850,10 @@ impl Component {
 					send: node.send,
 					tokens: authorization.tokens,
 				};
-				store_process_sender
-					.send(priority, node)
+				state
+					.queue
+					.store_process
+					.send(node.id.clone().into(), node)
 					.await
 					.map_err(|_| tg::error!("failed to send the process to the store task"))?;
 			}

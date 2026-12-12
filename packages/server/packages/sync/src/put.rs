@@ -24,11 +24,9 @@ mod store;
 struct State {
 	arg: tg::sync::Arg,
 	graph: Arc<Mutex<Graph>>,
-	high_priority: Mutex<HashSet<tg::Id>>,
 	pending: Mutex<BTreeSet<tg::Id>>,
 	progress: Progress,
 	put_scope: Mutex<HashSet<tg::Id>>,
-	put_sent: Mutex<HashSet<tg::Id>>,
 	queue: self::queue::Queue,
 	remote_notify: tokio::sync::Notify,
 	resolve_sender: async_channel::Sender<self::resolve::Node>,
@@ -66,17 +64,12 @@ impl Component {
 		// Create the queue.
 		let (queue_database_sender, queue_database_receiver) =
 			async_channel::unbounded::<self::queue::DatabaseNode>();
-		let (queue_object_sender, queue_object_receiver) =
-			self::priority::unbounded::<self::queue::ObjectNode>();
-		let (queue_process_sender, queue_process_receiver) =
-			self::priority::unbounded::<self::queue::ProcessNode>();
 		let (queue_sandbox_sender, queue_sandbox_receiver) =
 			async_channel::unbounded::<self::queue::SandboxNode>();
 		let queue = self::queue::Queue::new(
+			session.server.config.sync.put.channel_capacity,
 			queue_database_sender,
 			graph.clone(),
-			queue_object_sender,
-			queue_process_sender,
 			queue_sandbox_sender,
 		);
 		let (resolve_sender, resolve_receiver) = async_channel::unbounded();
@@ -86,11 +79,9 @@ impl Component {
 		let state = Arc::new(State {
 			arg,
 			graph,
-			high_priority: Mutex::default(),
 			pending: Mutex::default(),
 			progress,
 			put_scope: Mutex::new(put_scope),
-			put_sent: Mutex::default(),
 			queue,
 			remote_notify: tokio::sync::Notify::new(),
 			resolve_sender,
@@ -113,10 +104,6 @@ impl Component {
 			tokio::sync::mpsc::channel::<self::index::ObjectNode>(capacity);
 		let (index_process_sender, index_process_receiver) =
 			tokio::sync::mpsc::channel::<self::index::ProcessNode>(capacity);
-		let (store_object_sender, store_object_receiver) =
-			self::priority::bounded::<self::store::ObjectNode>(capacity);
-		let (store_process_sender, store_process_receiver) =
-			self::priority::bounded::<self::store::ProcessNode>(capacity);
 		let (sandbox_sender, sandbox_receiver) =
 			tokio::sync::mpsc::channel::<self::sandbox::Node>(capacity);
 
@@ -130,14 +117,10 @@ impl Component {
 			database_sender,
 			state: state.clone(),
 			queue_database_receiver,
-			queue_object_receiver,
-			queue_process_receiver,
 			queue_sandbox_receiver,
 			index_object_sender,
 			index_process_sender,
 			sandbox_sender,
-			store_object_sender,
-			store_process_sender,
 		};
 		let queue_future = self
 			.sync_put_queue(session, queue_arg)
@@ -160,12 +143,7 @@ impl Component {
 
 		// Create the store future.
 		let store_future = self
-			.sync_put_store(
-				session,
-				state.clone(),
-				store_object_receiver,
-				store_process_receiver,
-			)
+			.sync_put_store(session, state.clone())
 			.instrument(tracing::Span::current());
 
 		// Create the sandbox future.

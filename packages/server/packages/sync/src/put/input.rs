@@ -5,8 +5,6 @@ use {
 	tangram_server_core::Session,
 };
 
-const MAX_HIGH_PRIORITY_IDS: usize = 65_536;
-
 impl Component {
 	#[tracing::instrument(level = "trace", name = "input", ret, skip_all)]
 	pub(super) async fn sync_put_input_task(
@@ -15,6 +13,7 @@ impl Component {
 		state: &State,
 		mut stream: BoxStream<'static, tg::sync::GetMessage>,
 	) -> tg::Result<()> {
+		let mut early = std::collections::BTreeSet::new();
 		while let Some(message) = stream.next().await {
 			match message {
 				tg::sync::GetMessage::Node(message) => {
@@ -22,25 +21,27 @@ impl Component {
 					tracing::trace!(selector = %message.selector, "received get node");
 					match message.selector {
 						tg::Selector::Id(id) => {
-							if !state.arg.put.is_empty() {
-								let in_scope = state.put_scope.lock().unwrap().contains(&id);
-								if !in_scope {
-									if message.priority.is_high() {
-										let mut high_priority = state.high_priority.lock().unwrap();
-										if high_priority.len() < MAX_HIGH_PRIORITY_IDS {
-											high_priority.insert(id);
-										}
-									}
-									continue;
+							// A request outside the scope may affect ordering only after the parent has been read.
+							if !state.arg.put.is_empty()
+								&& !state.put_scope.lock().unwrap().contains(&id)
+							{
+								if message.priority.is_high()
+									&& early.len() < 65_536
+									&& early.insert(id.clone())
+								{
+									state.queue.promote(&id);
 								}
+								continue;
+							}
+							if message.priority.is_high() {
+								state.queue.promote(&id);
 							}
 							let eager =
 								message.eager || (!state.arg.put.is_empty() && state.arg.eager);
-							state.queue.enqueue_root_with_descendants_and_priority(
+							state.queue.enqueue_root(
 								message.descendants,
 								eager,
 								id,
-								message.priority,
 								message.tokens.local_entry(),
 							)?;
 						},

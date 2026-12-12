@@ -1291,19 +1291,10 @@ impl Graph {
 		kind: Option<ObjectKind>,
 		availability: Option<&tg::object::Availability>,
 	) -> (RemoteAction, Option<tg::object::Availability>) {
-		self.update_object_remote_with_priority(
-			descendants,
-			false,
-			id,
-			parent,
-			kind,
-			availability,
-			tg::sync::Priority::Normal,
-		)
+		self.update_object_remote_inner(descendants, false, id, parent, kind, availability)
 	}
 
-	#[allow(clippy::too_many_arguments)]
-	pub fn update_object_remote_with_priority(
+	pub fn update_object_remote_inner(
 		&mut self,
 		descendants: bool,
 		eager: bool,
@@ -1311,7 +1302,6 @@ impl Graph {
 		parent: Option<tg::Id>,
 		kind: Option<ObjectKind>,
 		availability: Option<&tg::object::Availability>,
-		priority: tg::sync::Priority,
 	) -> (RemoteAction, Option<tg::object::Availability>) {
 		// Get or create the node.
 		let entry = self.nodes.entry(id.clone().into());
@@ -1333,10 +1323,8 @@ impl Graph {
 			let enqueue_descendants = node
 				.remote_descendants
 				.request(descendants, eager, complete);
-			let send = !complete
-				&& !node.remote_missing
-				&& !node.remote_sent
-				&& (!node.remote_requested || priority.is_high());
+			let send =
+				!complete && !node.remote_missing && !node.remote_sent && !node.remote_requested;
 			if send {
 				node.remote_requested = true;
 			}
@@ -1511,24 +1499,16 @@ impl Graph {
 		parent: Option<tg::Id>,
 		availability: Option<&tg::process::Availability>,
 	) -> (RemoteAction, Option<tg::process::Availability>) {
-		self.update_process_remote_with_priority(
-			descendants,
-			false,
-			id,
-			parent,
-			availability,
-			tg::sync::Priority::Normal,
-		)
+		self.update_process_remote_inner(descendants, false, id, parent, availability)
 	}
 
-	pub fn update_process_remote_with_priority(
+	pub fn update_process_remote_inner(
 		&mut self,
 		descendants: bool,
 		eager: bool,
 		id: &tg::process::Id,
 		parent: Option<tg::Id>,
 		availability: Option<&tg::process::Availability>,
-		priority: tg::sync::Priority,
 	) -> (RemoteAction, Option<tg::process::Availability>) {
 		let available = self
 			.nodes
@@ -1552,10 +1532,8 @@ impl Graph {
 			let enqueue_descendants =
 				node.remote_descendants
 					.request(descendants, eager, available);
-			let send = !available
-				&& !node.remote_missing
-				&& !node.remote_sent
-				&& (!node.remote_requested || priority.is_high());
+			let send =
+				!available && !node.remote_missing && !node.remote_sent && !node.remote_requested;
 			if send {
 				node.remote_requested = true;
 			}
