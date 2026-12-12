@@ -1521,6 +1521,45 @@ fn a_graph_leaf_received_before_its_branch_is_an_error() {
 	);
 }
 
+#[test]
+fn high_priority_bumps_requested_unsent_object() {
+	let arg = tg::sync::Arg::default();
+	let mut graph = Graph::new(&arg, false);
+	let id = tg::object::Id::from(tg::blob::Id::new(b"blob"));
+
+	let (first, _) = graph.update_object_remote(true, &id, None, None, None);
+	assert!(first.send);
+
+	// A normal duplicate does not re-send.
+	let (normal, _) = graph.update_object_remote(false, &id, None, None, None);
+	assert!(!normal.send);
+
+	// A high-priority request bumps the already-queued unsent node.
+	let (bumped, _) = graph.update_object_remote_with_priority(
+		false,
+		false,
+		&id,
+		None,
+		None,
+		None,
+		tg::sync::Priority::High,
+	);
+	assert!(bumped.send);
+
+	// Once sent, even a high-priority request does not re-send.
+	graph.update_object_remote_sent(&id);
+	let (after_sent, _) = graph.update_object_remote_with_priority(
+		false,
+		false,
+		&id,
+		None,
+		None,
+		None,
+		tg::sync::Priority::High,
+	);
+	assert!(!after_sent.send);
+}
+
 // Create a branch whose second child is a leaf of two files, which are the root graph's nodes at indices two and three.
 fn graph_branch_and_leaf() -> (
 	tg::object::Id,
