@@ -159,6 +159,7 @@ impl Graph {
 		let mut changed = std::collections::BTreeSet::new();
 		while let Some(index) = self.local_queue.pop_front() {
 			self.local_queued.remove(&index);
+			let available = self.roots.available.is_some() && self.object_local_available(index);
 			if self.changed.is_some() {
 				changed.insert(self.nodes.get_index(index).unwrap().0.clone());
 			}
@@ -207,6 +208,13 @@ impl Graph {
 				}
 			}
 			self.update_local_end(index);
+			if let Some(sender) = &self.roots.available
+				&& !available
+				&& self.object_local_available(index)
+			{
+				let id = self.nodes.get_index(index).unwrap().0.clone();
+				sender.send(id.try_into().unwrap()).ok();
+			}
 		}
 		if let Some(sender) = self
 			.changed

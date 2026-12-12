@@ -7,7 +7,7 @@ use {
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _},
 	num::ToPrimitive as _,
 	std::{
-		collections::BTreeSet,
+		collections::{BTreeMap, BTreeSet},
 		ops::ControlFlow,
 		sync::{Arc, Mutex},
 	},
@@ -18,6 +18,14 @@ use {
 	tangram_server_core::Session,
 	tokio_stream::wrappers::ReceiverStream,
 };
+
+#[derive(Default)]
+struct Batch {
+	accounts: BTreeMap<tg::Principal, Vec<tg::object::Id>>,
+	objects: Vec<tangram_index::object::put::Arg>,
+	permissions: Vec<tangram_index::permission::put::Arg>,
+	writes: Vec<tangram_index::Write>,
+}
 
 pub struct ObjectNode {
 	pub id: tg::object::Id,
@@ -194,7 +202,7 @@ impl Component {
 			})
 		};
 		for node in available_nodes {
-			if Self::sync_get_checkout_pointers_enabled(session) {
+			if state.checkout_pointers {
 				self.sync_get_queue_checkout_object(
 					session,
 					state,
@@ -260,7 +268,7 @@ impl Component {
 
 			// Send the object's availability.
 			if availability.subtree {
-				if Self::sync_get_checkout_pointers_enabled(session) {
+				if state.checkout_pointers {
 					self.sync_get_queue_checkout_object(
 						session,
 						state,
@@ -372,9 +380,7 @@ impl Component {
 						graph.update_object_local(arg);
 						graph.update_checkout_object(&node.id, &data)?;
 					}
-					if Self::sync_get_checkout_pointers_enabled(session)
-						&& matches!(&data, tg::object::Data::Blob(_))
-					{
+					if state.checkout_pointers && matches!(&data, tg::object::Data::Blob(_)) {
 						let node = super::checkout::ObjectNode {
 							bytes: None,
 							id: node.id.unwrap_blob_ref().clone(),
@@ -468,7 +474,11 @@ impl Component {
 		id: &tg::object::Id,
 	) -> tg::Result<()> {
 		let message = tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Object(
-			tg::sync::GetAvailableObjectMessage { id: id.clone() },
+			tg::sync::GetAvailableObjectMessage {
+				node_only: false,
+				subject: None,
+				id: id.clone(),
+			},
 		));
 		state
 			.sender
@@ -499,7 +509,10 @@ impl Component {
 				}
 				let availability = graph.get_process_local_availability(&node.id);
 
-				graph.process_available(&availability)
+				Graph::process_available(
+					&availability,
+					&graph.local_process_goal(&node.id.clone().into()),
+				)
 			})
 		};
 		for node in available_nodes {
@@ -525,18 +538,17 @@ impl Component {
 		let ids = nodes.iter().map(|node| node.id.clone()).collect::<Vec<_>>();
 
 		// Authorize and touch the processes, then get their storage and metadata.
-		let arg = super::SyncGetTouchAuthorizedProcessesWithDataArg {
+		let arg = super::SyncGetTouchAuthorizedProcessesArg {
 			graph: &state.graph,
 			ids: &ids,
 			sync: &state.id,
-			sync_arg: &state.arg,
 		};
 		let (mut outputs, permissions) = self
 			.sync_get_touch_authorized_processes_with_data(session, arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to touch and get process metadata"))?;
-		if state.arg.process_children {
-			for (id, output) in std::iter::zip(&ids, &mut outputs) {
+		for (id, output) in std::iter::zip(&ids, &mut outputs) {
+			if state.graph.lock().unwrap().needs_process_children(id) {
 				let Some((process, data)) = output else {
 					continue;
 				};
@@ -597,7 +609,12 @@ impl Component {
 						.get_node_local_tokens(&tg::Id::from(node.id.clone()));
 					let tokens = tg::authorization::Tokens::with_local_entry(entry);
 					let resource = tg::Referent::with_node_and_tokens(node.id.clone(), tokens);
-					let permissions = Self::sync_get_process_permissions(&state.arg);
+					let goal = state
+						.graph
+						.lock()
+						.unwrap()
+						.local_process_goal(&node.id.clone().into());
+					let permissions = Graph::process_goal_permissions(&goal);
 					let storage = tg::storage::Set::Process(tg::process::storage::Set::NODE);
 					let output = session
 						.verify(resource, permissions, storage, Some(&state.id))
@@ -630,7 +647,12 @@ impl Component {
 				Self::sync_get_index_send_process_available(state, &node.id, &availability).await?;
 
 				// Increment the progress, because the sender did not transfer the verified process.
-				Self::sync_get_increment_skipped_process(state, &availability, &process.metadata);
+				Self::sync_get_increment_skipped_process(
+					state,
+					&node.id,
+					&availability,
+					&process.metadata,
+				);
 
 				// Update the graph.
 				let arg = UpdateProcessLocalArg {
@@ -657,7 +679,7 @@ impl Component {
 					state,
 					&node.id,
 					data,
-					Some(&availability),
+					&availability,
 					&local_tokens,
 					&remote_tokens,
 				);
@@ -675,11 +697,10 @@ impl Component {
 		state: &State,
 		id: &tg::process::Id,
 	) -> tg::Result<Option<(tangram_index::process::Process, tg::process::Data)>> {
-		let arg = super::SyncGetTouchAuthorizedProcessesWithDataArg {
+		let arg = super::SyncGetTouchAuthorizedProcessesArg {
 			graph: &state.graph,
 			ids: std::slice::from_ref(id),
 			sync: &state.id,
-			sync_arg: &state.arg,
 		};
 		let (mut outputs, mut permissions) = self
 			.sync_get_touch_authorized_processes_with_data(session, arg)
@@ -688,7 +709,7 @@ impl Component {
 		let Some((process, mut data)) = outputs.pop().flatten() else {
 			return Ok(None);
 		};
-		if state.arg.process_children {
+		if state.graph.lock().unwrap().needs_process_children(id) {
 			session
 				.server
 				.components
@@ -765,7 +786,9 @@ impl Component {
 				.map(|arg| tangram_index::Write::PutSandbox(Box::new(arg)))
 				.collect(),
 		};
-		session.server.index.write(arg).await??;
+		if !arg.writes.is_empty() {
+			session.server.index.write(arg).await??;
+		}
 		self.sync_get_index_put_inner(session, graph, public, sync)
 			.await?;
 
@@ -807,19 +830,11 @@ impl Component {
 		public: bool,
 		sync: &tg::sync::Id,
 	) -> tg::Result<ControlFlow<(), tg::Error>> {
-		// Flush the cache.
-		session
-			.server
-			.cache
-			.flush()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to flush the cache"))?;
-
 		// Authorize process objects whose subtrees were already stored locally.
 		let process_objects = {
 			let graph = graph.lock().unwrap();
 			let mut process_objects = BTreeSet::new();
-			for (_, node) in graph.nodes() {
+			for (_, node) in graph.nodes().iter() {
 				let Node::Process(process) = node else {
 					continue;
 				};
@@ -839,7 +854,7 @@ impl Component {
 			}
 			process_objects.into_iter().collect::<Vec<_>>()
 		};
-		self.sync_get_authorize_objects(session, &graph, sync, &process_objects)
+		self.sync_get_authorize_objects(session, &graph, sync, &process_objects, None)
 			.await?;
 
 		// Create the index args and update the graph with the permissions being written.
@@ -854,7 +869,7 @@ impl Component {
 			capture_writes,
 			put_checkout_args,
 			put_permission_args,
-			mut put_object_args,
+			put_object_args,
 			put_process_args,
 			storage_roots,
 		) = {
@@ -915,12 +930,10 @@ impl Component {
 			}
 		}
 
-		// Give each object put the permissions on its object, and create the writes to index the processes, objects, and permissions.
-		let put_permission_args = tangram_index::object::put::bundle_permissions(
-			&mut put_object_args,
-			put_permission_args,
-		);
-		let mut writes = put_process_args
+		if !put_checkout_args.is_empty() {
+			tangram_server_core::checkpoint!(session.server, "sync.get.index.checkout", sync = %sync).await;
+		}
+		let writes = put_process_args
 			.into_iter()
 			.map(|arg| tangram_index::Write::PutProcess(Box::new(arg)))
 			.chain(
@@ -928,50 +941,143 @@ impl Component {
 					.into_iter()
 					.map(|arg| tangram_index::Write::PutCheckout(Box::new(arg))),
 			)
-			.chain(
-				put_object_args
-					.into_iter()
-					.map(|arg| tangram_index::Write::PutObject(Box::new(arg))),
-			)
-			.chain(
-				put_permission_args
-					.into_iter()
-					.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
-			)
 			.chain(capture_writes)
 			.chain(account_writes)
 			.collect::<Vec<_>>();
 
-		// Put the account's storage entries for the objects in the object storage roots' subtrees.
-		if let Some(account) = &account {
-			tangram_index::usage::storage::put::put_account_objects(
-				&mut writes,
-				account,
-				&object_roots,
-				touched_at,
-			);
+		let mut batch = Batch {
+			accounts: BTreeMap::new(),
+			objects: put_object_args,
+			permissions: put_permission_args,
+			writes,
+		};
+		if !object_roots.is_empty() {
+			batch
+				.accounts
+				.insert(session.context.principal.clone(), object_roots);
 		}
-
-		// Index the processes, objects, and permissions.
-		let arg = tangram_index::write::Arg { writes };
-		tangram_server_core::checkpoint!(session.server, "sync.get.index.enqueue", sync = %sync)
-			.await;
-		match session
-			.server
-			.components
-			.indexer
-			.enqueue(
-				&session.server,
-				tangram_server_core::indexer::EnqueueArg::with_index(arg),
-			)
-			.await
-		{
+		match Self::sync_get_index_enqueue(session, sync, batch).await {
 			Ok(()) => Ok(ControlFlow::Break(())),
 			Err(error) => {
 				let error = tg::error!(!error, "failed to index the sync");
 				Ok(ControlFlow::Continue(error))
 			},
 		}
+	}
+
+	pub(super) async fn sync_get_index_roots(
+		session: &Session,
+		graph: &Arc<Mutex<Graph>>,
+		sync: &tg::sync::Id,
+		roots: &[tg::sync::PutRootMessage],
+	) -> tg::Result<()> {
+		let server = &session.server;
+		let now = server.clock.unix_timestamp();
+		let expires_at =
+			now + i64::try_from(server.config.sync.permission_time_to_live.as_secs()).unwrap();
+
+		// Take each object's writes once, even when two roots share a subtree.
+		let mut batch = Batch::default();
+		let mut included = BTreeSet::new();
+		for root in roots {
+			batch.objects.extend(graph.lock().unwrap().take_writes(
+				&root.id,
+				root.availability.subtree,
+				now,
+				server.config.object.time_to_touch,
+			)?);
+			// A push on another principal's behalf accounts for that principal's roots.
+			if root.principal != session.context.principal {
+				batch
+					.accounts
+					.entry(root.principal.clone())
+					.or_default()
+					.push(root.id.clone());
+			}
+			let subtree = root.availability.subtree;
+			let permissions = Graph::object_permissions(subtree);
+			let mut subjects = BTreeSet::new();
+			if !root.principal.is_root() {
+				subjects.insert(root.principal.to_subject());
+			}
+			if root.public {
+				subjects.insert(tg::authorization::Subject::Public);
+			}
+			for subject in subjects {
+				let resource = tg::Id::from(root.id.clone());
+				if !included.insert((resource.clone(), subject.clone(), subtree)) {
+					continue;
+				}
+				let arg = tangram_index::permission::put::Arg {
+					created_at: now,
+					permissions: tg::authorization::permission::Set::Object(permissions),
+					resource,
+					source: tangram_index::permission::Source::Direct {
+						expires_at: Some(expires_at),
+					},
+					subject,
+					time_to_touch: Some(server.config.object.permission_time_to_touch),
+					version: None,
+				};
+				batch.permissions.push(arg);
+			}
+		}
+
+		Self::sync_get_index_enqueue(session, sync, batch).await?;
+
+		Ok(())
+	}
+
+	async fn sync_get_index_enqueue(
+		session: &Session,
+		sync: &tg::sync::Id,
+		mut batch: Batch,
+	) -> tg::Result<()> {
+		let server = &session.server;
+		let now = server.clock.unix_timestamp();
+
+		// Bundle the permissions with their objects before recording storage usage.
+		let permissions =
+			tangram_index::object::put::bundle_permissions(&mut batch.objects, batch.permissions);
+		let mut writes = batch.writes;
+		writes.extend(
+			batch
+				.objects
+				.into_iter()
+				.map(|arg| tangram_index::Write::PutObject(Box::new(arg))),
+		);
+		writes.extend(
+			permissions
+				.into_iter()
+				.map(|arg| tangram_index::Write::PutPermission(Box::new(arg))),
+		);
+		for (principal, ids) in batch.accounts {
+			if let Some(account) = server
+				.components
+				.usage
+				.usage_account(session, &principal)
+				.await?
+			{
+				tangram_index::usage::storage::put::put_account_objects(
+					&mut writes,
+					&account,
+					&ids,
+					now,
+				);
+			}
+		}
+
+		if writes.is_empty() {
+			return Ok(());
+		}
+
+		// Flush the cache before reporting any of these roots as complete.
+		server.cache.flush().await?;
+		let arg = tangram_index::write::Arg { writes };
+		let arg = tangram_server_core::indexer::EnqueueArg::with_index(arg);
+		tangram_server_core::checkpoint!(server, "sync.get.index.enqueue", sync = %sync).await;
+		server.components.indexer.enqueue(server, arg).await?;
+		Ok(())
 	}
 
 	async fn sync_get_index_sandbox_args(
@@ -1073,7 +1179,7 @@ impl Component {
 		created_at: i64,
 	) -> tg::Result<Vec<tangram_index::Write>> {
 		let mut writes = Vec::new();
-		for (id, node) in graph.nodes() {
+		for (id, node) in graph.nodes().iter() {
 			let Node::Process(node) = node else {
 				continue;
 			};
@@ -1191,8 +1297,9 @@ impl Component {
 					let availability = node
 						.local_availability()
 						.is_some_and(|availability| availability.subtree);
-					let mut subtree = false;
-					if (node.marked() || proven.contains(node_permission))
+					let mut subtree = node.subtree_enqueued();
+					if !subtree
+						&& (node.marked() || proven.contains(node_permission))
 						&& (!object_covered[index]
 							|| graph.remote_roots().contains(&tg::Id::from(id.clone())))
 					{
@@ -1295,39 +1402,11 @@ impl Component {
 				Node::Object(node) => {
 					let id = tg::object::Id::try_from(id.clone())?;
 					if node.marked() {
-						let put = node.put().ok_or_else(
-							|| tg::error!(%id, "the stored object was missing its put"),
-						)?;
-						let children = node
-							.children()
-							.unwrap()
-							.iter()
-							.map(|index| {
-								graph
-									.nodes()
-									.get_index(*index)
-									.unwrap()
-									.0
-									.clone()
-									.try_into()
-							})
-							.collect::<tg::Result<std::collections::BTreeSet<_>>>()?;
-						let metadata = node.metadata().cloned().unwrap();
-						let storage = node.local_storage();
-						let checkout = graph.checkout_objects().get(&id).cloned();
-						let arg = tangram_index::object::put::Arg {
-							account: None,
-							cached: true,
-							checkout,
-							children,
+						let arg = graph.object_write(
 							id,
-							metadata,
-							permissions: Vec::new(),
-							put,
-							storage,
-							time_to_touch: session.server.config.object.time_to_touch,
 							touched_at,
-						};
+							session.server.config.object.time_to_touch,
+						)?;
 						put_object_args.push(arg);
 					}
 					if let Some(children) = node.children() {

@@ -25,7 +25,7 @@ tg --url $local.url put --no-tokens $blob_value | ignore
 tg --url $local.url index
 
 # Pull file A and hold it after it updates the cache and before it enqueues its index write.
-let enqueue = checkpoint watch sync.get.index.enqueue --url $local.url
+let enqueue = checkpoint watch sync.get.index.checkout --url $local.url
 let pull_a = job spawn {
 	let job_id = job id
 	let output = tg --url $local.url pull $file_a | complete

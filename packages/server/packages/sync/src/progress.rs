@@ -106,81 +106,51 @@ impl Progress {
 
 	#[must_use]
 	pub fn process_amounts(
-		arg: &tg::sync::Arg,
+		goal: &tg::process::Availability,
 		metadata: &tg::process::Metadata,
 	) -> (u64, u64, u64) {
-		let mut processes = 0;
+		let processes = if goal.subtree {
+			metadata.subtree.count.unwrap_or(1)
+		} else {
+			1
+		};
 		let mut objects = 0;
 		let mut bytes = 0;
-		if arg.process_children {
-			if let Some(count) = metadata.subtree.count {
-				processes += count;
-			}
-			if arg.process_command_objects {
-				if let Some(commands_count) = metadata.subtree.command_objects.count {
-					objects += commands_count;
-				}
-				if let Some(commands_size) = metadata.subtree.command_objects.size {
-					bytes += commands_size;
-				}
-			}
-			if arg.process_error_objects {
-				if let Some(errors_count) = metadata.subtree.error_objects.count {
-					objects += errors_count;
-				}
-				if let Some(errors_size) = metadata.subtree.error_objects.size {
-					bytes += errors_size;
-				}
-			}
-			if arg.process_log_objects {
-				if let Some(logs_count) = metadata.subtree.log_objects.count {
-					objects += logs_count;
-				}
-				if let Some(logs_size) = metadata.subtree.log_objects.size {
-					bytes += logs_size;
-				}
-			}
-			if arg.process_output_objects {
-				if let Some(outputs_count) = metadata.subtree.output_objects.count {
-					objects += outputs_count;
-				}
-				if let Some(outputs_size) = metadata.subtree.output_objects.size {
-					bytes += outputs_size;
-				}
-			}
-		} else {
-			if arg.process_command_objects {
-				if let Some(command_count) = metadata.node.command_objects.count {
-					objects += command_count;
-				}
-				if let Some(command_size) = metadata.node.command_objects.size {
-					bytes += command_size;
-				}
-			}
-			if arg.process_error_objects {
-				if let Some(error_count) = metadata.node.error_objects.count {
-					objects += error_count;
-				}
-				if let Some(error_size) = metadata.node.error_objects.size {
-					bytes += error_size;
-				}
-			}
-			if arg.process_log_objects {
-				if let Some(log_count) = metadata.node.log_objects.count {
-					objects += log_count;
-				}
-				if let Some(log_size) = metadata.node.log_objects.size {
-					bytes += log_size;
-				}
-			}
-			if arg.process_output_objects {
-				if let Some(output_count) = metadata.node.output_objects.count {
-					objects += output_count;
-				}
-				if let Some(output_size) = metadata.node.output_objects.size {
-					bytes += output_size;
-				}
-			}
+		for (subtree, node, subtree_metadata, node_metadata) in [
+			(
+				goal.subtree_command_objects,
+				goal.node_command_objects,
+				&metadata.subtree.command_objects,
+				&metadata.node.command_objects,
+			),
+			(
+				goal.subtree_error_objects,
+				goal.node_error_objects,
+				&metadata.subtree.error_objects,
+				&metadata.node.error_objects,
+			),
+			(
+				goal.subtree_log_objects,
+				goal.node_log_objects,
+				&metadata.subtree.log_objects,
+				&metadata.node.log_objects,
+			),
+			(
+				goal.subtree_output_objects,
+				goal.node_output_objects,
+				&metadata.subtree.output_objects,
+				&metadata.node.output_objects,
+			),
+		] {
+			let metadata = if subtree {
+				subtree_metadata
+			} else if node {
+				node_metadata
+			} else {
+				continue;
+			};
+			objects += metadata.count.unwrap_or_default();
+			bytes += metadata.size.unwrap_or_default();
 		}
 
 		(processes, objects, bytes)

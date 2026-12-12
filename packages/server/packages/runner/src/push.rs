@@ -450,7 +450,7 @@ impl Queue {
 				)
 				.await;
 			},
-			tg::sync::Join::Attach(_) | tg::sync::Join::Sync(_) => {},
+			tg::sync::Join::Runner(_) | tg::sync::Join::Attach(_) | tg::sync::Join::Sync(_) => {},
 		}
 		if !push.objects.is_empty() {
 			let nodes = push
@@ -504,7 +504,7 @@ impl Queue {
 				)
 				.await;
 			},
-			tg::sync::Join::Attach(_) | tg::sync::Join::Sync(_) => {},
+			tg::sync::Join::Runner(_) | tg::sync::Join::Attach(_) | tg::sync::Join::Sync(_) => {},
 		}
 
 		Ok(())

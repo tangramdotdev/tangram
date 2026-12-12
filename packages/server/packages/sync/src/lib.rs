@@ -10,16 +10,29 @@ use {
 	tangram_client::prelude::*,
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
-	tangram_server_core::{Session, messenger::Messenger, sync::InnerArg},
+	tangram_server_core::{
+		Session,
+		messenger::Messenger,
+		sync::{Direction, InnerArg, Roots},
+	},
 	tangram_server_sync_graph as graph,
 	tokio_stream::wrappers::ReceiverStream,
 	tracing::Instrument,
 };
 
 mod get;
+mod priority;
 mod progress;
 mod put;
 mod queue;
+mod root;
+
+type Submissions = (
+	tg::Location,
+	tokio::sync::mpsc::Receiver<tangram_server_core::sync::Submission>,
+);
+type Key = (tg::object::Id, tg::authorization::Subject);
+type Order = (tg::sync::Priority, Option<tg::sync::PushKind>);
 
 pub(crate) mod service;
 
@@ -148,8 +161,61 @@ impl Component {
 		tg::sync::Header,
 		BoxStream<'static, tg::Result<tg::sync::Message>>,
 	)> {
+		// Validate the goals before registering the roots.
+		for root in &arg.get {
+			let object = matches!(&root.node.node, tg::Selector::Id(id) if id.kind().is_object());
+			if object != matches!(root.availability, tg::Availability::Object(_)) {
+				return Err(tg::error!("the availability does not match the get root"));
+			}
+		}
+		for root in &arg.put {
+			if root.node.kind().is_object()
+				!= matches!(root.availability, tg::Availability::Object(_))
+			{
+				return Err(tg::error!("the availability does not match the put root"));
+			}
+		}
+
+		// Treat an explicit session principal the same as the default.
+		for root in &mut arg.get {
+			if root.principal.as_ref() == Some(&session.context.principal) {
+				root.principal = None;
+			}
+		}
+
+		// Only object requests can carry a subject or be added after the transfer starts.
+		if individual(&arg) && !accepts_roots(&arg) {
+			return Err(tg::error!("expected lazy object roots"));
+		}
+
+		// Check the put principals before starting any transfers.
+		for root in &arg.put {
+			let other = root
+				.principal
+				.as_ref()
+				.is_some_and(|principal| *principal != session.context.principal);
+			if other && !session.context.principal.is_root() {
+				return Err(tg::error!(unauthorized, "invalid put principal"));
+			}
+			if !root.node.kind().is_object() && other {
+				return Err(tg::error!("expected an object root"));
+			}
+			if arg.eager && other {
+				return Err(tg::error!("expected a lazy object root"));
+			}
+		}
+
 		// Join the command sync of the attach that a nonce names, or the process sync.
 		let sync = match arg.sync.take() {
+			Some(tg::sync::Join::Runner(runner)) => {
+				if !session.context.principal.is_root()
+					&& session.context.principal != tg::Principal::Runner(runner.clone())
+				{
+					return Err(tg::error!(unauthorized, "unauthorized runner"));
+				}
+				arg.sync = Some(tg::sync::Join::Runner(runner));
+				None
+			},
 			Some(tg::sync::Join::Attach(nonce)) => {
 				let sync = session
 					.server
@@ -177,22 +243,48 @@ impl Component {
 		};
 
 		// Verify or create the sync before starting the transfer.
-		let sync = Self::prepare_sync(session, sync)?;
-		arg.sync = Some(tg::sync::Join::Sync(sync.clone()));
-		let mut tokens = BTreeMap::new();
-		for referent in &arg.get {
+		let sync = if let Some(tg::sync::Join::Runner(runner)) = &arg.sync {
+			tg::Referent::with_node(tg::sync::Id::with_runner(runner))
+		} else {
+			let sync = Self::prepare_sync(session, sync)?;
+			arg.sync = Some(tg::sync::Join::Sync(sync.clone()));
+			sync
+		};
+
+		// Issue one token per ID for the union of the session principal's requests.
+		let mut goals = BTreeMap::<tg::Id, tg::authorization::permission::Set>::new();
+		for root in &arg.get {
+			if root.principal.is_some() || matches!(arg.sync, Some(tg::sync::Join::Runner(_))) {
+				continue;
+			}
+			let referent = &root.node;
 			let tg::Selector::Id(id) = &referent.node else {
 				continue;
 			};
-			let permissions = if id.kind().is_object() {
-				vec![tg::authorization::Permission::Object(
-					tg::authorization::permission::object::Permission::Subtree,
-				)]
-			} else if id.kind() == tg::id::Kind::Process {
-				Self::process_sync_token_permissions(&arg)
-			} else {
-				continue;
+			let permissions = match &root.availability {
+				tg::Availability::Object(goal) => tg::authorization::permission::Set::Object(
+					Graph::object_permissions(goal.subtree),
+				),
+				tg::Availability::Process(goal) if id.kind() == tg::id::Kind::Process => {
+					Graph::process_goal_permissions(goal)
+				},
+				tg::Availability::Process(_) => continue,
 			};
+			goals
+				.entry(id.clone())
+				.and_modify(|set| set.insert(permissions))
+				.or_insert(permissions);
+		}
+		let mut tokens = BTreeMap::new();
+		for (id, permissions) in goals {
+			let permissions = permissions
+				.iter()
+				.filter(|permission| {
+					!permissions
+						.iter()
+						.any(|other| other != *permission && other.implies(*permission))
+				})
+				.collect();
 			if let Some(token) = session
 				.server
 				.components
@@ -204,7 +296,7 @@ impl Component {
 					session.context.principal.clone(),
 					sync.node.clone(),
 				)? {
-				tokens.insert(id.clone(), token);
+				tokens.insert(id, token);
 			}
 		}
 		let header = tg::sync::Header {
@@ -226,6 +318,7 @@ impl Component {
 						stream,
 						sender.clone(),
 						trust,
+						None,
 					))
 					.catch_unwind()
 					.instrument(tracing::Span::current());
@@ -268,60 +361,6 @@ impl Component {
 			.attach(task);
 
 		Ok((header, stream.boxed()))
-	}
-
-	fn process_sync_token_permissions(arg: &tg::sync::Arg) -> Vec<tg::authorization::Permission> {
-		let mut permissions = Vec::new();
-		if arg.process_children {
-			permissions.push(tg::authorization::Permission::Process(
-				tg::authorization::permission::process::Permission::Subtree,
-			));
-			if arg.process_command_objects {
-				permissions.push(tg::authorization::Permission::Process(
-					tg::authorization::permission::process::Permission::SubtreeCommandObjects,
-				));
-			}
-			if arg.process_error_objects {
-				permissions.push(tg::authorization::Permission::Process(
-					tg::authorization::permission::process::Permission::SubtreeErrorObjects,
-				));
-			}
-			if arg.process_log_objects {
-				permissions.push(tg::authorization::Permission::Process(
-					tg::authorization::permission::process::Permission::SubtreeLogObjects,
-				));
-			}
-			if arg.process_output_objects {
-				permissions.push(tg::authorization::Permission::Process(
-					tg::authorization::permission::process::Permission::SubtreeOutputObjects,
-				));
-			}
-		} else {
-			permissions.push(tg::authorization::Permission::Process(
-				tg::authorization::permission::process::Permission::Node,
-			));
-			if arg.process_command_objects {
-				permissions.push(tg::authorization::Permission::Process(
-					tg::authorization::permission::process::Permission::NodeCommandObjects,
-				));
-			}
-			if arg.process_error_objects {
-				permissions.push(tg::authorization::Permission::Process(
-					tg::authorization::permission::process::Permission::NodeErrorObjects,
-				));
-			}
-			if arg.process_log_objects {
-				permissions.push(tg::authorization::Permission::Process(
-					tg::authorization::permission::process::Permission::NodeLogObjects,
-				));
-			}
-			if arg.process_output_objects {
-				permissions.push(tg::authorization::Permission::Process(
-					tg::authorization::permission::process::Permission::NodeOutputObjects,
-				));
-			}
-		}
-		permissions
 	}
 
 	pub(crate) fn prepare_sync(
@@ -466,6 +505,50 @@ impl Component {
 		Ok(output)
 	}
 
+	async fn sync_roots(&self, session: &Session, roots: Roots) -> tg::Result<()> {
+		let Roots {
+			direction,
+			location,
+			submissions,
+		} = roots;
+		let (sender, receiver) =
+			tokio::sync::mpsc::channel(session.server.config.sync.push_channel_capacity.max(1));
+		let sync = match &direction {
+			Direction::Push(id) => Some(tg::sync::Join::Runner(id.clone())),
+			Direction::Pull => None,
+		};
+		let arg = tg::sync::Arg {
+			eager: false,
+			location: Some(location.clone().into()),
+			peer: Some(tg::Location::Local(tg::location::Local::default())),
+			sync,
+			..Default::default()
+		};
+		let inner = InnerArg {
+			arg: arg.clone(),
+			process: matches!(direction, Direction::Push(_)),
+			trust: false,
+		};
+		let stream = ReceiverStream::new(receiver).boxed();
+		let (header, input) = match self.sync_inner(session, inner, stream).await? {
+			ControlFlow::Break(result) => result,
+			ControlFlow::Continue(error) => return Err(error),
+		};
+		if let Direction::Push(runner) = &direction
+			&& header.sync.as_ref().map(|s| &s.node) != Some(&tg::sync::Id::with_runner(runner))
+		{
+			return Err(tg::error!("unexpected runner sync id"));
+		}
+		let roots = Roots {
+			direction,
+			location,
+			submissions,
+		};
+		self.sync_task(session, arg, input, sender, false, Some(roots))
+			.await?;
+		Ok(())
+	}
+
 	async fn sync_task(
 		&self,
 		session: &Session,
@@ -473,9 +556,30 @@ impl Component {
 		mut stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 		sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::Message>>,
 		trust: bool,
+		roots: Option<Roots>,
 	) -> tg::Result<()> {
+		// Route local submissions to the side responsible for announcing the roots.
+		let (get_roots, put_roots) = match roots {
+			Some(Roots {
+				direction: Direction::Pull,
+				location,
+				submissions,
+			}) => (Some((location, submissions)), None),
+			Some(Roots {
+				direction: Direction::Push(_),
+				location,
+				submissions,
+			}) => (None, Some((location, submissions))),
+			None => (None, None),
+		};
+		let sending = put_roots.is_some();
+		let receiving = !sending && matches!(arg.sync, Some(tg::sync::Join::Runner(_)));
+
 		// Create the graph.
-		let checkout_pointers = Self::sync_get_checkout_pointers_enabled(session);
+		// Checkout pointers require the completed graph when the checkout input ends.
+		let checkout_pointers = !individual(&arg)
+			&& get_roots.is_none()
+			&& Self::sync_get_checkout_pointers_enabled(session);
 		let mut graph = Graph::new(&arg, checkout_pointers);
 		graph.set_get_open(true);
 		let graph = Arc::new(Mutex::new(graph));
@@ -490,10 +594,24 @@ impl Component {
 			while let Some(message) = stream.try_next().await? {
 				match message {
 					tg::sync::Message::Get(message) => {
+						if receiving {
+							return Err(tg::error!("unexpected get message on a runner push"));
+						}
+						let end = sending && matches!(message, tg::sync::GetMessage::End);
 						put_input_sender.send(message).await.ok();
+						if end {
+							break;
+						}
 					},
 					tg::sync::Message::Put(message) => {
+						if sending {
+							return Err(tg::error!("unexpected put message on a runner push"));
+						}
+						let end = receiving && matches!(message, tg::sync::PutMessage::End);
 						get_input_sender.send(message).await.ok();
+						if end {
+							break;
+						}
 					},
 					tg::sync::Message::End => {
 						tracing::trace!("received end");
@@ -535,7 +653,11 @@ impl Component {
 			let stream = ReceiverStream::new(get_input_receiver).boxed();
 			let sender = get_output_sender.clone();
 			async move {
+				if sending {
+					return Ok(());
+				}
 				let arg = self::get::SyncGetArg {
+					roots: get_roots,
 					graph,
 					sender: get_output_sender,
 					stream,
@@ -564,9 +686,12 @@ impl Component {
 			let stream = ReceiverStream::new(put_input_receiver).boxed();
 			let sender = put_output_sender.clone();
 			async move {
+				if receiving {
+					return Ok(());
+				}
 				let result = Box::pin(
 					component
-						.sync_put(&session, arg, graph, stream, put_output_sender)
+						.sync_put(&session, arg, graph, stream, put_output_sender, put_roots)
 						.instrument(tracing::debug_span!("put")),
 				)
 				.await;
@@ -705,6 +830,13 @@ impl tangram_server_core::Component for Component {
 }
 
 impl tangram_server_core::sync::Component for Component {
+	fn sync_roots<'a>(
+		&'a self,
+		session: &'a Session,
+		roots: tangram_server_core::sync::Roots,
+	) -> BoxFuture<'a, tg::Result<()>> {
+		self.sync_roots(session, roots).boxed()
+	}
 	fn prepare_sync<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
@@ -777,4 +909,21 @@ impl tangram_server_core::sync::Component for Component {
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>> {
 		self.request(session, request).boxed()
 	}
+}
+
+fn individual(arg: &tg::sync::Arg) -> bool {
+	matches!(arg.sync, Some(tg::sync::Join::Runner(_)))
+		|| arg.get.iter().any(|root| {
+			root.principal.is_some()
+				|| matches!(&root.availability, tg::Availability::Object(goal) if !goal.subtree)
+		})
+}
+
+fn accepts_roots(arg: &tg::sync::Arg) -> bool {
+	!arg.eager
+		&& arg.put.is_empty()
+		&& arg
+			.get
+			.iter()
+			.all(|root| matches!(&root.node.node, tg::Selector::Id(id) if id.kind().is_object()))
 }

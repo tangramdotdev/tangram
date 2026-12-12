@@ -116,12 +116,12 @@ impl Component {
 			.map_err(|error| {
 				tg::error!(!error, "failed to get the process storage and metadata")
 			})?;
-		for output in outputs {
+		for (id, output) in std::iter::zip(ids, outputs) {
 			let Some(process) = output else {
 				continue;
 			};
-			let (processes, objects, bytes) =
-				Progress::process_amounts(&state.arg, &process.metadata);
+			let goal = state.graph.lock().unwrap().remote_process_goal(&id.into());
+			let (processes, objects, bytes) = Progress::process_amounts(&goal, &process.metadata);
 			state.progress.increment_skipped(processes, objects, bytes);
 		}
 

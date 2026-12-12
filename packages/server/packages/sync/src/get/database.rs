@@ -227,8 +227,10 @@ impl Component {
 			.iter()
 			.map(|id| tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
 			.collect();
+		// Forward the complete set of database nodes without requesting their children or tag targets from the secondary region.
 		let primary_region_arg = tg::sync::Arg {
 			ancestors: tg::node::AncestorsPull::Missing,
+			eager: true,
 			force,
 			public: !public.is_empty(),
 			roots,
@@ -249,6 +251,8 @@ impl Component {
 				Ok(tg::sync::Message::Put(tg::sync::PutMessage::End)),
 				Ok(tg::sync::Message::End),
 			]);
+		let messages = std::iter::once(Ok(tg::sync::Message::Put(tg::sync::PutMessage::EndRoots)))
+			.chain(messages);
 		let input = futures::stream::iter(messages).boxed();
 		let result = client.sync(primary_region_arg, input).await;
 		let (_, output) = tangram_futures::retry::once(result)
@@ -258,6 +262,12 @@ impl Component {
 		let mut end_received = false;
 		while let Some(message) = output.try_next().await? {
 			match message {
+				tg::sync::Message::Get(
+					tg::sync::GetMessage::Prioritize(_) | tg::sync::GetMessage::Root(_),
+				)
+				| tg::sync::Message::Put(tg::sync::PutMessage::Root(_)) => {
+					return Err(tg::error!("unexpected sync root"));
+				},
 				tg::sync::Message::Get(tg::sync::GetMessage::End) => {
 					get_end_received = true;
 				},
@@ -265,7 +275,9 @@ impl Component {
 					tg::sync::GetMessage::Output(_) | tg::sync::GetMessage::Progress(_),
 				)
 				| tg::sync::Message::Put(
-					tg::sync::PutMessage::End | tg::sync::PutMessage::Progress(_),
+					tg::sync::PutMessage::End
+					| tg::sync::PutMessage::EndRoots
+					| tg::sync::PutMessage::Progress(_),
 				) => {},
 				tg::sync::Message::End => {
 					end_received = true;
@@ -1743,7 +1755,7 @@ impl Component {
 		// Get the specifiers of the roots.
 		let mut ids = BTreeSet::new();
 		let mut specifiers = BTreeSet::new();
-		for root in arg.get.iter().chain(&arg.roots) {
+		for root in arg.get.iter().map(|root| &root.node).chain(&arg.roots) {
 			match &root.node {
 				tg::Selector::Id(id) => {
 					ids.insert(id.clone());

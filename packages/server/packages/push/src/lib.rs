@@ -599,11 +599,6 @@ impl Component {
 						metadata: arg.metadata,
 						organization_children: arg.organization_children,
 						peer: Some(destination.clone()),
-						process_children: arg.process_children,
-						process_command_objects: arg.process_command_objects,
-						process_error_objects: arg.process_error_objects,
-						process_log_objects: arg.process_log_objects,
-						process_output_objects: arg.process_output_objects,
 						public: false,
 						put: Vec::new(),
 						roots: get.clone(),
@@ -617,13 +612,28 @@ impl Component {
 						.boxed();
 
 					// Create the destination arg and input stream, writing the tokens of the nodes to get as the source checks them.
+					let process_availability = tg::process::Availability {
+						node_command_objects: !arg.process_children && arg.process_command_objects,
+						node_error_objects: !arg.process_children && arg.process_error_objects,
+						node_log_objects: !arg.process_children && arg.process_log_objects,
+						node_output_objects: !arg.process_children && arg.process_output_objects,
+						subtree: arg.process_children,
+						subtree_command_objects: arg.process_children
+							&& arg.process_command_objects,
+						subtree_error_objects: arg.process_children && arg.process_error_objects,
+						subtree_log_objects: arg.process_children && arg.process_log_objects,
+						subtree_output_objects: arg.process_children && arg.process_output_objects,
+					};
 					let get_empty = get.is_empty();
 					let roots = get.clone();
 					let get = get
 						.into_iter()
 						.map(|mut node| {
 							node.options.tokens = node.options.tokens.for_location(&source);
-							node
+							tg::sync::Root::with_process_availability(
+								node,
+								process_availability.clone(),
+							)
 						})
 						.collect::<Vec<_>>();
 					let destination_arg = tg::sync::Arg {
@@ -636,11 +646,6 @@ impl Component {
 						metadata: arg.metadata,
 						organization_children: arg.organization_children,
 						peer: Some(source.clone()),
-						process_children: arg.process_children,
-						process_command_objects: arg.process_command_objects,
-						process_error_objects: arg.process_error_objects,
-						process_log_objects: arg.process_log_objects,
-						process_output_objects: arg.process_output_objects,
 						public: arg.public,
 						put: Vec::new(),
 						roots,
@@ -1083,6 +1088,13 @@ impl Component {
 impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::push::Component for Component {
+	fn push_or_pull_roots<'a>(
+		&'a self,
+		session: &'a Session,
+		roots: tangram_server_core::sync::Roots,
+	) -> BoxFuture<'a, tg::Result<()>> {
+		session.server.components.sync.sync_roots(session, roots)
+	}
 	fn push<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

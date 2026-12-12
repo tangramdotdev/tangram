@@ -16,7 +16,7 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &State,
-		get: &[tg::Referent<tg::Selector<tg::Id>>],
+		get: &[tg::sync::Root<tg::Referent<tg::Selector<tg::Id>>>],
 	) -> tg::Result<()> {
 		if get.is_empty() {
 			return Ok(());
@@ -35,7 +35,7 @@ impl Component {
 		let nodes = {
 			let graph = state.graph.lock().unwrap();
 			get.iter()
-				.filter_map(|node| match &node.node {
+				.filter_map(|node| match &node.node.node {
 					tg::Selector::Id(id) => Some(id),
 					tg::Selector::Specifier(_) => None,
 				})

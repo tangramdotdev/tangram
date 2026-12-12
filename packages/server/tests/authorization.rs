@@ -1,0 +1,282 @@
+use {
+	futures::{StreamExt as _, channel::mpsc},
+	std::ops::ControlFlow,
+	tangram_client::{
+		prelude::*,
+		sync::{GetMessage, Message, PutMessage, PutNodeMessage},
+	},
+	tangram_tests_util::{Config, server::Server},
+};
+
+#[tokio::test]
+async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Result<()> {
+	let mut config = Config::new();
+	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
+	let server = Server::start(config).await?;
+	let session = server
+		.client()?
+		.session(&tg::Context::new(Some("root".to_owned())));
+	let alice = tg::Principal::User(tg::user::Id::new());
+	let bob = tg::Principal::User(tg::user::Id::new());
+
+	// Cache a private and a public blob. Only Alice supplies a token for the private blob.
+	let private = put(&session, "private", false).await?;
+	let public = put(&session, "public", true).await?;
+	let mut events = session.index(tg::index::Arg::default()).await?.boxed();
+	while let Some(event) = events.next().await {
+		event?;
+	}
+	let root = |id: &tg::object::Id, principal: &tg::Principal| tg::sync::Root {
+		principal: Some(principal.clone()),
+		..tg::sync::Root::new(tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
+	};
+	let mut first = root(&private.node, &alice);
+	first.tokens = private.options.tokens;
+	let arg = tg::sync::Arg {
+		get: vec![first, root(&private.node, &bob), root(&public.node, &bob)],
+		..Default::default()
+	};
+	let (sender, receiver) = mpsc::unbounded();
+	let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+		ControlFlow::Break(output) => output,
+		ControlFlow::Continue(error) => return Err(error),
+	};
+	sender
+		.unbounded_send(Ok(Message::Get(GetMessage::End)))
+		.unwrap();
+
+	// The peer cannot supply the private blob for Bob.
+	let send = |message| sender.unbounded_send(Ok(Message::Put(message))).unwrap();
+	send(PutMessage::EndRoots);
+	let mut results = Vec::new();
+	while let Some(message) = stream.next().await {
+		match message? {
+			Message::End => break,
+			Message::Get(GetMessage::End) => send(PutMessage::End),
+			Message::Get(GetMessage::Node(request)) => {
+				assert_eq!(
+					request.selector,
+					tg::Selector::Id(private.node.clone().into())
+				);
+				let missing = tg::sync::PutMissingMessage {
+					selector: request.selector,
+					subject: request.subject,
+					tokens: Vec::new(),
+				};
+				send(PutMessage::Missing(missing));
+			},
+			Message::Get(GetMessage::Root(result)) => {
+				results.push((result.sequence, result.error.is_none()));
+			},
+			_ => {},
+		}
+	}
+	results.sort_unstable();
+	assert_eq!(results, [(0, true), (1, false), (2, true)]);
+	server.stop().await?;
+
+	Ok(())
+}
+
+#[tokio::test]
+async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> tg::Result<()> {
+	// Keep the requests in order so the last blob can serve as a barrier.
+	let mut config = Config::new();
+	config.merge(serde_json::json!({
+		"authentication": { "root": { "token": "root" } },
+		"sync": { "get": { "queue": { "object_concurrency": 1 } } }
+	}));
+	let server = Server::start(config).await?;
+	let session = server
+		.client()?
+		.session(&tg::Context::new(Some("root".to_owned())));
+
+	// Both principals need two absent blobs from the same peer.
+	let alice = tg::Principal::User(tg::user::Id::new());
+	let bob = tg::Principal::User(tg::user::Id::new());
+	let leaf = tg::blob::data::Leaf {
+		bytes: "shared".into(),
+	};
+	let bytes = tg::blob::Data::Leaf(leaf).serialize()?;
+	let shared = tg::object::Id::from(tg::blob::Id::new(&bytes));
+	let missing = tg::object::Id::from(tg::blob::Id::new(b"missing"));
+	let last = tg::object::Id::from(tg::blob::Id::new(b"last"));
+	let root = |id: &tg::object::Id, principal: &tg::Principal| tg::sync::Root {
+		principal: Some(principal.clone()),
+		..tg::sync::Root::new(tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
+	};
+	let arg = tg::sync::Arg {
+		get: vec![
+			root(&shared, &alice),
+			root(&shared, &bob),
+			root(&missing, &alice),
+			root(&missing, &bob),
+			root(&last, &alice),
+		],
+		..Default::default()
+	};
+	let (sender, receiver) = mpsc::unbounded();
+	let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+		ControlFlow::Break(output) => output,
+		ControlFlow::Continue(error) => return Err(error),
+	};
+	sender
+		.unbounded_send(Ok(Message::Get(GetMessage::End)))
+		.unwrap();
+
+	// Wait for all three requests before replying to either shared request.
+	let send = |message| sender.unbounded_send(Ok(Message::Put(message))).unwrap();
+	send(PutMessage::EndRoots);
+	let mut requests = Vec::new();
+	let mut results = Vec::new();
+	while let Some(message) = stream.next().await {
+		match message? {
+			Message::End => break,
+			Message::Get(GetMessage::End) => send(PutMessage::End),
+			Message::Get(GetMessage::Node(request)) => {
+				assert!(request.subject.is_none());
+				requests.push(request.selector.clone());
+				if request.selector == tg::Selector::Id(last.clone().into()) {
+					let node = tg::sync::PutNodeObjectMessage {
+						bytes: bytes.clone(),
+						id: shared.clone(),
+						metadata: None,
+						permissions: None,
+						subject: None,
+					};
+					send(PutMessage::Node(PutNodeMessage::Object(node)));
+					for id in [&missing, &last] {
+						let message = tg::sync::PutMissingMessage {
+							selector: tg::Selector::Id(id.clone().into()),
+							subject: None,
+							tokens: Vec::new(),
+						};
+						send(PutMessage::Missing(message));
+					}
+				}
+			},
+			Message::Get(GetMessage::Root(result)) => {
+				results.push((result.sequence, result.error.is_none()));
+			},
+			_ => {},
+		}
+	}
+	assert_eq!(
+		requests,
+		[shared, missing, last].map(|id| tg::Selector::Id(id.into()))
+	);
+	results.sort_unstable();
+	assert_eq!(
+		results,
+		[(0, true), (1, true), (2, false), (3, false), (4, false)]
+	);
+	server.stop().await?;
+
+	Ok(())
+}
+
+#[tokio::test]
+async fn mixed_principal_puts_preserve_order_and_isolate_tokens() -> tg::Result<()> {
+	// Use a single store worker so different batches cannot complete out of order.
+	let mut config = Config::new();
+	config.merge(serde_json::json!({
+		"authentication": { "root": { "token": "root" } },
+		"sync": { "put": { "store": { "object_concurrency": 1 } } }
+	}));
+	let server = Server::start(config).await?;
+	let session = server
+		.client()?
+		.session(&tg::Context::new(Some("root".to_owned())));
+	let alice = tg::Principal::User(tg::user::Id::new());
+	let bob = tg::Principal::User(tg::user::Id::new());
+
+	// Give only Alice a token to the private blob.
+	let private = put(&session, "private", false).await?;
+	let public = put(&session, "public", true).await?;
+	let mut events = session.index(tg::index::Arg::default()).await?.boxed();
+	while let Some(event) = events.next().await {
+		event?;
+	}
+	let root = |id: &tg::object::Id, principal: &tg::Principal| tg::sync::Root {
+		principal: Some(principal.clone()),
+		..tg::sync::Root::new(id.clone().into())
+	};
+	let mut first = root(&private.node, &alice);
+	first.tokens = private.options.tokens;
+	let arg = tg::sync::Arg {
+		put: vec![
+			first,
+			root(&public.node, &bob),
+			root(&public.node, &alice),
+			root(&private.node, &bob),
+		],
+		..Default::default()
+	};
+	let (sender, receiver) = mpsc::unbounded();
+	let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+		ControlFlow::Break(output) => output,
+		ControlFlow::Continue(error) => return Err(error),
+	};
+	sender
+		.unbounded_send(Ok(Message::Put(PutMessage::EndRoots)))
+		.unwrap();
+	sender
+		.unbounded_send(Ok(Message::Put(PutMessage::End)))
+		.unwrap();
+
+	// The successful reads retain their input order. Bob cannot use Alice's token or the session's root access.
+	let mut objects = Vec::new();
+	let mut missing = Vec::new();
+	while let Some(message) = stream.next().await {
+		match message? {
+			Message::End => break,
+			Message::Put(PutMessage::Missing(node)) => missing.push((node.selector, node.subject)),
+			Message::Put(PutMessage::Node(PutNodeMessage::Object(node))) => {
+				objects.push((node.id, node.subject));
+			},
+			_ => continue,
+		}
+		if objects.len() + missing.len() == 4 {
+			sender
+				.unbounded_send(Ok(Message::Get(GetMessage::End)))
+				.unwrap();
+		}
+	}
+	assert_eq!(
+		objects,
+		[
+			(private.node.clone(), Some(alice.to_subject())),
+			(public.node.clone(), Some(bob.to_subject())),
+			(public.node, Some(alice.to_subject())),
+		]
+	);
+	assert_eq!(
+		missing,
+		[(
+			tg::Selector::Id(private.node.into()),
+			Some(bob.to_subject())
+		)]
+	);
+	server.stop().await?;
+
+	Ok(())
+}
+
+async fn put(
+	session: &tg::Session,
+	contents: &'static str,
+	public: bool,
+) -> tg::Result<tg::Referent<tg::object::Id>> {
+	let leaf = tg::blob::data::Leaf {
+		bytes: contents.into(),
+	};
+	let bytes = tg::blob::Data::Leaf(leaf).serialize()?;
+	let id = tg::object::Id::from(tg::blob::Id::new(&bytes));
+	let arg = tg::object::put::Arg {
+		bytes,
+		public,
+		..Default::default()
+	};
+	let output = session.put_object(&id, arg).await?;
+	Ok(output.object)
+}
