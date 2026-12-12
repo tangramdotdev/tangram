@@ -42,7 +42,9 @@ pub(super) struct ObjectNode {
 	pub eager: bool,
 	pub id: tg::object::Id,
 	pub kind: Option<ObjectKind>,
+	pub push_kind: Option<tg::sync::PushKind>,
 	pub send: bool,
+	pub subject: Option<tg::authorization::Subject>,
 }
 
 pub(super) struct ProcessNode {
@@ -99,15 +101,15 @@ impl Queue {
 		self.enqueue_with_descendants(true, eager, id, tokens)
 	}
 
-	pub fn promote(&self, id: &tg::Id) {
+	pub fn promote(&self, id: &tg::Id, order: crate::Order) {
 		match id.kind() {
 			tg::id::Kind::Process => {
-				self.process.promote(id);
-				self.store_process.promote(id);
+				self.process.promote(id, order);
+				self.store_process.promote(id, order);
 			},
 			kind if kind.is_object() => {
-				self.object.promote(id);
-				self.store_object.promote(id);
+				self.object.promote(id, order);
+				self.store_object.promote(id, order);
 			},
 			_ => {},
 		}
@@ -119,7 +121,22 @@ impl Queue {
 		eager: bool,
 		id: tg::Id,
 		tokens: tg::authorization::tokens::Entry,
+		subject: Option<tg::authorization::Subject>,
+		push_kind: Option<tg::sync::PushKind>,
 	) -> tg::Result<()> {
+		if let Some(subject) = subject {
+			let node = ObjectNode {
+				available: false,
+				descendants: false,
+				eager: false,
+				id: id.try_into()?,
+				kind: None,
+				send: true,
+				subject: Some(subject),
+				push_kind,
+			};
+			return self.push_object(node);
+		}
 		let mut graph = self.graph.lock().unwrap();
 		graph.insert_remote_root(id.clone());
 		self.enqueue_with_descendants_with_graph(&mut graph, descendants, eager, id, tokens)
@@ -248,6 +265,7 @@ impl Queue {
 				let id = tg::object::Id::try_from(id)
 					.map_err(|_| tg::error!("invalid sync node kind"))?;
 				let node = raw::ObjectNode {
+					subject: None,
 					descendants,
 					eager,
 					id,
@@ -316,6 +334,8 @@ impl Queue {
 			return Ok(());
 		}
 		let node = ObjectNode {
+			subject: None,
+			push_kind: None,
 			available,
 			descendants: action.descendants,
 			eager: node.eager,
@@ -323,8 +343,23 @@ impl Queue {
 			kind: node.kind,
 			send: action.send,
 		};
+		self.push_object(node)
+	}
+
+	pub fn forget(&self, id: &tg::Id) {
+		self.graph.lock().unwrap().remove_remote_root(id);
+		self.object.forget(id);
+		self.store_object.forget(id);
+	}
+
+	fn push_object(&self, node: ObjectNode) -> tg::Result<()> {
 		self.pending_nodes.fetch_add(1, Ordering::Relaxed);
-		if self.object.push(node.id.clone().into(), node).is_err() {
+		let kind = node.push_kind;
+		if self
+			.object
+			.push_ordered(node.id.clone().into(), node, kind)
+			.is_err()
+		{
 			self.decrement_pending_nodes();
 			return Err(tg::error!("failed to enqueue the object"));
 		}
@@ -516,8 +551,46 @@ impl Component {
 		mut nodes: Vec<ObjectNode>,
 		index_object_sender: tokio::sync::mpsc::Sender<super::index::ObjectNode>,
 	) -> tg::Result<()> {
+		// Authorize each batch as its subject.
+		let mut groups = std::collections::BTreeMap::new();
+		for node in nodes.drain(..) {
+			groups
+				.entry(node.subject.clone())
+				.or_insert_with(Vec::new)
+				.push(node);
+		}
+		for (subject, nodes) in groups {
+			let local;
+			let session = if let Some(subject) = &subject {
+				let context = tangram_server_core::context::Context {
+					principal: subject.try_to_principal()?,
+					..tangram_server_core::context::Context::root()
+				};
+				local = session.server.session(&context);
+				&local
+			} else {
+				session
+			};
+			self.sync_put_queue_objects(session, state, nodes, &index_object_sender, subject)
+				.await?;
+		}
+		Ok(())
+	}
+
+	async fn sync_put_queue_objects(
+		&self,
+		session: &Session,
+		state: &State,
+		mut nodes: Vec<ObjectNode>,
+		index_object_sender: &tokio::sync::mpsc::Sender<super::index::ObjectNode>,
+		subject: Option<tg::authorization::Subject>,
+	) -> tg::Result<()> {
+		let mut authorized = std::collections::BTreeMap::new();
 		// Refresh the destination's availability and skip already-sent duplicates.
 		for node in &mut nodes {
+			if subject.is_some() {
+				continue;
+			}
 			let graph = state.graph.lock().unwrap();
 			node.available = graph.object_remote_available(&node.id);
 			if node.available {
@@ -534,6 +607,22 @@ impl Component {
 		let required = Self::sync_put_object_permissions();
 		let mut authorization_args = Vec::new();
 		for node in &nodes {
+			if let Some(subject) = &subject {
+				let roots = state.roots.lock().unwrap();
+				if let Some(scope) = roots
+					.scopes
+					.get(&(node.id.clone().into(), Some(subject.clone())))
+				{
+					if scope.subtree {
+						authorized.insert(node.id.clone(), required);
+						continue;
+					}
+					let resource =
+						tg::Referent::with_node_and_tokens(node.id.clone(), scope.tokens.clone());
+					authorization_args.push((resource, required));
+				}
+				continue;
+			}
 			let requested = if node.descendants {
 				required
 			} else {
@@ -555,11 +644,12 @@ impl Component {
 		// Authorize only the nodes the destination still needs.
 		loop {
 			authorization_args.retain(|(resource, _)| {
-				!state
-					.graph
-					.lock()
-					.unwrap()
-					.object_remote_available(&resource.node)
+				subject.is_some()
+					|| !state
+						.graph
+						.lock()
+						.unwrap()
+						.object_remote_available(&resource.node)
 			});
 			if authorization_args.is_empty() {
 				break;
@@ -575,7 +665,9 @@ impl Component {
 					.map(|sync| &sync.node),
 			);
 			tokio::pin!(authorization);
-			let outputs = if let Some(outputs) =
+			let outputs = if subject.is_some() {
+				authorization.await
+			} else if let Some(outputs) =
 				futures::future::poll_immediate(authorization.as_mut()).await
 			{
 				outputs
@@ -597,6 +689,10 @@ impl Component {
 			}
 			.map_err(|error| tg::error!(!error, "failed to authorize the objects"))?;
 			for ((resource, _), output) in std::iter::zip(&authorization_args, outputs) {
+				if subject.is_some() {
+					authorized.insert(resource.node.clone(), output.permissions);
+					continue;
+				}
 				let mut graph = state.graph.lock().unwrap();
 				if graph.object_remote_available(&resource.node) {
 					continue;
@@ -608,11 +704,12 @@ impl Component {
 
 		// Route the objects.
 		for node in nodes {
-			if state
-				.graph
-				.lock()
-				.unwrap()
-				.object_remote_available(&node.id)
+			if subject.is_none()
+				&& state
+					.graph
+					.lock()
+					.unwrap()
+					.object_remote_available(&node.id)
 			{
 				if node.available {
 					let node = super::index::ObjectNode { id: node.id };
@@ -625,11 +722,22 @@ impl Component {
 				continue;
 			}
 			let requested = Self::sync_put_object_node_permissions();
-			let authorization = state
-				.graph
-				.lock()
-				.unwrap()
-				.get_object_local_authorization(&node.id, requested);
+			let authorization = if subject.is_some() {
+				crate::graph::Authorization {
+					permissions: authorized.remove(&node.id).unwrap_or(
+						tg::authorization::permission::Set::Object(
+							tg::authorization::permission::object::Set::empty(),
+						),
+					),
+					tokens: tg::authorization::tokens::Entry::default(),
+				}
+			} else {
+				state
+					.graph
+					.lock()
+					.unwrap()
+					.get_object_local_authorization(&node.id, requested)
+			};
 			if !authorization.permissions.contains(requested) {
 				tracing::trace!(
 					id = %node.id,
@@ -637,15 +745,20 @@ impl Component {
 					permissions = ?authorization.permissions,
 					"authorization denied"
 				);
-				if node.send && !state.graph.lock().unwrap().object_remote_missing(&node.id) {
-					state
-						.graph
-						.lock()
-						.unwrap()
-						.update_object_remote_missing(&node.id);
-					state.remote_notify.notify_waiters();
+				if node.send
+					&& (subject.is_some()
+						|| !state.graph.lock().unwrap().object_remote_missing(&node.id))
+				{
+					if subject.is_none() {
+						state
+							.graph
+							.lock()
+							.unwrap()
+							.update_object_remote_missing(&node.id);
+						state.remote_notify.notify_waiters();
+					}
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
-						subject: None,
+						subject: subject.clone(),
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: Vec::new(),
 					});
@@ -664,7 +777,9 @@ impl Component {
 			if !node.descendants && !node.send {
 				state.queue.finish_node();
 			} else {
+				let kind = node.push_kind;
 				let node = super::store::ObjectNode {
+					subject: node.subject,
 					descendants: node.descendants,
 					eager: node.eager,
 					id: node.id,
@@ -676,7 +791,7 @@ impl Component {
 				state
 					.queue
 					.store_object
-					.send(node.id.clone().into(), node)
+					.send_ordered(node.id.clone().into(), node, kind)
 					.await
 					.map_err(|_| tg::error!("failed to send the object to the store task"))?;
 			}

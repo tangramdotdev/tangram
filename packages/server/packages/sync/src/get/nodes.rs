@@ -1,43 +1,13 @@
-use {
-	crate::{
-		Component,
-		{graph::Graph, queue::Queue},
-	},
-	std::sync::Mutex,
-	tangram_client::prelude::*,
-	tokio::sync::mpsc,
-};
-
+use {crate::Component, tangram_client::prelude::*};
 impl Component {
-	pub(super) async fn sync_get_nodes(
-		arg: &tg::sync::Arg,
-		graph: &Mutex<Graph>,
-		queue: &Queue,
-		sender: &mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
-	) -> tg::Result<Vec<tg::Referent<tg::Selector<tg::Id>>>> {
-		// Enqueue the nodes.
-		let get = arg.get.clone();
-		for node in &get {
-			Self::sync_get_node(arg, graph, queue, sender, node).await?;
-		}
-
-		// Close the queue only after all nodes have been enqueued and completed.
-		let mut graph = graph.lock().unwrap();
-		graph.set_get_open(false);
-		if graph.end_local() {
-			queue.close();
-		}
-
-		Ok(get)
-	}
-
-	async fn sync_get_node(
-		arg: &tg::sync::Arg,
-		graph: &Mutex<Graph>,
-		queue: &Queue,
-		sender: &mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
+	pub(super) async fn sync_get_node(
+		get: &super::State,
 		node: &tg::Referent<tg::Selector<tg::Id>>,
 	) -> tg::Result<()> {
+		let arg = &get.arg;
+		let graph = &get.graph;
+		let queue = &get.queue;
+		let sender = &get.sender;
 		let tokens = node.options.tokens.clone();
 		match &node.node {
 			tg::Selector::Id(id) => {

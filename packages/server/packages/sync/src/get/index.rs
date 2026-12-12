@@ -822,7 +822,7 @@ impl Component {
 		let process_objects = {
 			let graph = graph.lock().unwrap();
 			let mut process_objects = BTreeSet::new();
-			for (_, node) in graph.nodes() {
+			for (_, node) in graph.nodes().iter() {
 				let Node::Process(process) = node else {
 					continue;
 				};
@@ -1076,7 +1076,7 @@ impl Component {
 		created_at: i64,
 	) -> tg::Result<Vec<tangram_index::Write>> {
 		let mut writes = Vec::new();
-		for (id, node) in graph.nodes() {
+		for (id, node) in graph.nodes().iter() {
 			let Node::Process(node) = node else {
 				continue;
 			};
@@ -1298,39 +1298,11 @@ impl Component {
 				Node::Object(node) => {
 					let id = tg::object::Id::try_from(id.clone())?;
 					if node.marked() {
-						let put = node.put().ok_or_else(
-							|| tg::error!(%id, "the stored object was missing its put"),
-						)?;
-						let children = node
-							.children()
-							.unwrap()
-							.iter()
-							.map(|index| {
-								graph
-									.nodes()
-									.get_index(*index)
-									.unwrap()
-									.0
-									.clone()
-									.try_into()
-							})
-							.collect::<tg::Result<std::collections::BTreeSet<_>>>()?;
-						let metadata = node.metadata().cloned().unwrap();
-						let storage = node.local_storage();
-						let checkout = graph.checkout_objects().get(&id).cloned();
-						let arg = tangram_index::object::put::Arg {
-							account: None,
-							cached: true,
-							checkout,
-							children,
+						let arg = graph.object_write(
 							id,
-							metadata,
-							permissions: Vec::new(),
-							put,
-							storage,
-							time_to_touch: session.server.config.object.time_to_touch,
 							touched_at,
-						};
+							session.server.config.object.time_to_touch,
+						)?;
 						put_object_args.push(arg);
 					}
 					if let Some(children) = node.children() {

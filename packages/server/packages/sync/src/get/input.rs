@@ -49,6 +49,39 @@ impl Component {
 					message
 				},
 			};
+			if let Some(roots) = &state.roots {
+				use super::roots::Event;
+				match message {
+					tg::sync::PutMessage::Root(root) => {
+						roots
+							.events
+							.send(Event::Add(root))
+							.map_err(|_| tg::error!("the roots closed"))?;
+						continue;
+					},
+					tg::sync::PutMessage::EndRoots => {
+						roots
+							.events
+							.send(Event::End)
+							.map_err(|_| tg::error!("the roots closed"))?;
+						continue;
+					},
+					tg::sync::PutMessage::Missing(message) => {
+						let tg::Selector::Id(id) = message.selector else {
+							return Err(tg::error!("expected an object"));
+						};
+						let id = id.try_into()?;
+						let subject = roots.receive(&id, message.subject)?;
+						roots.events.send(Event::MissingObject((id, subject))).ok();
+						continue;
+					},
+					tg::sync::PutMessage::Pending(_) => continue,
+					tg::sync::PutMessage::Progress(_)
+					| tg::sync::PutMessage::End
+					| tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(_)) => {},
+					tg::sync::PutMessage::Node(_) => return Err(tg::error!("expected an object")),
+				}
+			}
 			match &message {
 				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(message)) => {
 					pending.remove(&message.id.clone().into());
@@ -64,12 +97,25 @@ impl Component {
 					self.sync_get_input_node(session, state, message).await?;
 				},
 
-				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(message)) => {
+				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(mut message)) => {
+					let subject = if let Some(roots) = &state.roots {
+						let subject = roots.receive(&message.id, message.subject.take())?;
+						message.metadata = None;
+						Some((
+							subject,
+							message
+								.permissions
+								.unwrap_or_else(tg::authorization::permission::object::Set::empty),
+						))
+					} else {
+						None
+					};
 					tangram_server_core::checkpoint!(session.server, "sync.get.input.object", id = %message.id)
 						.await;
 
 					// Deserialize the object.
-					let data = if Self::sync_get_checkout_pointers_enabled(session)
+					let data = if subject.is_none()
+						&& Self::sync_get_checkout_pointers_enabled(session)
 						&& message.id.kind() == tg::object::Kind::Blob
 						&& message.bytes.first() == Some(&0)
 					{
@@ -104,7 +150,8 @@ impl Component {
 					};
 
 					// Update the graph with data and metadata.
-					let checkout = Self::sync_get_checkout_pointers_enabled(session)
+					let checkout = subject.is_none()
+						&& Self::sync_get_checkout_pointers_enabled(session)
 						&& matches!(data, tg::object::Data::Blob(_));
 					let metadata = message.metadata.clone();
 					let arg = UpdateObjectLocalArg {
@@ -120,7 +167,9 @@ impl Component {
 					{
 						let mut graph = state.graph.lock().unwrap();
 						graph.update_object_local(arg);
-						graph.update_checkout_object(&message.id, &data)?;
+						if subject.is_none() {
+							graph.update_checkout_object(&message.id, &data)?;
+						}
 					}
 
 					// Close the queue if necessary.
@@ -137,7 +186,7 @@ impl Component {
 						index_object_sender.send(node).await.map_err(|_| {
 							tg::error!("failed to send the object to the index task")
 						})?;
-					} else {
+					} else if subject.is_none() {
 						// Enqueue the children.
 						let id = tg::Id::from(message.id.clone());
 						let (local_tokens, remote_tokens) = {
@@ -172,6 +221,7 @@ impl Component {
 						// Send the object directly to the store task.
 						let transferred_bytes = u64::try_from(message.bytes.len()).unwrap();
 						let node = super::store::ObjectNode {
+							subject,
 							bytes: Some(message.bytes),
 							checkout_pointer: None,
 							id: message.id,
@@ -363,9 +413,14 @@ impl Component {
 				tg::sync::PutMessage::Progress(_) => (),
 
 				tg::sync::PutMessage::Root(_) | tg::sync::PutMessage::EndRoots => {
-					return Err(tg::error!("unexpected dynamic root"));
+					return Err(tg::error!("unexpected sync root"));
 				},
 				tg::sync::PutMessage::End => {
+					if state.roots.is_some() && state.get_sender.lock().unwrap().is_some() {
+						return Err(tg::error!(
+							"received the put end message before the roots completed"
+						));
+					}
 					pending.finish().await?;
 					tracing::trace!("received end");
 					return Ok(());

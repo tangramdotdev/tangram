@@ -903,6 +903,7 @@ impl Component {
 				position,
 			};
 			let node = super::store::ObjectNode {
+				subject: None,
 				bytes,
 				checkout_pointer: Some(pointer),
 				id: id.clone().into(),

@@ -3,7 +3,7 @@ use {
 	crate::Component,
 	futures::stream::BoxStream,
 	std::{
-		collections::{BTreeSet, HashSet},
+		collections::BTreeSet,
 		sync::{Arc, Mutex},
 	},
 	tangram_client::prelude::*,
@@ -18,6 +18,7 @@ mod input;
 mod priority;
 mod queue;
 mod resolve;
+mod roots;
 mod sandbox;
 mod store;
 
@@ -26,10 +27,10 @@ struct State {
 	graph: Arc<Mutex<Graph>>,
 	pending: Mutex<BTreeSet<tg::Id>>,
 	progress: Progress,
-	put_scope: Mutex<HashSet<tg::Id>>,
 	queue: self::queue::Queue,
 	remote_notify: tokio::sync::Notify,
 	resolve_sender: async_channel::Sender<self::resolve::Node>,
+	roots: Mutex<roots::Roots>,
 	sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::PutMessage>>,
 	sources: tokio::sync::OnceCell<(Vec<String>, Vec<tangram_server_core::location::Remote>)>,
 }
@@ -57,6 +58,7 @@ impl Component {
 		graph: Arc<Mutex<Graph>>,
 		stream: BoxStream<'static, tg::sync::GetMessage>,
 		sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::PutMessage>>,
+		submissions: Option<crate::Submissions>,
 	) -> tg::Result<()> {
 		// Create the progress.
 		let progress = Progress::new();
@@ -75,13 +77,14 @@ impl Component {
 		let (resolve_sender, resolve_receiver) = async_channel::unbounded();
 
 		// Create the state.
-		let put_scope = arg.put.iter().cloned().collect();
+
 		let state = Arc::new(State {
+			roots: Mutex::default(),
 			arg,
 			graph,
 			pending: Mutex::default(),
 			progress,
-			put_scope: Mutex::new(put_scope),
+
 			queue,
 			remote_notify: tokio::sync::Notify::new(),
 			resolve_sender,
@@ -90,10 +93,26 @@ impl Component {
 		});
 
 		// Enqueue the nodes.
-		for node in &state.arg.put {
-			let selector = tg::Selector::Id(node.clone());
-			let tokens = state.arg.root_tokens(&selector).local_entry();
-			state.queue.enqueue(state.arg.eager, node.clone(), tokens)?;
+		for id in &state.arg.put {
+			if id.kind().is_object() {
+				let sequence = state.roots.lock().unwrap().next_sequence();
+				let root = crate::root::initial(
+					&state.arg,
+					id.clone().try_into()?,
+					&session.context.principal,
+					sequence,
+				);
+				state.add_root(&root)?;
+			} else {
+				state.roots.lock().unwrap().include(id.clone());
+				let tokens = state
+					.arg
+					.root_tokens(&tg::Selector::Id(id.clone()))
+					.local_entry();
+				state
+					.queue
+					.enqueue_root(true, state.arg.eager, id.clone(), tokens, None, None)?;
+			}
 		}
 
 		// Create the channels.
@@ -109,7 +128,7 @@ impl Component {
 
 		// Create the input future.
 		let input_future = self
-			.sync_put_input_task(session, &state, stream)
+			.sync_put_input_task(session, &state, submissions, stream)
 			.instrument(tracing::Span::current());
 
 		// Create the queue future.

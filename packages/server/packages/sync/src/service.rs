@@ -35,6 +35,7 @@ pub(super) struct SpawnArg {
 	pub(super) graph: Arc<Mutex<Graph>>,
 	pub(super) id: tg::sync::Id,
 	pub(super) principal: tg::Principal,
+	pub(super) roots: Option<crate::get::roots::Sender>,
 }
 
 struct TaskArg {
@@ -45,6 +46,7 @@ struct TaskArg {
 	id: tg::sync::Id,
 	nodes: tokio::sync::mpsc::UnboundedReceiver<Vec<tg::Id>>,
 	principal: tg::Principal,
+	roots: Option<crate::get::roots::Sender>,
 	server: Server,
 	stopper: Stopper,
 }
@@ -156,6 +158,7 @@ impl Reads {
 impl Component {
 	pub(super) fn spawn_sync_service_task(&self, session: &Session, arg: SpawnArg) -> Handle {
 		let SpawnArg {
+			roots,
 			eager,
 			get_sender,
 			graph,
@@ -179,6 +182,7 @@ impl Component {
 						id,
 						nodes,
 						principal,
+						roots,
 						server,
 						stopper,
 					};
@@ -234,6 +238,7 @@ impl Component {
 
 	async fn sync_service_task(&self, arg: TaskArg) -> tg::Result<()> {
 		let TaskArg {
+			roots,
 			eager,
 			mut finish,
 			get_sender,
@@ -286,6 +291,9 @@ impl Component {
 					break Ok(());
 				},
 				result = finish.recv(), if !finish_closed => {
+					if roots.is_some() {
+						break Ok(());
+					}
 					let result = if let Some(result) = result {
 						result
 					} else {
@@ -336,6 +344,10 @@ impl Component {
 						break Err(tg::error!("the sync service stopped"));
 					};
 					let Request::Verify(arg) = request;
+					if let Some(roots) = &roots {
+						roots.send(crate::get::roots::Event::Verify(arg, reply)).ok();
+						continue;
+					}
 					let node = arg.node.clone();
 					let request = Retained { arg, reply };
 					let requests = Self::sync_service_answer(server, &graph, principal, finished.as_ref(), vec![request]);

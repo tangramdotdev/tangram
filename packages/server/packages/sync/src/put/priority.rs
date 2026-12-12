@@ -1,10 +1,6 @@
 use {
 	futures::{Stream, stream},
-	std::{
-		collections::{BTreeMap, BTreeSet},
-		sync::Mutex,
-		time::Duration,
-	},
+	std::{collections::BTreeMap, sync::Mutex, time::Duration},
 	tangram_client::{self as tg, sync::Priority},
 	tokio::{sync::Notify, time::Instant},
 };
@@ -19,19 +15,19 @@ pub(super) struct Queue<T> {
 
 struct State<T> {
 	closed: bool,
-	high: BTreeSet<tg::Id>,
+	orders: BTreeMap<tg::Id, crate::Order>,
 	next: u64,
-	normal: BTreeSet<(tg::Id, u64)>,
-	pending: BTreeMap<(Priority, u64), (tg::Id, T)>,
+	queued: BTreeMap<(tg::Id, u64), crate::Order>,
+	pending: BTreeMap<(crate::Order, u64), (tg::Id, T)>,
 }
 
 impl<T> Queue<T> {
 	pub fn new(capacity: usize) -> Self {
 		let state = State {
 			closed: false,
-			high: BTreeSet::new(),
+			orders: BTreeMap::new(),
 			next: 0,
-			normal: BTreeSet::new(),
+			queued: BTreeMap::new(),
 			pending: BTreeMap::new(),
 		};
 		Self {
@@ -43,39 +39,65 @@ impl<T> Queue<T> {
 	}
 
 	/// Remember the request across stages, including when the node is being authorized.
-	pub fn promote(&self, id: &tg::Id) {
+	pub fn promote(&self, id: &tg::Id, order: crate::Order) {
 		let mut state = self.state.lock().unwrap();
-		if !state.high.insert(id.clone()) {
+		if state.orders.get(id).is_some_and(|old| *old <= order) {
 			return;
 		}
-		while let Some((_, sequence)) = state
-			.normal
-			.range((id.clone(), 0)..=(id.clone(), u64::MAX))
-			.next()
-		{
-			let sequence = *sequence;
-			state.normal.remove(&(id.clone(), sequence));
-			let entry = state.pending.remove(&(Priority::Normal, sequence)).unwrap();
-			state.pending.insert((Priority::High, sequence), entry);
+		state.orders.insert(id.clone(), order);
+		let State {
+			pending, queued, ..
+		} = &mut *state;
+		for ((_, sequence), old) in queued.range_mut((id.clone(), 0)..=(id.clone(), u64::MAX)) {
+			if order < *old {
+				let entry = pending.remove(&(*old, *sequence)).unwrap();
+				pending.insert((order, *sequence), entry);
+				*old = order;
+			}
 		}
 		drop(state);
 		self.changed.notify_one();
 		self.space.notify_waiters();
 	}
 
+	pub fn forget(&self, id: &tg::Id) {
+		self.state.lock().unwrap().orders.remove(id);
+	}
+
 	pub fn push(&self, id: tg::Id, node: T) -> tg::Result<()> {
-		self.state.lock().unwrap().insert(id, node)?;
+		self.push_ordered(id, node, None)
+	}
+
+	pub fn push_ordered(
+		&self,
+		id: tg::Id,
+		node: T,
+		kind: Option<tg::sync::PushKind>,
+	) -> tg::Result<()> {
+		self.state.lock().unwrap().insert(id, node, kind)?;
 		self.changed.notify_one();
 		Ok(())
 	}
 
 	pub async fn send(&self, id: tg::Id, node: T) -> tg::Result<()> {
+		self.send_ordered(id, node, None).await
+	}
+
+	pub async fn send_ordered(
+		&self,
+		id: tg::Id,
+		node: T,
+		kind: Option<tg::sync::PushKind>,
+	) -> tg::Result<()> {
 		loop {
 			let space = self.space.notified();
 			{
 				let mut state = self.state.lock().unwrap();
-				if state.closed || state.pending.len() < self.capacity || state.high.contains(&id) {
-					state.insert(id, node)?;
+				if state.closed
+					|| state.pending.len() < self.capacity
+					|| state.orders.get(&id).is_some_and(|order| order.0.is_high())
+				{
+					state.insert(id, node, kind)?;
 					self.changed.notify_one();
 					return Ok(());
 				}
@@ -108,7 +130,7 @@ impl<T> Queue<T> {
 					let limit = size.min(self.capacity);
 					let until = *deadline.get_or_insert_with(|| Instant::now() + timeout);
 					// Keep partial batches in the queue so a blocked read can preempt them.
-					if priority.is_high()
+					if priority.0.is_high()
 						|| state.closed
 						|| state.pending.len() >= limit
 						|| Instant::now() >= until
@@ -132,23 +154,22 @@ impl<T> Queue<T> {
 }
 
 impl<T> State<T> {
-	fn insert(&mut self, id: tg::Id, node: T) -> tg::Result<()> {
+	fn insert(&mut self, id: tg::Id, node: T, kind: Option<tg::sync::PushKind>) -> tg::Result<()> {
 		if self.closed {
 			return Err(tg::error!("the sync queue is closed"));
 		}
 		let sequence = self.next;
 		self.next += 1;
-		let priority = if self.high.contains(&id) {
-			Priority::High
-		} else {
-			self.normal.insert((id.clone(), sequence));
-			Priority::Normal
-		};
-		self.pending.insert((priority, sequence), (id, node));
+		let mut order = (Priority::Normal, kind);
+		if let Some(&promoted) = self.orders.get(&id) {
+			order = order.min(promoted);
+		}
+		self.queued.insert((id.clone(), sequence), order);
+		self.pending.insert((order, sequence), (id, node));
 		Ok(())
 	}
 
-	fn take(&mut self, priority: Priority, limit: usize) -> Vec<T> {
+	fn take(&mut self, priority: crate::Order, limit: usize) -> Vec<T> {
 		let mut nodes = Vec::new();
 		while nodes.len() < limit
 			&& self
@@ -157,9 +178,7 @@ impl<T> State<T> {
 				.is_some_and(|((p, _), _)| *p == priority)
 		{
 			let ((_, sequence), (id, node)) = self.pending.pop_first().unwrap();
-			if !priority.is_high() {
-				self.normal.remove(&(id, sequence));
-			}
+			self.queued.remove(&(id, sequence));
 			nodes.push(node);
 		}
 		nodes
@@ -182,8 +201,8 @@ mod tests {
 		let batch = queue.batch(8, Duration::from_secs(60));
 		tokio::pin!(batch);
 		assert!(batch.as_mut().now_or_never().is_none());
-		queue.promote(&urgent);
-		queue.promote(&urgent);
+		queue.promote(&urgent, (Priority::High, None));
+		queue.promote(&urgent, (Priority::High, None));
 		assert_eq!(batch.await, Some(vec![1]));
 		queue.push(id(), 2).unwrap();
 		queue.close();
@@ -199,7 +218,7 @@ mod tests {
 		let send = queue.send(urgent.clone(), 1);
 		tokio::pin!(send);
 		assert!(send.as_mut().now_or_never().is_none());
-		queue.promote(&urgent);
+		queue.promote(&urgent, (Priority::High, None));
 		send.await.unwrap();
 		assert_eq!(queue.batch(1, Duration::ZERO).await, Some(vec![1]));
 		let blocked = queue.send(id(), 2);
@@ -208,5 +227,56 @@ mod tests {
 		queue.close();
 		assert!(blocked.await.is_err());
 		assert_eq!(queue.batch(1, Duration::ZERO).await, Some(vec![0]));
+	}
+
+	#[tokio::test]
+	async fn orders_all_four_kinds_within_each_priority() {
+		use tg::sync::PushKind;
+		let queue = Queue::new(16);
+		let kinds = [
+			PushKind::ScheduledCommand,
+			PushKind::ScheduledOutcome,
+			PushKind::ShortcutOutcome,
+			PushKind::ShortcutCommand,
+		];
+		for priority in [Priority::Normal, Priority::High] {
+			for kind in kinds.into_iter().rev() {
+				let id = id();
+				if priority.is_high() {
+					queue.promote(&id, (priority, Some(kind)));
+				}
+				queue
+					.push_ordered(id, (priority, kind), Some(kind))
+					.unwrap();
+			}
+		}
+		queue.close();
+		for priority in [Priority::High, Priority::Normal] {
+			for kind in kinds {
+				assert_eq!(
+					queue.batch(16, Duration::ZERO).await,
+					Some(vec![(priority, kind)])
+				);
+			}
+		}
+	}
+
+	#[tokio::test]
+	async fn promotes_once_and_preserves_fifo() {
+		use tg::sync::PushKind;
+		let queue = Queue::new(8);
+		let first = id();
+		queue
+			.push_ordered(first.clone(), 1, Some(PushKind::ShortcutCommand))
+			.unwrap();
+		queue
+			.push_ordered(id(), 2, Some(PushKind::ScheduledCommand))
+			.unwrap();
+		let order = (Priority::Normal, Some(PushKind::ScheduledCommand));
+		queue.promote(&first, order);
+		queue.promote(&first, order);
+		queue.close();
+		assert_eq!(queue.batch(8, Duration::ZERO).await, Some(vec![1, 2]));
+		assert!(queue.batch(8, Duration::ZERO).await.is_none());
 	}
 }

@@ -20,10 +20,12 @@ mod nodes;
 mod output;
 mod pending;
 mod queue;
+pub(super) mod roots;
 mod store;
 
 pub(super) struct SyncGetArg {
 	pub(super) graph: Arc<Mutex<Graph>>,
+	pub(super) roots: Option<crate::Submissions>,
 	pub(super) sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
 	pub(super) stream: BoxStream<'static, tg::sync::PutMessage>,
 	pub(super) sync_arg: tg::sync::Arg,
@@ -39,6 +41,7 @@ pub(super) struct State {
 	pending: Mutex<BTreeSet<tg::Id>>,
 	progress: Progress,
 	queue: Queue,
+	roots: Option<roots::Handle>,
 	sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
 	pub(super) service: service::Handle,
 }
@@ -70,6 +73,7 @@ impl Component {
 
 	pub(super) async fn sync_get(&self, session: &Session, arg: SyncGetArg) -> tg::Result<()> {
 		let SyncGetArg {
+			roots,
 			graph,
 			sender,
 			stream,
@@ -97,13 +101,27 @@ impl Component {
 		);
 
 		// Create the state.
+		let runner = match &sync_arg.sync {
+			Some(tg::sync::Join::Runner(runner)) => Some(runner.clone()),
+			_ => None,
+		};
+		let open = runner.is_some() || roots.is_some();
+		let (events, receiver) = tokio::sync::mpsc::unbounded_channel();
 		let id = sync_arg
 			.sync
 			.as_ref()
 			.and_then(tg::sync::Join::sync)
-			.map_or_else(tg::sync::Id::new, |sync| sync.node.clone());
+			.map_or_else(
+				|| {
+					runner
+						.as_ref()
+						.map_or_else(tg::sync::Id::new, tg::sync::Id::with_runner)
+				},
+				|sync| sync.node.clone(),
+			);
 		let get_sender = Arc::new(Mutex::new(Some(sender.clone())));
 		let service_arg = service::SpawnArg {
+			roots: open.then(|| events.clone()),
 			eager: sync_arg.eager,
 			get_sender: get_sender.clone(),
 			graph: graph.clone(),
@@ -112,6 +130,7 @@ impl Component {
 		};
 		let service = self.spawn_sync_service_task(session, service_arg);
 		let state = Arc::new(State {
+			roots: open.then(|| roots::Handle::new(events)),
 			arg: sync_arg,
 			get_sender,
 			graph,
@@ -137,7 +156,7 @@ impl Component {
 			let state = state.clone();
 			move |completion| {
 				state.get_sender.lock().unwrap().take();
-				if completion.enqueued {
+				if completion.enqueued || open {
 					state.service.finish(completion.result);
 				} else {
 					component.spawn_sync_get_index_partial_task(&session, state, completion.result);
@@ -146,9 +165,7 @@ impl Component {
 		});
 		let result = async {
 			// Enqueue the nodes.
-			let nodes_future =
-				Self::sync_get_nodes(&state.arg, &state.graph, &state.queue, &state.sender);
-
+			let nodes_future = self.sync_get_nodes(session, &state, runner, roots, receiver);
 			// Create the channels.
 			let config = &session.server.config.sync.get;
 			let (store_object_sender, store_object_receiver) =
@@ -251,7 +268,7 @@ impl Component {
 			});
 
 			// Await the futures.
-			let (get, (), (), (), (), ()) = futures::try_join!(
+			futures::try_join!(
 				nodes_future,
 				checkout_future,
 				index_future,
@@ -260,12 +277,13 @@ impl Component {
 				store_future
 			)?;
 
-			// Send the get output before indexing.
-			self.sync_get_output(session, &state, &get).await?;
-
-			// Index the objects, processes, and sandboxes and update the graph permissions.
-			self.sync_get_index_put(session, state.graph.clone(), state.arg.public, &state.id)
-				.await?;
+			// Roots with individual results have already been enqueued.
+			if !open {
+				self.sync_get_output(session, &state, &state.arg.get)
+					.await?;
+				self.sync_get_index_put(session, state.graph.clone(), state.arg.public, &state.id)
+					.await?;
+			}
 			completion.enqueued = true;
 
 			// Stop and await the progress task.
@@ -276,8 +294,10 @@ impl Component {
 				.map_err(|error| tg::error!(!error, "the progress task panicked"))?;
 
 			// Commit the database nodes.
-			self.sync_get_database(session, &state.graph, &state.arg, &state.id)
-				.await?;
+			if !open {
+				self.sync_get_database(session, &state.graph, &state.arg, &state.id)
+					.await?;
+			}
 
 			Ok(())
 		}
@@ -382,6 +402,16 @@ impl Component {
 		let permissions = self
 			.sync_get_authorize_objects(session, graph, sync, ids)
 			.await?;
+		Self::sync_get_touch_objects(session, ids, permissions).await
+	}
+	async fn sync_get_touch_objects(
+		session: &Session,
+		ids: &[tg::object::Id],
+		permissions: Vec<Option<tg::authorization::permission::Set>>,
+	) -> tg::Result<(
+		Vec<Option<tangram_index::object::Object>>,
+		Vec<Option<tg::authorization::permission::Set>>,
+	)> {
 		let mut touch_indices = Vec::new();
 		let mut touch_ids = Vec::new();
 		let mut touch_permissions = Vec::new();
