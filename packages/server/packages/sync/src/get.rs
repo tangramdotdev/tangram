@@ -32,6 +32,8 @@ pub(super) struct SyncGetArg {
 
 pub(super) struct State {
 	pub(super) arg: tg::sync::Arg,
+	pub(super) get_sender:
+		Arc<Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>>,
 	pub(super) graph: Arc<Mutex<Graph>>,
 	pub(super) id: tg::sync::Id,
 	pending: Mutex<BTreeSet<tg::Id>>,
@@ -100,9 +102,17 @@ impl Component {
 			.as_ref()
 			.and_then(tg::sync::Join::sync)
 			.map_or_else(tg::sync::Id::new, |sync| sync.node.clone());
-		let service = self.spawn_sync_service_task(session, graph.clone(), &id);
+		let get_sender = Arc::new(Mutex::new(Some(sender.clone())));
+		let service_arg = service::SpawnArg {
+			eager: sync_arg.eager,
+			get_sender: get_sender.clone(),
+			graph: graph.clone(),
+			id: id.clone(),
+		};
+		let service = self.spawn_sync_service_task(session, service_arg);
 		let state = Arc::new(State {
 			arg: sync_arg,
+			get_sender,
 			graph,
 			id,
 			pending: Mutex::default(),
@@ -125,6 +135,7 @@ impl Component {
 			let session = session.clone();
 			let state = state.clone();
 			move |completion| {
+				state.get_sender.lock().unwrap().take();
 				if completion.enqueued {
 					state.service.finish(completion.result);
 				} else {

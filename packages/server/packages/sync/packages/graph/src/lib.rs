@@ -584,7 +584,7 @@ impl Graph {
 			.or_insert_with(|| Node::for_id(id))
 			.unwrap_database_mut();
 		node.local_tokens.inherit(tokens);
-		let enqueue_descendants = node.remote_descendants.request(descendants, false);
+		let enqueue_descendants = node.remote_descendants.request(descendants, false, false);
 		let send = !node.remote_requested && (!node.remote_sent || node.remote_missing);
 		if !node.remote_sent || node.remote_missing {
 			node.remote_selectors.insert(selector);
@@ -618,7 +618,7 @@ impl Graph {
 			.or_insert_with(|| Node::for_id(id))
 			.unwrap_database_mut();
 		node.local_tokens.inherit(tokens);
-		let enqueue_descendants = node.remote_descendants.request(descendants, false);
+		let enqueue_descendants = node.remote_descendants.request(descendants, false, false);
 		let send = !node.remote_requested && (!node.remote_sent || node.remote_missing);
 		if send {
 			node.remote_requested = true;
@@ -1184,6 +1184,104 @@ impl Graph {
 		self.update_remote_ends(end_indices);
 	}
 
+	#[must_use]
+	pub fn contains_node(&self, id: &tg::Id) -> bool {
+		self.nodes.contains_key(id)
+	}
+
+	#[must_use]
+	pub fn has_local_node_for_service(&self, id: &tg::Id) -> bool {
+		if self.local_roots.contains(id) {
+			return true;
+		}
+		match self.nodes.get(id) {
+			Some(Node::Object(node)) => {
+				!node.parents.is_empty()
+					|| node.requested.is_some()
+					|| node.marked
+					|| node.children.is_some()
+					|| !node.local_storage.is_empty()
+					|| node
+						.local_permissions
+						.is_some_and(|permissions| !permissions.is_empty())
+			},
+			Some(Node::Process(node)) => {
+				!node.parents.is_empty()
+					|| node.requested.is_some()
+					|| node.marked
+					|| node.data.is_some()
+					|| !node.local_storage.is_empty()
+					|| node
+						.local_permissions
+						.is_some_and(|permissions| !permissions.is_empty())
+			},
+			Some(
+				Node::Group(node)
+				| Node::Organization(node)
+				| Node::Sandbox(node)
+				| Node::Secret(node)
+				| Node::Tag(node)
+				| Node::User(node),
+			) => node.local_requested || node.local_message.is_some(),
+			None => false,
+		}
+	}
+
+	#[must_use]
+	pub fn node_local_received(&self, id: &tg::Id) -> bool {
+		match self.nodes.get(id) {
+			Some(Node::Object(node)) => {
+				node.marked
+					|| node.children.is_some()
+					|| node.local_end
+					|| node.local_storage.contains(tg::object::storage::Set::NODE)
+			},
+			Some(Node::Process(node)) => {
+				node.marked
+					|| node.data.is_some()
+					|| node.local_end
+					|| node.local_storage.contains(tg::process::storage::Set::NODE)
+			},
+			Some(
+				Node::Group(node)
+				| Node::Organization(node)
+				| Node::Sandbox(node)
+				| Node::Secret(node)
+				| Node::Tag(node)
+				| Node::User(node),
+			) => node.local_message.is_some(),
+			None => false,
+		}
+	}
+
+	#[must_use]
+	pub fn object_remote_missing(&self, id: &tg::object::Id) -> bool {
+		self.nodes
+			.get(&tg::Id::from(id.clone()))
+			.is_some_and(|node| node.unwrap_object_ref().remote_missing)
+	}
+
+	#[must_use]
+	pub fn process_remote_missing(&self, id: &tg::process::Id) -> bool {
+		self.nodes
+			.get(&tg::Id::from(id.clone()))
+			.is_some_and(|node| node.unwrap_process_ref().remote_missing)
+	}
+
+	#[must_use]
+	pub fn object_remote_sent(&self, id: &tg::object::Id) -> bool {
+		self.nodes
+			.get(&tg::Id::from(id.clone()))
+			.is_some_and(|node| node.unwrap_object_ref().remote_sent)
+	}
+
+	#[must_use]
+	pub fn process_remote_sent(&self, id: &tg::process::Id) -> bool {
+		self.nodes
+			.get(&tg::Id::from(id.clone()))
+			.is_some_and(|node| node.unwrap_process_ref().remote_sent)
+	}
+
 	pub fn update_object_remote(
 		&mut self,
 		descendants: bool,
@@ -1191,6 +1289,28 @@ impl Graph {
 		parent: Option<tg::Id>,
 		kind: Option<ObjectKind>,
 		availability: Option<&tg::object::Availability>,
+	) -> (RemoteAction, Option<tg::object::Availability>) {
+		self.update_object_remote_with_priority(
+			descendants,
+			false,
+			id,
+			parent,
+			kind,
+			availability,
+			tg::sync::Priority::Normal,
+		)
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	pub fn update_object_remote_with_priority(
+		&mut self,
+		descendants: bool,
+		eager: bool,
+		id: &tg::object::Id,
+		parent: Option<tg::Id>,
+		kind: Option<ObjectKind>,
+		availability: Option<&tg::object::Availability>,
+		priority: tg::sync::Priority,
 	) -> (RemoteAction, Option<tg::object::Availability>) {
 		// Get or create the node.
 		let entry = self.nodes.entry(id.clone().into());
@@ -1209,9 +1329,13 @@ impl Graph {
 				.remote_availability
 				.as_ref()
 				.is_some_and(|availability| availability.subtree);
-			let enqueue_descendants = node.remote_descendants.request(descendants, complete);
-			let send =
-				!complete && !node.remote_missing && !node.remote_requested && !node.remote_sent;
+			let enqueue_descendants = node
+				.remote_descendants
+				.request(descendants, eager, complete);
+			let send = !complete
+				&& !node.remote_missing
+				&& !node.remote_sent
+				&& (!node.remote_requested || priority.is_high());
 			if send {
 				node.remote_requested = true;
 			}
@@ -1386,6 +1510,25 @@ impl Graph {
 		parent: Option<tg::Id>,
 		availability: Option<&tg::process::Availability>,
 	) -> (RemoteAction, Option<tg::process::Availability>) {
+		self.update_process_remote_with_priority(
+			descendants,
+			false,
+			id,
+			parent,
+			availability,
+			tg::sync::Priority::Normal,
+		)
+	}
+
+	pub fn update_process_remote_with_priority(
+		&mut self,
+		descendants: bool,
+		eager: bool,
+		id: &tg::process::Id,
+		parent: Option<tg::Id>,
+		availability: Option<&tg::process::Availability>,
+		priority: tg::sync::Priority,
+	) -> (RemoteAction, Option<tg::process::Availability>) {
 		let available = self
 			.nodes
 			.get(&tg::Id::from(id.clone()))
@@ -1405,9 +1548,13 @@ impl Graph {
 
 		// Update the remote state.
 		let action = if availability.is_none() {
-			let enqueue_descendants = node.remote_descendants.request(descendants, available);
-			let send =
-				!available && !node.remote_missing && !node.remote_requested && !node.remote_sent;
+			let enqueue_descendants =
+				node.remote_descendants
+					.request(descendants, eager, available);
+			let send = !available
+				&& !node.remote_missing
+				&& !node.remote_sent
+				&& (!node.remote_requested || priority.is_high());
 			if send {
 				node.remote_requested = true;
 			}
@@ -3113,9 +3260,11 @@ impl ProcessNode {
 }
 
 impl Descendants {
-	fn request(&mut self, enabled: bool, complete: bool) -> bool {
-		let enqueue = enabled && !self.requested && !complete;
+	fn request(&mut self, enabled: bool, eager: bool, complete: bool) -> bool {
+		let upgrade = enabled && eager && !self.eager;
+		let enqueue = enabled && (!self.requested || upgrade) && !complete;
 		self.requested |= enabled;
+		self.eager |= enabled && eager;
 		if enqueue {
 			self.sent = false;
 		}
