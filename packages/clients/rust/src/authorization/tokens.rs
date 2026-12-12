@@ -223,64 +223,48 @@ impl Entry {
 		if self.authorization.len() <= 1 {
 			return;
 		}
-		// Compare proofs only within the same resource, so that among equivalent proofs the one that expires last is kept, with the encoded token breaking remaining ties.
-		let mut authorization = std::mem::take(&mut self.authorization);
-		authorization.sort_by_cached_key(|token| {
-			(std::cmp::Reverse(token.body.expires_at), token.to_string())
-		});
-		let mut resources = BTreeMap::<tg::Id, Vec<tg::authorization::Token>>::new();
-		for token in authorization {
-			let proofs = resources.entry(token.body.resource.clone()).or_default();
-			if proofs.iter().any(|existing| existing.covers(&token)) {
+		// Keep the proofs for distinct syncs independent, even when a bearer token authorizes the same object.
+		let mut groups = BTreeMap::new();
+		for token in &self.authorization {
+			let key = (&token.body.resource, token.body.scope());
+			groups.entry(key).or_insert_with(Vec::new).push(token);
+		}
+
+		// A subtree token on the receiving object replaces inherited tokens within its scope.
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		let scopes = self
+			.authorization
+			.iter()
+			.filter(|token| resource.is_some_and(|id| token.authorizes(id, subtree)))
+			.map(|token| token.body.scope())
+			.collect::<std::collections::BTreeSet<_>>();
+		let mut retained = Vec::new();
+		for ((id, scope), mut group) in groups {
+			if resource.is_some_and(|resource| resource != id)
+				&& (scopes.contains(&None) || scopes.contains(&scope))
+			{
 				continue;
 			}
-			proofs.retain(|existing| {
-				!(token.covers(existing)
-					&& (!existing.body.is_scoped()
-						|| token.body.expires_at >= existing.body.expires_at))
+			group.sort_by_cached_key(|token| {
+				(std::cmp::Reverse(token.body.expires_at), token.to_string())
 			});
-			proofs.push(token);
-		}
-		self.authorization = resources.into_values().flatten().collect();
-
-		if let Some(resource) = resource {
-			if self
-				.authorization
-				.iter()
-				.any(|token| token.authorizes_object_subtree(resource))
-			{
-				self.authorization
-					.retain(|token| token.body.resource == *resource);
-			} else {
-				let subtree = tg::authorization::Permission::Object(
-					tg::authorization::permission::object::Permission::Subtree,
-				);
-				let scopes = self
-					.authorization
-					.iter()
-					.filter(|token| token.body.is_scoped() && token.authorizes(resource, subtree))
-					.map(|token| {
-						(
-							token.body.subject.clone(),
-							token.body.sync.clone(),
-							token.body.root.clone(),
-						)
-					})
-					.collect::<std::collections::BTreeSet<_>>();
-				if !scopes.is_empty() {
-					self.authorization.retain(|token| {
-						token.body.resource == *resource
-							|| !token.body.is_scoped()
-							|| !scopes.contains(&(
-								token.body.subject.clone(),
-								token.body.sync.clone(),
-								token.body.root.clone(),
-							))
-					});
+			let mut proofs: Vec<&tg::authorization::Token> = Vec::new();
+			for &token in &group {
+				if proofs.iter().any(|proof| proof.covers(token)) {
+					continue;
 				}
+				proofs.retain(|proof| {
+					(scope.is_some() && proof.body.expires_at > token.body.expires_at)
+						|| !token.covers(proof)
+				});
+				proofs.push(token);
 			}
+			retained.extend(proofs.into_iter().cloned());
 		}
-		self.authorization.sort_by_cached_key(ToString::to_string);
+		retained.sort_by_cached_key(ToString::to_string);
+		self.authorization = retained;
 	}
 }
 
