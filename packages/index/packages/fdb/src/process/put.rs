@@ -20,8 +20,8 @@ impl Index {
 		let key = Key::Process(crate::process::Key::Process(id.clone()));
 		let key = Self::pack(subspace, &key);
 
-		// Get the existing process, the existing data when the validation compares another principal's data, and whether the parent accepts the process as a child concurrently.
-		let compare = arg.data.is_some() && arg.principal != tg::Principal::Process(id.clone());
+		// Get the existing process, the existing data when the merge compares the data, and whether the parent accepts the process as a child concurrently.
+		let compare = arg.compares_data();
 		let process = Self::try_get_process_with_transaction(txn, subspace, id);
 		let data = async {
 			if !compare {

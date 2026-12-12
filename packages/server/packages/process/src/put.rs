@@ -224,6 +224,7 @@ impl Component {
 			parent: None,
 			permissions: Vec::new(),
 			principal: principal.clone(),
+			require_match: false,
 			sandbox: None,
 			sequence,
 			storage: tg::process::storage::Set::NODE,

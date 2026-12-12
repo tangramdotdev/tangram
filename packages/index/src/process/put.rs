@@ -86,6 +86,10 @@ pub struct Arg {
 	#[tangram_serialize(id = 19)]
 	pub principal: tg::Principal,
 
+	/// Require even root and the process itself to match the indexed data and children before the caller uses them as proof.
+	#[tangram_serialize(default, id = 26, skip_serializing_if = "is_default")]
+	pub require_match: bool,
+
 	/// Register sandbox membership during verified process initialization; ordinary writes leave this unset.
 	#[tangram_serialize(id = 9)]
 	pub sandbox: Option<tg::sandbox::Id>,
@@ -160,23 +164,32 @@ pub struct Unfinished {
 }
 
 impl Arg {
-	/// Whether the merge reads the existing data, which it compares with the arg's data.
+	/// Whether the merge compares the put's data with the existing data.
+	#[must_use]
+	pub fn compares_data(&self) -> bool {
+		self.data.is_some()
+			&& (self.require_match || self.principal != tg::Principal::Process(self.id.clone()))
+	}
+
+	/// Whether the merge reads the existing data for comparison or to complete a finished record.
 	#[must_use]
 	pub fn reads_data(&self, existing: Option<&super::Process>) -> bool {
 		let status = existing.and_then(|existing| existing.status);
-		self.data.is_some()
-			&& status.is_some_and(|status| {
-				self.principal != tg::Principal::Process(self.id.clone()) || status.is_finished()
-			})
+		status.is_some_and(|status| {
+			self.compares_data() || (self.data.is_some() && status.is_finished())
+		})
 	}
 
 	/// Whether the merge compares the arg's children with the existing children, which the index reads for it.
 	#[must_use]
 	pub fn compares_children(&self, existing: Option<&super::Process>) -> bool {
 		existing.is_some_and(|existing| existing.set.children)
-			&& !self.principal.is_root()
-			&& self.principal != tg::Principal::Process(self.id.clone())
 			&& self.children.is_some()
+			&& (self.require_match || !self.can_set_children())
+	}
+
+	fn can_set_children(&self) -> bool {
+		self.principal.is_root() || self.principal == tg::Principal::Process(self.id.clone())
 	}
 
 	/// The sandbox whose record the merge reads, which is the sandbox of a process's first write of data with a boot, which the end of the boot applies to. A process whose unfinished record already exists needs no read, because the end of its boot by the sandbox's scheduler failed it in the same transaction, and its holder writes nothing at or above its own end.
@@ -206,18 +219,15 @@ impl Arg {
 			if let Err(error) = self.validate_existing(existing, context.data)? {
 				return Ok(Err(error));
 			}
-			if !self.principal.is_root()
-				&& self.principal != tg::Principal::Process(self.id.clone())
-				&& self.children.is_some()
+			if self.children.is_some() && !existing.set.children && !self.can_set_children() {
+				return Ok(Err(tg::error!(
+					"cannot verify the existing process children"
+				)));
+			}
+			if self.compares_children(Some(existing))
+				&& let Err(error) = self.validate_children(context.children.unwrap_or_default())?
 			{
-				if !existing.set.children {
-					return Ok(Err(tg::error!(
-						"cannot verify the existing process children"
-					)));
-				}
-				if let Err(error) = self.validate_children(context.children.unwrap_or_default())? {
-					return Ok(Err(error));
-				}
+				return Ok(Err(error));
 			}
 		}
 
@@ -497,7 +507,7 @@ impl Arg {
 		}
 
 		// Accept the process's own writes in any order, which the merge orders, keeping the first end that arrives.
-		if self.principal == tg::Principal::Process(self.id.clone()) {
+		if !self.compares_data() {
 			return Ok(Ok(()));
 		}
 
@@ -630,6 +640,7 @@ impl Arg {
 			parent: None,
 			permissions: Vec::new(),
 			principal: tg::Principal::Process(id.clone()),
+			require_match: false,
 			sandbox: None,
 			sequence: end.sequence,
 			storage: Set::default(),

@@ -1,8 +1,5 @@
 use {
-	crate::{
-		Component,
-		{get::State, graph::UpdateObjectLocalArg, graph::UpdateProcessLocalArg},
-	},
+	crate::{Component, get::State, graph::UpdateObjectLocalArg},
 	futures::{StreamExt as _, stream::BoxStream},
 	tangram_client::prelude::*,
 	tangram_server_core::Session,
@@ -201,26 +198,7 @@ impl Component {
 					let data: tg::process::Data = serde_json::from_slice(&message.bytes)
 						.map_err(|error| tg::error!(!error, "failed to deserialize the process"))?;
 					let data = data.without_location_and_tokens();
-					let bytes = serde_json::to_vec(&data)
-						.map_err(|error| tg::error!(!error, "failed to serialize the process"))?;
-
-					// Update the graph with data and metadata.
-					let metadata = message.metadata.clone();
-					let arg = UpdateProcessLocalArg {
-						data: Some(&data),
-						id: &message.id,
-						marked: None,
-						metadata,
-						permissions: None,
-						requested: None,
-						storage: None,
-					};
-					state.graph.lock().unwrap().update_process_local(arg);
-
-					// Check if all roots are available and close the queue if so.
-					if state.graph.lock().unwrap().end_local() {
-						state.queue.close();
-					}
+					tangram_server_process_common::validate_process_data(&data)?;
 
 					if eager {
 						// Send to the index task.
@@ -231,35 +209,13 @@ impl Component {
 						index_process_sender.send(node).await.map_err(|_| {
 							tg::error!("failed to send the process to the index task")
 						})?;
-					} else {
-						// Enqueue the children as necessary.
-						let availability = state
-							.graph
-							.lock()
-							.unwrap()
-							.get_process_local_availability(&message.id);
-						let id = tg::Id::from(message.id.clone());
-						let (local_tokens, remote_tokens) = {
-							let graph = state.graph.lock().unwrap();
-							(
-								graph.get_node_local_tokens(&id),
-								graph.get_node_remote_tokens(&id),
-							)
-						};
-						Self::sync_get_enqueue_process_children(
-							state,
-							&message.id,
-							&data,
-							Some(&availability),
-							&local_tokens,
-							&remote_tokens,
-						);
 					}
 
-					// Send to the store task.
+					// Let the store task publish the process to the graph after the index accepts it.
 					let node = super::store::ProcessNode {
+						data,
+						eager,
 						id: message.id,
-						bytes: bytes.into(),
 						metadata: message.metadata,
 					};
 					store_process_sender

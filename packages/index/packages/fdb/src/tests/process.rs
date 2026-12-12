@@ -65,6 +65,7 @@ fn process_arg(id: &tg::process::Id, data: tg::process::Data) -> tangram_index::
 		parent: None,
 		permissions: Vec::new(),
 		principal: tg::Principal::Process(id.clone()),
+		require_match: false,
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,

@@ -1384,6 +1384,7 @@ impl Component {
 							parent: None,
 							permissions: Vec::new(),
 							principal: session.context.principal.clone(),
+							require_match: false,
 							sandbox: None,
 							sequence: 0,
 							storage,
