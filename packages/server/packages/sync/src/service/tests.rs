@@ -233,6 +233,32 @@ async fn a_blocked_read_survives_a_full_channel_and_stops_at_end() {
 	assert!(receiver.try_recv().is_err());
 }
 
+#[tokio::test]
+async fn upgrade_a_queued_read_before_sending() {
+	let graph = graph();
+	let mut reads = super::Reads::default();
+	let id = tg::object::Id::from(tg::blob::Id::new(b"upgrade"));
+	graph.lock().unwrap().insert_local_root(id.clone().into());
+	for storage in [
+		tg::object::storage::Set::NODE,
+		tg::object::storage::Set::SUBTREE,
+	] {
+		let arg = protocol::VerifyArg::object(
+			id.clone(),
+			tg::authorization::permission::object::Set::NODE,
+			storage,
+		);
+		reads.request(&graph.lock().unwrap(), &arg);
+	}
+	let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+	reads.send(&Mutex::new(Some(sender)), false).await;
+	let tg::sync::GetMessage::Node(node) = receiver.try_recv().unwrap().unwrap() else {
+		panic!()
+	};
+	assert!(node.descendants);
+	assert!(reads.pending.is_empty());
+}
+
 fn graph() -> Mutex<Graph> {
 	let arg = tg::sync::Arg::default();
 	Mutex::new(Graph::new(&arg, false))

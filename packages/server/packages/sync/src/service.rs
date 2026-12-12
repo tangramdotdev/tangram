@@ -52,7 +52,13 @@ struct TaskArg {
 #[derive(Default)]
 struct Reads {
 	pending: VecDeque<tg::Id>,
-	requested: BTreeMap<tg::Id, bool>,
+	requested: BTreeMap<tg::Id, Read>,
+}
+
+#[derive(Default)]
+struct Read {
+	descendants: bool,
+	queued: bool,
 }
 
 /// A request that waits until the sync can answer it.
@@ -92,7 +98,7 @@ impl Reads {
 		if self
 			.requested
 			.get(&arg.node)
-			.is_some_and(|subtree| *subtree || !descendants)
+			.is_some_and(|read| read.descendants || !descendants)
 			|| !graph.has_local_node_for_service(&arg.node)
 			|| (!descendants && graph.node_local_received(&arg.node))
 			|| arg
@@ -102,8 +108,12 @@ impl Reads {
 		{
 			return;
 		}
-		self.requested.insert(arg.node.clone(), descendants);
-		self.pending.push_back(arg.node.clone());
+		let read = self.requested.entry(arg.node.clone()).or_default();
+		read.descendants = descendants;
+		if !read.queued {
+			read.queued = true;
+			self.pending.push_back(arg.node.clone());
+		}
 	}
 
 	/// Wait for channel capacity without holding the lock or blocking other verification requests.
@@ -128,8 +138,10 @@ impl Reads {
 			return;
 		}
 		let id = self.pending.pop_front().unwrap();
+		let read = self.requested.get_mut(&id).unwrap();
+		read.queued = false;
 		let message = tg::sync::GetNodeMessage {
-			descendants: self.requested[&id],
+			descendants: read.descendants,
 			eager,
 			kind: None,
 			priority: tg::sync::Priority::High,

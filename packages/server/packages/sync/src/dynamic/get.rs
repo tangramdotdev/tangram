@@ -35,7 +35,7 @@ enum Event {
 	Indexed(tg::Result<Vec<Id>>),
 	Input(tg::Result<Option<Message>>),
 	Missing(Key, bool),
-	Rechecked(u64, tg::Result<bool>),
+	Rechecked(u64, tg::Result<Option<Output>>),
 	Root(PutRootMessage, tg::Result<bool>),
 	Stored(Key, Set, tg::Result<tangram_index::object::put::Arg>),
 	Submission(Option<Submission>),
@@ -332,8 +332,10 @@ impl Component {
 					}
 				},
 				Event::Rechecked(waiter, result) => {
-					if state.waiters.contains_key(&waiter) && result.unwrap_or(false) {
-						state.respond(session, waiter, None);
+					if state.waiters.contains_key(&waiter)
+						&& let Ok(Some(output)) = result
+					{
+						state.respond(session, waiter, Some(output));
 					}
 				},
 				Event::Tick => {
@@ -369,23 +371,28 @@ impl State {
 	}
 
 	fn take_request(&mut self, key: &Key) -> bool {
-		self.requests
-			.get_mut(key)
-			.is_some_and(|request| std::mem::take(&mut request.requested))
+		self.requests.get_mut(key).is_some_and(|request| {
+			!self
+				.queued
+				.contains(&(request.order, request.sequence, key.clone()))
+				&& std::mem::take(&mut request.requested)
+		})
+	}
+
+	fn available(&self, id: &Id, subject: &Subject, now: i64) -> bool {
+		self.graph
+			.permissions(id, subject, now)
+			.contains(Set::SUBTREE)
+			&& self
+				.graph
+				.stored(id)
+				.contains(tg::object::storage::Set::SUBTREE)
 	}
 
 	fn add(&mut self, mut root: PutRootMessage, reuse: bool, now: i64) {
 		let key = (root.id.clone(), root.principal.to_subject());
 		self.graph.retain(&key.0);
-		if self
-			.graph
-			.permissions(&key.0, &key.1, now)
-			.contains(Set::SUBTREE)
-			&& self
-				.graph
-				.stored(&key.0)
-				.contains(tg::object::storage::Set::SUBTREE)
-		{
+		if self.available(&key.0, &key.1, now) {
 			self.ready.push(root);
 			return;
 		}
@@ -551,7 +558,13 @@ impl State {
 	}
 
 	fn expand(&mut self, key: Key, now: i64) {
-		let children = self.graph.children(&key.0).clone();
+		let children = self
+			.graph
+			.children(&key.0)
+			.iter()
+			.filter(|id| !self.available(id, &key.1, now))
+			.cloned()
+			.collect::<Vec<_>>();
 		let request = self.requests.get_mut(&key).unwrap();
 		request.waiting_for = None;
 		let order = request.order;
@@ -906,9 +919,9 @@ fn full() -> Set {
 }
 
 // Cover indexing and cleaning between the caller's first lookup and registration.
-async fn recheck(session: &Session, arg: VerifyArg) -> tg::Result<bool> {
+async fn recheck(session: &Session, arg: VerifyArg) -> tg::Result<Option<Output>> {
 	let tg::storage::Set::Object(storage) = arg.storage else {
-		return Ok(false);
+		return Ok(None);
 	};
 	if !storage.is_empty() {
 		let id = Id::try_from(arg.node.clone())?;
@@ -919,14 +932,22 @@ async fn recheck(session: &Session, arg: VerifyArg) -> tg::Result<bool> {
 			.await?
 			.is_some_and(|object| object.storage.contains(storage))
 		{
-			return Ok(false);
+			return Ok(None);
 		}
 	}
+	let tg::authorization::permission::Set::Object(permissions) = arg.permissions else {
+		return Ok(None);
+	};
+	let output = Output::Object(ObjectOutput {
+		permissions,
+		storage,
+		tokens: Vec::new(),
+	});
 	if arg.permissions.is_empty() {
-		return Ok(true);
+		return Ok(Some(output));
 	}
 	if arg.root_permissions.is_some() {
-		return Ok(false);
+		return Ok(None);
 	}
 	let subject = arg.principal.unwrap().to_subject();
 	let checks = std::iter::once(arg.node)
@@ -948,7 +969,7 @@ async fn recheck(session: &Session, arg: VerifyArg) -> tg::Result<bool> {
 			))
 		}
 	});
-	Ok(hit)
+	Ok(hit.then_some(output))
 }
 
 async fn check(
@@ -1238,6 +1259,35 @@ mod tests {
 				.collect::<Vec<_>>(),
 			[0, 1, 2]
 		);
+	}
+
+	#[test]
+	fn reject_a_response_until_the_request_is_sent() {
+		let mut state = State::default();
+		let key = (id(), subject());
+		state.add(root(&key, 0), false, 0);
+		assert!(!state.take_request(&key));
+		assert!(matches!(state.next_message(), GetMessage::Node(_)));
+		assert!(state.take_request(&key));
+		assert!(!state.take_request(&key));
+	}
+
+	#[test]
+	fn reuse_a_proven_child_only_for_the_same_subject() {
+		let mut state = State::default();
+		let child = (id(), subject());
+		state.add(root(&child, 0), false, 0);
+		receive(&mut state, &child, &[]);
+		let parent = (id(), child.1.clone());
+		state.add(root(&parent, 1), false, 0);
+		receive(&mut state, &parent, std::slice::from_ref(&child.0));
+		assert!(state.queued.is_empty());
+		assert_eq!(state.ready.len(), 2);
+		let other = (id(), subject());
+		state.add(root(&other, 2), false, 0);
+		receive(&mut state, &other, std::slice::from_ref(&child.0));
+		assert_eq!(state.queued.len(), 1);
+		assert_eq!(state.ready.len(), 2);
 	}
 
 	#[test]
