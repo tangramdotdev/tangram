@@ -738,7 +738,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 			cleanupExistingVfsState()
 			appendDiagnostic("stopped any existing server and VFS")
 			let process = Process()
-			let vfsBroker = VfsBroker(socketDirectory: homeDirectory)
+			let vfsBroker = VfsBroker(socketDirectory: dataDirectory)
 			try vfsBroker.start()
 			appendDiagnostic("started the VFS broker at \(vfsBroker.socketPath.path())")
 			self.vfsBroker = vfsBroker
