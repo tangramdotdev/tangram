@@ -105,7 +105,7 @@ impl Index {
 
 			let aggregate = match period {
 				tangram_index::usage::Period::Hour(_) => {
-					let (_, aggregate) = crate::propagate!(
+					let (_, aggregate, _) = crate::propagate!(
 						Self::compute_usage_hour_with_transaction(
 							txn,
 							subspace,

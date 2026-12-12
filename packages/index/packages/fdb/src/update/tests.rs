@@ -7,6 +7,7 @@ use {
 };
 
 mod clean;
+mod permission;
 mod storage;
 
 #[tokio::test]
@@ -308,6 +309,141 @@ async fn updates_of_a_node_share_its_partition() {
 	.await;
 }
 
+#[tokio::test]
+async fn permission_updates_propagate_through_a_batch() {
+	run(async |index| {
+		let mut child = directory(&[]);
+		let mut parent = directory(&[("child", child.id.clone())]);
+		let subject = tg::authorization::Subject::User(tg::user::Id::new());
+		let node = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Node,
+		);
+		for object in [&mut parent, &mut child] {
+			let arg = tangram_index::permission::put::Arg {
+				created_at: 0,
+				permissions: node.into(),
+				resource: object.id.clone().into(),
+				source: tangram_index::permission::Source::Direct {
+					expires_at: Some(4_000_000_000),
+				},
+				subject: subject.clone(),
+				time_to_touch: None,
+				version: None,
+			};
+			object.permissions.push(arg);
+		}
+		let arg = tangram_index::permission::get::Arg {
+			resource: parent.id.clone().into(),
+			subject,
+		};
+		put(index, vec![parent, child]).await;
+		drain(index).await;
+
+		// Drain the batch and any updates that the child enqueued for the parent.
+		for _ in 0..10 {
+			let update =
+				crate::tests::update_arg(tangram_index::update::Kind::Permission, 1024, 0, 2);
+			if index.update(update).await.unwrap().count == 0 {
+				let permissions = index.get_permissions(&[arg]).await.unwrap();
+				let subtree = tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				);
+				assert!(permissions[0].contains(&subtree));
+				return;
+			}
+		}
+		panic!("the permission updates did not drain");
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn aggregation_carries_storage_forward_for_each_account() {
+	run(async |index| {
+		let accounts = [1, 2].map(|count| {
+			(
+				tangram_index::usage::Account::User(tg::user::Id::new()),
+				count,
+			)
+		});
+		crate::run(&index.database, async |txn| {
+			for (account, count) in &accounts {
+				for hour in [0, 7200] {
+					Index::add_usage_delta(
+						txn,
+						&index.subspace,
+						account,
+						hour,
+						tangram_index::usage::DeltaKind::ObjectCount,
+						*count,
+						0,
+					);
+				}
+			}
+			Ok(ControlFlow::Break(()))
+		})
+		.await
+		.unwrap();
+
+		// The first hour queues the missing middle hour before the last hour can use its total.
+		let mut arg =
+			crate::tests::update_arg(tangram_index::update::Kind::UsageAggregation, 6, 0, 1);
+		arg.now = jiff::Timestamp::from_second(10800).unwrap();
+		arg.delta_time_to_live = std::time::Duration::from_hours(24);
+		index.update(arg).await.unwrap();
+		let period = tangram_index::usage::Period::from_kind_and_start(
+			tangram_index::usage::PeriodKind::Hour,
+			7200,
+		)
+		.unwrap();
+		for (account, count) in &accounts {
+			let aggregate = crate::run(&index.database, async |txn| {
+				Index::try_get_usage_aggregate_with_transaction(
+					txn,
+					&index.subspace,
+					account,
+					0,
+					period,
+				)
+				.await
+			})
+			.await
+			.unwrap()
+			.unwrap();
+			assert_eq!(aggregate.object_count, i128::from(*count) * 2);
+		}
+	})
+	.await;
+}
+
+fn process(id: tg::process::Id, command: tg::object::Id) -> tangram_index::process::put::Arg {
+	tangram_index::process::put::Arg {
+		account: None,
+		boot: None,
+		cached: false,
+		captures: tangram_index::capture::Captures::default(),
+		children: None,
+		command: Some(vec![command.clone()]),
+		command_id: command,
+		data: None,
+		error: None,
+		id: id.clone(),
+		location: None,
+		log: None,
+		metadata: tg::process::Metadata::default(),
+		options: tg::referent::Options::default(),
+		output: None,
+		parent: None,
+		permissions: Vec::new(),
+		principal: tg::Principal::Process(id),
+		sandbox: None,
+		sequence: 0,
+		storage: tg::process::storage::Set::NODE,
+		time_to_touch: std::time::Duration::ZERO,
+		touched_at: 0,
+	}
+}
+
 async fn run(test: impl AsyncFnOnce(&Index)) {
 	let partition_totals = crate::PartitionTotals {
 		cleaning: 2,
@@ -343,7 +479,7 @@ async fn run_with_partition_totals(
 		read_batch_size: 1,
 		read_concurrency: 4,
 		read_queue_size: 256,
-		storage_relation_batch_size: 8,
+		storage_relation_batch_size: 1024,
 		transaction_size_limit: None,
 		usage_aggregation_partition_total: partition_totals.usage_aggregation,
 		usage_propagation_partition_total: partition_totals.usage_propagation,

@@ -22,6 +22,7 @@ pub enum Key {
 	},
 	Delta {
 		account: tangram_index::usage::Account,
+		end: Option<i64>,
 		hour: i64,
 		kind: tangram_index::usage::DeltaKind,
 		partition: u64,

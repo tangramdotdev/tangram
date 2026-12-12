@@ -117,6 +117,7 @@ fn usage_keys_round_trip() {
 		assert_eq!(kind.to_i32(), Some(value));
 		keys.push(crate::usage::Key::Delta {
 			account: account.clone(),
+			end: None,
 			hour: 2 * 60 * 60,
 			kind,
 			partition: 5,

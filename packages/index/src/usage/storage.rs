@@ -1,4 +1,5 @@
 use {
+	std::collections::BTreeMap,
 	tangram_client::prelude::*,
 	tg::authorization::permission::{Set, object, process},
 };
@@ -9,6 +10,10 @@ pub mod put;
 	Clone, Debug, Eq, PartialEq, tangram_serialize::Deserialize, tangram_serialize::Serialize,
 )]
 pub struct Entry {
+	// Entries written before attribution tracking have no reliable start time.
+	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
+	attribution: Option<Attribution>,
+
 	#[tangram_serialize(id = 2)]
 	pub permissions: tg::authorization::permission::Set,
 
@@ -18,6 +23,32 @@ pub struct Entry {
 
 	#[tangram_serialize(id = 1)]
 	pub touched_at: i64,
+}
+
+#[derive(
+	Clone, Debug, Eq, PartialEq, tangram_serialize::Deserialize, tangram_serialize::Serialize,
+)]
+struct Attribution {
+	// Use the first inherited attachment for cleanup until the account touches the entry directly.
+	#[tangram_serialize(id = 3)]
+	inherited: bool,
+
+	#[tangram_serialize(id = 0)]
+	partition: u64,
+
+	// Group the permissions by the first attachment that supplied them.
+	#[tangram_serialize(id = 1)]
+	permissions: BTreeMap<i64, Set>,
+
+	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
+	started_at: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Adjustment {
+	pub end: i64,
+	pub partition: u64,
+	pub start: i64,
 }
 
 #[must_use]
@@ -84,21 +115,129 @@ pub fn retained_permissions(stored: Set, retaining: Set) -> Set {
 
 impl Entry {
 	#[must_use]
-	pub fn stores_node(&self) -> bool {
-		let required = match self.permissions {
-			tg::authorization::permission::Set::Object(_) => tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Node,
-			),
-			tg::authorization::permission::Set::Process(_) => {
-				tg::authorization::Permission::Process(
-					tg::authorization::permission::process::Permission::Node,
-				)
-			},
-			_ => return false,
+	pub fn new(permissions: Set, touched_at: i64, partition: u64, inherited: bool) -> Self {
+		let started_at = stores_node(permissions).then_some(touched_at);
+		let attribution = Attribution {
+			inherited,
+			partition,
+			permissions: BTreeMap::from([(touched_at, permissions)]),
+			started_at,
 		};
-		self.permissions
-			.iter()
-			.any(|permission| permission.implies(required))
+		Self {
+			attribution: Some(attribution),
+			permissions,
+			reference_count: 0,
+			touched_at,
+		}
+	}
+
+	/// Merge a grant and report whether to propagate it and which earlier hours to charge.
+	#[must_use]
+	pub fn merge(
+		&mut self,
+		permissions: Set,
+		at: i64,
+		partition: u64,
+	) -> (bool, Option<Adjustment>) {
+		let previous = self.permissions;
+		self.permissions.insert(permissions);
+		let Some(attribution) = &mut self.attribution else {
+			return (previous != self.permissions, None);
+		};
+
+		if attribution.inherited {
+			self.touched_at = self.touched_at.min(at);
+		}
+
+		// Move only the incoming permissions earlier, so a node grant cannot backdate a later subtree grant.
+		let mut earlier = permissions;
+		for (_, granted) in attribution.permissions.range(..=at) {
+			earlier.remove(*granted);
+		}
+		if earlier.is_empty() {
+			return (false, None);
+		}
+		for granted in attribution.permissions.values_mut() {
+			granted.remove(earlier);
+		}
+		attribution
+			.permissions
+			.retain(|_, granted| !granted.is_empty());
+		attribution
+			.permissions
+			.entry(at)
+			.and_modify(|granted| granted.insert(earlier))
+			.or_insert(earlier);
+
+		// Charge the missing interval once, independently of later touches.
+		if !stores_node(earlier) {
+			return (true, None);
+		}
+		let Some(end) = attribution.started_at else {
+			attribution.started_at = Some(at);
+			attribution.partition = partition;
+			return (true, None);
+		};
+		if at >= end {
+			return (true, None);
+		}
+		attribution.started_at = Some(at);
+		let adjustment = Adjustment {
+			end,
+			partition: attribution.partition,
+			start: at,
+		};
+		(
+			true,
+			(at.div_euclid(3600) != end.div_euclid(3600)).then_some(adjustment),
+		)
+	}
+
+	/// Restrict propagation to permissions held at the time of the attachment.
+	#[must_use]
+	pub fn permissions_at(&self, at: i64) -> Set {
+		let Some(attribution) = &self.attribution else {
+			return self.permissions;
+		};
+		let mut permissions = self.permissions.empty_like();
+		for (_, granted) in attribution.permissions.range(..=at) {
+			permissions.insert(*granted);
+		}
+		permissions
+	}
+
+	pub fn retain(&mut self, permissions: Set) {
+		self.permissions = permissions;
+		if let Some(attribution) = &mut self.attribution {
+			if !stores_node(permissions) {
+				attribution.started_at = None;
+			}
+			for granted in attribution.permissions.values_mut() {
+				*granted = retained_permissions(*granted, permissions);
+			}
+			attribution
+				.permissions
+				.retain(|_, granted| !granted.is_empty());
+		}
+	}
+
+	#[must_use]
+	pub fn stores_node(&self) -> bool {
+		stores_node(self.permissions)
+	}
+
+	/// Keep the most recent direct touch independent of the order of inherited attachments.
+	#[must_use]
+	pub fn touch(&mut self, at: i64) -> bool {
+		if let Some(attribution) = &mut self.attribution
+			&& attribution.inherited
+		{
+			attribution.inherited = false;
+		} else if at <= self.touched_at {
+			return false;
+		}
+		self.touched_at = at;
+		true
 	}
 
 	pub fn deserialize(bytes: &[u8]) -> tg::Result<Self> {
@@ -112,9 +251,63 @@ impl Entry {
 	}
 }
 
+fn stores_node(permissions: Set) -> bool {
+	let required = match permissions {
+		tg::authorization::permission::Set::Object(_) => tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Node,
+		),
+		tg::authorization::permission::Set::Process(_) => tg::authorization::Permission::Process(
+			tg::authorization::permission::process::Permission::Node,
+		),
+		_ => return false,
+	};
+	permissions
+		.iter()
+		.any(|permission| permission.implies(required))
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn an_earlier_node_grant_does_not_backdate_a_subtree() {
+		let node = Set::Object(object::Set::NODE);
+		let subtree = Set::Object(object::Set::SUBTREE);
+		let mut entry = Entry::new(subtree, 3600, 2, false);
+		assert!(entry.touch(7200));
+		let adjustment = Adjustment {
+			end: 3600,
+			partition: 2,
+			start: 0,
+		};
+		assert_eq!(entry.merge(node, 0, 1), (true, Some(adjustment)));
+		assert_eq!(entry.touched_at, 7200);
+		assert!(child_permissions(entry.permissions_at(0)).is_empty());
+		assert_eq!(child_permissions(entry.permissions_at(3600)), subtree);
+		let mut entry = Entry::deserialize(&entry.serialize().unwrap()).unwrap();
+		assert_eq!(entry.merge(node, 0, 1), (false, None));
+		assert_eq!(entry.merge(subtree, 0, 1), (true, None));
+		assert_eq!(child_permissions(entry.permissions_at(0)), subtree);
+		entry.retain(node);
+		assert!(child_permissions(entry.permissions_at(3600)).is_empty());
+		assert_eq!(entry.merge(subtree, 7200, 1), (true, None));
+		assert!(child_permissions(entry.permissions_at(3600)).is_empty());
+	}
+
+	#[test]
+	fn legacy_storage_does_not_infer_a_charge_from_a_touch() {
+		let permissions = Set::Object(object::Set::SUBTREE);
+		let entry = Entry {
+			attribution: None,
+			permissions,
+			reference_count: 0,
+			touched_at: 7200,
+		};
+		let mut entry = Entry::deserialize(&entry.serialize().unwrap()).unwrap();
+		assert_eq!(entry.merge(permissions, 0, 1), (false, None));
+		assert_eq!(entry.permissions_at(0), permissions);
+	}
 
 	#[test]
 	fn retained_permissions_preserve_only_shared_access() {

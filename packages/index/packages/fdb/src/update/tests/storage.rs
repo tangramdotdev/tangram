@@ -7,6 +7,147 @@ use {
 };
 
 #[tokio::test]
+async fn shared_storage_uses_the_earliest_attachment_across_pages() {
+	for batch_size in [1, 1024] {
+		super::run(async |index| {
+			index
+				.start_usage(jiff::Timestamp::UNIX_EPOCH)
+				.await
+				.unwrap();
+
+			// Put the shared child beyond the first page of the wide directory.
+			let leaf = super::directory(&[]);
+			let mut children = Vec::from_fn(12, |i| {
+				super::directory(&[(&format!("leaf_{i}"), leaf.id.clone())])
+			});
+			children.sort_by_key(|child| child.id.to_bytes());
+			let names = (0..children.len())
+				.map(|i| format!("c{i}"))
+				.collect::<Vec<_>>();
+			let entries = names
+				.iter()
+				.zip(&children)
+				.map(|(name, child)| (name.as_str(), child.id.clone()))
+				.collect::<Vec<_>>();
+			let wide = super::directory(&entries);
+			let shared = children.last().unwrap().id.clone();
+			let narrow = super::directory(&[("shared", shared.clone())]);
+			let size = wide.metadata.node.size
+				+ leaf.metadata.node.size
+				+ children
+					.iter()
+					.map(|child| child.metadata.node.size)
+					.sum::<u64>();
+			children.extend([leaf, wide.clone(), narrow.clone()]);
+			super::put(index, children).await;
+			super::drain(index).await;
+
+			// Charge the same child through two roots in different hours.
+			for reverse in [false, true] {
+				let account = tangram_index::usage::Account::User(tg::user::Id::new());
+				let mut roots = [(&wide.id, 0), (&narrow.id, 3600)];
+				if reverse {
+					roots.reverse();
+				}
+				for (id, at) in roots {
+					associate(index, &account, id, at).await;
+					if reverse {
+						drain(index).await;
+						let _ = hour(index, &account, 3600).await;
+					}
+				}
+				for _ in 0..200 {
+					let arg = crate::tests::update_arg(
+						tangram_index::update::Kind::UsagePropagation,
+						batch_size,
+						0,
+						2,
+					);
+					if index.update(arg).await.unwrap().count == 0 {
+						break;
+					}
+				}
+				assert!(queue(index).await.is_empty());
+				let stored = entry(index, &account, &shared).await.unwrap();
+				assert_eq!(stored.touched_at, 0);
+				let first = hour(index, &account, 0).await;
+				assert_eq!((first.object_count, first.object_size), (14, size));
+				let second = hour(index, &account, 3600).await;
+				assert_eq!(
+					(second.object_count, second.object_size),
+					(15, size + narrow.metadata.node.size)
+				);
+			}
+		})
+		.await;
+	}
+}
+
+#[tokio::test]
+async fn expired_storage_adjustments_preserve_the_later_charge() {
+	super::run(async |index| {
+		index
+			.start_usage(jiff::Timestamp::UNIX_EPOCH)
+			.await
+			.unwrap();
+		let account = tangram_index::usage::Account::User(tg::user::Id::new());
+		let leaf = super::directory(&[]);
+		let root = super::directory(&[("child", leaf.id.clone())]);
+		super::put(index, vec![leaf.clone(), root.clone()]).await;
+		super::drain(index).await;
+		associate(index, &account, &leaf.id, 0).await;
+		associate(index, &account, &root.id, 7200).await;
+		drain(index).await;
+		let first = hour(index, &account, 0).await;
+		let second = hour(index, &account, 3600).await;
+		let third = hour(index, &account, 7200).await;
+		assert_eq!(
+			(first.object_count, second.object_count, third.object_count),
+			(1, 1, 2)
+		);
+
+		// Deliver an earlier attachment after the first hour has expired.
+		associate(index, &account, &root.id, 0).await;
+		drain(index).await;
+		let mut arg =
+			crate::tests::update_arg(tangram_index::update::Kind::UsageAggregation, 1, 0, 1);
+		arg.now = jiff::Timestamp::from_second(10800).unwrap();
+		arg.delta_time_to_live = std::time::Duration::from_hours(2);
+		assert!(index.update(arg).await.unwrap().count > 0);
+		assert_eq!(hour(index, &account, 0).await, first);
+		let corrected = hour(index, &account, 3600).await;
+		assert_eq!(
+			(corrected.object_count, corrected.object_size),
+			(third.object_count, third.object_size)
+		);
+		assert_eq!(hour(index, &account, 7200).await, third);
+	})
+	.await;
+}
+
+async fn hour(
+	index: &Index,
+	account: &tangram_index::usage::Account,
+	at: i64,
+) -> tangram_index::usage::Aggregate {
+	let now = jiff::Timestamp::from_second(10800).unwrap();
+	let mut arg = crate::tests::update_arg(tangram_index::update::Kind::UsageAggregation, 1, 0, 1);
+	arg.now = now;
+	arg.delta_time_to_live = std::time::Duration::from_hours(24);
+	for _ in 0..100 {
+		if index.update(arg.clone()).await.unwrap().count == 0 {
+			let period = tangram_index::usage::Period::from_kind_and_start(
+				tangram_index::usage::PeriodKind::Hour,
+				at,
+			)
+			.unwrap();
+			return index.get_usage(account, period, now).await.unwrap();
+		}
+	}
+	panic!("the hourly updates did not drain");
+}
+
+#[tokio::test]
 async fn coalesced_storage_puts_preserve_the_oldest_version() {
 	super::run(async |index| puts(index, false).await).await;
 }
@@ -195,6 +336,36 @@ async fn touching_a_missing_object_with_permissions_reports_it_missing() {
 		assert!(objects[0].is_none());
 		drain(index).await;
 		assert!(!associated(index, &account, &leaf.id).await);
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn concurrent_parents_propagate_to_a_shared_child() {
+	super::run(async |index| {
+		let leaf = super::directory(&[]);
+		let child = super::directory(&[("leaf", leaf.id.clone())]);
+		let left = super::directory(&[("left", child.id.clone())]);
+		let right = super::directory(&[("right", child.id.clone())]);
+		super::put(
+			index,
+			vec![left.clone(), right.clone(), child.clone(), leaf.clone()],
+		)
+		.await;
+		super::drain(index).await;
+
+		// Queue a node permission for the child while its parents propagate subtree permissions.
+		let account = tangram_index::usage::Account::User(tg::user::Id::new());
+		associate(index, &account, &left.id, 0).await;
+		associate(index, &account, &right.id, 0).await;
+		let kind = Kind::Usage(UsageKind::Put {
+			account: account.clone(),
+			permissions: object_permissions(tg::authorization::permission::object::Set::NODE),
+			touched_at: 0,
+		});
+		enqueue(index, &child.id, &kind, None).await;
+		drain(index).await;
+		assert!(associated(index, &account, &leaf.id).await);
 	})
 	.await;
 }

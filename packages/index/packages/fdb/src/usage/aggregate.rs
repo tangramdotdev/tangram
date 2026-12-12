@@ -3,12 +3,13 @@ use {
 	foundationdb as fdb, foundationdb_tuple as fdbt,
 	futures::{TryStreamExt as _, future},
 	num_traits::ToPrimitive as _,
-	std::ops::ControlFlow,
+	std::{collections::BTreeMap, ops::ControlFlow},
 	tangram_client::prelude::*,
 };
 
 #[derive(Debug, Default)]
 struct Deltas {
+	adjustments: Vec<PendingAdjustment>,
 	object_count: i128,
 	object_size: i128,
 	process_count: i128,
@@ -21,6 +22,14 @@ struct Deltas {
 	sandbox_storage_reservation: i128,
 }
 
+#[derive(Debug)]
+pub(crate) struct PendingAdjustment {
+	delta: i64,
+	end: i64,
+	key: Vec<u8>,
+	kind: tangram_index::usage::DeltaKind,
+}
+
 impl Index {
 	pub(crate) async fn aggregate_usage_with_transaction(
 		txn: &fdb::Transaction,
@@ -29,64 +38,76 @@ impl Index {
 	) -> tg::Result<ControlFlow<tangram_index::update::Output, fdb::FdbError>> {
 		let current_hour = arg.now.as_second().div_euclid(60 * 60) * 60 * 60;
 		let delta_cutoff = delta_cutoff(arg.now, arg.delta_time_to_live)?;
-		let mut candidates = Vec::new();
-		for partition in arg.partition_start..arg.partition_end {
-			let start = Self::pack(
-				subspace,
-				&(Kind::UsageAggregation.to_i32().unwrap(), partition),
-			);
-			let end = Self::pack(
-				subspace,
-				&(
-					Kind::UsageAggregation.to_i32().unwrap(),
-					partition,
-					current_hour,
-				),
-			);
-			let range = fdb::RangeOption {
-				limit: Some(arg.batch_size.saturating_sub(candidates.len())),
-				mode: fdb::options::StreamingMode::Iterator,
-				..fdb::RangeOption::from((start.as_slice(), end.as_slice()))
-			};
-			let mut entries = txn.get_ranges_keyvalues(range, false);
-			while candidates.len() < arg.batch_size {
-				let result = entries.try_next().await;
-				let Some(entry) = crate::retry!(result) else {
+		let mut count = 0;
+		while count < arg.batch_size {
+			// Read the earliest pending hour for each account in each partition, including any hours queued by the previous round.
+			let mut candidates = BTreeMap::new();
+			let mut remaining = arg.batch_size - count;
+			for partition in arg.partition_start..arg.partition_end {
+				let start = Self::pack(
+					subspace,
+					&(Kind::UsageAggregation.to_i32().unwrap(), partition),
+				);
+				let end = Self::pack(
+					subspace,
+					&(
+						Kind::UsageAggregation.to_i32().unwrap(),
+						partition,
+						current_hour,
+					),
+				);
+				let range = fdb::RangeOption {
+					limit: Some(remaining),
+					mode: fdb::options::StreamingMode::Iterator,
+					..fdb::RangeOption::from((start.as_slice(), end.as_slice()))
+				};
+				let mut entries = txn.get_ranges_keyvalues(range, false);
+				while remaining > 0 {
+					let result = entries.try_next().await;
+					let Some(entry) = crate::retry!(result) else {
+						break;
+					};
+					let Key::Usage(crate::usage::Key::Aggregation {
+						account,
+						hour,
+						partition,
+					}) = Self::unpack(subspace, entry.key())?
+					else {
+						return Err(tg::error!("unexpected key type"));
+					};
+					let std::collections::btree_map::Entry::Vacant(entry) =
+						candidates.entry((partition, account))
+					else {
+						break;
+					};
+					entry.insert(hour);
+					remaining -= 1;
+				}
+				if remaining == 0 {
 					break;
-				};
-				let Key::Usage(crate::usage::Key::Aggregation {
-					account,
-					hour,
-					partition,
-				}) = Self::unpack(subspace, entry.key())?
-				else {
-					return Err(tg::error!("unexpected key type"));
-				};
-				candidates.push((account, hour, partition));
+				}
 			}
-			if candidates.len() == arg.batch_size {
+
+			if candidates.is_empty() {
 				break;
 			}
-		}
 
-		let mut count = 0;
-		for (account, _, partition) in &candidates {
-			let limit = arg.batch_size - count;
-			let value = crate::propagate!(
-				Self::aggregate_usage_for_account_with_transaction(
+			// Aggregate independent accounts concurrently. Each hour can change the next hour and the closing hour of its day.
+			count += candidates.len();
+			let futures = candidates.iter().map(|((partition, account), hour)| {
+				Self::aggregate_pending_usage_hour_with_transaction(
 					txn,
 					subspace,
 					account,
 					*partition,
-					current_hour,
+					*hour,
 					delta_cutoff,
-					Some(limit),
 				)
-				.await
-			);
-			count += value;
-			if count == arg.batch_size {
-				break;
+			});
+			for result in future::try_join_all(futures).await? {
+				if let ControlFlow::Continue(error) = result {
+					return Ok(ControlFlow::Continue(error));
+				}
 			}
 		}
 		let output = tangram_index::update::Output {
@@ -142,64 +163,48 @@ impl Index {
 		Ok(ControlFlow::Break(contains))
 	}
 
-	pub(crate) async fn aggregate_usage_for_account_with_transaction(
+	async fn aggregate_pending_usage_hour_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
 		account: &tangram_index::usage::Account,
 		partition: u64,
-		end_hour: i64,
+		hour: i64,
 		delta_cutoff: i64,
-		limit: Option<usize>,
-	) -> tg::Result<ControlFlow<usize, fdb::FdbError>> {
-		let mut count = 0;
-		loop {
-			if limit.is_some_and(|limit| count == limit) {
-				break;
-			}
-			let hour = crate::propagate!(
-				Self::try_get_usage_aggregation_for_account_with_transaction(
-					txn, subspace, account, partition, end_hour,
+	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
+		// Drop late deltas for an hour that already has a total and whose earlier deltas may have expired, rather than recomputing its total without them.
+		let period = tangram_index::usage::Period::from_kind_and_start(
+			tangram_index::usage::PeriodKind::Hour,
+			hour,
+		)?;
+		if period.end().as_second() <= delta_cutoff {
+			let aggregate = crate::propagate!(
+				Self::try_get_usage_aggregate_with_transaction(
+					txn, subspace, account, partition, period,
 				)
 				.await
 			);
-			let Some(hour) = hour else {
-				break;
-			};
-
-			// Drop late deltas for an hour that already has a total and whose earlier deltas may have expired, rather than recomputing its total without them.
-			let period = tangram_index::usage::Period::from_kind_and_start(
-				tangram_index::usage::PeriodKind::Hour,
-				hour,
-			)?;
-			if period.end().as_second() <= delta_cutoff {
-				let aggregate = crate::propagate!(
-					Self::try_get_usage_aggregate_with_transaction(
-						txn, subspace, account, partition, period,
+			if aggregate.is_some() {
+				crate::propagate!(
+					Self::drop_usage_deltas_with_transaction(
+						txn,
+						subspace,
+						account,
+						hour,
+						partition,
+						delta_cutoff,
 					)
 					.await
 				);
-				if aggregate.is_some() {
-					crate::propagate!(
-						Self::drop_usage_deltas_with_transaction(
-							txn, subspace, account, hour, partition,
-						)
-						.await
-					);
-					count += 1;
-					continue;
-				}
+				return Ok(ControlFlow::Break(()));
 			}
-
-			crate::propagate!(
-				Self::aggregate_usage_hour_with_transaction(
-					txn, subspace, account, hour, partition
-				)
-				.await
-			);
-			count += 1;
 		}
 
-		Ok(ControlFlow::Break(count))
+		crate::propagate!(
+			Self::aggregate_usage_hour_with_transaction(txn, subspace, account, hour, partition)
+				.await
+		);
+
+		Ok(ControlFlow::Break(()))
 	}
 
 	pub(crate) async fn aggregate_usage_hour_with_transaction(
@@ -213,10 +218,38 @@ impl Index {
 			tangram_index::usage::PeriodKind::Hour,
 			hour,
 		)?;
-		let (old, aggregate) = crate::propagate!(
+		let (old, aggregate, adjustments) = crate::propagate!(
 			Self::compute_usage_hour_with_transaction(txn, subspace, account, hour, partition)
 				.await
 		);
+
+		// Limit each correction to this hour so an expired intermediate total cannot leave an unmatched debit.
+		let next = period.end().as_second();
+		for PendingAdjustment {
+			delta,
+			end,
+			key,
+			kind,
+		} in adjustments
+		{
+			let reversal = delta
+				.checked_neg()
+				.ok_or_else(|| tg::error!("the usage delta overflowed"))?;
+			txn.clear(&key);
+			Self::add_usage_delta(txn, subspace, account, hour, kind, delta, partition);
+			Self::add_usage_delta(txn, subspace, account, next, kind, reversal, partition);
+			if next < end {
+				let arg = tangram_index::usage::DeltaArg {
+					account,
+					at: next,
+					delta,
+					kind,
+					partition,
+				};
+				Self::add_usage_delta_with_end(txn, subspace, arg, Some(end));
+			}
+		}
+
 		Self::put_usage_aggregate_with_transaction(
 			txn, subspace, account, partition, period, aggregate,
 		);
@@ -224,9 +257,6 @@ impl Index {
 
 		let changed = aggregate != old;
 		if storage_changed(old, aggregate) {
-			let next = hour
-				.checked_add(60 * 60)
-				.ok_or_else(|| tg::error!("the usage hour overflowed"))?;
 			Self::put_usage_aggregation_with_transaction(txn, subspace, account, next, partition);
 		}
 		let day = tangram_index::usage::Period::containing(
@@ -266,6 +296,7 @@ impl Index {
 			(
 				tangram_index::usage::PartitionAggregate,
 				tangram_index::usage::PartitionAggregate,
+				Vec<PendingAdjustment>,
 			),
 			fdb::FdbError,
 		>,
@@ -340,7 +371,7 @@ impl Index {
 			sandbox_storage_reservation,
 		};
 
-		Ok(ControlFlow::Break((old, aggregate)))
+		Ok(ControlFlow::Break((old, aggregate, deltas.adjustments)))
 	}
 
 	pub(crate) async fn aggregate_usage_day_with_transaction(
@@ -511,11 +542,30 @@ impl Index {
 		account: &tangram_index::usage::Account,
 		hour: i64,
 		partition: u64,
+		delta_cutoff: i64,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
 		// Read the deltas, so that the error names the dropped usage.
 		let deltas = crate::propagate!(
 			Self::get_usage_deltas_with_transaction(txn, subspace, account, hour, partition).await
 		);
+
+		// Resume adjustments in the first hour whose deltas are still retained.
+		let at = delta_cutoff.div_euclid(3600) * 3600;
+		for &PendingAdjustment {
+			delta, end, kind, ..
+		} in &deltas.adjustments
+		{
+			if at < end {
+				let arg = tangram_index::usage::DeltaArg {
+					account,
+					at,
+					delta,
+					kind,
+					partition,
+				};
+				Self::add_usage_delta_with_end(txn, subspace, arg, Some(end));
+			}
+		}
 
 		// Delete the deltas and the aggregation.
 		let account_bytes = account.id().to_bytes();
@@ -570,7 +620,7 @@ impl Index {
 			let Some(entry) = crate::retry!(result) else {
 				break;
 			};
-			let Key::Usage(crate::usage::Key::Delta { kind, .. }) =
+			let Key::Usage(crate::usage::Key::Delta { end, kind, .. }) =
 				Self::unpack(subspace, entry.key())?
 			else {
 				return Err(tg::error!("unexpected key type"));
@@ -581,6 +631,16 @@ impl Index {
 					.try_into()
 					.map_err(|_| tg::error!("invalid usage delta"))?,
 			);
+			if let Some(end) = end {
+				let key = entry.key().to_vec();
+				let adjustment = PendingAdjustment {
+					delta: value,
+					end,
+					key,
+					kind,
+				};
+				deltas.adjustments.push(adjustment);
+			}
 			let value = i128::from(value);
 			let target = match kind {
 				tangram_index::usage::DeltaKind::ObjectCount => &mut deltas.object_count,
@@ -612,51 +672,6 @@ impl Index {
 		}
 
 		Ok(ControlFlow::Break(deltas))
-	}
-
-	async fn try_get_usage_aggregation_for_account_with_transaction(
-		txn: &fdb::Transaction,
-		subspace: &fdbt::Subspace,
-		account: &tangram_index::usage::Account,
-		partition: u64,
-		end_hour: i64,
-	) -> tg::Result<ControlFlow<Option<i64>, fdb::FdbError>> {
-		let start = Self::pack(
-			subspace,
-			&(Kind::UsageAggregation.to_i32().unwrap(), partition),
-		);
-		let end = Self::pack(
-			subspace,
-			&(
-				Kind::UsageAggregation.to_i32().unwrap(),
-				partition,
-				end_hour,
-			),
-		);
-		let range = fdb::RangeOption {
-			mode: fdb::options::StreamingMode::Iterator,
-			..fdb::RangeOption::from((start.as_slice(), end.as_slice()))
-		};
-		let mut entries = txn.get_ranges_keyvalues(range, false);
-		loop {
-			let result = entries.try_next().await;
-			let Some(entry) = crate::retry!(result) else {
-				break;
-			};
-			let Key::Usage(crate::usage::Key::Aggregation {
-				account: candidate,
-				hour,
-				..
-			}) = Self::unpack(subspace, entry.key())?
-			else {
-				return Err(tg::error!("unexpected key type"));
-			};
-			if candidate == *account {
-				return Ok(ControlFlow::Break(Some(hour)));
-			}
-		}
-
-		Ok(ControlFlow::Break(None))
 	}
 
 	async fn sum_usage_children_with_transaction(

@@ -80,7 +80,7 @@ impl Index {
 
 		let aggregate = match period {
 			tangram_index::usage::Period::Hour(_) => {
-				let (_, aggregate) = Self::compute_usage_hour_with_transaction(
+				let (_, aggregate, _) = Self::compute_usage_hour_with_transaction(
 					db,
 					subspace,
 					transaction,

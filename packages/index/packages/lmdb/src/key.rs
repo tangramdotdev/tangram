@@ -227,17 +227,24 @@ impl fdbt::TuplePack for Key {
 				.pack(w, tuple_depth),
 			Key::Usage(crate::usage::Key::Delta {
 				account,
+				end,
 				hour,
 				kind,
 				partition,
-			}) => (
-				Kind::UsageDelta.to_i32().unwrap(),
-				partition,
-				hour,
-				account.id().to_bytes().as_ref(),
-				kind.to_i32().unwrap(),
-			)
-				.pack(w, tuple_depth),
+			}) => {
+				let mut offset = (
+					Kind::UsageDelta.to_i32().unwrap(),
+					partition,
+					hour,
+					account.id().to_bytes().as_ref(),
+					kind.to_i32().unwrap(),
+				)
+					.pack(w, tuple_depth)?;
+				if let Some(end) = end {
+					offset += end.pack(w, tuple_depth)?;
+				}
+				Ok(offset)
+			},
 			Key::Usage(crate::usage::Key::Started) => {
 				Kind::UsageStarted.to_i32().unwrap().pack(w, tuple_depth)
 			},
@@ -1037,8 +1044,15 @@ impl fdbt::TupleUnpack<'_> for Key {
 					.map_err(|_| fdbt::PackError::Message("invalid usage account".into()))?;
 				let kind = tangram_index::usage::DeltaKind::from_i32(delta_kind)
 					.ok_or_else(|| fdbt::PackError::Message("invalid usage delta kind".into()))?;
+				let (input, end) = if input.is_empty() {
+					(input, None)
+				} else {
+					let (input, end) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+					(input, Some(end))
+				};
 				let key = Key::Usage(crate::usage::Key::Delta {
 					account,
+					end,
 					hour,
 					kind,
 					partition,

@@ -27,6 +27,11 @@ pub enum Key {
 		partition: u64,
 		version: fdbt::Versionstamp,
 	},
+	/// The version propagated without a remaining permission, indexed by subject for older child updates.
+	RemovedPermission {
+		resource: tg::Id,
+		subject: tg::authorization::Subject,
+	},
 	/// A storage and metadata update queued in version order within a partition, which is written blindly and carries its source in the key.
 	StorageAndMetadataUpdate {
 		id: tg::Either<tg::object::Id, tg::process::Id>,

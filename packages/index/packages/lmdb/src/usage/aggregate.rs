@@ -7,6 +7,7 @@ use {
 
 #[derive(Debug, Default)]
 struct Deltas {
+	adjustments: Vec<PendingAdjustment>,
 	object_count: i128,
 	object_size: i128,
 	process_count: i128,
@@ -17,6 +18,14 @@ struct Deltas {
 	sandbox_memory_reservation: i128,
 	sandbox_storage_consumption: i128,
 	sandbox_storage_reservation: i128,
+}
+
+#[derive(Debug)]
+pub(crate) struct PendingAdjustment {
+	delta: i64,
+	end: i64,
+	key: Vec<u8>,
+	kind: tangram_index::usage::DeltaKind,
 }
 
 impl Index {
@@ -184,6 +193,7 @@ impl Index {
 					account,
 					hour,
 					partition,
+					delta_cutoff,
 				)?;
 				count += 1;
 				continue;
@@ -215,7 +225,7 @@ impl Index {
 			tangram_index::usage::PeriodKind::Hour,
 			hour,
 		)?;
-		let (old, aggregate) = Self::compute_usage_hour_with_transaction(
+		let (old, aggregate, adjustments) = Self::compute_usage_hour_with_transaction(
 			db,
 			subspace,
 			transaction,
@@ -223,6 +233,43 @@ impl Index {
 			hour,
 			partition,
 		)?;
+
+		// Limit each correction to this hour so an expired intermediate total cannot leave an unmatched debit.
+		let next = period.end().as_second();
+		for PendingAdjustment {
+			delta,
+			end,
+			key,
+			kind,
+		} in adjustments
+		{
+			let reversal = delta
+				.checked_neg()
+				.ok_or_else(|| tg::error!("the usage delta overflowed"))?;
+			db.delete(transaction, &key)
+				.map_err(|error| tg::error!(!error, "failed to delete the storage adjustment"))?;
+			for (at, delta) in [(hour, delta), (next, reversal)] {
+				let arg = tangram_index::usage::DeltaArg {
+					account,
+					at,
+					delta,
+					kind,
+					partition,
+				};
+				Self::add_usage_delta(db, subspace, transaction, arg)?;
+			}
+			if next < end {
+				let arg = tangram_index::usage::DeltaArg {
+					account,
+					at: next,
+					delta,
+					kind,
+					partition,
+				};
+				Self::add_usage_delta_with_end(db, subspace, transaction, arg, Some(end))?;
+			}
+		}
+
 		Self::put_usage_aggregate_with_transaction(
 			db,
 			subspace,
@@ -243,9 +290,6 @@ impl Index {
 
 		let changed = aggregate != old;
 		if storage_changed(old, aggregate) {
-			let next = hour
-				.checked_add(60 * 60)
-				.ok_or_else(|| tg::error!("the usage hour overflowed"))?;
 			Self::put_usage_aggregation_with_transaction(
 				db,
 				subspace,
@@ -295,6 +339,7 @@ impl Index {
 	) -> tg::Result<(
 		tangram_index::usage::PartitionAggregate,
 		tangram_index::usage::PartitionAggregate,
+		Vec<PendingAdjustment>,
 	)> {
 		let period = tangram_index::usage::Period::from_kind_and_start(
 			tangram_index::usage::PeriodKind::Hour,
@@ -360,7 +405,7 @@ impl Index {
 			sandbox_storage_reservation,
 		};
 
-		Ok((old, aggregate))
+		Ok((old, aggregate, deltas.adjustments))
 	}
 
 	pub(crate) fn aggregate_usage_day_with_transaction(
@@ -572,6 +617,7 @@ impl Index {
 		account: &tangram_index::usage::Account,
 		hour: i64,
 		partition: u64,
+		delta_cutoff: i64,
 	) -> tg::Result<()> {
 		// Read the deltas, so that the error names the dropped usage.
 		let deltas = Self::get_usage_deltas_with_transaction(
@@ -582,6 +628,24 @@ impl Index {
 			hour,
 			partition,
 		)?;
+
+		// Resume adjustments in the first hour whose deltas are still retained.
+		let at = delta_cutoff.div_euclid(3600) * 3600;
+		for &PendingAdjustment {
+			delta, end, kind, ..
+		} in &deltas.adjustments
+		{
+			if at < end {
+				let arg = tangram_index::usage::DeltaArg {
+					account,
+					at,
+					delta,
+					kind,
+					partition,
+				};
+				Self::add_usage_delta_with_end(db, subspace, transaction, arg, Some(end))?;
+			}
+		}
 
 		// Delete the deltas and the aggregation.
 		let account_bytes = account.id().to_bytes();
@@ -651,7 +715,8 @@ impl Index {
 		for entry in entries {
 			let (key, value) =
 				entry.map_err(|error| tg::error!(!error, "failed to read a usage delta"))?;
-			let Key::Usage(crate::usage::Key::Delta { kind, .. }) = Self::unpack(subspace, key)?
+			let Key::Usage(crate::usage::Key::Delta { end, kind, .. }) =
+				Self::unpack(subspace, key)?
 			else {
 				return Err(tg::error!("unexpected key type"));
 			};
@@ -660,6 +725,16 @@ impl Index {
 					.try_into()
 					.map_err(|_| tg::error!("invalid usage delta"))?,
 			);
+			if let Some(end) = end {
+				let key = key.to_vec();
+				let adjustment = PendingAdjustment {
+					delta: value,
+					end,
+					key,
+					kind,
+				};
+				deltas.adjustments.push(adjustment);
+			}
 			let value = i128::from(value);
 			let target = match kind {
 				tangram_index::usage::DeltaKind::ObjectCount => &mut deltas.object_count,
