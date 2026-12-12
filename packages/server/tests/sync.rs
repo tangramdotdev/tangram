@@ -64,6 +64,70 @@ async fn joining_a_sync_requires_its_proof() -> tg::Result<()> {
 	Ok(())
 }
 
+#[tokio::test]
+async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg::Result<()> {
+	let mut config = Config::new();
+	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
+	let server = Server::start(config).await?;
+	let session = server
+		.client()?
+		.session(&tg::Context::new(Some("root".to_owned())));
+	let runner = tg::runner::Id::new();
+	let arg = tg::sync::Arg {
+		eager: false,
+		sync: Some(tg::sync::Join::Runner(runner.clone())),
+		..Default::default()
+	};
+	let (sender, receiver) = mpsc::unbounded();
+	let (header, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+		ControlFlow::Break(output) => output,
+		ControlFlow::Continue(error) => return Err(error),
+	};
+	assert_eq!(
+		header.sync.unwrap().node,
+		tg::sync::Id::with_runner(&runner)
+	);
+
+	// A runner cannot push as root, even when the connection was opened by the server.
+	for sequence in 0..2 {
+		let root = tg::sync::PutRootMessage {
+			availability: tg::object::Availability { subtree: true },
+			id: tg::blob::Id::new(b"file").into(),
+			kind: None,
+			principal: tg::Principal::Root,
+			priority: tg::sync::Priority::Normal,
+			public: false,
+			sequence,
+			tokens: tg::authorization::Tokens::default(),
+		};
+		sender
+			.unbounded_send(Ok(tg::sync::Message::Put(tg::sync::PutMessage::Root(root))))
+			.unwrap();
+		let tg::sync::Message::Get(tg::sync::GetMessage::Root(result)) =
+			stream.next().await.unwrap()?
+		else {
+			return Err(tg::error!("expected a root result"));
+		};
+		assert_eq!(result.sequence, sequence);
+		assert!(result.error.is_some());
+	}
+	sender
+		.unbounded_send(Ok(tg::sync::Message::Put(tg::sync::PutMessage::EndRoots)))
+		.unwrap();
+	assert!(matches!(
+		stream.next().await.unwrap()?,
+		tg::sync::Message::Get(tg::sync::GetMessage::End)
+	));
+	sender
+		.unbounded_send(Ok(tg::sync::Message::Put(tg::sync::PutMessage::End)))
+		.unwrap();
+	drop(sender);
+	drop(stream);
+	server.stop().await?;
+
+	Ok(())
+}
+
 /// Open a sync that gets a missing object, joining a sync if one is given, and return the sync's referent from the header.
 async fn open(
 	server: &Server,

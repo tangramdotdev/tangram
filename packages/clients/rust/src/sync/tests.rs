@@ -4,6 +4,8 @@ use {super::*, serde_json::json};
 fn json_preserves_binary_node_data() {
 	let bytes = Bytes::from_static(&[0, 255, 128, 1]);
 	let object = PutNodeObjectMessage {
+		permissions: None,
+		subject: None,
 		bytes: bytes.clone(),
 		id: tg::blob::Id::new(&bytes).into(),
 		metadata: None,

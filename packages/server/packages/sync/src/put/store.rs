@@ -137,6 +137,7 @@ impl Component {
 						.update_object_remote_missing(&node.id);
 					state.remote_notify.notify_waiters();
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+						subject: None,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: Vec::new(),
 					});
@@ -203,6 +204,8 @@ impl Component {
 			if send {
 				let message = tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(
 					tg::sync::PutNodeObjectMessage {
+						permissions: None,
+						subject: None,
 						id: node.id.clone(),
 						bytes: output.bytes.clone(),
 						metadata: output.metadata,
@@ -471,6 +474,7 @@ impl Component {
 						.update_process_remote_missing(&node.id);
 					state.remote_notify.notify_waiters();
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+						subject: None,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: Vec::new(),
 					});

@@ -209,8 +209,103 @@ pub enum GetMessage {
 
 	#[tangram_serialize(id = 2)]
 	Progress(ProgressMessage),
+	#[tangram_serialize(id = 6)]
+	Prioritize(GetPrioritizeMessage),
+	#[tangram_serialize(id = 5)]
+	Root(GetRootMessage),
 }
 
+#[derive(
+	Clone,
+	Debug,
+	serde::Deserialize,
+	serde::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+pub struct GetPrioritizeMessage {
+	#[tangram_serialize(id = 0)]
+	pub id: tg::Id,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
+	pub kind: Option<PushKind>,
+
+	#[tangram_serialize(id = 3)]
+	pub priority: Priority,
+
+	#[tangram_serialize(id = 1)]
+	pub subject: tg::authorization::Subject,
+}
+#[derive(
+	Clone,
+	Debug,
+	serde::Deserialize,
+	serde::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+pub struct GetRootMessage {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
+	pub error: Option<tg::error::Data>,
+	#[tangram_serialize(id = 1)]
+	pub sequence: u64,
+}
+#[derive(
+	Clone,
+	Debug,
+	serde::Deserialize,
+	serde::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+pub struct PutRootMessage {
+	#[tangram_serialize(id = 0)]
+	pub availability: tg::object::Availability,
+	#[tangram_serialize(id = 1)]
+	pub id: tg::object::Id,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
+	pub kind: Option<PushKind>,
+
+	#[tangram_serialize(id = 3)]
+	pub principal: tg::Principal,
+	#[tangram_serialize(id = 4)]
+	pub priority: Priority,
+	#[tangram_serialize(id = 5)]
+	pub public: bool,
+	#[tangram_serialize(id = 6)]
+	pub sequence: u64,
+	#[tangram_serialize(id = 7)]
+	pub tokens: tg::authorization::Tokens,
+}
+#[derive(
+	Clone,
+	Copy,
+	Eq,
+	Hash,
+	Ord,
+	PartialEq,
+	PartialOrd,
+	Debug,
+	serde::Deserialize,
+	serde::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum PushKind {
+	#[tangram_serialize(id = 0)]
+	ScheduledCommand,
+	#[tangram_serialize(id = 1)]
+	ScheduledOutcome,
+	#[tangram_serialize(id = 2)]
+	ShortcutOutcome,
+	#[tangram_serialize(id = 3)]
+	ShortcutCommand,
+}
 #[derive(
 	Clone,
 	Debug,
@@ -227,6 +322,9 @@ pub struct GetNodeMessage {
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_false")]
 	pub eager: bool,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
+	pub kind: Option<PushKind>,
 
 	#[serde(default, skip_serializing_if = "Priority::is_normal")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Priority::is_normal")]
@@ -234,6 +332,9 @@ pub struct GetNodeMessage {
 
 	#[tangram_serialize(id = 0)]
 	pub selector: tg::Selector<tg::Id>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
+	pub subject: Option<tg::authorization::Subject>,
 
 	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
 	#[tangram_serialize(
@@ -251,7 +352,9 @@ pub struct GetNodeMessage {
 	Default,
 	Eq,
 	Hash,
+	Ord,
 	PartialEq,
+	PartialOrd,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -295,6 +398,9 @@ pub enum GetAvailableMessage {
 pub struct GetAvailableObjectMessage {
 	#[tangram_serialize(id = 0)]
 	pub id: tg::object::Id,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
+	pub subject: Option<tg::authorization::Subject>,
 }
 
 #[derive(
@@ -383,6 +489,10 @@ pub enum PutMessage {
 
 	#[tangram_serialize(id = 2)]
 	Progress(ProgressMessage),
+	#[tangram_serialize(id = 6)]
+	EndRoots,
+	#[tangram_serialize(id = 5)]
+	Root(PutRootMessage),
 }
 
 #[derive(
@@ -467,6 +577,13 @@ pub struct PutNodeObjectMessage {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub metadata: Option<tg::object::Metadata>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
+	pub permissions: Option<tg::authorization::permission::object::Set>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
+	pub subject: Option<tg::authorization::Subject>,
 }
 
 #[derive(
@@ -634,6 +751,9 @@ pub struct PutNodeUserMessage {
 pub struct PutMissingMessage {
 	#[tangram_serialize(id = 0)]
 	pub selector: tg::Selector<tg::Id>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
+	pub subject: Option<tg::authorization::Subject>,
 
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Vec::is_empty")]
@@ -787,7 +907,7 @@ impl tg::Session {
 			Some(tg::sync::Join::Process(process)) => {
 				Some(crate::http::Affinity::Process(process.id.clone()))
 			},
-			Some(tg::sync::Join::Sync(_)) | None => None,
+			Some(tg::sync::Join::Runner(_) | tg::sync::Join::Sync(_)) | None => None,
 		};
 		if let Some(affinity) = affinity {
 			request = request.extension(affinity);

@@ -19,6 +19,9 @@ pub enum Join {
 	#[tangram_serialize(id = 1)]
 	Process(Process),
 
+	#[tangram_serialize(id = 3)]
+	Runner(tg::runner::Id),
+
 	/// A sync named by its referent.
 	#[tangram_serialize(id = 2)]
 	Sync(tg::Referent<tg::sync::Id>),
@@ -71,7 +74,7 @@ impl Join {
 	#[must_use]
 	pub fn sync(&self) -> Option<&tg::Referent<tg::sync::Id>> {
 		match self {
-			Self::Attach(_) | Self::Process(_) => None,
+			Self::Attach(_) | Self::Process(_) | Self::Runner(_) => None,
 			Self::Sync(sync) => Some(sync),
 		}
 	}

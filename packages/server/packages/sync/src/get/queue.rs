@@ -150,6 +150,8 @@ impl Component {
 		}
 		let selector = tg::Selector::Id(id);
 		let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
+			kind: None,
+			subject: None,
 			descendants: true,
 			eager,
 			priority: tg::sync::Priority::Normal,
@@ -222,6 +224,8 @@ impl Component {
 						continue;
 					}
 					let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
+						kind: None,
+						subject: None,
 						descendants: true,
 						eager: node.eager,
 						priority: tg::sync::Priority::Normal,
@@ -272,6 +276,7 @@ impl Component {
 						let message =
 							tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Object(
 								tg::sync::GetAvailableObjectMessage {
+									subject: None,
 									id: node.id.clone(),
 								},
 							));
@@ -491,6 +496,8 @@ impl Component {
 						continue;
 					}
 					let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
+						kind: None,
+						subject: None,
 						descendants: true,
 						eager: node.eager,
 						priority: tg::sync::Priority::Normal,

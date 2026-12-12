@@ -258,6 +258,12 @@ impl Component {
 		let mut end_received = false;
 		while let Some(message) = output.try_next().await? {
 			match message {
+				tg::sync::Message::Get(
+					tg::sync::GetMessage::Prioritize(_) | tg::sync::GetMessage::Root(_),
+				)
+				| tg::sync::Message::Put(
+					tg::sync::PutMessage::Root(_) | tg::sync::PutMessage::EndRoots,
+				) => return Err(tg::error!("unexpected dynamic root")),
 				tg::sync::Message::Get(tg::sync::GetMessage::End) => {
 					get_end_received = true;
 				},

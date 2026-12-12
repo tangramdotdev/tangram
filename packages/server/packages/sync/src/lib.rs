@@ -16,6 +16,7 @@ use {
 	tracing::Instrument,
 };
 
+mod dynamic;
 mod get;
 mod progress;
 mod put;
@@ -150,6 +151,9 @@ impl Component {
 	)> {
 		// Join the command sync of the attach that a nonce names, or the process sync.
 		let sync = match arg.sync.take() {
+			Some(tg::sync::Join::Runner(runner)) => {
+				return self.sync_runner(session, runner, &arg, stream);
+			},
 			Some(tg::sync::Join::Attach(nonce)) => {
 				let sync = session
 					.server
@@ -705,6 +709,13 @@ impl tangram_server_core::Component for Component {
 }
 
 impl tangram_server_core::sync::Component for Component {
+	fn sync_roots<'a>(
+		&'a self,
+		session: &'a Session,
+		roots: tangram_server_core::sync::Roots,
+	) -> BoxFuture<'a, tg::Result<()>> {
+		self.sync_roots(session, roots).boxed()
+	}
 	fn prepare_sync<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

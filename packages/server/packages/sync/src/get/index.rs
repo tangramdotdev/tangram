@@ -468,7 +468,10 @@ impl Component {
 		id: &tg::object::Id,
 	) -> tg::Result<()> {
 		let message = tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Object(
-			tg::sync::GetAvailableObjectMessage { id: id.clone() },
+			tg::sync::GetAvailableObjectMessage {
+				subject: None,
+				id: id.clone(),
+			},
 		));
 		state
 			.sender

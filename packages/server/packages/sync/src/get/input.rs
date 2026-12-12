@@ -362,6 +362,9 @@ impl Component {
 
 				tg::sync::PutMessage::Progress(_) => (),
 
+				tg::sync::PutMessage::Root(_) | tg::sync::PutMessage::EndRoots => {
+					return Err(tg::error!("unexpected dynamic root"));
+				},
 				tg::sync::PutMessage::End => {
 					pending.finish().await?;
 					tracing::trace!("received end");
@@ -564,6 +567,8 @@ impl Component {
 			}
 			let selector = tg::Selector::Specifier(specifier);
 			let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
+				kind: None,
+				subject: None,
 				descendants: false,
 				eager: state.arg.eager,
 				priority: tg::sync::Priority::Normal,

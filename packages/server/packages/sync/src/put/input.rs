@@ -106,6 +106,9 @@ impl Component {
 
 				tg::sync::GetMessage::Output(_) | tg::sync::GetMessage::Progress(_) => (),
 
+				tg::sync::GetMessage::Root(_) | tg::sync::GetMessage::Prioritize(_) => {
+					return Err(tg::error!("unexpected dynamic root"));
+				},
 				tg::sync::GetMessage::End => {
 					tracing::trace!("received end");
 					state.graph.lock().unwrap().mark_get_end_received();
