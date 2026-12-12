@@ -1521,6 +1521,28 @@ fn a_graph_leaf_received_before_its_branch_is_an_error() {
 	);
 }
 
+#[test]
+fn repeated_requests_only_schedule_one_send() {
+	let mut graph = Graph::new(&tg::sync::Arg::default(), false);
+	let id = tg::blob::Id::new(b"object").into();
+	assert!(
+		graph
+			.update_object_remote(false, &id, None, None, None)
+			.0
+			.send
+	);
+	let (upgrade, _) = graph.update_object_remote_inner(true, true, &id, None, None, None);
+	assert!(!upgrade.send);
+	assert!(upgrade.descendants);
+	graph.update_object_remote_sent(&id);
+	assert!(
+		!graph
+			.update_object_remote(true, &id, None, None, None)
+			.0
+			.send
+	);
+}
+
 // Create a branch whose second child is a leaf of two files, which are the root graph's nodes at indices two and three.
 fn graph_branch_and_leaf() -> (
 	tg::object::Id,

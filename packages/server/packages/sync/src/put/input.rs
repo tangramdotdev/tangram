@@ -13,6 +13,7 @@ impl Component {
 		state: &State,
 		mut stream: BoxStream<'static, tg::sync::GetMessage>,
 	) -> tg::Result<()> {
+		let mut early = std::collections::BTreeSet::new();
 		while let Some(message) = stream.next().await {
 			match message {
 				tg::sync::GetMessage::Node(message) => {
@@ -20,14 +21,35 @@ impl Component {
 					tracing::trace!(selector = %message.selector, "received get node");
 					match message.selector {
 						tg::Selector::Id(id) => {
-							state.queue.enqueue_root_with_descendants(
+							// A request outside the scope may affect ordering only after the parent has been read.
+							if !state.arg.put.is_empty()
+								&& !state.put_scope.lock().unwrap().contains(&id)
+							{
+								if message.priority.is_high()
+									&& early.len() < 65_536
+									&& early.insert(id.clone())
+								{
+									state.queue.promote(&id);
+								}
+								continue;
+							}
+							if message.priority.is_high() {
+								state.queue.promote(&id);
+							}
+							let eager =
+								message.eager || (!state.arg.put.is_empty() && state.arg.eager);
+							state.queue.enqueue_root(
 								message.descendants,
-								message.eager,
+								eager,
 								id,
 								message.tokens.local_entry(),
 							)?;
 						},
 						tg::Selector::Specifier(specifier) => {
+							if !state.arg.put.is_empty() {
+								tracing::trace!(%specifier, "ignoring get specifier outside push scope");
+								continue;
+							}
 							let inserted = state.graph.lock().unwrap().insert_remote_selector(
 								message.descendants,
 								message.eager,

@@ -2,7 +2,7 @@ use {
 	crate::{Component, graph::Graph},
 	futures::FutureExt as _,
 	std::{
-		collections::BTreeMap,
+		collections::{BTreeMap, VecDeque},
 		ops::ControlFlow,
 		sync::{Arc, Mutex},
 	},
@@ -28,6 +28,37 @@ pub(super) struct Handle {
 	sender: tokio::sync::mpsc::UnboundedSender<tg::Result<()>>,
 }
 
+pub(super) struct SpawnArg {
+	pub(super) eager: bool,
+	pub(super) get_sender:
+		Arc<Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>>,
+	pub(super) graph: Arc<Mutex<Graph>>,
+	pub(super) id: tg::sync::Id,
+}
+
+struct TaskArg {
+	eager: bool,
+	finish: tokio::sync::mpsc::UnboundedReceiver<tg::Result<()>>,
+	get_sender: Arc<Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>>,
+	graph: Arc<Mutex<Graph>>,
+	id: tg::sync::Id,
+	nodes: tokio::sync::mpsc::UnboundedReceiver<Vec<tg::Id>>,
+	server: Server,
+	stopper: Stopper,
+}
+
+#[derive(Default)]
+struct Reads {
+	pending: VecDeque<tg::Id>,
+	requested: BTreeMap<tg::Id, Read>,
+}
+
+#[derive(Default)]
+struct Read {
+	descendants: bool,
+	queued: bool,
+}
+
 /// A request that waits until the sync can answer it.
 struct Retained {
 	arg: tg::sync::service::VerifyArg,
@@ -49,13 +80,79 @@ impl Handle {
 	}
 }
 
+impl Reads {
+	fn request(&mut self, graph: &Graph, arg: &tg::sync::service::VerifyArg) {
+		use tg::authorization::permission::{Set, process::Permission};
+		let descendants = match arg.permissions {
+			Set::Object(set) => set.contains(tg::authorization::permission::object::Set::SUBTREE),
+			Set::Process(set) => set
+				.iter()
+				.any(|p| !matches!(p, Permission::Node | Permission::Parent)),
+			_ => false,
+		} || match arg.storage {
+			tg::storage::Set::Object(set) => set.contains(tg::object::storage::Set::SUBTREE),
+			tg::storage::Set::Process(set) => set.iter().any(|p| p != tg::process::Storage::Node),
+		};
+		if self
+			.requested
+			.get(&arg.node)
+			.is_some_and(|read| read.descendants || !descendants)
+			|| !graph.has_local_node_for_service(&arg.node)
+			|| (!descendants && graph.node_local_received(&arg.node))
+		{
+			return;
+		}
+		let read = self.requested.entry(arg.node.clone()).or_default();
+		read.descendants = descendants;
+		if !read.queued {
+			read.queued = true;
+			self.pending.push_back(arg.node.clone());
+		}
+	}
+
+	/// Wait for channel capacity without holding the lock or blocking other verification requests.
+	async fn send(
+		&mut self,
+		channel: &Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>,
+		eager: bool,
+	) {
+		let sender = channel.lock().unwrap().clone();
+		let Some(sender) = sender else {
+			self.pending.clear();
+			return;
+		};
+		let Ok(permit) = sender.reserve().await else {
+			self.pending.clear();
+			return;
+		};
+		// Serialize the send with closing the channel before the end message.
+		let guard = channel.lock().unwrap();
+		if guard.is_none() {
+			self.pending.clear();
+			return;
+		}
+		let id = self.pending.pop_front().unwrap();
+		let read = self.requested.get_mut(&id).unwrap();
+		read.queued = false;
+		let message = tg::sync::GetNodeMessage {
+			descendants: read.descendants,
+			eager,
+			priority: tg::sync::Priority::High,
+			selector: tg::Selector::Id(id),
+			tokens: tg::authorization::Tokens::default(),
+		};
+		permit.send(Ok(tg::sync::GetMessage::Node(message)));
+	}
+}
+
 impl Component {
-	pub(super) fn spawn_sync_service_task(
-		&self,
-		session: &Session,
-		graph: Arc<Mutex<Graph>>,
-		id: &tg::sync::Id,
-	) -> Handle {
+	pub(super) fn spawn_sync_service_task(&self, session: &Session, arg: SpawnArg) -> Handle {
+		let SpawnArg {
+			eager,
+			get_sender,
+			graph,
+			id,
+		} = arg;
 		let (sender, finish) = tokio::sync::mpsc::unbounded_channel();
 		let handle = Handle { sender };
 		let (nodes_sender, nodes) = tokio::sync::mpsc::unbounded_channel();
@@ -63,12 +160,19 @@ impl Component {
 		self.service_tasks
 			.spawn({
 				let component = self.clone();
-				let id = id.clone();
 				let server = session.server.clone();
 				move |stopper| async move {
-					let result = component
-						.sync_service_task(&server, &id, graph, finish, nodes, stopper)
-						.await;
+					let arg = TaskArg {
+						eager,
+						finish,
+						get_sender,
+						graph,
+						id,
+						nodes,
+						server,
+						stopper,
+					};
+					let result = component.sync_service_task(arg).await;
 
 					// Close the graph's node notifications once the service stops.
 					drop(nodes_sender);
@@ -118,15 +222,19 @@ impl Component {
 		Ok(response.output)
 	}
 
-	async fn sync_service_task(
-		&self,
-		server: &Server,
-		id: &tg::sync::Id,
-		graph: Arc<Mutex<Graph>>,
-		mut finish: tokio::sync::mpsc::UnboundedReceiver<tg::Result<()>>,
-		mut nodes: tokio::sync::mpsc::UnboundedReceiver<Vec<tg::Id>>,
-		stopper: Stopper,
-	) -> tg::Result<()> {
+	async fn sync_service_task(&self, arg: TaskArg) -> tg::Result<()> {
+		let TaskArg {
+			eager,
+			mut finish,
+			get_sender,
+			graph,
+			id,
+			mut nodes,
+			server,
+			stopper,
+		} = arg;
+		let server = &server;
+		let id = &id;
 		// Start answering the sync's verification requests, and register the service so that the requests on this server skip the messenger.
 		tangram_server_core::checkpoint!(server, "sync.service.subscribe").await;
 		let options = server.config.sync.service.clone();
@@ -152,6 +260,7 @@ impl Component {
 		let mut finished = None::<tg::Result<()>>;
 		let mut record = None;
 		let mut recorded = false;
+		let mut reads = Reads::default();
 		let mut retained = BTreeMap::<tg::Id, Vec<Retained>>::new();
 		let mut prune = tokio::time::interval(options.heartbeat_interval);
 		prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -187,6 +296,7 @@ impl Component {
 					record = None;
 					recorded = true;
 				},
+				() = reads.send(&get_sender,eager), if finished.is_none() && !reads.pending.is_empty() => {},
 				Some(ids) = nodes.recv() => {
 					for id in ids {
 						let Some(requests) = retained.remove(&id) else {
@@ -194,6 +304,11 @@ impl Component {
 						};
 						let requests = Self::sync_service_answer(server, &graph, finished.as_ref(), requests);
 						if !requests.is_empty() {
+							if finished.is_none() {
+								for request in &requests {
+									reads.request(&graph.lock().unwrap(),&request.arg);
+								}
+							}
 							retained.insert(id, requests);
 						}
 					}
@@ -208,6 +323,9 @@ impl Component {
 					let requests = Self::sync_service_answer(server, &graph, finished.as_ref(), vec![request]);
 					if let Some(request) = requests.into_iter().next() {
 						tangram_server_core::checkpoint!(server, "sync.service.request.retain", node = %node).await;
+						if finished.is_none() {
+							reads.request(&graph.lock().unwrap(),&request.arg);
+						}
 						request.reply.acknowledge();
 						retained.entry(node.clone()).or_default().push(request);
 					}
