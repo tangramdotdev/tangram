@@ -60,11 +60,9 @@ pub(super) async fn run(
 			let Some(key) = queue.pop() else {
 				break;
 			};
-			let Some(scope) = scopes.get(&key) else {
-				queue.active.remove(&key);
-				continue;
-			};
-			transfers.push(read(session, key, scope.tokens.clone()));
+			// A failed sibling can complete the root while this request is queued.
+			let tokens = scopes.get(&key).map(|scope| scope.tokens.clone());
+			transfers.push(read(session, key, tokens));
 		}
 		let event = tokio::select! {
 			submission = submissions.recv(), if open => Event::Submission(submission),
@@ -165,10 +163,8 @@ pub(super) async fn run(
 			},
 			Event::Transfer(key, result) => {
 				queue.active.remove(&key);
-				if let Ok(Some((output, permissions))) = result {
-					let Some(scope) = scopes.get(&key) else {
-						continue;
-					};
+				// Answer every request even if its last root failed during the read.
+				if let (Ok(Some((output, permissions))), Some(scope)) = (result, scopes.get(&key)) {
 					let sequences = scope.roots.clone();
 					let data = tg::object::Data::deserialize(key.0.kind(), output.bytes.clone())?;
 					let mut children = BTreeSet::new();
@@ -241,7 +237,14 @@ fn missing(key: Key) -> PutMessage {
 	PutMessage::Missing(message)
 }
 
-async fn read(session: &Session, key: Key, tokens: tg::authorization::Tokens) -> (Key, Transfer) {
+async fn read(
+	session: &Session,
+	key: Key,
+	tokens: Option<tg::authorization::Tokens>,
+) -> (Key, Transfer) {
+	let Some(tokens) = tokens else {
+		return (key, Ok(None));
+	};
 	let result = async {
 		let context = Context {
 			principal: key.1.try_to_principal()?,
