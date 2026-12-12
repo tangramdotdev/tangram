@@ -19,6 +19,7 @@ mod push;
 mod queued;
 mod runner;
 mod sandbox;
+mod sync;
 
 pub(crate) use runner::Runner;
 

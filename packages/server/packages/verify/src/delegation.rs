@@ -579,3 +579,65 @@ async fn search_index(
 	Component::read_storage(session, items).await?;
 	Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn child_tokens_keep_the_original_root_and_the_shorter_expiration() {
+		let (mut item, delegation) = example(true);
+		let node = Permission::Object(Object::Node);
+		delegation.apply(&mut item, &[node], None, 11);
+		assert!(item.permissions().is_empty());
+		assert!(item.syncs.is_empty());
+		delegation.apply(&mut item, &[node], Some(5), 0);
+		assert_eq!(item.permissions(), Set::from_permission(node));
+		assert_eq!(item.syncs[0].expires_at, 5);
+		assert_eq!(Some(&item.syncs[0].root), delegation.root.as_ref());
+		delegation.apply(&mut item, &[node], Some(20), 0);
+		assert_eq!(item.syncs.len(), 1);
+		assert_eq!(item.syncs[0].expires_at, 10);
+	}
+
+	#[test]
+	fn a_node_token_cannot_delegate_a_subtree() {
+		let (mut item, delegation) = example(false);
+		let node = Set::from_permission(Permission::Object(Object::Node));
+		delegation.apply(&mut item, &[Permission::Object(Object::Subtree)], None, 0);
+		assert_eq!(item.permissions(), node);
+		assert!(item.syncs.is_empty());
+	}
+	fn example(subtree: bool) -> (Item, Delegation) {
+		let target = tg::Id::new_uuidv7(tg::id::Kind::File);
+		let root = tg::object::Id::try_from(tg::Id::new_uuidv7(tg::id::Kind::Directory)).unwrap();
+		let principal = tg::Principal::Process(tg::process::Id::new());
+		let requested = Set::Object(vec![Object::Node, Object::Subtree].into());
+		let permissions = if subtree {
+			requested
+		} else {
+			Set::from_permission(Permission::Object(Object::Node))
+		};
+		let arg = tangram_server_core::verify::Arg {
+			permissions: requested,
+			resource: tg::Selector::Id(target.clone()),
+			storage: tg::storage::Set::Object(tg::object::storage::Set::empty()),
+			tokens: Vec::new(),
+			trusted: None,
+		};
+		let item = Item::new(arg, None, None).unwrap();
+		let delegation = Delegation {
+			expires_at: 10,
+			limit: permissions,
+			permissions,
+			position: 0,
+			principal: principal.clone(),
+			resource: target.clone(),
+			root: Some(root),
+			subject: principal.to_subject(),
+			sync: tg::sync::Id::new(),
+			target,
+		};
+		(item, delegation)
+	}
+}
