@@ -134,6 +134,57 @@ impl Data {
 		}
 	}
 
+	#[must_use]
+	pub fn without_location_and_tokens_except_sync(self) -> Self {
+		match self {
+			Self::Unset => Self::Unset,
+			Self::Set { value } => Self::Set {
+				value: Box::map(
+					value,
+					tg::value::Data::without_location_and_tokens_except_sync,
+				),
+			},
+			Self::SetIfUnset { value } => Self::SetIfUnset {
+				value: Box::map(
+					value,
+					tg::value::Data::without_location_and_tokens_except_sync,
+				),
+			},
+			Self::Prepend { values } => Self::Prepend {
+				values: values
+					.into_iter()
+					.map(tg::value::Data::without_location_and_tokens_except_sync)
+					.collect(),
+			},
+			Self::Append { values } => Self::Append {
+				values: values
+					.into_iter()
+					.map(tg::value::Data::without_location_and_tokens_except_sync)
+					.collect(),
+			},
+			Self::Prefix {
+				separator,
+				template,
+			} => Self::Prefix {
+				separator,
+				template: template.without_location_and_tokens_except_sync(),
+			},
+			Self::Suffix {
+				separator,
+				template,
+			} => Self::Suffix {
+				separator,
+				template: template.without_location_and_tokens_except_sync(),
+			},
+			Self::Merge { value } => Self::Merge {
+				value: value
+					.into_iter()
+					.map(|(key, value)| (key, value.without_location_and_tokens_except_sync()))
+					.collect(),
+			},
+		}
+	}
+
 	pub fn apply(&self, map: &mut tg::value::data::Map, key: &str) -> tg::Result<()> {
 		match (self, map.get_mut(key)) {
 			(Self::Unset, _) => {

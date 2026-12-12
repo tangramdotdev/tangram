@@ -25,11 +25,20 @@ pub struct VerifyBatchArg<'a> {
 }
 
 #[derive(Clone, Debug)]
+pub struct ProvenSync {
+	pub expires_at: i64,
+	pub root: tg::object::Id,
+	pub subject: tg::authorization::Subject,
+	pub sync: tg::sync::Id,
+}
+
+#[derive(Clone, Debug)]
 pub struct Output {
 	pub expires_at: Option<i64>,
 	pub outcome: Outcome,
 	pub permissions: tg::authorization::permission::Set,
 	pub storage: tg::storage::Set,
+	pub syncs: Vec<ProvenSync>,
 }
 
 /// The verify component.
@@ -60,6 +69,15 @@ impl Output {
 		}
 		Ok(self)
 	}
+
+	pub fn check_authorization_exhaustion(self) -> tg::Result<Self> {
+		if self.outcome == Outcome::Exhausted {
+			return Err(tangram_index::verify::search_exhausted_error(
+				"the authorization search exhausted",
+			));
+		}
+		Ok(self)
+	}
 }
 
 impl Session {
@@ -85,6 +103,33 @@ impl Session {
 		let args = [(resource, permissions, None, storage)];
 		let mut outputs = self
 			.verify_batch_inner_with_subject(args, None, None, None, exhaustive, !exhaustive)
+			.await?;
+		Ok(outputs.pop().unwrap())
+	}
+
+	pub async fn verify_object_read_with_exhaustive(
+		&self,
+		resource: impl IntoAuthorizationResource,
+		exhaustive: bool,
+	) -> tg::Result<Output> {
+		let mut requested = tg::authorization::permission::object::Set::empty();
+		requested.insert(tg::authorization::permission::object::Set::NODE);
+		requested.insert(tg::authorization::permission::object::Set::SUBTREE);
+		let requested = tg::authorization::permission::Set::Object(requested);
+		let required = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Node,
+		);
+		let storage = empty_storage(requested);
+		let args = [(resource, requested, None, storage)];
+		let mut outputs = self
+			.verify_batch_inner_with_subject(
+				args,
+				Some(required.into()),
+				None,
+				None,
+				exhaustive,
+				!exhaustive,
+			)
 			.await?;
 		Ok(outputs.pop().unwrap())
 	}

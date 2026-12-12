@@ -21,6 +21,7 @@ pub struct PushProcessObjectsArg {
 }
 
 pub struct PushProcessObjectsOutput {
+	pub nodes: Vec<tg::Referent<tg::Id>>,
 	pub sync: tg::Referent<tg::sync::Id>,
 	pub task: Task<tg::Result<()>>,
 }

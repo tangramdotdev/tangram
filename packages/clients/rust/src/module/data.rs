@@ -98,6 +98,15 @@ impl Module {
 
 		self
 	}
+
+	#[must_use]
+	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
+		self.referent
+			.options
+			.clear_location_and_tokens_except_sync();
+
+		self
+	}
 }
 
 impl Module {
@@ -227,6 +236,13 @@ impl Location {
 	#[must_use]
 	pub fn without_location_and_tokens(mut self) -> Self {
 		self.module = self.module.without_location_and_tokens();
+
+		self
+	}
+
+	#[must_use]
+	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
+		self.module = self.module.without_location_and_tokens_except_sync();
 
 		self
 	}

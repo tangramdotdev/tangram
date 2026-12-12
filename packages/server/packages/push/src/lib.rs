@@ -743,13 +743,11 @@ impl Component {
 
 						// Send the header before transferring the nodes.
 						let mut nodes = arg.nodes.clone();
-						if let Some(sync) = &sync_header.sync {
-							let mut tokens = tg::authorization::Tokens::default();
-							for token in sync.options.tokens.local_authorization() {
-								tokens.insert_authorization(destination.clone(), token.clone());
-							}
-							for node in &mut nodes {
-								node.options.tokens.inherit(&tokens);
+						for node in &mut nodes {
+							if let Some(token) = sync_header.tokens.get(&node.node) {
+								node.options
+									.tokens
+									.insert_authorization(destination.clone(), token.clone());
 							}
 						}
 						let sync = sync_header.sync.as_ref().map(|sync| {
@@ -801,14 +799,11 @@ impl Component {
 					};
 					let mut output = output.lock().unwrap().clone();
 					output.nodes = Self::create_sync_output_nodes(&session, &arg)?;
-					if let Some(sync) = sync_header.sync {
-						let mut authorization_tokens = tg::authorization::Tokens::default();
-						for token in sync.options.tokens.local_authorization() {
-							authorization_tokens
+					for node in &mut output.nodes {
+						if let Some(token) = sync_header.tokens.get(&node.node) {
+							node.options
+								.tokens
 								.insert_authorization(destination.clone(), token.clone());
-						}
-						for node in &mut output.nodes {
-							node.options.tokens.inherit(&authorization_tokens);
 						}
 					}
 

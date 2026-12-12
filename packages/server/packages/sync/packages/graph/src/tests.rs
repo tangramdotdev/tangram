@@ -6,12 +6,16 @@ use {
 #[test]
 fn local_authorization_sync_token_collection_scales() {
 	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
+	let root_id: tg::object::Id = tg::blob::Id::new(&0_usize.to_le_bytes()).into();
 	let body = tg::authorization::Body {
 		expires_at: i64::MAX,
-		permissions: vec![tg::authorization::Permission::Sync(
-			tg::authorization::permission::sync::Permission::Read,
+		permissions: vec![tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
 		)],
-		resource: tg::sync::Id::new().into(),
+		resource: root_id.into(),
+		root: None,
+		subject: Some(tg::authorization::Subject::Root),
+		sync: Some(tg::sync::Id::new()),
 	};
 	let sync = tg::authorization::Token::sign(body, &key).unwrap();
 	let required = tg::authorization::permission::Set::Object(
@@ -30,6 +34,9 @@ fn local_authorization_sync_token_collection_scales() {
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
 			resource: id.clone().into(),
+			root: None,
+			subject: None,
+			sync: None,
 		};
 		let token = tg::authorization::Token::sign(body, &key).unwrap();
 		let mut tokens = tg::authorization::tokens::Entry {
@@ -87,6 +94,9 @@ fn ancestor_token_collection_scales() {
 					tg::authorization::permission::object::Permission::Subtree,
 				)],
 				resource: id.clone(),
+				root: None,
+				subject: None,
+				sync: None,
 			};
 			let token = tg::authorization::Token::sign(body, &key).unwrap();
 			expected.push(token.clone());
@@ -224,10 +234,13 @@ fn lifted_authorization_tokens_for_sync_follow_attachment_ancestors() {
 	let mut tokens = Vec::from_fn(3, |_| {
 		let body = tg::authorization::Body {
 			expires_at: i64::MAX,
-			permissions: vec![tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
 			)],
-			resource: tg::sync::Id::new().into(),
+			resource: ids[0].clone().into(),
+			root: None,
+			subject: Some(tg::authorization::Subject::Root),
+			sync: Some(tg::sync::Id::new()),
 		};
 		tg::authorization::Token::sign(body, &key).unwrap()
 	});
@@ -469,6 +482,9 @@ fn location_tokens_follow_ancestors() {
 			tg::authorization::permission::object::Permission::Subtree,
 		)],
 		resource: parent.clone().into(),
+		root: None,
+		subject: None,
+		sync: None,
 	};
 	let token = tg::authorization::Token::sign(body, &key).unwrap();
 	let remote = tg::Location::Remote(tg::location::Remote {
@@ -815,6 +831,9 @@ fn control_requirements_are_independent_in_either_order() {
 		let permission_request = VerifyArg {
 			node: node.clone(),
 			permissions: tg::authorization::permission::Set::Object(permissions),
+			principal: None,
+			root: None,
+			root_permissions: None,
 			storage: tg::storage::Set::Object(tg::object::storage::Set::empty()),
 		};
 		let stored_request = VerifyArg {
@@ -920,6 +939,9 @@ fn process_data_and_permissions_do_not_prove_storage() {
 	let request = VerifyArg {
 		node: id.clone().into(),
 		permissions,
+		principal: None,
+		root: None,
+		root_permissions: None,
 		storage: tg::storage::Set::Process(tg::process::storage::Set::empty()),
 	};
 	assert!(
@@ -1004,6 +1026,9 @@ fn permissions_aggregate_without_storage() {
 		permissions: tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::SUBTREE,
 		),
+		principal: None,
+		root: None,
+		root_permissions: None,
 		storage: tg::storage::Set::Object(tg::object::storage::Set::empty()),
 	};
 	assert!(
@@ -1110,6 +1135,9 @@ fn control_requests_preserve_storage_variants_on_the_wire() {
 				let request = VerifyArg {
 					node: node.clone(),
 					permissions,
+					principal: None,
+					root: None,
+					root_permissions: None,
 					storage,
 				};
 				request.validate().unwrap();
@@ -1127,6 +1155,9 @@ fn control_requests_preserve_storage_variants_on_the_wire() {
 		permissions: tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::NODE,
 		),
+		principal: None,
+		root: None,
+		root_permissions: None,
 		storage: tg::storage::Set::Process(tg::process::storage::Set::NODE),
 	};
 	assert!(request.validate().is_err());
@@ -1558,6 +1589,105 @@ fn high_priority_bumps_requested_unsent_object() {
 		tg::sync::Priority::High,
 	);
 	assert!(!after_sent.send);
+}
+
+#[test]
+fn verify_node_local_service_output_respects_root_subtree_scope() {
+	let arg = tg::sync::Arg::default();
+	let mut graph = Graph::new(&arg, false);
+	let root_a = tg::object::Id::from(tg::blob::Id::new(b"root-a"));
+	let child_a = tg::object::Id::from(tg::blob::Id::new(b"child-a"));
+	let root_b = tg::object::Id::from(tg::blob::Id::new(b"root-b"));
+	let child_b = tg::object::Id::from(tg::blob::Id::new(b"child-b"));
+	update_object(&mut graph, &root_a, std::slice::from_ref(&child_a));
+	update_object(&mut graph, &child_a, &[]);
+	update_object(&mut graph, &root_b, std::slice::from_ref(&child_b));
+	update_object(&mut graph, &child_b, &[]);
+	let permissions = tg::authorization::permission::Set::Object(
+		tg::authorization::permission::object::Set::SUBTREE,
+	);
+	graph.update_object_local_permissions(&root_a, permissions);
+	graph.update_object_local_permissions(&root_b, permissions);
+
+	assert!(graph.is_descendant(
+		&root_a.clone().into(),
+		&root_a.clone().into(),
+		Some(permissions)
+	));
+	assert!(graph.is_descendant(
+		&root_a.clone().into(),
+		&child_a.clone().into(),
+		Some(permissions)
+	));
+	assert!(!graph.is_descendant(
+		&root_a.clone().into(),
+		&root_b.clone().into(),
+		Some(permissions)
+	));
+	assert!(!graph.is_descendant(
+		&root_a.clone().into(),
+		&child_b.clone().into(),
+		Some(permissions)
+	));
+	let node_only = tg::authorization::permission::Set::Object(
+		tg::authorization::permission::object::Set::NODE,
+	);
+	assert!(!graph.is_descendant(
+		&root_a.clone().into(),
+		&child_a.clone().into(),
+		Some(node_only)
+	));
+
+	let verify_child_a_under_a = tg::sync::service::VerifyArg {
+		node: child_a.clone().into(),
+		permissions: tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::NODE,
+		),
+		principal: None,
+		root: Some(root_a.clone().into()),
+		root_permissions: Some(permissions),
+		storage: tg::storage::Set::Object(tg::object::storage::Set::NODE),
+	};
+	assert!(
+		graph
+			.try_verify_node_local_service_output(&verify_child_a_under_a)
+			.unwrap()
+			.is_some()
+	);
+
+	let verify_child_a_under_a_node_only = tg::sync::service::VerifyArg {
+		node: child_a.clone().into(),
+		permissions: tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::NODE,
+		),
+		principal: None,
+		root: Some(root_a.clone().into()),
+		root_permissions: Some(node_only),
+		storage: tg::storage::Set::Object(tg::object::storage::Set::NODE),
+	};
+	assert!(
+		graph
+			.try_verify_node_local_service_output(&verify_child_a_under_a_node_only)
+			.unwrap()
+			.is_none()
+	);
+
+	let verify_child_b_under_a = tg::sync::service::VerifyArg {
+		node: child_b.into(),
+		permissions: tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::NODE,
+		),
+		principal: None,
+		root: Some(root_a.into()),
+		root_permissions: Some(permissions),
+		storage: tg::storage::Set::Object(tg::object::storage::Set::NODE),
+	};
+	assert!(
+		graph
+			.try_verify_node_local_service_output(&verify_child_b_under_a)
+			.unwrap()
+			.is_none()
+	);
 }
 
 // Create a branch whose second child is a leaf of two files, which are the root graph's nodes at indices two and three.

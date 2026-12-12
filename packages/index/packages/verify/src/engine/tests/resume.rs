@@ -169,6 +169,9 @@ fn args() -> Vec<Arg> {
 			tg::authorization::permission::object::Permission::Node,
 		)],
 		resource: object(4).into(),
+		root: None,
+		subject: None,
+		sync: None,
 	};
 	vec![
 		arg(object(0).into(), Some(super::empty_token(object(2)))),

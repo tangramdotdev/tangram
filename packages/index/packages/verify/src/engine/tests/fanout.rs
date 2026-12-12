@@ -87,6 +87,9 @@ fn subtree_work(processes: usize, grantor: Option<usize>) -> Work {
 			permissions: vec![tg::authorization::Permission::Process(
 				tg::authorization::permission::process::Permission::NodeCommandObjects,
 			)],
+			subject: None,
+			root: None,
+			sync: None,
 			resource: grantor.clone().into(),
 		})
 		.collect();

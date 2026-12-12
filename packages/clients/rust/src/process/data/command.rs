@@ -181,6 +181,27 @@ impl Command {
 		}
 		self
 	}
+
+	#[must_use]
+	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
+		self.args = self
+			.args
+			.into_iter()
+			.map(tg::command::data::Value::without_location_and_tokens_except_sync)
+			.collect();
+		self.env = self
+			.env
+			.into_iter()
+			.map(|(key, value)| (key, value.without_location_and_tokens_except_sync()))
+			.collect();
+		self.executable
+			.options
+			.clear_location_and_tokens_except_sync();
+		if let Some(stdin) = &mut self.stdin {
+			stdin.options.clear_location_and_tokens_except_sync();
+		}
+		self
+	}
 }
 
 impl tg::Referent<tg::Either<Box<Command>, tg::command::Id>> {

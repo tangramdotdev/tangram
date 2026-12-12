@@ -245,10 +245,12 @@ impl Component {
 
 				// Associate the command with the command sync only on the shortcut path, where the runner pushes the command objects under it.
 				if shortcut && let Some(syncs) = &syncs {
-					Self::inherit_process_command_authorization_tokens_for_sync(
+					Self::add_process_command_sync_tokens(
+						&process_session,
+						&tg::Principal::Process(id.clone()),
 						&mut data,
-						&syncs.command,
-					);
+						&syncs.command.node,
+					)?;
 				}
 				let index_arg = IndexProcessControlArg {
 					assign: shortcut,

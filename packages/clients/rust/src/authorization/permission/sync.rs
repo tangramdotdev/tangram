@@ -18,7 +18,7 @@
 #[from_str(rename_all = "snake_case")]
 pub enum Permission {
 	#[tangram_serialize(id = 0)]
-	Read,
+	Join,
 }
 
 #[derive(
@@ -39,13 +39,13 @@ pub enum Permission {
 pub struct Set(u8);
 
 impl Set {
-	pub const READ: Self = Self(1 << 0);
+	pub const JOIN: Self = Self(1 << 0);
 }
 
 impl Permission {
 	#[must_use]
 	pub fn implies(self, needed: Self) -> bool {
-		matches!((self, needed), (Self::Read, Self::Read))
+		matches!((self, needed), (Self::Join, Self::Join))
 	}
 }
 
@@ -58,7 +58,7 @@ impl Set {
 	#[must_use]
 	pub fn from_permission(permission: Permission) -> Self {
 		match permission {
-			Permission::Read => Self::READ,
+			Permission::Join => Self::JOIN,
 		}
 	}
 
@@ -77,7 +77,7 @@ impl Set {
 	}
 
 	pub fn iter(self) -> impl Iterator<Item = Permission> {
-		[self.contains(Self::READ).then_some(Permission::Read)]
+		[self.contains(Self::JOIN).then_some(Permission::Join)]
 			.into_iter()
 			.flatten()
 	}

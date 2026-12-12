@@ -23,13 +23,7 @@ pub fn update_process_value_tokens(
 			}
 		},
 		tg::value::Data::Module(module) => {
-			let mut objects = std::collections::BTreeSet::new();
-			module.children(&mut objects);
-			if let Some(id) = objects.first() {
-				update(&mut module.referent.options.tokens, id);
-			} else {
-				module.referent.options.clear_location_and_tokens();
-			}
+			update_process_module_tokens(module, update);
 		},
 		tg::value::Data::Mutation(mutation) => match mutation {
 			tg::mutation::Data::Append { values } | tg::mutation::Data::Prepend { values } => {
@@ -65,6 +59,49 @@ pub fn update_wait_template_tokens(
 	for component in &mut template.components {
 		if let tg::template::data::Component::Artifact(artifact) = component {
 			update(&mut artifact.options.tokens, &artifact.node.clone().into());
+		}
+	}
+}
+
+pub fn update_process_module_tokens(
+	module: &mut tg::module::Data,
+	update: &mut impl FnMut(&mut tg::authorization::Tokens, &tg::object::Id),
+) {
+	let mut objects = BTreeSet::new();
+	module.children(&mut objects);
+	if let Some(id) = objects.first() {
+		update(&mut module.referent.options.tokens, id);
+	} else {
+		module.referent.options.clear_location_and_tokens();
+	}
+}
+
+pub fn update_process_error_tokens(
+	data: &mut tg::error::Data,
+	update: &mut impl FnMut(&mut tg::authorization::Tokens, &tg::object::Id),
+) {
+	if let Some(diagnostics) = &mut data.diagnostics {
+		for diagnostic in diagnostics {
+			if let Some(location) = &mut diagnostic.location {
+				update_process_module_tokens(&mut location.module, update);
+			}
+		}
+	}
+	for location in data
+		.location
+		.iter_mut()
+		.chain(data.stack.iter_mut().flatten())
+	{
+		if let tg::error::data::File::Module(module) = &mut location.file {
+			update_process_module_tokens(module, update);
+		}
+	}
+	if let Some(source) = &mut data.source {
+		match &mut source.node {
+			tg::Either::Left(error) => update_process_error_tokens(error, update),
+			tg::Either::Right(id) => {
+				update(&mut source.options.tokens, &id.clone().into());
+			},
 		}
 	}
 }

@@ -9,7 +9,7 @@ use {
 	tangram_server_core::{
 		Session,
 		authorization::{Outcome, Output as Authorization},
-		verify::{Arg, Output, VerifyBatchArg, empty_storage},
+		verify::{Arg, Output, ProvenSync, VerifyBatchArg, empty_storage},
 	},
 };
 
@@ -31,8 +31,16 @@ struct Item {
 	resource: tg::Selector<tg::Id>,
 	storage: tg::storage::Set,
 	stored: tg::storage::Set,
+	syncs: Vec<ProvenSync>,
 	target: tg::authorization::permission::Set,
 	tokens: Vec<tg::authorization::Token>,
+}
+
+#[derive(Clone)]
+struct SyncProof {
+	body: tg::authorization::Body,
+	principal: tg::Principal,
+	sync: Option<tg::sync::Id>,
 }
 
 impl Component {
@@ -66,7 +74,7 @@ impl Component {
 			.await?;
 
 		// Ask the syncs named by the tokens.
-		Self::verify_syncs(session, &mut items, current_sync).await?;
+		Self::verify_syncs(session, &mut items, current_sync, search).await?;
 
 		// Search the index as a last resort, or read only the subject's or the principal's permissions from the index when searching is not allowed.
 		if search {
@@ -103,11 +111,15 @@ impl Component {
 			.collect::<Vec<_>>();
 		let exhausted = items.iter().map(|item| item.exhausted).collect::<Vec<_>>();
 		let stored = items.iter().map(|item| item.stored).collect();
+		let syncs = items
+			.iter_mut()
+			.map(|item| std::mem::take(&mut item.syncs))
+			.collect();
 		let outputs = items
 			.iter()
 			.map(|item| item.proofs.output(item.requested))
 			.collect();
-		let outputs = Self::verify_outputs(outputs, stored, &requirements, &exhausted);
+		let outputs = Self::verify_outputs(outputs, stored, syncs, &requirements, &exhausted);
 
 		Ok(outputs)
 	}
@@ -119,11 +131,13 @@ impl Component {
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<()> {
 		for item in items.iter_mut() {
-			// Prove the permissions of the exact tokens.
+			// Prove the permissions of the exact unconditional tokens.
 			if let tg::Selector::Id(id) = &item.resource {
 				let (exact, other) = std::mem::take(&mut item.tokens)
 					.into_iter()
-					.partition::<Vec<_>, _>(|token| token.body.resource == *id);
+					.partition::<Vec<_>, _>(|token| {
+						token.body.resource == *id && !token.body.is_scoped()
+					});
 				item.tokens = other;
 				for token in exact {
 					if !session
@@ -223,123 +237,188 @@ impl Component {
 		session: &Session,
 		items: &mut [Item],
 		current_sync: Option<&tg::sync::Id>,
+		search: bool,
 	) -> tg::Result<()> {
-		// Collect the syncs named by the valid tokens of each unproven item.
-		let syncs = items
-			.iter()
-			.map(|item| {
-				let tg::Selector::Id(_) = &item.resource else {
-					return BTreeSet::new();
-				};
-				if item.proven()
-					|| !matches!(
-						item.requested,
-						tg::authorization::permission::Set::Object(_)
-							| tg::authorization::permission::Set::Process(_)
-					) {
-					return BTreeSet::new();
-				}
-				item.tokens
-					.iter()
-					.filter_map(|token| {
-						session
-							.server
-							.components
-							.authorization
-							.try_get_sync_id_from_token(session, token)
-					})
-					.filter(|sync| current_sync != Some(sync))
-					.collect::<BTreeSet<_>>()
-			})
-			.collect::<Vec<_>>();
+		// Extract the scoped tokens so they are never treated as unconditional proofs by later phases.
+		let mut proofs = Vec::with_capacity(items.len());
+		for item in items.iter_mut() {
+			let (scoped_tokens, other) = std::mem::take(&mut item.tokens)
+				.into_iter()
+				.partition::<Vec<_>, _>(|token| token.body.is_scoped());
+			item.tokens = other;
+			let tg::Selector::Id(id) = &item.resource else {
+				proofs.push(Vec::new());
+				continue;
+			};
+			if item.proven()
+				|| !matches!(
+					item.requested,
+					tg::authorization::permission::Set::Object(_)
+						| tg::authorization::permission::Set::Process(_)
+				) {
+				proofs.push(Vec::new());
+				continue;
+			}
+			let item_proofs = scoped_tokens
+				.into_iter()
+				.filter_map(|token| {
+					let subject = token.body.subject.as_ref()?;
+					let principal = if subject.is_public() {
+						tg::Principal::Anonymous
+					} else {
+						subject.try_to_principal().ok()?
+					};
+					let sync = token.body.sync.clone();
 
-		// Get the syncs that the index records as finished, whose permissions are already indexed.
-		let ids = syncs
-			.iter()
-			.flatten()
-			.cloned()
+					if Self::sync_token_implied_permissions(&token.body, id).is_empty() {
+						return None;
+					}
+					if !session
+						.server
+						.components
+						.authorization
+						.verify_token(session, &token)
+					{
+						return None;
+					}
+					Some(SyncProof {
+						body: token.body,
+						principal,
+						sync,
+					})
+				})
+				.collect::<Vec<_>>();
+			proofs.push(item_proofs);
+		}
+
+		// Check direct permissions (or storage for Root) in the index first, avoiding try_get_syncs on hits.
+		Self::verify_syncs_direct_index(session, items, &proofs).await?;
+
+		// Collect the syncs that still need resolution for unproven items.
+		let ids = std::iter::zip(items.iter(), &proofs)
+			.filter(|(item, _)| !item.proven())
+			.flat_map(|(_, item_proofs)| item_proofs.iter().filter_map(|proof| proof.sync.clone()))
 			.collect::<BTreeSet<_>>()
 			.into_iter()
 			.collect::<Vec<_>>();
-		let finished = session
-			.server
-			.index
-			.try_get_syncs(&ids)
-			.await?
-			.into_iter()
-			.zip(ids)
-			.filter_map(|(sync, id)| sync.map(|_| id))
-			.collect::<BTreeSet<_>>();
 
-		// Read the read-like permissions that the finished syncs granted on the resources from the index.
-		let mut args = Vec::new();
-		for (position, (item, syncs)) in std::iter::zip(items.iter(), &syncs).enumerate() {
-			let tg::Selector::Id(id) = &item.resource else {
-				continue;
-			};
-			for sync in syncs.iter().filter(|sync| finished.contains(*sync)) {
-				let arg = tangram_index::permission::get::Arg {
-					resource: id.clone(),
-					subject: tg::authorization::Subject::Sync(sync.clone()),
-				};
-				args.push((position, arg));
-			}
+		// Get the syncs that the index records as finished, whose permissions are already indexed.
+		let finished = if ids.is_empty() {
+			BTreeSet::new()
+		} else {
+			session
+				.server
+				.index
+				.try_get_syncs(&ids)
+				.await?
+				.into_iter()
+				.zip(ids)
+				.filter_map(|(sync, id)| sync.map(|_| id))
+				.collect::<BTreeSet<_>>()
+		};
+
+		// For finished syncs and principal-only tokens that missed the direct check, search the index when searching is enabled.
+		if search {
+			Self::verify_syncs_search_index(session, items, &proofs, Some(&finished)).await?;
 		}
-		Self::read_permissions(session, items, args, |permission| permission.is_read_like())
-			.await?;
 
-		// Ask each remaining sync for what each unproven item is missing.
+		// Ask each remaining unfinished sync for what each unproven item is missing.
 		let mut aborts = vec![Vec::new(); items.len()];
 		let mut futures = FuturesUnordered::new();
-		for (position, (item, syncs)) in std::iter::zip(items.iter(), syncs).enumerate() {
+		let mut asked = vec![Vec::new(); items.len()];
+		for (position, (item, item_proofs)) in std::iter::zip(items.iter(), proofs).enumerate() {
 			let tg::Selector::Id(id) = &item.resource else {
 				continue;
 			};
 			if item.proven() {
 				continue;
 			}
-			let syncs = syncs
-				.into_iter()
-				.filter(|sync| !finished.contains(sync))
-				.collect::<Vec<_>>();
-			if syncs.is_empty() {
-				continue;
-			}
-			let permissions = item.missing_permissions();
+			let missing = item.missing_permissions();
 			let storage = if item.stored.contains(item.storage) {
-				empty_storage(permissions)
+				empty_storage(missing)
 			} else {
 				item.storage
 			};
-			for sync in syncs {
+			for proof in item_proofs {
+				let Some(sync) = proof.sync.clone() else {
+					continue;
+				};
+				if finished.contains(&sync) || Some(&sync) == current_sync {
+					continue;
+				}
+				let implied = Self::sync_token_implied_permissions(&proof.body, id);
+				let mut permissions = missing.empty_like();
+				for permission in missing.iter() {
+					if implied.contains(tg::authorization::permission::Set::from_permission(
+						permission,
+					)) {
+						permissions.insert(tg::authorization::permission::Set::from_permission(
+							permission,
+						));
+					}
+				}
+				if permissions.is_empty() && storage.is_empty() {
+					continue;
+				}
+				let root = if proof.body.resource == *id {
+					proof.body.root.clone().map(tg::Id::from)
+				} else {
+					Some(proof.body.resource.clone())
+				};
+				let root_permissions = root
+					.as_ref()
+					.filter(|_| proof.body.resource != *id)
+					.map(|_| Self::permission_set_from_body(&proof.body));
 				let arg = tg::sync::service::VerifyArg {
 					node: id.clone(),
 					permissions,
+					principal: Some(proof.principal.clone()),
+					root,
+					root_permissions,
 					storage,
 				};
 				let (abort, registration) = futures::future::AbortHandle::new_pair();
 				aborts[position].push(abort);
+				let body = proof.body.clone();
+				asked[position].push(proof);
+				let remaining = body
+					.expires_at
+					.saturating_sub(session.server.clock.unix_timestamp())
+					.saturating_add(1);
+				let duration =
+					std::time::Duration::from_secs(u64::try_from(remaining).unwrap_or_default());
 				let future = async move {
-					session
+					let request = session
 						.server
 						.components
 						.sync
-						.request_sync_verification(&sync, arg)
+						.request_sync_verification(&sync, arg);
+					session
+						.server
+						.clock
+						.timeout(duration, request)
 						.await
+						.unwrap_or(Ok(None))
 				};
 				let future = futures::future::Abortable::new(future, registration)
-					.map(move |result| (position, result.ok()));
+					.map(move |result| (position, body, result.ok()));
 				futures.push(future.boxed());
 			}
 		}
 
 		// Apply each answer, and stop asking for an item once it is proven.
-		while let Some((position, result)) = futures.next().await {
+		while let Some((position, body, result)) = futures.next().await {
 			let item = &mut items[position];
+			if body
+				.validate_at(session.server.clock.unix_timestamp())
+				.is_err()
+			{
+				continue;
+			}
 			match result {
 				None | Some(Ok(None)) => {},
 				Some(Ok(Some(output))) => {
-					item.insert_sync_output(session, &output)?;
+					item.insert_sync_output(session, &output, &body)?;
 				},
 				Some(Err(error)) => {
 					tracing::trace!(%error, "a sync verification request failed");
@@ -353,7 +432,579 @@ impl Component {
 			}
 		}
 
+		// Re-check the index for unproven items whose sync finished and stopped its service before answering.
+		let any_unproven = std::iter::zip(items.iter(), &asked)
+			.any(|(item, item_proofs)| !item.proven() && !item_proofs.is_empty());
+		if any_unproven {
+			Self::verify_syncs_direct_index(session, items, &asked).await?;
+			if search {
+				Self::verify_syncs_search_index(session, items, &asked, None).await?;
+			}
+			for item in items.iter_mut() {
+				if item.proven() {
+					item.error = None;
+				}
+			}
+		}
+
 		Ok(())
+	}
+
+	async fn verify_syncs_direct_index(
+		session: &Session,
+		items: &mut [Item],
+		proofs: &[Vec<SyncProof>],
+	) -> tg::Result<()> {
+		let mut direct_args = Vec::new();
+		let mut direct_meta = Vec::new();
+		let mut root_objects = Vec::new();
+		let mut root_object_meta = Vec::new();
+		let mut root_processes = Vec::new();
+		let mut root_process_meta = Vec::new();
+		for (position, (item, item_proofs)) in std::iter::zip(items.iter(), proofs).enumerate() {
+			if item.proven() {
+				continue;
+			}
+			let tg::Selector::Id(id) = &item.resource else {
+				continue;
+			};
+			for (proof_index, proof) in item_proofs.iter().enumerate() {
+				if proof
+					.body
+					.validate_at(session.server.clock.unix_timestamp())
+					.is_err()
+					|| proof.body.resource != *id
+				{
+					continue;
+				}
+				if proof.principal.is_root() {
+					if let Ok(object) = tg::object::Id::try_from(id.clone()) {
+						root_objects.push(object);
+						root_object_meta.push((position, proof_index));
+					} else if let Ok(process) = tg::process::Id::try_from(id.clone()) {
+						root_processes.push(process);
+						root_process_meta.push((position, proof_index));
+					}
+				} else {
+					let arg = tangram_index::permission::get::Arg {
+						resource: id.clone(),
+						subject: proof.principal.to_subject(),
+					};
+					direct_args.push(arg);
+					direct_meta.push((position, proof_index, false));
+					if let Some(root) = &proof.body.root {
+						direct_args.push(tangram_index::permission::get::Arg {
+							resource: root.clone().into(),
+							subject: proof.principal.to_subject(),
+						});
+						direct_meta.push((position, proof_index, true));
+					}
+				}
+			}
+		}
+		let mut any_hit = false;
+		if !direct_args.is_empty() {
+			let outputs = session.server.index.get_permissions(&direct_args).await?;
+			for ((position, proof_index, via_root), permissions) in
+				std::iter::zip(direct_meta, outputs)
+			{
+				if via_root
+					&& !permissions.iter().any(|permission| {
+						*permission
+							== tg::authorization::Permission::Object(
+								tg::authorization::permission::object::Permission::Subtree,
+							)
+					}) {
+					continue;
+				}
+				if permissions.is_empty() {
+					continue;
+				}
+				any_hit = true;
+				let proof = &proofs[position][proof_index];
+				items[position].insert_scoped_permissions(&permissions, &proof.body, None);
+			}
+		}
+		if !root_objects.is_empty() {
+			let outputs = session.server.index.try_get_objects(&root_objects).await?;
+			for ((position, proof_index), output) in std::iter::zip(root_object_meta, outputs) {
+				let Some(object) = output else {
+					continue;
+				};
+				let permissions = Self::object_permissions_from_storage(object.storage);
+				if permissions.is_empty() {
+					continue;
+				}
+				any_hit = true;
+				let proof = &proofs[position][proof_index];
+				items[position]
+					.stored
+					.insert(tg::storage::Set::Object(object.storage));
+				items[position].insert_scoped_permissions(&permissions, &proof.body, None);
+			}
+		}
+		if !root_processes.is_empty() {
+			let outputs = session
+				.server
+				.index
+				.try_get_processes(&root_processes)
+				.await?;
+			for ((position, proof_index), output) in std::iter::zip(root_process_meta, outputs) {
+				let Some(process) = output else {
+					continue;
+				};
+				let permissions = Self::process_permissions_from_storage(process.storage);
+				if permissions.is_empty() {
+					continue;
+				}
+				any_hit = true;
+				let proof = &proofs[position][proof_index];
+				items[position]
+					.stored
+					.insert(tg::storage::Set::Process(process.storage));
+				items[position].insert_scoped_permissions(&permissions, &proof.body, None);
+			}
+		}
+		if any_hit {
+			Self::read_storage(session, items).await?;
+		}
+
+		Ok(())
+	}
+
+	async fn verify_syncs_search_index(
+		session: &Session,
+		items: &mut [Item],
+		proofs: &[Vec<SyncProof>],
+		finished: Option<&BTreeSet<tg::sync::Id>>,
+	) -> tg::Result<()> {
+		let config = tangram_server_core::config::verification_search_config(
+			&session.server.config.verification.permissions.final_,
+		);
+		let mut same_args = Vec::new();
+		let mut same_meta = Vec::new();
+		let mut root_verify_args = Vec::new();
+		let mut root_verify_meta = Vec::new();
+		let mut root_objects = Vec::new();
+		let mut root_object_meta = Vec::new();
+		let mut root_processes = Vec::new();
+		let mut root_process_meta = Vec::new();
+		for (position, (item, item_proofs)) in std::iter::zip(items.iter(), proofs).enumerate() {
+			if item.proven() {
+				continue;
+			}
+			let tg::Selector::Id(id) = &item.resource else {
+				continue;
+			};
+			let required = item.missing_permissions();
+			let mut requested = item.requested;
+			requested.remove(item.permissions());
+			if requested.is_empty() {
+				continue;
+			}
+			for (proof_index, proof) in item_proofs.iter().enumerate() {
+				if proof
+					.body
+					.validate_at(session.server.clock.unix_timestamp())
+					.is_err()
+				{
+					continue;
+				}
+				if let Some(finished) = finished
+					&& let Some(sync) = &proof.sync
+					&& !finished.contains(sync)
+				{
+					continue;
+				}
+				if proof.body.resource == *id {
+					if proof.principal.is_root() {
+						continue;
+					}
+					let arg = tangram_index::verify::Arg {
+						requested,
+						required,
+						resource: item.resource.clone(),
+						subject: Some(proof.principal.to_subject()),
+						tokens: Vec::new(),
+					};
+					same_args.push(arg);
+					same_meta.push((position, proof_index));
+				} else if proof.principal.is_root() {
+					if let Ok(object) = tg::object::Id::try_from(proof.body.resource.clone()) {
+						root_objects.push(object);
+						root_object_meta.push((position, proof_index));
+					} else if let Ok(process) =
+						tg::process::Id::try_from(proof.body.resource.clone())
+					{
+						root_processes.push(process);
+						root_process_meta.push((position, proof_index));
+					}
+				} else {
+					let root_set = Self::permission_set_from_body(&proof.body);
+					let arg = tangram_index::verify::Arg {
+						requested: root_set,
+						required: root_set.empty_like(),
+						resource: tg::Selector::Id(proof.body.resource.clone()),
+						subject: Some(proof.principal.to_subject()),
+						tokens: Vec::new(),
+					};
+					root_verify_args.push(arg);
+					root_verify_meta.push((position, proof_index));
+				}
+			}
+		}
+
+		let mut any_hit = false;
+
+		// Apply exact-resource search results.
+		if !same_args.is_empty() {
+			let outputs = session
+				.server
+				.index
+				.verify_batch(&same_args, config, &tg::Principal::Anonymous)
+				.await?;
+			for ((position, proof_index), output) in std::iter::zip(same_meta, outputs) {
+				if output.permissions.is_empty() {
+					continue;
+				}
+				let proof = &proofs[position][proof_index];
+				let permissions = output.permissions.iter().collect::<Vec<_>>();
+				items[position].insert_scoped_permissions(
+					&permissions,
+					&proof.body,
+					output.expires_at,
+				);
+				any_hit = true;
+			}
+		}
+
+		// Collect proven root permissions for descendant checks, then verify reachability from each proven root to the target.
+		let mut descendant_args = Vec::new();
+		let mut descendant_meta = Vec::new();
+		let mut push_descendant = |position: usize,
+		                           proof_index: usize,
+		                           root_permissions: Vec<tg::authorization::Permission>,
+		                           root_expires_at: Option<i64>| {
+			let proof = &proofs[position][proof_index];
+			let filtered = root_permissions
+				.into_iter()
+				.filter(|permission| {
+					permission.is_read_like() && proof.body.authorizes(*permission)
+				})
+				.collect::<Vec<_>>();
+			if filtered.is_empty() {
+				return;
+			}
+			let expires_at = root_expires_at.map_or(proof.body.expires_at, |expiration| {
+				expiration.min(proof.body.expires_at)
+			});
+			let token = tg::authorization::Body {
+				expires_at,
+				permissions: filtered,
+				resource: proof.body.resource.clone(),
+				root: None,
+				subject: None,
+				sync: None,
+			};
+			let item = &items[position];
+			let mut requested = item.requested;
+			requested.remove(item.permissions());
+			if requested.is_empty() {
+				return;
+			}
+			let arg = tangram_index::verify::Arg {
+				requested,
+				required: requested.empty_like(),
+				resource: item.resource.clone(),
+				subject: None,
+				tokens: vec![token],
+			};
+			descendant_args.push(arg);
+			descendant_meta.push((position, proof_index, expires_at));
+		};
+
+		if !root_verify_args.is_empty() {
+			let outputs = session
+				.server
+				.index
+				.verify_batch(&root_verify_args, config, &tg::Principal::Anonymous)
+				.await?;
+			for ((position, proof_index), output) in std::iter::zip(root_verify_meta, outputs) {
+				if output.permissions.is_empty() {
+					continue;
+				}
+				let permissions = output.permissions.iter().collect::<Vec<_>>();
+				push_descendant(position, proof_index, permissions, output.expires_at);
+			}
+		}
+		if !root_objects.is_empty() {
+			let outputs = session.server.index.try_get_objects(&root_objects).await?;
+			for ((position, proof_index), output) in std::iter::zip(root_object_meta, outputs) {
+				let Some(object) = output else {
+					continue;
+				};
+				let permissions = Self::object_permissions_from_storage(object.storage);
+				push_descendant(position, proof_index, permissions, None);
+			}
+		}
+		if !root_processes.is_empty() {
+			let outputs = session
+				.server
+				.index
+				.try_get_processes(&root_processes)
+				.await?;
+			for ((position, proof_index), output) in std::iter::zip(root_process_meta, outputs) {
+				let Some(process) = output else {
+					continue;
+				};
+				let permissions = Self::process_permissions_from_storage(process.storage);
+				push_descendant(position, proof_index, permissions, None);
+			}
+		}
+
+		if !descendant_args.is_empty() {
+			let descendant_outputs = session
+				.server
+				.index
+				.verify_batch(&descendant_args, config, &tg::Principal::Anonymous)
+				.await?;
+			for ((position, proof_index, root_expires_at), output) in
+				std::iter::zip(descendant_meta, descendant_outputs)
+			{
+				if output.permissions.is_empty() {
+					continue;
+				}
+				let tg::Selector::Id(id) = &items[position].resource else {
+					continue;
+				};
+				let proof = &proofs[position][proof_index];
+				let implied = Self::sync_token_implied_permissions(&proof.body, id);
+				let mut granted = items[position].requested.empty_like();
+				for permission in output.permissions.iter() {
+					if permission.is_read_like()
+						&& implied.contains(tg::authorization::permission::Set::from_permission(
+							permission,
+						)) {
+						granted.insert(tg::authorization::permission::Set::from_permission(
+							permission,
+						));
+					}
+				}
+				if granted.is_empty() {
+					continue;
+				}
+				let expires_at = output.expires_at.map_or(root_expires_at, |expiration| {
+					root_expires_at.min(expiration)
+				});
+				let output = Authorization {
+					expires_at: Some(expires_at),
+					outcome: Outcome::Satisfied,
+					permissions: granted,
+				};
+				items[position]
+					.proofs
+					.insert(items[position].requested, output);
+				any_hit = true;
+			}
+		}
+
+		if any_hit {
+			Self::read_storage(session, items).await?;
+		}
+
+		Ok(())
+	}
+
+	fn permission_set_from_body(
+		body: &tg::authorization::Body,
+	) -> tg::authorization::permission::Set {
+		let mut set = if body.resource.kind().is_object() {
+			tg::authorization::permission::Set::Object(
+				tg::authorization::permission::object::Set::empty(),
+			)
+		} else {
+			tg::authorization::permission::Set::Process(
+				tg::authorization::permission::process::Set::empty(),
+			)
+		};
+		for permission in &body.permissions {
+			set.insert(tg::authorization::permission::Set::from_permission(
+				*permission,
+			));
+		}
+		set
+	}
+
+	fn object_permissions_from_storage(
+		storage: tg::object::storage::Set,
+	) -> Vec<tg::authorization::Permission> {
+		let mut permissions = Vec::new();
+		if storage.contains(tg::object::storage::Set::NODE) {
+			permissions.push(tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Node,
+			));
+		}
+		if storage.contains(tg::object::storage::Set::SUBTREE) {
+			permissions.push(tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			));
+		}
+		permissions
+	}
+
+	fn process_permissions_from_storage(
+		storage: tg::process::storage::Set,
+	) -> Vec<tg::authorization::Permission> {
+		let mut permissions = Vec::new();
+		for (flag, permission) in [
+			(
+				tg::process::storage::Set::NODE,
+				tg::authorization::permission::process::Permission::Node,
+			),
+			(
+				tg::process::storage::Set::NODE_COMMAND_OBJECTS,
+				tg::authorization::permission::process::Permission::NodeCommandObjects,
+			),
+			(
+				tg::process::storage::Set::NODE_ERROR_OBJECTS,
+				tg::authorization::permission::process::Permission::NodeErrorObjects,
+			),
+			(
+				tg::process::storage::Set::NODE_LOG_OBJECTS,
+				tg::authorization::permission::process::Permission::NodeLogObjects,
+			),
+			(
+				tg::process::storage::Set::NODE_OUTPUT_OBJECTS,
+				tg::authorization::permission::process::Permission::NodeOutputObjects,
+			),
+			(
+				tg::process::storage::Set::SUBTREE,
+				tg::authorization::permission::process::Permission::Subtree,
+			),
+			(
+				tg::process::storage::Set::SUBTREE_COMMAND_OBJECTS,
+				tg::authorization::permission::process::Permission::SubtreeCommandObjects,
+			),
+			(
+				tg::process::storage::Set::SUBTREE_ERROR_OBJECTS,
+				tg::authorization::permission::process::Permission::SubtreeErrorObjects,
+			),
+			(
+				tg::process::storage::Set::SUBTREE_LOG_OBJECTS,
+				tg::authorization::permission::process::Permission::SubtreeLogObjects,
+			),
+			(
+				tg::process::storage::Set::SUBTREE_OUTPUT_OBJECTS,
+				tg::authorization::permission::process::Permission::SubtreeOutputObjects,
+			),
+		] {
+			if storage.contains(flag) {
+				permissions.push(tg::authorization::Permission::Process(permission));
+			}
+		}
+		permissions
+	}
+
+	fn sync_token_implied_permissions(
+		body: &tg::authorization::Body,
+		target: &tg::Id,
+	) -> tg::authorization::permission::Set {
+		let mut implied = if target.kind().is_object() {
+			tg::authorization::permission::Set::Object(
+				tg::authorization::permission::object::Set::empty(),
+			)
+		} else {
+			tg::authorization::permission::Set::Process(
+				tg::authorization::permission::process::Set::empty(),
+			)
+		};
+		if body.resource == *target {
+			if target.kind().is_object() {
+				for permission in [
+					tg::authorization::permission::object::Permission::Node,
+					tg::authorization::permission::object::Permission::Subtree,
+				] {
+					let permission = tg::authorization::Permission::Object(permission);
+					if body.authorizes(permission) {
+						implied.insert(tg::authorization::permission::Set::from_permission(
+							permission,
+						));
+					}
+				}
+			} else if target.kind() == tg::id::Kind::Process {
+				for permission in [
+					tg::authorization::permission::process::Permission::Node,
+					tg::authorization::permission::process::Permission::NodeCommandObjects,
+					tg::authorization::permission::process::Permission::NodeErrorObjects,
+					tg::authorization::permission::process::Permission::NodeLogObjects,
+					tg::authorization::permission::process::Permission::NodeOutputObjects,
+					tg::authorization::permission::process::Permission::Subtree,
+					tg::authorization::permission::process::Permission::SubtreeCommandObjects,
+					tg::authorization::permission::process::Permission::SubtreeErrorObjects,
+					tg::authorization::permission::process::Permission::SubtreeLogObjects,
+					tg::authorization::permission::process::Permission::SubtreeOutputObjects,
+				] {
+					let permission = tg::authorization::Permission::Process(permission);
+					if body.authorizes(permission) {
+						implied.insert(tg::authorization::permission::Set::from_permission(
+							permission,
+						));
+					}
+				}
+			}
+			return implied;
+		}
+		if body.resource.kind().is_object() {
+			if target.kind().is_object()
+				&& body.authorizes(tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				)) {
+				let mut set = tg::authorization::permission::object::Set::NODE;
+				set.insert(tg::authorization::permission::object::Set::SUBTREE);
+				implied = tg::authorization::permission::Set::Object(set);
+			}
+			return implied;
+		}
+		if body.resource.kind() == tg::id::Kind::Process {
+			if target.kind().is_object() {
+				let grants_objects = [
+					tg::authorization::permission::process::Permission::NodeCommandObjects,
+					tg::authorization::permission::process::Permission::NodeErrorObjects,
+					tg::authorization::permission::process::Permission::NodeLogObjects,
+					tg::authorization::permission::process::Permission::NodeOutputObjects,
+				]
+				.into_iter()
+				.any(|permission| {
+					body.authorizes(tg::authorization::Permission::Process(permission))
+				});
+				if grants_objects {
+					let mut set = tg::authorization::permission::object::Set::NODE;
+					set.insert(tg::authorization::permission::object::Set::SUBTREE);
+					implied = tg::authorization::permission::Set::Object(set);
+				}
+			} else if target.kind() == tg::id::Kind::Process {
+				for permission in [
+					tg::authorization::permission::process::Permission::Node,
+					tg::authorization::permission::process::Permission::NodeCommandObjects,
+					tg::authorization::permission::process::Permission::NodeErrorObjects,
+					tg::authorization::permission::process::Permission::NodeLogObjects,
+					tg::authorization::permission::process::Permission::NodeOutputObjects,
+					tg::authorization::permission::process::Permission::Subtree,
+					tg::authorization::permission::process::Permission::SubtreeCommandObjects,
+					tg::authorization::permission::process::Permission::SubtreeErrorObjects,
+					tg::authorization::permission::process::Permission::SubtreeLogObjects,
+					tg::authorization::permission::process::Permission::SubtreeOutputObjects,
+				] {
+					let subtree = tg::authorization::Permission::Process(permission.to_subtree());
+					if body.authorizes(subtree) {
+						implied.insert(tg::authorization::permission::Set::from_permission(
+							tg::authorization::Permission::Process(permission),
+						));
+					}
+				}
+			}
+		}
+		implied
 	}
 
 	async fn verify_permissions(session: &Session, items: &mut [Item]) -> tg::Result<()> {
@@ -433,11 +1084,12 @@ impl Component {
 		for position in &positions {
 			let item = &mut items[*position];
 			for token in std::mem::take(&mut item.tokens) {
-				if session
-					.server
-					.components
-					.authorization
-					.verify_token(session, &token)
+				if !token.body.is_scoped()
+					&& session
+						.server
+						.components
+						.authorization
+						.verify_token(session, &token)
 				{
 					item.bodies.push(token.body);
 				}
@@ -804,12 +1456,13 @@ impl Component {
 	fn verify_outputs(
 		outputs: Vec<Option<Authorization>>,
 		stored: Vec<tg::storage::Set>,
+		syncs: Vec<Vec<ProvenSync>>,
 		requirements: &[(tg::authorization::permission::Set, tg::storage::Set)],
 		exhausted: &[bool],
 	) -> Vec<Output> {
-		std::iter::zip(outputs, stored)
+		std::iter::zip(std::iter::zip(outputs, stored), syncs)
 			.enumerate()
-			.map(|(position, (output, storage))| {
+			.map(|(position, ((output, storage), syncs))| {
 				let (required_permissions, required_storage) = requirements[position];
 				let output = output.unwrap_or(Authorization {
 					expires_at: None,
@@ -829,6 +1482,7 @@ impl Component {
 					outcome,
 					permissions: output.permissions,
 					storage,
+					syncs,
 				}
 			})
 			.collect()
@@ -879,6 +1533,7 @@ impl Item {
 			resource,
 			storage,
 			stored: storage.empty_like(),
+			syncs: Vec::new(),
 			target,
 			tokens,
 		};
@@ -958,10 +1613,44 @@ impl Item {
 		self.proofs.insert(self.requested, output);
 	}
 
+	fn insert_scoped_permissions(
+		&mut self,
+		permissions: &[tg::authorization::Permission],
+		scope: &tg::authorization::Body,
+		expires_at: Option<i64>,
+	) {
+		let mut output = self.requested.empty_like();
+		for requested in self.requested.iter() {
+			let sync_grants = permissions
+				.iter()
+				.any(|permission| permission.is_read_like() && permission.implies(requested));
+			let token_grants = scope.authorizes(requested);
+			if sync_grants && token_grants {
+				output.insert(tg::authorization::permission::Set::from_permission(
+					requested,
+				));
+			}
+		}
+		if output.is_empty() {
+			return;
+		}
+		let expires_at = expires_at.map_or(scope.expires_at, |expiration| {
+			expiration.min(scope.expires_at)
+		});
+		let output = Authorization {
+			expires_at: Some(expires_at),
+			outcome: Outcome::Satisfied,
+			permissions: output,
+		};
+		self.proofs.insert(self.requested, output);
+		self.record_proven_sync(scope, expires_at);
+	}
+
 	fn insert_sync_output(
 		&mut self,
 		session: &Session,
 		output: &tg::sync::service::Output,
+		scope: &tg::authorization::Body,
 	) -> tg::Result<()> {
 		let tg::Selector::Id(id) = self.resource.clone() else {
 			return Err(tg::error!("expected an ID for a sync verification"));
@@ -971,6 +1660,7 @@ impl Item {
 			tg::sync::service::Output::Process(output) => tg::storage::Set::Process(output.storage),
 		};
 		self.stored.insert(storage);
+		let implied = Component::sync_token_implied_permissions(scope, &id);
 		let now = session.server.clock.unix_timestamp();
 		for body in output.tokens() {
 			if body.resource != id {
@@ -981,13 +1671,69 @@ impl Item {
 			body.validate_at(now).map_err(|error| {
 				tg::error!(!error, "received an invalid authorization body from a sync")
 			})?;
-			self.insert_body(body);
-			if !self.bodies.contains(body) {
-				self.bodies.push(body.clone());
+			let expires_at = body.expires_at.min(scope.expires_at);
+			let permissions = self
+				.requested
+				.iter()
+				.filter(|permission| {
+					permission.is_read_like()
+						&& body.authorizes(*permission)
+						&& implied.contains(tg::authorization::permission::Set::from_permission(
+							*permission,
+						))
+				})
+				.collect::<Vec<_>>();
+			if permissions.is_empty() {
+				continue;
+			}
+			let capped = tg::authorization::Body {
+				expires_at,
+				permissions,
+				resource: id.clone(),
+				root: None,
+				subject: None,
+				sync: None,
+			};
+			self.insert_body(&capped);
+			self.record_proven_sync(scope, expires_at);
+			if !self.bodies.contains(&capped) {
+				self.bodies.push(capped);
 			}
 		}
 
 		Ok(())
+	}
+
+	fn record_proven_sync(&mut self, scope: &tg::authorization::Body, expires_at: i64) {
+		let tg::Selector::Id(id) = &self.resource else {
+			return;
+		};
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		if scope.resource != *id || !scope.authorizes(subtree) {
+			return;
+		}
+		let Ok(resource) = tg::object::Id::try_from(id.clone()) else {
+			return;
+		};
+		let root = scope.root.clone().unwrap_or(resource);
+		let (Some(subject), Some(sync)) = (&scope.subject, &scope.sync) else {
+			return;
+		};
+		if let Some(existing) = self.syncs.iter_mut().find(|existing| {
+			existing.root == root && existing.subject == *subject && existing.sync == *sync
+		}) {
+			existing.expires_at = existing.expires_at.max(expires_at);
+		} else {
+			let proven = ProvenSync {
+				expires_at,
+				root,
+				subject: subject.clone(),
+				sync: sync.clone(),
+			};
+			self.syncs.push(proven);
+		}
 	}
 }
 

@@ -1528,7 +1528,7 @@ impl Component {
 			if !created.contains(&id) {
 				continue;
 			}
-			let permissions = Self::sync_get_create_permission(session, &id, None)?
+			let permissions = Self::sync_get_create_permission(session, &id)?
 				.into_iter()
 				.collect();
 			let arg = tangram_index::group::put::Arg {
@@ -1546,7 +1546,7 @@ impl Component {
 		for node in nodes {
 			let id = Self::sync_get_database_node_id(node)?;
 			let permission = if created.contains(&id) {
-				Self::sync_get_create_permission(session, &id, None)?
+				Self::sync_get_create_permission(session, &id)?
 			} else {
 				None
 			};
