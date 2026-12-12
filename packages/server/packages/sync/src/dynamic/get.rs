@@ -1273,11 +1273,12 @@ mod tests {
 	}
 
 	#[test]
-	fn reuse_a_proven_child_only_for_the_same_subject() {
+	fn reuse_an_indexed_child_only_for_the_same_subject() {
 		let mut state = State::default();
 		let child = (id(), subject());
-		state.add(root(&child, 0), false, 0);
-		receive(&mut state, &child, &[]);
+
+		// Reuse the indexed subtree without transferring it through this sync.
+		state.add(root(&child, 0), true, 0);
 		let parent = (id(), child.1.clone());
 		state.add(root(&parent, 1), false, 0);
 		receive(&mut state, &parent, std::slice::from_ref(&child.0));
