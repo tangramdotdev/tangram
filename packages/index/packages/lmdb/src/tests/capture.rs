@@ -488,11 +488,14 @@ fn tokens(object: &tg::object::Id, name: &str) -> tg::authorization::Tokens {
 		permissions: vec![tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		)],
+		root: None,
+		subject: None,
 		resource: if name == "third" {
 			object_id(b"remote-dependency").into()
 		} else {
 			object.clone().into()
 		},
+		sync: None,
 	};
 	let token = tg::authorization::Token::sign(body, &key).unwrap();
 	tg::authorization::Tokens::with_authorization([token])

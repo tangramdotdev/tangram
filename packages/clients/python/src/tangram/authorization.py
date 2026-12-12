@@ -32,6 +32,10 @@ class Token:
             a is not None
             and b is not None
             and a.resource == b.resource
+            and (
+                (a.root == b.root and a.subject == b.subject and a.sync == b.sync)
+                or (a.subject is None and a.sync is None and b.sync is None)
+            )
             and all(self.authorizes(b.resource, needed) for needed in b.permissions)
         )
 
@@ -43,7 +47,12 @@ class Token:
         )
 
     def authorizes_object_subtree(self, resource: str) -> bool:
-        return self.authorizes(resource, "object_subtree")
+        return (
+            self.body is not None
+            and self.body.subject is None
+            and self.body.sync is None
+            and self.authorizes(resource, "object_subtree")
+        )
 
 
 @dataclass(frozen=True)
@@ -51,6 +60,9 @@ class Body:
     expires_at: int
     permissions: tuple[str, ...]
     resource: str
+    subject: str | None = None
+    sync: str | None = None
+    root: str | None = None
 
 
 @dataclass
@@ -79,21 +91,51 @@ class Entry:
             proofs = resources.get(token_resource, [])
             if any(existing.covers(token) for existing in proofs):
                 continue
-            proofs = [existing for existing in proofs if not token.covers(existing)]
+            proofs = [
+                existing
+                for existing in proofs
+                if not (
+                    token.covers(existing)
+                    and (
+                        existing.body is None
+                        or (
+                            existing.body.subject is None and existing.body.sync is None
+                        )
+                        or token.body.expires_at >= existing.body.expires_at
+                    )
+                )
+            ]
             proofs.append(token)
             resources[token_resource] = proofs
         for proofs in resources.values():
             authorization.extend(proofs)
-        # Keep sync proofs so readers can wait for objects still being transferred.
-        if resource is not None and any(
-            token.authorizes_object_subtree(resource) for token in authorization
-        ):
-            authorization = [
-                token
-                for token in authorization
-                if (token.body is not None and token.body.resource.startswith("syn_"))
-                or token.authorizes_object_subtree(resource)
-            ]
+        if resource is not None:
+            if any(
+                token.authorizes_object_subtree(resource) for token in authorization
+            ):
+                authorization = [
+                    token
+                    for token in authorization
+                    if token.body is not None and token.body.resource == resource
+                ]
+            else:
+                scopes = {
+                    (token.body.subject, token.body.sync, token.body.root)
+                    for token in authorization
+                    if token.body is not None
+                    and (token.body.subject is not None or token.body.sync is not None)
+                    and token.authorizes(resource, "object_subtree")
+                }
+                if scopes:
+                    authorization = [
+                        token
+                        for token in authorization
+                        if token.body is None
+                        or token.body.resource == resource
+                        or (token.body.subject is None and token.body.sync is None)
+                        or (token.body.subject, token.body.sync, token.body.root)
+                        not in scopes
+                    ]
         authorization.sort(key=lambda token: token.to_data())
         self.authorization = authorization
 
@@ -212,8 +254,9 @@ def decode(token: str) -> Token:
     """Decode the body, secret ID, and signature."""
     data = decode_base32(token)
     position = 0
-    if data[position : position + 1] != b"\x00":
+    if not data or data[position] not in (0, 1):
         raise ValueError("unsupported token version")
+    version = data[position]
     position += 1
     expiration, position = read_uvarint(data, position)
     if expiration >= 1 << 63:
@@ -229,10 +272,34 @@ def decode(token: str) -> Token:
             if id >= len(names):
                 raise ValueError("invalid permissions")
             permissions.append(f"{kind}_{names[id]}")
+    subject: str | None = None
+    sync: str | None = None
+    root: str | None = None
+    if version == 1:
+        if kind not in ("object", "process"):
+            raise ValueError("invalid scoped token resource")
+        if position >= len(data):
+            raise ValueError("missing the token flags")
+        flags = data[position]
+        position += 1
+        if flags not in (3, 7):
+            raise ValueError("invalid token flags")
+        if flags & 1:
+            subject, position = read_subject(data, position)
+        if flags & 2:
+            if subject is None:
+                raise ValueError("a sync token requires a subject")
+            sync, sync_kind, position = read_id(data, position)
+            if sync_kind != "sync":
+                raise ValueError("invalid sync id")
+        if flags == 7:
+            root, root_kind, position = read_id(data, position)
+            if kind != "object" or root_kind != "object":
+                raise ValueError("invalid token root")
     secret_id, position = read_uvarint(data, position)
     if position >= len(data):
         raise ValueError("missing the signature")
-    body = Body(expiration, tuple(permissions), resource)
+    body = Body(expiration, tuple(permissions), resource, subject, sync, root)
     return Token(body, secret_id, data[position:], token)
 
 
@@ -305,6 +372,34 @@ def read_id(data: bytes, position: int) -> tuple[str, str, int]:
     return id, resource_kind, position + 4 + length
 
 
+def read_subject(data: bytes, position: int) -> tuple[str, int]:
+    if position >= len(data):
+        raise ValueError("missing the subject kind")
+    kind = data[position]
+    position += 1
+    if kind == 0:
+        return "public", position
+    if kind == 4:
+        return "root", position
+    expected_prefix = _subject_prefixes.get(kind)
+    if expected_prefix is None:
+        raise ValueError("invalid subject kind")
+    id, _, position = read_id(data, position)
+    if not id.startswith(f"{expected_prefix}_"):
+        raise ValueError("invalid subject id")
+    return id, position
+
+
+_subject_prefixes = {
+    1: "grp",
+    2: "org",
+    3: "pcs",
+    5: "rnr",
+    6: "sbx",
+    7: "usr",
+}
+
+
 _id_prefixes = {
     0: "blb",
     1: "dir",
@@ -364,7 +459,7 @@ _permission_names = {
         "subtree_output_objects",
     ],
     "sandbox": ["node", "parent"],
-    "sync": ["read"],
+    "sync": ["join"],
     "tag": ["admin", "read", "write"],
     "user": ["admin", "read", "write"],
 }

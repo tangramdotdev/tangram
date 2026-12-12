@@ -41,7 +41,7 @@ impl Authorizations {
 				if token.body.expires_at < now {
 					continue;
 				}
-				let resource = if token.body.resource.kind() == tg::id::Kind::Sync {
+				let resource = if token.body.is_scoped() {
 					id
 				} else {
 					&token.body.resource
@@ -52,6 +52,7 @@ impl Authorizations {
 					.insert_authorization(location.clone(), token.clone());
 				if verified
 					&& location.is_local()
+					&& !token.body.is_scoped()
 					&& let Ok(object) = tg::object::Id::try_from(token.body.resource.clone())
 				{
 					let subtree = tg::authorization::Permission::Object(
@@ -343,13 +344,21 @@ mod tests {
 		let child: tg::object::Id = tg::file::Id::new(b"child").into();
 		let unrelated: tg::object::Id = tg::file::Id::new(b"unrelated").into();
 		let mut authorizations = Authorizations::default();
-		let tokens = tokens(
-			tg::sync::Id::new().into(),
-			tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
-			),
-			now() + 60,
-		);
+		let token = tg::authorization::Token {
+			body: tg::authorization::Body {
+				expires_at: now() + 60,
+				permissions: vec![tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				)],
+				resource: parent.clone().into(),
+				root: None,
+				subject: Some(tg::authorization::Subject::Root),
+				sync: Some(tg::sync::Id::new()),
+			},
+			secret_id: 0,
+			signature: vec![0; 16],
+		};
+		let tokens = tg::authorization::Tokens::with_authorization(vec![token]);
 		authorizations.insert(&parent.clone().into(), &tokens, true);
 		let parent_authority = Authority::new(parent.clone(), None);
 		let child_authority = Authority::new(child.clone(), Some(&parent_authority));
@@ -418,6 +427,9 @@ mod tests {
 				expires_at,
 				permissions: vec![permission],
 				resource,
+				root: None,
+				subject: None,
+				sync: None,
 			},
 			secret_id: 0,
 			signature: vec![0; 16],

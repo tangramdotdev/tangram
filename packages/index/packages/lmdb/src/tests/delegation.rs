@@ -655,6 +655,9 @@ async fn sync_tokens_satisfy_dependencies_and_preserve_expiration() {
 		expires_at: 90,
 		permissions: vec![subtree],
 		resource: first.into(),
+		root: None,
+		subject: None,
+		sync: None,
 	});
 	let outcomes = index
 		.verify_batch(&[arg.clone()], config, &principal)
@@ -668,6 +671,9 @@ async fn sync_tokens_satisfy_dependencies_and_preserve_expiration() {
 		expires_at: 80,
 		permissions: vec![subtree],
 		resource: second.into(),
+		root: None,
+		subject: None,
+		sync: None,
 	});
 	let no_proofs = tangram_index::verify::Arg {
 		tokens: Vec::new(),
@@ -746,6 +752,9 @@ async fn verification_tokens_are_scoped_and_request_local() {
 			expires_at: 80,
 			permissions: vec![subtree],
 			resource: resource.into(),
+			root: None,
+			subject: None,
+			sync: None,
 		}],
 	};
 	let without_tokens = tangram_index::verify::Arg {
@@ -827,6 +836,9 @@ async fn process_output_token_uses_permissions_inherited_on_an_input_descendant(
 			expires_at: 90,
 			permissions: vec![output],
 			resource: process.into(),
+			root: None,
+			subject: None,
+			sync: None,
 		}],
 	};
 	let config = tangram_index::verify::Config::default();
@@ -905,6 +917,9 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 			expires_at: 1000,
 			permissions: vec![output],
 			resource: process.clone().into(),
+			root: None,
+			subject: None,
+			sync: None,
 		}],
 	};
 	for direction in 0..3 {

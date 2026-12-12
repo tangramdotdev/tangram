@@ -143,10 +143,10 @@ impl Component {
 			tg::authorization::permission::object::Permission::Node,
 		);
 		let authorization = session
-			.authorize_object_read_with_exhaustive(resource.clone(), exhaustive)
+			.verify_object_read_with_exhaustive(resource.clone(), exhaustive)
 			.boxed()
 			.await?
-			.check_exhaustion()?;
+			.check_authorization_exhaustion()?;
 		if !authorization.permissions.contains(permission) {
 			return Ok(None);
 		}
@@ -198,7 +198,7 @@ impl Component {
 		id: &tg::object::Id,
 		metadata: bool,
 		availability: bool,
-		authorization: tangram_server_core::authorization::Output,
+		authorization: tangram_server_core::verify::Output,
 		mut output: tg::object::get::Output,
 	) -> tg::Result<tg::object::get::Output> {
 		let permissions = authorization.permissions;
@@ -212,7 +212,7 @@ impl Component {
 				.flatten()
 				.map(|object| object.metadata);
 		}
-		Self::add_tokens_to_object_get_output(session, id, authorization, &mut output)?;
+		Self::add_tokens_to_object_get_output(session, id, &authorization, &mut output)?;
 		if let Some(metadata) = output.metadata {
 			output.metadata = tangram_server_object_common::mask_object_metadata_with_permissions(
 				metadata,
@@ -233,7 +233,7 @@ impl Component {
 	fn add_tokens_to_object_get_output(
 		session: &Session,
 		id: &tg::object::Id,
-		authorization: tangram_server_core::authorization::Output,
+		authorization: &tangram_server_core::verify::Output,
 		output: &mut tg::object::get::Output,
 	) -> tg::Result<()> {
 		if session.server.authorization_tokens.secret.is_none() {
@@ -272,9 +272,28 @@ impl Component {
 		let subtree = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
-		if !permissions.contains(subtree) {
-			return Ok(());
-		}
+		let sync_expirations = if permissions.contains(subtree) {
+			None
+		} else {
+			// When only Node is proven so far, derive scoped sync tokens for the object's children only from the (root, subject, sync) proofs that authorized this object.
+			let mut syncs =
+				BTreeMap::<(tg::object::Id, tg::authorization::Subject, tg::sync::Id), i64>::new();
+			for proven in &authorization.syncs {
+				let expiration = expires_at.min(proven.expires_at);
+				syncs
+					.entry((
+						proven.root.clone(),
+						proven.subject.clone(),
+						proven.sync.clone(),
+					))
+					.and_modify(|existing| *existing = (*existing).max(expiration))
+					.or_insert(expiration);
+			}
+			if syncs.is_empty() {
+				return Ok(());
+			}
+			Some(syncs)
+		};
 
 		// Read the child relationships from the object bytes without consulting the index.
 		let data = tg::object::Data::deserialize(id.kind(), output.bytes.clone())
@@ -282,13 +301,33 @@ impl Component {
 		let mut children = BTreeSet::new();
 		data.children(&mut children);
 		for id in children {
-			if let Some(token) = session.server.components.authorization.create_token(
+			let mut tokens = tg::authorization::Tokens::default();
+			if let Some(syncs) = &sync_expirations {
+				for ((root, subject, sync), expiration) in syncs {
+					if let Some(token) = session
+						.server
+						.components
+						.authorization
+						.create_token_with_sync(
+							session,
+							id.clone().into(),
+							vec![subtree],
+							Some(root.clone()),
+							Some((subject.clone(), sync.clone())),
+							*expiration,
+						)? {
+						tokens.insert_local_authorization(token);
+					}
+				}
+			} else if let Some(token) = session.server.components.authorization.create_token(
 				session,
 				id.clone().into(),
 				vec![subtree],
 				expires_at,
 			)? {
-				let tokens = tg::authorization::Tokens::with_authorization(Some(token));
+				tokens.insert_local_authorization(token);
+			}
+			if !tokens.is_empty() {
 				let child = tg::object::get::Child { tokens };
 				output.children.insert(id, child);
 			}

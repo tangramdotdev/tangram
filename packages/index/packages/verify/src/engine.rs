@@ -2269,6 +2269,9 @@ mod tests {
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
 			resource: object.clone().into(),
+			root: None,
+			subject: None,
+			sync: None,
 		};
 		let args = [
 			arg(object.clone().into(), Some(token)),
@@ -2309,6 +2312,9 @@ mod tests {
 			expires_at: i64::MAX,
 			permissions: vec![permission],
 			resource: parent.clone().into(),
+			root: None,
+			subject: None,
+			sync: None,
 		};
 		let args = [
 			arg(child.clone().into(), Some(token)),
@@ -2350,6 +2356,9 @@ mod tests {
 			expires_at: i64::MAX,
 			permissions: Vec::new(),
 			resource: resource.into(),
+			root: None,
+			subject: None,
+			sync: None,
 		}
 	}
 

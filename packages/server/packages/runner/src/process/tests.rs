@@ -98,20 +98,23 @@ fn rendering_substitutes_secret_values_in_strings_and_prints_them_in_values() {
 
 fn input(bytes: &[u8]) -> tg::command::data::Value {
 	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
+	let id: tg::object::Id = tg::file::Id::new(bytes).into();
 	let token = tg::authorization::Token::sign(
 		tg::authorization::Body {
 			expires_at: i64::MAX,
-			permissions: vec![tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
 			)],
-			resource: tg::sync::Id::new().into(),
+			resource: id.clone().into(),
+			root: None,
+			subject: Some(tg::authorization::Subject::Root),
+			sync: Some(tg::sync::Id::new()),
 		},
 		&key,
 	)
 	.unwrap();
 	let mut tokens = tg::authorization::Tokens::default();
 	tokens.insert_authorization(tg::Location::Local(tg::location::Local::default()), token);
-	let id = tg::file::Id::new(bytes).into();
 	let referent = tg::Referent::with_node_and_tokens(id, tokens);
 	tg::command::data::Value::Value(tg::value::Data::Object(referent))
 }

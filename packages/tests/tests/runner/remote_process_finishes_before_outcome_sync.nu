@@ -48,9 +48,10 @@ assert equal $outcome.exit 0
 let file = $outcome.output.value
 assert equal ($output.stdout | str trim | split row '?' | first) ($file | split row '?' | first)
 let params = $'http://localhost/($file)' | url parse | get params
+let file_id = $file | split row '?' | first
 assert ($params | where {|param| $param.key starts-with 'tokens[' } | any {|param|
 	let body = $param.value | token body
-	($body.resource | str starts-with 'syn_') and ('sync_read' in $body.permissions)
+	($body.resource == $file_id) and (($body.sync? | default '') | str starts-with 'syn_') and ('object_subtree' in $body.permissions)
 }) "the outcome must carry sync authorization"
 
 # Reading the outcome that the local server returned must wait for its objects rather than fail authorization.

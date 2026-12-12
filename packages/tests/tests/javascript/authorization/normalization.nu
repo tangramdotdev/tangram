@@ -21,7 +21,7 @@ let specs = [
 	{ resource: $id, expires_at: 20, permissions: [object_subtree] }
 	{ resource: $ids.other, expires_at: 20, permissions: [object_subtree] }
 	{ resource: 'cmd_010000000000000000000000000000000000000000000000000000', expires_at: 20, permissions: [object_subtree] }
-	{ resource: 'syn_0000000000000000000000000000', expires_at: 120, permissions: [sync_read] }
+	{ resource: $ids.other, expires_at: 120, permissions: [object_subtree], subject: 'root', sync: 'syn_0000000000000000000000000000' }
 	{ resource: $ids.parent, expires_at: 120, permissions: [object_subtree] }
 ] | append ([60 120 121 179 180 181 240] | each { |expires_at| { resource: $ids.other, expires_at: $expires_at, permissions: [object_subtree] } })
 let path = artifact {
@@ -61,7 +61,7 @@ let path = artifact {
 			} finally {
 				tg.client.getObject = getObject;
 			}
-			const sync = token("syn_0000000000000000000000000000", 120, ["sync_read"]);
+			const sync = token(other, 120, ["object_subtree"], 0, "syn_0000000000000000000000000000", "root");
 			const child = tg.Directory.withId(other);
 			const parent = tg.Directory.withObject({ entries: { child } });
 			const parentToken = proof(parent.id, 120);
@@ -72,13 +72,13 @@ let path = artifact {
 				const tokens = tg.Object.toReferent(parent).options.tokens;
 				tg.assert(tokens.local.includes(parentToken));
 				tg.assert(!tokens.local.includes(childToken));
+				tg.assert(!tokens.local.includes(sync));
 				tg.assert(tokens.remote[0] === childToken);
 				tg.assert(child.state.tokens.toData().local.includes(childToken));
-				tg.assert(tokens.local.includes(sync));
 			}
 			child.state.object = { kind: "directory", value: { entries: { parent } } };
 			const cyclic = tg.Object.toReferent(parent).options.tokens;
-			tg.assert(cyclic.local.length === 2);
+			tg.assert(cyclic.local.length === 1);
 			child.state.object = null;
 			return true;
 		}

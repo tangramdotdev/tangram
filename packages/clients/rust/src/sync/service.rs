@@ -16,6 +16,18 @@ pub struct VerifyArg {
 	#[tangram_serialize(id = 1)]
 	pub permissions: tg::authorization::permission::Set,
 
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
+	pub principal: Option<tg::Principal>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
+	pub root: Option<tg::Id>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
+	pub root_permissions: Option<tg::authorization::permission::Set>,
+
 	#[tangram_serialize(id = 2)]
 	pub storage: tg::storage::Set,
 }
@@ -104,6 +116,9 @@ impl VerifyArg {
 		Self {
 			node: node.into(),
 			permissions: tg::authorization::permission::Set::Object(permissions),
+			principal: None,
+			root: None,
+			root_permissions: None,
 			storage: tg::storage::Set::Object(storage),
 		}
 	}
@@ -117,6 +132,9 @@ impl VerifyArg {
 		Self {
 			node: node.into(),
 			permissions: tg::authorization::permission::Set::Process(permissions),
+			principal: None,
+			root: None,
+			root_permissions: None,
 			storage: tg::storage::Set::Process(storage),
 		}
 	}
@@ -135,6 +153,28 @@ impl VerifyArg {
 			return Err(tg::error!(
 				"the sync request permissions or storage do not match the node"
 			));
+		}
+		if let Some(root) = &self.root {
+			let root_valid = root.kind().is_object() || root.kind() == tg::id::Kind::Process;
+			if !root_valid {
+				return Err(tg::error!(
+					"the sync request root must be an object or process"
+				));
+			}
+			if let Some(root_permissions) = self.root_permissions {
+				let matches = match root_permissions {
+					tg::authorization::permission::Set::Object(_) => root.kind().is_object(),
+					tg::authorization::permission::Set::Process(_) => {
+						root.kind() == tg::id::Kind::Process
+					},
+					_ => false,
+				};
+				if !matches {
+					return Err(tg::error!(
+						"the sync request root permissions do not match the root"
+					));
+				}
+			}
 		}
 		Ok(())
 	}

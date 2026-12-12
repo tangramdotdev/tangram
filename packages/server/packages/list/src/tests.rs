@@ -9,6 +9,9 @@ async fn request_arg_preserves_list_and_node_options() {
 			tg::authorization::permission::object::Permission::Subtree,
 		)],
 		resource: tg::file::Id::new(b"contents").into(),
+		root: None,
+		subject: None,
+		sync: None,
 	};
 	let token = tg::authorization::Token::sign(body, &key).unwrap();
 	let tokens = tg::authorization::Tokens::with_authorization([token]);

@@ -214,7 +214,7 @@ impl Permission {
 				secret::Permission::Write => 2,
 			},
 			Self::Sync(permission) => match permission {
-				sync::Permission::Read => 0,
+				sync::Permission::Join => 0,
 			},
 			Self::Tag(permission) => match permission {
 				tag::Permission::Admin => 0,
@@ -304,7 +304,7 @@ impl Permission {
 			(tg::authorization::ResourceKind::Secret, 2) => {
 				Some(Self::Secret(secret::Permission::Write))
 			},
-			(tg::authorization::ResourceKind::Sync, 0) => Some(Self::Sync(sync::Permission::Read)),
+			(tg::authorization::ResourceKind::Sync, 0) => Some(Self::Sync(sync::Permission::Join)),
 			(tg::authorization::ResourceKind::Tag, 0) => Some(Self::Tag(tag::Permission::Admin)),
 			(tg::authorization::ResourceKind::Tag, 1) => Some(Self::Tag(tag::Permission::Read)),
 			(tg::authorization::ResourceKind::Tag, 2) => Some(Self::Tag(tag::Permission::Write)),
@@ -351,7 +351,6 @@ impl Permission {
 			)
 			| Self::Sandbox(sandbox::Permission::Node)
 			| Self::Secret(secret::Permission::Read)
-			| Self::Sync(sync::Permission::Read)
 			| Self::Tag(tag::Permission::Read)
 			| Self::User(user::Permission::Read) => true,
 			Self::Group(group::Permission::Admin | group::Permission::Write)
@@ -361,6 +360,7 @@ impl Permission {
 			| Self::Process(process::Permission::Parent)
 			| Self::Sandbox(sandbox::Permission::Parent)
 			| Self::Secret(secret::Permission::Admin | secret::Permission::Write)
+			| Self::Sync(sync::Permission::Join)
 			| Self::Tag(tag::Permission::Admin | tag::Permission::Write)
 			| Self::User(user::Permission::Admin | user::Permission::Write) => false,
 		}
@@ -683,7 +683,7 @@ impl Set {
 
 	fn sync_entries(permissions: sync::Set) -> [Option<Permission>; 12] {
 		[
-			Self::sync_entry(permissions, sync::Permission::Read),
+			Self::sync_entry(permissions, sync::Permission::Join),
 			None,
 			None,
 			None,
@@ -870,7 +870,7 @@ mod tests {
 			),
 			(Set::Process(process::Set::NODE), "process", 3),
 			(Set::Sandbox(sandbox::Set::NODE), "sandbox", 4),
-			(Set::Sync(sync::Set::READ), "sync", 7),
+			(Set::Sync(sync::Set::JOIN), "sync", 7),
 			(Set::Tag(tag::Set::READ), "tag", 5),
 			(Set::User(user::Set::READ), "user", 6),
 		] {
@@ -971,7 +971,7 @@ mod tests {
 				Permission::Sandbox(sandbox::Permission::Parent),
 				"sandbox_parent",
 			),
-			(Permission::Sync(sync::Permission::Read), "sync_read"),
+			(Permission::Sync(sync::Permission::Join), "sync_join"),
 			(Permission::Tag(tag::Permission::Admin), "tag_admin"),
 			(Permission::Tag(tag::Permission::Read), "tag_read"),
 			(Permission::Tag(tag::Permission::Write), "tag_write"),
@@ -1072,7 +1072,6 @@ mod tests {
 			Permission::Process(process::Permission::SubtreeLogObjects),
 			Permission::Process(process::Permission::SubtreeOutputObjects),
 			Permission::Sandbox(sandbox::Permission::Node),
-			Permission::Sync(sync::Permission::Read),
 			Permission::Tag(tag::Permission::Read),
 			Permission::User(user::Permission::Read),
 		] {
@@ -1085,6 +1084,7 @@ mod tests {
 			Permission::Organization(organization::Permission::Write),
 			Permission::Process(process::Permission::Parent),
 			Permission::Sandbox(sandbox::Permission::Parent),
+			Permission::Sync(sync::Permission::Join),
 			Permission::Tag(tag::Permission::Admin),
 			Permission::Tag(tag::Permission::Write),
 			Permission::User(user::Permission::Admin),

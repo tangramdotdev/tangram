@@ -199,7 +199,7 @@ impl Entry {
 		self.normalize(None);
 	}
 
-	/// Add the tokens of a parent that normalization for a resource can keep, without normalizing. When a token of either entry authorizes the resource's subtree, normalization keeps only the tokens of the resource and of syncs, and it compares tokens only within one resource, so the parent's other tokens cannot change the result.
+	/// Add the tokens of a parent that normalization for a resource can keep, without normalizing. When a token of either entry authorizes the resource's subtree, normalization keeps only the tokens of the resource, and it compares tokens only within one resource, so the parent's other tokens cannot change the result.
 	fn extend(&mut self, parent: &Self, resource: Option<&tg::Id>) {
 		let resource = resource.filter(|resource| {
 			self.authorization
@@ -208,10 +208,10 @@ impl Entry {
 				.any(|token| token.authorizes_object_subtree(resource))
 		});
 		if let Some(resource) = resource {
-			let tokens = parent.authorization.iter().filter(|token| {
-				token.authorizes_object_subtree(resource)
-					|| token.body.resource.kind() == tg::id::Kind::Sync
-			});
+			let tokens = parent
+				.authorization
+				.iter()
+				.filter(|token| token.body.resource == *resource);
 			self.authorization.extend(tokens.cloned());
 		} else {
 			self.authorization
@@ -234,22 +234,51 @@ impl Entry {
 			if proofs.iter().any(|existing| existing.covers(&token)) {
 				continue;
 			}
-			proofs.retain(|existing| !token.covers(existing));
+			proofs.retain(|existing| {
+				!(token.covers(existing)
+					&& (!existing.body.is_scoped()
+						|| token.body.expires_at >= existing.body.expires_at))
+			});
 			proofs.push(token);
 		}
 		self.authorization = resources.into_values().flatten().collect();
 
-		// Keep authorization tokens for syncs so readers can wait for objects that are still being transferred.
-		if let Some(resource) = resource
-			&& self
+		if let Some(resource) = resource {
+			if self
 				.authorization
 				.iter()
 				.any(|token| token.authorizes_object_subtree(resource))
-		{
-			self.authorization.retain(|token| {
-				token.body.resource.kind() == tg::id::Kind::Sync
-					|| token.authorizes_object_subtree(resource)
-			});
+			{
+				self.authorization
+					.retain(|token| token.body.resource == *resource);
+			} else {
+				let subtree = tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				);
+				let scopes = self
+					.authorization
+					.iter()
+					.filter(|token| token.body.is_scoped() && token.authorizes(resource, subtree))
+					.map(|token| {
+						(
+							token.body.subject.clone(),
+							token.body.sync.clone(),
+							token.body.root.clone(),
+						)
+					})
+					.collect::<std::collections::BTreeSet<_>>();
+				if !scopes.is_empty() {
+					self.authorization.retain(|token| {
+						token.body.resource == *resource
+							|| !token.body.is_scoped()
+							|| !scopes.contains(&(
+								token.body.subject.clone(),
+								token.body.sync.clone(),
+								token.body.root.clone(),
+							))
+					});
+				}
+			}
 		}
 		self.authorization.sort_by_cached_key(ToString::to_string);
 	}
@@ -269,10 +298,13 @@ mod tests {
 			let id: tg::Id = child.id().into();
 			let body = tg::authorization::Body {
 				expires_at: i64::MAX,
-				permissions: vec![tg::authorization::Permission::Sync(
-					tg::authorization::permission::sync::Permission::Read,
+				permissions: vec![tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
 				)],
-				resource: tg::sync::Id::new().into(),
+				resource: id.clone(),
+				root: None,
+				subject: Some(tg::authorization::Subject::Root),
+				sync: Some(tg::sync::Id::new()),
 			};
 			let sync = tg::authorization::Token::sign(body, &key).unwrap();
 			let body = tg::authorization::Body {
@@ -281,6 +313,9 @@ mod tests {
 					tg::authorization::permission::object::Permission::Node,
 				)],
 				resource: id,
+				root: None,
+				subject: None,
+				sync: None,
 			};
 			let authorization = tg::authorization::Token::sign(body, &key).unwrap();
 			let entry = Entry {
@@ -326,6 +361,9 @@ mod tests {
 					tg::authorization::permission::object::Permission::Subtree,
 				)],
 				resource,
+				root: None,
+				subject: None,
+				sync: None,
 			};
 			tg::authorization::Token::sign(body, &key).unwrap()
 		};
@@ -388,10 +426,13 @@ mod tests {
 		let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
 		let body = tg::authorization::Body {
 			expires_at: i64::MAX,
-			permissions: vec![tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
 			)],
-			resource: tg::sync::Id::new().into(),
+			resource: id.clone().into(),
+			root: None,
+			subject: Some(tg::authorization::Subject::Root),
+			sync: Some(tg::sync::Id::new()),
 		};
 		let sync = tg::authorization::Token::sign(body, &key).unwrap();
 		let body = tg::authorization::Body {
@@ -400,6 +441,9 @@ mod tests {
 				tg::authorization::permission::object::Permission::Node,
 			)],
 			resource: id.clone().into(),
+			root: None,
+			subject: None,
+			sync: None,
 		};
 		let authorization = tg::authorization::Token::sign(body, &key).unwrap();
 		let entry = Entry {
@@ -449,10 +493,13 @@ mod tests {
 
 		let body = tg::authorization::Body {
 			expires_at: i64::MAX,
-			permissions: vec![tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
 			)],
-			resource: tg::sync::Id::new().into(),
+			resource: tg::Id::new_blake3(tg::id::Kind::File, b"other"),
+			root: None,
+			subject: Some(tg::authorization::Subject::Root),
+			sync: Some(tg::sync::Id::new()),
 		};
 		let other_sync = tg::authorization::Token::sign(body, &key).unwrap();
 		let mut other_authorization = authorization.clone();
@@ -508,7 +555,7 @@ mod tests {
 	}
 
 	#[test]
-	fn collection_preserves_sync_proofs_covered_by_subtree() {
+	fn collection_prunes_descendant_sync_proofs_covered_by_subtree() {
 		let child = tg::Directory::with_id(tg::directory::Id::new(b"child"));
 		let parent =
 			tg::Directory::with_entries(BTreeMap::from([("child".into(), child.clone().into())]));
@@ -519,10 +566,13 @@ mod tests {
 		let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
 		let body = tg::authorization::Body {
 			expires_at: 30,
-			permissions: vec![tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
 			)],
-			resource: tg::sync::Id::new().into(),
+			resource: child.id().into(),
+			root: None,
+			subject: Some(tg::authorization::Subject::Root),
+			sync: Some(tg::sync::Id::new()),
 		};
 		let sync = tg::authorization::Token::sign(body, &key).unwrap();
 		for expiration in [60, 120, 121, 179, 180, 181, 240] {
@@ -534,10 +584,10 @@ mod tests {
 			);
 			child.state().set_tokens(child_tokens.clone());
 			let collected = parent.to_referent().options.tokens;
-			assert!(collected.local_authorization().contains(&parent_proof));
-			assert!(!collected.local_authorization().contains(&child_proof));
-			assert!(collected.local_authorization().contains(&sync));
-			assert_eq!(collected.local_authorization().len(), 2);
+			assert_eq!(
+				collected.local_authorization(),
+				std::slice::from_ref(&parent_proof)
+			);
 			assert_eq!(child.state().tokens(), child_tokens);
 		}
 	}
@@ -661,7 +711,7 @@ mod tests {
 	fn inheriting_for_a_resource_matches_normalizing_every_token() {
 		let resource: tg::Id = tg::file::Id::new(b"file").into();
 		let other: tg::Id = tg::directory::Id::new(b"other").into();
-		let sync: tg::Id = tg::sync::Id::new().into();
+		let sync = tg::sync::Id::new();
 		let mut inputs = vec![Tokens::default()];
 		for id in [&resource, &other] {
 			for expiration in [120, 180] {
@@ -669,19 +719,19 @@ mod tests {
 					tg::authorization::permission::object::Permission::Node,
 					tg::authorization::permission::object::Permission::Subtree,
 				] {
-					let mut token = proof(id.clone(), expiration);
-					token.body.permissions =
-						vec![tg::authorization::Permission::Object(permission)];
-					inputs.push(Tokens::with_authorization([token]));
+					for (subject, token_sync) in [
+						(None, None),
+						(Some(tg::authorization::Subject::Root), Some(sync.clone())),
+					] {
+						let mut token = proof(id.clone(), expiration);
+						token.body.permissions =
+							vec![tg::authorization::Permission::Object(permission)];
+						token.body.subject = subject;
+						token.body.sync = token_sync;
+						inputs.push(Tokens::with_authorization([token]));
+					}
 				}
 			}
-		}
-		for expiration in [120, 180] {
-			let mut token = proof(sync.clone(), expiration);
-			token.body.permissions = vec![tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
-			)];
-			inputs.push(Tokens::with_authorization([token]));
 		}
 
 		// Extend with every token of the parent and normalize, which is the definition of the inheritance.
@@ -716,6 +766,46 @@ mod tests {
 		}
 	}
 
+	#[test]
+	fn scoped_subtree_drops_other_resources_for_same_scope() {
+		let child: tg::Id = tg::file::Id::new(b"child").into();
+		let parent: tg::Id = tg::file::Id::new(b"parent").into();
+		let other: tg::Id = tg::file::Id::new(b"other").into();
+		let sync_a = tg::sync::Id::new();
+		let sync_b = tg::sync::Id::new();
+		let subject = tg::authorization::Subject::Root;
+		let scoped = |resource: tg::Id, sync: tg::sync::Id| tg::authorization::Token {
+			body: tg::authorization::Body {
+				expires_at: 100,
+				permissions: vec![tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				)],
+				resource,
+				root: None,
+				subject: Some(subject.clone()),
+				sync: Some(sync),
+			},
+			secret_id: 0,
+			signature: vec![0; 32],
+		};
+		let child_a = scoped(child.clone(), sync_a.clone());
+		let parent_a = scoped(parent.clone(), sync_a);
+		let other_b = scoped(other.clone(), sync_b);
+		let parent_unconditional = proof(parent, 100);
+		let mut entry = Entry {
+			authorization: vec![
+				child_a.clone(),
+				parent_a,
+				other_b.clone(),
+				parent_unconditional.clone(),
+			],
+		};
+		entry.normalize(Some(&child));
+		let mut expected = vec![child_a, other_b, parent_unconditional];
+		expected.sort_by_cached_key(ToString::to_string);
+		assert_eq!(entry.authorization, expected);
+	}
+
 	fn inputs(resources: &[&tg::Id]) -> Vec<Tokens> {
 		let mut inputs = Vec::new();
 		for id in resources {
@@ -742,6 +832,9 @@ mod tests {
 					tg::authorization::permission::object::Permission::Subtree,
 				)],
 				resource,
+				root: None,
+				subject: None,
+				sync: None,
 			},
 			secret_id: 0,
 			signature: vec![0; 32],

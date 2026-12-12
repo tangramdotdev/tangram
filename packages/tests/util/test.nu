@@ -941,15 +941,19 @@ export def "token module" [specs: list<record>] {
 	let tokens = $specs | reduce --fold {} { |spec, tokens|
 		let secret_id = $spec.secret_id? | default 0 | into string
 		let expires_at = $spec.expires_at | into string
+		let subject = $spec.subject? | default ''
+		let subject_args = if ($subject | is-empty) { [] } else { [--subject $subject] }
+		let sync = $spec.sync? | default ''
+		let sync_args = if ($sync | is-empty) { [] } else { [--sync $sync] }
 		let permissions = $spec.permissions | each { |permission| [--permission $permission] } | flatten
-		let token = tg authorization token encode --resource $spec.resource --expires-at $expires_at --secret-id $secret_id ...$permissions | str trim
-		let key = [$spec.resource $expires_at ($spec.permissions | str join ',') $secret_id] | str join '|'
+		let token = tg authorization token encode --resource $spec.resource --expires-at $expires_at --secret-id $secret_id ...$subject_args ...$sync_args ...$permissions | str trim
+		let key = [$spec.resource $expires_at ($spec.permissions | str join ',') $secret_id $sync $subject] | str join '|'
 		$tokens | upsert $key $token
 	}
 	[
 		$'const tokens: Record<string, string> = ($tokens | to json --raw);'
-		'export const token = (resource: string, expiresAt: number | bigint, permissions: Array<string>, secretId = 0): string => {'
-		'	const key = [resource, String(expiresAt), permissions.join(","), String(secretId)].join("|");'
+		'export const token = (resource: string, expiresAt: number | bigint, permissions: Array<string>, secretId = 0, sync = "", subject = ""): string => {'
+		'	const key = [resource, String(expiresAt), permissions.join(","), String(secretId), sync, subject].join("|");'
 		'	const value = tokens[key];'
 		'	if (value === undefined) throw new Error(`missing the token ${key}`);'
 		'	return value;'
