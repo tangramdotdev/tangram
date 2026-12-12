@@ -1484,13 +1484,14 @@ fn update_process(graph: &mut Graph, id: &tg::process::Id, data: &tg::process::D
 
 #[test]
 fn stored_process_data_does_not_grant_permissions() {
-	let config = tg::sync::Arg {
-		process_error_objects: true,
-		process_output_objects: true,
+	let mut graph = Graph::default();
+	let id = tg::process::Id::new();
+	let goal = tg::process::Availability {
+		node_error_objects: true,
+		node_output_objects: true,
 		..Default::default()
 	};
-	let mut graph = Graph::new(&config, false);
-	let id = tg::process::Id::new();
+	graph.require_local_process(&id.clone().into(), &goal);
 	graph.insert_local_root(id.clone().into());
 	let command = tg::command::Id::new(b"command");
 	let data = process_data(&command, Some(&[]));
@@ -1706,4 +1707,79 @@ fn graph_branch_and_leaf() -> (
 	}));
 	let branch_id = tg::object::Id::new(tg::object::Kind::Graph, &branch.serialize().unwrap());
 	(branch_id, branch, leaf_id, leaf)
+}
+
+#[test]
+fn a_shared_process_can_gain_new_requirements_after_its_node_arrives() {
+	let id = tg::process::Id::new();
+	let node = tg::Id::from(id.clone());
+	let command = tg::command::Id::new(b"command");
+	let data = process_data(&command, Some(&[]));
+	let mut graph = Graph::default();
+	graph.insert_local_root(node.clone());
+	assert!(!graph.end_local());
+	update_process(&mut graph, &id, &data);
+	assert!(graph.end_local());
+
+	// A get can require the command without changing the put of the same process.
+	let goal = tg::process::Availability {
+		node_command_objects: true,
+		..Default::default()
+	};
+	graph.require_local_process(&node, &goal);
+	assert!(!graph.end_local());
+	assert_eq!(
+		graph.remote_process_goal(&node),
+		tg::process::Availability::default()
+	);
+	let update = UpdateObjectLocalArg {
+		data: None,
+		id: &command.into(),
+		marked: Some(true),
+		metadata: None,
+		permissions: None,
+		put: None,
+		requested: None,
+		storage: Some(tg::object::storage::Set::SUBTREE),
+	};
+	graph.update_object_local(update);
+	assert!(graph.end_local());
+
+	// A stronger put traverses the new edges without sending the node again.
+	graph.update_process_remote(true, &id, None, None);
+	graph.update_process_remote_sent(&id);
+	graph.finish_process_remote_descendants(&id, false);
+	graph.require_remote_process(&node, &goal);
+	let (action, _) = graph.update_process_remote(true, &id, None, None);
+	assert!(!action.send);
+	assert!(action.descendants);
+}
+
+#[test]
+fn a_shared_tag_forwards_new_goals_to_its_target_once() {
+	let mut graph = Graph::default();
+	let id = tg::tag::Id::new();
+	let node = tg::Id::from(id.clone());
+	let target = tg::Id::from(tg::process::Id::new());
+	let message = tg::sync::PutNodeTagMessage {
+		id,
+		name: "tag".into(),
+		parent: None,
+		specifier: "tag".parse().unwrap(),
+		target: target.clone(),
+		target_included: true,
+		tokens: Vec::new(),
+	};
+	graph
+		.update_node_local_message(tg::sync::PutNodeMessage::Tag(message))
+		.unwrap();
+	let goal = tg::process::Availability {
+		node_log_objects: true,
+		..Default::default()
+	};
+	let Some(tg::sync::PutNodeMessage::Tag(tag)) = graph.require_local_process(&node, &goal) else {
+		panic!("expected the previously received tag");
+	};
+	assert_eq!(tag.target, target);
+	assert!(graph.require_local_process(&node, &goal).is_none());
 }

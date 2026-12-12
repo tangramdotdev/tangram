@@ -3,7 +3,7 @@ use {
 	crate::Component,
 	futures::{FutureExt as _, stream::BoxStream},
 	std::{
-		collections::BTreeSet,
+		collections::{BTreeMap, BTreeSet},
 		sync::{Arc, Mutex},
 	},
 	tangram_client::prelude::*,
@@ -20,10 +20,12 @@ mod nodes;
 mod output;
 mod pending;
 mod queue;
+pub(super) mod roots;
 mod store;
 
 pub(super) struct SyncGetArg {
 	pub(super) graph: Arc<Mutex<Graph>>,
+	pub(super) roots: Option<crate::Submissions>,
 	pub(super) sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
 	pub(super) stream: BoxStream<'static, tg::sync::PutMessage>,
 	pub(super) sync_arg: tg::sync::Arg,
@@ -32,6 +34,7 @@ pub(super) struct SyncGetArg {
 
 pub(super) struct State {
 	pub(super) arg: tg::sync::Arg,
+	checkout_pointers: bool,
 	pub(super) get_sender:
 		Arc<Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>>,
 	pub(super) graph: Arc<Mutex<Graph>>,
@@ -39,6 +42,7 @@ pub(super) struct State {
 	pending: Mutex<BTreeSet<tg::Id>>,
 	progress: Progress,
 	queue: Queue,
+	roots: roots::Handle,
 	sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
 	pub(super) service: service::Handle,
 }
@@ -52,14 +56,6 @@ struct SyncGetTouchAuthorizedProcessesArg<'a> {
 	graph: &'a Arc<Mutex<Graph>>,
 	ids: &'a [tg::process::Id],
 	sync: &'a tg::sync::Id,
-	sync_arg: &'a tg::sync::Arg,
-}
-
-struct SyncGetTouchAuthorizedProcessesWithDataArg<'a> {
-	graph: &'a Arc<Mutex<Graph>>,
-	ids: &'a [tg::process::Id],
-	sync: &'a tg::sync::Id,
-	sync_arg: &'a tg::sync::Arg,
 }
 
 impl Component {
@@ -70,6 +66,7 @@ impl Component {
 
 	pub(super) async fn sync_get(&self, session: &Session, arg: SyncGetArg) -> tg::Result<()> {
 		let SyncGetArg {
+			roots,
 			graph,
 			sender,
 			stream,
@@ -83,27 +80,38 @@ impl Component {
 		// Create the queue.
 		let (queue_database_sender, queue_database_receiver) =
 			async_channel::unbounded::<super::queue::DatabaseNode>();
-		let (queue_object_sender, queue_object_receiver) =
-			async_channel::unbounded::<super::queue::ObjectNode>();
 		let (queue_process_sender, queue_process_receiver) =
 			async_channel::unbounded::<super::queue::ProcessNode>();
 		let (queue_sandbox_sender, queue_sandbox_receiver) =
 			async_channel::unbounded::<super::queue::SandboxNode>();
 		let queue = Queue::new(
 			queue_database_sender,
-			queue_object_sender,
 			queue_process_sender,
 			queue_sandbox_sender,
 		);
 
 		// Create the state.
+		let runner = match &sync_arg.sync {
+			Some(tg::sync::Join::Runner(runner)) => Some(runner.clone()),
+			_ => None,
+		};
+		let individual = crate::individual(&sync_arg) || roots.is_some();
+		let (events, receiver) = tokio::sync::mpsc::unbounded_channel();
 		let id = sync_arg
 			.sync
 			.as_ref()
 			.and_then(tg::sync::Join::sync)
-			.map_or_else(tg::sync::Id::new, |sync| sync.node.clone());
+			.map_or_else(
+				|| {
+					runner
+						.as_ref()
+						.map_or_else(tg::sync::Id::new, tg::sync::Id::with_runner)
+				},
+				|sync| sync.node.clone(),
+			);
 		let get_sender = Arc::new(Mutex::new(Some(sender.clone())));
 		let service_arg = service::SpawnArg {
+			roots: individual.then(|| events.clone()),
 			eager: sync_arg.eager,
 			get_sender: get_sender.clone(),
 			graph: graph.clone(),
@@ -111,7 +119,10 @@ impl Component {
 			principal: session.context.principal.clone(),
 		};
 		let service = self.spawn_sync_service_task(session, service_arg);
+		let checkout_pointers = graph.lock().unwrap().checkout_pointers();
 		let state = Arc::new(State {
+			checkout_pointers,
+			roots: roots::Handle::new(events, individual, queue.object.clone()),
 			arg: sync_arg,
 			get_sender,
 			graph,
@@ -137,7 +148,7 @@ impl Component {
 			let state = state.clone();
 			move |completion| {
 				state.get_sender.lock().unwrap().take();
-				if completion.enqueued {
+				if completion.enqueued || individual {
 					state.service.finish(completion.result);
 				} else {
 					component.spawn_sync_get_index_partial_task(&session, state, completion.result);
@@ -146,9 +157,7 @@ impl Component {
 		});
 		let result = async {
 			// Enqueue the nodes.
-			let nodes_future =
-				Self::sync_get_nodes(&state.arg, &state.graph, &state.queue, &state.sender);
-
+			let nodes_future = self.sync_get_nodes(session, &state, runner, roots, receiver);
 			// Create the channels.
 			let config = &session.server.config.sync.get;
 			let (store_object_sender, store_object_receiver) =
@@ -186,7 +195,6 @@ impl Component {
 			let arg = self::queue::SyncGetQueueArg {
 				checkout_sender: checkout_sender.clone(),
 				queue_database_receiver,
-				queue_object_receiver,
 				queue_process_receiver,
 				queue_sandbox_receiver,
 				state: state.clone(),
@@ -251,7 +259,7 @@ impl Component {
 			});
 
 			// Await the futures.
-			let (get, (), (), (), (), ()) = futures::try_join!(
+			futures::try_join!(
 				nodes_future,
 				checkout_future,
 				index_future,
@@ -260,12 +268,13 @@ impl Component {
 				store_future
 			)?;
 
-			// Send the get output before indexing.
-			self.sync_get_output(session, &state, &get).await?;
-
-			// Index the objects, processes, and sandboxes and update the graph permissions.
-			self.sync_get_index_put(session, state.graph.clone(), state.arg.public, &state.id)
-				.await?;
+			// Finish the output and any remaining process, checkout and database work.
+			if !individual {
+				self.sync_get_output(session, &state, &state.arg.get)
+					.await?;
+				self.sync_get_index_put(session, state.graph.clone(), state.arg.public, &state.id)
+					.await?;
+			}
 			completion.enqueued = true;
 
 			// Stop and await the progress task.
@@ -276,8 +285,10 @@ impl Component {
 				.map_err(|error| tg::error!(!error, "the progress task panicked"))?;
 
 			// Commit the database nodes.
-			self.sync_get_database(session, &state.graph, &state.arg, &state.id)
-				.await?;
+			if !individual {
+				self.sync_get_database(session, &state.graph, &state.arg, &state.id)
+					.await?;
+			}
 
 			Ok(())
 		}
@@ -380,29 +391,67 @@ impl Component {
 		Vec<Option<tg::authorization::permission::Set>>,
 	)> {
 		let permissions = self
-			.sync_get_authorize_objects(session, graph, sync, ids)
+			.sync_get_authorize_objects(session, graph, sync, ids, None)
 			.await?;
-		let mut touch_indices = Vec::new();
-		let mut touch_ids = Vec::new();
-		let mut touch_permissions = Vec::new();
-		for (index, (id, permissions)) in std::iter::zip(ids, &permissions).enumerate() {
-			if let Some(permissions) = permissions {
-				touch_indices.push(index);
-				touch_ids.push(id.clone());
-				touch_permissions.push(*permissions);
+		let outputs = Self::sync_get_touch_objects(session, ids, &permissions, None).await?;
+		Ok((outputs, permissions))
+	}
+
+	async fn sync_get_touch_objects(
+		session: &Session,
+		ids: &[tg::object::Id],
+		permissions: &[Option<tg::authorization::permission::Set>],
+		principals: Option<&[tg::Principal]>,
+	) -> tg::Result<Vec<Option<tangram_index::object::Object>>> {
+		// A touch is charged to one account. Keep the input positions across account writes.
+		let mut accounts = BTreeMap::new();
+		let mut touches = BTreeMap::new();
+		for (position, (id, permissions)) in ids.iter().zip(permissions).enumerate() {
+			let Some(permissions) = permissions else {
+				continue;
+			};
+			let principal = principals.map_or(&session.context.principal, |principals| {
+				&principals[position]
+			});
+			let account = match accounts.entry(principal) {
+				std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+				std::collections::btree_map::Entry::Vacant(entry) => entry.insert(
+					session
+						.server
+						.components
+						.usage
+						.usage_account(session, principal)
+						.await?,
+				),
+			};
+			let (positions, ids, grants) = touches
+				.entry(account.clone())
+				.or_insert_with(|| (Vec::new(), Vec::new(), Vec::new()));
+			positions.push(position);
+			ids.push(id.clone());
+			grants.push(*permissions);
+		}
+
+		let mut outputs = vec![None; ids.len()];
+		let server = &session.server;
+		let touched_at = server.clock.unix_timestamp();
+		for (account, (positions, ids, grants)) in touches {
+			let touched = server
+				.index
+				.touch_objects_with_account(
+					&ids,
+					account.as_ref(),
+					Some(&grants),
+					touched_at,
+					server.config.object.time_to_touch,
+				)
+				.await?;
+			for (position, output) in std::iter::zip(positions, touched) {
+				outputs[position] = output;
 			}
 		}
-		let touched = session
-			.server
-			.components
-			.object
-			.touch_authorized_objects(session, &touch_ids, &touch_permissions)
-			.await?;
-		let mut outputs = vec![None; ids.len()];
-		for (index, output) in std::iter::zip(touch_indices, touched) {
-			outputs[index] = output;
-		}
-		Ok((outputs, permissions))
+
+		Ok(outputs)
 	}
 
 	async fn sync_get_authorize_objects(
@@ -411,6 +460,7 @@ impl Component {
 		graph: &Arc<Mutex<Graph>>,
 		sync: &tg::sync::Id,
 		ids: &[tg::object::Id],
+		nodes: Option<(&[crate::queue::ObjectNode], &[tg::Principal])>,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
 		let mut requested = tg::authorization::permission::object::Set::empty();
 		requested.insert(tg::authorization::permission::object::Set::NODE);
@@ -425,7 +475,16 @@ impl Component {
 			session,
 			graph,
 			sync,
-			ids.iter().cloned().map(tg::Id::from),
+			ids.iter().enumerate().map(|(index, id)| {
+				(
+					tg::Id::from(id.clone()),
+					nodes.and_then(|(nodes, principals)| {
+						let principal = &principals[index];
+						(principal != &session.context.principal)
+							.then_some((principal, &nodes[index].local_tokens))
+					}),
+				)
+			}),
 			requested,
 			required,
 		)
@@ -440,14 +499,9 @@ impl Component {
 		Vec<Option<tangram_index::process::Process>>,
 		Vec<Option<tg::authorization::permission::Set>>,
 	)> {
-		let SyncGetTouchAuthorizedProcessesArg {
-			graph,
-			ids,
-			sync,
-			sync_arg,
-		} = arg;
+		let SyncGetTouchAuthorizedProcessesArg { graph, ids, sync } = arg;
 		let permissions = self
-			.sync_get_authorize_processes(session, graph, sync, ids, sync_arg)
+			.sync_get_authorize_processes(session, graph, sync, ids)
 			.await?;
 		let mut touch_indices = Vec::new();
 		let mut touch_ids = Vec::new();
@@ -476,19 +530,14 @@ impl Component {
 	async fn sync_get_touch_authorized_processes_with_data(
 		&self,
 		session: &Session,
-		arg: SyncGetTouchAuthorizedProcessesWithDataArg<'_>,
+		arg: SyncGetTouchAuthorizedProcessesArg<'_>,
 	) -> tg::Result<(
 		Vec<Option<(tangram_index::process::Process, tg::process::Data)>>,
 		Vec<Option<tg::authorization::permission::Set>>,
 	)> {
-		let SyncGetTouchAuthorizedProcessesWithDataArg {
-			graph,
-			ids,
-			sync,
-			sync_arg,
-		} = arg;
+		let SyncGetTouchAuthorizedProcessesArg { graph, ids, sync } = arg;
 		let permissions = self
-			.sync_get_authorize_processes(session, graph, sync, ids, sync_arg)
+			.sync_get_authorize_processes(session, graph, sync, ids)
 			.await?;
 		let mut touch_indices = Vec::new();
 		let mut touch_ids = Vec::new();
@@ -520,80 +569,73 @@ impl Component {
 		graph: &Arc<Mutex<Graph>>,
 		sync: &tg::sync::Id,
 		ids: &[tg::process::Id],
-		arg: &tg::sync::Arg,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
-		let required = Self::sync_get_process_permissions(arg);
-
-		self.sync_get_authorize(
-			session,
-			graph,
-			sync,
-			ids.iter().cloned().map(tg::Id::from),
-			required,
-			required,
-		)
-		.await
-	}
-
-	fn sync_get_process_permissions(arg: &tg::sync::Arg) -> tg::authorization::permission::Set {
-		let mut permissions = tg::authorization::permission::Set::Process(
-			tg::authorization::permission::process::Set::empty(),
-		);
-		let mut insert = |permission| {
-			permissions.insert(tg::authorization::permission::Set::from_permission(
-				tg::authorization::Permission::Process(permission),
-			));
-		};
-		insert(tg::authorization::permission::process::Permission::Node);
-		if arg.process_children {
-			insert(tg::authorization::permission::process::Permission::Subtree);
-			if arg.process_command_objects {
-				insert(tg::authorization::permission::process::Permission::SubtreeCommandObjects);
-			}
-			if arg.process_error_objects {
-				insert(tg::authorization::permission::process::Permission::SubtreeErrorObjects);
-			}
-			if arg.process_log_objects {
-				insert(tg::authorization::permission::process::Permission::SubtreeLogObjects);
-			}
-			if arg.process_output_objects {
-				insert(tg::authorization::permission::process::Permission::SubtreeOutputObjects);
-			}
-		} else {
-			if arg.process_command_objects {
-				insert(tg::authorization::permission::process::Permission::NodeCommandObjects);
-			}
-			if arg.process_error_objects {
-				insert(tg::authorization::permission::process::Permission::NodeErrorObjects);
-			}
-			if arg.process_log_objects {
-				insert(tg::authorization::permission::process::Permission::NodeLogObjects);
-			}
-			if arg.process_output_objects {
-				insert(tg::authorization::permission::process::Permission::NodeOutputObjects);
+		// Batch processes with the same required permissions.
+		let mut groups = std::collections::BTreeMap::new();
+		{
+			let graph = graph.lock().unwrap();
+			for (position, id) in ids.iter().enumerate() {
+				let id = tg::Id::from(id.clone());
+				let goal = graph.local_process_goal(&id);
+				let permissions = Graph::process_goal_permissions(&goal);
+				groups
+					.entry(permissions.iter().collect::<Vec<_>>())
+					.or_insert_with(|| (permissions, Vec::new()))
+					.1
+					.push((position, id));
 			}
 		}
-		permissions
+		let mut outputs = vec![None; ids.len()];
+		for (required, group) in groups.into_values() {
+			let results = self
+				.sync_get_authorize(
+					session,
+					graph,
+					sync,
+					group.iter().map(|(_, id)| (id.clone(), None)),
+					required,
+					required,
+				)
+				.await?;
+			for ((position, _), result) in std::iter::zip(group, results) {
+				outputs[position] = result;
+			}
+		}
+
+		Ok(outputs)
 	}
 
-	async fn sync_get_authorize(
+	async fn sync_get_authorize<'a>(
 		&self,
 		session: &Session,
 		graph: &Arc<Mutex<Graph>>,
 		sync: &tg::sync::Id,
-		ids: impl IntoIterator<Item = tg::Id>,
+		ids: impl IntoIterator<
+			Item = (
+				tg::Id,
+				Option<(&'a tg::Principal, &'a tg::authorization::tokens::Entry)>,
+			),
+		>,
 		requested: tg::authorization::permission::Set,
 		required: tg::authorization::permission::Set,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
 		let ids = ids.into_iter().collect::<Vec<_>>();
 
 		// Collect the nodes whose permissions cannot be proven by the graph.
-		let mut args = Vec::<(tg::Referent<tg::Id>, tg::authorization::permission::Set)>::new();
+		let mut args = Vec::new();
 		let mut positions = Vec::new();
 		let mut outputs = vec![None; ids.len()];
 		{
 			let graph = graph.lock().unwrap();
-			for (position, id) in ids.iter().enumerate() {
+			for (position, (id, tokens)) in ids.iter().enumerate() {
+				// Keep the caller's graph permissions separate from those of another subject.
+				if let Some((principal, tokens)) = tokens {
+					let tokens = tg::authorization::Tokens::with_local_entry((*tokens).clone());
+					let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+					args.push(((*principal).clone(), resource, requested, None));
+					positions.push(position);
+					continue;
+				}
 				let authorization = match id.kind() {
 					tg::id::Kind::Process => {
 						graph.get_process_local_authorization(&id.clone().try_into()?, requested)
@@ -606,7 +648,7 @@ impl Component {
 				}
 				let tokens = tg::authorization::Tokens::with_local_entry(authorization.tokens);
 				let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
-				args.push((resource, requested));
+				args.push((session.context.principal.clone(), resource, requested, None));
 				positions.push(position);
 			}
 		}
@@ -616,27 +658,41 @@ impl Component {
 		}
 
 		// Authorize the remaining nodes.
+		let arg = tangram_server_core::authorization::BatchArg {
+			current_sync: Some(sync),
+			defer_sync_errors: false,
+			required: Some(required),
+			search: false,
+		};
 		let authorization_outputs = session
-			.authorize_batch_with_required_without_search(args, required, Some(sync))
+			.server
+			.authorize_batch(&session.context, args, arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to authorize the sync nodes"))?;
 		let mut graph = graph.lock().unwrap();
 		for (position, output) in std::iter::zip(positions, authorization_outputs) {
 			{
 				let permissions = output.permissions;
-				match ids[position].kind() {
-					tg::id::Kind::Process => graph.update_process_local_permissions(
-						&ids[position].clone().try_into()?,
-						permissions,
-					),
-					_ => graph.update_object_local_permissions(
-						&ids[position].clone().try_into()?,
-						permissions,
-					),
+				let (id, tokens) = &ids[position];
+				if tokens.is_some() {
+					outputs[position] = permissions.contains(required).then_some(permissions);
+					continue;
+				}
+				match id.kind() {
+					tg::id::Kind::Process => {
+						graph
+							.update_process_local_permissions(&id.clone().try_into()?, permissions);
+					},
+					_ => {
+						graph.update_object_local_permissions(&id.clone().try_into()?, permissions);
+					},
 				}
 			}
 		}
-		for (position, id) in ids.iter().enumerate() {
+		for (position, (id, tokens)) in ids.iter().enumerate() {
+			if tokens.is_some() {
+				continue;
+			}
 			let authorization = match id.kind() {
 				tg::id::Kind::Process => {
 					graph.get_process_local_authorization(&id.clone().try_into()?, requested)

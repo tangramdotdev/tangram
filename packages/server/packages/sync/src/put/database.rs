@@ -115,6 +115,10 @@ impl Component {
 			return Ok(());
 		};
 
+		if node.descendants {
+			state.include_children(&node.id, output.children.iter().map(|child| &child.node));
+		}
+
 		// Complete the node in the graph.
 		if node.send {
 			state
@@ -492,6 +496,7 @@ impl Component {
 			.finish_database_node_remote_missing(id);
 		for selector in selectors {
 			let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+				subject: None,
 				selector,
 				tokens: Vec::new(),
 			});

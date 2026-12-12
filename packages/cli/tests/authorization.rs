@@ -32,6 +32,7 @@ async fn syncing_a_tag_requires_the_token_subject_to_prove_access() -> tg::Resul
 		tokens: vec![token],
 	};
 	let messages = [
+		Ok(Message::Put(PutMessage::EndRoots)),
 		Ok(Message::Put(PutMessage::Node(PutNodeMessage::Tag(tag)))),
 		Ok(Message::Get(GetMessage::End)),
 		Ok(Message::Put(PutMessage::End)),

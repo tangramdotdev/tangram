@@ -55,6 +55,7 @@ impl Component {
 			if missing {
 				let selector = tg::Selector::Specifier(node.specifier);
 				let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+					subject: None,
 					selector,
 					tokens: Vec::new(),
 				});

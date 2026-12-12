@@ -92,7 +92,7 @@ impl Component {
 		receiver: tokio::sync::mpsc::Receiver<ObjectNode>,
 		store_sender: tokio::sync::mpsc::Sender<super::store::ObjectNode>,
 	) -> tg::Result<()> {
-		if !Self::sync_get_checkout_pointers_enabled(session) {
+		if !sync_state.checkout_pointers {
 			return Ok(());
 		}
 		let config = session.server.config.sync.get.checkout;
@@ -908,8 +908,10 @@ impl Component {
 				id: id.clone().into(),
 				length: Some(blob.length),
 				metadata: blob.metadata.take(),
+				permissions: tg::authorization::permission::object::Set::empty(),
 				put: uuid::Uuid::now_v7().into_bytes(),
 				storage: std::mem::take(&mut blob.storage),
+				subjects: Vec::new(),
 				transferred_bytes: blob.transferred_bytes,
 			};
 			state

@@ -17,6 +17,11 @@ pub struct PushOrPullForProcessArg<'a> {
 
 /// The push component.
 pub trait Component: crate::Component {
+	fn push_or_pull_roots<'a>(
+		&'a self,
+		session: &'a Session,
+		roots: crate::sync::Roots,
+	) -> BoxFuture<'a, tg::Result<()>>;
 	fn push<'a>(
 		&'a self,
 		session: &'a Session,

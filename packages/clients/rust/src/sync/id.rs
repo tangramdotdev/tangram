@@ -43,6 +43,10 @@ impl tg::sync::Id {
 		Self(tg::Id::new(tg::id::Kind::Sync, tg::id::Body::Blake3(hash)))
 	}
 
+	#[must_use]
+	pub fn with_runner(runner: &tg::runner::Id) -> Self {
+		Self(tg::Id::new(tg::id::Kind::Sync, runner.body().clone()))
+	}
 	pub fn from_slice(bytes: &[u8]) -> tg::Result<Self> {
 		tg::Id::from_reader(bytes)?.try_into()
 	}

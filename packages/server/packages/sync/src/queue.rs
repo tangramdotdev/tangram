@@ -1,8 +1,11 @@
 use {crate::graph::ObjectKind, tangram_client::prelude::*};
 
+pub type ObjectQueue =
+	crate::priority::Queue<ObjectNode, (tg::object::Id, Option<tg::authorization::Subject>)>;
+
 pub struct Queue {
 	database: async_channel::Sender<DatabaseNode>,
-	object: async_channel::Sender<ObjectNode>,
+	pub object: std::sync::Arc<ObjectQueue>,
 	process: async_channel::Sender<ProcessNode>,
 	sandbox: async_channel::Sender<SandboxNode>,
 }
@@ -24,6 +27,7 @@ pub struct ObjectNode {
 	pub local_tokens: tg::authorization::tokens::Entry,
 	pub parent: Option<tg::Id>,
 	pub remote_tokens: tg::authorization::tokens::Entry,
+	pub subject: Option<tg::authorization::Subject>,
 }
 
 pub struct ProcessNode {
@@ -46,13 +50,12 @@ pub struct SandboxNode {
 impl Queue {
 	pub fn new(
 		database_sender: async_channel::Sender<DatabaseNode>,
-		object_sender: async_channel::Sender<ObjectNode>,
 		process_sender: async_channel::Sender<ProcessNode>,
 		sandbox_sender: async_channel::Sender<SandboxNode>,
 	) -> Self {
 		Self {
 			database: database_sender,
-			object: object_sender,
+			object: std::sync::Arc::default(),
 			process: process_sender,
 			sandbox: sandbox_sender,
 		}
@@ -115,6 +118,7 @@ impl Queue {
 				let id = tg::object::Id::try_from(id)
 					.map_err(|_| tg::error!("invalid sync node kind"))?;
 				self.enqueue_object(ObjectNode {
+					subject: None,
 					descendants,
 					eager,
 					id,
@@ -134,7 +138,9 @@ impl Queue {
 	}
 
 	pub fn enqueue_object(&self, node: ObjectNode) {
-		self.object.force_send(node).ok();
+		self.object
+			.push((node.id.clone(), node.subject.clone()), node)
+			.ok();
 	}
 
 	pub fn enqueue_process(&self, node: ProcessNode) {
@@ -142,9 +148,8 @@ impl Queue {
 	}
 
 	pub fn enqueue_objects(&self, nodes: impl IntoIterator<Item = ObjectNode>) {
-		let nodes: Vec<_> = nodes.into_iter().collect();
 		for node in nodes {
-			self.object.force_send(node).ok();
+			self.enqueue_object(node);
 		}
 	}
 

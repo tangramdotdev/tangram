@@ -1,5 +1,5 @@
 use {
-	indexmap::{IndexMap, IndexSet},
+	indexmap::IndexSet,
 	num::ToPrimitive as _,
 	petgraph::visit::IntoNeighbors as _,
 	smallvec::SmallVec,
@@ -8,10 +8,16 @@ use {
 	tangram_util::iter::Ext as _,
 };
 
+mod goals;
 mod local;
+mod nodes;
+mod push;
+mod roots;
 mod state;
 #[cfg(test)]
 mod tests;
+
+pub use nodes::Nodes;
 
 /// The graph settles local proofs and derived metadata before each update returns; it publishes derived metadata only after the complete dependency set and the required facts are known.
 pub struct Graph {
@@ -27,23 +33,21 @@ pub struct Graph {
 	get_end_received: bool,
 	get_open: bool,
 	local_pending_roots: usize,
+	local_process_goals: HashMap<tg::Id, tg::process::Availability, fnv::FnvBuildHasher>,
 	local_queue: VecDeque<usize>,
 	local_queued: HashSet<usize, fnv::FnvBuildHasher>,
 	local_roots: HashSet<tg::Id, fnv::FnvBuildHasher>,
 	local_selectors: HashSet<tg::Specifier, fnv::FnvBuildHasher>,
-	nodes: IndexMap<tg::Id, Node, fnv::FnvBuildHasher>,
-	process_children: bool,
-	process_command_objects: bool,
-	process_error_objects: bool,
-	process_log_objects: bool,
-	process_output_objects: bool,
-	remote_end_updates: u64,
-	remote_pending_roots: usize,
-	remote_roots: HashSet<tg::Id, fnv::FnvBuildHasher>,
-	remote_selectors: HashMap<tg::Specifier, RemoteSelector, fnv::FnvBuildHasher>,
 	location_selector_tokens:
 		HashMap<tg::Specifier, tg::authorization::Tokens, fnv::FnvBuildHasher>,
 	location_tokens: HashMap<tg::Id, tg::authorization::Tokens, fnv::FnvBuildHasher>,
+	nodes: Nodes,
+	remote_end_updates: u64,
+	remote_pending_roots: usize,
+	remote_process_goals: HashMap<tg::Id, tg::process::Availability, fnv::FnvBuildHasher>,
+	remote_roots: HashSet<tg::Id, fnv::FnvBuildHasher>,
+	remote_selectors: HashMap<tg::Specifier, RemoteSelector, fnv::FnvBuildHasher>,
+	roots: roots::Roots,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -130,6 +134,8 @@ pub struct ObjectNode {
 	remote_tokens: tg::authorization::tokens::Entry,
 	requested: Option<Requested>,
 	state: state::Object,
+	subjects: Option<Box<roots::Subjects>>,
+	subtree_enqueued: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -181,6 +187,7 @@ pub struct RemoteAction {
 pub struct RemoteSelector {
 	pub descendants: bool,
 	pub eager: bool,
+	pub process: tg::process::Availability,
 	pub tokens: tg::authorization::tokens::Entry,
 }
 
@@ -232,62 +239,47 @@ impl Graph {
 			get_end_received: false,
 			get_open: false,
 			local_pending_roots: 0,
+			local_process_goals: HashMap::default(),
 			local_queue: VecDeque::new(),
 			local_queued: HashSet::default(),
 			local_roots: HashSet::default(),
-			local_selectors: arg
-				.get
-				.iter()
-				.filter_map(|node| match &node.node {
-					tg::Selector::Id(_) => None,
-					tg::Selector::Specifier(specifier) => Some(specifier.clone()),
-				})
-				.collect(),
-			nodes: IndexMap::default(),
-			process_children: arg.process_children,
-			process_command_objects: arg.process_command_objects,
-			process_error_objects: arg.process_error_objects,
-			process_log_objects: arg.process_log_objects,
-			process_output_objects: arg.process_output_objects,
-			remote_end_updates: 0,
-			remote_pending_roots: 0,
-			remote_roots: HashSet::default(),
-			remote_selectors: HashMap::default(),
+			local_selectors: HashSet::default(),
 			location_selector_tokens: HashMap::default(),
 			location_tokens: HashMap::default(),
+			nodes: Nodes::default(),
+			remote_end_updates: 0,
+			remote_pending_roots: 0,
+			remote_process_goals: HashMap::default(),
+			remote_roots: HashSet::default(),
+			remote_selectors: HashMap::default(),
+			roots: roots::Roots::default(),
 		};
 
-		// Add the roots.
+		// Combine duplicate roots before either side starts the traversal.
 		for root in &arg.get {
-			let tg::Selector::Id(id) = &root.node else {
-				continue;
-			};
-			graph.insert_local_root(id.clone());
+			if let (tg::Selector::Id(id), tg::Availability::Process(goal)) =
+				(&root.node.node, &root.availability)
+			{
+				graph.require_local_process(id, goal);
+			}
 		}
 		for root in &arg.put {
-			graph.insert_remote_root(root.clone());
+			if let tg::Availability::Process(goal) = &root.availability {
+				graph.require_remote_process(&root.node, goal);
+			}
 		}
 
 		// Add the root tokens.
 		for root in &arg.roots {
 			graph.insert_location_tokens(&root.node, &root.options.tokens);
 		}
-		for root in &arg.get {
-			let tg::Selector::Id(id) = &root.node else {
-				continue;
-			};
-			let local = arg.root_tokens(&root.node).local_entry();
-			let remote = root.options.tokens.local_entry();
-			graph.update_root_tokens(id, &local, &remote);
-		}
-		for root in &arg.put {
-			let local = arg
-				.root_tokens(&tg::Selector::Id(root.clone()))
-				.local_entry();
-			graph.update_root_tokens(root, &local, &tg::authorization::tokens::Entry::default());
-		}
 
 		graph
+	}
+
+	#[must_use]
+	pub fn checkout_pointers(&self) -> bool {
+		self.checkout_pointers
 	}
 
 	#[must_use]
@@ -306,7 +298,7 @@ impl Graph {
 	}
 
 	#[must_use]
-	pub fn nodes(&self) -> &IndexMap<tg::Id, Node, fnv::FnvBuildHasher> {
+	pub fn nodes(&self) -> &Nodes {
 		&self.nodes
 	}
 
@@ -414,9 +406,7 @@ impl Graph {
 		if !self.local_roots.insert(id.clone()) {
 			return false;
 		}
-		let entry = self.nodes.entry(id);
-		let index = entry.index();
-		entry.or_insert_with_key(Node::for_id);
+		let index = self.nodes.ensure(id);
 		let local_end = self.compute_local_end(index);
 		self.nodes
 			.get_index_mut(index)
@@ -442,6 +432,12 @@ impl Graph {
 		self.local_selectors.insert(specifier)
 	}
 
+	pub fn remove_local_root(&mut self, id: &tg::Id) {
+		if self.local_roots.remove(id) && !self.nodes[id].local_end() {
+			self.local_pending_roots -= 1;
+		}
+	}
+
 	pub fn insert_remote_root(&mut self, id: tg::Id) {
 		let remote_end = self.nodes.get(&id).is_some_and(Node::remote_end);
 		if self.remote_roots.insert(id) && !remote_end {
@@ -453,6 +449,7 @@ impl Graph {
 		&mut self,
 		descendants: bool,
 		eager: bool,
+		process: tg::process::Availability,
 		specifier: tg::Specifier,
 		tokens: tg::authorization::tokens::Entry,
 	) -> bool {
@@ -460,6 +457,7 @@ impl Graph {
 			let request = RemoteSelector {
 				descendants,
 				eager,
+				process,
 				tokens,
 			};
 			self.remote_selectors.insert(specifier, request);
@@ -468,6 +466,7 @@ impl Graph {
 		};
 		request.descendants |= descendants;
 		request.eager |= eager;
+		request.process.merge(&process);
 		request.tokens.inherit(&tokens);
 
 		false
@@ -540,9 +539,13 @@ impl Graph {
 			tg::sync::PutNodeMessage::Tag(message) => message.id.clone().into(),
 			tg::sync::PutNodeMessage::User(message) => message.id.clone().into(),
 		};
-		let entry = self.nodes.entry(id);
-		let index = entry.index();
-		let node = entry.or_insert_with_key(Node::for_id).unwrap_database_mut();
+		let index = self.nodes.ensure(id);
+		let node = self
+			.nodes
+			.get_index_mut(index)
+			.unwrap()
+			.1
+			.unwrap_database_mut();
 		if node.local_message.is_some() {
 			return Err(tg::error!("received the node more than once"));
 		}
@@ -558,10 +561,8 @@ impl Graph {
 		local: &tg::authorization::tokens::Entry,
 		remote: &tg::authorization::tokens::Entry,
 	) -> bool {
-		let node = self
-			.nodes
-			.entry(id.clone())
-			.or_insert_with(|| Node::for_id(id));
+		let index = self.nodes.ensure(id.clone());
+		let node = self.nodes.get_index_mut(index).unwrap().1;
 		let node = node.unwrap_database_mut();
 		node.local_tokens.inherit(local);
 		node.remote_tokens.inherit(remote);
@@ -578,10 +579,12 @@ impl Graph {
 		selector: tg::Selector<tg::Id>,
 		tokens: &tg::authorization::tokens::Entry,
 	) -> RemoteAction {
-		let entry = self.nodes.entry(id.clone());
-		let index = entry.index();
-		let node = entry
-			.or_insert_with(|| Node::for_id(id))
+		let index = self.nodes.ensure(id.clone());
+		let node = self
+			.nodes
+			.get_index_mut(index)
+			.unwrap()
+			.1
 			.unwrap_database_mut();
 		node.local_tokens.inherit(tokens);
 		let enqueue_descendants = node.remote_descendants.request(descendants, false, false);
@@ -612,10 +615,12 @@ impl Graph {
 		id: &tg::Id,
 		tokens: &tg::authorization::tokens::Entry,
 	) -> RemoteAction {
-		let entry = self.nodes.entry(id.clone());
-		let index = entry.index();
-		let node = entry
-			.or_insert_with(|| Node::for_id(id))
+		let index = self.nodes.ensure(id.clone());
+		let node = self
+			.nodes
+			.get_index_mut(index)
+			.unwrap()
+			.1
 			.unwrap_database_mut();
 		node.local_tokens.inherit(tokens);
 		let enqueue_descendants = node.remote_descendants.request(descendants, false, false);
@@ -668,9 +673,8 @@ impl Graph {
 		let children = children
 			.iter()
 			.filter_map(|child| {
-				let entry = self.nodes.entry(child.clone());
-				let child_index = entry.index();
-				let child_node = entry.or_insert_with(|| Node::for_id(child));
+				let child_index = self.nodes.ensure(child.clone());
+				let child_node = self.nodes.get_index_mut(child_index).unwrap().1;
 				let parent = Parent::Node(index);
 				child_node.parents_mut().insert(parent);
 				if matches!(child_node, Node::Object(_) | Node::Process(_)) {
@@ -733,10 +737,8 @@ impl Graph {
 		local: &tg::authorization::tokens::Entry,
 		remote: &tg::authorization::tokens::Entry,
 	) {
-		let node = self
-			.nodes
-			.entry(id.clone())
-			.or_insert_with(|| Node::for_id(id));
+		let index = self.nodes.ensure(id.clone());
+		let node = self.nodes.get_index_mut(index).unwrap().1;
 		let node = node.unwrap_database_mut();
 		node.local_tokens.inherit(local);
 		node.remote_tokens.inherit(remote);
@@ -753,9 +755,7 @@ impl Graph {
 			requested,
 			storage,
 		} = update;
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		entry.or_insert_with(|| Node::Object(ObjectNode::default()));
+		let index = self.nodes.ensure(id.clone().into());
 
 		// Collect the children.
 		let children = if let Some(data) = data {
@@ -764,9 +764,7 @@ impl Graph {
 			let children: Vec<usize> = children
 				.into_iter()
 				.map(|child| {
-					let child_entry = self.nodes.entry(child.into());
-					let child_index = child_entry.index();
-					child_entry.or_insert_with(|| Node::Object(ObjectNode::default()));
+					let child_index = self.nodes.ensure(child.into());
 					let parent = Parent::Object(index);
 					self.insert_local_edge(parent, child_index);
 					child_index
@@ -1010,9 +1008,7 @@ impl Graph {
 			requested,
 			storage,
 		} = update;
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		entry.or_insert_with(|| Node::Process(ProcessNode::default()));
+		let index = self.nodes.ensure(id.clone().into());
 
 		// Collect the children.
 		let children = if let Some(data) = data {
@@ -1022,9 +1018,7 @@ impl Graph {
 					.iter()
 					.filter_map(|child| {
 						let child = child.process.node.clone();
-						let child_entry = self.nodes.entry(child.into());
-						let child_index = child_entry.index();
-						child_entry.or_insert_with(|| Node::Process(ProcessNode::default()));
+						let child_index = self.nodes.ensure(child.into());
 						let parent = Parent::Process(index);
 						self.insert_local_edge(parent, child_index);
 						child_indices.insert(child_index).then_some(child_index)
@@ -1074,9 +1068,7 @@ impl Graph {
 				(tangram_index::process::object::Kind::Output, output_objects),
 			] {
 				for id in ids {
-					let entry = self.nodes.entry(id.into());
-					let object_index = entry.index();
-					entry.or_insert_with(|| Node::Object(ObjectNode::default()));
+					let object_index = self.nodes.ensure(id.into());
 					let parent = Parent::ProcessObject {
 						index,
 						kind: Self::process_object_remote_kind(kind),
@@ -1303,9 +1295,7 @@ impl Graph {
 		availability: Option<&tg::object::Availability>,
 	) -> (RemoteAction, Option<tg::object::Availability>) {
 		// Get or create the node.
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		entry.or_insert_with(|| Node::Object(ObjectNode::default()));
+		let index = self.nodes.ensure(id.clone().into());
 		let node = self
 			.nodes
 			.get_index_mut(index)
@@ -1451,10 +1441,12 @@ impl Graph {
 	}
 
 	pub fn finish_object_remote_descendants(&mut self, id: &tg::object::Id, eager: bool) {
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		let node = entry
-			.or_insert_with(|| Node::Object(ObjectNode::default()))
+		let index = self.nodes.ensure(id.clone().into());
+		let node = self
+			.nodes
+			.get_index_mut(index)
+			.unwrap()
+			.1
 			.unwrap_object_mut();
 		node.remote_descendants.finish(eager);
 		node.remote_pending_children.get_or_insert(0);
@@ -1464,10 +1456,12 @@ impl Graph {
 	}
 
 	pub fn update_object_remote_missing(&mut self, id: &tg::object::Id) {
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		let node = entry
-			.or_insert_with(|| Node::Object(ObjectNode::default()))
+		let index = self.nodes.ensure(id.clone().into());
+		let node = self
+			.nodes
+			.get_index_mut(index)
+			.unwrap()
+			.1
 			.unwrap_object_mut();
 		node.remote_descendants.finish(false);
 		node.remote_missing = true;
@@ -1478,10 +1472,12 @@ impl Graph {
 	}
 
 	pub fn update_object_remote_sent(&mut self, id: &tg::object::Id) {
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		let node = entry
-			.or_insert_with(|| Node::Object(ObjectNode::default()))
+		let index = self.nodes.ensure(id.clone().into());
+		let node = self
+			.nodes
+			.get_index_mut(index)
+			.unwrap()
+			.1
 			.unwrap_object_mut();
 		node.remote_missing = false;
 		node.remote_requested = false;
@@ -1509,16 +1505,10 @@ impl Graph {
 		parent: Option<tg::Id>,
 		availability: Option<&tg::process::Availability>,
 	) -> (RemoteAction, Option<tg::process::Availability>) {
-		let available = self
-			.nodes
-			.get(&tg::Id::from(id.clone()))
-			.and_then(|node| node.unwrap_process_ref().remote_availability.as_ref())
-			.is_some_and(|availability| self.process_available(availability));
+		let available = self.process_remote_available(id);
 
 		// Get or create the node.
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		entry.or_insert_with(|| Node::Process(ProcessNode::default()));
+		let index = self.nodes.ensure(id.clone().into());
 		let node = self
 			.nodes
 			.get_index_mut(index)
@@ -1552,7 +1542,7 @@ impl Graph {
 
 		if let Some(availability) = availability {
 			let mut availability = availability.clone();
-			Self::normalize_process_remote_availability(&mut availability);
+			Self::normalize_process_availability(&mut availability);
 			let node = self
 				.nodes
 				.get_index_mut(index)
@@ -1610,10 +1600,12 @@ impl Graph {
 	}
 
 	pub fn finish_process_remote_descendants(&mut self, id: &tg::process::Id, eager: bool) {
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		let node = entry
-			.or_insert_with(|| Node::Process(ProcessNode::default()))
+		let index = self.nodes.ensure(id.clone().into());
+		let node = self
+			.nodes
+			.get_index_mut(index)
+			.unwrap()
+			.1
 			.unwrap_process_mut();
 		node.remote_descendants.finish(eager);
 		self.update_remote_end(index);
@@ -1622,10 +1614,12 @@ impl Graph {
 	}
 
 	pub fn update_process_remote_missing(&mut self, id: &tg::process::Id) {
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		let node = entry
-			.or_insert_with(|| Node::Process(ProcessNode::default()))
+		let index = self.nodes.ensure(id.clone().into());
+		let node = self
+			.nodes
+			.get_index_mut(index)
+			.unwrap()
+			.1
 			.unwrap_process_mut();
 		node.remote_descendants.finish(false);
 		node.remote_missing = true;
@@ -1636,10 +1630,12 @@ impl Graph {
 	}
 
 	pub fn update_process_remote_sent(&mut self, id: &tg::process::Id) {
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		let node = entry
-			.or_insert_with(|| Node::Process(ProcessNode::default()))
+		let index = self.nodes.ensure(id.clone().into());
+		let node = self
+			.nodes
+			.get_index_mut(index)
+			.unwrap()
+			.1
 			.unwrap_process_mut();
 		node.remote_missing = false;
 		node.remote_requested = false;
@@ -2029,9 +2025,8 @@ impl Graph {
 		local: &tg::authorization::tokens::Entry,
 		remote: &tg::authorization::tokens::Entry,
 	) {
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		let node = entry.or_insert_with(|| Node::Object(ObjectNode::default()));
+		let index = self.nodes.ensure(id.clone().into());
+		let node = self.nodes.get_index_mut(index).unwrap().1;
 		let node = node.unwrap_object_mut();
 		node.local_tokens.inherit(local);
 		node.remote_tokens.inherit(remote);
@@ -2045,14 +2040,21 @@ impl Graph {
 		local: &tg::authorization::tokens::Entry,
 		remote: &tg::authorization::tokens::Entry,
 	) {
-		let entry = self.nodes.entry(id.clone().into());
-		let index = entry.index();
-		let node = entry.or_insert_with(|| Node::Process(ProcessNode::default()));
+		let index = self.nodes.ensure(id.clone().into());
+		let node = self.nodes.get_index_mut(index).unwrap().1;
 		let node = node.unwrap_process_mut();
 		node.local_tokens.inherit(local);
 		node.remote_tokens.inherit(remote);
 		self.queue_local(index);
 		self.propagate_local();
+	}
+
+	pub fn set_subtree_enqueued(&mut self, id: &tg::object::Id) {
+		self.nodes
+			.get_mut(&id.clone().into())
+			.unwrap()
+			.unwrap_object_mut()
+			.subtree_enqueued = true;
 	}
 
 	pub fn update_object_local_permissions(
@@ -2119,7 +2121,9 @@ impl Graph {
 		self.nodes
 			.get(&tg::Id::from(id.clone()))
 			.and_then(|node| node.unwrap_process_ref().remote_availability.as_ref())
-			.is_some_and(|availability| self.process_available(availability))
+			.is_some_and(|availability| {
+				Self::process_available(availability, &self.remote_process_goal(&id.clone().into()))
+			})
 	}
 
 	#[must_use]
@@ -2363,7 +2367,8 @@ impl Graph {
 			.unwrap_or_default()
 	}
 
-	fn compute_object_availability(
+	#[must_use]
+	pub fn compute_object_availability(
 		storage: tg::object::storage::Set,
 		permissions: Option<tg::authorization::permission::Set>,
 	) -> bool {
@@ -2508,22 +2513,6 @@ impl Graph {
 	}
 
 	#[must_use]
-	pub fn process_available(&self, availability: &tg::process::Availability) -> bool {
-		if self.process_children {
-			availability.subtree
-				&& (!self.process_command_objects || availability.subtree_command_objects)
-				&& (!self.process_error_objects || availability.subtree_error_objects)
-				&& (!self.process_log_objects || availability.subtree_log_objects)
-				&& (!self.process_output_objects || availability.subtree_output_objects)
-		} else {
-			(!self.process_command_objects || availability.node_command_objects)
-				&& (!self.process_error_objects || availability.node_error_objects)
-				&& (!self.process_log_objects || availability.node_log_objects)
-				&& (!self.process_output_objects || availability.node_output_objects)
-		}
-	}
-
-	#[must_use]
 	pub fn process_any_available(availability: &tg::process::Availability) -> bool {
 		availability.node_command_objects
 			|| availability.node_error_objects
@@ -2608,7 +2597,7 @@ impl Graph {
 
 	#[must_use]
 	fn compute_local_end(&self, index: usize) -> bool {
-		let (_, node) = self.nodes.get_index(index).unwrap();
+		let (id, node) = self.nodes.get_index(index).unwrap();
 		match node {
 			Node::Group(node)
 			| Node::Organization(node)
@@ -2618,49 +2607,20 @@ impl Graph {
 			| Node::User(node) => node.local_message.is_some(),
 			Node::Object(_) => self.object_local_available(index),
 			Node::Process(node) => {
+				let goal = self.local_process_goal(id);
 				if node.marked {
-					self.process_stored(node.local_storage)
+					node.local_storage
+						.contains(Self::process_goal_storage(&goal))
 				} else {
-					self.process_available(&self.process_local_availability(index))
+					node.local_storage.contains(tg::process::storage::Set::NODE)
+						&& Self::contains_process_permission(
+							node.local_permissions,
+							tg::authorization::permission::process::Permission::Node,
+						)
+						&& Self::process_available(&self.process_local_availability(index), &goal)
 				}
 			},
 		}
-	}
-
-	fn process_stored(&self, storage: tg::process::storage::Set) -> bool {
-		use tg::process::storage::Set;
-		let mut required = if self.process_children {
-			Set::SUBTREE
-		} else {
-			Set::NODE
-		};
-		for (requested, node, subtree) in [
-			(
-				self.process_command_objects,
-				Set::NODE_COMMAND_OBJECTS,
-				Set::SUBTREE_COMMAND_OBJECTS,
-			),
-			(
-				self.process_error_objects,
-				Set::NODE_ERROR_OBJECTS,
-				Set::SUBTREE_ERROR_OBJECTS,
-			),
-			(
-				self.process_log_objects,
-				Set::NODE_LOG_OBJECTS,
-				Set::SUBTREE_LOG_OBJECTS,
-			),
-			(
-				self.process_output_objects,
-				Set::NODE_OUTPUT_OBJECTS,
-				Set::SUBTREE_OUTPUT_OBJECTS,
-			),
-		] {
-			if requested {
-				required.insert(if self.process_children { subtree } else { node });
-			}
-		}
-		storage.contains(required)
 	}
 
 	fn update_remote_end(&mut self, index: usize) {
@@ -2724,7 +2684,7 @@ impl Graph {
 	#[must_use]
 	fn compute_remote_end(&self, index: usize) -> bool {
 		// Get the node.
-		let (_, node) = self.nodes.get_index(index).unwrap();
+		let (id, node) = self.nodes.get_index(index).unwrap();
 
 		// Compute the End state.
 		match node {
@@ -2760,7 +2720,8 @@ impl Graph {
 				let Some(availability) = node.remote_availability.as_ref() else {
 					return false;
 				};
-				if self.process_available(availability) {
+				let goal = self.remote_process_goal(id);
+				if Self::process_available(availability, &goal) {
 					return true;
 				}
 				if !node.remote_descendants.requested
@@ -2771,40 +2732,20 @@ impl Graph {
 				if !node.remote_descendants.sent {
 					return false;
 				}
-				let children_end = !self.process_children
-					|| availability.subtree
+				let child = Self::process_availability_for_child(&goal);
+				let children_end = Self::process_available(availability, &child)
 					|| node.remote_pending_children == Some(0);
-				let command_available = if self.process_children {
-					availability.subtree_command_objects
-				} else {
-					availability.node_command_objects
-				};
-				let command_end = !self.process_command_objects
-					|| command_available
+				let command_end = !goal.node_command_objects
+					|| availability.node_command_objects
 					|| node.remote_pending_command_objects == 0;
-				let error_available = if self.process_children {
-					availability.subtree_error_objects
-				} else {
-					availability.node_error_objects
-				};
-				let error_end = !self.process_error_objects
-					|| error_available
+				let error_end = !goal.node_error_objects
+					|| availability.node_error_objects
 					|| node.remote_pending_error_objects == 0;
-				let log_available = if self.process_children {
-					availability.subtree_log_objects
-				} else {
-					availability.node_log_objects
-				};
-				let log_end = !self.process_log_objects
-					|| log_available
+				let log_end = !goal.node_log_objects
+					|| availability.node_log_objects
 					|| node.remote_pending_log_objects == 0;
-				let output_available = if self.process_children {
-					availability.subtree_output_objects
-				} else {
-					availability.node_output_objects
-				};
-				let output_end = !self.process_output_objects
-					|| output_available
+				let output_end = !goal.node_output_objects
+					|| availability.node_output_objects
 					|| node.remote_pending_output_objects == 0;
 
 				children_end && command_end && error_end && log_end && output_end
@@ -2977,10 +2918,7 @@ impl Graph {
 			node.remote_availability.as_ref(),
 			availability.clone(),
 		);
-		if !Self::should_propagate_process_availability(
-			node.remote_availability.as_ref(),
-			Some(&merged),
-		) {
+		if node.remote_availability.as_ref() == Some(&merged) {
 			return false;
 		}
 		node.remote_availability = Some(merged);
@@ -3028,7 +2966,7 @@ impl Graph {
 	}
 
 	#[must_use]
-	fn process_availability_for_child(
+	pub fn process_availability_for_child(
 		availability: &tg::process::Availability,
 	) -> tg::process::Availability {
 		tg::process::Availability {
@@ -3044,32 +2982,11 @@ impl Graph {
 		}
 	}
 
-	fn normalize_process_remote_availability(availability: &mut tg::process::Availability) {
+	fn normalize_process_availability(availability: &mut tg::process::Availability) {
 		availability.node_command_objects |= availability.subtree_command_objects;
 		availability.node_error_objects |= availability.subtree_error_objects;
 		availability.node_log_objects |= availability.subtree_log_objects;
 		availability.node_output_objects |= availability.subtree_output_objects;
-	}
-
-	fn should_propagate_process_availability(
-		old: Option<&tg::process::Availability>,
-		new: Option<&tg::process::Availability>,
-	) -> bool {
-		let Some(old) = old else {
-			return new.is_some();
-		};
-		let Some(new) = new else {
-			return false;
-		};
-		(!old.node_command_objects && new.node_command_objects)
-			|| (!old.node_error_objects && new.node_error_objects)
-			|| (!old.node_log_objects && new.node_log_objects)
-			|| (!old.node_output_objects && new.node_output_objects)
-			|| (!old.subtree && new.subtree)
-			|| (!old.subtree_command_objects && new.subtree_command_objects)
-			|| (!old.subtree_error_objects && new.subtree_error_objects)
-			|| (!old.subtree_log_objects && new.subtree_log_objects)
-			|| (!old.subtree_output_objects && new.subtree_output_objects)
 	}
 
 	fn merge_process_availability(
@@ -3282,6 +3199,11 @@ impl DatabaseNode {
 
 impl ObjectNode {
 	#[must_use]
+	pub fn subtree_enqueued(&self) -> bool {
+		self.subtree_enqueued
+	}
+
+	#[must_use]
 	pub fn children(&self) -> Option<&Vec<usize>> {
 		self.children.as_ref()
 	}
@@ -3374,17 +3296,21 @@ impl petgraph::visit::GraphBase for Graph {
 	type NodeId = usize;
 }
 
-impl petgraph::visit::IntoNodeIdentifiers for &Graph {
-	type NodeIdentifiers = std::ops::Range<Self::NodeId>;
+impl<'a> petgraph::visit::IntoNodeIdentifiers for &'a Graph {
+	type NodeIdentifiers = Box<dyn Iterator<Item = usize> + 'a>;
 
 	fn node_identifiers(self) -> Self::NodeIdentifiers {
-		0..self.nodes.len()
+		(0..self.nodes.bound())
+			.filter(|index| {
+				self.nodes.get_index(*index).is_some() && Some(*index) != self.roots.retiring
+			})
+			.boxed()
 	}
 }
 
 impl petgraph::visit::NodeIndexable for Graph {
 	fn node_bound(&self) -> usize {
-		self.nodes.len()
+		self.nodes.bound()
 	}
 
 	fn to_index(&self, id: Self::NodeId) -> usize {

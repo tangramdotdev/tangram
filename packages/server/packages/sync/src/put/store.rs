@@ -1,5 +1,5 @@
 use {
-	crate::{Component, put::State},
+	crate::{Component, Graph, put::State},
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::FuturesOrdered},
 	std::{collections::BTreeSet, sync::Arc},
 	tangram_client::prelude::*,
@@ -8,12 +8,14 @@ use {
 };
 
 pub struct ObjectNode {
+	pub completion: Option<tokio::sync::oneshot::Sender<()>>,
 	pub descendants: bool,
 	pub eager: bool,
 	pub id: tg::object::Id,
 	pub kind: Option<crate::graph::ObjectKind>,
 	pub permissions: tg::authorization::permission::Set,
 	pub send: bool,
+	pub subject: Option<tg::authorization::Subject>,
 	pub tokens: tg::authorization::tokens::Entry,
 }
 
@@ -120,25 +122,32 @@ impl Component {
 
 		// Handle the objects.
 		for (node, output) in std::iter::zip(nodes, outputs) {
-			if state
-				.graph
-				.lock()
-				.unwrap()
-				.object_remote_available(&node.id)
+			if node.subject.is_none()
+				&& state
+					.graph
+					.lock()
+					.unwrap()
+					.object_remote_available(&node.id)
 			{
 				state.queue.finish_node();
 				continue;
 			}
 			// If the object is missing, then send a missing message.
 			let Some(mut output) = output else {
-				if node.send && !state.graph.lock().unwrap().object_remote_missing(&node.id) {
-					state
-						.graph
-						.lock()
-						.unwrap()
-						.update_object_remote_missing(&node.id);
-					state.remote_notify.notify_waiters();
+				if node.send
+					&& (node.subject.is_some()
+						|| !state.graph.lock().unwrap().object_remote_missing(&node.id))
+				{
+					if node.subject.is_none() {
+						state
+							.graph
+							.lock()
+							.unwrap()
+							.update_object_remote_missing(&node.id);
+						state.remote_notify.notify_waiters();
+					}
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+						subject: node.subject,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: Vec::new(),
 					});
@@ -158,14 +167,17 @@ impl Component {
 			// Deserialize the object and update the graph and push scope.
 			let data = tg::object::Data::deserialize(node.id.kind(), output.bytes.clone())
 				.map_err(|error| tg::error!(!error, "failed to deserialize the object"))?;
-			if !state.arg.put.is_empty() {
-				let mut children = BTreeSet::new();
-				data.children(&mut children);
+			if let Some(subject) = &node.subject {
 				state
-					.put_scope
+					.graph
 					.lock()
 					.unwrap()
-					.extend(children.into_iter().map(tg::Id::from));
+					.extend_push(&node.id, subject, &data, node.permissions);
+			} else if !state.arg.put.is_empty() {
+				state.roots.lock().unwrap().extend(&node.id, &data);
+			}
+			if let Some(completion) = node.completion {
+				completion.send(()).ok();
 			}
 			if node.descendants {
 				let update = crate::graph::UpdateObjectLocalArg {
@@ -183,7 +195,10 @@ impl Component {
 
 			// Mask the metadata with the permissions already proven by the graph.
 			let send = node.send;
-			if send && let Some(metadata) = output.metadata.take() {
+			if node.subject.is_none()
+				&& send
+				&& let Some(metadata) = output.metadata.take()
+			{
 				let permissions = state
 					.graph
 					.lock()
@@ -200,6 +215,11 @@ impl Component {
 			if send {
 				let message = tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(
 					tg::sync::PutNodeObjectMessage {
+						permissions: node.subject.as_ref().and(match node.permissions {
+							tg::authorization::permission::Set::Object(set) => Some(set),
+							_ => None,
+						}),
+						subject: node.subject.clone(),
 						id: node.id.clone(),
 						bytes: output.bytes.clone(),
 						metadata: output.metadata,
@@ -210,11 +230,13 @@ impl Component {
 					.send(Ok(message))
 					.await
 					.map_err(|error| tg::error!(!error, "failed to send the put message"))?;
-				state
-					.graph
-					.lock()
-					.unwrap()
-					.update_object_remote_sent(&node.id);
+				if node.subject.is_none() {
+					state
+						.graph
+						.lock()
+						.unwrap()
+						.update_object_remote_sent(&node.id);
+				}
 				state.remote_notify.notify_waiters();
 			}
 
@@ -224,6 +246,7 @@ impl Component {
 				data.children(&mut children);
 				for child in children {
 					let child_node = crate::queue::ObjectNode {
+						subject: None,
 						descendants: true,
 						eager: node.eager,
 						id: child,
@@ -265,6 +288,9 @@ impl Component {
 			.try_get_object_batch_local(session, objects, permissions, metadata)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the objects locally"))?;
+		if matches!(state.arg.sync, Some(tg::sync::Join::Runner(_))) {
+			return Ok(outputs);
+		}
 		let outputs = std::iter::zip(std::iter::zip(objects, permissions), outputs)
 			.map(|((object, permissions), output)| {
 				async move {
@@ -447,6 +473,7 @@ impl Component {
 						.update_process_remote_missing(&node.id);
 					state.remote_notify.notify_waiters();
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+						subject: None,
 						selector: tg::Selector::Id(node.id.clone().into()),
 						tokens: Vec::new(),
 					});
@@ -515,9 +542,25 @@ impl Component {
 			tangram_server_process_common::validate_process_data(&output.data)?;
 
 			// Discover the permitted edges once for both scope checks and eager traversal.
+			let goal = state
+				.graph
+				.lock()
+				.unwrap()
+				.remote_process_goal(&node.id.clone().into());
+			let child_goal = Graph::process_availability_for_child(&goal);
 			let mut objects = Vec::new();
-			let children = output.data.children.as_deref().unwrap_or_default();
-			if state.arg.process_command_objects {
+			let children = if Graph::process_any_available(&child_goal) {
+				output.data.children.as_deref().unwrap_or_default()
+			} else {
+				&[]
+			};
+			{
+				let mut graph = state.graph.lock().unwrap();
+				for child in children {
+					graph.require_remote_process(&child.process.node.clone().into(), &child_goal);
+				}
+			}
+			if goal.node_command_objects {
 				objects.extend(
 					output
 						.data
@@ -527,7 +570,7 @@ impl Component {
 						.map(|object| (object.node, crate::graph::ObjectKind::Command)),
 				);
 			}
-			if state.arg.process_error_objects
+			if goal.node_error_objects
 				&& let Some(error) = &output.data.error
 			{
 				let mut ids = BTreeSet::new();
@@ -542,12 +585,12 @@ impl Component {
 						.map(|id| (id, crate::graph::ObjectKind::Error)),
 				);
 			}
-			if state.arg.process_log_objects
+			if goal.node_log_objects
 				&& let Some(log) = &output.data.log
 			{
 				objects.push((log.node.clone().into(), crate::graph::ObjectKind::Log));
 			}
-			if state.arg.process_output_objects
+			if goal.node_output_objects
 				&& let Some(output) = &output.data.output
 			{
 				let mut ids = BTreeSet::new();
@@ -558,15 +601,13 @@ impl Component {
 				);
 			}
 			if !state.arg.put.is_empty() {
-				let mut scope = state.put_scope.lock().unwrap();
-				if state.arg.process_children {
-					scope.extend(
-						children
-							.iter()
-							.map(|child| tg::Id::from(child.process.node.clone())),
-					);
+				let mut roots = state.roots.lock().unwrap();
+				for child in children {
+					roots.include(child.process.node.clone().into());
 				}
-				scope.extend(objects.iter().map(|(id, _)| tg::Id::from(id.clone())));
+				for (id, _) in &objects {
+					roots.include(id.clone().into());
+				}
 			}
 			if node.descendants {
 				let update = crate::graph::UpdateProcessLocalArg {
@@ -622,21 +663,20 @@ impl Component {
 
 			// Enqueue descendants after sending their parent.
 			if node.descendants && node.eager {
-				if state.arg.process_children {
-					for child in children {
-						let child = crate::queue::ProcessNode {
-							descendants: true,
-							eager: true,
-							id: child.process.node.clone(),
-							local_tokens: node.tokens.clone(),
-							parent: Some(node.id.clone()),
-							remote_tokens: tg::authorization::tokens::Entry::default(),
-						};
-						state.queue.enqueue_process(child)?;
-					}
+				for child in children {
+					let child = crate::queue::ProcessNode {
+						descendants: true,
+						eager: true,
+						id: child.process.node.clone(),
+						local_tokens: node.tokens.clone(),
+						parent: Some(node.id.clone()),
+						remote_tokens: tg::authorization::tokens::Entry::default(),
+					};
+					state.queue.enqueue_process(child)?;
 				}
 				for (id, kind) in objects {
 					let child = crate::queue::ObjectNode {
+						subject: None,
 						descendants: true,
 						eager: true,
 						id,

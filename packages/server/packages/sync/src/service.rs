@@ -35,6 +35,7 @@ pub(super) struct SpawnArg {
 	pub(super) graph: Arc<Mutex<Graph>>,
 	pub(super) id: tg::sync::Id,
 	pub(super) principal: tg::Principal,
+	pub(super) roots: Option<crate::get::roots::Sender>,
 }
 
 struct TaskArg {
@@ -45,6 +46,7 @@ struct TaskArg {
 	id: tg::sync::Id,
 	nodes: tokio::sync::mpsc::UnboundedReceiver<Vec<tg::Id>>,
 	principal: tg::Principal,
+	roots: Option<crate::get::roots::Sender>,
 	server: Server,
 	stopper: Stopper,
 }
@@ -58,6 +60,7 @@ struct Reads {
 #[derive(Default)]
 struct Read {
 	descendants: bool,
+	process: tg::process::Availability,
 	queued: bool,
 }
 
@@ -110,6 +113,7 @@ impl Reads {
 		}
 		let read = self.requested.entry(arg.node.clone()).or_default();
 		read.descendants = descendants;
+		read.process = graph.local_process_goal(&arg.node);
 		if !read.queued {
 			read.queued = true;
 			self.pending.push_back(arg.node.clone());
@@ -141,10 +145,13 @@ impl Reads {
 		let read = self.requested.get_mut(&id).unwrap();
 		read.queued = false;
 		let message = tg::sync::GetNodeMessage {
+			process: read.process.clone(),
 			descendants: read.descendants,
 			eager,
+			kind: None,
 			priority: tg::sync::Priority::High,
 			selector: tg::Selector::Id(id),
+			subject: None,
 			tokens: tg::authorization::Tokens::default(),
 		};
 		permit.send(Ok(tg::sync::GetMessage::Node(message)));
@@ -154,6 +161,7 @@ impl Reads {
 impl Component {
 	pub(super) fn spawn_sync_service_task(&self, session: &Session, arg: SpawnArg) -> Handle {
 		let SpawnArg {
+			roots,
 			eager,
 			get_sender,
 			graph,
@@ -177,6 +185,7 @@ impl Component {
 						id,
 						nodes,
 						principal,
+						roots,
 						server,
 						stopper,
 					};
@@ -233,6 +242,7 @@ impl Component {
 
 	async fn sync_service_task(&self, arg: TaskArg) -> tg::Result<()> {
 		let TaskArg {
+			roots,
 			eager,
 			mut finish,
 			get_sender,
@@ -285,6 +295,9 @@ impl Component {
 					break Ok(());
 				},
 				result = finish.recv(), if !finish_closed => {
+					if roots.is_some() {
+						break Ok(());
+					}
 					let result = if let Some(result) = result {
 						result
 					} else {
@@ -335,6 +348,10 @@ impl Component {
 						break Err(tg::error!("the sync service stopped"));
 					};
 					let Request::Verify(arg) = request;
+					if let Some(roots) = &roots {
+						roots.send(crate::get::roots::Event::Verify(arg, reply)).ok();
+						continue;
+					}
 					let node = arg.node.clone();
 					let request = Retained { arg, reply };
 					let requests = Self::sync_service_answer(server, &graph, principal, finished.as_ref(), vec![request]);
@@ -455,7 +472,7 @@ impl Component {
 		Ok(())
 	}
 
-	async fn sync_service_await_indexing(session: &Session) -> tg::Result<()> {
+	pub(crate) async fn sync_service_await_indexing(session: &Session) -> tg::Result<()> {
 		session
 			.server
 			.components
@@ -516,7 +533,7 @@ impl Component {
 	}
 
 	/// Create the response to a request, with a token for the verified permissions.
-	fn sync_service_response(
+	pub(crate) fn sync_service_response(
 		server: &Server,
 		arg: &tg::sync::service::VerifyArg,
 		result: tg::Result<Option<tg::sync::service::Output>>,

@@ -104,6 +104,9 @@ impl Component {
 			Vec::new()
 		};
 
+		let id = node.id.clone().into();
+		state.include_children(&id, children.iter());
+
 		// Send the sandbox.
 		if node.send {
 			let message = tg::sync::PutNodeSandboxMessage {
@@ -121,7 +124,6 @@ impl Component {
 		}
 
 		// Update the graph and enqueue the processes.
-		let id = node.id.clone().into();
 		if node.send {
 			state.graph.lock().unwrap().finish_node_remote_found(&id);
 		}
@@ -158,6 +160,7 @@ impl Component {
 		let id = tg::Id::from(node.id.clone());
 		if node.send {
 			let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+				subject: None,
 				selector: tg::Selector::Id(id.clone()),
 				tokens: Vec::new(),
 			});

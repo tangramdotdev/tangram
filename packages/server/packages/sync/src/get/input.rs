@@ -37,6 +37,8 @@ impl Component {
 			trust,
 		} = arg;
 		let mut pending = super::pending::Pending::default();
+		let accepts_roots = crate::accepts_roots(&state.arg);
+		let mut ended = false;
 		let state = &state;
 		loop {
 			let message = tokio::select! {
@@ -49,6 +51,35 @@ impl Component {
 					message
 				},
 			};
+			if state.roots.individual {
+				let roots = &state.roots;
+				use super::roots::Event;
+				match message {
+					tg::sync::PutMessage::Missing(message) => {
+						let tg::Selector::Id(id) = message.selector else {
+							return Err(tg::error!("expected an object"));
+						};
+						let id = id.try_into()?;
+						for subject in roots.receive(&id, message.subject)? {
+							roots
+								.events
+								.send(Event::MissingObject(
+									(id.clone(), subject),
+									message.tokens.clone(),
+								))
+								.ok();
+						}
+						continue;
+					},
+					tg::sync::PutMessage::Pending(_) => continue,
+					tg::sync::PutMessage::End
+					| tg::sync::PutMessage::EndRoots
+					| tg::sync::PutMessage::Progress(_)
+					| tg::sync::PutMessage::Root(_)
+					| tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(_)) => {},
+					tg::sync::PutMessage::Node(_) => return Err(tg::error!("expected an object")),
+				}
+			}
 			match &message {
 				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(message)) => {
 					pending.remove(&message.id.clone().into());
@@ -64,12 +95,25 @@ impl Component {
 					self.sync_get_input_node(session, state, message).await?;
 				},
 
-				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(message)) => {
+				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(mut message)) => {
+					let subjects = state
+						.roots
+						.try_receive(&message.id, message.subject.take())
+						.unwrap_or_default();
+					if state.roots.individual && subjects.is_empty() {
+						return Err(tg::error!("unsolicited object"));
+					}
+					let permissions = if matches!(state.arg.sync, Some(tg::sync::Join::Runner(_))) {
+						message.metadata = None;
+						message.permissions.unwrap_or_default()
+					} else {
+						tg::authorization::permission::object::Set::empty()
+					};
 					tangram_server_core::checkpoint!(session.server, "sync.get.input.object", id = %message.id)
 						.await;
 
 					// Deserialize the object.
-					let data = if Self::sync_get_checkout_pointers_enabled(session)
+					let data = if state.checkout_pointers
 						&& message.id.kind() == tg::object::Kind::Blob
 						&& message.bytes.first() == Some(&0)
 					{
@@ -104,8 +148,8 @@ impl Component {
 					};
 
 					// Update the graph with data and metadata.
-					let checkout = Self::sync_get_checkout_pointers_enabled(session)
-						&& matches!(data, tg::object::Data::Blob(_));
+					let checkout =
+						state.checkout_pointers && matches!(data, tg::object::Data::Blob(_));
 					let metadata = message.metadata.clone();
 					let arg = UpdateObjectLocalArg {
 						data: Some(&data),
@@ -137,7 +181,7 @@ impl Component {
 						index_object_sender.send(node).await.map_err(|_| {
 							tg::error!("failed to send the object to the index task")
 						})?;
-					} else {
+					} else if subjects.is_empty() || checkout {
 						// Enqueue the children.
 						let id = tg::Id::from(message.id.clone());
 						let (local_tokens, remote_tokens) = {
@@ -177,8 +221,10 @@ impl Component {
 							id: message.id,
 							length: None,
 							metadata: message.metadata,
+							permissions,
 							put: uuid::Uuid::now_v7().into_bytes(),
 							storage: tg::object::storage::Set::empty(),
+							subjects,
 							transferred_bytes,
 						};
 						store_object_sender.send(node).await.map_err(|_| {
@@ -215,7 +261,20 @@ impl Component {
 						requested: None,
 						storage: None,
 					};
-					state.graph.lock().unwrap().update_process_local(arg);
+					{
+						let mut graph = state.graph.lock().unwrap();
+						graph.update_process_local(arg);
+						if eager && let Some(children) = &data.children {
+							let goal = graph.local_process_goal(&message.id.clone().into());
+							let goal = crate::Graph::process_availability_for_child(&goal);
+							for child in children {
+								graph.require_local_process(
+									&child.process.node.clone().into(),
+									&goal,
+								);
+							}
+						}
+					}
 
 					// Check if all roots are available and close the queue if so.
 					if state.graph.lock().unwrap().end_local() {
@@ -250,7 +309,7 @@ impl Component {
 							state,
 							&message.id,
 							&data,
-							Some(&availability),
+							&availability,
 							&local_tokens,
 							&remote_tokens,
 						);
@@ -345,6 +404,19 @@ impl Component {
 							if pending.missing(&id.clone().into())? {
 								continue;
 							}
+							if let Some(subjects) = state.roots.try_receive(&id, message.subject) {
+								for subject in subjects {
+									state
+										.roots
+										.events
+										.send(super::roots::Event::MissingObject(
+											(id.clone(), subject),
+											tokens.authorization.clone(),
+										))
+										.ok();
+								}
+								continue;
+							}
 							let node = super::index::ObjectNode { id, missing: true };
 							index_object_sender.send(node).await.map_err(|_| {
 								tg::error!("failed to send the object to the index task")
@@ -362,7 +434,36 @@ impl Component {
 
 				tg::sync::PutMessage::Progress(_) => (),
 
+				tg::sync::PutMessage::Root(root) => {
+					if ended || !accepts_roots {
+						return Err(tg::error!("unexpected sync root"));
+					}
+					state
+						.roots
+						.events
+						.send(super::roots::Event::Add(root))
+						.map_err(|_| tg::error!("the roots closed"))?;
+				},
+				tg::sync::PutMessage::EndRoots => {
+					if ended {
+						return Err(tg::error!("unexpected end of roots"));
+					}
+					ended = true;
+					state
+						.roots
+						.events
+						.send(super::roots::Event::End)
+						.map_err(|_| tg::error!("the roots closed"))?;
+				},
 				tg::sync::PutMessage::End => {
+					if !ended {
+						return Err(tg::error!("expected the end of roots"));
+					}
+					if state.roots.individual && state.get_sender.lock().unwrap().is_some() {
+						return Err(tg::error!(
+							"received the put end message before the roots completed"
+						));
+					}
 					pending.finish().await?;
 					tracing::trace!("received end");
 					return Ok(());
@@ -418,54 +519,67 @@ impl Component {
 			self.sync_get_input_node_ancestor(session, state, parent.as_ref(), specifier)
 				.await?;
 		}
-		let children = if state.arg.eager {
-			Vec::new()
-		} else {
-			match &message {
-				tg::sync::PutNodeMessage::Group(message) => message.children.clone(),
-				tg::sync::PutNodeMessage::Object(_)
-				| tg::sync::PutNodeMessage::Process(_)
-				| tg::sync::PutNodeMessage::Secret(_) => Vec::new(),
-				tg::sync::PutNodeMessage::Organization(message) => message.children.clone(),
-				tg::sync::PutNodeMessage::Sandbox(message) => {
-					if state.arg.sandbox_processes {
-						message
-							.processes
-							.iter()
-							.cloned()
-							.map(tg::Id::from)
-							.collect()
-					} else {
-						Vec::new()
-					}
-				},
-				tg::sync::PutNodeMessage::Tag(message) => {
-					if message.target_included {
-						vec![message.target.clone()]
-					} else {
-						Vec::new()
-					}
-				},
-				tg::sync::PutNodeMessage::User(message) => message.children.clone(),
-			}
+		let children = |message: &tg::sync::PutNodeMessage| match message {
+			tg::sync::PutNodeMessage::Group(message) => message.children.clone(),
+			tg::sync::PutNodeMessage::Object(_)
+			| tg::sync::PutNodeMessage::Process(_)
+			| tg::sync::PutNodeMessage::Secret(_) => Vec::new(),
+			tg::sync::PutNodeMessage::Organization(message) => message.children.clone(),
+			tg::sync::PutNodeMessage::Sandbox(message) => {
+				if state.arg.sandbox_processes {
+					message
+						.processes
+						.iter()
+						.cloned()
+						.map(tg::Id::from)
+						.collect()
+				} else {
+					Vec::new()
+				}
+			},
+			tg::sync::PutNodeMessage::Tag(message) => {
+				if message.target_included {
+					vec![message.target.clone()]
+				} else {
+					Vec::new()
+				}
+			},
+			tg::sync::PutNodeMessage::User(message) => message.children.clone(),
 		};
+		let mut pending = std::collections::VecDeque::from(children(&message));
 		let enqueue = {
 			let mut graph = state.graph.lock().unwrap();
 			if let Some((_, specifier)) = &ancestor {
 				graph.resolve_local_selector(specifier, id.clone());
 			}
 			let mut enqueue = Vec::new();
-			if !children.is_empty() {
+			if !pending.is_empty() {
 				let mut local_tokens = graph.get_node_local_tokens(&id);
 				let mut remote_tokens = graph.get_node_remote_tokens(&id);
 				if let Some((_, specifier)) = &ancestor {
 					let selector = tg::Selector::Specifier(specifier.clone());
 					local_tokens.inherit(&state.arg.root_tokens(&selector).local_entry());
-					if let Some(root) = state.arg.get.iter().find(|node| node.node == selector) {
-						remote_tokens.inherit(&root.options.tokens.local_entry());
+					for root in state
+						.arg
+						.get
+						.iter()
+						.filter(|root| root.node.node == selector)
+					{
+						if let tg::Availability::Process(goal) = &root.availability {
+							graph.require_local_process(&id, goal);
+						}
+						local_tokens.inherit(&root.tokens.local_entry());
+						remote_tokens.inherit(&root.node.options.tokens.local_entry());
 					}
 				}
-				for child in children {
+				let goal = graph.local_process_goal(&id);
+				while let Some(child) = pending.pop_front() {
+					if let Some(message) = graph.require_local_process(&child, &goal) {
+						pending.extend(children(message));
+					}
+					if state.arg.eager {
+						continue;
+					}
 					graph.insert_local_root(child.clone());
 					graph.update_root_tokens(&child, &local_tokens, &remote_tokens);
 					enqueue.push((child, local_tokens.clone(), remote_tokens.clone()));
@@ -564,6 +678,9 @@ impl Component {
 			}
 			let selector = tg::Selector::Specifier(specifier);
 			let message = tg::sync::GetMessage::Node(tg::sync::GetNodeMessage {
+				process: tg::process::Availability::default(),
+				kind: None,
+				subject: None,
 				descendants: false,
 				eager: state.arg.eager,
 				priority: tg::sync::Priority::Normal,
