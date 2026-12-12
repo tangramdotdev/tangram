@@ -544,7 +544,10 @@ impl Component {
 		let control = output
 			.reply
 			.and_then(Result::ok)
-			.and_then(Self::try_get_process_data_from_holder_reply);
+			.and_then(|reply| {
+				Self::try_get_process_data_from_holder_reply(session, id, reply).transpose()
+			})
+			.transpose()?;
 		let data = match (control, output.indexed) {
 			(Some(data), _) => Some(data),
 			(None, Some((process, Some(data)))) => {

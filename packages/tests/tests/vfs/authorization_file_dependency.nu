@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# An executable reads its file and symlink dependencies by store path without authorization search.
+# An executable reads its file and symlink dependencies by store path without a permission search.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -38,7 +38,7 @@ for io in $transports {
 	for kind in [file symlink] {
 		let command = tg build $module --arg-string $kind | str trim
 		let output = tg run --sandbox $command | complete
-		success $output $'the executable must read its ($kind) dependency through the VFS over ($io) with authorization search disabled'
+		success $output $'the executable must read its ($kind) dependency through the VFS over ($io) with permission searches disabled'
 		assert equal ($output.stdout | str trim) 'dependency'
 	}
 	server stop $local

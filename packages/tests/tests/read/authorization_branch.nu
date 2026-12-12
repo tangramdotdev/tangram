@@ -21,5 +21,5 @@ let reference = $'($blob)?tokens[local][0]=($token | url encode --all)'
 
 failure (tg --token $bob.token read $blob | complete) 'the reader must not access the blob without its token'
 let output = tg --token $bob.token read $reference | complete
-success $output 'the reader must propagate tokens through nested branches without authorization search'
+success $output 'the reader must propagate tokens through nested branches without a permission search'
 assert equal $output.stdout 'abcd'

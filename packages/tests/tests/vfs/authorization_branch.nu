@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process enumerates a branch directory and follows its artifact symlinks without authorization search.
+# A process enumerates a branch directory and follows its artifact symlinks without a permission search.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -55,7 +55,7 @@ for io in $transports {
 
 	let command = tg build $module | str trim
 	let output = tg run --sandbox $command | complete
-	success $output 'the process must read the artifacts through the VFS with authorization search disabled'
+	success $output 'the process must read the artifacts through the VFS with permission searches disabled'
 	assert equal ($output.stdout | str trim) 'ok'
 	server stop $local
 }

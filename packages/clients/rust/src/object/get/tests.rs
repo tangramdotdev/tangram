@@ -52,6 +52,9 @@ fn output(bytes: Bytes) -> Output {
 			tg::authorization::permission::object::Permission::Subtree,
 		)],
 		resource: id.clone().into(),
+		root: None,
+		subject: None,
+		sync: None,
 	};
 	let token = tg::authorization::Token::sign(body, &key).unwrap();
 	let tokens = tg::authorization::Tokens::with_authorization(Some(token));

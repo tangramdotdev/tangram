@@ -39,17 +39,16 @@ impl Index {
 }
 
 impl index::Index for Index {
-	async fn verify_batch(
+	async fn verify_batch_with_principals(
 		&self,
-		args: &[index::verify::Arg],
+		args: Vec<(tg::Principal, index::verify::Arg)>,
 		config: index::verify::Config,
-		principal: &tg::Principal,
 	) -> tg::Result<Vec<index::verify::Output>> {
 		match self {
 			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => index.verify_batch(args, config, principal).await,
+			Self::Fdb(index) => index.verify_batch_with_principals(args, config).await,
 			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.verify_batch(args, config, principal).await,
+			Self::Lmdb(index) => index.verify_batch_with_principals(args, config).await,
 		}
 	}
 

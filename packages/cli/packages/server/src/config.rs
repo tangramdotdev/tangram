@@ -25,8 +25,8 @@ use {
 			SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject, SyncOptions, SyncPut,
 			SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore, TokenPreviousSecret,
 			TokenSecret, TokenSecrets, TursoDatabase, Usage, UserAuthentication, Verification,
-			VerificationIndex, VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs,
-			VfsPassthrough, Watch, WatchBarrier, Write,
+			VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch,
+			WatchBarrier, Write,
 		},
 	},
 	tangram_client::prelude::*,
@@ -452,9 +452,6 @@ fn resolve_billing(source: Billing) -> tg::Result<server::Billing> {
 
 fn resolve_verification(source: Verification) -> tg::Result<server::Verification> {
 	let mut target = server::Verification::default();
-	if let Some(source) = source.index {
-		target.index = resolve_verification_index(source);
-	}
 	if let Some(source) = source.permissions {
 		target.permissions = resolve_verification_permissions(&source)?;
 	}
@@ -469,6 +466,9 @@ fn resolve_verification_permissions(
 	source: &VerificationPermissions,
 ) -> tg::Result<server::VerificationPermissions> {
 	let mut target = server::VerificationPermissions::default();
+	if let Some(delay) = source.delay {
+		target.delay = delay;
+	}
 	if let Some(source) = source.final_ {
 		target.final_ = resolve_permission_searches_bool_or(source, target.final_)?;
 	}
@@ -511,14 +511,6 @@ fn disabled_permission_searches() -> server::PermissionSearches {
 		descendant,
 		subtree,
 	}
-}
-
-fn resolve_verification_index(source: VerificationIndex) -> server::VerificationIndex {
-	let mut target = server::VerificationIndex::default();
-	if let Some(delay) = source.delay {
-		target.delay = delay.into_option().map(|delay| delay.0);
-	}
-	target
 }
 
 fn resolve_permission_searches(
@@ -3190,8 +3182,8 @@ mod tests {
 		let source: Config = serde_json::from_value(serde_json::json!({
 			"index": { "kind": "lmdb" },
 			"verification": {
-				"index": { "delay": 0.025 },
 				"permissions": {
+					"delay": 0.025,
 					"final": {
 						"ancestor": { "max_edges": 2 },
 						"descendant": { "max_edges": 3 },
@@ -3215,19 +3207,10 @@ mod tests {
 		assert_eq!(verification.permissions.initial.subtree.max_depth, 0);
 		assert_eq!(verification.permissions.initial.subtree.max_objects, 0);
 		assert_eq!(verification.permissions.initial.subtree.max_processes, 0);
-		assert_eq!(verification.index.delay, Some(Duration::from_millis(25)));
-
-		let source: Verification = serde_json::from_value(serde_json::json!({
-			"index": {
-				"delay": null,
-			},
-		}))
-		.unwrap();
-		let target = resolve_verification(source).unwrap();
-		assert_eq!(target.index.delay, None);
+		assert_eq!(verification.permissions.delay, Duration::from_millis(25));
 		assert_eq!(
-			server::VerificationIndex::default().delay,
-			Some(Duration::from_millis(10))
+			server::VerificationPermissions::default().delay,
+			Duration::from_millis(10)
 		);
 	}
 

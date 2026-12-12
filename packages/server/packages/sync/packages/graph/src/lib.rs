@@ -1727,12 +1727,126 @@ impl Graph {
 		self.changed = Some(changed);
 	}
 
+	/// Return whether `node` is reachable from `root` through edges authorized by `root_permissions` and proven in this graph.
+	#[must_use]
+	pub fn is_descendant(
+		&self,
+		root: &tg::Id,
+		node: &tg::Id,
+		root_permissions: Option<tg::authorization::permission::Set>,
+	) -> bool {
+		use tg::authorization::permission::{Set, object, process::Permission};
+		let (Some(start), Some(end)) =
+			(self.nodes.get_index_of(node), self.nodes.get_index_of(root))
+		else {
+			return false;
+		};
+		if !self.node_index_has_local_proof(end) {
+			return false;
+		}
+		if start == end {
+			return true;
+		}
+
+		// Check the permissions that limit the path before walking the parents.
+		let process = match root_permissions {
+			None => None,
+			Some(Set::Object(set))
+				if root.kind().is_object() && set.contains(object::Set::SUBTREE) =>
+			{
+				None
+			},
+			Some(Set::Process(set)) if root.kind() == tg::id::Kind::Process => {
+				if !node.kind().is_object()
+					&& !set
+						.iter()
+						.any(|p| p != Permission::Parent && p == p.to_subtree())
+				{
+					return false;
+				}
+				Some(set)
+			},
+			_ => return false,
+		};
+
+		// Cross from an object to a process only through a field covered by the token.
+		let mut visited = HashSet::new();
+		let mut stack = vec![start];
+		while let Some(index) = stack.pop() {
+			if !visited.insert(index) {
+				continue;
+			}
+			let Some((_, entry)) = self.nodes.get_index(index) else {
+				continue;
+			};
+			for edge in entry.parents() {
+				let parent = match edge {
+					Parent::Node(_) => continue,
+					Parent::Object(index) | Parent::Process(index) => *index,
+					Parent::ProcessObject { index, kind } => {
+						if root.kind() != tg::id::Kind::Process {
+							continue;
+						}
+						let field = match kind {
+							ObjectKind::Command => Permission::NodeCommandObjects,
+							ObjectKind::Error => Permission::NodeErrorObjects,
+							ObjectKind::Log => Permission::NodeLogObjects,
+							ObjectKind::Output => Permission::NodeOutputObjects,
+						};
+						let needed = if *index == end {
+							field
+						} else {
+							field.to_subtree()
+						};
+						if process.is_some_and(|set| !set.iter().any(|p| p.implies(needed))) {
+							continue;
+						}
+						*index
+					},
+				};
+				if parent == end {
+					return true;
+				}
+				if self.node_index_has_local_proof(parent) {
+					stack.push(parent);
+				}
+			}
+		}
+		false
+	}
+
+	fn node_index_has_local_proof(&self, index: usize) -> bool {
+		let Some((_, node)) = self.nodes.get_index(index) else {
+			return false;
+		};
+		match node {
+			Node::Object(node) => {
+				node.marked
+					|| node
+						.local_permissions
+						.is_some_and(|permissions| !permissions.is_empty())
+			},
+			Node::Process(node) => {
+				node.marked
+					|| node
+						.local_permissions
+						.is_some_and(|permissions| !permissions.is_empty())
+			},
+			_ => false,
+		}
+	}
+
 	pub fn try_verify_node_local_service_output(
 		&self,
 		arg: &tg::sync::service::VerifyArg,
 	) -> tg::Result<Option<tg::sync::service::Output>> {
 		use tg::sync::service::{ObjectOutput, Output, ProcessOutput};
 		arg.validate()?;
+		if let Some(root) = &arg.root
+			&& !self.is_descendant(root, &arg.node, arg.root_permissions)
+		{
+			return Ok(None);
+		}
 		let Some(node) = self.nodes.get(&arg.node) else {
 			return Ok(None);
 		};
@@ -2044,10 +2158,8 @@ impl Graph {
 		};
 		let id = self.nodes.get_index(index).unwrap().0;
 		tokens.authorization.extend(
-			self.get_node_tokens(id, Node::local_tokens, |token| {
-				token.body.resource.kind() == tg::id::Kind::Sync
-			})
-			.authorization,
+			self.get_node_tokens(id, Node::local_tokens, |token| token.body.sync.is_some())
+				.authorization,
 		);
 		tokens.normalize(Some(id));
 		Authorization {

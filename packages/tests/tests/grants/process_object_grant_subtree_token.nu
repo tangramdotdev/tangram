@@ -5,9 +5,6 @@ use ../../util/test.nu *
 let root = random chars
 let local = server spawn --config {
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } }
-	verification: {
-		index: { delay: null }
-	}
 }
 let bob = tg login --verbose --name bob | from json
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand

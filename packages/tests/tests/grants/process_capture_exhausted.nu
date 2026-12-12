@@ -20,7 +20,7 @@ let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
 
-# Build a process on the runner whose output objects the runner's capture cannot prove without a search.
+# Build a process on the runner whose output objects the runner's capture cannot prove without a permission search.
 let path = artifact {
 	tangram.ts: '
 		export default async () => [await tg.file("first"), await tg.file("second")];

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Process put preserves permissions authorized by supplied tokens without authorization searches or widening their scope.
+# Process put preserves permissions authorized by supplied tokens without permission searches or widening their scope.
 def get-object [socket: string, token: string, id: string] {
 	http get --headers { Accept: application/json, Authorization: $'Bearer ($token)' } --unix-socket $socket $'http://localhost/objects/($id)'
 }
@@ -43,7 +43,7 @@ let node_token = $node_object.tokens.local.0
 let expired_token = (get-object $socket $root $expired).tokens.local.0
 let node_child = (get-object $socket $root $node).children | columns | first
 
-# Disable searches for every put, including objects with tokens that authorize partial permissions or are unusable.
+# Disable permission searches for every put, including objects with tokens that authorize partial permissions or are unusable.
 server stop $local
 let config = open $local.config_path
 let searches = {

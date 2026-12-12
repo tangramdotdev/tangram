@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Duplicate directory entries retain build authorization when authorization searches are disabled.
+# Duplicate directory entries retain build authorization when permission searches are disabled.
 
 let local = server spawn --name local --config {
 	verification: {

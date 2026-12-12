@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 use ../../util/vfs.nu
 
-# A dependency reference read through the VFS includes a token so a later checkin does not need an authorization graph search.
+# A dependency reference read through the VFS includes a token so a later checkin does not need a permission search.
 
 vfs skip_unless_supported
 

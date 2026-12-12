@@ -138,6 +138,9 @@ fn token(
 		expires_at: i64::MAX,
 		permissions,
 		resource,
+		root: None,
+		subject: None,
+		sync: None,
 	}
 }
 

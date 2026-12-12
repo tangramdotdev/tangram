@@ -93,6 +93,17 @@ impl Template {
 		self
 	}
 
+	#[must_use]
+	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
+		for component in &mut self.components {
+			if let Component::Artifact(artifact) = component {
+				artifact.options.clear_location_and_tokens_except_sync();
+			}
+		}
+
+		self
+	}
+
 	pub fn try_render<'a, F>(&'a self, mut f: F) -> tg::Result<String>
 	where
 		F: (FnMut(&'a Component) -> tg::Result<Cow<'a, str>>) + 'a,

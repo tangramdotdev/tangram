@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# An artifact executable and a file backed by nested blob branches work without authorization search.
+# An artifact executable and a file backed by nested blob branches work without a permission search.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -40,7 +40,7 @@ for io in $transports {
 
 	let command = tg build $module | str trim
 	let output = tg run --sandbox $command | complete
-	success $output 'the artifact executable and blob branches must be readable without authorization search'
+	success $output 'the artifact executable and blob branches must be readable without a permission search'
 	assert equal ($output.stdout | str trim) 'ok'
 	server stop $local
 }

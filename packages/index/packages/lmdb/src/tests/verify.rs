@@ -1268,6 +1268,9 @@ async fn verify_process_node_fields_cover_object_subtrees() {
 						expires_at: i64::MAX,
 						permissions: vec![tg::authorization::Permission::Process(permission)],
 						resource: process.clone().into(),
+						root: None,
+						subject: None,
+						sync: None,
 					});
 					let args = cases
 						.iter()
@@ -2136,7 +2139,7 @@ async fn verify_returns_an_exhausted_outcome_when_searches_exhaust() {
 	.await
 	.unwrap();
 	let error = outcome.into_result().unwrap_err();
-	assert!(error.to_string().contains("verification search exhausted"));
+	assert!(error.to_string().contains("permission search exhausted"));
 }
 
 #[tokio::test]
@@ -2193,7 +2196,7 @@ async fn verify_returns_an_exhausted_outcome_when_the_subtree_search_exhausts() 
 	.await
 	.unwrap();
 	let error = outcome.into_result().unwrap_err();
-	assert!(error.to_string().contains("verification search exhausted"));
+	assert!(error.to_string().contains("permission search exhausted"));
 }
 
 #[tokio::test]
@@ -2460,6 +2463,9 @@ async fn verify_does_not_share_token_results_between_batch_arguments() {
 					tg::authorization::permission::object::Permission::Subtree,
 				)],
 				resource: parent.into(),
+				root: None,
+				subject: None,
+				sync: None,
 			}],
 		},
 		tangram_index::verify::Arg {
@@ -3361,6 +3367,9 @@ async fn verify_checks_the_requested_object_before_enumerating() {
 		expires_at: i64::MAX,
 		permissions: vec![permission],
 		resource: parent.into(),
+		root: None,
+		subject: None,
+		sync: None,
 	};
 	let arg = tangram_index::verify::Arg {
 		subject: None,
@@ -3431,6 +3440,9 @@ async fn multiple_tokens_combine_subtree_proofs_and_expirations() {
 		expires_at,
 		permissions: vec![object_permission(permission)],
 		resource: resource.clone().into(),
+		root: None,
+		subject: None,
+		sync: None,
 	};
 	let tokens = vec![
 		body(&parent, Permission::Node, 200),
@@ -3489,6 +3501,9 @@ async fn multiple_tokens_preserve_descendant_proof_expiration() {
 		expires_at,
 		permissions: vec![object_permission(Permission::Subtree)],
 		resource: resource.into(),
+		root: None,
+		subject: None,
+		sync: None,
 	};
 	let permissions = object_permissions([Permission::Subtree]);
 	let arg = tangram_index::verify::Arg {
@@ -3524,124 +3539,71 @@ async fn multiple_tokens_preserve_descendant_proof_expiration() {
 }
 
 #[tokio::test]
-async fn sync_read_confers_only_read_like_permissions() {
+async fn sync_subject_verifies_scoped_only_without_delegating_to_users() {
 	let (_dir, index) = new_index();
 	let sync = tg::sync::Id::new();
 	let reader = tg::user::Id::new();
-	let stranger = tg::user::Id::new();
 	let root = object_id(900);
 	let child = object_id(901);
-	let sandbox = tg::sandbox::Id::new();
-	let process = tg::process::Id::new();
-	let read =
-		tg::authorization::Permission::Sync(tg::authorization::permission::sync::Permission::Read);
+	let join =
+		tg::authorization::Permission::Sync(tg::authorization::permission::sync::Permission::Join);
 	let subtree = object_permission(tg::authorization::permission::object::Permission::Subtree);
-	let sandbox_node = tg::authorization::Permission::Sandbox(
-		tg::authorization::permission::sandbox::Permission::Node,
-	);
-	let sandbox_parent = tg::authorization::Permission::Sandbox(
-		tg::authorization::permission::sandbox::Permission::Parent,
-	);
-	let process_node = tg::authorization::Permission::Process(
-		tg::authorization::permission::process::Permission::Node,
-	);
-	let process_parent = tg::authorization::Permission::Process(
-		tg::authorization::permission::process::Permission::Parent,
-	);
 	let mut transaction = index.env.write_txn().unwrap();
 	put_object(&index, &mut transaction, &root);
 	put_object(&index, &mut transaction, &child);
 	put_child(&index, &mut transaction, &root, &child);
-	put_process(&index, &mut transaction, &process, &sandbox);
-	put_sandbox(&index, &mut transaction, &sandbox);
 	put_resource_permission(
 		&index,
 		&mut transaction,
 		sync.clone().into(),
 		tg::authorization::Subject::User(reader.clone()),
-		read,
+		join,
 	);
-	for (resource, permission) in [
-		(root.clone().into(), subtree),
-		(sandbox.clone().into(), sandbox_node),
-		(sandbox.clone().into(), sandbox_parent),
-		(process.clone().into(), process_node),
-		(process.clone().into(), process_parent),
-	] {
-		put_resource_permission(
-			&index,
-			&mut transaction,
-			resource,
-			tg::authorization::Subject::Sync(sync.clone()),
-			permission,
-		);
-	}
+	put_resource_permission(
+		&index,
+		&mut transaction,
+		root.clone().into(),
+		tg::authorization::Subject::Sync(sync.clone()),
+		subtree,
+	);
 	transaction.commit().unwrap();
-	let disabled = tangram_index::verify::SearchConfig {
-		max_depth: 0,
-		max_edges: 0,
-		max_nodes: 0,
-		..Default::default()
-	};
-	for config in [
-		tangram_index::verify::Config::default(),
-		tangram_index::verify::Config {
-			permissions: tangram_index::verify::PermissionsConfig {
-				descendant: disabled,
-				..Default::default()
-			},
-		},
-		tangram_index::verify::Config {
-			permissions: tangram_index::verify::PermissionsConfig {
-				ancestor: disabled,
-				..Default::default()
-			},
-		},
-	] {
-		for (principal, tokens, allowed) in [
-			(tg::Principal::User(reader.clone()), Vec::new(), true),
-			(tg::Principal::User(stranger.clone()), Vec::new(), false),
-			(
-				tg::Principal::User(stranger.clone()),
-				vec![tg::authorization::Body {
-					expires_at: 200,
-					permissions: vec![read],
-					resource: sync.clone().into(),
-				}],
-				true,
-			),
-		] {
-			for (resource, permission, read_like) in [
-				(root.clone().into(), subtree, true),
-				(child.clone().into(), subtree, true),
-				(sandbox.clone().into(), sandbox_node, true),
-				(sandbox.clone().into(), sandbox_parent, false),
-				(process.clone().into(), process_node, true),
-				(process.clone().into(), process_parent, false),
-			] {
-				let arg = tangram_index::verify::Arg {
-					subject: None,
-					required: permission.into(),
-					requested: permission.into(),
-					resource: tg::Selector::Id(resource),
-					tokens: tokens.clone(),
-				};
-				let output = index
-					.verify_batch(&[arg], config, &principal)
-					.await
-					.unwrap();
-				let verified = output[0].permissions.contains(permission);
-				if allowed && read_like && !tokens.is_empty() {
-					assert_eq!(output[0].expires_at, Some(200));
-				}
+	let config = tangram_index::verify::Config::default();
 
-				assert_eq!(
-					verified,
-					allowed && read_like,
-					"{permission:?} {principal:?} {config:?}"
-				);
-			}
-		}
+	// Holding sync_join does not delegate the sync's object permissions to a user.
+	for resource in [tg::Id::from(root.clone()), tg::Id::from(child.clone())] {
+		let arg = tangram_index::verify::Arg {
+			requested: subtree.into(),
+			required: subtree.into(),
+			resource: tg::Selector::Id(resource.clone()),
+			subject: None,
+			tokens: vec![tg::authorization::Body {
+				expires_at: 200,
+				permissions: vec![join],
+				resource: sync.clone().into(),
+				root: None,
+				subject: None,
+				sync: None,
+			}],
+		};
+		let output = index
+			.verify_batch(&[arg], config, &tg::Principal::User(reader.clone()))
+			.await
+			.unwrap();
+		assert!(!output[0].permissions.contains(subtree));
+
+		// Scoped verification as Subject::Sync finds permissions on both the root and its descendants.
+		let arg = tangram_index::verify::Arg {
+			requested: subtree.into(),
+			required: subtree.into(),
+			resource: tg::Selector::Id(resource),
+			subject: Some(tg::authorization::Subject::Sync(sync.clone())),
+			tokens: Vec::new(),
+		};
+		let output = index
+			.verify_batch(&[arg], config, &tg::Principal::Anonymous)
+			.await
+			.unwrap();
+		assert!(output[0].permissions.contains(subtree));
 	}
 }
 
@@ -3684,4 +3646,49 @@ async fn verify_denies_sandbox_node_for_process_without_a_local_record() {
 		)
 		.await
 	);
+}
+
+#[tokio::test]
+async fn mixed_principal_searches_isolate_authority_on_the_same_descendant() {
+	use tg::authorization::permission::object::Permission;
+	let (_dir, index) = new_index();
+	let alice = tg::user::Id::new();
+	let bob = tg::user::Id::new();
+	let parent = object_id(1);
+	let child = object_id(2);
+	let mut txn = index.env.write_txn().unwrap();
+	put_object(&index, &mut txn, &parent);
+	put_object(&index, &mut txn, &child);
+	put_child(&index, &mut txn, &parent, &child);
+	put_permission(&index, &mut txn, &parent, &alice, Permission::Subtree);
+	txn.commit().unwrap();
+
+	let requested = object_permissions([Permission::Node]);
+	let arg = tangram_index::verify::Arg {
+		requested,
+		required: requested,
+		resource: tg::Selector::Id(child.into()),
+		subject: None,
+		tokens: Vec::new(),
+	};
+	let scoped = tangram_index::verify::Arg {
+		subject: Some(tg::authorization::Subject::User(bob.clone())),
+		..arg.clone()
+	};
+	let args = vec![
+		(tg::Principal::Root, arg.clone()),
+		(tg::Principal::User(alice.clone()), arg.clone()),
+		(tg::Principal::User(bob), arg.clone()),
+		(tg::Principal::Root, scoped),
+		(tg::Principal::User(alice), arg),
+	];
+	let outputs = index
+		.verify_batch_with_principals(args, tangram_index::verify::Config::default())
+		.await
+		.unwrap();
+	let allowed = outputs
+		.iter()
+		.map(|output| output.permissions.contains(requested))
+		.collect::<Vec<_>>();
+	assert_eq!(allowed, [true, true, false, false, true]);
 }

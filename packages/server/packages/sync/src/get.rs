@@ -108,6 +108,7 @@ impl Component {
 			get_sender: get_sender.clone(),
 			graph: graph.clone(),
 			id: id.clone(),
+			principal: session.context.principal.clone(),
 		};
 		let service = self.spawn_sync_service_task(session, service_arg);
 		let state = Arc::new(State {
@@ -328,12 +329,8 @@ impl Component {
 	fn sync_get_create_permission(
 		session: &Session,
 		id: &tg::Id,
-		sync: Option<&tg::sync::Id>,
 	) -> tg::Result<Option<tangram_index::permission::put::Arg>> {
-		if sync.is_none()
-			&& id.kind() != tg::id::Kind::Sync
-			&& matches!(session.context.principal, tg::Principal::Root)
-		{
+		if matches!(session.context.principal, tg::Principal::Root) {
 			return Ok(None);
 		}
 		let created_at = session.server.clock.unix_timestamp();
@@ -350,18 +347,12 @@ impl Component {
 			tg::id::Kind::Sandbox => tg::authorization::Permission::Sandbox(
 				tg::authorization::permission::sandbox::Permission::Node,
 			),
-			tg::id::Kind::Sync => tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Read,
-			),
 			_ => tangram_server_grant_common::admin_permission_for_resource(id)?,
 		};
 		let permissions = tg::authorization::permission::Set::from_permission(permission);
-		let subject = match sync {
-			Some(id) => tg::authorization::Subject::Sync(id.clone()),
-			None => match &session.context.principal {
-				tg::Principal::Anonymous => tg::authorization::Subject::Public,
-				principal => principal.try_to_subject()?,
-			},
+		let subject = match &session.context.principal {
+			tg::Principal::Anonymous => tg::authorization::Subject::Public,
+			principal => principal.try_to_subject()?,
 		};
 		let arg = tangram_index::permission::put::Arg {
 			created_at,

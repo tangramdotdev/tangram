@@ -4,7 +4,7 @@ use {
 	tangram_tests_util::{Config, Temp, cli::Server},
 };
 
-/// A process and a sandbox can read their own nodes without authorization searches, and only their own.
+/// A process and a sandbox can read their own nodes without permission searches, and only their own.
 #[tokio::test]
 async fn principal_self() -> tg::Result<()> {
 	// Start a server whose authentication secret the test knows, and which does not verify permissions.

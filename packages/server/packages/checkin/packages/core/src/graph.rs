@@ -15,6 +15,7 @@ pub struct Graph {
 	pub next: usize,
 	pub nodes: im::OrdMap<usize, Box<Node>>,
 	pub paths: PathTrie<usize>,
+	pub tokens: BTreeMap<tg::object::Id, tg::authorization::Tokens>,
 }
 
 #[derive(Clone, Debug)]

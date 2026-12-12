@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Process get returns scoped tokens that let a user without grants read the authorized objects when searches are disabled, including with metadata and availability reads.
+# Process get returns scoped tokens that let a user without grants read the authorized objects when permission searches are disabled, including with metadata and availability reads.
 def get-process [socket: string, user_token: string, process: string, token: string = '', metadata: bool = false, availability: bool = false] {
 	let query = { metadata: $metadata, availability: $availability, source: index }
 	let query = if ($token | is-empty) { $query } else { $query | insert 'tokens[local][0]' $token }
@@ -85,8 +85,8 @@ let child_token = object-token $result.data.children.0.process
 let child_result = get-process $socket $stranger.token $child $child_token
 success (tg --token $stranger.token get --bytes $child_result.data.command | complete) 'the derived child token must authorize the child command'
 success (tg --token $stranger.token get --depth inf $child_result.data.output.node.value | complete) 'the derived child token must authorize the child output subtree'
-success (tg --token $stranger.token get --bytes $result.data.command | complete) 'the derived command token must work without a search'
-success (tg --token $stranger.token get --bytes $result.data.output.node.value | complete) 'the derived output token must work without a search'
+success (tg --token $stranger.token get --bytes $result.data.command | complete) 'the derived command token must work without a permission search'
+success (tg --token $stranger.token get --bytes $result.data.output.node.value | complete) 'the derived output token must work without a permission search'
 
 let result = get-process $socket $stranger.token $inline $inline_token
 for referent in [$result.data.command.node.args.0.value.value $result.data.command.node.env.INPUT.value.value] {

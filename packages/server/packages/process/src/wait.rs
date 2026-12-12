@@ -369,11 +369,10 @@ impl Component {
 							return Ok(None);
 						}
 						let outcome = Self::create_process_outcome_data(
+							session,
 							&process.data,
 							permissions,
 							false,
-							None,
-							&runner.location,
 						)?;
 						Ok(Some(outcome))
 					})
@@ -409,11 +408,10 @@ impl Component {
 	}
 
 	fn create_process_outcome_data(
+		session: &Session,
 		data: &tg::process::Data,
 		permissions: tg::authorization::permission::process::Set,
 		retain_stored_sync: bool,
-		sync: Option<&tg::Referent<tg::sync::Id>>,
-		location: &tg::Location,
 	) -> tg::Result<tg::process::outcome::Data> {
 		let exit = data
 			.exit
@@ -425,20 +423,36 @@ impl Component {
 			output: data.output_with_location_and_tokens(),
 		};
 
-		// A result sync can expose both fields, so require permission for every object-bearing field.
-		let required = Self::outcome_sync_permissions(&outcome);
-		let authorize_sync = permissions.contains(required);
-		let retain_sync = authorize_sync && retain_stored_sync;
 		outcome.error = outcome.error.map(|error| match error {
-			tg::Either::Left(error) => tg::Either::Left(error.without_location_and_tokens()),
+			tg::Either::Left(mut error) => {
+				if permissions
+					.contains(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS)
+				{
+					tangram_server_process_common::update_process_error_tokens(
+						&mut error,
+						&mut |tokens, id| {
+							Self::retain_wait_object_tokens(
+								session,
+								tokens,
+								id,
+								retain_stored_sync,
+							);
+						},
+					);
+					tg::Either::Left(error)
+				} else {
+					tg::Either::Left(error.without_location_and_tokens())
+				}
+			},
 			tg::Either::Right(mut error) => {
 				if permissions
 					.contains(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS)
 				{
 					Self::retain_wait_object_tokens(
+						session,
 						&mut error.options.tokens,
 						&error.node.clone().into(),
-						retain_sync,
+						retain_stored_sync,
 					);
 				} else {
 					error.options.clear_location_and_tokens();
@@ -453,7 +467,7 @@ impl Component {
 				tangram_server_process_common::update_process_value_tokens(
 					&mut value,
 					&mut |tokens, id| {
-						Self::retain_wait_object_tokens(tokens, id, retain_sync);
+						Self::retain_wait_object_tokens(session, tokens, id, retain_stored_sync);
 					},
 				);
 				value
@@ -461,67 +475,32 @@ impl Component {
 				value.without_location_and_tokens()
 			}
 		});
-		if authorize_sync && let Some(sync) = sync {
-			Self::update_outcome_authorization_tokens_for_sync(&mut outcome, sync, location);
-		}
 
 		Ok(outcome)
 	}
 
 	pub(super) fn retain_wait_object_tokens(
+		session: &Session,
 		tokens: &mut tg::authorization::Tokens,
 		id: &tg::object::Id,
 		retain_sync: bool,
 	) {
-		// An inherited capability can cover objects outside this result.
+		// An inherited capability can cover objects outside this result, and foreign local tokens must not be retained.
 		let original = std::mem::take(tokens);
 		for (location, entry) in original.iter() {
 			for token in &entry.authorization {
 				if token.body.resource == tg::Id::from(id.clone())
-					|| retain_sync
-						&& token.body.resource.kind() == tg::id::Kind::Sync
-						&& token.body.authorizes(tg::authorization::Permission::Sync(
-							tg::authorization::permission::sync::Permission::Read,
-						)) {
+					&& (token.body.sync.is_none() || retain_sync)
+					&& (!location.is_local()
+						|| session
+							.server
+							.components
+							.authorization
+							.verify_token(session, token))
+				{
 					tokens.insert_authorization(location.clone(), token.clone());
 				}
 			}
-		}
-	}
-
-	fn outcome_sync_permissions(
-		outcome: &tg::process::outcome::Data,
-	) -> tg::authorization::permission::process::Set {
-		let mut permissions = tg::authorization::permission::process::Set::empty();
-		if matches!(outcome.error, Some(tg::Either::Right(_))) {
-			permissions.insert(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS);
-		}
-		let mut objects = std::collections::BTreeSet::new();
-		if let Some(value) = &outcome.output {
-			value.children(&mut objects);
-		}
-		if !objects.is_empty() {
-			permissions.insert(tg::authorization::permission::process::Set::NODE_OUTPUT_OBJECTS);
-		}
-		permissions
-	}
-
-	fn update_outcome_authorization_tokens_for_sync(
-		outcome: &mut tg::process::outcome::Data,
-		sync: &tg::Referent<tg::sync::Id>,
-		location: &tg::Location,
-	) {
-		let mut authorization_tokens = tg::authorization::Tokens::default();
-		for token in sync.options.tokens.local_authorization() {
-			authorization_tokens.insert_authorization(location.clone(), token.clone());
-		}
-		if let Some(tg::Either::Right(error)) = &mut outcome.error {
-			error.options.tokens.inherit(&authorization_tokens);
-		}
-		if let Some(data) = &mut outcome.output {
-			tangram_server_process_common::update_process_value_tokens(data, &mut |tokens, _| {
-				tokens.inherit(&authorization_tokens);
-			});
 		}
 	}
 
@@ -571,9 +550,8 @@ impl Component {
 					break process;
 				}
 			};
-			let location = tg::Location::Local(tg::location::Local::default());
 			let mut outcome =
-				Self::create_process_outcome_data(&process, permissions, true, None, &location)?;
+				Self::create_process_outcome_data(&session, &process, permissions, true)?;
 			Self::add_tokens_to_process_outcome(
 				&session,
 				&id,

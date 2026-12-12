@@ -374,10 +374,7 @@ class ObjectState:
                 entry = state._tokens.get(location)
                 if entry is not None:
                     for token in entry.authorization:
-                        if not inherited or (
-                            token.body is not None
-                            and token.body.resource.startswith("syn_")
-                        ):
+                        if not inherited:
                             collected = tokens.get(location)
                             if collected is None:
                                 collected = authorization.Tokens.Entry()
@@ -386,7 +383,12 @@ class ObjectState:
                         covered |= token.authorizes_object_subtree(state.id)
                 for child in children.get(id(state), []):
                     stack.append((child, covered))
-        tokens.normalize()
+        root_id = (
+            self.id
+            if self._object._id is not None or not self._object._tokens.is_empty()
+            else None
+        )
+        tokens.normalize(root_id)
 
         return tokens
 

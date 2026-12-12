@@ -24,7 +24,7 @@ let path = artifact {
 						exit 1
 					fi
 				`.env({ INPUT: input }).then(tg.File.expect);
-				tg.assert((await output.text).includes("the authorization search exhausted"));
+				tg.assert((await output.text).includes("the permission search exhausted"));
 			}
 		}
 	'

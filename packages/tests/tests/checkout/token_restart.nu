@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Dependency tokens recovered from a reused checkout should authorize object storage after restart.
 
 for preserve_keys in [true false] {
-	# A zero-edge budget makes a tiny fixture reproduce the fallback search exhaustion.
+	# A zero-edge budget makes a tiny fixture reproduce permission search exhaustion during fallback.
 	let root_token = random chars
 	let secrets = if $preserve_keys {
 		{}
@@ -14,7 +14,6 @@ for preserve_keys in [true false] {
 	let local = server spawn --config ({
 		authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 		verification: {
-			index: { delay: null }
 			permissions: {
 				final: {
 					ancestor: { max_depth: 0, max_edges: 0, max_nodes: 0 }
@@ -71,7 +70,7 @@ for preserve_keys in [true false] {
 	let source = 'tg.file({"contents":"after restart","dependencies":{"library":{"node":REFERENCE}}})'
 		| str replace REFERENCE $fresh_reference
 	let output = tg --token $bob.token put --no-tokens $source | complete
-	success $output 'a fresh token should authorize the same object batch without changing the search budget'
+	success $output 'a fresh token should authorize the same object batch without changing the permission search budget'
 
 	server stop $local
 	success $warm_output 'a dependency token recovered from the reused checkout should authorize the object batch after restart'

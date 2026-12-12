@@ -1,4 +1,8 @@
-use {crate::Session, futures::future::BoxFuture, tangram_client::prelude::*};
+use {
+	crate::{Context, Server, Session},
+	futures::future::BoxFuture,
+	tangram_client::prelude::*,
+};
 
 #[cfg(test)]
 mod tests;
@@ -7,8 +11,11 @@ mod token;
 pub use tangram_index::verify::Outcome;
 
 /// A function that creates the token for an object, if any.
-pub type CreateObjectToken<'a> =
-	dyn FnMut(&tg::object::Id) -> tg::Result<Option<tg::authorization::Token>> + 'a;
+pub type CreateObjectToken<'a> = dyn FnMut(
+		&tg::object::Id,
+		&mut tg::authorization::Tokens,
+	) -> tg::Result<Option<tg::authorization::Token>>
+	+ 'a;
 
 /// The authorization component.
 pub trait Component: crate::Component {
@@ -77,6 +84,21 @@ pub trait Component: crate::Component {
 		id: &'a tg::Id,
 	) -> tg::Result<Option<tg::authorization::Token>>;
 
+	fn create_sync_join_token<'a>(
+		&'a self,
+		session: &'a Session,
+		id: &'a tg::sync::Id,
+	) -> tg::Result<Option<tg::authorization::Token>>;
+
+	fn create_sync_scoped_token<'a>(
+		&'a self,
+		session: &'a Session,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		principal: tg::Principal,
+		sync: tg::sync::Id,
+	) -> tg::Result<Option<tg::authorization::Token>>;
+
 	fn create_token<'a>(
 		&'a self,
 		session: &'a Session,
@@ -85,7 +107,17 @@ pub trait Component: crate::Component {
 		expires_at: i64,
 	) -> tg::Result<Option<tg::authorization::Token>>;
 
-	fn try_get_sync_id_from_token<'a>(
+	fn create_token_with_sync<'a>(
+		&'a self,
+		session: &'a Session,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		root: Option<tg::object::Id>,
+		scope: Option<(tg::authorization::Subject, tg::sync::Id)>,
+		expires_at: i64,
+	) -> tg::Result<Option<tg::authorization::Token>>;
+
+	fn try_get_sync_join_id_from_token<'a>(
 		&'a self,
 		session: &'a Session,
 		token: &'a tg::authorization::Token,
@@ -145,6 +177,13 @@ pub trait Component: crate::Component {
 	) -> bool;
 }
 
+pub struct BatchArg<'a> {
+	pub current_sync: Option<&'a tg::sync::Id>,
+	pub defer_sync_errors: bool,
+	pub required: Option<tg::authorization::permission::Set>,
+	pub search: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Output {
 	pub expires_at: Option<i64>,
@@ -171,7 +210,7 @@ impl Output {
 	pub fn check_exhaustion(self) -> tg::Result<Self> {
 		if self.outcome == Outcome::Exhausted {
 			return Err(tangram_index::verify::search_exhausted_error(
-				"the authorization search exhausted",
+				"the permission search exhausted",
 			));
 		}
 		Ok(self)
@@ -180,11 +219,62 @@ impl Output {
 	pub fn into_result(self) -> tg::Result<Self> {
 		match self.outcome {
 			Outcome::Exhausted => Err(tangram_index::verify::search_exhausted_error(
-				"the authorization search exhausted",
+				"the permission search exhausted",
 			)),
 			Outcome::Satisfied => Ok(self),
 			Outcome::Unsatisfied => Err(tg::error!("unauthorized")),
 		}
+	}
+}
+
+impl Server {
+	/// Authorize a batch whose principals have already been established by the server.
+	pub async fn authorize_batch<R: IntoAuthorizationResource>(
+		&self,
+		context: &Context,
+		args: impl IntoIterator<
+			Item = (
+				tg::Principal,
+				R,
+				tg::authorization::permission::Set,
+				Option<tg::authorization::permission::Set>,
+			),
+		>,
+		arg: BatchArg<'_>,
+	) -> tg::Result<Vec<Output>> {
+		let args = args
+			.into_iter()
+			.map(|(principal, resource, permissions, trusted)| {
+				let (resource, tokens) = resource.into_authorization_resource();
+				crate::verify::Arg {
+					permissions,
+					principal,
+					resource,
+					storage: crate::verify::empty_storage(permissions),
+					tokens,
+					trusted,
+				}
+			})
+			.collect();
+		let arg = crate::verify::VerifyBatchArg {
+			args,
+			current_sync: arg.current_sync,
+			defer_sync_errors: arg.defer_sync_errors,
+			required: arg.required,
+			search: arg.search,
+			subject: None,
+		};
+		let session = self.session(context);
+		let outputs = self.components.verify.verify_batch(&session, arg).await?;
+		let outputs = outputs
+			.into_iter()
+			.map(|output| Output {
+				expires_at: output.expires_at,
+				outcome: output.outcome,
+				permissions: output.permissions,
+			})
+			.collect();
+		Ok(outputs)
 	}
 }
 
@@ -225,18 +315,8 @@ impl Session {
 		let args = args
 			.into_iter()
 			.map(|(resource, permissions)| (resource, permissions, None));
-		let outputs = self
-			.authorize_batch_inner(args, None, current_sync, true)
-			.await?;
-		let outputs = outputs
-			.into_iter()
-			.map(|output| Output {
-				expires_at: output.expires_at,
-				outcome: output.outcome,
-				permissions: output.permissions,
-			})
-			.collect();
-		Ok(outputs)
+		self.authorize_batch_inner(args, None, current_sync, true)
+			.await
 	}
 
 	pub async fn authorize_batch_with_required<R, I>(
@@ -249,25 +329,11 @@ impl Session {
 		R: IntoAuthorizationResource,
 		I: IntoIterator<Item = (R, tg::authorization::permission::Set)>,
 	{
-		let args = args.into_iter().map(|(resource, permissions)| {
-			(
-				resource,
-				permissions,
-				crate::verify::empty_storage(permissions),
-			)
-		});
-		let outputs = self
-			.verify_batch_with_required(args, required, current_sync)
-			.await?;
-		let outputs = outputs
+		let args = args
 			.into_iter()
-			.map(|output| Output {
-				expires_at: output.expires_at,
-				outcome: output.outcome,
-				permissions: output.permissions,
-			})
-			.collect();
-		Ok(outputs)
+			.map(|(resource, permissions)| (resource, permissions, None));
+		self.authorize_batch_inner(args, Some(required), current_sync, true)
+			.await
 	}
 
 	pub async fn authorize_batch_with_required_with_exhaustive<R, I>(
@@ -297,26 +363,16 @@ impl Session {
 		R: IntoAuthorizationResource,
 		I: IntoIterator<Item = (R, tg::authorization::permission::Set)>,
 	{
-		let args = args.into_iter().map(|(resource, permissions)| {
-			(
-				resource,
-				permissions,
-				None,
-				crate::verify::empty_storage(permissions),
-			)
-		});
-		let outputs = self
-			.verify_batch_inner_with_subject(args, Some(required), None, current_sync, false, false)
-			.await?;
-		let outputs = outputs
+		let args = args
 			.into_iter()
-			.map(|output| Output {
-				expires_at: output.expires_at,
-				outcome: output.outcome,
-				permissions: output.permissions,
-			})
-			.collect();
-		Ok(outputs)
+			.map(|(resource, permissions)| (resource, permissions, None));
+		let arg = BatchArg {
+			current_sync,
+			defer_sync_errors: false,
+			required: Some(required),
+			search: false,
+		};
+		self.authorize_batch_with_arg(args, arg).await
 	}
 
 	pub async fn authorize_object_read(
@@ -417,33 +473,35 @@ impl Session {
 			),
 		>,
 	{
+		let arg = BatchArg {
+			current_sync,
+			defer_sync_errors: !exhaustive,
+			required,
+			search: exhaustive,
+		};
+		self.authorize_batch_with_arg(args, arg).await
+	}
+
+	async fn authorize_batch_with_arg<R: IntoAuthorizationResource>(
+		&self,
+		args: impl IntoIterator<
+			Item = (
+				R,
+				tg::authorization::permission::Set,
+				Option<tg::authorization::permission::Set>,
+			),
+		>,
+		arg: BatchArg<'_>,
+	) -> tg::Result<Vec<Output>> {
 		let args = args.into_iter().map(|(resource, permissions, trusted)| {
 			(
+				self.context.principal.clone(),
 				resource,
 				permissions,
 				trusted,
-				crate::verify::empty_storage(permissions),
 			)
 		});
-		let outputs = self
-			.verify_batch_inner_with_subject(
-				args,
-				required,
-				None,
-				current_sync,
-				exhaustive,
-				!exhaustive,
-			)
-			.await?;
-		let outputs = outputs
-			.into_iter()
-			.map(|output| Output {
-				expires_at: output.expires_at,
-				outcome: output.outcome,
-				permissions: output.permissions,
-			})
-			.collect();
-		Ok(outputs)
+		self.server.authorize_batch(&self.context, args, arg).await
 	}
 }
 

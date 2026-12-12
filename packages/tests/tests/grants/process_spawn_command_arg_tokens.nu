@@ -28,10 +28,9 @@ let executable_referent = $inputs.executable
 let stdin_referent = $inputs.stdin
 failure (tg --token $bob.token get $executable_referent.node | complete) 'Bob must not have a direct grant for the executable'
 
-# Disable authorization graph searches.
+# Disable permission searches.
 let config = $local.config | merge deep {
 	verification: {
-		index: { delay: null }
 		permissions: {
 			final: false
 			initial: false

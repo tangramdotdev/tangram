@@ -48,6 +48,7 @@ pub trait Component: crate::Component {
 		&'a self,
 		sync: &'a tg::sync::Id,
 		arg: tg::sync::service::VerifyArg,
+		ack: &'a tokio::sync::Notify,
 	) -> BoxFuture<'a, tg::Result<Option<tg::sync::service::Output>>>;
 
 	fn sync_inner<'a>(

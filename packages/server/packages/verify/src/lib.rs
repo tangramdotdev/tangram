@@ -1,18 +1,18 @@
 use {
 	self::proofs::Proofs,
-	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::FuturesUnordered},
+	futures::{FutureExt as _, future::BoxFuture},
 	num::ToPrimitive as _,
-	std::collections::BTreeSet,
 	tangram_client::prelude::*,
 	tangram_futures::stream::TryExt as _,
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
 		authorization::{Outcome, Output as Authorization},
-		verify::{Arg, Output, VerifyBatchArg, empty_storage},
+		verify::{Arg, Output, ProvenSync, VerifyBatchArg},
 	},
 };
 
+mod delegation;
 mod proofs;
 #[cfg(test)]
 mod tests;
@@ -21,16 +21,19 @@ mod tests;
 #[derive(Clone, Default)]
 pub struct Component {}
 
+#[derive(Clone)]
 struct Item {
 	bodies: Vec<tg::authorization::Body>,
 	error: Option<tg::Error>,
 	exhausted: bool,
+	principal: tg::Principal,
 	proofs: Proofs,
 	requested: tg::authorization::permission::Set,
 	required: tg::authorization::permission::Set,
 	resource: tg::Selector<tg::Id>,
 	storage: tg::storage::Set,
 	stored: tg::storage::Set,
+	syncs: Vec<ProvenSync>,
 	target: tg::authorization::permission::Set,
 	tokens: Vec<tg::authorization::Token>,
 }
@@ -65,22 +68,26 @@ impl Component {
 		self.verify_direct(session, &mut items, subject.as_ref())
 			.await?;
 
-		// Ask the syncs named by the tokens.
-		Self::verify_syncs(session, &mut items, current_sync).await?;
-
-		// Search the index as a last resort, or read only the subject's or the principal's permissions from the index when searching is not allowed.
-		if search {
-			self.verify_search(session, &mut items, subject.as_ref())
+		// Verify the remaining permissions and storage through the index and live syncs.
+		let delegations = delegation::collect(session, &mut items);
+		if !search && defer_sync_errors {
+			// Leave live requests to the exhaustive attempt so an empty graph cannot prevent a permission search.
+			let group = delegations.iter().collect::<Vec<_>>();
+			delegation::direct(session, &mut items, subject.as_ref(), &group).await?;
+		} else if delegations.is_empty() {
+			delegation::direct(session, &mut items, subject.as_ref(), &[]).await?;
+			self.verify_index(session, &mut items, subject.as_ref(), search, &[])
 				.await?;
-		} else if let Some(subject) = &subject {
-			Self::verify_permissions_with_subjects(
+		} else {
+			delegation::verify(
+				self,
 				session,
 				&mut items,
-				std::slice::from_ref(subject),
+				&delegations,
+				current_sync,
+				search,
 			)
 			.await?;
-		} else {
-			Self::verify_permissions(session, &mut items).await?;
 		}
 
 		// Return the error of a sync for an item that remains unproven, unless a later exhaustive verification will report it.
@@ -103,11 +110,15 @@ impl Component {
 			.collect::<Vec<_>>();
 		let exhausted = items.iter().map(|item| item.exhausted).collect::<Vec<_>>();
 		let stored = items.iter().map(|item| item.stored).collect();
+		let syncs = items
+			.iter_mut()
+			.map(|item| std::mem::take(&mut item.syncs))
+			.collect();
 		let outputs = items
 			.iter()
 			.map(|item| item.proofs.output(item.requested))
 			.collect();
-		let outputs = Self::verify_outputs(outputs, stored, &requirements, &exhausted);
+		let outputs = Self::verify_outputs(outputs, stored, syncs, &requirements, &exhausted);
 
 		Ok(outputs)
 	}
@@ -119,11 +130,13 @@ impl Component {
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<()> {
 		for item in items.iter_mut() {
-			// Prove the permissions of the exact tokens.
+			// Prove the permissions of the exact unconditional tokens.
 			if let tg::Selector::Id(id) = &item.resource {
 				let (exact, other) = std::mem::take(&mut item.tokens)
 					.into_iter()
-					.partition::<Vec<_>, _>(|token| token.body.resource == *id);
+					.partition::<Vec<_>, _>(|token| {
+						token.body.resource == *id && !token.body.is_scoped()
+					});
 				item.tokens = other;
 				for token in exact {
 					if !session
@@ -141,10 +154,10 @@ impl Component {
 
 			// Prove the permissions that the principal has on every resource or on its own resource.
 			if subject.is_none()
-				&& (matches!(session.context.principal, tg::Principal::Root)
+				&& (matches!(item.principal, tg::Principal::Root)
 					|| (session.context.origin == tangram_server_core::context::Origin::Host
 						&& matches!(
-							&session.context.principal,
+							&item.principal,
 							tg::Principal::Runner(runner)
 								if session
 									.server
@@ -154,7 +167,7 @@ impl Component {
 									.as_ref()
 									== Some(runner)
 						))
-					|| Self::principal_is_resource(session, item)
+					|| Self::principal_is_resource(item)
 					|| self.sandbox_owns_process(session, item).await?)
 			{
 				item.insert_all();
@@ -167,13 +180,13 @@ impl Component {
 		Ok(())
 	}
 
-	fn principal_is_resource(session: &Session, item: &Item) -> bool {
+	fn principal_is_resource(item: &Item) -> bool {
 		let tg::Selector::Id(id) = &item.resource else {
 			return false;
 		};
-		session.context.principal.to_id().as_ref() == Some(id)
+		item.principal.to_id().as_ref() == Some(id)
 			&& matches!(
-				(item.requested, &session.context.principal),
+				(item.requested, &item.principal),
 				(
 					tg::authorization::permission::Set::Process(_),
 					tg::Principal::Process(_)
@@ -192,7 +205,7 @@ impl Component {
 			tg::Selector::Id(id),
 			tg::authorization::permission::Set::Process(_),
 			tg::Principal::Sandbox(sandbox),
-		) = (&item.resource, item.requested, &session.context.principal)
+		) = (&item.resource, item.requested, &item.principal)
 		else {
 			return Ok(false);
 		};
@@ -219,225 +232,53 @@ impl Component {
 		Ok(owns)
 	}
 
-	async fn verify_syncs(
-		session: &Session,
-		items: &mut [Item],
-		current_sync: Option<&tg::sync::Id>,
-	) -> tg::Result<()> {
-		// Collect the syncs named by the valid tokens of each unproven item.
-		let syncs = items
-			.iter()
-			.map(|item| {
-				let tg::Selector::Id(_) = &item.resource else {
-					return BTreeSet::new();
-				};
-				if item.proven()
-					|| !matches!(
-						item.requested,
-						tg::authorization::permission::Set::Object(_)
-							| tg::authorization::permission::Set::Process(_)
-					) {
-					return BTreeSet::new();
-				}
-				item.tokens
-					.iter()
-					.filter_map(|token| {
-						session
-							.server
-							.components
-							.authorization
-							.try_get_sync_id_from_token(session, token)
-					})
-					.filter(|sync| current_sync != Some(sync))
-					.collect::<BTreeSet<_>>()
-			})
-			.collect::<Vec<_>>();
-
-		// Get the syncs that the index records as finished, whose permissions are already indexed.
-		let ids = syncs
-			.iter()
-			.flatten()
-			.cloned()
-			.collect::<BTreeSet<_>>()
-			.into_iter()
-			.collect::<Vec<_>>();
-		let finished = session
-			.server
-			.index
-			.try_get_syncs(&ids)
-			.await?
-			.into_iter()
-			.zip(ids)
-			.filter_map(|(sync, id)| sync.map(|_| id))
-			.collect::<BTreeSet<_>>();
-
-		// Read the read-like permissions that the finished syncs granted on the resources from the index.
-		let mut args = Vec::new();
-		for (position, (item, syncs)) in std::iter::zip(items.iter(), &syncs).enumerate() {
-			let tg::Selector::Id(id) = &item.resource else {
-				continue;
-			};
-			for sync in syncs.iter().filter(|sync| finished.contains(*sync)) {
-				let arg = tangram_index::permission::get::Arg {
-					resource: id.clone(),
-					subject: tg::authorization::Subject::Sync(sync.clone()),
-				};
-				args.push((position, arg));
-			}
-		}
-		Self::read_permissions(session, items, args, |permission| permission.is_read_like())
-			.await?;
-
-		// Ask each remaining sync for what each unproven item is missing.
-		let mut aborts = vec![Vec::new(); items.len()];
-		let mut futures = FuturesUnordered::new();
-		for (position, (item, syncs)) in std::iter::zip(items.iter(), syncs).enumerate() {
-			let tg::Selector::Id(id) = &item.resource else {
-				continue;
-			};
-			if item.proven() {
-				continue;
-			}
-			let syncs = syncs
-				.into_iter()
-				.filter(|sync| !finished.contains(sync))
-				.collect::<Vec<_>>();
-			if syncs.is_empty() {
-				continue;
-			}
-			let permissions = item.missing_permissions();
-			let storage = if item.stored.contains(item.storage) {
-				empty_storage(permissions)
-			} else {
-				item.storage
-			};
-			for sync in syncs {
-				let arg = tg::sync::service::VerifyArg {
-					node: id.clone(),
-					permissions,
-					storage,
-				};
-				let (abort, registration) = futures::future::AbortHandle::new_pair();
-				aborts[position].push(abort);
-				let future = async move {
-					session
-						.server
-						.components
-						.sync
-						.request_sync_verification(&sync, arg)
-						.await
-				};
-				let future = futures::future::Abortable::new(future, registration)
-					.map(move |result| (position, result.ok()));
-				futures.push(future.boxed());
-			}
-		}
-
-		// Apply each answer, and stop asking for an item once it is proven.
-		while let Some((position, result)) = futures.next().await {
-			let item = &mut items[position];
-			match result {
-				None | Some(Ok(None)) => {},
-				Some(Ok(Some(output))) => {
-					item.insert_sync_output(session, &output)?;
-				},
-				Some(Err(error)) => {
-					tracing::trace!(%error, "a sync verification request failed");
-					item.error.get_or_insert(error);
-				},
-			}
-			if item.proven() {
-				for abort in &aborts[position] {
-					abort.abort();
-				}
-			}
-		}
-
-		Ok(())
-	}
-
-	async fn verify_permissions(session: &Session, items: &mut [Item]) -> tg::Result<()> {
-		// Get the subjects of the principal without its memberships.
-		let principal = &session.context.principal;
-		let mut subjects = vec![tg::authorization::Subject::Public];
-		if !matches!(principal, tg::Principal::Anonymous) {
-			subjects.push(principal.try_to_subject()?);
-		}
-		Self::verify_permissions_with_subjects(session, items, &subjects).await?;
-
-		Ok(())
-	}
-
-	async fn verify_permissions_with_subjects(
-		session: &Session,
-		items: &mut [Item],
-		subjects: &[tg::authorization::Subject],
-	) -> tg::Result<()> {
-		// Read the subjects' permissions on the resources of the items whose permissions are unproven.
-		let mut args = Vec::new();
-		for (position, item) in items.iter().enumerate() {
-			if item.permissions().contains(item.target) {
-				continue;
-			}
-			let tg::Selector::Id(id) = &item.resource else {
-				continue;
-			};
-			for subject in subjects {
-				let arg = tangram_index::permission::get::Arg {
-					resource: id.clone(),
-					subject: subject.clone(),
-				};
-				args.push((position, arg));
-			}
-		}
-		Self::read_permissions(session, items, args, |_| true).await?;
-
-		// Read the storage.
-		Self::read_storage(session, items).await?;
-
-		Ok(())
-	}
-
-	async fn read_permissions(
-		session: &Session,
-		items: &mut [Item],
-		args: Vec<(usize, tangram_index::permission::get::Arg)>,
-		filter: impl Fn(&tg::authorization::Permission) -> bool,
-	) -> tg::Result<()> {
-		if args.is_empty() {
-			return Ok(());
-		}
-		let (positions, args): (Vec<_>, Vec<_>) = args.into_iter().unzip();
-		let outputs = session.server.index.get_permissions(&args).await?;
-		for (position, permissions) in std::iter::zip(positions, outputs) {
-			let permissions = permissions
-				.into_iter()
-				.filter(|permission| filter(permission))
-				.collect::<Vec<_>>();
-			items[position].insert_permissions(&permissions);
-		}
-		Ok(())
-	}
-
-	async fn verify_search(
+	async fn verify_index(
 		&self,
 		session: &Session,
 		items: &mut [Item],
 		subject: Option<&tg::authorization::Subject>,
+		search: bool,
+		delegations: &[&delegation::Delegation],
+	) -> tg::Result<()> {
+		if !search || items.iter().all(Item::proven) {
+			return Ok(());
+		}
+
+		let positions = Self::unproven(items);
+		Self::verify_initial(session, items, subject, &positions, delegations).await?;
+		if items.iter().all(Item::proven) {
+			return Ok(());
+		}
+
+		Self::await_indexing(session).await?;
+		Self::read_storage(session, items).await?;
+		delegation::direct(session, items, subject, delegations).await?;
+		self.verify_final(session, items, subject, delegations)
+			.await?;
+
+		Ok(())
+	}
+
+	async fn verify_initial(
+		session: &Session,
+		items: &mut [Item],
+		subject: Option<&tg::authorization::Subject>,
+		positions: &[usize],
+		delegations: &[&delegation::Delegation],
 	) -> tg::Result<()> {
 		// Collect the bodies of the remaining valid tokens of the unproven items.
-		let positions = Self::unproven(items);
 		if positions.is_empty() {
 			return Ok(());
 		}
-		for position in &positions {
+		for position in positions {
 			let item = &mut items[*position];
 			for token in std::mem::take(&mut item.tokens) {
-				if session
-					.server
-					.components
-					.authorization
-					.verify_token(session, &token)
+				if !token.body.is_scoped()
+					&& session
+						.server
+						.components
+						.authorization
+						.verify_token(session, &token)
 				{
 					item.bodies.push(token.body);
 				}
@@ -458,53 +299,35 @@ impl Component {
 			.await;
 		}
 
-		// Search with the initial configuration, and start awaiting indexing if the search outlasts the delay.
-		let verification = &session.server.config.verification;
+		// Search for the missing permissions using the initial limits.
 		let config = tangram_server_core::config::verification_search_config(
-			&verification.permissions.initial,
+			&session.server.config.verification.permissions.initial,
 		);
-		let (search_positions, args) = Self::search_args(items, &positions, subject);
-		let search = Self::search(session, args, config);
-		tokio::pin!(search);
-		let delayed = match verification.index.delay {
-			Some(delay) => tokio::time::timeout(delay, &mut search).await.ok(),
-			None => Some((&mut search).await),
-		};
-		let indexed = if let Some(outputs) = delayed {
-			Self::apply_search(items, &search_positions, outputs?);
-			false
-		} else {
-			let indexing = Self::await_indexing(session);
-			tokio::pin!(indexing);
-			tokio::select! {
-				outputs = &mut search => {
-					Self::apply_search(items, &search_positions, outputs?);
-					Self::read_storage(session, items).await?;
-					if Self::unproven(items).is_empty() {
-						return Ok(());
-					}
-					indexing.await?;
-				},
-				result = &mut indexing => {
-					result?;
-					Self::apply_search(items, &search_positions, search.await?);
-				},
-			}
-			true
-		};
+		delegation::search_index(session, items, delegations, config).await?;
+		let (search_positions, args) = Self::search_args(items, positions, subject);
+		let outputs = Self::search(session, args, config).await?;
+		Self::apply_search(items, &search_positions, outputs);
 		Self::read_storage(session, items).await?;
 
-		// Await indexing, then search with the final configuration.
+		Ok(())
+	}
+
+	async fn verify_final(
+		&self,
+		session: &Session,
+		items: &mut [Item],
+		subject: Option<&tg::authorization::Subject>,
+		delegations: &[&delegation::Delegation],
+	) -> tg::Result<()> {
 		let positions = Self::unproven(items);
 		if positions.is_empty() {
 			return Ok(());
 		}
-		if !indexed {
-			Self::await_indexing(session).await?;
-		}
+		let verification = &session.server.config.verification;
 		let config = tangram_server_core::config::verification_search_config(
 			&verification.permissions.final_,
 		);
+		delegation::search_index(session, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, &positions, subject);
 		let outputs = Self::search(session, args, config).await?;
 		Self::apply_search(items, &search_positions, outputs);
@@ -523,7 +346,7 @@ impl Component {
 		items: &[Item],
 		positions: &[usize],
 		subject: Option<&tg::authorization::Subject>,
-	) -> (Vec<usize>, Vec<tangram_index::verify::Arg>) {
+	) -> (Vec<usize>, Vec<(tg::Principal, tangram_index::verify::Arg)>) {
 		// Search for the missing required permissions, and for the missing optional permissions in the same search.
 		let mut args = Vec::new();
 		let mut search_positions = Vec::new();
@@ -542,7 +365,7 @@ impl Component {
 				subject: subject.cloned(),
 				tokens: item.bodies.clone(),
 			};
-			args.push(arg);
+			args.push((item.principal.clone(), arg));
 			search_positions.push(*position);
 		}
 		(search_positions, args)
@@ -550,7 +373,7 @@ impl Component {
 
 	async fn search(
 		session: &Session,
-		args: Vec<tangram_index::verify::Arg>,
+		args: Vec<(tg::Principal, tangram_index::verify::Arg)>,
 		config: tangram_index::verify::Config,
 	) -> tg::Result<Vec<tangram_index::verify::Output>> {
 		if args.is_empty() {
@@ -559,7 +382,7 @@ impl Component {
 		session
 			.server
 			.index
-			.verify_batch(&args, config, &session.context.principal)
+			.verify_batch_with_principals(args, config)
 			.await
 	}
 
@@ -708,7 +531,7 @@ impl Component {
 		let output = session
 			.server
 			.index
-			.verify_batch(&[arg], config, &session.context.principal)
+			.verify_batch(&[arg], config, &item.principal)
 			.await?
 			.pop()
 			.ok_or_else(|| tg::error!("expected a parent verification outcome"))?;
@@ -804,12 +627,13 @@ impl Component {
 	fn verify_outputs(
 		outputs: Vec<Option<Authorization>>,
 		stored: Vec<tg::storage::Set>,
+		syncs: Vec<Vec<ProvenSync>>,
 		requirements: &[(tg::authorization::permission::Set, tg::storage::Set)],
 		exhausted: &[bool],
 	) -> Vec<Output> {
-		std::iter::zip(outputs, stored)
+		std::iter::zip(std::iter::zip(outputs, stored), syncs)
 			.enumerate()
-			.map(|(position, (output, storage))| {
+			.map(|(position, ((output, storage), syncs))| {
 				let (required_permissions, required_storage) = requirements[position];
 				let output = output.unwrap_or(Authorization {
 					expires_at: None,
@@ -829,6 +653,7 @@ impl Component {
 					outcome,
 					permissions: output.permissions,
 					storage,
+					syncs,
 				}
 			})
 			.collect()
@@ -843,6 +668,7 @@ impl Item {
 	) -> tg::Result<Self> {
 		let Arg {
 			permissions: requested,
+			principal,
 			resource,
 			storage,
 			tokens,
@@ -873,12 +699,14 @@ impl Item {
 			bodies: Vec::new(),
 			error: None,
 			exhausted: false,
+			principal,
 			proofs: Proofs::default(),
 			requested,
 			required,
 			resource,
 			storage,
 			stored: storage.empty_like(),
+			syncs: Vec::new(),
 			target,
 			tokens,
 		};
@@ -895,6 +723,29 @@ impl Item {
 		Ok(item)
 	}
 
+	fn permission_args(
+		&self,
+		subject: Option<&tg::authorization::Subject>,
+	) -> impl Iterator<Item = tangram_index::permission::get::Arg> {
+		let resource = match &self.resource {
+			tg::Selector::Id(id) if !self.permissions().contains(self.target) => Some(id),
+			_ => None,
+		};
+		let subjects = match subject {
+			Some(subject) => [Some(subject.clone()), None],
+			None => [
+				Some(tg::authorization::Subject::Public),
+				(!self.principal.is_anonymous()).then(|| self.principal.to_subject()),
+			],
+		};
+		subjects.into_iter().flatten().filter_map(move |subject| {
+			Some(tangram_index::permission::get::Arg {
+				resource: resource?.clone(),
+				subject,
+			})
+		})
+	}
+
 	fn permissions(&self) -> tg::authorization::permission::Set {
 		self.proofs
 			.output(self.requested)
@@ -909,6 +760,16 @@ impl Item {
 
 	fn proven(&self) -> bool {
 		self.permissions().contains(self.target) && self.stored.contains(self.storage)
+	}
+
+	fn insert_sync(&mut self, sync: ProvenSync) {
+		if let Some(entry) = self.syncs.iter_mut().find(|entry| {
+			entry.root == sync.root && entry.sync == sync.sync && entry.subject == sync.subject
+		}) {
+			entry.expires_at = entry.expires_at.max(sync.expires_at);
+		} else {
+			self.syncs.push(sync);
+		}
 	}
 
 	fn insert_all(&mut self) {
@@ -956,38 +817,6 @@ impl Item {
 			permissions: output,
 		};
 		self.proofs.insert(self.requested, output);
-	}
-
-	fn insert_sync_output(
-		&mut self,
-		session: &Session,
-		output: &tg::sync::service::Output,
-	) -> tg::Result<()> {
-		let tg::Selector::Id(id) = self.resource.clone() else {
-			return Err(tg::error!("expected an ID for a sync verification"));
-		};
-		let storage = match output {
-			tg::sync::service::Output::Object(output) => tg::storage::Set::Object(output.storage),
-			tg::sync::service::Output::Process(output) => tg::storage::Set::Process(output.storage),
-		};
-		self.stored.insert(storage);
-		let now = session.server.clock.unix_timestamp();
-		for body in output.tokens() {
-			if body.resource != id {
-				return Err(tg::error!(
-					"received an authorization body for the wrong resource from a sync"
-				));
-			}
-			body.validate_at(now).map_err(|error| {
-				tg::error!(!error, "received an invalid authorization body from a sync")
-			})?;
-			self.insert_body(body);
-			if !self.bodies.contains(body) {
-				self.bodies.push(body.clone());
-			}
-		}
-
-		Ok(())
 	}
 }
 

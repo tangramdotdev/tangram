@@ -33,18 +33,20 @@ let referent = tg --url $local.url build --remote --cached=false --detach $path 
 let process = $referent | referent node
 checkpoint wait $outcome --timeout 50sec | ignore
 
+# Wait for the build to finish while the outcome sync is paused, and get the output's scoped sync token.
+success (tg --url $local.url wait $referent | complete) 'the build should finish'
+let data = tg --url $local.url process get --remote $process | from json
+assert equal ($data.output.node.value | referent node) $output
+let tokens = $data.output.node.value | referent tokens remote
+assert equal ($tokens | length) 1
+let body = $tokens | first | token body
+assert equal $body.resource $output
+let sync = $body.sync
+assert ($sync | str starts-with 'syn_')
+
 # Make the remote's waits for indexing fail, so that the remote cannot record the outcome's sync in its index, and then release the push.
 let panic = tg --url $remote.url --token $root_token checkpoint watch --panic indexer.wait.complete | from json | get watch
 checkpoint unwatch $outcome
-success (tg --url $local.url wait $referent | complete) 'the build should finish'
-
-# Get the outcome's sync token, which is the only token that the outcome carries for the output.
-let data = tg --url $local.url process get --remote $process | from json
-assert equal ($data.output.node.value | referent node) $output
-let tokens = $data.output.options.tokens.remote
-assert equal ($tokens | length) 1
-let sync = $tokens | first | token body | get resource
-assert ($sync | str starts-with 'syn_')
 
 # Wait for an attempt to record the sync to fail.
 let failed = checkpoint watch --url $remote.url --token $root_token sync.service.record.failed --params { id: $sync }

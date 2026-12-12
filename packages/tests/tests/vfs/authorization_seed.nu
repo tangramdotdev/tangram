@@ -40,7 +40,7 @@ for io in $transports {
 		'
 	}
 	let output = tg run $module | complete
-	success $output 'seeded artifact tokens must authorize VFS access without a search'
+	success $output 'seeded artifact tokens must authorize VFS access without a permission search'
 	assert equal ($output.stdout | str trim) 'ok'
 	server stop $local
 }

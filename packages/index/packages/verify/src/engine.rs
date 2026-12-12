@@ -14,18 +14,18 @@ use {
 };
 
 type SearchContext = (
+	tg::Principal,
 	Vec<tg::authorization::Body>,
 	Option<tg::authorization::Subject>,
 	bool,
 );
 
 pub struct Batch {
-	args: Vec<super::Arg>,
+	args: Vec<(tg::Principal, super::Arg)>,
 	config: super::Config,
 	inflight: Vec<Read>,
 	outcomes: Option<Vec<super::Output>>,
 	phase: BatchPhase,
-	principal: tg::Principal,
 	requested: Vec<Option<tg::authorization::permission::Set>>,
 	required: Vec<Option<tg::authorization::permission::Set>>,
 	resources: Vec<Resolution>,
@@ -166,7 +166,7 @@ impl Batch {
 			elapsed_ms = started.elapsed().as_millis(),
 			"finished a verification batch"
 		);
-		for arg in &self.args {
+		for (_, arg) in &self.args {
 			tracing::debug!(
 				args = self.args.len(),
 				reads,
@@ -237,16 +237,27 @@ impl Batch {
 		config: super::Config,
 		principal: &tg::Principal,
 	) -> tg::Result<Self> {
+		let args = args
+			.iter()
+			.cloned()
+			.map(|arg| (principal.clone(), arg))
+			.collect::<Vec<_>>();
+		Self::with_principals(args, config)
+	}
+
+	pub fn with_principals(
+		args: Vec<(tg::Principal, super::Arg)>,
+		config: super::Config,
+	) -> tg::Result<Self> {
 		config.validate()?;
-		args.iter().try_for_each(super::Arg::validate)?;
-		let outcomes = if args.is_empty() {
-			Some(Vec::new())
-		} else if matches!(principal, tg::Principal::Root)
-			&& args.iter().all(|arg| arg.subject.is_none())
+		args.iter().try_for_each(|(_, arg)| arg.validate())?;
+		let outcomes = if args
+			.iter()
+			.all(|(principal, arg)| principal.is_root() && arg.subject.is_none())
 		{
 			let outcomes = args
 				.iter()
-				.map(|arg| super::Output {
+				.map(|(_, arg)| super::Output {
 					expires_at: None,
 					outcome: super::Outcome::Satisfied,
 					permissions: arg.requested,
@@ -261,16 +272,16 @@ impl Batch {
 		} else {
 			BatchPhase::Resolve { next: 0 }
 		};
+		let resources = vec![Resolution::Pending; args.len()];
 		Ok(Self {
-			args: args.to_vec(),
+			args,
 			config,
 			inflight: Vec::new(),
 			outcomes,
 			phase,
-			principal: principal.clone(),
 			requested: Vec::new(),
 			required: Vec::new(),
-			resources: vec![Resolution::Pending; args.len()],
+			resources,
 			search_indices: BTreeMap::new(),
 			searches: Vec::new(),
 		})
@@ -291,7 +302,7 @@ impl Batch {
 					let reads = (*next..end)
 						.map(|index| Read::Resolve {
 							index,
-							selector: self.args[index].resource.clone(),
+							selector: self.args[index].1.resource.clone(),
 						})
 						.collect::<Vec<_>>();
 					*next = end;
@@ -323,7 +334,7 @@ impl Batch {
 		match read {
 			Read::Resolve { index, .. } => {
 				let resource = output.into_resolved()?.or_else(|| {
-					let arg = &self.args[index];
+					let (_, arg) = &self.args[index];
 					let tg::Selector::Id(id) = &arg.resource else {
 						return None;
 					};
@@ -389,14 +400,16 @@ impl Batch {
 			})
 			.collect::<tg::Result<Vec<_>>>()?;
 		self.requested = std::iter::zip(&self.args, &resources)
-			.map(|(arg, resource)| normalize_permissions(resource.as_ref(), arg.requested))
+			.map(|((_, arg), resource)| normalize_permissions(resource.as_ref(), arg.requested))
 			.collect::<tg::Result<Vec<_>>>()?;
 		self.required = std::iter::zip(&self.args, &resources)
-			.map(|(arg, resource)| normalize_permissions(resource.as_ref(), arg.required))
+			.map(|((_, arg), resource)| normalize_permissions(resource.as_ref(), arg.required))
 			.collect::<tg::Result<Vec<_>>>()?;
 
 		let mut roots = BTreeMap::<SearchContext, Vec<Key>>::new();
-		for (index, (arg, resource)) in std::iter::zip(&self.args, &resources).enumerate() {
+		for (index, ((principal, arg), resource)) in
+			std::iter::zip(&self.args, &resources).enumerate()
+		{
 			let Some((id, _)) = resource else {
 				continue;
 			};
@@ -407,8 +420,7 @@ impl Batch {
 				continue;
 			}
 			if arg.subject.is_none()
-				&& (matches!(self.principal, tg::Principal::Root)
-					|| principal_is_resource(&self.principal, id))
+				&& (principal.is_root() || principal_is_resource(principal, id))
 			{
 				continue;
 			}
@@ -416,19 +428,19 @@ impl Batch {
 			for permission in super::permissions_in_search_order(requested) {
 				let process_parent_delegation = permission.is_read_like();
 				roots
-					.entry(context(arg, process_parent_delegation))
+					.entry(context(principal, arg, process_parent_delegation))
 					.or_default()
 					.push((id.clone(), permission, arg.subject.clone()));
 			}
 		}
 
 		for (context, roots) in roots {
-			let (tokens, subject, process_parent_delegation) = &context;
+			let (principal, tokens, subject, process_parent_delegation) = &context;
 			let index = self.searches.len();
 			self.search_indices.insert(context.clone(), index);
 			self.searches.push(TokenSearch::new(
 				self.config,
-				&self.principal,
+				principal,
 				*process_parent_delegation,
 				roots,
 				tokens.clone(),
@@ -450,7 +462,17 @@ impl Batch {
 			})
 			.collect::<Vec<_>>();
 		let mut outcomes = Vec::with_capacity(self.args.len());
-		for (index, (arg, resource)) in std::iter::zip(&self.args, resources).enumerate() {
+		for (index, ((principal, arg), resource)) in
+			std::iter::zip(&self.args, resources).enumerate()
+		{
+			if principal.is_root() && arg.subject.is_none() {
+				outcomes.push(super::Output {
+					expires_at: None,
+					outcome: super::Outcome::Satisfied,
+					permissions: arg.requested,
+				});
+				continue;
+			}
 			let Some((id, _)) = resource else {
 				outcomes.push(super::Output {
 					expires_at: None,
@@ -483,10 +505,7 @@ impl Batch {
 				});
 				continue;
 			}
-			if arg.subject.is_none()
-				&& (matches!(self.principal, tg::Principal::Root)
-					|| principal_is_resource(&self.principal, &id))
-			{
+			if arg.subject.is_none() && principal_is_resource(principal, &id) {
 				let output = super::Output {
 					expires_at: None,
 					outcome: super::Outcome::Satisfied,
@@ -500,7 +519,8 @@ impl Batch {
 			let mut exhausted = requested.empty_like();
 			for permission in super::permissions_in_search_order(requested) {
 				let process_parent_delegation = permission.is_read_like();
-				let search_index = self.search_indices[&context(arg, process_parent_delegation)];
+				let search_index =
+					self.search_indices[&context(principal, arg, process_parent_delegation)];
 				let search = &self.searches[search_index];
 				let key = (id.clone(), permission, arg.subject.clone());
 				match search.final_search.outcome(&search.state, &key) {
@@ -574,7 +594,7 @@ impl TokenSearch {
 		state.set_token_subject(subject);
 		state.set_process_parent_delegation(process_parent_delegation);
 
-		// Apply exact tokens before spending any graph search budget.
+		// Apply exact tokens before spending any of the permission search budget.
 		for root in &roots {
 			if let Some(expires_at) = tokens
 				.iter()
@@ -1787,8 +1807,13 @@ fn finish_process(state: &mut State, key: &Key, verified: bool) -> Outcome {
 	}
 }
 
-fn context(arg: &super::Arg, process_parent_delegation: bool) -> SearchContext {
+fn context(
+	principal: &tg::Principal,
+	arg: &super::Arg,
+	process_parent_delegation: bool,
+) -> SearchContext {
 	(
+		principal.clone(),
 		arg.tokens.clone(),
 		arg.subject.clone(),
 		process_parent_delegation,
@@ -2047,7 +2072,7 @@ mod tests {
 			&tg::Principal::Anonymous,
 			|read| match read {
 				Read::Resolve { .. } => ReadOutput::Resolved(None),
-				_ => panic!("a missing resource must not start a verification search"),
+				_ => panic!("a missing resource must not start a permission search"),
 			},
 		);
 
@@ -2269,6 +2294,9 @@ mod tests {
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
 			resource: object.clone().into(),
+			root: None,
+			subject: None,
+			sync: None,
 		};
 		let args = [
 			arg(object.clone().into(), Some(token)),
@@ -2309,6 +2337,9 @@ mod tests {
 			expires_at: i64::MAX,
 			permissions: vec![permission],
 			resource: parent.clone().into(),
+			root: None,
+			subject: None,
+			sync: None,
 		};
 		let args = [
 			arg(child.clone().into(), Some(token)),
@@ -2350,6 +2381,9 @@ mod tests {
 			expires_at: i64::MAX,
 			permissions: Vec::new(),
 			resource: resource.into(),
+			root: None,
+			subject: None,
+			sync: None,
 		}
 	}
 

@@ -37,8 +37,13 @@ impl Component {
 			&& !Self::spawn_process_command_objects(&spawn.command)?.is_empty()
 		{
 			let sync = session.server.components.sync.prepare_sync(session, None)?;
-			// Attach the sync's tokens to the command, so that the upstream hop can push its objects.
-			spawn.command.options.tokens.inherit(&sync.options.tokens);
+			// Attach a scoped sync token to each command object, so that the upstream hop can push its objects.
+			Self::add_spawn_process_command_sync_tokens(
+				session,
+				&session.context.principal,
+				&mut spawn.command,
+				&sync.node,
+			)?;
 			Some(sync)
 		} else {
 			None

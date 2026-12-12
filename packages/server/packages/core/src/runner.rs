@@ -130,7 +130,7 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		location: tg::Location,
 		objects: Vec<tg::Referent<tg::object::Id>>,
-	) -> BoxFuture<'a, tg::Result<tg::Referent<tg::sync::Id>>>;
+	) -> BoxFuture<'a, tg::Result<Vec<tg::Referent<tg::Id>>>>;
 
 	fn resolve_sandbox_backend(&self, server: &Server) -> tg::Result<tangram_sandbox::Backend>;
 

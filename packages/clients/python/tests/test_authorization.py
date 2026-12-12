@@ -51,6 +51,8 @@ class AuthorizationTests(unittest.TestCase):
                     int(fixture["expires_at"]),
                     tuple(fixture["permissions"]),
                     fixture["resource"],
+                    fixture.get("subject"),
+                    fixture.get("sync"),
                 ),
             )
 

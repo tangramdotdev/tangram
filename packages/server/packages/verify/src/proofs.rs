@@ -7,7 +7,7 @@ use {
 #[cfg(test)]
 mod tests;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Proofs {
 	known: bool,
 	permissions: BTreeMap<tg::authorization::Permission, Option<i64>>,

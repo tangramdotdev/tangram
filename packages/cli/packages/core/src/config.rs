@@ -523,9 +523,6 @@ pub struct Billing {
 #[serde(deny_unknown_fields)]
 pub struct Verification {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub index: Option<VerificationIndex>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub permissions: Option<VerificationPermissions>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -536,23 +533,15 @@ pub struct Verification {
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct VerificationPermissions {
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub delay: Option<Duration>,
+
 	#[serde(default, rename = "final", skip_serializing_if = "Option::is_none")]
 	pub final_: Option<BoolOr<PermissionSearches>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub initial: Option<BoolOr<PermissionSearches>>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct VerificationIndex {
-	#[serde(
-		default,
-		skip_serializing_if = "Option::is_none",
-		with = "serde_with::rust::unwrap_or_skip"
-	)]
-	pub delay: Option<tg::update::Update<VerificationIndexDelay>>,
 }
 
 #[serde_as]
@@ -568,11 +557,6 @@ pub struct PermissionSearches {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub subtree: Option<PermissionSubtree>,
 }
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(transparent)]
-pub struct VerificationIndexDelay(#[serde_as(as = "DurationSecondsWithFrac")] pub Duration);
 
 #[serde_as]
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]

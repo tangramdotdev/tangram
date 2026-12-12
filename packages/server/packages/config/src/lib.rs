@@ -303,8 +303,6 @@ pub struct Billing {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Verification {
-	pub index: VerificationIndex,
-
 	pub permissions: VerificationPermissions,
 
 	pub write_retry: Retry,
@@ -312,14 +310,11 @@ pub struct Verification {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct VerificationPermissions {
+	pub delay: Duration,
+
 	pub final_: PermissionSearches,
 
 	pub initial: PermissionSearches,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct VerificationIndex {
-	pub delay: Option<Duration>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2305,7 +2300,6 @@ impl Default for Authorization {
 impl Default for Verification {
 	fn default() -> Self {
 		Self {
-			index: VerificationIndex::default(),
 			permissions: VerificationPermissions::default(),
 			write_retry: tangram_futures::retry::Options::default().into(),
 		}
@@ -2315,6 +2309,7 @@ impl Default for Verification {
 impl Default for VerificationPermissions {
 	fn default() -> Self {
 		Self {
+			delay: Duration::from_millis(10),
 			final_: PermissionSearches::default(),
 			initial: permission_initial_default(),
 		}
@@ -2642,14 +2637,6 @@ impl Default for Http {
 impl Default for Index {
 	fn default() -> Self {
 		Self::Lmdb(LmdbIndex::default())
-	}
-}
-
-impl Default for VerificationIndex {
-	fn default() -> Self {
-		Self {
-			delay: Some(Duration::from_millis(10)),
-		}
 	}
 }
 

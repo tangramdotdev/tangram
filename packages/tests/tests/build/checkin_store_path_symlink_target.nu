@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process can check in the store path of an artifact it received as a symlink target without an authorization search.
+# A process can check in the store path of an artifact it received as a symlink target without a permission search.
 
 let server = server spawn --config {
 	verification: {

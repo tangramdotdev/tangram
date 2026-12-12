@@ -176,6 +176,41 @@ impl Data {
 		}
 	}
 
+	#[must_use]
+	pub fn without_location_and_tokens_except_sync(self) -> Self {
+		match self {
+			Self::Array(array) => Self::Array(
+				array
+					.into_iter()
+					.map(Self::without_location_and_tokens_except_sync)
+					.collect(),
+			),
+			Self::Map(map) => Self::Map(
+				map.into_iter()
+					.map(|(key, value)| (key, value.without_location_and_tokens_except_sync()))
+					.collect(),
+			),
+			Self::Object(mut object) => {
+				object.options.clear_location_and_tokens_except_sync();
+				Self::Object(object)
+			},
+			Self::Mutation(mutation) => {
+				Self::Mutation(mutation.without_location_and_tokens_except_sync())
+			},
+			Self::Module(module) => Self::Module(module.without_location_and_tokens_except_sync()),
+			Self::Template(template) => {
+				Self::Template(template.without_location_and_tokens_except_sync())
+			},
+			value @ (Self::Null
+			| Self::Bool(_)
+			| Self::Number(_)
+			| Self::String(_)
+			| Self::Bytes(_)
+			| Self::Placeholder(_)
+			| Self::Secret(_)) => value,
+		}
+	}
+
 	pub fn to_serde<T>(self) -> tg::Result<T>
 	where
 		T: serde::de::DeserializeOwned,
