@@ -7,7 +7,7 @@ use {
 
 impl Component {
 	/// Create the queued record of a process, which is visible until its runner connects, with the permissions of its creator and the public permission of a public process if requested. The boot is the boot of the sandbox that the process belongs to, if its holder knows it.
-	pub(crate) fn create_queued_process_arg(
+	pub(crate) async fn create_queued_process_arg(
 		session: &Session,
 		process: &tg::runner::control::Process,
 		sandbox: &tg::sandbox::Id,
@@ -28,6 +28,22 @@ impl Component {
 			(tangram_index::capture::Captures::default(), Vec::new())
 		};
 
+		// Include the child link with the queued data so the link cannot make the child visible before its data.
+		let parent = process.parent.clone().filter(|_| process.link_parent);
+		let (account, options) = if parent.is_some() {
+			let account = session
+				.server
+				.components
+				.usage
+				.usage_account(session, &process.data.creator)
+				.await?;
+			let mut options = process.options.clone();
+			options.clear_location_and_tokens();
+			(account, options)
+		} else {
+			(None, tg::referent::Options::default())
+		};
+
 		// Create the record.
 		let data = process
 			.data
@@ -37,7 +53,7 @@ impl Component {
 			region: session.server.config.region.clone(),
 		});
 		let arg = tangram_index::process::put::Arg {
-			account: None,
+			account,
 			boot,
 			cached: false,
 			captures,
@@ -56,9 +72,9 @@ impl Component {
 			location: Some(location),
 			log: None,
 			metadata: tg::process::Metadata::default(),
-			options: tg::referent::Options::default(),
+			options,
 			output: None,
-			parent: None,
+			parent,
 			permissions,
 			principal: tg::Principal::Process(id),
 			sandbox: Some(sandbox.clone()),

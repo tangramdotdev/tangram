@@ -625,7 +625,9 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 	) -> tg::Result<Option<tangram_index::process::Process>> {
-		if let Some(process) = session.server.index.try_get_process(id).await? {
+		if let Some(process) = session.server.index.try_get_process(id).await?
+			&& process.status.is_some()
+		{
 			return Ok(Some(process));
 		}
 		session
@@ -670,8 +672,12 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 	) -> tg::Result<Option<(tangram_index::process::Process, Option<tg::process::Data>)>> {
+		// A child link can reach the index before the holder writes the process data.
 		if let Some(output) = session.server.index.try_get_process_with_data(id).await? {
-			return Ok(Some(output));
+			if output.1.is_some() {
+				return Ok(Some(output));
+			}
+			tangram_server_core::checkpoint!(session.server, "process.get.index.incomplete", process = %id).await;
 		}
 		session
 			.server

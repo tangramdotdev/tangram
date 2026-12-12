@@ -337,6 +337,11 @@ pub struct Process {
 	#[tangram_serialize(id = 7, default, skip_serializing_if = "Vec::is_empty")]
 	pub leases: Vec<tg::process::Lease>,
 
+	/// Whether the queued write links the process to its parent. A candidate racing a cache lookup waits until the spawn chooses a child.
+	#[serde(default, skip_serializing_if = "is_default")]
+	#[tangram_serialize(id = 8, default, skip_serializing_if = "is_default")]
+	pub link_parent: bool,
+
 	/// The stdio opens that the runner services when the process starts, as if each arrived over process control.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(id = 2, default, skip_serializing_if = "Vec::is_empty")]

@@ -244,15 +244,20 @@ impl Scheduler {
 					.await?;
 				let process = match &request.process {
 					Some(process) if status.is_starting() => {
-						let process = self.server.components.process.create_queued_process_arg(
-							&session,
-							process,
-							id,
-							Some(request.boot),
-							now,
-							permissions,
-							request.public,
-						)?;
+						let process = self
+							.server
+							.components
+							.process
+							.create_queued_process_arg(
+								&session,
+								process,
+								id,
+								Some(request.boot),
+								now,
+								permissions,
+								request.public,
+							)
+							.await?;
 						Some(Box::new(process))
 					},
 					_ => None,

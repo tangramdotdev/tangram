@@ -345,6 +345,7 @@ impl Component {
 			id,
 			lease,
 			leases,
+			link_parent: _,
 			open,
 			options,
 			parent,

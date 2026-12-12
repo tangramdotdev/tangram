@@ -12,6 +12,7 @@ pub struct Entry {
 pub struct Process {
 	pub debug: Option<tg::process::Debug>,
 	pub host: String,
+	pub indexed: bool,
 	pub inner_token: Option<String>,
 	pub location: Option<tg::Location>,
 	pub owner: tg::Principal,

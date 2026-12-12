@@ -892,6 +892,7 @@ mod tests {
 			id: Some(id.clone()),
 			lease: tg::process::Lease::new(),
 			leases: Vec::new(),
+			link_parent: false,
 			open: Vec::new(),
 			options: tg::referent::Options::default(),
 			parent: None,

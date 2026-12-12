@@ -27,6 +27,7 @@ pub(super) struct PrepareOutput {
 	/// The stdio streams that an attach declared, which the runner of a scheduled process opens when the process starts.
 	pub open: Option<crate::attach::service::Open>,
 
+	pub parent_indexed: bool,
 	pub parent_sandbox: Option<tg::sandbox::Id>,
 }
 
@@ -170,8 +171,12 @@ impl Component {
 				.map(|process| process.sandbox.clone())
 		});
 
+		let parent_indexed = authenticated_process
+			.as_ref()
+			.is_some_and(|process| process.indexed);
 		let output = PrepareOutput {
 			open: None,
+			parent_indexed,
 			parent_sandbox,
 		};
 
@@ -209,11 +214,6 @@ impl Component {
 	) -> tg::Result<
 		BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::process::spawn::Output>>>>,
 	> {
-		let PrepareOutput {
-			open,
-			parent_sandbox,
-		} = prepare_output;
-
 		// Create the progress.
 		let capacity = session.server.config.progress.channel_capacity;
 		let progress = tg::progress::Handle::new(capacity);
@@ -227,7 +227,7 @@ impl Component {
 			move |_| {
 				async move {
 					match component
-						.try_spawn_process_task(&session, arg, parent_sandbox, open, &progress)
+						.try_spawn_process_task(&session, arg, prepare_output, &progress)
 						.boxed()
 						.await
 					{
@@ -257,10 +257,15 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: tg::process::spawn::Arg,
-		parent_sandbox: Option<tg::sandbox::Id>,
-		mut open: Option<crate::attach::service::Open>,
+		prepare_output: PrepareOutput,
 		progress: &tg::progress::Handle<Option<tg::process::spawn::Output>>,
 	) -> tg::Result<Option<tg::process::spawn::Output>> {
+		let PrepareOutput {
+			mut open,
+			parent_indexed,
+			parent_sandbox,
+		} = prepare_output;
+
 		// Determine whether the spawn tries the other locations, one at a time, when a location declines it. A spawn with an explicit location, into an existing sandbox, or that only gets a cached process tries one location.
 		let walk = (arg.location.is_none() || arg.parent.is_some())
 			&& !matches!(arg.sandbox, Some(tg::Either::Right(_)))
@@ -324,7 +329,9 @@ impl Component {
 					tracing::info!(cached = output.cached, parent = arg.parent.as_ref().map(ToString::to_string), process = %id, "scheduled the process");
 				},
 			}
-			self.spawn_process_add_child(session, &arg, output).await?;
+
+			self.spawn_process_add_child(session, &arg, output, parent_indexed)
+				.await?;
 		}
 		if let Some(guard) = &mut lease_guard {
 			guard.disarm();

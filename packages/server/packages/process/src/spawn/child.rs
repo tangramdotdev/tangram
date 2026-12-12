@@ -8,6 +8,7 @@ pub(super) struct AddProcessChildArg<'a> {
 	pub child: &'a tg::process::Id,
 	pub command: &'a tg::command::Id,
 	pub lease: Option<&'a tg::process::Lease>,
+	pub linked: bool,
 	pub location: Option<&'a tg::Location>,
 	pub options: &'a tg::referent::Options,
 	pub outcome: Option<&'a tg::process::outcome::Data>,
@@ -46,8 +47,10 @@ impl Component {
 			.state()
 			.try_get_process_sandbox(&parent)
 		else {
-			self.index_process_child(session, &parent, &data, &command, None, arg.outcome)
-				.await?;
+			if !arg.linked {
+				self.index_process_child(session, &parent, &data, &command, None, arg.outcome)
+					.await?;
+			}
 			return Ok(());
 		};
 		let parent_sandbox = session
