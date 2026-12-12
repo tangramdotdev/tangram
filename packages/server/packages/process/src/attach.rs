@@ -414,7 +414,7 @@ impl Component {
 			) = &message
 			{
 				notify = None;
-				self.spawn_process_add_child(session, spawn_arg, output)
+				self.spawn_process_add_child(session, spawn_arg, output, false)
 					.await?;
 				spawned.store(true, Ordering::SeqCst);
 			}

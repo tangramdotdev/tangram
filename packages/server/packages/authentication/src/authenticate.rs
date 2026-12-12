@@ -45,6 +45,7 @@ impl Component {
 			return Ok(Some(Process {
 				debug: process.data.debug.clone(),
 				host: process.data.host.clone(),
+				indexed: false,
 				inner_token: process.inner_token.borrow().clone(),
 				location: Some(sandbox.location.clone()),
 				owner: process.data.owner.clone(),
@@ -63,8 +64,8 @@ impl Component {
 			.process
 			.try_get_process_with_data_from_index(session, id)
 			.await?;
-		let data = if let Some(data) = indexed.and_then(|(_, data)| data) {
-			data
+		let (data, indexed) = if let Some(data) = indexed.and_then(|(_, data)| data) {
+			(data, true)
 		} else {
 			// A request can arrive before Start has submitted the process to the index.
 			let Some(process) = session
@@ -77,7 +78,7 @@ impl Component {
 			else {
 				return Ok(None);
 			};
-			process.data
+			(process.data, false)
 		};
 		let location = session
 			.server
@@ -90,6 +91,7 @@ impl Component {
 		Ok(Some(Process {
 			debug: data.debug,
 			host: data.host,
+			indexed,
 			inner_token: None,
 			location,
 			owner: data.owner,

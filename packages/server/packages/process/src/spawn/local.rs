@@ -25,6 +25,8 @@ pub(super) struct Output {
 
 	pub lease: Option<tg::process::Lease>,
 
+	pub link_parent: bool,
+
 	pub parent: Option<tg::process::Id>,
 
 	pub parent_sandbox: Option<tg::sandbox::Id>,
@@ -454,6 +456,12 @@ impl Component {
 		Ok(())
 	}
 
+	/// Link the process when it is queued only if a cache hit cannot replace it.
+	fn spawn_process_links_parent(arg: &tg::process::spawn::Arg) -> bool {
+		arg.parent.is_some()
+			&& (arg.cached == Some(false) || !Self::spawn_process_is_cacheable(arg))
+	}
+
 	pub(super) fn spawn_process_is_cacheable(arg: &tg::process::spawn::Arg) -> bool {
 		let cacheable = if let Some(tg::Either::Left(sandbox)) = &arg.sandbox {
 			sandbox.mounts.is_empty() && sandbox.network.is_none()
@@ -723,6 +731,7 @@ impl Component {
 			data,
 			id,
 			lease: None,
+			link_parent: !runner_derives_id && Self::spawn_process_links_parent(spawn_arg),
 			parent: spawn_arg.parent.clone(),
 			parent_sandbox: parent_sandbox.cloned(),
 			process_token,
@@ -735,15 +744,22 @@ impl Component {
 		Ok(output)
 	}
 
+	fn spawn_process_output_is_local(
+		session: &Session,
+		output: &tg::process::spawn::Output,
+	) -> bool {
+		matches!(
+			&output.location,
+			Some(tg::Location::Local(tg::location::Local { region }))
+				if region.as_deref().is_none_or(|region| Some(region) == session.server.config.region.as_deref())
+		)
+	}
+
 	pub(super) async fn spawn_process_add_tokens(
 		session: &Session,
 		output: &mut tg::process::spawn::Output,
 	) -> tg::Result<()> {
-		let local = matches!(
-			&output.location,
-			Some(tg::Location::Local(tg::location::Local { region }))
-				if region.as_deref().is_none_or(|region| Some(region) == session.server.config.region.as_deref())
-		);
+		let local = Self::spawn_process_output_is_local(session, output);
 		let Some(id) = output.process.as_ref().right().cloned() else {
 			return Ok(());
 		};
@@ -796,6 +812,7 @@ impl Component {
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
 		output: &tg::process::spawn::Output,
+		parent_indexed: bool,
 	) -> tg::Result<()> {
 		let Some(parent) = &arg.parent else {
 			return Ok(());
@@ -814,11 +831,18 @@ impl Component {
 			parent = %parent,
 		)
 		.await;
+
+		// The queued write can link the child only if the parent was already indexed in this region when the spawn began.
+		let linked = parent_indexed
+			&& !output.cached
+			&& Self::spawn_process_links_parent(arg)
+			&& Self::spawn_process_output_is_local(session, output);
 		self.add_process_child(session, AddProcessChildArg {
 			cached: output.cached,
 			child,
 			command,
 			lease: output.lease.as_ref(),
+			linked,
 			location: output.location.as_ref(),
 			options: &arg.command.options,
 			outcome: output.outcome.as_ref(),

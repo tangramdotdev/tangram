@@ -176,6 +176,7 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 		id: Some(process.clone()),
 		lease: tg::process::Lease::new(),
 		leases: Vec::new(),
+		link_parent: false,
 		open: Vec::new(),
 		options: tg::referent::Options::default(),
 		parent: None,

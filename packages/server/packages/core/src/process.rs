@@ -268,16 +268,16 @@ pub trait Component: crate::Component {
 		clippy::too_many_arguments,
 		reason = "the queued record has this many inputs"
 	)]
-	fn create_queued_process_arg(
-		&self,
-		session: &Session,
-		process: &tg::runner::control::Process,
-		sandbox: &tg::sandbox::Id,
+	fn create_queued_process_arg<'a>(
+		&'a self,
+		session: &'a Session,
+		process: &'a tg::runner::control::Process,
+		sandbox: &'a tg::sandbox::Id,
 		boot: Option<u64>,
 		now: i64,
 		permissions: bool,
 		public: bool,
-	) -> tg::Result<tangram_index::process::put::Arg>;
+	) -> BoxFuture<'a, tg::Result<tangram_index::process::put::Arg>>;
 
 	fn expire_process_log_cache<'a>(
 		&'a self,

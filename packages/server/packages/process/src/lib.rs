@@ -543,17 +543,18 @@ impl tangram_server_core::process::Component for Component {
 			.boxed()
 	}
 
-	fn create_queued_process_arg(
-		&self,
-		session: &tangram_server_core::Session,
-		process: &tg::runner::control::Process,
-		sandbox: &tg::sandbox::Id,
+	fn create_queued_process_arg<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		process: &'a tg::runner::control::Process,
+		sandbox: &'a tg::sandbox::Id,
 		boot: Option<u64>,
 		now: i64,
 		permissions: bool,
 		public: bool,
-	) -> tg::Result<tangram_index::process::put::Arg> {
+	) -> BoxFuture<'a, tg::Result<tangram_index::process::put::Arg>> {
 		Self::create_queued_process_arg(session, process, sandbox, boot, now, permissions, public)
+			.boxed()
 	}
 
 	fn expire_process_log_cache<'a>(

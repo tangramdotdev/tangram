@@ -187,15 +187,20 @@ impl Scheduler {
 			.clone()
 			.ok_or_else(|| tg::error!("expected the process's ID"))?;
 		let now = self.server.clock.unix_timestamp();
-		let record = self.server.components.process.create_queued_process_arg(
-			&session,
-			process,
-			&spawn.sandbox,
-			spawn.arg.boot,
-			now,
-			true,
-			spawn.arg.public,
-		)?;
+		let record = self
+			.server
+			.components
+			.process
+			.create_queued_process_arg(
+				&session,
+				process,
+				&spawn.sandbox,
+				spawn.arg.boot,
+				now,
+				true,
+				spawn.arg.public,
+			)
+			.await?;
 
 		// Create the entry, which stores the spawn without the process's token, which a restarted scheduler creates again.
 		let mut stored = spawn.clone();

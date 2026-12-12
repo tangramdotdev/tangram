@@ -107,8 +107,10 @@ impl Component {
 		tangram_server_core::checkpoint!(
 			server,
 			"index.write.finished",
+			child_process,
 			command_object_permission,
-			finished_process
+			finished_process,
+			started_process
 		)
 		.await;
 		let result = result?.map(|_| ());

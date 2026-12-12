@@ -279,6 +279,7 @@ impl Component {
 			id,
 			lease,
 			leases: Vec::new(),
+			link_parent: output.link_parent,
 			open: Vec::new(),
 			options,
 			parent,
@@ -495,7 +496,8 @@ impl Component {
 	) -> tg::Result<()> {
 		let now = session.server.clock.unix_timestamp();
 		let record =
-			Self::create_queued_process_arg(session, process, sandbox, boot, now, true, public)?;
+			Self::create_queued_process_arg(session, process, sandbox, boot, now, true, public)
+				.await?;
 		let arg = tangram_index::write::Arg {
 			writes: vec![tangram_index::Write::PutProcess(Box::new(record))],
 		};
