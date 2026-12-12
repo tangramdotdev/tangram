@@ -145,13 +145,8 @@ impl Component {
 		// Associate the command and outcome objects with their syncs, both for the capture and in the stored data.
 		let process_principal = tg::Principal::Process(id.clone());
 		let mut token_data = arg.data.clone();
-		if let Some(sync) = &command_sync {
-			Self::add_process_command_sync_tokens(
-				session,
-				&process_principal,
-				&mut token_data,
-				&sync.node,
-			)?;
+		if let Some((principal, sync)) = &command_sync {
+			Self::add_process_command_sync_tokens(session, principal, &mut token_data, sync)?;
 		}
 		if let Some(sync) = &outcome_sync {
 			Self::add_process_outcome_sync_tokens(
@@ -165,13 +160,8 @@ impl Component {
 		// Preserve the child authorization tokens separately from the canonical process data, and keep only the local scoped sync tokens.
 		let children = arg.data.children.take();
 		arg.data = arg.data.without_location_and_tokens_except_sync();
-		if let Some(sync) = &command_sync {
-			Self::add_process_command_sync_tokens(
-				session,
-				&process_principal,
-				&mut arg.data,
-				&sync.node,
-			)?;
+		if let Some((principal, sync)) = &command_sync {
+			Self::add_process_command_sync_tokens(session, principal, &mut arg.data, sync)?;
 		}
 		if let Some(sync) = &outcome_sync {
 			Self::add_process_outcome_sync_tokens(

@@ -11,7 +11,7 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		arg: tg::process::control::FinishClientRequestArg,
-		command_sync: Option<tg::Referent<tg::sync::Id>>,
+		command_sync: Option<(tg::Principal, tg::sync::Id)>,
 		outcome_sync: Option<tg::Referent<tg::sync::Id>>,
 	) -> tg::Result<tg::process::control::FinishServerResponseOutput> {
 		Self::spawn_publish_process_status_task(&session.server, id);
@@ -102,7 +102,7 @@ impl Component {
 		let subtree = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
-		let mut create_token = |object: &tg::object::Id| {
+		let mut create_token = |object: &tg::object::Id, _: &mut tg::authorization::Tokens| {
 			session
 				.server
 				.components
@@ -120,7 +120,9 @@ impl Component {
 				Self::add_tokens_to_process_get_command(session, command, &mut create_token)?;
 			},
 			tg::Either::Right(id) => {
-				if let Some(token) = create_token(&id.clone().into())? {
+				if let Some(token) =
+					create_token(&id.clone().into(), &mut data.command.options.tokens)?
+				{
 					let resource = tg::Id::from(id.clone());
 					data.command
 						.options
@@ -142,7 +144,7 @@ impl Component {
 		let subtree = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
-		let mut create_token = |object: &tg::object::Id| {
+		let mut create_token = |object: &tg::object::Id, _: &mut tg::authorization::Tokens| {
 			session
 				.server
 				.components
@@ -161,7 +163,9 @@ impl Component {
 					Self::add_tokens_to_process_get_error(session, error, &mut create_token)?;
 				},
 				tg::Either::Right(id) => {
-					if let Some(token) = create_token(&id.clone().into())? {
+					if let Some(token) =
+						create_token(&id.clone().into(), &mut error.options.tokens)?
+					{
 						let resource = tg::Id::from(id.clone());
 						error.options.tokens.insert_local_authorization(token);
 						error.options.tokens.normalize(Some(&resource));
@@ -170,7 +174,7 @@ impl Component {
 			}
 		}
 		if let Some(log) = &mut data.log
-			&& let Some(token) = create_token(&log.node.clone().into())?
+			&& let Some(token) = create_token(&log.node.clone().into(), &mut log.options.tokens)?
 		{
 			let resource = tg::Id::from(log.node.clone());
 			log.options.tokens.insert_local_authorization(token);

@@ -771,8 +771,8 @@ impl Component {
 				.as_secs()
 				.to_i64()
 				.unwrap();
-		let mut create_token = |object: &tg::object::Id| {
-			Self::create_process_object_token(session, &proofs, object, expires_at)
+		let mut create_token = |object: &tg::object::Id, tokens: &mut tg::authorization::Tokens| {
+			Self::create_process_object_token(session, &proofs, object, tokens, expires_at)
 		};
 		if let Some(output) = &mut outcome.output {
 			session
@@ -782,7 +782,8 @@ impl Component {
 				.add_tokens_to_value_data(output, &mut create_token)?;
 		}
 		if let Some(tg::Either::Right(error)) = &mut outcome.error
-			&& let Some(token) = create_token(&error.node.clone().into())?
+			&& let Some(token) =
+				create_token(&error.node.clone().into(), &mut error.options.tokens)?
 		{
 			error.options.tokens.insert_local_authorization(token);
 		}

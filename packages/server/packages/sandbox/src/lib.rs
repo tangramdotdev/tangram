@@ -175,6 +175,12 @@ impl tangram_server_core::Component for Component {
 }
 
 impl tangram_server_core::sandbox::Component for Component {
+	fn try_get_sandbox_control_runner<'a>(
+		&'a self,
+		id: &'a tg::sandbox::Id,
+	) -> BoxFuture<'a, tg::Result<Option<tg::runner::Id>>> {
+		self.try_get_sandbox_control_runner(id).boxed()
+	}
 	fn authorize_with_sandbox_control_service<'a>(
 		&'a self,
 		_session: &'a tangram_server_core::Session,

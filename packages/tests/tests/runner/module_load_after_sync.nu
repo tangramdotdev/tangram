@@ -3,7 +3,7 @@ use ../../util/vfs.nu
 
 vfs skip_unless_supported
 
-# A delayed import must retain authorization after the command sync expires.
+# A delayed import must retain authorization after the command is indexed.
 let root_token = random chars
 let remote = server spawn --name remote --config {
 	advanced: { checkpoints: true },
@@ -57,21 +57,20 @@ for graph in [false true] {
 	}
 	tg --url $runner.url checkpoint wait runner.process.start $start_watch | ignore
 	tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
-	let sync = tg --url $runner.url checkpoint wait runner.process.command.sync.started $command_watch | from json | get params.sync
-	let params = { subject: $"syncs.service.($sync)" } | to json --raw
-	let stopped_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.stopped --params $params | from json | get watch
+	tg --url $runner.url checkpoint wait runner.process.command.sync.started $command_watch | ignore
+	let finished = checkpoint watch runner.process.command.sync.finished --url $runner.url
 	tg --url $runner.url checkpoint continue runner.process.command.sync.started $command_watch 0
 	tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $command_watch
 
-	# Hold the gate child, which delays the import, until the command sync expires.
+	# Hold the gate child until the command is indexed.
 	tg --url $runner.url checkpoint wait runner.process.start $start_watch | ignore
-	tg --url $remote.url --token $root_token checkpoint wait sync.service.stopped $stopped_watch | ignore
-	tg --url $remote.url --token $root_token checkpoint continue sync.service.stopped $stopped_watch 0
-	tg --url $remote.url --token $root_token checkpoint unwatch sync.service.stopped $stopped_watch
+	checkpoint pass $finished | ignore
+	checkpoint unwatch $finished
+	tg --url $remote.url --token $root_token index
 	tg --url $runner.url checkpoint continue runner.process.start $start_watch 1
 	tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
 
-	# The import succeeds after the command sync expires.
+	# The import succeeds after the command is indexed.
 	let output = job recv --tag $build --timeout 90sec
 	success $output 'a later import should retain command authorization'
 	assert equal ($output.stdout | str trim) '1'

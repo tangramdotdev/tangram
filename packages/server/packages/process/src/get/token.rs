@@ -106,8 +106,8 @@ impl Component {
 
 		// Verify the objects as the process, so that a token authorizes only what the process has proven.
 		let proofs = Self::verify_process_objects(session, id, objects).await?;
-		let mut create_token = |object: &tg::object::Id| {
-			Self::create_process_object_token(session, &proofs, object, object_expires_at)
+		let mut create_token = |object: &tg::object::Id, tokens: &mut tg::authorization::Tokens| {
+			Self::create_process_object_token(session, &proofs, object, tokens, object_expires_at)
 		};
 
 		if command {
@@ -116,7 +116,9 @@ impl Component {
 					Self::add_tokens_to_process_get_command(session, command, &mut create_token)?;
 				},
 				tg::Either::Right(id) => {
-					if let Some(token) = create_token(&id.clone().into())? {
+					if let Some(token) =
+						create_token(&id.clone().into(), &mut data.command.options.tokens)?
+					{
 						let resource = tg::Id::from(id.clone());
 						data.command
 							.options
@@ -133,7 +135,9 @@ impl Component {
 					Self::add_tokens_to_process_get_error(session, data, &mut create_token)?;
 				},
 				tg::Either::Right(id) => {
-					if let Some(token) = create_token(&id.clone().into())? {
+					if let Some(token) =
+						create_token(&id.clone().into(), &mut error.options.tokens)?
+					{
 						error.options.tokens.insert_local_authorization(token);
 					}
 				},
@@ -141,7 +145,7 @@ impl Component {
 		}
 		if log
 			&& let Some(log) = &mut data.log
-			&& let Some(token) = create_token(&log.node.clone().into())?
+			&& let Some(token) = create_token(&log.node.clone().into(), &mut log.options.tokens)?
 		{
 			log.options.tokens.insert_local_authorization(token);
 		}
@@ -206,8 +210,8 @@ impl Component {
 
 		// Verify the objects as the process, so that a token authorizes only what the process has proven.
 		let proofs = Self::verify_process_objects(session, id, objects).await?;
-		let mut create_token = |object: &tg::object::Id| {
-			Self::create_process_object_token(session, &proofs, object, object_expires_at)
+		let mut create_token = |object: &tg::object::Id, tokens: &mut tg::authorization::Tokens| {
+			Self::create_process_object_token(session, &proofs, object, tokens, object_expires_at)
 		};
 		if error && let Some(error) = &mut outcome.error {
 			match error {
@@ -215,7 +219,9 @@ impl Component {
 					Self::add_tokens_to_process_get_error(session, data, &mut create_token)?;
 				},
 				tg::Either::Right(error) => {
-					if let Some(token) = create_token(&error.node.clone().into())? {
+					if let Some(token) =
+						create_token(&error.node.clone().into(), &mut error.options.tokens)?
+					{
 						error.options.tokens.insert_local_authorization(token);
 					}
 				},
@@ -239,7 +245,7 @@ impl Component {
 	) -> tg::Result<()> {
 		if let Some(artifact) = &data.executable.node.artifact {
 			let id = tg::object::Id::from(artifact.clone());
-			if let Some(token) = create_token(&id)? {
+			if let Some(token) = create_token(&id, &mut data.executable.options.tokens)? {
 				let resource = tg::Id::from(id);
 				data.executable
 					.options
@@ -259,7 +265,7 @@ impl Component {
 		}
 		if let Some(stdin) = &mut data.stdin {
 			let id = tg::object::Id::from(stdin.node.clone());
-			if let Some(token) = create_token(&id)? {
+			if let Some(token) = create_token(&id, &mut stdin.options.tokens)? {
 				let resource = tg::Id::from(id);
 				stdin.options.tokens.insert_local_authorization(token);
 				stdin.options.tokens.normalize(Some(&resource));
@@ -302,7 +308,9 @@ impl Component {
 					Self::add_tokens_to_process_get_error(session, error, create_token)?;
 				},
 				tg::Either::Right(id) => {
-					if let Some(token) = create_token(&id.clone().into())? {
+					if let Some(token) =
+						create_token(&id.clone().into(), &mut source.options.tokens)?
+					{
 						let resource = tg::Id::from(id.clone());
 						source.options.tokens.insert_local_authorization(token);
 						source.options.tokens.normalize(Some(&resource));
@@ -325,7 +333,8 @@ impl Component {
 		let mut permissions = tg::authorization::permission::object::Set::NODE;
 		permissions.insert(tg::authorization::permission::object::Set::SUBTREE);
 		let permissions = tg::authorization::permission::Set::Object(permissions);
-		let storage = tangram_server_core::verify::empty_storage(permissions);
+		// Check storage in the same batch before removing a token that can locate an in-progress push.
+		let storage = tg::storage::Set::Object(tg::object::storage::Set::SUBTREE);
 		let objects = objects.into_iter().collect::<Vec<_>>();
 		let args = objects
 			.iter()
@@ -348,6 +357,7 @@ impl Component {
 		session: &Session,
 		proofs: &BTreeMap<tg::object::Id, tangram_server_core::verify::Output>,
 		object: &tg::object::Id,
+		tokens: &mut tg::authorization::Tokens,
 		expires_at: i64,
 	) -> tg::Result<Option<tg::authorization::Token>> {
 		let Some(proof) = proofs.get(object) else {
@@ -363,6 +373,26 @@ impl Component {
 			permissions,
 			expires_at,
 		)?;
+
+		// A direct permission alone cannot tell a reader where to wait for missing bytes.
+		if let Some(direct) = &token
+			&& proof
+				.storage
+				.contains(tg::storage::Set::Object(tg::object::storage::Set::SUBTREE))
+			&& let Some(mut entry) = tokens.remove_local()
+		{
+			entry.authorization.retain(|existing| {
+				!existing.body.is_scoped()
+					|| existing.body.resource != direct.body.resource
+					|| existing.body.expires_at > direct.body.expires_at
+					|| !existing
+						.body
+						.permissions
+						.iter()
+						.all(|permission| direct.body.authorizes(*permission))
+			});
+			tokens.set_local(entry);
+		}
 
 		Ok(token)
 	}

@@ -6,6 +6,7 @@ fn pending_orders_by_priority_then_fifo_sequence() {
 		kind: Kind::Persisted(Persisted {
 			done: None,
 			push: tangram_index::runner::push::Push {
+				principal: None,
 				created_at: 0,
 				join: tg::sync::Join::Process(tg::sync::join::Process {
 					id: tg::process::Id::new(),

@@ -128,6 +128,18 @@ impl Component {
 		if let Some(process) = &authenticated_process
 			&& let tg::Principal::Process(id) = &session.context.principal
 		{
+			if process.location.is_none()
+				&& let Some(runner) =
+					Self::try_get_process_sandbox_runner(session, &process.sandbox).await?
+			{
+				let sync = tg::sync::Id::with_runner(&runner);
+				Self::add_spawn_process_command_sync_tokens(
+					session,
+					&session.context.principal,
+					&mut arg.command,
+					&sync,
+				)?;
+			}
 			arg.debug = process.debug.clone();
 			arg.parent = Some(id.clone());
 			arg.location = process.location.clone().map(Into::into);
