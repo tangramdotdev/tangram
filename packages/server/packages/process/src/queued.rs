@@ -61,6 +61,7 @@ impl Component {
 			parent: None,
 			permissions,
 			principal: tg::Principal::Process(id),
+			require_match: false,
 			sandbox: Some(sandbox.clone()),
 			sequence: 0,
 			storage: tg::process::storage::Set::NODE,

@@ -26,6 +26,7 @@ async fn process_location_survives_partial_and_finished_updates() {
 			parent: None,
 			permissions: Vec::new(),
 			principal: tg::Principal::Process(id.clone()),
+			require_match: false,
 			sandbox: None,
 			sequence: 0,
 			storage: tg::process::storage::Set::NODE,

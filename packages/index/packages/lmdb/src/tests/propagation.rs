@@ -227,6 +227,7 @@ fn process_arg(
 		parent: None,
 		permissions: Vec::new(),
 		principal: tg::Principal::Process(id),
+		require_match: false,
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,

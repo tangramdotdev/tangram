@@ -607,6 +607,7 @@ impl Component {
 			parent: parent.clone(),
 			permissions: Vec::new(),
 			principal: tg::Principal::Process(id.clone()),
+			require_match: false,
 			sandbox: Some(sandbox_id.clone()),
 			sequence,
 			storage: tg::process::storage::Set::NODE,

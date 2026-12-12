@@ -78,6 +78,7 @@ async fn cleans_versions_after_collecting_their_objects_and_processes() {
 			parent: None,
 			permissions: Vec::new(),
 			principal: tg::Principal::Process(id),
+			require_match: false,
 			sandbox: None,
 			sequence: 0,
 			storage: tg::process::storage::Set::NODE,

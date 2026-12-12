@@ -17,6 +17,40 @@ struct State {
 }
 
 #[test]
+fn a_sync_matches_the_first_finish_and_the_first_child_list() {
+	let id = tg::process::Id::new();
+	let sandbox = tg::sandbox::Id::new();
+	let finished = arg(&id, data(&sandbox, tg::process::Status::Finished));
+	for principal in [tg::Principal::Process(id.clone()), tg::Principal::Root] {
+		// Write the process before its children are known.
+		let mut state = State::default();
+		apply(&mut state, 0, &finished, None);
+
+		// Supply the first list and then repeat the matching put.
+		let mut incoming = finished.clone();
+		incoming.principal = principal;
+		incoming.require_match = true;
+		incoming.children = Some(Vec::new());
+		apply(&mut state, 1, &incoming, None);
+		assert!(state.process.as_ref().unwrap().set.children);
+		assert!(incoming.compares_children(state.process.as_ref()));
+		apply(&mut state, 2, &incoming, None);
+
+		// Reject a different finish and a different child list.
+		let mut different = incoming.clone();
+		different.data.as_mut().unwrap().exit = Some(1);
+		apply(&mut state, 3, &different, None);
+		let child = tg::process::data::Child {
+			cached: false,
+			process: tg::Referent::with_node(tg::process::Id::new()),
+		};
+		incoming.children = Some(vec![child]);
+		apply(&mut state, 4, &incoming, None);
+		assert_eq!(state.rejected, BTreeSet::from([3, 4]));
+	}
+}
+
+#[test]
 fn the_lifecycle_writes_of_a_process_converge_in_every_order() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
@@ -548,6 +582,7 @@ fn arg(id: &tg::process::Id, data: tg::process::Data) -> Arg {
 		parent: None,
 		permissions: Vec::new(),
 		principal: tg::Principal::Process(id.clone()),
+		require_match: false,
 		sandbox: None,
 		sequence: 0,
 		storage: Set::NODE,

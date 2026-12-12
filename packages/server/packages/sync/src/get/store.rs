@@ -25,8 +25,9 @@ pub struct ObjectNode {
 }
 
 pub struct ProcessNode {
+	pub data: tg::process::Data,
+	pub eager: bool,
 	pub id: tg::process::Id,
-	pub bytes: Bytes,
 	pub metadata: Option<tg::process::Metadata>,
 }
 
@@ -258,30 +259,16 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &State,
-		nodes: Vec<ProcessNode>,
+		batch: Vec<ProcessNode>,
 	) -> tg::Result<()> {
-		// Deserialize all processes.
-		let count = nodes.len();
-		let batch: Vec<(
-			tg::process::Id,
-			tg::process::Data,
-			Option<tg::process::Metadata>,
-		)> = nodes
-			.into_iter()
-			.map(|node| {
-				let data = serde_json::from_slice(&node.bytes).map_err(|error| {
-					tg::error!(!error, "failed to deserialize the process data")
-				})?;
-				tangram_server_process_common::validate_process_data(&data)?;
-				Ok((node.id, data, node.metadata))
-			})
-			.collect::<tg::Result<_>>()?;
-
 		// Write the processes to the index.
 		let now = session.server.clock.unix_timestamp();
 		let put_processes: Vec<_> = batch
 			.iter()
-			.map(|(id, data, metadata)| {
+			.map(|node| {
+				let ProcessNode {
+					data, id, metadata, ..
+				} = node;
 				Ok(tangram_index::process::put::Arg {
 					account: None,
 					boot: None,
@@ -317,6 +304,7 @@ impl Component {
 					.flatten()
 					.collect(),
 					principal: session.context.principal.clone(),
+					require_match: true,
 					sandbox: None,
 					sequence: 0,
 					storage: tg::process::storage::Set::NODE,
@@ -346,41 +334,57 @@ impl Component {
 			.authorize_batch(
 				batch
 					.iter()
-					.map(|(id, _, _)| (tg::Referent::with_node(id.clone()), permission.into()))
+					.map(|node| (tg::Referent::with_node(node.id.clone()), permission.into()))
 					.collect::<Vec<_>>(),
 				Some(&state.id),
 			)
 			.await?;
 		tangram_server_core::authorization::check_exhaustion(&authorizations)?;
 
-		// Update the graph.
-		{
-			let mut graph = state.graph.lock().unwrap();
-			for ((id, data, metadata), authorization) in batch.iter().zip(&authorizations) {
-				let metadata = metadata.clone();
+		// Publish the accepted processes before requesting their descendants.
+		for (node, authorization) in batch.iter().zip(&authorizations) {
+			let (availability, local_tokens, remote_tokens) = {
+				let mut graph = state.graph.lock().unwrap();
 				let arg = UpdateProcessLocalArg {
-					data: Some(data),
-					id,
+					data: Some(&node.data),
+					id: &node.id,
 					marked: Some(true),
-					metadata,
+					metadata: node.metadata.clone(),
 					permissions: Some(authorization.permissions),
 					requested: None,
 					storage: Some(tg::process::storage::Set::NODE),
 				};
 				graph.update_process_local(arg);
-			}
+				if node.eager {
+					continue;
+				}
+				let id = tg::Id::from(node.id.clone());
+				(
+					graph.get_process_local_availability(&node.id),
+					graph.get_node_local_tokens(&id),
+					graph.get_node_remote_tokens(&id),
+				)
+			};
+			Self::sync_get_enqueue_process_children(
+				state,
+				&node.id,
+				&node.data,
+				Some(&availability),
+				&local_tokens,
+				&remote_tokens,
+			);
 		}
 
 		// Update the progress.
-		let processes = count.to_u64().unwrap();
+		let processes = batch.len().to_u64().unwrap();
 		state.progress.increment_transferred(processes, 0, 0);
-		for (id, _, _) in &batch {
+		for ProcessNode { id, .. } in &batch {
 			tangram_server_core::checkpoint!(session.server, "sync.get.store.process", id = %id)
 				.await;
 		}
 
 		let end = state.graph.lock().unwrap().end_local();
-		for (id, _, _) in &batch {
+		for ProcessNode { id, .. } in &batch {
 			tangram_server_core::checkpoint!(session.server, "sync.get.store.process.end", end, id = %id).await;
 		}
 		if end {
