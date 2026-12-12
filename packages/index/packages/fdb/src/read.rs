@@ -209,16 +209,13 @@ impl Index {
 		batch: &mut Option<tangram_index_verify::Batch>,
 	) -> tg::Result<ControlFlow<tangram_index::read::Response, fdb::FdbError>> {
 		let response = match request {
-			tangram_index::read::Request::VerifyBatch {
-				args,
-				config,
-				principal,
-			} => {
+			tangram_index::read::Request::VerifyBatch { args, config } => {
 				let batch = match batch {
 					Some(batch) => batch,
-					None => {
-						batch.insert(tangram_index_verify::Batch::new(args, *config, principal)?)
-					},
+					None => batch.insert(tangram_index_verify::Batch::with_principals(
+						args.clone(),
+						*config,
+					)?),
 				};
 				let result = Self::verify_batch_with_transaction(
 					verification_fact_cache,

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process checks in a dependency it has read through the VFS without an authorization search.
+# A process checks in a dependency it has read through the VFS without a permission search.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -33,7 +33,7 @@ for io in $transports {
 	}
 
 	let output = tg build $path | complete
-	success $output $'the process should check in the store path of the dependency it read over ($io) with authorization search disabled'
+	success $output $'the process should check in the store path of the dependency it read over ($io) with permission searches disabled'
 	let reference = tg read ($output.stdout | str trim) | str trim
 	assert equal (tg read $reference | str trim) 'dependency'
 	server stop $local

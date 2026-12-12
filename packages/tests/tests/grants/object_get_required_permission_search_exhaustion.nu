@@ -22,5 +22,5 @@ let object = tg --token $alice.token put --no-tokens 'tg.blob("existing object")
 tg --token $alice.token index
 let output = tg --token $bob.token object get --bytes $object | complete
 failure $output 'a required permission search without a proof should fail'
-assert ($output.stderr | str contains 'authorization search exhausted') 'the failure should report exhaustion instead of absence'
+assert ($output.stderr | str contains 'permission search exhausted') 'the failure should report exhaustion instead of absence'
 server stop $local

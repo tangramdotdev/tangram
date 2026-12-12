@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A child's output is readable through the tokens its wait returns when authorization searches are disabled.
+# A child's output is readable through the tokens its wait returns when permission searches are disabled.
 
 let local = server spawn --name local --config {
 	verification: {

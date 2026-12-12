@@ -63,6 +63,15 @@ impl Diagnostic {
 
 		self
 	}
+
+	#[must_use]
+	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
+		self.location = self
+			.location
+			.map(tg::module::data::Location::without_location_and_tokens_except_sync);
+
+		self
+	}
 }
 
 impl std::fmt::Display for Diagnostic {

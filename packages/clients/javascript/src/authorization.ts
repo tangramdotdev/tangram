@@ -36,7 +36,7 @@ export namespace Authorization {
 			return this.#data;
 		}
 
-		// Compare the resources and permissions without verifying signatures or expiration.
+		// Compare the resources, scopes, and permissions without verifying signatures or expiration.
 		covers(other: Token): boolean {
 			let a = this.body;
 			let b = other.body;
@@ -45,6 +45,9 @@ export namespace Authorization {
 				(a !== null &&
 					b !== null &&
 					a.resource === b.resource &&
+					a.root === b.root &&
+					a.subject === b.subject &&
+					a.sync === b.sync &&
 					b.permissions.every((permission) =>
 						this.authorizes(b.resource, permission),
 					))
@@ -61,7 +64,12 @@ export namespace Authorization {
 		}
 
 		authorizesObjectSubtree(resource: string): boolean {
-			return this.authorizes(resource, "object_subtree");
+			return (
+				this.body !== null &&
+				this.body.subject === null &&
+				this.body.sync === null &&
+				this.authorizes(resource, "object_subtree")
+			);
 		}
 	}
 
@@ -72,8 +80,17 @@ export namespace Authorization {
 	export type Body = {
 		readonly expiresAt: bigint;
 		readonly permissions: ReadonlyArray<string>;
+		readonly root: string | null;
+		readonly subject: string | null;
 		readonly resource: string;
+		readonly sync: string | null;
 	};
+
+	function scopeOf(body: Body): string | null {
+		return body.subject === null
+			? null
+			: JSON.stringify([body.subject, body.sync, body.root]);
+	}
 
 	export class Tokens {
 		#map: Map<string, Tokens.Entry>;
@@ -172,39 +189,51 @@ export namespace Authorization {
 				if (this.authorization.length <= 1) {
 					return;
 				}
-				let resources = new Map<string, Array<Token>>();
-				let authorization: Array<Token> = [];
 				let distinct = new Map(
 					this.authorization.map((token) => [token.toData(), token]),
 				);
+				let groups = new Map<string, Token[]>();
+				let scopes = new Set<string | null>();
+				let authorization: Token[] = [];
 				for (let token of [...distinct.values()].sort(compare)) {
-					let resource = token.body?.resource;
-					if (resource === undefined) {
+					let body = token.body;
+					if (body === null) {
 						authorization.push(token);
 						continue;
 					}
-					let proofs = resources.get(resource) ?? [];
-					if (proofs.some((existing) => existing.covers(token))) {
-						continue;
-					}
-					proofs = proofs.filter((existing) => !token.covers(existing));
-					proofs.push(token);
-					resources.set(resource, proofs);
-				}
-				for (let proofs of resources.values()) {
-					authorization.push(...proofs);
-				}
-				// Keep sync proofs so readers can wait for objects still being transferred.
-				if (
-					resource !== undefined &&
-					authorization.some((token) => token.authorizesObjectSubtree(resource))
-				) {
-					authorization = authorization.filter(
-						(token) =>
-							token.body?.resource.startsWith("syn_") ||
-							token.authorizesObjectSubtree(resource),
+					let scope = scopeOf(body);
+					if (
+						resource !== undefined &&
+						token.authorizes(resource, "object_subtree")
+					)
+						scopes.add(scope);
+					let key = JSON.stringify([body.resource, scope]);
+					let group = groups.get(key) ?? [];
+					if (group.some((proof) => proof.covers(token))) continue;
+					group = group.filter(
+						(proof) =>
+							!token.covers(proof) ||
+							(scope !== null &&
+								proof.body !== null &&
+								proof.body.expiresAt > body.expiresAt),
 					);
+					group.push(token);
+					groups.set(key, group);
 				}
+				for (let group of groups.values()) {
+					for (let proof of group) {
+						let body = proof.body;
+						if (
+							body !== null &&
+							body.resource !== resource &&
+							(scopes.has(null) || scopes.has(scopeOf(body)))
+						)
+							continue;
+						authorization.push(proof);
+					}
+				}
+				if (scopes.has(null))
+					authorization = authorization.filter((token) => token.body !== null);
 				authorization.sort((a, b) =>
 					a.toData() < b.toData() ? -1 : a.toData() > b.toData() ? 1 : 0,
 				);
@@ -276,7 +305,8 @@ export namespace Authorization {
 	): { body: Body; secretId: bigint; signature: Array<number> } => {
 		let bytes = decodeBase32(token);
 		let position = 0;
-		if (bytes[position++] !== 0) {
+		let version = bytes[position++];
+		if (version !== 0 && version !== 1) {
 			throw new Error("unsupported token version");
 		}
 		let expiration: bigint;
@@ -303,12 +333,41 @@ export namespace Authorization {
 				permissions.push(`${kind}_${name}`);
 			}
 		}
+		let root: string | null = null;
+		let subject: string | null = null;
+		let sync: string | null = null;
+		if (version === 1) {
+			if (kind !== "object" && kind !== "process") {
+				throw new Error("invalid scoped token resource");
+			}
+			let flags = bytes[position++];
+			if (flags === undefined || (flags !== 3 && flags !== 7)) {
+				throw new Error("invalid token flags");
+			}
+			[subject, position] = readSubject(bytes, position);
+			let syncKind: string;
+			[sync, syncKind, position] = readId(bytes, position);
+			if (syncKind !== "sync") throw new Error("invalid sync id");
+			if (flags === 7) {
+				let rootKind: string;
+				[root, rootKind, position] = readId(bytes, position);
+				if (kind !== "object" || rootKind !== "object")
+					throw new Error("invalid token root");
+			}
+		}
 		let secretId: bigint;
 		[secretId, position] = readUvarint(bytes, position);
 		if (position >= bytes.length) {
 			throw new Error("missing the signature");
 		}
-		let body = { expiresAt: expiration, permissions, resource };
+		let body = {
+			expiresAt: expiration,
+			permissions,
+			root,
+			subject,
+			resource,
+			sync,
+		};
 		let signature = bytes.slice(position);
 		return { body, secretId, signature };
 	};
@@ -397,6 +456,38 @@ export namespace Authorization {
 		return [id, resourceKind, position + 4 + length];
 	};
 
+	let readSubject = (
+		bytes: Array<number>,
+		position: number,
+	): [string, number] => {
+		let kind = bytes[position++];
+		if (kind === 0) {
+			return ["public", position];
+		}
+		if (kind === 4) {
+			return ["root", position];
+		}
+		let expectedPrefix = kind === undefined ? undefined : subjectPrefixes[kind];
+		if (expectedPrefix === undefined) {
+			throw new Error("invalid subject kind");
+		}
+		let id: string;
+		[id, , position] = readId(bytes, position);
+		if (!id.startsWith(`${expectedPrefix}_`)) {
+			throw new Error("invalid subject id");
+		}
+		return [id, position];
+	};
+
+	const subjectPrefixes: Record<number, string> = {
+		1: "grp",
+		2: "org",
+		3: "pcs",
+		5: "rnr",
+		6: "sbx",
+		7: "usr",
+	};
+
 	const idPrefixes: Record<number, string> = {
 		0: "blb",
 		1: "dir",
@@ -456,7 +547,7 @@ export namespace Authorization {
 			"subtree_output_objects",
 		],
 		sandbox: ["node", "parent"],
-		sync: ["read"],
+		sync: ["join"],
 		tag: ["admin", "read", "write"],
 		user: ["admin", "read", "write"],
 	};

@@ -13,7 +13,7 @@ use {
 		sync::{Arc, Mutex},
 	},
 	tokio::{
-		sync::{mpsc, watch},
+		sync::{Notify, mpsc, watch},
 		time::{Instant, MissedTickBehavior, interval},
 	},
 };
@@ -160,6 +160,16 @@ where
 
 	/// Send a request to the server of a subject and wait for its response. The server may start before or after the request is sent. Dropping the future cancels the request at the server.
 	pub async fn request(&self, subject: &str, request: Req) -> Result<Res, Error> {
+		self.request_with_ack(subject, request, None).await
+	}
+
+	/// Notify the caller whenever a server accepts the request, including after a reconnect.
+	pub async fn request_with_ack(
+		&self,
+		subject: &str,
+		request: Req,
+		ack: Option<&Notify>,
+	) -> Result<Res, Error> {
 		let mut stopped = self.stopped.subscribe();
 		if *stopped.borrow() {
 			return Err(Error::Stopped);
@@ -186,6 +196,9 @@ where
 					match output {
 						Output::Acknowledged => {
 							acknowledged = true;
+							if let Some(ack) = ack {
+								ack.notify_one();
+							}
 						},
 						Output::Pending => {},
 						Output::Ready(result) => {

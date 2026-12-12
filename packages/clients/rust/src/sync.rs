@@ -3,7 +3,7 @@ use {
 	bytes::Bytes,
 	futures::{prelude::*, stream::BoxStream},
 	serde_with::{DisplayFromStr, PickFirst, serde_as},
-	std::ops::ControlFlow,
+	std::{collections::BTreeMap, ops::ControlFlow},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
 	tangram_util::serde::{
@@ -158,6 +158,10 @@ pub struct Header {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 0, default, skip_serializing_if = "Option::is_none")]
 	pub sync: Option<tg::Referent<tg::sync::Id>>,
+
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[tangram_serialize(id = 1, default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub tokens: BTreeMap<tg::Id, tg::authorization::Token>,
 }
 
 #[derive(

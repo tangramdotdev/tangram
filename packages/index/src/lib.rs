@@ -59,6 +59,19 @@ pub trait Index:
 		args: &[crate::verify::Arg],
 		config: crate::verify::Config,
 		principal: &tg::Principal,
+	) -> impl Future<Output = tg::Result<Vec<crate::verify::Output>>> + Send {
+		let args = args
+			.iter()
+			.cloned()
+			.map(|arg| (principal.clone(), arg))
+			.collect();
+		self.verify_batch_with_principals(args, config)
+	}
+
+	fn verify_batch_with_principals(
+		&self,
+		args: Vec<(tg::Principal, crate::verify::Arg)>,
+		config: crate::verify::Config,
 	) -> impl Future<Output = tg::Result<Vec<crate::verify::Output>>> + Send;
 
 	fn verify(

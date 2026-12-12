@@ -89,7 +89,7 @@ impl Arg {
 impl Output {
 	pub fn into_result(self) -> tg::Result<Self> {
 		match self.outcome {
-			Outcome::Exhausted => Err(search_exhausted_error("the verification search exhausted")),
+			Outcome::Exhausted => Err(search_exhausted_error("the permission search exhausted")),
 			Outcome::Satisfied => Ok(self),
 			Outcome::Unsatisfied => Err(tg::error!("verification denied")),
 		}
@@ -107,7 +107,7 @@ impl PermissionsConfig {
 	pub fn validate(&self) -> tg::Result<()> {
 		if self.ancestor.page_size == 0 || self.descendant.page_size == 0 {
 			return Err(tg::error!(
-				"the verification search page size must be greater than zero"
+				"the permission search page size must be greater than zero"
 			));
 		}
 

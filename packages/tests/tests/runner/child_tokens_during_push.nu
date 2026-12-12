@@ -3,7 +3,7 @@ use ../../util/vfs.nu
 
 vfs skip_unless_supported
 
-# A child process that starts before its parent's command has finished being pushed to the remote must still be authorized by its tokens, when neither the remote nor the runner may search for authorization.
+# A child process that starts before its parent's command has finished being pushed to the remote must still be authorized by its tokens, when permission searches are disabled on both the remote and the runner.
 
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config {

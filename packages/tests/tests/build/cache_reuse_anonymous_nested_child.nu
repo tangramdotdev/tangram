@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Anonymous builds reuse cached nested child processes without requiring a verification search.
+# Anonymous builds reuse cached nested child processes without requiring a permission search.
 
 let search = {
 	ancestor: { max_depth: 0, max_edges: 32, max_nodes: 16, page_size: 32 },
@@ -38,4 +38,4 @@ success (tg wait $second.process | complete)
 let second_middle = tg process children --no-tokens $second.process | from json | get 0.process
 let second_leaf = tg process children --no-tokens $second_middle | from json | get 0.process
 
-assert equal $first_leaf $second_leaf "the nested child should be reused across anonymous builds without a verification search"
+assert equal $first_leaf $second_leaf "the nested child should be reused across anonymous builds without a permission search"

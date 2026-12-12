@@ -8,7 +8,7 @@ use {
 		path::{Path, PathBuf},
 		sync::Arc,
 	},
-	tangram_client::prelude::*,
+	tangram_client::{authorization::permission::object::Set, prelude::*},
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
 	tangram_ignore as ignore,
@@ -295,9 +295,7 @@ impl Component {
 
 				// Create and send the output.
 				let mut options = tg::referent::Options::with_path(path);
-				let permission = if object_permissions
-					.contains(tg::authorization::permission::object::Set::SUBTREE)
-				{
+				let permission = if object_permissions.contains(Set::SUBTREE) {
 					tg::authorization::permission::object::Permission::Subtree
 				} else {
 					tg::authorization::permission::object::Permission::Node
@@ -358,29 +356,94 @@ impl Component {
 			return;
 		}
 
-		let mut object_permissions = tg::authorization::permission::object::Set::empty();
+		// Verify tokens with a subject together before propagating permissions through the graph.
+		if token.body.is_scoped() {
+			graph
+				.tokens
+				.entry(id.clone())
+				.or_default()
+				.insert_local_authorization(token.clone());
+			return;
+		}
+
+		let object_permissions = Self::checkin_object_token_permissions(token);
+		Self::checkin_merge_object_permissions(graph, next, id, object_permissions);
+	}
+
+	fn checkin_object_token_permissions(token: &tg::authorization::Token) -> Set {
+		let mut permissions = Set::empty();
 		for permission in &token.body.permissions {
-			let tg::authorization::Permission::Object(permission) = permission else {
+			if let tg::authorization::Permission::Object(permission) = permission {
+				permissions.insert(Set::from_permission(*permission));
+			}
+		}
+		permissions
+	}
+
+	async fn checkin_verify_object_tokens(
+		session: &Session,
+		graph: &mut Graph,
+		next: usize,
+	) -> tg::Result<()> {
+		let mut ids = Vec::new();
+		let mut args = Vec::new();
+		for (id, tokens) in std::mem::take(&mut graph.tokens) {
+			let mut permissions = Set::empty();
+			for token in tokens.local_authorization() {
+				permissions.insert(Self::checkin_object_token_permissions(token));
+			}
+			permissions.remove(graph.object_permissions(&id));
+			if permissions.is_empty() {
 				continue;
-			};
-			object_permissions.insert(tg::authorization::permission::object::Set::from_permission(
-				*permission,
+			}
+			let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+			let permissions = tg::authorization::permission::Set::Object(permissions);
+			ids.push(id);
+			args.push((
+				session.context.principal.clone(),
+				resource,
+				permissions,
+				None,
 			));
 		}
-		Self::checkin_merge_object_permissions(graph, next, id, object_permissions);
+		if args.is_empty() {
+			return Ok(());
+		}
+
+		// Checkin can proceed without any permissions a failed sync could not prove.
+		let arg = tangram_server_core::authorization::BatchArg {
+			current_sync: None,
+			defer_sync_errors: true,
+			required: None,
+			search: true,
+		};
+		let outputs = session
+			.server
+			.authorize_batch(&session.context, args, arg)
+			.await?;
+		for (id, output) in std::iter::zip(ids, outputs) {
+			let tg::authorization::permission::Set::Object(permissions) = output.permissions else {
+				unreachable!()
+			};
+			if !permissions.is_empty() {
+				Self::checkin_merge_object_permissions(graph, next, &id, permissions);
+			}
+		}
+
+		Ok(())
 	}
 
 	fn checkin_merge_object_permissions(
 		graph: &mut Graph,
 		next: usize,
 		id: &tg::object::Id,
-		new_permissions: tg::authorization::permission::object::Set,
+		new_permissions: Set,
 	) -> usize {
 		let index = graph.get_or_create_object_node(id, next);
 		let permissions = &mut graph.nodes.get_mut(&index).unwrap().permissions;
 		permissions.insert(new_permissions);
-		if permissions.contains(tg::authorization::permission::object::Set::SUBTREE) {
-			permissions.insert(tg::authorization::permission::object::Set::NODE);
+		if permissions.contains(Set::SUBTREE) {
+			permissions.insert(Set::NODE);
 		}
 
 		index
@@ -680,6 +743,7 @@ impl Component {
 		Self::checkin_create_artifacts(create_artifacts_arg)?;
 
 		// Compute the permissions for the new objects.
+		Self::checkin_verify_object_tokens(session, &mut graph, next).await?;
 		Self::checkin_compute_permissions(&mut graph, &index_object_args, next)?;
 
 		// Check out.

@@ -756,7 +756,7 @@ impl Component {
 		sync: &tg::sync::Id,
 	) -> tg::Result<()> {
 		let put_sandbox_args = self
-			.sync_get_index_sandbox_args(session, &graph, public, sync)
+			.sync_get_index_sandbox_args(session, &graph, public)
 			.boxed()
 			.await?;
 		let arg = tangram_index::write::Arg {
@@ -853,23 +853,23 @@ impl Component {
 		let (
 			capture_writes,
 			put_checkout_args,
-			mut put_permission_args,
+			put_permission_args,
 			mut put_object_args,
 			put_process_args,
 			storage_roots,
 		) = {
 			let mut graph = graph.lock().unwrap();
-			let args = Self::sync_get_index_create_args(session, &graph, public, sync)
+			let args = Self::sync_get_index_create_args(session, &graph, public)
 				.map_err(|error| tg::error!(!error, "failed to create the index args"))?;
-			for arg in &args.0 {
-				match arg.resource.kind() {
+			for (resource, permissions) in &args.0 {
+				match resource.kind() {
 					tg::id::Kind::Process => graph.update_process_local_permissions(
-						&arg.resource.clone().try_into()?,
-						arg.permissions,
+						&resource.clone().try_into()?,
+						*permissions,
 					),
 					_ => graph.update_object_local_permissions(
-						&arg.resource.clone().try_into()?,
-						arg.permissions,
+						&resource.clone().try_into()?,
+						*permissions,
 					),
 				}
 			}
@@ -890,15 +890,12 @@ impl Component {
 			(
 				capture_writes,
 				put_checkout_args,
-				args.0,
 				args.1,
 				args.2,
+				args.3,
 				storage_roots,
 			)
 		};
-		if let Some(arg) = Self::sync_get_create_permission(session, &sync.clone().into(), None)? {
-			put_permission_args.push(arg);
-		}
 
 		// Put the account's storage entries for the process storage roots.
 		let mut account_writes = Vec::new();
@@ -982,7 +979,6 @@ impl Component {
 		session: &Session,
 		graph: &Arc<Mutex<Graph>>,
 		public: bool,
-		sync: &tg::sync::Id,
 	) -> tg::Result<Vec<tangram_index::sandbox::put::Arg>> {
 		// Get the sandbox messages.
 		let messages = graph
@@ -1013,15 +1009,38 @@ impl Component {
 				.usage_account(session, &message.data.data.owner)
 				.await?;
 			let id = message.id.clone().into();
-			let sync_permission = Self::sync_get_create_permission(session, &id, Some(sync))?;
-			let principal_permission = Self::sync_get_create_permission(session, &id, None)?;
-			let public_permission = sync_permission.clone().filter(|_| public).map(|arg| {
-				tangram_index::permission::put::Arg {
+			let principal_permission = Self::sync_get_create_permission(session, &id)?;
+			let public_permission = if public
+				&& !matches!(session.context.principal, tg::Principal::Anonymous)
+			{
+				let created_at = session.server.clock.unix_timestamp();
+				let time_to_live =
+					i64::try_from(session.server.config.sync.permission_time_to_live.as_secs())
+						.map_err(|error| {
+							tg::error!(!error, "failed to convert the permission ttl")
+						})?;
+				let expires_at = created_at
+					.checked_add(time_to_live)
+					.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
+				let permission = tg::authorization::Permission::Sandbox(
+					tg::authorization::permission::sandbox::Permission::Node,
+				);
+				let permissions = tg::authorization::permission::Set::from_permission(permission);
+				Some(tangram_index::permission::put::Arg {
+					created_at,
+					permissions,
+					resource: id,
+					source: tangram_index::permission::Source::Direct {
+						expires_at: Some(expires_at),
+					},
 					subject: tg::authorization::Subject::Public,
-					..arg
-				}
-			});
-			let permissions = [sync_permission, principal_permission, public_permission]
+					time_to_touch: Some(session.server.config.sync.permission_time_to_touch),
+					version: None,
+				})
+			} else {
+				None
+			};
+			let permissions = [principal_permission, public_permission]
 				.into_iter()
 				.flatten()
 				.collect();
@@ -1053,7 +1072,6 @@ impl Component {
 		sync: &tg::sync::Id,
 		created_at: i64,
 	) -> tg::Result<Vec<tangram_index::Write>> {
-		let mut token = None;
 		let mut writes = Vec::new();
 		for (id, node) in graph.nodes() {
 			let Node::Process(node) = node else {
@@ -1073,16 +1091,17 @@ impl Component {
 				let tokens = if permissions.contains(subtree) {
 					None
 				} else {
-					if token.is_none() {
-						token = Some(
-							session
-								.server
-								.components
-								.authorization
-								.create_read_token(session, &sync.clone().into())?,
-						);
-					}
-					token.clone().flatten()
+					session
+						.server
+						.components
+						.authorization
+						.create_sync_scoped_token(
+							session,
+							id.clone(),
+							vec![subtree],
+							session.context.principal.clone(),
+							sync.clone(),
+						)?
 				};
 				let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens);
 				let root = (resource, permissions);
@@ -1109,12 +1128,13 @@ impl Component {
 		Ok(writes)
 	}
 
+	#[allow(clippy::type_complexity)]
 	fn sync_get_index_create_args(
 		session: &Session,
 		graph: &Graph,
 		public: bool,
-		sync: &tg::sync::Id,
 	) -> tg::Result<(
+		Vec<(tg::Id, tg::authorization::permission::Set)>,
 		Vec<tangram_index::permission::put::Arg>,
 		Vec<tangram_index::object::put::Arg>,
 		Vec<tangram_index::process::put::Arg>,
@@ -1131,8 +1151,9 @@ impl Component {
 		let touched_at = session.server.clock.unix_timestamp();
 
 		// Create the permission args.
+		let mut graph_permissions = Vec::new();
 		let mut put_permission_args = Vec::new();
-		let mut permission_subjects = vec![tg::authorization::Subject::Sync(sync.clone())];
+		let mut permission_subjects = Vec::new();
 		match &session.context.principal {
 			tg::Principal::Anonymous | tg::Principal::Root => (),
 			principal => permission_subjects.push(principal.try_to_subject()?),
@@ -1171,16 +1192,18 @@ impl Component {
 						.local_availability()
 						.is_some_and(|availability| availability.subtree);
 					let mut subtree = false;
-					if (node.marked() || proven.contains(node_permission)) && !object_covered[index]
+					if (node.marked() || proven.contains(node_permission))
+						&& (!object_covered[index]
+							|| graph.remote_roots().contains(&tg::Id::from(id.clone())))
 					{
 						let permissions = Graph::object_permissions(availability);
+						let permissions = tg::authorization::permission::Set::Object(permissions);
 						subtree = availability;
+						graph_permissions.push((id.clone().into(), permissions));
 						for subject in &permission_subjects {
 							put_permission_args.push(tangram_index::permission::put::Arg {
 								created_at: touched_at,
-								permissions: tg::authorization::permission::Set::Object(
-									permissions,
-								),
+								permissions,
 								resource: id.clone().into(),
 								source: tangram_index::permission::Source::Direct {
 									expires_at: Some(expires_at),
@@ -1211,13 +1234,14 @@ impl Component {
 						process_covered[index],
 					);
 					if !permissions.is_empty() {
+						let resource = tg::Id::from(tg::process::Id::try_from(id.clone())?);
+						let set = tg::authorization::permission::Set::Process(permissions);
+						graph_permissions.push((resource.clone(), set));
 						for subject in &permission_subjects {
 							put_permission_args.push(tangram_index::permission::put::Arg {
 								created_at: touched_at,
-								permissions: tg::authorization::permission::Set::Process(
-									permissions,
-								),
-								resource: tg::process::Id::try_from(id.clone())?.into(),
+								permissions: set,
+								resource: resource.clone(),
 								source: tangram_index::permission::Source::Direct {
 									expires_at: Some(expires_at),
 								},
@@ -1402,7 +1426,12 @@ impl Component {
 			}
 		}
 
-		Ok((put_permission_args, put_object_args, put_process_args))
+		Ok((
+			graph_permissions,
+			put_permission_args,
+			put_object_args,
+			put_process_args,
+		))
 	}
 
 	fn sync_get_index_remove_process_permissions_covered_by_ancestors(

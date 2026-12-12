@@ -23,17 +23,12 @@ impl Component {
 			sync,
 		} = arg;
 
-		// Give each node its local tokens for the source, and the destination's tokens with the given sync's tokens for the destination, keyed so that the push delivers each to its side.
+		// Give each node its local tokens for the source, and the destination's tokens for the destination, keyed so that the push delivers each to its side.
 		let local = tg::Location::Local(tg::location::Local::default());
 		let nodes = nodes
 			.into_iter()
 			.map(|mut node| {
-				let mut destination_tokens = node.options.tokens.for_location(&location);
-				if let Some(sync) = &sync {
-					for token in sync.options.tokens.local_authorization() {
-						destination_tokens.insert_local_authorization(token.clone());
-					}
-				}
+				let destination_tokens = node.options.tokens.for_location(&location);
 				let mut tokens = node.options.tokens.for_location(&local);
 				for token in destination_tokens.local_authorization() {
 					if location.is_remote() {
@@ -89,7 +84,8 @@ impl Component {
 				"the process object push ended without an output"
 			))
 		});
-		let output = PushProcessObjectsOutput { sync, task };
+		let nodes = header.nodes;
+		let output = PushProcessObjectsOutput { nodes, sync, task };
 
 		Ok(output)
 	}

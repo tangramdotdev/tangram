@@ -278,7 +278,7 @@ export namespace Object {
 						}
 						let inherited = covered;
 						for (let token of entry.authorization) {
-							if (!inherited || token.body?.resource.startsWith("syn_")) {
+							if (!inherited) {
 								collected.authorization.push(token);
 							}
 							covered ||= token.authorizesObjectSubtree(state.id);
@@ -290,7 +290,9 @@ export namespace Object {
 				}
 			}
 
-			tokens.normalize();
+			let root =
+				this.#id !== null || !this.#tokens.isEmpty() ? this.id : undefined;
+			tokens.normalize(root);
 			return tokens;
 		}
 

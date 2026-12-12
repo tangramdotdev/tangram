@@ -165,44 +165,40 @@ impl Data {
 		self
 	}
 
-	/// Remove the locations and tokens, except the local sync tokens on the command, error, log, and output referents.
+	/// Remove the locations and tokens, except the local scoped sync tokens on the command, error, log, and output referents.
 	#[must_use]
 	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
-		// Take the outer referent options before removing the tokens.
-		let mut command = std::mem::take(&mut self.command.options);
-		let error = self
-			.error
-			.as_mut()
-			.map(|error| std::mem::take(&mut error.options));
-		let log = self
-			.log
-			.as_mut()
-			.map(|log| std::mem::take(&mut log.options));
-		let output = self
-			.output
-			.as_mut()
-			.map(|output| std::mem::take(&mut output.options));
+		self.command.options.clear_location_and_tokens_except_sync();
+		self.command.node = self.command.node.map_left(|command| {
+			Box::map(command, Command::without_location_and_tokens_except_sync)
+		});
+		self.children = self.children.map(|children| {
+			children
+				.into_iter()
+				.map(Child::without_location_and_tokens)
+				.collect()
+		});
+		self.error = self.error.map(|mut error| {
+			error.options.clear_location_and_tokens_except_sync();
+			error.node = error.node.map_left(|data| {
+				Box::map(
+					data,
+					tg::error::Data::without_location_and_tokens_except_sync,
+				)
+			});
+			error
+		});
+		self.log = self.log.map(|mut log| {
+			log.options.clear_location_and_tokens_except_sync();
+			log
+		});
+		self.output = self.output.map(|mut output| {
+			output.options.clear_location_and_tokens_except_sync();
+			output.node = output.node.without_location_and_tokens_except_sync();
+			output
+		});
 
-		// Remove the locations and tokens.
-		let mut data = self.without_location_and_tokens();
-
-		// Restore the outer referent options with only their local sync tokens.
-		command.clear_location_and_tokens_except_sync();
-		data.command.options = command;
-		if let (Some(mut options), Some(error)) = (error, &mut data.error) {
-			options.clear_location_and_tokens_except_sync();
-			error.options = options;
-		}
-		if let (Some(mut options), Some(log)) = (log, &mut data.log) {
-			options.clear_location_and_tokens_except_sync();
-			log.options = options;
-		}
-		if let (Some(mut options), Some(output)) = (output, &mut data.output) {
-			options.clear_location_and_tokens_except_sync();
-			output.options = options;
-		}
-
-		data
+		self
 	}
 
 	/// Set the error, moving the location and tokens of an error ID's referent to the error referent.

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process reads nested and shared directory entries without authorization search, while unrelated artifacts remain inaccessible.
+# A process reads nested and shared directory entries without a permission search, while unrelated artifacts remain inaccessible.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -49,7 +49,7 @@ for io in $transports {
 
 	let command = tg build $module --arg-string $foreign | str trim
 	let output = tg run --sandbox $command | complete
-	success $output 'the process must read the artifacts through the VFS with authorization search disabled'
+	success $output 'the process must read the artifacts through the VFS with permission searches disabled'
 	assert equal ($output.stdout | str trim) 'ok'
 	server stop $local
 }

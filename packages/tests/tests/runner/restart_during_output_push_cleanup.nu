@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A trusted runner that dies while pushing a finished child's output to the remote cleans up its previous sandboxes after it restarts and accepts new work, when neither the remote nor the runner may search for authorization.
+# A trusted runner that dies while pushing a finished child's output to the remote cleans up its previous sandboxes after it restarts and accepts new work, when permission searches are disabled on both the remote and the runner.
 
 let searches = {
 	ancestor: { max_depth: 0, max_edges: 0, max_nodes: 0 }

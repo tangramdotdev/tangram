@@ -20,11 +20,20 @@ impl Index {
 		config: tangram_index::verify::Config,
 		principal: &tg::Principal,
 	) -> tg::Result<Vec<tangram_index::verify::Output>> {
-		let request = tangram_index::read::Request::VerifyBatch {
-			args: args.to_owned(),
-			config,
-			principal: principal.clone(),
-		};
+		let args = args
+			.iter()
+			.cloned()
+			.map(|arg| (principal.clone(), arg))
+			.collect();
+		self.verify_batch_with_principals(args, config).await
+	}
+
+	pub async fn verify_batch_with_principals(
+		&self,
+		args: Vec<(tg::Principal, tangram_index::verify::Arg)>,
+		config: tangram_index::verify::Config,
+	) -> tg::Result<Vec<tangram_index::verify::Output>> {
+		let request = tangram_index::read::Request::VerifyBatch { args, config };
 		let response = self.send_read_request(request).await?;
 		let tangram_index::read::Response::VerifyBatch(output) = response else {
 			return Err(tg::error!("unexpected read response"));
@@ -39,11 +48,11 @@ impl Index {
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &lmdb::RoTxn<'_>,
-		args: &[tangram_index::verify::Arg],
-		principal: &tg::Principal,
+		args: Vec<(tg::Principal, tangram_index::verify::Arg)>,
 	) -> tg::Result<Vec<tangram_index::verify::Output>> {
 		let (client, receiver) = facts::channel_with_cache(1, cache);
-		let verify = Batch::verify(args, client, config, principal);
+		let mut batch = Batch::with_principals(args, config)?;
+		let verify = batch.run(client);
 		let provide = facts::serve(receiver, 1, |request| async move {
 			Self::execute_verification_fact_with_transaction(db, subspace, transaction, &request)
 				.map(ControlFlow::Break)

@@ -148,8 +148,7 @@ async fn ancestor_search_must_not_abort_with_the_proof_enqueued() {
 		&index.db,
 		&index.subspace,
 		&transaction,
-		std::slice::from_ref(&arg),
-		&principal,
+		vec![(principal, arg)],
 	)
 	.unwrap();
 

@@ -93,32 +93,6 @@ impl Component {
 		Ok(())
 	}
 
-	pub(crate) fn inherit_process_command_authorization_tokens_for_sync(
-		data: &mut tg::process::Data,
-		sync: &tg::Referent<tg::sync::Id>,
-	) {
-		let location = tg::Location::Local(tg::location::Local::default());
-		let authorization_tokens = sync.options.tokens.for_location(&location);
-		data.command.options.tokens.inherit(&authorization_tokens);
-	}
-
-	pub(crate) fn inherit_process_authorization_tokens_for_sync(
-		data: &mut tg::process::Data,
-		sync: &tg::Referent<tg::sync::Id>,
-	) {
-		let location = tg::Location::Local(tg::location::Local::default());
-		let authorization_tokens = sync.options.tokens.for_location(&location);
-		if let Some(error) = &mut data.error {
-			error.options.tokens.inherit(&authorization_tokens);
-		}
-		if let Some(log) = &mut data.log {
-			log.options.tokens.inherit(&authorization_tokens);
-		}
-		if let Some(output) = &mut data.output {
-			output.options.tokens.inherit(&authorization_tokens);
-		}
-	}
-
 	pub(crate) async fn store_process_error(
 		&self,
 		session: &Session,

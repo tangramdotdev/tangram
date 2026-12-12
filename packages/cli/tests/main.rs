@@ -1,4 +1,5 @@
 mod attach;
+mod authorization;
 mod grants;
 mod instance;
 mod lifecycle;

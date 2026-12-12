@@ -177,6 +177,38 @@ impl Error {
 		self
 	}
 
+	#[must_use]
+	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
+		self.diagnostics = self.diagnostics.map(|diagnostics| {
+			diagnostics
+				.into_iter()
+				.map(tg::diagnostic::Data::without_location_and_tokens_except_sync)
+				.collect()
+		});
+		self.location = self
+			.location
+			.map(Location::without_location_and_tokens_except_sync);
+		self.source = self.source.map(|mut source| {
+			source.options.clear_location_and_tokens_except_sync();
+			source.node = match source.node {
+				tg::Either::Left(error) => tg::Either::Left(Box::map(
+					error,
+					Self::without_location_and_tokens_except_sync,
+				)),
+				tg::Either::Right(id) => tg::Either::Right(id),
+			};
+			source
+		});
+		self.stack = self.stack.map(|stack| {
+			stack
+				.into_iter()
+				.map(Location::without_location_and_tokens_except_sync)
+				.collect()
+		});
+
+		self
+	}
+
 	pub fn remove_internal_locations(&mut self) {
 		let mut stack = vec![self];
 		while let Some(error) = stack.pop() {
@@ -209,6 +241,16 @@ impl Location {
 		self.file = match self.file {
 			File::Internal(path) => File::Internal(path),
 			File::Module(module) => File::Module(module.without_location_and_tokens()),
+		};
+
+		self
+	}
+
+	#[must_use]
+	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
+		self.file = match self.file {
+			File::Internal(path) => File::Internal(path),
+			File::Module(module) => File::Module(module.without_location_and_tokens_except_sync()),
 		};
 
 		self

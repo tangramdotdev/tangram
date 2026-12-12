@@ -143,12 +143,12 @@ async fn control_early_finish() -> tg::Result<()> {
 				.await?;
 			let body = serde_json::from_str::<serde_json::Value>(&body)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the token"))?;
-			let resource = body["resource"].as_str().unwrap_or_default();
+			let sync = body["sync"].as_str().unwrap_or_default();
 			let permissions = body["permissions"].as_array().cloned().unwrap_or_default();
-			if resource.starts_with("syn_")
+			if sync.starts_with("syn_")
 				&& permissions
 					.iter()
-					.any(|permission| permission == "sync_read")
+					.any(|permission| permission == "object_subtree")
 			{
 				readable = true;
 			}
@@ -676,10 +676,15 @@ async fn build(server: &Server, package: &Temp) -> tg::Result<tg::process::Id> {
 	Ok(process)
 }
 
-/// Get the tokens in a process's output or error, which is a referent string with tokens in its query or an object with tokens in its options.
+/// Get the tokens in a process's output or error, including nested referent strings and options.
 fn tokens(value: &serde_json::Value) -> Vec<String> {
-	let mut tokens = Vec::new();
+	let mut result = Vec::new();
 	match value {
+		serde_json::Value::Array(array) => {
+			for item in array {
+				result.extend(tokens(item));
+			}
+		},
 		serde_json::Value::Object(object) => {
 			if let Some(map) = object
 				.get("options")
@@ -688,8 +693,13 @@ fn tokens(value: &serde_json::Value) -> Vec<String> {
 			{
 				for entry in map.values() {
 					for token in entry.as_array().into_iter().flatten() {
-						tokens.extend(token.as_str().map(ToOwned::to_owned));
+						result.extend(token.as_str().map(ToOwned::to_owned));
 					}
+				}
+			}
+			for (key, child) in object {
+				if key != "options" {
+					result.extend(tokens(child));
 				}
 			}
 		},
@@ -699,13 +709,13 @@ fn tokens(value: &serde_json::Value) -> Vec<String> {
 				if let Some((name, token)) = parameter.split_once('=')
 					&& name.starts_with("tokens[")
 				{
-					tokens.push(token.to_owned());
+					result.push(token.to_owned());
 				}
 			}
 		},
 		_ => (),
 	}
-	tokens
+	result
 }
 
 fn chunk(

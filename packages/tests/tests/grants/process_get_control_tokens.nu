@@ -2,12 +2,16 @@ use ../../util/test.nu *
 
 # Node-authorized control reads return output tokens that authorize reading the output once its pending transfer completes.
 
-# Pass the output referent's tokens down to the output object, as a client does.
+# Pass any outer output referent tokens down to the output object, as a client does.
 def output-referent [result: record] {
 	let node = $result.data.output.node.value
+	let outer = $result.data.output | get --optional options.tokens.local | default []
+	if ($outer | is-empty) {
+		return $node
+	}
 	let offset = $node | referent tokens local | length
 	let separator = if ($node | str contains '?') { '&' } else { '?' }
-	let query = $result.data.output.options.tokens.local | enumerate | each { |entry|
+	let query = $outer | enumerate | each { |entry|
 		$'tokens[local][($offset + $entry.index)]=($entry.item | url encode --all)'
 	} | str join '&'
 	$'($node)($separator)($query)'

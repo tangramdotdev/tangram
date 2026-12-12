@@ -440,19 +440,33 @@ impl Component {
 						.authorization
 						.verify_token(session, token)
 			})
-			.max_by_key(|token| token.body.expires_at)
+			.max_by_key(|token| (!token.body.is_scoped(), token.body.expires_at))
 		else {
 			return Ok(None);
 		};
 		let token = if authorization_token.body.resource == resource {
 			Some(authorization_token.clone())
 		} else {
-			session.server.components.authorization.create_token(
-				session,
-				resource,
-				vec![permission],
-				authorization_token.body.expires_at,
-			)?
+			// Preserve the subject and the original root when deriving a dependency token.
+			let body = &authorization_token.body;
+			let scope = body.subject.clone().zip(body.sync.clone());
+			let root = scope.as_ref().map(|_| {
+				body.root
+					.clone()
+					.unwrap_or_else(|| authorization.node.clone())
+			});
+			session
+				.server
+				.components
+				.authorization
+				.create_token_with_sync(
+					session,
+					resource,
+					vec![permission],
+					root,
+					scope,
+					body.expires_at,
+				)?
 		};
 
 		Ok(token)

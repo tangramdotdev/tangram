@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A canceled process finishes and is indexed when authorization searches are disabled.
+# A canceled process finishes and is indexed when permission searches are disabled.
 
 let server = server spawn --config {
 	verification: {
@@ -25,7 +25,7 @@ let output = timeout 10s tg wait $spawned.process | complete
 success $output "a canceled process should finish without searching for its error permissions"
 assert equal ($output.stdout | from json | get exit) 1
 let output = timeout 10s tg index | complete
-success $output "the cancellation error should be indexed without an authorization search"
+success $output "the cancellation error should be indexed without a permission search"
 tg index
 let indexed = tg process get $spawned.process | from json
 assert equal $indexed.status finished "the canceled process should be finished in the index"

@@ -28,7 +28,7 @@ let referent = open --raw $push_log | lines | where {|line| $line =~ 'tokens\[re
 let referent = $referent | str replace --all 'tokens[remote]' 'tokens[local]'
 # Read through only the sync token.
 let token = $'http://localhost/($referent)' | url parse | get params | where {|param| $param.key =~ '^tokens\[' } | get value | where {|token|
-	$token | token body | get resource | str starts-with 'syn_'
+	$token | token body | get -o sync | default '' | str starts-with 'syn_'
 } | first
 let referent = $'($file)?tokens[local][0]=($token | url encode --all)'
 # Read while the batch that indexes the sync's permissions is held. The sync's service may verify the read before its permissions are indexed, so the read may complete either before or after the indexing.

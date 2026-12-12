@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Getting an object succeeds when its required node permission is authorized but its optional subtree permission exhausts the authorization search.
+# Getting an object succeeds when its required node permission is authorized but its optional subtree permission exhausts the permission search.
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }

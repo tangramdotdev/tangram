@@ -110,16 +110,30 @@ where
 		server: Option<&Server<Req, Res>>,
 		request: Req,
 	) -> Result<Res, Error> {
+		self.request_with_ack(key, server, request, None).await
+	}
+
+	/// Notify the caller when either the local server or a server over the messenger accepts a request.
+	pub async fn request_with_ack(
+		&self,
+		key: &K,
+		server: Option<&Server<Req, Res>>,
+		request: Req,
+		ack: Option<&Notify>,
+	) -> Result<Res, Error> {
 		// Ask the local server.
 		if let Some(server) = server
-			&& let Some(response) = self.request_local(server, &request).await
+			&& let Some(response) = self.request_local(server, &request, ack).await
 		{
 			return Ok(response);
 		}
 
 		// Ask over the messenger.
 		let subject = key_subject(&self.subject, key);
-		let response = self.messenger.request(&subject, request).await?;
+		let response = self
+			.messenger
+			.request_with_ack(&subject, request, ack)
+			.await?;
 
 		Ok(response)
 	}
@@ -130,7 +144,12 @@ where
 	}
 
 	/// Ask a local server, returning `None` if it stops before answering.
-	async fn request_local(&self, server: &Server<Req, Res>, request: &Req) -> Option<Res> {
+	async fn request_local(
+		&self,
+		server: &Server<Req, Res>,
+		request: &Req,
+		ack: Option<&Notify>,
+	) -> Option<Res> {
 		// Send the request.
 		if server.is_stopped() {
 			return None;
@@ -160,6 +179,9 @@ where
 				response = &mut receiver => break response.ok(),
 				() = acknowledged.notified(), if !is_acknowledged => {
 					is_acknowledged = true;
+					if let Some(ack) = ack {
+						ack.notify_one();
+					}
 					let event = Event::Acknowledged {
 						attempt: LOCAL,
 						id: &id,

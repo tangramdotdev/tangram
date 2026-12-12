@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A fresh symlink refreshes an already loaded target and its descendants without authorization search.
+# A fresh symlink refreshes an already loaded target and its descendants without a permission search.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'

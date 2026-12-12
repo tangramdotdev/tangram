@@ -137,9 +137,8 @@ pub enum Request {
 		ids: Vec<tg::user::Id>,
 	},
 	VerifyBatch {
-		args: Vec<crate::verify::Arg>,
+		args: Vec<(tg::Principal, crate::verify::Arg)>,
 		config: crate::verify::Config,
-		principal: tg::Principal,
 	},
 	Visible {
 		ids: Vec<tg::Id>,

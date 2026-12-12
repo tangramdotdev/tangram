@@ -3,7 +3,7 @@ use ../../util/vfs.nu
 
 vfs skip_unless_supported
 
-# A parent must be able to wait for a child on a separate runner with zero search budgets.
+# A parent must be able to wait for a child on a separate runner with zero permission search budgets.
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config {
 	advanced: { multi_server: true },

@@ -69,7 +69,7 @@ let remote_job = job spawn {
 }
 tg --url $remote.url --token $remote_root checkpoint wait --timeout 10s process.control.response.publish $response_watch | ignore
 
-# A local node capability can read the same state without the remote or an index authorization search.
+# A local node capability can read the same state without contacting the remote or running a permission search.
 let index_watch = tg --url $runner.url --token $runner_root checkpoint watch verification.index --params $params | from json | get watch
 let query = { location: remote, 'tokens[local][0]': $local_response.tokens.local.0 } | url build-query
 let output = http get --max-time 10sec --unix-socket $runner_socket --headers $headers $'http://localhost/processes/($process)?($query)'

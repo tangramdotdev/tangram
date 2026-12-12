@@ -61,7 +61,6 @@ snapshot --normalize-ids $tree '
 	│ │   ├╴location: "local"
 	│ │   └╴tokens: map
 	│ │     └╴local: array
-	│ │       ├╴"<token>"
 	│ │       └╴"<token>"
 	│ └╴host: "<host>"
 	└╴✓ a.tg.ts#run
@@ -109,8 +108,6 @@ snapshot --normalize-ids $tree '
 	  │ │   └╴tokens: map
 	  │ │     └╴local: array
 	  │ │       ├╴"<token>"
-	  │ │       ├╴"<token>"
-	  │ │       ├╴"<token>"
 	  │ │       └╴"<token>"
 	  │ └╴host: "<host>"
 	  └╴✓ fil_010000000000000000000000000000000000000000000000000000#target
@@ -149,7 +146,6 @@ snapshot --normalize-ids $tree '
 	      │   ├╴location: "local"
 	      │   └╴tokens: map
 	      │     └╴local: array
-	      │       ├╴"<token>"
 	      │       ├╴"<token>"
 	      │       ├╴"<token>"
 	      │       └╴"<token>"
