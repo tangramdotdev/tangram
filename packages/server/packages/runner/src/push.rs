@@ -35,6 +35,7 @@ struct State {
 	pending: BinaryHeap<Reverse<Pending>>,
 	runner: Option<tg::runner::Id>,
 	server: Option<Server>,
+	shared: BinaryHeap<Reverse<Pending>>,
 	stopped: bool,
 }
 
@@ -81,6 +82,7 @@ impl Queue {
 			pending: BinaryHeap::new(),
 			runner: None,
 			server: None,
+			shared: BinaryHeap::new(),
 			stopped: false,
 		};
 		let inner = Inner {
@@ -114,7 +116,7 @@ impl Queue {
 					priority: entry.priority,
 					sequence: entry.sequence,
 				};
-				state.pending.push(Reverse(pending));
+				state.enqueue(pending);
 			}
 			state.next_sequence = max_sequence.map_or(0, |max| max.saturating_add(1));
 		}
@@ -129,6 +131,7 @@ impl Queue {
 			let mut state = self.inner.state.lock().unwrap();
 			state.stopped = true;
 			state.pending.clear();
+			state.shared.clear();
 			state.connections.clear();
 			state.runner = None;
 			state.server = None;
@@ -149,6 +152,7 @@ impl Queue {
 			let mut state = self.inner.state.lock().unwrap();
 			state.stopped = true;
 			state.pending.clear();
+			state.shared.clear();
 			state.connections.clear();
 			state.runner = None;
 			state.server = None;
@@ -219,7 +223,7 @@ impl Queue {
 			if state.stopped {
 				return Ok(done_receiver);
 			}
-			state.pending.push(Reverse(pending));
+			state.enqueue(pending);
 		}
 		self.dispatch();
 
@@ -265,7 +269,7 @@ impl Queue {
 				priority: Priority::ScheduledCommand,
 				sequence,
 			};
-			state.pending.push(Reverse(pending));
+			state.enqueue(pending);
 		}
 		self.dispatch();
 		let nodes = header_receiver
@@ -308,7 +312,7 @@ impl Queue {
 				priority: Priority::ScheduledCommand,
 				sequence,
 			};
-			state.pending.push(Reverse(pending));
+			state.enqueue(pending);
 		}
 		self.dispatch();
 
@@ -327,17 +331,7 @@ impl Queue {
 			return;
 		};
 		// The shared sync bounds node transfers. Only separate pushes occupy a worker.
-		while let Some(Reverse(item)) = state.pending.peek() {
-			let shared = matches!(&item.kind, Kind::Persisted(entry) if matches!(entry.push.join, tg::sync::Join::Runner(_)));
-			if !shared
-				&& self
-					.inner
-					.concurrency
-					.is_some_and(|limit| state.active >= limit)
-			{
-				break;
-			}
-			let Reverse(item) = state.pending.pop().unwrap();
+		while let Some((item, shared)) = state.next(self.inner.concurrency) {
 			if !shared {
 				state.active += 1;
 			}
@@ -538,6 +532,7 @@ impl Queue {
 				tangram_server_core::checkpoint!(server, "runner.process.outcome.sync.started", process = %process, sync = %sync).await;
 			},
 		}
+		let mut failure = None;
 		let mut remaining = push.objects.iter().collect::<Vec<_>>();
 		while !remaining.is_empty() {
 			let sender = self.submissions(server, runner, &push.location)?;
@@ -559,13 +554,19 @@ impl Queue {
 			remaining = Vec::new();
 			for (node, result) in results {
 				match result.await {
-					Ok(result) => result?,
+					Ok(Ok(())) => {},
+					Ok(Err(error)) => {
+						failure.get_or_insert(error);
+					},
 					Err(_) => remaining.push(node),
 				}
 			}
 			if !remaining.is_empty() {
 				tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 			}
+		}
+		if let Some(error) = failure {
+			return Err(error);
 		}
 		match priority {
 			Priority::ScheduledCommand => {
@@ -883,6 +884,28 @@ impl Queue {
 			tracing::error!(error = %error.trace(), ?priority, sequence, "failed to delete the runner push");
 		}
 		done.send(result).ok();
+	}
+}
+
+impl State {
+	fn enqueue(&mut self, item: Pending) {
+		if matches!(&item.kind,Kind::Persisted(entry) if matches!(entry.push.join,tg::sync::Join::Runner(_)))
+		{
+			self.shared.push(Reverse(item));
+		} else {
+			self.pending.push(Reverse(item));
+		}
+	}
+
+	// A saturated worker pool must not block submissions to an open sync.
+	fn next(&mut self, concurrency: Option<usize>) -> Option<(Pending, bool)> {
+		if concurrency.is_none_or(|limit| self.active < limit)
+			&& self.pending.peek() > self.shared.peek()
+		{
+			self.pending.pop().map(|Reverse(item)| (item, false))
+		} else {
+			self.shared.pop().map(|Reverse(item)| (item, true))
+		}
 	}
 }
 
