@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# The process data stored in the remote index carries each sync token once, on the outer command and output referents, rather than once per output object.
+# Each object referent carries its own authorization token.
 
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config {
@@ -61,7 +61,7 @@ for data in [$root $child] {
 	assert equal $data.status finished
 
 	# The outer output referent carries no sync tokens.
-	let outer = sync-ids ($data.output.options.tokens? | default {})
+	let outer = sync-ids ($data.output.options?.tokens? | default {})
 	assert equal ($outer | length) 0 'the outer output referent should carry no sync tokens'
 
 	# Each output object referent carries at most one token, scoped to itself.
@@ -75,6 +75,6 @@ for data in [$root $child] {
 assert equal ($child.output.node | length) $count
 
 # The scheduled root's command referent carries no floating sync tokens, and each command object carries at most one token scoped to itself.
-let root_command = sync-ids ($root.command.options.tokens? | default {})
+let root_command = sync-ids ($root.command.options?.tokens? | default {})
 assert equal ($root_command | length) 0 'the outer command referent should carry no floating sync tokens'
 assert ($command_sync not-in $root_command) 'the scheduled command referent should not carry an unused command sync token'

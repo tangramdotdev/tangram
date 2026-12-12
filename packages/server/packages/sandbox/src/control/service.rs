@@ -37,6 +37,8 @@ pub(crate) struct AuthorizeRequest {
 pub(crate) struct Response {
 	#[tangram_serialize(id = 0, default, skip_serializing_if = "Option::is_none")]
 	pub error: Option<tg::error::Data>,
+	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
+	pub runner: Option<tg::runner::Id>,
 }
 
 impl State {
@@ -48,7 +50,10 @@ impl State {
 				let tg::Either::Left(error) = error.to_data_or_id() else {
 					unreachable!()
 				};
-				Response { error: Some(error) }
+				Response {
+					error: Some(error),
+					runner: None,
+				}
 			},
 		}
 	}
@@ -57,7 +62,10 @@ impl State {
 		match request {
 			Request::Authorize(request) => self.authorize(&request.principal)?,
 		}
-		Ok(Response::default())
+		Ok(Response {
+			error: None,
+			runner: self.runner.clone(),
+		})
 	}
 
 	/// Verify that a principal is the sandbox, the runner that hosts it, or the root.
@@ -81,6 +89,17 @@ impl State {
 }
 
 impl Component {
+	pub(crate) async fn try_get_sandbox_control_runner(
+		&self,
+		id: &tg::sandbox::Id,
+	) -> tg::Result<Option<tg::runner::Id>> {
+		let request = Request::Authorize(AuthorizeRequest {
+			principal: tg::Principal::Root,
+		});
+		let response = self.request_sandbox_control_service(id, request).await?;
+		Ok(response.and_then(|response| response.runner))
+	}
+
 	/// Start answering the requests for a sandbox whose control connection this server accepted, over the messenger and, for requests from this server, over a local channel.
 	pub(crate) fn spawn_sandbox_control_service_task(
 		&self,

@@ -63,6 +63,7 @@ async fn runner_pushes_order_by_priority_and_sequence() {
 		region: None,
 	});
 	let make_push = |created_at: i64| tangram_index::runner::push::Push {
+		principal: None,
 		created_at,
 		join: tg::sync::Join::Process(tg::sync::join::Process {
 			id: tg::process::Id::new(),
@@ -161,6 +162,7 @@ async fn clean_respects_oldest_pending_runner_push() {
 	let arg = tangram_index::runner::push::put::Arg {
 		priority: tangram_index::runner::push::Priority::ShortcutOutcome,
 		push: tangram_index::runner::push::Push {
+			principal: None,
 			created_at: 100,
 			join: tg::sync::Join::Process(tg::sync::join::Process {
 				id: tg::process::Id::new(),

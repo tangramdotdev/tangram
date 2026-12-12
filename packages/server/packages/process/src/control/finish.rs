@@ -11,7 +11,7 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		arg: tg::process::control::FinishClientRequestArg,
-		command_sync: Option<tg::Referent<tg::sync::Id>>,
+		command_sync: Option<(tg::Principal, tg::sync::Id)>,
 		outcome_sync: Option<tg::Referent<tg::sync::Id>>,
 	) -> tg::Result<tg::process::control::FinishServerResponseOutput> {
 		Self::spawn_publish_process_status_task(&session.server, id);

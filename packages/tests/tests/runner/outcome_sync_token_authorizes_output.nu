@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# The token of the sync that pushed a remote process's output authorizes a read of the output while the remote fails to record the sync in its index, and after the remote records it.
+# Read the output through the runner sync and through the indexed root permission.
 let root_token = random chars
 let remote = server spawn --name remote --config {
 	advanced: { checkpoints: true },
@@ -44,27 +44,17 @@ assert equal $body.resource $output
 let sync = $body.sync
 assert ($sync | str starts-with 'syn_')
 
-# Make the remote's waits for indexing fail, so that the remote cannot record the outcome's sync in its index, and then release the push.
-let panic = tg --url $remote.url --token $root_token checkpoint watch --panic indexer.wait.complete | from json | get watch
+assert equal $body.subject $process
+let finished = checkpoint watch runner.process.outcome.sync.finished --url $runner.url --params { process: $process }
 checkpoint unwatch $outcome
+checkpoint wait $finished | ignore
 
-# Wait for an attempt to record the sync to fail.
-let failed = checkpoint watch --url $remote.url --token $root_token sync.service.record.failed --params { id: $sync }
-checkpoint wait $failed | ignore
-
-# Read the output with the sync token while the index has not recorded the sync.
+# A separate user can read the output with its authorization token.
+let bob = tg --url $remote.url login --verbose --name bob | from json
 let token = $tokens | first | url encode --all
-let url = $'($output)?tokens[remote][0]=($token)'
-let get = timeout 15s tg --url $local.url object get --remote --bytes $url | complete
-success $get 'the sync token should authorize the output while the index has not recorded the sync'
-
-# Let the remote record the sync, and wait for the service of the sync to stop.
-let stopped = checkpoint watch --url $remote.url --token $root_token sync.service.stopped --params { subject: $"syncs.service.($sync)" }
-tg --url $remote.url --token $root_token checkpoint unwatch indexer.wait.complete $panic
-checkpoint unwatch $failed
-checkpoint pass $stopped | ignore
-checkpoint unwatch $stopped
-
-# Read the output with the sync token once the index has recorded the sync.
-let get = timeout 15s tg --url $local.url object get --remote --bytes $url | complete
-success $get 'the sync token should authorize the output once the index has recorded the sync'
+let url = $'($output)?tokens[local][0]=($token)'
+failure (tg --url $remote.url --token $bob.token object get --bytes $output | complete) 'the id alone must not authorize the read'
+success (tg --url $remote.url --token $bob.token object get --bytes $url | complete) 'the signed token should authorize the output'
+checkpoint unwatch $finished
+tg --url $remote.url --token $root_token index
+success (tg --url $remote.url --token $bob.token object get --bytes $url | complete) 'the indexed permission should authorize the output'
