@@ -1,0 +1,345 @@
+use {
+	super::{
+		Index,
+		clean::{clean_arg, count_removed, drain},
+		directory, process, put, run,
+	},
+	tangram_client::prelude::*,
+	tangram_index::update::Kind,
+};
+
+#[tokio::test]
+async fn revocations_preserve_the_wait_version_within_a_batch() {
+	for shared in [false, true] {
+		run(async |index| revocations(index, shared, false).await).await;
+	}
+}
+
+#[tokio::test]
+async fn revocations_preserve_the_wait_version_across_partitions() {
+	for shared in [false, true] {
+		run(async |index| revocations(index, shared, true).await).await;
+	}
+}
+
+async fn revocations(index: &Index, shared: bool, separate: bool) {
+	// Place the middle directory in the same partition as the leaf or in the other partition.
+	let leaf = directory(&[]);
+	let partition = Index::partition_for_id(leaf.id.to_bytes().as_ref(), 2);
+	let middle_partition = if separate { 1 - partition } else { partition };
+	let middle = (0..100)
+		.map(|i| directory(&[(&format!("leaf_{i}"), leaf.id.clone())]))
+		.find(|object| {
+			Index::partition_for_id(object.id.to_bytes().as_ref(), 2) == middle_partition
+		})
+		.unwrap();
+	let root = directory(&[("middle", middle.id.clone())]);
+	let subject = tg::authorization::Subject::User(tg::user::Id::new());
+	let node = tg::authorization::Permission::Object(
+		tg::authorization::permission::object::Permission::Node,
+	);
+	let subtree = tg::authorization::Permission::Object(
+		tg::authorization::permission::object::Permission::Subtree,
+	);
+	let source = tangram_index::permission::Source::Direct {
+		expires_at: Some(4_000_000_000),
+	};
+	let grant = |id: &tg::object::Id| tangram_index::permission::put::Arg {
+		created_at: 0,
+		permissions: node.into(),
+		resource: id.clone().into(),
+		source,
+		subject: subject.clone(),
+		time_to_touch: None,
+		version: None,
+	};
+	let mut objects = vec![leaf.clone(), middle.clone(), root.clone()];
+	for object in &mut objects {
+		object.permissions.push(grant(&object.id));
+	}
+
+	// Force the lookup to exhaust the subject's entries before the leaf's parents.
+	if shared {
+		objects.extend((0..32).map(|i| directory(&[(&format!("other_{i}"), leaf.id.clone())])));
+	}
+	for object in &mut objects {
+		object.touched_at = 100;
+	}
+	put(index, objects).await;
+
+	// Check the subject and an independent delegate at the same wait boundary.
+	let delegate = tg::authorization::Subject::User(tg::user::Id::new());
+	let delegation = tangram_index::delegation::put::Arg {
+		expires_at: 4_000_000_000,
+		resource: root.id.clone().into(),
+		source: subject.clone(),
+		subject: delegate.clone(),
+		version: None,
+	};
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutDelegation(Box::new(delegation))],
+	};
+	index.write(arg).await.unwrap().unwrap();
+	drain(index).await;
+	let args = [subject.clone(), delegate].map(|subject| tangram_index::permission::get::Arg {
+		resource: root.id.clone().into(),
+		subject,
+	});
+	let root_permissions = async || index.get_permissions(&args).await.unwrap();
+	assert!(
+		root_permissions()
+			.await
+			.iter()
+			.all(|permissions| permissions.contains(&subtree))
+	);
+
+	// Take a wait cutoff between two independent revocations.
+	revoke(index, &grant(&leaf.id)).await;
+	let cutoff = index.get_transaction_id().await.unwrap();
+	revoke(index, &grant(&middle.id)).await;
+
+	// Process the later revocation first and run cleanup while the older child is still pending.
+	if separate {
+		let arg =
+			crate::tests::update_arg(Kind::Permission, 1, middle_partition, middle_partition + 1);
+		assert_eq!(index.update(arg).await.unwrap().count, 1);
+		index.clean(clean_arg(100, 0, 2)).await.unwrap();
+		let arg = crate::tests::update_arg(Kind::Permission, 1, partition, partition + 1);
+		assert_eq!(index.update(arg).await.unwrap().count, 1);
+	} else {
+		let arg = crate::tests::update_arg(Kind::Permission, 1024, 0, 2);
+		assert_eq!(index.update(arg).await.unwrap().count, 2);
+	}
+
+	wait(index, cutoff).await;
+	assert_eq!(root_permissions().await, vec![vec![node], vec![node]]);
+	assert_eq!(count_removed(index).await, 2);
+
+	// Restore access before the old cleanup candidates are collected.
+	let writes = [&leaf.id, &middle.id]
+		.map(|id| tangram_index::Write::PutPermission(Box::new(grant(id))))
+		.into();
+	let arg = tangram_index::write::Arg { writes };
+	index.write(arg).await.unwrap().unwrap();
+	drain(index).await;
+	index.clean(clean_arg(100, 0, 2)).await.unwrap();
+	assert_eq!(count_removed(index).await, 0);
+	assert!(
+		root_permissions()
+			.await
+			.iter()
+			.all(|permissions| permissions.contains(&subtree))
+	);
+}
+
+#[tokio::test]
+async fn revoking_a_command_reaches_the_parent_process_before_the_wait_finishes() {
+	run(async |index| {
+		let subject = tg::authorization::Subject::User(tg::user::Id::new());
+		let source = tangram_index::permission::Source::Direct {
+			expires_at: Some(4_000_000_000),
+		};
+		let grant = |resource, permission: tg::authorization::Permission| {
+			tangram_index::permission::put::Arg {
+				created_at: 0,
+				permissions: permission.into(),
+				resource,
+				source,
+				subject: subject.clone(),
+				time_to_touch: None,
+				version: None,
+			}
+		};
+		let mut command = directory(&[]);
+		let mut child = process(tg::process::Id::new(), command.id.clone());
+		child.children = Some(Vec::new());
+		let mut parent = process(
+			tg::process::Id::new(),
+			tg::command::Id::new(b"parent").into(),
+		);
+		let reference = tg::process::data::Child {
+			cached: false,
+			process: tg::Referent::with_node(child.id.clone()),
+		};
+		parent.children = Some(vec![reference]);
+
+		// Derive access to the command through the child process.
+		let object_node = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Node,
+		);
+		let process_node = tg::authorization::Permission::Process(
+			tg::authorization::permission::process::Permission::Node,
+		);
+		let node_commands = tg::authorization::Permission::Process(
+			tg::authorization::permission::process::Permission::NodeCommandObjects,
+		);
+		let subtree_commands = tg::authorization::Permission::Process(
+			tg::authorization::permission::process::Permission::SubtreeCommandObjects,
+		);
+		command
+			.permissions
+			.push(grant(command.id.clone().into(), object_node));
+		child
+			.permissions
+			.push(grant(child.id.clone().into(), process_node));
+		parent
+			.permissions
+			.push(grant(parent.id.clone().into(), node_commands));
+		let root = tangram_index::permission::get::Arg {
+			resource: parent.id.clone().into(),
+			subject: subject.clone(),
+		};
+		let permissions = async || {
+			index
+				.get_permissions(std::slice::from_ref(&root))
+				.await
+				.unwrap()
+				.remove(0)
+		};
+		let command_id = command.id.clone();
+		let child_id = child.id.clone();
+		let writes = vec![
+			tangram_index::Write::PutObject(Box::new(command)),
+			tangram_index::Write::PutProcess(Box::new(child)),
+			tangram_index::Write::PutProcess(Box::new(parent)),
+		];
+		let arg = tangram_index::write::Arg { writes };
+		index.write(arg).await.unwrap().unwrap();
+		drain(index).await;
+		assert!(permissions().await.contains(&subtree_commands));
+
+		// Revoke the command before removing the child's last direct permission.
+		revoke(index, &grant(command_id.into(), object_node)).await;
+		let cutoff = index.get_transaction_id().await.unwrap();
+		revoke(index, &grant(child_id.into(), process_node)).await;
+		let arg = crate::tests::update_arg(Kind::Permission, 1024, 0, 2);
+		index.update(arg).await.unwrap();
+		wait(index, cutoff).await;
+		assert!(!permissions().await.contains(&subtree_commands));
+	})
+	.await;
+}
+
+async fn revoke(index: &Index, grant: &tangram_index::permission::put::Arg) {
+	let arg = tangram_index::permission::delete::Arg {
+		permissions: grant.permissions,
+		resource: grant.resource.clone(),
+		source: grant.source,
+		subject: grant.subject.clone(),
+	};
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::DeletePermission(Box::new(arg))],
+	};
+	index.write(arg).await.unwrap().unwrap();
+}
+
+async fn wait(index: &Index, cutoff: u64) {
+	// Stop at the first commit where the wait can finish.
+	for _ in 0..20 {
+		let oldest = index
+			.try_get_oldest_update_transaction_id(Kind::Permission, jiff::Timestamp::UNIX_EPOCH)
+			.await
+			.unwrap();
+		if oldest.is_none_or(|oldest| oldest > cutoff) {
+			return;
+		}
+		let arg = crate::tests::update_arg(Kind::Permission, 1, 0, 2);
+		assert!(index.update(arg).await.unwrap().count > 0);
+	}
+	panic!("the permission queue did not advance beyond the cutoff");
+}
+
+#[tokio::test]
+async fn permanent_process_permissions_follow_the_queue_order() {
+	let totals = crate::PartitionTotals {
+		cleaning: 1,
+		permissions: 1,
+		storage_and_metadata: 1,
+		usage_aggregation: 1,
+		usage_propagation: 1,
+	};
+	for width in [2, super::super::PERMISSION_CHILD_LIMIT + 1] {
+		for parent_first in [true, false] {
+			super::run_with_partition_totals(totals, async |index| {
+				// Anchor the parent in the process's command and give each sibling the same temporary permission.
+				let leaf = directory(&[]);
+				let children = (0..width)
+					.map(|i| directory(&[(&format!("leaf_{i}"), leaf.id.clone())]))
+					.collect::<Vec<_>>();
+				let names = (0..width).map(|i| format!("child_{i}")).collect::<Vec<_>>();
+				let entries = names
+					.iter()
+					.zip(&children)
+					.map(|(name, child)| (name.as_str(), child.id.clone()))
+					.collect::<Vec<_>>();
+				let parent = directory(&entries);
+				let mut objects = children.clone();
+				objects.extend([leaf, parent.clone()]);
+				put(index, objects).await;
+				let process = process(tg::process::Id::new(), parent.id.clone());
+				let subject = tg::authorization::Subject::Process(process.id.clone());
+				let arg = tangram_index::write::Arg {
+					writes: vec![tangram_index::Write::PutProcess(Box::new(process))],
+				};
+				index.write(arg).await.unwrap().unwrap();
+				drain(index).await;
+
+				// Commit the grants separately so both versions are pending in a single batch.
+				let node = tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Node,
+				);
+				let grant = |object: &tangram_index::object::put::Arg| {
+					let arg = tangram_index::permission::put::Arg {
+						created_at: 0,
+						permissions: node.into(),
+						resource: object.id.clone().into(),
+						source: tangram_index::permission::Source::Direct {
+							expires_at: Some(10),
+						},
+						subject: subject.clone(),
+						time_to_touch: None,
+						version: None,
+					};
+					tangram_index::Write::PutPermission(Box::new(arg))
+				};
+				let mut batches = [vec![grant(&parent)], children.iter().map(grant).collect()];
+				if !parent_first {
+					batches.reverse();
+				}
+				for writes in batches {
+					let arg = tangram_index::write::Arg { writes };
+					index.write(arg).await.unwrap().unwrap();
+				}
+				let arg = crate::tests::update_arg(Kind::Permission, 1024, 0, 1);
+				assert_eq!(index.update(arg).await.unwrap().count, width + 1);
+
+				// Only children processed after the parent inherit its permanent direct permission.
+				for child in &children {
+					let resource = child.id.clone().into();
+					let entries = crate::run(&index.database, async |txn| {
+						Index::get_resource_permission_entries_for_subject_with_transaction(
+							txn,
+							&index.subspace,
+							&resource,
+							&subject,
+						)
+						.await
+					})
+					.await
+					.unwrap();
+					let expected = if parent_first {
+						tangram_index::permission::Expiration::Never
+					} else {
+						tangram_index::permission::Expiration::At(10)
+					};
+					let entry = entries
+						.iter()
+						.find(|entry| entry.permission == node)
+						.unwrap();
+					assert_eq!(entry.direct, Some(expected));
+				}
+			})
+			.await;
+		}
+	}
+}

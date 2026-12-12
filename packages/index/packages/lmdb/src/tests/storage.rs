@@ -105,6 +105,58 @@ fn new_index(usage_aggregation_partition_total: u64) -> (tempfile::TempDir, Inde
 }
 
 #[tokio::test]
+async fn earlier_process_storage_corrects_the_process_and_its_command_once() {
+	let (_dir, index) = new_index(3);
+	let command = object_id(1);
+	let process = tg::process::Id::new();
+	let account = tangram_index::usage::Account::User(tg::user::Id::new());
+	let object = object_arg(command.clone(), [], 7);
+	let arg = process_arg(process.clone(), Vec::new(), command);
+	let writes = vec![
+		tangram_index::Write::PutObject(Box::new(object)),
+		tangram_index::Write::PutProcess(Box::new(arg)),
+	];
+	let arg = tangram_index::write::Arg { writes };
+	index.write(arg).await.unwrap().unwrap();
+
+	// Backdate the association after aggregation, then replay it and touch it again.
+	let now = jiff::Timestamp::from_second(10800).unwrap();
+	for touched_at in [7200, 3600, 0, 0, 7300] {
+		let arg = tangram_index::usage::storage::put::ProcessArg {
+			account: account.clone(),
+			process: process.clone(),
+			touched_at,
+		};
+		let arg = tangram_index::write::Arg {
+			writes: vec![tangram_index::Write::PutAccountProcess(Box::new(arg))],
+		};
+		index.write(arg).await.unwrap().unwrap();
+		update_usage(&index).await;
+		for at in [0, 3600, 7200] {
+			let period = tangram_index::usage::Period::from_kind_and_start(
+				tangram_index::usage::PeriodKind::Hour,
+				at,
+			)
+			.unwrap();
+			let usage = crate::tests::get_usage(
+				&index,
+				&account,
+				period,
+				now,
+				std::time::Duration::from_hours(24),
+			)
+			.await
+			.unwrap();
+			let count = u64::from(touched_at == 7300 || at >= touched_at);
+			assert_eq!(
+				(usage.process_count, usage.object_count, usage.object_size),
+				(count, count, 7 * count)
+			);
+		}
+	}
+}
+
+#[tokio::test]
 async fn command_objects_can_be_empty_or_multiple_without_a_stored_command() {
 	for count in [0, 2] {
 		let (_dir, index) = new_index(1);
@@ -2194,9 +2246,9 @@ async fn account_storage_uses_cached_references_until_a_parent_changes() {
 
 	// A queued permission addition must not read the parent value, even for a node-only entry.
 	let mut entry = entry;
-	entry.permissions = tg::authorization::permission::Set::Object(
+	entry.retain(tg::authorization::permission::Set::Object(
 		tg::authorization::permission::object::Set::NODE,
-	);
+	));
 	index
 		.db
 		.put(&mut transaction, &key, &entry.serialize().unwrap())

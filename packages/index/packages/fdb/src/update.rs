@@ -8,7 +8,7 @@ use {
 	super::{Index, Kind as KeyKind},
 	foundationdb as fdb,
 	foundationdb_tuple::{self as fdbt, Subspace},
-	futures::{TryStreamExt as _, future},
+	futures::{StreamExt as _, TryStreamExt as _, future},
 	num_traits::ToPrimitive as _,
 	std::{
 		collections::{BTreeMap, BTreeSet},
@@ -17,7 +17,22 @@ use {
 	tangram_client::prelude::*,
 };
 
+type QueuedUpdate = (
+	u64,
+	fdbt::Versionstamp,
+	tg::Either<tg::object::Id, tg::process::Id>,
+	Kind,
+);
+type UpdateRound = Vec<Vec<QueuedUpdate>>;
+type PendingUpdate = (
+	tg::Either<tg::object::Id, tg::process::Id>,
+	Kind,
+	fdbt::Versionstamp,
+);
+
+const PERMISSION_CHILD_LIMIT: usize = 16;
 const PERMISSION_ENTRIES_READ_CHUNK_SIZE: usize = 64;
+const STORAGE_RELATIONS_PER_BATCH_ENTRY: usize = 8;
 
 #[derive(
 	Clone, Debug, Eq, PartialEq, tangram_serialize::Deserialize, tangram_serialize::Serialize,
@@ -397,7 +412,6 @@ impl Index {
 		partition_totals: crate::PartitionTotals,
 		storage_relation_batch_size: usize,
 	) -> tg::Result<ControlFlow<tangram_index::update::Output, fdb::FdbError>> {
-		let cleaning_partition_total = partition_totals.cleaning;
 		let partition_total = partition_totals.update(kind);
 
 		// Update the storage and metadata, whose queue entries have no per-node update values.
@@ -459,8 +473,208 @@ impl Index {
 			}
 		}
 
-		let mut output = tangram_index::update::Output::default();
+		// Preserve the queue order when cleaning changes other nodes or a process can inherit permanent object access.
+		let cleaning = entries.iter().any(|(_, _, _, kind)| {
+			matches!(kind, Kind::Usage(UsageKind::Clean(_) | UsageKind::CleanAll))
+		});
+		let inheritance = entries.iter().any(|(_, _, id, kind)| {
+			matches!(
+				(id, kind),
+				(
+					tg::Either::Left(_),
+					Kind::Permission(tg::authorization::Subject::Process(_))
+				)
+			)
+		});
+		let ordered = cleaning || inheritance;
+		let count = entries.len();
+
+		// Share the transaction's relationship budget among the entries that page, shrinking it when a transaction splits.
+		let pages = entries
+			.iter()
+			.filter(|(_, _, _, kind)| {
+				matches!(
+					kind,
+					Kind::Usage(
+						UsageKind::Clean(_) | UsageKind::CleanAll | UsageKind::Propagate { .. }
+					)
+				)
+			})
+			.count();
+		let budget = batch_size.saturating_mul(STORAGE_RELATIONS_PER_BATCH_ENTRY);
+		let storage_relation_batch_size = storage_relation_batch_size.min(budget / pages.max(1));
+
+		// Keep all versions, subjects, and accounts of a node together because cleaning a missing node clears all its versions.
+		let rounds = if cleaning {
+			vec![vec![entries]]
+		} else if inheritance {
+			crate::propagate!(Self::permission_rounds(txn, subspace, entries).await)
+		} else {
+			let mut groups = BTreeMap::new();
+			for entry in entries {
+				groups
+					.entry(entry.2.clone())
+					.or_insert_with(Vec::new)
+					.push(entry);
+			}
+			vec![groups.into_values().collect()]
+		};
+
+		// Apply independent nodes together and finish each round before any dependent node starts.
+		let mut pending = Vec::new();
+		for groups in rounds {
+			let futures = groups.into_iter().map(|entries| {
+				Self::update_group_with_transaction(
+					txn,
+					subspace,
+					entries,
+					ordered,
+					partition_total,
+					partition_totals,
+					object_permission_time_to_touch,
+					process_permission_time_to_touch,
+					storage_relation_batch_size,
+				)
+			});
+			for result in future::try_join_all(futures).await? {
+				match result {
+					ControlFlow::Break(entries) => pending.extend(entries),
+					ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+				}
+			}
+		}
+
+		// Enqueue deferred updates after every group has cleared its consumed entries.
+		let mut futures = Vec::new();
+		for (id, kind, version) in &pending {
+			match kind {
+				Kind::Permission(_) => futures.push(Self::enqueue_parents(
+					txn,
+					subspace,
+					id,
+					kind,
+					version,
+					partition_total,
+				)),
+				Kind::Usage(_) => Self::enqueue_update_with_kind_at_version(
+					txn,
+					subspace,
+					id,
+					kind,
+					Source::Put,
+					partition_total,
+					Some(version),
+				),
+			}
+		}
+		for result in future::try_join_all(futures).await? {
+			if let ControlFlow::Continue(error) = result {
+				return Ok(ControlFlow::Continue(error));
+			}
+		}
+		let output = tangram_index::update::Output {
+			count,
+			processes_with_depth_exceeded: Vec::new(),
+		};
+
+		Ok(ControlFlow::Break(output))
+	}
+
+	async fn permission_rounds(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		entries: Vec<QueuedUpdate>,
+	) -> tg::Result<ControlFlow<Vec<UpdateRound>, fdb::FdbError>> {
+		// Bound the dependency reads per object and isolate processes and objects with incomplete child lists.
+		let objects = entries
+			.iter()
+			.filter_map(|(_, _, id, _)| id.as_ref().left())
+			.collect::<BTreeSet<_>>();
+		if objects.len() < 2 {
+			return Ok(ControlFlow::Break(vec![vec![entries]]));
+		}
+
+		let reads = objects.iter().map(|id| {
+			Self::get_object_children_page_with_transaction(
+				txn,
+				subspace,
+				id,
+				None,
+				PERMISSION_CHILD_LIMIT,
+			)
+		});
+		let results = future::try_join_all(reads).await?;
+		let mut children = BTreeMap::new();
+		for (object, result) in objects.into_iter().zip(results) {
+			let (ids, cursor) = match result {
+				ControlFlow::Break(page) => page,
+				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+			};
+			if cursor.is_none() {
+				children.insert(object.clone(), ids);
+			}
+		}
+
+		// A child reads permanent permissions from parents and a parent reads subtree coverage from children.
+		let mut rounds = Vec::new();
+		let mut groups = BTreeMap::new();
+		let mut dependencies = BTreeSet::new();
+		for entry in entries {
+			let Some((id, ids)) = entry
+				.2
+				.as_ref()
+				.left()
+				.and_then(|id| children.get_key_value(id))
+			else {
+				if !groups.is_empty() {
+					rounds.push(std::mem::take(&mut groups).into_values().collect());
+					dependencies.clear();
+				}
+				rounds.push(vec![vec![entry]]);
+				continue;
+			};
+			if dependencies.contains(id) || ids.iter().any(|child| groups.contains_key(child)) {
+				rounds.push(std::mem::take(&mut groups).into_values().collect());
+				dependencies.clear();
+			}
+			dependencies.extend(ids.iter().cloned());
+			groups
+				.entry(id.clone())
+				.or_insert_with(Vec::new)
+				.push(entry);
+		}
+		if !groups.is_empty() {
+			rounds.push(groups.into_values().collect());
+		}
+
+		Ok(ControlFlow::Break(rounds))
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	async fn update_group_with_transaction(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		entries: Vec<QueuedUpdate>,
+		ordered: bool,
+		partition_total: u64,
+		partition_totals: crate::PartitionTotals,
+		object_permission_time_to_touch: std::time::Duration,
+		process_permission_time_to_touch: std::time::Duration,
+		storage_relation_batch_size: usize,
+	) -> tg::Result<ControlFlow<Vec<PendingUpdate>, fdb::FdbError>> {
+		let cleaning_partition_total = partition_totals.cleaning;
+		let mut pending = Vec::new();
+		let mut subjects = BTreeSet::new();
 		for (partition, queued_version, id, kind) in entries {
+			// The oldest marker consumes the subject's shared payload, and no new payload can arrive until the deferred enqueues.
+			if !ordered
+				&& let Kind::Permission(subject) = &kind
+				&& !subjects.insert(subject.clone())
+			{
+				Self::clear_update_version(txn, subspace, &id, &kind, partition, &queued_version);
+				continue;
+			}
+
 			let mut version = queued_version.clone();
 			let key = Self::pack(
 				subspace,
@@ -517,7 +731,6 @@ impl Index {
 						partition,
 						&queued_version,
 					);
-					output.count += 1;
 					continue;
 				}
 				serialize_update(&kind, Source::Propagate)?
@@ -609,6 +822,7 @@ impl Index {
 				}) => {
 					next_cursor = crate::propagate!(
 						Self::propagate_storage_relationships(
+							(!ordered).then_some(&mut pending),
 							txn,
 							subspace,
 							&id,
@@ -666,17 +880,48 @@ impl Index {
 				},
 			};
 
-			if let Some(source) = source {
+			if let (Some(source), Kind::Permission(subject)) = (source, &kind) {
 				let propagate = source == Source::Put
 					|| changed
 					|| propagated_version
 						.as_ref()
 						.is_some_and(|propagated_version| version < *propagated_version);
 				if propagate {
-					crate::propagate!(
-						Self::enqueue_parents(txn, subspace, &id, &kind, &version, partition_total)
+					// Enqueue immediately in ordered rounds because no group can consume another group's propagation.
+					if ordered {
+						crate::propagate!(
+							Self::enqueue_parents(
+								txn,
+								subspace,
+								&id,
+								&kind,
+								&version,
+								partition_total
+							)
 							.await
-					);
+						);
+					} else {
+						pending.push((id.clone(), kind.clone(), version.clone()));
+					}
+
+					// Preserve the path for older child updates even when this update removed the last permission.
+					let resource = match &id {
+						tg::Either::Left(id) => tg::Id::from(id.clone()),
+						tg::Either::Right(id) => tg::Id::from(id.clone()),
+					};
+					let key = crate::Key::Permission(crate::permission::Key::ResourcePermission {
+						resource: resource.clone(),
+						subject: subject.clone(),
+					});
+					let result = txn.get(&Self::pack(subspace, &key), false).await;
+					if crate::retry!(result).is_none() {
+						let key = crate::Key::Update(Key::RemovedPermission {
+							resource,
+							subject: subject.clone(),
+						});
+						txn.set(&Self::pack(subspace, &key), version.as_bytes());
+					}
+
 					// Remember the version used to enqueue the parents, including an older version for an unchanged node.
 					let key = crate::Key::Update(Key::PropagatedVersion {
 						id: id.clone(),
@@ -743,11 +988,9 @@ impl Index {
 			if !continued {
 				Self::clear_update_version(txn, subspace, &id, &kind, partition, &queued_version);
 			}
-
-			output.count += 1;
 		}
 
-		Ok(ControlFlow::Break(output))
+		Ok(ControlFlow::Break(pending))
 	}
 
 	async fn update_storage_and_metadata_with_transaction(
@@ -1060,6 +1303,7 @@ impl Index {
 
 	#[allow(clippy::too_many_arguments)]
 	async fn propagate_storage_relationships(
+		mut pending: Option<&mut Vec<PendingUpdate>>,
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		id: &tg::Either<tg::object::Id, tg::process::Id>,
@@ -1105,22 +1349,22 @@ impl Index {
 				Self::lower_usage_update_put_version(txn, subspace, id, account, version).await
 			);
 		}
+		let permissions = entry.permissions_at(touched_at);
 		let cursor = next_cursor;
 		for relationship in relationships {
 			let (id, permissions) = match relationship {
 				UsageRelationship::Object(object, kind) => {
 					let permissions = match kind {
-						Some(kind) => tangram_index::usage::storage::object_permissions(
-							entry.permissions,
-							kind,
-						),
-						None => tangram_index::usage::storage::child_permissions(entry.permissions),
+						Some(kind) => {
+							tangram_index::usage::storage::object_permissions(permissions, kind)
+						},
+						None => tangram_index::usage::storage::child_permissions(permissions),
 					};
 					(tg::Either::Left(object), permissions)
 				},
 				UsageRelationship::Process(process) => (
 					tg::Either::Right(process),
-					tangram_index::usage::storage::child_permissions(entry.permissions),
+					tangram_index::usage::storage::child_permissions(permissions),
 				),
 			};
 			if permissions.is_empty() {
@@ -1131,6 +1375,10 @@ impl Index {
 				permissions,
 				touched_at,
 			});
+			if let Some(pending) = &mut pending {
+				pending.push((id, kind, version.clone()));
+				continue;
+			}
 			Self::enqueue_update_with_kind_at_version(
 				txn,
 				subspace,
@@ -3694,10 +3942,16 @@ impl Index {
 		// Read the nodes to propagate to.
 		let nodes = match id {
 			tg::Either::Left(id) => crate::propagate!(
-				Self::get_object_propagation_nodes_with_transaction(txn, subspace, id, kind).await
+				Self::get_object_propagation_nodes_with_transaction(
+					txn, subspace, id, kind, version
+				)
+				.await
 			),
 			tg::Either::Right(id) => crate::propagate!(
-				Self::get_process_propagation_nodes_with_transaction(txn, subspace, id, kind).await
+				Self::get_process_propagation_nodes_with_transaction(
+					txn, subspace, id, kind, version
+				)
+				.await
 			),
 		};
 
@@ -3849,6 +4103,7 @@ impl Index {
 		subspace: &Subspace,
 		id: &tg::object::Id,
 		kind: &Kind,
+		version: &fdbt::Versionstamp,
 	) -> tg::Result<
 		ControlFlow<Vec<(tg::Either<tg::object::Id, tg::process::Id>, Kind)>, fdb::FdbError>,
 	> {
@@ -3876,6 +4131,7 @@ impl Index {
 							subspace,
 							Relation::ObjectParents(id),
 							subject,
+							version,
 						)
 						.await
 					);
@@ -3909,6 +4165,7 @@ impl Index {
 							subspace,
 							Relation::ObjectProcesses(id),
 							subject,
+							version,
 						)
 						.await
 					);
@@ -3984,6 +4241,7 @@ impl Index {
 		subspace: &Subspace,
 		id: &tg::process::Id,
 		kind: &Kind,
+		version: &fdbt::Versionstamp,
 	) -> tg::Result<
 		ControlFlow<Vec<(tg::Either<tg::object::Id, tg::process::Id>, Kind)>, fdb::FdbError>,
 	> {
@@ -3994,6 +4252,7 @@ impl Index {
 					subspace,
 					Relation::ProcessParents(id),
 					subject,
+					version,
 				)
 				.await
 			)
@@ -4027,8 +4286,9 @@ impl Index {
 		subspace: &Subspace,
 		relation: Relation<'_>,
 		subject: &tg::authorization::Subject,
+		version: &fdbt::Versionstamp,
 	) -> tg::Result<ControlFlow<Vec<tg::Id>, fdb::FdbError>> {
-		// Read the related resources and the resources on which the subject has a permission in turns, so that the reads are bounded by the shorter of the two.
+		// Alternate between the relationships and the subject's current and recently removed permissions to bound the scan by the shorter side.
 		let prefix = match relation {
 			Relation::ObjectParents(id) => Self::pack(
 				subspace,
@@ -4058,19 +4318,16 @@ impl Index {
 			..fdb::RangeOption::from(&related_subspace)
 		};
 		let mut related_stream = txn.get_ranges_keyvalues(range, false);
-		let prefix = Self::pack(
-			subspace,
-			&(
-				crate::Kind::SubjectPermission.to_i32().unwrap(),
-				subject.to_string(),
-			),
-		);
-		let subject_subspace = Subspace::from_bytes(prefix);
-		let range = fdb::RangeOption {
-			mode: fdb::options::StreamingMode::Iterator,
-			..fdb::RangeOption::from(&subject_subspace)
+		let subject_entries = |kind: KeyKind| {
+			let prefix = Self::pack(subspace, &(kind.to_i32().unwrap(), subject.to_string()));
+			let range = fdb::RangeOption {
+				mode: fdb::options::StreamingMode::Iterator,
+				..fdb::RangeOption::from(&Subspace::from_bytes(prefix))
+			};
+			txn.get_ranges_keyvalues(range, false)
 		};
-		let mut subject_stream = txn.get_ranges_keyvalues(range, false);
+		let mut subject_stream = subject_entries(KeyKind::SubjectPermission)
+			.chain(subject_entries(KeyKind::PermissionUpdateRemoved));
 		let mut related = Vec::new();
 		let mut resources = BTreeSet::new();
 		let related_exhausted = loop {
@@ -4100,23 +4357,30 @@ impl Index {
 			let Some(entry) = crate::retry!(result) else {
 				break false;
 			};
-			let crate::Key::Permission(crate::permission::Key::SubjectPermission {
-				resource, ..
-			}) = Self::unpack(subspace, entry.key())?
-			else {
-				return Err(tg::error!("unexpected key type"));
+			let resource = match Self::unpack(subspace, entry.key())? {
+				crate::Key::Permission(crate::permission::Key::SubjectPermission {
+					resource,
+					..
+				}) => resource,
+				crate::Key::Update(Key::RemovedPermission { resource, .. }) => {
+					if entry.value() <= version.as_bytes().as_slice() {
+						continue;
+					}
+					resource
+				},
+				_ => return Err(tg::error!("unexpected key type")),
 			};
 			resources.insert(resource);
 		};
 		drop(related_stream);
 		drop(subject_stream);
 
-		// Keep the related resources on which the subject has a permission.
+		// Include a removed permission only when its propagation must be repeated at an older version.
 		let mut output = Vec::new();
 		if related_exhausted {
 			for resource in related {
 				if crate::propagate!(
-					Self::has_permissions_for_subject(txn, subspace, &resource, subject).await
+					Self::needs_permission_update(txn, subspace, &resource, subject, version).await
 				) {
 					output.push(resource);
 				}
@@ -4176,20 +4440,30 @@ impl Index {
 		Ok(ControlFlow::Break(output))
 	}
 
-	async fn has_permissions_for_subject(
+	async fn needs_permission_update(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		resource: &tg::Id,
 		subject: &tg::authorization::Subject,
+		version: &fdbt::Versionstamp,
 	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
-		let entries = crate::propagate!(
-			Self::get_resource_permission_entries_for_subject_with_transaction(
-				txn, subspace, resource, subject,
-			)
-			.await
-		);
-		let output = !entries.is_empty();
-		Ok(ControlFlow::Break(output))
+		let key = crate::Key::Permission(crate::permission::Key::ResourcePermission {
+			resource: resource.clone(),
+			subject: subject.clone(),
+		});
+		let result = txn.get(&Self::pack(subspace, &key), false).await;
+		if crate::retry!(result).is_some() {
+			return Ok(ControlFlow::Break(true));
+		}
+		let key = Key::RemovedPermission {
+			resource: resource.clone(),
+			subject: subject.clone(),
+		};
+		let removed =
+			crate::propagate!(Self::try_get_propagation_version(txn, subspace, &key).await);
+		let needed = removed.is_some_and(|removed| &removed > version);
+
+		Ok(ControlFlow::Break(needed))
 	}
 
 	async fn enqueue_update_propagate(

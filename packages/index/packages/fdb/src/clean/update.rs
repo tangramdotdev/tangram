@@ -55,20 +55,33 @@ impl Index {
 				else {
 					return Err(tg::error!("expected an update clean key"));
 				};
+				let crate::update::Kind::Permission(subject) = &kind else {
+					return Err(tg::error!("expected a permission update"));
+				};
+				let resource = match &id {
+					tg::Either::Left(id) => tg::Id::from(id.clone()),
+					tg::Either::Right(id) => tg::Id::from(id.clone()),
+				};
+				let removed = crate::Key::Update(Key::RemovedPermission {
+					resource,
+					subject: subject.clone(),
+				});
+				let removed = Self::pack(subspace, &removed);
 				let key = crate::Key::Update(Key::PropagatedVersion { id, kind });
 				let key = Self::pack(subspace, &key);
-				candidates.push((entry.key().to_vec(), key, version));
+				candidates.push((entry.key().to_vec(), key, removed, version));
 			}
 		}
 
 		// Read the current versions together, retaining conflicts with concurrent propagation.
-		let futures = candidates.iter().map(|(_, key, _)| txn.get(key, false));
+		let futures = candidates.iter().map(|(_, key, _, _)| txn.get(key, false));
 		let result = future::try_join_all(futures).await;
 		let values = crate::retry!(result);
-		for ((clean_key, key, version), value) in std::iter::zip(&candidates, values) {
+		for ((clean_key, key, removed, version), value) in std::iter::zip(&candidates, values) {
 			// A stale cleanup entry must not delete a version recorded by a subsequent propagation.
-			if value.is_some_and(|value| value.as_ref() == version.as_bytes()) {
+			if value.is_none_or(|value| value.as_ref() == version.as_bytes()) {
 				txn.clear(key);
+				txn.clear(removed);
 			}
 			txn.clear(clean_key);
 		}

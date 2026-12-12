@@ -59,31 +59,7 @@ async fn cleans_versions_after_collecting_their_objects_and_processes() {
 		let object = directory(&[]);
 		let object_id = object.id.clone();
 		let id = tg::process::Id::new();
-		let process = tangram_index::process::put::Arg {
-			account: None,
-			boot: None,
-			cached: false,
-			captures: tangram_index::capture::Captures::default(),
-			children: None,
-			command: Some(vec![object_id.clone()]),
-			command_id: object_id.clone(),
-			data: None,
-			error: None,
-			id: id.clone(),
-			location: None,
-			log: None,
-			metadata: tg::process::Metadata::default(),
-			options: tg::referent::Options::default(),
-			output: None,
-			parent: None,
-			permissions: Vec::new(),
-			principal: tg::Principal::Process(id),
-			sandbox: None,
-			sequence: 0,
-			storage: tg::process::storage::Set::NODE,
-			time_to_touch: std::time::Duration::ZERO,
-			touched_at: 0,
-		};
+		let process = super::process(id, object_id.clone());
 		let process_id = process.id.clone();
 		let ids = [
 			tg::Either::Left(object_id.clone()),
@@ -121,6 +97,7 @@ async fn cleans_versions_after_collecting_their_objects_and_processes() {
 		assert!(index.try_get_objects(&[object_id]).await.unwrap()[0].is_none());
 		assert!(index.try_get_processes(&[process_id]).await.unwrap()[0].is_none());
 		assert_eq!(count_versions(index).await, 0);
+		assert_eq!(count_removed(index).await, 0);
 
 		// Stale updates must not leave orphaned versions after their objects and processes are gone.
 		for id in &ids {
@@ -135,6 +112,7 @@ async fn cleans_versions_after_collecting_their_objects_and_processes() {
 			}
 		}
 		assert_eq!(count_versions(index).await, 0);
+		assert_eq!(count_removed(index).await, 0);
 		assert_eq!(count_clean_entries(index).await, 0);
 	})
 	.await;
@@ -156,6 +134,7 @@ async fn cleans_versions_without_collecting_the_objects() {
 		}
 		drain(index).await;
 		assert_eq!(count_versions(index).await, 2);
+		assert_eq!(count_removed(index).await, 2);
 		let mut done = false;
 		for _ in 0..20 {
 			let before = count_versions(index).await;
@@ -171,6 +150,7 @@ async fn cleans_versions_without_collecting_the_objects() {
 		}
 		assert!(done);
 		assert_eq!(count_versions(index).await, 0);
+		assert_eq!(count_removed(index).await, 0);
 		assert_eq!(count_clean_entries(index).await, 0);
 		let object = id.left().unwrap();
 		assert!(index.try_get_objects(&[object]).await.unwrap()[0].is_some());
@@ -235,6 +215,7 @@ async fn cleaning_respects_other_partitions_and_newer_versions() {
 			.unwrap();
 		assert!(!output.done);
 		assert_eq!(version(index, &id, &kind).await, Some(expected.clone()));
+		assert_eq!(count_removed(index).await, 1);
 		let output = index
 			.clean(clean_arg(100, partition, partition + 1))
 			.await
@@ -305,6 +286,7 @@ async fn concurrent_propagation_conflicts_with_cleaning() {
 		drain(index).await;
 		let expected = version(index, &id, &kind).await.unwrap();
 		assert!(transaction.commit().await.is_err());
+		assert_eq!(count_removed(index).await, 1);
 		assert_eq!(version(index, &id, &kind).await, Some(expected));
 		index.clean(clean_arg(100, 0, 2)).await.unwrap();
 		assert!(version(index, &id, &kind).await.is_none());
@@ -407,6 +389,7 @@ async fn replacing_propagated_versions_replaces_cleanup_entries() {
 		index.clean(clean_arg(100, 0, 2)).await.unwrap();
 		assert_eq!(count_clean_entries(index).await, 0);
 		assert_eq!(count_versions(index).await, 0);
+		assert_eq!(count_removed(index).await, 0);
 	})
 	.await;
 }
@@ -422,6 +405,7 @@ async fn cleaning_expires_usage_in_the_same_transaction() {
 		let account = tangram_index::usage::Account::User(tg::user::Id::new());
 		let key = crate::Key::Usage(crate::usage::Key::Delta {
 			account,
+			end: None,
 			hour: 0,
 			kind: tangram_index::usage::DeltaKind::ObjectCount,
 			partition: 0,
@@ -534,7 +518,7 @@ async fn enqueue(index: &Index, id: &tg::Either<tg::object::Id, tg::process::Id>
 	.unwrap();
 }
 
-async fn drain(index: &Index) {
+pub(super) async fn drain(index: &Index) {
 	for _ in 0..100 {
 		let mut count = 0;
 		for kind in [
@@ -559,7 +543,7 @@ async fn drain(index: &Index) {
 	panic!("the updates did not drain");
 }
 
-fn clean_arg(
+pub(super) fn clean_arg(
 	batch_size: usize,
 	partition_start: u64,
 	partition_end: u64,
@@ -575,6 +559,10 @@ fn clean_arg(
 		time_to_touch: std::time::Duration::ZERO,
 		usage: None,
 	}
+}
+
+pub(super) async fn count_removed(index: &Index) -> usize {
+	count_keys(index, &[crate::Kind::PermissionUpdateRemoved]).await
 }
 
 async fn count_versions(index: &Index) -> usize {

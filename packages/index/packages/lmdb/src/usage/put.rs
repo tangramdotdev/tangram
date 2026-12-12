@@ -11,9 +11,22 @@ impl Index {
 		transaction: &mut lmdb::RwTxn<'_>,
 		arg: tangram_index::usage::DeltaArg<'_>,
 	) -> tg::Result<()> {
+		Self::add_usage_delta_with_end(db, subspace, transaction, arg, None)?;
+		Ok(())
+	}
+
+	pub(crate) fn add_usage_delta_with_end(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &mut lmdb::RwTxn<'_>,
+		arg: tangram_index::usage::DeltaArg<'_>,
+		end: Option<i64>,
+	) -> tg::Result<()> {
 		let hour = arg.at.div_euclid(60 * 60) * 60 * 60;
+		let end = end.map(|at| at.div_euclid(3600) * 3600);
 		let key = Key::Usage(crate::usage::Key::Delta {
 			account: arg.account.clone(),
+			end,
 			hour,
 			kind: arg.kind,
 			partition: arg.partition,

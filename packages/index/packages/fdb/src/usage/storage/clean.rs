@@ -174,7 +174,7 @@ impl Index {
 		if !permissions.is_empty() {
 			if permissions != entry.permissions {
 				let stored = entry.stores_node();
-				entry.permissions = permissions;
+				entry.retain(permissions);
 				if stored != entry.stores_node() {
 					let delta = i64::from(entry.stores_node()) - i64::from(stored);
 					Self::add_usage_delta(

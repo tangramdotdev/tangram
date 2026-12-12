@@ -2710,7 +2710,7 @@ impl Default for FdbIndex {
 			process_data_fragment_size: 10_000,
 			read: FdbIndexRead::default(),
 			storage_and_metadata_partition_total: 1,
-			storage_relation_batch_size: 8,
+			storage_relation_batch_size: 1024,
 			transaction_size_limit: None,
 			usage_aggregation_partition_total: 1,
 			usage_propagation_partition_total: 1,

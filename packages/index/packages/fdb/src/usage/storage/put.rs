@@ -43,8 +43,9 @@ impl Index {
 		};
 		let mut entry = tangram_index::usage::storage::Entry::deserialize(&value)?;
 		let time_to_touch = i64::try_from(time_to_touch.as_secs()).unwrap();
-		if arg.touched_at.saturating_sub(entry.touched_at) >= time_to_touch {
-			entry.touched_at = arg.touched_at;
+		if arg.touched_at.saturating_sub(entry.touched_at) >= time_to_touch
+			&& entry.touch(arg.touched_at)
+		{
 			txn.set(&key, &entry.serialize()?);
 			if entry.reference_count == 0 {
 				Self::put_account_object_clean_key(txn, subspace, arg, partition_total);
@@ -88,8 +89,9 @@ impl Index {
 		};
 		let mut entry = tangram_index::usage::storage::Entry::deserialize(&value)?;
 		let time_to_touch = i64::try_from(time_to_touch.as_secs()).unwrap();
-		if arg.touched_at.saturating_sub(entry.touched_at) >= time_to_touch {
-			entry.touched_at = arg.touched_at;
+		if arg.touched_at.saturating_sub(entry.touched_at) >= time_to_touch
+			&& entry.touch(arg.touched_at)
+		{
 			txn.set(&key, &entry.serialize()?);
 			if entry.reference_count == 0 {
 				Self::put_account_process_clean_key(txn, subspace, arg, partition_total);
@@ -479,6 +481,7 @@ impl Index {
 		let entry = value
 			.map(|value| tangram_index::usage::storage::Entry::deserialize(&value))
 			.transpose()?;
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 		let touch_existing = permissions.is_none();
 		let permissions = permissions.unwrap_or(tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::SUBTREE,
@@ -487,9 +490,37 @@ impl Index {
 			return Ok(ControlFlow::Break(false));
 		}
 		if let Some(mut entry) = entry {
-			let previous = entry.permissions;
-			entry.permissions.insert(permissions);
-			if previous != entry.permissions {
+			let (changed, adjustment) = entry.merge(permissions, arg.touched_at, usage_partition);
+			if changed {
+				if let Some(adjustment) = adjustment {
+					let size = if let Some(put) = put {
+						put.metadata.node.size
+					} else {
+						let object = crate::propagate!(
+							Self::try_get_object_with_transaction(txn, subspace, &arg.object).await
+						);
+						let Some(object) = object else {
+							return Ok(ControlFlow::Break(false));
+						};
+						object.metadata.node.size
+					};
+					let size = i64::try_from(size)
+						.map_err(|error| tg::error!(!error, "the object size is too large"))?;
+					for (kind, delta) in [
+						(tangram_index::usage::DeltaKind::ObjectCount, 1),
+						(tangram_index::usage::DeltaKind::ObjectSize, size),
+					] {
+						let change = tangram_index::usage::DeltaArg {
+							account: &arg.account,
+							at: adjustment.start,
+							delta,
+							kind,
+							partition: adjustment.partition,
+						};
+						Self::add_usage_delta_with_end(txn, subspace, change, Some(adjustment.end));
+					}
+				}
+
 				// Recheck additions because the queued permissions may no longer retain storage.
 				entry.reference_count = 0;
 				txn.set(&entry_key, &entry.serialize()?);
@@ -523,9 +554,8 @@ impl Index {
 				);
 			}
 
-			if touch_existing && arg.touched_at > entry.touched_at {
+			if touch_existing && entry.touch(arg.touched_at) {
 				entry.reference_count = 0;
-				entry.touched_at = arg.touched_at;
 				let value = entry.serialize()?;
 				txn.set(&entry_key, &value);
 				Self::put_account_object_clean_key(txn, subspace, arg, cleaning_partition_total);
@@ -559,11 +589,12 @@ impl Index {
 			};
 			object.metadata.node.size
 		};
-		let entry = tangram_index::usage::storage::Entry {
+		let entry = tangram_index::usage::storage::Entry::new(
 			permissions,
-			reference_count: 0,
-			touched_at: arg.touched_at,
-		};
+			arg.touched_at,
+			usage_partition,
+			version.is_some(),
+		);
 		let value = entry.serialize()?;
 		txn.set(&entry_key, &value);
 
@@ -574,7 +605,6 @@ impl Index {
 		let reverse_key = Self::pack(subspace, &reverse_key);
 		txn.set(&reverse_key, &[]);
 		Self::put_account_object_clean_key(txn, subspace, arg, cleaning_partition_total);
-		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 
 		Self::add_usage_delta(
 			txn,
@@ -636,6 +666,7 @@ impl Index {
 		let entry = value
 			.map(|value| tangram_index::usage::storage::Entry::deserialize(&value))
 			.transpose()?;
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 		let touch_existing = permissions.is_none();
 		let permissions = permissions.unwrap_or(tg::authorization::permission::Set::Process(
 			tg::authorization::permission::process::Set::all(),
@@ -644,10 +675,22 @@ impl Index {
 			return Ok(ControlFlow::Break(false));
 		}
 		if let Some(mut entry) = entry {
-			let previous = entry.permissions;
 			let stored = entry.stores_node();
-			entry.permissions.insert(permissions);
-			if previous != entry.permissions {
+			let (changed, adjustment) = entry.merge(permissions, arg.touched_at, usage_partition);
+			if changed {
+				if let Some(adjustment) = adjustment {
+					let kind = tangram_index::usage::DeltaKind::ProcessCount;
+					let delta = 1;
+					let change = tangram_index::usage::DeltaArg {
+						account: &arg.account,
+						at: adjustment.start,
+						delta,
+						kind,
+						partition: adjustment.partition,
+					};
+					Self::add_usage_delta_with_end(txn, subspace, change, Some(adjustment.end));
+				}
+
 				// Recheck additions because the queued permissions may no longer retain storage.
 				entry.reference_count = 0;
 				if !stored && entry.stores_node() {
@@ -658,7 +701,7 @@ impl Index {
 						arg.touched_at,
 						tangram_index::usage::DeltaKind::ProcessCount,
 						1,
-						rand::random_range(0..usage_aggregation_partition_total),
+						usage_partition,
 					);
 				}
 				txn.set(&entry_key, &entry.serialize()?);
@@ -692,9 +735,8 @@ impl Index {
 				);
 			}
 
-			if touch_existing && arg.touched_at > entry.touched_at {
+			if touch_existing && entry.touch(arg.touched_at) {
 				entry.reference_count = 0;
-				entry.touched_at = arg.touched_at;
 				let value = entry.serialize()?;
 				txn.set(&entry_key, &value);
 				Self::put_account_process_clean_key(txn, subspace, arg, cleaning_partition_total);
@@ -722,11 +764,12 @@ impl Index {
 		if process.is_none() {
 			return Ok(ControlFlow::Break(false));
 		}
-		let entry = tangram_index::usage::storage::Entry {
+		let entry = tangram_index::usage::storage::Entry::new(
 			permissions,
-			reference_count: 0,
-			touched_at: arg.touched_at,
-		};
+			arg.touched_at,
+			usage_partition,
+			version.is_some(),
+		);
 		let value = entry.serialize()?;
 		txn.set(&entry_key, &value);
 
@@ -737,7 +780,6 @@ impl Index {
 		let reverse_key = Self::pack(subspace, &reverse_key);
 		txn.set(&reverse_key, &[]);
 		Self::put_account_process_clean_key(txn, subspace, arg, cleaning_partition_total);
-		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 
 		if entry.stores_node() {
 			Self::add_usage_delta(

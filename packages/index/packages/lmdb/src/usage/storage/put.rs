@@ -42,8 +42,9 @@ impl Index {
 		};
 		let mut entry = tangram_index::usage::storage::Entry::deserialize(value)?;
 		let time_to_touch = i64::try_from(time_to_touch.as_secs()).unwrap();
-		if arg.touched_at.saturating_sub(entry.touched_at) >= time_to_touch {
-			entry.touched_at = arg.touched_at;
+		if arg.touched_at.saturating_sub(entry.touched_at) >= time_to_touch
+			&& entry.touch(arg.touched_at)
+		{
 			db.put(transaction, &key, &entry.serialize()?)
 				.map_err(|error| tg::error!(!error, "failed to touch the account object"))?;
 			if entry.reference_count == 0 {
@@ -88,8 +89,9 @@ impl Index {
 		};
 		let mut entry = tangram_index::usage::storage::Entry::deserialize(value)?;
 		let time_to_touch = i64::try_from(time_to_touch.as_secs()).unwrap();
-		if arg.touched_at.saturating_sub(entry.touched_at) >= time_to_touch {
-			entry.touched_at = arg.touched_at;
+		if arg.touched_at.saturating_sub(entry.touched_at) >= time_to_touch
+			&& entry.touch(arg.touched_at)
+		{
 			db.put(transaction, &key, &entry.serialize()?)
 				.map_err(|error| tg::error!(!error, "failed to touch the account process"))?;
 			if entry.reference_count == 0 {
@@ -511,6 +513,7 @@ impl Index {
 		let entry = value
 			.map(tangram_index::usage::storage::Entry::deserialize)
 			.transpose()?;
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 		let touch_existing = permissions.is_none();
 		let permissions = permissions.unwrap_or(tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::SUBTREE,
@@ -519,9 +522,46 @@ impl Index {
 			return Ok(false);
 		}
 		if let Some(mut entry) = entry {
-			let previous = entry.permissions;
-			entry.permissions.insert(permissions);
-			if previous != entry.permissions {
+			let (changed, adjustment) = entry.merge(permissions, arg.touched_at, usage_partition);
+			if changed {
+				if let Some(adjustment) = adjustment {
+					let size = if let Some(put) = put {
+						put.metadata.node.size
+					} else {
+						let object = Self::try_get_object_with_transaction(
+							db,
+							subspace,
+							transaction,
+							&arg.object,
+						)?;
+						let Some(object) = object else {
+							return Ok(false);
+						};
+						object.metadata.node.size
+					};
+					let size = i64::try_from(size)
+						.map_err(|error| tg::error!(!error, "the object size is too large"))?;
+					for (kind, delta) in [
+						(tangram_index::usage::DeltaKind::ObjectCount, 1),
+						(tangram_index::usage::DeltaKind::ObjectSize, size),
+					] {
+						let change = tangram_index::usage::DeltaArg {
+							account: &arg.account,
+							at: adjustment.start,
+							delta,
+							kind,
+							partition: adjustment.partition,
+						};
+						Self::add_usage_delta_with_end(
+							db,
+							subspace,
+							transaction,
+							change,
+							Some(adjustment.end),
+						)?;
+					}
+				}
+
 				// Recheck additions because the queued permissions may no longer retain storage.
 				entry.reference_count = 0;
 				db.put(transaction, &entry_key, &entry.serialize()?)
@@ -545,14 +585,13 @@ impl Index {
 					subspace,
 					transaction,
 					arg,
-					entry.permissions,
+					entry.permissions_at(arg.touched_at),
 					version.unwrap_or_else(|| transaction.id() as u64),
 				)?;
 			}
 
-			if touch_existing && arg.touched_at > entry.touched_at {
+			if touch_existing && entry.touch(arg.touched_at) {
 				entry.reference_count = 0;
-				entry.touched_at = arg.touched_at;
 				let value = entry.serialize()?;
 				db.put(transaction, &entry_key, &value)
 					.map_err(|error| tg::error!(!error, "failed to touch the account object"))?;
@@ -564,7 +603,7 @@ impl Index {
 					subspace,
 					transaction,
 					arg,
-					entry.permissions,
+					entry.permissions_at(arg.touched_at),
 					version,
 				)?;
 			}
@@ -582,11 +621,12 @@ impl Index {
 			};
 			object.metadata.node.size
 		};
-		let entry = tangram_index::usage::storage::Entry {
+		let entry = tangram_index::usage::storage::Entry::new(
 			permissions,
-			reference_count: 0,
-			touched_at: arg.touched_at,
-		};
+			arg.touched_at,
+			usage_partition,
+			version.is_some(),
+		);
 		let value = entry.serialize()?;
 		db.put(transaction, &entry_key, &value)
 			.map_err(|error| tg::error!(!error, "failed to put the account object"))?;
@@ -599,7 +639,6 @@ impl Index {
 		db.put(transaction, &reverse_key, &[])
 			.map_err(|error| tg::error!(!error, "failed to put the object account"))?;
 		Self::put_account_object_clean_key(db, subspace, transaction, arg)?;
-		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 
 		let entry = tangram_index::usage::DeltaArg {
 			account: &arg.account,
@@ -649,6 +688,7 @@ impl Index {
 		let entry = value
 			.map(tangram_index::usage::storage::Entry::deserialize)
 			.transpose()?;
+		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 		let touch_existing = permissions.is_none();
 		let permissions = permissions.unwrap_or(tg::authorization::permission::Set::Process(
 			tg::authorization::permission::process::Set::all(),
@@ -657,10 +697,28 @@ impl Index {
 			return Ok(false);
 		}
 		if let Some(mut entry) = entry {
-			let previous = entry.permissions;
 			let stored = entry.stores_node();
-			entry.permissions.insert(permissions);
-			if previous != entry.permissions {
+			let (changed, adjustment) = entry.merge(permissions, arg.touched_at, usage_partition);
+			if changed {
+				if let Some(adjustment) = adjustment {
+					let kind = tangram_index::usage::DeltaKind::ProcessCount;
+					let delta = 1;
+					let change = tangram_index::usage::DeltaArg {
+						account: &arg.account,
+						at: adjustment.start,
+						delta,
+						kind,
+						partition: adjustment.partition,
+					};
+					Self::add_usage_delta_with_end(
+						db,
+						subspace,
+						transaction,
+						change,
+						Some(adjustment.end),
+					)?;
+				}
+
 				// Recheck additions because the queued permissions may no longer retain storage.
 				entry.reference_count = 0;
 				if !stored && entry.stores_node() {
@@ -669,7 +727,7 @@ impl Index {
 						at: arg.touched_at,
 						delta: 1,
 						kind: tangram_index::usage::DeltaKind::ProcessCount,
-						partition: rand::random_range(0..usage_aggregation_partition_total),
+						partition: usage_partition,
 					};
 					Self::add_usage_delta(db, subspace, transaction, delta)?;
 				}
@@ -694,14 +752,13 @@ impl Index {
 					subspace,
 					transaction,
 					arg,
-					entry.permissions,
+					entry.permissions_at(arg.touched_at),
 					version.unwrap_or_else(|| transaction.id() as u64),
 				)?;
 			}
 
-			if touch_existing && arg.touched_at > entry.touched_at {
+			if touch_existing && entry.touch(arg.touched_at) {
 				entry.reference_count = 0;
-				entry.touched_at = arg.touched_at;
 				let value = entry.serialize()?;
 				db.put(transaction, &entry_key, &value)
 					.map_err(|error| tg::error!(!error, "failed to touch the account process"))?;
@@ -713,7 +770,7 @@ impl Index {
 					subspace,
 					transaction,
 					arg,
-					entry.permissions,
+					entry.permissions_at(arg.touched_at),
 					version,
 				)?;
 			}
@@ -725,11 +782,12 @@ impl Index {
 		if process.is_none() {
 			return Ok(false);
 		}
-		let entry = tangram_index::usage::storage::Entry {
+		let entry = tangram_index::usage::storage::Entry::new(
 			permissions,
-			reference_count: 0,
-			touched_at: arg.touched_at,
-		};
+			arg.touched_at,
+			usage_partition,
+			version.is_some(),
+		);
 		let value = entry.serialize()?;
 		db.put(transaction, &entry_key, &value)
 			.map_err(|error| tg::error!(!error, "failed to put the account process"))?;
@@ -742,7 +800,6 @@ impl Index {
 		db.put(transaction, &reverse_key, &[])
 			.map_err(|error| tg::error!(!error, "failed to put the process account"))?;
 		Self::put_account_process_clean_key(db, subspace, transaction, arg)?;
-		let usage_partition = rand::random_range(0..usage_aggregation_partition_total);
 
 		if entry.stores_node() {
 			let entry = tangram_index::usage::DeltaArg {
