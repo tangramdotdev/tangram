@@ -2,7 +2,7 @@
 	<img width="200px" src="tangram.svg" title="Tangram">
 </p>
 
-# Tangram
+<h1 align="center">Tangram</h1>
 
 Tangram is a build system and package manager that makes compiling and testing software fast and reliable.
 
