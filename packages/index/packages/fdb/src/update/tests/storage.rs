@@ -7,6 +7,41 @@ use {
 };
 
 #[tokio::test]
+async fn storage_propagation_stops_at_known_leaves() {
+	super::run(async |index| {
+		index
+			.start_usage(jiff::Timestamp::UNIX_EPOCH)
+			.await
+			.unwrap();
+
+		// Leave the parents' subtree counts unknown until after accounting.
+		let mut leaf = super::directory(&[]);
+		leaf.metadata.subtree.count = Some(1);
+		let left = super::directory(&[("left", leaf.id.clone())]);
+		let right = super::directory(&[("right", leaf.id.clone())]);
+		let size = leaf.metadata.node.size + left.metadata.node.size + right.metadata.node.size;
+		super::put(index, vec![leaf.clone(), left.clone(), right.clone()]).await;
+
+		// Reach the leaf through one parent at a time.
+		let account = tangram_index::usage::Account::User(tg::user::Id::new());
+		for parent in [left, right] {
+			associate(index, &account, &parent.id, 0).await;
+			let propagation = queue(index).await.pop().unwrap();
+			step(index, &propagation).await;
+			let put = queue(index).await.pop().unwrap();
+			assert_eq!(node(&put), &leaf.id);
+			step(index, &put).await;
+			assert!(queue(index).await.is_empty());
+		}
+
+		// Charge the shared leaf only once.
+		let usage = hour(index, &account, 0).await;
+		assert_eq!((usage.object_count, usage.object_size), (3, size));
+	})
+	.await;
+}
+
+#[tokio::test]
 async fn shared_storage_uses_the_earliest_attachment_across_pages() {
 	for batch_size in [1, 1024] {
 		super::run(async |index| {

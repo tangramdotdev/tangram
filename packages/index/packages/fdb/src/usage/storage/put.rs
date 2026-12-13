@@ -577,9 +577,9 @@ impl Index {
 			return Ok(ControlFlow::Break(false));
 		}
 
-		// Read the object's size unless the object's put provides it, which also determines whether the object exists.
-		let size = if let Some(put) = put {
-			put.metadata.node.size
+		// Read the metadata unless the object's put provides it.
+		let (size, leaf) = if let Some(put) = put {
+			(put.metadata.node.size, put.children.is_empty())
 		} else {
 			let object = crate::propagate!(
 				Self::try_get_object_with_transaction(txn, subspace, &arg.object).await
@@ -587,7 +587,10 @@ impl Index {
 			let Some(object) = object else {
 				return Ok(ControlFlow::Break(false));
 			};
-			object.metadata.node.size
+			(
+				object.metadata.node.size,
+				object.metadata.subtree.count == Some(1),
+			)
 		};
 		let entry = tangram_index::usage::storage::Entry::new(
 			permissions,
@@ -627,20 +630,29 @@ impl Index {
 			usage_partition,
 		);
 
-		// Propagate the entry to the children, unless the object's put gives the children their own entries.
+		// The object's put gives its children their own entries.
 		if put.is_none() {
-			crate::propagate!(
-				Self::propagate_account_storage(
-					txn,
-					subspace,
-					&tg::Either::Left(arg.object.clone()),
-					&arg.account,
-					arg.touched_at,
-					partition_totals.usage_propagation,
-					version
-				)
-				.await
-			);
+			let id = tg::Either::Left(arg.object.clone());
+			if !leaf {
+				crate::propagate!(
+					Self::propagate_account_storage(
+						txn,
+						subspace,
+						&id,
+						&arg.account,
+						arg.touched_at,
+						partition_totals.usage_propagation,
+						version
+					)
+					.await
+				);
+			} else if let Some(version) = version {
+				// Preserve the oldest put version without queuing propagation for a leaf.
+				crate::propagate!(
+					Self::lower_usage_update_put_version(txn, subspace, &id, &arg.account, version)
+						.await
+				);
+			}
 		}
 
 		Ok(ControlFlow::Break(true))
