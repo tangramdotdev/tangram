@@ -59,6 +59,7 @@ async fn delegation_traversal_and_propagation() {
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
+		strict: false,
 		time_to_touch: Duration::ZERO,
 		touched_at: 0,
 	};
@@ -351,6 +352,7 @@ fn process_object(process: &tg::process::Id, root: &tg::object::Id) -> tangram_i
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
+		strict: false,
 		time_to_touch: Duration::ZERO,
 		touched_at: 0,
 	};
@@ -810,6 +812,7 @@ async fn process_output_token_uses_permissions_inherited_on_an_input_descendant(
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
+		strict: false,
 		time_to_touch: Duration::ZERO,
 		touched_at: 0,
 	};

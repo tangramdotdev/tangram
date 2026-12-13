@@ -69,6 +69,7 @@ fn process_arg(
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
+		strict: false,
 		time_to_touch: std::time::Duration::ZERO,
 		touched_at: 1,
 	}
@@ -466,6 +467,7 @@ async fn account_storage_traverses_new_process_relationships() {
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
+		strict: false,
 		time_to_touch: std::time::Duration::ZERO,
 		touched_at: 1,
 	};

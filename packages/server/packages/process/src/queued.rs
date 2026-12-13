@@ -80,6 +80,7 @@ impl Component {
 			sandbox: Some(sandbox.clone()),
 			sequence: 0,
 			storage: tg::process::storage::Set::NODE,
+			strict: false,
 			time_to_touch: session.server.config.process.time_to_touch,
 			touched_at: now,
 		};

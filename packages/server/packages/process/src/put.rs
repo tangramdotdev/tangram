@@ -227,6 +227,7 @@ impl Component {
 			sandbox: None,
 			sequence,
 			storage: tg::process::storage::Set::NODE,
+			strict: false,
 			time_to_touch: session.server.config.process.time_to_touch,
 			touched_at: now,
 		};

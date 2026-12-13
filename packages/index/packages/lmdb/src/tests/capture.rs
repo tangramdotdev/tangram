@@ -369,6 +369,7 @@ async fn process_children_and_objects_report_completeness_and_preserve_child_opt
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
+		strict: false,
 		time_to_touch: std::time::Duration::ZERO,
 		touched_at: 0,
 	};

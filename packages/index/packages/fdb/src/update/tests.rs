@@ -439,6 +439,7 @@ fn process(id: tg::process::Id, command: tg::object::Id) -> tangram_index::proce
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
+		strict: false,
 		time_to_touch: std::time::Duration::ZERO,
 		touched_at: 0,
 	}

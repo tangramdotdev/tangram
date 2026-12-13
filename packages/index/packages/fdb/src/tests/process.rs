@@ -68,6 +68,7 @@ fn process_arg(id: &tg::process::Id, data: tg::process::Data) -> tangram_index::
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
+		strict: false,
 		time_to_touch: std::time::Duration::ZERO,
 		touched_at: 0,
 	}

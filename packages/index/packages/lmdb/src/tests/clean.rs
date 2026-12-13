@@ -126,6 +126,7 @@ async fn deleting_a_process_deletes_all_permissions_it_holds() {
 					sandbox: None,
 					sequence: 0,
 					storage: tg::process::storage::Set::NODE,
+					strict: false,
 					time_to_touch: std::time::Duration::ZERO,
 					touched_at: 0,
 				})),

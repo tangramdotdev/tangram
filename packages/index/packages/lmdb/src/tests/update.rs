@@ -72,6 +72,7 @@ async fn direct_permissions_become_non_expiring_when_a_process_relationship_is_a
 					sandbox: None,
 					sequence: 0,
 					storage: tg::process::storage::Set::NODE,
+					strict: false,
 					time_to_touch: std::time::Duration::ZERO,
 					touched_at: 0,
 				},
@@ -191,6 +192,7 @@ async fn process_permissions_promote_to_non_expiring_direct_permissions() {
 					sandbox: None,
 					sequence: 0,
 					storage: tg::process::storage::Set::NODE,
+					strict: false,
 					time_to_touch: std::time::Duration::ZERO,
 					touched_at: 0,
 				})),
@@ -1083,6 +1085,7 @@ fn put_process_with_log_writes(
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
+		strict: false,
 		time_to_touch: std::time::Duration::ZERO,
 		touched_at: 0,
 	};
