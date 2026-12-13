@@ -486,11 +486,8 @@ impl Component {
 
 		// Grant the creator admin on the group, collecting the permissions that the grant puts.
 		let mut grants = tangram_index::write::Arg::default();
-		if !matches!(
-			session.context.principal,
-			tg::Principal::Anonymous | tg::Principal::Root
-		) {
-			let subject = session.context.principal.try_to_subject()?;
+		if !session.context.principal.is_root() {
+			let subject = session.context.principal.to_subject();
 			let arg = tg::grant::grant::Arg {
 				create: false,
 				permissions: tg::Either::Left(
@@ -503,10 +500,7 @@ impl Component {
 				subject: subject.into(),
 			};
 			match session
-				.server
-				.components
-				.grant
-				.grant_with_transaction(session, transaction, arg, &mut grants)
+				.grant_tag_or_group_with_transaction(transaction, arg, &mut grants)
 				.await?
 			{
 				ControlFlow::Break(_) => (),

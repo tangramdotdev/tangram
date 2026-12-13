@@ -40,7 +40,9 @@ impl Component {
 	}
 
 	async fn put_tag_local(&self, session: &Session, arg: tg::tag::put::Arg) -> tg::Result<()> {
-		if matches!(session.context.principal, tg::Principal::Anonymous) {
+		if matches!(session.context.principal, tg::Principal::Anonymous)
+			&& session.server.components.billing.configured()
+		{
 			return Err(tg::error!("unauthorized"));
 		}
 		session
@@ -525,7 +527,7 @@ impl Component {
 				)
 				.await;
 			tangram_server_core::database::retry!(result, "failed to execute the statement");
-			if let Some(subject) = Self::write_user_grant_subject(session) {
+			if let Some(subject) = Self::tag_admin_subject(session) {
 				let arg = tg::grant::grant::Arg {
 					create: false,
 					permissions: tg::Either::Left(
@@ -538,10 +540,7 @@ impl Component {
 					subject: subject.into(),
 				};
 				match session
-					.server
-					.components
-					.grant
-					.grant_with_transaction(session, transaction, arg, &mut writes)
+					.grant_tag_or_group_with_transaction(transaction, arg, &mut writes)
 					.await?
 				{
 					ControlFlow::Break(_) => (),
@@ -563,10 +562,7 @@ impl Component {
 				subject: tg::authorization::Subject::Public.into(),
 			};
 			match session
-				.server
-				.components
-				.grant
-				.grant_with_transaction(session, transaction, arg, &mut writes)
+				.grant_tag_or_group_with_transaction(transaction, arg, &mut writes)
 				.await?
 			{
 				ControlFlow::Break(_) => (),
@@ -693,11 +689,11 @@ impl Component {
 		Ok(response)
 	}
 
-	pub(crate) fn write_user_grant_subject(
-		session: &Session,
-	) -> Option<tg::authorization::Subject> {
+	pub(crate) fn tag_admin_subject(session: &Session) -> Option<tg::authorization::Subject> {
 		match &session.context.principal {
-			tg::Principal::User(user) => Some(tg::authorization::Subject::User(user.clone())),
+			tg::Principal::Anonymous | tg::Principal::User(_) => {
+				Some(session.context.principal.to_subject())
+			},
 			_ => None,
 		}
 	}
