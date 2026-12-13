@@ -11,9 +11,6 @@ import * as tg from "./tg.ts";
 /** The repository of the container image. */
 export const repository = "ghcr.io/tangramdotdev/tangram";
 
-/** The tag that the image's developer commands load and publish by default. */
-export const defaultTag = `${repository}:latest`;
-
 /** The Docker platforms of the image and their hosts. */
 export const platforms = {
 	"linux/amd64": "x86_64-unknown-linux-gnu",
@@ -26,16 +23,18 @@ export type Platform = keyof typeof platforms;
 export const build = async (arg: {
 	fast: boolean;
 	platform?: Platform | undefined;
-	tag: string;
+	tag: string | undefined;
 }) => {
-	await load(arg.platform ?? hostPlatform(), arg.tag, arg.fast);
+	const commit = await source.revision();
+	const tag = arg.tag ?? `${repository}:${commit}`;
+	await load(arg.platform ?? hostPlatform(), tag, arg.fast, commit);
 };
 
 /** Build the image for one platform and save it under release/image/, with the name and the tag that the release uses. */
 export const package_ = async (platform: Platform, version: string) => {
 	const architecture = platform.split("/")[1]!;
 	const tag = `${repository}:${version.replace(/[^0-9A-Za-z_.-]/g, "-")}-${architecture}`;
-	await load(platform, tag, false);
+	await load(platform, tag, false, await source.revision());
 	const destination = path.resolve("release/image");
 	await file.withTemporaryDirectory(
 		destination,
@@ -53,12 +52,14 @@ export const package_ = async (platform: Platform, version: string) => {
 };
 
 /** Build the image for every platform, push each one, and publish an index of them under the tag. */
-export const publish = async (tag: string) => {
+export const publish = async (tag: string | undefined) => {
+	const commit = await source.revision();
+	tag ??= `${repository}:${commit}`;
 	const tags: Array<string> = [];
 	for (const platform of Object.keys(platforms) as Array<Platform>) {
 		const architecture = platform.split("/")[1]!;
 		const platformTag = `${tag}-${architecture}`;
-		await load(platform, platformTag, false);
+		await load(platform, platformTag, false, commit);
 		await process_.exec(["docker", "push", platformTag]);
 		tags.push(platformTag);
 	}
@@ -78,14 +79,19 @@ export const isPlatform = (value: string): value is Platform =>
 	Object.keys(platforms).includes(value);
 
 /** Build the image for a platform and load it into Docker under a tag. */
-const load = async (platform: Platform, tag: string, fast: boolean) => {
+const load = async (
+	platform: Platform,
+	tag: string,
+	fast: boolean,
+	commit: string,
+) => {
 	if (bootstrap.enabled) {
 		// Send only the files that Git does not ignore, because the checkout can hold large local files.
 		const build = [
 			"docker",
 			"build",
 			"--build-arg",
-			`TANGRAM_CLI_COMMIT_HASH=${await source.revision()}`,
+			`TANGRAM_CLI_COMMIT_HASH=${commit}`,
 			"--build-arg",
 			`PROFILE=${fast ? "fast" : "release"}`,
 			"--file",
@@ -116,7 +122,6 @@ const load = async (platform: Platform, tag: string, fast: boolean) => {
 	const host = platforms[platform];
 
 	// Compile the image's executable, which reports the commit of this checkout, with Cargo in its own target directory, where the rustc proxy compiles each crate in a sandbox.
-	const commit = await source.revision();
 	const target = host.replace("-unknown-linux-gnu", "-linux-gnu");
 	const arg = {
 		commit,

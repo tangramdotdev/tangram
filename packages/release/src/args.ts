@@ -20,9 +20,9 @@ export type Command =
 			fast: boolean;
 			kind: "image build";
 			platform: image.Platform | undefined;
-			tag: string;
+			tag: string | undefined;
 	  }
-	| { kind: "image publish"; tag: string }
+	| { kind: "image publish"; tag: string | undefined }
 	| { kind: "keys" }
 	| { kind: "sparkle bootstrap" };
 
@@ -181,7 +181,7 @@ const parseRelease = (args: Array<string>): Command => {
 const parseImageBuild = (args: Array<string>): Command => {
 	let fast = false;
 	let platform: image.Platform | undefined;
-	let tag = image.defaultTag;
+	let tag: string | undefined;
 	for (let index = 0; index < args.length; index++) {
 		const flag = args[index]!;
 		const value = args[index + 1];
@@ -214,7 +214,7 @@ const parseImageBuild = (args: Array<string>): Command => {
 };
 
 const parseImagePublish = (args: Array<string>): Command => {
-	let tag = image.defaultTag;
+	let tag: string | undefined;
 	for (let index = 0; index < args.length; index++) {
 		const flag = args[index]!;
 		if (flag !== "--tag") {
