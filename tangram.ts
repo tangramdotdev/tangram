@@ -174,7 +174,7 @@ export const image = async (...args_: Array<string>) => {
 
 export const imagePush = async (...args: Array<string>) => {
 	const { cwd, env } = await context();
-	await tg.run`docker push ghcr.io/tangramdotdev/tangram:latest "$@"`
+	await tg.run`revision=$(python3 scripts/version.py) && docker push ghcr.io/tangramdotdev/tangram:"$revision" "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)

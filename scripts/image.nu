@@ -8,15 +8,19 @@ def main [
 	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
 	--push # Push the image and print its reference by digest.
 	--repository: string = 'ghcr.io/tangramdotdev/tangram' # The repository of the image.
-	--tag: string = 'cargo' # The tag of the image.
+	--tag: string # The tag of the image, which defaults to the source revision.
 ] {
 	# Build the CLI.
 	cd $repository_path
+	let commit = python3 scripts/version.py | str trim
+	let tag = $tag | default $commit
 	let build_args = ['build', '--release', '--all-features', '--package', 'tangram_cli', '--bin', 'tangram']
-	if $bootstrap {
-		cargo ...$build_args
-	} else {
-		tg run --build ./build.tg.ts#run -- ...$build_args
+	with-env { TANGRAM_CLI_COMMIT_HASH: $commit } {
+		if $bootstrap {
+			cargo ...$build_args
+		} else {
+			tg run --build ./build.tg.ts#run -- ...$build_args
+		}
 	}
 	let target_path = cargo metadata --format-version 1 --no-deps | from json | get target_directory
 	let source_path = $target_path | path join release tangram
