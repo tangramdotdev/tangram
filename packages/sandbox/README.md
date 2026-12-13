@@ -10,8 +10,10 @@ The scheduler fills in the bounds that a sandbox omits from `scheduler.default_c
 sandbox can use every resource on the runner that other sandboxes have not reserved.
 Each sandbox also reserves one unit of the runner's sandbox capacity,
 `runner.sandboxes`, which defaults to the runner's number of hardware threads. A
-parent waiting for a child lends its reserved capacity, including its sandbox, to the
-child.
+waiting parent lends its sandbox slot, its allocated CPU, and any memory and
+storage above its minima. An omitted maximum contributes no excess capacity. The runner supplies
+the rest of a bounded child's allocation from its remaining budget. A child
+without a maximum inherits a positive limit from a bounded parent when available.
 
 For each boot, the runner allocates up to each requested maximum from its remaining
 budget. A sandbox waits if a minimum cannot fit or a bounded resource would receive

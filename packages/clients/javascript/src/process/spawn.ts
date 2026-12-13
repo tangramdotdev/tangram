@@ -1158,6 +1158,12 @@ let normalizeSandbox = (
 		if (sandbox.memory !== undefined) {
 			output.memory = sandbox.memory;
 		}
+		if (sandbox.storage !== undefined) {
+			output.storage =
+				sandbox.storage === null
+					? null
+					: tg.Sandbox.Resource.from(sandbox.storage);
+		}
 		if (sandbox.mounts !== undefined && sandbox.mounts !== null) {
 			output.mounts = sandbox.mounts.map(tg.Sandbox.Mount.toDataString);
 		}
