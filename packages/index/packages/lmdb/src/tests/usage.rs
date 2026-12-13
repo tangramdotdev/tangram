@@ -309,6 +309,7 @@ fn sandbox_data(
 ) -> tg::sandbox::get::Output {
 	tg::sandbox::get::Output {
 		data: tg::sandbox::Data {
+			allocation: None,
 			boot: 0,
 			cpu: Some(2.into()),
 			creator: owner.clone(),

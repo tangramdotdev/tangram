@@ -757,9 +757,12 @@ impl Component {
 	) -> tg::Result<()> {
 		let indexed = session.server.index.try_get_sandboxes(previous).await?;
 		for (sandbox, indexed) in std::iter::zip(previous, indexed) {
-			let storage = indexed
-				.and_then(|indexed| indexed.data)
-				.and_then(|data| data.data.storage);
+			let storage = indexed.and_then(|indexed| indexed.data).and_then(|output| {
+				let data = output.data;
+				data.allocation
+					.map(|allocation| allocation.storage)
+					.or(data.storage)
+			});
 			self.keep_stopped_sandbox_directory(session, sandbox, storage);
 			self.record_previous_sandbox_stop(session, sandbox).await?;
 		}

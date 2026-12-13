@@ -711,6 +711,7 @@ fn sandbox_control_arg(
 	};
 	let location = tg::Location::Local(tg::location::Local::default());
 	tg::sandbox::control::Arg {
+		allocation: None,
 		boot: 0,
 		create: Some(tg::sandbox::create::Arg::default()),
 		created_at: None,

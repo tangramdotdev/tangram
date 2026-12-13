@@ -234,6 +234,7 @@ impl Component {
 		tangram_server_core::checkpoint!(session.server, "sandbox.control.connect", sandbox = %id)
 			.await;
 		let create = tg::process::control::SandboxCreate {
+			allocation: arg.allocation,
 			arg: create,
 			created_at,
 			creator: arg.creator,
@@ -534,6 +535,7 @@ impl Component {
 		create: tg::process::control::SandboxCreate,
 	) -> tg::Result<tangram_index::sandbox::put::Arg> {
 		let tg::process::control::SandboxCreate {
+			allocation,
 			arg: create,
 			created_at,
 			creator,
@@ -551,6 +553,7 @@ impl Component {
 		});
 		let data = tg::sandbox::get::Output {
 			data: tg::sandbox::Data {
+				allocation,
 				boot: 0,
 				cpu: create.cpu,
 				creator,

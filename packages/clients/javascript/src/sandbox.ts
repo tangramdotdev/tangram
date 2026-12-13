@@ -200,7 +200,15 @@ export namespace Sandbox {
 		wait?: boolean;
 	};
 
+	export type Allocation = {
+		cpu: Cpu;
+		memory: Resource;
+		sandboxes: number;
+		storage: Resource;
+	};
+
 	export type Data = {
+		allocation?: Allocation;
 		boot?: number;
 		cpu?: tg.Sandbox.Cpu | null;
 		creator?: string;

@@ -120,6 +120,11 @@ fn the_lifecycle_writes_of_a_sandbox_converge_in_every_order() {
 	let runner = tg::runner::Id::new();
 	let starting = data(0, tg::sandbox::Status::Starting, None);
 	let id = starting.data.id.clone();
+	let allocation = tg::runner::Capacity {
+		cpu: tg::sandbox::Cpu::from(2),
+		sandboxes: 1,
+		..Default::default()
+	};
 	let writes = [
 		tg::sandbox::Status::Starting,
 		tg::sandbox::Status::Started,
@@ -130,6 +135,7 @@ fn the_lifecycle_writes_of_a_sandbox_converge_in_every_order() {
 	.enumerate()
 	.map(|(sequence, status)| {
 		let mut data = starting.clone();
+		data.data.allocation = (sequence > 0).then_some(allocation);
 		data.data.status = status;
 		let mut arg = arg(data);
 		arg.principal = tg::Principal::Sandbox(id.clone());
@@ -139,10 +145,9 @@ fn the_lifecycle_writes_of_a_sandbox_converge_in_every_order() {
 	})
 	.collect::<Vec<_>>();
 	let sandbox = assert_every_order_converges(&writes).unwrap();
-	assert_eq!(
-		sandbox.data.unwrap().data.status,
-		tg::sandbox::Status::Stopped
-	);
+	let data = sandbox.data.unwrap().data;
+	assert_eq!(data.status, tg::sandbox::Status::Stopped);
+	assert_eq!(data.allocation, Some(allocation));
 	assert_eq!(sandbox.runner, Some(runner));
 }
 
@@ -525,6 +530,7 @@ fn data(
 	usage: Option<tg::sandbox::Usage>,
 ) -> tg::sandbox::get::Output {
 	let data = tg::sandbox::Data {
+		allocation: None,
 		boot,
 		cpu: None,
 		creator: tg::Principal::Root,

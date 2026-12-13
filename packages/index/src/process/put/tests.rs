@@ -686,6 +686,7 @@ fn sandbox_record(boot: u64, status: tg::sandbox::Status) -> crate::sandbox::San
 
 fn sandbox_data(boot: u64, status: tg::sandbox::Status) -> tg::sandbox::get::Output {
 	let data = tg::sandbox::Data {
+		allocation: None,
 		boot,
 		cpu: None,
 		creator: tg::Principal::Root,

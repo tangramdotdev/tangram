@@ -19,6 +19,11 @@ zero. A CPU allocation cannot span more hardware threads than the runner has.
 The allocation stays fixed until the boot ends. Starting a stopped sandbox requests
 the original bounds again. A stopped sandbox keeps its storage reservation.
 
+In `tg sandbox get`, `data.cpu`, `data.memory`, and `data.storage` describe the
+requested bounds after defaults. `data.allocation` records the current boot's
+allocation, or the last boot's allocation while stopped. It is absent before the
+runner allocates resources and on older records.
+
 For example, with a CPU minimum of 2 and maximum of 8, a runner with 6 threads can
 allocate up to 6 CPUs. If its budget covers only 2, the sandbox can still start.
 Set equal bounds when the workload requires the full amount. Billing uses the

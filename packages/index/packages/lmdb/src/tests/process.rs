@@ -756,6 +756,7 @@ fn sandbox_put_arg(
 ) -> tangram_index::sandbox::put::Arg {
 	let data = tg::sandbox::get::Output {
 		data: tg::sandbox::Data {
+			allocation: None,
 			boot,
 			cpu: None,
 			creator: tg::Principal::Root,

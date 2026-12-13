@@ -313,6 +313,11 @@ pub struct Sandbox {
 	tangram_serialize::Serialize,
 )]
 pub struct SandboxCreate {
+	/// The resources allocated to this boot by the runner.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
+	pub allocation: Option<tg::runner::Capacity>,
+
 	#[tangram_serialize(id = 0)]
 	pub arg: tg::sandbox::create::Arg,
 

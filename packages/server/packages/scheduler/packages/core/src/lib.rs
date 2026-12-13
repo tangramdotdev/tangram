@@ -614,6 +614,7 @@ pub fn sandbox_data(
 	status: tg::sandbox::Status,
 ) -> tg::sandbox::Data {
 	tg::sandbox::Data {
+		allocation: None,
 		boot: request.boot,
 		cpu: request.arg.cpu,
 		creator: request.creator.clone(),

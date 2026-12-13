@@ -112,6 +112,8 @@ struct Failed {
 
 /// What the end of a boot needs, which the boot's task gets before it runs.
 struct EndBootArg {
+	allocation: tg::runner::Capacity,
+
 	boot: Arc<Boot>,
 
 	create: tg::sandbox::create::Arg,
@@ -130,8 +132,6 @@ struct EndBootArg {
 	owner: tg::Principal,
 
 	stopper: Stopper,
-
-	storage: tg::sandbox::Resource<u64>,
 }
 
 /// The end of a boot that the runner wrote: the end's number, whether the boot's control stream recorded it, and the processes that the end finished from the runner's memory.
@@ -143,6 +143,7 @@ struct WrittenEnd {
 
 /// What the data of a sandbox whose boot failed is made from.
 struct EndedBootDataArg {
+	allocation: tg::runner::Capacity,
 	boot: u64,
 	create: tg::sandbox::create::Arg,
 	creator: tg::Principal,
@@ -154,6 +155,7 @@ struct EndedBootDataArg {
 }
 
 struct GetSandboxControlStreamArg<'a> {
+	allocation: tg::runner::Capacity,
 	boot: u64,
 	create: tg::sandbox::create::Arg,
 	created_at: i64,
@@ -457,6 +459,7 @@ impl Component {
 		let created_at = session.server.clock.unix_timestamp();
 		let kept = Arc::new(AtomicBool::new(false));
 		let end = EndBootArg {
+			allocation: arg.allocation.capacity(),
 			boot: boot.clone(),
 			create: arg.arg.clone(),
 			created_at,
@@ -466,7 +469,6 @@ impl Component {
 			location: arg.location.clone(),
 			owner: arg.owner.clone(),
 			stopper: stopper.clone(),
-			storage: arg.allocation.capacity().storage,
 		};
 		let task_arg = SandboxTaskArg {
 			allocation: arg.allocation,
@@ -551,19 +553,12 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &EndBootArg,
-		mut ending: Ending,
+		ending: Ending,
 		control: Option<&mut control::Control>,
 		connected: ConnectionReady,
 	) {
 		let boot = &arg.boot;
 		let id = &boot.sandbox;
-
-		// Keep the requested bounds for the next boot so that it can use capacity that became available.
-		if matches!(ending.teardown, Teardown::Stop) {
-			ending.data.data.cpu = arg.create.cpu;
-			ending.data.data.memory = arg.create.memory;
-			ending.data.data.storage = arg.create.storage;
-		}
 
 		// Write the end while serving the boot's control stream, unless the runner abandoned the boot or the boot is on the shortcut path and numbered no write.
 		let write = boot.writes_end();
@@ -733,7 +728,7 @@ impl Component {
 				}
 			},
 			Teardown::Stop if exists => {
-				self.reserve_stopped_sandbox_storage(id, arg.storage);
+				self.reserve_stopped_sandbox_storage(id, arg.allocation.storage);
 			},
 			Teardown::Destroy | Teardown::Stop => {},
 		}
@@ -744,6 +739,7 @@ impl Component {
 			Teardown::Stop => tg::sandbox::Status::Stopped,
 		};
 		let entry = EndedBootDataArg {
+			allocation: arg.allocation,
 			boot: boot.number,
 			create: arg.create.clone(),
 			creator: arg.creator.clone(),
@@ -825,9 +821,10 @@ impl Component {
 		#[cfg(target_os = "linux")]
 		let mut allocation = allocation;
 
-		// Apply the allocated bounds to both warm and newly created sandboxes.
-		let mut arg = arg;
-		tangram_server_sandbox_common::limit_sandbox_resources(&mut arg, allocation.capacity());
+		// Apply the allocation only to the runtime configuration, keeping the request for later boots.
+		let allocated = allocation.capacity();
+		let mut runtime = arg.clone();
+		tangram_server_sandbox_common::limit_sandbox_resources(&mut runtime, allocated);
 
 		let runner = session
 			.server
@@ -857,7 +854,7 @@ impl Component {
 		let create_future = if number > 0 {
 			let component = self.clone();
 			let session = session.clone();
-			let arg = arg.clone();
+			let arg = runtime;
 			let id = id.clone();
 			let kept = kept.clone();
 			let boot = boot.clone();
@@ -936,7 +933,7 @@ impl Component {
 			}
 			.boxed()
 		} else {
-			self.create_sandbox_with_pool(session, arg.clone(), handoff, &id)
+			self.create_sandbox_with_pool(session, runtime, handoff, &id)
 				.boxed()
 		};
 		let capacity = session.server.config.runner.sandbox_channel_capacity;
@@ -958,6 +955,7 @@ impl Component {
 			let owner = owner.clone();
 			move |_| async move {
 				let connect_arg = GetSandboxControlStreamArg {
+					allocation: allocated,
 					boot: number,
 					create,
 					created_at,
@@ -1033,6 +1031,7 @@ impl Component {
 		};
 		let session = session.server.session(&context);
 		let sandbox_create = shortcut.then(|| tg::process::control::SandboxCreate {
+			allocation: Some(allocated),
 			arg: arg.clone(),
 			created_at,
 			creator: creator.clone(),
@@ -1054,7 +1053,6 @@ impl Component {
 		}
 
 		// Store the identified sandbox state before starting any processes.
-		let capacity = allocation.capacity();
 		let allocation = Arc::new(tokio::sync::Mutex::new(Some(allocation)));
 		let index = create_output.sandbox.index();
 		let processes = Arc::new(tangram_server_process_core::Processes::default());
@@ -1068,7 +1066,7 @@ impl Component {
 
 			boot: boot.clone(),
 
-			capacity,
+			capacity: allocated,
 
 			changed: tokio::sync::watch::channel(()).0,
 
@@ -3744,6 +3742,7 @@ impl Component {
 	/// Create the data of a sandbox whose boot failed, which records a stop as of now, so that the stopped sandbox is charged and expires from now.
 	fn ended_boot_data(session: &Session, arg: EndedBootDataArg) -> tg::sandbox::get::Output {
 		let EndedBootDataArg {
+			allocation,
 			boot,
 			create,
 			creator,
@@ -3763,6 +3762,7 @@ impl Component {
 			(None, None)
 		};
 		let data = tg::sandbox::Data {
+			allocation: Some(allocation),
 			boot,
 			cpu: create.cpu,
 			creator,
@@ -3952,6 +3952,7 @@ impl Component {
 		arg: GetSandboxControlStreamArg<'_>,
 	) -> tg::Result<ConnectedSandboxControl> {
 		let GetSandboxControlStreamArg {
+			allocation,
 			boot,
 			create,
 			created_at,
@@ -3972,6 +3973,7 @@ impl Component {
 			.ok_or_else(|| tg::error!("missing the runner id"))?;
 		let data = tg::sandbox::get::Output {
 			data: tg::sandbox::Data {
+				allocation: Some(allocation),
 				boot,
 				cpu: create.cpu,
 				creator: creator.clone(),
@@ -3994,6 +3996,7 @@ impl Component {
 			tokens: tg::authorization::Tokens::default(),
 		};
 		let arg = tg::sandbox::control::Arg {
+			allocation: Some(allocation),
 			boot,
 			create: Some(create),
 			created_at: Some(created_at),

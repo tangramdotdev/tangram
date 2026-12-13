@@ -16,6 +16,7 @@ pub(crate) fn indexed(
 	runner: Option<&tg::runner::Id>,
 ) -> tangram_index::sandbox::Sandbox {
 	let data = tg::sandbox::Data {
+		allocation: None,
 		boot,
 		cpu: None,
 		creator: tg::Principal::Root,

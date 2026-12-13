@@ -238,6 +238,7 @@ impl State {
 		let id = self.id.clone();
 		let arg = &self.create;
 		let data = tg::sandbox::Data {
+			allocation: Some(self.capacity),
 			boot: self.boot.number,
 			cpu: arg.cpu,
 			creator: self.creator.clone(),
