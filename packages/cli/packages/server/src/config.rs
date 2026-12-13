@@ -285,10 +285,10 @@ fn resolve_advanced(source: Advanced) -> tg::Result<server::Advanced> {
 }
 
 fn resolve_authentication(source: Authentication) -> tg::Result<server::Authentication> {
-	let mut target = server::Authentication::default();
-	if let Some(source) = source.anonymous_ownership {
-		target.anonymous_ownership = source;
-	}
+	let mut target = server::Authentication {
+		anonymous_ownership: source.anonymous_ownership,
+		..Default::default()
+	};
 	if let Some(source) = source.cache {
 		target.cache = resolve_authentication_cache(source);
 	}
@@ -2966,6 +2966,29 @@ mod tests {
 			}))
 			.is_err()
 		);
+	}
+
+	#[test]
+	fn resolves_anonymous_ownership() {
+		assert!(server::Authentication::default().anonymous_ownership());
+		for (config, expected) in [
+			(serde_json::json!({}), true),
+			(serde_json::json!({ "users": false }), true),
+			(serde_json::json!({ "users": true }), false),
+			(
+				serde_json::json!({ "users": { "providers": { "insecure": true } } }),
+				false,
+			),
+			(serde_json::json!({ "anonymous_ownership": false }), false),
+			(
+				serde_json::json!({ "anonymous_ownership": true, "users": true }),
+				true,
+			),
+		] {
+			let source = serde_json::from_value(config).unwrap();
+			let target = resolve_authentication(source).unwrap();
+			assert_eq!(target.anonymous_ownership(), expected);
+		}
 	}
 
 	#[test]

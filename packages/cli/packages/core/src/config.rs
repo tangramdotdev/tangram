@@ -368,6 +368,7 @@ pub struct AdvancedClock {
 #[serde(deny_unknown_fields)]
 pub struct Authentication {
 	/// Allow anonymous ownership of groups, organizations, tags, processes, and sandboxes.
+	/// Defaults to true when user authentication is disabled and false when it is enabled.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub anonymous_ownership: Option<bool>,
 

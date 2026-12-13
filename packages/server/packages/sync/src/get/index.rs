@@ -1093,7 +1093,9 @@ impl Component {
 		if messages.is_empty() {
 			return Ok(Vec::new());
 		}
-		session.verify_anonymous_ownership(&session.context.principal)?;
+		if matches!(session.context.principal, tg::Principal::Anonymous) {
+			return Err(tg::error!("unauthorized"));
+		}
 
 		// Create the sandbox and permission args.
 		let touched_at = session.server.clock.unix_timestamp();
