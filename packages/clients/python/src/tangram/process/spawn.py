@@ -828,15 +828,12 @@ def normalize_sandbox(arg):
         sandbox = {}
     if sandbox is True:
         sandbox = {}
-    output = arg_to_data({"time_to_live": 0, **normalize_time_to_live(sandbox)})
-    output.pop("host", None)
+    settings = {"time_to_live": 0, **normalize_time_to_live(sandbox)}
     for key in ("cpu", "memory", "owner"):
         if key in fields:
-            output[key] = (
-                {"shared": fields[key]}
-                if key == "cpu" and isinstance(fields[key], (int, float))
-                else fields[key]
-            )
+            settings[key] = fields[key]
+    output = arg_to_data(settings)
+    output.pop("host", None)
     if mounts:
         output["mounts"] = [
             *(output.get("mounts") or []),
