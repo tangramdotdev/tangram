@@ -303,6 +303,28 @@ impl Component {
 								.unwrap()
 								.get_object_local_availability(&node.id)
 								.subtree);
+
+					// Report the node before requesting its children so the sender can discover their edges without resending it.
+					let tokens = if !subtree && subject.is_none() && node.descendants {
+						tg::authorization::Tokens::with_local_entry(node.remote_tokens.clone())
+					} else {
+						tg::authorization::Tokens::default()
+					};
+					let available = tg::sync::GetAvailableObjectMessage {
+						availability: tg::object::Availability { subtree },
+						id: node.id.clone(),
+						subject,
+						tokens,
+					};
+					let message = tg::sync::GetMessage::Available(
+						tg::sync::GetAvailableMessage::Object(available),
+					);
+					state
+						.sender
+						.send(Ok(message))
+						.await
+						.map_err(|_| tg::error!("failed to send the available message"))?;
+
 					if subtree || !node.descendants {
 						if let Some(key) = key {
 							state.roots.available(key, subtree);
@@ -316,21 +338,6 @@ impl Component {
 							)
 							.await?;
 						}
-
-						// Send the object's availability.
-						let message =
-							tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Object(
-								tg::sync::GetAvailableObjectMessage {
-									node_only: !subtree,
-									subject,
-									id: node.id.clone(),
-								},
-							));
-						state
-							.sender
-							.send(Ok(message))
-							.await
-							.map_err(|error| tg::error!(!error, "failed to send the message"))?;
 
 						// Increment the progress.
 						let objects = metadata.subtree.count.unwrap_or(1);
@@ -379,21 +386,6 @@ impl Component {
 							})?;
 						}
 
-						// Let the sender discover the children without sending this node.
-						if subject.is_some() {
-							let available = tg::sync::GetAvailableObjectMessage {
-								id: node.id.clone(),
-								node_only: true,
-								subject,
-							};
-							state
-								.sender
-								.send(Ok(tg::sync::GetMessage::Available(
-									tg::sync::GetAvailableMessage::Object(available),
-								)))
-								.await
-								.map_err(|_| tg::error!("the sync closed"))?;
-						}
 						if let Some(key) = key {
 							state
 								.roots
@@ -659,27 +651,8 @@ impl Component {
 					);
 
 					// Send the available portions of the process.
-					if Graph::process_any_available(&availability) {
-						let message = tg::sync::GetMessage::Available(
-							tg::sync::GetAvailableMessage::Process(
-								tg::sync::GetAvailableProcessMessage {
-									id: node.id.clone(),
-									node_command_available: availability.node_command_objects,
-									node_error_available: availability.node_error_objects,
-									node_log_available: availability.node_log_objects,
-									node_output_available: availability.node_output_objects,
-									subtree_available: availability.subtree,
-									subtree_command_available: availability.subtree_command_objects,
-									subtree_error_available: availability.subtree_error_objects,
-									subtree_log_available: availability.subtree_log_objects,
-									subtree_output_available: availability.subtree_output_objects,
-								},
-							),
-						);
-						state.sender.send(Ok(message)).await.map_err(|error| {
-							tg::error!(!error, "failed to send the available message")
-						})?;
-					}
+					Self::sync_get_index_send_process_available(state, &node.id, &availability)
+						.await?;
 				},
 			}
 		}
