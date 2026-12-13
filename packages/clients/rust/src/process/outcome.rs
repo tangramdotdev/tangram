@@ -13,15 +13,6 @@ pub struct Outcome {
 }
 
 impl Outcome {
-	pub(crate) fn inherit_location(&self, location: Option<&tg::Location>) {
-		if let Some(error) = &self.error {
-			error.state().inherit_location(location);
-		}
-		if let Some(output) = &self.output {
-			output.inherit_location(location);
-		}
-	}
-
 	pub(crate) fn inherit_tokens(&self, tokens: &tg::authorization::Tokens) {
 		if let Some(error) = &self.error {
 			error.state().inherit_tokens(tokens);

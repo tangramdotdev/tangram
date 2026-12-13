@@ -463,12 +463,6 @@ class Process[O: ValueType]:
         if isinstance(referent.node, str):
             command = Command.with_referent(referent)
             command._inherit_tokens(self.tokens)
-            if command.location is None:
-                command.location = (
-                    None
-                    if self.location is None
-                    else LocationArg.to_location(self.location)
-                )
             return command
         from .command import inherit_options
 
@@ -497,12 +491,7 @@ class Process[O: ValueType]:
             executable = dict(referent.node)
             if executable.get("artifact") is not None:
                 artifact = Object.with_id(executable["artifact"])
-                artifact.location = (referent.options or {}).get(
-                    "location",
-                    None
-                    if self.location is None
-                    else LocationArg.to_location(self.location),
-                )
+                artifact.location = (referent.options or {}).get("location")
                 artifact._inherit_tokens((referent.options or {}).get("tokens") or {})
                 artifact._inherit_tokens(self.tokens)
                 executable["artifact"] = artifact
@@ -611,10 +600,6 @@ class Process[O: ValueType]:
         self._wait_result = await asyncio.shield(self._wait_promise)
         from .outcome import Outcome
 
-        Outcome.inherit_location(
-            self._wait_result,
-            None if self.location is None else LocationArg.to_location(self.location),
-        )
         Outcome.inherit_tokens(self._wait_result, self.tokens)
         self._owned = False
         return self._wait_result
@@ -1163,18 +1148,10 @@ class Child:
 class State:
     @staticmethod
     def inherit_location(state, location):
-        referent = state["command"]
-        if (referent.options or {}).get("location") is None:
-            referent.options["location"] = location
         for child in state.get("children") or []:
             child["process"].inherit_location(
                 None if location is None else LocationArg.from_location(location)
             )
-        for key in ("error", "log"):
-            if state.get(key) is not None:
-                Object.inherit_location(state[key], location)
-        if "output" in state:
-            Value.inherit_location(state["output"], location)
 
     @staticmethod
     def inherit_tokens(state, tokens):
