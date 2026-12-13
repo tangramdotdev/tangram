@@ -101,6 +101,7 @@ impl Component {
 		// Resolve the sandbox owner.
 		let creator = session.context.principal.clone();
 		let owner = arg.owner.clone().unwrap_or_else(|| creator.clone());
+		session.verify_anonymous_ownership(&owner)?;
 		session
 			.server
 			.components

@@ -208,6 +208,8 @@ pub struct Clock {
 
 #[derive(Clone, Debug, Default)]
 pub struct Authentication {
+	pub anonymous_ownership: Option<bool>,
+
 	pub cache: AuthenticationCache,
 
 	pub root: RootAuthentication,
@@ -2132,6 +2134,13 @@ impl Config {
 			directory: Some(directory),
 			..Default::default()
 		}
+	}
+}
+
+impl Authentication {
+	#[must_use]
+	pub fn anonymous_ownership(&self) -> bool {
+		self.anonymous_ownership.unwrap_or(self.users.is_none())
 	}
 }
 

@@ -1,8 +1,8 @@
 use ../../util/test.nu *
 
-# An anonymous client creates a process on a server without billing, and can get the process afterwards.
+# An anonymous client creates a process on a server with anonymous ownership, and can get the process afterwards.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { authentication: { anonymous_ownership: true, users: { providers: { insecure: true } } } }
 
 # Run a command as an anonymous client.
 let config = mktemp

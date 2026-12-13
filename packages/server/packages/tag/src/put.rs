@@ -40,11 +40,6 @@ impl Component {
 	}
 
 	async fn put_tag_local(&self, session: &Session, arg: tg::tag::put::Arg) -> tg::Result<()> {
-		if matches!(session.context.principal, tg::Principal::Anonymous)
-			&& session.server.components.billing.configured()
-		{
-			return Err(tg::error!("unauthorized"));
-		}
 		session
 			.server
 			.components
@@ -493,6 +488,7 @@ impl Component {
 			tangram_server_core::database::retry!(result, "failed to execute the statement");
 			(id, version)
 		} else {
+			session.verify_anonymous_ownership(&session.context.principal)?;
 			let id = tg::tag::Id::new();
 			let version = tangram_server_tag_common::version();
 			match tangram_server_node_common::specifier::insert_specifier_with_transaction(
@@ -540,7 +536,10 @@ impl Component {
 					subject: subject.into(),
 				};
 				match session
-					.grant_tag_or_group_with_transaction(transaction, arg, &mut writes)
+					.server
+					.components
+					.grant
+					.grant_with_transaction(session, transaction, arg, &mut writes)
 					.await?
 				{
 					ControlFlow::Break(_) => (),
@@ -562,7 +561,10 @@ impl Component {
 				subject: tg::authorization::Subject::Public.into(),
 			};
 			match session
-				.grant_tag_or_group_with_transaction(transaction, arg, &mut writes)
+				.server
+				.components
+				.grant
+				.grant_with_transaction(session, transaction, arg, &mut writes)
 				.await?
 			{
 				ControlFlow::Break(_) => (),

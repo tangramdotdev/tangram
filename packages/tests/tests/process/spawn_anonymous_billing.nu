@@ -1,12 +1,12 @@
 use ../../util/test.nu *
 use ../../util/stripe.nu *
 
-# On a server with billing, an anonymous client gets a cache hit on a public process but may not create a process.
+# Even with anonymous ownership, a server with billing checks the account. An anonymous client gets a cache hit on a public process but may not create a process.
 
 let stripe = spawn_stripe
 let root = random chars
 let local = server spawn --config {
-	authentication: { root: { token: $root }, users: { providers: { insecure: true } } },
+	authentication: { anonymous_ownership: true, root: { token: $root }, users: { providers: { insecure: true } } },
 	billing: { stripe: { secret_key: 'sk_test_mock', url: $stripe.url, webhook_secret: 'whsec_mock' } },
 }
 

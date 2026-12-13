@@ -40,9 +40,6 @@ impl Component {
 		session: &Session,
 		arg: tg::group::create::Arg,
 	) -> tg::Result<tg::group::create::Output> {
-		if matches!(session.context.principal, tg::Principal::Anonymous) {
-			return Err(tg::error!("unauthorized"));
-		}
 		session
 			.server
 			.components
@@ -452,6 +449,7 @@ impl Component {
 		parent: Option<&tg::Id>,
 		batch: &mut tangram_index::write::Arg,
 	) -> tg::Result<ControlFlow<tg::group::Data, tangram_server_core::database::Error>> {
+		session.verify_anonymous_ownership(&session.context.principal)?;
 		let id = tg::group::Id::new();
 		match tangram_server_node_common::specifier::insert_specifier_with_transaction(
 			transaction,
@@ -500,7 +498,10 @@ impl Component {
 				subject: subject.into(),
 			};
 			match session
-				.grant_tag_or_group_with_transaction(transaction, arg, &mut grants)
+				.server
+				.components
+				.grant
+				.grant_with_transaction(session, transaction, arg, &mut grants)
 				.await?
 			{
 				ControlFlow::Break(_) => (),

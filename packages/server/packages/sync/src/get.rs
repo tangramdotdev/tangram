@@ -361,10 +361,7 @@ impl Component {
 			_ => tangram_server_grant_common::admin_permission_for_resource(id)?,
 		};
 		let permissions = tg::authorization::permission::Set::from_permission(permission);
-		let subject = match &session.context.principal {
-			tg::Principal::Anonymous => tg::authorization::Subject::Public,
-			principal => principal.try_to_subject()?,
-		};
+		let subject = session.context.principal.to_subject();
 		let arg = tangram_index::permission::put::Arg {
 			created_at,
 			permissions,

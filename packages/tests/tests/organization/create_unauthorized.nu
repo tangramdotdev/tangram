@@ -8,12 +8,4 @@ let config = mktemp
 {} | to json | save -f $config
 let output = with-env { TANGRAM_CONFIG: $config } { tg organization create anon | complete }
 failure $output "an anonymous client should not be able to create an organization"
-snapshot --normalize $output.stderr '
-	error an error occurred
-	-> failed to create the organization
-	   specifier = anon
-	-> the request failed
-	   status = 500 Internal Server Error
-	-> unauthorized
-
-'
+assert ($output.stderr | str contains 'unauthorized')

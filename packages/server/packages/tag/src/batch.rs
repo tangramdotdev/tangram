@@ -42,11 +42,6 @@ impl Component {
 		session: &Session,
 		arg: tg::tag::batch::Arg,
 	) -> tg::Result<()> {
-		if matches!(session.context.principal, tg::Principal::Anonymous)
-			&& session.server.components.billing.configured()
-		{
-			return Err(tg::error!("unauthorized"));
-		}
 		let specifiers = arg
 			.tags
 			.iter()

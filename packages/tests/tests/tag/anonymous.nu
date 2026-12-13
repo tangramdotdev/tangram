@@ -1,20 +1,20 @@
 use ../../util/test.nu *
 use ../../util/stripe.nu *
 
-# Anonymous clients can put tags individually and in batches only when billing is disabled.
+# Anonymous clients can put tags individually and in batches when anonymous ownership is enabled, independently of billing.
 
 let stripe = spawn_stripe
 let config = mktemp
 {} | to json | save -f $config
-for billing in [false true] {
+for enabled in [false true] {
 	let root = random chars
-	let settings = { authentication: { root: { token: $root }, users: { providers: { insecure: true } } } }
-	let settings = if $billing {
+	let settings = { authentication: { anonymous_ownership: $enabled, root: { token: $root }, users: { providers: { insecure: true } } } }
+	let settings = if $enabled {
 		$settings | insert billing { stripe: { secret_key: 'sk_test_mock', url: $stripe.url, webhook_secret: 'whsec_mock' } }
 	} else {
 		$settings
 	}
-	let local = server spawn --name $"server-($billing)" --config $settings
+	let local = server spawn --name $"server-($enabled)" --config $settings
 	with-env { TANGRAM_CONFIG: $config } {
 		assert equal (tg --url $local.url whoami) anonymous
 		let target = tg --url $local.url put --no-tokens 'tg.file("target")' | referent node
@@ -26,10 +26,10 @@ for billing in [false true] {
 			| http post --allow-errors --headers { 'Content-Type': 'application/json' } --unix-socket $socket 'http://localhost/tags/batch'
 			| metadata | get http_response.status
 		)
-		if $billing {
-			failure $put "billing should prevent anonymous tagging"
+		if not $enabled {
+			failure $put "anonymous ownership is disabled"
 			assert ($put.stderr | str contains 'unauthorized')
-			assert ($status >= 400) "billing should prevent anonymous tag batches"
+			assert ($status >= 400) "anonymous ownership is disabled for batches too"
 		} else {
 			success $put "an anonymous tag put should succeed"
 			assert equal $status 200
@@ -42,7 +42,7 @@ for billing in [false true] {
 			tg --url $local.url tag put example/builds/second $target
 			tg --url $local.url tag put example/other $target
 			assert equal (tg --url $local.url tag get example/builds/first | from json | get target.id) $replacement
-			failure (tg --url $local.url grant public read batch/first | complete) "anonymous clients cannot issue grants"
+			tg --url $local.url tag delete batch/first
 		}
 	}
 }
