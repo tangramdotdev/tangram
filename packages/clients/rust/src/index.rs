@@ -1,6 +1,7 @@
 use {
 	crate::prelude::*,
 	futures::{Stream, TryStreamExt as _, future},
+	std::collections::BTreeSet,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
@@ -14,9 +15,44 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub database: bool,
 
+	/// The update queues to wait for after the writes. Omit to wait for every queue or pass an empty set to wait only for writes.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub updates: Option<BTreeSet<Update>>,
+
 	/// Also do everything that `capture` does, and aggregate usage for every hour before the server's current hour.
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub usage: bool,
+}
+
+#[derive(
+	Clone,
+	Copy,
+	Debug,
+	Eq,
+	Ord,
+	PartialEq,
+	PartialOrd,
+	derive_more::Display,
+	derive_more::FromStr,
+	serde_with::DeserializeFromStr,
+	serde_with::SerializeDisplay,
+)]
+#[display(rename_all = "snake_case")]
+#[from_str(rename_all = "snake_case")]
+pub enum Update {
+	Permission,
+	StorageAndMetadata,
+	UsageAggregation,
+	UsagePropagation,
+}
+
+impl Update {
+	pub const ALL: [Self; 4] = [
+		Self::Permission,
+		Self::StorageAndMetadata,
+		Self::UsageAggregation,
+		Self::UsagePropagation,
+	];
 }
 
 impl tg::Session {

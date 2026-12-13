@@ -18,6 +18,7 @@ fn insert(
 		id: id.into(),
 		sender,
 		state: request_state,
+		updates: tg::index::Update::ALL.into(),
 	};
 	state.waits.insert(id.into(), request);
 	receiver
@@ -73,6 +74,81 @@ async fn concurrent_waits_share_update_reads() {
 		.poll_updates(|_| async { panic!("idle waits must not read progress") })
 		.await
 		.unwrap();
+}
+
+#[tokio::test]
+async fn writes_only_wait_for_both_inputs_without_reading_updates() {
+	let mut state = State::new();
+	let mut receiver = insert(&mut state, "writes", RequestState::new(true));
+	state.waits.get_mut("writes").unwrap().updates.clear();
+	state.start_indexer_wait(async { Ok(()) });
+	let (ids, result) = state.indexer_waits.next().await.unwrap();
+	state.handle_indexer_wait(ids, &result);
+	state
+		.set_update_target_transactions(async { panic!("unexpected cutoff read") })
+		.await
+		.unwrap();
+	assert!(matches!(
+		receiver.try_recv(),
+		Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+	));
+
+	state.poll_inputs(|_| async { Ok(None) }).await.unwrap();
+	state
+		.set_update_target_transactions(async { panic!("unexpected cutoff read") })
+		.await
+		.unwrap();
+	receiver.try_recv().unwrap().unwrap();
+	state
+		.poll_updates(|_| async { panic!("unexpected update read") })
+		.await
+		.unwrap();
+}
+
+#[tokio::test]
+async fn waits_share_selected_queues_and_finish_independently() {
+	let mut state = State::new();
+	let target = RequestState::Updates {
+		transaction_id: Some(10),
+	};
+	let mut first = insert(&mut state, "first", target);
+	let mut second = insert(&mut state, "second", target);
+	state.waits.get_mut("first").unwrap().updates = [tg::index::Update::Permission].into();
+	state.waits.get_mut("second").unwrap().updates = [
+		tg::index::Update::Permission,
+		tg::index::Update::UsagePropagation,
+		tg::index::Update::UsageAggregation,
+	]
+	.into();
+
+	let reads = AtomicUsize::new(0);
+	state
+		.poll_updates(|kind| {
+			let reads = &reads;
+			async move {
+				let count = reads.fetch_add(1, Ordering::Relaxed);
+				match kind {
+					tg::index::Update::Permission => Ok(Some(11)),
+					tg::index::Update::StorageAndMetadata => panic!("unexpected storage read"),
+					tg::index::Update::UsageAggregation => {
+						assert_eq!(count, 2);
+						Ok(Some(10))
+					},
+					tg::index::Update::UsagePropagation => Ok(None),
+				}
+			}
+		})
+		.await
+		.unwrap();
+	assert_eq!(reads.load(Ordering::Relaxed), 3);
+	first.try_recv().unwrap().unwrap();
+	assert!(matches!(
+		second.try_recv(),
+		Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+	));
+
+	state.poll_updates(|_| async { Ok(None) }).await.unwrap();
+	second.try_recv().unwrap().unwrap();
 }
 
 #[tokio::test]

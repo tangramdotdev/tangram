@@ -1,6 +1,7 @@
 use {
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _},
+	std::collections::BTreeSet,
 	tangram_client::prelude::*,
 	tangram_futures::stream::TryExt as _,
 	tangram_index::prelude::*,
@@ -174,6 +175,7 @@ impl Component {
 			if matches!(selector, tg::Selector::Specifier(_)) {
 				let arg = tg::index::Arg {
 					database: true,
+					updates: Some(BTreeSet::new()),
 					..Default::default()
 				};
 				session

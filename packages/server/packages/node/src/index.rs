@@ -1,7 +1,7 @@
 use {
 	crate::Component,
 	futures::TryStreamExt as _,
-	std::pin::pin,
+	std::{collections::BTreeSet, pin::pin},
 	tangram_client::prelude::*,
 	tangram_futures::stream::TryExt as _,
 	tangram_index::prelude::*,
@@ -28,6 +28,7 @@ impl Component {
 		// Wait for indexing to catch up.
 		let arg = tg::index::Arg {
 			database: true,
+			updates: Some(BTreeSet::new()),
 			..Default::default()
 		};
 		session
@@ -101,6 +102,7 @@ impl Component {
 		// Wait for indexing to catch up.
 		let arg = tg::index::Arg {
 			database: true,
+			updates: Some(BTreeSet::new()),
 			..Default::default()
 		};
 		session
