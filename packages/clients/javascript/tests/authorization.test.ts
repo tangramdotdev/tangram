@@ -9,6 +9,7 @@ let fixtures = (): Array<{
 	expires_at: string;
 	permissions: Array<string>;
 	subject?: string;
+	root?: string;
 	resource: string;
 	secret_id: number;
 	sync?: string;
@@ -27,7 +28,7 @@ test("token decoding matches the shared fixtures", () => {
 		assert.deepEqual(token.body, {
 			expiresAt: BigInt(fixture.expires_at),
 			permissions: fixture.permissions,
-			root: null,
+			root: fixture.root ?? null,
 			subject: fixture.subject ?? null,
 			resource: fixture.resource,
 			sync: fixture.sync ?? null,
@@ -39,6 +40,21 @@ test("token decoding matches the shared fixtures", () => {
 			assert.ok(token.authorizes(fixture.resource, permission));
 		}
 	}
+});
+
+test("normalization keeps the latest token for each root", () => {
+	let scoped = fixtures().filter((fixture) => fixture.sync !== undefined);
+	let entry = new Authorization.Tokens.Entry(
+		scoped.map((fixture) => Authorization.Token.fromData(fixture.token)),
+	);
+	entry.normalize();
+	assert.deepEqual(
+		entry.authorization.map((token) => token.toData()).sort(),
+		scoped
+			.filter((fixture) => fixture.expires_at !== "1")
+			.map((fixture) => fixture.token)
+			.sort(),
+	);
 });
 
 test("malformed tokens are opaque", () => {
@@ -64,7 +80,7 @@ let token = (index: number): string => {
 		position < 4 ? (index >> (position * 8)) & 0xff : 0,
 	);
 	let signature = Array.from({ length: 64 }, () => 0);
-	let bytes = [0, 1, 0b10, 0, 0, 1, 0, ...id, 0, ...signature];
+	let bytes = [0, 7, 1, 0b10, 0, 0, 1, 0, ...id, 0, ...signature];
 	let symbols = "0123456789abcdefghjkmnpqrstvwxyz";
 	let output = "";
 	let buffer = 0;

@@ -19,7 +19,7 @@ def fixtures():
 def token(index):
     id = index.to_bytes(4, "little") + bytes(12)
     return authorization.encode_base32(
-        bytes([0, 1, 0b10, 0, 0, 1, 0, *id, 0, *bytes(64)])
+        bytes([0, 7, 1, 0b10, 0, 0, 1, 0, *id, 0, *bytes(64)])
     )
 
 
@@ -53,8 +53,20 @@ class AuthorizationTests(unittest.TestCase):
                     fixture["resource"],
                     fixture.get("subject"),
                     fixture.get("sync"),
+                    fixture.get("root"),
                 ),
             )
+
+    def test_normalization_keeps_the_latest_token_for_each_root(self):
+        scoped = [fixture for fixture in fixtures() if "sync" in fixture]
+        entry = authorization.Entry(
+            [authorization.Token.from_data(fixture["token"]) for fixture in scoped]
+        )
+        entry.normalize()
+        self.assertCountEqual(
+            [token.to_data() for token in entry.authorization],
+            [fixture["token"] for fixture in scoped if fixture["expires_at"] != "1"],
+        )
 
     def test_malformed_tokens_are_opaque(self):
         token = fixtures()[0]["token"]
