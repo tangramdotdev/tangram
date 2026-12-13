@@ -230,7 +230,7 @@ impl Queue {
 		Ok(done_receiver)
 	}
 
-	/// Enqueue a scheduled command push at highest priority, returning the destination nodes with their scoped sync tokens once the push opens and persists to the index.
+	/// Enqueue a scheduled command push at highest priority, returning the destination nodes with their tokens for the sync once the push opens and persists to the index.
 	pub async fn push_scheduled_command(
 		&self,
 		session: &Session,

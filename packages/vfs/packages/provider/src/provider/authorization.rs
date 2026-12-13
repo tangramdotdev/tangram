@@ -41,7 +41,7 @@ impl Authorizations {
 				if token.body.expires_at < now {
 					continue;
 				}
-				let resource = if token.body.is_scoped() {
+				let resource = if token.body.has_subject() {
 					id
 				} else {
 					&token.body.resource
@@ -52,7 +52,7 @@ impl Authorizations {
 					.insert_authorization(location.clone(), token.clone());
 				if verified
 					&& location.is_local()
-					&& !token.body.is_scoped()
+					&& !token.body.has_subject()
 					&& let Ok(object) = tg::object::Id::try_from(token.body.resource.clone())
 				{
 					let subtree = tg::authorization::Permission::Object(

@@ -241,7 +241,7 @@ impl Options {
 		self.tokens.clear();
 	}
 
-	/// Clear the location and every token except the local scoped sync authorization tokens.
+	/// Clear the location and every token except the local authorization tokens with a subject.
 	pub fn clear_location_and_tokens_except_sync(&mut self) {
 		let authorization = self
 			.tokens

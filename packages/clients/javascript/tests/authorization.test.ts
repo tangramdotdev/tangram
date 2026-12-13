@@ -43,14 +43,16 @@ test("token decoding matches the shared fixtures", () => {
 });
 
 test("normalization keeps the latest token for each root", () => {
-	let scoped = fixtures().filter((fixture) => fixture.sync !== undefined);
+	let withSubject = fixtures().filter(
+		(fixture) => fixture.subject !== undefined,
+	);
 	let entry = new Authorization.Tokens.Entry(
-		scoped.map((fixture) => Authorization.Token.fromData(fixture.token)),
+		withSubject.map((fixture) => Authorization.Token.fromData(fixture.token)),
 	);
 	entry.normalize();
 	assert.deepEqual(
 		entry.authorization.map((token) => token.toData()).sort(),
-		scoped
+		withSubject
 			.filter((fixture) => fixture.expires_at !== "1")
 			.map((fixture) => fixture.token)
 			.sort(),

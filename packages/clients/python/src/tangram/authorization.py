@@ -279,7 +279,7 @@ def decode(token: str) -> Token:
     if (sync is None) != (subject is None):
         raise ValueError("expected both subject and sync")
     if sync is not None and kind not in ("object", "process"):
-        raise ValueError("invalid scoped token resource")
+        raise ValueError("invalid resource for a token with a subject")
     secret_id, position = read_uvarint(data, position)
     if position >= len(data):
         raise ValueError("missing the signature")

@@ -45,7 +45,7 @@ pub(super) fn collect(session: &Session, items: &mut [Item]) -> Vec<Delegation> 
 	let mut delegations = Vec::new();
 	for (position, item) in items.iter_mut().enumerate() {
 		for token in std::mem::take(&mut item.tokens) {
-			if !token.body.is_scoped() {
+			if !token.body.has_subject() {
 				item.tokens.push(token);
 			} else if let Some(delegation) = Delegation::new(session, position, item, token) {
 				delegations.push(delegation);
@@ -484,7 +484,7 @@ impl Delegation {
 			},
 		};
 		for body in output.tokens() {
-			if body.resource != self.target || body.is_scoped() {
+			if body.resource != self.target || body.has_subject() {
 				return Err(tg::error!(
 					"received an unexpected authorization body from a sync"
 				));

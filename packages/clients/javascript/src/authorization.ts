@@ -368,7 +368,7 @@ export namespace Authorization {
 		if ((sync === null) !== (subject === null))
 			throw new Error("expected both subject and sync");
 		if (sync !== null && kind !== "object" && kind !== "process")
-			throw new Error("invalid scoped token resource");
+			throw new Error("invalid resource for a token with a subject");
 		let secretId: bigint;
 		[secretId, position] = readUvarint(bytes, position);
 		if (position >= bytes.length) {

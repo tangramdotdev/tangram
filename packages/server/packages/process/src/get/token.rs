@@ -382,7 +382,7 @@ impl Component {
 			&& let Some(mut entry) = tokens.remove_local()
 		{
 			entry.authorization.retain(|existing| {
-				!existing.body.is_scoped()
+				!existing.body.has_subject()
 					|| existing.body.resource != direct.body.resource
 					|| existing.body.expires_at > direct.body.expires_at
 					|| !existing

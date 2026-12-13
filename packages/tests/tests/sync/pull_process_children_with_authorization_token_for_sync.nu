@@ -47,7 +47,7 @@ success (tg --url $remote.url --token $root_token checkpoint wait --timeout 10s 
 wait_for_log { log: $push_log } 'tokens[remote]'
 let referent = open --raw $push_log | lines | where {|line| $line =~ 'tokens\[remote\]' } | first | str trim | str replace --regex '^info ' ''
 
-# Bob cannot read the stored process's children using his ordinary authorization.
+# Bob cannot read the stored process's children using his own permissions.
 let output = timeout 10s tg --url $remote.url --token $bob.token process children --local $process | complete
 assert ($output.exit_code != 124) 'the unauthorized read should finish'
 failure $output 'Bob should lack indexed authorization for the process'

@@ -58,14 +58,21 @@ class AuthorizationTests(unittest.TestCase):
             )
 
     def test_normalization_keeps_the_latest_token_for_each_root(self):
-        scoped = [fixture for fixture in fixtures() if "sync" in fixture]
+        with_subject = [fixture for fixture in fixtures() if "subject" in fixture]
         entry = authorization.Entry(
-            [authorization.Token.from_data(fixture["token"]) for fixture in scoped]
+            [
+                authorization.Token.from_data(fixture["token"])
+                for fixture in with_subject
+            ]
         )
         entry.normalize()
         self.assertCountEqual(
             [token.to_data() for token in entry.authorization],
-            [fixture["token"] for fixture in scoped if fixture["expires_at"] != "1"],
+            [
+                fixture["token"]
+                for fixture in with_subject
+                if fixture["expires_at"] != "1"
+            ],
         )
 
     def test_malformed_tokens_are_opaque(self):

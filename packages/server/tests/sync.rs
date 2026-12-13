@@ -401,7 +401,7 @@ async fn an_initial_get_and_a_later_root_share_the_transfer() -> tg::Result<()> 
 	Ok(())
 }
 
-/// Both subjects must receive the result of one outstanding unscoped request.
+/// Both subjects must receive the result of one outstanding request without a subject.
 #[tokio::test]
 async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Result<()> {
 	use tg::sync::{GetMessage, Message, PutMessage};

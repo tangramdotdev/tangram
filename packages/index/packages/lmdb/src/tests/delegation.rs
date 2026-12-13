@@ -697,7 +697,7 @@ async fn sync_tokens_satisfy_dependencies_and_preserve_expiration() {
 }
 
 #[tokio::test]
-async fn scoped_tag_verification_does_not_inherit_root_authority() {
+async fn verification_as_a_tag_does_not_inherit_root_authority() {
 	let (_dir, index) = super::new_index();
 	let root = object(130);
 	let tag = tg::authorization::Subject::Tag(tg::tag::Id::new());
@@ -739,7 +739,7 @@ async fn scoped_tag_verification_does_not_inherit_root_authority() {
 }
 
 #[tokio::test]
-async fn verification_tokens_are_scoped_and_request_local() {
+async fn verification_tokens_apply_only_to_their_request() {
 	let (_dir, index) = super::new_index();
 	let resource = object(140);
 	let subtree = tg::authorization::Permission::Object(
@@ -947,12 +947,12 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 			result[0]
 		);
 		assert_eq!(result[0].expires_at, Some(1000));
-		let scoped = tangram_index::verify::Arg {
+		let tag_arg = tangram_index::verify::Arg {
 			subject: Some(tg::authorization::Subject::Tag(tg::tag::Id::new())),
 			..arg.clone()
 		};
 		let result = index
-			.verify_batch(&[scoped], config, &tg::Principal::Root)
+			.verify_batch(&[tag_arg], config, &tg::Principal::Root)
 			.await
 			.unwrap();
 		assert_eq!(result[0].outcome, tangram_index::verify::Outcome::Satisfied);
@@ -1012,7 +1012,7 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 		"{:?}",
 		result[0]
 	);
-	// The same guard also follows the process's graph-scoped delegation before capture.
+	// The same guard also follows the process's delegation in the graph before capture.
 	let delete = tangram_index::permission::delete::Arg {
 		permissions: node.into(),
 		resource: file.clone().into(),
@@ -1061,7 +1061,7 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 		);
 		assert_eq!(result[0].expires_at, Some(100));
 	}
-	let scoped = tg::authorization::Subject::Tag(tg::tag::Id::new());
+	let tag_subject = tg::authorization::Subject::Tag(tg::tag::Id::new());
 	let put = tangram_index::permission::put::Arg {
 		created_at: 0,
 		permissions: output.into(),
@@ -1069,13 +1069,13 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 		source: tangram_index::permission::Source::Direct {
 			expires_at: Some(70),
 		},
-		subject: scoped.clone(),
+		subject: tag_subject.clone(),
 		time_to_touch: None,
 		version: None,
 	};
 	index.put_permissions(&[put]).await.unwrap();
 	let arg = tangram_index::verify::Arg {
-		subject: Some(scoped),
+		subject: Some(tag_subject),
 		tokens: Vec::new(),
 		..arg
 	};

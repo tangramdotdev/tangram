@@ -103,7 +103,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	};
 	let token = header.tokens.remove(&id.clone().into()).unwrap();
 
-	// Bob has only the scoped token.
+	// Bob has only the token from the sync header.
 	let entry = tg::authorization::tokens::Entry {
 		authorization: vec![token.clone()],
 	};

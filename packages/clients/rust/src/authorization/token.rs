@@ -326,7 +326,7 @@ impl Body {
 						return Err(tg::error!("invalid token root"));
 					}
 					if self.resource.kind() != tg::id::Kind::Process {
-						return Err(tg::error!("invalid scoped token resource"));
+						return Err(tg::error!("invalid resource for a token with a subject"));
 					}
 				}
 			},
@@ -350,8 +350,9 @@ impl Body {
 			.any(|granted| granted.implies(permission))
 	}
 
+	/// Treat a partial combination of subject, sync, and root as requiring proof even before validation.
 	#[must_use]
-	pub fn is_scoped(&self) -> bool {
+	pub fn has_subject(&self) -> bool {
 		self.subject.is_some() || self.sync.is_some() || self.root.is_some()
 	}
 

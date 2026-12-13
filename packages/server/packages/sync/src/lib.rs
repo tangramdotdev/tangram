@@ -289,7 +289,7 @@ impl Component {
 				.server
 				.components
 				.authorization
-				.create_sync_scoped_token(
+				.create_token_with_subject(
 					session,
 					id.clone(),
 					permissions,

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Command argument tokens remain scoped to the user who received them.
+# Bob can use Alice's private executable only when the command includes its token.
 
 const javascript_path = path self '../../../javascript'
 

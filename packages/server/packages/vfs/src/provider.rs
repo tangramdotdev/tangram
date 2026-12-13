@@ -1670,7 +1670,7 @@ impl Provider {
 		ids
 	}
 
-	/// Retain tokens given to the provider. Scoped tokens are retained for the object they were given with, and verified local unconditional subtree tokens also authorize their objects.
+	/// Retain tokens given to the provider. Tokens with a subject are retained for the object they were given with, and verified local subtree tokens without a subject also authorize their objects.
 	fn insert_tokens(&self, id: &tg::Id, tokens: &tg::authorization::Tokens, verified: bool) {
 		let now = self.server.clock.unix_timestamp();
 		let subtree = tg::authorization::Permission::Object(
@@ -1682,7 +1682,7 @@ impl Provider {
 				if token.body.expires_at < now {
 					continue;
 				}
-				let key = if token.body.is_scoped() {
+				let key = if token.body.has_subject() {
 					id.clone()
 				} else {
 					token.body.resource.clone()
@@ -1694,7 +1694,7 @@ impl Provider {
 					.insert_authorization(location.clone(), token.clone());
 				if verified
 					&& matches!(location, tg::Location::Local(_))
-					&& !token.body.is_scoped()
+					&& !token.body.has_subject()
 					&& token.body.authorizes(subtree)
 					&& let Ok(object) = tg::object::Id::try_from(token.body.resource.clone())
 				{
