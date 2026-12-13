@@ -64,7 +64,7 @@ for data in [$root $child] {
 	let outer = sync-ids ($data.output.options?.tokens? | default {})
 	assert equal ($outer | length) 0 'the outer output referent should carry no sync tokens'
 
-	# Each output object referent carries at most one token, scoped to itself.
+	# Each output object referent carries at most one token for itself.
 	for item in $data.output.node {
 		let id = $item.value | referent node
 		let tokens = $item.value | referent tokens local
@@ -74,7 +74,7 @@ for data in [$root $child] {
 }
 assert equal ($child.output.node | length) $count
 
-# The scheduled root's command referent carries no floating sync tokens, and each command object carries at most one token scoped to itself.
+# The scheduled root's command referent carries no floating sync tokens, and each command object carries at most one token for itself.
 let root_command = sync-ids ($root.command.options?.tokens? | default {})
 assert equal ($root_command | length) 0 'the outer command referent should carry no floating sync tokens'
 assert ($command_sync not-in $root_command) 'the scheduled command referent should not carry an unused command sync token'

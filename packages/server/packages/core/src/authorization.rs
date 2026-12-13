@@ -90,7 +90,7 @@ pub trait Component: crate::Component {
 		id: &'a tg::sync::Id,
 	) -> tg::Result<Option<tg::authorization::Token>>;
 
-	fn create_sync_scoped_token<'a>(
+	fn create_token_with_subject<'a>(
 		&'a self,
 		session: &'a Session,
 		resource: tg::Id,

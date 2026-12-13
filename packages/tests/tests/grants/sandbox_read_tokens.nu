@@ -29,7 +29,7 @@ let status = http get --raw --max-time 10sec --unix-socket $socket --headers { A
 assert ($status | str contains 'started')
 let denied = http get --allow-errors --full --max-time 10sec --unix-socket $socket --headers { Authorization: $'Bearer ($bob.token)' } $'http://localhost/sandboxes/($other)/status?timeout=0&($query)'
 assert equal $denied.status 404
-# Remote forwarding keeps the capability scoped to its issuer.
+# The token remains valid only at the server that issued it.
 let local_client = server spawn --name local-client --config { remotes: { default: { url: $local.url } } }
 let local_client_socket = $local_client.url | str replace 'http+unix://' '' | url decode | path expand
 let remote_query = $'location=remote&tokens[remote][0]=($token | url encode --all)'

@@ -440,7 +440,7 @@ impl Component {
 						.authorization
 						.verify_token(session, token)
 			})
-			.max_by_key(|token| (!token.body.is_scoped(), token.body.expires_at))
+			.max_by_key(|token| (!token.body.has_subject(), token.body.expires_at))
 		else {
 			return Ok(None);
 		};

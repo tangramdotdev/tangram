@@ -357,7 +357,7 @@ impl Component {
 		}
 
 		// Verify tokens with a subject together before propagating permissions through the graph.
-		if token.body.is_scoped() {
+		if token.body.has_subject() {
 			graph
 				.tokens
 				.entry(id.clone())

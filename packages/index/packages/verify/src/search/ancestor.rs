@@ -1042,12 +1042,12 @@ impl Search {
 			}
 		}
 		let (resource, permission, _) = key;
-		let scoped_principal = key
+		let subject_principal = key
 			.2
 			.as_ref()
 			.and_then(|subject| subject.try_to_principal().ok());
-		let principal = scoped_principal.as_ref().unwrap_or(&self.principal);
-		let principal_is_resource = (key.2.is_none() || scoped_principal.is_some())
+		let principal = subject_principal.as_ref().unwrap_or(&self.principal);
+		let principal_is_resource = (key.2.is_none() || subject_principal.is_some())
 			&& match (principal, permission) {
 				(tg::Principal::Process(process), tg::authorization::Permission::Process(_)) => {
 					tg::Id::from(process.clone()) == *resource
@@ -1087,7 +1087,7 @@ impl Search {
 		}
 		if (key.2.is_none() && matches!(self.principal, tg::Principal::Root))
 			|| principal_is_resource
-			|| scoped_principal
+			|| subject_principal
 				.as_ref()
 				.is_some_and(|principal| matches!(principal, tg::Principal::Root))
 		{

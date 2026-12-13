@@ -165,7 +165,7 @@ impl Data {
 		self
 	}
 
-	/// Remove the locations and tokens, except the local scoped sync tokens on the command, error, log, and output referents.
+	/// Remove the locations and tokens, except the local tokens with a subject on the command, error, log, and output referents.
 	#[must_use]
 	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
 		self.command.options.clear_location_and_tokens_except_sync();

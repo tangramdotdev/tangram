@@ -33,7 +33,7 @@ let referent = tg --url $local.url build --remote --cached=false --detach $path 
 let process = $referent | referent node
 checkpoint wait $outcome --timeout 50sec | ignore
 
-# Wait for the build to finish while the outcome sync is paused, and get the output's scoped sync token.
+# Wait for the build to finish while the outcome sync is paused, and get the output token with the process as its subject.
 success (tg --url $local.url wait $referent | complete) 'the build should finish'
 let data = tg --url $local.url process get --remote $process | from json
 assert equal ($data.output.node.value | referent node) $output

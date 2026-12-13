@@ -40,7 +40,7 @@ for permission in [process_node process_node_command_objects process_node_output
 }
 tg --token $root index --database
 let baseline = get-process $socket $reader.token $process '' true true
-let scoped = $baseline.tokens.local.0
+let process_token = $baseline.tokens.local.0
 assert ($baseline.data.children.0.process | referent tokens local | is-empty) 'a node reader must not receive the stored child authorization tokens'
 for flags in [[false false] [true false] [false true] [true true]] {
 	let result = get-process $socket $stranger.token $process $token $flags.0 $flags.1
@@ -54,9 +54,9 @@ for flags in [[false false] [true false] [false true] [true true]] {
 }
 
 for flags in [[false false] [true false] [false true] [true true]] {
-	let result = get-process $socket $stranger.token $process $scoped $flags.0 $flags.1
-	success (tg --token $stranger.token get --bytes (module-referent $result.data.command) | complete) 'the scoped token must authorize the command objects'
-	success (tg --token $stranger.token get --bytes $result.data.output.node.value | complete) 'the scoped token must authorize the output'
+	let result = get-process $socket $stranger.token $process $process_token $flags.0 $flags.1
+	success (tg --token $stranger.token get --bytes (module-referent $result.data.command) | complete) 'the process token must authorize the command objects'
+	success (tg --token $stranger.token get --bytes $result.data.output.node.value | complete) 'the process token must authorize the output'
 	assert equal $result.data.children.0.process $baseline.data.children.0.process
 	assert equal $result.data.log? $baseline.data.log?
 	if $flags.0 {

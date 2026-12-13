@@ -26,7 +26,7 @@ impl Component {
 	) -> tg::Result<()> {
 		let mut cleaning = false;
 		let mut early = std::collections::BTreeSet::new();
-		let scoped = submissions.is_some();
+		let has_submissions = submissions.is_some();
 		let mut lookups = FuturesUnordered::new();
 		let mut pending = BTreeMap::<Option<tg::authorization::Subject>, Pending>::new();
 		let mut ready = VecDeque::new();
@@ -84,8 +84,10 @@ impl Component {
 				tg::sync::GetMessage::Node(message) => {
 					tangram_server_core::checkpoint!(session.server, "sync.put.input.node").await;
 					tracing::trace!(selector = %message.selector, "received get node");
-					if (scoped && message.subject.is_none())
-						|| (message.subject.is_some() && !scoped && state.arg.put.is_empty())
+					if (has_submissions && message.subject.is_none())
+						|| (message.subject.is_some()
+							&& !has_submissions
+							&& state.arg.put.is_empty())
 						|| message.subject.is_some()
 							&& !matches!(&message.selector,tg::Selector::Id(id) if id.kind().is_object())
 					{
@@ -94,8 +96,8 @@ impl Component {
 					match message.selector {
 						tg::Selector::Id(id) => {
 							let scope = state.try_scope(&id, message.subject.as_ref());
-							if (scoped || !state.arg.put.is_empty()) && scope.is_none() {
-								if scoped || message.subject.is_some() {
+							if (has_submissions || !state.arg.put.is_empty()) && scope.is_none() {
+								if has_submissions || message.subject.is_some() {
 									let missing = tg::sync::PutMissingMessage {
 										selector: tg::Selector::Id(id),
 										subject: message.subject,
@@ -172,7 +174,7 @@ impl Component {
 								continue;
 							}
 						} else {
-							if scoped || !state.arg.put.is_empty() {
+							if has_submissions || !state.arg.put.is_empty() {
 								continue;
 							}
 							state.graph.lock().unwrap().update_object_tokens(
@@ -195,7 +197,7 @@ impl Component {
 						});
 						continue;
 					}
-					if scoped || message.subject.is_some() {
+					if has_submissions || message.subject.is_some() {
 						continue;
 					}
 					state.graph.lock().unwrap().update_object_remote(
@@ -212,7 +214,7 @@ impl Component {
 				tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Process(
 					message,
 				)) => {
-					if scoped {
+					if has_submissions {
 						continue;
 					}
 					tracing::trace!(id = %message.id, "received available process");
@@ -230,7 +232,7 @@ impl Component {
 
 				tg::sync::GetMessage::Root(result) => {
 					// Only locally submitted roots have a waiting completion sender.
-					if !scoped {
+					if !has_submissions {
 						if let Some(error) = result.error {
 							return Err(tg::Error::try_from(error)?);
 						}
@@ -249,7 +251,7 @@ impl Component {
 						tokio::task::yield_now().await;
 					}
 				},
-				tg::sync::GetMessage::Prioritize(message) if scoped => {
+				tg::sync::GetMessage::Prioritize(message) if has_submissions => {
 					if state.prioritize(
 						(message.id.clone().try_into()?, message.subject),
 						message.priority,

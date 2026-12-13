@@ -4,9 +4,16 @@ use {
 };
 
 const VERSION: u8 = 0;
-const VERSION_SCOPED: u8 = 1;
-const SUBJECT_AND_SYNC: u8 = 3;
-const SUBJECT_SYNC_AND_ROOT: u8 = 7;
+
+// Each bit corresponds to the field's tangram_serialize ID on Body.
+const EXPIRES_AT: u64 = 1 << 0;
+const PERMISSIONS: u64 = 1 << 1;
+const RESOURCE: u64 = 1 << 2;
+const SYNC: u64 = 1 << 3;
+const SUBJECT: u64 = 1 << 4;
+const ROOT: u64 = 1 << 5;
+const REQUIRED_FIELDS: u64 = EXPIRES_AT | PERMISSIONS | RESOURCE;
+const KNOWN_FIELDS: u64 = REQUIRED_FIELDS | SYNC | SUBJECT | ROOT;
 
 #[derive(
 	Clone,
@@ -210,15 +217,22 @@ impl Token {
 	}
 
 	pub fn from_slice(bytes: &[u8]) -> tg::Result<Self> {
-		// Read the version.
+		// Read the version and field mask.
 		let Some((&version, mut reader)) = bytes.split_first() else {
 			return Err(tg::error!("missing the version"));
 		};
-		if !matches!(version, VERSION | VERSION_SCOPED) {
+		if version != VERSION {
 			return Err(tg::error!("unsupported token version"));
 		}
 
-		// Read the expiration, the permissions, the resource, and the optional scope.
+		let fields = reader
+			.read_uvarint()
+			.map_err(|error| tg::error!(!error, "failed to read the token fields"))?;
+		if fields & REQUIRED_FIELDS != REQUIRED_FIELDS || fields & !KNOWN_FIELDS != 0 {
+			return Err(tg::error!("invalid token fields"));
+		}
+
+		// Read the body in field ID order.
 		let expires_at = reader
 			.read_uvarint()
 			.map_err(|error| tg::error!(!error, "failed to read the expiration"))?;
@@ -237,36 +251,37 @@ impl Token {
 					.ok_or_else(|| tg::error!("invalid permissions"))
 			})
 			.collect::<tg::Result<Vec<_>>>()?;
-		let mut body = Body {
-			expires_at,
-			permissions,
-			resource,
-			root: None,
-			subject: None,
-			sync: None,
-		};
-		if version == VERSION_SCOPED {
-			let Some((&flags, rest)) = reader.split_first() else {
-				return Err(tg::error!("missing the token flags"));
-			};
-			reader = rest;
-			if !matches!(flags, SUBJECT_AND_SYNC | SUBJECT_SYNC_AND_ROOT) {
-				return Err(tg::error!("invalid token flags"));
-			}
-			body.subject = Some(read_subject(&mut reader)?);
-			body.sync = Some(
+		let sync = if fields & SYNC != 0 {
+			Some(
 				tg::Id::from_reader(&mut reader)?
 					.try_into()
 					.map_err(|_| tg::error!("invalid sync id"))?,
-			);
-			if flags == SUBJECT_SYNC_AND_ROOT {
-				body.root = Some(
-					tg::Id::from_reader(&mut reader)?
-						.try_into()
-						.map_err(|_| tg::error!("invalid token root"))?,
-				);
-			}
-		}
+			)
+		} else {
+			None
+		};
+		let subject = if fields & SUBJECT != 0 {
+			Some(read_subject(&mut reader)?)
+		} else {
+			None
+		};
+		let root = if fields & ROOT != 0 {
+			Some(
+				tg::Id::from_reader(&mut reader)?
+					.try_into()
+					.map_err(|_| tg::error!("invalid token root"))?,
+			)
+		} else {
+			None
+		};
+		let body = Body {
+			expires_at,
+			permissions,
+			resource,
+			root,
+			subject,
+			sync,
+		};
 		body.validate()?;
 
 		// Read the secret ID and the signature.
@@ -311,7 +326,7 @@ impl Body {
 						return Err(tg::error!("invalid token root"));
 					}
 					if self.resource.kind() != tg::id::Kind::Process {
-						return Err(tg::error!("invalid scoped token resource"));
+						return Err(tg::error!("invalid resource for a token with a subject"));
 					}
 				}
 			},
@@ -335,8 +350,9 @@ impl Body {
 			.any(|granted| granted.implies(permission))
 	}
 
+	/// Treat a partial combination of subject, sync, and root as requiring proof even before validation.
 	#[must_use]
-	pub fn is_scoped(&self) -> bool {
+	pub fn has_subject(&self) -> bool {
 		self.subject.is_some() || self.sync.is_some() || self.root.is_some()
 	}
 
@@ -354,8 +370,20 @@ impl Body {
 		))
 	}
 
-	/// Encode the version, the expiration, the permissions, the resource, and the optional scope, which are the bytes that the signature covers.
+	/// Encode the signed body in field ID order.
 	pub fn to_bytes(&self) -> tg::Result<Vec<u8>> {
+		self.validate()?;
+		let mut fields = REQUIRED_FIELDS;
+		if self.sync.is_some() {
+			fields |= SYNC;
+		}
+		if self.subject.is_some() {
+			fields |= SUBJECT;
+		}
+		if self.root.is_some() {
+			fields |= ROOT;
+		}
+
 		let expires_at =
 			u64::try_from(self.expires_at).map_err(|_| tg::error!("invalid expiration"))?;
 		let permissions = self
@@ -363,27 +391,19 @@ impl Body {
 			.iter()
 			.fold(0u64, |mask, permission| mask | (1 << permission.id()));
 		let mut bytes = Vec::new();
-		self.validate()?;
-		let scope = self.scope();
-		bytes.push(if scope.is_some() {
-			VERSION_SCOPED
-		} else {
-			VERSION
-		});
+		bytes.push(VERSION);
+		bytes.write_uvarint(fields).unwrap();
 		bytes.write_uvarint(expires_at).unwrap();
 		bytes.write_uvarint(permissions).unwrap();
 		self.resource.to_writer(&mut bytes)?;
-		if let Some((subject, sync, root)) = scope {
-			bytes.push(if root.is_some() {
-				SUBJECT_SYNC_AND_ROOT
-			} else {
-				SUBJECT_AND_SYNC
-			});
-			write_subject(subject, &mut bytes)?;
+		if let Some(sync) = &self.sync {
 			tg::Id::from(sync.clone()).to_writer(&mut bytes)?;
-			if let Some(root) = root {
-				tg::Id::from(root.clone()).to_writer(&mut bytes)?;
-			}
+		}
+		if let Some(subject) = &self.subject {
+			write_subject(subject, &mut bytes)?;
+		}
+		if let Some(root) = &self.root {
+			tg::Id::from(root.clone()).to_writer(&mut bytes)?;
 		}
 		Ok(bytes)
 	}
@@ -788,11 +808,10 @@ mod tests {
 		struct Fixture {
 			expires_at: String,
 			permissions: Vec<String>,
-			#[serde(default)]
-			subject: Option<String>,
 			resource: String,
+			root: Option<String>,
 			secret_id: u64,
-			#[serde(default)]
+			subject: Option<String>,
 			sync: Option<String>,
 			token: String,
 		}
@@ -812,7 +831,7 @@ mod tests {
 					.map(|permission| permission.parse().unwrap())
 					.collect(),
 				resource: fixture.resource.parse().unwrap(),
-				root: None,
+				root: fixture.root.map(|root| root.parse().unwrap()),
 				subject: fixture.subject.map(|subject| subject.parse().unwrap()),
 				sync: fixture.sync.map(|sync| sync.parse().unwrap()),
 			};
@@ -863,8 +882,14 @@ mod tests {
 		let bytes = token.to_bytes().unwrap();
 
 		let mut version = bytes.clone();
-		version[0] = 2;
+		version[0] = 1;
 		assert!(tg::authorization::Token::from_slice(&version).is_err());
+		assert_eq!(&bytes[..2], &[0, 7]);
+		for fields in [6, 5, 3, 7 | 64] {
+			let mut invalid = bytes.clone();
+			invalid[1] = fields;
+			assert!(tg::authorization::Token::from_slice(&invalid).is_err());
+		}
 		let signature = token.signature.len();
 		assert!(tg::authorization::Token::from_slice(&bytes[..bytes.len() - signature]).is_err());
 		assert!(tg::authorization::Token::from_slice(&bytes[..4]).is_err());
@@ -873,7 +898,7 @@ mod tests {
 
 	#[test]
 	fn token_rejects_permissions_of_another_resource_kind() {
-		let mut bytes = vec![0, 20];
+		let mut bytes = vec![0, 7, 20];
 		bytes.push(1 << 6);
 		tg::Id::new_uuidv7(tg::id::Kind::Sandbox)
 			.to_writer(&mut bytes)

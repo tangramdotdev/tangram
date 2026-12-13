@@ -2,7 +2,7 @@ use tangram_client::prelude::*;
 
 #[test]
 fn capture_entries_stay_bounded_when_roots_carry_sync_tokens() {
-	// Create a scoped sync token for each root, as a finished process's outputs do.
+	// Create a token with a subject for each root, as a finished process's outputs do.
 	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
 	let sync = tg::sync::Id::new();
 

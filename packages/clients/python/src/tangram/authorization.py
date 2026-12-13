@@ -231,14 +231,24 @@ def compare(token: Token) -> tuple[int, str]:
     return (-(token.body.expires_at if token.body is not None else -1), token.to_data())
 
 
+# Match the field IDs of the Rust token body.
+_required_fields = (1 << 0) | (1 << 1) | (1 << 2)
+_sync_field = 1 << 3
+_subject_field = 1 << 4
+_root_field = 1 << 5
+_known_fields = _required_fields | _sync_field | _subject_field | _root_field
+
+
 def decode(token: str) -> Token:
     """Decode the body, secret ID, and signature."""
     data = decode_base32(token)
     position = 0
-    if not data or data[position] not in (0, 1):
+    if not data or data[position] != 0:
         raise ValueError("unsupported token version")
-    version = data[position]
     position += 1
+    fields, position = read_uvarint(data, position)
+    if fields & _required_fields != _required_fields or fields & ~_known_fields:
+        raise ValueError("invalid token fields")
     expiration, position = read_uvarint(data, position)
     if expiration >= 1 << 63:
         raise ValueError("invalid expiration")
@@ -256,23 +266,20 @@ def decode(token: str) -> Token:
     subject: str | None = None
     sync: str | None = None
     root: str | None = None
-    if version == 1:
-        if kind not in ("object", "process"):
-            raise ValueError("invalid scoped token resource")
-        if position >= len(data):
-            raise ValueError("missing the token flags")
-        flags = data[position]
-        position += 1
-        if flags not in (3, 7):
-            raise ValueError("invalid token flags")
-        subject, position = read_subject(data, position)
+    if fields & _sync_field:
         sync, sync_kind, position = read_id(data, position)
         if sync_kind != "sync":
             raise ValueError("invalid sync id")
-        if flags == 7:
-            root, root_kind, position = read_id(data, position)
-            if kind != "object" or root_kind != "object":
-                raise ValueError("invalid token root")
+    if fields & _subject_field:
+        subject, position = read_subject(data, position)
+    if fields & _root_field:
+        root, root_kind, position = read_id(data, position)
+        if kind != "object" or root_kind != "object" or sync is None:
+            raise ValueError("invalid token root")
+    if (sync is None) != (subject is None):
+        raise ValueError("expected both subject and sync")
+    if sync is not None and kind not in ("object", "process"):
+        raise ValueError("invalid resource for a token with a subject")
     secret_id, position = read_uvarint(data, position)
     if position >= len(data):
         raise ValueError("missing the signature")

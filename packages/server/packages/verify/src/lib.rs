@@ -135,7 +135,7 @@ impl Component {
 				let (exact, other) = std::mem::take(&mut item.tokens)
 					.into_iter()
 					.partition::<Vec<_>, _>(|token| {
-						token.body.resource == *id && !token.body.is_scoped()
+						token.body.resource == *id && !token.body.has_subject()
 					});
 				item.tokens = other;
 				for token in exact {
@@ -273,7 +273,7 @@ impl Component {
 		for position in positions {
 			let item = &mut items[*position];
 			for token in std::mem::take(&mut item.tokens) {
-				if !token.body.is_scoped()
+				if !token.body.has_subject()
 					&& session
 						.server
 						.components
@@ -688,7 +688,7 @@ impl Item {
 			required
 		};
 
-		// Scoped verification must not borrow the caller's authority.
+		// Verification for a specified subject must not borrow the caller's authority.
 		let (tokens, trusted) = if subject.is_some() {
 			(Vec::new(), None)
 		} else {

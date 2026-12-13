@@ -88,7 +88,7 @@ impl State {
 		subject: Option<&tg::authorization::Subject>,
 	) -> Option<bool> {
 		if let Some(subject) = subject {
-			// The peer requests each scoped child individually.
+			// The peer requests each child individually for the given subject.
 			return self
 				.graph
 				.lock()

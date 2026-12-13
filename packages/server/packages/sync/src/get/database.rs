@@ -857,7 +857,7 @@ impl Component {
 				return Err(tg::error!("invalid tag target token permissions"));
 			}
 			// Leave tokens with a subject on the target for verification during capture.
-			if !token.body.is_scoped() {
+			if !token.body.has_subject() {
 				permissions.extend(token.body.permissions.iter().copied());
 			}
 		}

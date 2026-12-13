@@ -42,7 +42,7 @@ fn spawn_command_authorization_tokens_for_sync_survive_forwarding() {
 			let count = if node.is_left() { 4 } else { 1 };
 			let mut command = tg::Referent::with_node(node);
 
-			// The push header returns each node with its scoped sync token keyed by the destination.
+			// The push header returns each node with its token for the destination sync.
 			let mut expected = std::collections::BTreeMap::new();
 			let mut nodes = Vec::new();
 			for object in Component::spawn_process_command_objects(&command).unwrap() {

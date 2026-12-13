@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Process get returns scoped tokens that let a user without grants read the authorized objects when permission searches are disabled, including with metadata and availability reads.
+# Process get returns tokens that let a user without grants read the authorized objects when permission searches are disabled, including with metadata and availability reads.
 def get-process [socket: string, user_token: string, process: string, token: string = '', metadata: bool = false, availability: bool = false] {
 	let query = { metadata: $metadata, availability: $availability, source: index }
 	let query = if ($token | is-empty) { $query } else { $query | insert 'tokens[local][0]' $token }
@@ -39,7 +39,7 @@ for permission in [process_node process_node_command_objects process_node_output
 }
 tg --token $root grant $owner.user.id process_parent $parent | ignore
 tg --token $root index --database
-let scoped = (get-process $socket $reader.token $parent '' true true).tokens.local.0
+let process_token = (get-process $socket $reader.token $parent '' true true).tokens.local.0
 let full = (get-process $socket $owner.token $parent '' true true).tokens.local.0
 
 let inline = 'pcs_00081061050r3gg28a1c60t3gf60'
@@ -64,7 +64,7 @@ $config | upsert verification.permissions { initial: $searches, final: $searches
 let local = server start $local
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 for flags in [[false false] [true false] [false true] [true true]] {
-	let result = get-process $socket $stranger.token $parent $scoped $flags.0 $flags.1
+	let result = get-process $socket $stranger.token $parent $process_token $flags.0 $flags.1
 	success (tg --token $stranger.token get --bytes $result.data.command | complete) 'node command permissions must authorize the command object'
 	success (tg --token $stranger.token get --depth inf $result.data.output.node.value | complete) 'node output permissions must authorize the output object subtree'
 	assert not ($result.data.log | str contains 'tokens')

@@ -102,7 +102,7 @@ impl<'a> Tokens<'a> {
 			.server
 			.components
 			.authorization
-			.create_sync_scoped_token(
+			.create_token_with_subject(
 				self.session,
 				id.clone().into(),
 				vec![subtree],

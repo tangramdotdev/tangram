@@ -3539,7 +3539,7 @@ async fn multiple_tokens_preserve_descendant_proof_expiration() {
 }
 
 #[tokio::test]
-async fn sync_subject_verifies_scoped_only_without_delegating_to_users() {
+async fn verification_as_a_sync_does_not_delegate_to_users() {
 	let (_dir, index) = new_index();
 	let sync = tg::sync::Id::new();
 	let reader = tg::user::Id::new();
@@ -3591,7 +3591,7 @@ async fn sync_subject_verifies_scoped_only_without_delegating_to_users() {
 			.unwrap();
 		assert!(!output[0].permissions.contains(subtree));
 
-		// Scoped verification as Subject::Sync finds permissions on both the root and its descendants.
+		// Verification as Subject::Sync finds permissions on both the root and its descendants.
 		let arg = tangram_index::verify::Arg {
 			requested: subtree.into(),
 			required: subtree.into(),
@@ -3671,7 +3671,7 @@ async fn mixed_principal_searches_isolate_authority_on_the_same_descendant() {
 		subject: None,
 		tokens: Vec::new(),
 	};
-	let scoped = tangram_index::verify::Arg {
+	let as_bob = tangram_index::verify::Arg {
 		subject: Some(tg::authorization::Subject::User(bob.clone())),
 		..arg.clone()
 	};
@@ -3679,7 +3679,7 @@ async fn mixed_principal_searches_isolate_authority_on_the_same_descendant() {
 		(tg::Principal::Root, arg.clone()),
 		(tg::Principal::User(alice.clone()), arg.clone()),
 		(tg::Principal::User(bob), arg.clone()),
-		(tg::Principal::Root, scoped),
+		(tg::Principal::Root, as_bob),
 		(tg::Principal::User(alice), arg),
 	];
 	let outputs = index

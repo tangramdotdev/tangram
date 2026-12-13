@@ -751,14 +751,14 @@ mod tests {
 	}
 
 	#[test]
-	fn scoped_subtree_drops_other_resources_for_same_scope() {
+	fn subtree_token_replaces_other_resources_with_the_same_subject_sync_and_root() {
 		let child: tg::Id = tg::file::Id::new(b"child").into();
 		let parent: tg::Id = tg::file::Id::new(b"parent").into();
 		let other: tg::Id = tg::file::Id::new(b"other").into();
 		let sync_a = tg::sync::Id::new();
 		let sync_b = tg::sync::Id::new();
 		let subject = tg::authorization::Subject::Root;
-		let scoped = |resource: tg::Id, sync: tg::sync::Id| tg::authorization::Token {
+		let token_with_subject = |resource: tg::Id, sync: tg::sync::Id| tg::authorization::Token {
 			body: tg::authorization::Body {
 				expires_at: 100,
 				permissions: vec![tg::authorization::Permission::Object(
@@ -772,9 +772,9 @@ mod tests {
 			secret_id: 0,
 			signature: vec![0; 32],
 		};
-		let child_a = scoped(child.clone(), sync_a.clone());
-		let parent_a = scoped(parent.clone(), sync_a);
-		let other_b = scoped(other.clone(), sync_b);
+		let child_a = token_with_subject(child.clone(), sync_a.clone());
+		let parent_a = token_with_subject(parent.clone(), sync_a);
+		let other_b = token_with_subject(other.clone(), sync_b);
 		let parent_unconditional = proof(parent, 100);
 		let mut entry = Entry {
 			authorization: vec![

@@ -299,6 +299,13 @@ export namespace Authorization {
 		return a.toData() < b.toData() ? -1 : a.toData() > b.toData() ? 1 : 0;
 	};
 
+	// Match the field IDs of the Rust token body.
+	const requiredFields = (1n << 0n) | (1n << 1n) | (1n << 2n);
+	const syncField = 1n << 3n;
+	const subjectField = 1n << 4n;
+	const rootField = 1n << 5n;
+	const knownFields = requiredFields | syncField | subjectField | rootField;
+
 	// Decode the body, secret ID, and signature.
 	let decode = (
 		token: string,
@@ -306,8 +313,16 @@ export namespace Authorization {
 		let bytes = decodeBase32(token);
 		let position = 0;
 		let version = bytes[position++];
-		if (version !== 0 && version !== 1) {
+		if (version !== 0) {
 			throw new Error("unsupported token version");
+		}
+		let fields: bigint;
+		[fields, position] = readUvarint(bytes, position);
+		if (
+			(fields & requiredFields) !== requiredFields ||
+			(fields & ~knownFields) !== 0n
+		) {
+			throw new Error("invalid token fields");
 		}
 		let expiration: bigint;
 		[expiration, position] = readUvarint(bytes, position);
@@ -336,25 +351,24 @@ export namespace Authorization {
 		let root: string | null = null;
 		let subject: string | null = null;
 		let sync: string | null = null;
-		if (version === 1) {
-			if (kind !== "object" && kind !== "process") {
-				throw new Error("invalid scoped token resource");
-			}
-			let flags = bytes[position++];
-			if (flags === undefined || (flags !== 3 && flags !== 7)) {
-				throw new Error("invalid token flags");
-			}
-			[subject, position] = readSubject(bytes, position);
+		if (fields & syncField) {
 			let syncKind: string;
 			[sync, syncKind, position] = readId(bytes, position);
 			if (syncKind !== "sync") throw new Error("invalid sync id");
-			if (flags === 7) {
-				let rootKind: string;
-				[root, rootKind, position] = readId(bytes, position);
-				if (kind !== "object" || rootKind !== "object")
-					throw new Error("invalid token root");
-			}
 		}
+		if (fields & subjectField) {
+			[subject, position] = readSubject(bytes, position);
+		}
+		if (fields & rootField) {
+			let rootKind: string;
+			[root, rootKind, position] = readId(bytes, position);
+			if (kind !== "object" || rootKind !== "object" || sync === null)
+				throw new Error("invalid token root");
+		}
+		if ((sync === null) !== (subject === null))
+			throw new Error("expected both subject and sync");
+		if (sync !== null && kind !== "object" && kind !== "process")
+			throw new Error("invalid resource for a token with a subject");
 		let secretId: bigint;
 		[secretId, position] = readUvarint(bytes, position);
 		if (position >= bytes.length) {

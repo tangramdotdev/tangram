@@ -71,7 +71,7 @@ impl Component {
 		Self::create_token(session, id.clone().into(), vec![permission], expires_at)
 	}
 
-	pub(crate) fn create_sync_scoped_token(
+	pub(crate) fn create_token_with_subject(
 		session: &Session,
 		resource: tg::Id,
 		permissions: Vec<tg::authorization::Permission>,
@@ -756,7 +756,7 @@ impl Component {
 					if !Self::verify_token(session, token) {
 						continue;
 					}
-					if token.body.resource == resource.node && !token.body.is_scoped() {
+					if token.body.resource == resource.node && !token.body.has_subject() {
 						for permission in requested.iter() {
 							if token.body.authorizes(permission) {
 								proven.insert(permission.into());
@@ -940,7 +940,7 @@ impl tangram_server_core::authorization::Component for Component {
 		Self::create_sync_join_token(session, id)
 	}
 
-	fn create_sync_scoped_token<'a>(
+	fn create_token_with_subject<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		resource: tg::Id,
@@ -948,7 +948,7 @@ impl tangram_server_core::authorization::Component for Component {
 		principal: tg::Principal,
 		sync: tg::sync::Id,
 	) -> tg::Result<Option<tg::authorization::Token>> {
-		Self::create_sync_scoped_token(session, resource, permissions, &principal, sync)
+		Self::create_token_with_subject(session, resource, permissions, &principal, sync)
 	}
 
 	fn create_token<'a>(

@@ -36,7 +36,7 @@ impl Component {
 			return Ok(());
 		}
 
-		// Push the command objects, associating each with its scoped destination sync token before sending the spawn request.
+		// Push the command objects, associating each with its token for the destination sync before sending the spawn request.
 		let nodes = objects
 			.into_iter()
 			.map(|object| object.map(Into::into))
