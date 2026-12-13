@@ -610,16 +610,19 @@ impl Index {
 			return Ok(false);
 		}
 
-		// Read the object's size unless the object's put provides it, which also determines whether the object exists.
-		let size = if let Some(put) = put {
-			put.metadata.node.size
+		// Read the metadata unless the object's put provides it.
+		let (size, leaf) = if let Some(put) = put {
+			(put.metadata.node.size, put.children.is_empty())
 		} else {
 			let object =
 				Self::try_get_object_with_transaction(db, subspace, transaction, &arg.object)?;
 			let Some(object) = object else {
 				return Ok(false);
 			};
-			object.metadata.node.size
+			(
+				object.metadata.node.size,
+				object.metadata.subtree.count == Some(1),
+			)
 		};
 		let entry = tangram_index::usage::storage::Entry::new(
 			permissions,
@@ -659,10 +662,29 @@ impl Index {
 		};
 		Self::add_usage_delta(db, subspace, transaction, entry)?;
 
-		// Propagate the entry to the children, unless the object's put gives the children their own entries.
+		// Preserve the put version for leaves without propagating to an empty set of children.
 		if put.is_none() {
 			let version = version.unwrap_or_else(|| transaction.id() as u64);
-			Self::propagate_account_object(db, subspace, transaction, arg, permissions, version)?;
+			if leaf {
+				let id = tg::Either::Left(arg.object.clone());
+				Self::lower_usage_update_put_version(
+					db,
+					subspace,
+					transaction,
+					&id,
+					&arg.account,
+					version,
+				)?;
+			} else {
+				Self::propagate_account_object(
+					db,
+					subspace,
+					transaction,
+					arg,
+					permissions,
+					version,
+				)?;
+			}
 		}
 
 		Ok(true)
