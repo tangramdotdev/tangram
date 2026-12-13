@@ -1,12 +1,6 @@
 use tangram_client::prelude::*;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Kind {
-	Permission,
-	StorageAndMetadata,
-	UsageAggregation,
-	UsagePropagation,
-}
+pub use tg::index::Update as Kind;
 
 #[derive(Clone, Debug)]
 pub struct Arg {

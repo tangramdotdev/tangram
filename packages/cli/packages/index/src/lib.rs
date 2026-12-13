@@ -1,4 +1,4 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {std::collections::BTreeSet, tangram_cli_core::Cli, tangram_client::prelude::*};
 
 /// Index processes and objects.
 #[derive(Clone, Debug, clap::Args)]
@@ -12,6 +12,14 @@ pub struct Args {
 	#[arg(long)]
 	pub database: bool,
 
+	/// Wait only for writes, skipping the update queues.
+	#[arg(long, conflicts_with_all = ["updates", "usage"])]
+	pub no_updates: bool,
+
+	/// Wait for the selected update queues (`permission`, `storage_and_metadata`, `usage_propagation`, `usage_aggregation`). Defaults to all queues.
+	#[arg(long, value_delimiter = ',')]
+	pub updates: Option<Vec<tg::index::Update>>,
+
 	/// Also do everything that --capture does, and aggregate usage for every hour before the server's current hour.
 	#[arg(long)]
 	pub usage: bool,
@@ -19,9 +27,15 @@ pub struct Args {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
+	let updates = if args.no_updates {
+		Some(BTreeSet::new())
+	} else {
+		args.updates.map(|updates| updates.into_iter().collect())
+	};
 	let arg = tg::index::Arg {
 		capture: args.capture,
 		database: args.database,
+		updates,
 		usage: args.usage,
 	};
 	let stream = client

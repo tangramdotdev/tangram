@@ -1,7 +1,7 @@
 use {
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _, future, stream::FuturesUnordered},
-	std::collections::BTreeMap,
+	std::collections::{BTreeMap, BTreeSet},
 	tangram_client::prelude::*,
 	tangram_futures::task::{Stopper, Task},
 	tangram_index::prelude::*,
@@ -21,6 +21,7 @@ type IndexerWaits =
 pub(crate) struct WaitArg {
 	database: bool,
 	sender: tokio::sync::oneshot::Sender<tg::Result<()>>,
+	updates: BTreeSet<tg::index::Update>,
 }
 
 struct State {
@@ -33,6 +34,7 @@ pub(crate) struct Request {
 	id: String,
 	sender: tokio::sync::oneshot::Sender<tg::Result<()>>,
 	state: RequestState,
+	updates: BTreeSet<tg::index::Update>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -55,9 +57,23 @@ enum Progress<T> {
 
 impl Component {
 	#[tracing::instrument(name = "index.wait", level = "info", skip_all, err)]
-	pub(crate) async fn index_inner(&self, database: bool) -> tg::Result<()> {
+	pub(crate) async fn index_inner(&self, arg: &tg::index::Arg) -> tg::Result<()> {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
-		let arg = WaitArg { database, sender };
+		let mut updates = arg
+			.updates
+			.clone()
+			.unwrap_or_else(|| tg::index::Update::ALL.into());
+		if arg.usage {
+			updates.extend([
+				tg::index::Update::UsagePropagation,
+				tg::index::Update::UsageAggregation,
+			]);
+		}
+		let arg = WaitArg {
+			database: arg.database,
+			sender,
+			updates,
+		};
 		self.index_wait_sender
 			.send(arg)
 			.await
@@ -104,11 +120,12 @@ impl Component {
 			tokio::select! {
 				() = stopper.wait() => return,
 				request = receiver.recv(), if state.waits.len() < server.config.indexer.request.wait_concurrency => {
-					let Some(WaitArg { database, sender }) = request else { return; };
+					let Some(WaitArg { database, sender, updates }) = request else { return; };
 					let request = Request {
 						id: tangram_server_core::control::id(),
 						sender,
 						state: RequestState::new(database),
+						updates,
 					};
 					state.waits.insert(request.id.clone(), request);
 				},
@@ -371,8 +388,8 @@ impl State {
 		&mut self,
 		read: impl Future<Output = tg::Result<u64>>,
 	) -> tg::Result<()> {
-		// Capture the update cutoff only after both inputs have completed.
-		for request in self.waits.values_mut() {
+		// Complete waits for writes alone as soon as both inputs have finished.
+		for (_, request) in self.waits.extract_if(.., |_, request| {
 			if matches!(
 				request.state,
 				RequestState::Inputs {
@@ -380,11 +397,19 @@ impl State {
 					indexers: Progress::Complete,
 				}
 			) {
+				if request.updates.is_empty() {
+					return true;
+				}
 				request.state = RequestState::Updates {
 					transaction_id: None,
 				};
 			}
+			false
+		}) {
+			request.sender.send(Ok(())).ok();
 		}
+
+		// Share one cutoff among the requests that just started waiting for updates.
 		let set_transaction = self.waits.values().any(|request| {
 			matches!(
 				request.state,
@@ -416,46 +441,53 @@ impl State {
 	where
 		F: Future<Output = tg::Result<Option<u64>>>,
 	{
-		let poll = self.waits.values().any(|request| {
-			matches!(
+		// Read each update queue once for all requests that have a cutoff.
+		let mut updates = BTreeSet::<tg::index::Update>::new();
+		for request in self.waits.values() {
+			if matches!(
 				request.state,
 				RequestState::Updates {
 					transaction_id: Some(_)
 				}
-			)
-		});
-		if !poll {
+			) {
+				updates.extend(&request.updates);
+				if updates.len() == tg::index::Update::ALL.len() {
+					break;
+				}
+			}
+		}
+		if updates.is_empty() {
 			return Ok(());
 		}
-		let oldests = future::try_join3(
-			read(tangram_index::update::Kind::Permission),
-			read(tangram_index::update::Kind::StorageAndMetadata),
-			read(tangram_index::update::Kind::UsagePropagation),
-		)
-		.await?;
+		let aggregation = updates.remove(&tg::index::Update::UsageAggregation);
+		let mut oldests = future::try_join_all(updates.into_iter().map(|kind| {
+			let future = read(kind);
+			async move { Ok::<_, tg::Error>((kind, future.await?)) }
+		}))
+		.await?
+		.into_iter()
+		.collect::<BTreeMap<_, _>>();
 
-		// Read the usage aggregation after the other kinds, because a usage propagation that those reads show as processed may have added an aggregation entry.
-		let usage_aggregation = read(tangram_index::update::Kind::UsageAggregation).await?;
-		let ids = self
-			.waits
-			.iter()
-			.filter_map(|(id, request)| {
-				let RequestState::Updates {
-					transaction_id: Some(transaction_id),
-				} = request.state
-				else {
-					return None;
-				};
-				[oldests.0, oldests.1, oldests.2, usage_aggregation]
-					.into_iter()
-					.all(|oldest| oldest.is_none_or(|oldest| oldest > transaction_id))
-					.then(|| id.clone())
-			})
-			.collect::<Vec<_>>();
-		for id in ids {
-			if let Some(request) = self.waits.remove(&id) {
-				request.sender.send(Ok(())).ok();
-			}
+		// Read usage aggregation last because propagation may have added an aggregation entry.
+		if aggregation {
+			let kind = tg::index::Update::UsageAggregation;
+			oldests.insert(kind, read(kind).await?);
+		}
+
+		// Complete each request when its own queues have passed its cutoff.
+		for (_, request) in self.waits.extract_if(.., |_, request| {
+			let RequestState::Updates {
+				transaction_id: Some(transaction_id),
+			} = request.state
+			else {
+				return false;
+			};
+			request
+				.updates
+				.iter()
+				.all(|kind| oldests[kind].is_none_or(|oldest| oldest > transaction_id))
+		}) {
+			request.sender.send(Ok(())).ok();
 		}
 
 		Ok(())
