@@ -20,9 +20,11 @@ The allocation stays fixed until the boot ends. Starting a stopped sandbox reque
 the original bounds again. A stopped sandbox keeps its storage reservation.
 
 In `tg sandbox get`, `data.cpu`, `data.memory`, and `data.storage` describe the
-requested bounds after defaults. `data.allocation` records the current boot's
-allocation, or the last boot's allocation while stopped. It is absent before the
-runner allocates resources and on older records.
+requested bounds after defaults. `data.allocation` records the last allocation
+made by the runner. It stays visible while stopped and while a restart is queued.
+Only storage remains reserved during that time. The next boot replaces the
+allocation when the runner accepts it. Older records and sandboxes awaiting their
+first allocation omit this field.
 
 For example, with a CPU minimum of 2 and maximum of 8, a runner with 6 threads can
 allocate up to 6 CPUs. If its budget covers only 2, the sandbox can still start.

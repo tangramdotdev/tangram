@@ -551,6 +551,11 @@ pub struct EnqueueSandboxRequestArg {
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub parent: Option<tg::sandbox::Id>,
 
+	/// The last allocation, whose storage the runner keeps until it accepts the next boot.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 14, skip_serializing_if = "Option::is_none")]
+	pub previous_allocation: Option<tg::runner::Capacity>,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub process: Option<tg::runner::control::Process>,
@@ -614,7 +619,7 @@ pub fn sandbox_data(
 	status: tg::sandbox::Status,
 ) -> tg::sandbox::Data {
 	tg::sandbox::Data {
-		allocation: None,
+		allocation: request.previous_allocation,
 		boot: request.boot,
 		cpu: request.arg.cpu,
 		creator: request.creator.clone(),

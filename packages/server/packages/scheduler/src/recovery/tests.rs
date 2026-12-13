@@ -77,6 +77,7 @@ fn saved(sandbox: &tg::sandbox::Id, boot: u64) -> EnqueueSandboxRequestArg {
 		owner: tg::Principal::default(),
 		owner_ancestors: Vec::new(),
 		parent: None,
+		previous_allocation: None,
 		process: None,
 		public: false,
 		runner: None,
