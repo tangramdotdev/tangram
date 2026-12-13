@@ -392,6 +392,9 @@ impl Component {
 
 		// Validate the incoming specifiers and insert their new entries.
 		let created = Self::sync_get_database_validate_nodes(&mut stored_specifiers, nodes)?;
+		if !created.is_empty() {
+			session.verify_anonymous_ownership(&session.context.principal)?;
+		}
 		let specifiers = nodes
 			.iter()
 			.map(|node| {
@@ -535,7 +538,15 @@ impl Component {
 		BTreeMap<tg::Id, tg::Specifier>,
 		BTreeMap<tg::tag::Id, tg::Id>,
 	)> {
-		if matches!(session.context.principal, tg::Principal::Anonymous) {
+		if session.context.principal.is_anonymous()
+			&& nodes.iter().any(|node| {
+				!matches!(
+					node,
+					tg::sync::PutNodeMessage::Group(_)
+						| tg::sync::PutNodeMessage::Organization(_)
+						| tg::sync::PutNodeMessage::Tag(_)
+				)
+			}) {
 			return Err(tg::error!("unauthorized"));
 		}
 

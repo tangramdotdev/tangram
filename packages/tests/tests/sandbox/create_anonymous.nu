@@ -1,8 +1,8 @@
 use ../../util/test.nu *
 
-# An anonymous client creates a sandbox on a server without billing, and the sandbox is public, so the anonymous creator and any other client can use it.
+# An anonymous client creates a sandbox on a server with anonymous ownership, and the sandbox is public, so the anonymous creator and any other client can use it.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { authentication: { anonymous_ownership: true, users: { providers: { insecure: true } } } }
 let alice = tg login --verbose --name alice | from json
 
 # Run a command as an anonymous client.

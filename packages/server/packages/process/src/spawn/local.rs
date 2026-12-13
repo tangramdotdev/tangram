@@ -615,6 +615,7 @@ impl Component {
 			requested_owner.unwrap_or_else(|| session.context.principal.clone())
 		};
 		if matches!(spawn_arg.sandbox, Some(tg::Either::Left(_))) {
+			session.verify_anonymous_ownership(&owner)?;
 			session
 				.server
 				.components

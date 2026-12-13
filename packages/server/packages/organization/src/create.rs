@@ -42,9 +42,6 @@ impl Component {
 		session: &Session,
 		arg: tg::organization::create::Arg,
 	) -> tg::Result<tg::organization::create::Output> {
-		if matches!(session.context.principal, tg::Principal::Anonymous) {
-			return Err(tg::error!("unauthorized"));
-		}
 		let options = session
 			.server
 			.config
@@ -287,6 +284,7 @@ impl Component {
 		if id.is_some() {
 			return Err(tg::error!("specifier is already in use"));
 		}
+		session.verify_anonymous_ownership(&session.context.principal)?;
 		let id = tg::organization::Id::new();
 		match tangram_server_node_common::specifier::insert_specifier_with_transaction(
 			transaction,
@@ -320,11 +318,8 @@ impl Component {
 					specifier: arg.specifier.clone(),
 				},
 			)));
-		if !matches!(
-			session.context.principal,
-			tg::Principal::Anonymous | tg::Principal::Root
-		) {
-			let subject = session.context.principal.try_to_subject()?;
+		if !session.context.principal.is_root() {
+			let subject = session.context.principal.to_subject();
 			let arg = tg::grant::grant::Arg {
 				create: false,
 				permissions: tg::Either::Left(

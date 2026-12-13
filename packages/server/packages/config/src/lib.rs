@@ -208,6 +208,8 @@ pub struct Clock {
 
 #[derive(Clone, Debug, Default)]
 pub struct Authentication {
+	pub anonymous_ownership: bool,
+
 	pub cache: AuthenticationCache,
 
 	pub root: RootAuthentication,

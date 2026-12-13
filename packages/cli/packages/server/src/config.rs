@@ -286,6 +286,9 @@ fn resolve_advanced(source: Advanced) -> tg::Result<server::Advanced> {
 
 fn resolve_authentication(source: Authentication) -> tg::Result<server::Authentication> {
 	let mut target = server::Authentication::default();
+	if let Some(source) = source.anonymous_ownership {
+		target.anonymous_ownership = source;
+	}
 	if let Some(source) = source.cache {
 		target.cache = resolve_authentication_cache(source);
 	}

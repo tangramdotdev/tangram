@@ -1,11 +1,11 @@
 use ../../util/test.nu *
 use ../../util/stripe.nu *
 
-# On a server with billing, an anonymous client may not create a sandbox because the anonymous principal has no billing account.
+# Even with anonymous ownership, a server with billing checks the account. An anonymous client may not create a sandbox because the anonymous principal has no billing account.
 
 let stripe = spawn_stripe
 let local = server spawn --config {
-	authentication: { users: { providers: { insecure: true } } },
+	authentication: { anonymous_ownership: true, users: { providers: { insecure: true } } },
 	billing: { stripe: { secret_key: 'sk_test_mock', url: $stripe.url, webhook_secret: 'whsec_mock' } },
 }
 

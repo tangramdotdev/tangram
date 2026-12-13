@@ -95,7 +95,7 @@ merge! {
 		version_check_interval,
 	}
 	super::AdvancedClock { start }
-	super::Authentication { cache: section, root: section, tokens: section, users }
+	super::Authentication { anonymous_ownership, cache: section, root: section, tokens: section, users }
 	super::AuthenticationCache { capacity, time_to_live }
 	super::RootAuthentication { token }
 	super::AuthenticationTokens { previous_secrets, secret, time_to_live }

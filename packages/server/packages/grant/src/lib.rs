@@ -460,9 +460,6 @@ impl Component {
 			return Err(tg::error!("a tag cannot be a grant subject"));
 		}
 		let created_at = session.server.clock.unix_timestamp();
-		if matches!(session.context.principal, tg::Principal::Anonymous) {
-			return Err(tg::error!("unauthorized"));
-		}
 
 		// Store the root creator as null, and compare creators with the null creator as the empty string.
 		let creator = session.context.principal.clone();
@@ -533,6 +530,7 @@ impl Component {
 			tangram_server_core::database::retry!(result, "failed to execute the statement");
 			(row.created_at, row.id, updated_permissions, true)
 		} else {
+			session.verify_anonymous_ownership(&creator)?;
 			let id = tg::grant::Id::new();
 			let statement = formatdoc!(
 				"
@@ -608,9 +606,6 @@ impl Component {
 		let Some(subject) = subject else {
 			return Ok(ControlFlow::Break(None));
 		};
-		if matches!(session.context.principal, tg::Principal::Anonymous) {
-			return Err(tg::error!("unauthorized"));
-		}
 		let creator = session.context.principal.clone();
 		let creator_key = creator_key(&creator);
 		let p = transaction.p();
@@ -960,9 +955,6 @@ impl Component {
 		}
 
 		// Delete the grant, which only its creator may delete.
-		if matches!(session.context.principal, tg::Principal::Anonymous) {
-			return Err(tg::error!("unauthorized"));
-		}
 		let creator = session.context.principal.clone();
 		let output = session
 			.server

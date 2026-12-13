@@ -367,6 +367,10 @@ pub struct AdvancedClock {
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Authentication {
+	/// Allow anonymous ownership of groups, organizations, tags, processes, and sandboxes.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub anonymous_ownership: Option<bool>,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<AuthenticationCache>,
 

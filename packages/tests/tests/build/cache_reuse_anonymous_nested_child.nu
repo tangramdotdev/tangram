@@ -8,7 +8,7 @@ let search = {
 	subtree: { max_depth: 0, max_objects: 16, max_processes: 8 },
 }
 let local = server spawn --config {
-	authentication: { users: { providers: { insecure: true } } },
+	authentication: { anonymous_ownership: true, users: { providers: { insecure: true } } },
 	verification: { permissions: { initial: $search, final: $search } },
 }
 
