@@ -73,8 +73,6 @@ impl<O> tg::Process<O> {
 				.await
 				.map_err(|error| tg::error!(!error, "the task panicked"))??;
 			let outcome: tg::process::Outcome = data.try_into()?;
-			let location = self.location().and_then(|location| location.to_location());
-			outcome.inherit_location(location.as_ref());
 			let tokens = self.tokens();
 			outcome.inherit_tokens(&tokens);
 			self.disarm();
@@ -83,8 +81,6 @@ impl<O> tg::Process<O> {
 		let outcome = self.0.outcome.lock().unwrap().take();
 		if let Some(outcome) = outcome {
 			self.wait_stdio().await?;
-			let location = self.location().and_then(|location| location.to_location());
-			outcome.inherit_location(location.as_ref());
 			let tokens = self.tokens();
 			outcome.inherit_tokens(&tokens);
 			self.disarm();
@@ -98,7 +94,7 @@ impl<O> tg::Process<O> {
 		let location = options.location.or_else(|| self.location());
 		let arg = tg::process::wait::Arg {
 			lease: self.lease().copied(),
-			location: location.clone(),
+			location,
 			tokens: self.tokens(),
 		};
 		let process = tg::Either::Right(id.clone());
@@ -111,8 +107,6 @@ impl<O> tg::Process<O> {
 			future = instance.wait_process_future(&process, arg.clone()).await?;
 		};
 		let outcome: tg::process::Outcome = data.try_into()?;
-		let location = location.and_then(|location| location.to_location());
-		outcome.inherit_location(location.as_ref());
 		let tokens = self.tokens();
 		outcome.inherit_tokens(&tokens);
 		self.disarm();

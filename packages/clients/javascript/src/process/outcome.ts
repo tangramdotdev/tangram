@@ -37,18 +37,6 @@ export namespace Outcome {
 		return outcome;
 	};
 
-	export let inheritLocation = (
-		outcome: tg.Process.Outcome,
-		location: tg.Location | null,
-	): void => {
-		if (outcome.error !== null) {
-			tg.Object.inheritLocation(outcome.error, location);
-		}
-		if (outcome.output !== undefined) {
-			tg.Value.inheritLocation(outcome.output, location);
-		}
-	};
-
 	export let inheritTokens = (
 		outcome: tg.Process.Outcome,
 		tokens: tg.Authorization.Tokens | tg.Authorization.Tokens.Data,

@@ -673,11 +673,6 @@ export class Process<O extends tg.Value = tg.Value> {
 			if (this.#stdioPromise !== null) {
 				await this.#stdioPromise;
 			}
-			let location =
-				this.#location === null
-					? null
-					: tg.Location.Arg.toLocation(this.#location);
-			tg.Process.Outcome.inheritLocation(this.#outcome, location);
 			tg.Process.Outcome.inheritTokens(this.#outcome, this.#tokens);
 			return this.#outcome;
 		}
@@ -687,11 +682,6 @@ export class Process<O extends tg.Value = tg.Value> {
 				this.#stdioPromise === null
 					? await this.#promise
 					: (await Promise.all([this.#promise, this.#stdioPromise]))[0];
-			let location =
-				this.#location === null
-					? null
-					: tg.Location.Arg.toLocation(this.#location);
-			tg.Process.Outcome.inheritLocation(outcome, location);
 			tg.Process.Outcome.inheritTokens(outcome, this.#tokens);
 			this.#outcome = outcome;
 			this.#owned = false;
@@ -719,11 +709,6 @@ export class Process<O extends tg.Value = tg.Value> {
 		if (outcome === null) {
 			throw new Error("failed to find the process");
 		}
-		let location =
-			this.#location === null
-				? null
-				: tg.Location.Arg.toLocation(this.#location);
-		tg.Process.Outcome.inheritLocation(outcome, location);
 		tg.Process.Outcome.inheritTokens(outcome, this.#tokens);
 		this.#outcome = outcome;
 		this.#owned = false;
@@ -1509,21 +1494,10 @@ export namespace Process {
 			state: State,
 			location: tg.Location | null,
 		): void => {
-			state.command.options ??= {};
-			state.command.options.location ??= location;
 			for (let child of state.children ?? []) {
 				child.process.inheritLocation(
 					location === null ? null : tg.Location.Arg.fromLocation(location),
 				);
-			}
-			if (state.error !== null) {
-				tg.Object.inheritLocation(state.error, location);
-			}
-			if (state.log !== null) {
-				tg.Object.inheritLocation(state.log, location);
-			}
-			if (state.output !== undefined) {
-				tg.Value.inheritLocation(state.output, location);
 			}
 		};
 

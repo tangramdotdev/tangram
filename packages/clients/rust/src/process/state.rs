@@ -33,25 +33,13 @@ pub struct Child {
 }
 
 impl State {
-	pub(crate) fn inherit_location(&mut self, location: Option<&tg::Location>) {
-		if self.command.options.location.is_none() {
-			self.command.options.location = location.cloned();
-		}
+	pub(crate) fn inherit_location(&self, location: Option<&tg::Location>) {
 		if let Some(children) = &self.children {
 			for child in children {
 				child
 					.process
 					.inherit_location(location.cloned().map(Into::into));
 			}
-		}
-		if let Some(error) = &self.error {
-			error.state().inherit_location(location);
-		}
-		if let Some(log) = &self.log {
-			log.state().inherit_location(location);
-		}
-		if let Some(output) = &self.output {
-			output.inherit_location(location);
 		}
 	}
 

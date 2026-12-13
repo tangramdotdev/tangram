@@ -11,7 +11,6 @@ from ..value import Value
 
 if TYPE_CHECKING:
     from ..error import ErrorData
-    from ..location import LocationObject
     from ..value import ValueData, ValueType
 
 
@@ -49,15 +48,6 @@ class Outcome:
         if "output" in data:
             output["output"] = Value.from_data(data["output"])
         return output
-
-    @staticmethod
-    def inherit_location[O: ValueType](
-        outcome: ProcessOutcome[O], location: LocationObject | None
-    ) -> None:
-        if outcome.get("error") is not None:
-            Object.inherit_location(outcome["error"], location)
-        if "output" in outcome:
-            Value.inherit_location(outcome["output"], location)
 
     @staticmethod
     def inherit_tokens[O: ValueType](

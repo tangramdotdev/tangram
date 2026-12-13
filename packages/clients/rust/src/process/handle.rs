@@ -274,7 +274,7 @@ impl<O> Process<O> {
 	{
 		if let Some(mut state) = self.0.state.read().unwrap().clone() {
 			let location = self.location().and_then(|location| location.to_location());
-			Arc::make_mut(&mut state).inherit_location(location.as_ref());
+			state.inherit_location(location.as_ref());
 			let tokens = self.tokens();
 			Arc::make_mut(&mut state).inherit_tokens(&tokens);
 			return Ok(Some(state));
