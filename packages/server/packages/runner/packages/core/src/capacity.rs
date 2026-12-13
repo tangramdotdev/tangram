@@ -59,7 +59,7 @@ struct Reservation {
 #[allow(dead_code)]
 enum AllocationSource {
 	Parent {
-		acquisition: Option<Acquisition>,
+		acquisition: Acquisition,
 		parent: tokio::sync::OwnedMutexGuard<Option<Allocation>>,
 	},
 	Pool(Acquisition),
@@ -114,7 +114,7 @@ impl Pool {
 
 	#[must_use]
 	pub fn try_acquire(&self, capacity: tg::runner::Capacity) -> Option<Allocation> {
-		let acquisition = self.try_acquire_inner(capacity)?;
+		let (capacity, acquisition) = self.try_acquire_inner(capacity, None)?;
 		Some(Allocation {
 			capacity,
 			#[cfg(target_os = "linux")]
@@ -125,23 +125,25 @@ impl Pool {
 		})
 	}
 
-	fn try_acquire_inner(&self, capacity: tg::runner::Capacity) -> Option<Acquisition> {
+	fn try_acquire_inner(
+		&self,
+		requested: tg::runner::Capacity,
+		lender: Option<tg::runner::Capacity>,
+	) -> Option<(tg::runner::Capacity, Acquisition)> {
 		let mut allocations = self.state.allocations.lock().unwrap();
 		let current = self.capacity(&allocations);
-		if !current.available.contains(capacity, current.overcommit)
-			|| capacity
-				.cpu
-				.max
-				.is_some_and(|max| max.threads() > current.cpu_limit)
-		{
-			return None;
-		}
+		let (allocation, charge) = current.available.try_allocate(
+			requested,
+			lender,
+			current.overcommit,
+			current.cpu_limit,
+		)?;
 		let index = self.state.next_index.fetch_add(1, Ordering::Relaxed);
-		allocations.insert(index, capacity);
+		allocations.insert(index, charge);
 		drop(allocations);
 		self.state.changed.notify_one();
 		let pool = self.clone();
-		Some(Acquisition { index, pool })
+		Some((allocation, Acquisition { index, pool }))
 	}
 
 	pub async fn wait_for_change(&self) {
@@ -220,10 +222,15 @@ impl Reservations {
 		let reservation = entries.remove(parent)?;
 		let allocation = reservation.allocation.as_ref()?;
 		let current = pool.get();
-		let borrowable = allocation
-			.capacity
-			.try_borrow(requested)
-			.is_some_and(|(_, acquired)| current.available.contains(acquired, current.overcommit));
+		let borrowable = current
+			.available
+			.try_allocate(
+				requested,
+				Some(allocation.capacity),
+				current.overcommit,
+				current.cpu_limit,
+			)
+			.is_some();
 		if !borrowable {
 			entries.insert(parent.clone(), reservation);
 			return None;
@@ -279,12 +286,8 @@ impl Allocation {
 		requested: tg::runner::Capacity,
 	) -> Option<Self> {
 		let allocation = parent.as_ref()?;
-		let (capacity, acquired) = allocation.capacity.try_borrow(requested)?;
-		let acquisition = if acquired == tg::runner::Capacity::default() {
-			None
-		} else {
-			Some(pool.try_acquire_inner(acquired)?)
-		};
+		let (capacity, acquisition) =
+			pool.try_acquire_inner(requested, Some(allocation.capacity))?;
 		#[cfg(target_os = "linux")]
 		let cpu_lender = allocation.cpu_share;
 		Some(Self {
@@ -384,6 +387,72 @@ mod tests {
 		drop(first);
 		drop(second);
 		assert_eq!(pool.get().available, total);
+	}
+
+	#[test]
+	fn allocations_are_fixed_until_release_and_charge_only_the_allocated_range() {
+		let total = tg::runner::Capacity {
+			sandboxes: 4,
+			..capacity(2000, 4000)
+		};
+		let overcommit = tg::runner::Overcommit {
+			cpu: 2,
+			memory: 2,
+			storage: 2,
+		};
+		let pool = Pool::new(total, overcommit);
+
+		// The first sandbox consumes 2500 units, leaving 1500 for the second.
+		let first = pool.try_acquire(capacity(500, 2000)).unwrap();
+		let second = pool.try_acquire(capacity(500, 3000)).unwrap();
+		assert_eq!(second.capacity(), capacity(500, 1000));
+		assert!(pool.try_acquire(capacity(0, 1000)).is_none());
+
+		// Releasing the first sandbox does not resize the second.
+		drop(first);
+		assert_eq!(second.capacity(), capacity(500, 1000));
+		let third = pool.try_acquire(capacity(0, 8000)).unwrap();
+		assert_eq!(third.capacity().cpu, tg::sandbox::Cpu::from(2));
+		assert_eq!(third.capacity().memory.max, Some(2500));
+		assert_eq!(third.capacity().storage.max, Some(2500));
+		drop(second);
+		drop(third);
+		assert_eq!(pool.get().available, total);
+	}
+
+	#[test]
+	fn a_borrower_can_take_a_partial_allocation_without_a_free_sandbox_slot() {
+		let pool = Pool::new(
+			capacity(2000, 2000),
+			tg::runner::Overcommit {
+				cpu: 1,
+				memory: 1,
+				storage: 1,
+			},
+		);
+		let parent = pool.try_acquire(capacity(500, 1500)).unwrap();
+		let parent = Arc::new(tokio::sync::Mutex::new(Some(parent)));
+		let available = pool.get().available;
+		let guard = parent.clone().try_lock_owned().unwrap();
+		assert!(Allocation::try_borrow(&pool, guard, capacity(501, 4000)).is_none());
+		assert_eq!(pool.get().available, available);
+
+		// The parent lends its whole CPU allocation and keeps its memory and storage minima.
+		let guard = parent.clone().try_lock_owned().unwrap();
+		let child = Allocation::try_borrow(&pool, guard, capacity(500, 4000)).unwrap();
+		assert_eq!(child.capacity().cpu, capacity(500, 2000).cpu);
+		assert_eq!(
+			child.capacity().memory,
+			tg::sandbox::Resource::new(500, 1500)
+		);
+		assert_eq!(
+			child.capacity().storage,
+			tg::sandbox::Resource::new(500, 1500)
+		);
+		assert_eq!(pool.get().available.memory.max, Some(0));
+		assert_eq!(pool.get().available.storage.max, Some(0));
+		drop(child);
+		assert_eq!(pool.get().available, available);
 	}
 
 	#[test]

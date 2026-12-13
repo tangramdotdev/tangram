@@ -228,11 +228,13 @@ impl SchedulerState {
 			if !eligible(id, runner, sandbox)
 				|| blocked
 				|| runner.reservations.len() >= scheduler.config.max_offers_per_runner
-				|| !runner.fits(sandbox.capacity)
 			{
 				continue;
 			}
-			let score = score(runner, runner.available(), sandbox.capacity);
+			let Some(charge) = runner.try_reserve(sandbox.capacity, None) else {
+				continue;
+			};
+			let score = score(runner, runner.available(), charge);
 			let siblings = parent.map_or(0, |parent| {
 				parent
 					.children
@@ -304,12 +306,11 @@ impl SchedulerState {
 	) -> Option<(&Borrowable, &Runner)> {
 		let borrowable = self.parents.0.get(parent)?.borrowable.as_ref()?;
 		let runner = self.runners.entries.get(&borrowable.runner)?;
-		let (_, acquired) = borrowable.capacity.try_borrow(sandbox.capacity)?;
+		runner.try_reserve(sandbox.capacity, Some(borrowable.capacity))?;
 		if borrowable
 			.connection
 			.is_some_and(|connection| connection != runner.connection)
 			|| !eligible(&borrowable.runner, runner, sandbox)
-			|| !runner.fits(acquired)
 		{
 			return None;
 		}
@@ -342,12 +343,13 @@ pub(super) fn eligible(id: &tg::runner::Id, runner: &Runner, sandbox: &Sandbox) 
 		&& runner
 			.capacity
 			.total
-			.contains(sandbox.capacity, runner.capacity.overcommit)
-		&& sandbox
-			.capacity
-			.cpu
-			.max
-			.is_none_or(|max| max.threads() <= runner.capacity.cpu_limit)
+			.try_allocate(
+				sandbox.capacity,
+				None,
+				runner.capacity.overcommit,
+				runner.capacity.cpu_limit,
+			)
+			.is_some()
 }
 
 pub(super) fn score(

@@ -551,12 +551,19 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &EndBootArg,
-		ending: Ending,
+		mut ending: Ending,
 		control: Option<&mut control::Control>,
 		connected: ConnectionReady,
 	) {
 		let boot = &arg.boot;
 		let id = &boot.sandbox;
+
+		// Keep the requested bounds for the next boot so that it can use capacity that became available.
+		if matches!(ending.teardown, Teardown::Stop) {
+			ending.data.data.cpu = arg.create.cpu;
+			ending.data.data.memory = arg.create.memory;
+			ending.data.data.storage = arg.create.storage;
+		}
 
 		// Write the end while serving the boot's control stream, unless the runner abandoned the boot or the boot is on the shortcut path and numbered no write.
 		let write = boot.writes_end();
@@ -818,7 +825,7 @@ impl Component {
 		#[cfg(target_os = "linux")]
 		let mut allocation = allocation;
 
-		// Limit each resource without a maximum to the capacity that the sandbox was allocated, which is its lender's capacity when it borrows.
+		// Apply the allocated bounds to both warm and newly created sandboxes.
 		let mut arg = arg;
 		tangram_server_sandbox_common::limit_sandbox_resources(&mut arg, allocation.capacity());
 

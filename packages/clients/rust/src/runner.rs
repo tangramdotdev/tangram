@@ -69,6 +69,55 @@ impl Capacity {
 			&& self.storage.contains(requested.storage, overcommit.storage)
 	}
 
+	/// Allocate the largest bounds that fit and return the capacity to charge after borrowing from a waiting parent.
+	#[must_use]
+	pub fn try_allocate(
+		self,
+		mut requested: Self,
+		lender: Option<Self>,
+		overcommit: Overcommit,
+		cpu_limit: u64,
+	) -> Option<(Self, Self)> {
+		// Limit the CPU width before splitting the request between the parent and the runner.
+		let limit = crate::sandbox::Amount::from_millis(cpu_limit.saturating_mul(1000));
+		if requested.cpu.min > limit {
+			return None;
+		}
+		requested.cpu.max = requested.cpu.max.map(|max| max.min(limit));
+		let (mut allocation, mut charge) = match lender {
+			Some(lender) => lender.try_borrow(requested)?,
+			None => (requested, requested),
+		};
+		allocation.cpu.max = allocation.cpu.max.map(|max| max.min(limit));
+		if charge.sandboxes > self.sandboxes {
+			return None;
+		}
+
+		// Reduce only the excess that the runner cannot supply.
+		let (cpu, charged_cpu) = try_allocate_resource(
+			cpu_millis(self.cpu),
+			cpu_millis(allocation.cpu),
+			cpu_millis(charge.cpu),
+			overcommit.cpu,
+		)?;
+		allocation.cpu = cpu_amounts(cpu);
+		charge.cpu = cpu_amounts(charged_cpu);
+		(allocation.memory, charge.memory) = try_allocate_resource(
+			self.memory,
+			allocation.memory,
+			charge.memory,
+			overcommit.memory,
+		)?;
+		(allocation.storage, charge.storage) = try_allocate_resource(
+			self.storage,
+			allocation.storage,
+			charge.storage,
+			overcommit.storage,
+		)?;
+
+		Some((allocation, charge))
+	}
+
 	/// Borrow the requested capacity from a waiting lender's capacity, returning the borrowed capacity and the capacity that the borrower must also acquire from the runner. The lender lends all of its CPU, including its minimum, because a waiting lender does not use it. The lender keeps its memory and storage minima, because a waiting lender still holds its data, and lends only the range above them. The borrower acquires from the runner whatever it requests beyond what the lender lends, and a requested resource without a maximum takes whatever the lender lends.
 	#[must_use]
 	pub fn try_borrow(self, requested: Self) -> Option<(Self, Self)> {
@@ -165,6 +214,32 @@ fn borrow(
 	};
 
 	(borrowed, acquired)
+}
+
+/// Pay for the minimum at the overcommit factor and allocate the remaining range at unit cost.
+fn try_allocate_resource(
+	available: crate::sandbox::Resource<u64>,
+	mut allocation: crate::sandbox::Resource<u64>,
+	mut charge: crate::sandbox::Resource<u64>,
+	factor: u64,
+) -> Option<(crate::sandbox::Resource<u64>, crate::sandbox::Resource<u64>)> {
+	if factor == 0 || charge.min > available.min {
+		return None;
+	}
+	if let Some(budget) = available.max {
+		let remaining = budget.checked_sub(charge.min.checked_mul(factor)?)?;
+		if let Some(max) = charge.max {
+			let excess = max.checked_sub(charge.min)?;
+			let reduction = excess.saturating_sub(remaining);
+			charge.max = Some(max - reduction);
+			allocation.max = Some(allocation.max?.checked_sub(reduction)?);
+		}
+	}
+	if allocation.max == Some(0) {
+		return None;
+	}
+
+	Some((allocation, charge))
 }
 
 fn cpu_amounts(cpu: crate::sandbox::Resource<u64>) -> crate::sandbox::Cpu {

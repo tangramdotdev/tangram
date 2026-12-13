@@ -32,7 +32,7 @@ pub fn clear_darwin_sandbox_resources(arg: &mut tg::sandbox::create::Arg) -> boo
 	darwin
 }
 
-/// Give each resource of a sandbox that has no maximum the maximum of the capacity that it was allocated.
+/// Limit each resource to the maximum allocated for this boot.
 pub fn limit_sandbox_resources(arg: &mut tg::sandbox::create::Arg, capacity: tg::runner::Capacity) {
 	arg.cpu = limit_sandbox_resource(arg.cpu, capacity.cpu);
 	arg.memory = limit_sandbox_resource(arg.memory, capacity.memory);
@@ -127,7 +127,7 @@ where
 		return requested;
 	};
 	let requested = requested.unwrap_or_default();
-	if requested.max.is_some() {
+	if requested.max.is_some_and(|requested| requested <= max) {
 		return Some(requested);
 	}
 	let max = if max < requested.min {
@@ -284,6 +284,10 @@ mod tests {
 		for (requested, expected) in [
 			(None, Some(tg::sandbox::Resource::new(0, 4))),
 			(
+				Some(tg::sandbox::Resource::new(1, 8)),
+				Some(tg::sandbox::Resource::new(1, 8)),
+			),
+			(
 				Some(tg::sandbox::Resource::with_min(2)),
 				Some(tg::sandbox::Resource::new(2, 4)),
 			),
@@ -318,10 +322,14 @@ mod tests {
 	}
 
 	#[test]
-	fn borrowers_without_a_maximum_take_the_maximum_of_their_allocation() {
+	fn the_allocation_caps_explicit_and_omitted_maxima() {
 		let capacity = tg::sandbox::Resource::new(0, 4);
 		for (requested, expected) in [
 			(None, Some(tg::sandbox::Resource::new(0, 4))),
+			(
+				Some(tg::sandbox::Resource::new(1, 8)),
+				Some(tg::sandbox::Resource::new(1, 4)),
+			),
 			(
 				Some(tg::sandbox::Resource::with_min(2)),
 				Some(tg::sandbox::Resource::new(2, 4)),

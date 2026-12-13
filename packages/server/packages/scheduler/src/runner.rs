@@ -228,10 +228,19 @@ impl Runner {
 			.subtract(self.committed, factor)
 	}
 
-	/// Whether the runner has the capacity for a request now.
-	pub fn fits(&self, capacity: tg::runner::Capacity) -> bool {
-		self.available()
-			.contains(capacity, self.capacity.overcommit)
+	/// Get the capacity to reserve for the largest allocation the runner can make now.
+	pub fn try_reserve(
+		&self,
+		requested: tg::runner::Capacity,
+		lender: Option<tg::runner::Capacity>,
+	) -> Option<tg::runner::Capacity> {
+		let (_, charge) = self.available().try_allocate(
+			requested,
+			lender,
+			self.capacity.overcommit,
+			self.capacity.cpu_limit,
+		)?;
+		Some(charge)
 	}
 }
 
