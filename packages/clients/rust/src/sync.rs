@@ -420,15 +420,23 @@ pub enum GetAvailableMessage {
 	tangram_serialize::Serialize,
 )]
 pub struct GetAvailableObjectMessage {
-	#[serde(default, skip_serializing_if = "is_false")]
-	#[tangram_serialize(default, id = 2, skip_serializing_if = "is_false")]
-	pub node_only: bool,
+	#[tangram_serialize(id = 2)]
+	pub availability: tg::object::Availability,
 
 	#[tangram_serialize(id = 0)]
 	pub id: tg::object::Id,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<tg::authorization::Subject>,
+
+	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
+	#[tangram_serialize(
+		default,
+		id = 3,
+		skip_serializing_if = "tg::authorization::Tokens::is_empty"
+	)]
+	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(
@@ -440,44 +448,11 @@ pub struct GetAvailableObjectMessage {
 	tangram_serialize::Serialize,
 )]
 pub struct GetAvailableProcessMessage {
+	#[tangram_serialize(id = 1)]
+	pub availability: tg::process::Availability,
+
 	#[tangram_serialize(id = 0)]
 	pub id: tg::process::Id,
-
-	#[serde(default, skip_serializing_if = "is_false")]
-	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_false")]
-	pub node_command_available: bool,
-
-	#[serde(default, skip_serializing_if = "is_false")]
-	#[tangram_serialize(default, id = 8, skip_serializing_if = "is_false")]
-	pub node_error_available: bool,
-
-	#[serde(default, skip_serializing_if = "is_false")]
-	#[tangram_serialize(default, id = 2, skip_serializing_if = "is_false")]
-	pub node_log_available: bool,
-
-	#[serde(default, skip_serializing_if = "is_false")]
-	#[tangram_serialize(default, id = 3, skip_serializing_if = "is_false")]
-	pub node_output_available: bool,
-
-	#[serde(default, skip_serializing_if = "is_false")]
-	#[tangram_serialize(default, id = 7, skip_serializing_if = "is_false")]
-	pub subtree_available: bool,
-
-	#[serde(default, skip_serializing_if = "is_false")]
-	#[tangram_serialize(default, id = 4, skip_serializing_if = "is_false")]
-	pub subtree_command_available: bool,
-
-	#[serde(default, skip_serializing_if = "is_false")]
-	#[tangram_serialize(default, id = 9, skip_serializing_if = "is_false")]
-	pub subtree_error_available: bool,
-
-	#[serde(default, skip_serializing_if = "is_false")]
-	#[tangram_serialize(default, id = 5, skip_serializing_if = "is_false")]
-	pub subtree_log_available: bool,
-
-	#[serde(default, skip_serializing_if = "is_false")]
-	#[tangram_serialize(default, id = 6, skip_serializing_if = "is_false")]
-	pub subtree_output_available: bool,
 }
 
 #[derive(

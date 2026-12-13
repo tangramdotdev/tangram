@@ -475,9 +475,10 @@ impl Component {
 	) -> tg::Result<()> {
 		let message = tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Object(
 			tg::sync::GetAvailableObjectMessage {
-				node_only: false,
-				subject: None,
+				availability: tg::object::Availability { subtree: true },
 				id: id.clone(),
+				subject: None,
+				tokens: tg::authorization::Tokens::default(),
 			},
 		));
 		state
@@ -742,16 +743,8 @@ impl Component {
 		}
 		let message = tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Process(
 			tg::sync::GetAvailableProcessMessage {
+				availability: availability.clone(),
 				id: id.clone(),
-				node_command_available: availability.node_command_objects,
-				node_error_available: availability.node_error_objects,
-				node_log_available: availability.node_log_objects,
-				node_output_available: availability.node_output_objects,
-				subtree_available: availability.subtree,
-				subtree_command_available: availability.subtree_command_objects,
-				subtree_error_available: availability.subtree_error_objects,
-				subtree_log_available: availability.subtree_log_objects,
-				subtree_output_available: availability.subtree_output_objects,
 			},
 		));
 		state

@@ -110,13 +110,7 @@ impl Component {
 			.map(|node| node.permissions)
 			.collect::<Vec<_>>();
 		let outputs = self
-			.sync_put_store_get_object_batch(
-				session,
-				state,
-				&objects,
-				&permissions,
-				state.arg.metadata,
-			)
+			.sync_put_store_get_object_batch(session, state, &objects, &permissions, &nodes)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the objects"))?;
 
@@ -176,10 +170,7 @@ impl Component {
 			} else if !state.arg.put.is_empty() {
 				state.roots.lock().unwrap().extend(&node.id, &data);
 			}
-			if let Some(completion) = node.completion {
-				completion.send(()).ok();
-			}
-			if node.descendants {
+			if node.descendants || (node.subject.is_none() && node.completion.is_some()) {
 				let update = crate::graph::UpdateObjectLocalArg {
 					data: Some(&data),
 					id: &node.id,
@@ -191,6 +182,11 @@ impl Component {
 					storage: None,
 				};
 				state.graph.lock().unwrap().update_object_local(update);
+			}
+
+			// Release waiting child requests after the graph has learned the parent edges.
+			if let Some(completion) = node.completion {
+				completion.send(()).ok();
 			}
 
 			// Mask the metadata with the permissions already proven by the graph.
@@ -279,8 +275,9 @@ impl Component {
 		state: &State,
 		objects: &[tg::Referent<tg::object::Id>],
 		permissions: &[tg::authorization::permission::Set],
-		metadata: bool,
+		nodes: &[ObjectNode],
 	) -> tg::Result<Vec<Option<tg::object::get::Output>>> {
+		let metadata = state.arg.metadata;
 		let outputs = session
 			.server
 			.components
@@ -292,10 +289,12 @@ impl Component {
 			return Ok(outputs);
 		}
 		let outputs = std::iter::zip(std::iter::zip(objects, permissions), outputs)
-			.map(|((object, permissions), output)| {
+			.zip(nodes)
+			.map(|(((object, permissions), output), node)| {
 				async move {
-					if let Some(output) = output {
-						return Ok(Some(output));
+					// A skipped ancestor can exist only at the destination.
+					if output.is_some() || node.completion.is_some() {
+						return Ok(output);
 					}
 
 					// Wait for an incoming sync to supply the missing node.

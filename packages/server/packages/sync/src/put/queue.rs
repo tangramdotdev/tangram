@@ -125,7 +125,7 @@ impl Queue {
 		subject: Option<tg::authorization::Subject>,
 		push_kind: Option<tg::sync::PushKind>,
 	) -> tg::Result<()> {
-		if let Some(subject) = subject {
+		if subject.is_some() {
 			return self.enqueue_object_request(id.try_into()?, subject, push_kind, None);
 		}
 		let mut graph = self.graph.lock().unwrap();
@@ -136,7 +136,7 @@ impl Queue {
 	pub fn enqueue_object_request(
 		&self,
 		id: tg::object::Id,
-		subject: tg::authorization::Subject,
+		subject: Option<tg::authorization::Subject>,
 		push_kind: Option<tg::sync::PushKind>,
 		completion: Option<tokio::sync::oneshot::Sender<()>>,
 	) -> tg::Result<()> {
@@ -150,7 +150,7 @@ impl Queue {
 			kind: None,
 			push_kind,
 			send,
-			subject: Some(subject),
+			subject,
 		};
 		self.push_object(node)
 	}
@@ -600,7 +600,7 @@ impl Component {
 				}
 				continue;
 			}
-			let requested = if node.descendants {
+			let requested = if node.descendants || node.completion.is_some() {
 				required
 			} else {
 				Self::sync_put_object_node_permissions()
@@ -657,7 +657,8 @@ impl Component {
 			let pending = authorization_args
 				.iter()
 				.filter_map(|(position, _, resource, _)| {
-					nodes[*position].subject.is_none().then_some(&resource.node)
+					(nodes[*position].subject.is_none() && nodes[*position].completion.is_none())
+						.then_some(&resource.node)
 				})
 				.collect::<Vec<_>>();
 			let outputs = if pending.is_empty() {
@@ -976,7 +977,7 @@ impl Component {
 		))
 	}
 
-	fn sync_put_object_permissions() -> tg::authorization::permission::Set {
+	pub(super) fn sync_put_object_permissions() -> tg::authorization::permission::Set {
 		let mut permissions = Self::sync_put_object_node_permissions();
 		permissions.insert(tg::authorization::permission::Set::from_permission(
 			tg::authorization::Permission::Object(
