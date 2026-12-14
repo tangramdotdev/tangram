@@ -1,13 +1,6 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Row, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
-/// Document a package.
+/// Document a package as JSON.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
@@ -18,7 +11,7 @@ pub struct Args {
 	pub locked: bool,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::JsonOptions,
 
 	#[usage(default = ".")]
 	pub reference: tg::Reference,
@@ -56,17 +49,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map_err(|error| tg::error!(!error, "failed to get the document"))?;
 
 	// Print the document.
-	cli.print_table(&output, args.print, |output| {
-		let mut table = Table::new(["Export", "Declarations"]);
-		for (name, declarations) in &output.exports {
-			table.push(Row::new([
-				Cell::text(name),
-				Cell::number(declarations.len()),
-			]));
-		}
-		Ok(table)
-	})
-	.await?;
+	cli.print_json(&output, args.print).await?;
 
 	Ok(())
 }

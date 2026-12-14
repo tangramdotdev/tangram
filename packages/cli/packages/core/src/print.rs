@@ -1,5 +1,6 @@
 //! Use `print_string` for plain text, `print_referent` for references and `print_value` for Tangram values.
 //! Pass the original response and a command-specific renderer to `print_table` for structured results.
+//! Use `print_json` for documents that only support JSON.
 //! Use `Table::record` for one item, `Table::new` for lists and `print_stream` for incremental results.
 //! Validate the selected format before a command makes changes. Keep diagnostics on stderr.
 
@@ -49,6 +50,31 @@ pub struct Options {
 	/// Whether to print the tokens of the value's referents.
 	#[usage(flatten)]
 	pub tokens: Tokens,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct JsonOptions {
+	/// Select JSON output.
+	#[usage(
+		long = "print",
+		value_enum,
+		value_name = "FORMAT",
+		conflicts = "--json"
+	)]
+	pub format: Option<JsonFormat>,
+
+	/// Indent JSON output.
+	#[usage(long)]
+	pub indent: bool,
+
+	/// Print JSON.
+	#[usage(long)]
+	pub json: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
+pub enum JsonFormat {
+	Json,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -140,7 +166,7 @@ impl Options {
 	}
 
 	fn indented(&self) -> bool {
-		self.indent || std::io::stdout().is_terminal()
+		indented(self.indent)
 	}
 }
 
@@ -182,6 +208,15 @@ impl Cli {
 		Ok(())
 	}
 
+	pub async fn print_json<T: serde::Serialize + ?Sized>(
+		&self,
+		value: &T,
+		options: JsonOptions,
+	) -> tg::Result<()> {
+		write_json(value, options.indent).await?;
+		Ok(())
+	}
+
 	/// Render a command's table only for human output. Serialize the original value for JSON.
 	pub async fn print_table<T: serde::Serialize + ?Sized>(
 		&self,
@@ -190,16 +225,11 @@ impl Cli {
 		render: impl FnOnce(&T) -> tg::Result<Table>,
 	) -> tg::Result<()> {
 		let output = match options.table_format() {
-			Format::Json => format!("{}\n", json(value, options.indented())?),
+			Format::Json => return write_json(value, options.indent).await,
 			Format::Table => render(value)?.render(color(), width()),
 			_ => return Err(tg::error!("expected --print=table or --print=json")),
 		};
-		let mut stdout = tokio::io::stdout();
-		stdout
-			.write_all(output.as_bytes())
-			.await
-			.map_err(write_error)?;
-		stdout.flush().await.map_err(write_error)?;
+		write_output(&output).await?;
 		Ok(())
 	}
 
@@ -464,6 +494,27 @@ fn width() -> usize {
 	} else {
 		120
 	}
+}
+
+fn indented(indent: bool) -> bool {
+	indent || std::io::stdout().is_terminal()
+}
+
+async fn write_json<T: serde::Serialize + ?Sized>(value: &T, indent: bool) -> tg::Result<()> {
+	let mut output = json(value, indented(indent))?;
+	output.push('\n');
+	write_output(&output).await?;
+	Ok(())
+}
+
+async fn write_output(output: &str) -> tg::Result<()> {
+	let mut stdout = tokio::io::stdout();
+	stdout
+		.write_all(output.as_bytes())
+		.await
+		.map_err(write_error)?;
+	stdout.flush().await.map_err(write_error)?;
+	Ok(())
 }
 
 fn json<T: serde::Serialize + ?Sized>(value: &T, indent: bool) -> tg::Result<String> {
