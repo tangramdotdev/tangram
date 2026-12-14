@@ -180,6 +180,7 @@ impl Component {
 			owner,
 			owner_ancestors,
 			parent: None,
+			previous_allocation: None,
 			process: None,
 			public: false,
 			runner,

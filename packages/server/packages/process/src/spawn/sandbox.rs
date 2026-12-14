@@ -632,6 +632,7 @@ impl Component {
 			owner,
 			owner_ancestors,
 			parent: output.parent_sandbox.clone(),
+			previous_allocation: None,
 			process: Some(process),
 			public,
 			runner,

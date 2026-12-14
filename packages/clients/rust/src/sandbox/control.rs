@@ -514,6 +514,11 @@ pub struct StopServerResponseOutput {}
 	tangram_serialize::Serialize,
 )]
 pub struct Arg {
+	/// The resources allocated to this boot by the runner.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 10, skip_serializing_if = "Option::is_none")]
+	pub allocation: Option<tg::runner::Capacity>,
+
 	/// The boot of the sandbox that opens the connection.
 	#[serde(default, skip_serializing_if = "tangram_util::serde::is_default")]
 	#[tangram_serialize(

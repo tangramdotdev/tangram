@@ -410,6 +410,7 @@ impl Component {
 			owner: data.owner.clone(),
 			owner_ancestors,
 			parent: None,
+			previous_allocation: data.allocation,
 			process: None,
 			public: false,
 			runner,

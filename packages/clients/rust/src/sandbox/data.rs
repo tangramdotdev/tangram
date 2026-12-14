@@ -15,6 +15,11 @@ use {
 	tangram_serialize::Serialize,
 )]
 pub struct Data {
+	/// The resources allocated to this boot by the runner.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 18, skip_serializing_if = "Option::is_none")]
+	pub allocation: Option<tg::runner::Capacity>,
+
 	/// The number of times the sandbox has started after its creation.
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 14, skip_serializing_if = "is_default")]

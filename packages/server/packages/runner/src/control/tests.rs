@@ -7,6 +7,7 @@ fn indexed(
 	let id = tg::sandbox::Id::new();
 	let data = status.map(|status| tg::sandbox::get::Output {
 		data: tg::sandbox::Data {
+			allocation: None,
 			boot: 0,
 			cpu: None,
 			creator: tg::Principal::Root,

@@ -24,6 +24,7 @@ fn sandbox(id: &tg::sandbox::Id, state: State) -> Sandbox {
 		owner: tg::Principal::default(),
 		owner_ancestors: Vec::new(),
 		parent: None,
+		previous_allocation: None,
 		process: None,
 		public: false,
 		runner: None,

@@ -490,7 +490,7 @@ impl SchedulerState {
 		let runner_ref = placement.runner().clone();
 
 		// Reserve the sandbox's capacity on the runner, which for a borrowed sandbox is only the capacity that it acquires in addition to what it borrows.
-		let reserved = match &placement {
+		let lender = match &placement {
 			Placement::Borrowed { parent, .. } => {
 				let borrowable = self
 					.parents
@@ -499,12 +499,12 @@ impl SchedulerState {
 					.and_then(|parent| parent.borrowable.as_mut())
 					.unwrap();
 				borrowable.available = false;
-				let (_, acquired) = borrowable.capacity.try_borrow(capacity).unwrap();
-				acquired
+				Some(borrowable.capacity)
 			},
-			Placement::Regular { .. } => capacity,
+			Placement::Regular { .. } => None,
 		};
 		let runner = self.runners.entries.get_mut(&runner_ref.id).unwrap();
+		let reserved = runner.try_reserve(capacity, lender).unwrap();
 		add(&mut runner.reserved, reserved);
 		runner.reservations.insert(id.clone(), reserved);
 		if let Some(parent) = self.sandboxes.entries[id].parent.clone() {

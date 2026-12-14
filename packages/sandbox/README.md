@@ -1,8 +1,8 @@
 # Sandbox resources
 
 Each sandbox has a minimum and maximum for CPU, memory, and local storage.
-The minimum reserves backed runner capacity for the sandbox's lifetime. The maximum
-limits consumption, and an omitted maximum means no limit. A scalar specifies a
+The minimum reserves backed runner capacity. The maximum is the largest allocation
+you want. Once defaults are applied, an omitted maximum means no limit. A scalar specifies a
 maximum with a zero minimum, and an object containing only a minimum has no maximum.
 
 The scheduler fills in the bounds that a sandbox omits from `scheduler.default_cpu`,
@@ -10,11 +10,28 @@ The scheduler fills in the bounds that a sandbox omits from `scheduler.default_c
 sandbox can use every resource on the runner that other sandboxes have not reserved.
 Each sandbox also reserves one unit of the runner's sandbox capacity,
 `runner.sandboxes`, which defaults to the runner's number of hardware threads. A
-parent waiting for a child lends its reserved capacity, including its sandbox, to the
-child.
+waiting parent lends its sandbox slot, its allocated CPU, and any memory and
+storage above its minima. An omitted maximum contributes no excess capacity. The runner supplies
+the rest of a bounded child's allocation from its remaining budget. A child
+without a maximum inherits a positive limit from a bounded parent when available.
 
-Admission charges a minimum in full and the rest of a maximum divided by the
-resource's overcommit factor. A sandbox without a maximum is charged its minimum.
+For each boot, the runner allocates up to each requested maximum from its remaining
+budget. A sandbox waits if a minimum cannot fit or a bounded resource would receive
+zero. A CPU allocation cannot span more hardware threads than the runner has.
+The allocation stays fixed until the boot ends. Starting a stopped sandbox requests
+the original bounds again. A stopped sandbox keeps its storage reservation.
+
+In `tg sandbox get`, `data.cpu`, `data.memory`, and `data.storage` describe the
+requested bounds after defaults. `data.allocation` records the last allocation
+made by the runner. It stays visible while stopped and while a restart is queued.
+Only storage remains reserved during that time. The next boot replaces the
+allocation when the runner accepts it. Older records and sandboxes awaiting their
+first allocation omit this field.
+
+For example, with a CPU minimum of 2 and maximum of 8, a runner with 6 threads can
+allocate up to 6 CPUs. If its budget covers only 2, the sandbox can still start.
+Set equal bounds when the workload requires the full amount. Billing uses the
+minimum and actual usage above it, even when the allocation is larger.
 
 ```sh
 tg sandbox create --cpu 1 --memory 1GiB --storage 10GiB
@@ -64,8 +81,10 @@ Other filesystems can be used with storage limits disabled.
 }
 ```
 
-Overcommit factors are positive integers. Only capacity above minima is
-overcommitted. Capacity admission charges `min * factor + (max - min)` against
+Overcommit factors are positive integers, defaulting to 4 for CPU and 1 for memory
+and storage. Only capacity above minima is overcommitted. Admission charges
+`min * factor + (allocated_max - min)` for a bounded resource and `min * factor`
+for an unbounded resource against
 `backed capacity * factor`. Runner budgets cannot exceed available host backing.
 Without explicit budgets, RAM and disk use 75% of available backing. The disk pool
 assigns kernel limits within its backed budget; capacity above minima is best effort and may be unavailable even

@@ -9,7 +9,7 @@ if (sys cpu | length) < 2 {
 }
 
 let local = server spawn --busybox --config {
-	runner: { sandbox_pool_size: 0, sandboxes: 1 },
+	runner: { cpus: 2, sandbox_pool_size: 0, sandboxes: 1 },
 }
 
 let path = artifact {
@@ -17,10 +17,11 @@ let path = artifact {
 		import busybox from "busybox";
 		let mib = 1024 ** 2;
 		export let memory = () => tg.build(parent, "memory", {}).sandbox({ memory: { min: 64 * mib } });
-		export let max = () => tg.build(nproc).sandbox({ cpu: { max: 1 } });
-		export let nproc = async () => {
+		export let max = () => tg.build(nproc, 2).sandbox({ cpu: { max: 1 } });
+		export let partial = () => tg.build(nproc, 8).sandbox({ cpu: { max: 1 } });
+		export let nproc = async (max: number) => {
 			let env = await tg.build(busybox);
-			let output = await tg.build`nproc > ${tg.output}`.env(env).sandbox({ cpu: { max: 2 } });
+			let output = await tg.build`echo ${String(max)} $(nproc) > ${tg.output}`.env(env).sandbox({ cpu: { max } });
 			return output.text;
 		};
 		export let cpu = () => tg.build(parent, "cpu", { cpu: { min: 0.5 }, memory: { min: 32 * mib } }).sandbox({ cpu: { min: 1 } });
@@ -45,4 +46,9 @@ assert equal ($output.stdout | from json) "cpu\n"
 # A parent with a CPU maximum lends it to a child with a larger CPU maximum, which acquires the rest.
 let output = timeout 60s tg build $'($path)#max' | complete
 success $output 'a parent with a CPU maximum should lend it to a child with a larger CPU maximum'
-assert equal ($output.stdout | from json) "2\n" 'the child should see its own CPU maximum'
+assert equal ($output.stdout | from json) "2 2\n" 'the child should see its own CPU maximum'
+
+# A child can combine its parent's CPU with a partial allocation from the runner.
+let output = timeout 60s tg build $'($path)#partial' | complete
+success $output 'a child should start even when its full CPU maximum is unavailable'
+assert equal ($output.stdout | from json) "8 2\n" 'the child should see the runner CPU limit'

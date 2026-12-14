@@ -97,11 +97,19 @@ class SandboxUsage(TypedDict):
     storage: ResourceUsage
 
 
+class SandboxAllocation(TypedDict):
+    cpu: Cpu
+    memory: Resource
+    sandboxes: int
+    storage: Resource
+
+
 class SandboxData(TypedDict, total=False):
     id: Required[str]
     status: Required[
         Literal["destroyed", "destroying", "started", "starting", "stopped", "stopping"]
     ]
+    allocation: SandboxAllocation
     boot: int
     cpu: Cpu | None
     creator: str
@@ -134,6 +142,7 @@ class SandboxConstructorArg(TypedDict, total=False):
 
 
 class Sandbox:
+    Allocation = SandboxAllocation
     Arg: ClassVar[type[Arg]]
     Builder: ClassVar[type[Builder]]
     Create: ClassVar[type[Create]]
