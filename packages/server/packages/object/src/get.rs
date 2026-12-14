@@ -213,6 +213,7 @@ impl Component {
 				.map(|object| object.metadata);
 		}
 		Self::add_tokens_to_object_get_output(session, id, &authorization, &mut output)?;
+		Self::add_remote_tokens_to_object_get_output(session, id, &authorization, &mut output)?;
 		if let Some(metadata) = output.metadata {
 			output.metadata = tangram_server_object_common::mask_object_metadata_with_permissions(
 				metadata,
@@ -310,6 +311,51 @@ impl Component {
 				tokens.insert_local_authorization(token);
 			}
 			if !tokens.is_empty() {
+				let child = tg::object::get::Child { tokens };
+				output.children.insert(id, child);
+			}
+		}
+
+		Ok(())
+	}
+
+	/// Add the tokens for remotes that the VFS of the request's origin sandbox holds for the children of an object whose subtree the request may read, which a remote returned when it served the object, so that a remote can authorize a child without a search.
+	fn add_remote_tokens_to_object_get_output(
+		session: &Session,
+		id: &tg::object::Id,
+		authorization: &tangram_server_core::verify::Output,
+		output: &mut tg::object::get::Output,
+	) -> tg::Result<()> {
+		// Get the VFS of the origin sandbox for a request that may read the object's subtree.
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		if !authorization.permissions.contains(subtree) {
+			return Ok(());
+		}
+		let Some(vfs) = session
+			.server
+			.try_get_request_origin_sandbox(session.context.origin)
+			.ok()
+			.flatten()
+			.and_then(|sandbox| sandbox.vfs.clone())
+		else {
+			return Ok(());
+		};
+
+		// Add the tokens for remotes that the VFS holds for each child.
+		let data = tg::object::Data::deserialize(id.kind(), output.bytes.clone())
+			.map_err(|error| tg::error!(!error, "failed to deserialize the object"))?;
+		let mut children = BTreeSet::new();
+		data.children(&mut children);
+		for id in children {
+			let tokens = vfs.remote_tokens(&id);
+			if tokens.is_empty() {
+				continue;
+			}
+			if let Some(child) = output.children.get_mut(&id) {
+				child.tokens.inherit(&tokens);
+			} else {
 				let child = tg::object::get::Child { tokens };
 				output.children.insert(id, child);
 			}

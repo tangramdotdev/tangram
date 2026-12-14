@@ -255,6 +255,21 @@ impl Provider {
 		self.insert_tokens(id, &tokens, true);
 	}
 
+	/// Get the tokens for remotes that the provider holds for an object, such as the tokens that a remote returned for the children of an object that it served.
+	#[must_use]
+	pub fn remote_tokens(&self, id: &tg::object::Id) -> tg::authorization::Tokens {
+		let mut tokens = self
+			.authorizations
+			.lock()
+			.unwrap()
+			.tokens
+			.get(&id.clone().into())
+			.cloned()
+			.unwrap_or_default();
+		tokens.remove_local();
+		tokens
+	}
+
 	/// Get the tokens that authorize an artifact at the root of the mount.
 	#[must_use]
 	pub fn root_tokens(&self, id: &tg::artifact::Id) -> tg::authorization::Tokens {
@@ -4751,6 +4766,11 @@ impl Drop for PendingNodes<'_> {
 }
 
 impl tangram_server_vfs_core::Provider for Weak {
+	fn remote_tokens(&self, id: &tg::object::Id) -> tg::authorization::Tokens {
+		self.upgrade()
+			.map_or_default(|provider| provider.remote_tokens(id))
+	}
+
 	fn root_tokens(&self, id: &tg::artifact::Id) -> tg::authorization::Tokens {
 		self.upgrade()
 			.map_or_default(|provider| provider.root_tokens(id))

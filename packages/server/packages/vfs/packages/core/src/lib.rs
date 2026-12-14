@@ -11,6 +11,8 @@ pub trait Server: Send {
 
 /// A handle to a vfs provider that does not keep the provider alive.
 pub trait Provider: Send + Sync {
+	fn remote_tokens(&self, id: &tg::object::Id) -> tg::authorization::Tokens;
+
 	fn root_tokens(&self, id: &tg::artifact::Id) -> tg::authorization::Tokens;
 
 	fn seed_tokens(&self, id: &tg::Id, tokens: &tg::authorization::Tokens);

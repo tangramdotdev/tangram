@@ -61,6 +61,7 @@ impl Component {
 		let checkout_path = session.server.checkout_path().join(id.to_string());
 		let mut tokens = Self::checkin_read_file_tokens(&checkout_path)?;
 		let sandbox = Self::try_get_checkin_origin_sandbox(session)?;
+		let mut vfs = None;
 		if let Some(sandbox) = &sandbox
 			&& let Some(state) = session
 				.server
@@ -76,6 +77,7 @@ impl Component {
 			if let Some(vfs) = &state.vfs {
 				tokens.inherit(&vfs.root_tokens(&id));
 			}
+			vfs.clone_from(&state.vfs);
 		}
 
 		// Keep the recovered tokens for remotes, which only those remotes verify, so that a later sync to a remote can present them.
@@ -144,6 +146,11 @@ impl Component {
 			referent = tg::Referent::with_node(node);
 			referent.options.id = Some(id.into());
 			referent.options.path = Some(path.to_owned());
+
+			// Keep the tokens for remotes that the VFS holds for the resolved artifact, which a remote returned for it when it served its parent, so that the remote can authorize the resolved artifact without its containing root.
+			if let Some(vfs) = &vfs {
+				remote_tokens.inherit(&vfs.remote_tokens(&referent.node.clone().into()));
+			}
 		}
 
 		// Return exact local tokens for the resolved artifact and its containing root, alongside the recovered tokens for remotes.
