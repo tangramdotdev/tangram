@@ -84,13 +84,19 @@ impl Project {
 		let snapshot_host = new_snapshot_host(&init);
 		let root = SnapshotLease(snapshot_host.new_root_snapshot());
 
-		// Create a native program with Tangram's module resolver.
+		// Load the roots before the native filesystem turns read errors into missing files.
 		let mut root_file_names = modules
 			.into_iter()
 			.map(|module| host.path(&module))
 			.collect::<BTreeSet<_>>()
 			.into_iter()
 			.collect::<Vec<_>>();
+		for path in &root_file_names {
+			host.try_read(path)?
+				.ok_or_else(|| tg::error!(%path, "failed to load the root module"))?;
+		}
+
+		// Create a native program with Tangram's module resolver.
 		root_file_names.push("/__library__/tangram.d.ts".into());
 		let compiler_options = CompilerOptions {
 			allow_js: Tristate::True,

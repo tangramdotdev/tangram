@@ -286,7 +286,7 @@ impl Host {
 		Ok(Some(path))
 	}
 
-	fn try_read(&self, path: &str) -> tg::Result<Option<String>> {
+	pub(super) fn try_read(&self, path: &str) -> tg::Result<Option<String>> {
 		if let Some(text) = self.files.lock().unwrap().texts.get(path).cloned() {
 			return Ok(Some(text));
 		}

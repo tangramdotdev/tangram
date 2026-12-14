@@ -50,7 +50,6 @@ snapshot --normalize-ids $tree '
 	│ │       └╴referent: map
 	│ │         ├╴node: "fil_010000000000000000000000000000000000000000000000000000"
 	│ │         └╴options: map
-	│ │           ├╴location: "local"
 	│ │           └╴tokens: map
 	│ │             └╴local: array
 	│ │               └╴"<token>"
@@ -58,7 +57,6 @@ snapshot --normalize-ids $tree '
 	│ │ ├╴node: map
 	│ │ │ └╴path: "tg"
 	│ │ └╴options: map
-	│ │   ├╴location: "local"
 	│ │   └╴tokens: map
 	│ │     └╴local: array
 	│ │       └╴"<token>"
@@ -88,7 +86,6 @@ snapshot --normalize-ids $tree '
 	  │ │ │     └╴referent: map
 	  │ │ │       ├╴node: "fil_011111111111111111111111111111111111111111111111111111"
 	  │ │ │       └╴options: map
-	  │ │ │         ├╴location: "local"
 	  │ │ │         └╴tokens: map
 	  │ │ │           └╴local: array
 	  │ │ │             └╴"<token>"
@@ -99,12 +96,11 @@ snapshot --normalize-ids $tree '
 	  │ │   ├╴kind: "value"
 	  │ │   └╴value: map
 	  │ │     ├╴kind: "object"
-	  │ │     └╴value: "cmd_010000000000000000000000000000000000000000000000000000?location=local&tokens[local][0]=<token>"
+	  │ │     └╴value: "cmd_010000000000000000000000000000000000000000000000000000?tokens[local][0]=<token>"
 	  │ ├╴executable: map
 	  │ │ ├╴node: map
 	  │ │ │ └╴path: "tg"
 	  │ │ └╴options: map
-	  │ │   ├╴location: "local"
 	  │ │   └╴tokens: map
 	  │ │     └╴local: array
 	  │ │       ├╴"<token>"
@@ -135,7 +131,6 @@ snapshot --normalize-ids $tree '
 	      │       └╴referent: map
 	      │         ├╴node: "fil_010000000000000000000000000000000000000000000000000000"
 	      │         └╴options: map
-	      │           ├╴location: "local"
 	      │           └╴tokens: map
 	      │             └╴local: array
 	      │               └╴"<token>"
@@ -143,7 +138,6 @@ snapshot --normalize-ids $tree '
 	      │ ├╴node: map
 	      │ │ └╴path: "tg"
 	      │ └╴options: map
-	      │   ├╴location: "local"
 	      │   └╴tokens: map
 	      │     └╴local: array
 	      │       ├╴"<token>"

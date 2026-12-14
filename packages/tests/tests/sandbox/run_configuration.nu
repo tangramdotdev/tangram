@@ -25,7 +25,7 @@ for output in $outputs {
 for arguments in [[--config config.json --backend builtin] [--config config.json -- /bin/true]] {
     let output = ^tangram sandbox run ...$arguments | complete
     failure $output
-    assert ($output.stderr | str contains 'cannot be used with')
+    assert ($output.stderr | str contains 'cannot combine --config with launch options')
 }
 '{invalid' | save invalid.json
 failure (^tangram sandbox run --config invalid.json | complete)
