@@ -32,6 +32,22 @@ assert equal (tg build --print=string $path) hello
 assert equal (tg build --print=tgon $path) '"hello"'
 assert equal (tg build --json $path | from json) hello
 
+# Print the process output as a Tangram value.
+assert equal (tg process output $process) '"hello"'
+assert equal (tg process output --print=string $process) hello
+assert equal (tg process output --print=tgon $process) '"hello"'
+assert equal (tg output --json $process | from json) hello
+failure (tg output --table $process | complete)
+
+# Preserve object tokens unless the caller opts out.
+let file = artifact { tangram.ts: 'export default function () { return tg.file("hello"); }' }
+let build = tg build --detach $file
+let output = tg output --json $build | from json | get value
+assert not ($output | referent tokens local | is-empty)
+let id = $output | referent node
+assert equal (tg output --json --no-tokens $build | from json | get value) $id
+assert equal (tg output --no-tokens $build) $id
+
 # Null results stay silent by default and are valid JSON when requested.
 let empty = artifact { tangram.ts: 'export default function () { return null; }' }
 assert equal (tg build $empty | complete).stdout ""

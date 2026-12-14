@@ -32,6 +32,6 @@ success (timeout 60s sh -c 'echo resume > "$1"' sh $resume | complete) 'the proc
 # The process finishes successfully, and its output is readable.
 let outcome = tg wait $process | from json
 assert equal $outcome.exit 0 'the process should succeed'
-let output = tg output $process | from json
+let output = tg output --json $process | from json
 let contents_ = tg cat $output.value
 assert equal $contents_ $contents 'the output should be readable'

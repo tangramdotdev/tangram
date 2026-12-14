@@ -47,5 +47,5 @@ for case in [[path name]; [$file python-file] [$package python-directory]] {
 	success $output "the publish should succeed"
 	success (tg --url $remote.url tag get $tag | complete) "the remote should have the package tag"
 	let process = tg --url $remote.url tag get $build | from json | get target.id
-	assert equal (tg --url $remote.url process output $process | from json) "python"
+	assert equal (tg --url $remote.url process output --json $process | from json) "python"
 }
