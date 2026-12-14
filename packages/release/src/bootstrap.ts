@@ -260,8 +260,8 @@ const compileCommand = (arg: { commit: string; target: Target }) => {
 	return lines.join("\n");
 };
 
-/** Check that an executable requires only libraries that its system has, as `std.file.unwrapped` does. */
-const unwrapped = async ({ path }: File, host: string) => {
+/** Check that an executable requires only libraries that its system has, as `std.unwrap` does. */
+const unwrap = async ({ path }: File, host: string) => {
 	const darwin = host.endsWith("-darwin");
 	const output = await process_.text(
 		darwin ? ["otool", "-L", path] : ["readelf", "--dynamic", "--wide", path],
@@ -489,7 +489,7 @@ const tangram = Object.assign(render, {
 	output: "$TANGRAM_OUTPUT",
 	package: (name: string) =>
 		name === "std"
-			? { build: shell, file: { unwrapped }, sh: () => shell }
+			? { build: shell, sh: () => shell, unwrap }
 			: { build: () => ({}) },
 	path: (path: string, type: string) =>
 		type === "directory" ? new Directory(path) : new File(path),
