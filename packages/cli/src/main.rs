@@ -23,7 +23,8 @@ mod tests;
 	disable_help_subcommand = true,
 	logo = include_str!("../packages/core/src/tangram.ascii"),
 	unknown_flags = "error",
-	version = env!("TANGRAM_CLI_VERSION"),
+	version = version(),
+	version_spec = "0.0.0",
 )]
 struct Args {
 	#[usage(subcommand)]
@@ -262,7 +263,7 @@ fn main() -> std::process::ExitCode {
 
 async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::process::ExitCode {
 	// Create the CLI.
-	let mut cli = Cli::new(args, env!("TANGRAM_CLI_VERSION").to_owned());
+	let mut cli = Cli::new(args, version());
 
 	// Handle internal commands.
 	let command = match command {
@@ -665,4 +666,9 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 
 		Command::Write(args) => tangram_cli_write::run(cli, args).boxed_local().await,
 	}
+}
+
+// Get the version with the commit hash, which only this crate reads, so that a change to the commit hash recompiles only this crate.
+fn version() -> String {
+	tangram_cli_core::version(option_env!("TANGRAM_CLI_COMMIT_HASH"))
 }

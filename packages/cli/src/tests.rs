@@ -4,6 +4,11 @@ use {
 };
 
 #[test]
+fn spec_version_matches_the_package_version() {
+	assert_eq!(Args::spec().version, Some(env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
 fn implicit_run_matches_explicit_run() {
 	for (prefix, trailing) in [
 		(vec![], vec![".#install"]),
