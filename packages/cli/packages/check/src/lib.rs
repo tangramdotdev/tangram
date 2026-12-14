@@ -1,4 +1,4 @@
-use {futures::FutureExt as _, tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*};
 
 /// Check.
 #[derive(Clone, Debug, clap::Args)]
@@ -49,23 +49,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	if !success {
 		return Err(tg::error!("type checking failed"));
-	}
-
-	// Run the selected modules' check exports on the host.
-	for module in output.checks {
-		let module = tg::Module::try_from_data(module)?;
-		let command =
-			tg::command::Builder::with_module(module, Some("check".to_owned()), []).build()?;
-		let command = tg::Referent::with_node(tg::Either::Right(command));
-		let arg = tg::process::Arg {
-			command: Some(command),
-			sandbox: Some(tg::process::SandboxArg::Bool(false)),
-			..Default::default()
-		};
-		tg::Process::<tg::Value>::run_with_instance(&client, arg)
-			.boxed_local()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to run the check export"))?;
 	}
 
 	Ok(())
