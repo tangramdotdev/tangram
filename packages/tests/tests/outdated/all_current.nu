@@ -12,6 +12,6 @@ let root = artifact {
 }
 tg checkin --no-tokens $root | referent node
 
-let output = do --env { cd $root; tg outdated . } | complete
+let output = do --env { cd $root; tg outdated --table . } | complete
 success $output
 assert equal $output.stdout "" "outdated should print nothing"

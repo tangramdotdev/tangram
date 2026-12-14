@@ -24,10 +24,14 @@ let b2 = artifact { tangram.ts: 'export default function () { return "b2"; }' }
 tg tag -p b/1.1.0 $b2
 tg index --database
 
-let output = do --env { cd $root; tg update . a } | complete
+let output = do --env { cd $root; tg update --table . a } | complete
 success $output
 snapshot ($output.stdout | str trim) '
-	↑ updated a/1.0.0 to a/1.1.0, required by tangram.ts
+	╭───────────┬─────────┬─────────┬─────────────╮
+	│ CHANGE    │ FROM    │ TO      │ REQUIRED BY │
+	├───────────┼─────────┼─────────┼─────────────┤
+	│ ↑ updated │ a/1.0.0 │ a/1.1.0 │ tangram.ts  │
+	╰───────────┴─────────┴─────────┴─────────────╯
 '
 
 let lock = open ($root | path join tangram.lock)

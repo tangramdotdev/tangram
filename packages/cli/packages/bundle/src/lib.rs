@@ -10,6 +10,8 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate_referent()?;
+
 	let client = cli.client().await?;
 	let artifact = tangram_cli_reference::get_artifact(cli, &args.reference).await?;
 	let artifact = tg::Artifact::with_referent(artifact);
@@ -18,7 +20,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.store_with_instance(&client)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to store the artifact"))?;
-	Cli::print_referent(&artifact.to_referent(), &args.print);
+	Cli::print_referent(&artifact.to_referent(), &args.print)?;
 
 	Ok(())
 }

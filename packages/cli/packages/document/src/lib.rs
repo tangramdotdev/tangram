@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Document a package.
 #[derive(Clone, Debug, usage::Args)]
@@ -49,7 +56,17 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map_err(|error| tg::error!(!error, "failed to get the document"))?;
 
 	// Print the document.
-	cli.print_serde(output, args.print).await?;
+	cli.print_table(&output, args.print, |output| {
+		let mut table = Table::new(["Export", "Declarations"]);
+		for (name, declarations) in &output.exports {
+			table.push(Row::new([
+				Cell::text(name),
+				Cell::number(declarations.len()),
+			]));
+		}
+		Ok(table)
+	})
+	.await?;
 
 	Ok(())
 }

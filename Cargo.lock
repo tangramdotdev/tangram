@@ -9325,7 +9325,7 @@ name = "tangram_cli_authorization"
 version = "0.0.0"
 dependencies = [
  "serde",
- "serde_json",
+ "tangram_cli_core",
  "tangram_client",
  "usage-rs",
 ]
@@ -9613,10 +9613,15 @@ name = "tangram_cli_get"
 version = "0.0.0"
 dependencies = [
  "tangram_cli_core",
+ "tangram_cli_group",
  "tangram_cli_object",
+ "tangram_cli_organization",
  "tangram_cli_process",
  "tangram_cli_reference",
  "tangram_cli_sandbox",
+ "tangram_cli_secret",
+ "tangram_cli_tag",
+ "tangram_cli_user",
  "tangram_client",
  "usage-rs",
 ]
@@ -9771,8 +9776,6 @@ dependencies = [
 name = "tangram_cli_outdated"
 version = "0.0.0"
 dependencies = [
- "anstream",
- "crossterm",
  "serde",
  "tangram_cli_core",
  "tangram_cli_update",
@@ -10026,8 +10029,6 @@ dependencies = [
 name = "tangram_cli_update"
 version = "0.0.0"
 dependencies = [
- "anstream",
- "crossterm",
  "serde",
  "serde_json",
  "tangram_cli_checkin",

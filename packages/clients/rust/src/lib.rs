@@ -10,6 +10,7 @@ use {
 	tokio::io::{AsyncRead, AsyncWrite},
 };
 
+mod filter;
 mod http;
 mod session;
 
@@ -27,6 +28,7 @@ pub use {
 		directory::Handle as Directory,
 		error::{Handle as Error, Result, ok},
 		file::Handle as File,
+		filter::Filter,
 		graph::Handle as Graph,
 		health::Health,
 		id::Id,

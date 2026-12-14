@@ -1,4 +1,4 @@
-use {tangram_client::prelude::*, usage_rs as usage};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 pub mod token;
 
@@ -14,9 +14,9 @@ pub enum Command {
 	Token(self::token::Args),
 }
 
-pub fn run(args: Args) -> tg::Result<()> {
+pub async fn run(cli: &Cli, args: Args) -> tg::Result<()> {
 	match args.command {
-		Command::Token(args) => crate::token::run(args)?,
+		Command::Token(args) => crate::token::run(cli, args).await?,
 	}
 
 	Ok(())

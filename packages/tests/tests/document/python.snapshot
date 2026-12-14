@@ -1,10 +1,10 @@
 {
   "declarations": [
     {
+      "kind": "enum",
       "comment": {
         "text": "A color."
       },
-      "kind": "enum",
       "location": {
         "module": 0,
         "range": [
@@ -38,6 +38,7 @@
       "name": "Color"
     },
     {
+      "kind": "class",
       "comment": {
         "text": "A greeter."
       },
@@ -72,7 +73,6 @@
           }
         }
       ],
-      "kind": "class",
       "location": {
         "module": 0,
         "range": [
@@ -292,11 +292,11 @@
       ]
     },
     {
+      "kind": "variable",
       "comment": {
         "text": "The version of the package."
       },
       "constant": true,
-      "kind": "variable",
       "location": {
         "module": 0,
         "range": [
@@ -316,10 +316,10 @@
       }
     },
     {
+      "kind": "function",
       "comment": {
         "text": "Build the source."
       },
-      "kind": "function",
       "location": {
         "module": 0,
         "range": [
@@ -365,10 +365,10 @@
       }
     },
     {
+      "kind": "function",
       "comment": {
         "text": "Count the values."
       },
-      "kind": "function",
       "location": {
         "module": 0,
         "range": [
@@ -413,10 +413,10 @@
       }
     },
     {
+      "kind": "function",
       "comment": {
         "text": "Greet someone."
       },
-      "kind": "function",
       "location": {
         "module": 0,
         "range": [
@@ -571,6 +571,7 @@
       }
     },
     {
+      "kind": "namespace",
       "comment": {
         "text": "Shapes."
       },
@@ -579,7 +580,6 @@
           12
         ]
       },
-      "kind": "namespace",
       "location": {
         "module": 1,
         "range": [
@@ -616,10 +616,10 @@
       ]
     },
     {
+      "kind": "function",
       "comment": {
         "text": "Shout the text."
       },
-      "kind": "function",
       "location": {
         "module": 2,
         "range": [

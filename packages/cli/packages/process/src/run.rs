@@ -89,30 +89,9 @@ struct Signals {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	let checkout = args.options.checkout.is_some();
-	let detach = args.options.detach;
-	let print = args.options.print.clone();
-	let verbose = args.options.verbose;
-
-	// Run.
+	let options = args.options.clone();
 	let output = run_inner(cli, args.options, args.reference, args.trailing).await?;
-
-	// Print the output.
-	if detach && !verbose {
-		let string = output
-			.try_unwrap_string()
-			.ok()
-			.ok_or_else(|| tg::error!("expected a string"))?;
-		let referent = string
-			.parse::<tg::Referent<tg::Either<u32, tg::process::Id>>>()
-			.map_err(|error| tg::error!(!error, "failed to parse the process referent"))?;
-		Cli::print_referent(&referent, &print);
-	} else if checkout {
-		Cli::print_display(output);
-	} else if (detach && verbose) || !output.is_null() {
-		cli.print_value(&output, print, None).await?;
-	}
-
+	crate::build::print_build_output(cli, &options, output).await?;
 	Ok(())
 }
 
@@ -122,6 +101,15 @@ pub(crate) async fn run_inner(
 	reference: Option<tg::Reference>,
 	trailing: Vec<String>,
 ) -> tg::Result<tg::Value> {
+	// Validate the output format before spawning the process.
+	if options.detach && !options.verbose {
+		options.print.validate_referent()?;
+	} else if options.print.format() == Some(tangram_cli_core::print::Format::Table) {
+		return Err(tg::error!(
+			"expected --print=tgon, --print=json or --print=string"
+		));
+	}
+
 	let client = cli.client().await?;
 
 	// If detach is set, then set stdio if necessary.

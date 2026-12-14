@@ -13,7 +13,7 @@ let root = artifact {
 tg checkin --no-tokens $root | referent node
 let before = open ($root | path join tangram.lock)
 
-let output = tg update $root | complete
+let output = tg update --table $root | complete
 success $output
 assert equal $output.stdout "" "the update should print nothing"
 assert equal (open ($root | path join tangram.lock)) $before "the lockfile should be unchanged"

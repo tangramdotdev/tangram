@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get a secret's metadata, without its value or its checksum.
 #[derive(Clone, Debug, usage::Args)]
@@ -30,6 +37,20 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			|error| tg::error!(!error, secret = %args.secret.node, "failed to get the secret"),
 		)?
 		.ok_or_else(|| tg::error!(secret = %args.secret.node, "failed to find the secret"))?;
-	cli.print_serde(output.data, args.print).await?;
+	cli.print_table(&output.data, args.print, |data| Ok(render(data)))
+		.await?;
 	Ok(())
+}
+
+#[must_use]
+pub fn render(data: &tg::secret::Data) -> Table {
+	Table::record([
+		("ID", Cell::id(&data.id)),
+		("Name", Cell::text(&data.name)),
+		("Specifier", Cell::text(&data.specifier)),
+		(
+			"Parent",
+			data.parent.as_ref().map_or_else(Cell::empty, Cell::id),
+		),
+	])
 }

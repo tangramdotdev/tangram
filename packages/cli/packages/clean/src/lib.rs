@@ -1,6 +1,13 @@
 use {
-	num::ToPrimitive as _, std::os::unix::fs::PermissionsExt as _, tangram_cli_core::Cli,
-	tangram_client::prelude::*, tangram_futures::stream::Ext as _, usage_rs as usage,
+	num::ToPrimitive as _,
+	std::os::unix::fs::PermissionsExt as _,
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	tangram_futures::stream::Ext as _,
+	usage_rs as usage,
 };
 
 /// Remove unused checkouts, objects, processes, and sandboxes.
@@ -14,6 +21,8 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate_table()?;
+
 	if args.force {
 		run_force(cli).await?;
 		return Ok(());
@@ -39,7 +48,24 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map_err(|error| tg::error!(!error, "failed to clean"))?;
 	let output = cli.render_progress_stream(stream).await?;
 	let unfinished_cutoff = output.unfinished_cutoff;
-	cli.print_serde(output, args.print).await?;
+	cli.print_table(&output, args.print, |data| {
+		Ok(Table::record([
+			("Cached responses", Cell::number(data.cached_responses)),
+			("Checkouts", Cell::number(data.checkouts)),
+			("Checkout files", Cell::number(data.checkout_files)),
+			("Checkout bytes", Cell::number(data.checkout_bytes)),
+			("Objects", Cell::number(data.objects)),
+			("Object bytes", Cell::number(data.object_bytes)),
+			("Processes", Cell::number(data.processes)),
+			("Sandboxes", Cell::number(data.sandboxes)),
+			(
+				"Unfinished cutoff",
+				data.unfinished_cutoff
+					.map_or_else(Cell::empty, Cell::timestamp),
+			),
+		]))
+	})
+	.await?;
 
 	// Print the time after which the clean kept every item because processes are running.
 	if let Some(cutoff) = unfinished_cutoff {

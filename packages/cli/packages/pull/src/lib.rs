@@ -57,6 +57,8 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate_referent()?;
+
 	let client = cli.client().await?;
 	let source = args.source.to_location()?;
 
@@ -124,9 +126,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	tangram_cli_push::print_push_or_pull_amounts(cli, "skipped", &output.skipped);
 	tangram_cli_push::print_push_or_pull_amounts(cli, "transferred", &output.transferred);
-	for referent in &output.nodes {
-		Cli::print_referent(referent, &args.print);
-	}
+	Cli::print_referents(&output.nodes, &args.print)?;
 
 	Ok(())
 }

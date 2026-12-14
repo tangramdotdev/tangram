@@ -1,5 +1,10 @@
 use {
-	std::collections::BTreeSet, tangram_cli_core::Cli, tangram_client::prelude::*,
+	std::collections::BTreeSet,
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row, Table},
+	},
+	tangram_client::prelude::*,
 	usage_rs as usage,
 };
 
@@ -50,6 +55,13 @@ pub(crate) async fn run_inner(
 		.into_iter()
 		.map(|object| object.id())
 		.collect::<BTreeSet<_>>();
-	cli.print_serde(output, options.print).await?;
+	cli.print_table(&output, options.print, |items| {
+		let mut table = Table::new(["ID"]);
+		for id in items {
+			table.push(Row::new([Cell::id(id)]));
+		}
+		Ok(table)
+	})
+	.await?;
 	Ok(())
 }

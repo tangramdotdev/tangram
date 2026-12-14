@@ -25,3 +25,6 @@ assert equal ($listed | length) 1 "a destroyed sandbox should be listed with the
 assert equal ($listed | first | get data.status) destroyed
 let any = tg sandbox list --any-status | from json | get node
 assert ($sandbox in $any) "a destroyed sandbox should be listed with any status"
+
+# Reject conflicting status filters.
+failure (tg sandbox list --any-status --status=destroyed | complete)

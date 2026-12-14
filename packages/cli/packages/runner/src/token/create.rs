@@ -13,6 +13,8 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate_table()?;
+
 	let client = cli.client().await?;
 	let arg = tg::runner::token::create::Arg {
 		location: args.location.get(),
@@ -23,7 +25,10 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map_err(
 			|error| tg::error!(!error, runner = %args.runner, "failed to create a runner token"),
 		)?;
-	cli.print_serde(output.data, args.print).await?;
+	cli.print_table(&output.data, args.print, |data| {
+		Ok(super::get::render(data))
+	})
+	.await?;
 
 	Ok(())
 }

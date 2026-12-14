@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get the server's status.
 #[derive(Clone, Debug, usage::Args)]
@@ -51,7 +58,20 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		pid,
 		status,
 	};
-	cli.print_serde(output, args.print).await?;
+	cli.print_table(&output, args.print, |data| {
+		Ok(Table::record([
+			(
+				"Status",
+				match data.status {
+					Status::Started => Cell::info("started"),
+					Status::Stopped => Cell::muted("stopped"),
+				},
+			),
+			("PID", data.pid.map_or_else(Cell::empty, Cell::number)),
+			("Manager", data.manager.map_or_else(Cell::empty, Cell::text)),
+		]))
+	})
+	.await?;
 
 	Ok(())
 }

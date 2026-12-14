@@ -103,27 +103,24 @@ impl Component {
 		session.verify_request_from_host()?;
 
 		// Resolve and authorize the owner.
-		if arg.all_owners && arg.owner.is_some() {
-			return Err(tg::error!(
-				"the owner and all owners options are mutually exclusive"
-			));
-		}
-		let owner = if arg.all_owners {
-			if !matches!(session.context.principal, tg::Principal::Root) {
-				return Err(tg::error!("unauthorized"));
-			}
-			None
-		} else if let Some(owner) = arg.owner {
-			let owner = self.resolve_runner_owner(session, &owner).await?;
-			let owner = owner.to_id().unwrap();
-			self.authorize_runner_owner(session, Some(&owner)).await?;
-			Some(Owner::Id(owner))
-		} else {
-			match &session.context.principal {
+		let owner = match arg.owner {
+			None => match &session.context.principal {
 				tg::Principal::Root => Some(Owner::Root),
 				tg::Principal::User(user) => Some(Owner::Id(user.clone().into())),
 				_ => return Err(tg::error!("unauthorized")),
-			}
+			},
+			Some(tg::Filter::Any) => {
+				if !matches!(session.context.principal, tg::Principal::Root) {
+					return Err(tg::error!("unauthorized"));
+				}
+				None
+			},
+			Some(tg::Filter::Exact(owner)) => {
+				let owner = self.resolve_runner_owner(session, &owner).await?;
+				let owner = owner.to_id().unwrap();
+				self.authorize_runner_owner(session, Some(&owner)).await?;
+				Some(Owner::Id(owner))
+			},
 		};
 
 		// Parse the pagination arguments.

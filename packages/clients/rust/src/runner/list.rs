@@ -11,10 +11,6 @@ pub type Item = tg::Either<tg::runner::get::Output, tg::Referent<tg::runner::Id>
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
-	pub all_owners: bool,
-
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cursor: Option<String>,
 
@@ -30,7 +26,7 @@ pub struct Arg {
 	pub location: Option<tg::location::Arg>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub owner: Option<tg::principal::Selector>,
+	pub owner: Option<tg::Filter<tg::principal::Selector>>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]

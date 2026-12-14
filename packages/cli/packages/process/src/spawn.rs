@@ -1,7 +1,7 @@
 use {
 	futures::prelude::*,
 	std::{fmt::Write as _, net::ToSocketAddrs as _, path::PathBuf, time::Duration},
-	tangram_cli_core::{Argument, Cli},
+	tangram_cli_core::{Argument, Cli, print::Table},
 	tangram_client::prelude::*,
 	tg::Client,
 	usage_rs as usage,
@@ -258,6 +258,12 @@ pub(crate) struct InnerOutput {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	if args.verbose {
+		args.print.validate_table()?;
+	} else {
+		args.print.validate_referent()?;
+	}
+
 	if matches!(args.options.sandbox.get(), Some(tg::Either::Left(false))) {
 		return Err(tg::error!("a spawn must be sandboxed"));
 	}
@@ -321,9 +327,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			process: output.node().id().cloned(),
 			tokens: output.node().tokens(),
 		};
-		cli.print_serde(output, args.print).await?;
+		cli.print_table(&output, args.print, Table::fields).await?;
 	} else {
-		Cli::print_referent(&output.node().to_referent(), &args.print);
+		Cli::print_referent(&output.node().to_referent(), &args.print)?;
 	}
 
 	Ok(())

@@ -84,7 +84,7 @@ cp ($old_root | path join "tangram.lock") ($new_root | path join "tangram.lock")
 # Run update and capture the output.
 let output = do --env {
 	cd $new_root
-	tg update .
+	tg update --table .
 } | complete
 success $output
 let stdout = (
@@ -92,10 +92,14 @@ let stdout = (
 	| str trim
 )
 snapshot $stdout '
-	+ added added/1.0.0, required by tangram.ts
-	+ added added/1.0.0, required by dep/1.1.0/tangram.ts
-	↑ updated dep/1.0.0 to dep/1.1.0, required by tangram.ts
-	- removed removed/1.0.0, required by tangram.ts
-	- removed transitive/1.0.0, required by dep/1.0.0/tangram.ts
-	+ added transitive/1.1.0, required by dep/1.1.0/tangram.ts
+	╭───────────┬──────────────────┬──────────────────┬──────────────────────╮
+	│ CHANGE    │ FROM             │ TO               │ REQUIRED BY          │
+	├───────────┼──────────────────┼──────────────────┼──────────────────────┤
+	│ + added   │ –                │ added/1.0.0      │ tangram.ts           │
+	│ + added   │ –                │ added/1.0.0      │ dep/1.1.0/tangram.ts │
+	│ ↑ updated │ dep/1.0.0        │ dep/1.1.0        │ tangram.ts           │
+	│ - removed │ removed/1.0.0    │ –                │ tangram.ts           │
+	│ - removed │ transitive/1.0.0 │ –                │ dep/1.0.0/tangram.ts │
+	│ + added   │ –                │ transitive/1.1.0 │ dep/1.1.0/tangram.ts │
+	╰───────────┴──────────────────┴──────────────────┴──────────────────────╯
 '

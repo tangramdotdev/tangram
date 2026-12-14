@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Delete a tag.
 #[derive(Clone, Debug, usage::Args)]
@@ -16,6 +23,8 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate_table()?;
+
 	let client = cli.client().await?;
 	let arg = tg::tag::delete::Arg {
 		location: args.location.get(),
@@ -26,6 +35,13 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.delete_tags(arg)
 		.await
 		.map_err(|error| tg::error!(!error, pattern = %args.pattern, "failed to delete the tag"))?;
-	cli.print_serde(output, args.print).await?;
+	cli.print_table(&output, args.print, |output| {
+		let mut table = Table::new(["Deleted", "ID"]);
+		for tag in &output.deleted {
+			table.push(Row::new([Cell::text(&tag.specifier), Cell::id(&tag.id)]));
+		}
+		Ok(table)
+	})
+	.await?;
 	Ok(())
 }

@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get object metadata.
 #[derive(Clone, Debug, usage::Args)]
@@ -43,6 +50,28 @@ pub async fn run_inner(
 		.metadata_with_instance(&client, options_)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the object metadata"))?;
-	cli.print_serde(output, options.print).await?;
+	cli.print_table(&output, options.print, |data| {
+		let mut table = Table::new(["Scope", "Count", "Depth", "Size", "Solvable", "Solved"]);
+		let node = &data.node;
+		let subtree = &data.subtree;
+		table.push(Row::new([
+			Cell::text("Node"),
+			Cell::empty(),
+			Cell::empty(),
+			Cell::number(node.size),
+			Cell::boolean(node.solvable),
+			Cell::boolean(node.solved),
+		]));
+		table.push(Row::new([
+			Cell::text("Subtree"),
+			subtree.count.map_or_else(Cell::empty, Cell::number),
+			subtree.depth.map_or_else(Cell::empty, Cell::number),
+			subtree.size.map_or_else(Cell::empty, Cell::number),
+			subtree.solvable.map_or_else(Cell::empty, Cell::boolean),
+			subtree.solved.map_or_else(Cell::empty, Cell::boolean),
+		]));
+		Ok(table)
+	})
+	.await?;
 	Ok(())
 }

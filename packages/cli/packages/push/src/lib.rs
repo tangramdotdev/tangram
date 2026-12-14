@@ -145,6 +145,8 @@ pub struct TagTargets {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate_referent()?;
+
 	let client = cli.client().await?;
 	let destination = args.destination.to_location()?;
 	let source = tg::Location::Local(tg::location::Local::default());
@@ -206,9 +208,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	print_push_or_pull_amounts(cli, "skipped", &output.skipped);
 	print_push_or_pull_amounts(cli, "transferred", &output.transferred);
-	for referent in &output.nodes {
-		Cli::print_referent(referent, &args.print);
-	}
+	Cli::print_referents(&output.nodes, &args.print)?;
 
 	Ok(())
 }

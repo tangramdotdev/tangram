@@ -1,4 +1,9 @@
-use {std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	std::time::Duration,
+	tangram_cli_core::{Cli, print::Table},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
@@ -11,6 +16,9 @@ pub struct Args {
 	/// Wait until a counting watch has seen at least this many matching hits, which is one by default.
 	#[usage(long)]
 	pub count: Option<u64>,
+
+	#[usage(flatten)]
+	pub print: tangram_cli_core::print::Options,
 
 	/// Fail if the hit does not occur within this duration.
 	#[usage(long, value_parser = humantime::parse_duration)]
@@ -41,7 +49,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	}
 	.map_err(|error| tg::error!(!error, "failed to wait for the checkpoint hit"))?
 	.ok_or_else(|| tg::error!("failed to find the checkpoint watch"))?;
-	cli.print_serde(output, tangram_cli_core::print::Options::default())
-		.await?;
+	cli.print_table(&output, args.print, Table::fields).await?;
 	Ok(())
 }

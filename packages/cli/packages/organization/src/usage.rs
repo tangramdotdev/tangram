@@ -26,7 +26,10 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.try_get_organization_usage(&args.organization.node, arg)
 		.await?
 		.ok_or_else(|| tg::error!("failed to find the organization"))?;
-	cli.print_serde(usage, args.print).await?;
+	cli.print_table(&usage, args.print, |usage| {
+		Ok(tangram_cli_usage::render(usage))
+	})
+	.await?;
 
 	Ok(())
 }

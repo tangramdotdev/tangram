@@ -16,7 +16,7 @@ let artifact = '
 '
 let graph_id = tg put --no-tokens $artifact | referent node
 tg index
-let output = tg get --blobs --depth=inf --no-tokens --pretty $graph_id | complete
+let output = tg get --blobs --depth=inf --no-tokens --indent $graph_id | complete
 success $output
 snapshot ($output.stdout | str trim) '
 	tg.graph({

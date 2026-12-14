@@ -237,6 +237,8 @@ pub struct Watch {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate_referent()?;
+
 	let client = cli.client().await?;
 
 	// Get the updates.
@@ -263,7 +265,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let output = cli.render_progress_stream(stream).await?;
 
 	// Print.
-	Cli::print_referent(&output.artifact, &args.print);
+	Cli::print_referent(&output.artifact, &args.print)?;
 
 	Ok(())
 }

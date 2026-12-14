@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// List processes.
 #[derive(Clone, Debug, usage::Args)]
@@ -39,16 +46,20 @@ pub struct Args {
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	/// List processes with this status.
-	#[usage(default = "started", long)]
-	pub status: tg::process::Status,
+	/// List processes with this status. Defaults to started.
+	#[usage(long)]
+	pub status: Option<tg::process::Status>,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let creator = tangram_cli_sandbox::resolve_creator(&client, args.creator).await?;
 	let owner = tangram_cli_sandbox::resolve_owner(&client, &args.owner).await?;
-	let status = (!args.any_status).then_some(args.status);
+	let status = if args.any_status {
+		Some(tg::Filter::Any)
+	} else {
+		args.status.map(tg::Filter::Exact)
+	};
 	let arg = tg::process::list::Arg {
 		creator,
 		cursor: args.cursor,
@@ -65,9 +76,34 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	}
 	.map_err(|error| tg::error!(!error, "failed to list the processes"))?;
 	if args.output.verbose {
-		cli.print_serde(output, args.print).await?;
+		cli.print_table(&output, args.print, Table::fields).await?;
 	} else {
-		cli.print_serde(output.data, args.print).await?;
+		cli.print_table(&output.data, args.print, |items| {
+			let mut table = if args.expand {
+				Table::new(["ID", "Status", "Host", "Created", "Exit"])
+			} else {
+				Table::new(["ID"])
+			};
+			for item in items {
+				match item {
+					tg::Either::Left(output) => {
+						let data = &output.data;
+						table.push(Row::new([
+							Cell::id(&output.id),
+							crate::print::outcome(data),
+							Cell::text(&data.host),
+							Cell::age(data.created_at),
+							crate::print::exit(data.exit),
+						]));
+					},
+					tg::Either::Right(reference) => {
+						table.push(Row::new([Cell::id(&reference.node)]));
+					},
+				}
+			}
+			Ok(table)
+		})
+		.await?;
 		if let Some(cursor) = output.cursor {
 			cli.print_info_message(&format!("Next cursor: {cursor}"));
 		}

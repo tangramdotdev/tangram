@@ -33,6 +33,11 @@ impl Component {
 				"the creator and owner options are mutually exclusive"
 			));
 		}
+		let status = match arg.status {
+			None => Some(tg::sandbox::Status::Started),
+			Some(tg::Filter::Any) => None,
+			Some(tg::Filter::Exact(status)) => Some(status),
+		};
 		let limit = session.parse_page_limit(arg.limit)?;
 		let limit = usize::try_from(limit).unwrap();
 		let after = arg
@@ -54,7 +59,7 @@ impl Component {
 						session,
 						arg.creator.as_ref(),
 						arg.owner.as_ref(),
-						arg.status,
+						status,
 						after.clone(),
 						limit,
 					)

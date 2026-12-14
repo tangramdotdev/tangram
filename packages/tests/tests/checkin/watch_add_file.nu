@@ -20,7 +20,7 @@ assert ($first != $watched) "adding a file should change the id"
 let cold = tg checkin --no-watch --no-tokens $path | referent node
 assert ($watched == $cold) "the incremental checkin should equal a cold checkin"
 
-let object = tg get $watched --blobs --depth=inf --no-tokens --pretty
+let object = tg get $watched --blobs --depth=inf --no-tokens --indent
 snapshot $object '
 	tg.directory({
 	  "a.txt": tg.file({

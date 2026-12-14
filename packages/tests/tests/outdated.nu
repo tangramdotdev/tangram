@@ -32,32 +32,36 @@ tg checkin --no-tokens $path | referent node
 let output = (
 	do --env {
 		cd $path
-		tg outdated .
+		tg outdated --table .
 	}
 	| str trim
 )
 snapshot $output '
-	! hello/1.1.0 is latest compatible (newest hello/2.0.0) referrer tangram.ts
+	╭─────────────┬───────────────────┬─────────────┬────────────╮
+	│ CURRENT     │ COMPATIBLE        │ LATEST      │ REFERRER   │
+	├─────────────┼───────────────────┼─────────────┼────────────┤
+	│ hello/1.1.0 │ latest compatible │ hello/2.0.0 │ tangram.ts │
+	╰─────────────┴───────────────────┴─────────────┴────────────╯
 '
 
 let output = (
 	do --env {
 		cd $path
-		tg outdated --json --pretty .
+		tg outdated --json --indent .
 	}
 )
 snapshot $output '
 	[
 	  {
-	    "compatible": "hello/1.1.0",
 	    "current": "hello/1.1.0",
+	    "compatible": "hello/1.1.0",
 	    "latest": "hello/2.0.0",
 	    "referrer": {
 	      "node": null,
 	      "options": {
-	        "path": "tangram.ts",
-	      },
-	    },
-	  },
+	        "path": "tangram.ts"
+	      }
+	    }
+	  }
 	]
 '

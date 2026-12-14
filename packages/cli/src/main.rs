@@ -473,7 +473,11 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 	match command {
 		Command::Archive(args) => tangram_cli_archive::run(cli, args).boxed_local().await,
 
-		Command::Authorization(args) => tangram_cli_authorization::run(args),
+		Command::Authorization(args) => {
+			tangram_cli_authorization::run(cli, args)
+				.boxed_local()
+				.await
+		},
 
 		Command::Availability(args) => tangram_cli_availability::run(cli, args).boxed_local().await,
 

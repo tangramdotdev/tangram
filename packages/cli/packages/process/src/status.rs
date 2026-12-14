@@ -4,7 +4,7 @@ use {
 		sync::{Arc, Mutex},
 		time::Duration,
 	},
-	tangram_cli_core::Cli,
+	tangram_cli_core::{Cli, print::Row},
 	tangram_client::prelude::*,
 	tangram_futures::stream::Ext as _,
 	usage_rs as usage,
@@ -64,7 +64,10 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	// Print the statuses if the command does not wait for a status.
 	let Some(until) = args.until else {
-		cli.print_serde_stream(stream.boxed(), args.print).await?;
+		cli.print_stream(stream.boxed(), args.print, [("Status", 10)], |status| {
+			Row::new([crate::print::status(*status)])
+		})
+		.await?;
 		return Ok(());
 	};
 
@@ -81,7 +84,10 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				last.lock().unwrap().replace(*status);
 			}
 		});
-	cli.print_serde_stream(stream.boxed(), args.print).await?;
+	cli.print_stream(stream.boxed(), args.print, [("Status", 10)], |status| {
+		Row::new([crate::print::status(*status)])
+	})
+	.await?;
 	let last = *last.lock().unwrap();
 
 	// Fail if the stream ended before the process had the given status or a later one, which happens when the timeout passes.

@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get an organization.
 #[derive(Clone, Debug, usage::Args)]
@@ -36,6 +43,16 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		tokens,
 	} = organization;
 	cli.print_location_and_tokens(location.as_ref(), &tokens)?;
-	cli.print_serde(data, args.print).await?;
+	cli.print_table(&data, args.print, |data| Ok(render(data)))
+		.await?;
 	Ok(())
+}
+
+#[must_use]
+pub fn render(data: &tg::organization::Data) -> Table {
+	Table::record([
+		("ID", Cell::id(&data.id)),
+		("Name", Cell::text(&data.name)),
+		("Specifier", Cell::text(&data.specifier)),
+	])
 }

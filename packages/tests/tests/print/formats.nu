@@ -1,0 +1,34 @@
+use ../../util/test.nu *
+
+let local = server spawn --now '2026-01-01T00:00:00Z'
+
+# Check the structured defaults and explicit overrides on a pipe.
+let output = tg clock get
+assert equal $output '{"now":"2026-01-01T00:00:00Z"}'
+assert equal (tg clock get --json) $output
+assert equal (tg clock get --print=json) $output
+let indented = tg clock get --indent
+snapshot $indented '
+	{
+	  "now": "2026-01-01T00:00:00Z"
+	}
+'
+let table = tg clock get --table
+assert equal (tg clock get --print=table) $table
+snapshot $table '
+	╭─────┬──────────────────────╮
+	│ Now │ 2026-01-01T00:00:00Z │
+	╰─────┴──────────────────────╯
+'
+
+# Reject ambiguous and unsupported selections.
+failure (tg clock get --table --json | complete)
+failure (tg clock get --print=table --json | complete)
+failure (tg clock get --table --print=json | complete)
+failure (tg clock get --print=tgon | complete)
+failure (tg clock get --print=string | complete)
+failure (tg clock get --pretty | complete)
+
+# An unsupported format must not change the clock.
+failure (tg clock advance --print=string 1h | complete)
+assert equal (tg clock get) $output

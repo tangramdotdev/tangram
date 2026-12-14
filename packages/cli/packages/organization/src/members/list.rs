@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// List organization members.
 #[derive(Clone, Debug, usage::Args)]
@@ -49,9 +56,16 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	// Print the output.
 	if args.output.verbose {
-		cli.print_serde(output, args.print).await?;
+		cli.print_table(&output, args.print, Table::fields).await?;
 	} else {
-		cli.print_serde(output.data, args.print).await?;
+		cli.print_table(&output.data, args.print, |items| {
+			let mut table = Table::new(["Member"]);
+			for member in items {
+				table.push(Row::new([Cell::id(member)]));
+			}
+			Ok(table)
+		})
+		.await?;
 		if let Some(cursor) = output.cursor {
 			cli.print_info_message(&format!("Next cursor: {cursor}"));
 		}

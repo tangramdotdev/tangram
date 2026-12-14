@@ -1,4 +1,4 @@
-use {tangram_client::prelude::*, usage_rs as usage};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 pub mod decode;
 pub mod encode;
@@ -16,9 +16,9 @@ pub enum Command {
 	Encode(self::encode::Args),
 }
 
-pub fn run(args: Args) -> tg::Result<()> {
+pub async fn run(cli: &Cli, args: Args) -> tg::Result<()> {
 	match args.command {
-		Command::Decode(args) => crate::token::decode::run(args)?,
+		Command::Decode(args) => crate::token::decode::run(cli, args).await?,
 		Command::Encode(args) => crate::token::encode::run(args)?,
 	}
 

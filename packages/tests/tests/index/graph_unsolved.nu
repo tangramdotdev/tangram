@@ -49,21 +49,21 @@ let path = artifact {
 let id = tg --url $local.url checkin --no-tokens --unsolved-dependencies $path | referent node
 tg --url $local.url index
 
-let metadata = tg --url $local.url object metadata --pretty $id
+let metadata = tg --url $local.url object metadata --indent $id
 snapshot --name metadata $metadata '
 	{
 	  "node": {
 	    "size": 128,
 	    "solvable": false,
-	    "solved": true,
+	    "solved": true
 	  },
 	  "subtree": {
 	    "count": 10,
 	    "depth": 5,
 	    "size": 917,
 	    "solvable": true,
-	    "solved": false,
-	  },
+	    "solved": false
+	  }
 	}
 '
 
@@ -71,21 +71,21 @@ snapshot --name metadata $metadata '
 let file_id = tg --url $local.url checkin --no-tokens --unsolved-dependencies ($path | path join "a.tg.ts") | referent node
 tg --url $local.url index
 
-let file_metadata = tg --url $local.url object metadata --pretty $file_id
+let file_metadata = tg --url $local.url object metadata --indent $file_id
 snapshot --name file_metadata $file_metadata '
 	{
 	  "node": {
 	    "size": 51,
 	    "solvable": false,
-	    "solved": true,
+	    "solved": true
 	  },
 	  "subtree": {
 	    "count": 10,
 	    "depth": 5,
 	    "size": 840,
 	    "solvable": true,
-	    "solved": false,
-	  },
+	    "solved": false
+	  }
 	}
 '
 
@@ -93,21 +93,21 @@ snapshot --name file_metadata $file_metadata '
 let file_b_id = tg --url $local.url checkin --no-tokens --unsolved-dependencies ($path | path join "b.tg.ts") | referent node
 tg --url $local.url index
 
-let file_b_metadata = tg --url $local.url object metadata --pretty $file_b_id
+let file_b_metadata = tg --url $local.url object metadata --indent $file_b_id
 snapshot --name file_b_metadata $file_b_metadata '
 	{
 	  "node": {
 	    "size": 51,
 	    "solvable": false,
-	    "solved": true,
+	    "solved": true
 	  },
 	  "subtree": {
 	    "count": 10,
 	    "depth": 5,
 	    "size": 840,
 	    "solvable": true,
-	    "solved": false,
-	  },
+	    "solved": false
+	  }
 	}
 '
 
@@ -116,21 +116,21 @@ let file_obj = tg --url $local.url get $file_id
 let graph_id = $file_obj | parse --regex '"graph":(gph_[a-z0-9]+)' | get capture0 | first
 tg --url $local.url index
 
-let graph_metadata = tg --url $local.url object metadata --pretty $graph_id
+let graph_metadata = tg --url $local.url object metadata --indent $graph_id
 snapshot --name graph_metadata $graph_metadata '
 	{
 	  "node": {
 	    "size": 370,
 	    "solvable": true,
-	    "solved": true,
+	    "solved": true
 	  },
 	  "subtree": {
 	    "count": 9,
 	    "depth": 4,
 	    "size": 789,
 	    "solvable": true,
-	    "solved": false,
-	  },
+	    "solved": false
+	  }
 	}
 '
 
@@ -142,5 +142,5 @@ tg --url $remote.url tag -p c/2.0.0 $c2_id
 tg --url $remote.url tag -p a/1.0.0 $a_id
 tg --url $remote.url tag -p b/1.0.0 $b_id
 tg --url $remote.url index
-let remote_metadata = tg --url $remote.url object metadata --pretty $id
+let remote_metadata = tg --url $remote.url object metadata --indent $id
 assert equal $remote_metadata $metadata

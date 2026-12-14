@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get a process.
 #[derive(Clone, Debug, usage::Args)]
@@ -70,6 +77,35 @@ pub async fn run_inner(
 	} else {
 		output.data.without_location_and_tokens()
 	};
-	cli.print_serde(data, options.print).await?;
+	cli.print_table(&data, options.print, render).await?;
 	Ok(())
+}
+
+fn render(data: &tg::process::Data) -> tg::Result<Table> {
+	let command = match &data.command.node {
+		tg::Either::Left(command) => Cell::id(command.id()?),
+		tg::Either::Right(id) => Cell::id(id),
+	};
+	let table = Table::record([
+		("Command", command),
+		("Status", crate::print::outcome(data)),
+		("Host", Cell::text(&data.host)),
+		("Created", Cell::timestamp(data.created_at)),
+		(
+			"Started",
+			data.started_at.map_or_else(Cell::empty, Cell::timestamp),
+		),
+		(
+			"Finished",
+			data.finished_at.map_or_else(Cell::empty, Cell::timestamp),
+		),
+		("Exit", crate::print::exit(data.exit)),
+		("Cacheable", Cell::boolean(data.cacheable)),
+		(
+			"Sandbox",
+			data.sandbox.as_ref().map_or_else(Cell::empty, Cell::id),
+		),
+		("Owner", Cell::text(&data.owner)),
+	]);
+	Ok(table)
 }

@@ -30,25 +30,25 @@ export def test [path: string, ...args] {
 	tg push ...$args $process_id
 
 	# Confirm the process is on the remote and the same.
-	let local_process = tg get $process_id --no-tokens --pretty
-	let remote_process = tg --url $remote.url get $process_id --no-tokens --pretty
+	let local_process = tg get $process_id --no-tokens --indent
+	let remote_process = tg --url $remote.url get $process_id --no-tokens --indent
 	assert equal $local_process $remote_process
 
 	# Confirm the error is present.
 	if $output.error? != null and (($output.error | describe) == "string") {
-		tg --url $remote.url get $output.error --no-tokens --pretty
+		tg --url $remote.url get $output.error --no-tokens --indent
 	}
 
 	# Confirm output is present.
 	if $output.output? != null and (($output.output.node | describe) | str starts-with 'record') {
 		if $output.output.node.kind == "object" {
-			tg --url $remote.url get $output.output.node.value --no-tokens --pretty
+			tg --url $remote.url get $output.output.node.value --no-tokens --indent
 		}
 	}
 
 	# Confirm commands are present if --commmands.
 	if "--process-command-objects" in $args {
-		tg --url $remote.url get (command module-input $output.command) --no-tokens --pretty
+		tg --url $remote.url get (command module-input $output.command) --no-tokens --indent
 	}
 
 	# Confirm children are present if --process-children.
@@ -62,7 +62,7 @@ export def test [path: string, ...args] {
 	if "--process-command-objects" in $args and "--process-children" in $args {
 		for child in $children {
 			let output = tg --url $remote.url get $child.process | from json
-			tg --url $remote.url get (command module-input $output.command) --no-tokens --pretty
+			tg --url $remote.url get (command module-input $output.command) --no-tokens --indent
 		}
 	}
 
@@ -72,7 +72,7 @@ export def test [path: string, ...args] {
 			let output = tg get $child.process | from json
 			if (($output.output?.node? | describe) | str starts-with 'record') {
 				if $output.output.node.kind == "object" {
-					tg --url $remote.url get $output.output.node.value --no-tokens --pretty
+					tg --url $remote.url get $output.output.node.value --no-tokens --indent
 				}
 			}
 		}

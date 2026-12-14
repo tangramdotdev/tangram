@@ -9,6 +9,7 @@ pub mod get;
 pub mod list;
 pub mod metadata;
 pub mod output;
+mod print;
 pub mod put;
 pub mod run;
 pub mod signal;

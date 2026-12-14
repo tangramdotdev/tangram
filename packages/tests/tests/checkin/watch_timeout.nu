@@ -18,7 +18,7 @@ let time_to_live = checkpoint watch clock.sleep --params { duration: '1s' }
 let id = tg checkin --no-tokens $path --watch | referent node
 checkpoint pass $time_to_live | ignore
 checkpoint unwatch $time_to_live
-let object = tg get $id --blobs --depth=inf --no-tokens --pretty
+let object = tg get $id --blobs --depth=inf --no-tokens --indent
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({

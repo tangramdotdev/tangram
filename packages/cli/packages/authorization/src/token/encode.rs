@@ -11,9 +11,8 @@ pub struct Args {
 	#[usage(long = "permission", required)]
 	pub permissions: Vec<tg::authorization::Permission>,
 
-	/// The subject that scopes the token.
-	#[usage(long)]
-	pub subject: Option<tg::authorization::Subject>,
+	#[usage(flatten)]
+	pub print: tangram_cli_core::print::Options,
 
 	/// The resource that the token authorizes.
 	#[usage(long)]
@@ -26,6 +25,10 @@ pub struct Args {
 	/// The ID of the secret that the token names.
 	#[usage(default = "0", long)]
 	pub secret_id: u64,
+
+	/// The subject that scopes the token.
+	#[usage(long)]
+	pub subject: Option<tg::authorization::Subject>,
 
 	/// The sync that scopes the token.
 	#[usage(long)]
@@ -47,7 +50,7 @@ pub fn run(args: Args) -> tg::Result<()> {
 		[0; 32],
 	);
 	let token = tg::authorization::Token::sign(body, &secret)?;
-	println!("{token}");
+	tangram_cli_core::Cli::print_string(token, &args.print)?;
 
 	Ok(())
 }

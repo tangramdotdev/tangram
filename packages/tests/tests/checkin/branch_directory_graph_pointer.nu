@@ -46,5 +46,5 @@ let directory = artifact {
 }
 let path = $directory | path join input
 let reference = tg --token $alice.token checkin --no-lock --root $path | str trim
-let object = tg --token $eve.token get --blobs --depth=inf --no-tokens --pretty $reference
+let object = tg --token $eve.token get --blobs --depth=inf --no-tokens --indent $reference
 assert ($object | str contains "replacement") "the internal graph pointer should be solved"

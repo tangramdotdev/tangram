@@ -1,4 +1,8 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{Cli, print::Table},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get a process's output.
 #[derive(Clone, Debug, usage::Args)]
@@ -26,6 +30,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.output_with_instance(&client, options)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the process output"))?;
-	cli.print_serde(output.to_data(), args.print).await?;
+	cli.print_table(&output.to_data(), args.print, Table::fields)
+		.await?;
 	Ok(())
 }
