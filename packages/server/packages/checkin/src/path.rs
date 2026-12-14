@@ -78,6 +78,10 @@ impl Component {
 			}
 		}
 
+		// Keep the recovered tokens for remotes, which only those remotes verify, so that a later sync to a remote can present them.
+		let mut remote_tokens = tokens.clone();
+		remote_tokens.remove_local();
+
 		// Authorize the root and bound both returned tokens by the accepted proof.
 		let mut referent = tg::Referent::with_node_and_tokens(id.clone(), tokens);
 		let subtree = tg::authorization::Permission::Object(
@@ -142,8 +146,8 @@ impl Component {
 			referent.options.path = Some(path.to_owned());
 		}
 
-		// Return exact tokens for the resolved artifact and its containing root.
-		referent.options.tokens.clear();
+		// Return exact local tokens for the resolved artifact and its containing root, alongside the recovered tokens for remotes.
+		referent.options.tokens = remote_tokens;
 		if referent.options.id.is_some()
 			&& let Some(token) = session.server.components.authorization.create_token(
 				session,
