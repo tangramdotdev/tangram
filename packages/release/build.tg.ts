@@ -80,7 +80,7 @@ export const binary = async (arg: {
 			? `${arch}-apple-darwin`
 			: `${arch}-unknown-${platform}`;
 	const entries: Record<string, tg.Unresolved<tg.Artifact>> = {
-		tangram: std.file.standalone(
+		tangram: std.file.unwrapped(
 			arg.executable,
 			host,
 			arg.image === true ? { libraries: ["libfdb_c.so"] } : undefined,
