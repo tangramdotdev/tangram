@@ -23,7 +23,7 @@ snapshot $result '{"exit":0,"output":"recovered"}'
 
 # Remove the elapsed times before comparing the trees.
 def normalize [] {
-	$in | ansi strip | str replace --regex --all '(?m)  (?:\d+m )?<?\d+s$' ''
+	$in | ansi strip | str replace --regex --all '(?m) +(?:\d+m )?<?\d+s$' ''
 }
 
 let tree = tg tree $id | normalize

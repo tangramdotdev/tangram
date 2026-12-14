@@ -26,16 +26,21 @@ pub fn organization(data: &tg::organization::Data) -> Table {
 }
 
 pub fn process(data: &tg::process::Data) -> tg::Result<Table> {
-	let fields = process_fields(data)?;
-	Ok(Table::record(fields))
-}
-
-pub fn process_fields(
-	data: &tg::process::Data,
-) -> tg::Result<impl Iterator<Item = (&'static str, Cell)> + use<>> {
 	let command = match &data.command.node {
-		tg::Either::Left(command) => Cell::id(command.id()?),
+		tg::Either::Left(command) => {
+			let object = tg::command::Object::try_from_data(command.to_command_data())?;
+			Cell::tgon(tg::Command::with_object(object).into())
+		},
 		tg::Either::Right(id) => Cell::id(id),
+	};
+	let output = match &data.output {
+		Some(output) => Cell::tgon(tg::Value::try_from_data(output.node.clone())?),
+		None => Cell::empty(),
+	};
+	let error = match data.error.as_ref().map(|error| &error.node) {
+		Some(tg::Either::Left(error)) => Cell::tgon(tg::Error::try_from((**error).clone())?.into()),
+		Some(tg::Either::Right(id)) => Cell::id(id),
+		None => Cell::empty(),
 	};
 	let fields = [
 		("Command", command),
@@ -51,6 +56,8 @@ pub fn process_fields(
 			data.finished_at.map_or_else(Cell::empty, Cell::timestamp),
 		),
 		("Exit", super::process::exit(data.exit)),
+		("Output", output),
+		("Error", error),
 		("Cacheable", Cell::boolean(data.cacheable)),
 		(
 			"Sandbox",
@@ -58,7 +65,7 @@ pub fn process_fields(
 		),
 		("Owner", Cell::text(&data.owner)),
 	];
-	Ok(fields.into_iter())
+	Ok(Table::record(fields))
 }
 
 #[must_use]

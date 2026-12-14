@@ -24,7 +24,7 @@ pub(super) fn render(value: &tg::Value, format: Format, width: usize) -> Text<'s
 	let print = |pretty: bool| {
 		let options = Options {
 			color: true,
-			depth: Some(0),
+			depth: Some(1),
 			indentation: pretty.then_some("  "),
 			..Default::default()
 		};

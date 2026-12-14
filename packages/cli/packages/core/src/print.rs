@@ -231,7 +231,7 @@ impl Cli {
 	) -> tg::Result<()> {
 		let output = match options.table_format() {
 			Format::Json => return write_json(value, options.indent).await,
-			Format::Table => render(value)?.render(color(), width()),
+			Format::Table => render(value)?.render(color(), options.indented(), width()),
 			_ => return Err(tg::error!("expected --print=table or --print=json")),
 		};
 		write_output(&output).await?;

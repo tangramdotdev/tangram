@@ -1526,6 +1526,7 @@ checksum = "e96a4956774c13c126a8b5af4daa79384f4d826534c95a02d76afb39e2ab64e3"
 dependencies = [
  "encode_unicode",
  "libc",
+ "unicode-width 0.2.3",
  "windows-sys 0.61.2",
 ]
 
@@ -9512,6 +9513,7 @@ name = "tangram_cli_core"
 version = "0.0.0"
 dependencies = [
  "anstream",
+ "console",
  "console-subscriber",
  "crossterm",
  "derive_more",

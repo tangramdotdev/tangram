@@ -1,4 +1,5 @@
 use {
+	console::{AnsiCodeIterator, measure_text_width},
 	crossterm::style::{Color, Stylize as _},
 	std::fmt::Display,
 	tangram_client::prelude::*,
@@ -21,6 +22,7 @@ pub struct Cell {
 	color: Option<Color>,
 	right: bool,
 	text: String,
+	value: Option<Box<tg::Value>>,
 }
 
 pub(super) struct Layout {
@@ -72,12 +74,23 @@ impl Table {
 		Ok(Self::record(fields))
 	}
 
-	pub(super) fn render(&self, color: bool, width: usize) -> String {
+	pub(super) fn render(mut self, color: bool, indent: bool, width: usize) -> String {
 		let mut widths = Vec::new();
-		for row in self.header.iter().chain(&self.rows) {
+		for row in self.header.iter_mut().chain(&mut self.rows) {
 			widths.resize(row.0.len(), 1);
-			for (width, cell) in widths.iter_mut().zip(&row.0) {
-				*width = (*width).max(cell.text.width());
+			for (width, cell) in widths.iter_mut().zip(&mut row.0) {
+				if let Some(value) = cell.value.take() {
+					let options = tg::value::print::Options {
+						color,
+						depth: Some(1),
+						indentation: indent.then_some(super::INDENTATION),
+						..Default::default()
+					};
+					cell.text = value.print(options);
+				}
+				for line in cell.text.lines() {
+					*width = (*width).max(measure_text_width(line));
+				}
 			}
 		}
 		if widths.is_empty() {
@@ -85,12 +98,11 @@ impl Table {
 		}
 		let layout = Layout::new(widths, color, width);
 		let mut output = layout.start(self.header.as_ref());
-		for row in &self.rows {
+		for mut row in self.rows {
 			if self.header.is_none() {
-				layout.record_row(row, &mut output);
-			} else {
-				output.push_str(&layout.row(row));
+				row.0[1].wrap(layout.widths[1]);
 			}
+			output.push_str(&layout.row(&row));
 		}
 		output.push_str(&layout.end());
 		output
@@ -127,13 +139,28 @@ impl Cell {
 
 	#[must_use]
 	pub fn text(value: impl Display) -> Self {
-		let text = value.to_string().replace(char::is_control, " ");
+		let text = value
+			.to_string()
+			.replace(|c: char| c.is_control() && c != '\n', " ");
 		Self {
 			bold: false,
 			color: None,
 			right: false,
 			text,
+			value: None,
 		}
+	}
+
+	#[must_use]
+	pub fn tgon(value: tg::Value) -> Self {
+		let mut cell = Self::text("");
+		cell.value = Some(Box::new(value));
+		cell
+	}
+
+	#[must_use]
+	pub fn value(&self) -> Option<&tg::Value> {
+		self.value.as_deref()
 	}
 
 	pub(super) fn header(name: &str) -> Self {
@@ -243,6 +270,48 @@ impl Cell {
 			_ => Self::text(value),
 		}
 	}
+
+	// Wrap record values without splitting graphemes or ANSI escape sequences.
+	fn wrap(&mut self, width: usize) {
+		if width < 2
+			|| self
+				.text
+				.lines()
+				.all(|line| measure_text_width(line) <= width)
+		{
+			return;
+		}
+		let mut text = String::new();
+		let mut used = 0;
+		let mut style = String::new();
+		for (part, escape) in AnsiCodeIterator::new(&self.text) {
+			if escape {
+				if part == "\x1b[0m" {
+					style.clear();
+				} else if part.ends_with('m') {
+					style.push_str(part);
+				}
+				text.push_str(part);
+				continue;
+			}
+			for grapheme in part.graphemes(true) {
+				if grapheme == "\n" || used + grapheme.width() > width {
+					if !style.is_empty() {
+						text.push_str("\x1b[0m");
+					}
+					text.push('\n');
+					text.push_str(&style);
+					used = 0;
+					if grapheme == "\n" {
+						continue;
+					}
+				}
+				text.push_str(grapheme);
+				used += grapheme.width();
+			}
+		}
+		self.text = text;
+	}
 }
 
 impl Layout {
@@ -298,72 +367,42 @@ impl Layout {
 		}
 	}
 
-	// Wrap long field values so a record always shows its complete contents.
-	fn record_row(&self, row: &Row, output: &mut String) {
-		let width = self.widths[1];
-		let value = &row.0[1];
-		if value.text.width() <= width || width < 2 {
-			output.push_str(&self.row(row));
-			return;
-		}
-		let mut label = row.0[0].clone();
-		let mut chunk = Cell {
-			bold: value.bold,
-			color: value.color,
-			right: false,
-			text: String::new(),
-		};
-		let mut used = 0;
-		for part in value.text.graphemes(true) {
-			if used + part.width() > width {
-				output.push_str(&self.row(&Row::new([label, chunk.clone()])));
-				label = Cell::text("");
-				chunk.text.clear();
-				used = 0;
-			}
-			chunk.text.push_str(part);
-			used += part.width();
-		}
-		output.push_str(&self.row(&Row::new([label, chunk])));
-	}
-
 	pub(super) fn row(&self, row: &Row) -> String {
 		let separator = self.dim("│");
-		let mut output = separator.clone();
-		for (cell, &width) in row.0.iter().zip(&self.widths) {
-			let mut text = cell.text.clone();
-			if text.width() > width {
-				let mut used = 0;
-				text = text
-					.graphemes(true)
-					.take_while(|part| {
-						used += part.width();
-						used < width
-					})
-					.collect();
-				text.push('…');
-			}
-			let padding = " ".repeat(width.saturating_sub(text.width()));
-			if self.color {
-				if let Some(color) = cell.color {
-					text = text.with(color).to_string();
-				}
-				if cell.bold {
-					text = text.bold().to_string();
-				}
-			}
-			output.push(' ');
-			if cell.right {
-				output.push_str(&padding);
-			}
-			output.push_str(&text);
-			if !cell.right {
-				output.push_str(&padding);
-			}
-			output.push(' ');
+		let mut output = String::new();
+		let mut columns = row
+			.0
+			.iter()
+			.take(self.widths.len())
+			.map(|cell| cell.text.split('\n').peekable())
+			.collect::<Vec<_>>();
+		while columns.iter_mut().any(|column| column.peek().is_some()) {
 			output.push_str(&separator);
+			for ((column, cell), &width) in columns.iter_mut().zip(&row.0).zip(&self.widths) {
+				let line = column.next().unwrap_or_default();
+				let mut text = console::truncate_str(line, width, "…").into_owned();
+				let padding = " ".repeat(width.saturating_sub(measure_text_width(&text)));
+				if self.color {
+					if let Some(color) = cell.color {
+						text = text.with(color).to_string();
+					}
+					if cell.bold {
+						text = text.bold().to_string();
+					}
+				}
+				output.push(' ');
+				if cell.right {
+					output.push_str(&padding);
+				}
+				output.push_str(&text);
+				if !cell.right {
+					output.push_str(&padding);
+				}
+				output.push(' ');
+				output.push_str(&separator);
+			}
+			output.push('\n');
 		}
-		output.push('\n');
 		output
 	}
 }
