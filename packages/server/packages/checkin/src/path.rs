@@ -147,7 +147,10 @@ impl Component {
 			referent.options.id = Some(id.into());
 			referent.options.path = Some(path.to_owned());
 
-			// Keep the tokens for remotes that the VFS holds for the resolved artifact, which a remote returned for it when it served its parent, so that the remote can authorize the resolved artifact without its containing root.
+			// Keep the remote tokens received while resolving the path, even if the VFS has not read the parent yet.
+			let mut resolved_tokens = artifact.state().tokens();
+			resolved_tokens.remove_local();
+			remote_tokens.inherit(&resolved_tokens);
 			if let Some(vfs) = &vfs {
 				remote_tokens.inherit(&vfs.remote_tokens(&referent.node.clone().into()));
 			}

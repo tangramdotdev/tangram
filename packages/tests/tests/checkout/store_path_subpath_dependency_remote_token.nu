@@ -23,7 +23,7 @@ let runner = server spawn --name runner --config {
 }
 let alice = tg --url $remote.url login --verbose --name alice | from json
 
-# Each function passes the cached child's output to a process, which reads a library inside its store path, gets the library's directory with tokens, makes a new file that depends on the directory, and checks the file out. The first gets the directory from the containing root with the tokens of the library's check in, as tgld does, and the second checks the directory in.
+# Resolve the library directory through its root as tgld does, or check it in directly before or after reading a library.
 let path = artifact {
 	tangram.ts: '
 		export const child = () => tg.directory({ lib: tg.directory({ "libfoo.a": tg.file("static"), "libfoo.so.1": tg.file("foo") }) });
@@ -31,15 +31,19 @@ let path = artifact {
 		const link = async (directory: string) => {
 			const output = tg.Directory.expect(await tg.build(child).cached(true));
 			return tg.build`
-				read -r contents < "$OUTPUT/lib/libfoo.so.1"
-				[ "$contents" = foo ] || exit 1
 				${directory}
 				file=$(tg put "tg.file({ \\"contents\\": tg.blob(\\"bar\\"), \\"dependencies\\": { \\"\${directory%%\\?*}\\": { \\"node\\": $directory, \\"options\\": { \\"name\\": \\"tgld-library-path\\" } } } })")
 				tg checkout "$file" && tg checkout --dependencies=false --force "$file" --path "$PWD/checkout"
 			`.env({ OUTPUT: output });
 		};
 
+		const readLibrary = `
+			read -r contents < "$OUTPUT/lib/libfoo.so.1"
+			[ "$contents" = foo ] || exit 1
+		`;
+
 		export const root = () => link(`
+			${readLibrary}
 			library=$(tg checkin "$OUTPUT/lib/libfoo.so.1")
 			root=
 			tokens=
@@ -56,7 +60,7 @@ let path = artifact {
 			directory=\${directory%%[,\\}]*}
 		`);
 
-		export const directory = () => link(`
+		const checkinDirectory = `
 			reference=$(tg checkin "$OUTPUT/lib")
 			tokens=
 			IFS="&"
@@ -67,7 +71,10 @@ let path = artifact {
 			done
 			unset IFS
 			directory="\${reference%%\\?*}?$tokens"
-		`);
+		`;
+
+		export const directory = () => link(readLibrary + checkinDirectory);
+		export const unreadDirectory = () => link(checkinDirectory);
 	'
 }
 
@@ -79,11 +86,11 @@ tg --url $builder.url build --remote --public --user $alice.user.id $'($path)#ch
 tg --url $remote.url --token $root_token index
 
 # Build each function on a fresh anonymous local server whose default remote is trusted and whose sandboxes read artifacts through the VFS.
-for export in [root directory] {
+for export in [root directory unreadDirectory] {
 	let local = server spawn --name $'local_($export)' --config {
 		remotes: { default: { trusted: true, url: $remote.url } },
 		vfs: true,
 	}
 	let output = tg --url $local.url build $'($path)#($export)' | complete
-	success $output $'the process should check out the file through the ($export)'
+	success $output $'the process should check out the file for ($export)'
 }
