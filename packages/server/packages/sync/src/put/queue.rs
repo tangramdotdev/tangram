@@ -8,16 +8,20 @@ use {
 		},
 	},
 	futures::{StreamExt as _, TryStreamExt as _},
-	std::sync::{
-		Arc, Mutex,
-		atomic::{AtomicUsize, Ordering},
+	std::{
+		collections::BTreeMap,
+		sync::{
+			Arc, Mutex,
+			atomic::{AtomicUsize, Ordering},
+		},
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::Outcome},
 };
 
 pub(super) struct Queue {
 	database: async_channel::Sender<DatabaseNode>,
+	deferred: Mutex<Deferred>,
 	graph: Arc<Mutex<Graph>>,
 	object: crate::priority::Queue<ObjectNode>,
 	pending_nodes: AtomicUsize,
@@ -25,6 +29,12 @@ pub(super) struct Queue {
 	sandbox: async_channel::Sender<SandboxNode>,
 	pub store_object: crate::priority::Queue<super::store::ObjectNode>,
 	pub store_process: crate::priority::Queue<super::store::ProcessNode>,
+}
+
+#[derive(Default)]
+struct Deferred {
+	objects: Vec<ObjectNode>,
+	processes: Vec<ProcessNode>,
 }
 
 pub(super) struct DatabaseNode {
@@ -39,6 +49,7 @@ pub(super) struct DatabaseNode {
 pub(super) struct ObjectNode {
 	pub available: bool,
 	pub completion: Option<tokio::sync::oneshot::Sender<()>>,
+	pub deferred: bool,
 	pub descendants: bool,
 	pub eager: bool,
 	pub id: tg::object::Id,
@@ -50,6 +61,7 @@ pub(super) struct ObjectNode {
 
 pub(super) struct ProcessNode {
 	pub available: bool,
+	pub deferred: bool,
 	pub descendants: bool,
 	pub eager: bool,
 	pub id: tg::process::Id,
@@ -83,6 +95,7 @@ impl Queue {
 	) -> Self {
 		Self {
 			database,
+			deferred: Mutex::default(),
 			graph,
 			object: crate::priority::Queue::new(usize::MAX),
 			pending_nodes: AtomicUsize::new(0),
@@ -144,6 +157,7 @@ impl Queue {
 		let node = ObjectNode {
 			available: false,
 			completion,
+			deferred: false,
 			descendants: false,
 			eager: false,
 			id,
@@ -210,7 +224,22 @@ impl Queue {
 		self.close_if_end_with_graph(&graph);
 	}
 
+	/// Hold a node whose permission search exhausted until the graph authorizes it, the destination has it, or no other node remains that could authorize it.
+	pub fn defer_object(&self, node: ObjectNode) {
+		let graph = self.graph.lock().unwrap();
+		self.deferred.lock().unwrap().objects.push(node);
+		self.close_if_end_with_graph(&graph);
+	}
+
+	/// Hold a process whose permission search exhausted until the graph authorizes it, the destination has it, or no other node remains that could authorize it.
+	pub fn defer_process(&self, node: ProcessNode) {
+		let graph = self.graph.lock().unwrap();
+		self.deferred.lock().unwrap().processes.push(node);
+		self.close_if_end_with_graph(&graph);
+	}
+
 	fn close_if_end_with_graph(&self, graph: &Graph) -> bool {
+		self.release_deferred_with_graph(graph);
 		let end = graph.end_remote() && self.pending_nodes.load(Ordering::Relaxed) == 0;
 		if end {
 			self.database.close();
@@ -222,6 +251,58 @@ impl Queue {
 		}
 
 		end
+	}
+
+	fn release_deferred_with_graph(&self, graph: &Graph) {
+		// Release every deferred node once only deferred nodes remain, because nothing else can authorize them.
+		let mut deferred = self.deferred.lock().unwrap();
+		if deferred.objects.is_empty() && deferred.processes.is_empty() {
+			return;
+		}
+		let settled = self.pending_nodes.load(Ordering::Relaxed)
+			== deferred.objects.len() + deferred.processes.len();
+
+		// Release the objects that the graph now authorizes or that the destination has.
+		let (objects, kept) = std::mem::take(&mut deferred.objects)
+			.into_iter()
+			.partition::<Vec<_>, _>(|node| {
+				settled
+					|| graph.object_remote_available(&node.id)
+					|| graph
+						.object_local_permissions(&node.id)
+						.contains(Component::sync_put_object_node_permissions())
+			});
+		deferred.objects = kept;
+
+		// Release the processes that the graph now authorizes or that the destination has.
+		let (processes, kept) = std::mem::take(&mut deferred.processes)
+			.into_iter()
+			.partition::<Vec<_>, _>(|node| {
+				settled
+					|| graph.process_remote_available(&node.id)
+					|| graph
+						.process_local_permissions(&node.id)
+						.contains(Component::sync_put_process_node_permissions())
+			});
+		deferred.processes = kept;
+		drop(deferred);
+
+		// Requeue the released nodes, which keep their pending counts.
+		for node in objects {
+			let kind = node.push_kind;
+			if self
+				.object
+				.push_ordered(node.id.clone().into(), node, kind)
+				.is_err()
+			{
+				self.decrement_pending_nodes();
+			}
+		}
+		for node in processes {
+			if self.process.push(node.id.clone().into(), node).is_err() {
+				self.decrement_pending_nodes();
+			}
+		}
 	}
 
 	fn decrement_pending_nodes(&self) {
@@ -352,6 +433,7 @@ impl Queue {
 			subject: None,
 			push_kind: None,
 			available,
+			deferred: false,
 			descendants: action.descendants,
 			eager: node.eager,
 			id: node.id,
@@ -397,6 +479,7 @@ impl Queue {
 		}
 		let node = ProcessNode {
 			available,
+			deferred: false,
 			descendants: action.descendants,
 			eager: node.eager,
 			id: node.id,
@@ -624,6 +707,7 @@ impl Component {
 		}
 
 		// Authorize only the nodes the destination still needs.
+		let mut exhausted = BTreeMap::new();
 		loop {
 			authorization_args.retain(|(position, _, resource, _)| {
 				nodes[*position].subject.is_some()
@@ -692,6 +776,9 @@ impl Component {
 					continue;
 				}
 				graph.update_object_local_permissions(&resource.node, output.permissions);
+				if output.outcome == Outcome::Exhausted {
+					exhausted.insert(resource.node.clone(), output);
+				}
 			}
 			break;
 		}
@@ -736,6 +823,30 @@ impl Component {
 					permissions = ?authorization.permissions,
 					"authorization denied"
 				);
+
+				// Defer an object whose permission search exhausted instead of reporting it missing, and fail once nothing else can authorize it.
+				if subject.is_none()
+					&& node.send
+					&& let Some(output) = exhausted.get(&node.id)
+					&& !state.graph.lock().unwrap().object_remote_missing(&node.id)
+				{
+					if node.deferred {
+						output.check_exhaustion().map_err(
+							|error| tg::error!(!error, id = %node.id, "failed to authorize the object"),
+						)?;
+					}
+					let id = node.id.clone();
+					self.sync_put_pending(state, id.clone().into()).await?;
+					let node = ObjectNode {
+						deferred: true,
+						..node
+					};
+					state.queue.defer_object(node);
+					tangram_server_core::checkpoint!(session.server, "sync.put.queue.defer", id = %id)
+						.await;
+					continue;
+				}
+
 				if node.send
 					&& (subject.is_some()
 						|| !state.graph.lock().unwrap().object_remote_missing(&node.id))
@@ -838,6 +949,7 @@ impl Component {
 		}
 
 		// Authorize only the nodes the destination still needs.
+		let mut exhausted = BTreeMap::new();
 		loop {
 			authorization_args.retain(|(resource, _)| {
 				!state
@@ -887,6 +999,9 @@ impl Component {
 					continue;
 				}
 				graph.update_process_local_permissions(&resource.node, output.permissions);
+				if output.outcome == Outcome::Exhausted {
+					exhausted.insert(resource.node.clone(), output);
+				}
 			}
 			break;
 		}
@@ -922,6 +1037,29 @@ impl Component {
 					permissions = ?authorization.permissions,
 					"authorization denied"
 				);
+
+				// Defer a process whose permission search exhausted instead of reporting it missing, and fail once nothing else can authorize it.
+				if node.send
+					&& let Some(output) = exhausted.get(&node.id)
+					&& !state.graph.lock().unwrap().process_remote_missing(&node.id)
+				{
+					if node.deferred {
+						output.check_exhaustion().map_err(
+							|error| tg::error!(!error, id = %node.id, "failed to authorize the process"),
+						)?;
+					}
+					let id = node.id.clone();
+					self.sync_put_pending(state, id.clone().into()).await?;
+					let node = ProcessNode {
+						deferred: true,
+						..node
+					};
+					state.queue.defer_process(node);
+					tangram_server_core::checkpoint!(session.server, "sync.put.queue.defer", id = %id)
+						.await;
+					continue;
+				}
+
 				if node.send && !state.graph.lock().unwrap().process_remote_missing(&node.id) {
 					state
 						.graph
