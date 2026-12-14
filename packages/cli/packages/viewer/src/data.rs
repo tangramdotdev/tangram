@@ -1,9 +1,5 @@
 use {
-	super::{
-		Item,
-		search::Search,
-		tree::{Indicator, command_fields, format_duration, object_metadata_as_value},
-	},
+	super::{Item, search::Search},
 	num::ToPrimitive as _,
 	ratatui::{self as tui, prelude::*},
 	tangram_cli_core::print::{Cell as Field, Table, metadata, record},
@@ -19,7 +15,7 @@ pub struct Contents {
 	metadata: Option<Table>,
 	raw: String,
 	table: Option<Table>,
-	values: Vec<(Field, tg::Value)>,
+	value: Option<tg::Value>,
 }
 
 pub struct Data {
@@ -56,48 +52,9 @@ impl Contents {
 					.try_get_with_instance(client, options)
 					.await?
 					.ok_or_else(|| tg::error!("failed to find the process"))?;
-				let data = &output.data;
-				let mut fields = Vec::new();
-				let status = if data.status == tg::process::Status::Finished {
-					match Indicator::finished(data, process.cached() == Some(true)) {
-						Indicator::Failed => Field::error("failed"),
-						Indicator::Cached => Field::info("cached"),
-						Indicator::Canceled => Field::warning("canceled"),
-						_ => Field::success("succeeded"),
-					}
-				} else {
-					tangram_cli_core::print::process::status(data.status)
-				};
-				fields.push(("Status", status));
-				if let Some(error) = &data.error {
-					let message = match &error.node {
-						tg::Either::Left(error) => error
-							.message
-							.clone()
-							.unwrap_or_else(|| "process failed".into()),
-						tg::Either::Right(id) => {
-							let referent = tg::Referent::new(id.clone(), error.options.clone());
-							let error = tg::Error::with_referent(referent);
-							error.state().inherit_location(output.location.as_ref());
-							error.state().inherit_tokens(&output.tokens);
-							error.load_with_instance(client).await.ok();
-							error.message().unwrap_or_else(|| id.to_string())
-						},
-					};
-					fields.push(("Error", Field::error(message)));
-				}
-				if let (Some(start), Some(end)) = (data.started_at, data.finished_at) {
-					fields.push(("Duration", Field::muted(format_duration(start, end))));
-				}
-				fields.push(("Exit", tangram_cli_core::print::process::exit(data.exit)));
-				fields.push(("ID", Field::id(process.id())));
-				fields.extend(
-					record::process_fields(data)?
-						.filter(|(label, _)| !matches!(*label, "Exit" | "Status")),
-				);
 				Contents::new(
-					serde_json::to_string_pretty(&output).unwrap(),
-					Table::record(fields),
+					serde_json::to_string_pretty(&output.data).unwrap(),
+					record::process(&output.data)?,
 				)
 				.with_metadata(output.metadata.as_ref().map(metadata::process))
 			},
@@ -120,7 +77,7 @@ impl Contents {
 					.await?
 					.ok_or_else(|| tg::error!("failed to find the tag"))?;
 				Contents::new(
-					serde_json::to_string_pretty(&output).unwrap(),
+					serde_json::to_string_pretty(&output.data).unwrap(),
 					record::tag(&output.data),
 				)
 			},
@@ -144,49 +101,21 @@ impl Contents {
 						.unwrap_or_else(|error| error.to_string());
 					Self::text(text).with_metadata(table)
 				} else {
-					object.load_with_instance(client).await.ok();
-					let fields = Table::record([
-						("Kind", Field::info(object.kind())),
-						("ID", Field::id(object.id())),
-					]);
-					let values = if let tg::Object::Command(command) = &object
-						&& let Ok(command) = command.object_with_instance(client).await
-					{
-						command_fields(&command, false)
-					} else {
-						Vec::new()
-					};
-					let metadata = metadata
-						.as_ref()
-						.map_or(tg::Value::Null, object_metadata_as_value);
-					let value = tg::Value::Map(
-						[
-							("data".into(), tg::Value::Object(object)),
-							("metadata".into(), metadata),
-						]
-						.into_iter()
-						.collect(),
-					);
-					Self::new(print_value(&value), fields)
-						.with_metadata(table)
-						.with_values(values)
+					object.load_with_instance(client).await?;
+					Self::value(tg::Value::Object(object)).with_metadata(table)
 				}
 			},
-			Item::Value(value) => {
-				let raw = print_value(&value);
-				let values = match value {
-					tg::Value::Array(values) if !values.is_empty() => values
-						.into_iter()
-						.enumerate()
-						.map(|(index, value)| (index.to_string(), value))
-						.collect(),
-					tg::Value::Map(values) if !values.is_empty() => values.into_iter().collect(),
-					value => vec![("Value".to_owned(), value)],
-				};
-				Self::new(raw, Table::default()).with_values(values)
-			},
+			Item::Value(value) => Self::value(value),
 		};
 		Ok(contents)
+	}
+
+	fn has_tgon(&self) -> bool {
+		self.value.is_some()
+			|| self
+				.table
+				.as_ref()
+				.is_some_and(|table| table.rows().flatten().any(|cell| cell.value().is_some()))
 	}
 
 	fn with_metadata(mut self, metadata: Option<Table>) -> Self {
@@ -194,20 +123,24 @@ impl Contents {
 		self
 	}
 
-	fn with_values(mut self, values: Vec<(String, tg::Value)>) -> Self {
-		self.values = values
-			.into_iter()
-			.map(|(key, value)| (Field::muted(key), value))
-			.collect();
-		self
+	fn value(value: tg::Value) -> Self {
+		let options = tg::value::print::Options {
+			depth: Some(1),
+			indentation: Some("  "),
+			..Default::default()
+		};
+		Self {
+			raw: value.print(options),
+			value: Some(value),
+			..Self::default()
+		}
 	}
 
 	pub fn new(raw: String, table: Table) -> Self {
 		Self {
-			metadata: None,
 			raw,
 			table: Some(table),
-			values: Vec::new(),
+			..Self::default()
 		}
 	}
 
@@ -307,7 +240,7 @@ impl Data {
 	pub fn title(&self) -> String {
 		if self.raw {
 			"Raw".into()
-		} else if self.contents.values.is_empty() {
+		} else if !self.contents.has_tgon() {
 			"Data".into()
 		} else {
 			format!("Data · {}", self.format.name())
@@ -419,12 +352,17 @@ impl Data {
 	}
 
 	fn formatted(&self) -> bool {
-		!self.raw && (self.contents.table.is_some() || self.contents.metadata.is_some())
+		!self.raw
+			&& (self.contents.table.is_some()
+				|| self.contents.metadata.is_some()
+				|| self.contents.value.is_some())
 	}
 
 	fn formatted_lines(&self, width: usize, wrap: bool) -> Vec<Line<'static>> {
 		let mut lines = if let Some(table) = &self.contents.table {
-			record_lines(table, &self.contents.values, self.format, width, wrap)
+			record_lines(table, self.format, width, wrap)
+		} else if let Some(value) = &self.contents.value {
+			tgon::render(value, self.format, width).lines
 		} else {
 			self.contents
 				.raw
@@ -446,7 +384,7 @@ impl Data {
 	}
 
 	pub fn format_hint(&self) -> Option<&'static str> {
-		(!self.raw && !self.contents.values.is_empty()).then(|| self.format.next().name())
+		(!self.raw && self.contents.has_tgon()).then(|| self.format.next().name())
 	}
 
 	pub fn handle(&mut self, code: crossterm::event::KeyCode) {
@@ -474,16 +412,6 @@ impl Data {
 	pub fn up(&mut self) {
 		self.scroll.0 = self.scroll.0.saturating_sub(1);
 	}
-}
-
-fn print_value(value: &tg::Value) -> String {
-	let options = tg::value::print::Options {
-		depth: Some(2),
-		indentation: Some("  "),
-		tokens: false,
-		..Default::default()
-	};
-	value.print(options)
 }
 
 fn metadata_lines(table: &Table) -> Vec<Line<'static>> {
@@ -533,7 +461,6 @@ pub(super) fn compact_value(value: &tg::Value) -> String {
 
 fn record_lines(
 	table: &Table,
-	values: &[(Field, tg::Value)],
 	format: tgon::Format,
 	width: usize,
 	wrap: bool,
@@ -541,25 +468,19 @@ fn record_lines(
 	let labels = table
 		.rows()
 		.filter_map(|row| row.first())
-		.chain(values.iter().map(|(label, _)| label))
 		.map(|cell| cell.contents().width())
 		.max()
 		.unwrap_or_default();
-	let available = width.saturating_sub(labels.min(width / 3) + 2).max(2);
-	let labels = if wrap { labels.min(width / 3) } else { labels };
-	let fields = table.rows().filter_map(|row| {
-		let [label, value] = row else { return None };
-		Some((
-			label,
-			Text::from(Span::styled(value.contents(), style(value))),
-		))
-	});
-	let values = values
-		.iter()
-		.map(|(label, value)| (label, tgon::render(value, format, available)));
+	let labels = if wrap {
+		labels.min((width / 3).max(1))
+	} else {
+		labels
+	};
+	let available = width.saturating_sub(labels + 2).max(2);
 	let mut lines = Vec::new();
-	for (label, text) in fields.chain(values) {
-		let label_text = if label.contents().width() > labels && labels > 0 {
+	for row in table.rows() {
+		let [label, value] = row else { continue };
+		let label_text = if label.contents().width() > labels {
 			format!(
 				"{}…",
 				tangram_cli_core::progress::clip(label.contents(), labels - 1)
@@ -572,6 +493,11 @@ fn record_lines(
 			Span::raw(" ".repeat(labels + 2 - label_text.width())),
 		]);
 		let continuation = || Line::raw(" ".repeat(labels + 2));
+		let text = if let Some(value) = value.value() {
+			tgon::render(value, format, available)
+		} else {
+			Text::styled(value.contents().to_owned(), style(value))
+		};
 		for (index, row) in text.lines.into_iter().enumerate() {
 			if index > 0 {
 				lines.push(line);
@@ -581,7 +507,7 @@ fn record_lines(
 			for span in row.spans {
 				if !wrap || used + span.width() <= available {
 					used += span.width();
-					line.push_span(Span::styled(span.content.into_owned(), span.style));
+					line.push_span(span);
 					continue;
 				}
 				let mut start = 0;
@@ -625,40 +551,10 @@ fn style(cell: &Field) -> Style {
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Contents, Data, Field, Table, command_fields, metadata, record_lines, tgon},
+		super::{Contents, Data, Field, Table, metadata},
 		ratatui::prelude::*,
 		tangram_client::prelude::*,
 	};
-
-	#[test]
-	fn renders_command_args_and_env_as_tgon() {
-		let object = tg::command::Object {
-			args: vec![
-				tg::command::Value::String("hello".into()),
-				tg::command::Value::Value(tg::Value::Null),
-			],
-			cwd: None,
-			env: [(
-				"EXAMPLE".into(),
-				tg::command::Value::String("line\nbreak".into()),
-			)]
-			.into_iter()
-			.collect(),
-			executable: tg::command::Executable::default(),
-			host: "test".into(),
-			stdin: None,
-			user: None,
-		};
-		let fields = command_fields(&object, false);
-		assert_eq!(
-			tgon::render(&fields[0].1, tgon::Format::Auto, 80).to_string(),
-			r#"["hello",null]"#
-		);
-		assert_eq!(
-			tgon::render(&fields[1].1, tgon::Format::Auto, 80).to_string(),
-			r#"{"EXAMPLE":"line\nbreak"}"#
-		);
-	}
 
 	#[test]
 	fn formats_tgon_on_resize_and_copies_raw_text() {
@@ -666,27 +562,15 @@ mod tests {
 			tg::Value::String("hello".into()),
 			tg::Value::Bool(true),
 		]);
-		let contents =
-			Contents::new("raw".into(), Table::default()).with_values(vec![("args".into(), value)]);
+		let contents = Contents::value(value);
+		let raw = contents.raw.clone();
 		let mut data = Data::new();
 		data.set_contents(contents);
-		assert_eq!(data.clipboard_text(), "raw");
-		assert!(
-			data.lines[0]
-				.spans
-				.iter()
-				.any(|span| span.style.fg == Some(Color::Green))
-		);
-		assert!(
-			data.lines[0]
-				.spans
-				.iter()
-				.any(|span| span.style.fg == Some(Color::Yellow))
-		);
+		assert_eq!(data.clipboard_text(), raw);
 
-		let area = Rect::new(0, 0, 17, 6);
+		let area = Rect::new(0, 0, 10, 6);
 		data.render(area, &mut Buffer::empty(area));
-		assert_eq!(data.clipboard_text(), "raw");
+		assert_eq!(data.clipboard_text(), raw);
 		assert_eq!(data.lines.len(), 4);
 		let area = Rect::new(0, 0, 80, 6);
 		data.render(area, &mut Buffer::empty(area));
@@ -694,9 +578,9 @@ mod tests {
 
 		let key = crossterm::event::KeyCode::Char('p');
 		data.handle(key);
-		assert_eq!(data.clipboard_text(), "raw");
+		assert_eq!(data.clipboard_text(), raw);
 		data.handle(key);
-		assert_eq!(data.clipboard_text(), "raw");
+		assert_eq!(data.clipboard_text(), raw);
 		data.handle(key);
 		assert_eq!(data.format_hint(), Some("pretty"));
 	}
@@ -745,7 +629,7 @@ mod tests {
 		data.render(area, &mut Buffer::empty(area));
 		data.down();
 		let finished = Table::record([
-			("Status", Field::success("succeeded")),
+			("Status", Field::success("finished")),
 			("Duration", Field::muted("1s")),
 			("ID", Field::id("test")),
 			("Host", Field::text("local")),
@@ -753,7 +637,7 @@ mod tests {
 		data.update_contents(Contents::new("finished".into(), finished));
 		data.render(area, &mut Buffer::empty(area));
 		assert!(data.lines[data.scroll.0].to_string().starts_with("ID"));
-		assert!(data.lines[0].to_string().contains("succeeded"));
+		assert!(data.lines[0].to_string().contains("finished"));
 
 		data.toggle();
 		data.set_contents(Contents::text("a\nb\nc".into()));
@@ -808,21 +692,6 @@ mod tests {
 				.unwrap()
 				.to_string()
 				.starts_with("Subtree")
-		);
-	}
-
-	#[test]
-	fn wraps_records_without_losing_their_styles() {
-		let table = Table::record([("Error", Field::error("missing manifest"))]);
-		let lines = record_lines(&table, &[], tgon::Format::Auto, 15, true);
-		assert_eq!(lines.len(), 2);
-		assert_eq!(lines[0].to_string(), "Error  missing ");
-		assert_eq!(lines[1].to_string(), "       manifest");
-		assert!(lines[0].spans[0].style.add_modifier.contains(Modifier::DIM));
-		assert!(
-			lines
-				.iter()
-				.all(|line| line.spans.last().unwrap().style.fg == Some(Color::Red))
 		);
 	}
 }

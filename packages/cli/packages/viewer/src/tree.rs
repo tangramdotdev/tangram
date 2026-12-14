@@ -104,8 +104,7 @@ struct UpdateGuard {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Indicator {
-	Cached,
+enum Indicator {
 	Canceled,
 	Error,
 	Failed,
@@ -122,7 +121,7 @@ pub struct Display {
 }
 
 impl Indicator {
-	pub(super) fn finished(data: &tg::process::Data, cached: bool) -> Self {
+	fn finished(data: &tg::process::Data) -> Self {
 		if let Some(error) = &data.error
 			&& let tg::Either::Left(error) = &error.node
 			&& matches!(error.code, Some(tg::error::Code::Cancellation))
@@ -130,8 +129,6 @@ impl Indicator {
 			Self::Canceled
 		} else if data.error.is_some() || data.exit.is_some_and(|code| code != 0) {
 			Self::Failed
-		} else if cached {
-			Self::Cached
 		} else {
 			Self::Succeeded
 		}
@@ -139,7 +136,6 @@ impl Indicator {
 
 	fn span(self, now: u128) -> Span<'static> {
 		match self {
-			Self::Cached => "◇".cyan(),
 			Self::Canceled => "⊘".yellow(),
 			Self::Error => "?".red(),
 			Self::Failed => "✗".red(),
@@ -155,10 +151,7 @@ impl Indicator {
 impl Node {
 	fn hidden(&self) -> bool {
 		self.options.collapse_process_children
-			&& matches!(
-				self.indicator,
-				Some(Indicator::Succeeded | Indicator::Cached)
-			)
+			&& matches!(self.indicator, Some(Indicator::Succeeded))
 			&& self.children.iter().all(|child| {
 				let child = child.borrow();
 				if child.is_process() {
@@ -263,6 +256,13 @@ impl Node {
 			line.push_span(title);
 		}
 		line
+	}
+
+	fn cache_label(&self) -> Option<Span<'static>> {
+		let Item::Process(process) = self.referent.as_ref()?.node() else {
+			return None;
+		};
+		(process.cached() == Some(true)).then(|| "  cached".magenta().dim())
 	}
 
 	fn duration(&self) -> Option<String> {
@@ -598,13 +598,14 @@ impl Tree {
 		if node.options.collapse_process_children
 			&& node.parent.is_some()
 			&& priority == 1
-			&& matches!(
-				node.indicator,
-				Some(Indicator::Cached | Indicator::Succeeded)
-			) {
+			&& matches!(node.indicator, Some(Indicator::Succeeded))
+		{
 			return None;
 		}
 		let mut title = node.line(now);
+		if let Some(label) = node.cache_label() {
+			title.push_span(label);
+		}
 		if !node.options.graph
 			&& let Some(duration) = node.duration()
 		{
@@ -2719,7 +2720,7 @@ impl Tree {
 					let data = output.data;
 					start = data.started_at;
 					end = data.finished_at;
-					Indicator::finished(&data, process.cached() == Some(true))
+					Indicator::finished(&data)
 				},
 			};
 			let update = move |node: Rc<RefCell<Node>>| {
@@ -2835,19 +2836,27 @@ impl Tree {
 				selected_row = Some(row);
 				line = line.bold();
 			}
-			if let Some(duration) = node.duration() {
-				let available = usize::from(rect.width).saturating_sub(duration.width() + 1);
-				if available > 10
-					&& self.scroll.1 == 0
-					&& line.width() > available
-					&& let Some(title) = line.spans.pop()
-				{
-					let width = available.saturating_sub(line.width() + 1);
-					line.push_span(Span::styled(node.compact_title(width), title.style));
-				}
-				if available > line.width() {
-					line.push_span(format!(" {duration}").dim());
-				}
+			let cache = node.cache_label();
+			let duration = node.duration();
+			let suffix_width = cache.as_ref().map_or(0, Span::width)
+				+ duration.as_ref().map_or(0, |duration| duration.width() + 1);
+			let available = usize::from(rect.width).saturating_sub(suffix_width);
+			if suffix_width > 0
+				&& available > 10
+				&& self.scroll.1 == 0
+				&& line.width() > available
+				&& let Some(title) = line.spans.pop()
+			{
+				let width = available.saturating_sub(line.width() + 1);
+				line.push_span(Span::styled(node.compact_title(width), title.style));
+			}
+			if let Some(label) = cache {
+				line.push_span(label);
+			}
+			if let Some(duration) = duration
+				&& line.width() + duration.width() + 1 < usize::from(rect.width)
+			{
+				line.push_span(format!(" {duration}").dim());
 			}
 			num_rendered_columns = num_rendered_columns.max(line.width());
 			lines.push(line);
@@ -3198,9 +3207,10 @@ fn write_line(output: &mut String, line: &Line<'_>, mut width: usize) {
 			output.push_str("\x1b[1m");
 		}
 		output.push_str(match style.fg {
-			Some(Color::Green) => "\x1b[32m",
 			Some(Color::Blue) => "\x1b[34m",
 			Some(Color::Cyan) => "\x1b[36m",
+			Some(Color::Green) => "\x1b[32m",
+			Some(Color::Magenta) => "\x1b[35m",
 			Some(Color::Red) => "\x1b[31m",
 			Some(Color::Yellow) => "\x1b[33m",
 			_ => "",
@@ -3225,7 +3235,7 @@ fn seconds() -> i64 {
 		.unwrap_or_default()
 }
 
-pub(super) fn format_duration(start: i64, end: i64) -> String {
+fn format_duration(start: i64, end: i64) -> String {
 	let elapsed = end.saturating_sub(start).max(0);
 	match elapsed {
 		0 => "<1s".into(),
@@ -3322,10 +3332,7 @@ fn command_handle(command: tg::process::data::Command) -> tg::Result<tg::Command
 	Ok(tg::Command::with_object(object))
 }
 
-pub(super) fn command_fields(
-	object: &tg::command::Object,
-	inline: bool,
-) -> Vec<(String, tg::Value)> {
+fn command_fields(object: &tg::command::Object, inline: bool) -> Vec<(String, tg::Value)> {
 	let argument = |arg: &tg::command::Value| {
 		if !inline {
 			return arg.clone().into_value();
@@ -3465,7 +3472,7 @@ async fn get_object_metadata_as_value(
 	Ok(object_metadata_as_value(&metadata))
 }
 
-pub(super) fn object_metadata_as_value(metadata: &tg::object::Metadata) -> tg::Value {
+fn object_metadata_as_value(metadata: &tg::object::Metadata) -> tg::Value {
 	let node = [
 		("size".into(), metadata.node.size.to_f64().unwrap().into()),
 		("solvable".into(), metadata.node.solvable.into()),

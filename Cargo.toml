@@ -250,6 +250,7 @@ byteorder = "1"
 bytes = { version = "1", features = ["serde"] }
 cc = "1"
 clap = { version = "4", features = ["derive", "env", "string"] }
+console = "0.16"
 console-subscriber = "0.5"
 crossbeam-channel = "0.5"
 crossterm = { version = "0.29", features = ["event-stream"] }
