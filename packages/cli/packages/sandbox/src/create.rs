@@ -64,6 +64,8 @@ pub struct TimeToStop {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate_referent()?;
+
 	// Resolve the sandbox settings.
 	let client = cli.client().await?;
 	let cpu = crate::cpu(&args.arg);
@@ -92,7 +94,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map_err(|error| tg::error!(!error, "failed to create the sandbox"))?;
 
 	// Print the sandbox referent.
-	Cli::print_referent(&sandbox.to_referent(), &args.print);
+	Cli::print_referent(&sandbox.to_referent(), &args.print)?;
 
 	Ok(())
 }

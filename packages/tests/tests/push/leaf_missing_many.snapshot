@@ -2,13 +2,13 @@
   "node": {
     "size": 280,
     "solvable": false,
-    "solved": true,
+    "solved": true
   },
   "subtree": {
     "count": 11,
     "depth": 3,
     "size": 850,
     "solvable": false,
-    "solved": true,
-  },
+    "solved": true
+  }
 }

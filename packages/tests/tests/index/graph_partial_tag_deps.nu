@@ -36,21 +36,21 @@ let path = artifact {
 }
 let id = tg --url $local.url checkin --no-tokens $path | referent node
 tg --url $local.url index
-let metadata = tg --url $local.url object metadata --pretty $id
+let metadata = tg --url $local.url object metadata --indent $id
 snapshot --name metadata $metadata '
 	{
 	  "node": {
 	    "size": 239,
 	    "solvable": false,
-	    "solved": true,
+	    "solved": true
 	  },
 	  "subtree": {
 	    "count": 17,
 	    "depth": 6,
 	    "size": 1929,
 	    "solvable": true,
-	    "solved": true,
-	  },
+	    "solved": true
+	  }
 	}
 '
 
@@ -59,5 +59,5 @@ tg --url $local.url remote put push $remote.url
 tg --url $local.url push --remote=push $id
 tg --url $remote.url tag dep $dep_id
 tg --url $remote.url index
-let remote_metadata = tg --url $remote.url object metadata --pretty $id
+let remote_metadata = tg --url $remote.url object metadata --indent $id
 assert equal $remote_metadata $metadata

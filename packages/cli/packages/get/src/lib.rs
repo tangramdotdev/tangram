@@ -1,4 +1,8 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{Cli, print::Table},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get a reference.
 #[derive(Clone, Debug, usage::Args)]
@@ -114,7 +118,8 @@ pub(crate) async fn print_get_output(
 					.map_err(|error| tg::error!(!error, user = %user, "failed to get the user"))?
 					.ok_or_else(|| tg::error!(user = %user, "failed to find the user"))?;
 				let data = user.data;
-				cli.print_serde(data, print).await?;
+				cli.print_table(&data, print, |data| Ok(tangram_cli_user::get::render(data)))
+					.await?;
 			},
 			tg::id::Kind::Group => {
 				let client = cli.client().await?;
@@ -131,7 +136,10 @@ pub(crate) async fn print_get_output(
 					.map_err(|error| tg::error!(!error, group = %group, "failed to get the group"))?
 					.ok_or_else(|| tg::error!(group = %group, "failed to find the group"))?;
 				let data = group.data;
-				cli.print_serde(data, print).await?;
+				cli.print_table(&data, print, |data| {
+					Ok(tangram_cli_group::get::render(data))
+				})
+				.await?;
 			},
 			tg::id::Kind::Organization => {
 				let client = cli.client().await?;
@@ -152,7 +160,10 @@ pub(crate) async fn print_get_output(
 						|| tg::error!(organization = %organization, "failed to find the organization"),
 					)?;
 				let data = organization.data;
-				cli.print_serde(data, print).await?;
+				cli.print_table(&data, print, |data| {
+					Ok(tangram_cli_organization::get::render(data))
+				})
+				.await?;
 			},
 			tg::id::Kind::Secret => {
 				let client = cli.client().await?;
@@ -169,7 +180,10 @@ pub(crate) async fn print_get_output(
 						|error| tg::error!(!error, secret = %secret, "failed to get the secret"),
 					)?
 					.ok_or_else(|| tg::error!(secret = %secret, "failed to find the secret"))?;
-				cli.print_serde(secret.data, print).await?;
+				cli.print_table(&secret.data, print, |data| {
+					Ok(tangram_cli_secret::get::render(data))
+				})
+				.await?;
 			},
 			tg::id::Kind::Tag => {
 				let client = cli.client().await?;
@@ -190,7 +204,8 @@ pub(crate) async fn print_get_output(
 					location: _,
 					tokens: _,
 				} = tag;
-				cli.print_serde(data, print).await?;
+				cli.print_table(&data, print, |data| Ok(tangram_cli_tag::get::render(data)))
+					.await?;
 			},
 			tg::id::Kind::Sandbox => {
 				let options = tg::referent::Options {
@@ -208,11 +223,11 @@ pub(crate) async fn print_get_output(
 				tangram_cli_sandbox::get::run(cli, args).await?;
 			},
 			_ => {
-				cli.print_serde(id, print).await?;
+				cli.print_table(&id, print, Table::fields).await?;
 			},
 		},
 		tg::get::Node::Pointer(pointer) => {
-			cli.print_serde(pointer, print).await?;
+			cli.print_table(&pointer, print, Table::fields).await?;
 		},
 	}
 	Ok(())

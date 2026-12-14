@@ -25,7 +25,7 @@ let path = artifact {
 let output = tg --token $alice.token build --detach --verbose $path | from json
 let parent = $output.process | split row '?' | first
 tg --token $alice.token process wait $parent | ignore
-let child = tg --token $alice.token process output $parent | from json
+let child = tg --token $alice.token process output --json $parent | from json
 tg index
 
 # The child's creator is its parent, and its owner is the parent's owner.

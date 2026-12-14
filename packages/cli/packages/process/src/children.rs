@@ -2,7 +2,10 @@ use {
 	futures::{StreamExt as _, TryStreamExt as _},
 	serde_with::serde_as,
 	std::time::Duration,
-	tangram_cli_core::Cli,
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row},
+	},
 	tangram_client::prelude::*,
 	tangram_util::serde::SeekFromNumberOrString,
 	usage_rs as usage,
@@ -99,8 +102,13 @@ pub(crate) async fn run_inner(
 				child.without_location_and_tokens()
 			}
 		});
-	cli.print_serde_stream(stream.boxed(), options.print)
-		.await?;
+	cli.print_stream(
+		stream.boxed(),
+		options.print,
+		[("Process", 58), ("Cached", 6)],
+		|child| Row::new([Cell::id(&child.process.node), Cell::boolean(child.cached)]),
+	)
+	.await?;
 	Ok(())
 }
 

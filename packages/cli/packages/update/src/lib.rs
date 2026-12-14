@@ -1,11 +1,12 @@
 use {
-	anstream::println,
-	crossterm::style::Stylize as _,
 	std::{
 		collections::{BTreeMap, BTreeSet, HashMap},
 		path::{Path, PathBuf},
 	},
-	tangram_cli_core::Cli,
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row, Table},
+	},
 	tangram_client::prelude::*,
 	usage_rs as usage,
 };
@@ -15,9 +16,6 @@ use {
 pub struct Args {
 	#[usage(flatten)]
 	pub checkin: tangram_cli_checkin::Options,
-
-	#[usage(long)]
-	pub json: bool,
 
 	#[usage(default = ".")]
 	pub path: PathBuf,
@@ -194,6 +192,8 @@ pub fn format_referrer<T>(referrer: &tg::Referent<T>) -> String {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate_table()?;
+
 	let client = cli.client().await?;
 
 	// Canonicalize the path's parent.
@@ -236,30 +236,34 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	// Print the updates.
 	let updates = create_updates(old_lock.as_ref(), new_lock.as_ref(), &root);
-	if args.json {
-		cli.print_serde(updates, args.print).await?;
-	} else {
-		for updated in updates {
-			let referrer = format_referrer(&updated.pattern);
-			match (updated.old, updated.new) {
-				(Some(old), Some(new)) => {
-					println!(
-						"{} updated {old} to {new}, required by {referrer}",
-						"↑".blue()
-					);
-				},
-				(None, Some(new)) => {
-					println!("{} added {new}, required by {referrer}", "+".green());
-				},
-				(Some(old), None) => {
-					println!("{} removed {old}, required by {referrer}", "-".red());
-				},
-				(None, None) => (),
-			}
-		}
-	}
+	cli.print_table(updates.as_slice(), args.print, |items| Ok(render(items)))
+		.await?;
 
 	Ok(())
+}
+
+fn render(updates: &[Update]) -> Table {
+	if updates.is_empty() {
+		return Table::default();
+	}
+
+	let mut table = Table::new(["Change", "From", "To", "Required by"]);
+	for update in updates {
+		let change = match (&update.old, &update.new) {
+			(None, None) => continue,
+			(None, Some(_)) => Cell::success("+ added"),
+			(Some(_), None) => Cell::error("- removed"),
+			(Some(_), Some(_)) => Cell::info("↑ updated"),
+		};
+		table.push(Row::new([
+			change,
+			update.old.as_ref().map_or_else(Cell::empty, Cell::text),
+			update.new.as_ref().map_or_else(Cell::empty, Cell::text),
+			Cell::muted(format_referrer(&update.pattern)),
+		]));
+	}
+
+	table
 }
 
 fn try_read_lockfile(path: &Path) -> tg::Result<Option<Vec<u8>>> {

@@ -14,7 +14,7 @@ let path = artifact {
 		tg build --detach --env-string VALUE=original $path | str trim
 	}
 	tg wait $original | ignore
-	assert equal (tg output $original | from json) original
+	assert equal (tg output --json $original | from json) original
 	let original_data = tg get $original | from json
 
 	# A plain run does not inherit the original sandbox options.
@@ -24,7 +24,7 @@ let path = artifact {
 	let sandbox = tg sandbox create | str trim
 	let spawned = tg spawn $"--sandbox=($sandbox)" --env-string VALUE=spawn $original | str trim
 	tg wait $spawned | ignore
-	assert equal (tg output $spawned | from json) spawn
+	assert equal (tg output --json $spawned | from json) spawn
 	let spawned_data = tg get $spawned | from json
 	assert equal $spawned_data.sandbox ($sandbox | referent node)
 	tg sandbox destroy $sandbox
@@ -32,7 +32,7 @@ let path = artifact {
 	# A build creates its own sandbox and applies the CLI environment and cache options.
 	let built = tg build --detach --cached=false --env-string VALUE=build $original | str trim
 	tg wait $built | ignore
-	assert equal (tg output $built | from json) build
+	assert equal (tg output --json $built | from json) build
 	let built_data = tg get $built | from json
 	assert ($built != $original)
 	assert ($built_data.sandbox != $original_data.sandbox)

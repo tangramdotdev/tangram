@@ -16,12 +16,12 @@ let artifact = '
 	})
 '
 let graph = tg put --no-tokens $artifact | referent node
-let output = tg get $"graph=($graph)&index=0&kind=directory" --no-tokens --pretty | complete
+let output = tg get $"graph=($graph)&index=0&kind=directory" --no-tokens --indent | complete
 success $output
 assert equal ($output.stdout | lines) [
 	"{"
 	$'  "graph": "($graph)",'
 	'  "index": 0,'
-	'  "kind": "directory",'
+	'  "kind": "directory"'
 	"}"
 ]

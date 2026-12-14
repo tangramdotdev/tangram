@@ -1,10 +1,10 @@
 {
   "declarations": [
     {
+      "kind": "function",
       "comment": {
         "text": "Greet someone."
       },
-      "kind": "function",
       "location": {
         "module": 0,
         "range": [
@@ -44,8 +44,8 @@
       }
     },
     {
-      "constant": true,
       "kind": "variable",
+      "constant": true,
       "location": {
         "module": 0,
         "range": [

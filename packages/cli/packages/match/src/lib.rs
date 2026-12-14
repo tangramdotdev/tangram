@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Match specifiers.
 #[derive(Clone, Debug, usage::Args)]
@@ -64,9 +71,22 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	}
 	.map_err(|error| tg::error!(!error, pattern = %args.pattern, "failed to match entries"))?;
 	if args.output.verbose {
-		cli.print_serde(output, args.print).await?;
+		cli.print_table(&output, args.print, Table::fields).await?;
 	} else {
-		cli.print_serde(output.data, args.print).await?;
+		cli.print_table(&output.data, args.print, |items| {
+			let mut table = Table::new(["Specifier", "ID", "Target"]);
+			for item in items {
+				table.push(Row::new([
+					Cell::text(&item.specifier),
+					Cell::id(&item.node.node),
+					item.target
+						.as_ref()
+						.map_or_else(Cell::empty, |target| Cell::id(&target.node)),
+				]));
+			}
+			Ok(table)
+		})
+		.await?;
 		if let Some(cursor) = output.cursor {
 			cli.print_info_message(&format!("Next cursor: {cursor}"));
 		}

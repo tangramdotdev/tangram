@@ -1,6 +1,7 @@
 {
   "declarations": [
     {
+      "kind": "function",
       "comment": {
         "examples": [
           "add(1, 2);"
@@ -13,7 +14,6 @@
         ],
         "text": "Add two numbers."
       },
-      "kind": "function",
       "location": {
         "module": 0,
         "range": [
@@ -53,11 +53,11 @@
       }
     },
     {
+      "kind": "function",
       "comment": {
         "deprecated": "Use add with a negative number instead.",
         "text": "Subtract two numbers."
       },
-      "kind": "function",
       "location": {
         "module": 0,
         "range": [
@@ -92,10 +92,10 @@
       }
     },
     {
+      "kind": "function",
       "comment": {
         "text": "Echo a string."
       },
-      "kind": "function",
       "location": {
         "module": 0,
         "range": [
@@ -123,10 +123,10 @@
       }
     },
     {
+      "kind": "function",
       "comment": {
         "text": "Echo a number."
       },
-      "kind": "function",
       "location": {
         "module": 0,
         "range": [
@@ -256,11 +256,11 @@
       }
     },
     {
+      "kind": "variable",
       "comment": {
         "text": "A greeting."
       },
       "constant": true,
-      "kind": "variable",
       "location": {
         "module": 0,
         "range": [
@@ -398,6 +398,27 @@
       "name": "Color"
     },
     {
+      "kind": "interface",
+      "comment": {
+        "text": "A shape."
+      },
+      "extends": [
+        {
+          "kind": "reference",
+          "value": {
+            "name": "Base"
+          }
+        }
+      ],
+      "location": {
+        "module": 0,
+        "range": [
+          42,
+          0,
+          50,
+          1
+        ]
+      },
       "callSignatures": [
         {
           "location": {
@@ -424,9 +445,6 @@
           }
         }
       ],
-      "comment": {
-        "text": "A shape."
-      },
       "constructSignatures": [
         {
           "location": {
@@ -458,14 +476,6 @@
           }
         }
       ],
-      "extends": [
-        {
-          "kind": "reference",
-          "value": {
-            "name": "Base"
-          }
-        }
-      ],
       "indexSignatures": [
         {
           "key": {
@@ -479,17 +489,6 @@
           }
         }
       ],
-      "kind": "interface",
-      "location": {
-        "module": 0,
-        "range": [
-          42,
-          0,
-          50,
-          1
-        ]
-      },
-      "name": "Shape",
       "properties": [
         {
           "comment": {
@@ -557,6 +556,7 @@
           }
         }
       ],
+      "name": "Shape",
       "typeParameters": [
         {
           "default": {
@@ -886,6 +886,7 @@
       }
     },
     {
+      "kind": "class",
       "comment": {
         "text": "A dog."
       },
@@ -961,7 +962,6 @@
           }
         }
       ],
-      "kind": "class",
       "location": {
         "module": 0,
         "range": [
@@ -1142,12 +1142,12 @@
       ]
     },
     {
+      "kind": "namespace",
       "exports": {
         "inner": [
           20
         ]
       },
-      "kind": "namespace",
       "location": {
         "module": 0,
         "range": [
@@ -1160,8 +1160,8 @@
       "name": "Space"
     },
     {
-      "constant": true,
       "kind": "variable",
+      "constant": true,
       "location": {
         "module": 0,
         "range": [

@@ -11,21 +11,21 @@ let temp_file = mktemp --tmpdir
 
 let id = cat $temp_file | tg --url $local.url write --no-tokens | referent node
 tg --url $local.url index
-let metadata = tg --url $local.url object metadata --pretty $id
+let metadata = tg --url $local.url object metadata --indent $id
 snapshot --name metadata $metadata '
 	{
 	  "node": {
 	    "size": 15,
 	    "solvable": false,
-	    "solved": true,
+	    "solved": true
 	  },
 	  "subtree": {
 	    "count": 1,
 	    "depth": 1,
 	    "size": 15,
 	    "solvable": false,
-	    "solved": true,
-	  },
+	    "solved": true
+	  }
 	}
 '
 
@@ -33,6 +33,6 @@ snapshot --name metadata $metadata '
 tg --url $local.url remote put push $remote.url
 tg --url $local.url push --remote=push $id
 tg --url $remote.url index
-let remote_metadata = tg --url $remote.url object metadata --pretty $id
+let remote_metadata = tg --url $remote.url object metadata --indent $id
 assert equal $remote_metadata $metadata
 

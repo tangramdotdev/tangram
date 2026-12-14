@@ -20,6 +20,12 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	if args.output.verbose {
+		args.print.validate_table()?;
+	} else {
+		args.print.validate_string()?;
+	}
+
 	let value = crate::value::read().await?;
 	let checksum = crate::value::checksum(&value, args.algorithm);
 	let client = cli.client().await?;
@@ -36,9 +42,12 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		)?
 		.ok_or_else(|| tg::error!(secret = %args.secret.node, "failed to find the secret"))?;
 	if args.output.verbose {
-		cli.print_serde(output.data, args.print).await?;
+		cli.print_table(&output.data, args.print, |data| {
+			Ok(super::get::render(data))
+		})
+		.await?;
 	} else {
-		Cli::print_display(checksum);
+		Cli::print_string(checksum, &args.print)?;
 	}
 	Ok(())
 }

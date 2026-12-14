@@ -7,6 +7,7 @@ pub mod destroy;
 pub mod get;
 pub mod init;
 pub mod list;
+mod print;
 pub mod run;
 pub mod serve;
 pub mod start;

@@ -24,7 +24,7 @@ tg --url $remote.url wait $child | ignore
 tg --url $remote.url index
 tg --url $local.url pull --no-process-output-objects $child | ignore
 tg --url $local.url index
-let file = tg --url $local.url process output --local $child | from json | get value
+let file = tg --url $local.url process output --json --local $child | from json | get value
 assert not ($file | str contains 'location=local') "the output should not inherit the process's local location"
 let output = tg --url $local.url build $path
 snapshot $output '"hello"'

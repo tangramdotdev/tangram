@@ -39,7 +39,7 @@ let blb_id = $output | from json | get 0
 
 # Index the local server to get the expected metadata.
 tg --url $local.url index
-let expected_metadata = tg --url $local.url object metadata $dir_id --pretty
+let expected_metadata = tg --url $local.url object metadata $dir_id --indent
 
 # Put only the directory to the remote server (file is missing).
 tg --url $local.url get --bytes $dir_id | tg --url $remote.url put --no-tokens --bytes --kind dir | referent node
@@ -53,14 +53,14 @@ failure $output "file should NOT exist on remote server"
 
 # Index and check metadata - should be incomplete.
 tg --url $remote.url index
-let incomplete_metadata = tg --url $remote.url object metadata $dir_id --pretty
+let incomplete_metadata = tg --url $remote.url object metadata $dir_id --indent
 snapshot --name incomplete_metadata $incomplete_metadata '
 	{
 	  "node": {
 	    "size": 61,
 	    "solvable": false,
-	    "solved": true,
-	  },
+	    "solved": true
+	  }
 	}
 '
 
@@ -69,14 +69,14 @@ tg --url $local.url get --bytes $fil_id | tg --url $remote.url put --no-tokens -
 
 # Index and check metadata - should still be incomplete because blob is missing.
 tg --url $remote.url index
-let partial_metadata = tg --url $remote.url object metadata $dir_id --pretty
+let partial_metadata = tg --url $remote.url object metadata $dir_id --indent
 snapshot --name partial_metadata $partial_metadata '
 	{
 	  "node": {
 	    "size": 61,
 	    "solvable": false,
-	    "solved": true,
-	  },
+	    "solved": true
+	  }
 	}
 '
 
@@ -85,21 +85,21 @@ tg --url $local.url get --bytes $blb_id | tg --url $remote.url put --no-tokens -
 
 # Index and check metadata - should now be complete.
 tg --url $remote.url index
-let complete_metadata = tg --url $remote.url object metadata $dir_id --pretty
+let complete_metadata = tg --url $remote.url object metadata $dir_id --indent
 snapshot --name complete_metadata $complete_metadata '
 	{
 	  "node": {
 	    "size": 61,
 	    "solvable": false,
-	    "solved": true,
+	    "solved": true
 	  },
 	  "subtree": {
 	    "count": 3,
 	    "depth": 3,
 	    "size": 119,
 	    "solvable": false,
-	    "solved": true,
-	  },
+	    "solved": true
+	  }
 	}
 '
 
@@ -112,7 +112,7 @@ tg --url $local.url push --remote=push $dir_id
 
 # Index the other server and verify metadata matches.
 tg --url $local_other.url index
-let other_metadata = tg --url $local_other.url object metadata $dir_id --pretty
+let other_metadata = tg --url $local_other.url object metadata $dir_id --indent
 
 # All three servers should have identical metadata.
 assert equal $other_metadata $expected_metadata

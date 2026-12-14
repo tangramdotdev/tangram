@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Wait for a sandbox to be destroyed.
 #[derive(Clone, Debug, usage::Args)]
@@ -36,6 +43,12 @@ pub async fn run_inner(cli: &mut Cli, sandbox: tg::Sandbox, options: Options) ->
 		.wait_with_instance(&client, options_)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to wait for the sandbox"))?;
-	cli.print_serde(outcome.to_data(), options.print).await?;
+	cli.print_table(&outcome.to_data(), options.print, |data| {
+		if data.error.is_some() {
+			return Table::fields(data);
+		}
+		Ok(Table::record([("Result", Cell::success("success"))]))
+	})
+	.await?;
 	Ok(())
 }

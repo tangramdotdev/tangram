@@ -21,7 +21,7 @@ let source = tg --url $remote.url tag get example/1.0.0 | from json
 assert equal $source.target.kind object
 let tag = $"example/builds/1.0.0/default/($host)"
 let process = tg --url $remote.url tag get $tag | from json | get target.id
-assert equal (tg --url $remote.url process output $process | from json) hello
+assert equal (tg --url $remote.url process output --json $process | from json) hello
 
 # Publishing to an otherwise identical server without anonymous ownership cannot claim a group.
 let restricted = server spawn --name restricted --config {

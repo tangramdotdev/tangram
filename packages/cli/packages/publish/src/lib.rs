@@ -6,7 +6,10 @@ use {
 		collections::{BTreeMap, BTreeSet, HashMap},
 		path::{Path, PathBuf},
 	},
-	tangram_cli_core::Cli,
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row, Table},
+	},
 	tangram_client::prelude::*,
 	usage_rs as usage,
 };
@@ -39,6 +42,9 @@ pub struct Args {
 	/// The paths of the packages to publish.
 	#[usage(default = ".")]
 	pub paths: Vec<PathBuf>,
+
+	#[usage(flatten)]
+	pub print: tangram_cli_core::print::Options,
 
 	/// Grant public read access.
 	#[usage(long)]
@@ -209,8 +215,27 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	// Print the plan if this is a dry run.
 	if args.dry_run {
-		cli.print_serde(&plan, tangram_cli_core::print::Options::default())
-			.await?;
+		cli.print_table(&plan, args.print, |plan| {
+			let mut table = Table::new(["Tag", "ID", "Path", "Builds"]);
+			for step in plan {
+				let items = match step {
+					Step::Cycle(items) => items.as_slice(),
+					Step::Item(item) => std::slice::from_ref(item),
+				};
+				for item in items {
+					table.push(Row::new([
+						Cell::text(&item.tag),
+						Cell::id(&item.referent.node),
+						item.path
+							.as_ref()
+							.map_or_else(Cell::empty, |path| Cell::text(path.display())),
+						Cell::number(item.builds.len()),
+					]));
+				}
+			}
+			Ok(table)
+		})
+		.await?;
 		return Ok(());
 	}
 

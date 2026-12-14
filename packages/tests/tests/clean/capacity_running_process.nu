@@ -60,5 +60,5 @@ failure $get 'the old object should be removed'
 success (timeout 60s sh -c 'echo resume > "$1"' sh $resume | complete) 'the process should resume'
 let outcome = tg wait $process | from json
 assert equal $outcome.exit 0 'the process should succeed'
-let output = tg output $process | from json
+let output = tg output --json $process | from json
 assert equal (tg cat $output.value) $contents 'the output should be readable'

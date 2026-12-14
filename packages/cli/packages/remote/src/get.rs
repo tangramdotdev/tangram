@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get a remote.
 #[derive(Clone, Debug, usage::Args)]
@@ -23,6 +30,15 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, remote = %args.remote, "failed to get the remote"))?
 		.ok_or_else(|| tg::error!(remote = %args.remote, "failed to find the remote"))?;
-	cli.print_serde(output.data, args.print).await?;
+	cli.print_table(&output.data, args.print, |data| {
+		Ok(Table::record([
+			("ID", Cell::id(&data.id)),
+			("Name", Cell::text(&data.name)),
+			("URL", Cell::text(&data.url)),
+			("Principal", Cell::text(&data.principal)),
+			("Trusted", Cell::boolean(data.trusted)),
+		]))
+	})
+	.await?;
 	Ok(())
 }

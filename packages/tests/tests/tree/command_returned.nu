@@ -22,7 +22,7 @@ let path = artifact {
 
 let id = tg build --no-tokens --detach ($path | path join 'c') | referent node
 let output = tg wait $id
-snapshot $output '{"exit":0,"output":42}'
+snapshot $output '{"exit":0,"output":42.0}'
 
 let output = tg view $id --mode inline --expand-processes --depth 1
 

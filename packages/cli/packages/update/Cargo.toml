@@ -17,9 +17,7 @@ doctest = false
 workspace = true
 
 [dependencies]
-anstream = { workspace = true }
 usage-rs = { workspace = true }
-crossterm = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tangram_cli_checkin = { workspace = true }

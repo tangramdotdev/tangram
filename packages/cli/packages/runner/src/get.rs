@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get a runner.
 #[derive(Clone, Debug, usage::Args)]
@@ -25,7 +32,17 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.ok_or_else(|| tg::error!(%runner, "failed to find the runner"))?;
 	let tg::runner::get::Output { data, location } = output;
 	cli.print_location_and_tokens(location.as_ref(), &tg::authorization::Tokens::default())?;
-	cli.print_serde(data, args.print).await?;
+	cli.print_table(&data, args.print, |data| {
+		Ok(Table::record([
+			("ID", Cell::id(&data.id)),
+			("Created", Cell::timestamp(data.created_at)),
+			(
+				"Owner",
+				data.owner.as_ref().map_or_else(Cell::empty, Cell::text),
+			),
+		]))
+	})
+	.await?;
 
 	Ok(())
 }

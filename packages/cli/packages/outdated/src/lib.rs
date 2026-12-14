@@ -1,8 +1,9 @@
 use {
-	anstream::println,
-	crossterm::style::Stylize as _,
 	std::{collections::HashSet, path::PathBuf},
-	tangram_cli_core::Cli,
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Row, Table},
+	},
 	tangram_cli_update::{find_root, normalize_root, try_read_lock},
 	tangram_client::prelude::*,
 	usage_rs as usage,
@@ -11,9 +12,6 @@ use {
 /// Get a package's outdated dependencies.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[usage(long)]
-	pub json: bool,
-
 	#[usage(default = ".")]
 	pub path: PathBuf,
 
@@ -153,46 +151,33 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		)
 	});
 
-	if args.json {
-		cli.print_serde(output, args.print).await?;
-	} else {
-		for entry in output {
-			let referrer = tangram_cli_update::format_referrer(&entry.referrer);
-			match (&entry.compatible, &entry.latest) {
-				(Some(compatible), Some(latest)) if compatible != &entry.current => {
-					println!(
-						"{} {} -> {} (latest {}) referrer {}",
-						"↑".blue(),
-						entry.current,
-						compatible,
-						latest,
-						referrer
-					);
-				},
-				(Some(_), Some(latest)) => {
-					println!(
-						"{} {} is latest compatible (newest {}) referrer {}",
-						"!".red(),
-						entry.current,
-						latest,
-						referrer
-					);
-				},
-				(None, Some(latest)) => {
-					println!(
-						"{} {} has no compatible update (newest {}) referrer {}",
-						"!".red(),
-						entry.current,
-						latest,
-						referrer
-					);
-				},
-				_ => (),
-			}
-		}
-	}
+	cli.print_table(output.as_slice(), args.print, |items| Ok(render(items)))
+		.await?;
 
 	Ok(())
+}
+
+fn render(output: &[Entry]) -> Table {
+	if output.is_empty() {
+		return Table::default();
+	}
+
+	let mut table = Table::new(["Current", "Compatible", "Latest", "Referrer"]);
+	for entry in output {
+		let compatible = match &entry.compatible {
+			Some(value) if value != &entry.current => Cell::info(format!("↑ {value}")),
+			Some(_) => Cell::warning("latest compatible"),
+			None => Cell::error("none"),
+		};
+		table.push(Row::new([
+			Cell::text(&entry.current),
+			compatible,
+			entry.latest.as_ref().map_or_else(Cell::empty, Cell::text),
+			Cell::muted(tangram_cli_update::format_referrer(&entry.referrer)),
+		]));
+	}
+
+	table
 }
 
 fn create_graph(lock: &tg::graph::data::Leaf, path: PathBuf) -> Graph {

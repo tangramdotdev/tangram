@@ -30,7 +30,7 @@ let outer_path = artifact {
 # Checkin outer package and verify the snapshot.
 let id = tg checkin --no-tokens $outer_path | referent node
 tg index
-let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
+let object = tg object get --blobs --depth=inf --no-tokens --indent $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({

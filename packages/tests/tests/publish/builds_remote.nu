@@ -28,7 +28,7 @@ let output = tg --url $local.url publish --host $host $path | complete
 success $output "the publish should succeed"
 let remote_target = tg --url $remote.url tag get $tag | from json | get target.id
 assert ($remote_target | str starts-with 'pcs_') "the remote build tag should target a process"
-assert equal (tg --url $remote.url process output $remote_target | from json) "default"
+assert equal (tg --url $remote.url process output --json $remote_target | from json) "default"
 let local_target = tg --url $local.url tag get $tag | from json | get target.id
 assert equal $local_target $remote_target "the local build tag should target the same process"
 
@@ -52,6 +52,6 @@ let output = tg --url $local.url publish --host $host $path | complete
 success $output "the publish should succeed"
 let destination_target = tg --url $destination.url tag get $tag | from json | get target.id
 assert ($destination_target | str starts-with 'pcs_') "the destination build tag should target a process"
-assert equal (tg --url $destination.url process output $destination_target | from json) "default"
+assert equal (tg --url $destination.url process output --json $destination_target | from json) "default"
 let local_target = tg --url $local.url tag get $tag | from json | get target.id
 assert equal $local_target $destination_target "the local build tag should target the same process"

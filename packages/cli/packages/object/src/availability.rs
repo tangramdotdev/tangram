@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get an object's availability.
 #[derive(Clone, Debug, usage::Args)]
@@ -43,6 +50,9 @@ pub async fn run_inner(
 		.availability_with_instance(&client, options_)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the object's availability"))?;
-	cli.print_serde(output, options.print).await?;
+	cli.print_table(&output, options.print, |data| {
+		Ok(Table::record([("Subtree", Cell::boolean(data.subtree))]))
+	})
+	.await?;
 	Ok(())
 }

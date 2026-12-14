@@ -11,5 +11,5 @@ let directory = artifact {
 	} input)
 }
 let id = tg checkin --no-tokens $directory | referent node
-let object = tg get --depth 2 --no-tokens --pretty $id
+let object = tg get --depth 2 --no-tokens --indent $id
 assert ($object | str contains './dependency') 'the sharded dependency was not preserved'

@@ -1,8 +1,18 @@
-use {tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Decode an authorization token without verifying its signature.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub print: tangram_cli_core::print::Options,
+
 	pub token: tg::authorization::Token,
 }
 
@@ -26,7 +36,7 @@ struct Output {
 	sync: Option<tg::sync::Id>,
 }
 
-pub fn run(args: Args) -> tg::Result<()> {
+pub async fn run(cli: &Cli, args: Args) -> tg::Result<()> {
 	let tg::authorization::Token {
 		body:
 			tg::authorization::Body {
@@ -49,9 +59,33 @@ pub fn run(args: Args) -> tg::Result<()> {
 		secret_id,
 		sync,
 	};
-	let output = serde_json::to_string(&output)
-		.map_err(|error| tg::error!(!error, "failed to serialize the output"))?;
-	println!("{output}");
 
+	cli.print_table(&output, args.print, |output| {
+		let permissions = output
+			.permissions
+			.iter()
+			.map(ToString::to_string)
+			.collect::<Vec<_>>()
+			.join(", ");
+		Ok(Table::record([
+			("Resource", Cell::id(&output.resource)),
+			(
+				"Subject",
+				output.subject.as_ref().map_or_else(Cell::empty, Cell::text),
+			),
+			("Permissions", Cell::text(permissions)),
+			("Expires", Cell::timestamp(output.expires_at)),
+			(
+				"Root",
+				output.root.as_ref().map_or_else(Cell::empty, Cell::id),
+			),
+			("Secret ID", Cell::number(output.secret_id)),
+			(
+				"Sync",
+				output.sync.as_ref().map_or_else(Cell::empty, Cell::id),
+			),
+		]))
+	})
+	.await?;
 	Ok(())
 }

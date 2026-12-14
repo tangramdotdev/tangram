@@ -28,11 +28,11 @@ let path = artifact {
 # Check in on the first local server.
 let id1 = tg --url $local_one.url checkin --no-tokens $path | referent node
 tg --url $local_one.url index
-let output1 = tg --url $local_one.url object get --blobs --depth=inf --no-tokens --pretty $id1
+let output1 = tg --url $local_one.url object get --blobs --depth=inf --no-tokens --indent $id1
 
 # Check in on the second local server.
 let id2 = tg --url $local_two.url checkin --no-tokens $path | referent node
 tg --url $local_two.url index
-let output2 = tg --url $local_two.url object get --blobs --depth=inf --no-tokens --pretty $id2
+let output2 = tg --url $local_two.url object get --blobs --depth=inf --no-tokens --indent $id2
 
 assert ($output1 == $output2) "the checkout should be reproducible across different servers."

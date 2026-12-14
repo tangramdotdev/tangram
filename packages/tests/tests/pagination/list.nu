@@ -50,8 +50,8 @@ let carol = tg login --verbose --name carol | from json
 let runners = 1..3 | each { tg --token $alice.token runner create --owner $alice.user.id | from json }
 tg --token "root-token" runner create
 check_pages [--token $alice.token runner list]
-check_pages [--token "root-token" runner list --all-owners]
-let first = tg --token "root-token" runner list --all-owners --limit 1 --verbose | from json
+check_pages [--token "root-token" runner list --any-owner]
+let first = tg --token "root-token" runner list --any-owner --limit 1 --verbose | from json
 let scoped = tg --token $alice.token runner list --cursor $first.cursor --all --expand | from json
 assert ($scoped | all { $in.data.owner == $alice.user.id }) "a cursor should preserve owner scoping"
 

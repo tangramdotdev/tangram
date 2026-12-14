@@ -158,34 +158,34 @@ def test [...args] {
 	tg --url $remote.url index
 
 	# Confirm process A is on the remote and the same.
-	let source_process_a = tg --url $local_source.url get $process_a_id --no-tokens --pretty
-	let remote_process_a = tg --url $remote.url get $process_a_id --no-tokens --pretty
+	let source_process_a = tg --url $local_source.url get $process_a_id --no-tokens --indent
+	let remote_process_a = tg --url $remote.url get $process_a_id --no-tokens --indent
 	assert equal $source_process_a $remote_process_a
 
 	# Confirm process B is on the remote and the same.
-	let source_process_b = tg --url $local_source.url get $process_b_id --no-tokens --pretty
-	let remote_process_b = tg --url $remote.url get $process_b_id --no-tokens --pretty
+	let source_process_b = tg --url $local_source.url get $process_b_id --no-tokens --indent
+	let remote_process_b = tg --url $remote.url get $process_b_id --no-tokens --indent
 	assert equal $source_process_b $remote_process_b
 
 	# Confirm process C is on the remote and the same.
-	let source_process_c = tg --url $local_source.url get $process_c_id --no-tokens --pretty
-	let remote_process_c = tg --url $remote.url get $process_c_id --no-tokens --pretty
+	let source_process_c = tg --url $local_source.url get $process_c_id --no-tokens --indent
+	let remote_process_c = tg --url $remote.url get $process_c_id --no-tokens --indent
 	assert equal $source_process_c $remote_process_c
 
 	# Confirm process D is on the remote and the same.
-	let source_process_d = tg --url $local_source.url get $process_d_id --no-tokens --pretty
-	let remote_process_d = tg --url $remote.url get $process_d_id --no-tokens --pretty
+	let source_process_d = tg --url $local_source.url get $process_d_id --no-tokens --indent
+	let remote_process_d = tg --url $remote.url get $process_d_id --no-tokens --indent
 	assert equal $source_process_d $remote_process_d
 
 	# Confirm all command inputs are on the remote.
-	tg --url $remote.url get $module_a_id --no-tokens --pretty
-	tg --url $remote.url get $module_b_id --no-tokens --pretty
-	tg --url $remote.url get $module_c_id --no-tokens --pretty
-	tg --url $remote.url get $module_d_id --no-tokens --pretty
+	tg --url $remote.url get $module_a_id --no-tokens --indent
+	tg --url $remote.url get $module_b_id --no-tokens --indent
+	tg --url $remote.url get $module_c_id --no-tokens --indent
+	tg --url $remote.url get $module_d_id --no-tokens --indent
 
 	# Confirm all outputs are on the remote.
-	tg --url $remote.url get $output_a_id --no-tokens --pretty
-	tg --url $remote.url get $output_d_id --no-tokens --pretty
+	tg --url $remote.url get $output_a_id --no-tokens --indent
+	tg --url $remote.url get $output_d_id --no-tokens --indent
 }
 
 test "--eager"

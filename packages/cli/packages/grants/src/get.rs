@@ -1,4 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{
+		Cli,
+		print::{Cell, Table},
+	},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get a grant.
 #[derive(Clone, Debug, usage::Args)]
@@ -25,7 +32,19 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.ok_or_else(|| tg::error!(%grant, "failed to find the grant"))?;
 	let tg::grant::get::Output { data, location } = output;
 	cli.print_location_and_tokens(location.as_ref(), &tg::authorization::Tokens::default())?;
-	cli.print_serde(data, args.print).await?;
+	cli.print_table(&data, args.print, |data| Ok(render(data)))
+		.await?;
 
 	Ok(())
+}
+
+pub(super) fn render(data: &tg::grant::Data) -> Table {
+	Table::record([
+		("ID", Cell::id(&data.id)),
+		("Subject", Cell::text(&data.subject)),
+		("Resource", Cell::id(&data.resource)),
+		("Permissions", Cell::text(data.permissions)),
+		("Creator", Cell::text(&data.creator)),
+		("Created", Cell::timestamp(data.created_at)),
+	])
 }

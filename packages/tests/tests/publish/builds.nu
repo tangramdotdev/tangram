@@ -26,7 +26,7 @@ let local_target = tg tag get $tag | from json | get target.id
 assert ($local_target | str starts-with 'pcs_') "the local build tag should target a process"
 let remote_target = tg --url $remote.url tag get $tag | from json | get target.id
 assert equal $remote_target $local_target "the remote build tag should target the same process"
-let output = tg --url $remote.url process output $remote_target | from json
+let output = tg --url $remote.url process output --json $remote_target | from json
 assert equal $output "default"
 
 # With the object form, publishing builds each export and names a tag by its path.
@@ -46,7 +46,7 @@ for tag in [$'builds-object/builds/1.0.0/default/($host)' $'builds-object/builds
 	assert ($target | str starts-with 'pcs_') $"the remote tag ($tag) should target a process"
 }
 let target = tg --url $remote.url tag get $'builds-object/builds/1.0.0/custom/path/($host)' | from json | get target.id
-assert equal (tg --url $remote.url process output $target | from json) "other"
+assert equal (tg --url $remote.url process output --json $target | from json) "other"
 
 # Without the builds key, publishing builds nothing.
 let path = artifact {

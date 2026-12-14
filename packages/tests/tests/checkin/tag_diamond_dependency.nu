@@ -45,10 +45,10 @@ let path = artifact {
 let id = tg checkin --no-tokens $path | referent node
 tg index
 
-let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
+let object = tg object get --blobs --depth=inf --no-tokens --indent $id
 snapshot --name object $object
 
-let metadata = tg object metadata --pretty $id
+let metadata = tg object metadata --indent $id
 snapshot --name metadata $metadata
 
 # This should create a lockfile since it has tagged dependencies.

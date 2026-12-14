@@ -1,4 +1,8 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{Cli, print::Table},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Log in.
 #[derive(Clone, Debug, usage::Args)]
@@ -21,6 +25,8 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate_table()?;
+
 	let client = cli.client().await?;
 
 	let location = args.location.to_location()?;
@@ -61,9 +67,12 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	// Print the output.
 	if args.verbose {
-		cli.print_serde(output, args.print).await?;
+		cli.print_table(&output, args.print, Table::fields).await?;
 	} else {
-		cli.print_serde(output.user, args.print).await?;
+		cli.print_table(&output.user, args.print, |data| {
+			Ok(super::get::render(data))
+		})
+		.await?;
 	}
 
 	Ok(())

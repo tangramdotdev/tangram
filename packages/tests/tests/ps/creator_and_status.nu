@@ -41,3 +41,6 @@ let finished = tg --token $alice.token ps --status finished | from json
 assert (($finished | where node == $process | is-empty) == false) "a finished process should be listed with the finished status"
 let any = tg --token $alice.token ps --any-status | from json
 assert (($any | where node == $process | is-empty) == false) "a finished process should be listed with any status"
+
+# Reject conflicting status filters.
+failure (tg ps --any-status --status=finished | complete)

@@ -42,7 +42,7 @@ let process = tg --url $local.url build --no-tokens --remote --detach $path | re
 let wait = tg --url $local.url wait $process | complete
 success $wait
 snapshot $wait.stdout '
-	{"exit":0,"output":42}
+	{"exit":0,"output":42.0}
 
 '
 

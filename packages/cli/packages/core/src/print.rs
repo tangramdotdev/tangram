@@ -1,13 +1,23 @@
+//! Use `print_string` for plain text, `print_referent` for references and `print_value` for Tangram values.
+//! Pass the original response and a command-specific renderer to `print_table` for structured results.
+//! Use `print_json` for documents that only support JSON.
+//! Use `Table::record` for one item, `Table::new` for lists and `print_stream` for incremental results.
+//! Validate the selected format before a command makes changes. Keep diagnostics on stderr.
+
 use {
 	crate::Cli,
 	anstream::{eprintln, println},
 	crossterm::style::Stylize,
 	futures::{Stream, TryStreamExt as _},
-	std::pin::pin,
+	std::{io::IsTerminal as _, pin::pin},
 	tangram_client::prelude::*,
 	tokio::io::AsyncWriteExt as _,
 	usage_rs as usage,
 };
+
+mod table;
+
+pub use table::{Cell, Row, Table};
 
 const INDENTATION: &str = "  ";
 
@@ -21,13 +31,50 @@ pub struct Options {
 	#[usage(long = "depth", value_name = "DEPTH")]
 	pub depth: Option<Depth>,
 
-	/// Whether to pretty print the value.
-	#[usage(long = "pretty")]
-	pub pretty: bool,
+	/// Select the output format.
+	#[usage(long = "print", value_enum, value_name = "FORMAT", conflicts = ["--json", "--table"])]
+	pub format: Option<Format>,
+
+	/// Indent JSON or TGON output.
+	#[usage(long)]
+	pub indent: bool,
+
+	/// Print JSON.
+	#[usage(long, conflicts = "--table")]
+	pub json: bool,
+
+	/// Print a human-readable table.
+	#[usage(long)]
+	pub table: bool,
 
 	/// Whether to print the tokens of the value's referents.
 	#[usage(flatten)]
 	pub tokens: Tokens,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct JsonOptions {
+	/// Select JSON output.
+	#[usage(
+		long = "print",
+		value_enum,
+		value_name = "FORMAT",
+		conflicts = "--json"
+	)]
+	pub format: Option<JsonFormat>,
+
+	/// Indent JSON output.
+	#[usage(long)]
+	pub indent: bool,
+
+	/// Print JSON.
+	#[usage(long)]
+	pub json: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
+pub enum JsonFormat {
+	Json,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -66,6 +113,63 @@ pub enum Depth {
 	Infinite,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
+pub enum Format {
+	Json,
+	String,
+	Table,
+	Tgon,
+}
+
+impl Options {
+	#[must_use]
+	pub fn format(&self) -> Option<Format> {
+		if self.json {
+			Some(Format::Json)
+		} else if self.table {
+			Some(Format::Table)
+		} else {
+			self.format
+		}
+	}
+
+	pub fn validate_table(&self) -> tg::Result<()> {
+		if matches!(self.format(), Some(Format::String | Format::Tgon)) {
+			return Err(tg::error!("expected --print=table or --print=json"));
+		}
+		Ok(())
+	}
+
+	pub fn validate_referent(&self) -> tg::Result<()> {
+		if matches!(self.format(), Some(Format::String | Format::Table)) {
+			return Err(tg::error!("expected --print=tgon or --print=json"));
+		}
+		Ok(())
+	}
+
+	pub fn validate_string(&self) -> tg::Result<()> {
+		if matches!(self.format(), Some(Format::Table | Format::Tgon)) {
+			return Err(tg::error!("expected --print=string or --print=json"));
+		}
+		Ok(())
+	}
+
+	#[must_use]
+	fn table_format(&self) -> Format {
+		self.format().unwrap_or_else(|| {
+			if std::io::stdout().is_terminal() {
+				Format::Table
+			} else {
+				Format::Json
+			}
+		})
+	}
+
+	fn indented(&self) -> bool {
+		indented(self.indent)
+	}
+}
+
 impl Tokens {
 	#[must_use]
 	pub fn get(&self) -> bool {
@@ -76,92 +180,160 @@ impl Tokens {
 }
 
 impl Cli {
-	pub fn print_display<T>(value: T)
-	where
-		T: std::fmt::Display,
-	{
-		println!("{value}");
+	pub fn print_string(value: impl std::fmt::Display, options: &Options) -> tg::Result<()> {
+		match options.format().unwrap_or(Format::String) {
+			Format::Json => println!("{}", json(&value.to_string(), options.indented())?),
+			Format::String => println!("{value}"),
+			_ => return Err(tg::error!("expected --print=string or --print=json")),
+		}
+		Ok(())
 	}
 
-	pub async fn print_serde<T>(&mut self, value: T, options: Options) -> tg::Result<()>
-	where
+	pub fn print_strings(
+		values: impl Iterator<Item = impl std::fmt::Display>,
+		options: &Options,
+	) -> tg::Result<()> {
+		if options.format().unwrap_or(Format::String) == Format::Json {
+			let strings = values.map(|value| value.to_string()).collect::<Vec<_>>();
+			if let [value] = strings.as_slice() {
+				Self::print_string(value, options)?;
+			} else {
+				println!("{}", json(&strings, options.indented())?);
+			}
+		} else {
+			for value in values {
+				Self::print_string(value, options)?;
+			}
+		}
+		Ok(())
+	}
+
+	pub async fn print_json<T: serde::Serialize + ?Sized>(
+		&self,
+		value: &T,
+		options: JsonOptions,
+	) -> tg::Result<()> {
+		write_json(value, options.indent).await?;
+		Ok(())
+	}
+
+	/// Render a command's table only for human output. Serialize the original value for JSON.
+	pub async fn print_table<T: serde::Serialize + ?Sized>(
+		&self,
+		value: &T,
+		options: Options,
+		render: impl FnOnce(&T) -> tg::Result<Table>,
+	) -> tg::Result<()> {
+		let output = match options.table_format() {
+			Format::Json => return write_json(value, options.indent).await,
+			Format::Table => render(value)?.render(color(), width()),
+			_ => return Err(tg::error!("expected --print=table or --print=json")),
+		};
+		write_output(&output).await?;
+		Ok(())
+	}
+
+	/// Use fixed column widths so that each row can be written as soon as it arrives.
+	pub async fn print_stream<
 		T: serde::Serialize,
-	{
-		let value = serde_json::to_value(&value)
-			.map_err(|error| tg::error!(!error, "failed to serialize the value"))?;
-		self.print_value(&value.into(), options, None).await?;
-		Ok(())
-	}
-
-	pub async fn print_serde_stream<T, S>(&mut self, stream: S, options: Options) -> tg::Result<()>
-	where
-		T: serde::Serialize + Send + 'static,
-		S: Stream<Item = tg::Result<T>> + Send + 'static,
-	{
+		S: Stream<Item = tg::Result<T>>,
+		const N: usize,
+	>(
+		&self,
+		stream: S,
+		options: Options,
+		columns: [(&str, usize); N],
+		render: impl Fn(&T) -> Row,
+	) -> tg::Result<()> {
 		let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
-		let tty = tangram_util::tty::is_foreground_controlling_tty(libc::STDOUT_FILENO);
-		let pretty = options.pretty || tty;
-		stdout
-			.write_all(b"[")
-			.await
-			.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
 		let mut stream = pin!(stream);
-		let mut first = true;
-		while let Some(value) = stream.try_next().await? {
-			if !first {
+		match options.table_format() {
+			Format::Json => {
+				let indent = options.indented();
+				stdout.write_all(b"[").await.map_err(write_error)?;
+				let mut first = true;
+				while let Some(value) = stream.try_next().await? {
+					let mut text = json(&value, indent)?;
+					if !first {
+						stdout.write_all(b",").await.map_err(write_error)?;
+					}
+					if indent {
+						stdout.write_all(b"\n  ").await.map_err(write_error)?;
+						text = text.replace('\n', "\n  ");
+					}
+					stdout
+						.write_all(text.as_bytes())
+						.await
+						.map_err(write_error)?;
+					stdout.flush().await.map_err(write_error)?;
+					first = false;
+				}
+				if indent && !first {
+					stdout.write_all(b"\n").await.map_err(write_error)?;
+				}
+				stdout.write_all(b"]\n").await.map_err(write_error)?;
+			},
+			Format::Table => {
+				let header = Row::new(columns.map(|(name, _)| Cell::header(name)));
+				let layout =
+					table::Layout::new(columns.map(|(_, width)| width).into(), color(), width());
 				stdout
-					.write_all(b",")
+					.write_all(layout.start(Some(&header)).as_bytes())
 					.await
-					.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
-			}
-			if pretty {
+					.map_err(write_error)?;
+				while let Some(value) = stream.try_next().await? {
+					let row = layout.row(&render(&value));
+					stdout
+						.write_all(row.as_bytes())
+						.await
+						.map_err(write_error)?;
+					stdout.flush().await.map_err(write_error)?;
+				}
 				stdout
-					.write_all(b"\n")
+					.write_all(layout.end().as_bytes())
 					.await
-					.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
-				stdout
-					.write_all(INDENTATION.as_bytes())
-					.await
-					.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
-			}
-			first = false;
-			let value = serde_json::to_value(&value)
-				.map_err(|error| tg::error!(!error, "failed to serialize the value"))?;
-			let indent = if pretty { 1 } else { 0 };
-			let value = value.into();
-			self.load_value(&value, options.clone(), None).await?;
-			Self::print_value_inner(&mut stdout, &value, options.clone(), indent).await?;
-			if tty {
-				stdout
-					.flush()
-					.await
-					.map_err(|error| tg::error!(!error, "failed to flush stdout"))?;
-			}
+					.map_err(write_error)?;
+			},
+			_ => return Err(tg::error!("expected --print=table or --print=json")),
 		}
-		if pretty {
-			stdout
-				.write_all(b"\n")
-				.await
-				.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
-		}
-		stdout
-			.write_all(b"]\n")
-			.await
-			.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
-		stdout
-			.flush()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to flush stdout"))?;
+		stdout.flush().await.map_err(write_error)?;
 		Ok(())
 	}
 
-	pub fn print_referent<T>(referent: &tg::Referent<T>, options: &Options)
-	where
-		T: std::fmt::Display,
-	{
-		let color = tangram_util::tty::is_foreground_controlling_tty(libc::STDOUT_FILENO);
-		let string = Self::format_referent(referent, color, options.tokens.get());
-		println!("{string}");
+	pub fn print_referent<T: std::fmt::Display>(
+		referent: &tg::Referent<T>,
+		options: &Options,
+	) -> tg::Result<()> {
+		let format = options.format().unwrap_or(Format::Tgon);
+		let string = Self::format_referent(
+			referent,
+			format == Format::Tgon && color(),
+			options.tokens.get(),
+		);
+		match format {
+			Format::Json => println!("{}", json(&string, options.indented())?),
+			Format::Tgon => println!("{string}"),
+			_ => return Err(tg::error!("expected --print=tgon or --print=json")),
+		}
+		Ok(())
+	}
+
+	pub fn print_referents<T: std::fmt::Display>(
+		referents: &[tg::Referent<T>],
+		options: &Options,
+	) -> tg::Result<()> {
+		if options.format().unwrap_or(Format::Tgon) == Format::Json {
+			let values = referents
+				.iter()
+				.map(|item| Self::format_referent(item, false, options.tokens.get()))
+				.collect::<Vec<_>>();
+			println!("{}", json(&values, options.indented())?);
+		} else {
+			for item in referents {
+				Self::print_referent(item, options)?;
+			}
+		}
+		Ok(())
 	}
 
 	pub fn print_info_referent<T>(&self, referent: &tg::Referent<T>, options: &Options)
@@ -171,7 +343,7 @@ impl Cli {
 		if self.args.quiet.get() {
 			return;
 		}
-		let color = tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO);
+		let color = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
 		let string = Self::format_referent(referent, color, options.tokens.get());
 		self.print_info_message(&string);
 	}
@@ -198,70 +370,64 @@ impl Cli {
 		options: Options,
 		location: Option<tg::location::Arg>,
 	) -> tg::Result<()> {
-		let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
-		self.load_value(value, options.clone(), location).await?;
-		Self::print_value_inner(&mut stdout, value, options, 0).await?;
-		stdout
-			.write_all(b"\n")
-			.await
-			.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
-		stdout
-			.flush()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to flush stdout"))?;
-		Ok(())
-	}
-
-	async fn load_value(
-		&mut self,
-		value: &tg::Value,
-		options: Options,
-		location: Option<tg::location::Arg>,
-	) -> tg::Result<()> {
-		let depth = match options.depth.unwrap_or(Depth::Finite(0)) {
-			Depth::Finite(depth) => Some(depth),
-			Depth::Infinite => None,
-		};
-		if depth == Some(0) || value.objects().is_empty() {
-			return Ok(());
+		match options.format().unwrap_or(Format::Tgon) {
+			Format::Json => {
+				let data = value.to_data();
+				let data = if options.tokens.get() {
+					data
+				} else {
+					data.without_location_and_tokens()
+				};
+				println!("{}", json(&data, options.indented())?);
+				return Ok(());
+			},
+			Format::String => {
+				let tg::Value::String(value) = value else {
+					return Err(tg::error!("expected a string value"));
+				};
+				return Self::print_string(value, &options);
+			},
+			Format::Table => {
+				return Err(tg::error!(
+					"expected --print=tgon, --print=json or --print=string"
+				));
+			},
+			Format::Tgon => (),
 		}
-		let client = self.client().await?;
-		let options = tg::value::load::Options {
-			blobs: options.blobs,
-			depth,
-			location,
-		};
-		value.load_with_instance(&client, options).await?;
-		Ok(())
-	}
 
-	pub(crate) async fn print_value_inner(
-		stdout: &mut tokio::io::BufWriter<tokio::io::Stdout>,
-		value: &tg::Value,
-		options: Options,
-		indent: usize,
-	) -> tg::Result<()> {
+		// Load the objects requested for TGON output.
 		let depth = match options.depth.unwrap_or(Depth::Finite(0)) {
 			Depth::Finite(depth) => Some(depth),
 			Depth::Infinite => None,
 		};
-		let blobs = options.blobs;
-		let tokens = options.tokens.get();
-		let tty = tangram_util::tty::is_foreground_controlling_tty(libc::STDOUT_FILENO);
-		let indentation = (options.pretty || tty).then_some(INDENTATION);
+		if depth != Some(0) && !value.objects().is_empty() {
+			let client = self.client().await?;
+			let load = tg::value::load::Options {
+				blobs: options.blobs,
+				depth,
+				location,
+			};
+			value.load_with_instance(&client, load).await?;
+		}
+
+		// Print the value.
 		let options = tg::value::print::Options {
-			blobs,
-			color: tty,
+			blobs: options.blobs,
+			color: color(),
 			depth,
-			indent,
-			indentation,
-			tokens,
+			indent: 0,
+			indentation: options.indented().then_some(INDENTATION),
+			tokens: options.tokens.get(),
 		};
 		let output = value.print(options);
+		let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
 		stdout
 			.write_all(output.as_bytes())
 			.await
-			.map_err(|error| tg::error!(!error, "failed to write the output"))?;
+			.map_err(write_error)?;
+		stdout.write_all(b"\n").await.map_err(write_error)?;
+		stdout.flush().await.map_err(write_error)?;
+
 		Ok(())
 	}
 
@@ -313,4 +479,53 @@ impl std::str::FromStr for Depth {
 		};
 		Ok(depth)
 	}
+}
+
+fn color() -> bool {
+	std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+}
+
+fn width() -> usize {
+	if std::io::stdout().is_terminal() {
+		match crossterm::terminal::size() {
+			Ok((width, _)) if width > 0 => usize::from(width),
+			_ => 100,
+		}
+	} else {
+		120
+	}
+}
+
+fn indented(indent: bool) -> bool {
+	indent || std::io::stdout().is_terminal()
+}
+
+async fn write_json<T: serde::Serialize + ?Sized>(value: &T, indent: bool) -> tg::Result<()> {
+	let mut output = json(value, indented(indent))?;
+	output.push('\n');
+	write_output(&output).await?;
+	Ok(())
+}
+
+async fn write_output(output: &str) -> tg::Result<()> {
+	let mut stdout = tokio::io::stdout();
+	stdout
+		.write_all(output.as_bytes())
+		.await
+		.map_err(write_error)?;
+	stdout.flush().await.map_err(write_error)?;
+	Ok(())
+}
+
+fn json<T: serde::Serialize + ?Sized>(value: &T, indent: bool) -> tg::Result<String> {
+	let result = if indent {
+		serde_json::to_string_pretty(value)
+	} else {
+		serde_json::to_string(value)
+	};
+	result.map_err(|error| tg::error!(!error, "failed to serialize the value"))
+}
+
+fn write_error(error: std::io::Error) -> tg::Error {
+	tg::error!(!error, "failed to write to stdout")
 }

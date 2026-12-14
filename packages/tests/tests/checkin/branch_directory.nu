@@ -11,8 +11,8 @@ let path = artifact $entries
 let id = tg checkin --no-tokens $path | referent node
 tg index
 
-let object = tg object get --no-tokens --pretty $id
+let object = tg object get --no-tokens --indent $id
 snapshot --name object $object
 
-let metadata = tg object metadata --pretty $id
+let metadata = tg object metadata --indent $id
 snapshot --name metadata $metadata
