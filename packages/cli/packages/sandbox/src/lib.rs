@@ -1,4 +1,8 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	tangram_cli_core::{Cli, print::sandbox as print},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 #[cfg(target_os = "linux")]
 pub mod configure;
@@ -7,7 +11,6 @@ pub mod destroy;
 pub mod get;
 pub mod init;
 pub mod list;
-mod print;
 pub mod run;
 pub mod serve;
 pub mod start;

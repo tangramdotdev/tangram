@@ -9,6 +9,9 @@ use {
 /// View a node.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub alternate_screen: AlternateScreen,
+
 	/// Collapse process children when processes finish.
 	#[usage(long)]
 	pub collapse_process_children: bool,
@@ -53,20 +56,28 @@ pub struct Args {
 	#[usage(default = "fullscreen", long, value_enum)]
 	pub mode: Mode,
 
-	#[usage(flatten)]
-	pub alternate_screen: AlternateScreen,
-
 	/// The reference to view.
 	#[usage(default = ".")]
 	pub reference: tg::Reference,
+
+	/// Choose processes or graph for a process root.
+	#[usage(default = "processes", long, value_enum)]
+	pub tree: Tree,
 }
 
-#[derive(Clone, Copy, Debug, Default, usage::ValueEnum, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize, usage::ValueEnum)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
-	Inline,
 	#[default]
 	Fullscreen,
+
+	Inline,
+}
+
+#[derive(Clone, Copy, Debug, usage::ValueEnum)]
+pub enum Tree {
+	Graph,
+	Processes,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -116,8 +127,8 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	};
 
 	let alternate_screen = args.alternate_screen.get().unwrap_or(true);
-	let mode = args.mode;
 	let config = cli.viewer_config();
+	let config_path = cli.config_path();
 	let outcome = Task::spawn_blocking(move |stop| -> tg::Result<tangram_cli_viewer::Outcome> {
 		let local_set = tokio::task::LocalSet::new();
 		let runtime = tokio::runtime::Builder::new_current_thread()
@@ -125,6 +136,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			.build()
 			.map_err(|error| tg::error!(!error, "failed to create the tokio runtime"))?;
 		let outcome = local_set.block_on(&runtime, async move {
+			let inline = matches!(args.mode, Mode::Inline);
 			let options = tangram_cli_viewer::Options {
 				collapse_process_children: args.collapse_process_children,
 				config,
@@ -137,14 +149,18 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				expand_sandboxes: args.expand_sandboxes,
 				expand_tags: args.expand_tags,
 				expand_users: args.expand_users,
-				expand_values: matches!(mode, Mode::Inline),
-				show_process_commands: true,
+				expand_values: inline,
+				graph: matches!(args.tree, Tree::Graph),
+				inline,
 			};
 			let mut viewer =
 				tangram_cli_viewer::Viewer::new(&client, root, exit_receiver, options)?;
-			let outcome = match mode {
-				Mode::Fullscreen => viewer.run_fullscreen(stop, alternate_screen).await?,
-				Mode::Inline => viewer.run_inline(stop, true).await?,
+			let outcome = if inline {
+				viewer.run_inline(stop, true).await?
+			} else {
+				viewer
+					.run_fullscreen(stop, alternate_screen, config_path.as_deref())
+					.await?
 			};
 
 			Ok::<_, tg::Error>(outcome)

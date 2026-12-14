@@ -249,6 +249,7 @@ pub(crate) async fn run_inner(
 			let client = client.clone();
 			let root = process.clone().map(tangram_cli_viewer::Item::Process);
 			let config = cli.viewer_config();
+			let config_path = cli.config_path();
 			let task = Task::spawn_blocking(move |stop| -> tg::Result<()> {
 				let local_set = tokio::task::LocalSet::new();
 				let runtime = tokio::runtime::Builder::new_current_thread()
@@ -258,7 +259,7 @@ pub(crate) async fn run_inner(
 				let _exit_sender = exit_sender;
 				let outcome = local_set.block_on(&runtime, async move {
 					let viewer_options = tangram_cli_viewer::Options {
-						collapse_process_children: true,
+						collapse_process_children: matches!(view, View::Inline),
 						config,
 						depth: None,
 						expand_groups: false,
@@ -270,7 +271,8 @@ pub(crate) async fn run_inner(
 						expand_tags: false,
 						expand_users: false,
 						expand_values: false,
-						show_process_commands: false,
+						graph: false,
+						inline: matches!(view, View::Inline),
 					};
 					let mut viewer = tangram_cli_viewer::Viewer::new(
 						&client,
@@ -280,7 +282,11 @@ pub(crate) async fn run_inner(
 					)?;
 					view_ready_sender.send(()).ok();
 					let outcome = match view {
-						View::Fullscreen => viewer.run_fullscreen(stop, true).await?,
+						View::Fullscreen => {
+							viewer
+								.run_fullscreen(stop, true, config_path.as_deref())
+								.await?
+						},
 						View::Inline => viewer.run_inline(stop, false).await?,
 						View::None => unreachable!(),
 					};

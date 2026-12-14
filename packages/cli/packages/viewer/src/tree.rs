@@ -1,26 +1,30 @@
 use {
-	super::{Item, Log, Options, data},
+	super::{
+		Item, Log, Options,
+		data::{self, Contents},
+		search::Search,
+	},
 	crossterm::{
 		self as ct,
 		event::{KeyModifiers, MouseEventKind},
 	},
-	futures::{TryStreamExt as _, future, stream::FuturesUnordered},
+	futures::{TryStreamExt as _, stream::FuturesUnordered},
 	num::ToPrimitive as _,
 	ratatui::{self as tui, prelude::*},
 	std::{
 		cell::RefCell,
 		collections::{BTreeMap, HashSet},
-		io::Write as _,
 		pin::pin,
 		rc::{Rc, Weak},
 		sync::{
 			Arc,
-			atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+			atomic::{AtomicBool, AtomicU32, Ordering},
 		},
 	},
+	tangram_cli_core::print::{Cell as Field, Table},
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
-	unicode_segmentation::UnicodeSegmentation as _,
+	tokio::sync::Notify,
 	unicode_width::UnicodeWidthStr,
 };
 
@@ -33,15 +37,27 @@ type NodeUpdateReceiver = std::sync::mpsc::Receiver<Box<dyn FnOnce(Rc<RefCell<No
 pub struct Tree {
 	client: tg::Client,
 	counter: UpdateCounter,
-	data: data::UpdateSender,
 	num_rendered_columns: usize,
+	pending: Vec<tg::process::Id>,
 	rect: Option<Rect>,
-	roots: Vec<(Rc<RefCell<Node>>, (usize, usize))>,
+	roots: Vec<Root>,
 	scroll: (usize, usize),
+	pub(super) search: Option<Search>,
 	selected: Rc<RefCell<Node>>,
-	selected_task: Option<Task<()>>,
-	selection_generation: Arc<AtomicU64>,
-	viewer: super::UpdateSender,
+	selected_task: Option<Task<(), Arc<Notify>>>,
+	selection_updates: Option<std::sync::mpsc::Receiver<SelectionUpdate>>,
+}
+
+pub(super) enum SelectionUpdate {
+	Clear,
+	Data(Contents),
+	Log(Log),
+}
+
+struct Root {
+	alternate: Option<(Rc<RefCell<Node>>, (usize, usize))>,
+	node: Rc<RefCell<Node>>,
+	scroll: (usize, usize),
 }
 
 struct Node {
@@ -51,13 +67,16 @@ struct Node {
 	expand_task: Option<Task<()>>,
 	expanded: Option<bool>,
 	expanded_nodes: Rc<RefCell<HashSet<NodeID>>>,
+	finished_at: Option<i64>,
 	guard: Option<UpdateGuard>,
 	indicator: Option<Indicator>,
 	label: Option<String>,
+	log: Option<String>,
 	log_task: Option<Task<()>>,
 	options: Rc<Options>,
 	parent: Option<Weak<RefCell<Self>>>,
 	referent: Option<tg::Referent<Item>>,
+	started_at: Option<i64>,
 	title: String,
 	update_receiver: NodeUpdateReceiver,
 	update_sender: NodeUpdateSender,
@@ -84,20 +103,175 @@ struct UpdateGuard {
 	watch: tokio::sync::watch::Sender<()>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Indicator {
 	Cached,
-	Started,
 	Canceled,
-	Failed,
-	Succeeded,
 	Error,
+	Failed,
+	Queued,
+	Started,
+	Succeeded,
 }
 
-#[derive(Debug)]
 pub struct Display {
-	title: String,
 	children: Vec<Self>,
+	log: Option<String>,
+	priority: u8,
+	title: Line<'static>,
+}
+
+impl Indicator {
+	pub(super) fn finished(data: &tg::process::Data, cached: bool) -> Self {
+		if let Some(error) = &data.error
+			&& let tg::Either::Left(error) = &error.node
+			&& matches!(error.code, Some(tg::error::Code::Cancellation))
+		{
+			Self::Canceled
+		} else if data.error.is_some() || data.exit.is_some_and(|code| code != 0) {
+			Self::Failed
+		} else if cached {
+			Self::Cached
+		} else {
+			Self::Succeeded
+		}
+	}
+
+	fn span(self, now: u128) -> Span<'static> {
+		match self {
+			Self::Cached => "◇".cyan(),
+			Self::Canceled => "⊘".yellow(),
+			Self::Error => "?".red(),
+			Self::Failed => "✗".red(),
+			Self::Queued => "◌".yellow(),
+			Self::Started => SPINNER[((now / 100) % 10).to_usize().unwrap()]
+				.to_string()
+				.blue(),
+			Self::Succeeded => "✓".green(),
+		}
+	}
+}
+
+impl Node {
+	fn hidden(&self) -> bool {
+		self.options.collapse_process_children
+			&& matches!(
+				self.indicator,
+				Some(Indicator::Succeeded | Indicator::Cached)
+			)
+			&& self.children.iter().all(|child| {
+				let child = child.borrow();
+				if child.is_process() {
+					child.hidden()
+				} else {
+					child.referent.is_some()
+						|| child.children.iter().all(|child| child.borrow().hidden())
+				}
+			})
+	}
+
+	fn process_id(&self) -> Option<tg::process::Id> {
+		let Item::Process(process) = self.referent.as_ref()?.node() else {
+			return None;
+		};
+		process.id().right().cloned()
+	}
+
+	fn is_process(&self) -> bool {
+		matches!(
+			self.referent.as_ref().map(tg::Referent::node),
+			Some(Item::Process(_))
+		)
+	}
+
+	fn compact_title(&self, width: usize) -> String {
+		let title = self.title.replace(char::is_control, " ");
+		if title.width() <= width {
+			return title;
+		}
+		if width >= 8
+			&& let Some(id) = self.process_id()
+			&& title == id.to_string()
+		{
+			let suffix = &title[title.len() - (width - 5)..];
+			return format!("pcs_…{suffix}");
+		}
+		let text = tangram_cli_core::progress::clip(&title, width.saturating_sub(1));
+		format!("{text}…")
+	}
+
+	fn icon(&self) -> Span<'static> {
+		match self.referent.as_ref().map(tg::Referent::node) {
+			None => "⋮".dim(),
+			Some(Item::Group(_)) => "⊞".blue(),
+			Some(Item::Organization(_)) => "▥".magenta(),
+			Some(Item::Process(_)) => "▷".blue(),
+			Some(Item::Sandbox(_)) => "□".yellow(),
+			Some(Item::Tag(_)) => "#".green(),
+			Some(Item::User(_)) => "@".cyan(),
+			Some(Item::Value(value)) => match value {
+				tg::Value::Object(object) => match object {
+					tg::Object::Blob(_) => "▤".cyan(),
+					tg::Object::Command(_) => "$".green(),
+					tg::Object::Directory(_) => "▣".blue(),
+					tg::Object::Error(_) => "!".red(),
+					tg::Object::File(_) => "▧".cyan(),
+					tg::Object::Graph(_) => "⑂".magenta(),
+					tg::Object::Symlink(_) => "↗".cyan(),
+				},
+				tg::Value::Array(_) => "≡".yellow(),
+				tg::Value::Map(_) => "∷".yellow(),
+				tg::Value::Module(_) => "◆".magenta(),
+				tg::Value::Bytes(_) => "%".cyan(),
+				tg::Value::Mutation(_) => "∆".magenta(),
+				tg::Value::Placeholder(_) => "?".yellow(),
+				tg::Value::Secret(_) => "*".yellow(),
+				tg::Value::Template(_) => "~".green(),
+				tg::Value::String(_) => "ᵀ".green(),
+				tg::Value::Number(_) => "№".blue(),
+				tg::Value::Bool(_) => "◐".blue(),
+				tg::Value::Null => "∅".dim(),
+			},
+		}
+	}
+
+	fn matches(&self, search: &Search) -> bool {
+		let pattern = &search.pattern;
+		pattern.is_match(self.title.as_bytes())
+			|| self
+				.label
+				.as_ref()
+				.is_some_and(|label| pattern.is_match(label.as_bytes()))
+			|| self
+				.process_id()
+				.is_some_and(|id| pattern.is_match(id.to_string().as_bytes()))
+	}
+
+	fn line(&self, now: u128) -> Line<'static> {
+		let mut line = Line::default();
+		if let Some(indicator) = self.indicator {
+			line.push_span(indicator.span(now));
+			line.push_span(" ");
+		}
+		if let Some(label) = &self.label {
+			line.push_span(format!("{}: ", label.replace(char::is_control, " ")).dim());
+		}
+		let title = self.title.replace(char::is_control, " ");
+		if self.is_process() {
+			line.push_span(title.bold());
+		} else {
+			line.push_span(title);
+		}
+		line
+	}
+
+	fn duration(&self) -> Option<String> {
+		let start = self.started_at?;
+		Some(format_duration(
+			start,
+			self.finished_at.unwrap_or_else(seconds),
+		))
+	}
 }
 
 impl ProcessLogUpdates {
@@ -173,12 +347,19 @@ impl Tree {
 	fn collapse(&mut self) {
 		if matches!(self.selected.borrow().expanded, Some(true)) {
 			let mut node = self.selected.borrow_mut();
+			if node.referent.is_none() || node.is_process() {
+				node.expanded = Some(false);
+				return;
+			}
 			node.children.clear();
 			if let Some(task) = node.expand_task.take() {
 				task.abort();
 			}
 			node.expanded.replace(false);
 		} else {
+			if Rc::ptr_eq(&self.selected, &self.roots.last().unwrap().node) {
+				return;
+			}
 			let parent = self
 				.selected
 				.borrow()
@@ -269,7 +450,9 @@ impl Tree {
 		let (update_sender, update_receiver) = std::sync::mpsc::channel();
 		let options = parent.borrow().options.clone();
 		let parent = Rc::downgrade(parent);
-		let title = referent.as_ref().map_or(String::new(), Self::item_title);
+		let title = referent
+			.as_ref()
+			.map_or_else(String::new, |item| Self::display_title(item, &options));
 		let expand = options.depth.is_none_or(|max_depth| depth < max_depth)
 			&& referent.as_ref().is_some_and(|referent| {
 				Self::should_expand(referent.node(), &options, &expanded_nodes)
@@ -280,18 +463,11 @@ impl Tree {
 				let counter = counter.clone();
 				let client = client.clone();
 				let referent = referent.clone();
-				let line_limit = options.config.process_log_line_limit;
+				let options = options.clone();
 				let update_sender = update_sender.clone();
 				let guard = counter.guard();
 				let task = Task::spawn_local(move |_| async move {
-					Self::expand_task(
-						&client,
-						counter.clone(),
-						referent,
-						line_limit,
-						update_sender,
-					)
-					.await;
+					Self::expand_task(&client, counter, referent, &options, update_sender).await;
 					drop(guard);
 				});
 				Some(task)
@@ -312,13 +488,16 @@ impl Tree {
 			expand_task,
 			expanded,
 			expanded_nodes,
+			finished_at: None,
 			guard,
 			indicator: None,
-			referent,
 			label,
+			log: None,
 			log_task: None,
 			options,
 			parent: Some(parent),
+			referent,
+			started_at: None,
 			title,
 			update_receiver,
 			update_sender,
@@ -342,13 +521,19 @@ impl Tree {
 		let client = client.clone();
 		let counter = node.borrow().counter.clone();
 		let guard = counter.guard();
-		let options = node.borrow().options.clone();
-		let process = referent.map(|_| process);
+
 		let update_sender = node.borrow().update_sender.clone();
 		let task = Task::spawn_local(|_| async move {
-			Self::process_update_task(&client, counter, &process, options.as_ref(), update_sender)
+			if Self::process_update_task(&client, counter, &process, update_sender.clone())
 				.await
-				.ok();
+				.is_err()
+			{
+				update_sender
+					.send(Box::new(|node| {
+						node.borrow_mut().indicator = Some(Indicator::Error);
+					}))
+					.ok();
+			}
 			drop(guard);
 		});
 
@@ -360,7 +545,7 @@ impl Tree {
 			.duration_since(std::time::UNIX_EPOCH)
 			.unwrap()
 			.as_millis();
-		Self::display_node(&self.roots.last().unwrap().0, now).unwrap()
+		Self::display_node(&self.roots.last().unwrap().node, now).unwrap()
 	}
 
 	pub fn is_finished(&self) -> bool {
@@ -369,7 +554,7 @@ impl Tree {
 
 	pub fn has_process(&self) -> bool {
 		self.roots.iter().any(|root| {
-			root.0
+			root.node
 				.borrow()
 				.referent
 				.as_ref()
@@ -391,7 +576,7 @@ impl Tree {
 		// Recurse over the children.
 		let descend = !matches!(node.borrow().expanded, Some(false))
 			&& max_depth.is_none_or(|max_depth| depth < max_depth);
-		let children = if descend {
+		let children: Vec<Display> = if descend {
 			node.borrow()
 				.children
 				.iter()
@@ -401,31 +586,39 @@ impl Tree {
 			Vec::new()
 		};
 
-		let mut title = String::new();
-		let indicator = match node.borrow().indicator {
-			None => None,
-			Some(Indicator::Cached) => Some(crossterm::style::Stylize::white('🎯')),
-			Some(Indicator::Started) => {
-				let position = (now / (1000 / 10)) % 10;
-				let position = position.to_usize().unwrap();
-				Some(crossterm::style::Stylize::blue(SPINNER[position]))
-			},
-			Some(Indicator::Canceled) => Some(crossterm::style::Stylize::yellow('⦻')),
-			Some(Indicator::Failed) => Some(crossterm::style::Stylize::red('✗')),
-			Some(Indicator::Succeeded) => Some(crossterm::style::Stylize::green('✓')),
-			Some(Indicator::Error) => Some(crossterm::style::Stylize::red('?')),
+		let node = node.borrow();
+		let mut priority = match node.indicator {
+			Some(Indicator::Failed | Indicator::Canceled | Indicator::Error) => 3,
+			Some(Indicator::Queued | Indicator::Started) => 2,
+			_ => 1,
 		};
-		if let Some(indicator) = indicator {
-			title.push_str(&indicator.to_string());
-			title.push(' ');
+		for child in &children {
+			priority = priority.max(child.priority);
 		}
-		if let Some(label) = node.borrow().label.clone() {
-			title.push_str(&label);
-			title.push_str(": ");
+		if node.options.collapse_process_children
+			&& node.parent.is_some()
+			&& priority == 1
+			&& matches!(
+				node.indicator,
+				Some(Indicator::Cached | Indicator::Succeeded)
+			) {
+			return None;
 		}
-		title.push_str(&node.borrow().title);
-
-		Some(Display { title, children })
+		let mut title = node.line(now);
+		if !node.options.graph
+			&& let Some(duration) = node.duration()
+		{
+			title.push_span(format!(" {duration}").dim());
+		}
+		let log = matches!(node.indicator, Some(Indicator::Started | Indicator::Failed))
+			.then(|| node.log.clone())
+			.flatten();
+		Some(Display {
+			children,
+			log,
+			priority,
+			title,
+		})
 	}
 
 	fn down(&mut self) {
@@ -476,7 +669,15 @@ impl Tree {
 
 	pub(crate) fn expand(&mut self) {
 		let mut node = self.selected.borrow_mut();
+		if node.expanded.is_none() {
+			return;
+		}
+		if node.expand_task.is_some() {
+			node.expanded = Some(true);
+			return;
+		}
 		let Some(referent) = node.referent.as_ref() else {
+			node.expanded = Some(true);
 			return;
 		};
 		if node
@@ -486,18 +687,18 @@ impl Tree {
 		{
 			return;
 		}
-		if matches!(node.expanded, Some(true) | None) {
+		if node.expanded == Some(true) {
 			return;
 		}
 		let children_task = Task::spawn_local({
-			let counter = self.counter.clone();
+			let counter = node.counter.clone();
 			let guard = counter.guard();
 			let client = self.client.clone();
 			let update_sender = node.update_sender.clone();
 			let referent = referent.clone();
-			let line_limit = node.options.config.process_log_line_limit;
+			let options = node.options.clone();
 			move |_| async move {
-				Self::expand_task(&client, counter, referent, line_limit, update_sender).await;
+				Self::expand_task(&client, counter, referent, &options, update_sender).await;
 				drop(guard);
 			}
 		});
@@ -572,65 +773,17 @@ impl Tree {
 		guard: UpdateGuard,
 	) -> tg::Result<()> {
 		let object = command.object_with_instance(client).await?;
-		let mut children = Vec::new();
-		let args = object
-			.args
-			.iter()
-			.map(|arg| {
-				let mut map = BTreeMap::new();
-				match arg {
-					tg::command::Value::String(value) => {
-						map.insert("kind".to_owned(), tg::Value::from("string"));
-						map.insert("value".to_owned(), value.clone());
-					},
-					tg::command::Value::Value(value) => {
-						map.insert("kind".to_owned(), tg::Value::from("value"));
-						map.insert("value".to_owned(), value.clone());
-					},
-				}
-				tg::Value::Map(map)
-			})
-			.collect();
-		children.push(("args".to_owned(), tg::Value::Array(args)));
-		let env = object
-			.env
-			.iter()
-			.map(|(key, value)| {
-				let mut map = BTreeMap::new();
-				match value {
-					tg::command::Value::String(value) => {
-						map.insert("kind".to_owned(), tg::Value::from("string"));
-						map.insert("value".to_owned(), value.clone());
-					},
-					tg::command::Value::Value(value) => {
-						map.insert("kind".to_owned(), tg::Value::from("value"));
-						map.insert("value".to_owned(), value.clone());
-					},
-				}
-				(key.clone(), tg::Value::Map(map))
-			})
-			.collect();
-		children.push(("env".to_owned(), tg::Value::Map(env)));
-		let mut executable = BTreeMap::new();
-		if let Some(artifact) = &object.executable.artifact {
-			executable.insert(
-				"artifact".to_owned(),
-				tg::Value::Object(artifact.clone().into()),
-			);
-		}
-		if let Some(path) = &object.executable.path {
-			let path = path.to_string_lossy().into_owned();
-			executable.insert("path".to_owned(), tg::Value::String(path));
-		}
-		let value = tg::Value::Map(executable);
-		children.push(("executable".to_owned(), value));
-		children.push(("host".to_owned(), tg::Value::String(object.host.clone())));
-		let metadata = get_object_metadata_as_value(client, command.clone()).await?;
+		let metadata = if command.state().stored() {
+			get_object_metadata_as_value(client, command.clone()).await?
+		} else {
+			tg::Value::Null
+		};
 		command.unload();
 
 		// Send the update.
 		let client = client.clone();
 		let update = move |node: Rc<RefCell<Node>>| {
+			let children = command_fields(&object, node.borrow().options.inline);
 			for (name, child) in children {
 				let item = tg::Referent::with_node(Item::Value(child));
 				let child = Self::create_node(&client, &node, Some(name), Some(item));
@@ -1596,194 +1749,156 @@ impl Tree {
 		client: &tg::Client,
 		counter: UpdateCounter,
 		referent: tg::Referent<tg::Process>,
-		line_limit: usize,
+		options: &Options,
 		update_sender: NodeUpdateSender,
 	) -> tg::Result<()> {
 		let process = referent.node.clone();
 
 		// Create the log task only if the process's stdio is logged, because a piped or tty stream has a single reader, which is the process or client that spawned it.
-		let streams = process.load_with_instance(client).await.map_or_else(
-			|_| Vec::new(),
-			|state| Self::process_log_streams(&state.stderr, &state.stdout),
-		);
-		if !streams.is_empty() {
-			let log_task = Task::spawn_local({
-				let process = process.clone();
-				let client = client.clone();
-				let guard = counter.guard();
-				let update_sender = update_sender.clone();
-				move |_| async move {
-					Self::process_log_task(&client, process, streams, line_limit, update_sender)
+		let line_limit = options.config.process_log_line_limit;
+		if options.inline && !options.graph {
+			let streams = process.load_with_instance(client).await.map_or_else(
+				|_| Vec::new(),
+				|state| Self::process_log_streams(&state.stderr, &state.stdout),
+			);
+			if !streams.is_empty() {
+				let log_task = Task::spawn_local({
+					let process = process.clone();
+					let client = client.clone();
+					let guard = counter.guard();
+					let update_sender = update_sender.clone();
+					move |_| async move {
+						Self::process_log_task(
+							&client,
+							process,
+							streams,
+							line_limit,
+							update_sender,
+						)
 						.await
 						.ok();
-					drop(guard);
-				}
-			});
-			let update = move |node: Rc<RefCell<Node>>| {
-				node.borrow_mut().log_task.replace(log_task);
-			};
-			update_sender.send(Box::new(update)).ok();
+						drop(guard);
+					}
+				});
+				let update = move |node: Rc<RefCell<Node>>| {
+					node.borrow_mut().log_task.replace(log_task);
+				};
+				update_sender.send(Box::new(update)).ok();
+			}
 		}
-
-		let command = process.command_with_instance(client).await?;
-		let value = match &command {
-			tg::Either::Left(command) => tg::Value::from(
-				serde_json::to_value(command)
-					.map_err(|error| tg::error!(!error, "failed to serialize the command"))?,
-			),
-			tg::Either::Right(command) => tg::Value::Object(command.clone().into()),
-		};
-		let metadata = get_process_metadata_as_value(client, &process).await?;
-		update_sender
-			.send({
-				let client = client.clone();
-				let guard = counter.guard();
-				Box::new(move |node| {
-					node.borrow_mut().guard.replace(guard);
-					if node.borrow().options.show_process_commands {
-						let command = Self::create_node(
-							&client,
-							&node,
-							Some("command".to_owned()),
-							Some(tg::Referent::with_node(Item::Value(value))),
-						);
-						node.borrow_mut().children.push(command);
-						if node.borrow().options.expand_metadata {
-							let metadata = Self::create_node(
+		if options.graph {
+			let command = process.command_with_instance(client).await?;
+			let value = match command {
+				tg::Either::Left(command) if !options.inline => {
+					tg::Value::Object(command_handle(command)?.into())
+				},
+				tg::Either::Left(command) => tg::Value::from(
+					serde_json::to_value(command)
+						.map_err(|error| tg::error!(!error, "failed to serialize the command"))?,
+				),
+				tg::Either::Right(command) => tg::Value::Object(command.into()),
+			};
+			let metadata = if options.expand_metadata {
+				get_process_metadata_as_value(client, &process).await.ok()
+			} else {
+				None
+			};
+			update_sender
+				.send({
+					let client = client.clone();
+					let guard = counter.guard();
+					Box::new(move |node| {
+						node.borrow_mut().guard.replace(guard);
+						{
+							let command = Self::create_node(
 								&client,
 								&node,
-								Some("metadata".to_owned()),
-								Some(tg::Referent::with_node(Item::Value(metadata))),
+								Some("command".to_owned()),
+								Some(tg::Referent::with_node(Item::Value(value))),
 							);
-							node.borrow_mut().children.push(metadata);
+							node.borrow_mut().children.push(command);
+							if let Some(metadata) = metadata {
+								let metadata = Self::create_node(
+									&client,
+									&node,
+									Some("metadata".to_owned()),
+									Some(tg::Referent::with_node(Item::Value(metadata))),
+								);
+								node.borrow_mut().children.push(metadata);
+							}
 						}
-					}
+					})
 				})
-			})
-			.ok();
+				.ok();
 
-		tokio::task::spawn({
-			let client = client.clone();
-			let process = process.clone();
-			let update_sender = update_sender.clone();
-			// Hold a guard so the tree is not considered finished until the output node has been added.
-			let guard = counter.guard();
-			async move {
-				let _guard = guard;
-				let Ok(outcome) = process
-					.wait_with_instance(&client, tg::process::wait::Options::default())
-					.await
-				else {
-					return;
-				};
-				if let Some(output) = outcome.output {
-					let client = client.clone();
-					let update = move |node: Rc<RefCell<Node>>| {
-						let output = Self::create_node(
-							&client,
-							&node,
-							Some("output".into()),
-							Some(tg::Referent::with_node(Item::Value(output))),
-						);
-						node.borrow_mut().children.insert(0, output);
+			tokio::task::spawn({
+				let client = client.clone();
+				let process = process.clone();
+				let update_sender = update_sender.clone();
+				// Hold a guard so the tree is not considered finished until the output node has been added.
+				let guard = counter.guard();
+				async move {
+					let _guard = guard;
+					let Ok(outcome) = process
+						.wait_with_instance(&client, tg::process::wait::Options::default())
+						.await
+					else {
+						return;
 					};
-					update_sender.send(Box::new(update)).ok();
+					if let Some(output) = outcome.output {
+						let client = client.clone();
+						let update = move |node: Rc<RefCell<Node>>| {
+							let output = Self::create_node(
+								&client,
+								&node,
+								Some("output".into()),
+								Some(tg::Referent::with_node(Item::Value(output))),
+							);
+							node.borrow_mut().children.insert(0, output);
+						};
+						update_sender.send(Box::new(update)).ok();
+					}
 				}
-			}
-		});
-
+			});
+		}
 		// Create the children stream.
+		let graph = options.graph;
 		let options = tg::process::children::get::Options::default();
 		let mut children = process.children_with_instance(client, options).await?;
-		let command = process.load_with_instance(client).await?.command.clone();
-		let referent_module = command
-			.resolve_with_instance(client)
-			.await
-			.ok()
-			.and_then(|object| {
-				object.args.iter().find_map(|arg| match arg {
-					tg::command::data::Value::Value(tg::value::Data::Module(module)) => {
-						Some(module.clone())
-					},
-					_ => None,
-				})
-			});
-
 		while let Some(child) = children.try_next().await? {
-			let mut child = tg::Referent::new(child.process, child.options);
-
-			let child_module = match child.node.load_with_instance(client).await {
-				Ok(state) => state
-					.command
-					.resolve_with_instance(client)
-					.await
-					.ok()
-					.and_then(|object| {
-						object.args.iter().find_map(|arg| match arg {
-							tg::command::data::Value::Value(tg::value::Data::Module(module)) => {
-								Some(module.clone())
-							},
-							_ => None,
-						})
-					}),
-				Err(_) => None,
-			};
-			let same_module = match (&referent_module, &child_module) {
-				(Some(parent), Some(child)) => parent.referent.node == child.referent.node,
-				_ => true,
-			};
-			let has_own_referent =
-				child.path().is_some() || child.tag().is_some() || child.id().is_some();
-			if same_module || has_own_referent {
-				child.inherit(&referent);
-			}
-
-			// Check the status of the process.
-			let status = match child
-				.node
-				.status_with_instance(client, tg::process::status::Options::default())
-				.await
-			{
-				Ok(mut status) => status.try_next().await.ok().flatten(),
-				Err(_) => None,
-			};
-			let finished =
-				status.is_none_or(|status| matches!(status, tg::process::Status::Finished));
-
+			let child = tg::Referent::new(child.process, child.options);
 			// Post the update.
 			let client = client.clone();
 			let guard = counter.guard();
 			let update = move |node: Rc<RefCell<Node>>| {
-				if node.borrow().options.collapse_process_children && finished {
-					return;
-				}
-				let child_node =
-					Self::create_node(&client, &node, None, Some(child.map(Item::Process)));
-
-				// Add the child to the children node.
-				node.borrow_mut().children.push(child_node);
+				let parent = if graph {
+					let group = node
+						.borrow()
+						.children
+						.iter()
+						.find(|child| child.borrow().referent.is_none())
+						.cloned();
+					group.unwrap_or_else(|| {
+						let group = Self::create_node(&client, &node, None, None);
+						{
+							let mut group = group.borrow_mut();
+							group.title = "children".into();
+							group.expanded = Some(true);
+							group.depth = node.borrow().depth;
+						}
+						node.borrow_mut().children.push(group.clone());
+						group
+					})
+				} else {
+					node.clone()
+				};
+				let child =
+					Self::create_node(&client, &parent, None, Some(child.map(Item::Process)));
+				parent.borrow_mut().children.push(child);
 				node.borrow_mut().guard.replace(guard);
 			};
 			update_sender.send(Box::new(update)).ok();
 		}
-
-		// Remove the log.
-		update_sender
-			.send(Box::new(|node| {
-				let mut node = node.borrow_mut();
-				if let Some(task) = node.log_task.take() {
-					task.abort();
-				}
-				let Some(position) = node
-					.children
-					.iter()
-					.position(|child| child.borrow().label.as_deref() == Some("log"))
-				else {
-					return;
-				};
-				node.children.remove(position);
-			}))
-			.ok();
 
 		Ok(())
 	}
@@ -1862,7 +1977,7 @@ impl Tree {
 		client: &tg::Client,
 		counter: UpdateCounter,
 		referent: tg::Referent<Item>,
-		line_limit: usize,
+		options: &Options,
 		update_sender: NodeUpdateSender,
 	) {
 		let result = match referent.node() {
@@ -1892,7 +2007,7 @@ impl Tree {
 					client,
 					counter.clone(),
 					referent,
-					line_limit,
+					options,
 					update_sender.clone(),
 				)
 				.await
@@ -1934,10 +2049,22 @@ impl Tree {
 			let guard = counter.guard();
 			let update = move |node: Rc<RefCell<Node>>| {
 				node.borrow_mut().indicator.replace(Indicator::Error);
-				node.borrow_mut().title = error.to_string();
+				if !node.borrow().is_process() {
+					node.borrow_mut().title = error.to_string();
+				}
 				node.borrow_mut().guard.replace(guard);
 			};
 			update_sender.send(Box::new(update)).ok();
+		} else if !options.inline {
+			// Mark leaves after applying all updates from the expansion.
+			update_sender
+				.send(Box::new(|node| {
+					let mut node = node.borrow_mut();
+					if node.children.is_empty() && node.expanded == Some(true) {
+						node.expanded = None;
+					}
+				}))
+				.ok();
 		}
 	}
 
@@ -2019,6 +2146,7 @@ impl Tree {
 
 	pub fn handle(&mut self, event: &ct::event::Event) {
 		if let ct::event::Event::Key(event) = event {
+			self.pending.clear();
 			match (event.code, event.modifiers) {
 				(ct::event::KeyCode::Char('G'), ct::event::KeyModifiers::SHIFT) => {
 					self.bottom();
@@ -2056,7 +2184,10 @@ impl Tree {
 				(ct::event::KeyCode::Enter, ct::event::KeyModifiers::NONE) => {
 					self.push();
 				},
-				(ct::event::KeyCode::Backspace, ct::event::KeyModifiers::NONE) => {
+				(
+					ct::event::KeyCode::Backspace | ct::event::KeyCode::Delete,
+					ct::event::KeyModifiers::NONE,
+				) => {
 					self.pop();
 				},
 				_ => (),
@@ -2068,6 +2199,29 @@ impl Tree {
 				.is_some_and(|rect| rect.contains(Position::new(event.column, event.row)))
 		{
 			match &event.kind {
+				MouseEventKind::Down(ct::event::MouseButton::Left) => {
+					let rect = self.rect.unwrap();
+					let index = self.scroll.0 + usize::from(event.row - rect.y);
+					let Some(node) = self.nodes().get(index).cloned() else {
+						return;
+					};
+					self.pending.clear();
+					self.select(node.clone());
+					let root = &self.roots.last().unwrap().node;
+					let depth = Self::ancestors(&node)
+						.iter()
+						.take_while(|n| !Rc::ptr_eq(n, root))
+						.count();
+					let column = self.scroll.1 + usize::from(event.column - rect.x);
+					if column == 2 + 2 * depth {
+						let expanded = node.borrow().expanded;
+						match expanded {
+							Some(false) => self.expand(),
+							Some(true) => self.collapse(),
+							None => (),
+						}
+					}
+				},
 				MouseEventKind::ScrollDown => {
 					if event.modifiers.contains(KeyModifiers::SHIFT) {
 						self.scroll_right();
@@ -2101,11 +2255,16 @@ impl Tree {
 		parent
 			.borrow()
 			.children
-			.last()
+			.iter()
+			.rev()
+			.find(|child| !child.borrow().hidden())
 			.is_none_or(|child| Rc::ptr_eq(child, node))
 	}
 
 	fn item_label(referent: &tg::Referent<Item>) -> Option<String> {
+		if matches!(referent.node, Item::Process(_)) {
+			return None;
+		}
 		if let Some(tag) = referent.tag() {
 			return Some(tag.to_string());
 		}
@@ -2118,11 +2277,29 @@ impl Tree {
 		None
 	}
 
+	fn display_title(referent: &tg::Referent<Item>, options: &Options) -> String {
+		if !options.inline
+			&& let Item::Value(value) = referent.node()
+		{
+			match value {
+				tg::Value::Object(tg::Object::Command(command)) => return command.id().to_string(),
+				tg::Value::Array(_)
+				| tg::Value::Bytes(_)
+				| tg::Value::Map(_)
+				| tg::Value::Object(_) => (),
+				_ => return data::compact_value(value),
+			}
+		}
+		Self::item_title(referent)
+	}
+
 	fn item_title(referent: &tg::Referent<Item>) -> String {
 		match referent.node() {
 			Item::Group(group) => group.specifier.to_string(),
 			Item::Organization(organization) => organization.specifier.to_string(),
-			Item::Process(process) => process.id().to_string(),
+			Item::Process(process) => referent
+				.name()
+				.map_or_else(|| process.id().to_string(), str::to_owned),
 			Item::Sandbox(sandbox) => sandbox.id().to_string(),
 			Item::Tag(tag) => tag.specifier.to_string(),
 			Item::User(user) => user.specifier.to_string(),
@@ -2152,31 +2329,55 @@ impl Tree {
 		}
 	}
 
-	pub fn new(
+	pub fn new(client: &tg::Client, referent: tg::Referent<Item>, options: Options) -> Self {
+		let mut options = options;
+		options.graph |= !matches!(referent.node, Item::Process(_));
+		let root = Self::root(client, referent, options);
+		let counter = root.borrow().counter.clone();
+		let roots = vec![Root {
+			alternate: None,
+			node: root.clone(),
+			scroll: (0, 0),
+		}];
+		Self {
+			client: client.clone(),
+			counter,
+			num_rendered_columns: 0,
+			pending: Vec::new(),
+			rect: None,
+			roots,
+			scroll: (0, 0),
+			search: None,
+			selected: root,
+			selected_task: None,
+			selection_updates: None,
+		}
+	}
+
+	fn root(
 		client: &tg::Client,
 		referent: tg::Referent<Item>,
 		options: Options,
-		data: data::UpdateSender,
-		viewer: super::UpdateSender,
-	) -> Self {
+	) -> Rc<RefCell<Node>> {
 		let counter = UpdateCounter::new();
 		let expanded_nodes = Rc::new(RefCell::new(HashSet::new()));
 		let options = Rc::new(options);
 		let (update_sender, update_receiver) = std::sync::mpsc::channel();
 		let label = Self::item_label(&referent);
-		let title = Self::item_title(&referent);
+		let title = Self::display_title(&referent, &options);
 		let expand = options.depth.is_none_or(|max_depth| max_depth > 0)
-			&& Self::should_expand(referent.node(), &options, &expanded_nodes);
+			&& (Self::should_expand(referent.node(), &options, &expanded_nodes)
+				|| (!options.inline && matches!(referent.node, Item::Process(_))));
 
 		let expand_task = if expand {
 			let counter = counter.clone();
 			let guard = counter.guard();
 			let client = client.clone();
 			let referent = referent.clone();
-			let line_limit = options.config.process_log_line_limit;
+			let options = options.clone();
 			let update_sender = update_sender.clone();
 			let task: Task<()> = Task::spawn_local(move |_| async move {
-				Self::expand_task(&client, counter, referent, line_limit, update_sender).await;
+				Self::expand_task(&client, counter, referent, &options, update_sender).await;
 				drop(guard);
 			});
 			Some(task)
@@ -2184,77 +2385,44 @@ impl Tree {
 			None
 		};
 
-		let update_task = if let Item::Process(process) = referent.node() {
-			// Create the update task.
-			let update_task = Task::spawn_local({
-				let counter = counter.clone();
-				let guard = counter.guard();
-				let process = referent.clone().map(|_| process.clone());
-				let client = client.clone();
-				let options = options.clone();
-				let update_sender = update_sender.clone();
-				|_| async move {
-					Self::process_update_task(
-						&client,
-						counter,
-						&process,
-						options.as_ref(),
-						update_sender,
-					)
-					.await
-					.ok();
-					drop(guard);
-				}
-			});
-			Some(update_task)
-		} else {
-			None
-		};
 		let displayed_at_least_once = Some(counter.guard());
 
 		let root = Rc::new(RefCell::new(Node {
-			counter: counter.clone(),
 			children: Vec::new(),
+			counter: counter.clone(),
 			depth: 0,
+			expand_task,
 			expanded: Self::expandable(referent.node()).then_some(expand),
 			expanded_nodes,
-			expand_task,
+			finished_at: None,
 			guard: displayed_at_least_once,
 			indicator: None,
-			referent: Some(referent),
 			label,
+			log: None,
 			log_task: None,
 			options: options.clone(),
 			parent: None,
+			referent: Some(referent),
+			started_at: None,
 			title,
 			update_receiver,
 			update_sender,
-			update_task,
+			update_task: None,
 		}));
-		let roots = vec![(root.clone(), (0, 0))];
-		Self {
-			client: client.clone(),
-			counter,
-			data,
-			num_rendered_columns: 0,
-			rect: None,
-			roots,
-			scroll: (0, 0),
-			selected: root.clone(),
-			selected_task: None,
-			selection_generation: Arc::new(AtomicU64::new(0)),
-			viewer,
-		}
+		let task = Self::create_process_update_task(client, &root);
+		root.borrow_mut().update_task = task;
+
+		root
 	}
 
 	pub fn ensure_root_selected(&mut self) {
-		let root = self.roots.last().unwrap().0.clone();
+		let root = self.roots.last().unwrap().node.clone();
 		self.set_selected(root);
 	}
 
 	fn nodes(&self) -> Vec<Rc<RefCell<Node>>> {
 		let mut nodes = Vec::new();
-		let mut stack = vec![self.roots.last().unwrap().0.clone()];
+		let mut stack = vec![self.roots.last().unwrap().node.clone()];
 		while let Some(node) = stack.pop() {
 			let depth = node.borrow().depth;
 			let max_depth = node.borrow().options.depth;
@@ -2265,7 +2433,14 @@ impl Tree {
 			let descend = !matches!(node.borrow().expanded, Some(false))
 				&& max_depth.is_none_or(|max_depth| depth < max_depth);
 			if descend {
-				stack.extend(node.borrow().children.iter().rev().cloned());
+				stack.extend(
+					node.borrow()
+						.children
+						.iter()
+						.rev()
+						.filter(|child| !child.borrow().hidden())
+						.cloned(),
+				);
 			}
 		}
 		nodes
@@ -2278,10 +2453,161 @@ impl Tree {
 			.map_or_else(|| "object".to_owned(), |id| id.to_string())
 	}
 
+	pub fn process_selected(&self) -> bool {
+		self.selected.borrow().is_process()
+	}
+
+	pub fn process_root(&self) -> bool {
+		self.roots.last().unwrap().node.borrow().is_process()
+	}
+
+	pub fn selected_title(&self, width: usize) -> String {
+		let node = self.selected.borrow();
+		node.label
+			.as_ref()
+			.map_or_else(|| node.compact_title(width), |label| shorten(label, width))
+	}
+
+	pub fn title(&self, width: usize) -> String {
+		let root = self.roots.last().unwrap();
+		let mode = if root.node.borrow().options.graph {
+			"Graph"
+		} else {
+			"Processes"
+		};
+		if self.roots.len() == 1 {
+			return shorten(mode, width);
+		}
+		let names = self
+			.roots
+			.iter()
+			.map(|root| {
+				let node = root.node.borrow();
+				node.label
+					.as_ref()
+					.map_or_else(|| node.compact_title(18), |label| shorten(label, 18))
+			})
+			.collect::<Vec<_>>();
+		breadcrumb(mode, &names, width)
+	}
+
+	pub fn toggle(&mut self) {
+		if !self.process_root() {
+			if !self.process_selected() {
+				return;
+			}
+			self.push();
+		}
+		self.search = None;
+		let root = self.roots.last_mut().unwrap();
+		let (alternate, scroll) = root.alternate.take().unwrap_or_else(|| {
+			let node = root.node.borrow();
+			let mut options = (*node.options).clone();
+			options.graph = !options.graph;
+			options.depth = options.depth.map(|max| max.saturating_sub(node.depth));
+			(
+				Self::root(&self.client, node.referent.clone().unwrap(), options),
+				(0, 0),
+			)
+		});
+
+		// Follow the same process path as the new view receives its children.
+		self.pending = Self::ancestors(&self.selected)
+			.iter()
+			.take_while(|node| !Rc::ptr_eq(node, &root.node))
+			.filter_map(|node| node.borrow().process_id())
+			.collect();
+		let previous = std::mem::replace(&mut root.node, alternate);
+		root.alternate = Some((previous, self.scroll));
+		self.scroll = scroll;
+		self.counter = root.node.borrow().counter.clone();
+		self.ensure_root_selected();
+		self.follow_selection();
+	}
+
+	fn follow_selection(&mut self) {
+		while let Some(id) = self.pending.last().cloned() {
+			self.expand();
+			let group = self
+				.selected
+				.borrow()
+				.children
+				.iter()
+				.find(|child| child.borrow().referent.is_none())
+				.cloned();
+			let parent = group.unwrap_or_else(|| self.selected.clone());
+			parent.borrow_mut().expanded = Some(true);
+			let child = parent
+				.borrow()
+				.children
+				.iter()
+				.find(|child| child.borrow().process_id().as_ref() == Some(&id))
+				.cloned();
+			let Some(child) = child else { return };
+			self.pending.pop();
+			self.select(child);
+			if self.pending.is_empty()
+				&& let Some(index) = self
+					.nodes()
+					.iter()
+					.position(|node| Rc::ptr_eq(node, &self.selected))
+			{
+				self.clamp_scroll(index);
+			}
+		}
+	}
+
+	pub fn find(&mut self, backwards: bool, failure: bool) -> bool {
+		self.pending.clear();
+		let nodes = self.nodes();
+		let start = nodes
+			.iter()
+			.position(|node| Rc::ptr_eq(node, &self.selected))
+			.unwrap_or_default();
+		let hits = nodes
+			.iter()
+			.enumerate()
+			.filter_map(|(index, node)| {
+				let node = node.borrow();
+				let matches = if failure {
+					matches!(node.indicator, Some(Indicator::Failed))
+				} else {
+					node.matches(self.search.as_ref()?)
+				};
+				matches.then_some(index)
+			})
+			.collect::<Vec<_>>();
+		let current = if hits.is_empty() {
+			0
+		} else if backwards {
+			(hits.partition_point(|index| *index < start) + hits.len() - 1) % hits.len()
+		} else {
+			hits.partition_point(|index| *index <= start) % hits.len()
+		};
+		if !failure && let Some(search) = &mut self.search {
+			search.current = current;
+			search.total = hits.len();
+		}
+		let Some(&index) = hits.get(current) else {
+			return false;
+		};
+		self.select(nodes[index].clone());
+		self.clamp_scroll(index);
+		true
+	}
+
 	fn pop(&mut self) {
 		if self.roots.len() > 1 {
-			let (_, scroll) = self.roots.pop().unwrap();
-			self.scroll = scroll;
+			self.search = None;
+			let previous = self.roots.pop().unwrap();
+			self.scroll = previous.scroll;
+			self.counter = self.roots.last().unwrap().node.borrow().counter.clone();
+			if !self.selection_visible()
+				&& let Some(alternate) = previous.alternate
+			{
+				self.select(alternate.0);
+			}
+			self.reconcile_selection();
 		}
 	}
 
@@ -2333,32 +2659,13 @@ impl Tree {
 			if !updates.push(line) {
 				continue;
 			}
-			let client = client.clone();
 			let updates = updates.clone();
 			let update = move |node: Rc<RefCell<Node>>| {
 				let Some(line) = updates.take() else {
 					return;
 				};
 
-				// Create the log node if necessary.
-				let log_node = node
-					.borrow()
-					.children
-					.iter()
-					.position(|node| node.borrow().label.as_deref() == Some("log"));
-				let log_node = log_node.unwrap_or_else(|| {
-					let child = Self::create_node(&client, &node, Some("log".to_owned()), None);
-					let has_children_node = node
-						.borrow()
-						.children
-						.first()
-						.is_some_and(|node| node.borrow().label.as_deref() == Some("children"));
-					let index = usize::from(has_children_node);
-					node.borrow_mut().children.insert(index, child);
-					index
-				});
-				let log_node = &node.borrow().children[log_node];
-				log_node.borrow_mut().title = line;
+				node.borrow_mut().log = Some(line.replace(char::is_control, " "));
 			};
 			if update_sender.send(Box::new(update)).is_err() {
 				break;
@@ -2380,177 +2687,61 @@ impl Tree {
 		.collect()
 	}
 
-	async fn process_title(
-		client: &tg::Client,
-		process: &tg::Referent<tg::Process>,
-	) -> Option<String> {
-		// Use the name if provided.
-		if let Some(name) = process.name() {
-			return Some(name.to_owned());
-		}
-
-		// Get the original commands' executable.
-		let state = process.node.load_with_instance(client).await.ok()?;
-		let object = state.command.resolve_with_instance(client).await.ok()?;
-		let executable = &object.executable.node;
-
-		// Get the module.
-		let module = object.args.iter().find_map(|arg| match arg {
-			tg::command::data::Value::String(tg::value::Data::Module(module))
-			| tg::command::data::Value::Value(tg::value::Data::Module(module)) => {
-				tg::Module::try_from_data(module.clone()).ok()
-			},
-			_ => None,
-		});
-
-		// Handle paths.
-		if module.is_none()
-			&& executable.artifact.is_none()
-			&& let Some(path) = &executable.path
-		{
-			return Some(path.display().to_string());
-		}
-
-		// Use the referent if its fields are set.
-		let title = match (process.path(), process.tag()) {
-			(Some(path), None) => path.display().to_string(),
-			(Some(path), Some(tag)) => format!("{tag}:{}", path.display()),
-			(None, Some(tag)) => tag.to_string(),
-			_ => {
-				if let Some(object) = module
-					.as_ref()
-					.and_then(|module| module.children().into_iter().next())
-					.map(|object| object.id())
-					.or_else(|| executable.artifact.clone().map(Into::into))
-				{
-					object.to_string()
-				} else {
-					String::new()
-				}
-			},
-		};
-		let title = if title.is_empty() {
-			process.node.id().to_string()
-		} else {
-			title
-		};
-
-		// Handle exports.
-		if module.is_some()
-			&& let Some(export) = object.args.windows(2).find_map(|args| match args {
-				[
-					tg::command::data::Value::String(tg::value::Data::String(option)),
-					tg::command::data::Value::String(tg::value::Data::String(export)),
-				] if option == "--export" => Some(export),
-				_ => None,
-			}) {
-			return Some(format!("{title}#{export}"));
-		}
-
-		Some(title)
-	}
-
 	async fn process_update_task(
 		client: &tg::Client,
 		counter: UpdateCounter,
-		process: &tg::Referent<tg::Process>,
-		options: &Options,
+		process: &tg::Process,
 		update_sender: NodeUpdateSender,
 	) -> tg::Result<()> {
-		if let Some(title) = Self::process_title(client, process).await {
-			let guard = counter.guard();
-			update_sender
-				.send(Box::new(|node| {
-					node.borrow_mut().title = title;
-					node.borrow_mut().guard.replace(guard);
-				}))
-				.ok();
-		}
-
-		// Create the status stream.
-		let mut status = process
-			.node
+		let mut stream = process
 			.status_with_instance(client, tg::process::status::Options::default())
 			.await?;
-		while let Some(status) = status.try_next().await? {
+		while let Some(status) = stream.try_next().await? {
 			let guard = counter.guard();
-			let indicator = match (process.node.cached(), status) {
-				(Some(true), _) => Indicator::Cached,
-				(_, tg::process::Status::Queued | tg::process::Status::Started) => {
+			let mut start = None;
+			let mut end = None;
+			let indicator = match status {
+				tg::process::Status::Queued => Indicator::Queued,
+				tg::process::Status::Started => {
+					start = process
+						.load_with_instance(client)
+						.await
+						.ok()
+						.and_then(|state| state.started_at)
+						.or_else(|| Some(seconds()));
 					Indicator::Started
 				},
-				(_, tg::process::Status::Finished) => {
-					// Remove the child if necessary.
-					if options.collapse_process_children {
-						let update = move |node: Rc<RefCell<Node>>| {
-							// Get the parent if it exists.
-							let Some(parent) =
-								node.borrow().parent.as_ref().and_then(Weak::upgrade)
-							else {
-								return;
-							};
-
-							// Find this process as a child of the parent.
-							let Some(index) = parent
-								.borrow()
-								.children
-								.iter()
-								.position(|child| Rc::ptr_eq(child, &node))
-							else {
-								return;
-							};
-
-							// Mark the parent as dirty.
-							parent.borrow_mut().guard.replace(guard);
-
-							// Remove this node from its parent.
-							parent.borrow_mut().children.remove(index);
-						};
-						update_sender.send(Box::new(update)).ok();
-						return Ok(());
-					}
-
-					let state = process.node.load_with_instance(client).await?;
-					let failed =
-						state.error.is_some() || state.exit.as_ref().is_some_and(|code| *code != 0);
-					if failed {
-						Indicator::Failed
-					} else {
-						Indicator::Succeeded
-					}
+				tg::process::Status::Finished => {
+					let output = process
+						.try_get_with_instance(client, tg::process::get::Options::default())
+						.await?
+						.ok_or_else(|| tg::error!("failed to find the process"))?;
+					let data = output.data;
+					start = data.started_at;
+					end = data.finished_at;
+					Indicator::finished(&data, process.cached() == Some(true))
 				},
 			};
 			let update = move |node: Rc<RefCell<Node>>| {
-				node.borrow_mut().indicator.replace(indicator);
+				let mut node = node.borrow_mut();
+				node.indicator = Some(indicator);
+				node.started_at = start;
+				node.finished_at = end;
+				node.guard.replace(guard);
 			};
 			update_sender.send(Box::new(update)).ok();
 		}
-
-		// Check if the process was canceled.
-		let options = tg::process::get::Options::default();
-		if process
-			.node
-			.try_get_with_instance(client, options)
-			.await?
-			.and_then(|output| output.data.error)
-			.is_some_and(|error| match error.node {
-				tg::Either::Left(data) => {
-					matches!(data.code, Some(tg::error::Code::Cancellation))
-				},
-				tg::Either::Right(_) => false,
-			}) {
-			let update = move |node: Rc<RefCell<Node>>| {
-				node.borrow_mut().indicator.replace(Indicator::Canceled);
-			};
-			update_sender.send(Box::new(update)).ok();
-		}
-
 		Ok(())
 	}
 
 	fn push(&mut self) {
-		if !Rc::ptr_eq(self.roots.last().map(|(r, _)| r).unwrap(), &self.selected) {
-			self.roots.push((self.selected.clone(), self.scroll));
+		if !Rc::ptr_eq(self.roots.last().map(|r| &r.node).unwrap(), &self.selected) {
+			self.search = None;
+			self.roots.push(Root {
+				alternate: None,
+				node: self.selected.clone(),
+				scroll: self.scroll,
+			});
 			self.scroll = (0, 0);
 		}
 	}
@@ -2565,6 +2756,20 @@ impl Tree {
 		// Get the expanded nodes.
 		let nodes = self.nodes();
 
+		// Count matches as the expanded tree changes.
+		if let Some(search) = &mut self.search {
+			search.total = 0;
+			for node in &nodes {
+				if node.borrow().matches(search) {
+					if Rc::ptr_eq(node, &self.selected) {
+						search.current = search.total;
+					}
+					search.total += 1;
+				}
+			}
+			search.current = search.current.min(search.total.saturating_sub(1));
+		}
+
 		// Mark all visible nodes as displayed, including those outside the viewport.
 		for node in &nodes {
 			node.borrow_mut().guard.take();
@@ -2572,85 +2777,79 @@ impl Tree {
 
 		// Clamp the scroll and filter by the viewport.
 		let height = rect.height.to_usize().unwrap();
+		if self.rect.is_some_and(|old| old.height != rect.height)
+			&& let Some(index) = nodes
+				.iter()
+				.position(|node| Rc::ptr_eq(node, &self.selected))
+		{
+			self.rect = Some(rect);
+			self.clamp_scroll(index);
+		}
 		self.scroll.0 = self.scroll.0.min(nodes.len().saturating_sub(height));
 		let nodes = nodes.into_iter().skip(self.scroll.0).take(height);
 
 		// Render the nodes.
 		let mut num_rendered_columns = 0;
 		let mut lines = Vec::new();
-		for node in nodes {
-			let line = tui::text::Line::default();
-			let style = if Rc::ptr_eq(&node, &self.selected) {
-				Style::default().bg(Color::White).fg(Color::Black)
+		let mut selected_row = None;
+		for (row, node) in rect.rows().zip(nodes) {
+			let mut line = tui::text::Line::default();
+			let selected = Rc::ptr_eq(&node, &self.selected);
+
+			line.push_span(if selected {
+				"› ".cyan().bold()
 			} else {
-				Style::default()
-			};
-			let mut line = line.style(style);
+				"  ".into()
+			});
 			let mut prefix = String::new();
 			for ancestor in Self::ancestors(&node)
 				.iter()
 				.skip(1)
 				.rev()
-				.skip_while(|ancestor| !Rc::ptr_eq(ancestor, &self.roots.last().unwrap().0))
+				.skip_while(|ancestor| !Rc::ptr_eq(ancestor, &self.roots.last().unwrap().node))
 				.skip(1)
 			{
 				let is_last_child = Self::is_last_child(ancestor);
 				let string = if is_last_child { "  " } else { "│ " };
 				prefix.push_str(string);
 			}
-			if !Rc::ptr_eq(&node, &self.roots.last().unwrap().0) {
+			if !Rc::ptr_eq(&node, &self.roots.last().unwrap().node) {
 				let is_last_child = Self::is_last_child(&node);
 				let string = if is_last_child { "└─" } else { "├─" };
 				prefix.push_str(string);
 			}
-			line.push_span(prefix);
-
-			let disclosure = match node.borrow().expanded {
-				Some(true) => "▼",
-				Some(false) => "▶",
-				None => "•",
+			line.push_span(prefix.dim());
+			let node = node.borrow();
+			let disclosure = match node.expanded {
+				Some(true) => "▾ ",
+				Some(false) => "▸ ",
+				None => "· ",
 			};
-			line.push_span(disclosure);
-			line.push_span(" ");
-
-			let indicator = match node.borrow().indicator {
-				None => None,
-				Some(Indicator::Cached) => Some("🎯".white()),
-				Some(Indicator::Started) => {
-					let position = (now / (1000 / 10)) % 10;
-					let position = position.to_usize().unwrap();
-					Some(SPINNER[position].to_string().blue())
-				},
-				Some(Indicator::Canceled) => Some("⦻".yellow()),
-				Some(Indicator::Failed) => Some("✗".red()),
-				Some(Indicator::Succeeded) => Some("✓".green()),
-				Some(Indicator::Error) => Some("?".red()),
-			};
-			if let Some(indicator) = indicator {
-				line.push_span(indicator);
+			line.push_span(disclosure.dim());
+			if node.options.graph {
+				line.push_span(node.icon());
 				line.push_span(" ");
 			}
-
-			if let Some(label) = node.borrow().label.clone() {
-				line.push_span(label);
-				line.push_span(": ");
+			line.spans.extend(node.line(now).spans);
+			if selected {
+				selected_row = Some(row);
+				line = line.bold();
 			}
-
-			line.push_span(node.borrow().title.clone());
-
-			// Update the number of columns that we've written to the line.
-			let width = line
-				.spans
-				.iter()
-				.map(|span| {
-					span.content
-						.graphemes(false)
-						.map(UnicodeWidthStr::width)
-						.sum::<usize>()
-				})
-				.sum();
-			num_rendered_columns = num_rendered_columns.max(width);
-
+			if let Some(duration) = node.duration() {
+				let available = usize::from(rect.width).saturating_sub(duration.width() + 1);
+				if available > 10
+					&& self.scroll.1 == 0
+					&& line.width() > available
+					&& let Some(title) = line.spans.pop()
+				{
+					let width = available.saturating_sub(line.width() + 1);
+					line.push_span(Span::styled(node.compact_title(width), title.style));
+				}
+				if available > line.width() {
+					line.push_span(format!(" {duration}").dim());
+				}
+			}
+			num_rendered_columns = num_rendered_columns.max(line.width());
 			lines.push(line);
 		}
 		self.num_rendered_columns = num_rendered_columns;
@@ -2662,6 +2861,13 @@ impl Tree {
 			.scroll((0, self.scroll.1.to_u16().unwrap_or(u16::MAX)))
 			.render(rect, buffer);
 
+		if let Some(row) = selected_row {
+			let style = Style::default().white().on_blue().not_dim();
+			buffer.set_style(row, style);
+		}
+		if let Some(search) = &self.search {
+			search.highlight(rect, buffer, selected_row.map(|row| row.y));
+		}
 		self.rect.replace(rect);
 	}
 
@@ -2673,191 +2879,87 @@ impl Tree {
 	}
 
 	fn set_selected(&mut self, node: Rc<RefCell<Node>>) {
-		let generation = self
-			.selection_generation
-			.fetch_add(1, Ordering::AcqRel)
-			.wrapping_add(1);
-		if let Some(task) = self.selected_task.take() {
-			task.abort();
-		}
-		self.selected = node.clone();
-
-		// Clear stale details immediately.
-		let selection_generation = self.selection_generation.clone();
-		self.data
-			.send(Box::new(move |data| {
-				if selection_generation.load(Ordering::Acquire) == generation {
-					data.set_contents(String::new());
-				}
-			}))
-			.ok();
-		let selection_generation = self.selection_generation.clone();
-		self.viewer
-			.send(Box::new(move |viewer| {
-				if selection_generation.load(Ordering::Acquire) == generation {
-					viewer.log.take();
-				}
-			}))
-			.ok();
+		// Drop the previous task and its queue so stale results cannot reach the panes.
+		self.selected_task = None;
+		self.selected = node;
+		let node = &self.selected;
+		let (sender, receiver) = std::sync::mpsc::channel();
+		self.selection_updates = Some(receiver);
+		sender.send(SelectionUpdate::Clear).ok();
 
 		let Some(referent) = node.borrow().referent.clone() else {
+			let children = node
+				.borrow()
+				.children
+				.iter()
+				.filter_map(|child| {
+					let child = child.borrow();
+					Some((child.title.clone(), child.process_id()?.to_string()))
+				})
+				.collect::<Vec<_>>();
+			let raw = serde_json::to_string_pretty(&children).unwrap();
+			let table = Table::record(children.into_iter().map(|(name, id)| (name, Field::id(id))));
+			let contents = Contents::new(raw, table);
+			sender.send(SelectionUpdate::Data(contents)).ok();
 			return;
 		};
+
 		let config = node.borrow().options.config;
 		let client = self.client.clone();
-		let data = self.data.clone();
-		let selection_generation = self.selection_generation.clone();
-		let viewer = self.viewer.clone();
-		let task = Task::spawn_local(move |_| {
-			async move {
-				// Update the log view if the selected item is a process.
-				let process =
-					node.borrow()
-						.referent
-						.as_ref()
-						.and_then(|referent| match referent.node() {
-							Item::Process(process) => Some(process.clone()),
-							_ => None,
-						});
-				if let Some(process) = process.clone()
-					&& let Ok(state) = process.load_with_instance(&client).await
-					&& let streams = Self::process_log_streams(&state.stderr, &state.stdout)
-					&& !streams.is_empty()
-				{
-					let client = client.clone();
-					let selection_generation = selection_generation.clone();
-					let update = move |viewer: &mut super::Viewer| {
-						if selection_generation.load(Ordering::Acquire) == generation {
-							let log = Log::new(&client, &process, streams, config.log_page_size);
-							viewer.log.replace(log);
-						}
-					};
-					viewer.send(Box::new(update)).ok();
-				}
-
-				// Update the data view.
-				let content_future = {
-					let client = client.clone();
-					async move {
-						match referent.node {
-							Item::Group(group) => serde_json::to_string_pretty(&group).unwrap(),
-							Item::Organization(organization) => {
-								serde_json::to_string_pretty(&organization).unwrap()
-							},
-							Item::Process(process) => {
-								let options = tg::process::get::Options {
-									availability: false,
-									location: None,
-									metadata: true,
-								};
-								process
-									.try_get_with_instance(&client, options)
-									.await
-									.and_then(|output| {
-										let output = output.ok_or_else(|| {
-											tg::error!("failed to find the process")
-										})?;
-										let output = serde_json::to_string_pretty(&output).unwrap();
-										Ok(output)
-									})
-									.unwrap_or_else(|error| error.to_string())
-							},
-							Item::Sandbox(sandbox) => {
-								sandbox.load_with_instance(&client).await.map_or_else(
-									|error| error.to_string(),
-									|output| serde_json::to_string_pretty(output.as_ref()).unwrap(),
-								)
-							},
-							Item::Tag(tag) => {
-								let arg = tg::tag::get::Arg {
-									cached: false,
-									location: tag.location.clone().map(Into::into),
-									time_to_live: tg::remote::cache::TimeToLive::default(),
-									tokens: tag.tokens.clone(),
-								};
-								client
-									.try_get_tag(&tg::tag::Selector::Id(tag.id), arg)
-									.await
-									.and_then(|output| {
-										let output = output
-											.ok_or_else(|| tg::error!("failed to find the tag"))?;
-										let output = serde_json::to_string_pretty(&output).unwrap();
-										Ok(output)
-									})
-									.unwrap_or_else(|error| error.to_string())
-							},
-							Item::User(user) => serde_json::to_string_pretty(&user).unwrap(),
-							Item::Value(tg::Value::Object(tg::Object::Blob(blob))) => {
-								super::util::format_blob(&client, &blob, config.blob_length_limit)
-									.await
-									.unwrap_or_else(|error| error.to_string())
-							},
-							Item::Value(value) => {
-								let value = match value {
-									tg::Value::Object(object) => {
-										object.load_with_instance(&client).await.ok();
-										let metadata =
-											get_object_metadata_as_value(&client, object.clone())
-												.await
-												.unwrap_or_else(|error| {
-													tg::Value::String(error.to_string())
-												});
-										let value = [
-											("data".into(), tg::Value::Object(object)),
-											("metadata".into(), metadata),
-										]
-										.into_iter()
-										.collect();
-										tg::Value::Map(value)
-									},
-									value => value,
-								};
-								let options = tg::value::print::Options {
-									blobs: false,
-									color: false,
-									depth: Some(2),
-									indent: 0,
-									indentation: Some("  "),
-									tokens: false,
-								};
-								value.print(options)
-							},
-						}
-					}
-				};
-				let timeout = tokio::time::sleep(config.loading_delay);
-				match future::select(pin!(content_future), pin!(timeout)).await {
-					future::Either::Left((content, _)) => {
-						let selection_generation = selection_generation.clone();
-						data.send(Box::new(move |this| {
-							if selection_generation.load(Ordering::Acquire) == generation {
-								this.set_contents(content);
-							}
-						}))
-						.ok();
-					},
-					future::Either::Right(((), future)) => {
-						let loading_selection_generation = selection_generation.clone();
-						data.send(Box::new(move |this| {
-							if loading_selection_generation.load(Ordering::Acquire) == generation {
-								this.set_contents("...loading...".to_owned());
-							}
-						}))
-						.ok();
-						let contents = future.await;
-						let selection_generation = selection_generation.clone();
-						data.send(Box::new(move |this| {
-							if selection_generation.load(Ordering::Acquire) == generation {
-								this.set_contents(contents);
-							}
-						}))
-						.ok();
-					},
-				}
-			}
+		let refresh = Arc::new(Notify::new());
+		let task = Task::spawn_local_with_context(refresh.clone(), move |_| async move {
+			Self::load_selection(&client, referent.node, config, &refresh, &sender).await;
 		});
+		self.selected_task = Some(task);
+	}
 
-		self.selected_task.replace(task);
+	async fn load_selection(
+		client: &tg::Client,
+		item: Item,
+		config: tangram_cli_core::config::Viewer,
+		refresh: &Notify,
+		sender: &std::sync::mpsc::Sender<SelectionUpdate>,
+	) {
+		// Open the log once for the lifetime of the selection.
+		let process = if let Item::Process(process) = &item {
+			if let Ok(state) = process.load_with_instance(client).await
+				&& let streams = Self::process_log_streams(&state.stderr, &state.stdout)
+				&& !streams.is_empty()
+			{
+				let log = Log::new(client, process, streams, config.log_page_size);
+				sender.send(SelectionUpdate::Log(log)).ok();
+			}
+			Some(process.clone())
+		} else {
+			None
+		};
+
+		// Show the loading indicator only for the initial request.
+		let mut load = pin!(Contents::load(client, item, config.blob_length_limit));
+		let contents =
+			if let Ok(result) = tokio::time::timeout(config.loading_delay, &mut load).await {
+				result
+			} else {
+				let loading = Contents::text("Loading…".to_owned());
+				sender.send(SelectionUpdate::Data(loading)).ok();
+				load.await
+			};
+		let contents = contents.unwrap_or_else(|error| Contents::text(error.to_string()));
+		sender.send(SelectionUpdate::Data(contents)).ok();
+
+		// Refresh only the record when the process status changes.
+		let Some(process) = process else { return };
+		loop {
+			refresh.notified().await;
+			let item = Item::Process(process.clone());
+			if let Ok(contents) = Contents::load(client, item, config.blob_length_limit).await {
+				sender.send(SelectionUpdate::Data(contents)).ok();
+			}
+		}
+	}
+
+	pub fn next_selection_update(&self) -> Option<SelectionUpdate> {
+		self.selection_updates.as_ref()?.try_recv().ok()
 	}
 
 	fn bottom(&mut self) {
@@ -2886,8 +2988,9 @@ impl Tree {
 
 	pub fn update(&mut self) -> bool {
 		// Note we can't use .nodes() here because update() may create new ones.
+		let previous = self.selected.borrow().indicator;
 		let mut changed = false;
-		let mut stack = vec![self.roots.last().unwrap().0.clone()];
+		let mut stack = vec![self.roots.last().unwrap().node.clone()];
 		while let Some(node) = stack.pop() {
 			loop {
 				let Ok(update) = node.borrow_mut().update_receiver.try_recv() else {
@@ -2896,10 +2999,19 @@ impl Tree {
 				update(node.clone());
 				changed = true;
 			}
+			if !node.borrow().options.inline {
+				node.borrow_mut().guard.take();
+			}
 			stack.extend(node.borrow().children.iter().rev().cloned());
 		}
 		if changed {
+			if previous != self.selected.borrow().indicator
+				&& let Some(task) = &self.selected_task
+			{
+				task.context().notify_one();
+			}
 			self.reconcile_selection();
+			self.follow_selection();
 		}
 
 		changed
@@ -2914,7 +3026,7 @@ impl Tree {
 			.into_iter()
 			.skip(1)
 			.find(|ancestor| nodes.iter().any(|node| Rc::ptr_eq(node, ancestor)))
-			.unwrap_or_else(|| self.roots.last().unwrap().0.clone());
+			.unwrap_or_else(|| self.roots.last().unwrap().node.clone());
 		let index = nodes
 			.iter()
 			.position(|node| Rc::ptr_eq(node, &selected))
@@ -2924,7 +3036,7 @@ impl Tree {
 	}
 
 	fn selection_visible(&self) -> bool {
-		let root = &self.roots.last().unwrap().0;
+		let root = &self.roots.last().unwrap().node;
 		let mut node = self.selected.clone();
 		loop {
 			let depth = node.borrow().depth;
@@ -2938,7 +3050,8 @@ impl Tree {
 			let Some(parent) = node.borrow().parent.as_ref().and_then(Weak::upgrade) else {
 				return false;
 			};
-			if matches!(parent.borrow().expanded, Some(false))
+			if node.borrow().hidden()
+				|| matches!(parent.borrow().expanded, Some(false))
 				|| !parent
 					.borrow()
 					.children
@@ -2952,7 +3065,7 @@ impl Tree {
 	}
 
 	pub fn clear_guards(&mut self) {
-		let mut stack = vec![self.roots.last().unwrap().0.clone()];
+		let mut stack = vec![self.roots.last().unwrap().node.clone()];
 		while let Some(node) = stack.pop() {
 			node.borrow_mut().guard.take();
 			stack.extend(node.borrow().children.iter().rev().cloned());
@@ -2966,7 +3079,9 @@ impl Tree {
 		let contents = match referent.node() {
 			Item::Group(group) => group.specifier.to_string(),
 			Item::Organization(organization) => organization.specifier.to_string(),
-			Item::Process(process) => process.id().to_string(),
+			Item::Process(process) => referent
+				.name()
+				.map_or_else(|| process.id().to_string(), str::to_owned),
 			Item::Sandbox(sandbox) => sandbox.id().to_string(),
 			Item::Tag(tag) => tag.specifier.to_string(),
 			Item::User(user) => user.specifier.to_string(),
@@ -2986,16 +3101,7 @@ impl Tree {
 				}
 			},
 		};
-		let Ok(mut tty) = std::fs::OpenOptions::new()
-			.read(true)
-			.write(true)
-			.open("/dev/tty")
-		else {
-			return;
-		};
-		let encoded = data_encoding::BASE64.encode(contents.as_bytes());
-		write!(tty, "\x1B]52;c;{encoded}\x07").ok();
-		tty.flush().ok();
+		super::yank(&contents);
 	}
 }
 
@@ -3003,14 +3109,6 @@ impl Drop for UpdateGuard {
 	fn drop(&mut self) {
 		self.num_pending.fetch_sub(1, Ordering::AcqRel);
 		self.watch.send(()).ok();
-	}
-}
-
-impl Drop for Tree {
-	fn drop(&mut self) {
-		if let Some(task) = self.selected_task.take() {
-			task.abort();
-		}
 	}
 }
 
@@ -3028,29 +3126,251 @@ impl Drop for Node {
 	}
 }
 
-impl std::fmt::Display for Display {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		fn inner(
-			this: &Display,
-			f: &mut std::fmt::Formatter<'_>,
-			prefix: &str,
-		) -> std::fmt::Result {
-			write!(f, "{}", this.title)?;
-			for (n, child) in this.children.iter().enumerate() {
-				write!(f, "\n{prefix}")?;
-				if n < this.children.len() - 1 {
-					write!(f, "├╴")?;
-					inner(child, f, &format!("{prefix}│ "))?;
-				} else {
-					write!(f, "└╴")?;
-					inner(child, f, &format!("{prefix}  "))?;
-				}
-			}
-			Ok(())
+impl Display {
+	pub fn render(&self, columns: usize, rows: usize) -> String {
+		if rows == 0 {
+			return String::new();
 		}
-		inner(self, f, "")?;
-		Ok(())
+		let mut lines = Vec::new();
+		self.flatten(&mut lines, String::new(), "");
+		let mut indices = (0..lines.len()).collect::<Vec<_>>();
+		let overflow = lines.len() > rows;
+		if overflow {
+			indices.sort_by_key(|index| std::cmp::Reverse(lines[*index].0));
+			indices.truncate(rows.saturating_sub(1).max(1));
+			indices.sort_unstable();
+		}
+		let mut output = String::new();
+		for index in &indices {
+			if !output.is_empty() {
+				output.push('\n');
+			}
+			write_line(&mut output, &lines[*index].1, columns);
+		}
+		if overflow && rows > 1 {
+			output.push('\n');
+			write_line(
+				&mut output,
+				&Line::from(format!("… {} more lines", lines.len() - indices.len()).dim()),
+				columns,
+			);
+		}
+		output
 	}
+
+	fn flatten(&self, lines: &mut Vec<(u8, Line<'static>)>, prefix: String, branch: &str) {
+		let mut line = Line::from(format!("{prefix}{branch}").dim());
+		line.spans.extend(self.title.spans.clone());
+		lines.push((self.priority, line));
+		let prefix = match branch {
+			"├╴" => format!("{prefix}│ "),
+			"└╴" => format!("{prefix}  "),
+			_ => prefix,
+		};
+		if let Some(log) = &self.log {
+			lines.push((0, Line::from(format!("{prefix}  {log}").dim())));
+		}
+		for (index, child) in self.children.iter().enumerate() {
+			let branch = if index + 1 == self.children.len() {
+				"└╴"
+			} else {
+				"├╴"
+			};
+			child.flatten(lines, prefix.clone(), branch);
+		}
+	}
+}
+
+fn write_line(output: &mut String, line: &Line<'_>, mut width: usize) {
+	for span in &line.spans {
+		if span.content.is_empty() {
+			continue;
+		}
+		let text = tangram_cli_core::progress::clip(&span.content, width);
+		if text.is_empty() {
+			break;
+		}
+		let style = span.style;
+		if style.add_modifier.contains(Modifier::DIM) {
+			output.push_str("\x1b[2m");
+		}
+		if style.add_modifier.contains(Modifier::BOLD) {
+			output.push_str("\x1b[1m");
+		}
+		output.push_str(match style.fg {
+			Some(Color::Green) => "\x1b[32m",
+			Some(Color::Blue) => "\x1b[34m",
+			Some(Color::Cyan) => "\x1b[36m",
+			Some(Color::Red) => "\x1b[31m",
+			Some(Color::Yellow) => "\x1b[33m",
+			_ => "",
+		});
+		output.push_str(text);
+		if style != Style::default() {
+			output.push_str("\x1b[0m");
+		}
+		if text.len() != span.content.len() {
+			break;
+		}
+		width = width.saturating_sub(text.width());
+	}
+}
+
+fn seconds() -> i64 {
+	std::time::SystemTime::now()
+		.duration_since(std::time::UNIX_EPOCH)
+		.unwrap_or_default()
+		.as_secs()
+		.to_i64()
+		.unwrap_or_default()
+}
+
+pub(super) fn format_duration(start: i64, end: i64) -> String {
+	let elapsed = end.saturating_sub(start).max(0);
+	match elapsed {
+		0 => "<1s".into(),
+		1..60 => format!("{elapsed}s"),
+		_ => format!("{}m {:02}s", elapsed / 60, elapsed % 60),
+	}
+}
+
+fn shorten(text: &str, width: usize) -> String {
+	let text = text.replace(char::is_control, " ");
+	if width == 0 {
+		return String::new();
+	}
+	if text.width() <= width {
+		return text;
+	}
+	if let Some(suffix) = text.strip_prefix("pcs_…")
+		&& suffix.is_ascii()
+	{
+		let prefix = if width >= 8 { "pcs_…" } else { "…" };
+		let keep = width - prefix.width();
+		return format!("{prefix}{}", &suffix[suffix.len().saturating_sub(keep)..]);
+	}
+	format!("{}…", tangram_cli_core::progress::clip(&text, width - 1))
+}
+
+fn breadcrumb(mode: &str, names: &[String], width: usize) -> String {
+	let full = format!("{mode} › {}", names.join(" › "));
+	if full.width() <= width {
+		return full;
+	}
+
+	// Keep the current root and as many of its immediate parents as fit.
+	let path = names.join(" › ");
+	if path.width() <= width {
+		return path;
+	}
+	let current = names.last().unwrap();
+	let first = &names[0];
+	if names.len() > 2 {
+		for prefix in [format!("{mode} › {first} › ..."), format!("{first} › ...")] {
+			let mut suffix = current.clone();
+			if prefix.width() + 3 + suffix.width() > width {
+				continue;
+			}
+			for name in names[2..names.len() - 1].iter().rev() {
+				if prefix.width() + 6 + suffix.width() + name.width() > width {
+					break;
+				}
+				suffix = format!("{name} › {suffix}");
+			}
+			return format!("{prefix} › {suffix}");
+		}
+	}
+	let separator = if names.len() > 2 {
+		" › ... › "
+	} else {
+		" › "
+	};
+	let available = width.saturating_sub(separator.width());
+	if available >= 8 {
+		let left = first
+			.width()
+			.min((available / 2).max(available.saturating_sub(current.width())));
+		return format!(
+			"{}{separator}{}",
+			shorten(first, left),
+			shorten(current, available - left)
+		);
+	}
+	if width <= 6 {
+		return shorten(current, width);
+	}
+	format!("... › {}", shorten(current, width - 6))
+}
+
+fn command_handle(command: tg::process::data::Command) -> tg::Result<tg::Command> {
+	// Keep the original references so that nested objects remain navigable.
+	let data = tg::command::Data {
+		args: command.args,
+		cwd: command.cwd,
+		env: command.env,
+		executable: command.executable.node,
+		host: command.host,
+		stdin: None,
+		user: command.user,
+	};
+	let mut object = tg::command::Object::try_from_data(data)?;
+	if let Some(artifact) = &object.executable.artifact {
+		let referent = tg::Referent::new(artifact.id(), command.executable.options);
+		object.executable.artifact = Some(tg::Artifact::with_referent(referent));
+	}
+	object.stdin = command.stdin.map(tg::Blob::with_referent);
+	Ok(tg::Command::with_object(object))
+}
+
+pub(super) fn command_fields(
+	object: &tg::command::Object,
+	inline: bool,
+) -> Vec<(String, tg::Value)> {
+	let argument = |arg: &tg::command::Value| {
+		if !inline {
+			return arg.clone().into_value();
+		}
+		let (kind, value) = match arg {
+			tg::command::Value::String(value) => ("string", value),
+			tg::command::Value::Value(value) => ("value", value),
+		};
+		tg::Value::Map(BTreeMap::from([
+			("kind".into(), kind.into()),
+			("value".into(), value.clone()),
+		]))
+	};
+	let args = object.args.iter().map(argument).collect();
+	let env = object
+		.env
+		.iter()
+		.map(|(name, value)| (name.clone(), argument(value)))
+		.collect();
+	let mut executable = BTreeMap::new();
+	if let Some(artifact) = &object.executable.artifact {
+		executable.insert(
+			"artifact".into(),
+			tg::Value::Object(artifact.clone().into()),
+		);
+	}
+	if let Some(path) = &object.executable.path {
+		executable.insert("path".into(), tg::Value::String(path.display().to_string()));
+	}
+	let mut fields = vec![
+		("args".into(), tg::Value::Array(args)),
+		("env".into(), tg::Value::Map(env)),
+		("executable".into(), tg::Value::Map(executable)),
+		("host".into(), object.host.clone().into()),
+	];
+	if let Some(cwd) = &object.cwd {
+		fields.push(("cwd".into(), cwd.display().to_string().into()));
+	}
+	if let Some(stdin) = &object.stdin {
+		fields.push(("stdin".into(), tg::Value::Object(stdin.clone().into())));
+	}
+	if let Some(user) = &object.user {
+		fields.push(("user".into(), user.clone().into()));
+	}
+	fields
 }
 
 fn extend_process_log_line(line: &mut Vec<u8>, segment: &[u8], limit: usize) {
@@ -3142,6 +3462,10 @@ async fn get_object_metadata_as_value(
 	else {
 		return Ok(tg::Value::Null);
 	};
+	Ok(object_metadata_as_value(&metadata))
+}
+
+pub(super) fn object_metadata_as_value(metadata: &tg::object::Metadata) -> tg::Value {
 	let node = [
 		("size".into(), metadata.node.size.to_f64().unwrap().into()),
 		("solvable".into(), metadata.node.solvable.into()),
@@ -3154,7 +3478,7 @@ async fn get_object_metadata_as_value(
 	let metadata = [("node".into(), node), ("subtree".into(), subtree)]
 		.into_iter()
 		.collect();
-	Ok(tg::Value::Map(metadata))
+	tg::Value::Map(metadata)
 }
 
 fn subtree_to_value(subtree: &tg::object::metadata::Subtree) -> tg::Value {
@@ -3194,13 +3518,183 @@ fn subtree_to_value(subtree: &tg::object::metadata::Subtree) -> tg::Value {
 #[cfg(test)]
 mod tests {
 	use {
-		super::{ProcessLogUpdates, Tree, extend_process_log_line},
+		super::{Display, Indicator, ProcessLogUpdates, Tree, extend_process_log_line},
+		ratatui::prelude::*,
 		tangram_client::prelude::*,
 		tg::process::{
 			Stdio,
 			stdio::Stream::{Stderr, Stdout},
 		},
 	};
+
+	#[test]
+	fn breadcrumbs_keep_the_first_and_current_root() {
+		use unicode_width::UnicodeWidthStr as _;
+		let names = ["root", "packages", "client", "build"].map(str::to_owned);
+		assert_eq!(
+			super::breadcrumb("Graph", &names, 64),
+			"Graph › root › packages › client › build"
+		);
+		assert_eq!(
+			super::breadcrumb("Graph", &names, 26),
+			"Graph › root › ... › build"
+		);
+		assert_eq!(super::breadcrumb("Graph", &names, 18), "root › ... › build");
+		assert_eq!(super::shorten("pcs_…0123456789", 9), "pcs_…6789");
+		let names = ["工具", "packages", "client", "編譯"].map(str::to_owned);
+		for width in 0..60 {
+			assert!(super::breadcrumb("Graph", &names, width).width() <= width);
+		}
+	}
+
+	#[tokio::test]
+	async fn clicks_select_rows_and_toggle_disclosures() {
+		use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+		let local = tokio::task::LocalSet::new();
+		let _guard = local.enter();
+		let client = tg::Client::new(tg::Arg::default()).unwrap();
+		let process = || {
+			tg::Referent::with_node(super::Item::Process(tg::Process::new(
+				tg::process::Id::new(),
+				tg::process::Options::default(),
+			)))
+		};
+		let mut tree = Tree::new(&client, process(), super::Options::default());
+		let root = tree.selected.clone();
+		let child = Tree::create_node(&client, &root, None, Some(process()));
+		root.borrow_mut().children.push(child);
+		let area = Rect::new(3, 2, 60, 4);
+		tree.render(area, &mut Buffer::empty(area));
+		let click = |column, row| {
+			Event::Mouse(MouseEvent {
+				column,
+				kind: MouseEventKind::Down(MouseButton::Left),
+				modifiers: KeyModifiers::NONE,
+				row,
+			})
+		};
+		// Change the selection before the viewer drains the previous updates.
+		tree.ensure_root_selected();
+		tree.handle(&click(16, 3));
+		assert!(!std::rc::Rc::ptr_eq(&root, &tree.selected));
+		assert!(matches!(
+			tree.next_selection_update(),
+			Some(super::SelectionUpdate::Clear)
+		));
+		assert!(tree.next_selection_update().is_none());
+		tree.handle(&click(5, 2));
+		assert_eq!(root.borrow().expanded, Some(false));
+		tree.handle(&click(5, 2));
+		assert_eq!(root.borrow().expanded, Some(true));
+	}
+
+	#[tokio::test]
+	async fn finishing_a_process_does_not_reset_its_panes() {
+		let local = tokio::task::LocalSet::new();
+		let _guard = local.enter();
+		let client = tg::Client::new(tg::Arg::default()).unwrap();
+		let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
+		let root = tg::Referent::with_node(super::Item::Process(process));
+		let mut tree = Tree::new(&client, root, super::Options::default());
+		tree.ensure_root_selected();
+		tree.selected.borrow_mut().indicator = Some(Indicator::Started);
+		assert!(matches!(
+			tree.next_selection_update(),
+			Some(super::SelectionUpdate::Clear)
+		));
+
+		let update = |node: std::rc::Rc<std::cell::RefCell<super::Node>>| {
+			node.borrow_mut().indicator = Some(Indicator::Succeeded);
+		};
+		tree.selected
+			.borrow()
+			.update_sender
+			.send(Box::new(update))
+			.unwrap();
+		assert!(tree.update());
+		assert!(tree.next_selection_update().is_none());
+	}
+
+	#[tokio::test]
+	async fn modes_preserve_selection_and_independent_expansion() {
+		let local = tokio::task::LocalSet::new();
+		let _guard = local.enter();
+		let client = tg::Client::new(tg::Arg::default()).unwrap();
+		let process = || {
+			let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
+			tg::Referent::with_node(super::Item::Process(process))
+		};
+		let mut tree = Tree::new(&client, process(), super::Options::default());
+		assert_eq!(tree.title(80), "Processes");
+		let area = Rect::new(0, 0, 60, 3);
+		let mut buffer = Buffer::empty(area);
+		tree.render(area, &mut buffer);
+		assert!(
+			buffer.content()[..60]
+				.iter()
+				.all(|cell| cell.bg == Color::Blue)
+		);
+		assert_eq!(buffer[(0, 1)].bg, Color::Reset);
+		let id = tree.selected.borrow().title.clone();
+		assert_eq!(
+			tree.selected.borrow().compact_title(10),
+			format!("pcs_…{}", &id[id.len() - 5..])
+		);
+		let root = tree.selected.clone();
+		let mut referent = process();
+		referent.options.name = Some("compile".into());
+		let child = Tree::create_node(&client, &root, None, Some(referent.clone()));
+		root.borrow_mut().children.push(child);
+		tree.search = super::Search::new("compile".into());
+		assert!(tree.find(false, false));
+		tree.expand();
+		tree.toggle();
+		assert_eq!(tree.title(80), "Graph");
+
+		// Deliver the matching process after switching modes.
+		let graph = tree.selected.clone();
+		let child = Tree::create_node(&client, &graph, None, Some(referent));
+		graph.borrow_mut().children.push(child);
+		tree.follow_selection();
+		assert_eq!(tree.selected.borrow().title, "compile");
+		assert_eq!(tree.selected.borrow().expanded, Some(false));
+		tree.toggle();
+		assert_eq!(tree.selected.borrow().title, "compile");
+		assert_eq!(tree.selected.borrow().expanded, Some(true));
+	}
+
+	#[test]
+	fn clips_styled_text_at_grapheme_boundaries() {
+		let line = Display {
+			children: Vec::new(),
+			log: None,
+			priority: 1,
+			title: Line::from(vec![Indicator::Failed.span(0), " 界x".bold()]),
+		};
+		assert_eq!(line.render(4, 1), "\x1b[31m✗\x1b[0m\x1b[1m 界\x1b[0m");
+	}
+
+	#[test]
+	fn keeps_active_processes_and_failures_when_space_is_limited() {
+		let children =
+			[("done", 1), ("active", 2), ("failed", 3)].map(|(title, priority)| Display {
+				children: Vec::new(),
+				log: None,
+				priority,
+				title: Line::raw(title),
+			});
+		let root = Display {
+			children: children.into(),
+			log: Some("log".to_owned()),
+			priority: 3,
+			title: Line::raw("root"),
+		};
+		let frame = root.render(32, 4);
+		assert_eq!(frame.lines().count(), 4);
+		assert!(frame.contains("root") && frame.contains("active") && frame.contains("failed"));
+		assert!(frame.contains("2 more lines"));
+		assert!(!frame.contains("done") && !frame.contains("log"));
+	}
 
 	#[test]
 	fn process_log_updates_coalesce_pending_lines() {

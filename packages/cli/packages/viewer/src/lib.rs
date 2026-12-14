@@ -1,13 +1,24 @@
 use {
-	self::{data::Data, help::Help, log::Log, tree::Tree},
+	self::{
+		data::{Contents, Data},
+		help::Help,
+		log::Log,
+		panes::{Pane, Panes},
+		search::Search,
+		tree::{SelectionUpdate, Tree},
+	},
 	anstream::println,
-	crossterm::{self as ct, event::KeyModifiers},
+	crossterm::{
+		self as ct,
+		event::{KeyCode as Key, KeyModifiers},
+	},
 	futures::TryStreamExt as _,
 	num::ToPrimitive as _,
 	ratatui::{self as tui, prelude::*},
 	std::{
 		io::{IsTerminal as _, Write as _},
 		os::fd::AsRawFd,
+		path::Path,
 		time::Duration,
 	},
 	tangram_client::prelude::*,
@@ -17,28 +28,26 @@ use {
 mod data;
 mod help;
 mod log;
+mod panes;
+mod search;
 mod tree;
 mod util;
-
-pub type UpdateReceiver = std::sync::mpsc::Receiver<Box<dyn FnOnce(&mut Viewer)>>;
-
-pub type UpdateSender = std::sync::mpsc::Sender<Box<dyn FnOnce(&mut Viewer)>>;
 
 pub struct Viewer {
 	data: Data,
 	exit: tokio::sync::oneshot::Receiver<()>,
 	exited: bool,
-	focus: Focus,
 	help: Help,
 	log: Option<Log>,
+	message: String,
+	panes: Panes,
 	quit: bool,
 	render_interval: Duration,
+	search: Option<String>,
+	show_help: bool,
 	signals: Signals,
-	split: Split,
 	tree: Tree,
 	tree_finished: bool,
-	update_receiver: UpdateReceiver,
-	_update_sender: UpdateSender,
 }
 
 #[derive(Clone, Debug, derive_more::TryUnwrap)]
@@ -52,7 +61,7 @@ pub enum Item {
 	Value(tg::Value),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Options {
 	pub collapse_process_children: bool,
 	pub config: tangram_cli_core::config::Viewer,
@@ -66,7 +75,8 @@ pub struct Options {
 	pub expand_tags: bool,
 	pub expand_users: bool,
 	pub expand_values: bool,
-	pub show_process_commands: bool,
+	pub graph: bool,
+	pub inline: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -75,18 +85,6 @@ pub enum Outcome {
 	Interrupt,
 	Quit,
 	Terminate,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum Focus {
-	Help,
-	Tree,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum Split {
-	Horizontal,
-	Vertical,
 }
 
 struct CursorGuard(std::fs::File);
@@ -113,35 +111,27 @@ impl Viewer {
 		// Install the signal handlers.
 		let signals = Signals::new()?;
 
-		// Create the update channel.
-		let (update_sender, update_receiver) = std::sync::mpsc::channel();
-
 		// Create the views.
 		let render_interval = options.config.render_interval;
+		let layout = options.config.layout.unwrap_or_default();
 		let data = Data::new();
-		let tree = Tree::new(
-			client,
-			root,
-			options,
-			data.update_sender(),
-			update_sender.clone(),
-		);
+		let tree = Tree::new(client, root, options);
 		let tree_finished = tree.is_finished();
 		let viewer = Self {
 			data,
 			exit,
 			exited: false,
-			focus: Focus::Tree,
-			help: Help,
+			help: Help::default(),
 			log: None,
+			message: String::new(),
+			panes: Panes::new(layout),
 			quit: false,
 			render_interval,
+			search: None,
+			show_help: false,
 			signals,
-			split: Split::Vertical,
 			tree,
 			tree_finished,
-			update_receiver,
-			_update_sender: update_sender,
 		};
 
 		Ok(viewer)
@@ -151,6 +141,7 @@ impl Viewer {
 		&mut self,
 		stopper: Stopper,
 		alternate_screen: bool,
+		config_path: Option<&Path>,
 	) -> tg::Result<Outcome> {
 		// Select the root.
 		self.tree.ensure_root_selected();
@@ -169,6 +160,7 @@ impl Viewer {
 
 		// Create the event stream.
 		let mut events = ct::event::EventStream::new();
+		let layout = self.panes.settings();
 
 		// Run the event loop.
 		let mut dirty = true;
@@ -223,6 +215,13 @@ impl Viewer {
 
 		// Restore the terminal before reporting the outcome.
 		drop(terminal);
+		let settings = self.panes.settings();
+		if settings != layout
+			&& let Some(path) = config_path
+			&& let Err(error) = settings.save(path)
+		{
+			tracing::warn!(%error, "failed to save the viewer layout");
+		}
 
 		result
 	}
@@ -267,7 +266,7 @@ impl Viewer {
 				&& let Some(tty) = tty.as_mut()
 			{
 				// Render the tree.
-				let tree = self.tree.display().to_string();
+				let tree = self.tree.display();
 				let tty_fd = tty.as_raw_fd();
 
 				// Render within the terminal bounds.
@@ -280,7 +279,8 @@ impl Viewer {
 						.map_or(0, |(_column, row)| row.to_usize().unwrap());
 
 					// Render the frame in the rows below the cursor.
-					render_inline_frame(tty, &tree, columns, rows.saturating_sub(row))?;
+					let tree = tree.render(columns, rows.saturating_sub(row));
+					render_inline_frame(tty, &tree)?;
 				} else {
 					self.tree.clear_guards();
 				}
@@ -320,132 +320,292 @@ impl Viewer {
 
 		// Render the tree one more time if necessary.
 		if print_final {
-			println!("{}", self.tree.display());
+			println!("{}", self.tree.display().render(usize::MAX, usize::MAX));
 		}
 
 		Ok(outcome)
 	}
 
 	pub fn render(&mut self, area: Rect, buffer: &mut tui::buffer::Buffer) {
-		if let Focus::Help = &self.focus {
+		if self.show_help {
 			self.help.render(area, buffer);
 			return;
 		}
+		let [body, footer] =
+			Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+		self.panes.layout(body, self.tree.process_selected());
+		if let Some(area) = self.panes.area(Pane::Tree) {
+			let title = self.tree.title(usize::from(area.width.saturating_sub(4)));
+			let area =
+				render_block_and_get_area(&title, self.panes.focus == Pane::Tree, area, buffer);
+			self.tree.render(area, buffer);
+		}
+		if let Some(area) = self.panes.area(Pane::Data) {
+			let title = self.pane_title(&self.data.title(), area);
+			let area =
+				render_block_and_get_area(&title, self.panes.focus == Pane::Data, area, buffer);
+			self.data.render(area, buffer);
+		}
+		if let Some(area) = self.panes.area(Pane::Log) {
+			let title = self.pane_title(self.log.as_ref().map_or("Log", Log::title), area);
+			let area =
+				render_block_and_get_area(&title, self.panes.focus == Pane::Log, area, buffer);
+			if let Some(log) = &self.log {
+				log.render(area, buffer);
+			} else {
+				Line::from("No log".dim()).render(area, buffer);
+			}
+		}
+		self.footer(usize::from(footer.width))
+			.render(footer, buffer);
+	}
 
-		// Compute the layout.
-		let (tree_area, data_area, log_area) = self.layout(area);
+	fn pane_title(&self, title: &str, area: Rect) -> String {
+		let available = usize::from(area.width).saturating_sub(title.chars().count() + 7);
+		if self.panes.zoomed && available > 0 {
+			format!("{title} · {}", self.tree.selected_title(available))
+		} else {
+			title.to_owned()
+		}
+	}
 
-		// Render the tree.
-		let tree_area = render_block_and_get_area("Tree", false, tree_area, buffer);
-		self.tree.render(tree_area, buffer);
+	fn search_status(&self) -> Option<String> {
+		match self.panes.focus {
+			Pane::Data => self.data.search.as_ref().map(Search::status),
+			Pane::Log => self.log.as_ref().and_then(Log::search_status),
+			Pane::Tree => self.tree.search.as_ref().map(Search::status),
+		}
+	}
 
-		// Render the data.
-		let data_area = render_block_and_get_area("Data", false, data_area, buffer);
-		self.data.render(data_area, buffer);
+	fn footer(&self, width: usize) -> Line<'_> {
+		if let Some(search) = &self.search {
+			return Line::from(vec![" /".cyan(), Span::raw(search), "▏".cyan()]);
+		}
+		if !self.message.is_empty() {
+			return Line::from(self.message.as_str().yellow());
+		}
+		let mut line = Line::default();
+		let searching = self.search_status();
+		if let Some(status) = &searching {
+			let status = tangram_cli_core::progress::clip(status, (width / 2).max(6));
+			line.push_span(format!(" {status}").yellow());
+		}
+		// Reserve room for the help and quit shortcuts.
+		let help = Line::from(vec![" ? ".bold(), "help".dim()]);
+		let quit = Line::from(vec![" q ".bold(), "quit".dim()]);
+		let mut used = line.width() + help.width() + quit.width();
+		let mut hint = |key: &'static str, action: &'static str| {
+			let key = format!(" {key} ").bold();
+			let action = action.dim();
+			let size = key.width() + action.width();
+			if used + size <= width {
+				used += size;
+				line.push_span(key);
+				line.push_span(action);
+			}
+		};
+		if searching.is_some() {
+			hint("n/N", "match");
+			hint("Esc", "clear");
+		} else {
+			hint("/", "search");
+		}
+		match self.panes.focus {
+			Pane::Data => {
+				hint("↑↓", "scroll");
+				if let Some(action) = self.data.format_hint() {
+					hint("p", action);
+				}
+				hint("y", "yank");
+			},
+			Pane::Log => hint("G", "follow"),
+			Pane::Tree => {
+				if self.tree.process_root() || self.tree.process_selected() {
+					hint("t", "tree");
+				}
+				hint("↵", "push");
+				hint("⌫", "pop");
+			},
+		}
+		hint("Tab", "focus");
+		hint("z", if self.panes.zoomed { "restore" } else { "zoom" });
+		hint("r", if self.data.raw() { "data" } else { "raw" });
+		hint(
+			if self.tree.process_selected() {
+				"123"
+			} else {
+				"12"
+			},
+			"panes",
+		);
+		if used <= width {
+			line.spans.extend(help.spans);
+		}
+		if line.width() + quit.width() <= width {
+			line.spans.extend(quit.spans);
+		}
 
-		// Render the log.
-		if let (Some(log), Some(log_area)) = (&self.log, log_area) {
-			let log_area = render_block_and_get_area("Log", false, log_area, buffer);
-			log.render(log_area, buffer);
+		line
+	}
+
+	fn start_search(&mut self, search: Option<Search>) {
+		match self.panes.focus {
+			Pane::Data => self.data.start_search(search),
+			Pane::Log => {
+				if let Some(log) = &mut self.log {
+					log.start_search(search);
+				}
+			},
+			Pane::Tree => {
+				self.tree.search = search;
+				if self.tree.search.is_some() {
+					self.tree.find(false, false);
+				}
+			},
+		}
+	}
+
+	fn find(&mut self, backwards: bool) {
+		match self.panes.focus {
+			Pane::Data => self.data.find(backwards),
+			Pane::Log => {
+				if let Some(log) = &mut self.log {
+					log.find(backwards);
+				}
+			},
+			Pane::Tree => {
+				self.tree.find(backwards, false);
+			},
 		}
 	}
 
 	pub fn handle(&mut self, event: &ct::event::Event) {
-		// Handle key events.
-		if let ct::event::Event::Key(event) = event {
-			match (event.code, event.modifiers) {
-				(ct::event::KeyCode::Char('/'), ct::event::KeyModifiers::NONE) => {
-					self.split = match self.split {
-						Split::Horizontal => Split::Vertical,
-						Split::Vertical => Split::Horizontal,
-					}
-				},
-				(ct::event::KeyCode::Char('?'), ct::event::KeyModifiers::NONE) => {
-					self.focus = match self.focus {
-						Focus::Help => Focus::Tree,
-						Focus::Tree => Focus::Help,
-					};
-					return;
-				},
-				(ct::event::KeyCode::Char('c'), ct::event::KeyModifiers::CONTROL) => {
-					// SAFETY: The viewer installs a SIGINT handler before entering raw mode.
-					unsafe {
-						libc::raise(libc::SIGINT);
-					}
-					return;
-				},
-				(ct::event::KeyCode::Char('q'), ct::event::KeyModifiers::NONE) => {
-					self.quit = true;
-					return;
-				},
-				(ct::event::KeyCode::Esc, ct::event::KeyModifiers::NONE) => {
-					if self.focus == Focus::Help {
-						self.focus = Focus::Tree;
-					}
-					return;
-				},
-				_ => (),
+		if let ct::event::Event::Key(key) = event {
+			self.message.clear();
+			let code = key.code;
+			if code == Key::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+				// SAFETY: The viewer installs a SIGINT handler before entering raw mode.
+				unsafe {
+					libc::raise(libc::SIGINT);
+				}
+				return;
 			}
-		}
-
-		// Handle mouse events.
-		if let ct::event::Event::Mouse(event) = event {
-			match event.kind {
-				ct::event::MouseEventKind::ScrollDown => {
-					if self.data.hit_test(event.column, event.row) {
-						if event.modifiers.contains(KeyModifiers::SHIFT) {
-							self.data.right();
-						} else {
-							self.data.down();
-						}
-					} else if let Some(log) = &self.log
-						&& log.hit_test(event.column, event.row)
-					{
-						log.down();
-					}
-				},
-				ct::event::MouseEventKind::ScrollLeft
-					if self.data.hit_test(event.column, event.row) =>
-				{
-					self.data.left();
-				},
-				ct::event::MouseEventKind::ScrollRight
-					if self.data.hit_test(event.column, event.row) =>
-				{
-					self.data.right();
-				},
-				ct::event::MouseEventKind::ScrollUp => {
-					if self.data.hit_test(event.column, event.row) {
-						if event.modifiers.contains(KeyModifiers::SHIFT) {
-							self.data.left();
-						} else {
-							self.data.up();
-						}
-					} else if let Some(log) = &self.log
-						&& log.hit_test(event.column, event.row)
-					{
-						log.up();
-					}
-				},
-				_ => (),
+			if let Some(query) = self.search.as_mut() {
+				match code {
+					Key::Char(c) => query.push(c),
+					Key::Backspace => {
+						query.pop();
+					},
+					Key::Enter => {
+						let query = self.search.take().unwrap();
+						self.start_search(Search::new(query));
+					},
+					Key::Esc => self.search = None,
+					_ => (),
+				}
+				return;
 			}
+			if code == Key::Char('?') {
+				self.show_help = !self.show_help;
+				return;
+			}
+			if code == Key::Char('q') {
+				self.quit = true;
+				return;
+			}
+			if self.show_help {
+				if code == Key::Esc {
+					self.show_help = false;
+				} else {
+					self.help.handle(code);
+				}
+				return;
+			}
+			match code {
+				Key::Char('/') => self.search = Some(String::new()),
+				Key::Char('n' | 'N') if self.search_status().is_some() => {
+					self.find(code == Key::Char('N'));
+				},
+				Key::Char('f') => {
+					self.panes.show_tree();
+					if !self.tree.find(false, true) {
+						self.message = " No failed process in the expanded tree".into();
+					}
+				},
+				Key::Char('t') => {
+					self.panes.show_tree();
+					self.tree.toggle();
+				},
+				Key::Char('r') => self.data.toggle(),
+				Key::Char('1') => self.panes.toggle(Pane::Tree, self.tree.process_selected()),
+				Key::Char('2') => self.panes.toggle(Pane::Data, self.tree.process_selected()),
+				Key::Char('3') => self.panes.toggle(Pane::Log, self.tree.process_selected()),
+				Key::Char('s') => self.panes.rotate(),
+				Key::Char('z') => self.panes.zoom(),
+				Key::Tab | Key::BackTab => self
+					.panes
+					.cycle(code == Key::BackTab, self.tree.process_selected()),
+				Key::Esc if self.search_status().is_some() => self.start_search(None),
+				Key::Esc if self.panes.zoomed => self.panes.zoom(),
+				Key::Esc => self.panes.show_tree(),
+				_ => match self.panes.focus {
+					Pane::Tree => self.tree.handle(event),
+					Pane::Data => self.data.handle(code),
+					Pane::Log => {
+						if let Some(log) = &mut self.log {
+							log.handle(code);
+						}
+					},
+				},
+			}
+			return;
 		}
-
-		// Forward the event to the focused view.
-		match &self.focus {
-			Focus::Help => self.help.handle(event),
-			Focus::Tree => self.tree.handle(event),
+		if self.show_help || self.search.is_some() {
+			return;
+		}
+		// Route mouse input using the current pane boundaries.
+		if let ct::event::Event::Mouse(mouse) = event {
+			use ct::event::MouseEventKind as Mouse;
+			let shift = mouse.modifiers.contains(KeyModifiers::SHIFT);
+			match self.panes.mouse(*mouse) {
+				Some(Pane::Tree) => self.tree.handle(event),
+				Some(Pane::Data) => match mouse.kind {
+					Mouse::ScrollDown if shift => self.data.right(),
+					Mouse::ScrollUp if shift => self.data.left(),
+					Mouse::ScrollDown => self.data.down(),
+					Mouse::ScrollUp => self.data.up(),
+					Mouse::ScrollLeft => self.data.left(),
+					Mouse::ScrollRight => self.data.right(),
+					_ => (),
+				},
+				Some(Pane::Log) => {
+					if let Some(log) = &self.log {
+						match mouse.kind {
+							Mouse::ScrollDown => log.down(),
+							Mouse::ScrollUp => log.up(),
+							_ => (),
+						}
+					}
+				},
+				None => (),
+			}
 		}
 	}
 
 	pub fn update(&mut self) -> bool {
 		let mut changed = self.tree.update();
-		while let Ok(update) = self.update_receiver.try_recv() {
-			update(self);
+		while let Some(update) = self.tree.next_selection_update() {
+			match update {
+				SelectionUpdate::Clear => {
+					self.data.set_contents(Contents::default());
+					self.log = None;
+				},
+				SelectionUpdate::Data(contents) => self.data.update_contents(contents),
+				SelectionUpdate::Log(log) => self.log = Some(log),
+			}
 			changed = true;
 		}
-		changed |= self.data.update();
-		changed |= self.log.as_ref().is_some_and(Log::take_dirty);
+		changed |= self.log.as_mut().is_some_and(Log::take_dirty);
 		let tree_finished = self.tree.is_finished();
 		changed |= self.tree_finished != tree_finished;
 		self.tree_finished = tree_finished;
@@ -466,28 +626,6 @@ impl Viewer {
 			Some(Outcome::Finished)
 		} else {
 			None
-		}
-	}
-
-	#[must_use]
-	fn layout(&self, area: Rect) -> (Rect, Rect, Option<Rect>) {
-		let (direction, log_direction) = match self.split {
-			Split::Horizontal => (Direction::Vertical, Direction::Horizontal),
-			Split::Vertical => (Direction::Horizontal, Direction::Vertical),
-		};
-		let areas = Layout::default()
-			.direction(direction)
-			.constraints([Constraint::Fill(1), Constraint::Fill(1)])
-			.split(area);
-		if self.log.is_some() {
-			let tree_area = areas[0];
-			let detail_areas = Layout::default()
-				.direction(log_direction)
-				.constraints([Constraint::Fill(1), Constraint::Fill(1)])
-				.split(areas[1]);
-			(tree_area, detail_areas[0], Some(detail_areas[1]))
-		} else {
-			(areas[0], areas[1], None)
 		}
 	}
 }
@@ -591,12 +729,23 @@ impl Drop for TerminalSession {
 	}
 }
 
-fn render_inline_frame(
-	writer: &mut impl std::io::Write,
-	tree: &str,
-	columns: usize,
-	rows: usize,
-) -> tg::Result<()> {
+fn yank(contents: &str) {
+	if contents.is_empty() {
+		return;
+	}
+	let Ok(mut tty) = std::fs::OpenOptions::new()
+		.read(true)
+		.write(true)
+		.open("/dev/tty")
+	else {
+		return;
+	};
+	let encoded = data_encoding::BASE64.encode(contents.as_bytes());
+	write!(tty, "\x1B]52;c;{encoded}\x07").ok();
+	tty.flush().ok();
+}
+
+fn render_inline_frame(writer: &mut impl std::io::Write, tree: &str) -> tg::Result<()> {
 	// Return to the first column, clear the screen, and save the cursor position.
 	ct::queue!(
 		writer,
@@ -608,13 +757,13 @@ fn render_inline_frame(
 
 	// Print the tree.
 	let mut first = true;
-	for line in tree.lines().take(rows) {
+	for line in tree.lines() {
 		if !first {
 			writeln!(writer)
 				.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
 		}
 		first = false;
-		let line = tangram_cli_core::progress::clip(line, columns);
+
 		write!(writer, "{line}")
 			.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
 	}
@@ -632,17 +781,18 @@ fn render_inline_frame(
 }
 
 fn render_block_and_get_area(title: &str, focused: bool, area: Rect, buffer: &mut Buffer) -> Rect {
+	let style = if focused {
+		Style::default().blue()
+	} else {
+		Style::default().dim()
+	};
 	let block = tui::widgets::Block::bordered()
-		.title(title)
-		.border_style(Style::default().fg(if focused { Color::Blue } else { Color::White }));
+		.border_type(tui::widgets::BorderType::Rounded)
+		.title(format!(" {title} ").bold())
+		.border_style(style);
+	let inner = block.inner(area);
 	block.render(area, buffer);
-	Layout::default()
-		.constraints([Constraint::Percentage(100)])
-		.margin(1)
-		.split(area)
-		.first()
-		.copied()
-		.unwrap_or(area)
+	inner
 }
 
 #[cfg(test)]
@@ -664,7 +814,7 @@ mod tests {
 				parser.process(b"^[[A");
 			}
 			let mut bytes = Vec::new();
-			render_inline_frame(&mut bytes, tree, 10, 1).unwrap();
+			render_inline_frame(&mut bytes, tree).unwrap();
 			parser.process(&bytes);
 		}
 

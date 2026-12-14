@@ -1,50 +1,92 @@
 use {
-	crossterm as ct,
-	ratatui::{self as tui, style::Stylize as _, widgets::Widget as _},
+	crossterm::event::KeyCode as Key,
+	ratatui::{prelude::*, widgets::Paragraph},
 };
 
-pub struct Help;
+#[derive(Default)]
+pub struct Help {
+	height: u16,
+	scroll: u16,
+}
 
 impl Help {
-	#[expect(clippy::unused_self)]
-	pub fn handle(&mut self, _event: &ct::event::Event) {}
+	pub fn handle(&mut self, key: Key) {
+		match key {
+			Key::Char('j') | Key::Down => self.scroll = self.scroll.saturating_add(1),
+			Key::Char('k') | Key::Up => self.scroll = self.scroll.saturating_sub(1),
+			Key::PageDown => self.scroll = self.scroll.saturating_add(self.height),
+			Key::PageUp => self.scroll = self.scroll.saturating_sub(self.height),
+			Key::Char('g') | Key::Home => self.scroll = 0,
+			Key::Char('G') | Key::End => self.scroll = u16::MAX,
+			_ => (),
+		}
+	}
 
-	#[expect(clippy::unused_self)]
-	pub fn render(&mut self, rect: tui::layout::Rect, buffer: &mut tui::buffer::Buffer) {
+	pub fn render(&mut self, area: Rect, buffer: &mut Buffer) {
+		let [body, footer] =
+			Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
 		let commands = [
-			("?", "help", "Show this help view."),
-			("Ctrl+C", "interrupt", "Interrupt the current process."),
-			("q", "exit", "Close the TUI."),
-			("Shift+G", "bottom", "Go to bottom."),
-			("g", "top", "Go to top."),
-			("h", "collapse", "Collapse the current node."),
-			("j", "down", "Navigate down."),
-			("k", "up", "Navigate up."),
-			("l", "expand", "Expand the current node."),
-			("y", "yank", "Copy the current item to the clipboard."),
-			("/", "rotate", "Rotate the view split"),
-			("enter", "push", "Push the current to the top"),
-			("backspace", "pop", "Pop the last node to the top."),
+			("", "Viewer"),
+			("Tab / Shift+Tab", "Focus next or previous pane"),
+			("1 / 2 / 3", "Toggle Tree, Data or Log"),
+			("z", "Zoom or restore the focused pane"),
+			("s", "Rotate the split"),
+			("Drag border", "Resize adjacent panes"),
+			("/", "Search the focused pane"),
+			("n / N", "Next or previous matching row"),
+			("Esc", "Clear search, restore zoom or focus Tree"),
+			("q / Ctrl+C", "Quit viewer / interrupt process"),
+			("", "Tree"),
+			("j / k", "Select next or previous row"),
+			("h / l", "Collapse or expand"),
+			("Click", "Select a row or toggle its arrow"),
+			("g / G", "First or last row"),
+			("Enter", "Push selection as root"),
+			("⌫ / Delete", "Pop root"),
+			("t", "Toggle processes and graph"),
+			("f", "Next failure in the expanded tree"),
+			("y", "Copy selection"),
+			("", "Data"),
+			("h j k l", "Scroll horizontally or vertically"),
+			("g / G", "Top or bottom"),
+			("p", "Cycle auto, pretty and compact TGON"),
+			("r", "Toggle raw data"),
+			("y", "Copy data"),
+			("", "Log"),
+			("j / k", "Scroll down or up"),
+			("G", "Follow output"),
+			("PageUp / Down", "Scroll a page in Data or Log"),
 		];
-		let rows = commands.into_iter().map(|(key, command, description)| {
-			let cells = vec![
-				tui::widgets::Cell::new(tui::text::Text::raw(key).left_aligned()),
-				tui::widgets::Cell::new(tui::text::Text::raw(command).left_aligned()),
-				tui::widgets::Cell::new(tui::text::Text::raw(description).left_aligned()),
-			];
-			tui::widgets::Row::new(cells)
-		});
-		let widths = [
-			tui::layout::Constraint::Percentage(25),
-			tui::layout::Constraint::Percentage(25),
-			tui::layout::Constraint::Percentage(50),
-		];
-		let titles = tui::widgets::Row::new([
-			tui::widgets::Cell::new("KEY".bold()).underlined(),
-			tui::widgets::Cell::new("COMMAND").bold().underlined(),
-			tui::widgets::Cell::new("DESCRIPTION").bold().underlined(),
-		]);
-		let table = tui::widgets::Table::new(std::iter::once(titles).chain(rows), widths);
-		table.render(rect, buffer);
+		let mut lines = Vec::new();
+		let width = usize::from(area.width);
+		for (key, action) in commands {
+			if key.is_empty() {
+				if !lines.is_empty() {
+					lines.push(Line::default());
+				}
+				lines.push(Line::from(format!(" {action}").blue().bold()));
+				continue;
+			}
+			let key = if width >= 60 {
+				format!(" {key:<17}")
+			} else {
+				format!(" {key}  ")
+			};
+			let mut line = Line::from(key.cyan().bold());
+			for word in action.split_whitespace() {
+				if line.width() + word.len() > width {
+					lines.push(line);
+					line = Line::raw("   ");
+				}
+				line.push_span(format!("{word} "));
+			}
+			lines.push(line);
+		}
+		self.height = body.height;
+		let count = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+		let paragraph = Paragraph::new(lines);
+		self.scroll = self.scroll.min(count.saturating_sub(self.height));
+		paragraph.scroll((self.scroll, 0)).render(body, buffer);
+		Line::from(" ? / Esc close   ↑↓ scroll   PgUp/PgDn page".dim()).render(footer, buffer);
 	}
 }

@@ -275,7 +275,7 @@ pub struct ArchivePool {
 	pub time_to_live: Option<Duration>,
 }
 
-#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(untagged)]
 pub enum BoolOr<T> {
 	Bool(bool),
@@ -3427,6 +3427,10 @@ pub struct ViewerOptions {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub blob_length_limit: Option<u64>,
 
+	/// The fullscreen viewer pane layout.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub layout: Option<ViewerLayout>,
+
 	/// The time to wait for an item's contents before showing a loading placeholder.
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3451,6 +3455,9 @@ pub struct Viewer {
 	/// The maximum length of a blob that the viewer displays.
 	pub blob_length_limit: u64,
 
+	/// The fullscreen viewer pane layout.
+	pub layout: Option<ViewerLayout>,
+
 	/// The time to wait for an item's contents before showing a loading placeholder.
 	pub loading_delay: Duration,
 
@@ -3462,6 +3469,21 @@ pub struct Viewer {
 
 	/// The interval at which the viewer polls for changes and redraws.
 	pub render_interval: Duration,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ViewerLayout {
+	/// The fraction of the split with Log allocated to Data, or false to hide Data.
+	pub data: BoolOr<f64>,
+
+	/// Whether to show the log.
+	pub log: bool,
+
+	pub rotated: bool,
+
+	/// The fraction of the viewer allocated to the tree, or false to hide it.
+	pub tree: BoolOr<f64>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -3791,6 +3813,15 @@ impl Config {
 				"the server kill, start, and stop timeouts must be greater than zero"
 			));
 		}
+		if let Some(layout) = self.viewer.and_then(|viewer| viewer.layout)
+			&& [layout.data, layout.tree]
+				.iter()
+				.any(|pane| matches!(pane, BoolOr::Value(size) if !(0.0..=1.0).contains(size)))
+		{
+			return Err(tg::error!(
+				"the viewer layout fractions must be between zero and one"
+			));
+		}
 		if let Some(viewer) = &self.viewer
 			&& (viewer.blob_length_limit == Some(0)
 				|| viewer.log_page_size == Some(0)
@@ -3995,6 +4026,7 @@ impl ViewerOptions {
 		let default = Viewer::default();
 		Viewer {
 			blob_length_limit: self.blob_length_limit.unwrap_or(default.blob_length_limit),
+			layout: self.layout,
 			loading_delay: self.loading_delay.unwrap_or(default.loading_delay),
 			log_page_size: self.log_page_size.unwrap_or(default.log_page_size),
 			process_log_line_limit: self
@@ -4002,6 +4034,44 @@ impl ViewerOptions {
 				.unwrap_or(default.process_log_line_limit),
 			render_interval: self.render_interval.unwrap_or(default.render_interval),
 		}
+	}
+}
+
+impl ViewerLayout {
+	pub fn save(self, path: &Path) -> tg::Result<()> {
+		// Read only the active file so inherited settings stay out of it.
+		let mut config = Config::try_read(path)?.unwrap_or_default();
+		config.viewer.get_or_insert_default().layout = Some(self);
+		let config = config.serialize(Format::from_path(path))?;
+		Self::write(path, &config).map_err(
+			|error| tg::error!(!error, path = %path.display(), "failed to save the viewer layout"),
+		)?;
+		Ok(())
+	}
+
+	fn write(path: &Path, config: &str) -> std::io::Result<()> {
+		use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _};
+
+		// Replace the file atomically while preserving symlinks.
+		let path = if path.is_symlink() {
+			path.canonicalize()?
+		} else {
+			path.to_owned()
+		};
+		let parent = path.parent().unwrap();
+		std::fs::create_dir_all(parent)?;
+		let temp = tangram_util::fs::Temp::new_in(parent)?;
+		let mut file = std::fs::OpenOptions::new()
+			.write(true)
+			.create_new(true)
+			.mode(0o600)
+			.open(&temp)?;
+		file.write_all(config.as_bytes())?;
+		if !config.ends_with('\n') {
+			writeln!(file)?;
+		}
+		std::fs::rename(temp.path(), path)?;
+		Ok(())
 	}
 }
 
@@ -4065,10 +4135,22 @@ impl Default for Viewer {
 	fn default() -> Self {
 		Self {
 			blob_length_limit: 1 << 20,
+			layout: None,
 			loading_delay: Duration::from_millis(20),
 			log_page_size: 4096,
 			process_log_line_limit: 16 * 1024,
 			render_interval: Duration::from_millis(100),
+		}
+	}
+}
+
+impl Default for ViewerLayout {
+	fn default() -> Self {
+		Self {
+			data: BoolOr::Bool(true),
+			log: true,
+			rotated: false,
+			tree: BoolOr::Bool(true),
 		}
 	}
 }
@@ -4118,6 +4200,63 @@ fn required<T>(value: Option<T>, field: &'static str) -> tg::Result<T> {
 #[cfg(test)]
 mod tests {
 	use {super::*, tangram_util::fs::Temp};
+
+	#[test]
+	fn reads_viewer_layout_fractions() {
+		let config =
+			Config::deserialize(r#"{"viewer":{"layout":{"tree":0.4}}}"#, Format::Json).unwrap();
+		let layout = config.viewer.unwrap().layout.unwrap();
+		assert_eq!(
+			layout,
+			ViewerLayout {
+				tree: BoolOr::Value(0.4),
+				..ViewerLayout::default()
+			}
+		);
+		for layout in [r#"{"tree":1.2}"#, r#"{"data":-0.1}"#] {
+			let config = format!(r#"{{"viewer":{{"layout":{layout}}}}}"#);
+			assert!(Config::deserialize(&config, Format::Json).is_err());
+		}
+	}
+
+	#[test]
+	fn saves_only_the_viewer_layout() {
+		let temp = Temp::new().unwrap();
+		let path = temp.path().join("config.json");
+		let layout = ViewerLayout {
+			data: BoolOr::Bool(false),
+			log: false,
+			rotated: true,
+			tree: BoolOr::Value(0.4),
+		};
+		layout.save(&path).unwrap();
+		assert_eq!(
+			Config::try_read(&path)
+				.unwrap()
+				.unwrap()
+				.viewer
+				.unwrap()
+				.layout,
+			Some(layout)
+		);
+		std::fs::write(
+			&path,
+			r#"{"viewer":{"log_page_size":1024},"roles":["api"]}"#,
+		)
+		.unwrap();
+		layout.save(&path).unwrap();
+		let config: serde_json::Value =
+			serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+		assert_eq!(config["viewer"]["log_page_size"], 1024);
+		assert_eq!(config["roles"][0], "api");
+		assert_eq!(
+			config["viewer"]["layout"],
+			serde_json::json!({"data":false,"log":false,"rotated":true,"tree":0.4})
+		);
+		std::fs::write(&path, "{").unwrap();
+		assert!(layout.save(&path).is_err());
+		assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
+	}
 
 	#[test]
 	fn reads_layered_configs() {

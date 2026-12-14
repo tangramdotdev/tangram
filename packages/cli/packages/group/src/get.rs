@@ -1,11 +1,6 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+
+pub use tangram_cli_core::print::record::group as render;
 
 /// Get a group.
 #[derive(Clone, Debug, usage::Args)]
@@ -48,17 +43,4 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	cli.print_table(&data, args.print, |data| Ok(render(data)))
 		.await?;
 	Ok(())
-}
-
-#[must_use]
-pub fn render(data: &tg::group::Data) -> Table {
-	Table::record([
-		("ID", Cell::id(&data.id)),
-		("Name", Cell::text(&data.name)),
-		("Specifier", Cell::text(&data.specifier)),
-		(
-			"Parent",
-			data.parent.as_ref().map_or_else(Cell::empty, Cell::id),
-		),
-	])
 }

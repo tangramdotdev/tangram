@@ -491,6 +491,7 @@ merge! {
 	super::ServerOptions { access, directory, kill_timeout, start_timeout, stop_timeout }
 	super::ViewerOptions {
 		blob_length_limit,
+		layout,
 		loading_delay,
 		log_page_size,
 		process_log_line_limit,

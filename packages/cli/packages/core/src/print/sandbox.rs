@@ -1,5 +1,6 @@
-use {tangram_cli_core::print::Cell, tangram_client::prelude::*};
+use {super::Cell, tangram_client::prelude::*};
 
+#[must_use]
 pub fn status(status: tg::sandbox::Status) -> Cell {
 	match status {
 		tg::sandbox::Status::Destroyed | tg::sandbox::Status::Stopped => Cell::muted(status),

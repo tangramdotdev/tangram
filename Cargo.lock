@@ -10086,6 +10086,7 @@ dependencies = [
  "libc",
  "num",
  "ratatui",
+ "regex",
  "serde_json",
  "tangram_cli_core",
  "tangram_client",

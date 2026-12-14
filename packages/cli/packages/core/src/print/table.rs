@@ -52,6 +52,13 @@ impl Table {
 		Self { header: None, rows }
 	}
 
+	pub fn rows(&self) -> impl Iterator<Item = &[Cell]> {
+		self.header
+			.iter()
+			.chain(&self.rows)
+			.map(|row| row.0.as_slice())
+	}
+
 	pub fn push(&mut self, row: Row) {
 		self.rows.push(row);
 	}
@@ -98,6 +105,26 @@ impl Row {
 }
 
 impl Cell {
+	#[must_use]
+	pub fn contents(&self) -> &str {
+		&self.text
+	}
+
+	#[must_use]
+	pub fn foreground(&self) -> Option<Color> {
+		self.color
+	}
+
+	#[must_use]
+	pub fn is_right(&self) -> bool {
+		self.right
+	}
+
+	#[must_use]
+	pub fn bold(&self) -> bool {
+		self.bold
+	}
+
 	#[must_use]
 	pub fn text(value: impl Display) -> Self {
 		let text = value.to_string().replace(char::is_control, " ");

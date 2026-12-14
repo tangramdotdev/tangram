@@ -1,11 +1,4 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Get a sandbox.
 #[derive(Clone, Debug, usage::Args)]
@@ -45,33 +38,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, sandbox = %id, "failed to get the sandbox"))?
 		.ok_or_else(|| tg::error!(sandbox = %id, "failed to find the sandbox"))?;
-	cli.print_table(output.as_ref(), args.print, |output| Ok(render(output)))
-		.await?;
+	cli.print_table(output.as_ref(), args.print, |output| {
+		Ok(tangram_cli_core::print::record::sandbox(output))
+	})
+	.await?;
 	Ok(())
-}
-
-fn render(output: &tg::sandbox::get::Output) -> Table {
-	let data = &output.data;
-	Table::record([
-		("ID", Cell::id(&data.id)),
-		("Status", crate::print::status(data.status)),
-		("Boot", Cell::number(data.boot)),
-		("Owner", Cell::text(&data.owner)),
-		(
-			"Hostname",
-			data.hostname.as_ref().map_or_else(Cell::empty, Cell::text),
-		),
-		(
-			"Stopped",
-			data.stopped_at.map_or_else(Cell::empty, Cell::timestamp),
-		),
-		(
-			"Expires",
-			data.expires_at.map_or_else(Cell::empty, Cell::timestamp),
-		),
-		(
-			"TTL",
-			data.time_to_live.map_or_else(Cell::empty, Cell::duration),
-		),
-	])
 }
