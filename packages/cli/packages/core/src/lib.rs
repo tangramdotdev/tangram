@@ -255,7 +255,8 @@ impl Cli {
 		}
 	}
 
-	fn config_path(&self) -> Option<PathBuf> {
+	#[must_use]
+	pub fn config_path(&self) -> Option<PathBuf> {
 		self.args.config.clone().or_else(Self::default_config_path)
 	}
 

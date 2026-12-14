@@ -68,6 +68,23 @@ impl Scroll {
 		})
 	}
 
+	pub fn start(&self) -> u64 {
+		self.start
+	}
+
+	pub fn from_start(rect: tui::layout::Rect, start: u64, chunks: &[Chunk]) -> Self {
+		let mut scroll = Self {
+			buffer: Vec::new(),
+			end: start,
+			rect,
+			start,
+		};
+		if let Ok(lines) = scroll.read_lines(chunks) {
+			scroll.end = lines.end;
+		}
+		scroll
+	}
+
 	pub fn scroll(&mut self, height: isize, chunks: &[Chunk]) -> tg::Result<usize, Error> {
 		match height.cmp(&0) {
 			std::cmp::Ordering::Equal => Ok(0),

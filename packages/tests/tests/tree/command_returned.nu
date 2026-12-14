@@ -24,12 +24,16 @@ let id = tg build --no-tokens --detach ($path | path join 'c') | referent node
 let output = tg wait $id
 snapshot $output '{"exit":0,"output":42.0}'
 
-let output = tg view $id --mode inline --expand-processes --depth 1
+let output = tg view --tree=graph $id --mode=inline --expand-processes --depth 1
+
+let tree = tg tree --tree=graph --depth 1 $id
+assert equal $tree $output
 
 snapshot --normalize-ids $output '
-	✓ fil_010000000000000000000000000000000000000000000000000000#default
+	✓ pcs_0000000000000000000000000000
 	├╴output: 42
 	├╴command: map
-	├╴✓ ../b.tg.ts#default
-	└╴✓ fil_011111111111111111111111111111111111111111111111111111#default
+	└╴children
+	  ├╴✓ pcs_0011111111111111111111111111
+	  └╴✓ pcs_0022222222222222222222222222
 '

@@ -1,4 +1,5 @@
 use {
+	super::search::Search,
 	bytes::Bytes,
 	futures::{StreamExt as _, TryStreamExt as _, stream::BoxStream},
 	num::ToPrimitive as _,
@@ -12,6 +13,7 @@ use {
 		},
 	},
 	tangram_client::prelude::*,
+	tangram_futures::task::Task,
 	tokio::{sync::mpsc, task::JoinHandle},
 };
 
@@ -25,8 +27,23 @@ pub(super) struct Chunk {
 }
 
 pub struct Log {
+	hits: Vec<Hit>,
+	pending: Option<Pending>,
+	search: Option<Search>,
+	search_error: Option<String>,
 	state: Arc<State>,
 	task: JoinHandle<()>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Hit {
+	line: u64,
+	position: u64,
+}
+
+struct Pending {
+	receiver: tokio::sync::oneshot::Receiver<tg::Result<Vec<Hit>>>,
+	_task: Task<()>,
 }
 
 struct State {
@@ -44,6 +61,7 @@ struct State {
 #[derive(Default)]
 struct ViewState {
 	area: Option<Rect>,
+	following: bool,
 	lines: Option<scroll::Lines>,
 }
 
@@ -74,6 +92,8 @@ enum Event {
 	Error(String),
 	Resize(Rect),
 	Scroll(isize),
+	Seek(Hit),
+	Tail,
 	Update,
 }
 
@@ -123,15 +143,84 @@ impl Log {
 			}
 		});
 
-		Self { state, task }
+		Self {
+			hits: Vec::new(),
+			pending: None,
+			search: None,
+			search_error: None,
+			state,
+			task,
+		}
+	}
+
+	pub fn title(&self) -> &'static str {
+		if self.state.view.lock().unwrap().following {
+			"Log · following"
+		} else {
+			"Log · paused"
+		}
+	}
+
+	pub fn start_search(&mut self, search: Option<Search>) {
+		self.pending = None;
+		self.search = search;
+		self.search_error = None;
+		self.hits.clear();
+		let Some(search) = &self.search else { return };
+		let pattern = search.pattern.clone();
+		let state = self.state.clone();
+		let (sender, receiver) = tokio::sync::oneshot::channel();
+		let task = Task::spawn(move |_| async move {
+			let result = state.search(&pattern).await;
+			sender.send(result).ok();
+			state.dirty.store(true, Ordering::Release);
+		});
+		self.pending = Some(Pending {
+			receiver,
+			_task: task,
+		});
+	}
+
+	pub fn search_status(&self) -> Option<String> {
+		if self.pending.is_some() {
+			return Some("Searching log…".into());
+		}
+		self.search_error
+			.clone()
+			.or_else(|| self.search.as_ref().map(Search::status))
+	}
+
+	pub fn find(&mut self, backwards: bool) {
+		if let Some(search) = &mut self.search {
+			search.step(backwards);
+			self.show_match();
+		}
+	}
+
+	fn show_match(&mut self) {
+		let Some(search) = &self.search else { return };
+		if let Some(&hit) = self.hits.get(search.current) {
+			self.state.sender.send(Event::Seek(hit)).ok();
+		}
 	}
 
 	pub fn render(&self, area: Rect, buffer: &mut tui::buffer::Buffer) {
+		if area.is_empty() {
+			return;
+		}
 		let mut view = self.state.view.lock().unwrap();
 		if view.area != Some(area) {
 			self.state.sender.send(Event::Resize(area)).ok();
 		}
 		view.area.replace(area);
+		if view
+			.lines
+			.as_ref()
+			.is_none_or(|lines| lines.content.is_empty())
+		{
+			buffer.set_line(area.x, area.y, &Line::from("No output".dim()), area.width);
+			return;
+		}
 		let lines = view
 			.lines
 			.as_ref()
@@ -145,6 +234,36 @@ impl Log {
 				area.width,
 			);
 		}
+		if let Some(search) = &self.search {
+			let current = self.hits.get(search.current).and_then(|hit| {
+				let lines = view.lines.as_ref()?;
+				(lines.start == hit.line || lines.start == hit.position).then_some(area.y)
+			});
+			search.highlight(area, buffer, current);
+		}
+	}
+
+	pub fn handle(&mut self, code: crossterm::event::KeyCode) {
+		use crossterm::event::KeyCode as Key;
+		let height = self
+			.state
+			.view
+			.lock()
+			.unwrap()
+			.area
+			.map_or(1, |area| area.height.to_isize().unwrap());
+		let event = match code {
+			Key::Char('j') | Key::Down => Event::Scroll(1),
+			Key::Char('k') | Key::Up => Event::Scroll(-1),
+			Key::PageDown => Event::Scroll(height),
+			Key::PageUp => Event::Scroll(-height),
+			Key::Char('G') | Key::End => {
+				self.start_search(None);
+				Event::Tail
+			},
+			_ => return,
+		};
+		self.state.sender.send(event).ok();
 	}
 
 	pub fn down(&self) {
@@ -155,16 +274,23 @@ impl Log {
 		self.state.sender.send(Event::Scroll(-1)).ok();
 	}
 
-	#[must_use]
-	pub fn hit_test(&self, x: u16, y: u16) -> bool {
-		let Some(rect) = self.state.view.lock().unwrap().area else {
-			return false;
-		};
-		let position = Position { x, y };
-		rect.contains(position)
-	}
-
-	pub fn take_dirty(&self) -> bool {
+	pub fn take_dirty(&mut self) -> bool {
+		if let Some(pending) = &mut self.pending
+			&& let Ok(result) = pending.receiver.try_recv()
+		{
+			self.pending = None;
+			match result {
+				Ok(hits) => {
+					self.hits = hits;
+					if let Some(search) = &mut self.search {
+						search.total = self.hits.len();
+					}
+					self.show_match();
+				},
+				Err(error) => self.search_error = Some(error.to_string()),
+			}
+			return true;
+		}
 		self.state.dirty.swap(false, Ordering::AcqRel)
 	}
 }
@@ -181,11 +307,97 @@ impl State {
 			Event::Scroll(height) => {
 				self.scroll(height).await;
 			},
+			Event::Seek(hit) => self.seek(hit).await,
+			Event::Tail => self.tail().await,
 			Event::Update => {
 				self.update_queued.store(false, Ordering::Release);
 				self.update_view().await;
 			},
 		}
+	}
+
+	// Search the available output without waiting for the process to finish.
+	async fn search(&self, pattern: &regex::bytes::Regex) -> tg::Result<Vec<Hit>> {
+		let mut stream = self
+			.read_log(
+				Some(std::io::SeekFrom::Start(0)),
+				None,
+				Some(self.page_size),
+				Some(std::time::Duration::ZERO),
+			)
+			.await?;
+		let mut hits = Vec::new();
+		let mut line = Vec::new();
+		let mut start = 0;
+		while let Some(chunk) = stream.try_next().await? {
+			if line.is_empty() {
+				start = chunk.position;
+			}
+			for part in chunk.bytes.split_inclusive(|byte| *byte == b'\n') {
+				line.extend_from_slice(part);
+				if line.ends_with(b"\n") {
+					record_hit(pattern, &line, start, &mut hits);
+					start += line.len().to_u64().unwrap();
+					line.clear();
+				}
+			}
+		}
+		record_hit(pattern, &line, start, &mut hits);
+		Ok(hits)
+	}
+
+	async fn seek(&self, hit: Hit) {
+		let Some(area) = self.view.lock().unwrap().area else {
+			return;
+		};
+		// Start at the beginning of a short line, or at the match for a long line.
+		let position = if hit.position - hit.line < u64::from(area.width / 2) {
+			hit.line
+		} else {
+			hit.position
+		};
+		let result = self
+			.read_log(
+				Some(std::io::SeekFrom::Start(position)),
+				None,
+				Some(self.page_size),
+				Some(std::time::Duration::ZERO),
+			)
+			.await;
+		let mut reader = match result {
+			Ok(reader) => reader,
+			Err(error) => {
+				self.queue_error(&error);
+				return;
+			},
+		};
+		let mut chunks = Vec::new();
+		let mut bytes = 0;
+		let limit = usize::from(area.width) * usize::from(area.height) * 4;
+		while bytes < limit {
+			match reader.try_next().await {
+				Ok(Some(chunk)) if !chunk.bytes.is_empty() => {
+					bytes += chunk.bytes.len();
+					chunks.push(chunk);
+				},
+				Ok(_) => break,
+				Err(error) => {
+					self.queue_error(&error);
+					return;
+				},
+			}
+		}
+		if chunks.is_empty() {
+			return;
+		}
+		let scroll = Scroll::from_start(area, position, &chunks);
+		let scrolling = Scrolling {
+			chunks,
+			scroll: Some(scroll),
+			..Default::default()
+		};
+		*self.stream.lock().await = StreamState::Scrolling(scrolling);
+		self.queue_update();
 	}
 
 	fn set_error(&self, error: String) {
@@ -201,9 +413,16 @@ impl State {
 	async fn resize(&self, area: Rect) {
 		let mut stream = self.stream.lock().await;
 		let Ok(scrolling) = stream.try_unwrap_scrolling_mut() else {
+			self.queue_update();
 			return;
 		};
 		if scrolling.chunks.is_empty() {
+			return;
+		}
+		if let Some(scroll) = &scrolling.scroll {
+			let scroll = Scroll::from_start(area, scroll.start(), &scrolling.chunks);
+			scrolling.scroll = Some(scroll);
+			self.queue_update();
 			return;
 		}
 		match Scroll::new(area, &scrolling.chunks) {
@@ -351,7 +570,9 @@ impl State {
 					chunk.position < lines.end
 						&& (chunk.position + chunk.bytes.len().to_u64().unwrap()) > lines.start
 				});
-				self.view.lock().unwrap().lines.replace(lines);
+				let mut view = self.view.lock().unwrap();
+				view.following = false;
+				view.lines.replace(lines);
 				self.dirty.store(true, Ordering::Release);
 			},
 			StreamState::Tailing(tailing) => {
@@ -368,7 +589,9 @@ impl State {
 					chunk.position < lines.end
 						&& (chunk.position + chunk.bytes.len().to_u64().unwrap()) > lines.start
 				});
-				self.view.lock().unwrap().lines.replace(lines);
+				let mut view = self.view.lock().unwrap();
+				view.following = true;
+				view.lines.replace(lines);
 				self.dirty.store(true, Ordering::Release);
 			},
 		}
@@ -412,7 +635,7 @@ impl State {
 				std::io::SeekFrom::Start(chunk.position + chunk.bytes.len().to_u64().unwrap())
 			});
 			let stream = self
-				.read_log(position, None, Some(self.page_size))
+				.read_log(position, None, Some(self.page_size), None)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to create the log stream"))?
 				.boxed();
@@ -463,7 +686,12 @@ impl State {
 				.first()
 				.map(|chunk| std::io::SeekFrom::Start(chunk.position));
 			let stream = self
-				.read_log(position, Some(-(self.page_size.to_i64().unwrap())), None)
+				.read_log(
+					position,
+					Some(-(self.page_size.to_i64().unwrap())),
+					None,
+					None,
+				)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to create the log stream"))?
 				.boxed();
@@ -510,7 +738,7 @@ impl State {
 					chunk.position + chunk.bytes.len().to_u64().unwrap()
 				});
 				let stream = match self
-					.read_log(Some(std::io::SeekFrom::Start(position)), None, None)
+					.read_log(Some(std::io::SeekFrom::Start(position)), None, None, None)
 					.await
 				{
 					Ok(stream) => stream,
@@ -532,6 +760,8 @@ impl State {
 		};
 		let tailing = Tailing { chunks, task };
 		*stream = StreamState::Tailing(tailing);
+		self.view.lock().unwrap().following = true;
+		self.dirty.store(true, Ordering::Release);
 	}
 
 	async fn tail_task(
@@ -599,6 +829,7 @@ impl State {
 		position: Option<std::io::SeekFrom>,
 		length: Option<i64>,
 		size: Option<u64>,
+		timeout: Option<std::time::Duration>,
 	) -> tg::Result<BoxStream<'static, tg::Result<Chunk>>> {
 		// Create the request.
 		let options = tg::process::stdio::read::Options {
@@ -606,6 +837,7 @@ impl State {
 			position,
 			size,
 			streams: self.streams.clone(),
+			timeout,
 			..Default::default()
 		};
 
@@ -664,6 +896,16 @@ impl Drop for Tailing {
 	}
 }
 
+fn record_hit(pattern: &regex::bytes::Regex, line: &[u8], start: u64, hits: &mut Vec<Hit>) {
+	if let Some(hit) = pattern.find(line) {
+		let hit = Hit {
+			line: start,
+			position: start + hit.start().to_u64().unwrap(),
+		};
+		hits.push(hit);
+	}
+}
+
 fn eof_for_direction(eof: bool, forwards: bool, height: isize) -> bool {
 	eof && forwards == (height >= 0)
 }
@@ -680,7 +922,21 @@ fn stdio_stream_to_log_stream(
 
 #[cfg(test)]
 mod tests {
-	use super::eof_for_direction;
+	use super::{Hit, eof_for_direction, record_hit};
+
+	#[test]
+	fn log_search_keeps_line_and_match_byte_offsets() {
+		let pattern = regex::bytes::Regex::new("work").unwrap();
+		let mut hits = Vec::new();
+		record_hit(&pattern, b"\xff work work", 20, &mut hits);
+		assert_eq!(
+			hits,
+			[Hit {
+				line: 20,
+				position: 22
+			}]
+		);
+	}
 
 	#[test]
 	fn clears_eof_when_direction_changes() {

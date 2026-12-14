@@ -19,6 +19,11 @@ mod table;
 
 pub use table::{Cell, Row, Table};
 
+pub mod metadata;
+pub mod process;
+pub mod record;
+pub mod sandbox;
+
 const INDENTATION: &str = "  ";
 
 #[derive(Clone, Debug, Default, usage::Args)]

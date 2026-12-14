@@ -13,6 +13,7 @@ pub struct Printer<W> {
 	first: bool,
 	indent: usize,
 	options: Options,
+	set_color: fn(&mut W, Option<Color>) -> Result,
 	writer: W,
 }
 
@@ -27,11 +28,11 @@ pub struct Options {
 }
 
 #[derive(Clone, Copy)]
-enum Color {
-	Gray,
-	Yellow,
-	Green,
+pub enum Color {
 	Blue,
+	Gray,
+	Green,
+	Yellow,
 }
 
 impl Color {
@@ -58,15 +59,23 @@ where
 			first: true,
 			indent,
 			options,
+			set_color: |writer, color| writer.write_str(color.map_or(Self::RESET, Color::code)),
 			writer,
 		}
 	}
 
+	/// Send color changes to the writer instead of emitting ANSI escape sequences.
+	#[must_use]
+	pub fn with_color_writer(mut self, set_color: fn(&mut W, Option<Color>) -> Result) -> Self {
+		self.set_color = set_color;
+		self
+	}
+
 	fn with_color(&mut self, color: Color, f: impl FnOnce(&mut Self) -> Result) -> Result {
 		if self.options.color {
-			write!(self.writer, "{}", color.code())?;
+			(self.set_color)(&mut self.writer, Some(color))?;
 			f(self)?;
-			write!(self.writer, "{}", Self::RESET)?;
+			(self.set_color)(&mut self.writer, None)?;
 		} else {
 			f(self)?;
 		}

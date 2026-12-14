@@ -1,5 +1,6 @@
-use {tangram_cli_core::print::Cell, tangram_client::prelude::*};
+use {super::Cell, tangram_client::prelude::*};
 
+#[must_use]
 pub fn status(status: tg::process::Status) -> Cell {
 	match status {
 		tg::process::Status::Finished => Cell::text(status),
@@ -8,6 +9,7 @@ pub fn status(status: tg::process::Status) -> Cell {
 	}
 }
 
+#[must_use]
 pub fn outcome(data: &tg::process::Data) -> Cell {
 	if data.status != tg::process::Status::Finished {
 		return status(data.status);
@@ -19,6 +21,7 @@ pub fn outcome(data: &tg::process::Data) -> Cell {
 	}
 }
 
+#[must_use]
 pub fn exit(exit: Option<u8>) -> Cell {
 	match exit {
 		Some(0) => Cell::success(0).right(),

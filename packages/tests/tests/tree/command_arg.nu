@@ -22,10 +22,10 @@ let root = artifact {
 let process = tg build -dv $root | from json | get process
 let output = tg wait $process
 snapshot $output '{"exit":0,"output":"hello"}'
-let tree = tg view --mode inline --expand-processes $process | ansi strip | str replace --all --regex 'host: "[^"]+"' 'host: "<host>"'
+let tree = tg view --tree=graph --mode=inline --expand-processes $process | ansi strip | str replace --all --regex 'host: "[^"]+"' 'host: "<host>"'
 
 snapshot --normalize-ids $tree '
-	✓ fil_010000000000000000000000000000000000000000000000000000#default
+	✓ pcs_0000000000000000000000000000
 	├╴output: "hello"
 	├╴command: map
 	│ ├╴args: array
@@ -61,87 +61,89 @@ snapshot --normalize-ids $tree '
 	│ │     └╴local: array
 	│ │       └╴"<token>"
 	│ └╴host: "<host>"
-	└╴✓ a.tg.ts#run
-	  ├╴output: "hello"
-	  ├╴command: map
-	  │ ├╴args: array
-	  │ │ ├╴map
-	  │ │ │ ├╴kind: "string"
-	  │ │ │ └╴value: "builtin"
-	  │ │ ├╴map
-	  │ │ │ ├╴kind: "string"
-	  │ │ │ └╴value: "javascript"
-	  │ │ ├╴map
-	  │ │ │ ├╴kind: "string"
-	  │ │ │ └╴value: "--export"
-	  │ │ ├╴map
-	  │ │ │ ├╴kind: "string"
-	  │ │ │ └╴value: "run"
-	  │ │ ├╴map
-	  │ │ │ ├╴kind: "value"
-	  │ │ │ └╴value: map
-	  │ │ │   ├╴kind: "module"
-	  │ │ │   └╴value: map
-	  │ │ │     ├╴kind: "typescript"
-	  │ │ │     └╴referent: map
-	  │ │ │       ├╴node: "fil_011111111111111111111111111111111111111111111111111111"
-	  │ │ │       └╴options: map
-	  │ │ │         └╴tokens: map
-	  │ │ │           └╴local: array
-	  │ │ │             └╴"<token>"
-	  │ │ ├╴map
-	  │ │ │ ├╴kind: "string"
-	  │ │ │ └╴value: "-A"
-	  │ │ └╴map
-	  │ │   ├╴kind: "value"
-	  │ │   └╴value: map
-	  │ │     ├╴kind: "object"
-	  │ │     └╴value: "cmd_010000000000000000000000000000000000000000000000000000?tokens[local][0]=<token>"
-	  │ ├╴executable: map
-	  │ │ ├╴node: map
-	  │ │ │ └╴path: "tg"
-	  │ │ └╴options: map
-	  │ │   └╴tokens: map
-	  │ │     └╴local: array
-	  │ │       ├╴"<token>"
-	  │ │       └╴"<token>"
-	  │ └╴host: "<host>"
-	  └╴✓ fil_010000000000000000000000000000000000000000000000000000#target
+	└╴children
+	  └╴✓ pcs_0011111111111111111111111111
 	    ├╴output: "hello"
-	    └╴command: map
-	      ├╴args: array
-	      │ ├╴map
-	      │ │ ├╴kind: "string"
-	      │ │ └╴value: "builtin"
-	      │ ├╴map
-	      │ │ ├╴kind: "string"
-	      │ │ └╴value: "javascript"
-	      │ ├╴map
-	      │ │ ├╴kind: "string"
-	      │ │ └╴value: "--export"
-	      │ ├╴map
-	      │ │ ├╴kind: "string"
-	      │ │ └╴value: "target"
-	      │ └╴map
-	      │   ├╴kind: "value"
-	      │   └╴value: map
-	      │     ├╴kind: "module"
-	      │     └╴value: map
-	      │       ├╴kind: "typescript"
-	      │       └╴referent: map
-	      │         ├╴node: "fil_010000000000000000000000000000000000000000000000000000"
-	      │         └╴options: map
-	      │           └╴tokens: map
-	      │             └╴local: array
-	      │               └╴"<token>"
-	      ├╴executable: map
-	      │ ├╴node: map
-	      │ │ └╴path: "tg"
-	      │ └╴options: map
-	      │   └╴tokens: map
-	      │     └╴local: array
-	      │       ├╴"<token>"
-	      │       ├╴"<token>"
-	      │       └╴"<token>"
-	      └╴host: "<host>"
+	    ├╴command: map
+	    │ ├╴args: array
+	    │ │ ├╴map
+	    │ │ │ ├╴kind: "string"
+	    │ │ │ └╴value: "builtin"
+	    │ │ ├╴map
+	    │ │ │ ├╴kind: "string"
+	    │ │ │ └╴value: "javascript"
+	    │ │ ├╴map
+	    │ │ │ ├╴kind: "string"
+	    │ │ │ └╴value: "--export"
+	    │ │ ├╴map
+	    │ │ │ ├╴kind: "string"
+	    │ │ │ └╴value: "run"
+	    │ │ ├╴map
+	    │ │ │ ├╴kind: "value"
+	    │ │ │ └╴value: map
+	    │ │ │   ├╴kind: "module"
+	    │ │ │   └╴value: map
+	    │ │ │     ├╴kind: "typescript"
+	    │ │ │     └╴referent: map
+	    │ │ │       ├╴node: "fil_011111111111111111111111111111111111111111111111111111"
+	    │ │ │       └╴options: map
+	    │ │ │         └╴tokens: map
+	    │ │ │           └╴local: array
+	    │ │ │             └╴"<token>"
+	    │ │ ├╴map
+	    │ │ │ ├╴kind: "string"
+	    │ │ │ └╴value: "-A"
+	    │ │ └╴map
+	    │ │   ├╴kind: "value"
+	    │ │   └╴value: map
+	    │ │     ├╴kind: "object"
+	    │ │     └╴value: "cmd_010000000000000000000000000000000000000000000000000000?tokens[local][0]=<token>"
+	    │ ├╴executable: map
+	    │ │ ├╴node: map
+	    │ │ │ └╴path: "tg"
+	    │ │ └╴options: map
+	    │ │   └╴tokens: map
+	    │ │     └╴local: array
+	    │ │       ├╴"<token>"
+	    │ │       └╴"<token>"
+	    │ └╴host: "<host>"
+	    └╴children
+	      └╴✓ pcs_0022222222222222222222222222
+	        ├╴output: "hello"
+	        └╴command: map
+	          ├╴args: array
+	          │ ├╴map
+	          │ │ ├╴kind: "string"
+	          │ │ └╴value: "builtin"
+	          │ ├╴map
+	          │ │ ├╴kind: "string"
+	          │ │ └╴value: "javascript"
+	          │ ├╴map
+	          │ │ ├╴kind: "string"
+	          │ │ └╴value: "--export"
+	          │ ├╴map
+	          │ │ ├╴kind: "string"
+	          │ │ └╴value: "target"
+	          │ └╴map
+	          │   ├╴kind: "value"
+	          │   └╴value: map
+	          │     ├╴kind: "module"
+	          │     └╴value: map
+	          │       ├╴kind: "typescript"
+	          │       └╴referent: map
+	          │         ├╴node: "fil_010000000000000000000000000000000000000000000000000000"
+	          │         └╴options: map
+	          │           └╴tokens: map
+	          │             └╴local: array
+	          │               └╴"<token>"
+	          ├╴executable: map
+	          │ ├╴node: map
+	          │ │ └╴path: "tg"
+	          │ └╴options: map
+	          │   └╴tokens: map
+	          │     └╴local: array
+	          │       ├╴"<token>"
+	          │       ├╴"<token>"
+	          │       └╴"<token>"
+	          └╴host: "<host>"
 '

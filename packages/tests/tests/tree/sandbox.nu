@@ -28,7 +28,7 @@ let output = job recv --tag $tree --timeout 10sec
 success $output
 snapshot --normalize-ids ($output.stdout | str trim) '
 	sbx_0000000000000000000000000000
-	└╴✓ fil_010000000000000000000000000000000000000000000000000000#default
+	└╴✓ pcs_0000000000000000000000000000
 	  ├╴output: 42
 	  └╴command: map
 '

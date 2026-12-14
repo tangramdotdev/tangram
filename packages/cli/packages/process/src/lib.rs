@@ -1,5 +1,8 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
-
+use {
+	tangram_cli_core::{Cli, print::process as print},
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 pub mod availability;
 pub mod build;
 pub mod cancel;
@@ -9,7 +12,6 @@ pub mod get;
 pub mod list;
 pub mod metadata;
 pub mod output;
-mod print;
 pub mod put;
 pub mod run;
 pub mod signal;
