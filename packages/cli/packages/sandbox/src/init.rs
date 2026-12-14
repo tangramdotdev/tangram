@@ -1,5 +1,13 @@
 use {std::path::PathBuf, tangram_client::prelude::*, usage_rs as usage};
 
+#[cfg(any(target_os = "linux", test))]
+#[derive(usage::Cli)]
+#[usage(unknown_flags = "error")]
+pub(crate) struct Parser {
+	#[usage(flatten)]
+	pub(crate) args: Args,
+}
+
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(long, default = "builtin", value_parser = crate::parse_backend)]
@@ -149,16 +157,20 @@ impl Options {
 	}
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
 	use super::*;
 
-	#[derive(usage::Cli)]
-	struct Parser {
-		#[usage(flatten)]
-		args: Args,
+	#[test]
+	fn listen_rejects_attached_values() {
+		let args = Parser::parse_from(&["--listen"].map(std::ffi::OsStr::new))
+			.unwrap()
+			.args;
+		assert!(args.options.listen);
+		assert!(Parser::parse_from(&["--listen=false"].map(std::ffi::OsStr::new)).is_err());
 	}
 
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn cloud_hypervisor_init_reads_its_guest_configuration() {
 		let args = Parser::try_parse_from(
@@ -172,6 +184,7 @@ mod tests {
 		));
 	}
 
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn linux_init_dispatch_preserves_the_server_settings() {
 		for backend in ["builtin", "bubblewrap", "gvisor"] {
@@ -227,6 +240,7 @@ mod tests {
 		}
 	}
 
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn linux_init_requires_the_server_paths() {
 		let args =

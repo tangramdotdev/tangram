@@ -856,12 +856,6 @@ impl Options {
 /// Parse the sandbox init arg from a `tangram sandbox init` command.
 #[cfg(target_os = "linux")]
 fn init_arg(command: &tangram_sandbox::run::Command) -> tg::Result<tangram_sandbox::init::Arg> {
-	#[derive(usage::Cli)]
-	struct Parser {
-		#[usage(flatten)]
-		args: crate::init::Args,
-	}
-
 	// Parse the init command's arguments.
 	let arguments = match command.args.get(1..) {
 		Some([sandbox, init, arguments @ ..]) if sandbox == "sandbox" && init == "init" => {
@@ -877,9 +871,9 @@ fn init_arg(command: &tangram_sandbox::run::Command) -> tg::Result<tangram_sandb
 		.iter()
 		.map(std::ffi::OsStr::new)
 		.collect::<Vec<_>>();
-	let args = Parser::parse_from(&arguments)
+	let args = crate::init::Parser::parse_from(&arguments)
 		.map_err(|error| {
-			let message = Parser::render_failure(&arguments, &error);
+			let message = crate::init::Parser::render_failure(&arguments, &error);
 			tg::error!(%message, "failed to parse the sandbox init command")
 		})?
 		.args;
