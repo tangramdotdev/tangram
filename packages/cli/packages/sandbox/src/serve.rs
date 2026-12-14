@@ -1,52 +1,47 @@
-use {std::path::PathBuf, tangram_client::prelude::*};
+use {std::path::PathBuf, tangram_client::prelude::*, usage_rs as usage};
 
 /// Serve sandbox requests.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub http2: super::Http2,
 
-	#[arg(action = clap::ArgAction::Append, long = "library-path", num_args = 1)]
+	#[usage(long = "library-path")]
 	pub library_paths: Vec<PathBuf>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub listen: Listen,
 
-	#[arg(long, hide = true)]
+	#[usage(long, hide)]
 	pub namespaces: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub output_path: PathBuf,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub url: tangram_uri::Uri,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub tangram_path: PathBuf,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Listen {
-	#[arg(
-		default_missing_value = "true",
-		id = "serve.listen.connect",
+	#[usage(
+		default_missing = "true",
 		long = "connect",
-		num_args = 0..=1,
-		overrides_with = "serve.listen.listen",
+		overrides = "--listen",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	connect: Option<bool>,
 
-	#[arg(
-		default_missing_value = "true",
-		id = "serve.listen.listen",
+	#[usage(
+		default_missing = "true",
 		long = "listen",
-		num_args = 0..=1,
-		overrides_with = "serve.listen.connect",
+		overrides = "--connect",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	listen: Option<bool>,
 }

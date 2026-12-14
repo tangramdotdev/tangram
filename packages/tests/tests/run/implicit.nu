@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Omitting run preserves module selection, run options, globals, and trailing arguments.
+# Omitting run preserves module selection, globals, and trailing arguments.
 
 let local = server spawn
 let path = artifact {
@@ -10,10 +10,12 @@ let path = artifact {
 	'
 }
 let reference = $'($path)#install'
-let output = tg --url $local.url $reference -a first -A true -a second -- 'two words' --help '' | from json
-assert equal $output [first true second 'two words' --help '']
-let output = do { cd $path; tg .#install -- local } | from json
-assert equal $output [local]
+let output = do { cd $path; tg -A true .#install -A false } | from json
+assert equal $output [true '-A' 'false']
+let output = tg --url $local.url $reference first true second 'two words' --help '' | from json
+assert equal $output [first 'true' second 'two words' --help '']
+let output = do { cd $path; tg .#install --help local } | from json
+assert equal $output ['--help' local]
 
 # References to already checked-in packages and tags also use the shorthand.
 let id = tg checkin $path | referent node

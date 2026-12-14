@@ -1,38 +1,20 @@
 use {
-	tangram_cli_core::{ArgumentKind, Cli},
+	tangram_cli_core::{Argument, Cli},
 	tangram_client::prelude::*,
+	usage_rs as usage,
 };
 
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	/// Set arguments as strings.
-	#[arg(
-		action = clap::ArgAction::Append,
-		allow_hyphen_values = true,
-		long = "arg-string",
-		num_args = 1,
-		short = 'a',
-	)]
-	pub arg_strings: Vec<String>,
+	#[usage(arg_group)]
+	pub arguments: Vec<Argument>,
 
-	/// Set arguments as values.
-	#[arg(
-		action = clap::ArgAction::Append,
-		allow_hyphen_values = true,
-		long = "arg-value",
-		num_args = 1,
-		short = 'A',
-	)]
-	pub arg_values: Vec<String>,
-
-	#[arg(long)]
+	#[usage(long)]
 	pub export: Option<String>,
 
-	#[arg(index = 1)]
 	pub module: String,
 
-	#[arg(index = 2, trailing_var_arg = true)]
+	#[usage(trailing_var_arg)]
 	pub trailing: Vec<String>,
 }
 
@@ -44,20 +26,13 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 async fn run_inner(cli: &Cli, args: Args) -> tg::Result<u8> {
 	// Get the args.
-	let mut args_: Vec<tg::Value> = Vec::new();
-	for (kind, arg) in cli.arguments(args.arg_strings, args.arg_values) {
-		let value = match kind {
-			ArgumentKind::String => tg::Value::String(arg),
-			ArgumentKind::Value => arg
-				.parse()
-				.map_err(|error| tg::error!(!error, %arg, "failed to parse the arg"))?,
-		};
-		args_.push(value);
-	}
-	for arg in args.trailing {
-		args_.push(tg::Value::String(arg));
-	}
-	let args_ = args_.iter().map(tg::Value::to_data).collect();
+	let args_ = args
+		.arguments
+		.into_iter()
+		.map(tg::Value::from)
+		.chain(args.trailing.into_iter().map(tg::Value::String))
+		.map(|value| value.to_data())
+		.collect();
 
 	// Get the cwd.
 	let cwd = std::env::current_dir()

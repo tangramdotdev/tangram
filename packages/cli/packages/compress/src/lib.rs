@@ -1,16 +1,14 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Compress a blob or a file.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub build: tangram_cli_process::build::Options,
 
-	#[arg(long, short)]
+	#[usage(long, short)]
 	pub format: tg::CompressionFormat,
 
-	#[arg(index = 1)]
 	pub reference: tg::Reference,
 }
 

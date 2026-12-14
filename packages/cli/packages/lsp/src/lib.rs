@@ -1,8 +1,10 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, tokio_util::io::StreamReader};
+use {
+	tangram_cli_core::Cli, tangram_client::prelude::*, tokio_util::io::StreamReader,
+	usage_rs as usage,
+};
 
 /// Run the language server.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {}
 
 pub async fn run(cli: &mut Cli, _args: Args) -> tg::Result<()> {

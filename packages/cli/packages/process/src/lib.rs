@@ -1,4 +1,4 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 pub mod availability;
 pub mod build;
@@ -19,14 +19,13 @@ pub mod touch;
 pub mod wait;
 
 /// Manage processes.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(subcommand)]
+	#[usage(subcommand)]
 	pub command: Command,
 }
 
-#[derive(Clone, Debug, clap::Subcommand)]
+#[derive(Clone, Debug, usage::Subcommands)]
 pub enum Command {
 	Availability(self::availability::Args),
 	Cancel(self::cancel::Args),
@@ -37,9 +36,9 @@ pub enum Command {
 	Log(self::stdio::read::Args),
 	Metadata(self::metadata::Args),
 	Output(self::output::Args),
-	#[command(visible_alias = "add")]
+	#[usage(visible_alias = "add")]
 	Put(self::put::Args),
-	#[command(visible_alias = "kill")]
+	#[usage(visible_alias = "kill")]
 	Signal(self::signal::Args),
 	Spawn(self::spawn::Args),
 	Status(self::status::Args),

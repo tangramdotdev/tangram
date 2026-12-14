@@ -1,29 +1,28 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Put a tag.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub ancestors: tangram_cli_core::node::Ancestors,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub checkin: tangram_cli_checkin::Options,
 
 	/// Replace a conflicting named node and its descendants.
-	#[arg(long, short)]
+	#[usage(long, short)]
 	pub force: bool,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	#[arg(id = "put.public", long = "public")]
+	#[usage(long = "public")]
 	pub public: bool,
 
-	#[arg(default_value = ".", index = 2)]
+	#[usage(default = ".", index = 2)]
 	pub reference: tg::Reference,
 
-	#[arg(index = 1)]
+	#[usage(index = 1)]
 	pub specifier: Option<tg::Specifier>,
 }
 

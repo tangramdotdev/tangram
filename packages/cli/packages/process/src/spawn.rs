@@ -1,319 +1,249 @@
 use {
 	futures::prelude::*,
 	std::{fmt::Write as _, net::ToSocketAddrs as _, path::PathBuf, time::Duration},
-	tangram_cli_core::{ArgumentKind, Cli},
+	tangram_cli_core::{Argument, Cli},
 	tangram_client::prelude::*,
 	tg::Client,
+	usage_rs as usage,
 };
 
 /// Spawn a process.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub options: Options,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	/// The reference to the command, artifact, or process.
-	#[arg(index = 1, value_terminator = "--")]
+	#[usage(value_terminator = "--")]
 	pub reference: Option<tg::Reference>,
 
 	/// Set arguments.
-	#[arg(index = 2, trailing_var_arg = true)]
+	#[usage(trailing_var_arg)]
 	pub trailing: Vec<String>,
 
 	/// Print the full spawn output instead of just the process ID.
-	#[arg(long, short)]
+	#[usage(long, short)]
 	pub verbose: bool,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
-	/// Set arguments as strings.
-	#[arg(
-		action = clap::ArgAction::Append,
-		allow_hyphen_values = true,
-		id = "spawn.arg_strings",
-		long = "arg-string",
-		num_args = 1,
-		short = 'a',
-		value_name = "STRING",
-	)]
-	pub arg_strings: Vec<String>,
-
-	/// Set arguments as values.
-	#[arg(
-		action = clap::ArgAction::Append,
-		allow_hyphen_values = true,
-		id = "spawn.arg_values",
-		long = "arg-value",
-		num_args = 1,
-		short = 'A',
-		value_name = "VALUE",
-	)]
-	pub arg_values: Vec<String>,
+	#[usage(arg_group)]
+	pub arguments: Vec<Argument>,
 
 	/// If this flag is set, then build the specified target and run its output.
-	#[arg(id = "spawn.build", long = "build", short = 'b')]
+	#[usage(long = "build", short = 'b')]
 	pub build: bool,
 
 	/// Wait for the process to start.
-	#[arg(id = "spawn.wait", long = "wait")]
+	#[usage(long = "wait")]
 	pub wait: bool,
 
 	/// Set this flag to true to require a cached process. Set this flag to false to require a new process to be created. Omit this flag to use a cached process if possible, and create a new process if not.
-	#[arg(
-		default_missing_value = "true",
-		id = "spawn.cached",
+	#[usage(
+		default_missing = "true",
 		long = "cached",
-		num_args = 0..=1,
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	pub cached: Option<bool>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub checkin: tangram_cli_checkin::Options,
 
 	/// The output's expected checksum.
-	#[arg(id = "spawn.checksum", long = "checksum", value_name = "CHECKSUM")]
+	#[usage(long = "checksum", value_name = "CHECKSUM")]
 	pub checksum: Option<tg::Checksum>,
 
 	/// Set the working directory for the process.
-	#[arg(id = "spawn.cwd", long = "cwd", short = 'C', value_name = "PATH")]
+	#[usage(long = "cwd", short = 'C', value_name = "PATH")]
 	pub cwd: Option<PathBuf>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub debug: Debug,
 
 	/// Set environment variables as strings.
-	#[arg(
-		action = clap::ArgAction::Append,
-		id = "spawn.env_strings",
-		long = "env-string",
-		num_args = 1,
-		short = 'e',
-		value_name = "ENV",
-	)]
+	#[usage(long = "env-string", short = 'e', value_name = "ENV")]
 	pub env_strings: Vec<String>,
 
 	/// Set environment variables as values.
-	#[arg(
-		action = clap::ArgAction::Append,
-		id = "spawn.env_values",
-		long = "env-value",
-		num_args = 1,
-		short = 'E',
-		value_name = "ENV",
-	)]
+	#[usage(long = "env-value", short = 'E', value_name = "ENV")]
 	pub env_values: Vec<String>,
 
 	/// The executable to run.
-	#[arg(
-		id = "spawn.executable",
-		long = "executable",
-		short = 'x',
-		value_name = "EXECUTABLE"
-	)]
+	#[usage(long = "executable", short = 'x', value_name = "EXECUTABLE")]
 	pub executable: Option<tg::command::data::Executable>,
 
 	/// Set the host.
-	#[arg(id = "spawn.host", long = "host", value_name = "HOST")]
+	#[usage(long = "host", value_name = "HOST")]
 	pub host: Option<String>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
 	/// Grant temporary public read access to the process so that its result is reusable by anyone.
-	#[arg(id = "spawn.public", long = "public")]
+	#[usage(long = "public")]
 	pub public: bool,
 
 	/// Whether to retry failed processes.
-	#[arg(id = "spawn.retry", long = "retry")]
+	#[usage(long = "retry")]
 	pub retry: bool,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub sandbox: Sandbox,
 
 	/// Set the stderr mode.
-	#[arg(id = "spawn.stderr", long = "stderr", value_name = "STDIO")]
+	#[usage(long = "stderr", value_name = "STDIO")]
 	pub stderr: Option<tg::process::Stdio>,
 
 	/// Set the stdin mode.
-	#[arg(id = "spawn.stdin", long = "stdin", value_name = "STDIO")]
+	#[usage(long = "stdin", value_name = "STDIO")]
 	pub stdin: Option<tg::process::Stdio>,
 
 	/// Set the stdout mode.
-	#[arg(id = "spawn.stdout", long = "stdout", value_name = "STDIO")]
+	#[usage(long = "stdout", value_name = "STDIO")]
 	pub stdout: Option<tg::process::Stdio>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub tag: tangram_cli_tag::Tag,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub tty: Tty,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Debug {
-	#[arg(
+	#[usage(
 		env = "TANGRAM_JAVASCRIPT_DEBUG_ADDR",
-		id = "spawn.debug.addr",
 		long = "debug-addr",
 		value_name = "ADDR"
 	)]
 	addr: Option<std::net::SocketAddr>,
 
-	#[arg(
-		env = "TANGRAM_JAVASCRIPT_DEBUG",
-		id = "spawn.debug.enabled",
-		long = "debug"
-	)]
+	#[usage(env = "TANGRAM_JAVASCRIPT_DEBUG", long = "debug")]
 	enabled: bool,
 
-	#[arg(
-		default_missing_value = "127.0.0.1:9229",
-		id = "spawn.debug.inspect",
+	#[usage(
+		default_missing = "127.0.0.1:9229",
 		long = "inspect",
-		num_args = 0..=1,
 		require_equals = true,
 		value_name = "ADDR",
 		value_parser = parse_inspect_addr,
 	)]
 	inspect: Option<std::net::SocketAddr>,
 
-	#[arg(
-		default_missing_value = "127.0.0.1:9229",
-		id = "spawn.debug.inspect_brk",
+	#[usage(
+		default_missing = "127.0.0.1:9229",
 		long = "inspect-brk",
-		num_args = 0..=1,
 		require_equals = true,
 		value_name = "ADDR",
 		value_parser = parse_inspect_addr,
 	)]
 	inspect_brk: Option<std::net::SocketAddr>,
 
-	#[arg(
-		default_missing_value = "127.0.0.1:9229",
-		id = "spawn.debug.inspect_wait",
+	#[usage(
+		default_missing = "127.0.0.1:9229",
 		long = "inspect-wait",
-		num_args = 0..=1,
 		require_equals = true,
 		value_name = "ADDR",
 		value_parser = parse_inspect_addr,
 	)]
 	inspect_wait: Option<std::net::SocketAddr>,
 
-	#[arg(
+	#[usage(
 		env = "TANGRAM_JAVASCRIPT_DEBUG_MODE",
-		id = "spawn.debug.mode",
 		long = "debug-mode",
 		value_name = "MODE"
 	)]
 	mode: Option<tg::process::debug::Mode>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Sandbox {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub arg: tangram_cli_sandbox::Options,
-	#[arg(
-		default_missing_value = "true",
-		id = "spawn.sandbox.disabled",
+	#[usage(
+		default_missing = "true",
 		long = "no-sandbox",
-		num_args = 0..=1,
-		overrides_with = "spawn.sandbox.value",
+		overrides = "--sandbox",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	disabled: Option<bool>,
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub time_to_live: TimeToLive,
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub time_to_stop: TimeToStop,
 	/// Whether to sandbox the process, or an existing sandbox to use.
-	#[arg(
-		default_missing_value = "true",
-		id = "spawn.sandbox.value",
+	#[usage(
+		default_missing = "true",
 		long = "sandbox",
-		num_args = 0..=1,
-		overrides_with = "spawn.sandbox.disabled",
+		overrides = "--no-sandbox",
 		require_equals = true,
 		short = 's',
-		value_name = "SANDBOX",
+		value_name = "SANDBOX"
 	)]
 	value: Option<tg::Either<bool, tg::Referent<tg::sandbox::Id>>>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct TimeToLive {
 	/// Keep the sandbox until it is destroyed.
-	#[arg(
+	#[usage(
 		alias = "no-ttl",
-		id = "spawn.sandbox.time_to_live.no_time_to_live",
 		long = "no-time-to-live",
-		overrides_with = "spawn.sandbox.time_to_live.time_to_live"
+		overrides = "--time-to-live"
 	)]
 	pub no_time_to_live: bool,
 
 	/// The time that the sandbox may go unused before it is destroyed.
-	#[arg(
+	#[usage(
 		alias = "ttl",
-		id = "spawn.sandbox.time_to_live.time_to_live",
 		long = "time-to-live",
-		overrides_with = "spawn.sandbox.time_to_live.no_time_to_live",
+		overrides = "--no-time-to-live",
 		value_name = "DURATION",
 		value_parser = humantime::parse_duration,
 	)]
 	pub time_to_live: Option<Duration>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct TimeToStop {
 	/// Keep the sandbox running until it is stopped.
-	#[arg(
-		id = "spawn.sandbox.time_to_stop.no_time_to_stop",
-		long = "no-time-to-stop",
-		overrides_with = "spawn.sandbox.time_to_stop.time_to_stop"
-	)]
+	#[usage(long = "no-time-to-stop", overrides = "--time-to-stop")]
 	pub no_time_to_stop: bool,
 
 	/// The time that the sandbox may run without processes before it is stopped.
-	#[arg(
-		id = "spawn.sandbox.time_to_stop.time_to_stop",
+	#[usage(
 		long = "time-to-stop",
-		overrides_with = "spawn.sandbox.time_to_stop.no_time_to_stop",
+		overrides = "--no-time-to-stop",
 		value_name = "DURATION",
 		value_parser = humantime::parse_duration,
 	)]
 	pub time_to_stop: Option<Duration>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Tty {
 	/// Whether to allocate a tty for the process. Optionally set the size as rows,cols.
-	#[arg(
-		default_missing_value = "true",
-		id = "spawn.tty.tty",
+	#[usage(
+		default_missing = "true",
 		long = "tty",
-		num_args = 0..=1,
-		overrides_with = "spawn.tty.no_tty",
+		overrides = "--no-tty",
 		require_equals = true,
-		value_name = "ROWS,COLS",
+		value_name = "ROWS,COLS"
 	)]
 	pub(crate) tty: Option<tg::Either<bool, tg::process::tty::Size>>,
 
-	#[arg(
-		default_missing_value = "true",
-		id = "spawn.tty.no_tty",
+	#[usage(
+		default_missing = "true",
 		long = "no-tty",
-		num_args = 0..=1,
-		overrides_with = "spawn.tty.tty",
+		overrides = "--tty",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	pub(crate) no_tty: Option<bool>,
 }
@@ -578,22 +508,15 @@ pub(crate) async fn spawn_inner(
 	};
 
 	// Set the args.
-	let mut args_: Vec<tg::command::Value> = Vec::new();
-	for (kind, arg) in cli.arguments(options.arg_strings, options.arg_values) {
-		let value = match kind {
-			ArgumentKind::String => arg.into(),
-			ArgumentKind::Value => {
-				let value = arg
-					.parse()
-					.map_err(|error| tg::error!(!error, "failed to parse the arg"))?;
-				tg::command::Value::Value(value)
-			},
-		};
-		args_.push(value);
-	}
-	for arg in trailing {
-		args_.push(arg.into());
-	}
+	let mut args_ = options
+		.arguments
+		.into_iter()
+		.map(|argument| match argument {
+			Argument::String(string) => tg::command::Value::from(string),
+			Argument::Value(value) => tg::command::Value::Value(value),
+		})
+		.chain(trailing.into_iter().map(tg::command::Value::from))
+		.collect::<Vec<_>>();
 
 	// Create the command builder.
 	let mut command_env = None;

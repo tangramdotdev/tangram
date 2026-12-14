@@ -5,21 +5,21 @@ use {
 	},
 	tangram_cli_core::{Cli, log::Watcher},
 	tangram_client::prelude::*,
+	usage_rs as usage,
 };
 
 /// The number of lines that `--follow` prints before it follows the log, unless `--lines` is given.
 const FOLLOW_LINES: usize = 10;
 
 /// Print the server's log.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Print the last lines of the log, and then print what the server writes until interrupted.
-	#[arg(long, short)]
+	#[usage(long, short)]
 	pub follow: bool,
 
 	/// Print only the last lines of the log.
-	#[arg(long, short = 'n')]
+	#[usage(long, short = 'n')]
 	pub lines: Option<usize>,
 }
 

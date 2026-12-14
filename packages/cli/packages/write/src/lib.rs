@@ -1,16 +1,17 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, tokio_util::io::StreamReader};
+use {
+	tangram_cli_core::Cli, tangram_client::prelude::*, tokio_util::io::StreamReader,
+	usage_rs as usage,
+};
 
 /// Write a blob.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(index = 1)]
 	pub bytes: Option<String>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub checkout_pointers: tangram_cli_checkin::CheckoutPointers,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
 

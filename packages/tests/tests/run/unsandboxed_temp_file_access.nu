@@ -17,7 +17,7 @@ let path = artifact {
 	tangram.ts: $source,
 }
 
-let output = tg run $path --arg-string $temp_path
+let output = tg run --arg-string $temp_path $path
 snapshot $output '
 	hello from temp file
 '

@@ -1,8 +1,7 @@
-use tangram_client::prelude::*;
+use {tangram_client::prelude::*, usage_rs as usage};
 
 /// Update Tangram to the latest version.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {}
 
 pub async fn run(_args: Args) -> tg::Result<()> {

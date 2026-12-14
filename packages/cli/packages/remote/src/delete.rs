@@ -1,14 +1,12 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Delete a remote.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(long)]
+	#[usage(long)]
 	pub principal: Option<tg::principal::Selector>,
 
 	/// The remote's ID or name.
-	#[arg(index = 1)]
 	pub remote: tg::remote::Selector,
 }
 

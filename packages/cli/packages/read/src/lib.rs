@@ -1,12 +1,11 @@
 use {
-	std::pin::pin, tangram_cli_core::Cli, tangram_client::prelude::*, tokio::io::AsyncWriteExt as _,
+	std::pin::pin, tangram_cli_core::Cli, tangram_client::prelude::*,
+	tokio::io::AsyncWriteExt as _, usage_rs as usage,
 };
 
 /// Read files and blobs.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(index = 1)]
 	pub references: Vec<tg::Reference>,
 }
 

@@ -3,13 +3,13 @@ use {
 	std::collections::BTreeMap,
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
+	usage_rs as usage,
 };
 
 /// Update the shell environment from the current directory configuration.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(index = 1)]
+	#[usage(value_enum)]
 	pub shell: Kind,
 }
 

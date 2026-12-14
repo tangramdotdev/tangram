@@ -1,4 +1,4 @@
-use {std::path::PathBuf, tangram_client::prelude::*, tangram_uri::Uri};
+use {std::path::PathBuf, tangram_client::prelude::*, tangram_uri::Uri, usage_rs as usage};
 
 pub use self::config::Config;
 
@@ -18,7 +18,6 @@ pub mod tracing;
 
 pub struct Cli {
 	pub args: Args,
-	argument_order: Vec<ArgumentKind>,
 	pub client: Option<tg::Client>,
 	pub config: Option<Config>,
 	pub exit: Option<std::process::ExitCode>,
@@ -26,133 +25,129 @@ pub struct Cli {
 	pub version: String,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ArgumentKind {
-	String,
-	Value,
+#[derive(Clone, Debug, usage::ArgGroup)]
+#[usage(multiple)]
+pub enum Argument {
+	/// Set an argument as a string.
+	#[usage(
+		allow_hyphen_values,
+		long = "arg-string",
+		short = 'a',
+		value_name = "STRING"
+	)]
+	String(String),
+
+	/// Set an argument as a value.
+	#[usage(
+		allow_hyphen_values,
+		long = "arg-value",
+		short = 'A',
+		value_name = "VALUE"
+	)]
+	Value(tg::Value),
 }
 
 /// The global args.
-#[derive(Clone, Debug, clap::Args)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// The path to the config file.
-	#[arg(env = "TANGRAM_CONFIG", long, short)]
+	#[usage(env = "TANGRAM_CONFIG", long, short)]
 	pub config: Option<PathBuf>,
 
 	/// Override the `directory` key in the config.
-	#[arg(env = "TANGRAM_DIRECTORY", long, short)]
+	#[usage(long, short)]
 	pub directory: Option<PathBuf>,
 
-	#[clap(flatten)]
+	#[usage(flatten)]
 	pub quiet: Quiet,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub remotes: RemoteOptions,
 
-	#[clap(flatten)]
+	#[usage(flatten)]
 	pub start: Start,
 
-	#[arg(env = "TANGRAM_TOKEN", long)]
+	#[usage(long)]
 	pub token: Option<String>,
 
 	/// Override the tracing filter.
-	#[arg(env = "TANGRAM_TRACING", long)]
+	#[usage(env = "TANGRAM_TRACING", long)]
 	pub tracing: Option<String>,
 
 	/// Override the HTTP listener URL in the config.
-	#[arg(env = "TANGRAM_URL", long, short)]
+	#[usage(long, short)]
 	pub url: Option<Uri>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct RemoteOptions {
 	/// Override the `remotes` key in the config.
-	#[arg(
-		conflicts_with_all = ["main.remotes.remotes", "main.remotes.trusted_remotes"],
-		id = "main.remotes.no_remotes",
-		long = "no-remotes"
-	)]
+	#[usage(conflicts = ["--remotes", "--trusted-remotes"], long = "no-remotes")]
 	disabled: bool,
 
 	/// Mark remotes as trusted.
-	#[arg(
-		conflicts_with = "main.remotes.no_remotes",
-		id = "main.remotes.trusted_remotes",
+	#[usage(
+		conflicts = "--no-remotes",
 		long = "trusted-remotes",
-		value_delimiter = ',',
+		delimiter = ',',
 		value_name = "REMOTES"
 	)]
 	trusted: Option<Vec<String>>,
 
 	/// Override the `remotes` key in the config.
-	#[arg(
-		conflicts_with = "main.remotes.no_remotes",
-		id = "main.remotes.remotes",
+	#[usage(
+		conflicts = "--no-remotes",
 		long = "remotes",
 		short = 'r',
-		value_delimiter = ',',
+		delimiter = ',',
 		value_name = "REMOTES"
 	)]
 	values: Option<Vec<String>>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Quiet {
 	/// Whether to show progress and other helpful information.
-	#[arg(
-		default_missing_value = "true",
-		id = "main.quiet.quiet",
+	#[usage(
+		default_missing = "true",
 		long = "quiet",
-		num_args = 0..=1,
-		overrides_with = "main.quiet.no_quiet",
+		overrides = "--no-quiet",
 		require_equals = true,
 		short = 'q',
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	quiet: Option<bool>,
 
-	#[arg(
-		default_missing_value = "true",
-		id = "main.quiet.no_quiet",
+	#[usage(
+		default_missing = "true",
 		long = "no-quiet",
-		num_args = 0..=1,
-		overrides_with = "main.quiet.quiet",
+		overrides = "--quiet",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	no_quiet: Option<bool>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Start {
 	/// Whether to start a local server if none is running.
-	#[arg(
-		default_missing_value = "true",
-		id = "main.start.start",
+	#[usage(
+		default_missing = "true",
 		long = "start",
-		num_args = 0..=1,
-		overrides_with = "main.start.no_start",
+		overrides = "--no-start",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	start: Option<bool>,
 
-	#[arg(
-		default_missing_value = "true",
-		id = "main.start.no_start",
+	#[usage(
+		default_missing = "true",
 		long = "no-start",
-		num_args = 0..=1,
-		overrides_with = "main.start.start",
+		overrides = "--start",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	no_start: Option<bool>,
-}
-
-#[must_use]
-pub fn before_help(version: &str) -> String {
-	let logo = include_str!("tangram.ascii").trim_end();
-	format!("Tangram {version}\n\n{logo}")
 }
 
 #[must_use]
@@ -163,6 +158,28 @@ pub fn version(commit: Option<&str>) -> String {
 		version.push_str(commit);
 	}
 	version
+}
+
+impl Args {
+	pub fn apply_env(&mut self) -> tg::Result<()> {
+		if self.directory.is_none() && self.url.is_none() {
+			if let Ok(url) = std::env::var("TANGRAM_URL") {
+				self.url = Some(
+					url.parse()
+						.map_err(|error| tg::error!(!error, "failed to parse TANGRAM_URL"))?,
+				);
+			}
+			self.token = self
+				.token
+				.take()
+				.or_else(|| std::env::var("TANGRAM_TOKEN").ok());
+		}
+		self.directory = self
+			.directory
+			.take()
+			.or_else(|| std::env::var_os("TANGRAM_DIRECTORY").map(PathBuf::from));
+		Ok(())
+	}
 }
 
 impl RemoteOptions {
@@ -227,42 +244,15 @@ impl Start {
 
 impl Cli {
 	#[must_use]
-	pub fn new(args: Args, argument_order: Vec<ArgumentKind>, version: String) -> Self {
+	pub fn new(args: Args, version: String) -> Self {
 		Self {
 			args,
-			argument_order,
 			client: None,
 			config: None,
 			exit: None,
 			health: None,
 			version,
 		}
-	}
-
-	pub fn arguments(
-		&self,
-		strings: Vec<String>,
-		values: Vec<String>,
-	) -> impl Iterator<Item = (ArgumentKind, String)> + '_ {
-		let mut strings = strings.into_iter();
-		let mut values = values.into_iter();
-		let order = if strings.len() > 0
-			&& values.len() > 0
-			&& self.argument_order.len() == strings.len() + values.len()
-		{
-			self.argument_order.as_slice()
-		} else {
-			&[]
-		};
-		let mut order = order.iter().copied();
-		std::iter::from_fn(move || match order.next() {
-			Some(ArgumentKind::String) => strings.next().map(|value| (ArgumentKind::String, value)),
-			Some(ArgumentKind::Value) => values.next().map(|value| (ArgumentKind::Value, value)),
-			None => strings
-				.next()
-				.map(|value| (ArgumentKind::String, value))
-				.or_else(|| values.next().map(|value| (ArgumentKind::Value, value))),
-		})
 	}
 
 	fn config_path(&self) -> Option<PathBuf> {
@@ -395,5 +385,14 @@ impl Cli {
 		receiver
 			.await
 			.map_err(|error| tg::error!(!error, "failed to receive the thread result"))?
+	}
+}
+
+impl From<Argument> for tg::Value {
+	fn from(argument: Argument) -> Self {
+		match argument {
+			Argument::String(string) => Self::String(string),
+			Argument::Value(value) => value,
+		}
 	}
 }

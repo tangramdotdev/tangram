@@ -4,6 +4,14 @@ fn main() {
 	println!("cargo:rerun-if-changed=build.rs");
 	println!("cargo:rerun-if-env-changed=FDB_LIB_PATH");
 
+	println!("cargo:rerun-if-env-changed=TANGRAM_CLI_COMMIT_HASH");
+	let mut version = env!("CARGO_PKG_VERSION").to_owned();
+	if let Ok(commit) = std::env::var("TANGRAM_CLI_COMMIT_HASH") {
+		version.push('+');
+		version.push_str(&commit);
+	}
+	println!("cargo:rustc-env=TANGRAM_CLI_VERSION={version}");
+
 	if std::env::var_os("CARGO_FEATURE_FOUNDATIONDB").is_none() {
 		return;
 	}

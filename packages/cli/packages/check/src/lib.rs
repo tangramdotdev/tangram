@@ -1,14 +1,13 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Check.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// If this flag is set, the lock will not be updated.
-	#[arg(long)]
+	#[usage(long)]
 	pub locked: bool,
 
-	#[arg(default_value = ".", index = 1)]
+	#[usage(default = ".")]
 	pub references: Vec<tg::Reference>,
 }
 

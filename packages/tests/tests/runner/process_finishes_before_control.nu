@@ -19,7 +19,7 @@ for checkpoint in [runner.process.control.connect process.control.header] {
 	let file = tg --url $local.url put --no-tokens $artifact | referent node
 	let build = job spawn {
 		let job_id = job id
-		let output = tg --url $local.url run --sandbox --no-tty --stdout null --stderr null $file --arg-string $checkpoint | complete
+		let output = tg --url $local.url run --sandbox --no-tty --stdout null --stderr null --arg-string $checkpoint $file | complete
 		$output | job send --tag $job_id 0
 	}
 

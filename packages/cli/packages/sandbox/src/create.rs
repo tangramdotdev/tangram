@@ -1,70 +1,62 @@
-use {std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*};
+use {std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Create a sandbox.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub arg: super::Options,
 
-	#[arg(id = "create.host", long = "host", value_name = "HOST")]
+	#[usage(long = "host", value_name = "HOST")]
 	pub host: Option<String>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub time_to_live: TimeToLive,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub time_to_stop: TimeToStop,
 
 	/// Wait for the sandbox to start.
-	#[arg(id = "create.wait", long = "wait")]
+	#[usage(long = "wait")]
 	pub wait: bool,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct TimeToLive {
 	/// Keep the sandbox until it is destroyed.
-	#[arg(
+	#[usage(
 		alias = "no-ttl",
-		id = "create.time_to_live.no_time_to_live",
 		long = "no-time-to-live",
-		overrides_with = "create.time_to_live.time_to_live"
+		overrides = "--time-to-live"
 	)]
 	pub no_time_to_live: bool,
 
 	/// The time that the sandbox may go unused before it is destroyed.
-	#[arg(
+	#[usage(
 		alias = "ttl",
-		id = "create.time_to_live.time_to_live",
 		long = "time-to-live",
-		overrides_with = "create.time_to_live.no_time_to_live",
+		overrides = "--no-time-to-live",
 		value_name = "DURATION",
 		value_parser = humantime::parse_duration,
 	)]
 	pub time_to_live: Option<Duration>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct TimeToStop {
 	/// Keep the sandbox running until it is stopped.
-	#[arg(
-		id = "create.time_to_stop.no_time_to_stop",
-		long = "no-time-to-stop",
-		overrides_with = "create.time_to_stop.time_to_stop"
-	)]
+	#[usage(long = "no-time-to-stop", overrides = "--time-to-stop")]
 	pub no_time_to_stop: bool,
 
 	/// The time that the sandbox may run without processes before it is stopped.
-	#[arg(
-		id = "create.time_to_stop.time_to_stop",
+	#[usage(
 		long = "time-to-stop",
-		overrides_with = "create.time_to_stop.no_time_to_stop",
+		overrides = "--no-time-to-stop",
 		value_name = "DURATION",
 		value_parser = humantime::parse_duration,
 	)]

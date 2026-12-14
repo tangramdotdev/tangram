@@ -1,4 +1,4 @@
-use {std::path::PathBuf, tangram_cli_core::Cli, tangram_client::prelude::*};
+use {std::path::PathBuf, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 mod archive;
 mod checksum;
@@ -15,14 +15,13 @@ pub use tangram_cli_builtin_javascript as javascript;
 #[cfg(feature = "cpython")]
 pub use tangram_cli_builtin_python as python;
 
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(subcommand)]
+	#[usage(subcommand)]
 	pub command: Command,
 }
 
-#[derive(Clone, Debug, clap::Subcommand)]
+#[derive(Clone, Debug, usage::Subcommands)]
 pub enum Command {
 	Archive(archive::Args),
 	Checksum(checksum::Args),
@@ -32,10 +31,10 @@ pub enum Command {
 	Download(download::Args),
 	Extract(extract::Args),
 	#[cfg(any(feature = "quickjs", feature = "v8"))]
-	#[command(name = "javascript", alias = "js")]
+	#[usage(name = "javascript", alias = "js")]
 	JavaScript(javascript::Args),
 	#[cfg(feature = "cpython")]
-	#[command(alias = "py")]
+	#[usage(alias = "py")]
 	Python(python::Args),
 }
 

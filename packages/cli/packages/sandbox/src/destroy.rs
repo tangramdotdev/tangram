@@ -1,14 +1,12 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Destroy a sandbox.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(index = 1)]
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
 
 	/// Wait for the sandbox to be destroyed.
-	#[arg(long)]
+	#[usage(long)]
 	pub wait: bool,
 }
 

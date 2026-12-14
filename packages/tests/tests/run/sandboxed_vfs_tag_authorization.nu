@@ -33,7 +33,7 @@ let module = artifact {
 }
 
 let output = (
-	tg run $"--sandbox=($sandbox)" $module --arg-string $target --arg-string $foreign
+	tg run $"--sandbox=($sandbox)" --arg-string $target --arg-string $foreign $module
 	| str trim
 )
 assert ($output | str contains 'allowed') $'expected the tag target to be readable, got: ($output)'

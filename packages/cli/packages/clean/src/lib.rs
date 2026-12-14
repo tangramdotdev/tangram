@@ -1,16 +1,15 @@
 use {
 	num::ToPrimitive as _, std::os::unix::fs::PermissionsExt as _, tangram_cli_core::Cli,
-	tangram_client::prelude::*, tangram_futures::stream::Ext as _,
+	tangram_client::prelude::*, tangram_futures::stream::Ext as _, usage_rs as usage,
 };
 
 /// Remove unused checkouts, objects, processes, and sandboxes.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(long, short)]
+	#[usage(long, short)]
 	force: bool,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	print: tangram_cli_core::print::Options,
 }
 

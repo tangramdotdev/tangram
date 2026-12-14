@@ -1,47 +1,24 @@
-use tangram_client::prelude::*;
+use usage_rs as usage;
 
 /// Generate shell completions.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Copy, Debug, usage::Args)]
 pub struct Args {
 	/// The shell to generate completions for.
-	#[arg(value_enum)]
-	shell: Shell,
+	#[usage(value_enum)]
+	shell: crate::Kind,
 }
 
-#[derive(Clone, Copy, Debug, clap::ValueEnum)]
-enum Shell {
-	Bash,
-	Fish,
-	Zsh,
-	Nu,
-}
-
-pub fn run(mut command: clap::Command, args: &Args) -> tg::Result<()> {
-	let mut stdout = std::io::stdout();
-
-	match args.shell {
-		Shell::Bash => {
-			let shell = clap_complete::shells::Bash;
-			clap_complete::generate(shell, &mut command, "tangram", &mut stdout);
-			println!("complete -F _tangram tg");
-		},
-		Shell::Fish => {
-			let shell = clap_complete::shells::Fish;
-			clap_complete::generate(shell, &mut command, "tangram", &mut stdout);
-			println!("complete -c tg -w tangram");
-		},
-		Shell::Nu => {
-			let shell = clap_complete_nushell::Nushell;
-			clap_complete::generate(shell, &mut command, "tangram", &mut stdout);
-			println!("export alias tg = tangram");
-		},
-		Shell::Zsh => {
-			let shell = clap_complete::shells::Zsh;
-			clap_complete::generate(shell, &mut command, "tangram", &mut stdout);
-			println!("compdef _tangram tg");
-		},
+pub fn run(args: Args, completion: impl FnOnce(usage::complete::Shell) -> String) {
+	let shell = match args.shell {
+		crate::Kind::Bash => usage::complete::Shell::Bash,
+		crate::Kind::Fish => usage::complete::Shell::Fish,
+		crate::Kind::Nu => usage::complete::Shell::Nu,
+		crate::Kind::Zsh => usage::complete::Shell::Zsh,
+	};
+	let script = completion(shell);
+	if args.shell == crate::Kind::Nu {
+		println!("export-env {{\n{script}\n}}\nexport alias tg = tangram");
+	} else {
+		print!("{script}");
 	}
-
-	Ok(())
 }

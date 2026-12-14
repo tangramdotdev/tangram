@@ -3,65 +3,65 @@ use {
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
+	usage_rs as usage,
 };
 
 /// View a node.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Collapse process children when processes finish.
-	#[arg(long)]
+	#[usage(long)]
 	pub collapse_process_children: bool,
 
 	/// The maximum depth to render, in levels below the root. Zero renders only the root.
-	#[arg(long)]
+	#[usage(long)]
 	pub depth: Option<u32>,
 
 	/// Expand groups.
-	#[arg(long)]
+	#[usage(long)]
 	pub expand_groups: bool,
 
 	/// Expand metadata.
-	#[arg(long)]
+	#[usage(long)]
 	pub expand_metadata: bool,
 
 	/// Expand objects.
-	#[arg(long)]
+	#[usage(long)]
 	pub expand_objects: bool,
 
 	/// Expand organizations.
-	#[arg(long)]
+	#[usage(long)]
 	pub expand_organizations: bool,
 
 	/// Expand processes.
-	#[arg(long)]
+	#[usage(long)]
 	pub expand_processes: bool,
 
 	/// Expand sandboxes.
-	#[arg(long)]
+	#[usage(long)]
 	pub expand_sandboxes: bool,
 
 	/// Expand tags.
-	#[arg(long)]
+	#[usage(long)]
 	pub expand_tags: bool,
 
 	/// Expand users.
-	#[arg(long)]
+	#[usage(long)]
 	pub expand_users: bool,
 
 	/// Choose the mode, either inline or fullscreen.
-	#[arg(default_value = "fullscreen", long)]
+	#[usage(default = "fullscreen", long, value_enum)]
 	pub mode: Mode,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub alternate_screen: AlternateScreen,
 
 	/// The reference to view.
-	#[arg(default_value = ".", index = 1)]
+	#[usage(default = ".")]
 	pub reference: tg::Reference,
 }
 
-#[derive(Clone, Copy, Debug, Default, clap::ValueEnum, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, usage::ValueEnum, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
 	Inline,
@@ -69,29 +69,25 @@ pub enum Mode {
 	Fullscreen,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct AlternateScreen {
-	#[arg(
-		default_missing_value = "true",
-		hide = true,
-		id = "view.alternate_screen.alternate_screen",
+	#[usage(
+		default_missing = "true",
+		hide,
 		long = "alternate-screen",
-		num_args = 0..=1,
-		overrides_with = "view.alternate_screen.no_alternate_screen",
+		overrides = "--no-alternate-screen",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	alternate_screen: Option<bool>,
 
-	#[arg(
-		default_missing_value = "true",
-		hide = true,
-		id = "view.alternate_screen.no_alternate_screen",
+	#[usage(
+		default_missing = "true",
+		hide,
 		long = "no-alternate-screen",
-		num_args = 0..=1,
-		overrides_with = "view.alternate_screen.alternate_screen",
+		overrides = "--alternate-screen",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	no_alternate_screen: Option<bool>,
 }

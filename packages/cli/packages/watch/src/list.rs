@@ -1,29 +1,27 @@
-use {std::path::PathBuf, tangram_cli_core::Cli, tangram_client::prelude::*};
+use {std::path::PathBuf, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// List watches.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Fetch all pages.
-	#[arg(long)]
+	#[usage(long)]
 	pub all: bool,
 
 	/// Continue from this cursor.
-	#[arg(long)]
+	#[usage(long)]
 	pub cursor: Option<String>,
 
 	/// The maximum number of entries per page (default: 100, maximum: 1000).
-	#[arg(long)]
+	#[usage(long)]
 	pub limit: Option<u64>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub output: tangram_cli_core::print::OutputOptions,
 
 	/// Filter watches by path.
-	#[arg(index = 1)]
 	pub path: Option<PathBuf>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
 

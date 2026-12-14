@@ -1,11 +1,7 @@
 #![recursion_limit = "256"]
 
 use {
-	clap::{CommandFactory as _, FromArgMatches as _},
-	futures::FutureExt as _,
-	std::ffi::OsString,
-	tangram_cli_core::{ArgumentKind, Cli},
-	tangram_client::prelude::*,
+	futures::FutureExt as _, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage,
 };
 
 // Include the FoundationDB native library search path.
@@ -15,26 +11,29 @@ use tangram_fdb as _;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, clap::Parser)]
-#[command(
+#[derive(Debug, usage::Cli)]
+#[usage(
 	about = "Tangram is a build system and package manager.",
-	after_help = "Run a process directly with: tg <reference> [options] [-- args]",
+	after_help = "Run a process directly with tg <reference> [args]...",
 	arg_required_else_help = true,
-	args_override_self = true,
-	before_help = tangram_cli_core::before_help(&version()),
+	bin = "tangram",
+	completion,
+	default_subcommand = "run",
+	default_subcommand_flags,
 	disable_help_subcommand = true,
-	name = "tangram",
-	version = version(),
+	logo = include_str!("../packages/core/src/tangram.ascii"),
+	unknown_flags = "error",
+	version = env!("TANGRAM_CLI_VERSION"),
 )]
 struct Args {
-	#[command(subcommand)]
+	#[usage(subcommand)]
 	command: Command,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	global: tangram_cli_core::Args,
 }
 
-#[derive(Debug, clap::Subcommand)]
+#[derive(Debug, usage::Subcommands)]
 enum Command {
 	Archive(tangram_cli_archive::Args),
 
@@ -42,10 +41,10 @@ enum Command {
 
 	Availability(tangram_cli_availability::Args),
 
-	#[command(visible_alias = "b")]
+	#[usage(visible_alias = "b")]
 	Build(tangram_cli_process::build::Args),
 
-	#[command(hide = true)]
+	#[usage(hide)]
 	Builtin(tangram_cli_builtin::Args),
 
 	Bundle(tangram_cli_bundle::Args),
@@ -54,27 +53,27 @@ enum Command {
 
 	Check(tangram_cli_check::Args),
 
-	#[command(hide = true)]
+	#[usage(hide)]
 	Checkpoint(tangram_cli_checkpoint::Args),
 
-	#[command(visible_alias = "ci")]
+	#[usage(visible_alias = "ci")]
 	Checkin(tangram_cli_checkin::Args),
 
-	#[command(visible_alias = "co")]
+	#[usage(visible_alias = "co")]
 	Checkout(tangram_cli_checkout::Args),
 
 	Checksum(tangram_cli_checksum::Args),
 
 	Clean(tangram_cli_clean::Args),
 
-	#[command(hide = true)]
+	#[usage(hide)]
 	Clock(tangram_cli_clock::Args),
 
 	Compress(tangram_cli_compress::Args),
 
 	Decompress(tangram_cli_decompress::Args),
 
-	#[command(visible_alias = "doc")]
+	#[usage(visible_alias = "doc")]
 	Document(tangram_cli_document::Args),
 
 	Download(tangram_cli_download::Args),
@@ -91,12 +90,12 @@ enum Command {
 
 	Grants(tangram_cli_grants::Args),
 
-	#[command(visible_alias = "groups")]
+	#[usage(visible_alias = "groups")]
 	Group(tangram_cli_group::Args),
 
 	Health(tangram_cli_health::Args),
 
-	#[command(hide = true)]
+	#[usage(hide)]
 	Id(tangram_cli_id::Args),
 
 	Index(tangram_cli_index::Args),
@@ -105,7 +104,7 @@ enum Command {
 
 	Interface(tangram_cli_interface::Args),
 
-	#[command(visible_alias = "ls")]
+	#[usage(visible_alias = "ls")]
 	List(tangram_cli_list::Args),
 
 	Login(tangram_cli_user::login::Args),
@@ -122,17 +121,17 @@ enum Command {
 
 	New(tangram_cli_new::Args),
 
-	#[command(visible_alias = "obj")]
+	#[usage(visible_alias = "obj")]
 	Object(tangram_cli_object::Args),
 
-	#[command(visible_alias = "org")]
+	#[usage(visible_alias = "org")]
 	Organization(tangram_cli_organization::Args),
 
 	Outdated(tangram_cli_outdated::Args),
 
 	Output(tangram_cli_process::output::Args),
 
-	#[command(visible_alias = "pcs")]
+	#[usage(visible_alias = "pcs")]
 	Process(tangram_cli_process::Args),
 
 	Ps(tangram_cli_process::list::Args),
@@ -143,10 +142,10 @@ enum Command {
 
 	Push(tangram_cli_push::Args),
 
-	#[command(visible_alias = "add")]
+	#[usage(visible_alias = "add")]
 	Put(tangram_cli_put::Args),
 
-	#[command(visible_alias = "cat")]
+	#[usage(visible_alias = "cat")]
 	Read(tangram_cli_read::Args),
 
 	Remote(tangram_cli_remote::Args),
@@ -156,21 +155,18 @@ enum Command {
 	#[cfg(any(feature = "quickjs", feature = "v8"))]
 	Repl(tangram_cli_repl::Args),
 
-	#[command(visible_alias = "r")]
+	#[usage(visible_alias = "r")]
 	Run(tangram_cli_process::run::Args),
-
-	#[command(external_subcommand)]
-	Run_(Vec<OsString>),
 
 	Runner(tangram_cli_runner::Args),
 
-	#[command(visible_alias = "sbx")]
+	#[usage(visible_alias = "sbx")]
 	Sandbox(tangram_cli_sandbox::Args),
 
-	#[command(visible_alias = "secrets")]
+	#[usage(visible_alias = "secrets")]
 	Secret(tangram_cli_secret::Args),
 
-	#[command(name = "self")]
+	#[usage(name = "self")]
 	Self_(tangram_cli_tangram::Args),
 
 	Shell(tangram_cli_shell::Args),
@@ -179,7 +175,7 @@ enum Command {
 
 	Server(tangram_cli_server::Args),
 
-	#[command(visible_alias = "kill")]
+	#[usage(visible_alias = "kill")]
 	Signal(tangram_cli_process::signal::Args),
 
 	Spawn(tangram_cli_process::spawn::Args),
@@ -188,7 +184,7 @@ enum Command {
 
 	Touch(tangram_cli_touch::Args),
 
-	#[command(hide = true)]
+	#[usage(hide)]
 	Tree(tangram_cli_tree::Args),
 
 	Update(tangram_cli_update::Args),
@@ -210,8 +206,11 @@ enum Command {
 
 fn main() -> std::process::ExitCode {
 	// Parse the args.
-	let (mut args, argument_order) =
-		parse_args(std::env::args_os().collect()).unwrap_or_else(|error| error.exit());
+	let mut args = Args::parse();
+	if let Err(error) = args.global.apply_env() {
+		Cli::print_error_basic(tg::Referent::with_node(error), false);
+		return std::process::ExitCode::FAILURE;
+	}
 
 	// Take the notify socket from the environment, so that the server's child processes do not inherit it.
 	if let Command::Serve(serve_args)
@@ -248,7 +247,7 @@ fn main() -> std::process::ExitCode {
 				.enable_all()
 				.build()
 				.unwrap();
-			return runtime.block_on(main_inner(args.global, argument_order, command));
+			return runtime.block_on(main_inner(args.global, command));
 		},
 	};
 
@@ -261,70 +260,9 @@ fn main() -> std::process::ExitCode {
 	}
 }
 
-fn parse_args(mut argv: Vec<OsString>) -> clap::error::Result<(Args, Vec<ArgumentKind>)> {
-	let mut matches = Args::command().try_get_matches_from(&argv)?;
-	let mut args = Args::from_arg_matches(&matches)?;
-	if let Command::Run_(trailing) = &args.command {
-		// Insert run before the captured reference, retaining global args and raw trailing values.
-		let mut index = argv.len() - trailing.len();
-		if index > 1 && argv[index - 1] == "--" {
-			index -= 1;
-		}
-		argv.insert(index, "run".into());
-		matches = Args::command().try_get_matches_from(argv)?;
-		args = Args::from_arg_matches(&matches)?;
-	}
-
-	// Clear the URL and token inherited from the environment if the command line names a server.
-	let source = |id| matches.value_source(id);
-	let command_line = Some(clap::parser::ValueSource::CommandLine);
-	let environment = Some(clap::parser::ValueSource::EnvVariable);
-	if source("url") == command_line || source("directory") == command_line {
-		if source("url") == environment {
-			args.global.url = None;
-		}
-		if source("token") == environment {
-			args.global.token = None;
-		}
-	}
-
-	let argument_order = argument_order(&matches);
-
-	Ok((args, argument_order))
-}
-
-fn argument_order(mut matches: &clap::ArgMatches) -> Vec<ArgumentKind> {
-	while let Some((_, subcommand)) = matches.subcommand() {
-		matches = subcommand;
-	}
-	for (strings, values) in [
-		("spawn.arg_strings", "spawn.arg_values"),
-		("arg_strings", "arg_values"),
-	] {
-		if !matches.try_contains_id(strings).unwrap_or(false)
-			|| !matches.try_contains_id(values).unwrap_or(false)
-		{
-			continue;
-		}
-		let strings = matches.indices_of(strings).unwrap_or_default();
-		let values = matches.indices_of(values).unwrap_or_default();
-		let mut order = strings
-			.map(|index| (index, ArgumentKind::String))
-			.chain(values.map(|index| (index, ArgumentKind::Value)))
-			.collect::<Vec<_>>();
-		order.sort_unstable_by_key(|&(index, _)| index);
-		return order.into_iter().map(|(_, kind)| kind).collect();
-	}
-	Vec::new()
-}
-
-async fn main_inner(
-	args: tangram_cli_core::Args,
-	argument_order: Vec<ArgumentKind>,
-	command: Command,
-) -> std::process::ExitCode {
+async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::process::ExitCode {
 	// Create the CLI.
-	let mut cli = Cli::new(args, argument_order, version());
+	let mut cli = Cli::new(args, env!("TANGRAM_CLI_VERSION").to_owned());
 
 	// Handle internal commands.
 	let command = match command {
@@ -671,8 +609,6 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 
 		Command::Run(args) => tangram_cli_process::run::run(cli, args).boxed_local().await,
 
-		Command::Run_(_) => unreachable!("implicit run args must be normalized before dispatch"),
-
 		Command::Runner(args) => tangram_cli_runner::run(cli, args).boxed_local().await,
 
 		Command::Sandbox(args) => tangram_cli_sandbox::run(cli, args).boxed_local().await,
@@ -682,9 +618,13 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 		Command::Self_(args) => tangram_cli_tangram::run(args).boxed_local().await,
 
 		Command::Shell(args) => {
-			tangram_cli_shell::run(cli, args, Args::command)
-				.boxed_local()
-				.await
+			tangram_cli_shell::run(cli, args, |shell| {
+				let mut script = Args::completion_script(shell);
+				script.push_str(&Args::completion_script_for_alias("tg", shell));
+				script
+			})
+			.boxed_local()
+			.await
 		},
 
 		Command::Serve(args) => tangram_cli_server::run::run(cli, args).boxed_local().await,
@@ -725,9 +665,4 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 
 		Command::Write(args) => tangram_cli_write::run(cli, args).boxed_local().await,
 	}
-}
-
-// Get the version with the commit hash, which only this crate reads, so that a change to the commit hash recompiles only this crate.
-fn version() -> String {
-	tangram_cli_core::version(option_env!("TANGRAM_CLI_COMMIT_HASH"))
 }

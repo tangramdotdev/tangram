@@ -10,6 +10,7 @@ use {
 	tangram_uri::Uri,
 	tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _},
 	tokio_util::io::StreamReader,
+	usage_rs as usage,
 };
 
 enum Mode {
@@ -18,22 +19,21 @@ enum Mode {
 	Raw,
 }
 
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(long)]
+	#[usage(long)]
 	pub checksum: Option<tg::checksum::Algorithm>,
 
-	#[arg(long, default_value_t)]
+	#[usage(long, default = "raw")]
 	pub mode: tg::DownloadMode,
 
-	#[arg(long = "output", conflicts_with = "output_positional")]
+	#[usage(long = "output", conflicts = "output-positional")]
 	pub output_named: Option<PathBuf>,
 
-	#[arg(index = 2, conflicts_with = "output_named")]
+	#[usage(conflicts = "--output", index = 2)]
 	pub output_positional: Option<PathBuf>,
 
-	#[arg(index = 1)]
+	#[usage(index = 1)]
 	pub url: Uri,
 }
 

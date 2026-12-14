@@ -4,84 +4,68 @@ use {
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
 	tokio::signal::unix::{Signal, SignalKind, signal},
+	usage_rs as usage,
 };
 
-const DEFAULT_CHECKOUT_VALUE: &str = "\0";
-
-/// Spawn and await a process.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+/// Spawn and await a process. Put Tangram options before the reference.
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub options: Options,
 
 	/// The reference to the command, artifact, or process.
-	#[arg(index = 1, value_terminator = "--")]
+	#[usage(double_dash = "automatic", value_terminator = "--")]
 	pub reference: Option<tg::Reference>,
 
-	/// Set arguments.
-	#[arg(index = 2, trailing_var_arg = true)]
+	/// Pass all arguments after the reference to the command.
+	#[usage(trailing_var_arg)]
 	pub trailing: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
 	/// Whether to check out the output.
-	#[arg(
-		default_missing_value = DEFAULT_CHECKOUT_VALUE,
-		id = "run.checkout",
+	#[usage(
 		long = "checkout",
-		num_args = 0..=1,
+		value_parser = parse_checkout,
 		require_equals = true,
 		short = 'c',
 		value_name = "PATH",
-		value_parser = checkout_parser(),
 	)]
-	pub checkout: Option<Checkout>,
+	pub checkout: Option<Option<PathBuf>>,
 
 	/// Whether to overwrite an existing file system object at the path.
-	#[arg(
-		id = "run.checkout_force",
-		long = "checkout-force",
-		requires = "run.checkout"
-	)]
+	#[usage(long = "checkout-force", requires = "--checkout")]
 	pub checkout_force: bool,
 
 	/// If this flag is set, then exit immediately instead of waiting for the process to finish.
-	#[arg(id = "run.detach", long = "detach", short = 'd')]
+	#[usage(long = "detach", short = 'd')]
 	pub detach: bool,
 
 	/// Echo the process's logged stdout and stderr to stdout and stderr while waiting for the process to finish.
-	#[arg(conflicts_with = "run.detach", id = "run.echo", long = "echo")]
+	#[usage(conflicts = "--detach", long = "echo")]
 	pub echo: bool,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub spawn: crate::spawn::Options,
 
 	/// Print the full spawn output instead of just the process ID.
-	#[arg(id = "run.verbose", long = "verbose", short = 'v')]
+	#[usage(long = "verbose", short = 'v')]
 	pub verbose: bool,
 
 	/// The view to display if the process's stdio is not attached.
-	#[arg(id = "run.view", long = "view", value_name = "VIEW")]
+	#[usage(long = "view", value_enum, value_name = "VIEW")]
 	pub view: Option<View>,
-}
-
-#[derive(Clone, Debug)]
-pub enum Checkout {
-	Default,
-	Path(PathBuf),
 }
 
 #[derive(
 	Clone,
 	Copy,
 	Debug,
-	clap::ValueEnum,
+	usage::ValueEnum,
 	derive_more::IsVariant,
 	serde::Deserialize,
 	serde::Serialize,
@@ -111,7 +95,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let verbose = args.options.verbose;
 
 	// Run.
-	let output = run_inner(cli, args).await?;
+	let output = run_inner(cli, args.options, args.reference, args.trailing).await?;
 
 	// Print the output.
 	if detach && !verbose {
@@ -132,14 +116,13 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	Ok(())
 }
 
-pub(crate) async fn run_inner(cli: &mut Cli, args: Args) -> tg::Result<tg::Value> {
+pub(crate) async fn run_inner(
+	cli: &mut Cli,
+	mut options: Options,
+	reference: Option<tg::Reference>,
+	trailing: Vec<String>,
+) -> tg::Result<tg::Value> {
 	let client = cli.client().await?;
-
-	let Args {
-		mut options,
-		reference,
-		trailing,
-	} = args;
 
 	// If detach is set, then set stdio if necessary.
 	if options.detach {
@@ -486,7 +469,7 @@ pub(crate) async fn run_inner(cli: &mut Cli, args: Args) -> tg::Result<tg::Value
 		let artifact: tg::Artifact = output
 			.try_into()
 			.map_err(|_| tg::error!("expected an artifact"))?;
-		let path = if let Checkout::Path(path) = checkout {
+		let path = if let Some(path) = checkout {
 			let path = tangram_util::fs::canonicalize_parent(path)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to canonicalize the path"))?;
@@ -685,45 +668,42 @@ async fn stop_view_task(view_task: Task<tg::Result<()>>) {
 	}
 }
 
-fn checkout_parser() -> impl clap::builder::TypedValueParser<Value = Checkout> {
-	use clap::builder::TypedValueParser as _;
-	clap::builder::PathBufValueParser::new().map(|value| {
-		// Use an internal missing-value marker that cannot occur in a command-line argument.
-		if value.as_os_str() == DEFAULT_CHECKOUT_VALUE {
-			Checkout::Default
-		} else {
-			Checkout::Path(value)
-		}
-	})
+fn parse_checkout(path: &std::ffi::OsStr) -> Result<PathBuf, &'static str> {
+	if path.is_empty() {
+		return Err("expected a checkout path");
+	}
+	Ok(path.into())
 }
 
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Checkout, Options},
-		clap::Parser as _,
+		super::{Options, usage},
 		std::path::Path,
 	};
 
 	#[test]
 	fn checkout_flag() {
-		#[derive(clap::Parser)]
+		#[derive(usage::Cli)]
 		struct Cli {
-			#[command(flatten)]
+			#[usage(flatten)]
 			options: Options,
 		}
 
 		for args in [["tg", "--checkout"], ["tg", "-c"]] {
-			let cli = Cli::try_parse_from(args).unwrap();
-			assert!(matches!(cli.options.checkout, Some(Checkout::Default)));
+			let cli = Cli::try_parse_from(&args.map(std::ffi::OsStr::new)).unwrap();
+			assert!(matches!(cli.options.checkout, Some(None)));
 		}
-		let cli = Cli::try_parse_from(["tg"]).unwrap();
+		let cli = Cli::try_parse_from(&["tg"].map(std::ffi::OsStr::new)).unwrap();
 		assert!(cli.options.checkout.is_none());
-		let cli = Cli::try_parse_from(["tg", "--checkout=output", "--checkout-force"]).unwrap();
+		let cli = Cli::try_parse_from(
+			&["tg", "--checkout=output", "--checkout-force"].map(std::ffi::OsStr::new),
+		)
+		.unwrap();
+		assert!(matches!(cli.options.checkout, Some(Some(path)) if path == Path::new("output")));
+		assert!(Cli::try_parse_from(&["tg", "--checkout="].map(std::ffi::OsStr::new)).is_err());
 		assert!(
-			matches!(cli.options.checkout, Some(Checkout::Path(path)) if path == Path::new("output"))
+			Cli::try_parse_from(&["tg", "--checkout-force"].map(std::ffi::OsStr::new)).is_err()
 		);
-		assert!(Cli::try_parse_from(["tg", "--checkout="]).is_err());
-		assert!(Cli::try_parse_from(["tg", "--checkout-force"]).is_err());
 	}
 }

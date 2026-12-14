@@ -1,23 +1,23 @@
-use {std::collections::BTreeSet, tangram_cli_core::Cli, tangram_client::prelude::*};
+use {
+	std::collections::BTreeSet, tangram_cli_core::Cli, tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Get an object's children.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub options: Options,
 
-	#[arg(index = 1)]
 	pub reference: tg::Reference,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
 

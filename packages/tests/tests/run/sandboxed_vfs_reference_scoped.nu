@@ -28,7 +28,7 @@ let path = artifact {
 	',
 }
 
-let output = tg run $path --arg-string $foreign | str trim
+let output = tg run --arg-string $foreign $path | str trim
 assert ($output | str contains 'ours') $'expected the referenced artifact to be readable, got: ($output)'
 assert ($output | str contains 'denied') $'expected the foreign artifact read to be denied, got: ($output)'
 assert (not ($output | str contains 'leaked')) 'the foreign artifact was readable despite never being referenced'

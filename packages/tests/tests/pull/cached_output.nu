@@ -29,6 +29,6 @@ let cached = tg --url $local.url build --cached $path | str trim
 assert equal ($cached | referent node) ($output | referent node)
 
 # Running the cached output must fetch the executable without an explicit pull or checkout.
-let result = tg --url $local.url run $cached --executable bin/jq | complete
+let result = tg --url $local.url run --executable bin/jq $cached | complete
 success $result
 assert equal ($result.stdout | str trim) 'jq'

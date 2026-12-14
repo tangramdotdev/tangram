@@ -29,6 +29,6 @@ let path = artifact {
 	',
 }
 
-let output = tg run $path --arg-string $foreign | str trim
+let output = tg run --arg-string $foreign $path | str trim
 assert ($output == 'denied') $'expected the foreign artifact read to be denied, got: ($output)'
 assert (not ($output | str contains 'secret')) 'the foreign artifact contents leaked through the vfs'

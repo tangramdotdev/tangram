@@ -1,22 +1,21 @@
 use {
-	futures::FutureExt as _, std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*,
+	futures::FutureExt as _, std::time::Duration, tangram_cli_core::Cli,
+	tangram_client::prelude::*, usage_rs as usage,
 };
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct TimeToLive {
-	#[arg(
+	#[usage(
 		alias = "no-ttl",
-		id = "get.time_to_live.no_time_to_live",
 		long = "no-time-to-live",
-		overrides_with = "get.time_to_live.time_to_live"
+		overrides = "--time-to-live"
 	)]
 	pub no_time_to_live: bool,
 
-	#[arg(
+	#[usage(
 		alias = "ttl",
-		id = "get.time_to_live.time_to_live",
 		long = "time-to-live",
-		overrides_with = "get.time_to_live.no_time_to_live",
+		overrides = "--no-time-to-live",
 		value_name = "DURATION",
 		value_parser = humantime::parse_duration,
 	)]

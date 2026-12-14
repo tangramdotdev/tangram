@@ -1,23 +1,22 @@
 use {
 	tangram_cli_core::Cli, tangram_client::prelude::*, tokio::io::AsyncReadExt as _,
-	tokio_util::io::StreamReader,
+	tokio_util::io::StreamReader, usage_rs as usage,
 };
 
 /// Put a process.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(index = 2)]
+	#[usage(index = 2)]
 	pub bytes: Option<String>,
 
-	#[arg(index = 1)]
+	#[usage(index = 1)]
 	pub id: tg::process::Id,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
 	/// Grant public read access.
-	#[arg(long)]
+	#[usage(long)]
 	pub public: bool,
 }
 

@@ -17,7 +17,7 @@ doctest = false
 workspace = true
 
 [dependencies]
-clap = { workspace = true }
+usage-rs = { workspace = true }
 humantime = { workspace = true }
 tangram_cli_core = { workspace = true }
 tangram_client = { workspace = true }

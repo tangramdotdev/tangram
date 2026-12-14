@@ -21,5 +21,5 @@ let path = artifact {
 	',
 }
 
-let output = tg run $path --arg-string $mount | str trim
+let output = tg run --arg-string $mount $path | str trim
 assert equal $output "hello from the mount"

@@ -1,23 +1,22 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Grant permissions to a subject on a resource.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Create a new grant instead of adding to the creator's existing grant.
-	#[arg(long)]
+	#[usage(long)]
 	pub create: bool,
 
-	#[arg(index = 2)]
+	#[usage(index = 2)]
 	pub permissions: tg::Either<tg::authorization::permission::Set, String>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	#[arg(index = 3)]
+	#[usage(index = 3)]
 	pub resource: tg::Referent<tg::Selector<tg::Id>>,
 
-	#[arg(index = 1)]
+	#[usage(index = 1)]
 	pub subject: tg::authorization::subject::Selector,
 }
 

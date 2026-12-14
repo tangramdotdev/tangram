@@ -1,29 +1,24 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Stop the server.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Whether to send SIGKILL to the server if it does not exit after SIGTERM.
-	#[arg(
-		default_missing_value = "true",
-		id = "server.stop.force",
+	#[usage(
+		default_missing = "true",
 		long = "force",
-		num_args = 0..=1,
-		overrides_with = "server.stop.no_force",
+		overrides = "--no-force",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	force: Option<bool>,
 
-	#[arg(
-		default_missing_value = "true",
-		id = "server.stop.no_force",
+	#[usage(
+		default_missing = "true",
 		long = "no-force",
-		num_args = 0..=1,
-		overrides_with = "server.stop.force",
+		overrides = "--force",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
 	no_force: Option<bool>,
 }
