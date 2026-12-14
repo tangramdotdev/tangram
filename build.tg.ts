@@ -122,13 +122,12 @@ export const build = async (...args: tg.Args<Arg>) => {
 	const merged = await mergeArgs(args);
 	const host = merged.host ?? std.triple.host();
 	const build = merged.build ?? host;
-	const standalone = merged.standalone ?? false;
 	const useFoundationdb =
 		(merged.allFeatures ?? false) || (merged.foundationdb ?? false);
 	const output = cargo.build(await buildArg(merged));
 
-	// Return standalone builds unwrapped.
-	if (standalone) {
+	// Keep the unwrapped executable that Cargo exported.
+	if (merged.unwrapped) {
 		return tg.directory(output, { "bin/tg": tg.symlink("tangram") });
 	}
 
@@ -148,10 +147,10 @@ export const build = async (...args: tg.Args<Arg>) => {
 	}
 
 	// Wrap and return.
-	const unwrapped = output
+	const executable = output
 		.then((dir) => dir.get("bin/tangram"))
 		.then(tg.File.expect);
-	const wrapped = std.wrap(unwrapped, { host, libraryPaths });
+	const wrapped = std.wrap(executable, { host, libraryPaths });
 	const directory = await tg.directory(output, {
 		["bin/tangram"]: wrapped,
 		["bin/tg"]: tg.symlink("tangram"),
@@ -195,8 +194,8 @@ export const warm = async (...args: tg.Args<Arg>) => {
 };
 
 /** Build a native executable that runs after checkout without a Tangram wrapper or artifact store. */
-export const standalone = async (...args: tg.Args<Arg>) =>
-	build(...args, { standalone: { glibcVersion: "2.39" } });
+export const unwrapped = async (...args: tg.Args<Arg>) =>
+	build(...args, { unwrapped: { glibcVersion: "2.39" } });
 
 /** Build the static library that the macOS app's FSKit extension links. */
 export const vfsProvider = async (arg?: { build?: string; host?: string }) => {
@@ -211,7 +210,7 @@ export const vfsProvider = async (arg?: { build?: string; host?: string }) => {
 		...(await std.triple.rotate({ build, host })),
 		packages: ["tangram_vfs_provider"],
 		source,
-		standalone: true,
+		unwrapped: true,
 		useCargoVendor: true,
 	});
 
@@ -302,7 +301,7 @@ export const image = async (arg: {
 		}
 	}
 
-	// Add tangram, either wrapped, so that it and its libraries are artifacts, or as a standalone executable that finds its libraries in the image. The server starts itself again inside each sandbox from the file that holds its code, with the loader and the libraries that it has loaded, so a wrapped tangram's wrapper is a separate file rather than embedded in that file.
+	// Add tangram, either wrapped, so that it and its libraries are artifacts, or as an unwrapped executable that finds its libraries in the image. The server starts itself again inside each sandbox from the file that holds its code, with the loader and the libraries that it has loaded, so a wrapped tangram's wrapper is a separate file rather than embedded in that file.
 	const tangram = wrapped
 		? build({
 				allFeatures: true,
@@ -320,10 +319,10 @@ export const image = async (arg: {
 		executable: true,
 	});
 
-	// Collect the libraries of a standalone tangram, which finds them in the image.
+	// Collect the libraries that the unwrapped executable needs in the image.
 	const lib = wrapped
 		? undefined
-		: await standaloneLibraries({ build: buildMachine, host });
+		: await unwrappedLibraries({ build: buildMachine, host });
 
 	// Create the root directory with the same layout as the Linux packages: the packaged configuration, the state directory, the certificate bundle, and the files and directories that the server and its programs expect.
 	const stateDirectory = "/var/lib/tangram";
@@ -367,8 +366,8 @@ export const image = async (arg: {
 	});
 };
 
-/** Collect the C library that the SDK links against, its loader, and the FoundationDB client with the zlib and xz libraries that it loads, for a standalone tangram that finds its libraries in the image. */
-const standaloneLibraries = async (arg: { build: string; host: string }) => {
+/** Collect the C library and loader from the SDK, the FoundationDB client, and the zlib and xz libraries that the unwrapped executable needs in the image. */
+const unwrappedLibraries = async (arg: { build: string; host: string }) => {
 	const { build: buildMachine, host } = arg;
 	const executable = (directory: Promise<tg.Directory>, path: string) =>
 		directory.then((directory) => directory.get(path)).then(tg.File.expect);
@@ -412,7 +411,7 @@ const standaloneLibraries = async (arg: { build: string; host: string }) => {
 	return lib;
 };
 
-/** Create the command that compiles the stripped standalone executable of a release target, such as `x86_64-linux-gnu` or `x86_64-linux-musl-static`, and the VFS provider library for a macOS target, or with `image`, the executable of the container image, which has every feature and finds its libraries in the image. The command runs Cargo on the host in the user's target directory, so that Cargo compiles only what changed, and the rustc proxy compiles each crate in a sandbox. */
+/** Create the command that compiles the stripped, unwrapped executable of a release target, such as `x86_64-linux-gnu` or `x86_64-linux-musl-static`, and the VFS provider library for a macOS target, or with `image`, the executable of the container image, which has every feature and finds its libraries in the image. The command runs Cargo on the host in the user's target directory, so that Cargo compiles only what changed, and the rustc proxy compiles each crate in a sandbox. */
 export const release = async (arg: {
 	commit: string;
 	image?: boolean;
@@ -441,7 +440,7 @@ export const release = async (arg: {
 	if (image && platform !== "linux-gnu") {
 		throw new Error("the container image requires a GNU Linux target");
 	}
-	const standalone: boolean | std.sdk.StandaloneArg = image
+	const unwrapped: boolean | std.sdk.UnwrappedArg = image
 		? { glibcVersion: "2.39", libraries: ["libfdb_c.so"] }
 		: platform === "linux-gnu"
 			? { glibcVersion }
@@ -473,7 +472,7 @@ export const release = async (arg: {
 		...(darwin || static_ !== undefined
 			? {}
 			: { sdk: { linker: "mold" as const } }),
-		standalone,
+		unwrapped,
 	});
 	const packages = ["tangram_cli", ...(darwin ? ["tangram_vfs_provider"] : [])];
 	const command = cargo.build({
@@ -869,7 +868,7 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
 		proxy = false,
 		sdk,
 		source: source_ = source,
-		standalone = false,
+		unwrapped = false,
 		warmTargetDir,
 	} = merged;
 	const host = host_ ?? std.triple.host();
@@ -880,11 +879,11 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
 		: featureList(merged);
 	const cargoLock = await source_.get("Cargo.lock").then(tg.File.expect);
 
-	// Compile the C libraries that a standalone Linux build links statically against the deployment libc's headers. Only the compiler flags apply, because the libraries' own executables link them dynamically.
+	// Use the deployment libc's headers to compile the C libraries that an unwrapped Linux build links statically. Only the compiler flags apply, because the libraries' own executables link them dynamically.
 	let cLibraryEnv: std.env.Arg | undefined;
-	if (standalone && std.triple.os(host) === "linux") {
-		const options = await std.sdk.standalone({
-			...(typeof standalone === "object" ? standalone : {}),
+	if (unwrapped && std.triple.os(host) === "linux") {
+		const options = await std.sdk.unwrapped({
+			...(typeof unwrapped === "object" ? unwrapped : {}),
 			host: build,
 			target: host,
 		});
@@ -913,12 +912,12 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
 		envs.push({ TGRUSTC_RUNNER_PASSTHROUGH: "v8" });
 	}
 
-	// On Linux, `tangram_vfs` links virtiofsd, which needs libcap-ng and libseccomp. On macOS, neither library is in the dependency graph. Standalone builds link them statically.
+	// On Linux, `tangram_vfs` links virtiofsd, which needs libcap-ng and libseccomp. On macOS, neither library is in the dependency graph. Unwrapped builds link them statically.
 	if (std.triple.os(host) === "linux") {
 		const capNg = libcapNg(cLibraryArg);
 		const seccomp = libseccomp(cLibraryArg);
 		envs.push(capNg, seccomp);
-		if (standalone) {
+		if (unwrapped) {
 			envs.push({
 				LIBCAPNG_LIB_PATH: tg`${capNg}/lib`,
 				LIBCAPNG_LINK_TYPE: "static",
@@ -991,7 +990,7 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
 		proxy,
 		...std.args.optional("sdk", sdk),
 		source: source_,
-		standalone,
+		unwrapped,
 		useCargoVendor: true,
 		...std.args.optional("warmTargetDir", warmTargetDir),
 	};
