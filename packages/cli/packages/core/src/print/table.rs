@@ -117,7 +117,7 @@ impl Cell {
 
 	#[must_use]
 	pub fn id(value: impl Display) -> Self {
-		Self::text(value).color(Color::Cyan)
+		Self::text(value).color(Color::DarkCyan)
 	}
 
 	#[must_use]
@@ -162,22 +162,22 @@ impl Cell {
 
 	#[must_use]
 	pub fn success(value: impl Display) -> Self {
-		Self::text(value).color(Color::Green)
+		Self::text(value).color(Color::DarkGreen)
 	}
 
 	#[must_use]
 	pub fn warning(value: impl Display) -> Self {
-		Self::text(value).color(Color::Yellow)
+		Self::text(value).color(Color::DarkYellow)
 	}
 
 	#[must_use]
 	pub fn error(value: impl Display) -> Self {
-		Self::text(value).color(Color::Red)
+		Self::text(value).color(Color::DarkRed)
 	}
 
 	#[must_use]
 	pub fn info(value: impl Display) -> Self {
-		Self::text(value).color(Color::Blue)
+		Self::text(value).color(Color::DarkBlue)
 	}
 
 	#[must_use]
