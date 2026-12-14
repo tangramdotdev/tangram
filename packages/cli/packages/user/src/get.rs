@@ -1,23 +1,21 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Get a user.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Only use cached remote results. Do not fetch from remotes.
-	#[arg(long)]
+	#[usage(long)]
 	pub cached: bool,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 
-	#[arg(index = 1)]
 	pub user: tg::Referent<tg::user::Selector>,
 }
 

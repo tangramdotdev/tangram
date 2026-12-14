@@ -1,8 +1,7 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Start the server.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {}
 
 pub async fn run(cli: &mut Cli, _args: Args) -> tg::Result<()> {

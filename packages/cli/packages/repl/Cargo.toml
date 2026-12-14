@@ -21,7 +21,7 @@ doctest = false
 workspace = true
 
 [dependencies]
-clap = { workspace = true }
+usage-rs = { workspace = true }
 nu-ansi-term = { workspace = true }
 reedline = { workspace = true }
 syntect = { workspace = true }

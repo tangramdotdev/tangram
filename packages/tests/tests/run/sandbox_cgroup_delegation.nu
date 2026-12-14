@@ -25,7 +25,7 @@ let command = artifact {
 			.sandbox(sandbox);
 	',
 }
-let output = tg run $command --arg-string $script --arg-string $sandbox | complete
+let output = tg run --arg-string $script --arg-string $sandbox $command | complete
 success $output 'a resource-limited nested container should run'
 assert equal ($output.stdout | str trim) 'nested'
 

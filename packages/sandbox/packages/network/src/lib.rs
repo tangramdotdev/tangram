@@ -23,6 +23,8 @@ pub mod veth;
 	Copy,
 	Debug,
 	Default,
+	Eq,
+	PartialEq,
 	derive_more::Display,
 	derive_more::FromStr,
 	serde::Deserialize,

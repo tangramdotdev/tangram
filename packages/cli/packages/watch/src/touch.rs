@@ -3,26 +3,26 @@ use {
 	std::path::PathBuf,
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
+	usage_rs as usage,
 };
 
 /// Touch a watch.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// The file system event kind.
-	#[arg(default_value = "any", long, value_enum)]
+	#[usage(default = "any", long, value_enum)]
 	kind: Kind,
 
 	/// The paths to touch.
-	#[arg(index = 2)]
+	#[usage(index = 2)]
 	paths: Vec<PathBuf>,
 
 	/// The watch's ID or path.
-	#[arg(index = 1)]
+	#[usage(index = 1)]
 	watch: tg::watch::Selector,
 }
 
-#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, usage::ValueEnum)]
 enum Kind {
 	Any,
 	Remove,

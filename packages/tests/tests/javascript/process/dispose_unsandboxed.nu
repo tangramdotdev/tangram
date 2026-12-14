@@ -54,5 +54,5 @@ let path = artifact {
 	',
 }
 
-let output = tg run $path --arg-string $fifo | from json
+let output = tg run --arg-string $fifo $path | from json
 assert equal $output false "a disposed owned child should not continue running"

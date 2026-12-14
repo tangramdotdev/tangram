@@ -1,17 +1,18 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, tokio::io::AsyncWriteExt as _};
+use {
+	tangram_cli_core::Cli, tangram_client::prelude::*, tokio::io::AsyncWriteExt as _,
+	usage_rs as usage,
+};
 
 /// Print a secret's value.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// The checksum that the value must match.
-	#[arg(long)]
+	#[usage(long)]
 	pub checksum: Option<tg::Checksum>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	#[arg(index = 1)]
 	pub secret: tg::Referent<tg::secret::Selector>,
 }
 

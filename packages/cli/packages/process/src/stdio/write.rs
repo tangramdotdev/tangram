@@ -3,19 +3,18 @@ use {
 	num::ToPrimitive as _,
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
+	usage_rs as usage,
 };
 
 /// Write to a process's stdio.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	#[arg(index = 1)]
 	pub reference: tg::Reference,
 
-	#[arg(long, value_delimiter = ',', visible_alias = "stream")]
+	#[usage(long, delimiter = ',', visible_alias = "stream")]
 	pub streams: Vec<tg::process::stdio::Stream>,
 }
 

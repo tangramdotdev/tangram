@@ -1,4 +1,4 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 pub mod delete;
 pub mod get;
@@ -6,21 +6,20 @@ pub mod list;
 pub mod touch;
 
 /// Manage watches.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(subcommand)]
+	#[usage(subcommand)]
 	pub command: Command,
 }
 
-#[derive(Clone, Debug, clap::Subcommand)]
+#[derive(Clone, Debug, usage::Subcommands)]
 pub enum Command {
-	#[command(visible_alias = "remove", visible_alias = "rm")]
+	#[usage(visible_alias = "remove", visible_alias = "rm")]
 	Delete(self::delete::Args),
 
 	Get(self::get::Args),
 
-	#[command(visible_alias = "ls")]
+	#[usage(visible_alias = "ls")]
 	List(self::list::Args),
 
 	Touch(self::touch::Args),

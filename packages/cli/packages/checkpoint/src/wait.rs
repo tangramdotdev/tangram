@@ -1,24 +1,21 @@
-use {std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*};
+use {std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Wait for a hit after this one, even if earlier hits are still paused.
-	#[arg(conflicts_with = "count", long)]
+	#[usage(conflicts = "--count", long)]
 	pub after: Option<u64>,
 
-	#[arg(index = 1)]
 	pub checkpoint: String,
 
 	/// Wait until a counting watch has seen at least this many matching hits, which is one by default.
-	#[arg(long)]
+	#[usage(long)]
 	pub count: Option<u64>,
 
 	/// Fail if the hit does not occur within this duration.
-	#[arg(long, value_parser = humantime::parse_duration)]
+	#[usage(long, value_parser = humantime::parse_duration)]
 	pub timeout: Option<Duration>,
 
-	#[arg(index = 2)]
 	pub watch: u64,
 }
 

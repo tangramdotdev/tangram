@@ -1,4 +1,4 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 pub mod delete;
 pub mod list;
@@ -6,22 +6,21 @@ pub mod put;
 pub mod update;
 
 /// Manage shell directories.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(subcommand)]
+	#[usage(subcommand)]
 	pub command: Command,
 }
 
-#[derive(Clone, Debug, clap::Subcommand)]
+#[derive(Clone, Debug, usage::Subcommands)]
 pub enum Command {
-	#[command(name = "remove", visible_alias = "rm")]
+	#[usage(name = "remove", visible_alias = "rm")]
 	Delete(self::delete::Args),
-	#[command(visible_alias = "ls")]
+	#[usage(visible_alias = "ls")]
 	List(self::list::Args),
-	#[command(name = "add")]
+	#[usage(name = "add")]
 	Put(self::put::Args),
-	#[command(hide = true)]
+	#[usage(hide)]
 	Update(self::update::Args),
 }
 

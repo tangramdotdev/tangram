@@ -1,11 +1,10 @@
-use {std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*};
+use {std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Advance the server's virtual clock.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// The duration to advance the clock by.
-	#[arg(index = 1, value_parser = humantime::parse_duration)]
+	#[usage(value_parser = humantime::parse_duration)]
 	pub duration: Duration,
 }
 

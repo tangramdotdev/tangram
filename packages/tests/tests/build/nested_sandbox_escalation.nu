@@ -46,7 +46,7 @@ let same_sandbox_path = artifact {
 	',
 }
 let sandbox = tg sandbox create --no-tokens --no-network | referent node
-success (tg run $"--sandbox=($sandbox)" $same_sandbox_path --arg-string $sandbox | complete)
+success (tg run $"--sandbox=($sandbox)" --arg-string $sandbox $same_sandbox_path | complete)
 
 let different_sandbox_path = artifact {
 	tangram.ts: '
@@ -56,7 +56,7 @@ let different_sandbox_path = artifact {
 	',
 }
 let other_sandbox = tg sandbox create --no-tokens --no-network | referent node
-let output = tg run $"--sandbox=($sandbox)" $different_sandbox_path --arg-string $other_sandbox | complete
+let output = tg run $"--sandbox=($sandbox)" --arg-string $other_sandbox $different_sandbox_path | complete
 failure $output
 assert ($output.stderr | str contains 'the target sandbox does not match the request origin sandbox')
 tg sandbox destroy $sandbox
@@ -93,7 +93,7 @@ let readonly_mount_path = artifact {
 		}
 	',
 }
-success (tg run --sandbox --mount $'($mount):/parent,ro' $readonly_mount_path --arg-string $mount | complete)
+success (tg run --sandbox --mount $'($mount):/parent,ro' --arg-string $mount $readonly_mount_path | complete)
 
 let readwrite_mount_path = artifact {
 	tangram.ts: '
@@ -102,6 +102,6 @@ let readwrite_mount_path = artifact {
 		}
 	',
 }
-let output = tg run --sandbox --mount $'($mount):/parent,ro' $readwrite_mount_path --arg-string $mount | complete
+let output = tg run --sandbox --mount $'($mount):/parent,ro' --arg-string $mount $readwrite_mount_path | complete
 failure $output
 assert ($output.stderr | str contains 'the child sandbox mount is more permissive than the parent sandbox mounts')

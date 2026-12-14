@@ -7,45 +7,39 @@ use {
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
 	tangram_futures::stream::Ext as _,
+	usage_rs as usage,
 };
 
 /// Get a sandbox's status.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	#[arg(index = 1)]
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub timeout: Timeout,
 
 	/// Wait until the sandbox's status is this status, and fail if the sandbox can no longer have it.
-	#[arg(long)]
+	#[usage(long)]
 	pub until: Option<tg::sandbox::Status>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Timeout {
-	#[arg(
-		id = "status.timeout.timeout",
+	#[usage(
 		long = "timeout",
-		overrides_with = "status.timeout.no_timeout",
+		overrides = "--no-timeout",
 		value_name = "DURATION",
 		value_parser = humantime::parse_duration,
 	)]
 	pub timeout: Option<Duration>,
 
-	#[arg(
-		id = "status.timeout.no_timeout",
-		long = "no-timeout",
-		overrides_with = "status.timeout.timeout"
-	)]
+	#[usage(long = "no-timeout", overrides = "--timeout")]
 	pub no_timeout: bool,
 }
 

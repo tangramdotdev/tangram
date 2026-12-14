@@ -1,18 +1,16 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Compute a checksum.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// The checksum algorithm to use.
-	#[arg(default_value = "sha256", long)]
+	#[usage(default = "sha256", long)]
 	pub algorithm: tg::checksum::Algorithm,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub build: tangram_cli_process::build::Options,
 
 	/// The blob or file to checksum.
-	#[arg(index = 1)]
 	pub reference: tg::Reference,
 }
 

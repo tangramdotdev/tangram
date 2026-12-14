@@ -53,8 +53,8 @@ let path = artifact {
 }
 
 let connected = checkpoint watch runner.process.index.signal --url $runner.url
-let process = tg --url $local.url run --no-tokens --detach $path --remote | referent node
-let empty_process = tg --url $local.url run --no-tokens --detach $"($path)#empty" --remote | referent node
+let process = tg --url $local.url run --no-tokens --detach --remote $path | referent node
+let empty_process = tg --url $local.url run --no-tokens --detach --remote $"($path)#empty" | referent node
 
 # Wait for the runner to connect each process's control and index it, and then for the remote to index the starts.
 for _ in [0 1] {

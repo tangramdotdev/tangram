@@ -19,6 +19,6 @@ let script = r#'
 	id -u
 	chpst -u 65534:65534 sh -c 'id -u; cat "$(command -v sh)" > /dev/null; echo read'
 '#
-let output = tg run $command --arg-string $script | complete
+let output = tg run --arg-string $script $command | complete
 success $output 'a process under another identity should run programs from the store'
 assert equal ($output.stdout | lines) ['0' '65534' 'read']

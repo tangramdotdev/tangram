@@ -1,6 +1,21 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
-pub use crate::run::{Args, Options};
+pub use crate::run::Options;
+
+/// Build a target.
+#[derive(Clone, Debug, usage::Args)]
+pub struct Args {
+	#[usage(flatten)]
+	pub options: Options,
+
+	/// The reference to build.
+	#[usage(value_terminator = "--")]
+	pub reference: Option<tg::Reference>,
+
+	/// Set arguments.
+	#[usage(trailing_var_arg)]
+	pub trailing: Vec<String>,
+}
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let options = args.options.clone();
@@ -75,7 +90,7 @@ pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<tg::Value> {
 		args.options.view = Some(crate::run::View::Inline);
 	}
 
-	let output = crate::run::run_inner(cli, args).await?;
+	let output = crate::run::run_inner(cli, args.options, args.reference, args.trailing).await?;
 
 	Ok(output)
 }

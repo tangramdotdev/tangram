@@ -1,51 +1,57 @@
-use {std::path::PathBuf, tangram_client::prelude::*};
+use {std::path::PathBuf, tangram_client::prelude::*, usage_rs as usage};
 
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[cfg(any(target_os = "linux", test))]
+#[derive(usage::Cli)]
+#[usage(unknown_flags = "error")]
+pub(crate) struct Parser {
+	#[usage(flatten)]
+	pub(crate) args: Args,
+}
+
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(long, default_value = "builtin", value_parser = crate::parse_backend)]
+	#[usage(long, default = "builtin", value_parser = crate::parse_backend)]
 	pub backend: tangram_sandbox::Kind,
 
 	/// Run the sandbox server in a forked process instead of executing it.
 	#[cfg(target_os = "linux")]
-	#[arg(long)]
+	#[usage(long)]
 	pub in_process: bool,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub options: Options,
 }
 
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Options {
-	#[arg(long)]
+	#[usage(long)]
 	pub http2_connection_window_size: Option<u32>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub http2_max_concurrent_reset_streams: Option<usize>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub http2_max_concurrent_streams: Option<u32>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub http2_stream_window_size: Option<u32>,
 
-	#[arg(action = clap::ArgAction::Append, long = "library-path", num_args = 1)]
+	#[usage(long = "library-path")]
 	pub library_paths: Vec<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub listen: bool,
 
-	#[arg(long, hide = true)]
+	#[usage(long, hide)]
 	pub namespaces: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub output_path: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub tangram_path: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub url: Option<tangram_uri::Uri>,
 }
 
@@ -151,52 +157,62 @@ impl Options {
 	}
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
-	use {super::*, clap::Parser as _};
-
-	#[derive(clap::Parser)]
-	struct Parser {
-		#[command(flatten)]
-		args: Args,
-	}
+	use super::*;
 
 	#[test]
-	fn cloud_hypervisor_init_reads_its_guest_configuration() {
-		let args = Parser::try_parse_from(["test", "--backend", "cloud-hypervisor"])
+	fn listen_rejects_attached_values() {
+		let args = Parser::parse_from(&["--listen"].map(std::ffi::OsStr::new))
 			.unwrap()
 			.args;
+		assert!(args.options.listen);
+		assert!(Parser::parse_from(&["--listen=false"].map(std::ffi::OsStr::new)).is_err());
+	}
+
+	#[cfg(target_os = "linux")]
+	#[test]
+	fn cloud_hypervisor_init_reads_its_guest_configuration() {
+		let args = Parser::try_parse_from(
+			&["test", "--backend", "cloud-hypervisor"].map(std::ffi::OsStr::new),
+		)
+		.unwrap()
+		.args;
 		assert!(matches!(
 			args.arg().unwrap(),
 			tangram_sandbox::init::Arg::CloudHypervisor(_)
 		));
 	}
 
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn linux_init_dispatch_preserves_the_server_settings() {
 		for backend in ["builtin", "bubblewrap", "gvisor"] {
 			// Parse the backend init configuration.
-			let args = Parser::try_parse_from([
-				"test",
-				"--backend",
-				backend,
-				"--namespaces",
-				"/namespaces.sock",
-				"--output-path",
-				"/output",
-				"--tangram-path",
-				"/tangram",
-				"--url",
-				"http+stdio://localhost",
-				"--http2-connection-window-size",
-				"1234",
-				"--http2-max-concurrent-reset-streams",
-				"5",
-				"--http2-max-concurrent-streams",
-				"6",
-				"--http2-stream-window-size",
-				"7890",
-			])
+			let args = Parser::try_parse_from(
+				&[
+					"test",
+					"--backend",
+					backend,
+					"--namespaces",
+					"/namespaces.sock",
+					"--output-path",
+					"/output",
+					"--tangram-path",
+					"/tangram",
+					"--url",
+					"http+stdio://localhost",
+					"--http2-connection-window-size",
+					"1234",
+					"--http2-max-concurrent-reset-streams",
+					"5",
+					"--http2-max-concurrent-streams",
+					"6",
+					"--http2-stream-window-size",
+					"7890",
+				]
+				.map(std::ffi::OsStr::new),
+			)
 			.unwrap()
 			.args;
 
@@ -224,11 +240,13 @@ mod tests {
 		}
 	}
 
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn linux_init_requires_the_server_paths() {
-		let args = Parser::try_parse_from(["test", "--backend", "builtin"])
-			.unwrap()
-			.args;
+		let args =
+			Parser::try_parse_from(&["test", "--backend", "builtin"].map(std::ffi::OsStr::new))
+				.unwrap()
+				.args;
 		assert!(args.arg().is_err());
 	}
 }

@@ -1,19 +1,17 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, tangram_uri::Uri};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, tangram_uri::Uri, usage_rs as usage};
 
 /// Download a blob or an artifact.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(long)]
+	#[usage(long)]
 	pub checksum_algorithm: Option<tg::checksum::Algorithm>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub build: tangram_cli_process::build::Options,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub mode: Option<tg::DownloadMode>,
 
-	#[arg(index = 1)]
 	pub url: Uri,
 }
 

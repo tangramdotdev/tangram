@@ -1,20 +1,18 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(index = 1)]
 	pub checkpoint: String,
 
 	/// Count each matching hit without pausing it.
-	#[arg(conflicts_with = "panic", long)]
+	#[usage(conflicts = "--panic", long)]
 	pub count: bool,
 
 	/// Panic when a matching hit occurs.
-	#[arg(long)]
+	#[usage(long)]
 	pub panic: bool,
 
-	#[arg(default_value = "{}", long, value_parser = parse_params)]
+	#[usage(default = "{}", long, value_parser = parse_params)]
 	pub params: tg::checkpoint::Params,
 }
 

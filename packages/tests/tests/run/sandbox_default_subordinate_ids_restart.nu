@@ -25,7 +25,7 @@ let script = r#'
 	chmod 700 / /opt /opt/tangram /tmp
 	echo written
 '#
-let output = tg run $command --arg-string $script --arg-string $sandbox | complete
+let output = tg run --arg-string $script --arg-string $sandbox $command | complete
 success $output 'the workload should give the directories to other identities'
 tg sandbox stop --wait $sandbox
 tg sandbox start --wait $sandbox
@@ -37,7 +37,7 @@ let script = r#'
 	echo
 	touch ${TMPDIR:-/tmp}/file
 '#
-let output = tg run $command --arg-string $script --arg-string $sandbox | complete
+let output = tg run --arg-string $script --arg-string $sandbox $command | complete
 success $output 'the restarted sandbox should run the workload'
 assert equal ($output.stdout | lines) ['1:2' '1:2' 'contents']
 tg sandbox destroy --wait $sandbox

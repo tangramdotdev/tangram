@@ -5,57 +5,50 @@ use {
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
 	tangram_util::serde::SeekFromNumberOrString,
+	usage_rs as usage,
 };
 
 /// Get a process's children.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub options: Options,
 
-	#[arg(index = 1)]
 	pub reference: tg::Reference,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
-	#[arg(long)]
+	#[usage(long)]
 	pub length: Option<u64>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
-	#[arg(long, value_parser = parse_seek_from)]
+	#[usage(long, value_parser = parse_seek_from)]
 	pub position: Option<std::io::SeekFrom>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub size: Option<u64>,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub timeout: Timeout,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Timeout {
-	#[arg(
-		id = "children.timeout.timeout",
+	#[usage(
 		long = "timeout",
-		overrides_with = "children.timeout.no_timeout",
+		overrides = "--no-timeout",
 		value_name = "DURATION",
 		value_parser = humantime::parse_duration,
 	)]
 	pub timeout: Option<Duration>,
 
-	#[arg(
-		id = "children.timeout.no_timeout",
-		long = "no-timeout",
-		overrides_with = "children.timeout.timeout"
-	)]
+	#[usage(long = "no-timeout", overrides = "--timeout")]
 	pub no_timeout: bool,
 }
 

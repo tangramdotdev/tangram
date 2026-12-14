@@ -1,11 +1,9 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Set the time of the server's virtual clock.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// The time as an RFC 3339 timestamp.
-	#[arg(index = 1)]
 	pub now: jiff::Timestamp,
 }
 

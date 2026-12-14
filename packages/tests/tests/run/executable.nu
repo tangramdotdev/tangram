@@ -37,7 +37,7 @@ assert (($output.stdout | str trim) == "hello process-exec")
 let output = tg build --executable $executable --arg-string build | complete
 success $output
 
-let output = tg run $directory --executable hello --arg-string joined | complete
+let output = tg run --executable hello --arg-string joined $directory | complete
 success $output
 assert (($output.stdout | str trim) == "hello joined")
 
@@ -50,15 +50,15 @@ let builder = artifact {
 	'
 }
 
-let output = tg run --build $builder --executable hello --arg-string joined | complete
+let output = tg run --build --executable hello --arg-string joined $builder | complete
 success $output
 assert (($output.stdout | str trim) == "built joined")
 
-let output = tg run --build $builder --executable $replacement --arg-string replaced-build | complete
+let output = tg run --build --executable $replacement --arg-string replaced-build $builder | complete
 success $output
 assert (($output.stdout | str trim) == "goodbye replaced-build")
 
-let output = tg run ($path | path join "hello") --executable $replacement --arg-string replaced | complete
+let output = tg run --executable $replacement --arg-string replaced ($path | path join "hello") | complete
 success $output
 assert (($output.stdout | str trim) == "goodbye replaced")
 

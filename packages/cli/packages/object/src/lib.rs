@@ -1,4 +1,4 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 pub mod availability;
 pub mod children;
@@ -8,20 +8,19 @@ pub mod put;
 pub mod touch;
 
 /// Manage objects.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(subcommand)]
+	#[usage(subcommand)]
 	pub command: Command,
 }
 
-#[derive(Clone, Debug, clap::Subcommand)]
+#[derive(Clone, Debug, usage::Subcommands)]
 pub enum Command {
 	Availability(self::availability::Args),
 	Children(self::children::Args),
 	Get(self::get::Args),
 	Metadata(self::metadata::Args),
-	#[command(visible_alias = "add")]
+	#[usage(visible_alias = "add")]
 	Put(self::put::Args),
 	Touch(self::touch::Args),
 }

@@ -1,35 +1,34 @@
-use tangram_client::prelude::*;
+use {tangram_client::prelude::*, usage_rs as usage};
 
 /// Encode an authorization token signed with an all-zero secret, which no server accepts, for tests of how clients handle tokens.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// The Unix time in seconds at which the token expires.
-	#[arg(long)]
+	#[usage(long)]
 	pub expires_at: i64,
 
 	/// A permission that the token grants.
-	#[arg(long = "permission", required = true)]
+	#[usage(long = "permission", required)]
 	pub permissions: Vec<tg::authorization::Permission>,
 
 	/// The subject that scopes the token.
-	#[arg(long)]
+	#[usage(long)]
 	pub subject: Option<tg::authorization::Subject>,
 
 	/// The resource that the token authorizes.
-	#[arg(long)]
+	#[usage(long)]
 	pub resource: tg::Id,
 
 	/// The original push root.
-	#[arg(long)]
+	#[usage(long)]
 	pub root: Option<tg::object::Id>,
 
 	/// The ID of the secret that the token names.
-	#[arg(default_value_t = 0, long)]
+	#[usage(default = "0", long)]
 	pub secret_id: u64,
 
 	/// The sync that scopes the token.
-	#[arg(long)]
+	#[usage(long)]
 	pub sync: Option<tg::sync::Id>,
 }
 

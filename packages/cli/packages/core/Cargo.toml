@@ -25,7 +25,7 @@ workspace = true
 
 [dependencies]
 anstream = { workspace = true }
-clap = { workspace = true }
+usage-rs = { workspace = true }
 console-subscriber = { workspace = true }
 crossterm = { workspace = true }
 derive_more = { workspace = true }

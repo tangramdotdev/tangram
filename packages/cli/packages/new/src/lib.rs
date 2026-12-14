@@ -1,10 +1,9 @@
-use {std::path::PathBuf, tangram_client::prelude::*};
+use {std::path::PathBuf, tangram_client::prelude::*, usage_rs as usage};
 
 /// Create a new package.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(default_value = ".", index = 1)]
+	#[usage(default = ".")]
 	pub path: PathBuf,
 }
 

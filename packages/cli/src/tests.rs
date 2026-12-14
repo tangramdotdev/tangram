@@ -1,9 +1,18 @@
-use {super::*, clap::error::ErrorKind};
+use {
+	super::*,
+	std::ffi::{OsStr, OsString},
+};
+
+#[test]
+fn spec_version_matches_the_package_version() {
+	assert_eq!(Args::spec().version, Some(env!("CARGO_PKG_VERSION")));
+}
 
 #[test]
 fn implicit_run_matches_explicit_run() {
 	for (prefix, trailing) in [
 		(vec![], vec![".#install"]),
+		(vec![], vec!["-A", "true", ".#install"]),
 		(
 			vec!["--quiet"],
 			vec!["./package#build", "--", "two words", "--help", ""],
@@ -17,46 +26,97 @@ fn implicit_run_matches_explicit_run() {
 	] {
 		let implicit = [prefix.clone(), trailing.clone()].concat();
 		let explicit = [prefix, vec!["run"], trailing].concat();
-		let (implicit, implicit_order) = parse(&implicit).unwrap();
-		let (explicit, explicit_order) = parse(&explicit).unwrap();
+		let implicit = parse(&implicit).unwrap();
+		let explicit = parse(&explicit).unwrap();
 		assert!(matches!(implicit.command, Command::Run(_)));
 		assert_eq!(format!("{implicit:?}"), format!("{explicit:?}"));
-		assert_eq!(implicit_order, explicit_order);
 	}
 }
 
 #[test]
 fn builtins_and_aliases_take_precedence() {
-	let (args, _) = parse(&["check", "."]).unwrap();
+	let args = parse(&["check", "."]).unwrap();
 	assert!(matches!(args.command, Command::Check(_)));
-	let (args, _) = parse(&["health"]).unwrap();
+	let args = parse(&["health"]).unwrap();
 	assert!(matches!(args.command, Command::Health(_)));
-	let (args, _) = parse(&["r", ".#install"]).unwrap();
+	let args = parse(&["r", ".#install"]).unwrap();
 	assert!(matches!(args.command, Command::Run(_)));
 }
 
 #[test]
-fn implicit_run_preserves_help_and_errors() {
-	for (args, expected) in [
-		(vec![".#install", "--help"], ErrorKind::DisplayHelp),
-		(
-			vec![".#install", "--not-a-real-option"],
-			ErrorKind::UnknownArgument,
-		),
-		(
-			vec!["check", "--not-a-real-option"],
-			ErrorKind::UnknownArgument,
-		),
-	] {
-		let error = parse(&args).unwrap_err();
-		assert_eq!(error.kind(), expected);
+fn run_forwards_flags_after_the_reference() {
+	for prefix in [&["run"][..], &["r"], &[]] {
+		for values in [
+			&["--help"][..],
+			&["-A", "true"],
+			&["--not-a-real-option"],
+			&["first", "--", "-A"],
+			&["first", "--"],
+			&["--", "--bootstrap"],
+		] {
+			let words = [prefix, &[".#install"], values].concat();
+			let Command::Run(args) = parse(&words).unwrap().command else {
+				panic!("expected run");
+			};
+			assert_eq!(
+				args.trailing,
+				values.strip_prefix(&["--"]).unwrap_or(values)
+			);
+		}
 	}
+	assert!(matches!(
+		parse(&["run", "--help"]),
+		Err(usage::Error::Help { .. })
+	));
+	assert!(matches!(
+		parse(&["check", "--not-a-real-option"]),
+		Err(usage::Error::UnknownFlag { .. })
+	));
+}
+
+#[test]
+fn run_orders_arguments() {
+	use tangram_cli_core::Argument;
+	let Command::Run(args) = parse(&[
+		"run",
+		"-a",
+		"--help",
+		"--arg-value",
+		"42",
+		"--arg-string",
+		"hello",
+		"-A",
+		"-3",
+		"foo",
+	])
+	.unwrap()
+	.command
+	else {
+		panic!("expected run");
+	};
+	let [
+		Argument::String(first),
+		Argument::Value(tg::Value::Number(42.0)),
+		Argument::String(second),
+		Argument::Value(tg::Value::Number(-3.0)),
+	] = args.options.spawn.arguments.as_slice()
+	else {
+		panic!("expected alternating strings and values");
+	};
+	assert_eq!(first, "--help");
+	assert_eq!(second, "hello");
+}
+
+#[test]
+fn local_leaves_the_reference_for_the_command() {
+	assert!(parse(&["get", "--local", "."]).is_ok());
+	assert!(parse(&["get", "--local=false", "."]).is_err());
 }
 
 #[test]
 fn checkout_arguments_require_a_path_when_explicit() {
-	assert!(parse(&["run", ".#install", "--checkout="]).is_err());
-	assert!(parse(&["run", ".#install", "--checkout"]).is_ok());
+	assert!(parse(&["run", "--checkout=", ".#install"]).is_err());
+	assert!(parse(&["run", "--checkout", ".#install"]).is_ok());
 }
 
 #[test]
@@ -70,21 +130,22 @@ fn sandbox_run_preserves_fixed_arity_and_raw_argv() {
 	.to_vec();
 	let raw = OsString::from_vec(vec![0xff]);
 	argv.push(raw.clone());
-	let (args, _) = parse_args(argv).unwrap();
+	let args =
+		Args::try_parse_from(&argv.iter().map(OsString::as_os_str).collect::<Vec<_>>()).unwrap();
 	let Command::Sandbox(tangram_cli_sandbox::Args {
 		command: tangram_cli_sandbox::Command::Run(args),
 	}) = args.command
 	else {
 		panic!("expected sandbox run");
 	};
-	let options = args.options.unwrap();
+	let options = args.options;
 	assert_eq!(
 		options.binds,
 		["/one", "/two", "/three", "/four"].map(std::path::PathBuf::from)
 	);
 	assert_eq!(options.command, [raw]);
 
-	let (args, _) = parse(&["--config", "root.json", "sandbox", "run"]).unwrap();
+	let args = parse(&["--config", "root.json", "sandbox", "run"]).unwrap();
 	let Command::Sandbox(tangram_cli_sandbox::Args {
 		command: tangram_cli_sandbox::Command::Run(args),
 	}) = args.command
@@ -92,35 +153,44 @@ fn sandbox_run_preserves_fixed_arity_and_raw_argv() {
 		panic!("expected sandbox run");
 	};
 	assert!(args.config.is_none());
-	assert!(args.options.is_none());
-	assert!(
-		parse(&[
-			"sandbox",
-			"run",
-			"--config",
-			"launch.json",
-			"--bind",
-			"/one",
-			"/two"
-		])
-		.is_err()
+	assert_eq!(args.options, tangram_cli_sandbox::run::Options::default());
+	let args = parse(&[
+		"sandbox",
+		"run",
+		"--config",
+		"launch.json",
+		"--bind",
+		"/one",
+		"/two",
+	])
+	.unwrap();
+	let Command::Sandbox(tangram_cli_sandbox::Args {
+		command: tangram_cli_sandbox::Command::Run(args),
+	}) = args.command
+	else {
+		panic!("expected sandbox run");
+	};
+	let error = tangram_cli_sandbox::run::run(args).unwrap_err();
+	assert_eq!(
+		error.message().as_deref(),
+		Some("cannot combine --config with launch options")
 	);
 	assert!(parse(&["sandbox", "run", "--bind", "/one", "--", "command"]).is_err());
 }
 
 #[test]
 fn repeated_scalar_flags_override_earlier_values() {
-	let (args, _) = parse(&[
+	let args = parse(&[
 		"--directory",
 		"/one",
 		"--directory",
 		"/two",
 		"run",
-		".#install",
 		"--view",
 		"inline",
 		"--view",
 		"none",
+		".#install",
 	])
 	.unwrap();
 	assert_eq!(
@@ -137,80 +207,35 @@ fn repeated_scalar_flags_override_earlier_values() {
 }
 
 #[test]
-fn command_passes_debug_assert() {
-	Args::command().debug_assert();
-}
-
-#[test]
-fn visible_subcommands_have_descriptions() {
-	fn check(command: &clap::Command, path: &str) {
-		for subcommand in command.get_subcommands() {
-			if subcommand.is_hide_set() {
+fn command_metadata() {
+	fn check(command: &usage::spec::CommandMeta<'_>, path: &str) {
+		for flag in command.flags {
+			let name = flag.value_name.unwrap_or(flag.flag.name);
+			assert!(!name.contains('.'), "{path} exposes {name}");
+		}
+		for child in command.subcommands {
+			let path = format!("{path} {}", child.cmd.name);
+			if child.hide {
 				continue;
 			}
-			let path = format!("{path} {}", subcommand.get_name());
 			assert!(
-				subcommand
-					.get_about()
-					.is_some_and(|about| !about.to_string().trim().is_empty()),
-				"{path}: visible subcommand is missing a description"
+				child.about.is_some_and(|s| !s.trim().is_empty()),
+				"{path} has no description"
 			);
-			check(subcommand, &path);
+			check(child, &path);
 		}
 	}
-
-	let mut command = Args::command();
-	command.build();
-	check(&command, command.get_name());
-}
-
-#[test]
-fn value_names_do_not_expose_internal_ids() {
-	fn check(command: &clap::Command, path: &str) {
-		for arg in command.get_arguments() {
-			if !arg.get_action().takes_values() {
-				continue;
-			}
-			let names = arg.get_value_names().unwrap_or_default();
-			if names.is_empty() {
-				let id = arg.get_id().as_str();
-				assert!(
-					!id.contains('.'),
-					"{path}: arg {id} exposes an internal id as its value name"
-				);
-			} else {
-				for name in names {
-					assert!(
-						!name.as_str().contains('.'),
-						"{path}: arg {} has internal id in value name {}",
-						arg.get_id(),
-						name,
-					);
-				}
-			}
-		}
-		for subcommand in command.get_subcommands() {
-			let path = format!("{path} {}", subcommand.get_name());
-			check(subcommand, &path);
-		}
-	}
-
-	let mut command = Args::command();
-	command.build();
-	check(&command, command.get_name());
+	check(Args::spec().root, "tg");
 }
 
 #[test]
 fn valueless_flags_reject_attached_values() {
 	assert!(parse(&["build", ".#install", "--public=false"]).is_err());
-	assert!(parse(&["run", ".#install", "-a", "--public=false"]).is_ok());
-	assert!(parse(&["run", ".#install", "--arg-string="]).is_ok());
+	assert!(parse(&["run", "-a", "--public=false", ".#install"]).is_ok());
+	assert!(parse(&["run", "--arg-string=", ".#install"]).is_ok());
 }
 
-fn parse(words: &[&str]) -> clap::error::Result<(Args, Vec<ArgumentKind>)> {
-	let argv = std::iter::once("tg")
-		.chain(words.iter().copied())
-		.map(OsString::from)
-		.collect();
-	parse_args(argv)
+fn parse<'a>(words: &[&'a str]) -> Result<Args, usage::Error<'static, 'a>> {
+	let argv = words.iter().copied().map(OsStr::new).collect::<Vec<_>>();
+	Args::parse_from(&argv)
 }

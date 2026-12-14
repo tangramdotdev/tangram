@@ -25,5 +25,5 @@ let path = artifact {
 		}
 	'
 }
-let output = tg run --no-sandbox $path --arg-string $input | complete
+let output = tg run --no-sandbox --arg-string $input $path | complete
 success $output

@@ -26,5 +26,5 @@ let path = artifact {
 	',
 }
 
-let output = tg run $path --arg-string $built | str trim
+let output = tg run --arg-string $built $path | str trim
 assert ($output == 'build output') $'expected the build output to be readable, got: ($output)'

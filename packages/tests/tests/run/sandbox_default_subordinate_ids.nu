@@ -47,6 +47,6 @@ let script = r#'
 	stat -c %u:%g "$file"
 	chpst -u 3:4 sh -c 'id -u; id -g; touch /tmp/switched; stat -c %u:%g /tmp/switched'
 '#
-let output = tg run $command --arg-string $script | complete
+let output = tg run --arg-string $script $command | complete
 success $output 'the workload should use other identities'
 assert equal ($output.stdout | lines) ['1:2' '3' '4' '3:4']

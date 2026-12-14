@@ -26,7 +26,7 @@ let path = artifact {
 	',
 }
 
-let output = tg run $path --arg-string $a --arg-string $b | from json | each { |mount| { source: $mount.source, target: $mount.target } }
+let output = tg run --arg-string $a --arg-string $b $path | from json | each { |mount| { source: $mount.source, target: $mount.target } }
 assert ($output == [
 	{ source: $a, target: "/work/a" },
 	{ source: $b, target: "/work/b" },

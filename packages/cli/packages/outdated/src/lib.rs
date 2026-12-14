@@ -5,19 +5,19 @@ use {
 	tangram_cli_core::Cli,
 	tangram_cli_update::{find_root, normalize_root, try_read_lock},
 	tangram_client::prelude::*,
+	usage_rs as usage,
 };
 
 /// Get a package's outdated dependencies.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(long)]
+	#[usage(long)]
 	pub json: bool,
 
-	#[arg(default_value = ".", index = 1)]
+	#[usage(default = ".")]
 	pub path: PathBuf,
 
-	#[command(flatten)]
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
 

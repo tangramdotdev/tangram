@@ -1,252 +1,255 @@
 use {
 	std::{ffi::OsString, path::PathBuf},
 	tangram_client::prelude::*,
+	usage_rs as usage,
 };
 
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[arg(long, conflicts_with = "launch")]
+	#[usage(long)]
 	pub config: Option<PathBuf>,
 
 	/// Continue into the sandbox init command in this process instead of executing it, and run the sandbox server in a forked process.
 	#[cfg(target_os = "linux")]
-	#[arg(long)]
+	#[usage(long)]
 	pub in_process: bool,
 
-	#[command(flatten)]
-	pub options: Option<Options>,
+	#[usage(flatten)]
+	pub options: Options,
 }
 
-#[derive(Clone, Debug, clap::Args)]
-#[group(id = "launch", multiple = true)]
+#[derive(Clone, Debug, Default, PartialEq, usage::Args)]
 pub struct Options {
-	#[arg(long)]
+	#[usage(long)]
 	pub as_pid_1: bool,
 
-	#[arg(long, value_parser = crate::parse_backend)]
+	#[usage(long, value_parser = crate::parse_backend)]
 	pub backend: Option<tangram_sandbox::Kind>,
 
-	#[arg(long = "bind", action = clap::ArgAction::Append, num_args = 2)]
+	#[usage(long = "bind", num_args = 2)]
 	pub binds: Vec<PathBuf>,
 
-	#[arg(long = "cap-drop", action = clap::ArgAction::Append)]
+	#[usage(long = "cap-drop")]
 	pub cap_drop: Vec<String>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub cgroup: Option<String>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub cgroup_cpu: Option<u64>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub cgroup_delegate: bool,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub cgroup_memory: Option<u64>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub cgroup_memory_oom_group: bool,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub cgroup_pids: Option<u64>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub cgroup_readonly: bool,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub chdir: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub clearenv: bool,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub cloud_hypervisor_path: Option<PathBuf>,
 
-	#[arg(trailing_var_arg = true)]
+	#[usage(trailing_var_arg)]
 	pub command: Vec<OsString>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub cpu: Option<u64>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub create_snapshot: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub dax: Option<u64>,
 
-	#[arg(long = "dev", action = clap::ArgAction::Append, num_args = 1)]
+	#[usage(long = "dev")]
 	pub devs: Vec<PathBuf>,
 
-	#[arg(long, action = clap::ArgAction::Append)]
+	#[usage(long)]
 	pub dns: Vec<std::net::Ipv4Addr>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub filesystem_fd: Option<i32>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub filesystem_path: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub firewall: Option<tangram_sandbox::network::Firewall>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub fuse_fd: Option<i32>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub fuse_path: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub gateway_ip: Option<std::net::Ipv4Addr>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub gid: Option<u32>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub guest_ip: Option<std::net::Ipv4Addr>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub host_ip: Option<std::net::Ipv4Addr>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub hostname: Option<String>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub http2_connection_window_size: Option<u32>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub http2_max_concurrent_reset_streams: Option<usize>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub http2_max_concurrent_streams: Option<u32>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub http2_stream_window_size: Option<u32>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub image_path: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub index: Option<u64>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub kernel_path: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub max_cpu: Option<u64>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub max_memory: Option<u64>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub memory: Option<u64>,
 
-	#[arg(long = "mount", action = clap::ArgAction::Append)]
+	#[usage(long = "mount")]
 	pub mounts: Vec<tg::sandbox::Mount>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub network: Option<String>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub network_fd: Option<i32>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub network_interface: Option<String>,
 
-	#[arg(long, value_parser = humantime::parse_duration)]
+	#[usage(long, value_parser = humantime::parse_duration)]
 	pub network_interface_timeout: Option<std::time::Duration>,
 
-	#[arg(long, value_parser = humantime::parse_duration)]
+	#[usage(long, value_parser = humantime::parse_duration)]
 	pub network_startup_timeout: Option<std::time::Duration>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub nice: Option<u8>,
 
-	#[arg(long = "overlay-src", action = clap::ArgAction::Append, num_args = 1)]
+	#[usage(long = "overlay-src")]
 	pub overlay_sources: Vec<PathBuf>,
 
-	#[arg(long = "overlay", action = clap::ArgAction::Append, num_args = 3)]
+	#[usage(long = "overlay", num_args = 3)]
 	pub overlays: Vec<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub path: Option<PathBuf>,
 
-	#[arg(long, value_parser = parse_platform)]
+	#[usage(long, value_parser = parse_platform)]
 	pub platform: Option<tangram_sandbox::Platform>,
 
-	#[arg(long = "port", action = clap::ArgAction::Append)]
+	#[usage(long = "port")]
 	pub ports: Vec<tg::sandbox::Port>,
 
-	#[arg(long = "proc", action = clap::ArgAction::Append, num_args = 1)]
+	#[usage(long = "proc")]
 	pub procs: Vec<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub profile: Option<PathBuf>,
 
-	#[arg(long, value_parser = humantime::parse_duration)]
+	#[usage(long, value_parser = humantime::parse_duration)]
 	pub ready_timeout: Option<std::time::Duration>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub rlimit_nofile: Option<u64>,
 
-	#[arg(long = "ro-bind", action = clap::ArgAction::Append, num_args = 2)]
+	#[usage(long = "ro-bind", num_args = 2)]
 	pub ro_binds: Vec<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub rootfs_path: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub runtime_path: Option<PathBuf>,
 
-	#[arg(long, value_parser = parse_seccomp)]
+	#[usage(long, value_parser = parse_seccomp)]
 	pub seccomp: Option<tangram_sandbox::SeccompPolicy>,
 
-	#[arg(long, value_parser = humantime::parse_duration)]
+	#[usage(long, value_parser = humantime::parse_duration)]
 	pub serial_connect_interval: Option<std::time::Duration>,
 
-	#[arg(long, value_parser = humantime::parse_duration)]
+	#[usage(long, value_parser = humantime::parse_duration)]
 	pub serial_connect_timeout: Option<std::time::Duration>,
 
-	#[arg(long = "setenv", action = clap::ArgAction::Append, num_args = 2)]
+	#[usage(long = "setenv", num_args = 2)]
 	pub setenvs: Vec<String>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub snapshot: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub snapshot_cpu: Option<u64>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub snapshot_memory: Option<u64>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub store_path: Option<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub tangram_path: Option<PathBuf>,
 
-	#[arg(long = "tmpfs", action = clap::ArgAction::Append, num_args = 1)]
+	#[usage(long = "tmpfs")]
 	pub tmpfs: Vec<PathBuf>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub uid: Option<u32>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub unshare_all: bool,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub url: Option<tangram_uri::Uri>,
 
-	#[arg(long)]
+	#[usage(long)]
 	pub user_namespace_fd: Option<i32>,
 }
 
 pub fn run(args: Args) -> tg::Result<std::process::ExitCode> {
+	let launch = args.options != Options::default();
+	if launch && args.config.is_some() {
+		return Err(tg::error!("cannot combine --config with launch options"));
+	}
 	let arg = if let Some(path) = args.config {
 		let contents = std::fs::read(&path).map_err(|error| tg::error!(!error, path = %path.display(), "failed to read the sandbox launch configuration"))?;
 		read_config(&contents)?
-	} else if let Some(options) = args.options {
-		options.arg()?
+	} else if launch {
+		args.options.arg()?
 	} else {
 		tangram_sandbox::run::receive_config()?
 	};
@@ -853,12 +856,6 @@ impl Options {
 /// Parse the sandbox init arg from a `tangram sandbox init` command.
 #[cfg(target_os = "linux")]
 fn init_arg(command: &tangram_sandbox::run::Command) -> tg::Result<tangram_sandbox::init::Arg> {
-	#[derive(clap::Parser)]
-	struct Parser {
-		#[command(flatten)]
-		args: crate::init::Args,
-	}
-
 	// Parse the init command's arguments.
 	let arguments = match command.args.get(1..) {
 		Some([sandbox, init, arguments @ ..]) if sandbox == "sandbox" && init == "init" => {
@@ -870,9 +867,15 @@ fn init_arg(command: &tangram_sandbox::run::Command) -> tg::Result<tangram_sandb
 			));
 		},
 	};
-	let arguments = std::iter::once("init").chain(arguments.iter().map(String::as_str));
-	let args = <Parser as clap::Parser>::try_parse_from(arguments)
-		.map_err(|error| tg::error!(!error, "failed to parse the sandbox init command"))?
+	let arguments = arguments
+		.iter()
+		.map(std::ffi::OsStr::new)
+		.collect::<Vec<_>>();
+	let args = crate::init::Parser::parse_from(&arguments)
+		.map_err(|error| {
+			let message = crate::init::Parser::render_failure(&arguments, &error);
+			tg::error!(%message, "failed to parse the sandbox init command")
+		})?
 		.args;
 	let arg = args.arg()?;
 

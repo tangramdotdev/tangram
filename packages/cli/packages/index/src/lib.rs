@@ -1,27 +1,29 @@
-use {std::collections::BTreeSet, tangram_cli_core::Cli, tangram_client::prelude::*};
+use {
+	std::collections::BTreeSet, tangram_cli_core::Cli, tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Index processes and objects.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Also wait for the capture queue to be empty, and for the index updates that the captures produce.
-	#[arg(long)]
+	#[usage(long)]
 	pub capture: bool,
 
 	/// Also wait for the database index queue to be empty, so that the index reflects every database write.
-	#[arg(long)]
+	#[usage(long)]
 	pub database: bool,
 
 	/// Wait only for writes, skipping the update queues.
-	#[arg(long, conflicts_with_all = ["updates", "usage"])]
+	#[usage(long, conflicts = ["--updates", "--usage"])]
 	pub no_updates: bool,
 
 	/// Wait for the selected update queues (`permission`, `storage_and_metadata`, `usage_propagation`, `usage_aggregation`). Defaults to all queues.
-	#[arg(long, value_delimiter = ',')]
+	#[usage(long, delimiter = ',')]
 	pub updates: Option<Vec<tg::index::Update>>,
 
 	/// Also do everything that --capture does, and aggregate usage for every hour before the server's current hour.
-	#[arg(long)]
+	#[usage(long)]
 	pub usage: bool,
 }
 

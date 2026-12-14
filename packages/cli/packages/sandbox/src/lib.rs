@@ -1,4 +1,4 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 #[cfg(target_os = "linux")]
 pub mod configure;
@@ -17,17 +17,16 @@ pub mod unshare;
 pub mod wait;
 
 /// Manage sandboxes.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[command(subcommand)]
+	#[usage(subcommand)]
 	pub command: Command,
 }
 
-#[derive(Clone, Debug, clap::Subcommand)]
+#[derive(Clone, Debug, usage::Subcommands)]
 pub enum Command {
 	#[cfg(target_os = "linux")]
-	#[command(hide = true)]
+	#[usage(hide)]
 	Configure(self::configure::Args),
 
 	Create(self::create::Args),
@@ -36,17 +35,17 @@ pub enum Command {
 
 	Get(self::get::Args),
 
-	#[command(hide = true)]
+	#[usage(hide)]
 	Init(self::init::Args),
 
-	#[command(visible_alias = "ls")]
+	#[usage(visible_alias = "ls")]
 	List(self::list::Args),
 
 	/// Run a sandbox with the launch configuration from a file, from the launch options, or otherwise from the standard input, a socket on which the configuration's descriptors are sent and that stays open for the sandbox server.
-	#[command(hide = true)]
+	#[usage(hide)]
 	Run(self::run::Args),
 
-	#[command(hide = true)]
+	#[usage(hide)]
 	Serve(self::serve::Args),
 
 	Start(self::start::Args),
@@ -56,181 +55,133 @@ pub enum Command {
 	Stop(self::stop::Args),
 
 	#[cfg(target_os = "linux")]
-	#[command(hide = true)]
+	#[usage(hide)]
 	Unshare(self::unshare::Args),
 
 	Wait(self::wait::Args),
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
-	#[arg(
-		alias = "cpu-max",
-		id = "sandbox.cpu",
-		long = "cpu",
-		value_name = "CPU"
-	)]
+	#[usage(alias = "cpu-max", long = "cpu", value_name = "CPU")]
 	pub cpu: Option<tg::sandbox::Amount>,
 
-	#[arg(id = "sandbox.cpu_min", long = "cpu-min", value_name = "CPU")]
+	#[usage(long = "cpu-min", value_name = "CPU")]
 	pub cpu_min: Option<tg::sandbox::Amount>,
 
-	#[arg(id = "sandbox.hostname", long = "hostname", value_name = "HOSTNAME")]
+	#[usage(long = "hostname", value_name = "HOSTNAME")]
 	pub hostname: Option<String>,
 
-	#[arg(
+	#[usage(
 		alias = "memory-max",
-		id = "sandbox.memory",
 		long = "memory",
 		value_name = "BYTES",
 		value_parser = parse_bytes,
 	)]
 	pub memory: Option<u64>,
 
-	#[arg(
-		id = "sandbox.memory_min",
-		long = "memory-min",
-		value_name = "BYTES",
-		value_parser = parse_bytes,
-	)]
+	#[usage(long = "memory-min", value_name = "BYTES", value_parser = parse_bytes)]
 	pub memory_min: Option<u64>,
 
-	#[arg(
-		action = clap::ArgAction::Append,
-		id = "sandbox.mounts",
-		long = "mount",
-		num_args = 1,
-		short = 'm',
-		value_name = "MOUNT",
-	)]
+	#[usage(long = "mount", short = 'm', value_name = "MOUNT")]
 	pub mounts: Vec<tg::sandbox::Mount>,
 
-	#[clap(flatten)]
+	#[usage(flatten)]
 	pub network: Network,
 
-	#[clap(flatten)]
+	#[usage(flatten)]
 	pub owner: Owner,
 
-	#[arg(
-		action = clap::ArgAction::Append,
-		id = "sandbox.ports",
-		long = "port",
-		num_args = 1,
-		short = 'p',
-		value_name = "PORT",
-	)]
+	#[usage(long = "port", short = 'p', value_name = "PORT")]
 	pub ports: Vec<tg::sandbox::Port>,
 
-	#[arg(
+	#[usage(
 		alias = "storage-max",
-		id = "sandbox.storage",
 		long = "storage",
 		value_name = "BYTES",
 		value_parser = parse_bytes,
 	)]
 	pub storage: Option<u64>,
 
-	#[arg(
-		id = "sandbox.storage_min",
-		long = "storage-min",
-		value_name = "BYTES",
-		value_parser = parse_bytes,
-	)]
+	#[usage(long = "storage-min", value_name = "BYTES", value_parser = parse_bytes)]
 	pub storage_min: Option<u64>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Network {
 	/// Enable networking.
-	#[arg(
-		default_missing_value = "",
-		id = "sandbox.network.network",
+	#[usage(
+		default_missing = "",
 		long = "network",
-		num_args = 0..=1,
-		overrides_with = "sandbox.network.no_network",
+		overrides = "--no-network",
 		require_equals = true,
 		value_name = "NETWORK",
 		value_parser = parse_network,
 	)]
 	network: Option<tg::sandbox::Network>,
 
-	#[arg(
-		default_missing_value = "true",
-		id = "sandbox.network.no_network",
+	#[usage(
+		default_missing = "true",
 		long = "no-network",
-		num_args = 0..=1,
-		overrides_with = "sandbox.network.network",
+		overrides = "--network",
 		require_equals = true,
-		value_name = "BOOL",
+		value_name = "BOOL"
 	)]
-	no_network: bool,
+	no_network: Option<bool>,
 }
 
-#[derive(Clone, Debug, Default, clap::Args)]
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Owner {
-	#[arg(
-		conflicts_with_all = ["sandbox.owner.user", "sandbox.owner.group", "sandbox.owner.organization"],
-		id = "sandbox.owner.value",
+	#[usage(
+		conflicts = ["--user",
+		"--group",
+		"--organization"],
 		long = "owner",
 		value_name = "OWNER",
 	)]
 	value: Option<tg::principal::Selector>,
 
-	#[arg(
-		conflicts_with_all = ["sandbox.owner.value", "sandbox.owner.group", "sandbox.owner.organization"],
-		id = "sandbox.owner.user",
+	#[usage(
+		conflicts = ["--owner",
+		"--group",
+		"--organization"],
 		long = "user",
 		value_name = "USER",
 	)]
 	user: Option<tg::principal::Selector>,
 
-	#[arg(
-		conflicts_with_all = ["sandbox.owner.value", "sandbox.owner.user", "sandbox.owner.organization"],
-		id = "sandbox.owner.group",
+	#[usage(
+		conflicts = ["--owner",
+		"--user",
+		"--organization"],
 		long = "group",
 		value_name = "GROUP",
 	)]
 	group: Option<tg::principal::Selector>,
 
-	#[arg(
+	#[usage(
 		alias = "org",
-		conflicts_with_all = ["sandbox.owner.value", "sandbox.owner.user", "sandbox.owner.group"],
-		id = "sandbox.owner.organization",
+		conflicts = ["--owner",
+		"--user",
+		"--group"],
 		long = "organization",
 		value_name = "ORGANIZATION",
 	)]
 	organization: Option<tg::principal::Selector>,
 }
 
-#[derive(Clone, Copy, Debug, clap::Args)]
+#[derive(Clone, Copy, Debug, usage::Args)]
 pub struct Http2 {
-	#[arg(
-		id = "sandbox.http2.connection_window_size",
-		long = "http2-connection-window-size",
-		value_name = "BYTES"
-	)]
+	#[usage(long = "http2-connection-window-size", value_name = "BYTES")]
 	connection_window_size: u32,
 
-	#[arg(
-		id = "sandbox.http2.max_concurrent_reset_streams",
-		long = "http2-max-concurrent-reset-streams",
-		value_name = "COUNT"
-	)]
+	#[usage(long = "http2-max-concurrent-reset-streams", value_name = "COUNT")]
 	max_concurrent_reset_streams: usize,
 
-	#[arg(
-		id = "sandbox.http2.max_concurrent_streams",
-		long = "http2-max-concurrent-streams",
-		value_name = "COUNT"
-	)]
+	#[usage(long = "http2-max-concurrent-streams", value_name = "COUNT")]
 	max_concurrent_streams: Option<u32>,
 
-	#[arg(
-		id = "sandbox.http2.stream_window_size",
-		long = "http2-stream-window-size",
-		value_name = "BYTES"
-	)]
+	#[usage(long = "http2-stream-window-size", value_name = "BYTES")]
 	stream_window_size: u32,
 }
 
@@ -243,7 +194,7 @@ pub fn normalize_network(
 	network: &Network,
 	ports: Vec<tg::sandbox::Port>,
 ) -> tg::Result<Option<tg::sandbox::Network>> {
-	if network.no_network {
+	if network.no_network.unwrap_or_default() {
 		return if ports.is_empty() {
 			Ok(None)
 		} else {
@@ -380,13 +331,13 @@ impl Network {
 	pub fn with_network(network: tg::sandbox::Network) -> Self {
 		Self {
 			network: Some(network),
-			no_network: false,
+			no_network: None,
 		}
 	}
 
 	#[must_use]
 	pub fn get(&self) -> Option<tg::sandbox::Network> {
-		if self.no_network {
+		if self.no_network.unwrap_or_default() {
 			None
 		} else {
 			self.network.clone()

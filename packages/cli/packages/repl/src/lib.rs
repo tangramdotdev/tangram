@@ -4,14 +4,14 @@ use {
 	tangram_cli_builtin_javascript::Engine,
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
+	usage_rs as usage,
 };
 
 /// Run a REPL.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// The JavaScript engine to use.
-	#[arg(default_value = "auto", long)]
+	#[usage(default = "auto", long, value_enum)]
 	pub engine: Engine,
 }
 

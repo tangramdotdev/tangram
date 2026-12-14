@@ -1,56 +1,33 @@
 use {
 	std::collections::BTreeMap,
-	tangram_cli_core::{ArgumentKind, Cli},
+	tangram_cli_core::{Argument, Cli},
 	tangram_client::prelude::*,
+	usage_rs as usage,
 };
 
 /// Run an export of a config module with the module's runtime.
-#[derive(Clone, Debug, clap::Args)]
-#[group(skip)]
+#[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	/// Set arguments as strings.
-	#[arg(
-		action = clap::ArgAction::Append,
-		allow_hyphen_values = true,
-		long = "arg-string",
-		num_args = 1,
-		short = 'a',
-	)]
-	pub arg_strings: Vec<String>,
+	#[usage(arg_group)]
+	pub arguments: Vec<Argument>,
 
-	/// Set arguments as values.
-	#[arg(
-		action = clap::ArgAction::Append,
-		allow_hyphen_values = true,
-		long = "arg-value",
-		num_args = 1,
-		short = 'A',
-	)]
-	pub arg_values: Vec<String>,
-
-	#[arg(long)]
+	#[usage(long)]
 	pub export: Option<String>,
 
-	#[arg(index = 1, value_parser = tg::value::parse)]
+	#[usage(value_parser = tg::value::parse)]
 	pub module: tg::Value,
 
-	#[arg(index = 2, trailing_var_arg = true)]
+	#[usage(trailing_var_arg)]
 	pub trailing: Vec<String>,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	// Get the args.
-	let mut args_ = Vec::new();
-	for (kind, arg) in cli.arguments(args.arg_strings, args.arg_values) {
-		let value = match kind {
-			ArgumentKind::String => tg::Value::String(arg),
-			ArgumentKind::Value => arg
-				.parse()
-				.map_err(|error| tg::error!(!error, %arg, "failed to parse the arg"))?,
-		};
-		args_.push(value);
-	}
-	args_.extend(args.trailing.into_iter().map(tg::Value::String));
+	let args_ = args
+		.arguments
+		.into_iter()
+		.map(tg::Value::from)
+		.chain(args.trailing.into_iter().map(tg::Value::String));
 
 	// Get the module.
 	let module = args
