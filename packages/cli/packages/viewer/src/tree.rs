@@ -2458,6 +2458,13 @@ impl Tree {
 		self.selected.borrow().is_process()
 	}
 
+	pub fn selected_process_finished(&self) -> bool {
+		matches!(
+			self.selected.borrow().indicator,
+			Some(Indicator::Canceled | Indicator::Failed | Indicator::Succeeded)
+		)
+	}
+
 	pub fn process_root(&self) -> bool {
 		self.roots.last().unwrap().node.borrow().is_process()
 	}
@@ -2472,11 +2479,11 @@ impl Tree {
 	pub fn title(&self, width: usize) -> String {
 		let root = self.roots.last().unwrap();
 		let title = if root.node.borrow().options.graph {
-			"Tree · Graph"
+			"Tree (graph)"
 		} else {
-			"Tree · Processes"
+			"Tree (processes)"
 		};
-		if self.roots.len() == 1 || width <= title.width() + 3 {
+		if self.roots.len() == 1 || width <= title.width() + 1 {
 			return shorten(title, width);
 		}
 		let names = self
@@ -2489,8 +2496,8 @@ impl Tree {
 					.map_or_else(|| node.compact_title(18), |label| shorten(label, 18))
 			})
 			.collect::<Vec<_>>();
-		let path = breadcrumb(&names, width - title.width() - 3);
-		format!("{title} · {path}")
+		let path = breadcrumb(&names, width - title.width() - 1);
+		format!("{title} {path}")
 	}
 
 	pub fn toggle(&mut self) {
@@ -3620,7 +3627,7 @@ mod tests {
 			tg::Referent::with_node(super::Item::Process(process))
 		};
 		let mut tree = Tree::new(&client, process(), super::Options::default());
-		assert_eq!(tree.title(80), "Tree · Processes");
+		assert_eq!(tree.title(80), "Tree (processes)");
 		let area = Rect::new(0, 0, 60, 3);
 		let mut buffer = Buffer::empty(area);
 		tree.render(area, &mut buffer);
@@ -3644,7 +3651,7 @@ mod tests {
 		assert!(tree.find(false, false));
 		tree.expand();
 		tree.toggle();
-		assert_eq!(tree.title(80), "Tree · Graph");
+		assert_eq!(tree.title(80), "Tree (graph)");
 
 		// Deliver the matching process after switching modes.
 		let graph = tree.selected.clone();

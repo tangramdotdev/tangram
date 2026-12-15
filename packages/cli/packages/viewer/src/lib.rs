@@ -347,13 +347,14 @@ impl Viewer {
 			self.data.render(area, buffer);
 		}
 		if let Some(area) = self.panes.area(Pane::Log) {
-			let title = self.pane_title(self.log.as_ref().map_or("Log", Log::title), area);
+			let title = self.log.as_ref().map_or("Log (none)", |log| {
+				log.title(self.tree.selected_process_finished())
+			});
+			let title = self.pane_title(title, area);
 			let area =
 				render_block_and_get_area(&title, self.panes.focus == Pane::Log, area, buffer);
 			if let Some(log) = &self.log {
 				log.render(area, buffer);
-			} else {
-				Line::from("No log".dim()).render(area, buffer);
 			}
 		}
 		self.footer(usize::from(footer.width))
@@ -418,7 +419,18 @@ impl Viewer {
 				}
 				hint("y", "yank");
 			},
-			Pane::Log => hint("G", "follow"),
+			Pane::Log => {
+				if self.log.is_some() {
+					hint(
+						"G",
+						if self.tree.selected_process_finished() {
+							"end"
+						} else {
+							"follow"
+						},
+					);
+				}
+			},
 			Pane::Tree => {
 				if self.tree.process_root() || self.tree.process_selected() {
 					hint("t", "tree");

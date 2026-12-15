@@ -153,11 +153,20 @@ impl Log {
 		}
 	}
 
-	pub fn title(&self) -> &'static str {
-		if self.state.view.lock().unwrap().following {
-			"Log · following"
+	pub fn title(&self, finished: bool) -> &'static str {
+		let view = self.state.view.lock().unwrap();
+		if view
+			.lines
+			.as_ref()
+			.is_none_or(|lines| lines.content.is_empty())
+		{
+			"Log (none)"
+		} else if finished {
+			"Log"
+		} else if view.following {
+			"Log (following)"
 		} else {
-			"Log · paused"
+			"Log (fixed)"
 		}
 	}
 
@@ -213,14 +222,6 @@ impl Log {
 			self.state.sender.send(Event::Resize(area)).ok();
 		}
 		view.area.replace(area);
-		if view
-			.lines
-			.as_ref()
-			.is_none_or(|lines| lines.content.is_empty())
-		{
-			buffer.set_line(area.x, area.y, &Line::from("No output".dim()), area.width);
-			return;
-		}
 		let lines = view
 			.lines
 			.as_ref()

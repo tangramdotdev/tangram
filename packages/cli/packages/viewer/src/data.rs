@@ -245,7 +245,7 @@ impl Data {
 		} else if !self.contents.has_tgon() {
 			"Data".into()
 		} else {
-			format!("Data · {}", self.format().name())
+			format!("Data ({})", self.format().name())
 		}
 	}
 
