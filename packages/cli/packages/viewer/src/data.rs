@@ -20,7 +20,6 @@ pub struct Contents {
 
 pub struct Data {
 	contents: Contents,
-	format: tgon::Format,
 	hits: Vec<(usize, usize)>,
 	lines: Vec<Line<'static>>,
 	num_columns: usize,
@@ -29,6 +28,8 @@ pub struct Data {
 	rect: Option<Rect>,
 	scroll: (usize, usize),
 	pub(super) search: Option<Search>,
+	table_format: tgon::Format,
+	value_format: tgon::Format,
 }
 
 impl Contents {
@@ -187,7 +188,6 @@ impl Data {
 	pub fn new() -> Self {
 		Self {
 			contents: Contents::default(),
-			format: tgon::Format::Compact,
 			hits: Vec::new(),
 			lines: Vec::new(),
 			num_columns: 0,
@@ -196,6 +196,8 @@ impl Data {
 			rect: None,
 			scroll: (0, 0),
 			search: None,
+			table_format: tgon::Format::Compact,
+			value_format: tgon::Format::Pretty,
 		}
 	}
 
@@ -243,7 +245,7 @@ impl Data {
 		} else if !self.contents.has_tgon() {
 			"Data".into()
 		} else {
-			format!("Data · {}", self.format.name())
+			format!("Data · {}", self.format().name())
 		}
 	}
 
@@ -360,9 +362,9 @@ impl Data {
 
 	fn formatted_lines(&self, width: usize, wrap: bool) -> Vec<Line<'static>> {
 		let mut lines = if let Some(table) = &self.contents.table {
-			record_lines(table, self.format, width, wrap)
+			record_lines(table, self.table_format, width, wrap)
 		} else if let Some(value) = &self.contents.value {
-			tgon::render(value, self.format, wrap.then_some(width)).lines
+			tgon::render(value, self.value_format, wrap.then_some(width)).lines
 		} else {
 			self.contents
 				.raw
@@ -383,8 +385,16 @@ impl Data {
 		&self.contents.raw
 	}
 
+	fn format(&self) -> tgon::Format {
+		if self.contents.table.is_some() {
+			self.table_format
+		} else {
+			self.value_format
+		}
+	}
+
 	pub fn format_hint(&self) -> Option<&'static str> {
-		(!self.raw && self.contents.has_tgon()).then(|| self.format.next().name())
+		(!self.raw && self.contents.has_tgon()).then(|| self.format().next().name())
 	}
 
 	pub fn handle(&mut self, code: crossterm::event::KeyCode) {
@@ -396,7 +406,11 @@ impl Data {
 			Key::Char('h') | Key::Left => self.left(),
 			Key::Char('l') | Key::Right => self.right(),
 			Key::Char('p') if self.format_hint().is_some() => {
-				self.format = self.format.next();
+				if self.contents.table.is_some() {
+					self.table_format = self.table_format.next();
+				} else {
+					self.value_format = self.value_format.next();
+				}
 				self.scroll = (0, 0);
 				self.layout();
 			},
@@ -562,10 +576,16 @@ mod tests {
 			tg::Value::String("hello".into()),
 			tg::Value::Bool(true),
 		]);
-		let contents = Contents::value(value);
+		let contents = Contents::value(value.clone());
 		let raw = contents.raw.clone();
 		let mut data = Data::new();
 		data.set_contents(contents);
+		let key = crossterm::event::KeyCode::Char('p');
+		assert_eq!(data.format_hint(), Some("compact"));
+		data.handle(key);
+		assert_eq!(data.clipboard_text(), raw);
+		let table = Table::record([("Output", Field::tgon(value.clone()))]);
+		data.set_contents(Contents::new(raw.clone(), table));
 		let area = Rect::new(0, 0, 10, 6);
 		data.render(area, &mut Buffer::empty(area));
 		assert_eq!(data.clipboard_text(), raw);
@@ -573,12 +593,11 @@ mod tests {
 		assert_eq!(data.hits.len(), 1);
 		data.start_search(None);
 
-		let key = crossterm::event::KeyCode::Char('p');
 		assert_eq!(data.format_hint(), Some("pretty"));
 		data.handle(key);
 		assert_eq!(data.format_hint(), Some("compact"));
 		assert_eq!(data.clipboard_text(), raw);
-		data.handle(key);
+		data.set_contents(Contents::value(value));
 		assert_eq!(data.format_hint(), Some("pretty"));
 		assert_eq!(data.clipboard_text(), raw);
 	}

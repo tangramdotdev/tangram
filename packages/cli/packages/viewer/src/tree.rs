@@ -2471,13 +2471,13 @@ impl Tree {
 
 	pub fn title(&self, width: usize) -> String {
 		let root = self.roots.last().unwrap();
-		let mode = if root.node.borrow().options.graph {
-			"Graph"
+		let title = if root.node.borrow().options.graph {
+			"Tree · Graph"
 		} else {
-			"Processes"
+			"Tree · Processes"
 		};
-		if self.roots.len() == 1 {
-			return shorten(mode, width);
+		if self.roots.len() == 1 || width <= title.width() + 3 {
+			return shorten(title, width);
 		}
 		let names = self
 			.roots
@@ -2489,7 +2489,8 @@ impl Tree {
 					.map_or_else(|| node.compact_title(18), |label| shorten(label, 18))
 			})
 			.collect::<Vec<_>>();
-		breadcrumb(mode, &names, width)
+		let path = breadcrumb(&names, width - title.width() - 3);
+		format!("{title} · {path}")
 	}
 
 	pub fn toggle(&mut self) {
@@ -3262,33 +3263,24 @@ fn shorten(text: &str, width: usize) -> String {
 	format!("{}…", tangram_cli_core::progress::clip(&text, width - 1))
 }
 
-fn breadcrumb(mode: &str, names: &[String], width: usize) -> String {
-	let full = format!("{mode} › {}", names.join(" › "));
-	if full.width() <= width {
-		return full;
-	}
-
-	// Keep the current root and as many of its immediate parents as fit.
+fn breadcrumb(names: &[String], width: usize) -> String {
 	let path = names.join(" › ");
 	if path.width() <= width {
 		return path;
 	}
+
+	// Keep the first root and as many of the most recent roots as fit.
 	let current = names.last().unwrap();
 	let first = &names[0];
-	if names.len() > 2 {
-		for prefix in [format!("{mode} › {first} › ..."), format!("{first} › ...")] {
-			let mut suffix = current.clone();
-			if prefix.width() + 3 + suffix.width() > width {
-				continue;
+	if names.len() > 2 && first.width() + 9 + current.width() <= width {
+		let mut suffix = current.clone();
+		for name in names[2..names.len() - 1].iter().rev() {
+			if first.width() + 12 + suffix.width() + name.width() > width {
+				break;
 			}
-			for name in names[2..names.len() - 1].iter().rev() {
-				if prefix.width() + 6 + suffix.width() + name.width() > width {
-					break;
-				}
-				suffix = format!("{name} › {suffix}");
-			}
-			return format!("{prefix} › {suffix}");
+			suffix = format!("{name} › {suffix}");
 		}
+		return format!("{first} › ... › {suffix}");
 	}
 	let separator = if names.len() > 2 {
 		" › ... › "
@@ -3539,18 +3531,14 @@ mod tests {
 		use unicode_width::UnicodeWidthStr as _;
 		let names = ["root", "packages", "client", "build"].map(str::to_owned);
 		assert_eq!(
-			super::breadcrumb("Graph", &names, 64),
-			"Graph › root › packages › client › build"
+			super::breadcrumb(&names, 64),
+			"root › packages › client › build"
 		);
-		assert_eq!(
-			super::breadcrumb("Graph", &names, 26),
-			"Graph › root › ... › build"
-		);
-		assert_eq!(super::breadcrumb("Graph", &names, 18), "root › ... › build");
+		assert_eq!(super::breadcrumb(&names, 18), "root › ... › build");
 		assert_eq!(super::shorten("pcs_…0123456789", 9), "pcs_…6789");
 		let names = ["工具", "packages", "client", "編譯"].map(str::to_owned);
 		for width in 0..60 {
-			assert!(super::breadcrumb("Graph", &names, width).width() <= width);
+			assert!(super::breadcrumb(&names, width).width() <= width);
 		}
 	}
 
@@ -3632,7 +3620,7 @@ mod tests {
 			tg::Referent::with_node(super::Item::Process(process))
 		};
 		let mut tree = Tree::new(&client, process(), super::Options::default());
-		assert_eq!(tree.title(80), "Processes");
+		assert_eq!(tree.title(80), "Tree · Processes");
 		let area = Rect::new(0, 0, 60, 3);
 		let mut buffer = Buffer::empty(area);
 		tree.render(area, &mut buffer);
@@ -3656,7 +3644,7 @@ mod tests {
 		assert!(tree.find(false, false));
 		tree.expand();
 		tree.toggle();
-		assert_eq!(tree.title(80), "Graph");
+		assert_eq!(tree.title(80), "Tree · Graph");
 
 		// Deliver the matching process after switching modes.
 		let graph = tree.selected.clone();

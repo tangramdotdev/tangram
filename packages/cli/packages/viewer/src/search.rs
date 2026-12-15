@@ -62,7 +62,7 @@ impl Search {
 				let style = if current == Some(row.y) {
 					Style::default().black().on_yellow().bold()
 				} else {
-					Style::default().yellow().on_black().underlined()
+					Style::default().yellow().on_black()
 				};
 				buffer.set_style(rect.intersection(row), style.not_dim());
 			}
