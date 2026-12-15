@@ -14,6 +14,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_server_core::{
 		Session,
+		checkout::Destination,
 		config::{CheckinCopy, CheckinHash},
 		fs::Filesystem,
 		temp::Temp,
@@ -848,7 +849,7 @@ impl Component {
 			.server
 			.components
 			.checkout
-			.checkout_internal(session, artifacts)
+			.checkout_internal(session, artifacts, Destination::Checkout)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to check out dependencies"))?;
 		let mut stream = pin!(stream);

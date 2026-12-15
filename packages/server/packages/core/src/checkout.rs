@@ -1,5 +1,5 @@
 use {
-	crate::{Server, Session},
+	crate::{Server, Session, context::Origin},
 	dashmap::DashMap,
 	futures::{future::BoxFuture, stream::BoxStream},
 	std::{collections::BTreeMap, hash::BuildHasher as _, path::Path, time::Duration},
@@ -12,6 +12,16 @@ mod tests;
 
 /// The number of mutexes that serialize the puts and removals of checkouts.
 const PUTS_MUTEX_COUNT: usize = 64;
+
+/// The destination of an internal checkout.
+#[derive(Clone, Copy, Debug)]
+pub enum Destination {
+	/// Materialize the artifacts in the checkout directory for checkout pointers.
+	Checkout,
+
+	/// Make the artifacts available in the store visible to the caller.
+	Store(Origin),
+}
 
 /// The checkout component.
 pub trait Component: crate::Component {
@@ -60,6 +70,7 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+		destination: Destination,
 	) -> BoxFuture<'a, tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>>>;
 }
 

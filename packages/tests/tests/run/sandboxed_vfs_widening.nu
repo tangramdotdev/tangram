@@ -1,12 +1,15 @@
 use ../../util/test.nu *
 
-# Running a command in the current sandbox (no .sandbox()) widens the sandbox's permissions to the referenced artifact.
+# A command in the current sandbox can read the artifacts presented at checkout without a permission search.
 
 if $nu.os-info.name != 'linux' {
 	return
 }
 
-let local = server spawn --busybox --config { vfs: true }
+let local = server spawn --busybox --config {
+	verification: { permissions: { initial: false, final: false } },
+	vfs: true,
+}
 
 let path = artifact {
 	tangram.ts: '
