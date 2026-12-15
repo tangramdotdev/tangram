@@ -78,3 +78,55 @@ fn capture_preserves_partial_proofs_without_hiding_exhaustion() {
 	assert_eq!(outputs[1].outcome, Outcome::Exhausted);
 	assert_eq!(outputs[1].permissions, node);
 }
+
+#[test]
+fn required_updates_cover_only_what_the_items_are_missing() {
+	use {
+		crate::{Component, Item},
+		std::collections::BTreeSet,
+		tangram_client as tg,
+		tangram_server_core::verify::Arg,
+	};
+	let item = |permissions, storage| {
+		let id = "fil_010000000000000000000000000000000000000000000000000000"
+			.parse::<tg::Id>()
+			.unwrap();
+		let arg = Arg {
+			permissions: tg::authorization::permission::Set::Object(permissions),
+			principal: tg::Principal::Anonymous,
+			resource: tg::Selector::Id(id),
+			storage: tg::storage::Set::Object(storage),
+			tokens: Vec::new(),
+			trusted: None,
+		};
+		Item::new(arg, None, None).unwrap()
+	};
+	let no_permissions = tg::authorization::permission::object::Set::empty();
+	let node_permission = tg::authorization::permission::object::Set::NODE;
+	let no_storage = tg::object::storage::Set::empty();
+	let node_storage = tg::object::storage::Set::NODE;
+	let subtree_storage = node_storage | tg::object::storage::Set::SUBTREE;
+
+	// A proven item and a node's own storage require no updates.
+	let items = [
+		item(no_permissions, no_storage),
+		item(no_permissions, node_storage),
+	];
+	assert!(Component::required_updates(&items).is_empty());
+
+	// The storage of a subtree requires the storage and metadata updates.
+	let items = [item(no_permissions, subtree_storage)];
+	let expected = BTreeSet::from([tg::index::Update::StorageAndMetadata]);
+	assert_eq!(Component::required_updates(&items), expected);
+
+	// A permission also requires the permission updates, for every item in the batch.
+	let items = [
+		item(no_permissions, node_storage),
+		item(node_permission, no_storage),
+	];
+	let expected = BTreeSet::from([
+		tg::index::Update::Permission,
+		tg::index::Update::StorageAndMetadata,
+	]);
+	assert_eq!(Component::required_updates(&items), expected);
+}

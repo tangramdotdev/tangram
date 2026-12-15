@@ -11,7 +11,7 @@ tg put --no-tokens 'tg.file("unrelated")' | ignore
 tg index --no-updates
 
 let id = 'pcs_0006h7mn2wx5vfdd93t5ycq65rxg'
-let outputs = [children output status wait] | par-each { |command|
+let outputs = [children get log output signal status wait] | par-each { |command|
 	let output = timeout 10s tg process $command $id | complete
 	{ command: $command, output: $output }
 }

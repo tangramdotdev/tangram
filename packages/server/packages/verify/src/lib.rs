@@ -2,6 +2,7 @@ use {
 	self::proofs::Proofs,
 	futures::{FutureExt as _, future::BoxFuture},
 	num::ToPrimitive as _,
+	std::collections::BTreeSet,
 	tangram_client::prelude::*,
 	tangram_futures::stream::TryExt as _,
 	tangram_index::prelude::*,
@@ -250,7 +251,7 @@ impl Component {
 			return Ok(());
 		}
 
-		Self::await_indexing(session).await?;
+		Self::await_indexing(session, items).await?;
 		Self::read_storage(session, items).await?;
 		delegation::direct(session, items, subject, delegations).await?;
 		self.verify_final(session, items, subject, delegations)
@@ -403,10 +404,12 @@ impl Component {
 		}
 	}
 
-	async fn await_indexing(session: &Session) -> tg::Result<()> {
+	async fn await_indexing(session: &Session, items: &[Item]) -> tg::Result<()> {
 		tangram_server_core::checkpoint!(session.server, "verification.index.wait").await;
+		let updates = Self::required_updates(items);
 		let arg = tg::index::Arg {
 			database: true,
+			updates: Some(updates),
 			..Default::default()
 		};
 		session
@@ -421,6 +424,32 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to index"))?;
 
 		Ok(())
+	}
+
+	/// Get the update queues that can prove what the items are missing. A node's own storage comes only from writes. Every other storage flag comes from the storage and metadata updates. A permission comes from the permission updates, and also from the storage and metadata updates, which enqueue the permission updates of a put object in `FoundationDB` and set the storage that proves the permissions of a token whose subject is root.
+	fn required_updates(items: &[Item]) -> BTreeSet<tg::index::Update> {
+		let mut updates = BTreeSet::new();
+		for item in items.iter().filter(|item| !item.proven()) {
+			if !item.missing_permissions().is_empty() {
+				updates.insert(tg::index::Update::Permission);
+				updates.insert(tg::index::Update::StorageAndMetadata);
+			}
+			let node = match item.storage {
+				tg::storage::Set::Object(_) => {
+					tg::storage::Set::Object(tg::object::storage::Set::NODE)
+				},
+				tg::storage::Set::Process(_) => {
+					tg::storage::Set::Process(tg::process::storage::Set::NODE)
+				},
+			};
+			let mut stored = item.stored;
+			stored.insert(node);
+			if !stored.contains(item.storage) {
+				updates.insert(tg::index::Update::StorageAndMetadata);
+			}
+		}
+
+		updates
 	}
 
 	async fn read_storage(session: &Session, items: &mut [Item]) -> tg::Result<()> {
