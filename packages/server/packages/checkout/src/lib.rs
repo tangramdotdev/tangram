@@ -179,6 +179,18 @@ impl Component {
 			})
 			.collect::<Vec<_>>();
 		if vfs_enabled {
+			// Give the VFS of the request's origin sandbox the tokens presented with the artifacts, so that the sandbox can read them.
+			if let Some(sandbox) = session
+				.server
+				.try_get_request_origin_sandbox(session.context.origin)?
+				&& let Some(vfs) = &sandbox.vfs
+			{
+				for artifact in &artifacts {
+					let id = tg::object::Id::from(artifact.node.clone()).into();
+					vfs.seed_tokens(&id, &artifact.options.tokens);
+				}
+			}
+
 			let paths = paths
 				.into_iter()
 				.map(|path| session.client_path(&path))
