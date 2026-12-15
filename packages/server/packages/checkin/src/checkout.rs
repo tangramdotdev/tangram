@@ -849,7 +849,7 @@ impl Component {
 			.server
 			.components
 			.checkout
-			.checkout_internal(session, artifacts, Destination::Physical)
+			.checkout_internal(session, artifacts, Destination::Checkout)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to check out dependencies"))?;
 		let mut stream = pin!(stream);

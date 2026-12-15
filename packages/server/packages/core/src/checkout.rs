@@ -16,8 +16,8 @@ const PUTS_MUTEX_COUNT: usize = 64;
 /// The destination of an internal checkout.
 #[derive(Clone, Copy, Debug)]
 pub enum Destination {
-	/// Materialize the artifacts on disk for checkout pointers.
-	Physical,
+	/// Materialize the artifacts in the checkout directory for checkout pointers.
+	Checkout,
 
 	/// Make the artifacts available in the store visible to the caller.
 	Store(Origin),
