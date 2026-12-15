@@ -3,7 +3,7 @@ use {
 	dashmap::DashSet,
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::BoxStream},
 	num::ToPrimitive as _,
-	std::{ops::ControlFlow, sync::Arc},
+	std::{collections::BTreeSet, ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_futures::{
 		stream::{Ext as _, TryExt as _},
@@ -161,11 +161,15 @@ impl Component {
 		match arg.mode {
 			tg::process::control::Mode::Resume { .. } => {
 				if local_process_control {
+					let arg = tg::index::Arg {
+						updates: Some(BTreeSet::new()),
+						..Default::default()
+					};
 					process_session
 						.server
 						.components
 						.indexer
-						.index(&process_session, tg::index::Arg::default())
+						.index(&process_session, arg)
 						.await?
 						.try_last()
 						.await?;

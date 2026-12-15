@@ -4,6 +4,7 @@ use {
 		FutureExt as _, StreamExt as _, TryStreamExt as _, future,
 		stream::{self, BoxStream, FuturesUnordered},
 	},
+	std::collections::BTreeSet,
 	tangram_client::prelude::*,
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{
@@ -630,16 +631,23 @@ impl Component {
 		{
 			return Ok(Some(process));
 		}
+
+		// Await the index writes, which alone produce a process's status and data.
+		let arg = tg::index::Arg {
+			updates: Some(BTreeSet::new()),
+			..Default::default()
+		};
 		session
 			.server
 			.components
 			.indexer
-			.index(session, tg::index::Arg::default())
+			.index(session, arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to index"))?
 			.try_last()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to index"))?;
+
 		session.server.index.try_get_process(id).await
 	}
 
@@ -679,16 +687,23 @@ impl Component {
 			}
 			tangram_server_core::checkpoint!(session.server, "process.get.index.incomplete", process = %id).await;
 		}
+
+		// Await the index writes, which alone produce a process's status and data.
+		let arg = tg::index::Arg {
+			updates: Some(BTreeSet::new()),
+			..Default::default()
+		};
 		session
 			.server
 			.components
 			.indexer
-			.index(session, tg::index::Arg::default())
+			.index(session, arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to index"))?
 			.try_last()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to index"))?;
+
 		session.server.index.try_get_process_with_data(id).await
 	}
 

@@ -2,7 +2,7 @@ use {
 	super::local::Output,
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::BoxStream},
-	std::pin::pin,
+	std::{collections::BTreeSet, pin::pin},
 	tangram_client::prelude::*,
 	tangram_futures::{stream::TryExt as _, task::Stopper},
 	tangram_index::prelude::*,
@@ -192,8 +192,12 @@ impl Component {
 				}
 
 				// Wait for pending writes before checking whether the process started before its sandbox's boot ended.
+				let arg = tg::index::Arg {
+					updates: Some(BTreeSet::new()),
+					..Default::default()
+				};
 				session
-					.index(tg::index::Arg::default())
+					.index(arg)
 					.await
 					.map_err(|error| tg::error!(!error, "failed to index"))?
 					.try_last()

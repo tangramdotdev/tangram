@@ -3,7 +3,7 @@ use {
 	dashmap::DashSet,
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, future, stream::BoxStream},
 	std::{
-		collections::HashSet,
+		collections::{BTreeSet, HashSet},
 		ops::ControlFlow,
 		sync::{
 			Arc,
@@ -711,11 +711,15 @@ impl Component {
 			.map(|(id, _)| id.clone())
 			.collect::<Vec<_>>();
 		if !unrecorded.is_empty() {
+			let arg = tg::index::Arg {
+				updates: Some(BTreeSet::new()),
+				..Default::default()
+			};
 			session
 				.server
 				.components
 				.indexer
-				.index(session, tg::index::Arg::default())
+				.index(session, arg)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to index"))?
 				.try_last()
