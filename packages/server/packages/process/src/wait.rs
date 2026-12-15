@@ -485,7 +485,7 @@ impl Component {
 		id: &tg::object::Id,
 		retain_sync: bool,
 	) {
-		// An inherited capability can cover objects outside this result, and foreign local tokens must not be retained.
+		// An inherited authorization token can cover objects outside this result, and foreign local tokens must not be retained.
 		let original = std::mem::take(tokens);
 		for (location, entry) in original.iter() {
 			for token in &entry.authorization {

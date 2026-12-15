@@ -111,7 +111,7 @@ impl Component {
 			tokens.local_authorization().to_vec(),
 		);
 		let permissions = tg::authorization::permission::Set::Process(permissions);
-		// Only the caller's local authority applies here; remote capabilities remain with their issuer.
+		// Use only the caller's local authority here because remote authorization tokens apply at the server that issued them.
 		let required = tg::authorization::permission::Set::Process(
 			tg::authorization::permission::process::Set::NODE,
 		);
