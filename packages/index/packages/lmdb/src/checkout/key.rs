@@ -7,6 +7,11 @@ pub enum Key {
 		checkout: tg::Id,
 		dependency: tg::Id,
 	},
+	CheckoutTokens(tg::Id),
+	CheckoutTokensExpiresAt {
+		expires_at: i64,
+		id: tg::Id,
+	},
 	DependencyCheckout {
 		checkout: tg::Id,
 		dependency: tg::Id,

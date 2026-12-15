@@ -1281,6 +1281,7 @@ impl Component {
 						id: artifact.clone().into(),
 						put: uuid::Uuid::now_v7().into_bytes(),
 						replace: false,
+						tokens: tg::authorization::Tokens::default(),
 						touched_at,
 					});
 				}

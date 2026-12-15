@@ -259,6 +259,9 @@ impl Provider {
 	#[must_use]
 	pub fn root_tokens(&self, id: &tg::artifact::Id) -> tg::authorization::Tokens {
 		let artifact = self.nodes.root_artifact(id);
+		if matches!(self.origin, tangram_server_core::context::Origin::Host) {
+			return self.given_tokens(&artifact.authority, &id.clone().into());
+		}
 		self.tokens(&artifact.authority, &id.clone().into())
 	}
 
@@ -1626,18 +1629,22 @@ impl Provider {
 			}
 		}
 
+		tokens.retain_unexpired(self.server.clock.unix_timestamp());
 		tokens
 	}
 
 	/// Determine whether any tokens were given for an object or the objects on the paths that reached it.
 	fn has_given_tokens(&self, authority: &Authority, id: &tg::object::Id) -> bool {
+		let now = self.server.clock.unix_timestamp();
 		let ids = Self::path_ids(authority, id);
 		let authorizations = self.authorizations.lock().unwrap();
 		ids.into_iter().any(|id| {
-			authorizations
-				.tokens
-				.get(&id.into())
-				.is_some_and(|tokens| !tokens.is_empty())
+			authorizations.tokens.get(&id.into()).is_some_and(|tokens| {
+				tokens
+					.iter()
+					.flat_map(|(_, tokens)| tokens)
+					.any(|token| token.body.expires_at >= now)
+			})
 		})
 	}
 
@@ -1687,6 +1694,14 @@ impl Provider {
 				} else {
 					token.body.resource.clone()
 				};
+				// Retain ancestor proofs on the checkout that received them as well as on their own resources.
+				if verified && &key != id {
+					authorizations
+						.tokens
+						.entry(id.clone())
+						.or_default()
+						.insert_authorization(location.clone(), token.clone());
+				}
 				authorizations
 					.tokens
 					.entry(key)
@@ -4209,22 +4224,10 @@ impl Authorizations {
 		self.expirations.retain(|_, expires_at| *expires_at >= now);
 		self.nodes.retain(|_, expires_at| *expires_at >= now);
 		for tokens in self.tokens.values_mut() {
-			Self::retain_unexpired(tokens, now);
+			tokens.retain_unexpired(now);
 		}
 		self.tokens.retain(|_, tokens| !tokens.is_empty());
 		self.pruned = self.expirations.len() + self.nodes.len() + self.tokens.len();
-	}
-
-	fn retain_unexpired(tokens: &mut tg::authorization::Tokens, now: i64) {
-		let mut retained = tg::authorization::Tokens::default();
-		for (location, entry) in tokens.iter() {
-			let mut entry = entry.to_vec();
-			entry.retain(|token| token.body.expires_at >= now);
-			if !entry.is_empty() {
-				retained.set(location.clone(), entry);
-			}
-		}
-		*tokens = retained;
 	}
 }
 

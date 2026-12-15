@@ -150,6 +150,14 @@ impl Index {
 		)?;
 		let remaining_batch_size =
 			batch_size.saturating_sub(permissions + delegations + syncs + scheduler_processes);
+		let checkout_tokens = Self::delete_expired_checkout_tokens(
+			db,
+			subspace,
+			transaction,
+			now,
+			remaining_batch_size,
+		)?;
+		let remaining_batch_size = remaining_batch_size.saturating_sub(checkout_tokens);
 
 		// Preserve the numeric kind order when timestamps tie.
 		let cutoffs = [
@@ -288,7 +296,8 @@ impl Index {
 			remaining_batch_size,
 		)?;
 		let remaining_batch_size = remaining_batch_size.saturating_sub(propagated_versions);
-		output.done = delegations == 0
+		output.done = checkout_tokens == 0
+			&& delegations == 0
 			&& permissions == 0
 			&& scheduler_processes == 0
 			&& syncs == 0
@@ -782,6 +791,13 @@ impl Index {
 		transaction: &mut lmdb::RwTxn<'_>,
 		id: &tg::Id,
 	) -> tg::Result<()> {
+		Self::update_checkout_tokens(
+			db,
+			subspace,
+			transaction,
+			id,
+			tangram_index::checkout::tokens::Update::Delete,
+		)?;
 		let key = crate::Key::Checkout(crate::checkout::Key::Checkout(id.clone()));
 		let key = Self::pack(subspace, &key);
 		db.delete(transaction, &key)

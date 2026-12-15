@@ -16,6 +16,13 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "is_default")]
 	pub replace: bool,
 
+	#[tangram_serialize(
+		default,
+		id = 5,
+		skip_serializing_if = "tg::authorization::Tokens::is_empty"
+	)]
+	pub tokens: tg::authorization::Tokens,
+
 	#[tangram_serialize(id = 2)]
 	pub touched_at: i64,
 }

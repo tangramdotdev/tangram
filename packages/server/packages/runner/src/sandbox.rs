@@ -1098,8 +1098,6 @@ impl Component {
 
 			token: token_receiver,
 
-			tokens: BTreeMap::new(),
-
 			usage: None,
 
 			vfs: create_output.vfs.as_ref().map(|vfs| vfs.provider()),

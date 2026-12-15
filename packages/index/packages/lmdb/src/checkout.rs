@@ -3,11 +3,28 @@ use {crate::Index, std::time::Duration, tangram_client::prelude::*};
 mod get;
 mod key;
 mod put;
+mod tokens;
 mod touch;
 
 pub(super) use key::Key;
 
 impl Index {
+	pub async fn get_checkout_tokens(
+		&self,
+		id: &tg::Id,
+		now: i64,
+	) -> tg::Result<tg::authorization::Tokens> {
+		let request = tangram_index::read::Request::GetCheckoutTokens {
+			id: id.clone(),
+			now,
+		};
+		let response = self.send_read_request(request).await?;
+		let tangram_index::read::Response::GetCheckoutTokens(output) = response else {
+			return Err(tg::error!("unexpected read response"));
+		};
+		Ok(output)
+	}
+
 	pub async fn try_get_checkouts(
 		&self,
 		ids: &[tg::Id],
@@ -54,6 +71,14 @@ impl Index {
 }
 
 impl tangram_index::checkout::Index for Index {
+	async fn get_checkout_tokens(
+		&self,
+		id: &tg::Id,
+		now: i64,
+	) -> tg::Result<tg::authorization::Tokens> {
+		self.get_checkout_tokens(id, now).await
+	}
+
 	async fn try_get_checkouts(
 		&self,
 		ids: &[tg::Id],

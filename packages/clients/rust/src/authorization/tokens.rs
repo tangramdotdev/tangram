@@ -102,6 +102,14 @@ impl Tokens {
 		self.0.values().all(Vec::is_empty)
 	}
 
+	/// Remove expired tokens, including locations with no remaining tokens.
+	pub fn retain_unexpired(&mut self, now: i64) {
+		self.0.retain(|_, tokens| {
+			tokens.retain(|token| token.body.expires_at >= now);
+			!tokens.is_empty()
+		});
+	}
+
 	pub fn clear(&mut self) {
 		self.0.clear();
 	}

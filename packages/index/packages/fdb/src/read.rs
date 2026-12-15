@@ -468,6 +468,12 @@ impl Index {
 				let output = crate::propagate!(result);
 				tangram_index::read::Response::TryGetAncestors(output)
 			},
+			tangram_index::read::Request::GetCheckoutTokens { id, now } => {
+				let mut output =
+					crate::propagate!(Self::read_checkout_tokens(transaction, subspace, id).await);
+				output.retain_unexpired(*now);
+				tangram_index::read::Response::GetCheckoutTokens(output)
+			},
 			tangram_index::read::Request::TryGetCheckouts { ids } => {
 				let result =
 					Self::try_get_checkouts_with_transaction(transaction, subspace, ids).await;

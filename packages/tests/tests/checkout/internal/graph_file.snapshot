@@ -3,10 +3,7 @@
   "entries": {
     "fil_01ngspxqst3wmh1s6mekgchb7x8d2jxfnrjfsa4qtb5mhvdrb86bxg": {
       "kind": "file",
-      "contents": "Hello, World!",
-      "xattrs": {
-        "user.tangram.token": "<token>"
-      }
+      "contents": "Hello, World!"
     }
   }
 }

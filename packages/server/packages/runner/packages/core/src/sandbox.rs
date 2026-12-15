@@ -88,7 +88,6 @@ pub struct State {
 	pub status: tg::sandbox::Status,
 	pub stopped_at: Option<i64>,
 	pub token: tokio::sync::watch::Receiver<Option<String>>,
-	pub tokens: BTreeMap<tg::artifact::Id, tg::authorization::Token>,
 	pub usage: Option<tg::sandbox::Usage>,
 	pub vfs: Option<std::sync::Arc<dyn tangram_server_vfs_core::Provider>>,
 }

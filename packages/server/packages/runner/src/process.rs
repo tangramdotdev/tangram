@@ -2671,37 +2671,14 @@ impl Component {
 			})
 			.collect::<Vec<tg::Referent<tg::artifact::Id>>>();
 
-		// Track each artifact's verified subtree token for store path checkin.
-		let permissions =
-			tg::authorization::permission::Set::from(tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Subtree,
-			));
-		let tokens = artifacts.iter().flat_map(|artifact| {
-			artifact
-				.options
-				.tokens
-				.local_authorization()
-				.iter()
-				.filter_map(move |token| {
-					let resource =
-						tg::Selector::Id(tg::object::Id::from(artifact.node.clone()).into());
-					session
-						.server
-						.components
-						.authorization
-						.authorize_token(session, &resource, permissions, token)
-						.then(|| (artifact.node.clone(), token.clone()))
-				})
-		});
-		let mut state = session
+		let state = session
 			.server
 			.components
 			.runner
 			.state()
 			.sandboxes
-			.get_mut_by_id(sandbox)
+			.get_by_id(sandbox)
 			.ok_or_else(|| tg::error!(%sandbox, "failed to find the sandbox"))?;
-		state.tokens.extend(tokens);
 		let destination = Destination::Store(Origin::Sandbox(*state.key()));
 		drop(state);
 
