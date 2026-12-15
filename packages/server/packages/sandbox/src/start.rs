@@ -1,9 +1,7 @@
 use {
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _, stream::FuturesUnordered},
-	std::collections::BTreeSet,
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
 	tangram_http::{
 		body::Boxed as BoxBody,
 		request::Ext as _,
@@ -249,11 +247,7 @@ impl Component {
 					Some(indexed) if stopped(&indexed) => Some(indexed),
 					_ => {
 						// Await the index writes, because the holder's write of the stop may not be applied yet.
-						let arg = tg::index::Arg {
-							updates: Some(BTreeSet::new()),
-							..Default::default()
-						};
-						session.index(arg).await?.try_last().await?;
+						session.wait_for_index_writes().await?;
 						self.try_get_sandbox_from_index(session, id).await?
 					},
 				};

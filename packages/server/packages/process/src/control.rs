@@ -3,12 +3,9 @@ use {
 	dashmap::DashSet,
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::BoxStream},
 	num::ToPrimitive as _,
-	std::{collections::BTreeSet, ops::ControlFlow, sync::Arc},
+	std::{ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
-	tangram_futures::{
-		stream::{Ext as _, TryExt as _},
-		task::Task,
-	},
+	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{
 		body::Boxed as BoxBody,
 		request::Ext as _,
@@ -161,18 +158,7 @@ impl Component {
 		match arg.mode {
 			tg::process::control::Mode::Resume { .. } => {
 				if local_process_control {
-					let arg = tg::index::Arg {
-						updates: Some(BTreeSet::new()),
-						..Default::default()
-					};
-					process_session
-						.server
-						.components
-						.indexer
-						.index(&process_session, arg)
-						.await?
-						.try_last()
-						.await?;
+					process_session.wait_for_index_writes().await?;
 				}
 				let process = self.get_process_from_index(&process_session, &id).await?;
 				process
