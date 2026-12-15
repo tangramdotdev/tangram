@@ -44,7 +44,7 @@ impl State {
 				root.availability.subtree,
 				self.arg.eager,
 				id,
-				root.tokens.local_entry(),
+				root.tokens.local_authorization().to_vec(),
 				subject,
 				root.kind,
 			)?;

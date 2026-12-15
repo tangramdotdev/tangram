@@ -15,9 +15,12 @@ impl Component {
 		let tokens = node.options.tokens.clone();
 		match &node.node {
 			tg::Selector::Id(id) => {
-				let mut local_tokens = arg.root_tokens(&node.node).local_entry();
-				local_tokens.inherit(&root.tokens.local_entry());
-				let remote_tokens = tokens.local_entry();
+				let mut local_tokens = arg.root_tokens(&node.node).local_authorization().to_vec();
+				tg::authorization::tokens::inherit(
+					&mut local_tokens,
+					root.tokens.local_authorization(),
+				);
+				let remote_tokens = tokens.local_authorization().to_vec();
 				{
 					let mut graph = graph.lock().unwrap();
 					graph.insert_local_root(id.clone());

@@ -26,8 +26,8 @@ async fn joining_a_sync_requires_its_proof() -> tg::Result<()> {
 	let token = referent
 		.options
 		.tokens
-		.local()
-		.and_then(|entry| entry.authorization.first())
+		.local_authorization()
+		.first()
 		.ok_or_else(|| tg::error!("expected the sync's proof"))?
 		.to_string();
 	let index = token.len() - 2;
@@ -39,12 +39,9 @@ async fn joining_a_sync_requires_its_proof() -> tg::Result<()> {
 	let mut forged = token.clone();
 	forged.replace_range(index..=index, replacement);
 	let forged = forged.parse::<tg::authorization::Token>()?;
-	let entry = tg::authorization::tokens::Entry {
-		authorization: vec![forged],
-	};
 	let forged = tg::Referent::with_node_and_tokens(
 		referent.node.clone(),
-		tg::authorization::Tokens::with_local_entry(entry),
+		tg::authorization::Tokens::with_authorization([forged]),
 	);
 
 	// Joining with the ID alone, another sync's proof, or the forged proof is rejected.

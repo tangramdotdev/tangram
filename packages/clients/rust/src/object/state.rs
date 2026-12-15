@@ -306,7 +306,7 @@ impl State {
 		.then(|| tg::Id::from(self.id()));
 		let mut tokens = tg::authorization::Tokens::default();
 		for location in locations {
-			let mut entry = tg::authorization::tokens::Entry::default();
+			let mut entry = Vec::new();
 			let mut visited = BTreeSet::new();
 			let mut stack = vec![(self.clone(), false)];
 			while let Some((state, covered)) = stack.pop() {
@@ -323,12 +323,9 @@ impl State {
 				let mut covered = covered;
 				if let (Some(id), Some(state_entry)) = (&id, inner.tokens.get(&location)) {
 					if !covered {
-						entry
-							.authorization
-							.extend(state_entry.authorization.iter().cloned());
+						entry.extend_from_slice(state_entry);
 					}
 					covered |= state_entry
-						.authorization
 						.iter()
 						.any(|token| token.authorizes_object_subtree(id));
 				}
@@ -337,7 +334,7 @@ impl State {
 					stack.extend(states.iter().map(|child| (child.clone(), covered)));
 				}
 			}
-			entry.normalize(root.as_ref());
+			tg::authorization::tokens::normalize(&mut entry, root.as_ref());
 			if !entry.is_empty() {
 				tokens.set(location, entry);
 			}

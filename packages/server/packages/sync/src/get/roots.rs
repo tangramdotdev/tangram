@@ -173,8 +173,8 @@ impl Component {
 				if runner.is_none() && root.principal == session.context.principal {
 					get.graph.lock().unwrap().update_root_tokens(
 						id,
-						&root.tokens.local_entry(),
-						&node.options.tokens.local_entry(),
+						root.tokens.local_authorization(),
+						node.options.tokens.local_authorization(),
 					);
 				}
 				checks.push(check(session, runner.as_ref(), root));
@@ -235,21 +235,23 @@ impl Component {
 					.queue
 					.promote(&(key.0.clone(), subject.clone()), request.order);
 				let remote_tokens = if let Some(location) = &state.source {
-					request.tokens.for_location(location).local_entry()
+					request
+						.tokens
+						.for_location(location)
+						.local_authorization()
+						.to_vec()
 				} else if runner.is_none() && key.1 == session.context.principal.to_subject() {
 					get.graph
 						.lock()
 						.unwrap()
 						.get_node_remote_tokens(&key.0.clone().into())
 				} else {
-					tg::authorization::tokens::Entry::default()
+					Vec::new()
 				};
 				let local_tokens = if runner.is_some() {
-					tg::authorization::tokens::Entry {
-						authorization: exact(&request.tokens, &key.0),
-					}
+					exact(&request.tokens, &key.0)
 				} else {
-					request.tokens.local_entry()
+					request.tokens.local_authorization().to_vec()
 				};
 				let node = crate::queue::ObjectNode {
 					descendants: request.subtree(),
@@ -331,11 +333,8 @@ impl Component {
 						continue;
 					};
 					if !tokens.is_empty() {
-						let entry = tg::authorization::tokens::Entry {
-							authorization: tokens,
-						};
 						Arc::make_mut(&mut request.tokens)
-							.inherit(&tg::authorization::Tokens::with_local_entry(entry));
+							.inherit(&tg::authorization::Tokens::with_authorization(tokens));
 					}
 					state.verify.insert(key);
 				},
@@ -1468,9 +1467,9 @@ mod tests {
 				eager: false,
 				id: key.0.clone(),
 				kind: None,
-				local_tokens: tg::authorization::tokens::Entry::default(),
+				local_tokens: Vec::new(),
 				parent: None,
-				remote_tokens: tg::authorization::tokens::Entry::default(),
+				remote_tokens: Vec::new(),
 				subject: Some(key.1.clone()),
 			};
 			let id = (node.id.clone(), node.subject.clone());

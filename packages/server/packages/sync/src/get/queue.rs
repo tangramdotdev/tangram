@@ -134,8 +134,8 @@ impl Component {
 		state: &State,
 		eager: bool,
 		id: tg::Id,
-		local_tokens: tg::authorization::tokens::Entry,
-		remote_tokens: tg::authorization::tokens::Entry,
+		local_tokens: Vec<tg::authorization::Token>,
+		remote_tokens: Vec<tg::authorization::Token>,
 	) -> tg::Result<()> {
 		let requested = state.graph.lock().unwrap().update_node_local_requested(
 			&id,
@@ -155,7 +155,7 @@ impl Component {
 			eager,
 			priority: tg::sync::Priority::Normal,
 			selector,
-			tokens: tg::authorization::Tokens::with_local_entry(remote_tokens),
+			tokens: tg::authorization::Tokens::with_authorization(remote_tokens),
 		});
 		state
 			.sender
@@ -270,7 +270,7 @@ impl Component {
 						eager: node.eager,
 						priority: order.0,
 						selector: tg::Selector::Id(node.id.clone().into()),
-						tokens: tg::authorization::Tokens::with_local_entry(node.remote_tokens),
+						tokens: tg::authorization::Tokens::with_authorization(node.remote_tokens),
 					});
 					state
 						.sender
@@ -306,7 +306,7 @@ impl Component {
 
 					// Report the node before requesting its children so the sender can discover their edges without resending it.
 					let tokens = if !subtree && subject.is_none() && node.descendants {
-						tg::authorization::Tokens::with_local_entry(node.remote_tokens.clone())
+						tg::authorization::Tokens::with_authorization(node.remote_tokens.clone())
 					} else {
 						tg::authorization::Tokens::default()
 					};
@@ -566,7 +566,9 @@ impl Component {
 						eager: node.eager,
 						priority: tg::sync::Priority::Normal,
 						selector: tg::Selector::Id(node.id.clone().into()),
-						tokens: tg::authorization::Tokens::with_local_entry(remote_tokens.clone()),
+						tokens: tg::authorization::Tokens::with_authorization(
+							remote_tokens.clone(),
+						),
 					});
 					state
 						.sender
@@ -692,8 +694,8 @@ impl Component {
 		id: &tg::object::Id,
 		data: &tg::object::Data,
 		kind: Option<crate::graph::ObjectKind>,
-		local_tokens: &tg::authorization::tokens::Entry,
-		remote_tokens: &tg::authorization::tokens::Entry,
+		local_tokens: &[tg::authorization::Token],
+		remote_tokens: &[tg::authorization::Token],
 	) {
 		let mut children = BTreeSet::new();
 		data.children(&mut children);
@@ -705,9 +707,9 @@ impl Component {
 				eager: state.arg.eager,
 				id: object,
 				kind,
-				local_tokens: local_tokens.clone(),
+				local_tokens: local_tokens.to_vec(),
 				parent: Some(id.clone().into()),
-				remote_tokens: remote_tokens.clone(),
+				remote_tokens: remote_tokens.to_vec(),
 			}));
 	}
 
@@ -716,8 +718,8 @@ impl Component {
 		id: &tg::process::Id,
 		data: &tg::process::Data,
 		availability: &tg::process::Availability,
-		local_tokens: &tg::authorization::tokens::Entry,
-		remote_tokens: &tg::authorization::tokens::Entry,
+		local_tokens: &[tg::authorization::Token],
+		remote_tokens: &[tg::authorization::Token],
 	) {
 		// Only the subtree requirements apply to the children.
 		let goal = state
@@ -736,9 +738,9 @@ impl Component {
 					descendants: true,
 					eager: state.arg.eager,
 					id: child.process.node.clone(),
-					local_tokens: local_tokens.clone(),
+					local_tokens: local_tokens.to_vec(),
 					parent: Some(id.clone()),
-					remote_tokens: remote_tokens.clone(),
+					remote_tokens: remote_tokens.to_vec(),
 				});
 			}
 		}
@@ -752,9 +754,9 @@ impl Component {
 					eager: state.arg.eager,
 					id: command.node,
 					kind: Some(crate::graph::ObjectKind::Command),
-					local_tokens: local_tokens.clone(),
+					local_tokens: local_tokens.to_vec(),
 					parent: Some(id.clone().into()),
-					remote_tokens: remote_tokens.clone(),
+					remote_tokens: remote_tokens.to_vec(),
 				};
 				state.queue.enqueue_object(node);
 			}
@@ -777,9 +779,9 @@ impl Component {
 							eager: state.arg.eager,
 							id: object,
 							kind: Some(crate::graph::ObjectKind::Error),
-							local_tokens: local_tokens.clone(),
+							local_tokens: local_tokens.to_vec(),
 							parent: Some(id.clone().into()),
-							remote_tokens: remote_tokens.clone(),
+							remote_tokens: remote_tokens.to_vec(),
 						}));
 				},
 				tg::Either::Right(error) => {
@@ -789,9 +791,9 @@ impl Component {
 						eager: state.arg.eager,
 						id: error.clone().into(),
 						kind: Some(crate::graph::ObjectKind::Error),
-						local_tokens: local_tokens.clone(),
+						local_tokens: local_tokens.to_vec(),
 						parent: Some(id.clone().into()),
-						remote_tokens: remote_tokens.clone(),
+						remote_tokens: remote_tokens.to_vec(),
 					};
 					state.queue.enqueue_object(node);
 				},
@@ -809,9 +811,9 @@ impl Component {
 				eager: state.arg.eager,
 				id: log.node.into(),
 				kind: Some(crate::graph::ObjectKind::Log),
-				local_tokens: local_tokens.clone(),
+				local_tokens: local_tokens.to_vec(),
 				parent: Some(id.clone().into()),
-				remote_tokens: remote_tokens.clone(),
+				remote_tokens: remote_tokens.to_vec(),
 			};
 			state.queue.enqueue_object(node);
 		}
@@ -830,9 +832,9 @@ impl Component {
 					eager: state.arg.eager,
 					id: object,
 					kind: Some(crate::graph::ObjectKind::Output),
-					local_tokens: local_tokens.clone(),
+					local_tokens: local_tokens.to_vec(),
 					parent: Some(id.clone().into()),
-					remote_tokens: remote_tokens.clone(),
+					remote_tokens: remote_tokens.to_vec(),
 				}));
 		}
 	}

@@ -1618,12 +1618,12 @@ impl Component {
 			return;
 		}
 		let inherit = |tokens: &mut tg::authorization::Tokens| {
-			let Some(entry) = tokens.get(destination).cloned() else {
+			let Some(entry) = tokens.get(destination) else {
 				return;
 			};
-			let mut local = tokens.local_entry();
-			local.inherit(&entry);
-			tokens.set(tg::Location::Local(tg::location::Local::default()), local);
+			let mut local = tokens.local_authorization().to_vec();
+			local.extend_from_slice(entry);
+			tokens.set_local(local);
 		};
 		inherit(&mut data.command.options.tokens);
 		if let tg::Either::Left(command) = &mut data.command.node {

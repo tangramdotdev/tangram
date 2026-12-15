@@ -488,7 +488,7 @@ impl Component {
 		// An inherited authorization token can cover objects outside this result, and foreign local tokens must not be retained.
 		let original = std::mem::take(tokens);
 		for (location, entry) in original.iter() {
-			for token in &entry.authorization {
+			for token in entry {
 				if token.body.resource == tg::Id::from(id.clone())
 					&& (token.body.sync.is_none() || retain_sync)
 					&& (!location.is_local()

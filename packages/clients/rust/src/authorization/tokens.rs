@@ -16,89 +16,103 @@ use {crate::prelude::*, std::collections::BTreeMap};
 )]
 #[serde(transparent)]
 #[tangram_serialize(transparent)]
-pub struct Tokens {
-	map: BTreeMap<tg::Location, Entry>,
+pub struct Tokens(BTreeMap<tg::Location, Vec<tg::authorization::Token>>);
+
+/// Merge the tokens for one location and discard redundant proofs.
+pub fn inherit(tokens: &mut Vec<tg::authorization::Token>, parent: &[tg::authorization::Token]) {
+	tokens.extend_from_slice(parent);
+	normalize(tokens, None);
 }
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	Eq,
-	Hash,
-	Ord,
-	PartialEq,
-	PartialOrd,
-	serde::Deserialize,
-	serde::Serialize,
-	tangram_serialize::Deserialize,
-	tangram_serialize::Serialize,
-)]
-#[serde(transparent)]
-#[tangram_serialize(transparent)]
-pub struct Entry {
-	pub authorization: Vec<tg::authorization::Token>,
+/// Normalize the tokens for one location, optionally pruning proofs redundant for the receiving object.
+pub fn normalize(tokens: &mut Vec<tg::authorization::Token>, resource: Option<&tg::Id>) {
+	if tokens.len() <= 1 {
+		return;
+	}
+	// Keep the proofs for distinct syncs independent, even when a bearer token authorizes the same object.
+	let mut groups = BTreeMap::new();
+	for token in tokens.iter() {
+		let key = (&token.body.resource, token.body.scope());
+		groups.entry(key).or_insert_with(Vec::new).push(token);
+	}
+
+	// A subtree token on the receiving object replaces inherited tokens within its scope.
+	let subtree = tg::authorization::Permission::Object(
+		tg::authorization::permission::object::Permission::Subtree,
+	);
+	let scopes = tokens
+		.iter()
+		.filter(|token| resource.is_some_and(|id| token.authorizes(id, subtree)))
+		.map(|token| token.body.scope())
+		.collect::<std::collections::BTreeSet<_>>();
+	let mut retained = Vec::new();
+	for ((id, scope), mut group) in groups {
+		if resource.is_some_and(|resource| resource != id)
+			&& (scopes.contains(&None) || scopes.contains(&scope))
+		{
+			continue;
+		}
+		group.sort_by_cached_key(|token| {
+			(std::cmp::Reverse(token.body.expires_at), token.to_string())
+		});
+		let mut proofs: Vec<&tg::authorization::Token> = Vec::new();
+		for &token in &group {
+			if proofs.iter().any(|proof| proof.covers(token)) {
+				continue;
+			}
+			proofs.retain(|proof| {
+				(scope.is_some() && proof.body.expires_at > token.body.expires_at)
+					|| !token.covers(proof)
+			});
+			proofs.push(token);
+		}
+		retained.extend(proofs.into_iter().cloned());
+	}
+	retained.sort_by_cached_key(ToString::to_string);
+	*tokens = retained;
 }
 
 impl Tokens {
 	#[must_use]
-	pub fn with_local(token: Option<Entry>) -> Self {
+	pub fn with_authorization(
+		authorization: impl IntoIterator<Item = tg::authorization::Token>,
+	) -> Self {
 		let mut tokens = Self::default();
-		if let Some(token) = token {
-			tokens.set_local(token);
+		let local = authorization.into_iter().collect::<Vec<_>>();
+		if !local.is_empty() {
+			tokens.set_local(local);
 		}
 		tokens
 	}
 
 	#[must_use]
-	pub fn with_local_entry(entry: Entry) -> Self {
-		Self::with_local((!entry.is_empty()).then_some(entry))
-	}
-
-	#[must_use]
-	pub fn local_entry(&self) -> Entry {
-		self.local().cloned().unwrap_or_default()
-	}
-
-	#[must_use]
-	pub fn get(&self, location: &tg::Location) -> Option<&Entry> {
+	pub fn get(&self, location: &tg::Location) -> Option<&[tg::authorization::Token]> {
 		let location = location.clone().without_region();
-		self.map.get(&location)
+		self.0.get(&location).map(Vec::as_slice)
 	}
 
-	pub fn iter(&self) -> impl Iterator<Item = (&tg::Location, &Entry)> {
-		self.map.iter()
-	}
-
-	#[must_use]
-	pub fn local(&self) -> Option<&Entry> {
-		self.get(&tg::Location::Local(tg::location::Local::default()))
+	pub fn iter(&self) -> impl Iterator<Item = (&tg::Location, &[tg::authorization::Token])> {
+		self.0
+			.iter()
+			.map(|(location, tokens)| (location, tokens.as_slice()))
 	}
 
 	#[must_use]
 	pub fn is_empty(&self) -> bool {
-		self.map.values().all(Entry::is_empty)
+		self.0.values().all(Vec::is_empty)
 	}
 
 	pub fn clear(&mut self) {
-		self.map.clear();
+		self.0.clear();
 	}
 
-	pub fn clear_authorization(&mut self) {
-		for entry in self.map.values_mut() {
-			entry.authorization.clear();
-		}
-		self.map.retain(|_, entry| !entry.is_empty());
+	pub fn set(&mut self, location: tg::Location, mut tokens: Vec<tg::authorization::Token>) {
+		normalize(&mut tokens, None);
+		self.0.insert(location.without_region(), tokens);
 	}
 
-	pub fn set(&mut self, location: tg::Location, mut token: Entry) {
-		token.normalize(None);
-		let location = location.without_region();
-		self.map.insert(location, token);
-	}
-
-	pub fn set_local(&mut self, token: Entry) {
-		self.set(tg::Location::Local(tg::location::Local::default()), token);
+	pub fn set_local(&mut self, tokens: Vec<tg::authorization::Token>) {
+		self.set(tg::Location::Local(tg::location::Local::default()), tokens);
 	}
 
 	pub fn inherit(&mut self, parent: &Self) {
@@ -106,53 +120,57 @@ impl Tokens {
 	}
 
 	pub fn inherit_with_resource(&mut self, parent: &Self, resource: Option<&tg::Id>) {
-		self.extend(parent, resource);
-		self.normalize(resource);
-	}
-
-	/// Add the tokens of a parent that normalization for a resource can keep, without normalizing.
-	fn extend(&mut self, parent: &Self, resource: Option<&tg::Id>) {
-		for (location, token) in parent.iter() {
-			if token.is_empty() {
+		for (location, incoming) in parent.iter() {
+			if incoming.is_empty() {
 				continue;
 			}
-			let entry = self.map.entry(location.clone()).or_default();
-			entry.extend(token, resource);
+			let tokens = self.0.entry(location.clone()).or_default();
+
+			// Skip inherited proofs that normalization would discard when a token authorizes the receiving object's subtree.
+			if let Some(resource) = resource
+				&& tokens
+					.iter()
+					.chain(incoming)
+					.any(|token| token.authorizes_object_subtree(resource))
+			{
+				tokens.extend(
+					incoming
+						.iter()
+						.filter(|token| token.body.resource == *resource)
+						.cloned(),
+				);
+			} else {
+				tokens.extend_from_slice(incoming);
+			}
 		}
+		self.normalize(resource);
 	}
 
 	/// Normalize each location independently, optionally pruning proofs redundant for the receiving object.
 	pub fn normalize(&mut self, resource: Option<&tg::Id>) {
-		for entry in self.map.values_mut() {
-			entry.normalize(resource);
+		for tokens in self.0.values_mut() {
+			normalize(tokens, resource);
 		}
-		self.map.retain(|_, entry| !entry.is_empty());
+		self.0.retain(|_, tokens| !tokens.is_empty());
 	}
 
 	#[must_use]
 	pub fn for_location(&self, location: &tg::Location) -> Self {
-		Self::with_local(self.get(location).cloned())
+		let mut tokens = Self::default();
+		if let Some(entry) = self.get(location) {
+			tokens.set_local(entry.to_vec());
+		}
+		tokens
 	}
 
-	pub fn remove_local(&mut self) -> Option<Entry> {
-		self.map
+	pub fn remove_local(&mut self) -> Option<Vec<tg::authorization::Token>> {
+		self.0
 			.remove(&tg::Location::Local(tg::location::Local::default()))
 	}
 
 	#[must_use]
-	pub fn with_authorization(
-		authorization: impl IntoIterator<Item = tg::authorization::Token>,
-	) -> Self {
-		let entry = Entry {
-			authorization: authorization.into_iter().collect(),
-		};
-		Self::with_local_entry(entry)
-	}
-
-	#[must_use]
 	pub fn authorization(&self, location: &tg::Location) -> &[tg::authorization::Token] {
-		self.get(location)
-			.map_or(&[], |entry| entry.authorization.as_slice())
+		self.get(location).unwrap_or_default()
 	}
 
 	#[must_use]
@@ -165,106 +183,13 @@ impl Tokens {
 		location: tg::Location,
 		token: tg::authorization::Token,
 	) {
-		let entry = self.map.entry(location.without_region()).or_default();
-		entry.authorization.push(token);
-		entry.normalize(None);
+		let tokens = self.0.entry(location.without_region()).or_default();
+		tokens.push(token);
+		normalize(tokens, None);
 	}
 
 	pub fn insert_local_authorization(&mut self, token: tg::authorization::Token) {
 		self.insert_authorization(tg::Location::Local(tg::location::Local::default()), token);
-	}
-
-	pub fn remove_local_authorization(&mut self) -> Vec<tg::authorization::Token> {
-		let location = tg::Location::Local(tg::location::Local::default());
-		let Some(entry) = self.map.get_mut(&location) else {
-			return Vec::new();
-		};
-		let tokens = std::mem::take(&mut entry.authorization);
-		if entry.is_empty() {
-			self.map.remove(&location);
-		}
-		tokens
-	}
-}
-
-impl Entry {
-	#[must_use]
-	pub fn is_empty(&self) -> bool {
-		self.authorization.is_empty()
-	}
-
-	pub fn inherit(&mut self, parent: &Self) {
-		self.authorization
-			.extend(parent.authorization.iter().cloned());
-		self.normalize(None);
-	}
-
-	/// Add the tokens of a parent that normalization for a resource can keep, without normalizing. When a token of either entry authorizes the resource's subtree, normalization keeps only the tokens of the resource, and it compares tokens only within one resource, so the parent's other tokens cannot change the result.
-	fn extend(&mut self, parent: &Self, resource: Option<&tg::Id>) {
-		let resource = resource.filter(|resource| {
-			self.authorization
-				.iter()
-				.chain(&parent.authorization)
-				.any(|token| token.authorizes_object_subtree(resource))
-		});
-		if let Some(resource) = resource {
-			let tokens = parent
-				.authorization
-				.iter()
-				.filter(|token| token.body.resource == *resource);
-			self.authorization.extend(tokens.cloned());
-		} else {
-			self.authorization
-				.extend(parent.authorization.iter().cloned());
-		}
-	}
-
-	pub fn normalize(&mut self, resource: Option<&tg::Id>) {
-		if self.authorization.len() <= 1 {
-			return;
-		}
-		// Keep the proofs for distinct syncs independent, even when a bearer token authorizes the same object.
-		let mut groups = BTreeMap::new();
-		for token in &self.authorization {
-			let key = (&token.body.resource, token.body.scope());
-			groups.entry(key).or_insert_with(Vec::new).push(token);
-		}
-
-		// A subtree token on the receiving object replaces inherited tokens within its scope.
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		let scopes = self
-			.authorization
-			.iter()
-			.filter(|token| resource.is_some_and(|id| token.authorizes(id, subtree)))
-			.map(|token| token.body.scope())
-			.collect::<std::collections::BTreeSet<_>>();
-		let mut retained = Vec::new();
-		for ((id, scope), mut group) in groups {
-			if resource.is_some_and(|resource| resource != id)
-				&& (scopes.contains(&None) || scopes.contains(&scope))
-			{
-				continue;
-			}
-			group.sort_by_cached_key(|token| {
-				(std::cmp::Reverse(token.body.expires_at), token.to_string())
-			});
-			let mut proofs: Vec<&tg::authorization::Token> = Vec::new();
-			for &token in &group {
-				if proofs.iter().any(|proof| proof.covers(token)) {
-					continue;
-				}
-				proofs.retain(|proof| {
-					(scope.is_some() && proof.body.expires_at > token.body.expires_at)
-						|| !token.covers(proof)
-				});
-				proofs.push(token);
-			}
-			retained.extend(proofs.into_iter().cloned());
-		}
-		retained.sort_by_cached_key(ToString::to_string);
-		self.authorization = retained;
 	}
 }
 
@@ -302,10 +227,7 @@ mod tests {
 				sync: None,
 			};
 			let authorization = tg::authorization::Token::sign(body, &key).unwrap();
-			let entry = Entry {
-				authorization: vec![authorization, sync],
-			};
-			let tokens = Tokens::with_local_entry(entry);
+			let tokens = Tokens::with_authorization([authorization, sync]);
 			expected.inherit(&tokens);
 			child.state().set_tokens(tokens);
 		}
@@ -319,10 +241,10 @@ mod tests {
 			inputs.clone().into(),
 		)]));
 		let tokens = wrapper.to_referent().options.tokens;
-		let entry = tokens.local().unwrap();
-		assert_eq!(entry.authorization.len(), 4);
+		let entry = tokens.local_authorization();
+		assert_eq!(entry.len(), 4);
 		for token in expected.local_authorization() {
-			assert!(entry.authorization.contains(token));
+			assert!(entry.contains(token));
 		}
 		assert!(wrapper.state().tokens().is_empty());
 		assert!(inputs.state().tokens().is_empty());
@@ -430,10 +352,7 @@ mod tests {
 			sync: None,
 		};
 		let authorization = tg::authorization::Token::sign(body, &key).unwrap();
-		let entry = Entry {
-			authorization: vec![sync.clone()],
-		};
-		let parent = Tokens::with_local(Some(entry));
+		let parent = Tokens::with_authorization([sync.clone()]);
 		let mut child = Tokens::with_authorization(Some(authorization.clone()));
 		child.inherit(&parent);
 		assert_eq!(child.local_authorization().len(), 2);
@@ -444,15 +363,21 @@ mod tests {
 			region: Some("west".into()),
 		});
 		let mut tokens = Tokens::default();
-		tokens.set(remote.clone(), child.local().unwrap().clone());
+		tokens.set(remote.clone(), child.local_authorization().to_vec());
 		assert_eq!(tokens.for_location(&remote), child);
+		let expected = BTreeMap::from([(
+			remote.without_region(),
+			child.local_authorization().to_vec(),
+		)]);
 		let json = serde_json::to_value(&tokens).unwrap();
+		assert_eq!(json, serde_json::to_value(&expected).unwrap());
 		assert_eq!(serde_json::from_value::<Tokens>(json).unwrap(), tokens);
 		let bytes = tangram_serialize::to_vec(&tokens).unwrap();
 		assert_eq!(
 			tangram_serialize::from_slice::<Tokens>(&bytes).unwrap(),
 			tokens
 		);
+		assert_eq!(bytes, tangram_serialize::to_vec(&expected).unwrap());
 		let reference = tg::Referent::with_node_and_tokens(tg::Id::from(id), tokens);
 		assert_eq!(
 			reference
@@ -468,11 +393,11 @@ mod tests {
 			sync
 		);
 		let mut tokens = child.clone();
-		let removed = tokens.remove_local_authorization();
+		let removed = tokens.remove_local().unwrap_or_default();
 		assert_eq!(removed, child.local_authorization());
 		assert!(tokens.is_empty());
 		tokens.inherit(&child);
-		tokens.clear_authorization();
+		tokens.clear();
 		assert_eq!(tokens.local_authorization(), []);
 
 		let body = tg::authorization::Body {
@@ -488,11 +413,11 @@ mod tests {
 		let other_sync = tg::authorization::Token::sign(body, &key).unwrap();
 		let mut other_authorization = authorization.clone();
 		other_authorization.body.resource = tg::Id::new_blake3(tg::id::Kind::File, b"other");
-		let entry = Entry {
-			authorization: vec![other_authorization.clone(), other_sync.clone()],
-		};
 		let mut tokens = child;
-		tokens.inherit(&Tokens::with_local_entry(entry));
+		tokens.inherit(&Tokens::with_authorization([
+			other_authorization.clone(),
+			other_sync.clone(),
+		]));
 		let mut expected = [authorization, other_authorization, sync, other_sync];
 		expected.sort_by_cached_key(ToString::to_string);
 		assert_eq!(tokens.local_authorization(), &expected);
@@ -662,11 +587,9 @@ mod tests {
 				normalized.local_authorization(),
 				std::slice::from_ref(&tokens[0])
 			);
-			let mut entry = Entry {
-				authorization: authorization.to_vec(),
-			};
-			entry.normalize(None);
-			assert_eq!(entry.authorization, normalized.local_authorization());
+			let mut entry = authorization.to_vec();
+			normalize(&mut entry, None);
+			assert_eq!(entry, normalized.local_authorization());
 			let mut sequential = Tokens::default();
 			for index in order {
 				sequential.inherit(&Tokens::with_authorization([tokens[index].clone()]));
@@ -722,10 +645,8 @@ mod tests {
 		let expected = |target: &Tokens, parent: &Tokens, context: Option<&tg::Id>| {
 			let mut output = target.clone();
 			for (location, entry) in parent.iter() {
-				let target = output.map.entry(location.clone()).or_default();
-				target
-					.authorization
-					.extend(entry.authorization.iter().cloned());
+				let target = output.0.entry(location.clone()).or_default();
+				target.extend_from_slice(entry);
 			}
 			output.normalize(context);
 			output
@@ -776,18 +697,16 @@ mod tests {
 		let parent_a = token_with_subject(parent.clone(), sync_a);
 		let other_b = token_with_subject(other.clone(), sync_b);
 		let parent_unconditional = proof(parent, 100);
-		let mut entry = Entry {
-			authorization: vec![
-				child_a.clone(),
-				parent_a,
-				other_b.clone(),
-				parent_unconditional.clone(),
-			],
-		};
-		entry.normalize(Some(&child));
+		let mut entry = vec![
+			child_a.clone(),
+			parent_a,
+			other_b.clone(),
+			parent_unconditional.clone(),
+		];
+		normalize(&mut entry, Some(&child));
 		let mut expected = vec![child_a, other_b, parent_unconditional];
 		expected.sort_by_cached_key(ToString::to_string);
-		assert_eq!(entry.authorization, expected);
+		assert_eq!(entry, expected);
 	}
 
 	fn inputs(resources: &[&tg::Id]) -> Vec<Tokens> {

@@ -249,7 +249,7 @@ impl Component {
 		};
 		if trusted {
 			// Trust the remote tokens by signing their exact permissions locally.
-			for token in &entry.authorization {
+			for token in &entry {
 				if token.body.sync.is_some() || token.body.resource.kind() == tg::id::Kind::Sync {
 					continue;
 				}
@@ -264,7 +264,7 @@ impl Component {
 				}
 			}
 		}
-		for token in entry.authorization {
+		for token in entry {
 			tokens.insert_authorization(location.clone(), token);
 		}
 		Ok(())
