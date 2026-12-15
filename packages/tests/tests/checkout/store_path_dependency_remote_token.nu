@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Check out a file that depends on a cached remote output using only the token from the cache hit.
+# Check out a file that depends on a cached remote output, then separately check out the output's unread lib directory.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -28,7 +28,7 @@ let path = artifact {
 	tangram.ts: '
 		export const child = () => tg.directory({ lib: tg.directory({ "libfoo.so.1": tg.file("foo") }) });
 
-		export default async function () {
+		export async function root() {
 			const output = tg.Directory.expect(await tg.build(child).cached(true));
 			return tg.build`
 				set -e
@@ -36,6 +36,17 @@ let path = artifact {
 				file=$(tg put "tg.file({ \\"contents\\": tg.blob(\\"bar\\"), \\"dependencies\\": { \\"\${reference%%\\?*}\\": { \\"node\\": $reference } } })")
 				tg checkout "$file"
 				tg checkout --dependencies=false --force "$file" --path "$PWD/checkout"
+			`.env({ OUTPUT: output });
+		}
+
+		export async function subpath() {
+			const output = tg.Directory.expect(await tg.build(child).cached(true));
+			return tg.build`
+				set -e
+				reference=$(tg checkin "$OUTPUT/lib")
+				tg checkout "$reference" --path "$PWD/checkout"
+				read -r contents < "$PWD/checkout/libfoo.so.1" || :
+				test "$contents" = foo
 			`.env({ OUTPUT: output });
 		}
 	'
@@ -48,10 +59,12 @@ let builder = server spawn --name builder --config {
 tg --url $builder.url build --remote --public --user $alice.user.id $'($path)#child' | ignore
 tg --url $remote.url --token $root_token index
 
-# Build on a fresh anonymous local server whose default remote is trusted and whose sandboxes read artifacts through the VFS.
-let local = server spawn --name local --config {
-	remotes: { default: { trusted: true, url: $remote.url } },
-	vfs: true,
+# Use a fresh server for each case so the first checkout cannot populate the second server's cache.
+for export in [root subpath] {
+	let local = server spawn --name $'local_($export)' --config {
+		remotes: { default: { trusted: true, url: $remote.url } },
+		vfs: true,
+	}
+	let output = tg --url $local.url build $'($path)#($export)' | complete
+	success $output $'the ($export) checkout should succeed without a permission search'
 }
-let output = tg --url $local.url build $path | complete
-success $output 'the process should check out the file'

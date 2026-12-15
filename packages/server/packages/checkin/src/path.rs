@@ -125,6 +125,7 @@ impl Component {
 
 		// Resolve through artifact handles carrying the proof and the derived child tokens.
 		if !path.as_os_str().is_empty() {
+			let mut tokens = referent.options.tokens.clone();
 			let directory = tg::Artifact::with_referent(referent)
 				.try_unwrap_directory()
 				.ok()
@@ -137,7 +138,8 @@ impl Component {
 				.store_with_instance(session)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to store the resolved artifact"))?;
-			referent = tg::Referent::with_node(node);
+			tokens.inherit(&artifact.state().tokens());
+			referent = tg::Referent::with_node_and_tokens(node, tokens);
 			referent.options.id = Some(id.into());
 			referent.options.path = Some(path.to_owned());
 		}
