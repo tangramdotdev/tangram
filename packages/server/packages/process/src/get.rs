@@ -194,7 +194,7 @@ impl Component {
 		let mut output =
 			Self::create_process_get_output(session, id, data, Some(runner.location.clone()), None);
 		output.tokens = arg.tokens.clone();
-		output.tokens.remove_local_authorization();
+		output.tokens.remove_local();
 		let permissions = authorization.permissions;
 		Self::add_tokens_to_process_get_output(session, id, authorization, &mut output).await?;
 

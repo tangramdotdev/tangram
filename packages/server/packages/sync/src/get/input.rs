@@ -318,14 +318,12 @@ impl Component {
 					tg::Selector::Id(id) => match id.kind() {
 						tg::id::Kind::Process => {
 							let id = id.try_into()?;
-							let tokens = tg::authorization::tokens::Entry {
-								authorization: message.tokens,
-							};
-							state.graph.lock().unwrap().update_process_tokens(
-								&id,
-								&tokens,
-								&tg::authorization::tokens::Entry::default(),
-							);
+							let tokens = message.tokens;
+							state
+								.graph
+								.lock()
+								.unwrap()
+								.update_process_tokens(&id, &tokens, &[]);
 							if pending.missing(&id.clone().into())? {
 								continue;
 							}
@@ -336,14 +334,12 @@ impl Component {
 						},
 						kind if kind.is_object() => {
 							let id = id.try_into()?;
-							let tokens = tg::authorization::tokens::Entry {
-								authorization: message.tokens,
-							};
-							state.graph.lock().unwrap().update_object_tokens(
-								&id,
-								&tokens,
-								&tg::authorization::tokens::Entry::default(),
-							);
+							let tokens = message.tokens;
+							state
+								.graph
+								.lock()
+								.unwrap()
+								.update_object_tokens(&id, &tokens, &[]);
 							if pending.missing(&id.clone().into())? {
 								continue;
 							}
@@ -354,7 +350,7 @@ impl Component {
 										.events
 										.send(super::roots::Event::MissingObject(
 											(id.clone(), subject),
-											tokens.authorization.clone(),
+											tokens.clone(),
 										))
 										.ok();
 								}
@@ -501,7 +497,10 @@ impl Component {
 				let mut remote_tokens = graph.get_node_remote_tokens(&id);
 				if let Some((_, specifier)) = &ancestor {
 					let selector = tg::Selector::Specifier(specifier.clone());
-					local_tokens.inherit(&state.arg.root_tokens(&selector).local_entry());
+					tg::authorization::tokens::inherit(
+						&mut local_tokens,
+						state.arg.root_tokens(&selector).local_authorization(),
+					);
 					for root in state
 						.arg
 						.get
@@ -511,8 +510,14 @@ impl Component {
 						if let tg::Availability::Process(goal) = &root.availability {
 							graph.require_local_process(&id, goal);
 						}
-						local_tokens.inherit(&root.tokens.local_entry());
-						remote_tokens.inherit(&root.node.options.tokens.local_entry());
+						tg::authorization::tokens::inherit(
+							&mut local_tokens,
+							root.tokens.local_authorization(),
+						);
+						tg::authorization::tokens::inherit(
+							&mut remote_tokens,
+							root.node.options.tokens.local_authorization(),
+						);
 					}
 				}
 				let goal = graph.local_process_goal(&id);

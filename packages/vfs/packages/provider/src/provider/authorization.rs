@@ -37,7 +37,7 @@ impl Authorizations {
 	) {
 		let now = now();
 		for (location, entry) in tokens.iter() {
-			for token in &entry.authorization {
+			for token in entry {
 				if token.body.expires_at < now {
 					continue;
 				}
@@ -87,11 +87,7 @@ impl Authorizations {
 		for id in Self::path_ids(authority, id) {
 			if let Some(existing) = self.tokens.get(&id.into()) {
 				for (location, entry) in existing.iter() {
-					for token in entry
-						.authorization
-						.iter()
-						.filter(|token| token.body.expires_at >= now())
-					{
+					for token in entry.iter().filter(|token| token.body.expires_at >= now()) {
 						tokens.insert_authorization(location.clone(), token.clone());
 					}
 				}
@@ -159,11 +155,7 @@ impl Authorizations {
 		self.tokens.retain(|_, tokens| {
 			let mut retained = tg::authorization::Tokens::default();
 			for (location, entry) in tokens.iter() {
-				for token in entry
-					.authorization
-					.iter()
-					.filter(|token| token.body.expires_at >= now)
-				{
+				for token in entry.iter().filter(|token| token.body.expires_at >= now) {
 					retained.insert_authorization(location.clone(), token.clone());
 				}
 			}

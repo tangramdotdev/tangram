@@ -24,7 +24,7 @@ fn local_authorization_sync_token_collection_scales() {
 	let count = 4096_usize;
 	let arg = tg::sync::Arg::default();
 	let mut graph = Graph::new(&arg, false);
-	let mut expected = tg::authorization::tokens::Entry::default();
+	let mut expected = Vec::new();
 	let mut last = None;
 	for index in 0..count {
 		let id: tg::object::Id = tg::blob::Id::new(&index.to_le_bytes()).into();
@@ -39,11 +39,9 @@ fn local_authorization_sync_token_collection_scales() {
 			sync: None,
 		};
 		let token = tg::authorization::Token::sign(body, &key).unwrap();
-		let mut tokens = tg::authorization::tokens::Entry {
-			authorization: vec![token.clone()],
-		};
+		let mut tokens = vec![token.clone()];
 		if index == 0 {
-			tokens.authorization.push(sync.clone());
+			tokens.push(sync.clone());
 		}
 		let parents = index
 			.checked_sub(1)
@@ -59,11 +57,11 @@ fn local_authorization_sync_token_collection_scales() {
 		graph
 			.nodes
 			.insert(id.clone().into(), super::Node::Object(node));
-		expected.authorization = vec![token, sync.clone()];
+		expected = vec![token, sync.clone()];
 		last = Some(id);
 	}
 	let id = last.unwrap();
-	expected.normalize(Some(&id.clone().into()));
+	tg::authorization::tokens::normalize(&mut expected, Some(&id.clone().into()));
 	let started = std::time::Instant::now();
 	for _ in 0..16 {
 		let authorization = graph.get_object_local_authorization(&id, required);
@@ -100,9 +98,7 @@ fn ancestor_token_collection_scales() {
 			};
 			let token = tg::authorization::Token::sign(body, &key).unwrap();
 			expected.push(token.clone());
-			let tokens = tg::authorization::tokens::Entry {
-				authorization: vec![token],
-			};
+			let tokens = vec![token];
 			let parents = index
 				.checked_sub(1)
 				.map(super::Parent::Object)
@@ -120,14 +116,14 @@ fn ancestor_token_collection_scales() {
 		expected.sort_by_cached_key(ToString::to_string);
 		let id = last.unwrap();
 		let started = std::time::Instant::now();
-		assert_eq!(graph.get_node_local_tokens(&id).authorization, expected);
+		assert_eq!(graph.get_node_local_tokens(&id), expected);
 		let elapsed = started.elapsed();
 		eprintln!("collected {count} ancestor tokens in {elapsed:?}");
 		assert!(
 			elapsed < std::time::Duration::from_secs(5),
 			"collecting ancestor tokens took {elapsed:?}"
 		);
-		assert_eq!(graph.get_node_remote_tokens(&id).authorization, expected);
+		assert_eq!(graph.get_node_remote_tokens(&id), expected);
 	}
 }
 
@@ -250,56 +246,23 @@ fn lifted_authorization_tokens_for_sync_follow_attachment_ancestors() {
 	update_object(&mut graph, &ids[0], &ids[1..3]);
 	update_object(&mut graph, &ids[1], &ids[3..4]);
 	update_object(&mut graph, &ids[2], &ids[4..5]);
-	let entry = tg::authorization::tokens::Entry {
-		authorization: tokens.clone(),
-	};
-	graph.update_object_tokens(&ids[0], &entry, &entry);
+	graph.update_object_tokens(&ids[0], &tokens, &tokens);
 	for id in &ids {
-		assert_eq!(
-			graph
-				.get_node_local_tokens(&id.clone().into())
-				.authorization,
-			tokens
-		);
-		assert_eq!(
-			graph
-				.get_node_remote_tokens(&id.clone().into())
-				.authorization,
-			tokens
-		);
+		assert_eq!(graph.get_node_local_tokens(&id.clone().into()), tokens);
+		assert_eq!(graph.get_node_remote_tokens(&id.clone().into()), tokens);
 	}
 	let mut graph = Graph::new(&arg, false);
 	update_object(&mut graph, &ids[1], &ids[3..4]);
 	update_object(&mut graph, &ids[2], &ids[4..5]);
-	graph.update_object_tokens(&ids[1], &entry, &entry);
-	graph.update_object_tokens(&ids[3], &entry, &entry);
+	graph.update_object_tokens(&ids[1], &tokens, &tokens);
+	graph.update_object_tokens(&ids[3], &tokens, &tokens);
 	for id in [&ids[1], &ids[3]] {
-		assert_eq!(
-			graph
-				.get_node_local_tokens(&id.clone().into())
-				.authorization,
-			tokens
-		);
-		assert_eq!(
-			graph
-				.get_node_remote_tokens(&id.clone().into())
-				.authorization,
-			tokens
-		);
+		assert_eq!(graph.get_node_local_tokens(&id.clone().into()), tokens);
+		assert_eq!(graph.get_node_remote_tokens(&id.clone().into()), tokens);
 	}
 	for id in [&ids[2], &ids[4]] {
-		assert_eq!(
-			graph
-				.get_node_local_tokens(&id.clone().into())
-				.authorization,
-			Vec::new()
-		);
-		assert_eq!(
-			graph
-				.get_node_remote_tokens(&id.clone().into())
-				.authorization,
-			Vec::new()
-		);
+		assert_eq!(graph.get_node_local_tokens(&id.clone().into()), Vec::new());
+		assert_eq!(graph.get_node_remote_tokens(&id.clone().into()), Vec::new());
 	}
 }
 

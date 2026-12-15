@@ -254,7 +254,7 @@ impl Component {
 			.iter()
 			.filter(|node| node.node == resource)
 			.flat_map(|node| node.options.tokens.iter())
-			.flat_map(|(_, entry)| &entry.authorization)
+			.flat_map(|(_, entry)| entry)
 			.filter(|token| token.authorizes_object_subtree(&resource))
 			.map(|token| token.body.expires_at)
 			.max();

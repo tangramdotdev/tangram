@@ -278,7 +278,7 @@ fn tokens_for_remote(
 			let location = tg::Location::Local(tg::location::Local {
 				region: location.region.clone(),
 			});
-			output.set(location, tokens.clone());
+			output.set(location, tokens.to_vec());
 		}
 	}
 

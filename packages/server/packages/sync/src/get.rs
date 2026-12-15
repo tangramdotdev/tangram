@@ -478,7 +478,7 @@ impl Component {
 					nodes.and_then(|(nodes, principals)| {
 						let principal = &principals[index];
 						(principal != &session.context.principal)
-							.then_some((principal, &nodes[index].local_tokens))
+							.then_some((principal, nodes[index].local_tokens.as_slice()))
 					}),
 				)
 			}),
@@ -610,7 +610,7 @@ impl Component {
 		ids: impl IntoIterator<
 			Item = (
 				tg::Id,
-				Option<(&'a tg::Principal, &'a tg::authorization::tokens::Entry)>,
+				Option<(&'a tg::Principal, &'a [tg::authorization::Token])>,
 			),
 		>,
 		requested: tg::authorization::permission::Set,
@@ -627,7 +627,8 @@ impl Component {
 			for (position, (id, tokens)) in ids.iter().enumerate() {
 				// Keep the caller's graph permissions separate from those of another subject.
 				if let Some((principal, tokens)) = tokens {
-					let tokens = tg::authorization::Tokens::with_local_entry((*tokens).clone());
+					let tokens =
+						tg::authorization::Tokens::with_authorization(tokens.iter().cloned());
 					let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
 					args.push(((*principal).clone(), resource, requested, None));
 					positions.push(position);
@@ -643,7 +644,7 @@ impl Component {
 					outputs[position] = Some(authorization.permissions);
 					continue;
 				}
-				let tokens = tg::authorization::Tokens::with_local_entry(authorization.tokens);
+				let tokens = tg::authorization::Tokens::with_authorization(authorization.tokens);
 				let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
 				args.push((session.context.principal.clone(), resource, requested, None));
 				positions.push(position);

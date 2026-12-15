@@ -149,7 +149,10 @@ fn without_location_and_tokens_except_sync_keeps_only_local_sync_tokens() {
 		name: "default".to_owned(),
 		region: None,
 	});
-	remote.set(remote_location.clone(), remote.local_entry());
+	remote.set(
+		remote_location.clone(),
+		remote.local_authorization().to_vec(),
+	);
 	data.error = Some(tg::Referent::with_node_and_tokens(
 		tg::Either::Right(tg::error::Id::new(b"error")),
 		remote,

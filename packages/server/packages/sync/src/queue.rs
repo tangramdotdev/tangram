@@ -14,8 +14,8 @@ pub struct DatabaseNode {
 	pub descendants: bool,
 	pub eager: bool,
 	pub id: tg::Id,
-	pub local_tokens: tg::authorization::tokens::Entry,
-	pub remote_tokens: tg::authorization::tokens::Entry,
+	pub local_tokens: Vec<tg::authorization::Token>,
+	pub remote_tokens: Vec<tg::authorization::Token>,
 	pub selector: tg::Selector<tg::Id>,
 }
 
@@ -24,9 +24,9 @@ pub struct ObjectNode {
 	pub eager: bool,
 	pub id: tg::object::Id,
 	pub kind: Option<ObjectKind>,
-	pub local_tokens: tg::authorization::tokens::Entry,
+	pub local_tokens: Vec<tg::authorization::Token>,
 	pub parent: Option<tg::Id>,
-	pub remote_tokens: tg::authorization::tokens::Entry,
+	pub remote_tokens: Vec<tg::authorization::Token>,
 	pub subject: Option<tg::authorization::Subject>,
 }
 
@@ -34,17 +34,17 @@ pub struct ProcessNode {
 	pub descendants: bool,
 	pub eager: bool,
 	pub id: tg::process::Id,
-	pub local_tokens: tg::authorization::tokens::Entry,
+	pub local_tokens: Vec<tg::authorization::Token>,
 	pub parent: Option<tg::process::Id>,
-	pub remote_tokens: tg::authorization::tokens::Entry,
+	pub remote_tokens: Vec<tg::authorization::Token>,
 }
 
 pub struct SandboxNode {
 	pub descendants: bool,
 	pub eager: bool,
 	pub id: tg::sandbox::Id,
-	pub local_tokens: tg::authorization::tokens::Entry,
-	pub remote_tokens: tg::authorization::tokens::Entry,
+	pub local_tokens: Vec<tg::authorization::Token>,
+	pub remote_tokens: Vec<tg::authorization::Token>,
 }
 
 impl Queue {
@@ -65,8 +65,8 @@ impl Queue {
 		&self,
 		eager: bool,
 		id: tg::Id,
-		local_tokens: tg::authorization::tokens::Entry,
-		remote_tokens: tg::authorization::tokens::Entry,
+		local_tokens: Vec<tg::authorization::Token>,
+		remote_tokens: Vec<tg::authorization::Token>,
 	) -> tg::Result<()> {
 		self.enqueue_with_descendants(true, eager, id, local_tokens, remote_tokens)
 	}
@@ -76,8 +76,8 @@ impl Queue {
 		descendants: bool,
 		eager: bool,
 		id: tg::Id,
-		local_tokens: tg::authorization::tokens::Entry,
-		remote_tokens: tg::authorization::tokens::Entry,
+		local_tokens: Vec<tg::authorization::Token>,
+		remote_tokens: Vec<tg::authorization::Token>,
 	) -> tg::Result<()> {
 		match id.kind() {
 			tg::id::Kind::Group

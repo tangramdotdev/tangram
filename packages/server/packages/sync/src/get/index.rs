@@ -290,7 +290,7 @@ impl Component {
 				let stored = if output.is_none() {
 					tangram_server_core::checkpoint!(session.server, "sync.get.index.object.wait", id = %node.id)
 						.await;
-					let tokens = tg::authorization::Tokens::with_local_entry(entry.clone());
+					let tokens = tg::authorization::Tokens::with_authorization(entry.clone());
 					let resource = tg::Referent::with_node_and_tokens(node.id.clone(), tokens);
 					let permissions = tg::authorization::permission::Set::Object(
 						tg::authorization::permission::object::Set::NODE,
@@ -608,7 +608,7 @@ impl Component {
 						.lock()
 						.unwrap()
 						.get_node_local_tokens(&tg::Id::from(node.id.clone()));
-					let tokens = tg::authorization::Tokens::with_local_entry(entry);
+					let tokens = tg::authorization::Tokens::with_authorization(entry);
 					let resource = tg::Referent::with_node_and_tokens(node.id.clone(), tokens);
 					let goal = state
 						.graph

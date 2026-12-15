@@ -16,7 +16,7 @@ pub struct ObjectNode {
 	pub permissions: tg::authorization::permission::Set,
 	pub send: bool,
 	pub subject: Option<tg::authorization::Subject>,
-	pub tokens: tg::authorization::tokens::Entry,
+	pub tokens: Vec<tg::authorization::Token>,
 }
 
 pub struct ProcessNode {
@@ -25,7 +25,7 @@ pub struct ProcessNode {
 	pub id: tg::process::Id,
 	pub permissions: tg::authorization::permission::Set,
 	pub send: bool,
-	pub tokens: tg::authorization::tokens::Entry,
+	pub tokens: Vec<tg::authorization::Token>,
 }
 
 impl Component {
@@ -99,7 +99,7 @@ impl Component {
 				.iter()
 				.map(|node| {
 					let mut tokens = graph.get_node_location_tokens(&node.id.clone().into());
-					let local = tg::authorization::Tokens::with_local_entry(node.tokens.clone());
+					let local = tg::authorization::Tokens::with_authorization(node.tokens.clone());
 					tokens.inherit(&local);
 					tg::Referent::with_node_and_tokens(node.id.clone(), tokens)
 				})
@@ -249,7 +249,7 @@ impl Component {
 						kind: node.kind,
 						local_tokens: node.tokens.clone(),
 						parent: Some(node.id.clone().into()),
-						remote_tokens: tg::authorization::tokens::Entry::default(),
+						remote_tokens: Vec::new(),
 					};
 					state.queue.enqueue_object(child_node)?;
 				}
@@ -431,7 +431,7 @@ impl Component {
 				.iter()
 				.map(|node| {
 					let mut tokens = graph.get_node_location_tokens(&node.id.clone().into());
-					let local = tg::authorization::Tokens::with_local_entry(node.tokens.clone());
+					let local = tg::authorization::Tokens::with_authorization(node.tokens.clone());
 					tokens.inherit(&local);
 					tg::Referent::with_node_and_tokens(node.id.clone(), tokens)
 				})
@@ -519,7 +519,7 @@ impl Component {
 					.lock()
 					.unwrap()
 					.get_node_location_tokens(&node.id.clone().into());
-				let local = tg::authorization::Tokens::with_local_entry(node.tokens.clone());
+				let local = tg::authorization::Tokens::with_authorization(node.tokens.clone());
 				tokens.inherit(&local);
 				let arg = tg::process::children::get::Arg {
 					location: output.location.clone().map(Into::into),
@@ -669,7 +669,7 @@ impl Component {
 						id: child.process.node.clone(),
 						local_tokens: node.tokens.clone(),
 						parent: Some(node.id.clone()),
-						remote_tokens: tg::authorization::tokens::Entry::default(),
+						remote_tokens: Vec::new(),
 					};
 					state.queue.enqueue_process(child)?;
 				}
@@ -682,7 +682,7 @@ impl Component {
 						kind: Some(kind),
 						local_tokens: node.tokens.clone(),
 						parent: Some(node.id.clone().into()),
-						remote_tokens: tg::authorization::tokens::Entry::default(),
+						remote_tokens: Vec::new(),
 					};
 					state.queue.enqueue_object(child)?;
 				}

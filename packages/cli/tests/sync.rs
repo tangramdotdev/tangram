@@ -104,11 +104,8 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	let token = header.tokens.remove(&id.clone().into()).unwrap();
 
 	// Bob has only the token from the sync header.
-	let entry = tg::authorization::tokens::Entry {
-		authorization: vec![token.clone()],
-	};
 	let arg = tg::object::get::Arg {
-		tokens: tg::authorization::Tokens::with_local_entry(entry),
+		tokens: tg::authorization::Tokens::with_authorization([token.clone()]),
 		..Default::default()
 	};
 	let read = bob.try_get_object(&id, arg);

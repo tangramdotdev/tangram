@@ -238,7 +238,8 @@ impl Provider {
 		let session = self.session();
 		let mut tokens = tokens.clone();
 		let authorization = tokens
-			.remove_local_authorization()
+			.remove_local()
+			.unwrap_or_default()
 			.into_iter()
 			.filter(|token| {
 				session
@@ -249,8 +250,7 @@ impl Provider {
 			})
 			.collect::<Vec<_>>();
 		if !authorization.is_empty() {
-			let entry = tg::authorization::tokens::Entry { authorization };
-			tokens.set_local(entry);
+			tokens.set_local(authorization);
 		}
 		self.insert_tokens(id, &tokens, true);
 	}
@@ -1519,7 +1519,7 @@ impl Provider {
 		let subtree = output
 			.tokens
 			.iter()
-			.flat_map(|(_, entry)| &entry.authorization)
+			.flat_map(|(_, entry)| entry)
 			.filter(|token| token.authorizes_object_subtree(&resource))
 			.map(|token| token.body.expires_at)
 			.max();
@@ -1535,7 +1535,7 @@ impl Provider {
 			let expires_at = output
 				.tokens
 				.iter()
-				.flat_map(|(_, entry)| &entry.authorization)
+				.flat_map(|(_, entry)| entry)
 				.filter(|token| token.authorizes(&resource, node))
 				.map(|token| token.body.expires_at)
 				.max();
@@ -1678,7 +1678,7 @@ impl Provider {
 		);
 		let mut authorizations = self.authorizations.lock().unwrap();
 		for (location, entry) in tokens.iter() {
-			for token in &entry.authorization {
+			for token in entry {
 				if token.body.expires_at < now {
 					continue;
 				}
@@ -4218,10 +4218,8 @@ impl Authorizations {
 	fn retain_unexpired(tokens: &mut tg::authorization::Tokens, now: i64) {
 		let mut retained = tg::authorization::Tokens::default();
 		for (location, entry) in tokens.iter() {
-			let mut entry = entry.clone();
-			entry
-				.authorization
-				.retain(|token| token.body.expires_at >= now);
+			let mut entry = entry.to_vec();
+			entry.retain(|token| token.body.expires_at >= now);
 			if !entry.is_empty() {
 				retained.set(location.clone(), entry);
 			}

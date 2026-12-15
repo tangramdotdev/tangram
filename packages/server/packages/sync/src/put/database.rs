@@ -15,7 +15,7 @@ pub struct Node {
 	pub eager: bool,
 	pub id: tg::Id,
 	pub send: bool,
-	pub tokens: tg::authorization::tokens::Entry,
+	pub tokens: Vec<tg::authorization::Token>,
 }
 
 struct Output {
@@ -51,7 +51,7 @@ impl Component {
 		// Authorize the node.
 		let permission = Self::sync_put_database_read_permission(&node.id)?;
 		let resource = tg::Selector::Id(node.id.clone());
-		let tokens = tg::authorization::Tokens::with_local_entry(node.tokens.clone());
+		let tokens = tg::authorization::Tokens::with_authorization(node.tokens.clone());
 		let resource = tg::Referent::with_node_and_tokens(resource, tokens);
 		let permissions = tg::authorization::permission::Set::from_permission(permission);
 		let authorization = session
@@ -160,8 +160,8 @@ impl Component {
 					.map(|child| child.node.clone())
 					.collect::<Vec<_>>();
 				for child in output.children {
-					let mut tokens = child.options.tokens.local_entry();
-					tokens.inherit(&node.tokens);
+					let mut tokens = child.options.tokens.local_authorization().to_vec();
+					tg::authorization::tokens::inherit(&mut tokens, &node.tokens);
 					state.queue.enqueue(node.eager, child.node, tokens)?;
 				}
 				state
@@ -172,13 +172,9 @@ impl Component {
 			} else {
 				let mut graph = state.graph.lock().unwrap();
 				for child in output.children {
-					let mut tokens = child.options.tokens.local_entry();
-					tokens.inherit(&node.tokens);
-					graph.update_root_tokens(
-						&child.node,
-						&tokens,
-						&tg::authorization::tokens::Entry::default(),
-					);
+					let mut tokens = child.options.tokens.local_authorization().to_vec();
+					tg::authorization::tokens::inherit(&mut tokens, &node.tokens);
+					graph.update_root_tokens(&child.node, &tokens, &[]);
 				}
 				graph.finish_node_remote_descendants(&node.id, &[]);
 			}

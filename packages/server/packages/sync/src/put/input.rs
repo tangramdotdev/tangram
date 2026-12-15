@@ -135,7 +135,7 @@ impl Component {
 								message.descendants && scope.unwrap_or(true),
 								eager,
 								id,
-								message.tokens.local_entry(),
+								message.tokens.local_authorization().to_vec(),
 								message.subject,
 								message.kind,
 							)?;
@@ -150,7 +150,7 @@ impl Component {
 								message.eager,
 								message.process,
 								specifier.clone(),
-								message.tokens.local_entry(),
+								message.tokens.local_authorization().to_vec(),
 							);
 							if inserted {
 								let node = super::resolve::Node { specifier };
@@ -179,8 +179,8 @@ impl Component {
 							}
 							state.graph.lock().unwrap().update_object_tokens(
 								&message.id,
-								&message.tokens.local_entry(),
-								&tg::authorization::tokens::Entry::default(),
+								message.tokens.local_authorization(),
+								&[],
 							);
 						}
 						let (sender, receiver) = tokio::sync::oneshot::channel();

@@ -11,7 +11,7 @@ pub struct Node {
 	pub eager: bool,
 	pub id: tg::sandbox::Id,
 	pub send: bool,
-	pub tokens: tg::authorization::tokens::Entry,
+	pub tokens: Vec<tg::authorization::Token>,
 }
 
 impl Component {
@@ -38,7 +38,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
-		let tokens = tg::authorization::Tokens::with_local_entry(node.tokens.clone());
+		let tokens = tg::authorization::Tokens::with_authorization(node.tokens.clone());
 		let resource = tg::Referent::with_node_and_tokens(node.id.clone(), tokens);
 		let sync = state
 			.arg
@@ -87,7 +87,7 @@ impl Component {
 
 		// Read the ordered relationships even when the process records are not being sent.
 		let arg = tg::sandbox::processes::get::Arg {
-			tokens: tg::authorization::Tokens::with_local_entry(node.tokens.clone()),
+			tokens: tg::authorization::Tokens::with_authorization(node.tokens.clone()),
 			..Default::default()
 		};
 		let processes = session
@@ -142,11 +142,7 @@ impl Component {
 			} else {
 				let mut graph = state.graph.lock().unwrap();
 				for child in &children {
-					graph.update_root_tokens(
-						child,
-						&node.tokens,
-						&tg::authorization::tokens::Entry::default(),
-					);
+					graph.update_root_tokens(child, &node.tokens, &[]);
 				}
 				graph.finish_node_remote_descendants(&id, &[]);
 			}

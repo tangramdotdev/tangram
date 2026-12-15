@@ -140,8 +140,12 @@ impl Component {
 				let mut tokens = state
 					.arg
 					.root_tokens(&tg::Selector::Id(id.clone()))
-					.local_entry();
-				tokens.inherit(&initial.tokens.local_entry());
+					.local_authorization()
+					.to_vec();
+				tg::authorization::tokens::inherit(
+					&mut tokens,
+					initial.tokens.local_authorization(),
+				);
 				state
 					.queue
 					.enqueue_root(true, state.arg.eager, id.clone(), tokens, None, None)?;

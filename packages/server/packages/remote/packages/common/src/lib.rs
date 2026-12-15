@@ -14,7 +14,7 @@ pub fn remove_expired_tokens(
 	clock: &tangram_server_clock_core::Clock,
 ) {
 	let now = clock.unix_timestamp();
-	for token in tokens.remove_local_authorization() {
+	for token in tokens.remove_local().unwrap_or_default() {
 		if token.body.expires_at > now {
 			tokens.insert_local_authorization(token);
 		}

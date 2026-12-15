@@ -381,7 +381,7 @@ impl Component {
 				.contains(tg::storage::Set::Object(tg::object::storage::Set::SUBTREE))
 			&& let Some(mut entry) = tokens.remove_local()
 		{
-			entry.authorization.retain(|existing| {
+			entry.retain(|existing| {
 				!existing.body.has_subject()
 					|| existing.body.resource != direct.body.resource
 					|| existing.body.expires_at > direct.body.expires_at
