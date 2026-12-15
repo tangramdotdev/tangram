@@ -426,14 +426,21 @@ impl Component {
 		Ok(())
 	}
 
-	/// Get the update queues that can prove what the items are missing. A node's own storage comes only from writes. Every other storage flag comes from the storage and metadata updates. A permission comes from the permission updates, and also from the storage and metadata updates, which enqueue the permission updates of a put object in `FoundationDB` and set the storage that proves the permissions of a token whose subject is root.
+	/// Get the update queues that can prove the missing permissions and storage.
 	fn required_updates(items: &[Item]) -> BTreeSet<tg::index::Update> {
+		use tg::authorization::permission::Set;
 		let mut updates = BTreeSet::new();
-		for item in items.iter().filter(|item| !item.proven()) {
-			if !item.missing_permissions().is_empty() {
-				updates.insert(tg::index::Update::Permission);
-				updates.insert(tg::index::Update::StorageAndMetadata);
+		for item in items {
+			// Only object and process permissions are derived. Storage updates can enqueue permission updates in FoundationDB and prove permissions for tokens whose subject is root.
+			let missing = item.missing_permissions();
+			if matches!(missing, Set::Object(_) | Set::Process(_)) && !missing.is_empty() {
+				return BTreeSet::from([
+					tg::index::Update::Permission,
+					tg::index::Update::StorageAndMetadata,
+				]);
 			}
+
+			// Wait for storage updates only if the item needs more than the node's own storage, which comes from writes.
 			let node = match item.storage {
 				tg::storage::Set::Object(_) => {
 					tg::storage::Set::Object(tg::object::storage::Set::NODE)
