@@ -1,6 +1,8 @@
 use tangram_client::prelude::*;
 
-pub use tg::index::Update as Kind;
+mod usage;
+
+pub use {tg::index::Update as Kind, usage::UsageKind};
 
 #[derive(Clone, Debug)]
 pub struct Arg {

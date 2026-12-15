@@ -1249,3 +1249,55 @@ fn enqueue_permission_update(
 	.unwrap();
 	transaction.commit().unwrap();
 }
+
+#[tokio::test]
+async fn drains_legacy_and_current_usage_puts() {
+	let (_dir, index) = super::new_index();
+	let id = tg::Either::Left(object_id(0));
+	let account = tangram_index::usage::Account::User(tg::user::Id::new());
+	let permissions = tg::authorization::permission::Set::Object(
+		tg::authorization::permission::object::Set::SUBTREE,
+	);
+	let bytes = tangram_serialize::to_vec(&permissions).unwrap();
+	let legacy = tangram_index::update::UsageKind::LegacyPut {
+		account: account.clone(),
+		bytes,
+		permissions,
+		touched_at: 0,
+	};
+	let put = tangram_index::update::UsageKind::Put {
+		account,
+		permissions,
+		touched_at: 0,
+	};
+
+	// Queue both encodings of the same update before processing either of them.
+	let mut transaction = index.env.write_txn().unwrap();
+	for kind in [legacy, put] {
+		Index::enqueue_update_with_kind(
+			&index.db,
+			&index.subspace,
+			&mut transaction,
+			id.clone(),
+			crate::update::Kind::Usage(kind),
+			crate::update::Source::Put,
+			None,
+		)
+		.unwrap();
+	}
+	transaction.commit().unwrap();
+
+	let kind = tangram_index::update::Kind::UsagePropagation;
+	let output = index
+		.update(crate::tests::update_arg(kind, 100))
+		.await
+		.unwrap();
+	assert_eq!(output.count, 2);
+	assert_eq!(
+		index
+			.try_get_oldest_update_transaction_id(kind, jiff::Timestamp::UNIX_EPOCH)
+			.await
+			.unwrap(),
+		None
+	);
+}

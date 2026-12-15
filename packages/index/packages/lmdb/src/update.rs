@@ -1,6 +1,7 @@
 mod key;
 
-pub(super) use key::{Key, Kind, UsageKind};
+pub(super) use key::{Key, Kind};
+pub(super) use tangram_index::update::UsageKind;
 
 use {
 	super::{Db, Index, Kind as KeyKind, Request},
@@ -249,11 +250,19 @@ impl Index {
 				Kind::Usage(
 					UsageKind::Clean(_) | UsageKind::CleanAll | UsageKind::Propagate { .. },
 				) => return Err(tg::error!("unsupported LMDB usage update kind")),
-				Kind::Usage(UsageKind::Put {
-					account,
-					permissions,
-					touched_at,
-				}) => match &id {
+				Kind::Usage(
+					UsageKind::LegacyPut {
+						account,
+						permissions,
+						touched_at,
+						..
+					}
+					| UsageKind::Put {
+						account,
+						permissions,
+						touched_at,
+					},
+				) => match &id {
 					tg::Either::Left(object) => {
 						let entry = tangram_index::usage::storage::put::ObjectArg {
 							account: account.clone(),
