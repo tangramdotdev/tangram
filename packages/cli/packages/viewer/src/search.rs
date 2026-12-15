@@ -32,7 +32,7 @@ impl Search {
 		if self.total == 0 {
 			format!("No matches for {}", self.query)
 		} else {
-			format!("{}/{}  /{}", self.current + 1, self.total, self.query)
+			format!("{}/{} /{}", self.current + 1, self.total, self.query)
 		}
 	}
 

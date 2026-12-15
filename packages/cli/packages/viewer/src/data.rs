@@ -621,7 +621,7 @@ mod tests {
 		let area = Rect::new(0, 0, 12, 1);
 		data.render(area, &mut Buffer::empty(area));
 		data.start_search(super::Search::new("test.".into()));
-		assert_eq!(data.search.as_ref().unwrap().status(), "1/2  /test.");
+		assert_eq!(data.search.as_ref().unwrap().status(), "1/2 /test.");
 		let mut buffer = Buffer::empty(area);
 		data.render(area, &mut buffer);
 		assert_eq!(buffer[(3, 0)].bg, Color::Yellow);
