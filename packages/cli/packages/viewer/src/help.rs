@@ -49,7 +49,7 @@ impl Help {
 			("", "Data"),
 			("h j k l", "Scroll horizontally or vertically"),
 			("g / G", "Top or bottom"),
-			("p", "Cycle auto, pretty and compact TGON"),
+			("p", "Toggle compact and pretty TGON"),
 			("r", "Toggle raw data"),
 			("y", "Copy data"),
 			("", "Log"),

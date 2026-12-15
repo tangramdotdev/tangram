@@ -187,7 +187,7 @@ impl Data {
 	pub fn new() -> Self {
 		Self {
 			contents: Contents::default(),
-			format: tgon::Format::Auto,
+			format: tgon::Format::Compact,
 			hits: Vec::new(),
 			lines: Vec::new(),
 			num_columns: 0,
@@ -362,7 +362,7 @@ impl Data {
 		let mut lines = if let Some(table) = &self.contents.table {
 			record_lines(table, self.format, width, wrap)
 		} else if let Some(value) = &self.contents.value {
-			tgon::render(value, self.format, width).lines
+			tgon::render(value, self.format, wrap.then_some(width)).lines
 		} else {
 			self.contents
 				.raw
@@ -494,7 +494,7 @@ fn record_lines(
 		]);
 		let continuation = || Line::raw(" ".repeat(labels + 2));
 		let text = if let Some(value) = value.value() {
-			tgon::render(value, format, available)
+			tgon::render(value, format, wrap.then_some(available))
 		} else {
 			Text::styled(value.contents().to_owned(), style(value))
 		};
@@ -557,7 +557,7 @@ mod tests {
 	};
 
 	#[test]
-	fn formats_tgon_on_resize_and_copies_raw_text() {
+	fn searching_and_toggling_tgon_preserve_the_full_value() {
 		let value = tg::Value::Array(vec![
 			tg::Value::String("hello".into()),
 			tg::Value::Bool(true),
@@ -566,23 +566,21 @@ mod tests {
 		let raw = contents.raw.clone();
 		let mut data = Data::new();
 		data.set_contents(contents);
-		assert_eq!(data.clipboard_text(), raw);
-
 		let area = Rect::new(0, 0, 10, 6);
 		data.render(area, &mut Buffer::empty(area));
 		assert_eq!(data.clipboard_text(), raw);
-		assert_eq!(data.lines.len(), 4);
-		let area = Rect::new(0, 0, 80, 6);
-		data.render(area, &mut Buffer::empty(area));
-		assert_eq!(data.lines.len(), 1);
+		data.start_search(super::Search::new("true".into()));
+		assert_eq!(data.hits.len(), 1);
+		data.start_search(None);
 
 		let key = crossterm::event::KeyCode::Char('p');
+		assert_eq!(data.format_hint(), Some("pretty"));
 		data.handle(key);
-		assert_eq!(data.clipboard_text(), raw);
-		data.handle(key);
+		assert_eq!(data.format_hint(), Some("compact"));
 		assert_eq!(data.clipboard_text(), raw);
 		data.handle(key);
 		assert_eq!(data.format_hint(), Some("pretty"));
+		assert_eq!(data.clipboard_text(), raw);
 	}
 
 	#[test]

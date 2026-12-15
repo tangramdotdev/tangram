@@ -9,7 +9,6 @@ use {
 
 #[derive(Clone, Copy)]
 pub(super) enum Format {
-	Auto,
 	Compact,
 	Pretty,
 }
@@ -20,56 +19,59 @@ struct Writer {
 	text: Text<'static>,
 }
 
-pub(super) fn render(value: &tg::Value, format: Format, width: usize) -> Text<'static> {
-	let print = |pretty: bool| {
-		let options = Options {
-			color: true,
-			depth: Some(1),
-			indentation: pretty.then_some("  "),
-			..Default::default()
-		};
-		let mut writer = Writer::default();
-		Printer::new(&mut writer, options)
-			.with_color_writer(|writer, color| {
-				writer.style = match color {
-					Some(Color::Blue) => Style::default().blue(),
-					Some(Color::Gray) => Style::default().dim(),
-					Some(Color::Green) => Style::default().green(),
-					Some(Color::Yellow) => Style::default().yellow(),
-					None => Style::default(),
-				};
-				Ok(())
-			})
-			.value(value)
-			.unwrap();
-		writer.text
+pub(super) fn render(value: &tg::Value, format: Format, width: Option<usize>) -> Text<'static> {
+	let options = Options {
+		color: true,
+		depth: Some(1),
+		indentation: matches!(format, Format::Pretty).then_some("  "),
+		..Default::default()
 	};
-	match format {
-		Format::Auto => {
-			let compact = print(false);
-			if compact.width() <= width {
-				compact
-			} else {
-				print(true)
+	let mut writer = Writer::default();
+	Printer::new(&mut writer, options)
+		.with_color_writer(|writer, color| {
+			writer.style = match color {
+				Some(Color::Blue) => Style::default().blue(),
+				Some(Color::Gray) => Style::default().dim(),
+				Some(Color::Green) => Style::default().green(),
+				Some(Color::Yellow) => Style::default().yellow(),
+				None => Style::default(),
+			};
+			Ok(())
+		})
+		.value(value)
+		.unwrap();
+
+	if let (Format::Compact, Some(width)) = (format, width)
+		&& let Some(line) = writer.text.lines.first_mut()
+		&& line.width() > width
+	{
+		let mut remaining = width.saturating_sub(1);
+		for (index, span) in line.spans.iter_mut().enumerate() {
+			let size = span.width();
+			if size > remaining {
+				let text = tangram_cli_core::progress::clip(&span.content, remaining);
+				span.content = text.to_owned().into();
+				line.spans.truncate(index + 1);
+				break;
 			}
-		},
-		Format::Compact => print(false),
-		Format::Pretty => print(true),
+			remaining -= size;
+		}
+		line.push_span("…".dim());
 	}
+
+	writer.text
 }
 
 impl Format {
 	pub fn next(self) -> Self {
 		match self {
-			Self::Auto => Self::Pretty,
-			Self::Compact => Self::Auto,
+			Self::Compact => Self::Pretty,
 			Self::Pretty => Self::Compact,
 		}
 	}
 
 	pub fn name(self) -> &'static str {
 		match self {
-			Self::Auto => "auto",
 			Self::Compact => "compact",
 			Self::Pretty => "pretty",
 		}
