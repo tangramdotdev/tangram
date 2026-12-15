@@ -142,8 +142,8 @@ impl Component {
 			referent.options.path = Some(path.to_owned());
 		}
 
-		// Return exact tokens for the resolved artifact and its containing root.
-		referent.options.tokens.clear();
+		// Replace the local tokens for the resolved artifact and its containing root while preserving remote tokens.
+		referent.options.tokens.remove_local();
 		if referent.options.id.is_some()
 			&& let Some(token) = session.server.components.authorization.create_token(
 				session,
