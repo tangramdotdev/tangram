@@ -104,6 +104,7 @@ export const run = async (...args: tg.Args<Arg>) => {
 		host,
 		proxy,
 		source: source_,
+		targetDir: true,
 		...(pre !== undefined ? { pre } : {}),
 		...(sdk !== undefined ? { sdk } : {}),
 	});
@@ -804,7 +805,15 @@ export const testRust = async () => {
 		'set -- nextest run --all-features --no-fail-fast --workspace "$@"';
 	// Link the proxied dependencies with mold, so that rustflags that select mold also work in the proxy's sandboxes.
 	const sdk = { linker: "mold" as const };
-	const command = await cargo.run({ env, host, pre, proxy: true, sdk, source });
+	const command = await cargo.run({
+		env,
+		host,
+		pre,
+		proxy: true,
+		sdk,
+		source,
+		targetDir: true,
+	});
 	return command;
 };
 
@@ -848,7 +857,14 @@ const buildIntegration = async (arg: {
 	});
 
 	// Run the build on the host in the repository.
-	const command = await cargo.run({ env, host, pre, sdk, source });
+	const command = await cargo.run({
+		env,
+		host,
+		pre,
+		sdk,
+		source,
+		targetDir: true,
+	});
 	const output = await tg.run(command).cwd(root).then(tg.Directory.expect);
 
 	return output;
