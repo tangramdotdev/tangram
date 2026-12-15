@@ -18,10 +18,10 @@ let path = artifact {
 let id = tg checkin --no-tokens ($path | path join 'ignored') | referent node
 tg index
 
-let object = tg object get --blobs --depth=inf --no-tokens --indent $id
+let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
 snapshot --name object $object
 
-let metadata = tg object metadata --indent $id
+let metadata = tg object metadata --pretty $id
 snapshot --name metadata $metadata
 
 let lockfile_path = $path | path join 'ignored' 'tangram.lock'

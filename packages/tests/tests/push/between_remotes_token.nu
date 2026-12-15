@@ -40,8 +40,8 @@ def test [...args] {
 	success $output "should push the directory to remote B"
 
 	# Confirm the directory on remote B matches the directory on remote A.
-	let a_object = tg --url $a.url --token $alice.token object get --blobs --depth=inf --no-tokens --indent $id
-	let b_object = tg --url $b.url object get --blobs --depth=inf --no-tokens --indent $id
+	let a_object = tg --url $a.url --token $alice.token object get --blobs --depth=inf --no-tokens --pretty $id
+	let b_object = tg --url $b.url object get --blobs --depth=inf --no-tokens --pretty $id
 	assert equal $b_object $a_object
 }
 

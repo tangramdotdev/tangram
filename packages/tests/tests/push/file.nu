@@ -52,8 +52,8 @@ assert equal ($without_tokens.stdout | str trim) $id
 assert not ($without_tokens.stderr | str contains 'tokens[')
 
 # Confirm the object is on the remote and the same.
-let local_object = tg get $id --blobs --depth=inf --no-tokens --indent
-let remote_object = tg --url $remote.url get $id --blobs --depth=inf --no-tokens --indent
+let local_object = tg get $id --blobs --depth=inf --no-tokens --pretty
+let remote_object = tg --url $remote.url get $id --blobs --depth=inf --no-tokens --pretty
 assert equal $local_object $remote_object
 
 # Index.
@@ -61,7 +61,7 @@ tg index
 tg --url $remote.url index
 
 # Get the metadata.
-let local_metadata = tg object metadata $id --indent
-let remote_metadata = tg --url $remote.url object metadata $id --indent
+let local_metadata = tg object metadata $id --pretty
+let remote_metadata = tg --url $remote.url object metadata $id --pretty
 
 assert equal $local_metadata $remote_metadata

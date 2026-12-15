@@ -25,7 +25,7 @@ assert equal $output 'tg.directory({"file":fil_01zxnj3x8es5hd13s3z91f9jy8e9ytqrg
 let output = tg get --no-tokens $"($tag.id)?follow=true" | str trim
 assert equal $output 'tg.directory({"file":fil_01zxnj3x8es5hd13s3z91f9jy8e9ytqrgqvyt1h78v5fp8sc93ks60})'
 
-let file = tg get --no-tokens --indent "foo?follow=true&get=file"
+let file = tg get --no-tokens --pretty "foo?follow=true&get=file"
 assert equal ($file | lines) [
 	"tg.file({"
 	'  "contents": blb_01t10ptmtyxpb108ztd4np15vt0jm9qnfkfny07vr8yp7tebj04dgg,'

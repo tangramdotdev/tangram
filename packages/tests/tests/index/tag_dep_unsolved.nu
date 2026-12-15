@@ -43,7 +43,7 @@ let path = artifact {
 }
 let id = tg --url $local.url checkin --no-tokens --unsolved-dependencies $path | referent node
 tg --url $local.url index
-let metadata = tg --url $local.url object metadata --indent $id
+let metadata = tg --url $local.url object metadata --pretty $id
 snapshot --name metadata $metadata '
 	{
 	  "node": {
@@ -69,5 +69,5 @@ tg --url $remote.url tag -p c/2.0.0 $c2_id
 tg --url $remote.url tag -p a/1.0.0 $a_id
 tg --url $remote.url tag -p b/1.0.0 $b_id
 tg --url $remote.url index
-let remote_metadata = tg --url $remote.url object metadata --indent $id
+let remote_metadata = tg --url $remote.url object metadata --pretty $id
 assert equal $remote_metadata $metadata

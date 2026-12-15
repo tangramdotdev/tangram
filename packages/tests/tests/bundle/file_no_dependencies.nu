@@ -14,5 +14,5 @@ let id = tg checkin --no-tokens $temp_file | referent node
 let bundle_id = tg bundle --no-tokens $id | referent node
 
 # Get the bundled object.
-let output = tg object get $bundle_id --blobs --depth=inf --no-tokens --indent
+let output = tg object get $bundle_id --blobs --depth=inf --no-tokens --pretty
 snapshot $output

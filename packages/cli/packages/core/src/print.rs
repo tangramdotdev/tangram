@@ -40,13 +40,12 @@ pub struct Options {
 	#[usage(long = "print", value_enum, value_name = "FORMAT", conflicts = ["--json", "--table"])]
 	pub format: Option<Format>,
 
-	/// Indent JSON or TGON output.
-	#[usage(long)]
-	pub indent: bool,
-
 	/// Print JSON.
 	#[usage(long, conflicts = "--table")]
 	pub json: bool,
+
+	#[usage(flatten)]
+	pub style: Style,
 
 	/// Print a human-readable table.
 	#[usage(long)]
@@ -68,13 +67,23 @@ pub struct JsonOptions {
 	)]
 	pub format: Option<JsonFormat>,
 
-	/// Indent JSON output.
-	#[usage(long)]
-	pub indent: bool,
-
 	/// Print JSON.
 	#[usage(long)]
 	pub json: bool,
+
+	#[usage(flatten)]
+	pub style: Style,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct Style {
+	/// Print compact JSON or TGON.
+	#[usage(long, conflicts = "--pretty")]
+	compact: bool,
+
+	/// Pretty-print JSON or TGON, including TGON in tables.
+	#[usage(long)]
+	pretty: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
@@ -169,9 +178,11 @@ impl Options {
 			}
 		})
 	}
+}
 
-	fn indented(&self) -> bool {
-		indented(self.indent)
+impl Style {
+	fn pretty(&self) -> bool {
+		self.pretty || (!self.compact && std::io::stdout().is_terminal())
 	}
 }
 
@@ -187,7 +198,7 @@ impl Tokens {
 impl Cli {
 	pub fn print_string(value: impl std::fmt::Display, options: &Options) -> tg::Result<()> {
 		match options.format().unwrap_or(Format::String) {
-			Format::Json => println!("{}", json(&value.to_string(), options.indented())?),
+			Format::Json => println!("{}", json(&value.to_string(), options.style.pretty())?),
 			Format::String => println!("{value}"),
 			_ => return Err(tg::error!("expected --print=string or --print=json")),
 		}
@@ -203,7 +214,7 @@ impl Cli {
 			if let [value] = strings.as_slice() {
 				Self::print_string(value, options)?;
 			} else {
-				println!("{}", json(&strings, options.indented())?);
+				println!("{}", json(&strings, options.style.pretty())?);
 			}
 		} else {
 			for value in values {
@@ -218,7 +229,7 @@ impl Cli {
 		value: &T,
 		options: JsonOptions,
 	) -> tg::Result<()> {
-		write_json(value, options.indent).await?;
+		write_json(value, options.style.pretty()).await?;
 		Ok(())
 	}
 
@@ -230,8 +241,8 @@ impl Cli {
 		render: impl FnOnce(&T) -> tg::Result<Table>,
 	) -> tg::Result<()> {
 		let output = match options.table_format() {
-			Format::Json => return write_json(value, options.indent).await,
-			Format::Table => render(value)?.render(color(), options.indented(), width()),
+			Format::Json => return write_json(value, options.style.pretty()).await,
+			Format::Table => render(value)?.render(color(), options.style.pretty, width()),
 			_ => return Err(tg::error!("expected --print=table or --print=json")),
 		};
 		write_output(&output).await?;
@@ -254,15 +265,15 @@ impl Cli {
 		let mut stream = pin!(stream);
 		match options.table_format() {
 			Format::Json => {
-				let indent = options.indented();
+				let pretty = options.style.pretty();
 				stdout.write_all(b"[").await.map_err(write_error)?;
 				let mut first = true;
 				while let Some(value) = stream.try_next().await? {
-					let mut text = json(&value, indent)?;
+					let mut text = json(&value, pretty)?;
 					if !first {
 						stdout.write_all(b",").await.map_err(write_error)?;
 					}
-					if indent {
+					if pretty {
 						stdout.write_all(b"\n  ").await.map_err(write_error)?;
 						text = text.replace('\n', "\n  ");
 					}
@@ -273,7 +284,7 @@ impl Cli {
 					stdout.flush().await.map_err(write_error)?;
 					first = false;
 				}
-				if indent && !first {
+				if pretty && !first {
 					stdout.write_all(b"\n").await.map_err(write_error)?;
 				}
 				stdout.write_all(b"]\n").await.map_err(write_error)?;
@@ -316,7 +327,7 @@ impl Cli {
 			options.tokens.get(),
 		);
 		match format {
-			Format::Json => println!("{}", json(&string, options.indented())?),
+			Format::Json => println!("{}", json(&string, options.style.pretty())?),
 			Format::Tgon => println!("{string}"),
 			_ => return Err(tg::error!("expected --print=tgon or --print=json")),
 		}
@@ -332,7 +343,7 @@ impl Cli {
 				.iter()
 				.map(|item| Self::format_referent(item, false, options.tokens.get()))
 				.collect::<Vec<_>>();
-			println!("{}", json(&values, options.indented())?);
+			println!("{}", json(&values, options.style.pretty())?);
 		} else {
 			for item in referents {
 				Self::print_referent(item, options)?;
@@ -383,7 +394,7 @@ impl Cli {
 				} else {
 					data.without_location_and_tokens()
 				};
-				println!("{}", json(&data, options.indented())?);
+				println!("{}", json(&data, options.style.pretty())?);
 				return Ok(());
 			},
 			Format::String => {
@@ -421,7 +432,7 @@ impl Cli {
 			color: color(),
 			depth,
 			indent: 0,
-			indentation: options.indented().then_some(INDENTATION),
+			indentation: options.style.pretty().then_some(INDENTATION),
 			tokens: options.tokens.get(),
 		};
 		let output = value.print(options);
@@ -501,12 +512,8 @@ fn width() -> usize {
 	}
 }
 
-fn indented(indent: bool) -> bool {
-	indent || std::io::stdout().is_terminal()
-}
-
-async fn write_json<T: serde::Serialize + ?Sized>(value: &T, indent: bool) -> tg::Result<()> {
-	let mut output = json(value, indented(indent))?;
+async fn write_json<T: serde::Serialize + ?Sized>(value: &T, pretty: bool) -> tg::Result<()> {
+	let mut output = json(value, pretty)?;
 	output.push('\n');
 	write_output(&output).await?;
 	Ok(())
@@ -522,8 +529,8 @@ async fn write_output(output: &str) -> tg::Result<()> {
 	Ok(())
 }
 
-fn json<T: serde::Serialize + ?Sized>(value: &T, indent: bool) -> tg::Result<String> {
-	let result = if indent {
+fn json<T: serde::Serialize + ?Sized>(value: &T, pretty: bool) -> tg::Result<String> {
+	let result = if pretty {
 		serde_json::to_string_pretty(value)
 	} else {
 		serde_json::to_string(value)

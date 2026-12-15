@@ -47,7 +47,7 @@ snapshot $output '
 let output = (
 	do --env {
 		cd $path
-		tg outdated --json --indent .
+		tg outdated --json --pretty .
 	}
 )
 snapshot $output '

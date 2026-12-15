@@ -44,7 +44,7 @@ let path = artifact {
 let id = tg checkin --no-tokens ($path | path join 'foo.tg.ts') --update a --lock=file | referent node
 tg index
 
-let object = tg object get --blobs --depth=inf --no-tokens --indent $id
+let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
 snapshot $object '
 	tg.file({
 	  "contents": tg.blob("import a from \"a/^1\";"),

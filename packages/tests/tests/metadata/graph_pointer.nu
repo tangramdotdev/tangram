@@ -18,5 +18,5 @@ let artifact = '
 let graph_id = tg put --no-tokens $artifact | referent node
 tg index
 let reference = $"graph=($graph_id)&index=0&kind=directory"
-let output = tg metadata $reference --indent | complete
+let output = tg metadata $reference --pretty | complete
 failure $output 'expected an object, got a pointer'

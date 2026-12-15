@@ -15,7 +15,7 @@ let path = artifact {
 }
 
 let id = tg build --no-tokens $path
-let object = tg object get --blobs --depth=inf --no-tokens --indent $id
+let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
 snapshot --name object $object
 
 let path = mktemp --directory | path join checkout

@@ -34,8 +34,8 @@ let output = (tg push $id --eager) | complete
 success $output
 
 # Confirm object is identical locally and remotely.
-let local_object = tg get $id --blobs --depth=inf --no-tokens --indent
-let remote_object = tg --url $remote.url get $id --blobs --depth=inf --no-tokens --indent
+let local_object = tg get $id --blobs --depth=inf --no-tokens --pretty
+let remote_object = tg --url $remote.url get $id --blobs --depth=inf --no-tokens --pretty
 
 assert equal $local_object $remote_object
 
@@ -44,6 +44,6 @@ success (tg --url $local.url index | complete)
 success (tg --url $remote.url index | complete)
 
 # Confirm metadata matches.
-let local_metadata  = tg --url $local.url object metadata $id --indent
-let remote_metadata = tg --url $remote.url object metadata $id --indent
+let local_metadata  = tg --url $local.url object metadata $id --pretty
+let remote_metadata = tg --url $remote.url object metadata $id --pretty
 assert equal $local_metadata $remote_metadata

@@ -74,7 +74,7 @@ impl Table {
 		Ok(Self::record(fields))
 	}
 
-	pub(super) fn render(mut self, color: bool, indent: bool, width: usize) -> String {
+	pub(super) fn render(mut self, color: bool, pretty: bool, width: usize) -> String {
 		let mut widths = Vec::new();
 		for row in self.header.iter_mut().chain(&mut self.rows) {
 			widths.resize(row.0.len(), 1);
@@ -83,7 +83,7 @@ impl Table {
 					let options = tg::value::print::Options {
 						color,
 						depth: Some(1),
-						indentation: indent.then_some(super::INDENTATION),
+						indentation: pretty.then_some(super::INDENTATION),
 						..Default::default()
 					};
 					cell.text = value.print(options);

@@ -97,8 +97,8 @@ def test [...args] {
 	tg --url $local.url push $process_id --process-command-objects --process-log-objects ...$args
 
 	# Confirm the process is on the remote and the same.
-	let source_process = tg --url $local_source.url get $process_id --no-tokens --indent
-	let remote_process = tg --url $remote.url get $process_id --no-tokens --indent
+	let source_process = tg --url $local_source.url get $process_id --no-tokens --pretty
+	let remote_process = tg --url $remote.url get $process_id --no-tokens --pretty
 	assert equal $source_process $remote_process
 
 	# Index.
@@ -106,8 +106,8 @@ def test [...args] {
 	tg --url $remote.url index
 
 	# Confirm metadata matches.
-	let source_metadata = tg --url $local_source.url process metadata $process_id --indent
-	let remote_metadata = tg --url $remote.url process metadata $process_id --indent
+	let source_metadata = tg --url $local_source.url process metadata $process_id --pretty
+	let remote_metadata = tg --url $remote.url process metadata $process_id --pretty
 	assert equal $source_metadata $remote_metadata
 }
 

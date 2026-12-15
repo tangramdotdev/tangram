@@ -16,7 +16,7 @@ let process_id = tg build --no-tokens --detach $path | referent node
 tg wait $process_id
 
 let process = tg get $process_id | from json
-let error = tg get --no-tokens --indent $process.error
+let error = tg get --no-tokens --pretty $process.error
 let paths = $error
 	| parse --regex '"value": "(?<path>packages/[^"]+)"'
 	| get path

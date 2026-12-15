@@ -19,7 +19,7 @@ snapshot --normalize ($json | to json --indent 2)
 
 # Preserve the full document for every supported format.
 assert equal (do { cd $path; tg document --json } | from json) $json
-let indented = do { cd $path; tg document --print=json --indent }
+let indented = do { cd $path; tg document --print=json --pretty }
 assert ($indented | str contains (char newline))
 assert equal ($indented | from json) $json
 failure (tg document --table $path | complete)

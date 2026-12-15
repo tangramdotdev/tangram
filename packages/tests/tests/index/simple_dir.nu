@@ -17,7 +17,7 @@ let path = artifact {
 }
 let id = tg --url $local.url checkin --no-tokens $path | referent node
 tg --url $local.url index
-let metadata = tg --url $local.url object metadata --indent $id
+let metadata = tg --url $local.url object metadata --pretty $id
 snapshot --name metadata $metadata '
 	{
 	  "node": {
@@ -39,5 +39,5 @@ snapshot --name metadata $metadata '
 tg --url $local.url remote put push $remote.url
 tg --url $local.url push --remote=push $id
 tg --url $remote.url index
-let remote_metadata = tg --url $remote.url object metadata --indent $id
+let remote_metadata = tg --url $remote.url object metadata --pretty $id
 assert equal $remote_metadata $metadata

@@ -29,5 +29,5 @@ let directory = artifact {
 let path = $directory | path join input
 let reference = tg --token $alice.token checkin --no-lock --root $path | str trim
 assert equal (reference-access $reference --token $eve.token) subtree "the reference should grant the solved subtree"
-let object = tg --token $eve.token get --depth=inf --indent $reference
+let object = tg --token $eve.token get --depth=inf --pretty $reference
 assert ($object | str contains '"tag": "dependency/1.0.0"') "the explicit dependency should be solved"

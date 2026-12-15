@@ -9,7 +9,7 @@ tg wait $process | ignore
 
 # Check the status stream in both formats.
 assert equal (tg process status $process | from json) [finished]
-assert equal (tg process status $process --json --indent | from json) [finished]
+assert equal (tg process status $process --json --pretty | from json) [finished]
 let table = tg process status $process --table
 snapshot $table '
 	╭────────────╮

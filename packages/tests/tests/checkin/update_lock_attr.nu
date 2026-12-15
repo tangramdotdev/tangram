@@ -50,7 +50,7 @@ tg checkin --no-tokens ($path | path join 'foo.tg.ts') | referent node
 let id = tg checkin --no-tokens ($path | path join 'foo.tg.ts') --update a --lock=attr | referent node
 tg index
 
-let object = tg object get --blobs --depth=inf --no-tokens --indent $id
+let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
 snapshot $object '
 	tg.file({
 	  "contents": tg.blob("\n\t\t\timport a from \"a/^1\";\n\t\t"),

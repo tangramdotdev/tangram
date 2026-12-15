@@ -67,7 +67,7 @@ success $output
 let id = tg checkin --no-tokens $path --watch --update 'a' | referent node
 tg index
 
-let object = tg get --blobs --depth=inf --no-tokens --indent $id
+let object = tg get --blobs --depth=inf --no-tokens --pretty $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({

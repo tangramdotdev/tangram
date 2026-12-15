@@ -22,7 +22,7 @@ let artifact = '
 	})
 '
 let id = tg put --no-tokens $artifact | referent node
-let local_object = tg object get --blobs --depth=inf --no-tokens --indent $id
+let local_object = tg object get --blobs --depth=inf --no-tokens --pretty $id
 
 # Push the object to remote A.
 tg push $id --remote=a
@@ -37,5 +37,5 @@ let output = tg push $id --remote=b | complete
 success $output "should push the object to remote B"
 
 # Confirm the object on remote B matches the original.
-let b_object = tg --url $b.url object get --blobs --depth=inf --no-tokens --indent $id
+let b_object = tg --url $b.url object get --blobs --depth=inf --no-tokens --pretty $id
 assert equal $b_object $local_object

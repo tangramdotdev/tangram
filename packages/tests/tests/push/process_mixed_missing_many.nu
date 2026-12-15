@@ -205,8 +205,8 @@ def test [...args] {
 	tg --url $remote.url index
 
 	# Confirm metadata matches.
-	let source_metadata = tg --url $local_source.url process metadata $process_id --indent
-	let remote_metadata = tg --url $remote.url process metadata $process_id --indent
+	let source_metadata = tg --url $local_source.url process metadata $process_id --pretty
+	let remote_metadata = tg --url $remote.url process metadata $process_id --pretty
 	assert equal $source_metadata $remote_metadata
 }
 

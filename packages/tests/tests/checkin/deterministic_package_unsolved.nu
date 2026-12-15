@@ -16,7 +16,7 @@ failure $output
 # Verify we can check this in with --deterministic and --unsolved-dependencies
 let id = tg checkin --no-tokens $path --deterministic --unsolved-dependencies | referent node
 tg index
-let object = tg get --depth=inf --no-tokens --indent $id
+let object = tg get --depth=inf --no-tokens --pretty $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({

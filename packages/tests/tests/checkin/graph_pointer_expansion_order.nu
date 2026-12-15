@@ -58,7 +58,7 @@ let permission_only_first = artifact {
 	b.tg.ts: 'import "pointer/^1";'
 }
 let output = checkin-output $local $permission_only_first
-let object = tg get --blobs --depth=inf --no-tokens --indent $output.reference
+let object = tg get --blobs --depth=inf --no-tokens --pretty $output.reference
 assert ($object | str contains "new dependency") "the later normal reference should expand and solve the graph node"
 
 let normal_first = artifact {
@@ -66,5 +66,5 @@ let normal_first = artifact {
 	b: (file --xattrs { "user.tangram.dependencies": $dependencies } explicit)
 }
 let output = checkin-output $local $normal_first
-let object = tg get --blobs --depth=inf --no-tokens --indent $output.reference
+let object = tg get --blobs --depth=inf --no-tokens --pretty $output.reference
 assert ($object | str contains "new dependency") "the earlier normal reference should expand and solve the graph node"
