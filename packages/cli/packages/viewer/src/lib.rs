@@ -271,15 +271,7 @@ impl Viewer {
 
 				// Render within the terminal bounds.
 				if let Some(size) = tangram_util::tty::get_tty_size(tty_fd) {
-					let columns = size.cols.to_usize().unwrap();
-					let rows = size.rows.to_usize().unwrap();
-
-					// Fall back to row zero when the cursor position is unavailable.
-					let row = tangram_util::tty::get_cursor_position(tty_fd)
-						.map_or(0, |(_column, row)| row.to_usize().unwrap());
-
-					// Render the frame in the rows below the cursor.
-					let tree = tree.render(columns, rows.saturating_sub(row));
+					let tree = tree.render(usize::from(size.cols), usize::from(size.rows));
 					render_inline_frame(tty, &tree)?;
 				} else {
 					self.tree.clear_guards();
@@ -758,30 +750,27 @@ fn yank(contents: &str) {
 }
 
 fn render_inline_frame(writer: &mut impl std::io::Write, tree: &str) -> tg::Result<()> {
-	// Return to the first column, clear the screen, and save the cursor position.
+	// Clear the previous frame and let the terminal scroll as the tree grows.
 	ct::queue!(
 		writer,
 		ct::cursor::MoveToColumn(0),
 		ct::terminal::Clear(ct::terminal::ClearType::FromCursorDown),
-		ct::cursor::SavePosition,
 	)
 	.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
-
-	// Print the tree.
-	let mut first = true;
-	for line in tree.lines() {
-		if !first {
-			writeln!(writer)
-				.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
-		}
-		first = false;
-
-		write!(writer, "{line}")
+	let mut rows = 0;
+	for (index, line) in tree.lines().enumerate() {
+		let separator = if index == 0 { "" } else { "\r\n" };
+		write!(writer, "{separator}{line}")
 			.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
+		rows = index;
 	}
 
-	// Restore the cursor position.
-	ct::queue!(writer, ct::cursor::RestorePosition)
+	// Return to the first row of the frame, which may have scrolled up.
+	if rows > 0 {
+		ct::queue!(writer, ct::cursor::MoveUp(rows.to_u16().unwrap()))
+			.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
+	}
+	ct::queue!(writer, ct::cursor::MoveToColumn(0))
 		.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
 
 	// Flush the terminal.
@@ -810,6 +799,24 @@ fn render_block_and_get_area(title: &str, focused: bool, area: Rect, buffer: &mu
 #[cfg(test)]
 mod tests {
 	use super::render_inline_frame;
+
+	#[test]
+	fn inline_frames_grow_from_the_bottom_and_redraw_in_place() {
+		let rows = std::num::NonZeroU16::new(4).unwrap();
+		let columns = std::num::NonZeroU16::new(10).unwrap();
+		let mut parser = vt100::Parser::new(rows, columns, 0);
+		parser.process(b"\x1b[3;1Hprompt\r\n");
+
+		for tree in ["root", "root\nchild\nleaf", "root\nnext"] {
+			let mut bytes = Vec::new();
+			render_inline_frame(&mut bytes, tree).unwrap();
+			parser.process(&bytes);
+		}
+
+		let rows = parser.screen().rows(0, 10).collect::<Vec<_>>();
+		assert_eq!(rows, ["prompt", "root", "next", ""]);
+		assert_eq!(parser.screen().cursor_position(), (1, 0));
+	}
 
 	#[test]
 	fn inline_frames_ignore_echoed_input() {

@@ -3176,7 +3176,12 @@ impl Display {
 			_ => prefix,
 		};
 		if let Some(log) = &self.log {
-			lines.push((0, Line::from(format!("{prefix}  {log}").dim())));
+			let guide = if self.children.is_empty() {
+				"  "
+			} else {
+				"│ "
+			};
+			lines.push((0, Line::from(format!("{prefix}{guide}{log}").dim())));
 		}
 		for (index, child) in self.children.iter().enumerate() {
 			let branch = if index + 1 == self.children.len() {
