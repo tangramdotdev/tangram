@@ -240,29 +240,30 @@ impl Node {
 				.is_some_and(|id| pattern.is_match(id.to_string().as_bytes()))
 	}
 
-	fn line(&self, now: u128) -> Line<'static> {
+	fn line(&self, now: u128, selected: bool) -> Line<'static> {
 		let mut line = Line::default();
 		if let Some(indicator) = self.indicator {
-			line.push_span(indicator.span(now));
+			let span = indicator.span(now);
+			line.push_span(if selected { span.white() } else { span });
 			line.push_span(" ");
+		} else if self.is_process() {
+			line.push_span("  ");
+		}
+		if let Some(Item::Process(process)) = self.referent.as_ref().map(tg::Referent::node)
+			&& process.cached() == Some(true)
+		{
+			line.push_span("✦ ".yellow());
 		}
 		if let Some(label) = &self.label {
 			line.push_span(format!("{}: ", label.replace(char::is_control, " ")).dim());
 		}
 		let title = self.title.replace(char::is_control, " ");
-		if self.is_process() {
+		if selected || self.is_process() {
 			line.push_span(title.bold());
 		} else {
 			line.push_span(title);
 		}
 		line
-	}
-
-	fn cache_label(&self) -> Option<Span<'static>> {
-		let Item::Process(process) = self.referent.as_ref()?.node() else {
-			return None;
-		};
-		(process.cached() == Some(true)).then(|| "  cached".magenta().dim())
 	}
 
 	fn duration(&self) -> Option<String> {
@@ -602,10 +603,7 @@ impl Tree {
 		{
 			return None;
 		}
-		let mut title = node.line(now);
-		if let Some(label) = node.cache_label() {
-			title.push_span(label);
-		}
+		let mut title = node.line(now, false);
 		if !node.options.graph
 			&& let Some(duration) = node.duration()
 		{
@@ -2214,7 +2212,7 @@ impl Tree {
 						.take_while(|n| !Rc::ptr_eq(n, root))
 						.count();
 					let column = self.scroll.1 + usize::from(event.column - rect.x);
-					if column == 2 + 2 * depth {
+					if column == 2 * depth {
 						let expanded = node.borrow().expanded;
 						match expanded {
 							Some(false) => self.expand(),
@@ -2805,11 +2803,6 @@ impl Tree {
 			let mut line = tui::text::Line::default();
 			let selected = Rc::ptr_eq(&node, &self.selected);
 
-			line.push_span(if selected {
-				"› ".cyan().bold()
-			} else {
-				"  ".into()
-			});
 			let mut prefix = String::new();
 			for ancestor in Self::ancestors(&node)
 				.iter()
@@ -2839,17 +2832,18 @@ impl Tree {
 				line.push_span(node.icon());
 				line.push_span(" ");
 			}
-			line.spans.extend(node.line(now).spans);
 			if selected {
 				selected_row = Some(row);
-				line = line.bold();
+				line = line.white();
+				for span in &mut line.spans {
+					span.style.fg = None;
+				}
 			}
-			let cache = node.cache_label();
+			line.spans.extend(node.line(now, selected).spans);
 			let duration = node.duration();
-			let suffix_width = cache.as_ref().map_or(0, Span::width)
-				+ duration.as_ref().map_or(0, |duration| duration.width() + 1);
-			let available = usize::from(rect.width).saturating_sub(suffix_width);
-			if suffix_width > 0
+			let duration_width = duration.as_ref().map_or(0, |duration| duration.width() + 1);
+			let available = usize::from(rect.width).saturating_sub(duration_width);
+			if duration.is_some()
 				&& available > 10
 				&& self.scroll.1 == 0
 				&& line.width() > available
@@ -2857,9 +2851,6 @@ impl Tree {
 			{
 				let width = available.saturating_sub(line.width() + 1);
 				line.push_span(Span::styled(node.compact_title(width), title.style));
-			}
-			if let Some(label) = cache {
-				line.push_span(label);
 			}
 			if let Some(duration) = duration
 				&& line.width() + duration.width() + 1 < usize::from(rect.width)
@@ -2879,7 +2870,7 @@ impl Tree {
 			.render(rect, buffer);
 
 		if let Some(row) = selected_row {
-			let style = Style::default().white().on_blue().not_dim();
+			let style = Style::default().on_blue();
 			buffer.set_style(row, style);
 		}
 		if let Some(search) = &self.search {
@@ -3584,9 +3575,9 @@ mod tests {
 			Some(super::SelectionUpdate::Clear)
 		));
 		assert!(tree.next_selection_update().is_none());
-		tree.handle(&click(5, 2));
+		tree.handle(&click(area.x, area.y));
 		assert_eq!(root.borrow().expanded, Some(false));
-		tree.handle(&click(5, 2));
+		tree.handle(&click(area.x, area.y));
 		assert_eq!(root.borrow().expanded, Some(true));
 	}
 
