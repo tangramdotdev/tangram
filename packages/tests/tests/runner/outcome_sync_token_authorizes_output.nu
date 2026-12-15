@@ -29,9 +29,12 @@ let output = tg --url $local.url put --no-tokens 'tg.directory({ "hello.txt": tg
 
 # Hold the runner's push of the build's outcome.
 let outcome = checkpoint watch --url $runner.url runner.process.outcome.sync.started
+let finish = checkpoint watch --url $runner.url runner.process.control.finish.succeeded
 let referent = tg --url $local.url build --remote --cached=false --detach $path | str trim
 let process = $referent | referent node
 checkpoint wait $outcome --timeout 50sec | ignore
+checkpoint wait $finish --timeout 50sec | ignore
+checkpoint unwatch $finish
 
 # Wait for the build to finish while the outcome sync is paused, and get the output token with the process as its subject.
 success (tg --url $local.url wait $referent | complete) 'the build should finish'
@@ -45,6 +48,22 @@ let sync = $body.sync
 assert ($sync | str starts-with 'syn_')
 
 assert equal $body.subject $process
+
+# The server receiving the push can reuse the process before the output arrives.
+tg --url $remote.url --token $root_token index
+let cached = tg --url $remote.url --token $alice.token build --cached --detach $path | referent node
+assert equal $cached $process
+
+# A copy of the process on another server cannot use the original server's sync token.
+let other = server spawn --name other
+let copied = tg --url $remote.url --token $alice.token process get $process
+tg --url $other.url process put $process $copied
+tg --url $other.url index
+let cached = tg --url $other.url build --cached --detach $path | complete
+failure $cached
+assert ($cached.stderr | str contains 'failed to find a cached process')
+
+# Let the runner finish pushing the output.
 let finished = checkpoint watch runner.process.outcome.sync.finished --url $runner.url --params { process: $process }
 checkpoint unwatch $outcome
 checkpoint wait $finished | ignore

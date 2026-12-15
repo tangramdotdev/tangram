@@ -21,7 +21,8 @@ let path = artifact {
 
 # Copy only the finished process and its output root to a second local server.
 let source = server spawn --name source
-let process = tg build --detach --no-tokens $'($path)#source' | referent node
+let command = $'($path)#source'
+let process = tg build --detach --no-tokens $command | referent node
 tg wait $process | ignore
 let data = tg process get --no-tokens $process | from json
 let root = $data.output.node.value | referent node
@@ -30,6 +31,12 @@ tg process put $process ($data | to json)
 tg --url $source.url object get --bytes $root | tg object put --bytes $root | ignore
 tg index
 
+# A cache-only build must miss until the regular build restores the missing objects.
+let cached = tg build --cached $command | complete
+failure $cached
+assert ($cached.stderr | str contains 'failed to find a cached process')
 let output = tg run $path | complete
 success $output
 assert equal ($output.stdout | str trim) 'ok'
+tg index
+assert equal (tg build --cached $command | referent node) $root

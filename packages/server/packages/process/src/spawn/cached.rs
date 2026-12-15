@@ -196,11 +196,11 @@ impl Component {
 	) -> tg::Result<Option<super::local::Output>> {
 		let batch_size = session.server.config.process.spawn.authorization_batch_size;
 		for candidate_indices in candidate_indices.chunks(batch_size) {
-			let authorizations = self
-				.authorize_cached_process_candidates(session, candidates, candidate_indices, public)
+			let verified = self
+				.verify_cached_process_candidates(session, candidates, candidate_indices, public)
 				.await?;
-			for (index, authorized) in std::iter::zip(candidate_indices, authorizations) {
-				if !authorized {
+			for (index, verified) in std::iter::zip(candidate_indices, verified) {
+				if !verified {
 					continue;
 				}
 				let (id, process, data) = &candidates[*index];
@@ -285,11 +285,11 @@ impl Component {
 		} = arg;
 		let batch_size = session.server.config.process.spawn.authorization_batch_size;
 		for candidate_indices in candidate_indices.chunks(batch_size) {
-			let authorizations = self
-				.authorize_cached_process_candidates(session, candidates, candidate_indices, public)
+			let verified = self
+				.verify_cached_process_candidates(session, candidates, candidate_indices, public)
 				.await?;
-			for (index, authorized) in std::iter::zip(candidate_indices, authorizations) {
-				if !authorized {
+			for (index, verified) in std::iter::zip(candidate_indices, verified) {
+				if !verified {
 					continue;
 				}
 				let (source, process, data) = &candidates[*index];
@@ -328,23 +328,37 @@ impl Component {
 		Ok(None)
 	}
 
-	async fn authorize_cached_process_candidates(
+	async fn verify_cached_process_candidates(
 		&self,
 		session: &Session,
 		candidates: &[Candidate],
 		candidate_indices: &[usize],
 		public: bool,
 	) -> tg::Result<Vec<bool>> {
+		// Collect the permissions and storage required for each candidate.
 		let permissions = tg::authorization::permission::Set::Process(
 			tangram_server_process_core::permission::cached_process_permissions(),
 		);
-		let args = candidate_indices
+		let mut args = candidate_indices
 			.iter()
-			.map(|index| {
-				let resource = tg::Selector::<tg::Id>::Id(candidates[*index].0.clone().into());
-				(resource, permissions)
+			.map(|&index| {
+				let (id, process, data) = &candidates[index];
+				let resource = tg::Selector::<tg::Id>::Id(id.clone().into());
+				let storage = Self::cached_process_required_storage(session, process, data);
+				(resource, permissions, tg::storage::Set::Process(storage))
 			})
 			.collect::<Vec<_>>();
+
+		// Allow the output objects to be fetched on demand from another region or a remote.
+		if args.iter().any(|(_, _, storage)| !storage.is_empty())
+			&& session.candidate_locations().await?.len() > 1
+		{
+			for (_, _, storage) in &mut args {
+				*storage = storage.empty_like();
+			}
+		}
+
+		// Verify the permissions and storage together so the verifier can retry after indexing.
 		let principal = if public {
 			tg::Principal::Anonymous
 		} else {
@@ -355,19 +369,53 @@ impl Component {
 			token: None,
 			..session.context.clone()
 		};
-		let authorizations = session
+		let outputs = session
 			.server
 			.session(&context)
-			.authorize_batch(args, None)
+			.verify_batch(args)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to authorize the cached processes"))?;
-		tangram_server_core::authorization::check_exhaustion(&authorizations)?;
-		let authorized = authorizations
+			.map_err(|error| tg::error!(!error, "failed to verify the cached processes"))?;
+		let verified = outputs
 			.into_iter()
-			.map(|authorization| authorization.permissions.contains(permissions))
-			.collect();
+			.map(|output| {
+				let output = output.check_exhaustion()?;
+				Ok(output.outcome == tangram_server_core::authorization::Outcome::Satisfied)
+			})
+			.collect::<tg::Result<Vec<_>>>()?;
 
-		Ok(authorized)
+		Ok(verified)
+	}
+
+	fn cached_process_required_storage(
+		session: &Session,
+		process: &tangram_index::process::Process,
+		data: &tg::process::Data,
+	) -> tg::process::storage::Set {
+		// Skip the storage check for an active process or an output the index already knows is complete.
+		let storage = tg::process::storage::Set::NODE_OUTPUT_OBJECTS;
+		if !data.status.is_finished() || process.storage.contains(storage) {
+			return tg::process::storage::Set::empty();
+		}
+		let Some(output) = data.output_with_location_and_tokens() else {
+			return tg::process::storage::Set::empty();
+		};
+
+		// Allow the runner to finish pushing the output if each object has a valid sync token.
+		let authorization = &session.server.components.authorization;
+		let mut objects = Vec::new();
+		output.children_with_tokens(&mut objects);
+		for object in objects {
+			let syncing = object.local_tokens().iter().any(|token| {
+				token.body.sync.is_some()
+					&& token.body.resource == tg::Id::from(object.node.clone())
+					&& authorization.verify_token(session, token)
+			});
+			if !syncing {
+				return storage;
+			}
+		}
+
+		tg::process::storage::Set::empty()
 	}
 
 	async fn cache_principal(&self, session: &Session) -> tg::Result<tg::Principal> {
