@@ -4,6 +4,7 @@ use {
 		FutureExt as _, StreamExt as _,
 		stream::{BoxStream, FuturesUnordered},
 	},
+	std::collections::BTreeSet,
 	tangram_client::prelude::*,
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{
@@ -353,16 +354,23 @@ impl Component {
 		if let Some(sandbox) = session.server.index.try_get_sandbox(id).await? {
 			return Ok(Some(sandbox));
 		}
+
+		// Await the index writes, which alone produce a sandbox's record.
+		let arg = tg::index::Arg {
+			updates: Some(BTreeSet::new()),
+			..Default::default()
+		};
 		session
 			.server
 			.components
 			.indexer
-			.index(session, tg::index::Arg::default())
+			.index(session, arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to index"))?
 			.try_last()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to index"))?;
+
 		session.server.index.try_get_sandbox(id).await
 	}
 

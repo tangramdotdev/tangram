@@ -4,6 +4,7 @@ use {
 		control::{ClientMessage, ServerMessage},
 	},
 	futures::{FutureExt as _, TryStreamExt as _, future::BoxFuture, stream::BoxStream},
+	std::collections::BTreeSet,
 	tangram_client::prelude::*,
 	tangram_futures::{stream::TryExt as _, task::Task},
 	tangram_messenger::Messenger as _,
@@ -204,17 +205,17 @@ impl tangram_server_core::holder::Item for Item<'_> {
 		async move {
 			let mut indexed = self.reindex(exhaustive).await?;
 
-			// Confirm a stopped sandbox after pending indexing for a write, because a start may not be indexed yet.
+			// Confirm a stopped sandbox after the pending index writes for a write, because a start may not be indexed yet.
 			let stopped = indexed
 				.as_ref()
 				.and_then(|sandbox| sandbox.data.as_ref())
 				.is_some_and(|data| data.data.status.is_stopped());
 			if stopped && !self.get {
-				self.session
-					.index(tg::index::Arg::default())
-					.await?
-					.try_last()
-					.await?;
+				let arg = tg::index::Arg {
+					updates: Some(BTreeSet::new()),
+					..Default::default()
+				};
+				self.session.index(arg).await?.try_last().await?;
 				indexed = self.reindex(exhaustive).await?;
 			}
 
