@@ -20,7 +20,7 @@ use {
 		task::Task,
 	},
 	tangram_index::prelude::*,
-	tangram_server_core::{Server, Session, temp::Temp},
+	tangram_server_core::{Server, Session, checkout::Destination, temp::Temp},
 	tangram_util::read::InspectReader,
 };
 
@@ -50,10 +50,30 @@ impl Component {
 		&self,
 		session: &Session,
 		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+		destination: Destination,
 	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>> {
 		if !session.server.checkouts_enabled() {
 			return Err(tg::error!("checkouts are disabled"));
 		}
+
+		// Give the sandbox's VFS the tokens it needs to serve the store paths.
+		if let Destination::Store(origin) = destination
+			&& session.server.components.vfs.mounted()
+		{
+			let vfs = session
+				.server
+				.try_get_request_origin_sandbox(origin)?
+				.and_then(|sandbox| sandbox.vfs.clone());
+			if let Some(vfs) = vfs {
+				for artifact in artifacts {
+					let id = tg::Id::from(artifact.node);
+					vfs.seed_tokens(&id, &artifact.options.tokens);
+				}
+			}
+			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
+		}
+
+		// Materialize the artifacts on disk.
 		if artifacts.is_empty() {
 			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
 		}

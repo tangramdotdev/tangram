@@ -1,5 +1,5 @@
 use {
-	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream, stream::BoxStream},
+	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
 	std::{
 		collections::BTreeMap,
 		path::PathBuf,
@@ -9,7 +9,7 @@ use {
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
 	tangram_server_core::{
 		Session,
-		checkout::{Guard, Lock, NamedNode, Puts},
+		checkout::{Destination, Guard, Lock, NamedNode, Puts},
 	},
 };
 
@@ -46,9 +46,8 @@ pub struct State {
 }
 
 struct InternalOutput {
-	artifact_paths: Vec<PathBuf>,
 	extension: Option<String>,
-	id_paths: Vec<PathBuf>,
+	links: Vec<(PathBuf, PathBuf)>,
 	named_checkouts: Vec<NamedCheckout>,
 	paths: Vec<PathBuf>,
 }
@@ -161,12 +160,19 @@ impl Component {
 			.iter()
 			.flat_map(|node| node.artifacts.clone())
 			.collect::<Vec<_>>();
-		let artifact_paths = artifacts
-			.iter()
-			.map(|artifact| {
-				Self::checkout_internal_path(session, &artifact.node, extension.as_deref())
-			})
-			.collect::<Vec<_>>();
+		let links = if !vfs_enabled && extension.is_some() {
+			artifacts
+				.iter()
+				.map(|artifact| {
+					let source = Self::checkout_internal_path(session, &artifact.node, None);
+					let target =
+						Self::checkout_internal_path(session, &artifact.node, extension.as_deref());
+					(source, target)
+				})
+				.collect()
+		} else {
+			Vec::new()
+		};
 		let paths = nodes
 			.iter()
 			.map(|node| {
@@ -178,35 +184,20 @@ impl Component {
 				}
 			})
 			.collect::<Vec<_>>();
-		if vfs_enabled {
-			let paths = paths
-				.into_iter()
-				.map(|path| session.client_path(&path))
-				.collect::<tg::Result<Vec<_>>>()?;
-			let output = tg::checkout::Output { paths };
-			let event = tg::progress::Event::Output(output);
-			let stream = stream::once(async move { Ok(event) }).boxed();
-
-			return Ok(stream);
-		}
-		let id_paths = artifacts
-			.iter()
-			.map(|artifact| Self::checkout_internal_path(session, &artifact.node, None))
-			.collect::<Vec<_>>();
 		let named_checkouts = nodes
 			.into_iter()
 			.flat_map(|node| node.named_checkouts)
 			.collect();
 		let internal_output = Arc::new(InternalOutput {
-			artifact_paths,
 			extension,
-			id_paths,
+			links,
 			named_checkouts,
 			paths,
 		});
 
+		let destination = Destination::Store(session.context.origin);
 		let stream = self
-			.checkout_internal(session, artifacts)
+			.checkout_internal(session, artifacts, destination)
 			.await?
 			.then({
 				let internal_output = internal_output.clone();
@@ -220,13 +211,8 @@ impl Component {
 						let event = event?;
 						let event = match event {
 							tg::progress::Event::Output(()) => {
-								if internal_output.extension.is_some() {
-									for (id_path, artifact_path) in std::iter::zip(
-										&internal_output.id_paths,
-										&internal_output.artifact_paths,
-									) {
-										std::fs::hard_link(id_path, artifact_path).ok();
-									}
+								for (source, target) in &internal_output.links {
+									std::fs::hard_link(source, target).ok();
 								}
 								component
 									.materialize_named_checkouts(
@@ -623,8 +609,10 @@ impl tangram_server_core::checkout::Component for Component {
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+		destination: Destination,
 	) -> BoxFuture<'a, tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>>> {
-		self.checkout_internal(session, artifacts).boxed()
+		self.checkout_internal(session, artifacts, destination)
+			.boxed()
 	}
 
 	fn checkout_await_indexing<'a>(

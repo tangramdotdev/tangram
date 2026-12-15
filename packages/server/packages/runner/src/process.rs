@@ -25,6 +25,7 @@ use {
 		crate::Component,
 		tangram_server_core::{
 			Session,
+			checkout::Destination,
 			context::{Context, Origin},
 		},
 	},
@@ -2670,23 +2671,7 @@ impl Component {
 			})
 			.collect::<Vec<tg::Referent<tg::artifact::Id>>>();
 
-		// Seed the VFS with the tokens already carried by the command's artifact inputs.
-		let vfs = session
-			.server
-			.components
-			.runner
-			.state()
-			.sandboxes
-			.get_by_id(sandbox)
-			.and_then(|state| state.vfs.clone());
-		if let Some(vfs) = vfs {
-			for artifact in &artifacts {
-				let id = tg::object::Id::from(artifact.node.clone()).into();
-				vfs.seed_tokens(&id, &artifact.options.tokens);
-			}
-		}
-
-		// Track each artifact's verified subtree token for store path checkin and the VFS.
+		// Track each artifact's verified subtree token for store path checkin.
 		let permissions =
 			tg::authorization::permission::Set::from(tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
@@ -2708,26 +2693,24 @@ impl Component {
 						.then(|| (artifact.node.clone(), token.clone()))
 				})
 		});
-		if let Some(mut state) = session
+		let mut state = session
 			.server
 			.components
 			.runner
 			.state()
 			.sandboxes
 			.get_mut_by_id(sandbox)
-		{
-			state.tokens.extend(tokens);
-		}
-		if session.server.components.vfs.mounted() {
-			return Ok(());
-		}
+			.ok_or_else(|| tg::error!(%sandbox, "failed to find the sandbox"))?;
+		state.tokens.extend(tokens);
+		let destination = Destination::Store(Origin::Sandbox(*state.key()));
+		drop(state);
 
 		// Check out the artifacts.
 		let stream = session
 			.server
 			.components
 			.checkout
-			.checkout_internal(session, artifacts)
+			.checkout_internal(session, artifacts, destination)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to check out the artifacts"))?;
 
