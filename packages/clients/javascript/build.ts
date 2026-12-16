@@ -27,7 +27,7 @@ let nativeName = `tangram_javascript_native.${process.platform}-${process.arch}.
 if (!args["skip-extension-build"]) {
 	let [command, ...prefix] = args.bootstrap
 		? ["cargo"]
-		: ["tg", "run", "--build", "./build.tg.ts#run", "--"];
+		: ["tg", "run", "--build", "./build.tg.ts#dev", "--", "cargo"];
 	await run(command, [
 		...prefix,
 		"build",

@@ -44,7 +44,7 @@ def main():
     )
     # Build the extension for its host interpreter rather than the embedded runtime.
     prefix = (
-        [] if args.bootstrap else ["tg", "run", "--build", "./build.tg.ts#exec", "--"]
+        [] if args.bootstrap else ["tg", "run", "--build", "./build.tg.ts#dev", "--"]
     )
     with environment():
         subprocess.run(

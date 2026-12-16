@@ -25,7 +25,7 @@ const parse = (args_: Array<string>) => {
 	const bootstrap = args_.slice(0, args_[0] === "--bootstrap" ? 1 : 0);
 	const args = args_.slice(bootstrap.length);
 	const cargo =
-		bootstrap.length > 0 ? "cargo" : "tg run --build ./build.tg.ts#run --";
+		bootstrap.length > 0 ? "cargo" : "tg run --build ./build.tg.ts#dev -- cargo";
 	return { args, bootstrap, cargo };
 };
 

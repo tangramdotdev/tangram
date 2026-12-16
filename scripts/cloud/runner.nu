@@ -6,7 +6,7 @@ def main [
 	if $bootstrap {
 		cargo ...$build_args
 	} else {
-		tg run --build ./build.tg.ts#run -- ...$build_args
+		tg run --build ./build.tg.ts#dev -- cargo ...$build_args
 	}
 	let target = cargo metadata --format-version 1 --no-deps | from json | get target_directory
 	let tangram = $target | path join release tangram
