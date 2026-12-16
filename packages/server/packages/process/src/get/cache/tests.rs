@@ -34,15 +34,15 @@ fn each_parent_must_grant_the_requested_field() {
 		&child
 	));
 
-	// Keep a miss for an expired grant or one that would outlive the parent.
+	// Keep a miss for an expired grant.
 	let mut value = Value::default();
 	let field = Field::NodeOutputObjects;
 	cache_grant(&mut value, &output, field, &object, &child, 101);
 	assert_eq!(value.children[&field][&object], Vec::<Token>::new());
+
+	// Preserve the remote grant even when it outlives the parent.
 	let short = token(&id, Permission::Process(field), 99);
 	cache_grant(&mut value, &short, field, &object, &child, 50);
-	assert_eq!(value.children[&field][&object], Vec::<Token>::new());
-	cache_grant(&mut value, &output, field, &object, &child, 50);
 	assert_eq!(value.children[&field][&object], [child]);
 }
 

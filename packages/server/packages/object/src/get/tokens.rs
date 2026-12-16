@@ -35,9 +35,7 @@ impl Component {
 					.local_authorization()
 					.iter()
 					.filter(|token| {
-						token.authorizes_object_subtree(&resource)
-							&& token.body.expires_at >= now
-							&& token.body.expires_at <= parent.body.expires_at
+						token.authorizes_object_subtree(&resource) && token.body.expires_at >= now
 					})
 					.cloned()
 					.collect::<Vec<_>>();

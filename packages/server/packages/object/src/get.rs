@@ -192,12 +192,25 @@ impl Component {
 		}
 
 		// Create the output.
-		let Some(mut output) = output else {
+		let Some(output) = output else {
 			return Ok(None);
 		};
-		Self::add_tokens_to_object_get_output(session, id, &authorization, tokens, &mut output)?;
+		let output = self
+			.create_object_get_output(session, id, metadata, availability, authorization, output)
+			.await?;
 
-		// Mask the metadata and availability by the accepted permissions.
+		Ok(Some(output))
+	}
+
+	async fn create_object_get_output(
+		&self,
+		session: &Session,
+		id: &tg::object::Id,
+		metadata: bool,
+		availability: bool,
+		authorization: tangram_server_core::verify::Output,
+		mut output: tg::object::get::Output,
+	) -> tg::Result<tg::object::get::Output> {
 		let permissions = authorization.permissions;
 		if metadata {
 			output.metadata = session
@@ -209,6 +222,7 @@ impl Component {
 				.flatten()
 				.map(|object| object.metadata);
 		}
+		Self::add_tokens_to_object_get_output(session, id, &authorization, &mut output)?;
 		if let Some(metadata) = output.metadata {
 			output.metadata = tangram_server_object_common::mask_object_metadata_with_permissions(
 				metadata,
@@ -223,15 +237,13 @@ impl Component {
 			output.availability =
 				Self::compute_object_availability_with_permissions(storage, permissions);
 		}
-
-		Ok(Some(output))
+		Ok(output)
 	}
 
 	fn add_tokens_to_object_get_output(
 		session: &Session,
 		id: &tg::object::Id,
 		authorization: &tangram_server_core::verify::Output,
-		parents: &[tg::authorization::Token],
 		output: &mut tg::object::get::Output,
 	) -> tg::Result<()> {
 		if session.server.authorization_tokens.secret.is_none() {
@@ -274,22 +286,6 @@ impl Component {
 		if !direct && authorization.syncs.is_empty() {
 			return Ok(());
 		}
-
-		// Bound child tokens by the presented subtree proof even when the principal has independent access.
-		let resource = tg::Id::from(id.clone());
-		let expires_at = parents
-			.iter()
-			.filter(|token| {
-				token.authorizes_object_subtree(&resource)
-					&& session
-						.server
-						.components
-						.authorization
-						.verify_token(session, token)
-			})
-			.fold(expires_at, |expiration, token| {
-				expiration.min(token.body.expires_at)
-			});
 
 		// Read the child relationships from the object bytes without consulting the index.
 		let data = tg::object::Data::deserialize(id.kind(), output.bytes.clone())

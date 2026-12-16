@@ -17,14 +17,19 @@ for kind in [lmdb memory fjall rocksdb] {
 
 	let a = tg --url $builder.url build --remote $path
 	advance_time $remote 2sec
-	tg get $a
-	tg index
-	server stop $remote
 
 	# Read the server response before the client inherits the parent token onto the child.
 	let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
+	let get_object = {|reference|
+		http get --headers { Accept: 'application/json' } --unix-socket $socket $'http://localhost/objects/($reference)'
+	}
+	let data = do $get_object $a
+	let parent = $data.tokens.remote.0
+	tg index
+	server stop $remote
+
 	let get_child = {|reference|
-		let data = http get --headers { Accept: 'application/json' } --unix-socket $socket $'http://localhost/objects/($reference)'
+		let data = do $get_object $reference
 		$data.children | values | first | get tokens
 	}
 	let child = do $get_child $a
@@ -40,9 +45,12 @@ for kind in [lmdb memory fjall rocksdb] {
 	let unrelated = do $get_child $other
 	assert not ('remote' in $unrelated)
 
+	# The renewed parent still grants child access after the original parent expires.
 	advance_time $local 6sec
 	let expired = do $get_child $a
 	assert not ('remote' in $expired)
+	let renewed = do $get_child $'($id)?tokens[remote][0]=($parent)'
+	assert ('remote' in $renewed)
 	tg clean
 	server stop $local
 }

@@ -10,7 +10,6 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		authorization: tangram_server_core::authorization::Output,
-		tokens: &[tg::authorization::Token],
 		output: &mut tg::process::get::Output,
 	) -> tg::Result<()> {
 		if session.server.authorization_tokens.secret.is_none() {
@@ -29,30 +28,6 @@ impl Component {
 			output.tokens.insert_local_authorization(token);
 		}
 
-		// Bound each field by the verified proofs for that field even when the principal has independent access.
-		let resource = tg::Id::from(id.clone());
-		let parents = tokens
-			.iter()
-			.filter(|token| {
-				token.body.resource == resource
-					&& token.body.subject.is_none()
-					&& token.body.sync.is_none()
-					&& session
-						.server
-						.components
-						.authorization
-						.verify_token(session, token)
-			})
-			.collect::<Vec<_>>();
-		let expiration = |permission| {
-			parents
-				.iter()
-				.filter(|parent| parent.body.authorizes(permission))
-				.fold(expires_at, |expiration, parent| {
-					expiration.min(parent.body.expires_at)
-				})
-		};
-
 		// Derive child tokens from the subtree permissions on this process.
 		let child_permissions = permissions
 			.iter()
@@ -61,7 +36,7 @@ impl Component {
 				if *permission != Permission::Parent && *permission == permission.to_subtree())
 			})
 			.collect::<Vec<_>>();
-		if let Some(expires_at) = child_permissions.iter().copied().map(expiration).min() {
+		if !child_permissions.is_empty() {
 			for child in output.data.children.iter_mut().flatten() {
 				if let Some(token) = session.server.components.authorization.create_token(
 					session,
@@ -131,17 +106,11 @@ impl Component {
 
 		// Verify the objects as the process, so that a token authorizes only what the process has proven.
 		let proofs = Self::verify_process_objects(session, id, objects).await?;
-		let create_token = |field| {
-			let expires_at =
-				object_expires_at.min(expiration(tg::authorization::Permission::Process(field)));
-			let proofs = &proofs;
-			move |object: &tg::object::Id, tokens: &mut tg::authorization::Tokens| {
-				Self::create_process_object_token(session, proofs, object, tokens, expires_at)
-			}
+		let mut create_token = |object: &tg::object::Id, tokens: &mut tg::authorization::Tokens| {
+			Self::create_process_object_token(session, &proofs, object, tokens, object_expires_at)
 		};
 
 		if command {
-			let mut create_token = create_token(Permission::NodeCommandObjects);
 			match &mut data.command.node {
 				tg::Either::Left(command) => {
 					Self::add_tokens_to_process_get_command(session, command, &mut create_token)?;
@@ -161,7 +130,6 @@ impl Component {
 			}
 		}
 		if error && let Some(error) = &mut data.error {
-			let mut create_token = create_token(Permission::NodeErrorObjects);
 			match &mut error.node {
 				tg::Either::Left(data) => {
 					Self::add_tokens_to_process_get_error(session, data, &mut create_token)?;
@@ -177,10 +145,8 @@ impl Component {
 		}
 		if log
 			&& let Some(log) = &mut data.log
-			&& let Some(token) = create_token(Permission::NodeLogObjects)(
-				&log.node.clone().into(),
-				&mut log.options.tokens,
-			)? {
+			&& let Some(token) = create_token(&log.node.clone().into(), &mut log.options.tokens)?
+		{
 			log.options.tokens.insert_local_authorization(token);
 		}
 		if output && let Some(output) = &mut data.output {
@@ -188,10 +154,7 @@ impl Component {
 				.server
 				.components
 				.authorization
-				.add_tokens_to_value_data(
-					&mut output.node,
-					&mut create_token(Permission::NodeOutputObjects),
-				)?;
+				.add_tokens_to_value_data(&mut output.node, &mut create_token)?;
 		}
 
 		Ok(())

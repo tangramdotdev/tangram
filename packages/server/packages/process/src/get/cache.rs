@@ -284,7 +284,7 @@ fn cache_grant(
 		.or_default()
 		.entry(id.clone())
 		.or_default();
-	if (now..=parent.body.expires_at).contains(&token.body.expires_at) {
+	if token.body.expires_at >= now {
 		tg::authorization::tokens::inherit(entries, std::slice::from_ref(token));
 	}
 }
