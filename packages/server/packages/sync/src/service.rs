@@ -7,7 +7,7 @@ use {
 		sync::{Arc, Mutex},
 	},
 	tangram_client::prelude::*,
-	tangram_futures::{stream::TryExt as _, task::Stopper},
+	tangram_futures::task::Stopper,
 	tangram_server_core::{Server, Session},
 	tangram_server_service as service,
 	tokio::time::Instant,
@@ -467,20 +467,18 @@ impl Component {
 			.await?;
 
 		// Wait for the record to be indexed.
-		Self::sync_service_await_indexing(&session).await?;
+		session.wait_for_index_writes().await?;
 
 		Ok(())
 	}
 
 	pub(crate) async fn sync_service_await_indexing(session: &Session) -> tg::Result<()> {
-		session
-			.server
-			.components
-			.indexer
-			.index(session, tg::index::Arg::default())
-			.await?
-			.try_last()
-			.await?;
+		let updates = [
+			tg::index::Update::Permission,
+			tg::index::Update::StorageAndMetadata,
+		]
+		.into();
+		session.wait_for_index(false, updates).await?;
 		Ok(())
 	}
 

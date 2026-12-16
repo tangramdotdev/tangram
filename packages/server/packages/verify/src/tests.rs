@@ -105,6 +105,10 @@ fn required_updates_cover_only_what_the_items_are_missing() {
 			tg::storage::Set::Object(storage),
 		)
 	};
+	let lmdb =
+		tangram_server_core::config::Index::Lmdb(tangram_server_core::config::LmdbIndex::default());
+	let fdb =
+		tangram_server_core::config::Index::Fdb(tangram_server_core::config::FdbIndex::default());
 	let no_permissions = permission::object::Set::empty();
 	let no_storage = tg::object::storage::Set::empty();
 	let node_storage = tg::object::storage::Set::NODE;
@@ -116,30 +120,41 @@ fn required_updates_cover_only_what_the_items_are_missing() {
 		permission::Set::Sandbox(permission::sandbox::Set::PARENT),
 		tg::storage::Set::Object(no_storage),
 	);
+	let parent = item(
+		tg::process::Id::new().into(),
+		permission::Set::Process(permission::process::Set::PARENT),
+		tg::storage::Set::Process(tg::process::storage::Set::NODE),
+	);
 	let items = [
 		sandbox.clone(),
+		parent,
 		object(no_permissions, no_storage),
 		object(no_permissions, node_storage),
 	];
-	assert!(Component::required_updates(&items).is_empty());
+	assert!(Component::required_updates(&items, &lmdb, false).is_empty());
 
 	// The storage of a subtree requires the storage and metadata updates.
 	let items = [object(no_permissions, subtree_storage)];
 	let expected = BTreeSet::from([tg::index::Update::StorageAndMetadata]);
-	assert_eq!(Component::required_updates(&items), expected);
+	assert_eq!(Component::required_updates(&items, &lmdb, false), expected);
 
-	// A missing object or process permission requires both queues even in a mixed batch.
+	// A missing object or process permission requires storage updates only on FoundationDB or for a root proof.
 	let process = item(
 		tg::process::Id::new().into(),
 		permission::Set::Process(permission::process::Set::SUBTREE),
 		tg::storage::Set::Process(tg::process::storage::Set::empty()),
 	);
-	let expected = BTreeSet::from([
+	let both = BTreeSet::from([
 		tg::index::Update::Permission,
 		tg::index::Update::StorageAndMetadata,
 	]);
+	let expected = BTreeSet::from([tg::index::Update::Permission]);
 	let items = [object(permission::object::Set::NODE, no_storage)];
-	assert_eq!(Component::required_updates(&items), expected);
+	assert_eq!(Component::required_updates(&items, &lmdb, false), expected);
+	assert_eq!(Component::required_updates(&items, &lmdb, true), both);
+	assert_eq!(Component::required_updates(&items, &fdb, false), both);
 	let items = [sandbox, process];
-	assert_eq!(Component::required_updates(&items), expected);
+	assert_eq!(Component::required_updates(&items, &lmdb, false), expected);
+	assert_eq!(Component::required_updates(&items, &lmdb, true), both);
+	assert_eq!(Component::required_updates(&items, &fdb, false), both);
 }

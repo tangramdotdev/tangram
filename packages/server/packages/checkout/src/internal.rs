@@ -15,10 +15,7 @@ use {
 	},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
-	tangram_futures::{
-		stream::{Ext as _, TryExt as _},
-		task::Task,
-	},
+	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_index::prelude::*,
 	tangram_server_core::{Server, Session, temp::Temp},
 	tangram_util::read::InspectReader,
@@ -145,20 +142,7 @@ impl Component {
 		if !Self::named_checkout_maintenance_enabled(&session.server) {
 			return Ok(());
 		}
-		let arg = tg::index::Arg {
-			database: true,
-			..Default::default()
-		};
-		session
-			.server
-			.components
-			.indexer
-			.index(session, arg)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?
-			.try_last()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?;
+		session.wait_for_database_index_writes().await?;
 
 		Ok(())
 	}

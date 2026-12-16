@@ -14,6 +14,12 @@ tg index --updates permission
 let indexed = tg get project/team | from json
 assert equal $indexed.id $group.id
 
+# Deleting a named checkout requires only the database and index writes.
+let path = tg checkout project/team | str trim
+assert ($path | path exists)
+success (timeout 10s tg group delete project/team | complete)
+assert not ($path | path exists)
+
 # Wait for the directory metadata after releasing the queue.
 tg checkpoint unwatch indexer.update.storage_and_metadata.batch $watch
 tg index --updates permission,storage_and_metadata

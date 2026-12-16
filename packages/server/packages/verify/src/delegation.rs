@@ -174,9 +174,7 @@ pub(super) async fn verify(
 	loop {
 		let retry = async {
 			ack.notified().now_or_never();
-			Component::await_indexing(session, items).await?;
-			Component::read_storage(session, items).await?;
-			direct(session, items, None, &remaining).await?;
+			Component::await_indexing(session, items, None, &remaining).await?;
 			Ok(())
 		};
 		if let Err(source) = live.race(session, retry).await {
@@ -422,6 +420,26 @@ impl Delegation {
 			sync: sync?,
 			target: target.clone(),
 		})
+	}
+
+	pub(super) fn needs_storage_update(&self, items: &[Item], now: i64) -> bool {
+		if !self.principal.is_root() || self.expires_at < now {
+			return false;
+		}
+		let missing = filter(items[self.position].missing_permissions(), |permission| {
+			self.limit.contains(Set::from_permission(permission))
+		});
+		if missing.is_empty() {
+			return false;
+		}
+		if self.resource != self.target {
+			return true;
+		}
+		match missing {
+			Set::Object(set) => !tg::authorization::permission::object::Set::NODE.contains(set),
+			Set::Process(set) => !tg::authorization::permission::process::Set::NODE.contains(set),
+			_ => false,
+		}
 	}
 
 	fn apply(&self, item: &mut Item, proven: &[Permission], expires_at: Option<i64>, now: i64) {

@@ -13,7 +13,6 @@ use {
 	},
 	tangram_cache::prelude::*,
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
 	tangram_index::prelude::*,
 	tangram_server_core::Session,
 	tokio_stream::wrappers::ReceiverStream,
@@ -138,16 +137,7 @@ impl Component {
 					tangram_server_core::checkpoint!(session.server, "sync.get.index.process.retry", id = %node.id)
 						.await;
 				}
-				session
-					.server
-					.components
-					.indexer
-					.index(session, tg::index::Arg::default())
-					.await
-					.map_err(|error| tg::error!(!error, "failed to index"))?
-					.try_last()
-					.await
-					.map_err(|error| tg::error!(!error, "failed to index"))?;
+				Self::sync_service_await_indexing(session).await?;
 
 				// Retry the nodes.
 				let objects_future = async {

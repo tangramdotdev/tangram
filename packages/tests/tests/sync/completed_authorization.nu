@@ -14,6 +14,9 @@ let local_source = server spawn --name local-source --config {
 }
 let file = tg --url $local_source.url put --no-tokens 'tg.file("private")' | referent node
 tg --url $remote_destination.url --token $root_token index --database
+# Keep usage propagation pending until the index can prove the sync permissions on its own.
+let usage = checkpoint watch indexer.update.usage_propagation.batch --url $remote_destination.url --token $root_token
+checkpoint wait $usage | ignore
 let enqueue_watch = tg --url $remote_destination.url --token $root_token checkpoint watch sync.get.index.enqueue | from json | get watch
 let stopped_watch = tg --url $remote_destination.url --token $root_token checkpoint watch sync.service.stopped | from json | get watch
 let push_log = $env.TMPDIR | path join push.log
@@ -48,3 +51,4 @@ assert equal $output.stdout 'private'
 success (tg --url $remote_destination.url --token $alice.token read $file | complete) 'the caller should retain access through the sync permissions'
 failure (tg --url $remote_destination.url --token $bob.token read $file | complete) 'storage alone should not authorize another user'
 assert equal (tg --url $remote_destination.url --token $bob.token read $referent) 'private'
+checkpoint unwatch $usage

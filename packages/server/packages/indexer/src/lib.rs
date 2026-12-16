@@ -872,6 +872,13 @@ impl tangram_server_core::Component for Component {
 }
 
 impl tangram_server_core::indexer::Component for Component {
+	fn wait_for_updates(
+		&self,
+		updates: std::collections::BTreeSet<tg::index::Update>,
+	) -> BoxFuture<'_, tg::Result<()>> {
+		self.wait_for_updates(updates).boxed()
+	}
+
 	fn index<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

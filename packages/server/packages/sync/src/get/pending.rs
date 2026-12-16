@@ -7,7 +7,6 @@ use {
 	},
 	std::{collections::BTreeMap, sync::Arc},
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
 	tangram_server_core::Session,
 };
 
@@ -153,16 +152,7 @@ impl Component {
 	) -> tg::Result<()> {
 		// Flush the queued metadata before looking for a local fallback.
 		tangram_server_core::checkpoint!(session.server, "sync.get.pending.index", id = %id).await;
-		session
-			.server
-			.components
-			.indexer
-			.index(session, tg::index::Arg::default())
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?
-			.try_last()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?;
+		Self::sync_service_await_indexing(session).await?;
 
 		match id.kind() {
 			tg::id::Kind::Process => {

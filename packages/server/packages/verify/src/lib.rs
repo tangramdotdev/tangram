@@ -4,7 +4,6 @@ use {
 	num::ToPrimitive as _,
 	std::collections::BTreeSet,
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
@@ -251,9 +250,7 @@ impl Component {
 			return Ok(());
 		}
 
-		Self::await_indexing(session, items).await?;
-		Self::read_storage(session, items).await?;
-		delegation::direct(session, items, subject, delegations).await?;
+		Self::await_indexing(session, items, subject, delegations).await?;
 		self.verify_final(session, items, subject, delegations)
 			.await?;
 
@@ -404,40 +401,64 @@ impl Component {
 		}
 	}
 
-	async fn await_indexing(session: &Session, items: &[Item]) -> tg::Result<()> {
+	async fn await_indexing(
+		session: &Session,
+		items: &mut [Item],
+		subject: Option<&tg::authorization::Subject>,
+		delegations: &[&delegation::Delegation],
+	) -> tg::Result<()> {
+		// Retry direct grants and node storage as soon as the writes arrive.
 		tangram_server_core::checkpoint!(session.server, "verification.index.wait").await;
-		let updates = Self::required_updates(items);
-		let arg = tg::index::Arg {
-			database: true,
-			updates: Some(updates),
-			..Default::default()
-		};
+		session.wait_for_database_index_writes().await?;
+		Self::read_storage(session, items).await?;
+		delegation::direct(session, items, subject, delegations).await?;
+
+		// A token signed for root can prove permissions through the signed resource's storage.
+		let now = session.server.clock.unix_timestamp();
+		let root_storage = delegations
+			.iter()
+			.any(|d| d.needs_storage_update(items, now));
+		let updates = Self::required_updates(items, &session.server.config.index, root_storage);
+		if updates.is_empty() {
+			return Ok(());
+		}
 		session
 			.server
 			.components
 			.indexer
-			.index(session, arg)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?
-			.try_last()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?;
+			.wait_for_updates(updates)
+			.await?;
+		Self::read_storage(session, items).await?;
+		delegation::direct(session, items, subject, delegations).await?;
 
 		Ok(())
 	}
 
-	/// Get the update queues that can prove the missing permissions and storage.
-	fn required_updates(items: &[Item]) -> BTreeSet<tg::index::Update> {
+	fn required_updates(
+		items: &[Item],
+		index: &tangram_server_core::config::Index,
+		root_storage: bool,
+	) -> BTreeSet<tg::index::Update> {
 		use tg::authorization::permission::Set;
 		let mut updates = BTreeSet::new();
+		if root_storage {
+			updates.insert(tg::index::Update::StorageAndMetadata);
+		}
 		for item in items {
-			// Only object and process permissions are derived. Storage updates can enqueue permission updates in FoundationDB and prove permissions for tokens whose subject is root.
+			// FoundationDB resumes permission derivation from the storage update for an object put.
 			let missing = item.missing_permissions();
-			if matches!(missing, Set::Object(_) | Set::Process(_)) && !missing.is_empty() {
-				return BTreeSet::from([
-					tg::index::Update::Permission,
-					tg::index::Update::StorageAndMetadata,
-				]);
+			let derived = match missing {
+				Set::Object(set) => !set.is_empty(),
+				Set::Process(set) => {
+					!tg::authorization::permission::process::Set::PARENT.contains(set)
+				},
+				_ => false,
+			};
+			if derived {
+				updates.insert(tg::index::Update::Permission);
+				if matches!(index, tangram_server_core::config::Index::Fdb(_)) {
+					updates.insert(tg::index::Update::StorageAndMetadata);
+				}
 			}
 
 			// Wait for storage updates only if the item needs more than the node's own storage, which comes from writes.

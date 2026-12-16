@@ -1,9 +1,7 @@
 use {
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _},
-	std::collections::BTreeSet,
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
@@ -173,21 +171,7 @@ impl Component {
 		let mut id = node;
 		if id.is_none() && exhaustive {
 			if matches!(selector, tg::Selector::Specifier(_)) {
-				let arg = tg::index::Arg {
-					database: true,
-					updates: Some(BTreeSet::new()),
-					..Default::default()
-				};
-				session
-					.server
-					.components
-					.indexer
-					.index(session, arg)
-					.await
-					.map_err(|error| tg::error!(!error, "failed to index"))?
-					.try_last()
-					.await
-					.map_err(|error| tg::error!(!error, "failed to index"))?;
+				session.wait_for_database_index_writes().await?;
 			}
 			id = self
 				.try_get_with_selector_id_local(session, selector)
