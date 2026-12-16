@@ -61,7 +61,6 @@ fn put_checkout_arg(id: tg::artifact::Id) -> tangram_index::checkout::put::Arg {
 		id: id.into(),
 		put: [1; 16],
 		replace: false,
-		tokens: tg::authorization::Tokens::default(),
 		touched_at: 0,
 	}
 }

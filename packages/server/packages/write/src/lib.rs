@@ -635,7 +635,6 @@ impl Component {
 				id: artifact.into(),
 				put,
 				replace: false,
-				tokens: tg::authorization::Tokens::default(),
 				touched_at,
 			}]
 		} else {

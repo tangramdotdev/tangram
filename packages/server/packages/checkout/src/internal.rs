@@ -483,7 +483,6 @@ impl Component {
 							id: node.id.clone(),
 							put: uuid::Uuid::now_v7().into_bytes(),
 							replace: tag,
-							tokens: tg::authorization::Tokens::default(),
 							touched_at,
 						},
 					)));
@@ -654,27 +653,6 @@ impl Component {
 		// Check out the entry and all its dependencies.
 		self.checkout_internal_artifact(session, item, progress.clone())
 			.await?;
-
-		// Preserve each caller's remote tokens even when callers share the materialization task.
-		let mut tokens = artifact.options.tokens.clone();
-		tokens.remove_local();
-		if !tokens.is_empty() {
-			let id = tg::Id::from(id.clone());
-			let touched_at = session.server.clock.unix_timestamp();
-			let put = self.puts.lock(&id).await.put(touched_at);
-			let checkout = tangram_index::checkout::put::Arg {
-				dependencies: Vec::new(),
-				id,
-				put,
-				replace: false,
-				tokens,
-				touched_at,
-			};
-			let arg = tangram_index::write::Arg {
-				writes: vec![tangram_index::Write::PutCheckout(Box::new(checkout))],
-			};
-			session.server.index.write(arg).await??;
-		}
 
 		Ok(())
 	}
@@ -1243,7 +1221,7 @@ impl Component {
 		let mut references = Vec::with_capacity(node.dependencies.len());
 		let mut visited = HashSet::<tg::artifact::Id, tg::id::BuildHasher>::default();
 		for (reference, dependency) in &node.dependencies {
-			let mut reference = reference.clone();
+			let reference = reference.clone();
 			let Some(dependency) = dependency else {
 				references.push(reference);
 				continue;
@@ -1272,11 +1250,6 @@ impl Component {
 			let item =
 				Self::checkout_internal_get_item(session, &state.graphs, edge, graph.as_ref())
 					.map_err(|error| tg::error!(!error, "failed to get the item"))?;
-			session
-				.server
-				.components
-				.authorization
-				.add_permanent_token_to_object_reference(session, &mut reference, &item.id)?;
 			references.push(reference);
 
 			// Collect the dependency if it is not the root artifact.
@@ -1473,17 +1446,12 @@ impl Component {
 		}
 
 		// Create the index arg.
-		let token = session
-			.server
-			.components
-			.authorization
-			.create_permanent_object_token(session, &item.id)?;
+
 		let arg = tangram_index::checkout::put::Arg {
 			dependencies: dependencies.iter().cloned().map(Into::into).collect(),
 			id,
 			put,
 			replace: false,
-			tokens: tg::authorization::Tokens::with_authorization(token),
 			touched_at,
 		};
 

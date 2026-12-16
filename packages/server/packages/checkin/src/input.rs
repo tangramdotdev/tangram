@@ -18,7 +18,6 @@ struct State<'a> {
 	graph: &'a mut Graph,
 	ignorer: Option<ignore::Ignorer>,
 	lock: Option<&'a tg::graph::data::Leaf>,
-	next: usize,
 	progress: tg::progress::Handle<super::TaskOutput>,
 	root: &'a Path,
 	store_path: Option<&'a Path>,
@@ -93,7 +92,6 @@ impl Component {
 			graph,
 			ignorer,
 			lock,
-			next,
 			progress,
 			root,
 			store_path,
@@ -400,13 +398,9 @@ impl Component {
 
 		// Get the dependencies.
 		let mut dependencies = BTreeMap::new();
-		let file_tokens = Self::checkin_read_file_tokens_with_filesystem(state.filesystem, &path)?;
 		if let Some(references) = Self::checkin_read_dependencies_xattr(state.filesystem, &path)? {
 			// Create the dependencies and push items for path dependencies.
-			for mut reference in references {
-				let mut options = reference.options().clone();
-				options.tokens.inherit(&file_tokens);
-				reference.set_options(options);
+			for reference in references {
 				let reference_path = if state.arg.options.source_dependencies {
 					reference
 						.options()
@@ -432,19 +426,10 @@ impl Component {
 					if let tg::graph::data::Edge::Index(_) = &edge {
 						return Err(tg::error!(node = %reference.node(), "expected a graph"));
 					}
-					if let Some(id) = object_edge_root(&edge) {
-						if !state.arg.options.solve {
-							state.graph.tokens.entry(id.clone()).or_default();
-						}
-						for token in reference.options().tokens.local_authorization() {
-							Self::checkin_merge_object_token(
-								session,
-								state.graph,
-								state.next,
-								&id,
-								token,
-							);
-						}
+					if !state.arg.options.solve
+						&& let Some(id) = object_edge_root(&edge)
+					{
+						state.graph.dependencies.insert(id);
 					}
 					let get = reference.options().get.clone();
 					let options = if get.is_some() {
@@ -505,10 +490,7 @@ impl Component {
 
 			// Create the dependencies and push items for path dependencies.
 			for import in analysis.imports {
-				let mut reference = import.reference;
-				let mut options = reference.options().clone();
-				options.tokens.inherit(&file_tokens);
-				reference.set_options(options);
+				let reference = import.reference;
 				let reference_path = if state.arg.options.source_dependencies {
 					reference
 						.options()
@@ -547,19 +529,10 @@ impl Component {
 					if let tg::graph::data::Edge::Index(_) = &edge {
 						return Err(tg::error!(node = %reference.node(), "expected a graph"));
 					}
-					if let Some(id) = object_edge_root(&edge) {
-						if !state.arg.options.solve {
-							state.graph.tokens.entry(id.clone()).or_default();
-						}
-						for token in reference.options().tokens.local_authorization() {
-							Self::checkin_merge_object_token(
-								session,
-								state.graph,
-								state.next,
-								&id,
-								token,
-							);
-						}
+					if !state.arg.options.solve
+						&& let Some(id) = object_edge_root(&edge)
+					{
+						state.graph.dependencies.insert(id);
 					}
 					let get = reference.options().get.clone();
 					let options = if get.is_some() {
@@ -638,16 +611,6 @@ impl Component {
 		}
 		let object = filesystem.xattrs(path)?;
 		tg::file::xattrs::read_module_with_object(&object)
-	}
-
-	fn checkin_read_file_tokens_with_filesystem(
-		filesystem: &Filesystem,
-		path: &Path,
-	) -> tg::Result<tg::authorization::Tokens> {
-		let object = filesystem.xattrs(path)?;
-		let token = tg::file::xattrs::read_token_with_object(&object)?;
-		let tokens = tg::authorization::Tokens::with_authorization(token);
-		Ok(tokens)
 	}
 
 	fn checkin_visit_symlink(

@@ -13,10 +13,6 @@ pub enum Request {
 	ContainsIds {
 		ids: Vec<tg::Id>,
 	},
-	GetCheckoutTokens {
-		id: tg::Id,
-		now: i64,
-	},
 	GetIndexers,
 	GetPermissions {
 		args: Vec<crate::permission::get::Arg>,
@@ -153,7 +149,6 @@ pub enum Request {
 pub enum Response {
 	CaptureBatch(Vec<crate::capture::Entry>),
 	ContainsIds(Vec<bool>),
-	GetCheckoutTokens(tg::authorization::Tokens),
 	GetIndexers(Vec<crate::indexer::Indexer>),
 	GetPermissions(Vec<Vec<tg::authorization::Permission>>),
 	GetRunnerPushes(Vec<crate::runner::push::Entry>),

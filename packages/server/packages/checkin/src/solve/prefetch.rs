@@ -146,7 +146,7 @@ impl Component {
 		// Return a cached result if one is available.
 		if let Some(output) = prefetch.objects.get(&key).map(|value| value.clone()) {
 			if let Some(output) = &output {
-				Self::checkin_solve_record_object_observation(session, graph, next, id, output);
+				Self::checkin_solve_record_object_observation(graph, next, id, output);
 				options.update_from_output(&output.output);
 			}
 			return Ok(output);
@@ -157,7 +157,7 @@ impl Component {
 			.checkin_solve_fetch_object(session, prefetch, &key)
 			.await?;
 		if let Some(output) = &output {
-			Self::checkin_solve_record_object_observation(session, graph, next, id, output);
+			Self::checkin_solve_record_object_observation(graph, next, id, output);
 			options.update_from_output(&output.output);
 		}
 
@@ -165,7 +165,6 @@ impl Component {
 	}
 
 	fn checkin_solve_record_object_observation(
-		session: &Session,
 		graph: &mut Graph,
 		next: usize,
 		id: &tg::object::Id,
@@ -173,9 +172,6 @@ impl Component {
 	) {
 		if !output.output.permissions.is_empty() {
 			Self::checkin_merge_object_permissions(graph, next, id, output.output.permissions);
-		}
-		for token in output.output.tokens.local_authorization() {
-			Self::checkin_merge_object_token(session, graph, next, id, token);
 		}
 		Self::checkin_record_object_data(graph, next, id, &output.data);
 	}

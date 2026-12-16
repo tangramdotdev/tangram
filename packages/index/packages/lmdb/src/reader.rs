@@ -352,11 +352,7 @@ impl Index {
 					Self::try_get_ancestors_with_transaction(db, subspace, transaction, &id)?;
 				tangram_index::read::Response::TryGetAncestors(output)
 			},
-			tangram_index::read::Request::GetCheckoutTokens { id, now } => {
-				let mut output = Self::read_checkout_tokens(db, subspace, transaction, &id)?;
-				output.retain_unexpired(now);
-				tangram_index::read::Response::GetCheckoutTokens(output)
-			},
+
 			tangram_index::read::Request::TryGetCheckouts { ids } => {
 				let output =
 					Self::try_get_checkouts_with_transaction(db, subspace, transaction, &ids)?;

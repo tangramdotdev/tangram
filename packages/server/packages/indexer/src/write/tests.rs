@@ -177,7 +177,6 @@ fn checkout_write(name: &str) -> tangram_index::Write {
 		id: object_id(name).into(),
 		put: [1; 16],
 		replace: false,
-		tokens: tangram_client::authorization::Tokens::default(),
 		touched_at: 0,
 	};
 	tangram_index::Write::PutCheckout(Box::new(arg))

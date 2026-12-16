@@ -21,7 +21,7 @@ impl Component {
 	) -> tg::Result<()> {
 		// Apply the cached permissions before looking up permissions in the index.
 		let cache = &session.server.authorization_cache;
-		let mut delegations = delegation::collect(session, items);
+		let mut delegations = Vec::new();
 		let mut seen = BTreeSet::new();
 		for (position, item) in items.iter_mut().enumerate() {
 			let Some(key) = item.cache_key(subject) else {
