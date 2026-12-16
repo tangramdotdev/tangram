@@ -38,6 +38,8 @@ pub trait Component: crate::Component {
 
 	fn mounted(&self) -> bool;
 
+	fn store_provider(&self) -> Option<std::sync::Arc<dyn tangram_server_vfs_core::Provider>>;
+
 	#[cfg(target_os = "linux")]
 	fn start_virtiofs<'a>(
 		&'a self,
@@ -49,4 +51,18 @@ pub trait Component: crate::Component {
 	) -> BoxFuture<'a, tg::Result<Box<dyn Server>>>;
 
 	fn unmount<'a>(&'a self, kind: Kind, path: &'a Path) -> BoxFuture<'a, tg::Result<()>>;
+}
+
+impl CoreServer {
+	pub fn try_get_store_provider(
+		&self,
+		origin: Origin,
+	) -> tg::Result<Option<std::sync::Arc<dyn tangram_server_vfs_core::Provider>>> {
+		if let Some(sandbox) = self.try_get_request_origin_sandbox(origin)?
+			&& let Some(provider) = &sandbox.vfs
+		{
+			return Ok(Some(provider.clone()));
+		}
+		Ok(self.components.vfs.store_provider())
+	}
 }

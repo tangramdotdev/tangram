@@ -53,19 +53,13 @@ impl Component {
 			return Err(tg::error!("checkouts are disabled"));
 		}
 
-		// Give the sandbox's VFS the tokens it needs to serve the store paths.
+		// Give the store's VFS the tokens it needs to serve the paths.
 		if let Destination::Store(origin) = destination
-			&& session.server.components.vfs.mounted()
+			&& let Some(vfs) = session.server.try_get_store_provider(origin)?
 		{
-			let vfs = session
-				.server
-				.try_get_request_origin_sandbox(origin)?
-				.and_then(|sandbox| sandbox.vfs.clone());
-			if let Some(vfs) = vfs {
-				for artifact in artifacts {
-					let id = tg::Id::from(artifact.node);
-					vfs.seed_tokens(&id, &artifact.options.tokens);
-				}
+			for artifact in artifacts {
+				let id = tg::Id::from(artifact.node);
+				vfs.seed_tokens(&id, &artifact.options.tokens);
 			}
 			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
 		}
@@ -117,7 +111,6 @@ impl Component {
 						let component = component.clone();
 						let session = session.clone();
 						let progress = progress.clone();
-						let artifact = artifact.node;
 						async move {
 							AssertUnwindSafe(
 								component.checkout_internal_task(&session, &artifact, &progress),
@@ -490,6 +483,7 @@ impl Component {
 							id: node.id.clone(),
 							put: uuid::Uuid::now_v7().into_bytes(),
 							replace: tag,
+							tokens: tg::authorization::Tokens::default(),
 							touched_at,
 						},
 					)));
@@ -637,10 +631,11 @@ impl Component {
 	async fn checkout_internal_task(
 		&self,
 		session: &Session,
-		id: &tg::artifact::Id,
+		artifact: &tg::Referent<tg::artifact::Id>,
 		progress: &tg::progress::Handle<()>,
 	) -> tg::Result<()> {
 		// Get the item in a blocking task.
+		let id = &artifact.node;
 		let edge = tg::graph::data::Edge::Object(id.clone());
 		let item = tokio::task::spawn_blocking({
 			let session = session.clone();
@@ -658,7 +653,30 @@ impl Component {
 
 		// Check out the entry and all its dependencies.
 		self.checkout_internal_artifact(session, item, progress.clone())
-			.await
+			.await?;
+
+		// Preserve each caller's remote tokens even when callers share the materialization task.
+		let mut tokens = artifact.options.tokens.clone();
+		tokens.remove_local();
+		if !tokens.is_empty() {
+			let id = tg::Id::from(id.clone());
+			let touched_at = session.server.clock.unix_timestamp();
+			let put = self.puts.lock(&id).await.put(touched_at);
+			let checkout = tangram_index::checkout::put::Arg {
+				dependencies: Vec::new(),
+				id,
+				put,
+				replace: false,
+				tokens,
+				touched_at,
+			};
+			let arg = tangram_index::write::Arg {
+				writes: vec![tangram_index::Write::PutCheckout(Box::new(checkout))],
+			};
+			session.server.index.write(arg).await??;
+		}
+
+		Ok(())
 	}
 
 	fn checkout_internal_artifact(
@@ -906,16 +924,7 @@ impl Component {
 				put_checkout_arg,
 			))],
 		};
-		session
-			.server
-			.components
-			.indexer
-			.enqueue(
-				&session.server,
-				tangram_server_core::indexer::EnqueueArg::with_index(arg),
-			)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index the checkout"))?;
+		session.server.index.write(arg).await??;
 
 		Ok(())
 	}
@@ -1044,16 +1053,7 @@ impl Component {
 				.map(|arg| tangram_index::Write::PutCheckout(Box::new(arg)))
 				.collect(),
 		};
-		session
-			.server
-			.components
-			.indexer
-			.enqueue(
-				&session.server,
-				tangram_server_core::indexer::EnqueueArg::with_index(arg),
-			)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index the checkouts"))?;
+		session.server.index.write(arg).await??;
 
 		Ok(())
 	}
@@ -1218,16 +1218,6 @@ impl Component {
 		// Remove from the visiting set.
 		state.visiting.remove(id);
 
-		// Retain the exact directory authorization token on the physical checkout.
-		if let Some(token) = session
-			.server
-			.components
-			.authorization
-			.create_permanent_object_token(session, id)?
-		{
-			tg::file::xattrs::write_token(path, &token)?;
-		}
-
 		// Set the permissions.
 		let permissions = std::fs::Permissions::from_mode(0o555);
 		std::fs::set_permissions(path, permissions).map_err(
@@ -1357,15 +1347,10 @@ impl Component {
 			let required = [tg::file::xattrs::Required::Module(
 				module.as_ref().map(String::as_bytes),
 			)];
-			let token = session
-				.server
-				.components
-				.authorization
-				.create_permanent_object_token(session, id)?;
 			let xattrs = tg::file::xattrs::Arg {
 				dependencies: (!references.is_empty()).then_some(references.as_slice()),
 				required: &required,
-				token: token.as_ref(),
+				token: None,
 			};
 			tg::file::xattrs::write(path, xattrs, state.xattr_capabilities)?;
 
@@ -1444,17 +1429,6 @@ impl Component {
 		std::os::unix::fs::symlink(target, path)
 			.map_err(|error| tg::error!(!error, "failed to create the symlink"))?;
 
-		// Retain the symlink authorization token on macOS, where symlink xattrs are supported.
-		#[cfg(target_os = "macos")]
-		if let Some(token) = session
-			.server
-			.components
-			.authorization
-			.create_permanent_object_token(session, &item.id)?
-		{
-			tg::file::xattrs::write_token(path, &token)?;
-		}
-
 		// Increment the progress.
 		state.progress.increment("artifacts", 1);
 
@@ -1499,11 +1473,17 @@ impl Component {
 		}
 
 		// Create the index arg.
+		let token = session
+			.server
+			.components
+			.authorization
+			.create_permanent_object_token(session, &item.id)?;
 		let arg = tangram_index::checkout::put::Arg {
 			dependencies: dependencies.iter().cloned().map(Into::into).collect(),
 			id,
 			put,
 			replace: false,
+			tokens: tg::authorization::Tokens::with_authorization(token),
 			touched_at,
 		};
 

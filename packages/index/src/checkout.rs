@@ -5,6 +5,7 @@ use {
 
 pub mod delete;
 pub mod put;
+pub mod tokens;
 pub mod touch;
 
 #[derive(
@@ -22,6 +23,12 @@ pub struct Checkout {
 }
 
 pub trait Index {
+	fn get_checkout_tokens(
+		&self,
+		id: &tg::Id,
+		now: i64,
+	) -> impl Future<Output = tg::Result<tg::authorization::Tokens>> + Send;
+
 	fn try_get_checkouts(
 		&self,
 		ids: &[tg::Id],

@@ -11,15 +11,9 @@ let local = server spawn --config {
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
 let secret = tg --token $alice.token put --no-tokens 'tg.directory({ "program": tg.file("secret") })' | referent node
-tg --token $alice.token checkout $secret | ignore
-
+# A directory at the target path lets the filesystem resolve the symlink without sharing the secret.
 let secret_path = $local.checkout_directory | path join $secret
-chmod u+w $secret_path
-match $nu.os-info.name {
-	'macos' => { xattr -d user.tangram.token $secret_path }
-	'linux' => { setfattr -x user.tangram.token $secret_path }
-}
-chmod u-w $secret_path
+mkdir $secret_path
 let path = $'../($secret)' | to json --raw
 let value = ['tg.directory({ "link": tg.symlink({ "path": ' $path ' }) })'] | str join
 let source = tg --token $bob.token put --no-tokens $value | referent node

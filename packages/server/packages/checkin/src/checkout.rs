@@ -205,7 +205,7 @@ impl Component {
 		let src = node.path.as_ref().unwrap();
 		let dst = session.server.checkout_path().join(id.to_string());
 
-		// Write the directory and file tokens before publishing the checkout.
+		// Write the dependency metadata before publishing the checkout.
 		tokio::task::spawn_blocking({
 			let session = session.clone();
 			let graph = graph.clone();
@@ -323,23 +323,6 @@ impl Component {
 				checkout.join(path)
 			};
 
-			// Match the permissions established by checkin for this object.
-			let id = node.id.as_ref().unwrap();
-			let permission = if graph
-				.object_permissions(id)
-				.contains(tg::authorization::permission::object::Set::SUBTREE)
-			{
-				tg::authorization::permission::object::Permission::Subtree
-			} else {
-				tg::authorization::permission::object::Permission::Node
-			};
-			let token = session.server.components.authorization.create_token(
-				session,
-				id.clone().into(),
-				vec![tg::authorization::Permission::Object(permission)],
-				i64::MAX,
-			)?;
-
 			// Restore the read-only permissions even if writing the xattrs fails.
 			let metadata = std::fs::symlink_metadata(&path).map_err(
 				|error| tg::error!(!error, path = %path.display(), "failed to get the metadata"),
@@ -349,19 +332,14 @@ impl Component {
 			std::fs::set_permissions(&path, permissions).map_err(
 				|error| tg::error!(!error, path = %path.display(), "failed to set permissions"),
 			)?;
-			let result = if let Some(file) = file {
-				let references = file.dependencies.keys().cloned().collect::<Vec<_>>();
-				let arg = tg::file::xattrs::Arg {
-					dependencies: (!references.is_empty()).then_some(references.as_slice()),
-					required: &[],
-					token: token.as_ref(),
-				};
-				tg::file::xattrs::write(&path, arg, capabilities)
-			} else if let Some(token) = &token {
-				tg::file::xattrs::write_token(&path, token)
-			} else {
-				Ok(())
+			let references =
+				file.map_or_default(|file| file.dependencies.keys().cloned().collect::<Vec<_>>());
+			let arg = tg::file::xattrs::Arg {
+				dependencies: (!references.is_empty()).then_some(references.as_slice()),
+				required: &[],
+				token: None,
 			};
+			let result = tg::file::xattrs::write(&path, arg, capabilities);
 			std::fs::set_permissions(&path, metadata.permissions()).map_err(
 				|error| tg::error!(!error, path = %path.display(), "failed to restore permissions"),
 			)?;
@@ -531,7 +509,7 @@ impl Component {
 		for (checkout, checkout_path, file) in pending {
 			let CheckoutFile {
 				blob,
-				id,
+				id: _,
 				metadata,
 				path,
 				references,
@@ -604,18 +582,11 @@ impl Component {
 				)?;
 			}
 
-			// Set the dependency and file token xattrs.
-			let artifact = tg::artifact::Id::try_from(id.clone())
-				.map_err(|_| tg::error!(%id, "expected an artifact id"))?;
-			let token = session
-				.server
-				.components
-				.authorization
-				.create_permanent_object_token(session, &artifact)?;
+			// Set the dependency xattrs.
 			let xattrs = tg::file::xattrs::Arg {
 				dependencies: (!references.is_empty()).then_some(references.as_slice()),
 				required: &[],
-				token: token.as_ref(),
+				token: None,
 			};
 			tg::file::xattrs::write(dst, xattrs, xattr_capabilities)?;
 

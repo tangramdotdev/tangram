@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Checking in read-only files writes cache xattrs without changing the source permissions.
+# Checking in read-only files preserves the source permissions.
 
 let local = server spawn
 
@@ -15,5 +15,4 @@ for mode in ['444', '555'] {
 	assert equal (tg read $id) $contents
 	assert equal (ls -l $path | get mode | first) $permissions
 	assert equal (ls -l $checkout | get mode | first) $permissions
-	assert (not (xattr_read 'user.tangram.token' $checkout | is-empty)) 'missing cached file token'
 }

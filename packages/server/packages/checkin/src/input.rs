@@ -644,15 +644,6 @@ impl Component {
 		Ok(tokens)
 	}
 
-	pub(super) fn checkin_read_file_tokens(path: &Path) -> tg::Result<tg::authorization::Tokens> {
-		let Some(token) = tg::file::xattrs::read_token(path)? else {
-			return Ok(tg::authorization::Tokens::default());
-		};
-		let tokens = tg::authorization::Tokens::with_authorization(Some(token));
-
-		Ok(tokens)
-	}
-
 	fn checkin_visit_symlink(
 		state: &mut State,
 		stack: &mut Vec<Item>,

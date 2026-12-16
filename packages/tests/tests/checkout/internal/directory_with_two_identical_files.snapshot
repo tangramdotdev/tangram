@@ -6,17 +6,11 @@
       "entries": {
         "hello.txt": {
           "kind": "file",
-          "contents": "Hello, World!",
-          "xattrs": {
-            "user.tangram.token": "<token>"
-          }
+          "contents": "Hello, World!"
         },
         "world.txt": {
           "kind": "file",
-          "contents": "Hello, World!",
-          "xattrs": {
-            "user.tangram.token": "<token>"
-          }
+          "contents": "Hello, World!"
         }
       }
     }

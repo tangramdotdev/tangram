@@ -371,6 +371,14 @@ impl tangram_server_core::vfs::Component for Component {
 		self.mounted()
 	}
 
+	fn store_provider(&self) -> Option<std::sync::Arc<dyn tangram_server_vfs_core::Provider>> {
+		self.store
+			.lock()
+			.unwrap()
+			.as_ref()
+			.map(|store| store.provider())
+	}
+
 	#[cfg(target_os = "linux")]
 	fn start_virtiofs<'a>(
 		&'a self,

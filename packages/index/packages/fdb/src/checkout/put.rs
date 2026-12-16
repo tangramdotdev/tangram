@@ -19,6 +19,19 @@ impl Index {
 			crate::propagate!(Self::delete_checkout(txn, subspace, id, partition_total).await);
 		}
 
+		// Merge the tokens for this checkout.
+		if !arg.tokens.is_empty() {
+			crate::propagate!(
+				Self::update_checkout_tokens(
+					txn,
+					subspace,
+					&arg.id,
+					tangram_index::checkout::tokens::Update::Put(arg)
+				)
+				.await
+			);
+		}
+
 		// Read the existing checkout.
 		let key = Key::Checkout(crate::checkout::Key::Checkout(id.clone()));
 		let key = Self::pack(subspace, &key);

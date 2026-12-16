@@ -14,7 +14,8 @@ let source = 'tg.file({"contents":"wrapper","dependencies":{"DEPENDENCY":{"node"
 	| str replace --all DEPENDENCY $dependency
 let id = tg --token $alice.token put --no-tokens $source | referent node
 tg index
-let checkout = tg --token $alice.token checkout $id | str trim
+let checkout = (mktemp --directory) | path join checkout
+tg --token $alice.token checkout --dependencies=false $id --path $checkout | ignore
 
 # Copy the wrapper with its token but without the dependency tokens.
 let path = (mktemp --directory) | path join wrapper

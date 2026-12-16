@@ -6,7 +6,7 @@ use {
 		path::{Path, PathBuf},
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::{Session, fs::Filesystem},
+	tangram_server_core::{Session, context::Origin, fs::Filesystem},
 };
 
 pub type Paths = BTreeMap<(usize, tg::Reference), tg::graph::data::Edge<tg::object::Id>>;
@@ -19,6 +19,8 @@ impl Component {
 		path: &Path,
 		public: bool,
 	) -> tg::Result<Option<tg::checkin::Output>> {
+		let physical = matches!(session.context.origin, Origin::Host)
+			&& path.starts_with(session.server.checkout_path());
 		let Some(path) = filesystem
 			.store_paths()
 			.iter()
@@ -43,7 +45,7 @@ impl Component {
 		};
 		let path = components.collect::<PathBuf>();
 		let output = self
-			.checkin_store_path_inner(session, id, &path, public)
+			.checkin_store_path_inner(session, id, &path, physical, public)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to check in the store path"))?;
 
@@ -55,28 +57,30 @@ impl Component {
 		session: &Session,
 		id: tg::artifact::Id,
 		path: &Path,
+		physical: bool,
 		public: bool,
 	) -> tg::Result<tg::checkin::Output> {
-		// Recover proofs from the physical checkout, the authenticated origin sandbox, and its VFS.
-		let checkout_path = session.server.checkout_path().join(id.to_string());
-		let mut tokens = Self::checkin_read_file_tokens(&checkout_path)?;
-		let sandbox = Self::try_get_checkin_origin_sandbox(session)?;
-		if let Some(sandbox) = &sandbox
-			&& let Some(state) = session
+		// Recover the tokens from the store used by the caller.
+		let origin = session.context.origin;
+		let authorized = matches!(origin, Origin::Host)
+			|| Self::try_get_checkin_origin_sandbox(session)?.is_some();
+		let provider = if authorized && !physical {
+			session.server.try_get_store_provider(origin)?
+		} else {
+			None
+		};
+		let tokens = if !authorized {
+			tg::authorization::Tokens::default()
+		} else if let Some(provider) = &provider {
+			provider.root_tokens(&id)
+		} else {
+			let now = session.server.clock.unix_timestamp();
+			session
 				.server
-				.components
-				.runner
-				.state()
-				.sandboxes()
-				.get_by_id(sandbox)
-		{
-			if let Some(token) = state.tokens.get(&id) {
-				tokens.insert_local_authorization(token.clone());
-			}
-			if let Some(vfs) = &state.vfs {
-				tokens.inherit(&vfs.root_tokens(&id));
-			}
-		}
+				.index
+				.get_checkout_tokens(&id.clone().into(), now)
+				.await?
+		};
 
 		// Authorize the root and bound both returned tokens by the accepted proof.
 		let mut referent = tg::Referent::with_node_and_tokens(id.clone(), tokens);
@@ -139,6 +143,9 @@ impl Component {
 				.await
 				.map_err(|error| tg::error!(!error, "failed to store the resolved artifact"))?;
 			tokens.inherit(&artifact.state().tokens());
+			if let Some(provider) = &provider {
+				tokens.inherit(&provider.root_tokens(&node));
+			}
 			referent = tg::Referent::with_node_and_tokens(node, tokens);
 			referent.options.id = Some(id.into());
 			referent.options.path = Some(path.to_owned());
@@ -158,26 +165,7 @@ impl Component {
 		if let Some(token) = root_token {
 			referent.options.tokens.insert_local_authorization(token);
 		}
-		if let Some(sandbox) = &sandbox
-			&& let Some(mut state) = session
-				.server
-				.components
-				.runner
-				.state()
-				.sandboxes()
-				.get_mut_by_id(sandbox)
-		{
-			for token in referent.options.tokens.local_authorization() {
-				let id = token.body.resource.clone().try_into().unwrap();
-				if state
-					.tokens
-					.get(&id)
-					.is_none_or(|existing| existing.body.expires_at < token.body.expires_at)
-				{
-					state.tokens.insert(id, token.clone());
-				}
-			}
-		}
+		referent.options.tokens.retain_unexpired(now);
 
 		// Grant public read access to the resolved artifact.
 		if public {

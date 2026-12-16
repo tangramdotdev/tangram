@@ -876,14 +876,22 @@ impl Component {
 			let put_checkout_args = graph
 				.checkouts()
 				.iter()
-				.map(|(id, checkout)| tangram_index::checkout::put::Arg {
-					dependencies: checkout.dependencies.clone(),
-					id: id.clone().into(),
-					put: checkout.put,
-					replace: false,
-					touched_at,
+				.map(|(id, checkout)| {
+					let token = session
+						.server
+						.components
+						.authorization
+						.create_permanent_object_token(session, id)?;
+					Ok(tangram_index::checkout::put::Arg {
+						dependencies: checkout.dependencies.clone(),
+						id: id.clone().into(),
+						put: checkout.put,
+						replace: false,
+						tokens: tg::authorization::Tokens::with_authorization(token),
+						touched_at,
+					})
 				})
-				.collect::<Vec<_>>();
+				.collect::<tg::Result<Vec<_>>>()?;
 			let storage_roots = graph.remote_roots().iter().cloned().collect::<Vec<_>>();
 			(
 				capture_writes,

@@ -778,39 +778,16 @@ impl Component {
 		let temp_path = temp.path().to_owned();
 		state.read_handles.shift_remove(&source_path);
 		let artifact = tg::artifact::Id::from(id.clone());
-		tokio::task::spawn_blocking({
+		if executable {
+			// Wait for all writers before publishing the executable.
 			let session = session.clone();
-			let artifact = artifact.clone();
 			let temp_path = temp_path.clone();
-			move || {
-				// Write the xattrs.
-				let capabilities = session
-					.server
-					.components
-					.checkout
-					.internal_xattr_capabilities(&session.server)?;
-				let token = session
-					.server
-					.components
-					.authorization
-					.create_permanent_object_token(&session, &artifact)?;
-				let xattrs = tg::file::xattrs::Arg {
-					dependencies: None,
-					required: &[],
-					token: token.as_ref(),
-				};
-				tg::file::xattrs::write(&temp_path, xattrs, capabilities)?;
-
-				// Wait until no child process has the file open for writing, so that it can be executed when it is renamed to the checkouts directory.
-				if executable {
-					session.server.wait_for_file_writers_sync(&temp_path);
-				}
-
-				Ok::<_, tg::Error>(())
-			}
-		})
-		.await
-		.map_err(|error| tg::error!(!error, "the checkout xattrs task panicked"))??;
+			tokio::task::spawn_blocking(move || {
+				session.server.wait_for_file_writers_sync(&temp_path);
+			})
+			.await
+			.map_err(|error| tg::error!(!error, "the checkout task panicked"))?;
+		}
 		#[cfg(unix)]
 		if executable {
 			use std::os::unix::fs::PermissionsExt as _;
