@@ -162,14 +162,6 @@ pub struct Output {
 
 	#[tangram_serialize(id = 3)]
 	pub process: tg::Either<u32, tg::process::Id>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 4,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 pub(super) struct PrepareUnsandboxedCommandOutput {
@@ -225,9 +217,6 @@ where
 			tg::Either::Right(command) => {
 				if options.location.is_none() {
 					options.location = command.state().location();
-				}
-				if options.tokens.is_empty() {
-					options.tokens = command.state().tokens();
 				}
 				command_.replace(command);
 			},
@@ -447,7 +436,6 @@ impl<O: 'static> tg::Process<O> {
 					.and_then(|location| location.to_location()),
 				outcome: None,
 				process: process.id().cloned(),
-				tokens: tg::authorization::Tokens::default(),
 			};
 			let stream = stream::once(future::ok(tg::progress::Event::Output(output))).boxed();
 			progress(stream).await?;
@@ -560,7 +548,6 @@ impl<O: 'static> tg::Process<O> {
 							.await
 							.map_err(|error| tg::error!(!error, "failed to store the command"))?;
 						arg.command.options.location = command.state().location();
-						arg.command.options.tokens = command.state().tokens();
 					}
 				},
 			}
@@ -617,7 +604,6 @@ impl<O: 'static> tg::Process<O> {
 			open,
 			process: tg::Either::Left(Box::new(arg)),
 			push: false,
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let (connection, stream) = tg::process::attach::Connection::open(&instance, arg).await?;
 		let output = progress(stream).await?;
@@ -652,8 +638,7 @@ impl<O: 'static> tg::Process<O> {
 		let instance = (output.lease.is_some() && outcome.is_none())
 			.then(|| tg::instance::dynamic::Instance::new(instance.clone()));
 		let owned = std::sync::atomic::AtomicBool::new(instance.is_some());
-		let mut tokens = output.tokens;
-		tokens.normalize(None);
+
 		let inner = Arc::new(super::handle::Inner {
 			cached: Some(output.cached),
 			connection,
@@ -669,7 +654,6 @@ impl<O: 'static> tg::Process<O> {
 			stdio_task,
 			stdout,
 			task: None,
-			tokens: RwLock::new(tokens),
 		});
 		let process = Self(inner, std::marker::PhantomData);
 		process.stdin().set_process(Arc::downgrade(&process.0));
@@ -702,7 +686,7 @@ impl<O: 'static> tg::Process<O> {
 					.clone()
 					.unwrap_or_else(|| tg::host::current().to_owned());
 				let mut command = tg::process::data::Command::new(command.clone(), host);
-				command.inherit_location_and_tokens(&arg.command.options);
+				command.inherit_location(&arg.command.options);
 				command
 			},
 			tg::Either::Right(id) => {
@@ -859,7 +843,6 @@ impl<O: 'static> tg::Process<O> {
 			stdio_task: None,
 			stdout,
 			task: Some(task),
-			tokens: RwLock::new(tg::authorization::Tokens::default()),
 		});
 		let process = Self(inner, std::marker::PhantomData);
 
@@ -1058,8 +1041,6 @@ where
 		artifacts
 			.entry(artifact)
 			.and_modify(|existing| {
-				existing.options.tokens.inherit(&referent.options.tokens);
-				existing.options.tokens.normalize(Some(&existing.node));
 				if existing.options.location.is_none() {
 					existing
 						.options

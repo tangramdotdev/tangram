@@ -28,7 +28,7 @@ pub fn validate_imports(module: &tg::module::Data, text: &str, body: &[Stmt]) ->
 	let range = tg::Range::try_from_byte_range_in_string(text, bytes, tg::position::Encoding::Utf8)
 		.unwrap();
 	let location = tg::error::Location {
-		file: tg::error::File::Module(tg::Module::try_from_data(module.without_token())?),
+		file: tg::error::File::Module(tg::Module::try_from_data(module.clone())?),
 		range,
 		symbol: None,
 	};

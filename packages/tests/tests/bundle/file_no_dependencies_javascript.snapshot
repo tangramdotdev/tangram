@@ -1,7 +1,4 @@
 {
   "kind": "file",
-  "contents": "hello",
-  "xattrs": {
-    "user.tangram.token": "<token>"
-  }
+  "contents": "hello"
 }

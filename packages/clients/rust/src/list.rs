@@ -135,15 +135,6 @@ impl Item {
 	pub fn target(&self) -> Option<&tg::Referent<tg::Either<tg::object::Id, tg::process::Id>>> {
 		self.target.as_ref()
 	}
-
-	#[must_use]
-	pub fn tokens(&self) -> &tg::authorization::Tokens {
-		&self.node.options.tokens
-	}
-
-	pub fn set_tokens(&mut self, value: tg::authorization::Tokens) {
-		self.node.options.tokens = value;
-	}
 }
 
 impl tg::Session {

@@ -12,8 +12,8 @@ let path_b = artifact {
 }
 
 # Create one watch on path_a and one on path_b.
-tg checkin --no-tokens --watch --no-checkout-pointers --no-lock $path_a | ignore
-tg checkin --no-tokens --watch --no-checkout-pointers --no-lock $path_b | ignore
+tg checkin --watch --no-checkout-pointers --no-lock $path_a | ignore
+tg checkin --watch --no-checkout-pointers --no-lock $path_b | ignore
 
 let all = tg watch ls | from json
 assert equal ($all | length) 2
@@ -34,7 +34,7 @@ assert equal $by_path.id $id_a1
 assert equal $by_path.path $path_a
 
 # Add a second watch with different options on path_a.
-tg checkin --no-tokens --watch --no-checkout-pointers --no-lock --no-solve $path_a | ignore
+tg checkin --watch --no-checkout-pointers --no-lock --no-solve $path_a | ignore
 let on_a = tg watch ls $path_a | from json
 assert equal ($on_a | length) 2 "different option sets should coexist on the same path"
 let id_a2 = ($on_a | where id != $id_a1 | first | get id)
@@ -68,7 +68,7 @@ let remaining_a = tg watch ls $path_a | from json
 assert equal ($remaining_a | get id) [$id_a2]
 
 # Recreate the first watch, then delete by path removes every watch on that path without touching path_b.
-tg checkin --no-tokens --watch --no-checkout-pointers --no-lock $path_a | ignore
+tg checkin --watch --no-checkout-pointers --no-lock $path_a | ignore
 assert equal (tg watch ls $path_a | from json | length) 2
 success (tg watch delete $path_a | complete)
 assert (tg watch ls $path_a | from json | is-empty)

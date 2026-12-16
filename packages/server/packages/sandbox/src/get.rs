@@ -17,7 +17,6 @@ struct TryGetSandboxRemotesArg<'a> {
 	id: &'a tg::sandbox::Id,
 	remotes: &'a [tangram_server_core::location::Remote],
 	time_to_live: tg::remote::cache::TimeToLive,
-	tokens: &'a tg::authorization::Tokens,
 }
 
 struct TryGetSandboxRemoteArg<'a> {
@@ -25,7 +24,6 @@ struct TryGetSandboxRemoteArg<'a> {
 	id: &'a tg::sandbox::Id,
 	remote: &'a tangram_server_core::location::Remote,
 	time_to_live: tg::remote::cache::TimeToLive,
-	tokens: &'a tg::authorization::Tokens,
 }
 
 impl Component {
@@ -67,14 +65,7 @@ impl Component {
 		};
 		if current
 			&& let Some(output) = self
-				.try_get_sandbox_local(
-					session,
-					id,
-					request_id.clone(),
-					arg.tokens.local_authorization(),
-					node.clone(),
-					false,
-				)
+				.try_get_sandbox_local(session, id, request_id.clone(), node.clone(), false)
 				.await?
 		{
 			let output = if output.data.status.is_stopped_or_destroyed() {
@@ -90,20 +81,13 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_sandbox_local(
-				session,
-				id,
-				request_id,
-				arg.tokens.local_authorization(),
-				node,
-				true,
-			)
-			.await
+			self.try_get_sandbox_local(session, id, request_id, node, true)
+				.await
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
 				&& let Some(output) = self
-					.try_get_sandbox_regions(session, id, &local.regions, &arg.tokens)
+					.try_get_sandbox_regions(session, id, &local.regions)
 					.await
 					.map_err(
 						|error| tg::error!(!error, %id, "failed to get the sandbox from another region"),
@@ -115,7 +99,6 @@ impl Component {
 				id,
 				remotes: &locations.remotes,
 				time_to_live: arg.time_to_live,
-				tokens: &arg.tokens,
 			};
 			self.try_get_sandbox_remotes(session, remotes_arg)
 				.await
@@ -155,14 +138,13 @@ impl Component {
 			.authorize_sandbox_runner(
 				session,
 				id,
-				arg.tokens.local_authorization(),
 				tg::authorization::permission::sandbox::Permission::Node,
 			)
 			.await?
 		{
 			return Ok(None);
 		}
-		let Some(mut output) = session
+		let Some(output) = session
 			.server
 			.components
 			.runner
@@ -174,16 +156,6 @@ impl Component {
 			return Ok(None);
 		};
 
-		// The runner's capabilities belong to the runner, not to the caller.
-		output.tokens.clear();
-		if let Some(token) = session
-			.server
-			.components
-			.authorization
-			.create_read_token(session, &id.clone().into())?
-		{
-			output.tokens.insert_local_authorization(token);
-		}
 		Ok(Some(output))
 	}
 
@@ -192,14 +164,13 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		request_id: String,
-		tokens: &[tg::authorization::Token],
 		node: Option<tg::sandbox::get::Output>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::sandbox::get::Output>> {
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let permissions = session
 			.authorize_with_exhaustive(resource, permission, exhaustive)
 			.boxed()
@@ -216,18 +187,10 @@ impl Component {
 					.await?
 			},
 		};
-		let Some(mut output) = output else {
+		let Some(output) = output else {
 			return Ok(None);
 		};
-		output.tokens.clear();
-		if let Some(token) = session
-			.server
-			.components
-			.authorization
-			.create_read_token(session, &id.clone().into())?
-		{
-			output.tokens.insert_local_authorization(token);
-		}
+
 		Ok(Some(output))
 	}
 
@@ -364,11 +327,10 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		regions: &[String],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::sandbox::get::Output>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| self.try_get_sandbox_region(session, id, region, tokens))
+			.map(|region| self.try_get_sandbox_region(session, id, region))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -394,7 +356,6 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		region: &str,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::sandbox::get::Output>> {
 		let client = session.get_region_session(region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
@@ -404,7 +365,6 @@ impl Component {
 		});
 		let arg = tg::sandbox::get::Arg {
 			location: Some(location.clone().into()),
-			tokens: tokens.for_location(&location),
 			..tg::sandbox::get::Arg::default()
 		};
 		let Some(mut output) = client.try_get_sandbox(id, arg).await.map_err(
@@ -413,17 +373,7 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		session
-			.server
-			.components
-			.authorization
-			.update_tokens_and_location(
-				session,
-				&mut output.tokens,
-				Some(&mut output.location),
-				&location,
-				false,
-			)?;
+		output.location = Some(location.clone());
 		Ok(Some(output))
 	}
 
@@ -437,7 +387,6 @@ impl Component {
 			id,
 			remotes,
 			time_to_live,
-			tokens,
 		} = arg;
 		let mut futures = remotes
 			.iter()
@@ -447,7 +396,6 @@ impl Component {
 					id,
 					remote,
 					time_to_live,
-					tokens,
 				};
 				self.try_get_sandbox_remote(session, arg)
 			})
@@ -479,13 +427,8 @@ impl Component {
 			id,
 			remote,
 			time_to_live,
-			tokens,
 		} = arg;
-		// Create the remote request.
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
+
 		let arg = tg::sandbox::get::Arg {
 			cached: false,
 			location: Some(tg::location::Arg(vec![
@@ -494,7 +437,6 @@ impl Component {
 				}),
 			])),
 			time_to_live: tg::remote::cache::TimeToLive::default(),
-			tokens: tokens.for_location(&location),
 		};
 		let request = tangram_server_remote_core::cache::Request::SandboxGet(
 			tangram_server_remote_core::cache::SandboxGetRequest {
@@ -511,7 +453,6 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, %id, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
 
 		// Get a cached response.
 		if let Some(tangram_server_remote_core::cache::Response::SandboxGet(response)) = session
@@ -523,19 +464,9 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
 			&& let Some(mut output) = response.output
 		{
-			let valid = tangram_server_remote_common::tokens_valid(
-				output.tokens.local_authorization(),
-				&session.server.clock,
-			);
-			if valid || cached {
-				tangram_server_remote_common::remove_expired_tokens(
-					&mut output.tokens,
-					&session.server.clock,
-				);
-				Self::set_remote_sandbox_location(session, &mut output, remote, trusted)?;
+			Self::set_remote_sandbox_location(&mut output, remote);
 
-				return Ok(Some(output));
-			}
+			return Ok(Some(output));
 		}
 		if cached {
 			return Ok(None);
@@ -563,18 +494,16 @@ impl Component {
 				.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
 		}
 		if let Some(output) = &mut output {
-			Self::set_remote_sandbox_location(session, output, remote, trusted)?;
+			Self::set_remote_sandbox_location(output, remote);
 		}
 
 		Ok(output)
 	}
 
 	fn set_remote_sandbox_location(
-		session: &Session,
 		output: &mut tg::sandbox::get::Output,
 		remote: &tangram_server_core::location::Remote,
-		trusted: bool,
-	) -> tg::Result<()> {
+	) {
 		let region = match output.location.as_ref() {
 			Some(tg::Location::Local(local)) => local.region.clone(),
 			_ => None,
@@ -583,18 +512,7 @@ impl Component {
 			name: remote.name.clone(),
 			region,
 		});
-		session
-			.server
-			.components
-			.authorization
-			.update_tokens_and_location(
-				session,
-				&mut output.tokens,
-				Some(&mut output.location),
-				&location,
-				trusted,
-			)?;
-		Ok(())
+		output.location = Some(location.clone());
 	}
 
 	pub(crate) async fn try_get_sandbox_request(

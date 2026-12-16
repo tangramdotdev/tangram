@@ -22,9 +22,6 @@ pub struct Arg {
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub metadata: bool,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -43,9 +40,6 @@ pub struct Output {
 	pub metadata: Option<tg::process::Metadata>,
 
 	pub permissions: tg::authorization::permission::process::Set,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -102,7 +96,6 @@ impl<O> tg::Process<O> {
 			availability: options.availability,
 			location: options.location.or_else(|| self.location()),
 			metadata: options.metadata,
-			tokens: self.tokens(),
 		};
 		let Some(output) = instance.try_get_process(id, arg).await? else {
 			return Ok(None);
@@ -113,9 +106,6 @@ impl<O> tg::Process<O> {
 				.write()
 				.unwrap()
 				.replace(location.clone().into());
-		}
-		if !output.tokens.is_empty() {
-			self.0.tokens.write().unwrap().inherit(&output.tokens);
 		}
 
 		Ok(Some(output))

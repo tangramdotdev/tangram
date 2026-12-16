@@ -29,7 +29,6 @@ export async function tryGetSandbox(
 		uri,
 		headers,
 	}).arg({
-		tokens: arg?.tokens ?? {},
 		location:
 			arg?.location === undefined || arg.location === null
 				? null

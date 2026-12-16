@@ -39,9 +39,9 @@ let write = tg --url $remote.url --token $root_token build $'($id)#write' | str 
 let read = tg --url $remote.url --token $root_token build $'($id)#read' | str trim
 
 # Create a sandbox that stops when its runner is lost and write a file in it, and a sandbox with a zero ttl, which is destroyed when its runner is lost.
-let stopped = tg --url $remote.url --token $root_token sandbox create --no-tokens | referent node
+let stopped = tg --url $remote.url --token $root_token sandbox create | referent node
 success (tg --url $remote.url --token $root_token run $'--sandbox=($stopped)' $write | complete) "the write should succeed"
-let destroyed = tg --url $remote.url --token $root_token sandbox create --wait --no-tokens --time-to-live 0 | referent node
+let destroyed = tg --url $remote.url --token $root_token sandbox create --wait --time-to-live 0 | referent node
 
 # Kill the runner, and start it again.
 let runner_pid = server_pid $runner.directory

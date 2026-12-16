@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 use ../../util/checkin.nu reference-access
 
-# A newly created pointer artifact's reference grants another user read access to its graph subtree.
+# A newly created pointer artifact's reference grants the caller read access to its graph subtree.
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
@@ -14,4 +14,5 @@ let directory = artifact {
 }
 let path = $directory | path join a.tg.ts
 let reference = tg --token $alice.token checkin --no-lock --root $path | str trim
-assert equal (reference-access $reference --token $eve.token) subtree "the pointer artifact reference should grant its subtree"
+failure (tg --token $eve.token get $reference | complete)
+assert equal (reference-access $reference --token $alice.token) subtree "the pointer artifact reference should grant its subtree"

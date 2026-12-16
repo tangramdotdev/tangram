@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process can read a child build output through the VFS when its result lacks an exact token.
+# A process can read a child build output through the VFS.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'

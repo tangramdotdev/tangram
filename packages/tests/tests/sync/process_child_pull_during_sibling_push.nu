@@ -1,10 +1,7 @@
 use ../../util/test.nu *
 
 # A child process consumes a sibling's output while the runner that produced it is still pushing it.
-# The parent runs on one runner and a first child borrows its capacity there, so the producer and the
-# consumer run on the other two runners. The consumer's command references the producer's output by
-# a referent that carries the authorization token for the producer's sync, so the parent's runner pushes the command without
-# the output, and the consumer waits for the producer's push to complete instead of failing.
+# The parent pushes the consumer's command without the output. The consumer follows the producer's sync to get it.
 
 let root_token = random chars
 
@@ -60,7 +57,7 @@ let path = artifact {
 		}
 	'
 }
-let blob = tg --url $local.url put --no-tokens 'tg.blob("first")' | referent node
+let blob = tg --url $local.url put 'tg.blob("first")' | referent node
 
 # Record which runner starts each process.
 let start_tag = random int 1000000..2000000
@@ -127,7 +124,7 @@ let ack_watch = (
 )
 
 # Start the build and wait for the producer's push to reach the blob.
-let parent = tg --url $local.url build --no-tokens --remote --detach $path | referent node
+let parent = tg --url $local.url build --remote --detach $path | referent node
 let wait = job spawn {
 	let job_id = job id
 	let output = tg --url $local.url wait $parent | complete

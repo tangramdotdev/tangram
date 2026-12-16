@@ -10,18 +10,18 @@ let server = server spawn --now 2026-01-01T00:00:00Z --config {
 	watch: { ttl: 100 }
 }
 let path = artifact { file: 'hello' }
-let id = tg checkin --no-tokens --watch $path | referent node
+let id = tg checkin --watch $path | referent node
 tg index
 
 # Put an untouched object whose removal shows that the cleaner has processed everything that expired with it.
-let sentinel = tg put --no-tokens 'tg.file("sentinel")' | referent node
+let sentinel = tg put 'tg.file("sentinel")' | referent node
 tg index
 let delete = checkpoint watch cleaning.object.delete --params { object: $sentinel }
 
 # Check in the unchanged directory regularly.
 for _ in 1..2 {
 	advance_time $server 4sec
-	let output = tg checkin --no-tokens --watch $path | referent node
+	let output = tg checkin --watch $path | referent node
 	assert equal $output $id
 	tg index
 }

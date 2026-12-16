@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Touching another user's object with a token that grants its subtree charges the toucher for the whole subtree.
+# Touching another user's object charges the toucher for the whole subtree.
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } },
@@ -16,7 +16,8 @@ tg index
 let alice_usage = tg --token $alice.token user usage | from json
 assert ($alice_usage.object_count > 1) "the directory should have children"
 
-# Eve touches the directory with Alice's token.
+tg --token $alice.token grant $eve.user.id object_subtree ($referent | referent node)
+tg index --database
 tg --token $eve.token object touch $referent
 tg index
 

@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let output = tg put --no-tokens --bytes "hello" | complete
+let output = tg put --bytes "hello" | complete
 failure $output
 snapshot --normalize $output.stderr '
 	error an error occurred

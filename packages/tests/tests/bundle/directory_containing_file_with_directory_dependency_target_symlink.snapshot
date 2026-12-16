@@ -12,10 +12,7 @@
               "entries": {
                 "dep": {
                   "kind": "file",
-                  "contents": "dependency",
-                  "xattrs": {
-                    "user.tangram.token": "<token>"
-                  }
+                  "contents": "dependency"
                 },
                 "link": {
                   "kind": "symlink",
@@ -30,10 +27,7 @@
     "file": {
       "kind": "file",
       "contents": "f",
-      "executable": true,
-      "xattrs": {
-        "user.tangram.token": "<token>"
-      }
+      "executable": true
     },
     "link": {
       "kind": "symlink",

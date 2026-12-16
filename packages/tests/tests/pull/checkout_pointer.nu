@@ -7,34 +7,34 @@ let local = server spawn --name local
 tg remote put default $remote.url
 
 let contents = 'pulled through a checkout pointer'
-let blob = tg --url $remote.url put --no-tokens 'tg.blob("pulled through a checkout pointer")' | referent node
-let file = tg --url $remote.url put --no-tokens 'tg.file("pulled through a checkout pointer")' | referent node
+let blob = tg --url $remote.url put 'tg.blob("pulled through a checkout pointer")' | referent node
+let file = tg --url $remote.url put 'tg.file("pulled through a checkout pointer")' | referent node
 let executable = (
-	tg --url $remote.url put --no-tokens 'tg.file({ "contents": tg.blob("pulled through a checkout pointer"), "executable": true })' | referent node
+	tg --url $remote.url put 'tg.file({ "contents": tg.blob("pulled through a checkout pointer"), "executable": true })' | referent node
 	| str trim
 )
-let eager_file = tg --url $remote.url put --no-tokens 'tg.file("eager checkout pointer")' | referent node
+let eager_file = tg --url $remote.url put 'tg.file("eager checkout pointer")' | referent node
 let eager_skipped = (
-	tg --url $remote.url put --no-tokens 'tg.file({ "contents": tg.blob("pulled through a checkout pointer"), "module": "typescript" })' | referent node
+	tg --url $remote.url put 'tg.file({ "contents": tg.blob("pulled through a checkout pointer"), "module": "typescript" })' | referent node
 	| str trim
 )
 let large_bytes = random binary 5000000
-let large_blob = $large_bytes | tg --url $remote.url write --no-tokens | referent node
+let large_blob = $large_bytes | tg --url $remote.url write | referent node
 let large_file_value = ['tg.file({"contents":' $large_blob '})'] | str join
 let large_file = (
-	tg --url $remote.url put --no-tokens $large_file_value | referent node
+	tg --url $remote.url put $large_file_value | referent node
 	| str trim
 )
 let large_executable_value = (
 	['tg.file({"contents":' $large_blob ',"executable":true})'] | str join
 )
 let large_executable = (
-	tg --url $remote.url put --no-tokens $large_executable_value | referent node
+	tg --url $remote.url put $large_executable_value | referent node
 	| str trim
 )
 let large_module_value = ['tg.file({"contents":' $large_blob ',"module":"typescript"})'] | str join
 let large_module = (
-	tg --url $remote.url put --no-tokens $large_module_value | referent node
+	tg --url $remote.url put $large_module_value | referent node
 	| str trim
 )
 
@@ -65,7 +65,7 @@ let local_branch = server spawn --name local-branch --config {
 	remotes: { default: { url: $remote.url } },
 }
 let bytes = random binary 300000
-let branch_blob = $bytes | tg --url $remote.url write --no-tokens | referent node
+let branch_blob = $bytes | tg --url $remote.url write | referent node
 tg --url $local_branch.url pull $branch_blob
 
 # Every pulled file and blob is readable without the remote.

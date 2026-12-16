@@ -30,14 +30,14 @@ let path = artifact {
 		}
 	'
 }
-let parent = tg --url $alice_local.url build --no-tokens --detach $path | referent node
+let parent = tg --url $alice_local.url build --detach $path | referent node
 tg --url $alice_local.url wait $parent
 tg --url $alice_local.url index
 tg --url $alice_local.url push $parent --process-children --process-command-objects --process-log-objects
 tg --url $remote.url index
 
 # Bob has only the parent process node, and Alice grants the organization the process subtree.
-tg --url $alice_local.url get --no-tokens $parent | tg --url $bob_local.url put --no-tokens --id $parent | referent node
+tg --url $alice_local.url get $parent | tg --url $bob_local.url put --id $parent | referent node
 tg --url $bob_local.url index
 tg --url $remote.url --token $alice.token grant $organization.id process_subtree $parent | ignore
 tg --url $remote.url index --database

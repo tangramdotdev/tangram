@@ -43,7 +43,7 @@ let usage = tg organization usage acme | from json
 assert equal (tg usage acme | from json) $usage
 
 # Local namespace storage, generic reads, and explicitly local account management remain available.
-let artifact = tg put --no-tokens 'tg.file("hello")' | referent node
+let artifact = tg put 'tg.file("hello")' | referent node
 tg tag put foo/bar $artifact
 assert equal (tg group get --local foo | from json).id $group.id
 assert equal (tg get foo | from json).id $group.id

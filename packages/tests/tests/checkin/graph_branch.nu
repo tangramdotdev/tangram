@@ -18,12 +18,12 @@ for module in [a b] {
 'import "./a.tg.ts";' + (char newline) + 'import "./b.tg.ts";' + (char newline) | save ($path | path join tangram.ts)
 
 # Check in the package.
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 
 # The modules' graph is a branch whose leaves contain every node.
-let file = tg get --no-tokens $'($id)?get=a.tg.ts'
+let file = tg get $'($id)?get=a.tg.ts'
 let graph = $file | parse --regex '(?<graph>gph_[0-9a-z]+)' | get graph | first
-let object = tg object get --no-tokens $graph
+let object = tg object get $graph
 assert ($object | str contains '"children"') 'the graph must be a branch'
 let counts = $object | parse --regex '"count":\s*(?<count>\d+)' | get count | into int
 assert (($counts | length) > 1) 'the graph must have more than one leaf'

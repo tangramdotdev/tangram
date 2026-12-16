@@ -16,7 +16,7 @@ let path = artifact {
 	}
 	"b.txt": 'b'
 }
-let first = tg checkin --no-tokens $path --watch | referent node
+let first = tg checkin $path --watch | referent node
 
 # Move the directory out of the tree, and wait for the watch to apply the move.
 let directory = $path | path join directory
@@ -25,7 +25,7 @@ let event = checkpoint watch watch.event --params { path: $directory }
 mv $directory $moved
 checkpoint wait $event | ignore
 checkpoint unwatch $event
-let watched = tg checkin --no-tokens $path --watch | referent node
+let watched = tg checkin $path --watch | referent node
 assert ($watched != $first) "the watched checkin should notice the move"
 
 # Rewrite a file in the tree with its contents, and wait for the watch to apply the write. The watch applies events in the order that the file system reports them, and the file system reports every event of the move out, such as the second rename event that inotify reports for the moved directory itself, before the events of the write, so that no event of the move out is applied after this.
@@ -43,7 +43,7 @@ checkpoint wait $event | ignore
 checkpoint unwatch $event
 
 # The next watched checkin must return the id of a cold checkin.
-let cold = tg checkin --no-watch --no-tokens $path | referent node
+let cold = tg checkin --no-watch $path | referent node
 assert ($cold != $first) "the new file should change the checked in directory"
-let watched = tg checkin --no-tokens $path --watch | referent node
+let watched = tg checkin $path --watch | referent node
 assert ($watched == $cold) "the watched checkin should equal a cold checkin"

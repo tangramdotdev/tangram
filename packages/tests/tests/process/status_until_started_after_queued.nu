@@ -21,8 +21,8 @@ let path = artifact {
 let command = tg build $'($path)#hello' | str trim
 
 # Fill the runner, so that the process waits in the queue.
-let filler = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let process = tg process spawn --no-tokens --verbose --sandbox=true $command | from json | get process
+let filler = tg sandbox create --wait --cpu 1 | referent node
+let process = tg process spawn --verbose --sandbox=true $command | from json | get process
 
 # Hold the process before it finishes, so that it is started while the status is read.
 let finish = checkpoint watch runner.process.finish --params { process: $process }

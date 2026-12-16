@@ -269,7 +269,7 @@ impl Component {
 			sync
 		};
 
-		// Issue one token per ID for the union of the session principal's requests.
+		// Cache the union of the session principal's requests.
 		let mut goals = BTreeMap::<tg::Id, tg::authorization::permission::Set>::new();
 		for root in &arg.get {
 			if root.principal.is_some() || matches!(arg.sync, Some(tg::sync::Join::Runner(_))) {
@@ -293,7 +293,7 @@ impl Component {
 				.and_modify(|set| set.insert(permissions))
 				.or_insert(permissions);
 		}
-		let mut tokens = BTreeMap::new();
+
 		for (id, permissions) in goals {
 			let permissions = permissions
 				.iter()
@@ -303,32 +303,16 @@ impl Component {
 						.any(|other| other != *permission && other.implies(*permission))
 				})
 				.collect::<Vec<_>>();
-			let proof = tangram_server_core::authorization::cache::Sync {
+			let entry = tangram_server_core::authorization::cache::Sync {
 				id: sync.node.clone(),
 				root: None,
 				subject: session.context.principal.to_subject(),
 			};
 			session
-				.cache_permissions(id.clone(), permissions.clone(), Some(proof), None)
+				.cache_permissions(id, permissions, Some(entry), None)
 				.await;
-			if let Some(token) = session
-				.server
-				.components
-				.authorization
-				.create_token_with_subject(
-					session,
-					id.clone(),
-					permissions,
-					session.context.principal.clone(),
-					sync.node.clone(),
-				)? {
-				tokens.insert(id, token);
-			}
 		}
-		let header = tg::sync::Header {
-			sync: Some(sync),
-			tokens,
-		};
+		let header = tg::sync::Header { sync: Some(sync) };
 
 		// Start the transfer.
 		let capacity = session.server.config.sync.channel_capacity;

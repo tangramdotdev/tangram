@@ -129,7 +129,15 @@ async fn revocations(index: &Index, shared: bool, separate: bool) {
 		resource: root.id.clone().into(),
 		subject,
 	});
-	let root_permissions = async || index.get_permissions(&args).await.unwrap();
+	let root_permissions = async || {
+		index
+			.get_permissions(&args)
+			.await
+			.unwrap()
+			.into_iter()
+			.map(|output| output.permissions)
+			.collect::<Vec<_>>()
+	};
 	assert!(
 		root_permissions()
 			.await
@@ -239,6 +247,7 @@ async fn revoking_a_command_reaches_the_parent_process_before_the_wait_finishes(
 				.await
 				.unwrap()
 				.remove(0)
+				.permissions
 		};
 		let command_id = command.id.clone();
 		let child_id = child.id.clone();

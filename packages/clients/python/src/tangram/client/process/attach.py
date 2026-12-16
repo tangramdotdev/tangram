@@ -55,7 +55,6 @@ class TtySize(TypedDict):
 class TtyArg(TypedDict):
     size: TtySize
     location: NotRequired[LocationArgObject | None]
-    tokens: NotRequired[dict[str, list[str]] | None]
 
 
 type ClientRequestArg = (

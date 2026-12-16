@@ -70,7 +70,6 @@ pub struct Sandboxes {
 
 pub struct State {
 	pub allocation: Option<Arc<tokio::sync::Mutex<Option<crate::capacity::Allocation>>>>,
-	pub authorization_tokens: tg::authorization::Tokens,
 	pub boot: Arc<Boot>,
 	pub capacity: tg::runner::Capacity,
 	pub changed: tokio::sync::watch::Sender<()>,
@@ -259,7 +258,6 @@ impl State {
 		tg::sandbox::get::Output {
 			data,
 			location: Some(self.location.clone()),
-			tokens: self.authorization_tokens.clone(),
 		}
 	}
 

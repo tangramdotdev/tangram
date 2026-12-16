@@ -13,7 +13,7 @@ impl Project {
 				start: position(arg.range.start),
 			};
 			let text_document = native::TextDocumentIdentifier {
-				uri: self.uri(&arg.module),
+				uri: Self::uri(&arg.module),
 			};
 			let mut params = native::InlayHintParams::default();
 			params.range = range;

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Solving a branch directory preserves the graph context of an internal pointer in a child, and the reference grants another user read access to the solved subtree.
+# Solving a branch directory preserves the graph context of an internal pointer in a child, and the reference grants the caller read access to the solved subtree.
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
@@ -32,7 +32,7 @@ let dependency_path = artifact {
 	'
 }
 let dependency = tg --token $alice.token build $dependency_path | str trim
-let replacement = tg --token $alice.token put --no-tokens 'tg.file("replacement")' | referent node
+let replacement = tg --token $alice.token put 'tg.file("replacement")' | referent node
 tg --token $alice.token tag -p dependency/1.0.0 $replacement
 tg --token $alice.token index
 
@@ -46,5 +46,6 @@ let directory = artifact {
 }
 let path = $directory | path join input
 let reference = tg --token $alice.token checkin --no-lock --root $path | str trim
-let object = tg --token $eve.token get --blobs --depth=inf --no-tokens --pretty $reference
+failure (tg --token $eve.token get $reference | complete)
+let object = tg --token $alice.token get --blobs --depth=inf --pretty $reference
 assert ($object | str contains "replacement") "the internal graph pointer should be solved"

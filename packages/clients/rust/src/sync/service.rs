@@ -84,7 +84,7 @@ pub struct ObjectOutput {
 	pub storage: tg::object::storage::Set,
 
 	#[tangram_serialize(id = 2)]
-	pub tokens: Vec<tg::authorization::Body>,
+	pub grants: Vec<tg::authorization::Grant>,
 }
 
 #[derive(
@@ -103,7 +103,7 @@ pub struct ProcessOutput {
 	pub storage: tg::process::storage::Set,
 
 	#[tangram_serialize(id = 2)]
-	pub tokens: Vec<tg::authorization::Body>,
+	pub grants: Vec<tg::authorization::Grant>,
 }
 
 impl VerifyArg {
@@ -198,10 +198,10 @@ impl Output {
 	}
 
 	#[must_use]
-	pub fn tokens(&self) -> &[tg::authorization::Body] {
+	pub fn grants(&self) -> &[tg::authorization::Grant] {
 		match self {
-			Self::Object(output) => &output.tokens,
-			Self::Process(output) => &output.tokens,
+			Self::Object(output) => &output.grants,
+			Self::Process(output) => &output.grants,
 		}
 	}
 

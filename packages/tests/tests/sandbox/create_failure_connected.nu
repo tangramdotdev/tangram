@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let sandbox = tg sandbox create --no-tokens --mount /tmp:/dev/target,ro | referent node
+let sandbox = tg sandbox create --mount /tmp:/dev/target,ro | referent node
 
 let output = timeout 10s tg sandbox wait $sandbox | complete
 success $output

@@ -93,7 +93,6 @@ fn required_updates_cover_only_what_the_items_are_missing() {
 			principal: tg::Principal::Anonymous,
 			resource: tg::Selector::Id(id),
 			storage,
-			tokens: Vec::new(),
 			trusted: None,
 		};
 		Item::new(arg, None, None).unwrap()

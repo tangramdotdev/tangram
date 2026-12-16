@@ -57,7 +57,7 @@ server stop $server
 let api = server spawn --name api --config {
 	roles: [api indexer scheduler],
 }
-let output = tg --url $api.url sandbox create --no-tokens --mount $'($directory):/mnt,ro' | complete
+let output = tg --url $api.url sandbox create --mount $'($directory):/mnt,ro' | complete
 failure $output 'a server without a local runner should refuse host mounts'
 assert ($output.stderr | str contains 'a server without a local runner cannot mount host paths')
 server stop $api
@@ -66,12 +66,12 @@ server stop $api
 let root_token = random chars
 let url = $'http://127.0.0.1:(port)'
 let server = server spawn --url $url --config { authentication: { root: { token: $root_token } } }
-let output = tg --url $url --token $root_token sandbox create --no-tokens --mount $'($directory):/mnt,ro' | complete
+let output = tg --url $url --token $root_token sandbox create --mount $'($directory):/mnt,ro' | complete
 failure $output 'the mount should be refused'
 assert ($output.stderr | str contains "cannot name paths")
-let output = tg --url $url --token $root_token run --no-tokens --sandbox --mount $'($directory):/mnt,ro' --executable /bin/true | complete
+let output = tg --url $url --token $root_token run --sandbox --mount $'($directory):/mnt,ro' --executable /bin/true | complete
 failure $output 'the mount of a process sandbox should be refused'
 assert ($output.stderr | str contains "cannot name paths")
-let output = tg --url $url --token $root_token sandbox create --no-tokens | complete
+let output = tg --url $url --token $root_token sandbox create | complete
 success $output 'the sandbox without a mount should be created'
 server stop $server

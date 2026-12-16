@@ -13,7 +13,6 @@ struct NamedNode {
 	location: Option<tg::Location>,
 	specifier: tg::Specifier,
 	target: Option<tg::Either<tg::object::Id, tg::process::Id>>,
-	tokens: tg::authorization::Tokens,
 }
 
 struct TryGetRemoteTagTargetArg {
@@ -22,7 +21,6 @@ struct TryGetRemoteTagTargetArg {
 	specifier: tg::Specifier,
 	target: tg::Either<tg::object::Id, tg::process::Id>,
 	time_to_live: tg::remote::cache::TimeToLive,
-	tokens: tg::authorization::Tokens,
 }
 
 impl Component {
@@ -62,7 +60,6 @@ impl Component {
 				session,
 				&tg::Selector::Id(id.clone()),
 				options.location.as_ref(),
-				&options.tokens,
 				arg.cached,
 				arg.time_to_live,
 			)
@@ -78,31 +75,17 @@ impl Component {
 				region: Some(region),
 			}) => {
 				return self
-					.try_get_with_follow_region_id(
-						session,
-						id,
-						options,
-						&output.referent.options.tokens,
-						region,
-						arg,
-					)
+					.try_get_with_follow_region_id(session, id, options, region, arg)
 					.await;
 			},
 			tg::Location::Remote(remote) => {
 				return self
-					.try_get_with_follow_remote_id(
-						session,
-						id,
-						options,
-						&output.referent.options.tokens,
-						remote.clone(),
-						arg,
-					)
+					.try_get_with_follow_remote_id(session, id, options, remote.clone(), arg)
 					.await;
 			},
 			tg::Location::Local(tg::location::Local { region: None }) => (),
 		}
-		let tokens = output.referent.options.tokens;
+
 		let mut index_output = session
 			.server
 			.components
@@ -119,7 +102,7 @@ impl Component {
 				.server
 				.components
 				.tag
-				.try_get_tag_local(session, &id, tokens.clone())
+				.try_get_tag_local(session, &id)
 				.await?
 			else {
 				return Ok(None);
@@ -136,7 +119,6 @@ impl Component {
 			location: Some(location),
 			specifier,
 			target,
-			tokens,
 		};
 		let output = self
 			.try_get_named_node_target(session, node, arg.cached, arg.time_to_live)
@@ -157,7 +139,6 @@ impl Component {
 		session: &Session,
 		id: &tg::Id,
 		options: &tg::reference::Options,
-		tokens: &tg::authorization::Tokens,
 		region: &str,
 		arg: &tg::get::Arg,
 	) -> tg::Result<Option<tg::get::Output>> {
@@ -166,7 +147,6 @@ impl Component {
 		});
 		let mut options = options.clone();
 		options.follow = true;
-		options.tokens = tokens.for_location(&source);
 		options.location = Some(tg::Location::Local(tg::location::Local::default()).into());
 		let reference = tg::Reference::with_node_and_options(
 			tg::reference::Node::Id(id.clone()),
@@ -194,17 +174,7 @@ impl Component {
 			}
 		}
 		if let Some(output) = &mut output {
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut output.referent.options.tokens,
-					Some(&mut output.referent.options.location),
-					&source,
-					false,
-				)?;
+			output.referent.options.location = Some(source.clone());
 		}
 
 		Ok(output)
@@ -215,13 +185,11 @@ impl Component {
 		session: &Session,
 		id: &tg::Id,
 		options: &tg::reference::Options,
-		tokens: &tg::authorization::Tokens,
 		remote: tg::location::Remote,
 		arg: &tg::get::Arg,
 	) -> tg::Result<Option<tg::get::Output>> {
 		let mut options = options.clone();
 		options.follow = true;
-		options.tokens = tokens.for_location(&tg::Location::Remote(remote.clone()));
 		options.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),
@@ -252,7 +220,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		if let Some(tangram_server_remote_core::cache::Response::Get(response)) = session
 			.server
 			.components
@@ -262,34 +230,13 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
 		{
 			let mut output = response.output;
-			let valid = output.as_ref().is_none_or(|output| {
-				tangram_server_remote_common::tokens_valid(
-					output.referent.local_tokens(),
-					&session.server.clock,
-				)
-			});
-			if valid || arg.cached {
-				if let Some(output) = &mut output {
-					tangram_server_remote_common::remove_expired_tokens(
-						&mut output.referent.options.tokens,
-						&session.server.clock,
-					);
-					let location = tg::Location::Remote(remote.clone());
-					session
-						.server
-						.components
-						.authorization
-						.update_tokens_and_location(
-							session,
-							&mut output.referent.options.tokens,
-							Some(&mut output.referent.options.location),
-							&location,
-							trusted,
-						)?;
-				}
 
-				return Ok(output);
+			if let Some(output) = &mut output {
+				let location = tg::Location::Remote(remote.clone());
+				output.referent.options.location = Some(location.clone());
 			}
+
+			return Ok(output);
 		}
 		if arg.cached {
 			return Ok(None);
@@ -318,17 +265,7 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
 		if let Some(output) = &mut output {
 			let location = tg::Location::Remote(remote);
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut output.referent.options.tokens,
-					Some(&mut output.referent.options.location),
-					&location,
-					trusted,
-				)?;
+			output.referent.options.location = Some(location.clone());
 		}
 
 		Ok(output)
@@ -359,7 +296,6 @@ impl Component {
 		} else {
 			let options = tg::referent::Options {
 				location: node.location,
-				tokens: node.tokens,
 				..tg::referent::Options::default()
 			};
 			let referent = tg::Referent::new(tg::get::Node::Id(node.id), options);
@@ -391,7 +327,6 @@ impl Component {
 					session,
 					&tg::Selector::Specifier(specifier.clone()),
 					options.location.as_ref(),
-					&options.tokens,
 					cached,
 					time_to_live,
 				)
@@ -412,7 +347,7 @@ impl Component {
 				return Ok(None);
 			}
 			let location = output.referent.options.location;
-			let tokens = output.referent.options.tokens;
+
 			let target = if id.kind() == tg::id::Kind::Tag {
 				let id = tg::tag::Id::try_from(id.clone())?;
 				let output = match location.clone() {
@@ -421,7 +356,7 @@ impl Component {
 							.server
 							.components
 							.tag
-							.try_get_tag_local(session, &id, tokens.clone())
+							.try_get_tag_local(session, &id)
 							.await?
 					},
 					Some(tg::Location::Remote(remote)) => {
@@ -429,13 +364,12 @@ impl Component {
 							cached,
 							location: options.location.clone(),
 							time_to_live,
-							tokens: options.tokens.clone(),
 						};
 						session
 							.server
 							.components
 							.tag
-							.try_get_tag_remote(session, &id, arg, remote, tokens.clone())
+							.try_get_tag_remote(session, &id, arg, remote)
 							.await?
 					},
 					None => return Ok(None),
@@ -455,7 +389,6 @@ impl Component {
 				location,
 				specifier,
 				target,
-				tokens,
 			};
 
 			return Ok(Some(node));
@@ -473,7 +406,6 @@ impl Component {
 			secrets: true,
 			tags: true,
 			time_to_live,
-			tokens: options.tokens.clone(),
 			users: true,
 		};
 		let output = session.match_(arg).await.map_err(
@@ -519,7 +451,6 @@ impl Component {
 		};
 		let options = tg::referent::Options {
 			location: Some(location.clone()),
-			tokens: node.tokens,
 			..tg::referent::Options::default()
 		};
 		let node = tg::Referent::new(node.id, options);
@@ -565,20 +496,13 @@ impl Component {
 			.ok_or_else(|| tg::error!(%id, "the tag does not have a target"))?;
 		let location = tag.location;
 		let specifier = tag.specifier;
-		let tokens = tag.tokens;
+
 		match &location {
 			Some(tg::Location::Local(tg::location::Local {
 				region: Some(region),
 			})) => {
 				return self
-					.try_get_region_tag_target(
-						session,
-						region,
-						specifier,
-						tokens,
-						cached,
-						time_to_live,
-					)
+					.try_get_region_tag_target(session, region, specifier, cached, time_to_live)
 					.await;
 			},
 			Some(tg::Location::Remote(remote)) => {
@@ -588,7 +512,6 @@ impl Component {
 					specifier,
 					target,
 					time_to_live,
-					tokens,
 				};
 				return self.try_get_remote_tag_target(session, arg).await;
 			},
@@ -596,16 +519,12 @@ impl Component {
 		}
 
 		let node = list_target_to_id(target);
-		let mut target_tokens = tg::authorization::Tokens::with_authorization(
-			self.create_tag_target_token(session, &id, &node, &tokens)
-				.await?,
-		);
-		target_tokens.inherit(&tokens);
-		let tokens = target_tokens;
+		self.cache_tag_target_permissions(session, &id, &node)
+			.await?;
+
 		let entry = tg::referent::Options {
 			location,
 			tag: Some(specifier),
-			tokens,
 			..tg::referent::Options::default()
 		};
 		let referent = tg::Referent::new(tg::get::Node::Id(node), entry);
@@ -619,7 +538,6 @@ impl Component {
 		session: &Session,
 		region: &str,
 		specifier: tg::Specifier,
-		tokens: tg::authorization::Tokens,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> tg::Result<Option<tg::get::Output>> {
@@ -629,7 +547,6 @@ impl Component {
 		let options = tg::reference::Options {
 			follow: true,
 			location: Some(tg::Location::Local(tg::location::Local::default()).into()),
-			tokens: tokens.for_location(&source),
 			..tg::reference::Options::default()
 		};
 		let reference = tg::Reference::with_node_and_options(
@@ -658,17 +575,7 @@ impl Component {
 			}
 		}
 		if let Some(output) = &mut output {
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut output.referent.options.tokens,
-					Some(&mut output.referent.options.location),
-					&source,
-					false,
-				)?;
+			output.referent.options.location = Some(source.clone());
 		}
 
 		Ok(output)
@@ -685,7 +592,6 @@ impl Component {
 			specifier,
 			target,
 			time_to_live,
-			tokens,
 		} = arg;
 
 		// Create the remote request.
@@ -697,7 +603,6 @@ impl Component {
 				})
 				.into(),
 			),
-			tokens: tokens.for_location(&tg::Location::Remote(remote.clone())),
 			..tg::reference::Options::default()
 		};
 		let reference = tg::Reference::with_node_and_options(
@@ -723,7 +628,6 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
 
 		// Get a cached response.
 		if let Some(tangram_server_remote_core::cache::Response::Get(response)) = session
@@ -735,37 +639,16 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
 		{
 			let mut output = response.output;
-			let valid = output.as_ref().is_none_or(|output| {
-				tangram_server_remote_common::tokens_valid(
-					output.referent.local_tokens(),
-					&session.server.clock,
-				)
-			});
-			if valid || cached {
-				if let Some(output) = &mut output {
-					tangram_server_remote_common::remove_expired_tokens(
-						&mut output.referent.options.tokens,
-						&session.server.clock,
-					);
-					let location = tg::Location::Remote(remote.clone());
-					session
-						.server
-						.components
-						.authorization
-						.update_tokens_and_location(
-							session,
-							&mut output.referent.options.tokens,
-							Some(&mut output.referent.options.location),
-							&location,
-							trusted,
-						)?;
-				}
-				let output = output.map(|output| tg::get::Output {
-					referent: output.referent,
-				});
 
-				return Ok(output);
+			if let Some(output) = &mut output {
+				let location = tg::Location::Remote(remote.clone());
+				output.referent.options.location = Some(location.clone());
 			}
+			let output = output.map(|output| tg::get::Output {
+				referent: output.referent,
+			});
+
+			return Ok(output);
 		}
 		if cached {
 			let entry = tg::referent::Options {
@@ -804,17 +687,7 @@ impl Component {
 		let output = output
 			.map(|mut output| {
 				let location = tg::Location::Remote(remote);
-				session
-					.server
-					.components
-					.authorization
-					.update_tokens_and_location(
-						session,
-						&mut output.referent.options.tokens,
-						Some(&mut output.referent.options.location),
-						&location,
-						trusted,
-					)?;
+				output.referent.options.location = Some(location.clone());
 				Ok::<_, tg::Error>(output)
 			})
 			.transpose()?;
@@ -822,20 +695,16 @@ impl Component {
 		Ok(output)
 	}
 
-	pub async fn create_tag_target_token(
+	pub async fn cache_tag_target_permissions(
 		&self,
 		session: &Session,
 		id: &tg::tag::Id,
 		target: &tg::Id,
-		tokens: &tg::authorization::Tokens,
-	) -> tg::Result<Option<tg::authorization::Token>> {
+	) -> tg::Result<()> {
 		// Require permission to read the tag before exposing its target permissions.
 		let permission =
 			tg::authorization::permission::Set::Tag(tg::authorization::permission::tag::Set::READ);
-		let resource = tg::Referent::with_node_and_tokens(
-			tg::Selector::<tg::Id>::Id(id.clone().into()),
-			tokens.clone(),
-		);
+		let resource = tg::Referent::with_node(tg::Selector::<tg::Id>::Id(id.clone().into()));
 		let authorization = session
 			.authorize_with_permissions(
 				resource,
@@ -846,12 +715,12 @@ impl Component {
 			)
 			.await?;
 		if !authorization.permissions.contains(permission) {
-			return Ok(None);
+			return Ok(());
 		}
 
 		// Match the indexed permissions to the current target version before searching.
 		let Some((actual, version)) = self.try_get_tag_target_state(session, id).await? else {
-			return Ok(None);
+			return Ok(());
 		};
 		if actual != *target {
 			return Err(tg::error!(%id, "the tag target does not match"));
@@ -865,7 +734,7 @@ impl Component {
 			indexed = session.server.index.try_get_tag(id).await?;
 		}
 		if !indexed.as_ref().is_some_and(matches) {
-			return Ok(None);
+			return Ok(());
 		}
 
 		// Search as the tag subject without using the caller's target permissions.
@@ -897,12 +766,12 @@ impl Component {
 			)
 			.await?;
 		if verified.permissions.is_empty() {
-			return Ok(None);
+			return Ok(());
 		}
 
 		// Check that the tag still points to the verified target.
 		if self.try_get_tag_target_state(session, id).await? != Some((target.clone(), version)) {
-			return Ok(None);
+			return Ok(());
 		}
 		let expires_at = session
 			.server
@@ -920,16 +789,9 @@ impl Component {
 			.fold(expires_at, i64::min);
 		let permissions = verified.permissions.iter().collect::<Vec<_>>();
 		session
-			.cache_permissions(target.clone(), permissions.clone(), None, Some(expires_at))
+			.cache_permissions(target.clone(), permissions, None, Some(expires_at))
 			.await;
-		let token = session.server.components.authorization.create_token(
-			session,
-			target.clone(),
-			permissions,
-			expires_at,
-		)?;
-
-		Ok(token)
+		Ok(())
 	}
 
 	async fn try_get_tag_target_state(
@@ -1012,7 +874,6 @@ impl Component {
 					session,
 					&tg::Selector::Specifier(specifier.clone()),
 					location,
-					&tg::authorization::Tokens::default(),
 					cached,
 					time_to_live,
 				)
@@ -1032,7 +893,6 @@ impl Component {
 							cached,
 							location: options.location.map(Into::into),
 							time_to_live,
-							tokens: options.tokens,
 						};
 						let Some(output) =
 							session.try_get_tag(&tg::tag::Selector::Id(id), arg).await?
@@ -1042,24 +902,18 @@ impl Component {
 								data: Vec::new(),
 							});
 						};
-						let tg::tag::get::Output {
-							data,
-							location,
-							tokens,
-						} = output;
+						let tg::tag::get::Output { data, location } = output;
 						let target = match data.target {
 							tg::tag::data::Target::Object(id) => tg::Either::Left(id),
 							tg::tag::data::Target::Process(id) => tg::Either::Right(id),
 						};
 						let entry = tg::referent::Options {
 							location: location.clone(),
-							tokens: tokens.clone(),
 							..Default::default()
 						};
 						let target = tg::Referent::new(target, entry);
 						let options = tg::referent::Options {
 							location,
-							tokens,
 							..Default::default()
 						};
 						let node = tg::Referent::new(data.id.into(), options);
@@ -1096,7 +950,6 @@ impl Component {
 			secrets: false,
 			tags: true,
 			time_to_live,
-			tokens: tg::authorization::Tokens::default(),
 			users: false,
 		};
 		let mut output = session.match_all(arg).await.map_err(
@@ -1132,6 +985,5 @@ fn named_node_from_item(item: tg::list::Item) -> NamedNode {
 		location: node.options.location,
 		specifier,
 		target: target.map(|target| target.node),
-		tokens: node.options.tokens,
 	}
 }

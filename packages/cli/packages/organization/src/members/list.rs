@@ -41,7 +41,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		cursor: args.cursor,
 		limit: args.limit,
 		location: args.location.get_for_options(&args.organization),
-		tokens: args.organization.options.tokens,
 	};
 	let output = if args.all {
 		client

@@ -75,13 +75,7 @@ impl Component {
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
 		let mut process = process.clone();
 		if self
-			.try_resolve_process(
-				session,
-				&mut process,
-				&mut arg.location,
-				Some(&mut arg.tokens),
-				&[],
-			)
+			.try_resolve_process(session, &mut process, &mut arg.location, &[])
 			.await?
 			.is_none()
 		{
@@ -113,7 +107,7 @@ impl Component {
 		{
 			let location = tg::Location::Local(tg::location::Local::default());
 			let stream = Self::update_process_children_stream_referents_for_location(
-				session, stream, location, false,
+				session, stream, location,
 			);
 			return Ok(Some(stream));
 		}
@@ -132,7 +126,7 @@ impl Component {
 			};
 			let location = tg::Location::Local(tg::location::Local::default());
 			let stream = Self::update_process_children_stream_referents_for_location(
-				session, stream, location, false,
+				session, stream, location,
 			);
 			Ok(Some(stream))
 		};
@@ -179,7 +173,6 @@ impl Component {
 			.authorize_process_runner(
 				session,
 				id,
-				&arg.tokens,
 				tg::authorization::permission::process::Set::NODE,
 			)
 			.await?
@@ -285,9 +278,7 @@ impl Component {
 					}
 					return Ok(());
 				};
-				let mut children = children;
-				self.mask_process_child_tokens(session, id, &arg.tokens, &mut children)
-					.await?;
+
 				let length = u64::try_from(children.len()).unwrap();
 				position = std::io::SeekFrom::Start(
 					start
@@ -332,10 +323,7 @@ impl Component {
 		arg: tg::process::children::get::Arg,
 		exhaustive: bool,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
-		let resource = tg::Referent::with_node_and_local_tokens(
-			id.clone(),
-			arg.tokens.local_authorization().to_vec(),
-		);
+		let resource = tg::Referent::with_node(id.clone());
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
@@ -574,9 +562,8 @@ impl Component {
 				if output.children.is_empty() {
 					break output.status;
 				}
-				let mut children = output.children;
-				self.mask_process_child_tokens(session, id, &arg.tokens, &mut children)
-					.await?;
+				let children = output.children;
+
 				let chunk = tg::process::children::get::Chunk {
 					data: children,
 					position,
@@ -731,10 +718,9 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
 		});
-		let tokens = arg.tokens.for_location(&location);
+
 		let arg = tg::process::children::get::Arg {
 			location: Some(location.clone().into()),
-			tokens,
 			..arg
 		};
 		let Some(stream) = client
@@ -750,7 +736,6 @@ impl Component {
 			session,
 			stream.boxed(),
 			location,
-			false,
 		);
 		Ok(Some(stream))
 	}
@@ -803,19 +788,18 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		let location = tg::Location::Remote(tg::location::Remote {
 			name: remote.name.clone(),
 			region: None,
 		});
-		let tokens = arg.tokens.for_location(&location);
+
 		let arg = tg::process::children::get::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens,
 			..arg
 		};
 		let Some(stream) = client
@@ -831,7 +815,6 @@ impl Component {
 			session,
 			stream.boxed(),
 			location,
-			trusted,
 		);
 		Ok(Some(stream))
 	}
@@ -840,7 +823,6 @@ impl Component {
 		session: &Session,
 		stream: BoxStream<'static, tg::Result<tg::process::children::get::Event>>,
 		location: tg::Location,
-		trusted: bool,
 	) -> BoxStream<'static, tg::Result<tg::process::children::get::Event>> {
 		let session = session.clone();
 		stream
@@ -852,9 +834,7 @@ impl Component {
 							.server
 							.components
 							.authorization
-							.update_process_child_referent_for_location(
-								&session, child, &location, trusted,
-							)?;
+							.update_process_child_referent_for_location(child, &location);
 					}
 				}
 

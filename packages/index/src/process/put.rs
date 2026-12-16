@@ -512,9 +512,9 @@ impl Arg {
 		}
 
 		if let (Some(data), Some(existing)) = (&self.data, existing_data) {
-			let mut data = data.clone().without_location_and_tokens();
+			let mut data = data.clone().without_location();
 			data.children = None;
-			let mut existing = existing.clone().without_location_and_tokens();
+			let mut existing = existing.clone().without_location();
 			existing.children = None;
 			let data = serde_json::to_value(data)
 				.map_err(|error| tg::error!(!error, "failed to serialize the process contents"))?;
@@ -541,7 +541,7 @@ impl Arg {
 			let children = children
 				.iter()
 				.cloned()
-				.map(tg::process::data::Child::without_location_and_tokens)
+				.map(tg::process::data::Child::without_location)
 				.collect::<Vec<_>>();
 			serde_json::to_value(children)
 				.map_err(|error| tg::error!(!error, "failed to serialize the process contents"))

@@ -52,10 +52,7 @@ impl Component {
 			tg::authorization::permission::group::Permission::Read,
 		);
 		let authorized = session
-			.authorize(
-				tg::Referent::with_node_and_tokens(group.clone(), arg.tokens.clone()),
-				permission,
-			)
+			.authorize(tg::Referent::with_node(group.clone()), permission)
 			.await?
 			.check_exhaustion()?;
 		if !authorized.permissions.contains(permission) {
@@ -215,11 +212,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		arg.tokens = arg.tokens.for_location(&location);
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),

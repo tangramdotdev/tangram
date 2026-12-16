@@ -11,7 +11,7 @@ for name in ['data.lock' 'data.LOCK'] {
 	let file_path = $path | path join $name
 	let contents = open --raw $file_path
 
-	let output = tg checkin --no-tokens $file_path | complete
+	let output = tg checkin $file_path | complete
 	success $output $'the checkin of ($name) should succeed'
 	assert ($file_path | path exists) $'the checkin should not remove ($name)'
 	assert equal (open --raw $file_path) $contents $'the checkin should leave ($name) unchanged'

@@ -160,13 +160,13 @@ impl Item {
 		let tg::Selector::Id(resource) = &self.resource else {
 			return;
 		};
-		let body = entry.into_body(resource.clone());
-		if body.has_subject() {
-			if let Some(delegation) = delegation::Delegation::from_body(position, self, body) {
+		let grant = entry.into_grant(resource.clone());
+		if grant.has_subject() {
+			if let Some(delegation) = delegation::Delegation::from_grant(position, self, grant) {
 				delegations.push(delegation);
 			}
 		} else {
-			self.insert_body(&body);
+			self.insert_grant(&grant);
 		}
 	}
 
@@ -253,7 +253,6 @@ mod tests {
 			principal: tg::Principal::Process(tg::process::Id::new()),
 			resource: tg::Selector::Id(tg::blob::Id::new(b"test").into()),
 			storage: tg::storage::Set::Object(tg::object::storage::Set::empty()),
-			tokens: Vec::new(),
 			trusted: None,
 		};
 		Item::new(arg, None, None).unwrap()

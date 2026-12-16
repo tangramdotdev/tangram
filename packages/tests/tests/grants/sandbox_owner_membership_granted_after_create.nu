@@ -12,7 +12,7 @@ tg --token $alice.token group create team
 let team = tg --token $alice.token group get team | from json
 tg --token $alice.token group members add team $bob.user.id
 
-let sandbox = tg --token $bob.token sandbox create --no-tokens --group team --no-network | referent node
+let sandbox = tg --token $bob.token sandbox create --group team --no-network | referent node
 
 # Carol is not yet a member, so she cannot access the team-owned sandbox.
 failure (tg --token $carol.token sandbox get $sandbox | complete) "Carol must not get the sandbox before joining the team"

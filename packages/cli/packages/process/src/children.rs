@@ -89,19 +89,12 @@ pub(crate) async fn run_inner(
 		size: options.size,
 		timeout: options.timeout.get(),
 	};
-	let tokens = options.print.tokens.get();
+
 	let stream = process
 		.children_with_instance(&client, options_)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the process children"))?
-		.map_ok(move |child| {
-			let child = child.to_data();
-			if tokens {
-				child
-			} else {
-				child.without_location_and_tokens()
-			}
-		});
+		.map_ok(move |child| child.to_data());
 	cli.print_stream(
 		stream.boxed(),
 		options.print,

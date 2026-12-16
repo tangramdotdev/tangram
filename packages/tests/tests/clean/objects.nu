@@ -7,13 +7,13 @@ let local = server spawn
 # Store the leaves, then store the directories that refer to them.
 def put-directory [entries: record] {
 	let entries = $entries | transpose name id | each { |entry| $'"($entry.name)":($entry.id)' } | str join ','
-	tg put --no-tokens ('tg.directory({' + $entries + '})') | referent node
+	tg put ('tg.directory({' + $entries + '})') | referent node
 }
 
-let e_id = tg put --no-tokens 'tg.file("e")' | referent node
-let f_id = tg put --no-tokens 'tg.file("f")' | referent node
-let g_id = tg put --no-tokens 'tg.file("g")' | referent node
-let h_id = tg put --no-tokens 'tg.file("h")' | referent node
+let e_id = tg put 'tg.file("e")' | referent node
+let f_id = tg put 'tg.file("f")' | referent node
+let g_id = tg put 'tg.file("g")' | referent node
+let h_id = tg put 'tg.file("h")' | referent node
 let b_id = put-directory { f: $f_id }
 let c_id = put-directory { g: $g_id }
 let d_id = put-directory { h: $h_id }

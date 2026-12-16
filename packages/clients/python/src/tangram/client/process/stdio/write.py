@@ -31,7 +31,6 @@ class Connection:
 class KeywordOptions(TypedDict, total=False):
     location: LocationArgObject | None
     streams: list[StdioStream]
-    tokens: dict[str, list[str]] | None
 
 
 MAX_CHUNK_SIZE = 32 * 1024
@@ -318,7 +317,6 @@ async def write_process_stdio_once(client: Client, id, arg):
             if arg.get("location") is None
             else LocationArg.to_data_string(arg["location"]),
             "streams": ",".join(arg["streams"]),
-            "tokens": arg.get("tokens") or {},
         }
     )
 

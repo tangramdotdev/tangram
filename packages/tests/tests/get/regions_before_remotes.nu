@@ -6,7 +6,7 @@ skip_test --cloud
 
 let remote = server spawn --name remote
 let path = artifact { tangram.ts: 'export default () => "done";' }
-let process = tg --url $remote.url build --no-tokens --detach $path | referent node
+let process = tg --url $remote.url build --detach $path | referent node
 tg --url $remote.url wait $process | ignore
 let sandbox = tg --url $remote.url process get $process | from json | get sandbox | split row '?' | first
 tg --url $remote.url wait $sandbox | ignore

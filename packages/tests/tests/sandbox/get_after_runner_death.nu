@@ -26,7 +26,7 @@ let path = artifact {
 		}
 	',
 }
-let id = tg --url $local.url build --wait --no-tokens --remote --detach $path | referent node
+let id = tg --url $local.url build --wait --remote --detach $path | referent node
 let sandbox = tg --url $remote.url --token $root_token get $id | from json | get sandbox
 assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) "started"
 

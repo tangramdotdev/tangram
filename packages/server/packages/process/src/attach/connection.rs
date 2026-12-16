@@ -12,7 +12,6 @@ struct State<'a> {
 	ready: bool,
 	requests: BTreeSet<u64>,
 	responses: BTreeSet<u64>,
-	tokens: tg::authorization::Tokens,
 }
 
 pub(super) struct AttachProcessSpawnLocalArg<'a> {
@@ -43,11 +42,11 @@ impl Component {
 			session
 				.cache_permissions(sync.node.clone().into(), vec![join], None, None)
 				.await;
-			// Attach a token with a subject to each command object, so that the upstream hop can push its objects.
-			Self::add_spawn_process_command_sync_tokens(
+			// Cache the command permissions for the upstream push.
+			Self::cache_spawn_command_sync_permissions(
 				session,
 				&session.context.principal,
-				&mut spawn.command,
+				&spawn.command,
 				&sync.node,
 			)
 			.await?;
@@ -122,7 +121,6 @@ impl Component {
 					location: Some(location.clone()),
 					outcome: None,
 					process: tg::Either::Right(id),
-					tokens: arg.tokens,
 				};
 				(output, Some(location.into()))
 			},
@@ -159,7 +157,6 @@ impl Component {
 				open: Vec::new(),
 				process: tg::Either::Right(output.process.as_ref().unwrap_right().clone()),
 				push: false,
-				tokens: output.tokens.clone(),
 			};
 			let input = futures::stream::iter(pending.into_iter().map(Ok))
 				.chain(input)
@@ -176,7 +173,7 @@ impl Component {
 			.right()
 			.cloned()
 			.ok_or_else(|| tg::error!("expected a sandboxed process"))?;
-		let tokens = output.tokens.clone();
+
 		let cancel = Arc::new(AtomicBool::new(true));
 		let mut lease_guard = output
 			.outcome
@@ -189,10 +186,9 @@ impl Component {
 			let mut wait_arg = tg::process::wait::Arg {
 				lease: None,
 				location: location.clone(),
-				tokens: tokens.clone(),
 			};
 
-			// Prefer the runner over the local wait because the runner's outcome retains the result tokens.
+			// Prefer the runner over the local wait.
 			let future = if let Some((future, _)) = wait_future {
 				future
 			} else if let Some((future, _)) = self
@@ -201,14 +197,9 @@ impl Component {
 			{
 				future
 			} else {
-				self.try_wait_process_local(
-					session,
-					&id,
-					wait_arg.tokens.local_authorization().to_vec(),
-					true,
-				)
-				.await?
-				.ok_or_else(|| tg::error!("failed to find the process"))?
+				self.try_wait_process_local(session, &id, true)
+					.await?
+					.ok_or_else(|| tg::error!("failed to find the process"))?
 			};
 			wait_arg.lease = output.lease;
 			Self::attach_wait_process_guard(
@@ -234,7 +225,6 @@ impl Component {
 			ready: false,
 			requests: BTreeSet::new(),
 			responses: BTreeSet::new(),
-			tokens,
 		};
 		Self::send_process_attach_output(high, output).await?;
 
@@ -508,12 +498,12 @@ impl Component {
 		let session = session.clone();
 		let id = state.id.clone();
 		let location = state.location.clone();
-		let tokens = state.tokens.clone();
+
 		let arg = arg.clone();
 		let sender = state.high.clone();
 		let future = async move {
 			let result = component
-				.run_process_attach_operation(&session, &id, arg, location, tokens)
+				.run_process_attach_operation(&session, &id, arg, location)
 				.await;
 			let result = Self::send_process_attach_response(&sender, request_id, result).await;
 			(request_id, result)
@@ -528,7 +518,6 @@ impl Component {
 		id: &tg::process::Id,
 		arg: tg::process::attach::ClientRequestArg,
 		location: Option<tg::location::Arg>,
-		tokens: tg::authorization::Tokens,
 	) -> tg::Result<tg::process::attach::ServerResponseOutput> {
 		let output = match arg {
 			tg::process::attach::ClientRequestArg::Cancel(mut arg) => {
@@ -542,7 +531,7 @@ impl Component {
 			tg::process::attach::ClientRequestArg::Detach => unreachable!(),
 			tg::process::attach::ClientRequestArg::Signal(mut arg) => {
 				arg.location = location;
-				arg.tokens.inherit(&tokens);
+
 				self.try_post_process_signal(session, &tg::Either::Right(id.clone()), arg)
 					.await?
 					.ok_or_else(|| tg::error!("failed to find the process"))?;
@@ -550,7 +539,7 @@ impl Component {
 			},
 			tg::process::attach::ClientRequestArg::Tty(mut arg) => {
 				arg.location = location;
-				arg.tokens.inherit(&tokens);
+
 				self.try_set_process_tty_size(session, &tg::Either::Right(id.clone()), arg)
 					.await?
 					.ok_or_else(|| tg::error!("failed to find the process"))?;

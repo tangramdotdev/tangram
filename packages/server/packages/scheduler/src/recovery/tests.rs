@@ -38,7 +38,6 @@ pub(crate) fn indexed(
 	let data = tg::sandbox::get::Output {
 		data,
 		location: None,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	tangram_index::sandbox::Sandbox {
 		account: None,

@@ -7,9 +7,6 @@ use {
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -54,7 +51,6 @@ impl tg::Object {
 			location: options
 				.location
 				.or_else(|| state.location().map(Into::into)),
-			tokens: state.tokens(),
 		};
 		instance.try_touch_object(&self.id(), arg).await
 	}

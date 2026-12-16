@@ -1183,7 +1183,6 @@ impl Compiler {
 					let extension = options.path.is_none().then_some(extension).flatten();
 					let reference_options = tg::reference::Options {
 						location: options.location.clone().map(Into::into),
-						tokens: options.tokens.clone(),
 						..Default::default()
 					};
 					let reference = tg::Reference::with_node_and_options(
@@ -1220,7 +1219,6 @@ impl Compiler {
 					let artifact: tg::artifact::Id = id.clone().try_into()?;
 					let referent_options = tg::referent::Options {
 						location: options.location.clone(),
-						tokens: options.tokens.clone(),
 						..tg::referent::Options::default()
 					};
 					let artifact = tg::Referent::new(artifact, referent_options);
@@ -1244,7 +1242,6 @@ impl Compiler {
 					};
 					let referent_options = tg::referent::Options {
 						location: options.location.clone(),
-						tokens: options.tokens.clone(),
 						..tg::referent::Options::default()
 					};
 					let artifact = tg::Referent::new(artifact, referent_options);

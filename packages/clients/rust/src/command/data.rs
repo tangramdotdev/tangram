@@ -137,16 +137,12 @@ impl Command {
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
-		self.args = self
-			.args
-			.into_iter()
-			.map(Value::without_location_and_tokens)
-			.collect();
+	pub fn without_location(mut self) -> Self {
+		self.args = self.args.into_iter().map(Value::without_location).collect();
 		self.env = self
 			.env
 			.into_iter()
-			.map(|(key, value)| (key, value.without_location_and_tokens()))
+			.map(|(key, value)| (key, value.without_location()))
 			.collect();
 
 		self
@@ -170,18 +166,10 @@ impl Value {
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(self) -> Self {
+	pub fn without_location(self) -> Self {
 		match self {
-			Self::String(value) => Self::String(value.without_location_and_tokens()),
-			Self::Value(value) => Self::Value(value.without_location_and_tokens()),
-		}
-	}
-
-	#[must_use]
-	pub fn without_location_and_tokens_except_sync(self) -> Self {
-		match self {
-			Self::String(value) => Self::String(value.without_location_and_tokens_except_sync()),
-			Self::Value(value) => Self::Value(value.without_location_and_tokens_except_sync()),
+			Self::String(value) => Self::String(value.without_location()),
+			Self::Value(value) => Self::Value(value.without_location()),
 		}
 	}
 }

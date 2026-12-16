@@ -58,7 +58,6 @@ class FileConstructorArg(TypedDict, total=False):
     id: str
     object: FileValue | Pointer
     stored: Required[bool]
-    tokens: dict[str, list[str]] | None
 
 
 class File(Object):
@@ -101,9 +100,7 @@ class File(Object):
             key in contents for key in ("object", "id", "stored")
         ):
             arg = contents
-            super().__init__(
-                arg.get("object"), id=arg.get("id"), tokens=arg.get("tokens")
-            )
+            super().__init__(arg.get("object"), id=arg.get("id"))
             self._stored = arg["stored"]
             return
         if contents is not None:
@@ -241,7 +238,7 @@ class File(Object):
 
         contents = (await dereference(await self.load(client), client))["contents"]
         Object.inherit_location(contents, self.state.location)
-        Object.inherit_tokens(contents, self.state.tokens)
+
         return contents
 
     @tg.property
@@ -283,8 +280,7 @@ class File(Object):
                 Object.inherit_location(
                     node, self.state.location if location is None else location
                 )
-                Object.inherit_tokens(node, dependency.options.get("tokens") or {})
-                Object.inherit_tokens(node, self.state.tokens)
+
             result[reference] = Referent(node, dependency.options)
         return result
 
@@ -401,7 +397,7 @@ class FileObject:
             data["dependencies"] = {
                 reference: None
                 if dependency is None
-                else dependency.without_token().to_data_string(
+                else dependency.to_data_string(
                     lambda node: "" if node is None else edge_string(node)
                 )
                 for reference, dependency in dependencies.items()
@@ -439,8 +435,7 @@ class FileDataNamespace:
         )
 
     @staticmethod
-    def without_location_and_tokens(data):
-        from ..reference import Reference
+    def without_location(data):
 
         if isinstance(data, str) or "index" in data:
             return dict(data) if isinstance(data, dict) else data
@@ -448,7 +443,7 @@ class FileDataNamespace:
         if "dependencies" not in data:
             return result
         result["dependencies"] = {
-            Reference.without_tokens(reference): None
+            reference: None
             if dependency is None
             else (
                 (
@@ -456,7 +451,7 @@ class FileDataNamespace:
                     if isinstance(dependency, str)
                     else Referent.from_data(dependency)
                 )
-                .without_location_and_tokens()
+                .without_location()
                 .to_data_string()
             )
             for reference, dependency in data.get("dependencies", {}).items()

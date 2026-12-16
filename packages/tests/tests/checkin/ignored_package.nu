@@ -15,10 +15,10 @@ let path = artifact {
 	tangram.ts: ''
 }
 
-let id = tg checkin --no-tokens ($path | path join 'ignored') | referent node
+let id = tg checkin ($path | path join 'ignored') | referent node
 tg index
 
-let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
+let object = tg object get --blobs --depth=inf --pretty $id
 snapshot --name object $object
 
 let metadata = tg object metadata --pretty $id

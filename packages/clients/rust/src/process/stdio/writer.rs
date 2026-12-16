@@ -176,13 +176,12 @@ impl Writer {
 			.ok_or_else(|| tg::error!("the process is not available"))?;
 		let handle_process = crate::process::handle::Process::<tg::Value>(process, PhantomData);
 		let instance = handle_process.instance_with_instance(instance);
-		let (location, process, tokens) =
+		let (location, process) =
 			ensure_process_with_instance(state.process.clone(), &instance).await?;
 		let arg = tg::process::stdio::write::stream::Arg {
 			id: None,
 			location,
 			streams: vec![state.stream],
-			tokens,
 		};
 		let (sender, receiver) = async_channel::bounded::<tg::process::stdio::write::Input>(1);
 		let input = receiver.map(Ok).boxed();
@@ -228,11 +227,7 @@ impl std::fmt::Debug for Writer {
 async fn ensure_process_with_instance<I>(
 	process: Option<Weak<tg::process::handle::Inner>>,
 	instance: &I,
-) -> tg::Result<(
-	Option<tg::location::Arg>,
-	tg::process::Id,
-	tg::authorization::Tokens,
-)>
+) -> tg::Result<(Option<tg::location::Arg>, tg::process::Id)>
 where
 	I: tg::Instance,
 {
@@ -250,7 +245,7 @@ where
 			.await?;
 	}
 	let location = process.location.read().unwrap().clone();
-	let tokens = process.tokens.read().unwrap().clone();
+
 	let id = process
 		.id
 		.as_ref()
@@ -258,5 +253,5 @@ where
 		.cloned()
 		.ok_or_else(|| tg::error!("the process is not available"))?;
 
-	Ok((location, id, tokens))
+	Ok((location, id))
 }

@@ -14,7 +14,7 @@ for index in 0..<1500 {
 	$bytes | save ($path | path join $'executable_($index)')
 }
 chmod +x ...(glob ($path | path join 'executable_*'))
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 
 # Push the directory.
 let output = tg push $id --eager | complete

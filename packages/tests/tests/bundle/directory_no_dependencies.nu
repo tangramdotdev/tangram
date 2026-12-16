@@ -10,11 +10,11 @@ let path = artifact {
 }
 
 # Check in the directory.
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 
 # Bundle the directory.
-let bundle_id = tg bundle --no-tokens $id | referent node
+let bundle_id = tg bundle $id | referent node
 
 # Get the bundled object.
-let output = tg object get $bundle_id --blobs --depth=inf --no-tokens --pretty
+let output = tg object get $bundle_id --blobs --depth=inf --pretty
 snapshot $output

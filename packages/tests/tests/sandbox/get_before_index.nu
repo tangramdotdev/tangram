@@ -14,7 +14,7 @@ let runner = server spawn --name runner --config {
 let connect = tg --url $local_owner.url checkpoint watch sandbox.control.connect | from json | get watch
 let creator = job spawn {
 	let job_id = job id
-	let output = timeout 20s tg --url $local_owner.url sandbox create --no-tokens | complete
+	let output = timeout 20s tg --url $local_owner.url sandbox create | complete
 	$output | job send --tag $job_id 0
 }
 let sandbox = tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.control.connect $connect | from json | get params.sandbox

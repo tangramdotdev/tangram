@@ -75,9 +75,8 @@ impl tangram_server_core::tag::Component for Component {
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		id: &'a tg::tag::Id,
-		tokens: tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<Option<tg::tag::get::Output>>> {
-		self.try_get_tag_local(session, id, tokens).boxed()
+		self.try_get_tag_local(session, id).boxed()
 	}
 
 	fn try_get_tag_remote<'a>(
@@ -86,10 +85,8 @@ impl tangram_server_core::tag::Component for Component {
 		id: &'a tg::tag::Id,
 		arg: tg::tag::get::Arg,
 		remote: tg::location::Remote,
-		tokens: tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<Option<tg::tag::get::Output>>> {
-		self.try_get_tag_remote(session, id, arg, remote, tokens)
-			.boxed()
+		self.try_get_tag_remote(session, id, arg, remote).boxed()
 	}
 
 	fn put_tag<'a>(

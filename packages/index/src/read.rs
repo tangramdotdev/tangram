@@ -150,7 +150,7 @@ pub enum Response {
 	CaptureBatch(Vec<crate::capture::Entry>),
 	ContainsIds(Vec<bool>),
 	GetIndexers(Vec<crate::indexer::Indexer>),
-	GetPermissions(Vec<Vec<tg::authorization::Permission>>),
+	GetPermissions(Vec<crate::permission::get::Output>),
 	GetRunnerPushes(Vec<crate::runner::push::Entry>),
 	GetRunnerSandboxes(Vec<tg::sandbox::Id>),
 	GetSchedulerProcesses(Vec<crate::scheduler::process::QueuedProcess>),

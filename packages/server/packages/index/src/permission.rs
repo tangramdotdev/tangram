@@ -35,7 +35,7 @@ impl Index {
 	pub async fn get_permissions(
 		&self,
 		args: &[index::permission::get::Arg],
-	) -> tg::Result<Vec<Vec<tg::authorization::Permission>>> {
+	) -> tg::Result<Vec<index::permission::get::Output>> {
 		match self {
 			#[cfg(feature = "foundationdb")]
 			Self::Fdb(index) => index.get_permissions(args).await,
@@ -84,7 +84,7 @@ impl index::permission::Index for Index {
 	async fn get_permissions(
 		&self,
 		args: &[index::permission::get::Arg],
-	) -> tg::Result<Vec<Vec<tg::authorization::Permission>>> {
+	) -> tg::Result<Vec<index::permission::get::Output>> {
 		self.get_permissions(args).await
 	}
 

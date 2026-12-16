@@ -92,7 +92,7 @@ class Finder(importlib.abc.MetaPathFinder):
         self.entry = self.register(json.loads(host.describe(json.dumps(entry))))
 
     def register(self, resolved: dict[str, Any]) -> Module:
-        # Match the JavaScript cache identity and refresh the authorization tokens.
+        # Match the JavaScript cache identity.
         key = resolved["key"]
         module = self.modules.get(key)
         if module is None:
@@ -100,9 +100,7 @@ class Finder(importlib.abc.MetaPathFinder):
             self.modules[key] = module
             self.names[module.name] = module
         else:
-            tokens = module.data["referent"].get("options", {}).get("tokens", {})
             module.data = resolved["data"]
-            self.inherit_tokens(module, tokens)
             module.target = {"kind": "module", "value": resolved}
             filename = self.filename(module)
             if filename in self.sources:
@@ -194,32 +192,7 @@ class Finder(importlib.abc.MetaPathFinder):
 
     def load_source(self, module: Module) -> str:
         output = json.loads(self.host.load(json.dumps(module.data)))
-        self.inherit_tokens(module, output.get("tokens", {}))
         return output["text"]
-
-    def module_resource(self, module: Module) -> str | None:
-        node = module.data["referent"]["node"]
-        if isinstance(node, dict):
-            graph = node.get("graph")
-            return graph if isinstance(graph, str) else None
-        if isinstance(node, str):
-            if node.startswith((".", "/")):
-                return None
-            if node.startswith("graph="):
-                for part in node.split("&"):
-                    if part.startswith("graph="):
-                        return part[len("graph=") :]
-                return None
-            return node
-        return None
-
-    def inherit_tokens(self, module: Module, tokens: dict[str, list[str]]) -> None:
-        if tokens:
-            options = module.data["referent"].setdefault("options", {})
-            resource = self.module_resource(module)
-            self.tg.Authorization.Tokens.Data.inherit(
-                options.setdefault("tokens", {}), tokens, resource=resource
-            )
 
     def load(self, module: Module) -> ModuleType:
         if module.status in ("executing", "loaded"):

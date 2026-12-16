@@ -30,13 +30,13 @@ let path = artifact {
 }
 let id = checkin push $remote $path --token $root_token
 let command = tg --url $url --token $root_token build $'($id)#hello' | str trim
-let sandbox = tg --url $url --token $root_token sandbox create --wait --no-tokens | referent node
+let sandbox = tg --url $url --token $root_token sandbox create --wait | referent node
 
 # Spawn into the sandbox, and hold the scheduler before it sends the spawn to the sandbox's runner.
 let spawn = checkpoint watch scheduler.process.spawn --params { sandbox: $sandbox } --token $root_token --url $url
 let job = job spawn {
 	let id = job id
-	timeout 60s tg --url $url --token $root_token process spawn --no-tokens $'--sandbox=($sandbox)' $command | complete | job send --tag $id 0
+	timeout 60s tg --url $url --token $root_token process spawn $'--sandbox=($sandbox)' $command | complete | job send --tag $id 0
 }
 checkpoint wait $spawn | ignore
 tg --url $url --token $root_token index

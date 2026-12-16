@@ -1,4 +1,4 @@
-use {std::fmt::Write as _, tangram_client::prelude::*};
+use tangram_client::prelude::*;
 
 pub fn object_module(module: &tg::module::Data) -> tg::Result<String> {
 	let class = match module.kind {
@@ -39,8 +39,6 @@ pub fn object_module(module: &tg::module::Data) -> tg::Result<String> {
 		},
 		tg::module::data::Source::Path(_) => "None".to_owned(),
 	};
-	let tokens = serde_json::to_string(&module.referent.options.tokens).unwrap();
-	let tokens = serde_json::to_string(&tokens).unwrap();
 	// Python's Artifact is a factory namespace, rather than a base class.
 	let annotation = if module.kind == tg::module::Kind::Artifact {
 		"tg.Directory | tg.File | tg.Symlink".to_owned()
@@ -51,17 +49,11 @@ pub fn object_module(module: &tg::module::Data) -> tg::Result<String> {
 		"from typing import cast as _cast\n{prefix}default: {annotation} = _cast({annotation}, {expression})\n"
 	);
 	if !matches!(module.referent.node, tg::module::data::Source::Path(_)) {
-		writeln!(
-			text,
-			"tg.Object.inherit_tokens(default, __import__('json').loads({tokens}))"
-		)
-		.unwrap();
 		text.push_str(
 			"tg.Object.inherit_location(default, __tangram_module__.referent.options.get(\"location\"))\n",
 		);
 		if !prefix.is_empty() {
 			text.push_str("tg.Object.inherit_location(pointer.graph, default.state.location)\n");
-			text.push_str("tg.Object.inherit_tokens(pointer.graph, default.state.tokens)\n");
 		}
 	}
 	Ok(text)

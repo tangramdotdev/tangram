@@ -61,7 +61,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		secrets: args.entries.secrets(),
 		tags: args.entries.tags(),
 		time_to_live: args.time_to_live.get(),
-		tokens: tg::authorization::Tokens::default(),
 		users: args.entries.users(),
 	};
 	let output = if args.all {

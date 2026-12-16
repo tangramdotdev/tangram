@@ -16,7 +16,7 @@ let config = {
 let local = server spawn --name local --directory $directory --config $config
 let watch = tg --url $local.url checkpoint watch index.write | from json | get watch
 
-let id = tg --url $local.url put --no-tokens 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | referent node
+let id = tg --url $local.url put 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | referent node
 tg --url $local.url checkpoint wait index.write $watch | ignore
 
 let pid = server_pid $local.directory

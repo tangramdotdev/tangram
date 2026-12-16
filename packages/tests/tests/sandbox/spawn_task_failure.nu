@@ -12,7 +12,7 @@ let path = artifact {
 	',
 }
 
-let output = tg spawn --no-tokens --verbose --wait --sandbox $path | from json
+let output = tg spawn --verbose --wait --sandbox $path | from json
 let process = $output.process
 let sandbox = tg process get $process | from json | get sandbox
 

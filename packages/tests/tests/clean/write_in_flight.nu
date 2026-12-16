@@ -8,7 +8,7 @@ let server = server spawn --config { advanced: { checkpoints: true } }
 let written = checkpoint watch write.written
 let write = job spawn {
 	let id = job id
-	'hello, world!' | tg write --no-tokens | complete | job send --tag $id 0
+	'hello, world!' | tg write | complete | job send --tag $id 0
 }
 checkpoint wait $written | ignore
 success (tg clean | complete) 'the clean should succeed'

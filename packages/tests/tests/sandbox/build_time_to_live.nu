@@ -26,7 +26,7 @@ let write = tg build $'($path)#write' | str trim
 let read = tg build $'($path)#read' | str trim
 
 # Set the ttl, then run in the build's sandbox.
-let process = tg build --no-tokens --detach --ttl 1min $write | referent node
+let process = tg build --detach --ttl 1min $write | referent node
 success (tg process wait $process | complete) "the build should succeed"
 let sandbox = tg get $process | from json | get sandbox
 let output = tg run $'--sandbox=($sandbox)' $read | complete

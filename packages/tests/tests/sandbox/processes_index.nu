@@ -23,12 +23,12 @@ for location in [local remote] {
 	}
 	let path = artifact { tangram.ts: 'export default () => tg.file("done");' }
 	let id = checkin push $local_owner $path --token $root_token
-	let first = tg --url $local_owner.url --token $root_token build --no-tokens --detach --checksum 'sha256:0000000000000000000000000000000000000000000000000000000000000000' $id | referent node
+	let first = tg --url $local_owner.url --token $root_token build --detach --checksum 'sha256:0000000000000000000000000000000000000000000000000000000000000000' $id | referent node
 	tg --url $local_owner.url --token $root_token wait $first | ignore
 	tg --url $local_owner.url --token $root_token index | ignore
 
 	# Reusing a checksum mismatch creates a new result without assigning a sandbox.
-	let second = tg --url $local_owner.url --token $root_token build --no-tokens --detach --cached=true --checksum 'sha256:1111111111111111111111111111111111111111111111111111111111111111' $id | referent node
+	let second = tg --url $local_owner.url --token $root_token build --detach --cached=true --checksum 'sha256:1111111111111111111111111111111111111111111111111111111111111111' $id | referent node
 	tg --url $local_owner.url --token $root_token wait $second | ignore
 	let first_data = tg --url $local_owner.url --token $root_token get $first | from json
 	let second_data = tg --url $local_owner.url --token $root_token get $second | from json

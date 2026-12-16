@@ -43,19 +43,14 @@ pub(super) fn range(range: native::Range) -> tg::Range {
 }
 
 impl Project {
-	pub(super) fn uri(&self, module: &tg::module::Data) -> native::DocumentUri {
-		native::DocumentUri(format!("file://{}", self.host.path(module)))
+	pub(super) fn uri(module: &tg::module::Data) -> native::DocumentUri {
+		native::DocumentUri(format!("file://{}", super::module::module_path(module)))
 	}
 
-	pub(super) fn location(
-		&self,
-		location: &native::Location,
-	) -> tg::Result<tg::module::data::Location> {
-		let module = self
-			.host
-			.try_module(&location.uri.file_name())?
+	pub(super) fn location(location: &native::Location) -> tg::Result<tg::module::data::Location> {
+		let module = super::module::try_module_from_path(&location.uri.file_name())?
 			.ok_or_else(|| tg::error!("unknown module in a javascript location"))?
-			.without_token();
+			.clone();
 		let range = range(location.range);
 		let location = tg::module::data::Location { module, range };
 

@@ -25,10 +25,7 @@ snapshot --path $path '
 	  "entries": {
 	    "hello.txt": {
 	      "kind": "file",
-	      "contents": "Hello, World!",
-	      "xattrs": {
-	        "user.tangram.token": "<token>"
-	      }
+	      "contents": "Hello, World!"
 	    }
 	  }
 	}

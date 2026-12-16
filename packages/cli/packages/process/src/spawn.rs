@@ -325,7 +325,6 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 				.and_then(|location| location.to_location()),
 			outcome: output.node().outcome_data(),
 			process: output.node().id().cloned(),
-			tokens: output.node().tokens(),
 		};
 		cli.print_table(&output, args.print, Table::fields).await?;
 	} else {
@@ -355,16 +354,13 @@ pub(crate) async fn spawn(
 	let options = tg::process::spawn::Options { mode };
 	let process = tg::Process::spawn_with_progress_with_instance(&client, arg, options, |stream| {
 		cli.render_progress_stream_with_output(stream, |cli, output| {
-			if let Some(print) = &print
-				&& sandboxed
-			{
+			if print.is_some() && sandboxed {
 				let options = tg::referent::Options {
 					location: output.location.clone(),
-					tokens: output.tokens.clone(),
 					..Default::default()
 				};
 				let referent = tg::Referent::new(output.process.clone(), options);
-				let mut message = Cli::format_referent(&referent, false, print.tokens.get());
+				let mut message = Cli::format_referent(&referent, false);
 				if let Some(lease) = &output.lease {
 					write!(message, " {lease}").unwrap();
 				}
@@ -391,7 +387,6 @@ pub(crate) async fn spawn(
 			public: false,
 			specifier: specifier.clone(),
 			target: id.into(),
-			tokens: referent.options.tokens.clone(),
 		};
 		client
 			.put_tag(arg)

@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let output = 0x[ff fe fd] | tg put --no-tokens | complete
+let output = 0x[ff fe fd] | tg put | complete
 failure $output
 snapshot --normalize $output.stderr '
 	error an error occurred

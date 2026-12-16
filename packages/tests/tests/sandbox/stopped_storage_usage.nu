@@ -14,7 +14,7 @@ let local = server spawn --root --now '2026-01-01T00:00:00Z' --config {
 }
 
 # Stop a sandbox, whose directory holds its writable filesystem.
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 tg sandbox stop --wait $sandbox
 let stopped = tg sandbox get $sandbox | from json | get data | get usage?.storage?.consumption? | default 0
 

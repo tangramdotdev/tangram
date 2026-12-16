@@ -16,7 +16,7 @@ let cases = [
 
 for case in $cases {
 	let path = artifact { file: 'one' }
-	let before = tg checkin --no-tokens --no-lock --no-checkout-pointers ...$case.args $path | referent node
+	let before = tg checkin --no-lock --no-checkout-pointers ...$case.args $path | referent node
 	'two' | save --force ($path | path join file)
 	let touch = tg watch touch $path ($path | path join file) | complete
 	if $case.watch {
@@ -24,16 +24,16 @@ for case in $cases {
 	} else {
 		failure $touch 'an unwatched source should not accept a file change notification'
 	}
-	let after = tg checkin --no-tokens --no-lock --no-checkout-pointers ...$case.args $path | referent node
+	let after = tg checkin --no-lock --no-checkout-pointers ...$case.args $path | referent node
 	assert ($before != $after) 'the checkin should reflect the edited source'
 	assert equal (tg read $'($after)?get=file') 'two'
 }
 
 # Implicit path checkins use the same default.
 let path = artifact { file: 'before' }
-let before = tg get --depth=0 --no-tokens $path | referent node
+let before = tg get --depth=0 $path | referent node
 'after' | save --force ($path | path join file)
 success (tg watch touch $path ($path | path join file) | complete)
-let after = tg get --depth=0 --no-tokens $path | referent node
+let after = tg get --depth=0 $path | referent node
 assert ($before != $after) 'implicit checkin should reflect the edited source'
 assert equal (tg read $'($after)?get=file') 'after'

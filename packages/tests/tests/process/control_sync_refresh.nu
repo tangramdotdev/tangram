@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A remote process that outlives the sync token pushes its outcome with a refreshed token.
+# A long-running remote process can still push its outcome.
 
 let now = date now | date to-timezone UTC | format date '%Y-%m-%dT%H:%M:%SZ'
 let root_token = random chars
@@ -21,7 +21,7 @@ let path = artifact {
 	tangram.ts: 'export default async () => tg.file("refreshed");',
 }
 
-# Hold the process before it finishes and advance the clocks past the sync token's ttl.
+# Hold the process before it finishes and advance the clocks past the permission cache ttl.
 let watch = tg --url $runner.url checkpoint watch runner.process.finish | from json | get watch
 let build = job spawn {
 	let id = job id

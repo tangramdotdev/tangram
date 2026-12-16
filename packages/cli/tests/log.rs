@@ -126,36 +126,15 @@ async fn control_early_finish() -> tg::Result<()> {
 		control.request("early-finish", finish).await?;
 		control.close();
 
-		// The finished process's output or error carries a token for its sync.
-		let output = server.tg(None, ["get", &id.to_string()]).await?;
-		let process = serde_json::from_str::<serde_json::Value>(&output)
-			.map_err(|error| tg::error!(!error, "failed to deserialize the process"))?;
-		assert_eq!(process["status"], "finished");
-		let value = if process["output"].is_null() {
-			&process["error"]
-		} else {
-			&process["output"]
-		};
-		let mut readable = false;
-		for token in tokens(value) {
-			let body = server
-				.tg(None, ["authorization", "token", "decode", &token])
-				.await?;
-			let body = serde_json::from_str::<serde_json::Value>(&body)
-				.map_err(|error| tg::error!(!error, "failed to deserialize the token"))?;
-			let sync = body["sync"].as_str().unwrap_or_default();
-			let permissions = body["permissions"].as_array().cloned().unwrap_or_default();
-			if sync.starts_with("syn_")
-				&& permissions
-					.iter()
-					.any(|permission| permission == "object_subtree")
-			{
-				readable = true;
-			}
-		}
-		assert!(
-			readable,
-			"the process's value should carry a sync read token: {value}"
+		// Verify that the process retained its outcome across the reconnect.
+		let process = server
+			.get::<tg::process::Data>(None, &id.to_string())
+			.await?;
+		assert!(process.status.is_finished());
+		assert_eq!(process.output, finished.output);
+		assert_eq!(
+			serde_json::to_value(process.error).unwrap(),
+			serde_json::to_value(finished.error).unwrap()
 		);
 
 		server.stop().await?;
@@ -669,53 +648,9 @@ async fn build(server: &Server, package: &Temp) -> tg::Result<tg::process::Id> {
 		.path()
 		.to_str()
 		.ok_or_else(|| tg::error!("invalid path"))?;
-	let output = server
-		.tg(None, ["build", "--no-tokens", "--detach", path])
-		.await?;
+	let output = server.tg(None, ["build", "--detach", path]).await?;
 	let process = output.split('?').next().unwrap_or(&output).parse()?;
 	Ok(process)
-}
-
-/// Get the tokens in a process's output or error, including nested referent strings and options.
-fn tokens(value: &serde_json::Value) -> Vec<String> {
-	let mut result = Vec::new();
-	match value {
-		serde_json::Value::Array(array) => {
-			for item in array {
-				result.extend(tokens(item));
-			}
-		},
-		serde_json::Value::Object(object) => {
-			if let Some(map) = object
-				.get("options")
-				.and_then(|options| options.get("tokens"))
-				.and_then(serde_json::Value::as_object)
-			{
-				for entry in map.values() {
-					for token in entry.as_array().into_iter().flatten() {
-						result.extend(token.as_str().map(ToOwned::to_owned));
-					}
-				}
-			}
-			for (key, child) in object {
-				if key != "options" {
-					result.extend(tokens(child));
-				}
-			}
-		},
-		serde_json::Value::String(string) => {
-			let query = string.split_once('?').map_or_default(|(_, query)| query);
-			for parameter in query.split('&') {
-				if let Some((name, token)) = parameter.split_once('=')
-					&& name.starts_with("tokens[")
-				{
-					result.push(token.to_owned());
-				}
-			}
-		},
-		_ => (),
-	}
-	result
 }
 
 fn chunk(
@@ -763,7 +698,6 @@ async fn write(
 			tg::process::stdio::Stream::Stdout,
 			tg::process::stdio::Stream::Stderr,
 		],
-		tokens: tg::authorization::Tokens::default(),
 	};
 	let (_close, closed) = oneshot::channel::<()>();
 	let input = futures::stream::once(async move { Ok(data) })
@@ -800,7 +734,6 @@ fn read_arg(
 		size,
 		streams,
 		timeout: None,
-		tokens: tg::authorization::Tokens::default(),
 	}
 }
 

@@ -21,14 +21,13 @@ impl Component {
 
 		let location = session.local_location(arg.location.as_ref())?;
 
-		let (mut output, trusted) = match location.clone() {
+		let mut output = match location.clone() {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
-			}) if Some(region.as_str()) != session.server.config.region.as_deref() => (
-				self.post_object_batch_region(session, arg, region).await?,
-				false,
-			),
-			tg::Location::Local(_) => (self.post_object_batch_local(session, arg).await?, false),
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
+				self.post_object_batch_region(session, arg, region).await?
+			},
+			tg::Location::Local(_) => self.post_object_batch_local(session, arg).await?,
 			tg::Location::Remote(tg::location::Remote {
 				name: remote,
 				region,
@@ -38,17 +37,7 @@ impl Component {
 			},
 		};
 		for object in &mut output.objects {
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut object.options.tokens,
-					Some(&mut object.options.location),
-					&location,
-					trusted,
-				)?;
+			object.options.location = Some(location.clone());
 		}
 
 		Ok(output)
@@ -250,13 +239,7 @@ impl Component {
 					Some(permission_expires_at),
 				)
 				.await;
-			let token = session.server.components.authorization.create_token(
-				session,
-				object.id.clone().into(),
-				vec![tg::authorization::Permission::Object(permission)],
-				permission_expires_at,
-			)?;
-			let object = tg::Referent::with_node_and_local_tokens(object.id, token);
+			let object = tg::Referent::with_node(object.id);
 			objects.push(object);
 		}
 
@@ -291,7 +274,7 @@ impl Component {
 		arg: tg::object::batch::Arg,
 		remote: String,
 		region: Option<String>,
-	) -> tg::Result<(tg::object::batch::Output, bool)> {
+	) -> tg::Result<tg::object::batch::Output> {
 		let client = session
 			.server
 			.components
@@ -301,7 +284,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		let arg = tg::object::batch::Arg {
 			location: Some(tg::Location::Local(tg::location::Local { region }).into()),
 			..arg
@@ -309,7 +292,7 @@ impl Component {
 		let output = client.post_object_batch(arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote, "failed to post the object batch"),
 		)?;
-		Ok((output, trusted))
+		Ok(output)
 	}
 
 	pub(crate) async fn post_object_batch_request(

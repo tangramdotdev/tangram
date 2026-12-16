@@ -241,18 +241,11 @@ impl Component {
 		output: &mut Output,
 		connected_event: tangram_server_runner_core::process::ConnectedEvent,
 	) -> tg::Result<()> {
-		let tokens = connected_event.process.options.tokens;
 		let id = connected_event.process.node;
 		output.lease = Some(connected_event.lease);
 
-		// Create a wait token for the process ID that the runner assigned, so that the spawner can read the outcome.
-		if tokens.is_empty() {
-			let now = session.server.clock.unix_timestamp();
-			let token = Self::create_process_wait_token(session, &id, now).await?;
-			output.tokens = tg::authorization::Tokens::with_authorization(token);
-		} else {
-			output.tokens = tokens;
-		}
+		let now = session.server.clock.unix_timestamp();
+		Self::cache_process_parent_permission(session, &id, now).await;
 		output.id = Some(id);
 
 		Ok(())
@@ -329,8 +322,8 @@ impl Component {
 		// Create the process for the runner.
 		let data = output.data.clone();
 		let id = output.id.clone();
-		let mut options = data.command.options.clone();
-		options.tokens.clear();
+		let options = data.command.options.clone();
+
 		let parent = output.parent.clone();
 		let token = output.process_token.clone();
 		Ok(tg::runner::control::Process {
@@ -440,10 +433,7 @@ impl Component {
 			match (result, id) {
 				(Ok(response), _) => response,
 				(Err(error), Some(id)) => {
-					let data = queued
-						.data
-						.clone()
-						.without_location_and_tokens_except_sync();
+					let data = queued.data.clone().without_location();
 					if let Err(error) = self
 						.finish_queued_process(&session.server, id, data, error.to_data_or_id(), 0)
 						.await

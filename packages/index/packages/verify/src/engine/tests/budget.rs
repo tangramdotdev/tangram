@@ -47,7 +47,7 @@ async fn bounded(kind: Kind) {
 		required: permissions,
 		resource: tg::Selector::Id(resource.clone()),
 		subject: None,
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let config = Config {
 		permissions: tangram_index::verify::PermissionsConfig {

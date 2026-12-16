@@ -22,9 +22,9 @@ tg tag a ($path | path join dependencies a.tg.ts)
 
 let package_path = $path | path join package
 let lockfile_path = $package_path | path join tangram.lock
-tg checkin --no-tokens --no-watch $package_path | ignore
+tg checkin --no-watch $package_path | ignore
 let before = ls --long $lockfile_path | first | get inode
 
-tg checkin --no-tokens --no-watch $package_path | ignore
+tg checkin --no-watch $package_path | ignore
 let after = ls --long $lockfile_path | first | get inode
 assert equal $after $before "the checkin should not rewrite the unchanged lockfile"

@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let blob = "hello, world!\n" | tg write --no-tokens | referent node
+let blob = "hello, world!\n" | tg write | referent node
 
 let output = tg compress --format lz4 $blob | complete
 failure $output

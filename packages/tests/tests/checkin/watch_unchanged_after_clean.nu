@@ -10,7 +10,7 @@ let server = server spawn --now 2026-01-01T00:00:00Z --config {
 	watch: { ttl: 100 }
 }
 let path = artifact { file: 'hello' }
-let id = tg checkin --no-tokens --watch $path | referent node
+let id = tg checkin --watch $path | referent node
 tg index
 
 # Advance the clock past the object ttl while the watch is alive, and wait for the cleaner to remove the root object.
@@ -20,7 +20,7 @@ checkpoint pass $delete | ignore
 checkpoint unwatch $delete
 
 # Check in the unchanged directory again.
-let output = tg checkin --no-tokens --watch $path | referent node
+let output = tg checkin --watch $path | referent node
 assert equal $output $id
 
 # The artifact is usable.

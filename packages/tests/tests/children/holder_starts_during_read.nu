@@ -37,7 +37,7 @@ checkpoint unwatch $connection
 # Hold the index writes, so that the index does not have the process, and hold the start of the process at its holder.
 let write = checkpoint watch index.write --token $root_token --url $remote.url
 let start = checkpoint watch process.control.index.started --token $root_token --url $remote.url
-let parent = tg --url $remote.url --token $root_token spawn --no-tokens $id | referent node
+let parent = tg --url $remote.url --token $root_token spawn $id | referent node
 checkpoint wait $start | ignore
 
 # Read the children, and let the holder start the process once the read has sent its request.

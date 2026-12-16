@@ -33,7 +33,7 @@ impl Component {
 				self.try_delete_secret_primary_region(session, secret, arg)
 					.await
 			},
-			tg::Location::Local(_) => self.try_delete_secret_local(session, secret, arg).await,
+			tg::Location::Local(_) => self.try_delete_secret_local(session, secret).await,
 			tg::Location::Remote(remote) => {
 				self.try_delete_secret_remote(session, secret, arg, remote)
 					.await
@@ -45,7 +45,6 @@ impl Component {
 		&self,
 		session: &Session,
 		secret: &tg::secret::Selector,
-		arg: tg::secret::delete::Arg,
 	) -> tg::Result<Option<()>> {
 		let options = session
 			.server
@@ -55,15 +54,15 @@ impl Component {
 			.clone()
 			.into();
 		let component = self.clone();
-		let tokens = arg.tokens;
+
 		let output = tangram_futures::retry(&options, || {
 			let component = component.clone();
 			let secret = secret.clone();
 			let session = session.clone();
-			let tokens = tokens.clone();
+
 			async move {
 				match component
-					.try_delete_secret_local_attempt(&session, &secret, &tokens)
+					.try_delete_secret_local_attempt(&session, &secret)
 					.await?
 				{
 					ControlFlow::Break(output) => Ok(ControlFlow::Break(output)),
@@ -87,7 +86,6 @@ impl Component {
 		&self,
 		session: &Session,
 		secret: &tg::secret::Selector,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<ControlFlow<Option<()>>> {
 		// Resolve the secret.
 		let Some((id, specifier)) = Self::try_resolve_secret_local(session, secret).await? else {
@@ -98,10 +96,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Secret(
 			tg::authorization::permission::secret::Permission::Write,
 		);
-		let resource = tg::Referent::with_node_and_tokens(
-			tg::secret::Selector::Id(id.clone()),
-			tokens.clone(),
-		);
+		let resource = tg::Referent::with_node(tg::secret::Selector::Id(id.clone()));
 		session
 			.authorize(resource, permission)
 			.await?
@@ -257,11 +252,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		arg.tokens = arg.tokens.for_location(&location);
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),

@@ -329,7 +329,6 @@ fn sandbox_data(
 			usage,
 		},
 		location: None,
-		tokens: tg::authorization::Tokens::default(),
 	}
 }
 

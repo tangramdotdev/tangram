@@ -35,10 +35,7 @@ impl Component {
 				self.try_delete_group_primary_region(session, group, arg)
 					.await
 			},
-			tg::Location::Local(_) => {
-				self.try_delete_group_local(session, group, &arg.tokens)
-					.await
-			},
+			tg::Location::Local(_) => self.try_delete_group_local(session, group).await,
 			tg::Location::Remote(remote) => {
 				self.try_delete_group_remote(session, group, arg, remote)
 					.await
@@ -50,10 +47,9 @@ impl Component {
 		&self,
 		session: &Session,
 		group: &tg::group::Selector,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<()>> {
 		let group = group.clone();
-		let tokens = tokens.clone();
+
 		let options = session
 			.server
 			.config
@@ -67,10 +63,10 @@ impl Component {
 			let group = group.clone();
 			let component = component.clone();
 			let session = session.clone();
-			let tokens = tokens.clone();
+
 			async move {
 				match component
-					.try_delete_group_local_attempt(&session, &group, &tokens)
+					.try_delete_group_local_attempt(&session, &group)
 					.await?
 				{
 					ControlFlow::Break(output) => Ok(ControlFlow::Break(output)),
@@ -99,7 +95,6 @@ impl Component {
 		&self,
 		session: &Session,
 		group: &tg::group::Selector,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<ControlFlow<Option<()>>> {
 		let selector = match group {
 			tg::Selector::Id(id) => tg::Selector::Id(id.clone().into()),
@@ -122,7 +117,7 @@ impl Component {
 		);
 		session
 			.authorize(
-				tg::Referent::with_node_and_tokens(tg::Selector::Id(group.clone()), tokens.clone()),
+				tg::Referent::with_node(tg::Selector::Id(group.clone())),
 				permission,
 			)
 			.await?
@@ -256,11 +251,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		arg.tokens = arg.tokens.for_location(&location);
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),

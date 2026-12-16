@@ -8,8 +8,8 @@ let server = server spawn --config {
 }
 
 # Fill the runner, then spawn a process with a new sandbox that waits in the queue.
-tg sandbox create --wait --no-tokens --cpu 1 | ignore
-let process = tg spawn --no-tokens --sandbox --executable /bin/sh -- -c 'exit 0' | referent node
+tg sandbox create --wait --cpu 1 | ignore
+let process = tg spawn --sandbox --executable /bin/sh -- -c 'exit 0' | referent node
 tg index
 let data = tg process get $process | from json
 assert equal $data.status queued 'the process should be queued'

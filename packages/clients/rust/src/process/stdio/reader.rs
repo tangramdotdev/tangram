@@ -109,7 +109,7 @@ impl Reader {
 			);
 			let instance = handle_process.instance_with_instance(instance);
 			let location = process.location.read().unwrap().clone();
-			let tokens = process.tokens.read().unwrap().clone();
+
 			let process = process
 				.id
 				.as_ref()
@@ -120,7 +120,6 @@ impl Reader {
 			let arg = tg::process::stdio::read::Arg {
 				location,
 				streams: vec![stream],
-				tokens,
 				..Default::default()
 			};
 			let Some(input) = instance

@@ -9,14 +9,14 @@ for checkout_pointers in [true false] {
 		"a.txt": 'v0'
 	}
 	let flags = if $checkout_pointers {
-		[--no-tokens --watch]
+		[--watch]
 	} else {
-		[--no-tokens --watch --no-checkout-pointers]
+		[--watch --no-checkout-pointers]
 	}
 	let cold_flags = if $checkout_pointers {
-		[--no-tokens --no-watch]
+		[--no-watch]
 	} else {
-		[--no-tokens --no-watch --no-checkout-pointers]
+		[--no-watch --no-checkout-pointers]
 	}
 
 	let initial = tg checkin ...$flags $path | referent node

@@ -11,29 +11,25 @@ fn id_matches_command_object() {
 }
 
 #[test]
-fn id_ignores_tokens_and_locations() {
+fn id_ignores_locations() {
 	let mut command = command();
 	let id = command.id().unwrap();
-	let tokens = tokens();
+
 	let location = tg::Location::Remote(tg::location::Remote {
 		name: "source".to_owned(),
 		region: None,
 	});
-	command.executable.options.tokens = tokens.clone();
 	command.executable.options.location = Some(location.clone());
 	let stdin = command.stdin.as_mut().unwrap();
-	stdin.options.tokens = tokens.clone();
 	stdin.options.location = Some(location.clone());
 	for value in command.args.iter_mut().chain(command.env.values_mut()) {
 		let tg::command::data::Value::Value(tg::value::Data::Object(object)) = value else {
 			panic!("expected an object argument");
 		};
-		object.options.tokens = tokens.clone();
 		object.options.location = Some(location.clone());
 	}
 	assert_eq!(command.id().unwrap(), id);
 	for object in command.objects() {
-		assert_eq!(object.options.tokens, tokens);
 		assert_eq!(object.options.location, Some(location.clone()));
 	}
 }
@@ -60,9 +56,7 @@ fn canonical_data_preserves_argument_names() {
 
 #[test]
 fn serialization_preserves_referents() {
-	let mut command = command();
-	command.executable.options.tokens = tokens();
-	command.stdin.as_mut().unwrap().options.tokens = tokens();
+	let command = command();
 	let json = serde_json::to_value(&command).unwrap();
 	let from_json: Command = serde_json::from_value(json.clone()).unwrap();
 	assert_eq!(serde_json::to_value(&from_json).unwrap(), json);
@@ -72,7 +66,7 @@ fn serialization_preserves_referents() {
 }
 
 #[test]
-fn resolving_command_object_inherits_tokens_without_inheriting_names() {
+fn resolving_command_object_inherits_location_without_inheriting_names() {
 	let data = command().to_command_data();
 	let options = tg::referent::Options {
 		location: Some(tg::Location::Remote(tg::location::Remote {
@@ -80,12 +74,10 @@ fn resolving_command_object_inherits_tokens_without_inheriting_names() {
 			region: None,
 		})),
 		path: Some("command".into()),
-		tokens: tokens(),
 		..tg::referent::Options::default()
 	};
 	let command = Command::with_command_data(data.clone(), &options);
 	for object in command.objects() {
-		assert_eq!(object.options.tokens, options.tokens);
 		assert_eq!(object.options.location, options.location);
 		assert!(object.options.path.is_none());
 	}
@@ -96,44 +88,19 @@ fn resolving_command_object_inherits_tokens_without_inheriting_names() {
 }
 
 #[test]
-fn inheritance_preserves_input_location_and_tokens() {
+fn inheritance_preserves_input_location() {
 	let mut command = command();
-	let input_tokens = tokens();
 	let input_location = tg::Location::Remote(tg::location::Remote {
 		name: "input".to_owned(),
 		region: None,
 	});
-	command.executable.options.tokens = input_tokens.clone();
 	command.executable.options.location = Some(input_location.clone());
 	let options = tg::referent::Options {
 		location: Some(tg::Location::Local(tg::location::Local::default())),
-		tokens: tokens(),
 		..tg::referent::Options::default()
 	};
-	command.inherit_location_and_tokens(&options);
+	command.inherit_location(&options);
 	assert_eq!(command.executable.options.location, Some(input_location));
-	let mut expected = input_tokens;
-	expected.inherit(&options.tokens);
-	assert_eq!(command.executable.options.tokens, expected);
-}
-
-#[test]
-fn module_serialization_preserves_graph_tokens() {
-	let graph = tg::Graph::with_id(tg::graph::Id::new(b"graph"));
-	let tokens = tokens();
-	graph.state().set_tokens(tokens.clone());
-	let pointer = tg::graph::Pointer {
-		graph,
-		index: 0,
-		kind: tg::artifact::Kind::File,
-	};
-	let module = tg::Module {
-		kind: tg::module::Kind::TypeScript,
-		referent: tg::Referent::with_node(tg::module::Source::Edge(tg::graph::Edge::Pointer(
-			pointer,
-		))),
-	};
-	assert_eq!(module.to_data().referent.options.tokens, tokens);
 }
 
 #[test]
@@ -168,22 +135,6 @@ fn referent_serialization_preserves_both_variants() {
 }
 
 #[test]
-fn inline_tokens_do_not_spread_to_other_inputs() {
-	let mut command = command();
-	let tokens = tokens();
-	command.executable.options.tokens = tokens.clone();
-	let referent = tg::Referent::with_node(tg::Either::Left(Box::new(command)));
-	let objects = referent.objects();
-	assert_eq!(objects[0].options.tokens, tokens);
-	assert!(
-		objects[1..]
-			.iter()
-			.all(|object| object.options.tokens.is_empty())
-	);
-	assert!(referent.options.tokens.is_empty());
-}
-
-#[test]
 fn command_field_serialization_preserves_variants_and_options() {
 	let command = command();
 	let id = command.id().unwrap();
@@ -193,7 +144,6 @@ fn command_field_serialization_preserves_variants_and_options() {
 			location: Some(tg::Location::Local(tg::location::Local::default())),
 			name: Some("compile".into()),
 			path: Some("build.ts".into()),
-			tokens: tokens(),
 			..Default::default()
 		},
 	] {
@@ -242,55 +192,12 @@ fn command_field_serialization_preserves_variants_and_options() {
 fn command_id_referent_has_only_the_command_as_a_root() {
 	let command = command();
 	let id = command.id().unwrap();
-	let tokens = tokens();
-	let referent =
-		tg::Referent::with_node_and_tokens(tg::Either::Right(id.clone()), tokens.clone());
+
+	let referent = tg::Referent::with_node(tg::Either::Right(id.clone()));
 	let objects = referent.objects();
 	assert_eq!(objects.len(), 1);
 	assert_eq!(objects[0].node, id.clone().into());
-	assert_eq!(objects[0].options.tokens, tokens);
 	assert_eq!(referent.command_id().unwrap(), id);
-}
-
-#[test]
-fn inheritance_normalizes_object_referents() {
-	let mut command = command();
-	let resource = command.executable.node.artifact.clone().unwrap().into();
-	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-	let body = tg::authorization::Body {
-		expires_at: 30,
-		permissions: vec![tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		)],
-		resource,
-		root: None,
-		subject: None,
-		sync: None,
-	};
-	let direct = tg::authorization::Token::sign(body, &key).unwrap();
-	command.executable.options.tokens =
-		tg::authorization::Tokens::with_authorization([direct.clone()]);
-	let mut inherited = direct.clone();
-	inherited.body.resource = tg::directory::Id::new(b"parent").into();
-	let options = tg::referent::Options {
-		tokens: tg::authorization::Tokens::with_authorization([inherited.clone()]),
-		..Default::default()
-	};
-	command.inherit_location_and_tokens(&options);
-	assert_eq!(
-		command.executable.options.tokens.local_authorization(),
-		&[direct]
-	);
-	assert_eq!(
-		command
-			.stdin
-			.as_ref()
-			.unwrap()
-			.options
-			.tokens
-			.local_authorization(),
-		&[inherited]
-	);
 }
 
 fn command() -> Command {
@@ -311,25 +218,4 @@ fn command() -> Command {
 		stdin: Some(tg::Referent::with_node(tg::blob::Id::new(b"stdin"))),
 		user: None,
 	}
-}
-
-fn tokens() -> tg::authorization::Tokens {
-	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-	let token = tg::authorization::Token::sign(
-		tg::authorization::Body {
-			expires_at: i64::MAX,
-			permissions: vec![tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Subtree,
-			)],
-			resource: tg::file::Id::new(b"file").into(),
-			root: None,
-			subject: Some(tg::authorization::Subject::Root),
-			sync: Some(tg::sync::Id::new()),
-		},
-		&key,
-	)
-	.unwrap();
-	let mut tokens = tg::authorization::Tokens::default();
-	tokens.insert_authorization(tg::Location::Local(tg::location::Local::default()), token);
-	tokens
 }

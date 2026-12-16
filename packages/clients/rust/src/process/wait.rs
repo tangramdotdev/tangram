@@ -26,14 +26,6 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 2,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug)]
@@ -73,16 +65,14 @@ impl<O> tg::Process<O> {
 				.await
 				.map_err(|error| tg::error!(!error, "the task panicked"))??;
 			let outcome: tg::process::Outcome = data.try_into()?;
-			let tokens = self.tokens();
-			outcome.inherit_tokens(&tokens);
+
 			self.disarm();
 			return Ok(outcome);
 		}
 		let outcome = self.0.outcome.lock().unwrap().take();
 		if let Some(outcome) = outcome {
 			self.wait_stdio().await?;
-			let tokens = self.tokens();
-			outcome.inherit_tokens(&tokens);
+
 			self.disarm();
 			return Ok(outcome);
 		}
@@ -95,7 +85,6 @@ impl<O> tg::Process<O> {
 		let arg = tg::process::wait::Arg {
 			lease: self.lease().copied(),
 			location,
-			tokens: self.tokens(),
 		};
 		let process = tg::Either::Right(id.clone());
 		let mut future = instance.wait_process_future(&process, arg.clone()).await?;
@@ -107,8 +96,7 @@ impl<O> tg::Process<O> {
 			future = instance.wait_process_future(&process, arg.clone()).await?;
 		};
 		let outcome: tg::process::Outcome = data.try_into()?;
-		let tokens = self.tokens();
-		outcome.inherit_tokens(&tokens);
+
 		self.disarm();
 
 		Ok(outcome)

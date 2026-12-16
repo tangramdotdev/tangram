@@ -64,9 +64,9 @@ impl File {
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(self) -> Self {
+	pub fn without_location(self) -> Self {
 		match self {
-			Self::Node(node) => Self::Node(node.without_location_and_tokens()),
+			Self::Node(node) => Self::Node(node.without_location()),
 			Self::Pointer(pointer) => Self::Pointer(pointer),
 		}
 	}

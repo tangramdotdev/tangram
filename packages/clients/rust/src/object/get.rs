@@ -2,7 +2,6 @@ use {
 	crate::prelude::*,
 	bytes::{Buf as _, Bytes},
 	serde_with::{DisplayFromStr, PickFirst, serde_as},
-	std::collections::BTreeMap,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
 	tangram_util::serde::is_false,
@@ -24,38 +23,14 @@ pub struct Arg {
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub metadata: bool,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug)]
 pub struct Output {
 	pub availability: Option<tg::object::Availability>,
 	pub bytes: Bytes,
-	pub children: BTreeMap<tg::object::Id, Child>,
 	pub metadata: Option<tg::object::Metadata>,
-
 	pub permissions: tg::authorization::permission::object::Set,
-	pub tokens: tg::authorization::Tokens,
-}
-
-#[derive(
-	Clone,
-	Debug,
-	serde::Deserialize,
-	serde::Serialize,
-	tangram_serialize::Deserialize,
-	tangram_serialize::Serialize,
-)]
-pub struct Child {
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 0,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -67,16 +42,12 @@ pub struct Options {
 struct Header {
 	#[tangram_serialize(id = 0)]
 	availability: Option<tg::object::Availability>,
-	#[tangram_serialize(id = 1)]
-	children: BTreeMap<tg::object::Id, Child>,
 	#[tangram_serialize(id = 2)]
 	metadata: Option<tg::object::Metadata>,
 	#[tangram_serialize(id = 5)]
 	permissions: tg::authorization::permission::object::Set,
 	#[tangram_serialize(id = 3)]
 	size: usize,
-	#[tangram_serialize(id = 4)]
-	tokens: tg::authorization::Tokens,
 }
 
 impl Output {
@@ -84,11 +55,9 @@ impl Output {
 		// Frame the response with a Tangram header followed by the original object bytes.
 		let header = Header {
 			availability: self.availability,
-			children: self.children,
 			metadata: self.metadata,
 			permissions: self.permissions,
 			size: self.bytes.len(),
-			tokens: self.tokens,
 		};
 		let header = tangram_serialize::to_vec(&header)
 			.map_err(|error| tg::error!(!error, "failed to serialize the object get header"))?;
@@ -111,10 +80,8 @@ impl Output {
 		let output = Self {
 			availability: header.availability,
 			bytes,
-			children: header.children,
 			metadata: header.metadata,
 			permissions: header.permissions,
-			tokens: header.tokens,
 		};
 
 		Ok(output)

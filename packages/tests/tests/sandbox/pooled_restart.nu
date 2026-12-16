@@ -14,19 +14,19 @@ for size in [0 1] {
 		let checkpoint = checkpoint watch runner.sandbox.pool.take
 		let job = job spawn {
 			let job_id = job id
-			tg sandbox create --no-tokens --no-ttl ...$mounts | job send --tag $job_id 0
+			tg sandbox create --no-ttl ...$mounts | job send --tag $job_id 0
 		}
 		checkpoint pass $checkpoint | ignore
 		checkpoint unwatch $checkpoint
 		job recv --tag $job | referent node
 	} else {
-		tg sandbox create --no-tokens --no-ttl ...$mounts | referent node
+		tg sandbox create --no-ttl ...$mounts | referent node
 	}
-	let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'echo persisted > ${TMPDIR:-/tmp}/file' | complete
+	let output = tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'echo persisted > ${TMPDIR:-/tmp}/file' | complete
 	success $output 'the write should succeed'
 	tg sandbox stop $sandbox
 	tg sandbox start $sandbox
-	let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'cat ${TMPDIR:-/tmp}/file' | complete
+	let output = tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'cat ${TMPDIR:-/tmp}/file' | complete
 	success $output 'the file should survive the restart'
 	assert equal ($output.stdout | str trim) persisted
 	tg sandbox destroy $sandbox

@@ -67,7 +67,7 @@ impl Project {
 		// Get the source file and a type checker.
 		let context = Self::context();
 		let program = self.program()?;
-		let path = self.host.path(&arg.module);
+		let path = super::module::module_path(&arg.module);
 		let source_file = program.get_source_file(&path).ok_or_else(|| {
 			tg::error!("the javascript program did not contain the requested module")
 		})?;
@@ -179,7 +179,7 @@ impl Converter<'_> {
 		let name = symbol
 			.declarations()
 			.first()
-			.and_then(|declaration| self.source(*declaration))
+			.and_then(|declaration| Self::source(*declaration))
 			.map_or_else(|| symbol.name().to_owned(), |source| source.name);
 
 		// Convert a namespace.
@@ -1415,13 +1415,9 @@ impl Converter<'_> {
 	}
 
 	/// Get the source of a node in the bindings of a module in another language.
-	fn source(&self, node: P<Node>) -> Option<crate::load::Source> {
+	fn source(node: P<Node>) -> Option<crate::load::Source> {
 		let source_file = tsrs_ast::get_source_file_of_node(node)?;
-		let module = self
-			.project
-			.host
-			.try_module(source_file.file_name())
-			.ok()??;
+		let module = super::module::try_module_from_path(source_file.file_name()).ok()??;
 		if module.kind != tg::module::Kind::Python {
 			return None;
 		}
@@ -1439,17 +1435,14 @@ impl Converter<'_> {
 		}
 		let source_file = tsrs_ast::get_source_file_of_node(node)?;
 
-		// Get the module's index, adding the module without its tokens if necessary.
+		// Get the module's index, adding the module if necessary.
 		let file_name = source_file.file_name();
 		let module = if let Some(module) = self.module_ids.get(file_name) {
 			*module
 		} else {
-			let module = self
-				.project
-				.host
-				.try_module(file_name)
+			let module = super::module::try_module_from_path(file_name)
 				.ok()??
-				.without_token();
+				.clone();
 			let index = self.modules.len();
 			self.modules.push(module);
 			self.module_ids.insert(file_name.to_owned(), index);
@@ -1459,7 +1452,7 @@ impl Converter<'_> {
 		// Get the range, using the source of an export in the bindings of a module in another language.
 		let start = tsrs_scanner::get_token_pos_of_node(node, source_file, false);
 		let end = node.loc().source_end()?;
-		let range_ = if let Some(source) = self.source(node) {
+		let range_ = if let Some(source) = Self::source(node) {
 			let encoding = *self.project.host.compiler.position_encoding.read().unwrap();
 			source.range(encoding)
 		} else {

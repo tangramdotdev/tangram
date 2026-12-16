@@ -252,7 +252,6 @@ impl Component {
 			let output = tg::sandbox::create::Output {
 				data: output.data,
 				location: output.location,
-				tokens: output.tokens,
 			};
 			return Ok(Some(output));
 		}
@@ -264,23 +263,12 @@ impl Component {
 			.cache_permissions(id.clone().into(), vec![permission], None, None)
 			.await;
 
-		// Create the output from the request.
-		let mut tokens = tg::authorization::Tokens::default();
-		if let Some(token) = session
-			.server
-			.components
-			.authorization
-			.create_read_token(session, &id.clone().into())?
-		{
-			tokens.insert_local_authorization(token);
-		}
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
 		let output = tg::sandbox::create::Output {
 			data,
 			location: Some(location),
-			tokens,
 		};
 
 		Ok(Some(output))
@@ -324,7 +312,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		let location = tg::Location::Remote(tg::location::Remote {
 			name: remote.clone(),
 			region: region.clone(),
@@ -339,17 +327,7 @@ impl Component {
 		let Some(mut output) = output else {
 			return Ok(None);
 		};
-		session
-			.server
-			.components
-			.authorization
-			.update_tokens_and_location(
-				session,
-				&mut output.tokens,
-				Some(&mut output.location),
-				&location,
-				trusted,
-			)?;
+		output.location = Some(location.clone());
 
 		Ok(Some(output))
 	}

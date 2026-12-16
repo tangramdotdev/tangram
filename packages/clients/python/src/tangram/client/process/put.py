@@ -26,7 +26,7 @@ class Put:
         public: NotRequired[bool]
 
     class Output(TypedDict):
-        tokens: NotRequired[dict[str, list[str]] | None]
+        pass
 
 
 async def put_process(

@@ -42,8 +42,7 @@ impl Component {
 		session: &Session,
 		secret: &tg::secret::Selector,
 		location: Option<&tg::location::Arg>,
-		tokens: &tg::authorization::Tokens,
-	) -> tg::Result<Option<(tg::secret::Id, tg::Location, tg::authorization::Tokens)>> {
+	) -> tg::Result<Option<(tg::secret::Id, tg::Location)>> {
 		let selector = match secret {
 			tg::Selector::Id(id) => tg::Selector::Id(id.clone().into()),
 			tg::Selector::Specifier(specifier) => tg::Selector::Specifier(specifier.clone()),
@@ -56,7 +55,6 @@ impl Component {
 				session,
 				&selector,
 				location,
-				tokens,
 				false,
 				tg::remote::cache::TimeToLive::default(),
 			)
@@ -75,8 +73,8 @@ impl Component {
 			.options
 			.location
 			.ok_or_else(|| tg::error!("expected a location"))?;
-		let tokens = output.referent.options.tokens;
-		let output = (id, location, tokens);
+
+		let output = (id, location);
 		Ok(Some(output))
 	}
 

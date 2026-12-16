@@ -50,7 +50,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let arg = tg::sandbox::status::Arg {
 		location: args.locations.get_for_options(&args.sandbox),
 		timeout: args.timeout.get(args.until.is_some()),
-		tokens: args.sandbox.options.tokens,
 	};
 	let stream = client
 		.get_sandbox_status(&id, arg)

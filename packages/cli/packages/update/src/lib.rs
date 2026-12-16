@@ -176,7 +176,6 @@ pub fn format_referrer<T>(referrer: &tg::Referent<T>) -> String {
 		path,
 		store,
 		tag,
-		tokens: _,
 	} = referrer.options();
 	let mut name = name
 		.clone()

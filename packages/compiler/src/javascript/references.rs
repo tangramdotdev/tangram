@@ -12,7 +12,7 @@ impl Project {
 				include_declaration: arg.include_declaration,
 			};
 			let text_document = native::TextDocumentIdentifier {
-				uri: self.uri(&arg.module),
+				uri: Self::uri(&arg.module),
 			};
 			let params = native::ReferenceParams {
 				context: context_arg,
@@ -28,7 +28,7 @@ impl Project {
 				.map(|locations| {
 					locations
 						.into_iter()
-						.map(|location| self.location(&location))
+						.map(|location| Self::location(&location))
 						.collect()
 				})
 				.transpose()?;

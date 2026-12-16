@@ -278,9 +278,7 @@ export namespace Template {
 			});
 		};
 
-		export let withoutLocationAndTokens = (
-			data: tg.Template.Data,
-		): tg.Template.Data => {
+		export let withoutLocation = (data: tg.Template.Data): tg.Template.Data => {
 			let components = data.components.map((component) => {
 				if (component.kind === "artifact") {
 					let referent = tg.Referent.fromDataString(
@@ -290,7 +288,7 @@ export namespace Template {
 					return {
 						...component,
 						value: tg.Referent.toDataString(
-							tg.Referent.withoutLocationAndTokens(referent),
+							tg.Referent.withoutLocation(referent),
 							(id) => id,
 						),
 					};

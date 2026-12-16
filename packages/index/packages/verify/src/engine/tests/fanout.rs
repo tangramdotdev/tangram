@@ -68,7 +68,7 @@ fn a_subtree_request_does_not_request_more_facts_again_with_more_processes() {
 	}
 }
 
-// Verify the subtree permission on an object that is a command object of a number of processes, and count the proof edges that the search retains, the reads that it makes, and the requests for a fact that it requested before. No permission reaches the object unless there is a grantor, which is the process at an index in the order of the IDs that holds the node permission on the object and whose command objects a token of the request authorizes.
+// Verify the subtree permission on an object that is a command object of a number of processes, and count the proof edges that the search retains, the reads that it makes, and the requests for a fact that it requested before. No permission reaches the object unless there is a grantor, which is the process at an index in the order of the IDs that holds the node permission on the object and whose command objects a grant of the request authorizes.
 fn subtree_work(processes: usize, grantor: Option<usize>) -> Work {
 	let permission = tg::authorization::Permission::Object(
 		tg::authorization::permission::object::Permission::Subtree,
@@ -80,9 +80,9 @@ fn subtree_work(processes: usize, grantor: Option<usize>) -> Work {
 		.collect::<Vec<_>>();
 	processes.sort();
 	let grantor = grantor.map(|index| processes[index].clone());
-	let tokens = grantor
+	let grants = grantor
 		.iter()
-		.map(|grantor| tg::authorization::Body {
+		.map(|grantor| tg::authorization::Grant {
 			expires_at: i64::MAX,
 			permissions: vec![tg::authorization::Permission::Process(
 				tg::authorization::permission::process::Permission::NodeCommandObjects,
@@ -93,7 +93,7 @@ fn subtree_work(processes: usize, grantor: Option<usize>) -> Work {
 			resource: grantor.clone().into(),
 		})
 		.collect();
-	let grants = grantor
+	let direct = grantor
 		.iter()
 		.map(|grantor| crate::search::Permission {
 			direct: true,
@@ -109,7 +109,7 @@ fn subtree_work(processes: usize, grantor: Option<usize>) -> Work {
 		required: permissions,
 		resource: tg::Selector::Id(object.clone().into()),
 		subject: None,
-		tokens,
+		grants,
 	};
 	let principal = tg::Principal::Process(tg::process::Id::new());
 	let page = |after: &Option<Vec<u8>>, limit: usize| {
@@ -157,7 +157,7 @@ fn subtree_work(processes: usize, grantor: Option<usize>) -> Work {
 					..
 				} if *resource == tg::Id::from(object.clone()) => ReadOutput::Permissions {
 					next: None,
-					permissions: grants.clone(),
+					permissions: direct.clone(),
 				},
 				Read::Delegation {
 					read: DelegationRead::Delegations,

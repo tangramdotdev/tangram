@@ -33,7 +33,6 @@ class KeywordOptions(TypedDict, total=False):
     size: int | None
     streams: list[StdioStream]
     timeout: int | float | None
-    tokens: dict[str, list[str]] | None
 
 
 class ProtocolError(ValueError):
@@ -257,7 +256,6 @@ async def read_process_stdio_once(client: Client, id, arg, acks: Acks):
             if arg.get("location") is None
             else LocationArg.to_data_string(arg["location"]),
             "streams": ",".join(arg["streams"]),
-            "tokens": arg.get("tokens") or {},
         }
     )
     try:

@@ -47,7 +47,7 @@ let tangram = which tg | where type == external | get path | first
 let run = job spawn {
 	let job_id = job id
 	let output = (
-		sh -c 'exec "$1" --url "$2" --token "$3" run --sandbox --stdin inherit --no-tokens "$4" < "$5"' _ $tangram $remote.url $root_token $id $release
+		sh -c 'exec "$1" --url "$2" --token "$3" run --sandbox --stdin inherit "$4" < "$5"' _ $tangram $remote.url $root_token $id $release
 		| complete
 	)
 	$output | job send --tag $job_id 0

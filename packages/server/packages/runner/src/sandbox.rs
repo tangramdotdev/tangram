@@ -1061,45 +1061,24 @@ impl Component {
 			tangram_server_sandbox_core::control::local::Local::new(control_channel_capacity);
 		let state = tangram_server_runner_core::sandbox::State {
 			allocation: Some(allocation),
-
-			authorization_tokens: tg::authorization::Tokens::default(),
-
 			boot: boot.clone(),
-
 			capacity: allocated,
-
 			changed: tokio::sync::watch::channel(()).0,
-
 			control_sender,
-
 			create: arg,
-
 			creator,
-
 			error: None,
-
 			expires_at: None,
-
 			id: id.clone(),
-
 			location: location.clone(),
-
 			owner,
-
 			process_ids: indexmap::IndexMap::default(),
-
 			processes: processes.clone(),
-
 			sandbox: Some(create_output.sandbox.clone()),
-
 			status: tg::sandbox::Status::Started,
-
 			stopped_at: None,
-
 			token: token_receiver,
-
 			usage: None,
-
 			vfs: create_output.vfs.as_ref().map(|vfs| vfs.provider()),
 		};
 		self.state.sandboxes.insert(index, state);
@@ -1811,15 +1790,10 @@ impl Component {
 
 		let output = CreateSandboxOutput {
 			directory: id,
-
 			guest_url,
-
 			sandbox,
-
 			serve_task,
-
 			temp,
-
 			vfs,
 		};
 
@@ -2741,7 +2715,7 @@ impl Component {
 			let Some(process_id) = &process.id else {
 				continue;
 			};
-			let data = process.data.without_location_and_tokens_except_sync();
+			let data = process.data.without_location();
 			let result = session
 				.server
 				.components
@@ -2979,7 +2953,7 @@ impl Component {
 		let Some(id) = &process.id else {
 			return true;
 		};
-		let data = process.data.without_location_and_tokens_except_sync();
+		let data = process.data.without_location();
 		let Some(sequence) = boot.next() else {
 			return false;
 		};
@@ -3695,10 +3669,7 @@ impl Component {
 			let Some(process_id) = &process.id else {
 				continue;
 			};
-			let data = process
-				.data
-				.clone()
-				.without_location_and_tokens_except_sync();
+			let data = process.data.clone().without_location();
 			let result = session
 				.server
 				.components
@@ -3783,7 +3754,6 @@ impl Component {
 		tg::sandbox::get::Output {
 			data,
 			location: Some(location),
-			tokens: tg::authorization::Tokens::default(),
 		}
 	}
 
@@ -3991,7 +3961,6 @@ impl Component {
 				usage: None,
 			},
 			location: Some(location.clone()),
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let arg = tg::sandbox::control::Arg {
 			allocation: Some(allocation),
@@ -4082,10 +4051,7 @@ impl Component {
 		if !location.is_remote() {
 			return Ok(());
 		}
-		let data = data.cloned().map(|mut data| {
-			data.tokens.clear();
-			data
-		});
+		let data = data.cloned();
 		let touched_at = session.server.clock.unix_timestamp();
 
 		// Order the local copy's writes of a boot by the boot's status, which only advances on the runner.

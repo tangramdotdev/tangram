@@ -29,7 +29,7 @@ let path = artifact {
 # Spawn a process with a new sandbox, and hold the sandbox's control connection before the runner's record of the sandbox is submitted.
 let connect = checkpoint watch sandbox.control.connect --token $root_token --url $remote.url
 let submitted = checkpoint watch sandbox.control.index.submitted --token $root_token --url $remote.url
-let process = tg --url $local.url build --no-tokens --remote --detach $path | referent node
+let process = tg --url $local.url build --remote --detach $path | referent node
 let sandbox = checkpoint wait $connect | get params.sandbox
 tg --url $remote.url --token $root_token index
 

@@ -247,11 +247,10 @@ impl Component {
 							.dependencies
 							.iter()
 							.map(|(reference, dependency)| {
-								let reference =
-									reference_without_location_and_tokens(reference.clone());
+								let reference = reference_without_location(reference.clone());
 								let dependency = dependency
 									.clone()
-									.map(tg::graph::data::Dependency::without_location_and_tokens);
+									.map(tg::graph::data::Dependency::without_location);
 								(reference, dependency)
 							})
 							.collect::<BTreeMap<_, _>>();
@@ -452,10 +451,10 @@ impl Component {
 						{
 							children.push(*target_index);
 						}
-						let reference = reference_without_location_and_tokens(reference.clone());
+						let reference = reference_without_location(reference.clone());
 						let dependency = option
 							.clone()
-							.map(tg::graph::data::Dependency::without_location_and_tokens);
+							.map(tg::graph::data::Dependency::without_location);
 						dependencies.insert(reference, dependency);
 					}
 					let data = tg::graph::data::File {
@@ -536,10 +535,10 @@ impl Component {
 	}
 }
 
-fn reference_without_location_and_tokens(mut reference: tg::Reference) -> tg::Reference {
+fn reference_without_location(mut reference: tg::Reference) -> tg::Reference {
 	let mut options = reference.options().clone();
 	options.location.take();
-	options.tokens.clear();
+
 	reference.set_options(options);
 
 	reference

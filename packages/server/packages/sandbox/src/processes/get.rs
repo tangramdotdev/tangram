@@ -161,7 +161,6 @@ impl Component {
 			.authorize_sandbox_runner(
 				session,
 				id,
-				arg.tokens.local_authorization(),
 				tg::authorization::permission::sandbox::Permission::Node,
 			)
 			.await?
@@ -298,10 +297,7 @@ impl Component {
 		exhaustive: bool,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>
 	{
-		let resource = tg::Referent::with_node_and_local_tokens(
-			id.clone(),
-			arg.tokens.local_authorization().to_vec(),
-		);
+		let resource = tg::Referent::with_node(id.clone());
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
@@ -683,10 +679,9 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
 		});
-		let tokens = arg.tokens.for_location(&location);
+
 		let arg = tg::sandbox::processes::get::Arg {
 			location: Some(location.clone().into()),
-			tokens,
 			..arg
 		};
 		let Some(stream) = client
@@ -749,18 +744,13 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		let tokens = arg.tokens.for_location(&location);
+
 		let arg = tg::sandbox::processes::get::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens,
 			..arg
 		};
 		let Some(stream) = client

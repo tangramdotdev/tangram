@@ -36,7 +36,7 @@ let path = artifact {
 			arg.public = true;
 			const output = await tg.Progress.lastOutput(await tg.client.spawnProcess(arg));
 			const location = output.location === undefined || output.location === null ? null : tg.Location.Arg.fromLocation(output.location);
-			const outcome = await tg.client.waitProcess(output.process, { lease: output.lease, location, tokens: output.tokens });
+			const outcome = await tg.client.waitProcess(output.process, { lease: output.lease, location });
 			if (outcome.exit !== 0) {
 				throw new Error("the child failed");
 			}
@@ -47,10 +47,10 @@ let path = artifact {
 		}
 	'
 }
-let artifact = tg --url $local.url checkin --no-tokens $path | referent node
+let artifact = tg --url $local.url checkin $path | referent node
 tg --url $local.url push $artifact | ignore
-let sandbox = tg --url $remote.url --token $root_token sandbox create --wait --no-tokens | referent node
-let process = tg --url $remote.url --token $root_token spawn --no-tokens $'--sandbox=($sandbox)' --arg-string $sandbox $artifact | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create --wait | referent node
+let process = tg --url $remote.url --token $root_token spawn $'--sandbox=($sandbox)' --arg-string $sandbox $artifact | referent node
 let wait = tg --url $remote.url --token $root_token wait $process | complete
 success $wait 'the parent should wait on its child'
 let outcome = $wait.stdout | from json

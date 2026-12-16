@@ -32,14 +32,14 @@ impl Component {
 		let session = Self::reader_session(session).await?;
 
 		// Resolve the secret and read it where it is.
-		let Some((id, location, tokens)) =
-			Self::try_resolve_secret(&session, secret, arg.location.as_ref(), &arg.tokens).await?
+		let Some((id, location)) =
+			Self::try_resolve_secret(&session, secret, arg.location.as_ref()).await?
 		else {
 			return Ok(None);
 		};
 		match location {
 			tg::Location::Local(_) => {
-				self.try_read_secret_local(&session, &id, tokens, arg.checksum)
+				self.try_read_secret_local(&session, &id, arg.checksum)
 					.await
 			},
 			tg::Location::Remote(remote) => {
@@ -53,15 +53,13 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::secret::Id,
-		tokens: tg::authorization::Tokens,
 		checksum: Option<tg::Checksum>,
 	) -> tg::Result<Option<tg::secret::read::Output>> {
 		// Authorize the read.
 		let permission = tg::authorization::Permission::Secret(
 			tg::authorization::permission::secret::Permission::Read,
 		);
-		let resource =
-			tg::Referent::with_node_and_tokens(tg::secret::Selector::Id(id.clone()), tokens);
+		let resource = tg::Referent::with_node(tg::secret::Selector::Id(id.clone()));
 		let principal = session.context.principal.clone();
 		session
 			.authorize(resource, permission)
@@ -102,8 +100,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(remote.clone());
-		arg.tokens = arg.tokens.for_location(&location);
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),

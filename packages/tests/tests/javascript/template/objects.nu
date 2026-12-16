@@ -8,5 +8,5 @@ let path = artifact {
 	tangram.ts: 'export default async function () { return (await tg.template("x", await tg.file("hi"), "y")).objects(); }'
 }
 
-let output = tg build --no-tokens $path
+let output = tg build $path
 snapshot --normalize-ids $output '[fil_010000000000000000000000000000000000000000000000000000]'

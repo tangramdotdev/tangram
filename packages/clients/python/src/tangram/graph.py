@@ -136,7 +136,6 @@ class GraphConstructorArg(TypedDict, total=False):
     id: str
     object: GraphValue
     stored: Required[bool]
-    tokens: dict[str, list[str]] | None
 
 
 type GraphInput = Unresolved[
@@ -263,7 +262,6 @@ class Graph(Object):
             super().__init__(
                 arg.get("object"),
                 id=arg.get("id"),
-                tokens=arg.get("tokens"),
             )
             self._stored = arg.get("stored", False)
         else:
@@ -496,9 +494,9 @@ class Graph(Object):
                 return None
 
     def _child_graph(self, graph: Graph) -> Graph:
-        # Inherit this graph's location and tokens.
+        # Inherit this graph's location.
         Object.inherit_location(graph, self.state.location)
-        Object.inherit_tokens(graph, self.state.tokens)
+
         return graph
 
     async def get(
@@ -512,7 +510,7 @@ class Graph(Object):
             raise AssertionError("invalid graph index")
         artifact = self.pointer(index, node["kind"]).artifact()
         Object.inherit_location(artifact, self.state.location)
-        Object.inherit_tokens(artifact, self.state.tokens)
+
         return artifact
 
     def pointer(self, index: int, kind: str) -> Pointer:
@@ -707,7 +705,7 @@ class Dependency:
     @staticmethod
     def to_data_string(value):
         value = as_dependency(value)
-        return value.without_token().to_data_string(
+        return value.to_data_string(
             lambda node: "" if node is None else Edge.to_data_string(node)
         )
 
@@ -1003,17 +1001,17 @@ class GraphDataDependencyNamespace:
         )
 
     @staticmethod
-    def without_location_and_tokens(data):
+    def without_location(data):
         if isinstance(data, str):
             return Dependency.to_data_string(
-                Dependency.from_data_string(data).without_location_and_tokens()
+                Dependency.from_data_string(data).without_location()
             )
         output = dict(data)
         if "options" in data:
             output["options"] = {
                 key: value
                 for key, value in data["options"].items()
-                if key not in ("location", "tokens")
+                if key not in ("location",)
             }
         return output
 
@@ -1052,17 +1050,14 @@ class GraphDataFileNamespace:
         ]
 
     @staticmethod
-    def without_location_and_tokens(data):
-        from .reference import Reference
+    def without_location(data):
 
         output = dict(data)
         if "dependencies" in data:
             output["dependencies"] = {
-                Reference.without_tokens(reference): None
+                reference: None
                 if dependency is None
-                else GraphDataDependencyNamespace.without_location_and_tokens(
-                    dependency
-                )
+                else GraphDataDependencyNamespace.without_location(dependency)
                 for reference, dependency in data["dependencies"].items()
             }
         return output
@@ -1088,9 +1083,9 @@ class GraphDataNodeNamespace:
         }[data["kind"]].children(data)
 
     @staticmethod
-    def without_location_and_tokens(data):
+    def without_location(data):
         return (
-            {**GraphDataFileNamespace.without_location_and_tokens(data), "kind": "file"}
+            {**GraphDataFileNamespace.without_location(data), "kind": "file"}
             if data["kind"] == "file"
             else dict(data)
         )
@@ -1121,15 +1116,12 @@ class GraphDataNamespace:
         return [child["graph"] for child in data["children"]]
 
     @staticmethod
-    def without_location_and_tokens(data: GraphData) -> GraphData:
+    def without_location(data: GraphData) -> GraphData:
         if "nodes" not in data:
             return data
         nodes = cast(GraphDataLeaf, data)["nodes"]
         return {
-            "nodes": [
-                GraphDataNodeNamespace.without_location_and_tokens(node)
-                for node in nodes
-            ],
+            "nodes": [GraphDataNodeNamespace.without_location(node) for node in nodes],
         }
 
 

@@ -282,7 +282,7 @@ async fn process_parent_traverses_delegations_before_propagation() {
 				requested: permission.into(),
 				required: permission.into(),
 				resource: tg::Selector::Id(root.into()),
-				tokens: Vec::new(),
+				grants: Vec::new(),
 			};
 			let outputs = index
 				.verify_batch(
@@ -450,7 +450,7 @@ async fn verified(
 		requested: permission.into(),
 		required: permission.into(),
 		resource: tg::Selector::Id(resource.clone().into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outputs = index
 		.verify_batch(
@@ -551,7 +551,7 @@ async fn shared_ancestor_paths_are_bounded_by_states() {
 		requested: permission.into(),
 		required: permission.into(),
 		resource: tg::Selector::Id(file.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let mut config = tangram_index::verify::Config::default();
 	config.permissions.ancestor.max_nodes = 128;
@@ -614,7 +614,7 @@ async fn subject_deletion_removes_all_delegation_indexes() {
 }
 
 #[tokio::test]
-async fn sync_tokens_satisfy_dependencies_and_preserve_expiration() {
+async fn sync_grants_satisfy_dependencies_and_preserve_expiration() {
 	let (_dir, index) = super::new_index();
 	let root = object(110);
 	let first = object(111);
@@ -641,7 +641,7 @@ async fn sync_tokens_satisfy_dependencies_and_preserve_expiration() {
 		required: subtree.into(),
 		resource: tg::Selector::Id(root.clone().into()),
 		subject: None,
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let config = tangram_index::verify::Config::default();
 	let principal = tg::Principal::Process(process);
@@ -653,7 +653,7 @@ async fn sync_tokens_satisfy_dependencies_and_preserve_expiration() {
 		outcomes[0].outcome,
 		tangram_index::verify::Outcome::Unsatisfied
 	));
-	arg.tokens.push(tg::authorization::Body {
+	arg.grants.push(tg::authorization::Grant {
 		expires_at: 90,
 		permissions: vec![subtree],
 		resource: first.into(),
@@ -669,7 +669,7 @@ async fn sync_tokens_satisfy_dependencies_and_preserve_expiration() {
 		outcomes[0].outcome,
 		tangram_index::verify::Outcome::Unsatisfied
 	));
-	arg.tokens.push(tg::authorization::Body {
+	arg.grants.push(tg::authorization::Grant {
 		expires_at: 80,
 		permissions: vec![subtree],
 		resource: second.into(),
@@ -678,7 +678,7 @@ async fn sync_tokens_satisfy_dependencies_and_preserve_expiration() {
 		sync: None,
 	});
 	let no_proofs = tangram_index::verify::Arg {
-		tokens: Vec::new(),
+		grants: Vec::new(),
 		..arg.clone()
 	};
 	let outcomes = index
@@ -713,7 +713,7 @@ async fn verification_as_a_tag_does_not_inherit_root_authority() {
 		required: node.into(),
 		resource: tg::Selector::Id(root.clone().into()),
 		subject: Some(tag.clone()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let config = tangram_index::verify::Config::default();
 	let outcomes = index
@@ -739,7 +739,7 @@ async fn verification_as_a_tag_does_not_inherit_root_authority() {
 }
 
 #[tokio::test]
-async fn verification_tokens_apply_only_to_their_request() {
+async fn verification_grants_apply_only_to_their_request() {
 	let (_dir, index) = super::new_index();
 	let resource = object(140);
 	let subtree = tg::authorization::Permission::Object(
@@ -750,7 +750,7 @@ async fn verification_tokens_apply_only_to_their_request() {
 		required: subtree.into(),
 		resource: tg::Selector::Id(resource.clone().into()),
 		subject: Some(tg::authorization::Subject::Tag(tg::tag::Id::new())),
-		tokens: vec![tg::authorization::Body {
+		grants: vec![tg::authorization::Grant {
 			expires_at: 80,
 			permissions: vec![subtree],
 			resource: resource.into(),
@@ -759,13 +759,13 @@ async fn verification_tokens_apply_only_to_their_request() {
 			sync: None,
 		}],
 	};
-	let without_tokens = tangram_index::verify::Arg {
-		tokens: Vec::new(),
+	let without_grants = tangram_index::verify::Arg {
+		grants: Vec::new(),
 		..arg.clone()
 	};
 	let outputs = index
 		.verify_batch(
-			&[arg, without_tokens],
+			&[arg, without_grants],
 			tangram_index::verify::Config::default(),
 			&tg::Principal::Root,
 		)
@@ -783,7 +783,7 @@ async fn verification_tokens_apply_only_to_their_request() {
 }
 
 #[tokio::test]
-async fn process_output_token_uses_permissions_inherited_on_an_input_descendant() {
+async fn process_output_grant_uses_permissions_inherited_on_an_input_descendant() {
 	let (_dir, index) = super::new_index();
 	let directory = object(150);
 	let file = object(151);
@@ -835,7 +835,7 @@ async fn process_output_token_uses_permissions_inherited_on_an_input_descendant(
 		required: subtree.into(),
 		resource: tg::Selector::Id(file.into()),
 		subject: None,
-		tokens: vec![tg::authorization::Body {
+		grants: vec![tg::authorization::Grant {
 			expires_at: 90,
 			permissions: vec![output],
 			resource: process.into(),
@@ -916,7 +916,7 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 		required: node.into(),
 		resource: tg::Selector::Id(file.clone().into()),
 		subject: None,
-		tokens: vec![tg::authorization::Body {
+		grants: vec![tg::authorization::Grant {
 			expires_at: 1000,
 			permissions: vec![output],
 			resource: process.clone().into(),
@@ -960,7 +960,7 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 
 		for denied in [
 			tangram_index::verify::Arg {
-				tokens: Vec::new(),
+				grants: Vec::new(),
 				..arg.clone()
 			},
 			tangram_index::verify::Arg {
@@ -979,7 +979,7 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 			},
 			tangram_index::verify::Arg {
 				subject: Some(tg::authorization::Subject::Tag(tg::tag::Id::new())),
-				tokens: Vec::new(),
+				grants: Vec::new(),
 				..arg.clone()
 			},
 		] {
@@ -996,7 +996,7 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 	}
 	let denied = tangram_index::verify::Arg {
 		subject: Some(tg::authorization::Subject::Tag(tg::tag::Id::new())),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 		..arg.clone()
 	};
 	let result = index
@@ -1076,7 +1076,7 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 	index.put_permissions(&[put]).await.unwrap();
 	let arg = tangram_index::verify::Arg {
 		subject: Some(tag_subject),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 		..arg
 	};
 	let result = index

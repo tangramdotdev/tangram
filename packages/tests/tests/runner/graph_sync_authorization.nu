@@ -31,10 +31,10 @@ let path = artifact {
 }
 # Build the file by ID so loading its contents must follow the pointer to the graph.
 let file = tg --url $local.url checkin ($path | path join tangram.ts) | referent node
-let graph = tg --url $local.url get --no-tokens $file | parse --regex '(?<id>gph_[a-z0-9]+)' | first | get id
+let graph = tg --url $local.url get $file | parse --regex '(?<id>gph_[a-z0-9]+)' | first | get id
 let graph_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.request --params ({ node: $graph } | to json --raw) | from json | get watch
 # Hold a descendant until the graph is requested so the file is authorized before its subtree.
-let blob = tg --url $local.url put --no-tokens 'tg.blob("import \"./tangram.ts\"; export const other = 2;")' | referent node
+let blob = tg --url $local.url put 'tg.blob("import \"./tangram.ts\"; export const other = 2;")' | referent node
 let store_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json --raw) | from json | get watch
 # Hold any index attempt, so that only the sync can authorize the build.
 let watch = tg --url $remote.url --token $root_token checkpoint watch verification.index.wait | from json | get watch

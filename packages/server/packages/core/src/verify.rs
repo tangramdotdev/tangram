@@ -1,7 +1,7 @@
 use {
 	crate::{
 		Session,
-		authorization::{IntoAuthorizationResource, Outcome},
+		authorization::{IntoResource, Outcome},
 	},
 	futures::future::BoxFuture,
 	tangram_client::prelude::*,
@@ -12,7 +12,6 @@ pub struct Arg {
 	pub principal: tg::Principal,
 	pub resource: tg::Selector<tg::Id>,
 	pub storage: tg::storage::Set,
-	pub tokens: Vec<tg::authorization::Token>,
 	pub trusted: Option<tg::authorization::permission::Set>,
 }
 
@@ -84,7 +83,7 @@ impl Output {
 impl Session {
 	pub async fn verify(
 		&self,
-		resource: impl IntoAuthorizationResource,
+		resource: impl IntoResource,
 		permissions: tg::authorization::permission::Set,
 		storage: tg::storage::Set,
 		current_sync: Option<&tg::sync::Id>,
@@ -96,7 +95,7 @@ impl Session {
 
 	pub async fn verify_with_exhaustive(
 		&self,
-		resource: impl IntoAuthorizationResource,
+		resource: impl IntoResource,
 		permissions: tg::authorization::permission::Set,
 		storage: tg::storage::Set,
 		exhaustive: bool,
@@ -110,7 +109,7 @@ impl Session {
 
 	pub async fn verify_object_read_with_exhaustive(
 		&self,
-		resource: impl IntoAuthorizationResource,
+		resource: impl IntoResource,
 		exhaustive: bool,
 	) -> tg::Result<Output> {
 		let mut requested = tg::authorization::permission::object::Set::empty();
@@ -137,7 +136,7 @@ impl Session {
 
 	pub async fn verify_with_subject(
 		&self,
-		resource: impl IntoAuthorizationResource,
+		resource: impl IntoResource,
 		requested: tg::authorization::permission::Set,
 		required: tg::authorization::permission::Set,
 		storage: tg::storage::Set,
@@ -163,7 +162,7 @@ impl Session {
 		subject: tg::authorization::Subject,
 	) -> tg::Result<Vec<Output>>
 	where
-		R: IntoAuthorizationResource,
+		R: IntoResource,
 		I: IntoIterator<Item = (R, tg::authorization::permission::Set, tg::storage::Set)>,
 	{
 		let args = args
@@ -175,7 +174,7 @@ impl Session {
 
 	pub async fn verify_batch<R, I>(&self, args: I) -> tg::Result<Vec<Output>>
 	where
-		R: IntoAuthorizationResource,
+		R: IntoResource,
 		I: IntoIterator<Item = (R, tg::authorization::permission::Set, tg::storage::Set)>,
 	{
 		let args = args.into_iter().collect::<Vec<_>>();
@@ -194,7 +193,7 @@ impl Session {
 		current_sync: Option<&tg::sync::Id>,
 	) -> tg::Result<Vec<Output>>
 	where
-		R: IntoAuthorizationResource,
+		R: IntoResource,
 		I: IntoIterator<
 			Item = (
 				R,
@@ -218,7 +217,7 @@ impl Session {
 		defer_sync_errors: bool,
 	) -> tg::Result<Vec<Output>>
 	where
-		R: IntoAuthorizationResource,
+		R: IntoResource,
 		I: IntoIterator<
 			Item = (
 				R,
@@ -231,13 +230,12 @@ impl Session {
 		let args = args
 			.into_iter()
 			.map(|(resource, permissions, trusted, storage)| {
-				let (resource, tokens) = resource.into_authorization_resource();
+				let resource = resource.into_resource();
 				Arg {
 					permissions,
 					principal: self.context.principal.clone(),
 					resource,
 					storage,
-					tokens,
 					trusted,
 				}
 			})

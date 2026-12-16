@@ -49,7 +49,7 @@ impl Component {
 					},
 					submission = async { submissions.as_mut().unwrap().1.recv().await }, if submissions.is_some() => {
 						let message = if let Some(submission) = submission {
-							state.submit(&submissions.as_ref().unwrap().0, submission)?
+							state.submit(submission)?
 						} else {
 							submissions = None;
 							tg::sync::PutMessage::EndRoots
@@ -101,7 +101,6 @@ impl Component {
 									let missing = tg::sync::PutMissingMessage {
 										selector: tg::Selector::Id(id),
 										subject: message.subject,
-										tokens: Vec::new(),
 									};
 									state
 										.sender
@@ -135,7 +134,6 @@ impl Component {
 								message.descendants && scope.unwrap_or(true),
 								eager,
 								id,
-								message.tokens.local_authorization().to_vec(),
 								message.subject,
 								message.kind,
 							)?;
@@ -150,7 +148,6 @@ impl Component {
 								message.eager,
 								message.process,
 								specifier.clone(),
-								message.tokens.local_authorization().to_vec(),
 							);
 							if inserted {
 								let node = super::resolve::Node { specifier };
@@ -173,15 +170,8 @@ impl Component {
 							{
 								continue;
 							}
-						} else {
-							if has_submissions || !state.arg.put.is_empty() {
-								continue;
-							}
-							state.graph.lock().unwrap().update_object_tokens(
-								&message.id,
-								message.tokens.local_authorization(),
-								&[],
-							);
+						} else if has_submissions || !state.arg.put.is_empty() {
+							continue;
 						}
 						let (sender, receiver) = tokio::sync::oneshot::channel();
 						state.queue.enqueue_object_request(

@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from .error import ErrorData
     from .process import Builder as ProcessBuilder
 
-from . import authorization, host
+from . import host
 from .location import Arg as LocationArg
 from .location import ArgObject, LocationObject
 from .mutation import Mutation
@@ -130,7 +130,6 @@ class SandboxData(TypedDict, total=False):
 class SandboxOutput(TypedDict):
     data: SandboxData
     location: NotRequired[LocationObject | None]
-    tokens: NotRequired[dict[str, list[str]] | None]
 
 
 class SandboxConstructorArg(TypedDict, total=False):
@@ -138,7 +137,6 @@ class SandboxConstructorArg(TypedDict, total=False):
     location: str | ArgObject | None
     owned: bool
     state: SandboxOutput | None
-    tokens: dict[str, list[str]] | None
 
 
 class Sandbox:
@@ -170,7 +168,6 @@ class Sandbox:
         *,
         client: Client | None = None,
         location=None,
-        tokens=None,
         data=None,
         state=None,
         owned=False,
@@ -183,7 +180,7 @@ class Sandbox:
             location = arg.get("location", location)
             owned = arg.get("owned", owned)
             state = arg.get("state", state)
-            tokens = arg.get("tokens", tokens)
+
         self.client = client or default_client
         self.id = id
         self.location = _location_arg(location)
@@ -193,20 +190,10 @@ class Sandbox:
             if state is not None
             else ({"data": data} if data is not None else None)
         )
-        self._tokens = authorization.Tokens.from_data(tokens)
-        self._tokens.normalize()
-        if self.state is not None:
-            self._tokens.inherit(
-                authorization.Tokens.from_data(self.state.get("tokens"))
-            )
 
     @property
     def data(self) -> SandboxData | None:
         return self.state["data"] if self.state is not None else None
-
-    @property
-    def tokens(self) -> authorization.Tokens:
-        return self._tokens.clone()
 
     @classmethod
     def create(
@@ -232,16 +219,11 @@ class Sandbox:
 
     async def load(self, client: Client | None = None) -> None:
         client = client or self.client
-        arg: SandboxGetArg = {"tokens": self._tokens.to_data()}
+        arg: SandboxGetArg = {}
         if self.location is not None:
             arg["location"] = self.location
         output = await client.get_sandbox(self.id, **arg)
-        if output.get("tokens") is not None and not authorization.Tokens.Data.is_empty(
-            output["tokens"] or {}
-        ):
-            tokens = authorization.Tokens.from_data(output["tokens"])
-            tokens.inherit(self._tokens)
-            self._tokens = tokens
+
         self.location = _location_arg(output.get("location"))
         self.state = output
 

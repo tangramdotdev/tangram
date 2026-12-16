@@ -1,8 +1,7 @@
 use {
 	futures::{FutureExt as _, future::BoxFuture},
-	num::ToPrimitive as _,
 	tangram_client::prelude::*,
-	tangram_server_core::{Session, authorization::CreateObjectToken},
+	tangram_server_core::Session,
 };
 
 #[cfg(test)]
@@ -16,65 +15,6 @@ impl Component {
 	#[must_use]
 	pub fn new() -> Self {
 		Self::default()
-	}
-
-	pub(crate) fn create_token(
-		session: &Session,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		expires_at: i64,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		Self::create_token_with_sync(session, resource, permissions, None, None, expires_at)
-	}
-
-	pub(crate) fn create_token_with_sync(
-		session: &Session,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		root: Option<tg::object::Id>,
-		scope: Option<(tg::authorization::Subject, tg::sync::Id)>,
-		expires_at: i64,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		let Some(secret) = session.server.authorization_tokens.secret.as_ref() else {
-			return Ok(None);
-		};
-		let (subject, sync) = scope.unzip();
-		let body = tg::authorization::Body {
-			expires_at,
-			permissions,
-			resource,
-			root,
-			subject,
-			sync,
-		};
-		let token = tg::authorization::Token::sign(body, secret)?;
-		Ok(Some(token))
-	}
-
-	pub(crate) fn create_token_with_subject(
-		session: &Session,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		principal: &tg::Principal,
-		sync: tg::sync::Id,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		let expires_at = session.server.clock.unix_timestamp()
-			+ session
-				.server
-				.config
-				.sync
-				.permission_time_to_live
-				.as_secs()
-				.to_i64()
-				.unwrap();
-		Self::create_token_with_sync(
-			session,
-			resource,
-			permissions,
-			None,
-			Some((principal.to_subject(), sync)),
-			expires_at,
-		)
 	}
 
 	pub(crate) async fn authorize_owner(
@@ -102,134 +42,32 @@ impl Component {
 		Ok(())
 	}
 
-	#[must_use]
-	pub(crate) fn verify_local_token(session: &Session, token: &tg::authorization::Token) -> bool {
-		session
-			.server
-			.authorization_tokens
-			.secret
-			.as_ref()
-			.is_some_and(|secret| secret.id == token.secret_id)
-			&& Self::verify_token(session, token)
-	}
-
-	#[must_use]
-	pub(crate) fn verify_token(session: &Session, token: &tg::authorization::Token) -> bool {
-		let now = session.server.clock.unix_timestamp();
-		let Some(secret) = session
-			.server
-			.authorization_tokens
-			.verification_secret(token.secret_id)
-		else {
-			return false;
-		};
-		token.verify_at(secret, now).is_ok()
-	}
-
-	pub(crate) fn create_read_token(
-		session: &Session,
-		id: &tg::Id,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		let permission = tangram_server_grant_common::read_permission_for_resource(id)?;
-		let expires_at = session.server.clock.unix_timestamp()
-			+ session
-				.server
-				.config
-				.sync
-				.permission_time_to_live
-				.as_secs()
-				.to_i64()
-				.unwrap();
-		Self::create_token(session, id.clone(), vec![permission], expires_at)
-	}
-
-	pub(crate) fn update_tokens_and_location(
-		session: &Session,
-		tokens: &mut tg::authorization::Tokens,
-		output_location: Option<&mut Option<tg::Location>>,
-		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
-		if let Some(output_location) = output_location {
-			*output_location = Some(location.clone());
-		}
-		if location.is_local() {
-			return Ok(());
-		}
-		let Some(entry) = tokens.remove_local() else {
-			return Ok(());
-		};
-		if trusted {
-			// Trust the remote tokens by signing their exact permissions locally.
-			for token in &entry {
-				if token.body.sync.is_some() || token.body.resource.kind() == tg::id::Kind::Sync {
-					continue;
-				}
-				let body = &token.body;
-				if let Some(token) = Self::create_token(
-					session,
-					body.resource.clone(),
-					body.permissions.clone(),
-					body.expires_at,
-				)? {
-					tokens.insert_local_authorization(token);
-				}
-			}
-		}
-		for token in entry {
-			tokens.insert_authorization(location.clone(), token);
-		}
-		Ok(())
-	}
-
 	pub(crate) fn update_value_data_referents_for_location(
-		session: &Session,
 		data: &mut tg::value::Data,
 		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
+	) {
 		match data {
 			tg::value::Data::Array(array) => {
 				for value in array {
-					Self::update_value_data_referents_for_location(
-						session, value, location, trusted,
-					)?;
+					Self::update_value_data_referents_for_location(value, location);
 				}
 			},
 			tg::value::Data::Map(map) => {
 				for value in map.values_mut() {
-					Self::update_value_data_referents_for_location(
-						session, value, location, trusted,
-					)?;
+					Self::update_value_data_referents_for_location(value, location);
 				}
 			},
 			tg::value::Data::Module(module) => {
-				Self::update_tokens_and_location(
-					session,
-					&mut module.referent.options.tokens,
-					Some(&mut module.referent.options.location),
-					location,
-					trusted,
-				)?;
+				module.referent.options.location = Some(location.clone());
 			},
 			tg::value::Data::Mutation(mutation) => {
-				Self::update_mutation_data_referents_for_location(
-					session, mutation, location, trusted,
-				)?;
+				Self::update_mutation_data_referents_for_location(mutation, location);
 			},
 			tg::value::Data::Object(object) => {
-				Self::update_tokens_and_location(
-					session,
-					&mut object.options.tokens,
-					Some(&mut object.options.location),
-					location,
-					trusted,
-				)?;
+				object.options.location = Some(location.clone());
 			},
 			tg::value::Data::Template(template) => {
-				Self::update_template_data_referents_for_location(
-					session, template, location, trusted,
-				)?;
+				Self::update_template_data_referents_for_location(template, location);
 			},
 			tg::value::Data::Bool(_)
 			| tg::value::Data::Bytes(_)
@@ -239,79 +77,40 @@ impl Component {
 			| tg::value::Data::Secret(_)
 			| tg::value::Data::String(_) => {},
 		}
-		Ok(())
 	}
 
 	pub(crate) fn update_process_data_referents_for_location(
-		session: &Session,
 		data: &mut tg::process::Data,
 		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
-		Self::update_tokens_and_location(
-			session,
-			&mut data.command.options.tokens,
-			Some(&mut data.command.options.location),
-			location,
-			trusted,
-		)?;
+	) {
+		data.command.options.location = Some(location.clone());
 		if let tg::Either::Left(command) = &mut data.command.node {
-			Self::update_process_command_referents_for_location(
-				session, command, location, trusted,
-			)?;
+			Self::update_process_command_referents_for_location(command, location);
 		}
 		if let Some(children) = &mut data.children {
 			for child in children {
-				Self::update_process_child_referent_for_location(
-					session, child, location, trusted,
-				)?;
+				Self::update_process_child_referent_for_location(child, location);
 			}
 		}
 		if let Some(error) = &mut data.error {
-			Self::update_tokens_and_location(
-				session,
-				&mut error.options.tokens,
-				Some(&mut error.options.location),
-				location,
-				trusted,
-			)?;
+			error.options.location = Some(location.clone());
 			if let tg::Either::Left(error) = &mut error.node {
-				Self::update_error_data_referents_for_location(session, error, location, trusted)?;
+				Self::update_error_data_referents_for_location(error, location);
 			}
 		}
 		if let Some(log) = &mut data.log {
-			Self::update_tokens_and_location(
-				session,
-				&mut log.options.tokens,
-				Some(&mut log.options.location),
-				location,
-				trusted,
-			)?;
+			log.options.location = Some(location.clone());
 		}
 		if let Some(output) = &mut data.output {
-			Self::update_tokens_and_location(
-				session,
-				&mut output.options.tokens,
-				Some(&mut output.options.location),
-				location,
-				trusted,
-			)?;
-			Self::update_value_data_referents_for_location(
-				session,
-				&mut output.node,
-				location,
-				trusted,
-			)?;
+			output.options.location = Some(location.clone());
+			Self::update_value_data_referents_for_location(&mut output.node, location);
 		}
-		Ok(())
 	}
 
 	pub(crate) fn update_process_child_referent_for_location(
-		session: &Session,
 		child: &mut tg::process::data::Child,
 		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
+	) {
 		// Preserve the child's region when translating the parent's location.
 		let child_location = match (&child.process.options.location, location) {
 			(Some(tg::Location::Local(local)), tg::Location::Local(parent)) => {
@@ -328,276 +127,96 @@ impl Component {
 			(Some(child_location), _) => child_location.clone(),
 			(None, _) => location.clone(),
 		};
-		Self::update_tokens_and_location(
-			session,
-			&mut child.process.options.tokens,
-			None,
-			location,
-			trusted,
-		)?;
+
 		child.process.options.location = Some(child_location);
-		Ok(())
 	}
 
 	pub(crate) fn update_process_command_referents_for_location(
-		session: &Session,
 		command: &mut tg::process::data::Command,
 		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
-		Self::update_tokens_and_location(
-			session,
-			&mut command.executable.options.tokens,
-			Some(&mut command.executable.options.location),
-			location,
-			trusted,
-		)?;
+	) {
+		command.executable.options.location = Some(location.clone());
 		if let Some(stdin) = &mut command.stdin {
-			Self::update_tokens_and_location(
-				session,
-				&mut stdin.options.tokens,
-				Some(&mut stdin.options.location),
-				location,
-				trusted,
-			)?;
+			stdin.options.location = Some(location.clone());
 		}
 		for value in command.args.iter_mut().chain(command.env.values_mut()) {
 			let (tg::command::data::Value::String(value) | tg::command::data::Value::Value(value)) =
 				value;
-			Self::update_value_data_referents_for_location(session, value, location, trusted)?;
+			Self::update_value_data_referents_for_location(value, location);
 		}
-		Ok(())
 	}
 
 	pub(crate) fn update_error_data_referents_for_location(
-		session: &Session,
 		data: &mut tg::error::Data,
 		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
+	) {
 		if let Some(diagnostics) = &mut data.diagnostics {
 			for diagnostic in diagnostics {
 				if let Some(location_data) = &mut diagnostic.location {
-					Self::update_tokens_and_location(
-						session,
-						&mut location_data.module.referent.options.tokens,
-						Some(&mut location_data.module.referent.options.location),
-						location,
-						trusted,
-					)?;
+					location_data.module.referent.options.location = Some(location.clone());
 				}
 			}
 		}
 		if let Some(location_data) = &mut data.location {
-			Self::update_error_location_data_referents_for_location(
-				session,
-				location_data,
-				location,
-				trusted,
-			)?;
+			Self::update_error_location_data_referents_for_location(location_data, location);
 		}
 		if let Some(source) = &mut data.source {
-			Self::update_tokens_and_location(
-				session,
-				&mut source.options.tokens,
-				Some(&mut source.options.location),
-				location,
-				trusted,
-			)?;
+			source.options.location = Some(location.clone());
 			if let tg::Either::Left(error) = &mut source.node {
-				Self::update_error_data_referents_for_location(session, error, location, trusted)?;
+				Self::update_error_data_referents_for_location(error, location);
 			}
 		}
 		if let Some(stack) = &mut data.stack {
 			for location_data in stack {
-				Self::update_error_location_data_referents_for_location(
-					session,
-					location_data,
-					location,
-					trusted,
-				)?;
+				Self::update_error_location_data_referents_for_location(location_data, location);
 			}
 		}
-		Ok(())
 	}
 
 	pub(crate) fn update_error_location_data_referents_for_location(
-		session: &Session,
 		data: &mut tg::error::data::Location,
 		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
+	) {
 		if let tg::error::data::File::Module(module) = &mut data.file {
-			Self::update_tokens_and_location(
-				session,
-				&mut module.referent.options.tokens,
-				Some(&mut module.referent.options.location),
-				location,
-				trusted,
-			)?;
+			module.referent.options.location = Some(location.clone());
 		}
-		Ok(())
-	}
-
-	pub(crate) fn add_tokens_to_value_data(
-		data: &mut tg::value::Data,
-		create_token: &mut CreateObjectToken<'_>,
-	) -> tg::Result<()> {
-		match data {
-			tg::value::Data::Array(array) => {
-				for value in array {
-					Self::add_tokens_to_value_data(value, create_token)?;
-				}
-			},
-			tg::value::Data::Map(map) => {
-				for value in map.values_mut() {
-					Self::add_tokens_to_value_data(value, create_token)?;
-				}
-			},
-			tg::value::Data::Object(object) => {
-				if let Some(token) = create_token(&object.node, &mut object.options.tokens)? {
-					let resource = tg::Id::from(object.node.clone());
-					object.options.tokens.insert_local_authorization(token);
-					object.options.tokens.normalize(Some(&resource));
-				}
-			},
-			tg::value::Data::Mutation(mutation) => {
-				Self::add_tokens_to_mutation_data(mutation, create_token)?;
-			},
-			tg::value::Data::Module(module) => {
-				Self::add_tokens_to_module_data(module, create_token)?;
-			},
-			tg::value::Data::Template(template) => {
-				Self::add_tokens_to_template_data(template, create_token)?;
-			},
-			tg::value::Data::Bool(_)
-			| tg::value::Data::Bytes(_)
-			| tg::value::Data::Null
-			| tg::value::Data::Number(_)
-			| tg::value::Data::Placeholder(_)
-			| tg::value::Data::Secret(_)
-			| tg::value::Data::String(_) => {},
-		}
-		Ok(())
-	}
-
-	pub(crate) fn add_tokens_to_module_data(
-		module: &mut tg::module::Data,
-		create_token: &mut CreateObjectToken<'_>,
-	) -> tg::Result<()> {
-		let mut children = std::collections::BTreeSet::new();
-		module.children(&mut children);
-		if let Some(id) = children.into_iter().next()
-			&& let Some(token) = create_token(&id, &mut module.referent.options.tokens)?
-		{
-			let resource = tg::Id::from(id);
-			module
-				.referent
-				.options
-				.tokens
-				.insert_local_authorization(token);
-			module.referent.options.tokens.normalize(Some(&resource));
-		}
-		Ok(())
-	}
-
-	pub(crate) fn add_tokens_to_mutation_data(
-		data: &mut tg::mutation::Data,
-		create_token: &mut CreateObjectToken<'_>,
-	) -> tg::Result<()> {
-		match data {
-			tg::mutation::Data::Unset => {},
-			tg::mutation::Data::Set { value } | tg::mutation::Data::SetIfUnset { value } => {
-				Self::add_tokens_to_value_data(value, create_token)?;
-			},
-			tg::mutation::Data::Prepend { values } | tg::mutation::Data::Append { values } => {
-				for value in values {
-					Self::add_tokens_to_value_data(value, create_token)?;
-				}
-			},
-			tg::mutation::Data::Prefix { template, .. }
-			| tg::mutation::Data::Suffix { template, .. } => {
-				Self::add_tokens_to_template_data(template, create_token)?;
-			},
-			tg::mutation::Data::Merge { value } => {
-				for value in value.values_mut() {
-					Self::add_tokens_to_value_data(value, create_token)?;
-				}
-			},
-		}
-		Ok(())
 	}
 
 	pub(crate) fn update_mutation_data_referents_for_location(
-		session: &Session,
 		data: &mut tg::mutation::Data,
 		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
+	) {
 		match data {
 			tg::mutation::Data::Unset => {},
 			tg::mutation::Data::Set { value } | tg::mutation::Data::SetIfUnset { value } => {
-				Self::update_value_data_referents_for_location(session, value, location, trusted)?;
+				Self::update_value_data_referents_for_location(value, location);
 			},
 			tg::mutation::Data::Prepend { values } | tg::mutation::Data::Append { values } => {
 				for value in values {
-					Self::update_value_data_referents_for_location(
-						session, value, location, trusted,
-					)?;
+					Self::update_value_data_referents_for_location(value, location);
 				}
 			},
 			tg::mutation::Data::Prefix { template, .. }
 			| tg::mutation::Data::Suffix { template, .. } => {
-				Self::update_template_data_referents_for_location(
-					session, template, location, trusted,
-				)?;
+				Self::update_template_data_referents_for_location(template, location);
 			},
 			tg::mutation::Data::Merge { value } => {
 				for value in value.values_mut() {
-					Self::update_value_data_referents_for_location(
-						session, value, location, trusted,
-					)?;
+					Self::update_value_data_referents_for_location(value, location);
 				}
 			},
 		}
-		Ok(())
-	}
-
-	pub(crate) fn add_tokens_to_template_data(
-		data: &mut tg::template::Data,
-		create_token: &mut CreateObjectToken<'_>,
-	) -> tg::Result<()> {
-		for component in &mut data.components {
-			if let tg::template::data::Component::Artifact(artifact) = component
-				&& let Some(token) =
-					create_token(&artifact.node.clone().into(), &mut artifact.options.tokens)?
-			{
-				let resource = tg::Id::from(artifact.node.clone());
-				artifact.options.tokens.insert_local_authorization(token);
-				artifact.options.tokens.normalize(Some(&resource));
-			}
-		}
-		Ok(())
 	}
 
 	pub(crate) fn update_template_data_referents_for_location(
-		session: &Session,
 		data: &mut tg::template::Data,
 		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
+	) {
 		for component in &mut data.components {
 			if let tg::template::data::Component::Artifact(artifact) = component {
-				Self::update_tokens_and_location(
-					session,
-					&mut artifact.options.tokens,
-					Some(&mut artifact.options.location),
-					location,
-					trusted,
-				)?;
+				artifact.options.location = Some(location.clone());
 			}
 		}
-		Ok(())
 	}
 
 	pub(crate) async fn create_captures(
@@ -748,22 +367,6 @@ impl tangram_server_core::authorization::Component for Component {
 		)
 	}
 
-	fn add_tokens_to_module_data<'a>(
-		&'a self,
-		module: &'a mut tg::module::Data,
-		create_token: &'a mut CreateObjectToken<'_>,
-	) -> tg::Result<()> {
-		Self::add_tokens_to_module_data(module, create_token)
-	}
-
-	fn add_tokens_to_value_data<'a>(
-		&'a self,
-		data: &'a mut tg::value::Data,
-		create_token: &'a mut CreateObjectToken<'_>,
-	) -> tg::Result<()> {
-		Self::add_tokens_to_value_data(data, create_token)
-	}
-
 	fn authorize_owner<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
@@ -772,116 +375,40 @@ impl tangram_server_core::authorization::Component for Component {
 		Self::authorize_owner(session, owner).boxed()
 	}
 
-	fn create_read_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		id: &'a tg::Id,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		Self::create_read_token(session, id)
-	}
-
-	fn create_token_with_subject<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		principal: tg::Principal,
-		sync: tg::sync::Id,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		Self::create_token_with_subject(session, resource, permissions, &principal, sync)
-	}
-
-	fn create_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		expires_at: i64,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		Self::create_token(session, resource, permissions, expires_at)
-	}
-
-	fn create_token_with_sync<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		root: Option<tg::object::Id>,
-		scope: Option<(tg::authorization::Subject, tg::sync::Id)>,
-		expires_at: i64,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		Self::create_token_with_sync(session, resource, permissions, root, scope, expires_at)
-	}
-
 	fn update_error_data_referents_for_location<'a>(
 		&'a self,
-		session: &'a tangram_server_core::Session,
 		data: &'a mut tg::error::Data,
 		location: &'a tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
-		Self::update_error_data_referents_for_location(session, data, location, trusted)
+	) {
+		Self::update_error_data_referents_for_location(data, location);
 	}
 
 	fn update_process_child_referent_for_location<'a>(
 		&'a self,
-		session: &'a tangram_server_core::Session,
 		child: &'a mut tg::process::data::Child,
 		location: &'a tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
-		Self::update_process_child_referent_for_location(session, child, location, trusted)
+	) {
+		Self::update_process_child_referent_for_location(child, location);
 	}
 
 	fn update_process_data_referents_for_location<'a>(
 		&'a self,
-		session: &'a tangram_server_core::Session,
 		data: &'a mut tg::process::Data,
 		location: &'a tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
-		Self::update_process_data_referents_for_location(session, data, location, trusted)
-	}
-
-	fn update_tokens_and_location<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		tokens: &'a mut tg::authorization::Tokens,
-		output_location: Option<&'a mut Option<tg::Location>>,
-		location: &'a tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
-		Self::update_tokens_and_location(session, tokens, output_location, location, trusted)
+	) {
+		Self::update_process_data_referents_for_location(data, location);
 	}
 
 	fn update_value_data_referents_for_location<'a>(
 		&'a self,
-		session: &'a tangram_server_core::Session,
 		data: &'a mut tg::value::Data,
 		location: &'a tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
-		Self::update_value_data_referents_for_location(session, data, location, trusted)
-	}
-
-	fn verify_local_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		token: &'a tg::authorization::Token,
-	) -> bool {
-		Self::verify_local_token(session, token)
-	}
-
-	fn verify_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		token: &'a tg::authorization::Token,
-	) -> bool {
-		Self::verify_token(session, token)
+	) {
+		Self::update_value_data_referents_for_location(data, location);
 	}
 }
 
-/// Create one capture entry per root, so that each entry's size is bounded by one root and its tokens.
+/// Create one capture entry per root, so that each entry's size is bounded by one root.
 fn enqueue_capture_args(
 	principal: tg::Principal,
 	resource: tg::Id,

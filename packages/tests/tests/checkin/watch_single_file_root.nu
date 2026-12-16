@@ -5,20 +5,20 @@ use ../../util/test.nu *
 let local = server spawn
 
 let path = artifact 'alpha'
-let first = tg checkin --no-tokens $path --watch | referent node
+let first = tg checkin $path --watch | referent node
 
 # Edit the file and invalidate its node.
 'beta' | save --force $path
 tg watch touch $path $path
 
-let watched = tg checkin --no-tokens $path --watch | referent node
+let watched = tg checkin $path --watch | referent node
 assert ($first != $watched) "editing the watched file should change the id"
 
 # A cold checkin ignores the watch cache, so it is the ground truth.
-let cold = tg checkin --no-watch --no-tokens $path | referent node
+let cold = tg checkin --no-watch $path | referent node
 assert ($watched == $cold) "the incremental checkin should equal a cold checkin"
 
-let object = tg get $watched --blobs --depth=inf --no-tokens --pretty
+let object = tg get $watched --blobs --depth=inf --pretty
 snapshot $object '
 	tg.file({
 	  "contents": tg.blob("beta"),

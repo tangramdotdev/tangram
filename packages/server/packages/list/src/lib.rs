@@ -92,10 +92,7 @@ impl Component {
 			tags: arg.tags,
 			users: arg.users,
 		};
-		let tokens = arg
-			.node
-			.as_ref()
-			.map_or_default(|node| node.options.tokens.clone());
+
 		let page_arg = PageArg {
 			after,
 			cached: arg.cached,
@@ -106,7 +103,6 @@ impl Component {
 			reverse: arg.reverse,
 			scope,
 			time_to_live: arg.time_to_live,
-			tokens: &tokens,
 		};
 		let page = self.list_page(session, page_arg).await?;
 
@@ -212,9 +208,7 @@ impl Component {
 				.map(|(_, id, item)| (id, item))
 				.filter(|(_, item)| (arg.filter)(item))
 				.collect();
-			let items = self
-				.filter_visible_items(session, items, arg.tokens)
-				.await?;
+			let items = self.filter_visible_items(session, items).await?;
 			data.extend(items);
 			if data.len() > arg.limit || exhausted {
 				break;
@@ -397,15 +391,10 @@ impl Component {
 		&self,
 		session: &Session,
 	) -> tg::Result<Vec<tg::list::Item>> {
-		self.list_local_items_with_tokens(session, &tg::authorization::Tokens::default())
-			.await
+		self.list_local_items_inner(session).await
 	}
 
-	async fn list_local_items_with_tokens(
-		&self,
-		session: &Session,
-		tokens: &tg::authorization::Tokens,
-	) -> tg::Result<Vec<tg::list::Item>> {
+	async fn list_local_items_inner(&self, session: &Session) -> tg::Result<Vec<tg::list::Item>> {
 		// List the items.
 		// Read from the write connection, because these items decide what a delete removes.
 		let options = db::ConnectionOptions {
@@ -421,7 +410,7 @@ impl Component {
 			.await?;
 
 		// Filter the visible items.
-		let items = self.filter_visible_items(session, items, tokens).await?;
+		let items = self.filter_visible_items(session, items).await?;
 
 		Ok(items)
 	}
@@ -464,7 +453,6 @@ impl Component {
 		&self,
 		session: &Session,
 		items: Vec<(tg::Id, tg::list::Item)>,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Vec<tg::list::Item>> {
 		if items.is_empty() {
 			return Ok(Vec::new());
@@ -484,21 +472,19 @@ impl Component {
 			}
 			let permission = tangram_server_grant_common::read_permission_for_resource(id)?;
 			let permissions = tg::authorization::permission::Set::from_permission(permission);
-			let resource =
-				tg::Referent::with_node_and_tokens(tg::Selector::Id(id.clone()), tokens.clone());
+			let resource = tg::Referent::with_node(tg::Selector::Id(id.clone()));
 			args.push((resource, permissions));
 		}
 		let mut authorizations = session.authorize_batch(args, None).await?.into_iter();
 
 		let mut output = Vec::new();
-		for ((id, mut item), visible) in std::iter::zip(items, visible) {
+		for ((id, item), visible) in std::iter::zip(items, visible) {
 			// Skip an item that is neither visible nor readable, and fail if the search for an item that is not visible exhausted.
-			let authorized = if visible && id.kind() == tg::id::Kind::Tag {
+			if visible && id.kind() == tg::id::Kind::Tag {
 				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
 				session
 					.cache_permissions(id.clone(), vec![permission], None, None)
 					.await;
-				true
 			} else {
 				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
 				let permissions = tg::authorization::permission::Set::from_permission(permission);
@@ -510,23 +496,8 @@ impl Component {
 					authorization.check_exhaustion()?;
 					continue;
 				}
-				authorized
-			};
-
-			// Add a read token only if the principal may read the item.
-			if authorized {
-				let tokens = tg::authorization::Tokens::with_authorization(
-					session
-						.server
-						.components
-						.authorization
-						.create_read_token(session, &id)?,
-				);
-				if let Some(target) = &mut item.target {
-					target.options.tokens = tokens.clone();
-				}
-				item.set_tokens(tokens);
 			}
+
 			output.push(item);
 		}
 

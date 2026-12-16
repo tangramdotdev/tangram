@@ -183,7 +183,7 @@ const buildCommand = (
 	...(arg === undefined ? [] : ["--arg-value", serialize(arg)]),
 ];
 
-/** Get the ID from a printed reference, without its options and tokens. */
+/** Get the ID from a printed reference, without its options. */
 const reference = (output: string) => {
 	const id = output.trim().split("?")[0]!;
 	if (!/^[a-z]{3}_[0-9a-z]+$/.test(id)) {

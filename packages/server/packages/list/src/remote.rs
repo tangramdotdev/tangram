@@ -48,7 +48,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		let query = query_with_remote(query, &remote);
 		let request = match &query {
 			Query::List(arg) => {
@@ -84,37 +84,13 @@ impl Component {
 			};
 			let next = next_key(output.cursor.as_deref())?;
 			let mut items = output.data;
-			let valid = items.iter().all(|item| {
-				let item_valid = tangram_server_remote_common::tokens_valid(
-					item.tokens().local_authorization(),
-					&session.server.clock,
-				);
-				let target_valid = item.target.as_ref().is_none_or(|target| {
-					tangram_server_remote_common::tokens_valid(
-						target.options.tokens.local_authorization(),
-						&session.server.clock,
-					)
-				});
-				item_valid && target_valid
-			});
-			if valid || cached {
-				for item in &mut items {
-					tangram_server_remote_common::remove_expired_tokens(
-						&mut item.node.options.tokens,
-						&session.server.clock,
-					);
-					if let Some(target) = &mut item.target {
-						tangram_server_remote_common::remove_expired_tokens(
-							&mut target.options.tokens,
-							&session.server.clock,
-						);
-					}
-					Self::set_remote_item_location(session, item, &remote.name, trusted)?;
-				}
-				let page = Page { data: items, next };
 
-				return Ok(page);
+			for item in &mut items {
+				Self::set_remote_item_location(item, &remote.name);
 			}
+			let page = Page { data: items, next };
+
+			return Ok(page);
 		}
 		if cached {
 			let page = Page {
@@ -128,7 +104,7 @@ impl Component {
 			|| client,
 			move |client, _stop| async move { Self::list_remote_task(key, client).await },
 		);
-		let trusted = task.context().trusted();
+
 		let output = task
 			.wait()
 			.await
@@ -158,21 +134,16 @@ impl Component {
 			.data
 			.into_iter()
 			.map(|mut item| {
-				Self::set_remote_item_location(session, &mut item, &remote.name, trusted)?;
-				Ok(item)
+				Self::set_remote_item_location(&mut item, &remote.name);
+				item
 			})
-			.collect::<tg::Result<Vec<_>>>()?;
+			.collect();
 		let page = Page { data, next };
 
 		Ok(page)
 	}
 
-	fn set_remote_item_location(
-		session: &Session,
-		item: &mut tg::list::Item,
-		remote: &str,
-		trusted: bool,
-	) -> tg::Result<()> {
+	fn set_remote_item_location(item: &mut tg::list::Item, remote: &str) {
 		let region = match item.location() {
 			Some(tg::Location::Local(local)) => local.region.clone(),
 			_ => None,
@@ -181,31 +152,10 @@ impl Component {
 			name: remote.to_owned(),
 			region,
 		});
-		session
-			.server
-			.components
-			.authorization
-			.update_tokens_and_location(
-				session,
-				&mut item.node.options.tokens,
-				Some(&mut item.node.options.location),
-				&location,
-				trusted,
-			)?;
+		item.node.options.location = Some(location.clone());
 		if let Some(target) = &mut item.target {
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut target.options.tokens,
-					Some(&mut target.options.location),
-					&location,
-					trusted,
-				)?;
+			target.options.location = Some(location.clone());
 		}
-		Ok(())
 	}
 
 	async fn list_remote_task(key: Key, client: tg::Session) -> tg::Result<tg::list::Output> {
@@ -238,20 +188,16 @@ fn query_with_remote(mut query: Query, remote: &Remote) -> Query {
 	]));
 	match &mut query {
 		Query::List(arg) => {
-			if let Some(node) = &mut arg.node {
-				node.options.tokens = tokens_for_remote(&node.options.tokens, &remote.name);
-				if let Some(tg::Location::Remote(location)) = &node.options.location
-					&& location.name == remote.name
-				{
-					node.options.location = Some(tg::Location::Local(tg::location::Local {
-						region: location.region.clone(),
-					}));
-				}
+			if let Some(node) = &mut arg.node
+				&& let Some(tg::Location::Remote(location)) = &node.options.location
+				&& location.name == remote.name
+			{
+				node.options.location = Some(tg::Location::Local(tg::location::Local {
+					region: location.region.clone(),
+				}));
 			}
 		},
-		Query::Match(arg) => {
-			arg.tokens = tokens_for_remote(&arg.tokens, &remote.name);
-		},
+		Query::Match(_) => {},
 	}
 	let (cached, query_location, time_to_live) = match &mut query {
 		Query::List(arg) => (&mut arg.cached, &mut arg.location, &mut arg.time_to_live),
@@ -262,27 +208,6 @@ fn query_with_remote(mut query: Query, remote: &Remote) -> Query {
 	*time_to_live = tg::remote::cache::TimeToLive::default();
 
 	query
-}
-
-#[must_use]
-fn tokens_for_remote(
-	tokens: &tg::authorization::Tokens,
-	remote: &str,
-) -> tg::authorization::Tokens {
-	let mut output = tg::authorization::Tokens::default();
-	for (location, tokens) in tokens.iter() {
-		let tg::Location::Remote(location) = location else {
-			continue;
-		};
-		if location.name == remote {
-			let location = tg::Location::Local(tg::location::Local {
-				region: location.region.clone(),
-			});
-			output.set(location, tokens.to_vec());
-		}
-	}
-
-	output
 }
 
 fn next_key(cursor: Option<&str>) -> tg::Result<Option<Vec<u8>>> {

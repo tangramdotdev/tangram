@@ -15,5 +15,5 @@ let path = artifact {
 	'
 }
 
-let output = tg build --no-tokens $path $http.url
+let output = tg build $path $http.url
 snapshot $output

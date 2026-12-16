@@ -9,7 +9,7 @@ impl Project {
 	pub(super) fn rename(&self, arg: rename::Arg) -> tg::Result<rename::Output> {
 		self.with_language_service(&arg.module, |context, service| {
 			let text_document = native::TextDocumentIdentifier {
-				uri: self.uri(&arg.module),
+				uri: Self::uri(&arg.module),
 			};
 			let mut params = native::RenameParams::default();
 			params.new_name = arg.new_name;
@@ -58,7 +58,7 @@ impl Project {
 								range: edit.range,
 								uri,
 							};
-							let location = self.location(&location)?;
+							let location = Self::location(&location)?;
 							let new_text = edit.new_text;
 							let edit = rename::Data { location, new_text };
 							Ok(edit)

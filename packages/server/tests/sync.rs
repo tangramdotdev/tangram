@@ -71,7 +71,6 @@ async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg
 			priority: tg::sync::Priority::Normal,
 			public: false,
 			sequence,
-			tokens: tg::authorization::Tokens::default(),
 		};
 		sender
 			.unbounded_send(Ok(tg::sync::Message::Put(tg::sync::PutMessage::Root(root))))
@@ -152,7 +151,6 @@ async fn sync_requires_exactly_one_end_of_roots_before_the_put_end() -> tg::Resu
 		priority: tg::sync::Priority::Normal,
 		public: false,
 		sequence: 0,
-		tokens: tg::authorization::Tokens::default(),
 	};
 
 	// Each invalid announcement must fail even if the transfer has no initial roots.
@@ -344,7 +342,6 @@ async fn an_initial_get_and_a_later_root_share_the_transfer() -> tg::Result<()> 
 					priority: tg::sync::Priority::Normal,
 					public: false,
 					sequence: 1,
-					tokens: tg::authorization::Tokens::default(),
 				};
 				send(PutMessage::Root(root));
 				send(PutMessage::EndRoots);
@@ -426,7 +423,6 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 			priority: tg::sync::Priority::Normal,
 			public: false,
 			sequence: u64::try_from(sequence).unwrap(),
-			tokens: tg::authorization::Tokens::default(),
 		};
 		send(PutMessage::Root(root));
 	}
@@ -447,7 +443,6 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 						let missing = tg::sync::PutMissingMessage {
 							selector: selector.clone(),
 							subject: None,
-							tokens: Vec::new(),
 						};
 						send(PutMessage::Missing(missing));
 					}
@@ -536,7 +531,6 @@ async fn a_missing_child_only_fails_the_subtree_root() -> tg::Result<()> {
 					missing = Some(tg::sync::PutMissingMessage {
 						selector: request.selector,
 						subject: request.subject,
-						tokens: Vec::new(),
 					});
 				},
 				Message::Get(GetMessage::Root(result)) => {
@@ -643,7 +637,6 @@ async fn put_root_principal_and_availability() -> tg::Result<()> {
 							priority: tg::sync::Priority::Normal,
 							selector: tg::Selector::Id(contents.clone().into()),
 							subject: node.subject,
-							tokens: tg::authorization::Tokens::default(),
 						};
 						send(GetMessage::Node(request));
 					} else {
@@ -671,7 +664,7 @@ async fn put_root_principal_and_availability() -> tg::Result<()> {
 /// The parent needs logs throughout its subtree and outputs only on the parent itself.
 #[tokio::test]
 async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg::Result<()> {
-	use tg::{authorization::permission::process::Permission, sync::Root};
+	use tg::sync::Root;
 	let config = || {
 		let mut config = Config::new();
 		config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
@@ -782,33 +775,11 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
-		let (header, destination_stream) = match peer.sync(get, from_source.boxed()).await? {
+		let (_, destination_stream) = match peer.sync(get, from_source.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
 
-		// Each token covers just the permissions requested for its process.
-		let permissions = |id: &tg::process::Id| {
-			header.tokens[&tg::Id::from(id.clone())]
-				.body
-				.permissions
-				.clone()
-		};
-		for id in [&child, &other] {
-			assert_eq!(
-				permissions(id),
-				vec![tg::authorization::Permission::Process(Permission::Node)]
-			);
-		}
-		assert_eq!(
-			permissions(&parent),
-			[
-				Permission::NodeOutputObjects,
-				Permission::Subtree,
-				Permission::SubtreeLogObjects
-			]
-			.map(tg::authorization::Permission::Process)
-		);
 		futures::try_join!(
 			forward_sync(source_stream, to_destination),
 			forward_sync(destination_stream, to_source)

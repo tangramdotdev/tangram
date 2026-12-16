@@ -53,8 +53,8 @@ impl Compiler {
 		let output = self.instance.resolve_module(arg).await.map_err(|error| {
 			tg::error!(
 				source = error,
-				import = ?import.without_token(),
-				referrer = ?referrer.without_token(),
+				import = ?import.clone(),
+				referrer = ?referrer.clone(),
 				"failed to resolve specifier relative to the module"
 			)
 		})?;

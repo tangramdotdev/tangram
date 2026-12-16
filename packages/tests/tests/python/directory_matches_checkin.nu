@@ -6,7 +6,7 @@ let local = server spawn
 
 # Check in a directory with 1,025 files.
 let entries = 0..<1_025 | each { |i| { name: ($i | into string), contents: ($i | into string) } } | transpose --header-row --as-record
-let expected = tg checkin --no-tokens (artifact $entries) | referent node
+let expected = tg checkin (artifact $entries) | referent node
 
 # Create the same directory with tg.directory.
 let path = artifact {
@@ -16,5 +16,5 @@ let path = artifact {
 			return await tg.directory(entries)
 	'
 }
-let actual = tg build --no-tokens ($path | path join test.tg.py) | referent node
+let actual = tg build ($path | path join test.tg.py) | referent node
 assert equal $actual $expected 'tg.directory must create the same directory as checkin'

@@ -23,7 +23,7 @@ impl Component {
 		if let Some(local) = &locations.local {
 			if local.current
 				&& let Some(output) = self
-					.try_touch_process_local(session, id, arg.tokens.local_authorization())
+					.try_touch_process_local(session, id)
 					.await
 					.map_err(|error| tg::error!(!error, %id, "failed to touch the process"))?
 			{
@@ -31,7 +31,7 @@ impl Component {
 			}
 
 			if let Some(output) = self
-				.try_touch_process_regions(session, id, &local.regions, &arg.tokens)
+				.try_touch_process_regions(session, id, &local.regions)
 				.await
 				.map_err(
 					|error| tg::error!(!error, %id, "failed to touch the process in another region"),
@@ -41,7 +41,7 @@ impl Component {
 		}
 
 		if let Some(output) = self
-			.try_touch_process_remotes(session, id, &locations.remotes, &arg.tokens)
+			.try_touch_process_remotes(session, id, &locations.remotes)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to touch the process in a remote"))?
 		{
@@ -55,7 +55,6 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::process::Id,
-		tokens: &[tg::authorization::Token],
 	) -> tg::Result<Option<()>> {
 		// Authorize the node permission, and get the other process permissions that the caller holds.
 		let permission = tg::authorization::Permission::Process(
@@ -64,7 +63,7 @@ impl Component {
 		let requested = tg::authorization::permission::Set::Process(
 			tg::authorization::permission::process::Set::all(),
 		);
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let output = session
 			.authorize_batch_with_required_with_exhaustive(
 				[(resource, requested)],
@@ -103,11 +102,10 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		regions: &[String],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<()>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| self.try_touch_process_region(session, id, region, tokens))
+			.map(|region| self.try_touch_process_region(session, id, region))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -133,7 +131,6 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		region: &str,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<()>> {
 		let client = session
 			.get_region_session_for_process(region)
@@ -146,7 +143,6 @@ impl Component {
 		});
 		let arg = tg::process::touch::Arg {
 			location: Some(location.clone().into()),
-			tokens: tokens.for_location(&location),
 		};
 		let Some(()) = client.try_touch_process(id, arg).await.map_err(
 			|error| tg::error!(!error, region = %region, %id, "failed to touch the process"),
@@ -162,11 +158,10 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		remotes: &[tangram_server_core::location::Remote],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<()>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| self.try_touch_process_remote(session, id, remote, tokens))
+			.map(|remote| self.try_touch_process_remote(session, id, remote))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -192,7 +187,6 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		remote: &tangram_server_core::location::Remote,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<()>> {
 		let client = session
 			.server
@@ -203,17 +197,13 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, %id, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
+
 		let arg = tg::process::touch::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens: tokens.for_location(&location),
 		};
 		let Some(()) = client.try_touch_process(id, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, %id, "failed to touch the process"),

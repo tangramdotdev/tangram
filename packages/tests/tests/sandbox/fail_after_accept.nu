@@ -26,7 +26,7 @@ let accepted = checkpoint watch runner.control.offer_boot.accepted --url $runner
 # Create a sandbox whose creation fails on the runner.
 let job = job spawn {
 	let id = job id
-	timeout 60s tg --url $url --token $root_token sandbox create --no-tokens | complete | job send --tag $id 0
+	timeout 60s tg --url $url --token $root_token sandbox create | complete | job send --tag $id 0
 }
 let hit = checkpoint wait $accepted
 let sandbox = $hit.params.sandbox

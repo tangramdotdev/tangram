@@ -17,7 +17,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let arg = tg::sandbox::destroy::Arg {
 		error: None,
 		location: sandbox.location(),
-		tokens: sandbox.tokens(),
 		wait: args.wait,
 	};
 	client

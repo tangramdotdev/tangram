@@ -5,20 +5,12 @@ export class Sandbox {
 	#location: tg.Location.Arg | null;
 	#owned: boolean;
 	#state: tg.Sandbox.Get.Output | null;
-	#tokens: tg.Authorization.Tokens;
 
 	constructor(arg: tg.Sandbox.ConstructorArg) {
 		this.#id = arg.id;
 		this.#location = arg.location ?? null;
 		this.#owned = arg.owned ?? false;
 		this.#state = arg.state ?? null;
-		this.#tokens = tg.Authorization.Tokens.fromData(arg.tokens);
-		this.#tokens.normalize();
-		if (this.#state !== null) {
-			this.#tokens.inherit(
-				tg.Authorization.Tokens.fromData(this.#state.tokens),
-			);
-		}
 	}
 
 	static create(...args: tg.Args<tg.Sandbox.Arg>): tg.Sandbox.Builder {
@@ -48,20 +40,12 @@ export class Sandbox {
 
 	/** Load the sandbox's state. */
 	async load(client = tg.client): Promise<void> {
-		let arg: tg.Sandbox.Get.Arg = { tokens: this.#tokens.toData() };
+		let arg: tg.Sandbox.Get.Arg = {};
 		if (this.#location !== null) {
 			arg.location = this.#location;
 		}
 		let output = await client.getSandbox(this.#id, arg);
-		if (
-			output.tokens !== undefined &&
-			output.tokens !== null &&
-			!tg.Authorization.Tokens.Data.isEmpty(output.tokens)
-		) {
-			let tokens = tg.Authorization.Tokens.fromData(output.tokens);
-			tokens.inherit(this.#tokens);
-			this.#tokens = tokens;
-		}
+
 		this.#location =
 			output.location === undefined || output.location === null
 				? null
@@ -153,10 +137,6 @@ export class Sandbox {
 	/** Get this sandbox's loaded state. */
 	get state(): tg.Sandbox.Get.Output | null {
 		return this.#state;
-	}
-
-	get tokens(): tg.Authorization.Tokens {
-		return this.#tokens.clone();
 	}
 
 	run<A extends tg.UnresolvedArgs<Array<tg.Value>>, O extends tg.ReturnValue>(
@@ -278,13 +258,11 @@ export namespace Sandbox {
 	export namespace Get {
 		export type Arg = {
 			location?: tg.Location.Arg | null;
-			tokens?: tg.Authorization.Tokens.Data | undefined;
 		};
 
 		export type Output = {
 			data: tg.Sandbox.Data;
 			location?: tg.Location | null;
-			tokens?: tg.Authorization.Tokens.Data | null;
 		};
 	}
 
@@ -540,7 +518,6 @@ export namespace Sandbox {
 			let state: tg.Sandbox.Get.Output = {
 				data: output.data,
 				...(output.location !== undefined ? { location: output.location } : {}),
-				...(output.tokens !== undefined ? { tokens: output.tokens } : {}),
 			};
 			return new tg.Sandbox({
 				id: output.data.id,
@@ -558,7 +535,6 @@ export namespace Sandbox {
 		location?: tg.Location.Arg | null;
 		owned?: boolean;
 		state?: tg.Sandbox.Get.Output | null;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 
 	export namespace Create {
@@ -567,7 +543,6 @@ export namespace Sandbox {
 		export type Output = {
 			data: tg.Sandbox.Data;
 			location?: tg.Location | null;
-			tokens?: tg.Authorization.Tokens.Data | null;
 		};
 	}
 

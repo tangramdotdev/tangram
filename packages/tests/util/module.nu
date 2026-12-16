@@ -20,12 +20,3 @@ export def resolve-module-background [socket: string, token: string, referrer: r
 		$output | job send --tag $job_id 0
 	}
 }
-
-# Read an object as a user through only the tokens that a resolved module carries.
-export def read-with-module-tokens [token: string, id: string, module: record] {
-	let query = $module.referent.options.tokens.local
-		| enumerate
-		| each { |entry| $'tokens[local][($entry.index)]=($entry.item | url encode --all)' }
-		| str join '&'
-	tg --token $token get $'($id)?($query)' | complete
-}

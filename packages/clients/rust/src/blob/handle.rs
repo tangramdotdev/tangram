@@ -32,7 +32,6 @@ impl Blob {
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let blob = Self::with_id(referent.node);
 		blob.state().set_location(referent.options.location);
-		blob.state().set_tokens(referent.options.tokens);
 
 		blob
 	}
@@ -66,7 +65,6 @@ impl Blob {
 	pub fn to_referent(&self) -> tg::Referent<Id> {
 		let options = tg::referent::Options {
 			location: self.state.location(),
-			tokens: self.state.collect_tokens(),
 			..tg::referent::Options::default()
 		};
 

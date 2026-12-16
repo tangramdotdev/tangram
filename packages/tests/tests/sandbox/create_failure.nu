@@ -9,7 +9,7 @@ let local = server spawn
 # Mount a directory beneath a file, whose target the sandbox process cannot create.
 let file = mktemp
 let directory = mktemp -d
-let sandbox = tg sandbox create --no-tokens --mount $'($file):/target,ro' --mount $'($directory):/target/inner,ro' | referent node
+let sandbox = tg sandbox create --mount $'($file):/target,ro' --mount $'($directory):/target/inner,ro' | referent node
 
 let output = timeout 10s tg sandbox wait $sandbox | complete
 success $output

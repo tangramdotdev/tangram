@@ -1,7 +1,7 @@
 use {
 	crate::Component,
 	dashmap::DashSet,
-	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::BoxStream},
+	futures::{FutureExt as _, StreamExt as _, stream::BoxStream},
 	num::ToPrimitive as _,
 	std::{ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
@@ -179,9 +179,9 @@ impl Component {
 				}
 				let tg::process::control::StartClientRequestArg {
 					boot,
-					mut data,
+					data,
 					lease: _,
-					mut options,
+					options,
 					sequence,
 					shortcut: shortcut_arg,
 				} = start;
@@ -204,7 +204,6 @@ impl Component {
 					},
 				};
 				parent.clone_from(&start_parent);
-				options.tokens.clear();
 
 				// Resolve the runner through the sandbox before publishing the process control service.
 				if !local_process_control
@@ -215,14 +214,14 @@ impl Component {
 				}
 				if let (Some(parent), Some(runner)) = (&parent, &runner) {
 					let sync = tg::sync::Id::with_runner(runner);
-					Self::add_process_command_sync_tokens(
+					Self::cache_process_command_sync_permissions(
 						&process_session,
 						&process_session.context.principal,
 						&tg::Principal::Process(parent.clone()),
-						&mut data,
+						&data,
 						&sync,
 					)
-					.await?;
+					.await;
 				}
 				let index_arg = IndexProcessControlArg {
 					assign: shortcut,
@@ -476,7 +475,7 @@ impl Component {
 		} = arg;
 		tangram_server_core::checkpoint!(session.server, "process.control.index.started", process = %id).await;
 		let command_objects = data.command.objects();
-		let data = data.without_location_and_tokens_except_sync();
+		let data = data.without_location();
 		let sandbox_id = data
 			.sandbox
 			.as_ref()
@@ -858,25 +857,11 @@ impl Component {
 		});
 		let mut arg = arg;
 		if let tg::process::control::Mode::Start(start) = &mut arg.mode {
-			start.options.tokens = start.options.tokens.for_location(&destination);
 			let data = &mut start.data;
-			data.command.options.tokens = data.command.options.tokens.for_location(&destination);
 			if let tg::Either::Left(command) = &mut data.command.node {
 				**command = command.as_ref().clone().for_location(&destination);
 			}
 		}
-		let stream = stream
-			.map_ok(move |mut message| {
-				if let tg::process::control::ClientMessage::Request(request) = &mut message
-					&& let tg::process::control::ClientRequestArg::Start(start) = &mut request.arg
-				{
-					start.options.tokens = start.options.tokens.for_location(&destination);
-					start.data.command.options.tokens =
-						start.data.command.options.tokens.for_location(&destination);
-				}
-				message
-			})
-			.boxed();
 		let arg = tg::process::control::Arg {
 			location: Some(
 				tg::Location::Local(tg::location::Local {

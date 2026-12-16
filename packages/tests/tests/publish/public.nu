@@ -32,9 +32,9 @@ tg --url $remote.url --token $alice.token index
 
 with-env { TANGRAM_CONFIG: $config } {
 	let main_id = tg --url $remote.url tag get main/1.0.0 | from json | get target.id
-	let main = tg --url $remote.url get --no-tokens --depth=inf --blobs $main_id
+	let main = tg --url $remote.url get --depth=inf --blobs $main_id
 	assert ($main | str contains 'import dep')
 	let dependency_id = tg --url $remote.url tag get dep/1.0.0 | from json | get target.id
-	let dependency = tg --url $remote.url get --no-tokens --depth=inf --blobs $dependency_id
+	let dependency = tg --url $remote.url get --depth=inf --blobs $dependency_id
 	assert ($dependency | str contains 'public dependency')
 }

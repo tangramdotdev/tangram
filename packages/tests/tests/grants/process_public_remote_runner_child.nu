@@ -36,7 +36,7 @@ let path = artifact {
 			arg.public = true;
 			const output = await tg.Progress.lastOutput(await tg.client.spawnProcess(arg));
 			const location = output.location === undefined || output.location === null ? null : tg.Location.Arg.fromLocation(output.location);
-			const outcome = await tg.client.waitProcess(output.process, { lease: output.lease, location, tokens: output.tokens });
+			const outcome = await tg.client.waitProcess(output.process, { lease: output.lease, location });
 			if (outcome.exit !== 0) {
 				throw new Error("the child failed");
 			}
@@ -47,7 +47,7 @@ let path = artifact {
 		}
 	'
 }
-let process = tg --url $local.url build --no-tokens --remote --detach $path | referent node
+let process = tg --url $local.url build --remote --detach $path | referent node
 let wait = tg --url $local.url wait $process | complete
 success $wait 'the parent should wait on its child'
 let outcome = $wait.stdout | from json

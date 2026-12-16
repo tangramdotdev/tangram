@@ -9,7 +9,7 @@ let remote = server spawn --name remote --config {
 let local = server spawn --name local --config {
 	remotes: { default: { token: $root_token, url: $remote.url } },
 }
-let file = tg --url $local.url put --no-tokens 'tg.file("hello")' | referent node
+let file = tg --url $local.url put 'tg.file("hello")' | referent node
 
 let first = tg --url $remote.url --token $root_token checkpoint watch --panic sync.request.response | from json | get watch
 let second = tg --url $remote.url --token $root_token checkpoint watch --panic sync.request.response | from json | get watch

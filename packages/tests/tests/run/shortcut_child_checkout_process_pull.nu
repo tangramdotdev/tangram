@@ -47,7 +47,6 @@ let path = artifact {
 				let outcome = await tg.client.waitProcess(output.process, {
 					lease: output.lease ?? null,
 					location: output.location == null ? null : tg.Location.Arg.fromLocation(output.location),
-					tokens: output.tokens ?? {},
 				});
 				tg.assert(outcome.exit === 0);
 				return;

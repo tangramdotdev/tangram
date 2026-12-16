@@ -21,7 +21,7 @@ let path = artifact {
 	'
 }
 
-let id = tg build --no-tokens --detach $path | referent node
+let id = tg build --detach $path | referent node
 let output = tg output $id | complete
 success $output
 assert equal ($output.stdout | str trim) '"done"'
