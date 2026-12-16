@@ -1,6 +1,7 @@
 mod key;
 
-pub(super) use key::{Key, Kind, UsageKind};
+pub(super) use key::{Key, Kind};
+pub(super) use tangram_index::update::UsageKind;
 
 use {
 	super::{Db, Index, Kind as KeyKind, Request},

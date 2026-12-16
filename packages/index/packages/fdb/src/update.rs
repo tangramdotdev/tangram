@@ -2,7 +2,8 @@ mod key;
 #[cfg(test)]
 mod tests;
 
-pub(super) use key::{Key, Kind, StorageAndMetadataSource, UsageKind};
+pub(super) use key::{Key, Kind, StorageAndMetadataSource};
+pub(super) use tangram_index::update::UsageKind;
 
 use {
 	super::{Index, Kind as KeyKind},

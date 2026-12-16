@@ -2263,36 +2263,7 @@ fn pack_update_kind<W: std::io::Write>(
 ) -> std::io::Result<fdbt::VersionstampOffset> {
 	match kind {
 		crate::update::Kind::Permission(subject) => subject.to_string().pack(w, tuple_depth),
-		crate::update::Kind::Usage(kind) => match kind {
-			crate::update::UsageKind::Clean(account) => {
-				let mut offset = 1i32.pack(w, tuple_depth)?;
-				offset += account.id().to_bytes().as_ref().pack(w, tuple_depth)?;
-				Ok(offset)
-			},
-			crate::update::UsageKind::CleanAll => 2i32.pack(w, tuple_depth),
-			crate::update::UsageKind::Propagate {
-				account,
-				touched_at,
-			} => {
-				let mut offset = 3i32.pack(w, tuple_depth)?;
-				offset += account.id().to_bytes().as_ref().pack(w, tuple_depth)?;
-				offset += touched_at.pack(w, tuple_depth)?;
-				Ok(offset)
-			},
-			crate::update::UsageKind::Put {
-				account,
-				permissions,
-				touched_at,
-			} => {
-				let mut offset = 0i32.pack(w, tuple_depth)?;
-				offset += account.id().to_bytes().as_ref().pack(w, tuple_depth)?;
-				let permissions =
-					tangram_serialize::to_vec(permissions).map_err(std::io::Error::other)?;
-				offset += permissions.as_slice().pack(w, tuple_depth)?;
-				offset += touched_at.pack(w, tuple_depth)?;
-				Ok(offset)
-			},
-		},
+		crate::update::Kind::Usage(kind) => kind.pack(w, tuple_depth),
 	}
 }
 
@@ -2316,62 +2287,7 @@ fn unpack_update_kind(
 			"invalid usage aggregation update kind".into(),
 		)),
 		tangram_index::update::Kind::UsagePropagation => {
-			let (input, kind): (_, i32) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-			let (input, kind) = match kind {
-				0 | 3 => {
-					let (input, account): (_, Vec<u8>) =
-						fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-					let account = tg::Id::from_slice(&account)
-						.map_err(|_| fdbt::PackError::Message("invalid usage account".into()))?;
-					let account = tangram_index::usage::Account::try_from(account)
-						.map_err(|_| fdbt::PackError::Message("invalid usage account".into()))?;
-					match kind {
-						0 => {
-							let (input, bytes): (_, Vec<u8>) =
-								fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-							let permissions =
-								tangram_serialize::from_slice(&bytes).map_err(|_| {
-									fdbt::PackError::Message("invalid storage permissions".into())
-								})?;
-							let (input, touched_at): (_, i64) =
-								fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-							(
-								input,
-								crate::update::UsageKind::Put {
-									account,
-									permissions,
-									touched_at,
-								},
-							)
-						},
-						3 => {
-							let (input, touched_at): (_, i64) =
-								fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-							(
-								input,
-								crate::update::UsageKind::Propagate {
-									account,
-									touched_at,
-								},
-							)
-						},
-						_ => unreachable!(),
-					}
-				},
-				1 => {
-					let (input, account): (_, Vec<u8>) =
-						fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-					let account = tg::Id::from_slice(&account)
-						.map_err(|_| fdbt::PackError::Message("invalid usage account".into()))?;
-					let account = tangram_index::usage::Account::try_from(account)
-						.map_err(|_| fdbt::PackError::Message("invalid usage account".into()))?;
-					(input, crate::update::UsageKind::Clean(account))
-				},
-				2 => (input, crate::update::UsageKind::CleanAll),
-				_ => {
-					return Err(fdbt::PackError::Message("invalid usage update kind".into()));
-				},
-			};
+			let (input, kind) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 			Ok((input, crate::update::Kind::Usage(kind)))
 		},
 	}

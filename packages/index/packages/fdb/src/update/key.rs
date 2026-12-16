@@ -76,20 +76,5 @@ pub enum StorageAndMetadataSource {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Kind {
 	Permission(tg::authorization::Subject),
-	Usage(UsageKind),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum UsageKind {
-	Clean(tangram_index::usage::Account),
-	CleanAll,
-	Propagate {
-		account: tangram_index::usage::Account,
-		touched_at: i64,
-	},
-	Put {
-		account: tangram_index::usage::Account,
-		permissions: tg::authorization::permission::Set,
-		touched_at: i64,
-	},
+	Usage(tangram_index::update::UsageKind),
 }

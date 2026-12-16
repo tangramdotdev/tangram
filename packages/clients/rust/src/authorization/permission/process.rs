@@ -119,6 +119,17 @@ impl Set {
 		)
 	}
 
+	/// The bit positions are part of the index key format.
+	#[must_use]
+	pub fn bits(self) -> u16 {
+		self.0
+	}
+
+	#[must_use]
+	pub fn from_bits(bits: u16) -> Option<Self> {
+		(bits & !Self::all().0 == 0).then_some(Self(bits))
+	}
+
 	#[must_use]
 	pub fn empty() -> Self {
 		Self::default()
