@@ -138,12 +138,7 @@ fn required_updates_cover_only_what_the_items_are_missing() {
 	let expected = BTreeSet::from([tg::index::Update::StorageAndMetadata]);
 	assert_eq!(Component::required_updates(&items, &lmdb, false), expected);
 
-	// A missing object or process permission requires storage updates only on FoundationDB or for a root proof.
-	let process = item(
-		tg::process::Id::new().into(),
-		permission::Set::Process(permission::process::Set::SUBTREE),
-		tg::storage::Set::Process(tg::process::storage::Set::empty()),
-	);
+	// Object permissions can depend on an object put in FoundationDB.
 	let both = BTreeSet::from([
 		tg::index::Update::Permission,
 		tg::index::Update::StorageAndMetadata,
@@ -153,8 +148,30 @@ fn required_updates_cover_only_what_the_items_are_missing() {
 	assert_eq!(Component::required_updates(&items, &lmdb, false), expected);
 	assert_eq!(Component::required_updates(&items, &lmdb, true), both);
 	assert_eq!(Component::required_updates(&items, &fdb, false), both);
-	let items = [sandbox, process];
+
+	// Process node and subtree permissions can derive from other processes without object storage.
+	for permissions in [
+		permission::process::Set::NODE,
+		permission::process::Set::SUBTREE,
+	] {
+		let process = item(
+			tg::process::Id::new().into(),
+			permission::Set::Process(permissions),
+			tg::storage::Set::Process(tg::process::storage::Set::empty()),
+		);
+		let items = [sandbox.clone(), process];
+		assert_eq!(Component::required_updates(&items, &lmdb, false), expected);
+		assert_eq!(Component::required_updates(&items, &lmdb, true), both);
+		assert_eq!(Component::required_updates(&items, &fdb, false), expected);
+	}
+
+	// Process output permissions can depend on the storage update for an object put.
+	let process = item(
+		tg::process::Id::new().into(),
+		permission::Set::Process(permission::process::Set::NODE_OUTPUT_OBJECTS),
+		tg::storage::Set::Process(tg::process::storage::Set::empty()),
+	);
+	let items = [process];
 	assert_eq!(Component::required_updates(&items, &lmdb, false), expected);
-	assert_eq!(Component::required_updates(&items, &lmdb, true), both);
 	assert_eq!(Component::required_updates(&items, &fdb, false), both);
 }

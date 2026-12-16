@@ -14,7 +14,7 @@ use {
 		prelude::*,
 	},
 	tangram_index::prelude::*,
-	tangram_server_core::{Session, verify::ProvenSync},
+	tangram_server_core::{Session, clock::Clock, verify::ProvenSync},
 };
 
 type Answer<'a> = (
@@ -35,7 +35,7 @@ pub(super) struct Delegation {
 	target: tg::Id,
 }
 
-struct Live<'a> {
+struct SyncVerification<'a> {
 	cancel: Vec<Vec<AbortHandle>>,
 	items: Vec<Item>,
 	requests: FuturesUnordered<BoxFuture<'a, Option<Answer<'a>>>>,
@@ -111,13 +111,14 @@ pub(super) async fn verify(
 		},
 	};
 	let ack = tokio::sync::Notify::new();
-	let mut live = Live::new(session, items, &candidates, &finished, &ack);
-	let wait = search || !live.requests.is_empty();
+	let clock = &session.server.clock;
+	let mut verification = SyncVerification::new(session, items, &candidates, &finished, &ack);
+	let wait = search || !verification.requests.is_empty();
 
 	// Search immediately for items without a live request while the sync answers the others.
 	let (immediate, mut delayed): (Vec<_>, Vec<_>) = Component::unproven(items)
 		.into_iter()
-		.partition(|&position| live.cancel[position].is_empty());
+		.partition(|&position| verification.cancel[position].is_empty());
 	let delay = session.server.config.verification.permissions.delay;
 	let start = tokio::time::Instant::now();
 	if !immediate.is_empty() {
@@ -136,19 +137,19 @@ pub(super) async fn verify(
 			}
 			Ok(())
 		};
-		if let Err(source) = live.race(session, initial).await {
+		if let Err(source) = verification.race(clock, initial).await {
 			error = Some(source);
 		}
-		live.merge(items);
+		verification.merge(items);
 	}
 
 	// Give the outstanding syncs time to prove availability before searching.
-	if !live.requests.is_empty() {
+	if !verification.requests.is_empty() {
 		let remaining = delay.saturating_sub(start.elapsed());
 		if !remaining.is_zero() {
-			let _ = tokio::time::timeout(remaining, live.resolve(session)).await;
+			let _ = tokio::time::timeout(remaining, verification.resolve(clock)).await;
 		}
-		live.merge(items);
+		verification.merge(items);
 	}
 	delayed.retain(|&position| !items[position].proven());
 	if search && !delayed.is_empty() {
@@ -158,10 +159,10 @@ pub(super) async fn verify(
 			.filter(|d| delayed.binary_search(&d.position).is_ok())
 			.collect::<Vec<_>>();
 		let initial = Component::verify_initial(session, items, None, &delayed, &group);
-		if let Err(source) = live.race(session, initial).await {
+		if let Err(source) = verification.race(clock, initial).await {
 			error = Some(source);
 		}
-		live.merge(items);
+		verification.merge(items);
 	}
 	if items.iter().all(Item::proven) {
 		return Ok(());
@@ -172,38 +173,41 @@ pub(super) async fn verify(
 
 	// Wait for indexing only after the initial search leaves an item unproven.
 	loop {
-		let retry = async {
-			ack.notified().now_or_never();
-			Component::await_indexing(session, items, None, &remaining).await?;
-			Ok(())
-		};
-		if let Err(source) = live.race(session, retry).await {
+		ack.notified().now_or_never();
+		let result = verification
+			.retry(
+				clock,
+				items,
+				async |items| Component::await_writes(session, items, None, &remaining).await,
+				async |items| Component::await_updates(session, items, None, &remaining).await,
+			)
+			.await;
+		if let Err(source) = result {
 			error = Some(source);
 		}
-		live.merge(items);
 		if items.iter().all(Item::proven) {
 			return Ok(());
 		}
 		if search {
 			let final_ = component.verify_final(session, items, None, &remaining);
-			if let Err(source) = live.race(session, final_).await {
+			if let Err(source) = verification.race(clock, final_).await {
 				error = Some(source);
 			}
-			live.merge(items);
+			verification.merge(items);
 			if items.iter().all(Item::proven) {
 				return Ok(());
 			}
 		}
-		if live.requests.is_empty() && ack.notified().now_or_never().is_none() {
+		if verification.requests.is_empty() && ack.notified().now_or_never().is_none() {
 			break;
 		}
 
 		// Retry when a reconnect replaces the graph after the last index wait started.
 		tokio::select! {
-			() = live.resolve(session) => {},
+			() = verification.resolve(clock) => {},
 			() = ack.notified() => {},
 		}
-		live.merge(items);
+		verification.merge(items);
 		if items.iter().all(Item::proven) {
 			return Ok(());
 		}
@@ -215,7 +219,7 @@ pub(super) async fn verify(
 	Ok(())
 }
 
-impl<'a> Live<'a> {
+impl<'a> SyncVerification<'a> {
 	fn new(
 		session: &'a Session,
 		items: &[Item],
@@ -271,15 +275,37 @@ impl<'a> Live<'a> {
 		}
 	}
 
+	async fn retry(
+		&mut self,
+		clock: &Clock,
+		items: &mut [Item],
+		writes: impl AsyncFnOnce(&mut [Item]) -> tg::Result<()>,
+		updates: impl AsyncFnOnce(&mut [Item]) -> tg::Result<()>,
+	) -> tg::Result<()> {
+		// Combine the sync replies and the indexed writes before choosing the remaining update queues.
+		let result = self.race(clock, writes(items)).await;
+		self.merge(items);
+		result?;
+		if items.iter().all(Item::proven) {
+			return Ok(());
+		}
+
+		// Let the syncs finish the remaining items while the index applies the updates.
+		let result = self.race(clock, updates(items)).await;
+		self.merge(items);
+		result?;
+		Ok(())
+	}
+
 	async fn race(
 		&mut self,
-		session: &Session,
+		clock: &Clock,
 		index: impl Future<Output = tg::Result<()>>,
 	) -> tg::Result<()> {
 		tokio::pin!(index);
 		tokio::select! {
 			biased;
-			() = self.resolve(session) => {
+			() = self.resolve(clock) => {
 				if self.items.iter().all(Item::proven) {
 					return Ok(());
 				}
@@ -289,13 +315,13 @@ impl<'a> Live<'a> {
 		}
 	}
 
-	async fn resolve(&mut self, session: &Session) {
+	async fn resolve(&mut self, clock: &Clock) {
 		while let Some(response) = self.requests.next().await {
 			let Some((d, result)) = response else {
 				continue;
 			};
 			let item = &mut self.items[d.position];
-			let now = session.server.clock.unix_timestamp();
+			let now = clock.unix_timestamp();
 			if d.expires_at >= now {
 				match result {
 					Ok(Some(output)) => {
@@ -807,26 +833,63 @@ pub(super) async fn search_index(
 mod tests {
 	use super::*;
 
-	#[test]
-	fn mixed_proofs_cancel_the_remaining_requests() {
+	#[tokio::test]
+	async fn mixed_proofs_skip_updates_and_cancel_the_remaining_requests() {
 		let (first, _) = example(true);
-		let (second, delegation) = example(true);
+		let (second, mut delegation) = example(true);
+		delegation.position = 1;
+		delegation.expires_at = i64::MAX;
 		let mut items = vec![first, second];
 		let (pending, handle) = abortable(futures::future::pending::<Answer<'_>>());
-		let mut live = Live {
+		let mut verification = SyncVerification {
 			cancel: vec![vec![handle], Vec::new()],
 			items: items.clone(),
 			requests: FuturesUnordered::new(),
 		};
-		live.requests.push(pending.map(Result::ok).boxed());
+		verification.requests.push(pending.map(Result::ok).boxed());
 		let subtree = Permission::Object(Object::Subtree);
-		items[0].insert_permissions(&[subtree]);
-		delegation.apply(&mut live.items[1], &[subtree], None, 0);
-		live.merge(&mut items);
+
+		// Answer the second item through the sync while the first still has a pending request.
+		let body = Body {
+			expires_at: delegation.expires_at,
+			permissions: vec![subtree],
+			resource: delegation.target.clone(),
+			root: None,
+			subject: None,
+			sync: None,
+		};
+		let output = tg::sync::service::ObjectOutput {
+			permissions: tg::authorization::permission::object::Set::SUBTREE,
+			storage: tg::object::storage::Set::empty(),
+			tokens: vec![body],
+		};
+		let answer = Some((
+			&delegation,
+			Ok(Some(tg::sync::service::Output::Object(output))),
+		));
+		verification
+			.requests
+			.push(futures::future::ready(answer).boxed());
+
+		// Prove the first item with the write and finish without waiting for any derived updates.
+		let clock = Clock::new(None, None);
+		verification
+			.retry(
+				&clock,
+				&mut items,
+				async |items| {
+					items[0].insert_permissions(&[subtree]);
+					Ok(())
+				},
+				async |_| panic!("the combined proofs already satisfy both items"),
+			)
+			.await
+			.unwrap();
 		assert!(items.iter().all(Item::proven));
-		assert!(live.items.iter().all(Item::proven));
+		assert!(verification.items.iter().all(Item::proven));
 		assert!(
-			live.requests
+			verification
+				.requests
 				.next()
 				.now_or_never()
 				.unwrap()

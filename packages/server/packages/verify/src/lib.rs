@@ -250,7 +250,8 @@ impl Component {
 			return Ok(());
 		}
 
-		Self::await_indexing(session, items, subject, delegations).await?;
+		Self::await_writes(session, items, subject, delegations).await?;
+		Self::await_updates(session, items, subject, delegations).await?;
 		self.verify_final(session, items, subject, delegations)
 			.await?;
 
@@ -401,7 +402,7 @@ impl Component {
 		}
 	}
 
-	async fn await_indexing(
+	async fn await_writes(
 		session: &Session,
 		items: &mut [Item],
 		subject: Option<&tg::authorization::Subject>,
@@ -413,6 +414,15 @@ impl Component {
 		Self::read_storage(session, items).await?;
 		delegation::direct(session, items, subject, delegations).await?;
 
+		Ok(())
+	}
+
+	async fn await_updates(
+		session: &Session,
+		items: &mut [Item],
+		subject: Option<&tg::authorization::Subject>,
+		delegations: &[&delegation::Delegation],
+	) -> tg::Result<()> {
 		// A token signed for root can prove permissions through the signed resource's storage.
 		let now = session.server.clock.unix_timestamp();
 		let root_storage = delegations
@@ -445,20 +455,26 @@ impl Component {
 			updates.insert(tg::index::Update::StorageAndMetadata);
 		}
 		for item in items {
-			// FoundationDB resumes permission derivation from the storage update for an object put.
-			let missing = item.missing_permissions();
-			let derived = match missing {
-				Set::Object(set) => !set.is_empty(),
-				Set::Process(set) => {
-					!tg::authorization::permission::process::Set::PARENT.contains(set)
+			// Only object permissions and process permissions covering objects can depend on an object put in FoundationDB.
+			let objects = match item.missing_permissions() {
+				Set::Object(set) if !set.is_empty() => {
+					updates.insert(tg::index::Update::Permission);
+					true
+				},
+				Set::Process(mut set) => {
+					use tg::authorization::permission::process::Set;
+					set.remove(Set::PARENT);
+					if !set.is_empty() {
+						updates.insert(tg::index::Update::Permission);
+					}
+					set.remove(Set::NODE);
+					set.remove(Set::SUBTREE);
+					!set.is_empty()
 				},
 				_ => false,
 			};
-			if derived {
-				updates.insert(tg::index::Update::Permission);
-				if matches!(index, tangram_server_core::config::Index::Fdb(_)) {
-					updates.insert(tg::index::Update::StorageAndMetadata);
-				}
+			if objects && matches!(index, tangram_server_core::config::Index::Fdb(_)) {
+				updates.insert(tg::index::Update::StorageAndMetadata);
 			}
 
 			// Wait for storage updates only if the item needs more than the node's own storage, which comes from writes.
