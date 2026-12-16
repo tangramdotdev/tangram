@@ -1,23 +1,13 @@
 use {
 	super::{EnqueueSandboxRequestArg, Scheduler},
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
 	tangram_index::prelude::*,
 };
 
 /// Await indexing, so that the index has applied every write that was acknowledged before.
 pub(super) async fn index(server: &tangram_server_core::Server) -> tg::Result<()> {
 	let session = server.session(&server.context);
-	server
-		.components
-		.indexer
-		.index(&session, tg::index::Arg::default())
-		.await
-		.map_err(|error| tg::error!(!error, "failed to index"))?
-		.try_last()
-		.await
-		.map_err(|error| tg::error!(!error, "failed to index"))?;
-
+	session.wait_for_index_writes().await?;
 	Ok(())
 }
 

@@ -5,10 +5,7 @@ use {
 	num::ToPrimitive as _,
 	std::{ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
-	tangram_futures::{
-		stream::{Ext as _, TryExt as _},
-		task::Task,
-	},
+	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{
 		body::Boxed as BoxBody,
 		request::Ext as _,
@@ -161,14 +158,7 @@ impl Component {
 		match arg.mode {
 			tg::process::control::Mode::Resume { .. } => {
 				if local_process_control {
-					process_session
-						.server
-						.components
-						.indexer
-						.index(&process_session, tg::index::Arg::default())
-						.await?
-						.try_last()
-						.await?;
+					process_session.wait_for_index_writes().await?;
 				}
 				let process = self.get_process_from_index(&process_session, &id).await?;
 				process

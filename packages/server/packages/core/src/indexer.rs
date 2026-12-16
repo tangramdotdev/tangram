@@ -1,8 +1,9 @@
 use {
 	crate::{Server, Session, database::Transaction},
 	futures::{future::BoxFuture, stream::BoxStream},
-	std::{ops::ControlFlow, time::Duration},
+	std::{collections::BTreeSet, ops::ControlFlow, time::Duration},
 	tangram_client::prelude::*,
+	tangram_futures::stream::TryExt as _,
 	tangram_http::body::Boxed as BoxBody,
 };
 
@@ -102,5 +103,22 @@ impl EnqueueArg {
 			archive: crate::archive::write::Arg::default(),
 			index,
 		}
+	}
+}
+
+impl Session {
+	/// Wait for the indexers to apply pending writes without waiting for derived updates.
+	pub async fn wait_for_index_writes(&self) -> tg::Result<()> {
+		let arg = tg::index::Arg {
+			updates: Some(BTreeSet::new()),
+			..Default::default()
+		};
+		self.index(arg)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to index"))?
+			.try_last()
+			.await
+			.map_err(|error| tg::error!(!error, "failed to index"))?;
+		Ok(())
 	}
 }

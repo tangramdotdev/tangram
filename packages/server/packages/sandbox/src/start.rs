@@ -2,7 +2,6 @@ use {
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _, stream::FuturesUnordered},
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
 	tangram_http::{
 		body::Boxed as BoxBody,
 		request::Ext as _,
@@ -247,12 +246,8 @@ impl Component {
 				let indexed = match output.indexed {
 					Some(indexed) if stopped(&indexed) => Some(indexed),
 					_ => {
-						// Await indexing, because the holder's write of the stop may not be applied yet.
-						session
-							.index(tg::index::Arg::default())
-							.await?
-							.try_last()
-							.await?;
+						// Await the index writes, because the holder's write of the stop may not be applied yet.
+						session.wait_for_index_writes().await?;
 						self.try_get_sandbox_from_index(session, id).await?
 					},
 				};

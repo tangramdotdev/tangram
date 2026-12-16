@@ -11,10 +11,7 @@ use {
 		},
 	},
 	tangram_client::prelude::*,
-	tangram_futures::{
-		stream::{Ext as _, TryExt as _},
-		task::Task,
-	},
+	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
 	tangram_index::prelude::*,
 	tangram_messenger::Messenger as _,
@@ -711,16 +708,7 @@ impl Component {
 			.map(|(id, _)| id.clone())
 			.collect::<Vec<_>>();
 		if !unrecorded.is_empty() {
-			session
-				.server
-				.components
-				.indexer
-				.index(session, tg::index::Arg::default())
-				.await
-				.map_err(|error| tg::error!(!error, "failed to index"))?
-				.try_last()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to index"))?;
+			session.wait_for_index_writes().await?;
 			let mut read = session
 				.server
 				.index
