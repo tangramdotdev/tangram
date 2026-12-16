@@ -263,7 +263,7 @@ impl Component {
 		output: &Output,
 		lease: tg::process::Lease,
 	) -> tg::Result<tg::runner::control::Process> {
-		// Include only direct proofs so that a command can start while its objects are uploading.
+		// Include only direct permissions so that a command can start while its objects are uploading.
 		let objects = output.data.command.objects();
 		let mut requested = tg::authorization::permission::object::Set::NODE;
 		requested.insert(tg::authorization::permission::object::Set::SUBTREE);
@@ -282,14 +282,15 @@ impl Component {
 			required: None,
 			search: false,
 		};
-		let proofs = session
+		let authorizations = session
 			.server
 			.authorize_batch(&session.context, args, arg)
 			.boxed()
 			.await?;
-		let command_permissions = std::iter::zip(objects, proofs)
-			.filter_map(|(object, proof)| {
-				let tg::authorization::permission::Set::Object(permissions) = proof.permissions
+		let command_permissions = std::iter::zip(objects, authorizations)
+			.filter_map(|(object, authorization)| {
+				let tg::authorization::permission::Set::Object(permissions) =
+					authorization.permissions
 				else {
 					unreachable!()
 				};
