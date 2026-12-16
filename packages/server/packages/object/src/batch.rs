@@ -230,25 +230,30 @@ impl Component {
 		self.put_object_batch_and_index(&session.server, put_args, index_arg)
 			.await?;
 
-		let objects = arg
-			.objects
-			.into_iter()
-			.map(|object| {
-				let permission = if subtree_objects.contains(&object.id) {
-					tg::authorization::permission::object::Permission::Subtree
-				} else {
-					tg::authorization::permission::object::Permission::Node
-				};
-				let token = session.server.components.authorization.create_token(
-					session,
+		let mut objects = Vec::with_capacity(arg.objects.len());
+		for object in arg.objects {
+			let permission = if subtree_objects.contains(&object.id) {
+				tg::authorization::permission::object::Permission::Subtree
+			} else {
+				tg::authorization::permission::object::Permission::Node
+			};
+			session
+				.cache_permissions(
 					object.id.clone().into(),
 					vec![tg::authorization::Permission::Object(permission)],
-					permission_expires_at,
-				)?;
-				let object = tg::Referent::with_node_and_local_tokens(object.id, token);
-				Ok(object)
-			})
-			.collect::<tg::Result<_>>()?;
+					None,
+					Some(permission_expires_at),
+				)
+				.await;
+			let token = session.server.components.authorization.create_token(
+				session,
+				object.id.clone().into(),
+				vec![tg::authorization::Permission::Object(permission)],
+				permission_expires_at,
+			)?;
+			let object = tg::Referent::with_node_and_local_tokens(object.id, token);
+			objects.push(object);
+		}
 
 		Ok(tg::object::batch::Output { objects })
 	}

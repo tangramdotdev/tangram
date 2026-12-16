@@ -200,6 +200,14 @@ impl Component {
 		self.put_object_and_index(&session.server, put_arg, arg)
 			.await?;
 
+		session
+			.cache_permissions(
+				id.clone().into(),
+				vec![tg::authorization::Permission::Object(permission)],
+				None,
+				Some(permission_expires_at),
+			)
+			.await;
 		let token = session.server.components.authorization.create_token(
 			session,
 			id.clone().into(),

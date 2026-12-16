@@ -1,5 +1,5 @@
 use {
-	crate::Server,
+	crate::{Server, Session},
 	futures::StreamExt as _,
 	std::{ops::ControlFlow, sync::OnceLock},
 	tangram_client::prelude::*,
@@ -146,6 +146,31 @@ impl Server {
 		self.clock
 			.unix_timestamp()
 			.saturating_add_unsigned(time_to_live.as_secs())
+	}
+}
+
+impl Session {
+	pub async fn cache_permissions(
+		&self,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		sync: Option<Sync>,
+		expires_at: Option<i64>,
+	) {
+		let key = Key {
+			principal: self.context.principal.clone(),
+			resource,
+		};
+		let end = self.server.permission_expiration(&key.resource);
+		let entry = Entry {
+			expires_at: expires_at.map_or(end, |expires_at| end.min(expires_at)),
+			permissions,
+			sync,
+		};
+		self.server
+			.authorization_cache
+			.insert(key, entry, self.server.clock.unix_timestamp())
+			.await;
 	}
 }
 
