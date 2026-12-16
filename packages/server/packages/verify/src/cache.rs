@@ -19,7 +19,7 @@ impl Component {
 		search: bool,
 		defer_sync_errors: bool,
 	) -> tg::Result<()> {
-		// Apply the local proofs before looking up permissions in the index.
+		// Apply the cached permissions before looking up permissions in the index.
 		let cache = &session.server.authorization_cache;
 		let mut delegations = delegation::collect(session, items);
 		let mut seen = BTreeSet::new();
@@ -82,7 +82,7 @@ impl Component {
 					return verify.await;
 				}
 
-				// Continue polling during the search. Reconsider only newly arrived proofs.
+				// Continue polling during the search. Reconsider only new permissions.
 				let read = async {
 					loop {
 						let batch = keys.iter().map(|(_, key)| key.clone()).collect();
@@ -226,7 +226,7 @@ mod tests {
 	}
 
 	#[test]
-	fn conditional_permissions_require_proof_and_hits_are_not_reissued() {
+	fn conditional_permissions_require_verification_and_hits_are_not_reissued() {
 		let mut item = object();
 		let mut delegations = Vec::new();
 		let sync = Sync {

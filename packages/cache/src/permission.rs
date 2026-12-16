@@ -62,7 +62,7 @@ pub struct Sync {
 }
 
 impl Entry {
-	/// Keep the longest expiration for identical permissions from the same proof.
+	/// Keep the longest expiration for identical permissions with the same sync.
 	pub fn merge_into(self, entries: &mut Vec<Self>) {
 		if let Some(entry) = entries
 			.iter_mut()

@@ -10,6 +10,15 @@ pub(super) struct Statements {
 	put: scylla::statement::prepared::PreparedStatement,
 }
 
+#[derive(tangram_serialize::Deserialize, tangram_serialize::Serialize)]
+struct Permissions {
+	#[tangram_serialize(id = 0)]
+	permissions: Vec<tg::authorization::Permission>,
+
+	#[tangram_serialize(id = 1)]
+	sync: Option<tangram_cache::permission::Sync>,
+}
+
 impl Cache {
 	pub async fn get_permissions_batch(
 		&self,
@@ -33,19 +42,25 @@ impl Cache {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the permissions"))?;
 		let mut rows = pager
-			.rows_stream::<(Vec<u8>,)>()
+			.rows_stream::<(Vec<u8>, i64)>()
 			.map_err(|error| tg::error!(!error, "failed to get the permission rows"))?;
 		let mut entries = Vec::new();
-		while let Some((bytes,)) = rows
+		while let Some((bytes, expires_at)) = rows
 			.try_next()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to read a permission row"))?
 		{
-			let entry = tangram_serialize::from_slice::<Entry>(&bytes)
-				.map_err(|error| tg::error!(!error, "failed to deserialize the permission"))?;
-			if entry.expires_at > now {
-				entry.merge_into(&mut entries);
+			if expires_at <= now {
+				continue;
 			}
+			let Permissions { permissions, sync } = tangram_serialize::from_slice(&bytes)
+				.map_err(|error| tg::error!(!error, "failed to deserialize the permission"))?;
+			let entry = Entry {
+				expires_at,
+				permissions,
+				sync,
+			};
+			entries.push(entry);
 		}
 		Ok(entries)
 	}
@@ -72,10 +87,17 @@ impl Cache {
 			.map_err(|error| tg::error!(!error, "invalid permission ttl"))?;
 		let key = tangram_serialize::to_vec(&key)
 			.map_err(|error| tg::error!(!error, "failed to serialize the permission key"))?;
-		let proof = tangram_serialize::to_vec(&entry)
+		let permissions = Permissions {
+			permissions: entry.permissions,
+			sync: entry.sync,
+		};
+		let permissions = tangram_serialize::to_vec(&permissions)
 			.map_err(|error| tg::error!(!error, "failed to serialize the permission"))?;
 		self.session
-			.execute_unpaged(&self.statements.permission.put, (key, proof, time_to_live))
+			.execute_unpaged(
+				&self.statements.permission.put,
+				(key, permissions, entry.expires_at, time_to_live),
+			)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to put the permission"))?;
 		Ok(())
@@ -89,12 +111,12 @@ impl Statements {
 	) -> tg::Result<Self> {
 		let mut get = prepare(
 			session,
-			"select proof from permission_cache where principal_resource = ?",
+			"select permissions_sync, expires_at from permissions where principal_resource = ?",
 		)
 		.await?;
 		let mut put = prepare(
 			session,
-			"insert into permission_cache (principal_resource, proof) values (?, ?) using ttl ?",
+			"insert into permissions (principal_resource, permissions_sync, expires_at) values (?, ?, ?) using ttl ?",
 		)
 		.await?;
 		if let Some(handle) = execution_profile {

@@ -76,7 +76,7 @@ mod tests {
 	}
 
 	async fn check_permissions(cache: &Cache) -> tg::Result<()> {
-		// Write two independent proofs for the same object.
+		// Cache direct and sync permissions for the same object.
 		let key = Key {
 			principal: tg::Principal::Process(tg::process::Id::new()),
 			resource: tg::blob::Id::new(b"result").into(),
@@ -107,14 +107,34 @@ mod tests {
 			cache.put_permissions_batch(vec![(key.clone(), delegated.clone())], 0)
 		)?;
 
+		// Refresh the direct permission and add a second sync.
+		let direct = Entry {
+			expires_at: 1500,
+			..direct
+		};
+		let mut second = delegated.clone();
+		second.sync.as_mut().unwrap().id = tg::sync::Id::new();
+		cache
+			.put_permissions_batch(
+				vec![(key.clone(), direct.clone()), (key.clone(), second.clone())],
+				1,
+			)
+			.await?;
+
 		// Check the order, isolation and expiration of the results.
 		let mut entries = cache
 			.get_permissions_batch(vec![other, key.clone()], 1)
 			.await?;
 		entries[1].sort();
-		assert_eq!(entries, vec![vec![], vec![direct, delegated.clone()]]);
-		let entries = cache.get_permissions_batch(vec![key.clone()], 1000).await?;
-		assert_eq!(entries, vec![vec![delegated]]);
+		let mut syncs = vec![delegated, second];
+		syncs.sort();
+		assert_eq!(
+			entries,
+			vec![vec![], vec![direct, syncs[0].clone(), syncs[1].clone()]]
+		);
+		let mut entries = cache.get_permissions_batch(vec![key.clone()], 1500).await?;
+		entries[0].sort();
+		assert_eq!(entries, vec![syncs]);
 		let entries = cache.get_permissions_batch(vec![key], 2000).await?;
 		assert_eq!(entries, vec![Vec::<Entry>::new()]);
 
