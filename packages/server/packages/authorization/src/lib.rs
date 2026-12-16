@@ -52,25 +52,6 @@ impl Component {
 		Ok(Some(token))
 	}
 
-	pub(crate) fn create_sync_join_token(
-		session: &Session,
-		id: &tg::sync::Id,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		let expires_at = session.server.clock.unix_timestamp()
-			+ session
-				.server
-				.config
-				.sync
-				.permission_time_to_live
-				.as_secs()
-				.to_i64()
-				.unwrap();
-		let permission = tg::authorization::Permission::Sync(
-			tg::authorization::permission::sync::Permission::Join,
-		);
-		Self::create_token(session, id.clone().into(), vec![permission], expires_at)
-	}
-
 	pub(crate) fn create_token_with_subject(
 		session: &Session,
 		resource: tg::Id,
@@ -165,21 +146,6 @@ impl Component {
 			return false;
 		};
 		token.verify_at(secret, now).is_ok()
-	}
-
-	#[must_use]
-	pub(crate) fn try_get_sync_join_id_from_token(
-		session: &Session,
-		token: &tg::authorization::Token,
-	) -> Option<tg::sync::Id> {
-		if token.body.sync.is_some() {
-			return None;
-		}
-		let id = token.body.resource.clone().try_into().ok()?;
-		let permission = tg::authorization::Permission::Sync(
-			tg::authorization::permission::sync::Permission::Join,
-		);
-		(Self::verify_token(session, token) && token.body.authorizes(permission)).then_some(id)
 	}
 
 	pub(crate) fn create_read_token(
@@ -942,14 +908,6 @@ impl tangram_server_core::authorization::Component for Component {
 		Self::create_read_token(session, id)
 	}
 
-	fn create_sync_join_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		id: &'a tg::sync::Id,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		Self::create_sync_join_token(session, id)
-	}
-
 	fn create_token_with_subject<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
@@ -981,14 +939,6 @@ impl tangram_server_core::authorization::Component for Component {
 		expires_at: i64,
 	) -> tg::Result<Option<tg::authorization::Token>> {
 		Self::create_token_with_sync(session, resource, permissions, root, scope, expires_at)
-	}
-
-	fn try_get_sync_join_id_from_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		token: &'a tg::authorization::Token,
-	) -> Option<tg::sync::Id> {
-		Self::try_get_sync_join_id_from_token(session, token)
 	}
 
 	fn update_error_data_referents_for_location<'a>(

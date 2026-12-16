@@ -118,7 +118,7 @@ impl State {
 					return Err(tg::error!(process = %self.id, "the process has no syncs"));
 				}
 				let id = tg::sync::Id::with_process(&self.id, request.kind);
-				let sync = session.server.components.sync.refresh_sync(session, id)?;
+				let sync = tg::Referent::with_node(id);
 				Response {
 					sync: Some(sync),
 					..Default::default()
@@ -369,7 +369,7 @@ impl Component {
 			));
 		}
 		let id = tg::sync::Id::with_process(id, kind);
-		let sync = session.server.components.sync.refresh_sync(session, id)?;
+		let sync = tg::Referent::with_node(id);
 
 		Ok(Some(sync))
 	}

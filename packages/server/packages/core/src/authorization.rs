@@ -86,12 +86,6 @@ pub trait Component: crate::Component {
 		id: &'a tg::Id,
 	) -> tg::Result<Option<tg::authorization::Token>>;
 
-	fn create_sync_join_token<'a>(
-		&'a self,
-		session: &'a Session,
-		id: &'a tg::sync::Id,
-	) -> tg::Result<Option<tg::authorization::Token>>;
-
 	fn create_token_with_subject<'a>(
 		&'a self,
 		session: &'a Session,
@@ -118,12 +112,6 @@ pub trait Component: crate::Component {
 		scope: Option<(tg::authorization::Subject, tg::sync::Id)>,
 		expires_at: i64,
 	) -> tg::Result<Option<tg::authorization::Token>>;
-
-	fn try_get_sync_join_id_from_token<'a>(
-		&'a self,
-		session: &'a Session,
-		token: &'a tg::authorization::Token,
-	) -> Option<tg::sync::Id>;
 
 	fn update_error_data_referents_for_location<'a>(
 		&'a self,

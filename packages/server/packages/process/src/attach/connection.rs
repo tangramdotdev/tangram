@@ -36,12 +36,7 @@ impl Component {
 			&& let tg::Either::Left(spawn) = &mut options.arg.process
 			&& !Self::spawn_process_command_objects(&spawn.command)?.is_empty()
 		{
-			let sync = session
-				.server
-				.components
-				.sync
-				.prepare_sync(session, None)
-				.await?;
+			let sync = tg::Referent::with_node(tg::sync::Id::new());
 			let join = tg::authorization::Permission::Sync(
 				tg::authorization::permission::sync::Permission::Join,
 			);

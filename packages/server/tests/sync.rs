@@ -5,56 +5,32 @@ use {
 	tangram_tests_util::{Config, server::Server},
 };
 
-/// Joining a sync requires the sync's own proof, so a sync's ID alone, another sync's proof, or a forged proof is rejected.
 #[tokio::test]
-async fn joining_a_sync_requires_its_proof() -> tg::Result<()> {
-	// Start a server with a root token.
-	let root_token = "root";
+async fn joining_a_sync_requires_cached_permission() -> tg::Result<()> {
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "authentication": { "root": { "token": root_token } } }));
+	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } } }));
 	let server = Server::start(config).await?;
 
-	// A sync returns a referent with a proof, and joining it with that referent returns the same referent.
-	let referent = open(&server, root_token, None).await?;
-	let joined = open(&server, root_token, Some(referent.clone())).await?;
-	assert_eq!(
-		joined.node, referent.node,
-		"a join should return the joined sync"
-	);
+	// Rejoin by ID as the original principal.
+	let sync = open(&server, Some("root"), None).await?;
+	let join = tg::Referent::with_node(sync.node.clone());
+	let joined = open(&server, Some("root"), Some(join.clone())).await?;
+	assert_eq!(joined.node, sync.node);
 
-	// Forge the proof by changing a character of its signature.
-	let token = referent
-		.options
-		.tokens
-		.local_authorization()
-		.first()
-		.ok_or_else(|| tg::error!("expected the sync's proof"))?
-		.to_string();
-	let index = token.len() - 2;
-	let replacement = if token.as_bytes()[index] == b'0' {
-		"1"
-	} else {
-		"0"
-	};
-	let mut forged = token.clone();
-	forged.replace_range(index..=index, replacement);
-	let forged = forged.parse::<tg::authorization::Token>()?;
-	let forged = tg::Referent::with_node_and_tokens(
-		referent.node.clone(),
-		tg::authorization::Tokens::with_authorization([forged]),
-	);
-
-	// Joining with the ID alone, another sync's proof, or the forged proof is rejected.
-	let other = open(&server, root_token, None).await?;
-	let without_proof = tg::Referent::with_node(referent.node.clone());
-	let mismatched = tg::Referent::new(other.node.clone(), referent.options.clone());
-	for join in [without_proof, mismatched, forged] {
-		let error = open(&server, root_token, Some(join))
+	// Reject a different principal and an unknown sync.
+	let unknown = tg::Referent::with_node(tg::sync::Id::new());
+	for (principal, join) in [(None, join), (Some("root"), unknown)] {
+		let error = open(&server, principal, Some(join))
 			.await
 			.expect_err("an invalid join should be rejected");
 		let message = error.trace().to_string();
 		assert!(message.contains("invalid sync authorization"), "{message}");
 	}
+
+	// Anonymous callers share one principal.
+	let anonymous = open(&server, None, None).await?;
+	let joined = open(&server, None, Some(anonymous.clone())).await?;
+	assert_eq!(joined.node, anonymous.node);
 
 	server.stop().await?;
 
@@ -128,7 +104,7 @@ async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg
 /// Open a sync that gets a missing object, joining a sync if one is given, and return the sync's referent from the header.
 async fn open(
 	server: &Server,
-	token: &str,
+	token: Option<&str>,
 	join: Option<tg::Referent<tg::sync::Id>>,
 ) -> tg::Result<tg::Referent<tg::sync::Id>> {
 	let missing = tg::blob::Id::new(tg::process::Id::new().to_string().as_bytes());
@@ -141,7 +117,7 @@ async fn open(
 	};
 	let session = server
 		.client()?
-		.session(&tg::Context::new(Some(token.to_owned())));
+		.session(&tg::Context::new(token.map(str::to_owned)));
 
 	// Keep the request open until the header arrives, then end it.
 	let (sender, receiver) = mpsc::unbounded::<tg::Result<tg::sync::Message>>();

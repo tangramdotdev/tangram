@@ -37,18 +37,6 @@ pub trait Component: crate::Component {
 		request: http::Request<BoxBody>,
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>>;
 
-	fn prepare_sync<'a>(
-		&'a self,
-		session: &'a Session,
-		sync: Option<tg::Referent<tg::sync::Id>>,
-	) -> BoxFuture<'a, tg::Result<tg::Referent<tg::sync::Id>>>;
-
-	fn refresh_sync<'a>(
-		&'a self,
-		session: &'a Session,
-		id: tg::sync::Id,
-	) -> tg::Result<tg::Referent<tg::sync::Id>>;
-
 	fn request_sync_verification<'a>(
 		&'a self,
 		sync: &'a tg::sync::Id,
