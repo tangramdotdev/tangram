@@ -119,7 +119,6 @@ export const development = async (arg: ToolchainArg = {}) => {
 };
 
 export const env = (arg?: ToolchainArg) => std.env(development(arg));
-export { env as dev };
 export default env;
 
 /** Package the CLI. Only a local target or a host toolchain needs the live workspace. */
