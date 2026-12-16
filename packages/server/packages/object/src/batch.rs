@@ -146,6 +146,16 @@ impl Component {
 			put_object_args.push(arg);
 		}
 
+		// Check each child outside the batch once.
+		let resources = object_children
+			.values()
+			.flatten()
+			.filter(|id| !batch_objects.contains(*id))
+			.cloned()
+			.map(tg::Id::from)
+			.collect();
+		let cached = session.cached_subtrees(resources).await;
+
 		// Determine which objects can receive subtree permissions.
 		let mut subtree_objects = BTreeSet::new();
 		loop {
@@ -159,6 +169,7 @@ impl Component {
 				if Self::post_object_batch_authorize(
 					session,
 					children_with_tokens,
+					&cached,
 					children,
 					&subtree_objects,
 					&batch_objects,
@@ -261,6 +272,7 @@ impl Component {
 	pub(crate) fn post_object_batch_authorize(
 		session: &Session,
 		children: &[tg::Referent<tg::object::Id>],
+		cached: &BTreeSet<tg::Id>,
 		actual_children: &BTreeSet<tg::object::Id>,
 		batch_subtrees: &BTreeSet<tg::object::Id>,
 		batch_objects: &BTreeSet<tg::object::Id>,
@@ -273,6 +285,9 @@ impl Component {
 		actual_children.iter().all(|child| {
 			if batch_objects.contains(child) {
 				return batch_subtrees.contains(child);
+			}
+			if cached.contains(&tg::Id::from(child.clone())) {
+				return true;
 			}
 			let resource = tg::Selector::Id(child.clone().into());
 			children

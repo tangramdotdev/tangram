@@ -319,7 +319,7 @@ impl Component {
 			let inherent = session.context.principal.is_root()
 				|| session.context.principal == tg::Principal::Process(id.clone());
 			let permissions = if inherent {
-				self.process_permission_for_data(session, &token_data)
+				self.process_permission_for_data(session, &token_data).await
 			} else if token_data.children.is_some() {
 				tg::authorization::permission::process::Set::NODE
 			} else {
