@@ -1,8 +1,8 @@
 import { context } from "../../../scripts/context.tg.ts";
 import { task } from "../../../scripts/task.tg.ts";
 
-export const check = async () => {
-	const { cwd, env } = await context("packages/clients/python");
+export const check = async (...args: string[]) => {
+	const { cwd, env } = await context("packages/clients/python", args);
 	await task(
 		"clients/python",
 		"check",
@@ -12,8 +12,8 @@ export const check = async () => {
 	);
 };
 
-export const format = async () => {
-	const { cwd, env } = await context("packages/clients/python");
+export const format = async (...args: string[]) => {
+	const { cwd, env } = await context("packages/clients/python", args);
 	await task(
 		"clients/python",
 		"format",
@@ -24,10 +24,10 @@ export const format = async () => {
 };
 
 export const test = async (...args: Array<string>) => {
-	const { cwd, env } = await context("packages/clients/python");
+	const { cwd, env } = await context("packages/clients/python", args);
 	await tg.run`uv run --locked --package tangram python -X pycache_prefix=../../../target/pycache -m unittest discover -s tests "$@"`
 		.executable("sh")
-		.args(["--", ...args])
+		.args(["--", ...args.filter((arg) => arg !== "--bootstrap")])
 		.cwd(cwd)
 		.env(env);
 };

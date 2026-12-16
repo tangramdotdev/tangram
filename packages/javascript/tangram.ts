@@ -1,8 +1,8 @@
 import { context } from "../../scripts/context.tg.ts";
 import { task } from "../../scripts/task.tg.ts";
 
-export const check = async () => {
-	const { cwd, env } = await context("packages/javascript");
+export const check = async (...args: string[]) => {
+	const { cwd, env } = await context("packages/javascript", args);
 	await task(
 		"javascript",
 		"check",
@@ -10,8 +10,8 @@ export const check = async () => {
 	);
 };
 
-export const format = async () => {
-	const { cwd, env } = await context("packages/javascript");
+export const format = async (...args: string[]) => {
+	const { cwd, env } = await context("packages/javascript", args);
 	await task(
 		"javascript",
 		"format",

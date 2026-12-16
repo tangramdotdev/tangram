@@ -1,6 +1,6 @@
 # Initialize the local cloud stores. Run once while the databases are running.
 def main [
-	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
+	--bootstrap # Use the caller’s environment when invoked through Tangram.
 	--fdb-cluster: path
 ] {
 	if ('.tangram/cloud' | path exists --no-symlink) {
@@ -15,11 +15,7 @@ def main [
 	}
 
 	let build_args = ['build', '--release', '--all-features', '--package', 'tangram_cli', '--package', 'tangram_scylla_client']
-	if $bootstrap {
-		cargo ...$build_args
-	} else {
-		tg run --build ./build.tg.ts#dev -- cargo ...$build_args
-	}
+	cargo ...$build_args
 	let target = cargo metadata --format-version 1 --no-deps | from json | get target_directory
 	let scylla = $target | path join release tangram_scylla_client
 	let tangram = $target | path join release tangram

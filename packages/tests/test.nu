@@ -8,7 +8,7 @@ const repository_path = path self '../../'
 # Build Tangram and the test runner, then run the CLI tests with the runner in packages/tests/packages/runner.
 def main [
 	--accept (-a) # Accept all new and updated snapshots.
-	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
+	--bootstrap # Use the caller’s environment when invoked through Tangram.
 	--clean # Clean up leftover test resources from FoundationDB, PostgreSQL, and ScyllaDB.
 	--cpus: int # Limit the build and the tests to this many CPUs, which also sets the default number of jobs. This requires Linux.
 	--jobs (-j): int # The number of concurrent tests to run.
@@ -85,10 +85,9 @@ def main [
 	let packages = ['--package' 'tangram_tests_runner' '--package' 'tangram_tests_supervisor' '--package' 'tangram_scylla_client']
 	let packages = if $node { $packages | append ['--package' 'tangram_javascript_native'] } else { $packages }
 	let target_path = $env.CARGO_TARGET_DIR? | default ($repository_path | path join 'target') | path join $profile
-	let cargo = if $bootstrap { [cargo] } else { [tg run --build ./build.tg.ts#dev -- cargo] }
 	let path = $env.PATH
 	if $tangram_path != null {
-		run_limited $limit [...$cargo build ...$profile_args ...$packages]
+		run_limited $limit [cargo build ...$profile_args ...$packages]
 		let tangram_path = $tangram_path | path expand
 		let bin_path = $repository_path | path join 'target/test-bin'
 		mkdir $bin_path
@@ -97,7 +96,7 @@ def main [
 		path add $target_path
 		path add $bin_path
 	} else {
-		run_limited $limit [...$cargo build ...$profile_args --all-features --package tangram_cli ...$packages]
+		run_limited $limit [cargo build ...$profile_args --all-features --package tangram_cli ...$packages]
 		ln -sf tangram ($target_path | path join 'tg')
 		path add $target_path
 	}

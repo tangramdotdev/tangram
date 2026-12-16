@@ -4,7 +4,7 @@ const repository_path = path self '../'
 
 # Build and install the CLI or update a running systemd unit.
 def main [
-	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
+	--bootstrap # Use the caller’s environment when invoked through Tangram.
 	--dev # Use the dev profile instead of the release profile.
 	--directory: path # The directory in which to install the CLI, which is ~/.tangram/bin by default.
 	--unit: string # Replace the running unit's executable with sudo and restart the unit.
@@ -36,11 +36,7 @@ def main [
 	let commit = python3 scripts/version.py | str trim
 	let build_args = ['build', '--all-features', ...$profile_args, '--package', 'tangram_cli', '--bin', 'tangram']
 	with-env { TANGRAM_CLI_COMMIT_HASH: $commit } {
-		if $bootstrap {
-			cargo ...$build_args
-		} else {
-			tg run --build ./build.tg.ts#dev -- cargo ...$build_args
-		}
+		cargo ...$build_args
 	}
 
 	if $target != null {

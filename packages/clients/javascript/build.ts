@@ -25,11 +25,7 @@ let libraryPath = resolve(targetPath, profilePath, libraryName);
 let nativeName = `tangram_javascript_native.${process.platform}-${process.arch}.node`;
 
 if (!args["skip-extension-build"]) {
-	let [command, ...prefix] = args.bootstrap
-		? ["cargo"]
-		: ["tg", "run", "--build", "./build.tg.ts#dev", "--", "cargo"];
-	await run(command, [
-		...prefix,
+	await run("cargo", [
 		"build",
 		"--manifest-path",
 		resolve(packagePath, "native/Cargo.toml"),

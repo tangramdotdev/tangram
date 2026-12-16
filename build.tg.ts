@@ -1,3 +1,11 @@
+import nextest from "cargo-nextest" with {
+	source: "../packages/packages/cargo-nextest.tg.ts",
+};
+import fd from "fd" with { source: "../packages/packages/fd.tg.ts" };
+import pkgconf from "pkgconf" with {
+	source: "../packages/packages/pkgconf.tg.ts",
+};
+import uv from "uv" with { source: "../packages/packages/uv" };
 import bubblewrap from "bubblewrap" with {
 	source: "../packages/packages/bubblewrap.tg.ts",
 };
@@ -23,7 +31,9 @@ import * as libfuse from "libfuse" with {
 import libseccomp from "libseccomp" with {
 	source: "../packages/packages/libseccomp.tg.ts",
 };
-import { libclang } from "llvm" with { source: "../packages/packages/llvm" };
+import { libclang, llvmMajorVersion } from "llvm" with {
+	source: "../packages/packages/llvm",
+};
 import * as nftables from "nftables" with {
 	source: "../packages/packages/nftables.tg.ts",
 };
@@ -40,7 +50,7 @@ import procps from "procps" with {
 import python from "python" with { source: "../packages/packages/python" };
 import {
 	cargo,
-	env as rustEnv,
+	toolchain as rustToolchain,
 	rustTriple,
 	type ToolchainArg,
 } from "rust" with {
@@ -64,7 +74,7 @@ import { $ } from "std" with { source: "../packages/packages/std" };
 
 import source from "." with { type: "directory" };
 import { glibcVersion } from "./packages/release/glibc.tg.ts";
-import { context } from "./scripts/context.tg.ts";
+import { repositoryRoot } from "./scripts/root.tg.ts";
 
 /** The path from the root of the repository to the file that holds the id of the target directory that the last warm build kept. */
 const warmTargetDirectoryPath = "target/.tangram-target-directory";
@@ -79,34 +89,89 @@ export type Arg = cargo.Arg & {
 	scylla?: boolean;
 };
 
-// Developer workflow targets.
-
-/** Run any command with the project toolchain. Cargo proxies every crate by default. */
-export const env = async (arg: ToolchainArg = {}) => {
+/** Share the project dependencies and tool selection between local builds and development commands. */
+const developmentOptions = async (arg: Arg = {}) => {
 	const host = arg.host ?? std.triple.host();
 	const sdk =
 		std.triple.os(host) === "linux" ? { linker: "mold" as const } : {};
-	return std.env(rustEnv({ sdk, ...arg }), bunEnvArg(host));
+	const options = await buildArg({ allFeatures: true, sdk, ...arg });
+	const env = await std.env.compose(
+		options.env ?? null,
+		nodejs({ host }),
+		python({ host }),
+		uv({ host }),
+		nushell({ host }),
+		nextest({ host }),
+		fd({ host }),
+		pkgconf({ host }),
+		sqlite({ host }),
+		{ TGRUSTC_PASSTHROUGH: arg.unwrapped ? "0" : "1" },
+	);
+	return { ...options, env };
 };
 
-/** Keep workspace compilation and build scripts local for incremental development. */
-export const dev = (arg?: ToolchainArg) =>
-	std.env(env(arg), { TGRUSTC_PASSTHROUGH: "1" });
+export const development = async (arg: ToolchainArg = {}) => {
+	const options = await developmentOptions(arg);
+	return std.env.arg(
+		rustToolchain({ ...std.args.optional("sdk", options.sdk), ...arg }),
+		options.env,
+	);
+};
 
-export default dev;
+export const env = (arg?: ToolchainArg) => std.env(development(arg));
+export { env as dev };
+export default env;
+
+/** Package the CLI. Only a local target or a host toolchain needs the live workspace. */
+export const cli = async (arg: {
+	bootstrap: boolean;
+	dev: boolean;
+	targetDir?: string;
+	unwrapped: boolean;
+}) => {
+	const { bootstrap, dev, targetDir, unwrapped } = arg;
+	// The all-features CLI loads the FoundationDB client dynamically. Only host builds also link the system virtualization libraries.
+	const libraries =
+		std.triple.os(std.triple.host()) === "darwin"
+			? ["libfdb_c.dylib"]
+			: [
+					"libfdb_c.so",
+					...(bootstrap ? ["libcap-ng.so.0", "libseccomp.so.2"] : []),
+				];
+	const options = {
+		allFeatures: true,
+		bootstrap,
+		profile: dev ? "dev" : "release",
+		packages: ["tangram_cli"],
+		unwrapped: unwrapped && { libraries },
+	};
+	if (!bootstrap && !targetDir) return build(options);
+	const local = bootstrap
+		? await buildArg(options)
+		: await developmentOptions(options);
+	const output = cargo.build({
+		...local,
+		source: await repositoryRoot(),
+		...std.args.optional("targetDir", targetDir),
+		sandbox: false,
+		network: true,
+		useCargoVendor: false,
+	});
+	return packageCli(options, output);
+};
 
 // Build targets.
 
 export const build = async (...args: tg.Args<Arg>) => {
 	const merged = await mergeArgs(args);
-	const host = merged.host ?? std.triple.host();
-	const build = merged.build ?? host;
-	const useFoundationdb =
-		(merged.allFeatures ?? false) || (merged.foundationdb ?? false);
-	const output = cargo.build(await buildArg(merged));
+	return packageCli(merged, cargo.build(await buildArg(merged)));
+};
 
-	// Keep the unwrapped executable that Cargo exported.
-	if (merged.bootstrap || merged.unwrapped) {
+const packageCli = async (arg: Arg, output: Promise<tg.Directory>) => {
+	const host = arg.host ?? std.triple.host();
+	const build = arg.build ?? host;
+
+	if (arg.bootstrap || arg.unwrapped) {
 		return tg.directory(output, { "bin/tg": tg.symlink("tangram") });
 	}
 
@@ -118,7 +183,7 @@ export const build = async (...args: tg.Args<Arg>) => {
 	libraryPaths.push(xzLibDir);
 
 	// If building with foundationdb, additionally add zlib.
-	if (useFoundationdb) {
+	if (arg.allFeatures || arg.foundationdb) {
 		const zlibLibDir = zlib({ build, host })
 			.then((d) => d.get("lib"))
 			.then(tg.Directory.expect);
@@ -140,7 +205,7 @@ export const build = async (...args: tg.Args<Arg>) => {
 
 /** Build Tangram in a sandbox from the target directory that the last such build kept, so that Cargo compiles only what changed, and keep the new target directory. Run it with `tg run ./build.tg.ts#warm` from within the repository. The id of the kept directory is in `target/.tangram-target-directory`, and a build starts from an empty target directory when the file is missing or its directory is no longer available. */
 export const warm = async (...args: tg.Args<Arg>) => {
-	const { cwd } = await context();
+	const cwd = await repositoryRoot();
 	const path = tg.path.join(cwd, warmTargetDirectoryPath);
 
 	// Read the target directory that the last build kept.
@@ -456,7 +521,7 @@ export const release = async (arg: {
 		unwrapped,
 	});
 	const packages = ["tangram_cli", ...(darwin ? ["tangram_vfs_provider"] : [])];
-	const { cwd } = await context();
+	const cwd = await repositoryRoot();
 	const output = await cargo.build({
 		...options,
 		source: cwd,
@@ -513,7 +578,7 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 		"the number of jobs must be a positive integer",
 	);
 	const host = std.triple.host();
-	const { cwd: root } = await context();
+	const root = await repositoryRoot();
 
 	// Configure PyO3 for the test interpreter, as packages/clients/python/build.py does.
 	const pythonArtifact = python({ enableOptimizations: false });
@@ -947,19 +1012,14 @@ const buildArg = async (
 		});
 		envs.push(fdbArtifact, {
 			LIBCLANG_PATH: tg`${libclangArtifact}/lib`,
+			BINDGEN_EXTRA_CLANG_ARGS: tg`-resource-dir ${libclangArtifact}/lib/clang/${llvmMajorVersion() ?? null}`,
 			FDB_LIB_PATH: tg`${fdbArtifact}/lib`,
 		});
-		const resourceDirectory = tg`
-			export BINDGEN_EXTRA_CLANG_ARGS="-resource-dir $(echo ${libclangArtifact}/lib/clang/*)"
-		`;
 		if (std.triple.os(host) === "linux") {
 			pre = tg`
 				export LD_LIBRARY_PATH=$LIBRARY_PATH
 				export CPATH=$CPATH:$(gcc -print-sysroot)/include
-				${resourceDirectory}
 			`;
-		} else {
-			pre = resourceDirectory;
 		}
 	}
 

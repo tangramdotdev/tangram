@@ -3,7 +3,7 @@
 use ./identifiers.nu
 
 def main [
-	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
+	--bootstrap # Use the caller’s environment when invoked through Tangram.
 ] {
 	let root = ($env.FILE_PWD | path dirname | path dirname | path dirname)
 	let path = ($root | path join "packages/macos")
@@ -20,11 +20,7 @@ def main [
 	$env.TANGRAM_DEVELOPMENT_TEAM = (identifiers).development_team
 
 	let build_args = ['build', '-p', 'tangram_cli', '-p', 'tangram_vfs_provider']
-	if $bootstrap {
-		cargo ...$build_args
-	} else {
-		tg run --build ./build.tg.ts#dev -- cargo ...$build_args
-	}
+	cargo ...$build_args
 	^xcodegen generate --spec ($path | path join "project.yml")
 
 	let arch = (^uname -m | str trim)

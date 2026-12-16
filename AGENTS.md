@@ -16,11 +16,11 @@ When a change spans several pull requests that build on each other, open them as
 
 ## Repository scripts
 
-Use Tangram as the interface for repository scripts: `tg run .#<export>` from the root, or `tg run ./packages/<package>#<export>` for a package. Pass script arguments after `--`, such as `tg run ./packages/tests#test -- --bootstrap --offline build`. These exports run tools directly on the host without sandboxing, except that a script that builds Tangram compiles the crates outside the workspace in sandboxes with the rustc proxy. A new script that builds Tangram must do so too, with `tg run --build ./build.tg.ts#dev -- cargo <cargo arguments>` from the root, and accept `--bootstrap` to run Cargo alone, for when there is no server. Keep OS-specific operations in the existing Nushell, Python, and Node scripts as appropriate.
+Use Tangram as the interface for repository scripts: `tg run .#<export>` from the root, or `tg run ./packages/<package>#<export>` for a package. Pass script arguments after `--`, such as `tg run ./packages/tests#test -- --bootstrap --offline build`. Development scripts share the environment exported by `env` and run their tools directly on the host. The rustc proxy compiles dependencies in sandboxes and workspace crates locally. Use `tg run .#env -- cargo <arguments>` to run Cargo with the same settings. Pass `--bootstrap` to use the caller’s tools. Keep OS-specific operations in the existing Nushell, Python, and Node scripts as appropriate.
 
 Building Tangram with Tangram is not yet reliable enough for daily use, so pass `--bootstrap` as the first script argument to every script that builds Tangram, such as `tg run .#check -- --bootstrap` and `tg run ./packages/tests#test -- --bootstrap build`. The commands in this file include it.
 
-Run `tg run .#build -- --bootstrap --release` to build the release CLI. Use `tg run .#install -- --bootstrap` to install it and the `tg` symlink, or `tg run .#installDev -- --bootstrap` for a debug build. Without a running server, use `nu scripts/install.nu --bootstrap`.
+Run `tg run .#build -- --bootstrap` to build the release CLI. Use `tg run .#install -- --bootstrap` to install it and the `tg` symlink, or `tg run .#installDev -- --bootstrap` for a debug build. Without a running server, use `nu scripts/install.nu --bootstrap`.
 
 On x86_64 Linux, `tg run .#image -- --bootstrap-and-monkey-patch` builds the CLI with Cargo and replaces the executable in the published container image. Pass a base image immediately after the flag to choose a different one. Append `--push` to publish the image and print its digest.
 
@@ -32,7 +32,7 @@ Tangram supports Linux and macOS. When writing or changing code, account for con
 
 ## Formatting
 
-Run `tg run .#format` to format all code when you complete changes.
+Run `tg run .#format -- --bootstrap` to format all code when you complete changes.
 
 ## Testing
 

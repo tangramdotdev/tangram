@@ -1,3 +1,5 @@
+import * as project from "./build.tg.ts";
+import { repositoryRoot } from "./scripts/root.tg.ts";
 import * as javascriptClient from "./packages/clients/javascript";
 import * as pythonClient from "./packages/clients/python";
 import * as javascript from "./packages/javascript";
@@ -8,7 +10,19 @@ import * as vscode from "./packages/vscode";
 import { context } from "./scripts/context.tg.ts";
 import { task } from "./scripts/task.tg.ts";
 
-export { cli as tg };
+export { build as default, cli as tg };
+
+/** Build an environment for tg run --build, or run a command in it directly. */
+export const env = async (...args: string[]) => {
+	if (args.length === 0) return project.env();
+	const { cwd, env } = await context(".", args.slice(0, 1));
+	const command = args[0] === "--bootstrap" ? args.slice(1) : args;
+	await tg.run`exec "$@"`
+		.executable("sh")
+		.args(["--", ...command])
+		.cwd(cwd)
+		.env(env);
+};
 
 const packages = [
 	javascriptClient,
@@ -20,40 +34,52 @@ const packages = [
 	vscode,
 ];
 
-/** Take a leading `--bootstrap` from the arguments, and get the command that runs Cargo, which compiles with Tangram, or with Cargo alone when the flag is passed. */
-const parse = (args_: Array<string>) => {
-	const bootstrap = args_.slice(0, args_[0] === "--bootstrap" ? 1 : 0);
-	const args = args_.slice(bootstrap.length);
-	const cargo =
-		bootstrap.length > 0
-			? "cargo"
-			: "tg run --build ./build.tg.ts#dev -- cargo";
-	return { args, bootstrap, cargo };
+/** Parse only leading build flags so the CLI receives the rest of its arguments unchanged. */
+const parse = (args: string[], run = false) => {
+	let dev = run;
+	let targetDir = run ? "target" : undefined;
+	let bootstrap = false;
+	let unwrapped = false;
+	while (args.length) {
+		const flag = args[0];
+		if (flag === "--bootstrap") bootstrap = true;
+		else if (flag === "--dev") dev = true;
+		else if (flag === "--unwrapped") unwrapped = true;
+		else if (flag === "--target-dir") {
+			targetDir = args[1];
+			if (!targetDir || targetDir.startsWith("--"))
+				throw new Error("expected a path after --target-dir");
+			args.shift();
+		} else if (run) {
+			if (flag === "--") args.shift();
+			break;
+		} else throw new Error(`unknown build flag ${flag}`);
+		args.shift();
+	}
+	return { bootstrap, dev, unwrapped, ...(targetDir ? { targetDir } : {}) };
 };
-
-/** Get the shell commands that set `target` to Cargo's target directory, which `CARGO_TARGET_DIR` overrides, and put a profile's executables first on the path. */
-const target = (profile: string) =>
-	`target=\${CARGO_TARGET_DIR:-target}; case "$target" in /*) ;; *) target="$PWD/$target" ;; esac; PATH="$target/${profile}:$PATH"; export PATH;`;
 
 export const check = async (...args: Array<string>) => {
 	await checkRust(...args);
-	await checkPackages();
+	await checkPackages(...args);
 };
 
-export const checkPackages = async () => {
-	await Promise.all([...packages.map((pkg) => pkg.check()), checkScripts()]);
+export const checkPackages = async (...args: string[]) => {
+	await Promise.all([
+		...packages.map((pkg) => pkg.check(...args)),
+		checkScripts(...args),
+	]);
 };
 
 export const checkRust = async (...args: Array<string>) => {
-	const { cwd } = await context();
-	const { cargo } = parse(args);
-	await tg.run`${cargo} clippy --all-features --all-targets --workspace`.cwd(
-		cwd,
-	);
+	const { cwd, env } = await context(".", args);
+	await tg.run`cargo clippy --all-features --all-targets --workspace`
+		.cwd(cwd)
+		.env(env);
 };
 
-export const checkScripts = async () => {
-	const { cwd, env } = await context();
+export const checkScripts = async (...args: string[]) => {
+	const { cwd, env } = await context(".", args);
 	await task(
 		"scripts",
 		"check",
@@ -63,22 +89,25 @@ export const checkScripts = async () => {
 	);
 };
 
-export const format = async () => {
-	await formatRust();
-	await formatPackages();
+export const format = async (...args: string[]) => {
+	await formatRust(...args);
+	await formatPackages(...args);
 };
 
-export const formatPackages = async () => {
-	await Promise.all([...packages.map((pkg) => pkg.format()), formatScripts()]);
+export const formatPackages = async (...args: string[]) => {
+	await Promise.all([
+		...packages.map((pkg) => pkg.format(...args)),
+		formatScripts(...args),
+	]);
 };
 
-export const formatRust = async () => {
-	const { cwd } = await context();
-	await task("rust", "format", tg.run`cargo fmt --all`.cwd(cwd));
+export const formatRust = async (...args: string[]) => {
+	const { cwd, env } = await context(".", args);
+	await task("rust", "format", tg.run`cargo fmt --all`.cwd(cwd).env(env));
 };
 
-export const formatScripts = async () => {
-	const { cwd, env } = await context();
+export const formatScripts = async (...args: string[]) => {
+	const { cwd, env } = await context(".", args);
 	await task(
 		"scripts",
 		"format",
@@ -88,18 +117,10 @@ export const formatScripts = async () => {
 	);
 };
 
-export const build = async (...args_: Array<string>) => {
-	const { cwd, env } = await context();
-	const { args, cargo } = parse(args_);
-	await tg.run`${cargo} build --all-features "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
+export const build = (...args: string[]) => project.cli(parse(args));
 
 export const canary = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
+	const { cwd, env } = await context(".", args);
 	await tg.run`bun scripts/canary.ts "$@"`
 		.executable("sh")
 		.args(["--", ...args])
@@ -108,37 +129,18 @@ export const canary = async (...args: Array<string>) => {
 };
 
 export const clean = async () => {
-	const { cwd } = await context();
+	const cwd = await repositoryRoot();
 	await tg.run`rm -rf .tangram node_modules target`.cwd(cwd);
 };
 
-const cli = async (...args_: Array<string>) => {
-	const { cwd, env } = await context();
-	const { args, bootstrap } = parse(args_);
-	await build(...bootstrap, "--bin", "tangram");
-	await tg.run`${target("debug")} "$target/debug/tangram" -c .config/tangram/config.json -d .tangram "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
-
-export const cliRelease = async (...args_: Array<string>) => {
-	const { cwd, env } = await context();
-	const { args, bootstrap } = parse(args_);
-	await build(...bootstrap, "--release", "--bin", "tangram");
-	await tg.run`${target("release")} "$target/release/tangram" -c .config/tangram/config.json -d .tangram "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
-
-export const cliSudo = async (...args_: Array<string>) => {
-	const { cwd, env } = await context();
-	const { args, bootstrap } = parse(args_);
-	await build(...bootstrap);
-	await tg.run`${target("debug")} sudo "$target/debug/tangram" -c .config/tangram/config.json -d .tangram "$@"`
+const cli = async (...args: string[]) => {
+	const options = parse(args, true);
+	const { cwd, env } = await context(
+		".",
+		options.bootstrap ? ["--bootstrap"] : [],
+	);
+	const output = await project.cli(options);
+	await tg.run`exec "${output}/bin/tangram" -c .config/tangram/config.json -d .tangram "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)
@@ -147,7 +149,7 @@ export const cliSudo = async (...args_: Array<string>) => {
 
 /** Build the container image with Tangram and load it into Docker. With `--bootstrap-and-monkey-patch [<image>]`, build the CLI with Cargo alone instead, and replace the executable of an existing image with it, which is the published image by default. */
 export const image = async (...args_: Array<string>) => {
-	const { cwd, env } = await context();
+	const { cwd, env } = await context(".", args_);
 	const index = args_.indexOf("--bootstrap-and-monkey-patch");
 	if (index === -1) {
 		await tg.run`bun packages/release/src/release.ts image build "$@"`
@@ -175,7 +177,7 @@ export const image = async (...args_: Array<string>) => {
 };
 
 export const imagePush = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
+	const { cwd, env } = await context(".", args);
 	await tg.run`revision=$(python3 scripts/version.py) && docker push ghcr.io/tangramdotdev/tangram:"$revision" "$@"`
 		.executable("sh")
 		.args(["--", ...args])
@@ -184,7 +186,7 @@ export const imagePush = async (...args: Array<string>) => {
 };
 
 export const imagePublish = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
+	const { cwd, env } = await context(".", args);
 	await tg.run`bun packages/release/src/release.ts image publish "$@"`
 		.executable("sh")
 		.args(["--", ...args])
@@ -193,7 +195,7 @@ export const imagePublish = async (...args: Array<string>) => {
 };
 
 export const install = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
+	const { cwd, env } = await context(".", args);
 	await tg.run`nu scripts/install.nu "$@"`
 		.executable("sh")
 		.args(["--", ...args])
@@ -202,7 +204,7 @@ export const install = async (...args: Array<string>) => {
 };
 
 export const installDev = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
+	const { cwd, env } = await context(".", args);
 	await tg.run`nu scripts/install.nu --dev "$@"`
 		.executable("sh")
 		.args(["--", ...args])
@@ -214,39 +216,18 @@ export const release = async (...args: Array<string>) => {
 	await release_.default(...args);
 };
 
-export const run = async (...args_: Array<string>) => {
-	const { cwd, env } = await context();
-	const { args, bootstrap } = parse(args_);
-	await build(...bootstrap, "--bin", "tangram");
-	await tg.run`${target("debug")} "$target/debug/tangram" -c .config/tangram/config.json -d .tangram run -b "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
-
-export const runRelease = async (...args_: Array<string>) => {
-	const { cwd, env } = await context();
-	const { args, bootstrap } = parse(args_);
-	await build(...bootstrap, "--release", "--bin", "tangram");
-	await tg.run`${target("release")} "$target/release/tangram" -c .config/tangram/config.json -d .tangram run -b "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
-
 export const test = async (...args: Array<string>) => {
-	await javascriptClient.test();
-	await pythonClient.test();
-	await testRust(...args.filter((arg) => arg === "--bootstrap"));
+	const flags = args.filter((arg) => arg === "--bootstrap");
+	await javascriptClient.test(...flags);
+	await pythonClient.test(...flags);
+	await testRust(...flags);
 	await tests.test(...args);
 };
 
 export const testRust = async (...args_: Array<string>) => {
-	const { cwd, env } = await context();
-	const { args, cargo } = parse(args_);
-	await tg.run`${cargo} nextest run --all-features --no-fail-fast --workspace "$@"`
+	const { cwd, env } = await context(".", args_);
+	const args = args_.filter((arg) => arg !== "--bootstrap");
+	await tg.run`cargo nextest run --all-features --no-fail-fast --workspace "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)

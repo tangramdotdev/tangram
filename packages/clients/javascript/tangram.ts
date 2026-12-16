@@ -1,8 +1,8 @@
 import { context } from "../../../scripts/context.tg.ts";
 import { task } from "../../../scripts/task.tg.ts";
 
-export const check = async () => {
-	const { cwd, env } = await context("packages/clients/javascript");
+export const check = async (...args: string[]) => {
+	const { cwd, env } = await context("packages/clients/javascript", args);
 	await task(
 		"clients/javascript",
 		"check",
@@ -10,8 +10,8 @@ export const check = async () => {
 	);
 };
 
-export const format = async () => {
-	const { cwd, env } = await context("packages/clients/javascript");
+export const format = async (...args: string[]) => {
+	const { cwd, env } = await context("packages/clients/javascript", args);
 	await task(
 		"clients/javascript",
 		"format",
@@ -20,7 +20,7 @@ export const format = async () => {
 };
 
 export const build = async (...args: Array<string>) => {
-	const { cwd, env } = await context("packages/clients/javascript");
+	const { cwd, env } = await context("packages/clients/javascript", args);
 	await tg.run`node build.ts "$@"`
 		.executable("sh")
 		.args(["--", ...args])
@@ -29,10 +29,10 @@ export const build = async (...args: Array<string>) => {
 };
 
 export const test = async (...args: Array<string>) => {
-	const { cwd, env } = await context("packages/clients/javascript");
+	const { cwd, env } = await context("packages/clients/javascript", args);
 	await tg.run`bun test tests "$@"`
 		.executable("sh")
-		.args(["--", ...args])
+		.args(["--", ...args.filter((arg) => arg !== "--bootstrap")])
 		.cwd(cwd)
 		.env(env);
 };
