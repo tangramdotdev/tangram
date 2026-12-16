@@ -309,6 +309,14 @@ impl Component {
 						.as_secs()
 						.to_i64()
 						.unwrap();
+				session
+					.cache_permissions(
+						id.clone().into(),
+						vec![tg::authorization::Permission::Object(permission)],
+						None,
+						Some(expires_at),
+					)
+					.await;
 				let token = match session.server.components.authorization.create_token(
 					&session,
 					id.clone().into(),
