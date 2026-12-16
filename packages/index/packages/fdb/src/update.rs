@@ -710,12 +710,12 @@ impl Index {
 							id: id.clone(),
 						})
 					},
-					Kind::Usage(
-						UsageKind::LegacyPut { account, .. } | UsageKind::Put { account, .. },
-					) => Some(Key::UsageUpdatePutVersion {
-						account: account.clone(),
-						id: id.clone(),
-					}),
+					Kind::Usage(UsageKind::Put { account, .. }) => {
+						Some(Key::UsageUpdatePutVersion {
+							account: account.clone(),
+							id: id.clone(),
+						})
+					},
 				};
 				let propagated_version = if let Some(key) = key {
 					crate::propagate!(Self::try_get_propagation_version(txn, subspace, &key).await)
@@ -838,19 +838,11 @@ impl Index {
 					);
 					false
 				},
-				Kind::Usage(
-					UsageKind::LegacyPut {
-						account,
-						permissions,
-						touched_at,
-						..
-					}
-					| UsageKind::Put {
-						account,
-						permissions,
-						touched_at,
-					},
-				) => match &id {
+				Kind::Usage(UsageKind::Put {
+					account,
+					permissions,
+					touched_at,
+				}) => match &id {
 					tg::Either::Left(object) => {
 						crate::propagate!(
 							Self::put_account_object(

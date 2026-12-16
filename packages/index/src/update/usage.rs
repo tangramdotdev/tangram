@@ -8,22 +8,11 @@ use {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum UsageKind {
 	Clean(Account),
-
 	CleanAll,
-
-	/// Preserve the exact key bytes to find and delete pending updates written before bitmask keys.
-	LegacyPut {
-		account: Account,
-		bytes: Vec<u8>,
-		permissions: Set,
-		touched_at: i64,
-	},
-
 	Propagate {
 		account: Account,
 		touched_at: i64,
 	},
-
 	Put {
 		account: Account,
 		permissions: Set,
@@ -40,19 +29,13 @@ impl fdbt::TuplePack for UsageKind {
 		let (kind, account) = match self {
 			Self::Clean(account) => (1i32, account),
 			Self::CleanAll => return 2i32.pack(w, depth),
-			Self::LegacyPut { account, .. } | Self::Put { account, .. } => (0, account),
 			Self::Propagate { account, .. } => (3, account),
+			Self::Put { account, .. } => (0, account),
 		};
 		let mut offset = kind.pack(w, depth)?;
 		offset += account.id().to_bytes().as_ref().pack(w, depth)?;
 		match self {
 			Self::Clean(_) | Self::CleanAll => (),
-			Self::LegacyPut {
-				bytes, touched_at, ..
-			} => {
-				offset += bytes.as_slice().pack(w, depth)?;
-				offset += touched_at.pack(w, depth)?;
-			},
 			Self::Propagate { touched_at, .. } => offset += touched_at.pack(w, depth)?,
 			Self::Put {
 				permissions,
@@ -92,23 +75,7 @@ impl fdbt::TupleUnpack<'_> for UsageKind {
 			.map_err(|_| fdbt::PackError::Message("invalid usage account".into()))?;
 		match kind {
 			0 => {
-				// The original put keys stored a byte string in place of the two integers.
-				let Ok((input, kind)) = i32::unpack(input, depth) else {
-					let (input, bytes) = Vec::<u8>::unpack(input, depth)?;
-					let permissions = tangram_serialize::from_slice(&bytes).map_err(|_| {
-						fdbt::PackError::Message("invalid storage permissions".into())
-					})?;
-					let (input, touched_at) = i64::unpack(input, depth)?;
-					return Ok((
-						input,
-						Self::LegacyPut {
-							account,
-							bytes,
-							permissions,
-							touched_at,
-						},
-					));
-				};
+				let (input, kind) = i32::unpack(input, depth)?;
 				let (input, bits) = u16::unpack(input, depth)?;
 				let permissions = match kind {
 					1 => u8::try_from(bits)
@@ -179,29 +146,5 @@ mod tests {
 			let bytes = fdbt::pack(&(0i32, account.id().to_bytes().as_ref(), kind, bits, 42i64));
 			assert!(fdbt::unpack::<UsageKind>(&bytes).is_err());
 		}
-	}
-
-	#[test]
-	fn legacy_put_preserves_the_original_key() {
-		let account = Account::User(tg::user::Id::new());
-		let permissions = Set::Process(process::Set::all());
-		let bytes = tangram_serialize::to_vec(&permissions).unwrap();
-		let key = fdbt::pack(&(
-			0i32,
-			account.id().to_bytes().as_ref(),
-			bytes.as_slice(),
-			42i64,
-		));
-		let kind = fdbt::unpack::<UsageKind>(&key).unwrap();
-		assert_eq!(fdbt::pack(&kind), key);
-		assert_eq!(
-			kind,
-			UsageKind::LegacyPut {
-				account,
-				bytes,
-				permissions,
-				touched_at: 42
-			}
-		);
 	}
 }

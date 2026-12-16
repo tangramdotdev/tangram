@@ -250,19 +250,11 @@ impl Index {
 				Kind::Usage(
 					UsageKind::Clean(_) | UsageKind::CleanAll | UsageKind::Propagate { .. },
 				) => return Err(tg::error!("unsupported LMDB usage update kind")),
-				Kind::Usage(
-					UsageKind::LegacyPut {
-						account,
-						permissions,
-						touched_at,
-						..
-					}
-					| UsageKind::Put {
-						account,
-						permissions,
-						touched_at,
-					},
-				) => match &id {
+				Kind::Usage(UsageKind::Put {
+					account,
+					permissions,
+					touched_at,
+				}) => match &id {
 					tg::Either::Left(object) => {
 						let entry = tangram_index::usage::storage::put::ObjectArg {
 							account: account.clone(),
