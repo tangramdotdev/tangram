@@ -1089,7 +1089,6 @@ impl FileXattrs {
 		tg::file::xattrs::Arg {
 			dependencies: (!self.references.is_empty()).then_some(self.references.as_slice()),
 			required,
-			token: None,
 		}
 	}
 }

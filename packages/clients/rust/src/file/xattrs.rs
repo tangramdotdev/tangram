@@ -19,7 +19,6 @@ pub const MAX_VALUE_SIZE: usize = 64 * 1024;
 pub const MODULE_NAME: &str = "user.tangram.module";
 pub const OUTCOME_NAME: &str = "user.tangram.outcome";
 pub const OUTPUT_NAME: &str = "user.tangram.output";
-pub const TOKEN_NAME: &str = "user.tangram.token";
 
 #[derive(Clone, Copy, Debug)]
 pub struct Arg<'a> {
@@ -28,8 +27,6 @@ pub struct Arg<'a> {
 
 	/// Only the listed attributes are modified; `None` removes an attribute.
 	pub required: &'a [Required<'a>],
-
-	pub token: Option<&'a tg::authorization::Token>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -41,7 +38,6 @@ pub struct Options {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Output {
 	pub dependencies: Option<Vec<tg::Reference>>,
-	pub token: Option<tg::authorization::Token>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -76,40 +72,22 @@ pub fn read(path: impl AsRef<Path>) -> tg::Result<Output> {
 			|error| tg::error!(!error, path = %path.display(), "failed to list the checkout xattrs"),
 		)?
 		.collect::<Vec<_>>();
-	let has_token = names
-		.iter()
-		.any(|name| name == tg::file::xattrs::TOKEN_NAME);
-
 	// Read the dependencies.
 	let dependencies =
 		dependencies::try_read_dependencies_xattrs(names, |name| xattr::get_deref(path, name))?;
 
-	// Read the token.
-	let token = if has_token {
-		let value = xattr::get_deref(path, tg::file::xattrs::TOKEN_NAME)
-			.map_err(|error| tg::error!(!error, "failed to read the file token xattr"))?
-			.ok_or_else(|| tg::error!("the file token xattr disappeared"))?;
-		Some(deserialize_token_xattr(&value)?)
-	} else {
-		None
-	};
-
 	// Create the output.
-	let output = Output {
-		dependencies,
-		token,
-	};
+	let output = Output { dependencies };
 
 	Ok(output)
 }
 
-/// Write checkout metadata through symlinks, reserving space for required attributes before tokens.
-/// The write may omit tokens to fit the xattr limits and may leave partial metadata on error.
+/// Write checkout metadata through symlinks.
 pub fn write(path: impl AsRef<Path>, arg: Arg<'_>, options: Options) -> tg::Result<()> {
 	write_with_object(&Deref(path.as_ref()), arg, options)
 }
 
-/// Write checkout metadata to an xattr object, reserving space for required attributes before tokens.
+/// Write checkout metadata to an xattr object.
 pub fn write_with_object(object: &impl Object, arg: Arg<'_>, options: Options) -> tg::Result<()> {
 	// Validate the arg.
 	if options.max_value_size == 0 {
@@ -120,7 +98,6 @@ pub fn write_with_object(object: &impl Object, arg: Arg<'_>, options: Options) -
 	let Arg {
 		dependencies,
 		required,
-		token,
 	} = arg;
 
 	// Remove existing optional and required xattrs that are already present on the object.
@@ -132,8 +109,7 @@ pub fn write_with_object(object: &impl Object, arg: Arg<'_>, options: Options) -
 			let Some(name) = name.to_str() else {
 				continue;
 			};
-			if tg::file::xattrs::is_dependencies_name(name) || name == tg::file::xattrs::TOKEN_NAME
-			{
+			if tg::file::xattrs::is_dependencies_name(name) {
 				remove_xattr(object, name)?;
 			}
 		}
@@ -155,45 +131,11 @@ pub fn write_with_object(object: &impl Object, arg: Arg<'_>, options: Options) -
 		}
 	}
 
-	// Write the file token.
-	let token_written = if let Some(token) = token {
-		let value = token.to_string();
-		match object.set(tg::file::xattrs::TOKEN_NAME, value.as_bytes()) {
-			Ok(()) => true,
-			Err(error) if is_capacity_error(&error) => false,
-			Err(error) => {
-				return Err(tg::error!(!error, "failed to write the file token xattr"));
-			},
-		}
-	} else {
-		false
-	};
-
 	// Write the dependencies.
 	let Some(dependencies) = dependencies else {
 		return Ok(());
 	};
-	if (token.is_none() || token_written)
-		&& write_dependencies_xattrs(object, dependencies, options.max_value_size)?
-	{
-		return Ok(());
-	}
-
-	// Omit the dependency tokens.
-	let dependencies = dependencies
-		.iter()
-		.cloned()
-		.map(tg::Reference::without_tokens)
-		.collect::<Vec<_>>();
-	if (token.is_none() || token_written)
-		&& write_dependencies_xattrs(object, &dependencies, options.max_value_size)?
-	{
-		return Ok(());
-	}
-
-	// Omit the file token.
-	remove_xattr(object, tg::file::xattrs::TOKEN_NAME)?;
-	if !write_dependencies_xattrs(object, &dependencies, options.max_value_size)? {
+	if !write_dependencies_xattrs(object, dependencies, options.max_value_size)? {
 		return Err(tg::error!(
 			"the dependencies do not fit in the available xattr space"
 		));
@@ -215,9 +157,6 @@ pub fn encode_new(arg: Arg<'_>, options: Options) -> tg::Result<Vec<(String, Vec
 		if let Some(value) = value {
 			entries.push((name.to_owned(), value.to_vec()));
 		}
-	}
-	if let Some(token) = arg.token {
-		entries.push((TOKEN_NAME.to_owned(), token.to_string().into_bytes()));
 	}
 	if let Some(dependencies) = arg.dependencies {
 		for entry in encode_dependencies(dependencies, options.max_value_size)? {
@@ -334,7 +273,7 @@ pub fn read_dependencies_for_checkin_with_object(
 	dependencies::try_read_dependencies_xattrs(names, |name| object.get(name))
 }
 
-/// Replace dependencies through symlinks, omitting their tokens only if required to fit the filesystem.
+/// Replace dependencies through symlinks.
 pub fn write_dependencies(
 	path: impl AsRef<Path>,
 	references: &[tg::Reference],
@@ -347,15 +286,7 @@ pub fn write_dependencies(
 		));
 	}
 	remove_dependencies_xattrs(&object)?;
-	if write_dependencies_xattrs(&object, references, options.max_value_size)? {
-		return Ok(());
-	}
-	let references = references
-		.iter()
-		.cloned()
-		.map(tg::Reference::without_tokens)
-		.collect::<Vec<_>>();
-	if !write_dependencies_xattrs(&object, &references, options.max_value_size)? {
+	if !write_dependencies_xattrs(&object, references, options.max_value_size)? {
 		return Err(tg::error!(
 			"the dependencies do not fit in the available xattr space"
 		));
@@ -385,36 +316,6 @@ pub fn read_module_with_object(object: &impl Object) -> tg::Result<Option<tg::mo
 pub fn write_module(path: impl AsRef<Path>, kind: tg::module::Kind) -> tg::Result<()> {
 	xattr::set(path, MODULE_NAME, kind.to_string().as_bytes())
 		.map_err(|error| tg::error!(!error, "failed to write the module xattr"))?;
-	Ok(())
-}
-
-/// Read an optional checkin token, treating an inaccessible attribute as absent.
-pub fn read_token(path: impl AsRef<Path>) -> tg::Result<Option<tg::authorization::Token>> {
-	read_token_with_object(&Link(path.as_ref()))
-}
-
-/// Read an optional checkin token from an xattr object, treating an inaccessible attribute as absent.
-pub fn read_token_with_object(
-	object: &impl Object,
-) -> tg::Result<Option<tg::authorization::Token>> {
-	let Ok(Some(value)) = object.get(TOKEN_NAME) else {
-		return Ok(None);
-	};
-	let token = deserialize_token_xattr(&value)?;
-	Ok(Some(token))
-}
-
-pub fn write_token(path: impl AsRef<Path>, token: &tg::authorization::Token) -> tg::Result<()> {
-	write_token_with_object(&Link(path.as_ref()), token)
-}
-
-pub fn write_token_with_object(
-	object: &impl Object,
-	token: &tg::authorization::Token,
-) -> tg::Result<()> {
-	object
-		.set(TOKEN_NAME, token.to_string().as_bytes())
-		.map_err(|error| tg::error!(!error, "failed to write the file token xattr"))?;
 	Ok(())
 }
 
@@ -492,15 +393,6 @@ fn read_process_attribute(path: &Path, name: &str) -> std::io::Result<Option<Vec
 		return std::fs::read(path).map(Some);
 	}
 	Ok(value)
-}
-
-fn deserialize_token_xattr(value: &[u8]) -> tg::Result<tg::authorization::Token> {
-	let value = std::str::from_utf8(value)
-		.map_err(|error| tg::error!(!error, "the file token xattr is not valid utf-8"))?;
-	let token = value
-		.parse()
-		.map_err(|error| tg::error!(!error, "failed to parse the file token xattr"))?;
-	Ok(token)
 }
 
 fn write_dependencies_xattrs(

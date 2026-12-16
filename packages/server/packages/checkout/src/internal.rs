@@ -53,14 +53,10 @@ impl Component {
 			return Err(tg::error!("checkouts are disabled"));
 		}
 
-		// Give the store's VFS the tokens it needs to serve the paths.
+		// The virtual store loads artifacts on demand as the mount principal.
 		if let Destination::Store(origin) = destination
-			&& let Some(vfs) = session.server.try_get_store_provider(origin)?
+			&& session.server.try_get_store_provider(origin)?.is_some()
 		{
-			for artifact in artifacts {
-				let id = tg::Id::from(artifact.node);
-				vfs.seed_tokens(&id, &artifact.options.tokens);
-			}
 			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
 		}
 
@@ -555,22 +551,6 @@ impl Component {
 		artifacts: &[tg::Referent<tg::artifact::Id>],
 		progress: &tg::progress::Handle<()>,
 	) -> tg::Result<()> {
-		let mut tokens = BTreeMap::<tg::artifact::Id, tg::authorization::Tokens>::new();
-		for artifact in artifacts {
-			tokens
-				.entry(artifact.node.clone())
-				.or_default()
-				.inherit(&artifact.options.tokens);
-		}
-		let artifacts = artifacts
-			.iter()
-			.cloned()
-			.map(|mut artifact| {
-				artifact.options.tokens = tokens[&artifact.node].clone();
-				artifact
-			})
-			.collect::<Vec<_>>();
-
 		let permissions = tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::SUBTREE,
 		);
@@ -1323,7 +1303,6 @@ impl Component {
 			let xattrs = tg::file::xattrs::Arg {
 				dependencies: (!references.is_empty()).then_some(references.as_slice()),
 				required: &required,
-				token: None,
 			};
 			tg::file::xattrs::write(path, xattrs, state.xattr_capabilities)?;
 
