@@ -793,7 +793,7 @@ impl Item {
 		subject: Option<&tg::authorization::Subject>,
 	) -> impl Iterator<Item = tangram_index::permission::get::Arg> {
 		let resource = match &self.resource {
-			tg::Selector::Id(id) if !self.permissions().contains(self.target) => Some(id),
+			tg::Selector::Id(id) if !self.permissions().contains(self.requested) => Some(id),
 			_ => None,
 		};
 		let subjects = match subject {
