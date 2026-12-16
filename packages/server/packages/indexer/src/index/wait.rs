@@ -19,8 +19,8 @@ type IndexerWaits =
 	FuturesUnordered<futures::future::BoxFuture<'static, (Vec<String>, tg::Result<()>)>>;
 
 pub(crate) struct WaitArg {
-	database: bool,
 	sender: tokio::sync::oneshot::Sender<tg::Result<()>>,
+	state: RequestState,
 	updates: BTreeSet<tg::index::Update>,
 }
 
@@ -58,7 +58,6 @@ enum Progress<T> {
 impl Component {
 	#[tracing::instrument(name = "index.wait", level = "info", skip_all, err)]
 	pub(crate) async fn index_inner(&self, arg: &tg::index::Arg) -> tg::Result<()> {
-		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let mut updates = arg
 			.updates
 			.clone()
@@ -69,9 +68,31 @@ impl Component {
 				tg::index::Update::UsageAggregation,
 			]);
 		}
+		self.wait_for_index_state(RequestState::new(arg.database), updates)
+			.await?;
+		Ok(())
+	}
+
+	/// Wait for derived updates after the caller has already waited for writes.
+	pub(crate) async fn wait_for_updates(
+		&self,
+		transaction_id: Option<u64>,
+		updates: BTreeSet<tg::index::Update>,
+	) -> tg::Result<()> {
+		let state = RequestState::Updates { transaction_id };
+		self.wait_for_index_state(state, updates).await?;
+		Ok(())
+	}
+
+	async fn wait_for_index_state(
+		&self,
+		state: RequestState,
+		updates: BTreeSet<tg::index::Update>,
+	) -> tg::Result<()> {
+		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let arg = WaitArg {
-			database: arg.database,
 			sender,
+			state,
 			updates,
 		};
 		self.index_wait_sender
@@ -120,11 +141,11 @@ impl Component {
 			tokio::select! {
 				() = stopper.wait() => return,
 				request = receiver.recv(), if state.waits.len() < server.config.indexer.request.wait_concurrency => {
-					let Some(WaitArg { database, sender, updates }) = request else { return; };
+					let Some(WaitArg { sender, state: request_state, updates }) = request else { return; };
 					let request = Request {
 						id: tangram_server_core::control::id(),
 						sender,
-						state: RequestState::new(database),
+						state: request_state,
 						updates,
 					};
 					state.waits.insert(request.id.clone(), request);
@@ -459,6 +480,9 @@ impl State {
 		if updates.is_empty() {
 			return Ok(());
 		}
+		// Read permissions after storage because a FoundationDB object put can enqueue a permission update.
+		let permissions = updates.contains(&tg::index::Update::StorageAndMetadata)
+			&& updates.remove(&tg::index::Update::Permission);
 		let aggregation = updates.remove(&tg::index::Update::UsageAggregation);
 		let mut oldests = future::try_join_all(updates.into_iter().map(|kind| {
 			let future = read(kind);
@@ -467,6 +491,11 @@ impl State {
 		.await?
 		.into_iter()
 		.collect::<BTreeMap<_, _>>();
+
+		if permissions {
+			let kind = tg::index::Update::Permission;
+			oldests.insert(kind, read(kind).await?);
+		}
 
 		// Read usage aggregation last because propagation may have added an aggregation entry.
 		if aggregation {

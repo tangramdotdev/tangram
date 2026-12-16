@@ -5,7 +5,6 @@ use {
 	std::{ops::ControlFlow, pin::pin},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
-	tangram_futures::stream::TryExt as _,
 	tangram_index::prelude::*,
 	tangram_server_core::Session,
 };
@@ -863,19 +862,7 @@ impl Component {
 			tag.version == version && list_target_to_id(tag.target.clone()) == *target
 		};
 		if !indexed.as_ref().is_some_and(matches) {
-			let arg = tg::index::Arg {
-				database: true,
-				..Default::default()
-			};
-			session
-				.server
-				.components
-				.indexer
-				.index(session, arg)
-				.await?
-				.try_last()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to index the tag"))?;
+			session.wait_for_database_index_writes().await?;
 			indexed = session.server.index.try_get_tag(id).await?;
 		}
 		if !indexed.as_ref().is_some_and(matches) {

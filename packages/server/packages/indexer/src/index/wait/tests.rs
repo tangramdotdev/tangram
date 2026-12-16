@@ -25,6 +25,42 @@ fn insert(
 }
 
 #[tokio::test]
+async fn permission_progress_includes_work_enqueued_by_storage() {
+	use tg::index::Update;
+	let mut state = State::new();
+	let target = RequestState::Updates {
+		transaction_id: Some(10),
+	};
+	let mut receiver = insert(&mut state, "both", target);
+	state.waits.get_mut("both").unwrap().updates =
+		[Update::StorageAndMetadata, Update::Permission].into();
+	let pending = std::sync::atomic::AtomicBool::new(false);
+	state
+		.poll_updates(|kind| {
+			let pending = &pending;
+			async move {
+				match kind {
+					Update::StorageAndMetadata => {
+						tokio::task::yield_now().await;
+						pending.store(true, Ordering::Relaxed);
+						Ok(None)
+					},
+					Update::Permission => Ok(pending.load(Ordering::Relaxed).then_some(10)),
+					_ => panic!("unexpected usage read"),
+				}
+			}
+		})
+		.await
+		.unwrap();
+	assert!(matches!(
+		receiver.try_recv(),
+		Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+	));
+	state.poll_updates(|_| async { Ok(None) }).await.unwrap();
+	receiver.try_recv().unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn concurrent_waits_share_update_reads() {
 	let mut state = State::new();
 	let receivers = Vec::from_fn(1024, |id| {

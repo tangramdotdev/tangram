@@ -15,6 +15,12 @@ pub trait Component: crate::Component {
 		arg: tg::index::Arg,
 	) -> BoxFuture<'a, tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>>>;
 
+	fn wait_for_updates(
+		&self,
+		transaction_id: Option<u64>,
+		updates: BTreeSet<tg::index::Update>,
+	) -> BoxFuture<'_, tg::Result<()>>;
+
 	fn request<'a>(
 		&'a self,
 		session: &'a Session,
@@ -109,8 +115,24 @@ impl EnqueueArg {
 impl Session {
 	/// Wait for the indexers to apply pending writes without waiting for derived updates.
 	pub async fn wait_for_index_writes(&self) -> tg::Result<()> {
+		self.wait_for_index(false, BTreeSet::new()).await?;
+		Ok(())
+	}
+
+	/// Include the database queue when waiting for named nodes and grants.
+	pub async fn wait_for_database_index_writes(&self) -> tg::Result<()> {
+		self.wait_for_index(true, BTreeSet::new()).await?;
+		Ok(())
+	}
+
+	pub async fn wait_for_index(
+		&self,
+		database: bool,
+		updates: BTreeSet<tg::index::Update>,
+	) -> tg::Result<()> {
 		let arg = tg::index::Arg {
-			updates: Some(BTreeSet::new()),
+			database,
+			updates: Some(updates),
 			..Default::default()
 		};
 		self.index(arg)

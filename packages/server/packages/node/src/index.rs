@@ -1,9 +1,8 @@
 use {
 	crate::Component,
 	futures::TryStreamExt as _,
-	std::{collections::BTreeSet, pin::pin},
+	std::pin::pin,
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
 	tangram_index::prelude::*,
 	tangram_server_core::{Session, node::IndexOutput},
 };
@@ -26,21 +25,7 @@ impl Component {
 		}
 
 		// Wait for indexing to catch up.
-		let arg = tg::index::Arg {
-			database: true,
-			updates: Some(BTreeSet::new()),
-			..Default::default()
-		};
-		session
-			.server
-			.components
-			.indexer
-			.index(session, arg)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?
-			.try_last()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?;
+		session.wait_for_database_index_writes().await?;
 
 		// Retry the missing IDs.
 		let ids = missing
@@ -100,21 +85,7 @@ impl Component {
 		}
 
 		// Wait for indexing to catch up.
-		let arg = tg::index::Arg {
-			database: true,
-			updates: Some(BTreeSet::new()),
-			..Default::default()
-		};
-		session
-			.server
-			.components
-			.indexer
-			.index(session, arg)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?
-			.try_last()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?;
+		session.wait_for_database_index_writes().await?;
 
 		// Retry the missing IDs and specifiers.
 		let retry_ids = missing_ids

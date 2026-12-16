@@ -1110,6 +1110,7 @@ impl Index {
 							subspace,
 							id,
 							accounts,
+							version,
 							partition_totals
 						)
 						.await
@@ -1162,6 +1163,7 @@ impl Index {
 		subspace: &Subspace,
 		id: &tg::object::Id,
 		accounts: bool,
+		version: &fdbt::Versionstamp,
 		partition_totals: crate::PartitionTotals,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
 		// Read the object and the subjects with permissions on it.
@@ -1178,13 +1180,14 @@ impl Index {
 
 		// Resume permission derivation now that the object's children are known.
 		for subject in subjects {
-			Self::enqueue_update_with_kind(
+			Self::enqueue_update_with_kind_at_version(
 				txn,
 				subspace,
 				&tg::Either::Left(id.clone()),
 				&Kind::Permission(subject),
 				Source::Put,
 				partition_totals.permissions,
+				Some(version),
 			);
 		}
 

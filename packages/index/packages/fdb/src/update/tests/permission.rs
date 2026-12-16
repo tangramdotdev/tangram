@@ -9,6 +9,50 @@ use {
 };
 
 #[tokio::test]
+async fn storage_preserves_the_wait_version_for_permissions() {
+	run(async |index| {
+		let mut object = directory(&[]);
+		let grant = tangram_index::permission::put::Arg {
+			created_at: 0,
+			permissions: tg::authorization::permission::Set::Object(
+				tg::authorization::permission::object::Set::NODE,
+			),
+			resource: object.id.clone().into(),
+			source: tangram_index::permission::Source::Direct {
+				expires_at: Some(4_000_000_000),
+			},
+			subject: tg::authorization::Subject::Public,
+			time_to_touch: None,
+			version: None,
+		};
+		object.permissions.push(grant);
+		put(index, vec![object]).await;
+		let cutoff = index.get_transaction_id().await.unwrap();
+
+		// Finish the direct grant before the storage update resumes permission derivation.
+		for _ in 0..10 {
+			let arg = crate::tests::update_arg(Kind::Permission, 100, 0, 2);
+			if index.update(arg).await.unwrap().count == 0 {
+				break;
+			}
+		}
+		let oldest = index
+			.try_get_oldest_update_transaction_id(Kind::Permission, jiff::Timestamp::UNIX_EPOCH)
+			.await
+			.unwrap();
+		assert!(oldest.is_none());
+
+		super::drain(index).await;
+		let oldest = index
+			.try_get_oldest_update_transaction_id(Kind::Permission, jiff::Timestamp::UNIX_EPOCH)
+			.await
+			.unwrap();
+		assert!(oldest.is_some_and(|version| version <= cutoff));
+	})
+	.await;
+}
+
+#[tokio::test]
 async fn revocations_preserve_the_wait_version_within_a_batch() {
 	for shared in [false, true] {
 		run(async |index| revocations(index, shared, false).await).await;

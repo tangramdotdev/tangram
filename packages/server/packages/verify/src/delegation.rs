@@ -5,7 +5,10 @@ use {
 		future::{AbortHandle, BoxFuture, abortable},
 		stream::FuturesUnordered,
 	},
-	std::{collections::BTreeSet, time::Duration},
+	std::{
+		collections::{BTreeMap, BTreeSet},
+		time::Duration,
+	},
 	tangram_client::{
 		authorization::{
 			Body, Permission, Subject,
@@ -14,7 +17,7 @@ use {
 		prelude::*,
 	},
 	tangram_index::prelude::*,
-	tangram_server_core::{Session, verify::ProvenSync},
+	tangram_server_core::{Session, clock::Clock, verify::ProvenSync},
 };
 
 type Answer<'a> = (
@@ -26,7 +29,7 @@ pub(super) struct Delegation {
 	expires_at: i64,
 	limit: Set,
 	permissions: Set,
-	position: usize,
+	pub(super) position: usize,
 	principal: tg::Principal,
 	resource: tg::Id,
 	root: Option<tg::object::Id>,
@@ -35,7 +38,7 @@ pub(super) struct Delegation {
 	target: tg::Id,
 }
 
-struct Live<'a> {
+struct SyncVerification<'a> {
 	cancel: Vec<Vec<AbortHandle>>,
 	items: Vec<Item>,
 	requests: FuturesUnordered<BoxFuture<'a, Option<Answer<'a>>>>,
@@ -111,13 +114,14 @@ pub(super) async fn verify(
 		},
 	};
 	let ack = tokio::sync::Notify::new();
-	let mut live = Live::new(session, items, &candidates, &finished, &ack);
-	let wait = search || !live.requests.is_empty();
+	let clock = &session.server.clock;
+	let mut verification = SyncVerification::new(session, items, &candidates, &finished, &ack);
+	let wait = search || !verification.requests.is_empty();
 
 	// Search immediately for items without a live request while the sync answers the others.
 	let (immediate, mut delayed): (Vec<_>, Vec<_>) = Component::unproven(items)
 		.into_iter()
-		.partition(|&position| live.cancel[position].is_empty());
+		.partition(|&position| verification.cancel[position].is_empty());
 	let delay = session.server.config.verification.permissions.delay;
 	let start = tokio::time::Instant::now();
 	if !immediate.is_empty() {
@@ -136,19 +140,19 @@ pub(super) async fn verify(
 			}
 			Ok(())
 		};
-		if let Err(source) = live.race(session, initial).await {
+		if let Err(source) = verification.race(clock, initial).await {
 			error = Some(source);
 		}
-		live.merge(items);
+		verification.merge(items);
 	}
 
 	// Give the outstanding syncs time to prove availability before searching.
-	if !live.requests.is_empty() {
+	if !verification.requests.is_empty() {
 		let remaining = delay.saturating_sub(start.elapsed());
 		if !remaining.is_zero() {
-			let _ = tokio::time::timeout(remaining, live.resolve(session)).await;
+			let _ = tokio::time::timeout(remaining, verification.resolve(clock)).await;
 		}
-		live.merge(items);
+		verification.merge(items);
 	}
 	delayed.retain(|&position| !items[position].proven());
 	if search && !delayed.is_empty() {
@@ -158,10 +162,10 @@ pub(super) async fn verify(
 			.filter(|d| delayed.binary_search(&d.position).is_ok())
 			.collect::<Vec<_>>();
 		let initial = Component::verify_initial(session, items, None, &delayed, &group);
-		if let Err(source) = live.race(session, initial).await {
+		if let Err(source) = verification.race(clock, initial).await {
 			error = Some(source);
 		}
-		live.merge(items);
+		verification.merge(items);
 	}
 	if items.iter().all(Item::proven) {
 		return Ok(());
@@ -172,40 +176,34 @@ pub(super) async fn verify(
 
 	// Wait for indexing only after the initial search leaves an item unproven.
 	loop {
-		let retry = async {
-			ack.notified().now_or_never();
-			Component::await_indexing(session, items).await?;
-			Component::read_storage(session, items).await?;
-			direct(session, items, None, &remaining).await?;
-			Ok(())
-		};
-		if let Err(source) = live.race(session, retry).await {
+		ack.notified().now_or_never();
+		let result = verification.retry(session, items, &remaining).await;
+		if let Err(source) = result {
 			error = Some(source);
 		}
-		live.merge(items);
 		if items.iter().all(Item::proven) {
 			return Ok(());
 		}
 		if search {
 			let final_ = component.verify_final(session, items, None, &remaining);
-			if let Err(source) = live.race(session, final_).await {
+			if let Err(source) = verification.race(clock, final_).await {
 				error = Some(source);
 			}
-			live.merge(items);
+			verification.merge(items);
 			if items.iter().all(Item::proven) {
 				return Ok(());
 			}
 		}
-		if live.requests.is_empty() && ack.notified().now_or_never().is_none() {
+		if verification.requests.is_empty() && ack.notified().now_or_never().is_none() {
 			break;
 		}
 
 		// Retry when a reconnect replaces the graph after the last index wait started.
 		tokio::select! {
-			() = live.resolve(session) => {},
+			() = verification.resolve(clock) => {},
 			() = ack.notified() => {},
 		}
-		live.merge(items);
+		verification.merge(items);
 		if items.iter().all(Item::proven) {
 			return Ok(());
 		}
@@ -217,7 +215,7 @@ pub(super) async fn verify(
 	Ok(())
 }
 
-impl<'a> Live<'a> {
+impl<'a> SyncVerification<'a> {
 	fn new(
 		session: &'a Session,
 		items: &[Item],
@@ -273,15 +271,127 @@ impl<'a> Live<'a> {
 		}
 	}
 
-	async fn race(
+	async fn retry(
 		&mut self,
 		session: &Session,
+		items: &mut [Item],
+		group: &[&Delegation],
+	) -> tg::Result<()> {
+		let clock = &session.server.clock;
+		let index = &session.server.config.index;
+		let cutoff = tokio::sync::OnceCell::new();
+		let pending = !self.requests.is_empty();
+		let waited = self
+			.wait_for_index(
+				clock,
+				items,
+				async |items| Component::await_writes(session, items, None, group).await,
+				|position, item| {
+					// The delegations are collected in item order.
+					let start = group.partition_point(|d| d.position < position);
+					let root_storage = group[start..]
+						.iter()
+						.take_while(|d| d.position == position)
+						.any(|d| d.needs_storage_update(item, clock.unix_timestamp()));
+					Component::required_updates(std::slice::from_ref(item), index, root_storage)
+				},
+				|updates| async {
+					// Keep the original transaction cutoff when a sync reply removes a queue from the wait.
+					let transaction_id = if pending && (updates.len() > 1 || cutoff.initialized()) {
+						Some(
+							*cutoff
+								.get_or_try_init(|| session.server.index.get_transaction_id())
+								.await?,
+						)
+					} else {
+						None
+					};
+					session
+						.server
+						.components
+						.indexer
+						.wait_for_updates(transaction_id, updates)
+						.await
+				},
+			)
+			.await?;
+		if waited {
+			let read = Component::read_index(session, items, None, group);
+			let result = self.race(clock, read).await;
+			self.merge(items);
+			result?;
+		}
+
+		Ok(())
+	}
+
+	async fn wait_for_index<F: Future<Output = tg::Result<()>>>(
+		&mut self,
+		clock: &Clock,
+		items: &mut [Item],
+		writes: impl AsyncFnOnce(&mut [Item]) -> tg::Result<()>,
+		required: impl Fn(usize, &Item) -> BTreeSet<tg::index::Update>,
+		wait: impl Fn(BTreeSet<tg::index::Update>) -> F,
+	) -> tg::Result<bool> {
+		// Combine sync replies with the writes before deciding which updates can still prove the items.
+		let result = self.race(clock, writes(items)).await;
+		self.merge(items);
+		result?;
+		if items.iter().all(Item::proven) {
+			return Ok(false);
+		}
+
+		// Track the items that still need each queue so that a reply only requires rechecking its own item.
+		let mut needs = BTreeMap::<_, BTreeSet<usize>>::new();
+		for (position, item) in items.iter().enumerate() {
+			for kind in required(position, item) {
+				needs.entry(kind).or_default().insert(position);
+			}
+		}
+		while !needs.is_empty() {
+			let waiting = wait(needs.keys().copied().collect());
+			tokio::pin!(waiting);
+			loop {
+				tokio::select! {
+					biased;
+					Some(response) = self.requests.next(), if !self.requests.is_empty() => {
+						let Some(answer) = response else { continue; };
+						let position = answer.0.position;
+						self.apply(clock, answer);
+						let remaining = required(position, &self.items[position]);
+						let count = needs.len();
+						needs.retain(|kind, positions| {
+							if !remaining.contains(kind) {
+								positions.remove(&position);
+							}
+							!positions.is_empty()
+						});
+						if needs.len() != count {
+							break;
+						}
+					},
+					result = &mut waiting => {
+						self.merge(items);
+						result?;
+						return Ok(true);
+					},
+				}
+			}
+		}
+		self.merge(items);
+
+		Ok(false)
+	}
+
+	async fn race(
+		&mut self,
+		clock: &Clock,
 		index: impl Future<Output = tg::Result<()>>,
 	) -> tg::Result<()> {
 		tokio::pin!(index);
 		tokio::select! {
 			biased;
-			() = self.resolve(session) => {
+			() = self.resolve(clock) => {
 				if self.items.iter().all(Item::proven) {
 					return Ok(());
 				}
@@ -291,28 +401,31 @@ impl<'a> Live<'a> {
 		}
 	}
 
-	async fn resolve(&mut self, session: &Session) {
+	async fn resolve(&mut self, clock: &Clock) {
 		while let Some(response) = self.requests.next().await {
-			let Some((d, result)) = response else {
-				continue;
-			};
-			let item = &mut self.items[d.position];
-			let now = session.server.clock.unix_timestamp();
-			if d.expires_at >= now {
-				match result {
-					Ok(Some(output)) => {
-						if let Err(error) = d.apply_live(item, &output, now) {
-							item.error = Some(error);
-						}
-					},
-					Ok(None) => {},
-					Err(error) => item.error = Some(error),
-				}
+			if let Some(answer) = response {
+				self.apply(clock, answer);
 			}
-			if item.proven() {
-				for handle in self.cancel[d.position].drain(..) {
-					handle.abort();
-				}
+		}
+	}
+
+	fn apply(&mut self, clock: &Clock, (d, result): Answer<'_>) {
+		let item = &mut self.items[d.position];
+		let now = clock.unix_timestamp();
+		if d.expires_at >= now {
+			match result {
+				Ok(Some(output)) => {
+					if let Err(error) = d.apply_live(item, &output, now) {
+						item.error = Some(error);
+					}
+				},
+				Ok(None) => {},
+				Err(error) => item.error = Some(error),
+			}
+		}
+		if item.proven() {
+			for handle in self.cancel[d.position].drain(..) {
+				handle.abort();
 			}
 		}
 	}
@@ -422,6 +535,30 @@ impl Delegation {
 			sync: sync?,
 			target: target.clone(),
 		})
+	}
+
+	pub(super) fn needs_storage_update(&self, item: &Item, now: i64) -> bool {
+		if !self.principal.is_root() || self.expires_at < now {
+			return false;
+		}
+		let missing = filter(item.missing_permissions(), |permission| {
+			self.limit.contains(Set::from_permission(permission))
+		});
+		if missing.is_empty() {
+			return false;
+		}
+		if self.resource != self.target {
+			return true;
+		}
+		match missing {
+			Set::Object(set) => {
+				let node = tg::storage::Set::Object(tg::object::storage::Set::NODE);
+				item.stored.contains(node)
+					&& !tg::authorization::permission::object::Set::NODE.contains(set)
+			},
+			Set::Process(set) => !tg::authorization::permission::process::Set::NODE.contains(set),
+			_ => false,
+		}
 	}
 
 	fn apply(&self, item: &mut Item, proven: &[Permission], expires_at: Option<i64>, now: i64) {
@@ -789,26 +926,148 @@ pub(super) async fn search_index(
 mod tests {
 	use super::*;
 
-	#[test]
-	fn mixed_proofs_cancel_the_remaining_requests() {
+	#[tokio::test]
+	async fn sync_reply_removes_only_the_storage_wait() {
+		use tg::index::Update;
+
+		// Two objects need subtree storage and the third needs permissions.
+		let storage = tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE;
+		let mut delegations = Vec::new();
+		let mut items = Vec::new();
+		for position in 0..2 {
+			let (mut item, mut delegation) = example(true);
+			delegation.position = position;
+			delegation.expires_at = i64::MAX;
+			item.insert_permissions(&[Permission::Object(Object::Subtree)]);
+			item.storage = tg::storage::Set::Object(storage);
+			item.stored = tg::storage::Set::Object(tg::object::storage::Set::NODE);
+			delegations.push(delegation);
+			items.push(item);
+		}
+		items.push(example(true).0);
+		let mut verification = SyncVerification {
+			cancel: vec![Vec::new(); items.len()],
+			items: items.clone(),
+			requests: FuturesUnordered::new(),
+		};
+
+		// Answer each storage request after verification starts waiting for both queues.
+		let mut senders = Vec::new();
+		for delegation in &delegations {
+			let (sender, receiver) = tokio::sync::oneshot::channel();
+			senders.push(sender);
+			verification.requests.push(
+				async move {
+					receiver.await.unwrap();
+					let output = tg::sync::service::ObjectOutput {
+						permissions: tg::authorization::permission::object::Set::empty(),
+						storage,
+						tokens: Vec::new(),
+					};
+					Some((
+						delegation,
+						Ok(Some(tg::sync::service::Output::Object(output))),
+					))
+				}
+				.boxed(),
+			);
+		}
+
+		// Keep waiting for storage until both objects are available.
+		let clock = Clock::new(None, None);
+		let index = tangram_server_core::config::Index::Lmdb(
+			tangram_server_core::config::LmdbIndex::default(),
+		);
+		let waits = std::cell::RefCell::new(Vec::new());
+		let wait = verification.wait_for_index(
+			&clock,
+			&mut items,
+			async |_| Ok(()),
+			|_, item| Component::required_updates(std::slice::from_ref(item), &index, false),
+			|queues| {
+				let storage = queues.contains(&Update::StorageAndMetadata);
+				waits.borrow_mut().push(queues);
+				async move {
+					if storage {
+						futures::future::pending::<()>().await;
+					}
+					Ok(())
+				}
+			},
+		);
+		tokio::pin!(wait);
+		assert!(futures::poll!(&mut wait).is_pending());
+		senders.pop().unwrap().send(()).unwrap();
+		assert!(futures::poll!(&mut wait).is_pending());
+		senders.pop().unwrap().send(()).unwrap();
+		assert!(wait.now_or_never().unwrap().unwrap());
+		assert_eq!(
+			*waits.borrow(),
+			[
+				BTreeSet::from([Update::Permission, Update::StorageAndMetadata]),
+				BTreeSet::from([Update::Permission]),
+			]
+		);
+	}
+
+	#[tokio::test]
+	async fn mixed_proofs_skip_updates_and_cancel_the_remaining_requests() {
 		let (first, _) = example(true);
-		let (second, delegation) = example(true);
+		let (second, mut delegation) = example(true);
+		delegation.position = 1;
+		delegation.expires_at = i64::MAX;
 		let mut items = vec![first, second];
 		let (pending, handle) = abortable(futures::future::pending::<Answer<'_>>());
-		let mut live = Live {
+		let mut verification = SyncVerification {
 			cancel: vec![vec![handle], Vec::new()],
 			items: items.clone(),
 			requests: FuturesUnordered::new(),
 		};
-		live.requests.push(pending.map(Result::ok).boxed());
+		verification.requests.push(pending.map(Result::ok).boxed());
 		let subtree = Permission::Object(Object::Subtree);
-		items[0].insert_permissions(&[subtree]);
-		delegation.apply(&mut live.items[1], &[subtree], None, 0);
-		live.merge(&mut items);
+
+		// Answer the second item through the sync while the first still has a pending request.
+		let body = Body {
+			expires_at: delegation.expires_at,
+			permissions: vec![subtree],
+			resource: delegation.target.clone(),
+			root: None,
+			subject: None,
+			sync: None,
+		};
+		let output = tg::sync::service::ObjectOutput {
+			permissions: tg::authorization::permission::object::Set::SUBTREE,
+			storage: tg::object::storage::Set::empty(),
+			tokens: vec![body],
+		};
+		let answer = Some((
+			&delegation,
+			Ok(Some(tg::sync::service::Output::Object(output))),
+		));
+		verification
+			.requests
+			.push(futures::future::ready(answer).boxed());
+
+		// Prove the first item with the write and finish without waiting for any derived updates.
+		let clock = Clock::new(None, None);
+		verification
+			.wait_for_index(
+				&clock,
+				&mut items,
+				async |items| {
+					items[0].insert_permissions(&[subtree]);
+					Ok(())
+				},
+				|_, _| panic!("the combined proofs already satisfy both items"),
+				|_| async { panic!("unexpected update wait") },
+			)
+			.await
+			.unwrap();
 		assert!(items.iter().all(Item::proven));
-		assert!(live.items.iter().all(Item::proven));
+		assert!(verification.items.iter().all(Item::proven));
 		assert!(
-			live.requests
+			verification
+				.requests
 				.next()
 				.now_or_never()
 				.unwrap()
@@ -817,6 +1076,15 @@ mod tests {
 		);
 		assert!(items[0].syncs.is_empty());
 		assert_eq!(items[1].syncs[0].sync, delegation.sync);
+	}
+
+	#[test]
+	fn root_subtree_proof_requires_a_stored_node() {
+		let (mut item, mut delegation) = example(true);
+		delegation.principal = tg::Principal::Root;
+		assert!(!delegation.needs_storage_update(&item, 0));
+		item.stored = tg::storage::Set::Object(tg::object::storage::Set::NODE);
+		assert!(delegation.needs_storage_update(&item, 0));
 	}
 
 	#[test]
