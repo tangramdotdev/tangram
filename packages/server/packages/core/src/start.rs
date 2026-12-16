@@ -372,9 +372,11 @@ impl Server {
 			.map_err(|error| tg::error!(!error, "failed to create the components"))?;
 
 		// Create the state.
+		let authorization_cache = crate::authorization::cache::Cache::new(100_000);
 		let state = State {
 			archive,
 			authentication_tokens,
+			authorization_cache,
 			authorization_tokens,
 			cache,
 			checkpoints,

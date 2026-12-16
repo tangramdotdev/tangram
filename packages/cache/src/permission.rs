@@ -1,0 +1,76 @@
+use tangram_client::prelude::*;
+
+#[derive(
+	Clone,
+	Debug,
+	Eq,
+	Hash,
+	Ord,
+	PartialEq,
+	PartialOrd,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+pub struct Key {
+	#[tangram_serialize(id = 0)]
+	pub principal: tg::Principal,
+
+	#[tangram_serialize(id = 1)]
+	pub resource: tg::Id,
+}
+
+#[derive(
+	Clone,
+	Debug,
+	Eq,
+	Ord,
+	PartialEq,
+	PartialOrd,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+pub struct Entry {
+	#[tangram_serialize(id = 0)]
+	pub expires_at: i64,
+
+	#[tangram_serialize(id = 1)]
+	pub permissions: Vec<tg::authorization::Permission>,
+
+	#[tangram_serialize(id = 2)]
+	pub sync: Option<Sync>,
+}
+
+#[derive(
+	Clone,
+	Debug,
+	Eq,
+	Ord,
+	PartialEq,
+	PartialOrd,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+pub struct Sync {
+	#[tangram_serialize(id = 0)]
+	pub id: tg::sync::Id,
+
+	#[tangram_serialize(id = 1)]
+	pub root: Option<tg::object::Id>,
+
+	#[tangram_serialize(id = 2)]
+	pub subject: tg::authorization::Subject,
+}
+
+impl Entry {
+	/// Keep the longest expiration for identical permissions from the same proof.
+	pub fn merge_into(self, entries: &mut Vec<Self>) {
+		if let Some(entry) = entries
+			.iter_mut()
+			.find(|entry| entry.permissions == self.permissions && entry.sync == self.sync)
+		{
+			entry.expires_at = entry.expires_at.max(self.expires_at);
+		} else {
+			entries.push(self);
+		}
+	}
+}
