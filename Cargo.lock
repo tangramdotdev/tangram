@@ -11560,7 +11560,6 @@ dependencies = [
  "futures",
  "http",
  "mime",
- "num",
  "tangram_client",
  "tangram_futures",
  "tangram_http",

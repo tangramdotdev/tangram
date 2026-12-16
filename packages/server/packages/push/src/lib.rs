@@ -2,7 +2,6 @@ use {
 	futures::{
 		FutureExt as _, future::BoxFuture, prelude::*, stream::BoxStream, stream::FuturesUnordered,
 	},
-	num::ToPrimitive as _,
 	std::{
 		collections::BTreeSet,
 		ops::ControlFlow,
@@ -804,7 +803,11 @@ impl Component {
 						ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 					};
 					let mut output = output.lock().unwrap().clone();
-					output.nodes = Self::create_sync_output_nodes(&session, &arg)?;
+					output.nodes = arg
+						.nodes
+						.iter()
+						.map(|node| tg::Referent::with_node(node.node.clone()))
+						.collect();
 					for node in &mut output.nodes {
 						if let Some(token) = sync_header.tokens.get(&node.node) {
 							node.options
@@ -924,93 +927,6 @@ impl Component {
 		progress.increment("secrets", skipped.secrets + transferred.secrets);
 		progress.increment("tags", skipped.tags + transferred.tags);
 		progress.increment("users", skipped.users + transferred.users);
-	}
-
-	fn create_sync_output_nodes(
-		session: &Session,
-		arg: &tg::push::Arg,
-	) -> tg::Result<Vec<tg::Referent<tg::Id>>> {
-		let now = session.server.clock.unix_timestamp();
-		arg.nodes
-			.iter()
-			.map(|node| {
-				let id = node.node.clone();
-				let (permissions, expires_at) = if id.kind().is_object() {
-					(
-						vec![tg::authorization::Permission::Object(
-							tg::authorization::permission::object::Permission::Subtree,
-						)],
-						now + session
-							.server
-							.config
-							.object
-							.permission_time_to_live
-							.as_secs()
-							.to_i64()
-							.unwrap(),
-					)
-				} else if id.kind() == tg::id::Kind::Process {
-					let mut permissions = vec![tg::authorization::Permission::Process(
-						tg::authorization::permission::process::Permission::Subtree,
-					)];
-					if arg.process_command_objects {
-						permissions.push(tg::authorization::Permission::Process(
-							tg::authorization::permission::process::Permission::SubtreeCommandObjects,
-						));
-					}
-					if arg.process_error_objects {
-						permissions.push(tg::authorization::Permission::Process(
-							tg::authorization::permission::process::Permission::SubtreeErrorObjects,
-						));
-					}
-					if arg.process_log_objects {
-						permissions.push(tg::authorization::Permission::Process(
-							tg::authorization::permission::process::Permission::SubtreeLogObjects,
-						));
-					}
-					if arg.process_output_objects {
-						permissions.push(tg::authorization::Permission::Process(
-							tg::authorization::permission::process::Permission::SubtreeOutputObjects,
-						));
-					}
-					let expires_at = now
-						+ session
-							.server
-							.config
-							.process
-							.permission_time_to_live
-							.as_secs()
-							.to_i64()
-							.unwrap();
-					(permissions, expires_at)
-				} else if matches!(
-					id.kind(),
-					tg::id::Kind::Group
-						| tg::id::Kind::Organization
-						| tg::id::Kind::Sandbox
-						| tg::id::Kind::Secret
-						| tg::id::Kind::Tag
-						| tg::id::Kind::User
-				) {
-					let token = session
-						.server
-						.components
-						.authorization
-						.create_read_token(session, &id)?;
-					return Ok(tg::Referent::with_node_and_local_tokens(id, token));
-				} else {
-					return Ok(tg::Referent::with_node(id));
-				};
-				let token = session.server.components.authorization.create_token(
-					session,
-					id.clone(),
-					permissions,
-					expires_at,
-				)?;
-				let node = tg::Referent::with_node_and_local_tokens(id, token);
-				Ok(node)
-			})
-			.collect()
 	}
 
 	pub(crate) async fn push_request(
