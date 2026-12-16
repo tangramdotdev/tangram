@@ -565,7 +565,7 @@ impl Component {
 			)
 			.await?;
 
-			// Restore the independently authorized remote grants after filtering local access.
+			// Restore the independently authorized remote tokens after filtering local access.
 			children.apply_to_outcome(&mut outcome);
 
 			Ok(Some(outcome))

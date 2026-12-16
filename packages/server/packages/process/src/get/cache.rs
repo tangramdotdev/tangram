@@ -24,67 +24,102 @@ impl Component {
 		session: &Session,
 		name: &str,
 		client: &tg::Session,
+		location: Option<&tg::location::Arg>,
 		verified: &[Token],
 		output: &mut tg::process::get::Output,
 	) -> tg::Result<()> {
-		// Cache the remote's grants together, without splitting a combined grant across its proofs.
+		let source = process_token_source(name, client)?;
+		let parent = match verified {
+			[parent] => Some(parent),
+			_ => None,
+		};
+		Self::store_process_tokens(session, &source, parent, output).await?;
+
+		// Ask the issuer for each missing token's own response before caching it under that token.
+		if verified.len() > 1 {
+			for token in verified {
+				let key = Key::new(&output.id, &source, token)?;
+				if let Some(bytes) = session.server.index.try_get_process_tokens(key).await? {
+					let value = Value::deserialize(&bytes)?;
+					let now = session.server.clock.unix_timestamp();
+					if value
+						.children
+						.values()
+						.flat_map(|entries| entries.values())
+						.all(|tokens| tokens.iter().any(|token| token.body.expires_at >= now))
+					{
+						continue;
+					}
+				}
+				let arg = tg::process::get::Arg {
+					location: location.cloned(),
+					tokens: Tokens::with_authorization([token.clone()]),
+					..Default::default()
+				};
+				if let Ok(Some((mut single, verified))) = client
+					.try_get_process_with_verified_tokens(&output.id, arg)
+					.await
+					&& single.id == output.id
+					&& single.data.status.is_finished()
+					&& let [parent] = verified.as_slice()
+				{
+					Self::store_process_tokens(session, &source, Some(parent), &mut single).await?;
+				}
+			}
+		}
+		Ok(())
+	}
+
+	async fn store_process_tokens(
+		session: &Session,
+		source: &tg::Checksum,
+		parent: Option<&Token>,
+		output: &mut tg::process::get::Output,
+	) -> tg::Result<()> {
 		let mut value = Value::default();
 		visit(session, &mut output.data, |field, id, tokens| {
-			let grants = tokens.local_authorization();
-			if !grants.is_empty() {
-				value
+			let tokens = tokens.local_authorization();
+			if !tokens.is_empty() {
+				let entry = value
 					.children
 					.entry(field)
 					.or_default()
-					.insert(id, grants.to_vec());
+					.entry(id)
+					.or_default();
+				tg::authorization::tokens::inherit(entry, tokens);
 			}
 		})?;
 		if value.children.is_empty() {
 			return Ok(());
 		}
 
-		// Accept either the verified request or the process tokens issued with this response.
+		// Store the same children under the request token and the renewed token.
 		let now = session.server.clock.unix_timestamp();
 		let mut writes = Vec::new();
 		let returned = output.tokens.local_authorization();
-		for parents in [verified, returned] {
-			let Some(expires_at) = parents.iter().map(|token| token.body.expires_at).min() else {
-				continue;
-			};
-			if expires_at < now
-				|| parents
-					.iter()
-					.any(|token| token.body.subject.is_some() || token.body.sync.is_some())
+		for token in returned
+			.iter()
+			.chain(parent.filter(|token| !returned.contains(token)))
+		{
+			if token.body.expires_at < now
+				|| token.body.subject.is_some()
+				|| token.body.sync.is_some()
 			{
 				continue;
 			}
-			let key = Self::process_token_key(&output.id, name, client, parents)?;
+			let key = Key::new(&output.id, source, token)?;
 			let put = Put {
-				expires_at,
+				expires_at: token.body.expires_at,
 				key,
 				value: value.serialize()?,
 			};
 			writes.push(tangram_index::Write::PutProcessTokens(Box::new(put)));
-			if verified == returned {
-				break;
-			}
 		}
 		if !writes.is_empty() {
 			let arg = tangram_index::write::Arg { writes };
 			session.server.index.write(arg).await??;
 		}
 		Ok(())
-	}
-
-	fn process_token_key(
-		id: &tg::process::Id,
-		name: &str,
-		client: &tg::Session,
-		tokens: &[Token],
-	) -> tg::Result<Key> {
-		let authority = tg::authorization::Authority::tokens(client.context(), tokens)?;
-		let url = client.client().url().to_string();
-		Ok(Key::new(id, name, &url, &authority))
 	}
 
 	pub(super) async fn restore_process_tokens(
@@ -141,37 +176,39 @@ impl Component {
 		let tg::Location::Remote(source) = location else {
 			return Ok(children);
 		};
-		let Some(remote) = remotes.iter().find(|remote| remote.name == source.name) else {
-			return Ok(children);
-		};
 		let now = session.server.clock.unix_timestamp();
 		let mut proofs = tokens.for_location(location);
 		proofs.retain_unexpired(now);
 		if proofs.is_empty() {
 			return Ok(children);
 		}
-		let client = session
+		let Ok(client) = session
 			.server
 			.components
 			.remote
 			.get_remote_session_for_process(session, &source.name)
-			.await?;
-		let parents = proofs.local_authorization();
-		let key = Self::process_token_key(id, &source.name, &client, parents)?;
-		let mut missing = false;
-		if let Some(bytes) = session.server.index.try_get_process_tokens(key).await? {
+			.await
+		else {
+			return Ok(children);
+		};
+		let source_key = process_token_source(&source.name, &client)?;
+		let mut missing = Tokens::default();
+		for parent in proofs.local_authorization() {
+			let key = Key::new(id, &source_key, parent)?;
+			let Some(bytes) = session.server.index.try_get_process_tokens(key).await? else {
+				missing.insert_authorization(location.clone(), parent.clone());
+				continue;
+			};
 			let value = Value::deserialize(&bytes)?;
-			for parent in parents {
-				children
-					.parents
-					.insert_authorization(location.clone(), parent.clone());
-			}
+			children
+				.parents
+				.insert_authorization(location.clone(), parent.clone());
 			for (field, entries) in value.children {
 				for (id, entry) in entries {
-					let mut grants = Tokens::with_authorization(entry);
-					grants.retain_unexpired(now);
-					if grants.is_empty() {
-						missing = true;
+					let mut child_tokens = Tokens::with_authorization(entry);
+					child_tokens.retain_unexpired(now);
+					if child_tokens.is_empty() {
+						missing.insert_authorization(location.clone(), parent.clone());
 						continue;
 					}
 					session
@@ -180,24 +217,26 @@ impl Component {
 						.authorization
 						.update_tokens_and_location(
 							session,
-							&mut grants,
+							&mut child_tokens,
 							None,
 							location,
 							client.trusted(),
 						)?;
-					children.insert(field, id, &grants);
+					children.insert(field, id, &child_tokens);
 				}
 			}
-		} else {
-			missing = true;
 		}
-		if missing {
+
+		// Only fetch missing tokens when the request allows a remote read.
+		if !missing.is_empty()
+			&& let Some(remote) = remotes.iter().find(|remote| remote.name == source.name)
+		{
 			let arg = TryGetProcessRemoteArg {
 				availability: false,
 				id,
 				metadata: false,
 				remote,
-				tokens,
+				tokens: &missing,
 			};
 			if let Ok(Some(mut output)) = self.try_get_process_remote(session, arg).await {
 				children.parents.inherit(&output.tokens);
@@ -263,10 +302,26 @@ impl Children {
 	}
 
 	pub(crate) fn apply(&self, field: Field, id: &tg::Id, tokens: &mut Tokens) {
-		if let Some(grants) = self.fields.get(&field).and_then(|entries| entries.get(id)) {
-			tokens.inherit(grants);
+		if let Some(child_tokens) = self.fields.get(&field).and_then(|entries| entries.get(id)) {
+			tokens.inherit(child_tokens);
 		}
 	}
+}
+
+// Keep responses from different remote accounts separate.
+fn process_token_source(name: &str, client: &tg::Session) -> tg::Result<tg::Checksum> {
+	let context = client.context();
+	let bytes = serde_json::to_vec(&(
+		name,
+		client.client().url().to_string(),
+		context.process(),
+		context.sandbox(),
+		context.token(),
+	))
+	.map_err(|error| tg::error!(!error, "failed to encode the remote source"))?;
+	let mut writer = tg::checksum::Writer::new(tg::checksum::Algorithm::Blake3);
+	writer.update(bytes);
+	Ok(writer.finalize())
 }
 
 fn visit(

@@ -34,6 +34,8 @@ for kind in [lmdb memory fjall rocksdb] {
 	}
 	let child = do $get_child $a
 	assert ('remote' in $child)
+	let local_child = do $get_child $'($a)&location=local'
+	assert ('remote' in $local_child)
 	let id = $a | referent node
 	let bare = do $get_child $id
 	assert not ('remote' in $bare)

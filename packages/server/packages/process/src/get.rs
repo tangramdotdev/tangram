@@ -980,6 +980,7 @@ impl Component {
 			})),
 		};
 		let requested = arg.tokens.local_authorization().len();
+		let location = arg.location.clone();
 		let Some((mut output, verified)) = client
 			.try_get_process_with_verified_tokens(id, arg)
 			.await
@@ -999,9 +1000,15 @@ impl Component {
 			&[]
 		};
 		if output.data.status.is_finished()
-			&& let Err(error) =
-				Self::cache_process_tokens(session, &remote.name, &client, verified, &mut output)
-					.await
+			&& let Err(error) = Self::cache_process_tokens(
+				session,
+				&remote.name,
+				&client,
+				location.as_ref(),
+				verified,
+				&mut output,
+			)
+			.await
 		{
 			tracing::warn!(%id,error=%error.trace(),"failed to cache the process tokens");
 		}

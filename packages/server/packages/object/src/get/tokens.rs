@@ -51,8 +51,8 @@ impl Component {
 		tokens: &tg::authorization::Tokens,
 		output: &mut tg::object::get::Output,
 	) {
-		// A leaf has no child grants to recover, even when its bytes came from a remote.
-		if remotes.is_empty() || !tokens.iter().any(|(location, _)| location.is_remote()) {
+		// A leaf has no child tokens to recover, even when its bytes came from a remote.
+		if !tokens.iter().any(|(location, _)| location.is_remote()) {
 			return;
 		}
 		if output.children.is_empty()
@@ -64,13 +64,12 @@ impl Component {
 				return;
 			}
 		}
-		for remote in remotes {
-			let location = tg::Location::Remote(tg::location::Remote {
-				name: remote.name.clone(),
-				region: None,
-			});
+		for (location, _) in tokens.iter() {
+			let tg::Location::Remote(source) = location else {
+				continue;
+			};
 			let now = session.server.clock.unix_timestamp();
-			let mut proofs = tokens.for_location(&location);
+			let mut proofs = tokens.for_location(location);
 			proofs.retain_unexpired(now);
 			if proofs.is_empty() {
 				continue;
@@ -78,8 +77,8 @@ impl Component {
 			let result = Self::try_restore_object_tokens(
 				session,
 				id,
-				&location,
-				&remote.name,
+				location,
+				&source.name,
 				&proofs,
 				output,
 			)
@@ -88,9 +87,10 @@ impl Component {
 				continue;
 			}
 			// Keep an independently authorized local read available when the remote is offline.
-			if let Ok(Some(remote)) = self
-				.try_get_object_remote(session, id, remote, false, false, tokens)
-				.await
+			if let Some(remote) = remotes.iter().find(|remote| remote.name == source.name)
+				&& let Ok(Some(remote)) = self
+					.try_get_object_remote(session, id, remote, false, false, tokens)
+					.await
 			{
 				output.tokens.inherit(&remote.tokens);
 				for (id, child) in remote.children {
