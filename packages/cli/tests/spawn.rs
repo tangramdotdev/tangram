@@ -56,7 +56,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 	let remote_url = remote.client()?.url().to_string();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"remotes": { "default": { "token": runner_token, "url": remote_url } },
+		"remotes": { "default": { "token": runner_token, "trusted": true, "url": remote_url } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": runner_token },
 	}));

@@ -46,7 +46,7 @@ async fn destroy_sandbox_requires_ownership() -> tg::Result<()> {
 		.ok_or_else(|| tg::error!("expected the runner's token"))?;
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"remotes": { "default": { "token": created_token, "url": remote.client()?.url().to_string() } },
+		"remotes": { "default": { "token": created_token, "trusted": true, "url": remote.client()?.url().to_string() } },
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": created_token },
 	}));
 	let directory = tangram_tests_util::Temp::with_parent(&quota.mount_path())
@@ -126,7 +126,7 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 		.ok_or_else(|| tg::error!("expected the runner's token"))?;
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"remotes": { "default": { "token": created_token, "url": remote.client()?.url().to_string() } },
+		"remotes": { "default": { "token": created_token, "trusted": true, "url": remote.client()?.url().to_string() } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": created_token },
 	}));

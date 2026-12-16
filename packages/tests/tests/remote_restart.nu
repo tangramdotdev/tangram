@@ -24,6 +24,7 @@ let runner = server spawn --name runner --config {
 	remotes: {
 		default: {
 			token: $created.token.token
+			trusted: true
 			url: $remote.url
 		}
 	}
