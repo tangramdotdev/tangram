@@ -174,7 +174,7 @@ pub(super) async fn verify(
 	loop {
 		let retry = async {
 			ack.notified().now_or_never();
-			Component::await_indexing(session).await?;
+			Component::await_indexing(session, items).await?;
 			Component::read_storage(session, items).await?;
 			direct(session, items, None, &remaining).await?;
 			Ok(())

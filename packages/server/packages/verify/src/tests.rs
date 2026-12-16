@@ -78,3 +78,68 @@ fn capture_preserves_partial_proofs_without_hiding_exhaustion() {
 	assert_eq!(outputs[1].outcome, Outcome::Exhausted);
 	assert_eq!(outputs[1].permissions, node);
 }
+
+#[test]
+fn required_updates_cover_only_what_the_items_are_missing() {
+	use {
+		crate::{Component, Item},
+		std::collections::BTreeSet,
+		tangram_client::{self as tg, authorization::permission},
+		tangram_server_core::verify::Arg,
+	};
+	let item = |id, permissions, storage| {
+		let arg = Arg {
+			permissions,
+			principal: tg::Principal::Anonymous,
+			resource: tg::Selector::Id(id),
+			storage,
+			tokens: Vec::new(),
+			trusted: None,
+		};
+		Item::new(arg, None, None).unwrap()
+	};
+	let object = |permissions, storage| {
+		item(
+			tg::Id::new_uuidv7(tg::id::Kind::File),
+			permission::Set::Object(permissions),
+			tg::storage::Set::Object(storage),
+		)
+	};
+	let no_permissions = permission::object::Set::empty();
+	let no_storage = tg::object::storage::Set::empty();
+	let node_storage = tg::object::storage::Set::NODE;
+	let subtree_storage = node_storage | tg::object::storage::Set::SUBTREE;
+
+	// A sandbox grant and a node's own storage require only writes.
+	let sandbox = item(
+		tg::sandbox::Id::new().into(),
+		permission::Set::Sandbox(permission::sandbox::Set::PARENT),
+		tg::storage::Set::Object(no_storage),
+	);
+	let items = [
+		sandbox.clone(),
+		object(no_permissions, no_storage),
+		object(no_permissions, node_storage),
+	];
+	assert!(Component::required_updates(&items).is_empty());
+
+	// The storage of a subtree requires the storage and metadata updates.
+	let items = [object(no_permissions, subtree_storage)];
+	let expected = BTreeSet::from([tg::index::Update::StorageAndMetadata]);
+	assert_eq!(Component::required_updates(&items), expected);
+
+	// A missing object or process permission requires both queues even in a mixed batch.
+	let process = item(
+		tg::process::Id::new().into(),
+		permission::Set::Process(permission::process::Set::SUBTREE),
+		tg::storage::Set::Process(tg::process::storage::Set::empty()),
+	);
+	let expected = BTreeSet::from([
+		tg::index::Update::Permission,
+		tg::index::Update::StorageAndMetadata,
+	]);
+	let items = [object(permission::object::Set::NODE, no_storage)];
+	assert_eq!(Component::required_updates(&items), expected);
+	let items = [sandbox, process];
+	assert_eq!(Component::required_updates(&items), expected);
+}
