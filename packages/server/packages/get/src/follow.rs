@@ -1,7 +1,6 @@
 use {
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _, future, stream, stream::BoxStream},
-	num::ToPrimitive as _,
 	std::{ops::ControlFlow, pin::pin},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
@@ -994,30 +993,6 @@ impl Component {
 		let state = row.map(|row| (row.target, row.version));
 
 		Ok(ControlFlow::Break(state))
-	}
-
-	pub(crate) fn create_tag_target_token_with_permissions(
-		session: &Session,
-		target: &tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		let time_to_live = if target.kind().is_object() {
-			session.server.config.object.permission_time_to_live
-		} else if target.kind() == tg::id::Kind::Process {
-			session.server.config.process.permission_time_to_live
-		} else {
-			return Err(tg::error!("invalid tag target"));
-		};
-		let expires_at =
-			session.server.clock.unix_timestamp() + time_to_live.as_secs().to_i64().unwrap();
-		let token = session.server.components.authorization.create_token(
-			session,
-			target.clone(),
-			permissions,
-			expires_at,
-		)?;
-
-		Ok(token)
 	}
 
 	pub async fn match_tags_for_get(

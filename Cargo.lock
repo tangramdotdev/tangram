@@ -11832,6 +11832,7 @@ name = "tangram_server_sync"
 version = "0.0.0"
 dependencies = [
  "async-channel",
+ "blake3",
  "bytes",
  "dashmap",
  "fnv",

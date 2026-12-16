@@ -720,6 +720,7 @@ impl Component {
 					let destination_future = async {
 						let inner_arg = tangram_server_core::sync::InnerArg {
 							arg: destination_arg,
+							authenticated_region: false,
 							process,
 							trust,
 						};

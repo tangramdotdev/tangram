@@ -1728,6 +1728,7 @@ fn a_shared_tag_forwards_new_goals_to_its_target_once() {
 		id,
 		name: "tag".into(),
 		parent: None,
+		permissions: None,
 		specifier: "tag".parse().unwrap(),
 		target: target.clone(),
 		target_included: true,

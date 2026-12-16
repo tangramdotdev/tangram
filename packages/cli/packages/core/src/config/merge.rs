@@ -58,6 +58,7 @@ merge! {
 		read: section,
 		region,
 		region_client: section,
+		region_secret,
 		regions,
 		remote_cache: section,
 		remote_client: section,
