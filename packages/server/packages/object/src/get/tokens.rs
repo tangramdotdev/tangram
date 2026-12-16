@@ -23,31 +23,17 @@ impl Component {
 		parents.extend_from_slice(output.tokens.local_authorization());
 		parents.sort();
 		parents.dedup();
+		let children = output
+			.children
+			.iter()
+			.map(|(id, child)| (id.clone(), child.tokens.local_authorization().to_vec()))
+			.collect();
+		let value = Value { children };
 		for parent in parents {
 			if !parent.authorizes_object_subtree(&resource) || parent.body.expires_at < now {
 				continue;
 			}
-			let mut children = std::collections::BTreeMap::new();
-			for (id, child) in &output.children {
-				let resource = tg::Id::from(id.clone());
-				let tokens = child
-					.tokens
-					.local_authorization()
-					.iter()
-					.filter(|token| {
-						token.authorizes_object_subtree(&resource) && token.body.expires_at >= now
-					})
-					.cloned()
-					.collect::<Vec<_>>();
-				if !tokens.is_empty() {
-					children.insert(id.clone(), tokens);
-				}
-			}
-			if children.len() != output.children.len() {
-				continue;
-			}
 			let key = Key::new(id, name, url, &parent)?;
-			let value = Value { children };
 			session
 				.server
 				.cache

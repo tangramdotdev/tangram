@@ -32,20 +32,21 @@ pub struct Value {
 }
 
 impl Key {
+	#[must_use]
 	pub fn new(
 		id: &tg::process::Id,
 		name: &str,
 		url: &str,
-		token: &tg::authorization::Token,
-	) -> tg::Result<Self> {
-		let (kind, authority) = tg::authorization::Authority::token(token)?.parts();
+		authority: &tg::authorization::Authority,
+	) -> Self {
+		let (kind, authority) = authority.parts();
 		let source = tg::authorization::Authority::source(name, url).to_string();
-		Ok(Self {
+		Self {
 			authority,
 			id: id.clone(),
 			kind,
 			source,
-		})
+		}
 	}
 }
 

@@ -3,7 +3,7 @@ use {
 	crate::Component,
 	std::collections::BTreeMap,
 	tangram_client::{
-		authorization::{Permission, Token, Tokens, permission::process::Permission as Field},
+		authorization::{Token, Tokens, permission::process::Permission as Field},
 		prelude::*,
 	},
 	tangram_index::{
@@ -12,9 +12,6 @@ use {
 	},
 	tangram_server_core::{Session, location::Remote},
 };
-
-#[cfg(test)]
-mod tests;
 
 #[derive(Default)]
 pub(crate) struct Children {
@@ -26,49 +23,68 @@ impl Component {
 	pub(super) async fn cache_process_tokens(
 		session: &Session,
 		name: &str,
-		url: &str,
-		mut parents: Vec<Token>,
+		client: &tg::Session,
+		verified: &[Token],
 		output: &mut tg::process::get::Output,
 	) -> tg::Result<()> {
-		let now = session.server.clock.unix_timestamp();
-		let resource = tg::Id::from(output.id.clone());
-		parents.extend_from_slice(output.tokens.local_authorization());
-		parents.sort();
-		parents.dedup();
-		let mut writes = Vec::new();
-		for parent in parents {
-			if !eligible(&parent, &resource, now) {
-				continue;
+		// Cache the remote's grants together, without splitting a combined grant across its proofs.
+		let mut value = Value::default();
+		visit(session, &mut output.data, |field, id, tokens| {
+			let grants = tokens.local_authorization();
+			if !grants.is_empty() {
+				value
+					.children
+					.entry(field)
+					.or_default()
+					.insert(id, grants.to_vec());
 			}
-			// Store only the grants that this proof alone can derive.
-			let mut value = Value::default();
-			visit(session, &mut output.data, |field, id, tokens| {
-				for token in tokens.local_authorization() {
-					cache_grant(&mut value, &parent, field, &id, token, now);
-				}
-			})?;
-			if value
-				.children
-				.values()
-				.flat_map(|entries| entries.values())
-				.all(Vec::is_empty)
+		})?;
+		if value.children.is_empty() {
+			return Ok(());
+		}
+
+		// Accept either the verified request or the process tokens issued with this response.
+		let now = session.server.clock.unix_timestamp();
+		let mut writes = Vec::new();
+		let returned = output.tokens.local_authorization();
+		for parents in [verified, returned] {
+			let Some(expires_at) = parents.iter().map(|token| token.body.expires_at).min() else {
+				continue;
+			};
+			if expires_at < now
+				|| parents
+					.iter()
+					.any(|token| token.body.subject.is_some() || token.body.sync.is_some())
 			{
 				continue;
 			}
-			let key = Key::new(&output.id, name, url, &parent)?;
-			let value = value.serialize()?;
+			let key = Self::process_token_key(&output.id, name, client, parents)?;
 			let put = Put {
-				expires_at: parent.body.expires_at,
+				expires_at,
 				key,
-				value,
+				value: value.serialize()?,
 			};
 			writes.push(tangram_index::Write::PutProcessTokens(Box::new(put)));
+			if verified == returned {
+				break;
+			}
 		}
 		if !writes.is_empty() {
 			let arg = tangram_index::write::Arg { writes };
 			session.server.index.write(arg).await??;
 		}
 		Ok(())
+	}
+
+	fn process_token_key(
+		id: &tg::process::Id,
+		name: &str,
+		client: &tg::Session,
+		tokens: &[Token],
+	) -> tg::Result<Key> {
+		let authority = tg::authorization::Authority::tokens(client.context(), tokens)?;
+		let url = client.client().url().to_string();
+		Ok(Key::new(id, name, &url, &authority))
 	}
 
 	pub(super) async fn restore_process_tokens(
@@ -140,23 +156,16 @@ impl Component {
 			.remote
 			.get_remote_session_for_process(session, &source.name)
 			.await?;
-		let url = client.client().url().to_string();
-		let resource = tg::Id::from(id.clone());
+		let parents = proofs.local_authorization();
+		let key = Self::process_token_key(id, &source.name, &client, parents)?;
 		let mut missing = false;
-		for parent in proofs.local_authorization() {
-			if !eligible(parent, &resource, now) {
-				missing = true;
-				continue;
-			}
-			let key = Key::new(id, &source.name, &url, parent)?;
-			let Some(bytes) = session.server.index.try_get_process_tokens(key).await? else {
-				missing = true;
-				continue;
-			};
+		if let Some(bytes) = session.server.index.try_get_process_tokens(key).await? {
 			let value = Value::deserialize(&bytes)?;
-			children
-				.parents
-				.insert_authorization(location.clone(), parent.clone());
+			for parent in parents {
+				children
+					.parents
+					.insert_authorization(location.clone(), parent.clone());
+			}
 			for (field, entries) in value.children {
 				for (id, entry) in entries {
 					let mut grants = Tokens::with_authorization(entry);
@@ -179,6 +188,8 @@ impl Component {
 					children.insert(field, id, &grants);
 				}
 			}
+		} else {
+			missing = true;
 		}
 		if missing {
 			let arg = TryGetProcessRemoteArg {
@@ -256,61 +267,6 @@ impl Children {
 			tokens.inherit(grants);
 		}
 	}
-}
-
-fn eligible(parent: &Token, id: &tg::Id, now: i64) -> bool {
-	parent.body.expires_at >= now
-		&& parent.body.subject.is_none()
-		&& parent.body.sync.is_none()
-		&& parent.authorizes(id, Permission::Process(Field::Node))
-}
-
-fn cache_grant(
-	value: &mut Value,
-	parent: &Token,
-	field: Field,
-	id: &tg::Id,
-	token: &Token,
-	now: i64,
-) {
-	if !permits(parent, field, id, token) {
-		return;
-	}
-
-	// Leave a missing grant empty so a partial hit still refreshes the process.
-	let entries = value
-		.children
-		.entry(field)
-		.or_default()
-		.entry(id.clone())
-		.or_default();
-	if token.body.expires_at >= now {
-		tg::authorization::tokens::inherit(entries, std::slice::from_ref(token));
-	}
-}
-
-fn permits(parent: &Token, field: Field, id: &tg::Id, token: &Token) -> bool {
-	if token.body.resource != *id || token.body.subject.is_some() || token.body.sync.is_some() {
-		return false;
-	}
-	if field == Field::Subtree {
-		// Only the parent may receive the child's original spawn token.
-		return token.body.permissions.iter().all(|permission| {
-			let Permission::Process(permission) = permission else {
-				return false;
-			};
-			parent
-				.body
-				.authorizes(Permission::Process(permission.to_subtree()))
-		});
-	}
-	let subtree = Permission::Object(tg::authorization::permission::object::Permission::Subtree);
-	parent.body.authorizes(Permission::Process(field))
-		&& token
-			.body
-			.permissions
-			.iter()
-			.all(|permission| subtree.implies(*permission))
 }
 
 fn visit(

@@ -979,6 +979,7 @@ impl Component {
 				region: None,
 			})),
 		};
+		let requested = arg.tokens.local_authorization().len();
 		let Some((mut output, verified)) = client
 			.try_get_process_with_verified_tokens(id, arg)
 			.await
@@ -991,15 +992,16 @@ impl Component {
 		if output.id != *id {
 			return Err(tg::error!("the remote returned an unexpected process id"));
 		}
+		// Never associate a combined response with a subset of the presented tokens.
+		let verified = if verified.len() == requested {
+			verified.as_slice()
+		} else {
+			&[]
+		};
 		if output.data.status.is_finished()
-			&& let Err(error) = Self::cache_process_tokens(
-				session,
-				&remote.name,
-				&client.client().url().to_string(),
-				verified,
-				&mut output,
-			)
-			.await
+			&& let Err(error) =
+				Self::cache_process_tokens(session, &remote.name, &client, verified, &mut output)
+					.await
 		{
 			tracing::warn!(%id,error=%error.trace(),"failed to cache the process tokens");
 		}
