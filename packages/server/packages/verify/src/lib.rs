@@ -251,7 +251,20 @@ impl Component {
 		}
 
 		Self::await_writes(session, items, subject, delegations).await?;
-		Self::await_updates(session, items, subject, delegations).await?;
+		let now = session.server.clock.unix_timestamp();
+		let root_storage = delegations
+			.iter()
+			.any(|d| d.needs_storage_update(&items[d.position], now));
+		let updates = Self::required_updates(items, &session.server.config.index, root_storage);
+		if !updates.is_empty() {
+			session
+				.server
+				.components
+				.indexer
+				.wait_for_updates(None, updates)
+				.await?;
+			Self::read_index(session, items, subject, delegations).await?;
+		}
 		self.verify_final(session, items, subject, delegations)
 			.await?;
 
@@ -411,36 +424,19 @@ impl Component {
 		// Retry direct grants and node storage as soon as the writes arrive.
 		tangram_server_core::checkpoint!(session.server, "verification.index.wait").await;
 		session.wait_for_database_index_writes().await?;
-		Self::read_storage(session, items).await?;
-		delegation::direct(session, items, subject, delegations).await?;
+		Self::read_index(session, items, subject, delegations).await?;
 
 		Ok(())
 	}
 
-	async fn await_updates(
+	async fn read_index(
 		session: &Session,
 		items: &mut [Item],
 		subject: Option<&tg::authorization::Subject>,
 		delegations: &[&delegation::Delegation],
 	) -> tg::Result<()> {
-		// A token signed for root can prove permissions through the signed resource's storage.
-		let now = session.server.clock.unix_timestamp();
-		let root_storage = delegations
-			.iter()
-			.any(|d| d.needs_storage_update(items, now));
-		let updates = Self::required_updates(items, &session.server.config.index, root_storage);
-		if updates.is_empty() {
-			return Ok(());
-		}
-		session
-			.server
-			.components
-			.indexer
-			.wait_for_updates(updates)
-			.await?;
 		Self::read_storage(session, items).await?;
 		delegation::direct(session, items, subject, delegations).await?;
-
 		Ok(())
 	}
 
@@ -477,18 +473,18 @@ impl Component {
 				updates.insert(tg::index::Update::StorageAndMetadata);
 			}
 
-			// Wait for storage updates only if the item needs more than the node's own storage, which comes from writes.
-			let node = match item.storage {
-				tg::storage::Set::Object(_) => {
-					tg::storage::Set::Object(tg::object::storage::Set::NODE)
+			// An object update can derive subtree storage only after a write has stored the node.
+			let derived = match item.stored {
+				tg::storage::Set::Object(stored) => {
+					stored.contains(tg::object::storage::Set::NODE)
+						&& !item.stored.contains(item.storage)
 				},
-				tg::storage::Set::Process(_) => {
-					tg::storage::Set::Process(tg::process::storage::Set::NODE)
+				tg::storage::Set::Process(mut stored) => {
+					stored.insert(tg::process::storage::Set::NODE);
+					!tg::storage::Set::Process(stored).contains(item.storage)
 				},
 			};
-			let mut stored = item.stored;
-			stored.insert(node);
-			if !stored.contains(item.storage) {
+			if derived {
 				updates.insert(tg::index::Update::StorageAndMetadata);
 			}
 		}

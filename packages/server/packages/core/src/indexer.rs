@@ -17,6 +17,7 @@ pub trait Component: crate::Component {
 
 	fn wait_for_updates(
 		&self,
+		transaction_id: Option<u64>,
 		updates: BTreeSet<tg::index::Update>,
 	) -> BoxFuture<'_, tg::Result<()>>;
 

@@ -133,8 +133,13 @@ fn required_updates_cover_only_what_the_items_are_missing() {
 	];
 	assert!(Component::required_updates(&items, &lmdb, false).is_empty());
 
-	// The storage of a subtree requires the storage and metadata updates.
-	let items = [object(no_permissions, subtree_storage)];
+	// A missing node cannot gain subtree storage through an update.
+	let mut items = [object(no_permissions, subtree_storage)];
+	assert!(Component::required_updates(&items, &lmdb, false).is_empty());
+	assert!(Component::required_updates(&items, &fdb, false).is_empty());
+
+	// A stored node can gain subtree storage through an update.
+	items[0].stored = tg::storage::Set::Object(node_storage);
 	let expected = BTreeSet::from([tg::index::Update::StorageAndMetadata]);
 	assert_eq!(Component::required_updates(&items, &lmdb, false), expected);
 
