@@ -197,14 +197,19 @@ impl Component {
 		let objects = Self::finished_process_objects(&token_data)
 			.into_iter()
 			.map(|object| object.map(Into::into));
-		let captures = session.server.components.authorization.create_captures(
-			session,
-			destination,
-			None,
-			objects.into_iter().collect(),
-			principal.clone(),
-			now,
-		)?;
+		let captures = session
+			.server
+			.components
+			.authorization
+			.create_captures(
+				session,
+				destination,
+				None,
+				objects.into_iter().collect(),
+				principal.clone(),
+				now,
+			)
+			.await?;
 		let data = store_data.then(|| arg.data.clone());
 		let mut put_process_arg = tangram_index::process::put::Arg {
 			account: None,
