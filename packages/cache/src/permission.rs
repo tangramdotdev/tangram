@@ -62,6 +62,18 @@ pub struct Sync {
 }
 
 impl Entry {
+	#[must_use]
+	pub fn into_body(self, resource: tg::Id) -> tg::authorization::Body {
+		tg::authorization::Body {
+			expires_at: self.expires_at,
+			permissions: self.permissions,
+			resource,
+			root: self.sync.as_ref().and_then(|sync| sync.root.clone()),
+			subject: self.sync.as_ref().map(|sync| sync.subject.clone()),
+			sync: self.sync.map(|sync| sync.id),
+		}
+	}
+
 	/// Keep the longest expiration for identical permissions with the same sync.
 	pub fn merge_into(self, entries: &mut Vec<Self>) {
 		if let Some(entry) = entries

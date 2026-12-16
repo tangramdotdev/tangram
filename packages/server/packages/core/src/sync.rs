@@ -41,7 +41,7 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 		sync: Option<tg::Referent<tg::sync::Id>>,
-	) -> tg::Result<tg::Referent<tg::sync::Id>>;
+	) -> BoxFuture<'a, tg::Result<tg::Referent<tg::sync::Id>>>;
 
 	fn refresh_sync<'a>(
 		&'a self,

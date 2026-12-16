@@ -160,14 +160,7 @@ impl Item {
 		let tg::Selector::Id(resource) = &self.resource else {
 			return;
 		};
-		let body = tg::authorization::Body {
-			expires_at: entry.expires_at,
-			permissions: entry.permissions,
-			resource: resource.clone(),
-			root: entry.sync.as_ref().and_then(|sync| sync.root.clone()),
-			subject: entry.sync.as_ref().map(|sync| sync.subject.clone()),
-			sync: entry.sync.map(|sync| sync.id),
-		};
+		let body = entry.into_body(resource.clone());
 		if body.has_subject() {
 			if let Some(delegation) = delegation::Delegation::from_body(position, self, body) {
 				delegations.push(delegation);

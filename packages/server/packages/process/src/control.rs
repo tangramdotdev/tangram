@@ -217,10 +217,12 @@ impl Component {
 					let sync = tg::sync::Id::with_runner(runner);
 					Self::add_process_command_sync_tokens(
 						&process_session,
+						&process_session.context.principal,
 						&tg::Principal::Process(parent.clone()),
 						&mut data,
 						&sync,
-					)?;
+					)
+					.await?;
 				}
 				let index_arg = IndexProcessControlArg {
 					assign: shortcut,

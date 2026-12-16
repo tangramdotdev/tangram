@@ -516,13 +516,10 @@ impl Component {
 			.boxed()
 			.await?
 			.ok_or_else(|| tg::error!("the process status wakeup stream ended"))?;
-		let control = output
-			.reply
-			.and_then(Result::ok)
-			.and_then(|reply| {
-				Self::try_get_process_data_from_holder_reply(session, id, reply).transpose()
-			})
-			.transpose()?;
+		let control = match output.reply.and_then(Result::ok) {
+			Some(reply) => Self::try_get_process_data_from_holder_reply(session, id, reply).await?,
+			None => None,
+		};
 
 		let (data, location, metadata) = match (control, output.indexed) {
 			(None, None) => return Ok(None),
@@ -574,7 +571,7 @@ impl Component {
 	}
 
 	/// Get the process's data from its holder's reply to a get request.
-	pub(super) fn try_get_process_data_from_holder_reply(
+	pub(super) async fn try_get_process_data_from_holder_reply(
 		session: &Session,
 		id: &tg::process::Id,
 		reply: tg::process::control::ClientResponseOutput,
@@ -589,7 +586,8 @@ impl Component {
 				&tg::Principal::Process(id.clone()),
 				&mut output.data,
 				&sync.node,
-			)?;
+			)
+			.await?;
 		}
 		Ok(Some(output.data))
 	}

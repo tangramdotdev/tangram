@@ -25,7 +25,7 @@ pub(super) struct AttachProcessSpawnLocalArg<'a> {
 }
 
 impl Component {
-	pub(super) fn get_process_attach_stream_local(
+	pub(super) async fn get_process_attach_stream_local(
 		&self,
 		session: &Session,
 		mut options: Options,
@@ -36,14 +36,26 @@ impl Component {
 			&& let tg::Either::Left(spawn) = &mut options.arg.process
 			&& !Self::spawn_process_command_objects(&spawn.command)?.is_empty()
 		{
-			let sync = session.server.components.sync.prepare_sync(session, None)?;
+			let sync = session
+				.server
+				.components
+				.sync
+				.prepare_sync(session, None)
+				.await?;
+			let join = tg::authorization::Permission::Sync(
+				tg::authorization::permission::sync::Permission::Join,
+			);
+			session
+				.cache_permissions(sync.node.clone().into(), vec![join], None, None)
+				.await;
 			// Attach a token with a subject to each command object, so that the upstream hop can push its objects.
 			Self::add_spawn_process_command_sync_tokens(
 				session,
 				&session.context.principal,
 				&mut spawn.command,
 				&sync.node,
-			)?;
+			)
+			.await?;
 			Some(sync)
 		} else {
 			None

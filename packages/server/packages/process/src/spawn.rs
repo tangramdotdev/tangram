@@ -139,7 +139,8 @@ impl Component {
 					&session.context.principal,
 					&mut arg.command,
 					&sync,
-				)?;
+				)
+				.await?;
 			}
 			arg.debug = process.debug.clone();
 			arg.parent = Some(id.clone());

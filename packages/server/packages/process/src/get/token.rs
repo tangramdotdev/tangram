@@ -368,6 +368,31 @@ impl Component {
 			.map_err(|error| tg::error!(!error, %id, "failed to verify the process objects"))?;
 		let mut proofs = BTreeMap::new();
 		for (object, proof) in std::iter::zip(objects, outputs) {
+			// Keep the sync available to the reader until the process's objects are stored.
+			let principal = tg::Principal::Process(id.clone());
+			if session.context.principal != principal && !proof.storage.contains(storage) {
+				let key = tangram_server_core::authorization::cache::Key {
+					principal,
+					resource: object.clone().into(),
+				};
+				let server = &session.server;
+				for entry in server
+					.authorization_cache
+					.get(&key, server.clock.unix_timestamp())
+					.await
+				{
+					if let Some(sync) = entry.sync {
+						session
+							.cache_permissions(
+								key.resource.clone(),
+								entry.permissions,
+								Some(sync),
+								Some(entry.expires_at),
+							)
+							.await;
+					}
+				}
+			}
 			if proof.permissions.is_empty() {
 				continue;
 			}

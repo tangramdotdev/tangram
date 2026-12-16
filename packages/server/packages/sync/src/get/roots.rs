@@ -198,7 +198,7 @@ impl Component {
 			// Replace stale checks before polling any result for the same request.
 			while let Some(key) = state.verify.pop_first() {
 				state.remove_delegation(&key);
-				state.delegate(session, &sync, &key, now);
+				state.delegate(session, &sync, &key, now).await;
 				let Some(request) = state.requests.get_mut(&key) else {
 					continue;
 				};
@@ -353,6 +353,13 @@ impl Component {
 					}
 				},
 				Event::Missing(key, subtree, ok) => {
+					// Check for permissions loaded from the shared cache during verification.
+					if !ok
+						&& state.requests.contains_key(&key)
+						&& !state.delegations.contains_key(&key)
+					{
+						state.delegate(session, &sync, &key, now).await;
+					}
 					let Some(request) = state.requests.get_mut(&key) else {
 						continue;
 					};
@@ -375,7 +382,7 @@ impl Component {
 						state.complete(root.sequence, Err(error));
 						continue;
 					}
-					state.register(session, &sync, root, now);
+					state.register(session, &sync, root, now).await;
 				},
 				Event::Indexed(result) => {
 					for id in result? {
@@ -439,22 +446,23 @@ impl Component {
 }
 
 impl Roots {
-	fn register(&mut self, session: &Session, sync: &tg::sync::Id, root: PutRootMessage, now: i64) {
-		let reuse = session.context.principal != root.principal
-			&& exact(&root.tokens, &root.id).iter().any(|token| {
-				token.body.sync.as_ref() == Some(sync)
-					&& session
-						.server
-						.components
-						.authorization
-						.verify_token(session, token)
-					&& self
-						.graph
-						.lock()
-						.unwrap()
-						.delegated(&root.id, &token.body, now)
-						.contains(Set::SUBTREE)
-			});
+	async fn register(
+		&mut self,
+		session: &Session,
+		sync: &tg::sync::Id,
+		root: PutRootMessage,
+		now: i64,
+	) {
+		let reuse = if session.context.principal == root.principal {
+			false
+		} else {
+			let entries =
+				sync_permissions(session, sync, &root.principal, &root.id, &root.tokens, now).await;
+			let graph = self.graph.lock().unwrap();
+			entries
+				.iter()
+				.any(|entry| graph.delegated(&root.id, entry, now).contains(Set::SUBTREE))
+		};
 		self.add(root, reuse, now);
 	}
 
@@ -856,23 +864,25 @@ impl Roots {
 	}
 
 	// Retain only verified delegations that may still be satisfied by this sync.
-	fn delegate(&mut self, session: &Session, sync: &tg::sync::Id, key: &Key, now: i64) {
-		let tokens = exact(&self.requests[key].tokens, &key.0);
+	async fn delegate(&mut self, session: &Session, sync: &tg::sync::Id, key: &Key, now: i64) {
+		let Ok(principal) = key.1.try_to_principal() else {
+			return;
+		};
+		let entries = sync_permissions(
+			session,
+			sync,
+			&principal,
+			&key.0,
+			&self.requests[key].tokens,
+			now,
+		)
+		.await;
 		let mut bodies = Vec::new();
-		for token in tokens {
-			if token.body.sync.as_ref() != Some(sync)
-				|| !session
-					.server
-					.components
-					.authorization
-					.verify_token(session, &token)
-			{
-				continue;
-			}
-			let Some(source) = &token.body.subject else {
+		for body in entries {
+			let Some(source) = &body.subject else {
 				continue;
 			};
-			if !token.body.authorizes(tg::authorization::Permission::Object(
+			if !body.authorizes(tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)) {
 				continue;
@@ -881,14 +891,14 @@ impl Roots {
 				.graph
 				.lock()
 				.unwrap()
-				.delegated(&key.0, &token.body, now)
+				.delegated(&key.0, &body, now)
 				.contains(Set::SUBTREE)
 			{
 				self.finish(key.clone(), true, now);
 				return;
 			}
-			if source != &key.1 || token.body.root.is_some() {
-				bodies.push(token.body);
+			if source != &key.1 || body.root.is_some() {
+				bodies.push(body);
 			}
 		}
 		if bodies.is_empty() {
@@ -1052,6 +1062,37 @@ async fn check(
 	}
 	.await;
 	(root, result)
+}
+
+async fn sync_permissions(
+	session: &Session,
+	sync: &tg::sync::Id,
+	principal: &tg::Principal,
+	id: &Id,
+	tokens: &tg::authorization::Tokens,
+	now: i64,
+) -> Vec<tg::authorization::Body> {
+	let key = tangram_server_core::authorization::cache::Key {
+		principal: principal.clone(),
+		resource: id.clone().into(),
+	};
+	let cached = session.server.authorization_cache.get(&key, now).await;
+	let cached = cached
+		.into_iter()
+		.filter(|entry| entry.sync.as_ref().is_some_and(|entry| &entry.id == sync))
+		.map(|entry| entry.into_body(key.resource.clone()));
+	let signed = exact(tokens, id)
+		.into_iter()
+		.filter(|token| {
+			token.body.sync.as_ref() == Some(sync)
+				&& session
+					.server
+					.components
+					.authorization
+					.verify_token(session, token)
+		})
+		.map(|token| token.body);
+	cached.chain(signed).collect()
 }
 
 fn exact(tokens: &tg::authorization::Tokens, id: &Id) -> Vec<tg::authorization::Token> {

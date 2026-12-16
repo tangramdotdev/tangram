@@ -258,17 +258,54 @@ impl Component {
 		Ok(())
 	}
 
-	fn spawn_process_runner_arg(
+	async fn spawn_process_runner_arg(
+		session: &Session,
 		output: &Output,
 		lease: tg::process::Lease,
-	) -> tg::runner::control::Process {
+	) -> tg::Result<tg::runner::control::Process> {
+		// Include only direct proofs so that a command can start while its objects are uploading.
+		let objects = output.data.command.objects();
+		let mut requested = tg::authorization::permission::object::Set::NODE;
+		requested.insert(tg::authorization::permission::object::Set::SUBTREE);
+		let requested = tg::authorization::permission::Set::Object(requested);
+		let args = objects.iter().map(|object| {
+			(
+				session.context.principal.clone(),
+				object.clone(),
+				requested,
+				None,
+			)
+		});
+		let arg = tangram_server_core::authorization::BatchArg {
+			current_sync: None,
+			defer_sync_errors: true,
+			required: None,
+			search: false,
+		};
+		let proofs = session
+			.server
+			.authorize_batch(&session.context, args, arg)
+			.boxed()
+			.await?;
+		let command_permissions = std::iter::zip(objects, proofs)
+			.filter_map(|(object, proof)| {
+				let tg::authorization::permission::Set::Object(permissions) = proof.permissions
+				else {
+					unreachable!()
+				};
+				(!permissions.is_empty()).then_some((object.node, permissions))
+			})
+			.collect();
+
+		// Create the process for the runner.
 		let data = output.data.clone();
 		let id = output.id.clone();
 		let mut options = data.command.options.clone();
 		options.tokens.clear();
 		let parent = output.parent.clone();
 		let token = output.process_token.clone();
-		tg::runner::control::Process {
+		Ok(tg::runner::control::Process {
+			command_permissions,
 			data,
 			id,
 			lease,
@@ -278,7 +315,7 @@ impl Component {
 			options,
 			parent,
 			token,
-		}
+		})
 	}
 
 	#[tracing::instrument(name = "process.spawn_existing", level = "debug", skip_all, fields(process = output.id.as_ref().map(ToString::to_string), sandbox = output.data.sandbox.as_ref().map(ToString::to_string)), err(level = "debug"))]
@@ -290,7 +327,7 @@ impl Component {
 		public: bool,
 	) -> tg::Result<tangram_server_runner_core::process::ConnectedEvent> {
 		let lease = tg::process::Lease::new();
-		let process = Self::spawn_process_runner_arg(output, lease);
+		let process = Self::spawn_process_runner_arg(session, output, lease).await?;
 		let sandbox = output
 			.data
 			.sandbox
@@ -526,7 +563,7 @@ impl Component {
 			.sandbox_arg
 			.clone()
 			.ok_or_else(|| tg::error!("missing the sandbox arg"))?;
-		let process = Self::spawn_process_runner_arg(output, lease);
+		let process = Self::spawn_process_runner_arg(session, output, lease).await?;
 		if let Some(allocation) = output.allocation.take() {
 			let location = session.local_location(arg.location.as_ref())?;
 			let handoff =

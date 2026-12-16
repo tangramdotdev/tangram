@@ -157,8 +157,26 @@ impl Session {
 		sync: Option<Sync>,
 		expires_at: Option<i64>,
 	) {
+		self.cache_permissions_for(
+			&self.context.principal,
+			resource,
+			permissions,
+			sync,
+			expires_at,
+		)
+		.await;
+	}
+
+	pub async fn cache_permissions_for(
+		&self,
+		principal: &tg::Principal,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		sync: Option<Sync>,
+		expires_at: Option<i64>,
+	) {
 		let key = Key {
-			principal: self.context.principal.clone(),
+			principal: principal.clone(),
 			resource,
 		};
 		let end = self.server.permission_expiration(&key.resource);
