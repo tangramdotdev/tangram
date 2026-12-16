@@ -10799,6 +10799,8 @@ dependencies = [
  "tangram_cache_scylla",
  "tangram_client",
  "tangram_server_config",
+ "tangram_tests_util",
+ "tokio",
 ]
 
 [[package]]
@@ -11015,6 +11017,7 @@ dependencies = [
 name = "tangram_server_core"
 version = "0.0.0"
 dependencies = [
+ "async-channel",
  "async-nats",
  "bytes",
  "dashmap",

@@ -215,6 +215,11 @@ impl Cache {
 			Request::PutObjectCacheEntryWithObject(arg) => {
 				vec![(Request::PutObjectCacheEntryWithObject(arg), 1)]
 			},
+			Request::PutPermissionsBatch(entries, now) => {
+				Self::split_items(entries, write_batch_size, |batch| {
+					Request::PutPermissionsBatch(batch, now)
+				})
+			},
 		}
 	}
 
@@ -295,6 +300,11 @@ impl Cache {
 			},
 			Request::PutObjectCacheEntryWithObject(arg) => {
 				Self::put_object_cache_entry_with_object_with_transaction(db, transaction, arg)
+			},
+			Request::PutPermissionsBatch(entries, now) => {
+				entries.into_iter().try_for_each(|(key, entry)| {
+					Self::put_permission_with_transaction(db, transaction, &key, entry, now)
+				})
 			},
 		}
 	}

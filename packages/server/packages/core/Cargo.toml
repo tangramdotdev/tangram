@@ -42,6 +42,7 @@ test = true
 workspace = true
 
 [dependencies]
+async-channel = { workspace = true }
 async-nats = { workspace = true, optional = true }
 bytes = { workspace = true }
 dashmap = { workspace = true }
