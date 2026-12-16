@@ -321,6 +321,14 @@ impl Component {
 				.iter()
 				.map(tg::authorization::Permission::Process)
 				.collect::<Vec<_>>();
+			session
+				.cache_permissions(
+					id.clone().into(),
+					permissions.clone(),
+					None,
+					Some(permission_expires_at),
+				)
+				.await;
 			let token = if permissions.is_empty() {
 				None
 			} else {

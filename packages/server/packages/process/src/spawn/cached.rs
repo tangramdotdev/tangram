@@ -217,7 +217,7 @@ impl Component {
 					cycle.get_or_insert_with(|| id.clone());
 					continue;
 				}
-				let output = Self::cached_process_output(session, id.clone(), data.clone())?;
+				let output = Self::cached_process_output(session, id.clone(), data.clone()).await?;
 				if let Some(output) = self
 					.acquire_cached_process_lease(session, output)
 					.boxed()
@@ -624,13 +624,13 @@ impl Component {
 		Ok(process.is_some())
 	}
 
-	fn cached_process_output(
+	async fn cached_process_output(
 		session: &Session,
 		id: tg::process::Id,
 		data: tg::process::Data,
 	) -> tg::Result<super::local::Output> {
 		let now = session.server.clock.unix_timestamp();
-		let token = Self::create_process_wait_token(session, &id, now)?;
+		let token = Self::create_process_wait_token(session, &id, now).await?;
 		Ok(super::local::Output {
 			allocation: None,
 			open: None,

@@ -16,6 +16,7 @@ fn binary_round_trip_preserves_buffers() {
 	assert_eq!(output.bytes, expected.bytes);
 	assert_eq!(output.availability, expected.availability);
 	assert_eq!(output.metadata, expected.metadata);
+	assert_eq!(output.permissions, expected.permissions);
 	assert_eq!(output.tokens, expected.tokens);
 	assert_eq!(output.children.len(), expected.children.len());
 	for (id, child) in expected.children {
@@ -68,6 +69,7 @@ fn output(bytes: Bytes) -> Output {
 		bytes,
 		children,
 		metadata: Some(tg::object::Metadata::default()),
+		permissions: tg::authorization::permission::object::Set::SUBTREE,
 		tokens,
 	}
 }

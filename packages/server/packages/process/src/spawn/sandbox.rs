@@ -59,7 +59,7 @@ impl Component {
 					.connected_event
 					.ok_or_else(|| tg::error!("expected the process to be connected"))?;
 				process.data.sandbox = Some(ready_event.sandbox);
-				Self::spawn_process_apply_connected(session, process, connected_event)?;
+				Self::spawn_process_apply_connected(session, process, connected_event).await?;
 			},
 			Some(tg::Either::Left(_)) => {
 				let id = process
@@ -122,7 +122,7 @@ impl Component {
 						arg.public,
 					)
 					.await?;
-				Self::spawn_process_apply_connected(session, process, connected_event)?;
+				Self::spawn_process_apply_connected(session, process, connected_event).await?;
 			},
 			None => return Err(tg::error!("expected the sandbox to be set")),
 		}
@@ -236,7 +236,7 @@ impl Component {
 		Ok(started)
 	}
 
-	fn spawn_process_apply_connected(
+	async fn spawn_process_apply_connected(
 		session: &Session,
 		output: &mut Output,
 		connected_event: tangram_server_runner_core::process::ConnectedEvent,
@@ -248,7 +248,7 @@ impl Component {
 		// Create a wait token for the process ID that the runner assigned, so that the spawner can read the outcome.
 		if tokens.is_empty() {
 			let now = session.server.clock.unix_timestamp();
-			let token = Self::create_process_wait_token(session, &id, now)?;
+			let token = Self::create_process_wait_token(session, &id, now).await?;
 			output.tokens = tg::authorization::Tokens::with_authorization(token);
 		} else {
 			output.tokens = tokens;

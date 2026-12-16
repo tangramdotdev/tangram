@@ -14,6 +14,7 @@ export namespace Get {
 		id: tg.Process.Id;
 		location?: tg.Location | null;
 		metadata?: unknown;
+		permissions: Array<string>;
 		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 }
