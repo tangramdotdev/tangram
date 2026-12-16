@@ -9147,6 +9147,7 @@ name = "tangram_cache"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "foundationdb-tuple",
  "num",
  "num-traits",
  "serde",

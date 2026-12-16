@@ -21,6 +21,7 @@ pub enum Request {
 	GetPermissions {
 		args: Vec<crate::permission::get::Arg>,
 	},
+	GetProcessTokens(crate::process::tokens::Key),
 	GetRunnerPushes {
 		runner: tg::runner::Id,
 	},
@@ -154,6 +155,7 @@ pub enum Response {
 	CaptureBatch(Vec<crate::capture::Entry>),
 	ContainsIds(Vec<bool>),
 	GetCheckoutTokens(tg::authorization::Tokens),
+	GetProcessTokens(Option<Vec<u8>>),
 	GetIndexers(Vec<crate::indexer::Indexer>),
 	GetPermissions(Vec<Vec<tg::authorization::Permission>>),
 	GetRunnerPushes(Vec<crate::runner::push::Entry>),

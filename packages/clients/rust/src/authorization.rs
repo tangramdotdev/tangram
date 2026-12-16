@@ -1,9 +1,12 @@
 pub use {
+	authority::Authority,
 	permission::Permission,
 	subject::Subject,
 	token::{Algorithm, Body, Secret, Token},
 	tokens::Tokens,
 };
+
+mod authority;
 
 pub mod permission;
 pub mod subject;

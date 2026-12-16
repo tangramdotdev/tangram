@@ -231,6 +231,10 @@ impl Index {
 			Self::delete_expired_checkout_tokens(txn, subspace, now, remaining_batch_size).await
 		);
 		let remaining_batch_size = remaining_batch_size.saturating_sub(checkout_tokens);
+		let process_tokens = crate::propagate!(
+			Self::delete_expired_process_tokens(txn, subspace, now, remaining_batch_size).await
+		);
+		let remaining_batch_size = remaining_batch_size.saturating_sub(process_tokens);
 
 		// Preserve the numeric kind order when timestamps tie.
 		let cutoffs = [
@@ -407,6 +411,7 @@ impl Index {
 		);
 		let remaining_batch_size = remaining_batch_size.saturating_sub(propagations);
 		output.done = checkout_tokens == 0
+			&& process_tokens == 0
 			&& delegations == 0
 			&& permissions == 0
 			&& scheduler_processes == 0

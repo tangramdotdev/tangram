@@ -3,6 +3,11 @@ use tangram_client::prelude::*;
 #[derive(Clone, Debug)]
 pub enum Key {
 	Process(tg::process::Id),
+	ProcessTokens(tangram_index::process::tokens::Key),
+	ProcessTokensExpiresAt {
+		expires_at: i64,
+		key: tangram_index::process::tokens::Key,
+	},
 	ProcessChild {
 		child: tg::process::Id,
 		position: i64,

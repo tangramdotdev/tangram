@@ -7,7 +7,7 @@ pub(super) async fn prepare(
 	let mut statement = session
 		.prepare(statement)
 		.await
-		.map_err(|error| tg::error!(!error, "failed to prepare an object queue statement"))?;
+		.map_err(|error| tg::error!(!error, "failed to prepare a cache statement"))?;
 	statement.set_consistency(scylla::statement::Consistency::LocalQuorum);
 	statement.set_is_idempotent(true);
 

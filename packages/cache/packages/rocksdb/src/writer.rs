@@ -182,6 +182,9 @@ impl Cache {
 				vec![(Request::DeleteObjectCacheEntry(arg), 1)]
 			},
 			Request::PutArchiveQueueItem(arg) => vec![(Request::PutArchiveQueueItem(arg), 1)],
+			request @ (Request::CleanObjectTokens(..) | Request::PutObjectTokens(..)) => {
+				vec![(request, 1)]
+			},
 			Request::PutIndexQueueItem(arg) => {
 				vec![(Request::PutIndexQueueItem(arg), 1)]
 			},
@@ -257,6 +260,14 @@ impl Cache {
 			},
 			Request::PutArchiveQueueItem(arg) => {
 				Self::put_archive_queue_item_with_transaction(transaction, arg)
+			},
+			Request::CleanObjectTokens(now, limit) => {
+				Self::clean_object_tokens_with_transaction(transaction, now, limit)
+			},
+			Request::PutObjectTokens(key, value) => {
+				transaction.put(&key.key, &value)?;
+				transaction.put(&key.expiration(), &[])?;
+				Ok(())
 			},
 			Request::PutIndexQueueItem(arg) => {
 				Self::put_index_queue_item_with_transaction(transaction, arg)

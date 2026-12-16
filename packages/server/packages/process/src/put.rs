@@ -158,7 +158,13 @@ impl Component {
 
 		// Keep the complete referents for capture and only local sync tokens in the stored data.
 		let token_data = arg.data.clone();
-		let children = arg.data.children.take();
+		let mut children = arg.data.children.take();
+		// Keep the tokens from a remote get in the proof-specific index entries. A local spawn still records the parent's grants on its child link.
+		if location.as_ref().is_some_and(tg::Location::is_remote) {
+			for child in children.iter_mut().flatten() {
+				child.process.options.tokens.clear();
+			}
+		}
 		arg.data = arg.data.without_location_and_tokens_except_sync();
 
 		// Create the index arguments.

@@ -1,6 +1,18 @@
 use {super::Index, std::time::Duration, tangram_client::prelude::*, tangram_index as index};
 
 impl Index {
+	pub async fn try_get_process_tokens(
+		&self,
+		key: index::process::tokens::Key,
+	) -> tg::Result<Option<Vec<u8>>> {
+		match self {
+			#[cfg(feature = "foundationdb")]
+			Self::Fdb(index) => index.try_get_process_tokens(key).await,
+			#[cfg(feature = "lmdb")]
+			Self::Lmdb(index) => index.try_get_process_tokens(key).await,
+		}
+	}
+
 	pub async fn try_get_processes(
 		&self,
 		ids: &[tg::process::Id],

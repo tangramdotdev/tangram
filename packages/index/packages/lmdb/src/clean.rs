@@ -158,6 +158,14 @@ impl Index {
 			remaining_batch_size,
 		)?;
 		let remaining_batch_size = remaining_batch_size.saturating_sub(checkout_tokens);
+		let process_tokens = Self::delete_expired_process_tokens(
+			db,
+			subspace,
+			transaction,
+			now,
+			remaining_batch_size,
+		)?;
+		let remaining_batch_size = remaining_batch_size.saturating_sub(process_tokens);
 
 		// Preserve the numeric kind order when timestamps tie.
 		let cutoffs = [
@@ -297,6 +305,7 @@ impl Index {
 		)?;
 		let remaining_batch_size = remaining_batch_size.saturating_sub(propagated_versions);
 		output.done = checkout_tokens == 0
+			&& process_tokens == 0
 			&& delegations == 0
 			&& permissions == 0
 			&& scheduler_processes == 0

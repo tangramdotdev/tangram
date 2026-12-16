@@ -185,6 +185,9 @@ impl Component {
 		let max_process_touched_at = now - process_time_to_live.as_secs().to_i64().unwrap();
 		let max_sandbox_touched_at = now - sandbox_time_to_live.as_secs().to_i64().unwrap();
 
+		// Remove expired object tokens independently of the lifetime of the cached bytes.
+		server.cache.clean_object_tokens(now, batch_size).await?;
+
 		// Clean.
 		let mut output = server
 			.index

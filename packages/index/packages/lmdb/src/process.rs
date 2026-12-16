@@ -4,6 +4,7 @@ mod get;
 mod key;
 mod list;
 mod put;
+mod tokens;
 mod touch;
 
 pub(super) use key::Key;

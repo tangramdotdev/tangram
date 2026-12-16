@@ -200,6 +200,9 @@ impl Cache {
 				vec![(Request::DeleteObjectCacheEntry(arg), 1)]
 			},
 			Request::PutArchiveQueueItem(arg) => vec![(Request::PutArchiveQueueItem(arg), 1)],
+			request @ (Request::CleanObjectTokens(..) | Request::PutObjectTokens(..)) => {
+				vec![(request, 1)]
+			},
 			Request::PutIndexQueueItem(arg) => {
 				vec![(Request::PutIndexQueueItem(arg), 1)]
 			},
@@ -276,6 +279,18 @@ impl Cache {
 			},
 			Request::PutArchiveQueueItem(arg) => {
 				Self::put_archive_queue_item_with_transaction(db, transaction, arg)
+			},
+			Request::CleanObjectTokens(now, limit) => {
+				Self::clean_object_tokens_with_transaction(db, transaction, now, limit)
+			},
+			Request::PutObjectTokens(key, value) => {
+				db.put(transaction, &key.key, &value)
+					.map_err(|error| tg::error!(!error, "failed to put the object tokens"))?;
+				db.put(transaction, &key.expiration(), &[])
+					.map_err(|error| {
+						tg::error!(!error, "failed to put the object token expiration")
+					})?;
+				Ok(())
 			},
 			Request::PutIndexQueueItem(arg) => {
 				Self::put_index_queue_item_with_transaction(db, transaction, arg)

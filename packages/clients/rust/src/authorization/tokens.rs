@@ -1,5 +1,7 @@
 use {crate::prelude::*, std::collections::BTreeMap};
 
+pub const VERIFIED_HEADER: &str = "x-tg-verified-tokens";
+
 #[derive(
 	Clone,
 	Debug,
@@ -73,6 +75,18 @@ pub fn normalize(tokens: &mut Vec<tg::authorization::Token>, resource: Option<&t
 }
 
 impl Tokens {
+	/// Read the indices of request tokens that the issuer verified independently.
+	pub(crate) fn verified(&self, headers: &http::HeaderMap) -> Vec<tg::authorization::Token> {
+		headers
+			.get(VERIFIED_HEADER)
+			.and_then(|value| value.to_str().ok())
+			.into_iter()
+			.flat_map(|value| value.split(','))
+			.filter_map(|index| self.local_authorization().get(index.parse::<usize>().ok()?))
+			.cloned()
+			.collect()
+	}
+
 	#[must_use]
 	pub fn with_authorization(
 		authorization: impl IntoIterator<Item = tg::authorization::Token>,

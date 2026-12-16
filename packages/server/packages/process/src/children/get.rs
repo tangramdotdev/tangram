@@ -539,6 +539,9 @@ impl Component {
 		};
 		let default_size = session.server.config.process.default_children_page_size;
 		let size = arg.size.unwrap_or(default_size);
+		let grants = self
+			.indexed_process_tokens(session, id, &arg.tokens, arg.location.as_ref())
+			.await?;
 		let mut read = 0;
 
 		// Send the events.
@@ -577,6 +580,13 @@ impl Component {
 				let mut children = output.children;
 				self.mask_process_child_tokens(session, id, &arg.tokens, &mut children)
 					.await?;
+				for child in &mut children {
+					grants.apply(
+						tg::authorization::permission::process::Permission::Subtree,
+						&child.process.node.clone().into(),
+						&mut child.process.options.tokens,
+					);
+				}
 				let chunk = tg::process::children::get::Chunk {
 					data: children,
 					position,

@@ -6,6 +6,7 @@ pub mod contains;
 pub mod delete;
 pub mod get;
 pub mod put;
+pub mod tokens;
 
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub struct Object<'a> {

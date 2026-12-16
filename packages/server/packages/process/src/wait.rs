@@ -192,13 +192,13 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
-		let tokens = arg.tokens.local_authorization().to_vec();
+
 		let local = tg::Location::Local(tg::location::Local::default());
 
 		// Wait for the local process without a search.
 		if current
 			&& let Some(future) = self
-				.try_wait_process_local(session, id, tokens.clone(), false)
+				.try_wait_process_local(session, id, &arg.tokens, arg.location.as_ref(), false)
 				.await
 				.map_err(|error| tg::error!(!error, %id, "failed to wait for the process"))?
 		{
@@ -211,7 +211,7 @@ impl Component {
 				return Ok(None);
 			}
 			let future = self
-				.try_wait_process_local(session, id, tokens, true)
+				.try_wait_process_local(session, id, &arg.tokens, arg.location.as_ref(), true)
 				.await
 				.map_err(|error| tg::error!(!error, %id, "failed to wait for the process"))?;
 			Ok(future.map(|future| (future, local)))
@@ -508,7 +508,8 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::process::Id,
-		tokens: Vec<tg::authorization::Token>,
+		tokens: &tg::authorization::Tokens,
+		location: Option<&tg::location::Arg>,
 		exhaustive: bool,
 	) -> tg::Result<Option<BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>>>
 	{
@@ -523,7 +524,7 @@ impl Component {
 			.try_get_process_observation_local_with_permissions(
 				session,
 				id,
-				&tokens,
+				tokens.local_authorization(),
 				deadline,
 				requested,
 				exhaustive,
@@ -533,6 +534,9 @@ impl Component {
 		else {
 			return Ok(None);
 		};
+		let children = self
+			.indexed_process_tokens(session, id, tokens, location)
+			.await?;
 		let expires_at = observation.expires_at;
 		let permissions = observation.permissions;
 
@@ -560,6 +564,10 @@ impl Component {
 				&mut outcome,
 			)
 			.await?;
+
+			// Restore the independently authorized remote grants after filtering local access.
+			children.apply_to_outcome(&mut outcome);
+
 			Ok(Some(outcome))
 		};
 

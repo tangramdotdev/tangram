@@ -350,7 +350,7 @@ impl Arg {
 			.chain(self.data.as_ref().map(|data| data.created_at))
 			.min();
 
-		// Take the status, creator, owner, location, and sandbox from the data, or keep the existing ones.
+		// Take the status, creator, owner, and sandbox from the data, or keep the existing ones.
 		let status = data
 			.as_ref()
 			.map(|data| data.status)
@@ -363,10 +363,10 @@ impl Arg {
 			|| existing.map_or_default(|existing| existing.owner.clone()),
 			|data| data.owner.clone(),
 		);
-		let location = arg
-			.location
-			.clone()
-			.or_else(|| existing.and_then(|existing| existing.location.clone()));
+		// Keep the first known location of the process.
+		let location = existing
+			.and_then(|existing| existing.location.clone())
+			.or_else(|| arg.location.clone());
 		let sandbox = arg.data.as_ref().map_or_else(
 			|| {
 				arg.sandbox

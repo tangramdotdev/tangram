@@ -1,4 +1,5 @@
 pub(super) enum Request {
+	CleanObjectTokens(i64, usize),
 	DeleteArchiveQueueItemBatch(Vec<tangram_cache::archive::queue::delete::Arg>),
 	DeleteArchiveQueueItemRange(tangram_cache::archive::queue::delete::range::Arg),
 	DeleteIndexQueueItemBatch(Vec<tangram_cache::index::queue::delete::Arg>),
@@ -17,4 +18,5 @@ pub(super) enum Request {
 	PutObjectBatch(Vec<super::object::put::Request>),
 	PutObjectCacheEntry(tangram_cache::object::cache::put::Arg),
 	PutObjectCacheEntryWithObject(tangram_cache::object::cache::put::object::Arg),
+	PutObjectTokens(tangram_cache::object::tokens::Key, Vec<u8>),
 }

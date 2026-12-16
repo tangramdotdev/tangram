@@ -143,6 +143,13 @@ impl Cache {
 					Self::try_get_index_queue_item_with_transaction(db, transaction, &arg)?;
 				crate::read::Response::TryGetIndexQueueItem(output)
 			},
+			crate::read::Request::TryGetObjectTokens(key) => {
+				crate::read::Response::TryGetObjectTokens(
+					db.get(transaction, &key.key)
+						.map_err(|error| tg::error!(!error, "failed to get the object tokens"))?
+						.map(<[u8]>::to_vec),
+				)
+			},
 			crate::read::Request::TryGetLogEnd(process) => {
 				let output = Self::try_get_log_end_with_transaction(db, transaction, &process)?;
 				crate::read::Response::TryGetLogEnd(output)

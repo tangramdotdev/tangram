@@ -14,6 +14,7 @@ mod log;
 mod object;
 #[cfg(test)]
 mod tests;
+mod tokens;
 
 #[derive(Clone, Debug, Default)]
 pub struct Config {}
@@ -36,6 +37,7 @@ struct State {
 	log_cache: BTreeSet<(u64, i64, tg::process::Id)>,
 	logs: Logs,
 	object_cache: BTreeMap<(u64, [u8; 16]), (tg::object::Id, [u8; 16])>,
+	object_tokens: BTreeMap<(i64, Vec<u8>), Vec<u8>>,
 	objects: Objects,
 }
 

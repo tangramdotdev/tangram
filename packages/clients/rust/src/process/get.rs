@@ -126,6 +126,15 @@ impl tg::Session {
 		id: &tg::process::Id,
 		arg: tg::process::get::Arg,
 	) -> tg::Result<Option<tg::process::get::Output>> {
+		let output = self.try_get_process_with_verified_tokens(id, arg).await?;
+		Ok(output.map(|(output, _)| output))
+	}
+
+	pub async fn try_get_process_with_verified_tokens(
+		&self,
+		id: &tg::process::Id,
+		arg: tg::process::get::Arg,
+	) -> tg::Result<Option<(Output, Vec<tg::authorization::Token>)>> {
 		let method = http::Method::GET;
 		let path = format!("/processes/{id}");
 		let uri = Uri::builder().path(&path).build().unwrap();
@@ -152,6 +161,7 @@ impl tg::Session {
 			let error = tg::error!(!error, status = %status, "the request failed");
 			return Err(error);
 		}
+		let verified = arg.tokens.verified(response.headers());
 		let metadata = response
 			.header_json(METADATA_HEADER)
 			.transpose()
@@ -170,6 +180,6 @@ impl tg::Session {
 		if let Some(availability) = availability {
 			output.availability = Some(availability);
 		}
-		Ok(Some(output))
+		Ok(Some((output, verified)))
 	}
 }

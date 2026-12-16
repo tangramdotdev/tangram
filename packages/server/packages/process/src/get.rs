@@ -16,6 +16,7 @@ use {
 	},
 };
 
+mod cache;
 mod token;
 
 struct TryGetProcessRegionArg<'a> {
@@ -72,7 +73,7 @@ impl Component {
 			None
 		};
 		if current
-			&& let Some(output) = self
+			&& let Some(mut output) = self
 				.try_get_process_local(
 					session,
 					id,
@@ -85,6 +86,8 @@ impl Component {
 				)
 				.await?
 		{
+			self.restore_process_tokens(session, &arg.tokens, &locations.remotes, &mut output)
+				.await?;
 			let output = if output.data.status.is_finished() {
 				output
 			} else {
@@ -98,17 +101,23 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_process_local(
-				session,
-				id,
-				request_id,
-				arg.metadata,
-				arg.availability,
-				arg.tokens.local_authorization(),
-				node,
-				true,
-			)
-			.await
+			let mut output = self
+				.try_get_process_local(
+					session,
+					id,
+					request_id,
+					arg.metadata,
+					arg.availability,
+					arg.tokens.local_authorization(),
+					node,
+					true,
+				)
+				.await?;
+			if let Some(output) = &mut output {
+				self.restore_process_tokens(session, &arg.tokens, &locations.remotes, output)
+					.await?;
+			}
+			Ok(output)
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local {
@@ -195,7 +204,14 @@ impl Component {
 		output.tokens = arg.tokens.clone();
 		output.tokens.remove_local();
 		let permissions = authorization.permissions;
-		Self::add_tokens_to_process_get_output(session, id, authorization, &mut output).await?;
+		Self::add_tokens_to_process_get_output(
+			session,
+			id,
+			authorization,
+			arg.tokens.local_authorization(),
+			&mut output,
+		)
+		.await?;
 
 		// Read index-only fields at the process's original location.
 		if arg.metadata || arg.availability {
@@ -360,7 +376,8 @@ impl Component {
 			Self::mask_process_child_tokens_with_permissions(children, authorization.permissions);
 		}
 		let permissions = authorization.permissions;
-		Self::add_tokens_to_process_get_output(session, id, authorization, &mut output).await?;
+		Self::add_tokens_to_process_get_output(session, id, authorization, tokens, &mut output)
+			.await?;
 		if metadata {
 			output.metadata = self
 				.try_get_process_metadata_local_with_permissions(session, id, permissions)
@@ -970,12 +987,30 @@ impl Component {
 				region: None,
 			})),
 		};
-		let Some(mut output) = client.try_get_process(id, arg).await.map_err(
-			|error| tg::error!(!error, %id, remote = %remote.name, "failed to get the process"),
-		)?
+		let Some((mut output, verified)) = client
+			.try_get_process_with_verified_tokens(id, arg)
+			.await
+			.map_err(
+				|error| tg::error!(!error, %id, remote = %remote.name, "failed to get the process"),
+			)?
 		else {
 			return Ok(None);
 		};
+		if output.id != *id {
+			return Err(tg::error!("the remote returned an unexpected process id"));
+		}
+		if output.data.status.is_finished()
+			&& let Err(error) = Self::cache_process_tokens(
+				session,
+				&remote.name,
+				&client.client().url().to_string(),
+				verified,
+				&mut output,
+			)
+			.await
+		{
+			tracing::warn!(%id,error=%error.trace(),"failed to cache the process tokens");
+		}
 		let region = match output.location.take() {
 			Some(tg::Location::Local(local)) => local.region,
 			Some(tg::Location::Remote(remote)) => remote.region,
@@ -1022,7 +1057,7 @@ impl Component {
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 
 		// Parse the process id.
-		let id = id
+		let id: tg::process::Id = id
 			.parse()
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the process id"))?;
 
@@ -1032,6 +1067,24 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
 		let arg = arg.unwrap_or_default();
+
+		// Identify the exact process tokens that the issuer verified independently.
+		let resource = tg::Id::from(id.clone());
+		let verified = arg
+			.tokens
+			.local_authorization()
+			.iter()
+			.enumerate()
+			.filter(|(_, token)| {
+				token.body.resource == resource
+					&& session
+						.server
+						.components
+						.authorization
+						.verify_token(session, token)
+			})
+			.map(|(index, _)| index.to_string())
+			.collect::<Vec<_>>();
 
 		// Get the process.
 		let location = arg.location.clone();
@@ -1074,6 +1127,12 @@ impl Component {
 		};
 
 		let mut response = http::Response::builder();
+		if !verified.is_empty() {
+			response = response.header(
+				tg::authorization::tokens::VERIFIED_HEADER,
+				verified.join(","),
+			);
+		}
 		if let Some(content_type) = content_type {
 			response = response.header(http::header::CONTENT_TYPE, content_type.to_string());
 		}

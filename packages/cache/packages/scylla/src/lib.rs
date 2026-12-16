@@ -7,6 +7,7 @@ mod index;
 mod log;
 mod object;
 mod queue;
+mod tokens;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -53,6 +54,7 @@ pub struct Cache {
 }
 
 struct Statements {
+	tokens: tokens::Statements,
 	archive: archive::Statements,
 	contains_object: scylla::statement::prepared::PreparedStatement,
 	delete_object: scylla::statement::prepared::PreparedStatement,
@@ -317,6 +319,7 @@ impl Cache {
 			object_concurrency: config.object_concurrency,
 			partition_offset: config.partition_offset,
 			statements: Statements {
+				tokens: tokens::Statements::new(&session).await?,
 				archive,
 				contains_object,
 				delete_object,

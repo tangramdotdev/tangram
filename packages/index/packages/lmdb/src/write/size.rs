@@ -97,6 +97,7 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 		tangram_index::Write::PutPermission(_) => PERMISSION,
 
 		tangram_index::Write::PutProcess(arg) => process(arg),
+		tangram_index::Write::PutProcessTokens(arg) => 2 * RECORD + arg.value.len(),
 
 		// A put of a record and its scheduler's relation.
 		tangram_index::Write::PutRunner(_) => RECORD + 2 * RELATION,

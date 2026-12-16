@@ -41,6 +41,7 @@ pub struct Output {
 #[derive(
 	Clone,
 	Debug,
+	Default,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -121,6 +122,15 @@ impl tg::Session {
 		id: &tg::object::Id,
 		arg: tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
+		let output = self.try_get_object_with_verified_tokens(id, arg).await?;
+		Ok(output.map(|(output, _)| output))
+	}
+
+	pub async fn try_get_object_with_verified_tokens(
+		&self,
+		id: &tg::object::Id,
+		arg: tg::object::get::Arg,
+	) -> tg::Result<Option<(Output, Vec<tg::authorization::Token>)>> {
 		let method = http::Method::GET;
 		let path = format!("/objects/{id}");
 		let uri = Uri::builder().path(&path).build().unwrap();
@@ -150,11 +160,12 @@ impl tg::Session {
 			let error = tg::error!(!error, status = %status, "the request failed");
 			return Err(error);
 		}
+		let verified = arg.tokens.verified(response.headers());
 		let bytes = response
 			.bytes()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to read the response body"))?;
 		let output = Output::deserialize(bytes)?;
-		Ok(Some(output))
+		Ok(Some((output, verified)))
 	}
 }

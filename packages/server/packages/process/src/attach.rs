@@ -514,12 +514,7 @@ impl Component {
 		wait_session.context.stopper = None;
 		let wait_future = if let tg::Either::Right(id) = &arg.process {
 			let Some(wait_future) = self
-				.try_wait_process_local(
-					&wait_session,
-					id,
-					arg.tokens.local_authorization().to_vec(),
-					true,
-				)
+				.try_wait_process_local(&wait_session, id, &arg.tokens, arg.location.as_ref(), true)
 				.await?
 			else {
 				return Ok(None);

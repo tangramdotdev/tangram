@@ -22,6 +22,8 @@ use {
 	tokio::io::{AsyncReadExt as _, AsyncSeekExt as _},
 };
 
+mod tokens;
+
 #[derive(serde::Serialize)]
 struct JsonOutput {
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -57,7 +59,7 @@ impl Component {
 			None
 		};
 		if current
-			&& let Some(output) = self
+			&& let Some(mut output) = self
 				.try_get_object_local(
 					session,
 					id,
@@ -69,6 +71,8 @@ impl Component {
 				)
 				.await?
 		{
+			self.restore_object_tokens(session, id, &locations.remotes, &arg.tokens, &mut output)
+				.await;
 			return Ok(Some(output));
 		}
 
@@ -77,16 +81,22 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_object_local(
-				session,
-				id,
-				arg.metadata,
-				arg.availability,
-				arg.tokens.local_authorization(),
-				node,
-				true,
-			)
-			.await
+			let mut output = self
+				.try_get_object_local(
+					session,
+					id,
+					arg.metadata,
+					arg.availability,
+					arg.tokens.local_authorization(),
+					node,
+					true,
+				)
+				.await?;
+			if let Some(output) = &mut output {
+				self.restore_object_tokens(session, id, &locations.remotes, &arg.tokens, output)
+					.await;
+			}
+			Ok(output)
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
@@ -182,25 +192,12 @@ impl Component {
 		}
 
 		// Create the output.
-		let Some(output) = output else {
+		let Some(mut output) = output else {
 			return Ok(None);
 		};
-		let output = self
-			.create_object_get_output(session, id, metadata, availability, authorization, output)
-			.await?;
+		Self::add_tokens_to_object_get_output(session, id, &authorization, tokens, &mut output)?;
 
-		Ok(Some(output))
-	}
-
-	async fn create_object_get_output(
-		&self,
-		session: &Session,
-		id: &tg::object::Id,
-		metadata: bool,
-		availability: bool,
-		authorization: tangram_server_core::verify::Output,
-		mut output: tg::object::get::Output,
-	) -> tg::Result<tg::object::get::Output> {
+		// Mask the metadata and availability by the accepted permissions.
 		let permissions = authorization.permissions;
 		if metadata {
 			output.metadata = session
@@ -212,7 +209,6 @@ impl Component {
 				.flatten()
 				.map(|object| object.metadata);
 		}
-		Self::add_tokens_to_object_get_output(session, id, &authorization, &mut output)?;
 		if let Some(metadata) = output.metadata {
 			output.metadata = tangram_server_object_common::mask_object_metadata_with_permissions(
 				metadata,
@@ -227,13 +223,15 @@ impl Component {
 			output.availability =
 				Self::compute_object_availability_with_permissions(storage, permissions);
 		}
-		Ok(output)
+
+		Ok(Some(output))
 	}
 
 	fn add_tokens_to_object_get_output(
 		session: &Session,
 		id: &tg::object::Id,
 		authorization: &tangram_server_core::verify::Output,
+		parents: &[tg::authorization::Token],
 		output: &mut tg::object::get::Output,
 	) -> tg::Result<()> {
 		if session.server.authorization_tokens.secret.is_none() {
@@ -276,6 +274,22 @@ impl Component {
 		if !direct && authorization.syncs.is_empty() {
 			return Ok(());
 		}
+
+		// Bound child tokens by the presented subtree proof even when the principal has independent access.
+		let resource = tg::Id::from(id.clone());
+		let expires_at = parents
+			.iter()
+			.filter(|token| {
+				token.authorizes_object_subtree(&resource)
+					&& session
+						.server
+						.components
+						.authorization
+						.verify_token(session, token)
+			})
+			.fold(expires_at, |expiration, token| {
+				expiration.min(token.body.expires_at)
+			});
 
 		// Read the child relationships from the object bytes without consulting the index.
 		let data = tg::object::Data::deserialize(id.kind(), output.bytes.clone())
@@ -507,6 +521,7 @@ impl Component {
 			id: id.clone(),
 			location,
 			metadata,
+			principal: session.context.principal.clone(),
 			tokens: tokens.clone(),
 		};
 		self.try_get_object_from_location_task(session, key).await
@@ -541,11 +556,12 @@ impl Component {
 			id,
 			location,
 			metadata,
+			principal: _,
 			tokens,
 		} = key;
 		let source = location.clone();
 		let tokens = tokens.for_location(&source);
-		let (mut output, trusted) = match location {
+		let (mut output, trusted, remote) = match location {
 			tg::Location::Local(local) => {
 				let region = local
 					.region
@@ -569,7 +585,7 @@ impl Component {
 				let output = client.try_get_object(&id, arg).await.map_err(
 					|error| tg::error!(!error, %id, region = %region, "failed to get the object"),
 				)?;
-				(output, false)
+				(output, false, None)
 			},
 			tg::Location::Remote(remote) => {
 				let client = session
@@ -600,10 +616,20 @@ impl Component {
 					tokens,
 				};
 				let trusted = client.trusted();
-				let output = client.try_get_object(&id, arg).await.map_err(
-					|error| tg::error!(!error, %id, remote = %remote.name, "failed to get the object"),
-				)?;
-				(output, trusted)
+				let Some((output, verified)) = client
+					.try_get_object_with_verified_tokens(&id, arg)
+					.await
+					.map_err(
+						|error| tg::error!(!error, %id, remote = %remote.name, "failed to get the object"),
+					)?
+				else {
+					return Ok(None);
+				};
+				(
+					Some(output),
+					trusted,
+					Some((remote.name, client.client().url().to_string(), verified)),
+				)
 			},
 		};
 		if !trusted && let Some(output) = &output {
@@ -617,6 +643,12 @@ impl Component {
 			}
 		}
 		if let Some(output) = &mut output {
+			if let Some((name, url, verified)) = remote
+				&& let Err(error) =
+					Self::cache_object_tokens(session, &id, &name, &url, &verified, output).await
+			{
+				tracing::warn!(%id,error=%error.trace(),"failed to cache the object tokens");
+			}
 			session
 				.server
 				.components
@@ -697,7 +729,7 @@ impl Component {
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 
 		// Parse the object id.
-		let id = id
+		let id: tg::object::Id = id
 			.parse()
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the object id"))?;
 
@@ -706,7 +738,25 @@ impl Component {
 			.arg()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
-		let arg = arg.unwrap_or_default();
+		let arg: tg::object::get::Arg = arg.unwrap_or_default();
+
+		// Identify the exact subtree tokens that independently authorize the children.
+		let resource = tg::Id::from(id.clone());
+		let verified = arg
+			.tokens
+			.local_authorization()
+			.iter()
+			.enumerate()
+			.filter(|(_, token)| {
+				token.authorizes_object_subtree(&resource)
+					&& session
+						.server
+						.components
+						.authorization
+						.verify_token(session, token)
+			})
+			.map(|(index, _)| index.to_string())
+			.collect::<Vec<_>>();
 
 		// Get the object.
 		let Some(output) = self.try_get_object(session, &id, arg).await? else {
@@ -750,6 +800,12 @@ impl Component {
 		};
 
 		let mut response = http::Response::builder();
+		if !verified.is_empty() {
+			response = response.header(
+				tg::authorization::tokens::VERIFIED_HEADER,
+				verified.join(","),
+			);
+		}
 		if let Some(content_type) = content_type {
 			response = response.header(http::header::CONTENT_TYPE, content_type.to_string());
 		}

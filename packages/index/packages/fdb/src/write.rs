@@ -330,6 +330,9 @@ impl Index {
 						std::slice::from_ref(arg),
 					));
 				},
+				tangram_index::Write::PutProcessTokens(arg) => {
+					Self::put_process_tokens(txn, subspace, arg, process_data_fragment_size);
+				},
 				tangram_index::Write::PutProcess(arg) => {
 					let result = crate::propagate!(
 						Self::put_processes_with_transaction(

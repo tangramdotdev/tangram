@@ -197,7 +197,8 @@ impl Component {
 				self.try_wait_process_local(
 					session,
 					&id,
-					wait_arg.tokens.local_authorization().to_vec(),
+					&wait_arg.tokens,
+					wait_arg.location.as_ref(),
 					true,
 				)
 				.await?

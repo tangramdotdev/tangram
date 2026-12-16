@@ -107,6 +107,9 @@ impl Cache {
 				let output = Self::try_get_index_queue_item_with_transaction(transaction, &arg)?;
 				crate::read::Response::TryGetIndexQueueItem(output)
 			},
+			crate::read::Request::TryGetObjectTokens(key) => {
+				crate::read::Response::TryGetObjectTokens(transaction.get(&key.key)?)
+			},
 			crate::read::Request::TryGetLogEnd(process) => {
 				let output = Self::try_get_log_end_with_transaction(transaction, &process)?;
 				crate::read::Response::TryGetLogEnd(output)

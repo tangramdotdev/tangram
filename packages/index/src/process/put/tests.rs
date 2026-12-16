@@ -17,6 +17,28 @@ struct State {
 }
 
 #[test]
+fn the_first_process_location_is_final() {
+	let id = tg::process::Id::new();
+	let sandbox = tg::sandbox::Id::new();
+	let mut write = arg(&id, data(&sandbox, tg::process::Status::Finished));
+	for (first, second) in [("a", "b"), ("b", "a")] {
+		let mut state = State::default();
+		let location = tg::Location::Remote(tg::location::Remote {
+			name: first.into(),
+			region: None,
+		});
+		write.location = Some(location.clone());
+		apply(&mut state, 0, &write, None);
+		write.location = Some(tg::Location::Remote(tg::location::Remote {
+			name: second.into(),
+			region: None,
+		}));
+		apply(&mut state, 1, &write, None);
+		assert_eq!(state.process.unwrap().location, Some(location));
+	}
+}
+
+#[test]
 fn a_sync_matches_the_first_finish_and_the_first_child_list() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();

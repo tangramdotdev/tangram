@@ -112,6 +112,8 @@ pub enum Kind {
 	RunnerPushCreatedAt = 102,
 	CheckoutTokens = 104,
 	CheckoutTokensExpiresAt = 105,
+	ProcessTokens = 106,
+	ProcessTokensExpiresAt = 107,
 }
 
 impl fdbt::TuplePack for Key {
@@ -283,6 +285,23 @@ impl fdbt::TuplePack for Key {
 				(Kind::Object.to_i32().unwrap(), id.to_bytes().as_ref()).pack(w, tuple_depth)
 			},
 
+			Key::Process(crate::process::Key::ProcessTokens(key)) => (
+				Kind::ProcessTokens.to_i32().unwrap(),
+				key.id.to_bytes().as_ref(),
+				key.source.as_str(),
+				key.kind,
+				key.authority.as_str(),
+			)
+				.pack(w, tuple_depth),
+			Key::Process(crate::process::Key::ProcessTokensExpiresAt { expires_at, key }) => (
+				Kind::ProcessTokensExpiresAt.to_i32().unwrap(),
+				expires_at,
+				key.id.to_bytes().as_ref(),
+				key.source.as_str(),
+				key.kind,
+				key.authority.as_str(),
+			)
+				.pack(w, tuple_depth),
 			Key::Process(crate::process::Key::Process(id)) => {
 				(Kind::Process.to_i32().unwrap(), id.to_bytes().as_ref()).pack(w, tuple_depth)
 			},
@@ -1137,6 +1156,34 @@ impl fdbt::TupleUnpack<'_> for Key {
 				Ok((input, Key::Object(crate::object::Key::Object(id))))
 			},
 
+			tag @ (Kind::ProcessTokens | Kind::ProcessTokensExpiresAt) => {
+				let (input, expiration) = if matches!(tag, Kind::ProcessTokensExpiresAt) {
+					let (input, expires_at): (_, i64) =
+						fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+					(input, Some(expires_at))
+				} else {
+					(input, None)
+				};
+				let (input, bytes): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let id = tg::process::Id::from_slice(&bytes)
+					.map_err(|_| fdbt::PackError::Message("invalid process id".into()))?;
+				let (input, source) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let (input, kind) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let (input, authority) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let key = tangram_index::process::tokens::Key {
+					authority,
+					id,
+					kind,
+					source,
+				};
+				let key = match expiration {
+					Some(expires_at) => {
+						crate::process::Key::ProcessTokensExpiresAt { expires_at, key }
+					},
+					None => crate::process::Key::ProcessTokens(key),
+				};
+				Ok((input, Key::Process(key)))
+			},
 			Kind::Process => {
 				let (input, id_bytes): (_, Vec<u8>) =
 					fdbt::TupleUnpack::unpack(input, tuple_depth)?;

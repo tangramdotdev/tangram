@@ -468,6 +468,11 @@ impl Index {
 				let output = crate::propagate!(result);
 				tangram_index::read::Response::TryGetAncestors(output)
 			},
+			tangram_index::read::Request::GetProcessTokens(key) => {
+				let output =
+					crate::propagate!(Self::read_process_tokens(transaction, subspace, key).await);
+				tangram_index::read::Response::GetProcessTokens(output)
+			},
 			tangram_index::read::Request::GetCheckoutTokens { id, now } => {
 				let mut output =
 					crate::propagate!(Self::read_checkout_tokens(transaction, subspace, id).await);

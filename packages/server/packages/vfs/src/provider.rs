@@ -1633,17 +1633,30 @@ impl Provider {
 		tokens
 	}
 
+	/// Route remote proofs through the object get so that cached parents also supply their child tokens.
+	fn has_remote_tokens(&self, authority: &Authority, id: &tg::object::Id) -> bool {
+		self.has_tokens(authority, id, tg::Location::is_remote)
+	}
+
 	/// Determine whether any tokens were given for an object or the objects on the paths that reached it.
 	fn has_given_tokens(&self, authority: &Authority, id: &tg::object::Id) -> bool {
+		self.has_tokens(authority, id, |_| true)
+	}
+
+	fn has_tokens(
+		&self,
+		authority: &Authority,
+		id: &tg::object::Id,
+		include: impl Fn(&tg::Location) -> bool,
+	) -> bool {
 		let now = self.server.clock.unix_timestamp();
 		let ids = Self::path_ids(authority, id);
 		let authorizations = self.authorizations.lock().unwrap();
 		ids.into_iter().any(|id| {
 			authorizations.tokens.get(&id.into()).is_some_and(|tokens| {
-				tokens
-					.iter()
-					.flat_map(|(_, tokens)| tokens)
-					.any(|token| token.body.expires_at >= now)
+				tokens.iter().any(|(location, entry)| {
+					include(location) && entry.iter().any(|token| token.body.expires_at >= now)
+				})
 			})
 		})
 	}
@@ -3371,6 +3384,7 @@ impl Provider {
 		// Get the object locally if the local proofs authorize it.
 		let local = self.authorize_local(authority, id).await;
 		if local.is_ok()
+			&& !self.has_remote_tokens(authority, id)
 			&& let Some(output) = self
 				.server
 				.components
@@ -4069,6 +4083,9 @@ impl Provider {
 		transaction: Option<&Transaction<'_>>,
 	) -> std::io::Result<Option<(u64, tg::object::Data)>> {
 		self.authorize_sync(authority, id)?;
+		if self.has_remote_tokens(authority, id) {
+			return Err(std::io::Error::from_raw_os_error(libc::ENOSYS));
+		}
 		let output = self.try_get_data_local(id, transaction)?;
 		Ok(output)
 	}

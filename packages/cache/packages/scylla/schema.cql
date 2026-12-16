@@ -46,3 +46,15 @@ create table if not exists log_cache (
  process blob,
  primary key ((partition), expires_at, process)
 ) with clustering order by (expires_at asc, process asc);
+
+create table if not exists object_tokens (
+	authority blob primary key,
+	children blob
+);
+
+create table if not exists object_tokens_expiration (
+	partition bigint,
+	expires_at bigint,
+	authority blob,
+	primary key ((partition), expires_at, authority)
+);

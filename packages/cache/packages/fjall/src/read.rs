@@ -20,6 +20,7 @@ pub(crate) enum Request {
 	TryGetLogLength(log::length::Arg),
 	TryGetObject(object::get::Arg),
 	TryGetObjectBatch(object::get::batch::Arg),
+	TryGetObjectTokens(tangram_cache::object::tokens::Key),
 	TryReadLog(log::read::Arg),
 }
 
@@ -36,5 +37,6 @@ pub(crate) enum Response {
 	TryGetLogLength(Option<u64>),
 	TryGetObject(object::get::Output),
 	TryGetObjectBatch(Vec<object::get::Output>),
+	TryGetObjectTokens(Option<Vec<u8>>),
 	TryReadLog(Vec<log::read::Entry<'static>>),
 }
