@@ -41,10 +41,9 @@ pub async fn run(args: Args) -> tg::Result<()> {
 		formatdoc!(
 			r#"
 				import * as autobuild from "{autobuild_reference}";
-				import * as std from "std";
 				import source from "." with {{ type: "directory" }};
-				export default function () {{ return autobuild.build({{ env: env(), source }}); }}
-				export function env() {{ return std.env(autobuild.env({{ source }})); }}
+				export default function (arg: Partial<autobuild.Arg> = {{}}) {{ return autobuild.build({{ source, ...arg }}); }}
+				export function env() {{ return autobuild.env({{ source }}); }}
 			"#,
 		),
 	));

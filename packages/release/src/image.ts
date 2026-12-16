@@ -133,17 +133,8 @@ const load = async (
 		process.env.CARGO_TARGET_DIR ?? "target",
 		"image",
 	);
-	const command = await tg.build("./build.tg.ts", "release", arg);
-	await tg.run(command, { env: { CARGO_TARGET_DIR: directory } });
-	const profile = fast ? "fast" : "release";
-	const executable = await tg.checkin(
-		path.join(directory, host, profile, "tangram"),
-	);
-	const release = await tg.buildArtifact(source.builds, "binary", {
-		executable,
-		image: true,
-		target,
-	});
+	const release = await tg.compile({ ...arg, targetDir: directory });
+	await source.assertRevision(commit);
 
 	// Build the image. Name the host only for a cross build, because std spells a native host like the machine.
 	const imageArg =

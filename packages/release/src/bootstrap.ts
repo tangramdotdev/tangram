@@ -102,7 +102,7 @@ export const check = async (
 ) => {
 	const required = ["bash"];
 	if (stages.includes("compile")) {
-		required.push("bun", "bunx", "cargo", "curl", "tar");
+		required.push("awk", "bun", "bunx", "cargo", "curl", "tar");
 		required.push(
 			...(os() === "darwin" ? ["otool"] : ["pkg-config", "readelf"]),
 		);
@@ -154,14 +154,16 @@ export const check = async (
 	}
 };
 
-/** Run an export of a module with an arg on the host, and get the path of its output, or for the compilation of a target, its command. */
+/** Run an export of a module with an arg on the host, and get the path of its output. */
 export const build = async (
 	module: string,
 	name: string,
 	arg: tg.Value,
 ): Promise<string> => {
 	if (module === "./build.tg.ts" && name === "release") {
-		return compileCommand(arg as { commit: string; target: Target });
+		return compile(
+			arg as { commit: string; target: Target; targetDir: string },
+		);
 	}
 	const exports = (await import(path.join(source.root, module))) as Record<
 		string,
@@ -224,7 +226,14 @@ const libraryVariable = (name: string) =>
 	`LIB${name.replace("-", "").toUpperCase()}`;
 
 /** Create the command that compiles a target with Cargo alone. Link the C libraries of a Linux target that are not part of the system statically, as Tangram does. */
-const compileCommand = (arg: { commit: string; target: Target }) => {
+const compile = async (arg: {
+	commit: string;
+	target: Target;
+	targetDir: string;
+}) => {
+	const { buildScript } = await import(
+		path.resolve(source.root, "../packages/packages/rust/build_script.tg.ts")
+	);
 	const { commit, target } = arg;
 	const [arch, platform, environment, static_] = target.split("-");
 	const triple =
@@ -253,11 +262,41 @@ const compileCommand = (arg: { commit: string; target: Target }) => {
 		"tangram_cli",
 		...(platform === "darwin" ? ["tangram_vfs_provider"] : []),
 	];
-	lines.push(
-		`exec cargo build --locked --release --target ${triple} ${packages.map((name) => `--package ${name}`).join(" ")}`,
+	const { prepare, build, install } = buildScript({
+		packages,
+		target: triple,
+		targetDir: arg.targetDir,
+		locked: true,
+		network: true,
+	});
+	const output = await temporaryPath();
+	await process_.exec(
+		[
+			"bash",
+			"-euo",
+			"pipefail",
+			"-c",
+			[...lines, prepare, build, install].join("\n"),
+		],
+		{
+			env: { TANGRAM_OUTPUT: output },
+		},
 	);
-
-	return lines.join("\n");
+	const binary = await unwrap(
+		new File(path.join(output, "bin/tangram")),
+		triple,
+	);
+	const release = await temporaryPath();
+	await fs.mkdir(release);
+	await fs.copyFile(binary.path, path.join(release, "tangram"));
+	if (platform === "darwin") {
+		const library = "libtangram_vfs_provider.a";
+		await fs.copyFile(
+			path.join(output, "lib", library),
+			path.join(release, library),
+		);
+	}
+	return release;
 };
 
 /** Check that an executable requires only libraries that its system has, as `std.unwrap` does. */

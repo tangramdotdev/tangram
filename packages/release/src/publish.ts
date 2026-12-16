@@ -1015,8 +1015,8 @@ const updateHomebrew = async (manifest: Manifest) => {
 	info(`updated the Homebrew tap for Tangram ${manifest.version}`);
 };
 
-/** Write the AUR recipe and its source information in the sandboxed packaging build. */
-const writeRecipe = async (
+/** Write the AUR PKGBUILD and its source information in the sandboxed packaging build. */
+const writePkgbuild = async (
 	directory: string,
 	version: string,
 	archives: Record<string, string>,
@@ -1036,7 +1036,7 @@ const writeRecipe = async (
 	}
 };
 
-/** Commit the AUR package of the release, extending its recipe with the GNU Linux archives of other runs, and push it. */
+/** Commit the AUR package of the release, extending its PKGBUILD with the GNU Linux archives of other runs, and push it. */
 const updateAur = async (
 	manifest: Manifest,
 	assets: Record<string, string>,
@@ -1055,7 +1055,7 @@ const updateAur = async (
 			archives[arch] = assets[asset]!;
 		}
 	}
-	const extendRecipe = Object.keys(archives).some(
+	const extendPkgbuild = Object.keys(archives).some(
 		(arch) =>
 			!manifest.targets.some((target) => target === `${arch}-linux-gnu`),
 	);
@@ -1084,8 +1084,8 @@ const updateAur = async (
 			}
 			await file.atomicWrite(path.join(checkout, name), data);
 		}
-		if (extendRecipe) {
-			await writeRecipe(checkout, version, archives);
+		if (extendPkgbuild) {
+			await writePkgbuild(checkout, version, archives);
 		}
 		await git(["add", "--", ...aurFiles]);
 		const status = await git(["diff", "--cached", "--quiet", "--"], false);

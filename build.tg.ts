@@ -38,7 +38,12 @@ import procps from "procps" with {
 	source: "../packages/packages/procps.tg.ts",
 };
 import python from "python" with { source: "../packages/packages/python" };
-import { cargo, env as rustEnv, rustTriple, type ToolchainArg } from "rust" with {
+import {
+	cargo,
+	env as rustEnv,
+	rustTriple,
+	type ToolchainArg,
+} from "rust" with {
 	source: "../packages/packages/rust",
 };
 import sqlite from "sqlite" with {
@@ -79,7 +84,8 @@ export type Arg = cargo.Arg & {
 /** Run any command with the project toolchain. Cargo proxies every crate by default. */
 export const env = async (arg: ToolchainArg = {}) => {
 	const host = arg.host ?? std.triple.host();
-	const sdk = std.triple.os(host) === "linux" ? { linker: "mold" as const } : {};
+	const sdk =
+		std.triple.os(host) === "linux" ? { linker: "mold" as const } : {};
 	return std.env(rustEnv({ sdk, ...arg }), bunEnvArg(host));
 };
 
@@ -100,7 +106,7 @@ export const build = async (...args: tg.Args<Arg>) => {
 	const output = cargo.build(await buildArg(merged));
 
 	// Keep the unwrapped executable that Cargo exported.
-	if (merged.unwrapped) {
+	if (merged.bootstrap || merged.unwrapped) {
 		return tg.directory(output, { "bin/tg": tg.symlink("tangram") });
 	}
 
@@ -180,7 +186,8 @@ export const vfsProvider = async (arg?: { build?: string; host?: string }) => {
 	);
 
 	const output = await cargo.build({
-		...(await std.triple.rotate({ build, host })),
+		build,
+		host,
 		packages: ["tangram_vfs_provider"],
 		source,
 		unwrapped: true,
@@ -384,8 +391,9 @@ const unwrappedLibraries = async (arg: { build: string; host: string }) => {
 	return lib;
 };
 
-/** Create the command that compiles the stripped, unwrapped executable of a release target, such as `x86_64-linux-gnu` or `x86_64-linux-musl-static`, and the VFS provider library for a macOS target, or with `image`, the executable of the container image, which has every feature and finds its libraries in the image. The command runs Cargo on the host in the user's target directory, so that Cargo compiles only what changed, and the rustc proxy compiles each crate in a sandbox. */
+/** Compile a release in its own host target directory and return the files that staging consumes. */
 export const release = async (arg: {
+	targetDir: string;
 	commit: string;
 	image?: boolean;
 	profile?: string;
@@ -434,7 +442,7 @@ export const release = async (arg: {
 			: { RUSTFLAGS: await tg.Mutation.suffix(flags, " ") }),
 	};
 
-	// Create the command.
+	// Select the release profile and deployment libraries.
 	const options = await buildArg({
 		allFeatures: image,
 		build,
@@ -448,14 +456,24 @@ export const release = async (arg: {
 		unwrapped,
 	});
 	const packages = ["tangram_cli", ...(darwin ? ["tangram_vfs_provider"] : [])];
-	const command = cargo.run({
+	const { cwd } = await context();
+	const output = await cargo.build({
 		...options,
+		source: cwd,
 		packages,
-		targetDir: true,
+		targetDir: arg.targetDir,
 		trackedEnv: ["TANGRAM_CLI_COMMIT_HASH"],
 	});
-
-	return command;
+	return tg.directory({
+		tangram: output.get("bin/tangram").then(tg.File.expect),
+		...(darwin
+			? {
+					"libtangram_vfs_provider.a": output
+						.get("lib/libtangram_vfs_provider.a")
+						.then(tg.File.expect),
+				}
+			: {}),
+	});
 };
 
 // Test targets.
@@ -780,23 +798,8 @@ const buildIntegration = async (arg: {
 	const { host, pyo3Config, root } = arg;
 	const linker = `CARGO_TARGET_${rustTriple(host).toUpperCase().replaceAll("-", "_")}_LINKER`;
 
-	// Link with std's SDK without Tangram wrappers, so that the executables run in the test sandboxes. Build in separate target directories, because the linker is in every crate's fingerprint.
-	const pre = tg`
-		export TANGRAM_LINKER_PASSTHROUGH=1
-		export CC="$TGRUSTC_SANDBOX_SDK/bin/cc"
-		export CXX="$TGRUSTC_SANDBOX_SDK/bin/c++"
-		export ${linker}="$TGRUSTC_SANDBOX_SDK/bin/cc"
-		CARGO_TARGET_DIR="$PWD/target/integration" cargo build --features fjall,quickjs,rocksdb,turso --package tangram_cli --package tangram_tests_runner --package tangram_tests_supervisor
-		CARGO_TARGET_DIR="$PWD/target/integration-extensions" PYO3_BUILD_EXTENSION_MODULE=1 PYO3_CONFIG_FILE=${pyo3Config} cargo build --package tangram_javascript_native --package tangram_python_native
-		mkdir -p "$TANGRAM_OUTPUT/bin" "$TANGRAM_OUTPUT/lib"
-		cp target/integration/debug/tangram target/integration/debug/tangram_tests_runner target/integration/debug/tangram_tests_supervisor "$TANGRAM_OUTPUT/bin"
-		ln -s tangram "$TANGRAM_OUTPUT/bin/tg"
-		cp target/integration-extensions/debug/libtangram_javascript_native.so target/integration-extensions/debug/libtangram_python_native.so "$TANGRAM_OUTPUT/lib"
-		exit
-	`;
-
-	// Link the proxied dependencies with mold, so that rustflags that select mold also work in the proxy's sandboxes.
 	const sdk = { linker: "mold" as const };
+	const compiler = tg.build(std.sdk, sdk, { host });
 
 	// Link libcap-ng and libseccomp statically, because the test sandboxes do not contain the host's libraries.
 	const capNg = libcapNg({ build: host, host });
@@ -808,36 +811,52 @@ const buildIntegration = async (arg: {
 		LIBSECCOMP_LINK_TYPE: "static",
 	});
 
-	// Run the build on the host in the repository.
-	const command = await cargo.run({
-		env,
+	const options = {
 		host,
-		pre,
 		sdk,
-		source,
-		targetDir: true,
+		source: root,
+		profile: "dev",
+		passthrough: true,
+		network: true,
+		env: await std.env.compose(env, {
+			TANGRAM_LINKER_PASSTHROUGH: "1",
+			CC: tg`${compiler}/bin/cc`,
+			CXX: tg`${compiler}/bin/c++`,
+			[linker]: tg`${compiler}/bin/cc`,
+		}),
+	};
+	const binaries = await cargo.build(options, {
+		targetDir: "target/integration",
+		features: ["fjall", "quickjs", "rocksdb", "turso"],
+		packages: [
+			"tangram_cli",
+			"tangram_tests_runner",
+			"tangram_tests_supervisor",
+		],
 	});
-	const output = await tg.run(command).cwd(root).then(tg.Directory.expect);
-
-	return output;
+	const extensions = await cargo.build(options, {
+		targetDir: "target/integration-extensions",
+		env: { PYO3_BUILD_EXTENSION_MODULE: "1", PYO3_CONFIG_FILE: pyo3Config },
+		packages: ["tangram_javascript_native", "tangram_python_native"],
+	});
+	return tg.directory(binaries, {
+		"bin/tg": tg.symlink("tangram"),
+		lib: extensions.get("lib").then(tg.Directory.expect),
+	});
 };
 
-const buildArg = async (merged: Arg): Promise<cargo.Arg & { source: tg.Directory }> => {
+const buildArg = async (
+	merged: Arg,
+): Promise<cargo.Arg & { source: tg.Directory }> => {
 	const {
 		allFeatures = false,
 		build: build_,
-		captureStderr = false,
-		channel = "stable",
-		disableDefaultFeatures = false,
 		env: env_,
 		host: host_,
-		keepTargetDir,
-		profile,
-		proxy = false,
+		proxy,
 		sdk,
 		source: source_ = source,
 		unwrapped = false,
-		warmTargetDir,
 	} = merged;
 	const host = host_ ?? std.triple.host();
 	const build = build_ ?? host;
@@ -845,6 +864,7 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg & { source: tg.Directory
 	const features = allFeatures
 		? await allFeatureList(source_)
 		: featureList(merged);
+	if (merged.bootstrap) return { ...merged, source: source_, features };
 	const cargoLock = await source_.get("Cargo.lock").then(tg.File.expect);
 
 	// Use the deployment libc's headers to compile the C libraries that an unwrapped Linux build links statically. Only the compiler flags apply, because the libraries' own executables link them dynamically.
@@ -876,7 +896,7 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg & { source: tg.Directory
 	];
 
 	// Run the v8 build script directly rather than in the rustc proxy's sandbox, because it writes the V8 library outside of its `OUT_DIR`, where the sandbox does not keep it.
-	if (proxy) {
+	if (proxy !== false) {
 		envs.push({ TGRUSTC_RUNNER_PASSTHROUGH: "v8" });
 	}
 
@@ -943,37 +963,28 @@ const buildArg = async (merged: Arg): Promise<cargo.Arg & { source: tg.Directory
 		}
 	}
 
-	// Build tangram.
-	const env = await std.env.arg(...envs, env_ ?? null);
+	const env = await std.env.compose(...envs, env_ ?? null);
+	const phases = [merged.phases ?? []].flat();
+	if (pre) {
+		phases.push({ prepare: { post: await tg.Mutation.prefix(pre, "\n") } });
+	}
 	return {
-		...(await std.triple.rotate({ build, host })),
-		captureStderr,
-		channel,
-		disableDefaultFeatures,
+		...merged,
+		build,
+		host,
 		env,
 		features,
-		...std.args.optional("keepTargetDir", keepTargetDir),
-		pre: await pre,
-		...std.args.optional("profile", profile),
-		proxy,
-		...std.args.optional("sdk", sdk),
 		source: source_,
-		unwrapped,
-		useCargoVendor: true,
-		...std.args.optional("warmTargetDir", warmTargetDir),
+		phases,
+		useCargoVendor: merged.useCargoVendor ?? true,
 	};
 };
 
-const mergeArgs = async (args: tg.Args<Arg>) =>
-	std.args.apply<Arg, Arg>({
-		args,
-		map: async (arg) => arg,
-		reduce: {
-			env: (a, b) => std.env.arg(a ?? null, b ?? null),
-			features: "append",
-			sdk: (a, b) => std.sdk.mergeArg(a, b),
-		},
-	});
+const mergeArgs = async (args: tg.Args<Arg>): Promise<Arg> => {
+	const merged = await cargo.arg({ source }, ...args);
+	tg.Directory.assert(merged.source);
+	return { ...merged, source: merged.source };
+};
 
 const featureList = (arg: Arg) => {
 	const features = [...(arg.features ?? [])];

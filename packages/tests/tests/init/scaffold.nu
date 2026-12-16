@@ -10,9 +10,8 @@ success $output
 assert equal (ls $dir | get name | path basename) ["tangram.ts"] "only tangram.ts should be created"
 snapshot (open ($dir | path join tangram.ts)) '
 	import * as autobuild from "autobuild";
-	import * as std from "std";
 	import source from "." with { type: "directory" };
-	export default function () { return autobuild.build({ env: env(), source }); }
-	export function env() { return std.env(autobuild.env({ source })); }
+	export default function (arg: Partial<autobuild.Arg> = {}) { return autobuild.build({ source, ...arg }); }
+	export function env() { return autobuild.env({ source }); }
 
 '

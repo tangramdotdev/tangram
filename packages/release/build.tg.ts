@@ -60,40 +60,6 @@ export type TestArg = {
 
 const architectures = ["aarch64", "x86_64"] as const;
 
-/** Collect the files that Cargo compiled for a release target as the directory that the package builds take, with the `tangram` executable without its build-time wrapper and artifact dependencies, and the VFS provider library of a macOS target. With `image`, the executable is the container image's, which may require the FoundationDB client library that the image provides. */
-export const binary = async (arg: {
-	executable: tg.File;
-	image?: boolean | undefined;
-	provider?: tg.File | undefined;
-	target: string;
-}) => {
-	const match =
-		/^(aarch64|x86_64)-(darwin|linux-gnu|linux-musl)(-static)?$/.exec(
-			arg.target,
-		);
-	if (match === null) {
-		throw new Error(`unsupported release target ${arg.target}`);
-	}
-	const [, arch, platform] = match;
-	const host =
-		platform === "darwin"
-			? `${arch}-apple-darwin`
-			: `${arch}-unknown-${platform}`;
-	const entries: Record<string, tg.Unresolved<tg.Artifact>> = {
-		tangram: std.unwrap(
-			arg.executable,
-			host,
-			arg.image === true ? { libraries: ["libfdb_c.so"] } : undefined,
-		),
-	};
-	if (arg.provider !== undefined) {
-		entries["libtangram_vfs_provider.a"] = arg.provider;
-	}
-	const output = await tg.directory(entries);
-
-	return output;
-};
-
 /** The root filesystems that the smoke tests install the artifacts in, as archives with their checksums. */
 const roots = {
 	alpine: {
@@ -265,7 +231,7 @@ export const aur = async (arg: {
 		throw new Error("expected a release version for the AUR package");
 	}
 
-	// Create the files that the recipe installs, with the service running the executable from its packaged location.
+	// Create the files that the PKGBUILD installs, with the service running the executable from its packaged location.
 	const serviceText = (await service.text).replace(
 		"ExecStart=/usr/bin/tangram ",
 		"ExecStart=/usr/lib/tangram/tangram ",
@@ -284,7 +250,7 @@ export const aur = async (arg: {
 		LICENSE: await license.bytes,
 	};
 
-	// Write the recipe from its template.
+	// Write the PKGBUILD from its template.
 	const sources = names.flatMap((name) => [
 		`source_${name}=('https://github.com/tangramdotdev/tangram/releases/download/v${version}/tangram_${name}-linux-gnu.tar.gz')`,
 		`sha256sums_${name}=('${archives[name]}')`,
@@ -298,14 +264,16 @@ export const aur = async (arg: {
 		SERVICE_SHA256: await sha256(files["tangram.service"]!),
 		SYSUSERS_SHA256: await sha256(files["tangram.sysusers"]!),
 	};
-	let recipe = await archFiles
+	let pkgbuild = await archFiles
 		.get("PKGBUILD.in")
 		.then(tg.File.expect)
 		.then((file) => file.text);
 	for (const [key, value] of Object.entries(values)) {
-		recipe = recipe.replaceAll(`@${key}@`, value);
+		pkgbuild = pkgbuild.replaceAll(`@${key}@`, value);
 	}
-	const entries: Record<string, tg.File> = { PKGBUILD: await tg.file(recipe) };
+	const entries: Record<string, tg.File> = {
+		PKGBUILD: await tg.file(pkgbuild),
+	};
 	for (const [name, contents] of Object.entries(files)) {
 		entries[name] = await tg.file(contents);
 	}
