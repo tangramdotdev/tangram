@@ -255,7 +255,14 @@ impl Component {
 		let sync = if local_process_control {
 			None
 		} else {
-			Some(session.server.index.get_runner_sync(&runner).await?)
+			Some(
+				session
+					.server
+					.components
+					.scheduler
+					.get_runner_sync(session, &runner)
+					.await?,
+			)
 		};
 
 		let service_arg = service::Arg { parent, runner };

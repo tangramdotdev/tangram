@@ -73,18 +73,6 @@ impl Index {
 		}
 	}
 
-	pub async fn get_runner_sync(&self, id: &tg::runner::Id) -> tg::Result<tg::sync::Key> {
-		let runner = self
-			.try_get_runner(id)
-			.await?
-			.ok_or_else(|| tg::error!(runner = %id,"failed to find the runner"))?;
-		let key = tg::sync::Key {
-			nonce: runner.sync,
-			principal: tg::Principal::Runner(id.clone()),
-		};
-		Ok(key)
-	}
-
 	pub async fn try_get_runner(
 		&self,
 		runner: &tg::runner::Id,
