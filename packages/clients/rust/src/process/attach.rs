@@ -39,7 +39,7 @@ pub struct Arg {
 	/// The nonce that names this attach, so that other requests can locate its process before they know its ID.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Option::is_none")]
-	pub nonce: Option<tg::process::Nonce>,
+	pub nonce: Option<tg::Nonce>,
 
 	/// The stdio streams that the client will read or write, which a scheduled process's runner opens when the process starts, locating each by the attach's nonce.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -90,7 +90,7 @@ pub enum Mode {
 pub struct Header {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
-	pub sync: Option<tg::Referent<tg::sync::Id>>,
+	pub nonce: Option<tg::Nonce>,
 }
 
 #[derive(

@@ -135,9 +135,6 @@ impl Component {
 				tg::authorization::Subject::Sandbox(id) => {
 					tg::authorization::Subject::Sandbox(id.clone())
 				},
-				tg::authorization::Subject::Sync(id) => {
-					tg::authorization::Subject::Sync(id.clone())
-				},
 				tg::authorization::Subject::Tag(id) => tg::authorization::Subject::Tag(id.clone()),
 				tg::authorization::Subject::User(id) => {
 					let id = id.clone();
@@ -199,14 +196,14 @@ impl Component {
 		let authorization_resource = tg::Referent::with_node(tg::Selector::Id(resource.clone()));
 		match &resource {
 			id if tg::object::Id::try_from(id.clone()).is_ok()
-				|| matches!(
-					id.kind(),
-					tg::id::Kind::Process | tg::id::Kind::Sandbox | tg::id::Kind::Sync
-				) =>
+				|| matches!(id.kind(), tg::id::Kind::Process | tg::id::Kind::Sandbox) =>
 			{
 				tangram_index::verify::validate(id, permissions)?;
 				if !session
-					.authorize(authorization_resource.clone(), permissions)
+					.verify(
+						tangram_server_core::verify::Arg::new(authorization_resource.clone())
+							.required(permissions),
+					)
 					.await?
 					.check_exhaustion()?
 					.permissions
@@ -220,7 +217,10 @@ impl Component {
 				let permission =
 					tangram_server_grant_common::read_permission_for_resource(&resource)?;
 				if !session
-					.authorize(authorization_resource.clone(), permission)
+					.verify(
+						tangram_server_core::verify::Arg::new(authorization_resource.clone())
+							.required(permission),
+					)
 					.await?
 					.check_exhaustion()?
 					.permissions
@@ -233,7 +233,10 @@ impl Component {
 				let permission =
 					tangram_server_grant_common::admin_permission_for_resource(&resource)?;
 				if !session
-					.authorize(authorization_resource, permission)
+					.verify(
+						tangram_server_core::verify::Arg::new(authorization_resource)
+							.required(permission),
+					)
 					.await?
 					.check_exhaustion()?
 					.permissions
@@ -334,19 +337,19 @@ impl Component {
 		let authorization_resource = tg::Referent::with_node(tg::Selector::Id(resource.clone()));
 		match &resource {
 			id if tg::object::Id::try_from(id.clone()).is_ok()
-				|| matches!(
-					id.kind(),
-					tg::id::Kind::Process | tg::id::Kind::Sandbox | tg::id::Kind::Sync
-				) =>
+				|| matches!(id.kind(), tg::id::Kind::Process | tg::id::Kind::Sandbox) =>
 			{
-				// A grant on an object, process, sandbox, or sync may be revoked only by its creator, which is enforced by the creator scoping in the transaction, so being able to read the resource confers no power to revoke another subject's grant.
+				// A grant on an object, process, or sandbox may be revoked only by its creator, which is enforced by the creator scoping in the transaction, so being able to read the resource confers no power to revoke another subject's grant.
 			},
 			_ => {
 				// Revoking a grant on a user, group, organization, or tag requires admin permission on the resource.
 				let permission =
 					tangram_server_grant_common::admin_permission_for_resource(&resource)?;
 				session
-					.authorize(authorization_resource, permission)
+					.verify(
+						tangram_server_core::verify::Arg::new(authorization_resource)
+							.required(permission),
+					)
 					.await?
 					.into_result()?;
 			},
@@ -790,13 +793,16 @@ impl Component {
 		let node = !(tg::object::Id::try_from(data.resource.clone()).is_ok()
 			|| matches!(
 				data.resource.kind(),
-				tg::id::Kind::Process | tg::id::Kind::Sandbox | tg::id::Kind::Sync
+				tg::id::Kind::Process | tg::id::Kind::Sandbox
 			));
 		if node {
 			let permission =
 				tangram_server_grant_common::admin_permission_for_resource(&data.resource)?;
 			let authorized = session
-				.authorize(tg::Selector::Id(data.resource.clone()), permission)
+				.verify(
+					tangram_server_core::verify::Arg::new(tg::Selector::Id(data.resource.clone()))
+						.required(permission),
+				)
 				.await?
 				.check_exhaustion()?
 				.permissions
@@ -816,12 +822,14 @@ impl Component {
 			| tg::authorization::Subject::Root
 			| tg::authorization::Subject::Runner(_)
 			| tg::authorization::Subject::Sandbox(_)
-			| tg::authorization::Subject::Sync(_)
 			| tg::authorization::Subject::Tag(_) => return Ok(false),
 		};
 		let permission = tangram_server_grant_common::admin_permission_for_resource(&subject)?;
 		let authorized = session
-			.authorize(tg::Selector::Id(subject), permission)
+			.verify(
+				tangram_server_core::verify::Arg::new(tg::Selector::Id(subject))
+					.required(permission),
+			)
 			.await?
 			.check_exhaustion()?
 			.permissions
@@ -1118,10 +1126,9 @@ impl Component {
 	) -> tg::Result<ControlFlow<Option<tg::Id>, tangram_server_core::database::Error>> {
 		match resource {
 			tg::Selector::Id(id) => {
-				// Objects, processes, sandboxes, and syncs do not have specifiers, so their IDs resolve directly.
+				// Objects, processes, and sandboxes do not have specifiers, so their IDs resolve directly.
 				if id.kind() == tg::id::Kind::Process
 					|| id.kind() == tg::id::Kind::Sandbox
-					|| id.kind() == tg::id::Kind::Sync
 					|| tg::object::Id::try_from(id.clone()).is_ok()
 				{
 					return Ok(ControlFlow::Break(Some(id.clone())));
@@ -1370,12 +1377,10 @@ impl Component {
 		limit: u64,
 		expand: bool,
 	) -> tg::Result<Option<tg::grant::list::Output>> {
-		// Listing the grants on an object, process, sandbox, or sync requires the root principal.
+		// Listing the grants on an object, process, or sandbox requires the root principal.
 		if let tg::Selector::Id(id) = &resource.node
-			&& (matches!(
-				id.kind(),
-				tg::id::Kind::Process | tg::id::Kind::Sandbox | tg::id::Kind::Sync
-			) || tg::object::Id::try_from(id.clone()).is_ok())
+			&& (matches!(id.kind(), tg::id::Kind::Process | tg::id::Kind::Sandbox)
+				|| tg::object::Id::try_from(id.clone()).is_ok())
 		{
 			if !matches!(session.context.principal, tg::Principal::Root) {
 				return Err(tg::error!("unauthorized"));
@@ -1389,7 +1394,7 @@ impl Component {
 		let id = self.resolve_resource(session, &resource.node).await?;
 		let read = tangram_server_grant_common::read_permission_for_resource(&id)?;
 		if !session
-			.authorize(resource.clone(), read)
+			.verify(tangram_server_core::verify::Arg::new(resource.clone()).required(read))
 			.await?
 			.check_exhaustion()?
 			.permissions
@@ -1399,7 +1404,7 @@ impl Component {
 		}
 		let admin = tangram_server_grant_common::admin_permission_for_resource(&id)?;
 		if !session
-			.authorize(resource.clone(), admin)
+			.verify(tangram_server_core::verify::Arg::new(resource.clone()).required(admin))
 			.await?
 			.check_exhaustion()?
 			.permissions
@@ -1497,7 +1502,10 @@ impl Component {
 				};
 				let read = tangram_server_grant_common::read_permission_for_resource(&id)?;
 				if !session
-					.authorize(tg::Selector::Id(id.clone()), read)
+					.verify(
+						tangram_server_core::verify::Arg::new(tg::Selector::Id(id.clone()))
+							.required(read),
+					)
 					.await?
 					.check_exhaustion()?
 					.permissions
@@ -1507,7 +1515,9 @@ impl Component {
 				}
 				let admin = tangram_server_grant_common::admin_permission_for_resource(&id)?;
 				if !session
-					.authorize(tg::Selector::Id(id), admin)
+					.verify(
+						tangram_server_core::verify::Arg::new(tg::Selector::Id(id)).required(admin),
+					)
 					.await?
 					.check_exhaustion()?
 					.permissions
@@ -1522,7 +1532,6 @@ impl Component {
 			| tg::authorization::Subject::Root
 			| tg::authorization::Subject::Runner(_)
 			| tg::authorization::Subject::Sandbox(_)
-			| tg::authorization::Subject::Sync(_)
 			| tg::authorization::Subject::Tag(_) => {
 				if !matches!(session.context.principal, tg::Principal::Root) {
 					return Err(tg::error!("unauthorized"));

@@ -256,55 +256,42 @@ impl Component {
 		output: &Output,
 		lease: tg::process::Lease,
 	) -> tg::Result<tg::runner::control::Process> {
-		// Include only direct permissions so that a command can start while its objects are uploading.
+		// Verify the command without waiting for its objects to arrive.
 		let objects = output.data.command.objects();
-		let mut requested = tg::authorization::permission::object::Set::NODE;
-		requested.insert(tg::authorization::permission::object::Set::SUBTREE);
-		let requested = tg::authorization::permission::Set::Object(requested);
 		let args = objects.iter().map(|object| {
-			(
-				session.context.principal.clone(),
-				object.clone(),
-				requested,
-				None,
-			)
+			tangram_server_core::verify::Arg::object_read(object.clone())
+				.search(false)
+				.syncs(false)
 		});
-		let arg = tangram_server_core::authorization::BatchArg {
-			current_sync: None,
-			defer_sync_errors: true,
-			required: None,
-			search: false,
-		};
-		let authorizations = session
-			.server
-			.authorize_batch(&session.context, args, arg)
-			.boxed()
-			.await?;
-		// Let the scheduled process follow the creator's command upload until the objects are stored.
+		let authorizations = session.verify_batch(args).boxed().await?;
+
+		// Give the process access to its command while the index catches up.
 		if let Some(id) = &output.id {
 			let principal = tg::Principal::Process(id.clone());
-			let server = &session.server;
-			for object in &objects {
-				let key = tangram_server_core::authorization::cache::Key {
-					principal: session.context.principal.clone(),
-					resource: object.node.clone().into(),
-				};
-				for entry in server
-					.authorization_cache
-					.get(&key, server.clock.unix_timestamp())
-					.await
-				{
-					if let Some(sync) = entry.sync {
-						session
-							.cache_permissions_for(
-								&principal,
-								key.resource.clone(),
-								entry.permissions,
-								Some(sync),
-								Some(entry.expires_at),
-							)
-							.await;
+			let sandbox = output.data.sandbox.clone().map(tg::Principal::Sandbox);
+			for (object, authorization) in std::iter::zip(&objects, &authorizations) {
+				let sandbox = sandbox.as_ref().filter(|_| object.node.is_artifact());
+				for recipient in std::iter::once(&principal).chain(sandbox) {
+					session
+						.cache_sync_permissions_for(
+							recipient,
+							object.node.clone().into(),
+							&authorization.syncs,
+						)
+						.await;
+					if authorization.permissions.is_empty() {
+						continue;
 					}
+					let permissions = authorization.permissions.iter().collect();
+					session
+						.cache_permissions_for(
+							recipient,
+							object.node.clone().into(),
+							permissions,
+							None,
+							authorization.expires_at,
+						)
+						.await;
 				}
 			}
 		}

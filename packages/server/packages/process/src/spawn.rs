@@ -133,7 +133,7 @@ impl Component {
 				&& let Some(runner) =
 					Self::try_get_process_sandbox_runner(session, &process.sandbox).await?
 			{
-				let sync = tg::sync::Id::with_runner(&runner);
+				let sync = session.server.index.get_runner_sync(&runner).await?;
 				Self::cache_spawn_command_sync_permissions(
 					session,
 					&session.context.principal,

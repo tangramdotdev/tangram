@@ -149,7 +149,6 @@ pub fn validate_permission(
 	permission: tg::authorization::Permission,
 ) -> tg::Result<()> {
 	let valid = match permission {
-		tg::authorization::Permission::Sync(_) => resource.kind() == tg::id::Kind::Sync,
 		tg::authorization::Permission::Group(_) => resource.kind() == tg::id::Kind::Group,
 		tg::authorization::Permission::Object(_) => {
 			tg::object::Id::try_from(resource.clone()).is_ok()

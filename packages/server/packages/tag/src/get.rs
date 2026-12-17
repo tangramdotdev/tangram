@@ -89,11 +89,13 @@ impl Component {
 			.pop()
 			.unwrap()
 			|| session
-				.authorize(
-					tg::Referent::with_node(tg::Selector::Id(id.clone())),
-					tg::authorization::Permission::Tag(
+				.verify(
+					tangram_server_core::verify::Arg::new(tg::Referent::with_node(
+						tg::Selector::Id(id.clone()),
+					))
+					.required(tg::authorization::Permission::Tag(
 						tg::authorization::permission::tag::Permission::Read,
-					),
+					)),
 				)
 				.await?
 				.check_exhaustion()?

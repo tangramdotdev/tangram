@@ -17,7 +17,7 @@ use {
 		prelude::*,
 	},
 	tangram_index::prelude::*,
-	tangram_server_core::{Session, clock::Clock, verify::ProvenSync},
+	tangram_server_core::{Session, clock::Clock, verify::Sync},
 };
 
 type Answer<'a> = (
@@ -34,7 +34,7 @@ pub(super) struct Delegation {
 	resource: tg::Id,
 	root: Option<tg::object::Id>,
 	subject: Subject,
-	sync: tg::sync::Id,
+	sync: tg::sync::Key,
 	target: tg::Id,
 }
 
@@ -50,7 +50,7 @@ pub(super) async fn verify(
 	session: &Session,
 	items: &mut [Item],
 	delegations: &[Delegation],
-	current_sync: Option<&tg::sync::Id>,
+	current_sync: Option<&tg::sync::Key>,
 	search: bool,
 	subject: Option<&Subject>,
 	start: tokio::time::Instant,
@@ -84,27 +84,9 @@ pub(super) async fn verify(
 		return Ok(());
 	}
 
-	// Ask only unfinished syncs. A failed index read still leaves the graph available.
-	let ids = candidates
-		.iter()
-		.map(|d| d.sync.clone())
-		.collect::<BTreeSet<_>>()
-		.into_iter()
-		.collect::<Vec<_>>();
-	let finished = match session.server.index.try_get_syncs(&ids).await {
-		Ok(entries) => entries
-			.into_iter()
-			.zip(ids)
-			.filter_map(|(entry, id)| entry.map(|_| id))
-			.collect::<BTreeSet<_>>(),
-		Err(source) => {
-			error = Some(source);
-			BTreeSet::new()
-		},
-	};
 	let ack = tokio::sync::Notify::new();
 	let clock = &session.server.clock;
-	let mut verification = SyncVerification::new(session, items, &candidates, &finished, &ack);
+	let mut verification = SyncVerification::new(session, items, &candidates, &ack);
 	let wait = search || !verification.requests.is_empty();
 
 	// Search immediately for items without a live request while the sync answers the others.
@@ -120,10 +102,6 @@ pub(super) async fn verify(
 				.copied()
 				.filter(|d| immediate.binary_search(&d.position).is_ok())
 				.collect::<Vec<_>>();
-			if group.iter().any(|d| finished.contains(&d.sync)) {
-				direct(session, items, subject, &group).await?;
-				Component::read_storage(session, items).await?;
-			}
 			if search {
 				Component::verify_initial(session, items, subject, &immediate, &group).await?;
 			}
@@ -211,15 +189,11 @@ impl<'a> SyncVerification<'a> {
 		session: &'a Session,
 		items: &[Item],
 		group: &[&'a Delegation],
-		finished: &BTreeSet<tg::sync::Id>,
 		ack: &'a tokio::sync::Notify,
 	) -> Self {
 		let mut cancel = vec![Vec::new(); items.len()];
 		let requests = FuturesUnordered::new();
 		for &d in group {
-			if finished.contains(&d.sync) {
-				continue;
-			}
 			let Some(arg) = d.request(&items[d.position]) else {
 				continue;
 			};
@@ -577,9 +551,10 @@ impl Delegation {
 			return;
 		};
 		let root = self.root.clone().unwrap_or(object);
-		let sync = ProvenSync {
+		let sync = Sync {
 			expires_at,
-			root,
+			permissions: self.permissions,
+			root: Some(root),
 			subject: self.subject.clone(),
 			sync: self.sync.clone(),
 		};
@@ -1079,7 +1054,7 @@ mod tests {
 		delegation.apply(&mut item, &[node], Some(5), 0);
 		assert_eq!(item.permissions(), Set::from_permission(node));
 		assert_eq!(item.syncs[0].expires_at, 5);
-		assert_eq!(Some(&item.syncs[0].root), delegation.root.as_ref());
+		assert_eq!(item.syncs[0].root.as_ref(), delegation.root.as_ref());
 		delegation.apply(&mut item, &[node], Some(20), 0);
 		assert_eq!(item.syncs.len(), 1);
 		assert_eq!(item.syncs[0].expires_at, 10);
@@ -1103,14 +1078,8 @@ mod tests {
 		} else {
 			Set::from_permission(Permission::Object(Object::Node))
 		};
-		let arg = tangram_server_core::verify::Arg {
-			permissions: requested,
-			principal: tg::Principal::Anonymous,
-			resource: tg::Selector::Id(target.clone()),
-			storage: tg::storage::Set::Object(tg::object::storage::Set::empty()),
-			trusted: None,
-		};
-		let item = Item::new(arg, None, None).unwrap();
+		let arg = tangram_server_core::verify::Arg::new(target.clone()).required(requested);
+		let item = Item::new(arg, tg::Principal::Anonymous).unwrap();
 		let delegation = Delegation {
 			expires_at: 10,
 			limit: permissions,
@@ -1120,7 +1089,10 @@ mod tests {
 			resource: target.clone(),
 			root: Some(root),
 			subject: principal.to_subject(),
-			sync: tg::sync::Id::new(),
+			sync: tg::sync::Key {
+				nonce: tg::Nonce::new(),
+				principal: tg::Principal::Root,
+			},
 			target,
 		};
 		(item, delegation)

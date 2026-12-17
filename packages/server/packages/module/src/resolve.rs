@@ -198,7 +198,7 @@ impl Component {
 			tg::graph::Edge::Object(object) => object.id().into(),
 			tg::graph::Edge::Pointer(pointer) => pointer.graph.id().into(),
 		};
-		Self::cache_module_permissions(session, resource, &authorization).await;
+		Self::cache_module_permissions(session, resource, &authorization).await?;
 		let object = match edge {
 			tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 			tg::graph::Edge::Object(object) => object,
@@ -377,7 +377,7 @@ impl Component {
 			tg::graph::data::Edge::Object(object) => object.clone().into(),
 			tg::graph::data::Edge::Pointer(pointer) => pointer.graph.clone().into(),
 		};
-		Self::cache_module_permissions(session, resource, authorization).await;
+		Self::cache_module_permissions(session, resource, authorization).await?;
 
 		Ok(())
 	}
@@ -386,40 +386,37 @@ impl Component {
 		session: &Session,
 		resource: tg::Id,
 		authorization: &tg::Referent<tg::object::Id>,
-	) {
+	) -> tg::Result<()> {
 		let authorization_resource: tg::Id = authorization.node.clone().into();
 		let permission = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
-		// Derive access to the dependency from the referrer, preserving the original sync root.
-		if resource != authorization_resource {
-			let key = tangram_server_core::authorization::cache::Key {
-				principal: session.context.principal.clone(),
-				resource: authorization_resource.clone(),
-			};
-			let entries = session
-				.server
-				.authorization_cache
-				.get(&key, session.server.clock.unix_timestamp())
-				.await;
-			for entry in entries {
-				if !entry.permissions.contains(&permission) {
-					continue;
-				}
-				let sync = entry.sync.map(|mut sync| {
-					sync.root.get_or_insert_with(|| authorization.node.clone());
-					sync
-				});
-				session
-					.cache_permissions(
-						resource.clone(),
-						vec![permission],
-						sync,
-						Some(entry.expires_at),
-					)
-					.await;
-			}
+		if resource == authorization_resource {
+			return Ok(());
 		}
+		let arg = tangram_server_core::verify::Arg::new(authorization_resource)
+			.optional(permission)
+			.search(false)
+			.syncs(false);
+		let output = session.verify(arg).await?;
+		if output.permissions.contains(permission) {
+			session
+				.cache_permissions(resource.clone(), vec![permission], None, output.expires_at)
+				.await;
+		}
+		for sync in output.syncs {
+			let mut entry = sync.to_cache();
+			entry.root.get_or_insert_with(|| authorization.node.clone());
+			session
+				.cache_permissions(
+					resource.clone(),
+					vec![permission],
+					Some(entry),
+					Some(sync.expires_at),
+				)
+				.await;
+		}
+		Ok(())
 	}
 
 	async fn resolve_module_with_path_referrer(

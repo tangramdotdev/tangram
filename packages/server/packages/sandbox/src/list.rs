@@ -195,20 +195,14 @@ impl Component {
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
-		let authorizations = data
-			.iter()
-			.map(|output| {
-				(
-					tg::Selector::Id(tg::Id::from(output.data.id.clone())),
-					permission.into(),
-				)
-			})
-			.collect::<Vec<_>>();
+		let args = data.iter().map(|output| {
+			tangram_server_core::verify::Arg::new(output.data.id.clone()).required(permission)
+		});
 		let authorizations = session
-			.authorize_batch(authorizations, None)
+			.verify_batch(args)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to authorize the sandboxes"))?;
-		tangram_server_core::authorization::check_exhaustion(&authorizations)?;
+		tangram_server_core::verify::check_exhaustion(&authorizations)?;
 		let mut authorized = Vec::new();
 		for (output, permissions) in std::iter::zip(data, authorizations) {
 			if !permissions.permissions.contains(permission) {

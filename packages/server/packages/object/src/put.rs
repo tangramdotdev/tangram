@@ -103,7 +103,7 @@ impl Component {
 			put,
 		};
 		let resources = children.iter().cloned().map(tg::Id::from).collect();
-		let subtrees = session.cached_subtrees(resources).await;
+		let subtrees = session.verify_subtrees(resources).await?;
 		let permission = if children
 			.iter()
 			.all(|child| subtrees.contains(&tg::Id::from(child.clone())))

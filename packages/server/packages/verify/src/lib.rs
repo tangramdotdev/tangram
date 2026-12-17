@@ -7,26 +7,35 @@ use {
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
-		authorization::{Outcome, Output as Authorization},
-		verify::{Arg, Output, ProvenSync, VerifyBatchArg},
+		authorization::Outcome,
+		verify::{Arg, Output, Sync},
 	},
 };
 
 mod cache;
 mod delegation;
 mod proofs;
+mod store;
 #[cfg(test)]
 mod tests;
 
 /// The component.
-#[derive(Clone, Default)]
-pub struct Component {}
+pub struct Component {
+	cache: store::Cache,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Authorization {
+	expires_at: Option<i64>,
+	permissions: tg::authorization::permission::Set,
+}
 
 #[derive(Clone)]
 struct Item {
-	grants: Vec<tg::authorization::Grant>,
 	error: Option<tg::Error>,
 	exhausted: bool,
+	grants: Vec<tg::authorization::Grant>,
+	ignore_sync_errors: bool,
 	indexed: Proofs,
 	principal: tg::Principal,
 	proofs: Proofs,
@@ -35,64 +44,75 @@ struct Item {
 	resource: tg::Selector<tg::Id>,
 	storage: tg::storage::Set,
 	stored: tg::storage::Set,
-	syncs: Vec<ProvenSync>,
-	target: tg::authorization::permission::Set,
+	syncs: Vec<Sync>,
 }
 
 impl Component {
 	#[must_use]
-	pub fn new() -> Self {
-		Self::default()
+	pub fn new(arg: &tangram_server_core::component::Arg<'_>) -> Self {
+		Self {
+			cache: store::Cache::new(arg.config.authorization.cache.capacity),
+		}
 	}
 
-	pub(crate) async fn verify_batch(
+	async fn verify_batch(
 		&self,
 		session: &Session,
-		arg: VerifyBatchArg<'_>,
+		args: Vec<(tg::authorization::Subject, Arg)>,
 	) -> tg::Result<Vec<Output>> {
-		let VerifyBatchArg {
-			args,
-			current_sync,
-			defer_sync_errors,
-			required,
-			search,
-			subject,
-		} = arg;
+		// Batch checks with the same search and sync settings, retaining the input order.
+		let mut groups = std::collections::BTreeMap::new();
+		for (position, (subject, arg)) in args.into_iter().enumerate() {
+			let (principal, scope) = match subject {
+				tg::authorization::Subject::Public => (tg::Principal::Anonymous, None),
+				tg::authorization::Subject::Tag(_) => (tg::Principal::Anonymous, Some(subject)),
+				_ => (subject.try_to_principal()?, None),
+			};
+			let key = (arg.search, arg.syncs, arg.current_sync.clone(), scope);
+			let item = Item::new(arg, principal)?;
+			groups
+				.entry(key)
+				.or_insert_with(Vec::new)
+				.push((position, item));
+		}
+		let mut outputs = Vec::new();
+		for ((search, syncs, current_sync, subject), group) in groups {
+			let (positions, items): (Vec<_>, Vec<_>) = group.into_iter().unzip();
+			let results = self
+				.verify_batch_inner(
+					session,
+					items,
+					subject.as_ref(),
+					current_sync.as_ref(),
+					search,
+					syncs,
+				)
+				.await?;
+			outputs.extend(positions.into_iter().zip(results));
+		}
+		outputs.sort_unstable_by_key(|(position, _)| *position);
+		Ok(outputs.into_iter().map(|(_, output)| output).collect())
+	}
 
-		// Create the items.
-		let mut items = args
-			.into_iter()
-			.map(|arg| Item::new(arg, required, subject.as_ref()))
-			.collect::<tg::Result<Vec<_>>>()?;
+	async fn verify_batch_inner(
+		&self,
+		session: &Session,
+		mut items: Vec<Item>,
+		subject: Option<&tg::authorization::Subject>,
+		current_sync: Option<&tg::sync::Key>,
+		search: bool,
+		syncs: bool,
+	) -> tg::Result<Vec<Output>> {
+		self.verify_direct(session, &mut items, subject).await?;
 
-		// Prove the items directly.
-		self.verify_direct(session, &mut items, subject.as_ref())
+		self.verify_cached(session, &mut items, subject, current_sync, search, syncs)
 			.await?;
-
-		self.verify_cached(
-			session,
-			&mut items,
-			subject.as_ref(),
-			current_sync,
-			search,
-			defer_sync_errors,
-		)
-		.await?;
 		for item in &items {
-			item.cache_indexed(session, subject.as_ref()).await;
+			item.cache_indexed(&self.cache, session, subject).await;
 		}
 
-		// Return the error of a sync for an item that remains unproven, unless a later exhaustive verification will report it.
-		for item in &mut items {
-			if !defer_sync_errors
-				&& !item.proven()
-				&& let Some(error) = item.error.take()
-			{
-				return Err(tg::error!(
-					!error,
-					"failed to verify the resource through a sync"
-				));
-			}
+		if syncs {
+			Self::check_sync_errors(&mut items)?;
 		}
 
 		// Create the outputs.
@@ -113,6 +133,23 @@ impl Component {
 		let outputs = Self::verify_outputs(outputs, stored, syncs, &requirements, &exhausted);
 
 		Ok(outputs)
+	}
+
+	fn check_sync_errors(items: &mut [Item]) -> tg::Result<()> {
+		// Return the error of a sync for an item that remains unproven.
+		for item in items {
+			if !item.ignore_sync_errors
+				&& !item.proven()
+				&& let Some(error) = item.error.take()
+			{
+				return Err(tg::error!(
+					!error,
+					"failed to verify the resource through a sync"
+				));
+			}
+		}
+
+		Ok(())
 	}
 
 	async fn verify_direct(
@@ -359,7 +396,6 @@ impl Component {
 			item.exhausted = output.outcome == Outcome::Exhausted;
 			let output = Authorization {
 				expires_at: output.expires_at,
-				outcome: output.outcome,
 				permissions: output.permissions,
 			};
 			item.indexed.insert(item.requested, output);
@@ -578,7 +614,6 @@ impl Component {
 		}
 		let output = Authorization {
 			expires_at: output.expires_at,
-			outcome: Outcome::Satisfied,
 			permissions: tg::authorization::permission::Set::Process(granted),
 		};
 		item.indexed.insert(item.requested, output);
@@ -649,7 +684,7 @@ impl Component {
 	fn verify_outputs(
 		outputs: Vec<Option<Authorization>>,
 		stored: Vec<tg::storage::Set>,
-		syncs: Vec<Vec<ProvenSync>>,
+		syncs: Vec<Vec<Sync>>,
 		requirements: &[(tg::authorization::permission::Set, tg::storage::Set)],
 		exhausted: &[bool],
 	) -> Vec<Output> {
@@ -659,7 +694,6 @@ impl Component {
 				let (required_permissions, required_storage) = requirements[position];
 				let output = output.unwrap_or(Authorization {
 					expires_at: None,
-					outcome: Outcome::Unsatisfied,
 					permissions: required_permissions.empty_like(),
 				});
 				let permissions_satisfied = output.permissions.contains(required_permissions);
@@ -683,39 +717,41 @@ impl Component {
 }
 
 impl Item {
-	fn new(
-		arg: Arg,
-		required: Option<tg::authorization::permission::Set>,
-		subject: Option<&tg::authorization::Subject>,
-	) -> tg::Result<Self> {
+	fn new(arg: Arg, principal: tg::Principal) -> tg::Result<Self> {
 		let Arg {
-			permissions: requested,
-			principal,
+			ignore_sync_errors,
+			optional,
+			required,
 			resource,
 			storage,
-			trusted,
+			..
 		} = arg;
-		let required = required.unwrap_or(requested);
-		if !requested.contains(required) {
-			return Err(tg::error!(
-				"the required permissions must be contained in the requested permissions"
-			));
+		let empty = required.or(optional).map_or_else(
+			|| match storage {
+				Some(tg::storage::Set::Process(_)) => tg::authorization::permission::Set::Process(
+					tg::authorization::permission::process::Set::empty(),
+				),
+				_ => tg::authorization::permission::Set::Object(
+					tg::authorization::permission::object::Set::empty(),
+				),
+			},
+			tg::authorization::permission::Set::empty_like,
+		);
+		let required = required.unwrap_or(empty);
+		let mut requested = required;
+		if let Some(optional) = optional {
+			if !required.same_kind(optional) {
+				return Err(tg::error!("incompatible permission kinds"));
+			}
+			requested.insert(optional);
 		}
-
-		// Prove every requested permission for a subject, which has no optional permissions, and only the required permissions otherwise.
-		let target = if subject.is_some() {
-			requested
-		} else {
-			required
-		};
-
-		// Verification for a specified subject must not borrow the caller's authority.
-		let trusted = if subject.is_some() { None } else { trusted };
-
+		let storage =
+			storage.unwrap_or_else(|| tangram_server_core::verify::empty_storage(requested));
 		let mut item = Self {
-			grants: Vec::new(),
 			error: None,
 			exhausted: false,
+			grants: Vec::new(),
+			ignore_sync_errors,
 			indexed: Proofs::default(),
 			principal,
 			proofs: Proofs::default(),
@@ -725,14 +761,12 @@ impl Item {
 			storage,
 			stored: storage.empty_like(),
 			syncs: Vec::new(),
-			target,
 		};
 
-		// Prove the empty permissions and the trusted permissions.
-		let permissions = trusted.unwrap_or_else(|| requested.empty_like());
+		// Initialize the empty permission set.
+		let permissions = requested.empty_like();
 		let output = Authorization {
 			expires_at: None,
-			outcome: Outcome::Satisfied,
 			permissions,
 		};
 		item.proofs.insert(requested, output);
@@ -770,18 +804,21 @@ impl Item {
 	}
 
 	fn missing_permissions(&self) -> tg::authorization::permission::Set {
-		let mut permissions = self.target;
+		let mut permissions = self.required;
 		permissions.remove(self.permissions());
 		permissions
 	}
 
 	fn proven(&self) -> bool {
-		self.permissions().contains(self.target) && self.stored.contains(self.storage)
+		self.permissions().contains(self.required) && self.stored.contains(self.storage)
 	}
 
-	fn insert_sync(&mut self, sync: ProvenSync) {
+	fn insert_sync(&mut self, sync: Sync) {
 		if let Some(entry) = self.syncs.iter_mut().find(|entry| {
-			entry.root == sync.root && entry.sync == sync.sync && entry.subject == sync.subject
+			entry.permissions == sync.permissions
+				&& entry.root == sync.root
+				&& entry.sync == sync.sync
+				&& entry.subject == sync.subject
 		}) {
 			entry.expires_at = entry.expires_at.max(sync.expires_at);
 		} else {
@@ -792,7 +829,6 @@ impl Item {
 	fn insert_all(&mut self) {
 		let output = Authorization {
 			expires_at: None,
-			outcome: Outcome::Satisfied,
 			permissions: self.requested,
 		};
 		self.proofs.insert(self.requested, output);
@@ -811,7 +847,6 @@ impl Item {
 		}
 		let output = Authorization {
 			expires_at: Some(grant.expires_at),
-			outcome: Outcome::Satisfied,
 			permissions,
 		};
 		self.proofs.insert(self.requested, output);
@@ -834,7 +869,6 @@ impl Item {
 		}
 		let output = Authorization {
 			expires_at,
-			outcome: Outcome::Satisfied,
 			permissions: output,
 		};
 		self.indexed.insert(self.requested, output);
@@ -845,11 +879,28 @@ impl Item {
 impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::verify::Component for Component {
+	fn start_cache(
+		&self,
+		server: &tangram_server_core::Server,
+	) -> Option<tangram_futures::task::Task<()>> {
+		self.cache.start(server)
+	}
+	fn close_cache(&self) {
+		self.cache.close();
+	}
+	fn cache_permissions(
+		&self,
+		key: tangram_cache::permission::Key,
+		entry: tangram_cache::permission::Entry,
+		now: i64,
+	) -> BoxFuture<'_, ()> {
+		self.cache.insert(key, entry, now).boxed()
+	}
 	fn verify_batch<'a>(
 		&'a self,
 		session: &'a Session,
-		arg: VerifyBatchArg<'a>,
+		args: Vec<(tg::authorization::Subject, Arg)>,
 	) -> BoxFuture<'a, tg::Result<Vec<Output>>> {
-		self.verify_batch(session, arg).boxed()
+		self.verify_batch(session, args).boxed()
 	}
 }

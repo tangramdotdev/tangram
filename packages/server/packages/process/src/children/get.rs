@@ -48,7 +48,7 @@ impl Component {
 	pub async fn try_get_process_children_stream(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
 		let timeout = arg.timeout;
@@ -70,7 +70,7 @@ impl Component {
 	async fn try_get_process_children_stream_inner(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::children::get::Arg,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
 		let mut process = process.clone();
@@ -328,7 +328,12 @@ impl Component {
 			tg::authorization::permission::process::Permission::Node,
 		);
 		let permissions = session
-			.authorize_with_exhaustive(resource, permission, exhaustive)
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(permission)
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.await?
 			.check_exhaustion()?;
 		if !permissions.permissions.contains(permission) {
@@ -673,7 +678,7 @@ impl Component {
 	async fn try_get_process_children_regions(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 		regions: &[String],
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
@@ -705,7 +710,7 @@ impl Component {
 	async fn try_get_process_children_region(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 		region: &str,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
@@ -743,7 +748,7 @@ impl Component {
 	async fn try_get_process_children_remotes(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
@@ -775,7 +780,7 @@ impl Component {
 	async fn try_get_process_children_remote(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 		remote: &tangram_server_core::location::Remote,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
@@ -851,7 +856,7 @@ impl Component {
 	) -> tg::Result<http::Response<BoxBody>> {
 		// Parse the process.
 		let process = process
-			.parse::<tg::Either<tg::process::Nonce, tg::process::Id>>()
+			.parse::<tg::Either<tg::Nonce, tg::process::Id>>()
 			.map_err(|_| tg::error!(argument, "failed to parse the process"))?;
 
 		// Get the query.

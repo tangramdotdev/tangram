@@ -37,6 +37,7 @@ pub use {
 		location::Location,
 		module::Handle as Module,
 		mutation::Handle as Mutation,
+		nonce::Nonce,
 		object::Handle as Object,
 		placeholder::Handle as Placeholder,
 		position::Position,
@@ -101,6 +102,7 @@ pub mod match_;
 pub mod module;
 pub mod mutation;
 pub mod node;
+pub mod nonce;
 pub mod object;
 pub mod organization;
 pub mod placeholder;

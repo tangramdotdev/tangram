@@ -154,7 +154,6 @@ impl Component {
 			public: false,
 		};
 		let options = tangram_server_process_core::put::Options {
-			command_sync: None,
 			defer_index: false,
 			location: None,
 			outcome_sync: None,

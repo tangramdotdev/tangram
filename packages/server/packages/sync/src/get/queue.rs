@@ -177,10 +177,7 @@ impl Component {
 				.subject
 				.clone()
 				.map(|subject| (node.id.clone(), subject));
-			let subject = node
-				.subject
-				.clone()
-				.filter(|_| matches!(state.arg.sync, Some(tg::sync::Join::Runner(_))));
+			let subject = node.subject.clone().filter(|_| state.arg.runner.is_some());
 			let descendants = subject.is_none() && node.descendants;
 			let output =
 				output.filter(|object| object.storage.contains(tg::object::storage::Set::NODE));

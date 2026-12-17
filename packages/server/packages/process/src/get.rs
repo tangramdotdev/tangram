@@ -305,7 +305,13 @@ impl Component {
 			);
 			let storage = tg::storage::Set::Process(tg::process::storage::Set::NODE);
 			if session
-				.verify_with_exhaustive(resource, permissions, storage, exhaustive)
+				.verify(
+					tangram_server_core::verify::Arg::new(resource)
+						.required(permissions)
+						.storage(storage)
+						.search(exhaustive)
+						.syncs(exhaustive),
+				)
 				.boxed()
 				.await?
 				.check_exhaustion()?
@@ -368,7 +374,7 @@ impl Component {
 		id: &tg::process::Id,
 		descendants: bool,
 		exhaustive: bool,
-	) -> tg::Result<tangram_server_core::authorization::Output> {
+	) -> tg::Result<tangram_server_core::verify::Output> {
 		let resource = tg::Referent::with_node(id.clone());
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
@@ -379,15 +385,12 @@ impl Component {
 			tg::authorization::permission::process::Set::NODE
 		};
 		session
-			.authorize_with_permissions_with_exhaustive(
-				resource,
-				tg::authorization::permission::Set::Process(requested),
-				permission.into(),
-				tg::authorization::permission::Set::Process(
-					tg::authorization::permission::process::Set::empty(),
-				),
-				None,
-				exhaustive,
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(permission)
+					.optional(tg::authorization::permission::Set::Process(requested))
+					.search(exhaustive)
+					.syncs(exhaustive),
 			)
 			.await?
 			.check_exhaustion()
@@ -544,7 +547,7 @@ impl Component {
 				session,
 				&tg::Principal::Process(id.clone()),
 				&output.data,
-				&sync.node,
+				sync,
 			)
 			.await;
 		}
@@ -833,7 +836,6 @@ impl Component {
 			public: false,
 		};
 		let options = tangram_server_process_core::put::Options {
-			command_sync: None,
 			defer_index: false,
 			location: location.and_then(|location| location.to_location()),
 			outcome_sync: None,

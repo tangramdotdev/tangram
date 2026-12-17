@@ -161,7 +161,9 @@ impl Component {
 		tangram_server_core::checkpoint!(session.server, "runner.connection.accept", runner = %id, connection).await;
 
 		let runner_time_to_live = session.server.config.scheduler.runner_time_to_live;
+		let sync = session.server.index.get_runner_sync(&id).await?.nonce;
 		let header = tg::runner::control::Header {
+			sync,
 			abandon: output.abandon,
 			runner_time_to_live,
 			scheduler: scheduler.clone(),

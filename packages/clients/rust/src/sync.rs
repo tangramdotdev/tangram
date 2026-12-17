@@ -14,15 +14,35 @@ use {
 #[cfg(test)]
 mod tests;
 
-pub use self::{id::Id, join::Join};
-
-pub mod id;
-pub mod join;
 pub mod service;
 
 pub const REGION_SECRET_HEADER: &str = "x-tangram-region-secret";
 
 pub const CONTENT_TYPE: &str = "application/vnd.tangram.sync";
+
+/// A sync nonce in the namespace of the principal that opened the sync.
+#[derive(
+	Clone,
+	Debug,
+	Eq,
+	Hash,
+	Ord,
+	PartialEq,
+	PartialOrd,
+	derive_more::Display,
+	serde::Deserialize,
+	serde::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+#[display("{principal}.{nonce}")]
+pub struct Key {
+	#[tangram_serialize(id = 0)]
+	pub nonce: tg::Nonce,
+
+	#[tangram_serialize(id = 1)]
+	pub principal: tg::Principal,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
@@ -75,6 +95,9 @@ pub struct Arg {
 	#[tangram_serialize(id = 6, default, skip_serializing_if = "is_false")]
 	pub metadata: bool,
 
+	#[tangram_serialize(id = 15)]
+	pub nonce: tg::Nonce,
+
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(id = 7, default, skip_serializing_if = "is_false")]
@@ -102,15 +125,15 @@ pub struct Arg {
 	#[tangram_serialize(id = 19, default, skip_serializing_if = "Vec::is_empty")]
 	pub roots: Vec<tg::Referent<tg::Selector<tg::Id>>>,
 
+	/// The runner submitting roots on behalf of its processes and sandboxes.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(id = 21, default, skip_serializing_if = "Option::is_none")]
+	pub runner: Option<tg::runner::Id>,
+
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(id = 14, default, skip_serializing_if = "is_false")]
 	pub sandbox_processes: bool,
-
-	/// The sync that this sync joins.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[tangram_serialize(id = 15, default, skip_serializing_if = "Option::is_none")]
-	pub sync: Option<tg::sync::Join>,
 
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]
@@ -167,9 +190,8 @@ pub struct Root<T> {
 	tangram_serialize::Serialize,
 )]
 pub struct Header {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[tangram_serialize(id = 0, default, skip_serializing_if = "Option::is_none")]
-	pub sync: Option<tg::Referent<tg::sync::Id>>,
+	#[tangram_serialize(id = 0)]
+	pub nonce: tg::Nonce,
 }
 
 #[derive(
@@ -922,17 +944,8 @@ impl tg::Session {
 			request = request.header(tangram_http::body::arg::HEADER, "true");
 		}
 
-		// Send a sync that joins an attach or a process over the connection of its nonce or process, so that the server that resolves the join answers it over its local channel.
-		let affinity = match &arg.sync {
-			Some(tg::sync::Join::Attach(nonce)) => Some(crate::http::Affinity::Nonce(*nonce)),
-			Some(tg::sync::Join::Process(process)) => {
-				Some(crate::http::Affinity::Process(process.id.clone()))
-			},
-			Some(tg::sync::Join::Runner(_) | tg::sync::Join::Sync(_)) | None => None,
-		};
-		if let Some(affinity) = affinity {
-			request = request.extension(affinity);
-		}
+		// Use the same connection for a command sync and its attach.
+		request = request.extension(crate::http::Affinity::Nonce(arg.nonce));
 		let request = request
 			.arg_with_tangram(&arg, body)
 			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?

@@ -168,7 +168,7 @@ impl Component {
 		let id = Self::remote_principal_id(principal)?;
 		let permission = tangram_server_grant_common::write_permission_for_resource(&id)?;
 		let authorization = session
-			.authorize(id, permission)
+			.verify(tangram_server_core::verify::Arg::new(id).required(permission))
 			.await?
 			.check_exhaustion()?;
 		let authorized = authorization.permissions.contains(permission);

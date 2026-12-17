@@ -33,7 +33,7 @@ pub struct Grant {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 3, default, skip_serializing_if = "Option::is_none")]
-	pub sync: Option<tg::sync::Id>,
+	pub sync: Option<tg::sync::Key>,
 }
 
 impl Grant {

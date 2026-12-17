@@ -139,7 +139,7 @@ impl Component {
 			.cloned()
 			.map(tg::Id::from)
 			.collect();
-		let cached = session.cached_subtrees(resources).await;
+		let cached = session.verify_subtrees(resources).await?;
 
 		// Determine which objects can receive subtree permissions.
 		let mut subtree_objects = BTreeSet::new();

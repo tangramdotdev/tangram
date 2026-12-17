@@ -555,7 +555,7 @@ impl<O: 'static> tg::Process<O> {
 		// Name the attach with a nonce, and start the stdio task with it and the attach's location, so that the stdio requests open concurrently with the attach and route to its server.
 		let location = arg.location.take();
 		let stdio = stdin.is_some() || stdout.is_some() || stderr.is_some() || local_tty;
-		let nonce = stdio.then(tg::process::Nonce::new);
+		let nonce = stdio.then(tg::Nonce::new);
 		let (raw_sender, raw_receiver) = tokio::sync::oneshot::channel();
 		let stdio_task = nonce.map(|nonce| {
 			let instance = tg::instance::dynamic::Instance::new(instance.clone());

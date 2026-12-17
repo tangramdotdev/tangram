@@ -39,17 +39,14 @@ impl Component {
 		);
 
 		let resource = tg::Referent::with_node(node.id.clone());
-		let sync = state
-			.arg
-			.sync
-			.as_ref()
-			.and_then(tg::sync::Join::sync)
-			.map(|sync| &sync.node);
+		let sync = Some(&state.current_sync);
 		let authorized = session
-			.authorize_batch([(resource, permission.into())], sync)
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(permission)
+					.current_sync(sync),
+			)
 			.await?
-			.pop()
-			.unwrap()
 			.check_exhaustion()?
 			.permissions
 			.contains(permission);

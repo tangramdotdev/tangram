@@ -490,7 +490,7 @@ impl Component {
 		let mut data = state.to_data();
 		let command_push =
 			if shortcut.is_some() && !Self::is_local_process_location(&session, &location) {
-				self.enqueue_process_command(&command_session, &id, &data, &location)
+				self.enqueue_process_command(&command_session, &data, &location)
 					.await?
 			} else {
 				None
@@ -1488,20 +1488,14 @@ impl Component {
 	async fn enqueue_process_command(
 		&self,
 		session: &Session,
-		id: &tg::process::Id,
 		data: &tg::process::Data,
 		location: &tg::Location,
 	) -> tg::Result<Option<tokio::sync::oneshot::Receiver<tg::Result<()>>>> {
 		let data = data.clone();
 		let objects = data.command.objects();
 		if objects.is_empty() {
-			let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Command);
-			tangram_server_core::checkpoint!(
-				session.server,
-				"runner.process.command.sync.started",
-				sync = %sync
-			)
-			.await;
+			tangram_server_core::checkpoint!(session.server, "runner.process.command.sync.started")
+				.await;
 			tangram_server_core::checkpoint!(
 				session.server,
 				"runner.process.command.sync.finished"
@@ -1509,16 +1503,11 @@ impl Component {
 			.await;
 			return Ok(None);
 		}
-		let join = tg::sync::Join::Process(tg::sync::join::Process {
-			id: id.clone(),
-			kind: tg::sync::join::Kind::Command,
-		});
 		let receiver = self
 			.push_queue
 			.enqueue_process_push(
 				session,
 				tangram_index::runner::push::Priority::ShortcutCommand,
-				join,
 				location.clone(),
 				objects,
 			)
@@ -1538,12 +1527,10 @@ impl Component {
 		let data = data.clone();
 		let objects = Self::process_control_outcome_objects(&data);
 		if objects.is_empty() {
-			let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Outcome);
 			tangram_server_core::checkpoint!(
 				session.server,
 				"runner.process.outcome.sync.started",
-				process = %id,
-				sync = %sync
+				process = %id
 			)
 			.await;
 			tangram_server_core::checkpoint!(
@@ -1559,13 +1546,9 @@ impl Component {
 		} else {
 			tangram_index::runner::push::Priority::ScheduledOutcome
 		};
-		let join = tg::sync::Join::Process(tg::sync::join::Process {
-			id: id.clone(),
-			kind: tg::sync::join::Kind::Outcome,
-		});
 		let receiver = self
 			.push_queue
-			.enqueue_process_push(session, priority, join, location.clone(), objects)
+			.enqueue_process_push(session, priority, location.clone(), objects)
 			.await?;
 
 		Ok(Some(receiver))
@@ -1595,7 +1578,6 @@ impl Component {
 	) -> tg::Result<()> {
 		let IndexFinishedProcessTaskArg { data, id, location } = arg;
 		let options = tangram_server_process_core::put::Options {
-			command_sync: None,
 			defer_index: false,
 			location: Some(location.clone()),
 			outcome_sync: None,

@@ -434,10 +434,11 @@ impl Component {
 		let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
 		if session
 			.verify(
-				command.to_referent().map(tg::object::Id::from),
-				permissions,
-				storage,
-				None,
+				tangram_server_core::verify::Arg::new(
+					command.to_referent().map(tg::object::Id::from),
+				)
+				.required(permissions)
+				.storage(storage),
 			)
 			.await?
 			.check_exhaustion()?
@@ -553,7 +554,10 @@ impl Component {
 						tg::authorization::permission::sandbox::Permission::Parent,
 					);
 					session
-						.authorize(sandbox.clone(), permission)
+						.verify(
+							tangram_server_core::verify::Arg::new(sandbox.clone())
+								.required(permission),
+						)
 						.await?
 						.into_result()?;
 					let sandbox = if let Some(sandbox) = session

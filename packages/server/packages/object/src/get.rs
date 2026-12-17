@@ -127,10 +127,14 @@ impl Component {
 			tg::authorization::permission::object::Permission::Node,
 		);
 		let authorization = session
-			.verify_object_read_with_exhaustive(resource.clone(), exhaustive)
+			.verify(
+				tangram_server_core::verify::Arg::object_read(resource.clone())
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.boxed()
 			.await?
-			.check_authorization_exhaustion()?;
+			.check_exhaustion()?;
 		if !authorization.permissions.contains(permission) {
 			return Ok(None);
 		}
@@ -151,7 +155,13 @@ impl Component {
 			);
 			let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
 			if session
-				.verify_with_exhaustive(resource, permissions, storage, exhaustive)
+				.verify(
+					tangram_server_core::verify::Arg::new(resource)
+						.required(permissions)
+						.storage(storage)
+						.search(exhaustive)
+						.syncs(exhaustive),
+				)
 				.boxed()
 				.await?
 				.check_exhaustion()?
@@ -238,20 +248,25 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to deserialize the object"))?;
 		let mut children = BTreeSet::new();
 		data.children(&mut children);
-		for id in children {
+		for child in children {
 			if direct {
 				session
-					.cache_permissions(id.clone().into(), vec![subtree], None, None)
+					.cache_permissions(child.clone().into(), vec![subtree], None, None)
 					.await;
 			} else {
-				for proof in &authorization.syncs {
-					let sync = tangram_server_core::authorization::cache::Sync {
-						id: proof.sync.clone(),
-						root: Some(proof.root.clone()),
-						subject: proof.subject.clone(),
-					};
+				for permission in &authorization.syncs {
+					if !permission.permissions.contains(subtree) {
+						continue;
+					}
+					let mut sync = permission.to_cache();
+					sync.root.get_or_insert_with(|| id.clone());
 					session
-						.cache_permissions(id.clone().into(), vec![subtree], Some(sync), None)
+						.cache_permissions(
+							child.clone().into(),
+							vec![subtree],
+							Some(sync),
+							Some(permission.expires_at),
+						)
 						.await;
 				}
 			}

@@ -21,7 +21,6 @@ pub mod runner;
 pub mod sandbox;
 pub mod scheduler;
 pub mod secret;
-pub mod sync;
 pub mod tag;
 pub mod update;
 pub mod usage;
@@ -33,8 +32,8 @@ pub mod prelude {
 	pub use crate::{
 		Index as _, checkout::Index as _, group::Index as _, indexer::Index as _,
 		object::Index as _, organization::Index as _, permission::Index as _, process::Index as _,
-		sandbox::Index as _, scheduler::Index as _, secret::Index as _, sync::Index as _,
-		tag::Index as _, usage::Index as _, user::Index as _,
+		sandbox::Index as _, scheduler::Index as _, secret::Index as _, tag::Index as _,
+		usage::Index as _, user::Index as _,
 	};
 }
 
@@ -49,7 +48,6 @@ pub trait Index:
 	+ sandbox::Index
 	+ scheduler::Index
 	+ secret::Index
-	+ sync::Index
 	+ tag::Index
 	+ usage::Index
 	+ user::Index

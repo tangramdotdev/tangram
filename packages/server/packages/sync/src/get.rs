@@ -24,6 +24,7 @@ pub(super) mod roots;
 mod store;
 
 pub(super) struct SyncGetArg {
+	pub(super) id: tg::sync::Key,
 	pub(super) graph: Arc<Mutex<Graph>>,
 	pub(super) roots: Option<crate::Submissions>,
 	pub(super) sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
@@ -38,7 +39,7 @@ pub(super) struct State {
 	pub(super) get_sender:
 		Arc<Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>>,
 	pub(super) graph: Arc<Mutex<Graph>>,
-	pub(super) id: tg::sync::Id,
+	pub(super) id: tg::sync::Key,
 	pending: Mutex<BTreeSet<tg::Id>>,
 	progress: Progress,
 	queue: Queue,
@@ -55,7 +56,7 @@ struct Completion {
 struct SyncGetTouchAuthorizedProcessesArg<'a> {
 	graph: &'a Arc<Mutex<Graph>>,
 	ids: &'a [tg::process::Id],
-	sync: &'a tg::sync::Id,
+	sync: &'a tg::sync::Key,
 }
 
 impl Component {
@@ -66,6 +67,7 @@ impl Component {
 
 	pub(super) async fn sync_get(&self, session: &Session, arg: SyncGetArg) -> tg::Result<()> {
 		let SyncGetArg {
+			id,
 			roots,
 			graph,
 			sender,
@@ -91,24 +93,9 @@ impl Component {
 		);
 
 		// Create the state.
-		let runner = match &sync_arg.sync {
-			Some(tg::sync::Join::Runner(runner)) => Some(runner.clone()),
-			_ => None,
-		};
+		let runner = sync_arg.runner.clone();
 		let individual = crate::individual(&sync_arg) || roots.is_some();
 		let (events, receiver) = tokio::sync::mpsc::unbounded_channel();
-		let id = sync_arg
-			.sync
-			.as_ref()
-			.and_then(tg::sync::Join::sync)
-			.map_or_else(
-				|| {
-					runner
-						.as_ref()
-						.map_or_else(tg::sync::Id::new, tg::sync::Id::with_runner)
-				},
-				|sync| sync.node.clone(),
-			);
 		let get_sender = Arc::new(Mutex::new(Some(sender.clone())));
 		let service_arg = service::SpawnArg {
 			roots: individual.then(|| events.clone()),
@@ -381,7 +368,7 @@ impl Component {
 		&self,
 		session: &Session,
 		graph: &Arc<Mutex<Graph>>,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 		ids: &[tg::object::Id],
 	) -> tg::Result<(
 		Vec<Option<tangram_index::object::Object>>,
@@ -455,7 +442,7 @@ impl Component {
 		&self,
 		session: &Session,
 		graph: &Arc<Mutex<Graph>>,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 		ids: &[tg::object::Id],
 		principals: Option<&[tg::Principal]>,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
@@ -563,7 +550,7 @@ impl Component {
 		&self,
 		session: &Session,
 		graph: &Arc<Mutex<Graph>>,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 		ids: &[tg::process::Id],
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
 		// Batch processes with the same required permissions.
@@ -605,7 +592,7 @@ impl Component {
 		&self,
 		session: &Session,
 		graph: &Arc<Mutex<Graph>>,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 		ids: impl IntoIterator<Item = (tg::Id, Option<&'a tg::Principal>)>,
 		requested: tg::authorization::permission::Set,
 		required: tg::authorization::permission::Set,
@@ -616,13 +603,21 @@ impl Component {
 		let mut args = Vec::new();
 		let mut positions = Vec::new();
 		let mut outputs = vec![None; ids.len()];
+
+		let arg = |resource| {
+			tangram_server_core::verify::Arg::new(resource)
+				.required(required)
+				.optional(requested)
+				.current_sync(Some(sync))
+				.search(false)
+		};
 		{
 			let graph = graph.lock().unwrap();
 			for (position, (id, principal)) in ids.iter().enumerate() {
 				// Keep the caller's graph permissions separate from those of another subject.
 				if let Some(principal) = principal {
 					let resource = tg::Referent::with_node(id.clone());
-					args.push(((*principal).clone(), resource, requested, None));
+					args.push((principal.to_subject(), arg(resource)));
 					positions.push(position);
 					continue;
 				}
@@ -638,7 +633,7 @@ impl Component {
 				}
 
 				let resource = tg::Referent::with_node(id.clone());
-				args.push((session.context.principal.clone(), resource, requested, None));
+				args.push((session.context.principal.to_subject(), arg(resource)));
 				positions.push(position);
 			}
 		}
@@ -648,15 +643,10 @@ impl Component {
 		}
 
 		// Authorize the remaining nodes.
-		let arg = tangram_server_core::authorization::BatchArg {
-			current_sync: Some(sync),
-			defer_sync_errors: false,
-			required: Some(required),
-			search: false,
-		};
+
 		let authorization_outputs = session
 			.server
-			.authorize_batch(&session.context, args, arg)
+			.verify_batch(session.context.origin, args)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to authorize the sync nodes"))?;
 		let mut graph = graph.lock().unwrap();

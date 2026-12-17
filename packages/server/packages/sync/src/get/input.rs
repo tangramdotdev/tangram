@@ -97,7 +97,7 @@ impl Component {
 					if state.roots.individual && subjects.is_empty() {
 						return Err(tg::error!("unsolicited object"));
 					}
-					let permissions = if matches!(state.arg.sync, Some(tg::sync::Join::Runner(_))) {
+					let permissions = if state.arg.runner.is_some() {
 						message.metadata = None;
 						message.permissions.unwrap_or_default()
 					} else {

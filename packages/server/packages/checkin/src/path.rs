@@ -63,13 +63,17 @@ impl Component {
 			tg::authorization::permission::object::Permission::Subtree,
 		);
 		let mut authorization = session
-			.authorize_object_read(referent.clone())
+			.verify(tangram_server_core::verify::Arg::object_read(
+				referent.clone(),
+			))
 			.await?
 			.check_exhaustion()?;
 		if !authorization.permissions.contains(subtree) {
 			self.checkin_store_path_pull(session, &referent).await?;
 			authorization = session
-				.authorize_object_read(referent.clone())
+				.verify(tangram_server_core::verify::Arg::object_read(
+					referent.clone(),
+				))
 				.await?
 				.check_exhaustion()?;
 			if !authorization.permissions.contains(subtree) {

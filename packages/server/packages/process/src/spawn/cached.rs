@@ -350,34 +350,26 @@ impl Component {
 		candidates: &[Candidate],
 		candidate_indices: &[usize],
 		public: bool,
-	) -> tg::Result<Vec<Option<tangram_server_core::authorization::Output>>> {
+	) -> tg::Result<Vec<Option<tangram_server_core::verify::Output>>> {
 		let permissions = tg::authorization::permission::Set::Process(
 			tangram_server_process_core::permission::cached_process_permissions(),
 		);
-		let args = candidate_indices
-			.iter()
-			.map(|index| {
-				let resource = tg::Selector::<tg::Id>::Id(candidates[*index].0.clone().into());
-				(resource, permissions)
-			})
-			.collect::<Vec<_>>();
 		let principal = if public {
 			tg::Principal::Anonymous
 		} else {
 			self.cache_principal(session).await?
 		};
-		let context = tangram_server_core::context::Context {
-			principal,
-			token: None,
-			..session.context.clone()
-		};
+		let args = candidate_indices.iter().map(|index| {
+			let arg = tangram_server_core::verify::Arg::new(candidates[*index].0.clone())
+				.required(permissions);
+			(principal.to_subject(), arg)
+		});
 		let authorizations = session
 			.server
-			.session(&context)
-			.authorize_batch(args, None)
+			.verify_batch(session.context.origin, args)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to authorize the cached processes"))?;
-		tangram_server_core::authorization::check_exhaustion(&authorizations)?;
+		tangram_server_core::verify::check_exhaustion(&authorizations)?;
 		let authorized = authorizations
 			.into_iter()
 			.map(|authorization| {
@@ -741,7 +733,6 @@ impl Component {
 			region: session.server.config.region.clone(),
 		});
 		let options = tangram_server_process_core::put::Options {
-			command_sync: None,
 			defer_index: false,
 			location: Some(location),
 			outcome_sync: None,

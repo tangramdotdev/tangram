@@ -471,11 +471,9 @@ impl Component {
 				continue;
 			}
 			let permission = tangram_server_grant_common::read_permission_for_resource(id)?;
-			let permissions = tg::authorization::permission::Set::from_permission(permission);
-			let resource = tg::Referent::with_node(tg::Selector::Id(id.clone()));
-			args.push((resource, permissions));
+			args.push(tangram_server_core::verify::Arg::new(id.clone()).required(permission));
 		}
-		let mut authorizations = session.authorize_batch(args, None).await?.into_iter();
+		let mut authorizations = session.verify_batch(args).await?.into_iter();
 
 		let mut output = Vec::new();
 		for ((id, item), visible) in std::iter::zip(items, visible) {

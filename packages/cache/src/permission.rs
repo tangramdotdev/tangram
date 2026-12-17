@@ -52,7 +52,10 @@ pub struct Entry {
 )]
 pub struct Sync {
 	#[tangram_serialize(id = 0)]
-	pub id: tg::sync::Id,
+	pub nonce: tg::Nonce,
+
+	#[tangram_serialize(id = 3)]
+	pub principal: tg::Principal,
 
 	#[tangram_serialize(id = 1)]
 	pub root: Option<tg::object::Id>,
@@ -70,7 +73,7 @@ impl Entry {
 			resource,
 			root: self.sync.as_ref().and_then(|sync| sync.root.clone()),
 			subject: self.sync.as_ref().map(|sync| sync.subject.clone()),
-			sync: self.sync.map(|sync| sync.id),
+			sync: self.sync.map(|sync| sync.key()),
 		}
 	}
 
@@ -83,6 +86,16 @@ impl Entry {
 			entry.expires_at = entry.expires_at.max(self.expires_at);
 		} else {
 			entries.push(self);
+		}
+	}
+}
+
+impl Sync {
+	#[must_use]
+	pub fn key(&self) -> tg::sync::Key {
+		tg::sync::Key {
+			nonce: self.nonce,
+			principal: self.principal.clone(),
 		}
 	}
 }
