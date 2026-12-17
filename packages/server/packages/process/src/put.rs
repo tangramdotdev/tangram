@@ -107,7 +107,7 @@ impl Component {
 		if let Some(log) = &data.log {
 			objects.push(log.clone().map(tg::object::Id::from));
 		}
-		if let Some(output) = data.output_with_location() {
+		if let Some(output) = data.output() {
 			output.child_referents(&mut objects);
 		}
 

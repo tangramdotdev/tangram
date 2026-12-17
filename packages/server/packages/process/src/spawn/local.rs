@@ -69,7 +69,7 @@ impl Output {
 		if !self.data.status.is_finished() {
 			return Ok(None);
 		}
-		let error = self.data.error_with_location();
+		let error = self.data.error();
 		let exit = self
 			.data
 			.exit
@@ -78,7 +78,7 @@ impl Output {
 			checksum: self.data.checksum.actual.clone(),
 			error,
 			exit,
-			output: self.data.output_with_location(),
+			output: self.data.output(),
 		}))
 	}
 }

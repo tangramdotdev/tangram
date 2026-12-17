@@ -357,15 +357,7 @@ impl Component {
 		data.started_at
 			.get_or_insert_with(|| session.server.clock.unix_timestamp());
 		data.status = tg::process::Status::Started;
-		let mut state = tg::process::State::try_from_data(data)?;
-		let mut command_options = options.clone();
-
-		command_options.location = Some(if id.is_none() {
-			tg::Location::Local(tg::location::Local::default())
-		} else {
-			location.clone()
-		});
-		state.command.options = command_options;
+		let state = tg::process::State::try_from_data(data)?;
 		let process_stopper = Stopper::new();
 		let (requests_sender, requests_receiver) = tokio::sync::oneshot::channel::<
 			futures::stream::BoxStream<
@@ -635,10 +627,7 @@ impl Component {
 			let server = session.server.clone();
 			async move {
 				let command = match command.node {
-					tg::Either::Left(mut data) => {
-						data.inherit_location(&command.options);
-						return Ok(*data);
-					},
+					tg::Either::Left(data) => return Ok(*data),
 					tg::Either::Right(id) => {
 						tg::Command::with_referent(tg::Referent::new(id, command.options))
 					},
@@ -662,8 +651,7 @@ impl Component {
 					.await
 					.map_err(|error| tg::error!(!error, "failed to get the command data"))?;
 
-				let options = command.to_referent().options;
-				let command = tg::process::data::Command::with_command_data(data, &options);
+				let command = tg::process::data::Command::with_command_data(data);
 				Ok(command)
 			}
 			.instrument(tracing::debug_span!("process.command", process = %id))
@@ -1558,10 +1546,10 @@ impl Component {
 		data: &tg::process::Data,
 	) -> Vec<tg::Referent<tg::object::Id>> {
 		let mut objects = Vec::new();
-		if let Some(output) = data.output_with_location() {
+		if let Some(output) = data.output() {
 			output.child_referents(&mut objects);
 		}
-		if let Some(tg::Either::Right(error)) = data.error_with_location() {
+		if let Some(tg::Either::Right(error)) = data.error() {
 			objects.push(error.map(tg::object::Id::Error));
 		}
 		if let Some(log) = &data.log {

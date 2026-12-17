@@ -152,13 +152,13 @@ impl Component {
 			.iter()
 			.map(|child| tg::Id::from(child.process.node.clone()))
 			.collect::<BTreeSet<_>>();
-		let output = data.output_with_location();
+		let output = data.output();
 		let mut objects = BTreeSet::new();
 		if let Some(output) = &output {
 			output.children(&mut objects);
 		}
 		resources.extend(objects.iter().cloned().map(tg::Id::from));
-		let error = data.error_with_location();
+		let error = data.error();
 		let mut errors = BTreeSet::new();
 		match &error {
 			Some(tg::Either::Left(data)) => data.children(&mut errors),

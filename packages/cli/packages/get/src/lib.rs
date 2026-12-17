@@ -77,7 +77,7 @@ pub(crate) async fn print_get_output(
 		let options = tangram_cli_object::get::Options {
 			availability: args.availability,
 			bytes: args.bytes,
-			locations: locations.clone(),
+			locations: args.locations,
 			metadata: args.metadata,
 			print,
 		};

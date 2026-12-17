@@ -212,10 +212,7 @@ class Object:
     @tg.property
     async def children(self, client: Client | None = None) -> list[Object]:
         await self.load(client)
-        children = self._children()
-        for child in children:
-            child.state.inherit_location(self._location)
-        return children
+        return self._children()
 
     def _children(self):
         return objects(self._value)

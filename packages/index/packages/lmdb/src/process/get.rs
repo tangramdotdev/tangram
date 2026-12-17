@@ -491,6 +491,12 @@ impl Index {
 			children
 				.entry(child.node.clone())
 				.and_modify(|existing: &mut tg::Referent<tg::Id>| {
+					if existing.options.location.is_none() {
+						existing
+							.options
+							.location
+							.clone_from(&child.options.location);
+					}
 					existing.options.inherit(&child.options);
 				})
 				.or_insert(child);

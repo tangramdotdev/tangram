@@ -105,10 +105,6 @@ impl Artifact {
 		}
 	}
 
-	pub(crate) fn inherit_location(&self, location: Option<&tg::Location>) {
-		self.state().inherit_location(location);
-	}
-
 	pub async fn object(&self) -> tg::Result<Object> {
 		let instance = tg::instance()?;
 		self.object_with_instance(instance).await
@@ -201,11 +197,6 @@ impl Artifact {
 	{
 		let object = self.load_with_instance(instance).await?;
 		let children = object.children();
-		let location = self.state().location();
-
-		for child in &children {
-			child.inherit_location(location.as_ref());
-		}
 
 		Ok(children)
 	}

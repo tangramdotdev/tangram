@@ -21,7 +21,6 @@ from ..template import Template
 
 if TYPE_CHECKING:
     from ..client import Client
-    from ..location import LocationObject
     from ..module import ModuleDataObject
     from ..mutation import DataType as MutationDataType
     from ..object import Object
@@ -301,13 +300,6 @@ class Value:
         if isinstance(value, Template):
             return value.objects()
         return []
-
-    @staticmethod
-    def inherit_location(value: ValueType, location: LocationObject | None) -> None:
-        for object_ in Value.objects(value):
-            from ..object import Object
-
-            Object.inherit_location(object_, location)
 
     @staticmethod
     async def store(value: ValueType, client: Client | None = None) -> None:

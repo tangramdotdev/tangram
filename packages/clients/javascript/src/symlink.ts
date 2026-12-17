@@ -172,9 +172,6 @@ export class Symlink {
 	async load(client = tg.client): Promise<tg.Symlink.Object> {
 		let object = await this.#state.load(client);
 		tg.assert(object.kind === "symlink");
-		if ("index" in object.value) {
-			object.value.graph.state.inheritLocation(this.#state.location);
-		}
 		return object.value;
 	}
 
@@ -232,9 +229,6 @@ export class Symlink {
 				} else {
 					artifact = object.artifact;
 				}
-			}
-			if (artifact !== null) {
-				tg.Object.inheritLocation(artifact, this.#state.location);
 			}
 			return artifact;
 		});

@@ -34,14 +34,10 @@ pub struct Location {
 impl Module {
 	#[must_use]
 	pub fn children(&self) -> Vec<tg::object::Handle> {
-		let children = match &self.referent.node {
+		match &self.referent.node {
 			Source::Edge(edge) => edge.children(),
 			Source::Path(_) => vec![],
-		};
-		for child in &children {
-			child.inherit_location(self.referent.options.location.as_ref());
 		}
-		children
 	}
 
 	#[must_use]

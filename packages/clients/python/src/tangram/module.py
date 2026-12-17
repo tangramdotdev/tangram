@@ -172,15 +172,11 @@ class Module:
         return cls(cast("Module.Kind", kind), referent)
 
     def children(self) -> list[Object]:
-        from .object import Object, objects
+        from .object import objects
 
         children = (
             [] if isinstance(self.referent.node, str) else objects(self.referent.node)
         )
-        for child in children:
-            Object.inherit_location(
-                child, (self.referent.options or {}).get("location")
-            )
 
         return children
 

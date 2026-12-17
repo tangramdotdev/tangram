@@ -178,18 +178,11 @@ impl Data {
 		self.output = output.map(tg::Referent::with_node);
 	}
 
-	/// Get the error, with the error referent's location inherited by the error's referents.
 	#[must_use]
-	pub fn error_with_location(
-		&self,
-	) -> Option<tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>> {
+	pub fn error(&self) -> Option<tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>> {
 		let error = self.error.as_ref()?;
 		let error = match &error.node {
-			tg::Either::Left(data) => {
-				let mut data = data.as_ref().clone();
-				command::inherit_error_location(&mut data, &error.options);
-				tg::Either::Left(data)
-			},
+			tg::Either::Left(data) => tg::Either::Left(data.as_ref().clone()),
 			tg::Either::Right(id) => {
 				tg::Either::Right(tg::Referent::new(id.clone(), error.options.clone()))
 			},
@@ -197,13 +190,9 @@ impl Data {
 		Some(error)
 	}
 
-	/// Get the output, with the output referent's location inherited by the output's object referents.
 	#[must_use]
-	pub fn output_with_location(&self) -> Option<tg::value::Data> {
-		let output = self.output.as_ref()?;
-		let mut value = output.node.clone();
-		command::inherit_value_location(&mut value, &output.options);
-		Some(value)
+	pub fn output(&self) -> Option<tg::value::Data> {
+		self.output.as_ref().map(|output| output.node.clone())
 	}
 }
 

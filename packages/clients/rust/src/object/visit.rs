@@ -97,7 +97,6 @@ where
 					};
 					let options = tg::referent::Options {
 						id: referent.options.id.clone(),
-						location: referent.options.location.clone(),
 						path: Some(path),
 						tag,
 						..Default::default()

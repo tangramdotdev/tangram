@@ -216,12 +216,6 @@ export namespace Module {
 			typeof value.referent.node !== "string"
 				? tg.Graph.Edge.children(value.referent.node)
 				: [];
-		for (let child of children) {
-			tg.Object.inheritLocation(
-				child,
-				value.referent.options?.location ?? null,
-			);
-		}
 		return children;
 	};
 

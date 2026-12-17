@@ -81,12 +81,6 @@ impl Value {
 		}
 	}
 
-	pub(crate) fn inherit_location(&self, location: Option<&tg::Location>) {
-		for object in self.objects() {
-			object.inherit_location(location);
-		}
-	}
-
 	pub async fn store(&self) -> tg::Result<()> {
 		let instance = tg::instance()?;
 		self.store_with_instance(instance).await

@@ -825,7 +825,7 @@ impl Component {
 			location: Some(location.clone().into()),
 			..arg.clone()
 		};
-		Self::update_spawn_process_arg_for_location(&mut arg, &location);
+		Self::update_spawn_process_arg_for_location(&mut arg);
 		let stream = client
 			.try_spawn_process(arg)
 			.await
@@ -836,11 +836,7 @@ impl Component {
 			let Some(mut output) = event.try_unwrap_output().ok().flatten() else {
 				continue;
 			};
-			Self::update_spawn_process_output_referents_for_location(
-				session,
-				&mut output,
-				&location,
-			);
+			output.location = Some(location);
 			return Ok(Some(Output::new(session, output)));
 		}
 		Ok(None)
@@ -885,10 +881,6 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, %remote, "failed to get the remote client"))?;
 
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.to_owned(),
-			region: region.map(ToOwned::to_owned),
-		});
 		let mut arg = tg::process::spawn::Arg {
 			cached: Some(true),
 			cache_location: Some(tg::location::Arg::default()),
@@ -901,7 +893,7 @@ impl Component {
 			parent: None,
 			..arg.clone()
 		};
-		Self::update_spawn_process_arg_for_location(&mut arg, &location);
+		Self::update_spawn_process_arg_for_location(&mut arg);
 		let stream = client
 			.try_spawn_process(arg)
 			.await
@@ -921,11 +913,7 @@ impl Component {
 				name: remote.to_owned(),
 				region,
 			});
-			Self::update_spawn_process_output_referents_for_location(
-				session,
-				&mut output,
-				&location,
-			);
+			output.location = Some(location);
 			return Ok(Some(Output::new(session, output)));
 		}
 		Ok(None)

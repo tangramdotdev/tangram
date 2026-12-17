@@ -2,6 +2,15 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import * as tg from "../src/index.ts";
 
+test("entries do not inherit the directory location", async () => {
+	let child = tg.Directory.withEntries({});
+	let directory = tg.Directory.withEntries({ child });
+	directory.state.location = {};
+	let entries = await directory.entries;
+	assert.equal(entries.child!.state.location, null);
+	assert.deepEqual(directory.state.location, {});
+});
+
 test("withEntries creates a leaf when the entries fit", async () => {
 	let directory = tg.Directory.withEntries(entries(names(1024)));
 	assert.ok("entries" in object(directory));

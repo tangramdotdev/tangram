@@ -1328,8 +1328,4 @@ def _error_from_data(data):
 
 def _output_from_data(data):
     referent = Referent.from_data(data)
-    value = Value.from_data(referent.node)
-    options = referent.options or {}
-    Value.inherit_location(value, options.get("location"))
-
-    return value
+    return Value.from_data(referent.node)

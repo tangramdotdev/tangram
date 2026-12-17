@@ -45,68 +45,14 @@ impl Component {
 		Ok(())
 	}
 
-	pub(crate) fn update_value_data_referents_for_location(
-		data: &mut tg::value::Data,
-		location: &tg::Location,
-	) {
-		match data {
-			tg::value::Data::Array(array) => {
-				for value in array {
-					Self::update_value_data_referents_for_location(value, location);
-				}
-			},
-			tg::value::Data::Map(map) => {
-				for value in map.values_mut() {
-					Self::update_value_data_referents_for_location(value, location);
-				}
-			},
-			tg::value::Data::Module(module) => {
-				module.referent.options.location = Some(location.clone());
-			},
-			tg::value::Data::Mutation(mutation) => {
-				Self::update_mutation_data_referents_for_location(mutation, location);
-			},
-			tg::value::Data::Object(object) => {
-				object.options.location = Some(location.clone());
-			},
-			tg::value::Data::Template(template) => {
-				Self::update_template_data_referents_for_location(template, location);
-			},
-			tg::value::Data::Bool(_)
-			| tg::value::Data::Bytes(_)
-			| tg::value::Data::Null
-			| tg::value::Data::Number(_)
-			| tg::value::Data::Placeholder(_)
-			| tg::value::Data::Secret(_)
-			| tg::value::Data::String(_) => {},
-		}
-	}
-
 	pub(crate) fn update_process_data_referents_for_location(
 		data: &mut tg::process::Data,
 		location: &tg::Location,
 	) {
-		data.command.options.location = Some(location.clone());
-		if let tg::Either::Left(command) = &mut data.command.node {
-			Self::update_process_command_referents_for_location(command, location);
-		}
 		if let Some(children) = &mut data.children {
 			for child in children {
 				Self::update_process_child_referent_for_location(child, location);
 			}
-		}
-		if let Some(error) = &mut data.error {
-			error.options.location = Some(location.clone());
-			if let tg::Either::Left(error) = &mut error.node {
-				Self::update_error_data_referents_for_location(error, location);
-			}
-		}
-		if let Some(log) = &mut data.log {
-			log.options.location = Some(location.clone());
-		}
-		if let Some(output) = &mut data.output {
-			output.options.location = Some(location.clone());
-			Self::update_value_data_referents_for_location(&mut output.node, location);
 		}
 	}
 
@@ -132,94 +78,6 @@ impl Component {
 		};
 
 		child.process.options.location = Some(child_location);
-	}
-
-	pub(crate) fn update_process_command_referents_for_location(
-		command: &mut tg::process::data::Command,
-		location: &tg::Location,
-	) {
-		command.executable.options.location = Some(location.clone());
-		if let Some(stdin) = &mut command.stdin {
-			stdin.options.location = Some(location.clone());
-		}
-		for value in command.args.iter_mut().chain(command.env.values_mut()) {
-			let (tg::command::data::Value::String(value) | tg::command::data::Value::Value(value)) =
-				value;
-			Self::update_value_data_referents_for_location(value, location);
-		}
-	}
-
-	pub(crate) fn update_error_data_referents_for_location(
-		data: &mut tg::error::Data,
-		location: &tg::Location,
-	) {
-		if let Some(diagnostics) = &mut data.diagnostics {
-			for diagnostic in diagnostics {
-				if let Some(location_data) = &mut diagnostic.location {
-					location_data.module.referent.options.location = Some(location.clone());
-				}
-			}
-		}
-		if let Some(location_data) = &mut data.location {
-			Self::update_error_location_data_referents_for_location(location_data, location);
-		}
-		if let Some(source) = &mut data.source {
-			source.options.location = Some(location.clone());
-			if let tg::Either::Left(error) = &mut source.node {
-				Self::update_error_data_referents_for_location(error, location);
-			}
-		}
-		if let Some(stack) = &mut data.stack {
-			for location_data in stack {
-				Self::update_error_location_data_referents_for_location(location_data, location);
-			}
-		}
-	}
-
-	pub(crate) fn update_error_location_data_referents_for_location(
-		data: &mut tg::error::data::Location,
-		location: &tg::Location,
-	) {
-		if let tg::error::data::File::Module(module) = &mut data.file {
-			module.referent.options.location = Some(location.clone());
-		}
-	}
-
-	pub(crate) fn update_mutation_data_referents_for_location(
-		data: &mut tg::mutation::Data,
-		location: &tg::Location,
-	) {
-		match data {
-			tg::mutation::Data::Unset => {},
-			tg::mutation::Data::Set { value } | tg::mutation::Data::SetIfUnset { value } => {
-				Self::update_value_data_referents_for_location(value, location);
-			},
-			tg::mutation::Data::Prepend { values } | tg::mutation::Data::Append { values } => {
-				for value in values {
-					Self::update_value_data_referents_for_location(value, location);
-				}
-			},
-			tg::mutation::Data::Prefix { template, .. }
-			| tg::mutation::Data::Suffix { template, .. } => {
-				Self::update_template_data_referents_for_location(template, location);
-			},
-			tg::mutation::Data::Merge { value } => {
-				for value in value.values_mut() {
-					Self::update_value_data_referents_for_location(value, location);
-				}
-			},
-		}
-	}
-
-	pub(crate) fn update_template_data_referents_for_location(
-		data: &mut tg::template::Data,
-		location: &tg::Location,
-	) {
-		for component in &mut data.components {
-			if let tg::template::data::Component::Artifact(artifact) = component {
-				artifact.options.location = Some(location.clone());
-			}
-		}
 	}
 
 	pub(crate) async fn create_captures(
@@ -398,14 +256,6 @@ impl tangram_server_core::authorization::Component for Component {
 		Self::authorize_owner(session, owner).boxed()
 	}
 
-	fn update_error_data_referents_for_location<'a>(
-		&'a self,
-		data: &'a mut tg::error::Data,
-		location: &'a tg::Location,
-	) {
-		Self::update_error_data_referents_for_location(data, location);
-	}
-
 	fn update_process_child_referent_for_location<'a>(
 		&'a self,
 		child: &'a mut tg::process::data::Child,
@@ -420,14 +270,6 @@ impl tangram_server_core::authorization::Component for Component {
 		location: &'a tg::Location,
 	) {
 		Self::update_process_data_referents_for_location(data, location);
-	}
-
-	fn update_value_data_referents_for_location<'a>(
-		&'a self,
-		data: &'a mut tg::value::Data,
-		location: &'a tg::Location,
-	) {
-		Self::update_value_data_referents_for_location(data, location);
 	}
 }
 

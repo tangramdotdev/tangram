@@ -148,12 +148,6 @@ impl Symlink {
 			return Ok(None);
 		};
 		let object = object.unwrap_symlink_ref().clone();
-		if let Object::Pointer(pointer) = object.as_ref() {
-			pointer
-				.graph
-				.state()
-				.inherit_location(self.state.location().as_ref());
-		}
 		Ok(Some(object))
 	}
 
@@ -279,9 +273,6 @@ impl Symlink {
 				Some(artifact)
 			},
 		};
-		if let Some(artifact) = &artifact {
-			artifact.inherit_location(self.state.location().as_ref());
-		}
 		Ok(artifact)
 	}
 

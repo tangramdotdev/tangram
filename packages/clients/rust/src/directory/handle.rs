@@ -4,6 +4,9 @@ use {
 	std::{collections::BTreeMap, path::Path, sync::Arc},
 };
 
+#[cfg(test)]
+mod tests;
+
 const MAX_SYMLINKS: usize = 40;
 
 #[derive(Clone, Debug)]
@@ -142,12 +145,6 @@ impl Directory {
 			return Ok(None);
 		};
 		let object = object.unwrap_directory_ref().clone();
-		if let Object::Pointer(pointer) = object.as_ref() {
-			pointer
-				.graph
-				.state()
-				.inherit_location(self.state.location().as_ref());
-		}
 		Ok(Some(object))
 	}
 
@@ -246,7 +243,6 @@ impl Directory {
 		I: tg::Instance,
 	{
 		let object = self.object_with_instance(instance).await?;
-		let location = self.state.location();
 
 		let entries = match object.as_ref() {
 			Object::Pointer(object) => {
@@ -261,15 +257,11 @@ impl Directory {
 					instance,
 					directory,
 					Some(graph.clone()),
-					location.clone(),
 				))
 				.await?
 			},
 			Object::Node(node) => {
-				Box::pin(Self::entries_from_graph_directory(
-					instance, node, None, location,
-				))
-				.await?
+				Box::pin(Self::entries_from_graph_directory(instance, node, None)).await?
 			},
 		};
 		Ok(entries)
@@ -279,7 +271,6 @@ impl Directory {
 		instance: &I,
 		directory: &tg::graph::Directory,
 		graph: Option<tg::Graph>,
-		location: Option<tg::Location>,
 	) -> tg::Result<BTreeMap<String, tg::Artifact>>
 	where
 		I: tg::Instance,
@@ -301,7 +292,6 @@ impl Directory {
 						},
 						tg::graph::Edge::Object(object) => object.clone(),
 					};
-					artifact.inherit_location(location.as_ref());
 
 					entries.insert(name.clone(), artifact);
 				}
@@ -313,7 +303,6 @@ impl Directory {
 					let child_directory =
 						Self::resolve_directory_edge(instance, &child.directory, graph.clone())
 							.await?;
-					child_directory.state().inherit_location(location.as_ref());
 
 					let child_entries = child_directory.entries_with_instance(instance).await?;
 					entries.extend(child_entries);
@@ -383,7 +372,6 @@ impl Directory {
 			return Ok(None);
 		};
 		let artifact = tg::Artifact::with_edge(edge)?;
-		artifact.inherit_location(self.state.location().as_ref());
 
 		Ok(Some(artifact))
 	}
@@ -432,26 +420,18 @@ impl Directory {
 					.try_unwrap_directory_ref()
 					.ok()
 					.ok_or_else(|| tg::error!("expected a directory"))?;
-				let location = graph.state().location();
 
 				Box::pin(Self::get_entry_from_graph_directory(
 					instance,
 					directory,
 					name,
 					Some(graph.clone()),
-					location.as_ref(),
 				))
 				.await?
 			},
 			Object::Node(node) => {
-				let location = self.state.location();
-
 				Box::pin(Self::get_entry_from_graph_directory(
-					instance,
-					node,
-					name,
-					None,
-					location.as_ref(),
+					instance, node, name, None,
 				))
 				.await?
 			},
@@ -464,7 +444,6 @@ impl Directory {
 		directory: &tg::graph::Directory,
 		name: &str,
 		graph: Option<tg::Graph>,
-		location: Option<&tg::Location>,
 	) -> tg::Result<Option<tg::graph::Edge<tg::Artifact>>>
 	where
 		I: tg::Instance,
@@ -474,18 +453,13 @@ impl Directory {
 				None => Ok(None),
 				Some(tg::graph::Edge::Index(index)) => {
 					let graph = graph.ok_or_else(|| tg::error!("missing graph"))?;
-					graph.state().inherit_location(location);
 
 					Ok(Some(graph.get_edge_with_instance(instance, *index).await?))
 				},
 				Some(tg::graph::Edge::Pointer(pointer)) => {
-					pointer.graph.state().inherit_location(location);
-
 					Ok(Some(tg::graph::Edge::Pointer(pointer.clone())))
 				},
 				Some(tg::graph::Edge::Object(object)) => {
-					object.inherit_location(location);
-
 					Ok(Some(tg::graph::Edge::Object(object.clone())))
 				},
 			},
@@ -500,7 +474,6 @@ impl Directory {
 				let child = &branch.children[index];
 				let child_directory =
 					Self::resolve_directory_edge(instance, &child.directory, graph).await?;
-				child_directory.state().inherit_location(location);
 
 				child_directory
 					.try_get_entry_edge_with_instance(instance, name)
@@ -524,7 +497,6 @@ impl Directory {
 	{
 		let edge = self.get_edge_with_instance(instance, path).await?;
 		let artifact = tg::Artifact::with_edge(edge)?;
-		artifact.inherit_location(self.state.location().as_ref());
 
 		Ok(artifact)
 	}
@@ -544,9 +516,6 @@ impl Directory {
 	{
 		let edge = self.try_get_edge_with_instance(instance, path).await?;
 		let artifact = edge.map(tg::Artifact::with_edge).transpose()?;
-		if let Some(artifact) = &artifact {
-			artifact.inherit_location(self.state.location().as_ref());
-		}
 		Ok(artifact)
 	}
 
@@ -644,10 +613,9 @@ impl Directory {
 			else {
 				return Ok(None);
 			};
-			parents.push(directory.clone());
+			parents.push(directory);
 			edge = entry_edge.clone();
 			artifact = tg::Artifact::with_edge(entry_edge)?;
-			artifact.inherit_location(directory.state().location().as_ref());
 
 			// Follow symlinks without dropping the remaining path or allowing cycles to loop indefinitely.
 			while let tg::Artifact::Symlink(symlink) = &artifact {

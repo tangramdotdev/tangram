@@ -305,11 +305,7 @@ impl<O> Process<O> {
 	{
 		let state = self.load_with_instance(instance).await?;
 		let command = match &state.command.node {
-			tg::Either::Left(command) => {
-				let mut command = command.as_ref().clone();
-				command.inherit_location(&state.command.options);
-				tg::Either::Left(command)
-			},
+			tg::Either::Left(command) => tg::Either::Left(command.as_ref().clone()),
 			tg::Either::Right(id) => {
 				let referent = tg::Referent::new(id.clone(), state.command.options.clone());
 				tg::Either::Right(tg::Command::with_referent(referent))

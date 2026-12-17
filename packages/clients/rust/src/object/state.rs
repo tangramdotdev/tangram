@@ -398,10 +398,6 @@ impl State {
 	{
 		let object = self.load_with_instance(instance).await?;
 		let children = object.children();
-		let location = self.location();
-		for child in &children {
-			child.inherit_location(location.as_ref());
-		}
 		Ok(children)
 	}
 }

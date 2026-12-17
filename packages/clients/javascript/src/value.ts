@@ -200,15 +200,6 @@ export namespace Value {
 		}
 	};
 
-	export let inheritLocation = (
-		value: tg.Value,
-		location: tg.Location | null,
-	): void => {
-		for (let object of tg.Value.objects(value)) {
-			tg.Object.inheritLocation(object, location);
-		}
-	};
-
 	export let store = async (
 		value: tg.Value,
 		client = tg.client,

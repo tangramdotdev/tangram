@@ -235,11 +235,7 @@ export namespace Object {
 		get children(): tg.Property<Array<tg.Object>> {
 			return tg.property(async (client = tg.client) => {
 				await this.load(client);
-				let children = tg.Object.Object.children(this.#object!);
-				for (let child of children) {
-					child.state.inheritLocation(this.#location);
-				}
-				return children;
+				return tg.Object.Object.children(this.#object!);
 			});
 		}
 	}

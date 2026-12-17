@@ -116,6 +116,7 @@ pub async fn run_inner(
 		cli.print_info_message(&availability);
 	}
 	let value = tg::Value::Object(object);
-	cli.print_value(&value, options.print, location).await?;
+	cli.print_value(&value, options.print, options.locations.get())
+		.await?;
 	Ok(())
 }

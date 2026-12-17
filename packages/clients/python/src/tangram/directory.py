@@ -127,11 +127,7 @@ class Directory(Object):
         return await self.load(client)
 
     async def load(self, client: Client | None = None) -> DirectoryValue:
-        from .graph import Pointer
-
         value = await super().load(client)
-        if isinstance(value, Pointer):
-            value.graph.state.inherit_location(self.state.location)
         return cast(DirectoryValue, value)
 
     @classmethod
@@ -341,16 +337,12 @@ class Directory(Object):
                         artifact = await edge.graph.get(edge.index, client)
                     else:
                         artifact = edge
-                    Object.inherit_location(artifact, self.state.location)
-
                     yield name, cast(ArtifactValue, artifact)
             else:
                 for child in node["children"]:
                     child_directory = await Directory.resolve_edge_in_graph(
                         child["directory"], graph, client
                     )
-                    child_directory.state.inherit_location(self.state.location)
-
                     async for entry in child_directory._iterate(client):
                         yield entry
         elif "entries" in object_:
@@ -361,16 +353,12 @@ class Directory(Object):
                     artifact = await edge.graph.get(edge.index, client)
                 else:
                     artifact = edge
-                Object.inherit_location(artifact, self.state.location)
-
                 yield name, cast(ArtifactValue, artifact)
         else:
             for child in object_["children"]:
                 child_directory = await Directory.resolve_edge(
                     child["directory"], client
                 )
-                child_directory.state.inherit_location(self.state.location)
-
                 async for entry in child_directory._iterate(client):
                     yield entry
 

@@ -300,11 +300,6 @@ impl Object {
 		let object = self.load_with_arg_with_instance(instance, arg).await?;
 		let children = object.children();
 
-		let location = self.state().location();
-		for child in &children {
-			child.inherit_location(location.as_ref());
-		}
-
 		Ok(children)
 	}
 

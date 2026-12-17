@@ -21,7 +21,7 @@ impl Component {
 
 		let location = session.local_location(arg.location.as_ref())?;
 
-		let mut output = match location.clone() {
+		let output = match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
 			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
@@ -36,9 +36,6 @@ impl Component {
 					.await?
 			},
 		};
-		for object in &mut output.objects {
-			object.options.location = Some(location.clone());
-		}
 
 		Ok(output)
 	}

@@ -878,15 +878,11 @@ impl Component {
 		let context = client.context().clone();
 		context.set_token(session.context.token.clone());
 		let client = client.client().session(&context);
-		let destination = tg::Location::Remote(tg::location::Remote {
-			name: remote.clone(),
-			region: region.clone(),
-		});
 		let mut arg = arg;
 		if let tg::process::control::Mode::Start(start) = &mut arg.mode {
 			let data = &mut start.data;
 			if let tg::Either::Left(command) = &mut data.command.node {
-				**command = command.as_ref().clone().for_location(&destination);
+				**command = command.as_ref().clone().without_location();
 			}
 		}
 		let arg = tg::process::control::Arg {

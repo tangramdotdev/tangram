@@ -122,11 +122,7 @@ class File(Object):
         return await self.load(client)
 
     async def load(self, client: Client | None = None) -> FileValue | Pointer:
-        from ..graph import Pointer
-
         value = await super().load(client)
-        if isinstance(value, Pointer):
-            value.graph.state.inherit_location(self.state.location)
         return cast("FileValue | Pointer", value)
 
     @classmethod
@@ -237,7 +233,6 @@ class File(Object):
         from ..object import dereference
 
         contents = (await dereference(await self.load(client), client))["contents"]
-        Object.inherit_location(contents, self.state.location)
 
         return contents
 
@@ -277,9 +272,7 @@ class File(Object):
                 node = await node.graph.get(node.index, client)
             if node is not None:
                 location = dependency.options.get("location")
-                Object.inherit_location(
-                    node, self.state.location if location is None else location
-                )
+                Object.inherit_location(node, location)
 
             result[reference] = Referent(node, dependency.options)
         return result

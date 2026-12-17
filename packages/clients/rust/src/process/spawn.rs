@@ -685,9 +685,7 @@ impl<O: 'static> tg::Process<O> {
 					.host
 					.clone()
 					.unwrap_or_else(|| tg::host::current().to_owned());
-				let mut command = tg::process::data::Command::new(command.clone(), host);
-				command.inherit_location(&arg.command.options);
-				command
+				tg::process::data::Command::new(command.clone(), host)
 			},
 			tg::Either::Right(id) => {
 				let referent = tg::Referent::new(id.clone(), arg.command.options.clone());
@@ -696,7 +694,7 @@ impl<O: 'static> tg::Process<O> {
 					.data_with_instance(instance)
 					.await
 					.map_err(|error| tg::error!(!error, "failed to load the command"))?;
-				tg::process::data::Command::with_command_data(data, &command.to_referent().options)
+				tg::process::data::Command::with_command_data(data)
 			},
 		};
 		if command.stdin.is_some() {

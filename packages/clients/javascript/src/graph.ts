@@ -352,7 +352,7 @@ export class Graph {
 			}
 			let nodes: Array<tg.Graph.Node> = [];
 			for (let child of object.children) {
-				let graph = this.#childGraph(child.graph);
+				let graph = child.graph;
 				nodes.push(...(await graph.nodes(client)));
 			}
 			return nodes;
@@ -381,7 +381,7 @@ export class Graph {
 			if (child === undefined) {
 				return undefined;
 			}
-			graph = graph.#childGraph(child.graph);
+			graph = child.graph;
 		}
 	}
 
@@ -412,16 +412,7 @@ export class Graph {
 			}
 		}
 
-		tg.Object.inheritLocation(artifact, this.#state.location);
-
 		return artifact;
-	}
-
-	/** Get a child graph of a branch, inheriting this graph's location. */
-	#childGraph(graph: tg.Graph): tg.Graph {
-		tg.Object.inheritLocation(graph, this.#state.location);
-
-		return graph;
 	}
 }
 

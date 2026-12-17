@@ -195,9 +195,6 @@ export class File {
 	async load(client = tg.client): Promise<tg.File.Object> {
 		let object = await this.#state.load(client);
 		tg.assert(object.kind === "file");
-		if ("index" in object.value) {
-			object.value.graph.state.inheritLocation(this.#state.location);
-		}
 		return object.value;
 	}
 
@@ -233,8 +230,6 @@ export class File {
 				tg.assert(object.contents);
 				contents = object.contents;
 			}
-
-			tg.Object.inheritLocation(contents, this.#state.location);
 
 			return contents;
 		});
@@ -276,7 +271,7 @@ export class File {
 								if (object !== null) {
 									tg.Object.inheritLocation(
 										object,
-										dependency.options?.location ?? this.#state.location,
+										dependency.options?.location ?? null,
 									);
 								}
 								let value: tg.Referent<tg.Object | null> = {
@@ -314,7 +309,7 @@ export class File {
 								if (object !== null) {
 									tg.Object.inheritLocation(
 										object,
-										dependency.options?.location ?? this.#state.location,
+										dependency.options?.location ?? null,
 									);
 								}
 								let value: tg.Referent<tg.Object | null> = {

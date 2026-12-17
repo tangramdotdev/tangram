@@ -261,6 +261,7 @@ impl Component {
 					.await
 					.map_err(|error| tg::error!(!error, "failed to store the artifact"))?;
 				output.referent.node = tg::get::Node::Id(id.into());
+				output.referent.options.clear_location();
 				output.referent.options.id = Some(directory.id().into());
 				output.referent.options.path = Some(get.to_owned());
 				Ok(Some(output))
@@ -293,6 +294,7 @@ impl Component {
 					},
 				};
 				output.referent.node = edge;
+				output.referent.options.clear_location();
 				output.referent.options.path = Some(get.to_owned());
 				Ok(Some(output))
 			},

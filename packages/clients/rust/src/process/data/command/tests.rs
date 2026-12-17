@@ -66,41 +66,16 @@ fn serialization_preserves_referents() {
 }
 
 #[test]
-fn resolving_command_object_inherits_location_without_inheriting_names() {
-	let data = command().to_command_data();
-	let options = tg::referent::Options {
-		location: Some(tg::Location::Remote(tg::location::Remote {
-			name: "source".to_owned(),
-			region: None,
-		})),
-		path: Some("command".into()),
-		..tg::referent::Options::default()
-	};
-	let command = Command::with_command_data(data.clone(), &options);
-	for object in command.objects() {
-		assert_eq!(object.options.location, options.location);
-		assert!(object.options.path.is_none());
-	}
-	assert_eq!(
-		command.id().unwrap(),
-		tg::command::Id::new(&data.serialize().unwrap())
-	);
-}
-
-#[test]
-fn inheritance_preserves_input_location() {
-	let mut command = command();
-	let input_location = tg::Location::Remote(tg::location::Remote {
-		name: "input".to_owned(),
-		region: None,
-	});
-	command.executable.options.location = Some(input_location.clone());
+fn command_location_does_not_restrict_its_inputs() {
+	let command = command();
 	let options = tg::referent::Options {
 		location: Some(tg::Location::Local(tg::location::Local::default())),
-		..tg::referent::Options::default()
+		..Default::default()
 	};
-	command.inherit_location(&options);
-	assert_eq!(command.executable.options.location, Some(input_location));
+	let referent = tg::Referent::new(tg::Either::Left(Box::new(command)), options);
+	for object in referent.objects() {
+		assert!(object.options.location.is_none());
+	}
 }
 
 #[test]

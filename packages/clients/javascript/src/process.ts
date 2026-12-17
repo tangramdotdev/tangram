@@ -1799,7 +1799,6 @@ function errorFromData(data: tg.Process.Data.ErrorReferent): tg.Error {
 
 function outputFromData(data: tg.Process.Data.OutputReferent): tg.Value {
 	let referent = tg.Referent.fromData(data, tg.Value.fromData);
-	tg.Value.inheritLocation(referent.node, referent.options?.location ?? null);
 
 	return referent.node;
 }

@@ -43,11 +43,6 @@ pub struct Command {
 	pub user: Option<String>,
 }
 
-enum Update<'a> {
-	Clear,
-	Inherit(&'a tg::referent::Options),
-}
-
 impl Command {
 	#[must_use]
 	pub fn new(arg: tg::process::spawn::CommandArg, host: String) -> Self {
@@ -63,8 +58,8 @@ impl Command {
 	}
 
 	#[must_use]
-	pub fn with_command_data(data: tg::command::Data, options: &tg::referent::Options) -> Self {
-		let mut command = Self {
+	pub fn with_command_data(data: tg::command::Data) -> Self {
+		Self {
 			args: data.args,
 			cwd: data.cwd,
 			env: data.env,
@@ -72,29 +67,7 @@ impl Command {
 			host: data.host,
 			stdin: data.stdin.map(tg::Referent::with_node),
 			user: data.user,
-		};
-		command.inherit_location(options);
-		command
-	}
-
-	pub fn inherit_location(&mut self, options: &tg::referent::Options) {
-		self.update_options(&Update::Inherit(options));
-	}
-
-	#[must_use]
-	pub fn for_location(mut self, _location: &tg::Location) -> Self {
-		self.update_options(&Update::Clear);
-		self
-	}
-
-	fn update_options(&mut self, update: &Update<'_>) {
-		update_command_options(
-			&mut self.args,
-			&mut self.env,
-			&mut self.executable,
-			&mut self.stdin,
-			update,
-		);
+		}
 	}
 
 	pub fn id(&self) -> tg::Result<tg::command::Id> {
@@ -191,11 +164,7 @@ impl tg::Referent<tg::Either<Box<Command>, tg::command::Id>> {
 	#[must_use]
 	pub fn objects(&self) -> Vec<tg::Referent<tg::object::Id>> {
 		match &self.node {
-			tg::Either::Left(command) => {
-				let mut command = command.clone();
-				command.inherit_location(&self.options);
-				command.objects()
-			},
+			tg::Either::Left(command) => command.objects(),
 			tg::Either::Right(id) => {
 				vec![tg::Referent::new(id.clone().into(), self.options.clone())]
 			},
@@ -206,161 +175,37 @@ impl tg::Referent<tg::Either<Box<Command>, tg::command::Id>> {
 	where
 		I: tg::Instance,
 	{
-		let mut command = match &self.node {
+		let command = match &self.node {
 			tg::Either::Left(command) => command.as_ref().clone(),
 			tg::Either::Right(id) => {
 				let referent = tg::Referent::new(id.clone(), self.options.clone());
 				let command = tg::Command::with_referent(referent);
 				let data = command.data_with_instance(instance).await?;
-				Command::with_command_data(data, &command.to_referent().options)
+				Command::with_command_data(data)
 			},
 		};
-		command.inherit_location(&self.options);
+
 		Ok(command)
 	}
 }
 
 impl tg::process::spawn::CommandArg {
-	pub fn inherit_location(&mut self, options: &tg::referent::Options) {
-		update_command_options(
-			&mut self.args,
-			&mut self.env,
-			&mut self.executable,
-			&mut self.stdin,
-			&Update::Inherit(options),
-		);
-	}
-
 	#[must_use]
-	pub fn for_location(mut self, _location: &tg::Location) -> Self {
-		update_command_options(
-			&mut self.args,
-			&mut self.env,
-			&mut self.executable,
-			&mut self.stdin,
-			&Update::Clear,
-		);
+	pub fn without_location(mut self) -> Self {
+		self.args = self
+			.args
+			.into_iter()
+			.map(tg::command::data::Value::without_location)
+			.collect();
+		self.env = self
+			.env
+			.into_iter()
+			.map(|(key, value)| (key, value.without_location()))
+			.collect();
+		self.executable.options.clear_location();
+		if let Some(stdin) = &mut self.stdin {
+			stdin.options.clear_location();
+		}
 		self
 	}
-}
-
-pub(super) fn inherit_error_location(error: &mut tg::error::Data, options: &tg::referent::Options) {
-	update_error_options(error, &Update::Inherit(options));
-}
-
-pub(super) fn inherit_value_location(value: &mut tg::value::Data, options: &tg::referent::Options) {
-	update_value_options(value, &Update::Inherit(options));
-}
-
-fn update_command_options(
-	args: &mut [tg::command::data::Value],
-	env: &mut BTreeMap<String, tg::command::data::Value>,
-	executable: &mut tg::Referent<tg::command::data::Executable>,
-	stdin: &mut Option<tg::Referent<tg::blob::Id>>,
-	update: &Update<'_>,
-) {
-	update_options(&mut executable.options, update);
-	if let Some(stdin) = stdin {
-		update_options(&mut stdin.options, update);
-	}
-	for value in args.iter_mut().chain(env.values_mut()) {
-		let (tg::command::data::Value::String(value) | tg::command::data::Value::Value(value)) =
-			value;
-		update_value_options(value, update);
-	}
-}
-
-fn update_options(target: &mut tg::referent::Options, update: &Update<'_>) {
-	match update {
-		Update::Clear => {
-			target.location = None;
-		},
-		Update::Inherit(source) => {
-			if target.location.is_none() {
-				target.location.clone_from(&source.location);
-			}
-		},
-	}
-}
-
-fn update_value_options(value: &mut tg::value::Data, update: &Update<'_>) {
-	match value {
-		tg::value::Data::Array(values) => {
-			for value in values {
-				update_value_options(value, update);
-			}
-		},
-		tg::value::Data::Map(values) => {
-			for value in values.values_mut() {
-				update_value_options(value, update);
-			}
-		},
-		tg::value::Data::Module(module) => update_module_options(module, update),
-		tg::value::Data::Mutation(mutation) => match mutation {
-			tg::mutation::Data::Append { values } | tg::mutation::Data::Prepend { values } => {
-				for value in values {
-					update_value_options(value, update);
-				}
-			},
-			tg::mutation::Data::Merge { value } => {
-				for value in value.values_mut() {
-					update_value_options(value, update);
-				}
-			},
-			tg::mutation::Data::Prefix { template, .. }
-			| tg::mutation::Data::Suffix { template, .. } => {
-				update_template_options(template, update);
-			},
-			tg::mutation::Data::Set { value } | tg::mutation::Data::SetIfUnset { value } => {
-				update_value_options(value, update);
-			},
-			tg::mutation::Data::Unset => {},
-		},
-		tg::value::Data::Object(object) => {
-			update_options(&mut object.options, update);
-		},
-		tg::value::Data::Template(template) => update_template_options(template, update),
-		tg::value::Data::Bool(_)
-		| tg::value::Data::Bytes(_)
-		| tg::value::Data::Null
-		| tg::value::Data::Number(_)
-		| tg::value::Data::Placeholder(_)
-		| tg::value::Data::Secret(_)
-		| tg::value::Data::String(_) => {},
-	}
-}
-
-fn update_template_options(template: &mut tg::template::Data, update: &Update<'_>) {
-	for component in &mut template.components {
-		if let tg::template::data::Component::Artifact(artifact) = component {
-			update_options(&mut artifact.options, update);
-		}
-	}
-}
-
-fn update_error_options(error: &mut tg::error::Data, update: &Update<'_>) {
-	for diagnostic in error.diagnostics.iter_mut().flatten() {
-		if let Some(location) = &mut diagnostic.location {
-			update_module_options(&mut location.module, update);
-		}
-	}
-	for location in error
-		.location
-		.iter_mut()
-		.chain(error.stack.iter_mut().flatten())
-	{
-		if let tg::error::data::File::Module(module) = &mut location.file {
-			update_module_options(module, update);
-		}
-	}
-	if let Some(source) = &mut error.source {
-		update_options(&mut source.options, update);
-		if let tg::Either::Left(source) = &mut source.node {
-			update_error_options(source, update);
-		}
-	}
-}
-
-fn update_module_options(module: &mut tg::module::Data, update: &Update<'_>) {
-	update_options(&mut module.referent.options, update);
 }

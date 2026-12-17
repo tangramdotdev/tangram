@@ -145,12 +145,7 @@ impl State {
 		let log = value.log.map(tg::Blob::with_referent);
 		let output = value
 			.output
-			.map(|output| {
-				let value = tg::Value::try_from_data(output.node)?;
-				value.inherit_location(output.options.location.as_ref());
-
-				Ok::<_, tg::Error>(value)
-			})
+			.map(|output| tg::Value::try_from_data(output.node))
 			.transpose()?;
 		let owner = value.owner;
 		let retry = value.retry;

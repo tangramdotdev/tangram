@@ -74,7 +74,7 @@ assert equal (job recv --tag $status_job --timeout 10sec) 'event: end'
 let output = job recv --tag $wait_job --timeout 10sec
 let output = $output | lines | window 2 | where {|pair| $pair.0 == 'event: outcome' } | last | get 1 | str substring 6.. | from json
 assert equal $output.exit 0
-assert ($output.output.value | str contains 'location=local') "the locally available output must stay local"
+assert equal $output.output.value ($output.output.value | referent node) "the output should be a bare file ID"
 let contents = tg --url $runner.url cat $output.output.value | str trim
 assert equal $contents 'runner output'
 
