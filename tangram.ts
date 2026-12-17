@@ -40,23 +40,50 @@ const parse = (args: string[], run = false) => {
 	let targetDir = run ? "target" : undefined;
 	let bootstrap = false;
 	let unwrapped = false;
+	let allFeatures = false;
+	let disableDefaultFeatures = false;
+	const features: string[] = [];
 	while (args.length) {
-		const flag = args[0];
+		const flag = args.shift()!;
 		if (flag === "--bootstrap") bootstrap = true;
 		else if (flag === "--dev") dev = true;
 		else if (flag === "--unwrapped") unwrapped = true;
-		else if (flag === "--target-dir") {
-			targetDir = args[1];
+		else if (flag === "--all-features") allFeatures = true;
+		else if (flag === "--no-default-features") disableDefaultFeatures = true;
+		else if (
+			flag === "--features" ||
+			flag.startsWith("--features=") ||
+			flag.startsWith("-F")
+		) {
+			const value =
+				flag === "--features" || flag === "-F"
+					? args.shift()
+					: flag.replace(/^(--features=|-F=?)/, "");
+			const names = value?.split(/[,\s]+/).filter(Boolean);
+			if (!names?.length || value?.startsWith("-"))
+				throw new Error(`expected a feature list after ${flag}`);
+			features.push(...names);
+		} else if (flag === "--target-dir") {
+			targetDir = args.shift();
 			if (!targetDir || targetDir.startsWith("--"))
 				throw new Error("expected a path after --target-dir");
-			args.shift();
 		} else if (run) {
-			if (flag === "--") args.shift();
+			if (flag !== "--") args.unshift(flag);
 			break;
 		} else throw new Error(`unknown build flag ${flag}`);
-		args.shift();
 	}
-	return { bootstrap, dev, unwrapped, ...(targetDir ? { targetDir } : {}) };
+	// An explicit feature selection takes precedence over the development default.
+	if (dev && !disableDefaultFeatures && features.length === 0)
+		allFeatures = true;
+	return {
+		allFeatures,
+		bootstrap,
+		dev,
+		disableDefaultFeatures,
+		features,
+		unwrapped,
+		...(targetDir ? { targetDir } : {}),
+	};
 };
 
 export const check = async (...args: Array<string>) => {
@@ -64,7 +91,7 @@ export const check = async (...args: Array<string>) => {
 	await checkPackages(...args);
 };
 
-export const checkPackages = async (...args: string[]) => {
+const checkPackages = async (...args: string[]) => {
 	await Promise.all([
 		...packages.map((pkg) => pkg.check(...args)),
 		checkScripts(...args),
@@ -78,7 +105,7 @@ export const checkRust = async (...args: Array<string>) => {
 		.env(env);
 };
 
-export const checkScripts = async (...args: string[]) => {
+const checkScripts = async (...args: string[]) => {
 	const { cwd, env } = await context(".", args);
 	await task(
 		"scripts",
@@ -94,7 +121,7 @@ export const format = async (...args: string[]) => {
 	await formatPackages(...args);
 };
 
-export const formatPackages = async (...args: string[]) => {
+const formatPackages = async (...args: string[]) => {
 	await Promise.all([
 		...packages.map((pkg) => pkg.format(...args)),
 		formatScripts(...args),
@@ -106,7 +133,7 @@ export const formatRust = async (...args: string[]) => {
 	await task("rust", "format", tg.run`cargo fmt --all`.cwd(cwd).env(env));
 };
 
-export const formatScripts = async (...args: string[]) => {
+const formatScripts = async (...args: string[]) => {
 	const { cwd, env } = await context(".", args);
 	await task(
 		"scripts",
@@ -197,15 +224,6 @@ export const imagePublish = async (...args: Array<string>) => {
 export const install = async (...args: Array<string>) => {
 	const { cwd, env } = await context(".", args);
 	await tg.run`nu scripts/install.nu "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
-
-export const installDev = async (...args: Array<string>) => {
-	const { cwd, env } = await context(".", args);
-	await tg.run`nu scripts/install.nu --dev "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)

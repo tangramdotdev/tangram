@@ -20,7 +20,7 @@ Use Tangram as the interface for repository scripts: `tg run .#<export>` from th
 
 Building Tangram with Tangram is not yet reliable enough for daily use, so pass `--bootstrap` as the first script argument to every script that builds Tangram, such as `tg run .#check -- --bootstrap` and `tg run ./packages/tests#test -- --bootstrap build`. The commands in this file include it.
 
-Run `tg run .#build -- --bootstrap` to build the release CLI. Use `tg run .#install -- --bootstrap` to install it and the `tg` symlink, or `tg run .#installDev -- --bootstrap` for a debug build. Without a running server, use `nu scripts/install.nu --bootstrap`.
+Run `tg run .#build -- --bootstrap` to build the release CLI. Use `tg run .#install -- --bootstrap` to install it and the `tg` symlink, or `tg run .#install -- --bootstrap --dev` for a debug build. Without a running server, use `nu scripts/install.nu --bootstrap`.
 
 On x86_64 Linux, `tg run .#image -- --bootstrap-and-monkey-patch` builds the CLI with Cargo and replaces the executable in the published container image. Pass a base image immediately after the flag to choose a different one. Append `--push` to publish the image and print its digest.
 

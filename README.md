@@ -31,8 +31,10 @@ The development scripts share one environment and invoke tools directly. Cargo c
 
 - `--dev` selects the debug profile.
 - `--target-dir <path>` builds in the live workspace with a persistent Cargo target directory. Relative paths start at the repository root.
-- `--unwrapped` produces an executable without a Tangram wrapper. The all-features CLI still needs the FoundationDB client at runtime. On Linux a bootstrap build also uses the host’s libcap-ng and libseccomp.
+- `--unwrapped` produces an executable without a Tangram wrapper. A CLI built with the FoundationDB feature still needs its client library at runtime. On Linux a bootstrap build also uses the host’s libcap-ng and libseccomp.
 - `--bootstrap` skips the development environment and uses the caller’s tools on the host. Without `--target-dir`, the build uses a private temporary target directory.
+
+`build`, `tg`, and `install` use Cargo’s default features for a release and all features for a debug build. Supplying any Cargo feature flag overrides that choice. Use `--features` or `-F` to add features to Cargo’s defaults, `--no-default-features` to turn off those defaults, and `--all-features` to enable everything. Repeat `-F` or separate names with commas or spaces.
 
 The `tg` export defaults to `--dev --target-dir target`. Place build flags before CLI arguments. Use a second `--` to forward a flag that also names a build option.
 
@@ -40,6 +42,10 @@ The `tg` export defaults to `--dev --target-dir target`. Place build flags befor
 tg build .
 tg run .#build -- --dev --target-dir target
 tg run .#build -- --bootstrap
+tg run .#build -- --features postgres,foundationdb
+tg run .#build -- --no-default-features -F sqlite,lmdb,tls
+tg run .#tg -- --features default -- --version
+tg run .#install -- --dev -F postgres
 tg run .#env -- cargo --version
 tg run --build .#env -- bash
 tg run .#tg -- --bootstrap --version
