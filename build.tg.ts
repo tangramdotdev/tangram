@@ -110,11 +110,8 @@ const developmentOptions = async (arg: Arg = {}) => {
 };
 
 export const development = async (arg: ToolchainArg = {}) => {
-	const options = await developmentOptions({ allFeatures: true, ...arg });
-	return std.env.arg(
-		rustToolchain({ ...std.args.optional("sdk", options.sdk), ...arg }),
-		options.env,
-	);
+	const { env, sdk } = await developmentOptions({ allFeatures: true, ...arg });
+	return std.env.arg(rustToolchain({ ...arg, ...std.args.optional("sdk", sdk) }), env);
 };
 
 export const env = (arg?: ToolchainArg) => std.env(development(arg));
@@ -147,58 +144,38 @@ export const cli = async (
 	const local = bootstrap
 		? await buildArg(options)
 		: await developmentOptions(options);
-	const output = cargo.build({
+	return packageCli({
 		...local,
 		source: await repositoryRoot(),
 		...std.args.optional("targetDir", targetDir),
-		sandbox: false,
 		network: true,
 		useCargoVendor: false,
 	});
-	return packageCli(options, output);
 };
 
 // Build targets.
 
 export const build = async (...args: tg.Args<Arg>) => {
-	const merged = await mergeArgs(args);
-	return packageCli(merged, cargo.build(await buildArg(merged)));
+	const options = await buildArg(await mergeArgs(args));
+	return packageCli(options);
 };
 
-const packageCli = async (arg: Arg, output: Promise<tg.Directory>) => {
-	const host = arg.host ?? std.triple.host();
-	const build = arg.build ?? host;
+const packageCli = async (options: cargo.Arg) => {
+	const output = await cargo.build(options);
+	const bin = { "bin/tg": tg.symlink("tangram") };
+	if (options.bootstrap || options.unwrapped) return tg.directory(output, bin);
 
-	if (arg.bootstrap || arg.unwrapped) {
-		return tg.directory(output, { "bin/tg": tg.symlink("tangram") });
-	}
-
-	// Add xz library path.
-	const libraryPaths = [];
-	const xzLibDir = xz({ build, host })
-		.then((d) => d.get("lib"))
-		.then(tg.Directory.expect);
-	libraryPaths.push(xzLibDir);
-
-	// If building with foundationdb, additionally add zlib.
-	if (hasFeature(arg, "foundationdb")) {
-		const zlibLibDir = zlib({ build, host })
-			.then((d) => d.get("lib"))
-			.then(tg.Directory.expect);
-		libraryPaths.push(zlibLibDir);
-	}
-
-	// Wrap and return.
-	const executable = output
-		.then((dir) => dir.get("bin/tangram"))
-		.then(tg.File.expect);
-	const wrapped = std.wrap(executable, { host, libraryPaths });
-	const directory = await tg.directory(output, {
-		["bin/tangram"]: wrapped,
-		["bin/tg"]: tg.symlink("tangram"),
+	const host = options.host ?? std.triple.host();
+	const build = options.build ?? host;
+	const libraries = [xz({ build, host })];
+	if (hasFeature(options, "foundationdb")) libraries.push(zlib({ build, host }));
+	const libraryPaths = libraries.map(async (directory) =>
+		(await directory).get("lib").then(tg.Directory.expect),
+	);
+	const executable = output.get("bin/tangram").then(tg.File.expect);
+	return tg.directory(output, bin, {
+		"bin/tangram": std.wrap(executable, { host, libraryPaths }),
 	});
-
-	return directory;
 };
 
 /** Build Tangram in a sandbox from the target directory that the last such build kept, so that Cargo compiles only what changed, and keep the new target directory. Run it with `tg run ./build.tg.ts#warm` from within the repository. The id of the kept directory is in `target/.tangram-target-directory`, and a build starts from an empty target directory when the file is missing or its directory is no longer available. */
@@ -262,8 +239,7 @@ export const vfsProvider = async (arg?: { build?: string; host?: string }) => {
 
 export const cloud = async (...args: tg.Args<Arg>) => {
 	const merged = await mergeArgs(args);
-	const host = merged.host ?? std.triple.host();
-	if (std.triple.os(host) !== "linux") {
+	if (std.triple.os(merged.host) !== "linux") {
 		throw new Error(
 			"the cloud configuration is only available for Linux hosts",
 		);
@@ -994,7 +970,7 @@ const buildArg = async (
 	});
 
 	// Bindgen needs libclang and its resource headers for FoundationDB and RocksDB.
-	let pre: tg.Unresolved<tg.Template.Arg> = null;
+	const phases = [merged.phases ?? []].flat();
 	if (useFoundationdb || hasFeature(merged, "rocksdb")) {
 		const libclangArtifact = libclang({
 			build,
@@ -1007,10 +983,11 @@ const buildArg = async (
 			BINDGEN_EXTRA_CLANG_ARGS: tg`-resource-dir ${libclangArtifact}/lib/clang/${llvmMajorVersion() ?? null}`,
 		});
 		if (std.triple.os(host) === "linux") {
-			pre = tg`
+			const pre = tg`
 				export LD_LIBRARY_PATH=$LIBRARY_PATH
 				export CPATH=$CPATH:$(gcc -print-sysroot)/include
 			`;
+			phases.push({ prepare: { post: await tg.Mutation.prefix(pre, "\n") } });
 		}
 	}
 
@@ -1020,10 +997,6 @@ const buildArg = async (
 	}
 
 	const env = await std.env.compose(...envs, env_ ?? null);
-	const phases = [merged.phases ?? []].flat();
-	if (pre) {
-		phases.push({ prepare: { post: await tg.Mutation.prefix(pre, "\n") } });
-	}
 	return {
 		...options,
 		build,
@@ -1034,7 +1007,7 @@ const buildArg = async (
 	};
 };
 
-const mergeArgs = async (args: tg.Args<Arg>): Promise<Arg> => {
+const mergeArgs = async (args: tg.Args<Arg>) => {
 	const merged = await cargo.arg({ source }, ...args);
 	tg.Directory.assert(merged.source);
 	return { ...merged, source: merged.source };

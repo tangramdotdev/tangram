@@ -86,12 +86,11 @@ const parse = (args: string[], run = false) => {
 	};
 };
 
+const scriptFiles =
+	"tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts";
+
 export const check = async (...args: Array<string>) => {
 	await checkRust(...args);
-	await checkPackages(...args);
-};
-
-const checkPackages = async (...args: string[]) => {
 	await Promise.all([
 		...packages.map((pkg) => pkg.check(...args)),
 		checkScripts(...args),
@@ -110,7 +109,7 @@ const checkScripts = async (...args: string[]) => {
 	await task(
 		"scripts",
 		"check",
-		tg.run`${js("oxlint")} tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts && uv run --locked python -m ruff check scripts/*.py`
+		tg.run`${js("oxlint")} ${scriptFiles} && uv run --locked python -m ruff check scripts/*.py`
 			.cwd(cwd)
 			.env(env),
 	);
@@ -118,10 +117,6 @@ const checkScripts = async (...args: string[]) => {
 
 export const format = async (...args: string[]) => {
 	await formatRust(...args);
-	await formatPackages(...args);
-};
-
-const formatPackages = async (...args: string[]) => {
 	await Promise.all([
 		...packages.map((pkg) => pkg.format(...args)),
 		formatScripts(...args),
@@ -138,7 +133,7 @@ const formatScripts = async (...args: string[]) => {
 	await task(
 		"scripts",
 		"format",
-		tg.run`${js("oxfmt")} --write tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts && uv run --locked python -m ruff format scripts/*.py`
+		tg.run`${js("oxfmt")} --write ${scriptFiles} && uv run --locked python -m ruff format scripts/*.py`
 			.cwd(cwd)
 			.env(env),
 	);
@@ -230,9 +225,7 @@ export const install = async (...args: Array<string>) => {
 		.env(env);
 };
 
-export const release = async (...args: Array<string>) => {
-	await release_.default(...args);
-};
+export { default as release } from "./packages/release";
 
 export const test = async (...args: Array<string>) => {
 	const flags = args.filter((arg) => arg === "--bootstrap");
