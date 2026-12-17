@@ -88,14 +88,17 @@ const hasFeature = (arg: cargo.Features, name: string) =>
 		(feature) => feature === name || feature === `tangram_cli/${name}`,
 	);
 
-/** Share the project dependencies and tool selection between local builds and development commands. */
-const developmentOptions = async (arg: Arg = {}) => {
+const localSdk = (host: string): std.sdk.Arg =>
+	std.triple.os(host) === "linux" ? { linker: "mold" } : {};
+
+/** Provide the tools for every feature, independently of the CLI being built. */
+export const development = async (arg: ToolchainArg = {}) => {
 	const host = arg.host ?? std.triple.host();
-	const sdk =
-		std.triple.os(host) === "linux" ? { linker: "mold" as const } : {};
-	const options = await buildArg({ sdk, ...arg });
-	const env = await std.env.compose(
-		options.env ?? null,
+	const sdk = arg.sdk ?? localSdk(host);
+	const { env } = await buildArg({ ...arg, allFeatures: true, sdk });
+	return std.env.arg(
+		rustToolchain({ ...arg, sdk }),
+		env ?? null,
 		nodejs({ host }),
 		python({ host }),
 		uv({ host }),
@@ -106,12 +109,6 @@ const developmentOptions = async (arg: Arg = {}) => {
 		sqlite({ host }),
 		{ TGRUSTC_PASSTHROUGH: arg.unwrapped ? "0" : "1" },
 	);
-	return { ...options, env };
-};
-
-export const development = async (arg: ToolchainArg = {}) => {
-	const { env, sdk } = await developmentOptions({ allFeatures: true, ...arg });
-	return std.env.arg(rustToolchain({ ...arg, ...std.args.optional("sdk", sdk) }), env);
 };
 
 export const env = (arg?: ToolchainArg) => std.env(development(arg));
@@ -127,25 +124,26 @@ export const cli = async (
 	},
 ) => {
 	const { bootstrap, dev, targetDir, unwrapped, ...features } = arg;
-	const darwin = std.triple.os(std.triple.host()) === "darwin";
+	const host = std.triple.host();
+	const darwin = std.triple.os(host) === "darwin";
 	const libraries: string[] = [];
 	if (hasFeature(features, "foundationdb")) {
 		libraries.push(darwin ? "libfdb_c.dylib" : "libfdb_c.so");
 	}
 	if (bootstrap && !darwin) libraries.push("libcap-ng.so.0", "libseccomp.so.2");
-	const options = {
+	const options = await buildArg({
 		...features,
 		bootstrap,
+		...(targetDir && !bootstrap
+			? { passthrough: !unwrapped, sdk: localSdk(host) }
+			: {}),
 		profile: dev ? "dev" : "release",
 		packages: ["tangram_cli"],
 		unwrapped: unwrapped && { libraries },
-	};
-	if (!bootstrap && !targetDir) return build(options);
-	const local = bootstrap
-		? await buildArg(options)
-		: await developmentOptions(options);
+	});
+	if (!bootstrap && !targetDir) return packageCli(options);
 	return packageCli({
-		...local,
+		...options,
 		source: await repositoryRoot(),
 		...std.args.optional("targetDir", targetDir),
 		network: true,
@@ -244,10 +242,14 @@ export const cloud = async (...args: tg.Args<Arg>) => {
 			"the cloud configuration is only available for Linux hosts",
 		);
 	}
-	return build(
-		{ features: ["foundationdb", "nats", "postgres", "scylla"] },
-		merged,
-	);
+	const features = [
+		"foundationdb",
+		"nats",
+		"postgres",
+		"scylla",
+		...(merged.features ?? []),
+	];
+	return packageCli(await buildArg({ ...merged, features }));
 };
 
 /** Build the server's container image for a Linux host from the directory with the `tangram` executable that the release compiles for the image, as a file that `docker load` reads. With `wrapped`, build tangram with every feature as a wrapped executable instead, so that tangram and its libraries are artifacts in the image's store. */
@@ -481,10 +483,7 @@ export const release = async (arg: {
 		env,
 		host,
 		...std.args.optional("profile", arg.profile),
-		proxy: true,
-		...(darwin || static_ !== undefined
-			? {}
-			: { sdk: { linker: "mold" as const } }),
+		...(darwin || static_ !== undefined ? {} : { sdk: localSdk(build) }),
 		unwrapped,
 	});
 	const packages = ["tangram_cli", ...(darwin ? ["tangram_vfs_provider"] : [])];
@@ -894,6 +893,8 @@ const buildArg = async (
 	const build = build_ ?? host;
 	const options = { ...merged, source: source_, locked: true };
 	if (merged.bootstrap) return options;
+	const machine = rustTriple(build);
+	const target = rustTriple(host);
 	const defaults =
 		!merged.disableDefaultFeatures || hasFeature(merged, "default");
 	const useFoundationdb = hasFeature(merged, "foundationdb");
@@ -939,6 +940,8 @@ const buildArg = async (
 		const capNg = libcapNg(cLibraryArg);
 		const seccomp = libseccomp(cLibraryArg);
 		envs.push(capNg, seccomp);
+		// Only Linux cross builds provide pkg-config with libraries for the target.
+		if (machine !== target) envs.push({ PKG_CONFIG_ALLOW_CROSS: "1" });
 		if (unwrapped) {
 			envs.push({
 				LIBCAPNG_LIB_PATH: tg`${capNg}/lib`,
@@ -950,18 +953,6 @@ const buildArg = async (
 		}
 	}
 
-	// Compile C for the host with the cross compiler.
-	if (build !== host) {
-		envs.push({
-			[`CC_${host}`]: `${host}-cc`,
-			[`CXX_${host}`]: `${host}-c++`,
-		});
-		// Let the pkg-config crate run in a cross build for a Linux host, because every library that pkg-config finds here is built for the host. A macOS host has no such libraries, so pkg-config stays disabled and cannot report a library built for the build machine.
-		if (std.triple.os(host) === "linux") {
-			envs.push({ PKG_CONFIG_ALLOW_CROSS: "1" });
-		}
-	}
-
 	// Build node_modules and set NODE_PATH for esbuild and build scripts.
 	const nodeModulesArtifact = nodeModules(build);
 	envs.push({
@@ -969,26 +960,34 @@ const buildArg = async (
 		PATH: tg.Mutation.prefix(tg`${nodeModulesArtifact}/node_modules/.bin`, ":"),
 	});
 
-	// Bindgen needs libclang and its resource headers for FoundationDB and RocksDB.
-	const phases = [merged.phases ?? []].flat();
+	// Bindgen runs on the build machine and parses headers for the target.
 	if (useFoundationdb || hasFeature(merged, "rocksdb")) {
-		const libclangArtifact = libclang({
-			build,
-			host,
-			...std.args.optional("sdk", sdk),
+		const clang = libclang({
+			host: build,
+			...std.args.optional("sdk", machine === target ? sdk : undefined),
 			targets: [],
 		});
-		envs.push({
-			LIBCLANG_PATH: tg`${libclangArtifact}/lib`,
-			BINDGEN_EXTRA_CLANG_ARGS: tg`-resource-dir ${libclangArtifact}/lib/clang/${llvmMajorVersion() ?? null}`,
-		});
+		const args = [
+			tg`-resource-dir ${clang}/lib/clang/${llvmMajorVersion() ?? null}`,
+		];
+		if (machine !== target) args.push(tg`--target=${target}`);
 		if (std.triple.os(host) === "linux") {
-			const pre = tg`
-				export LD_LIBRARY_PATH=$LIBRARY_PATH
-				export CPATH=$CPATH:$(gcc -print-sysroot)/include
-			`;
-			phases.push({ prepare: { post: await tg.Mutation.prefix(pre, "\n") } });
+			const compiler = tg.build(std.sdk, {
+				...std.sdk.argObject(sdk),
+				host: machine,
+				target,
+			});
+			const sysroot =
+				machine === target ? compiler : tg`${compiler}/${target}/sysroot`;
+			args.push(tg`-isystem ${sysroot}/include`);
 		}
+		if (std.triple.os(build) === "linux") {
+			envs.push({ LD_LIBRARY_PATH: tg.Mutation.prefix(tg`${clang}/lib`, ":") });
+		}
+		envs.push({
+			BINDGEN_EXTRA_CLANG_ARGS: tg.Template.join(" ", ...args),
+			LIBCLANG_PATH: tg`${clang}/lib`,
+		});
 	}
 
 	if (useFoundationdb) {
@@ -1002,7 +1001,6 @@ const buildArg = async (
 		build,
 		host,
 		env,
-		phases,
 		useCargoVendor: merged.useCargoVendor ?? true,
 	};
 };
