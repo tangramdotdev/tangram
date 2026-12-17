@@ -4,7 +4,9 @@ use {
 	std::{collections::BTreeSet, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_index::prelude::*,
-	tangram_server_core::{Session, location::await_first_found_of_local_regions_remotes_futures},
+	tangram_server_core::{
+		Session, authorization::cache, location::await_first_found_of_local_regions_remotes_futures,
+	},
 };
 
 pub struct ObjectNode {
@@ -181,10 +183,9 @@ impl Component {
 					for child in &children {
 						session
 							.cache_permissions(
-								child.clone().into(),
-								vec![subtree],
-								Some(entry.clone()),
-								Some(sync.expires_at),
+								cache::Arg::new(child.clone(), [subtree])
+									.sync(entry.clone())
+									.expires_at(sync.expires_at),
 							)
 							.await;
 					}

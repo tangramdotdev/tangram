@@ -17,7 +17,8 @@ use {
 	},
 	tangram_index::prelude::*,
 	tangram_server_core::{
-		Server, Session, location::await_first_found_of_local_regions_remotes_futures,
+		Server, Session, authorization::cache,
+		location::await_first_found_of_local_regions_remotes_futures,
 	},
 	tokio::io::{AsyncReadExt as _, AsyncSeekExt as _},
 };
@@ -251,7 +252,7 @@ impl Component {
 		for child in children {
 			if direct {
 				session
-					.cache_permissions(child.clone().into(), vec![subtree], None, None)
+					.cache_permissions(cache::Arg::new(child.clone(), [subtree]))
 					.await;
 			} else {
 				for permission in &authorization.syncs {
@@ -262,10 +263,9 @@ impl Component {
 					sync.root.get_or_insert_with(|| id.clone());
 					session
 						.cache_permissions(
-							child.clone().into(),
-							vec![subtree],
-							Some(sync),
-							Some(permission.expires_at),
+							cache::Arg::new(child.clone(), [subtree])
+								.sync(sync)
+								.expires_at(permission.expires_at),
 						)
 						.await;
 				}
@@ -584,10 +584,9 @@ impl Component {
 		let permissions = output
 			.permissions
 			.iter()
-			.map(tg::authorization::Permission::Object)
-			.collect();
+			.map(tg::authorization::Permission::Object);
 		session
-			.cache_permissions(id.clone().into(), permissions, None, None)
+			.cache_permissions(cache::Arg::new(id.clone(), permissions))
 			.await;
 		if !output
 			.permissions
@@ -606,7 +605,7 @@ impl Component {
 		);
 		for child in children {
 			session
-				.cache_permissions(child.into(), vec![subtree], None, None)
+				.cache_permissions(cache::Arg::new(child, [subtree]))
 				.await;
 		}
 

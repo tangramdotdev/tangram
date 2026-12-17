@@ -5,7 +5,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
 	tangram_index::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 struct NamedNode {
@@ -779,7 +779,7 @@ impl Component {
 			.fold(expires_at, i64::min);
 		let permissions = verified.permissions.iter().collect::<Vec<_>>();
 		session
-			.cache_permissions(target.clone(), permissions, None, Some(expires_at))
+			.cache_permissions(cache::Arg::new(target.clone(), permissions).expires_at(expires_at))
 			.await;
 		Ok(())
 	}

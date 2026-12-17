@@ -7,7 +7,7 @@ use {
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
 	tangram_index::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 	tangram_server_process_core::put::Options,
 };
 
@@ -309,14 +309,10 @@ impl Component {
 			};
 			let permissions = permissions
 				.iter()
-				.map(tg::authorization::Permission::Process)
-				.collect::<Vec<_>>();
+				.map(tg::authorization::Permission::Process);
 			session
 				.cache_permissions(
-					id.clone().into(),
-					permissions,
-					None,
-					Some(permission_expires_at),
+					cache::Arg::new(id.clone(), permissions).expires_at(permission_expires_at),
 				)
 				.await;
 		}

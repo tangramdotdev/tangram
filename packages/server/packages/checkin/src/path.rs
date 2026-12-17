@@ -6,7 +6,7 @@ use {
 		path::{Path, PathBuf},
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::{Session, fs::Filesystem},
+	tangram_server_core::{Session, authorization::cache, fs::Filesystem},
 };
 
 pub type Paths = BTreeMap<(usize, tg::Reference), tg::graph::data::Edge<tg::object::Id>>;
@@ -96,7 +96,7 @@ impl Component {
 			.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
 		let expires_at = expiration.map_or(expires_at, |expiration| expiration.min(expires_at));
 		session
-			.cache_permissions(id.clone().into(), vec![subtree], None, Some(expires_at))
+			.cache_permissions(cache::Arg::new(id.clone(), [subtree]).expires_at(expires_at))
 			.await;
 
 		// Resolve the path within the root.
@@ -118,10 +118,7 @@ impl Component {
 			referent.options.path = Some(path.to_owned());
 			session
 				.cache_permissions(
-					referent.node.clone().into(),
-					vec![subtree],
-					None,
-					Some(expires_at),
+					cache::Arg::new(referent.node.clone(), [subtree]).expires_at(expires_at),
 				)
 				.await;
 		}

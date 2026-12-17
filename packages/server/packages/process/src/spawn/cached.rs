@@ -5,7 +5,7 @@ use {
 	std::pin::pin,
 	tangram_client::prelude::*,
 	tangram_index::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 type Candidate = (
@@ -231,14 +231,11 @@ impl Component {
 						let permissions =
 							tangram_server_process_core::permission::cached_process_permissions()
 								.iter()
-								.map(tg::authorization::Permission::Process)
-								.collect();
+								.map(tg::authorization::Permission::Process);
 						session
 							.cache_permissions(
-								id.clone().into(),
-								permissions,
-								None,
-								authorization.expires_at,
+								cache::Arg::new(id.clone(), permissions)
+									.expires_at(authorization.expires_at),
 							)
 							.await;
 					}

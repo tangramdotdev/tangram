@@ -11,6 +11,7 @@ use {
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
+		authorization::cache,
 		location::await_local_future_over_regions_remotes_futures,
 		process::{TryGetProcessRegionsArg, TryGetProcessRemotesArg},
 	},
@@ -917,10 +918,9 @@ impl Component {
 		let permissions = output
 			.permissions
 			.iter()
-			.map(tg::authorization::Permission::Process)
-			.collect();
+			.map(tg::authorization::Permission::Process);
 		session
-			.cache_permissions(output.id.clone().into(), permissions, None, None)
+			.cache_permissions(cache::Arg::new(output.id.clone(), permissions))
 			.await;
 		Self::cache_process_children(session, output).await;
 	}

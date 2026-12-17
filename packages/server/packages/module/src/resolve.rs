@@ -3,7 +3,7 @@ use {
 	std::path::Path,
 	tangram_client::prelude::*,
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 impl Component {
@@ -401,7 +401,9 @@ impl Component {
 		let output = session.verify(arg).await?;
 		if output.permissions.contains(permission) {
 			session
-				.cache_permissions(resource.clone(), vec![permission], None, output.expires_at)
+				.cache_permissions(
+					cache::Arg::new(resource.clone(), [permission]).expires_at(output.expires_at),
+				)
 				.await;
 		}
 		for sync in output.syncs {
@@ -409,10 +411,9 @@ impl Component {
 			entry.root.get_or_insert_with(|| authorization.node.clone());
 			session
 				.cache_permissions(
-					resource.clone(),
-					vec![permission],
-					Some(entry),
-					Some(sync.expires_at),
+					cache::Arg::new(resource.clone(), [permission])
+						.sync(entry)
+						.expires_at(sync.expires_at),
 				)
 				.await;
 		}

@@ -17,7 +17,9 @@ use {
 	tangram_database::{self as db, prelude::*},
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_index::prelude::*,
-	tangram_server_core::{Server, Session, checkout::Destination, temp::Temp},
+	tangram_server_core::{
+		Server, Session, authorization::cache, checkout::Destination, temp::Temp,
+	},
 	tangram_util::read::InspectReader,
 };
 
@@ -71,9 +73,8 @@ impl Component {
 				let outputs = session.verify_batch(args).await?;
 				for (artifact, output) in std::iter::zip(artifacts, outputs) {
 					let resource = tg::Id::from(tg::object::Id::from(artifact.node.clone()));
-					session
-						.cache_sync_permissions_for(&principal, resource.clone(), &output.syncs)
-						.await;
+					let arg = cache::Arg::from_verification(resource.clone(), &output);
+					session.server.cache_permissions(&principal, arg).await;
 					if output
 						.permissions
 						.contains(tg::authorization::Permission::Object(
@@ -82,17 +83,6 @@ impl Component {
 						let end = session.server.permission_expiration(&resource);
 						let expires_at = output.expires_at.map_or(end, |time| time.min(end));
 						provider.cache_subtree(&artifact.node.into(), expires_at);
-					}
-					if !output.permissions.is_empty() {
-						session
-							.cache_permissions_for(
-								&principal,
-								resource,
-								output.permissions.iter().collect(),
-								None,
-								output.expires_at,
-							)
-							.await;
 					}
 				}
 			}
@@ -690,7 +680,7 @@ impl Component {
 				tg::authorization::permission::object::Permission::Subtree,
 			);
 			session
-				.cache_permissions(item.id.clone().into(), vec![subtree], None, None)
+				.cache_permissions(cache::Arg::new(item.id.clone(), [subtree]))
 				.await;
 
 			let task = component.tasks.get_or_spawn_with_context(
@@ -967,7 +957,7 @@ impl Component {
 		);
 		for item in &items {
 			session
-				.cache_permissions(item.id.clone().into(), vec![subtree], None, None)
+				.cache_permissions(cache::Arg::new(item.id.clone(), [subtree]))
 				.await;
 		}
 

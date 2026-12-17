@@ -1,6 +1,8 @@
 use {
-	crate::Component, std::collections::BTreeSet, tangram_client::prelude::*,
-	tangram_server_core::Session,
+	crate::Component,
+	std::collections::BTreeSet,
+	tangram_client::prelude::*,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 impl Component {
@@ -27,13 +29,8 @@ impl Component {
 			// The index checks the parent's child list before granting direct permissions.
 			let sandbox = sandbox.as_ref().filter(|_| object.node.is_artifact());
 			for recipient in std::iter::once(&process).chain(sandbox) {
-				session
-					.cache_sync_permissions_for(
-						recipient,
-						object.node.clone().into(),
-						&output.syncs,
-					)
-					.await;
+				let arg = cache::Arg::from_syncs(object.node.clone(), &output.syncs);
+				session.server.cache_permissions(recipient, arg).await;
 			}
 		}
 		Ok(())
@@ -73,15 +70,14 @@ impl Component {
 			tg::authorization::permission::object::Permission::Subtree,
 		);
 		for object in objects {
-			let sync = tangram_server_core::authorization::cache::Sync {
+			let sync = cache::Sync {
 				nonce: sync.nonce,
 				principal: sync.principal.clone(),
 				root: None,
 				subject: principal.to_subject(),
 			};
-			session
-				.cache_permissions_for(principal, object.into(), vec![subtree], Some(sync), None)
-				.await;
+			let arg = cache::Arg::new(object, [subtree]).sync(sync);
+			session.server.cache_permissions(principal, arg).await;
 		}
 	}
 }

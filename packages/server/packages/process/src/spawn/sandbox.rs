@@ -8,6 +8,7 @@ use {
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
+		authorization::cache,
 		scheduler::{EnqueueOutput, EnqueueWait},
 	},
 	tracing::Instrument as _,
@@ -327,26 +328,8 @@ impl Component {
 		for (object, authorization) in authorizations {
 			let sandbox = object.is_artifact().then_some(&sandbox);
 			for recipient in std::iter::once(&principal).chain(sandbox) {
-				session
-					.cache_sync_permissions_for(
-						recipient,
-						object.clone().into(),
-						&authorization.syncs,
-					)
-					.await;
-				if authorization.permissions.is_empty() {
-					continue;
-				}
-				let permissions = authorization.permissions.iter().collect();
-				session
-					.cache_permissions_for(
-						recipient,
-						object.clone().into(),
-						permissions,
-						None,
-						authorization.expires_at,
-					)
-					.await;
+				let arg = cache::Arg::from_verification(object.clone(), &authorization);
+				session.server.cache_permissions(recipient, arg).await;
 			}
 		}
 	}

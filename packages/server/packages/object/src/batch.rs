@@ -6,7 +6,7 @@ use {
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 impl Component {
@@ -233,10 +233,11 @@ impl Component {
 			};
 			session
 				.cache_permissions(
-					object.id.clone().into(),
-					vec![tg::authorization::Permission::Object(permission)],
-					None,
-					Some(permission_expires_at),
+					cache::Arg::new(
+						object.id.clone(),
+						[tg::authorization::Permission::Object(permission)],
+					)
+					.expires_at(permission_expires_at),
 				)
 				.await;
 			let object = tg::Referent::with_node(object.id);

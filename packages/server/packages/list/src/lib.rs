@@ -8,6 +8,7 @@ use {
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
+		authorization::cache,
 		list::{Cursor, Page, PageArg, Scope},
 	},
 	tangram_server_list_common::{Kinds, item_kind_enabled},
@@ -481,7 +482,7 @@ impl Component {
 			if visible && id.kind() == tg::id::Kind::Tag {
 				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
 				session
-					.cache_permissions(id.clone(), vec![permission], None, None)
+					.cache_permissions(cache::Arg::new(id.clone(), [permission]))
 					.await;
 			} else {
 				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;

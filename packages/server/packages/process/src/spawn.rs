@@ -9,7 +9,7 @@ use {
 		task::{Stopper, Task},
 	},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 	tracing::Instrument as _,
 };
 
@@ -711,7 +711,7 @@ impl Component {
 			tg::authorization::permission::process::Permission::Parent,
 		);
 		session
-			.cache_permissions(id.clone().into(), vec![permission], None, Some(expires_at))
+			.cache_permissions(cache::Arg::new(id.clone(), [permission]).expires_at(expires_at))
 			.await;
 	}
 

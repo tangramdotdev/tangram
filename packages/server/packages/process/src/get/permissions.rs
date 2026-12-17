@@ -2,7 +2,7 @@ use {
 	crate::Component,
 	std::collections::BTreeSet,
 	tangram_client::{authorization::permission::process::Permission, prelude::*},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 impl Component {
@@ -23,12 +23,10 @@ impl Component {
 		}
 		for child in output.data.children.iter().flatten() {
 			session
-				.cache_permissions(
-					child.process.node.clone().into(),
+				.cache_permissions(cache::Arg::new(
+					child.process.node.clone(),
 					permissions.clone(),
-					None,
-					None,
-				)
+				))
 				.await;
 		}
 	}
@@ -136,26 +134,14 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error,%id,"failed to verify the process objects"))?;
 		for (object, output) in std::iter::zip(objects, outputs) {
-			if session.context.principal != principal && !output.storage.contains(storage) {
-				session
-					.cache_sync_permissions_for(
-						&session.context.principal,
-						object.clone().into(),
-						&output.syncs,
-					)
-					.await;
-			}
-			if output.permissions.is_empty() {
-				continue;
-			}
-			session
-				.cache_permissions(
-					object.clone().into(),
-					output.permissions.iter().collect(),
-					None,
-					output.expires_at,
-				)
-				.await;
+			let arg = if session.context.principal != principal && !output.storage.contains(storage)
+			{
+				cache::Arg::from_verification(object.clone(), &output)
+			} else {
+				cache::Arg::new(object.clone(), output.permissions.iter())
+					.expires_at(output.expires_at)
+			};
+			session.cache_permissions(arg).await;
 		}
 
 		Ok(())

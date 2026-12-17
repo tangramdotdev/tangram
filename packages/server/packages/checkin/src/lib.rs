@@ -17,8 +17,8 @@ use {
 		Symlink, Variant,
 	},
 	tangram_server_core::{
-		Session, checkin, checkin::TaskOutput, checkpoint, context::Credentials, fs::Filesystem,
-		watch,
+		Session, authorization::cache, checkin, checkin::TaskOutput, checkpoint,
+		context::Credentials, fs::Filesystem, watch,
 	},
 	tracing::Instrument as _,
 };
@@ -311,10 +311,11 @@ impl Component {
 						.unwrap();
 				session
 					.cache_permissions(
-						id.clone().into(),
-						vec![tg::authorization::Permission::Object(permission)],
-						None,
-						Some(expires_at),
+						cache::Arg::new(
+							id.clone(),
+							[tg::authorization::Permission::Object(permission)],
+						)
+						.expires_at(expires_at),
 					)
 					.await;
 				let referent = tg::Referent { node: id, options };

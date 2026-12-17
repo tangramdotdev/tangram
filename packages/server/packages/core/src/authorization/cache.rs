@@ -6,6 +6,62 @@ use {
 
 pub use tangram_cache::permission::Sync;
 
+pub struct Arg<'a> {
+	expires_at: Option<i64>,
+	permissions: Vec<tg::authorization::Permission>,
+	resource: tg::Id,
+	sync: Option<Sync>,
+	verified_syncs: &'a [crate::verify::Sync],
+}
+
+impl<'a> Arg<'a> {
+	#[must_use]
+	pub fn new(
+		resource: impl Into<tg::Id>,
+		permissions: impl IntoIterator<Item = tg::authorization::Permission>,
+	) -> Self {
+		Self {
+			expires_at: None,
+			permissions: permissions.into_iter().collect(),
+			resource: resource.into(),
+			sync: None,
+			verified_syncs: &[],
+		}
+	}
+
+	#[must_use]
+	pub fn from_verification(
+		resource: impl Into<tg::Id>,
+		output: &'a crate::verify::Output,
+	) -> Self {
+		Self {
+			expires_at: output.expires_at,
+			permissions: output.permissions.iter().collect(),
+			..Self::from_syncs(resource, &output.syncs)
+		}
+	}
+
+	#[must_use]
+	pub fn from_syncs(resource: impl Into<tg::Id>, syncs: &'a [crate::verify::Sync]) -> Self {
+		Self {
+			verified_syncs: syncs,
+			..Self::new(resource, [])
+		}
+	}
+
+	#[must_use]
+	pub fn expires_at(mut self, expires_at: impl Into<Option<i64>>) -> Self {
+		self.expires_at = expires_at.into();
+		self
+	}
+
+	#[must_use]
+	pub fn sync(mut self, sync: Sync) -> Self {
+		self.sync = Some(sync);
+		self
+	}
+}
+
 impl Server {
 	#[must_use]
 	pub fn permission_expiration(&self, resource: &tg::Id) -> i64 {
@@ -22,66 +78,42 @@ impl Server {
 			.unix_timestamp()
 			.saturating_add_unsigned(time_to_live.as_secs())
 	}
+
+	pub async fn cache_permissions(&self, principal: &tg::Principal, arg: Arg<'_>) {
+		let key = Key {
+			principal: principal.clone(),
+			resource: arg.resource,
+		};
+		let end = self.permission_expiration(&key.resource);
+		for sync in arg.verified_syncs {
+			let entry = Entry {
+				expires_at: sync.expires_at.min(end),
+				permissions: sync.permissions.iter().collect(),
+				sync: Some(sync.to_cache()),
+			};
+			self.components
+				.verify
+				.cache_permissions(key.clone(), entry, self.clock.unix_timestamp())
+				.await;
+		}
+		if !arg.permissions.is_empty() {
+			let entry = Entry {
+				expires_at: arg.expires_at.map_or(end, |time| time.min(end)),
+				permissions: arg.permissions,
+				sync: arg.sync,
+			};
+			self.components
+				.verify
+				.cache_permissions(key, entry, self.clock.unix_timestamp())
+				.await;
+		}
+	}
 }
 
 impl Session {
-	pub async fn cache_sync_permissions_for(
-		&self,
-		principal: &tg::Principal,
-		resource: tg::Id,
-		syncs: &[crate::verify::Sync],
-	) {
-		for sync in syncs {
-			self.cache_permissions_for(
-				principal,
-				resource.clone(),
-				sync.permissions.iter().collect(),
-				Some(sync.to_cache()),
-				Some(sync.expires_at),
-			)
-			.await;
-		}
-	}
-
-	pub async fn cache_permissions(
-		&self,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		sync: Option<Sync>,
-		expires_at: Option<i64>,
-	) {
-		self.cache_permissions_for(
-			&self.context.principal,
-			resource,
-			permissions,
-			sync,
-			expires_at,
-		)
-		.await;
-	}
-
-	pub async fn cache_permissions_for(
-		&self,
-		principal: &tg::Principal,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		sync: Option<Sync>,
-		expires_at: Option<i64>,
-	) {
-		let key = Key {
-			principal: principal.clone(),
-			resource,
-		};
-		let end = self.server.permission_expiration(&key.resource);
-		let entry = Entry {
-			expires_at: expires_at.map_or(end, |expires_at| end.min(expires_at)),
-			permissions,
-			sync,
-		};
+	pub async fn cache_permissions(&self, arg: Arg<'_>) {
 		self.server
-			.components
-			.verify
-			.cache_permissions(key, entry, self.server.clock.unix_timestamp())
+			.cache_permissions(&self.context.principal, arg)
 			.await;
 	}
 }

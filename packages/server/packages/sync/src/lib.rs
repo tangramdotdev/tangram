@@ -12,6 +12,7 @@ use {
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
 	tangram_server_core::{
 		Session,
+		authorization::cache,
 		messenger::Messenger,
 		sync::{Direction, InnerArg, Roots},
 	},
@@ -256,14 +257,14 @@ impl Component {
 						.any(|other| other != *permission && other.implies(*permission))
 				})
 				.collect::<Vec<_>>();
-			let entry = tangram_server_core::authorization::cache::Sync {
+			let entry = cache::Sync {
 				nonce: key.nonce,
 				principal: key.principal.clone(),
 				root: None,
 				subject: session.context.principal.to_subject(),
 			};
 			session
-				.cache_permissions(id, permissions, Some(entry), None)
+				.cache_permissions(cache::Arg::new(id, permissions).sync(entry))
 				.await;
 		}
 		let header = tg::sync::Header { nonce: arg.nonce };

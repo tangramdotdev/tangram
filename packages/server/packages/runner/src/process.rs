@@ -25,6 +25,7 @@ use {
 		crate::Component,
 		tangram_server_core::{
 			Session,
+			authorization::cache,
 			checkout::Destination,
 			context::{Context, Origin},
 		},
@@ -476,10 +477,9 @@ impl Component {
 		for (object, permissions) in command_permissions {
 			let permissions = permissions
 				.iter()
-				.map(tg::authorization::Permission::Object)
-				.collect();
+				.map(tg::authorization::Permission::Object);
 			session
-				.cache_permissions(object.into(), permissions, None, None)
+				.cache_permissions(cache::Arg::new(object, permissions))
 				.await;
 		}
 

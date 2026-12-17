@@ -6,7 +6,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _, response::Ext as _},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 impl Component {
@@ -78,7 +78,7 @@ impl Component {
 			tg::authorization::permission::group::Permission::Read,
 		);
 		session
-			.cache_permissions(output.data.id.clone().into(), vec![permission], None, None)
+			.cache_permissions(cache::Arg::new(output.data.id.clone(), [permission]))
 			.await;
 
 		Ok(output)
