@@ -624,13 +624,12 @@ impl Component {
 				.await?;
 		}
 
-		// Create the process identity and tokens, unless the runner derives the process's ID.
+		// Create the process identity and authentication token, unless the runner derives the process's ID.
 		let now = session.server.clock.unix_timestamp();
 		let (id, process_token) = if runner_derives_id {
 			(None, None)
 		} else {
 			let id = tg::process::Id::new();
-			Self::cache_process_parent_permission(session, &id, now).await;
 			let process_token = session
 				.server
 				.components
