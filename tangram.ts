@@ -106,11 +106,11 @@ export const checkRust = async (...args: Array<string>) => {
 };
 
 const checkScripts = async (...args: string[]) => {
-	const { cwd, env } = await context(".", args);
+	const { cwd, env, js } = await context(".", args);
 	await task(
 		"scripts",
 		"check",
-		tg.run`oxlint tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts && uv run --locked python -m ruff check scripts/*.py`
+		tg.run`${js("oxlint")} tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts && uv run --locked python -m ruff check scripts/*.py`
 			.cwd(cwd)
 			.env(env),
 	);
@@ -134,11 +134,11 @@ export const formatRust = async (...args: string[]) => {
 };
 
 const formatScripts = async (...args: string[]) => {
-	const { cwd, env } = await context(".", args);
+	const { cwd, env, js } = await context(".", args);
 	await task(
 		"scripts",
 		"format",
-		tg.run`oxfmt --write tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts && uv run --locked python -m ruff format scripts/*.py`
+		tg.run`${js("oxfmt")} --write tangram.ts build.tg.ts packages/release/*.tg.ts scripts/canary.ts scripts/*.tg.ts packages/*/tangram.ts packages/clients/*/tangram.ts scripts/*/tangram.ts && uv run --locked python -m ruff format scripts/*.py`
 			.cwd(cwd)
 			.env(env),
 	);

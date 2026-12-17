@@ -40,9 +40,9 @@ def main [
 	}
 
 	# Build the ScyllaDB client for the readiness check.
-	let build_args = ['build', '--release', '--package', 'tangram_scylla_client']
+	let build_args = ['build', '--locked', '--release', '--package', 'tangram_scylla_client']
 	cargo ...$build_args
-	let target = cargo metadata --format-version 1 --no-deps | from json | get target_directory
+	let target = cargo metadata --locked --format-version 1 --no-deps | from json | get target_directory
 	let scylla = $target | path join release tangram_scylla_client
 
 	# Create the temporary state.

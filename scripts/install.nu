@@ -33,7 +33,7 @@ def --wrapped main [
 	# Find the executable that the build creates, and reject a unit that runs it, because the build replaces it before the unit can be checked and rolled back.
 	cd $repository_path
 	let profile = if $dev { 'debug' } else { 'release' }
-	let target_path = cargo metadata --format-version 1 --no-deps | from json | get target_directory
+	let target_path = cargo metadata --locked --format-version 1 --no-deps | from json | get target_directory
 	let source_path = $target_path | path join $profile tangram
 	if $target != null and ($target.executable | path expand) == ($source_path | path expand) {
 		error make { msg: $"($target.unit) runs the build's output at ($source_path), so build and restart the unit instead" }
@@ -43,7 +43,7 @@ def --wrapped main [
 	let profile_args = if $dev { ['--profile', 'dev'] } else { ['--release'] }
 	let commit = python3 scripts/version.py | str trim
 	let feature_args = if $dev and ($features | is-empty) { ['--all-features'] } else { $features }
-	let build_args = ['build', ...$feature_args, ...$profile_args, '--package', 'tangram_cli', '--bin', 'tangram']
+	let build_args = ['build', '--locked', ...$feature_args, ...$profile_args, '--package', 'tangram_cli', '--bin', 'tangram']
 	with-env { TANGRAM_CLI_COMMIT_HASH: $commit } {
 		cargo ...$build_args
 	}

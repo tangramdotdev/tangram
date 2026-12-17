@@ -61,7 +61,7 @@ def main [
 		^install -m 644 $provider_path ($library_search_path | path join libtangram_vfs_provider.a)
 	} else {
 		let profile_args = if $release { ['--release'] } else { [] }
-		let build_args = ['build', ...$profile_args, '-p', 'tangram_cli', '-p', 'tangram_vfs_provider']
+		let build_args = ['build', '--locked', ...$profile_args, '-p', 'tangram_cli', '-p', 'tangram_vfs_provider']
 		cargo ...$build_args
 	}
 

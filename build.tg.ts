@@ -873,6 +873,7 @@ const buildIntegration = async (arg: {
 		source: root,
 		profile: "dev",
 		passthrough: true,
+		locked: true,
 		network: true,
 		env: await std.env.compose(env, {
 			TANGRAM_LINKER_PASSTHROUGH: "1",
@@ -915,7 +916,8 @@ const buildArg = async (
 	} = merged;
 	const host = host_ ?? std.triple.host();
 	const build = build_ ?? host;
-	if (merged.bootstrap) return { ...merged, source: source_ };
+	const options = { ...merged, source: source_, locked: true };
+	if (merged.bootstrap) return options;
 	const defaults =
 		!merged.disableDefaultFeatures || hasFeature(merged, "default");
 	const useFoundationdb = hasFeature(merged, "foundationdb");
@@ -988,7 +990,7 @@ const buildArg = async (
 	const nodeModulesArtifact = nodeModules(build);
 	envs.push({
 		NODE_PATH: tg`${nodeModulesArtifact}/node_modules`,
-		PATH: tg.Mutation.suffix(tg`${nodeModulesArtifact}/node_modules/.bin`, ":"),
+		PATH: tg.Mutation.prefix(tg`${nodeModulesArtifact}/node_modules/.bin`, ":"),
 	});
 
 	// Bindgen needs libclang and its resource headers for FoundationDB and RocksDB.
@@ -1023,11 +1025,10 @@ const buildArg = async (
 		phases.push({ prepare: { post: await tg.Mutation.prefix(pre, "\n") } });
 	}
 	return {
-		...merged,
+		...options,
 		build,
 		host,
 		env,
-		source: source_,
 		phases,
 		useCargoVendor: merged.useCargoVendor ?? true,
 	};
@@ -1121,6 +1122,7 @@ const nodeModules = async (hostArg?: string) => {
 				javascript: clientsJavaScript,
 			},
 			javascript,
+			"release/package.json": source.get("packages/release/package.json"),
 			vscode,
 		},
 	});
@@ -1130,7 +1132,7 @@ const nodeModules = async (hostArg?: string) => {
 			chmod -R u+w ${tg.output}
 			cd ${tg.output}
 			rm -f packages/*/tangram.ts packages/clients/*/tangram.ts
-			bun install --frozen-lockfile --linker=hoisted || true
+			bun install --frozen-lockfile --linker=hoisted
 			mkdir -p packages/javascript/node_modules/@tangramdotdev
 			ln -sf ../../../../clients/javascript packages/javascript/node_modules/@tangramdotdev/client
 		`

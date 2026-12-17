@@ -50,6 +50,7 @@ def main():
                 "-m",
                 "maturin",
                 "develop",
+                "--locked",
                 "--manifest-path",
                 "packages/clients/python/native/Cargo.toml",
                 "--profile",

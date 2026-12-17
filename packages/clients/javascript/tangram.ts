@@ -2,20 +2,20 @@ import { context } from "../../../scripts/context.tg.ts";
 import { task } from "../../../scripts/task.tg.ts";
 
 export const check = async (...args: string[]) => {
-	const { cwd, env } = await context("packages/clients/javascript", args);
+	const { cwd, env, js } = await context("packages/clients/javascript", args);
 	await task(
 		"clients/javascript",
 		"check",
-		tg.run`tsc --noEmit && oxlint build.ts src tests`.cwd(cwd).env(env),
+		tg.run`${js("tsc")} --noEmit && ${js("oxlint")} build.ts src tests`.cwd(cwd).env(env),
 	);
 };
 
 export const format = async (...args: string[]) => {
-	const { cwd, env } = await context("packages/clients/javascript", args);
+	const { cwd, env, js } = await context("packages/clients/javascript", args);
 	await task(
 		"clients/javascript",
 		"format",
-		tg.run`oxfmt --write build.ts src tests`.cwd(cwd).env(env),
+		tg.run`${js("oxfmt")} --write build.ts src tests`.cwd(cwd).env(env),
 	);
 };
 

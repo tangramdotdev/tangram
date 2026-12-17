@@ -27,7 +27,9 @@ Run repository scripts from the root with `tg run .#<export>`. Pass script argum
 | `image` | Build the container image. |
 | `release` | Produce and publish a release. |
 
-The development scripts share one environment and invoke tools directly. Cargo compiles workspace crates locally for incremental builds and proxies dependencies through Tangram.
+The development scripts share one environment and invoke tools directly. Cargo compiles workspace crates locally for incremental builds and proxies dependencies through Tangram. With `--bootstrap`, the scripts leave PATH alone and use `bun run` for workspace tools such as `tsc`, `oxlint`, and `oxfmt`. Run `bun install` first when using those tools in bootstrap mode.
+
+Packaged builds preserve `Cargo.lock`. The sandboxed build uses vendored sources and frozen Cargo resolution. Local builds and installs can download locked dependencies. To update dependencies explicitly, run `tg run .#env -- cargo update`.
 
 - `--dev` selects the debug profile.
 - `--target-dir <path>` builds in the live workspace with a persistent Cargo target directory. Relative paths start at the repository root.

@@ -14,11 +14,11 @@ def main [
 	cd $repository_path
 	let commit = python3 scripts/version.py | str trim
 	let tag = $tag | default $commit
-	let build_args = ['build', '--release', '--all-features', '--package', 'tangram_cli', '--bin', 'tangram']
+	let build_args = ['build', '--locked', '--release', '--all-features', '--package', 'tangram_cli', '--bin', 'tangram']
 	with-env { TANGRAM_CLI_COMMIT_HASH: $commit } {
 		cargo ...$build_args
 	}
-	let target_path = cargo metadata --format-version 1 --no-deps | from json | get target_directory
+	let target_path = cargo metadata --locked --format-version 1 --no-deps | from json | get target_directory
 	let source_path = $target_path | path join release tangram
 
 	# Create the build context with the executable, which gets the image's library path, and the libraries that the image lacks, libcap-ng and libseccomp, from wherever the host's loader finds those that the executable links dynamically.

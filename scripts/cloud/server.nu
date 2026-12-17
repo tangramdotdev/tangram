@@ -2,9 +2,9 @@
 def main [
 	--bootstrap # Use the caller’s environment when invoked through Tangram.
 ] {
-	let build_args = ['build', '--release', '--all-features', '--bin', 'tangram']
+	let build_args = ['build', '--locked', '--release', '--all-features', '--bin', 'tangram']
 	cargo ...$build_args
-	let target = cargo metadata --format-version 1 --no-deps | from json | get target_directory
+	let target = cargo metadata --locked --format-version 1 --no-deps | from json | get target_directory
 	let tangram = $target | path join release tangram
 
 	let config = {
