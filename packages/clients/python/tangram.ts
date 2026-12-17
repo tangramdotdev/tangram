@@ -23,11 +23,26 @@ export const format = async (...args: string[]) => {
 	);
 };
 
-export const test = async (...args: Array<string>) => {
-	const { cwd, env } = await context("packages/clients/python", args);
-	await tg.run`uv run --locked --package tangram python -X pycache_prefix=../../../target/pycache -m unittest discover -s tests "$@"`
-		.executable("sh")
-		.args(["--", ...args.filter((arg) => arg !== "--bootstrap")])
-		.cwd(cwd)
-		.env(env);
+export const test = async (...flags: string[]) => {
+	const { args, cwd, env } = await context("packages/clients/python", flags);
+	await tg.run({
+		args: [
+			"run",
+			"--locked",
+			"--package",
+			"tangram",
+			"python",
+			"-X",
+			"pycache_prefix=../../../target/pycache",
+			"-m",
+			"unittest",
+			"discover",
+			"-s",
+			"tests",
+			...args,
+		],
+		cwd,
+		env,
+		executable: "uv",
+	});
 };

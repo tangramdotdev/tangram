@@ -19,20 +19,12 @@ export const format = async (...args: string[]) => {
 	);
 };
 
-export const build = async (...args: Array<string>) => {
+export const build = async (...args: string[]) => {
 	const { cwd, env } = await context("packages/clients/javascript", args);
-	await tg.run`node build.ts "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
+	await tg.run({ args: ["build.ts", ...args], cwd, env, executable: "node" });
 };
 
-export const test = async (...args: Array<string>) => {
-	const { cwd, env } = await context("packages/clients/javascript", args);
-	await tg.run`bun test tests "$@"`
-		.executable("sh")
-		.args(["--", ...args.filter((arg) => arg !== "--bootstrap")])
-		.cwd(cwd)
-		.env(env);
+export const test = async (...flags: string[]) => {
+	const { args, cwd, env } = await context("packages/clients/javascript", flags);
+	await tg.run({ args: ["test", "tests", ...args], cwd, env, executable: "bun" });
 };

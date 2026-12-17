@@ -19,8 +19,8 @@ export const format = async (...args: string[]) => {
 	);
 };
 
-export const build = async (...args: Array<string>) => {
-	const { cwd, env, js } = await context("packages/vscode", args);
+export const build = async (...flags: string[]) => {
+	const { args, cwd, env, js } = await context("packages/vscode", flags);
 	await tg.run`${js("esbuild")} --bundle --outfile=extension.js --format=cjs --sourcemap --platform=node --external:vscode extension.ts && ${js("vsce")} package --no-dependencies --no-update-package-json --no-git-tag-version "$@"`
 		.executable("sh")
 		.args(["--", ...args])

@@ -2,13 +2,14 @@ import { context } from "../../scripts/context.tg.ts";
 import { task } from "../../scripts/task.tg.ts";
 
 /** Release Tangram with `packages/release/src/release.ts`. Run `tg run .#release -- --help` for the arguments. */
-const release = async (...args: Array<string>) => {
+const release = async (...args: string[]) => {
 	const { cwd, env } = await context(".", args);
-	await tg.run`bun packages/release/src/release.ts "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
+	await tg.run({
+		args: ["packages/release/src/release.ts", ...args],
+		cwd,
+		env,
+		executable: "bun",
+	});
 };
 
 export default release;
@@ -30,11 +31,4 @@ export const keys = async (...args: string[]) => {
 };
 
 /** Smoke test the packaged release targets. Run `tg run ./packages/release#smoke -- --help` for the arguments. */
-export const smoke = async (...args: Array<string>) => {
-	const { cwd, env } = await context(".", args);
-	await tg.run`bun packages/release/src/release.ts smoke "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
+export const smoke = (...args: string[]) => release("smoke", ...args);
