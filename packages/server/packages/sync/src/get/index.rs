@@ -807,7 +807,7 @@ impl Component {
 			}
 			process_objects.into_iter().collect::<Vec<_>>()
 		};
-		self.sync_get_authorize_objects(session, &graph, sync, &process_objects, None)
+		self.sync_get_authorize_objects(session, &graph, sync, &process_objects, None, true)
 			.await?;
 
 		// Create the index args and update the graph with the permissions being written.

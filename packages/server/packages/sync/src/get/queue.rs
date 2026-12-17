@@ -156,10 +156,17 @@ impl Component {
 				_ => Ok(session.context.principal.clone()),
 			})
 			.collect::<tg::Result<Vec<_>>>()?;
-		// Authorize and touch the objects, then get their storage and metadata.
+		// Check whether the destination can skip receiving the objects without waiting for another sync.
 		let ids = nodes.iter().map(|node| node.id.clone()).collect::<Vec<_>>();
 		let permissions = self
-			.sync_get_authorize_objects(session, &state.graph, &state.id, &ids, Some(&principals))
+			.sync_get_authorize_objects(
+				session,
+				&state.graph,
+				&state.id,
+				&ids,
+				Some(&principals),
+				false,
+			)
 			.await?;
 		let outputs = Self::sync_get_touch_objects(session, &ids, &permissions, Some(&principals))
 			.await
@@ -442,7 +449,7 @@ impl Component {
 		// Get the ids.
 		let ids = nodes.iter().map(|node| node.id.clone()).collect::<Vec<_>>();
 
-		// Authorize and touch the processes, then get their storage and metadata.
+		// Check whether the destination can skip receiving the processes without waiting for another sync.
 		let arg = super::SyncGetTouchAuthorizedProcessesArg {
 			graph: &state.graph,
 			ids: &ids,

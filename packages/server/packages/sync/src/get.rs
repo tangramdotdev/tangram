@@ -375,7 +375,7 @@ impl Component {
 		Vec<Option<tg::authorization::permission::Set>>,
 	)> {
 		let permissions = self
-			.sync_get_authorize_objects(session, graph, sync, ids, None)
+			.sync_get_authorize_objects(session, graph, sync, ids, None, true)
 			.await?;
 		let outputs = Self::sync_get_touch_objects(session, ids, &permissions, None).await?;
 		Ok((outputs, permissions))
@@ -445,6 +445,7 @@ impl Component {
 		sync: &tg::sync::Key,
 		ids: &[tg::object::Id],
 		principals: Option<&[tg::Principal]>,
+		syncs: bool,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
 		let mut requested = tg::authorization::permission::object::Set::empty();
 		requested.insert(tg::authorization::permission::object::Set::NODE);
@@ -455,7 +456,7 @@ impl Component {
 				tg::authorization::permission::object::Permission::Node,
 			),
 		);
-		self.sync_get_authorize(
+		Self::sync_get_authorize(
 			session,
 			graph,
 			sync,
@@ -470,6 +471,7 @@ impl Component {
 			}),
 			requested,
 			required,
+			syncs,
 		)
 		.await
 	}
@@ -484,7 +486,7 @@ impl Component {
 	)> {
 		let SyncGetTouchAuthorizedProcessesArg { graph, ids, sync } = arg;
 		let permissions = self
-			.sync_get_authorize_processes(session, graph, sync, ids)
+			.sync_get_authorize_processes(session, graph, sync, ids, false)
 			.await?;
 		let mut touch_indices = Vec::new();
 		let mut touch_ids = Vec::new();
@@ -520,7 +522,7 @@ impl Component {
 	)> {
 		let SyncGetTouchAuthorizedProcessesArg { graph, ids, sync } = arg;
 		let permissions = self
-			.sync_get_authorize_processes(session, graph, sync, ids)
+			.sync_get_authorize_processes(session, graph, sync, ids, true)
 			.await?;
 		let mut touch_indices = Vec::new();
 		let mut touch_ids = Vec::new();
@@ -552,6 +554,7 @@ impl Component {
 		graph: &Arc<Mutex<Graph>>,
 		sync: &tg::sync::Key,
 		ids: &[tg::process::Id],
+		syncs: bool,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
 		// Batch processes with the same required permissions.
 		let mut groups = std::collections::BTreeMap::new();
@@ -570,16 +573,16 @@ impl Component {
 		}
 		let mut outputs = vec![None; ids.len()];
 		for (required, group) in groups.into_values() {
-			let results = self
-				.sync_get_authorize(
-					session,
-					graph,
-					sync,
-					group.iter().map(|(_, id)| (id.clone(), None)),
-					required,
-					required,
-				)
-				.await?;
+			let results = Self::sync_get_authorize(
+				session,
+				graph,
+				sync,
+				group.iter().map(|(_, id)| (id.clone(), None)),
+				required,
+				required,
+				syncs,
+			)
+			.await?;
 			for ((position, _), result) in std::iter::zip(group, results) {
 				outputs[position] = result;
 			}
@@ -589,13 +592,13 @@ impl Component {
 	}
 
 	async fn sync_get_authorize<'a>(
-		&self,
 		session: &Session,
 		graph: &Arc<Mutex<Graph>>,
 		sync: &tg::sync::Key,
 		ids: impl IntoIterator<Item = (tg::Id, Option<&'a tg::Principal>)>,
 		requested: tg::authorization::permission::Set,
 		required: tg::authorization::permission::Set,
+		syncs: bool,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
 		let ids = ids.into_iter().collect::<Vec<_>>();
 
@@ -610,6 +613,7 @@ impl Component {
 				.optional(requested)
 				.current_sync(Some(sync))
 				.search(false)
+				.syncs(syncs)
 		};
 		{
 			let graph = graph.lock().unwrap();
