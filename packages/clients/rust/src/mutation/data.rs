@@ -67,28 +67,6 @@ impl Data {
 		}
 	}
 
-	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
-		match self {
-			Self::Unset => (),
-			Self::Set { value } | Self::SetIfUnset { value } => {
-				value.child_referents(children);
-			},
-			Self::Prepend { values } | Self::Append { values } => {
-				for value in values {
-					value.child_referents(children);
-				}
-			},
-			Self::Prefix { template, .. } | Self::Suffix { template, .. } => {
-				template.child_referents(children);
-			},
-			Self::Merge { value } => {
-				for value in value.values() {
-					value.child_referents(children);
-				}
-			},
-		}
-	}
-
 	#[must_use]
 	pub fn without_location(self) -> Self {
 		match self {

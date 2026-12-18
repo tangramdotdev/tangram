@@ -37,8 +37,7 @@ fn nonempty_referent_options_are_preserved() {
 #[test]
 fn object_id_is_blue() {
 	let id = tg::file::Id::new(b"source");
-	let referent = tg::Referent::with_node(id.clone());
-	let value = tg::Value::from(tg::File::with_referent(referent));
+	let value = tg::Value::from(tg::File::with_id(id.clone()));
 	let options = tg::value::print::Options {
 		color: true,
 		..Default::default()

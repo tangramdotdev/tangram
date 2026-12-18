@@ -55,13 +55,7 @@ impl Component {
 			cached: false,
 			captures,
 			children: None,
-			command: Some(
-				data.command
-					.objects()
-					.into_iter()
-					.map(|object| object.node)
-					.collect(),
-			),
+			command: Some(data.command.objects()),
 			command_id: data.command.command_id()?.into(),
 			data: Some(data),
 			error: None,
@@ -109,7 +103,7 @@ impl Component {
 			.command
 			.objects()
 			.into_iter()
-			.map(|root| root.map(Into::into))
+			.map(|root| tg::Referent::with_node(root.into()))
 			.collect();
 		let captures = session
 			.server

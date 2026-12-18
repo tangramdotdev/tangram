@@ -270,10 +270,6 @@ class File(Object):
                 node = await graph.get(node, client)
             elif isinstance(node, Pointer):
                 node = await node.graph.get(node.index, client)
-            if node is not None:
-                location = dependency.options.get("location")
-                Object.inherit_location(node, location)
-
             result[reference] = Referent(node, dependency.options)
         return result
 

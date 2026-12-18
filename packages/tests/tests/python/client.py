@@ -50,7 +50,7 @@ async def main():
             {"hello.txt": tg.File("Hello, World!"), "link": tg.Symlink("hello.txt")}
         )
         await directory.store(client)
-        loaded = tg.Directory.with_referent(directory.to_referent())
+        loaded = tg.Directory.with_id(directory.id)
         assert (
             await (await loaded.get("hello.txt", client)).text(client)
             == "Hello, World!"

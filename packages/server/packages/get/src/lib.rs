@@ -252,7 +252,7 @@ impl Component {
 			tg::get::Node::Id(id) if id.kind() == tg::id::Kind::Directory => {
 				let directory = tg::directory::Id::try_from(id.clone())?;
 				let referent = output.referent.clone().map(|_| directory);
-				let directory = tg::Directory::with_referent(referent);
+				let directory = tg::Directory::with_id(referent.node);
 				let Some(artifact) = directory.try_get_with_instance(session, get).await? else {
 					return Ok(None);
 				};
@@ -273,7 +273,7 @@ impl Component {
 					..tg::referent::Options::default()
 				};
 				let graph = tg::Referent::new(graph, options);
-				let graph = tg::Graph::with_referent(graph);
+				let graph = tg::Graph::with_id(graph.node);
 				let directory = tg::Directory::with_pointer(tg::graph::Pointer {
 					graph,
 					index: pointer.index,

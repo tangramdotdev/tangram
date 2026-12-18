@@ -101,7 +101,7 @@ impl Component {
 
 		// Resolve the path within the root.
 		if !path.as_os_str().is_empty() {
-			let directory = tg::Artifact::with_referent(referent)
+			let directory = tg::Artifact::with_id(referent.node)
 				.try_unwrap_directory()
 				.ok()
 				.ok_or_else(|| tg::error!("the root artifact is not a directory"))?;

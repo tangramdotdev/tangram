@@ -437,9 +437,7 @@ class Process[O: ValueType]:
         state = await self.load(client)
         referent = state["command"]
         if isinstance(referent.node, str):
-            command = Command.with_referent(referent)
-
-            return command
+            return Command.with_id(referent.node)
         return referent.node
 
     async def _command_field(self, field, default=None, client: Client | None = None):

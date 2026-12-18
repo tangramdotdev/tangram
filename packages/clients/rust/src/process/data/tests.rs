@@ -39,12 +39,27 @@ fn outcomes_roundtrip() {
 		data.error = Some(error);
 		data.output = Some(value.clone());
 		let json = serde_json::to_value(&data).unwrap();
-		assert!(json["output"].is_array());
+		assert_eq!(json["output"][0]["value"], file.to_string());
 		let parsed: Data = serde_json::from_value(json.clone()).unwrap();
 		assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
 		let bytes = tangram_serialize::to_vec(&data).unwrap();
 		let parsed: Data = tangram_serialize::from_slice(&bytes).unwrap();
 		assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
+	}
+}
+
+#[test]
+fn absent_and_null_outputs_roundtrip() {
+	for output in [None, Some(tg::value::Data::Null)] {
+		let mut data = process_data();
+		data.output = output;
+		let json = serde_json::to_value(&data).unwrap();
+		assert_eq!(json.get("output").is_some(), data.output.is_some());
+		let parsed: Data = serde_json::from_value(json).unwrap();
+		assert_eq!(parsed.output.is_some(), data.output.is_some());
+		let bytes = tangram_serialize::to_vec(&data).unwrap();
+		let parsed: Data = tangram_serialize::from_slice(&bytes).unwrap();
+		assert_eq!(parsed.output.is_some(), data.output.is_some());
 	}
 }
 

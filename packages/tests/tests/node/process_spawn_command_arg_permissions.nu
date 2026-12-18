@@ -25,8 +25,8 @@ let producer = artifact {
 	'
 }
 let inputs = tg --token $alice.token build $producer | from json
-let executable_referent = $inputs.executable
-failure (tg --token $bob.token get $executable_referent.node | complete) 'Bob must not have a direct grant for the executable'
+let executable_id = $inputs.executable
+failure (tg --token $bob.token get $executable_id | complete) 'Bob must not have a direct grant for the executable'
 
 # Disable permission searches.
 let config = $local.config | merge deep {
@@ -45,10 +45,10 @@ let server = server restart $local
 cd $javascript_path
 for mode in [none executable] {
  if $mode == executable {
-  tg --token $root grant $bob.user.id object_subtree $executable_referent.node
+  tg --token $root grant $bob.user.id object_subtree $executable_id
   tg --token $root index --database
  }
-	let output = with-env { TANGRAM_TOKEN: $bob.token, EXECUTABLE_REFERENT: ($executable_referent | to json --raw) } {
+	let output = with-env { TANGRAM_TOKEN: $bob.token, EXECUTABLE_ID: $executable_id } {
 		node --input-type=module -e '
 			import * as tg from "@tangramdotdev/client";
 			const decoder = new TextDecoder();
@@ -63,8 +63,7 @@ for mode in [none executable] {
 				env: Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== undefined)),
 				executable: process.execPath,
 			});
-			const referent = JSON.parse(process.env.EXECUTABLE_REFERENT);
-			const executable = tg.File.withId(referent.node);
+			const executable = tg.File.withId(process.env.EXECUTABLE_ID);
 			const child = await tg.spawn({ env: { FAST: "1" }, executable }).stdio("null");
 			const outcome = await child.wait();
 			if (outcome.exit !== 0) throw new Error("the process failed");

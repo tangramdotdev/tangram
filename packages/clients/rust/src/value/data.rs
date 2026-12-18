@@ -119,32 +119,6 @@ impl Data {
 		}
 	}
 
-	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
-		match self {
-			Self::Null
-			| Self::Bool(_)
-			| Self::Number(_)
-			| Self::String(_)
-			| Self::Bytes(_)
-			| Self::Placeholder(_)
-			| Self::Secret(_) => (),
-			Self::Array(array) => {
-				for value in array {
-					value.child_referents(children);
-				}
-			},
-			Self::Map(map) => {
-				for value in map.values() {
-					value.child_referents(children);
-				}
-			},
-			Self::Object(object) => children.push(tg::Referent::with_node(object.clone())),
-			Self::Mutation(mutation) => mutation.child_referents(children),
-			Self::Module(module) => module.child_referents(children),
-			Self::Template(template) => template.child_referents(children),
-		}
-	}
-
 	#[must_use]
 	pub fn without_location(self) -> Self {
 		match self {

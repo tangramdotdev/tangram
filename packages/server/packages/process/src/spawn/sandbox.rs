@@ -273,9 +273,7 @@ impl Component {
 		});
 		let authorizations = session.verify_batch(args).boxed().await?;
 
-		let authorizations = std::iter::zip(objects, authorizations)
-			.map(|(object, authorization)| (object.node, authorization))
-			.collect::<Vec<_>>();
+		let authorizations = std::iter::zip(objects, authorizations).collect::<Vec<_>>();
 		let command_permissions = authorizations
 			.iter()
 			.filter_map(|(object, authorization)| {

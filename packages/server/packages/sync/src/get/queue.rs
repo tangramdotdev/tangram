@@ -672,7 +672,7 @@ impl Component {
 					subject: None,
 					descendants: true,
 					eager: state.arg.eager,
-					id: command.node,
+					id: command,
 					kind: Some(crate::graph::ObjectKind::Command),
 					parent: Some(id.clone().into()),
 				};

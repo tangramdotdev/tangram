@@ -4,9 +4,6 @@ use {
 	std::{collections::BTreeMap, path::Path, sync::Arc},
 };
 
-#[cfg(test)]
-mod tests;
-
 const MAX_SYMLINKS: usize = 40;
 
 #[derive(Clone, Debug)]
@@ -15,23 +12,6 @@ pub struct Directory {
 }
 
 impl Directory {
-	pub fn try_with_referent<T>(referent: tg::Referent<T>) -> std::result::Result<Self, T::Error>
-	where
-		T: TryInto<Id>,
-	{
-		let referent = referent.try_map(TryInto::try_into)?;
-
-		Ok(Self::with_referent(referent))
-	}
-
-	#[must_use]
-	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
-		let directory = Self::with_id(referent.node);
-		directory.state().set_location(referent.options.location);
-
-		directory
-	}
-
 	#[must_use]
 	pub fn with_id(id: Id) -> Self {
 		Self::with_state(tg::object::State::with_id(id))
@@ -55,16 +35,6 @@ impl Directory {
 	#[must_use]
 	pub fn id(&self) -> Id {
 		self.state.id().try_into().unwrap()
-	}
-
-	#[must_use]
-	pub fn to_referent(&self) -> tg::Referent<Id> {
-		let options = tg::referent::Options {
-			location: self.state.location(),
-			..tg::referent::Options::default()
-		};
-
-		tg::Referent::new(self.id(), options)
 	}
 
 	pub async fn object(&self) -> tg::Result<Arc<Object>> {

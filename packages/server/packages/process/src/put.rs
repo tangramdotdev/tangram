@@ -87,27 +87,22 @@ impl Component {
 	}
 
 	fn finished_process_objects(data: &tg::process::Data) -> Vec<tg::Referent<tg::object::Id>> {
-		let mut objects = data.command.objects();
+		let mut objects = BTreeSet::from_iter(data.command.objects());
 		if let Some(error) = &data.error {
 			match error {
-				tg::Either::Left(data) => {
-					let mut children = BTreeSet::new();
-					data.children(&mut children);
-					objects.extend(children.into_iter().map(tg::Referent::with_node));
-				},
+				tg::Either::Left(data) => data.children(&mut objects),
 				tg::Either::Right(id) => {
-					objects.push(tg::Referent::with_node(id.clone().into()));
+					objects.insert(id.clone().into());
 				},
 			}
 		}
 		if let Some(log) = &data.log {
-			objects.push(tg::Referent::with_node(log.clone().into()));
+			objects.insert(log.clone().into());
 		}
-		if let Some(output) = data.output.clone() {
-			output.child_referents(&mut objects);
+		if let Some(output) = &data.output {
+			output.children(&mut objects);
 		}
-
-		objects
+		objects.into_iter().map(tg::Referent::with_node).collect()
 	}
 
 	pub(crate) async fn put_process_local_inner(
@@ -192,14 +187,7 @@ impl Component {
 			cached: false,
 			captures,
 			children,
-			command: Some(
-				arg.data
-					.command
-					.objects()
-					.into_iter()
-					.map(|object| object.node)
-					.collect(),
-			),
+			command: Some(arg.data.command.objects()),
 			command_id: arg.data.command.command_id()?.into(),
 			data,
 			error: Some(error_objects.into()),

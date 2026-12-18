@@ -36,14 +36,6 @@ export class Directory {
 		return this.#state;
 	}
 
-	/** Get a directory with a referent. */
-	static withReferent(referent: tg.Referent<tg.Directory.Id>): tg.Directory {
-		let directory = tg.Directory.withId(referent.node);
-		directory.state.location = referent.options?.location ?? null;
-
-		return directory;
-	}
-
 	/** Get a directory with an ID. */
 	static withId(id: tg.Directory.Id): tg.Directory {
 		return new tg.Directory({ id, stored: true });

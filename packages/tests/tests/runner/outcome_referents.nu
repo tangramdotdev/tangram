@@ -21,7 +21,7 @@ let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
 
-# The root process is scheduled and builds a child on the shortcut path, and each returns an array of distinct files, so each process's data holds one object referent per file.
+# The root process is scheduled and builds a child on the shortcut path, and each returns an array of distinct files, so each process's data holds one object ID per file.
 let count = 32
 let module = 'export default async () => {
 	const files = await tg.build(child);
@@ -54,7 +54,7 @@ for data in [$root $child] {
 	assert equal $data.status finished
 
 	for item in $data.output {
-		let id = $item.value | referent node
+		let id = $item.value
 		success (tg --url $remote.url --token $alice.token get --bytes $id | complete)
 	}
 }

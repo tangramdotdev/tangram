@@ -27,9 +27,9 @@ impl Component {
 		let sandbox = data.sandbox.clone().map(tg::Principal::Sandbox);
 		for (object, output) in std::iter::zip(objects, outputs) {
 			// The index checks the parent's child list before granting direct permissions.
-			let sandbox = sandbox.as_ref().filter(|_| object.node.is_artifact());
+			let sandbox = sandbox.as_ref().filter(|_| object.is_artifact());
 			for recipient in std::iter::once(&process).chain(sandbox) {
-				let arg = cache::Arg::from_syncs(object.node.clone(), &output.syncs);
+				let arg = cache::Arg::from_syncs(object.clone(), &output.syncs);
 				session.server.cache_permissions(recipient, arg).await;
 			}
 		}

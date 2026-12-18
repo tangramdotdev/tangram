@@ -419,7 +419,6 @@ pub(crate) async fn run_inner(
 
 	// Handle an error.
 	if let Some(error) = outcome.error {
-		let error_options = error.to_referent().options;
 		let error = error
 			.to_data_or_id()
 			.map_left(|data| {
@@ -431,8 +430,8 @@ pub(crate) async fn run_inner(
 				}))
 			})
 			.map_right(|id| Box::new(tg::Error::with_id(id)));
-		let mut source = process.clone().map(|_| error);
-		source.options.location = error_options.location;
+		let source = process.clone().map(|_| error);
+
 		let error = tg::Error::with_object(tg::error::Object {
 			message: Some("the process failed".to_owned()),
 			source: Some(source),

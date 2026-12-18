@@ -79,18 +79,6 @@ impl Module {
 		}
 	}
 
-	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
-		let mut ids = BTreeSet::new();
-		self.children(&mut ids);
-		children.extend(ids.into_iter().map(|id| {
-			let options = tg::referent::Options {
-				location: self.referent.options.location.clone(),
-				..tg::referent::Options::default()
-			};
-			tg::Referent::new(id, options)
-		}));
-	}
-
 	#[must_use]
 	pub fn without_location(mut self) -> Self {
 		self.referent.options.clear_location();

@@ -72,15 +72,6 @@ impl Template {
 		}
 	}
 
-	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
-		for component in &self.components {
-			if let Component::Artifact(artifact) = component {
-				let object = tg::Referent::with_node(artifact.clone().into());
-				children.push(object);
-			}
-		}
-	}
-
 	pub fn try_render<'a, F>(&'a self, mut f: F) -> tg::Result<String>
 	where
 		F: (FnMut(&'a Component) -> tg::Result<Cow<'a, str>>) + 'a,

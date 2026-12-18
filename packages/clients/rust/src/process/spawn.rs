@@ -215,9 +215,6 @@ where
 				command_arg_.replace(command);
 			},
 			tg::Either::Right(command) => {
-				if options.location.is_none() {
-					options.location = command.state().location();
-				}
 				command_.replace(command);
 			},
 		}
@@ -532,8 +529,7 @@ impl<O: 'static> tg::Process<O> {
 					add_tty_env_data(&mut command.env);
 				},
 				tg::Either::Right(id) => {
-					let referent = tg::Referent::new(id.clone(), arg.command.options.clone());
-					let command = tg::Command::with_referent(referent);
+					let command = tg::Command::with_id(id.clone());
 					let mut object = command
 						.object_with_instance(&instance)
 						.await
@@ -546,7 +542,6 @@ impl<O: 'static> tg::Process<O> {
 							.store_with_instance(&instance)
 							.await
 							.map_err(|error| tg::error!(!error, "failed to store the command"))?;
-						arg.command.options.location = command.state().location();
 					}
 				},
 			}
@@ -687,8 +682,7 @@ impl<O: 'static> tg::Process<O> {
 				tg::command::Data::with_spawn_arg(command.clone(), host)
 			},
 			tg::Either::Right(id) => {
-				let referent = tg::Referent::new(id.clone(), arg.command.options.clone());
-				let command = tg::Command::with_referent(referent);
+				let command = tg::Command::with_id(id.clone());
 				command
 					.data_with_instance(instance)
 					.await
@@ -916,10 +910,10 @@ impl<O: 'static> tg::Process<O> {
 				} else {
 					let string = String::from_utf8(bytes)
 						.map_err(|error| tg::error!(!error, "failed to decode the error xattr"))?;
-					let referent = string
+					let id = string
 						.parse()
 						.map_err(|error| tg::error!(!error, "failed to parse the error xattr"))?;
-					tg::Error::with_referent(referent)
+					tg::Error::with_id(id)
 				};
 				outcome.error = Some(error.to_data_or_id());
 			}
@@ -959,7 +953,7 @@ impl<O: 'static> tg::Process<O> {
 			tangram_util::fs::remove(&output_path).await.map_err(
 				|error| tg::error!(!error, path = %output_path.display(), "failed to remove the output"),
 			)?;
-			let artifact = tg::Artifact::with_referent(checkin.artifact);
+			let artifact = tg::Artifact::with_id(checkin.artifact.node);
 			outcome.output = Some(tg::Value::from(artifact).to_data());
 		}
 
@@ -1028,25 +1022,15 @@ async fn checkout_artifacts<I>(
 where
 	I: tg::Instance,
 {
-	let mut artifacts: BTreeMap<tg::artifact::Id, tg::Referent<tg::Id>> = BTreeMap::new();
-	for object in command.objects() {
-		let Ok(artifact) = object.node.clone().try_into() else {
-			continue;
-		};
-		let referent = object.map(Into::into);
-		artifacts
-			.entry(artifact)
-			.and_modify(|existing| {
-				if existing.options.location.is_none() {
-					existing
-						.options
-						.location
-						.clone_from(&referent.options.location);
-				}
-			})
-			.or_insert(referent);
-	}
-	let nodes = artifacts.values().cloned().collect();
+	let artifacts = command
+		.objects()
+		.into_iter()
+		.filter_map(|object| tg::artifact::Id::try_from(object).ok())
+		.collect::<Vec<_>>();
+	let nodes = artifacts
+		.iter()
+		.map(|id| tg::Referent::with_node(id.clone().into()))
+		.collect();
 	let entry = tg::checkout::Arg {
 		dependencies: true,
 		extension: None,
@@ -1065,7 +1049,7 @@ where
 			"received an invalid number of checkout paths"
 		));
 	}
-	let output = std::iter::zip(artifacts.into_keys(), paths).collect();
+	let output = std::iter::zip(artifacts, paths).collect();
 
 	Ok(output)
 }

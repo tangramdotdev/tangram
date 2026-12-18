@@ -160,7 +160,7 @@ async def map_spawn_events(
 
 def as_referent(value):
     if isinstance(value, Object):
-        return value.to_referent()
+        return Referent(value.id)
     if isinstance(value, Referent):
         return value
     return (

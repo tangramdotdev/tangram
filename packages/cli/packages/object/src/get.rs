@@ -86,7 +86,7 @@ pub async fn run_inner(
 			.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
 		return Ok(());
 	}
-	let object = tg::Object::with_referent(object);
+	let object = tg::Object::with_id(object.node);
 	options
 		.print
 		.depth

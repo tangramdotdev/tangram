@@ -26,23 +26,6 @@ pub enum Object {
 }
 
 impl Object {
-	pub fn try_with_referent<T>(referent: tg::Referent<T>) -> std::result::Result<Self, T::Error>
-	where
-		T: TryInto<Id>,
-	{
-		let referent = referent.try_map(TryInto::try_into)?;
-
-		Ok(Self::with_referent(referent))
-	}
-
-	#[must_use]
-	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
-		let object = Self::with_id(referent.node);
-		object.state().set_location(referent.options.location);
-
-		object
-	}
-
 	#[must_use]
 	pub fn with_id(id: Id) -> Self {
 		match id {
@@ -82,10 +65,6 @@ impl Object {
 		}
 	}
 
-	pub(crate) fn inherit_location(&self, location: Option<&tg::Location>) {
-		self.state().inherit_location(location);
-	}
-
 	#[must_use]
 	pub fn id(&self) -> Id {
 		match self {
@@ -96,19 +75,6 @@ impl Object {
 			Self::Graph(object) => Id::Graph(object.id()),
 			Self::Command(object) => Id::Command(object.id()),
 			Self::Error(object) => Id::Error(object.id()),
-		}
-	}
-
-	#[must_use]
-	pub fn to_referent(&self) -> tg::Referent<Id> {
-		match self {
-			Self::Blob(object) => object.to_referent().map(Into::into),
-			Self::Command(object) => object.to_referent().map(Into::into),
-			Self::Directory(object) => object.to_referent().map(Into::into),
-			Self::Error(object) => object.to_referent().map(Into::into),
-			Self::File(object) => object.to_referent().map(Into::into),
-			Self::Graph(object) => object.to_referent().map(Into::into),
-			Self::Symlink(object) => object.to_referent().map(Into::into),
 		}
 	}
 

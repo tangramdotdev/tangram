@@ -560,7 +560,7 @@ impl Component {
 						.command
 						.objects()
 						.into_iter()
-						.map(|object| (object.node, crate::graph::ObjectKind::Command)),
+						.map(|object| (object, crate::graph::ObjectKind::Command)),
 				);
 			}
 			if goal.node_error_objects

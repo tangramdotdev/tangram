@@ -628,9 +628,7 @@ impl Component {
 			async move {
 				let command = match command.node {
 					tg::Either::Left(data) => return Ok(*data),
-					tg::Either::Right(id) => {
-						tg::Command::with_referent(tg::Referent::new(id, command.options))
-					},
+					tg::Either::Right(id) => tg::Command::with_id(id),
 				};
 				// Check whether the command is available locally.
 				let command_id: tg::object::Id = command.id().into();
@@ -1493,7 +1491,7 @@ impl Component {
 				session,
 				tangram_index::runner::push::Priority::ShortcutCommand,
 				location.clone(),
-				objects,
+				objects.into_iter().map(tg::Referent::with_node).collect(),
 			)
 			.await?;
 
@@ -1541,17 +1539,17 @@ impl Component {
 	fn process_control_outcome_objects(
 		data: &tg::process::Data,
 	) -> Vec<tg::Referent<tg::object::Id>> {
-		let mut objects = Vec::new();
-		if let Some(output) = data.output.clone() {
-			output.child_referents(&mut objects);
+		let mut objects = std::collections::BTreeSet::new();
+		if let Some(output) = &data.output {
+			output.children(&mut objects);
 		}
-		if let Some(tg::Either::Right(error)) = data.error() {
-			objects.push(tg::Referent::with_node(error.into()));
+		if let Some(tg::Either::Right(error)) = &data.error {
+			objects.insert(error.clone().into());
 		}
 		if let Some(log) = &data.log {
-			objects.push(tg::Referent::with_node(log.clone().into()));
+			objects.insert(log.clone().into());
 		}
-		objects
+		objects.into_iter().map(tg::Referent::with_node).collect()
 	}
 
 	#[tracing::instrument(name = "process.index", level = "debug", skip_all, fields(process = %arg.id), err(level = "debug"))]
@@ -1951,7 +1949,7 @@ impl Component {
 		let roots = command
 			.objects()
 			.into_iter()
-			.map(|resource| (resource.map(Into::into), permissions));
+			.map(|resource| (tg::Referent::with_node(resource.into()), permissions));
 		let source = tg::Principal::Process(parent.unwrap_or(id).clone());
 		let command_captures = session
 			.server
@@ -1977,13 +1975,7 @@ impl Component {
 			cached: false,
 			captures,
 			children: None,
-			command: Some(
-				data.command
-					.objects()
-					.into_iter()
-					.map(|object| object.node)
-					.collect(),
-			),
+			command: Some(data.command.objects()),
 			command_id: command_id.into(),
 			data: Some(data.clone()),
 			error: None,
@@ -2445,10 +2437,10 @@ impl Component {
 				} else {
 					let string = String::from_utf8(bytes)
 						.map_err(|error| tg::error!(!error, "failed to decode the error xattr"))?;
-					let referent = string
+					let id = string
 						.parse()
 						.map_err(|error| tg::error!(!error, "failed to parse the error xattr"))?;
-					tg::Error::with_referent(referent)
+					tg::Error::with_id(id)
 				};
 				outcome.error = Some(error);
 			}
@@ -2497,7 +2489,7 @@ impl Component {
 					|error| tg::error!(!error, path = %path.display(), "failed to remove the output"),
 				)?;
 			}
-			let artifact = tg::Artifact::with_referent(checkin_output.artifact);
+			let artifact = tg::Artifact::with_id(checkin_output.artifact.node);
 			let value = artifact.into();
 			outcome.output = Some(value);
 		}
@@ -2557,11 +2549,8 @@ impl Component {
 		let artifacts = command
 			.objects()
 			.into_iter()
-			.filter_map(|object| {
-				let id = object.node.try_into().ok()?;
-				let artifact = tg::Referent::new(id, object.options);
-				Some(artifact)
-			})
+			.filter_map(|object| object.try_into().ok())
+			.map(tg::Referent::with_node)
 			.collect::<Vec<tg::Referent<tg::artifact::Id>>>();
 
 		let state = session

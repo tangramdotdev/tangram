@@ -2,7 +2,7 @@ use {
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
 	num::ToPrimitive as _,
-	std::{collections::BTreeMap, pin::pin},
+	std::{collections::BTreeSet, pin::pin},
 	tangram_client::prelude::*,
 	tangram_futures::{
 		stream::Ext as _,
@@ -841,10 +841,7 @@ impl Component {
 	) -> tg::Result<Vec<tg::Referent<tg::object::Id>>> {
 		let objects = match &command.node {
 			tg::Either::Left(command) => Self::spawn_process_command_referents(command)?,
-			tg::Either::Right(id) => vec![tg::Referent::new(
-				id.clone().into(),
-				command.options.clone(),
-			)],
+			tg::Either::Right(id) => vec![tg::Referent::with_node(id.clone().into())],
 		};
 
 		Ok(objects)
@@ -854,20 +851,14 @@ impl Component {
 		command: &tg::process::spawn::CommandArg,
 	) -> tg::Result<Vec<tg::Referent<tg::object::Id>>> {
 		let builder = tg::command::Builder::try_with_spawn_arg(command.clone())?;
-		let mut referents = BTreeMap::<tg::object::Id, tg::referent::Options>::new();
-		for object in builder.objects() {
-			let referent = object.to_referent();
-
-			let options = referents.entry(referent.node).or_default();
-			if options.location.is_none() {
-				options.location = referent.options.location;
-			}
-		}
-		let referents = referents
+		let referents = builder
+			.objects()
 			.into_iter()
-			.map(|(id, options)| tg::Referent::new(id, options))
+			.map(|object| object.id())
+			.collect::<BTreeSet<_>>()
+			.into_iter()
+			.map(tg::Referent::with_node)
 			.collect();
-
 		Ok(referents)
 	}
 

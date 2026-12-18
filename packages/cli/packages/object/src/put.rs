@@ -98,7 +98,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			return Err(tg::error!("expected an object value"));
 		};
 
-		object.to_referent()
+		tg::Referent::with_node(object.id())
 	};
 
 	// Print the referent.

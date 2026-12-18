@@ -176,7 +176,7 @@ fn to_exception(python: Python<'_>, error: &tg::Error) -> PyErr {
 	let result = (|| -> PyResult<_> {
 		let data = match error.to_data_or_id() {
 			tg::Either::Left(data) => serde_json::to_value(data).unwrap(),
-			tg::Either::Right(_) => serde_json::json!(error.to_referent().to_string()),
+			tg::Either::Right(id) => serde_json::json!(id),
 		};
 		let data = python
 			.import("json")?

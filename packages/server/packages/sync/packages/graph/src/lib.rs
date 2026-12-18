@@ -924,12 +924,7 @@ impl Graph {
 		let objects = if let Some(data) = data {
 			let mut objects: Vec<(usize, tangram_index::process::object::Kind)> = Vec::new();
 
-			let command_objects = data
-				.command
-				.objects()
-				.into_iter()
-				.map(|command| command.node)
-				.collect::<BTreeSet<_>>();
+			let command_objects = data.command.objects().into_iter().collect::<BTreeSet<_>>();
 			let mut error_objects = BTreeSet::new();
 			if let Some(error) = &data.error {
 				match error {

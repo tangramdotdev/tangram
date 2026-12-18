@@ -57,7 +57,7 @@ impl Component {
 		// Collect the objects of the permitted fields.
 		let mut objects = BTreeSet::new();
 		if command {
-			objects.extend(data.command.objects().into_iter().map(|object| object.node));
+			objects.extend(data.command.objects());
 		}
 		if error && let Some(error) = &data.error {
 			match error {

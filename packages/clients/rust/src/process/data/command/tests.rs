@@ -14,24 +14,16 @@ fn id_matches_command_object() {
 fn serialization_round_trip() {
 	let command = command();
 	let json = serde_json::to_value(&command).unwrap();
+	assert_eq!(
+		json["executable"]["artifact"],
+		tg::file::Id::new(b"file").to_string()
+	);
+	assert_eq!(json["stdin"], tg::blob::Id::new(b"stdin").to_string());
 	let from_json: Command = serde_json::from_value(json.clone()).unwrap();
 	assert_eq!(serde_json::to_value(&from_json).unwrap(), json);
 	let bytes = tangram_serialize::to_vec(&command).unwrap();
 	let from_bytes: Command = tangram_serialize::from_slice(&bytes).unwrap();
 	assert_eq!(serde_json::to_value(&from_bytes).unwrap(), json);
-}
-
-#[test]
-fn command_location_does_not_restrict_its_inputs() {
-	let command = command();
-	let options = tg::referent::Options {
-		location: Some(tg::Location::Local(tg::location::Local::default())),
-		..Default::default()
-	};
-	let referent = tg::Referent::new(tg::Either::Left(Box::new(command)), options);
-	for object in referent.objects() {
-		assert!(object.options.location.is_none());
-	}
 }
 
 #[test]
@@ -127,7 +119,7 @@ fn command_id_referent_has_only_the_command_as_a_root() {
 	let referent = tg::Referent::with_node(tg::Either::Right(id.clone()));
 	let objects = referent.objects();
 	assert_eq!(objects.len(), 1);
-	assert_eq!(objects[0].node, id.clone().into());
+	assert_eq!(objects[0], id.clone().into());
 	assert_eq!(referent.command_id().unwrap(), id);
 }
 

@@ -558,7 +558,9 @@ impl Component {
 
 			// Give the process the parent's access to its command.
 			let destination = id.clone().into();
-			let roots = command_objects.into_iter().map(|root| root.map(Into::into));
+			let roots = command_objects
+				.into_iter()
+				.map(|root| tg::Referent::with_node(root.into()));
 			let source = tg::Principal::Process(parent.clone());
 			let command_captures = session
 				.server
@@ -581,13 +583,7 @@ impl Component {
 			cached: false,
 			captures,
 			children: None,
-			command: Some(
-				data.command
-					.objects()
-					.into_iter()
-					.map(|object| object.node)
-					.collect(),
-			),
+			command: Some(data.command.objects()),
 			command_id: data.command.command_id()?.into(),
 			data: Some(data.clone()),
 			error: None,

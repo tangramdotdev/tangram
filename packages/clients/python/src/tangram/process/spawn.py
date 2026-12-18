@@ -204,7 +204,7 @@ async def spawn_sandboxed(
         if not isinstance(referent, Referent):
             referent = Referent.from_data(referent)
         if isinstance(referent.node, str):
-            command = Command.with_referent(referent)
+            command = Command.with_id(referent.node)
             data = await command.object(client)
             command_env = dict(data["env"])
             changed = False
@@ -450,7 +450,7 @@ class LocalProcess(Process):
         await self.close()
 
 
-async def prepare_local(command, client, output_path, options=None):
+async def prepare_local(command, client, output_path):
     data = await command.load(client)
     if data.get("stdin") is not None or data.get("user") is not None:
         if data.get("stdin") is not None:
@@ -464,19 +464,11 @@ async def prepare_local(command, client, output_path, options=None):
         if isinstance(child, (Directory, File, Symlink))
     }
     paths = {}
-    options = options or {}
     if artifacts:
         for child in artifacts.values():
             await child.store(client)
-        referents = []
-        for child in artifacts.values():
-            referent = child.to_referent()
-
-            if referent.options.get("location") is None and "location" in options:
-                referent.options["location"] = options["location"]
-            referents.append(referent)
         result = await last_output(
-            await client.checkout(referents, dependencies=True, force=False)
+            await client.checkout(list(artifacts), dependencies=True, force=False)
         )
         if result is None:
             raise ValueError("stream ended without output")
@@ -625,9 +617,7 @@ async def wait_unsandboxed(
                             else Error.from_data(value)
                         )
                     except ValueError:
-                        outcome["error"] = Error.with_referent(
-                            Referent.from_data_string(string)
-                        )
+                        outcome["error"] = Error.with_id(string)
             if outcome["checksum"] is None:
                 checksum_bytes = await host.getxattr(
                     output_path, "user.tangram.checksum"
@@ -663,7 +653,7 @@ async def wait_unsandboxed(
                 if output is None:
                     raise ValueError("stream ended without output")
                 await host.remove(output_path)
-                outcome["output"] = Object.with_referent(output["artifact"])
+                outcome["output"] = Object.with_id(output["artifact"].node)
     except BaseException as exception:
         error = exception
     try:
@@ -701,15 +691,13 @@ async def prepare_unsandboxed_command(
     if not isinstance(referent, Referent):
         referent = Referent.from_data(referent)
     if isinstance(referent.node, str):
-        command = Command.with_referent(referent)
+        command = Command.with_id(referent.node)
     else:
         data = dict(referent.node)
         command = Object.from_data({"kind": "command", "value": data})
     temp_path = await host.mkdtemp()
     output_path = output_path or os.path.join(temp_path, "output")
-    executable, args, env, cwd = await prepare_local(
-        command, client, output_path, referent.options
-    )
+    executable, args, env, cwd = await prepare_local(command, client, output_path)
     debug = arg.get("debug")
     if debug is not None:
         env["TANGRAM_JAVASCRIPT_DEBUG"] = "true"

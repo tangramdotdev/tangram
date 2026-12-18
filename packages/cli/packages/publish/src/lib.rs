@@ -148,7 +148,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		let output = tg::checkin::checkin_with_instance(&client, arg).await.map_err(
 			|error| tg::error!(!error, path = %absolute_path.display(), "failed to check in the root package"),
 		)?;
-		let artifact = tg::Artifact::with_referent(output.artifact.clone());
+		let artifact = tg::Artifact::with_id(output.artifact.node.clone());
 		let mut options = output.artifact.options;
 		if options.id.is_none() {
 			options.path = Some(path.clone());

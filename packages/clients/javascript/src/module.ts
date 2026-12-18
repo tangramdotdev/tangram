@@ -53,25 +53,10 @@ export namespace Module {
 		};
 	}
 
-	export let toReferent = (value: tg.Module): tg.Referent<tg.Module.Source> => {
-		let referent = {
-			node: value.referent.node,
-			options: {
-				...value.referent.options,
-			},
-		};
-		for (let child of children(value)) {
-			let options = tg.Object.toReferent(child).options;
-
-			referent.options.location ??= options?.location ?? null;
-		}
-		return referent;
-	};
-
 	export let toData = (value: tg.Module): tg.Module.Data => {
 		return {
 			kind: value.kind,
-			referent: tg.Referent.toData(toReferent(value), (source) =>
+			referent: tg.Referent.toData(value.referent, (source) =>
 				typeof source === "string"
 					? source
 					: tg.Graph.Edge.toDataString(source, (object) => object.id),
@@ -96,7 +81,6 @@ export namespace Module {
 	};
 
 	export let toDataString = (value: tg.Module): string => {
-		value = new tg.Module({ kind: value.kind, referent: toReferent(value) });
 		let string = tg.Module.Source.toDataString(value.referent.node);
 		let params = [];
 		if (

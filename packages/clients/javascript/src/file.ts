@@ -41,14 +41,6 @@ export class File {
 		return this.#state;
 	}
 
-	/** Get a file with a referent. */
-	static withReferent(referent: tg.Referent<tg.File.Id>): tg.File {
-		let file = tg.File.withId(referent.node);
-		file.state.location = referent.options?.location ?? null;
-
-		return file;
-	}
-
 	/** Get a file with an ID. */
 	static withId(id: tg.File.Id): tg.File {
 		return new tg.File({ id, stored: true });
@@ -268,12 +260,7 @@ export class File {
 								} else {
 									object = dependency.node;
 								}
-								if (object !== null) {
-									tg.Object.inheritLocation(
-										object,
-										dependency.options?.location ?? null,
-									);
-								}
+
 								let value: tg.Referent<tg.Object | null> = {
 									node: object,
 									options: dependency.options ?? {},
@@ -306,12 +293,7 @@ export class File {
 										object = dependency.node;
 									}
 								}
-								if (object !== null) {
-									tg.Object.inheritLocation(
-										object,
-										dependency.options?.location ?? null,
-									);
-								}
+
 								let value: tg.Referent<tg.Object | null> = {
 									node: object,
 									options: dependency.options ?? {},

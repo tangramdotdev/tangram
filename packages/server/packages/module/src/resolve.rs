@@ -167,13 +167,6 @@ impl Component {
 				(artifact, authorization)
 			},
 		};
-		artifact
-			.state()
-			.inherit_location(referrer.options.location.as_ref());
-
-		authorization
-			.state()
-			.inherit_location(referrer.options.location.as_ref());
 
 		let file =
 			artifact.clone().try_unwrap_file().ok().ok_or_else(
@@ -185,7 +178,7 @@ impl Component {
 			.get_dependency_edge_with_instance(session, &import.reference)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the dependency edge"))?;
-		let authorization = authorization.to_referent();
+		let authorization = tg::Referent::with_node(authorization.id());
 
 		// Cache the permissions for the dependency edge.
 		let edge = dependency

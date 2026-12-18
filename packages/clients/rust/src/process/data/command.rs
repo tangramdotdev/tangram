@@ -24,20 +24,10 @@ impl tg::command::Data {
 	}
 
 	#[must_use]
-	pub fn objects(&self) -> Vec<tg::Referent<tg::object::Id>> {
-		let mut objects = Vec::new();
-		if let Some(artifact) = &self.executable.artifact {
-			objects.push(tg::Referent::with_node(artifact.clone().into()));
-		}
-		for value in self.args.iter().chain(self.env.values()) {
-			let (tg::command::data::Value::String(value) | tg::command::data::Value::Value(value)) =
-				value;
-			value.child_referents(&mut objects);
-		}
-		if let Some(stdin) = &self.stdin {
-			objects.push(tg::Referent::with_node(stdin.clone().into()));
-		}
-		objects
+	pub fn objects(&self) -> Vec<tg::object::Id> {
+		let mut objects = std::collections::BTreeSet::new();
+		self.children(&mut objects);
+		objects.into_iter().collect()
 	}
 
 	#[must_use]
@@ -63,12 +53,10 @@ impl tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>> {
 	}
 
 	#[must_use]
-	pub fn objects(&self) -> Vec<tg::Referent<tg::object::Id>> {
+	pub fn objects(&self) -> Vec<tg::object::Id> {
 		match &self.node {
 			tg::Either::Left(command) => command.objects(),
-			tg::Either::Right(id) => {
-				vec![tg::Referent::new(id.clone().into(), self.options.clone())]
-			},
+			tg::Either::Right(id) => vec![id.clone().into()],
 		}
 	}
 

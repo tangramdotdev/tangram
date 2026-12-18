@@ -21,13 +21,6 @@ class DirectoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(await directory.try_get("nested/file"), file)
         self.assertIsNone(await directory.try_get("nested/missing"))
 
-    async def test_entries_do_not_inherit_the_directory_location(self):
-        directory = tg.Directory.with_entries(entries(["child"]))
-        directory.state.location = {}
-        children = await directory.entries
-        self.assertIsNone(children["child"].state.location)
-        self.assertEqual(directory.state.location, {})
-
     def test_with_entries_creates_a_leaf_when_the_entries_fit(self):
         directory = tg.Directory.with_entries(entries(names(1024)))
         self.assertIn("entries", value(directory))

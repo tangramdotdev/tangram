@@ -22,7 +22,7 @@ let path = artifact {
 			await tg.Value.store([directory, file]);
 			const bare = tg.Directory.withId(directory.id);
 			for (const artifacts of [[directory, file, bare], [bare, file, directory]]) {
-				const nodes = artifacts.map(tg.Object.toReferent);
+				const nodes = artifacts.map(artifact => ({ node: artifact.id }));
 				const stream = await tg.client.checkout({ nodes });
 				const output = await tg.Progress.lastOutput(stream);
 				tg.assert(output?.paths.length === 3);

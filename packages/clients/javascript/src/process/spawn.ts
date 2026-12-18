@@ -388,11 +388,7 @@ export let waitUnsandboxed = async (
 								? tg.Error.withId(value)
 								: tg.Error.fromData(value);
 					} catch {
-						let referent = tg.Referent.fromDataString(
-							string,
-							(id) => id as tg.Error.Id,
-						);
-						outcome_.error = tg.Error.withReferent(referent);
+						outcome_.error = tg.Error.withId(string as tg.Error.Id);
 					}
 				}
 			}
@@ -434,7 +430,7 @@ export let waitUnsandboxed = async (
 					throw new Error("stream ended without output");
 				}
 				await tg.host.remove(outputPath);
-				let artifact = tg.Artifact.withReferent(output.artifact);
+				let artifact = tg.Artifact.withId(output.artifact.node);
 				outcome_.output = artifact;
 			}
 		}
@@ -483,9 +479,7 @@ export let prepareUnsandboxedCommand = async (
 
 	let command: tg.Command.Object;
 	if (typeof arg.command.node === "string") {
-		command = await tg.Command.withReferent(
-			arg.command as tg.Referent<tg.Command.Id>,
-		).object();
+		command = await tg.Command.withId(arg.command.node).object();
 	} else {
 		let commandArg = arg.command.node;
 		command = tg.Command.Object.fromData({
@@ -506,7 +500,7 @@ export let prepareUnsandboxedCommand = async (
 
 	let tempPath = await tg.host.mkdtemp();
 	outputPath ??= tg.path.join(tempPath, "output");
-	let artifacts = await checkoutArtifacts(command, arg.command.options ?? {});
+	let artifacts = await checkoutArtifacts(command);
 	let secrets = await readSecrets(command);
 	let env = await renderEnv(command.env, artifacts, secrets, outputPath);
 	env.TANGRAM_JAVASCRIPT_ENGINE =
@@ -615,9 +609,7 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 			tg.process.env.TERM !== undefined)
 	) {
 		if (typeof arg.command.node === "string") {
-			let command = await tg.Command.withReferent(
-				arg.command as tg.Referent<tg.Command.Id>,
-			).object();
+			let command = await tg.Command.withId(arg.command.node).object();
 			let env = { ...command.env };
 			let changed = false;
 			for (let name of ["COLORTERM", "TERM"] as const) {
@@ -757,41 +749,14 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 
 async function checkoutArtifacts(
 	command: tg.Command.Object,
-	options: tg.Referent.Options,
 ): Promise<Map<tg.Artifact.Id, string>> {
-	let artifacts = new Map<tg.Artifact.Id, tg.Referent<tg.Artifact.Id>>();
+	let artifacts = new Set<tg.Artifact.Id>();
 	for (let object of tg.Command.Object.children(command)) {
-		if (!tg.Artifact.is(object)) {
-			continue;
-		}
-		let referent = tg.Object.toReferent(object);
-		referent.options ??= {};
-
-		if (
-			(referent.options.location === undefined ||
-				referent.options.location === null) &&
-			options.location !== undefined
-		) {
-			referent.options.location = options.location;
-		}
-		let existing = artifacts.get(object.id);
-		if (existing === undefined) {
-			artifacts.set(object.id, referent);
-		} else {
-			existing.options ??= {};
-
-			if (
-				(existing.options.location === undefined ||
-					existing.options.location === null) &&
-				referent.options.location !== undefined
-			) {
-				existing.options.location = referent.options.location;
-			}
-		}
+		if (tg.Artifact.is(object)) artifacts.add(object.id);
 	}
 	let output = new Map<tg.Artifact.Id, string>();
 	if (artifacts.size > 0) {
-		let nodes = [...artifacts.values()];
+		let nodes = [...artifacts].map((node) => ({ node }));
 		let stream = await tg.client.checkout({
 			dependencies: true,
 			force: false,

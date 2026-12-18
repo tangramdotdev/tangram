@@ -211,7 +211,7 @@ async fn get_node(
 		tg::get::Node::Id(id) if id.kind().is_object() => {
 			let object = id.try_into()?;
 			let referent = tg::Referent::new(object, options.clone());
-			let object = tg::Object::with_referent(referent);
+			let object = tg::Object::with_id(referent.node);
 			tangram_cli_viewer::Item::Value(object.into())
 		},
 		tg::get::Node::Id(id) => match id.kind() {
@@ -301,7 +301,7 @@ async fn get_node(
 		tg::get::Node::Pointer(pointer) => {
 			let graph = pointer.graph.clone();
 			let referent = tg::Referent::new(graph, options.clone());
-			let graph = tg::Graph::with_referent(referent);
+			let graph = tg::Graph::with_id(referent.node);
 			tangram_cli_viewer::Item::Value(tg::Object::from(graph).into())
 		},
 	};

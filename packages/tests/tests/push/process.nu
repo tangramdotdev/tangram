@@ -70,7 +70,7 @@ export def test [path: string, ...args] {
 	if "--process-children" in $args {
 		for child in $children {
 			let output = tg get $child.process | from json
-			if (($output.output?.node? | describe) | str starts-with 'record') {
+			if (($output.output? | describe) | str starts-with 'record') {
 				if $output.output.kind == "object" {
 					tg --url $remote.url get $output.output.value --pretty
 				}

@@ -183,7 +183,7 @@ async fn spawn_metadata_uses_native_types() {
 			],
 			"cwd": "/tmp",
 			"env": {"EXAMPLE": {"kind": "value", "value": true}},
-			"executable": {"node": {"path": "/bin/echo"}},
+			"executable": {"path": "/bin/echo"},
 			"host": "aarch64-darwin",
 			"user": "test"
 		}},

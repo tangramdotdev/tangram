@@ -405,12 +405,8 @@ export class Process<O extends tg.Value = tg.Value> {
 		return tg.property(async (client = tg.client) => {
 			await this.load(client);
 			let referent = this.#state!.command;
-			let options = {
-				...referent.options,
-			};
-
 			if (typeof referent.node === "string") {
-				return tg.Command.withReferent({ node: referent.node, options });
+				return tg.Command.withId(referent.node);
 			}
 			return referent.node;
 		});

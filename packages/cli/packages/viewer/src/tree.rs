@@ -1615,7 +1615,7 @@ impl Tree {
 						let target = match target.node {
 							tg::Either::Left(id) => {
 								let referent = tg::Referent::new(id, target_options);
-								tg::tag::Target::Object(tg::Object::with_referent(referent))
+								tg::tag::Target::Object(tg::Object::with_id(referent.node))
 							},
 							tg::Either::Right(id) => {
 								let referent = tg::Referent::new(id, target_options);
@@ -1703,7 +1703,7 @@ impl Tree {
 		let item = match item {
 			tg::get::Node::Id(id) if id.kind().is_object() => {
 				let id = id.try_into()?;
-				let object = tg::Object::with_referent(tg::Referent::new(id, options.clone()));
+				let object = tg::Object::with_id(id);
 				Item::Value(object.into())
 			},
 			tg::get::Node::Id(id) if matches!(id.kind(), tg::id::Kind::Process) => {
@@ -1717,7 +1717,7 @@ impl Tree {
 			},
 			tg::get::Node::Pointer(pointer) => {
 				let graph = pointer.graph.clone();
-				let graph = tg::Graph::with_referent(tg::Referent::new(graph, options.clone()));
+				let graph = tg::Graph::with_id(graph);
 				Item::Value(tg::Object::from(graph).into())
 			},
 		};

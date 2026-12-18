@@ -16,7 +16,6 @@ struct Inner {
 	id: Option<tg::object::Id>,
 	#[debug(ignore)]
 	load: Option<Shared<tg::Result<Option<tg::object::Object>>>>,
-	location: Option<tg::Location>,
 	object: Option<tg::object::Object>,
 	#[debug(ignore)]
 	store: Option<StoreTask>,
@@ -44,7 +43,6 @@ impl State {
 		Self(Arc::new(RwLock::new(Inner {
 			id,
 			load: None,
-			location: None,
 			object,
 			store: None,
 			stored,
@@ -56,7 +54,6 @@ impl State {
 		Self(Arc::new(RwLock::new(Inner {
 			id: Some(id.into()),
 			load: None,
-			location: None,
 			object: None,
 			store: None,
 			stored: true,
@@ -68,7 +65,6 @@ impl State {
 		Self(Arc::new(RwLock::new(Inner {
 			id: None,
 			load: None,
-			location: None,
 			object: Some(object.into()),
 			store: None,
 			stored: false,
@@ -197,7 +193,7 @@ impl State {
 
 	pub(crate) fn finish_store(&self) {
 		let mut inner = self.0.write().unwrap();
-		inner.location = None;
+
 		inner.stored = true;
 	}
 
@@ -209,24 +205,8 @@ impl State {
 		self.0.write().unwrap().stored = stored;
 	}
 
-	pub fn set_location(&self, location: Option<tg::Location>) {
-		self.0.write().unwrap().location = location;
-	}
-
-	pub fn inherit_location(&self, location: Option<&tg::Location>) {
-		let mut inner = self.0.write().unwrap();
-		if inner.location.is_none() {
-			inner.location = location.cloned();
-		}
-	}
-
 	pub fn set_object(&self, object: impl Into<tg::object::Object>) {
 		self.0.write().unwrap().object.replace(object.into());
-	}
-
-	#[must_use]
-	pub fn location(&self) -> Option<tg::Location> {
-		self.0.read().unwrap().location.clone()
 	}
 
 	#[must_use]
@@ -299,7 +279,7 @@ impl State {
 	pub async fn try_load_with_arg_with_instance<I>(
 		&self,
 		instance: &I,
-		mut arg: tg::object::get::Arg,
+		arg: tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::Object>>
 	where
 		I: tg::Instance,
@@ -314,9 +294,6 @@ impl State {
 				(false, task.clone())
 			} else {
 				let id = inner.id.clone().unwrap();
-				if arg.location.is_none() {
-					arg.location = inner.location.clone().map(Into::into);
-				}
 				let instance = instance.clone();
 				let state = self.clone();
 				let task =

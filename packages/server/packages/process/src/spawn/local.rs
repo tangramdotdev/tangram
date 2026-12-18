@@ -405,7 +405,7 @@ impl Component {
 				(host, tg::Either::Left(Box::new(command)))
 			},
 			tg::Either::Right(id) => {
-				let command = tg::Command::with_referent(command.clone());
+				let command = tg::Command::with_id(command.node.clone());
 				self.spawn_process_load_command(session, &command).await?;
 				let data = command.data_with_instance(session).await?;
 				(data.host, tg::Either::Right(id.clone()))
@@ -434,9 +434,9 @@ impl Component {
 		let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
 		if session
 			.verify(
-				tangram_server_core::verify::Arg::new(
-					command.to_referent().map(tg::object::Id::from),
-				)
+				tangram_server_core::verify::Arg::new(tg::Referent::with_node(
+					tg::object::Id::from(command.id()),
+				))
 				.required(permissions)
 				.storage(storage),
 			)

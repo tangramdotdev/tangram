@@ -81,5 +81,4 @@ for referent in [$result.data.command.node.args.0.value.value $result.data.comma
 	success (tg --token $owner.token get --depth inf $referent | complete) 'inline command object references must authorize their subtrees'
 }
 let stdin = $result.data.command.node.stdin
-let stdin = $stdin.node
 success (tg --token $owner.token cat $stdin | complete) 'the inline command stdin must authorize its blob'
