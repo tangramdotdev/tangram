@@ -5,6 +5,8 @@ use ../../util/test.nu *
 for case in [
 	{ time: '2026-01-01T00:01:01Z', reuse: false },
 	{ time: '2026-01-01T00:01:21Z', reuse: true },
+	# The process starts at 40s, so permissions cached during checkout expire at 100s.
+	{ time: '2026-01-01T00:01:41Z', reuse: false },
 ] {
 	let root_token = random chars
 	let server = server spawn --now '2026-01-01T00:00:00Z' --config {
