@@ -1,14 +1,10 @@
 # Configure the local cloud server and run it in the foreground.
 def main [
-	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
+	--bootstrap # Use the caller’s environment when invoked through Tangram.
 ] {
-	let build_args = ['build', '--release', '--all-features', '--bin', 'tangram']
-	if $bootstrap {
-		cargo ...$build_args
-	} else {
-		tg run --build ./build.tg.ts#dev -- cargo ...$build_args
-	}
-	let target = cargo metadata --format-version 1 --no-deps | from json | get target_directory
+	let build_args = ['build', '--locked', '--release', '--all-features', '--bin', 'tangram']
+	cargo ...$build_args
+	let target = cargo metadata --locked --format-version 1 --no-deps | from json | get target_directory
 	let tangram = $target | path join release tangram
 
 	let config = {

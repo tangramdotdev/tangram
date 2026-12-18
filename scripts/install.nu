@@ -3,13 +3,21 @@
 const repository_path = path self '../'
 
 # Build and install the CLI or update a running systemd unit.
-def main [
-	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
-	--dev # Use the dev profile instead of the release profile.
+def --wrapped main [
+	--bootstrap # Use the caller’s environment when invoked through Tangram.
+	--dev # Use the dev profile and enable all features unless a feature flag is given.
+	--help(-h) # Show the command's help.
 	--directory: path # The directory in which to install the CLI, which is ~/.tangram/bin by default.
 	--unit: string # Replace the running unit's executable with sudo and restart the unit.
 	--url: string # Also require the restarted server to answer a health check at this URL.
+	...features: string # Cargo's --features (-F), --all-features, and --no-default-features flags.
 ] {
+	if $help { return (help main) }
+	for flag in $features {
+		if ($flag | str starts-with '-') and $flag !~ '^(-F.*|--features(=.*)?|--all-features|--no-default-features)$' {
+			error make { msg: $"unknown install flag ($flag)" }
+		}
+	}
 	if $directory != null and $unit != null {
 		error make { msg: '--directory and --unit cannot be passed together' }
 	}
@@ -25,7 +33,7 @@ def main [
 	# Find the executable that the build creates, and reject a unit that runs it, because the build replaces it before the unit can be checked and rolled back.
 	cd $repository_path
 	let profile = if $dev { 'debug' } else { 'release' }
-	let target_path = cargo metadata --format-version 1 --no-deps | from json | get target_directory
+	let target_path = cargo metadata --locked --format-version 1 --no-deps | from json | get target_directory
 	let source_path = $target_path | path join $profile tangram
 	if $target != null and ($target.executable | path expand) == ($source_path | path expand) {
 		error make { msg: $"($target.unit) runs the build's output at ($source_path), so build and restart the unit instead" }
@@ -34,13 +42,10 @@ def main [
 	# Build the CLI.
 	let profile_args = if $dev { ['--profile', 'dev'] } else { ['--release'] }
 	let commit = python3 scripts/version.py | str trim
-	let build_args = ['build', '--all-features', ...$profile_args, '--package', 'tangram_cli', '--bin', 'tangram']
+	let feature_args = if $dev and ($features | is-empty) { ['--all-features'] } else { $features }
+	let build_args = ['build', '--locked', ...$feature_args, ...$profile_args, '--package', 'tangram_cli', '--bin', 'tangram']
 	with-env { TANGRAM_CLI_COMMIT_HASH: $commit } {
-		if $bootstrap {
-			cargo ...$build_args
-		} else {
-			tg run --build ./build.tg.ts#dev -- cargo ...$build_args
-		}
+		cargo ...$build_args
 	}
 
 	if $target != null {

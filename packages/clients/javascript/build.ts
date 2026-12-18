@@ -25,12 +25,9 @@ let libraryPath = resolve(targetPath, profilePath, libraryName);
 let nativeName = `tangram_javascript_native.${process.platform}-${process.arch}.node`;
 
 if (!args["skip-extension-build"]) {
-	let [command, ...prefix] = args.bootstrap
-		? ["cargo"]
-		: ["tg", "run", "--build", "./build.tg.ts#dev", "--", "cargo"];
-	await run(command, [
-		...prefix,
+	await run("cargo", [
 		"build",
+		"--locked",
 		"--manifest-path",
 		resolve(packagePath, "native/Cargo.toml"),
 		"--profile",
@@ -38,11 +35,12 @@ if (!args["skip-extension-build"]) {
 	]);
 }
 await prepareOutput();
-await run(
-	"tsc",
-	["--incremental", "--tsBuildInfoFile", "dist/.tsbuildinfo"],
-	packagePath,
-);
+const tsc = ["--incremental", "--tsBuildInfoFile", "dist/.tsbuildinfo"];
+if (args.bootstrap) {
+	await run("bun", ["run", "tsc", ...tsc], packagePath);
+} else {
+	await run("tsc", tsc, packagePath);
+}
 let outputPath = resolve(packagePath, "dist/host", nativeName);
 await mkdir(dirname(outputPath), { recursive: true });
 await cp(libraryPath, outputPath);

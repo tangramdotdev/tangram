@@ -1,46 +1,23 @@
-import { context } from "../context.tg.ts";
+import { context, nu } from "../context.tg.ts";
 
-export const databases = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
-	await tg.run`nu scripts/cloud/databases.nu "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
+export const databases = (...args: string[]) =>
+	nu("scripts/cloud/databases.nu", args);
+
+export const deinit = async (...flags: string[]) => {
+	const { args, cwd, env } = await context(".", flags);
+	await tg.run({
+		args: ["scripts/cloud/deinit.nu", ...args],
+		cwd,
+		env,
+		executable: "nu",
+	});
 };
 
-export const deinit = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
-	await tg.run`nu scripts/cloud/deinit.nu "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
+export const init = (...args: string[]) =>
+	nu("scripts/cloud/init.nu", args);
 
-export const init = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
-	await tg.run`nu scripts/cloud/init.nu "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
+export const runner = (...args: string[]) =>
+	nu("scripts/cloud/runner.nu", args);
 
-export const runner = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
-	await tg.run`nu scripts/cloud/runner.nu "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
-
-export const server = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
-	await tg.run`nu scripts/cloud/server.nu "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
+export const server = (...args: string[]) =>
+	nu("scripts/cloud/server.nu", args);

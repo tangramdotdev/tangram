@@ -50,14 +50,6 @@ export type BuildOptions = {
 	retry?: boolean | undefined;
 };
 
-export type RunOptions = {
-	/** Variables to set in the command's environment. */
-	env?: Record<string, string | undefined> | undefined;
-
-	/** Retry failed builds. */
-	retry?: boolean | undefined;
-};
-
 /** Build an export of a module with an arg, and get the ID of its output. */
 export const build = async (
 	module: string,
@@ -135,14 +127,22 @@ export const checkout = async (artifact: Artifact, path: string) => {
 	});
 };
 
-/** Run a command on the host, such as the one that a build created, printing its output. */
-export const run = async (command: string, options: RunOptions = {}) => {
-	await process_.exec(
-		bootstrap.enabled
-			? ["bash", "-euo", "pipefail", "-c", command]
-			: ["tg", "run", ...(options.retry === true ? ["--retry"] : []), command],
-		{ env: options.env },
+/** Run a host export that returns a directory in the store. */
+export const compile = async (arg: Value, retry = false) => {
+	if (bootstrap.enabled)
+		return new Artifact(await bootstrap.build("./build.tg.ts", "release", arg));
+	const output = await process_.text(
+		[
+			"tg",
+			"run",
+			...(retry ? ["--retry"] : []),
+			"--arg-value",
+			serialize(arg),
+			"./build.tg.ts#release",
+		],
+		{ env: { TGRUSTC_RETRY: retry ? "1" : "0" } },
 	);
+	return new Artifact(reference(output));
 };
 
 /** Write a value in Tangram's value syntax. */

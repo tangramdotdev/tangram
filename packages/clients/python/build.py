@@ -43,17 +43,14 @@ def main():
         check=True,
     )
     # Build the extension for its host interpreter rather than the embedded runtime.
-    prefix = (
-        [] if args.bootstrap else ["tg", "run", "--build", "./build.tg.ts#dev", "--"]
-    )
     with environment():
         subprocess.run(
             [
-                *prefix,
                 str(python),
                 "-m",
                 "maturin",
                 "develop",
+                "--locked",
                 "--manifest-path",
                 "packages/clients/python/native/Cargo.toml",
                 "--profile",

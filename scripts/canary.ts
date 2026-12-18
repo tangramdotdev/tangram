@@ -9,7 +9,7 @@ const hash = (await $`python3 scripts/version.py`).text().trim();
 
 // Compile each target with Cargo alone, or with the release's compilation, whose files replace Cargo's.
 if (process.argv.includes("--bootstrap")) {
-	await $`cargo build --release --target aarch64-apple-darwin --target aarch64-unknown-linux-gnu --target x86_64-apple-darwin --target x86_64-unknown-linux-gnu`.env(
+	await $`cargo build --locked --release --target aarch64-apple-darwin --target aarch64-unknown-linux-gnu --target x86_64-apple-darwin --target x86_64-unknown-linux-gnu`.env(
 		{
 			...process.env,
 			TANGRAM_CLI_COMMIT_HASH: hash,

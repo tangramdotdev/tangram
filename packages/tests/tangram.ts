@@ -1,8 +1,8 @@
-import { context } from "../../scripts/context.tg.ts";
+import { context, nu } from "../../scripts/context.tg.ts";
 import { task } from "../../scripts/task.tg.ts";
 
-export const check = async () => {
-	const { cwd, env } = await context("packages/tests");
+export const check = async (...args: string[]) => {
+	const { cwd, env } = await context("packages/tests", args);
 	await task(
 		"tests",
 		"check",
@@ -12,8 +12,8 @@ export const check = async () => {
 	);
 };
 
-export const format = async () => {
-	const { cwd, env } = await context("packages/tests");
+export const format = async (...args: string[]) => {
+	const { cwd, env } = await context("packages/tests", args);
 	await task(
 		"tests",
 		"format",
@@ -23,29 +23,17 @@ export const format = async () => {
 	);
 };
 
-export const clean = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
-	await tg.run`nu packages/tests/clean.nu "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
+export const clean = async (...flags: string[]) => {
+	const { args, cwd, env } = await context(".", flags);
+	await tg.run({
+		args: ["packages/tests/clean.nu", ...args],
+		cwd,
+		env,
+		executable: "nu",
+	});
 };
 
-export const databases = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
-	await tg.run`nu packages/tests/databases.nu "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
+export const databases = (...args: string[]) =>
+	nu("packages/tests/databases.nu", args);
 
-export const test = async (...args: Array<string>) => {
-	const { cwd, env } = await context();
-	await tg.run`nu packages/tests/test.nu "$@"`
-		.executable("sh")
-		.args(["--", ...args])
-		.cwd(cwd)
-		.env(env);
-};
+export const test = (...args: string[]) => nu("packages/tests/test.nu", args);

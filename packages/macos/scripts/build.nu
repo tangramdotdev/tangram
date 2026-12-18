@@ -3,7 +3,7 @@
 use ./identifiers.nu
 
 def main [
-	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
+	--bootstrap # Use the caller’s environment when invoked through Tangram.
 	--cargo-target-dir: path
 	--tangram: path # A prebuilt tangram executable for this Mac's architecture to embed instead of building one with Cargo.
 	--vfs-provider: path # A prebuilt libtangram_vfs_provider.a for this Mac's architecture to link instead of building one with Cargo.
@@ -61,12 +61,8 @@ def main [
 		^install -m 644 $provider_path ($library_search_path | path join libtangram_vfs_provider.a)
 	} else {
 		let profile_args = if $release { ['--release'] } else { [] }
-		let build_args = ['build', ...$profile_args, '-p', 'tangram_cli', '-p', 'tangram_vfs_provider']
-		if $bootstrap {
-			cargo ...$build_args
-		} else {
-			tg run --build ./build.tg.ts#dev -- cargo ...$build_args
-		}
+		let build_args = ['build', '--locked', ...$profile_args, '-p', 'tangram_cli', '-p', 'tangram_vfs_provider']
+		cargo ...$build_args
 	}
 
 	xcodegen generate --spec $project_spec

@@ -19,4 +19,5 @@
 		"types": ["node"],
 		"verbatimModuleSyntax": true,
 	},
+	"include": ["src"],
 }
