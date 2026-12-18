@@ -22,8 +22,7 @@ let parent_data = $process_data | merge {
 	children: [
 		{
 			cached: false,
-			options: {},
-			process: $child,
+			id: $child,
 		},
 	],
 }

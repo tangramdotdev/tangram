@@ -83,7 +83,7 @@ assert equal $outcome.output 42
 # The remote should record the child under the parent.
 let parents = tg --url $remote.url --token $root_token process children $grandparent | from json
 assert equal ($parents | length) 1
-let parent = $parents | get 0.process | split row '?' | first
+let parent = $parents | get 0.id
 let children = tg --url $remote.url --token $root_token process children $parent | from json
 assert equal ($children | length) 1
 assert (($children | get 0 | get -o cached) == true) "the child should be a cache hit"

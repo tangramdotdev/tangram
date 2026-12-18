@@ -17,7 +17,6 @@ pub struct Solutions {
 
 #[derive(Clone)]
 pub struct Solution {
-	pub candidate_options: ObjectOptions,
 	pub referent: Option<tg::Referent<tg::graph::data::Edge<tg::object::Id>>>,
 	pub referrers: Vec<Referrer>,
 }
@@ -182,25 +181,6 @@ impl ObjectOptions {
 	pub fn from_reference(reference: &tg::Reference) -> Self {
 		Self {
 			location: reference.options().location.clone(),
-		}
-	}
-
-	#[must_use]
-	pub fn with_location(location: Option<tg::Location>) -> Self {
-		let location = location.map(Into::into);
-		Self { location }
-	}
-
-	#[must_use]
-	pub fn from_referent_options(options: &tg::referent::Options) -> Self {
-		Self {
-			location: options.location.clone().map(Into::into),
-		}
-	}
-
-	pub fn inherit(&mut self, parent: &Self) {
-		if self.location.is_none() {
-			self.location.clone_from(&parent.location);
 		}
 	}
 }

@@ -28,11 +28,11 @@ let outcome = tg wait $a_process | from json
 assert equal $outcome.exit 0
 tg index
 let a_children = tg process children $a_process | from json
-let c_process = $a_children.0.process | referent node
-let b_process = $a_children.1.process | referent node
+let c_process = $a_children.0.id
+let b_process = $a_children.1.id
 let b_children = tg process children $b_process | from json
-let e_process = $b_children.0.process | referent node
-let d_process = $b_children.1.process | referent node
+let e_process = $b_children.0.id
+let d_process = $b_children.1.id
 
 # Tag b and d.
 tg tag b $b_process

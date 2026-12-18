@@ -6,6 +6,7 @@ use {
 	std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
 	tangram_client::prelude::*,
 	tangram_util::iter::Ext as _,
+	tg::process::data::CommandExt as _,
 };
 
 mod goals;
@@ -908,7 +909,7 @@ impl Graph {
 				children
 					.iter()
 					.filter_map(|child| {
-						let child = child.process.node.clone();
+						let child = child.id.clone();
 						let child_index = self.nodes.ensure(child.into());
 						let parent = Parent::Process(index);
 						self.insert_local_edge(parent, child_index);

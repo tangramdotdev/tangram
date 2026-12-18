@@ -40,8 +40,8 @@ let path = artifact {
         async def default():
             assert await tg.command(pkg.read).build() == 42
             assert await tg.command(pkg.read_child).build() == 42
-            referent = await tg.Command.python(pkg.read, [])
-            module = (await referent.node.args)[4].value
+            command = await tg.Command.python(pkg.read, [])
+            module = (await command.args)[4].value
             assert all(module.referent.options.get(key) is None for key in ("id", "name", "path", "tag"))
             assert tg.host.magic(renamed)["export"] == "renamed"
             assert await tg.command(renamed, "hello").build() == "hello sync"
@@ -50,16 +50,16 @@ let path = artifact {
                 assert await tg.command(child).arg(tg.Command.Value.string(flag), value).build() == [flag, expected]
                 assert await tg.command(child).build().arg(tg.Command.Value.string(flag), value) == [flag, expected]
                 assert await tg.command(child).arg(tg.Command.Value.string(flag), value).build().run() == [flag, expected]
-                referent = await tg.Command.python(child, [tg.Command.Value.string(flag), value])
-                assert await referent.node.run() == [flag, expected]
+                command = await tg.Command.python(child, [tg.Command.Value.string(flag), value])
+                assert await command.run() == [flag, expected]
             shared = asyncio.sleep(0, result={"value": 42})
             builder = tg.command(child, shared).arg(shared, tg.Command.Value.string("raw"))
             output = await builder.build()
             assert output == [{"value": 42}, {"value": 42}, "raw"]
             output = await builder.build().arg(True)
             assert output == [{"value": 42}, {"value": 42}, "raw", True]
-            referent = await tg.Command.python(child, [None])
-            assert await referent.node.run().arg("extra") == [None, "extra"]
+            command = await tg.Command.python(child, [None])
+            assert await command.run().arg("extra") == [None, "extra"]
             print("Python function commands completed")
     '
     'helper.tg.py': '

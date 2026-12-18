@@ -32,7 +32,7 @@ pub(super) struct Output {
 struct TryGetCachedProcessWithMismatchedChecksumLocalArg<'a> {
 	candidate_indices: &'a [usize],
 	candidates: &'a [Candidate],
-	command: &'a tg::Referent<tg::command::Id>,
+
 	cycle: &'a mut Option<tg::process::Id>,
 	public: bool,
 	spawn_arg: &'a tg::process::spawn::Arg,
@@ -65,7 +65,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
-		command: &tg::Referent<tg::command::Id>,
+		command: &tg::command::Id,
 		candidate: Option<&tg::process::Id>,
 	) -> tg::Result<Option<super::local::Output>> {
 		match self
@@ -87,7 +87,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
-		command: &tg::Referent<tg::command::Id>,
+		command: &tg::command::Id,
 		candidate: Option<&tg::process::Id>,
 	) -> tg::Result<Option<super::local::Output>> {
 		let public = arg.public && arg.cached == Some(true);
@@ -96,7 +96,7 @@ impl Component {
 		let candidates = session
 			.server
 			.index
-			.try_get_cached_processes(&command.node.clone().into())
+			.try_get_cached_processes(&command.clone().into())
 			.await
 			.map_err(|error| {
 				tg::error!(!error, "failed to query the index for cached processes")
@@ -145,7 +145,6 @@ impl Component {
 		let mismatched_arg = TryGetCachedProcessWithMismatchedChecksumLocalArg {
 			candidate_indices: &mismatched_checksum_candidate_indices,
 			candidates: &candidates,
-			command,
 			cycle: &mut cycle,
 			public,
 			spawn_arg: arg,
@@ -217,7 +216,8 @@ impl Component {
 					cycle.get_or_insert_with(|| id.clone());
 					continue;
 				}
-				let output = Self::cached_process_output(id.clone(), data.clone());
+				let output =
+					Self::cached_process_output(id.clone(), data.clone(), arg.name.clone());
 				if let Some(output) = self
 					.acquire_cached_process_lease(session, output)
 					.boxed()
@@ -291,7 +291,6 @@ impl Component {
 		let TryGetCachedProcessWithMismatchedChecksumLocalArg {
 			candidate_indices,
 			candidates,
-			command,
 			cycle,
 			public,
 			spawn_arg,
@@ -328,11 +327,10 @@ impl Component {
 				)
 				.await?;
 				let host = data.host.clone();
-				let output =
-					Box::pin(self.create_mismatched_checksum_process(
-						session, spawn_arg, command, &host, data,
-					))
-					.await?;
+				let output = Box::pin(
+					self.create_mismatched_checksum_process(session, spawn_arg, &host, data),
+				)
+				.await?;
 
 				return Ok(Some(output));
 			}
@@ -634,7 +632,11 @@ impl Component {
 		Ok(process.is_some())
 	}
 
-	fn cached_process_output(id: tg::process::Id, data: tg::process::Data) -> super::local::Output {
+	fn cached_process_output(
+		id: tg::process::Id,
+		data: tg::process::Data,
+		name: tg::process::Name,
+	) -> super::local::Output {
 		super::local::Output {
 			allocation: None,
 			open: None,
@@ -643,6 +645,7 @@ impl Component {
 			id: Some(id),
 			lease: None,
 			link_parent: false,
+			name,
 			parent: None,
 			parent_sandbox: None,
 			process_token: None,
@@ -656,7 +659,6 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
-		command: &tg::Referent<tg::command::Id>,
 		host: &str,
 		source: tg::process::Data,
 	) -> tg::Result<super::local::Output> {
@@ -699,7 +701,7 @@ impl Component {
 			cacheable: true,
 			checksum,
 			children: source.children,
-			command: tg::Referent::new(source.command.node, command.options.clone()),
+			command: source.command,
 			created_at: now,
 			creator,
 			debug: arg.debug.clone(),
@@ -745,6 +747,7 @@ impl Component {
 			id: Some(id),
 			lease: None,
 			link_parent: false,
+			name: arg.name.clone(),
 			parent: None,
 			parent_sandbox: None,
 			process_token: None,

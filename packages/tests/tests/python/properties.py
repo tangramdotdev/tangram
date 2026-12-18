@@ -24,14 +24,12 @@ async def main():
             await sandbox.reload(client)
             executable = await tg.File.new("#!/bin/sh\nexit 0\n", executable=True)
             await executable.store(client)
-            command = tg.Referent(
-                {
-                    "executable": {
-                        "artifact": executable.id,
-                    },
-                    "host": tg.host.current,
-                }
-            )
+            command = {
+                "executable": {
+                    "artifact": executable.id,
+                },
+                "host": tg.host.current,
+            }
             output = await tg.last_output(
                 await client.spawn_process(
                     {

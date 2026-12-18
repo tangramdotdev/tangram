@@ -31,13 +31,14 @@ export let setProcess = (newProcess: typeof process) => {
 };
 
 export class Process<O extends tg.Value = tg.Value> {
+	#cached: boolean | null;
 	#connection: attach.Connection | null;
 	#id: number | tg.Process.Id;
 	#lease: string | null;
 	#location: tg.Location.Arg | null;
+	#name: tg.Process.Name;
 	#outcome: tg.Process.Outcome | null;
 	#owned: boolean;
-	#options: tg.Referent.Options;
 	#promise: Promise<tg.Process.Outcome> | null;
 	#state: tg.Process.State | null;
 	#stderr: tg.Process.Stdio.Reader;
@@ -226,22 +227,26 @@ export class Process<O extends tg.Value = tg.Value> {
 				args: (a, b) => [...(a ?? []), ...(b ?? [])],
 				env: tg.Command.Arg.Env.reduce,
 				mounts: "append",
+				name: (current, next) =>
+					typeof next === "string" &&
+					typeof current === "object" &&
+					current !== null
+						? { ...current, custom: next }
+						: next,
 				ports: "append",
 			},
 		});
 	}
 
-	static async spawnArg(...args: tg.Args<tg.Process.Arg>): Promise<{
-		arg: tg.Process.Spawn.Arg;
-		options: tg.Referent.Options;
-	}> {
+	static async spawnArg(
+		...args: tg.Args<tg.Process.Arg>
+	): Promise<tg.Process.Spawn.Arg> {
 		return await spawn.spawnArg(...args);
 	}
 
-	static async spawnArgFromResolved(arg: tg.Process.ArgObject): Promise<{
-		arg: tg.Process.Spawn.Arg;
-		options: tg.Referent.Options;
-	}> {
+	static async spawnArgFromResolved(
+		arg: tg.Process.ArgObject,
+	): Promise<tg.Process.Spawn.Arg> {
 		return await spawn.spawnArgFromResolved(arg);
 	}
 
@@ -251,9 +256,8 @@ export class Process<O extends tg.Value = tg.Value> {
 
 	static async spawnUnsandboxed<O extends tg.Value = tg.Value>(
 		arg: tg.Process.Spawn.Arg,
-		options?: tg.Referent.Options | null,
 	): Promise<tg.Process<O>> {
-		return await spawn.spawnUnsandboxed<O>(arg, options);
+		return await spawn.spawnUnsandboxed<O>(arg);
 	}
 
 	static async waitUnsandboxed(
@@ -285,9 +289,8 @@ export class Process<O extends tg.Value = tg.Value> {
 
 	static async spawnSandboxed<O extends tg.Value = tg.Value>(
 		arg: tg.Process.Spawn.Arg,
-		options?: tg.Referent.Options | null,
 	): Promise<tg.Process<O>> {
-		return await spawn.spawnSandboxed<O>(arg, options);
+		return await spawn.spawnSandboxed<O>(arg);
 	}
 
 	constructor(arg: tg.Process.ConstructorArg) {
@@ -295,7 +298,8 @@ export class Process<O extends tg.Value = tg.Value> {
 		this.#id = arg.id;
 		this.#lease = arg.lease ?? null;
 		this.#location = arg.location ?? null;
-		this.#options = arg.options ?? {};
+		this.#cached = arg.cached ?? null;
+		this.#name = arg.name ?? {};
 		this.#state = arg.state ?? null;
 		this.#stdioPromise = arg.stdioPromise ?? null;
 		this.#promise =
@@ -318,13 +322,6 @@ export class Process<O extends tg.Value = tg.Value> {
 		this.#stdin.setProcess(this);
 		this.#stdout.setProcess(this);
 		this.#stderr.setProcess(this);
-		if (this.#state !== null) {
-			let location =
-				this.#location === null
-					? null
-					: tg.Location.Arg.toLocation(this.#location);
-			tg.Process.State.inheritLocation(this.#state, location);
-		}
 	}
 
 	get state(): tg.Process.State | null {
@@ -359,7 +356,6 @@ export class Process<O extends tg.Value = tg.Value> {
 				? null
 				: tg.Location.Arg.fromLocation(output.location);
 		this.#state = tg.Process.State.fromData(output.data);
-		tg.Process.State.inheritLocation(this.#state, output.location ?? null);
 	}
 
 	/** Reload the process's state. */
@@ -384,6 +380,16 @@ export class Process<O extends tg.Value = tg.Value> {
 		return this.#connection;
 	}
 
+	/** Whether this spawn reused a cached process. */
+	get cached(): boolean | null {
+		return this.#cached;
+	}
+
+	/** The name given to this process at spawn. */
+	get name(): tg.Process.Name {
+		return this.#name;
+	}
+
 	/** Get this process's ID. */
 	get id(): number | tg.Process.Id {
 		return this.#id;
@@ -394,21 +400,12 @@ export class Process<O extends tg.Value = tg.Value> {
 		return this.#location ?? null;
 	}
 
-	inheritLocation(location: tg.Location.Arg | null): void {
-		if (this.#location === null) {
-			this.#location = location;
-		}
-	}
-
 	/** Get this process's command. */
 	get command(): tg.Property<tg.Command.Data | tg.Command> {
 		return tg.property(async (client = tg.client) => {
 			await this.load(client);
-			let referent = this.#state!.command;
-			if (typeof referent.node === "string") {
-				return tg.Command.withId(referent.node);
-			}
-			return referent.node;
+			let command = this.#state!.command;
+			return typeof command === "string" ? tg.Command.withId(command) : command;
 		});
 	}
 
@@ -669,12 +666,14 @@ export class Process<O extends tg.Value = tg.Value> {
 	/** Wait for this process to exit and return the output. */
 	async output(): Promise<O> {
 		let outcome = await this.wait();
-
+		const { custom, ...rest } = this.#name;
+		const options: tg.Referent.Options = {
+			...rest,
+			...(custom === undefined || custom === null ? {} : { name: custom }),
+		};
 		if (outcome.error !== null) {
 			let error = outcome.error;
-			const options = {
-				...this.#options,
-			};
+
 			const source = {
 				node: error,
 				options,
@@ -682,8 +681,8 @@ export class Process<O extends tg.Value = tg.Value> {
 			const values: { [key: string]: string } = {
 				id: String(this.id),
 			};
-			if (this.#options.name !== undefined && this.#options.name !== null) {
-				values.name = this.#options.name;
+			if (custom !== undefined && custom !== null) {
+				values.name = custom;
 			}
 			throw tg.error.sync("the child process failed", {
 				source,
@@ -696,13 +695,13 @@ export class Process<O extends tg.Value = tg.Value> {
 			);
 			const source = {
 				node: error,
-				options: this.#options,
+				options,
 			};
 			const values: { [key: string]: string } = {
 				id: String(this.id),
 			};
-			if (this.#options.name !== undefined && this.#options.name !== null) {
-				values.name = this.#options.name;
+			if (custom !== undefined && custom !== null) {
+				values.name = custom;
 			}
 			throw tg.error.sync("the child process failed", {
 				source,
@@ -715,13 +714,13 @@ export class Process<O extends tg.Value = tg.Value> {
 			);
 			const source = {
 				node: error,
-				options: this.#options,
+				options,
 			};
 			const values: { [key: string]: string } = {
 				id: String(this.id),
 			};
-			if (this.#options.name !== undefined && this.#options.name !== null) {
-				values.name = this.#options.name;
+			if (custom !== undefined && custom !== null) {
+				values.name = custom;
 			}
 			throw tg.error.sync(
 				`the child process exited with signal ${outcome.exit - 128}`,
@@ -1136,12 +1135,12 @@ export namespace Process {
 			this.#validate?.(arg);
 			let output = await spawn.spawnArg(...this.#args);
 			if (this.#mode === "exec") {
-				return await tg.Process.execUnsandboxed(output.arg);
+				return await tg.Process.execUnsandboxed(output);
 			}
 			if (this.#mode === "run") {
-				return run.run<O>(output.arg, output.options, arg.echo ?? false);
+				return run.run<O>(output, arg.echo ?? false);
 			}
-			return attach.spawn<O>(output.arg, output.options, this.#connection);
+			return attach.spawn<O>(output, this.#connection);
 		}
 
 		private async builderArg(
@@ -1207,11 +1206,12 @@ export namespace Process {
 	}
 
 	export type ConstructorArg = {
+		cached?: boolean;
 		connection?: attach.Connection | null;
 		id: number | tg.Process.Id;
 		lease?: string | null;
 		location?: tg.Location.Arg | null;
-		options?: tg.Referent.Options;
+		name?: tg.Process.Name;
 		outcome?: tg.Process.Outcome | null;
 		promise?: Promise<tg.Process.Outcome> | null;
 		state?: State | null;
@@ -1260,7 +1260,7 @@ export namespace Process {
 		checksum?: tg.Checksum | null;
 
 		/** The base command. */
-		command?: tg.MaybeReferent<tg.Command | tg.Command.ResolvedArg> | null;
+		command?: tg.Command | tg.Command.ResolvedArg | null;
 
 		/** The sandbox's CPU allocation. */
 		cpu?: number | tg.Sandbox.Cpu | null;
@@ -1293,7 +1293,7 @@ export namespace Process {
 		mounts?: Array<tg.Sandbox.Mount> | null;
 
 		/** The process's name. */
-		name?: string | null;
+		name?: string | tg.Process.Name | null;
 
 		/** Configure network. */
 		network?: boolean | tg.Sandbox.Network | null;
@@ -1326,8 +1326,8 @@ export namespace Process {
 	export type State = {
 		cacheable: boolean;
 		checksum: tg.Process.Checksum;
-		children: Array<tg.Process.Child> | null;
-		command: tg.Referent<tg.Command.Data | tg.Command.Id>;
+		children: Array<tg.Process> | null;
+		command: tg.Command.Data | tg.Command.Id;
 		createdAt: number;
 		debug: tg.Process.Debug | null;
 		error: tg.Error | null;
@@ -1351,12 +1351,12 @@ export namespace Process {
 		expected: tg.Checksum | null;
 	};
 
-	export type Child = {
-		cached: boolean;
-		options: tg.Referent.Options;
-		process: tg.Process;
+	export type Name = {
+		custom?: string | null;
+		id?: tg.Object.Id | null;
+		path?: string | null;
+		tag?: tg.Tag | null;
 	};
-
 	export type Debug = {
 		addr?: string | null;
 		mode?: tg.Process.Debug.Mode | null;
@@ -1366,76 +1366,39 @@ export namespace Process {
 		export type Mode = "normal" | "break" | "wait";
 	}
 
-	export namespace Child {
-		export let toData = (value: tg.Process.Child): tg.Process.Data.Child => {
-			let process = value.process.id;
-			if (typeof process !== "string") {
-				throw new Error("expected a sandboxed process id");
-			}
-			let location =
-				value.process.location === null
-					? null
-					: tg.Location.Arg.toLocation(value.process.location);
-
-			let options = {
-				...value.options,
-				...(location === null ? {} : { location }),
-			};
-			let referent = { node: process, options };
-			return {
-				cached: value.cached,
-				process: tg.Referent.toDataString(referent, (id) => id),
-			};
-		};
-
-		export let fromData = (data: tg.Process.Data.Child): tg.Process.Child => {
-			let referent = tg.Referent.fromDataString(
-				data.process,
-				(id) => id as tg.Process.Id,
-			);
-			let options = { ...referent.options };
-
-			return {
-				cached: data.cached ?? false,
-				options,
-				process: new tg.Process({
-					id: referent.node,
-					...(referent.options?.location !== undefined &&
-					referent.options.location !== null
-						? {
-								location: tg.Location.Arg.fromLocation(
-									referent.options.location,
-								),
-							}
-						: {}),
-					stderr: new tg.Process.Stdio.Reader({
-						stream: "stderr",
-					}),
-					stdin: new tg.Process.Stdio.Writer({
-						stream: "stdin",
-					}),
-					stdout: new tg.Process.Stdio.Reader({
-						stream: "stdout",
-					}),
-				}),
-			};
-		};
-	}
-
 	export namespace State {
-		export let inheritLocation = (
-			state: State,
-			location: tg.Location | null,
-		): void => {
-			for (let child of state.children ?? []) {
-				child.process.inheritLocation(
-					location === null ? null : tg.Location.Arg.fromLocation(location),
-				);
-			}
+		export let childToData = (child: tg.Process): tg.Process.Data.Child => {
+			let id = child.id;
+			if (typeof id !== "string")
+				throw new Error("expected a sandboxed process id");
+			let location =
+				child.location === null
+					? null
+					: tg.Location.Arg.toLocation(child.location);
+			return {
+				cached: child.cached ?? false,
+				id,
+				...(location === null
+					? {}
+					: { location: tg.Location.toDataString(location) }),
+				name: child.name,
+			};
 		};
-
+		export let childFromData = (data: tg.Process.Data.Child): tg.Process =>
+			new tg.Process({
+				cached: data.cached ?? false,
+				id: data.id,
+				location:
+					data.location === undefined || data.location === null
+						? null
+						: tg.Location.Arg.fromDataString(data.location),
+				name: data.name ?? {},
+				stderr: new tg.Process.Stdio.Reader({ stream: "stderr" }),
+				stdin: new tg.Process.Stdio.Writer({ stream: "stdin" }),
+				stdout: new tg.Process.Stdio.Reader({ stream: "stdout" }),
+			});
 		export let toData = (value: State): Data => {
-			let command = commandReferentToData(value.command);
+			let command = value.command;
 			let output: Data = {
 				command,
 				created_at: value.createdAt,
@@ -1455,7 +1418,7 @@ export namespace Process {
 				}
 			}
 			if (value.children !== null) {
-				output.children = value.children.map(tg.Process.Child.toData);
+				output.children = value.children.map(childToData);
 			}
 			if (value.debug !== null) {
 				output.debug = value.debug;
@@ -1500,7 +1463,7 @@ export namespace Process {
 		};
 
 		export let fromData = (data: tg.Process.Data): tg.Process.State => {
-			let command = commandReferentFromData(data.command);
+			let command = data.command;
 			let output: State = {
 				cacheable: data.cacheable ?? false,
 				checksum: {
@@ -1509,7 +1472,7 @@ export namespace Process {
 				},
 				children:
 					data.children !== undefined && data.children !== null
-						? data.children.map(tg.Process.Child.fromData)
+						? data.children.map(childFromData)
 						: null,
 				command,
 				createdAt: data.created_at,
@@ -1583,7 +1546,7 @@ export namespace Process {
 		cacheable?: boolean;
 		checksum?: tg.Process.Data.Checksum;
 		children?: Array<tg.Process.Data.Child> | null;
-		command: tg.Process.Data.CommandReferent;
+		command: tg.Command.Data | tg.Command.Id;
 		created_at: number;
 		creator?: string;
 		debug?: tg.Process.Debug | null;
@@ -1610,39 +1573,23 @@ export namespace Process {
 			expected?: tg.Checksum | null;
 		};
 
-		export type CommandReferent = tg.Referent.Data<
-			tg.Command.Data | tg.Command.Id
-		>;
-
 		export type Child = {
 			cached?: boolean;
-			process: string;
+			id: tg.Process.Id;
+			location?: string | null;
+			name?: tg.Process.Name;
 		};
-
 		export let withoutLocation = (data: tg.Process.Data): tg.Process.Data => {
 			let output = { ...data };
 			if (data.children !== undefined && data.children !== null) {
 				output.children = data.children.map((child) => {
-					let referent = tg.Referent.fromDataString(
-						child.process,
-						(id) => id as tg.Process.Id,
-					);
-					return {
-						...child,
-						process: tg.Referent.toDataString(
-							tg.Referent.withoutLocation(referent),
-							(id) => id,
-						),
-					};
+					let output = { ...child };
+					delete output.location;
+					return output;
 				});
 			}
-			let referent = tg.Referent.withoutLocation(
-				commandReferentFromData(data.command),
-			);
-			if (typeof referent.node !== "string") {
-				referent.node = tg.Command.Data.withoutLocation(referent.node);
-			}
-			output.command = commandReferentToData(referent);
+			if (typeof data.command !== "string")
+				output.command = tg.Command.Data.withoutLocation(data.command);
 			if (
 				data.error !== undefined &&
 				data.error !== null &&
@@ -1677,11 +1624,7 @@ async function isModuleProcessBuilderArg(
 			arg.command !== undefined &&
 			arg.command !== null
 		) {
-			let command_ = arg.command;
-			let node =
-				typeof command_ === "object" && command_ !== null && "node" in command_
-					? command_.node
-					: command_;
+			let node = arg.command;
 			if (node instanceof tg.Command) {
 				command = node;
 			} else if (
@@ -1703,20 +1646,4 @@ async function isModuleProcessBuilderArg(
 	}
 
 	return false;
-}
-
-function commandReferentFromData(
-	data: tg.Process.Data.CommandReferent,
-): tg.Referent<tg.Command.Data | tg.Command.Id> {
-	return typeof data === "string"
-		? tg.Referent.fromDataString(data, (id) => id as tg.Command.Id)
-		: tg.Referent.fromData(data, (node) => node);
-}
-
-function commandReferentToData(
-	referent: tg.Referent<tg.Command.Data | tg.Command.Id>,
-): tg.Process.Data.CommandReferent {
-	return typeof referent.node === "string"
-		? tg.Referent.toDataString({ ...referent, node: referent.node }, (id) => id)
-		: tg.Referent.toData(referent, (node) => node);
 }

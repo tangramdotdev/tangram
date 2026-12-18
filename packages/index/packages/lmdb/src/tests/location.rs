@@ -21,7 +21,7 @@ async fn process_location_survives_partial_and_finished_updates() {
 			location: None,
 			log: None,
 			metadata: tg::process::Metadata::default(),
-			options: tg::referent::Options::default(),
+			name: tg::process::Name::default(),
 			output: None,
 			parent: None,
 			permissions: Vec::new(),
@@ -51,7 +51,7 @@ async fn process_location_survives_partial_and_finished_updates() {
 		process.location = None;
 		process.data = Some(
 			serde_json::from_value(serde_json::json!({
-				"command": {"node": command},
+				"command": command,
 				"created_at": 1,
 				"finished_at": 2,
 				"host": "builtin",

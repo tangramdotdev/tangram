@@ -25,15 +25,15 @@ let a = tg --token $alice.token build --detach --verbose $path | from json
 tg --token $alice.token wait $a.process | ignore
 let b = tg --token $alice.token build --detach --verbose $path | from json
 tg --token $alice.token wait $b.process | ignore
-let a_child = tg --token $alice.token process children $a.process | from json | get 0.process
-let b_child = tg --token $alice.token process children $b.process | from json | get 0.process
+let a_child = tg --token $alice.token process children $a.process | from json | get 0.id
+let b_child = tg --token $alice.token process children $b.process | from json | get 0.id
 assert equal $a_child $b_child "the build with the secret's checksum should be a cache hit"
 
 # Changing the value leaves the cached process with the old checksum in place.
 let second = "second" | tg --token $alice.token secret write team/key | str trim
 let c = tg --token $alice.token build --detach --verbose $path | from json
 tg --token $alice.token wait $c.process | ignore
-let c_child = tg --token $alice.token process children $c.process | from json | get 0.process
+let c_child = tg --token $alice.token process children $c.process | from json | get 0.id
 assert equal $a_child $c_child "the cached process with the old checksum should be reused"
 
 # A command with the new checksum runs and sees the new value.

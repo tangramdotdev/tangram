@@ -12,14 +12,12 @@ async def main():
             {"executable": True},
         )
         await executable.store(client)
-        command = tg.Referent(
-            {
-                "executable": {
-                    "artifact": executable.id,
-                },
-                "host": tg.host.current,
-            }
-        )
+        command = {
+            "executable": {
+                "artifact": executable.id,
+            },
+            "host": tg.host.current,
+        }
         spawned = await tg.Process.attach(
             {
                 "command": command,

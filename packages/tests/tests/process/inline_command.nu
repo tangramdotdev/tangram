@@ -21,5 +21,5 @@ let path = artifact {
 
 let output = tg build $path | from json
 let process = tg get $output.process | from json
-assert (($process.command.node | describe) | str starts-with record)
+assert (($process.command | describe) | str starts-with record)
 failure (tg get $output.command | complete) "the inline command object must not be stored"

@@ -82,15 +82,15 @@ tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish
 let output = job recv --tag $stream_job --timeout 30sec
 success $output "the children stream should receive all running remote children"
 let children = $output.stdout | from json
-let listed = $children | each { get process | split row '?' | first }
+let listed = $children | each { get id }
 assert equal ($listed | length) 3 "the stream should receive every child"
 
 # Snapshot pagination and end-relative positions must also be served by the runner.
 let middle = tg --url $local.url process children --length 1 --position 1 $process | from json
-let middle = $middle | first | get process | split row '?' | first
+let middle = $middle | first | get id
 assert equal $middle $listed.1 "the middle child should be readable by position"
 let tail = tg --url $local.url process children --position=end.-2 --size 1 $process | from json
-let tail = $tail | each { get process | split row '?' | first }
+let tail = $tail | each { get id }
 assert equal $tail ($listed | skip 1) "the tail should be readable relative to the end"
 
 # Release the remaining finishes and confirm the build completes.

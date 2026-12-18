@@ -48,7 +48,7 @@ from ..location import Arg as LocationArg
 from ..location import ArgObject as LocationArgObject
 from ..mutation import UNSET, Mutation
 from ..object import Object
-from ..referent import Referent, ReferentData, ReferentOptions
+from ..referent import Referent, ReferentOptions
 from ..resolve import Unresolved, capture, resolve
 from ..sandbox import Mount, MountValue, NetworkValue, SandboxArg
 from ..symlink import Symlink
@@ -62,7 +62,6 @@ if TYPE_CHECKING:
     from ..client import Client
     from ..error import ErrorData
     from ..http import Stream as HttpStream
-    from ..location import LocationObject
     from ..value import ValueData, ValueType
 
 
@@ -95,9 +94,18 @@ class TtyObject(TypedDict):
     size: Tty.Size
 
 
+class Name(TypedDict, total=False):
+    custom: str | None
+    id: str | None
+    path: str | None
+    tag: str | None
+
+
 class ProcessChildData(TypedDict):
     cached: NotRequired[bool]
-    process: str
+    id: str
+    location: NotRequired[str | None]
+    name: NotRequired[Name]
 
 
 class ProcessChecksum(TypedDict):
@@ -114,7 +122,7 @@ class ProcessDataObject(TypedDict):
     cacheable: NotRequired[bool]
     checksum: NotRequired[ProcessChecksumData]
     children: NotRequired[list[ProcessChildData] | None]
-    command: ReferentData[CommandData | str] | str
+    command: CommandData | str
     created_at: int | float
     creator: NotRequired[str]
     debug: NotRequired[DebugObject | None]
@@ -139,16 +147,14 @@ class ArgObject(CommandArgObject, total=False):
     cached: FieldInput[bool]
     cache_location: Unresolved[LocationArgObject | Mutation | None]
     checksum: FieldInput[str]
-    command: Unresolved[
-        Command | CommandArgObject | Referent[Command | CommandArgObject] | None
-    ]
+    command: Unresolved[Command | CommandArgObject | None]
     cpu: FieldInput[int | float | dict[str, int]]
     debug: Unresolved[bool | DebugObject | Mutation | None]
     echo: FieldInput[bool]
     location: Unresolved[LocationArgObject | Mutation | None]
     memory: FieldInput[int | float]
     mounts: Unresolved[list[Unresolved[MountValue]] | Mutation | None]
-    name: FieldInput[str]
+    name: Unresolved[str | Name | Mutation | None]
     network: Unresolved[bool | NetworkValue | Mutation | None]
     owner: FieldInput[str]
     ports: Unresolved[list[Unresolved[str]] | Mutation | None]
@@ -175,7 +181,7 @@ class Process[O: ValueType]:
     Spawn: ClassVar[type[_Spawn]]
     Builder: ClassVar[type[Builder]]
     Checksum: ClassVar[type[ProcessChecksum]]
-    Child: ClassVar[type[Child]]
+    Name: ClassVar[type[Name]]
     Data: ClassVar[type[Data]]
     State: ClassVar[type[State]]
     Signal: ClassVar[type[Signal]]
@@ -191,7 +197,8 @@ class Process[O: ValueType]:
         connection=None,
         lease=None,
         location=None,
-        options: ReferentOptions | None = None,
+        cached: bool | None = None,
+        name: Name | None = None,
         state=None,
         outcome=None,
         promise=None,
@@ -212,7 +219,8 @@ class Process[O: ValueType]:
         self.lease = lease
         self.location = location
 
-        self.options: ReferentOptions = {**(options or {})}
+        self.cached = cached
+        self.name: Name = {**(name or {})}
         self.spawn_output: Mapping[str, object] = {}
         self.state = state
         self._wait_result = outcome
@@ -225,13 +233,6 @@ class Process[O: ValueType]:
         self.stdin = stdin if stdin is not None else Writer(self, "stdin")
         self.stdout = stdout if stdout is not None else Reader(self, "stdout")
         self.stderr = stderr if stderr is not None else Reader(self, "stderr")
-        if self.state is not None:
-            State.inherit_location(
-                self.state,
-                None
-                if self.location is None
-                else LocationArg.to_location(self.location),
-            )
 
     @classmethod
     async def attach(
@@ -244,6 +245,8 @@ class Process[O: ValueType]:
         outcome = output.get("outcome")
         result = cls(
             output["process"],
+            cached=output.get("cached", False) if isinstance(process, dict) else None,
+            name=process.get("name") if isinstance(process, dict) else None,
             client=client,
             connection=connection,
             lease=output.get("lease"),
@@ -405,10 +408,6 @@ class Process[O: ValueType]:
     async def arg_resolved(*args, client: Client | None = None):
         return await process_arg_resolved(*args, client=client)
 
-    def inherit_location(self, location):
-        if self.location is None:
-            self.location = location
-
     async def load(self, client: Client | None = None):
         client = client or self.client
         if isinstance(self.id, int):
@@ -421,7 +420,6 @@ class Process[O: ValueType]:
             None if location is None else LocationArg.from_location(location)
         )
         self.state = State.from_data(output["data"])
-        State.inherit_location(self.state, output.get("location"))
 
         return self.state
 
@@ -435,10 +433,8 @@ class Process[O: ValueType]:
         from ..command import Command
 
         state = await self.load(client)
-        referent = state["command"]
-        if isinstance(referent.node, str):
-            return Command.with_id(referent.node)
-        return referent.node
+        command = state["command"]
+        return Command.with_id(command) if isinstance(command, str) else command
 
     async def _command_field(self, field, default=None, client: Client | None = None):
         client = client or self.client
@@ -591,13 +587,16 @@ class Process[O: ValueType]:
     async def output(self) -> O:
         outcome = await self.wait()
         values = {"id": str(self.id)}
-        if self.options.get("name") is not None:
-            values["name"] = self.options["name"]
+        options: ReferentOptions = {
+            "id": self.name.get("id"),
+            "path": self.name.get("path"),
+            "tag": self.name.get("tag"),
+        }
+        if (custom := self.name.get("custom")) is not None:
+            values["name"] = custom
+            options["name"] = custom
         error = outcome.get("error")
         if error is not None:
-            options: ReferentOptions = {
-                **self.options,
-            }
             raise await Error.new(
                 "the child process failed",
                 {"source": Referent(error, options), "values": values},
@@ -612,7 +611,7 @@ class Process[O: ValueType]:
             )
             raise await Error.new(
                 message,
-                {"source": Referent(error, self.options), "values": values},
+                {"source": Referent(error, options), "values": values},
             )
         output = outcome.get("output")
 
@@ -986,10 +985,6 @@ async def is_module_process_builder_arg(args, client):
             if isinstance(arg, dict)
             else None
         )
-        if isinstance(command, Referent):
-            command = command.node
-        if isinstance(command, dict) and "node" in command:
-            command = command["node"]
         if isinstance(command, dict):
             if (
                 Command.Arg.is_config(command)
@@ -1048,6 +1043,11 @@ async def process_arg_resolved(*args, client: Client | None = None):
             "args": reduce_args,
             "env": reduce_env,
             "mounts": "append",
+            "name": lambda current, value: (
+                {**current, "custom": value}
+                if isinstance(current, dict) and isinstance(value, str)
+                else value
+            ),
             "ports": "append",
         },
     )
@@ -1058,50 +1058,36 @@ _Builder = Builder
 Process.Builder = Builder
 
 
-class Child:
-    @staticmethod
-    def to_data(value):
-        process = value["process"]
-        if not isinstance(process.id, str):
-            raise ValueError("expected a sandboxed process id")
-        options: ReferentOptions = {
-            **value.get("options", {}),
-        }
-        if process.location is not None:
-            options["location"] = LocationArg.to_location(process.location)
-        return {
-            "cached": value["cached"],
-            "process": Referent(process.id, options).to_data_string(),
-        }
-
-    @staticmethod
-    def from_data(data):
-        referent = Referent.from_data_string(data["process"])
-        options = cast(
-            ReferentOptions,
-            {key: value for key, value in (referent.options or {}).items()},
-        )
-        return {
-            "cached": data.get("cached", False),
-            "options": options,
-            "process": Process(
-                referent.node,
-                location=None
-                if (referent.options or {}).get("location") is None
-                else LocationArg.from_location(
-                    cast("LocationObject", (referent.options or {})["location"])
-                ),
-            ),
-        }
-
-
 class State:
     @staticmethod
-    def inherit_location(state, location):
-        for child in state.get("children") or []:
-            child["process"].inherit_location(
-                None if location is None else LocationArg.from_location(location)
+    def child_to_data(process):
+        if not isinstance(process.id, str):
+            raise ValueError("expected a sandboxed process id")
+        data = {
+            "cached": process.cached or False,
+            "id": process.id,
+            "name": process.name,
+        }
+        if (
+            process.location is not None
+            and (location := LocationArg.to_location(process.location)) is not None
+        ):
+            data["location"] = LocationArg.to_data_string(
+                LocationArg.from_location(location)
             )
+        return data
+
+    @staticmethod
+    def child_from_data(data):
+        location = data.get("location")
+        return Process(
+            data["id"],
+            cached=data.get("cached", False),
+            name=data.get("name"),
+            location=None
+            if location is None
+            else LocationArg.from_data_string(location),
+        )
 
     @staticmethod
     def from_data(data):
@@ -1130,15 +1116,11 @@ class State:
             "actual": checksum.get("actual"),
             "expected": checksum.get("expected"),
         }
-        state["command"] = (
-            Referent.from_data_string(data["command"])
-            if isinstance(data["command"], str)
-            else Referent.from_data(data["command"])
-        )
+        state["command"] = data["command"]
         state["children"] = (
             None
             if data.get("children") is None
-            else [Child.from_data(child) for child in data["children"]]
+            else [State.child_from_data(child) for child in data["children"]]
         )
         state["error"] = (
             Error.from_data(data["error"]) if data.get("error") is not None else None
@@ -1152,12 +1134,7 @@ class State:
 
     @staticmethod
     def to_data(state):
-        command = state["command"]
-        data = {
-            "command": command.to_data_string()
-            if isinstance(command.node, str)
-            else command.to_data()
-        }
+        data = {"command": state["command"]}
         data.update(
             {
                 key: state[key]
@@ -1187,7 +1164,9 @@ class State:
             if state.get(key, "inherit") != "inherit":
                 data[key] = state[key]
         if state.get("children") is not None:
-            data["children"] = [Child.to_data(child) for child in state["children"]]
+            data["children"] = [
+                State.child_to_data(child) for child in state["children"]
+            ]
         if state.get("error") is not None:
             data["error"] = state["error"].to_data_or_id()
         if state.get("log") is not None:
@@ -1205,26 +1184,11 @@ class Data:
         output = dict(data)
         if data.get("children") is not None:
             output["children"] = [
-                {
-                    **child,
-                    "process": Referent.from_data_string(child["process"])
-                    .without_location()
-                    .to_data_string(),
-                }
+                {key: value for key, value in child.items() if key != "location"}
                 for child in data["children"]
             ]
-        command = (
-            Referent.from_data_string(data["command"])
-            if isinstance(data["command"], str)
-            else Referent.from_data(data["command"])
-        ).without_location()
-        if not isinstance(command.node, str):
-            command.node = Command.Data.without_location(command.node)
-        output["command"] = (
-            command.to_data_string()
-            if isinstance(command.node, str)
-            else command.to_data()
-        )
+        if not isinstance(data["command"], str):
+            output["command"] = Command.Data.without_location(data["command"])
         error = data.get("error")
         if error is not None and not isinstance(error, str):
             output["error"] = ObjectDataNamespace.without_location(
@@ -1263,7 +1227,7 @@ class Signal:
 
 
 Process.Checksum = ProcessChecksum
-Process.Child = Child
+Process.Name = Name
 Process.Data = Data
 Process.State = State
 Process.Signal = Signal

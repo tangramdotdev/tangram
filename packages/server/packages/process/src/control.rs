@@ -13,6 +13,7 @@ use {
 	},
 	tangram_messenger::Messenger,
 	tangram_server_core::Session,
+	tg::process::data::CommandExt as _,
 };
 
 pub(crate) mod connection;
@@ -30,7 +31,7 @@ struct IndexProcessControlArg {
 	boot: u64,
 	data: tg::process::Data,
 	id: tg::process::Id,
-	options: tg::referent::Options,
+	name: tg::process::Name,
 	parent: Option<tg::process::Id>,
 	public: bool,
 	sandbox: Option<tg::process::control::SandboxCreate>,
@@ -182,7 +183,7 @@ impl Component {
 					boot,
 					data,
 					lease: _,
-					options,
+					name,
 					sequence,
 					shortcut: shortcut_arg,
 				} = start;
@@ -227,7 +228,7 @@ impl Component {
 					boot,
 					data: data.clone(),
 					id: id.clone(),
-					options,
+					name,
 					parent: start_parent,
 					public,
 					sandbox,
@@ -494,7 +495,7 @@ impl Component {
 			boot,
 			data,
 			id,
-			options,
+			name,
 			parent,
 			public,
 			sandbox,
@@ -591,7 +592,7 @@ impl Component {
 			location: Some(location),
 			log: None,
 			metadata: tg::process::Metadata::default(),
-			options,
+			name,
 			output: None,
 			parent: parent.clone(),
 			permissions: Vec::new(),
@@ -877,7 +878,7 @@ impl Component {
 		let mut arg = arg;
 		if let tg::process::control::Mode::Start(start) = &mut arg.mode {
 			let data = &mut start.data;
-			if let tg::Either::Left(command) = &mut data.command.node {
+			if let tg::Either::Left(command) = &mut data.command {
 				**command = command.as_ref().clone().without_location();
 			}
 		}

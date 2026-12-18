@@ -3,6 +3,7 @@ use {
 	std::collections::BTreeSet,
 	tangram_client::{authorization::permission::process::Permission, prelude::*},
 	tangram_server_core::{Session, authorization::cache},
+	tg::process::data::CommandExt as _,
 };
 
 impl Component {
@@ -23,10 +24,7 @@ impl Component {
 		}
 		for child in output.data.children.iter().flatten() {
 			session
-				.cache_permissions(cache::Arg::new(
-					child.process.node.clone(),
-					permissions.clone(),
-				))
+				.cache_permissions(cache::Arg::new(child.id.clone(), permissions.clone()))
 				.await;
 		}
 	}

@@ -17,14 +17,12 @@ let process = 'pcs_00081061050r3gg28a1c60t3gf80'
 let data = {
 	children: []
 	command: {
-		node: {
-			args: [
-				{ kind: value, value: { kind: object, value: $first } }
-				{ kind: value, value: { kind: object, value: $second } }
-			]
-			executable: { path: '/bin/true' }
-			host: 'x86_64-linux'
-		}
+		args: [
+			{ kind: value, value: { kind: object, value: $first } }
+			{ kind: value, value: { kind: object, value: $second } }
+		]
+		executable: { path: '/bin/true' }
+		host: 'x86_64-linux'
 	}
 	created_at: 0
 	exit: 0
