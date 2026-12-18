@@ -78,7 +78,7 @@ impl Output {
 			checksum: self.data.checksum.actual.clone(),
 			error,
 			exit,
-			output: self.data.output(),
+			output: self.data.output.clone(),
 		}))
 	}
 }
@@ -772,7 +772,7 @@ impl Component {
 			output.children(&mut objects);
 		}
 		if let Some(tg::Either::Right(error)) = &outcome.error {
-			objects.insert(error.node.clone().into());
+			objects.insert(error.clone().into());
 		}
 
 		Self::cache_process_objects(session, &id, objects).await

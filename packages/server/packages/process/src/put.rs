@@ -89,25 +89,21 @@ impl Component {
 	fn finished_process_objects(data: &tg::process::Data) -> Vec<tg::Referent<tg::object::Id>> {
 		let mut objects = data.command.objects();
 		if let Some(error) = &data.error {
-			match &error.node {
+			match error {
 				tg::Either::Left(data) => {
 					let mut children = BTreeSet::new();
 					data.children(&mut children);
-					objects.extend(
-						children
-							.into_iter()
-							.map(|child| tg::Referent::new(child, error.options.clone())),
-					);
+					objects.extend(children.into_iter().map(tg::Referent::with_node));
 				},
 				tg::Either::Right(id) => {
-					objects.push(tg::Referent::new(id.clone().into(), error.options.clone()));
+					objects.push(tg::Referent::with_node(id.clone().into()));
 				},
 			}
 		}
 		if let Some(log) = &data.log {
-			objects.push(log.clone().map(tg::object::Id::from));
+			objects.push(tg::Referent::with_node(log.clone().into()));
 		}
-		if let Some(output) = data.output() {
+		if let Some(output) = data.output.clone() {
 			output.child_referents(&mut objects);
 		}
 
@@ -149,7 +145,7 @@ impl Component {
 		arg.data = arg.data.without_location();
 
 		// Create the index arguments.
-		let error_objects = arg.data.error.as_ref().map(|error| match &error.node {
+		let error_objects = arg.data.error.as_ref().map(|error| match error {
 			tg::Either::Left(data) => {
 				let mut children = BTreeSet::new();
 				data.children(&mut children);
@@ -162,7 +158,7 @@ impl Component {
 		});
 		let mut output_objects = BTreeSet::new();
 		if let Some(output) = &arg.data.output {
-			output.node.children(&mut output_objects);
+			output.children(&mut output_objects);
 		}
 		let output_objects = arg
 			.data
@@ -170,7 +166,7 @@ impl Component {
 			.as_ref()
 			.map(|_| output_objects.into_iter().collect::<Vec<_>>());
 		let log_object = Some(tg::update::Update::from(
-			arg.data.log.clone().map(|log| log.node.into()),
+			arg.data.log.clone().map(Into::into),
 		));
 		let destination = id.clone().into();
 		let objects = Self::finished_process_objects(&process_data)

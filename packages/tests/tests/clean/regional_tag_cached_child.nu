@@ -40,7 +40,7 @@ tg --url $secondary.url wait $process_sentinel | ignore
 tg --url $secondary.url index
 tg --url $secondary.url index
 let child_data = tg --url $secondary.url process get --location='local(secondary)' $child | from json
-let file = $child_data.output.node.value | referent node
+let file = $child_data.output.value | referent node
 let blob = tg --url $secondary.url object children --local $file | from json | get 0
 
 # Age the cached process so that reusing it must extend its lifetime.

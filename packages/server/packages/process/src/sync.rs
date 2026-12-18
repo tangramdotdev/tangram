@@ -44,7 +44,7 @@ impl Component {
 	) {
 		let mut objects = BTreeSet::new();
 		if let Some(error) = &data.error {
-			match &error.node {
+			match error {
 				tg::Either::Left(data) => data.children(&mut objects),
 				tg::Either::Right(id) => {
 					objects.insert(id.clone().into());
@@ -52,10 +52,10 @@ impl Component {
 			}
 		}
 		if let Some(log) = &data.log {
-			objects.insert(log.node.clone().into());
+			objects.insert(log.clone().into());
 		}
 		if let Some(output) = &data.output {
-			output.node.children(&mut objects);
+			output.children(&mut objects);
 		}
 		Self::cache_sync_permissions(session, principal, objects, sync).await;
 	}

@@ -932,7 +932,7 @@ impl Graph {
 				.collect::<BTreeSet<_>>();
 			let mut error_objects = BTreeSet::new();
 			if let Some(error) = &data.error {
-				match &error.node {
+				match error {
 					tg::Either::Left(error) => error.children(&mut error_objects),
 					tg::Either::Right(error) => {
 						error_objects.insert(error.clone().into());
@@ -942,11 +942,11 @@ impl Graph {
 			let log_objects = data
 				.log
 				.iter()
-				.map(|log| tg::object::Id::from(log.node.clone()))
+				.map(|log| tg::object::Id::from(log.clone()))
 				.collect::<BTreeSet<_>>();
 			let mut output_objects = BTreeSet::new();
 			if let Some(output) = &data.output {
-				output.node.children(&mut output_objects);
+				output.children(&mut output_objects);
 			}
 
 			for (kind, ids) in [

@@ -152,7 +152,7 @@ impl Component {
 			.iter()
 			.map(|child| tg::Id::from(child.process.node.clone()))
 			.collect::<BTreeSet<_>>();
-		let output = data.output();
+		let output = data.output.clone();
 		let mut objects = BTreeSet::new();
 		if let Some(output) = &output {
 			output.children(&mut objects);
@@ -163,13 +163,13 @@ impl Component {
 		match &error {
 			Some(tg::Either::Left(data)) => data.children(&mut errors),
 			Some(tg::Either::Right(error)) => {
-				errors.insert(error.node.clone().into());
+				errors.insert(error.clone().into());
 			},
 			None => (),
 		}
 		resources.extend(errors.iter().cloned().map(tg::Id::from));
 		if let Some(log) = &data.log {
-			resources.insert(log.node.clone().into());
+			resources.insert(log.clone().into());
 		}
 
 		// Require unconditional subtree access to each resource in an aspect.
@@ -198,7 +198,7 @@ impl Component {
 		if data
 			.log
 			.as_ref()
-			.is_none_or(|log| cached.contains(&tg::Id::from(log.node.clone())))
+			.is_none_or(|log| cached.contains(&tg::Id::from(log.clone())))
 		{
 			permissions.insert(tg::authorization::permission::process::Set::NODE_LOG_OBJECTS);
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE_LOG_OBJECTS);
@@ -512,8 +512,8 @@ impl tangram_server_core::process::Component for Component {
 	fn store_process_error<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		error: tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>,
-	) -> BoxFuture<'a, tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>> {
+		error: tg::Either<tg::error::Data, tg::error::Id>,
+	) -> BoxFuture<'a, tg::Either<tg::error::Data, tg::error::Id>> {
 		self.store_process_error(session, error).boxed()
 	}
 

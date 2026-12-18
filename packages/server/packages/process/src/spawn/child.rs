@@ -240,7 +240,7 @@ impl Component {
 	}
 
 	fn index_process_child_error_objects(
-		error: Option<&tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>>,
+		error: Option<&tg::Either<tg::error::Data, tg::error::Id>>,
 	) -> Option<Vec<tg::object::Id>> {
 		error.map(|error| match error {
 			tg::Either::Left(data) => {
@@ -248,7 +248,7 @@ impl Component {
 				data.children(&mut objects);
 				objects.into_iter().collect()
 			},
-			tg::Either::Right(error) => vec![error.node.clone().into()],
+			tg::Either::Right(error) => vec![error.clone().into()],
 		})
 	}
 

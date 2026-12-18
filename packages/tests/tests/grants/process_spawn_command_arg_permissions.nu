@@ -18,8 +18,8 @@ let producer = artifact {
 			const stdin = await tg.blob("input data");
 			await tg.Value.store([executable, stdin]);
 			return {
-				executable: { node: executable.id },
-				stdin: { node: stdin.id },
+				executable: executable.id,
+				stdin: stdin.id,
 			};
 		}
 	'
@@ -57,8 +57,8 @@ for mode in [none stdin executable both] {
 	let arg = {
 		command: {
 			node: {
-				executable: { node: { artifact: $executable_referent.node } }
-				stdin: { node: $stdin_referent.node }
+				executable: { artifact: $executable_referent.node }
+				stdin: $stdin_referent.node
 			}
 		}
 		sandbox: { ttl: 0 }

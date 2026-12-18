@@ -574,7 +574,7 @@ impl Component {
 		let Some(error) = &data.error else {
 			return None;
 		};
-		match &error.node {
+		match error {
 			tg::Either::Left(data) => data.code,
 			tg::Either::Right(_) => None,
 		}
@@ -703,9 +703,7 @@ impl Component {
 			created_at: now,
 			creator,
 			debug: arg.debug.clone(),
-			error: error
-				.clone()
-				.map(|error| tg::Referent::with_node(tg::Either::Left(Box::new(error)))),
+			error: error.clone().map(|error| tg::Either::Left(Box::new(error))),
 			exit: Some(exit),
 			finished_at: Some(now),
 			host: host.to_owned(),

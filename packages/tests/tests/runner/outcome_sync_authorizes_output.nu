@@ -36,7 +36,7 @@ checkpoint wait $outcome --timeout 50sec | ignore
 # Wait for the build to finish while the outcome sync is paused.
 success (tg --url $local.url wait $referent | complete) 'the build should finish'
 let data = tg --url $local.url process get --remote $process | from json
-assert equal ($data.output.node.value | referent node) $output
+assert equal ($data.output.value | referent node) $output
 let finished = checkpoint watch runner.process.outcome.sync.finished --url $runner.url --params { process: $process }
 checkpoint unwatch $outcome
 checkpoint wait $finished | ignore

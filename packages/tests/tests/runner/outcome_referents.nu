@@ -53,9 +53,9 @@ let child = tg --url $remote.url --token $alice.token process get --local $child
 for data in [$root $child] {
 	assert equal $data.status finished
 
-	for item in $data.output.node {
+	for item in $data.output {
 		let id = $item.value | referent node
 		success (tg --url $remote.url --token $alice.token get --bytes $id | complete)
 	}
 }
-assert equal ($child.output.node | length) $count
+assert equal ($child.output | length) $count

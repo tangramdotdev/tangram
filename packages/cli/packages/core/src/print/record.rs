@@ -34,10 +34,10 @@ pub fn process(data: &tg::process::Data) -> tg::Result<Table> {
 		tg::Either::Right(id) => Cell::id(id),
 	};
 	let output = match &data.output {
-		Some(output) => Cell::tgon(tg::Value::try_from_data(output.node.clone())?),
+		Some(output) => Cell::tgon(tg::Value::try_from_data(output.clone())?),
 		None => Cell::empty(),
 	};
-	let error = match data.error.as_ref().map(|error| &error.node) {
+	let error = match data.error.as_ref() {
 		Some(tg::Either::Left(error)) => Cell::tgon(tg::Error::try_from((**error).clone())?.into()),
 		Some(tg::Either::Right(id)) => Cell::id(id),
 		None => Cell::empty(),

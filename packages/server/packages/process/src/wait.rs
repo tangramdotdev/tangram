@@ -376,17 +376,13 @@ impl Component {
 			checksum: data.checksum.actual.clone(),
 			error: data.error(),
 			exit,
-			output: data.output(),
+			output: data.output.clone(),
 		};
 
 		if !permissions.contains(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS) {
-			outcome.error = outcome.error.map(|error| match error {
-				tg::Either::Left(error) => tg::Either::Left(error.without_location()),
-				tg::Either::Right(mut error) => {
-					error.options.clear_location();
-					tg::Either::Right(error)
-				},
-			});
+			outcome.error = outcome
+				.error
+				.map(|error| error.map_left(tg::error::Data::without_location));
 		}
 		if !permissions.contains(tg::authorization::permission::process::Set::NODE_OUTPUT_OBJECTS) {
 			outcome.output = outcome.output.map(tg::value::Data::without_location);

@@ -1465,8 +1465,7 @@ export namespace Process {
 				output.debug = value.debug;
 			}
 			if (value.error !== null) {
-				let error = tg.Error.toDataOrId(value.error);
-				output.error = typeof error === "string" ? error : { node: error };
+				output.error = tg.Error.toDataOrId(value.error);
 			}
 			if (value.exit !== null) {
 				output.exit = value.exit;
@@ -1475,11 +1474,10 @@ export namespace Process {
 				output.finished_at = value.finishedAt;
 			}
 			if (value.log !== null) {
-				let referent = tg.Object.toReferent(value.log);
-				output.log = tg.Referent.toDataString(referent, (id) => id);
+				output.log = value.log.id;
 			}
 			if (value.output !== undefined) {
-				output.output = { node: tg.Value.toData(value.output) };
+				output.output = tg.Value.toData(value.output);
 			}
 			if (value.retry) {
 				output.retry = value.retry;
@@ -1522,20 +1520,16 @@ export namespace Process {
 				debug: data.debug ?? null,
 				error:
 					data.error !== undefined && data.error !== null
-						? errorFromData(data.error)
+						? typeof data.error === "string"
+							? tg.Error.withId(data.error)
+							: tg.Error.fromData(data.error)
 						: null,
 				exit: data.exit ?? null,
 				finishedAt: data.finished_at ?? null,
 				host: data.host,
 				log:
 					data.log !== undefined && data.log !== null
-						? (() => {
-								let referent = tg.Referent.fromDataString(
-									data.log,
-									(id) => id as tg.Blob.Id,
-								);
-								return tg.Blob.withReferent(referent);
-							})()
+						? tg.Blob.withId(data.log)
 						: null,
 				retry: data.retry ?? false,
 				sandbox: data.sandbox ?? null,
@@ -1547,7 +1541,7 @@ export namespace Process {
 				tty: data.tty ?? null,
 			};
 			if (data.output !== undefined) {
-				output.output = outputFromData(data.output);
+				output.output = tg.Value.fromData(data.output);
 			}
 			return output;
 		};
@@ -1597,12 +1591,12 @@ export namespace Process {
 		created_at: number;
 		creator?: string;
 		debug?: tg.Process.Debug | null;
-		error?: tg.Process.Data.ErrorReferent | null;
+		error?: tg.Error.Data | tg.Error.Id | null;
 		exit?: number | null;
 		finished_at?: number | null;
 		host: string;
-		log?: string | null;
-		output?: tg.Process.Data.OutputReferent;
+		log?: tg.Blob.Id | null;
+		output?: tg.Value.Data;
 		owner?: string;
 		retry?: boolean;
 		sandbox?: string | null;
@@ -1623,13 +1617,6 @@ export namespace Process {
 		export type CommandReferent = tg.Referent.Data<
 			tg.Command.Data | tg.Command.Id
 		>;
-
-		export type ErrorReferent = tg.Referent.Data<tg.Error.Data | tg.Error.Id>;
-
-		export type OutputReferent = {
-			node: tg.Value.Data;
-			options?: tg.Referent.Data.Options;
-		};
 
 		export type Child = {
 			cached?: boolean;
@@ -1660,40 +1647,15 @@ export namespace Process {
 				referent.node = tg.Command.Data.withoutLocation(referent.node);
 			}
 			output.command = commandReferentToData(referent);
-			if (data.error !== undefined && data.error !== null) {
-				if (typeof data.error === "string") {
-					let referent = tg.Referent.fromDataString(
-						data.error,
-						(id) => id as tg.Error.Id,
-					);
-					output.error = tg.Referent.toDataString(
-						tg.Referent.withoutLocation(referent),
-						(id) => id,
-					);
-				} else {
-					let node = data.error.node;
-					output.error = {
-						node:
-							typeof node === "string"
-								? node
-								: tg.Error.Data.withoutLocation(node),
-					};
-				}
-			}
-			if (data.log !== undefined && data.log !== null) {
-				let referent = tg.Referent.fromDataString(
-					data.log,
-					(id) => id as tg.Blob.Id,
-				);
-				output.log = tg.Referent.toDataString(
-					tg.Referent.withoutLocation(referent),
-					(id) => id,
-				);
+			if (
+				data.error !== undefined &&
+				data.error !== null &&
+				typeof data.error !== "string"
+			) {
+				output.error = tg.Error.Data.withoutLocation(data.error);
 			}
 			if (data.output !== undefined) {
-				output.output = {
-					node: tg.Value.Data.withoutLocation(data.output.node),
-				};
+				output.output = tg.Value.Data.withoutLocation(data.output);
 			}
 			return output;
 		};
@@ -1753,27 +1715,6 @@ function commandReferentFromData(
 	return typeof data === "string"
 		? tg.Referent.fromDataString(data, (id) => id as tg.Command.Id)
 		: tg.Referent.fromData(data, (node) => node);
-}
-
-function errorFromData(data: tg.Process.Data.ErrorReferent): tg.Error {
-	if (typeof data === "string") {
-		let referent = tg.Referent.fromDataString(data, (id) => id as tg.Error.Id);
-		return tg.Error.withReferent(referent);
-	}
-	let referent = tg.Referent.fromData(data, (node) => node);
-	if (typeof referent.node === "string") {
-		return tg.Error.withReferent({ ...referent, node: referent.node });
-	}
-	let error = tg.Error.fromData(referent.node);
-	tg.Object.inheritLocation(error, referent.options?.location ?? null);
-
-	return error;
-}
-
-function outputFromData(data: tg.Process.Data.OutputReferent): tg.Value {
-	let referent = tg.Referent.fromData(data, tg.Value.fromData);
-
-	return referent.node;
 }
 
 function commandReferentToData(

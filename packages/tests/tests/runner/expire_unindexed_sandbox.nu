@@ -57,4 +57,4 @@ tg --url $remote.url --token $root_token index
 let data = tg --url $remote.url --token $root_token process get $process | from json
 assert equal $data.status finished
 assert equal $data.exit 1
-assert equal $data.error.node.message 'heartbeat expired'
+assert equal $data.error.message 'heartbeat expired'

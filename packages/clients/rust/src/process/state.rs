@@ -58,18 +58,12 @@ impl State {
 		let error = self
 			.error
 			.as_ref()
-			.map(|error| match error.to_data_or_id() {
-				tg::Either::Left(data) => tg::Referent::with_node(tg::Either::Left(Box::new(data))),
-				tg::Either::Right(_) => error.to_referent().map(tg::Either::Right),
-			});
+			.map(|error| error.to_data_or_id().map_left(Box::new));
 		let exit = self.exit;
 		let finished_at = self.finished_at;
 		let host = self.host.clone();
-		let log = self.log.as_ref().map(tg::Blob::to_referent);
-		let output = self
-			.output
-			.as_ref()
-			.map(|output| tg::Referent::with_node(output.to_data()));
+		let log = self.log.as_ref().map(tg::Blob::id);
+		let output = self.output.as_ref().map(tg::Value::to_data);
 		let owner = self.owner.clone();
 		let retry = self.retry;
 		let sandbox = self.sandbox.clone();
@@ -123,30 +117,16 @@ impl State {
 		let debug = value.debug;
 		let error = value
 			.error
-			.map(|error| match error.node {
-				tg::Either::Left(data) => {
-					let object = tg::error::Object::try_from_data(*data)?;
-					let handle = tg::Error::with_object(object);
-					handle
-						.state()
-						.inherit_location(error.options.location.as_ref());
-
-					Ok::<_, tg::Error>(handle)
-				},
-				tg::Either::Right(id) => Ok(tg::Error::with_referent(tg::Referent::new(
-					id,
-					error.options,
-				))),
+			.map(|error| match error {
+				tg::Either::Left(data) => tg::Error::try_from(*data),
+				tg::Either::Right(id) => Ok(tg::Error::with_id(id)),
 			})
 			.transpose()?;
 		let exit = value.exit;
 		let finished_at = value.finished_at;
 		let host = value.host;
-		let log = value.log.map(tg::Blob::with_referent);
-		let output = value
-			.output
-			.map(|output| tg::Value::try_from_data(output.node))
-			.transpose()?;
+		let log = value.log.map(tg::Blob::with_id);
+		let output = value.output.map(tg::Value::try_from_data).transpose()?;
 		let owner = value.owner;
 		let retry = value.retry;
 		let sandbox = value.sandbox;

@@ -123,7 +123,7 @@ pub struct Display {
 impl Indicator {
 	fn finished(data: &tg::process::Data) -> Self {
 		if let Some(error) = &data.error
-			&& let tg::Either::Left(error) = &error.node
+			&& let tg::Either::Left(error) = error
 			&& matches!(error.code, Some(tg::error::Code::Cancellation))
 		{
 			Self::Canceled

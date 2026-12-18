@@ -44,9 +44,9 @@ tg --token $root index --database
 for flags in [[false false] [true false] [false true] [true true]] {
 	let result = get-process $socket $stranger.token $process $flags.0 $flags.1
 	let child = get-process $socket $stranger.token ($result.data.children.0.process | referent node)
-	success (tg --token $stranger.token get --bytes $child.data.output.node.value | complete) 'child access must authorize the child output'
+	success (tg --token $stranger.token get --bytes $child.data.output.value | complete) 'child access must authorize the child output'
 	success (tg --token $stranger.token get --bytes (module-referent $result.data.command) | complete) 'command access must authorize the command objects'
-	success (tg --token $stranger.token get --bytes $result.data.output.node.value | complete) 'output access must authorize the output'
+	success (tg --token $stranger.token get --bytes $result.data.output.value | complete) 'output access must authorize the output'
 	if $flags.0 { assert ('output_objects' in ($result.metadata.node? | default {} | columns)) }
 	if $flags.1 { assert ('node_output_objects' in ($result.availability | columns)) }
 }
@@ -54,7 +54,7 @@ for flags in [[false false] [true false] [false true] [true true]] {
 for flags in [[false false] [true false] [false true] [true true]] {
 	let result = get-process $socket $reader.token $process $flags.0 $flags.1
 	success (tg --token $reader.token get --bytes (module-referent $result.data.command) | complete) 'process access must authorize the command objects'
-	success (tg --token $reader.token get --bytes $result.data.output.node.value | complete) 'process access must authorize the output'
+	success (tg --token $reader.token get --bytes $result.data.output.value | complete) 'process access must authorize the output'
 	assert equal $result.data.children.0.process $baseline.data.children.0.process
 	assert equal $result.data.log? $baseline.data.log?
 	if $flags.0 {

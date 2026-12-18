@@ -34,7 +34,7 @@ let arg = {
 	cached: false
 	command: { node: {
 		args: [{ kind: value, value: { kind: object, value: $file } }]
-		executable: { node: { path: '/bin/true' } }
+		executable: { path: '/bin/true' }
 	} }
 	sandbox: {}
 	stderr: 'null'

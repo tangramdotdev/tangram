@@ -40,9 +40,9 @@ export def test [path: string, ...args] {
 	}
 
 	# Confirm output is present.
-	if $output.output? != null and (($output.output.node | describe) | str starts-with 'record') {
-		if $output.output.node.kind == "object" {
-			tg --url $remote.url get $output.output.node.value --pretty
+	if $output.output? != null and (($output.output | describe) | str starts-with 'record') {
+		if $output.output.kind == "object" {
+			tg --url $remote.url get $output.output.value --pretty
 		}
 	}
 
@@ -71,8 +71,8 @@ export def test [path: string, ...args] {
 		for child in $children {
 			let output = tg get $child.process | from json
 			if (($output.output?.node? | describe) | str starts-with 'record') {
-				if $output.output.node.kind == "object" {
-					tg --url $remote.url get $output.output.node.value --pretty
+				if $output.output.kind == "object" {
+					tg --url $remote.url get $output.output.value --pretty
 				}
 			}
 		}

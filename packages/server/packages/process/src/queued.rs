@@ -142,7 +142,7 @@ impl Component {
 		data.children.get_or_insert_default();
 		data.exit = Some(1);
 		data.finished_at = Some(server.clock.unix_timestamp());
-		data.set_error(Some(error.map_right(tg::Referent::with_node)));
+		data.set_error(Some(error));
 		data.started_at = None;
 		data.status = tg::process::Status::Finished;
 		let mut context = server.context.clone();

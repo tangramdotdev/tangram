@@ -25,7 +25,7 @@ fn optional_sandbox_roundtrips() {
 }
 
 #[test]
-fn outcome_referents_roundtrip() {
+fn outcomes_roundtrip() {
 	let file = tg::object::Id::from(tg::file::Id::new(b"file"));
 	let value = tg::value::Data::Array(vec![
 		tg::value::Data::Object(file.clone()),
@@ -36,9 +36,10 @@ fn outcome_referents_roundtrip() {
 		tg::Either::Right(tg::error::Id::new(b"error")),
 	] {
 		let mut data = process_data();
-		data.error = Some(tg::Referent::with_node(error));
-		data.output = Some(tg::Referent::with_node(value.clone()));
+		data.error = Some(error);
+		data.output = Some(value.clone());
 		let json = serde_json::to_value(&data).unwrap();
+		assert!(json["output"].is_array());
 		let parsed: Data = serde_json::from_value(json.clone()).unwrap();
 		assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
 		let bytes = tangram_serialize::to_vec(&data).unwrap();

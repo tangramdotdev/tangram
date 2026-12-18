@@ -210,10 +210,9 @@ export class Error {
 		return tg.Error.Object.toData(object.value);
 	}
 
-	static toDataOrId(value: tg.Error): tg.Error.Data | string {
+	static toDataOrId(value: tg.Error): tg.Error.Data | tg.Error.Id {
 		if (value.state.stored) {
-			let referent = tg.Object.toReferent(value);
-			return tg.Referent.toDataString(referent, (id) => id);
+			return value.id;
 		}
 		return tg.Error.toData(value);
 	}

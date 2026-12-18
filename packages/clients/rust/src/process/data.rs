@@ -50,9 +50,8 @@ pub struct Data {
 	pub debug: Option<tg::process::Debug>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[serde_as(as = "Option<tg::referent::Either>")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
-	pub error: Option<tg::Referent<tg::Either<Box<tg::error::Data>, tg::error::Id>>>,
+	pub error: Option<tg::Either<Box<tg::error::Data>, tg::error::Id>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Option::is_none")]
@@ -66,13 +65,21 @@ pub struct Data {
 	pub host: String,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[serde_as(as = "Option<DisplayFromStr>")]
 	#[tangram_serialize(default, id = 10, skip_serializing_if = "Option::is_none")]
-	pub log: Option<tg::Referent<tg::blob::Id>>,
+	pub log: Option<tg::blob::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[tangram_serialize(default, id = 11, skip_serializing_if = "Option::is_none")]
-	pub output: Option<tg::Referent<tg::value::Data>>,
+	#[serde(
+		default,
+		skip_serializing_if = "Option::is_none",
+		with = "serde_with::rust::unwrap_or_skip"
+	)]
+	#[tangram_serialize(
+		default,
+		id = 11,
+		skip_serializing_if = "Option::is_none",
+		with = "tangram_serialize::with::unwrap_or_skip"
+	)]
+	pub output: Option<tg::value::Data>,
 
 	#[serde(default, skip_serializing_if = "tg::Principal::is_root")]
 	#[tangram_serialize(default, id = 21, skip_serializing_if = "tg::Principal::is_root")]
@@ -140,57 +147,21 @@ impl Data {
 		self.children = self
 			.children
 			.map(|children| children.into_iter().map(Child::without_location).collect());
-		self.error = self.error.map(|mut error| {
-			error.options.clear_location();
-			error.node = error
-				.node
-				.map_left(|data| Box::map(data, tg::error::Data::without_location));
-			error
-		});
-		self.log = self.log.map(|mut log| {
-			log.options.clear_location();
-			log
-		});
-		self.output = self.output.map(|mut output| {
-			output.options.clear_location();
-			output.node = output.node.without_location();
-			output
-		});
+		self.error = self
+			.error
+			.map(|error| error.map_left(|data| Box::map(data, tg::error::Data::without_location)));
+		self.output = self.output.map(tg::value::Data::without_location);
 
 		self
 	}
 
-	/// Set the error, moving the location of an error ID's referent to the error referent.
-	pub fn set_error(
-		&mut self,
-		error: Option<tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>>,
-	) {
-		self.error = error.map(|error| match error {
-			tg::Either::Left(data) => tg::Referent::with_node(tg::Either::Left(Box::new(data))),
-			tg::Either::Right(referent) => referent.map(tg::Either::Right),
-		});
-	}
-
-	/// Set the output.
-	pub fn set_output(&mut self, output: Option<tg::value::Data>) {
-		self.output = output.map(tg::Referent::with_node);
+	pub fn set_error(&mut self, error: Option<tg::Either<tg::error::Data, tg::error::Id>>) {
+		self.error = error.map(|error| error.map_left(Box::new));
 	}
 
 	#[must_use]
-	pub fn error(&self) -> Option<tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>> {
-		let error = self.error.as_ref()?;
-		let error = match &error.node {
-			tg::Either::Left(data) => tg::Either::Left(data.as_ref().clone()),
-			tg::Either::Right(id) => {
-				tg::Either::Right(tg::Referent::new(id.clone(), error.options.clone()))
-			},
-		};
-		Some(error)
-	}
-
-	#[must_use]
-	pub fn output(&self) -> Option<tg::value::Data> {
-		self.output.as_ref().map(|output| output.node.clone())
+	pub fn error(&self) -> Option<tg::Either<tg::error::Data, tg::error::Id>> {
+		self.error.clone().map(|error| error.map_left(|data| *data))
 	}
 }
 

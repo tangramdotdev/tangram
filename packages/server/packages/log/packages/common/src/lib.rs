@@ -111,7 +111,7 @@ where
 		Ok(())
 	}
 
-	pub async fn end(self) -> tg::Result<Option<tg::Referent<tg::blob::Id>>> {
+	pub async fn end(self) -> tg::Result<Option<tg::blob::Id>> {
 		let Self {
 			index,
 			inner,
@@ -149,7 +149,7 @@ where
 		};
 		let blob = tg::blob::Builder::new().children([header, entries]).build();
 		blob.store_with_instance(&instance).await?;
-		let blob = blob.to_referent();
+		let blob = blob.id();
 
 		Ok(Some(blob))
 	}

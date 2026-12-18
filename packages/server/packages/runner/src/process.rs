@@ -105,7 +105,7 @@ struct FinishProcessRunArg {
 	index_receiver: tokio::sync::oneshot::Receiver<()>,
 	location: tg::Location,
 	log_buffered_receiver: tokio::sync::oneshot::Receiver<tg::Result<()>>,
-	log_task: Option<Task<tg::Result<Option<tg::Referent<tg::blob::Id>>>>>,
+	log_task: Option<Task<tg::Result<Option<tg::blob::Id>>>>,
 	outcome_sync: tokio::sync::oneshot::Sender<()>,
 	processes: Arc<tangram_server_process_core::Processes>,
 	ready_receiver: tokio::sync::oneshot::Receiver<()>,
@@ -1285,7 +1285,7 @@ impl Component {
 
 		// Store the error.
 		let (mut error, error_code) = if let Some(error) = &outcome.error {
-			let error = error.to_data_or_id().map_right(|_| error.to_referent());
+			let error = error.to_data_or_id();
 			let error_code = match &error {
 				tg::Either::Left(data) => data.code,
 				tg::Either::Right(_) => None,
@@ -1358,10 +1358,7 @@ impl Component {
 					.server
 					.components
 					.process
-					.store_process_error(
-						session,
-						error.to_data_or_id().map_right(|_| error.to_referent()),
-					)
+					.store_process_error(session, error.to_data_or_id())
 					.await;
 				data.set_error(Some(error));
 				exit = 1;
@@ -1370,7 +1367,7 @@ impl Component {
 			},
 		};
 		data.finished_at = Some(session.server.clock.unix_timestamp());
-		data.set_output(outcome.output.as_ref().map(tg::Value::to_data));
+		data.output = outcome.output.as_ref().map(tg::Value::to_data);
 		data.status = tg::process::Status::Finished;
 		tangram_server_process_common::validate_process_data(&data)?;
 		tracing::info!(exit, process = %id, sandbox = state.sandbox.as_ref().map(ToString::to_string), "collected the process output");
@@ -1545,14 +1542,14 @@ impl Component {
 		data: &tg::process::Data,
 	) -> Vec<tg::Referent<tg::object::Id>> {
 		let mut objects = Vec::new();
-		if let Some(output) = data.output() {
+		if let Some(output) = data.output.clone() {
 			output.child_referents(&mut objects);
 		}
 		if let Some(tg::Either::Right(error)) = data.error() {
-			objects.push(error.map(tg::object::Id::Error));
+			objects.push(tg::Referent::with_node(error.into()));
 		}
 		if let Some(log) = &data.log {
-			objects.push(log.clone().map(tg::object::Id::from));
+			objects.push(tg::Referent::with_node(log.clone().into()));
 		}
 		objects
 	}
@@ -1695,7 +1692,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: WriteProcessLogTaskArg,
-	) -> tg::Result<Option<tg::Referent<tg::blob::Id>>> {
+	) -> tg::Result<Option<tg::blob::Id>> {
 		let WriteProcessLogTaskArg {
 			id,
 			location,

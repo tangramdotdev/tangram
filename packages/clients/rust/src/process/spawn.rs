@@ -228,10 +228,9 @@ where
 	let executable = arg.executable;
 	let checksum = arg.checksum;
 	let (process_stdin, command_stdin) = match arg.stdin {
-		tg::process::Stdio::Blob(blob) => (
-			tg::process::Stdio::Inherit,
-			Some(tg::Blob::with_referent(*blob)),
-		),
+		tg::process::Stdio::Blob(blob) => {
+			(tg::process::Stdio::Inherit, Some(tg::Blob::with_id(blob)))
+		},
 		stdin => (stdin, None),
 	};
 	let stdout = arg.stdout;
@@ -922,7 +921,7 @@ impl<O: 'static> tg::Process<O> {
 						.map_err(|error| tg::error!(!error, "failed to parse the error xattr"))?;
 					tg::Error::with_referent(referent)
 				};
-				outcome.error = Some(error.to_data_or_id().map_right(|_| error.to_referent()));
+				outcome.error = Some(error.to_data_or_id());
 			}
 		}
 

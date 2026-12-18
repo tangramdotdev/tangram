@@ -25,7 +25,7 @@ let log = tg --token $root put 'tg.blob("log")' | referent node
 let error = 'err_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0'
 let child = 'pcs_00081061050r3gg28a1c60t3gf20'
 let parent = 'pcs_00081061050r3gg28a1c60t3gf40'
-let data = { children: [], command: $command, error: $error, created_at: 0, exit: 0, finished_at: 1, host: 'x86_64-linux', log: $log, output: { node: { kind: object, value: $output } }, status: finished }
+let data = { children: [], command: $command, error: $error, created_at: 0, exit: 0, finished_at: 1, host: 'x86_64-linux', log: $log, output: { kind: object, value: $output }, status: finished }
 put-process $socket $root $child $data
 put-process $socket $root $parent ($data | upsert children [{ cached: false, process: $child }])
 for permission in [process_node process_node_command_objects process_node_output_objects] {
@@ -38,9 +38,9 @@ let inline = 'pcs_00081061050r3gg28a1c60t3gf60'
 let inline_command = { node: {
 	args: [{ kind: value, value: { kind: object, value: $output } }],
 	env: { INPUT: { kind: value, value: { kind: object, value: $output } } },
-	executable: { node: { path: '/bin/true' } },
+	executable: { path: '/bin/true' },
 	host: 'x86_64-linux',
-	stdin: { node: $log },
+	stdin: $log,
 } }
 put-process $socket $root $inline ($data | upsert command $inline_command)
 tg --token $root grant $owner.user.id process_parent $inline | ignore
@@ -57,7 +57,7 @@ let socket = $local.url | str replace 'http+unix://' '' | url decode | path expa
 for flags in [[false false] [true false] [false true] [true true]] {
 	let result = get-process $socket $reader.token $parent $flags.0 $flags.1
 	success (tg --token $reader.token get --bytes $result.data.command | complete) 'node command permissions must authorize the command object'
-	success (tg --token $reader.token get --depth inf $result.data.output.node.value | complete) 'node output permissions must authorize the output object subtree'
+	success (tg --token $reader.token get --depth inf $result.data.output.value | complete) 'node output permissions must authorize the output object subtree'
 	failure (tg --token $reader.token process get $child | complete)
 	failure (tg --token $reader.token cat $result.data.log | complete)
 	if $flags.0 {
@@ -72,9 +72,9 @@ let result = get-process $socket $owner.token $parent
 success (tg --token $owner.token cat $result.data.log | complete) 'the derived log permission must authorize the log'
 let child_result = get-process $socket $owner.token $child
 success (tg --token $owner.token get --bytes $child_result.data.command | complete) 'the derived child permission must authorize the child command'
-success (tg --token $owner.token get --depth inf $child_result.data.output.node.value | complete) 'the derived child permission must authorize the child output subtree'
+success (tg --token $owner.token get --depth inf $child_result.data.output.value | complete) 'the derived child permission must authorize the child output subtree'
 success (tg --token $owner.token get --bytes $result.data.command | complete) 'the derived command permission must work without a permission search'
-success (tg --token $owner.token get --bytes $result.data.output.node.value | complete) 'the derived output permission must work without a permission search'
+success (tg --token $owner.token get --bytes $result.data.output.value | complete) 'the derived output permission must work without a permission search'
 
 let result = get-process $socket $owner.token $inline
 for referent in [$result.data.command.node.args.0.value.value $result.data.command.node.env.INPUT.value.value] {
