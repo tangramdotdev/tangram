@@ -10,7 +10,7 @@ let common = {
 	database: { index_queue: { wakeup_interval: 0.01 } },
 }
 let instance = instance --cloud --primary-region east --regions $regions --config $common
-let producer = { roles: [api runner scheduler] }
+let producer = { roles: [api scheduler] }
 let remote_east = server spawn --instance $instance --region east --name remote-east --url (instance region url $instance east) --config $producer
 let remote_west = server spawn --instance $instance --region west --name remote-west --url (instance region url $instance west) --config $producer
 
