@@ -4419,6 +4419,15 @@ impl tangram_server_vfs_core::Provider for Weak {
 			provider.set_principal(principal);
 		}
 	}
+
+	fn try_authorize_subtree(&self, id: &tg::artifact::Id) -> Option<i64> {
+		let provider = self.upgrade()?;
+		let artifact = provider.nodes.root_artifact(id);
+		provider
+			.authorize_subtree(&artifact.authority, &id.clone().into())
+			.ok()
+			.flatten()
+	}
 }
 
 impl Deref for Provider {
