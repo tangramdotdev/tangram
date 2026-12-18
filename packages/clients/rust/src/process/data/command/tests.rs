@@ -1,4 +1,4 @@
-use {super::Command, crate::prelude::*, std::collections::BTreeMap};
+use {crate::command::Data as Command, crate::prelude::*, std::collections::BTreeMap};
 
 #[test]
 fn id_matches_command_object() {
@@ -11,22 +11,7 @@ fn id_matches_command_object() {
 }
 
 #[test]
-fn id_ignores_locations() {
-	let mut command = command();
-	let id = command.id().unwrap();
-
-	let location = tg::Location::Remote(tg::location::Remote {
-		name: "source".to_owned(),
-		region: None,
-	});
-	command.executable.options.location = Some(location.clone());
-	let stdin = command.stdin.as_mut().unwrap();
-	stdin.options.location = Some(location.clone());
-	assert_eq!(command.id().unwrap(), id);
-}
-
-#[test]
-fn serialization_preserves_referents() {
+fn serialization_round_trip() {
 	let command = command();
 	let json = serde_json::to_value(&command).unwrap();
 	let from_json: Command = serde_json::from_value(json.clone()).unwrap();
@@ -54,7 +39,7 @@ fn command_can_have_no_objects() {
 	let mut command = command();
 	command.args.clear();
 	command.env.clear();
-	command.executable.node.artifact = None;
+	command.executable.artifact = None;
 	command.stdin = None;
 	assert_eq!(command.objects(), Vec::new());
 }
@@ -157,9 +142,9 @@ fn command() -> Command {
 		args: vec![value.clone()],
 		cwd: None,
 		env: BTreeMap::from([("INPUT".to_owned(), value)]),
-		executable: tg::Referent::with_node(executable),
+		executable,
 		host: "x86_64-linux".to_owned(),
-		stdin: Some(tg::Referent::with_node(tg::blob::Id::new(b"stdin"))),
+		stdin: Some(tg::blob::Id::new(b"stdin")),
 		user: None,
 	}
 }

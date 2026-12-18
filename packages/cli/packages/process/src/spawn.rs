@@ -712,7 +712,7 @@ pub(crate) async fn spawn_inner(
 			.store_with_instance(&client)
 			.await?;
 		let command = command.build_spawn_arg()?;
-		let stdin = command.stdin.clone();
+		let stdin = command.stdin.clone().map(tg::Referent::with_node);
 		(tg::Either::Left(command), stdin)
 	} else {
 		let command = command.build()?;

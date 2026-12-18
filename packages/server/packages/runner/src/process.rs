@@ -38,7 +38,7 @@ mod stdio;
 #[cfg(test)]
 mod tests;
 
-type CommandFuture = Shared<BoxFuture<'static, tg::Result<tg::process::data::Command>>>;
+type CommandFuture = Shared<BoxFuture<'static, tg::Result<tg::command::Data>>>;
 type ControlConnection = (
 	tg::process::control::Header,
 	BoxStream<'static, tg::Result<tg::control::Event<tg::process::control::ServerMessage>>>,
@@ -138,7 +138,7 @@ struct FinishProcessTaskArg {
 
 struct IndexProcessTaskArg<'a> {
 	boot: &'a Boot,
-	command: tg::Referent<tg::Either<Box<tg::process::data::Command>, tg::command::Id>>,
+	command: tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
 	command_data: CommandFuture,
 	data: tg::process::Data,
 	id: &'a tg::process::Id,
@@ -194,7 +194,7 @@ struct Outcome {
 }
 
 struct RunProcessArg {
-	command: tg::process::data::Command,
+	command: tg::command::Data,
 	guest_url: tangram_uri::Uri,
 	id: tg::process::Id,
 	process_stopper: Stopper,
@@ -646,12 +646,11 @@ impl Component {
 				let session = if local { command_session } else { session };
 
 				// Load the command.
-				let data = command
+				let command = command
 					.data_with_instance(&session)
 					.await
 					.map_err(|error| tg::error!(!error, "failed to get the command data"))?;
 
-				let command = tg::process::data::Command::with_command_data(data);
 				Ok(command)
 			}
 			.instrument(tracing::debug_span!("process.command", process = %id))
@@ -2159,13 +2158,13 @@ impl Component {
 				.or_insert_with(|| sandbox.host_scratch_path().to_string_lossy().into_owned());
 
 			// Render the executable.
-			let executable = if let Some(artifact) = &command.executable.node.artifact {
+			let executable = if let Some(artifact) = &command.executable.artifact {
 				let mut path = guest_store_path.join(artifact.to_string());
-				if let Some(executable_path) = &command.executable.node.path {
+				if let Some(executable_path) = &command.executable.path {
 					path.push(executable_path);
 				}
 				path
-			} else if let Some(path) = &command.executable.node.path {
+			} else if let Some(path) = &command.executable.path {
 				path.clone()
 			} else {
 				return Err(tg::error!("invalid executable"));
@@ -2297,14 +2296,14 @@ impl Component {
 	async fn write_process_stdin_blob(
 		&self,
 		session: &Session,
-		blob: Option<&tg::Referent<tg::blob::Id>>,
+		blob: Option<&tg::blob::Id>,
 		sandbox: &tangram_sandbox::Sandbox,
 		sandbox_process: &tangram_sandbox::Process,
 	) -> tg::Result<()> {
 		let Some(blob) = blob else {
 			return Ok(());
 		};
-		let blob = tg::Blob::with_referent(blob.clone());
+		let blob = tg::Blob::with_id(blob.clone());
 		let reader = blob
 			.read_with_instance(session, tg::read::Options::default())
 			.await
@@ -2552,7 +2551,7 @@ impl Component {
 	async fn checkout_process_artifacts(
 		&self,
 		session: &Session,
-		command: &tg::process::data::Command,
+		command: &tg::command::Data,
 		sandbox: &tg::sandbox::Id,
 		progress: tokio::sync::mpsc::UnboundedSender<Bytes>,
 		stderr: &tg::process::Stdio,

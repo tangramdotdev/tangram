@@ -201,7 +201,7 @@ impl Component {
 					.or_else(|| session.server.config.process.spawn.host.clone())
 					.unwrap_or_else(|| tg::host::current().to_owned());
 				command_arg.host = Some(host.clone());
-				let command = tg::process::data::Command::new(command_arg.clone(), host);
+				let command = tg::command::Data::with_spawn_arg(command_arg.clone(), host);
 				command.id()?
 			},
 			tg::Either::Right(id) => id.clone(),

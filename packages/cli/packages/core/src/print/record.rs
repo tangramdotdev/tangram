@@ -28,7 +28,7 @@ pub fn organization(data: &tg::organization::Data) -> Table {
 pub fn process(data: &tg::process::Data) -> tg::Result<Table> {
 	let command = match &data.command.node {
 		tg::Either::Left(command) => {
-			let object = tg::command::Object::try_from_data(command.to_command_data())?;
+			let object = tg::command::Object::try_from_data(command.as_ref().clone())?;
 			Cell::tgon(tg::Command::with_object(object).into())
 		},
 		tg::Either::Right(id) => Cell::id(id),

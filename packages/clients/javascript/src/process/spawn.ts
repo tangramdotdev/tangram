@@ -183,12 +183,6 @@ let spawnArgFromResolvedWithSandbox = async (
 	];
 	await tg.Value.store(objects);
 	let executableData = tg.Command.Executable.toData(executable_);
-	let executableReferent: tg.Referent<tg.Command.Data.Executable> = {
-		node: executableData,
-		...(executable_.artifact === null
-			? {}
-			: { options: tg.Object.toReferent(executable_.artifact).options }),
-	};
 	let command: tg.Process.Spawn.CommandArg = {
 		args: args.map(tg.Command.Value.toData),
 		env: globalThis.Object.fromEntries(
@@ -197,7 +191,7 @@ let spawnArgFromResolvedWithSandbox = async (
 				tg.Command.Value.toData(value),
 			]),
 		),
-		executable: executableReferent,
+		executable: executableData,
 	};
 	if (cwd !== null) {
 		command.cwd = cwd;
@@ -206,7 +200,7 @@ let spawnArgFromResolvedWithSandbox = async (
 		command.host = host;
 	}
 	if (stdin !== null) {
-		command.stdin = tg.Object.toReferent(stdin);
+		command.stdin = stdin.id;
 	}
 	if (user !== null) {
 		command.user = user;
@@ -494,24 +488,10 @@ export let prepareUnsandboxedCommand = async (
 		).object();
 	} else {
 		let commandArg = arg.command.node;
-		let { executable, stdin, ...commandData } = commandArg;
 		command = tg.Command.Object.fromData({
-			...commandData,
-			executable: executable.node,
+			...commandArg,
 			host: commandArg.host ?? tg.host.current,
-			...(stdin === undefined || stdin === null ? {} : { stdin: stdin.node }),
 		});
-		if (command.executable.artifact !== null) {
-			command.executable.artifact = tg.Artifact.withReferent({
-				node: command.executable.artifact.id,
-				...(executable.options === undefined
-					? {}
-					: { options: executable.options }),
-			});
-		}
-		if (stdin !== undefined && stdin !== null) {
-			command.stdin = tg.Blob.withReferent(stdin);
-		}
 	}
 	if (command.stdin !== null) {
 		throw new Error(

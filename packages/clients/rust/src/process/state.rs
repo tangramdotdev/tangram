@@ -5,7 +5,7 @@ pub struct State {
 	pub cacheable: bool,
 	pub checksum: tg::process::Checksum,
 	pub children: Option<Vec<Child>>,
-	pub command: tg::Referent<tg::Either<Box<tg::process::data::Command>, tg::command::Id>>,
+	pub command: tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
 	pub created_at: i64,
 	pub creator: tg::Principal,
 	pub debug: Option<tg::process::Debug>,

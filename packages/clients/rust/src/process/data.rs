@@ -8,8 +8,6 @@ mod command;
 #[cfg(test)]
 mod tests;
 
-pub use self::command::Command;
-
 #[serde_as]
 #[derive(
 	Clone,
@@ -38,7 +36,7 @@ pub struct Data {
 
 	#[serde_as(as = "tg::referent::Either")]
 	#[tangram_serialize(id = 3)]
-	pub command: tg::Referent<tg::Either<Box<Command>, tg::command::Id>>,
+	pub command: tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
 
 	#[tangram_serialize(id = 4)]
 	pub created_at: i64,
@@ -138,7 +136,7 @@ impl Data {
 		self.command.node = self
 			.command
 			.node
-			.map_left(|command| Box::map(command, Command::without_location));
+			.map_left(|command| Box::map(command, tg::command::Data::without_location));
 		self.children = self
 			.children
 			.map(|children| children.into_iter().map(Child::without_location).collect());

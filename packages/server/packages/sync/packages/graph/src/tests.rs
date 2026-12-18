@@ -22,11 +22,11 @@ fn inline_command_objects_are_distinct_process_children() {
 			artifact: None,
 			path: Some("true".into()),
 		};
-		let command = tg::process::data::Command {
+		let command = tg::command::Data {
 			args,
 			cwd: None,
 			env: std::collections::BTreeMap::default(),
-			executable: tg::Referent::with_node(executable),
+			executable,
 			host: "test".to_owned(),
 			stdin: None,
 			user: None,

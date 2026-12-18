@@ -34,6 +34,7 @@ from ..command import (
     Command,
     CommandArgObject,
     CommandArgument,
+    CommandData,
     CommandValue,
     ExecutableObject,
     FieldInput,
@@ -54,7 +55,6 @@ from ..symlink import Symlink
 from ..template import Template
 from ..value import Value
 from .attach import Connection
-from .command import ProcessCommandData
 from .outcome import Outcome, ProcessOutcome
 from .stdio import ReadArgObject, Stdio, StdioChunk
 
@@ -114,7 +114,7 @@ class ProcessDataObject(TypedDict):
     cacheable: NotRequired[bool]
     checksum: NotRequired[ProcessChecksumData]
     children: NotRequired[list[ProcessChildData] | None]
-    command: ReferentData[ProcessCommandData | str] | str
+    command: ReferentData[CommandData | str] | str
     created_at: int | float
     creator: NotRequired[str]
     debug: NotRequired[DebugObject | None]
@@ -431,7 +431,7 @@ class Process[O: ValueType]:
     @tg.property
     async def command(
         self, client: Client | None = None
-    ) -> Command[tuple[ValueType, ...], O] | ProcessCommandData:
+    ) -> Command[tuple[ValueType, ...], O] | CommandData:
         from ..command import Command
 
         state = await self.load(client)
@@ -440,9 +440,7 @@ class Process[O: ValueType]:
             command = Command.with_referent(referent)
 
             return command
-        from .command import inherit_options
-
-        return inherit_options(referent.node, referent.options)
+        return referent.node
 
     async def _command_field(self, field, default=None, client: Client | None = None):
         client = client or self.client
@@ -463,13 +461,9 @@ class Process[O: ValueType]:
                 for key, item in value.items()
             }
         if field == "executable":
-            referent = Referent.from_data(value)
-            executable = dict(referent.node)
+            executable = dict(value)
             if executable.get("artifact") is not None:
-                artifact = Object.with_id(executable["artifact"])
-                artifact.location = (referent.options or {}).get("location")
-
-                executable["artifact"] = artifact
+                executable["artifact"] = Object.with_id(executable["artifact"])
             return executable
         return value
 
@@ -1216,7 +1210,6 @@ class Data:
     @staticmethod
     def without_location(data):
         from ..object import ObjectDataNamespace
-        from .command import without_location
 
         output = dict(data)
         if data.get("children") is not None:
@@ -1235,7 +1228,7 @@ class Data:
             else Referent.from_data(data["command"])
         ).without_location()
         if not isinstance(command.node, str):
-            command.node = without_location(command.node)
+            command.node = Command.Data.without_location(command.node)
         output["command"] = (
             command.to_data_string()
             if isinstance(command.node, str)

@@ -19,12 +19,12 @@ type Stdio = Literal["inherit", "log", "null", "pipe", "tty"]
 
 
 class CommandArgObject(TypedDict):
-    executable: Referent[Any]
+    executable: dict[str, Any]
     args: NotRequired[list[Any]]
     cwd: NotRequired[str | None]
     env: NotRequired[dict[str, Any]]
     host: NotRequired[str | None]
-    stdin: NotRequired[Referent[str] | None]
+    stdin: NotRequired[str | None]
     user: NotRequired[str | None]
 
 
@@ -72,7 +72,7 @@ class Arg:
         output["command"] = (
             command.to_data_string()
             if isinstance(command.node, str)
-            else command.to_data(CommandArg.to_json)
+            else command.to_data()
         )
         if "debug" in arg:
             output["debug"] = arg["debug"]
@@ -99,18 +99,6 @@ class Arg:
         return output
 
 
-class CommandArg:
-    @staticmethod
-    def to_json(arg: CommandArgObject) -> dict[str, Any]:
-        output = {
-            **arg,
-            "executable": as_referent(arg["executable"]).to_data(),
-        }
-        if arg.get("stdin") is not None:
-            output["stdin"] = as_referent(arg["stdin"]).to_data()
-        return output
-
-
 class Output:
     @staticmethod
     def from_json(output: dict[str, Any]) -> OutputObject:
@@ -133,7 +121,6 @@ class Output:
 
 class Spawn:
     Arg = Arg
-    CommandArg = CommandArg
     Output = Output
 
 

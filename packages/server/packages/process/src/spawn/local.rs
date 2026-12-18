@@ -48,7 +48,7 @@ pub(super) struct SandboxArg {
 
 struct SpawnProcessLocalCreateProcessArg<'a> {
 	cacheable: bool,
-	command: &'a tg::Referent<tg::Either<Box<tg::process::data::Command>, tg::command::Id>>,
+	command: &'a tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
 	host: &'a str,
 	parent_sandbox: Option<&'a tg::sandbox::Id>,
 	runner_derives_id: bool,
@@ -393,7 +393,7 @@ impl Component {
 		command: &tg::Referent<tg::command::Id>,
 	) -> tg::Result<(
 		String,
-		tg::Referent<tg::Either<Box<tg::process::data::Command>, tg::command::Id>>,
+		tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
 	)> {
 		let (host, node) = match &arg.command.node {
 			tg::Either::Left(command_arg) => {
@@ -401,7 +401,7 @@ impl Component {
 					.host
 					.clone()
 					.ok_or_else(|| tg::error!("expected a resolved host"))?;
-				let command = tg::process::data::Command::new(command_arg.clone(), host.clone());
+				let command = tg::command::Data::with_spawn_arg(command_arg.clone(), host.clone());
 				(host, tg::Either::Left(Box::new(command)))
 			},
 			tg::Either::Right(id) => {

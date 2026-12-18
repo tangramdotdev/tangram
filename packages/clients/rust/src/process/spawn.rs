@@ -116,7 +116,7 @@ pub struct CommandArg {
 	pub env: BTreeMap<String, tg::command::data::Value>,
 
 	#[tangram_serialize(id = 3)]
-	pub executable: tg::Referent<tg::command::data::Executable>,
+	pub executable: tg::command::data::Executable,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
@@ -124,7 +124,7 @@ pub struct CommandArg {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
-	pub stdin: Option<tg::Referent<tg::blob::Id>>,
+	pub stdin: Option<tg::blob::Id>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
@@ -685,16 +685,15 @@ impl<O: 'static> tg::Process<O> {
 					.host
 					.clone()
 					.unwrap_or_else(|| tg::host::current().to_owned());
-				tg::process::data::Command::new(command.clone(), host)
+				tg::command::Data::with_spawn_arg(command.clone(), host)
 			},
 			tg::Either::Right(id) => {
 				let referent = tg::Referent::new(id.clone(), arg.command.options.clone());
 				let command = tg::Command::with_referent(referent);
-				let data = command
+				command
 					.data_with_instance(instance)
 					.await
-					.map_err(|error| tg::error!(!error, "failed to load the command"))?;
-				tg::process::data::Command::with_command_data(data)
+					.map_err(|error| tg::error!(!error, "failed to load the command"))?
 			},
 		};
 		if command.stdin.is_some() {
@@ -1025,7 +1024,7 @@ impl tg::Session {
 
 async fn checkout_artifacts<I>(
 	instance: &I,
-	command: &tg::process::data::Command,
+	command: &tg::command::Data,
 ) -> tg::Result<BTreeMap<tg::artifact::Id, PathBuf>>
 where
 	I: tg::Instance,
@@ -1073,7 +1072,7 @@ where
 }
 
 fn render_command(
-	command: &tg::process::data::Command,
+	command: &tg::command::Data,
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
 	secrets: &tg::secret::Values,
 	output_path: &Path,
@@ -1084,19 +1083,19 @@ fn render_command(
 }
 
 fn render_executable(
-	command: &tg::process::data::Command,
+	command: &tg::command::Data,
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
 ) -> tg::Result<PathBuf> {
-	if let Some(artifact) = &command.executable.node.artifact {
+	if let Some(artifact) = &command.executable.artifact {
 		let mut path = artifacts
 			.get(artifact)
 			.cloned()
 			.ok_or_else(|| tg::error!("failed to find the executable artifact path"))?;
-		if let Some(executable_path) = &command.executable.node.path {
+		if let Some(executable_path) = &command.executable.path {
 			path.push(executable_path);
 		}
 		Ok(path)
-	} else if let Some(path) = &command.executable.node.path {
+	} else if let Some(path) = &command.executable.path {
 		Ok(path.clone())
 	} else {
 		Err(tg::error!("invalid executable"))

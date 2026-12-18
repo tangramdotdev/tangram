@@ -3293,23 +3293,8 @@ fn breadcrumb(names: &[String], width: usize) -> String {
 	format!("... › {}", shorten(current, width - 6))
 }
 
-fn command_handle(command: tg::process::data::Command) -> tg::Result<tg::Command> {
-	// Keep the original references so that nested objects remain navigable.
-	let data = tg::command::Data {
-		args: command.args,
-		cwd: command.cwd,
-		env: command.env,
-		executable: command.executable.node,
-		host: command.host,
-		stdin: None,
-		user: command.user,
-	};
-	let mut object = tg::command::Object::try_from_data(data)?;
-	if let Some(artifact) = &object.executable.artifact {
-		let referent = tg::Referent::new(artifact.id(), command.executable.options);
-		object.executable.artifact = Some(tg::Artifact::with_referent(referent));
-	}
-	object.stdin = command.stdin.map(tg::Blob::with_referent);
+fn command_handle(command: tg::command::Data) -> tg::Result<tg::Command> {
+	let object = tg::command::Object::try_from_data(command)?;
 	Ok(tg::Command::with_object(object))
 }
 

@@ -280,7 +280,7 @@ impl<O> Process<O> {
 		Ok(Some(state))
 	}
 
-	pub async fn command(&self) -> tg::Result<tg::Either<tg::process::data::Command, tg::Command>> {
+	pub async fn command(&self) -> tg::Result<tg::Either<tg::command::Data, tg::Command>> {
 		let instance = tg::instance()?;
 		self.command_with_instance(instance).await
 	}
@@ -288,7 +288,7 @@ impl<O> Process<O> {
 	pub async fn command_with_instance<I>(
 		&self,
 		instance: &I,
-	) -> tg::Result<tg::Either<tg::process::data::Command, tg::Command>>
+	) -> tg::Result<tg::Either<tg::command::Data, tg::Command>>
 	where
 		I: tg::Instance,
 	{

@@ -98,21 +98,16 @@ async def _spawn_arg_from_resolved_with_sandbox(arg, sandbox, client):
         *([] if stdin is None else [stdin]),
     ]
     await Value.store(objects, client)
-    artifact = executable.get("artifact")
     data = {
         "args": [value.to_data() for value in args],
         "env": {name: value.to_data() for name, value in env.items()},
-        "executable": Referent(
-            CommandExecutable.to_data(executable),
-            artifact.to_referent().options if artifact is not None else {},
-        ).to_data(),
+        "executable": CommandExecutable.to_data(executable),
     }
     for key in ("cwd", "host", "user"):
         if command.get(key) is not None:
             data[key] = command[key]
     if stdin is not None:
-        data["stdin"] = stdin.to_referent().to_data()
-    # The spawn endpoint accepts an inline command, preserving executable proofs.
+        data["stdin"] = stdin.id
     state = {
         "command": Referent(data, options),
         "public": False,
@@ -709,25 +704,7 @@ async def prepare_unsandboxed_command(
         command = Command.with_referent(referent)
     else:
         data = dict(referent.node)
-        executable = data["executable"]
-        if not isinstance(executable, Referent):
-            executable = Referent.from_data(executable)
-        data["executable"] = executable.node
-        stdin = data.get("stdin")
-        if stdin is not None:
-            stdin = (
-                Referent.from_data_string(stdin)
-                if isinstance(stdin, str)
-                else Referent.from_data(stdin)
-            )
-            data["stdin"] = stdin.node
         command = Object.from_data({"kind": "command", "value": data})
-        loaded = await command.load(client)
-        artifact = loaded["executable"].get("artifact")
-        if artifact is not None:
-            loaded["executable"]["artifact"] = Object.with_referent(
-                Referent(artifact.id, executable.options)
-            )
     temp_path = await host.mkdtemp()
     output_path = output_path or os.path.join(temp_path, "output")
     executable, args, env, cwd = await prepare_local(
