@@ -13,19 +13,19 @@ import bun from "bun" with { source: "../packages/packages/bun.tg.ts" };
 import cloudHypervisor from "cloud-hypervisor" with {
 	source: "../packages/packages/cloud-hypervisor.tg.ts",
 };
-import * as curl from "curl" with { source: "../packages/packages/curl.tg.ts" };
+import curl from "curl" with { source: "../packages/packages/curl.tg.ts" };
 import dash from "dash" with { source: "../packages/packages/dash.tg.ts" };
 import delta from "delta" with { source: "../packages/packages/delta.tg.ts" };
 import foundationdb from "foundationdb" with {
 	source: "../packages/packages/foundationdb.tg.ts",
 };
-import * as iptables from "iptables" with {
+import iptables from "iptables" with {
 	source: "../packages/packages/iptables.tg.ts",
 };
 import libcapNg from "libcap-ng" with {
 	source: "../packages/packages/libcap-ng.tg.ts",
 };
-import * as libfuse from "libfuse" with {
+import libfuse from "libfuse" with {
 	source: "../packages/packages/libfuse.tg.ts",
 };
 import libseccomp from "libseccomp" with {
@@ -34,7 +34,7 @@ import libseccomp from "libseccomp" with {
 import { libclang, llvmMajorVersion } from "llvm" with {
 	source: "../packages/packages/llvm",
 };
-import * as nftables from "nftables" with {
+import nftables from "nftables" with {
 	source: "../packages/packages/nftables.tg.ts",
 };
 import nodejs from "nodejs" with {
@@ -59,7 +59,7 @@ import {
 import sqlite from "sqlite" with {
 	source: "../packages/packages/sqlite.tg.ts",
 };
-import * as squashfsTools from "squashfs-tools" with {
+import squashfsTools from "squashfs-tools" with {
 	source: "../packages/packages/squashfs-tools.tg.ts",
 };
 import utilLinux from "util-linux" with {
@@ -285,21 +285,21 @@ export const image = async (arg: {
 		directory.then((directory) => directory.get(path)).then(tg.File.expect);
 
 	// Collect the programs that the server runs, the entrypoint, and the GNU env that the entrypoint uses to give a command the default actions for SIGINT and SIGQUIT, which the utilities' env cannot do, without the rest of their packages.
-	const squashfs = squashfsTools.build(packageArg);
-	const xtables = iptables.build(packageArg);
+	const squashfs = squashfsTools(packageArg);
+	const xtables = iptables(packageArg);
 	const bin: Record<string, tg.Unresolved<tg.Artifact>> = {
 		"cloud-hypervisor": executable(
 			cloudHypervisor({ host }),
 			"bin/cloud-hypervisor",
 		),
-		curl: executable(curl.build(packageArg), "bin/curl"),
+		curl: executable(curl(packageArg), "bin/curl"),
 		"docker-entrypoint.sh": source_
 			.get("packages/release/image/entrypoint.sh")
 			.then(tg.File.expect),
 		env: executable(std.utils.coreutils.build(packageArg), "bin/env"),
-		fusermount3: executable(libfuse.build(packageArg), "bin/fusermount3"),
+		fusermount3: executable(libfuse(packageArg), "bin/fusermount3"),
 		mksquashfs: executable(squashfs, "bin/mksquashfs"),
-		nft: executable(nftables.build(packageArg), "bin/nft"),
+		nft: executable(nftables(packageArg), "bin/nft"),
 		passt: executable(passt(packageArg), "bin/passt"),
 		pasta: tg.symlink("passt"),
 		unsquashfs: executable(squashfs, "bin/unsquashfs"),
@@ -669,9 +669,9 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 		std.utils.attr.build(),
 		bubblewrap(),
 		bun(),
-		curl.build(),
+		curl(),
 		delta(),
-		libfuse.build(),
+		libfuse(),
 		nodejs(),
 		nushell(),
 		passt(),

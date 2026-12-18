@@ -1,16 +1,16 @@
-import * as abuild from "abuild" with {
+import abuild from "abuild" with {
 	source: "../../../packages/packages/abuild.tg.ts",
 };
-import * as apkTools from "apk-tools" with {
+import apkTools from "apk-tools" with {
 	source: "../../../packages/packages/apk-tools.tg.ts",
 };
-import * as gnupg from "gnupg" with {
+import gnupg from "gnupg" with {
 	source: "../../../packages/packages/gnupg.tg.ts",
 };
-import * as openssl from "openssl" with {
+import openssl from "openssl" with {
 	source: "../../../packages/packages/openssl.tg.ts",
 };
-import * as rpmTools from "rpm" with {
+import rpmTools from "rpm" with {
 	source: "../../../packages/packages/rpm.tg.ts",
 };
 import * as std from "std" with { source: "../../../packages/packages/std" };
@@ -66,7 +66,7 @@ export const apt = async (
 		cp Release InRelease Release.gpg ${tg.output}/
 		cp ${publicKey} ${tg.output}/tangram-apt.asc
 	`
-		.env(gnupg.build(), {
+		.env(gnupg(), {
 			PUBLICATION_TIME: `${time}`,
 			SIGNING_KEY: arg.key,
 		})
@@ -105,7 +105,7 @@ export const rpmPackages = async (
 		done
 		cp ${publicKey} ${tg.output}/RPM-GPG-KEY-tangram
 	`
-		.env(gnupg.build(), rpmTools.build(), { SIGNING_KEY: arg.key })
+		.env(gnupg(), rpmTools(), { SIGNING_KEY: arg.key })
 		.cached(false)
 		.named("sign rpm packages")
 		.then(tg.Directory.expect);
@@ -134,7 +134,7 @@ export const rpmMetadata = async (
 		cp repomd.xml repomd.xml.asc ${tg.output}/repodata/
 		cp ${publicKey} ${tg.output}/RPM-GPG-KEY-tangram
 	`
-		.env(gnupg.build(), {
+		.env(gnupg(), {
 			PUBLICATION_TIME: `${time}`,
 			SIGNING_KEY: arg.key,
 		})
@@ -171,7 +171,7 @@ export const apkPackages = async (arg: ApkArg & { packages: tg.Directory }) => {
 		done
 		cp ${publicKey} ${tg.output}/tangram-apk.rsa.pub
 	`
-		.env(abuild.build(), apkTools.build(), openssl.build(), {
+		.env(abuild(), apkTools(), openssl(), {
 			SIGNING_KEY: arg.key,
 		})
 		.cached(false)
@@ -207,7 +207,7 @@ export const apkIndex = async (
 			cp "repository/$architecture/APKINDEX.tar.gz" "${tg.output}/$architecture/APKINDEX.tar.gz"
 		done
 	`
-		.env(abuild.build(), apkTools.build(), openssl.build(), {
+		.env(abuild(), apkTools(), openssl(), {
 			SIGNING_KEY: arg.key,
 		})
 		.cached(false)
