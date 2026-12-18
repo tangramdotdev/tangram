@@ -54,9 +54,8 @@ impl Component {
 				.filter_map(|(position, item)| Some((position, item.cache_key(subject)?)))
 				.collect::<Vec<_>>();
 			delegations.sort_by_key(|d| d.position);
-			if !keys.is_empty() || delegations.is_empty() || !syncs {
-				let group = delegations.iter().filter(|_| syncs).collect::<Vec<_>>();
-				delegation::direct(session, items, subject, &group).await?;
+			if delegations.is_empty() || !syncs {
+				delegation::direct(session, items, subject, &[]).await?;
 			}
 			let items_ready = items.iter().all(Item::proven);
 			if items_ready && keys.is_empty() {
@@ -66,10 +65,10 @@ impl Component {
 			// Give shared writes and live syncs the same head start over the graph search.
 			let entries = {
 				let verify = async {
-					if !items_ready && !keys.is_empty() && search {
-						tokio::time::sleep_until(start + delay).await;
-					}
 					if !syncs || delegations.is_empty() {
+						if !items_ready && !keys.is_empty() && search {
+							tokio::time::sleep_until(start + delay).await;
+						}
 						self.verify_index(session, items, subject, search, &[])
 							.await
 					} else {
