@@ -14,7 +14,6 @@ export const metadata = { name: "tangram", run: "tangram" };
 
 export { self as default, cli as tg, release };
 
-/** Keep command-line arguments separate from composable package options. */
 const flags = <T extends tg.Value>(
 	args: string[] | tg.Args<T>,
 ): args is string[] => args.every((arg) => typeof arg === "string");
