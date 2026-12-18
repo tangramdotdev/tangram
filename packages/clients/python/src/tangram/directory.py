@@ -289,22 +289,21 @@ class Directory(Object):
             entry = entries.get(component)
             if entry is None:
                 return None
-            parents.append(artifact)
-            artifact = entry
-            if isinstance(entry, Symlink):
-                artifact_ = await entry.artifact(client)
-                path_ = await entry.path(client)
-                if artifact_ is None and path_ is not None:
-                    if not parents:
-                        raise ValueError("path is external")
-                    artifact = parents.pop()
-                    components[:0] = path.components(path_)
-                elif artifact_ is not None and path_ is None:
-                    return artifact_
-                elif isinstance(artifact_, Directory) and path_ is not None:
-                    return await artifact_.try_get(path_, client)
-                else:
+            if not isinstance(entry, Symlink):
+                parents.append(artifact)
+                artifact = entry
+                continue
+            target = await entry.artifact(client)
+            target_path = await entry.path(client)
+            if target is not None:
+                artifact = target
+                parents.clear()
+            elif target_path is None:
+                raise ValueError("invalid symlink")
+            if target_path is not None:
+                if not isinstance(artifact, Directory):
                     raise ValueError("invalid symlink")
+                components[:0] = path.components(target_path)
         return artifact
 
     @tg.property
