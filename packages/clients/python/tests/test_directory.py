@@ -6,6 +6,21 @@ import tangram as tg
 
 
 class DirectoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_try_get_follows_the_remaining_path_through_an_artifact_symlink(self):
+        file = await tg.file("value")
+        target = tg.Directory({"file": file})
+        directory = tg.Directory(
+            {
+                "direct": tg.Symlink(artifact=target),
+                "nested": tg.Symlink(
+                    "target", artifact=tg.Directory({"target": target})
+                ),
+            }
+        )
+        self.assertIs(await directory.try_get("direct/file"), file)
+        self.assertIs(await directory.try_get("nested/file"), file)
+        self.assertIsNone(await directory.try_get("nested/missing"))
+
     def test_with_entries_creates_a_leaf_when_the_entries_fit(self):
         directory = tg.Directory.with_entries(entries(names(1024)))
         self.assertIn("entries", value(directory))

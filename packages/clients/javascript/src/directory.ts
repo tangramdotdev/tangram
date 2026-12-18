@@ -315,25 +315,24 @@ export class Directory {
 			if (entry === undefined) {
 				return null;
 			}
-			parents.push(artifact);
-			artifact = entry;
-			if (entry instanceof tg.Symlink) {
-				let artifact_ = await entry.artifact;
-				let path_ = await entry.path;
-				if (artifact_ === null && path_ !== null) {
-					let parent = parents.pop();
-					if (!parent) {
-						throw new Error("path is external");
-					}
-					artifact = parent;
-					components.unshift(...tg.path.components(path_));
-				} else if (artifact_ !== null && path_ === null) {
-					return artifact_;
-				} else if (artifact_ instanceof tg.Directory && path_ !== null) {
-					return await artifact_.tryGet(path_);
-				} else {
+			if (!(entry instanceof tg.Symlink)) {
+				parents.push(artifact);
+				artifact = entry;
+				continue;
+			}
+			let target = await entry.artifact;
+			let path = await entry.path;
+			if (target !== null) {
+				artifact = target;
+				parents.length = 0;
+			} else if (path === null) {
+				throw new Error("invalid symlink");
+			}
+			if (path !== null) {
+				if (!(artifact instanceof tg.Directory)) {
 					throw new Error("invalid symlink");
 				}
+				components.unshift(...tg.path.components(path));
 			}
 		}
 		return artifact;
