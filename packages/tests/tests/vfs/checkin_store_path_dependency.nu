@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process checks in a dependency it has read through the VFS without a permission search.
+# A process checks in a symlink target it has read through the VFS without a permission search.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -8,7 +8,7 @@ if $nu.os-info.name != 'linux' {
 
 let transports = if (fuse_io_uring_available) { [read_write io_uring] } else { [read_write] }
 for io in $transports {
-	let local = server spawn --name local --config {
+	let local = server spawn --name local --busybox --config {
 		verification: {
 			permissions: {
 				final: false
@@ -20,21 +20,23 @@ for io in $transports {
 
 	let path = artifact {
 		tangram.ts: r#'
+			import busybox from "busybox";
+
 			export default async function () {
-				const dependency = await tg.file("dependency\n");
-				const input = await tg.file({ contents: "input\n", dependencies: { dependency } });
+				const file = await tg.file("hello\n");
+				const link = await tg.symlink({ artifact: file });
 				return tg.build`
-					IFS= read -r value < "$INPUT" || exit 1
-					IFS= read -r value < /opt/tangram/store/${dependency.id} || exit 1
-					tg checkin /opt/tangram/store/${dependency.id} > ${tg.output}
-				`.env({ INPUT: input });
+					target=$(readlink -f ${link}) || exit 1
+					cat "$target" || exit 1
+					tg checkin "$target" > ${tg.output}
+				`.env(tg.build(busybox));
 			}
 		'#,
 	}
 
 	let output = tg build $path | complete
-	success $output $'the process should check in the store path of the dependency it read over ($io) with permission searches disabled'
+	success $output $'the process should check in the symlink target it read over ($io) with permission searches disabled'
 	let reference = tg read ($output.stdout | str trim) | str trim
-	assert equal (tg read $reference | str trim) 'dependency'
+	assert equal (tg read $reference | str trim) 'hello'
 	server stop $local
 }
