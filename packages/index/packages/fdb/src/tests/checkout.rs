@@ -8,6 +8,7 @@ fn put_checkout_arg(
 	tangram_index::checkout::put::Arg {
 		dependencies: Vec::new(),
 		id: id.clone().into(),
+		pointer: None,
 		put,
 		replace: false,
 		touched_at,

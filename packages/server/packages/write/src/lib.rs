@@ -625,6 +625,7 @@ impl Component {
 			vec![tangram_index::checkout::put::Arg {
 				dependencies: Vec::new(),
 				id: artifact.into(),
+				pointer: None,
 				put,
 				replace: false,
 				touched_at,

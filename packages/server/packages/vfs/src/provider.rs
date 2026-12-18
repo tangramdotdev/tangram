@@ -4428,6 +4428,17 @@ impl tangram_server_vfs_core::Provider for Weak {
 			.ok()
 			.flatten()
 	}
+
+	fn try_get_pointer(&self, id: &tg::artifact::Id) -> Option<tg::graph::data::Pointer> {
+		let provider = self.upgrade()?;
+		let artifact = provider.nodes.root_artifact(id);
+		match artifact.data? {
+			tg::artifact::Data::Directory(tg::directory::Data::Pointer(pointer))
+			| tg::artifact::Data::File(tg::file::Data::Pointer(pointer))
+			| tg::artifact::Data::Symlink(tg::symlink::Data::Pointer(pointer)) => Some(pointer),
+			_ => None,
+		}
+	}
 }
 
 impl Deref for Provider {

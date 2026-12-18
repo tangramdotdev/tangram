@@ -849,6 +849,7 @@ impl Component {
 				.map(|(id, checkout)| tangram_index::checkout::put::Arg {
 					dependencies: checkout.dependencies.clone(),
 					id: id.clone().into(),
+					pointer: checkout.pointer.clone(),
 					put: checkout.put,
 					replace: false,
 					touched_at,

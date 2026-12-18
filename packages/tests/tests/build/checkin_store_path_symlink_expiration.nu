@@ -27,7 +27,10 @@ for case in [
 				] });
 				const directory = await tg.directory({ graph, index: 2, kind: "directory" });
 				return tg.command({
-					args: ["-ec", `tg checkin "\${INPUT%/*}/${directory.id}"`],
+					args: ["-ec", `
+						id=$(tg checkin "\${INPUT%/*}/${directory.id}")
+						tg object get "$id"
+					`],
 					env: { INPUT: tg.symlink({ graph, index: 0, kind: "symlink" }) },
 					executable: "/bin/sh",
 					host: tg.host.current,
