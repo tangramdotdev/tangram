@@ -15,6 +15,8 @@ export const format = async (...args: string[]) => {
 	await task(
 		"javascript",
 		"format",
-		tg.run`${js("oxfmt")} --write ./src/tangram.d.ts ./src/main.ts`.cwd(cwd).env(env),
+		tg.run`${js("oxfmt")} --write ./src/tangram.d.ts ./src/main.ts`
+			.cwd(cwd)
+			.env(env),
 	);
 };

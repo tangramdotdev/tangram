@@ -5,7 +5,7 @@ use {
 		diagnostic::{Diagnostic, Severity, UnifiedFile},
 		files::{File, Files, system_path_to_file, vendored_path_to_file},
 		source::source_text,
-		system::SystemPathBuf,
+		system::{SystemPath, SystemPathBuf},
 		vendored::VendoredFileSystem,
 	},
 	ruff_python_ast::PythonVersion,
@@ -46,7 +46,7 @@ pub(super) struct Database {
 	compiler: Compiler,
 	documents: Arc<Documents>,
 	error: Arc<Mutex<Option<tg::Error>>>,
-	files: Files,
+	files: Arc<Files>,
 	modules: Arc<Mutex<Modules>>,
 	project: Option<ty_project::Project>,
 	project_paths: Vec<SystemPathBuf>,
@@ -118,7 +118,7 @@ impl Database {
 			compiler,
 			documents: Arc::new(documents),
 			error: Arc::default(),
-			files: Files::default(),
+			files: Arc::default(),
 			modules: Arc::default(),
 			project: None,
 			project_paths: Vec::new(),
@@ -1152,6 +1152,9 @@ impl ty_python_semantic::Db for Database {
 	}
 	fn program_file(&self, file: File) -> ProgramFile<'_> {
 		Program::from_settings(self, &self.settings).program_file(self, file)
+	}
+	fn project_root(&self, _file: File) -> &SystemPath {
+		self.project.unwrap().root(self)
 	}
 	fn python_version_with_source(&self, _file: File) -> &PythonVersionWithSource {
 		&self.settings.python_version

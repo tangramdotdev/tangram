@@ -7,12 +7,10 @@ impl<T> sqlite::types::ToSql for Json<T>
 where
 	T: serde::Serialize,
 {
-	fn to_sql(&self) -> sqlite::Result<sqlite::types::ToSqlOutput<'_>> {
+	fn to_sql(&self, assign: sqlite::types::Assign) -> sqlite::Result<()> {
 		let json = serde_json::to_string(&self.0)
 			.map_err(|error| sqlite::Error::ToSqlConversionFailure(error.into()))?;
-		Ok(sqlite::types::ToSqlOutput::Owned(
-			sqlite::types::Value::Text(json),
-		))
+		assign.assign_transient_text(json)
 	}
 }
 

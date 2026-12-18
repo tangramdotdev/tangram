@@ -378,7 +378,15 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 			.and_then(|config| config.index.as_ref())
 			.is_some_and(|index| matches!(index, tangram_cli_core::config::Index::Fdb(_)))
 	{
-		Some(unsafe { foundationdb::boot() })
+		match foundationdb::boot() {
+			Ok(network) => Some(network),
+			Err(error) => {
+				let error = tg::error!(!error, "failed to initialize foundationdb");
+				Cli::print_error_message("an error occurred");
+				Cli::print_error_basic(tg::Referent::with_node(error), false);
+				return std::process::ExitCode::FAILURE;
+			},
+		}
 	} else {
 		None
 	};

@@ -19,8 +19,8 @@
 		"vscode-languageclient": "^12.0.0"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.11",
-		"@types/vscode": "^1.146.0",
+		"@types/node": "^26.6.12",
+		"@types/vscode": "^1.150.0",
 		"@vscode/vsce": "^4.1.1"
 	},
 	"contributes": {

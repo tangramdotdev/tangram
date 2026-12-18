@@ -13,8 +13,7 @@ export const deinit = async (...flags: string[]) => {
 	});
 };
 
-export const init = (...args: string[]) =>
-	nu("scripts/cloud/init.nu", args);
+export const init = (...args: string[]) => nu("scripts/cloud/init.nu", args);
 
 export const runner = (...args: string[]) =>
 	nu("scripts/cloud/runner.nu", args);

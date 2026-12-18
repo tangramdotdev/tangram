@@ -3,8 +3,8 @@ use {
 	oxc::ast::{
 		Comment,
 		ast::{
-			BindingPattern, Declaration, ExportDefaultDeclarationKind, ImportDeclarationSpecifier,
-			ImportOrExportKind, Statement, StringLiteral, WithClause,
+			ArrayPatternElement, BindingPattern, Declaration, ExportDefaultDeclarationKind,
+			ImportDeclarationSpecifier, ImportOrExportKind, Statement, StringLiteral, WithClause,
 		},
 	},
 	oxc::span::GetSpan as _,
@@ -243,7 +243,11 @@ fn documentation(comments: &[Comment], offset: u32, text: &str) -> Option<String
 fn bindings(pattern: &BindingPattern, names: &mut BTreeMap<String, Range<usize>>) {
 	match pattern {
 		BindingPattern::ArrayPattern(pattern) => {
-			for element in pattern.elements.iter().flatten() {
+			let elements = pattern
+				.elements
+				.iter()
+				.filter_map(ArrayPatternElement::as_binding_pattern);
+			for element in elements {
 				bindings(element, names);
 			}
 			if let Some(rest) = &pattern.rest {

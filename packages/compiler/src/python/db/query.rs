@@ -321,7 +321,9 @@ impl Database {
 			.map(|position| {
 				let offset = self.offset(file, position, encoding)?;
 				let mut parent = None;
-				for range in ty_ide::selection_range(self, program_file.python_file(self), offset) {
+				for range in
+					ty_ide::selection_range(self, program_file.python_file(self), offset, None)
+				{
 					let range = self.range(file, range, encoding)?;
 					parent = Some(Box::new(crate::selection_range::SelectionRange {
 						parent,

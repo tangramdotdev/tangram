@@ -118,7 +118,7 @@ impl Index {
 		// Set the size limit of the transactions that the database creates.
 		if let Some(transaction_size_limit) = options.transaction_size_limit {
 			let transaction_size_limit =
-				i32::try_from(transaction_size_limit).map_err(|source| {
+				i64::try_from(transaction_size_limit).map_err(|source| {
 					tg::error!(!source, "the FDB index transaction size limit is too large")
 				})?;
 			database

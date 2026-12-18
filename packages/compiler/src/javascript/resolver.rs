@@ -4,8 +4,8 @@ use {
 	tsrs_ast::{Node, SourceFile},
 	tsrs_core::{P, ResolutionMode, context::Context},
 	tsrs_module::{
-		DefaultResolver, DiagAndArgs, ResolutionData, ResolvedModule, ResolvedProjectReference,
-		ResolvedTypeReferenceDirective, Resolver, ResolverOptions,
+		DefaultResolver, DiagAndArgs, ResolutionData, ResolvedModule, ResolvedModuleBuilder,
+		ResolvedProjectReference, ResolvedTypeReferenceDirective, Resolver, ResolverOptions,
 	},
 	tsrs_project::ModuleResolverFactory,
 };
@@ -39,11 +39,13 @@ impl ModuleResolver {
 			} else {
 				".ts"
 			};
-			ResolvedModule {
+			let resolved_file_name = tsrs_core::alloc_str(&path);
+			let builder = ResolvedModuleBuilder {
 				extension,
-				resolved_file_name: tsrs_core::alloc_str(&path),
+				resolved_file_name,
 				..Default::default()
-			}
+			};
+			builder.finish()
 		} else {
 			ResolvedModule::default()
 		};

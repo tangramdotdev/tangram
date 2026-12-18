@@ -34,15 +34,16 @@ async def get_sandbox(
 async def try_get_sandbox(
     client: Client, id: str, arg: ArgObject | None = None, **options
 ) -> SandboxOutput | None:
-    options = {**(arg or {}), **options}
+    options = cast(ArgObject, {**(arg or {}), **options})
+    location = options.get("location")
     request = Request(
         "GET", f"/sandboxes/{percent_encode(id)}", {"accept": "application/json"}
     ).arg(
         {
             "tokens": {} if options.get("tokens") is None else options["tokens"],
             "location": None
-            if options.get("location") is None
-            else LocationArg.to_data_string(options["location"]),
+            if location is None
+            else LocationArg.to_data_string(location),
         }
     )
     response = await client.send_with_retry(request)

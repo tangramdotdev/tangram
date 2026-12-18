@@ -875,23 +875,13 @@ fn handle_query_all_message(
 }
 
 impl sqlite::types::ToSql for SqlValue {
-	fn to_sql(&self) -> sqlite::Result<sqlite::types::ToSqlOutput<'_>> {
+	fn to_sql(&self, assign: sqlite::types::Assign) -> sqlite::Result<()> {
 		match &self.0 {
-			db::Value::Null => Ok(sqlite::types::ToSqlOutput::Borrowed(
-				sqlite::types::ValueRef::Null,
-			)),
-			db::Value::Integer(value) => Ok(sqlite::types::ToSqlOutput::Borrowed(
-				sqlite::types::ValueRef::Integer(*value),
-			)),
-			db::Value::Real(value) => Ok(sqlite::types::ToSqlOutput::Borrowed(
-				sqlite::types::ValueRef::Real(*value),
-			)),
-			db::Value::Text(value) => Ok(sqlite::types::ToSqlOutput::Borrowed(
-				sqlite::types::ValueRef::Text(value.as_bytes()),
-			)),
-			db::Value::Blob(value) => Ok(sqlite::types::ToSqlOutput::Borrowed(
-				sqlite::types::ValueRef::Blob(value.as_ref()),
-			)),
+			db::Value::Null => assign.assign_null(),
+			db::Value::Integer(value) => assign.assign_int(*value),
+			db::Value::Real(value) => assign.assign_real(*value),
+			db::Value::Text(value) => assign.assign_transient_text(value),
+			db::Value::Blob(value) => assign.assign_transient_blob(value),
 		}
 	}
 }
@@ -967,7 +957,7 @@ impl std::ops::DerefMut for CachedStatement<'_> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use sqlite::types::{FromSql as _, ToSql as _};
+	use sqlite::types::FromSql as _;
 
 	#[test]
 	fn sql_value_round_trip() {
@@ -978,15 +968,12 @@ mod tests {
 			db::Value::Text("hello".into()),
 			db::Value::Blob(Bytes::from_static(b"hello")),
 		];
+		let connection = sqlite::Connection::open_in_memory().unwrap();
 		for value in values {
 			let sql_value = SqlValue(value.clone());
-			let output = sql_value.to_sql().unwrap();
-			let value_ref = match &output {
-				sqlite::types::ToSqlOutput::Borrowed(value_ref) => *value_ref,
-				sqlite::types::ToSqlOutput::Owned(value) => value.into(),
-				_ => unreachable!(),
-			};
-			let decoded = SqlValue::column_result(value_ref).unwrap();
+			let decoded = connection
+				.query_row("select ?1", [&sql_value], |row| row.get::<_, SqlValue>(0))
+				.unwrap();
 			assert_eq!(
 				serde_json::to_value(&decoded.0).unwrap(),
 				serde_json::to_value(&value).unwrap()

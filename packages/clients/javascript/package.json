@@ -30,10 +30,10 @@
 		"prepack": "node build.ts"
 	},
 	"dependencies": {
-		"@noble/hashes": "^2.4.0",
+		"@noble/hashes": "^2.5.1",
 		"immutable": "^5.2.1"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.11"
+		"@types/node": "^26.6.12"
 	}
 }

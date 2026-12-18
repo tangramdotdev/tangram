@@ -26,7 +26,7 @@ async def get_object(
 async def try_get_object(
     client: Client, id: str, arg: ObjectGet.Arg | None = None, **options
 ) -> ObjectGet.Output | None:
-    options = {**(arg or {}), **options}
+    options = cast("ObjectGet.Arg", {**(arg or {}), **options})
     location = options.get("location")
     request = Request(
         "GET", f"/objects/{percent_encode(id)}", {"accept": "application/json"}

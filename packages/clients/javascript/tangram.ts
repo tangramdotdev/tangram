@@ -6,7 +6,9 @@ export const check = async (...args: string[]) => {
 	await task(
 		"clients/javascript",
 		"check",
-		tg.run`${js("tsc")} --noEmit && ${js("oxlint")} build.ts src tests`.cwd(cwd).env(env),
+		tg.run`${js("tsc")} --noEmit && ${js("oxlint")} build.ts src tests`
+			.cwd(cwd)
+			.env(env),
 	);
 };
 
@@ -25,6 +27,14 @@ export const build = async (...args: string[]) => {
 };
 
 export const test = async (...flags: string[]) => {
-	const { args, cwd, env } = await context("packages/clients/javascript", flags);
-	await tg.run({ args: ["test", "tests", ...args], cwd, env, executable: "bun" });
+	const { args, cwd, env } = await context(
+		"packages/clients/javascript",
+		flags,
+	);
+	await tg.run({
+		args: ["test", "tests", ...args],
+		cwd,
+		env,
+		executable: "bun",
+	});
 };

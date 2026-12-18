@@ -29,12 +29,13 @@ async def start_sandbox(
 async def try_start_sandbox(
     client: Client, id: str, arg: ArgObject | None = None, **options
 ) -> bool | None:
-    options = {**(arg or {}), **options}
+    options = cast(ArgObject, {**(arg or {}), **options})
+    location = options.get("location")
     body = Body.json(
         {
             "location": None
-            if options.get("location") is None
-            else LocationArg.to_data_string(options["location"]),
+            if location is None
+            else LocationArg.to_data_string(location),
             "wait": options.get("wait", False),
         }
     )

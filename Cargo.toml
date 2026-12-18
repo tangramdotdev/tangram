@@ -264,8 +264,8 @@ fastcdc = { version = "5", features = ["tokio"] }
 fjall = "3.1"
 flate2 = "1"
 fnv = "1"
-foundationdb = { version = "0.11", features = ["fdb-7_3", "embedded-fdb-include"] }
-foundationdb-tuple = "0.11"
+foundationdb = { version = "0.12", features = ["fdb-7_3", "embedded-fdb-include"] }
+foundationdb-tuple = "0.12"
 futures = "0.3"
 glob = "0.3"
 globset = "0.4"
@@ -283,7 +283,7 @@ indexmap = "2"
 indoc = "2"
 insta = { version = "1", features = ["filters", "json", "redactions", "yaml"] }
 io-uring = "0.7"
-itertools = "0.15"
+itertools = "0.16"
 jiff = { version = "1", features = ["serde"] }
 libc = "0.2"
 liblzma = { version = "0.4", features = ["static"] }
@@ -302,7 +302,7 @@ num-derive = "0.5"
 num-traits = "0.2"
 nu-ansi-term = "0.50"
 oauth2 = { version = "5.0.0", default-features = false }
-octocrab = { version = "0.54", default-features = false, features = [
+octocrab = { version = "0.55", default-features = false, features = [
   "default-client",
   "follow-redirect",
   "jwt-aws-lc-rs",
@@ -345,13 +345,13 @@ ruff_python_parser = { git = "https://github.com/tangramdotdev/ruff" }
 regex = "1"
 reqwest = { version = "0.13", features = ["form", "json", "stream"] }
 rocksdb = { version = "0.25", default-features = false, features = ["bindgen-runtime", "lz4"] }
-rusqlite = { version = "0.43", default-features = false, features = ["bundled", "functions"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions"] }
 rust-embed = { version = "8.12", features = ["compression", "debug-embed", "deterministic-timestamps", "interpolate-folder-path"] }
 rustix = { version = "1", features = ["fs", "net"] }
 rustls = "0.23"
 rustls-platform-verifier = "0.7"
 rustls-pemfile = "2"
-salsa = "0.28.5"
+salsa = "0.29"
 scylla = { version = "1", features = ["metrics"] }
 semver = "1"
 serde = { version = "1", features = ["rc", "derive"] }
@@ -590,7 +590,7 @@ ty_text_size = { package = "ruff_text_size", git = "https://github.com/tangramdo
 ty_vendored = { git = "https://github.com/tangramdotdev/ruff" }
 usage-rs = { git = "https://github.com/tangramdotdev/usage", features = ["completions"] }
 uuid = { version = "1", features = ["v7"] }
-v8 = "152"
+v8 = "158"
 virtiofsd = { git = "https://github.com/tangramdotdev/virtiofsd" }
 vhost = "0.18"
 vhost-user-backend = "0.24"

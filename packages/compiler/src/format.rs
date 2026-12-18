@@ -54,7 +54,9 @@ impl Compiler {
 			line_width: 80.try_into().unwrap(),
 			..Default::default()
 		};
-		let formatted = oxc_formatter::format(&allocator, text, source_type, options)
+		let source = oxc_formatter::Source::from_str(text, source_type, &allocator);
+		let formatted = oxc_formatter::format(source, options)
+			.result
 			.map_err(|error| tg::error!(!error, "failed to format the module"))?
 			.print()
 			.map_err(|error| tg::error!(source = error, "failed to print the formatted module"))?

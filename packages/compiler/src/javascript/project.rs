@@ -122,7 +122,7 @@ impl Project {
 			config_file_parsing_diagnostics: Vec::new(),
 			module_resolver_factory: Some(Arc::new(Factory(host.clone()))),
 			module_resolver_id: 1,
-			project_references: Vec::new(),
+			project_references: None,
 			root_file_names,
 		};
 		let request = APISnapshotRequest {
@@ -204,7 +204,7 @@ impl Project {
 				config_file_parsing_diagnostics: Vec::new(),
 				module_resolver_factory: Some(Arc::new(Factory(self.host.clone()))),
 				module_resolver_id: resolver_id,
-				project_references: Vec::new(),
+				project_references: None,
 				root_file_names: root_file_names.clone(),
 			};
 			let program = APIReconfigureProgramRequest {
@@ -364,6 +364,10 @@ impl tsrs_ls::Host for LanguageServiceHost {
 		preferences.include_completions_for_import_statements = Tristate::False;
 		preferences.include_completions_for_module_exports = Tristate::False;
 		preferences
+	}
+
+	fn get_workspace_folders(&self) -> &[tsrs_ls::WorkspaceFolder] {
+		&[]
 	}
 
 	fn get_ecma_line_info(&self, path: &str) -> Option<Arc<tsrs_ls::sourcemap::ECMALineInfo>> {
