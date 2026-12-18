@@ -195,15 +195,10 @@ impl State {
 		});
 	}
 
-	pub(crate) fn finish_store(&self, object: tg::Referent<tg::object::Id>) -> tg::Result<()> {
+	pub(crate) fn finish_store(&self) {
 		let mut inner = self.0.write().unwrap();
-		if inner.id.as_ref() != Some(&object.node) {
-			return Err(tg::error!("invalid object batch output"));
-		}
-		inner.location = object.options.location;
+		inner.location = None;
 		inner.stored = true;
-
-		Ok(())
 	}
 
 	pub fn set_id(&self, id: tg::object::Id) {

@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let original = tg put 'tg.file("roundtrip")' | referent node
+let original = tg put 'tg.file("roundtrip")'
 let bytes = tg get $original --bytes
 
-let recomputed = $bytes | tg put --bytes --kind fil | referent node
+let recomputed = $bytes | tg put --bytes --kind fil
 assert ($recomputed == $original) "the recomputed id should match the original"

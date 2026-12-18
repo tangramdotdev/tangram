@@ -4,6 +4,6 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let positional = tg write "hello" | referent node
-let piped = "hello" | tg write | referent node
+let positional = tg write "hello"
+let piped = "hello" | tg write
 assert equal $positional $piped "the positional and piped writes should create the same blob"

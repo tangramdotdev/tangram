@@ -404,8 +404,7 @@ class Value:
 async def _store_states(states, client):
     # Create the batch.
     objects: list[dict[str, Any]] = []
-    state_group_indices = {}
-    state_groups = []
+    ids = set()
     for state in states:
         if state._value is None:
             raise ValueError("expected the object to be loaded")
@@ -415,28 +414,13 @@ async def _store_states(states, client):
         data = json.loads(_native.normalize_object(json.dumps(data)))
         id_ = _native.object_id(json.dumps(data))
         state._id = id_
-        children = [child.to_referent() for child in state._children()]
-        group_index = state_group_indices.get(id_)
-        if group_index is None:
-            group_index = len(state_groups)
-            objects.append({"children": children, "data": data, "id": id_})
-            state_group_indices[id_] = group_index
-            state_groups.append([])
-        else:
-            objects[group_index]["children"].extend(children)
-        state_groups[group_index].append(state)
+        if id_ not in ids:
+            ids.add(id_)
+            objects.append({"data": data, "id": id_})
 
     # Store the batch.
-    output = await client.post_object_batch(objects)
+    await client.post_object_batch(objects)
 
-    # Update the states after validating the complete response.
-    nodes = output["objects"]
-    if len(nodes) != len(state_groups):
-        raise ValueError("invalid object batch output")
-    for states, node in zip(state_groups, nodes):
-        if not states or any(state.id != node.node for state in states):
-            raise ValueError("invalid object batch output")
-    for states, node in zip(state_groups, nodes):
-        for state in states:
-            state._location = node.options.get("location")
-            state._stored = True
+    # Update the states.
+    for object_ in states:
+        object_.state.finish_store()

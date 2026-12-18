@@ -144,14 +144,11 @@ export class Client {
 		return tryGetObject(this, id, arg);
 	}
 
-	putObject(
-		id: tg.Object.Id,
-		arg: tg.Object.Put.Arg,
-	): Promise<tg.Object.Put.Output> {
+	putObject(id: tg.Object.Id, arg: tg.Object.Put.Arg): Promise<void> {
 		return putObject(this, id, arg);
 	}
 
-	postObjectBatch(arg: tg.Object.Batch.Arg): Promise<tg.Object.Batch.Output> {
+	postObjectBatch(arg: tg.Object.Batch.Arg): Promise<void> {
 		return postObjectBatch(this, arg);
 	}
 

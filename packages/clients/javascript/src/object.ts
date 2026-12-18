@@ -24,7 +24,6 @@ export namespace Object {
 
 	export namespace Batch {
 		export type Object = {
-			children?: Array<tg.Referent<tg.Object.Id>> | null;
 			id: tg.Object.Id;
 			data: tg.Object.Data;
 		};
@@ -34,22 +33,13 @@ export namespace Object {
 			objects: Array<tg.Object.Batch.Object>;
 			public?: boolean;
 		};
-
-		export type Output = {
-			objects: Array<tg.Referent<tg.Object.Id>>;
-		};
 	}
 
 	export namespace Put {
 		export type Arg = {
-			children?: Array<tg.Referent<tg.Object.Id>> | null;
 			data: tg.Object.Data;
 			location?: tg.Location.Arg | null;
 			public?: boolean;
-		};
-
-		export type Output = {
-			object: tg.Referent<tg.Object.Id>;
 		};
 	}
 
@@ -170,11 +160,8 @@ export namespace Object {
 			this.#storePromise = promise;
 		}
 
-		finishStore(object: tg.Referent<tg.Object.Id>): void {
-			if (this.id !== object.node) {
-				throw new Error("invalid object batch output");
-			}
-			this.location = object.options?.location ?? null;
+		finishStore(): void {
+			this.location = null;
 			this.#stored = true;
 		}
 

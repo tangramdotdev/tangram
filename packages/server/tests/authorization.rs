@@ -29,9 +29,9 @@ async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Re
 		principal: Some(principal.clone()),
 		..tg::sync::Root::new(tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
 	};
-	let first = root(&private.node, &alice);
+	let first = root(&private, &alice);
 	let arg = tg::sync::Arg {
-		get: vec![first, root(&private.node, &bob), root(&public.node, &bob)],
+		get: vec![first, root(&private, &bob), root(&public, &bob)],
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
@@ -52,10 +52,7 @@ async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Re
 			Message::End => break,
 			Message::Get(GetMessage::End) => send(PutMessage::End),
 			Message::Get(GetMessage::Node(request)) => {
-				assert_eq!(
-					request.selector,
-					tg::Selector::Id(private.node.clone().into())
-				);
+				assert_eq!(request.selector, tg::Selector::Id(private.clone().into()));
 				let missing = tg::sync::PutMissingMessage {
 					selector: request.selector,
 					subject: request.subject,
@@ -196,13 +193,13 @@ async fn mixed_principal_puts_preserve_order_and_isolate_permissions() -> tg::Re
 		principal: Some(principal.clone()),
 		..tg::sync::Root::new(id.clone().into())
 	};
-	let first = root(&private.node, &alice);
+	let first = root(&private, &alice);
 	let arg = tg::sync::Arg {
 		put: vec![
 			first,
-			root(&public.node, &bob),
-			root(&public.node, &alice),
-			root(&private.node, &bob),
+			root(&public, &bob),
+			root(&public, &alice),
+			root(&private, &bob),
 		],
 		..Default::default()
 	};
@@ -239,17 +236,14 @@ async fn mixed_principal_puts_preserve_order_and_isolate_permissions() -> tg::Re
 	assert_eq!(
 		objects,
 		[
-			(private.node.clone(), Some(alice.to_subject())),
-			(public.node.clone(), Some(bob.to_subject())),
-			(public.node, Some(alice.to_subject())),
+			(private.clone(), Some(alice.to_subject())),
+			(public.clone(), Some(bob.to_subject())),
+			(public, Some(alice.to_subject())),
 		]
 	);
 	assert_eq!(
 		missing,
-		[(
-			tg::Selector::Id(private.node.into()),
-			Some(bob.to_subject())
-		)]
+		[(tg::Selector::Id(private.into()), Some(bob.to_subject()))]
 	);
 	server.stop().await?;
 
@@ -260,7 +254,7 @@ async fn put(
 	session: &tg::Session,
 	contents: &'static str,
 	public: bool,
-) -> tg::Result<tg::Referent<tg::object::Id>> {
+) -> tg::Result<tg::object::Id> {
 	let leaf = tg::blob::data::Leaf {
 		bytes: contents.into(),
 	};
@@ -271,14 +265,14 @@ async fn put(
 		public,
 		..Default::default()
 	};
-	let output = session.put_object(&id, arg).await?;
-	Ok(output.object)
+	session.put_object(&id, arg).await?;
+	Ok(id)
 }
 
 async fn private_blob(
 	session: &tg::Session,
 	server: &Server,
-) -> tg::Result<(tg::Principal, tg::Referent<tg::object::Id>)> {
+) -> tg::Result<(tg::Principal, tg::object::Id)> {
 	let arg = tg::user::login::create::Arg {
 		name: Some("alice".parse()?),
 		..Default::default()

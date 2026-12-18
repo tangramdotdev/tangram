@@ -11,7 +11,6 @@ from typing import TypedDict, cast, overload
 from tangram.assert_ import assert_
 from tangram.client import check_response
 from tangram.http import Body, Request
-from tangram.referent import Referent
 
 
 class Write:
@@ -19,7 +18,7 @@ class Write:
         checkoutPointers: bool
 
     class Output(TypedDict):
-        blob: Referent[str]
+        blob: str
 
 
 @overload
@@ -44,7 +43,7 @@ async def write(
             else Body.bytes(arg_or_bytes)
         )
         output = await write_with_body(client, {}, body)
-        return output["blob"].node
+        return output["blob"]
     assert_(input is not None)
     body = Body(cast(AsyncIterable[bytes], input))
     return await write_with_body(client, arg_or_bytes, body)
@@ -64,5 +63,4 @@ async def write_with_body(client: "Client", arg: Write.Arg, body: Body) -> Write
         client.send_with_retry(request) if body.replayable else client.send(request)
     )
     await check_response(response)
-    output = cast(dict[str, str], await response.json())
-    return {"blob": Referent.from_data_string(output["blob"])}
+    return cast(Write.Output, await response.json())

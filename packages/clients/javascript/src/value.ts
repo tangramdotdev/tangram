@@ -272,8 +272,7 @@ export namespace Value {
 	): Promise<void> => {
 		// Create the batch.
 		let objects: Array<tg.Object.Batch.Object> = [];
-		let stateGroupIndices = new Map<tg.Object.Id, number>();
-		let stateGroups: Array<Array<tg.Object.State>> = [];
+		let ids = new Set<tg.Object.Id>();
 		for (let state of states) {
 			if (state.object === null) {
 				throw new Error("expected the object to be loaded");
@@ -283,55 +282,18 @@ export namespace Value {
 			);
 			let id = client.objectId(data);
 			state.id = id;
-			let children = tg.Object.Object.children(state.object).map(
-				tg.Object.toReferent,
-			);
-			let object = { children, data, id };
-			let stateGroupIndex = stateGroupIndices.get(id);
-			if (stateGroupIndex === undefined) {
-				stateGroupIndex = stateGroups.length;
-				objects.push(object);
-				stateGroupIndices.set(id, stateGroupIndex);
-				stateGroups.push([]);
-			} else {
-				let existing = objects[stateGroupIndex]!;
-				existing.children ??= [];
-				for (let child of children) {
-					existing.children.push(child);
-				}
+			if (!ids.has(id)) {
+				ids.add(id);
+				objects.push({ data, id });
 			}
-			stateGroups[stateGroupIndex]!.push(state);
 		}
 
 		// Store the batch.
-		let output = await client.postObjectBatch({ objects });
+		await client.postObjectBatch({ objects });
 
 		// Update the states.
-		applyObjectBatchOutput(stateGroups, output);
-	};
-
-	let applyObjectBatchOutput = (
-		stateGroups: Array<Array<tg.Object.State>>,
-		output: tg.Object.Batch.Output,
-	) => {
-		if (stateGroups.length !== output.objects.length) {
-			throw new Error("invalid object batch output");
-		}
-		for (let [index, node] of output.objects.entries()) {
-			let states = stateGroups[index]!;
-			if (states.length === 0) {
-				throw new Error("invalid object batch output");
-			}
-			for (let state of states) {
-				if (state.id !== node.node) {
-					throw new Error("invalid object batch output");
-				}
-			}
-		}
-		for (let [index, node] of output.objects.entries()) {
-			for (let state of stateGroups[index]!) {
-				state.finishStore(node);
-			}
+		for (let state of states) {
+			state.finishStore();
 		}
 	};
 

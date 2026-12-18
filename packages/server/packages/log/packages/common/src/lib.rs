@@ -140,11 +140,11 @@ where
 		};
 		let header = instance.write(arg, Cursor::new(bytes)).await?;
 		let header = tg::blob::Child {
-			blob: tg::Blob::with_referent(header.blob),
+			blob: tg::Blob::with_id(header.blob),
 			length: header_length,
 		};
 		let entries = tg::blob::Child {
-			blob: tg::Blob::with_referent(entries.blob),
+			blob: tg::Blob::with_id(entries.blob),
 			length,
 		};
 		let blob = tg::blob::Builder::new().children([header, entries]).build();

@@ -244,7 +244,7 @@ impl Blob {
 	{
 		let arg = tg::write::Arg::default();
 		let output = instance.write(arg, reader).boxed().await?;
-		let blob = Self::with_referent(output.blob);
+		let blob = Self::with_id(output.blob);
 		Ok(blob)
 	}
 

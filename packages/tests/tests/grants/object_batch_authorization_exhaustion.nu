@@ -12,10 +12,9 @@ let parent = tg --token $root_token put ('tg.directory({ "value": CHILD })' | st
 let object = {
 	id: $parent,
 	data: { kind: directory, value: { entries: { value: $child } } },
-	children: [$child],
 }
 
 # Optional subtree authorization must not prevent storing the supplied parent node.
-let output = http post --max-time 10sec --content-type application/json --headers { Authorization: $'Bearer ($bob.token)' } --unix-socket $socket http://localhost/objects/batch ({ objects: [$object] } | to json --raw) | from json
-success (tg --token $bob.token get --depth 1 $output.objects.0 | complete) 'Bob should be able to read the parent node'
+http post --max-time 10sec --content-type application/json --headers { Authorization: $'Bearer ($bob.token)' } --unix-socket $socket http://localhost/objects/batch ({ objects: [$object] } | to json --raw) | ignore
+success (tg --token $bob.token get --depth 1 $parent | complete) 'Bob should be able to read the parent node'
 failure (tg --token $bob.token get $child | complete) 'storing the parent must not authorize its private child'

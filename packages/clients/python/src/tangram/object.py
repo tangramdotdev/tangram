@@ -300,10 +300,8 @@ class ObjectState:
             raise ValueError("the object state cannot start a store promise")
         self._object._storing = promise
 
-    def finish_store(self, referent):
-        if self.id != referent.node:
-            raise ValueError("invalid object batch output")
-        self.location = (referent.options or {}).get("location")
+    def finish_store(self):
+        self.location = None
         self.stored = True
 
     def clear_store_promise(self, promise):
@@ -664,26 +662,18 @@ class ObjectBatch:
     class Object(TypedDict):
         id: str
         data: ObjectData
-        children: NotRequired[list[Referent] | None]
 
     class Arg(TypedDict):
         objects: list[ObjectBatch.Object]
         location: NotRequired[str | dict[str, builtins.object] | None]
         public: NotRequired[bool]
 
-    class Output(TypedDict):
-        objects: list[Referent]
-
 
 class ObjectPut:
     class Arg(TypedDict):
         data: ObjectData
-        children: NotRequired[list[Referent] | None]
         location: NotRequired[str | dict[str, builtins.object] | None]
         public: NotRequired[bool]
-
-    class Output(TypedDict):
-        object: Referent
 
 
 Object.Get = ObjectGet
