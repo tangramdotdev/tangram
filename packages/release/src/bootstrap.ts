@@ -529,7 +529,7 @@ const tangram = Object.assign(render, {
 	package: (name: string) =>
 		name === "std"
 			? { build: shell, sh: () => shell, unwrap }
-			: { build: () => ({}) },
+			: () => ({}),
 	path: (path: string, type: string) =>
 		type === "directory" ? new Directory(path) : new File(path),
 });

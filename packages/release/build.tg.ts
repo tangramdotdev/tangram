@@ -1,29 +1,29 @@
-import * as abuild from "abuild" with {
+import abuild from "abuild" with {
 	source: "../../../packages/packages/abuild.tg.ts",
 };
-import * as apkTools from "apk-tools" with {
+import apkTools from "apk-tools" with {
 	source: "../../../packages/packages/apk-tools.tg.ts",
 };
-import * as apt from "apt" with {
+import apt from "apt" with {
 	source: "../../../packages/packages/apt.tg.ts",
 };
-import * as createrepoC from "createrepo_c" with {
+import createrepoC from "createrepo_c" with {
 	source: "../../../packages/packages/createrepo_c.tg.ts",
 };
-import * as dpkg from "dpkg" with {
+import dpkg from "dpkg" with {
 	source: "../../../packages/packages/dpkg.tg.ts",
 };
-import * as jq from "jq" with {
+import jq from "jq" with {
 	source: "../../../packages/packages/jq.tg.ts",
 };
-import * as pacman from "pacman" with {
+import pacman from "pacman" with {
 	source: "../../../packages/packages/pacman.tg.ts",
 };
-import * as rpmTools from "rpm" with {
+import rpmTools from "rpm" with {
 	source: "../../../packages/packages/rpm.tg.ts",
 };
 import * as std from "std" with { source: "../../../packages/packages/std" };
-import * as utilLinux from "util-linux" with {
+import utilLinux from "util-linux" with {
 	source: "../../../packages/packages/util-linux.tg.ts",
 };
 
@@ -130,7 +130,7 @@ Description: Tangram build system and package manager
 		find package -exec touch -h -d @$SOURCE_DATE_EPOCH {} +
 		dpkg-deb --root-owner-group -Zgzip --build package ${tg.output}
 	`
-		.env(dpkg.build())
+		.env(dpkg())
 		.named("dpkg-deb")
 		.then(tg.File.expect);
 	const output = await tg.directory({
@@ -169,7 +169,7 @@ export const rpm = async (arg: Arg) => {
 			-bb tangram.spec
 		cp "$top/RPMS/${architecture}/${name}" ${tg.output}
 	`
-		.env(rpmTools.build())
+		.env(rpmTools())
 		.named("rpmbuild")
 		.then(tg.File.expect);
 	const output = await tg.directory({ [name]: file });
@@ -199,7 +199,7 @@ export const apk = async (arg: Arg) => {
 		sh ${apkFiles}/pack.sh ${architecture} ${version}
 		cp ${name} ${tg.output}
 	`
-		.env(abuild.build(), apkTools.build())
+		.env(abuild(), apkTools())
 		.named("abuild-tar")
 		.then(tg.File.expect);
 	const output = await tg.directory({ [name]: file });
@@ -287,7 +287,7 @@ export const aur = async (arg: {
 		cd package
 		BUILDDIR=$PWD PKGDEST=$PWD SRCDEST=$PWD unshare --map-user=1000 --map-group=1000 makepkg --printsrcinfo > ${tg.output}
 	`
-		.env(pacman.build(), utilLinux.build())
+		.env(pacman(), utilLinux())
 		.named("makepkg")
 		.then(tg.File.expect);
 	const output = await tg.directory(directory, { ".SRCINFO": srcinfo });
@@ -323,7 +323,7 @@ export const repository = async (arg: {
 			mkdir -p ${tg.output}
 			cp Packages Packages.gz ../Release ${tg.output}/
 		`
-			.env(apt.build(), env)
+			.env(apt(), env)
 			.named("apt-ftparchive")
 			.then(tg.Directory.expect);
 	}
@@ -340,7 +340,7 @@ export const repository = async (arg: {
 			mkdir -p ${tg.output}
 			cp -R repo/repodata ${tg.output}/repodata
 		`
-			.env(createrepoC.build(), env)
+			.env(createrepoC(), env)
 			.named("createrepo_c")
 			.then(tg.Directory.expect);
 	}
@@ -363,7 +363,7 @@ export const repository = async (arg: {
 				cp "repo/$architecture/APKINDEX.tar.gz" "${tg.output}/$architecture/APKINDEX.tar.gz"
 			done
 		`
-			.env(apkTools.build(), env)
+			.env(apkTools(), env)
 			.named("apk index")
 			.then(tg.Directory.expect);
 	}
@@ -752,8 +752,8 @@ const smoke = async (arg: {
 		test "$(cat root/smoke/output)" = hi
 		cp root/smoke/output ${tg.output}
 	`
-		.env(jq.build(), utilLinux.build(), {
-			PATH: tg.Mutation.suffix(tg`${utilLinux.build()}/sbin`, ":"),
+		.env(jq(), utilLinux(), {
+			PATH: tg.Mutation.suffix(tg`${utilLinux()}/sbin`, ":"),
 		})
 		.named(`test ${arg.name}`);
 	const output = await (
