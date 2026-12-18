@@ -23,7 +23,7 @@ def main [
 	if $bootstrap {
 		cargo ...$build_args
 	} else {
-		tg run --build ./build.tg.ts#run -- ...$build_args
+		tg run --build ./build.tg.ts#dev -- cargo ...$build_args
 	}
 	^xcodegen generate --spec ($path | path join "project.yml")
 

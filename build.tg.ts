@@ -38,7 +38,7 @@ import procps from "procps" with {
 	source: "../packages/packages/procps.tg.ts",
 };
 import python from "python" with { source: "../packages/packages/python" };
-import { cargo, rustTriple } from "rust" with {
+import { cargo, env as rustEnv, rustTriple, type ToolchainArg } from "rust" with {
 	source: "../packages/packages/rust",
 };
 import sqlite from "sqlite" with {
@@ -65,6 +65,7 @@ import { context } from "./scripts/context.tg.ts";
 const warmTargetDirectoryPath = "target/.tangram-target-directory";
 
 export type Arg = cargo.Arg & {
+	source?: tg.Directory;
 	/** Enable every feature of the CLI, like `cargo build --all-features`. */
 	allFeatures?: boolean;
 	foundationdb?: boolean;
@@ -75,47 +76,18 @@ export type Arg = cargo.Arg & {
 
 // Developer workflow targets.
 
-export const run = async (...args: tg.Args<Arg>) => {
-	const merged = await mergeArgs(args);
-	const {
-		disableDefaultFeatures = false,
-		env: env_,
-		host: host_,
-		pre,
-		proxy = true,
-		source: source_ = source,
-	} = merged;
-	const host = host_ ?? std.triple.host();
-
-	// Select features only for a caller that passes an arg, because Cargo rejects the features of the CLI for other packages and subcommands, and the CLI enables them by default.
-	const features = args.length > 0 ? featureList(merged) : [];
-
-	// Link the proxied dependencies with mold on Linux, so that rustflags that select mold also work in the proxy's sandboxes.
-	const sdk =
-		std.triple.os(host) === "linux" ? { linker: "mold" as const } : undefined;
-
-	// Hybrid builds share Cargo's target directory, so only sandboxed builds supply NODE_PATH and the V8 and Python artifacts watched by build scripts.
-	const env = await std.env.arg(env_ ?? null, bunEnvArg(host));
-
-	const output = cargo.run({
-		disableDefaultFeatures,
-		env,
-		features,
-		host,
-		proxy,
-		source: source_,
-		targetDir: true,
-		...(pre !== undefined ? { pre } : {}),
-		...(sdk !== undefined ? { sdk } : {}),
-	});
-
-	return output;
+/** Run any command with the project toolchain. Cargo proxies every crate by default. */
+export const env = async (arg: ToolchainArg = {}) => {
+	const host = arg.host ?? std.triple.host();
+	const sdk = std.triple.os(host) === "linux" ? { linker: "mold" as const } : {};
+	return std.env(rustEnv({ sdk, ...arg }), bunEnvArg(host));
 };
 
-export default run;
+/** Keep workspace compilation and build scripts local for incremental development. */
+export const dev = (arg?: ToolchainArg) =>
+	std.env(env(arg), { TGRUSTC_PASSTHROUGH: "1" });
 
-/** Run a program that runs Cargo, such as maturin, like `run` runs Cargo. */
-export const exec = () => run({ pre: 'exec "$@"' });
+export default dev;
 
 // Build targets.
 
@@ -476,7 +448,7 @@ export const release = async (arg: {
 		unwrapped,
 	});
 	const packages = ["tangram_cli", ...(darwin ? ["tangram_vfs_provider"] : [])];
-	const command = cargo.build({
+	const command = cargo.run({
 		...options,
 		packages,
 		targetDir: true,
@@ -797,26 +769,6 @@ export const testIntegration = async (arg: IntegrationArg = {}) => {
 	return summary;
 };
 
-/** Run the Rust tests with nextest on the host in the repository's target directory, compiling the dependencies through the rustc proxy. Run it with `tg run -b ./build.tg.ts#testRust`, and pass nextest's arguments after `--`. */
-export const testRust = async () => {
-	const host = std.triple.host();
-	const env = await std.env.arg(bunEnvArg(host));
-	const pre =
-		'set -- nextest run --all-features --no-fail-fast --workspace "$@"';
-	// Link the proxied dependencies with mold, so that rustflags that select mold also work in the proxy's sandboxes.
-	const sdk = { linker: "mold" as const };
-	const command = await cargo.run({
-		env,
-		host,
-		pre,
-		proxy: true,
-		sdk,
-		source,
-		targetDir: true,
-	});
-	return command;
-};
-
 // Internal helpers.
 
 /** Build Tangram, the test runner, the test supervisor, and the client extensions on the host, and output the executables in bin and the extensions in lib. */
@@ -870,7 +822,7 @@ const buildIntegration = async (arg: {
 	return output;
 };
 
-const buildArg = async (merged: Arg): Promise<cargo.Arg> => {
+const buildArg = async (merged: Arg): Promise<cargo.Arg & { source: tg.Directory }> => {
 	const {
 		allFeatures = false,
 		build: build_,

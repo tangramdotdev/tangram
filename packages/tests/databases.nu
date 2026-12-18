@@ -21,7 +21,7 @@ def main [
 	}
 	let profile = if $release { 'release' } else { 'debug' }
 	let target_path = $env.CARGO_TARGET_DIR? | default ($repository_path | path join 'target') | path expand
-	let cargo = if $bootstrap { [cargo] } else { [(which tg | get 0.path) run --build ./build.tg.ts#run --] }
+	let cargo = if $bootstrap { [cargo] } else { [(which tg | get 0.path) run --build ./build.tg.ts#dev -- cargo] }
 	path add ($target_path | path join $profile)
 	run_databases $profile $target_path $cargo
 }

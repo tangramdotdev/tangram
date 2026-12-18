@@ -85,7 +85,7 @@ def main [
 	let packages = ['--package' 'tangram_tests_runner' '--package' 'tangram_tests_supervisor' '--package' 'tangram_scylla_client']
 	let packages = if $node { $packages | append ['--package' 'tangram_javascript_native'] } else { $packages }
 	let target_path = $env.CARGO_TARGET_DIR? | default ($repository_path | path join 'target') | path join $profile
-	let cargo = if $bootstrap { [cargo] } else { [tg run --build ./build.tg.ts#run --] }
+	let cargo = if $bootstrap { [cargo] } else { [tg run --build ./build.tg.ts#dev -- cargo] }
 	let path = $env.PATH
 	if $tangram_path != null {
 		run_limited $limit [...$cargo build ...$profile_args ...$packages]
