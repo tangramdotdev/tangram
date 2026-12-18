@@ -9,8 +9,15 @@ let local = server spawn
 # Mount a directory beneath a file, whose target the sandbox process cannot create.
 let file = mktemp
 let directory = mktemp -d
-let sandbox = tg sandbox create --no-tokens --mount $'($file):/target,ro' --mount $'($directory):/target/inner,ro' | referent node
+let mounts = [--mount $'($file):/target,ro' --mount $'($directory):/target/inner,ro']
 
+# Report the setup error to the process that requested the sandbox.
+let output = tg run --sandbox ...$mounts --executable /bin/true | complete
+failure $output
+assert ($output.stderr | str contains 'failed to securely create the bind target')
+
+# Report the same setup error when waiting for the sandbox.
+let sandbox = tg sandbox create --no-tokens ...$mounts | referent node
 let output = timeout 10s tg sandbox wait $sandbox | complete
 success $output
 let outcome = $output.stdout | from json

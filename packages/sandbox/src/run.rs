@@ -164,6 +164,7 @@ struct Prepared {
 	cgroup_handle: Option<crate::cgroup::Handle>,
 	root: Option<tangram_util::fs::Temp>,
 	root_path: Option<std::path::PathBuf>,
+	sources: crate::mount::Sources,
 }
 
 pub fn run(arg: Arg) -> tg::Result<ExitCode> {
@@ -513,17 +514,19 @@ fn run_inner(arg: Arg, init: Option<&crate::builtin::init::Arg>) -> tg::Result<E
 
 	// Prepare the common sandbox resources.
 	let command = &command;
-	let prepared = prepare(&mut options, &backend)?;
+	let mut prepared = prepare(&mut options, &backend)?;
 
 	// Fork the backend while retaining ownership of its resources.
 	let child = crate::linux::fork()?;
 	if child == 0 {
-		if let Err(error) = child_main(command, &options, backend, init, &prepared) {
+		if let Err(error) = child_main(command, &options, backend, init, &mut prepared) {
 			eprintln!("{}", error.trace());
 			std::process::exit(105);
 		}
 		std::process::exit(0);
 	}
+
+	drop(prepared.sources);
 
 	// Wait for the backend and detach the root.
 	let status = crate::linux::wait_for_child(child);
@@ -692,6 +695,7 @@ fn prepare(arg: &mut Options, backend: &Backend) -> tg::Result<Prepared> {
 				cgroup_handle,
 				root: None,
 				root_path: None,
+				sources: crate::mount::Sources::new(),
 			});
 		},
 		Backend::Gvisor(arg) => (arg.uid, arg.gid),
@@ -728,6 +732,15 @@ fn prepare(arg: &mut Options, backend: &Backend) -> tg::Result<Prepared> {
 			Backend::Gvisor(arg) => arg.root.clone(),
 			Backend::CloudHypervisor(_) => None,
 		});
+
+	// Prepare the pinned mount sources before entering the sandbox namespaces.
+	let fds = arg
+		.mounts
+		.binds
+		.iter()
+		.chain(&arg.mounts.ro_binds)
+		.filter_map(|bind| bind.fd);
+	let sources = crate::mount::prepare_sources(fds)?;
 
 	// Enter the user namespace.
 	let filesystems = if let Some(fd) = arg.user_namespace_fd {
@@ -771,6 +784,7 @@ fn prepare(arg: &mut Options, backend: &Backend) -> tg::Result<Prepared> {
 		cgroup_handle,
 		root,
 		root_path,
+		sources,
 	};
 
 	Ok(output)
@@ -782,7 +796,7 @@ fn child_main(
 	arg: &Options,
 	backend: Backend,
 	init: Option<&crate::builtin::init::Arg>,
-	prepared: &Prepared,
+	prepared: &mut Prepared,
 ) -> tg::Result<()> {
 	// Resolve the prepared resources.
 	let root = prepared.root_path.as_deref();
@@ -844,7 +858,7 @@ fn child_main(
 	{
 		crate::mount::mount_tmpfs(root)?;
 	}
-	crate::mount::apply(&arg.mounts, root)?;
+	crate::mount::apply_with_sources(&arg.mounts, root, &mut prepared.sources)?;
 
 	// Mount the sysfs filesystem for the backends that do not provide their own.
 	if matches!(backend, Backend::Builtin(_) | Backend::Bubblewrap(_)) {

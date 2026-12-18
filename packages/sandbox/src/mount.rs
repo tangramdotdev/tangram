@@ -20,6 +20,8 @@ const MOUNT_ATTR_NOEXEC: u64 = 0x0000_0008;
 const MOUNT_ATTR_NOSUID: u64 = 0x0000_0002;
 const MOUNT_ATTR_RDONLY: u64 = 0x0000_0001;
 
+pub(crate) type Sources = std::collections::BTreeMap<RawFd, (OwnedFd, bool)>;
+
 #[derive(Clone, Copy, Debug, Default)]
 struct MountAttributes {
 	nodev: bool,
@@ -126,26 +128,67 @@ pub(crate) fn validate(arg: &Arg) -> tg::Result<()> {
 	Ok(())
 }
 
-pub(crate) fn clone_descriptor(fd: RawFd) -> tg::Result<OwnedFd> {
-	let source = open_bind_descriptor(fd)
-		.map_err(|error| tg::error!(!error, "failed to open the mount source descriptor"))?;
-	let directory = fd_is_directory(source.as_raw_fd())
-		.map_err(|error| tg::error!(!error, "failed to inspect the mount source"))?;
-	let source = clone_mount(source.as_raw_fd(), directory)
-		.map_err(|error| tg::error!(!error, "failed to clone the mount source"))?;
-	Ok(source)
+/// Clone the caller's pinned sources while they still belong to the current mount namespace, before the sandbox loses permission to traverse their parents.
+pub(crate) fn prepare_sources(fds: impl Iterator<Item = RawFd>) -> tg::Result<Sources> {
+	// Leave the sources to a rootless launcher to reopen and verify in its private mount namespace.
+	let mut sources = Sources::new();
+	let mut fds = fds.peekable();
+	if fds.peek().is_none() {
+		return Ok(sources);
+	}
+	let capabilities = rustix::thread::capabilities(None)
+		.map_err(|error| tg::error!(!error, "failed to read the capabilities"))?;
+	if !capabilities
+		.effective
+		.contains(rustix::thread::CapabilitySet::SYS_ADMIN)
+	{
+		return Ok(sources);
+	}
+
+	// Clone each live source directly from the descriptor that the server validated.
+	for fd in fds {
+		// SAFETY: The launcher validated the descriptor and keeps it open throughout setup.
+		let source = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+		let stat = rustix::fs::fstat(source)
+			.map_err(|error| tg::error!(!error, "failed to inspect the mount source"))?;
+		if stat.st_nlink == 0 {
+			return Err(tg::error!("the mount source has been deleted"));
+		}
+		let directory =
+			rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::Directory;
+		let mount = clone_mount(fd, directory)
+			.map_err(|error| tg::error!(!error, "failed to clone the mount source"))?;
+		sources.insert(fd, (mount, directory));
+	}
+
+	Ok(sources)
 }
 
-pub(crate) fn clone_source(path: &Path) -> tg::Result<OwnedFd> {
-	let source = open_absolute_path(path).map_err(
-		|error| tg::error!(!error, path = %path.display(), "failed to open the mount source"),
+pub(crate) fn clone_source(
+	sources: &mut Sources,
+	path: &Path,
+	fd: Option<RawFd>,
+	filesystem: Option<RawFd>,
+) -> tg::Result<(OwnedFd, bool)> {
+	// Take the detached mount if the launcher cloned it in the host namespace.
+	if let Some(mount) = fd.and_then(|fd| sources.remove(&fd)) {
+		return Ok(mount);
+	}
+
+	// Resolve and clone the remaining sources in the private mount namespace.
+	let source = fd
+		.map_or_else(|| open_bind_source(path, filesystem), open_bind_descriptor)
+		.map_err(
+			|error| tg::error!(!error, path = %path.display(), "failed to securely open the bind source"),
+		)?;
+	let directory = fd_is_directory(source.as_raw_fd()).map_err(
+		|error| tg::error!(!error, path = %path.display(), "failed to inspect the mount source"),
 	)?;
-	let directory = fd_is_directory(source.as_raw_fd())
-		.map_err(|error| tg::error!(!error, "failed to inspect the mount source"))?;
-	let source = clone_mount(source.as_raw_fd(), directory).map_err(
+	let mount = clone_mount(source.as_raw_fd(), directory).map_err(
 		|error| tg::error!(!error, path = %path.display(), "failed to clone the mount source"),
 	)?;
-	Ok(source)
+
+	Ok((mount, directory))
 }
 
 pub(crate) fn clone_target(root: RawFd, target: &Path) -> tg::Result<OwnedFd> {
@@ -193,6 +236,15 @@ pub(crate) fn bind_descriptor(
 }
 
 pub fn apply(arg: &Arg, root: Option<&Path>) -> tg::Result<()> {
+	apply_with_sources(arg, root, &mut Sources::new())?;
+	Ok(())
+}
+
+pub(crate) fn apply_with_sources(
+	arg: &Arg,
+	root: Option<&Path>,
+	sources: &mut Sources,
+) -> tg::Result<()> {
 	// Make the mount tree private.
 	make_mounts_private()?;
 	if let Some(root) = root {
@@ -233,6 +285,7 @@ pub fn apply(arg: &Arg, root: Option<&Path>) -> tg::Result<()> {
 		};
 		mount_bind(
 			bind,
+			sources,
 			arg.filesystem_mount_fd,
 			mount_root.as_raw_fd(),
 			root.unwrap_or(Path::new("/")),
@@ -294,6 +347,7 @@ pub fn apply(arg: &Arg, root: Option<&Path>) -> tg::Result<()> {
 		};
 		mount_bind(
 			bind,
+			sources,
 			arg.filesystem_mount_fd,
 			mount_root.as_raw_fd(),
 			&target,
@@ -412,32 +466,14 @@ fn validate_target_path(root: &Path, target: &Path) -> tg::Result<()> {
 
 fn mount_bind(
 	bind: &Bind,
+	sources: &mut Sources,
 	filesystem: Option<RawFd>,
 	root: RawFd,
 	target_path: &Path,
 	attributes: MountAttributes,
 ) -> tg::Result<()> {
-	// Open the bind source.
-	let source = bind
-		.fd
-		.map_or_else(
-			|| open_bind_source(&bind.source, filesystem),
-			open_bind_descriptor,
-		)
-		.map_err(|error| {
-			tg::error!(
-				!error,
-				path = %bind.source.display(),
-				"failed to securely open the bind source"
-			)
-		})?;
-	let directory = fd_is_directory(source.as_raw_fd()).map_err(|error| {
-		tg::error!(
-			!error,
-			path = %bind.source.display(),
-			"failed to inspect the bind source"
-		)
-	})?;
+	// Clone the bind source.
+	let (source, directory) = clone_source(sources, &bind.source, bind.fd, filesystem)?;
 
 	// Create the mount target.
 	let target = bind.target.strip_prefix("/").unwrap();
@@ -455,13 +491,7 @@ fn mount_bind(
 	})?;
 
 	// Attach the bind mount.
-	mount_bind_modern(
-		source.as_raw_fd(),
-		target_fd.as_raw_fd(),
-		directory,
-		attributes,
-	)
-	.map_err(|error| {
+	attach_mount(&source, target_fd.as_raw_fd(), directory, attributes).map_err(|error| {
 		tg::error!(
 			!error,
 			source = %bind.source.display(),
@@ -760,7 +790,8 @@ fn attach_mount(
 	let recursive_flag = if recursive { AT_RECURSIVE } else { 0 };
 	let attributes = mount_attributes(attributes);
 	if attributes != 0 {
-		let attributes = [attributes, 0, 0, 0];
+		// Keep the detached mount private even when it was cloned from a shared host mount.
+		let attributes = [attributes, 0, libc::MS_PRIVATE, 0];
 		let flags = libc::AT_EMPTY_PATH as u32 | recursive_flag;
 
 		// SAFETY: The attribute array remains valid for the syscall.

@@ -1299,9 +1299,11 @@ impl Sandbox {
 				return Err(error);
 			};
 			let status = status?;
+			let stderr = self.0.stderr.tail(None).await;
 			let error = tg::error!(
 				!error,
-				status = ?status,
+				%status,
+				%stderr,
 				"failed to spawn a process in the sandbox"
 			);
 			return Err(self.termination_error(error).await);

@@ -51,6 +51,12 @@ pub fn run() -> tg::Result<ExitCode> {
 		crate::linux::validate_descriptor(fd)?;
 	}
 
+	// Prepare the pinned mount sources before entering the sandbox namespaces.
+	for fd in arg.mount_fds.iter().flatten() {
+		crate::linux::validate_descriptor(*fd)?;
+	}
+	let mut prepared = crate::mount::prepare_sources(arg.mount_fds.iter().flatten().copied())?;
+
 	// Configure networking in its owning user namespace before entering a nested runtime's user namespace.
 	if let Some(network) = &arg.network {
 		enter_user(arg.fds[5])?;
@@ -59,10 +65,6 @@ pub fn run() -> tg::Result<ExitCode> {
 	}
 	if arg.hostname.is_some() || !arg.mounts.is_empty() {
 		enter_user(arg.fds[3])?;
-	}
-	// Validate the inherited mount descriptors.
-	for fd in arg.mount_fds.iter().flatten() {
-		crate::linux::validate_descriptor(*fd)?;
 	}
 
 	// Clone the sources in a private host mount namespace before entering the sandbox mount namespace.
@@ -74,14 +76,14 @@ pub fn run() -> tg::Result<ExitCode> {
 			.iter()
 			.enumerate()
 			.map(|(index, mount)| {
-				if let Some(fd) = arg.mount_fds.get(index).copied().flatten() {
-					crate::mount::clone_descriptor(fd)
-				} else {
-					crate::mount::clone_source(&mount.source)
-				}
+				let fd = arg.mount_fds.get(index).copied().flatten();
+				let (source, _) =
+					crate::mount::clone_source(&mut prepared, &mount.source, fd, None)?;
+				Ok(source)
 			})
 			.collect::<tg::Result<Vec<_>>>()?
 	};
+
 	// Translate the workload identity when the runtime added a child user namespace.
 	let (uid, gid) = if let Some(pid) = arg.pid {
 		(
