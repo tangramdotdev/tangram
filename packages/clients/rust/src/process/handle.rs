@@ -219,17 +219,6 @@ impl<O> Process<O> {
 		self.0.stderr.clone()
 	}
 
-	pub(crate) async fn ensure_location_with_instance<I>(&self, instance: &I) -> tg::Result<()>
-	where
-		I: tg::Instance,
-	{
-		if self.id().is_left() || self.location().is_some() {
-			return Ok(());
-		}
-		self.try_load_with_instance(instance).await?;
-		Ok(())
-	}
-
 	pub async fn load(&self) -> tg::Result<Arc<tg::process::State>> {
 		let instance = tg::instance()?;
 		self.load_with_instance(instance).await
@@ -367,16 +356,6 @@ impl<O> Process<O> {
 			return Ok(());
 		}
 
-		if self
-			.0
-			.connection
-			.as_ref()
-			.is_none_or(tg::process::attach::Connection::detached)
-			&& options.location.is_none()
-			&& self.location().is_none()
-		{
-			self.ensure_location_with_instance(instance).await?;
-		}
 		let arg = tg::process::signal::post::Arg {
 			location: options.location.or_else(|| self.location()),
 			signal,

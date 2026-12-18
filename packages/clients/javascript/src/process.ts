@@ -618,14 +618,9 @@ export class Process<O extends tg.Value = tg.Value> {
 			await tg.host.signal(this.#id, signal);
 			return;
 		}
-		let location = this.#location;
-		if (location === null && this.#connection === null) {
-			await this.load();
-			location = this.#location;
-		}
 		let arg: tg.Signal.Arg = { signal };
-		if (location !== null) {
-			arg.location = location;
+		if (this.#location !== null) {
+			arg.location = this.#location;
 		}
 
 		if (this.#connection !== null) {
@@ -785,14 +780,9 @@ export class Process<O extends tg.Value = tg.Value> {
 				"tty resizing is not supported for unsandboxed processes",
 			);
 		}
-		let location = this.#location;
-		if (location === null && this.#connection === null) {
-			await this.load();
-			location = this.#location;
-		}
 		let arg: tg.Process.Tty.Put.Arg = { size };
-		if (location !== null) {
-			arg.location = location;
+		if (this.#location !== null) {
+			arg.location = this.#location;
 		}
 
 		if (this.#connection !== null) {

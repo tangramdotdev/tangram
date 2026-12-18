@@ -64,16 +64,6 @@ impl<O> tg::Process<O> {
 			return Ok(());
 		}
 		let tg::process::cancel::Options { lease, location } = options;
-		if self
-			.0
-			.connection
-			.as_ref()
-			.is_none_or(tg::process::attach::Connection::detached)
-			&& location.is_none()
-			&& self.location().is_none()
-		{
-			self.ensure_location_with_instance(instance).await?;
-		}
 		let id = self.id().unwrap_right();
 		let location = location.or_else(|| self.location());
 		let lease = lease

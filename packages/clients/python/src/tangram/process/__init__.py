@@ -632,8 +632,6 @@ class Process[O: ValueType]:
 
             await host.signal(self.id, signal)
             return
-        if self.location is None and self.connection is None:
-            await self.load()
         arg: _Signal.Arg = {
             "signal": signal,
             "location": self.location,
@@ -672,8 +670,6 @@ class Process[O: ValueType]:
     async def set_tty_size(self, size: Tty.Size | None = None, **kwargs: int) -> None:
         if isinstance(self.id, int):
             raise ValueError("tty resizing is not supported for unsandboxed processes")
-        if self.location is None and self.connection is None:
-            await self.load()
         arg: TtyArg = {
             "size": size if size is not None else cast("Tty.Size", kwargs),
             "location": self.location,
