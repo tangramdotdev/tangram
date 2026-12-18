@@ -1,7 +1,10 @@
 use {
 	crate::Component,
 	dashmap::DashSet,
-	futures::{FutureExt as _, StreamExt as _, stream::BoxStream},
+	futures::{
+		FutureExt as _, StreamExt as _,
+		stream::{BoxStream, FuturesUnordered},
+	},
 	num::ToPrimitive as _,
 	std::{ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
@@ -477,11 +480,28 @@ impl Component {
 			return Ok(runner);
 		}
 
-		// Let the index catch up before contacting a sandbox control service on another server.
-		session.wait_for_index_writes().await?;
-		Self::try_get_process_sandbox_runner(session, sandbox)
-			.await?
-			.ok_or_else(|| tg::error!(%sandbox, "failed to find the sandbox's runner"))
+		// Ask the sandbox's control service while the index catches up.
+		let control = session
+			.server
+			.components
+			.sandbox
+			.try_get_sandbox_control_runner(sandbox);
+		let index = async {
+			session.wait_for_index_writes().await?;
+			let sandbox = session.server.index.try_get_sandbox(sandbox).await?;
+			Ok(sandbox.and_then(|sandbox| sandbox.runner))
+		};
+		let mut lookups = FuturesUnordered::from_iter([control, index.boxed()]);
+		let mut error = None;
+		while let Some(result) = lookups.next().await {
+			match result {
+				Ok(Some(runner)) => return Ok(runner),
+				Ok(None) => (),
+				Err(source) => error = Some(source),
+			}
+		}
+
+		Err(error.unwrap_or_else(|| tg::error!(%sandbox, "failed to find the sandbox's runner")))
 	}
 
 	/// Prepare and submit a start's index writes, continuing if the index cannot accept them, and failing for any other error.
