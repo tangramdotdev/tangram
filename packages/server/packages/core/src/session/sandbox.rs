@@ -15,16 +15,28 @@ impl Session {
 	pub async fn validate_sandbox_mounts(
 		&self,
 		mounts: &mut [tg::sandbox::Mount],
-	) -> tg::Result<Option<Vec<Arc<OwnedFd>>>> {
+	) -> tg::Result<Option<tangram_server_runner_core::handoff::Handoff>> {
 		// Leave the mounts of a client in a sandbox to the check against its sandbox's mounts.
 		if mounts.is_empty() || matches!(self.context.origin, crate::Origin::Sandbox(_)) {
 			return Ok(None);
 		}
 
-		// Open and check each source as the client.
+		// Resolve the client's filesystem.
 		let filesystem = self
 			.filesystem()
 			.map_err(|error| tg::error!(!error, "failed to validate the mount sources"))?;
+
+		// Map writable sources only for a local client whose credentials differ from the server's.
+		#[cfg(target_os = "linux")]
+		let mapping = filesystem
+			.credentials()
+			.filter(|_| mounts.iter().any(|mount| !mount.readonly))
+			.map(|credentials| {
+				let ids = self.server.config.runner.backend.ids();
+				tangram_sandbox::MountMapping::new(credentials.uid, credentials.gid, &ids)
+			});
+
+		// Open and check each source as the client.
 		let sources = mounts
 			.iter()
 			.map(|mount| (mount.source.clone(), mount.readonly))
@@ -53,7 +65,15 @@ impl Session {
 			fds.push(fd);
 		}
 
-		Ok(Some(fds))
+		let mounts = tangram_sandbox::MountSources {
+			fds,
+
+			#[cfg(target_os = "linux")]
+			mapping,
+		};
+		let handoff = tangram_server_runner_core::handoff::Handoff { mounts };
+
+		Ok(Some(handoff))
 	}
 }
 

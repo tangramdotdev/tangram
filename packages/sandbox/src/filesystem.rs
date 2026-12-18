@@ -118,18 +118,30 @@ pub fn open(path: &Path) -> tg::Result<OwnedFd> {
 /// Open a detached view of the runner-owned filesystem mapped into the workload user namespace.
 pub fn open_mapped(path: &Path, namespace: &OwnedFd) -> tg::Result<OwnedFd> {
 	let mount = open(path)?;
+	map(&mount, namespace, false).map_err(|error| tg::error!(!error, "failed to map the sandbox filesystem for the workload; subordinate identities require ID-mapped mount support and CAP_SYS_ADMIN in the backing filesystem's user namespace"))?;
+	Ok(mount)
+}
+
+/// Apply the namespace's ID mapping to a detached mount.
+pub(crate) fn map(mount: &OwnedFd, namespace: &OwnedFd, recursive: bool) -> std::io::Result<()> {
 	let attributes = [
 		MOUNT_ATTR_IDMAP,
 		0,
 		0,
 		u64::try_from(namespace.as_raw_fd()).unwrap(),
 	];
-	syscall(libc::SYS_mount_setattr, &[
-		raw_fd_arg(&mount), c"".as_ptr() as usize, libc::AT_EMPTY_PATH as usize,
-		attributes.as_ptr() as usize, std::mem::size_of_val(&attributes),
-	]).map_err(|error| tg::error!(!error, "failed to map the sandbox filesystem for the workload; subordinate identities require ID-mapped mount support and CAP_SYS_ADMIN in the backing filesystem's user namespace"))?;
-
-	Ok(mount)
+	let flags = libc::AT_EMPTY_PATH | if recursive { libc::AT_RECURSIVE } else { 0 };
+	syscall(
+		libc::SYS_mount_setattr,
+		&[
+			raw_fd_arg(mount),
+			c"".as_ptr() as usize,
+			usize::try_from(flags).unwrap(),
+			attributes.as_ptr() as usize,
+			std::mem::size_of_val(&attributes),
+		],
+	)?;
+	Ok(())
 }
 
 pub fn attach(fd: &OwnedFd, path: &Path) -> tg::Result<()> {

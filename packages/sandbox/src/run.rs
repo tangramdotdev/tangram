@@ -105,6 +105,9 @@ pub struct Options {
 	pub isolate_root: bool,
 
 	#[cfg(target_os = "linux")]
+	pub mount_mapping: Option<crate::MountMapping>,
+
+	#[cfg(target_os = "linux")]
 	pub mounts: Mounts,
 
 	#[cfg(target_os = "linux")]
@@ -734,13 +737,19 @@ fn prepare(arg: &mut Options, backend: &Backend) -> tg::Result<Prepared> {
 		});
 
 	// Prepare the pinned mount sources before entering the sandbox namespaces.
-	let fds = arg
+	let writable = arg
 		.mounts
 		.binds
 		.iter()
-		.chain(&arg.mounts.ro_binds)
-		.filter_map(|bind| bind.fd);
-	let sources = crate::mount::prepare_sources(fds)?;
+		.filter_map(|bind| bind.fd)
+		.map(|fd| (fd, false));
+	let readonly = arg
+		.mounts
+		.ro_binds
+		.iter()
+		.filter_map(|bind| bind.fd)
+		.map(|fd| (fd, true));
+	let sources = crate::mount::prepare_sources(writable.chain(readonly), arg.mount_mapping)?;
 
 	// Enter the user namespace.
 	let filesystems = if let Some(fd) = arg.user_namespace_fd {

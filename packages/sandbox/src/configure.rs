@@ -20,14 +20,25 @@ use {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Arg {
 	pub(crate) fds: [i32; 6],
+
 	pub(crate) gid: u32,
+
 	pub(crate) hostname: Option<String>,
+
 	#[serde(default)]
 	pub(crate) mount_fds: Vec<Option<i32>>,
+
+	#[serde(default)]
+	pub(crate) mount_mapping: Option<crate::MountMapping>,
+
 	pub(crate) mounts: Vec<tg::sandbox::Mount>,
+
 	pub(crate) network: Option<Network>,
+
 	pub(crate) pid: Option<u32>,
+
 	pub(crate) restore: Vec<(PathBuf, bool)>,
+
 	pub(crate) uid: u32,
 }
 
@@ -55,7 +66,12 @@ pub fn run() -> tg::Result<ExitCode> {
 	for fd in arg.mount_fds.iter().flatten() {
 		crate::linux::validate_descriptor(*fd)?;
 	}
-	let mut prepared = crate::mount::prepare_sources(arg.mount_fds.iter().flatten().copied())?;
+	let fds = arg
+		.mount_fds
+		.iter()
+		.zip(&arg.mounts)
+		.filter_map(|(fd, mount)| fd.map(|fd| (fd, mount.readonly)));
+	let mut prepared = crate::mount::prepare_sources(fds, arg.mount_mapping)?;
 
 	// Configure networking in its owning user namespace before entering a nested runtime's user namespace.
 	if let Some(network) = &arg.network {
@@ -309,6 +325,7 @@ mod tests {
 			gid: 0,
 			hostname: None,
 			mount_fds: Vec::new(),
+			mount_mapping: None,
 			mounts: Vec::new(),
 			network: None,
 			pid: None,

@@ -27,7 +27,7 @@ impl Sandbox {
 	pub async fn configure(
 		&mut self,
 		request: tg::sandbox::create::Arg,
-		mount_fds: Vec<Option<Arc<OwnedFd>>>,
+		mount_sources: crate::MountSources,
 	) -> tg::Result<()> {
 		let state = Arc::get_mut(&mut self.0)
 			.ok_or_else(|| tg::error!("the warm sandbox is already shared"))?;
@@ -211,15 +211,17 @@ impl Sandbox {
 			let mut fds = [0; 6];
 			fds[..5].copy_from_slice(&namespaces.files.each_ref().map(OwnedFd::as_raw_fd));
 			fds[5] = namespaces.network_user.as_raw_fd();
-			let mount_fds = mount_fds
+			let mount_fds = mount_sources
+				.fds
 				.iter()
-				.map(|fd| fd.as_ref().map(std::os::fd::AsRawFd::as_raw_fd))
+				.map(|fd| Some(fd.as_raw_fd()))
 				.collect();
 			let mut input = configure::Arg {
 				fds,
 				gid: namespaces.gid,
 				hostname,
 				mount_fds,
+				mount_mapping: mount_sources.mapping,
 				mounts: mounts.to_vec(),
 				network: network_arg,
 				pid: namespaces.nested.then_some(namespaces.pid),
@@ -259,6 +261,7 @@ impl Sandbox {
 						gid: namespaces.gid,
 						hostname: None,
 						mount_fds: Vec::new(),
+						mount_mapping: None,
 						mounts: Vec::new(),
 						network: input.network.take(),
 						pid: input.pid,

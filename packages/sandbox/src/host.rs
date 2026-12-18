@@ -3,7 +3,7 @@ use {
 		ffi::CString,
 		io::Read as _,
 		os::{
-			fd::{AsRawFd as _, FromRawFd as _},
+			fd::{AsRawFd as _, FromRawFd as _, OwnedFd},
 			unix::net::UnixStream,
 		},
 		path::{Path, PathBuf},
@@ -95,13 +95,13 @@ pub fn subordinate_ids() -> Option<crate::Ids> {
 /// Check that the runner can install the mapped layout's maps in a user namespace and map the filesystem at the path into it.
 pub async fn validate_mapped_ids(path: &Path, maps: &crate::IdMaps) -> tg::Result<()> {
 	// Create a user namespace in a child that waits for its maps.
-	let (pid, parent) = spawn_probe_namespace(false)?;
+	let (pid, parent) = spawn_user_namespace(false)?;
 
 	// Install the maps, and map the filesystem without attaching a mount to the host namespace.
 	let result = async {
 		crate::ids::write_mapped(pid, maps).await?;
 		let namespace = std::fs::File::open(format!("/proc/{pid}/ns/user"))
-			.map_err(|error| tg::error!(!error, "failed to open the mount probe namespace"))?
+			.map_err(|error| tg::error!(!error, "failed to open the user namespace"))?
 			.into();
 		crate::filesystem::open_mapped(path, &namespace)?;
 		Ok::<_, tg::Error>(())
@@ -109,7 +109,7 @@ pub async fn validate_mapped_ids(path: &Path, maps: &crate::IdMaps) -> tg::Resul
 	.await;
 
 	// Release and reap the child even if the probe failed.
-	let finished = finish_probe_namespace(pid, parent);
+	let finished = finish_user_namespace(pid, parent);
 	result?;
 	finished?;
 
@@ -118,27 +118,50 @@ pub async fn validate_mapped_ids(path: &Path, maps: &crate::IdMaps) -> tg::Resul
 
 fn validate_id_mapped_mount(path: &Path) -> tg::Result<()> {
 	// Create a user namespace in a child that maps the runner's identity.
-	let (pid, parent) = spawn_probe_namespace(true)?;
+	let (pid, parent) = spawn_user_namespace(true)?;
 
 	// Probe the backing filesystem without attaching a mount to the host namespace.
 	let result = (|| {
 		let namespace = std::fs::File::open(format!("/proc/{pid}/ns/user"))
-			.map_err(|error| tg::error!(!error, "failed to open the mount probe namespace"))?
+			.map_err(|error| tg::error!(!error, "failed to open the user namespace"))?
 			.into();
 		crate::filesystem::open_mapped(path, &namespace)?;
 		Ok::<_, tg::Error>(())
 	})();
 
 	// Release and reap the child even if the probe failed.
-	let finished = finish_probe_namespace(pid, parent);
+	let finished = finish_user_namespace(pid, parent);
 	result?;
 	finished?;
 
 	Ok(())
 }
 
+/// Create a mount ID map with just the caller's identities, so that new files belong to the caller on the host.
+pub(crate) fn mount_user_namespace(mapping: &crate::MountMapping) -> tg::Result<OwnedFd> {
+	let (pid, parent) = spawn_user_namespace(false)?;
+	let result = (|| {
+		let uid_map = format!("{} {} 1\n", mapping.uid, mapping.workload_uid);
+		let gid_map = format!("{} {} 1\n", mapping.gid, mapping.workload_gid);
+		std::fs::write(format!("/proc/{pid}/uid_map"), uid_map)
+			.map_err(|error| tg::error!(!error, "failed to write the mount uid map"))?;
+		std::fs::write(format!("/proc/{pid}/gid_map"), gid_map)
+			.map_err(|error| tg::error!(!error, "failed to write the mount gid map"))?;
+		let namespace = std::fs::File::open(format!("/proc/{pid}/ns/user"))
+			.map_err(|error| tg::error!(!error, "failed to open the mount user namespace"))?;
+		Ok::<_, tg::Error>(OwnedFd::from(namespace))
+	})();
+
+	// Reap the child even if the map could not be installed.
+	let finished = finish_user_namespace(pid, parent);
+	let namespace = result?;
+	finished?;
+
+	Ok(namespace)
+}
+
 /// Fork a child that creates a user namespace, maps the runner's identity in it if `map` is set, and waits until the returned socket closes, while the parent retains its filesystem privileges.
-fn spawn_probe_namespace(map: bool) -> tg::Result<(libc::pid_t, UnixStream)> {
+fn spawn_user_namespace(map: bool) -> tg::Result<(libc::pid_t, UnixStream)> {
 	// Encode the identity maps before forking the child.
 	// SAFETY: These functions have no preconditions.
 	let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
@@ -147,7 +170,7 @@ fn spawn_probe_namespace(map: bool) -> tg::Result<(libc::pid_t, UnixStream)> {
 
 	// Create a user namespace in the child.
 	let (mut parent, child) = UnixStream::pair()
-		.map_err(|error| tg::error!(!error, "failed to create the mount probe socket pair"))?;
+		.map_err(|error| tg::error!(!error, "failed to create the user namespace socket pair"))?;
 	let pid = crate::linux::fork()?;
 	if pid == 0 {
 		// SAFETY: The child only calls async-signal-safe functions with live descriptors and valid buffers before exiting without running destructors.
@@ -190,31 +213,31 @@ fn spawn_probe_namespace(map: bool) -> tg::Result<(libc::pid_t, UnixStream)> {
 	let mut bytes = [0; std::mem::size_of::<libc::c_int>()];
 	let result = parent
 		.read_exact(&mut bytes)
-		.map_err(|error| tg::error!(!error, "failed to wait for the mount probe namespace"))
+		.map_err(|error| tg::error!(!error, "failed to wait for the user namespace"))
 		.and_then(|()| {
 			let error = libc::c_int::from_ne_bytes(bytes);
 			if error != 0 {
 				return Err(tg::error!(
 					source = std::io::Error::from_raw_os_error(error),
-					"failed to create the mount probe namespace"
+					"failed to create the user namespace"
 				));
 			}
 			Ok(())
 		});
 	if let Err(error) = result {
-		finish_probe_namespace(pid, parent).ok();
+		finish_user_namespace(pid, parent).ok();
 		return Err(error);
 	}
 
 	Ok((pid, parent))
 }
 
-/// Release the child of a probe namespace and reap it.
-fn finish_probe_namespace(pid: libc::pid_t, parent: UnixStream) -> tg::Result<()> {
+/// Release the child holding the user namespace and reap it.
+fn finish_user_namespace(pid: libc::pid_t, parent: UnixStream) -> tg::Result<()> {
 	drop(parent);
 	let status = crate::linux::wait_for_child(pid)?;
 	if status != 0 {
-		return Err(tg::error!(%status, "the mount probe child failed"));
+		return Err(tg::error!(%status, "the user namespace child failed"));
 	}
 	Ok(())
 }

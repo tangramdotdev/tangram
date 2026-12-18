@@ -235,9 +235,9 @@ pub(crate) async fn spawn(
 	}
 	for (index, mount) in arg.mounts.iter().enumerate() {
 		let fd = arg
-			.mount_fds
+			.mount_sources
+			.fds
 			.get(index)
-			.and_then(Option::as_ref)
 			.map(std::os::fd::AsRawFd::as_raw_fd);
 		add_mount(
 			mount.source.clone(),
@@ -375,6 +375,7 @@ pub(crate) async fn spawn(
 		fuse_fd: arg.fuse_fd.as_ref().map(std::os::fd::AsRawFd::as_raw_fd),
 		fuse_path: arg.fuse_fd.as_ref().map(|_| arg.store_path.clone()),
 		index: arg.index,
+		mount_mapping: arg.mount_sources.mapping,
 		mounts,
 		network: network_arg,
 		nice: arg.nice,

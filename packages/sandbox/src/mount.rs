@@ -22,6 +22,16 @@ const MOUNT_ATTR_RDONLY: u64 = 0x0000_0001;
 
 pub(crate) type Sources = std::collections::BTreeMap<RawFd, (OwnedFd, bool)>;
 
+/// The caller's on-disk identities and the host identities of the sandbox workload.
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MountMapping {
+	pub(crate) gid: u32,
+	pub(crate) uid: u32,
+	pub(crate) workload_gid: u32,
+	pub(crate) workload_uid: u32,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct MountAttributes {
 	nodev: bool,
@@ -129,7 +139,10 @@ pub(crate) fn validate(arg: &Arg) -> tg::Result<()> {
 }
 
 /// Clone the caller's pinned sources while they still belong to the current mount namespace, before the sandbox loses permission to traverse their parents.
-pub(crate) fn prepare_sources(fds: impl Iterator<Item = RawFd>) -> tg::Result<Sources> {
+pub(crate) fn prepare_sources(
+	fds: impl Iterator<Item = (RawFd, bool)>,
+	mapping: Option<MountMapping>,
+) -> tg::Result<Sources> {
 	// Leave the sources to a rootless launcher to reopen and verify in its private mount namespace.
 	let mut sources = Sources::new();
 	let mut fds = fds.peekable();
@@ -145,8 +158,14 @@ pub(crate) fn prepare_sources(fds: impl Iterator<Item = RawFd>) -> tg::Result<So
 		return Ok(sources);
 	}
 
+	// Share one ID map across the caller's writable mounts.
+	let namespace = mapping
+		.as_ref()
+		.map(crate::host::mount_user_namespace)
+		.transpose()?;
+
 	// Clone each live source directly from the descriptor that the server validated.
-	for fd in fds {
+	for (fd, readonly) in fds {
 		// SAFETY: The launcher validated the descriptor and keeps it open throughout setup.
 		let source = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
 		let stat = rustix::fs::fstat(source)
@@ -158,6 +177,13 @@ pub(crate) fn prepare_sources(fds: impl Iterator<Item = RawFd>) -> tg::Result<So
 			rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::Directory;
 		let mount = clone_mount(fd, directory)
 			.map_err(|error| tg::error!(!error, "failed to clone the mount source"))?;
+
+		// Give the workload the caller's identity on the writable mount.
+		if !readonly && let Some(namespace) = &namespace {
+			crate::filesystem::map(&mount, namespace, directory).map_err(|error| {
+				tg::error!(!error, "failed to map the writable mount to the caller")
+			})?;
+		}
 		sources.insert(fd, (mount, directory));
 	}
 
@@ -392,6 +418,26 @@ pub fn change_directory(path: &Path) -> tg::Result<()> {
 		));
 	}
 	Ok(())
+}
+
+impl MountMapping {
+	/// Map the caller to the sandbox's root, which runs as the runner or the first subordinate identity of a root runner.
+	#[must_use]
+	pub fn new(uid: u32, gid: u32, ids: &crate::Ids) -> Self {
+		let (workload_uid, workload_gid) = match ids {
+			crate::Ids::Mapped(maps) => (maps.uid.host, maps.gid.host),
+			crate::Ids::Rootless(_) | crate::Ids::Single => {
+				// SAFETY: These calls have no preconditions.
+				unsafe { (libc::geteuid(), libc::getegid()) }
+			},
+		};
+		Self {
+			gid,
+			uid,
+			workload_gid,
+			workload_uid,
+		}
+	}
 }
 
 fn validate_path(path: &Path, target: bool) -> tg::Result<()> {
