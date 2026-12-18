@@ -22,36 +22,7 @@ fn id_ignores_locations() {
 	command.executable.options.location = Some(location.clone());
 	let stdin = command.stdin.as_mut().unwrap();
 	stdin.options.location = Some(location.clone());
-	for value in command.args.iter_mut().chain(command.env.values_mut()) {
-		let tg::command::data::Value::Value(tg::value::Data::Object(object)) = value else {
-			panic!("expected an object argument");
-		};
-		object.options.location = Some(location.clone());
-	}
 	assert_eq!(command.id().unwrap(), id);
-	for object in command.objects() {
-		assert_eq!(object.options.location, Some(location.clone()));
-	}
-}
-
-#[test]
-fn canonical_data_preserves_argument_names() {
-	let mut command = command();
-	let id = command.id().unwrap();
-	let tg::command::data::Value::Value(tg::value::Data::Object(object)) = &mut command.args[0]
-	else {
-		panic!("expected an object argument");
-	};
-	object.options.path = Some("input.txt".into());
-	assert_ne!(command.id().unwrap(), id);
-	let data = command.to_command_data();
-	let tg::command::data::Value::Value(tg::value::Data::Object(object)) = &data.args[0] else {
-		panic!("expected an object argument");
-	};
-	assert_eq!(
-		object.options.path.as_deref(),
-		Some(std::path::Path::new("input.txt"))
-	);
 }
 
 #[test]
@@ -181,9 +152,7 @@ fn command() -> Command {
 		artifact: Some(file.clone().into()),
 		path: None,
 	};
-	let value = tg::command::data::Value::Value(tg::value::Data::Object(tg::Referent::with_node(
-		file.into(),
-	)));
+	let value = tg::command::data::Value::Value(tg::value::Data::Object(file.into()));
 	Command {
 		args: vec![value.clone()],
 		cwd: None,

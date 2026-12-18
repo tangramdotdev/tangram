@@ -2675,8 +2675,8 @@ fn render_value_string(
 ) -> tg::Result<String> {
 	match value {
 		tg::value::Data::String(string) => Ok(string.clone()),
-		tg::value::Data::Object(object) if object.node.is_artifact() => {
-			let artifact: tg::artifact::Id = object.node.clone().try_into().unwrap();
+		tg::value::Data::Object(object) if object.is_artifact() => {
+			let artifact: tg::artifact::Id = object.clone().try_into().unwrap();
 			Ok(store_path
 				.join(artifact.to_string())
 				.to_string_lossy()
@@ -2685,7 +2685,7 @@ fn render_value_string(
 		tg::value::Data::Template(template) => template.try_render(|component| match component {
 			tg::template::data::Component::String(string) => Ok(string.clone().into()),
 			tg::template::data::Component::Artifact(artifact) => Ok(store_path
-				.join(artifact.node.to_string())
+				.join(artifact.to_string())
 				.to_str()
 				.unwrap()
 				.to_owned()

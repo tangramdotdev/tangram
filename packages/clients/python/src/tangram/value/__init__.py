@@ -15,7 +15,6 @@ from ..mutation import UNSET as UNSET
 from ..mutation import Mutation
 from ..placeholder import Placeholder
 from ..placeholder import output as output
-from ..referent import Referent
 from ..secret import Secret
 from ..template import Template
 
@@ -187,7 +186,7 @@ class Value:
                 "value": {key: Value.to_data(child) for key, child in value.items()},
             }
         if isinstance(value, Object):
-            return {"kind": "object", "value": value.to_referent().to_data_string()}
+            return {"kind": "object", "value": value.id}
         if isinstance(value, Placeholder):
             return {"kind": "placeholder", "value": {"name": value.name}}
         if isinstance(value, Secret):
@@ -213,7 +212,7 @@ class Value:
         if data["kind"] == "bytes":
             return base64.b64decode(data["value"], validate=True)
         if data["kind"] == "object":
-            return Object.with_referent(Referent.from_data_string(data["value"]))
+            return Object.with_id(data["value"])
         if data["kind"] == "placeholder":
             return Placeholder(data["value"]["name"])
         if data["kind"] == "secret":
@@ -367,7 +366,7 @@ class Value:
                     for child in Value.Data.children(value)
                 ]
             if data["kind"] == "object":
-                return [Referent.from_data_string(data["value"]).node]
+                return [data["value"]]
             if data["kind"] == "mutation":
                 return Mutation.Data.children(data["value"])
             if data["kind"] == "module":
@@ -387,15 +386,10 @@ class Value:
                     key: Value.Data.without_location(value)
                     for key, value in data["value"].items()
                 }
-            elif data["kind"] == "object":
-                referent = Referent.from_data_string(data["value"])
-                value = referent.without_location().to_data_string()
             elif data["kind"] == "mutation":
                 value = Mutation.Data.without_location(data["value"])
             elif data["kind"] == "module":
                 value = Module.Data.without_location(data["value"])
-            elif data["kind"] == "template":
-                value = Template.Data.without_location(data["value"])
             else:
                 return cast(ValueData, dict(data))
             return cast(ValueData, {**data, "value": value})

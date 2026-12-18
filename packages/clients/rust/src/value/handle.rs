@@ -254,16 +254,7 @@ impl Value {
 					.map(|(key, value)| (key.clone(), value.to_data()))
 					.collect(),
 			),
-			Self::Object(object) => {
-				let id = object.id();
-				let location = object.state().location();
-
-				let options = tg::referent::Options {
-					location,
-					..tg::referent::Options::default()
-				};
-				Data::Object(tg::Referent::new(id, options))
-			},
+			Self::Object(object) => Data::Object(object.id()),
 			Self::Bytes(bytes) => Data::Bytes(bytes.clone()),
 			Self::Mutation(mutation) => Data::Mutation(mutation.to_data()),
 			Self::Module(module) => Data::Module(module.to_data()),
@@ -290,7 +281,7 @@ impl Value {
 					.map(|(key, value)| Ok::<_, tg::Error>((key, Self::try_from_data(value)?)))
 					.collect::<tg::Result<_>>()?,
 			),
-			Data::Object(object) => Self::Object(tg::object::Handle::with_referent(object)),
+			Data::Object(object) => Self::Object(tg::object::Handle::with_id(object)),
 			Data::Bytes(bytes) => Self::Bytes(bytes),
 			Data::Mutation(mutation) => Self::Mutation(tg::Mutation::try_from_data(mutation)?),
 			Data::Module(module) => Self::Module(tg::Module::try_from(module)?),

@@ -1,6 +1,5 @@
 use {
 	crate::prelude::*,
-	serde_with::DisplayFromStr,
 	std::{borrow::Cow, collections::BTreeSet},
 };
 
@@ -38,7 +37,7 @@ pub enum Component {
 	#[tangram_serialize(id = 0)]
 	String(String),
 	#[tangram_serialize(id = 1)]
-	Artifact(#[serde(with = "serde_with::As::<DisplayFromStr>")] tg::Referent<tg::artifact::Id>),
+	Artifact(tg::artifact::Id),
 	#[tangram_serialize(id = 2)]
 	Placeholder(tg::placeholder::Data),
 	#[tangram_serialize(id = 3)]
@@ -60,7 +59,7 @@ impl Template {
 	pub fn children(&self, children: &mut BTreeSet<tg::object::Id>) {
 		for component in &self.components {
 			if let Component::Artifact(artifact) = component {
-				children.insert(artifact.node.clone().into());
+				children.insert(artifact.clone().into());
 			}
 		}
 	}
@@ -76,21 +75,10 @@ impl Template {
 	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
 		for component in &self.components {
 			if let Component::Artifact(artifact) = component {
-				let object = artifact.clone().map(Into::into);
+				let object = tg::Referent::with_node(artifact.clone().into());
 				children.push(object);
 			}
 		}
-	}
-
-	#[must_use]
-	pub fn without_location(mut self) -> Self {
-		for component in &mut self.components {
-			if let Component::Artifact(artifact) = component {
-				artifact.options.clear_location();
-			}
-		}
-
-		self
 	}
 
 	pub fn try_render<'a, F>(&'a self, mut f: F) -> tg::Result<String>
@@ -118,26 +106,20 @@ impl Template {
 	}
 }
 
-impl From<tg::artifact::Id> for Component {
-	fn from(value: tg::artifact::Id) -> Self {
-		Self::Artifact(tg::Referent::with_node(value))
-	}
-}
-
 impl From<tg::directory::Id> for Component {
 	fn from(value: tg::directory::Id) -> Self {
-		Self::Artifact(tg::Referent::with_node(value.into()))
+		Self::Artifact(value.into())
 	}
 }
 
 impl From<tg::file::Id> for Component {
 	fn from(value: tg::file::Id) -> Self {
-		Self::Artifact(tg::Referent::with_node(value.into()))
+		Self::Artifact(value.into())
 	}
 }
 
 impl From<tg::symlink::Id> for Component {
 	fn from(value: tg::symlink::Id) -> Self {
-		Self::Artifact(tg::Referent::with_node(value.into()))
+		Self::Artifact(value.into())
 	}
 }

@@ -16,11 +16,7 @@ fn inline_command_objects_are_distinct_process_children() {
 			.iter()
 			.cycle()
 			.take(usize::from(count) * 2)
-			.map(|id| {
-				tg::command::data::Value::Value(tg::value::Data::Object(tg::Referent::with_node(
-					id.clone(),
-				)))
-			})
+			.map(|id| tg::command::data::Value::Value(tg::value::Data::Object(id.clone())))
 			.collect();
 		let executable = tg::command::data::Executable {
 			artifact: None,
@@ -161,9 +157,7 @@ fn process_facts_match_recomputation_in_every_arrival_order() {
 	let mut parent_data = process_data(&command, Some(std::slice::from_ref(&child)));
 	parent_data.error = Some(tg::Referent::with_node(tg::Either::Right(error.clone())));
 	parent_data.log = Some(tg::Referent::with_node(log.clone()));
-	parent_data.set_output(Some(tg::value::Data::Object(tg::Referent::with_node(
-		output.clone().into(),
-	))));
+	parent_data.set_output(Some(tg::value::Data::Object(output.clone().into())));
 	let child_data = parent_data.clone();
 	let child_data = tg::process::Data {
 		children: Some(vec![]),
@@ -373,9 +367,7 @@ fn process_metadata_and_availability_settle_without_finalization() {
 	let command = tg::command::Id::new(b"command");
 	let output = tg::object::Id::from(tg::blob::Id::new(b"output"));
 	let mut parent_data = process_data(&command, Some(std::slice::from_ref(&child)));
-	parent_data.set_output(Some(tg::value::Data::Object(tg::Referent::with_node(
-		output.clone(),
-	))));
+	parent_data.set_output(Some(tg::value::Data::Object(output.clone())));
 	update_process(&mut graph, &parent, &parent_data);
 	let child_data = process_data(&command, None);
 	update_process(&mut graph, &child, &child_data);

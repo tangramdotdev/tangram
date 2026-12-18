@@ -57,9 +57,7 @@ export namespace Value {
 		} else if (value instanceof Array) {
 			return value.map(toData);
 		} else if (tg.Object.is(value)) {
-			let referent = tg.Object.toReferent(value);
-			let value_ = tg.Referent.toDataString(referent, (id) => id);
-			return { kind: "object", value: value_ };
+			return { kind: "object", value: value.id };
 		} else if (value instanceof Uint8Array) {
 			return { kind: "bytes", value: tg.encoding.base64.encode(value) };
 		} else if (value instanceof tg.Mutation) {
@@ -103,11 +101,7 @@ export namespace Value {
 				]),
 			);
 		} else if (data.kind === "object") {
-			let referent = tg.Referent.fromDataString(
-				data.value,
-				(id) => id as tg.Object.Id,
-			);
-			return tg.Object.withReferent(referent);
+			return tg.Object.withId(data.value);
 		} else if (data.kind === "bytes") {
 			return tg.encoding.base64.decode(data.value);
 		} else if (data.kind === "mutation") {
@@ -304,7 +298,7 @@ export namespace Value {
 		| string
 		| Array<tg.Value.Data>
 		| { kind: "map"; value: { [key: string]: tg.Value.Data } }
-		| { kind: "object"; value: string }
+		| { kind: "object"; value: tg.Object.Id }
 		| { kind: "bytes"; value: string }
 		| { kind: "mutation"; value: tg.Mutation.Data }
 		| { kind: "module"; value: tg.Module.Data }
@@ -326,11 +320,7 @@ export namespace Value {
 			} else if (data.kind === "map") {
 				return globalThis.Object.values(data.value).flatMap(children);
 			} else if (data.kind === "object") {
-				let referent = tg.Referent.fromDataString(
-					data.value,
-					(id) => id as tg.Object.Id,
-				);
-				return [referent.node];
+				return [data.value];
 			} else if (data.kind === "mutation") {
 				return tg.Mutation.Data.children(data.value);
 			} else if (data.kind === "module") {
@@ -356,18 +346,6 @@ export namespace Value {
 							]),
 						),
 					};
-				} else if (data.kind === "object") {
-					let referent = tg.Referent.fromDataString(
-						data.value,
-						(id) => id as tg.Object.Id,
-					);
-					return {
-						...data,
-						value: tg.Referent.toDataString(
-							tg.Referent.withoutLocation(referent),
-							(id) => id,
-						),
-					};
 				} else if (data.kind === "mutation") {
 					return {
 						...data,
@@ -377,11 +355,6 @@ export namespace Value {
 					return {
 						...data,
 						value: tg.Module.Data.withoutLocation(data.value),
-					};
-				} else if (data.kind === "template") {
-					return {
-						...data,
-						value: tg.Template.Data.withoutLocation(data.value),
 					};
 				}
 				return { ...data };

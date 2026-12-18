@@ -28,8 +28,8 @@ fn optional_sandbox_roundtrips() {
 fn outcome_referents_roundtrip() {
 	let file = tg::object::Id::from(tg::file::Id::new(b"file"));
 	let value = tg::value::Data::Array(vec![
-		tg::value::Data::Object(tg::Referent::with_node(file.clone())),
-		tg::value::Data::Object(tg::Referent::with_node(file.clone())),
+		tg::value::Data::Object(file.clone()),
+		tg::value::Data::Object(file.clone()),
 	]);
 	for error in [
 		tg::Either::Left(Box::default()),
