@@ -467,18 +467,20 @@ impl Component {
 				.ok_or_else(|| tg::error!("missing the local runner"));
 		}
 		let sandbox = sandbox.ok_or_else(|| tg::error!("missing the process sandbox"))?;
-		if let Some(runner) = Self::try_get_process_sandbox_runner(session, sandbox).await? {
-			return Ok(runner);
-		}
-
-		// Let the index catch up if the sandbox control service is unavailable.
-		session.wait_for_index_writes().await?;
-		session
+		if let Some(runner) = session
 			.server
 			.index
 			.try_get_sandbox(sandbox)
 			.await?
 			.and_then(|sandbox| sandbox.runner)
+		{
+			return Ok(runner);
+		}
+
+		// Let the index catch up before contacting a sandbox control service on another server.
+		session.wait_for_index_writes().await?;
+		Self::try_get_process_sandbox_runner(session, sandbox)
+			.await?
 			.ok_or_else(|| tg::error!(%sandbox, "failed to find the sandbox's runner"))
 	}
 
