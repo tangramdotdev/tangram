@@ -10,15 +10,24 @@ import * as vscode from "./packages/vscode";
 import { context, environment, nu } from "./scripts/context.tg.ts";
 import { task } from "./scripts/task.tg.ts";
 
-export { build as default, cli as tg, release };
+export const metadata = { name: "tangram", run: "tangram" };
+
+export { self as default, cli as tg, release };
+
+/** Keep command-line arguments separate from composable package options. */
+const flags = <T extends tg.Value>(
+	args: string[] | tg.Args<T>,
+): args is string[] => args.every((arg) => typeof arg === "string");
 
 /** Build an environment for tg run --build, or run a command in it directly. */
-export const env = async (...args: string[]) => {
-	if (args.length === 0) return project.env();
+export const shell = async (...args: string[] | tg.Args<project.ShellArg>) => {
+	if (!flags(args)) return project.shell(...args);
+	if (args.length === 0) return project.shell();
 	const bootstrap = args[0] === "--bootstrap";
 	if (bootstrap) args.shift();
 	const executable = args.shift();
-	if (!executable) throw new Error("expected a command to run in the environment");
+	if (!executable)
+		throw new Error("expected a command to run in the environment");
 	await tg.run({
 		args,
 		cwd: await repositoryRoot(),
@@ -75,11 +84,8 @@ const parse = (args: string[], run = false) => {
 			break;
 		} else throw new Error(`unknown build flag ${flag}`);
 	}
-	// An explicit feature selection takes precedence over the development default.
-	if (dev && !disableDefaultFeatures && features.length === 0)
-		allFeatures = true;
 	return {
-		allFeatures,
+		...(allFeatures ? { allFeatures } : {}),
 		bootstrap,
 		dev,
 		disableDefaultFeatures,
@@ -149,7 +155,8 @@ const formatScripts = async (...args: string[]) => {
 	);
 };
 
-export const build = (...args: string[]) => project.cli(parse(args));
+export const self = (...args: string[] | tg.Args<project.CliArg>) =>
+	flags(args) ? project.cli(parse(args)) : project.cli(...args);
 
 export const canary = async (...args: string[]) => {
 	const { cwd, env } = await context(".", args);
@@ -171,7 +178,7 @@ export const clean = async () => {
 
 const cli = async (...args: string[]) => {
 	const options = parse(args, true);
-	const output = await project.cli(options);
+	const output = await self(options);
 	await tg.run({
 		args: ["-c", ".config/tangram/config.json", "-d", ".tangram", ...args],
 		cwd: await repositoryRoot(),

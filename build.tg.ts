@@ -48,12 +48,7 @@ import procps from "procps" with {
 	source: "../packages/packages/procps.tg.ts",
 };
 import python from "python" with { source: "../packages/packages/python" };
-import {
-	cargo,
-	toolchain as rustToolchain,
-	rustTriple,
-	type ToolchainArg,
-} from "rust" with {
+import rust, { cargo, rustTriple, type ToolchainArg } from "rust" with {
 	source: "../packages/packages/rust",
 };
 import sqlite from "sqlite" with {
@@ -91,13 +86,28 @@ const hasFeature = (arg: cargo.Features, name: string) =>
 const localSdk = (host: string): std.sdk.Arg =>
 	std.triple.os(host) === "linux" ? { linker: "mold" } : {};
 
+export type ShellArg = ToolchainArg;
+
 /** Provide the tools for every feature, independently of the CLI being built. */
-export const development = async (arg: ToolchainArg = {}) => {
+export const development = async (...args: tg.Args<ShellArg>) => {
+	const arg = await tg.Args.apply<
+		ShellArg,
+		tg.ValueOrMaybeMutationMap<ShellArg>,
+		ShellArg
+	>({
+		args,
+		map: (arg) => arg,
+		reduce: { sdk: std.sdk.mergeArg, targets: "append" },
+	});
 	const host = arg.host ?? std.triple.host();
 	const sdk = arg.sdk ?? localSdk(host);
 	const { env } = await buildArg({ ...arg, allFeatures: true, sdk });
 	return std.env.arg(
-		rustToolchain({ ...arg, sdk }),
+		std.sdk(std.sdk.argObject(sdk) ?? {}, { host, target: host }),
+		arg.target && rustTriple(arg.target) !== rustTriple(host)
+			? std.sdk(std.sdk.argObject(sdk) ?? {}, { host, target: arg.target })
+			: null,
+		rust({ ...arg, sdk }),
 		env ?? null,
 		nodejs({ host }),
 		python({ host }),
@@ -111,19 +121,31 @@ export const development = async (arg: ToolchainArg = {}) => {
 	);
 };
 
-export const env = (arg?: ToolchainArg) => std.env(development(arg));
-export default env;
+export const shell = (...args: tg.Args<ShellArg>) =>
+	std.shell(development(...args));
+
+export type CliArg = cargo.Features & {
+	bootstrap?: boolean;
+	dev?: boolean;
+	targetDir?: string;
+	unwrapped?: boolean;
+};
 
 /** Package the CLI. Only a local target or a host toolchain needs the live workspace. */
-export const cli = async (
-	arg: cargo.Features & {
-		bootstrap: boolean;
-		dev: boolean;
-		targetDir?: string;
-		unwrapped: boolean;
-	},
-) => {
-	const { bootstrap, dev, targetDir, unwrapped, ...features } = arg;
+export const cli = async (...args: tg.Args<CliArg>) => {
+	const {
+		bootstrap = false,
+		dev = false,
+		targetDir,
+		unwrapped = false,
+		...features
+	} = await tg.Args.apply<CliArg, tg.ValueOrMaybeMutationMap<CliArg>, CliArg>({
+		args,
+		map: (arg) => arg,
+		reduce: { features: "append" },
+	});
+	if (dev && !features.disableDefaultFeatures && !features.features?.length)
+		features.allFeatures ??= true;
 	const host = std.triple.host();
 	const darwin = std.triple.os(host) === "darwin";
 	const libraries: string[] = [];
@@ -153,10 +175,12 @@ export const cli = async (
 
 // Build targets.
 
-export const build = async (...args: tg.Args<Arg>) => {
+export const self = async (...args: tg.Args<Arg>) => {
 	const options = await buildArg(await mergeArgs(args));
 	return packageCli(options);
 };
+
+export default self;
 
 const packageCli = async (options: cargo.Arg) => {
 	const output = await cargo.build(options);
@@ -166,7 +190,8 @@ const packageCli = async (options: cargo.Arg) => {
 	const host = options.host ?? std.triple.host();
 	const build = options.build ?? host;
 	const libraries = [xz({ build, host })];
-	if (hasFeature(options, "foundationdb")) libraries.push(zlib({ build, host }));
+	if (hasFeature(options, "foundationdb"))
+		libraries.push(zlib({ build, host }));
 	const libraryPaths = libraries.map(async (directory) =>
 		(await directory).get("lib").then(tg.Directory.expect),
 	);
@@ -195,7 +220,7 @@ export const warm = async (...args: tg.Args<Arg>) => {
 	}
 
 	// Build from the target directory and keep the new one.
-	const output = await build(...args, {
+	const output = await self(...args, {
 		keepTargetDir: true,
 		...std.args.optional("warmTargetDir", warmTargetDir),
 	});
@@ -212,12 +237,16 @@ export const warm = async (...args: tg.Args<Arg>) => {
 
 /** Build a native executable that runs after checkout without a Tangram wrapper or artifact store. */
 export const unwrapped = async (...args: tg.Args<Arg>) =>
-	build(...args, { unwrapped: { glibcVersion: "2.39" } });
+	self(...args, { unwrapped: { glibcVersion: "2.39" } });
 
 /** Build the static library that the macOS app's FSKit extension links. */
-export const vfsProvider = async (arg?: { build?: string; host?: string }) => {
-	const host = arg?.host ?? std.triple.host();
-	const build = arg?.build ?? host;
+export const vfsProvider = async (
+	...args: tg.Args<{ build?: string; host?: string }>
+) => {
+	const { build, host } = await std.packages.applyArgs<{
+		build?: string;
+		host?: string;
+	}>(...args);
 	tg.assert(
 		std.triple.os(host) === "darwin",
 		"the vfs provider is only available for macOS hosts",
@@ -252,14 +281,21 @@ export const cloud = async (...args: tg.Args<Arg>) => {
 	return packageCli(await buildArg({ ...merged, features }));
 };
 
-/** Build the server's container image for a Linux host from the directory with the `tangram` executable that the release compiles for the image, as a file that `docker load` reads. With `wrapped`, build tangram with every feature as a wrapped executable instead, so that tangram and its libraries are artifacts in the image's store. */
-export const image = async (arg: {
+export type ImageArg = {
 	build?: string;
 	host?: string;
 	release?: tg.Directory;
 	source?: tg.Directory;
 	wrapped?: boolean;
-}) => {
+};
+
+/** Build the server's container image for a Linux host from the directory with the `tangram` executable that the release compiles for the image, as a file that `docker load` reads. With `wrapped`, build tangram with every feature as a wrapped executable instead, so that tangram and its libraries are artifacts in the image's store. */
+export const image = async (...args: tg.Args<ImageArg>) => {
+	const arg = await tg.Args.apply<
+		ImageArg,
+		tg.ValueOrMaybeMutationMap<ImageArg>,
+		ImageArg
+	>({ args, map: (arg) => arg, reduce: {} });
 	const machine = std.triple.host();
 	const host = arg.host ?? machine;
 	const buildMachine = arg.build ?? machine;
@@ -317,7 +353,7 @@ export const image = async (arg: {
 
 	// Add tangram, either wrapped, so that it and its libraries are artifacts, or as an unwrapped executable that finds its libraries in the image. The server starts itself again inside each sandbox from the file that holds its code, with the loader and the libraries that it has loaded, so a wrapped tangram's wrapper is a separate file rather than embedded in that file.
 	const tangram = wrapped
-		? build({
+		? self({
 				allFeatures: true,
 				build: buildMachine,
 				host,
@@ -425,14 +461,25 @@ const unwrappedLibraries = async (arg: { build: string; host: string }) => {
 	return lib;
 };
 
-/** Compile a release in its own host target directory and return the files that staging consumes. */
-export const release = async (arg: {
+export type ReleaseArg = {
 	targetDir: string;
 	commit: string;
 	image?: boolean;
 	profile?: string;
 	target: string;
-}) => {
+};
+
+/** Compile a release in its own host target directory and return the files that staging consumes. */
+export const release = async (...args: tg.Args<ReleaseArg>) => {
+	const arg = await tg.Args.apply<
+		ReleaseArg,
+		tg.ValueOrMaybeMutationMap<ReleaseArg>,
+		ReleaseArg
+	>({
+		args,
+		map: (arg) => arg,
+		reduce: { commit: "set", target: "set", targetDir: "set" },
+	});
 	const build = std.triple.host();
 	const match =
 		/^(aarch64|x86_64)-(darwin|linux-gnu|linux-musl)(-static)?$/.exec(
@@ -510,7 +557,7 @@ export const release = async (arg: {
 // Test targets.
 
 export const test = async () => {
-	await assertHelp(build());
+	await assertHelp(self());
 };
 
 export const testCloud = async () => {
@@ -518,7 +565,7 @@ export const testCloud = async () => {
 };
 
 export const testProxy = async () => {
-	await assertHelp(build({ profile: "dev", proxy: true }));
+	await assertHelp(self({ profile: "dev", proxy: true }));
 };
 
 export type IntegrationArg = {
@@ -533,8 +580,20 @@ export type IntegrationArg = {
 };
 
 /** Run the integration tests in cached sandboxes, with Tangram and the test runner built on the host in target/integration. Run it with `tg run ./build.tg.ts#testIntegration`. */
-export const testIntegration = async (arg: IntegrationArg = {}) => {
-	const { batchSize = 16, filters = [], jobs = 1 } = arg;
+export const testIntegration = async (...args: tg.Args<IntegrationArg>) => {
+	const {
+		batchSize = 16,
+		filters = [],
+		jobs = 1,
+	} = await tg.Args.apply<
+		IntegrationArg,
+		tg.ValueOrMaybeMutationMap<IntegrationArg>,
+		IntegrationArg
+	>({
+		args,
+		map: (arg) => arg,
+		reduce: { filters: "append" },
+	});
 	tg.assert(
 		Number.isInteger(batchSize) && batchSize >= 1,
 		"the batch size must be a positive integer",

@@ -16,8 +16,8 @@ Run repository scripts from the root with `tg run .#<export>`. Pass script argum
 
 | Export | Purpose |
 | --- | --- |
-| `default`, `build` | Build a release in a sandbox and return a directory containing `bin/tangram` and `bin/tg`. |
-| `env` | Enter the development and debugging environment or run a command in it. |
+| `default`, `self` | Build a release in a sandbox and return a directory containing `bin/tangram` and `bin/tg`. |
+| `shell` | Enter the development and debugging environment or run a command in it. |
 | `tg` | Build and run the development CLI with its state in `.tangram`. |
 | `check` | Check the repository. |
 | `test` | Run the test suite. |
@@ -29,26 +29,26 @@ Run repository scripts from the root with `tg run .#<export>`. Pass script argum
 
 The development scripts share one environment and invoke tools directly. Cargo compiles workspace crates locally for incremental builds and proxies dependencies through Tangram. With `--bootstrap`, the scripts leave PATH alone and use `bun run` for workspace tools such as `tsc`, `oxlint`, and `oxfmt`. Run `bun install` first when using those tools in bootstrap mode.
 
-Packaged builds preserve `Cargo.lock`. The sandboxed build uses vendored sources and frozen Cargo resolution. Local builds and installs can download locked dependencies. To update dependencies explicitly, run `tg run .#env -- cargo update`.
+Packaged builds preserve `Cargo.lock`. The sandboxed build uses vendored sources and frozen Cargo resolution. Local builds and installs can download locked dependencies. To update dependencies explicitly, run `tg run .#shell -- cargo update`.
 
 - `--dev` selects the debug profile.
 - `--target-dir <path>` builds in the live workspace with a persistent Cargo target directory. Relative paths start at the repository root.
 - `--unwrapped` produces an executable without a Tangram wrapper. A CLI built with the FoundationDB feature still needs its client library at runtime. On Linux a bootstrap build also uses the host’s libcap-ng and libseccomp.
 - `--bootstrap` skips the development environment and uses the caller’s tools on the host. Without `--target-dir`, the build uses a private temporary target directory.
 
-`build`, `tg`, and `install` use Cargo’s default features for a release and all features for a debug build. Supplying any Cargo feature flag overrides that choice. Use `--features` or `-F` to add features to Cargo’s defaults, `--no-default-features` to turn off those defaults, and `--all-features` to enable everything. Repeat `-F` or separate names with commas or spaces.
+`self`, `tg`, and `install` use Cargo’s default features for a release and all features for a debug build. Supplying any Cargo feature flag overrides that choice. Use `--features` or `-F` to add features to Cargo’s defaults, `--no-default-features` to turn off those defaults, and `--all-features` to enable everything. Repeat `-F` or separate names with commas or spaces.
 
 The `tg` export defaults to `--dev --target-dir target`. Place build flags before CLI arguments. Use a second `--` to forward a flag that also names a build option.
 
 ```sh
 tg build .
-tg run .#build -- --dev --target-dir target
-tg run .#build -- --bootstrap
-tg run .#build -- --features postgres,foundationdb
-tg run .#build -- --no-default-features -F sqlite,lmdb,tls
+tg run .#self -- --dev --target-dir target
+tg run .#self -- --bootstrap
+tg run .#self -- --features postgres,foundationdb
+tg run .#self -- --no-default-features -F sqlite,lmdb,tls
 tg run .#tg -- --features default -- --version
 tg run .#install -- --dev -F postgres
-tg run .#env -- cargo --version
-tg run --build .#env -- bash
+tg run .#shell -- cargo --version
+tg run --build .#shell -- bash
 tg run .#tg -- --bootstrap --version
 ```
