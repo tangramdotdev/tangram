@@ -33,18 +33,10 @@ let referent = tg --url $local.url build --remote --cached=false --detach $path 
 let process = $referent | referent node
 checkpoint wait $outcome --timeout 50sec | ignore
 
-# Wait for the build to finish while the outcome sync is paused, and get the output token with the process as its subject.
+# Wait for the build to finish while the outcome sync is paused.
 success (tg --url $local.url wait $referent | complete) 'the build should finish'
 let data = tg --url $local.url process get --remote $process | from json
 assert equal ($data.output.node.value | referent node) $output
-let tokens = $data.output.node.value | referent tokens remote
-assert equal ($tokens | length) 1
-let body = $tokens | first | token body
-assert equal $body.resource $output
-let sync = $body.sync
-assert ($sync | str starts-with 'syn_')
-
-assert equal $body.subject $process
 let finished = checkpoint watch runner.process.outcome.sync.finished --url $runner.url --params { process: $process }
 checkpoint unwatch $outcome
 checkpoint wait $finished | ignore
@@ -52,14 +44,10 @@ checkpoint wait $finished | ignore
 # The process reader can use the output ID before indexing.
 success (tg --url $remote.url --token $alice.token object get --bytes $output | complete) 'Alice should be able to read her output by ID'
 
-# A separate user can read the output with its authorization token.
+# The output stays private before and after indexing.
 let bob = tg --url $remote.url login --verbose --name bob | from json
-let token = $tokens | first | url encode --all
-let url = $'($output)?tokens[local][0]=($token)'
 failure (tg --url $remote.url --token $bob.token object get --bytes $output | complete) 'the id alone must not authorize the read'
-success (tg --url $remote.url --token $bob.token object get --bytes $url | complete) 'the signed token should authorize the output'
 checkpoint unwatch $finished
 tg --url $remote.url --token $root_token index
 success (tg --url $remote.url --token $alice.token object get --bytes $output | complete) 'Alice should retain access after indexing'
 failure (tg --url $remote.url --token $bob.token object get --bytes $output | complete) 'indexing should not give Bob access'
-success (tg --url $remote.url --token $bob.token object get --bytes $url | complete) 'the indexed permission should authorize the output'

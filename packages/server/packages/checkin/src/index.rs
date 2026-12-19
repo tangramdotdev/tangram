@@ -51,44 +51,15 @@ impl Component {
 					.unwrap();
 				let put = checkout_put
 					.ok_or_else(|| tg::error!("expected the put token of the checkout"))?;
-				// Match the permissions established by checkin for this object.
-				let object = tg::object::Id::from(id.clone());
-				let permission = if graph
-					.object_permissions(&object)
-					.contains(tg::authorization::permission::object::Set::SUBTREE)
-				{
-					tg::authorization::permission::object::Permission::Subtree
-				} else {
-					tg::authorization::permission::object::Permission::Node
-				};
-				let token = session.server.components.authorization.create_token(
-					session,
-					id.clone().into(),
-					vec![tg::authorization::Permission::Object(permission)],
-					i64::MAX,
-				)?;
-
 				put_index_checkout_args.push(tangram_index::checkout::put::Arg {
 					dependencies,
 					id: id.into(),
 					put,
 					replace: false,
-					tokens: tg::authorization::Tokens::with_authorization(token),
 					touched_at,
 				});
 			} else {
-				// Add checkout args.
-				for mut arg in index_checkout_args {
-					let id = tg::artifact::Id::try_from(arg.id.clone())
-						.map_err(|_| tg::error!("expected an artifact id"))?;
-					let token = session
-						.server
-						.components
-						.authorization
-						.create_permanent_object_token(session, &id)?;
-					arg.tokens = tg::authorization::Tokens::with_authorization(token);
-					put_index_checkout_args.push(arg);
-				}
+				put_index_checkout_args.extend(index_checkout_args);
 			}
 		}
 

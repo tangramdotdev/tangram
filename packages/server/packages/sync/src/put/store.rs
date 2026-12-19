@@ -161,6 +161,41 @@ impl Component {
 			// Deserialize the object and update the graph and push scope.
 			let data = tg::object::Data::deserialize(node.id.kind(), output.bytes.clone())
 				.map_err(|error| tg::error!(!error, "failed to deserialize the object"))?;
+
+			// Let requests for the children locate the incoming upload while the parent is still being stored.
+			if node.subject.is_none() {
+				let key = tangram_server_core::authorization::cache::Key {
+					principal: session.context.principal.clone(),
+					resource: node.id.clone().into(),
+				};
+				let subtree = tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				);
+				for entry in session
+					.server
+					.authorization_cache
+					.get(&key, session.server.clock.unix_timestamp())
+					.await
+				{
+					if let Some(mut sync) = entry.sync
+						&& entry.permissions.contains(&subtree)
+					{
+						sync.root.get_or_insert_with(|| node.id.clone());
+						let mut children = BTreeSet::new();
+						data.children(&mut children);
+						for child in children {
+							session
+								.cache_permissions(
+									child.into(),
+									vec![subtree],
+									Some(sync.clone()),
+									Some(entry.expires_at),
+								)
+								.await;
+						}
+					}
+				}
+			}
 			if let Some(subject) = &node.subject {
 				state
 					.graph

@@ -1,19 +1,6 @@
 use {super::Index, std::time::Duration, tangram_client::prelude::*, tangram_index as index};
 
 impl Index {
-	pub async fn get_checkout_tokens(
-		&self,
-		id: &tg::Id,
-		now: i64,
-	) -> tg::Result<tg::authorization::Tokens> {
-		match self {
-			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => index.get_checkout_tokens(id, now).await,
-			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.get_checkout_tokens(id, now).await,
-		}
-	}
-
 	pub async fn try_get_checkouts(
 		&self,
 		ids: &[tg::Id],
@@ -42,14 +29,6 @@ impl Index {
 }
 
 impl index::checkout::Index for Index {
-	async fn get_checkout_tokens(
-		&self,
-		id: &tg::Id,
-		now: i64,
-	) -> tg::Result<tg::authorization::Tokens> {
-		self.get_checkout_tokens(id, now).await
-	}
-
 	async fn try_get_checkouts(
 		&self,
 		ids: &[tg::Id],

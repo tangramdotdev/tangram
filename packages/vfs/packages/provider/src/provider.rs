@@ -1,5 +1,4 @@
 use {
-	authorization::{Authority, Authorizations},
 	bytes::Bytes,
 	futures::TryStreamExt as _,
 	heed as lmdb,
@@ -14,7 +13,7 @@ use {
 			Arc, Mutex,
 			atomic::{AtomicU64, Ordering},
 		},
-		time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+		time::{Duration, Instant},
 	},
 	tangram_cache as cache,
 	tangram_client::prelude::*,
@@ -23,7 +22,6 @@ use {
 	tracing_subscriber::{layer::SubscriberExt as _, util::SubscriberInitExt as _},
 };
 
-mod authorization;
 mod client;
 
 /// The name of the checkouts directory within the data directory. The server uses this name only while a vfs is mounted, which is the only circumstance in which this provider runs.
@@ -70,9 +68,6 @@ pub struct Config {
 
 	/// The principal the mount serves. When it is `None` or the root principal, the mount is unenforced and every artifact is accessible. Otherwise the provider authorizes access to each artifact subtree.
 	pub principal: Option<tg::Principal>,
-
-	/// The authorization tokens the mount holds, which authorize access to their artifacts and, by extension, their subtrees without consulting the server.
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -89,8 +84,6 @@ pub struct Provider {
 }
 
 struct Inner {
-	authorizations: Mutex<Authorizations>,
-
 	client: tg::Client,
 
 	directory_handles: Mutex<BTreeMap<u64, u64>>,
@@ -167,7 +160,6 @@ struct NodeInfo {
 
 #[derive(Clone)]
 struct ArtifactState {
-	authority: Arc<Authority>,
 	data: Option<tg::artifact::data::Artifact>,
 	id: tg::artifact::Id,
 }
@@ -240,15 +232,7 @@ impl Provider {
 		let data_directory = data_directory.filter(|_| proxy.is_none());
 		let fast = data_directory.and_then(|data_directory| Fast::new(data_directory, config));
 
-		// Retain the mount's authorization proofs.
-		let mut authorizations = Authorizations::default();
-		for token in &config.tokens {
-			let tokens = tg::authorization::Tokens::with_authorization(vec![token.clone()]);
-			authorizations.insert(&token.body.resource, &tokens, true);
-		}
 		let inner = Inner {
-			authorizations: Mutex::new(authorizations),
-
 			client,
 
 			directory_handles: Mutex::new(BTreeMap::new()),
@@ -648,7 +632,6 @@ impl Inner {
 			),
 			NamedNodeEntry::Directory => return Ok(None),
 			NamedNodeEntry::Symlink(target) => {
-				self.remember_artifact_tag_target_token(&target);
 				let target_path = render_tag(depth, &target.node, suffix);
 				let size = target_path.len().to_u64().unwrap();
 				(
@@ -792,13 +775,6 @@ impl Inner {
 		Ok(children)
 	}
 
-	fn remember_artifact_tag_target_token(&self, target: &tg::Referent<tg::Id>) {
-		self.authorizations
-			.lock()
-			.unwrap()
-			.insert(&target.node, &target.options.tokens, true);
-	}
-
 	async fn authorize(&self, artifact: &ArtifactState) -> bool {
 		let id = match &artifact.data {
 			Some(
@@ -808,10 +784,10 @@ impl Inner {
 			) => pointer.graph.clone().into(),
 			_ => artifact.id.clone().into(),
 		};
-		self.authorize_object(&artifact.authority, &id).await
+		self.authorize_object(&id).await
 	}
 
-	async fn authorize_object(&self, authority: &Arc<Authority>, id: &tg::object::Id) -> bool {
+	async fn authorize_object(&self, id: &tg::object::Id) -> bool {
 		if self
 			.principal
 			.as_ref()
@@ -819,18 +795,7 @@ impl Inner {
 		{
 			return true;
 		}
-		if self
-			.authorizations
-			.lock()
-			.unwrap()
-			.authorized(authority, id)
-		{
-			return true;
-		}
-		if self.tokens(authority, id).is_empty() {
-			return false;
-		}
-		self.get_object(authority, id).await.is_ok()
+		self.get_object(id).await.is_ok()
 	}
 
 	async fn get(&self, id: u64) -> std::io::Result<NodeInfo> {
@@ -863,7 +828,7 @@ impl Inner {
 			self.file_node(&artifact).await?
 		};
 		let (_, dependencies) = self
-			.file_dependency_references(&artifact, &data, graph.as_ref())
+			.file_dependency_references(&data, graph.as_ref())
 			.await?;
 		for dependency in dependencies {
 			self.nodes.insert_dependency(id, &dependency);
@@ -912,10 +877,7 @@ impl Inner {
 		if !self.authorize(&file).await {
 			return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
 		}
-		if !self
-			.authorize_object(&file.authority, &blob.clone().into())
-			.await
-		{
+		if !self.authorize_object(&blob.clone().into()).await {
 			return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
 		}
 
@@ -935,7 +897,7 @@ impl Inner {
 				position: Some(SeekFrom::Start(position)),
 				size: None,
 			},
-			tokens: self.tokens(&file.authority, &blob.into()),
+			tokens: tg::authorization::Tokens::default(),
 		};
 		let stream = self
 			.client
@@ -1008,11 +970,6 @@ impl Inner {
 			let children = self
 				.list_named_node_children(specifier, position, limit)
 				.await?;
-			for child in &children {
-				if let Some(target) = &child.target {
-					self.remember_artifact_tag_target_token(target);
-				}
-			}
 			entries.extend(children.into_iter().map(|child| {
 				let kind = if child.target.is_some() {
 					vfs::EntryKind::Symlink
@@ -1161,7 +1118,6 @@ impl Inner {
 				.map_err(std::io::Error::other)?;
 				let target = child.target;
 				let attrs = if let Some(target) = &target {
-					self.remember_artifact_tag_target_token(target);
 					let target_path = render_tag(depth + 1, &target.node, None);
 					let size = target_path.len().to_u64().unwrap();
 					vfs::Attrs::new(vfs::AttrsInner::Symlink { size }).cacheable(false)
@@ -1208,7 +1164,6 @@ impl Inner {
 			else {
 				return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
 			};
-			self.remember_artifact_tag_target_token(&target);
 			return Ok(render_tag(
 				depth,
 				&target.node,
@@ -1244,10 +1199,7 @@ impl Inner {
 			self.symlink_node(artifact).await?
 		};
 		let target = match symlink.artifact {
-			Some(edge) => Some(
-				self.artifact_from_edge(&artifact.authority, edge, graph.as_ref())
-					.await?,
-			),
+			Some(edge) => Some(self.artifact_from_edge(edge, graph.as_ref()).await?),
 			None => None,
 		};
 		let path = render_symlink(
@@ -1267,7 +1219,7 @@ impl Inner {
 		};
 		let (file, graph) = self.file_node(&artifact).await?;
 		let (references, dependencies) = self
-			.file_dependency_references(&artifact, &file, graph.as_ref())
+			.file_dependency_references(&file, graph.as_ref())
 			.await?;
 		for dependency in dependencies {
 			self.nodes.insert_dependency(id, &dependency);
@@ -1280,9 +1232,6 @@ impl Inner {
 				.collect::<Vec<_>>();
 		if file.module.is_some() {
 			names.push(tg::file::xattrs::MODULE_NAME.to_owned());
-		}
-		if self.file_token(&artifact).is_some() {
-			names.push(tg::file::xattrs::TOKEN_NAME.to_owned());
 		}
 		Ok(names)
 	}
@@ -1301,12 +1250,9 @@ impl Inner {
 			}
 		}
 		let (file, graph) = self.file_node(&artifact).await?;
-		if name == tg::file::xattrs::TOKEN_NAME {
-			return Ok(self.file_token(&artifact).map(Bytes::from));
-		}
 		if tg::file::xattrs::is_dependencies_name(name) {
 			let (references, dependencies) = self
-				.file_dependency_references(&artifact, &file, graph.as_ref())
+				.file_dependency_references(&file, graph.as_ref())
 				.await?;
 			for dependency in dependencies {
 				self.nodes.insert_dependency(id, &dependency);
@@ -1326,64 +1272,35 @@ impl Inner {
 		Ok(None)
 	}
 
-	fn file_token(&self, artifact: &ArtifactState) -> Option<String> {
-		let resource = tg::Id::from(artifact.id.clone());
-		self.tokens(&artifact.authority, &artifact.id.clone().into())
-			.local_authorization()
-			.iter()
-			.filter(|token| token.authorizes_object_subtree(&resource))
-			.max_by_key(|token| token.body.expires_at)
-			.map(ToString::to_string)
-	}
-
 	async fn file_dependency_references(
 		&self,
-		artifact: &ArtifactState,
 		file: &tg::graph::data::File,
 		graph: Option<&tg::graph::Id>,
 	) -> std::io::Result<(Vec<tg::Reference>, Vec<ArtifactState>)> {
 		let mut artifacts = Vec::new();
 		let mut references = Vec::with_capacity(file.dependencies.len());
 		for (reference, dependency) in &file.dependencies {
-			let mut reference = reference.clone();
+			let reference = reference.clone();
 			if let Some(dependency) = dependency {
-				let mut options = reference.options().clone();
-				options.tokens.inherit(&dependency.0.options.tokens);
 				let object = match &dependency.0.node {
-					Some(tg::graph::data::Edge::Index(index)) => Some(
-						self.artifact_from_index(&artifact.authority, *index, graph, None)
-							.await?,
-					),
+					Some(tg::graph::data::Edge::Index(index)) => {
+						Some(self.artifact_from_index(*index, graph, None).await?)
+					},
 					Some(tg::graph::data::Edge::Object(object)) => {
 						if let Ok(id) = tg::artifact::Id::try_from(object.clone()) {
-							Some(ArtifactState::new(id, Some(&artifact.authority)))
+							Some(ArtifactState::new(id))
 						} else {
-							options
-								.tokens
-								.inherit(&self.tokens(&artifact.authority, object));
-							options.tokens.normalize(Some(&object.clone().into()));
 							None
 						}
 					},
-					Some(tg::graph::data::Edge::Pointer(pointer)) => Some(
-						client::artifact_from_pointer(&artifact.authority, pointer, None)?,
-					),
+					Some(tg::graph::data::Edge::Pointer(pointer)) => {
+						Some(client::artifact_from_pointer(pointer, None)?)
+					},
 					None => None,
 				};
 				if let Some(dependency) = object {
-					let object: tg::object::Id = dependency.id.clone().into();
-					self.authorizations.lock().unwrap().insert(
-						&object.clone().into(),
-						&options.tokens,
-						false,
-					);
-					options
-						.tokens
-						.inherit(&self.tokens(&dependency.authority, &object));
-					options.tokens.normalize(Some(&object.into()));
 					artifacts.push(dependency);
 				}
-				reference.set_options(options);
 			}
 			references.push(reference);
 		}
@@ -1405,7 +1322,7 @@ impl Inner {
 			Some(artifact) if artifact.id.kind() == tg::artifact::Kind::File => {
 				let (file, _) = self.file_node(artifact).await?;
 				let size = if let Some(blob) = &file.contents {
-					self.blob_length(&artifact.authority, blob).await?
+					self.blob_length(blob).await?
 				} else {
 					0
 				};
@@ -1546,8 +1463,8 @@ impl Fast {
 		if !matches!(artifact.id.kind(), tg::artifact::Kind::File) {
 			return Ok(None);
 		}
-		if tg::file::xattrs::is_dependencies_name(name) || name == tg::file::xattrs::TOKEN_NAME {
-			// Use the token-aware client path for dependency references.
+		if tg::file::xattrs::is_dependencies_name(name) {
+			// Use the client path for dependency references.
 			return Err(fallback());
 		}
 		let transaction = self.transaction()?;
@@ -1800,7 +1717,6 @@ impl Fast {
 		let mut entries = BTreeMap::new();
 		let mut stack = vec![(directory.clone(), default_graph.cloned())];
 		while let Some((directory, default_graph)) = stack.pop() {
-			let authority = directory.authority.clone();
 			let (directory, graph) =
 				self.directory_node_with_transaction(transaction, &directory)?;
 			let graph = graph.or(default_graph);
@@ -1809,7 +1725,6 @@ impl Fast {
 					for child in branch.children.into_iter().rev() {
 						let artifact = self.artifact_from_directory_edge(
 							transaction,
-							&authority,
 							child.directory,
 							graph.as_ref(),
 						)?;
@@ -1819,7 +1734,7 @@ impl Fast {
 				tg::graph::data::Directory::Leaf(leaf) => {
 					for (name, edge) in leaf.entries {
 						let artifact =
-							self.artifact_from_edge(transaction, &authority, edge, graph.as_ref())?;
+							self.artifact_from_edge(transaction, edge, graph.as_ref())?;
 						entries.insert(name, artifact);
 					}
 				},
@@ -1838,7 +1753,6 @@ impl Fast {
 		let mut directory = directory.clone();
 		let mut default_graph = default_graph.cloned();
 		loop {
-			let authority = directory.authority.clone();
 			let (directory_data, graph) =
 				self.directory_node_with_transaction(transaction, &directory)?;
 			let graph = graph.or(default_graph);
@@ -1853,7 +1767,6 @@ impl Fast {
 					};
 					directory = self.artifact_from_directory_edge(
 						transaction,
-						&authority,
 						child.directory,
 						graph.as_ref(),
 					)?;
@@ -1863,8 +1776,7 @@ impl Fast {
 					let Some(edge) = leaf.entries.get(name).cloned() else {
 						return Ok(None);
 					};
-					let artifact =
-						self.artifact_from_edge(transaction, &authority, edge, graph.as_ref())?;
+					let artifact = self.artifact_from_edge(transaction, edge, graph.as_ref())?;
 					return Ok(Some(artifact));
 				},
 			}
@@ -2025,23 +1937,16 @@ impl Fast {
 	fn artifact_from_edge(
 		&self,
 		transaction: &Transaction<'_>,
-		authority: &Arc<Authority>,
 		edge: tg::graph::data::Edge<tg::artifact::Id>,
 		default_graph: Option<&tg::graph::Id>,
 	) -> std::io::Result<ArtifactState> {
 		match edge {
-			tg::graph::data::Edge::Index(index) => self.artifact_from_index_with_transaction(
-				transaction,
-				authority,
-				index,
-				default_graph,
-				None,
-			),
-			tg::graph::data::Edge::Object(artifact) => {
-				Ok(ArtifactState::new(artifact, Some(authority)))
+			tg::graph::data::Edge::Index(index) => {
+				self.artifact_from_index_with_transaction(transaction, index, default_graph, None)
 			},
+			tg::graph::data::Edge::Object(artifact) => Ok(ArtifactState::new(artifact)),
 			tg::graph::data::Edge::Pointer(pointer) => {
-				client::artifact_from_pointer(authority, &pointer, None)
+				client::artifact_from_pointer(&pointer, None)
 			},
 		}
 	}
@@ -2049,32 +1954,25 @@ impl Fast {
 	fn artifact_from_directory_edge(
 		&self,
 		transaction: &Transaction<'_>,
-		authority: &Arc<Authority>,
 		edge: tg::graph::data::Edge<tg::directory::Id>,
 		default_graph: Option<&tg::graph::Id>,
 	) -> std::io::Result<ArtifactState> {
 		match edge {
 			tg::graph::data::Edge::Index(index) => self.artifact_from_index_with_transaction(
 				transaction,
-				authority,
 				index,
 				default_graph,
 				Some(tg::artifact::Kind::Directory),
 			),
-			tg::graph::data::Edge::Object(directory) => {
-				Ok(ArtifactState::new(directory.into(), Some(authority)))
+			tg::graph::data::Edge::Object(directory) => Ok(ArtifactState::new(directory.into())),
+			tg::graph::data::Edge::Pointer(pointer) => {
+				client::artifact_from_pointer(&pointer, Some(tg::artifact::Kind::Directory))
 			},
-			tg::graph::data::Edge::Pointer(pointer) => client::artifact_from_pointer(
-				authority,
-				&pointer,
-				Some(tg::artifact::Kind::Directory),
-			),
 		}
 	}
 	fn artifact_from_index_with_transaction(
 		&self,
 		transaction: &Transaction<'_>,
-		authority: &Arc<Authority>,
 		index: usize,
 		graph: Option<&tg::graph::Id>,
 		expected_kind: Option<tg::artifact::Kind>,
@@ -2088,7 +1986,7 @@ impl Fast {
 			index,
 			kind: node.kind(),
 		};
-		client::artifact_from_pointer(authority, &pointer, expected_kind)
+		client::artifact_from_pointer(&pointer, expected_kind)
 	}
 }
 
@@ -2133,7 +2031,7 @@ impl Nodes {
 				return artifact.clone();
 			}
 		}
-		ArtifactState::new(id.clone(), None)
+		ArtifactState::new(id.clone())
 	}
 
 	fn insert_dependency(&self, source: u64, artifact: &ArtifactState) {
@@ -2141,34 +2039,20 @@ impl Nodes {
 		let Some(node) = state.nodes.get_mut(&source) else {
 			return;
 		};
-		if let Some(existing) = node
+		if !node
 			.dependencies
 			.iter()
-			.find(|dependency| dependency.id == artifact.id)
+			.any(|dependency| dependency.id == artifact.id)
 		{
-			existing.authority.adopt(&artifact.authority);
-		} else {
 			node.dependencies.push(artifact.clone());
 		}
-		let entry = *state
+		state
 			.nodes
 			.get_mut(&vfs::ROOT_NODE_ID)
 			.unwrap()
 			.children
 			.entry(artifact.id.to_string())
 			.or_insert(source);
-
-		// Authorize an artifact already loaded at the root through the path that reached the dependency, so that its loaded descendants are authorized as well.
-		if let Some(node) = state.nodes.get(&entry) {
-			let loaded = node
-				.artifact
-				.iter()
-				.chain(&node.dependencies)
-				.filter(|loaded| loaded.id == artifact.id);
-			for loaded in loaded {
-				loaded.authority.adopt(&artifact.authority);
-			}
-		}
 	}
 
 	fn lookup(&self, parent: u64, name: &str) -> Option<u64> {
@@ -2331,7 +2215,7 @@ impl Nodes {
 			if state.nodes[&vfs::ROOT_NODE_ID].children.get(&name) != Some(&id) {
 				continue;
 			}
-			// Preserve a shared dependency only while another existing inode supplies its tokens.
+			// Preserve a shared dependency only while another existing inode retains it.
 			let source = state.nodes.iter().find_map(|(id, node)| {
 				node.dependencies
 					.iter()
@@ -2394,9 +2278,6 @@ impl Nodes {
 			// Refresh the access time so an actively enumerated entry is not evicted.
 			if let Some(node) = state.nodes.get_mut(&id) {
 				node.accessed = Instant::now();
-				if let Some(existing) = &node.artifact {
-					existing.authority.adopt(&artifact.authority);
-				}
 				if remember {
 					node.lookup_count = node.lookup_count.saturating_add(1);
 				}
@@ -2485,13 +2366,8 @@ impl Nodes {
 
 impl ArtifactState {
 	#[must_use]
-	fn new(id: tg::artifact::Id, parent: Option<&Arc<Authority>>) -> Self {
-		let authority = Authority::new(id.clone().into(), parent);
-		Self {
-			authority,
-			data: None,
-			id,
-		}
+	fn new(id: tg::artifact::Id) -> Self {
+		Self { data: None, id }
 	}
 }
 
@@ -2563,7 +2439,6 @@ impl Default for Config {
 			node_eviction_interval: DEFAULT_NODE_EVICTION_INTERVAL,
 			node_time_to_live: DEFAULT_NODE_TIME_TO_LIVE,
 			principal: None,
-			tokens: Vec::new(),
 		}
 	}
 }
@@ -2713,14 +2588,6 @@ fn proxy_responses(
 	}
 }
 
-fn now() -> i64 {
-	SystemTime::now()
-		.duration_since(UNIX_EPOCH)
-		.map_or(0, |duration| {
-			duration.as_secs().to_i64().unwrap_or(i64::MAX)
-		})
-}
-
 fn eio(error: impl std::fmt::Debug) -> std::io::Error {
 	tracing::error!("{error:?}");
 	std::io::Error::from_raw_os_error(libc::EIO)
@@ -2843,7 +2710,7 @@ mod tests {
 	#[test]
 	fn failed_readdirplus_releases_acquired_references() {
 		let nodes = Nodes::new();
-		let artifact = ArtifactState::new(tg::directory::Id::new(b"directory").into(), None);
+		let artifact = ArtifactState::new(tg::directory::Id::new(b"directory").into());
 		let id = nodes
 			.get_or_insert_child(vfs::ROOT_NODE_ID, "directory", artifact, 1, None, true)
 			.unwrap();
@@ -2857,10 +2724,9 @@ mod tests {
 	}
 
 	#[test]
-	fn eviction_releases_pointer_data_and_authority_paths() {
+	fn eviction_releases_pointer_data() {
 		let nodes = Nodes::new();
-		let parent = ArtifactState::new(tg::directory::Id::new(b"parent").into(), None);
-		let parent_authority = Arc::downgrade(&parent.authority);
+		let parent = ArtifactState::new(tg::directory::Id::new(b"parent").into());
 		let source = nodes
 			.get_or_insert_child(vfs::ROOT_NODE_ID, "parent", parent.clone(), 1, None, false)
 			.unwrap();
@@ -2869,31 +2735,29 @@ mod tests {
 			index: 0,
 			kind: tg::artifact::Kind::File,
 		};
-		let dependency = client::artifact_from_pointer(&parent.authority, &pointer, None).unwrap();
-		let dependency_authority = Arc::downgrade(&dependency.authority);
+		let dependency = client::artifact_from_pointer(&pointer, None).unwrap();
 		let id = dependency.id.clone();
 		nodes.insert_dependency(source, &dependency);
 		let loaded = nodes.root_artifact(&id);
 		assert!(loaded.data.is_some());
-		assert!(Arc::ptr_eq(&loaded.authority, &dependency.authority));
 		drop(loaded);
 		drop(dependency);
 		drop(parent);
 		nodes.evict_expired(Duration::ZERO);
-		assert!(parent_authority.upgrade().is_none());
-		assert!(dependency_authority.upgrade().is_none());
 		assert!(nodes.root_artifact(&id).data.is_none());
 	}
 
 	#[test]
 	fn shared_dependencies_survive_until_their_last_source_is_forgotten() {
 		let nodes = Nodes::new();
-		let first = ArtifactState::new(tg::file::Id::new(b"first").into(), None);
-		let second = ArtifactState::new(tg::file::Id::new(b"second").into(), None);
-		let dependency = ArtifactState::new(
-			tg::file::Id::new(b"dependency").into(),
-			Some(&first.authority),
-		);
+		let first = ArtifactState::new(tg::file::Id::new(b"first").into());
+		let second = ArtifactState::new(tg::file::Id::new(b"second").into());
+		let pointer = tg::graph::data::Pointer {
+			graph: tg::graph::Id::new(b"dependency"),
+			index: 0,
+			kind: tg::artifact::Kind::File,
+		};
+		let dependency = client::artifact_from_pointer(&pointer, None).unwrap();
 		let id = dependency.id.clone();
 		let first = nodes
 			.get_or_insert_child(vfs::ROOT_NODE_ID, "first", first, 1, None, true)
@@ -2904,15 +2768,9 @@ mod tests {
 		nodes.insert_dependency(first, &dependency);
 		nodes.insert_dependency(second, &dependency);
 		nodes.forget(first, 1);
-		assert!(Arc::ptr_eq(
-			&nodes.root_artifact(&id).authority,
-			&dependency.authority
-		));
+		assert!(nodes.root_artifact(&id).data.is_some());
 		nodes.forget(second, 1);
-		assert!(!Arc::ptr_eq(
-			&nodes.root_artifact(&id).authority,
-			&dependency.authority
-		));
+		assert!(nodes.root_artifact(&id).data.is_none());
 	}
 
 	#[test]
@@ -3063,14 +2921,11 @@ mod tests {
 			.unwrap();
 		drop(cache);
 
-		// Create a provider whose anonymous principal optionally holds the directory's subtree token.
-		let tokens = authorized.then(|| token(&directory)).into_iter().collect();
 		let config = Config {
 			data_directory: Some(temp.path().to_owned()),
 			cache_map_size: 10 * 1024 * 1024,
 			cache_path,
-			principal: Some(tg::Principal::Anonymous),
-			tokens,
+			principal: (!authorized).then_some(tg::Principal::Anonymous),
 			..Config::default()
 		};
 		let provider = Provider::new("/tmp/tangram-vfs-provider.sock", &config).unwrap();
@@ -3080,24 +2935,6 @@ mod tests {
 			directory,
 			provider,
 			temp,
-		}
-	}
-
-	fn token(artifact: &tg::artifact::Id) -> tg::authorization::Token {
-		let permission = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		tg::authorization::Token {
-			body: tg::authorization::Body {
-				expires_at: i64::MAX,
-				permissions: vec![permission],
-				resource: tg::object::Id::from(artifact.clone()).into(),
-				root: None,
-				subject: None,
-				sync: None,
-			},
-			secret_id: 0,
-			signature: vec![0; 16],
 		}
 	}
 }

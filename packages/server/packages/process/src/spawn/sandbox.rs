@@ -287,6 +287,34 @@ impl Component {
 			.authorize_batch(&session.context, args, arg)
 			.boxed()
 			.await?;
+		// Let the scheduled process follow the creator's command upload until the objects are stored.
+		if let Some(id) = &output.id {
+			let principal = tg::Principal::Process(id.clone());
+			let server = &session.server;
+			for object in &objects {
+				let key = tangram_server_core::authorization::cache::Key {
+					principal: session.context.principal.clone(),
+					resource: object.node.clone().into(),
+				};
+				for entry in server
+					.authorization_cache
+					.get(&key, server.clock.unix_timestamp())
+					.await
+				{
+					if let Some(sync) = entry.sync {
+						session
+							.cache_permissions_for(
+								&principal,
+								key.resource.clone(),
+								entry.permissions,
+								Some(sync),
+								Some(entry.expires_at),
+							)
+							.await;
+					}
+				}
+			}
+		}
 		let command_permissions = std::iter::zip(objects, authorizations)
 			.filter_map(|(object, authorization)| {
 				let tg::authorization::permission::Set::Object(permissions) =
