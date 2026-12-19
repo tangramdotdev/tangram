@@ -12,6 +12,7 @@ use {
 	},
 };
 
+mod cache;
 mod delegation;
 mod proofs;
 #[cfg(test)]
@@ -26,6 +27,7 @@ struct Item {
 	bodies: Vec<tg::authorization::Body>,
 	error: Option<tg::Error>,
 	exhausted: bool,
+	indexed: Proofs,
 	principal: tg::Principal,
 	proofs: Proofs,
 	requested: tg::authorization::permission::Set,
@@ -68,26 +70,17 @@ impl Component {
 		self.verify_direct(session, &mut items, subject.as_ref())
 			.await?;
 
-		// Verify the remaining permissions and storage through the index and live syncs.
-		let delegations = delegation::collect(session, &mut items);
-		if !search && defer_sync_errors {
-			// Leave live requests to the exhaustive attempt so an empty graph cannot prevent a permission search.
-			let group = delegations.iter().collect::<Vec<_>>();
-			delegation::direct(session, &mut items, subject.as_ref(), &group).await?;
-		} else if delegations.is_empty() {
-			delegation::direct(session, &mut items, subject.as_ref(), &[]).await?;
-			self.verify_index(session, &mut items, subject.as_ref(), search, &[])
-				.await?;
-		} else {
-			delegation::verify(
-				self,
-				session,
-				&mut items,
-				&delegations,
-				current_sync,
-				search,
-			)
-			.await?;
+		self.verify_cached(
+			session,
+			&mut items,
+			subject.as_ref(),
+			current_sync,
+			search,
+			defer_sync_errors,
+		)
+		.await?;
+		for item in &items {
+			item.cache_indexed(session, subject.as_ref()).await;
 		}
 
 		// Return the error of a sync for an item that remains unproven, unless a later exhaustive verification will report it.
@@ -411,6 +404,7 @@ impl Component {
 				outcome: output.outcome,
 				permissions: output.permissions,
 			};
+			item.indexed.insert(item.requested, output);
 			item.proofs.insert(item.requested, output);
 		}
 	}
@@ -629,6 +623,7 @@ impl Component {
 			outcome: Outcome::Satisfied,
 			permissions: tg::authorization::permission::Set::Process(granted),
 		};
+		item.indexed.insert(item.requested, output);
 		item.proofs.insert(item.requested, output);
 
 		Ok(())
@@ -768,6 +763,7 @@ impl Item {
 			bodies: Vec::new(),
 			error: None,
 			exhausted: false,
+			indexed: Proofs::default(),
 			principal,
 			proofs: Proofs::default(),
 			requested,
@@ -797,7 +793,7 @@ impl Item {
 		subject: Option<&tg::authorization::Subject>,
 	) -> impl Iterator<Item = tangram_index::permission::get::Arg> {
 		let resource = match &self.resource {
-			tg::Selector::Id(id) if !self.permissions().contains(self.target) => Some(id),
+			tg::Selector::Id(id) if !self.permissions().contains(self.requested) => Some(id),
 			_ => None,
 		};
 		let subjects = match subject {
@@ -885,6 +881,7 @@ impl Item {
 			outcome: Outcome::Satisfied,
 			permissions: output,
 		};
+		self.indexed.insert(self.requested, output);
 		self.proofs.insert(self.requested, output);
 	}
 }
