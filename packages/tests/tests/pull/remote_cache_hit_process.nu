@@ -23,13 +23,13 @@ let parent = tg --url $local.url build --detach $path | referent node
 tg --url $local.url wait $parent | ignore
 let child = tg --url $local.url process children $parent | from json | first
 assert $child.cached "the dependency should be a remote cache hit"
-let child_id = $child.process | split row '?' | first
+let child_id = $child.id
 let remote_dependency_id = $remote_dependency | split row '?' | first
 assert equal $child_id $remote_dependency_id "the child should reuse the remote process"
 
 tg --url $local.url index
 
-tg --url $local.url pull $child.process
+tg --url $local.url pull $child.id
 
 let local_process = tg --url $local.url process get --local $child_id | complete
 success $local_process "the pulled cache-hit process should have complete data locally"

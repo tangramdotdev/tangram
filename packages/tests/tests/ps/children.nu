@@ -13,7 +13,7 @@ let path = artifact {
 			const command = await tg.command(child);
 			await command.store();
 			const process = await tg.Process.spawnSandboxed({
-				command: { node: command.id },
+				command: command.id,
 				sandbox: {},
 				stderr: "log", stdin: "null", stdout: "log",
 			});

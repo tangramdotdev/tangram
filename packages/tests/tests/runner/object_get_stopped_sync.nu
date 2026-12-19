@@ -36,7 +36,7 @@ let output = tg --url $local.url wait --remote $process | complete
 success $output "the build should finish"
 
 let data = tg --url $local.url process get --remote $process | from json
-let graph = $data.command.node | to json --raw | parse --regex '(?<id>gph_[0-9a-z]+)' | get id.0
+let graph = $data.command | to json --raw | parse --regex '(?<id>gph_[0-9a-z]+)' | get id.0
 
 tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.service.stopped $stopped_watch | ignore
 tg --url $remote.url --token $root_token checkpoint unwatch sync.service.stopped $stopped_watch

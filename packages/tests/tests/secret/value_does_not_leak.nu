@@ -19,10 +19,10 @@ let path = artifact {
 
 let output = tg --token $alice.token build --detach --verbose $path | from json
 tg --token $alice.token wait $output.process | ignore
-let child = tg --token $alice.token process children $output.process | from json | where {|child| $child.process =~ 'name=child' } | get 0.process
+let child = tg --token $alice.token process children $output.process | from json | where {|child| $child.name.custom? == 'child' } | get 0.id
 let process = tg --token $alice.token process get $child
 assert ($process !~ "s3cr3t") "the process should not contain the value"
-let command = $process | from json | get command.node | to json
+let command = $process | from json | get command | to json
 assert ($command =~ '"secret"') "the process's command should refer to the secret"
 let log = tg --token $alice.token log $child
 assert ($log !~ "s3cr3t") "the log should not contain the value"

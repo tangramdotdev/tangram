@@ -171,12 +171,59 @@ fn opening_metadata_roundtrips() {
 }
 
 #[tokio::test]
+async fn spawn_sends_the_name_and_keeps_it_on_the_handle() {
+	let (client, connections, _server) = mock_server(http::StatusCode::OK).await;
+	let arg: tg::process::spawn::Arg = serde_json::from_value(serde_json::json!({
+		"command": tg::command::Id::new(b"command"),
+		"name": {"custom": "compile", "path": "build.ts"},
+		"sandbox": {},
+		"stderr": "null",
+		"stdin": "null",
+		"stdout": "null"
+	}))
+	.unwrap();
+	let name = arg.name.clone();
+	let options = tg::process::spawn::Options { mode: Mode::Spawn };
+	let spawn = tg::Process::<tg::Value>::spawn_inner_with_instance(
+		&client,
+		arg,
+		options,
+		|mut stream| async move { Ok(stream.try_next().await?.unwrap().unwrap_output()) },
+	);
+	let respond = async {
+		let connection = connections.recv().await.unwrap();
+		let output = tg::process::spawn::Output {
+			cached: true,
+			command: None,
+			lease: None,
+			location: None,
+			outcome: None,
+			process: tg::Either::Right(tg::process::Id::new()),
+		};
+		let event = tg::progress::Event::Output(output);
+		let message = ServerMessage::Notification(ServerNotification::Progress(event));
+		connection.output.send(Ok(message)).await.unwrap();
+		connection
+	};
+	let (process, connection) = tokio::time::timeout(
+		Duration::from_secs(5),
+		futures::future::join(spawn, respond),
+	)
+	.await
+	.unwrap();
+	assert_eq!(connection.arg.process.unwrap_left().name, name);
+	let process = process.unwrap();
+	assert_eq!(process.name(), &name);
+	assert_eq!(process.cached(), Some(true));
+}
+
+#[tokio::test]
 async fn spawn_metadata_uses_native_types() {
 	let (client, connections, _server) = mock_server(http::StatusCode::OK).await;
 	let arg = serde_json::json!({
 		"cache_location": "local",
 		"cached": false,
-		"command": {"node": {
+		"command": {
 			"args": [
 				{"kind": "string", "value": "hello"},
 				{"kind": "value", "value": null}
@@ -186,9 +233,10 @@ async fn spawn_metadata_uses_native_types() {
 			"executable": {"path": "/bin/echo"},
 			"host": "aarch64-darwin",
 			"user": "test"
-		}},
+		},
 		"debug": {"addr": "127.0.0.1:9229", "mode": "wait"},
 		"location": "remote:test",
+		"name": {"custom": "compile"},
 		"parent": tg::process::Id::new(),
 		"public": true,
 		"retry": true,
@@ -231,7 +279,7 @@ async fn spawn_metadata_uses_native_types() {
 		.unwrap();
 		let connection = connections.recv().await.unwrap();
 		assert_eq!(serde_json::to_value(&connection.arg).unwrap(), json);
-		arg.command.node = tg::Either::Right(tg::command::Id::new(b"command"));
+		arg.command = tg::Either::Right(tg::command::Id::new(b"command"));
 		arg.sandbox = Some(tg::Either::Right(tg::Referent::with_node(
 			tg::sandbox::Id::new(),
 		)));

@@ -7,9 +7,10 @@ export namespace Spawn {
 		cached?: boolean;
 		cacheLocation?: tg.Location.Arg | null;
 		checksum?: tg.Checksum | null;
-		command: tg.Referent<tg.Process.Spawn.CommandArg | tg.Command.Id>;
+		command: tg.Process.Spawn.CommandArg | tg.Command.Id;
 		debug?: tg.Process.Debug | null;
 		location?: tg.Location.Arg | null;
+		name?: tg.Process.Name;
 		parent?: tg.Process.Id | null;
 		public?: boolean;
 		retry?: boolean;
@@ -36,13 +37,8 @@ export namespace Spawn {
 			if (arg.checksum !== undefined) {
 				output.checksum = arg.checksum;
 			}
-			output.command =
-				typeof arg.command.node === "string"
-					? tg.Referent.toDataString(
-							{ ...arg.command, node: arg.command.node },
-							(id) => id,
-						)
-					: tg.Referent.toData(arg.command, (command) => command);
+			output.command = arg.command;
+			if (arg.name !== undefined) output.name = arg.name;
 			if (arg.debug !== undefined) {
 				output.debug = arg.debug;
 			}

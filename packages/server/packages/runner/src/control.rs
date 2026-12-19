@@ -939,11 +939,7 @@ impl Component {
 							.server
 							.components
 							.authorization
-							.update_process_data_referents_for_location(
-								&mut process.data,
-								&location,
-							);
-						process.options.location = Some(location.clone());
+							.update_process_children_locations(&mut process.data, &location);
 					}
 					Ok(message)
 				}

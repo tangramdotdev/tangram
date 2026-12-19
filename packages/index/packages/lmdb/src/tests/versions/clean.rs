@@ -24,7 +24,7 @@ async fn cleans_versions_after_collecting_their_objects_and_processes() {
 		location: None,
 		log: None,
 		metadata: tg::process::Metadata::default(),
-		options: tg::referent::Options::default(),
+		name: tg::process::Name::default(),
 		output: None,
 		parent: None,
 		permissions: Vec::new(),

@@ -18,6 +18,7 @@ use {
 	},
 	tangram_index::prelude::*,
 	tangram_server_runner_core::{process::ConnectedEvent, sandbox::Boot},
+	tg::process::data::CommandExt as _,
 	tokio::task::JoinSet,
 	tokio_stream::wrappers::UnboundedReceiverStream,
 	tracing::Instrument as _,
@@ -138,12 +139,12 @@ struct FinishProcessTaskArg {
 
 struct IndexProcessTaskArg<'a> {
 	boot: &'a Boot,
-	command: tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
+	command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
 	command_data: CommandFuture,
 	data: tg::process::Data,
 	id: &'a tg::process::Id,
 	location: &'a tg::Location,
-	options: tg::referent::Options,
+	name: tg::process::Name,
 	parent: Option<&'a tg::process::Id>,
 	public: bool,
 	shortcut: bool,
@@ -349,8 +350,8 @@ impl Component {
 			lease,
 			leases,
 			link_parent: _,
+			name,
 			open,
-			options,
 			parent,
 			token,
 		} = process;
@@ -489,7 +490,7 @@ impl Component {
 			};
 		let mut children = indexmap::IndexMap::default();
 		for child in data.children.take().unwrap_or_default() {
-			let id = child.process.node.clone();
+			let id = child.id.clone();
 			let child = tangram_server_process_core::Child {
 				data: child,
 				lease: None,
@@ -626,7 +627,7 @@ impl Component {
 			let session = session.clone();
 			let server = session.server.clone();
 			async move {
-				let command = match command.node {
+				let command = match command {
 					tg::Either::Left(data) => return Ok(*data),
 					tg::Either::Right(id) => tg::Command::with_id(id),
 				};
@@ -970,7 +971,7 @@ impl Component {
 			boot: boot.number,
 			data: data.clone(),
 			lease,
-			options: options.clone(),
+			name: name.clone(),
 			sequence,
 			shortcut,
 		};
@@ -1044,7 +1045,7 @@ impl Component {
 			data,
 			id: &id,
 			location: &location,
-			options,
+			name,
 			parent: parent.as_ref(),
 			public,
 			shortcut: shortcut_start,
@@ -1886,7 +1887,7 @@ impl Component {
 			data,
 			id,
 			location,
-			mut options,
+			name,
 			parent,
 			public,
 			shortcut,
@@ -1905,7 +1906,7 @@ impl Component {
 		command_data.await?;
 
 		let data = data.without_location();
-		options.clear_location();
+
 		let command_id = data.command.command_id()?;
 		let sandbox = data
 			.sandbox
@@ -1941,7 +1942,7 @@ impl Component {
 
 		let destination = id.clone().into();
 		// Loading an inline command does not prove permissions on the objects it references.
-		let permissions = match &command.node {
+		let permissions = match &command {
 			tg::Either::Left(_) => tg::authorization::permission::object::Set::empty(),
 			tg::Either::Right(_) => tg::authorization::permission::object::Set::NODE,
 		};
@@ -1983,7 +1984,7 @@ impl Component {
 			location: Some(location.clone()),
 			log: None,
 			metadata: tg::process::Metadata::default(),
-			options,
+			name,
 			output: None,
 			parent: parent.cloned(),
 			permissions: Vec::new(),

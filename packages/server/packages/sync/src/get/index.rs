@@ -15,6 +15,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_index::prelude::*,
 	tangram_server_core::Session,
+	tg::process::data::CommandExt as _,
 	tokio_stream::wrappers::ReceiverStream,
 };
 
@@ -1413,7 +1414,7 @@ impl Component {
 							location: None,
 							log: Some(log_object.into()),
 							metadata,
-							options: tg::referent::Options::default(),
+							name: tg::process::Name::default(),
 							output: Some(
 								(!output_objects.is_empty())
 									.then_some(output_objects)

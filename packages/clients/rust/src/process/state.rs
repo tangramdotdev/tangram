@@ -4,8 +4,8 @@ use crate::prelude::*;
 pub struct State {
 	pub cacheable: bool,
 	pub checksum: tg::process::Checksum,
-	pub children: Option<Vec<Child>>,
-	pub command: tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
+	pub children: Option<Vec<tg::Process>>,
+	pub command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
 	pub created_at: i64,
 	pub creator: tg::Principal,
 	pub debug: Option<tg::process::Debug>,
@@ -26,31 +26,17 @@ pub struct State {
 	pub tty: Option<tg::process::Tty>,
 }
 
-#[derive(Clone, Debug)]
-pub struct Child {
-	pub process: tg::Process,
-	pub options: tg::referent::Options,
-}
-
 impl State {
-	pub(crate) fn inherit_location(&self, location: Option<&tg::Location>) {
-		if let Some(children) = &self.children {
-			for child in children {
-				child
-					.process
-					.inherit_location(location.cloned().map(Into::into));
-			}
-		}
-	}
-
 	#[must_use]
 	pub fn to_data(&self) -> tg::process::Data {
 		let cacheable = self.cacheable;
 		let checksum = self.checksum.clone();
-		let children = self
-			.children
-			.as_ref()
-			.map(|children| children.iter().map(Child::to_data).collect());
+		let children = self.children.as_ref().map(|children| {
+			children
+				.iter()
+				.map(tg::process::data::Child::from)
+				.collect()
+		});
 		let command = self.command.clone();
 		let created_at = self.created_at;
 		let creator = self.creator.clone();
@@ -104,13 +90,7 @@ impl State {
 		let checksum = value.checksum;
 		let children = value
 			.children
-			.map(|children| {
-				children
-					.into_iter()
-					.map(Child::try_from_data)
-					.collect::<tg::Result<Vec<_>>>()
-			})
-			.transpose()?;
+			.map(|children| children.into_iter().map(tg::Process::from).collect());
 		let command = value.command;
 		let created_at = value.created_at;
 		let creator = value.creator;
@@ -163,51 +143,33 @@ impl State {
 	}
 }
 
-impl Child {
-	#[must_use]
-	pub fn to_data(&self) -> tg::process::data::Child {
-		let mut options = self.options.clone();
-		if options.location.is_none() {
-			options.location = self
-				.process
+impl From<&tg::Process> for tg::process::data::Child {
+	fn from(process: &tg::Process) -> Self {
+		Self {
+			cached: process.cached().unwrap_or(false),
+			id: process.id().unwrap_right().clone(),
+			location: process
 				.location()
-				.and_then(|location| location.to_location());
+				.and_then(|location| location.to_location()),
+			name: process.name().clone(),
 		}
-		tg::process::data::Child {
-			cached: self.process.cached().unwrap_or(false),
-			process: tg::Referent::new(self.process.id().unwrap_right().clone(), options),
-		}
-	}
-
-	pub fn try_from_data(value: tg::process::data::Child) -> tg::Result<Self> {
-		let process = value.process.node;
-		let options = value.process.options;
-		let location = options.location.clone().map(Into::into);
-
-		let entry = tg::process::Options {
-			cached: Some(value.cached),
-			location,
-			..Default::default()
-		};
-		Ok(Self {
-			process: tg::Process::new(process, entry),
-			options,
-		})
 	}
 }
-
+impl From<tg::process::data::Child> for tg::Process {
+	fn from(child: tg::process::data::Child) -> Self {
+		let options = tg::process::Options {
+			cached: Some(child.cached),
+			location: child.location.map(Into::into),
+			name: child.name,
+			..Default::default()
+		};
+		Self::new(child.id, options)
+	}
+}
 impl TryFrom<tg::process::Data> for tg::process::State {
 	type Error = tg::Error;
 
 	fn try_from(value: tg::process::Data) -> Result<Self, Self::Error> {
-		Self::try_from_data(value)
-	}
-}
-
-impl TryFrom<tg::process::data::Child> for Child {
-	type Error = tg::Error;
-
-	fn try_from(value: tg::process::data::Child) -> Result<Self, Self::Error> {
 		Self::try_from_data(value)
 	}
 }

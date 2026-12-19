@@ -10,6 +10,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_index::prelude::*,
 	tangram_server_core::Session,
+	tg::process::data::CommandExt as _,
 	tokio_stream::wrappers::ReceiverStream,
 };
 
@@ -295,7 +296,7 @@ impl Component {
 					location: None,
 					log: None,
 					metadata: metadata.clone().unwrap_or_default(),
-					options: tg::referent::Options::default(),
+					name: tg::process::Name::default(),
 					output: None,
 					parent: None,
 					permissions: Self::sync_get_create_permission(session, &id.clone().into())?
@@ -355,7 +356,7 @@ impl Component {
 						let goal = graph.local_process_goal(&node.id.clone().into());
 						let goal = crate::Graph::process_availability_for_child(&goal);
 						for child in children {
-							graph.require_local_process(&child.process.node.clone().into(), &goal);
+							graph.require_local_process(&child.id.clone().into(), &goal);
 						}
 					}
 					continue;

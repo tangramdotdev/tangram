@@ -23,7 +23,7 @@ fn process_arg(id: &tg::process::Id, data: tg::process::Data) -> tangram_index::
 		location: None,
 		log: None,
 		metadata: tg::process::Metadata::default(),
-		options: tg::referent::Options::default(),
+		name: tg::process::Name::default(),
 		output: None,
 		parent: None,
 		permissions: Vec::new(),
@@ -48,7 +48,7 @@ fn process_data(status: tg::process::Status, host: String) -> tg::process::Data 
 		cacheable: false,
 		checksum: tg::process::Checksum::default(),
 		children: None,
-		command: tg::Referent::with_node(tg::Either::Right(tg::command::Id::new(b"command"))),
+		command: tg::Either::Right(tg::command::Id::new(b"command")),
 		created_at: 0,
 		creator: tg::Principal::Root,
 		debug: None,
@@ -491,7 +491,9 @@ async fn a_finished_process_accepts_only_the_children_that_it_lists() {
 	);
 	arg.children = Some(vec![tg::process::data::Child {
 		cached: false,
-		process: tg::Referent::with_node(listed.clone()),
+		id: listed.clone(),
+		location: None,
+		name: tg::process::Name::default(),
 	}]);
 	put_process(&index, arg).await;
 
@@ -526,7 +528,7 @@ async fn a_finished_process_accepts_only_the_children_that_it_lists() {
 		.unwrap();
 	let children = children
 		.into_iter()
-		.map(|child| child.process.node)
+		.map(|child| child.id)
 		.collect::<Vec<_>>();
 	assert_eq!(children, vec![listed.clone()]);
 	let subject = tg::authorization::Subject::Process(listed);

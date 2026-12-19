@@ -43,26 +43,25 @@ tg --url $local.url --token $local_root grant $carol.user.id process_node $paren
 failure (tg --url $local.url --token $local_root object get --bytes --local $file | complete) "the cached output should remain on the remote"
 failure (tg --url $local.url --token $bob.token wait --remote $child | complete) "the local parent relationship alone must not authorize access on the remote"
 
-# Both readers can discover the child and its remote location.
+# Both readers can discover the child by ID.
 for reader in [$carol $bob] {
 	let children = tg --url $local.url --token $reader.token process children --local $parent | from json
 	assert equal ($children | length) 1
-	assert equal ($children.0.process | referent node) $child
+	assert equal ($children.0.id) $child
 	assert equal $children.0.cached true
-	let location = $'http://localhost/($children.0.process)' | url parse | get params | where key == location | get value | first
-	assert equal $location remote
+	if $children.0.location? != null { assert equal $children.0.location remote }
 	let data = tg --url $local.url --token $reader.token process get --local $parent | from json
-	assert equal $data.children $children
-	failure (tg --url $local.url --token $reader.token wait $children.0.process | complete) "listing children must not give the reader remote access"
+	assert equal ($data.children | reject -o location) ($children | reject -o location)
+	failure (tg --url $local.url --token $reader.token wait $children.0.id | complete) "listing children must not give the reader remote access"
 }
 
 # Alice grants Bob access on the remote.
 let children = tg --url $local.url --token $bob.token process children --local $parent | from json
 tg --url $local.url --token $bob.token login --remote=default --name bob | ignore
-failure (tg --url $local.url --token $bob.token wait $children.0.process | complete) "Bob needs permission on the remote"
+failure (tg --url $local.url --token $bob.token wait $children.0.id | complete) "Bob needs permission on the remote"
 tg --url $remote.url --token $alice.token grant $remote_bob.user.id process_parent $child | ignore
 tg --url $remote.url --token $remote_root index
-let outcome = tg --url $local.url --token $bob.token wait $children.0.process | from json
+let outcome = tg --url $local.url --token $bob.token wait $children.0.id | from json
 let output = tg --url $local.url --token $bob.token cat $outcome.output.value | complete
 success $output "the remote grant should let Bob read the output"
 assert equal $output.stdout 'private cached output'

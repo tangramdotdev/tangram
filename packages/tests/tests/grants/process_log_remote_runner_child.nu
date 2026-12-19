@@ -57,7 +57,7 @@ snapshot $logs.stdout '
 # The user must read the child log through the parent.
 let children = tg --url $local.url process children $process | complete
 success $children "the user must list the children of her own process."
-let child = $children.stdout | from json | get 0.process
+let child = $children.stdout | from json | get 0.id
 let child_logs = tg --url $local.url log --no-timeout $child | complete
 success $child_logs "the user must read the log of a child process run on the remote runner."
 snapshot $child_logs.stdout '

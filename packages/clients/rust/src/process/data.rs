@@ -1,6 +1,5 @@
 use {
 	crate::prelude::*,
-	serde_with::{DisplayFromStr, serde_as},
 	tangram_util::serde::{is_default, is_false},
 };
 
@@ -8,7 +7,8 @@ mod command;
 #[cfg(test)]
 mod tests;
 
-#[serde_as]
+pub use command::CommandExt;
+
 #[derive(
 	Clone,
 	Debug,
@@ -34,9 +34,8 @@ pub struct Data {
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub children: Option<Vec<tg::process::data::Child>>,
 
-	#[serde_as(as = "tg::referent::Either")]
 	#[tangram_serialize(id = 3)]
-	pub command: tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
+	pub command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
 
 	#[tangram_serialize(id = 4)]
 	pub created_at: i64,
@@ -117,7 +116,6 @@ pub struct Data {
 	pub tty: Option<tg::process::Tty>,
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -132,17 +130,22 @@ pub struct Child {
 	pub cached: bool,
 
 	#[tangram_serialize(id = 2)]
-	#[serde_as(as = "DisplayFromStr")]
-	pub process: tg::Referent<tg::process::Id>,
+	pub id: tg::process::Id,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
+	pub location: Option<tg::Location>,
+
+	#[serde(default, skip_serializing_if = "is_default")]
+	#[tangram_serialize(default, id = 4, skip_serializing_if = "is_default")]
+	pub name: tg::process::Name,
 }
 
 impl Data {
 	#[must_use]
 	pub fn without_location(mut self) -> Self {
-		self.command.options.clear_location();
-		self.command.node = self
+		self.command = self
 			.command
-			.node
 			.map_left(|command| Box::map(command, tg::command::Data::without_location));
 		self.children = self
 			.children
@@ -168,7 +171,7 @@ impl Data {
 impl Child {
 	#[must_use]
 	pub fn without_location(mut self) -> Self {
-		self.process.options.clear_location();
+		self.location = None;
 
 		self
 	}

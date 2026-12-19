@@ -1859,7 +1859,7 @@ impl Tree {
 		let options = tg::process::children::get::Options::default();
 		let mut children = process.children_with_instance(client, options).await?;
 		while let Some(child) = children.try_next().await? {
-			let child = tg::Referent::new(child.process, child.options);
+			let child = child.to_referent().map(|_| child);
 			// Post the update.
 			let client = client.clone();
 			let guard = counter.guard();

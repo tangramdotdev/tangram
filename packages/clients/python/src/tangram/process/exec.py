@@ -22,11 +22,7 @@ def builder(*args, **options) -> Builder[Literal["exec"], Never]:
         function_ = args[0]
 
         async def command():
-            return {
-                "command": await Command.python_arg(
-                    function_, function_args, client=client
-                )
-            }
+            return await Command.python_arg(function_, function_args, client=client)
 
         client = options.get("client")
         builder = Builder("exec", command(), **options)
@@ -95,7 +91,7 @@ async def exec_resolved(builder, resolved):
         if result is not None:
             await resolve(result)
     output = await spawn.spawn_arg_from_resolved(arg, client=builder.client)
-    return await exec_unsandboxed(output["arg"], client=builder.client)
+    return await exec_unsandboxed(output, client=builder.client)
 
 
 exec = builder

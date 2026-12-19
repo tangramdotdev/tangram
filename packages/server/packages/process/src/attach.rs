@@ -274,7 +274,7 @@ impl Component {
 	fn push_process_attach_command(
 		&self,
 		session: &Session,
-		command: &tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
+		command: &tg::Either<tg::process::spawn::CommandArg, tg::command::Id>,
 		location: &tg::Location,
 		nonce: tg::Nonce,
 	) -> oneshot::Receiver<tg::Result<()>> {
@@ -328,7 +328,7 @@ impl Component {
 	async fn push_process_attach_command_task(
 		&self,
 		session: &Session,
-		command: &tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
+		command: &tg::Either<tg::process::spawn::CommandArg, tg::command::Id>,
 		location: &tg::Location,
 		nonce: tg::Nonce,
 	) -> tg::Result<()> {

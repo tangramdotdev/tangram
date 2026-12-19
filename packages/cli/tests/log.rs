@@ -600,7 +600,7 @@ fn start(
 		boot: 0,
 		data: started_data(finished),
 		lease: LEASE.parse()?,
-		options: tg::referent::Options::default(),
+		name: tg::process::Name::default(),
 		sequence: 0,
 		shortcut: Some(shortcut),
 	};

@@ -252,7 +252,7 @@ pub(crate) struct InnerOutput {
 	pub arg: tg::process::Arg,
 	pub client: Client,
 	pub location: Option<tg::location::Arg>,
-	pub referent: tg::Referent<tg::graph::Edge<tg::Object>>,
+
 	pub sandboxed: bool,
 	pub tag: tangram_cli_tag::Tag,
 }
@@ -312,23 +312,22 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	.boxed()
 	.await?;
 
-	output.node().detach().await?;
+	output.detach().await?;
 
 	if args.verbose {
 		let output = tg::process::spawn::Output {
-			cached: output.node().cached().unwrap_or(false),
+			cached: output.cached().unwrap_or(false),
 			command: None,
-			lease: output.node().lease().copied(),
+			lease: output.lease().copied(),
 			location: output
-				.node()
 				.location()
 				.and_then(|location| location.to_location()),
-			outcome: output.node().outcome_data(),
-			process: output.node().id().cloned(),
+			outcome: output.outcome_data(),
+			process: output.id().cloned(),
 		};
 		cli.print_table(&output, args.print, Table::fields).await?;
 	} else {
-		Cli::print_referent(&output.node().to_referent(), &args.print)?;
+		Cli::print_referent(&output.to_referent(), &args.print)?;
 	}
 
 	Ok(())
@@ -341,12 +340,11 @@ pub(crate) async fn spawn(
 	trailing: Vec<String>,
 	print: Option<tangram_cli_core::print::Options>,
 	mode: tg::process::attach::Mode,
-) -> tg::Result<tg::Referent<tg::Process>> {
+) -> tg::Result<tg::Process> {
 	let InnerOutput {
 		arg,
 		client,
 		location,
-		referent,
 		sandboxed,
 		tag,
 	} = spawn_inner(cli, options, reference, trailing).await?;
@@ -393,8 +391,6 @@ pub(crate) async fn spawn(
 			.await
 			.map_err(|error| tg::error!(!error, %specifier, "failed to tag the process"))?;
 	}
-
-	let process = referent.replace(process).0;
 
 	Ok(process)
 }
@@ -482,10 +478,6 @@ pub(crate) async fn spawn_inner(
 		tg::get::Node::Id(id) if id.kind() == tg::id::Kind::Process => {
 			let id = tg::process::Id::try_from(id)?;
 			let process = tg::Process::<tg::Value>::with_referent(referent.map(|_| id));
-			let state = process
-				.load_with_instance(&client)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to get the process's command"))?;
 			let command = process.command_with_instance(&client).await?;
 			let command = match command {
 				tg::Either::Left(command) => {
@@ -503,7 +495,7 @@ pub(crate) async fn spawn_inner(
 				tg::Either::Right(command) => command,
 			};
 			let node = tg::graph::Edge::Object(tg::Object::Command(command));
-			tg::Referent::new(node, state.command.options.clone())
+			tg::Referent::new(node, process.name().clone().into())
 		},
 		_ => referent.into_graph_edge()?,
 	};
@@ -521,7 +513,7 @@ pub(crate) async fn spawn_inner(
 
 	// Create the command builder.
 	let mut command_env = None;
-	let mut command_options = None;
+
 	let mut command = match referent.node.clone() {
 		tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 
@@ -532,7 +524,7 @@ pub(crate) async fn spawn_inner(
 		tg::graph::Edge::Object(tg::Object::Command(command)) => {
 			let object = command.object_with_instance(&client).await?;
 			command_env = Some(object.env.clone());
-			command_options = Some(referent.options.clone());
+
 			tg::command::Builder::with_object(&object)
 		},
 
@@ -600,7 +592,6 @@ pub(crate) async fn spawn_inner(
 			// Run the module or the executable.
 			if let Some((kind, edge)) = module {
 				let source = tg::module::Source::Edge(edge);
-				command_options = Some(referent.options.clone());
 				let mut referent = referent.clone().map(|_| source);
 				referent.options.name.take();
 				referent.options.id.take();
@@ -787,13 +778,10 @@ pub(crate) async fn spawn_inner(
 		args: Vec::new(),
 		cached: options.cached,
 		checksum: options.checksum,
-		command: Some(tg::Referent::new(
-			command,
-			command_options.unwrap_or_default(),
-		)),
+		command: Some(command),
 		debug: debug.map(tg::Either::Right),
 		location: location.clone(),
-		name: None,
+		name: referent.options.into(),
 		public: options.public,
 		retry: options.retry,
 		sandbox,
@@ -809,7 +797,6 @@ pub(crate) async fn spawn_inner(
 		arg,
 		client,
 		location,
-		referent,
 		sandboxed,
 		tag: options.tag,
 	})

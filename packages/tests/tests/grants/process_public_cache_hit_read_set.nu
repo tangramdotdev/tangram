@@ -19,7 +19,7 @@ export function child() { return tg.file("alicechild"); }'
 }
 let process = tg --token $alice.token build --detach $path | referent node
 tg --token $alice.token wait $process | ignore
-let child = tg --token $alice.token process children $process | from json | first | get process | referent node
+let child = tg --token $alice.token process children $process | from json | first | get id
 
 # Alice gives Bob only the permissions that a cache hit requires.
 for permission in [process_node process_node_error_objects process_node_output_objects] {

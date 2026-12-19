@@ -265,7 +265,7 @@ impl Component {
 
 		// Get what an error reports if the spawn returns no process.
 		let cached = spawn_arg.cached == Some(true);
-		let host = match &spawn_arg.command.node {
+		let host = match &spawn_arg.command {
 			tg::Either::Left(command) => Some(
 				command
 					.host

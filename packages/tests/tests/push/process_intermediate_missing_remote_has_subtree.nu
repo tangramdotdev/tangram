@@ -62,7 +62,7 @@ def test [...args] {
 	let children_a = $process_a_data.children
 
 	# Get process B (first child of A).
-	let process_b_id = $children_a | get 0 | get process | split row '?' | first
+	let process_b_id = $children_a | get 0 | get id
 	tg --url $local_source.url index
 	let process_b_data = tg --url $local_source.url get $process_b_id | from json
 	let module_b_id = (command module-input $process_b_data.command)
@@ -71,7 +71,7 @@ def test [...args] {
 	let children_b = $process_b_data.children
 
 	# Get process C (first child of B).
-	let process_c_id = $children_b | get 0 | get process | split row '?' | first
+	let process_c_id = $children_b | get 0 | get id
 	tg --url $local_source.url index
 	let process_c_data = tg --url $local_source.url get $process_c_id | from json
 	let module_c_id = (command module-input $process_c_data.command)
@@ -80,7 +80,7 @@ def test [...args] {
 	let children_c = $process_c_data.children
 
 	# Get process D (first child of C).
-	let process_d_id = $children_c | get 0 | get process | split row '?' | first
+	let process_d_id = $children_c | get 0 | get id
 	tg --url $local_source.url index
 	let process_d_data = tg --url $local_source.url get $process_d_id | from json
 	let module_d_id = (command module-input $process_d_data.command)

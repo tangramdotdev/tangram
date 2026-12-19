@@ -23,7 +23,7 @@ let parent = tg --token $alice.token build --detach $path | referent node
 let output = (tg --token $alice.token wait $parent | from json).output.value | split row '?' | first
 tg --token $alice.token index
 let data = tg --token $alice.token get $parent | from json
-let child = $data.children.0.process | split row '?' | first
+let child = $data.children.0.id
 let child_output = (tg --token $alice.token wait $child | from json).output.value | split row '?' | first
 
 # A node output grant allows checking out the parent's whole output subtree.

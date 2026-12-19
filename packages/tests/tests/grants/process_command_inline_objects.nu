@@ -22,7 +22,7 @@ let output = tg --token $alice.token build $path | from json
 tg --token $alice.token index
 tg --token $alice.token grant $eve.user.id process_node $output.process | ignore
 let data = tg --token $eve.token get $output.process | from json
-assert (($data.command.node | describe) | str starts-with record)
+assert (($data.command | describe) | str starts-with record)
 for input in [$output.first $output.second] {
 	failure (tg --token $eve.token read $input | complete) "process node access must not confer input access"
 }
