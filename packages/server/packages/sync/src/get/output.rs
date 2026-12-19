@@ -7,7 +7,7 @@ use {
 		},
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 impl Component {
@@ -36,7 +36,7 @@ impl Component {
 		let mut nodes = Vec::with_capacity(outputs.len());
 		for (node, permissions) in outputs {
 			session
-				.cache_permissions(node.node.clone(), permissions, None, None)
+				.cache_permissions(cache::Arg::new(node.node.clone(), permissions))
 				.await;
 			nodes.push(node);
 		}

@@ -28,7 +28,10 @@ impl Component {
 			Some(id) => {
 				let permission = tangram_server_grant_common::write_permission_for_resource(&id)?;
 				session
-					.authorize(tg::Selector::Id(id), permission)
+					.verify(
+						tangram_server_core::verify::Arg::new(tg::Selector::Id(id))
+							.required(permission),
+					)
 					.await?
 					.check_exhaustion()?
 					.permissions
@@ -227,22 +230,42 @@ impl Component {
 		principal: tg::Principal,
 		created_at: i64,
 	) -> tg::Result<tangram_index::capture::Captures> {
+		// Delegate between distinct processes so the index checks the parent's child list in the same transaction.
+		if let tg::Principal::Process(source) = &principal
+			&& resource.kind() == tg::id::Kind::Process
+			&& resource != source.clone().into()
+		{
+			let roots = roots
+				.into_iter()
+				.map(|root| {
+					let permissions =
+						tangram_server_authorization_common::capturable_permissions(&root.node)?
+							.empty_like();
+					Ok((root, permissions))
+				})
+				.collect::<tg::Result<Vec<_>>>()?;
+			return Self::create_captures_with_permissions(
+				session, resource, version, roots, principal, created_at,
+			);
+		}
+
 		// Check direct permissions as the source principal before scheduling background capture.
 		let mut args = Vec::with_capacity(roots.len());
 		for root in &roots {
 			let requested =
 				tangram_server_authorization_common::capturable_permissions(&root.node)?;
-			args.push((principal.clone(), root.clone(), requested, None));
+			args.push((
+				principal.to_subject(),
+				tangram_server_core::verify::Arg::new(root.clone())
+					.optional(requested)
+					.search(false)
+					.syncs(false),
+			));
 		}
-		let arg = tangram_server_core::authorization::BatchArg {
-			current_sync: None,
-			defer_sync_errors: true,
-			required: None,
-			search: false,
-		};
+
 		let outputs = session
 			.server
-			.authorize_batch(&session.context, args, arg)
+			.verify_batch(session.context.origin, args)
 			.await?;
 		let roots = std::iter::zip(roots, outputs).map(|(root, output)| (root, output.permissions));
 

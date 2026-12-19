@@ -199,20 +199,14 @@ impl Component {
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
-		let authorizations = data
-			.iter()
-			.map(|output| {
-				(
-					tg::Selector::Id(tg::Id::from(output.id.clone())),
-					permission.into(),
-				)
-			})
-			.collect::<Vec<_>>();
+		let args = data.iter().map(|output| {
+			tangram_server_core::verify::Arg::new(output.id.clone()).required(permission)
+		});
 		let authorizations = session
-			.authorize_batch(authorizations, None)
+			.verify_batch(args)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to authorize the processes"))?;
-		tangram_server_core::authorization::check_exhaustion(&authorizations)?;
+		tangram_server_core::verify::check_exhaustion(&authorizations)?;
 		let mut authorized = Vec::new();
 		for (mut output, permissions) in std::iter::zip(data, authorizations) {
 			if !permissions.permissions.contains(permission) {

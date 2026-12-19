@@ -116,11 +116,13 @@ impl Component {
 		// Authorize the tags.
 		for tag in &tags {
 			let authorized = session
-				.authorize(
-					tg::Selector::<tg::Id>::Id(tag.id.clone().into()),
-					tg::authorization::Permission::Tag(
+				.verify(
+					tangram_server_core::verify::Arg::new(tg::Selector::<tg::Id>::Id(
+						tag.id.clone().into(),
+					))
+					.required(tg::authorization::Permission::Tag(
 						tg::authorization::permission::tag::Permission::Write,
-					),
+					)),
 				)
 				.await?
 				.check_exhaustion()?;

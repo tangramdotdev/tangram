@@ -730,7 +730,6 @@ impl Search {
 			},
 			Read::SubjectPermissions { depth, subject, .. } => {
 				let (after, permissions) = output.into_permissions()?;
-				let sync = matches!(subject, tg::authorization::Subject::Sync(_));
 				let continuation = after.map(|after| DescendantTask::SubjectPermissions {
 					after: Some(after),
 					depth,
@@ -738,7 +737,6 @@ impl Search {
 				});
 				let neighbors = permissions
 					.into_iter()
-					.filter(|permission| !sync || permission.permission.is_read_like())
 					.map(|permission| (permission.resource, permission.permission, None))
 					.collect();
 
@@ -1109,8 +1107,7 @@ impl Search {
 			tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Node,
 			)
-			| tg::authorization::Permission::Sandbox(_)
-			| tg::authorization::Permission::Sync(_) => {},
+			| tg::authorization::Permission::Sandbox(_) => {},
 			tg::authorization::Permission::Process(permission) => {
 				let Ok(process) = tg::process::Id::try_from(resource.clone()) else {
 					self.exhausted = true;
@@ -1433,7 +1430,6 @@ impl Search {
 			| tg::authorization::Subject::Root
 			| tg::authorization::Subject::Runner(_)
 			| tg::authorization::Subject::Sandbox(_)
-			| tg::authorization::Subject::Sync(_)
 			| tg::authorization::Subject::Tag(_) => None,
 		};
 		let Some(member) = member else {

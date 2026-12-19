@@ -4,7 +4,9 @@ use {
 	std::{collections::BTreeSet, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_index::prelude::*,
-	tangram_server_core::{Session, location::await_first_found_of_local_regions_remotes_futures},
+	tangram_server_core::{
+		Session, authorization::cache, location::await_first_found_of_local_regions_remotes_futures,
+	},
 };
 
 pub struct ObjectNode {
@@ -106,8 +108,24 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the objects"))?;
 
+		// Find incoming syncs for the objects that have children.
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		let args = nodes
+			.iter()
+			.filter(|node| node.subject.is_none())
+			.map(|node| {
+				tangram_server_core::verify::Arg::new(node.id.clone())
+					.optional(subtree)
+					.search(false)
+					.syncs(false)
+			});
+		let mut verified = session.verify_batch(args).await?.into_iter();
+
 		// Handle the objects.
 		for (node, output) in std::iter::zip(nodes, outputs) {
+			let verification = node.subject.is_none().then(|| verified.next().unwrap());
 			if node.subject.is_none()
 				&& state
 					.graph
@@ -153,37 +171,23 @@ impl Component {
 			let data = tg::object::Data::deserialize(node.id.kind(), output.bytes.clone())
 				.map_err(|error| tg::error!(!error, "failed to deserialize the object"))?;
 
-			// Let requests for the children locate the incoming upload while the parent is still being stored.
-			if node.subject.is_none() {
-				let key = tangram_server_core::authorization::cache::Key {
-					principal: session.context.principal.clone(),
-					resource: node.id.clone().into(),
-				};
-				let subtree = tg::authorization::Permission::Object(
-					tg::authorization::permission::object::Permission::Subtree,
-				);
-				for entry in session
-					.server
-					.authorization_cache
-					.get(&key, session.server.clock.unix_timestamp())
-					.await
-				{
-					if let Some(mut sync) = entry.sync
-						&& entry.permissions.contains(&subtree)
-					{
-						sync.root.get_or_insert_with(|| node.id.clone());
-						let mut children = BTreeSet::new();
-						data.children(&mut children);
-						for child in children {
-							session
-								.cache_permissions(
-									child.into(),
-									vec![subtree],
-									Some(sync.clone()),
-									Some(entry.expires_at),
-								)
-								.await;
-						}
+			// Preserve the sync root for the object's children.
+			if let Some(verification) = verification
+				&& !verification.syncs.is_empty()
+			{
+				let mut children = BTreeSet::new();
+				data.children(&mut children);
+				for sync in verification.syncs {
+					let mut entry = sync.to_cache();
+					entry.root.get_or_insert_with(|| node.id.clone());
+					for child in &children {
+						session
+							.cache_permissions(
+								cache::Arg::new(child.clone(), [subtree])
+									.sync(entry.clone())
+									.expires_at(sync.expires_at),
+							)
+							.await;
 					}
 				}
 			}
@@ -309,7 +313,7 @@ impl Component {
 			.try_get_object_batch_local(session, objects, permissions, metadata)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the objects locally"))?;
-		if matches!(state.arg.sync, Some(tg::sync::Join::Runner(_))) {
+		if state.arg.runner.is_some() {
 			return Ok(outputs);
 		}
 		let outputs = std::iter::zip(std::iter::zip(objects, permissions), outputs)
@@ -329,24 +333,13 @@ impl Component {
 							tg::authorization::permission::object::Set::NODE,
 						);
 						let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
-						let args = [(object.clone(), required, Some(*permissions), storage)];
-						let mut outputs = session
-							.verify_batch_inner(
-								args,
-								None,
-								state
-									.arg
-									.sync
-									.as_ref()
-									.and_then(tg::sync::Join::sync)
-									.map(|sync| &sync.node),
-							)
-							.await?;
-						let output = outputs.pop().unwrap();
-						if !output.permissions.contains(required) {
-							output.check_exhaustion()?;
+						if !permissions.contains(required) {
 							return Ok(None);
 						}
+						let arg = tangram_server_core::verify::Arg::new(object.clone())
+							.storage(storage)
+							.current_sync(Some(&state.current_sync));
+						let output = session.verify(arg).await?;
 
 						// The destination can supply the node if local sync discovery exhausts.
 						if output.outcome != tangram_server_core::authorization::Outcome::Satisfied
@@ -360,7 +353,7 @@ impl Component {
 							}
 							graph.update_node_local_verified(
 								&object.node.clone().into(),
-								output.permissions,
+								*permissions,
 								output.storage,
 							)?;
 						}
@@ -731,24 +724,13 @@ impl Component {
 							tg::authorization::permission::process::Set::NODE,
 						);
 						let storage = tg::storage::Set::Process(tg::process::storage::Set::NODE);
-						let args = [(process.clone(), required, Some(*permissions), storage)];
-						let mut outputs = session
-							.verify_batch_inner(
-								args,
-								None,
-								state
-									.arg
-									.sync
-									.as_ref()
-									.and_then(tg::sync::Join::sync)
-									.map(|sync| &sync.node),
-							)
-							.await?;
-						let output = outputs.pop().unwrap();
-						if !output.permissions.contains(required) {
-							output.check_exhaustion()?;
+						if !permissions.contains(required) {
 							return Ok(None);
 						}
+						let arg = tangram_server_core::verify::Arg::new(process.clone())
+							.storage(storage)
+							.current_sync(Some(&state.current_sync));
+						let output = session.verify(arg).await?;
 
 						// The destination can supply the node if local sync discovery exhausts.
 						if output.outcome != tangram_server_core::authorization::Outcome::Satisfied
@@ -762,7 +744,7 @@ impl Component {
 							}
 							graph.update_node_local_verified(
 								&process.node.clone().into(),
-								output.permissions,
+								*permissions,
 								output.storage,
 							)?;
 						}

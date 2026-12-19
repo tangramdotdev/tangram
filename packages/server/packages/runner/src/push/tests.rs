@@ -37,8 +37,12 @@ fn shared_submissions_do_not_wait_for_a_worker() {
 	let Kind::Persisted(entry) = &mut item.kind else {
 		unreachable!()
 	};
-	entry.push.join = tg::sync::Join::Runner(tg::runner::Id::new());
+	let sync = tg::Nonce::new();
+	entry.push.nonce = sync;
+	entry.push.principal = Some(tg::Principal::Process(tg::process::Id::new()));
 	state.enqueue(item);
+	assert!(state.next(Some(1)).is_none());
+	state.sync = Some(sync);
 	assert_eq!(state.next(Some(1)).unwrap().0.sequence, 1);
 	assert!(state.next(Some(1)).is_none());
 	state.active = 0;
@@ -90,10 +94,7 @@ fn make(priority: Priority, sequence: u64) -> Pending {
 			push: tangram_index::runner::push::Push {
 				principal: None,
 				created_at: 0,
-				join: tg::sync::Join::Process(tg::sync::join::Process {
-					id: tg::process::Id::new(),
-					kind: tg::sync::join::Kind::Outcome,
-				}),
+				nonce: tg::Nonce::new(),
 				location: tg::Location::Remote(tg::location::Remote {
 					name: "default".to_owned(),
 					region: None,

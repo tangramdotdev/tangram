@@ -21,7 +21,7 @@ impl Component {
 	pub async fn try_wait_process_future(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::wait::Arg,
 	) -> tg::Result<Option<BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>>>
 	{
@@ -44,7 +44,7 @@ impl Component {
 	async fn try_wait_process_future_inner(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::wait::Arg,
 	) -> tg::Result<Option<BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>>>
 	{
@@ -130,7 +130,7 @@ impl Component {
 	async fn try_wait_process_stream(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::wait::Arg,
 	) -> tg::Result<
 		Option<impl futures::Stream<Item = tg::Result<tg::process::wait::Event>> + Send + use<>>,
@@ -254,7 +254,7 @@ impl Component {
 	async fn try_wait_process_forward(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::wait::Arg,
 	) -> tg::Result<Option<BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>>>
 	{
@@ -458,7 +458,7 @@ impl Component {
 	async fn try_wait_process_regions(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		lease: Option<tg::process::Lease>,
 		regions: &[String],
 	) -> tg::Result<
@@ -493,7 +493,7 @@ impl Component {
 	async fn try_wait_process_region(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		lease: Option<tg::process::Lease>,
 		region: &str,
 	) -> tg::Result<
@@ -530,7 +530,7 @@ impl Component {
 	async fn try_wait_process_remotes(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		lease: Option<tg::process::Lease>,
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<
@@ -565,7 +565,7 @@ impl Component {
 	async fn try_wait_process_remote(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		lease: Option<tg::process::Lease>,
 		remote: &tangram_server_core::location::Remote,
 	) -> tg::Result<
@@ -760,7 +760,7 @@ impl Component {
 	) -> tg::Result<http::Response<BoxBody>> {
 		// Parse the process.
 		let process = process
-			.parse::<tg::Either<tg::process::Nonce, tg::process::Id>>()
+			.parse::<tg::Either<tg::Nonce, tg::process::Id>>()
 			.map_err(|_| tg::error!(argument, "failed to parse the process"))?;
 
 		// Parse the arg.

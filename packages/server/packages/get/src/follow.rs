@@ -5,7 +5,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
 	tangram_index::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 struct NamedNode {
@@ -706,13 +706,7 @@ impl Component {
 			tg::authorization::permission::Set::Tag(tg::authorization::permission::tag::Set::READ);
 		let resource = tg::Referent::with_node(tg::Selector::<tg::Id>::Id(id.clone().into()));
 		let authorization = session
-			.authorize_with_permissions(
-				resource,
-				permission,
-				permission,
-				permission.empty_like(),
-				None,
-			)
+			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
 			.await?;
 		if !authorization.permissions.contains(permission) {
 			return Ok(());
@@ -756,14 +750,10 @@ impl Component {
 			return Err(tg::error!("invalid tag target"));
 		};
 		let subject = tg::authorization::Subject::Tag(id.clone());
+		let arg = tangram_server_core::verify::Arg::new(target.clone()).required(requested);
 		let verified = session
-			.verify_with_subject(
-				target.clone(),
-				requested,
-				requested.empty_like(),
-				tangram_server_core::verify::empty_storage(requested),
-				subject,
-			)
+			.server
+			.verify(session.context.origin, subject, arg)
 			.await?;
 		if verified.permissions.is_empty() {
 			return Ok(());
@@ -789,7 +779,7 @@ impl Component {
 			.fold(expires_at, i64::min);
 		let permissions = verified.permissions.iter().collect::<Vec<_>>();
 		session
-			.cache_permissions(target.clone(), permissions, None, Some(expires_at))
+			.cache_permissions(cache::Arg::new(target.clone(), permissions).expires_at(expires_at))
 			.await;
 		Ok(())
 	}

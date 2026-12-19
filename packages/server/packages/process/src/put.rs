@@ -7,7 +7,7 @@ use {
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
 	tangram_index::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 	tangram_server_process_core::put::Options,
 };
 
@@ -28,7 +28,6 @@ impl Component {
 			},
 			tg::Location::Local(_) => {
 				let options = Options {
-					command_sync: None,
 					defer_index: false,
 					location: None,
 					outcome_sync: None,
@@ -124,7 +123,6 @@ impl Component {
 		options: Options,
 	) -> tg::Result<tg::process::put::Output> {
 		let Options {
-			command_sync,
 			defer_index,
 			location,
 			outcome_sync,
@@ -133,30 +131,20 @@ impl Component {
 		} = options;
 		let now = session.server.clock.unix_timestamp();
 
-		// Associate the command and outcome objects with their syncs, both for the capture and in the stored data.
+		// Associate the outcome objects with their sync for capture.
 		let process_principal = tg::Principal::Process(id.clone());
-		if let Some((principal, sync)) = &command_sync {
-			Self::cache_process_command_sync_permissions(
-				session,
-				&process_principal,
-				principal,
-				&arg.data,
-				sync,
-			)
-			.await;
-		}
 		if let Some(sync) = &outcome_sync {
 			Self::cache_process_outcome_sync_permissions(
 				session,
 				&process_principal,
 				&arg.data,
-				&sync.node,
+				sync,
 			)
 			.await;
 		}
 
 		// Keep the complete referents for capture and strip locations from the stored data.
-		let token_data = arg.data.clone();
+		let process_data = arg.data.clone();
 		let children = arg.data.children.take();
 		arg.data = arg.data.without_location();
 
@@ -185,7 +173,7 @@ impl Component {
 			arg.data.log.clone().map(|log| log.node.into()),
 		));
 		let destination = id.clone().into();
-		let objects = Self::finished_process_objects(&token_data)
+		let objects = Self::finished_process_objects(&process_data)
 			.into_iter()
 			.map(|object| object.map(Into::into));
 		let captures = session
@@ -312,22 +300,19 @@ impl Component {
 			let inherent = session.context.principal.is_root()
 				|| session.context.principal == tg::Principal::Process(id.clone());
 			let permissions = if inherent {
-				self.process_permission_for_data(session, &token_data).await
-			} else if token_data.children.is_some() {
+				self.process_permission_for_data(session, &process_data)
+					.await?
+			} else if process_data.children.is_some() {
 				tg::authorization::permission::process::Set::NODE
 			} else {
 				tg::authorization::permission::process::Set::empty()
 			};
 			let permissions = permissions
 				.iter()
-				.map(tg::authorization::Permission::Process)
-				.collect::<Vec<_>>();
+				.map(tg::authorization::Permission::Process);
 			session
 				.cache_permissions(
-					id.clone().into(),
-					permissions,
-					None,
-					Some(permission_expires_at),
+					cache::Arg::new(id.clone(), permissions).expires_at(permission_expires_at),
 				)
 				.await;
 		}

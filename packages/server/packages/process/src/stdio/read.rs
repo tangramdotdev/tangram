@@ -46,7 +46,7 @@ impl Component {
 	pub async fn try_read_process_stdio(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::stdio::read::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::read::ClientMessage>>,
 	) -> tg::Result<
@@ -128,7 +128,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: Option<&tg::process::Id>,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		acks: &Acks,
 		open: Option<String>,
@@ -360,7 +360,12 @@ impl Component {
 				);
 				let resource = tg::Referent::with_node(id.clone());
 				let authorized = session
-					.authorize_with_exhaustive(resource, permission, exhaustive)
+					.verify(
+						tangram_server_core::verify::Arg::new(resource)
+							.required(permission)
+							.search(exhaustive)
+							.syncs(exhaustive),
+					)
 					.await?
 					.check_exhaustion()?;
 				Ok(authorized.permissions.contains(permission))
@@ -929,7 +934,7 @@ impl Component {
 	async fn try_read_process_stdio_regions(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		regions: &[String],
 		acks: &Acks,
@@ -959,7 +964,7 @@ impl Component {
 	async fn try_read_process_stdio_region(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		region: &str,
 		acks: &Acks,
@@ -994,7 +999,7 @@ impl Component {
 	async fn try_read_process_stdio_remotes(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		remotes: &[tangram_server_core::location::Remote],
 		acks: &Acks,
@@ -1024,7 +1029,7 @@ impl Component {
 	async fn try_read_process_stdio_remote(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		remote: &tangram_server_core::location::Remote,
 		acks: &Acks,
@@ -1145,7 +1150,7 @@ impl Component {
 		)
 		.map_err(|error| tg::error!(argument, !error, "invalid content type"))?;
 		let process = process
-			.parse::<tg::Either<tg::process::Nonce, tg::process::Id>>()
+			.parse::<tg::Either<tg::Nonce, tg::process::Id>>()
 			.map_err(|_| tg::error!(argument, "failed to parse the process"))?;
 		let (arg, request) = request
 			.arg_with_tangram::<tg::process::stdio::read::Arg>()

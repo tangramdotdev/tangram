@@ -40,10 +40,9 @@ impl Component {
 			.collect();
 		let arg = crate::PushProcessObjectsArg {
 			eager: false,
-			join: None,
 			location: location.clone(),
 			nodes,
-			sync: None,
+			nonce: tg::Nonce::new(),
 		};
 		let output = self.push_process_objects(session, arg).await?;
 
@@ -84,13 +83,13 @@ impl Component {
 		session: &Session,
 		principal: &tg::Principal,
 		command: &tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 	) -> tg::Result<()> {
 		let objects = Self::spawn_process_command_objects(command)?
 			.into_iter()
 			.map(|object| object.node)
 			.collect();
-		Self::cache_sync_permissions(session, principal, principal, objects, sync).await;
+		Self::cache_sync_permissions(session, principal, objects, sync).await;
 		Ok(())
 	}
 }

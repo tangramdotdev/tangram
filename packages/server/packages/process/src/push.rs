@@ -17,14 +17,13 @@ impl Component {
 	) -> tg::Result<PushProcessObjectsOutput> {
 		let PushProcessObjectsArg {
 			eager,
-			join,
 			location,
 			nodes,
-			sync,
+			nonce,
 		} = arg;
 
 		let local = tg::Location::Local(tg::location::Local::default());
-		// Push only the nodes, with every option set explicitly because the push defaults include process outputs, errors, and tag targets, reusing the given sync's id at the destination when there is one, and retrying with the process push retry options.
+		// Push only the nodes, with every option set explicitly because the push defaults include process outputs, errors, and tag targets, reusing the destination nonce, and retrying with the process push retry options.
 		let arg = tg::push::Arg {
 			ancestors: tg::node::AncestorsPull::default(),
 			destination: Some(location),
@@ -50,11 +49,8 @@ impl Component {
 			.server
 			.components
 			.push
-			.push_for_process(session, arg, sync, join, retry)
+			.push_for_process(session, arg, nonce, retry)
 			.await?;
-		let sync = header
-			.sync
-			.ok_or_else(|| tg::error!("the process object push did not produce a sync"))?;
 		let task = Task::spawn(move |_| async move {
 			let mut stream = std::pin::pin!(stream);
 			while let Some(event) = stream.try_next().await? {
@@ -67,7 +63,7 @@ impl Component {
 			))
 		});
 		let nodes = header.nodes;
-		let output = PushProcessObjectsOutput { nodes, sync, task };
+		let output = PushProcessObjectsOutput { nodes, task };
 
 		Ok(output)
 	}

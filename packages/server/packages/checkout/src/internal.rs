@@ -17,7 +17,9 @@ use {
 	tangram_database::{self as db, prelude::*},
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_index::prelude::*,
-	tangram_server_core::{Server, Session, checkout::Destination, temp::Temp},
+	tangram_server_core::{
+		Server, Session, authorization::cache, checkout::Destination, temp::Temp,
+	},
 	tangram_util::read::InspectReader,
 };
 
@@ -63,28 +65,24 @@ impl Component {
 				.map(|state| state.id.clone());
 			if let Some(sandbox) = sandbox {
 				let principal = tg::Principal::Sandbox(sandbox);
-				let now = session.server.clock.unix_timestamp();
-				for artifact in artifacts {
-					let key = tangram_server_core::authorization::cache::Key {
-						principal: session.context.principal.clone(),
-						resource: artifact.node.clone().into(),
-					};
-					for entry in session.server.authorization_cache.get(&key, now).await {
-						if tangram_server_core::authorization::cache::grants_subtree(
-							&key.resource,
-							&entry,
-						) {
-							provider.cache_subtree(&artifact.node.clone().into(), entry.expires_at);
-						}
-						session
-							.cache_permissions_for(
-								&principal,
-								key.resource.clone(),
-								entry.permissions,
-								entry.sync,
-								Some(entry.expires_at),
-							)
-							.await;
+				let args = artifacts.iter().map(|artifact| {
+					tangram_server_core::verify::Arg::object_read(artifact.clone())
+						.search(false)
+						.syncs(false)
+				});
+				let outputs = session.verify_batch(args).await?;
+				for (artifact, output) in std::iter::zip(artifacts, outputs) {
+					let resource = tg::Id::from(tg::object::Id::from(artifact.node.clone()));
+					let arg = cache::Arg::from_verification(resource.clone(), &output);
+					session.server.cache_permissions(&principal, arg).await;
+					if output
+						.permissions
+						.contains(tg::authorization::Permission::Object(
+							tg::authorization::permission::object::Permission::Subtree,
+						)) {
+						let end = session.server.permission_expiration(&resource);
+						let expires_at = output.expires_at.map_or(end, |time| time.min(end));
+						provider.cache_subtree(&artifact.node.into(), expires_at);
 					}
 				}
 			}
@@ -588,14 +586,14 @@ impl Component {
 		let storage = tg::storage::Set::Object(
 			tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 		);
-		let args = artifacts
-			.iter()
-			.map(|artifact| (artifact.clone(), permissions, storage));
+		let args = artifacts.iter().map(|artifact| {
+			tangram_server_core::verify::Arg::new(artifact.clone())
+				.required(permissions)
+				.storage(storage)
+		});
 		let verification = session.verify_batch(args).await.and_then(|outputs| {
-			outputs
-				.into_iter()
-				.map(tangram_server_core::verify::Output::check_exhaustion)
-				.collect::<tg::Result<Vec<_>>>()
+			tangram_server_core::verify::check_exhaustion(&outputs)?;
+			Ok(outputs)
 		});
 		if verification.as_ref().is_ok_and(|outputs| {
 			outputs.iter().all(|output| {
@@ -677,6 +675,14 @@ impl Component {
 		let component = self.clone();
 		let session = session.clone();
 		async move {
+			// Cache the verified subtree for each dependency even when its checkout already exists.
+			let subtree = tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			);
+			session
+				.cache_permissions(cache::Arg::new(item.id.clone(), [subtree]))
+				.await;
+
 			let task = component.tasks.get_or_spawn_with_context(
 				item.id.clone(),
 				|| {
@@ -951,7 +957,7 @@ impl Component {
 		);
 		for item in &items {
 			session
-				.cache_permissions(item.id.clone().into(), vec![subtree], None, None)
+				.cache_permissions(cache::Arg::new(item.id.clone(), [subtree]))
 				.await;
 		}
 

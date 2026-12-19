@@ -37,6 +37,7 @@ struct State {
 	server: Option<Server>,
 	shared: BinaryHeap<Reverse<Pending>>,
 	stopped: bool,
+	sync: Option<tg::Nonce>,
 }
 
 struct Pending {
@@ -54,7 +55,7 @@ enum Kind {
 struct AttachCommand {
 	done: oneshot::Sender<tg::Result<()>>,
 	location: tg::Location,
-	nonce: tg::process::Nonce,
+	nonce: tg::Nonce,
 	objects: Vec<tg::Referent<tg::object::Id>>,
 	session: Session,
 }
@@ -84,6 +85,7 @@ impl Queue {
 			server: None,
 			shared: BinaryHeap::new(),
 			stopped: false,
+			sync: None,
 		};
 		let inner = Inner {
 			concurrency,
@@ -123,6 +125,11 @@ impl Queue {
 		self.dispatch();
 
 		Ok(())
+	}
+
+	pub fn set_sync(&self, sync: tg::Nonce) {
+		self.inner.state.lock().unwrap().sync = Some(sync);
+		self.dispatch();
 	}
 
 	/// Stop dispatching and abort in-flight push workers without deleting their persisted index entries, so that they resume when the runner starts again.
@@ -165,12 +172,16 @@ impl Queue {
 		&self,
 		session: &Session,
 		priority: Priority,
-		join: tg::sync::Join,
 		location: tg::Location,
 		objects: Vec<tg::Referent<tg::object::Id>>,
 	) -> tg::Result<oneshot::Receiver<tg::Result<()>>> {
+		if Self::destination_runner(session, &location).is_none() {
+			return Err(tg::error!(
+				"expected to push process objects to the runner's scheduler"
+			));
+		}
 		let (done_sender, done_receiver) = oneshot::channel();
-		let (runner, sequence, server) = {
+		let (runner, sequence, server, sync) = {
 			let mut state = self.inner.state.lock().unwrap();
 			let runner = state
 				.runner
@@ -180,21 +191,18 @@ impl Queue {
 				.server
 				.clone()
 				.ok_or_else(|| tg::error!("the runner push queue has not been started"))?;
+			let sync = state
+				.sync
+				.ok_or_else(|| tg::error!("the runner is not connected"))?;
 			let sequence = state.next_sequence;
 			state.next_sequence = state.next_sequence.saturating_add(1);
-			(runner, sequence, server)
+			(runner, sequence, server, sync)
 		};
-		let join = if let Some(id) = Self::destination_runner(session, &location) {
-			tg::sync::Join::Runner(id)
-		} else {
-			join
-		};
-		let principal =
-			matches!(join, tg::sync::Join::Runner(_)).then(|| session.context.principal.clone());
+		let principal = Some(session.context.principal.clone());
 		let push = tangram_index::runner::push::Push {
 			created_at: server.clock.unix_timestamp(),
-			join,
 			location,
+			nonce: sync,
 			objects,
 			principal,
 		};
@@ -237,15 +245,9 @@ impl Queue {
 		location: tg::Location,
 		objects: Vec<tg::Referent<tg::object::Id>>,
 	) -> tg::Result<Vec<tg::Referent<tg::Id>>> {
-		if let Some(runner) = Self::destination_runner(session, &location) {
-			self.enqueue_process_push(
-				session,
-				Priority::ScheduledCommand,
-				tg::sync::Join::Runner(runner),
-				location,
-				objects,
-			)
-			.await?;
+		if Self::destination_runner(session, &location).is_some() {
+			self.enqueue_process_push(session, Priority::ScheduledCommand, location, objects)
+				.await?;
 			return Ok(Vec::new());
 		}
 		let (header_sender, header_receiver) = oneshot::channel();
@@ -284,7 +286,7 @@ impl Queue {
 		&self,
 		session: &Session,
 		location: tg::Location,
-		nonce: tg::process::Nonce,
+		nonce: tg::Nonce,
 		objects: Vec<tg::Referent<tg::object::Id>>,
 	) -> oneshot::Receiver<tg::Result<()>> {
 		let (done_sender, done_receiver) = oneshot::channel();
@@ -419,10 +421,7 @@ impl Queue {
 		} = persisted;
 		let session = session.unwrap_or_else(|| Self::resumed_session(server, runner));
 		let location = push.location.clone();
-		let result = if let tg::sync::Join::Runner(id) = &push.join {
-			if id != runner {
-				return;
-			}
+		let result = if push.principal.is_some() {
 			self.submit(server, runner, priority, &push).await
 		} else {
 			Self::execute_persisted_push(&session, &push).await
@@ -432,7 +431,7 @@ impl Queue {
 				return;
 			}
 			tracing::error!(error = %error.trace(), ?priority, sequence, "failed to push runner objects");
-			if matches!(push.join, tg::sync::Join::Runner(_)) {
+			if push.principal.is_some() {
 				if let Some(done) = done {
 					done.send(result).ok();
 				}
@@ -440,7 +439,7 @@ impl Queue {
 			}
 		}
 		if let tg::Location::Remote(remote) = &location
-			&& matches!(push.join, tg::sync::Join::Sync(_))
+			&& push.principal.is_none()
 		{
 			server
 				.components
@@ -493,7 +492,12 @@ impl Queue {
 		state.connections.insert(location.clone(), sender.clone());
 		let session = Self::resumed_session(server, runner);
 		let roots = Roots {
-			direction: Direction::Push(runner.clone()),
+			direction: Direction::Push(
+				runner.clone(),
+				state
+					.sync
+					.ok_or_else(|| tg::error!("the runner is not connected"))?,
+			),
 			location: location.clone(),
 			submissions,
 		};
@@ -529,13 +533,12 @@ impl Queue {
 			Priority::ShortcutCommand => tg::sync::PushKind::ShortcutCommand,
 			Priority::ShortcutOutcome => tg::sync::PushKind::ShortcutOutcome,
 		};
-		let sync = tg::sync::Id::with_runner(runner);
 		match priority {
 			Priority::ScheduledCommand | Priority::ShortcutCommand => {
-				tangram_server_core::checkpoint!(server, "runner.process.command.sync.started", sync = %sync).await;
+				tangram_server_core::checkpoint!(server, "runner.process.command.sync.started", runner = %runner).await;
 			},
 			Priority::ScheduledOutcome | Priority::ShortcutOutcome => {
-				tangram_server_core::checkpoint!(server, "runner.process.outcome.sync.started", process = %process, sync = %sync).await;
+				tangram_server_core::checkpoint!(server, "runner.process.outcome.sync.started", process = %process, runner = %runner).await;
 			},
 		}
 		Self::submit_roots(&push.objects, principal, kind, || {
@@ -600,34 +603,6 @@ impl Queue {
 		session: &Session,
 		push: &tangram_index::runner::push::Push,
 	) -> tg::Result<()> {
-		match &push.join {
-			tg::sync::Join::Process(tg::sync::join::Process {
-				id,
-				kind: tg::sync::join::Kind::Command,
-			}) => {
-				let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Command);
-				tangram_server_core::checkpoint!(
-					session.server,
-					"runner.process.command.sync.started",
-					sync = %sync
-				)
-				.await;
-			},
-			tg::sync::Join::Process(tg::sync::join::Process {
-				id,
-				kind: tg::sync::join::Kind::Outcome,
-			}) => {
-				let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Outcome);
-				tangram_server_core::checkpoint!(
-					session.server,
-					"runner.process.outcome.sync.started",
-					process = %id,
-					sync = %sync
-				)
-				.await;
-			},
-			tg::sync::Join::Runner(_) | tg::sync::Join::Attach(_) | tg::sync::Join::Sync(_) => {},
-		}
 		if !push.objects.is_empty() {
 			let nodes = push
 				.objects
@@ -635,16 +610,11 @@ impl Queue {
 				.cloned()
 				.map(|object| object.map(Into::into))
 				.collect();
-			let (join, sync) = match &push.join {
-				tg::sync::Join::Sync(sync) => (None, Some(sync.clone())),
-				join => (Some(join.clone()), None),
-			};
 			let arg = tangram_server_core::process::PushProcessObjectsArg {
 				eager: false,
-				join,
 				location: push.location.clone(),
 				nodes,
-				sync,
+				nonce: push.nonce,
 			};
 			let output = session
 				.server
@@ -657,30 +627,6 @@ impl Queue {
 				.wait()
 				.await
 				.map_err(|error| tg::error!(!error, "the runner push task panicked"))??;
-		}
-		match &push.join {
-			tg::sync::Join::Process(tg::sync::join::Process {
-				kind: tg::sync::join::Kind::Command,
-				..
-			}) => {
-				tangram_server_core::checkpoint!(
-					session.server,
-					"runner.process.command.sync.finished"
-				)
-				.await;
-			},
-			tg::sync::Join::Process(tg::sync::join::Process {
-				id,
-				kind: tg::sync::join::Kind::Outcome,
-			}) => {
-				tangram_server_core::checkpoint!(
-					session.server,
-					"runner.process.outcome.sync.finished",
-					process = %id
-				)
-				.await;
-			},
-			tg::sync::Join::Runner(_) | tg::sync::Join::Attach(_) | tg::sync::Join::Sync(_) => {},
 		}
 
 		Ok(())
@@ -708,12 +654,12 @@ impl Queue {
 			.cloned()
 			.map(|object| object.map(Into::into))
 			.collect();
+		let nonce = tg::Nonce::new();
 		let arg = tangram_server_core::process::PushProcessObjectsArg {
 			eager: false,
-			join: None,
 			location: location.clone(),
 			nodes,
-			sync: None,
+			nonce,
 		};
 		let output = match server
 			.components
@@ -728,14 +674,13 @@ impl Queue {
 			},
 		};
 
-		// Persist the sync so that a restart resumes into the same sync.
-		let persisted_sync = output.sync.clone();
+		// Save the nonce so the runner can resume the push after a restart.
 		let push = tangram_index::runner::push::Push {
-			principal: None,
 			created_at: server.clock.unix_timestamp(),
-			join: tg::sync::Join::Sync(persisted_sync),
 			location: location.clone(),
+			nonce,
 			objects,
+			principal: None,
 		};
 		let put_arg = tangram_index::runner::push::put::Arg {
 			priority,
@@ -819,10 +764,9 @@ impl Queue {
 			.collect();
 		let arg = tangram_server_core::process::PushProcessObjectsArg {
 			eager: false,
-			join: Some(tg::sync::Join::Attach(nonce)),
 			location: location.clone(),
 			nodes,
-			sync: None,
+			nonce,
 		};
 		let output = match server
 			.components
@@ -838,14 +782,13 @@ impl Queue {
 			},
 		};
 
-		// Persist the sync so that a restart resumes into the same sync.
-		let persisted_sync = output.sync.clone();
+		// Save the nonce so the runner can resume the push after a restart.
 		let push = tangram_index::runner::push::Push {
-			principal: None,
 			created_at: server.clock.unix_timestamp(),
-			join: tg::sync::Join::Sync(persisted_sync),
 			location: location.clone(),
+			nonce,
 			objects,
+			principal: None,
 		};
 		let put_arg = tangram_index::runner::push::put::Arg {
 			priority,
@@ -899,8 +842,7 @@ impl Queue {
 
 impl State {
 	fn enqueue(&mut self, item: Pending) {
-		if matches!(&item.kind,Kind::Persisted(entry) if matches!(entry.push.join,tg::sync::Join::Runner(_)))
-		{
+		if matches!(&item.kind,Kind::Persisted(entry) if entry.push.principal.is_some()) {
 			self.shared.push(Reverse(item));
 		} else {
 			self.pending.push(Reverse(item));
@@ -910,10 +852,11 @@ impl State {
 	// A saturated worker pool must not block submissions to an open sync.
 	fn next(&mut self, concurrency: Option<usize>) -> Option<(Pending, bool)> {
 		if concurrency.is_none_or(|limit| self.active < limit)
-			&& self.pending.peek() > self.shared.peek()
+			&& (self.sync.is_none() || self.pending.peek() > self.shared.peek())
 		{
 			self.pending.pop().map(|Reverse(item)| (item, false))
 		} else {
+			self.sync.as_ref()?;
 			self.shared.pop().map(|Reverse(item)| (item, true))
 		}
 	}

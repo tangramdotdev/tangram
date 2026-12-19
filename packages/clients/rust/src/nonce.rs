@@ -1,6 +1,6 @@
 use crate::prelude::*;
 
-/// A nonce that names an attach, so that other requests can locate its process before they know its ID. A nonce is 16 bytes, written with the ID encoding.
+/// A nonce names an attach or sync and uses the ID encoding for its 16 bytes.
 #[derive(
 	Clone,
 	Copy,
@@ -20,7 +20,6 @@ pub struct Nonce([u8; 16]);
 
 impl Nonce {
 	/// Generate a new nonce.
-	#[expect(clippy::new_without_default)]
 	#[must_use]
 	pub fn new() -> Self {
 		Self(uuid::Uuid::now_v7().into_bytes())
@@ -29,6 +28,12 @@ impl Nonce {
 	#[must_use]
 	pub fn as_bytes(&self) -> &[u8; 16] {
 		&self.0
+	}
+}
+
+impl Default for Nonce {
+	fn default() -> Self {
+		Self::new()
 	}
 }
 

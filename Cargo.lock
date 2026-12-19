@@ -11020,7 +11020,6 @@ dependencies = [
  "hyper-util",
  "io-uring",
  "libc",
- "moka",
  "num",
  "opentelemetry",
  "rand 0.10.5",
@@ -11936,13 +11935,17 @@ dependencies = [
 name = "tangram_server_verify"
 version = "0.0.0"
 dependencies = [
+ "async-channel",
  "futures",
+ "moka",
  "num",
+ "tangram_cache",
  "tangram_client",
  "tangram_futures",
  "tangram_index",
  "tangram_server_core",
  "tokio",
+ "tokio-stream",
  "tracing",
 ]
 

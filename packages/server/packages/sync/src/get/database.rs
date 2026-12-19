@@ -53,7 +53,7 @@ impl Component {
 		session: &Session,
 		graph: &Arc<Mutex<Graph>>,
 		arg: &tg::sync::Arg,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 	) -> tg::Result<()> {
 		let force = arg.force;
 
@@ -146,7 +146,7 @@ impl Component {
 		arg: &tg::sync::Arg,
 		tag_permissions: &BTreeMap<tg::tag::Id, Vec<tg::authorization::Permission>>,
 		touched_at: i64,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 	) -> tg::Result<ControlFlow<BTreeSet<tg::Specifier>>> {
 		let force = arg.force;
 		let public = Self::sync_get_database_public_tags(arg, nodes)?;
@@ -532,7 +532,7 @@ impl Component {
 		nodes: &[tg::sync::PutNodeMessage],
 		force: bool,
 		public: &BTreeSet<tg::tag::Id>,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 	) -> tg::Result<(
 		Specifiers,
 		BTreeMap<tg::Id, tg::Specifier>,
@@ -642,12 +642,13 @@ impl Component {
 
 		// Authorize the writes.
 		for authorizations in authorizations.chunks(batch_size) {
-			let args = authorizations
-				.iter()
-				.map(|(resource, _, permissions)| (resource.clone(), *permissions))
-				.collect::<Vec<_>>();
-			let outputs = session.authorize_batch(args, Some(sync)).await?;
-			tangram_server_core::authorization::check_exhaustion(&outputs)?;
+			let args = authorizations.iter().map(|(resource, _, permissions)| {
+				tangram_server_core::verify::Arg::new(resource.clone())
+					.required(*permissions)
+					.current_sync(Some(sync))
+			});
+			let outputs = session.verify_batch(args).await?;
+			tangram_server_core::verify::check_exhaustion(&outputs)?;
 			for ((resource, allow_unclaimed, permissions), output) in
 				std::iter::zip(authorizations, outputs)
 			{

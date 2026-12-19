@@ -160,7 +160,12 @@ impl Component {
 		let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
 		let resource = tg::Referent::with_node(tg::Selector::Id(id.clone()));
 		let output = session
-			.authorize_with_exhaustive(resource, permission, exhaustive)
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(permission)
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.await?;
 		let authorized = output.permissions.contains(permission);
 

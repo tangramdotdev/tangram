@@ -302,7 +302,12 @@ impl Component {
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
 		let permissions = session
-			.authorize_with_exhaustive(resource, permission, exhaustive)
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(permission)
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.await?
 			.check_exhaustion()?;
 		if !permissions.permissions.contains(permission) {

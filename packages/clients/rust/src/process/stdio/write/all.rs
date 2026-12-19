@@ -25,7 +25,7 @@ struct Pending {
 
 pub(crate) async fn all<I: tg::Instance>(
 	instance: &I,
-	process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+	process: &tg::Either<tg::Nonce, tg::process::Id>,
 	arg: Arg,
 	mut input: BoxStream<'static, tg::Result<Input>>,
 ) -> tg::Result<()> {

@@ -39,9 +39,6 @@ pub enum Subject {
 	Sandbox(tg::sandbox::Id),
 
 	#[display("{_0}")]
-	Sync(tg::sync::Id),
-
-	#[display("{_0}")]
 	Tag(tg::tag::Id),
 
 	#[display("{_0}")]
@@ -94,9 +91,6 @@ impl std::str::FromStr for Subject {
 		if let Ok(id) = s.parse::<tg::sandbox::Id>() {
 			return Ok(Self::Sandbox(id));
 		}
-		if let Ok(id) = s.parse::<tg::sync::Id>() {
-			return Ok(Self::Sync(id));
-		}
 		if let Ok(id) = s.parse::<tg::tag::Id>() {
 			return Ok(Self::Tag(id));
 		}
@@ -117,7 +111,7 @@ impl Subject {
 			Self::Root => Ok(tg::Principal::Root),
 			Self::Runner(id) => Ok(tg::Principal::Runner(id.clone())),
 			Self::Sandbox(id) => Ok(tg::Principal::Sandbox(id.clone())),
-			Self::Sync(_) | Self::Tag(_) => Err(tg::error!("invalid principal")),
+			Self::Tag(_) => Err(tg::error!("invalid principal")),
 			Self::User(id) => Ok(tg::Principal::User(id.clone())),
 		}
 	}

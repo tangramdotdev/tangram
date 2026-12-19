@@ -12,6 +12,8 @@ async fn a_runner_belongs_to_the_scheduler_that_it_first_connects_to() {
 	};
 	index.write(arg).await.unwrap().unwrap();
 
+	let sync = index.try_get_runner(&first.id).await.unwrap().unwrap().sync;
+
 	// A binding to another scheduler is rejected, and one with the same scheduler is accepted.
 	let other = tangram_index::runner::put::Arg {
 		scheduler: tg::scheduler::Id::new(),
@@ -27,6 +29,7 @@ async fn a_runner_belongs_to_the_scheduler_that_it_first_connects_to() {
 	index.write(arg).await.unwrap().unwrap();
 	let runner = index.try_get_runner(&first.id).await.unwrap().unwrap();
 	assert_eq!(runner.scheduler, Some(first.scheduler));
+	assert_eq!(runner.sync, sync);
 }
 
 #[tokio::test]
@@ -65,10 +68,7 @@ async fn runner_pushes_order_by_priority_and_sequence() {
 	let make_push = |created_at: i64| tangram_index::runner::push::Push {
 		principal: None,
 		created_at,
-		join: tg::sync::Join::Process(tg::sync::join::Process {
-			id: tg::process::Id::new(),
-			kind: tg::sync::join::Kind::Outcome,
-		}),
+		nonce: tg::Nonce::new(),
 		location: location.clone(),
 		objects: Vec::new(),
 	};
@@ -164,10 +164,7 @@ async fn clean_respects_oldest_pending_runner_push() {
 		push: tangram_index::runner::push::Push {
 			principal: None,
 			created_at: 100,
-			join: tg::sync::Join::Process(tg::sync::join::Process {
-				id: tg::process::Id::new(),
-				kind: tg::sync::join::Kind::Outcome,
-			}),
+			nonce: tg::Nonce::new(),
 			location: tg::Location::Remote(tg::location::Remote {
 				name: "default".to_owned(),
 				region: None,

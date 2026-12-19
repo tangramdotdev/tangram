@@ -153,7 +153,11 @@ impl Indexer {
 				continue;
 			}
 			let requested = requested_permissions(&root.node)?;
-			let output = match session.authorize(root.clone(), requested).boxed().await {
+			let output = match session
+				.verify(tangram_server_core::verify::Arg::new(root.clone()).required(requested))
+				.boxed()
+				.await
+			{
 				Ok(output) => output,
 				Err(source) => {
 					error.get_or_insert(source);

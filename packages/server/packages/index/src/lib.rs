@@ -11,7 +11,6 @@ mod runner;
 mod sandbox;
 mod scheduler;
 mod secret;
-mod sync;
 mod tag;
 mod usage;
 mod user;

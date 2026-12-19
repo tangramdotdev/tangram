@@ -121,7 +121,7 @@ pub trait Component: crate::Component {
 		&self,
 		session: &Session,
 		location: tg::Location,
-		nonce: tg::process::Nonce,
+		nonce: tg::Nonce,
 		objects: Vec<tg::Referent<tg::object::Id>>,
 	) -> tokio::sync::oneshot::Receiver<tg::Result<()>>;
 

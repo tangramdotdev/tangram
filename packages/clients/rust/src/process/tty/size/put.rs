@@ -23,7 +23,7 @@ pub struct Arg {
 impl tg::Session {
 	pub async fn try_set_process_tty_size(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: Arg,
 	) -> tg::Result<Option<()>> {
 		let method = http::Method::PUT;
