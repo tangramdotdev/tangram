@@ -5,6 +5,7 @@ use ../../util/archive.nu *
 skip_test --cloud
 let archive = spawn_archive
 let local = server spawn --cloud --config {
+	advanced: { multi_server: false },
 	archive: $archive.config,
 	checkouts: false,
 	object: { put_timeout: 5 },
