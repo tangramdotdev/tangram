@@ -40,9 +40,8 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub checksum: Option<tg::Checksum>,
 
-	#[serde_as(as = "tg::referent::Either")]
 	#[tangram_serialize(id = 3)]
-	pub command: tg::Referent<tg::Either<CommandArg, tg::command::Id>>,
+	pub command: tg::Either<CommandArg, tg::command::Id>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
@@ -51,6 +50,10 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
+
+	#[serde(default, skip_serializing_if = "is_default")]
+	#[tangram_serialize(default, id = 16, skip_serializing_if = "is_default")]
+	pub name: tg::process::Name,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
@@ -205,23 +208,6 @@ where
 	let sandboxed = sandbox.is_some();
 
 	let host = arg.host;
-	let mut command_arg_ = None;
-	let mut command_ = None;
-	let mut options = tg::referent::Options::default();
-	if let Some(command) = arg.command {
-		options = command.options;
-		match command.node {
-			tg::Either::Left(command) => {
-				command_arg_.replace(command);
-			},
-			tg::Either::Right(command) => {
-				command_.replace(command);
-			},
-		}
-	}
-	if let Some(name) = arg.name {
-		options.name.replace(name);
-	}
 	let executable = arg.executable;
 	let checksum = arg.checksum;
 	let (process_stdin, command_stdin) = match arg.stdin {
@@ -236,26 +222,28 @@ where
 
 	let mut command_has_cwd = false;
 	let mut env = BTreeMap::new();
-	let mut builder = if let Some(command_arg_) = command_arg_ {
-		command_has_cwd = command_arg_.cwd.is_some();
-		env = command_arg_
-			.env
-			.iter()
-			.map(|(key, value)| {
-				Ok((
-					key.clone(),
-					tg::command::Value::try_from_data(value.clone())?,
-				))
-			})
-			.collect::<tg::Result<_>>()?;
-		tg::command::Builder::try_with_spawn_arg(command_arg_)?
-	} else if let Some(command_) = command_ {
-		let object = command_.object_with_instance(instance).await?;
-		command_has_cwd = object.cwd.is_some();
-		env = object.env.clone();
-		tg::command::Builder::with_object(&object)
-	} else {
-		tg::Command::builder()
+	let mut builder = match arg.command {
+		Some(tg::Either::Left(command)) => {
+			command_has_cwd = command.cwd.is_some();
+			env = command
+				.env
+				.iter()
+				.map(|(key, value)| {
+					Ok((
+						key.clone(),
+						tg::command::Value::try_from_data(value.clone())?,
+					))
+				})
+				.collect::<tg::Result<_>>()?;
+			tg::command::Builder::try_with_spawn_arg(command)?
+		},
+		Some(tg::Either::Right(command)) => {
+			let object = command.object_with_instance(instance).await?;
+			command_has_cwd = object.cwd.is_some();
+			env = object.env.clone();
+			tg::command::Builder::with_object(&object)
+		},
+		None => tg::Command::builder(),
 	};
 
 	let args = arg.args.into_iter().map(tg::command::Value::String);
@@ -324,7 +312,7 @@ where
 	let objects = tg::Value::Array(objects);
 	objects.store_with_instance(instance).await?;
 	let command_arg = builder.build_spawn_arg()?;
-	let command = tg::Referent::new(tg::Either::Left(command_arg), options);
+	let command = tg::Either::Left(command_arg);
 
 	let spawn_arg = tg::process::spawn::Arg {
 		cache_location: arg.cache_location,
@@ -333,6 +321,7 @@ where
 		command,
 		debug: normalize_debug(arg.debug),
 		location: arg.location,
+		name: arg.name,
 		parent: None,
 		public: arg.public,
 		retry: arg.retry,
@@ -524,7 +513,7 @@ impl<O: 'static> tg::Process<O> {
 				|| stderr_is_foreground_controlling_tty);
 		arg.tty = tty.map(tg::Either::Right);
 		if arg.stdin.is_tty() || arg.stdout.is_tty() || arg.stderr.is_tty() {
-			match &mut arg.command.node {
+			match &mut arg.command {
 				tg::Either::Left(command) => {
 					add_tty_env_data(&mut command.env);
 				},
@@ -590,6 +579,7 @@ impl<O: 'static> tg::Process<O> {
 		.collect();
 
 		// Attach.
+		let name = arg.name.clone();
 		let arg = tg::process::attach::Arg {
 			lease: None,
 			location,
@@ -640,6 +630,7 @@ impl<O: 'static> tg::Process<O> {
 			instance,
 			lease: output.lease,
 			location: Arc::new(RwLock::new(location.map(Into::into))),
+			name,
 			outcome: Mutex::new(outcome),
 			owned,
 			state: RwLock::new(None),
@@ -673,7 +664,7 @@ impl<O: 'static> tg::Process<O> {
 			));
 		}
 
-		let command = match &arg.command.node {
+		let command = match &arg.command {
 			tg::Either::Left(command) => {
 				let host = command
 					.host
@@ -825,6 +816,7 @@ impl<O: 'static> tg::Process<O> {
 			instance: None,
 			lease: None,
 			location: Arc::new(RwLock::new(None)),
+			name: arg.name,
 			outcome: Mutex::new(None),
 			owned: std::sync::atomic::AtomicBool::new(true),
 			state: RwLock::new(None),

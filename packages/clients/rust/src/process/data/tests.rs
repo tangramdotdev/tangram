@@ -63,6 +63,43 @@ fn absent_and_null_outputs_roundtrip() {
 	}
 }
 
+#[test]
+fn child_handles_preserve_the_spawn_name_and_cache_hit() {
+	let mut data = process_data();
+	let id = tg::process::Id::new();
+	let name = tg::process::Name {
+		custom: Some("compile".into()),
+		id: Some(tg::file::Id::new(b"source").into()),
+		path: Some("src/main.ts".into()),
+		tag: Some("compiler".parse().unwrap()),
+	};
+	let location = tg::Location::Remote(tg::location::Remote {
+		name: "cloud".into(),
+		region: None,
+	});
+	let child = Child {
+		cached: true,
+		id: id.clone(),
+		location: Some(location.clone()),
+		name: name.clone(),
+	};
+	data.children = Some(vec![child]);
+	let state = tg::process::State::try_from(data).unwrap();
+	let child = &state.children.as_ref().unwrap()[0];
+	assert_eq!(child.cached(), Some(true));
+	assert_eq!(child.name(), &name);
+	assert_eq!(child.id().unwrap_right(), &id);
+	assert_eq!(child.location().unwrap().to_location(), Some(location));
+	let data = state.to_data().without_location();
+	let bytes = tangram_serialize::to_vec(&data).unwrap();
+	let data: Data = tangram_serialize::from_slice(&bytes).unwrap();
+	let child = &data.children.unwrap()[0];
+	assert_eq!(child.name, name);
+	assert_eq!(child.id, id);
+	assert!(child.cached);
+	assert_eq!(child.location, None);
+}
+
 fn process_data() -> Data {
 	let value = serde_json::json!({
 		"command": tg::command::Id::new(b"command"),

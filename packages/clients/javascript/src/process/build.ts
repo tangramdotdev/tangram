@@ -37,11 +37,7 @@ export let builder = (...args: any): any => {
 		typeof args[0] === "function" &&
 		!(args[0] instanceof tg.Command.Builder)
 	) {
-		let command = tg.Command.javascriptArg(args[0], args.slice(1)).then(
-			(command) => ({
-				command,
-			}),
-		);
+		let command = tg.Command.javascriptArg(args[0], args.slice(1));
 		return new tg.Process.Builder("run", firstArg, command).validate(validate);
 	} else if (Array.isArray(args[0]) && "raw" in args[0]) {
 		let strings = args[0] as TemplateStringsArray;

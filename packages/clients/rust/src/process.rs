@@ -16,6 +16,7 @@ pub use self::{
 	id::Id,
 	lease::Lease,
 	metadata::Metadata,
+	name::Name,
 	outcome::Outcome,
 	run::{run, run_with_instance},
 	signal::Signal,
@@ -46,6 +47,7 @@ pub mod lease;
 pub mod list;
 pub mod log;
 pub mod metadata;
+pub mod name;
 pub mod outcome;
 pub mod put;
 pub mod run;
@@ -68,7 +70,7 @@ pub struct Arg {
 	pub cache_location: Option<tg::location::Arg>,
 	pub cached: Option<bool>,
 	pub checksum: Option<tg::Checksum>,
-	pub command: Option<tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::Command>>>,
+	pub command: Option<tg::Either<tg::process::spawn::CommandArg, tg::Command>>,
 	pub cpu: Option<tg::sandbox::Cpu>,
 	pub cwd: Option<PathBuf>,
 	pub debug: Option<tg::Either<bool, tg::process::Debug>>,
@@ -79,7 +81,7 @@ pub struct Arg {
 	pub location: Option<tg::location::Arg>,
 	pub memory: Option<tg::sandbox::Resource<u64>>,
 	pub mounts: Vec<tg::sandbox::Mount>,
-	pub name: Option<String>,
+	pub name: tg::process::Name,
 	pub network: Option<tg::sandbox::Network>,
 	pub owner: Option<tg::Principal>,
 	pub ports: Vec<tg::sandbox::Port>,

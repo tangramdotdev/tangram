@@ -43,7 +43,7 @@ checkpoint wait $write | ignore
 
 # Get the child from its parent's holder once the parent spawns it.
 let children = ^timeout 30s tg --url $remote.url --token $root_token process children --no-timeout --length 1 $parent | from json
-let child = $children | first | get process | split row '?' | first
+let child = $children | first | get id
 
 # Read the child's stdout from the start.
 let output = timeout 30s tg --url $remote.url --token $root_token process stdio read --stream stdout --length 6 --no-timeout $child | complete

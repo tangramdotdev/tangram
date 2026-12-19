@@ -68,7 +68,7 @@ tg --url $local_owner.url --token $root_token checkpoint unwatch process.control
 tg --url $local_owner.url --token $root_token checkpoint unwatch process.get.index $index_watch
 let output = job recv --tag $get_job --timeout 10sec
 success $output "the request must recover from the unavailable control response using the completed index"
-let children = $output.stdout | from json | each { get process | split row '?' | first }
+let children = $output.stdout | from json | each { get id }
 assert equal ($children | length) 1
 assert equal (tg --url $local_owner.url --token $root_token wait $children.0 | from json | get output) child
 tg --url $local_owner.url --token $root_token checkpoint unwatch process.get.control $control_watch

@@ -27,7 +27,7 @@ let child = 'pcs_00081061050r3gg28a1c60t3gf20'
 let parent = 'pcs_00081061050r3gg28a1c60t3gf40'
 let data = { children: [], command: $command, error: $error, created_at: 0, exit: 0, finished_at: 1, host: 'x86_64-linux', log: $log, output: { kind: object, value: $output }, status: finished }
 put-process $socket $root $child $data
-put-process $socket $root $parent ($data | upsert children [{ cached: false, process: $child }])
+put-process $socket $root $parent ($data | upsert children [{ cached: false, id: $child }])
 for permission in [process_node process_node_command_objects process_node_output_objects] {
 	tg --token $root grant $reader.user.id $permission $parent | ignore
 }
@@ -35,13 +35,13 @@ tg --token $root grant $owner.user.id process_parent $parent | ignore
 tg --token $root index --database
 
 let inline = 'pcs_00081061050r3gg28a1c60t3gf60'
-let inline_command = { node: {
+let inline_command = {
 	args: [{ kind: value, value: { kind: object, value: $output } }],
 	env: { INPUT: { kind: value, value: { kind: object, value: $output } } },
 	executable: { path: '/bin/true' },
 	host: 'x86_64-linux',
 	stdin: $log,
-} }
+}
 put-process $socket $root $inline ($data | upsert command $inline_command)
 tg --token $root grant $owner.user.id process_parent $inline | ignore
 server stop $local
@@ -77,8 +77,8 @@ success (tg --token $owner.token get --bytes $result.data.command | complete) 't
 success (tg --token $owner.token get --bytes $result.data.output.value | complete) 'the derived output permission must work without a permission search'
 
 let result = get-process $socket $owner.token $inline
-for referent in [$result.data.command.node.args.0.value.value $result.data.command.node.env.INPUT.value.value] {
+for referent in [$result.data.command.args.0.value.value $result.data.command.env.INPUT.value.value] {
 	success (tg --token $owner.token get --depth inf $referent | complete) 'inline command object references must authorize their subtrees'
 }
-let stdin = $result.data.command.node.stdin
+let stdin = $result.data.command.stdin
 success (tg --token $owner.token cat $stdin | complete) 'the inline command stdin must authorize its blob'

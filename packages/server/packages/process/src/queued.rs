@@ -3,6 +3,7 @@ use {
 	futures::FutureExt as _,
 	tangram_client::prelude::*,
 	tangram_server_core::{Server, Session},
+	tg::process::data::CommandExt as _,
 };
 
 impl Component {
@@ -30,18 +31,17 @@ impl Component {
 
 		// Include the child link with the queued data so the link cannot make the child visible before its data.
 		let parent = process.parent.clone().filter(|_| process.link_parent);
-		let (account, options) = if parent.is_some() {
+		let (account, name) = if parent.is_some() {
 			let account = session
 				.server
 				.components
 				.usage
 				.usage_account(session, &process.data.creator)
 				.await?;
-			let mut options = process.options.clone();
-			options.clear_location();
-			(account, options)
+			let name = process.name.clone();
+			(account, name)
 		} else {
-			(None, tg::referent::Options::default())
+			(None, tg::process::Name::default())
 		};
 
 		// Create the record.
@@ -63,7 +63,7 @@ impl Component {
 			location: Some(location),
 			log: None,
 			metadata: tg::process::Metadata::default(),
-			options,
+			name,
 			output: None,
 			parent,
 			permissions,

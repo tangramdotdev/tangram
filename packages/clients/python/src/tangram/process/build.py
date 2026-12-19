@@ -48,11 +48,7 @@ def build(*args, **options):
         function_ = args[0]
 
         async def command():
-            return {
-                "command": await Command.python_arg(
-                    function_, function_args, client=client
-                )
-            }
+            return await Command.python_arg(function_, function_args, client=client)
 
         client = options.get("client")
         builder = Builder("run", first_arg, command(), **options).validate(

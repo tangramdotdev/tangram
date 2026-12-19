@@ -37,12 +37,17 @@ for kind in [sandbox process] {
 		tangram.ts: '
 			export default async function () {
 				try {
-					return await tg.build(child).sandbox();
+					return await tg.build(child);
 				} catch {
 					return 42;
 				}
 			}
-			export function child() { return 0; }
+			export async function child() {
+				// Keep the child running until the rejected connection cancels it.
+				while (true) {
+					await tg.sleep(60);
+				}
+			}
 		',
 	}
 	let build = job spawn {

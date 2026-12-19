@@ -54,8 +54,7 @@ impl<O> tg::Process<O> {
 	pub async fn children(
 		&self,
 		options: tg::process::children::get::Options,
-	) -> tg::Result<impl Stream<Item = tg::Result<tg::process::state::Child>> + Send + 'static>
-	{
+	) -> tg::Result<impl Stream<Item = tg::Result<tg::Process>> + Send + 'static> {
 		let instance = tg::instance()?;
 		self.children_with_instance(instance, options).await
 	}
@@ -64,7 +63,7 @@ impl<O> tg::Process<O> {
 		&self,
 		instance: &I,
 		options: tg::process::children::get::Options,
-	) -> tg::Result<impl Stream<Item = tg::Result<tg::process::state::Child>> + Send + 'static>
+	) -> tg::Result<impl Stream<Item = tg::Result<tg::Process>> + Send + 'static>
 	where
 		I: tg::Instance,
 	{
@@ -76,9 +75,7 @@ impl<O> tg::Process<O> {
 	pub async fn try_get_children(
 		&self,
 		options: tg::process::children::get::Options,
-	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::process::state::Child>> + Send + 'static>,
-	> {
+	) -> tg::Result<Option<impl Stream<Item = tg::Result<tg::Process>> + Send + 'static>> {
 		let instance = tg::instance()?;
 		self.try_get_children_with_instance(instance, options).await
 	}
@@ -87,9 +84,7 @@ impl<O> tg::Process<O> {
 		&self,
 		instance: &I,
 		options: tg::process::children::get::Options,
-	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::process::state::Child>> + Send + 'static>,
-	>
+	) -> tg::Result<Option<impl Stream<Item = tg::Result<tg::Process>> + Send + 'static>>
 	where
 		I: tg::Instance,
 	{
@@ -97,7 +92,7 @@ impl<O> tg::Process<O> {
 
 		let arg = tg::process::children::get::Arg {
 			length: options.length,
-			location: location.clone(),
+			location,
 			position: options.position,
 			size: options.size,
 			timeout: options.timeout,
@@ -110,17 +105,15 @@ impl<O> tg::Process<O> {
 		Ok(instance
 			.try_get_process_children(id, arg)
 			.await?
-			.map(move |stream| {
+			.map(|stream| {
 				stream
-					.map_ok(move |chunk| {
-						let location = location.clone();
-
-						stream::iter(chunk.data.into_iter().map(move |data| {
-							let child = tg::process::state::Child::try_from_data(data)?;
-							child.process.inherit_location(location.clone());
-
-							Ok(child)
-						}))
+					.map_ok(|chunk| {
+						stream::iter(
+							chunk
+								.data
+								.into_iter()
+								.map(|data| Ok(tg::Process::from(data))),
+						)
 					})
 					.try_flatten()
 					.boxed()

@@ -365,7 +365,7 @@ impl Index {
 			}
 			let child: tg::process::data::Child = tangram_serialize::from_slice(value)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the process child"))?;
-			if child.process.node != child_id {
+			if child.id != child_id {
 				return Err(tg::error!("the process child value does not match its key"));
 			}
 			children.push(child);
@@ -484,19 +484,13 @@ impl Index {
 			};
 			let child: tg::process::data::Child = tangram_serialize::from_slice(value)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the process child"))?;
-			if child.process.node != child_id {
+			if child.id != child_id {
 				return Err(tg::error!("the process child value does not match its key"));
 			}
-			let child: tg::Referent<tg::Id> = child.process.map(Into::into);
+			let child: tg::Referent<tg::Id> = tg::Referent::new(child.id.into(), child.name.into());
 			children
 				.entry(child.node.clone())
 				.and_modify(|existing: &mut tg::Referent<tg::Id>| {
-					if existing.options.location.is_none() {
-						existing
-							.options
-							.location
-							.clone_from(&child.options.location);
-					}
 					existing.options.inherit(&child.options);
 				})
 				.or_insert(child);

@@ -25,9 +25,9 @@ if TYPE_CHECKING:
     from .directory import Directory
     from .file import File
     from .module import Module
+    from .process import ArgObject as ProcessArgObject
     from .process import Builder as ProcessBuilder
     from .process import Mode
-    from .referent import Referent
     from .symlink import Symlink
     from .value import ValueData, ValueInput, ValueType
 
@@ -291,12 +291,11 @@ class Command(Object, Generic[_Args, _Output]):  # noqa: UP046
         args: Sequence[CommandArgument],
         *,
         client: Client | None = None,
-    ) -> Referent[Command[tuple[ValueType, ...], R]]:
-        from .referent import Referent
-
-        command = await Command.python_arg(function_, args, client=client)
-        node = await Command.new(command.node, client=client)
-        return Referent(node, command.options)
+    ) -> Command[tuple[ValueType, ...], R]:
+        result = await Command.python_arg(function_, args, client=client)
+        return await Command.new(
+            cast(CommandArgObject, result["command"]), client=client
+        )
 
     @staticmethod
     async def python_arg[R: ValueType](
@@ -304,7 +303,7 @@ class Command(Object, Generic[_Args, _Output]):  # noqa: UP046
         args: Sequence[CommandArgument],
         *,
         client: Client | None = None,
-    ) -> Referent[CommandArgObject]:
+    ) -> ProcessArgObject:
         from . import host
         from .module import Module
         from .referent import Referent
@@ -330,7 +329,15 @@ class Command(Object, Generic[_Args, _Output]):  # noqa: UP046
         for name in ("id", "name", "path", "tag"):
             module.referent.options.pop(name, None)
         arg = Command.module_arg(module, target.get("export"), args)
-        return Referent(arg, options)
+        return {
+            "command": arg,
+            "name": {
+                "custom": options.get("name"),
+                "id": options.get("id"),
+                "path": options.get("path"),
+                "tag": options.get("tag"),
+            },
+        }
 
     @staticmethod
     def module_arg(
@@ -949,8 +956,7 @@ def command(
         function_ = cast("Callable[..., Unresolved[ValueType]]", args[0])
 
         async def create():
-            referent = await Command.python(function_, function_args, client=client)
-            return referent.node
+            return await Command.python(function_, function_args, client=client)
 
         builder = CommandBuilder(create(), client=client, **options)
         function_args = capture(args[1:], builder._memo)

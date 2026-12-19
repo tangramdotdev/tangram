@@ -116,7 +116,7 @@ impl Component {
 		};
 
 		// Inherit the host from the authenticated parent without resolving a destination default.
-		if let tg::Either::Left(command) = &mut arg.command.node
+		if let tg::Either::Left(command) = &mut arg.command
 			&& command.host.is_none()
 		{
 			command.host = authenticated_process
@@ -192,8 +192,8 @@ impl Component {
 	fn spawn_process_resolve_command(
 		session: &Session,
 		arg: &mut tg::process::spawn::Arg,
-	) -> tg::Result<tg::Referent<tg::command::Id>> {
-		let id = match &mut arg.command.node {
+	) -> tg::Result<tg::command::Id> {
+		let id = match &mut arg.command {
 			tg::Either::Left(command_arg) => {
 				let host = command_arg
 					.host
@@ -206,10 +206,7 @@ impl Component {
 			},
 			tg::Either::Right(id) => id.clone(),
 		};
-		let options = arg.command.options.clone();
-		let command = tg::Referent::new(id, options);
-
-		Ok(command)
+		Ok(id)
 	}
 
 	pub(super) async fn try_spawn_process_inner(
@@ -590,17 +587,14 @@ impl Component {
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
 	) -> tg::Result<bool> {
-		let host = match &arg.command.node {
+		let host = match &arg.command {
 			tg::Either::Left(command_arg) => command_arg
 				.host
 				.clone()
 				.or_else(|| session.server.config.process.spawn.host.clone())
 				.unwrap_or_else(|| tg::host::current().to_owned()),
-			tg::Either::Right(id) => {
-				let command = tg::Referent::new(id.clone(), arg.command.options.clone());
-				let (host, _) = self
-					.spawn_process_get_command(session, arg, &command)
-					.await?;
+			tg::Either::Right(_) => {
+				let (host, _) = self.spawn_process_get_command(session, arg).await?;
 				host
 			},
 		};
@@ -697,7 +691,7 @@ impl Component {
 		};
 		let mut lease_guard = lease::LeaseGuard::new(session, &output);
 
-		output.command = Some(command.node);
+		output.command = Some(command);
 
 		// Cache permissions for the local outcome.
 		Self::cache_spawn_outcome_permissions(session, &mut output).await?;
@@ -853,9 +847,9 @@ impl Component {
 	}
 
 	pub(super) fn spawn_process_command_objects(
-		command: &tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
+		command: &tg::Either<tg::process::spawn::CommandArg, tg::command::Id>,
 	) -> tg::Result<Vec<tg::Referent<tg::object::Id>>> {
-		let objects = match &command.node {
+		let objects = match &command {
 			tg::Either::Left(command) => Self::spawn_process_command_referents(command)?,
 			tg::Either::Right(id) => vec![tg::Referent::with_node(id.clone().into())],
 		};
@@ -879,7 +873,7 @@ impl Component {
 	}
 
 	pub(super) fn update_spawn_process_arg_for_location(arg: &mut tg::process::spawn::Arg) {
-		if let tg::Either::Left(command) = &mut arg.command.node {
+		if let tg::Either::Left(command) = &mut arg.command {
 			*command = command.clone().without_location();
 		}
 		if let Some(tg::Either::Right(sandbox)) = &mut arg.sandbox {

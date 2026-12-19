@@ -19,7 +19,7 @@ let first = tg build --detach --verbose $"($path)#first" | from json
 let first_output = tg output $first.process | complete
 failure $first_output
 
-let first_child = tg process children $first.process | from json | get 0.process
+let first_child = tg process children $first.process | from json | get 0.id
 let first_error = tg get $first_child | from json | get error
 let first_error_pretty = tg get $first_error --pretty
 snapshot --normalize-ids --redact $path $first_error_pretty '
@@ -51,5 +51,5 @@ let second = tg build --detach --verbose $"($path)#second" | from json
 let second_output = tg output $second.process | complete
 failure $second_output
 
-let second_child = tg process children $second.process | from json | get 0.process
+let second_child = tg process children $second.process | from json | get 0.id
 assert not equal $first_child $second_child "The internal error should not be reused as a cache hit."

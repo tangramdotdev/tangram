@@ -30,12 +30,12 @@ let path = artifact {
 
 let first = tg build --detach --verbose $"($path)#first" | from json
 success (tg wait $first.process | complete)
-let first_middle = tg process children $first.process | from json | get 0.process
-let first_leaf = tg process children $first_middle | from json | get 0.process
+let first_middle = tg process children $first.process | from json | get 0.id
+let first_leaf = tg process children $first_middle | from json | get 0.id
 
 let second = tg build --detach --verbose $"($path)#second" | from json
 success (tg wait $second.process | complete)
-let second_middle = tg process children $second.process | from json | get 0.process
-let second_leaf = tg process children $second_middle | from json | get 0.process
+let second_middle = tg process children $second.process | from json | get 0.id
+let second_leaf = tg process children $second_middle | from json | get 0.id
 
 assert equal $first_leaf $second_leaf "the nested child should be reused across anonymous builds without a permission search"

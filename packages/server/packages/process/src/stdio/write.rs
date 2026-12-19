@@ -3,7 +3,7 @@ use {
 	futures::{
 		FutureExt as _, StreamExt as _, TryStreamExt as _,
 		future::{self, BoxFuture},
-		stream::BoxStream,
+		stream::{self, BoxStream, FuturesUnordered},
 	},
 	std::{ops::ControlFlow, time::Duration},
 	tangram_client::prelude::*,
@@ -18,6 +18,7 @@ use {
 	},
 	tangram_server_core::Session,
 	tg::process::stdio::write::{Data, Output},
+	tokio::sync::oneshot,
 	tokio_stream::wrappers::ReceiverStream,
 };
 
@@ -26,19 +27,20 @@ mod relay;
 #[cfg(test)]
 mod tests;
 
-pub(crate) struct TryWriteProcessStdioLocalArg<'a> {
-	pub(crate) id: &'a tg::process::Id,
-	pub(crate) input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
-	pub(crate) open: Option<String>,
-	pub(crate) stopper: Option<Stopper>,
-	pub(crate) streams: &'a [tg::process::stdio::Stream],
+type InputStream = BoxStream<'static, tg::Result<Data>>;
+type OutputStream = BoxStream<'static, tg::Result<Output>>;
+type Attempt<T> = tg::Result<ControlFlow<Option<T>, tg::Error>>;
+
+struct PendingWrite {
+	output: OutputStream,
+	sender: oneshot::Sender<InputStream>,
 }
 
 struct WriteProcessStdioWithControlArg<'a> {
 	control_sender: Option<tangram_server_process_core::control::local::Local>,
 	data: tg::process::Data,
 	id: &'a tg::process::Id,
-	input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
+	input: InputStream,
 	open: Option<String>,
 	stopper: Option<Stopper>,
 	streams: &'a [tg::process::stdio::Stream],
@@ -48,7 +50,7 @@ struct WriteProcessStdioLocalTaskArg<'a> {
 	control_sender: Option<&'a tangram_server_process_core::control::local::Local>,
 	data: &'a tg::process::Data,
 	id: &'a tg::process::Id,
-	input: BoxStream<'static, tg::Result<Data>>,
+	input: InputStream,
 	open: Option<String>,
 	sender: &'a tokio::sync::mpsc::Sender<tg::Result<Output>>,
 	streams: &'a [tg::process::stdio::Stream],
@@ -66,22 +68,12 @@ impl Component {
 		session: &Session,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::stdio::write::stream::Arg,
-		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
-	) -> tg::Result<
-		ControlFlow<
-			Option<BoxStream<'static, tg::Result<tg::process::stdio::write::Output>>>,
-			tg::Error,
-		>,
-	> {
+		input: InputStream,
+	) -> Attempt<OutputStream> {
 		// Resolve the process, claiming the attach's open for the write.
 		let mut process = process.clone();
 		let Some(output) = self
-			.try_resolve_process(
-				session,
-				&mut process,
-				&mut arg.location,
-				&arg.streams.clone(),
-			)
+			.try_resolve_process(session, &mut process, &mut arg.location, &arg.streams)
 			.await?
 		else {
 			return Ok(ControlFlow::Break(None));
@@ -102,46 +94,65 @@ impl Component {
 		} else {
 			input
 		};
-		// Write to the one location that the arg names, with `try_write_process_stdio_region` or `try_write_process_stdio_remote` rather than `_regions` and `_remotes`, because a write consumes its input, which cannot be offered to several locations at once or resent to another after one has taken it.
-		let location = session.local_location(arg.location.as_ref())?;
-		let output = match location {
-			tg::Location::Local(tg::location::Local {
-				region: Some(region),
-			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
-				self.try_write_process_stdio_region(session, process, &arg, input, region)
-					.await?
-			},
-			tg::Location::Local(_) => {
-				let Some(id) = &id else {
-					return Ok(ControlFlow::Break(None));
-				};
-				let output = if let Some(relay) = arg.id.as_deref() {
-					self.write_process_stdio_relay_local(session, id, relay, &arg.streams, input)?
-				} else if stdin {
-					let arg = TryWriteProcessStdioLocalArg {
-						id,
-						input,
-						open,
-						stopper: session.context.stopper.clone(),
-						streams: &arg.streams,
-					};
-					self.try_write_process_stdio_local(session, arg).await?
-				} else {
-					self.try_write_process_stdio_log_local(session, id, &arg.streams, input)
-						.await?
-				};
-				ControlFlow::Break(output)
-			},
-			tg::Location::Remote(tg::location::Remote {
-				name: remote,
-				region,
-			}) => {
-				self.try_write_process_stdio_remote(session, process, &arg, input, remote, region)
-					.await?
-			},
-		};
 
-		Ok(output)
+		let locations = session
+			.locations(arg.location.as_ref())
+			.await
+			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
+		let current = locations.local.as_ref().is_some_and(|local| local.current);
+
+		// Stream immediately to an explicitly selected region or remote.
+		if arg.location.is_some() && !current {
+			match (&locations.local, locations.remotes.as_slice()) {
+				(Some(local), []) if let [region] = local.regions.as_slice() => {
+					return self
+						.try_write_process_stdio_region(session, process, &arg, input, region)
+						.await;
+				},
+				(None, [remote]) => {
+					return self
+						.try_write_process_stdio_remote(session, process, &arg, input, remote)
+						.await;
+				},
+				_ => (),
+			}
+		}
+
+		// Try the local write without a search.
+		if current
+			&& let Some(id) = &id
+			&& let Some(write) = self
+				.try_write_process_stdio_local(session, id, &arg, open.clone(), false)
+				.await?
+		{
+			return Ok(ControlFlow::Break(Some(write.start(input))));
+		}
+
+		// Search locally while trying the regions and then the remotes.
+		let local = async {
+			let (true, Some(id)) = (current, &id) else {
+				return Ok(ControlFlow::Break(None));
+			};
+			let write = self
+				.try_write_process_stdio_local(session, id, &arg, open, true)
+				.await?;
+			Ok(ControlFlow::Break(write))
+		};
+		let regions_and_remotes = async {
+			if let Some(local) = &locations.local {
+				let result = self
+					.try_write_process_stdio_regions(session, process, &arg, &local.regions)
+					.await?;
+				if !matches!(result, ControlFlow::Break(None)) {
+					return Ok(result);
+				}
+			}
+			self.try_write_process_stdio_remotes(session, process, &arg, &locations.remotes)
+				.await
+		};
+		let result = first_write([local.boxed(), regions_and_remotes.boxed()]).await?;
+
+		Ok(result.map_break(|write| write.map(|write| write.start(input))))
 	}
 
 	/// Write through this server's runner if it holds the process, and return the input otherwise.
@@ -150,13 +161,8 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		arg: &tg::process::stdio::write::stream::Arg,
-		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
-	) -> tg::Result<
-		ControlFlow<
-			BoxStream<'static, tg::Result<tg::process::stdio::write::Output>>,
-			BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
-		>,
-	> {
+		input: InputStream,
+	) -> tg::Result<ControlFlow<OutputStream, InputStream>> {
 		let Some(control) = self
 			.try_get_process_control_runner(
 				session,
@@ -182,18 +188,28 @@ impl Component {
 		Ok(ControlFlow::Break(stream))
 	}
 
-	pub(crate) async fn try_write_process_stdio_local(
+	async fn try_write_process_stdio_local(
 		&self,
 		session: &Session,
-		arg: TryWriteProcessStdioLocalArg<'_>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::stdio::write::Output>>>> {
-		let TryWriteProcessStdioLocalArg {
-			id,
-			input,
-			open,
-			stopper,
-			streams,
-		} = arg;
+		id: &tg::process::Id,
+		arg: &tg::process::stdio::write::stream::Arg,
+		open: Option<String>,
+		exhaustive: bool,
+	) -> tg::Result<Option<PendingWrite>> {
+		let (sender, input) = pending_input();
+		let streams = &arg.streams;
+		if let Some(relay) = arg.id.as_deref() {
+			let output =
+				self.write_process_stdio_relay_local(session, id, relay, streams, input)?;
+			return Ok(output.map(|output| PendingWrite { output, sender }));
+		}
+		if !streams.contains(&tg::process::stdio::Stream::Stdin) {
+			let output = self
+				.try_write_process_stdio_log_local(session, id, streams, input)
+				.await?;
+			return Ok(output.map(|output| PendingWrite { output, sender }));
+		}
+
 		let Some(tg::process::get::Output { data, location, .. }) = self
 			.try_get_process_local(
 				session,
@@ -202,7 +218,7 @@ impl Component {
 				false,
 				false,
 				None,
-				true,
+				exhaustive,
 			)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the process"))?
@@ -210,21 +226,28 @@ impl Component {
 			return Ok(None);
 		};
 		if location.as_ref().is_some_and(tg::Location::is_remote)
-			&& streams.contains(&tg::process::stdio::Stream::Stdin)
 			&& get_stdin_destination(&data)? == Destination::Pipe
 		{
 			return Ok(None);
 		}
-		Self::validate_process_stdio_write_streams(streams)?;
+
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Parent,
 		);
 		let resource = tg::Referent::with_node(id.clone());
 		let authorized = session
-			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(permission)
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.await?
 			.check_exhaustion()?;
 		if !authorized.permissions.contains(permission) {
+			if !exhaustive {
+				return Ok(None);
+			}
 			return Err(tg::error!("unauthorized"));
 		}
 		let arg = WriteProcessStdioWithControlArg {
@@ -233,18 +256,18 @@ impl Component {
 			id,
 			input,
 			open,
-			stopper,
+			stopper: session.context.stopper.clone(),
 			streams,
 		};
-		let stream = self.write_process_stdio_with_control(session, arg);
-		Ok(Some(stream))
+		let output = self.write_process_stdio_with_control(session, arg);
+		Ok(Some(PendingWrite { output, sender }))
 	}
 
 	fn write_process_stdio_with_control(
 		&self,
 		session: &Session,
 		arg: WriteProcessStdioWithControlArg<'_>,
-	) -> BoxStream<'static, tg::Result<tg::process::stdio::write::Output>> {
+	) -> OutputStream {
 		let WriteProcessStdioWithControlArg {
 			control_sender,
 			data,
@@ -455,31 +478,43 @@ impl Component {
 		}
 	}
 
+	async fn try_write_process_stdio_regions(
+		&self,
+		session: &Session,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
+		arg: &tg::process::stdio::write::stream::Arg,
+		regions: &[String],
+	) -> Attempt<PendingWrite> {
+		first_write(regions.iter().map(|region| async move {
+			let (sender, input) = pending_input();
+			let result = self
+				.try_write_process_stdio_region(session, process, arg, input, region)
+				.await?;
+			Ok(result.map_break(|output| output.map(|output| PendingWrite { output, sender })))
+		}))
+		.await
+	}
+
 	async fn try_write_process_stdio_region(
 		&self,
 		session: &Session,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: &tg::process::stdio::write::stream::Arg,
-		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
-		region: String,
-	) -> tg::Result<
-		ControlFlow<
-			Option<BoxStream<'static, tg::Result<tg::process::stdio::write::Output>>>,
-			tg::Error,
-		>,
-	> {
+		input: InputStream,
+		region: &str,
+	) -> Attempt<OutputStream> {
 		let client = session
-			.get_region_session_for_process(&region)
+			.get_region_session_for_process(region)
 			.await
 			.map_err(
 				|error| tg::error!(!error, region = %region, "failed to get the region client"),
 			)?;
 		let location = tg::Location::Local(tg::location::Local {
-			region: Some(region.clone()),
+			region: Some(region.to_owned()),
 		});
 		let arg = tg::process::stdio::write::stream::Arg {
 			id: arg.id.clone(),
-			location: Some(location.clone().into()),
+			location: Some(location.into()),
 			streams: arg.streams.clone(),
 		};
 		let output = client
@@ -492,41 +527,58 @@ impl Component {
 		Ok(output)
 	}
 
+	async fn try_write_process_stdio_remotes(
+		&self,
+		session: &Session,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
+		arg: &tg::process::stdio::write::stream::Arg,
+		remotes: &[tangram_server_core::location::Remote],
+	) -> Attempt<PendingWrite> {
+		first_write(remotes.iter().map(|remote| async move {
+			let (sender, input) = pending_input();
+			let result = self
+				.try_write_process_stdio_remote(session, process, arg, input, remote)
+				.await?;
+			Ok(result.map_break(|output| output.map(|output| PendingWrite { output, sender })))
+		}))
+		.await
+	}
+
 	async fn try_write_process_stdio_remote(
 		&self,
 		session: &Session,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: &tg::process::stdio::write::stream::Arg,
-		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
-		remote: String,
-		region: Option<String>,
-	) -> tg::Result<
-		ControlFlow<
-			Option<BoxStream<'static, tg::Result<tg::process::stdio::write::Output>>>,
-			tg::Error,
-		>,
-	> {
+		input: InputStream,
+		remote: &tangram_server_core::location::Remote,
+	) -> Attempt<OutputStream> {
 		let client = session
 			.server
 			.components
 			.remote
-			.get_remote_session_for_process(session, &remote)
+			.get_remote_session_for_process(session, &remote.name)
 			.await
 			.map_err(
-				|error| tg::error!(!error, remote = %remote, "failed to get the remote client"),
+				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
 
 		let arg = tg::process::stdio::write::stream::Arg {
 			id: arg.id.clone(),
-			location: Some(tg::Location::Local(tg::location::Local { region }).into()),
+			location: Some(tg::location::Arg(vec![
+				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
+					regions: remote.regions.clone(),
+				}),
+			])),
 			streams: arg.streams.clone(),
 		};
 		let output = client
 			.try_write_process_stdio(process, arg, input)
 			.await
-			.map_err(|error| tg::error!(!error, remote = %remote, "failed to write stdio"))?
+			.map_err(|error| tg::error!(!error, remote = %remote.name, "failed to write stdio"))?
 			.map_break(|output| output.map(futures::StreamExt::boxed))
-			.map_continue(|error| tg::error!(!error, remote = %remote, "failed to write stdio"));
+			.map_continue(
+				|error| tg::error!(!error, remote = %remote.name, "failed to write stdio"),
+			);
 
 		Ok(output)
 	}
@@ -594,6 +646,40 @@ impl Component {
 
 		Ok(response)
 	}
+}
+
+impl PendingWrite {
+	fn start(self, input: InputStream) -> OutputStream {
+		// A closed writer can already have a final response waiting.
+		self.sender.send(input).ok();
+		self.output
+	}
+}
+
+/// Give each candidate a request body that waits for the selected writer's input.
+fn pending_input() -> (oneshot::Sender<InputStream>, InputStream) {
+	let (sender, receiver) = oneshot::channel::<InputStream>();
+	let input = stream::once(receiver)
+		.filter_map(|result| future::ready(result.ok()))
+		.flatten()
+		.boxed();
+	(sender, input)
+}
+
+/// Keep a failure for the caller only if no destination accepts the write.
+async fn first_write(
+	attempts: impl IntoIterator<Item = impl Future<Output = Attempt<PendingWrite>>>,
+) -> Attempt<PendingWrite> {
+	let mut futures = attempts.into_iter().collect::<FuturesUnordered<_>>();
+	let mut result = Ok(ControlFlow::Break(None));
+	while let Some(next) = futures.next().await {
+		match next {
+			Ok(ControlFlow::Break(Some(_))) => return next,
+			Ok(ControlFlow::Break(None)) => (),
+			Ok(ControlFlow::Continue(_)) | Err(_) => result = next,
+		}
+	}
+	result
 }
 
 fn get_stdin_destination(data: &tg::process::Data) -> tg::Result<Destination> {

@@ -239,7 +239,7 @@ impl Component {
 		// Finish the cached process from another region or remote.
 		let mut output = cached.into_output();
 		let mut lease_guard = LeaseGuard::new(session, &output);
-		output.command = Some(command.node);
+		output.command = Some(command);
 		Self::cache_spawn_outcome_permissions(session, &mut output).await?;
 		self.spawn_process_put_public_permission_if_requested(session, &arg, &output)
 			.await?;
@@ -255,7 +255,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
-		command: &tg::Referent<tg::command::Id>,
+		command: &tg::command::Id,
 		output: Option<Output>,
 		location: Option<&tg::Location>,
 		events: &tokio::sync::mpsc::UnboundedSender<Event>,
@@ -423,7 +423,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
-		command: &tg::Referent<tg::command::Id>,
+		command: &tg::command::Id,
 		location: Option<&tg::Location>,
 		exclude: Option<&tg::process::Id>,
 		events: &tokio::sync::mpsc::UnboundedSender<Event>,
@@ -480,7 +480,7 @@ impl Component {
 		tangram_server_core::checkpoint!(
 			session.server,
 			"process.spawn.cached.region_or_remote",
-			command = %command.node,
+			command = %command,
 		)
 		.await;
 		events.send(Event::Missed).ok();
