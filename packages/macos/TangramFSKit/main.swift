@@ -319,9 +319,8 @@ final class TangramVolume: FSVolume, FSVolume.Operations, FSVolume.OpenCloseOper
 		// Share the LMDB lock through the app group.
 		let cachePosixSemPrefix = options["cache_posix_sem_prefix"] ?? "\(appGroupIdentifier)/lmdb"
 
-		// Read the principal and authorization tokens used to authorize artifacts; an empty principal disables enforcement.
+		// Read the principal used to authorize artifacts; an empty principal disables enforcement.
 		let principal = options["principal"] ?? ""
-		let tokens = options["tokens"] ?? ""
 
 		// Connect to the socket supplied by the server, or fall back to the shared app group socket.
 		let socket: String
@@ -346,20 +345,17 @@ final class TangramVolume: FSVolume, FSVolume.Operations, FSVolume.OpenCloseOper
 				cachePath.withCString { cachePath in
 					cachePosixSemPrefix.withCString { cachePosixSemPrefix in
 						principal.withCString { principal in
-							tokens.withCString { tokens in
-								var config = TgConfig(
-									cache_kind: cacheKind,
-									cache_map_size: cacheMapSize,
-									cache_path: cachePath,
-									cache_posix_sem_prefix: cachePosixSemPrefix,
-									data_directory: dataDirectory,
-									node_eviction_interval_secs: nodeEvictionIntervalSeconds,
-									node_time_to_live_secs: nodeTimeToLiveSeconds,
-									principal: principal,
-									tokens: tokens,
-								)
-								return tg_provider_new(socket, &config, &provider)
-							}
+							var config = TgConfig(
+								cache_kind: cacheKind,
+								cache_map_size: cacheMapSize,
+								cache_path: cachePath,
+								cache_posix_sem_prefix: cachePosixSemPrefix,
+								data_directory: dataDirectory,
+								node_eviction_interval_secs: nodeEvictionIntervalSeconds,
+								node_time_to_live_secs: nodeTimeToLiveSeconds,
+								principal: principal
+							)
+							return tg_provider_new(socket, &config, &provider)
 						}
 					}
 				}

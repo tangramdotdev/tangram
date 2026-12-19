@@ -173,9 +173,6 @@ pub struct TgConfig {
 
 	/// The principal the mount serves, a null-terminated UTF-8 string owned by the caller in the display form of a principal. A null pointer or an empty string leaves the mount unenforced.
 	pub principal: *const c_char,
-
-	/// The authorization tokens the mount holds, a null-terminated UTF-8 string owned by the caller containing a JSON array of authorization tokens. A null pointer or an empty string provides no tokens.
-	pub tokens: *const c_char,
 }
 
 impl From<Status> for i32 {
@@ -249,21 +246,6 @@ fn config_from_c(config: &TgConfig) -> std::result::Result<Config, Status> {
 		}
 	};
 
-	// Parse the tokens.
-	let tokens = if config.tokens.is_null() {
-		Vec::new()
-	} else {
-		// SAFETY: The caller guarantees that this non-null field points to a terminated C string.
-		let tokens = unsafe { CStr::from_ptr(config.tokens) }
-			.to_str()
-			.map_err(|_| Status::InvalidArgument)?;
-		if tokens.is_empty() {
-			Vec::new()
-		} else {
-			serde_json::from_str(tokens).map_err(|_| Status::InvalidArgument)?
-		}
-	};
-
 	// Convert the configuration.
 	let config = Config {
 		cache_kind: match config.cache_kind {
@@ -317,7 +299,6 @@ fn config_from_c(config: &TgConfig) -> std::result::Result<Config, Status> {
 			Duration::from_secs(config.node_time_to_live_secs)
 		},
 		principal,
-		tokens,
 	};
 
 	Ok(config)
@@ -1446,20 +1427,6 @@ mod tests {
 		));
 	}
 
-	#[test]
-	fn config_from_c_rejects_invalid_tokens() {
-		let tokens = CString::new("invalid tokens").unwrap();
-		let config = TgConfig {
-			tokens: tokens.as_ptr(),
-			..config()
-		};
-
-		assert!(matches!(
-			config_from_c(&config),
-			Err(Status::InvalidArgument),
-		));
-	}
-
 	fn config() -> TgConfig {
 		TgConfig {
 			cache_kind: 0,
@@ -1470,7 +1437,6 @@ mod tests {
 			node_eviction_interval_secs: 0,
 			node_time_to_live_secs: 0,
 			principal: std::ptr::null(),
-			tokens: std::ptr::null(),
 		}
 	}
 }

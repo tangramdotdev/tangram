@@ -337,7 +337,6 @@ impl Component {
 			let arg = tg::file::xattrs::Arg {
 				dependencies: (!references.is_empty()).then_some(references.as_slice()),
 				required: &[],
-				token: None,
 			};
 			let result = tg::file::xattrs::write(&path, arg, capabilities);
 			std::fs::set_permissions(&path, metadata.permissions()).map_err(
@@ -586,7 +585,6 @@ impl Component {
 			let xattrs = tg::file::xattrs::Arg {
 				dependencies: (!references.is_empty()).then_some(references.as_slice()),
 				required: &[],
-				token: None,
 			};
 			tg::file::xattrs::write(dst, xattrs, xattr_capabilities)?;
 
