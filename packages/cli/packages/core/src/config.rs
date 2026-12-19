@@ -483,6 +483,14 @@ pub struct Github {
 pub struct Authorization {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<AuthorizationCache>,
+
+	/// Require permission to read objects by ID.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub objects: Option<bool>,
+
+	/// Require permission to read processes by ID. Process control always requires permission.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub processes: Option<bool>,
 }
 
 #[serde_as]

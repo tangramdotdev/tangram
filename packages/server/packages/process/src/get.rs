@@ -381,7 +381,7 @@ impl Component {
 			tg::authorization::permission::process::Permission::Node,
 		);
 		let requested = if descendants {
-			tg::authorization::permission::process::Set::all()
+			Self::process_read_permissions(session)
 		} else {
 			tg::authorization::permission::process::Set::NODE
 		};

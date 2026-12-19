@@ -108,7 +108,7 @@ impl Component {
 		self.verify_cached(session, &mut items, subject, current_sync, search, syncs)
 			.await?;
 		for item in &items {
-			item.cache_indexed(&self.cache, session, subject).await;
+			item.cache_indexed(session, subject).await;
 		}
 
 		if syncs {
@@ -158,7 +158,24 @@ impl Component {
 		items: &mut [Item],
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<()> {
+		let config = &session.server.config.authorization;
 		for item in items.iter_mut() {
+			// Apply unrestricted reads before checking the principal.
+			if (!config.objects || !config.processes)
+				&& matches!(item.resource, tg::Selector::Id(_))
+			{
+				let mut permissions = item.requested.empty_like();
+				for permission in item.requested.iter() {
+					if !config.requires_permission(permission) {
+						permissions.insert(permission.into());
+					}
+				}
+				item.insert_direct(permissions);
+				if permissions.contains(item.requested) {
+					continue;
+				}
+			}
+
 			// Prove the permissions that the principal has on every resource or on its own resource.
 			if subject.is_none()
 				&& (matches!(item.principal, tg::Principal::Root)
@@ -177,7 +194,7 @@ impl Component {
 					|| Self::principal_is_resource(item)
 					|| self.sandbox_owns_process(session, item).await?)
 			{
-				item.insert_all();
+				item.insert_direct(item.requested);
 			}
 		}
 
@@ -826,10 +843,10 @@ impl Item {
 		}
 	}
 
-	fn insert_all(&mut self) {
+	fn insert_direct(&mut self, permissions: tg::authorization::permission::Set) {
 		let output = Authorization {
 			expires_at: None,
-			permissions: self.requested,
+			permissions,
 		};
 		self.proofs.insert(self.requested, output);
 	}
