@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A built file's printed reference carries the authorization to read it, so another user can read the file through the reference but not through its bare ID.
+# A printed reference grants no permissions to another user.
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
@@ -13,11 +13,9 @@ let path = artifact {
 tg --token $alice.token build $path | ignore
 let output = tg --token $alice.token build $path | str trim
 assert equal (tg --token $alice.token read $output) 'Hello, World!'
-assert equal (tg --token $bob.token read $output) 'Hello, World!'
-let id = $output | referent node
-failure (tg --token $bob.token read $id | complete) 'another user should not read the file without its tokens'
+failure (tg --token $bob.token read $output | complete) 'another user cannot read the printed output'
 
-# A reference printed by the JavaScript client for a child build output carries the inherited authorization.
+# The JavaScript client prints the same file ID for a child build.
 let wrapper = artifact {
 	tangram.ts: '
 		export default async () => {
@@ -30,6 +28,6 @@ let wrapper = artifact {
 }
 let printed = tg --token $alice.token build $wrapper | from json
 assert ($printed | str starts-with $'(char --integer 27)[94mfil_')
-assert ($printed | str contains $'(char --integer 27)[0m(char --integer 27)[38;5;244m?')
 let reference = $printed | ansi strip
-assert equal (tg --token $bob.token read $reference) 'Hello, World!'
+assert equal $reference ($output | referent node)
+failure (tg --token $bob.token read $reference | complete) 'another user cannot read the child output'

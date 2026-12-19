@@ -186,9 +186,6 @@ pub(crate) fn permissions_implied_by(
 	permission: tg::authorization::Permission,
 ) -> Vec<tg::authorization::Permission> {
 	let permissions = match permission {
-		tg::authorization::Permission::Sync(_) => vec![tg::authorization::Permission::Sync(
-			tg::authorization::permission::sync::Permission::Join,
-		)],
 		tg::authorization::Permission::Group(_) => vec![
 			tg::authorization::Permission::Group(
 				tg::authorization::permission::group::Permission::Admin,

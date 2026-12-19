@@ -11,6 +11,9 @@ pub mod touch;
 	Clone, Debug, Eq, PartialEq, tangram_serialize::Deserialize, tangram_serialize::Serialize,
 )]
 pub struct Checkout {
+	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
+	pub pointer: Option<tg::graph::data::Pointer>,
+
 	#[tangram_serialize(id = 2)]
 	pub put: [u8; 16],
 

@@ -235,11 +235,11 @@ mod tests {
 	}
 
 	fn sync() -> tangram_index::Write {
-		let arg = tangram_index::sync::put::Arg {
-			expires_at: 0,
-			id: tg::sync::Id::new(),
+		let arg = tangram_index::runner::put::Arg {
+			id: tg::runner::Id::new(),
+			scheduler: tg::scheduler::Id::new(),
 		};
-		tangram_index::Write::PutSync(Box::new(arg))
+		tangram_index::Write::PutRunner(Box::new(arg))
 	}
 
 	async fn push(queue: &Queue, writes: Vec<tangram_index::Write>) {

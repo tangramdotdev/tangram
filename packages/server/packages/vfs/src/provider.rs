@@ -903,7 +903,10 @@ impl Provider {
 			let permission = tangram_server_grant_common::read_permission_for_resource(&id)
 				.map_err(|error| named_node_error(&error))?;
 			let authorized = session
-				.authorize(tg::Selector::Id(id), permission)
+				.verify(
+					tangram_server_core::verify::Arg::new(tg::Selector::Id(id))
+						.required(permission),
+				)
 				.await
 				.map_err(|error| named_node_error(&error))?
 				.permissions
@@ -1343,15 +1346,9 @@ impl Provider {
 		let requested = tg::authorization::permission::Set::from(permission);
 		let output = self
 			.session()
-			.authorize_with_permissions(
-				resource,
-				requested,
-				requested,
-				requested.empty_like(),
-				None,
-			)
+			.verify(tangram_server_core::verify::Arg::new(resource).required(requested))
 			.await
-			.and_then(tangram_server_core::authorization::Output::check_exhaustion)
+			.and_then(tangram_server_core::verify::Output::check_exhaustion)
 			.map_err(|error| Self::map_cache_sync_error(&error))?;
 		if !output.permissions.contains(permission) {
 			return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
@@ -4420,6 +4417,26 @@ impl tangram_server_vfs_core::Provider for Weak {
 	fn set_principal(&self, principal: tg::Principal) {
 		if let Some(provider) = self.upgrade() {
 			provider.set_principal(principal);
+		}
+	}
+
+	fn try_authorize_subtree(&self, id: &tg::artifact::Id) -> Option<i64> {
+		let provider = self.upgrade()?;
+		let artifact = provider.nodes.root_artifact(id);
+		provider
+			.authorize_subtree(&artifact.authority, &id.clone().into())
+			.ok()
+			.flatten()
+	}
+
+	fn try_get_pointer(&self, id: &tg::artifact::Id) -> Option<tg::graph::data::Pointer> {
+		let provider = self.upgrade()?;
+		let artifact = provider.nodes.root_artifact(id);
+		match artifact.data? {
+			tg::artifact::Data::Directory(tg::directory::Data::Pointer(pointer))
+			| tg::artifact::Data::File(tg::file::Data::Pointer(pointer))
+			| tg::artifact::Data::Symlink(tg::symlink::Data::Pointer(pointer)) => Some(pointer),
+			_ => None,
 		}
 	}
 }

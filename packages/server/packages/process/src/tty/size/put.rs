@@ -12,7 +12,7 @@ impl Component {
 	pub(crate) async fn try_set_process_tty_size(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::tty::size::put::Arg,
 	) -> tg::Result<Option<()>> {
 		let mut process = process.clone();
@@ -151,7 +151,12 @@ impl Component {
 		);
 		let resource = tg::Referent::with_node(id.clone());
 		let authorized = session
-			.authorize_with_exhaustive(resource, parent, exhaustive)
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(parent)
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.await?
 			.check_exhaustion()?;
 		if !authorized.permissions.contains(parent) {
@@ -224,7 +229,7 @@ impl Component {
 	async fn try_set_process_tty_size_regions(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		size: tg::process::tty::Size,
 		regions: &[String],
 	) -> tg::Result<Option<()>> {
@@ -254,7 +259,7 @@ impl Component {
 	async fn try_set_process_tty_size_region(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		size: tg::process::tty::Size,
 		region: &str,
 	) -> tg::Result<Option<()>> {
@@ -286,7 +291,7 @@ impl Component {
 	async fn try_set_process_tty_size_remotes(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		size: tg::process::tty::Size,
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<Option<()>> {
@@ -316,7 +321,7 @@ impl Component {
 	async fn try_set_process_tty_size_remote(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		size: tg::process::tty::Size,
 		remote: &tangram_server_core::location::Remote,
 	) -> tg::Result<Option<()>> {
@@ -364,7 +369,7 @@ impl Component {
 
 		// Parse the process.
 		let process = process
-			.parse::<tg::Either<tg::process::Nonce, tg::process::Id>>()
+			.parse::<tg::Either<tg::Nonce, tg::process::Id>>()
 			.map_err(|_| tg::error!(argument, "failed to parse the process"))?;
 
 		// Get the arg.

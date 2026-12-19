@@ -13,7 +13,6 @@ pub enum ResourceKind {
 	Process,
 	Sandbox,
 	Secret,
-	Sync,
 	Tag,
 	User,
 }
@@ -30,7 +29,6 @@ impl ResourceKind {
 			crate::id::Kind::Process => Some(Self::Process),
 			crate::id::Kind::Sandbox => Some(Self::Sandbox),
 			crate::id::Kind::Secret => Some(Self::Secret),
-			crate::id::Kind::Sync => Some(Self::Sync),
 			crate::id::Kind::Tag => Some(Self::Tag),
 			crate::id::Kind::User => Some(Self::User),
 			_ => None,

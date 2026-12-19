@@ -151,7 +151,11 @@ impl Component {
 			tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 		);
 		if session
-			.verify(artifact.clone(), permissions, storage, None)
+			.verify(
+				tangram_server_core::verify::Arg::new(artifact.clone())
+					.required(permissions)
+					.storage(storage),
+			)
 			.await?
 			.check_exhaustion()?
 			.outcome

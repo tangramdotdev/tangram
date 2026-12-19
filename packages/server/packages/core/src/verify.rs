@@ -1,53 +1,76 @@
 use {
 	crate::{
-		Session,
+		Server, Session,
 		authorization::{IntoResource, Outcome},
+		context::Origin,
 	},
 	futures::future::BoxFuture,
-	tangram_client::prelude::*,
+	std::collections::BTreeSet,
+	tangram_client::{
+		authorization::{Subject, permission::Set},
+		prelude::*,
+	},
+	tangram_futures::task::Task,
 };
 
-pub struct Arg {
-	pub permissions: tg::authorization::permission::Set,
-	pub principal: tg::Principal,
-	pub resource: tg::Selector<tg::Id>,
-	pub storage: tg::storage::Set,
-	pub trusted: Option<tg::authorization::permission::Set>,
-}
-
-pub struct VerifyBatchArg<'a> {
-	pub args: Vec<Arg>,
-	pub current_sync: Option<&'a tg::sync::Id>,
-	pub defer_sync_errors: bool,
-	pub required: Option<tg::authorization::permission::Set>,
-	pub search: bool,
-	pub subject: Option<tg::authorization::Subject>,
-}
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Debug)]
-pub struct ProvenSync {
-	pub expires_at: i64,
-	pub root: tg::object::Id,
-	pub subject: tg::authorization::Subject,
-	pub sync: tg::sync::Id,
+pub struct Arg {
+	pub current_sync: Option<tg::sync::Key>,
+	pub ignore_sync_errors: bool,
+	pub optional: Option<Set>,
+	pub required: Option<Set>,
+	pub resource: tg::Selector<tg::Id>,
+	pub search: bool,
+	pub storage: Option<tg::storage::Set>,
+	pub syncs: bool,
 }
 
 #[derive(Clone, Debug)]
 pub struct Output {
 	pub expires_at: Option<i64>,
 	pub outcome: Outcome,
-	pub permissions: tg::authorization::permission::Set,
+	pub permissions: Set,
 	pub storage: tg::storage::Set,
-	pub syncs: Vec<ProvenSync>,
+	pub syncs: Vec<Sync>,
 }
 
-/// The verify component.
+#[derive(Clone, Debug)]
+pub struct Sync {
+	pub expires_at: i64,
+	pub permissions: Set,
+	pub root: Option<tg::object::Id>,
+	pub subject: Subject,
+	pub sync: tg::sync::Key,
+}
+
 pub trait Component: crate::Component {
+	fn start_cache(&self, server: &Server) -> Option<Task<()>>;
+	fn close_cache(&self);
+	fn cache_permissions(
+		&self,
+		key: tangram_cache::permission::Key,
+		entry: tangram_cache::permission::Entry,
+		now: i64,
+	) -> BoxFuture<'_, ()>;
 	fn verify_batch<'a>(
 		&'a self,
 		session: &'a Session,
-		arg: VerifyBatchArg<'a>,
+		args: Vec<(Subject, Arg)>,
 	) -> BoxFuture<'a, tg::Result<Vec<Output>>>;
+}
+
+pub fn check_exhaustion(outputs: &[Output]) -> tg::Result<()> {
+	for output in outputs {
+		if output.outcome == Outcome::Exhausted {
+			return Err(tangram_index::verify::search_exhausted_error(
+				"the permission search exhausted",
+			));
+		}
+	}
+	Ok(())
 }
 
 #[must_use]
@@ -60,194 +83,163 @@ pub fn empty_storage(permissions: tg::authorization::permission::Set) -> tg::sto
 	}
 }
 
+impl Arg {
+	#[must_use]
+	pub fn new(resource: impl IntoResource) -> Self {
+		Self {
+			current_sync: None,
+			ignore_sync_errors: false,
+			optional: None,
+			required: None,
+			resource: resource.into_resource(),
+			search: true,
+			storage: None,
+			syncs: true,
+		}
+	}
+
+	#[must_use]
+	pub fn object_read(resource: impl IntoResource) -> Self {
+		use tg::authorization::{Permission, permission::object::Permission as Object};
+		Self::new(resource)
+			.required(Permission::Object(Object::Node))
+			.optional(Permission::Object(Object::Subtree))
+	}
+
+	#[must_use]
+	pub fn current_sync(mut self, sync: Option<&tg::sync::Key>) -> Self {
+		self.current_sync = sync.cloned();
+		self
+	}
+
+	#[must_use]
+	pub fn ignore_sync_errors(mut self, ignore_sync_errors: bool) -> Self {
+		self.ignore_sync_errors = ignore_sync_errors;
+		self
+	}
+
+	#[must_use]
+	pub fn optional(mut self, permissions: impl Into<Set>) -> Self {
+		self.optional = Some(permissions.into());
+		self
+	}
+
+	#[must_use]
+	pub fn required(mut self, permissions: impl Into<Set>) -> Self {
+		self.required = Some(permissions.into());
+		self
+	}
+
+	#[must_use]
+	pub fn search(mut self, search: bool) -> Self {
+		self.search = search;
+		self
+	}
+
+	#[must_use]
+	pub fn storage(mut self, storage: tg::storage::Set) -> Self {
+		self.storage = Some(storage);
+		self
+	}
+
+	#[must_use]
+	pub fn syncs(mut self, syncs: bool) -> Self {
+		self.syncs = syncs;
+		self
+	}
+}
+
 impl Output {
 	pub fn check_exhaustion(self) -> tg::Result<Self> {
-		if self.outcome == Outcome::Exhausted {
-			return Err(tangram_index::verify::search_exhausted_error(
-				"the permission search exhausted",
-			));
-		}
+		check_exhaustion(std::slice::from_ref(&self))?;
 		Ok(self)
 	}
 
-	pub fn check_authorization_exhaustion(self) -> tg::Result<Self> {
-		if self.outcome == Outcome::Exhausted {
-			return Err(tangram_index::verify::search_exhausted_error(
-				"the permission search exhausted",
-			));
+	pub fn into_result(self) -> tg::Result<Self> {
+		let output = self.check_exhaustion()?;
+		if output.outcome != Outcome::Satisfied {
+			return Err(tg::error!("unauthorized"));
 		}
-		Ok(self)
+		Ok(output)
+	}
+}
+
+impl Sync {
+	#[must_use]
+	pub fn to_cache(&self) -> tangram_cache::permission::Sync {
+		tangram_cache::permission::Sync {
+			nonce: self.sync.nonce,
+			principal: self.sync.principal.clone(),
+			root: self.root.clone(),
+			subject: self.subject.clone(),
+		}
+	}
+}
+
+impl Server {
+	pub async fn verify(&self, origin: Origin, subject: Subject, arg: Arg) -> tg::Result<Output> {
+		let mut outputs = self.verify_batch(origin, [(subject, arg)]).await?;
+		Ok(outputs.pop().unwrap())
+	}
+
+	pub async fn verify_batch(
+		&self,
+		origin: Origin,
+		args: impl IntoIterator<Item = (Subject, Arg)>,
+	) -> tg::Result<Vec<Output>> {
+		let context = crate::Context {
+			origin,
+			principal: tg::Principal::Anonymous,
+			..crate::Context::root()
+		};
+		let session = self.session(&context);
+		self.components
+			.verify
+			.verify_batch(&session, args.into_iter().collect())
+			.await
 	}
 }
 
 impl Session {
-	pub async fn verify(
-		&self,
-		resource: impl IntoResource,
-		permissions: tg::authorization::permission::Set,
-		storage: tg::storage::Set,
-		current_sync: Option<&tg::sync::Id>,
-	) -> tg::Result<Output> {
-		let args = [(resource, permissions, None, storage)];
-		let mut outputs = self.verify_batch_inner(args, None, current_sync).await?;
+	pub async fn verify(&self, arg: Arg) -> tg::Result<Output> {
+		let mut outputs = self.verify_batch([arg]).await?;
 		Ok(outputs.pop().unwrap())
 	}
 
-	pub async fn verify_with_exhaustive(
+	pub async fn verify_batch(
 		&self,
-		resource: impl IntoResource,
-		permissions: tg::authorization::permission::Set,
-		storage: tg::storage::Set,
-		exhaustive: bool,
-	) -> tg::Result<Output> {
-		let args = [(resource, permissions, None, storage)];
-		let mut outputs = self
-			.verify_batch_inner_with_subject(args, None, None, None, exhaustive, !exhaustive)
-			.await?;
-		Ok(outputs.pop().unwrap())
+		args: impl IntoIterator<Item = Arg>,
+	) -> tg::Result<Vec<Output>> {
+		let subject = self.context.principal.to_subject();
+		let args = args.into_iter().map(|arg| (subject.clone(), arg)).collect();
+		self.server.components.verify.verify_batch(self, args).await
 	}
 
-	pub async fn verify_object_read_with_exhaustive(
+	pub async fn verify_subtrees(
 		&self,
-		resource: impl IntoResource,
-		exhaustive: bool,
-	) -> tg::Result<Output> {
-		let mut requested = tg::authorization::permission::object::Set::empty();
-		requested.insert(tg::authorization::permission::object::Set::NODE);
-		requested.insert(tg::authorization::permission::object::Set::SUBTREE);
-		let requested = tg::authorization::permission::Set::Object(requested);
-		let required = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Node,
-		);
-		let storage = empty_storage(requested);
-		let args = [(resource, requested, None, storage)];
-		let mut outputs = self
-			.verify_batch_inner_with_subject(
-				args,
-				Some(required.into()),
-				None,
-				None,
-				exhaustive,
-				!exhaustive,
-			)
-			.await?;
-		Ok(outputs.pop().unwrap())
-	}
-
-	pub async fn verify_with_subject(
-		&self,
-		resource: impl IntoResource,
-		requested: tg::authorization::permission::Set,
-		required: tg::authorization::permission::Set,
-		storage: tg::storage::Set,
-		subject: tg::authorization::Subject,
-	) -> tg::Result<Output> {
-		let mut outputs = self
-			.verify_batch_inner_with_subject(
-				[(resource, requested, None, storage)],
-				Some(required),
-				Some(subject),
-				None,
-				true,
-				false,
-			)
-			.await?;
-		Ok(outputs.pop().unwrap())
-	}
-
-	pub async fn verify_batch_with_subject_without_search<R, I>(
-		&self,
-		args: I,
-		required: tg::authorization::permission::Set,
-		subject: tg::authorization::Subject,
-	) -> tg::Result<Vec<Output>>
-	where
-		R: IntoResource,
-		I: IntoIterator<Item = (R, tg::authorization::permission::Set, tg::storage::Set)>,
-	{
-		let args = args
+		resources: BTreeSet<tg::Id>,
+	) -> tg::Result<BTreeSet<tg::Id>> {
+		let args = resources.iter().map(|resource| {
+			let permission = if resource.kind() == tg::id::Kind::Process {
+				tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::Subtree,
+				)
+			} else {
+				tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				)
+			};
+			Arg::new(resource.clone())
+				.optional(permission)
+				.search(false)
+				.syncs(false)
+		});
+		let outputs = self.verify_batch(args).await?;
+		let subtrees = resources
 			.into_iter()
-			.map(|(resource, permissions, storage)| (resource, permissions, None, storage));
-		self.verify_batch_inner_with_subject(args, Some(required), Some(subject), None, false, true)
-			.await
-	}
-
-	pub async fn verify_batch<R, I>(&self, args: I) -> tg::Result<Vec<Output>>
-	where
-		R: IntoResource,
-		I: IntoIterator<Item = (R, tg::authorization::permission::Set, tg::storage::Set)>,
-	{
-		let args = args.into_iter().collect::<Vec<_>>();
-
-		let args = args
-			.into_iter()
-			.map(|(resource, permissions, storage)| (resource, permissions, None, storage));
-		let outputs = self.verify_batch_inner(args, None, None).await?;
-		Ok(outputs)
-	}
-
-	pub async fn verify_batch_inner<R, I>(
-		&self,
-		args: I,
-		required: Option<tg::authorization::permission::Set>,
-		current_sync: Option<&tg::sync::Id>,
-	) -> tg::Result<Vec<Output>>
-	where
-		R: IntoResource,
-		I: IntoIterator<
-			Item = (
-				R,
-				tg::authorization::permission::Set,
-				Option<tg::authorization::permission::Set>,
-				tg::storage::Set,
-			),
-		>,
-	{
-		self.verify_batch_inner_with_subject(args, required, None, current_sync, true, false)
-			.await
-	}
-
-	pub(crate) async fn verify_batch_inner_with_subject<R, I>(
-		&self,
-		args: I,
-		required: Option<tg::authorization::permission::Set>,
-		subject: Option<tg::authorization::Subject>,
-		current_sync: Option<&tg::sync::Id>,
-		search: bool,
-		defer_sync_errors: bool,
-	) -> tg::Result<Vec<Output>>
-	where
-		R: IntoResource,
-		I: IntoIterator<
-			Item = (
-				R,
-				tg::authorization::permission::Set,
-				Option<tg::authorization::permission::Set>,
-				tg::storage::Set,
-			),
-		>,
-	{
-		let args = args
-			.into_iter()
-			.map(|(resource, permissions, trusted, storage)| {
-				let resource = resource.into_resource();
-				Arg {
-					permissions,
-					principal: self.context.principal.clone(),
-					resource,
-					storage,
-					trusted,
-				}
-			})
-			.collect::<Vec<_>>();
-		let arg = VerifyBatchArg {
-			args,
-			current_sync,
-			defer_sync_errors,
-			required,
-			search,
-			subject,
-		};
-		self.server.components.verify.verify_batch(self, arg).await
+			.zip(outputs)
+			.filter_map(|(id, output)| (!output.permissions.is_empty()).then_some(id))
+			.collect();
+		Ok(subtrees)
 	}
 }

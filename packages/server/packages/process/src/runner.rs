@@ -52,7 +52,7 @@ impl Component {
 		let required = tg::authorization::permission::Set::Process(required);
 		// Select the local route only when it can authorize the entire operation.
 		let permissions = session
-			.authorize(resource, required)
+			.verify(tangram_server_core::verify::Arg::new(resource).required(required))
 			.await?
 			.check_exhaustion()?;
 		if !permissions.permissions.contains(required) {
@@ -107,10 +107,14 @@ impl Component {
 		let required = tg::authorization::permission::Set::Process(
 			tg::authorization::permission::process::Set::NODE,
 		);
-		let mut permissions = session
-			.authorize_batch_with_required([(resource, permissions)], required, None)
+		let permissions = session
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(required)
+					.optional(permissions),
+			)
 			.await?;
-		let permissions = permissions.pop().unwrap().check_exhaustion()?;
+		let permissions = permissions.check_exhaustion()?;
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);

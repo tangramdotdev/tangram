@@ -8,6 +8,7 @@ use {
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
+		authorization::cache,
 		list::{Cursor, Page, PageArg, Scope},
 	},
 	tangram_server_list_common::{Kinds, item_kind_enabled},
@@ -471,11 +472,9 @@ impl Component {
 				continue;
 			}
 			let permission = tangram_server_grant_common::read_permission_for_resource(id)?;
-			let permissions = tg::authorization::permission::Set::from_permission(permission);
-			let resource = tg::Referent::with_node(tg::Selector::Id(id.clone()));
-			args.push((resource, permissions));
+			args.push(tangram_server_core::verify::Arg::new(id.clone()).required(permission));
 		}
-		let mut authorizations = session.authorize_batch(args, None).await?.into_iter();
+		let mut authorizations = session.verify_batch(args).await?.into_iter();
 
 		let mut output = Vec::new();
 		for ((id, item), visible) in std::iter::zip(items, visible) {
@@ -483,7 +482,7 @@ impl Component {
 			if visible && id.kind() == tg::id::Kind::Tag {
 				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
 				session
-					.cache_permissions(id.clone(), vec![permission], None, None)
+					.cache_permissions(cache::Arg::new(id.clone(), [permission]))
 					.await;
 			} else {
 				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;

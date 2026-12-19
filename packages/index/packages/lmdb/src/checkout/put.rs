@@ -33,7 +33,12 @@ impl Index {
 			existing.touched_at.max(arg.touched_at)
 		});
 
+		let pointer = arg
+			.pointer
+			.clone()
+			.or_else(|| existing.and_then(|checkout| checkout.pointer));
 		let value = tangram_index::checkout::Checkout {
+			pointer,
 			put,
 			reference_count: 0,
 			touched_at,

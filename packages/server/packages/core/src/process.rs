@@ -9,20 +9,13 @@ use {
 
 pub struct PushProcessObjectsArg {
 	pub eager: bool,
-
-	/// The sync that the push joins, when the push does not know the sync.
-	pub join: Option<tg::sync::Join>,
-
 	pub location: tg::Location,
-
 	pub nodes: Vec<tg::Referent<tg::Id>>,
-
-	pub sync: Option<tg::Referent<tg::sync::Id>>,
+	pub nonce: tg::Nonce,
 }
 
 pub struct PushProcessObjectsOutput {
 	pub nodes: Vec<tg::Referent<tg::Id>>,
-	pub sync: tg::Referent<tg::sync::Id>,
 	pub task: Task<tg::Result<()>>,
 }
 
@@ -130,7 +123,7 @@ pub trait Component: crate::Component {
 	fn try_cancel_process<'a>(
 		&'a self,
 		session: &'a Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::cancel::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<tg::process::cancel::Output>>>;
 
@@ -155,21 +148,21 @@ pub trait Component: crate::Component {
 	fn try_signal_process<'a>(
 		&'a self,
 		session: &'a Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::signal::post::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
 
 	fn try_get_process_status_stream<'a>(
 		&'a self,
 		session: &'a Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>>>;
 
 	fn try_get_process_children_stream<'a>(
 		&'a self,
 		session: &'a Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 	) -> BoxFuture<
 		'a,
@@ -179,14 +172,14 @@ pub trait Component: crate::Component {
 	fn try_set_process_tty_size<'a>(
 		&'a self,
 		session: &'a Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::tty::size::put::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
 
 	fn try_read_process_stdio<'a>(
 		&'a self,
 		session: &'a Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::read::ClientMessage>>,
 	) -> BoxFuture<
@@ -202,7 +195,7 @@ pub trait Component: crate::Component {
 	fn try_write_process_stdio<'a>(
 		&'a self,
 		session: &'a Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::write::stream::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
 	) -> BoxFuture<
@@ -225,7 +218,7 @@ pub trait Component: crate::Component {
 	fn try_wait_process_future<'a>(
 		&'a self,
 		session: &'a Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::wait::Arg,
 	) -> BoxFuture<
 		'a,
@@ -442,17 +435,4 @@ pub trait Component: crate::Component {
 		'a,
 		tg::Result<Option<(tangram_index::process::Process, Option<tg::process::Data>)>>,
 	>;
-
-	fn try_resolve_process_command_sync<'a>(
-		&'a self,
-		session: &'a Session,
-		nonce: &'a tg::process::Nonce,
-	) -> BoxFuture<'a, tg::Result<Option<tg::Referent<tg::sync::Id>>>>;
-
-	fn try_resolve_process_control_sync<'a>(
-		&'a self,
-		session: &'a Session,
-		id: &'a tg::process::Id,
-		kind: tg::sync::join::Kind,
-	) -> BoxFuture<'a, tg::Result<Option<tg::Referent<tg::sync::Id>>>>;
 }

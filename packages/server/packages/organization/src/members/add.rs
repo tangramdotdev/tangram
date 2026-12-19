@@ -56,7 +56,12 @@ impl Component {
 			tg::authorization::permission::organization::Permission::Admin,
 		);
 		session
-			.authorize(tg::Referent::with_node(organization.clone()), permission)
+			.verify(
+				tangram_server_core::verify::Arg::new(tg::Referent::with_node(
+					organization.clone(),
+				))
+				.required(permission),
+			)
 			.await?
 			.into_result()?;
 		let component = self.clone();

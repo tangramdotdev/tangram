@@ -17,7 +17,8 @@ use {
 	},
 	tangram_index::prelude::*,
 	tangram_server_core::{
-		Server, Session, location::await_first_found_of_local_regions_remotes_futures,
+		Server, Session, authorization::cache,
+		location::await_first_found_of_local_regions_remotes_futures,
 	},
 	tokio::io::{AsyncReadExt as _, AsyncSeekExt as _},
 };
@@ -127,10 +128,14 @@ impl Component {
 			tg::authorization::permission::object::Permission::Node,
 		);
 		let authorization = session
-			.verify_object_read_with_exhaustive(resource.clone(), exhaustive)
+			.verify(
+				tangram_server_core::verify::Arg::object_read(resource.clone())
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.boxed()
 			.await?
-			.check_authorization_exhaustion()?;
+			.check_exhaustion()?;
 		if !authorization.permissions.contains(permission) {
 			return Ok(None);
 		}
@@ -151,7 +156,13 @@ impl Component {
 			);
 			let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
 			if session
-				.verify_with_exhaustive(resource, permissions, storage, exhaustive)
+				.verify(
+					tangram_server_core::verify::Arg::new(resource)
+						.required(permissions)
+						.storage(storage)
+						.search(exhaustive)
+						.syncs(exhaustive),
+				)
 				.boxed()
 				.await?
 				.check_exhaustion()?
@@ -238,20 +249,24 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to deserialize the object"))?;
 		let mut children = BTreeSet::new();
 		data.children(&mut children);
-		for id in children {
+		for child in children {
 			if direct {
 				session
-					.cache_permissions(id.clone().into(), vec![subtree], None, None)
+					.cache_permissions(cache::Arg::new(child.clone(), [subtree]))
 					.await;
 			} else {
-				for proof in &authorization.syncs {
-					let sync = tangram_server_core::authorization::cache::Sync {
-						id: proof.sync.clone(),
-						root: Some(proof.root.clone()),
-						subject: proof.subject.clone(),
-					};
+				for permission in &authorization.syncs {
+					if !permission.permissions.contains(subtree) {
+						continue;
+					}
+					let mut sync = permission.to_cache();
+					sync.root.get_or_insert_with(|| id.clone());
 					session
-						.cache_permissions(id.clone().into(), vec![subtree], Some(sync), None)
+						.cache_permissions(
+							cache::Arg::new(child.clone(), [subtree])
+								.sync(sync)
+								.expires_at(permission.expires_at),
+						)
 						.await;
 				}
 			}
@@ -569,10 +584,9 @@ impl Component {
 		let permissions = output
 			.permissions
 			.iter()
-			.map(tg::authorization::Permission::Object)
-			.collect();
+			.map(tg::authorization::Permission::Object);
 		session
-			.cache_permissions(id.clone().into(), permissions, None, None)
+			.cache_permissions(cache::Arg::new(id.clone(), permissions))
 			.await;
 		if !output
 			.permissions
@@ -591,7 +605,7 @@ impl Component {
 		);
 		for child in children {
 			session
-				.cache_permissions(child.into(), vec![subtree], None, None)
+				.cache_permissions(cache::Arg::new(child, [subtree]))
 				.await;
 		}
 

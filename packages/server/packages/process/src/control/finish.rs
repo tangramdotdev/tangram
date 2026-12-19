@@ -11,8 +11,7 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		arg: tg::process::control::FinishClientRequestArg,
-		command_sync: Option<(tg::Principal, tg::sync::Id)>,
-		outcome_sync: Option<tg::Referent<tg::sync::Id>>,
+		outcome_sync: Option<tg::sync::Key>,
 	) -> tg::Result<tg::process::control::FinishServerResponseOutput> {
 		Self::spawn_publish_process_status_task(&session.server, id);
 		tangram_server_core::checkpoint!(session.server, "process.control.finish", id = %id).await;
@@ -23,7 +22,6 @@ impl Component {
 			region: session.server.config.region.clone(),
 		});
 		let options = tangram_server_process_core::put::Options {
-			command_sync,
 			defer_index: true,
 			location: Some(location),
 			outcome_sync,

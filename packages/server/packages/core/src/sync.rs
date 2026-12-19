@@ -39,7 +39,7 @@ pub trait Component: crate::Component {
 
 	fn request_sync_verification<'a>(
 		&'a self,
-		sync: &'a tg::sync::Id,
+		sync: &'a tg::sync::Key,
 		arg: tg::sync::service::VerifyArg,
 		ack: &'a tokio::sync::Notify,
 	) -> BoxFuture<'a, tg::Result<Option<tg::sync::service::Output>>>;
@@ -87,7 +87,7 @@ pub struct Root {
 
 pub enum Direction {
 	Pull,
-	Push(tg::runner::Id),
+	Push(tg::runner::Id, tg::Nonce),
 }
 
 pub struct Roots {

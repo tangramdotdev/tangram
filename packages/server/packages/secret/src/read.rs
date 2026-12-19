@@ -62,7 +62,7 @@ impl Component {
 		let resource = tg::Referent::with_node(tg::secret::Selector::Id(id.clone()));
 		let principal = session.context.principal.clone();
 		session
-			.authorize(resource, permission)
+			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
 			.await?
 			.into_result()
 			.map_err(|error| {

@@ -41,7 +41,7 @@ impl Component {
 	pub async fn try_get_process_status_stream(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
 		let timeout = arg.timeout;
@@ -72,7 +72,7 @@ impl Component {
 	async fn try_get_process_status_stream_inner(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::status::Arg,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
 		let mut process = process.clone();
@@ -318,14 +318,16 @@ impl Component {
 			tg::authorization::permission::process::Set::NODE,
 		);
 		let requested = tg::authorization::permission::Set::Process(requested);
-		let authorize_future = session.authorize_batch_with_required_with_exhaustive(
-			[(resource, requested)],
-			required,
-			exhaustive,
+		let authorize_future = session.verify(
+			tangram_server_core::verify::Arg::new(resource)
+				.required(required)
+				.optional(requested)
+				.search(exhaustive)
+				.syncs(exhaustive),
 		);
 		let get_future = self.try_get_process_data_local(session, id, deadline, wakeups);
-		let (mut permissions, output) = future::try_join(authorize_future, get_future).await?;
-		let authorization = permissions.pop().unwrap().check_exhaustion()?;
+		let (permissions, output) = future::try_join(authorize_future, get_future).await?;
+		let authorization = permissions.check_exhaustion()?;
 		let tg::authorization::permission::Set::Process(permissions) = authorization.permissions
 		else {
 			return Ok(None);
@@ -541,7 +543,7 @@ impl Component {
 	async fn try_get_process_status_stream_regions(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		regions: &[String],
 		timeout: Option<Duration>,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
@@ -573,7 +575,7 @@ impl Component {
 	async fn try_get_process_status_stream_region(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		region: &str,
 		timeout: Option<Duration>,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
@@ -605,7 +607,7 @@ impl Component {
 	async fn try_get_process_status_stream_remotes(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		remotes: &[tangram_server_core::location::Remote],
 		timeout: Option<Duration>,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
@@ -637,7 +639,7 @@ impl Component {
 	async fn try_get_process_status_stream_remote(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		remote: &tangram_server_core::location::Remote,
 		timeout: Option<Duration>,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
@@ -679,7 +681,7 @@ impl Component {
 	) -> tg::Result<http::Response<BoxBody>> {
 		// Parse the process.
 		let process = process
-			.parse::<tg::Either<tg::process::Nonce, tg::process::Id>>()
+			.parse::<tg::Either<tg::Nonce, tg::process::Id>>()
 			.map_err(|_| tg::error!(argument, "failed to parse the process"))?;
 
 		// Parse the arg.

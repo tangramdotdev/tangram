@@ -126,7 +126,7 @@ impl<O> tg::Process<O> {
 impl tg::Session {
 	pub async fn try_wait_process_future(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::wait::Arg,
 	) -> tg::Result<Option<BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>>>
 	{
@@ -178,7 +178,7 @@ impl tg::Session {
 
 	async fn try_wait_process_stream(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: &tg::process::wait::Arg,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<Event>>>> {
 		// Send the request, retrying with backoff while it cannot reach a server or its stream fails before the response, which is safe because a wait may be repeated.

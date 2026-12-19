@@ -434,10 +434,11 @@ impl Component {
 		let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
 		if session
 			.verify(
-				command.to_referent().map(tg::object::Id::from),
-				permissions,
-				storage,
-				None,
+				tangram_server_core::verify::Arg::new(
+					command.to_referent().map(tg::object::Id::from),
+				)
+				.required(permissions)
+				.storage(storage),
 			)
 			.await?
 			.check_exhaustion()?
@@ -553,7 +554,10 @@ impl Component {
 						tg::authorization::permission::sandbox::Permission::Parent,
 					);
 					session
-						.authorize(sandbox.clone(), permission)
+						.verify(
+							tangram_server_core::verify::Arg::new(sandbox.clone())
+								.required(permission),
+						)
 						.await?
 						.into_result()?;
 					let sandbox = if let Some(sandbox) = session
@@ -620,13 +624,12 @@ impl Component {
 				.await?;
 		}
 
-		// Create the process identity and tokens, unless the runner derives the process's ID.
+		// Create the process identity and authentication token, unless the runner derives the process's ID.
 		let now = session.server.clock.unix_timestamp();
 		let (id, process_token) = if runner_derives_id {
 			(None, None)
 		} else {
 			let id = tg::process::Id::new();
-			Self::cache_process_parent_permission(session, &id, now).await;
 			let process_token = session
 				.server
 				.components

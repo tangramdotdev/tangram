@@ -114,9 +114,6 @@ pub enum Write {
 	#[tangram_serialize(id = 38)]
 	PutSecret(Box<crate::secret::put::Arg>),
 
-	#[tangram_serialize(id = 31)]
-	PutSync(Box<crate::sync::put::Arg>),
-
 	#[tangram_serialize(id = 18)]
 	PutTag(Box<crate::tag::put::Arg>),
 
@@ -295,7 +292,6 @@ impl Write {
 			Self::PutSchedulerProcess(_) => "put_scheduler_process",
 			Self::PutSchedulerSandbox(_) => "put_scheduler_sandbox",
 			Self::PutSecret(_) => "put_secret",
-			Self::PutSync(_) => "put_sync",
 			Self::PutTag(_) => "put_tag",
 			Self::PutUser(_) => "put_user",
 			Self::TouchCheckouts(_) => "touch_checkouts",

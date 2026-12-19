@@ -417,7 +417,7 @@ impl Roots {
 	async fn register(
 		&mut self,
 		session: &Session,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 		root: PutRootMessage,
 		now: i64,
 	) {
@@ -808,7 +808,7 @@ impl Roots {
 	}
 
 	// Retain only verified delegations that may still be satisfied by this sync.
-	async fn delegate(&mut self, session: &Session, sync: &tg::sync::Id, key: &Key, now: i64) {
+	async fn delegate(&mut self, session: &Session, sync: &tg::sync::Key, key: &Key, now: i64) {
 		let Ok(principal) = key.1.try_to_principal() else {
 			return;
 		};
@@ -1004,26 +1004,46 @@ async fn check(
 
 async fn sync_permissions(
 	session: &Session,
-	sync: &tg::sync::Id,
+	sync: &tg::sync::Key,
 	principal: &tg::Principal,
 	id: &Id,
 	now: i64,
 ) -> Vec<tg::authorization::Grant> {
-	let key = tangram_server_core::authorization::cache::Key {
-		principal: principal.clone(),
-		resource: id.clone().into(),
+	let arg = tangram_server_core::verify::Arg::new(id.clone())
+		.optional(tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		))
+		.search(false)
+		.syncs(false);
+	let output = match session
+		.server
+		.verify(session.context.origin, principal.to_subject(), arg)
+		.await
+	{
+		Ok(output) => output,
+		Err(error) => {
+			tracing::warn!(error=%error.trace(),"failed to verify the sync permissions");
+			return Vec::new();
+		},
 	};
-	let cached = session.server.authorization_cache.get(&key, now).await;
-	let cached = cached
+	output
+		.syncs
 		.into_iter()
-		.filter(|entry| entry.sync.as_ref().is_some_and(|entry| &entry.id == sync))
-		.map(|entry| entry.into_grant(key.resource.clone()));
-	cached.collect()
+		.filter(|entry| &entry.sync == sync && entry.expires_at > now)
+		.map(|entry| tg::authorization::Grant {
+			expires_at: entry.expires_at,
+			permissions: entry.permissions.iter().collect(),
+			resource: id.clone().into(),
+			root: entry.root,
+			subject: Some(entry.subject),
+			sync: Some(entry.sync),
+		})
+		.collect()
 }
 
 async fn verify_missing(
 	session: &Session,
-	sync: &tg::sync::Id,
+	sync: &tg::sync::Key,
 	key: Key,
 	subtree: bool,
 ) -> (Key, bool, bool) {
@@ -1045,7 +1065,12 @@ async fn verify_missing(
 			tg::object::storage::Set::NODE
 		});
 		let output = local
-			.verify(resource, permissions, storage, Some(sync))
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(permissions)
+					.storage(storage)
+					.current_sync(Some(sync)),
+			)
 			.await?;
 		Ok(output.permissions.contains(permissions) && output.storage.contains(storage))
 	}

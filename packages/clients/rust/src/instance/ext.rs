@@ -618,7 +618,7 @@ pub trait Ext: tg::Instance {
 
 	fn try_read_process_stdio_all(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 	) -> impl Future<
 		Output = tg::Result<
@@ -649,7 +649,7 @@ pub trait Ext: tg::Instance {
 	/// Read the process's stdio, reconnecting from the acknowledged position. The reader acknowledges each chunk as it yields it, unless `acks` reports the positions that its own reader has acknowledged.
 	fn try_read_process_stdio_all_inner(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		acks: Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ClientMessage>>>,
 	) -> impl Future<
@@ -715,7 +715,7 @@ pub trait Ext: tg::Instance {
 				output:
 					Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
 				position: Option<u64>,
-				process: tg::Either<tg::process::Nonce, tg::process::Id>,
+				process: tg::Either<tg::Nonce, tg::process::Id>,
 				retries: Option<BoxStream<'static, ()>>,
 				stream_retry: tangram_futures::retry::Options,
 			}
@@ -895,7 +895,7 @@ pub trait Ext: tg::Instance {
 
 	fn write_process_stdio_all(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::write::stream::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::Chunk>>,
 	) -> impl Future<Output = tg::Result<()>> + Send {

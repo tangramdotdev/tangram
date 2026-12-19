@@ -55,11 +55,10 @@ impl Component {
 		) {
 			let process_arg = tangram_server_core::push::PushOrPullForProcessArg {
 				destination,
-				join: None,
+				nonce: tg::Nonce::new(),
 				push_arg: &arg,
 				retry: session.server.config.sync.retry.clone().into(),
 				source,
-				sync: None,
 			};
 			session
 				.server
@@ -157,24 +156,14 @@ impl Component {
 		}
 
 		// Authorize the requested permissions.
-		let args = arg
-			.nodes
-			.iter()
-			.cloned()
-			.map(|node| {
-				let permissions = Self::pull_node_permissions(arg, &node.node);
-				(node, permissions)
-			})
-			.collect::<Vec<_>>();
-		let required = args
-			.iter()
-			.map(|(_, permissions)| *permissions)
-			.collect::<Vec<_>>();
-		let outputs = session.authorize_batch(args, None).await?;
+		let args = arg.nodes.iter().map(|node| {
+			tangram_server_core::verify::Arg::new(node.node.clone())
+				.required(Self::pull_node_permissions(arg, &node.node))
+		});
+		let outputs = session.verify_batch(args).await?;
 		if !outputs
 			.iter()
-			.zip(&required)
-			.all(|(output, required)| output.permissions.contains(*required))
+			.all(|output| output.outcome == tangram_server_core::authorization::Outcome::Satisfied)
 		{
 			return Ok(None);
 		}

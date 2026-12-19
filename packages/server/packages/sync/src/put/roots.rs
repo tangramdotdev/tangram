@@ -36,7 +36,7 @@ impl State {
 		}
 
 		// A root announced to the peer waits for its node request.
-		if !matches!(self.arg.sync, Some(tg::sync::Join::Runner(_))) {
+		if self.arg.runner.is_none() {
 			if root.priority.is_high() {
 				self.queue.promote(&id, (root.priority, root.kind));
 			}
