@@ -79,7 +79,18 @@ impl tangram_server_core::Component for Component {
 		&'a self,
 		server: &'a tangram_server_core::Server,
 	) -> BoxFuture<'a, tg::Result<()>> {
-		Self::set_config_remotes(server).boxed()
+		async move {
+			Self::set_config_remotes(server).await?;
+
+			// Check the runner's remote even when it comes from the database.
+			if server.config.runner.remote.is_some() {
+				let session = server.session(&server.context);
+				self.try_get_runner_remote(&session).await?;
+			}
+
+			Ok(())
+		}
+		.boxed()
 	}
 }
 

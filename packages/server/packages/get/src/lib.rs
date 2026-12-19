@@ -402,15 +402,6 @@ impl tangram_server_core::get::Component for Component {
 			.boxed()
 	}
 
-	fn create_tag_target_token_with_permissions<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		target: &'a tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		Self::create_tag_target_token_with_permissions(session, target, permissions)
-	}
-
 	fn match_tags_for_get<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

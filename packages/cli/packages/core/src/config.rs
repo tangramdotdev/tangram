@@ -116,6 +116,10 @@ pub struct Config {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub region_client: Option<ServerClient>,
 
+	/// Authenticate tag target permissions forwarded between regions.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub region_secret: Option<String>,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub regions: Option<Vec<Region>>,
 

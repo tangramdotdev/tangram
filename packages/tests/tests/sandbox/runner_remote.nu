@@ -16,7 +16,7 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
 	control: { read_timeout: 0.25 },
-	remotes: { default: { token: $created.token.token, url: $remote.url } },
+	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, sandbox_state_ttl: 0, token: $created.token.token },
 	sandbox: { status_wakeup_interval: 3600.0 },

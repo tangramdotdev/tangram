@@ -750,7 +750,8 @@ impl Component {
 		Self::checkin_create_artifacts(create_artifacts_arg)?;
 
 		// Compute the permissions for the new objects.
-		Self::checkin_verify_object_permissions(session, &mut graph, next, arg.options.solve).await?;
+		Self::checkin_verify_object_permissions(session, &mut graph, next, arg.options.solve)
+			.await?;
 		Self::checkin_compute_permissions(&mut graph, &index_object_args, next)?;
 
 		// Check out.

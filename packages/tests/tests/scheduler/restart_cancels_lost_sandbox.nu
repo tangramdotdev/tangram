@@ -17,7 +17,7 @@ let gateway = server spawn --instance $instance --name gateway --config { roles:
 let scheduler = server spawn --instance $instance --name scheduler --config { roles: [api indexer scheduler] }
 let created = tg --url $gateway.url --token $root runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.token, url: $gateway.url } },
+	remotes: { default: { token: $created.token.token, trusted: true, url: $gateway.url } },
 	runner: { id: $created.data.id, remote: default, scheduler_ttl: 1, token: $created.token.token },
 }
 wait_for_log $runner 'the runner is ready to accept work'

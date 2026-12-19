@@ -31,13 +31,6 @@ pub trait Component: crate::Component {
 		tokens: &'a tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<Option<tg::authorization::Token>>>;
 
-	fn create_tag_target_token_with_permissions<'a>(
-		&'a self,
-		session: &'a Session,
-		target: &'a tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-	) -> tg::Result<Option<tg::authorization::Token>>;
-
 	fn match_tags_for_get<'a>(
 		&'a self,
 		session: &'a Session,
