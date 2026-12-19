@@ -14,6 +14,7 @@ pub enum Key<'a> {
 	LogCache(tangram_cache::log::cache::Entry),
 	Object(crate::object::Key<'a>),
 	ObjectCache(tangram_cache::object::cache::Entry),
+	Permission(&'a [u8]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, num_derive::FromPrimitive, num_derive::ToPrimitive)]
@@ -27,6 +28,7 @@ pub enum Kind {
 	LogStreamPosition = 3,
 	Object = 0,
 	ObjectCache = 5,
+	Permission = 10,
 }
 
 impl fdbt::TuplePack for Key<'_> {
@@ -109,6 +111,9 @@ impl fdbt::TuplePack for Key<'_> {
 				entry.cache.as_slice(),
 			)
 				.pack(writer, tuple_depth),
+			Self::Permission(key) => {
+				(Kind::Permission.to_i32().unwrap(), *key).pack(writer, tuple_depth)
+			},
 		}
 	}
 }

@@ -479,7 +479,36 @@ pub struct Github {
 #[serde(deny_unknown_fields)]
 pub struct Authorization {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub cache: Option<AuthorizationCache>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tokens: Option<BoolOr<TokenSecrets>>,
+}
+
+#[serde_as]
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorizationCache {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub batch_size: Option<usize>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub batch_timeout: Option<Duration>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub capacity: Option<u64>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub channel_capacity: Option<usize>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(alias = "named_ttl", default, skip_serializing_if = "Option::is_none")]
+	pub named_time_to_live: Option<Duration>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
+	pub time_to_live: Option<Duration>,
 }
 
 #[serde_as]

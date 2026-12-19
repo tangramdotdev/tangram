@@ -18,6 +18,6 @@ command = { command-line = "scripts/nextest/setup.nu", relative-to = "workspace-
 command = { command-line = "debug/tangram_tests_runner wrap --", relative-to = "target" }
 
 [[profile.default.scripts]]
-filter = "binary_id(tangram_server::tests) | binary_id(tangram_cli::tests) | package(tangram_index_fdb)"
+filter = "binary_id(tangram_server::tests) | binary_id(tangram_cli::tests) | package(tangram_index_fdb) | (package(tangram_server_cache) & test(scylla_permissions))"
 run-wrapper = "supervisor"
 setup = "build"

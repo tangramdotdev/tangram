@@ -274,7 +274,24 @@ pub struct Github {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Authorization {
+	pub cache: AuthorizationCache,
+
 	pub tokens: Option<TokenSecrets>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuthorizationCache {
+	pub batch_size: usize,
+
+	pub batch_timeout: Duration,
+
+	pub capacity: u64,
+
+	pub channel_capacity: usize,
+
+	pub named_time_to_live: Duration,
+
+	pub time_to_live: Duration,
 }
 
 /// The keys that encrypt secret values at rest. The first key encrypts new values, and every key decrypts.
@@ -2301,7 +2318,21 @@ impl Default for AuthenticationTokens {
 impl Default for Authorization {
 	fn default() -> Self {
 		Self {
+			cache: AuthorizationCache::default(),
 			tokens: Some(TokenSecrets::default()),
+		}
+	}
+}
+
+impl Default for AuthorizationCache {
+	fn default() -> Self {
+		Self {
+			batch_size: 16,
+			batch_timeout: Duration::ZERO,
+			capacity: 100_000,
+			channel_capacity: 4096,
+			named_time_to_live: Duration::from_secs(60),
+			time_to_live: Duration::from_hours(1),
 		}
 	}
 }
