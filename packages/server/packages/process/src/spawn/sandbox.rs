@@ -11,6 +11,7 @@ use {
 		authorization::cache,
 		scheduler::{EnqueueOutput, EnqueueWait},
 	},
+	tg::process::data::CommandExt as _,
 	tracing::Instrument as _,
 };
 
@@ -289,7 +290,7 @@ impl Component {
 		// Create the process for the runner.
 		let data = output.data.clone();
 		let id = output.id.clone();
-		let options = data.command.options.clone();
+		let name = output.name.clone();
 
 		let parent = output.parent.clone();
 		let token = output.process_token.clone();
@@ -300,8 +301,8 @@ impl Component {
 			lease,
 			leases: Vec::new(),
 			link_parent: output.link_parent,
+			name,
 			open: Vec::new(),
-			options,
 			parent,
 			token,
 		};

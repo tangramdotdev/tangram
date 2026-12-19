@@ -51,7 +51,7 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 	> {
 		async move {
 			let cached = arg.cached == Some(true);
-			let host = match &arg.command.node {
+			let host = match &arg.command {
 				tg::Either::Left(command) => command.host.clone(),
 				tg::Either::Right(_) => None,
 			};

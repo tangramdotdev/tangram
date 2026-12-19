@@ -1095,7 +1095,7 @@ async fn generate_interface(
 ) -> tg::Result<(tg::interface::Language, String, tg::Interface)> {
 	let command =
 		tg::command::Builder::with_module(module, Some("interface".to_owned()), []).build()?;
-	let command = tg::Referent::with_node(tg::Either::Right(command));
+	let command = tg::Either::Right(command);
 	let arg = tg::process::Arg {
 		command: Some(command),
 		stderr: tg::process::Stdio::Log,

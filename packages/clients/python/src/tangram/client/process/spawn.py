@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, cast
 
 if TYPE_CHECKING:
     from tangram.client import Client
+    from tangram.process import Name
     from tangram.process.outcome import Outcome
 
 from ...http import Stream
@@ -13,7 +14,6 @@ from ...location import ArgObject as LocationArgObject
 from ...location import Location, LocationObject
 from ...object import Object
 from ...progress import Event
-from ...referent import Referent
 
 type Stdio = Literal["inherit", "log", "null", "pipe", "tty"]
 
@@ -32,7 +32,8 @@ class ArgObject(TypedDict):
     cached: NotRequired[bool]
     cache_location: NotRequired[LocationArgObject | None]
     checksum: NotRequired[str | None]
-    command: Referent[CommandArgObject | str] | Object | str
+    command: CommandArgObject | Object | str
+    name: NotRequired["Name"]
     debug: NotRequired[bool | dict[str, Any] | None]
     location: NotRequired[LocationArgObject | None]
     parent: NotRequired[str | None]
@@ -68,12 +69,10 @@ class Arg:
             )
         if "checksum" in arg:
             output["checksum"] = arg["checksum"]
-        command = as_referent(arg["command"])
-        output["command"] = (
-            command.to_data_string()
-            if isinstance(command.node, str)
-            else command.to_data()
-        )
+        command = arg["command"]
+        output["command"] = command.id if isinstance(command, Object) else command
+        if "name" in arg:
+            output["name"] = arg["name"]
         if "debug" in arg:
             output["debug"] = arg["debug"]
         if "location" in arg:
@@ -156,18 +155,6 @@ async def map_spawn_events(
         close = getattr(events, "aclose", None)
         if callable(close):
             await close()
-
-
-def as_referent(value):
-    if isinstance(value, Object):
-        return Referent(value.id)
-    if isinstance(value, Referent):
-        return value
-    return (
-        Referent.from_data_string(value)
-        if isinstance(value, str)
-        else Referent.from_data(value)
-    )
 
 
 def location_arg_to_string(value):

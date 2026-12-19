@@ -32,13 +32,13 @@ pub trait Component: crate::Component {
 		owner: Option<&'a tg::Principal>,
 	) -> BoxFuture<'a, tg::Result<()>>;
 
-	fn update_process_child_referent_for_location<'a>(
+	fn update_process_child_location<'a>(
 		&'a self,
 		child: &'a mut tg::process::data::Child,
 		location: &'a tg::Location,
 	);
 
-	fn update_process_data_referents_for_location<'a>(
+	fn update_process_children_locations<'a>(
 		&'a self,
 		data: &'a mut tg::process::Data,
 		location: &'a tg::Location,

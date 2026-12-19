@@ -45,23 +45,23 @@ impl Component {
 		Ok(())
 	}
 
-	pub(crate) fn update_process_data_referents_for_location(
+	pub(crate) fn update_process_children_locations(
 		data: &mut tg::process::Data,
 		location: &tg::Location,
 	) {
 		if let Some(children) = &mut data.children {
 			for child in children {
-				Self::update_process_child_referent_for_location(child, location);
+				Self::update_process_child_location(child, location);
 			}
 		}
 	}
 
-	pub(crate) fn update_process_child_referent_for_location(
+	pub(crate) fn update_process_child_location(
 		child: &mut tg::process::data::Child,
 		location: &tg::Location,
 	) {
 		// Preserve the child's region when translating the parent's location.
-		let child_location = match (&child.process.options.location, location) {
+		let child_location = match (&child.location, location) {
 			(Some(tg::Location::Local(local)), tg::Location::Local(parent)) => {
 				tg::Location::Local(tg::location::Local {
 					region: local.region.clone().or_else(|| parent.region.clone()),
@@ -74,10 +74,10 @@ impl Component {
 				})
 			},
 			(Some(child_location), _) => child_location.clone(),
-			(None, _) => location.clone(),
+			(None, _) => return,
 		};
 
-		child.process.options.location = Some(child_location);
+		child.location = Some(child_location);
 	}
 
 	pub(crate) async fn create_captures(
@@ -256,20 +256,20 @@ impl tangram_server_core::authorization::Component for Component {
 		Self::authorize_owner(session, owner).boxed()
 	}
 
-	fn update_process_child_referent_for_location<'a>(
+	fn update_process_child_location<'a>(
 		&'a self,
 		child: &'a mut tg::process::data::Child,
 		location: &'a tg::Location,
 	) {
-		Self::update_process_child_referent_for_location(child, location);
+		Self::update_process_child_location(child, location);
 	}
 
-	fn update_process_data_referents_for_location<'a>(
+	fn update_process_children_locations<'a>(
 		&'a self,
 		data: &'a mut tg::process::Data,
 		location: &'a tg::Location,
 	) {
-		Self::update_process_data_referents_for_location(data, location);
+		Self::update_process_children_locations(data, location);
 	}
 }
 

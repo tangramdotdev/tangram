@@ -75,7 +75,7 @@ for location in [remote 'local(east)'] {
 		let push_watch = tg --url $local.url checkpoint watch process.spawn.command.push.finished | from json | get watch
 		let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 		let command = if $inline {
-			{ node: { executable: { artifact: $file }, host: $host } }
+			{ executable: { artifact: $file }, host: $host }
 		} else {
 			$command
 		}

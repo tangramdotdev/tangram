@@ -12,11 +12,11 @@ let path = artifact {
 				executable: "echo",
 				cwd: "/work",
 			});
-			let { arg } = await tg.Process.spawnArg(base, {
+			let arg = await tg.Process.spawnArg(base, {
 				cwd: null,
 				sandbox: true,
 			});
-			return typeof arg.command.node !== "string" && arg.command.node.cwd === undefined;
+			return typeof arg.command !== "string" && arg.command.cwd === undefined;
 		}
 	'
 }

@@ -217,25 +217,24 @@ pub(crate) async fn run_inner(
 
 	// If the detach flag is set, then return the process referent.
 	if options.detach {
-		process.node().detach().await?;
+		process.detach().await?;
 		if options.verbose {
 			let output = tg::process::spawn::Output {
-				cached: process.node().cached().unwrap_or(false),
+				cached: process.cached().unwrap_or(false),
 				command: None,
-				lease: process.node().lease().copied(),
+				lease: process.lease().copied(),
 				location: process
-					.node()
 					.location()
 					.and_then(|location| location.to_location()),
-				outcome: process.node().outcome_data(),
-				process: process.node().id().cloned(),
+				outcome: process.outcome_data(),
+				process: process.id().cloned(),
 			};
 			let value = serde_json::to_value(output)
 				.map_err(|error| tg::error!(!error, "failed to serialize the output"))?
 				.into();
 			return Ok(value);
 		}
-		return Ok(process.node().to_referent().to_string().into());
+		return Ok(process.to_referent().to_string().into());
 	}
 
 	// Spawn the view task if necessary.
@@ -246,7 +245,9 @@ pub(crate) async fn run_inner(
 			let (view_sender, view_receiver) = tokio::sync::oneshot::channel();
 			let (view_ready_sender, view_ready_receiver) = tokio::sync::oneshot::channel();
 			let client = client.clone();
-			let root = process.clone().map(tangram_cli_viewer::Item::Process);
+			let root = process
+				.to_referent()
+				.map(|_| tangram_cli_viewer::Item::Process(process.clone()));
 			let config = cli.viewer_config();
 			let config_path = cli.config_path();
 			let task = Task::spawn_blocking(move |stop| -> tg::Result<()> {
@@ -306,16 +307,13 @@ pub(crate) async fn run_inner(
 	// Echo the logged streams while awaiting the process.
 	let echo_task = (!echo.is_empty()).then(|| {
 		let client = client.clone();
-		let process = process.node().clone();
+		let process = process.clone();
 		tokio::spawn(async move { process.echo_with_instance(&client, echo).await })
 	});
 
 	// Await the process or a request to exit from the viewer.
-	let mut wait_future = Box::pin(
-		process
-			.node()
-			.wait_with_instance(&client, tg::process::wait::Options::default()),
-	);
+	let mut wait_future =
+		Box::pin(process.wait_with_instance(&client, tg::process::wait::Options::default()));
 	let outcome = if let Some(mut view_receiver) = view_receiver {
 		tokio::select! {
 			result = &mut wait_future => result,
@@ -330,7 +328,7 @@ pub(crate) async fn run_inner(
 						// Cancel the process and wait for it to stop, and terminate at once on a signal.
 						let mut signals = Signals::new()?;
 						tokio::select! {
-							() = cancel_process(&client, process.node(), &mut wait_future) => (),
+							() = cancel_process(&client, &process, &mut wait_future) => (),
 							signal = signals.recv() => terminate_with_signal(signal?),
 						}
 						terminate_on_signal(signals);
@@ -357,7 +355,7 @@ pub(crate) async fn run_inner(
 			if let Some(signal) = signal.take() {
 				let released = tokio::select! {
 					result = &mut wait_future => break result,
-					result = signal_process(&client, process.node(), signal) => result,
+					result = signal_process(&client, &process, signal) => result,
 				};
 				let released = released.unwrap_or_else(|error| {
 					tracing::warn!(?error, "failed to handle the signal");
@@ -430,12 +428,12 @@ pub(crate) async fn run_inner(
 				}))
 			})
 			.map_right(|id| Box::new(tg::Error::with_id(id)));
-		let source = process.clone().map(|_| error);
+		let source = process.to_referent().map(|_| error);
 
 		let error = tg::Error::with_object(tg::error::Object {
 			message: Some("the process failed".to_owned()),
 			source: Some(source),
-			values: [("id".to_owned(), process.node().id().to_string())].into(),
+			values: [("id".to_owned(), process.id().to_string())].into(),
 			..Default::default()
 		});
 		return Err(error);

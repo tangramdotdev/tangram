@@ -218,11 +218,11 @@ impl Index {
 					.map_err(|error| tg::error!(!error, "failed to delete a child process"))?;
 			}
 			for (position, child) in children.iter().enumerate() {
-				let child = child.clone();
+				let child = child.clone().without_location();
 				let position = i64::try_from(position)
 					.map_err(|_| tg::error!("the process has too many children"))?;
 				let key = Key::Process(crate::process::Key::ProcessChild {
-					child: child.process.node.clone(),
+					child: child.id.clone(),
 					position,
 					process: id.clone(),
 				});
@@ -233,7 +233,7 @@ impl Index {
 					.map_err(|error| tg::error!(!error, "failed to put the process child"))?;
 
 				let key = Key::Process(crate::process::Key::ChildProcess {
-					child: child.process.node.clone(),
+					child: child.id.clone(),
 					parent: id.clone(),
 				});
 				let key = Self::pack(subspace, &key);
@@ -243,7 +243,7 @@ impl Index {
 				// Put a propagation from the child when the process is incomplete, so that the child's update enqueues an update on the process.
 				if !complete {
 					let key = Key::Update(crate::update::Key::Propagation {
-						child: tg::Either::Right(child.process.node),
+						child: tg::Either::Right(child.id),
 						parent: tg::Either::Right(id.clone()),
 					});
 					let key = Self::pack(subspace, &key);
@@ -287,7 +287,9 @@ impl Index {
 					.unwrap_or(0);
 				let child = tg::process::data::Child {
 					cached: arg.cached,
-					process: tg::Referent::new(id.clone(), arg.options.clone()),
+					id: id.clone(),
+					location: None,
+					name: arg.name.clone(),
 				};
 				let process_child_key = Key::Process(crate::process::Key::ProcessChild {
 					child: id.clone(),

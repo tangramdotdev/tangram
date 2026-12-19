@@ -52,7 +52,7 @@ tg --token $eve.token wait $parent | ignore
 tg --token $eve.token index
 let parent_data = tg --token $eve.token process get --metadata $parent | from json
 failure (read $stranger.token $parent_data.output.value)
-let child = $parent_data.children.0.process
+let child = $parent_data.children.0.id
 failure (tg --token $stranger.token process get --metadata $child | complete)
 let child_data = tg --token $eve.token process get --metadata $child | from json
 failure (read $stranger.token $child_data.output.value)

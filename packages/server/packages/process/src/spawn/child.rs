@@ -1,6 +1,6 @@
 use {
 	crate::Component, std::collections::BTreeSet, tangram_client::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::Session, tg::process::data::CommandExt as _,
 };
 
 pub(super) struct AddProcessChildArg<'a> {
@@ -10,7 +10,7 @@ pub(super) struct AddProcessChildArg<'a> {
 	pub lease: Option<&'a tg::process::Lease>,
 	pub linked: bool,
 	pub location: Option<&'a tg::Location>,
-	pub options: &'a tg::referent::Options,
+	pub name: &'a tg::process::Name,
 	pub outcome: Option<&'a tg::process::outcome::Data>,
 	pub parent: &'a tg::process::Id,
 }
@@ -32,11 +32,11 @@ impl Component {
 		let child = arg.child.clone();
 		let command = arg.command.clone();
 		let parent = arg.parent.clone();
-		let mut options = arg.options.clone();
-		options.location = arg.location.cloned();
 		let data = tg::process::data::Child {
 			cached: arg.cached,
-			process: tg::Referent::new(child.clone(), options),
+			id: child.clone(),
+			location: arg.location.cloned(),
+			name: arg.name.clone(),
 		};
 		let Some(parent_sandbox) = session
 			.server
@@ -142,7 +142,7 @@ impl Component {
 			(None, None)
 		};
 		let now = session.server.clock.unix_timestamp();
-		let child_id = &child.process.node;
+		let child_id = &child.id;
 		let parent_arg = parent_data
 			.map(|parent_data| -> tg::Result<_> {
 				let IndexProcessChildParent {
@@ -166,7 +166,7 @@ impl Component {
 					location: Some(location),
 					log: None,
 					metadata: tg::process::Metadata::default(),
-					options: tg::referent::Options::default(),
+					name: tg::process::Name::default(),
 					output: None,
 					parent: None,
 					permissions: Vec::new(),
@@ -197,10 +197,10 @@ impl Component {
 			data: None,
 			error: error_objects,
 			id: child_id.clone(),
-			location: child.process.options.location.clone(),
+			location: child.location.clone(),
 			log: None,
 			metadata: tg::process::Metadata::default(),
-			options: child.process.options.clone(),
+			name: child.name.clone(),
 			output: output_objects,
 			parent: Some(parent.clone()),
 			permissions: Vec::new(),

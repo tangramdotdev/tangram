@@ -350,14 +350,14 @@ pub struct Process {
 	#[tangram_serialize(id = 8, default, skip_serializing_if = "is_default")]
 	pub link_parent: bool,
 
+	#[serde(default, skip_serializing_if = "is_default")]
+	#[tangram_serialize(id = 3, default, skip_serializing_if = "is_default")]
+	pub name: tg::process::Name,
+
 	/// The stdio opens that the runner services when the process starts, as if each arrived over process control.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(id = 2, default, skip_serializing_if = "Vec::is_empty")]
 	pub open: Vec<tg::process::control::ServerRequest>,
-
-	#[serde(default, skip_serializing_if = "is_default")]
-	#[tangram_serialize(id = 3, default, skip_serializing_if = "is_default")]
-	pub options: tg::referent::Options,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 4, default, skip_serializing_if = "Option::is_none")]

@@ -726,7 +726,7 @@ impl Component {
 			.server
 			.components
 			.authorization
-			.update_process_data_referents_for_location(&mut output.data, &location);
+			.update_process_children_locations(&mut output.data, &location);
 		Ok(Some(output))
 	}
 
@@ -902,7 +902,7 @@ impl Component {
 			.server
 			.components
 			.authorization
-			.update_process_data_referents_for_location(&mut output.data, &location);
+			.update_process_children_locations(&mut output.data, &location);
 		Ok(Some(output))
 	}
 

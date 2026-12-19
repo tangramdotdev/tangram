@@ -176,8 +176,8 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 		lease: tg::process::Lease::new(),
 		leases: Vec::new(),
 		link_parent: false,
+		name: tg::process::Name::default(),
 		open: Vec::new(),
-		options: tg::referent::Options::default(),
 		parent: None,
 		token: None,
 	};

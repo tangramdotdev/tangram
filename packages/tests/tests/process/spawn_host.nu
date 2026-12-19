@@ -29,7 +29,7 @@ assert equal $output { parent: $host, child: $host }
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let arg = {
 	cached: false,
-	command: { node: { executable: { path: sh }, args: [{ kind: string, value: '-c' } { kind: string, value: 'printf hello' }] } },
+	command: { executable: { path: sh }, args: [{ kind: string, value: '-c' } { kind: string, value: 'printf hello' }] },
 	location: remote,
 	sandbox: {},
 	stdin: 'null',
@@ -40,7 +40,7 @@ let events = http post --raw --max-time 30sec --unix-socket $socket --headers { 
 assert (not ($events | str contains 'event: error'))
 let output = $events | lines | where { $in starts-with 'data: ' } | last | str substring 6.. | from json
 let data = tg --url $remote.url process get $output.process | from json
-assert equal $data.command.node.host $host
+assert equal $data.command.host $host
 assert ($output.command | str starts-with 'cmd_')
 
 # Cross-region forwarding also leaves the host unspecified until the destination.

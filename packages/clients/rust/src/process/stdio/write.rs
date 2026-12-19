@@ -97,9 +97,6 @@ impl<O> tg::Process<O> {
 			return Ok(());
 		}
 
-		if options.location.is_none() && self.location().is_none() {
-			self.ensure_location_with_instance(instance).await?;
-		}
 		let id = self.id().unwrap_right();
 		let arg = tg::process::stdio::write::stream::Arg {
 			id: None,

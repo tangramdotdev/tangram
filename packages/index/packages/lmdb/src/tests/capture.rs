@@ -333,13 +333,11 @@ async fn process_children_and_objects_report_completeness_and_preserve_child_opt
 		name: Some("child".into()),
 		..Default::default()
 	};
-	let referent = tg::Referent {
-		node: child.clone(),
-		options: options.clone(),
-	};
 	let child = tg::process::data::Child {
 		cached: false,
-		process: referent,
+		id: child,
+		location: None,
+		name: options.into(),
 	};
 	let mut process_arg = tangram_index::process::put::Arg {
 		account: None,
@@ -355,7 +353,7 @@ async fn process_children_and_objects_report_completeness_and_preserve_child_opt
 		location: None,
 		log: None,
 		metadata: tg::process::Metadata::default(),
-		options: tg::referent::Options::default(),
+		name: tg::process::Name::default(),
 		output: None,
 		parent: None,
 		permissions: Vec::new(),
@@ -407,9 +405,9 @@ async fn process_children_and_objects_report_completeness_and_preserve_child_opt
 	);
 	let node = nodes
 		.iter()
-		.find(|node| node.node == tg::Id::from(child.process.node.clone()))
+		.find(|node| node.node == tg::Id::from(child.id.clone()))
 		.unwrap();
-	assert_eq!(node.options, child.process.options);
+	assert_eq!(node.options, child.name.into());
 }
 
 fn object_id(bytes: &[u8]) -> tg::object::Id {

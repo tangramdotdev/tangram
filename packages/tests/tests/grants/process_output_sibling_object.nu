@@ -31,7 +31,7 @@ let outcome = tg --token $alice.token wait $build.process | from json
 assert equal $outcome.exit 0 "the parent may return the output it received from the consumer."
 
 # Give Eve access only to the consumer process.
-let consumer = tg --token $alice.token process children $build.process | from json | get 1.process
+let consumer = tg --token $alice.token process children $build.process | from json | get 1.id
 tg --token $alice.token grant $eve.user.id process_parent $consumer
 tg --token $alice.token index --database
 

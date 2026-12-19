@@ -47,7 +47,7 @@ let command = tg --url $server.url build $"($path)#command" | str trim | split r
 let socket = $server.url | str replace 'http+unix://' '' | url decode | path expand
 let arg = {
 	cached: false,
-	command: { node: $command },
+	command: $command,
 	sandbox: {},
 	stdin: 'null',
 	stdout: log,

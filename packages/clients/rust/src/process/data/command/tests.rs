@@ -37,90 +37,59 @@ fn command_can_have_no_objects() {
 }
 
 #[test]
-fn referent_serialization_preserves_both_variants() {
+fn command_field_serialization_preserves_variants() {
 	let command = command();
 	let id = command.id().unwrap();
-	for node in [tg::Either::Left(Box::new(command)), tg::Either::Right(id)] {
-		let options = tg::referent::Options {
-			name: Some("compile".to_owned()),
-			..Default::default()
-		};
-		let referent = tg::Referent::new(node, options);
-		let json = serde_json::to_value(&referent).unwrap();
-		let from_json: tg::Referent<tg::Either<Box<Command>, tg::command::Id>> =
-			serde_json::from_value(json.clone()).unwrap();
-		let bytes = tangram_serialize::to_vec(&referent).unwrap();
-		let from_bytes: tg::Referent<tg::Either<Box<Command>, tg::command::Id>> =
-			tangram_serialize::from_slice(&bytes).unwrap();
-		assert_eq!(serde_json::to_value(from_json).unwrap(), json);
-		assert_eq!(serde_json::to_value(from_bytes).unwrap(), json);
-	}
-}
-
-#[test]
-fn command_field_serialization_preserves_variants_and_options() {
-	let command = command();
-	let id = command.id().unwrap();
-	for options in [
-		tg::referent::Options::default(),
-		tg::referent::Options {
-			location: Some(tg::Location::Local(tg::location::Local::default())),
-			name: Some("compile".into()),
-			path: Some("build.ts".into()),
-			..Default::default()
-		},
+	let string = id.to_string();
+	for node in [
+		tg::Either::Left(Box::new(command.clone())),
+		tg::Either::Right(id.clone()),
 	] {
-		let string = tg::Referent::new(id.clone(), options.clone()).to_string();
-		for node in [
-			tg::Either::Left(Box::new(command.clone())),
-			tg::Either::Right(id.clone()),
-		] {
-			let referent = tg::Referent::new(node, options.clone());
-			let mut data: tg::process::Data = serde_json::from_value(serde_json::json!({
-				"command": string,
-				"created_at": 0,
-				"host": "test",
-				"sandbox": "sbx_00041061050r3gg28a1c60t3gf20",
-				"status": "started"
-			}))
-			.unwrap();
-			data.command = referent;
-			let json = serde_json::to_value(&data).unwrap();
-			assert_eq!(json["command"].is_string(), data.command.node.is_right());
-			if data.command.node.is_right() {
-				assert_eq!(json["command"], string);
-			}
-			let parsed: tg::process::Data = serde_json::from_value(json.clone()).unwrap();
-			assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
-			let bytes = tangram_serialize::to_vec(&data).unwrap();
-			let parsed: tg::process::Data = tangram_serialize::from_slice(&bytes).unwrap();
-			assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
-			let arg: tg::process::spawn::Arg =
-				serde_json::from_value(serde_json::json!({"command": json["command"]})).unwrap();
-			assert_eq!(
-				serde_json::to_value(&arg).unwrap()["command"],
-				json["command"]
-			);
-			let bytes = tangram_serialize::to_vec(&arg).unwrap();
-			let parsed: tg::process::spawn::Arg = tangram_serialize::from_slice(&bytes).unwrap();
-			assert_eq!(
-				serde_json::to_value(&parsed).unwrap(),
-				serde_json::to_value(&arg).unwrap()
-			);
+		let mut data: tg::process::Data = serde_json::from_value(serde_json::json!({
+			"command": string,
+			"created_at": 0,
+			"host": "test",
+			"sandbox": "sbx_00041061050r3gg28a1c60t3gf20",
+			"status": "started"
+		}))
+		.unwrap();
+		data.command = node;
+		let json = serde_json::to_value(&data).unwrap();
+		assert_eq!(json["command"].is_string(), data.command.is_right());
+		if data.command.is_right() {
+			assert_eq!(json["command"], string);
 		}
+		let parsed: tg::process::Data = serde_json::from_value(json.clone()).unwrap();
+		assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
+		let bytes = tangram_serialize::to_vec(&data).unwrap();
+		let parsed: tg::process::Data = tangram_serialize::from_slice(&bytes).unwrap();
+		assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
+		let arg: tg::process::spawn::Arg =
+			serde_json::from_value(serde_json::json!({"command": json["command"]})).unwrap();
+		assert_eq!(
+			serde_json::to_value(&arg).unwrap()["command"],
+			json["command"]
+		);
+		let bytes = tangram_serialize::to_vec(&arg).unwrap();
+		let parsed: tg::process::spawn::Arg = tangram_serialize::from_slice(&bytes).unwrap();
+		assert_eq!(
+			serde_json::to_value(&parsed).unwrap(),
+			serde_json::to_value(&arg).unwrap()
+		);
 	}
 }
 
 #[test]
-fn command_id_referent_has_only_the_command_as_a_root() {
+fn command_id_has_only_the_command_as_a_root() {
 	let command = command();
 	let id = command.id().unwrap();
 
-	let referent = tg::Referent::with_node(tg::Either::Right(id.clone()));
-	let objects = referent.objects();
+	use super::CommandExt as _;
+	let command = tg::Either::Right(id.clone());
+	let objects = command.objects();
 	assert_eq!(objects.len(), 1);
 	assert_eq!(objects[0], id.clone().into());
-	assert_eq!(referent.command_id().unwrap(), id);
+	assert_eq!(command.command_id().unwrap(), id);
 }
 
 fn command() -> Command {

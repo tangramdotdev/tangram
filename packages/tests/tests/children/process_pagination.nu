@@ -52,12 +52,5 @@ assert equal ($chunks | get position) [1 2]
 tg checkpoint unwatch runner.process.control.linger.finished $watch
 
 def child_names [] {
-	each { |child|
-		$child.process
-		| url parse --base 'tg:///'
-		| get params
-		| where key == name
-		| first
-		| get value
-	}
+	get name.custom
 }
