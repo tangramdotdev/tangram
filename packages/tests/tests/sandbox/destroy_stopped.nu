@@ -10,7 +10,7 @@ tg sandbox destroy $sandbox
 
 let output = tg sandbox wait $sandbox | complete
 success $output "waiting for the destroyed sandbox should complete"
-assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg sandbox get $sandbox | from json | get status) destroyed
 
 let output = tg sandbox start $sandbox | complete
 failure $output "starting a destroyed sandbox should fail"

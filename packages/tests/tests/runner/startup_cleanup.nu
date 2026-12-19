@@ -42,4 +42,4 @@ assert equal $data.exit 1
 assert equal $data.error.code "internal"
 assert equal $data.error.message "runner restarted"
 
-assert equal (tg --url $remote.url --token $root_token sandbox get $data.sandbox | from json | get data.status) destroyed
+assert equal (tg --url $remote.url --token $root_token sandbox get $data.sandbox | from json | get status) destroyed

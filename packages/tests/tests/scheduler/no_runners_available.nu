@@ -28,8 +28,8 @@ let sandbox = tg --url $server.url sandbox create | str trim
 let output = tg --url $server.url sandbox wait $sandbox | complete
 success $output "the sandbox should end after the timeout"
 let data = tg --url $server.url sandbox get $sandbox | from json
-assert equal $data.data.status 'destroyed'
-assert ($data.data.error.message | str contains "no runners available")
+assert equal $data.status 'destroyed'
+assert ($data.error.message | str contains "no runners available")
 
 # With a wait, the call reports the failure.
 let output = tg --url $server.url sandbox create --wait | complete
@@ -47,4 +47,4 @@ let sandbox = tg --url $server.url sandbox create | str trim
 checkpoint pass $unplaced | ignore
 checkpoint unwatch $unplaced
 let data = tg --url $server.url sandbox get $sandbox | from json
-assert equal $data.data.status 'starting'
+assert equal $data.status 'starting'

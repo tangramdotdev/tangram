@@ -15,7 +15,7 @@ let sandbox = tg sandbox create --no-ttl --cpu 2 --memory 268435456 | referent n
 sleep 2sec
 tg sandbox destroy --wait $sandbox
 tg sandbox wait $sandbox | ignore
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert ($data.usage.cpu.consumption < 1000) 'an idle sandbox must not accrue allocated CPU-time'
 assert equal $data.usage.cpu.reservation 0
 assert ($data.usage.memory.consumption > 0) 'actual sandbox memory must be charged'
@@ -35,7 +35,7 @@ let output = tg exec $path | complete
 success $output
 let sandbox = $output.stdout | str trim
 tg sandbox wait $sandbox | ignore
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert ($data.usage.cpu.consumption > 0) 'exited workloads must retain their CPU usage'
 
 # Sampling intervals must be positive.

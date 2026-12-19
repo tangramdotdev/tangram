@@ -9,5 +9,5 @@ let local_client = server spawn --name local-client --config {
 let sandbox = tg --url $local_owner.url sandbox create | referent node
 let output = timeout 5s tg --url $local_client.url sandbox get --remote=alpha,zeta $sandbox | complete
 success $output
-assert equal ($output.stdout | from json | get data.id) $sandbox
+assert equal ($output.stdout | from json | get id) $sandbox
 tg --url $local_owner.url sandbox destroy $sandbox

@@ -22,10 +22,59 @@ snapshot $table '
 # Check the vertical and horizontal process layouts.
 let data = tg process get $process | from json
 assert equal $data.status finished
+assert equal (tg pcs get $process --fields owner,status,retry,creator --json | from json) {status: finished}
+assert equal (tg pcs get $process --verbose --fields retry,owner --json | from json | get data) {}
+assert equal (tg pcs ls --any-status --columns status,owner,retry --json | from json | first) {status: finished}
+
+# Tables use typed defaults even when Serde skips the corresponding fields.
+let defaults = tg pcs get $process --fields retry,owner,creator --table | lines | where {str starts-with "│"}
+assert equal ($defaults | each {split row "│" | get 1 | str trim}) [Retry Owner Creator]
+assert equal ($defaults | each {split row "│" | get 2 | str trim}) ["false" root root]
+let rows = tg pcs ls --any-status --columns retry,owner,id --table | lines
+assert equal ($rows | get 3 | split row "│" | str trim | compact --empty) ["false" root $process]
+let verbose = tg pcs get $process --fields owner,retry --verbose --table
+assert ($verbose | str contains $process)
+assert ($verbose | str contains "│ Permissions")
+let verbose = tg pcs get $process --fields id,owner --verbose --table
+assert equal ($verbose | lines | where {str contains $process} | length) 1
+
 let record = tg process get --table $process
+assert equal $record (tg get --table $process)
 assert ($record | str contains "│ Command")
 assert ($record | str contains "finished")
-let rows = tg process list --expand --any-status --print=table
+let selected = tg process get $process --fields status,id,created_at --json | from json
+assert equal ($selected | columns) [status id created_at]
+assert equal $selected.id $process
+assert equal $selected.created_at $data.created_at
+assert equal (tg get $process --fields status,id,created_at --json | from json) $selected
+let full = tg process get $process --verbose --json | from json
+assert equal $full.data $data
+assert equal $full.id $process
+let projected = tg get $process --verbose --fields status,id,created_at --json | from json
+assert equal $projected.data $selected
+assert equal ($projected.data | columns) [status id created_at]
+assert equal ($projected | reject data) ($full | reject data)
+assert ($record | str contains "│ Created at")
+assert ($record | str contains "│ Finished at")
+let labels = $record | lines | where {str starts-with "│"} | each {split row "│" | get 1 | str trim} | compact --empty
+assert equal ($labels | first) ID
+assert equal ($labels | skip) ($labels | skip | sort)
+let availability = tg availability $process --columns scope,available --json | from json
+assert equal ($availability | columns) [scope available]
+assert equal ($availability | get scope) [Node Subtree]
+let selected = tg process list --columns status,id,created_at --any-status --json | from json
+assert equal (tg pcs ls --columns status,id,created_at --any-status --json | from json) $selected
+assert equal ($selected | columns) [status id created_at]
+assert equal ($selected | where id == $process | first | get status) finished
+let page = tg process list --verbose --columns status,id,created_at --any-status --json | from json
+assert equal $page.data $selected
+let header = tg pcs ls --any-status --verbose --columns created_at,id --table | lines | get 1
+assert equal ($header | split row "│" | str trim | compact --empty) ["CREATED AT" ID]
+let metadata = tg process metadata $process --columns scope,objects --json | from json
+assert equal ($metadata | columns) [scope objects]
+assert equal ($metadata | first) {scope: Subtree, objects: Processes}
+assert equal (tg process status $process --columns status --json | from json) [{status: finished}]
+let rows = tg process list --all-columns --any-status --print=table
 assert ($rows | str contains "│ STATUS")
 assert ($rows | str contains "finished")
 assert equal (tg build --print=string $path) hello

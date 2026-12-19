@@ -16,21 +16,21 @@ let local = server spawn --root --now '2026-01-01T00:00:00Z' --config {
 # Stop a sandbox, whose directory holds its writable filesystem.
 let sandbox = tg sandbox create | referent node
 tg sandbox stop --wait $sandbox
-let stopped = tg sandbox get $sandbox | from json | get data | get usage?.storage?.consumption? | default 0
+let stopped = tg sandbox get $sandbox | from json | get usage?.storage?.consumption? | default 0
 
 # Advance the clock while the sandbox is stopped, and start and stop it, so that its usage includes the stopped storage usage until the start.
 advance_time $local 5sec
 tg sandbox start --wait $sandbox
 tg sandbox stop --wait $sandbox
 tg index
-let started = tg sandbox get $sandbox | from json | get data | get usage?.storage?.consumption? | default 0
+let started = tg sandbox get $sandbox | from json | get usage?.storage?.consumption? | default 0
 assert ($started > $stopped) "a stopped sandbox should accrue storage usage until it starts again"
 
 # Stop the sandbox again, advance the clock, and destroy it, which reports the stopped storage usage until the destruction.
 tg sandbox stop --wait $sandbox
-let stopped = tg sandbox get $sandbox | from json | get data | get usage?.storage?.consumption? | default 0
+let stopped = tg sandbox get $sandbox | from json | get usage?.storage?.consumption? | default 0
 advance_time $local 5sec
 tg sandbox destroy --wait $sandbox
 tg index
-let destroyed = tg sandbox get $sandbox | from json | get data | get usage?.storage?.consumption? | default 0
+let destroyed = tg sandbox get $sandbox | from json | get usage?.storage?.consumption? | default 0
 assert ($destroyed > $stopped) "a stopped sandbox should accrue storage usage until it is destroyed"

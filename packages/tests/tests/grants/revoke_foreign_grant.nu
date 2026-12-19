@@ -29,6 +29,6 @@ snapshot --normalize $output.stderr '
 '
 
 # Carol's grant survives, so Bob retains the write access she conferred.
-let grants = tg --token $alice.token grants list --resource team --expand | from json | each {|item| $item.data }
+let grants = tg --token $alice.token grant list --resource team --all-columns | from json | each {|item| $item.data }
 assert ($grants | any {|g| $g.subject == $bob.user.id and $g.permissions == { kind: group, value: [write] } }) "Carol's grant should survive Alice's failed revoke"
 tg --token $bob.token group create team/bob-sub

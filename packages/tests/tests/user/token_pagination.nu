@@ -18,7 +18,7 @@ assert equal ($third.data | length) 2
 assert equal ($third | get --optional cursor) null
 let expected = $first.data | append $second.data | append $third.data
 assert equal $expected.node ($expected.node | sort | uniq)
-let expanded = tg --token $alice.token user token list --all --expand | from json
+let expanded = tg --token $alice.token user token list --all --all-columns | from json
 assert not ("token" in ($expanded.data | columns)) "listing should not expose token secrets"
 
 let all_output = tg --no-quiet --token $alice.token user token list --all --limit 2 --verbose | complete

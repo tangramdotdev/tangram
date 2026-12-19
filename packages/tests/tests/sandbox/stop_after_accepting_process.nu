@@ -49,4 +49,4 @@ success (job recv --tag $stop --timeout 60sec) "the stop should succeed"
 # The process ends failed, and the sandbox is stopped.
 let outcome = timeout 60s tg --url $url --token $root_token wait $process | from json
 assert ($outcome.exit != 0) "the process should fail"
-assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the sandbox should be stopped"
+assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get status) stopped "the sandbox should be stopped"

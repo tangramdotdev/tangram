@@ -13,9 +13,14 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::usage::Args,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let location = args.location.get();
 	let arg = tg::usage::Arg {
@@ -26,10 +31,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.try_get_user_usage(None, arg)
 		.await?
 		.ok_or_else(|| tg::error!("failed to find the user"))?;
-	cli.print_table(&usage, args.print, |usage| {
-		Ok(tangram_cli_usage::render(usage))
-	})
-	.await?;
+	cli.print_record(&usage, args.print).await?;
 
 	Ok(())
 }

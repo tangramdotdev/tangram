@@ -28,8 +28,8 @@ tg index
 
 tg push $sandbox
 let remote_sandbox = tg --url $remote.url --token $alice.token sandbox get $sandbox | from json
-assert equal $remote_sandbox.data.id $sandbox
-assert equal $remote_sandbox.data.status destroyed
+assert equal $remote_sandbox.id $sandbox
+assert equal $remote_sandbox.status destroyed
 tg --url $remote.url --token $root_token index
 failure (tg --url $remote.url --token $root_token process get $process | complete) "the remote must not store the process"
 

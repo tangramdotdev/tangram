@@ -23,7 +23,7 @@ let path = artifact {
 	',
 }
 
-let data = tg run ($path | path join main.tg.py) | from json | each {|id| tg sandbox get $id | from json | get data }
+let data = tg run ($path | path join main.tg.py) | from json | each {|id| tg sandbox get $id | from json }
 assert equal $data.0.cpu { max: 1 }
 assert equal $data.1.cpu { max: 0.5 }
 assert equal $data.1.memory { max: 268435456 }

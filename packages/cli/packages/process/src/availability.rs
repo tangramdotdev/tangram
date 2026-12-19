@@ -14,6 +14,9 @@ pub struct Args {
 	pub options: Options,
 
 	pub reference: tg::Reference,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::availability::Args,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -25,7 +28,29 @@ pub struct Options {
 	pub print: tangram_cli_core::print::Options,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+#[derive(serde::Serialize)]
+struct Entry {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	available: Option<bool>,
+
+	#[serde(skip_serializing_if = "tangram_util::serde::is_false")]
+	command: bool,
+
+	#[serde(skip_serializing_if = "tangram_util::serde::is_false")]
+	error: bool,
+
+	#[serde(skip_serializing_if = "tangram_util::serde::is_false")]
+	log: bool,
+
+	#[serde(skip_serializing_if = "tangram_util::serde::is_false")]
+	output: bool,
+
+	scope: &'static str,
+}
+
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.options.print)?;
+
 	let mut options = args.options;
 	options
 		.locations
@@ -50,26 +75,39 @@ pub async fn run_inner(
 		.availability_with_instance(&client, options_)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the process's availability"))?;
-	cli.print_table(&output, options.print, |data| {
-		let mut table = Table::new(["Scope", "Available", "Command", "Error", "Log", "Output"]);
-		table.push(Row::new([
-			Cell::text("Node"),
-			Cell::empty(),
-			Cell::boolean(data.node_command_objects),
-			Cell::boolean(data.node_error_objects),
-			Cell::boolean(data.node_log_objects),
-			Cell::boolean(data.node_output_objects),
-		]));
-		table.push(Row::new([
-			Cell::text("Subtree"),
-			Cell::boolean(data.subtree),
-			Cell::boolean(data.subtree_command_objects),
-			Cell::boolean(data.subtree_error_objects),
-			Cell::boolean(data.subtree_log_objects),
-			Cell::boolean(data.subtree_output_objects),
-		]));
-		Ok(table)
-	})
-	.await?;
+	let rows = [
+		Entry {
+			available: None,
+			command: output.node_command_objects,
+			error: output.node_error_objects,
+			log: output.node_log_objects,
+			output: output.node_output_objects,
+			scope: "Node",
+		},
+		Entry {
+			available: Some(output.subtree),
+			command: output.subtree_command_objects,
+			error: output.subtree_error_objects,
+			log: output.subtree_log_objects,
+			output: output.subtree_output_objects,
+			scope: "Subtree",
+		},
+	];
+	cli.print_rows(&output, options.print, &rows, table).await?;
 	Ok(())
+}
+
+fn table(rows: &[Entry]) -> Table {
+	let mut table = Table::new(["Scope", "Available", "Command", "Error", "Log", "Output"]);
+	for row in rows {
+		table.push(Row::new([
+			Cell::text(row.scope),
+			row.available.map_or_else(Cell::empty, Cell::boolean),
+			Cell::boolean(row.command),
+			Cell::boolean(row.error),
+			Cell::boolean(row.log),
+			Cell::boolean(row.output),
+		]));
+	}
+	table
 }

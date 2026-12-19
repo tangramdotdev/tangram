@@ -24,6 +24,6 @@ let outcome = $output.stdout | from json
 assert equal $outcome.error.message "the sandbox process exited" "waiting for the sandbox should return the error that describes its exit"
 assert ($outcome.error.values.stderr | str contains "failed to securely create the bind target") "the error should contain the sandbox process's stderr"
 
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.status destroyed
 assert equal $data.error $outcome.error "the sandbox data should contain the same error"

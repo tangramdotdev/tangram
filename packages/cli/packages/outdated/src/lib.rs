@@ -17,6 +17,9 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::outdated::Args,
 }
 
 #[derive(Debug, Default)]
@@ -45,7 +48,9 @@ struct Entry {
 	referrer: tg::Referent<()>,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	// Find the root.
 	let root = find_root(args.path.clone())
 		.await

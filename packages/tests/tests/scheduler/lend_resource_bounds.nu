@@ -38,7 +38,7 @@ let path = artifact {
 let output = timeout 30s tg build $'($path)#fixed' | complete
 success $output 'the child should run using the slot lent by its parent'
 let sandbox = $output.stdout | from json
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.allocation.memory {}
 assert equal $data.allocation.storage {}
 
@@ -46,6 +46,6 @@ assert equal $data.allocation.storage {}
 let output = timeout 30s tg build $'($path)#unbounded' | complete
 success $output 'the runner should supply the bounded child from its remaining budget'
 let sandbox = $output.stdout | from json
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.allocation.memory.max 268435456
 assert equal $data.allocation.storage.max 201326592

@@ -23,7 +23,7 @@ let server = server start $server
 
 # The queued sandbox is destroyed, and the process finishes with the restart's error without running.
 success (timeout 30s tg sandbox status --until destroyed $sandbox | complete) 'the sandbox should be destroyed'
-let sandbox_data = tg sandbox get $sandbox | from json | get data
+let sandbox_data = tg sandbox get $sandbox | from json
 assert equal $sandbox_data.error.message 'server restarted'
 tg index
 let data = tg process get $process | from json

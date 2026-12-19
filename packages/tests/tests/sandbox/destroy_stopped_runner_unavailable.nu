@@ -26,9 +26,9 @@ advance_time $remote 4sec
 
 let output = timeout 30s tg --url $remote.url --token $root_token sandbox destroy --wait $sandbox | complete
 success $output "the destroy should finish while the runner is declared dead"
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) destroyed
 
 # Start the runner again. It connects, and the destroyed sandbox stays destroyed.
 let runner = server start $runner
 success (timeout 30s tg --url $remote.url --token $root_token sandbox create --wait | complete) "the runner should take a sandbox after it connects again"
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) destroyed

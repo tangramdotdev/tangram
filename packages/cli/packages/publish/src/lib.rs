@@ -54,6 +54,9 @@ pub struct Args {
 	#[usage(long)]
 	pub retry: bool,
 
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::publish::Args,
+
 	#[usage(long, short)]
 	pub tag: Option<String>,
 
@@ -123,7 +126,9 @@ struct Item {
 	tag: tg::Specifier,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 
 	// Reject a tag override for more than one package.
@@ -215,6 +220,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	// Print the plan if this is a dry run.
 	if args.dry_run {
+		let pretty = args.print.style.pretty_table();
 		cli.print_table(&plan, args.print, |plan| {
 			let mut table = Table::new(["Tag", "ID", "Path", "Builds"]);
 			for step in plan {
@@ -223,13 +229,14 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 					Step::Item(item) => std::slice::from_ref(item),
 				};
 				for item in items {
+					let builds = Cell::structured(&item.builds, pretty)?;
 					table.push(Row::new([
 						Cell::text(&item.tag),
 						Cell::id(&item.referent.node),
 						item.path
 							.as_ref()
 							.map_or_else(Cell::empty, |path| Cell::text(path.display())),
-						Cell::number(item.builds.len()),
+						builds,
 					]));
 				}
 			}

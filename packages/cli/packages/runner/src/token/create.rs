@@ -7,12 +7,20 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
+	pub output: tangram_cli_core::print::OutputOptions,
+
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	pub runner: tg::runner::Id,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::token::Args,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	args.print.validate_table()?;
 
 	let client = cli.client().await?;
@@ -25,10 +33,8 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map_err(
 			|error| tg::error!(!error, runner = %args.runner, "failed to create a runner token"),
 		)?;
-	cli.print_table(&output.data, args.print, |data| {
-		Ok(super::get::render(data))
-	})
-	.await?;
+	args.output.apply(&mut args.print, &output)?;
+	cli.print_record(&output.data, args.print).await?;
 
 	Ok(())
 }

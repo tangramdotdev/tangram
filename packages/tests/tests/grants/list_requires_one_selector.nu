@@ -6,7 +6,7 @@ let local = server spawn --config { authentication: { users: { providers: { inse
 
 let alice = tg login --verbose --name alice | from json
 
-let output = tg --token $alice.token grants list | complete
+let output = tg --token $alice.token grant list | complete
 failure $output "listing grants without a selector should fail"
 snapshot --normalize $output.stderr '
 	error an error occurred

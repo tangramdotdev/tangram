@@ -53,5 +53,5 @@ job recv --tag $job | ignore
 let outcome = tg sandbox wait $sandbox | from json
 assert equal $outcome.error.message 'the sandbox process exited'
 assert ($outcome.error.values.stderr | str contains 'failed to securely open the bind source')
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.status destroyed

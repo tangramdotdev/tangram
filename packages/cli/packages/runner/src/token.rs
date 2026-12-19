@@ -14,6 +14,7 @@ pub struct Args {
 
 #[derive(Clone, Debug, usage::Subcommands)]
 pub enum Command {
+	#[usage(visible_alias = "add")]
 	Create(self::create::Args),
 
 	#[usage(visible_alias = "remove", visible_alias = "rm")]

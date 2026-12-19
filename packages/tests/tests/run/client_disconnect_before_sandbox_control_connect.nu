@@ -46,5 +46,5 @@ tg checkpoint continue sandbox.control.connect $watch 0
 tg checkpoint unwatch sandbox.control.connect $watch
 success (timeout 30s tg sandbox status --until destroyed $sandbox | complete) "the sandbox should be destroyed when tg run disconnects"
 tg index
-let state = tg sandbox get $sandbox | from json | get data
+let state = tg sandbox get $sandbox | from json
 assert equal $state.status "destroyed" "the sandbox should be destroyed when tg run disconnects"

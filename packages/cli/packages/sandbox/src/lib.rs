@@ -33,8 +33,10 @@ pub enum Command {
 	#[usage(hide)]
 	Configure(self::configure::Args),
 
+	#[usage(visible_alias = "add")]
 	Create(self::create::Args),
 
+	#[usage(visible_alias = "remove", visible_alias = "rm")]
 	Destroy(self::destroy::Args),
 
 	Get(self::get::Args),

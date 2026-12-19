@@ -35,4 +35,4 @@ wait_for_exit $pid
 # The runner restarts within its heartbeat ttl, and the sandbox starts on it.
 let runner = server start $runner
 success (timeout 30s tg --url $remote.url --token $root_token sandbox start --wait $sandbox | complete) "the sandbox should start after its runner restarts"
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) started
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) started

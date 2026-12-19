@@ -11,5 +11,5 @@ kill --signal 2 $local.pid
 wait_for_exit $local.pid
 let local = server start $local
 
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.status stopped "the sandbox should be stopped after a graceful shutdown"

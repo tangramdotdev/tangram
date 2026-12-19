@@ -60,4 +60,4 @@ checkpoint unwatch $restarted
 let output = timeout 60s tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $read | complete
 success $output "the read should succeed"
 assert ($output.stdout | str contains "hello") "the file should survive the restart"
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) started
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) started

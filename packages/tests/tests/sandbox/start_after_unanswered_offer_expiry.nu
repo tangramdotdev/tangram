@@ -73,7 +73,7 @@ job recv --tag $start --timeout 30sec | ignore
 
 # The sandbox is stopped, and starts again on its runner with its files.
 tg --url $remote.url --token $root_token index
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the sandbox should be stopped"
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) stopped "the sandbox should be stopped"
 success (timeout 60s tg --url $remote.url --token $root_token sandbox start --wait $sandbox | complete) "the start should succeed"
 let output = tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $read | complete
 success $output "the read should succeed"

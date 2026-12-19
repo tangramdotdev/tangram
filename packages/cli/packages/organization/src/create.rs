@@ -1,8 +1,4 @@
-use {
-	tangram_cli_core::{Cli, print::Table},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Create an organization.
 #[derive(Clone, Debug, usage::Args)]
@@ -16,10 +12,15 @@ pub struct Args {
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::organization::Args,
+
 	pub specifier: tg::Specifier,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	args.print.validate_table()?;
 
 	let client = cli.client().await?;
@@ -30,13 +31,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let output = client.create_organization(arg).await.map_err(
 		|error| tg::error!(!error, specifier = %args.specifier, "failed to create the organization"),
 	)?;
-	if args.output.verbose {
-		cli.print_table(&output, args.print, Table::fields).await?;
-	} else {
-		cli.print_table(&output.data, args.print, |data| {
-			Ok(super::get::render(data))
-		})
-		.await?;
-	}
+	args.output.apply(&mut args.print, &output)?;
+	cli.print_record(&output.data, args.print).await?;
 	Ok(())
 }

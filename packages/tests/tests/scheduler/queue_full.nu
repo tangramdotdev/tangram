@@ -11,4 +11,4 @@ let queued = tg sandbox create --cpu 1 | referent node
 let output = tg sandbox create --cpu 1 | complete
 failure $output "a request to a full queue should fail"
 assert ($output.stderr | str contains "the scheduler queue is full")
-assert equal (tg sandbox get $queued | from json | get data.status) starting
+assert equal (tg sandbox get $queued | from json | get status) starting

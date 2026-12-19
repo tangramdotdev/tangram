@@ -30,7 +30,7 @@ success (tg run $'--sandbox=($sandbox)' $write | complete) "the write should suc
 
 tg sandbox stop --wait $sandbox
 tg sandbox start --wait $sandbox
-assert equal (tg sandbox get $sandbox | from json | get data.status) started "the sandbox should be started"
+assert equal (tg sandbox get $sandbox | from json | get status) started "the sandbox should be started"
 
 # A process spawned as soon as the start returns reads the file written before the stop.
 let output = tg run $'--sandbox=($sandbox)' $read | complete

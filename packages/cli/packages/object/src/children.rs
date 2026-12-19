@@ -15,6 +15,9 @@ pub struct Args {
 	pub options: Options,
 
 	pub reference: tg::Reference,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::ids::Args,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -26,7 +29,9 @@ pub struct Options {
 	pub print: tangram_cli_core::print::Options,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.options.print)?;
+
 	let mut options = args.options;
 	options
 		.locations

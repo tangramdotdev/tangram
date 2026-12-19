@@ -26,7 +26,7 @@ let write = tg build $'($path)#write' | str trim
 let read = tg build $'($path)#read' | str trim
 
 let sandbox = tg sandbox create --time-to-stop 5s | referent node
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.time_to_stop 5 "the sandbox should record its time to stop"
 success (tg run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 
@@ -36,7 +36,7 @@ advance_time $local 6sec
 checkpoint pass $stopped
 checkpoint unwatch $stopped
 tg sandbox stop --wait $sandbox
-assert equal (tg sandbox get $sandbox | from json | get data.status) stopped "the sandbox should stop after its time to stop"
+assert equal (tg sandbox get $sandbox | from json | get status) stopped "the sandbox should stop after its time to stop"
 
 tg sandbox start $sandbox
 let output = tg run $'--sandbox=($sandbox)' $read | complete

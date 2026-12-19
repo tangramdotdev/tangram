@@ -85,7 +85,7 @@ export def --env sandbox_lifecycle [commands: record] {
 	let sandbox = tg sandbox create --cpu 1 | referent node
 
 	# The sandbox is starting. A start is already satisfied, and a spawn waits for the sandbox.
-	assert equal (tg sandbox get $sandbox | from json | get data.status) starting
+	assert equal (tg sandbox get $sandbox | from json | get status) starting
 	sandbox_reads $sandbox starting
 	success (tg sandbox start $sandbox | complete) 'start should have no effect when starting'
 	let spawn = job spawn {
@@ -98,7 +98,7 @@ export def --env sandbox_lifecycle [commands: record] {
 	let output = job recv --tag $spawn --timeout 30sec
 	success $output 'a spawn should wait for the sandbox to start'
 	assert ($output.stdout | str contains 'hello')
-	assert equal (tg sandbox get $sandbox | from json | get data.status) started
+	assert equal (tg sandbox get $sandbox | from json | get status) started
 	sandbox_reads $sandbox started
 	success (tg sandbox start $sandbox | complete) 'start should have no effect when started'
 	let output = spawn_into $sandbox $hello
@@ -106,19 +106,19 @@ export def --env sandbox_lifecycle [commands: record] {
 
 	# The sandbox is stopped. A spawn fails, because it needs a start.
 	success (tg sandbox stop --wait $sandbox | complete) 'stop should stop the sandbox'
-	assert equal (tg sandbox get $sandbox | from json | get data.status) stopped
+	assert equal (tg sandbox get $sandbox | from json | get status) stopped
 	sandbox_reads $sandbox stopped
 	success (tg sandbox stop $sandbox | complete) 'stop should have no effect when stopped'
 	failure (spawn_into $sandbox $hello) 'a spawn should fail when stopped'
 
 	# The sandbox can be started again.
 	success (tg sandbox start --wait $sandbox | complete) 'start should start the sandbox'
-	assert equal (tg sandbox get $sandbox | from json | get data.status) started
+	assert equal (tg sandbox get $sandbox | from json | get status) started
 	success (spawn_into $sandbox $hello) 'a spawn should run after a restart'
 
 	# The sandbox is destroyed, so a destroy has no effect, and anything else but a read fails.
 	success (tg sandbox destroy --wait $sandbox | complete) 'destroy should destroy the sandbox'
-	assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
+	assert equal (tg sandbox get $sandbox | from json | get status) destroyed
 	sandbox_reads $sandbox destroyed
 	success (tg sandbox destroy $sandbox | complete) 'destroy should have no effect when destroyed'
 	failure (tg sandbox stop $sandbox | complete) 'stop should fail when destroyed'

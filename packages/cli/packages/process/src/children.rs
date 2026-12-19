@@ -18,6 +18,9 @@ pub struct Args {
 	pub options: Options,
 
 	pub reference: tg::Reference,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::children::Args,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -62,7 +65,9 @@ struct PositionArg {
 	position: std::io::SeekFrom,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.options.print)?;
+
 	let mut options = args.options;
 	options
 		.locations
@@ -95,10 +100,27 @@ pub(crate) async fn run_inner(
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the process children"))?
 		.map_ok(move |child| tg::process::data::Child::from(&child));
+	if options.print.selection.is_explicit() {
+		cli.print_stream(
+			stream.boxed(),
+			options.print,
+			[("ID", 58), ("Cached", 6), ("Location", 24), ("Name", 24)],
+			|child| {
+				Row::new([
+					Cell::id(&child.id),
+					Cell::boolean(child.cached),
+					child.location.as_ref().map_or_else(Cell::empty, Cell::text),
+					name(&child.name),
+				])
+			},
+		)
+		.await?;
+		return Ok(());
+	}
 	cli.print_stream(
 		stream.boxed(),
 		options.print,
-		[("Process", 58), ("Cached", 6)],
+		[("ID", 58), ("Cached", 6)],
 		|child| Row::new([Cell::id(&child.id), Cell::boolean(child.cached)]),
 	)
 	.await?;
@@ -113,6 +135,19 @@ impl Timeout {
 			self.timeout.or(Some(Duration::ZERO))
 		}
 	}
+}
+
+fn name(name: &tg::process::Name) -> Cell {
+	if let Some(custom) = &name.custom {
+		return Cell::text(custom);
+	}
+	if let Some(tag) = &name.tag {
+		return Cell::text(tag);
+	}
+	if let Some(path) = &name.path {
+		return Cell::text(path.display());
+	}
+	name.id.as_ref().map_or_else(Cell::empty, Cell::id)
 }
 
 fn parse_seek_from(value: &str) -> Result<std::io::SeekFrom, String> {

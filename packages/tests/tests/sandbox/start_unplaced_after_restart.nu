@@ -19,4 +19,4 @@ let local = server start $local
 
 # The restarted server stops both sandboxes, and the queued sandbox starts on a runner with no directory for it.
 success (timeout 60s tg sandbox start --wait $queued | complete) "the sandbox that was stopped before it was placed should start"
-assert equal (tg sandbox get $queued | from json | get data.status) started
+assert equal (tg sandbox get $queued | from json | get status) started

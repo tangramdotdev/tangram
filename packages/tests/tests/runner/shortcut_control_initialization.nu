@@ -108,7 +108,7 @@ for order in [process sandbox] {
 	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s index.write $destroy_write | complete)
 	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.destroyed $destroyed | complete)
 	let data = timeout 10s tg --url $remote.url --token $root_token sandbox get $sandbox | from json
-	assert equal $data.data.status destroyed
+	assert equal $data.status destroyed
 	let sandbox_index = job spawn {
 		let job_id = job id
 		let output = tg --url $remote.url --token $root_token index | complete
@@ -128,7 +128,7 @@ for order in [process sandbox] {
 	assert equal $data.status finished
 	assert equal $data.sandbox $sandbox
 	let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json
-	assert equal $data.data.status destroyed
+	assert equal $data.status destroyed
 	let output = job recv --tag $build --timeout 30sec
 	success $output "the process should complete with its output permissions"
 	let read = tg --url $local.url read ($output.stdout | str trim) | complete

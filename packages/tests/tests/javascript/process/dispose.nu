@@ -27,7 +27,7 @@ let outcome = tg wait $process | from json
 assert equal $outcome.exit 1 "the process should be cancelled when its handle is disposed"
 assert ($outcome.error? | is-not-empty) "the cancelled process should have an error"
 tg wait $sandbox
-let state = tg sandbox get $sandbox | from json | get data
+let state = tg sandbox get $sandbox | from json
 assert equal $state.status "destroyed" "the sandbox should be destroyed with the process"
 
 # A darwin sandbox reports no resource usage, so only a linux sandbox records CPU and memory time.

@@ -21,6 +21,10 @@ let path = artifact { tangram.ts: $typescript }
 let output = tg publish --dry-run --export other $path | complete
 success $output "the dry run should succeed"
 let plan = $output.stdout | from json
+let builds = tg publish --dry-run --export other --columns builds --table $path
+assert ($builds | str contains '"export":"other"')
+let pretty = tg publish --dry-run --export other --columns builds --table --pretty $path
+assert ($pretty | str contains '│     "export": "other"')
 assert equal ($plan | get 0.builds.tag) [$'builds-flags/builds/1.0.0/other/($host)']
 failure (tg tag get $'builds-flags/builds/1.0.0/other/($host)' | complete) "a dry run should not create a build tag"
 

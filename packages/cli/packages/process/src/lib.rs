@@ -35,6 +35,7 @@ pub enum Command {
 	Children(self::children::Args),
 	Exec(self::exec::Args),
 	Get(self::get::Args),
+	#[usage(visible_alias = "ls")]
 	List(self::list::Args),
 	Log(self::stdio::read::Args),
 	Metadata(self::metadata::Args),

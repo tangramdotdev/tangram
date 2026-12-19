@@ -17,10 +17,16 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	pub secret: tg::Referent<tg::secret::Selector>,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::group::Args,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	if args.output.verbose {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+	let record = args.output.verbose || args.print.selection.is_explicit();
+
+	if record {
 		args.print.validate_table()?;
 	} else {
 		args.print.validate_string()?;
@@ -40,11 +46,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			|error| tg::error!(!error, secret = %args.secret.node, "failed to write the secret"),
 		)?
 		.ok_or_else(|| tg::error!(secret = %args.secret.node, "failed to find the secret"))?;
-	if args.output.verbose {
-		cli.print_table(&output.data, args.print, |data| {
-			Ok(super::get::render(data))
-		})
-		.await?;
+	if record {
+		args.output.apply(&mut args.print, &output)?;
+		cli.print_record(&output.data, args.print).await?;
 	} else {
 		Cli::print_string(checksum, &args.print)?;
 	}

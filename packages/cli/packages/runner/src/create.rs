@@ -1,11 +1,4 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Create a runner.
 #[derive(Clone, Debug, usage::Args)]
@@ -18,9 +11,14 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::runner_create::Args,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	args.print.validate_table()?;
 
 	let client = cli.client().await?;
@@ -32,20 +30,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.create_runner(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to create the runner"))?;
-	cli.print_table(&output, args.print, |data| {
-		Ok(Table::record([
-			("ID", Cell::id(&data.data.id)),
-			("Token ID", Cell::id(&data.token.id)),
-			(
-				"Token",
-				data.token
-					.token
-					.as_ref()
-					.map_or_else(Cell::empty, Cell::text),
-			),
-		]))
-	})
-	.await?;
+	cli.print_record(&output, args.print).await?;
 
 	Ok(())
 }

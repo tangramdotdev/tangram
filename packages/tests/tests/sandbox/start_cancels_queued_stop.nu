@@ -22,5 +22,5 @@ tg sandbox destroy --wait $started
 checkpoint pass $ready | ignore
 checkpoint unwatch $ready
 success (timeout 30s tg sandbox status --until started $queued | complete) "the sandbox should start"
-assert equal (tg sandbox get $queued | from json | get data.status) started
+assert equal (tg sandbox get $queued | from json | get status) started
 tg sandbox destroy $queued

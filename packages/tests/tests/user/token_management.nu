@@ -20,7 +20,7 @@ assert equal (tg --token $created.token whoami) $alice.user.id
 
 let tokens = tg --token $alice.token user token list | from json
 assert ($created.id in $tokens.node) "the created token should be listed"
-let tokens = tg --token $alice.token user token list --expand | from json
+let tokens = tg --token $alice.token user token list --all-columns | from json
 assert not ("token" in ($tokens.data | columns)) "token secrets should not be listed"
 
 tg --token $alice.token user token delete $created.id

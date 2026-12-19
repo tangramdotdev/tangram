@@ -25,7 +25,7 @@ let cpus = {|sandbox| tg run $'--sandbox=($sandbox)' --executable /usr/bin/pytho
 let first = tg sandbox create --wait --no-ttl --cpu 1 --memory 134217728 --storage 33554432 | referent node
 let args = [--no-ttl --cpu-min 0.5 --cpu-max 4 --memory-min 134217728 --memory 536870912 --storage-min 16777216 --storage 134217728]
 let second = timeout 30s tg sandbox create --wait ...$args ...$mounts | referent node
-let data = tg sandbox get $second | from json | get data
+let data = tg sandbox get $second | from json
 assert equal $data.cpu { min: 0.5, max: 4 }
 assert equal $data.memory { min: 134217728, max: 536870912 }
 assert equal $data.storage { min: 16777216, max: 134217728 }
@@ -36,7 +36,7 @@ assert equal (do $cpus $second) 1
 
 # A zero minimum still requires a positive allocation.
 let waiting = tg sandbox create --no-ttl --cpu 1 | referent node
-let queued = tg sandbox get $waiting | from json | get data
+let queued = tg sandbox get $waiting | from json
 assert equal $queued.status starting
 assert equal $queued.allocation? null
 tg sandbox destroy --wait $first
@@ -46,11 +46,11 @@ assert equal (do $cpus $second) 1
 
 # The next boot can use more capacity, up to the runner's hardware width.
 tg sandbox stop --wait $second
-let stopped = tg sandbox get $second | from json | get data
+let stopped = tg sandbox get $second | from json
 assert equal $stopped.allocation $data.allocation
 timeout 30s tg sandbox start --wait $second
 assert equal (do $cpus $second) 2
-let restarted = tg sandbox get $second | from json | get data
+let restarted = tg sandbox get $second | from json
 assert equal $restarted.cpu $data.cpu
 assert equal $restarted.memory $data.memory
 assert equal $restarted.storage $data.storage

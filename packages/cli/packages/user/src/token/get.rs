@@ -1,11 +1,4 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Get a user token.
 #[derive(Clone, Debug, usage::Args)]
@@ -14,12 +7,20 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
+	pub output: tangram_cli_core::print::OutputOptions,
+
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::token::Args,
 
 	pub token: tg::Referent<tg::token::Id>,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let arg = tg::user::token::get::Arg {
 		location: args.location.get_for_options(&args.token),
@@ -30,21 +31,11 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, %token, "failed to get the user token"))?
 		.ok_or_else(|| tg::error!(%token, "failed to find the user token"))?;
-	let tg::user::token::get::Output { data, location } = output;
-	cli.print_info_location(location.as_ref())?;
-	cli.print_table(&data, args.print, |data| Ok(render(data)))
-		.await?;
+	args.output.apply(&mut args.print, &output)?;
+	if !args.output.verbose {
+		cli.print_info_location(output.location.as_ref())?;
+	}
+	cli.print_record(&output.data, args.print).await?;
 
 	Ok(())
-}
-
-pub(super) fn render(data: &tg::user::token::Data) -> Table {
-	Table::record([
-		("ID", Cell::id(&data.id)),
-		("Created", Cell::timestamp(data.created_at)),
-		(
-			"Token",
-			data.token.as_ref().map_or_else(Cell::empty, Cell::text),
-		),
-	])
 }

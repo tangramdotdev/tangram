@@ -1,11 +1,4 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
@@ -24,9 +17,14 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::checkpoint_watch::Args,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	args.print.validate_table()?;
 
 	let client = cli.client().await?;
@@ -45,10 +43,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.watch_checkpoint(&args.checkpoint, arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to watch the checkpoint"))?;
-	cli.print_table(&output, args.print, |data| {
-		Ok(Table::record([("Watch", Cell::number(data.watch))]))
-	})
-	.await?;
+	cli.print_record(&output, args.print).await?;
 	Ok(())
 }
 

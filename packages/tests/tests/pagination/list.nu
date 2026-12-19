@@ -52,7 +52,7 @@ tg --token "root-token" runner create
 check_pages [--token $alice.token runner list]
 check_pages [--token "root-token" runner list --any-owner]
 let first = tg --token "root-token" runner list --any-owner --limit 1 --verbose | from json
-let scoped = tg --token $alice.token runner list --cursor $first.cursor --all --expand | from json
+let scoped = tg --token $alice.token runner list --cursor $first.cursor --all --all-columns | from json
 assert ($scoped | all { $in.data.owner == $alice.user.id }) "a cursor should preserve owner scoping"
 
 let runner = $runners.0.data.id
@@ -71,14 +71,14 @@ for kind in [group organization] {
 tg --token $alice.token grant $carol.user.id admin group
 tg --token $alice.token grant $bob.user.id read group
 tg --token $carol.token grant $bob.user.id write group
-check_pages [--token $alice.token grants list --resource group]
-check_pages [--token $bob.token grants list --subject $bob.user.id]
+check_pages [--token $alice.token grant list --resource group]
+check_pages [--token $bob.token grant list --subject $bob.user.id]
 
 for name in [zeta alpha beta] {
 	tg --token "root-token" remote put $name http://localhost:9999
 }
 check_pages [--token "root-token" remote list]
-let remotes = tg --token "root-token" remote list --all --expand | from json
+let remotes = tg --token "root-token" remote list --all --all-columns | from json
 assert equal $remotes.data.name [configured zeta alpha beta] "remotes should be listed in the order they were created"
 
 let paths = 1..3 | each {

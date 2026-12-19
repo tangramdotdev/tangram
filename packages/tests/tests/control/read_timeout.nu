@@ -24,6 +24,6 @@ let reader = job spawn {
 tg --url $local_owner.url checkpoint wait --timeout 5s sandbox.control.request $watch | ignore
 let output = job recv --tag $reader --timeout 10sec
 success $output
-assert equal ($output.stdout | from json | get data.status) started
+assert equal ($output.stdout | from json | get status) started
 tg --url $local_owner.url checkpoint unwatch sandbox.control.request $watch
 tg --url $local_owner.url sandbox destroy $sandbox

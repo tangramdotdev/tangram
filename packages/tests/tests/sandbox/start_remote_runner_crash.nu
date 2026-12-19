@@ -48,7 +48,7 @@ wait_for_exit $runner_pid
 let runner = server start $runner
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until stopped $sandbox | complete) "the sandbox should stop"
 
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the sandbox should be stopped after the runner restarts"
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) stopped "the sandbox should be stopped after the runner restarts"
 tg --url $remote.url --token $root_token sandbox start $sandbox
 let output = tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $read | complete
 success $output "the read should succeed"

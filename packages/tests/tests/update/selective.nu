@@ -27,11 +27,11 @@ tg index --database
 let output = do --env { cd $root; tg update --table . a } | complete
 success $output
 snapshot ($output.stdout | str trim) '
-	╭───────────┬─────────┬─────────┬─────────────╮
-	│ CHANGE    │ FROM    │ TO      │ REQUIRED BY │
-	├───────────┼─────────┼─────────┼─────────────┤
-	│ ↑ updated │ a/1.0.0 │ a/1.1.0 │ tangram.ts  │
-	╰───────────┴─────────┴─────────┴─────────────╯
+	╭───────────┬─────────┬─────────────┬─────────╮
+	│ CHANGE    │ FROM    │ REQUIRED BY │ TO      │
+	├───────────┼─────────┼─────────────┼─────────┤
+	│ ↑ updated │ a/1.0.0 │ tangram.ts  │ a/1.1.0 │
+	╰───────────┴─────────┴─────────────┴─────────╯
 '
 
 let lock = open ($root | path join tangram.lock)
