@@ -5,6 +5,7 @@ pub mod capacity;
 pub mod index;
 pub mod log;
 pub mod object;
+pub mod permission;
 pub mod prelude;
 
 pub trait Cache: archive::Cache + index::Cache + log::Cache + object::Cache {

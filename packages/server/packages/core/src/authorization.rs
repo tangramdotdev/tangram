@@ -10,6 +10,8 @@ mod token;
 
 pub use tangram_index::verify::Outcome;
 
+pub mod cache;
+
 /// A function that creates the token for an object, if any.
 pub type CreateObjectToken<'a> = dyn FnMut(
 		&tg::object::Id,

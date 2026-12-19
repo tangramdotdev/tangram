@@ -46,3 +46,10 @@ create table if not exists log_cache (
  process blob,
  primary key ((partition), expires_at, process)
 ) with clustering order by (expires_at asc, process asc);
+
+create table if not exists permissions (
+	principal_resource blob,
+	permissions_sync blob,
+	expires_at bigint,
+	primary key ((principal_resource), permissions_sync)
+);
