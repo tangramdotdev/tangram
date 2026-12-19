@@ -9,11 +9,11 @@ let local = server spawn --config {
 }
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
-let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
+let carol = tg login --verbose --name carol | from json
 let missing = 'fil_010000000000000000000000000000000000000000000000000000'
 let expression = 'tg.file({"contents":"deleted","dependencies":{"missing":{"node":MISSING}}})'
 	| str replace MISSING $missing
-let target = tg --token $alice.token put --no-tokens $expression | referent node
+let target = tg --token $alice.token put $expression | referent node
 tg --token $root_token index
 
 let params = { resource: $target } | to json --raw
@@ -22,19 +22,16 @@ let advanced = tg --token $root_token checkpoint watch capture.advanced --params
 tg --token $alice.token tag put deleting $target --public
 tg --token $root_token index --database
 tg --token $root_token checkpoint wait --timeout 30s capture.advance $advance | ignore
-let tag = http get --headers { Accept: application/json, Authorization: $'Bearer ($bob.token)' } --unix-socket $socket 'http://localhost/tags/deleting'
-let token = $tag.tokens.local.0
-let reference = $'($target)?tokens[local][0]=($token | url encode --all)'
-success (tg --token $bob.token get $reference | complete) "the retained tag-read proof must initially authorize the delegated target."
+success (tg --token $bob.token get $target | complete)
 
-# Retain only tag_read, so this cannot pass because of an already issued target token.
+# Check deletion as a new user with no cached access.
 tg --token $alice.token tag delete deleting | ignore
 tg --token $root_token index --database
-failure (tg --token $bob.token get $reference | complete) "deletion must remove the tag's existing target access."
+failure (tg --token $carol.token get $target | complete)
 tg --token $root_token checkpoint continue capture.advance $advance 0
 tg --token $root_token checkpoint wait --timeout 30s capture.advanced $advanced | ignore
 tg --token $root_token checkpoint unwatch capture.advance $advance
 tg --token $root_token checkpoint unwatch capture.advanced $advanced
 
-failure (tg --token $bob.token get $reference | complete) "a stale capture must not restore access through the deleted tag-read proof."
+failure (tg --token $carol.token get $target | complete)
 failure (tg --token $bob.token tag get deleting | complete) "the tag must remain deleted."

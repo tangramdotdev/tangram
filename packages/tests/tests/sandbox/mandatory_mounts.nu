@@ -20,7 +20,7 @@ for backend in $backends {
 			let source = mktemp -d
 			"marker\n" | save ($source | path join marker)
 			let script = $'cat ($target)/marker && /opt/tangram/bin/tangram --version >/dev/null && test -d /opt/tangram/etc/ssl/certs'
-			let output = tg run --no-tokens --sandbox ...$mounts --mount $'($source):($target),rw' --executable /bin/sh -- -c $script | complete
+			let output = tg run --sandbox ...$mounts --mount $'($source):($target),rw' --executable /bin/sh -- -c $script | complete
 			success $output 'the mount and the sandbox programs should be available'
 			assert equal ($output.stdout | str trim) marker
 		}
@@ -28,7 +28,7 @@ for backend in $backends {
 		# Read-only mounts over the mandatory mounts are rejected.
 		for target in [/opt /opt/tangram] {
 			let source = mktemp -d
-			let output = tg run --no-tokens --sandbox ...$mounts --mount $'($source):($target),ro' --executable /bin/true | complete
+			let output = tg run --sandbox ...$mounts --mount $'($source):($target),ro' --executable /bin/true | complete
 			failure $output 'the read-only mount should be rejected'
 			assert ($output.stderr | str contains 'a read-only mount cannot contain /opt/tangram')
 		}
@@ -36,7 +36,7 @@ for backend in $backends {
 		# Mounts that replace a mandatory mount are rejected.
 		for target in [/opt/tangram/bin /opt/tangram/output /opt/tangram/socket /opt/tangram/store /opt/tangram/store/nested /socket] {
 			let source = mktemp -d
-			let output = tg run --no-tokens --sandbox ...$mounts --mount $'($source):($target),rw' --executable /bin/true | complete
+			let output = tg run --sandbox ...$mounts --mount $'($source):($target),rw' --executable /bin/true | complete
 			failure $output 'the mount should be rejected'
 			assert ($output.stderr | str contains 'the mount target is reserved for the sandbox')
 		}

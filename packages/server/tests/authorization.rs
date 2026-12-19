@@ -11,16 +11,15 @@ use {
 #[tokio::test]
 async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Result<()> {
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
+	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } } }));
 	let server = Server::start(config).await?;
 	let session = server
 		.client()?
 		.session(&tg::Context::new(Some("root".to_owned())));
-	let alice = tg::Principal::User(tg::user::Id::new());
 	let bob = tg::Principal::User(tg::user::Id::new());
 
-	// Cache a private and a public blob. Only Alice supplies a token for the private blob.
-	let private = put(&session, "private", false).await?;
+	// Cache a private and a public blob. Only Alice may read the private blob.
+	let (alice, private) = private_blob(&session, &server).await?;
 	let public = put(&session, "public", true).await?;
 	let mut events = session.index(tg::index::Arg::default()).await?.boxed();
 	while let Some(event) = events.next().await {
@@ -30,8 +29,7 @@ async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Re
 		principal: Some(principal.clone()),
 		..tg::sync::Root::new(tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
 	};
-	let mut first = root(&private.node, &alice);
-	first.tokens = private.options.tokens;
+	let first = root(&private.node, &alice);
 	let arg = tg::sync::Arg {
 		get: vec![first, root(&private.node, &bob), root(&public.node, &bob)],
 		..Default::default()
@@ -61,7 +59,6 @@ async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Re
 				let missing = tg::sync::PutMissingMessage {
 					selector: request.selector,
 					subject: request.subject,
-					tokens: Vec::new(),
 				};
 				send(PutMessage::Missing(missing));
 			},
@@ -83,7 +80,7 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 	// Keep the requests in order so the last blob can serve as a barrier.
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"authentication": { "root": { "token": "root" } },
+		"authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } },
 		"sync": { "get": { "queue": { "object_concurrency": 1 } } }
 	}));
 	let server = Server::start(config).await?;
@@ -149,7 +146,6 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 						let message = tg::sync::PutMissingMessage {
 							selector: tg::Selector::Id(id.clone().into()),
 							subject: None,
-							tokens: Vec::new(),
 						};
 						send(PutMessage::Missing(message));
 					}
@@ -176,22 +172,21 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 }
 
 #[tokio::test]
-async fn mixed_principal_puts_preserve_order_and_isolate_tokens() -> tg::Result<()> {
+async fn mixed_principal_puts_preserve_order_and_isolate_permissions() -> tg::Result<()> {
 	// Use a single store worker so different batches cannot complete out of order.
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"authentication": { "root": { "token": "root" } },
+		"authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } },
 		"sync": { "put": { "store": { "object_concurrency": 1 } } }
 	}));
 	let server = Server::start(config).await?;
 	let session = server
 		.client()?
 		.session(&tg::Context::new(Some("root".to_owned())));
-	let alice = tg::Principal::User(tg::user::Id::new());
 	let bob = tg::Principal::User(tg::user::Id::new());
 
-	// Give only Alice a token to the private blob.
-	let private = put(&session, "private", false).await?;
+	// Give only Alice access to the private blob.
+	let (alice, private) = private_blob(&session, &server).await?;
 	let public = put(&session, "public", true).await?;
 	let mut events = session.index(tg::index::Arg::default()).await?.boxed();
 	while let Some(event) = events.next().await {
@@ -201,8 +196,7 @@ async fn mixed_principal_puts_preserve_order_and_isolate_tokens() -> tg::Result<
 		principal: Some(principal.clone()),
 		..tg::sync::Root::new(id.clone().into())
 	};
-	let mut first = root(&private.node, &alice);
-	first.tokens = private.options.tokens;
+	let first = root(&private.node, &alice);
 	let arg = tg::sync::Arg {
 		put: vec![
 			first,
@@ -224,7 +218,7 @@ async fn mixed_principal_puts_preserve_order_and_isolate_tokens() -> tg::Result<
 		.unbounded_send(Ok(Message::Put(PutMessage::End)))
 		.unwrap();
 
-	// The successful reads retain their input order. Bob cannot use Alice's token or the session's root access.
+	// The successful reads retain their input order. Bob cannot use Alice's permission or the session's root access.
 	let mut objects = Vec::new();
 	let mut missing = Vec::new();
 	while let Some(message) = stream.next().await {
@@ -279,4 +273,25 @@ async fn put(
 	};
 	let output = session.put_object(&id, arg).await?;
 	Ok(output.object)
+}
+
+async fn private_blob(
+	session: &tg::Session,
+	server: &Server,
+) -> tg::Result<(tg::Principal, tg::Referent<tg::object::Id>)> {
+	let arg = tg::user::login::create::Arg {
+		name: Some("alice".parse()?),
+		..Default::default()
+	};
+	let login = session.create_login(arg).await?;
+	let arg = tg::user::login::wait::Arg {
+		code: login.code,
+		location: None,
+	};
+	let login = session.wait_login(arg).await?;
+	let alice = server
+		.client()?
+		.session(&tg::Context::new(Some(login.token)));
+	let blob = put(&alice, "private", false).await?;
+	Ok((tg::Principal::User(login.user.id), blob))
 }

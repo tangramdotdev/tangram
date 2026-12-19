@@ -16,7 +16,7 @@ tg checkpoint wait indexer.update.storage_and_metadata.batch $watch | ignore
 		let hash = ($directory * 128 + $child) | into string | fill --alignment right --character '0' --width 51
 		{ name: ($child | into string), id: $'fil_01($hash)0' }
 	} | transpose --header-row --as-record
-	{ entries: $entries } | to json --raw | tg object put --no-tokens --bytes --kind directory | ignore
+	{ entries: $entries } | to json --raw | tg object put --bytes --kind directory | ignore
 } | ignore
 
 # Index, and release the held batch once the index wait reaches the updates, so that the batch contains every directory.

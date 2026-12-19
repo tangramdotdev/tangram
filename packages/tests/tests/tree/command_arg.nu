@@ -48,18 +48,10 @@ snapshot --normalize-ids $tree '
 	│ │     └╴value: map
 	│ │       ├╴kind: "typescript"
 	│ │       └╴referent: map
-	│ │         ├╴node: "fil_010000000000000000000000000000000000000000000000000000"
-	│ │         └╴options: map
-	│ │           └╴tokens: map
-	│ │             └╴local: array
-	│ │               └╴"<token>"
+	│ │         └╴node: "fil_010000000000000000000000000000000000000000000000000000"
 	│ ├╴executable: map
-	│ │ ├╴node: map
-	│ │ │ └╴path: "tg"
-	│ │ └╴options: map
-	│ │   └╴tokens: map
-	│ │     └╴local: array
-	│ │       └╴"<token>"
+	│ │ └╴node: map
+	│ │   └╴path: "tg"
 	│ └╴host: "<host>"
 	└╴children
 	  └╴✓ pcs_0011111111111111111111111111
@@ -85,11 +77,7 @@ snapshot --normalize-ids $tree '
 	    │ │ │   └╴value: map
 	    │ │ │     ├╴kind: "typescript"
 	    │ │ │     └╴referent: map
-	    │ │ │       ├╴node: "fil_011111111111111111111111111111111111111111111111111111"
-	    │ │ │       └╴options: map
-	    │ │ │         └╴tokens: map
-	    │ │ │           └╴local: array
-	    │ │ │             └╴"<token>"
+	    │ │ │       └╴node: "fil_011111111111111111111111111111111111111111111111111111"
 	    │ │ ├╴map
 	    │ │ │ ├╴kind: "string"
 	    │ │ │ └╴value: "-A"
@@ -97,15 +85,10 @@ snapshot --normalize-ids $tree '
 	    │ │   ├╴kind: "value"
 	    │ │   └╴value: map
 	    │ │     ├╴kind: "object"
-	    │ │     └╴value: "cmd_010000000000000000000000000000000000000000000000000000?tokens[local][0]=<token>"
+	    │ │     └╴value: "cmd_010000000000000000000000000000000000000000000000000000"
 	    │ ├╴executable: map
-	    │ │ ├╴node: map
-	    │ │ │ └╴path: "tg"
-	    │ │ └╴options: map
-	    │ │   └╴tokens: map
-	    │ │     └╴local: array
-	    │ │       ├╴"<token>"
-	    │ │       └╴"<token>"
+	    │ │ └╴node: map
+	    │ │   └╴path: "tg"
 	    │ └╴host: "<host>"
 	    └╴children
 	      └╴✓ pcs_0022222222222222222222222222
@@ -131,19 +114,9 @@ snapshot --normalize-ids $tree '
 	          │     └╴value: map
 	          │       ├╴kind: "typescript"
 	          │       └╴referent: map
-	          │         ├╴node: "fil_010000000000000000000000000000000000000000000000000000"
-	          │         └╴options: map
-	          │           └╴tokens: map
-	          │             └╴local: array
-	          │               └╴"<token>"
+	          │         └╴node: "fil_010000000000000000000000000000000000000000000000000000"
 	          ├╴executable: map
-	          │ ├╴node: map
-	          │ │ └╴path: "tg"
-	          │ └╴options: map
-	          │   └╴tokens: map
-	          │     └╴local: array
-	          │       ├╴"<token>"
-	          │       ├╴"<token>"
-	          │       └╴"<token>"
+	          │ └╴node: map
+	          │   └╴path: "tg"
 	          └╴host: "<host>"
 '

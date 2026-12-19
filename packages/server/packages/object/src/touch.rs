@@ -23,7 +23,7 @@ impl Component {
 		if let Some(local) = &locations.local {
 			if local.current
 				&& let Some(output) = self
-					.try_touch_object_local(session, id, arg.tokens.local_authorization())
+					.try_touch_object_local(session, id)
 					.await
 					.map_err(|error| tg::error!(!error, %id, "failed to touch the object"))?
 			{
@@ -31,7 +31,7 @@ impl Component {
 			}
 
 			if let Some(output) = self
-				.try_touch_object_regions(session, id, &local.regions, &arg.tokens)
+				.try_touch_object_regions(session, id, &local.regions)
 				.await
 				.map_err(
 					|error| tg::error!(!error, %id, "failed to touch the object in another region"),
@@ -41,7 +41,7 @@ impl Component {
 		}
 
 		if let Some(output) = self
-			.try_touch_object_remotes(session, id, &locations.remotes, &arg.tokens)
+			.try_touch_object_remotes(session, id, &locations.remotes)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to touch the object in a remote"))?
 		{
@@ -55,7 +55,6 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		tokens: &[tg::authorization::Token],
 	) -> tg::Result<Option<()>> {
 		// Authorize the node permission, and get the subtree permission if the caller holds it.
 		let permission = tg::authorization::Permission::Object(
@@ -65,7 +64,7 @@ impl Component {
 		requested.insert(tg::authorization::permission::object::Set::NODE);
 		requested.insert(tg::authorization::permission::object::Set::SUBTREE);
 		let requested = tg::authorization::permission::Set::Object(requested);
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let output = session
 			.authorize_batch_with_required_with_exhaustive(
 				[(resource, requested)],
@@ -104,11 +103,10 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		regions: &[String],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<()>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| self.try_touch_object_region(session, id, region, tokens))
+			.map(|region| self.try_touch_object_region(session, id, region))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -134,7 +132,6 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		region: &str,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<()>> {
 		let client = session.get_region_session(region).await.map_err(
 			|error| tg::error!(!error, %id, region = %region, "failed to get the region client"),
@@ -144,7 +141,6 @@ impl Component {
 		});
 		let arg = tg::object::touch::Arg {
 			location: Some(location.clone().into()),
-			tokens: tokens.for_location(&location),
 		};
 		let Some(()) = client.try_touch_object(id, arg).await.map_err(
 			|error| tg::error!(!error, %id, region = %region, "failed to touch the object"),
@@ -160,11 +156,10 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		remotes: &[tangram_server_core::location::Remote],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<()>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| self.try_touch_object_remote(session, id, remote, tokens))
+			.map(|remote| self.try_touch_object_remote(session, id, remote))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -190,7 +185,6 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		remote: &tangram_server_core::location::Remote,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<()>> {
 		let client = session
 			.server
@@ -201,17 +195,13 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, %id, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
+
 		let arg = tg::object::touch::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens: tokens.for_location(&location),
 		};
 		let Some(()) = client.try_touch_object(id, arg).await.map_err(
 			|error| tg::error!(!error, %id, remote = %remote.name, "failed to touch the object"),

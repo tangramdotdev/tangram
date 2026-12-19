@@ -45,7 +45,6 @@ export class Process<O extends tg.Value = tg.Value> {
 	#stdioPromise: Promise<void> | null;
 	#stopper: tg.Host.Stopper | null;
 	#stdout: tg.Process.Stdio.Reader;
-	#tokens: tg.Authorization.Tokens;
 
 	static async attach<O extends tg.Value = tg.Value>(
 		id: tg.Process.Id,
@@ -309,8 +308,7 @@ export class Process<O extends tg.Value = tg.Value> {
 		this.#stdout = arg.stdout;
 		this.#stderr = arg.stderr;
 		this.#stopper = arg.stopper ?? null;
-		this.#tokens = tg.Authorization.Tokens.fromData(arg.tokens);
-		this.#tokens.normalize();
+
 		this.#outcome = arg.outcome ?? null;
 		this.#owned =
 			this.#outcome === null &&
@@ -326,7 +324,6 @@ export class Process<O extends tg.Value = tg.Value> {
 					? null
 					: tg.Location.Arg.toLocation(this.#location);
 			tg.Process.State.inheritLocation(this.#state, location);
-			tg.Process.State.inheritTokens(this.#state, this.#tokens);
 		}
 	}
 
@@ -354,24 +351,15 @@ export class Process<O extends tg.Value = tg.Value> {
 		if (this.#location !== null) {
 			arg.location = this.#location;
 		}
-		arg.tokens = this.#tokens.toData();
+
 		let output = await client.getProcess(this.#id, arg);
-		if (
-			output.tokens !== undefined &&
-			output.tokens !== null &&
-			!tg.Authorization.Tokens.Data.isEmpty(output.tokens)
-		) {
-			let tokens = tg.Authorization.Tokens.fromData(output.tokens);
-			tokens.inherit(this.#tokens);
-			this.#tokens = tokens;
-		}
+
 		this.#location =
 			output.location === undefined || output.location === null
 				? null
 				: tg.Location.Arg.fromLocation(output.location);
 		this.#state = tg.Process.State.fromData(output.data);
 		tg.Process.State.inheritLocation(this.#state, output.location ?? null);
-		tg.Process.State.inheritTokens(this.#state, this.#tokens);
 	}
 
 	/** Reload the process's state. */
@@ -406,25 +394,10 @@ export class Process<O extends tg.Value = tg.Value> {
 		return this.#location ?? null;
 	}
 
-	get tokens(): tg.Authorization.Tokens {
-		return this.#tokens.clone();
-	}
-
-	set tokens(tokens: tg.Authorization.Tokens | tg.Authorization.Tokens.Data) {
-		this.#tokens = tg.Authorization.Tokens.fromData(tokens);
-		this.#tokens.normalize();
-	}
-
 	inheritLocation(location: tg.Location.Arg | null): void {
 		if (this.#location === null) {
 			this.#location = location;
 		}
-	}
-
-	inheritTokens(
-		tokens: tg.Authorization.Tokens | tg.Authorization.Tokens.Data,
-	): void {
-		this.#tokens.inherit(tg.Authorization.Tokens.fromData(tokens));
 	}
 
 	/** Get this process's command. */
@@ -434,9 +407,8 @@ export class Process<O extends tg.Value = tg.Value> {
 			let referent = this.#state!.command;
 			let options = {
 				...referent.options,
-				tokens: { ...referent.options?.tokens },
 			};
-			tg.Authorization.Tokens.Data.inherit(options.tokens, this.#tokens);
+
 			if (typeof referent.node === "string") {
 				return tg.Command.withReferent({ node: referent.node, options });
 			}
@@ -499,10 +471,6 @@ export class Process<O extends tg.Value = tg.Value> {
 			let referent = tg.Referent.fromData(command.executable, (node) => node);
 			let executable = tg.Command.Executable.fromData(referent.node);
 			if (executable.artifact !== null) {
-				tg.Object.inheritTokens(
-					executable.artifact,
-					referent.options?.tokens ?? {},
-				);
 				tg.Object.inheritLocation(
 					executable.artifact,
 					referent.options?.location ?? null,
@@ -659,7 +627,7 @@ export class Process<O extends tg.Value = tg.Value> {
 		if (location !== null) {
 			arg.location = location;
 		}
-		arg.tokens = this.#tokens.toData();
+
 		if (this.#connection !== null) {
 			await this.#connection.signal(arg);
 		} else {
@@ -673,7 +641,7 @@ export class Process<O extends tg.Value = tg.Value> {
 			if (this.#stdioPromise !== null) {
 				await this.#stdioPromise;
 			}
-			tg.Process.Outcome.inheritTokens(this.#outcome, this.#tokens);
+
 			return this.#outcome;
 		}
 		if (typeof this.#id === "number") {
@@ -682,7 +650,7 @@ export class Process<O extends tg.Value = tg.Value> {
 				this.#stdioPromise === null
 					? await this.#promise
 					: (await Promise.all([this.#promise, this.#stdioPromise]))[0];
-			tg.Process.Outcome.inheritTokens(outcome, this.#tokens);
+
 			this.#outcome = outcome;
 			this.#owned = false;
 			return outcome;
@@ -694,7 +662,7 @@ export class Process<O extends tg.Value = tg.Value> {
 		if (this.#location !== null) {
 			arg.location = this.#location;
 		}
-		arg.tokens = this.#tokens.toData();
+
 		let waitPromise;
 		if (this.#connection !== null) {
 			waitPromise = this.#connection.wait();
@@ -709,7 +677,7 @@ export class Process<O extends tg.Value = tg.Value> {
 		if (outcome === null) {
 			throw new Error("failed to find the process");
 		}
-		tg.Process.Outcome.inheritTokens(outcome, this.#tokens);
+
 		this.#outcome = outcome;
 		this.#owned = false;
 		return outcome;
@@ -723,7 +691,6 @@ export class Process<O extends tg.Value = tg.Value> {
 			let error = outcome.error;
 			const options = {
 				...this.#options,
-				tokens: error.state.tokens.toData(),
 			};
 			const source = {
 				node: error,
@@ -784,16 +751,12 @@ export class Process<O extends tg.Value = tg.Value> {
 
 		let output = outcome.output;
 
-		if (output !== undefined) {
-			tg.Value.inheritTokens(output, this.#tokens);
-		}
-
 		return output as O;
 	}
 
 	/** Read process stdio, consuming a matching initial read request when connected. */
 	async readStdio(
-		options: Omit<tg.Process.Stdio.Read.Arg, "tokens">,
+		options: tg.Process.Stdio.Read.Arg,
 	): Promise<AsyncIterableIterator<tg.Process.Stdio.Chunk>> {
 		let output = await this.tryReadStdio(options);
 		if (output === null) {
@@ -803,7 +766,7 @@ export class Process<O extends tg.Value = tg.Value> {
 	}
 
 	async tryReadStdio(
-		options: Omit<tg.Process.Stdio.Read.Arg, "tokens">,
+		options: tg.Process.Stdio.Read.Arg,
 	): Promise<AsyncIterableIterator<tg.Process.Stdio.Chunk> | null> {
 		if (typeof this.#id !== "string") {
 			throw new Error("stdio reads require a sandboxed process");
@@ -811,7 +774,6 @@ export class Process<O extends tg.Value = tg.Value> {
 		let arg = {
 			...options,
 			location: options.location ?? this.#location,
-			tokens: this.#tokens.toData(),
 		};
 		return tg.client.tryReadProcessStdio(this.#id, arg);
 	}
@@ -832,7 +794,7 @@ export class Process<O extends tg.Value = tg.Value> {
 		if (location !== null) {
 			arg.location = location;
 		}
-		arg.tokens = this.#tokens.toData();
+
 		if (this.#connection !== null) {
 			await this.#connection.tty(arg);
 		} else {
@@ -885,7 +847,6 @@ export namespace Process {
 			export type Arg = {
 				location?: tg.Location.Arg | null;
 				size: tg.Process.Tty.Size;
-				tokens?: tg.Authorization.Tokens.Data | null;
 			};
 		}
 	}
@@ -1281,7 +1242,6 @@ export namespace Process {
 		stdioPromise?: Promise<void> | null;
 		stopper?: tg.Host.Stopper | null;
 		stdout: tg.Process.Stdio.Reader;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 
 	export type PreparedUnsandboxedCommandOutput = {
@@ -1438,11 +1398,10 @@ export namespace Process {
 				value.process.location === null
 					? null
 					: tg.Location.Arg.toLocation(value.process.location);
-			let tokens = value.process.tokens.toData();
+
 			let options = {
 				...value.options,
 				...(location === null ? {} : { location }),
-				tokens,
 			};
 			let referent = { node: process, options };
 			return {
@@ -1457,7 +1416,7 @@ export namespace Process {
 				(id) => id as tg.Process.Id,
 			);
 			let options = { ...referent.options };
-			delete options.tokens;
+
 			return {
 				cached: data.cached ?? false,
 				options,
@@ -1480,10 +1439,6 @@ export namespace Process {
 					stdout: new tg.Process.Stdio.Reader({
 						stream: "stdout",
 					}),
-					...(referent.options?.tokens !== undefined &&
-					referent.options.tokens !== null
-						? { tokens: referent.options.tokens }
-						: {}),
 				}),
 			};
 		};
@@ -1498,31 +1453,6 @@ export namespace Process {
 				child.process.inheritLocation(
 					location === null ? null : tg.Location.Arg.fromLocation(location),
 				);
-			}
-		};
-
-		export let inheritTokens = (
-			state: State,
-			tokens: tg.Authorization.Tokens | tg.Authorization.Tokens.Data,
-		): void => {
-			state.command.options ??= {};
-			state.command.options.tokens ??= {};
-			tg.Authorization.Tokens.Data.inherit(
-				state.command.options.tokens,
-				tokens,
-				typeof state.command.node === "string" ? state.command.node : undefined,
-			);
-			for (let child of state.children ?? []) {
-				child.process.inheritTokens(tokens);
-			}
-			if (state.error !== null) {
-				tg.Object.inheritTokens(state.error, tokens);
-			}
-			if (state.log !== null) {
-				tg.Object.inheritTokens(state.log, tokens);
-			}
-			if (state.output !== undefined) {
-				tg.Value.inheritTokens(state.output, tokens);
 			}
 		};
 
@@ -1733,9 +1663,7 @@ export namespace Process {
 			process: string;
 		};
 
-		export let withoutLocationAndTokens = (
-			data: tg.Process.Data,
-		): tg.Process.Data => {
+		export let withoutLocation = (data: tg.Process.Data): tg.Process.Data => {
 			let output = { ...data };
 			if (data.children !== undefined && data.children !== null) {
 				output.children = data.children.map((child) => {
@@ -1746,17 +1674,17 @@ export namespace Process {
 					return {
 						...child,
 						process: tg.Referent.toDataString(
-							tg.Referent.withoutLocationAndTokens(referent),
+							tg.Referent.withoutLocation(referent),
 							(id) => id,
 						),
 					};
 				});
 			}
-			let referent = tg.Referent.withoutLocationAndTokens(
+			let referent = tg.Referent.withoutLocation(
 				commandReferentFromData(data.command),
 			);
 			if (typeof referent.node !== "string") {
-				referent.node = commandData.withoutLocationAndTokens(referent.node);
+				referent.node = commandData.withoutLocation(referent.node);
 			}
 			output.command = commandReferentToData(referent);
 			if (data.error !== undefined && data.error !== null) {
@@ -1766,7 +1694,7 @@ export namespace Process {
 						(id) => id as tg.Error.Id,
 					);
 					output.error = tg.Referent.toDataString(
-						tg.Referent.withoutLocationAndTokens(referent),
+						tg.Referent.withoutLocation(referent),
 						(id) => id,
 					);
 				} else {
@@ -1775,7 +1703,7 @@ export namespace Process {
 						node:
 							typeof node === "string"
 								? node
-								: tg.Error.Data.withoutLocationAndTokens(node),
+								: tg.Error.Data.withoutLocation(node),
 					};
 				}
 			}
@@ -1785,13 +1713,13 @@ export namespace Process {
 					(id) => id as tg.Blob.Id,
 				);
 				output.log = tg.Referent.toDataString(
-					tg.Referent.withoutLocationAndTokens(referent),
+					tg.Referent.withoutLocation(referent),
 					(id) => id,
 				);
 			}
 			if (data.output !== undefined) {
 				output.output = {
-					node: tg.Value.Data.withoutLocationAndTokens(data.output.node),
+					node: tg.Value.Data.withoutLocation(data.output.node),
 				};
 			}
 			return output;
@@ -1865,24 +1793,14 @@ function errorFromData(data: tg.Process.Data.ErrorReferent): tg.Error {
 	}
 	let error = tg.Error.fromData(referent.node);
 	tg.Object.inheritLocation(error, referent.options?.location ?? null);
-	if (
-		referent.options?.tokens !== undefined &&
-		referent.options.tokens !== null
-	) {
-		tg.Object.inheritTokens(error, referent.options.tokens);
-	}
+
 	return error;
 }
 
 function outputFromData(data: tg.Process.Data.OutputReferent): tg.Value {
 	let referent = tg.Referent.fromData(data, tg.Value.fromData);
 	tg.Value.inheritLocation(referent.node, referent.options?.location ?? null);
-	if (
-		referent.options?.tokens !== undefined &&
-		referent.options.tokens !== null
-	) {
-		tg.Value.inheritTokens(referent.node, referent.options.tokens);
-	}
+
 	return referent.node;
 }
 

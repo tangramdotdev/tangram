@@ -12,8 +12,8 @@ for cache in [lmdb rocksdb fjall] {
 	let watch = tg checkpoint watch indexer.log_cache.delete | from json | get watch
 	let path = artifact { tangram.ts: 'export default function () { console.log("stdout"); console.error("stderr"); }' }
 	let empty_path = artifact { tangram.ts: 'export default function () {}' }
-	let process = tg build --no-tokens --detach $path | referent node
-	let empty_process = tg build --no-tokens --detach $empty_path | referent node
+	let process = tg build --detach $path | referent node
+	let empty_process = tg build --detach $empty_path | referent node
 	timeout 10s tg wait $process | ignore
 	timeout 10s tg wait $empty_process | ignore
 
@@ -22,14 +22,14 @@ for cache in [lmdb rocksdb fjall] {
 	let hit = tg checkpoint wait --timeout 10s indexer.log_cache.delete $watch | from json
 	assert equal $hit.params.process $process
 	tg checkpoint continue indexer.log_cache.delete $watch $hit.hit
-	let data = tg get --no-tokens $process | from json
+	let data = tg get $process | from json
 	assert ($data.log? | is-not-empty)
 	let output = tg log --no-timeout $process | complete
 	success $output
 	assert equal $output.stdout "stdout\n"
 	assert equal $output.stderr "stderr\n"
 
-	let empty_data = tg get --no-tokens $empty_process | from json
+	let empty_data = tg get $empty_process | from json
 	assert equal $empty_data.log? null
 	let empty_output = timeout 10s tg log --no-timeout $empty_process | complete
 	success $empty_output

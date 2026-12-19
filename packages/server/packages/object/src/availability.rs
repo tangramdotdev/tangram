@@ -31,13 +31,7 @@ impl Component {
 		};
 		if node.is_some()
 			&& let Some(availability) = self
-				.try_get_object_availability_local(
-					session,
-					id,
-					arg.tokens.local_authorization(),
-					node,
-					false,
-				)
+				.try_get_object_availability_local(session, id, node, false)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to get the object's availability"))?
 		{
@@ -49,20 +43,14 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_object_availability_local(
-				session,
-				id,
-				arg.tokens.local_authorization(),
-				node,
-				true,
-			)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get the object's availability"))
+			self.try_get_object_availability_local(session, id, node, true)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to get the object's availability"))
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
 				&& let Some(availability) = self
-					.try_get_object_availability_regions(session, id, &local.regions, &arg.tokens)
+					.try_get_object_availability_regions(session, id, &local.regions)
 					.await
 					.map_err(|error| {
 						tg::error!(
@@ -72,7 +60,7 @@ impl Component {
 					})? {
 				return Ok(Some(availability));
 			}
-			self.try_get_object_availability_remotes(session, id, &locations.remotes, &arg.tokens)
+			self.try_get_object_availability_remotes(session, id, &locations.remotes)
 				.await
 				.map_err(|error| {
 					tg::error!(
@@ -95,7 +83,6 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		tokens: &[tg::authorization::Token],
 		node: Option<tg::object::storage::Set>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::object::Availability>> {
@@ -109,7 +96,7 @@ impl Component {
 		let Some(storage) = storage else {
 			return Ok(None);
 		};
-		self.compute_object_availability(session, id, storage, tokens, exhaustive)
+		self.compute_object_availability(session, id, storage, exhaustive)
 			.await
 	}
 
@@ -118,10 +105,9 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		storage: tg::object::storage::Set,
-		tokens: &[tg::authorization::Token],
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::object::Availability>> {
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let authorization = session
 			.authorize_object_read_with_exhaustive(resource, exhaustive)
 			.await?
@@ -164,11 +150,10 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		regions: &[String],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::object::Availability>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| self.try_get_object_availability_region(session, id, region, tokens))
+			.map(|region| self.try_get_object_availability_region(session, id, region))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -191,7 +176,6 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		region: &str,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::object::Availability>> {
 		let client = session.get_region_session(region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
@@ -201,7 +185,6 @@ impl Component {
 		});
 		let arg = tg::object::availability::Arg {
 			location: Some(location.clone().into()),
-			tokens: tokens.for_location(&location),
 		};
 		client.try_get_object_availability(id, arg).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the object's availability"),
@@ -213,11 +196,10 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		remotes: &[tangram_server_core::location::Remote],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::object::Availability>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| self.try_get_object_availability_remote(session, id, remote, tokens))
+			.map(|remote| self.try_get_object_availability_remote(session, id, remote))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -240,7 +222,6 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		remote: &tangram_server_core::location::Remote,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::object::Availability>> {
 		let client = session
 			.server
@@ -251,17 +232,13 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
+
 		let arg = tg::object::availability::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens: tokens.for_location(&location),
 		};
 		client.try_get_object_availability(id, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to get the object's availability"),

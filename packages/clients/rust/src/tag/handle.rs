@@ -8,7 +8,6 @@ pub struct Tag {
 	pub name: String,
 	pub parent: Option<tg::Id>,
 	pub specifier: tg::Specifier,
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug)]
@@ -40,11 +39,7 @@ impl From<tg::process::Id> for tg::tag::Target {
 
 impl From<tg::tag::get::Output> for Tag {
 	fn from(value: tg::tag::get::Output) -> Self {
-		let tg::tag::get::Output {
-			data,
-			location,
-			tokens,
-		} = value;
+		let tg::tag::get::Output { data, location } = value;
 		let tg::tag::Data {
 			id,
 			target,
@@ -54,7 +49,6 @@ impl From<tg::tag::get::Output> for Tag {
 		} = data;
 		let options = tg::referent::Options {
 			location: location.clone(),
-			tokens: tokens.clone(),
 			..tg::referent::Options::default()
 		};
 		let target = match target {
@@ -75,7 +69,6 @@ impl From<tg::tag::get::Output> for Tag {
 			name,
 			parent,
 			specifier,
-			tokens,
 		}
 	}
 }

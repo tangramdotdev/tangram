@@ -12,11 +12,11 @@ let path = artifact {
 	'
 }
 
-let process_id = tg build --no-tokens --detach $path | referent node
+let process_id = tg build --detach $path | referent node
 tg wait $process_id
 
 let process = tg get $process_id | from json
-let error = tg get --no-tokens --pretty $process.error
+let error = tg get --pretty $process.error
 let paths = $error
 	| parse --regex '"value": "(?<path>packages/[^"]+)"'
 	| get path

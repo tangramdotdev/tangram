@@ -215,7 +215,6 @@ impl Error {
 			};
 			for child in &source_children {
 				child.inherit_location(source.options.location.as_ref());
-				child.inherit_tokens(&source.options.tokens);
 			}
 			children.extend(source_children);
 		}

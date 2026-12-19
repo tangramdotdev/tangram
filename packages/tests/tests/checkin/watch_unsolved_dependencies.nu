@@ -15,14 +15,14 @@ let path = artifact {
 	'
 }
 
-let first = tg checkin --no-tokens --watch --unsolved-dependencies $path | referent node
+let first = tg checkin --watch --unsolved-dependencies $path | referent node
 let watches = tg watch ls $path | from json
 assert equal ($watches | length) 1
 let watch_id = $watches.0.id
 
 # Repeat the identical checkin several times; the watch id and output stay identical.
 for _ in 1..5 {
-	let output = tg checkin --no-tokens --watch --unsolved-dependencies $path | complete
+	let output = tg checkin --watch --unsolved-dependencies $path | complete
 	success $output
 	assert equal ($output.stdout | referent node) $first
 	assert equal (tg watch ls $path | from json | get id) [$watch_id]
@@ -35,10 +35,10 @@ for _ in 1..5 {
 	export default () => [x, missing, "v2"];
 ' | save --force ($path | path join tangram.ts)
 
-let cold = tg checkin --no-tokens --no-watch --unsolved-dependencies $path | referent node
+let cold = tg checkin --no-watch --unsolved-dependencies $path | referent node
 assert ($cold != $first)
 for _ in 1..5 {
-	let output = tg checkin --no-tokens --watch --unsolved-dependencies $path | complete
+	let output = tg checkin --watch --unsolved-dependencies $path | complete
 	success $output
 	assert equal ($output.stdout | referent node) $cold
 	assert equal (tg watch ls $path | from json | get id) [$watch_id]

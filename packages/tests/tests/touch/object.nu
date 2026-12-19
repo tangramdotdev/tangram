@@ -4,6 +4,6 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let id = tg put --no-tokens 'tg.file("touch me")' | referent node
+let id = tg put 'tg.file("touch me")' | referent node
 let output = tg object touch $id | complete
 success $output

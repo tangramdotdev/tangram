@@ -48,6 +48,6 @@ let path = artifact {
 	'
 }
 
-let output = tg run --no-sandbox --no-tokens $path | complete
+let output = tg run --no-sandbox $path | complete
 success $output
 assert ($output.stdout | str contains 'mutation(') 'expected the returned environment'

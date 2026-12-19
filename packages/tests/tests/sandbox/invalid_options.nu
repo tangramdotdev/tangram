@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let output = tg sandbox create --no-tokens --mount "::bad::" | complete
+let output = tg sandbox create --mount "::bad::" | complete
 failure $output
 snapshot --normalize $output.stderr r#'
 	error: invalid value '::bad::' for '--mount': expected an absolute path
@@ -14,6 +14,6 @@ snapshot --normalize $output.stderr r#'
 '#
 
 # Backend selection is internal and cannot be requested through sandbox creation.
-let output = tg sandbox create --no-tokens --isolation warp | complete
+let output = tg sandbox create --isolation warp | complete
 failure $output
 assert ($output.stderr | str contains "unexpected argument '--isolation'")

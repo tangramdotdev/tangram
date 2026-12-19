@@ -9,7 +9,7 @@ pub(super) fn module_path(module: &tg::module::Data) -> String {
 			path.to_string_lossy().trim_start_matches("./")
 		);
 	}
-	let identity = BASE64URL_NOPAD.encode(module.without_token().to_string().as_bytes());
+	let identity = BASE64URL_NOPAD.encode(module.to_string().as_bytes());
 	let extension = if module.kind == tg::module::Kind::JavaScript {
 		"js"
 	} else {
@@ -46,7 +46,7 @@ pub(super) fn try_module_from_path(path: &str) -> tg::Result<Option<tg::module::
 	let module = identity
 		.parse::<tg::module::Data>()
 		.map_err(|error| tg::error!(!error, "failed to decode the javascript module identity"))?
-		.without_token();
+		.clone();
 
 	Ok(Some(module))
 }

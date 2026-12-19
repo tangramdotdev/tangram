@@ -200,9 +200,9 @@ impl Component {
 				.authorize_cached_process_candidates(session, candidates, candidate_indices, public)
 				.await?;
 			for (index, authorized) in std::iter::zip(candidate_indices, authorizations) {
-				if !authorized {
+				let Some(authorization) = authorized else {
 					continue;
-				}
+				};
 				let (id, process, data) = &candidates[*index];
 				if !self
 					.touch_cached_process_if_needed(session, id, process, data)
@@ -217,7 +217,7 @@ impl Component {
 					cycle.get_or_insert_with(|| id.clone());
 					continue;
 				}
-				let output = Self::cached_process_output(session, id.clone(), data.clone()).await?;
+				let output = Self::cached_process_output(id.clone(), data.clone());
 				if let Some(output) = self
 					.acquire_cached_process_lease(session, output)
 					.boxed()
@@ -225,6 +225,22 @@ impl Component {
 				{
 					if !self.put_cached_process_account(session, id).await? {
 						continue;
+					}
+					// Give the caller only the permissions verified for this cache hit.
+					if public || matches!(session.context.principal, tg::Principal::Process(_)) {
+						let permissions =
+							tangram_server_process_core::permission::cached_process_permissions()
+								.iter()
+								.map(tg::authorization::Permission::Process)
+								.collect();
+						session
+							.cache_permissions(
+								id.clone().into(),
+								permissions,
+								None,
+								authorization.expires_at,
+							)
+							.await;
 					}
 					return Ok(Some(output));
 				}
@@ -289,7 +305,7 @@ impl Component {
 				.authorize_cached_process_candidates(session, candidates, candidate_indices, public)
 				.await?;
 			for (index, authorized) in std::iter::zip(candidate_indices, authorizations) {
-				if !authorized {
+				if authorized.is_none() {
 					continue;
 				}
 				let (source, process, data) = &candidates[*index];
@@ -334,7 +350,7 @@ impl Component {
 		candidates: &[Candidate],
 		candidate_indices: &[usize],
 		public: bool,
-	) -> tg::Result<Vec<bool>> {
+	) -> tg::Result<Vec<Option<tangram_server_core::authorization::Output>>> {
 		let permissions = tg::authorization::permission::Set::Process(
 			tangram_server_process_core::permission::cached_process_permissions(),
 		);
@@ -364,7 +380,12 @@ impl Component {
 		tangram_server_core::authorization::check_exhaustion(&authorizations)?;
 		let authorized = authorizations
 			.into_iter()
-			.map(|authorization| authorization.permissions.contains(permissions))
+			.map(|authorization| {
+				authorization
+					.permissions
+					.contains(permissions)
+					.then_some(authorization)
+			})
 			.collect();
 
 		Ok(authorized)
@@ -624,14 +645,8 @@ impl Component {
 		Ok(process.is_some())
 	}
 
-	async fn cached_process_output(
-		session: &Session,
-		id: tg::process::Id,
-		data: tg::process::Data,
-	) -> tg::Result<super::local::Output> {
-		let now = session.server.clock.unix_timestamp();
-		let token = Self::create_process_wait_token(session, &id, now).await?;
-		Ok(super::local::Output {
+	fn cached_process_output(id: tg::process::Id, data: tg::process::Data) -> super::local::Output {
+		super::local::Output {
 			allocation: None,
 			open: None,
 			cached: true,
@@ -645,8 +660,7 @@ impl Component {
 			sandbox_arg: None,
 			sandbox_token: None,
 			scheduler: None,
-			tokens: tg::authorization::Tokens::with_authorization(token),
-		})
+		}
 	}
 
 	async fn create_mismatched_checksum_process(
@@ -734,8 +748,7 @@ impl Component {
 			sequence: 0,
 			store_data: true,
 		};
-		let output = self
-			.put_process_local(session, &id, entry, options)
+		self.put_process_local(session, &id, entry, options)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to store the process"))?;
 		Ok(super::local::Output {
@@ -752,7 +765,6 @@ impl Component {
 			sandbox_arg: None,
 			sandbox_token: None,
 			scheduler: None,
-			tokens: output.tokens,
 		})
 	}
 
@@ -840,8 +852,7 @@ impl Component {
 				session,
 				&mut output,
 				&location,
-				false,
-			)?;
+			);
 			return Ok(Some(Output::new(session, output)));
 		}
 		Ok(None)
@@ -885,7 +896,7 @@ impl Component {
 			.get_remote_session_for_process(session, remote)
 			.await
 			.map_err(|error| tg::error!(!error, %remote, "failed to get the remote client"))?;
-		let trusted = client.trusted();
+
 		let location = tg::Location::Remote(tg::location::Remote {
 			name: remote.to_owned(),
 			region: region.map(ToOwned::to_owned),
@@ -926,8 +937,7 @@ impl Component {
 				session,
 				&mut output,
 				&location,
-				trusted,
-			)?;
+			);
 			return Ok(Some(Output::new(session, output)));
 		}
 		Ok(None)

@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from ..error import Error
-from ..object import Object
 from ..referent import Referent
 from ..value import Value
 
@@ -48,15 +47,6 @@ class Outcome:
         if "output" in data:
             output["output"] = Value.from_data(data["output"])
         return output
-
-    @staticmethod
-    def inherit_tokens[O: ValueType](
-        outcome: ProcessOutcome[O], tokens: dict[str, list[str]]
-    ) -> None:
-        if outcome.get("error") is not None:
-            Object.inherit_tokens(outcome["error"], tokens)
-        if "output" in outcome:
-            Value.inherit_tokens(outcome["output"], tokens)
 
     @staticmethod
     def to_data[O: ValueType](value: ProcessOutcome[O]) -> Outcome.Data:

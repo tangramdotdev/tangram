@@ -16,7 +16,7 @@ def create [args: list<string>] {
 	let checkpoint = checkpoint watch runner.sandbox.pool.take
 	let job = job spawn {
 		let job_id = job id
-		tg sandbox create --no-tokens --no-ttl ...$args | job send --tag $job_id 0
+		tg sandbox create --no-ttl ...$args | job send --tag $job_id 0
 	}
 	checkpoint pass $checkpoint | ignore
 	checkpoint unwatch $checkpoint
@@ -28,7 +28,7 @@ let etc = 'etc' | path expand
 mkdir $etc
 "nameserver 9.9.9.9\n" | save ($etc | path join resolv.conf)
 let sandbox = create ($mounts | append [--mount $'($etc):/etc'])
-let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/cat -- /etc/resolv.conf | complete
+let output = tg run $'--sandbox=($sandbox)' --executable /bin/cat -- /etc/resolv.conf | complete
 success $output 'the mounted resolver file should be readable'
 assert equal ($output.stdout | str trim) 'nameserver 9.9.9.9'
 tg sandbox destroy $sandbox
@@ -41,7 +41,7 @@ mkdir $opt
 mkdir $nested
 "marker\n" | save ($nested | path join marker)
 let sandbox = create ($mounts | append [--mount $'($opt):/opt' --mount $'($nested):/opt/tangram/output/extra'])
-let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/cat -- /opt/tangram/output/extra/marker | complete
+let output = tg run $'--sandbox=($sandbox)' --executable /bin/cat -- /opt/tangram/output/extra/marker | complete
 success $output 'the nested mount should be visible'
 assert equal ($output.stdout | str trim) marker
 tg sandbox destroy $sandbox

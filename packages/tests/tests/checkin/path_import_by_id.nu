@@ -11,7 +11,7 @@ let dep_path = artifact {
 	}
 	tangram.ts: 'export default function () { return "root"; }'
 }
-let dep_id = tg checkin --no-tokens $dep_path | referent node
+let dep_id = tg checkin $dep_path | referent node
 
 # Create a package that imports by ID with a path option.
 let test_path = artifact {
@@ -21,9 +21,9 @@ let test_path = artifact {
 }
 
 # Checkin and verify the snapshot.
-let id = tg checkin --no-tokens $test_path | referent node
+let id = tg checkin $test_path | referent node
 tg index
-let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
+let object = tg object get --blobs --depth=inf --pretty $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({

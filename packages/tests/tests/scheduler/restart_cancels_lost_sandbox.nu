@@ -26,7 +26,7 @@ wait_for_log $runner 'the runner is ready to accept work'
 let persist = checkpoint watch scheduler.sandbox.persist --token $root --url $scheduler.url
 let handoff = checkpoint watch scheduler.boot.handoff --token $root --url $scheduler.url
 let connect = checkpoint watch sandbox.control.connect --token $root --url $gateway.url
-let sandbox = tg --url $gateway.url --token $root sandbox create --no-tokens | referent node
+let sandbox = tg --url $gateway.url --token $root sandbox create | referent node
 checkpoint wait $connect | ignore
 
 # Hold the runner's next connection, and crash the scheduler before its writes of the sandbox.

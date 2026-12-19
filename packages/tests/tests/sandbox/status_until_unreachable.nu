@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn --config { advanced: { checkpoints: true } }
 
 # Waiting for a stopped sandbox to start fails once the sandbox is destroyed.
-let sandbox = tg sandbox create --wait --no-tokens | referent node
+let sandbox = tg sandbox create --wait | referent node
 tg sandbox stop --wait $sandbox
 let subscribed = checkpoint watch sandbox.status.subscribed --params { sandbox: $sandbox }
 let status = job spawn {

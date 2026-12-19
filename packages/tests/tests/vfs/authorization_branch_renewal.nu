@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A branch directory renews the tokens of a leaf that an earlier lookup reused.
+# A branch directory renews permissions for a leaf that an earlier lookup reused.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -47,7 +47,7 @@ for io in $transports {
 
 	advance_time $local 6sec
 	let output = tg run $'--sandbox=($sandbox)' $second | complete
-	success $output 'the reused leaf must authorize another entry after token renewal'
+	success $output 'the reused leaf must authorize another entry after renewal'
 	assert equal ($output.stdout | str trim) 'ok'
 	server stop $local
 }

@@ -61,9 +61,9 @@ let path = artifact {
 
 }
 
-let id = tg checkin --no-tokens $path --update a | referent node
+let id = tg checkin $path --update a | referent node
 tg index
-let object = tg get --depth=inf --no-tokens --pretty $id
+let object = tg get --depth=inf --pretty $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({

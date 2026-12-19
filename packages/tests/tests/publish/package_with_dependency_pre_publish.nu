@@ -17,7 +17,7 @@ let dep_path = artifact {
 	'
 }
 
-let dep_id = tg checkin --no-tokens $dep_path | referent node
+let dep_id = tg checkin $dep_path | referent node
 tg publish $dep_path | complete | success $in
 
 # Create a package that depends on the first package.
@@ -33,7 +33,7 @@ let main_path = artifact {
 	'
 }
 
-let main_id = tg checkin --no-tokens $main_path | referent node
+let main_id = tg checkin $main_path | referent node
 tg publish $main_path | complete | success $in
 
 # Verify tags on local.
@@ -49,10 +49,10 @@ assert equal $remote_main_tag $main_id "Remote main tag does not match expected 
 assert equal $remote_dep_tag $dep_id "Remote dependency tag does not match expected ID."
 
 # Verify objects synced.
-let local_main_obj = tg object get --no-tokens $main_id
-let remote_main_obj = tg --url $remote.url object get --no-tokens $main_id
-let local_dep_obj = tg object get --no-tokens $dep_id
-let remote_dep_obj = tg --url $remote.url object get --no-tokens $dep_id
+let local_main_obj = tg object get $main_id
+let remote_main_obj = tg --url $remote.url object get $main_id
+let local_dep_obj = tg object get $dep_id
+let remote_dep_obj = tg --url $remote.url object get $dep_id
 assert equal $local_main_obj $remote_main_obj "Main object not synced between local and remote."
 assert equal $local_dep_obj $remote_dep_obj "Dependency object not synced between local and remote."
 

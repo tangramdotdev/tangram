@@ -14,12 +14,12 @@ tg tag -p a/1.0.0 $dependency_path
 let path = artifact {
 	tangram.ts: 'import a from "a/*";'
 }
-let initial_solved = tg checkin --no-tokens $path --watch --no-checkout-pointers --no-lock | referent node
+let initial_solved = tg checkin $path --watch --no-checkout-pointers --no-lock | referent node
 
 def checkin_background [path: path] {
 	job spawn {
 		let job_id = job id
-		let output = tg checkin --no-tokens $path --watch --no-checkout-pointers --no-lock | complete
+		let output = tg checkin $path --watch --no-checkout-pointers --no-lock | complete
 		$output | job send --tag $job_id 0
 	}
 }
@@ -34,7 +34,7 @@ let solved_checkin = checkin_background $path
 tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
 
 # Run a concurrent no-solve checkin, which gets its own watch without disturbing the solved watch.
-let unsolved = tg checkin --no-tokens $path --watch --no-checkout-pointers --no-lock --no-solve | referent node
+let unsolved = tg checkin $path --watch --no-checkout-pointers --no-lock --no-solve | referent node
 tg checkpoint continue checkin.watch.snapshot $snapshot_watch 0
 tg checkpoint unwatch checkin.watch.snapshot $snapshot_watch
 let solved_output = job recv --tag $solved_checkin --timeout 10sec
@@ -46,11 +46,11 @@ let watches = tg watch list $path | from json
 assert equal ($watches | length) 2 "both option sets should keep their watches"
 
 # Both option sets return the expected artifacts.
-let watched_unsolved = tg checkin --no-tokens $path --watch --no-checkout-pointers --no-lock --no-solve | referent node
-let cold_unsolved = tg checkin --no-watch --no-tokens $path --no-checkout-pointers --no-lock --no-solve | referent node
+let watched_unsolved = tg checkin $path --watch --no-checkout-pointers --no-lock --no-solve | referent node
+let cold_unsolved = tg checkin --no-watch $path --no-checkout-pointers --no-lock --no-solve | referent node
 assert equal $unsolved $cold_unsolved "the concurrent no-solve checkin should match a cold checkin"
 assert equal $watched_unsolved $cold_unsolved "the no-solve watch should preserve no-solve state"
 
-let watched_solved = tg checkin --no-tokens $path --watch --no-checkout-pointers --no-lock | referent node
-let cold_solved = tg checkin --no-watch --no-tokens $path --no-checkout-pointers --no-lock | referent node
+let watched_solved = tg checkin $path --watch --no-checkout-pointers --no-lock | referent node
+let cold_solved = tg checkin --no-watch $path --no-checkout-pointers --no-lock | referent node
 assert equal $watched_solved $cold_solved "the solved watch should preserve solved state"

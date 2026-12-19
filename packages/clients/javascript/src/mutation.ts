@@ -485,9 +485,7 @@ export namespace Mutation {
 			}
 		};
 
-		export let withoutLocationAndTokens = (
-			data: tg.Mutation.Data,
-		): tg.Mutation.Data => {
+		export let withoutLocation = (data: tg.Mutation.Data): tg.Mutation.Data => {
 			switch (data.kind) {
 				case "unset": {
 					return { ...data };
@@ -496,21 +494,21 @@ export namespace Mutation {
 				case "set_if_unset": {
 					return {
 						...data,
-						value: tg.Value.Data.withoutLocationAndTokens(data.value),
+						value: tg.Value.Data.withoutLocation(data.value),
 					};
 				}
 				case "prepend":
 				case "append": {
 					return {
 						...data,
-						values: data.values.map(tg.Value.Data.withoutLocationAndTokens),
+						values: data.values.map(tg.Value.Data.withoutLocation),
 					};
 				}
 				case "prefix":
 				case "suffix": {
 					return {
 						...data,
-						template: tg.Template.Data.withoutLocationAndTokens(data.template),
+						template: tg.Template.Data.withoutLocation(data.template),
 					};
 				}
 				case "merge": {
@@ -519,7 +517,7 @@ export namespace Mutation {
 						value: globalThis.Object.fromEntries(
 							globalThis.Object.entries(data.value).map(([key, value]) => [
 								key,
-								tg.Value.Data.withoutLocationAndTokens(value),
+								tg.Value.Data.withoutLocation(value),
 							]),
 						),
 					};

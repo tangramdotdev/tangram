@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 tg sandbox stop --wait $sandbox
 tg sandbox destroy $sandbox
 

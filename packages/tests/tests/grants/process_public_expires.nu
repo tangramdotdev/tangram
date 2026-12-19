@@ -24,5 +24,7 @@ assert equal (tg --token $eve.token cat $file | str trim) "temporary" "Eve shoul
 # Advance the clock past the permission ttl, and Eve can no longer read the process, while the process still exists.
 advance_time $local 2min
 tg --token $root_token index
+let bob = tg login --verbose --name bob | from json
+failure (tg --token $bob.token process get $build.process | complete)
 failure (tg --token $eve.token process get $build.process | complete) "Eve should not read the process after its public permission expires"
 success (tg --token $root_token process get $build.process | complete) "the process should still exist"

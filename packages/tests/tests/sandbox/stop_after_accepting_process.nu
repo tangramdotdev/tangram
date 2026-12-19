@@ -31,11 +31,11 @@ let path = artifact {
 }
 let id = checkin push $remote $path --token $root_token
 let command = tg --url $url --token $root_token build $'($id)#sleep' | str trim
-let sandbox = tg --url $url --token $root_token sandbox create --wait --no-tokens | referent node
+let sandbox = tg --url $url --token $root_token sandbox create --wait | referent node
 
 # Spawn into the sandbox, and hold the runner once it has accepted the process.
 let accepted = checkpoint watch runner.process.accepted --params { sandbox: $sandbox } --url $runner.url
-let process = tg --url $url --token $root_token process spawn --no-tokens --verbose $'--sandbox=($sandbox)' $command | from json | get process
+let process = tg --url $url --token $root_token process spawn --verbose $'--sandbox=($sandbox)' $command | from json | get process
 checkpoint wait $accepted | ignore
 
 # Stop the sandbox, and let the runner continue.

@@ -32,7 +32,7 @@ let output = timeout 30s tg --url $remote.url --token $root_token build $id | co
 success $output
 assert equal ($output.stdout | from json) "ok"
 
-let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create | referent node
 let alice = tg --url $runner.url login --verbose --name alice | from json
 tg --url $runner.url --token $alice.token remote put default $remote.url
 tg --url $runner.url --token $root_token grant $alice.user.id node $sandbox

@@ -10,7 +10,7 @@ impl Project {
 	pub(super) fn hover(&self, arg: &hover::Arg) -> tg::Result<hover::Output> {
 		self.with_language_service(&arg.module, |context, service| {
 			let text_document = native::TextDocumentIdentifier {
-				uri: self.uri(&arg.module),
+				uri: Self::uri(&arg.module),
 			};
 			let params = native::HoverParams {
 				position: position(arg.position),

@@ -100,7 +100,7 @@ export namespace Artifact {
 	): tg.Artifact => {
 		let artifact = withId(referent.node);
 		artifact.state.location = referent.options?.location ?? null;
-		artifact.state.tokens = referent.options?.tokens ?? {};
+
 		return artifact;
 	};
 

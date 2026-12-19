@@ -18,7 +18,7 @@ from typing import (
 
 import tangram as tg
 
-from . import _native, authorization
+from . import _native
 from .module import Module
 from .mutation import Mutation
 from .referent import Referent
@@ -45,18 +45,16 @@ class Object:
     Batch: ClassVar[type[ObjectBatch]]
     Put: ClassVar[type[ObjectPut]]
 
-    def __init__(self, value=None, *, id=None, location=None, tokens=None):
+    def __init__(self, value=None, *, id=None, location=None):
         if value is None and id is None:
             raise ValueError("missing object value or ID")
         self._id = id
         self._value = value
         self._location = deepcopy(location)
-        self._tokens = authorization.Tokens.from_data(tokens)
+
         self._stored = id is not None
         self._loading: asyncio.Task | None = None
         self._storing: asyncio.Task | None = None
-        if not self._tokens.is_empty():
-            self._tokens.normalize(self.id)
 
     @property
     def _object_kind(self):
@@ -73,7 +71,7 @@ class Object:
     @property
     def id(self) -> str:
         if self._id is None:
-            data = ObjectDataNamespace.without_location_and_tokens(Object.to_data(self))
+            data = ObjectDataNamespace.without_location(Object.to_data(self))
             self._id = _native.object_id(json.dumps(data, allow_nan=False))
         return self._id
 
@@ -95,10 +93,6 @@ class Object:
     def inherit_location(object_, location):
         if object_.state.location is None:
             object_.state.location = location
-
-    @staticmethod
-    def inherit_tokens(object_, tokens):
-        object_._inherit_tokens(tokens)
 
     @classmethod
     def with_id(cls, id: str) -> Self:
@@ -128,7 +122,7 @@ class Object:
     def with_referent(cls, referent: Referent) -> Self:
         value = cls.with_id(referent.node)
         value._location = (referent.options or {}).get("location")
-        value.tokens = deepcopy((referent.options or {}).get("tokens") or {})
+
         return value
 
     @classmethod
@@ -178,12 +172,8 @@ class Object:
             self.id,
             {
                 "location": self.state.location,
-                "tokens": self.state.collect_tokens().to_data(),
             },
         )
-
-    def _collect_tokens(self, visited=None):
-        return self.state.collect_tokens()
 
     def to_data(self):
         if self._value is None:
@@ -205,21 +195,12 @@ class Object:
     async def _load(self, client: Client | None):
         if client is None:
             from .client import client
-        output = await client.get_object(
-            self.id, location=self._location, tokens=self._tokens.to_data()
-        )
+        output = await client.get_object(self.id, location=self._location)
         if output["data"]["kind"] != self._object_kind:
             raise ValueError("unexpected object kind")
-        if output.get("tokens"):
-            tokens = authorization.Tokens.from_data(output["tokens"])
-            tokens.inherit(self._tokens, self.id)
-            self._tokens = tokens
+
         self._value = self._decode(output["data"]["value"])
-        for child in self._children():
-            child._inherit_tokens(
-                ((output.get("children") or {}).get(child.id) or {}).get("tokens")
-            )
-            child._inherit_tokens(self._tokens)
+
         return self._value
 
     async def store(self, client: Client | None = None) -> str:
@@ -227,19 +208,6 @@ class Object:
 
         await Value.store(self, client)
         return self.id
-
-    def _inherit_tokens(self, tokens):
-        # Inherit the tokens.
-        previous = self._tokens.to_data()
-        if not isinstance(tokens, authorization.Tokens):
-            tokens = authorization.Tokens.from_data(tokens)
-        self._tokens.inherit(tokens, self.id)
-        if self._value is None or self._tokens.to_data() == previous:
-            return
-
-        # Pass the tokens to the children, which inherit tokens gained after a load.
-        for child in self._children():
-            child._inherit_tokens(self._tokens)
 
     @tg.property
     async def children(self, client: Client | None = None) -> list[Object]:
@@ -251,16 +219,6 @@ class Object:
 
     def _children(self):
         return objects(self._value)
-
-    @property
-    def tokens(self):
-        return self._tokens.clone()
-
-    @tokens.setter
-    def tokens(self, tokens):
-        self._tokens = authorization.Tokens.from_data(tokens)
-        if not self._tokens.is_empty():
-            self._tokens.normalize(self.id)
 
     @property
     def state(self) -> ObjectState:
@@ -292,7 +250,7 @@ class ObjectState:
             object_._id = arg.get("id")
             object_._stored = arg.get("stored", False)
             object_._location = deepcopy(arg.get("location"))
-            object_.tokens = deepcopy(arg.get("tokens") or {})
+
         self._object = object_
 
     @property
@@ -329,68 +287,8 @@ class ObjectState:
     def location(self, value):
         self._object._location = deepcopy(value)
 
-    @property
-    def tokens(self):
-        return self._object._tokens.clone()
-
-    @tokens.setter
-    def tokens(self, value):
-        self._object.tokens = value
-
     def inherit_location(self, location):
         Object.inherit_location(self._object, location)
-
-    def inherit_tokens(self, tokens):
-        self._object._inherit_tokens(tokens)
-
-    def collect_tokens(self):
-        # Discover the token locations, deriving each loaded object's children once.
-        locations = set()
-        children = {}
-        visited = set()
-        stack = [self._object]
-        while stack:
-            state = stack.pop()
-            if id(state) in visited:
-                continue
-            visited.add(id(state))
-            locations.update(location for location, _ in state._tokens.iter())
-            if state._value is not None:
-                children[id(state)] = state._children()
-                stack.extend(children[id(state)])
-
-        # Collect uncovered proofs and tokens for pending syncs.
-        tokens = authorization.Tokens()
-        for location in locations:
-            visited = set()
-            stack = [(self._object, False)]
-            while stack:
-                state, covered = stack.pop()
-                key = (id(state), covered)
-                if key in visited:
-                    continue
-                visited.add(key)
-                inherited = covered
-                entry = state._tokens.get(location)
-                if entry is not None:
-                    for token in entry.authorization:
-                        if not inherited:
-                            collected = tokens.get(location)
-                            if collected is None:
-                                collected = authorization.Tokens.Entry()
-                                tokens.set(location, collected)
-                            collected.authorization.append(token)
-                        covered |= token.authorizes_object_subtree(state.id)
-                for child in children.get(id(state), []):
-                    stack.append((child, covered))
-        root_id = (
-            self.id
-            if self._object._id is not None or not self._object._tokens.is_empty()
-            else None
-        )
-        tokens.normalize(root_id)
-
-        return tokens
 
     @property
     def kind(self):
@@ -410,9 +308,6 @@ class ObjectState:
             raise ValueError("invalid object batch output")
         self.location = (referent.options or {}).get("location")
         self.stored = True
-        tokens = authorization.Tokens.from_data((referent.options or {}).get("tokens"))
-        tokens.inherit(self._object._tokens, self.id)
-        self._object._tokens = tokens
 
     def clear_store_promise(self, promise):
         if self.store_promise is promise:
@@ -596,29 +491,29 @@ class ObjectDataNamespace:
         return [child.id for child in Object.from_data(data)._children()]
 
     @staticmethod
-    def without_location_and_tokens(data):
+    def without_location(data):
         kind = data["kind"]
         if kind in ("blob", "directory", "symlink"):
             return dict(data)
         namespace = _kind_type(kind).__dict__.get("Data")
-        if namespace is not None and hasattr(namespace, "without_location_and_tokens"):
-            value = namespace.without_location_and_tokens(data["value"])
+        if namespace is not None and hasattr(namespace, "without_location"):
+            value = namespace.without_location(data["value"])
         elif kind == "file":
-            value = _file_data_without_location_and_tokens(data["value"])
+            value = _file_data_without_location(data["value"])
         elif kind == "graph" and "nodes" not in data["value"]:
             value = data["value"]
         elif kind == "graph":
             value = {
                 **data["value"],
                 "nodes": [
-                    _file_data_without_location_and_tokens(node)
+                    _file_data_without_location(node)
                     if node["kind"] == "file"
                     else dict(node)
                     for node in data["value"]["nodes"]
                 ],
             }
         elif kind == "error":
-            value = _error_data_without_location_and_tokens(data["value"])
+            value = _error_data_without_location(data["value"])
         else:
             raise ValueError("invalid object kind")
         return {**data, "value": value}
@@ -645,67 +540,64 @@ def _kind_type(kind):
     return types[kind]
 
 
-def _referent_without_location_and_tokens(data):
+def _referent_without_location(data):
     referent = (
         Referent.from_data_string(data)
         if isinstance(data, str)
         else Referent.from_data(data)
-    ).without_location_and_tokens()
+    ).without_location()
     return referent.to_data_string() if isinstance(data, str) else referent.to_data()
 
 
-def _file_data_without_location_and_tokens(data):
-    from .reference import Reference
+def _file_data_without_location(data):
 
     if not isinstance(data, dict):
         return data
     output = dict(data)
     if "dependencies" in data:
         output["dependencies"] = {
-            Reference.without_tokens(reference): None
+            reference: None
             if dependency is None
-            else _referent_without_location_and_tokens(dependency)
+            else _referent_without_location(dependency)
             for reference, dependency in data["dependencies"].items()
         }
     return output
 
 
-def _error_data_without_location_and_tokens(data):
+def _error_data_without_location(data):
     from .diagnostic import Diagnostic
 
     output = dict(data)
     for field in ("diagnostics", "stack"):
         if data.get(field) is not None:
             output[field] = [
-                Diagnostic.Data.without_location_and_tokens(value)
+                Diagnostic.Data.without_location(value)
                 if field == "diagnostics"
-                else _error_location_without_location_and_tokens(value)
+                else _error_location_without_location(value)
                 for value in data[field]
             ]
     if data.get("location") is not None:
-        output["location"] = _error_location_without_location_and_tokens(
-            data["location"]
-        )
+        output["location"] = _error_location_without_location(data["location"])
     if data.get("source") is not None:
         source = data["source"]
         if isinstance(source, str):
-            output["source"] = _referent_without_location_and_tokens(source)
+            output["source"] = _referent_without_location(source)
         else:
             referent = (
                 Referent.from_data_string(source)
                 if isinstance(source, str)
                 else Referent.from_data(source)
-            ).without_location_and_tokens()
+            ).without_location()
             if not isinstance(referent.node, str):
-                referent.node = _error_data_without_location_and_tokens(referent.node)
+                referent.node = _error_data_without_location(referent.node)
             output["source"] = referent.to_data()
     return output
 
 
-def _error_location_without_location_and_tokens(data):
+def _error_location_without_location(data):
     file = data["file"]
     if file["kind"] == "module":
-        file = {**file, "value": Module.Data.without_location_and_tokens(file["value"])}
+        file = {**file, "value": Module.Data.without_location(file["value"])}
     return {**data, "file": dict(file)}
 
 
@@ -764,16 +656,11 @@ class ObjectGet:
     class Arg(TypedDict, total=False):
         location: str | dict[str, builtins.object] | None
         metadata: bool
-        tokens: dict[str, list[str]] | None
-
-    class Child(TypedDict, total=False):
-        tokens: dict[str, list[str]] | None
 
     class Output(TypedDict):
         data: ObjectData
-        children: NotRequired[dict[str, ObjectGet.Child]]
+
         permissions: list[str]
-        tokens: NotRequired[dict[str, list[str]] | None]
 
 
 class ObjectBatch:

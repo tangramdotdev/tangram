@@ -25,7 +25,7 @@ let path = artifact {
 let write = tg build $'($path)#write' | str trim
 let read = tg build $'($path)#read' | str trim
 
-let sandbox = tg sandbox create --no-tokens --time-to-stop 5s | referent node
+let sandbox = tg sandbox create --time-to-stop 5s | referent node
 let data = tg sandbox get $sandbox | from json | get data
 assert equal $data.time_to_stop 5 "the sandbox should record its time to stop"
 success (tg run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"

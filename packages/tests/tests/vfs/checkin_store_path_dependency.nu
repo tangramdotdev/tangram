@@ -26,7 +26,7 @@ for io in $transports {
 				return tg.build`
 					IFS= read -r value < "$INPUT" || exit 1
 					IFS= read -r value < /opt/tangram/store/${dependency.id} || exit 1
-					tg checkin --no-tokens /opt/tangram/store/${dependency.id} > ${tg.output}
+					tg checkin /opt/tangram/store/${dependency.id} > ${tg.output}
 				`.env({ INPUT: input });
 			}
 		'#,

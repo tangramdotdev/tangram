@@ -18,7 +18,7 @@ let path = artifact {
 
 # Start a blocker that holds the runner's only capacity until it is cancelled.
 let start = checkpoint watch runner.process.start
-let blocker = tg build --no-tokens --detach --verbose $"($path)#blocker" | from json
+let blocker = tg build --detach --verbose $"($path)#blocker" | from json
 checkpoint pass $start
 checkpoint unwatch $start
 
@@ -26,7 +26,7 @@ checkpoint unwatch $start
 let enqueued = checkpoint watch scheduler.sandbox.enqueued
 let create = job spawn {
 	let job_id = job id
-	tg sandbox create --no-tokens | complete | job send --tag $job_id 0
+	tg sandbox create | complete | job send --tag $job_id 0
 }
 checkpoint pass $enqueued
 checkpoint unwatch $enqueued

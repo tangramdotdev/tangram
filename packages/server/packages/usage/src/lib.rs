@@ -28,7 +28,6 @@ impl Component {
 		session: &Session,
 		account: &tg::usage::Account,
 		period: tg::usage::Period,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<tg::usage::Output> {
 		let Some(regions) = &session.server.config.regions else {
 			return self.get_usage_local(session, account, period).await;
@@ -52,7 +51,6 @@ impl Component {
 				let location = tg::Location::Local(tg::location::Local {
 					region: Some(region.to_owned()),
 				});
-				arg.tokens = tokens.for_location(&location);
 				arg.location = Some(location.into());
 				let output = match account {
 					tg::usage::Account::Organization(id) => {
@@ -304,10 +302,8 @@ impl tangram_server_core::usage::Component for Component {
 		session: &'a Session,
 		account: &'a tg::usage::Account,
 		period: tg::usage::Period,
-		tokens: &'a tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<tg::usage::Output>> {
-		self.get_usage_regions(session, account, period, tokens)
-			.boxed()
+		self.get_usage_regions(session, account, period).boxed()
 	}
 
 	fn get_usage_local<'a>(

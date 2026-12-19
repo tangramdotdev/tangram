@@ -10,8 +10,10 @@ let local = server spawn --config {
 let alice = tg login --verbose --name alice | from json
 let eve = tg login --verbose --name eve | from json
 
-# Alice stores a directory with a file and shares its referent with Eve.
+# Alice stores a directory with a file and grants Eve access.
 let referent = tg --token $alice.token put 'tg.directory({ "file": tg.file("hello") })' | str trim
+tg index
+tg --token $alice.token grant $eve.user.id object_subtree $referent | ignore
 tg index
 let alice_usage = tg --token $alice.token user usage | from json
 

@@ -16,7 +16,7 @@ let runner_finish_watch = tg --token $root_token checkpoint watch runner.process
 let finish_watch = tg --token $root_token checkpoint watch process.control.finish | from json | get watch
 let path = artifact { tangram.ts: 'export default () => tg.file("output");' }
 let id = checkin push $local $path --token $alice.token
-let spawned = tg --token $alice.token build --detach --no-tokens --verbose $id | from json
+let spawned = tg --token $alice.token build --detach --verbose $id | from json
 let process = $spawned.process
 tg --token $root_token checkpoint wait --timeout 30s runner.process.finish $runner_finish_watch | ignore
 tg --token $alice.token grant $bob.user.id process_node $process | ignore
@@ -85,7 +85,6 @@ tg --token $root_token checkpoint wait --timeout 30s process.control.finish $fin
 let result = job recv --tag $wait_job --timeout 10sec
 let result = $result | lines | window 2 | where {|pair| $pair.0 == 'event: outcome' } | last | get 1 | str substring 6.. | from json
 assert equal $result.exit 0
-assert (not ($result.output.value | str contains 'tokens[')) "a node reader must not receive an output capability"
 let output = tg --token $bob.token cat $result.output.value | complete
 failure $output "a node reader must not read the output"
 snapshot $output.stderr '
@@ -99,7 +98,6 @@ snapshot $output.stderr '
 tg --token $alice.token grant $bob.user.id process_node_output_objects $process | ignore
 let result = timeout 10s tg --token $bob.token wait $process | from json
 assert equal $result.exit 0
-assert ($result.output.value | str contains 'tokens[') "an output reader should retain the output capability"
 let output = tg --token $bob.token cat $result.output.value | complete
 success $output "an output reader must read the result"
 assert equal $output.stdout 'output'

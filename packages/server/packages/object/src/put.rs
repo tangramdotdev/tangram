@@ -23,14 +23,13 @@ impl Component {
 	) -> tg::Result<tg::object::put::Output> {
 		let location = session.local_location(arg.location.as_ref())?;
 
-		let (mut output, trusted) = match location.clone() {
+		let mut output = match location.clone() {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
-			}) if Some(region.as_str()) != session.server.config.region.as_deref() => (
-				self.put_object_region(session, id, arg, region).await?,
-				false,
-			),
-			tg::Location::Local(_) => (self.put_object_local(session, id, arg).await?, false),
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
+				self.put_object_region(session, id, arg, region).await?
+			},
+			tg::Location::Local(_) => self.put_object_local(session, id, arg).await?,
 			tg::Location::Remote(tg::location::Remote {
 				name: remote,
 				region,
@@ -39,17 +38,7 @@ impl Component {
 					.await?
 			},
 		};
-		session
-			.server
-			.components
-			.authorization
-			.update_tokens_and_location(
-				session,
-				&mut output.object.options.tokens,
-				Some(&mut output.object.options.location),
-				&location,
-				trusted,
-			)?;
+		output.object.options.location = Some(location.clone());
 
 		Ok(output)
 	}
@@ -60,8 +49,7 @@ impl Component {
 		id: &tg::object::Id,
 		arg: tg::object::put::Arg,
 	) -> tg::Result<tg::object::put::Output> {
-		self.put_object_local_inner(session, id, arg, false, None)
-			.await
+		self.put_object_local_inner(session, id, arg, false).await
 	}
 
 	pub(crate) async fn put_object_cached(
@@ -69,10 +57,8 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		arg: tg::object::put::Arg,
-		max_expires_at: Option<i64>,
 	) -> tg::Result<tg::object::put::Output> {
-		self.put_object_local_inner(session, id, arg, true, max_expires_at)
-			.await
+		self.put_object_local_inner(session, id, arg, true).await
 	}
 
 	async fn put_object_local_inner(
@@ -81,7 +67,6 @@ impl Component {
 		id: &tg::object::Id,
 		arg: tg::object::put::Arg,
 		cached: bool,
-		max_expires_at: Option<i64>,
 	) -> tg::Result<tg::object::put::Output> {
 		let now = session.server.clock.unix_timestamp();
 		let permission_expires_at = now
@@ -156,8 +141,6 @@ impl Component {
 			.usage_account(session, &session.context.principal)
 			.await?;
 		let public = arg.public;
-		let permission_expires_at =
-			max_expires_at.map_or(permission_expires_at, |max| permission_expires_at.min(max));
 		let mut subjects = Vec::new();
 		match &session.context.principal {
 			tg::Principal::Anonymous | tg::Principal::Root => (),
@@ -207,13 +190,7 @@ impl Component {
 				Some(permission_expires_at),
 			)
 			.await;
-		let token = session.server.components.authorization.create_token(
-			session,
-			id.clone().into(),
-			vec![tg::authorization::Permission::Object(permission)],
-			permission_expires_at,
-		)?;
-		let object = tg::Referent::with_node_and_local_tokens(id.clone(), token);
+		let object = tg::Referent::with_node(id.clone());
 
 		Ok(tg::object::put::Output { object })
 	}
@@ -248,7 +225,7 @@ impl Component {
 		arg: tg::object::put::Arg,
 		remote: String,
 		region: Option<String>,
-	) -> tg::Result<(tg::object::put::Output, bool)> {
+	) -> tg::Result<tg::object::put::Output> {
 		let client = session
 			.server
 			.components
@@ -258,7 +235,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, %id, remote = %remote, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		let arg = tg::object::put::Arg {
 			location: Some(tg::Location::Local(tg::location::Local { region }).into()),
 			..arg
@@ -266,7 +243,7 @@ impl Component {
 		let output = client.put_object(id, arg).await.map_err(
 			|error| tg::error!(!error, %id, remote = %remote, "failed to put the object"),
 		)?;
-		Ok((output, trusted))
+		Ok(output)
 	}
 
 	pub(crate) async fn put_object_request(

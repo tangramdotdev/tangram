@@ -1,11 +1,7 @@
-"""References with from __future__ import annotations
-
-import re
-from collections.abc import Callablesolution and authorization options."""
+"""References with resolution options."""
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import ClassVar, NotRequired, TypedDict, cast, overload
@@ -23,7 +19,6 @@ class Options(TypedDict, total=False):
     source: str | None
     store: str | None
     tag: str | None
-    tokens: dict[str, list[str]] | None
 
 
 class DataOptions(TypedDict, total=False):
@@ -35,7 +30,6 @@ class DataOptions(TypedDict, total=False):
     source: str | None
     store: str | None
     tag: str | None
-    tokens: dict[str, list[str]] | None
 
 
 class ReferenceData[T](TypedDict):
@@ -77,7 +71,6 @@ class Reference[T]:
                 "source",
                 "store",
                 "tag",
-                "tokens",
             )
             if (self.options or {}).get(key) is not None
         }
@@ -117,7 +110,6 @@ class Reference[T]:
                 "source",
                 "store",
                 "tag",
-                "tokens",
             )
             if (data.get("options") or {}).get(key) is not None
         }
@@ -145,11 +137,7 @@ class Reference[T]:
             if name == "location":
                 value = Arg.to_data_string(value)
             params.append(f"{name}={encode_uri_component(cast(str, value))}")
-        for location, tokens in ((self.options or {}).get("tokens") or {}).items():
-            for index, token in enumerate(tokens):
-                params.append(
-                    f"tokens[{encode_uri_component(location)}][{index}]={encode_uri_component(token)}"
-                )
+
         return string + ("?" + "&".join(params) if params else "")
 
     @classmethod
@@ -179,47 +167,12 @@ class Reference[T]:
             elif key == "location":
                 options[key] = Arg.from_data_string(decode_uri_component(value))
             else:
-                match = re.fullmatch(r"tokens\[(.*?)\]\[([0-9]+)\]", key)
-                if match is None:
-                    raise ValueError("invalid key")
-                tokens = cast(
-                    dict[str, list[str]], options.setdefault("tokens", {})
-                ).setdefault(decode_uri_component(match[1]), [])
-                if int(match[2]) != len(tokens):
-                    raise ValueError("invalid token index")
-                tokens.append(decode_uri_component(value))
+                raise ValueError("invalid key")
         return Reference(decoded_node, cast(Options, options))
-
-    @staticmethod
-    @overload
-    def without_tokens(data: str) -> str: ...
-
-    @staticmethod
-    @overload
-    def without_tokens[U: ReferenceData](data: U) -> U: ...
-
-    @staticmethod
-    def without_tokens(
-        data: str | ReferenceData[object],
-    ) -> str | ReferenceData[object]:
-        if isinstance(data, str):
-            reference = Reference.from_data_string(data)
-            if reference.options is not None:
-                reference.options.pop("tokens", None)
-            return reference.to_data_string()
-        output = dict(data)
-        if output.get("options") is not None:
-            output["options"] = {
-                key: value
-                for key, value in cast(DataOptions, output["options"]).items()
-                if key != "tokens"
-            }
-        return cast(ReferenceData[object], output)
 
 
 class Data:
     Options = DataOptions
-    without_tokens = staticmethod(Reference.without_tokens)
 
 
 Reference.Object = Reference

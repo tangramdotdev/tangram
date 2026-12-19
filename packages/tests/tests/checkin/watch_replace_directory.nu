@@ -20,7 +20,7 @@ def create [path: string] {
 }
 let path = mktemp --directory | path expand | path join directory
 create $path
-let first = tg checkin --no-tokens $path --watch | referent node
+let first = tg checkin $path --watch | referent node
 
 # Replace the directory and change its contents, as a branch switch or an unpacked archive does. The watch passes the event checkpoint for the root when it applies the removal of the root, or when it discards its graph because its channel dropped events.
 let event = checkpoint watch watch.event --params { path: $path }
@@ -29,7 +29,7 @@ create $path
 'replacement' | save --force ($path | path join '0.txt')
 
 # The watched checkin must return.
-let output = timeout 30s tg checkin --no-tokens $path --watch | complete
+let output = timeout 30s tg checkin $path --watch | complete
 assert ($output.exit_code != 124) "the watched checkin should not hang after the directory is replaced"
 
 # Wait for the watch to apply the removal of the root or to discard its graph.
@@ -37,8 +37,8 @@ checkpoint wait $event | ignore
 checkpoint unwatch $event
 
 # The next watched checkin must return the id of a fresh checkin.
-let plain = tg checkin --no-tokens $path --no-watch | referent node
+let plain = tg checkin $path --no-watch | referent node
 assert ($plain != $first) "the replacement should change the checked in directory"
-let output = timeout 30s tg checkin --no-tokens $path --watch | complete
+let output = timeout 30s tg checkin $path --watch | complete
 success $output "the watched checkin should succeed"
 assert equal ($output.stdout | referent node) $plain "the watched checkin should equal a fresh checkin"

@@ -41,7 +41,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		cursor: args.cursor,
 		limit: args.limit,
 		location: args.location.get_for_options(&args.group),
-		tokens: args.group.options.tokens,
 	};
 	let output = if args.all {
 		client.list_all_group_members(&args.group.node, arg).await

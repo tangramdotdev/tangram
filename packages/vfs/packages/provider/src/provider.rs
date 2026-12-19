@@ -683,7 +683,6 @@ impl Inner {
 		let selector = tg::tag::Selector::Id(id);
 		let arg = tg::tag::get::Arg {
 			location,
-			tokens: output.options.tokens,
 			..Default::default()
 		};
 		let session = self.client.session(self.client.context());
@@ -697,7 +696,6 @@ impl Inner {
 		};
 		let options = tg::referent::Options {
 			location: output.location,
-			tokens: output.tokens,
 			..Default::default()
 		};
 		let target = tg::Referent::new(node, options);
@@ -897,7 +895,6 @@ impl Inner {
 				position: Some(SeekFrom::Start(position)),
 				size: None,
 			},
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let stream = self
 			.client

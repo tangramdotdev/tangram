@@ -6,7 +6,6 @@ export namespace Signal {
 	export type Arg = {
 		location?: tg.Location.Arg | null;
 		signal: tg.Process.Signal;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 }
 

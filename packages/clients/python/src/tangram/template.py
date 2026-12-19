@@ -241,14 +241,14 @@ class TemplateData:
         ]
 
     @staticmethod
-    def without_location_and_tokens(data: TemplateDataType) -> TemplateDataType:
+    def without_location(data: TemplateDataType) -> TemplateDataType:
         components: list[ComponentData] = []
         for component in data["components"]:
             if component["kind"] == "artifact":
                 referent = Referent.from_data_string(component["value"])
                 component = ArtifactData(
                     kind="artifact",
-                    value=referent.without_location_and_tokens().to_data_string(),
+                    value=referent.without_location().to_data_string(),
                 )
             components.append(component)
         return {**data, "components": components}

@@ -16,7 +16,6 @@ async def main():
             {
                 "executable": {
                     "node": {"artifact": executable.id},
-                    "options": {"tokens": executable.tokens.to_data()},
                 },
                 "host": tg.host.current,
             }
@@ -60,7 +59,6 @@ async def main():
             "location": None
             if output.get("location") is None
             else tg.Location.Arg.from_location(output["location"]),
-            "tokens": output.get("tokens") or {},
         }
         chunks = await client.try_read_process_stdio(
             output["process"], streams=["stdout"], **options

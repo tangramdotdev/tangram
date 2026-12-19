@@ -15,7 +15,7 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
 }
 
-let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create | referent node
 tg --url $remote.url --token $root_token sandbox stop $sandbox
 
 # Kill the runner and advance the remote's clock past the runner ttl so that the scheduler expires it.
@@ -30,5 +30,5 @@ assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | fr
 
 # Start the runner again. It connects, and the destroyed sandbox stays destroyed.
 let runner = server start $runner
-success (timeout 30s tg --url $remote.url --token $root_token sandbox create --wait --no-tokens | complete) "the runner should take a sandbox after it connects again"
+success (timeout 30s tg --url $remote.url --token $root_token sandbox create --wait | complete) "the runner should take a sandbox after it connects again"
 assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) destroyed

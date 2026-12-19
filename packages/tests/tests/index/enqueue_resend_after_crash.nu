@@ -15,7 +15,7 @@ let process = checkpoint watch index.write --url $indexer.url
 let url = $api.url
 let put = job spawn {
 	let id = job id
-	tg --url $url put --no-tokens 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | complete | job send --tag $id 0
+	tg --url $url put 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | complete | job send --tag $id 0
 }
 checkpoint wait $write | ignore
 checkpoint wait $process | ignore

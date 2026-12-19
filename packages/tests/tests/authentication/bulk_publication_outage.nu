@@ -13,7 +13,7 @@ let users = [alice bob carol] | each { |name| tg --token $root login --verbose -
 for user in $users {
 	assert equal (tg --token $user.token whoami) $user.user.id
 }
-let target = tg --token $root put --no-tokens 'tg.file("replacement")' | referent node
+let target = tg --token $root put 'tg.file("replacement")' | referent node
 stop_nats $nats
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let tags = $users | each { |user| { specifier: $user.user.specifier, target: { kind: object, id: $target } } }

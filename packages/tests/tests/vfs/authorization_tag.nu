@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# The VFS can authorize a tag target using the tag token returned by enumeration.
+# The VFS can authorize a tag target after enumeration.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -12,10 +12,10 @@ for io in $transports {
 		advanced: { checkpoints: true }
 		vfs: { io: $io, kind: fuse, passthrough: disabled }
 	}
-	let target = tg put --no-tokens 'tg.file("allowed\n")' | referent node
-	let foreign = tg put --no-tokens 'tg.file("foreign\n")' | referent node
+	let target = tg put 'tg.file("allowed\n")' | referent node
+	let foreign = tg put 'tg.file("foreign\n")' | referent node
 	tg tag shared $target
-	let sandbox = tg sandbox create --no-tokens --no-network | referent node
+	let sandbox = tg sandbox create --no-network | referent node
 	tg grant $sandbox read shared | ignore
 	tg index --database
 

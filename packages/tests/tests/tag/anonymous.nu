@@ -17,7 +17,7 @@ for enabled in [false true] {
 	let local = server spawn --name $"server-($enabled)" --config $settings
 	with-env { TANGRAM_CONFIG: $config } {
 		assert equal (tg --url $local.url whoami) anonymous
-		let target = tg --url $local.url put --no-tokens 'tg.file("target")' | referent node
+		let target = tg --url $local.url put 'tg.file("target")' | referent node
 		let put = tg --url $local.url tag put -p example/builds/first $target | complete
 		let body = { parents: true, tags: [{ specifier: batch/first, target: { id: $target, kind: object } }] }
 		let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
@@ -37,7 +37,7 @@ for enabled in [false true] {
 			assert equal (tg --url $local.url tag get batch/first | from json | get target.id) $target
 
 			# The public can update the tag and add siblings under the newly created groups.
-			let replacement = tg --url $local.url put --no-tokens 'tg.file("replacement")' | referent node
+			let replacement = tg --url $local.url put 'tg.file("replacement")' | referent node
 			tg --url $local.url tag put --force --public example/builds/first $replacement
 			tg --url $local.url tag put example/builds/second $target
 			tg --url $local.url tag put example/other $target

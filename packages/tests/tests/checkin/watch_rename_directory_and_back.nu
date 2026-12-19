@@ -24,19 +24,19 @@ let path = artifact {
 	}
 	"b.txt": 'b'
 }
-let first = tg checkin --no-tokens $path --watch | referent node
+let first = tg checkin $path --watch | referent node
 
 # Rename the directory, and check that the watched checkin notices.
 let directory = $path | path join directory
 let renamed = $path | path join renamed
 rename $directory $renamed
-let cold = tg checkin --no-watch --no-tokens $path | referent node
-let watched = tg checkin --no-tokens $path --watch | referent node
+let cold = tg checkin --no-watch $path | referent node
+let watched = tg checkin $path --watch | referent node
 assert ($watched == $cold) "the watched checkin should notice the rename"
 
 # Rename the directory back, and check that the watched checkin notices.
 rename $renamed $directory
-let watched = tg checkin --no-tokens $path --watch | referent node
+let watched = tg checkin $path --watch | referent node
 assert ($watched == $first) "the watched checkin should notice the rename back"
 
 # Create a file in the subdirectory, and wait for the watch to apply the creation.
@@ -47,7 +47,7 @@ checkpoint wait $event | ignore
 checkpoint unwatch $event
 
 # The next watched checkin must return the id of a cold checkin.
-let cold = tg checkin --no-watch --no-tokens $path | referent node
+let cold = tg checkin --no-watch $path | referent node
 assert ($cold != $first) "the new file should change the checked in directory"
-let watched = tg checkin --no-tokens $path --watch | referent node
+let watched = tg checkin $path --watch | referent node
 assert ($watched == $cold) "the watched checkin should equal a cold checkin"

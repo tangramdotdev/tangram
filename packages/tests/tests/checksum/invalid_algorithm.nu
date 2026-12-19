@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let blob = "hello, world!\n" | tg write --no-tokens | referent node
+let blob = "hello, world!\n" | tg write | referent node
 
 let output = tg checksum --algorithm crc32 $blob | complete
 failure $output

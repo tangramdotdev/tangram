@@ -28,7 +28,6 @@ fn put_arg(
 			usage: None,
 		},
 		location: None,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	tangram_index::sandbox::put::Arg {
 		account: None,

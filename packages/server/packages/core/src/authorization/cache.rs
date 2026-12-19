@@ -234,7 +234,8 @@ impl Session {
 	}
 }
 
-fn grants_subtree(resource: &tg::Id, entry: &Entry) -> bool {
+#[must_use]
+pub fn grants_subtree(resource: &tg::Id, entry: &Entry) -> bool {
 	if entry.sync.is_some() {
 		return false;
 	}

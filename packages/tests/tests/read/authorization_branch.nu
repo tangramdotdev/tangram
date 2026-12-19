@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Reading a nested blob propagates an exact root token through every branch.
+# Reading a nested blob warms each branch without a permission search.
 
 let root = random chars
 let local = server spawn --config {
@@ -14,12 +14,9 @@ let module = artifact {
 	'
 }
 let blob = tg --token $root build $module | str trim | split row '?' | first
-let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
-let output = http get --headers { Accept: 'application/json', Authorization: $'Bearer ($root)' } --unix-socket $socket $'http://localhost/objects/($blob)'
-let token = $output.tokens.local.0
-let reference = $'($blob)?tokens[local][0]=($token | url encode --all)'
-
-failure (tg --token $bob.token read $blob | complete) 'the reader must not access the blob without its token'
-let output = tg --token $bob.token read $reference | complete
-success $output 'the reader must propagate tokens through nested branches without a permission search'
+failure (tg --token $bob.token read $blob | complete)
+tg --token $root grant $bob.user.id object_subtree $blob
+tg --token $root index
+let output = tg --token $bob.token read $blob | complete
+success $output
 assert equal $output.stdout 'abcd'

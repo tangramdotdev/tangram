@@ -25,7 +25,6 @@ impl Error {
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let error = Self::with_id(referent.node);
 		error.state().set_location(referent.options.location);
-		error.state().set_tokens(referent.options.tokens);
 
 		error
 	}
@@ -77,7 +76,6 @@ impl Error {
 	pub fn to_referent(&self) -> tg::Referent<Id> {
 		let options = tg::referent::Options {
 			location: self.state.location(),
-			tokens: self.state.collect_tokens(),
 			..tg::referent::Options::default()
 		};
 

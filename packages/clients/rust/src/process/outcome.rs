@@ -13,15 +13,6 @@ pub struct Outcome {
 }
 
 impl Outcome {
-	pub(crate) fn inherit_tokens(&self, tokens: &tg::authorization::Tokens) {
-		if let Some(error) = &self.error {
-			error.state().inherit_tokens(tokens);
-		}
-		if let Some(output) = &self.output {
-			output.inherit_tokens(tokens);
-		}
-	}
-
 	pub fn into_output(self) -> tg::Result<tg::Value> {
 		if let Some(error) = self.error {
 			return Err(error);

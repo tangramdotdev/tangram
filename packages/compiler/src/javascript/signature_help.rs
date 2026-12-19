@@ -11,7 +11,7 @@ impl Project {
 		arg: &signature_help::Arg,
 	) -> tg::Result<signature_help::Output> {
 		self.with_language_service(&arg.module, |context, service| {
-			let uri = self.uri(&arg.module);
+			let uri = Self::uri(&arg.module);
 			let output = service
 				.provide_signature_help(context, &uri, position(arg.position), None)
 				.map_err(|error| tg::error!(!error, "failed to get javascript signature help"))?;

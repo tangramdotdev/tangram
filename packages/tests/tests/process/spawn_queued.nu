@@ -20,8 +20,8 @@ let path = artifact {
 let command = tg build $'($path)#hello' | str trim
 
 # Fill the runner, so that the process waits in the queue.
-let sandbox = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let output = tg process spawn --no-tokens --verbose --sandbox=true $command | from json
+let sandbox = tg sandbox create --wait --cpu 1 | referent node
+let output = tg process spawn --verbose --sandbox=true $command | from json
 let process = $output.process
 assert equal (tg get $process | from json | get status) queued
 

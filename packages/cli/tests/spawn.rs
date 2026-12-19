@@ -106,13 +106,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 	spawn
 		.arg("--token")
 		.arg(&alice.token)
-		.args([
-			"spawn",
-			"--no-tokens",
-			"--verbose",
-			"--wait",
-			"--cached=false",
-		])
+		.args(["spawn", "--verbose", "--wait", "--cached=false"])
 		.arg("--sandbox")
 		.arg(command.to_string());
 	let spawn = tokio::spawn(async move { spawn.output().await });
@@ -265,10 +259,7 @@ impl Drop for Proxy {
 async fn command(server: &Server, token: Option<&str>) -> tg::Result<tg::command::Id> {
 	let contents = serde_json::to_string("#!/bin/sh\nexit 0\n").unwrap();
 	let blob = server
-		.tg(
-			token,
-			["put", "--no-tokens", &format!("tg.blob({contents})")],
-		)
+		.tg(token, ["put", &format!("tg.blob({contents})")])
 		.await?;
 	let blob = node(&blob).to_owned();
 	let file = server
@@ -276,7 +267,6 @@ async fn command(server: &Server, token: Option<&str>) -> tg::Result<tg::command
 			token,
 			[
 				"put",
-				"--no-tokens",
 				&format!(r#"tg.file({{"contents":{blob},"executable":true}})"#),
 			],
 		)
@@ -289,7 +279,7 @@ async fn command(server: &Server, token: Option<&str>) -> tg::Result<tg::command
 	};
 	let host = format!("{}-{os}", std::env::consts::ARCH);
 	let value = format!(r#"tg.command({{"executable":{{"artifact":{file}}},"host":"{host}"}})"#);
-	let command = server.tg(token, ["put", "--no-tokens", &value]).await?;
+	let command = server.tg(token, ["put", &value]).await?;
 	let command = node(&command).parse()?;
 	Ok(command)
 }

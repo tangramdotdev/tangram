@@ -55,19 +55,19 @@ impl Component {
 			return Err(tg::error!("usage tracking is disabled"));
 		}
 		let Some(account) = self
-			.try_resolve_organization_usage_account(session, organization, &arg.tokens)
+			.try_resolve_organization_usage_account(session, organization)
 			.await?
 		else {
 			return Ok(None);
 		};
 		let now = session.server.clock.now();
-		let tokens = arg.tokens.clone();
+
 		let period = arg.period(now)?;
 		let output = session
 			.server
 			.components
 			.usage
-			.get_usage_regions(session, &account, period, &tokens)
+			.get_usage_regions(session, &account, period)
 			.await?;
 		Ok(Some(output))
 	}
@@ -82,7 +82,7 @@ impl Component {
 			return Err(tg::error!("usage tracking is disabled"));
 		}
 		let Some(account) = self
-			.try_resolve_organization_usage_account(session, organization, &arg.tokens)
+			.try_resolve_organization_usage_account(session, organization)
 			.await?
 		else {
 			return Ok(None);
@@ -102,16 +102,12 @@ impl Component {
 		&self,
 		session: &Session,
 		organization: &tg::organization::Selector,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::usage::Account>> {
 		let permission = tg::authorization::Permission::Organization(
 			tg::authorization::permission::organization::Permission::Admin,
 		);
 		session
-			.authorize(
-				tg::Referent::with_node_and_tokens(organization.clone(), tokens.clone()),
-				permission,
-			)
+			.authorize(tg::Referent::with_node(organization.clone()), permission)
 			.await?
 			.into_result()?;
 
@@ -195,8 +191,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(remote.clone());
-		arg.tokens = arg.tokens.for_location(&location);
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region,

@@ -188,13 +188,7 @@ impl Component {
 				None
 			};
 			let id = output.process.as_ref().right().cloned();
-			let wait_future = self.spawn_process_wait_local(
-				session,
-				id.clone(),
-				output.tokens.clone(),
-				None,
-				false,
-			);
+			let wait_future = self.spawn_process_wait_local(session, id.clone(), None, false);
 			match future::select(pin!(wait_future), fan_out_future).await {
 				future::Either::Left((result, _)) => {
 					let outcome = result?;
@@ -203,7 +197,7 @@ impl Component {
 					}
 					output.lease = None;
 					output.outcome = outcome;
-					Self::spawn_process_add_tokens(session, &mut output).await?;
+					Self::cache_spawn_outcome_permissions(session, &mut output).await?;
 					return Ok(Some((output, sandbox)));
 				},
 				future::Either::Right((Ok(Some(cached)), _)) if cached.process() != id.as_ref() => {
@@ -246,7 +240,7 @@ impl Component {
 		let mut output = cached.into_output();
 		let mut lease_guard = LeaseGuard::new(session, &output);
 		output.command = Some(command.node);
-		Self::spawn_process_add_tokens(session, &mut output).await?;
+		Self::cache_spawn_outcome_permissions(session, &mut output).await?;
 		self.spawn_process_put_public_permission_if_requested(session, &arg, &output)
 			.await?;
 		if let Some(guard) = &mut lease_guard {
@@ -405,7 +399,6 @@ impl Component {
 		&self,
 		session: &Session,
 		id: Option<tg::process::Id>,
-		tokens: tg::authorization::Tokens,
 		outcome: Option<tg::process::outcome::Data>,
 		finished: bool,
 	) -> tg::Result<Option<tg::process::outcome::Data>> {
@@ -414,7 +407,6 @@ impl Component {
 		}
 		if let Some(id) = id {
 			let arg = tg::process::wait::Arg {
-				tokens,
 				..Default::default()
 			};
 			let outcome = session
@@ -610,7 +602,6 @@ impl Component {
 			location: Some(tg::Location::Local(tg::location::Local::default())),
 			outcome,
 			process: tg::Either::Right(process),
-			tokens: output.tokens,
 		};
 
 		Ok(output)
@@ -626,7 +617,6 @@ fn process_candidate_sandbox_destroy_arg() -> tg::sandbox::destroy::Arg {
 	tg::sandbox::destroy::Arg {
 		error: Some(tg::Either::Left(error)),
 		location: Some(tg::Location::Local(tg::location::Local::default()).into()),
-		tokens: tg::authorization::Tokens::default(),
 		wait: false,
 	}
 }

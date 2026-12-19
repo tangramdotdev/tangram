@@ -16,7 +16,7 @@ let runner = server spawn --name runner --config {
 }
 let url = $remote.url
 
-let sandbox = tg --url $url --token $root_token sandbox create --wait --no-tokens | referent node
+let sandbox = tg --url $url --token $root_token sandbox create --wait | referent node
 tg --url $url --token $root_token sandbox stop --wait $sandbox
 tg --url $url --token $root_token sandbox destroy --wait $sandbox
 let data = tg --url $url --token $root_token sandbox get $sandbox | from json | get data

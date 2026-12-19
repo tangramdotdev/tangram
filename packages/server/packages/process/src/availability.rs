@@ -32,13 +32,7 @@ impl Component {
 		};
 		if node.is_some()
 			&& let Some(availability) = self
-				.try_get_process_availability_local(
-					session,
-					id,
-					arg.tokens.local_authorization(),
-					node,
-					false,
-				)
+				.try_get_process_availability_local(session, id, node, false)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to get the process's availability"))?
 		{
@@ -50,20 +44,14 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_process_availability_local(
-				session,
-				id,
-				arg.tokens.local_authorization(),
-				node,
-				true,
-			)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get the process's availability"))
+			self.try_get_process_availability_local(session, id, node, true)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to get the process's availability"))
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
 				&& let Some(availability) = self
-					.try_get_process_availability_regions(session, id, &local.regions, &arg.tokens)
+					.try_get_process_availability_regions(session, id, &local.regions)
 					.await
 					.map_err(|error| {
 						tg::error!(
@@ -73,7 +61,7 @@ impl Component {
 					})? {
 				return Ok(Some(availability));
 			}
-			self.try_get_process_availability_remotes(session, id, &locations.remotes, &arg.tokens)
+			self.try_get_process_availability_remotes(session, id, &locations.remotes)
 				.await
 				.map_err(|error| {
 					tg::error!(
@@ -96,7 +84,6 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::process::Id,
-		tokens: &[tg::authorization::Token],
 		node: Option<tg::process::storage::Set>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::Availability>> {
@@ -110,7 +97,7 @@ impl Component {
 		let Some(storage) = storage else {
 			return Ok(None);
 		};
-		self.compute_process_availability(session, id, storage, tokens, exhaustive)
+		self.compute_process_availability(session, id, storage, exhaustive)
 			.await
 	}
 
@@ -137,10 +124,9 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		storage: tg::process::storage::Set,
-		tokens: &[tg::authorization::Token],
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::Availability>> {
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let requested = tg::authorization::permission::Set::Process(
 			tg::authorization::permission::process::Set::all(),
 		);
@@ -257,11 +243,10 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		regions: &[String],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::process::Availability>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| self.try_get_process_availability_region(session, id, region, tokens))
+			.map(|region| self.try_get_process_availability_region(session, id, region))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -284,7 +269,6 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		region: &str,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::process::Availability>> {
 		let client = session
 			.get_region_session_for_process(region)
@@ -297,7 +281,6 @@ impl Component {
 		});
 		let arg = tg::process::availability::Arg {
 			location: Some(location.clone().into()),
-			tokens: tokens.for_location(&location),
 		};
 		client.try_get_process_availability(id, arg).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the process's availability"),
@@ -309,11 +292,10 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		remotes: &[tangram_server_core::location::Remote],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::process::Availability>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| self.try_get_process_availability_remote(session, id, remote, tokens))
+			.map(|remote| self.try_get_process_availability_remote(session, id, remote))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -336,7 +318,6 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		remote: &tangram_server_core::location::Remote,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::process::Availability>> {
 		let client = session
 			.server
@@ -347,17 +328,13 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
+
 		let arg = tg::process::availability::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens: tokens.for_location(&location),
 		};
 		client.try_get_process_availability(id, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to get the process's availability"),

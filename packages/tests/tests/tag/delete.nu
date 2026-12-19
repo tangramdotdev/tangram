@@ -6,7 +6,7 @@ let local = server spawn
 
 # Create and tag an artifact.
 let path = artifact 'test'
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 
 # Create a mix of leaf tags and nested structure.
 let tags = ["test/1.0.0" "test/2.0.0" "test/foo/bar" "test/foo/baz"]

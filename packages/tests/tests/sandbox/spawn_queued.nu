@@ -22,15 +22,15 @@ let path = artifact {
 let command = tg build $'($path)#hello' | str trim
 
 # Fill the runner, so that the sandbox waits in the queue.
-let filler = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let sandbox = tg sandbox create --no-tokens --cpu 1 | referent node
+let filler = tg sandbox create --wait --cpu 1 | referent node
+let sandbox = tg sandbox create --cpu 1 | referent node
 assert equal (tg sandbox get $sandbox | from json | get data.status) starting
 
 # Spawn a process into the queued sandbox, and then free the runner once the scheduler replies that it is not ready for the spawn.
 let reply = checkpoint watch sandbox.control.response.publish --params { kind: not_ready, sandbox: $sandbox }
 let run = job spawn {
 	let id = job id
-	timeout 30s tg run --no-tokens $'--sandbox=($sandbox)' $command | complete | job send --tag $id 0
+	timeout 30s tg run $'--sandbox=($sandbox)' $command | complete | job send --tag $id 0
 }
 checkpoint pass $reply | ignore
 checkpoint unwatch $reply

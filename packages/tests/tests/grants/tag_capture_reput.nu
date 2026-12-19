@@ -18,7 +18,7 @@ let local = server spawn --name local --config {
 }
 
 # Tag the directory on the remote before it exists there, so the capture finds no permissions.
-let directory = tg --url $local.url put --no-tokens 'tg.directory({"file":tg.file("later")})' | referent node
+let directory = tg --url $local.url put 'tg.directory({"file":tg.file("later")})' | referent node
 let params = { resource: $directory } | to json --raw
 let advanced = tg --url $remote.url --token $root_token checkpoint watch capture.advanced --params $params | from json | get watch
 tg --url $remote.url --token $alice.token tag put later $directory

@@ -291,7 +291,6 @@ impl Session {
 			open: Vec::new(),
 			process: tg::Either::Right(id),
 			push: false,
-			tokens: output.tokens.clone(),
 		})
 	}
 

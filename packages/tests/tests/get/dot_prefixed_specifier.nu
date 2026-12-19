@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let file = tg put --no-tokens 'tg.file("member")' | referent node
+let file = tg put 'tg.file("member")' | referent node
 tg tag put --create-ancestors .team/member $file
 
 let tag = tg get .team/member | from json
@@ -28,6 +28,6 @@ let dir = artifact {
 }
 let output = do --env { cd $dir; tg get ./.team | complete }
 success $output
-let local_file = do --env { cd $dir; tg checkin --no-tokens ./.team | referent node }
+let local_file = do --env { cd $dir; tg checkin ./.team | referent node }
 assert equal (tg read $local_file) 'local file'
-assert equal (do --env { cd $dir; tg get --no-tokens ./.team | str trim }) (tg get --no-tokens $local_file | str trim)
+assert equal (do --env { cd $dir; tg get ./.team | str trim }) (tg get $local_file | str trim)

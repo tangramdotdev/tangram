@@ -83,14 +83,6 @@ pub struct Output {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 2,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 impl tg::Sandbox {
@@ -126,9 +118,7 @@ impl tg::Sandbox {
 			state: Some(tg::sandbox::get::Output {
 				data: output.data.clone(),
 				location: output.location,
-				tokens: output.tokens,
 			}),
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let sandbox = Self::new_inner(output.data.id.clone(), options, Some(instance));
 

@@ -24,7 +24,6 @@ pub struct Options {
 	pub depth: Option<u64>,
 	pub indent: usize,
 	pub indentation: Option<&'static str>,
-	pub tokens: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -632,7 +631,7 @@ where
 	}
 
 	fn object_id(&mut self, state: &tg::object::State) -> Result {
-		let referent = tg::Referent::with_node_and_tokens(state.id(), state.tokens());
+		let referent = tg::Referent::with_node(state.id());
 		self.referent(&referent)
 	}
 
@@ -640,11 +639,6 @@ where
 	where
 		T: Display,
 	{
-		let mut options = referent.options.clone();
-		if !self.options.tokens {
-			options.tokens.clear();
-		}
-		let referent = tg::Referent::new(&referent.node, options);
 		let string = referent.to_string();
 		if let Some((id, query)) = string.split_once('?') {
 			self.color(id, Color::Blue)?;

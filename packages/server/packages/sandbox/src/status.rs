@@ -102,30 +102,18 @@ impl Component {
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
 				&& let Some(status) = self
-					.try_get_sandbox_status_stream_regions(
-						session,
-						id,
-						&local.regions,
-						arg.timeout,
-						&arg.tokens,
-					)
+					.try_get_sandbox_status_stream_regions(session, id, &local.regions, arg.timeout)
 					.await
 					.map_err(
 						|error| tg::error!(!error, %id, "failed to get the sandbox status from another region"),
 					)? {
 				return Ok(Some(status));
 			}
-			self.try_get_sandbox_status_stream_remotes(
-				session,
-				id,
-				&locations.remotes,
-				arg.timeout,
-				&arg.tokens,
-			)
-			.await
-			.map_err(
-				|error| tg::error!(!error, %id, "failed to get the sandbox status from a remote"),
-			)
+			self.try_get_sandbox_status_stream_remotes(session, id, &locations.remotes, arg.timeout)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to get the sandbox status from a remote"),
+				)
 		};
 		let stream = await_local_future_over_regions_remotes_futures(
 			local_future,
@@ -155,14 +143,7 @@ impl Component {
 		};
 		let deadline = session.server.control_read_deadline();
 		let Some(observation) = self
-			.try_get_sandbox_observation_local(
-				session,
-				id,
-				arg.tokens.local_authorization(),
-				deadline,
-				exhaustive,
-				wakeups.as_mut(),
-			)
+			.try_get_sandbox_observation_local(session, id, deadline, exhaustive, wakeups.as_mut())
 			.await?
 		else {
 			return Ok(None);
@@ -192,7 +173,6 @@ impl Component {
 			.authorize_sandbox_runner(
 				session,
 				id,
-				arg.tokens.local_authorization(),
 				tg::authorization::permission::sandbox::Permission::Node,
 			)
 			.await?
@@ -294,7 +274,6 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::sandbox::Id,
-		tokens: &[tg::authorization::Token],
 		deadline: tokio::time::Instant,
 		exhaustive: bool,
 		wakeups: Option<&mut BoxStream<'static, ()>>,
@@ -302,7 +281,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let authorize_future = session.authorize_with_exhaustive(resource, permission, exhaustive);
 		let get_future = self.try_get_sandbox_data_local(session, id, deadline, wakeups);
 		let (permissions, output) = future::try_join(authorize_future, get_future).await?;
@@ -521,13 +500,10 @@ impl Component {
 		id: &tg::sandbox::Id,
 		regions: &[String],
 		timeout: Option<Duration>,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| {
-				self.try_get_sandbox_status_stream_region(session, id, region, timeout, tokens)
-			})
+			.map(|region| self.try_get_sandbox_status_stream_region(session, id, region, timeout))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -554,7 +530,6 @@ impl Component {
 		id: &tg::sandbox::Id,
 		region: &str,
 		timeout: Option<Duration>,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
 		let client = session.get_region_session(region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
@@ -565,7 +540,6 @@ impl Component {
 		let arg = tg::sandbox::status::Arg {
 			location: Some(location.clone().into()),
 			timeout,
-			tokens: tokens.for_location(&location),
 		};
 		let Some(stream) = client
 			.try_get_sandbox_status_stream(id, arg)
@@ -585,13 +559,10 @@ impl Component {
 		id: &tg::sandbox::Id,
 		remotes: &[tangram_server_core::location::Remote],
 		timeout: Option<Duration>,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| {
-				self.try_get_sandbox_status_stream_remote(session, id, remote, timeout, tokens)
-			})
+			.map(|remote| self.try_get_sandbox_status_stream_remote(session, id, remote, timeout))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -618,7 +589,6 @@ impl Component {
 		id: &tg::sandbox::Id,
 		remote: &tangram_server_core::location::Remote,
 		timeout: Option<Duration>,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
 		let client = session
 			.server
@@ -629,10 +599,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
+
 		let arg = tg::sandbox::status::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
@@ -640,7 +607,6 @@ impl Component {
 				}),
 			])),
 			timeout,
-			tokens: tokens.for_location(&location),
 		};
 		let Some(stream) = client
 			.try_get_sandbox_status_stream(id, arg)

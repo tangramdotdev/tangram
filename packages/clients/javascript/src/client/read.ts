@@ -5,7 +5,6 @@ import type { Client } from "../client.ts";
 export namespace Read {
 	export type Arg = {
 		blob: tg.Blob.Id;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	} & Read.Options;
 
 	export type Options = {
@@ -63,7 +62,6 @@ export async function tryReadStream(
 		length: arg.length ?? null,
 		position: arg.position ?? null,
 		size: arg.size ?? null,
-		tokens: arg.tokens ?? {},
 	});
 	let response = await client.sendWithRetry(request);
 	if (response.status === 404) {

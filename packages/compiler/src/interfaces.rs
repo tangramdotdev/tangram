@@ -89,11 +89,10 @@ impl Compiler {
 			.try_get_interface(module)
 			.ok_or_else(|| tg::error!("failed to get the interface of the module"))?;
 
-		// Remove the tokens of the imports, which belong to this compiler's session, and make the paths of imported modules relative to the module, so that the interface does not depend on where the module is.
+		// Make the paths of imported modules relative to the module, so that the interface does not depend on where the module is.
 		let mut interface = entry.interface.clone();
 		let directory = local_path(module).and_then(|path| path.parent().map(ToOwned::to_owned));
 		for import in interface.imports.values_mut() {
-			*import = import.without_token();
 			let Some(directory) = &directory else {
 				continue;
 			};
@@ -595,12 +594,7 @@ fn fingerprint(nodes: &BTreeMap<Key, Node>, key: &Key) -> u64 {
 	hasher.finish()
 }
 
-/// Hash an interface without the tokens of its imports, so that refreshed authorization does not change its version.
 fn hash(interface: &tg::Interface) -> u64 {
-	let mut interface = interface.clone();
-	for module in interface.imports.values_mut() {
-		*module = module.without_token();
-	}
 	let mut hasher = fnv::FnvHasher::default();
 	serde_json::to_string(&interface).unwrap().hash(&mut hasher);
 	hasher.finish()

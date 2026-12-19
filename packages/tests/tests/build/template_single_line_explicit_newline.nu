@@ -14,5 +14,5 @@ let path = artifact {
 	bar.txt: 'bar'
 }
 
-let output = tg build --no-tokens $path
+let output = tg build $path
 snapshot $output

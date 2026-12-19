@@ -26,10 +26,10 @@ let lockfile_path = $path | path join beside_lockfile Cargo.lock
 let contents = open --raw $lockfile_path
 
 # Check in the manifest without a sibling lockfile.
-let expected = tg checkin --no-tokens ($path | path join alone Cargo.toml) | referent node
+let expected = tg checkin ($path | path join alone Cargo.toml) | referent node
 
 # Check in the manifest beside the Cargo lockfile.
-let output = tg checkin --no-tokens ($path | path join beside_lockfile Cargo.toml) | complete
+let output = tg checkin ($path | path join beside_lockfile Cargo.toml) | complete
 success $output 'the checkin of a file that is not a module beside a sibling with the lock extension should succeed'
 assert equal ($output.stdout | referent node) $expected 'the checkin should yield the same artifact as the file without the sibling lockfile'
 assert equal (open --raw $lockfile_path) $contents 'the checkin should leave the sibling lockfile unchanged'

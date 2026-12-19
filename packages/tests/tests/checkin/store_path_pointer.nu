@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 use ../../util/checkin.nu checkin-output
 
-# A store subpath backed by a graph pointer returns a stored artifact with its own usable token.
+# A graph pointer resolves to the stored artifact at the requested path.
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
@@ -29,5 +29,6 @@ let output = checkin-output $local $path --token $alice.token
 let params = $'http://localhost/($output.reference)' | url parse | get params
 assert equal ($params | where key == id | first | get value) $directory_id
 assert equal ($params | where key == path | first | get value) program
-let contents = tg --token $bob.token read $output.reference
+failure (tg --token $bob.token read $output.reference | complete)
+let contents = tg --token $alice.token read $output.reference
 assert equal $contents contents

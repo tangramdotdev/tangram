@@ -11,10 +11,10 @@ let path = artifact {
 	tangram.ts: 'import a from "./a" with { type: "directory" };'
 }
 
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 tg index
 
-let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
+let object = tg object get --blobs --depth=inf --pretty $id
 snapshot --name object $object
 
 let metadata = tg object metadata --pretty $id

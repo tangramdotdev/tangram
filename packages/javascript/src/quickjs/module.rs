@@ -79,17 +79,9 @@ impl qjs::loader::Resolver for Resolver {
 			state.preloaded.borrow_mut().extend(output.modules);
 			output.module
 		};
-		let name = module.without_token().to_string();
+		let name = module.to_string();
 		let index = state.module_index(&module);
-		if let Some(index) = index {
-			let resource = crate::module::resource(&module);
-			state.modules.borrow_mut()[index]
-				.module
-				.referent
-				.options
-				.tokens
-				.inherit_with_resource(&module.referent.options.tokens, resource.as_ref());
-		} else {
+		if index.is_none() {
 			state.push_module(Module {
 				module,
 				source_map: None,
@@ -114,7 +106,7 @@ impl qjs::loader::Loader for Loader {
 		let module = name
 			.parse::<tg::module::Data>()
 			.map_err(|error| qjs::Error::Io(std::io::Error::other(error)))?;
-		let mut module_data = state
+		let module_data = state
 			.module_index(&module)
 			.map_or(module, |index| state.modules.borrow()[index].module.clone());
 
@@ -125,19 +117,11 @@ impl qjs::loader::Loader for Loader {
 			.entry(&module_data)
 			.ok_or_else(|| {
 				let error = tg::error!(
-					module = ?module_data.without_token(),
+					module = ?module_data,
 					"failed to find the preloaded module"
 				);
 				qjs::Error::Io(std::io::Error::other(error))
 			})?;
-		let tokens = &entry.module.referent.options.tokens;
-		let resource = crate::module::resource(&module_data);
-		module_data
-			.referent
-			.options
-			.tokens
-			.inherit_with_resource(tokens, resource.as_ref());
-
 		// Parse the source map.
 		let source_map = SourceMap::from_slice(entry.source_map.as_bytes()).ok();
 
@@ -145,12 +129,6 @@ impl qjs::loader::Loader for Loader {
 		let index = state.module_index(&module_data);
 		if let Some(index) = index {
 			let mut modules = state.modules.borrow_mut();
-			modules[index]
-				.module
-				.referent
-				.options
-				.tokens
-				.inherit_with_resource(tokens, resource.as_ref());
 			modules[index].source_map = source_map;
 		} else {
 			state.push_module(Module {

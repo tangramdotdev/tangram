@@ -347,7 +347,7 @@ impl Component {
 
 		// Publish the accepted processes before requesting their descendants.
 		for (node, authorization) in batch.iter().zip(&authorizations) {
-			let (availability, local_tokens, remote_tokens) = {
+			let availability = {
 				let mut graph = state.graph.lock().unwrap();
 				let arg = UpdateProcessLocalArg {
 					data: Some(&node.data),
@@ -369,21 +369,9 @@ impl Component {
 					}
 					continue;
 				}
-				let id = tg::Id::from(node.id.clone());
-				(
-					graph.get_process_local_availability(&node.id),
-					graph.get_node_local_tokens(&id),
-					graph.get_node_remote_tokens(&id),
-				)
+				graph.get_process_local_availability(&node.id)
 			};
-			Self::sync_get_enqueue_process_children(
-				state,
-				&node.id,
-				&node.data,
-				&availability,
-				&local_tokens,
-				&remote_tokens,
-			);
+			Self::sync_get_enqueue_process_children(state, &node.id, &node.data, &availability);
 		}
 
 		// Update the progress.

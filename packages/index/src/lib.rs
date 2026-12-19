@@ -89,7 +89,7 @@ pub trait Index:
 			requested: permissions,
 			required: permissions,
 			resource,
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		};
 		async move {
 			let mut outcomes = self.verify_batch(&[arg], config, principal).await?;

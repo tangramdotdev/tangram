@@ -7,7 +7,7 @@ impl Project {
 	pub(super) fn code_action(&self, arg: &code_action::Arg) -> tg::Result<code_action::Output> {
 		self.with_language_service_with_auto_imports(&arg.module, |context, service| {
 			// Collect the current diagnostics overlapping the requested range.
-			let uri = self.uri(&arg.module);
+			let uri = Self::uri(&arg.module);
 			let diagnostics = service
 				.provide_diagnostics(context, &uri)
 				.map_err(|error| tg::error!(!error, "failed to get the javascript diagnostics"))?
@@ -72,7 +72,7 @@ impl Project {
 							range: change.range,
 							uri: uri.clone(),
 						};
-						let location = self.location(&location)?;
+						let location = Self::location(&location)?;
 						let edit = code_action::Edit {
 							module: location.module,
 							new_text: change.new_text,

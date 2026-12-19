@@ -51,7 +51,7 @@ let path = artifact {
 }
 
 # Run the process.
-let process = tg --url $local.url run --no-tokens --detach --remote $path | referent node
+let process = tg --url $local.url run --detach --remote $path | referent node
 
 # Wait for the process to finish.
 let output = tg --url $local.url process wait $process | complete

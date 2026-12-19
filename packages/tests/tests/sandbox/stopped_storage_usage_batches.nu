@@ -17,7 +17,7 @@ let local = server spawn --root --now '2026-01-01T00:00:00Z' --config {
 
 # Stop five sandboxes, which take three batches to report.
 let sandboxes = 0..4 | each {
-	let sandbox = tg sandbox create --no-tokens | referent node
+	let sandbox = tg sandbox create | referent node
 	tg sandbox stop --wait $sandbox
 	$sandbox
 }

@@ -1,7 +1,6 @@
 use ../../util/test.nu *
 
-# A routed run schedules its process before the command push finishes, and the runner uses the
-# authorization token for the command sync to read its graph while it is still in flight.
+# The runner reads the command through its sync while the push is in flight.
 
 let root_token = random chars
 
@@ -39,15 +38,15 @@ let operating_system = if $nu.os-info.name == 'macos' { 'darwin' } else { $nu.os
 let host = $"($architecture)-($operating_system)"
 let contents = "#!/bin/sh\necho hello\n"
 let blob_value = ['tg.blob(' ($contents | to json) ')'] | str join
-let blob = tg --url $local.url put --no-tokens $blob_value | referent node
+let blob = tg --url $local.url put $blob_value | referent node
 let file_value = ['tg.file({"contents":' $blob ',"executable":true})'] | str join
-let file = tg --url $local.url put --no-tokens $file_value | referent node
+let file = tg --url $local.url put $file_value | referent node
 let value = (
 	['tg.command({"executable":{"artifact":' $file '},"host":' ($host | to json) '})']
 	| str join
 )
 let command = (
-	tg --url $local.url put --no-tokens $value | referent node
+	tg --url $local.url put $value | referent node
 	| str trim
 )
 
@@ -84,9 +83,9 @@ success $output "the process should be scheduled before the command push finishe
 tg --url $runner.url checkpoint continue runner.process.state.inserted $state_watch 0
 tg --url $runner.url checkpoint unwatch runner.process.state.inserted $state_watch
 
-# The runner uses the authorization token for the command sync to request the executable from the in-flight push.
+# The runner uses the command sync to request the executable from the in-flight push.
 let output = tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.service.request.retain $retain_watch | complete
-success $output "the runner should request the in-flight executable with its authorization token for the sync"
+success $output "the runner should request the in-flight executable through the sync"
 tg --url $remote.url --token $root_token checkpoint continue sync.service.request.retain $retain_watch 0
 tg --url $remote.url --token $root_token checkpoint unwatch sync.service.request.retain $retain_watch
 

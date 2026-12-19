@@ -27,8 +27,8 @@ let runner = server spawn --name runner --config {
 for server in [{ url: $local.url, token: null, id: null }, { url: $remote.url, token: $root_token, id: (checkin push $remote $path --token $root_token) }] {
 	let connection = [--url $server.url ...(if $server.token == null { [] } else { [--token $server.token] })]
 	let command = if $server.id == null { $path } else { $server.id }
-	let sandbox = tg ...$connection sandbox create --no-tokens | referent node
-	let process = tg ...$connection run --no-tokens --detach $"--sandbox=($sandbox)" $command | referent node
+	let sandbox = tg ...$connection sandbox create | referent node
+	let process = tg ...$connection run --detach $"--sandbox=($sandbox)" $command | referent node
 
 	# Wait for the process's log, then stop and start the sandbox.
 	let expected = "before stop\n"

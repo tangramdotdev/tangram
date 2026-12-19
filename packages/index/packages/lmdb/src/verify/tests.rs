@@ -140,7 +140,7 @@ async fn ancestor_search_must_not_abort_with_the_proof_enqueued() {
 		requested,
 		required: requested,
 		resource: tg::Selector::Id(target.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outcomes = Index::verify_batch_with_transaction(
 		tangram_index_verify::facts::Cache::new(),

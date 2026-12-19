@@ -55,7 +55,7 @@ let path = artifact {
 # Hold each file's contents at the remote.
 let watches = [first second] | each {|text|
 	let value = ['tg.blob(' ($text | to json) ')'] | str join
-	let blob = tg --url $local.url put --no-tokens $value | referent node
+	let blob = tg --url $local.url put $value | referent node
 	let params = { id: $blob } | to json --raw
 	tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params $params | from json | get watch
 }

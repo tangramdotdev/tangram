@@ -338,7 +338,6 @@ async function writeProcessStdioOnce(
 				? null
 				: tg.Location.Arg.toDataString(arg.location),
 		streams: arg.streams.join(","),
-		tokens: arg.tokens ?? {},
 	});
 
 	// Write the request body immediately, without waiting for the response headers.

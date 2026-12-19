@@ -34,7 +34,7 @@ tg --url $remote.url build $"($path)#cached" | ignore
 
 # Start a process that holds the local runner's only capacity. The watch holds every later process start, so a local process candidate that is not dequeued keeps the capacity.
 let watch = tg --url $local.url checkpoint watch runner.process.start | from json | get watch
-let blocker = tg --url $local.url build --no-tokens --detach --verbose $"($path)#blocker" | from json
+let blocker = tg --url $local.url build --detach --verbose $"($path)#blocker" | from json
 tg --url $local.url checkpoint wait runner.process.start $watch | ignore
 tg --url $local.url checkpoint continue runner.process.start $watch 0
 
@@ -44,7 +44,7 @@ success (tg --url $local.url build $"($path)#cached" | complete) "the remote cac
 # Release the capacity. A sandbox gets the capacity only if the local candidate was dequeued.
 tg --url $local.url cancel $blocker.process $blocker.lease
 tg --url $local.url wait $blocker.process | ignore
-let output = timeout 60s tg --url $local.url sandbox create --no-tokens | complete
+let output = timeout 60s tg --url $local.url sandbox create | complete
 success $output "the unused local process candidate should be dequeued"
 tg --url $local.url checkpoint unwatch runner.process.start $watch
 tg --url $local.url sandbox destroy ($output.stdout | referent node)

@@ -7,7 +7,7 @@ let local = server spawn --name local --config {
 	remotes: { default: { url: $remote.url } }
 }
 
-let id = tg put --no-tokens 'tg.file("test")' | referent node
+let id = tg put 'tg.file("test")' | referent node
 
 # Kill the remote server.
 let pid = server_pid $remote.directory

@@ -26,7 +26,7 @@ def run_background [mounts: list<string>, name: string] {
 	job spawn {
 		let job_id = job id
 		let script = 'mkdir "$TANGRAM_OUTPUT" && printf hello > "$TANGRAM_OUTPUT/a.txt"'
-		let output = tg run --no-tokens --sandbox ...$mounts --executable /bin/sh -- -c $script sh $name | complete
+		let output = tg run --sandbox ...$mounts --executable /bin/sh -- -c $script sh $name | complete
 		$output | job send --tag $job_id 0
 	}
 }

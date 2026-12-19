@@ -14,7 +14,7 @@ let command = artifact {
 		}).env(tg.build(busybox)).sandbox(sandbox);
 	',
 }
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 let script = r#'
 	set -eu
 	mkdir /data

@@ -27,7 +27,6 @@ fn indexed(
 			usage: None,
 		},
 		location: None,
-		tokens: tg::authorization::Tokens::default(),
 	});
 	tangram_index::sandbox::Sandbox {
 		account: None,

@@ -40,7 +40,7 @@ let path = artifact {
 	foo.tg.ts.lock: $lock
 }
 
-tg checkin --no-tokens ($path | path join 'foo.tg.ts') --update a | referent node
+tg checkin ($path | path join 'foo.tg.ts') --update a | referent node
 
 let lock = open ($path | path join 'foo.tg.ts.lock') | from json
 assert (($lock | get nodes.0.dependencies."a/^1".options.tag) == "a/1.1.0")

@@ -17,9 +17,9 @@ let path = $path | path join directory
 
 # Check in the directory with each copy mode on its own server.
 let reflink = server spawn --name reflink --config { checkin: { copy: 'reflink' } }
-let reflink_id = tg --url $reflink.url checkin --no-tokens --checkout-pointers $path | referent node
+let reflink_id = tg --url $reflink.url checkin --checkout-pointers $path | referent node
 let stream = server spawn --name stream --config { checkin: { copy: 'stream' } }
-let stream_id = tg --url $stream.url checkin --no-tokens --checkout-pointers $path | referent node
+let stream_id = tg --url $stream.url checkin --checkout-pointers $path | referent node
 
 # The artifacts are the same, and the streamed checkin's checkout has the files' contents and modes.
 assert equal $stream_id $reflink_id

@@ -17,7 +17,7 @@ failure $output
 assert ($output.stderr | str contains 'failed to securely create the bind target')
 
 # Report the same setup error when waiting for the sandbox.
-let sandbox = tg sandbox create --no-tokens ...$mounts | referent node
+let sandbox = tg sandbox create ...$mounts | referent node
 let output = timeout 10s tg sandbox wait $sandbox | complete
 success $output
 let outcome = $output.stdout | from json

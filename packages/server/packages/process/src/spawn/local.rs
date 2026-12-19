@@ -2,7 +2,6 @@ use {
 	super::child::AddProcessChildArg,
 	crate::Component,
 	futures::{FutureExt as _, TryStreamExt as _, future, future::BoxFuture},
-	num::ToPrimitive as _,
 	std::{collections::BTreeSet, pin::pin},
 	tangram_client::prelude::*,
 	tangram_server_core::Session,
@@ -38,8 +37,6 @@ pub(super) struct Output {
 	pub sandbox_token: Option<String>,
 
 	pub scheduler: Option<tg::scheduler::Id>,
-
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug)]
@@ -72,7 +69,7 @@ impl Output {
 		if !self.data.status.is_finished() {
 			return Ok(None);
 		}
-		let error = self.data.error_with_location_and_tokens();
+		let error = self.data.error_with_location();
 		let exit = self
 			.data
 			.exit
@@ -81,7 +78,7 @@ impl Output {
 			checksum: self.data.checksum.actual.clone(),
 			error,
 			exit,
-			output: self.data.output_with_location_and_tokens(),
+			output: self.data.output_with_location(),
 		}))
 	}
 }
@@ -187,7 +184,6 @@ impl Component {
 		};
 		let arg = tg::process::status::Arg {
 			location: output.location.clone().map(Into::into),
-			tokens: output.tokens.clone(),
 			..Default::default()
 		};
 		let process = process.clone();
@@ -626,18 +622,18 @@ impl Component {
 
 		// Create the process identity and tokens, unless the runner derives the process's ID.
 		let now = session.server.clock.unix_timestamp();
-		let (id, process_token, tokens) = if runner_derives_id {
-			(None, None, tg::authorization::Tokens::default())
+		let (id, process_token) = if runner_derives_id {
+			(None, None)
 		} else {
 			let id = tg::process::Id::new();
-			let token = Self::create_process_wait_token(session, &id, now).await?;
+			Self::cache_process_parent_permission(session, &id, now).await;
 			let process_token = session
 				.server
 				.components
 				.authentication
 				.create_process_authentication_token(&session.server, id.clone())?;
-			let tokens = tg::authorization::Tokens::with_authorization(token);
-			(Some(id), Some(process_token), tokens)
+
+			(Some(id), Some(process_token))
 		};
 
 		// Resolve the sandbox and terminal settings.
@@ -739,7 +735,6 @@ impl Component {
 			sandbox_arg,
 			sandbox_token,
 			scheduler: spawn_arg.scheduler.clone(),
-			tokens,
 		};
 
 		Ok(output)
@@ -756,7 +751,7 @@ impl Component {
 		)
 	}
 
-	pub(super) async fn spawn_process_add_tokens(
+	pub(super) async fn cache_spawn_outcome_permissions(
 		session: &Session,
 		output: &mut tg::process::spawn::Output,
 	) -> tg::Result<()> {
@@ -777,35 +772,7 @@ impl Component {
 			objects.insert(error.node.clone().into());
 		}
 
-		// Verify the objects as the process, so that a token authorizes only what the process has proven.
-		let proofs = Self::verify_process_objects(session, &id, objects).await?;
-		let expires_at = session.server.clock.unix_timestamp()
-			+ session
-				.server
-				.config
-				.object
-				.permission_time_to_live
-				.as_secs()
-				.to_i64()
-				.unwrap();
-		let mut create_token = |object: &tg::object::Id, tokens: &mut tg::authorization::Tokens| {
-			Self::create_process_object_token(session, &proofs, object, tokens, expires_at)
-		};
-		if let Some(output) = &mut outcome.output {
-			session
-				.server
-				.components
-				.authorization
-				.add_tokens_to_value_data(output, &mut create_token)?;
-		}
-		if let Some(tg::Either::Right(error)) = &mut outcome.error
-			&& let Some(token) =
-				create_token(&error.node.clone().into(), &mut error.options.tokens)?
-		{
-			error.options.tokens.insert_local_authorization(token);
-		}
-
-		Ok(())
+		Self::cache_process_objects(session, &id, objects).await
 	}
 
 	pub(crate) async fn spawn_process_add_child(
@@ -848,7 +815,6 @@ impl Component {
 			options: &arg.command.options,
 			outcome: output.outcome.as_ref(),
 			parent,
-			tokens: &output.tokens,
 		})
 		.await
 		.map_err(

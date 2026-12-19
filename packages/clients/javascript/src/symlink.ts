@@ -25,7 +25,6 @@ export class Symlink {
 			...(arg.id !== undefined ? { id: arg.id } : {}),
 			...(object !== undefined ? { object } : {}),
 			stored: arg.stored,
-			...(arg.tokens !== undefined ? { tokens: arg.tokens } : {}),
 		});
 	}
 
@@ -37,7 +36,7 @@ export class Symlink {
 	static withReferent(referent: tg.Referent<tg.Symlink.Id>): tg.Symlink {
 		let symlink = tg.Symlink.withId(referent.node);
 		symlink.state.location = referent.options?.location ?? null;
-		symlink.state.tokens = referent.options?.tokens ?? {};
+
 		return symlink;
 	}
 
@@ -236,7 +235,6 @@ export class Symlink {
 			}
 			if (artifact !== null) {
 				tg.Object.inheritLocation(artifact, this.#state.location);
-				tg.Object.inheritTokens(artifact, this.#state.tokens);
 			}
 			return artifact;
 		});
@@ -284,7 +282,6 @@ export namespace Symlink {
 		id?: tg.Symlink.Id;
 		object?: tg.Symlink.Object;
 		stored: boolean;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 
 	export class Builder {

@@ -20,7 +20,7 @@ def sandbox_reads [sandbox: string, stage: string] {
 
 # Spawn a process into a sandbox.
 def spawn_into [sandbox: string, command: string] {
-	tg run --no-tokens --cached=false $'--sandbox=($sandbox)' $command | complete
+	tg run --cached=false $'--sandbox=($sandbox)' $command | complete
 }
 
 # Build the commands that the lifecycle tests spawn.
@@ -54,8 +54,8 @@ export def --env lifecycle_commands [] {
 export def --env process_lifecycle [commands: record] {
 	let spin = $commands.spin
 	# Fill the runner, so that the process waits in the queue.
-	let sandbox = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-	let spawned = tg process spawn --no-tokens --verbose --sandbox=true --network $spin | from json
+	let sandbox = tg sandbox create --wait --cpu 1 | referent node
+	let spawned = tg process spawn --verbose --sandbox=true --network $spin | from json
 	let process = $spawned.process
 
 	# The process is queued.
@@ -81,8 +81,8 @@ export def --env process_lifecycle [commands: record] {
 export def --env sandbox_lifecycle [commands: record] {
 	let hello = $commands.hello
 	# Fill the runner, so that the sandbox waits in the queue.
-	let filler = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-	let sandbox = tg sandbox create --no-tokens --cpu 1 | referent node
+	let filler = tg sandbox create --wait --cpu 1 | referent node
+	let sandbox = tg sandbox create --cpu 1 | referent node
 
 	# The sandbox is starting. A start is already satisfied, and a spawn waits for the sandbox.
 	assert equal (tg sandbox get $sandbox | from json | get data.status) starting

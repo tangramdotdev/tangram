@@ -44,7 +44,6 @@ impl State {
 				root.availability.subtree,
 				self.arg.eager,
 				id,
-				root.tokens.local_authorization().to_vec(),
 				subject,
 				root.kind,
 			)?;
@@ -52,11 +51,7 @@ impl State {
 		Ok(())
 	}
 
-	pub(super) fn submit(
-		&self,
-		location: &tg::Location,
-		submission: Submission,
-	) -> tg::Result<tg::sync::PutMessage> {
+	pub(super) fn submit(&self, submission: Submission) -> tg::Result<tg::sync::PutMessage> {
 		let Submission { completion, root } = submission;
 		let key = (root.node.node.clone(), root.principal.to_subject());
 		let (sequence, priority) = {
@@ -78,7 +73,7 @@ impl State {
 		let mut message = crate::root::submitted(root, sequence);
 		message.priority = priority;
 		self.add_root(&message, Some(message.principal.to_subject()))?;
-		message.tokens = message.tokens.for_location(location);
+
 		Ok(tg::sync::PutMessage::Root(message))
 	}
 
@@ -130,7 +125,7 @@ impl State {
 		self.graph
 			.lock()
 			.unwrap()
-			.release_push(&id, &subject, result.sequence, completion.subtree);
+			.release_push(&id, &subject, completion.subtree);
 		let result = match result.error {
 			None => Ok(()),
 			Some(error) => Err(tg::Error::try_from(error)?),

@@ -91,13 +91,6 @@ let spawnArgFromResolvedWithSandbox = async (
 		} else {
 			command_ = arg.command;
 		}
-		if (command_ instanceof tg.Command) {
-			options.tokens ??= {};
-			tg.Authorization.Tokens.Data.inherit(
-				options.tokens,
-				command_.state.tokens,
-			);
-		}
 	}
 	if (arg.name !== undefined) {
 		options.name = arg.name;
@@ -664,10 +657,9 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 				});
 				let commandId = await newCommand.store();
 				arg.command.node = commandId;
-				let tokens = newCommand.state.tokens.toData();
+
 				arg.command.options = {
 					...arg.command.options,
-					tokens,
 				};
 			}
 		} else {
@@ -777,9 +769,7 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 			unavailable: !provideStdout,
 			stream: "stdout",
 		}),
-		...(output.tokens !== undefined && output.tokens !== null
-			? { tokens: output.tokens }
-			: {}),
+
 		outcome,
 	});
 	return process;
@@ -796,12 +786,7 @@ async function checkoutArtifacts(
 		}
 		let referent = tg.Object.toReferent(object);
 		referent.options ??= {};
-		referent.options.tokens ??= {};
-		tg.Authorization.Tokens.Data.inherit(
-			referent.options.tokens,
-			options.tokens ?? {},
-			referent.node,
-		);
+
 		if (
 			(referent.options.location === undefined ||
 				referent.options.location === null) &&
@@ -814,12 +799,7 @@ async function checkoutArtifacts(
 			artifacts.set(object.id, referent);
 		} else {
 			existing.options ??= {};
-			existing.options.tokens ??= {};
-			tg.Authorization.Tokens.Data.inherit(
-				existing.options.tokens,
-				referent.options.tokens,
-				existing.node,
-			);
+
 			if (
 				(existing.options.location === undefined ||
 					existing.options.location === null) &&

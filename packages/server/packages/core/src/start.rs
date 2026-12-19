@@ -354,11 +354,6 @@ impl Server {
 			&path.join("authentication.key"),
 		)
 		.await?;
-		let authorization_tokens = load_token_secrets(
-			config.authorization.tokens.as_ref(),
-			&path.join("authorization.key"),
-		)
-		.await?;
 
 		// Create the components.
 		let arg = crate::component::Arg {
@@ -379,7 +374,6 @@ impl Server {
 			archive,
 			authentication_tokens,
 			authorization_cache,
-			authorization_tokens,
 			cache,
 			checkpoints,
 			clock,

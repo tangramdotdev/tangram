@@ -9,7 +9,7 @@ let path = artifact {
 }
 
 # Render the tree, which follows the sandbox's processes until the sandbox is destroyed, and wait for it to start following.
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 let subscribed = checkpoint watch sandbox.processes.subscribed --params { sandbox: $sandbox }
 let tree = job spawn {
 	let job_id = job id

@@ -7,7 +7,7 @@ let local = server spawn --name local --config {
 	remotes: { default: { url: $remote.url } }
 }
 # Create and tag an object on the remote.
-let id = tg --url $remote.url put --no-tokens 'tg.file("test")' | referent node
+let id = tg --url $remote.url put 'tg.file("test")' | referent node
 tg --url $remote.url tag -p test/1.0.0 $id
 
 # Kill the remote server.

@@ -34,13 +34,13 @@ let bob = tg login --verbose --name bob | from json
 let carol = tg login --verbose --name carol | from json
 
 # Alice owns one retained object and one transient object. Bob owns one transient object.
-let kept = tg --token $alice.token put --no-tokens 'tg.file("keep")' | referent node
+let kept = tg --token $alice.token put 'tg.file("keep")' | referent node
 let watch = tg --token $root_token checkpoint watch capture.written --params ({ resource: $kept } | to json --raw) | from json | get watch
 tg --token $alice.token tag keep $kept
 success (tg --token $root_token checkpoint wait --timeout 10s capture.written $watch | complete)
 tg --token $root_token checkpoint unwatch capture.written $watch
-tg --token $alice.token put --no-tokens 'tg.file("remove")' | referent node
-tg --token $bob.token put --no-tokens 'tg.file("remove")' | referent node
+tg --token $alice.token put 'tg.file("remove")' | referent node
+tg --token $bob.token put 'tg.file("remove")' | referent node
 tg --token $alice.token index --database
 
 # Expiration in the next hour preserves the completed hour and records the new storage gauges.

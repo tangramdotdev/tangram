@@ -46,16 +46,16 @@ let server = server spawn --root --config {
 }
 
 # Start another networked sandbox so that its port joins the bridge.
-let other = tg sandbox create --no-tokens --no-ttl --network ...$mounts | referent node
-tg run --no-tokens $'--sandbox=($other)' --executable /usr/bin/python3 -- -c 'pass'
+let other = tg sandbox create --no-ttl --network ...$mounts | referent node
+tg run $'--sandbox=($other)' --executable /usr/bin/python3 -- -c 'pass'
 
 # Connect to a sandbox, so that it caches its gateway.
 let directory = mktemp -d
 let connected = $directory | path join connected
 let resume = $directory | path join resume
 ^mkfifo $connected $resume
-let sandbox = tg sandbox create --no-tokens --no-ttl --network --port 127.0.0.1::8080 ...$mounts | referent node
-let process = tg spawn --no-tokens $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c $listen | referent node
+let sandbox = tg sandbox create --no-ttl --network --port 127.0.0.1::8080 ...$mounts | referent node
+let process = tg spawn $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c $listen | referent node
 let output = timeout 30s tg log --no-timeout --length 6 $process | complete
 success $output 'the listener should start'
 assert equal $output.stdout "ready\n"

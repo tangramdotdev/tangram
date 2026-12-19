@@ -4,8 +4,8 @@ use ../../util/test.nu *
 let local = server spawn --config { advanced: { checkpoints: true } }
 let watch = tg checkpoint watch indexer.update.storage_and_metadata.batch | from json | get watch
 tg checkpoint wait indexer.update.storage_and_metadata.batch $watch | ignore
-let file = tg put --no-tokens 'tg.file("hello")' | referent node
-let directory = { entries: { file: $file } } | to json --raw | tg object put --no-tokens --bytes --kind directory | referent node
+let file = tg put 'tg.file("hello")' | referent node
+let directory = { entries: { file: $file } } | to json --raw | tg object put --bytes --kind directory | referent node
 let group = tg group create --create-ancestors project/team | from json
 
 # The database writes and permission updates can complete without waiting for the directory metadata.

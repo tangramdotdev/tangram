@@ -20,7 +20,7 @@ let command = tg build $'($path)#hello' | str trim
 let insert = checkpoint watch runner.process.state.insert
 let first = job spawn {
 	let id = job id
-	tg process spawn --no-tokens --verbose --sandbox=true $command | complete | job send --tag $id 0
+	tg process spawn --verbose --sandbox=true $command | complete | job send --tag $id 0
 }
 checkpoint wait $insert | ignore
 tg index
@@ -29,7 +29,7 @@ tg index
 let lease = checkpoint watch process.control.request.sent --params { kind: acquire_lease }
 let second = job spawn {
 	let id = job id
-	tg process spawn --no-tokens --verbose --sandbox=true $command | complete | job send --tag $id 0
+	tg process spawn --verbose --sandbox=true $command | complete | job send --tag $id 0
 }
 checkpoint wait $lease | ignore
 checkpoint unwatch $lease

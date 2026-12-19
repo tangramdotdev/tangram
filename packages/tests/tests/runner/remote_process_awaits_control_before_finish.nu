@@ -39,7 +39,7 @@ for checkpoint in [runner.process.control.connect process.control.header] {
 
 	# Exercise the artifact outcome without waiting for log writes on the held connection.
 	let artifact = 'tg.file({ "contents": tg.blob("#!/bin/sh\nprintf \"%s\" \"$1\" > \"$TANGRAM_OUTPUT\""), "executable": true })'
-	let file = tg --url $local.url put --no-tokens $artifact | referent node
+	let file = tg --url $local.url put $artifact | referent node
 	let build = job spawn {
 		let job_id = job id
 		let output = tg --url $local.url run --sandbox --no-tty --remote --stdout null --stderr null --arg-string $checkpoint $file | complete

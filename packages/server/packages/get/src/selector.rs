@@ -18,16 +18,12 @@ impl Component {
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		location: Option<&tg::location::Arg>,
-		tokens: &tg::authorization::Tokens,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> tg::Result<Option<tg::get::Output>> {
-		let mut output = self
-			.try_get_with_selector_inner(session, selector, location, tokens, cached, time_to_live)
+		let output = self
+			.try_get_with_selector_inner(session, selector, location, cached, time_to_live)
 			.await?;
-		if let Some(output) = &mut output {
-			output.referent.options.tokens.inherit(tokens);
-		}
 		Ok(output)
 	}
 
@@ -36,7 +32,6 @@ impl Component {
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		location: Option<&tg::location::Arg>,
-		tokens: &tg::authorization::Tokens,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> tg::Result<Option<tg::get::Output>> {
@@ -56,13 +51,7 @@ impl Component {
 		};
 		if node.is_some()
 			&& let Some(output) = self
-				.try_get_with_selector_local(
-					session,
-					selector,
-					tokens.local_authorization(),
-					node.clone(),
-					false,
-				)
+				.try_get_with_selector_local(session, selector, node.clone(), false)
 				.await?
 		{
 			return Ok(Some(output));
@@ -73,14 +62,8 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_with_selector_local(
-				session,
-				selector,
-				tokens.local_authorization(),
-				node,
-				true,
-			)
-			.await
+			self.try_get_with_selector_local(session, selector, node, true)
+				.await
 		};
 		let regions = match &locations.local {
 			// Every region has the same names, so a local read of a specifier covers the regions.
@@ -92,21 +75,14 @@ impl Component {
 		let regions_and_remotes_future = async {
 			for region in regions {
 				if let Some(output) = self
-					.try_get_with_selector_region(session, selector, &region, tokens)
+					.try_get_with_selector_region(session, selector, &region)
 					.await?
 				{
 					return Ok(Some(output));
 				}
 			}
-			self.try_get_with_selector_remotes(
-				session,
-				selector,
-				remotes,
-				tokens,
-				cached,
-				time_to_live,
-			)
-			.await
+			self.try_get_with_selector_remotes(session, selector, remotes, cached, time_to_live)
+				.await
 		};
 
 		// Return the first result for an immutable ID, and prefer the local result for a specifier.
@@ -163,7 +139,6 @@ impl Component {
 		&self,
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
-		tokens: &[tg::authorization::Token],
 		node: Option<tg::Id>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::get::Output>> {
@@ -183,8 +158,7 @@ impl Component {
 
 		// Authorize the node.
 		let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
-		let resource =
-			tg::Referent::with_node_and_local_tokens(tg::Selector::Id(id.clone()), tokens.to_vec());
+		let resource = tg::Referent::with_node(tg::Selector::Id(id.clone()));
 		let output = session
 			.authorize_with_exhaustive(resource, permission, exhaustive)
 			.await?;
@@ -214,20 +188,8 @@ impl Component {
 			return Ok(None);
 		}
 
-		// Create the output, with a read token only if the principal may read the node.
-		let mut tokens = tg::authorization::Tokens::with_authorization(tokens.to_vec());
-		if authorized
-			&& let Some(token) = session
-				.server
-				.components
-				.authorization
-				.create_read_token(session, &id)?
-		{
-			tokens.insert_local_authorization(token);
-		}
 		let options = tg::referent::Options {
 			location: Some(tg::Location::Local(tg::location::Local::default())),
-			tokens,
 			..tg::referent::Options::default()
 		};
 		let referent = tg::Referent::new(tg::get::Node::Id(id), options);
@@ -241,7 +203,6 @@ impl Component {
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		remotes: Vec<Remote>,
-		tokens: &tg::authorization::Tokens,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> tg::Result<Option<tg::get::Output>> {
@@ -249,7 +210,7 @@ impl Component {
 			.into_iter()
 			.map(|remote| {
 				let selector = selector.clone();
-				let tokens = tokens.clone();
+
 				async move {
 					let name = remote.name.clone();
 					let result = self
@@ -257,7 +218,6 @@ impl Component {
 							session,
 							&selector,
 							remote,
-							&tokens,
 							cached,
 							time_to_live,
 						)
@@ -287,7 +247,6 @@ impl Component {
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		region: &str,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::get::Output>> {
 		// Create the region request.
 		let source = tg::Location::Local(tg::location::Local {
@@ -295,7 +254,6 @@ impl Component {
 		});
 		let options = tg::reference::Options {
 			location: Some(source.clone().into()),
-			tokens: tokens.for_location(&source),
 			..tg::reference::Options::default()
 		};
 		let node = match selector {
@@ -327,17 +285,7 @@ impl Component {
 			}
 		}
 		if let Some(output) = &mut output {
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut output.referent.options.tokens,
-					Some(&mut output.referent.options.location),
-					&source,
-					false,
-				)?;
+			output.referent.options.location = Some(source.clone());
 		}
 		if let Some(output) = &output
 			&& !matches!(output.referent.node, tg::get::Node::Id(_))
@@ -353,18 +301,9 @@ impl Component {
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		remote: Remote,
-		tokens: &tg::authorization::Tokens,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> tg::Result<Option<tg::get::Output>> {
-		// Create the remote request.
-		let source = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: remote.regions.as_deref().and_then(|regions| match regions {
-				[region] => Some(region.clone()),
-				_ => None,
-			}),
-		});
 		let client = session
 			.server
 			.components
@@ -374,7 +313,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		let location = tg::location::Arg(vec![tg::location::arg::Component::Local(
 			tg::location::arg::LocalComponent {
 				regions: remote.regions.clone(),
@@ -412,46 +351,25 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
 		{
 			let mut output = response.output;
-			let valid = output.as_ref().is_none_or(|output| {
-				tangram_server_remote_common::tokens_valid(
-					output.referent.local_tokens(),
-					&session.server.clock,
-				)
-			});
-			if valid || cached {
-				if let Some(output) = &mut output {
-					tangram_server_remote_common::remove_expired_tokens(
-						&mut output.referent.options.tokens,
-						&session.server.clock,
-					);
-					let region = match output.referent.options.location.as_ref() {
-						Some(tg::Location::Local(local)) => local.region.clone(),
-						_ => None,
-					};
-					let location = tg::Location::Remote(tg::location::Remote {
-						name: remote.name.clone(),
-						region,
-					});
-					session
-						.server
-						.components
-						.authorization
-						.update_tokens_and_location(
-							session,
-							&mut output.referent.options.tokens,
-							Some(&mut output.referent.options.location),
-							&location,
-							trusted,
-						)?;
-				}
-				if let Some(output) = &output
-					&& !matches!(output.referent.node, tg::get::Node::Id(_))
-				{
-					return Err(tg::error!("expected an ID"));
-				}
 
-				return Ok(output);
+			if let Some(output) = &mut output {
+				let region = match output.referent.options.location.as_ref() {
+					Some(tg::Location::Local(local)) => local.region.clone(),
+					_ => None,
+				};
+				let location = tg::Location::Remote(tg::location::Remote {
+					name: remote.name.clone(),
+					region,
+				});
+				output.referent.options.location = Some(location.clone());
 			}
+			if let Some(output) = &output
+				&& !matches!(output.referent.node, tg::get::Node::Id(_))
+			{
+				return Err(tg::error!("expected an ID"));
+			}
+
+			return Ok(output);
 		}
 		if cached {
 			return Ok(None);
@@ -460,7 +378,6 @@ impl Component {
 		// Get the node from the remote.
 		let options = tg::reference::Options {
 			location: Some(location),
-			tokens: tokens.for_location(&source),
 			..tg::reference::Options::default()
 		};
 		let node = match selector {
@@ -490,15 +407,13 @@ impl Component {
 				output: output.clone(),
 			},
 		);
-		if tokens.is_empty() {
-			session
-				.server
-				.components
-				.remote
-				.put_cached_remote_response(session, &remote.name, &request, &response)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
-		}
+		session
+			.server
+			.components
+			.remote
+			.put_cached_remote_response(session, &remote.name, &request, &response)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
 		if let Some(output) = &mut output {
 			let region = match output.referent.options.location.as_ref() {
 				Some(tg::Location::Local(local)) => local.region.clone(),
@@ -508,17 +423,7 @@ impl Component {
 				name: remote.name.clone(),
 				region,
 			});
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut output.referent.options.tokens,
-					Some(&mut output.referent.options.location),
-					&location,
-					trusted,
-				)?;
+			output.referent.options.location = Some(location.clone());
 		}
 		if let Some(output) = &output
 			&& !matches!(output.referent.node, tg::get::Node::Id(_))

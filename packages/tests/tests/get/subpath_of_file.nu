@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let file = tg put --no-tokens 'tg.file("solo")' | referent node
+let file = tg put 'tg.file("solo")' | referent node
 
 let output = tg get $"($file)?get=foo" | complete
 failure $output

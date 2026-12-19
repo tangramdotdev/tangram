@@ -43,31 +43,6 @@ impl State {
 		}
 	}
 
-	pub(crate) fn inherit_tokens(&mut self, tokens: &tg::authorization::Tokens) {
-		let resource = match &self.command.node {
-			tg::Either::Left(_) => None,
-			tg::Either::Right(id) => Some(id.clone().into()),
-		};
-		self.command
-			.options
-			.tokens
-			.inherit_with_resource(tokens, resource.as_ref());
-		if let Some(children) = &self.children {
-			for child in children {
-				child.process.inherit_tokens(tokens);
-			}
-		}
-		if let Some(error) = &self.error {
-			error.state().inherit_tokens(tokens);
-		}
-		if let Some(log) = &self.log {
-			log.state().inherit_tokens(tokens);
-		}
-		if let Some(output) = &self.output {
-			output.inherit_tokens(tokens);
-		}
-	}
-
 	#[must_use]
 	pub fn to_data(&self) -> tg::process::Data {
 		let cacheable = self.cacheable;
@@ -155,7 +130,7 @@ impl State {
 					handle
 						.state()
 						.inherit_location(error.options.location.as_ref());
-					handle.state().inherit_tokens(&error.options.tokens);
+
 					Ok::<_, tg::Error>(handle)
 				},
 				tg::Either::Right(id) => Ok(tg::Error::with_referent(tg::Referent::new(
@@ -173,7 +148,7 @@ impl State {
 			.map(|output| {
 				let value = tg::Value::try_from_data(output.node)?;
 				value.inherit_location(output.options.location.as_ref());
-				value.inherit_tokens(&output.options.tokens);
+
 				Ok::<_, tg::Error>(value)
 			})
 			.transpose()?;
@@ -223,7 +198,6 @@ impl Child {
 				.location()
 				.and_then(|location| location.to_location());
 		}
-		options.tokens = self.process.tokens();
 		tg::process::data::Child {
 			cached: self.process.cached().unwrap_or(false),
 			process: tg::Referent::new(self.process.id().unwrap_right().clone(), options),
@@ -234,11 +208,10 @@ impl Child {
 		let process = value.process.node;
 		let options = value.process.options;
 		let location = options.location.clone().map(Into::into);
-		let tokens = options.tokens.clone();
+
 		let entry = tg::process::Options {
 			cached: Some(value.cached),
 			location,
-			tokens,
 			..Default::default()
 		};
 		Ok(Self {

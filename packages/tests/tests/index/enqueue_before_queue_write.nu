@@ -10,7 +10,7 @@ let server = server spawn --config {
 
 # Hold the index queue write, and put an object, which enqueues its index writes.
 let write = checkpoint watch indexer.index_queue.write
-let object = tg put --no-tokens 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | referent node
+let object = tg put 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | referent node
 
 # The put returned while the queue write is still held.
 checkpoint wait $write | ignore

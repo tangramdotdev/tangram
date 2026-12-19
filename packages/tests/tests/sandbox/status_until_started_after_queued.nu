@@ -9,8 +9,8 @@ let local = server spawn --config {
 }
 
 # Fill the runner, so that the sandbox waits in the queue.
-let filler = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let sandbox = tg sandbox create --no-tokens --cpu 1 | referent node
+let filler = tg sandbox create --wait --cpu 1 | referent node
+let sandbox = tg sandbox create --cpu 1 | referent node
 
 # Wait for the sandbox to start, and let the request reach the server before the runner is freed.
 let subscribed = checkpoint watch sandbox.status.subscribed --params { sandbox: $sandbox }

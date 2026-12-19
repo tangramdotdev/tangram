@@ -13,28 +13,6 @@ export namespace Referent {
 		path?: string | null;
 		store?: tg.Artifact.Id | null;
 		tag?: tg.Tag | null;
-		tokens?: tg.Authorization.Tokens.Data | null;
-	};
-
-	export let withNodeAndLocalTokens = <T>(
-		node: T,
-		tokens: Array<tg.Authorization.Token.Data>,
-	): tg.Referent<T> => {
-		return withNodeAndTokens(
-			node,
-			tg.Authorization.Tokens.Data.withLocal(tokens),
-		);
-	};
-
-	export let withNodeAndTokens = <T>(
-		node: T,
-		tokens: tg.Authorization.Tokens.Data,
-	): tg.Referent<T> => {
-		let referent: tg.Referent<T> = { node };
-		if (!tg.Authorization.Tokens.Data.isEmpty(tokens)) {
-			referent.options = { tokens };
-		}
-		return referent;
 	};
 
 	export let toData = <T, U>(
@@ -64,9 +42,7 @@ export namespace Referent {
 		if (value.options?.tag !== undefined && value.options.tag !== null) {
 			options.tag = value.options.tag;
 		}
-		if (value.options?.tokens !== undefined && value.options.tokens !== null) {
-			options.tokens = value.options.tokens;
-		}
+
 		return {
 			node,
 			options,
@@ -101,9 +77,7 @@ export namespace Referent {
 		if (data.options?.tag !== undefined && data.options.tag !== null) {
 			options.tag = data.options.tag;
 		}
-		if (data.options?.tokens !== undefined && data.options.tokens !== null) {
-			options.tokens = data.options.tokens;
-		}
+
 		return {
 			node,
 			options,
@@ -139,13 +113,7 @@ export namespace Referent {
 		if (value.options?.tag !== undefined && value.options.tag !== null) {
 			params.push(`tag=${encodeURIComponent(value.options.tag)}`);
 		}
-		for (let [location, entry] of Object.entries(value.options?.tokens ?? {})) {
-			for (let [index, token] of entry.entries()) {
-				params.push(
-					`tokens[${encodeURIComponent(location)}][${index}]=${encodeURIComponent(token)}`,
-				);
-			}
-		}
+
 		if (params.length > 0) {
 			string += "?";
 			string += params.join("&");
@@ -194,18 +162,7 @@ export namespace Referent {
 						break;
 					}
 					default: {
-						let match = key?.match(/^tokens\[(.*?)\]\[(\d+)\]$/);
-						if (match === null || match === undefined) {
-							throw new Error("invalid key");
-						}
-						options.tokens ??= {};
-						let location = decodeURIComponent(match[1]!);
-						let tokens = (options.tokens[location] ??= []);
-						let index = Number(match[2]);
-						if (match[2] === undefined || index !== tokens.length) {
-							throw new Error("invalid token index");
-						}
-						tokens.push(decodeURIComponent(value));
+						throw new Error("invalid key");
 					}
 				}
 			}
@@ -217,21 +174,11 @@ export namespace Referent {
 		return referent;
 	};
 
-	export let withoutToken = <T>(value: tg.Referent<T>): tg.Referent<T> => {
-		let referent: tg.Referent<T> = {
-			node: value.node,
+	export let withoutLocation = <T>(value: tg.Referent<T>): tg.Referent<T> => {
+		let referent = {
+			...value,
+			...(value.options === undefined ? {} : { options: { ...value.options } }),
 		};
-		if (value.options !== undefined) {
-			referent.options = { ...value.options };
-			delete referent.options.tokens;
-		}
-		return referent;
-	};
-
-	export let withoutLocationAndTokens = <T>(
-		value: tg.Referent<T>,
-	): tg.Referent<T> => {
-		let referent = withoutToken(value);
 		if (referent.options !== undefined) {
 			delete referent.options.location;
 		}
@@ -253,7 +200,6 @@ export namespace Referent {
 			path?: string | null;
 			store?: tg.Artifact.Id | null;
 			tag?: tg.Tag | null;
-			tokens?: tg.Authorization.Tokens.Data | null;
 		};
 	}
 }

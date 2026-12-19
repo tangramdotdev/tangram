@@ -12,7 +12,7 @@ let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--m
 let checkpoint = checkpoint watch runner.sandbox.pool.take
 let job = job spawn {
 	let job_id = job id
-	tg sandbox create --no-tokens --no-ttl --network --port 127.0.0.1::8080 ...$mounts | job send --tag $job_id 0
+	tg sandbox create --no-ttl --network --port 127.0.0.1::8080 ...$mounts | job send --tag $job_id 0
 }
 checkpoint pass $checkpoint | ignore
 checkpoint unwatch $checkpoint
@@ -30,7 +30,7 @@ with socket.socket() as listener:
         connection.recv(4)
         connection.sendall(b"ok")
 '
-let process = tg spawn --no-tokens $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c $script | referent node
+let process = tg spawn $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c $script | referent node
 let output = timeout 30s tg log --no-timeout --length 6 $process | complete
 success $output 'the network listener should start'
 assert equal $output.stdout "ready\n"

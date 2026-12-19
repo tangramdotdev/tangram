@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A symlink authorization token does not authorize an unmaterialized artifact or an ID mentioned only in its path.
+# A symlink does not authorize an unmaterialized artifact or an ID mentioned only in its path.
 
 let server = server spawn --config {
 	verification: {
@@ -12,7 +12,7 @@ let server = server spawn --config {
 	vfs: false
 }
 
-let secret = tg put --no-tokens 'tg.directory({ "secret": "contents" })' | referent node
+let secret = tg put 'tg.directory({ "secret": "contents" })' | referent node
 
 let path = artifact {
 	tangram.ts: '
@@ -20,7 +20,7 @@ let path = artifact {
 			const directory = await tg.directory({});
 			for (const input of [tg.symlink({ artifact: directory }), tg.symlink(secret)]) {
 				const output = await tg.build`
-					if tg checkin --no-tokens "\${INPUT%/*}/${secret}" > ${tg.output} 2>&1; then
+					if tg checkin "\${INPUT%/*}/${secret}" > ${tg.output} 2>&1; then
 						exit 1
 					fi
 				`.env({ INPUT: input }).then(tg.File.expect);
@@ -31,4 +31,4 @@ let path = artifact {
 }
 
 let output = tg build $path --arg-string $secret | complete
-success $output "the process must not check in an unrelated directory through a symlink authorization token"
+success $output "the process must not check in an unrelated directory through a symlink"

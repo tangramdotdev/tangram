@@ -17,5 +17,5 @@ let path = artifact {
 }
 
 # Build.
-let output = tg build --no-tokens $path
+let output = tg build $path
 snapshot $output

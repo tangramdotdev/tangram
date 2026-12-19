@@ -58,8 +58,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Secret(
 			tg::authorization::permission::secret::Permission::Write,
 		);
-		let resource =
-			tg::Referent::with_node_and_tokens(tg::secret::Selector::Id(id.clone()), arg.tokens);
+		let resource = tg::Referent::with_node(tg::secret::Selector::Id(id.clone()));
 		session
 			.authorize(resource, permission)
 			.await?
@@ -178,11 +177,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		arg.tokens = arg.tokens.for_location(&location);
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),

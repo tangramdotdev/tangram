@@ -53,9 +53,7 @@ async fn destroy_sandbox_requires_ownership() -> tg::Result<()> {
 		.map_err(|error| tg::error!(!error, "failed to create the runner's directory"))?;
 	let mut runner =
 		Server::start_with_path(tangram, config, directory.path().join("server")).await?;
-	let sandbox = remote
-		.tg(Some(root_token), ["sandbox", "create", "--no-tokens"])
-		.await?;
+	let sandbox = remote.tg(Some(root_token), ["sandbox", "create"]).await?;
 	let sandbox = sandbox
 		.split('?')
 		.next()
@@ -584,10 +582,7 @@ async fn send_runner_requests(
 async fn executable_command(server: &Server, contents: &str) -> tg::Result<String> {
 	let token = Some(ROOT_TOKEN);
 	let blob = server
-		.tg(
-			token,
-			["put", "--no-tokens", &format!("tg.blob({contents})")],
-		)
+		.tg(token, ["put", &format!("tg.blob({contents})")])
 		.await?;
 	let blob = blob.split('?').next().unwrap_or(&blob).to_owned();
 	let file = server
@@ -595,7 +590,6 @@ async fn executable_command(server: &Server, contents: &str) -> tg::Result<Strin
 			token,
 			[
 				"put",
-				"--no-tokens",
 				&format!(r#"tg.file({{"contents":{blob},"executable":true}})"#),
 			],
 		)
@@ -608,7 +602,7 @@ async fn executable_command(server: &Server, contents: &str) -> tg::Result<Strin
 	};
 	let host = format!("{}-{os}", std::env::consts::ARCH);
 	let value = format!(r#"tg.command({{"executable":{{"artifact":{file}}},"host":"{host}"}})"#);
-	let command = server.tg(token, ["put", "--no-tokens", &value]).await?;
+	let command = server.tg(token, ["put", &value]).await?;
 	let command = command.split('?').next().unwrap_or(&command).to_owned();
 
 	Ok(command)
@@ -794,7 +788,6 @@ async fn lazy_runner_push_reuses_an_indexed_child() -> tg::Result<()> {
 			priority: tg::sync::Priority::Normal,
 			public: false,
 			sequence: 0,
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let send = |message| sender.unbounded_send(Ok(Message::Put(message))).unwrap();
 		send(PutMessage::Root(root));
@@ -874,7 +867,6 @@ async fn lazy_runner_push_extends_an_initial_node_root() -> tg::Result<()> {
 		priority: tg::sync::Priority::Normal,
 		public: false,
 		sequence: 0,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	let arg = tg::sync::Arg {
 		get: vec![tg::sync::Root {

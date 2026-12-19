@@ -7,8 +7,8 @@ pub struct Arg {
 	pub resource: tg::Selector<tg::Id>,
 	/// The subject to verify, or the request principal when absent.
 	pub subject: Option<tg::authorization::Subject>,
-	/// Validated token bodies available to the subject being verified.
-	pub tokens: Vec<tg::authorization::Body>,
+	/// Validated grants available to the subject being verified.
+	pub grants: Vec<tg::authorization::Grant>,
 }
 
 #[derive(Clone, Debug)]

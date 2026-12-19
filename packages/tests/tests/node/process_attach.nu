@@ -91,7 +91,7 @@ let output = timeout 15 node --input-type=module -e '
 		assert.equal(event.event, "data");
 		return JSON.parse(event.data);
 	};
-	const output = { cached: false, lease: null, location: null, process: id, tokens: {}, outcome: null };
+	const output = { cached: false, lease: null, location: null, process: id, outcome: null };
 
 	let attached = false;
 	let opening = tg.Process.attach(id).then((value) => {

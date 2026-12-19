@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let dir = tg put --no-tokens 'tg.directory({ "tool": tg.file({ "contents": tg.blob("#!/bin/sh"), "executable": true }) })' | referent node
+let dir = tg put 'tg.directory({ "tool": tg.file({ "contents": tg.blob("#!/bin/sh"), "executable": true }) })' | referent node
 
 let blob = tg archive --format tar $dir | str trim
-let extracted = tg extract --no-tokens $blob | str trim
+let extracted = tg extract $blob | str trim
 assert equal $extracted $dir "the extracted directory should equal the original"

@@ -1,4 +1,4 @@
-"""References to nodes with resolution and authorization options."""
+"""References to nodes with resolution options."""
 
 from __future__ import annotations
 
@@ -8,10 +8,9 @@ from dataclasses import dataclass, field
 from typing import ClassVar, NotRequired, Self, TypedDict, cast, overload
 from urllib.parse import quote, unquote
 
-from . import authorization
 from .location import Location, LocationObject
 
-_NAMES = ("id", "location", "name", "path", "store", "tag", "tokens")
+_NAMES = ("id", "location", "name", "path", "store", "tag")
 
 
 class Options(TypedDict, total=False):
@@ -21,7 +20,6 @@ class Options(TypedDict, total=False):
     path: str | None
     store: str | None
     tag: str | None
-    tokens: dict[str, list[str]] | None
 
 
 class DataOptions(TypedDict, total=False):
@@ -31,7 +29,6 @@ class DataOptions(TypedDict, total=False):
     path: str | None
     store: str | None
     tag: str | None
-    tokens: dict[str, list[str]] | None
 
 
 class ReferentData[T](TypedDict):
@@ -53,23 +50,6 @@ class Referent[T]:
 
     node: T
     options: ReferentOptions | None = field(default_factory=Options)
-
-    @classmethod
-    def with_node_and_local_tokens[U](cls, node: U, tokens: list[str]) -> Referent[U]:
-        return cls.with_node_and_tokens(
-            node, authorization.Tokens.Data.with_local(tokens)
-        )
-
-    @classmethod
-    def with_node_and_tokens[U](
-        cls, node: U, tokens: dict[str, list[str]]
-    ) -> Referent[U]:
-        return Referent(
-            node,
-            {"tokens": tokens}
-            if not authorization.Tokens.Data.is_empty(tokens)
-            else {},
-        )
 
     @overload
     def to_data(self) -> ReferentData[T]: ...
@@ -98,11 +78,7 @@ class Referent[T]:
                 if name == "location":
                     value = Location.to_data_string(value)
                 params.append(f"{name}={encode_uri_component(cast(str, value))}")
-        for location, tokens in ((self.options or {}).get("tokens") or {}).items():
-            for index, token in enumerate(tokens):
-                params.append(
-                    f"tokens[{encode_uri_component(location)}][{index}]={encode_uri_component(token)}"
-                )
+
         return string + ("?" + "&".join(params) if params else "")
 
     @classmethod
@@ -158,25 +134,13 @@ class Referent[T]:
             elif name == "location":
                 options[name] = Location.from_data_string(decode_uri_component(value))
             else:
-                match = re.fullmatch(r"tokens\[(.*?)\]\[([0-9]+)\]", name)
-                if match is None:
-                    raise ValueError("invalid key")
-                tokens = cast(
-                    dict[str, list[str]], options.setdefault("tokens", {})
-                ).setdefault(decode_uri_component(match[1]), [])
-                if int(match[2]) != len(tokens):
-                    raise ValueError("invalid token index")
-                tokens.append(decode_uri_component(value))
+                raise ValueError("invalid key")
         return Referent(decoded_node, cast(Options, options))
 
-    def without_token(self) -> Self:
-        options = None if self.options is None else dict(self.options)
-        if options is not None:
-            options.pop("tokens", None)
-        return type(self)(self.node, cast(Options | None, options))
-
-    def without_location_and_tokens(self) -> Self:
-        referent = self.without_token()
+    def without_location(self) -> Self:
+        referent = type(self)(
+            self.node, None if self.options is None else self.options.copy()
+        )
         if referent.options is not None:
             referent.options.pop("location", None)
         return referent

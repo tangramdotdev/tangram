@@ -33,11 +33,7 @@ impl Component {
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
 		// Wait for the local sandbox without a search.
-		if current
-			&& let Some(future) = self
-				.try_wait_sandbox_local(session, id, arg.tokens.local_authorization(), false)
-				.await?
-		{
+		if current && let Some(future) = self.try_wait_sandbox_local(session, id, false).await? {
 			return Ok(Some(future));
 		}
 
@@ -46,20 +42,19 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_wait_sandbox_local(session, id, arg.tokens.local_authorization(), true)
-				.await
+			self.try_wait_sandbox_local(session, id, true).await
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
 				&& let Some(future) = self
-					.try_wait_sandbox_regions(session, id, &local.regions, &arg.tokens)
+					.try_wait_sandbox_regions(session, id, &local.regions)
 					.await
 					.map_err(
 						|error| tg::error!(!error, %id, "failed to wait for the sandbox in another region"),
 					)? {
 				return Ok(Some(future));
 			}
-			self.try_wait_sandbox_remotes(session, id, &locations.remotes, &arg.tokens)
+			self.try_wait_sandbox_remotes(session, id, &locations.remotes)
 				.await
 				.map_err(
 					|error| tg::error!(!error, %id, "failed to wait for the sandbox on a remote"),
@@ -91,7 +86,6 @@ impl Component {
 			.authorize_sandbox_runner(
 				session,
 				id,
-				arg.tokens.local_authorization(),
 				tg::authorization::permission::sandbox::Permission::Node,
 			)
 			.await?
@@ -137,7 +131,6 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::sandbox::Id,
-		tokens: &[tg::authorization::Token],
 		exhaustive: bool,
 	) -> tg::Result<Option<WaitFuture>> {
 		let mut wakeups = self
@@ -148,7 +141,6 @@ impl Component {
 			.try_get_sandbox_observation_local(
 				session,
 				id,
-				tokens,
 				deadline,
 				exhaustive,
 				Some(&mut wakeups),
@@ -182,11 +174,10 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		regions: &[String],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<WaitFuture>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| self.try_wait_sandbox_region(session, id, region, tokens))
+			.map(|region| self.try_wait_sandbox_region(session, id, region))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -212,7 +203,6 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		region: &str,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<WaitFuture>> {
 		let client = session.get_region_session(region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
@@ -222,7 +212,6 @@ impl Component {
 		});
 		let arg = tg::sandbox::wait::Arg {
 			location: Some(location.clone().into()),
-			tokens: tokens.for_location(&location),
 		};
 		let Some(future) = client.try_wait_sandbox_future(id, arg).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to wait for the sandbox"),
@@ -238,11 +227,10 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		remotes: &[tangram_server_core::location::Remote],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<WaitFuture>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| self.try_wait_sandbox_remote(session, id, remote, tokens))
+			.map(|remote| self.try_wait_sandbox_remote(session, id, remote))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -268,7 +256,6 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		remote: &tangram_server_core::location::Remote,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<WaitFuture>> {
 		let client = session
 			.server
@@ -279,17 +266,13 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
+
 		let arg = tg::sandbox::wait::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens: tokens.for_location(&location),
 		};
 		let Some(future) = client.try_wait_sandbox_future(id, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to wait for the sandbox"),

@@ -67,7 +67,6 @@ impl Graphs {
 			return Ok(None);
 		}
 
-		// Create the referent, which inherits the referrer's tokens, including its token for the graph.
 		let mut referent = tg::Referent {
 			node: tg::module::data::Source::Edge(edge.to_data()),
 			options: dependency.0.options,
@@ -147,10 +146,7 @@ impl Graphs {
 		let text = crate::load::module(module, &text, Some(language))?;
 
 		// Create the output.
-		let output = tg::module::load::Output {
-			text,
-			tokens: tg::authorization::Tokens::default(),
-		};
+		let output = tg::module::load::Output { text };
 
 		Ok(Some(output))
 	}
@@ -185,11 +181,6 @@ impl Graphs {
 			.or_insert_with(|| tg::Graph::with_id(pointer.graph.clone()))
 			.clone();
 
-		// Add the referent's tokens to a graph that has not been loaded, so that a failed load can be retried with newer tokens.
-		if graph.state().object().is_none() {
-			graph.state().inherit_tokens(&referent.options.tokens);
-		}
-
 		// Create the file.
 		let pointer = tg::graph::Pointer {
 			graph: graph.clone(),
@@ -197,7 +188,6 @@ impl Graphs {
 			kind: pointer.kind,
 		};
 		let file = tg::Artifact::with_pointer(pointer).try_unwrap_file().ok()?;
-		file.state().set_tokens(referent.options.tokens.clone());
 
 		Some((graph, file))
 	}

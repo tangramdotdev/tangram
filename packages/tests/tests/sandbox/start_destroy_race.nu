@@ -30,8 +30,8 @@ let read = tg build $'($path)#read' | str trim
 
 # Create a sandbox with a file, and stop it.
 def stopped_sandbox [write: string] {
-	let sandbox = tg sandbox create --wait --no-tokens | referent node
-	success (tg run --no-tokens $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
+	let sandbox = tg sandbox create --wait | referent node
+	success (tg run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 	tg sandbox stop --wait $sandbox
 	$sandbox
 }
@@ -73,7 +73,7 @@ let sandbox = stopped_sandbox $write
 let held = hold --wait $url $sandbox
 checkpoint continue $held.start_reserve
 success (job recv --tag $held.start --timeout 30sec) "the start should succeed"
-let output = tg run --no-tokens $'--sandbox=($sandbox)' $read | complete
+let output = tg run $'--sandbox=($sandbox)' $read | complete
 success $output "the read should succeed"
 assert ($output.stdout | str contains 'hello') "the file should survive the start"
 checkpoint continue $held.destroy_reserve

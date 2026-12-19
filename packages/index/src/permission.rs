@@ -47,7 +47,7 @@ pub trait Index {
 	fn get_permissions(
 		&self,
 		args: &[crate::permission::get::Arg],
-	) -> impl Future<Output = tg::Result<Vec<Vec<tg::authorization::Permission>>>> + Send;
+	) -> impl Future<Output = tg::Result<Vec<crate::permission::get::Output>>> + Send;
 
 	fn put_permissions(
 		&self,

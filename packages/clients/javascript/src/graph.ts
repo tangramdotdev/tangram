@@ -24,7 +24,6 @@ export class Graph {
 			...(arg.id !== undefined ? { id: arg.id } : {}),
 			...(object !== undefined ? { object } : {}),
 			stored: arg.stored,
-			...(arg.tokens !== undefined ? { tokens: arg.tokens } : {}),
 		});
 	}
 
@@ -36,7 +35,7 @@ export class Graph {
 	static withReferent(referent: tg.Referent<tg.Graph.Id>): tg.Graph {
 		let graph = tg.Graph.withId(referent.node);
 		graph.state.location = referent.options?.location ?? null;
-		graph.state.tokens = referent.options?.tokens ?? {};
+
 		return graph;
 	}
 
@@ -414,15 +413,14 @@ export class Graph {
 		}
 
 		tg.Object.inheritLocation(artifact, this.#state.location);
-		tg.Object.inheritTokens(artifact, this.#state.tokens);
 
 		return artifact;
 	}
 
-	/** Get a child graph of a branch, inheriting this graph's location and tokens. */
+	/** Get a child graph of a branch, inheriting this graph's location. */
 	#childGraph(graph: tg.Graph): tg.Graph {
 		tg.Object.inheritLocation(graph, this.#state.location);
-		tg.Object.inheritTokens(graph, this.#state.tokens);
+
 		return graph;
 	}
 }
@@ -433,7 +431,6 @@ export namespace Graph {
 		id?: tg.Graph.Id;
 		object?: tg.Graph.Object;
 		stored: boolean;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 
 	export class Builder {
@@ -1170,15 +1167,13 @@ export namespace Graph {
 			return data.children.map((child) => child.graph);
 		};
 
-		export let withoutLocationAndTokens = (
-			data: tg.Graph.Data,
-		): tg.Graph.Data => {
+		export let withoutLocation = (data: tg.Graph.Data): tg.Graph.Data => {
 			if (!("nodes" in data)) {
 				return data;
 			}
 			return {
 				...data,
-				nodes: data.nodes.map(tg.Graph.Data.Node.withoutLocationAndTokens),
+				nodes: data.nodes.map(tg.Graph.Data.Node.withoutLocation),
 			};
 		};
 
@@ -1205,11 +1200,11 @@ export namespace Graph {
 				}
 			};
 
-			export let withoutLocationAndTokens = (
+			export let withoutLocation = (
 				data: tg.Graph.Data.Node,
 			): tg.Graph.Data.Node => {
 				if (data.kind === "file") {
-					let file = tg.Graph.Data.File.withoutLocationAndTokens(data);
+					let file = tg.Graph.Data.File.withoutLocation(data);
 					return { ...file, kind: "file" };
 				}
 				return { ...data };
@@ -1296,7 +1291,7 @@ export namespace Graph {
 				];
 			};
 
-			export let withoutLocationAndTokens = (
+			export let withoutLocation = (
 				data: tg.Graph.Data.File,
 			): tg.Graph.Data.File => {
 				let output = { ...data };
@@ -1304,12 +1299,10 @@ export namespace Graph {
 					output.dependencies = globalThis.Object.fromEntries(
 						globalThis.Object.entries(data.dependencies).map(
 							([reference, dependency]) => [
-								tg.Reference.Data.withoutTokens(reference) as string,
+								reference,
 								dependency === null
 									? null
-									: tg.Graph.Data.Dependency.withoutLocationAndTokens(
-											dependency,
-										),
+									: tg.Graph.Data.Dependency.withoutLocation(dependency),
 							],
 						),
 					);
@@ -1411,19 +1404,18 @@ export namespace Graph {
 				}
 			};
 
-			export let withoutLocationAndTokens = (
+			export let withoutLocation = (
 				data: tg.Graph.Dependency.Data,
 			): tg.Graph.Dependency.Data => {
 				if (typeof data === "string") {
 					let dependency = tg.Graph.Dependency.fromDataString(data);
-					dependency = tg.Referent.withoutLocationAndTokens(dependency);
+					dependency = tg.Referent.withoutLocation(dependency);
 					return tg.Graph.Dependency.toDataString(dependency);
 				}
 				let output = { ...data };
 				if (output.options !== undefined) {
 					output.options = { ...output.options };
 					delete output.options.location;
-					delete output.options.tokens;
 				}
 				return output;
 			};

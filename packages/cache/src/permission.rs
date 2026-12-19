@@ -63,8 +63,8 @@ pub struct Sync {
 
 impl Entry {
 	#[must_use]
-	pub fn into_body(self, resource: tg::Id) -> tg::authorization::Body {
-		tg::authorization::Body {
+	pub fn into_grant(self, resource: tg::Id) -> tg::authorization::Grant {
+		tg::authorization::Grant {
 			expires_at: self.expires_at,
 			permissions: self.permissions,
 			resource,

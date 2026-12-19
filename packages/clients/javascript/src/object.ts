@@ -14,18 +14,11 @@ export namespace Object {
 		export type Arg = {
 			location?: tg.Location.Arg | null;
 			metadata?: boolean;
-			tokens?: tg.Authorization.Tokens.Data | null;
 		};
 
 		export type Output = {
-			children?: Partial<Record<tg.Object.Id, Child>>;
 			data: tg.Object.Data;
 			permissions: Array<"node" | "subtree">;
-			tokens?: tg.Authorization.Tokens.Data | null;
-		};
-
-		export type Child = {
-			tokens?: tg.Authorization.Tokens.Data | null;
 		};
 	}
 
@@ -108,7 +101,6 @@ export namespace Object {
 		#object: tg.Object.Object | null;
 		#stored: boolean;
 		#storePromise: Promise<void> | null;
-		#tokens: tg.Authorization.Tokens;
 
 		constructor(arg: tg.Object.State.ConstructorArg) {
 			this.#id = arg.id ?? null;
@@ -120,17 +112,13 @@ export namespace Object {
 			this.#object = arg.object ?? null;
 			this.#stored = arg.stored;
 			this.#storePromise = null;
-			this.#tokens = tg.Authorization.Tokens.fromData(arg.tokens);
-			if (!this.#tokens.isEmpty()) {
-				this.#tokens.normalize(this.id);
-			}
 		}
 
 		get id(): tg.Object.Id {
 			if (this.#id !== null) {
 				return this.#id;
 			}
-			let data = tg.Object.Data.withoutLocationAndTokens(
+			let data = tg.Object.Data.withoutLocation(
 				tg.Object.Object.toData(this.#object!),
 			);
 			this.#id = tg.client.objectId(data);
@@ -188,113 +176,12 @@ export namespace Object {
 			}
 			this.location = object.options?.location ?? null;
 			this.#stored = true;
-			let tokens = tg.Authorization.Tokens.fromData(object.options?.tokens);
-			tokens.inherit(this.#tokens, this.id);
-			this.#tokens = tokens;
 		}
 
 		clearStorePromise(promise: Promise<void>): void {
 			if (this.#storePromise === promise) {
 				this.#storePromise = null;
 			}
-		}
-
-		get tokens(): tg.Authorization.Tokens {
-			return this.#tokens.clone();
-		}
-
-		set tokens(tokens: tg.Authorization.Tokens | tg.Authorization.Tokens.Data) {
-			this.#tokens = tg.Authorization.Tokens.fromData(tokens);
-			if (!this.#tokens.isEmpty()) {
-				this.#tokens.normalize(this.id);
-			}
-		}
-
-		inheritTokens(
-			tokens: tg.Authorization.Tokens | tg.Authorization.Tokens.Data,
-		): void {
-			// Inherit the tokens.
-			let previous = JSON.stringify(this.#tokens.toData());
-			tokens =
-				tokens instanceof tg.Authorization.Tokens
-					? tokens
-					: tg.Authorization.Tokens.fromData(tokens);
-			this.#tokens.inherit(tokens, this.id);
-			if (
-				this.#object === null ||
-				JSON.stringify(this.#tokens.toData()) === previous
-			) {
-				return;
-			}
-
-			// Pass the tokens to the loaded object's children, so that the children of an object that gains tokens after it is loaded inherit them.
-			for (let child of tg.Object.Object.children(this.#object)) {
-				child.state.inheritTokens(this.#tokens);
-			}
-		}
-
-		collectTokens(): tg.Authorization.Tokens {
-			// Discover the token locations on all loaded handles, deriving the children of each loaded handle once.
-			let locations = new Set<string>();
-			let children = new Map<tg.Object.State, Array<tg.Object.State>>();
-			let visited = new Set<tg.Object.State>();
-			let pending: Array<tg.Object.State> = [this];
-			while (pending.length > 0) {
-				let state = pending.pop()!;
-				if (visited.has(state)) {
-					continue;
-				}
-				visited.add(state);
-				for (let [location] of state.#tokens.iter()) {
-					locations.add(location);
-				}
-				if (state.#object !== null) {
-					let states = tg.Object.Object.children(state.#object).map(
-						(child) => child.state,
-					);
-					children.set(state, states);
-					pending.push(...states);
-				}
-			}
-
-			// Collect uncovered authorization proofs and authorization tokens for pending syncs.
-			let tokens = new tg.Authorization.Tokens();
-			for (let location of locations) {
-				let visitedCovered = new Set<tg.Object.State>();
-				let visitedUncovered = new Set<tg.Object.State>();
-				let stack: Array<[tg.Object.State, boolean]> = [[this, false]];
-				while (stack.length > 0) {
-					let [state, covered] = stack.pop()!;
-					let visited = covered ? visitedCovered : visitedUncovered;
-					if (visited.has(state)) {
-						continue;
-					}
-					visited.add(state);
-					let entry = state.#tokens.get(location);
-					if (entry !== undefined) {
-						let collected = tokens.get(location);
-						if (collected === undefined) {
-							collected = new tg.Authorization.Tokens.Entry();
-							tokens.set(location, collected);
-						}
-						let inherited = covered;
-						for (let token of entry.authorization) {
-							if (!inherited) {
-								collected.authorization.push(token);
-							}
-							covered ||= token.authorizesObjectSubtree(state.id);
-						}
-					}
-					for (let child of children.get(state) ?? []) {
-						stack.push([child, covered]);
-					}
-				}
-			}
-
-			let root =
-				this.#id !== null || !this.#tokens.isEmpty() ? this.id : undefined;
-			tokens.normalize(root);
-			return tokens;
 		}
 
 		get kind(): tg.Object.Kind {
@@ -326,27 +213,10 @@ export namespace Object {
 					this.#location === null
 						? null
 						: tg.Location.Arg.fromLocation(this.#location),
-				tokens: this.#tokens.toData(),
 			};
 			let output = await client.getObject(this.#id!, arg);
-			if (
-				output.tokens !== undefined &&
-				output.tokens !== null &&
-				!tg.Authorization.Tokens.Data.isEmpty(output.tokens)
-			) {
-				let tokens = tg.Authorization.Tokens.fromData(output.tokens);
-				tokens.inherit(this.#tokens, this.id);
-				this.#tokens = tokens;
-			}
-			this.#object = tg.Object.Object.fromData(output.data);
-			for (let child of tg.Object.Object.children(this.#object)) {
-				let tokens = output.children?.[child.id]?.tokens;
-				if (tokens !== undefined && tokens !== null) {
-					child.state.inheritTokens(tokens);
-				}
-				child.state.inheritTokens(this.#tokens);
-			}
 
+			this.#object = tg.Object.Object.fromData(output.data);
 			return this.#object;
 		}
 
@@ -380,7 +250,6 @@ export namespace Object {
 			location?: tg.Location | null;
 			object?: tg.Object.Object | null;
 			stored: boolean;
-			tokens?: tg.Authorization.Tokens.Data | null;
 		};
 	}
 
@@ -523,9 +392,7 @@ export namespace Object {
 			}
 		};
 
-		export let withoutLocationAndTokens = (
-			data: tg.Object.Data,
-		): tg.Object.Data => {
+		export let withoutLocation = (data: tg.Object.Data): tg.Object.Data => {
 			switch (data.kind) {
 				case "blob":
 				case "directory":
@@ -535,25 +402,25 @@ export namespace Object {
 				case "command": {
 					return {
 						...data,
-						value: tg.Command.Data.withoutLocationAndTokens(data.value),
+						value: tg.Command.Data.withoutLocation(data.value),
 					};
 				}
 				case "error": {
 					return {
 						...data,
-						value: tg.Error.Data.withoutLocationAndTokens(data.value),
+						value: tg.Error.Data.withoutLocation(data.value),
 					};
 				}
 				case "file": {
 					return {
 						...data,
-						value: tg.File.Data.withoutLocationAndTokens(data.value),
+						value: tg.File.Data.withoutLocation(data.value),
 					};
 				}
 				case "graph": {
 					return {
 						...data,
-						value: tg.Graph.Data.withoutLocationAndTokens(data.value),
+						value: tg.Graph.Data.withoutLocation(data.value),
 					};
 				}
 			}
@@ -565,7 +432,6 @@ export namespace Object {
 	): tg.Referent<T["id"]> => {
 		let options = {
 			location: object.state.location,
-			tokens: object.state.collectTokens().toData(),
 		};
 		return { node: object.id, options };
 	};
@@ -576,7 +442,7 @@ export namespace Object {
 	): tg.Object => {
 		let object = withId(referent.node);
 		object.state.location = referent.options?.location ?? null;
-		object.state.tokens = referent.options?.tokens ?? {};
+
 		return object;
 	};
 
@@ -613,13 +479,6 @@ export namespace Object {
 			value instanceof tg.Command ||
 			value instanceof tg.Error
 		);
-	};
-
-	export let inheritTokens = (
-		object: tg.Object,
-		tokens: tg.Authorization.Tokens | tg.Authorization.Tokens.Data,
-	): void => {
-		object.state.inheritTokens(tokens);
 	};
 
 	export let inheritLocation = (

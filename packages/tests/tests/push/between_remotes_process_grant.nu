@@ -23,7 +23,7 @@ def test [...args] {
 			}
 		'
 	}
-	let parent = tg --url $alice_local.url build --no-tokens --detach $path | referent node
+	let parent = tg --url $alice_local.url build --detach $path | referent node
 	tg --url $alice_local.url wait $parent
 	tg --url $alice_local.url index
 	let child = tg --url $alice_local.url process children $parent | from json | get 0 | get process | referent node
@@ -51,8 +51,8 @@ def test [...args] {
 
 	# Confirm the process and its child are on remote B and match remote A.
 	for process in [$parent $child] {
-		let a_process = tg --url $a.url --token $alice.token process get --no-tokens $process | from json
-		let b_process = tg --url $b.url process get --no-tokens $process | from json
+		let a_process = tg --url $a.url --token $alice.token process get $process | from json
+		let b_process = tg --url $b.url process get $process | from json
 		assert equal $b_process.command $a_process.command
 		assert equal $b_process.output $a_process.output
 	}
