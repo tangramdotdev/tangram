@@ -40,7 +40,7 @@ checkpoint unwatch $added
 
 # The connection stops the sandbox with the restart's error, and the start fails.
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until stopped $sandbox | complete) "the sandbox should stop"
-let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json
 assert equal $data.boot 1 "the accepted boot should end"
 assert equal $data.error.message 'runner restarted'
 let output = job recv --tag $start --timeout 60sec

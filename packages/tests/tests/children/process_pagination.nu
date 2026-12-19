@@ -25,6 +25,15 @@ tg wait $build.process
 let all = tg process children $build.process | from json
 assert equal ($all | child_names) [a b c] "the children should be in spawn order"
 
+# Select streamed columns without changing the order of the children.
+let selected = tg process children --size 1 --columns name,id $build.process | from json
+assert equal ($selected | columns) [name id]
+assert equal ($selected | child_names) [a b c]
+assert equal ($selected | get id) ($all | get id)
+let table = tg process children --columns name,id $build.process --table | lines
+assert equal ($table | get 1 | split row "│" | str trim | compact --empty) [NAME ID]
+assert equal ($table | get 3 | split row "│" | get 1 | str trim) a
+
 let chunked = tg process children --size 1 $build.process | from json
 assert equal ($chunked | child_names) [a b c] "chunking should preserve spawn order"
 

@@ -52,7 +52,7 @@ let runner = server start $runner
 # The remote stops the first sandbox and destroys the second.
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until stopped $stopped | complete) "the first sandbox should stop"
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until destroyed $destroyed | complete) "the second sandbox should be destroyed"
-let data = tg --url $remote.url --token $root_token sandbox get $destroyed | from json | get data
+let data = tg --url $remote.url --token $root_token sandbox get $destroyed | from json
 assert equal $data.status destroyed
 assert equal $data.error.message 'runner restarted'
 

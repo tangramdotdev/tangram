@@ -1,11 +1,4 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Get a remote.
 #[derive(Clone, Debug, usage::Args)]
@@ -14,13 +7,21 @@ pub struct Args {
 	pub principal: Option<tg::principal::Selector>,
 
 	#[usage(flatten)]
+	pub output: tangram_cli_core::print::OutputOptions,
+
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	/// The remote's ID or name.
 	pub remote: tg::remote::Selector,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::remote::Args,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let arg = tg::remote::get::Arg {
 		principal: args.principal,
@@ -30,15 +31,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, remote = %args.remote, "failed to get the remote"))?
 		.ok_or_else(|| tg::error!(remote = %args.remote, "failed to find the remote"))?;
-	cli.print_table(&output.data, args.print, |data| {
-		Ok(Table::record([
-			("ID", Cell::id(&data.id)),
-			("Name", Cell::text(&data.name)),
-			("URL", Cell::text(&data.url)),
-			("Principal", Cell::text(&data.principal)),
-			("Trusted", Cell::boolean(data.trusted)),
-		]))
-	})
-	.await?;
+	args.output.apply(&mut args.print, &output)?;
+	cli.print_record(&output.data, args.print).await?;
 	Ok(())
 }

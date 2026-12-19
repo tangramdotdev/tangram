@@ -9,9 +9,9 @@ let local = server spawn --config {
 
 # Creating returns once the scheduler accepts the sandbox.
 let sandbox = tg sandbox create | referent node
-assert equal (tg sandbox get $sandbox | from json | get data.status) starting
+assert equal (tg sandbox get $sandbox | from json | get status) starting
 
 # Destroying a queued sandbox removes it from the queue.
 tg sandbox destroy --wait $sandbox
-assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg sandbox get $sandbox | from json | get status) destroyed
 success (tg sandbox destroy $sandbox | complete) "destroying a destroyed sandbox should have no effect"

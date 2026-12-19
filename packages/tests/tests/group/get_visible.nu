@@ -35,7 +35,7 @@ def check [url: string, token?: string] {
 	# The client does not list the members or the grants.
 	let output = tg --url $url ...$flags group members list team | complete
 	failure $output "the members should not be listable"
-	let output = tg --url $url ...$flags grants list --resource team | complete
+	let output = tg --url $url ...$flags grant list --resource team | complete
 	failure $output "the grants should not be listable"
 
 }

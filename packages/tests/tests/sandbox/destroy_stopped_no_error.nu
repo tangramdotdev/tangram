@@ -19,6 +19,6 @@ let url = $remote.url
 let sandbox = tg --url $url --token $root_token sandbox create --wait | referent node
 tg --url $url --token $root_token sandbox stop --wait $sandbox
 tg --url $url --token $root_token sandbox destroy --wait $sandbox
-let data = tg --url $url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $url --token $root_token sandbox get $sandbox | from json
 assert equal $data.status destroyed "the sandbox should be destroyed"
 assert equal ($data.error? | to json --raw) "null" "the destroyed sandbox should have no error"

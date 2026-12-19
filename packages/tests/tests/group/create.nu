@@ -15,5 +15,8 @@ assert ($group.data.specifier == "project") "the group specifier should match th
 let got = tg --token $alice.token group get project | from json
 assert ($got.id == $group.data.id) "the created group should be retrievable"
 
+# Preserve an explicit null when selecting a field.
+assert equal (tg --token $alice.token group get project --fields parent | from json) {parent: null}
+
 # The creator has admin, so it can list the group's grants.
-tg --token $alice.token grants list --resource project
+tg --token $alice.token grant list --resource project

@@ -14,7 +14,7 @@ assert equal $by_id $got "the remote should be found by its ID"
 
 let list = tg remote list | from json
 assert equal ($list | get node) [$got.id] "the remote should be listed"
-let list = tg remote list --expand | from json
+let list = tg remote list --all-columns | from json
 assert equal ($list | get data) [$got] "the expanded remote should be listed"
 
 # Put updates a remote selected by its ID.

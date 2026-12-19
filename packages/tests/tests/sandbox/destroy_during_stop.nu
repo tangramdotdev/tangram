@@ -18,4 +18,4 @@ let destroy = job spawn {
 }
 job recv --tag $stop --timeout 40sec | ignore
 success (job recv --tag $destroy --timeout 40sec) "the destroy should finish"
-assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed "the sandbox should be destroyed"
+assert equal (tg sandbox get $sandbox | from json | get status) destroyed "the sandbox should be destroyed"

@@ -1,12 +1,4 @@
-use {
-	std::path::PathBuf,
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Row, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {std::path::PathBuf, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// List watches.
 #[derive(Clone, Debug, usage::Args)]
@@ -31,9 +23,14 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::watches::Args,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	// List the watches.
 	let client = cli.client().await?;
 	let path = match args.path {
@@ -57,23 +54,13 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	.map_err(|error| tg::error!(!error, "failed to list the watches"))?;
 
 	// Print the output.
-	if args.output.verbose {
-		cli.print_table(&output, args.print, Table::fields).await?;
-	} else {
-		cli.print_table(&output.data, args.print, |items| {
-			let mut table = Table::new(["ID", "Path"]);
-			for item in items {
-				table.push(Row::new([
-					Cell::id(&item.id),
-					Cell::text(item.path.display()),
-				]));
-			}
-			Ok(table)
-		})
+	args.output.apply(&mut args.print, &output)?;
+	cli.print_records(&output.data, args.print, &["id", "path"])
 		.await?;
-		if let Some(cursor) = output.cursor {
-			cli.print_info_message(&format!("Next cursor: {cursor}"));
-		}
+	if !args.output.verbose
+		&& let Some(cursor) = output.cursor
+	{
+		cli.print_info_message(&format!("Next cursor: {cursor}"));
 	}
 
 	Ok(())

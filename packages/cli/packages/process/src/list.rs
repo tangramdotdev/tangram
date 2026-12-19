@@ -1,11 +1,4 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Row, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// List processes.
 #[derive(Clone, Debug, usage::Args)]
@@ -26,10 +19,6 @@ pub struct Args {
 	#[usage(long)]
 	pub cursor: Option<String>,
 
-	/// Return each of the processes with its data instead of a reference.
-	#[usage(long)]
-	pub expand: bool,
-
 	/// The maximum number of entries per page (default: 100, maximum: 1000).
 	#[usage(long)]
 	pub limit: Option<u64>,
@@ -46,12 +35,18 @@ pub struct Args {
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::processes::Args,
+
 	/// List processes with this status. Defaults to started.
 	#[usage(long)]
 	pub status: Option<tg::process::Status>,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+	let expand = args.print.selection.expand();
+
 	let client = cli.client().await?;
 	let creator = tangram_cli_sandbox::resolve_creator(&client, args.creator).await?;
 	let owner = tangram_cli_sandbox::resolve_owner(&client, &args.owner).await?;
@@ -63,7 +58,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let arg = tg::process::list::Arg {
 		creator,
 		cursor: args.cursor,
-		expand: args.expand,
+		expand,
 		limit: args.limit,
 		location: args.locations.get(),
 		owner,
@@ -75,38 +70,12 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		client.list_processes(arg).await
 	}
 	.map_err(|error| tg::error!(!error, "failed to list the processes"))?;
-	if args.output.verbose {
-		cli.print_table(&output, args.print, Table::fields).await?;
-	} else {
-		cli.print_table(&output.data, args.print, |items| {
-			let mut table = if args.expand {
-				Table::new(["ID", "Status", "Host", "Created", "Exit"])
-			} else {
-				Table::new(["ID"])
-			};
-			for item in items {
-				match item {
-					tg::Either::Left(output) => {
-						let data = &output.data;
-						table.push(Row::new([
-							Cell::id(&data.id),
-							crate::print::outcome(data),
-							Cell::text(&data.host),
-							Cell::age(data.created_at),
-							crate::print::exit(data.exit),
-						]));
-					},
-					tg::Either::Right(reference) => {
-						table.push(Row::new([Cell::id(&reference.node)]));
-					},
-				}
-			}
-			Ok(table)
-		})
-		.await?;
-		if let Some(cursor) = output.cursor {
-			cli.print_info_message(&format!("Next cursor: {cursor}"));
-		}
+	args.output.apply(&mut args.print, &output)?;
+	cli.print_records(&output.data, args.print, &["id"]).await?;
+	if !args.output.verbose
+		&& let Some(cursor) = output.cursor
+	{
+		cli.print_info_message(&format!("Next cursor: {cursor}"));
 	}
 	Ok(())
 }

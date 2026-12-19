@@ -34,4 +34,4 @@ checkpoint pass $reply | ignore
 checkpoint unwatch $reply
 checkpoint unwatch $connect
 success (job recv --tag $destroy --timeout 30sec) "the destroy should finish"
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) destroyed

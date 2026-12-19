@@ -59,7 +59,7 @@ let process = tg spawn $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- 
 let output = timeout 30s tg log --no-timeout --length 6 $process | complete
 success $output 'the listener should start'
 assert equal $output.stdout "ready\n"
-let port = tg sandbox get $sandbox | from json | get data.network.ports.0 | split row ':' | get 1
+let port = tg sandbox get $sandbox | from json | get network.ports.0 | split row ':' | get 1
 let job = job spawn {
 	let job_id = job id
 	python3 -c $connect $port $connected $resume | complete | job send --tag $job_id 0

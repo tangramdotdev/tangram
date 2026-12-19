@@ -16,7 +16,7 @@ tg --token $alice.token organization members add acme $carol.user.id
 let acme = tg --token $bob.token organization get acme | from json
 let sandbox = tg --token $bob.token sandbox create --organization acme --no-network | referent node
 
-let data = tg --token $bob.token sandbox get $sandbox | from json | get data
+let data = tg --token $bob.token sandbox get $sandbox | from json
 assert equal $data.owner $acme.id "the sandbox should be owned by the organization"
 
 # While Carol is a member, she can get, list, and (later) destroy the organization-owned sandbox, and Eve cannot.

@@ -45,6 +45,6 @@ checkpoint unwatch $added
 # Let the boot's control connection proceed. The runner ends the boot, and the sandbox is destroyed.
 checkpoint unwatch $connect
 success (timeout 60s tg --url $gateway.url --token $root sandbox status $sandbox --until destroyed | complete) "the sandbox must be destroyed"
-assert equal (tg --url $gateway.url --token $root sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg --url $gateway.url --token $root sandbox get $sandbox | from json | get status) destroyed
 
 stop_nats $nats

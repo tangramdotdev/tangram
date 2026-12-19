@@ -21,7 +21,7 @@ advance_time $local 2sec
 tg index --database
 tg --token $bob.token group get team
 
-tg --token $carol.token grants delete $grant.id
+tg --token $carol.token grant delete $grant.id
 advance_time $local 2sec
 tg index --database
 let output = tg --token $bob.token group get team | complete

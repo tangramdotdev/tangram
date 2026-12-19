@@ -38,11 +38,11 @@ checkpoint unwatch $heartbeat
 
 # The stopped sandbox starts again on its reserved storage.
 success (timeout 60s tg sandbox start --wait $first | complete) "the stopped sandbox should start on its reserved storage"
-assert equal (tg sandbox get $first | from json | get data.status) started
+assert equal (tg sandbox get $first | from json | get status) started
 
 # Destroying the first sandbox releases the storage, so the second sandbox is created.
 tg sandbox destroy $first
 let output = job recv --tag $second --timeout 60sec
 success $output "the second sandbox should be created once the storage is released"
 let second = $output.stdout | referent node
-assert equal (tg sandbox get $second | from json | get data.status) started "the second sandbox should run on the released storage"
+assert equal (tg sandbox get $second | from json | get status) started "the second sandbox should run on the released storage"

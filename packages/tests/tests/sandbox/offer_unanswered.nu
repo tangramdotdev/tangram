@@ -36,12 +36,12 @@ checkpoint unwatch $unanswered
 checkpoint unwatch $create
 let output = job recv --tag $stop --timeout 30sec
 success $output "the stop should succeed after the runner answers the offer"
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the sandbox should be stopped"
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) stopped "the sandbox should be stopped"
 
 # The sandbox starts again, because the scheduler no longer holds its first boot.
 let output = timeout 30s tg --url $remote.url --token $root_token sandbox start --wait $sandbox | complete
 success $output "the start should succeed"
-let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json
 assert equal $data.status started "the sandbox should be started"
 assert equal $data.boot 1 "the sandbox should be at its second boot"
 tg --url $remote.url --token $root_token sandbox destroy $sandbox

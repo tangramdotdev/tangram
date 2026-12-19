@@ -1,4 +1,5 @@
 use {
+	super::record::Fields,
 	console::{AnsiCodeIterator, measure_text_width},
 	crossterm::style::{Color, Stylize as _},
 	std::fmt::Display,
@@ -7,16 +8,16 @@ use {
 	unicode_width::UnicodeWidthStr as _,
 };
 
-/// A command chooses the fields, column order, and meaning of each cell.
+/// A table contains a single record or a list with a header.
 #[derive(Default)]
 pub struct Table {
 	header: Option<Row>,
 	rows: Vec<Row>,
 }
 
-pub struct Row(Vec<Cell>);
+pub struct Row(pub(super) Vec<Cell>);
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Cell {
 	bold: bool,
 	color: Option<Color>,
@@ -31,6 +32,77 @@ pub(super) struct Layout {
 }
 
 impl Table {
+	pub(super) fn sort(&mut self) {
+		if let Some(header) = &mut self.header {
+			let mut indices = (0..header.0.len()).collect::<Vec<_>>();
+			indices.sort_by_key(|&i| (header.0[i].text != "ID", &header.0[i].text));
+			if indices.iter().copied().eq(0..indices.len()) {
+				return;
+			}
+			for row in std::iter::once(header).chain(&mut self.rows) {
+				row.0 = indices.iter().map(|&i| row.0[i].clone()).collect();
+			}
+		} else {
+			self.rows.sort_by_cached_key(|row| {
+				let label = row.0[0].contents();
+				(label != "ID", label.to_ascii_lowercase())
+			});
+		}
+	}
+
+	pub(super) fn from_fields(mut fields: Fields, names: Option<&[&str]>) -> Self {
+		if let Some(names) = names {
+			return Self::record(
+				names
+					.iter()
+					.filter_map(|&name| fields.shift_remove(name).map(|cell| (title(name), cell))),
+			);
+		}
+		Self::record(fields.into_iter().map(|(name, cell)| (title(name), cell)))
+	}
+
+	pub(super) fn from_records(
+		names: &[&str],
+		records: impl Iterator<Item = tg::Result<Fields>>,
+	) -> tg::Result<Self> {
+		let header = Row(names.iter().map(|name| Cell::header(name)).collect());
+		let rows = records
+			.map(|fields| {
+				let mut fields = fields?;
+				let cells = names
+					.iter()
+					.map(|&name| fields.swap_remove(name).unwrap_or_else(Cell::empty))
+					.collect();
+				Ok(Row(cells))
+			})
+			.collect::<tg::Result<Vec<_>>>()?;
+		Ok(Self {
+			header: Some(header),
+			rows,
+		})
+	}
+
+	pub(super) fn select(&mut self, names: &[&str]) -> tg::Result<()> {
+		let Some(header) = &mut self.header else {
+			return Ok(());
+		};
+		let indices = names
+			.iter()
+			.map(|&name| {
+				let title = title(name);
+				header
+					.0
+					.iter()
+					.position(|cell| cell.text.eq_ignore_ascii_case(&title))
+					.ok_or_else(|| tg::error!(%name, "unknown column"))
+			})
+			.collect::<tg::Result<Vec<_>>>()?;
+		for row in std::iter::once(header).chain(&mut self.rows) {
+			row.0 = indices.iter().map(|&i| row.0[i].clone()).collect();
+		}
+		Ok(())
+	}
+
 	#[must_use]
 	pub fn new<const N: usize>(headers: [&str; N]) -> Self {
 		let header = Row::new(headers.map(Cell::header));
@@ -45,8 +117,7 @@ impl Table {
 		let rows = fields
 			.into_iter()
 			.map(|(key, mut value)| {
-				let mut label = Cell::muted(key);
-				label.bold = true;
+				let label = Cell::label(key);
 				value.right = false;
 				Row::new([label, value])
 			})
@@ -63,15 +134,6 @@ impl Table {
 
 	pub fn push(&mut self, row: Row) {
 		self.rows.push(row);
-	}
-
-	/// Show every field of a verbose response or a value with a dynamic schema.
-	pub fn fields<T: serde::Serialize + ?Sized>(value: &T) -> tg::Result<Self> {
-		let value = serde_json::to_value(value)
-			.map_err(|error| tg::error!(!error, "failed to serialize the fields"))?;
-		let mut fields = Vec::new();
-		collect_fields(&mut fields, "", "", &value);
-		Ok(Self::record(fields))
 	}
 
 	pub(super) fn render(mut self, color: bool, pretty: bool, width: usize) -> String {
@@ -96,7 +158,18 @@ impl Table {
 		if widths.is_empty() {
 			return String::new();
 		}
-		let layout = Layout::new(widths, color, width);
+
+		// Keep the headers readable when the requested columns exceed the terminal width.
+		let minimum = widths
+			.iter()
+			.map(|width| (*width).min(8))
+			.collect::<Vec<_>>();
+		let mut layout = Layout::new(widths, color, width);
+		if let Some(header) = &self.header {
+			for ((width, cell), minimum) in layout.widths.iter_mut().zip(&header.0).zip(minimum) {
+				*width = (*width).max(measure_text_width(&cell.text)).max(minimum);
+			}
+		}
 		let mut output = layout.start(self.header.as_ref());
 		for mut row in self.rows {
 			if self.header.is_none() {
@@ -164,7 +237,11 @@ impl Cell {
 	}
 
 	pub(super) fn header(name: &str) -> Self {
-		let mut cell = Self::text(name.to_uppercase());
+		Self::label(title(name).to_uppercase())
+	}
+
+	fn label(name: impl Display) -> Self {
+		let mut cell = Self::text(name);
 		cell.bold = true;
 		cell
 	}
@@ -255,20 +332,9 @@ impl Cell {
 		self
 	}
 
-	fn json(key: &str, value: &serde_json::Value) -> Self {
-		match value {
-			serde_json::Value::Bool(value) => Self::boolean(*value),
-			serde_json::Value::Null => Self::empty(),
-			serde_json::Value::Number(value) if key.ends_with("_at") && value.is_i64() => {
-				Self::timestamp(value.as_i64().unwrap())
-			},
-			serde_json::Value::Number(value) => Self::number(value),
-			serde_json::Value::String(value) if key == "id" || key.ends_with("_id") => {
-				Self::id(value)
-			},
-			serde_json::Value::String(value) => Self::text(value),
-			_ => Self::text(value),
-		}
+	pub fn structured(value: &impl serde::Serialize, pretty: bool) -> tg::Result<Self> {
+		let text = super::json(value, pretty)?;
+		Ok(Self::text(text))
 	}
 
 	// Wrap record values without splitting graphemes or ANSI escape sequences.
@@ -407,43 +473,38 @@ impl Layout {
 	}
 }
 
-fn label(key: &str) -> String {
-	if key == "id" {
-		return "ID".into();
-	}
-	let mut label = key.replace('_', " ");
-	if let Some(first) = label.get_mut(..1) {
+fn humanize(name: &str) -> String {
+	let mut words = name
+		.split('_')
+		.map(|word| match word {
+			"cpu" | "id" | "pid" | "ttl" | "tty" | "url" => word.to_ascii_uppercase(),
+			_ => word.to_owned(),
+		})
+		.collect::<Vec<_>>()
+		.join(" ");
+	if let Some(first) = words.get_mut(..1) {
 		first.make_ascii_uppercase();
 	}
-	label
+	words
 }
 
-fn collect_fields(
-	fields: &mut Vec<(String, Cell)>,
-	path: &str,
-	key: &str,
-	value: &serde_json::Value,
-) {
-	match value {
-		serde_json::Value::Array(items) if !items.is_empty() => {
-			for (index, item) in items.iter().enumerate() {
-				let path = format!("{path}[{index}]");
-				collect_fields(fields, &path, key, item);
-			}
-		},
-		serde_json::Value::Object(object) if !object.is_empty() => {
-			for (name, item) in object {
-				let path = if path.is_empty() {
-					label(name)
-				} else {
-					format!("{path} / {}", label(name))
-				};
-				collect_fields(fields, &path, name, item);
-			}
-		},
-		_ => {
-			let path = if path.is_empty() { "Value" } else { path };
-			fields.push((path.to_owned(), Cell::json(key, value)));
-		},
+fn title(name: &str) -> String {
+	match name {
+		"new" => "To",
+		"object_count" => "Object-hours",
+		"object_size" => "Byte-hours",
+		"old" => "From",
+		"pattern" => "Required by",
+		"process_count" => "Process-hours",
+		"sandbox_count" => "Sandboxes",
+		"sandbox_cpu_consumption" => "CPU consumption",
+		"sandbox_cpu_reservation" => "CPU reservation",
+		"sandbox_memory_consumption" => "Memory consumption",
+		"sandbox_memory_reservation" => "Memory reservation",
+		"sandbox_storage_consumption" => "Storage consumption",
+		"sandbox_storage_reservation" => "Storage reservation",
+		"time_to_live" => "TTL",
+		_ => return humanize(name),
 	}
+	.to_owned()
 }

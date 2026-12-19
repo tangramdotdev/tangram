@@ -59,7 +59,7 @@ advance_time $remote 4sec
 checkpoint pass $expired | ignore
 checkpoint unwatch $expired
 tg --url $url --token $root_token index
-assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the scheduler should stop the sandbox"
+assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get status) stopped "the scheduler should stop the sandbox"
 
 # Let the runner's teardown continue once the runner abandoned the boot, which it learns from the index's record of the end.
 checkpoint pass $abandoned | ignore

@@ -5,7 +5,7 @@ let local = server spawn --config { sandbox: { ttl: 0 }, runner: { sandbox_state
 
 for flag in [--time-to-live --ttl] {
 	let id = tg sandbox create $flag 1h | referent node
-	let data = tg sandbox get $id | from json | get data
+	let data = tg sandbox get $id | from json
 	assert equal $data.time_to_live 3600
 	assert ("ttl" not-in $data)
 	tg sandbox destroy $id
@@ -13,7 +13,7 @@ for flag in [--time-to-live --ttl] {
 
 for flag in [--no-time-to-live --no-ttl] {
 	let id = tg sandbox create $flag | referent node
-	let data = tg sandbox get $id | from json | get data
+	let data = tg sandbox get $id | from json
 	assert ($data.time_to_live? | is-empty)
 	assert ("ttl" not-in $data)
 	tg sandbox destroy $id

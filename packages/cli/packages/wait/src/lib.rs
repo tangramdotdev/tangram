@@ -10,9 +10,14 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	pub reference: tg::Reference,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::wait::Args,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	args.locations.set_from_reference_if_unset(&args.reference);
 	let reference = args.locations.apply_to_reference(&args.reference);
 	let locations = args.locations;
@@ -25,6 +30,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	};
 	match id.kind() {
 		tg::id::Kind::Process => {
+			tangram_cli_core::print::selection::process_wait::Args::default()
+				.apply(&mut args.print)?;
 			let process = tg::Referent::new(id.try_into()?, referent.options);
 			let options = tangram_cli_process::wait::Options {
 				locations,
@@ -33,6 +40,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			tangram_cli_process::wait::run_inner(cli, process, options).await?;
 		},
 		tg::id::Kind::Sandbox => {
+			tangram_cli_core::print::selection::sandbox_wait::Args::default()
+				.apply(&mut args.print)?;
 			let sandbox = tg::Referent::new(id.try_into()?, referent.options);
 			let sandbox = tg::Sandbox::with_referent(sandbox);
 			let options = tangram_cli_sandbox::wait::Options {

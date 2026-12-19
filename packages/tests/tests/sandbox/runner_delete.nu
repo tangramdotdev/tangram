@@ -19,4 +19,4 @@ let sandbox = tg --url $remote.url --token $root_token sandbox create | referent
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 tg --url $remote.url --token $root_token runner delete $created.data.id
 
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) destroyed

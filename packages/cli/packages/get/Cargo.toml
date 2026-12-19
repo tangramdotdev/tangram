@@ -19,13 +19,8 @@ workspace = true
 [dependencies]
 usage-rs = { workspace = true }
 tangram_cli_core = { workspace = true }
-tangram_cli_group = { workspace = true }
 tangram_cli_object = { workspace = true }
-tangram_cli_organization = { workspace = true }
 tangram_cli_process = { workspace = true }
 tangram_cli_reference = { workspace = true }
 tangram_cli_sandbox = { workspace = true }
-tangram_cli_secret = { workspace = true }
-tangram_cli_tag = { workspace = true }
-tangram_cli_user = { workspace = true }
 tangram_client = { workspace = true }

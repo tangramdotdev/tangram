@@ -32,9 +32,14 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::members::Args,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	// List the group members.
 	let client = cli.client().await?;
 	let arg = tg::group::members::list::Arg {
@@ -50,20 +55,19 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	.map_err(|error| tg::error!(!error, "failed to list the group members"))?;
 
 	// Print the output.
-	if args.output.verbose {
-		cli.print_table(&output, args.print, Table::fields).await?;
-	} else {
-		cli.print_table(&output.data, args.print, |items| {
-			let mut table = Table::new(["Member"]);
-			for member in items {
-				table.push(Row::new([Cell::id(member)]));
-			}
-			Ok(table)
-		})
-		.await?;
-		if let Some(cursor) = output.cursor {
-			cli.print_info_message(&format!("Next cursor: {cursor}"));
+	args.output.apply(&mut args.print, &output)?;
+	cli.print_table(&output.data, args.print, |items| {
+		let mut table = Table::new(["Member"]);
+		for member in items {
+			table.push(Row::new([Cell::id(member)]));
 		}
+		Ok(table)
+	})
+	.await?;
+	if !args.output.verbose
+		&& let Some(cursor) = output.cursor
+	{
+		cli.print_info_message(&format!("Next cursor: {cursor}"));
 	}
 	Ok(())
 }

@@ -35,4 +35,4 @@ checkpoint unwatch $retry
 let output = job recv --tag $start --timeout 10sec
 checkpoint unwatch $batch
 success $output "the sandbox should restart as soon as the grant is indexed"
-assert equal (tg --token $alice.token sandbox get $sandbox | from json | get data.status) started
+assert equal (tg --token $alice.token sandbox get $sandbox | from json | get status) started

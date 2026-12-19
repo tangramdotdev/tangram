@@ -31,6 +31,9 @@ pub struct Options {
 	pub metadata: bool,
 
 	#[usage(flatten)]
+	pub output: tangram_cli_core::print::OutputOptions,
+
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
 
@@ -57,35 +60,37 @@ pub async fn run_inner(
 	let id = object.node.clone();
 	let location = options.locations.get_for_options(&object);
 
-	if options.bytes {
+	if options.bytes && options.output.verbose {
+		return Err(tg::error!("cannot combine --bytes and --verbose"));
+	}
+	if options.bytes || options.output.verbose {
 		let arg = tg::object::get::Arg {
 			ancestors: Vec::new(),
 			availability: options.availability,
 			location: location.clone(),
 			metadata: options.metadata,
 		};
-		let tg::object::get::Output {
-			availability,
-			bytes,
-			metadata,
-			permissions: _,
-		} = client
+		let output = client
 			.try_get_object(&id, arg)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to get the object"))?
 			.ok_or_else(|| tg::error!(%id, "failed to find the object"))?;
-		if let Some(metadata) = metadata {
+		if options.output.verbose {
+			cli.print_record(&output, options.print).await?;
+			return Ok(());
+		}
+		if let Some(metadata) = output.metadata {
 			let metadata = serde_json::to_string(&metadata)
 				.map_err(|error| tg::error!(!error, "failed to serialize the metadata"))?;
 			cli.print_info_message(&metadata);
 		}
-		if let Some(availability) = availability {
+		if let Some(availability) = output.availability {
 			let availability = serde_json::to_string(&availability)
 				.map_err(|error| tg::error!(!error, "failed to serialize the availability"))?;
 			cli.print_info_message(&availability);
 		}
 		tokio::io::stdout()
-			.write_all(&bytes)
+			.write_all(&output.bytes)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
 		return Ok(());

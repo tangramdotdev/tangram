@@ -28,7 +28,7 @@ let path = artifact {
 }
 let id = tg --url $local.url build --wait --remote --detach $path | referent node
 let sandbox = tg --url $remote.url --token $root_token get $id | from json | get sandbox
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) "started"
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) "started"
 
 let runner_pid = server_pid $runner.directory
 kill --signal 9 $runner_pid
@@ -45,7 +45,7 @@ checkpoint unwatch $index
 advance_time $remote 4sec
 let output = job recv --tag $get --timeout 15sec
 success $output "the sandbox get must complete before the control read timeout"
-assert (($output.stdout | from json | get data.status) in [stopped destroyed]) "the pending get must observe the end of the boot once the runner expires"
+assert (($output.stdout | from json | get status) in [stopped destroyed]) "the pending get must observe the end of the boot once the runner expires"
 
 # The sandbox, whose zero ttl lets it not stay stopped, is then destroyed.
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until destroyed $sandbox | complete) "the sandbox should be destroyed"

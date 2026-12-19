@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn --name local --now '2026-01-01T00:00:00Z' --config { advanced: { checkpoints: true }, control: { read_timeout: 0.25 }, indexer: { cleaning: {} }, runner: { sandbox_state_ttl: 0 }, sandbox: { ttl: 0 } }
 
 let default = tg sandbox create | referent node
-let sandbox = tg sandbox get $default | from json | get data
+let sandbox = tg sandbox get $default | from json
 assert ($sandbox.time_to_live? | is-empty) "a sandbox should live until it is destroyed by default"
 tg sandbox destroy $default
 

@@ -32,6 +32,6 @@ let remote = server start $remote
 
 # Destroying the queued sandbox waits for the recovery and removes it, and nothing is placed twice.
 tg --url $remote.url --token $root_token sandbox destroy --wait $queued
-assert equal (tg --url $remote.url --token $root_token sandbox get $queued | from json | get data.status) destroyed
-assert equal (tg --url $remote.url --token $root_token sandbox get $started | from json | get data.status) started
+assert equal (tg --url $remote.url --token $root_token sandbox get $queued | from json | get status) destroyed
+assert equal (tg --url $remote.url --token $root_token sandbox get $started | from json | get status) started
 tg --url $remote.url --token $root_token sandbox destroy --wait $started
