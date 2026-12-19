@@ -17,7 +17,7 @@ let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
 	cache: { map_size: 268_435_456 },
 	index: { map_size: 268_435_456 },
-	remotes: { default: { token: $created.token.token, url: $remote.url } },
+	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }

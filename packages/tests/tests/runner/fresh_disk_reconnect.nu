@@ -11,7 +11,7 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let config = {
-	remotes: { default: { token: $created.token.token, url: $remote.url } },
+	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
 	runner: {
 		id: $created.data.id,
 		remote: default,

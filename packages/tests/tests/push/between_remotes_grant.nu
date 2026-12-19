@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Pushing a referent to one remote gets its object and the object's descendants from another remote with the referent's token for that remote, under both eager and lazy push.
+# Push the directory from A to B only after Alice grants Bob access on A.
 
 def test [...args] {
 	# Spawn remote A with authentication and remote B.
@@ -19,7 +19,7 @@ def test [...args] {
 	'
 	let output = tg --url $a.url --token $alice.token put $artifact
 	let id = $output | referent node
-	let token = $output | referent tokens local | first
+	tg --url $a.url index
 
 	# Spawn a local server that uses remote A as Bob.
 	let bob = tg --url $a.url login --verbose --name bob | from json
@@ -30,13 +30,14 @@ def test [...args] {
 		}
 	}
 
-	# Confirm that pushing the directory without the token fails.
+	# Confirm that pushing the directory before the grant fails.
 	let output = tg --url $local.url push $id --remote=b ...$args | complete
-	failure $output "should fail to push the directory without the token"
+	failure $output "should fail to push the directory before the grant"
 
-	# Push the directory to remote B with Alice's token for remote A.
-	let referent = $'($id)?tokens[remote:a][0]=($token | url encode --all)'
-	let output = tg --url $local.url push $referent --remote=b ...$args | complete
+	# Grant Bob access on A and retry the push.
+	tg --url $a.url --token $alice.token grant $bob.user.id object_subtree $id | ignore
+	tg --url $a.url index
+	let output = tg --url $local.url push $id --remote=b ...$args | complete
 	success $output "should push the directory to remote B"
 
 	# Confirm the directory on remote B matches the directory on remote A.

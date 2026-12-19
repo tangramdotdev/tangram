@@ -355,6 +355,7 @@ impl Component {
 						id,
 						name: data.name,
 						parent: data.parent,
+						permissions: None,
 						specifier: data.specifier,
 						target,
 						target_included: !children.is_empty(),

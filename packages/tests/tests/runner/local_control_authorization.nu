@@ -13,7 +13,7 @@ let created = tg --url $remote.url --token $remote_root runner create | from jso
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $runner_root }, users: { providers: { insecure: true } } },
-	remotes: { default: { token: $created.token.token, url: $remote.url } },
+	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }

@@ -281,6 +281,7 @@ impl Component {
 		)?;
 		let mut page = Page::try_from(output)?;
 		for output in &mut page.data {
+			Self::cache_remote_process_permissions(session, output, true).await;
 			session
 				.server
 				.components

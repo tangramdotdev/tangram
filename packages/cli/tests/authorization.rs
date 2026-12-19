@@ -9,6 +9,67 @@ use {
 };
 
 #[tokio::test]
+async fn only_a_region_can_forward_tag_permissions() -> tg::Result<()> {
+	let mut config = Config::new();
+	config.merge(serde_json::json!({
+		"authentication": { "users": { "providers": { "insecure": true } } },
+		"region_secret": "region",
+	}));
+	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
+	let alice = server.login("alice").await?;
+	let session = server
+		.client()?
+		.session(&tg::Context::new(Some(alice.token.clone())));
+	for secret in [None, Some("incorrect")] {
+		let result = forward_tag_permissions(&session, secret).await;
+		assert!(result.is_err());
+		assert!(
+			!server
+				.output(Some(&alice.token), ["tag", "get", "shared"])
+				.await?
+				.status
+				.success()
+		);
+	}
+	Ok(())
+}
+
+async fn forward_tag_permissions(session: &tg::Session, secret: Option<&str>) -> tg::Result<()> {
+	let permission = tg::authorization::Permission::Object(
+		tg::authorization::permission::object::Permission::Subtree,
+	);
+	let tag = tg::sync::PutNodeTagMessage {
+		id: tg::tag::Id::new(),
+		name: "shared".into(),
+		parent: None,
+		permissions: Some(vec![permission]),
+		specifier: "shared".parse()?,
+		target: tg::blob::Id::new(b"target").into(),
+		target_included: false,
+		tokens: Vec::new(),
+	};
+	let messages = [
+		Ok(Message::Put(PutMessage::EndRoots)),
+		Ok(Message::Put(PutMessage::Node(PutNodeMessage::Tag(tag)))),
+		Ok(Message::Get(GetMessage::End)),
+		Ok(Message::Put(PutMessage::End)),
+		Ok(Message::End),
+	];
+	let input = futures::stream::iter(messages).boxed();
+	let (_, mut output) = match session
+		.sync_with_region_secret(tg::sync::Arg::default(), secret, input)
+		.await?
+	{
+		ControlFlow::Break(output) => output,
+		ControlFlow::Continue(error) => return Err(error),
+	};
+	while let Some(message) = output.next().await {
+		message?;
+	}
+	Ok(())
+}
+
+#[tokio::test]
 async fn syncing_a_tag_requires_the_token_subject_to_prove_access() -> tg::Result<()> {
 	let (server, secret) = start().await?;
 	let alice = server.login("alice").await?;
@@ -26,6 +87,7 @@ async fn syncing_a_tag_requires_the_token_subject_to_prove_access() -> tg::Resul
 		id: tg::tag::Id::new(),
 		name: "shared".into(),
 		parent: None,
+		permissions: None,
 		specifier: "shared".parse()?,
 		target: id.clone().into(),
 		target_included: false,

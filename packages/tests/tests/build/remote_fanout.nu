@@ -26,6 +26,7 @@ let runners = ["runner1", "runner2", "runner3", "runner4"] | each { |name|
 		remotes: {
 			default: {
 				token: $created.token.token
+				trusted: true,
 				url: $remote.url
 			}
 		},

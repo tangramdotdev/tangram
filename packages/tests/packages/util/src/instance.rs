@@ -237,7 +237,8 @@ impl Data {
 				.iter()
 				.map(|(name, url)| json!({ "name": name, "url": url }))
 				.collect::<Vec<_>>();
-			config.merge(json!({ "regions": regions }));
+			let region_secret = format!("{:032x}", rand::random::<u128>());
+			config.merge(json!({ "region_secret": region_secret, "regions": regions }));
 		}
 
 		// Share a token signing secret between the instance's servers, so that each verifies the tokens that the others sign, also after a restart. A server's own configuration can replace it.

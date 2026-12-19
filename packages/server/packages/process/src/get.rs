@@ -762,6 +762,7 @@ impl Component {
 		else {
 			return Ok(None);
 		};
+		Self::cache_remote_process_permissions(session, &mut output, true).await;
 		session
 			.server
 			.components
