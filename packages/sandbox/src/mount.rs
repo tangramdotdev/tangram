@@ -181,7 +181,7 @@ pub(crate) fn prepare_sources(
 		// Give the workload the caller's identity on the writable mount.
 		if !readonly && let Some(namespace) = &namespace {
 			crate::filesystem::map(&mount, namespace, directory).map_err(|error| {
-				tg::error!(!error, "failed to map the writable mount to the caller")
+				tg::error!(!error, "failed to map the writable mount to the caller; a writable mount for a caller other than the user of the server requires ID-mapped mount support in the backing filesystem and in every filesystem mounted beneath it")
 			})?;
 		}
 		sources.insert(fd, (mount, directory));
@@ -835,30 +835,28 @@ fn attach_mount(
 	// Apply the mount attributes.
 	let recursive_flag = if recursive { AT_RECURSIVE } else { 0 };
 	let attributes = mount_attributes(attributes);
-	if attributes != 0 {
-		// Keep the detached mount private even when it was cloned from a shared host mount.
-		let attributes = [attributes, 0, libc::MS_PRIVATE, 0];
-		let flags = libc::AT_EMPTY_PATH as u32 | recursive_flag;
 
-		// SAFETY: The attribute array remains valid for the syscall.
-		let result = unsafe {
-			libc::syscall(
-				libc::SYS_mount_setattr,
-				mount.as_raw_fd(),
-				c"".as_ptr(),
-				flags,
-				attributes.as_ptr(),
-				std::mem::size_of_val(&attributes),
-			)
-		};
+	// Make the detached mount private with every set of attributes, so that a mount cloned from a shared host mount never propagates to the host.
+	let attributes = [attributes, 0, libc::MS_PRIVATE, 0];
+	let flags = libc::AT_EMPTY_PATH as u32 | recursive_flag;
 
-		if result != 0 {
-			let error = std::io::Error::last_os_error();
-			return Err(std::io::Error::new(
-				error.kind(),
-				format!("mount_setattr failed: {error}"),
-			));
-		}
+	// SAFETY: The attribute array remains valid for the syscall.
+	let result = unsafe {
+		libc::syscall(
+			libc::SYS_mount_setattr,
+			mount.as_raw_fd(),
+			c"".as_ptr(),
+			flags,
+			attributes.as_ptr(),
+			std::mem::size_of_val(&attributes),
+		)
+	};
+	if result != 0 {
+		let error = std::io::Error::last_os_error();
+		return Err(std::io::Error::new(
+			error.kind(),
+			format!("mount_setattr failed: {error}"),
+		));
 	}
 
 	// Attach the mount to its target.
