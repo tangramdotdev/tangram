@@ -32,10 +32,10 @@ let indexing = tg --url $runner.url --token $runner_root checkpoint watch runner
 let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let arg = {
 	cached: false
-	command: { node: {
+	command: {
 		args: [{ kind: value, value: { kind: object, value: $file } }]
 		executable: { path: '/bin/true' }
-	} }
+	}
 	sandbox: {}
 	stderr: 'null'
 	stdin: 'null'
@@ -62,8 +62,8 @@ tg --url $runner.url --token $runner_root index
 # The remote indexing checkpoint above excludes the local spawn path, even if checkout denies the private argument.
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let response = http get --unix-socket $socket --headers { Authorization: $'Bearer ($runner_root)' } $'http://localhost/processes/($process)?location=local'
-assert (($response.data.command.node | describe) | str starts-with record)
-assert ($response.data.command.node.args | to json --raw | str contains $file)
+assert (($response.data.command | describe) | str starts-with record)
+assert ($response.data.command.args | to json --raw | str contains $file)
 tg --url $runner.url --token $runner_root grant $reader.user.id process_node_command_objects $process | ignore
 tg --url $runner.url --token $runner_root index --database
 success (tg --url $runner.url --token $runner_root get --bytes $file | complete) "the private file must still be stored on the runner."

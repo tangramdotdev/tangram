@@ -7,7 +7,7 @@ def get-process [socket: string, bearer: string, process: string, metadata: bool
 	http get --max-time 10sec --unix-socket $socket --headers { Authorization: $'Bearer ($bearer)' } $'http://localhost/processes/($process)?($query)'
 }
 def module-referent [command: record] {
-	let referent = $command.node.args
+	let referent = $command.args
 		| where {|arg| $arg.kind == 'value' and $arg.value.kind == 'module' }
 		| first
 		| get value.value.referent
@@ -43,7 +43,7 @@ tg --token $root grant $stranger.user.id process_parent $process
 tg --token $root index --database
 for flags in [[false false] [true false] [false true] [true true]] {
 	let result = get-process $socket $stranger.token $process $flags.0 $flags.1
-	let child = get-process $socket $stranger.token ($result.data.children.0.process | referent node)
+	let child = get-process $socket $stranger.token ($result.data.children.0.id)
 	success (tg --token $stranger.token get --bytes $child.data.output.value | complete) 'child access must authorize the child output'
 	success (tg --token $stranger.token get --bytes (module-referent $result.data.command) | complete) 'command access must authorize the command objects'
 	success (tg --token $stranger.token get --bytes $result.data.output.value | complete) 'output access must authorize the output'
@@ -55,7 +55,7 @@ for flags in [[false false] [true false] [false true] [true true]] {
 	let result = get-process $socket $reader.token $process $flags.0 $flags.1
 	success (tg --token $reader.token get --bytes (module-referent $result.data.command) | complete) 'process access must authorize the command objects'
 	success (tg --token $reader.token get --bytes $result.data.output.value | complete) 'process access must authorize the output'
-	assert equal $result.data.children.0.process $baseline.data.children.0.process
+	assert equal $result.data.children.0.id $baseline.data.children.0.id
 	assert equal $result.data.log? $baseline.data.log?
 	if $flags.0 {
 		assert not ('output_objects' in ($result.metadata.subtree? | default {} | columns))

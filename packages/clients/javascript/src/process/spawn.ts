@@ -8,11 +8,7 @@ export let builder = (...args: any): any => {
 		typeof args[0] === "function" &&
 		!(args[0] instanceof tg.Command.Builder)
 	) {
-		let command = tg.Command.javascriptArg(args[0], args.slice(1)).then(
-			(command) => ({
-				command,
-			}),
-		);
+		let command = tg.Command.javascriptArg(args[0], args.slice(1));
 		return new tg.Process.Builder("spawn", command);
 	} else if (Array.isArray(args[0]) && "raw" in args[0]) {
 		let strings = args[0] as TemplateStringsArray;
@@ -32,10 +28,7 @@ export let builder = (...args: any): any => {
 
 export let spawnArg = async (
 	...args: tg.Args<tg.Process.Arg>
-): Promise<{
-	arg: tg.Process.Spawn.Arg;
-	options: tg.Referent.Options;
-}> => {
+): Promise<tg.Process.Spawn.Arg> => {
 	let resolved = await Promise.all(args.map(tg.resolve));
 	let arg = await tg.Process.argResolved(...resolved);
 	let sandbox = normalizeSandbox(sandboxArgFromResolved(arg));
@@ -49,10 +42,7 @@ export let spawnArg = async (
 
 export let spawnArgFromResolved = async (
 	arg: tg.Process.ArgObject,
-): Promise<{
-	arg: tg.Process.Spawn.Arg;
-	options: tg.Referent.Options;
-}> => {
+): Promise<tg.Process.Spawn.Arg> => {
 	let sandbox = normalizeSandbox(sandboxArgFromResolved(arg));
 	let defaults =
 		sandbox === undefined
@@ -65,10 +55,7 @@ export let spawnArgFromResolved = async (
 let spawnArgFromResolvedWithSandbox = async (
 	arg: tg.Process.ArgObject,
 	sandbox: Exclude<tg.Process.Spawn.Arg["sandbox"], undefined> | undefined,
-): Promise<{
-	arg: tg.Process.Spawn.Arg;
-	options: tg.Referent.Options;
-}> => {
+): Promise<tg.Process.Spawn.Arg> => {
 	if (sandbox !== undefined) {
 		if (
 			arg.executable !== undefined &&
@@ -78,23 +65,7 @@ let spawnArgFromResolvedWithSandbox = async (
 		}
 	}
 
-	let command_: tg.Command | tg.Command.ResolvedArg | undefined;
-	let options: tg.Referent.Options = {};
-	if (arg.command !== undefined && arg.command !== null) {
-		if (
-			typeof arg.command === "object" &&
-			arg.command !== null &&
-			"node" in arg.command
-		) {
-			command_ = arg.command.node;
-			options = { ...arg.command.options };
-		} else {
-			command_ = arg.command;
-		}
-	}
-	if (arg.name !== undefined) {
-		options.name = arg.name;
-	}
+	let command_ = arg.command ?? undefined;
 	let executable: tg.Command.Arg.Executable | null | undefined;
 	if (arg.executable !== undefined) {
 		executable = arg.executable;
@@ -205,13 +176,6 @@ let spawnArgFromResolvedWithSandbox = async (
 	if (user !== null) {
 		command.user = user;
 	}
-	let commandReferent: tg.Referent<
-		tg.Process.Spawn.CommandArg | tg.Command.Id
-	> = {
-		node: command,
-		options,
-	};
-
 	let debug =
 		arg.debug === undefined || arg.debug === false
 			? undefined
@@ -219,13 +183,16 @@ let spawnArgFromResolvedWithSandbox = async (
 				? {}
 				: arg.debug;
 	let spawnArg: tg.Process.Spawn.Arg = {
-		command: commandReferent,
+		command,
 		public: false,
 		retry: false,
 		stderr: stderr ?? "inherit",
 		stdin: processStdin ?? "inherit",
 		stdout: stdout ?? "inherit",
 	};
+	if (arg.name !== undefined && arg.name !== null)
+		spawnArg.name =
+			typeof arg.name === "string" ? { custom: arg.name } : arg.name;
 	if (arg.cached !== undefined && arg.cached !== null) {
 		spawnArg.cached = arg.cached;
 	}
@@ -248,7 +215,7 @@ let spawnArgFromResolvedWithSandbox = async (
 		spawnArg.tty = tty;
 	}
 
-	return { arg: spawnArg, options };
+	return spawnArg;
 };
 
 let sandboxArgFromResolved = (
@@ -284,7 +251,6 @@ let sandboxArgFromResolved = (
 
 export let spawnUnsandboxed = async <O extends tg.Value = tg.Value>(
 	arg: tg.Process.Spawn.Arg,
-	options?: tg.Referent.Options | null,
 ): Promise<tg.Process<O>> => {
 	let prepared = await prepareUnsandboxedCommand(arg);
 	let spawnOutput = await tg.host.spawn({
@@ -326,7 +292,8 @@ export let spawnUnsandboxed = async <O extends tg.Value = tg.Value>(
 	);
 	return new tg.Process<O>({
 		id,
-		options: options ?? {},
+		cached: false,
+		name: arg.name ?? {},
 		promise,
 		stderr,
 		stdin,
@@ -478,10 +445,10 @@ export let prepareUnsandboxedCommand = async (
 	}
 
 	let command: tg.Command.Object;
-	if (typeof arg.command.node === "string") {
-		command = await tg.Command.withId(arg.command.node).object();
+	if (typeof arg.command === "string") {
+		command = await tg.Command.withId(arg.command).object();
 	} else {
-		let commandArg = arg.command.node;
+		let commandArg = arg.command;
 		command = tg.Command.Object.fromData({
 			...commandArg,
 			host: commandArg.host ?? tg.host.current,
@@ -538,7 +505,6 @@ export let prepareUnsandboxedCommand = async (
 
 export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 	arg: tg.Process.Spawn.Arg,
-	options?: tg.Referent.Options | null,
 	mode: tg.Process.Attach.Mode = "spawn",
 ): Promise<tg.Process<O>> => {
 	let noTty = arg.tty === false;
@@ -608,8 +574,8 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 		(tg.process.env.COLORTERM !== undefined ||
 			tg.process.env.TERM !== undefined)
 	) {
-		if (typeof arg.command.node === "string") {
-			let command = await tg.Command.withId(arg.command.node).object();
+		if (typeof arg.command === "string") {
+			let command = await tg.Command.withId(arg.command).object();
 			let env = { ...command.env };
 			let changed = false;
 			for (let name of ["COLORTERM", "TERM"] as const) {
@@ -628,14 +594,10 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 					env,
 				});
 				let commandId = await newCommand.store();
-				arg.command.node = commandId;
-
-				arg.command.options = {
-					...arg.command.options,
-				};
+				arg.command = commandId;
 			}
 		} else {
-			let env = { ...arg.command.node.env };
+			let env = { ...arg.command.env };
 			let changed = false;
 			for (let name of ["COLORTERM", "TERM"] as const) {
 				let value = tg.process.env[name];
@@ -648,7 +610,7 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 				}
 			}
 			if (changed) {
-				arg.command.node.env = env;
+				arg.command.env = env;
 			}
 		}
 	}
@@ -724,7 +686,8 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 		connection,
 		id: output.process,
 		location,
-		options: options ?? {},
+		cached: output.cached ?? false,
+		name: arg.name ?? {},
 		stderr: new tg.Process.Stdio.Reader({
 			unavailable: !provideStderr,
 			stream: "stderr",

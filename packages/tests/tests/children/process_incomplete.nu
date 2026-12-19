@@ -42,12 +42,9 @@ tg checkpoint wait sync.get.store.process $watch | ignore
 
 # The direct children list is authoritative even though the child process was not pulled.
 let children = tg process children --local $process | from json
-let remote_child = $remote_children | first | get process
-let child = $children | first | get process
-let child_id = $child | split row '?' | first
-assert equal $child_id ($remote_child | split row '?' | first) "the local children list should match the remote"
-assert ($remote_child | str contains '?location=local') "the remote should describe its child as local"
-assert ($child | str contains '?location=local') "the local server should describe its authoritative child referent as local"
+let child_id = $children.0.id
+assert equal $child_id $remote_children.0.id "the local children list should match the remote"
+assert equal $children.0.location? null "the indexed child has no routing hint"
 failure (tg process get --local $child_id | complete) "the child process should not be present locally"
 success (tg process get $child_id | complete) "the child process should still be readable from the remote"
 
@@ -56,4 +53,4 @@ tg checkpoint continue sync.get.store.process $watch 0
 tg checkpoint unwatch sync.get.store.process $watch
 success (job recv --tag $pull --timeout 10sec)
 let local_children = tg process children --local $process | from json
-assert equal $local_children $remote_children "the complete local children should be readable"
+assert equal ($local_children | get id) ($remote_children | get id) "the complete local children should be readable"

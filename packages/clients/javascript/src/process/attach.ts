@@ -188,10 +188,9 @@ export async function attach<O extends tg.Value>(
 
 export async function spawn<O extends tg.Value>(
 	arg: tg.Process.Spawn.Arg,
-	options: tg.Referent.Options,
 	mode: Attach.Mode,
 ): Promise<tg.Process<O>> {
 	return arg.sandbox === undefined
-		? spawning.spawnUnsandboxed<O>(arg, options)
-		: spawning.spawnSandboxed<O>(arg, options, mode);
+		? spawning.spawnUnsandboxed<O>(arg)
+		: spawning.spawnSandboxed<O>(arg, mode);
 }

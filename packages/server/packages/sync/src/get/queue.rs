@@ -12,6 +12,7 @@ use {
 	std::{collections::BTreeSet, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_server_core::Session,
+	tg::process::data::CommandExt as _,
 };
 
 pub(super) struct SyncGetQueueArg {
@@ -655,11 +656,11 @@ impl Component {
 		{
 			let mut graph = state.graph.lock().unwrap();
 			for child in children {
-				graph.require_local_process(&child.process.node.clone().into(), &child_goal);
+				graph.require_local_process(&child.id.clone().into(), &child_goal);
 				state.queue.enqueue_process(ProcessNode {
 					descendants: true,
 					eager: state.arg.eager,
-					id: child.process.node.clone(),
+					id: child.id.clone(),
 					parent: Some(id.clone()),
 				});
 			}

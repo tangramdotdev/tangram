@@ -94,12 +94,12 @@ pub(crate) async fn run_inner(
 		.children_with_instance(&client, options_)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the process children"))?
-		.map_ok(move |child| child.to_data());
+		.map_ok(move |child| tg::process::data::Child::from(&child));
 	cli.print_stream(
 		stream.boxed(),
 		options.print,
 		[("Process", 58), ("Cached", 6)],
-		|child| Row::new([Cell::id(&child.process.node), Cell::boolean(child.cached)]),
+		|child| Row::new([Cell::id(&child.id), Cell::boolean(child.cached)]),
 	)
 	.await?;
 	Ok(())

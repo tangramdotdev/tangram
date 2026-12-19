@@ -25,9 +25,7 @@ export function command(...args: any): any {
 		typeof args[0] === "function" &&
 		!(args[0] instanceof tg.Command.Builder)
 	) {
-		let command = tg.Command.javascript(args[0], args.slice(1)).then(
-			(referent) => referent.node,
-		);
+		let command = tg.Command.javascript(args[0], args.slice(1));
 		return new tg.Command.Builder(command);
 	} else if (Array.isArray(args[0]) && "raw" in args[0]) {
 		let strings = args[0] as TemplateStringsArray;
@@ -158,19 +156,14 @@ export class Command<
 	static async javascript(
 		function_: Function,
 		args: Array<tg.Unresolved<tg.Command.Arg.Value>>,
-	): Promise<tg.Referent<tg.Command>> {
-		let command = await this.javascriptArg(function_, args);
-		let node = await tg.Command.new(command.node);
-		return {
-			node,
-			...(command.options === undefined ? {} : { options: command.options }),
-		};
+	): Promise<tg.Command> {
+		let { command } = await this.javascriptArg(function_, args);
+		return tg.Command.new(command);
 	}
-
 	static async javascriptArg(
 		function_: Function,
 		args: Array<tg.Unresolved<tg.Command.Arg.Value>>,
-	): Promise<tg.Referent<tg.Command.ResolvedArg>> {
+	): Promise<{ command: tg.Command.ResolvedArg; name: tg.Process.Name }> {
 		let args_ = await Promise.all(args.map(tg.resolve));
 		let target = tg.host.magic(function_);
 		let module = tg.Module.fromData(target.module);
@@ -187,18 +180,25 @@ export class Command<
 				options: output.artifact.options ?? {},
 			};
 		}
-		let options = module.referent.options ?? {};
 		let {
-			id: _id,
-			name: _name,
-			path: _path,
-			tag: _tag,
+			id,
+			name: custom,
+			path,
+			tag,
 			...rest
 		} = module.referent.options ?? {};
 		module.referent.options = rest;
 		let command = tg.Command.moduleArg(module, target.export, args_);
 
-		return { node: command, options };
+		return {
+			command,
+			name: {
+				...(custom === undefined || custom === null ? {} : { custom }),
+				...(id === undefined || id === null ? {} : { id }),
+				...(path === undefined || path === null ? {} : { path }),
+				...(tag === undefined || tag === null ? {} : { tag }),
+			},
+		};
 	}
 
 	/** Get the arg of a command that runs an export of a module with the builtin runtime for the module's kind, passing each arg as a string with `-a` or as a value with `-A`. */

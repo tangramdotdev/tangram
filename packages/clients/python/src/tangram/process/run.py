@@ -40,11 +40,7 @@ def builder(*args, **options):
         function_ = args[0]
 
         async def command():
-            return {
-                "command": await Command.python_arg(
-                    function_, function_args, client=client
-                )
-            }
+            return await Command.python_arg(function_, function_args, client=client)
 
         client = options.get("client")
         builder = Builder("run", command(), **options)
@@ -64,10 +60,10 @@ def builder(*args, **options):
     return Builder("run", *args, **options)
 
 
-async def run(arg, options=None):
+async def run(arg):
     from .attach import spawn
 
-    process = await spawn(arg, options or {}, "run")
+    process = await spawn(arg, "run")
     return await process.output()
 
 

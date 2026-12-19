@@ -8,7 +8,7 @@ def collect_commands [process_id: string] {
 	let process = tg get $process_id | from json
 	mut commands = [(command module-input $process.command)]
 	for child in $process.children {
-		$commands = $commands | append (collect_commands $child.process)
+		$commands = $commands | append (collect_commands $child.id)
 	}
 	$commands
 }

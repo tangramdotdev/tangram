@@ -14,8 +14,8 @@ let path = artifact {
 			let shorthand = await tg.Process.spawnArg("echo", {
 				sandbox: true,
 			});
-			return [object, shorthand].every(({ arg }) =>
-				typeof arg.command.node !== "string" && arg.command.node.host === undefined
+			return [object, shorthand].every((arg) =>
+				typeof arg.command !== "string" && arg.command.host === undefined
 			);
 		}
 	'

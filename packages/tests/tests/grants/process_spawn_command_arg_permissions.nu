@@ -56,10 +56,8 @@ for mode in [none stdin executable both] {
  let headers = { Authorization: $'Bearer ($reader.token)', 'Content-Type': 'application/json' }
 	let arg = {
 		command: {
-			node: {
-				executable: { artifact: $executable_id }
-				stdin: $stdin_id
-			}
+			executable: { artifact: $executable_id }
+			stdin: $stdin_id
 		}
 		sandbox: { ttl: 0 }
 		stdin: 'pipe'

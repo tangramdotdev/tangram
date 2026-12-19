@@ -66,7 +66,7 @@ pub struct Arg {
 	pub metadata: tg::process::Metadata,
 
 	#[tangram_serialize(id = 14)]
-	pub options: tg::referent::Options,
+	pub name: tg::process::Name,
 
 	#[tangram_serialize(
 		default,
@@ -460,7 +460,7 @@ impl Arg {
 		};
 		let mut ids = BTreeSet::new();
 		for child in children {
-			if !ids.insert(&child.process.node) {
+			if !ids.insert(&child.id) {
 				return Err(tg::error!("the process children must be unique"));
 			}
 		}
@@ -635,7 +635,7 @@ impl Arg {
 			location: None,
 			log: None,
 			metadata: tg::process::Metadata::default(),
-			options: tg::referent::Options::default(),
+			name: tg::process::Name::default(),
 			output: None,
 			parent: None,
 			permissions: Vec::new(),

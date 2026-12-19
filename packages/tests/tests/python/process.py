@@ -12,17 +12,16 @@ async def main():
             executable=True,
         )
         await executable.store(client)
-        command = tg.Referent(
-            {
-                "executable": {
-                    "artifact": executable.id,
-                },
-                "host": tg.host.current,
-            }
-        )
+        command = {
+            "executable": {
+                "artifact": executable.id,
+            },
+            "host": tg.host.current,
+        }
         process = await tg.Process.attach(
             {
                 "command": command,
+                "name": {"custom": "duplex"},
                 "stdin": "pipe",
                 "stdout": "pipe",
                 "stderr": "null",
@@ -32,6 +31,8 @@ async def main():
             client=client,
         )
         async with process:
+            assert process.name == {"custom": "duplex"}
+            assert process.cached is False
 
             async def receive():
                 return b"".join([bytes_ async for bytes_ in process.read()])

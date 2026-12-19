@@ -34,7 +34,7 @@ let file = tg --url $remote.url --token $remote_root put $value | referent node
 
 for authority in [remote local] {
 	let watch = tg --url $runner.url --token $runner_root checkpoint watch runner.process.state.inserted | from json | get watch
-	let arg = { command: { node: { executable: { artifact: $file } } }, sandbox: {}, stdin: pipe, stdout: pipe, stderr: pipe } | to json --raw
+	let arg = { command: { executable: { artifact: $file } }, sandbox: {}, stdin: pipe, stdout: pipe, stderr: pipe } | to json --raw
 	let spawn = job spawn {
 		let job_id = job id
 		let events = http post --raw --max-time 30sec --unix-socket $remote_socket --headers { Authorization: $'Bearer ($remote_root)', 'Content-Type': 'application/json' } 'http://localhost/processes/spawn' $arg

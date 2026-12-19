@@ -52,7 +52,7 @@ let stream_job = job spawn {
 let first_chunk = job recv --tag $stream_job --timeout 10sec | str substring 6.. | from json
 let snapshot = timeout 10s tg --url $runner.url process children --remote $process | from json
 assert equal ($snapshot | length) 1
-assert ($snapshot.0.process | str contains 'location=remote') "the child must keep its remote location"
+assert ($snapshot.0.location | str starts-with 'remote') "the child must keep its remote location"
 
 tg --url $runner.url checkpoint continue runner.process.finish $finish_watch 0
 tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
@@ -63,13 +63,13 @@ let second_chunk = job recv --tag $stream_job --timeout 10sec | str substring 6.
 let third_chunk = job recv --tag $stream_job --timeout 10sec | str substring 6.. | from json
 let chunks = [$first_chunk $second_chunk $third_chunk]
 assert equal ($chunks | get position) [0 1 2]
-let listed = $chunks | get data | flatten | each { get process | split row '?' | first }
+let listed = $chunks | get data | flatten | each { get id }
 assert equal ($listed | length) 3
-assert equal ($snapshot.0.process | split row '?' | first) $listed.0
+assert equal ($snapshot.0.id) $listed.0
 let middle = timeout 10s tg --url $runner.url process children --remote --length 1 --position 1 $process | from json
-assert equal ($middle.0.process | split row '?' | first) $listed.1
+assert equal ($middle.0.id) $listed.1
 let tail = timeout 10s tg --url $runner.url process children --remote --position=end.-2 --size 1 $process | from json
-assert equal ($tail | each { get process | split row '?' | first }) ($listed | skip 1)
+assert equal ($tail | each { get id }) ($listed | skip 1)
 let empty = timeout 10s tg --url $runner.url process children --remote --length 0 $process | from json
 assert equal $empty []
 

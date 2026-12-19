@@ -1,7 +1,10 @@
 use {
 	crate::Component,
 	dashmap::DashSet,
-	futures::{FutureExt as _, StreamExt as _, stream::BoxStream},
+	futures::{
+		FutureExt as _, StreamExt as _,
+		stream::{BoxStream, FuturesUnordered},
+	},
 	num::ToPrimitive as _,
 	std::{ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
@@ -13,6 +16,7 @@ use {
 	},
 	tangram_messenger::Messenger,
 	tangram_server_core::Session,
+	tg::process::data::CommandExt as _,
 };
 
 pub(crate) mod connection;
@@ -30,7 +34,7 @@ struct IndexProcessControlArg {
 	boot: u64,
 	data: tg::process::Data,
 	id: tg::process::Id,
-	options: tg::referent::Options,
+	name: tg::process::Name,
 	parent: Option<tg::process::Id>,
 	public: bool,
 	sandbox: Option<tg::process::control::SandboxCreate>,
@@ -182,7 +186,7 @@ impl Component {
 					boot,
 					data,
 					lease: _,
-					options,
+					name,
 					sequence,
 					shortcut: shortcut_arg,
 				} = start;
@@ -227,7 +231,7 @@ impl Component {
 					boot,
 					data: data.clone(),
 					id: id.clone(),
-					options,
+					name,
 					parent: start_parent,
 					public,
 					sandbox,
@@ -476,11 +480,28 @@ impl Component {
 			return Ok(runner);
 		}
 
-		// Let the index catch up before contacting a sandbox control service on another server.
-		session.wait_for_index_writes().await?;
-		Self::try_get_process_sandbox_runner(session, sandbox)
-			.await?
-			.ok_or_else(|| tg::error!(%sandbox, "failed to find the sandbox's runner"))
+		// Ask the sandbox's control service while the index catches up.
+		let control = session
+			.server
+			.components
+			.sandbox
+			.try_get_sandbox_control_runner(sandbox);
+		let index = async {
+			session.wait_for_index_writes().await?;
+			let sandbox = session.server.index.try_get_sandbox(sandbox).await?;
+			Ok(sandbox.and_then(|sandbox| sandbox.runner))
+		};
+		let mut lookups = FuturesUnordered::from_iter([control, index.boxed()]);
+		let mut error = None;
+		while let Some(result) = lookups.next().await {
+			match result {
+				Ok(Some(runner)) => return Ok(runner),
+				Ok(None) => (),
+				Err(source) => error = Some(source),
+			}
+		}
+
+		Err(error.unwrap_or_else(|| tg::error!(%sandbox, "failed to find the sandbox's runner")))
 	}
 
 	/// Prepare and submit a start's index writes, continuing if the index cannot accept them, and failing for any other error.
@@ -494,7 +515,7 @@ impl Component {
 			boot,
 			data,
 			id,
-			options,
+			name,
 			parent,
 			public,
 			sandbox,
@@ -591,7 +612,7 @@ impl Component {
 			location: Some(location),
 			log: None,
 			metadata: tg::process::Metadata::default(),
-			options,
+			name,
 			output: None,
 			parent: parent.clone(),
 			permissions: Vec::new(),
@@ -877,7 +898,7 @@ impl Component {
 		let mut arg = arg;
 		if let tg::process::control::Mode::Start(start) = &mut arg.mode {
 			let data = &mut start.data;
-			if let tg::Either::Left(command) = &mut data.command.node {
+			if let tg::Either::Left(command) = &mut data.command {
 				**command = command.as_ref().clone().without_location();
 			}
 		}

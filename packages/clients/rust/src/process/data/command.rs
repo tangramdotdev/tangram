@@ -3,6 +3,11 @@ use crate::prelude::*;
 #[cfg(test)]
 mod tests;
 
+pub trait CommandExt {
+	fn command_id(&self) -> tg::Result<tg::command::Id>;
+	fn objects(&self) -> Vec<tg::object::Id>;
+}
+
 impl tg::command::Data {
 	#[must_use]
 	pub fn with_spawn_arg(arg: tg::process::spawn::CommandArg, host: String) -> Self {
@@ -44,39 +49,6 @@ impl tg::command::Data {
 	}
 }
 
-impl tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>> {
-	pub fn command_id(&self) -> tg::Result<tg::command::Id> {
-		match &self.node {
-			tg::Either::Left(command) => command.id(),
-			tg::Either::Right(id) => Ok(id.clone()),
-		}
-	}
-
-	#[must_use]
-	pub fn objects(&self) -> Vec<tg::object::Id> {
-		match &self.node {
-			tg::Either::Left(command) => command.objects(),
-			tg::Either::Right(id) => vec![id.clone().into()],
-		}
-	}
-
-	pub async fn resolve_with_instance<I>(&self, instance: &I) -> tg::Result<tg::command::Data>
-	where
-		I: tg::Instance,
-	{
-		let command = match &self.node {
-			tg::Either::Left(command) => command.as_ref().clone(),
-			tg::Either::Right(id) => {
-				tg::Command::with_id(id.clone())
-					.data_with_instance(instance)
-					.await?
-			},
-		};
-
-		Ok(command)
-	}
-}
-
 impl tg::process::spawn::CommandArg {
 	#[must_use]
 	pub fn without_location(mut self) -> Self {
@@ -92,5 +64,21 @@ impl tg::process::spawn::CommandArg {
 			.collect();
 
 		self
+	}
+}
+
+impl CommandExt for tg::Either<Box<tg::command::Data>, tg::command::Id> {
+	fn command_id(&self) -> tg::Result<tg::command::Id> {
+		match self {
+			tg::Either::Left(command) => command.id(),
+			tg::Either::Right(id) => Ok(id.clone()),
+		}
+	}
+
+	fn objects(&self) -> Vec<tg::object::Id> {
+		match self {
+			tg::Either::Left(command) => command.objects(),
+			tg::Either::Right(id) => vec![id.clone().into()],
+		}
 	}
 }

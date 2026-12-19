@@ -26,7 +26,7 @@ def test [...args] {
 	let parent = tg --url $alice_local.url build --detach $path | referent node
 	tg --url $alice_local.url wait $parent
 	tg --url $alice_local.url index
-	let child = tg --url $alice_local.url process children $parent | from json | get 0 | get process | referent node
+	let child = tg --url $alice_local.url process children $parent | from json | get 0 | get id
 	tg --url $alice_local.url push $parent --process-children --process-command-objects --process-log-objects | ignore
 	tg --url $a.url index
 

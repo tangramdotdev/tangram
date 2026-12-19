@@ -7,6 +7,7 @@ use {
 	tangram_server_core::{
 		Session, authorization::cache, location::await_first_found_of_local_regions_remotes_futures,
 	},
+	tg::process::data::CommandExt as _,
 };
 
 pub struct ObjectNode {
@@ -550,7 +551,7 @@ impl Component {
 			{
 				let mut graph = state.graph.lock().unwrap();
 				for child in children {
-					graph.require_remote_process(&child.process.node.clone().into(), &child_goal);
+					graph.require_remote_process(&child.id.clone().into(), &child_goal);
 				}
 			}
 			if goal.node_command_objects {
@@ -596,7 +597,7 @@ impl Component {
 			if !state.arg.put.is_empty() {
 				let mut roots = state.roots.lock().unwrap();
 				for child in children {
-					roots.include(child.process.node.clone().into());
+					roots.include(child.id.clone().into());
 				}
 				for (id, _) in &objects {
 					roots.include(id.clone().into());
@@ -660,7 +661,7 @@ impl Component {
 					let child = crate::queue::ProcessNode {
 						descendants: true,
 						eager: true,
-						id: child.process.node.clone(),
+						id: child.id.clone(),
 						parent: Some(node.id.clone()),
 					};
 					state.queue.enqueue_process(child)?;

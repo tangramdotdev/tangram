@@ -699,7 +699,7 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 		let log = store("log", id != &other).await?;
 		let output = store("output", id == &parent).await?;
 		let children = if id == &parent {
-			vec![serde_json::json!({"process":child})]
+			vec![serde_json::json!({"id": child})]
 		} else {
 			Vec::new()
 		};

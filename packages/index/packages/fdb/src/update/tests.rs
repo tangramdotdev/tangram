@@ -431,7 +431,7 @@ fn process(id: tg::process::Id, command: tg::object::Id) -> tangram_index::proce
 		location: None,
 		log: None,
 		metadata: tg::process::Metadata::default(),
-		options: tg::referent::Options::default(),
+		name: tg::process::Name::default(),
 		output: None,
 		parent: None,
 		permissions: Vec::new(),

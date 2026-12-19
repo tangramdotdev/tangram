@@ -9,6 +9,7 @@ use {
 	tangram_index::prelude::*,
 	tangram_server_core::{Session, authorization::cache},
 	tangram_server_process_core::put::Options,
+	tg::process::data::CommandExt as _,
 };
 
 impl Component {
@@ -195,7 +196,7 @@ impl Component {
 			location,
 			log: log_object,
 			metadata: tg::process::Metadata::default(),
-			options: tg::referent::Options::default(),
+			name: tg::process::Name::default(),
 			output: Some(output_objects.into()),
 			parent: None,
 			permissions: Vec::new(),

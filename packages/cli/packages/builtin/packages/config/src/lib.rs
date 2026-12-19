@@ -115,7 +115,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	)
 	.build()?;
 	let env = tg::process::env()?;
-	let command = tg::Referent::with_node(tg::Either::Right(command));
+	let command = tg::Either::Right(command);
 	let arg = tg::process::Arg {
 		command: Some(command),
 		env,
