@@ -33,8 +33,8 @@ let path = artifact {
 }
 
 # Check in the packages on the remote.
-let a = tg --url $remote.url checkin --no-tokens ($path | path join a) | referent node
-let b = tg --url $remote.url checkin --no-tokens ($path | path join b) | referent node
+let a = tg --url $remote.url checkin ($path | path join a) | referent node
+let b = tg --url $remote.url checkin ($path | path join b) | referent node
 tg --url $remote.url index
 
 # Pull the packages.

@@ -74,7 +74,7 @@ class Artifact(metaclass=_ArtifactType):
     def with_referent(referent: Referent) -> Directory | File | Symlink:
         artifact = Artifact.with_id(referent.node)
         artifact.state.location = (referent.options or {}).get("location")
-        artifact.state.tokens = (referent.options or {}).get("tokens") or {}
+
         return artifact
 
     @staticmethod

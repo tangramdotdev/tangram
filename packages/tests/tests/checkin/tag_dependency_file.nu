@@ -15,10 +15,10 @@ let path = artifact {
 
 tg tag foo ($path | path join 'foo.tg.ts')
 
-let id = tg checkin --no-tokens ($path | path join 'package') | referent node
+let id = tg checkin ($path | path join 'package') | referent node
 tg index
 
-let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
+let object = tg object get --blobs --depth=inf --pretty $id
 snapshot --name object $object
 
 let metadata = tg object metadata --pretty $id

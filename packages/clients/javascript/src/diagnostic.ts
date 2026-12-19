@@ -55,12 +55,12 @@ export namespace Diagnostic {
 			}
 		};
 
-		export let withoutLocationAndTokens = (
+		export let withoutLocation = (
 			data: tg.Diagnostic.Data,
 		): tg.Diagnostic.Data => {
 			let output = { ...data };
 			if (data.location !== undefined && data.location !== null) {
-				output.location = tg.Module.Location.Data.withoutLocationAndTokens(
+				output.location = tg.Module.Location.Data.withoutLocation(
 					data.location,
 				);
 			}

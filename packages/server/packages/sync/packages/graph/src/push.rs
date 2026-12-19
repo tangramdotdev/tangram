@@ -1,9 +1,8 @@
 use {
 	super::{Graph, UpdateObjectLocalArg},
-	std::collections::BTreeMap,
 	tangram_client::{
 		self as tg,
-		authorization::{Subject, Tokens, permission::object::Set},
+		authorization::{Subject, permission::object::Set},
 		object::Id,
 	},
 };
@@ -18,7 +17,6 @@ pub(super) struct Scope {
 	read: bool,
 	read_subtree: bool,
 	subtrees: usize,
-	tokens: BTreeMap<u64, Tokens>,
 }
 
 #[derive(Default)]
@@ -43,17 +41,6 @@ impl Graph {
 			subtree: root.availability.subtree,
 		};
 		self.update_push(index, subject, change);
-		if !root.tokens.is_empty() {
-			let node = self
-				.nodes
-				.get_index_mut(index)
-				.unwrap()
-				.1
-				.unwrap_object_mut();
-			let scopes = &mut node.subjects.as_mut().unwrap().pushes;
-			let scope = scopes.get_mut(subject).unwrap();
-			scope.tokens.insert(root.sequence, root.tokens.clone());
-		}
 	}
 
 	#[must_use]
@@ -62,14 +49,9 @@ impl Graph {
 	}
 
 	#[must_use]
-	pub fn try_push_authorization(&self, id: &Id, subject: &Subject) -> Option<(bool, Tokens)> {
+	pub fn try_push_authorization(&self, id: &Id, subject: &Subject) -> Option<bool> {
 		let scope = self.try_push_scope(&id.clone().into(), subject)?;
-		let mut tokens = Tokens::default();
-		for root in scope.tokens.values() {
-			tokens.inherit(root);
-		}
-
-		Some((scope.inherited, tokens))
+		Some(scope.inherited)
 	}
 
 	fn try_push_scope(&self, id: &tg::Id, subject: &Subject) -> Option<&Scope> {
@@ -161,25 +143,16 @@ impl Graph {
 		}
 	}
 
-	pub fn release_push(&mut self, id: &Id, subject: &Subject, sequence: u64, subtree: bool) {
+	pub fn release_push(&mut self, id: &Id, subject: &Subject, subtree: bool) {
 		let index = self.nodes.get_index_of(&id.clone().into()).unwrap();
-		self.release_push_reference(index, subject, Some(sequence), subtree);
+		self.release_push_reference(index, subject, subtree);
 		self.release(id);
 	}
 
-	fn release_push_reference(
-		&mut self,
-		index: usize,
-		subject: &Subject,
-		root: Option<u64>,
-		subtree: bool,
-	) {
+	fn release_push_reference(&mut self, index: usize, subject: &Subject, subtree: bool) {
 		let (id, node) = self.nodes.get_index_mut(index).unwrap();
 		let scopes = &mut node.unwrap_object_mut().subjects.as_mut().unwrap().pushes;
 		let scope = scopes.get_mut(subject).unwrap();
-		if let Some(sequence) = root {
-			scope.tokens.remove(&sequence);
-		}
 		scope.nodes -= 1;
 		if subtree {
 			scope.subtrees -= 1;
@@ -208,7 +181,7 @@ impl Graph {
 		if let Some(&child) = node.children.as_ref().unwrap().get(*next) {
 			*next += 1;
 			let subject = subject.clone();
-			self.release_push_reference(child, &subject, None, true);
+			self.release_push_reference(child, &subject, true);
 		} else {
 			self.roots.pushes.stack.pop();
 		}

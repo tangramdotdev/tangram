@@ -1,10 +1,7 @@
 use {super::*, std::collections::BTreeMap};
 
 #[test]
-fn rendering_preserves_module_tokens() {
-	let tg::command::data::Value::Value(tg::value::Data::Object(input)) = input(b"module") else {
-		panic!("expected an object argument");
-	};
+fn rendering_preserves_module_pointers() {
 	let pointer = tg::graph::data::Pointer {
 		graph: tg::graph::Id::new(b"graph"),
 		index: 0,
@@ -12,10 +9,9 @@ fn rendering_preserves_module_tokens() {
 	};
 	let module = tg::module::Data {
 		kind: tg::module::Kind::TypeScript,
-		referent: tg::Referent::with_node_and_tokens(
-			tg::module::data::Source::Edge(tg::graph::data::Edge::Pointer(pointer)),
-			input.options.tokens.clone(),
-		),
+		referent: tg::Referent::with_node(tg::module::data::Source::Edge(
+			tg::graph::data::Edge::Pointer(pointer.clone()),
+		)),
 	};
 	let arg = tg::command::data::Value::Value(tg::value::Data::Module(module));
 	let args = render_args(
@@ -29,13 +25,13 @@ fn rendering_preserves_module_tokens() {
 		panic!("expected a module argument");
 	};
 	assert_eq!(
-		module.to_data().referent.options.tokens,
-		input.options.tokens
+		module.to_data().referent.node,
+		tg::module::data::Source::Edge(tg::graph::data::Edge::Pointer(pointer))
 	);
 }
 
 #[test]
-fn rendering_preserves_each_inputs_tokens() {
+fn rendering_preserves_each_object_id() {
 	let first = input(b"first");
 	let second = input(b"second");
 	let args = vec![first.clone(), second.clone()];
@@ -60,7 +56,6 @@ fn rendering_preserves_each_inputs_tokens() {
 				panic!("expected an object argument");
 			};
 			assert_eq!(object.id(), expected.node);
-			assert_eq!(object.state().tokens(), expected.options.tokens);
 		}
 	}
 }
@@ -97,24 +92,7 @@ fn rendering_substitutes_secret_values_in_strings_and_prints_them_in_values() {
 }
 
 fn input(bytes: &[u8]) -> tg::command::data::Value {
-	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
 	let id: tg::object::Id = tg::file::Id::new(bytes).into();
-	let token = tg::authorization::Token::sign(
-		tg::authorization::Body {
-			expires_at: i64::MAX,
-			permissions: vec![tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Subtree,
-			)],
-			resource: id.clone().into(),
-			root: None,
-			subject: Some(tg::authorization::Subject::Root),
-			sync: Some(tg::sync::Id::new()),
-		},
-		&key,
-	)
-	.unwrap();
-	let mut tokens = tg::authorization::Tokens::default();
-	tokens.insert_authorization(tg::Location::Local(tg::location::Local::default()), token);
-	let referent = tg::Referent::with_node_and_tokens(id, tokens);
+	let referent = tg::Referent::with_node(id);
 	tg::command::data::Value::Value(tg::value::Data::Object(referent))
 }

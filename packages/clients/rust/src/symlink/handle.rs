@@ -28,7 +28,6 @@ impl Symlink {
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let symlink = Self::with_id(referent.node);
 		symlink.state().set_location(referent.options.location);
-		symlink.state().set_tokens(referent.options.tokens);
 
 		symlink
 	}
@@ -62,7 +61,6 @@ impl Symlink {
 	pub fn to_referent(&self) -> tg::Referent<Id> {
 		let options = tg::referent::Options {
 			location: self.state.location(),
-			tokens: self.state.collect_tokens(),
 			..tg::referent::Options::default()
 		};
 
@@ -283,7 +281,6 @@ impl Symlink {
 		};
 		if let Some(artifact) = &artifact {
 			artifact.inherit_location(self.state.location().as_ref());
-			artifact.inherit_tokens(&self.state.tokens());
 		}
 		Ok(artifact)
 	}

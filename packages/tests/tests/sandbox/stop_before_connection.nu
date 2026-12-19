@@ -8,8 +8,8 @@ let local = server spawn --config {
 }
 
 # Fill the runner, so that the next sandbox waits in the queue.
-let started = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let queued = tg sandbox create --no-tokens --cpu 1 | referent node
+let started = tg sandbox create --wait --cpu 1 | referent node
+let queued = tg sandbox create --cpu 1 | referent node
 assert equal (tg sandbox get $queued | from json | get data.status) starting
 
 # The stop ends the queued boot, and a repeated stop is also accepted.
@@ -19,5 +19,5 @@ success (tg sandbox stop $queued | complete) "a repeated stop should be accepted
 
 # Releasing the capacity does not start the stopped sandbox, so another sandbox gets the capacity.
 tg sandbox destroy --wait $started
-success (timeout 30s tg sandbox create --wait --no-tokens --cpu 1 | complete) "another sandbox should get the capacity"
+success (timeout 30s tg sandbox create --wait --cpu 1 | complete) "another sandbox should get the capacity"
 assert equal (tg sandbox get $queued | from json | get data.status) stopped

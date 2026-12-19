@@ -24,17 +24,15 @@ let artifact = artifact {
 }
 
 # Check the module in without checkout pointers, so that it is not checked out.
-let id = tg checkin --no-tokens --no-checkout-pointers ($artifact | path join 'mod.tg.ts') | referent node
+let id = tg checkin --no-checkout-pointers ($artifact | path join 'mod.tg.ts') | referent node
 
 # The first checkout writes the file, because there is no internal checkout to reflink.
 let cold_path = $tmp | path join 'cold'
 tg checkout --dependencies=false $id --path $cold_path
 assert ('user.tangram.dependencies' in (xattr_list $cold_path))
-assert ('user.tangram.token' in (xattr_list $cold_path))
 
 # Check out the file, then check it out again. This time the server reflinks it.
 tg checkout $id
 let warm_path = $tmp | path join 'warm'
 tg checkout --dependencies=false $id --path $warm_path
 assert ('user.tangram.dependencies' in (xattr_list $warm_path))
-assert ('user.tangram.token' in (xattr_list $warm_path))

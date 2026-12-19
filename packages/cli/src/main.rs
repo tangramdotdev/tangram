@@ -39,8 +39,6 @@ struct Args {
 enum Command {
 	Archive(tangram_cli_archive::Args),
 
-	Authorization(tangram_cli_authorization::Args),
-
 	Availability(tangram_cli_availability::Args),
 
 	#[usage(visible_alias = "b")]
@@ -488,12 +486,6 @@ fn finish_internal_command(cli: &Cli, result: tg::Result<()>) -> std::process::E
 async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 	match command {
 		Command::Archive(args) => tangram_cli_archive::run(cli, args).boxed_local().await,
-
-		Command::Authorization(args) => {
-			tangram_cli_authorization::run(cli, args)
-				.boxed_local()
-				.await
-		},
 
 		Command::Availability(args) => tangram_cli_availability::run(cli, args).boxed_local().await,
 

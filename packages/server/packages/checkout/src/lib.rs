@@ -284,10 +284,7 @@ impl Component {
 			.iter()
 			.map(|named| {
 				let permission = Self::named_checkout_permission(&named.id)?;
-				let resource = tg::Referent::with_node_and_tokens(
-					tg::Selector::Id(named.id.clone()),
-					node.options.tokens.clone(),
-				);
+				let resource = tg::Referent::with_node(tg::Selector::Id(named.id.clone()));
 				let permissions = tg::authorization::permission::Set::from_permission(permission);
 
 				Ok::<_, tg::Error>((resource, permissions))
@@ -349,15 +346,14 @@ impl Component {
 				&& let Ok(target_artifact) = tg::artifact::Id::try_from(target.clone())
 			{
 				let id = tg::tag::Id::try_from(named_node.id.clone())?;
-				let token = session
+				session
 					.server
 					.components
 					.get
-					.create_tag_target_token(session, &id, target, &node.options.tokens)
+					.cache_tag_target_permissions(session, &id, target)
 					.await?;
 				let options = tg::referent::Options {
 					location: node.options.location.clone(),
-					tokens: tg::authorization::Tokens::with_authorization(token),
 					..Default::default()
 				};
 				Some(tg::Referent::new(target_artifact, options))

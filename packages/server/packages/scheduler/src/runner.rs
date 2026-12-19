@@ -986,7 +986,6 @@ impl SchedulerState {
 					let arg = tg::process::signal::post::Arg {
 						location: None,
 						signal: tg::process::Signal::SIGKILL,
-						tokens: tg::authorization::Tokens::default(),
 					};
 					let result = scheduler
 						.server

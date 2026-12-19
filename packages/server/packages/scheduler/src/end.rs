@@ -180,7 +180,6 @@ impl Scheduler {
 			let now = self.server.clock.unix_timestamp();
 			let mut data = data;
 			data.location = None;
-			data.tokens = tg::authorization::Tokens::default();
 			let put = tangram_index::sandbox::put::Arg {
 				account,
 				created_at,

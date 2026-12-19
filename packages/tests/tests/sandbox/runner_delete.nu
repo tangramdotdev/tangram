@@ -15,7 +15,7 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
 }
 
-let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create | referent node
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 tg --url $remote.url --token $root_token runner delete $created.data.id
 

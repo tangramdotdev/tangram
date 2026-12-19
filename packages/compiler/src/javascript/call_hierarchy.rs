@@ -14,7 +14,7 @@ impl Project {
 			let output = service
 				.provide_prepare_call_hierarchy(
 					context,
-					&self.uri(&arg.module),
+					&Self::uri(&arg.module),
 					position(arg.position),
 				)
 				.map_err(|error| {
@@ -22,12 +22,7 @@ impl Project {
 				})?;
 			let items = output
 				.call_hierarchy_items
-				.map(|items| {
-					items
-						.into_iter()
-						.map(|item| self.hierarchy_item(item))
-						.collect()
-				})
+				.map(|items| items.into_iter().map(Self::hierarchy_item).collect())
 				.transpose()?;
 			let output = call_hierarchy::PrepareOutput { items };
 
@@ -43,7 +38,7 @@ impl Project {
 			let prepared = service
 				.provide_prepare_call_hierarchy(
 					context,
-					&self.uri(&arg.module),
+					&Self::uri(&arg.module),
 					position(arg.position),
 				)
 				.map_err(|error| {
@@ -57,7 +52,7 @@ impl Project {
 						tg::error!(!error, "failed to get the incoming javascript calls")
 					})?;
 				for call in output.call_hierarchy_incoming_calls.unwrap_or_default() {
-					let from = self.hierarchy_item(call.from)?;
+					let from = Self::hierarchy_item(call.from)?;
 					let from_ranges = call.from_ranges.into_iter().map(range).collect();
 					let call = call_hierarchy::IncomingCall { from, from_ranges };
 					calls.push(call);
@@ -78,7 +73,7 @@ impl Project {
 			let prepared = service
 				.provide_prepare_call_hierarchy(
 					context,
-					&self.uri(&arg.module),
+					&Self::uri(&arg.module),
 					position(arg.position),
 				)
 				.map_err(|error| {
@@ -93,7 +88,7 @@ impl Project {
 					})?;
 				for call in output.call_hierarchy_outgoing_calls.unwrap_or_default() {
 					let from_ranges = call.from_ranges.into_iter().map(range).collect();
-					let to = self.hierarchy_item(call.to)?;
+					let to = Self::hierarchy_item(call.to)?;
 					let call = call_hierarchy::OutgoingCall { from_ranges, to };
 					calls.push(call);
 				}
@@ -105,12 +100,12 @@ impl Project {
 		})
 	}
 
-	fn hierarchy_item(&self, item: native::CallHierarchyItem) -> tg::Result<call_hierarchy::Item> {
+	fn hierarchy_item(item: native::CallHierarchyItem) -> tg::Result<call_hierarchy::Item> {
 		let location = native::Location {
 			range: item.range,
 			uri: item.uri,
 		};
-		let location = self.location(&location)?;
+		let location = Self::location(&location)?;
 		let kind = script_element_kind(item.kind)?.to_owned();
 		let selection = range(item.selection_range);
 		let data = Some(call_hierarchy::ItemData {

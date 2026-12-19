@@ -239,7 +239,6 @@ where
 		id: None,
 		location,
 		streams: vec![tg::process::stdio::Stream::Stdin],
-		tokens: tg::authorization::Tokens::default(),
 	};
 	let input = stream::once(stdin_stream(raw))
 		.try_flatten()
@@ -361,7 +360,6 @@ where
 		size: None,
 		streams,
 		timeout: None,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	let process = tg::Either::Left(nonce);
 	let Some(stream) = instance.try_read_process_stdio_all(&process, arg).await? else {
@@ -426,7 +424,6 @@ where
 		let arg = tg::process::tty::size::put::Arg {
 			location: location.clone(),
 			size,
-			tokens: tg::authorization::Tokens::default(),
 		};
 		instance
 			.set_process_tty_size(&process, arg)

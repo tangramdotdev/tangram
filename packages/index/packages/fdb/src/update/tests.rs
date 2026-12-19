@@ -348,7 +348,7 @@ async fn permission_updates_propagate_through_a_batch() {
 				let subtree = tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Subtree,
 				);
-				assert!(permissions[0].contains(&subtree));
+				assert!(permissions[0].permissions.contains(&subtree));
 				return;
 			}
 		}

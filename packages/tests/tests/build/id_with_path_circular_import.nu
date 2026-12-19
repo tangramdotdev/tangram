@@ -15,7 +15,7 @@ let path = artifact {
 		export function a() { return 42; }
 	',
 }
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 let output = tg build $"($id)?get=./file.tg.ts" | complete
 success $output
 snapshot $output.stdout '

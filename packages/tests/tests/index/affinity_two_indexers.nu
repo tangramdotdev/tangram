@@ -31,8 +31,8 @@ let command = tg --url $a.url --token $root_token build $id | str trim
 
 # Create sandboxes, run a process in each, and stop and destroy them.
 for _ in 0..3 {
-	let sandbox = tg --url $a.url --token $root_token sandbox create --wait --no-tokens | referent node
-	let output = tg --url $a.url --token $root_token run --no-tokens $'--sandbox=($sandbox)' $command | complete
+	let sandbox = tg --url $a.url --token $root_token sandbox create --wait | referent node
+	let output = tg --url $a.url --token $root_token run $'--sandbox=($sandbox)' $command | complete
 	success $output "the run should succeed"
 	assert ($output.stdout | str contains 'hello') "the run should print its output"
 	tg --url $a.url --token $root_token sandbox stop --wait $sandbox

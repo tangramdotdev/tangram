@@ -10,7 +10,7 @@ let local = server spawn --directory $server_path --config { vfs: true }
 vfs assert_mounted $server_path
 let root = vfs store_path $server_path
 
-let file = tg put --no-tokens 'tg.file("member")' | referent node
+let file = tg put 'tg.file("member")' | referent node
 tg tag put --create-ancestors .team/member $file
 let group = $root | path join '.team'
 assert equal (open --raw ($group | path join 'member')) 'member'

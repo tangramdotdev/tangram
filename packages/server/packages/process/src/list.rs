@@ -190,13 +190,12 @@ impl Component {
 					location: Some(location.clone()),
 					metadata: None,
 					permissions: tg::authorization::permission::process::Set::empty(),
-					tokens: tg::authorization::Tokens::default(),
 				};
 				Some(output)
 			})
 			.collect::<Vec<_>>();
 
-		// Keep the processes the session may read, and add a read token to each.
+		// Keep the processes the session may read.
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
@@ -218,14 +217,6 @@ impl Component {
 		for (mut output, permissions) in std::iter::zip(data, authorizations) {
 			if !permissions.permissions.contains(permission) {
 				continue;
-			}
-			if let Some(token) = session
-				.server
-				.components
-				.authorization
-				.create_read_token(session, &output.id.clone().into())?
-			{
-				output.tokens.insert_local_authorization(token);
 			}
 			output.permissions = tg::authorization::permission::process::Set::NODE;
 			authorized.push(output);
@@ -282,17 +273,7 @@ impl Component {
 		let mut page = Page::try_from(output)?;
 		for output in &mut page.data {
 			Self::cache_remote_process_permissions(session, output, true).await;
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut output.tokens,
-					Some(&mut output.location),
-					&location,
-					false,
-				)?;
+			output.location = Some(location.clone());
 		}
 		Ok(page)
 	}
@@ -353,17 +334,7 @@ impl Component {
 		let mut page = Page::try_from(output)?;
 		for output in &mut page.data {
 			Self::cache_remote_process_permissions(session, output, trusted).await;
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut output.tokens,
-					Some(&mut output.location),
-					&location,
-					trusted,
-				)?;
+			output.location = Some(location.clone());
 		}
 
 		Ok(page)
@@ -449,7 +420,6 @@ fn item(output: tg::process::get::Output, expand: bool) -> tg::process::list::It
 	}
 	let options = tg::referent::Options {
 		location: output.location,
-		tokens: output.tokens,
 		..Default::default()
 	};
 	let referent = tg::Referent {

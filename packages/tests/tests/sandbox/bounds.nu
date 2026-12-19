@@ -14,7 +14,7 @@ let local = server spawn --directory $directory --config {
 	},
 }
 
-let sandbox = tg sandbox create --wait --no-tokens --no-ttl --cpu-min 0.25 --cpu-max 1 | referent node
+let sandbox = tg sandbox create --wait --no-ttl --cpu-min 0.25 --cpu-max 1 | referent node
 
 # Keep the sandbox idle for 200 real milliseconds, because usage is charged for real elapsed time, and the reservation of the 0.25 CPU minimum must reach 50 CPU-milliseconds.
 sleep 200ms

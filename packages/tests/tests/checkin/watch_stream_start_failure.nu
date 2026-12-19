@@ -22,7 +22,7 @@ for existing_watch in [false true] {
 	let external = $path | path join external
 	let package = $path | path join package
 	if $existing_watch {
-		tg checkin --no-tokens $package --watch | ignore
+		tg checkin $package --watch | ignore
 	}
 
 	# Watch for the existing watch to apply the edit of the root module.
@@ -49,15 +49,15 @@ for existing_watch in [false true] {
 		checkpoint wait $event | ignore
 		checkpoint unwatch $event
 	}
-	let first = tg checkin --no-tokens $package --no-watch | referent node
-	let watched = tg checkin --no-tokens $package --watch | referent node
+	let first = tg checkin $package --no-watch | referent node
+	let watched = tg checkin $package --watch | referent node
 	assert ($watched == $first) "the watched checkin should include the expanded imports"
 
 	# Edit the root module while the stream cannot start.
 	$"($imports)\nexport default \(\) => \"two\";\n" | save --force ($package | path join tangram.ts)
-	let plain = tg checkin --no-tokens $package --no-watch | referent node
+	let plain = tg checkin $package --no-watch | referent node
 	assert ($plain != $first) "the edit should change the checked in package"
-	let watched = tg checkin --no-tokens $package --watch | referent node
+	let watched = tg checkin $package --watch | referent node
 	assert ($watched == $plain) "the watched checkin should reflect the edit while the stream cannot start"
 
 	# Remove the extra modules and imports so the stream can start again.
@@ -65,16 +65,16 @@ for existing_watch in [false true] {
 		rm ($package | path join $name)
 	}
 	$source | save --force ($package | path join tangram.ts)
-	let recovered = tg checkin --no-tokens $package --watch | referent node
-	assert equal $recovered (tg checkin --no-tokens $package --no-watch | referent node) "the recovered checkin should reflect the reduced imports"
+	let recovered = tg checkin $package --watch | referent node
+	assert equal $recovered (tg checkin $package --no-watch | referent node) "the recovered checkin should reflect the reduced imports"
 
 	# Edit the remaining external dependency after recovery, and wait for the watch to apply the edit.
 	let event = checkpoint watch watch.event --params { path: ($external | path join '0.txt') }
 	'after the recovery' | save --force ($external | path join '0.txt')
 	checkpoint wait $event | ignore
 	checkpoint unwatch $event
-	let plain = tg checkin --no-tokens $package --no-watch | referent node
+	let plain = tg checkin $package --no-watch | referent node
 	assert ($plain != $recovered) "the external edit should change the recovered package"
-	let watched = tg checkin --no-tokens $package --watch | referent node
+	let watched = tg checkin $package --watch | referent node
 	assert ($watched == $plain) "the recovered watch should reflect the external edit"
 }

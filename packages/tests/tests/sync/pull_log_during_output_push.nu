@@ -44,23 +44,20 @@ let push_watch = (
 )
 
 # Start the build and wait for it to reach its outcome sync.
-let process = tg --url $alice_local.url build --no-tokens --detach --remote --user $alice.user.id $path | referent node
+let process = tg --url $alice_local.url build --detach --remote --user $alice.user.id $path | referent node
 let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $push_watch | complete
 success $output "the build should reach its outcome sync"
 
-# Finish includes a log referent with the authorization token for the pending sync.
+# Wait for the process to finish.
 timeout 30s tg --url $alice_local.url wait $process | ignore
 tg --url $remote.url --token $alice.token index
-let output = tg --url $remote.url --token $alice.token get $process | from json
-let log = $output.log
-assert ($log =~ 'tokens\[') "the log referent should carry the authorization token for the sync"
 
-# Bob obtains a log referent using node permission while the outcome sync is held.
+# Bob reads the log while the push is held.
 tg --url $remote.url --token $alice.token grant $bob.user.id process_node $process
-tg --url $bob_local.url index
+tg --url $remote.url --token $alice.token grant $bob.user.id process_node_log_objects $process
+tg --url $remote.url --token $alice.token index --database
 let output = tg --url $bob_local.url get --remote $process | from json
 let log = $output.log
-assert ($log =~ 'tokens\[') "node permission should preserve the stored authorization token for the sync"
 let pull = job spawn {
 	let job_id = job id
 	let output = tg --url $bob_local.url pull $log | complete

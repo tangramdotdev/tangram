@@ -81,7 +81,7 @@ let path = artifact {
 };
 
 # Run a remote build
-let id = tg build --no-tokens --remote --detach $path | referent node
+let id = tg build --remote --detach $path | referent node
 
 # Wait for every runner to hold a finishing child, which proves that the children run concurrently, and then let them finish.
 $finish_watches | par-each { |watch| checkpoint wait $watch } | ignore

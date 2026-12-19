@@ -25,8 +25,8 @@ for firewall in [nft iptables] {
 			runner: { backend: { kind: builtin }, sandbox_pool_size: 0 },
 			sandbox: { network: { firewall: $firewall } },
 		}
-		let sandbox = tg --url $server.url sandbox create --no-tokens --no-ttl --network --port 127.0.0.1::8080 ...$mounts | referent node
-		let process = tg --url $server.url spawn --no-tokens $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c $script $name | referent node
+		let sandbox = tg --url $server.url sandbox create --no-ttl --network --port 127.0.0.1::8080 ...$mounts | referent node
+		let process = tg --url $server.url spawn $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c $script $name | referent node
 		let output = timeout 30s tg --url $server.url log --no-timeout --length 6 $process | complete
 		success $output 'the listener should start'
 		assert equal $output.stdout "ready\n"

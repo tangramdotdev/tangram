@@ -67,14 +67,6 @@ pub struct Options {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub tag: Option<tg::Specifier>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 5,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 impl<T> Referent<T> {
@@ -87,23 +79,6 @@ impl<T> Referent<T> {
 			node,
 			options: Options::default(),
 		}
-	}
-
-	#[must_use]
-	pub fn with_node_and_local_tokens(
-		node: T,
-		tokens: impl IntoIterator<Item = tg::authorization::Token>,
-	) -> Self {
-		Self::with_node_and_tokens(node, tg::authorization::Tokens::with_authorization(tokens))
-	}
-
-	#[must_use]
-	pub fn with_node_and_tokens(node: T, tokens: tg::authorization::Tokens) -> Self {
-		let options = Options {
-			tokens,
-			..Default::default()
-		};
-		Self::new(node, options)
 	}
 
 	pub fn node(&self) -> &T {
@@ -139,14 +114,6 @@ impl<T> Referent<T> {
 		self.options.tag.as_ref()
 	}
 
-	pub fn local_tokens(&self) -> &[tg::authorization::Token] {
-		self.options.tokens.local_authorization()
-	}
-
-	pub fn tokens(&self) -> &tg::authorization::Tokens {
-		&self.options.tokens
-	}
-
 	pub fn replace<U>(self, node: U) -> (tg::Referent<U>, T) {
 		(
 			tg::Referent {
@@ -176,23 +143,12 @@ impl<T> Referent<T> {
 	}
 
 	#[must_use]
-	pub fn without_token(&self) -> Self
+	pub fn without_location(&self) -> Self
 	where
 		T: Clone,
 	{
 		let mut referent = self.clone();
-		referent.options.tokens.clear();
-
-		referent
-	}
-
-	#[must_use]
-	pub fn without_location_and_tokens(&self) -> Self
-	where
-		T: Clone,
-	{
-		let mut referent = self.clone();
-		referent.options.clear_location_and_tokens();
+		referent.options.clear_location();
 
 		referent
 	}
@@ -235,23 +191,9 @@ where
 }
 
 impl Options {
-	/// Clear the location and tokens.
-	pub fn clear_location_and_tokens(&mut self) {
+	/// Clear the location.
+	pub fn clear_location(&mut self) {
 		self.location = None;
-		self.tokens.clear();
-	}
-
-	/// Clear the location and every token except the local authorization tokens with a subject.
-	pub fn clear_location_and_tokens_except_sync(&mut self) {
-		let authorization = self
-			.tokens
-			.local_authorization()
-			.iter()
-			.filter(|token| token.body.sync.is_some())
-			.cloned()
-			.collect::<Vec<_>>();
-		self.location = None;
-		self.tokens = tg::authorization::Tokens::with_authorization(authorization);
 	}
 
 	pub fn with_path(path: impl Into<PathBuf>) -> Self {
@@ -262,12 +204,10 @@ impl Options {
 			path: Some(path.into()),
 			store: None,
 			tag: None,
-			tokens: tg::authorization::Tokens::default(),
 		}
 	}
 
 	pub fn inherit(&mut self, parent: &Options) {
-		self.tokens.inherit(&parent.tokens);
 		if self.location.is_none() {
 			self.location.clone_from(&parent.location);
 		}
@@ -361,70 +301,20 @@ mod tests {
 	use crate::prelude::*;
 
 	#[test]
-	fn location_and_tokens_roundtrip() {
+	fn location_roundtrip() {
 		let id: tg::file::Id = "fil_010000000000000000000000000000000000000000000000000000"
 			.parse()
 			.unwrap();
-		let token = tg::authorization::Token {
-			body: tg::authorization::token::Body {
-				expires_at: i64::MAX,
-				permissions: vec![tg::authorization::Permission::Object(
-					tg::authorization::permission::object::Permission::Subtree,
-				)],
-				resource: id.clone().into(),
-				root: None,
-				subject: None,
-				sync: None,
-			},
-			secret_id: 0,
-			signature: vec![0; 16],
-		};
 		let remote = tg::Location::Remote(tg::location::Remote {
 			name: "default".into(),
 			region: None,
 		});
-		let mut tokens = tg::authorization::Tokens::default();
-		tokens.insert_local_authorization(token.clone());
-		tokens.insert_authorization(remote.clone(), token.clone());
-		let sync = tg::authorization::Token {
-			body: tg::authorization::Body {
-				expires_at: i64::MAX,
-				permissions: vec![tg::authorization::Permission::Object(
-					tg::authorization::permission::object::Permission::Subtree,
-				)],
-				resource: id.clone().into(),
-				root: None,
-				subject: Some(tg::authorization::Subject::Root),
-				sync: Some(tg::sync::Id::new()),
-			},
-			secret_id: 0,
-			signature: vec![0; 16],
-		};
-		tokens.insert_authorization(
-			tg::Location::Local(tg::location::Local::default()),
-			sync.clone(),
-		);
-		tokens.insert_authorization(remote.clone(), sync);
-		let mut other = token;
-		other.body.permissions = vec![tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Node,
-		)];
-		other.body.expires_at = 100;
-		tokens.insert_local_authorization(other.clone());
-		tokens.insert_authorization(remote.clone(), other.clone());
-		for index in 0..100 {
-			let mut token = other.clone();
-			token.body.resource = tg::file::Id::new(format!("file{index}").as_bytes()).into();
-			tokens.insert_local_authorization(token);
-		}
 		let options = tg::referent::Options {
 			location: Some(remote),
-			tokens,
 			..tg::referent::Options::default()
 		};
 		let referent = tg::Referent::new(id, options);
 		let string = referent.to_string();
-		assert!(string.len() > tangram_uri::builder::QUERY_PARAMS_LENGTH_THRESHOLD);
 		let parsed: tg::Referent<tg::file::Id> = string.parse().unwrap();
 
 		assert_eq!(referent, parsed);
@@ -434,8 +324,7 @@ mod tests {
 		let bytes = tangram_serialize::to_vec(&referent).unwrap();
 		let parsed: tg::Referent<tg::file::Id> = tangram_serialize::from_slice(&bytes).unwrap();
 		assert_eq!(referent, parsed);
-		let referent = referent.without_location_and_tokens();
+		let referent = referent.without_location();
 		assert!(referent.options.location.is_none());
-		assert!(referent.options.tokens.is_empty());
 	}
 }

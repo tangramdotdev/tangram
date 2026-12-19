@@ -23,8 +23,8 @@ let path = artifact {
 }
 
 # Build.
-let id = tg --url $local_one.url checkin --no-tokens $path | referent node
-let output_id = tg --url $local_one.url build --no-tokens $id
+let id = tg --url $local_one.url checkin $path | referent node
+let output_id = tg --url $local_one.url build $id
 print 'first build succeeded'
 
 # Push the tag.
@@ -32,7 +32,7 @@ tg --url $local_one.url tag -p test-pkg/1.0.0 $id
 tg --url $local_one.url push --group-children test-pkg
 
 # Build from the tag. This should pull the artifact from the remote.
-let output_two_id = tg --url $local_two.url build --no-tokens test-pkg/1.0.0
+let output_two_id = tg --url $local_two.url build test-pkg/1.0.0
 
 # Verify the objects are the same.
 let output_id = $output_id | str trim

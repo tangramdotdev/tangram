@@ -23,7 +23,7 @@ let output = tg build $path | from json
 assert equal $output (0..<$count | math sum)
 
 # Check out the package.
-let id = tg checkin --no-tokens $path
+let id = tg checkin $path
 let checkout = $path | path dirname | path join 'checkout'
 tg checkout $id --path $checkout | ignore
 assert equal (ls $checkout | where name =~ 'module_' | length) $count

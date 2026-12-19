@@ -1,4 +1,4 @@
-"""Module descriptors, sources, and authorization-bearing referents."""
+"""Module descriptors, sources, and referents."""
 
 from __future__ import annotations
 
@@ -100,19 +100,12 @@ class Module:
             return edge_string(value)
 
     def to_referent(self) -> Referent[ModuleSource]:
-        from . import authorization
 
         options: ReferentOptions = {**(self.referent.options or {})}
-        options["tokens"] = {
-            location: list(entry)
-            for location, entry in (options.get("tokens") or {}).items()
-        }
-        tokens = options["tokens"] or {}
+
         for child in self.children():
             child_options = child.to_referent().options or {}
-            options["tokens"] = authorization.Tokens.Data.inherit(
-                tokens, child_options.get("tokens") or {}, child.id
-            )
+
             if options.get("location") is None:
                 options["location"] = child_options.get("location")
         return Referent(self.referent.node, options)
@@ -188,21 +181,16 @@ class Module:
             Object.inherit_location(
                 child, (self.referent.options or {}).get("location")
             )
-            Object.inherit_tokens(
-                child, (self.referent.options or {}).get("tokens") or {}
-            )
-        return children
 
-    def without_token(self) -> Self:
-        return type(self)(self.kind, self.referent.without_token())
+        return children
 
     @staticmethod
     def data_children(data):
         return Module.Data.children(data)
 
     @staticmethod
-    def data_without_location_and_tokens(data):
-        return Module.Data.without_location_and_tokens(data)
+    def data_without_location(data):
+        return Module.Data.without_location(data)
 
     class Data:
         @staticmethod
@@ -226,13 +214,13 @@ class Module:
             return children
 
         @staticmethod
-        def without_location_and_tokens(data):
+        def without_location(data):
             referent = (
                 Referent.from_data_string(data["referent"])
                 if isinstance(data["referent"], str)
                 else Referent.from_data(data["referent"])
             )
-            referent = referent.without_location_and_tokens()
+            referent = referent.without_location()
             output = (
                 referent.to_data_string()
                 if isinstance(data["referent"], str)
@@ -262,8 +250,8 @@ class Module:
                 return Module.Data.children(data["module"])
 
             @staticmethod
-            def without_location_and_tokens(data):
+            def without_location(data):
                 return {
                     **data,
-                    "module": Module.Data.without_location_and_tokens(data["module"]),
+                    "module": Module.Data.without_location(data["module"]),
                 }

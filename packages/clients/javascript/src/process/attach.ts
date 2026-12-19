@@ -39,7 +39,6 @@ export class Connection {
 						: tg.Location.Arg.fromLocation(output.location),
 				mode: "run",
 				process: output.process,
-				tokens: output.tokens ?? {},
 			};
 			this.#opening = Session.open(arg).then(({ connection: session }) => {
 				if (this.#closed) {
@@ -172,7 +171,6 @@ export async function attach<O extends tg.Value>(
 		location: options.location ?? null,
 		mode: "run",
 		process: id,
-		tokens: options.tokens ?? {},
 	});
 	return new tg.Process<O>({
 		connection,
@@ -185,7 +183,6 @@ export async function attach<O extends tg.Value>(
 		stderr: new tg.Process.Stdio.Reader({ stream: "stderr" }),
 		stdin: new tg.Process.Stdio.Writer({ stream: "stdin" }),
 		stdout: new tg.Process.Stdio.Reader({ stream: "stdout" }),
-		tokens: output.tokens ?? {},
 	});
 }
 

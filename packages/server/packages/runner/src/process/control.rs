@@ -849,7 +849,6 @@ impl Component {
 			id: Some(open),
 			location: Some(location.clone().into()),
 			streams: streams.clone(),
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let result = session
 			.try_write_process_stdio(&tg::Either::Right(id.clone()), arg, input)

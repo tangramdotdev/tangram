@@ -12,7 +12,7 @@ let local = server spawn --name local --config {
 
 # Push an object.
 let idle = checkpoint watch http.connection.idle --url $remote.url
-let a = tg put --no-tokens 'tg.file("a")' | referent node
+let a = tg put 'tg.file("a")' | referent node
 let output = tg push $a | complete
 success $output
 success (tg --url $remote.url get $a --local | complete) "the first object should be present on the remote"
@@ -22,7 +22,7 @@ checkpoint pass $idle
 checkpoint unwatch $idle
 
 # Push another object over the stale connection.
-let b = tg put --no-tokens 'tg.file("b")' | referent node
+let b = tg put 'tg.file("b")' | referent node
 let output = tg push $b | complete
 success $output
 success (tg --url $remote.url get $b --local | complete) "the second object should be present on the remote"

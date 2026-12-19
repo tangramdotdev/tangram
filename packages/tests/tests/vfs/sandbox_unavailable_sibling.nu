@@ -5,9 +5,9 @@ vfs skip_unless_supported
 
 # A sandbox reads an entry of an input directory through the VFS while a sibling that it does not read is unavailable.
 let source = server spawn --name source
-let missing = tg --url $source.url put --no-tokens 'tg.file("missing\n")' | referent node
+let missing = tg --url $source.url put 'tg.file("missing\n")' | referent node
 let local = server spawn --name local --config { vfs: true }
-let directory = tg put --no-tokens ('tg.directory({ "missing": ' + $missing + ', "present": tg.file("hello\n") })') | referent node
+let directory = tg put ('tg.directory({ "missing": ' + $missing + ', "present": tg.file("hello\n") })') | referent node
 let module = artifact {
 	tangram.ts: '
 		export default (directory: tg.Directory) => tg.command({

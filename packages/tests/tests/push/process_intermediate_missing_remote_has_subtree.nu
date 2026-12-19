@@ -48,7 +48,7 @@ def test [...args] {
 	}
 
 	# Build the module on the dummy server.
-	let process_a_id = tg --url $local_source.url build --no-tokens --detach $path | referent node
+	let process_a_id = tg --url $local_source.url build --detach $path | referent node
 
 	# Wait for the process to finish.
 	tg --url $local_source.url wait $process_a_id
@@ -93,47 +93,47 @@ def test [...args] {
 	let blob_d_id = $output_d_children | get 0
 
 	# Put process A to the local server (local has A).
-	tg --url $local_source.url get $process_a_id | tg --url $local.url put --no-tokens --id $process_a_id | referent node
+	tg --url $local_source.url get $process_a_id | tg --url $local.url put --id $process_a_id | referent node
 
 	# Push module A and its descendants to the local server.
-	tg --url $local_source.url push $module_a_id --remote=fixture-local --no-tokens
+	tg --url $local_source.url push $module_a_id --remote=fixture-local
 
 	# Put output A to the local server (which is the same as output B, C, D since they pass through).
-	tg --url $local_source.url get --bytes $output_a_id | tg --url $local.url put --no-tokens --bytes --kind fil | referent node
-	tg --url $local_source.url get --bytes $blob_d_id | tg --url $local.url put --no-tokens --bytes --kind blob | referent node
+	tg --url $local_source.url get --bytes $output_a_id | tg --url $local.url put --bytes --kind fil | referent node
+	tg --url $local_source.url get --bytes $blob_d_id | tg --url $local.url put --bytes --kind blob | referent node
 
 	# Put log A to the local server.
-	tg --url $local_source.url push $log_a_id --remote=fixture-local --no-tokens
+	tg --url $local_source.url push $log_a_id --remote=fixture-local
 
 	# Local does NOT have process B (the intermediate process is missing locally).
 
 	# Put process B, C, and D to the remote server (remote has everything from B downward).
-	tg --url $local_source.url get $process_b_id | tg --url $remote.url put --no-tokens --id $process_b_id | referent node
+	tg --url $local_source.url get $process_b_id | tg --url $remote.url put --id $process_b_id | referent node
 
 	# Push module B and its descendants to the remote server.
-	tg --url $local_source.url push $module_b_id --remote=fixture-remote --no-tokens
+	tg --url $local_source.url push $module_b_id --remote=fixture-remote
 
 	# Put output B to the remote server.
-	tg --url $local_source.url get --bytes $output_b_id | tg --url $remote.url put --no-tokens --bytes --kind fil | referent node
+	tg --url $local_source.url get --bytes $output_b_id | tg --url $remote.url put --bytes --kind fil | referent node
 
 	# Put process C and D to the remote server.
-	tg --url $local_source.url get $process_c_id | tg --url $remote.url put --no-tokens --id $process_c_id | referent node
-	tg --url $local_source.url get $process_d_id | tg --url $remote.url put --no-tokens --id $process_d_id | referent node
+	tg --url $local_source.url get $process_c_id | tg --url $remote.url put --id $process_c_id | referent node
+	tg --url $local_source.url get $process_d_id | tg --url $remote.url put --id $process_d_id | referent node
 
 	# Push modules C and D and their descendants to the remote server.
-	tg --url $local_source.url push $module_c_id --remote=fixture-remote --no-tokens
+	tg --url $local_source.url push $module_c_id --remote=fixture-remote
 
-	tg --url $local_source.url push $module_d_id --remote=fixture-remote --no-tokens
+	tg --url $local_source.url push $module_d_id --remote=fixture-remote
 
 	# Put outputs C and D to the remote server.
-	tg --url $local_source.url get --bytes $output_c_id | tg --url $remote.url put --no-tokens --bytes --kind fil | referent node
-	tg --url $local_source.url get --bytes $output_d_id | tg --url $remote.url put --no-tokens --bytes --kind fil | referent node
-	tg --url $local_source.url get --bytes $blob_d_id | tg --url $remote.url put --no-tokens --bytes --kind blob | referent node
+	tg --url $local_source.url get --bytes $output_c_id | tg --url $remote.url put --bytes --kind fil | referent node
+	tg --url $local_source.url get --bytes $output_d_id | tg --url $remote.url put --bytes --kind fil | referent node
+	tg --url $local_source.url get --bytes $blob_d_id | tg --url $remote.url put --bytes --kind blob | referent node
 
 	# Put logs B, C, D to the remote server.
-	tg --url $local_source.url push $log_b_id --remote=fixture-remote --no-tokens
-	tg --url $local_source.url push $log_c_id --remote=fixture-remote --no-tokens
-	tg --url $local_source.url push $log_d_id --remote=fixture-remote --no-tokens
+	tg --url $local_source.url push $log_b_id --remote=fixture-remote
+	tg --url $local_source.url push $log_c_id --remote=fixture-remote
+	tg --url $local_source.url push $log_d_id --remote=fixture-remote
 
 	# Confirm process B is not on the local server.
 	let output = tg --url $local.url get $process_b_id | complete
@@ -158,34 +158,34 @@ def test [...args] {
 	tg --url $remote.url index
 
 	# Confirm process A is on the remote and the same.
-	let source_process_a = tg --url $local_source.url get $process_a_id --no-tokens --pretty
-	let remote_process_a = tg --url $remote.url get $process_a_id --no-tokens --pretty
+	let source_process_a = tg --url $local_source.url get $process_a_id --pretty
+	let remote_process_a = tg --url $remote.url get $process_a_id --pretty
 	assert equal $source_process_a $remote_process_a
 
 	# Confirm process B is on the remote and the same.
-	let source_process_b = tg --url $local_source.url get $process_b_id --no-tokens --pretty
-	let remote_process_b = tg --url $remote.url get $process_b_id --no-tokens --pretty
+	let source_process_b = tg --url $local_source.url get $process_b_id --pretty
+	let remote_process_b = tg --url $remote.url get $process_b_id --pretty
 	assert equal $source_process_b $remote_process_b
 
 	# Confirm process C is on the remote and the same.
-	let source_process_c = tg --url $local_source.url get $process_c_id --no-tokens --pretty
-	let remote_process_c = tg --url $remote.url get $process_c_id --no-tokens --pretty
+	let source_process_c = tg --url $local_source.url get $process_c_id --pretty
+	let remote_process_c = tg --url $remote.url get $process_c_id --pretty
 	assert equal $source_process_c $remote_process_c
 
 	# Confirm process D is on the remote and the same.
-	let source_process_d = tg --url $local_source.url get $process_d_id --no-tokens --pretty
-	let remote_process_d = tg --url $remote.url get $process_d_id --no-tokens --pretty
+	let source_process_d = tg --url $local_source.url get $process_d_id --pretty
+	let remote_process_d = tg --url $remote.url get $process_d_id --pretty
 	assert equal $source_process_d $remote_process_d
 
 	# Confirm all command inputs are on the remote.
-	tg --url $remote.url get $module_a_id --no-tokens --pretty
-	tg --url $remote.url get $module_b_id --no-tokens --pretty
-	tg --url $remote.url get $module_c_id --no-tokens --pretty
-	tg --url $remote.url get $module_d_id --no-tokens --pretty
+	tg --url $remote.url get $module_a_id --pretty
+	tg --url $remote.url get $module_b_id --pretty
+	tg --url $remote.url get $module_c_id --pretty
+	tg --url $remote.url get $module_d_id --pretty
 
 	# Confirm all outputs are on the remote.
-	tg --url $remote.url get $output_a_id --no-tokens --pretty
-	tg --url $remote.url get $output_d_id --no-tokens --pretty
+	tg --url $remote.url get $output_a_id --pretty
+	tg --url $remote.url get $output_d_id --pretty
 }
 
 test "--eager"

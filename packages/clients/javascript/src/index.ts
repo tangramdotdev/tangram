@@ -2,7 +2,7 @@ export { Config } from "./config.ts";
 import { Args } from "./args.ts";
 import { Artifact } from "./artifact.ts";
 import { assert, todo, unimplemented, unreachable } from "./assert.ts";
-import { Authorization } from "./authorization.ts";
+
 import { Blob, blob } from "./blob.ts";
 import {
 	type ArchiveFormat,
@@ -84,8 +84,6 @@ export type {
 	UnresolvedArgs,
 	ValueOrMaybeMutationMap,
 };
-
-export { Authorization };
 
 export type { Checkin } from "./client/checkin.ts";
 export type { Checkout } from "./client/checkout.ts";

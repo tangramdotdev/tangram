@@ -50,19 +50,19 @@ let path = artifact {
 	'
 }
 
-let id = tg --url $local.url build --wait --no-tokens --remote --detach $path | referent node
-let started = tg --url $remote.url --token $root_token get --no-tokens $id | from json
+let id = tg --url $local.url build --wait --remote --detach $path | referent node
+let started = tg --url $remote.url --token $root_token get $id | from json
 assert ($started.status == 'started') "the process must be started"
 
 # Ensure the index has the started process before losing the runner.
 tg --url $remote.url --token $root_token index
-let indexed = tg --url $remote.url --token $root_token get --no-tokens $id | from json
+let indexed = tg --url $remote.url --token $root_token get $id | from json
 assert equal $indexed.status started
 
 # Lose the runner. The index keeps the started process until the scheduler expires
 # its heartbeat, so the get has an answer to give the whole time.
 kill --signal 9 $runner.pid
 
-let process = tg --url $remote.url --token $root_token get --no-tokens $id | from json
+let process = tg --url $remote.url --token $root_token get $id | from json
 assert ($process.command == $started.command) "the get must return the process"
 assert ($process.status == 'started') "the get must return the indexed process state"

@@ -20,7 +20,7 @@ let file_path = $temp_dir | path join "package.ts"
 $file_content | save $file_path
 
 # Checkin the file.
-let id = tg checkin --no-tokens $file_path | referent node
+let id = tg checkin $file_path | referent node
 
 # Publish the file.
 tg publish $file_path
@@ -34,8 +34,8 @@ let remote_tag = tg --url $remote.url tag get test-single-file/1.0.0 | from json
 assert equal $remote_tag $id "Remote tag does not match expected ID."
 
 # Verify object synced.
-let local_object = tg object get --no-tokens $id
-let remote_object = tg --url $remote.url object get --no-tokens $id
+let local_object = tg object get $id
+let remote_object = tg --url $remote.url object get $id
 assert equal $local_object $remote_object "Object not synced between local and remote."
 
 # Index servers.

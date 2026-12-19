@@ -60,10 +60,7 @@ impl Component {
 						for subject in roots.receive(&id, message.subject)? {
 							roots
 								.events
-								.send(Event::MissingObject(
-									(id.clone(), subject),
-									message.tokens.clone(),
-								))
+								.send(Event::MissingObject((id.clone(), subject)))
 								.ok();
 						}
 						continue;
@@ -179,23 +176,7 @@ impl Component {
 							tg::error!("failed to send the object to the index task")
 						})?;
 					} else if subjects.is_empty() || checkout {
-						// Enqueue the children.
-						let id = tg::Id::from(message.id.clone());
-						let (local_tokens, remote_tokens) = {
-							let graph = state.graph.lock().unwrap();
-							(
-								graph.get_node_local_tokens(&id),
-								graph.get_node_remote_tokens(&id),
-							)
-						};
-						Self::sync_get_enqueue_object_children(
-							state,
-							&message.id,
-							&data,
-							None,
-							&local_tokens,
-							&remote_tokens,
-						);
+						Self::sync_get_enqueue_object_children(state, &message.id, &data, None);
 					}
 
 					if checkout {
@@ -243,7 +224,7 @@ impl Component {
 					};
 					let data: tg::process::Data = serde_json::from_slice(&message.bytes)
 						.map_err(|error| tg::error!(!error, "failed to deserialize the process"))?;
-					let data = data.without_location_and_tokens();
+					let data = data.without_location();
 					tangram_server_process_common::validate_process_data(&data)?;
 
 					if eager {
@@ -284,7 +265,7 @@ impl Component {
 					}
 					message.data.location =
 						Some(tg::Location::Local(tg::location::Local::default()));
-					message.data.tokens.clear();
+
 					let message = tg::sync::PutNodeMessage::Sandbox(message);
 					self.sync_get_input_node(session, state, message).await?;
 				},
@@ -317,13 +298,8 @@ impl Component {
 					},
 					tg::Selector::Id(id) => match id.kind() {
 						tg::id::Kind::Process => {
-							let id = id.try_into()?;
-							let tokens = message.tokens;
-							state
-								.graph
-								.lock()
-								.unwrap()
-								.update_process_tokens(&id, &tokens, &[]);
+							let id = tg::process::Id::try_from(id)?;
+
 							if pending.missing(&id.clone().into())? {
 								continue;
 							}
@@ -333,13 +309,8 @@ impl Component {
 							})?;
 						},
 						kind if kind.is_object() => {
-							let id = id.try_into()?;
-							let tokens = message.tokens;
-							state
-								.graph
-								.lock()
-								.unwrap()
-								.update_object_tokens(&id, &tokens, &[]);
+							let id = tg::object::Id::try_from(id)?;
+
 							if pending.missing(&id.clone().into())? {
 								continue;
 							}
@@ -348,10 +319,10 @@ impl Component {
 									state
 										.roots
 										.events
-										.send(super::roots::Event::MissingObject(
-											(id.clone(), subject),
-											tokens.clone(),
-										))
+										.send(super::roots::Event::MissingObject((
+											id.clone(),
+											subject,
+										)))
 										.ok();
 								}
 								continue;
@@ -493,14 +464,8 @@ impl Component {
 			}
 			let mut enqueue = Vec::new();
 			if !pending.is_empty() {
-				let mut local_tokens = graph.get_node_local_tokens(&id);
-				let mut remote_tokens = graph.get_node_remote_tokens(&id);
 				if let Some((_, specifier)) = &ancestor {
 					let selector = tg::Selector::Specifier(specifier.clone());
-					tg::authorization::tokens::inherit(
-						&mut local_tokens,
-						state.arg.root_tokens(&selector).local_authorization(),
-					);
 					for root in state
 						.arg
 						.get
@@ -510,14 +475,6 @@ impl Component {
 						if let tg::Availability::Process(goal) = &root.availability {
 							graph.require_local_process(&id, goal);
 						}
-						tg::authorization::tokens::inherit(
-							&mut local_tokens,
-							root.tokens.local_authorization(),
-						);
-						tg::authorization::tokens::inherit(
-							&mut remote_tokens,
-							root.node.options.tokens.local_authorization(),
-						);
 					}
 				}
 				let goal = graph.local_process_goal(&id);
@@ -529,17 +486,14 @@ impl Component {
 						continue;
 					}
 					graph.insert_local_root(child.clone());
-					graph.update_root_tokens(&child, &local_tokens, &remote_tokens);
-					enqueue.push((child, local_tokens.clone(), remote_tokens.clone()));
+					enqueue.push(child);
 				}
 			}
 			graph.update_node_local_message(message)?;
 			enqueue
 		};
-		for (child, local_tokens, remote_tokens) in enqueue {
-			state
-				.queue
-				.enqueue(false, child, local_tokens, remote_tokens)?;
+		for child in enqueue {
+			state.queue.enqueue(false, child)?;
 		}
 		state.progress.increment_transferred_node(&id);
 		if state.graph.lock().unwrap().end_local() {
@@ -633,7 +587,6 @@ impl Component {
 				eager: state.arg.eager,
 				priority: tg::sync::Priority::Normal,
 				selector,
-				tokens: tg::authorization::Tokens::default(),
 			});
 			state
 				.sender

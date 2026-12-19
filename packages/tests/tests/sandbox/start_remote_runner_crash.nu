@@ -38,7 +38,7 @@ let id = checkin push $remote $path --token $root_token
 let write = tg --url $remote.url --token $root_token build $'($id)#write' | str trim
 let read = tg --url $remote.url --token $root_token build $'($id)#read' | str trim
 
-let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create | referent node
 success (tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 
 # Kill the runner, then start it again and wait for its connection to stop the sandbox.

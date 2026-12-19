@@ -13,7 +13,7 @@ impl Project {
 			let info = service.get_rename_info(
 				context,
 				"",
-				&self.uri(&arg.module),
+				&Self::uri(&arg.module),
 				position(arg.position),
 			);
 			let prepare = info.can_rename.then(|| prepare_rename::Prepare {

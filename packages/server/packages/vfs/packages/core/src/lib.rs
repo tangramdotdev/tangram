@@ -11,5 +11,7 @@ pub trait Server: Send {
 
 /// A handle to a vfs provider that does not keep the provider alive.
 pub trait Provider: Send + Sync {
+	fn cache_subtree(&self, id: &tg::object::Id, expires_at: i64);
+
 	fn set_principal(&self, principal: tg::Principal);
 }

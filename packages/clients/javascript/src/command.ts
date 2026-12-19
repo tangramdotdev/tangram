@@ -187,7 +187,7 @@ export class Command<
 				options: output.artifact.options ?? {},
 			};
 		}
-		let { tokens: _tokens, ...options } = module.referent.options ?? {};
+		let options = module.referent.options ?? {};
 		let {
 			id: _id,
 			name: _name,
@@ -248,7 +248,6 @@ export class Command<
 			...(arg.id !== undefined ? { id: arg.id } : {}),
 			...(object !== undefined ? { object } : {}),
 			stored: arg.stored,
-			...(arg.tokens !== undefined ? { tokens: arg.tokens } : {}),
 		});
 	}
 
@@ -260,7 +259,7 @@ export class Command<
 	static withReferent(referent: tg.Referent<tg.Command.Id>): tg.Command {
 		let command = tg.Command.withId(referent.node);
 		command.state.location = referent.options?.location ?? null;
-		command.state.tokens = referent.options?.tokens ?? {};
+
 		return command;
 	}
 
@@ -399,7 +398,6 @@ export namespace Command {
 		id?: tg.Command.Id;
 		object?: tg.Command.Object;
 		stored: boolean;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 
 	export class Value {
@@ -452,12 +450,12 @@ export namespace Command {
 				return tg.Value.Data.children(data.value);
 			};
 
-			export let withoutLocationAndTokens = (
+			export let withoutLocation = (
 				data: tg.Command.Value.Data,
 			): tg.Command.Value.Data => {
 				return {
 					...data,
-					value: tg.Value.Data.withoutLocationAndTokens(data.value),
+					value: tg.Value.Data.withoutLocation(data.value),
 				};
 			};
 		}
@@ -772,24 +770,20 @@ export namespace Command {
 			];
 		};
 
-		export let withoutLocationAndTokens = (
-			data: tg.Command.Data,
-		): tg.Command.Data => {
+		export let withoutLocation = (data: tg.Command.Data): tg.Command.Data => {
 			let output = { ...data };
 			if (data.args !== undefined) {
-				output.args = data.args.map(
-					tg.Command.Value.Data.withoutLocationAndTokens,
-				);
+				output.args = data.args.map(tg.Command.Value.Data.withoutLocation);
 			}
 			if (data.env !== undefined) {
 				output.env = globalThis.Object.fromEntries(
 					globalThis.Object.entries(data.env).map(([key, value]) => [
 						key,
-						tg.Command.Value.Data.withoutLocationAndTokens(value),
+						tg.Command.Value.Data.withoutLocation(value),
 					]),
 				);
 			}
-			output.executable = tg.Command.Data.Executable.withoutLocationAndTokens(
+			output.executable = tg.Command.Data.Executable.withoutLocation(
 				data.executable,
 			);
 			return output;
@@ -809,7 +803,7 @@ export namespace Command {
 					: [data.artifact];
 			};
 
-			export let withoutLocationAndTokens = (
+			export let withoutLocation = (
 				data: tg.Command.Data.Executable,
 			): tg.Command.Data.Executable => {
 				return { ...data };

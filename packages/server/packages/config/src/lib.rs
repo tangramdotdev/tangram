@@ -16,91 +16,48 @@ pub use tangram_sandbox::ip::Range as IpRange;
 #[derive(Clone, Debug)]
 pub struct Config {
 	pub access: tg::server::Access,
-
 	pub advanced: Advanced,
-
 	pub archive: Option<Archive>,
-
 	pub authentication: Authentication,
-
 	pub authorization: Authorization,
-
 	pub billing: Option<Billing>,
-
 	pub cache: Cache,
-
 	pub checkin: Checkin,
-
 	pub checkout: Checkout,
-
 	pub checkouts: bool,
-
 	pub control: Control,
-
 	pub database: Database,
-
 	pub directory: Option<PathBuf>,
-
 	pub http: Http,
-
 	pub index: Index,
-
 	pub indexer: Indexer,
-
 	pub instance: Option<String>,
-
 	pub manager: Option<tg::server::Manager>,
-
 	pub messenger: Messenger,
-
 	pub object: Object,
-
 	pub pagination: Pagination,
-
 	pub primary_region: Option<String>,
-
 	pub process: Process,
-
 	pub progress: Progress,
-
 	pub read: Read,
-
 	pub region: Option<String>,
-
 	pub region_client: Client,
-
 	pub region_secret: Option<String>,
-
 	pub regions: Option<Vec<Region>>,
-
 	pub remote_cache: RemoteCache,
-
 	pub remote_client: Client,
-
 	pub remotes: Option<BTreeMap<String, Remote>>,
-
 	pub roles: BTreeSet<Role>,
-
 	pub runner: Runner,
-
 	pub scheduler: Scheduler,
-
 	pub sandbox: Sandbox,
-
 	pub secrets: Secrets,
-
 	pub sync: Sync,
-
 	pub usage: Usage,
-
 	pub verification: Verification,
-
 	pub version: Option<String>,
-
 	pub vfs: Option<Vfs>,
-
 	pub watch: Option<Watch>,
-
 	pub write: Write,
 }
 
@@ -112,38 +69,24 @@ pub enum Archive {
 #[derive(Clone, Debug)]
 pub struct S3Archive {
 	pub access_key: String,
-
 	pub bucket: String,
-
 	pub connect_timeout: Duration,
-
 	pub endpoint: Uri,
-
 	pub express: bool,
-
 	pub path_style: bool,
-
 	pub pool: ArchivePool,
-
 	pub reconnect: Reconnect,
-
 	pub region: String,
-
 	pub request_timeout: Duration,
-
 	pub retry: Retry,
-
 	pub secret_key: String,
-
 	pub session_refresh_buffer: Duration,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct ArchivePool {
 	pub max: usize,
-
 	pub min: usize,
-
 	pub time_to_live: Option<Duration>,
 }
 
@@ -164,14 +107,12 @@ pub enum CapacityThresholdDirection<T> {
 #[derive(Clone, Debug)]
 pub struct CapacityThresholdAbove<T> {
 	pub start_above: T,
-
 	pub stop_at: T,
 }
 
 #[derive(Clone, Debug)]
 pub struct CapacityThresholdBelow<T> {
 	pub start_below: T,
-
 	pub stop_at: T,
 }
 
@@ -189,17 +130,11 @@ pub enum Role {
 #[derive(Clone, Debug)]
 pub struct Advanced {
 	pub checkpoints: bool,
-
 	pub clock: Option<Clock>,
-
 	pub disable_version_check: bool,
-
 	pub internal_error_locations: bool,
-
 	pub multi_server: bool,
-
 	pub preserve_temp_directories: bool,
-
 	pub version_check_interval: Duration,
 }
 
@@ -211,20 +146,15 @@ pub struct Clock {
 #[derive(Clone, Debug, Default)]
 pub struct Authentication {
 	pub anonymous_ownership: Option<bool>,
-
 	pub cache: AuthenticationCache,
-
 	pub root: RootAuthentication,
-
 	pub tokens: AuthenticationTokens,
-
 	pub users: Option<UserAuthentication>,
 }
 
 #[derive(Clone, Debug)]
 pub struct AuthenticationCache {
 	pub capacity: u64,
-
 	pub time_to_live: Duration,
 }
 
@@ -236,25 +166,20 @@ pub struct RootAuthentication {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AuthenticationTokens {
 	pub secrets: TokenSecrets,
-
 	pub time_to_live: Duration,
 }
 
 #[derive(Clone, Debug)]
 pub struct UserAuthentication {
 	pub interval: Duration,
-
 	pub providers: AuthenticationProviders,
-
 	pub time_to_live: Duration,
-
 	pub web_url: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct AuthenticationProviders {
 	pub github: Option<Github>,
-
 	pub insecure: Option<Insecure>,
 }
 
@@ -264,35 +189,24 @@ pub struct Insecure {}
 #[derive(Clone, Debug)]
 pub struct Github {
 	pub auth_url: String,
-
 	pub client_id: String,
-
 	pub client_secret: String,
-
 	pub redirect_url: String,
-
 	pub token_url: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Authorization {
 	pub cache: AuthorizationCache,
-
-	pub tokens: Option<TokenSecrets>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AuthorizationCache {
 	pub batch_size: usize,
-
 	pub batch_timeout: Duration,
-
 	pub capacity: u64,
-
 	pub channel_capacity: usize,
-
 	pub named_time_to_live: Duration,
-
 	pub time_to_live: Duration,
 }
 
@@ -305,9 +219,7 @@ pub struct Secrets {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SecretKey {
 	pub algorithm: SecretAlgorithm,
-
 	pub id: String,
-
 	pub path: PathBuf,
 }
 
@@ -325,70 +237,55 @@ pub struct Billing {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Verification {
 	pub permissions: VerificationPermissions,
-
 	pub write_retry: Retry,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct VerificationPermissions {
 	pub delay: Duration,
-
 	pub final_: PermissionSearches,
-
 	pub initial: PermissionSearches,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PermissionSearches {
 	pub ancestor: PermissionSearch,
-
 	pub descendant: PermissionSearch,
-
 	pub subtree: PermissionSubtree,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PermissionSearch {
 	pub max_depth: usize,
-
 	pub max_edges: usize,
-
 	pub max_nodes: usize,
-
 	pub page_size: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PermissionSubtree {
 	pub max_depth: usize,
-
 	pub max_objects: usize,
-
 	pub max_processes: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TokenSecrets {
 	pub previous_secrets: Vec<TokenPreviousSecret>,
-
 	pub secret: Option<TokenSecret>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TokenSecret {
-	pub algorithm: tg::authorization::Algorithm,
-
+	pub algorithm: tg::authentication::Algorithm,
 	pub id: u64,
-
 	pub path: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TokenPreviousSecret {
-	pub algorithm: tg::authorization::Algorithm,
-
+	pub algorithm: tg::authentication::Algorithm,
 	pub id: u64,
-
 	pub path: PathBuf,
 }
 
@@ -415,7 +312,6 @@ pub struct CheckinBlob {
 #[derive(Clone, Debug)]
 pub struct CheckinCheckout {
 	pub batch_size: usize,
-
 	pub concurrency: usize,
 }
 
@@ -488,87 +384,66 @@ pub enum Database {
 #[derive(Clone, Debug)]
 pub struct DatabaseIndexQueue {
 	pub batch_size: usize,
-
 	pub wakeup_interval: Duration,
 }
 
 #[derive(Clone, Debug)]
 pub struct PostgresDatabase {
 	pub index_queue: DatabaseIndexQueue,
-
 	pub read: PostgresDatabaseConnection,
-
 	pub retry: Retry,
-
 	pub write: PostgresDatabaseConnection,
 }
 
 #[derive(Clone, Debug)]
 pub struct PostgresDatabaseConnection {
 	pub pool: DatabasePool,
-
 	pub url: Uri,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct DatabasePool {
 	pub max: Option<usize>,
-
 	pub min: Option<usize>,
-
 	pub time_to_live: Option<Duration>,
 }
 
 #[derive(Clone, Debug)]
 pub struct SqliteDatabase {
 	pub index_queue: DatabaseIndexQueue,
-
 	pub path: PathBuf,
-
 	pub pool: DatabasePool,
-
 	pub retry: Retry,
 }
 
 #[derive(Clone, Debug)]
 pub struct TursoDatabase {
 	pub busy_timeout: Duration,
-
 	pub index_queue: DatabaseIndexQueue,
-
 	pub path: PathBuf,
-
 	pub pool: DatabasePool,
-
 	pub retry: Retry,
 }
 
 #[derive(Clone, Debug)]
 pub struct Http {
 	pub coalescing_target_size: usize,
-
 	pub http2: tangram_http::http2::Config,
-
 	pub idle_timeout: Duration,
-
 	pub listeners: Vec<HttpListener>,
-
 	pub max_arg_length: u64,
-
 	pub request_timeout: Duration,
 }
 
 #[derive(Clone, Debug)]
 pub struct HttpListener {
 	pub tls: Option<HttpTls>,
-
 	pub url: Uri,
 }
 
 #[derive(Clone, Debug)]
 pub struct HttpTls {
 	pub certificate: PathBuf,
-
 	pub key: PathBuf,
 }
 
@@ -669,31 +544,18 @@ pub struct LmdbIndex {
 #[derive(Clone, Debug)]
 pub struct Indexer {
 	pub archive_queue: IndexerArchiveQueue,
-
 	pub billing_cleanup: IndexerBillingCleanup,
-
 	pub cache: IndexerCache,
-
 	pub capture: IndexerCapture,
-
 	pub cleaning: IndexerCleaning,
-
 	pub database_index_queue: IndexerDatabaseIndexQueue,
-
 	pub enqueue: IndexerEnqueue,
-
 	pub id: Option<tg::indexer::Id>,
-
 	pub index_queue: IndexerIndexQueue,
-
 	pub log_cache: IndexerLogCache,
-
 	pub object_cache: IndexerObjectCache,
-
 	pub request: IndexerRequest,
-
 	pub retry: Retry,
-
 	pub updates: IndexerUpdates,
 }
 
@@ -751,7 +613,6 @@ pub struct IndexerIndexQueue {
 #[derive(Clone, Debug)]
 pub struct IndexerBillingCleanup {
 	pub poll_interval: Duration,
-
 	pub webhook_time_to_live: Duration,
 }
 
@@ -781,15 +642,10 @@ pub struct IndexerCapture {
 #[derive(Clone, Debug)]
 pub struct IndexerCleaning {
 	pub batch_size: usize,
-
 	pub capacity: Option<CapacityThreshold>,
-
 	pub concurrency: usize,
-
 	pub enabled: bool,
-
 	pub partitions: IndexerPartitions,
-
 	pub poll_interval: Duration,
 }
 
@@ -801,7 +657,6 @@ pub struct IndexerDatabaseIndexQueue {
 #[derive(Clone, Debug)]
 pub struct IndexerPartitions {
 	pub end: u64,
-
 	pub start: u64,
 }
 
@@ -856,9 +711,7 @@ pub struct IndexerUpdates {
 #[derive(Clone, Debug)]
 pub struct IndexerUpdate {
 	pub batch_size: usize,
-
 	pub concurrency: usize,
-
 	pub partitions: IndexerPartitions,
 }
 
@@ -877,30 +730,20 @@ pub struct MemoryMessenger {
 #[derive(Clone, Debug)]
 pub struct NatsMessenger {
 	pub credentials: Option<PathBuf>,
-
 	pub password: Option<String>,
-
 	pub url: Uri,
-
 	pub username: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Object {
 	pub cache: Option<ObjectCache>,
-
 	pub permission_time_to_live: Duration,
-
 	pub permission_time_to_touch: Duration,
-
 	pub put: ObjectPut,
-
 	pub put_timeout: Duration,
-
 	pub queue_checkpoint_interval: Duration,
-
 	pub time_to_live: Duration,
-
 	pub time_to_touch: Duration,
 }
 
@@ -916,11 +759,8 @@ pub struct ObjectPut {
 #[derive(Clone, Debug)]
 pub struct ObjectCache {
 	pub batch_size: usize,
-
 	pub capacity: CapacityThreshold,
-
 	pub partition_total: u64,
-
 	pub poll_interval: Duration,
 }
 
@@ -940,36 +780,23 @@ pub enum Cache {
 #[derive(Clone, Debug)]
 pub struct FjallCache {
 	pub path: PathBuf,
-
 	pub read_batch_size: usize,
-
 	pub read_channel_capacity: usize,
-
 	pub read_concurrency: usize,
-
 	pub write_batch_size: usize,
-
 	pub write_channel_capacity: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct LmdbCache {
 	pub map_size: usize,
-
 	pub max_readers: u32,
-
 	pub path: PathBuf,
-
 	pub posix_sem_prefix: Option<String>,
-
 	pub read_batch_size: usize,
-
 	pub read_channel_capacity: usize,
-
 	pub read_concurrency: usize,
-
 	pub write_batch_size: usize,
-
 	pub write_channel_capacity: usize,
 }
 
@@ -979,40 +806,25 @@ pub struct MemoryCache {}
 #[derive(Clone, Debug)]
 pub struct RocksdbCache {
 	pub path: PathBuf,
-
 	pub read_batch_size: usize,
-
 	pub read_channel_capacity: usize,
-
 	pub read_concurrency: usize,
-
 	pub write_batch_size: usize,
-
 	pub write_channel_capacity: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct ScyllaCache {
 	pub addr: String,
-
 	pub capacity: Option<ScyllaCacheCapacity>,
-
 	pub connections: Option<usize>,
-
 	pub get_by_positions_batch_size: usize,
-
 	pub keepalive: bool,
-
 	pub keyspace: String,
-
 	pub object_concurrency: usize,
-
 	pub partition_offset: u64,
-
 	pub password: Option<String>,
-
 	pub speculative_execution: Option<ScyllaCacheSpeculativeExecution>,
-
 	pub username: Option<String>,
 }
 
@@ -1039,167 +851,116 @@ pub enum ScyllaCacheSpeculativeExecution {
 #[derive(Clone, Debug)]
 pub struct ScyllaCachePercentileSpeculativeExecution {
 	pub max_retry_count: usize,
-
 	pub percentile: f64,
 }
 
 #[derive(Clone, Debug)]
 pub struct ScyllaCacheSimpleSpeculativeExecution {
 	pub max_retry_count: usize,
-
 	pub retry_interval: u64,
 }
 
 #[derive(Clone, Debug)]
 pub struct Pagination {
 	pub default_limit: u64,
-
 	pub max_limit: u64,
 }
 
 #[derive(Clone, Debug)]
 pub struct Process {
 	pub attach: ProcessAttach,
-
 	pub children_wakeup_interval: Duration,
-
 	pub control: tg::process::control::Config,
-
 	pub control_channel_capacity: usize,
-
 	pub control_service: tangram_messenger::service::Options,
-
 	pub default_children_page_size: u64,
-
 	pub default_log_read_size: u64,
-
 	pub id_proof_window: Duration,
-
 	pub local_control_channel_capacity: usize,
-
 	pub log_cache_partition_total: u64,
-
 	pub log_time_to_live: Duration,
-
 	pub permission_time_to_live: Duration,
-
 	pub permission_time_to_touch: Duration,
-
 	pub push_retry: Retry,
-
 	pub spawn: Spawn,
-
 	pub status_wakeup_interval: Duration,
-
 	pub stdio_log_batch: ProcessStdioLogBatch,
-
 	pub stdio_open_retry: Retry,
-
 	pub stdio_open_timeout: Duration,
-
 	pub stdio_relay: tangram_messenger::relay::Options,
-
 	pub stdio_relay_retry: Retry,
-
 	pub stdio_retire_timeout: Duration,
-
 	pub stdio_wakeup_interval: Duration,
-
 	pub sync_channel_capacity: usize,
-
 	pub time_to_live: Duration,
-
 	pub time_to_touch: Duration,
 }
 
 #[derive(Clone, Debug)]
 pub struct ProcessAttach {
 	pub high_priority_channel_capacity: usize,
-
 	pub low_priority_channel_capacity: usize,
-
 	pub max_operations: usize,
-
 	pub max_pending_messages: usize,
-
 	pub max_unacknowledged_responses: usize,
-
 	pub service: tangram_messenger::service::Options,
-
 	pub spawn_channel_capacity: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct ProcessStdioLogBatch {
 	pub channel_capacity: usize,
-
 	pub max_chunks: usize,
-
 	pub max_size: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct Spawn {
 	pub authorization_batch_size: usize,
-
 	pub create_delay: Duration,
-
 	pub host: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Progress {
 	pub channel_capacity: usize,
-
 	pub interval: Duration,
 }
 
 #[derive(Clone, Debug)]
 pub struct Read {
 	pub default_size: u64,
-
 	pub index_batch_size: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct Region {
 	pub name: String,
-
 	pub reconnect: Option<Reconnect>,
-
 	pub retry: Option<Retry>,
-
 	pub url: Uri,
 }
 
 #[derive(Clone, Debug)]
 pub struct Reconnect {
 	pub backoff: Duration,
-
 	pub jitter: Duration,
-
 	pub max_delay: Duration,
-
 	pub max_retries: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Retry {
 	pub backoff: Duration,
-
 	pub jitter: Duration,
-
 	pub max_delay: Duration,
-
 	pub max_retries: u64,
 }
 
 #[derive(Clone, Debug)]
 pub struct Remote {
 	pub token: Option<String>,
-
 	pub trusted: bool,
-
 	pub url: Uri,
 }
 
@@ -1339,9 +1100,7 @@ pub struct GvisorBackend {
 #[derive(Clone, Debug, Default)]
 pub struct RunnerResources {
 	pub filesystem_project_ids: FilesystemProjectIds,
-
 	pub max_duration: Option<Duration>,
-
 	pub max_pids: Option<u64>,
 }
 
@@ -1512,29 +1271,17 @@ pub struct Sandbox {
 #[derive(Clone, Debug)]
 pub struct CloudHypervisorBackend {
 	pub cloud_hypervisor_path: Option<PathBuf>,
-
 	pub dax: Option<Dax>,
-
 	pub kernel_path: PathBuf,
-
 	pub listener_port: u32,
-
 	pub max_cpu: u64,
-
 	pub max_memory: u64,
-
 	pub network_interface_timeout: Duration,
-
 	pub ready_timeout: Duration,
-
 	pub serial_connect_interval: Duration,
-
 	pub serial_connect_timeout: Duration,
-
 	pub snapshot: Option<PathBuf>,
-
 	pub snapshot_cpu: u64,
-
 	pub snapshot_memory: u64,
 }
 
@@ -1546,11 +1293,8 @@ pub struct Dax {
 #[derive(Clone, Debug)]
 pub struct SandboxNetwork {
 	pub dns: Vec<Ipv4Addr>,
-
 	pub firewall: SandboxNetworkFirewall,
-
 	pub ip_ranges: Vec<IpRange>,
-
 	pub startup_timeout: Duration,
 }
 
@@ -1565,55 +1309,35 @@ pub enum SandboxNetworkFirewall {
 #[derive(Clone, Debug)]
 pub struct Sync {
 	pub channel_capacity: usize,
-
 	pub get: SyncGet,
-
 	pub max_frame_size: u64,
-
 	pub message_channel_capacity: usize,
-
 	pub metadata_poll_interval: Duration,
-
 	pub permission_time_to_live: Duration,
-
 	pub permission_time_to_touch: Duration,
-
 	pub progress_interval: Duration,
-
 	pub push_channel_capacity: usize,
-
 	pub put: SyncPut,
-
 	pub retry: Retry,
-
 	pub service: tangram_messenger::service::Options,
 }
 
 #[derive(Clone, Debug)]
 pub struct SyncGet {
 	pub channel_capacity: usize,
-
 	pub checkout: SyncGetCheckout,
-
 	pub checkout_pointers: bool,
-
 	pub database: SyncGetDatabase,
-
 	pub index: SyncGetIndex,
-
 	pub queue: SyncGetQueue,
-
 	pub store: SyncGetStore,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct SyncGetCheckout {
 	pub batch_size: usize,
-
 	pub channel_capacity: usize,
-
 	pub max_read_handles: usize,
-
 	pub max_write_handles: usize,
 }
 
@@ -1625,140 +1349,95 @@ pub struct SyncGetDatabase {
 #[derive(Clone, Debug)]
 pub struct SyncGetIndex {
 	pub object_batch_size: usize,
-
 	pub object_batch_timeout: Duration,
-
 	pub object_concurrency: usize,
-
 	pub process_batch_size: usize,
-
 	pub process_batch_timeout: Duration,
-
 	pub process_concurrency: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct SyncGetQueue {
 	pub checkout_batch_size: usize,
-
 	pub object_batch_size: usize,
-
 	pub object_batch_timeout: Duration,
-
 	pub object_concurrency: usize,
-
 	pub process_batch_size: usize,
-
 	pub process_batch_timeout: Duration,
-
 	pub process_concurrency: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct SyncGetStore {
 	pub fjall: SyncGetStoreObject,
-
 	pub lmdb: SyncGetStoreObject,
-
 	pub memory: SyncGetStoreObject,
-
 	pub process_batch_size: usize,
-
 	pub process_batch_timeout: Duration,
-
 	pub process_concurrency: usize,
-
 	pub rocksdb: SyncGetStoreObject,
-
 	pub scylla: SyncGetStoreObject,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct SyncGetStoreObject {
 	pub object_concurrency: usize,
-
 	pub object_max_batch: usize,
-
 	pub object_max_bytes: u64,
 }
 
 #[derive(Clone, Debug)]
 pub struct SyncPut {
 	pub channel_capacity: usize,
-
 	pub index: SyncPutIndex,
-
 	pub queue: SyncPutQueue,
-
 	pub resolve: SyncPutResolve,
-
 	pub store: SyncPutStore,
 }
 
 #[derive(Clone, Debug)]
 pub struct SyncPutIndex {
 	pub object_batch_size: usize,
-
 	pub object_batch_timeout: Duration,
-
 	pub object_concurrency: usize,
-
 	pub process_batch_size: usize,
-
 	pub process_batch_timeout: Duration,
-
 	pub process_concurrency: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct SyncPutQueue {
 	pub object_batch_size: usize,
-
 	pub object_batch_timeout: Duration,
-
 	pub object_concurrency: usize,
-
 	pub process_batch_size: usize,
-
 	pub process_batch_timeout: Duration,
-
 	pub process_concurrency: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct SyncPutResolve {
 	pub batch_size: usize,
-
 	pub batch_timeout: Duration,
 }
 
 #[derive(Clone, Debug)]
 pub struct SyncPutStore {
 	pub object_batch_size: usize,
-
 	pub object_batch_timeout: Duration,
-
 	pub object_concurrency: usize,
-
 	pub process_batch_size: usize,
-
 	pub process_batch_timeout: Duration,
-
 	pub process_concurrency: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Usage {
 	pub day_time_to_live: Duration,
-
 	pub delta_time_to_live: Duration,
-
 	pub enabled: bool,
-
 	pub hour_time_to_live: Duration,
-
 	pub month_time_to_live: Duration,
-
 	pub week_time_to_live: Duration,
 }
 
@@ -1787,60 +1466,35 @@ pub struct Vfs {
 #[derive(Clone, Debug)]
 pub struct VfsFuse {
 	pub io_uring_completion_batch_size: usize,
-
 	pub io_uring_max_retired_slots_per_worker: usize,
-
 	pub io_uring_max_slots_per_queue: usize,
-
 	pub io_uring_max_worker_count: usize,
-
 	pub io_uring_payload_memory_budget: usize,
-
 	pub io_uring_startup_timeout: Duration,
-
 	pub max_write: usize,
-
 	pub mount_ready_timeout: Duration,
-
 	pub read_write_async_concurrency: usize,
-
 	pub read_write_async_queue_depth: usize,
-
 	pub read_write_max_reader_count: usize,
-
 	pub sqpoll_entries: u32,
-
 	pub sqpoll_idle: Duration,
 }
 
 #[derive(Clone, Debug)]
 pub struct VfsNfs {
 	pub host: String,
-
 	pub lease_reaper_interval: Duration,
-
 	pub lease_time: Duration,
-
 	pub max_array_length: usize,
-
 	pub max_compound_operations: usize,
-
 	pub max_connections: usize,
-
 	pub max_global_in_flight_requests: usize,
-
 	pub max_in_flight_requests_per_connection: usize,
-
 	pub max_name_length: usize,
-
 	pub max_pending_responses: usize,
-
 	pub max_read_size: u32,
-
 	pub max_record_size: usize,
-
 	pub port: u16,
-
 	pub readdir_concurrency: usize,
 }
 
@@ -1879,9 +1533,7 @@ pub enum VfsPassthrough {
 #[derive(Clone, Debug)]
 pub struct Watch {
 	pub barrier: WatchBarrier,
-
 	pub channel_capacity: usize,
-
 	pub time_to_live: Duration,
 }
 
@@ -2317,15 +1969,6 @@ impl Default for AuthenticationTokens {
 	}
 }
 
-impl Default for Authorization {
-	fn default() -> Self {
-		Self {
-			cache: AuthorizationCache::default(),
-			tokens: Some(TokenSecrets::default()),
-		}
-	}
-}
-
 impl Default for AuthorizationCache {
 	fn default() -> Self {
 		Self {
@@ -2370,7 +2013,7 @@ impl Default for TokenSecrets {
 impl Default for TokenSecret {
 	fn default() -> Self {
 		Self {
-			algorithm: tg::authorization::Algorithm::Blake3,
+			algorithm: tg::authentication::Algorithm::Blake3,
 			id: 0,
 			path: None,
 		}

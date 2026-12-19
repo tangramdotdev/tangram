@@ -10,7 +10,7 @@ let remote = server spawn --name remote --config {
 let local = server spawn --name local --config {
 	remotes: { default: { token: $root_token, url: $remote.url } },
 }
-let blob = tg --url $local.url put --no-tokens 'tg.blob("hello")' | referent node
+let blob = tg --url $local.url put 'tg.blob("hello")' | referent node
 let params = { node: $blob } | to json --raw
 let subscribe_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.subscribe | from json | get watch
 let retain_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.request.retain --params $params | from json | get watch
@@ -18,24 +18,19 @@ let store_watch = tg --url $remote.url --token $root_token checkpoint watch sync
 let request_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.request --params $params | from json | get watch
 
 # Hold the incoming object and the service subscription so the first requests are lost.
-let push_log = $env.TMPDIR | path join push.log
-'' | save --force $push_log
+
 let push = job spawn {
 	let job_id = job id
-	let output = tg --no-quiet --url $local.url push $blob o+e>| tee { save --append $push_log } | complete
+	let output = tg --no-quiet --url $local.url push $blob | complete
 	$output | job send --tag $job_id 0
 }
 tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $store_watch | ignore
 tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.service.subscribe $subscribe_watch | ignore
-wait_for_log { log: $push_log } 'tokens[remote][0]'
-let referent = open --raw $push_log | lines | where {|line| $line =~ 'tokens\[remote\]' } | first | str trim | str replace --regex '^info ' ''
-let sync = $'http://localhost/($referent)' | url parse | get params | where key == 'tokens[remote][0]' | first | get value
-let query = { 'tokens[local][0]': $sync } | url build-query
 let socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let read = job spawn {
 	let job_id = job id
 	let headers = { Authorization: $'Bearer ($root_token)' }
-	let output = http get --max-time 10sec --unix-socket $socket --headers ($headers | insert Accept 'application/json') $'http://localhost/objects/($blob)?($query)'
+	let output = http get --max-time 10sec --unix-socket $socket --headers ($headers | insert Accept 'application/json') $'http://localhost/objects/($blob)'
 	$output | job send --tag $job_id 0
 }
 

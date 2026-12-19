@@ -63,12 +63,10 @@ impl Component {
 							tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 							tg::graph::Edge::Object(artifact) => artifact,
 							tg::graph::Edge::Pointer(pointer) => {
-								let graph = &pointer.graph;
-								graph.state().set_tokens(referent.options.tokens.clone());
 								tg::Artifact::with_pointer(pointer)
 							},
 						};
-						artifact.state().set_tokens(referent.options.tokens.clone());
+
 						let file = artifact
 							.clone()
 							.try_unwrap_file()
@@ -141,7 +139,6 @@ impl Component {
 			path: reference_options.path.clone(),
 			store: reference_options.store.clone(),
 			tag: reference_options.tag.clone(),
-			tokens: reference_options.tokens.clone(),
 		};
 		let referent = tg::Referent {
 			node: source,
@@ -173,13 +170,11 @@ impl Component {
 		artifact
 			.state()
 			.inherit_location(referrer.options.location.as_ref());
-		artifact.state().set_tokens(referrer.options.tokens.clone());
+
 		authorization
 			.state()
 			.inherit_location(referrer.options.location.as_ref());
-		authorization
-			.state()
-			.set_tokens(referrer.options.tokens.clone());
+
 		let file =
 			artifact.clone().try_unwrap_file().ok().ok_or_else(
 				|| tg::error!(referrer = %referrer.node, "the referrer must be a file"),
@@ -262,7 +257,6 @@ impl Component {
 						path: Some(path),
 						store: dependency.0.store().cloned(),
 						tag: dependency.0.tag().cloned(),
-						tokens: dependency.0.tokens().clone(),
 					};
 					tg::Referent {
 						node: edge,
@@ -361,13 +355,6 @@ impl Component {
 				return Err(tg::error!("expected an error"));
 			},
 		};
-
-		// Retain the dependency's authorization before replacing its handles with IDs.
-		let mut referent = referent;
-		for child in referent.node.children() {
-			let options = child.to_referent().options;
-			referent.options.tokens.inherit(&options.tokens);
-		}
 
 		// Create the output referent and cache its permissions.
 		let mut referent = referent.map(|edge| tg::module::data::Source::Edge(edge.to_data()));
@@ -524,11 +511,8 @@ impl Component {
 
 			// Another watch can contain an older version of the same path.
 			let edge = tg::graph::data::Edge::Object(output.artifact.node.into());
-			let mut referrer = referrer.clone().map(|_| &edge);
-			referrer
-				.options
-				.tokens
-				.inherit(&output.artifact.options.tokens);
+			let referrer = referrer.clone().map(|_| &edge);
+
 			let referent = self
 				.resolve_module_with_edge_referrer(session, &referrer, import)
 				.await
@@ -566,7 +550,7 @@ impl Component {
 				.into()
 			},
 		};
-		object.state().set_tokens(options.tokens.clone());
+
 		let edge = match &object {
 			tg::Object::Blob(blob) => tg::graph::data::Edge::Object(blob.id().into()),
 			tg::Object::Directory(directory) => {
@@ -633,7 +617,6 @@ impl Component {
 						path: Some(path),
 						store: options.store.clone(),
 						tag: options.tag.clone(),
-						tokens: options.tokens.clone(),
 					};
 					tg::Referent {
 						node: tg::module::data::Source::Edge(edge),

@@ -257,22 +257,6 @@ export def "referent node" [value?: string] {
 	$value | str trim | split row '?' | first
 }
 
-# Extract the authorization tokens for a location from a printed referent.
-export def "referent tokens" [location: string, value?: string] {
-	let input = $in
-	let value = if $value == null { $input } else { $value }
-	$'http://localhost/($value | str trim)' | url parse | get params
-	| where {|param| $param.key starts-with $'tokens[($location)][' }
-	| get value
-}
-
-# Read the signed claims when a test verifies the permissions and expiration of a capability.
-export def "token body" [value?: string] {
-	let input = $in
-	let value = if $value == null { $input } else { $value }
-	tg authorization token decode $value | from json
-}
-
 # Decode the length-prefixed JSON header before reading the SSE stream.
 export def "stream header" [] {
 	let bytes = $in | into binary
@@ -695,7 +679,7 @@ export def --env "server spawn" [
 export def "checkin push" [server: record, path: string, --token: string] {
 	let remote = if $token == null { { url: $server.url } } else { { token: $token, url: $server.url } }
 	let checkin = server spawn --name checkin --config { remotes: { default: $remote } }
-	let id = tg --url $checkin.url checkin --no-tokens $path | referent node
+	let id = tg --url $checkin.url checkin $path | referent node
 	tg --url $checkin.url push $id | ignore
 	server stop $checkin
 	$id
@@ -934,31 +918,6 @@ export def diff [old: string, new: string, --path] {
 	let result = delta --file-style=omit --hunk-header-style=omit --no-gitconfig $old_path $new_path | complete | get stdout
 	if not $path { rm $old_path $new_path }
 	$result
-}
-
-# Encode authorization tokens with `tg authorization token encode`, and create a module that exports a `token` function, which returns them by resource, expiration, permissions, and secret ID, for tests of how clients handle tokens.
-export def "token module" [specs: list<record>] {
-	let tokens = $specs | reduce --fold {} { |spec, tokens|
-		let secret_id = $spec.secret_id? | default 0 | into string
-		let expires_at = $spec.expires_at | into string
-		let subject = $spec.subject? | default ''
-		let subject_args = if ($subject | is-empty) { [] } else { [--subject $subject] }
-		let sync = $spec.sync? | default ''
-		let sync_args = if ($sync | is-empty) { [] } else { [--sync $sync] }
-		let permissions = $spec.permissions | each { |permission| [--permission $permission] } | flatten
-		let token = tg authorization token encode --resource $spec.resource --expires-at $expires_at --secret-id $secret_id ...$subject_args ...$sync_args ...$permissions | str trim
-		let key = [$spec.resource $expires_at ($spec.permissions | str join ',') $secret_id $sync $subject] | str join '|'
-		$tokens | upsert $key $token
-	}
-	[
-		$'const tokens: Record<string, string> = ($tokens | to json --raw);'
-		'export const token = (resource: string, expiresAt: number | bigint, permissions: Array<string>, secretId = 0, sync = "", subject = ""): string => {'
-		'	const key = [resource, String(expiresAt), permissions.join(","), String(secretId), sync, subject].join("|");'
-		'	const value = tokens[key];'
-		'	if (value === undefined) throw new Error(`missing the token ${key}`);'
-		'	return value;'
-		'};'
-	] | str join "\n"
 }
 
 export def --env success [
@@ -1292,13 +1251,11 @@ export def normalize [value?: string, --normalize-ids] {
 	$output | normalize_tokens
 }
 
-# Normalize authorization tokens in a string for snapshotting. Tokens are never stable.
+# Normalize authentication tokens for snapshots.
 export def normalize_tokens [value?: string] {
 	let input = $in
 	mut output = ($value | default $input)
 	$output = $output | str replace --all --regex '([?&]token=|"token":\s*")[A-Za-z0-9._~%+/=-]+' '${1}<token>'
-	# Match ID-encoded tokens that stand alone, contain a non-hex symbol, and are longer than any ID body.
-	$output = $output | str replace --all --regex '(?<![A-Za-z0-9_])(?=[0-9a-z]*[g-z])[0-9a-hjkmnp-tv-z]{60,}(?![A-Za-z0-9_])' '<token>'
 
 	$output
 }

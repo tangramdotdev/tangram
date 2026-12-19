@@ -36,7 +36,6 @@ async def try_get_object(
             "metadata": False
             if options.get("metadata") is None
             else options["metadata"],
-            "tokens": {} if options.get("tokens") is None else options["tokens"],
         }
     )
     response = await client.send_with_retry(request)

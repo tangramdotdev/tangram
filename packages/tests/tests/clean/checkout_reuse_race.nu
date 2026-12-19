@@ -9,7 +9,7 @@ let server = server spawn --now 2026-01-01T00:00:00Z --config {
 	object: { ttl: 10, ttt: 0 }
 	vfs: false
 }
-let id = tg put --no-tokens 'tg.directory({ "hello.txt": "hello" })' | referent node
+let id = tg put 'tg.directory({ "hello.txt": "hello" })' | referent node
 let path = tg checkout $id | str trim
 tg index
 

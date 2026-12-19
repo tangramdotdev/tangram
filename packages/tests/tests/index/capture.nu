@@ -11,7 +11,7 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 }
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
-let object = tg --token $alice.token put --no-tokens 'tg.file("captured")' | referent node
+let object = tg --token $alice.token put 'tg.file("captured")' | referent node
 tg --token $alice.token tag put captured $object --public
 tg --token $root_token index --capture --database
 

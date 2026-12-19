@@ -8,7 +8,7 @@ let local = server spawn
 let path = artifact 'test'
 
 # Check in.
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 
 # Put tag.
 let pattern = "test"
@@ -17,7 +17,6 @@ tg tag put $pattern $id
 # List tags.
 let list_output = tg list --no-groups
 let list = $list_output | from json
-assert (($list.0 | get --optional node.options.tokens.local) != null) "list should return a token"
 snapshot --normalize --name list $list_output
 
 # Get the tag.
@@ -29,5 +28,4 @@ assert equal $tag.target.kind object
 assert equal $tag.name test
 assert equal $tag.specifier test
 assert (($tag | get --optional location) == null) "tag get should not print a location to stdout"
-assert (($tag | get --optional tokens) == null) "tag get should not print tokens to stdout"
-assert equal ($output.stderr | lines | length) 2 "tag get should print location and token info"
+assert equal ($output.stderr | lines | length) 1 "tag get should print the location"

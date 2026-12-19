@@ -83,7 +83,7 @@ pub(crate) enum Event {
 	Enqueued(tg::Result<Vec<PutRootMessage>>),
 	Indexed(tg::Result<Vec<Id>>),
 	Missing(Key, bool, bool),
-	MissingObject(Key, Vec<tg::authorization::Token>),
+	MissingObject(Key),
 	Root(PutRootMessage, tg::Result<()>),
 	Stored(Key, Set),
 	Submission(Option<Submission>),
@@ -94,7 +94,7 @@ pub(crate) enum Event {
 #[derive(Default)]
 struct Roots {
 	changed: BTreeSet<Id>,
-	delegations: BTreeMap<Key, Vec<tg::authorization::Body>>,
+	delegations: BTreeMap<Key, Vec<tg::authorization::Grant>>,
 	dependents: BTreeMap<Id, BTreeSet<Key>>,
 	graph: Arc<Mutex<Graph>>,
 	lifetime: i64,
@@ -118,7 +118,6 @@ struct RequestState {
 	order: Order,
 	requested: bool,
 	roots: Vec<PutRootMessage>,
-	tokens: Arc<tg::authorization::Tokens>,
 	verification: Option<futures::future::AbortHandle>,
 	waiting_for: Option<Subject>,
 }
@@ -170,13 +169,7 @@ impl Component {
 					sequence,
 				);
 				sequence += 1;
-				if runner.is_none() && root.principal == session.context.principal {
-					get.graph.lock().unwrap().update_root_tokens(
-						id,
-						root.tokens.local_authorization(),
-						node.options.tokens.local_authorization(),
-					);
-				}
+
 				checks.push(check(session, runner.as_ref(), root));
 			} else {
 				Self::sync_get_node(get, initial).await?;
@@ -206,7 +199,6 @@ impl Component {
 					session,
 					&sync,
 					key,
-					request.tokens.clone(),
 					request.roots.iter().all(|root| root.availability.subtree),
 				);
 				let (check, handle) = futures::future::abortable(check);
@@ -234,33 +226,13 @@ impl Component {
 				state
 					.queue
 					.promote(&(key.0.clone(), subject.clone()), request.order);
-				let remote_tokens = if let Some(location) = &state.source {
-					request
-						.tokens
-						.for_location(location)
-						.local_authorization()
-						.to_vec()
-				} else if runner.is_none() && key.1 == session.context.principal.to_subject() {
-					get.graph
-						.lock()
-						.unwrap()
-						.get_node_remote_tokens(&key.0.clone().into())
-				} else {
-					Vec::new()
-				};
-				let local_tokens = if runner.is_some() {
-					exact(&request.tokens, &key.0)
-				} else {
-					request.tokens.local_authorization().to_vec()
-				};
+
 				let node = crate::queue::ObjectNode {
 					descendants: request.subtree(),
 					eager: get.arg.eager,
 					id: key.0,
 					kind: None,
-					local_tokens,
 					parent: None,
-					remote_tokens,
 					subject,
 				};
 				get.queue.enqueue_object(node);
@@ -328,13 +300,9 @@ impl Component {
 				Event::End => {
 					closed = true;
 				},
-				Event::MissingObject(key, tokens) => {
-					let Some(request) = state.requests.get_mut(&key) else {
+				Event::MissingObject(key) => {
+					if !state.requests.contains_key(&key) {
 						continue;
-					};
-					if !tokens.is_empty() {
-						Arc::make_mut(&mut request.tokens)
-							.inherit(&tg::authorization::Tokens::with_authorization(tokens));
 					}
 					state.verify.insert(key);
 				},
@@ -456,8 +424,7 @@ impl Roots {
 		let reuse = if session.context.principal == root.principal {
 			false
 		} else {
-			let entries =
-				sync_permissions(session, sync, &root.principal, &root.id, &root.tokens, now).await;
+			let entries = sync_permissions(session, sync, &root.principal, &root.id, now).await;
 			let graph = self.graph.lock().unwrap();
 			entries
 				.iter()
@@ -478,7 +445,7 @@ impl Roots {
 			&& graph.stored(id).contains(storage)
 	}
 
-	fn add(&mut self, mut root: PutRootMessage, reuse: bool, now: i64) {
+	fn add(&mut self, root: PutRootMessage, reuse: bool, now: i64) {
 		let key = (root.id.clone(), root.principal.to_subject());
 		{
 			let mut graph = self.graph.lock().unwrap();
@@ -503,12 +470,7 @@ impl Roots {
 		if self.watching.contains_key(&key.0) {
 			order.0 = tg::sync::Priority::High;
 		}
-		self.request(
-			&key,
-			order,
-			false,
-			Arc::new(std::mem::take(&mut root.tokens)),
-		);
+		self.request(&key, order, false);
 		let request = self.requests.get_mut(&key).unwrap();
 		if !root.availability.subtree
 			&& request.subtree()
@@ -520,24 +482,8 @@ impl Roots {
 		request.roots.push(root);
 	}
 
-	fn request(
-		&mut self,
-		key: &Key,
-		order: Order,
-		child: bool,
-		tokens: Arc<tg::authorization::Tokens>,
-	) {
+	fn request(&mut self, key: &Key, order: Order, child: bool) {
 		if let Some(request) = self.requests.get_mut(key) {
-			if !tokens.is_empty() && !Arc::ptr_eq(&request.tokens, &tokens) {
-				let mut merged = (*request.tokens).clone();
-				merged.inherit(&tokens);
-				if merged != *request.tokens {
-					request.tokens = Arc::new(merged);
-					if request.verification.is_some() || self.delegations.contains_key(key) {
-						self.verify.insert(key.clone());
-					}
-				}
-			}
 			request.child |= child;
 			if order < request.order {
 				self.promote(key, order);
@@ -557,7 +503,6 @@ impl Roots {
 				child,
 				requested: true,
 				roots: Vec::new(),
-				tokens,
 				verification: None,
 				waiting_for: None,
 			},
@@ -677,14 +622,13 @@ impl Roots {
 		let request = self.requests.get_mut(&key).unwrap();
 		request.waiting_for = None;
 		let order = request.order;
-		let tokens = request.tokens.clone();
 
 		if children.is_empty() {
 			self.finish(key, true, now);
 			return;
 		}
 		for child in children {
-			self.request(&(child, key.1.clone()), order, true, tokens.clone());
+			self.request(&(child, key.1.clone()), order, true);
 		}
 	}
 
@@ -797,9 +741,9 @@ impl Roots {
 		}
 		let storage = self.graph.lock().unwrap().stored(&id);
 		let output = Output::Object(ObjectOutput {
+			grants: Vec::new(),
 			permissions,
 			storage,
-			tokens: Vec::new(),
 		});
 		output.satisfies(arg).then_some(output)
 	}
@@ -868,21 +812,13 @@ impl Roots {
 		let Ok(principal) = key.1.try_to_principal() else {
 			return;
 		};
-		let entries = sync_permissions(
-			session,
-			sync,
-			&principal,
-			&key.0,
-			&self.requests[key].tokens,
-			now,
-		)
-		.await;
-		let mut bodies = Vec::new();
-		for body in entries {
-			let Some(source) = &body.subject else {
+		let entries = sync_permissions(session, sync, &principal, &key.0, now).await;
+		let mut grants = Vec::new();
+		for grant in entries {
+			let Some(source) = &grant.subject else {
 				continue;
 			};
-			if !body.authorizes(tg::authorization::Permission::Object(
+			if !grant.authorizes(tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)) {
 				continue;
@@ -891,41 +827,42 @@ impl Roots {
 				.graph
 				.lock()
 				.unwrap()
-				.delegated(&key.0, &body, now)
+				.delegated(&key.0, &grant, now)
 				.contains(Set::SUBTREE)
 			{
 				self.finish(key.clone(), true, now);
 				return;
 			}
-			if source != &key.1 || body.root.is_some() {
-				bodies.push(body);
+			if source != &key.1 || grant.root.is_some() {
+				grants.push(grant);
 			}
 		}
-		if bodies.is_empty() {
+		if grants.is_empty() {
 			return;
 		}
-		for id in std::iter::once(&key.0).chain(bodies.iter().filter_map(|body| body.root.as_ref()))
+		for id in
+			std::iter::once(&key.0).chain(grants.iter().filter_map(|grant| grant.root.as_ref()))
 		{
 			self.dependents
 				.entry(id.clone())
 				.or_default()
 				.insert(key.clone());
 		}
-		self.delegations.insert(key.clone(), bodies);
+		self.delegations.insert(key.clone(), grants);
 	}
 
 	fn update_delegation(&mut self, key: &Key, now: i64) {
-		let Some(bodies) = self.delegations.get(key) else {
+		let Some(grants) = self.delegations.get(key) else {
 			return;
 		};
-		let proven = bodies.iter().any(|body| {
+		let proven = grants.iter().any(|grant| {
 			self.graph
 				.lock()
 				.unwrap()
-				.delegated(&key.0, body, now)
+				.delegated(&key.0, grant, now)
 				.contains(Set::SUBTREE)
 		});
-		if !proven && bodies.iter().any(|body| body.expires_at >= now) {
+		if !proven && grants.iter().any(|grant| grant.expires_at >= now) {
 			return;
 		}
 		self.remove_delegation(key);
@@ -935,10 +872,11 @@ impl Roots {
 	}
 
 	fn remove_delegation(&mut self, key: &Key) {
-		let Some(bodies) = self.delegations.remove(key) else {
+		let Some(grants) = self.delegations.remove(key) else {
 			return;
 		};
-		for id in std::iter::once(&key.0).chain(bodies.iter().filter_map(|body| body.root.as_ref()))
+		for id in
+			std::iter::once(&key.0).chain(grants.iter().filter_map(|grant| grant.root.as_ref()))
 		{
 			if let Some(keys) = self.dependents.get_mut(id) {
 				keys.remove(key);
@@ -1069,9 +1007,8 @@ async fn sync_permissions(
 	sync: &tg::sync::Id,
 	principal: &tg::Principal,
 	id: &Id,
-	tokens: &tg::authorization::Tokens,
 	now: i64,
-) -> Vec<tg::authorization::Body> {
+) -> Vec<tg::authorization::Grant> {
 	let key = tangram_server_core::authorization::cache::Key {
 		principal: principal.clone(),
 		resource: id.clone().into(),
@@ -1080,36 +1017,14 @@ async fn sync_permissions(
 	let cached = cached
 		.into_iter()
 		.filter(|entry| entry.sync.as_ref().is_some_and(|entry| &entry.id == sync))
-		.map(|entry| entry.into_body(key.resource.clone()));
-	let signed = exact(tokens, id)
-		.into_iter()
-		.filter(|token| {
-			token.body.sync.as_ref() == Some(sync)
-				&& session
-					.server
-					.components
-					.authorization
-					.verify_token(session, token)
-		})
-		.map(|token| token.body);
-	cached.chain(signed).collect()
-}
-
-fn exact(tokens: &tg::authorization::Tokens, id: &Id) -> Vec<tg::authorization::Token> {
-	let resource = tg::Id::from(id.clone());
-	tokens
-		.local_authorization()
-		.iter()
-		.filter(|token| token.body.resource == resource)
-		.cloned()
-		.collect()
+		.map(|entry| entry.into_grant(key.resource.clone()));
+	cached.collect()
 }
 
 async fn verify_missing(
 	session: &Session,
 	sync: &tg::sync::Id,
 	key: Key,
-	tokens: Arc<tg::authorization::Tokens>,
 	subtree: bool,
 ) -> (Key, bool, bool) {
 	let result: tg::Result<bool> = async {
@@ -1118,10 +1033,7 @@ async fn verify_missing(
 			..tangram_server_core::context::Context::root()
 		};
 		let local = session.server.session(&context);
-		let resource = tg::Referent::with_node_and_local_tokens(
-			tg::Id::from(key.0.clone()),
-			exact(&tokens, &key.0),
-		);
+		let resource = tg::Referent::with_node(tg::Id::from(key.0.clone()));
 		let permissions = tg::authorization::permission::Set::Object(if subtree {
 			Set::SUBTREE
 		} else {
@@ -1164,7 +1076,6 @@ mod tests {
 			priority: tg::sync::Priority::Normal,
 			public: false,
 			sequence,
-			tokens: tg::authorization::Tokens::default(),
 		}
 	}
 
@@ -1508,9 +1419,7 @@ mod tests {
 				eager: false,
 				id: key.0.clone(),
 				kind: None,
-				local_tokens: Vec::new(),
 				parent: None,
-				remote_tokens: Vec::new(),
 				subject: Some(key.1.clone()),
 			};
 			let id = (node.id.clone(), node.subject.clone());

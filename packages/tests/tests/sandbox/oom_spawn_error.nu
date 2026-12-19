@@ -18,15 +18,15 @@ let module = artifact {
 }
 let allocate = tg build $module --arg-string 'dd if=/dev/zero of=/dev/null bs=201326592 count=1' | str trim
 let succeed = tg build $module --arg-string 'true' | str trim
-let sandbox = tg sandbox create --no-tokens --no-ttl --memory 134217728 | referent node
+let sandbox = tg sandbox create --no-ttl --memory 134217728 | referent node
 
 # Hold a process just before the runner spawns it in the sandbox.
 let start = checkpoint watch runner.process.start
-let held = tg spawn --no-tokens $'--sandbox=($sandbox)' $succeed | referent node
+let held = tg spawn $'--sandbox=($sandbox)' $succeed | referent node
 checkpoint wait $start | ignore
 
 # Exceed the sandbox's memory max with another process, which kills the sandbox.
-let process = tg spawn --no-tokens $'--sandbox=($sandbox)' $allocate | referent node
+let process = tg spawn $'--sandbox=($sandbox)' $allocate | referent node
 checkpoint pass $start --after 0 | ignore
 let output = tg wait $process | complete
 success $output 'the allocating process should finish'
@@ -38,5 +38,5 @@ let output = tg wait $held | complete
 success $output 'the held process should finish'
 let outcome = $output.stdout | from json
 assert ($outcome.exit != 0) 'the held process should fail'
-let error = tg get --depth inf --no-tokens $outcome.error
+let error = tg get --depth inf $outcome.error
 assert ($error | str contains 'the sandbox exceeded its memory max') 'the held process should report the memory max'

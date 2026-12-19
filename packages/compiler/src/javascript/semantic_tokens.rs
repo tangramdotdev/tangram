@@ -6,7 +6,7 @@ impl Project {
 		arg: &semantic_tokens::Arg,
 	) -> tg::Result<semantic_tokens::Output> {
 		self.with_language_service(&arg.module, |context, service| {
-			let uri = self.uri(&arg.module);
+			let uri = Self::uri(&arg.module);
 			let output = service
 				.provide_semantic_tokens(context, &uri)
 				.map_err(|error| tg::error!(!error, "failed to get javascript semantic tokens"))?;

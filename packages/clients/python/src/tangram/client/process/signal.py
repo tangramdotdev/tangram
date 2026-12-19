@@ -16,14 +16,12 @@ from tangram.location import ArgObject as LocationArgObject
 class KeywordOptions(TypedDict, total=False):
     location: LocationArgObject | None
     signal: str
-    tokens: dict[str, list[str]] | None
 
 
 class Signal:
     class Arg(TypedDict):
         location: NotRequired[LocationArgObject | None]
         signal: str
-        tokens: NotRequired[dict[str, list[str]] | None]
 
 
 async def signal_process(

@@ -12,8 +12,8 @@ let path = artifact {
 	"a.txt": 'alpha'
 	link: (symlink 'nonexistent')
 }
-let first = tg checkin --no-tokens --watch $path | referent node
-let cold_first = tg checkin --no-tokens --no-watch $path | referent node
+let first = tg checkin --watch $path | referent node
+let cold_first = tg checkin --no-watch $path | referent node
 assert equal $first $cold_first
 
 # Retarget the dangling symlink to an existing file.
@@ -23,8 +23,8 @@ ln -sf 'a.txt' $link
 checkpoint wait $event | ignore
 checkpoint unwatch $event
 
-let second = tg checkin --no-tokens --watch $path | referent node
-let cold_second = tg checkin --no-tokens --no-watch $path | referent node
+let second = tg checkin --watch $path | referent node
+let cold_second = tg checkin --no-watch $path | referent node
 assert ($second != $first)
 assert equal $second $cold_second
 
@@ -34,8 +34,8 @@ ln -sf 'still_nonexistent' $link
 checkpoint wait $event | ignore
 checkpoint unwatch $event
 
-let third = tg checkin --no-tokens --watch $path | referent node
-let cold_third = tg checkin --no-tokens --no-watch $path | referent node
+let third = tg checkin --watch $path | referent node
+let cold_third = tg checkin --no-watch $path | referent node
 assert ($third != $second)
 assert equal $third $cold_third
 
@@ -45,15 +45,15 @@ let root_dir = artifact {
 }
 let root_link = $root_dir | path join root_link
 ln -s 'missing_target' $root_link
-let root_first = tg checkin --no-tokens --watch --root $root_link | referent node
-assert equal $root_first (tg checkin --no-tokens --no-watch --root $root_link | referent node)
+let root_first = tg checkin --watch --root $root_link | referent node
+assert equal $root_first (tg checkin --no-watch --root $root_link | referent node)
 
 let event = checkpoint watch watch.event --params { path: $root_link }
 ln -sf 'x.txt' $root_link
 checkpoint wait $event | ignore
 checkpoint unwatch $event
 
-let root_second = tg checkin --no-tokens --watch --root $root_link | referent node
-let root_cold_second = tg checkin --no-tokens --no-watch --root $root_link | referent node
+let root_second = tg checkin --watch --root $root_link | referent node
+let root_cold_second = tg checkin --no-watch --root $root_link | referent node
 assert ($root_second != $root_first)
 assert equal $root_second $root_cold_second

@@ -174,19 +174,14 @@ impl Config {
 	fn validate_paths(&self) -> tg::Result<()> {
 		// Get the paths that are not relative to the server directory.
 		let mut paths: Vec<(&str, &Path)> = Vec::new();
-		let secrets = [
-			Some(&self.authentication.tokens.secrets),
-			self.authorization.tokens.as_ref(),
-		];
-		for secrets in secrets.into_iter().flatten() {
-			if let Some(secret) = &secrets.secret
-				&& let Some(path) = &secret.path
-			{
-				paths.push(("token secret", path));
-			}
-			for secret in &secrets.previous_secrets {
-				paths.push(("previous token secret", &secret.path));
-			}
+		let secrets = &self.authentication.tokens.secrets;
+		if let Some(secret) = &secrets.secret
+			&& let Some(path) = &secret.path
+		{
+			paths.push(("token secret", path));
+		}
+		for secret in &secrets.previous_secrets {
+			paths.push(("previous token secret", &secret.path));
 		}
 		for listener in &self.http.listeners {
 			if let Some(tls) = &listener.tls {

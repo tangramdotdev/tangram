@@ -56,19 +56,10 @@ impl Diagnostic {
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
+	pub fn without_location(mut self) -> Self {
 		self.location = self
 			.location
-			.map(tg::module::data::Location::without_location_and_tokens);
-
-		self
-	}
-
-	#[must_use]
-	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
-		self.location = self
-			.location
-			.map(tg::module::data::Location::without_location_and_tokens_except_sync);
+			.map(tg::module::data::Location::without_location);
 
 		self
 	}

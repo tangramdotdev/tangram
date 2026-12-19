@@ -23,7 +23,7 @@ let directories = 0..<8 | each { |d|
 	let files = 0..<1_024 | each { |f| $'"($f)":' + 'tg.file("' + $'($d)_($f)' + '")' } | str join ','
 	$'"($d)":' + 'tg.directory({' + $files + '})'
 } | str join ','
-let output = 'tg.directory({' + $directories + '})' | tg --url $local.url put --no-tokens | complete
+let output = 'tg.directory({' + $directories + '})' | tg --url $local.url put | complete
 success $output 'the large put must be enqueued within the NATS message limit'
 let id = $output.stdout | referent node
 tg --url $local.url index

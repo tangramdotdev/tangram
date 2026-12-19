@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn --now 2026-01-01T00:00:00Z --config { advanced: { checkpoints: true }, indexer: { cleaning: {} }, object: { ttl: 2, ttt: 0 } }
 
-let touched = tg put --no-tokens 'tg.file("keep me alive")' | referent node
-let untouched = tg put --no-tokens 'tg.file("let me die")' | referent node
+let touched = tg put 'tg.file("keep me alive")' | referent node
+let untouched = tg put 'tg.file("let me die")' | referent node
 tg index
 
 # Touch one object a second later, so that only the other object's ttl expires when the clock reaches two seconds.

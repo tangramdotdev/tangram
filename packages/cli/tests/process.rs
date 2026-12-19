@@ -21,10 +21,7 @@ async fn shortcut_start_requires_proof() -> tg::Result<()> {
 
 	// Alice runs a sandboxed process whose command references her private file.
 	let secret = server
-		.tg(
-			Some(&alice.token),
-			["put", "--no-tokens", r#"tg.file("shortcutsecret")"#],
-		)
+		.tg(Some(&alice.token), ["put", r#"tg.file("shortcutsecret")"#])
 		.await?;
 	let parent = spawn(&server, &alice.token, ["--executable", &secret]).await?;
 	let parent_string = parent.to_string();
@@ -186,7 +183,7 @@ async fn finished_parent_child() -> tg::Result<()> {
 	let secret = server
 		.tg(
 			Some(&alice.token),
-			["put", "--no-tokens", r#"tg.file("finishedparentsecret")"#],
+			["put", r#"tg.file("finishedparentsecret")"#],
 		)
 		.await?;
 	let parent = spawn(&server, &alice.token, ["--executable", &secret]).await?;

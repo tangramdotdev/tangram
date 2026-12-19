@@ -8,7 +8,7 @@ let bob = tg login --verbose --name bob | from json
 let eve = tg login --verbose --name eve | from json
 let config = mktemp
 {} | to json | save -f $config
-let file = tg --token $alice.token put --no-tokens 'tg.file("public")' | referent node
+let file = tg --token $alice.token put 'tg.file("public")' | referent node
 
 # Alice creates a group with a member, a public tag, and a private tag.
 let group = tg --token $alice.token group create team | from json
@@ -38,18 +38,6 @@ def check [url: string, token?: string] {
 	let output = tg --url $url ...$flags grants list --resource team | complete
 	failure $output "the grants should not be listable"
 
-	# The tokens that the client receives for the group do not let it list the members or get the private tag.
-	let root = tg --url $url ...$flags list | from json | where specifier == team | get 0
-	let tokens = $root.node.options
-		| get --optional tokens.local
-		| default []
-	for token in $tokens {
-		let options = $'tokens[local][0]=($token | url encode --all)'
-		let output = tg --url $url ...$flags group members list $'team?($options)' | complete
-		failure $output "a token for a visible group should not list its members"
-		let output = tg --url $url ...$flags tag get $'team/2.0.0?($options)' | complete
-		failure $output "a token for a visible group should not read its private tag"
-	}
 }
 
 # An anonymous client sees only the public tag.

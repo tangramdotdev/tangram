@@ -17,13 +17,13 @@ let local = server spawn --cloud --config {
 
 # Put an object, and hold its archive write before it reads the put from the cache.
 let checkpoint = checkpoint watch archive.wait
-let output = 0x[00 68 65 6c 6c 6f] | timeout 10 tg object put --no-tokens --bytes --kind blob | complete
+let output = 0x[00 68 65 6c 6c 6f] | timeout 10 tg object put --bytes --kind blob | complete
 success $output
 let id = $output.stdout | referent node
 checkpoint wait $checkpoint
 
 # Put the object again, so that the cache has a newer put than the one the held archive write waits for.
-let output = 0x[00 68 65 6c 6c 6f] | timeout 10 tg object put --no-tokens --bytes --kind blob | complete
+let output = 0x[00 68 65 6c 6c 6f] | timeout 10 tg object put --bytes --kind blob | complete
 success $output
 
 # The archive write of the older put must finish without an upload, so that the archive write of the newer put uploads the object.

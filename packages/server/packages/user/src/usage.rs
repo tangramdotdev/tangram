@@ -62,20 +62,17 @@ impl Component {
 		user: &tg::user::Selector,
 		arg: tg::usage::Arg,
 	) -> tg::Result<Option<tg::usage::Output>> {
-		let Some(account) = self
-			.try_resolve_user_usage_account(session, user, &arg.tokens)
-			.await?
-		else {
+		let Some(account) = self.try_resolve_user_usage_account(session, user).await? else {
 			return Ok(None);
 		};
 		let now = session.server.clock.now();
-		let tokens = arg.tokens.clone();
+
 		let period = arg.period(now)?;
 		let output = session
 			.server
 			.components
 			.usage
-			.get_usage_regions(session, &account, period, &tokens)
+			.get_usage_regions(session, &account, period)
 			.await?;
 		Ok(Some(output))
 	}
@@ -89,10 +86,7 @@ impl Component {
 		if !session.server.config.usage.enabled {
 			return Err(tg::error!("usage tracking is disabled"));
 		}
-		let Some(account) = self
-			.try_resolve_user_usage_account(session, user, &arg.tokens)
-			.await?
-		else {
+		let Some(account) = self.try_resolve_user_usage_account(session, user).await? else {
 			return Ok(None);
 		};
 		let now = session.server.clock.now();
@@ -110,7 +104,6 @@ impl Component {
 		&self,
 		session: &Session,
 		user: &tg::user::Selector,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::usage::Account>> {
 		let user = user.clone();
 		let id = session
@@ -129,10 +122,7 @@ impl Component {
 			tg::authorization::permission::user::Permission::Admin,
 		);
 		session
-			.authorize(
-				tg::Referent::with_node_and_tokens(user, tokens.clone()),
-				permission,
-			)
+			.authorize(tg::Referent::with_node(user), permission)
 			.await?
 			.into_result()?;
 		let account = Some(tg::usage::Account::User(id));
@@ -201,8 +191,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(remote.clone());
-		arg.tokens = arg.tokens.for_location(&location);
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region,

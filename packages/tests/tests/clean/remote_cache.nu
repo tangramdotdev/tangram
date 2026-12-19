@@ -7,12 +7,12 @@ let local = server spawn --name local --config {
 	remotes: { default: { url: $remote.url } }
 }
 
-let blob = tg --url $remote.url put --no-tokens 'tg.blob("remote")' | referent node
+let blob = tg --url $remote.url put 'tg.blob("remote")' | referent node
 tg --url $remote.url tag cached $blob
 
 # Cache a remote response by resolving its tag and retain a local tag.
 tg --url $local.url get 'cached?follow=true' | ignore
-let retained = tg --url $local.url put --no-tokens 'tg.blob("local")' | referent node
+let retained = tg --url $local.url put 'tg.blob("local")' | referent node
 tg --url $local.url tag retained $retained
 
 # Report the cleared responses and confirm the cached lookup is unavailable.
@@ -30,4 +30,4 @@ let summary = $output.stdout | from json
 assert equal $summary.cached_responses 0
 
 # Resolve the remote tag again after its cached response was cleared.
-assert equal (tg --url $local.url get --no-tokens 'cached?follow=true' | referent node) $blob
+assert equal (tg --url $local.url get 'cached?follow=true' | referent node) $blob

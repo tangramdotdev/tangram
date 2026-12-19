@@ -121,13 +121,7 @@ impl Component {
 				Some(permission_expires_at),
 			)
 			.await;
-		let token = session.server.components.authorization.create_token(
-			session,
-			blob.id.clone().into(),
-			vec![permission],
-			permission_expires_at,
-		)?;
-		let blob = tg::Referent::with_node_and_local_tokens(blob.id.clone(), token);
+		let blob = tg::Referent::with_node(blob.id.clone());
 		let output = tg::write::Output { blob };
 
 		Ok(output)

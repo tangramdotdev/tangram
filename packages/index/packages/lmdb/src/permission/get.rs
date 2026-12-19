@@ -12,7 +12,7 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		transaction: &lmdb::RoTxn<'_>,
 		args: &[tangram_index::permission::get::Arg],
-	) -> tg::Result<Vec<Vec<tg::authorization::Permission>>> {
+	) -> tg::Result<Vec<tangram_index::permission::get::Output>> {
 		args.iter()
 			.map(|arg| {
 				let entries = Self::get_resource_permission_entries_for_subject_with_transaction(
@@ -22,7 +22,15 @@ impl Index {
 					&arg.resource,
 					&arg.subject,
 				)?;
+				let expires_at = entries
+					.iter()
+					.filter_map(|entry| entry.effective_expires_at()?.timestamp())
+					.min();
 				let permissions = entries.into_iter().map(|entry| entry.permission).collect();
+				let permissions = tangram_index::permission::get::Output {
+					expires_at,
+					permissions,
+				};
 				Ok(permissions)
 			})
 			.collect()

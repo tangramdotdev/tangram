@@ -502,7 +502,6 @@ mod tests {
 				}),
 			},
 			location: None,
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let arg = Arg {
 			writes: vec![

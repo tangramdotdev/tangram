@@ -52,7 +52,7 @@ impl Compiler {
 		}
 
 		// Generate the output code with source maps.
-		let name = module.without_token().to_string();
+		let name = module.to_string();
 		let options = oxc::codegen::CodegenOptions {
 			source_map_path: Some(PathBuf::from(name)),
 			..Default::default()

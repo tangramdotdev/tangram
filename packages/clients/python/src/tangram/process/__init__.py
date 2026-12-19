@@ -191,7 +191,6 @@ class Process[O: ValueType]:
         connection=None,
         lease=None,
         location=None,
-        tokens=None,
         options: ReferentOptions | None = None,
         state=None,
         outcome=None,
@@ -212,7 +211,7 @@ class Process[O: ValueType]:
         self.connection = connection
         self.lease = lease
         self.location = location
-        self.tokens = tokens or {}
+
         self.options: ReferentOptions = {**(options or {})}
         self.spawn_output: Mapping[str, object] = {}
         self.state = state
@@ -233,7 +232,6 @@ class Process[O: ValueType]:
                 if self.location is None
                 else LocationArg.to_location(self.location),
             )
-            State.inherit_tokens(self.state, self.tokens)
 
     @classmethod
     async def attach(
@@ -250,7 +248,6 @@ class Process[O: ValueType]:
             connection=connection,
             lease=output.get("lease"),
             location=None if location is None else LocationArg.from_location(location),
-            tokens=output.get("tokens"),
             outcome=Outcome.from_data(outcome) if outcome is not None else None,
         )
         result.spawn_output = output
@@ -408,45 +405,24 @@ class Process[O: ValueType]:
     async def arg_resolved(*args, client: Client | None = None):
         return await process_arg_resolved(*args, client=client)
 
-    @property
-    def tokens(self):
-        return self._tokens.clone()
-
-    @tokens.setter
-    def tokens(self, tokens):
-        from .. import authorization
-
-        self._tokens = authorization.Tokens.from_data(tokens)
-        self._tokens.normalize()
-
     def inherit_location(self, location):
         if self.location is None:
             self.location = location
-
-    def inherit_tokens(self, tokens):
-        from .. import authorization
-
-        self._tokens.inherit(authorization.Tokens.from_data(tokens))
 
     async def load(self, client: Client | None = None):
         client = client or self.client
         if isinstance(self.id, int):
             raise ValueError("loading unsandboxed process state is not supported")
-        from .. import authorization
 
-        output = await client.get_process(
-            self.id, location=self.location, tokens=self.tokens.to_data()
-        )
-        tokens = authorization.Tokens.from_data(output.get("tokens"))
-        tokens.inherit(self._tokens)
-        self._tokens = tokens
+        output = await client.get_process(self.id, location=self.location)
+
         location = output.get("location")
         self.location = (
             None if location is None else LocationArg.from_location(location)
         )
         self.state = State.from_data(output["data"])
         State.inherit_location(self.state, output.get("location"))
-        State.inherit_tokens(self.state, self.tokens)
+
         return self.state
 
     async def reload(self):
@@ -462,7 +438,7 @@ class Process[O: ValueType]:
         referent = state["command"]
         if isinstance(referent.node, str):
             command = Command.with_referent(referent)
-            command._inherit_tokens(self.tokens)
+
             return command
         from .command import inherit_options
 
@@ -492,8 +468,7 @@ class Process[O: ValueType]:
             if executable.get("artifact") is not None:
                 artifact = Object.with_id(executable["artifact"])
                 artifact.location = (referent.options or {}).get("location")
-                artifact._inherit_tokens((referent.options or {}).get("tokens") or {})
-                artifact._inherit_tokens(self.tokens)
+
                 executable["artifact"] = artifact
             return executable
         return value
@@ -565,7 +540,7 @@ class Process[O: ValueType]:
         arg: ReadArgObject = {"streams": ["stdout"], **(options or {}), **kwargs}
         if arg.get("location") is None:
             arg["location"] = self.location
-        arg["tokens"] = self.tokens.to_data()
+
         return await self.client.try_read_process_stdio(self.id, arg)
 
     async def read_stdio(
@@ -598,9 +573,7 @@ class Process[O: ValueType]:
         if self._wait_promise is None:
             self._wait_promise = asyncio.create_task(self._wait_inner())
         self._wait_result = await asyncio.shield(self._wait_promise)
-        from .outcome import Outcome
 
-        Outcome.inherit_tokens(self._wait_result, self.tokens)
         self._owned = False
         return self._wait_result
 
@@ -615,7 +588,6 @@ class Process[O: ValueType]:
                     self.id,
                     lease=self.lease,
                     location=self.location,
-                    tokens=self.tokens.to_data(),
                 )
         if self._wait_result is None:
             raise ValueError("failed to find the process")
@@ -633,7 +605,6 @@ class Process[O: ValueType]:
         if error is not None:
             options: ReferentOptions = {
                 **self.options,
-                "tokens": error.state.tokens.to_data(),
             }
             raise await Error.new(
                 "the child process failed",
@@ -652,8 +623,7 @@ class Process[O: ValueType]:
                 {"source": Referent(error, self.options), "values": values},
             )
         output = outcome.get("output")
-        if "output" in outcome:
-            Value.inherit_tokens(output, self.tokens)
+
         return cast(O, output)
 
     async def signal(self, signal: str) -> None:
@@ -667,7 +637,6 @@ class Process[O: ValueType]:
         arg: _Signal.Arg = {
             "signal": signal,
             "location": self.location,
-            "tokens": self.tokens.to_data(),
         }
         if self.connection is not None and not self.connection.closed:
             await self.connection.request("signal", arg)
@@ -708,7 +677,6 @@ class Process[O: ValueType]:
         arg: TtyArg = {
             "size": size if size is not None else cast("Tty.Size", kwargs),
             "location": self.location,
-            "tokens": self.tokens.to_data(),
         }
         if self.connection is not None and not self.connection.closed:
             await self.connection.request("tty", arg)
@@ -1110,7 +1078,6 @@ class Child:
             raise ValueError("expected a sandboxed process id")
         options: ReferentOptions = {
             **value.get("options", {}),
-            "tokens": process.tokens.to_data(),
         }
         if process.location is not None:
             options["location"] = LocationArg.to_location(process.location)
@@ -1124,11 +1091,7 @@ class Child:
         referent = Referent.from_data_string(data["process"])
         options = cast(
             ReferentOptions,
-            {
-                key: value
-                for key, value in (referent.options or {}).items()
-                if key != "tokens"
-            },
+            {key: value for key, value in (referent.options or {}).items()},
         )
         return {
             "cached": data.get("cached", False),
@@ -1140,7 +1103,6 @@ class Child:
                 else LocationArg.from_location(
                     cast("LocationObject", (referent.options or {})["location"])
                 ),
-                tokens=(referent.options or {}).get("tokens"),
             ),
         }
 
@@ -1152,26 +1114,6 @@ class State:
             child["process"].inherit_location(
                 None if location is None else LocationArg.from_location(location)
             )
-
-    @staticmethod
-    def inherit_tokens(state, tokens):
-        from .. import authorization
-
-        referent = state["command"]
-        if (referent.options or {}).get("tokens") is None:
-            referent.options["tokens"] = {}
-        authorization.Tokens.Data.inherit(
-            referent.options["tokens"],
-            tokens,
-            referent.node if isinstance(referent.node, str) else None,
-        )
-        for child in state.get("children") or []:
-            child["process"].inherit_tokens(tokens)
-        for key in ("error", "log"):
-            if state.get(key) is not None:
-                Object.inherit_tokens(state[key], tokens)
-        if "output" in state:
-            Value.inherit_tokens(state["output"], tokens)
 
     @staticmethod
     def from_data(data):
@@ -1276,9 +1218,9 @@ class State:
 
 class Data:
     @staticmethod
-    def without_location_and_tokens(data):
+    def without_location(data):
         from ..object import ObjectDataNamespace
-        from .command import without_location_and_tokens
+        from .command import without_location
 
         output = dict(data)
         if data.get("children") is not None:
@@ -1286,7 +1228,7 @@ class Data:
                 {
                     **child,
                     "process": Referent.from_data_string(child["process"])
-                    .without_location_and_tokens()
+                    .without_location()
                     .to_data_string(),
                 }
                 for child in data["children"]
@@ -1295,9 +1237,9 @@ class Data:
             Referent.from_data_string(data["command"])
             if isinstance(data["command"], str)
             else Referent.from_data(data["command"])
-        ).without_location_and_tokens()
+        ).without_location()
         if not isinstance(command.node, str):
-            command.node = without_location_and_tokens(command.node)
+            command.node = without_location(command.node)
         output["command"] = (
             command.to_data_string()
             if isinstance(command.node, str)
@@ -1307,22 +1249,20 @@ class Data:
             value = data.get(key)
             if isinstance(value, str):
                 output[key] = (
-                    Referent.from_data_string(value)
-                    .without_location_and_tokens()
-                    .to_data_string()
+                    Referent.from_data_string(value).without_location().to_data_string()
                 )
             elif value is not None:
                 node = value["node"]
                 output[key] = {
                     "node": node
                     if isinstance(node, str)
-                    else ObjectDataNamespace.without_location_and_tokens(
+                    else ObjectDataNamespace.without_location(
                         {"kind": "error", "value": node}
                     )["value"]
                 }
         if "output" in data:
             output["output"] = {
-                "node": Value.Data.without_location_and_tokens(data["output"]["node"])
+                "node": Value.Data.without_location(data["output"]["node"])
             }
         return output
 
@@ -1336,7 +1276,6 @@ class Tty:
         class Arg(TypedDict):
             location: NotRequired[dict | None]
             size: dict
-            tokens: NotRequired[dict | None]
 
 
 class Signal:
@@ -1383,9 +1322,7 @@ def _error_from_data(data):
     error = Error.from_data(referent.node)
     options = referent.options or {}
     Object.inherit_location(error, options.get("location"))
-    tokens = options.get("tokens")
-    if tokens:
-        Object.inherit_tokens(error, tokens)
+
     return error
 
 
@@ -1394,7 +1331,5 @@ def _output_from_data(data):
     value = Value.from_data(referent.node)
     options = referent.options or {}
     Value.inherit_location(value, options.get("location"))
-    tokens = options.get("tokens")
-    if tokens:
-        Value.inherit_tokens(value, tokens)
+
     return value

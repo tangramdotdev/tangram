@@ -31,7 +31,6 @@ pub struct TryGetProcessRegionsArg<'a> {
 	pub id: &'a tg::process::Id,
 	pub metadata: bool,
 	pub regions: &'a [String],
-	pub tokens: &'a tg::authorization::Tokens,
 }
 
 pub struct TryGetProcessRemotesArg<'a> {
@@ -39,7 +38,6 @@ pub struct TryGetProcessRemotesArg<'a> {
 	pub id: &'a tg::process::Id,
 	pub metadata: bool,
 	pub remotes: &'a [crate::location::Remote],
-	pub tokens: &'a tg::authorization::Tokens,
 }
 
 /// The arg of a request to a process's holder.
@@ -64,7 +62,6 @@ pub trait Component: crate::Component {
 		id: &'a tg::process::Id,
 		metadata: bool,
 		availability: bool,
-		tokens: &'a [tg::authorization::Token],
 	) -> BoxFuture<'a, tg::Result<Option<tg::process::get::Output>>>;
 
 	fn try_get_process_attach_stream<'a>(

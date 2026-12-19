@@ -31,7 +31,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::secret::write::Arg {
 		location: args.location.get_for_options(&args.secret),
-		tokens: args.secret.options.tokens,
 		value,
 	};
 	let output = client

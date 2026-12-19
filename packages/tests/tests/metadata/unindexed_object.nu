@@ -6,7 +6,7 @@ let local = server spawn
 
 # Put a directory whose child is absent, so that its subtree cannot be indexed.
 let child = 'fil_01' + ('0' | fill --alignment right --character '0' --width 51) + '0'
-let id = { entries: { a: $child } } | to json --raw | tg object put --no-tokens --bytes --kind directory
+let id = { entries: { a: $child } } | to json --raw | tg object put --bytes --kind directory
 tg index
 
 let metadata = tg object metadata $id | from json

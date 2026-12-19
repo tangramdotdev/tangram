@@ -20,7 +20,7 @@ let local = server spawn --name local --config {
 	}
 }
 
-let sandbox = tg --url $remote_alpha.url sandbox create --no-tokens --no-network | referent node
+let sandbox = tg --url $remote_alpha.url sandbox create --no-network | referent node
 
 let pid = server_pid $remote_zeta.directory
 kill --signal 2 $pid

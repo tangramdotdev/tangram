@@ -198,9 +198,7 @@ class Command(Object, Generic[_Args, _Output]):  # noqa: UP046
             and ("id" in executable or "object" in executable)
         ):
             arg = executable
-            super().__init__(
-                arg.get("object"), id=arg.get("id"), tokens=arg.get("tokens")
-            )
+            super().__init__(arg.get("object"), id=arg.get("id"))
             self._stored = arg["stored"]
             return
         if executable is not None:
@@ -328,7 +326,7 @@ class Command(Object, Generic[_Args, _Output]):  # noqa: UP046
             )
         options = deepcopy(module.referent.options or {})
         module.referent.options = deepcopy(options)
-        options.pop("tokens", None)
+
         for name in ("id", "name", "path", "tag"):
             module.referent.options.pop(name, None)
         arg = Command.module_arg(module, target.get("export"), args)
@@ -558,7 +556,7 @@ class CommandValueDataNamespace:
         return CommandDataNamespace._value_children(data["value"])
 
     @staticmethod
-    def without_location_and_tokens(data):
+    def without_location(data):
         return {**data, "value": CommandDataNamespace._without_proofs(data["value"])}
 
 
@@ -716,7 +714,7 @@ class CommandDataNamespace:
             return [data["artifact"]] if data.get("artifact") is not None else []
 
         @staticmethod
-        def without_location_and_tokens(data):
+        def without_location(data):
             return dict(data)
 
     @staticmethod
@@ -737,22 +735,20 @@ class CommandDataNamespace:
         ]
 
     @staticmethod
-    def without_location_and_tokens(data):
+    def without_location(data):
         output = dict(data)
         if "args" in data:
             output["args"] = [
-                CommandValueDataNamespace.without_location_and_tokens(value)
+                CommandValueDataNamespace.without_location(value)
                 for value in data["args"]
             ]
         if "env" in data:
             output["env"] = {
-                key: CommandValueDataNamespace.without_location_and_tokens(value)
+                key: CommandValueDataNamespace.without_location(value)
                 for key, value in data["env"].items()
             }
-        output["executable"] = (
-            CommandDataNamespace.Executable.without_location_and_tokens(
-                data["executable"]
-            )
+        output["executable"] = CommandDataNamespace.Executable.without_location(
+            data["executable"]
         )
         return output
 
@@ -769,16 +765,14 @@ class CommandDataNamespace:
         def referent(value):
             if isinstance(value, str):
                 return (
-                    Referent.from_data_string(value)
-                    .without_location_and_tokens()
-                    .to_data_string()
+                    Referent.from_data_string(value).without_location().to_data_string()
                 )
             output = dict(value)
             if "options" in output:
                 output["options"] = {
                     key: child
                     for key, child in output["options"].items()
-                    if key not in ("location", "tokens")
+                    if key not in ("location",)
                 }
             return output
 

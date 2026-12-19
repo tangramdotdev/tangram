@@ -17,7 +17,7 @@ let path = artifact {
 	tangram.ts: 'export default async function () { console.log("alicelog"); await tg.build(child); return tg.file("aliceoutput"); }
 export function child() { return tg.file("alicechild"); }'
 }
-let process = tg --token $alice.token build --no-tokens --detach $path | referent node
+let process = tg --token $alice.token build --detach $path | referent node
 tg --token $alice.token wait $process | ignore
 let child = tg --token $alice.token process children $process | from json | first | get process | referent node
 

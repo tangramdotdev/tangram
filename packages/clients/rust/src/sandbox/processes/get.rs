@@ -27,9 +27,6 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	pub timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug)]
@@ -95,14 +92,13 @@ impl tg::Sandbox {
 		use tg::instance::Ext as _;
 
 		let location = self.location();
-		let tokens = self.tokens();
+
 		let arg = tg::sandbox::processes::get::Arg {
 			length: options.length,
 			location: location.clone(),
 			position: options.position,
 			size: options.size,
 			timeout: options.timeout,
-			tokens: tokens.clone(),
 		};
 		let Some(stream) = instance.try_get_sandbox_processes(self.id(), arg).await? else {
 			return Ok(None);
@@ -110,11 +106,10 @@ impl tg::Sandbox {
 		let stream = stream
 			.map_ok(move |chunk| {
 				let location = location.clone();
-				let tokens = tokens.clone();
+
 				futures::stream::iter(chunk.data.into_iter().map(move |id| {
 					let options = tg::process::Options {
 						location: location.clone(),
-						tokens: tokens.clone(),
 						..tg::process::Options::default()
 					};
 					Ok(tg::Process::new(id, options))

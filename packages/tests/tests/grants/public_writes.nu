@@ -8,17 +8,17 @@ let config = mktemp
 {} | to json | save -f $config
 
 let path = artifact { 'child.txt': 'checked in publicly' }
-let directory = tg --token $alice.token checkin --no-tokens $path | referent node
+let directory = tg --token $alice.token checkin $path | referent node
 tg --token $alice.token index
 let before = with-env { TANGRAM_CONFIG: $config } {
 	tg --url $local.url get $directory | complete
 }
 failure $before "an ordinary checkin should remain private"
 
-assert equal (tg --token $alice.token checkin --public --no-tokens $path | referent node) $directory
-let file = tg --token $alice.token put --public --no-tokens 'tg.file("put publicly")' | referent node
+assert equal (tg --token $alice.token checkin --public $path | referent node) $directory
+let file = tg --token $alice.token put --public 'tg.file("put publicly")' | referent node
 let bytes = 0x[00 68 65 6c 6c 6f]
-let blob = $bytes | tg --token $alice.token put --public --no-tokens --bytes --kind blob | referent node
+let blob = $bytes | tg --token $alice.token put --public --bytes --kind blob | referent node
 let process = "pcs_00081061050r3gg28a1c60t3gf20"
 let data = {
 	children: [],
@@ -35,9 +35,9 @@ tg --token $alice.token tag put --public shared $directory
 tg --token $alice.token index
 
 with-env { TANGRAM_CONFIG: $config } {
-	let directory = tg --url $local.url get --no-tokens --depth=inf --blobs $directory
+	let directory = tg --url $local.url get --depth=inf --blobs $directory
 	assert ($directory | str contains 'checked in publicly')
-	let file = tg --url $local.url get --no-tokens --depth=inf --blobs $file
+	let file = tg --url $local.url get --depth=inf --blobs $file
 	assert ($file | str contains 'put publicly')
 	assert equal (tg --url $local.url get --bytes $blob | into binary) $bytes
 	assert equal (tg --url $local.url get $process | from json | get status) finished

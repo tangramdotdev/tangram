@@ -18,7 +18,6 @@ class KeywordOptions(TypedDict, total=False):
     length: int | None
     position: int | str | None
     size: int | None
-    tokens: dict[str, list[str]] | None
 
 
 class ReadChunk(TypedDict):
@@ -34,7 +33,6 @@ class Read:
 
     class Arg(Options):
         blob: str
-        tokens: NotRequired[dict[str, list[str]] | None]
 
     class Event:
         Chunk = ReadChunk
@@ -82,7 +80,6 @@ async def try_read_stream(
             "length": arg_.get("length"),
             "position": arg_.get("position"),
             "size": arg_.get("size"),
-            "tokens": {} if arg_.get("tokens") is None else arg_["tokens"],
         }
     )
     response = await client.send_with_retry(request)

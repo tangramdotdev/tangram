@@ -9,7 +9,7 @@ let empty_path = artifact {
 		export default function () {}
 	'#
 }
-let empty_id = tg build --no-tokens --detach $empty_path | referent node
+let empty_id = tg build --detach $empty_path | referent node
 tg wait $empty_id
 tg index
 
@@ -27,7 +27,7 @@ let nonempty_path = artifact {
 		}
 	'#
 }
-let nonempty_id = tg build --no-tokens --detach $nonempty_path | referent node
+let nonempty_id = tg build --detach $nonempty_path | referent node
 tg wait $nonempty_id
 tg index
 

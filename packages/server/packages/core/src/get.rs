@@ -23,13 +23,12 @@ pub trait Component: crate::Component {
 		request: http::Request<BoxBody>,
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>>;
 
-	fn create_tag_target_token<'a>(
+	fn cache_tag_target_permissions<'a>(
 		&'a self,
 		session: &'a Session,
 		id: &'a tg::tag::Id,
 		target: &'a tg::Id,
-		tokens: &'a tg::authorization::Tokens,
-	) -> BoxFuture<'a, tg::Result<Option<tg::authorization::Token>>>;
+	) -> BoxFuture<'a, tg::Result<()>>;
 
 	fn match_tags_for_get<'a>(
 		&'a self,
@@ -46,7 +45,6 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		selector: &'a tg::Selector<tg::Id>,
 		location: Option<&'a tg::location::Arg>,
-		tokens: &'a tg::authorization::Tokens,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> BoxFuture<'a, tg::Result<Option<tg::get::Output>>>;

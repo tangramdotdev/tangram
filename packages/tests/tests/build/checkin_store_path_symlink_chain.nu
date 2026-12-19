@@ -1,14 +1,8 @@
 use ../../util/test.nu *
 
-# Directory checkout tokens authorize symlink targets through chains, duplicate inputs, and reused checkouts.
+# Symlink targets remain accessible through chains, duplicate inputs, and reused checkouts.
 
 let server = server spawn --config {
-	verification: {
-		permissions: {
-			final: false
-			initial: false
-		}
-	}
 	vfs: false
 }
 
@@ -20,13 +14,12 @@ let path = artifact {
 			const chain = await tg.symlink({ artifact: symlink });
 			await chain.store();
 			const bare = tg.Symlink.withId(chain.id);
-			tg.assert(tg.Authorization.Tokens.Data.isEmpty(bare.state.tokens.toData()));
 			for (const env of [
 				{ A_BARE: bare, INPUT: chain },
 				{ INPUT: chain, Z_BARE: bare },
 			]) {
 				const output = await tg.build`
-					tg checkin --no-tokens "\${INPUT%/*}/${directory.id}" > ${tg.output}
+					tg checkin "\${INPUT%/*}/${directory.id}" > ${tg.output}
 				`.env(env).then(tg.File.expect);
 				tg.assert((await output.text).trim().split("?")[0] === directory.id);
 			}
@@ -36,14 +29,14 @@ let path = artifact {
 			const symlink = await tg.symlink({ artifact: directory });
 			const chain = await tg.symlink({ artifact: symlink });
 			const output = await tg.build`
-				tg checkin --no-tokens "\${INPUT%/*}/${symlink.id}" > ${tg.output}
+				tg checkin "\${INPUT%/*}/${symlink.id}" > ${tg.output}
 			`.env({ INPUT: chain }).then(tg.File.expect);
 			tg.assert((await output.text).trim().split("?")[0] === symlink.id);
 		}
 		export async function reuse() {
 			const directory = await tg.directory({});
 			return tg.command({
-				args: ["-ec", `tg checkin --no-tokens "\${INPUT%/*}/${directory.id}"`],
+				args: ["-ec", `tg checkin "\${INPUT%/*}/${directory.id}"`],
 				env: { INPUT: tg.symlink({ artifact: directory }) },
 				executable: "/bin/sh",
 				host: tg.host.current,
@@ -65,20 +58,20 @@ let path = artifact {
 }
 
 let output = tg build $path | complete
-success $output "the process should check in symlink targets without searching or looping"
+success $output "the process should check in symlink targets without looping"
 
-# macOS also retains an authorization token on the intermediate symlink itself.
+# Check the intermediate symlink on macOS.
 if $nu.os-info.name == 'macos' {
 	let output = tg build $'($path)#intermediate' | complete
-	success $output "the process should check in the intermediate symlink using its authorization token"
+	success $output "the process should check in the intermediate symlink"
 }
 
-# Reuse the checkout in a new sandbox that recovers the directory token from disk.
+# Reuse the checkout in a new sandbox as the same principal.
 let command = tg build $'($path)#reuse' | str trim
 for _ in 1..2 {
-	let sandbox = tg sandbox create --no-tokens --no-network | referent node
+	let sandbox = tg sandbox create --no-network | referent node
 	let output = tg run $'--sandbox=($sandbox)' $command | complete
-	success $output "a reused checkout must retain the target authorization token in each sandbox"
+	success $output "a reused checkout must resolve the target in each sandbox"
 	tg sandbox destroy $sandbox
 }
 

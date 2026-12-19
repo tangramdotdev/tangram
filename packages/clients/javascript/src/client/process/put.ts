@@ -9,9 +9,7 @@ export namespace Put {
 		public?: boolean;
 	};
 
-	export type Output = {
-		tokens?: tg.Authorization.Tokens.Data | null;
-	};
+	export type Output = {};
 }
 
 export async function putProcess(

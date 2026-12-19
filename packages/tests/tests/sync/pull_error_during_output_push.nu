@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process error carries the authorization token for the receiving sync while its object is still being pushed.
+# Reading a process grants access to its pending error.
 
 let root_token = random chars
 
@@ -44,17 +44,19 @@ let push_watch = (
 )
 
 # Start the build and wait for it to reach its outcome sync.
-let process = tg --url $alice_local.url build --no-tokens --detach --remote --user $alice.user.id $path | referent node
+let process = tg --url $alice_local.url build --detach --remote --user $alice.user.id $path | referent node
 let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $push_watch | complete
 success $output "the build should reach its outcome sync"
 
-# The process finishes before its push, and its wait names the error with the authorization token for the sync.
+# The process finishes before its push.
 let output = timeout 30s tg --url $alice_local.url wait $process | from json
 let error = $output.error
-assert ($error =~ 'tokens\[') "the error referent should carry the authorization token for the sync"
 
-# Alice grants Bob the process's error, and Bob pulls it while the push is held.
+# Bob reads the process before pulling its error.
+tg --url $remote.url --token $alice.token grant $bob.user.id process_node $process
 tg --url $remote.url --token $alice.token grant $bob.user.id process_node_error_objects $process
+tg --url $remote.url --token $alice.token index --database
+tg --url $bob_local.url get --remote $process | ignore
 let pull = job spawn {
 	let job_id = job id
 	let output = tg --url $bob_local.url pull $error | complete

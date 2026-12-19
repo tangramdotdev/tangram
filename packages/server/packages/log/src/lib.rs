@@ -36,7 +36,6 @@ struct BlobInner {
 struct CacheInner {
 	process: tg::process::Id,
 	session: Session,
-	tokens: Vec<tg::authorization::Token>,
 }
 
 impl Component {
@@ -101,16 +100,16 @@ impl Component {
 		if streams.contains(&tg::process::stdio::Stream::Stdin) {
 			return Err(tg::error!("invalid stdio stream"));
 		}
-		let tokens = arg.tokens.local_authorization();
+
 		let mut inner = if end.as_ref().is_some_and(|end| end.combined_position == 0) {
-			Self::authorize_process_log(session, id, tokens).await?;
+			Self::authorize_process_log(session, id).await?;
 			Inner::Empty
 		} else {
 			let output = session
 				.server
 				.components
 				.process
-				.try_get_process_local(session, id, false, false, tokens)
+				.try_get_process_local(session, id, false, false)
 				.await?
 				.ok_or_else(|| tg::error!("expected the process to exist"))?;
 
@@ -124,11 +123,10 @@ impl Component {
 					reader,
 				})
 			} else {
-				Self::authorize_process_log(session, id, tokens).await?;
+				Self::authorize_process_log(session, id).await?;
 				Inner::Cache(CacheInner {
 					process: id.clone(),
 					session: session.clone(),
-					tokens: tokens.to_vec(),
 				})
 			}
 		};
@@ -305,15 +303,11 @@ impl Component {
 		Ok((end, stream))
 	}
 
-	async fn authorize_process_log(
-		session: &Session,
-		id: &tg::process::Id,
-		tokens: &[tg::authorization::Token],
-	) -> tg::Result<()> {
+	async fn authorize_process_log(session: &Session, id: &tg::process::Id) -> tg::Result<()> {
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::NodeLogObjects,
 		);
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let authorized = session
 			.authorize(resource, permission)
 			.await?
@@ -360,7 +354,7 @@ impl Inner {
 			.server
 			.components
 			.process
-			.try_get_process_local(&inner.session, &inner.process, false, false, &inner.tokens)
+			.try_get_process_local(&inner.session, &inner.process, false, false)
 			.await?
 		else {
 			return Ok(false);

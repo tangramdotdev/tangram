@@ -8,7 +8,7 @@ impl Project {
 		&self,
 		arg: &document_link::Arg,
 	) -> tg::Result<document_link::Output> {
-		let path = self.host.path(&arg.module);
+		let path = super::module::module_path(&arg.module);
 		let file = self
 			.program()?
 			.get_source_file(&path)
@@ -41,11 +41,9 @@ impl Project {
 			let Some(target) = self.host.resolve(specifier.text(), &path, attributes)? else {
 				continue;
 			};
-			let module = self
-				.host
-				.try_module(&target)?
+			let module = super::module::try_module_from_path(&target)?
 				.ok_or_else(|| tg::error!("unknown module in a javascript import link"))?
-				.without_token();
+				.clone();
 			let start = usize::try_from(tsrs_ls::astnav::get_start_of_node(specifier, file, false))
 				.map_err(|error| tg::error!(!error, "invalid javascript import position"))?
 				.checked_add(1)

@@ -8,7 +8,7 @@ for directory in [true false] {
 	# Spawn a process with a new sandbox, and hold it once the runner created the sandbox, before the process starts.
 	let inserted = checkpoint watch runner.sandbox.state.inserted
 	job spawn {
-		tg spawn --no-tokens --sandbox --executable /bin/sh -- -c 'exit 0' | complete | ignore
+		tg spawn --sandbox --executable /bin/sh -- -c 'exit 0' | complete | ignore
 	}
 	let sandbox = checkpoint wait $inserted | get params.sandbox
 	tg index

@@ -17,9 +17,9 @@ timeout 30s tg --token $alice.token log --no-timeout --length 1 $parent.process 
 let token = tg --token $alice.token log $parent.process | str trim
 
 let child_path = artifact { tangram.ts: 'export default async () => { await tg.sleep(30); }' }
-let child_object = tg --token $alice.token checkin --no-tokens $child_path | referent node
+let child_object = tg --token $alice.token checkin $child_path | referent node
 tg --token $alice.token grant public object_subtree $child_object
-let child = tg --token $token run --no-tokens --network=true --detach $child_object | referent node
+let child = tg --token $token run --network=true --detach $child_object | referent node
 tg --token $alice.token index --database
 
 success (tg --token $bob.token process get $child | complete) "write on the owner should permit reading a descendant process"

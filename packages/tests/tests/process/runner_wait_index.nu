@@ -35,7 +35,6 @@ for location in [local remote] {
 				const directory = await tg.directory({ shared: tg.file("output inherited"), private: tg.file("private") });
 				await directory.store();
 				const file = await directory.get("shared");
-				tg.assert(file.state.tokens.toData().local?.some((token) => tg.Authorization.Token.fromData(token).authorizesObjectSubtree(file.id)));
 				console.log("runner log");
 				return file;
 			};'
@@ -119,9 +118,7 @@ for location in [local remote] {
 		tg --url $local_owner.url --token $root_token checkpoint unwatch process.control.finish $control_watch
 		failure (tg --url $runner.url --token $bob.token get $object_id | complete) "node permission must not grant access to the object"
 		failure (tg --url $runner.url --token $bob.token get $node_object | complete) "a live node reader must not receive output or error capabilities"
-		if $field == output and not $case.inherited {
-			success (tg --url $runner.url --token $bob.token get $object | complete) "a live output reader must retain the output's authorization token"
-		}
+		failure (tg --url $runner.url --token $bob.token get $object | complete) "an output reader cannot transfer access by sharing the ID"
 		if $field == output {
 			tg --url $local_owner.url --token $root_token wait $process | ignore
 			tg --url $local_owner.url --token $root_token index

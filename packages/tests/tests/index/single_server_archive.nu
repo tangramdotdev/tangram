@@ -12,7 +12,7 @@ let local = server spawn --cloud --config {
 }
 
 # The put must return while the archive holds its upload response.
-let output = 0x[00 68 65 6c 6c 6f] | timeout 10 tg object put --no-tokens --bytes --kind blob | complete
+let output = 0x[00 68 65 6c 6c 6f] | timeout 10 tg object put --bytes --kind blob | complete
 success $output
 let id = $output.stdout | referent node
 let requests = http get --max-time 30sec $'($archive.url)/requests?count=1'

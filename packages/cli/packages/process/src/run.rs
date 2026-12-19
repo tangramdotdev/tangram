@@ -229,7 +229,6 @@ pub(crate) async fn run_inner(
 					.and_then(|location| location.to_location()),
 				outcome: process.node().outcome_data(),
 				process: process.node().id().cloned(),
-				tokens: process.node().tokens(),
 			};
 			let value = serde_json::to_value(output)
 				.map_err(|error| tg::error!(!error, "failed to serialize the output"))?
@@ -434,7 +433,6 @@ pub(crate) async fn run_inner(
 			.map_right(|id| Box::new(tg::Error::with_id(id)));
 		let mut source = process.clone().map(|_| error);
 		source.options.location = error_options.location;
-		source.options.tokens = error_options.tokens;
 		let error = tg::Error::with_object(tg::error::Object {
 			message: Some("the process failed".to_owned()),
 			source: Some(source),

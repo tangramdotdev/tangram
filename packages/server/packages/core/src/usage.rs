@@ -12,7 +12,6 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		account: &'a tg::usage::Account,
 		period: tg::usage::Period,
-		tokens: &'a tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<tg::usage::Output>>;
 
 	fn get_usage_local<'a>(

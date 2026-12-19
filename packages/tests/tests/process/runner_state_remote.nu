@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Runner reads precede remote dispatch without changing the process's location or token issuer.
+# Runner reads preserve the location of the process.
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
@@ -31,17 +31,11 @@ let spawned = tg --url $local.url build --remote --detach --verbose $path | from
 let process = $spawned.process | split row '?' | first
 tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 
-# Preserve the remote capability alongside any locally issued capability.
-let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
-let remote_response = http get --unix-socket $remote_socket --headers { Authorization: $'Bearer ($root_token)' } $'http://localhost/processes/($process)'
-let remote_token = $remote_response.tokens.local.0
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
-let query = { location: 'remote(hint)', 'tokens[remote][0]': $remote_token } | url build-query
+let query = { location: 'remote(hint)' } | url build-query
 let response = http get --unix-socket $socket $'http://localhost/processes/($process)?($query)'
 assert equal $response.location remote "the process still belongs to the remote"
 assert equal $response.data.status started
-assert equal $response.tokens.remote.0 $remote_token "the remote capability must retain its issuer"
-assert ($response.tokens.local? | is-not-empty) "the runner capability must remain local"
 
 # An explicit local read still means the local index, not the remote process's runner state.
 let local_response = http get --unix-socket $socket $'http://localhost/processes/($process)?location=local'
@@ -89,11 +83,9 @@ tg --url $remote.url --token $root_token checkpoint continue process.control.fin
 tg --url $remote.url --token $root_token checkpoint unwatch process.control.finish $remote_finish_watch
 let output = timeout 30s tg --url $local.url wait --remote $process | complete
 success $output "the owning remote must eventually publish completion"
-let query = { location: remote, 'tokens[remote][0]': $remote_token } | url build-query
+let query = { location: remote } | url build-query
 let response = http get --max-time 10sec --unix-socket $socket $'http://localhost/processes/($process)?($query)'
 assert equal $response.location remote
 assert equal $response.data.status finished
-assert ($response.tokens.remote? | is-not-empty)
-assert ($response.tokens.local? | is-empty) "a new finished-process read must use normal remote dispatch"
 let cancelled = timeout 10s tg --url $runner.url cancel --remote $process $spawned.lease | complete
 success $cancelled "cancelling a finished remote process must use normal dispatch"

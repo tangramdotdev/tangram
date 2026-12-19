@@ -32,17 +32,13 @@ async fn a_spawn_reports_the_sandbox_launch_failure() -> tg::Result<()> {
 	// Create a command.
 	let contents = serde_json::to_string("#!/bin/sh\nexit 0\n").unwrap();
 	let blob = server
-		.tg(
-			None,
-			["put", "--no-tokens", &format!("tg.blob({contents})")],
-		)
+		.tg(None, ["put", &format!("tg.blob({contents})")])
 		.await?;
 	let file = server
 		.tg(
 			None,
 			[
 				"put",
-				"--no-tokens",
 				&format!(r#"tg.file({{"contents":{blob},"executable":true}})"#),
 			],
 		)
@@ -54,7 +50,7 @@ async fn a_spawn_reports_the_sandbox_launch_failure() -> tg::Result<()> {
 	};
 	let host = format!("{}-{os}", std::env::consts::ARCH);
 	let value = format!(r#"tg.command({{"executable":{{"artifact":{file}}},"host":"{host}"}})"#);
-	let command = server.tg(None, ["put", "--no-tokens", &value]).await?;
+	let command = server.tg(None, ["put", &value]).await?;
 
 	// Replace the binary with one whose sandbox launcher fails and that otherwise runs the original binary.
 	std::os::unix::fs::symlink(original, temp.path().join("original tangram"))

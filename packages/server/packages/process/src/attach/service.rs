@@ -152,7 +152,6 @@ impl Open {
 					size: None,
 					streams: offer.streams,
 					timeout: None,
-					tokens: tg::authorization::Tokens::default(),
 				};
 				let open = tg::process::control::OpenServerRequestArg { arg };
 				tg::process::control::ServerRequest {
@@ -255,13 +254,12 @@ impl Request {
 }
 
 impl Component {
-	/// Resolve a process named by the nonce of an attach in this instance, replacing the nonce with the process's ID and the location with the process's location, and inheriting the process's tokens. The nonce stays in place when the request's locations exclude this server and no attach on this server has the nonce, when no attach in this instance has the nonce, or when the attach went to another server, whose location replaces the request's. A request that claims the attach's open for the given streams receives the open's ID. Returns `None` if the attach finished without a process.
+	/// Resolve a process named by the nonce of an attach in this instance, replacing the nonce with the process's ID and the location with the process's location. The nonce stays in place when the request's locations exclude this server and no attach on this server has the nonce, when no attach in this instance has the nonce, or when the attach went to another server, whose location replaces the request's. A request that claims the attach's open for the given streams receives the open's ID. Returns `None` if the attach finished without a process.
 	pub(crate) async fn try_resolve_process(
 		&self,
 		session: &Session,
 		process: &mut tg::Either<tg::process::Nonce, tg::process::Id>,
 		location: &mut Option<tg::location::Arg>,
-		tokens: Option<&mut tg::authorization::Tokens>,
 		streams: &[tg::process::stdio::Stream],
 	) -> tg::Result<Option<Output>> {
 		// Leave an ID in place.
@@ -304,12 +302,10 @@ impl Component {
 			return Ok(None);
 		};
 
-		// Replace the nonce with the process's ID, route by the process's location, and inherit its tokens.
+		// Replace the nonce with the process's ID and route by the process's location.
 		*process = tg::Either::Right(referent.node);
 		*location = referent.options.location.map(Into::into);
-		if let Some(tokens) = tokens {
-			tokens.inherit(&referent.options.tokens);
-		}
+
 		let output = Output { open };
 
 		Ok(Some(output))

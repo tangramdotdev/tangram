@@ -16,14 +16,13 @@ use {
 	},
 };
 
-mod token;
+mod permissions;
 
 struct TryGetProcessRegionArg<'a> {
 	availability: bool,
 	id: &'a tg::process::Id,
 	metadata: bool,
 	region: &'a str,
-	tokens: &'a tg::authorization::Tokens,
 }
 
 struct TryGetProcessRemoteArg<'a> {
@@ -31,7 +30,6 @@ struct TryGetProcessRemoteArg<'a> {
 	id: &'a tg::process::Id,
 	metadata: bool,
 	remote: &'a tangram_server_core::location::Remote,
-	tokens: &'a tg::authorization::Tokens,
 }
 
 impl Component {
@@ -79,7 +77,6 @@ impl Component {
 					request_id.clone(),
 					arg.metadata,
 					arg.availability,
-					arg.tokens.local_authorization(),
 					node.clone(),
 					false,
 				)
@@ -104,7 +101,6 @@ impl Component {
 				request_id,
 				arg.metadata,
 				arg.availability,
-				arg.tokens.local_authorization(),
 				node,
 				true,
 			)
@@ -117,7 +113,6 @@ impl Component {
 					id,
 					metadata: arg.metadata,
 					regions: &local.regions,
-					tokens: &arg.tokens,
 				};
 				if let Some(output) = self
 					.try_get_process_regions(session, regions_arg)
@@ -133,7 +128,6 @@ impl Component {
 				id,
 				metadata: arg.metadata,
 				remotes: &locations.remotes,
-				tokens: &arg.tokens,
 			};
 			self.try_get_process_remotes(session, remotes_arg)
 				.await
@@ -167,32 +161,26 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let authorization = self
-			.authorize_process_get(session, id, true, arg.tokens.local_authorization(), true)
-			.await?;
+		let authorization = self.authorize_process_get(session, id, true, true).await?;
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
 		if !authorization.permissions.contains(permission) {
 			return Ok(None);
 		}
-		let Some(mut data) = runner.processes.get(id).map(|process| process.data()) else {
+		let Some(data) = runner.processes.get(id).map(|process| process.data()) else {
 			return Ok(None);
 		};
-		if let Some(children) = &mut data.children {
-			Self::mask_process_child_tokens_with_permissions(children, authorization.permissions);
-		}
 
 		let mut output =
 			Self::create_process_get_output(session, id, data, Some(runner.location.clone()), None);
-		output.tokens = arg.tokens.clone();
-		output.tokens.remove_local();
+
 		let permissions = authorization.permissions;
 		let tg::authorization::permission::Set::Process(set) = permissions else {
 			unreachable!()
 		};
 		output.permissions = set;
-		Self::add_tokens_to_process_get_output(session, id, authorization, &mut output).await?;
+		Self::cache_process_get_permissions(session, id, authorization, &output).await?;
 
 		// Read index-only fields at the process's original location.
 		if arg.metadata || arg.availability {
@@ -209,7 +197,6 @@ impl Component {
 				}
 				let arg = tg::process::metadata::Arg {
 					location: Some(runner.location_arg.clone()),
-					tokens: arg.tokens.clone(),
 				};
 				self.try_get_process_metadata(session, id, arg).await
 			};
@@ -228,7 +215,6 @@ impl Component {
 				}
 				let arg = tg::process::availability::Arg {
 					location: Some(runner.location_arg.clone()),
-					tokens: arg.tokens.clone(),
 				};
 				self.try_get_process_availability(session, id, arg).await
 			};
@@ -285,18 +271,17 @@ impl Component {
 		request_id: String,
 		metadata: bool,
 		availability: bool,
-		tokens: &[tg::authorization::Token],
 		node: Option<tg::process::get::Output>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::get::Output>> {
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
 
 		// Authorize the process.
 		let authorization = self
-			.authorize_process_get(session, id, true, tokens, exhaustive)
+			.authorize_process_get(session, id, true, exhaustive)
 			.boxed()
 			.await?;
 		if !authorization.permissions.contains(permission) {
@@ -357,15 +342,12 @@ impl Component {
 			self.set_process_children_from_index(session, id, true, &mut output.data)
 				.await?;
 		}
-		if let Some(children) = &mut output.data.children {
-			Self::mask_process_child_tokens_with_permissions(children, authorization.permissions);
-		}
 		let permissions = authorization.permissions;
 		let tg::authorization::permission::Set::Process(set) = permissions else {
 			unreachable!()
 		};
 		output.permissions = set;
-		Self::add_tokens_to_process_get_output(session, id, authorization, &mut output).await?;
+		Self::cache_process_get_permissions(session, id, authorization, &output).await?;
 		if metadata {
 			output.metadata = self
 				.try_get_process_metadata_local_with_permissions(session, id, permissions)
@@ -385,10 +367,9 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		descendants: bool,
-		tokens: &[tg::authorization::Token],
 		exhaustive: bool,
 	) -> tg::Result<tangram_server_core::authorization::Output> {
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
@@ -410,28 +391,6 @@ impl Component {
 			)
 			.await?
 			.check_exhaustion()
-	}
-
-	fn process_get_token_expires_at(
-		session: &Session,
-		authorization_expires_at: Option<i64>,
-	) -> tg::Result<i64> {
-		let created_at = session.server.clock.unix_timestamp();
-		let time_to_live = i64::try_from(
-			session
-				.server
-				.config
-				.process
-				.permission_time_to_live
-				.as_secs(),
-		)
-		.map_err(|error| tg::error!(!error, "failed to convert the permission ttl"))?;
-		let expires_at = created_at
-			.checked_add(time_to_live)
-			.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
-		let expires_at =
-			authorization_expires_at.map_or(expires_at, |expiration| expiration.min(expires_at));
-		Ok(expires_at)
 	}
 
 	pub async fn get_process_local(
@@ -580,14 +539,14 @@ impl Component {
 			return Ok(None);
 		};
 		if let Some(sync) = &output.sync {
-			output.data = output.data.without_location_and_tokens();
-			Self::add_process_outcome_sync_tokens(
+			output.data = output.data.without_location();
+			Self::cache_process_outcome_sync_permissions(
 				session,
 				&tg::Principal::Process(id.clone()),
-				&mut output.data,
+				&output.data,
 				&sync.node,
 			)
-			.await?;
+			.await;
 		}
 		Ok(Some(output.data))
 	}
@@ -681,7 +640,6 @@ impl Component {
 			location: Some(location),
 			metadata,
 			permissions: tg::authorization::permission::process::Set::empty(),
-			tokens: tg::authorization::Tokens::default(),
 		}
 	}
 
@@ -695,7 +653,6 @@ impl Component {
 			id,
 			metadata,
 			regions,
-			tokens,
 		} = arg;
 		let mut futures = regions
 			.iter()
@@ -705,7 +662,6 @@ impl Component {
 					id,
 					metadata,
 					region,
-					tokens,
 				};
 				self.try_get_process_region(session, arg)
 			})
@@ -739,7 +695,6 @@ impl Component {
 			id,
 			metadata,
 			region,
-			tokens,
 		} = arg;
 		let client = session
 			.get_region_session_for_process(region)
@@ -754,7 +709,6 @@ impl Component {
 			availability,
 			location: Some(location.clone().into()),
 			metadata,
-			tokens: tokens.for_location(&location),
 		};
 		let Some(mut output) = client.try_get_process(id, arg).await.map_err(
 			|error| tg::error!(!error, %id, region = %region, "failed to get the process"),
@@ -763,27 +717,12 @@ impl Component {
 			return Ok(None);
 		};
 		Self::cache_remote_process_permissions(session, &mut output, true).await;
+		output.location = Some(location.clone());
 		session
 			.server
 			.components
 			.authorization
-			.update_tokens_and_location(
-				session,
-				&mut output.tokens,
-				Some(&mut output.location),
-				&location,
-				false,
-			)?;
-		session
-			.server
-			.components
-			.authorization
-			.update_process_data_referents_for_location(
-				session,
-				&mut output.data,
-				&location,
-				false,
-			)?;
+			.update_process_data_referents_for_location(&mut output.data, &location);
 		Ok(Some(output))
 	}
 
@@ -797,7 +736,6 @@ impl Component {
 			id,
 			metadata,
 			remotes,
-			tokens,
 		} = arg;
 		let mut futures = remotes
 			.iter()
@@ -807,7 +745,6 @@ impl Component {
 					id,
 					metadata,
 					remote,
-					tokens,
 				};
 				self.try_get_process_remote(session, arg)
 			})
@@ -831,13 +768,7 @@ impl Component {
 
 		// Spawn a task to put the process if it is finished.
 		if output.data.status.is_finished() {
-			self.spawn_remote_process_put_task(
-				session,
-				id,
-				&output.data,
-				output.location.as_ref(),
-				&output.tokens,
-			);
+			self.spawn_remote_process_put_task(session, id, &output.data, output.location.as_ref());
 		}
 
 		Ok(Some(output))
@@ -849,7 +780,6 @@ impl Component {
 		id: &tg::process::Id,
 		data: &tg::process::Data,
 		location: Option<&tg::Location>,
-		tokens: &tg::authorization::Tokens,
 	) {
 		let component = self.clone();
 		let mut task_session = session.clone();
@@ -859,10 +789,10 @@ impl Component {
 				let data = data.clone();
 				let id = id.clone();
 				let location = location.cloned().map(Into::into);
-				let tokens = tokens.clone();
+
 				async move {
 					if let Err(error) = component
-						.cache_process_remote_task(&task_session, &id, data, location, tokens)
+						.cache_process_remote_task(&task_session, &id, data, location)
 						.boxed()
 						.await
 					{
@@ -879,14 +809,12 @@ impl Component {
 		id: &tg::process::Id,
 		mut data: tg::process::Data,
 		location: Option<tg::location::Arg>,
-		tokens: tg::authorization::Tokens,
 	) -> tg::Result<()> {
 		let children = if let Some(children) = data.children.take() {
 			children
 		} else {
 			let arg = tg::process::children::get::Arg {
 				location: location.clone(),
-				tokens,
 				..Default::default()
 			};
 			session
@@ -929,7 +857,6 @@ impl Component {
 			id,
 			metadata,
 			remote,
-			tokens,
 		} = arg;
 		let client = session
 			.server
@@ -950,10 +877,6 @@ impl Component {
 			availability,
 			location: Some(location),
 			metadata,
-			tokens: tokens.for_location(&tg::Location::Remote(tg::location::Remote {
-				name: remote.name.clone(),
-				region: None,
-			})),
 		};
 		let Some(mut output) = client.try_get_process(id, arg).await.map_err(
 			|error| tg::error!(!error, %id, remote = %remote.name, "failed to get the process"),
@@ -971,27 +894,12 @@ impl Component {
 			name: remote.name.clone(),
 			region,
 		});
+		output.location = Some(location.clone());
 		session
 			.server
 			.components
 			.authorization
-			.update_tokens_and_location(
-				session,
-				&mut output.tokens,
-				Some(&mut output.location),
-				&location,
-				trusted,
-			)?;
-		session
-			.server
-			.components
-			.authorization
-			.update_process_data_referents_for_location(
-				session,
-				&mut output.data,
-				&location,
-				trusted,
-			)?;
+			.update_process_data_referents_for_location(&mut output.data, &location);
 		Ok(Some(output))
 	}
 
@@ -1051,7 +959,6 @@ impl Component {
 		if output.data.status.is_finished() && output.data.children.is_none() {
 			let arg = tg::process::children::get::Arg {
 				location,
-				tokens: output.tokens.clone(),
 				..Default::default()
 			};
 			if let Some(stream) = session.try_get_process_children(&id, arg).await? {

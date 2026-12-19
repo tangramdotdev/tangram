@@ -10,12 +10,12 @@ let path = artifact { file: 'hello' }
 
 # Check in with a watch, and wait for its ttl timer to start.
 let time_to_live = checkpoint watch clock.sleep --params { duration: '7s' }
-let id = tg checkin --no-tokens --watch $path | referent node
+let id = tg checkin --watch $path | referent node
 checkpoint pass $time_to_live | ignore
 
 # Check in the unchanged directory again before the ttl elapses, and wait for its ttl timer to start again.
 advance_time $server 4sec
-let output = tg checkin --no-tokens --watch $path | referent node
+let output = tg checkin --watch $path | referent node
 assert equal $output $id
 checkpoint pass $time_to_live | ignore
 checkpoint unwatch $time_to_live

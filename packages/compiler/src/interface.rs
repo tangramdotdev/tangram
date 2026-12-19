@@ -68,7 +68,7 @@ pub fn module(module: &tg::module::Data, text: &str) -> tg::Result<tg::Interface
 	#[cfg(any(feature = "javascript", feature = "python"))]
 	{
 		let exports = exports.map_err(
-			|error| tg::error!(!error, module = ?module.without_token(), "failed to discover the exports"),
+			|error| tg::error!(!error, module = ?module.clone(), "failed to discover the exports"),
 		)?;
 
 		// Create the interface.
@@ -110,12 +110,9 @@ pub(crate) fn import(
 	imports: &mut std::collections::BTreeMap<String, tg::module::Data>,
 	module: &tg::module::Data,
 ) -> String {
-	// Reuse the name of an existing import of the module, keeping the module's tokens so that the compiler can load it.
-	let identity = module.without_token();
-	if let Some((name, _)) = imports
-		.iter()
-		.find(|(_, import)| import.without_token() == identity)
-	{
+	// Reuse the name of an existing import of the module.
+
+	if let Some((name, _)) = imports.iter().find(|(_, import)| *import == module) {
 		return name.clone();
 	}
 
@@ -202,7 +199,7 @@ fn located_error(
 	range: std::ops::Range<usize>,
 	error: tg::Error,
 ) -> tg::Error {
-	let Ok(module) = tg::Module::try_from_data(module.without_token()) else {
+	let Ok(module) = tg::Module::try_from_data(module.clone()) else {
 		return error;
 	};
 	let Some(range) =

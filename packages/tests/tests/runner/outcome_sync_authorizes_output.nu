@@ -25,7 +25,7 @@ let local = server spawn --name local --config {
 let path = artifact {
 	tangram.ts: 'export default () => tg.directory({ "hello.txt": tg.file("hello") });',
 }
-let output = tg --url $local.url put --no-tokens 'tg.directory({ "hello.txt": tg.file("hello") })' | referent node
+let output = tg --url $local.url put 'tg.directory({ "hello.txt": tg.file("hello") })' | referent node
 
 # Hold the runner's push of the build's outcome.
 let outcome = checkpoint watch --url $runner.url runner.process.outcome.sync.started

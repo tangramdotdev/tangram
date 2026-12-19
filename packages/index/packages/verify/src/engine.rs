@@ -15,7 +15,7 @@ use {
 
 type SearchContext = (
 	tg::Principal,
-	Vec<tg::authorization::Body>,
+	Vec<tg::authorization::Grant>,
 	Option<tg::authorization::Subject>,
 	bool,
 );
@@ -30,7 +30,7 @@ pub struct Batch {
 	required: Vec<Option<tg::authorization::permission::Set>>,
 	resources: Vec<Resolution>,
 	search_indices: BTreeMap<SearchContext, usize>,
-	searches: Vec<TokenSearch>,
+	searches: Vec<GrantSearch>,
 }
 
 enum BatchPhase {
@@ -45,20 +45,20 @@ enum Resolution {
 	Pending,
 }
 
-struct TokenSearch {
+struct GrantSearch {
 	active: Option<(Key, PermissionSearch)>,
 	config: super::Config,
 	final_search: FinalSearch,
 	inflight: Vec<Read>,
 	initial: BTreeMap<Key, Outcome>,
-	phase: TokenPhase,
+	phase: GrantPhase,
 	principal: tg::Principal,
 	roots: Vec<Key>,
 	state: State,
-	tokens: Vec<tg::authorization::Body>,
+	grants: Vec<tg::authorization::Grant>,
 }
 
-enum TokenPhase {
+enum GrantPhase {
 	Complete,
 	Final,
 	Initial(AncestorOrDescendantSearch),
@@ -206,11 +206,11 @@ impl Batch {
 			return Ok(ControlFlow::Break(self.outputs()?));
 		}
 
-		// Search independent token collections concurrently while sharing their datastore facts.
+		// Search independent grant collections concurrently while sharing their datastore facts.
 		let searches = std::mem::take(&mut self.searches);
 		let results = futures::future::try_join_all(searches.into_iter().map(|search| {
 			let client = client.clone();
-			async move { execute_token_search(&client, search).await }
+			async move { execute_grant_search(&client, search).await }
 		}))
 		.await?;
 		let mut interrupted = None;
@@ -338,9 +338,9 @@ impl Batch {
 					let tg::Selector::Id(id) = &arg.resource else {
 						return None;
 					};
-					arg.tokens
+					arg.grants
 						.iter()
-						.any(|token| &token.resource == id)
+						.any(|grant| &grant.resource == id)
 						.then(|| (id.clone(), true))
 				});
 				let slot = self
@@ -435,15 +435,15 @@ impl Batch {
 		}
 
 		for (context, roots) in roots {
-			let (principal, tokens, subject, process_parent_delegation) = &context;
+			let (principal, grants, subject, process_parent_delegation) = &context;
 			let index = self.searches.len();
 			self.search_indices.insert(context.clone(), index);
-			self.searches.push(TokenSearch::new(
+			self.searches.push(GrantSearch::new(
 				self.config,
 				principal,
 				*process_parent_delegation,
 				roots,
-				tokens.clone(),
+				grants.clone(),
 				subject.clone(),
 			));
 		}
@@ -579,27 +579,27 @@ impl Batch {
 	}
 }
 
-impl TokenSearch {
+impl GrantSearch {
 	#[must_use]
 	fn new(
 		config: super::Config,
 		principal: &tg::Principal,
 		process_parent_delegation: bool,
 		roots: Vec<Key>,
-		tokens: Vec<tg::authorization::Body>,
+		grants: Vec<tg::authorization::Grant>,
 		subject: Option<tg::authorization::Subject>,
 	) -> Self {
 		let mut state = State::default();
 		state.set_budget(config, roots.len());
-		state.set_token_subject(subject);
+		state.set_grant_subject(subject);
 		state.set_process_parent_delegation(process_parent_delegation);
 
-		// Apply exact tokens before spending any of the permission search budget.
+		// Apply exact grants before spending any of the permission search budget.
 		for root in &roots {
-			if let Some(expires_at) = tokens
+			if let Some(expires_at) = grants
 				.iter()
-				.filter(|token| token.resource == root.0 && token.authorizes(root.1))
-				.map(|token| token.expires_at)
+				.filter(|grant| grant.resource == root.0 && grant.authorizes(root.1))
+				.map(|grant| grant.expires_at)
 				.max()
 			{
 				state.verify_with_expiration(root.clone(), expires_at);
@@ -607,7 +607,7 @@ impl TokenSearch {
 		}
 
 		let initial =
-			AncestorOrDescendantSearch::new(config, principal, &roots, &tokens, &mut state);
+			AncestorOrDescendantSearch::new(config, principal, &roots, &grants, &mut state);
 		let final_search = FinalSearch::new(roots.iter().cloned());
 
 		Self {
@@ -616,29 +616,29 @@ impl TokenSearch {
 			final_search,
 			inflight: Vec::new(),
 			initial: BTreeMap::new(),
-			phase: TokenPhase::Initial(initial),
+			phase: GrantPhase::Initial(initial),
 			principal: principal.clone(),
 			roots,
 			state,
-			tokens,
+			grants,
 		}
 	}
 
 	#[must_use]
 	fn complete(&self) -> bool {
-		matches!(self.phase, TokenPhase::Complete)
+		matches!(self.phase, GrantPhase::Complete)
 	}
 
 	fn take_reads(&mut self, limit: usize) -> tg::Result<Vec<Read>> {
 		loop {
 			match &mut self.phase {
-				TokenPhase::Complete => return Ok(Vec::new()),
-				TokenPhase::Final => {
+				GrantPhase::Complete => return Ok(Vec::new()),
+				GrantPhase::Final => {
 					if let Some((key, search)) = &mut self.active {
 						let reads = search.take_reads(
 							self.config,
 							&self.principal,
-							&self.tokens,
+							&self.grants,
 							&mut self.state,
 							limit,
 						)?;
@@ -652,7 +652,7 @@ impl TokenSearch {
 						}
 					}
 					let Some(key) = self.final_search.next(&mut self.state) else {
-						self.phase = TokenPhase::Complete;
+						self.phase = GrantPhase::Complete;
 						continue;
 					};
 
@@ -671,7 +671,7 @@ impl TokenSearch {
 					let search = PermissionSearch::new(&key, initial, &self.state)?;
 					self.active = Some((key, search));
 				},
-				TokenPhase::Initial(search) => {
+				GrantPhase::Initial(search) => {
 					let reads = search.take_reads(&mut self.state, limit)?;
 					if !reads.is_empty() {
 						return Ok(reads);
@@ -684,7 +684,7 @@ impl TokenSearch {
 
 						// Give the final searches a budget of their own, which all of them share, so that a wide first search does not starve them.
 						self.state.set_budget(self.config, self.roots.len());
-						self.phase = TokenPhase::Final;
+						self.phase = GrantPhase::Final;
 					}
 				},
 			}
@@ -693,14 +693,14 @@ impl TokenSearch {
 
 	fn apply(&mut self, read: Read, output: ReadOutput) -> tg::Result<()> {
 		match &mut self.phase {
-			TokenPhase::Complete => Err(tg::error!("received a fact after the token search")),
-			TokenPhase::Final => self
+			GrantPhase::Complete => Err(tg::error!("received a fact after the grant search")),
+			GrantPhase::Final => self
 				.active
 				.as_mut()
 				.ok_or_else(|| tg::error!("received a fact without an active final search"))?
 				.1
 				.apply(&mut self.state, read, output),
-			TokenPhase::Initial(search) => search.apply(&mut self.state, read, output),
+			GrantPhase::Initial(search) => search.apply(&mut self.state, read, output),
 		}
 	}
 }
@@ -750,18 +750,18 @@ impl PermissionSearch {
 		&mut self,
 		config: super::Config,
 		principal: &tg::Principal,
-		tokens: &[tg::authorization::Body],
+		grants: &[tg::authorization::Grant],
 		state: &mut State,
 		limit: usize,
 	) -> tg::Result<Vec<Read>> {
 		let (reads, outcome) = match &mut self.phase {
 			PermissionPhase::Complete(_) => return Ok(Vec::new()),
 			PermissionPhase::Process(search) => {
-				let reads = search.take_reads(config, principal, tokens, state, limit)?;
+				let reads = search.take_reads(config, principal, grants, state, limit)?;
 				(reads, search.outcome())
 			},
 			PermissionPhase::Subtree(search) => {
-				let reads = search.take_reads(config, principal, tokens, state, limit)?;
+				let reads = search.take_reads(config, principal, grants, state, limit)?;
 				(reads, search.outcome())
 			},
 		};
@@ -839,7 +839,7 @@ impl SubtreeEvaluation {
 		&mut self,
 		config: super::Config,
 		principal: &tg::Principal,
-		tokens: &[tg::authorization::Body],
+		grants: &[tg::authorization::Grant],
 		state: &mut State,
 		limit: usize,
 	) -> tg::Result<Vec<Read>> {
@@ -862,7 +862,7 @@ impl SubtreeEvaluation {
 				SubtreePhase::Complete(_) => return Ok(Vec::new()),
 				SubtreePhase::ProcessNodes { current, pending } => {
 					if let Some(search) = current {
-						let reads = search.take_reads(config, principal, tokens, state, limit)?;
+						let reads = search.take_reads(config, principal, grants, state, limit)?;
 						if !reads.is_empty() {
 							return Ok(reads);
 						}
@@ -891,7 +891,7 @@ impl SubtreeEvaluation {
 					)? {
 						SubtreeAction::VerifyAncestorOrDescendant { roots } => {
 							let search = AncestorOrDescendantSearch::new(
-								config, principal, &roots, tokens, state,
+								config, principal, &roots, grants, state,
 							);
 							self.phase = SubtreePhase::AncestorOrDescendant { roots, search };
 						},
@@ -977,7 +977,7 @@ impl ProcessSearch {
 		&mut self,
 		config: super::Config,
 		principal: &tg::Principal,
-		tokens: &[tg::authorization::Body],
+		grants: &[tg::authorization::Grant],
 		state: &mut State,
 		limit: usize,
 	) -> tg::Result<Vec<Read>> {
@@ -1006,7 +1006,7 @@ impl ProcessSearch {
 					}
 					let process = tg::process::Id::try_from(self.root.0.clone())?;
 					if let Some(facts) = state.process_facts(&process) {
-						self.prepare_facts(config, principal, tokens, state, &facts);
+						self.prepare_facts(config, principal, grants, state, &facts);
 						continue;
 					}
 					let mut reads = Vec::new();
@@ -1044,11 +1044,11 @@ impl ProcessSearch {
 						process: process_value,
 					};
 					let facts = state.set_process_facts(process, facts);
-					self.prepare_facts(config, principal, tokens, state, &facts);
+					self.prepare_facts(config, principal, grants, state, &facts);
 				},
 				ProcessPhase::ObjectFinal { current, pending } => {
 					if let Some(search) = current {
-						let reads = search.take_reads(config, principal, tokens, state, limit)?;
+						let reads = search.take_reads(config, principal, grants, state, limit)?;
 						if !reads.is_empty() {
 							return Ok(reads);
 						}
@@ -1154,7 +1154,7 @@ impl ProcessSearch {
 		&mut self,
 		config: super::Config,
 		principal: &tg::Principal,
-		tokens: &[tg::authorization::Body],
+		grants: &[tg::authorization::Grant],
 		state: &mut State,
 		facts: &ProcessFacts,
 	) {
@@ -1202,7 +1202,7 @@ impl ProcessSearch {
 
 			return;
 		}
-		let search = AncestorOrDescendantSearch::new(config, principal, &roots, tokens, state);
+		let search = AncestorOrDescendantSearch::new(config, principal, &roots, grants, state);
 		self.phase = ProcessPhase::ObjectInitial { roots, search };
 	}
 }
@@ -1235,10 +1235,10 @@ where
 	Ok(ControlFlow::Break(outputs))
 }
 
-async fn execute_token_search<E>(
+async fn execute_grant_search<E>(
 	client: &facts::Client<E>,
-	mut search: TokenSearch,
-) -> Result<ControlFlow<TokenSearch, (TokenSearch, E)>, tg::Error>
+	mut search: GrantSearch,
+) -> Result<ControlFlow<GrantSearch, (GrantSearch, E)>, tg::Error>
 where
 	E: Clone + Send + Sync + 'static,
 {
@@ -1814,7 +1814,7 @@ fn context(
 ) -> SearchContext {
 	(
 		principal.clone(),
-		arg.tokens.clone(),
+		arg.grants.clone(),
 		arg.subject.clone(),
 		process_parent_delegation,
 	)
@@ -2092,7 +2092,7 @@ mod tests {
 			requested: permissions,
 			required: permissions,
 			resource: tg::Selector::Id(object.into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		};
 		let outcome = run(&[arg], &tg::Principal::Anonymous, default_output);
 
@@ -2100,12 +2100,12 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn independent_token_contexts_request_facts_concurrently() {
+	async fn independent_grant_contexts_request_facts_concurrently() {
 		let first = object(0);
 		let second = object(1);
 		let args = [
-			arg(first.clone().into(), Some(empty_token(object(2)))),
-			arg(second.clone().into(), Some(empty_token(object(3)))),
+			arg(first.clone().into(), Some(empty_grant(object(2)))),
+			arg(second.clone().into(), Some(empty_grant(object(3)))),
 		];
 		let active = Arc::new(AtomicUsize::new(0));
 		let barrier = Arc::new(Barrier::new(2));
@@ -2286,9 +2286,9 @@ mod tests {
 	}
 
 	#[test]
-	fn exact_tokens_do_not_require_a_search_budget() {
+	fn exact_grants_do_not_require_a_search_budget() {
 		let object = object(0);
-		let token = tg::authorization::Body {
+		let grant = tg::authorization::Grant {
 			expires_at: i64::MAX,
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
@@ -2299,7 +2299,7 @@ mod tests {
 			sync: None,
 		};
 		let args = [
-			arg(object.clone().into(), Some(token)),
+			arg(object.clone().into(), Some(grant)),
 			arg(object.into(), None),
 		];
 		let mut config = super::super::Config::default();
@@ -2319,7 +2319,7 @@ mod tests {
 			&tg::Principal::Anonymous,
 			|read| match read {
 				Read::Resolve { .. } => default_output(read),
-				_ => panic!("exact tokens must not search the graph"),
+				_ => panic!("exact grants must not search the graph"),
 			},
 		);
 		assert_eq!(outcomes[0], super::super::Outcome::Satisfied);
@@ -2327,13 +2327,13 @@ mod tests {
 	}
 
 	#[test]
-	fn token_policy_is_isolated_between_batch_arguments() {
+	fn grant_policy_is_isolated_between_batch_arguments() {
 		let parent = object(0);
 		let child = object(1);
 		let permission = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
-		let token = tg::authorization::Body {
+		let grant = tg::authorization::Grant {
 			expires_at: i64::MAX,
 			permissions: vec![permission],
 			resource: parent.clone().into(),
@@ -2342,7 +2342,7 @@ mod tests {
 			sync: None,
 		};
 		let args = [
-			arg(child.clone().into(), Some(token)),
+			arg(child.clone().into(), Some(grant)),
 			arg(child.clone().into(), None),
 		];
 		let outcome = run(&args, &tg::Principal::Anonymous, |read| match read {
@@ -2361,7 +2361,7 @@ mod tests {
 		assert!(matches!(outcome[1], super::super::Outcome::Unsatisfied));
 	}
 
-	fn arg(resource: tg::Id, token: Option<tg::authorization::Body>) -> super::super::Arg {
+	fn arg(resource: tg::Id, grant: Option<tg::authorization::Grant>) -> super::super::Arg {
 		let permission = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Node,
 		);
@@ -2372,12 +2372,12 @@ mod tests {
 			requested: permissions,
 			required: permissions,
 			resource: tg::Selector::Id(resource),
-			tokens: token.into_iter().collect(),
+			grants: grant.into_iter().collect(),
 		}
 	}
 
-	fn empty_token(resource: tg::object::Id) -> tg::authorization::Body {
-		tg::authorization::Body {
+	fn empty_grant(resource: tg::object::Id) -> tg::authorization::Grant {
+		tg::authorization::Grant {
 			expires_at: i64::MAX,
 			permissions: Vec::new(),
 			resource: resource.into(),

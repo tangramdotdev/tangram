@@ -30,7 +30,7 @@ let path = artifact {
 }
 
 # Check in the package, which requires splitting the directory, because a single node with 2,001 entries would have more than 1,024 children.
-let id = tg checkin --no-tokens ($path | path join a) | referent node
+let id = tg checkin ($path | path join a) | referent node
 
 # Check out the package.
 let checkout = mktemp -d | path join checkout

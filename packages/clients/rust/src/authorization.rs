@@ -1,14 +1,8 @@
-pub use {
-	permission::Permission,
-	subject::Subject,
-	token::{Algorithm, Body, Secret, Token},
-	tokens::Tokens,
-};
+pub use {grant::Grant, permission::Permission, subject::Subject};
 
+pub mod grant;
 pub mod permission;
 pub mod subject;
-pub mod token;
-pub mod tokens;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, derive_more::Display)]
 #[display(rename_all = "snake_case")]

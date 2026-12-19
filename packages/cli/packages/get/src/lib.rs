@@ -48,13 +48,12 @@ pub(crate) async fn print_get_output(
 	args: Args,
 	referent: tg::Referent<tg::get::Node>,
 ) -> tg::Result<()> {
-	let tokens = args.reference.options().tokens.clone();
 	let locations = args
 		.locations
 		.get_for_options(&referent)
 		.map_or_default(tangram_cli_core::location::Args::with_location);
 	let print = args.print;
-	cli.print_info_referent(&referent, &print);
+	cli.print_info_referent(&referent);
 	let kind = match referent.node() {
 		tg::get::Node::Id(id) => Some(id.kind()),
 		tg::get::Node::Pointer(_) => None,
@@ -109,7 +108,6 @@ pub(crate) async fn print_get_output(
 					cached: args.cached,
 					location: locations.get(),
 					time_to_live: args.time_to_live.get(),
-					tokens,
 				};
 				let user = tg::user::Selector::Id(id.try_into()?);
 				let user = client
@@ -127,7 +125,6 @@ pub(crate) async fn print_get_output(
 					cached: args.cached,
 					location: locations.get(),
 					time_to_live: args.time_to_live.get(),
-					tokens,
 				};
 				let group = tg::group::Selector::Id(id.try_into()?);
 				let group = client
@@ -147,7 +144,6 @@ pub(crate) async fn print_get_output(
 					cached: args.cached,
 					location: locations.get(),
 					time_to_live: args.time_to_live.get(),
-					tokens,
 				};
 				let organization = tg::organization::Selector::Id(id.try_into()?);
 				let organization = client
@@ -170,7 +166,6 @@ pub(crate) async fn print_get_output(
 				let arg = tg::secret::get::Arg {
 					checksum: None,
 					location: locations.get(),
-					tokens,
 				};
 				let secret = tg::secret::Selector::Id(id.try_into()?);
 				let secret = client
@@ -191,7 +186,6 @@ pub(crate) async fn print_get_output(
 					cached: args.cached,
 					location: locations.get(),
 					time_to_live: args.time_to_live.get(),
-					tokens,
 				};
 				let tag = tg::tag::Selector::Id(id.try_into()?);
 				let tag = client
@@ -199,17 +193,12 @@ pub(crate) async fn print_get_output(
 					.await
 					.map_err(|error| tg::error!(!error, tag = %tag, "failed to get the tag"))?
 					.ok_or_else(|| tg::error!(tag = %tag, "failed to find the tag"))?;
-				let tg::tag::get::Output {
-					data,
-					location: _,
-					tokens: _,
-				} = tag;
+				let tg::tag::get::Output { data, location: _ } = tag;
 				cli.print_table(&data, print, |data| Ok(tangram_cli_tag::get::render(data)))
 					.await?;
 			},
 			tg::id::Kind::Sandbox => {
 				let options = tg::referent::Options {
-					tokens,
 					..Default::default()
 				};
 				let sandbox = tg::Referent::new(id.try_into()?, options);

@@ -39,7 +39,6 @@ impl Object {
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let object = Self::with_id(referent.node);
 		object.state().set_location(referent.options.location);
-		object.state().set_tokens(referent.options.tokens);
 
 		object
 	}
@@ -81,10 +80,6 @@ impl Object {
 			Self::Command(command) => command.state().clone(),
 			Self::Error(error) => error.state().clone(),
 		}
-	}
-
-	pub(crate) fn inherit_tokens(&self, tokens: &tg::authorization::Tokens) {
-		self.state().inherit_tokens(tokens);
 	}
 
 	pub(crate) fn inherit_location(&self, location: Option<&tg::Location>) {
@@ -304,11 +299,10 @@ impl Object {
 	{
 		let object = self.load_with_arg_with_instance(instance, arg).await?;
 		let children = object.children();
-		let tokens = self.state().tokens();
+
 		let location = self.state().location();
 		for child in &children {
 			child.inherit_location(location.as_ref());
-			child.inherit_tokens(&tokens);
 		}
 
 		Ok(children)

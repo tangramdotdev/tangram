@@ -35,14 +35,14 @@ let operating_system = if $nu.os-info.name == 'macos' { 'darwin' } else { $nu.os
 let host = $"($architecture)-($operating_system)"
 let contents = "#!/bin/sh\necho hello\n"
 let blob_value = ['tg.blob(' ($contents | to json) ')'] | str join
-let blob = tg --url $local.url put --no-tokens $blob_value | referent node
+let blob = tg --url $local.url put $blob_value | referent node
 let file_value = ['tg.file({"contents":' $blob ',"executable":true})'] | str join
-let file = tg --url $local.url put --no-tokens $file_value | referent node
+let file = tg --url $local.url put $file_value | referent node
 let value = (
 	['tg.command({"executable":{"artifact":' $file '},"host":' ($host | to json) '})']
 	| str join
 )
-let command = tg --url $local.url put --no-tokens $value | referent node | str trim
+let command = tg --url $local.url put $value | referent node | str trim
 
 # Hold the executable blob so that the command push is in progress when the remote restarts.
 let store_watch = (
@@ -53,7 +53,7 @@ let store_watch = (
 let push_watch = tg --url $local.url checkpoint watch process.attach.command.push.finished | from json | get watch
 let run = job spawn {
 	let job_id = job id
-	let output = tg --url $local.url process spawn --no-tokens --cached=false --sandbox --no-tty --remote --user $alice.user.id $command | complete
+	let output = tg --url $local.url process spawn --cached=false --sandbox --no-tty --remote --user $alice.user.id $command | complete
 	$output | job send --tag $job_id 0
 }
 success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $store_watch | complete) "the command push should reach the executable blob"

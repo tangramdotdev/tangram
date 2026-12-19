@@ -8,7 +8,7 @@ let local = server spawn --config {
 }
 
 # Creating returns once the scheduler accepts the sandbox.
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 assert equal (tg sandbox get $sandbox | from json | get data.status) starting
 
 # Destroying a queued sandbox removes it from the queue.

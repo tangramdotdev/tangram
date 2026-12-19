@@ -10,18 +10,18 @@ let local = server spawn --name local --config {
 
 let contents = 'shared blob across out-of-order pulls'
 let blob_value = ['tg.blob(' ($contents | to json) ')'] | str join
-let blob = tg --url $remote.url put --no-tokens $blob_value | referent node
+let blob = tg --url $remote.url put $blob_value | referent node
 let file_a = (
-	tg --url $remote.url put --no-tokens (['tg.file({"contents":' $blob '})'] | str join)
+	tg --url $remote.url put (['tg.file({"contents":' $blob '})'] | str join)
 	| referent node
 )
 let file_b = (
-	tg --url $remote.url put --no-tokens (['tg.file({"contents":' $blob ',"executable":true})'] | str join)
+	tg --url $remote.url put (['tg.file({"contents":' $blob ',"executable":true})'] | str join)
 	| referent node
 )
 
 # Put the blob inline on the local server first, so both pulls load it as an existing blob.
-tg --url $local.url put --no-tokens $blob_value | ignore
+tg --url $local.url put $blob_value | ignore
 tg --url $local.url index
 
 # Pull file A and hold it after it updates the cache and before it enqueues its index write.

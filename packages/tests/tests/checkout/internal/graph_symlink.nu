@@ -19,7 +19,7 @@ let artifact = '
 		"kind": "symlink"
 	})
 '
-let id = tg put --no-tokens $artifact | referent node
+let id = tg put $artifact | referent node
 
 # Check out.
 tg checkout $id

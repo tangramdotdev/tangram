@@ -34,10 +34,10 @@ let path = artifact {
 		import * as b from "b/*";
 	'
 }
-let id = tg checkin --no-tokens --unsolved-dependencies $path | referent node
+let id = tg checkin --unsolved-dependencies $path | referent node
 tg index
 
-let object = tg object get --blobs --depth=inf --no-tokens --pretty $id
+let object = tg object get --blobs --depth=inf --pretty $id
 snapshot --name object $object
 
 let metadata = tg object metadata --pretty $id

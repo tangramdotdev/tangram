@@ -34,8 +34,8 @@ let path = artifact {
 }
 
 # Hold both blobs on the remote, and start the build.
-let contents = tg --url $local.url put --no-tokens 'tg.blob("hello")' | referent node
-let padding = tg --url $local.url put --no-tokens 'tg.blob("other")' | referent node
+let contents = tg --url $local.url put 'tg.blob("hello")' | referent node
+let padding = tg --url $local.url put 'tg.blob("other")' | referent node
 let contents_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $contents } | to json --raw) | from json | get watch
 let padding_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $padding } | to json --raw) | from json | get watch
 let retain_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.request.retain --params ({ node: $contents } | to json --raw) | from json | get watch

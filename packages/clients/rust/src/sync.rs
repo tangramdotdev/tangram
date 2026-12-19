@@ -3,7 +3,7 @@ use {
 	bytes::Bytes,
 	futures::{prelude::*, stream::BoxStream},
 	serde_with::{DisplayFromStr, PickFirst, serde_as},
-	std::{collections::BTreeMap, ops::ControlFlow},
+	std::ops::ControlFlow,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
 	tangram_util::serde::{
@@ -55,7 +55,7 @@ pub struct Arg {
 	#[tangram_serialize(id = 2, default, skip_serializing_if = "is_false")]
 	pub force: bool,
 
-	/// The roots to get, with peer tokens in each referent.
+	/// The roots to get.
 	#[serde_as(deserialize_as = "PickFirst<(_, CommaSeparatedString)>")]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(id = 3, default, skip_serializing_if = "Vec::is_empty")]
@@ -96,7 +96,7 @@ pub struct Arg {
 	#[tangram_serialize(id = 13, default, skip_serializing_if = "Vec::is_empty")]
 	pub put: Vec<Root<tg::Id>>,
 
-	/// The roots, with the tokens that this side checks or sends when it gets nodes from other locations.
+	/// The roots.
 	#[serde_as(as = "CommaSeparatedString")]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(id = 19, default, skip_serializing_if = "Vec::is_empty")]
@@ -155,15 +155,6 @@ pub struct Root<T> {
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(id = 5, default, skip_serializing_if = "is_false")]
 	pub public: bool,
-
-	/// The tokens to check locally for this root.
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		id = 6,
-		default,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(
@@ -179,10 +170,6 @@ pub struct Header {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 0, default, skip_serializing_if = "Option::is_none")]
 	pub sync: Option<tg::Referent<tg::sync::Id>>,
-
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	#[tangram_serialize(id = 1, default, skip_serializing_if = "BTreeMap::is_empty")]
-	pub tokens: BTreeMap<tg::Id, tg::authorization::Token>,
 }
 
 #[derive(
@@ -299,8 +286,6 @@ pub struct PutRootMessage {
 	pub public: bool,
 	#[tangram_serialize(id = 6)]
 	pub sequence: u64,
-	#[tangram_serialize(id = 7)]
-	pub tokens: tg::authorization::Tokens,
 }
 #[derive(
 	Clone,
@@ -361,14 +346,6 @@ pub struct GetNodeMessage {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<tg::authorization::Subject>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 2,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(
@@ -431,14 +408,6 @@ pub struct GetAvailableObjectMessage {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<tg::authorization::Subject>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 3,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(
@@ -720,10 +689,6 @@ pub struct PutNodeTagMessage {
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "is_false")]
 	pub target_included: bool,
-
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	#[tangram_serialize(default, id = 5, skip_serializing_if = "Vec::is_empty")]
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 #[derive(
@@ -766,10 +731,6 @@ pub struct PutMissingMessage {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<tg::authorization::Subject>,
-
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	#[tangram_serialize(default, id = 1, skip_serializing_if = "Vec::is_empty")]
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 #[derive(
@@ -843,35 +804,15 @@ pub struct ProgressMessageAmounts {
 }
 
 impl Arg {
-	/// Write the arg for a remote that the sync is forwarded to, keeping only the remote's own tokens for the roots and omitting the peer, which the remote cannot name.
+	/// Write the arg for a remote that the sync is forwarded to, omitting the peer, which the remote cannot name.
 	#[must_use]
 	pub fn for_remote(mut self, remote: &tg::location::Remote) -> Self {
-		let location = tg::Location::Remote(remote.clone());
-		for root in &mut self.get {
-			root.tokens = root.tokens.for_location(&location);
-		}
-		for root in &mut self.put {
-			root.tokens = root.tokens.for_location(&location);
-		}
-		for root in &mut self.roots {
-			root.options.tokens = root.options.tokens.for_location(&location);
-		}
 		let local = tg::location::Local {
 			region: remote.region.clone(),
 		};
 		self.location = Some(tg::Location::Local(local).into());
 		self.peer = None;
 		self
-	}
-
-	/// Get this side's tokens for a root.
-	#[must_use]
-	pub fn root_tokens(&self, selector: &tg::Selector<tg::Id>) -> tg::authorization::Tokens {
-		let mut tokens = tg::authorization::Tokens::default();
-		for root in self.roots.iter().filter(|root| root.node == *selector) {
-			tokens.inherit(&root.options.tokens);
-		}
-		tokens
 	}
 }
 
@@ -899,7 +840,6 @@ impl<T: RootNode> Root<T> {
 			principal: None,
 			priority: Priority::Normal,
 			public: false,
-			tokens: tg::authorization::Tokens::default(),
 		}
 	}
 }
@@ -977,7 +917,7 @@ impl tg::Session {
 			request = request.header(REGION_SECRET_HEADER, value);
 		}
 
-		// Keep nested roots intact when their availability or tokens serialize as empty records.
+		// Keep nested roots intact when their availability serializes as empty records.
 		if !arg.get.is_empty() || !arg.put.is_empty() {
 			request = request.header(tangram_http::body::arg::HEADER, "true");
 		}

@@ -8,7 +8,7 @@ let local = server spawn
 let path = artifact 'Hello, World!'
 
 # Check in.
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 
 # Tag the objects.
 let tags = [

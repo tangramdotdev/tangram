@@ -5,7 +5,7 @@ use ../../util/test.nu *
 const javascript_path = path self '../../../javascript'
 cd $javascript_path
 
-# Token-bearing requests frame large arguments without consuming a streaming body.
+# Large requests frame arguments without consuming a streaming body.
 let output = timeout 10 node --input-type=module -e '
 	import assert from "node:assert/strict";
 	import * as tg from "@tangramdotdev/client";
@@ -17,7 +17,7 @@ let output = timeout 10 node --input-type=module -e '
 		},
 	});
 	const client = tg.client;
-	const tokens = { local: ["a".repeat(70000)] };
+	const location = tg.Location.Arg.fromLocation({ name: "a".repeat(70000) });
 	const id = "pcs_010000000000000000000000000000000000000000000000000000";
 	const blob = "blb_01zby8hmr9wc7c8t2g8c7qt29cyt8hkeg2y6y1yahh585dx6hebf2g";
 	const stopped = tg.error.sync("request inspected");
@@ -39,7 +39,7 @@ let output = timeout 10 node --input-type=module -e '
 		}
 		assert.equal(frame.length, offset + length);
 		const arg = JSON.parse(new TextDecoder().decode(frame.subarray(offset)));
-		assert.deepEqual(arg.tokens, tokens);
+		assert.equal(arg.location, tg.Location.Arg.toDataString(location));
 		if (streaming) assert.equal(arg.streams, "stdout");
 		if (request.uri.path === `/processes/${id}`) assert.equal(arg.metadata, true);
 		if (!streaming) {
@@ -53,17 +53,15 @@ let output = timeout 10 node --input-type=module -e '
 	client.send = inspect;
 	client.sendWithRetry = inspect;
 	const operations = [
-		() => client.tryRead({ blob, tokens }),
-		() => client.tryGetProcess(id, { metadata: true, tokens }),
-		async () => (await client.tryWaitProcessPromise(id, { tokens }))(),
-		() => client.tryReadProcessStdio(id, { streams: ["stdout"], tokens }),
-		() => client.tryWriteProcessStdio(id, { streams: ["stdout"], tokens }, (async function* () {})()),
+		() => client.tryGetProcess(id, { metadata: true, location }),
+		async () => (await client.tryWaitProcessPromise(id, { location }))(),
+		() => client.tryReadProcessStdio(id, { streams: ["stdout"], location }),
+		() => client.tryWriteProcessStdio(id, { streams: ["stdout"], location }, (async function* () {})()),
 	];
 	for (const operation of operations) {
 		await assert.rejects(operation, error => error === stopped);
 	}
 	assert.deepEqual(requests, [
-		"/read",
 		`/processes/${id}`,
 		`/processes/${id}/wait`,
 		`/processes/${id}/stdio/read`,

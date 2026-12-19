@@ -143,9 +143,6 @@ fn module_artifact(module: &tg::Module) -> tg::Result<tg::Artifact> {
 	artifact
 		.state()
 		.set_location(module.referent.options.location.clone());
-	artifact
-		.state()
-		.set_tokens(module.referent.options.tokens.clone());
 
 	Ok(artifact)
 }

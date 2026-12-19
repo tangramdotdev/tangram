@@ -19,7 +19,7 @@ let runner = server spawn --name runner --config {
 
 # Hold the runner before it accepts the sandbox, so that the scheduler has offered the boot and has no reply.
 let create = checkpoint watch runner.control.offer_boot --url $runner.url
-let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create | referent node
 checkpoint wait $create | ignore
 
 # Stop the sandbox, and wait for the scheduler to reply that it is not ready for the stop.

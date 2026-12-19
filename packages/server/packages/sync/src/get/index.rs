@@ -272,16 +272,11 @@ impl Component {
 
 			if node.missing {
 				// Wait for an incoming sync to supply the missing object.
-				let entry = state
-					.graph
-					.lock()
-					.unwrap()
-					.get_node_local_tokens(&tg::Id::from(node.id.clone()));
 				let stored = if output.is_none() {
 					tangram_server_core::checkpoint!(session.server, "sync.get.index.object.wait", id = %node.id)
 						.await;
-					let tokens = tg::authorization::Tokens::with_authorization(entry.clone());
-					let resource = tg::Referent::with_node_and_tokens(node.id.clone(), tokens);
+
+					let resource = tg::Referent::with_node(node.id.clone());
 					let permissions = tg::authorization::permission::Set::Object(
 						tg::authorization::permission::object::Set::NODE,
 					);
@@ -381,20 +376,7 @@ impl Component {
 						})?;
 					}
 
-					// Enqueue the children.
-					let remote_tokens = state
-						.graph
-						.lock()
-						.unwrap()
-						.get_node_remote_tokens(&tg::Id::from(node.id.clone()));
-					Self::sync_get_enqueue_object_children(
-						state,
-						&node.id,
-						&data,
-						None,
-						&entry,
-						&remote_tokens,
-					);
+					Self::sync_get_enqueue_object_children(state, &node.id, &data, None);
 					if state
 						.graph
 						.lock()
@@ -468,7 +450,6 @@ impl Component {
 				availability: tg::object::Availability { subtree: true },
 				id: id.clone(),
 				subject: None,
-				tokens: tg::authorization::Tokens::default(),
 			},
 		));
 		state
@@ -593,13 +574,8 @@ impl Component {
 				let output = if output.is_none() {
 					tangram_server_core::checkpoint!(session.server, "sync.get.index.process.wait", id = %node.id)
 						.await;
-					let entry = state
-						.graph
-						.lock()
-						.unwrap()
-						.get_node_local_tokens(&tg::Id::from(node.id.clone()));
-					let tokens = tg::authorization::Tokens::with_authorization(entry);
-					let resource = tg::Referent::with_node_and_tokens(node.id.clone(), tokens);
+
+					let resource = tg::Referent::with_node(node.id.clone());
 					let goal = state
 						.graph
 						.lock()
@@ -657,23 +633,7 @@ impl Component {
 				};
 				state.graph.lock().unwrap().update_process_local(arg);
 
-				// Enqueue the children.
-				let id = tg::Id::from(node.id.clone());
-				let (local_tokens, remote_tokens) = {
-					let graph = state.graph.lock().unwrap();
-					(
-						graph.get_node_local_tokens(&id),
-						graph.get_node_remote_tokens(&id),
-					)
-				};
-				Self::sync_get_enqueue_process_children(
-					state,
-					&node.id,
-					data,
-					&availability,
-					&local_tokens,
-					&remote_tokens,
-				);
+				Self::sync_get_enqueue_process_children(state, &node.id, data, &availability);
 			}
 		}
 
@@ -871,8 +831,7 @@ impl Component {
 					),
 				}
 			}
-			let capture_writes =
-				Self::sync_get_index_capture_writes(session, &graph, sync, touched_at)?;
+			let capture_writes = Self::sync_get_index_capture_writes(session, &graph, touched_at)?;
 			let put_checkout_args = graph
 				.checkouts()
 				.iter()
@@ -1158,7 +1117,6 @@ impl Component {
 	fn sync_get_index_capture_writes(
 		session: &Session,
 		graph: &Graph,
-		sync: &tg::sync::Id,
 		created_at: i64,
 	) -> tg::Result<Vec<tangram_index::Write>> {
 		let mut writes = Vec::new();
@@ -1174,25 +1132,8 @@ impl Component {
 			for (index, _) in node.objects().map_or_default(Vec::as_slice) {
 				let (id, _) = graph.nodes().get_index(*index).unwrap();
 				let permissions = graph.object_local_permissions(&id.clone().try_into()?);
-				let subtree = tg::authorization::Permission::Object(
-					tg::authorization::permission::object::Permission::Subtree,
-				);
-				let tokens = if permissions.contains(subtree) {
-					None
-				} else {
-					session
-						.server
-						.components
-						.authorization
-						.create_token_with_subject(
-							session,
-							id.clone(),
-							vec![subtree],
-							session.context.principal.clone(),
-							sync.clone(),
-						)?
-				};
-				let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens);
+
+				let resource = tg::Referent::with_node(id.clone());
 				let root = (resource, permissions);
 				roots.push(root);
 			}
@@ -1453,7 +1394,7 @@ impl Component {
 							children: Some(children),
 							command: Some(command_objects),
 							command_id,
-							data: Some(data.clone().without_location_and_tokens()),
+							data: Some(data.clone().without_location()),
 							error: Some(
 								(!error_objects.is_empty()).then_some(error_objects).into(),
 							),

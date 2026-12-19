@@ -60,7 +60,6 @@ class Connection:
                     location=None
                     if location is None
                     else LocationArg.from_location(location),
-                    tokens=output.get("tokens") or {},
                 )
                 if self.closed:
                     await session.close()

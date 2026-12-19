@@ -51,7 +51,7 @@ fn normalize_object(input: &str) -> PyResult<String> {
 	let data = serde_json::from_str::<tg::object::Data>(input).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to deserialize the object data"))
 	})?;
-	let output = serde_json::to_string(&data.without_location_and_tokens()).map_err(|error| {
+	let output = serde_json::to_string(&data.without_location()).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to serialize the object data"))
 	})?;
 	Ok(output)
@@ -62,7 +62,7 @@ fn object_id(input: &str) -> PyResult<String> {
 	let data = serde_json::from_str::<tg::object::Data>(input).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to deserialize the object data"))
 	})?;
-	let data = data.without_location_and_tokens();
+	let data = data.without_location();
 	let bytes = data.serialize().map_err(|error| to_python_error(&error))?;
 	data.check_limits(bytes.len())
 		.map_err(|error| to_python_error(&error))?;

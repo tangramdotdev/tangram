@@ -50,10 +50,6 @@ pub struct Options {
 	/// Print a human-readable table.
 	#[usage(long)]
 	pub table: bool,
-
-	/// Whether to print the tokens of the value's referents.
-	#[usage(flatten)]
-	pub tokens: Tokens,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -89,29 +85,6 @@ pub struct Style {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
 pub enum JsonFormat {
 	Json,
-}
-
-#[derive(Clone, Debug, Default, usage::Args)]
-pub struct Tokens {
-	/// Do not print the tokens of the value's referents.
-	#[usage(
-		default_missing = "true",
-		long = "no-tokens",
-		overrides = "--tokens",
-		require_equals = true,
-		value_name = "BOOL"
-	)]
-	no_tokens: Option<bool>,
-
-	/// Print the tokens of the value's referents.
-	#[usage(
-		default_missing = "true",
-		long = "tokens",
-		overrides = "--no-tokens",
-		require_equals = true,
-		value_name = "BOOL"
-	)]
-	tokens: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -183,15 +156,6 @@ impl Options {
 impl Style {
 	fn pretty(&self) -> bool {
 		self.pretty || (!self.compact && std::io::stdout().is_terminal())
-	}
-}
-
-impl Tokens {
-	#[must_use]
-	pub fn get(&self) -> bool {
-		self.tokens
-			.or(self.no_tokens.map(|value| !value))
-			.unwrap_or(true)
 	}
 }
 
@@ -321,11 +285,7 @@ impl Cli {
 		options: &Options,
 	) -> tg::Result<()> {
 		let format = options.format().unwrap_or(Format::Tgon);
-		let string = Self::format_referent(
-			referent,
-			format == Format::Tgon && color(),
-			options.tokens.get(),
-		);
+		let string = Self::format_referent(referent, format == Format::Tgon && color());
 		match format {
 			Format::Json => println!("{}", json(&string, options.style.pretty())?),
 			Format::Tgon => println!("{string}"),
@@ -341,7 +301,7 @@ impl Cli {
 		if options.format().unwrap_or(Format::Tgon) == Format::Json {
 			let values = referents
 				.iter()
-				.map(|item| Self::format_referent(item, false, options.tokens.get()))
+				.map(|item| Self::format_referent(item, false))
 				.collect::<Vec<_>>();
 			println!("{}", json(&values, options.style.pretty())?);
 		} else {
@@ -352,7 +312,7 @@ impl Cli {
 		Ok(())
 	}
 
-	pub fn print_info_referent<T>(&self, referent: &tg::Referent<T>, options: &Options)
+	pub fn print_info_referent<T>(&self, referent: &tg::Referent<T>)
 	where
 		T: std::fmt::Display,
 	{
@@ -360,18 +320,17 @@ impl Cli {
 			return;
 		}
 		let color = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-		let string = Self::format_referent(referent, color, options.tokens.get());
+		let string = Self::format_referent(referent, color);
 		self.print_info_message(&string);
 	}
 
 	#[must_use]
-	pub fn format_referent<T>(referent: &tg::Referent<T>, color: bool, tokens: bool) -> String
+	pub fn format_referent<T>(referent: &tg::Referent<T>, color: bool) -> String
 	where
 		T: std::fmt::Display,
 	{
 		let options = tg::value::print::Options {
 			color,
-			tokens,
 			..Default::default()
 		};
 		let mut string = String::new();
@@ -389,11 +348,6 @@ impl Cli {
 		match options.format().unwrap_or(Format::Tgon) {
 			Format::Json => {
 				let data = value.to_data();
-				let data = if options.tokens.get() {
-					data
-				} else {
-					data.without_location_and_tokens()
-				};
 				println!("{}", json(&data, options.style.pretty())?);
 				return Ok(());
 			},
@@ -433,7 +387,6 @@ impl Cli {
 			depth,
 			indent: 0,
 			indentation: options.style.pretty().then_some(INDENTATION),
-			tokens: options.tokens.get(),
 		};
 		let output = value.print(options);
 		let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
@@ -447,22 +400,12 @@ impl Cli {
 		Ok(())
 	}
 
-	pub fn print_location_and_tokens(
-		&self,
-		location: Option<&tg::Location>,
-		tokens: &tg::authorization::Tokens,
-	) -> tg::Result<()> {
+	pub fn print_info_location(&self, location: Option<&tg::Location>) -> tg::Result<()> {
 		if let Some(location) = location {
 			let location = serde_json::to_string(location)
 				.map_err(|error| tg::error!(!error, "failed to serialize the location"))?;
 			self.print_info_message(&location);
 		}
-		if !tokens.is_empty() {
-			let tokens = serde_json::to_string(tokens)
-				.map_err(|error| tg::error!(!error, "failed to serialize the tokens"))?;
-			self.print_info_message(&tokens);
-		}
-
 		Ok(())
 	}
 

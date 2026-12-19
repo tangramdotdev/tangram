@@ -23,7 +23,7 @@ for durable in [false true] {
 
 	# Spawn a process that blocks reading the FIFO in its mount, and wait for it to start.
 	let id = checkin push $local $path
-	let process = tg --url $local.url spawn --sandbox --mount $'($directory):($directory)' --no-tokens --verbose $id | from json | get process
+	let process = tg --url $local.url spawn --sandbox --mount $'($directory):($directory)' --verbose $id | from json | get process
 	tg --url $local.url process status --until started $process | ignore
 
 	# Send SIGINT to the server, wait for its shutdown to stop the runner, and then let the shutdown continue.

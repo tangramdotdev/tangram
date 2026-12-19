@@ -67,48 +67,48 @@ impl Data {
 		}
 	}
 
-	pub fn children_with_tokens(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
+	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
 		match self {
 			Self::Unset => (),
 			Self::Set { value } | Self::SetIfUnset { value } => {
-				value.children_with_tokens(children);
+				value.child_referents(children);
 			},
 			Self::Prepend { values } | Self::Append { values } => {
 				for value in values {
-					value.children_with_tokens(children);
+					value.child_referents(children);
 				}
 			},
 			Self::Prefix { template, .. } | Self::Suffix { template, .. } => {
-				template.children_with_tokens(children);
+				template.child_referents(children);
 			},
 			Self::Merge { value } => {
 				for value in value.values() {
-					value.children_with_tokens(children);
+					value.child_referents(children);
 				}
 			},
 		}
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(self) -> Self {
+	pub fn without_location(self) -> Self {
 		match self {
 			Self::Unset => Self::Unset,
 			Self::Set { value } => Self::Set {
-				value: Box::map(value, tg::value::Data::without_location_and_tokens),
+				value: Box::map(value, tg::value::Data::without_location),
 			},
 			Self::SetIfUnset { value } => Self::SetIfUnset {
-				value: Box::map(value, tg::value::Data::without_location_and_tokens),
+				value: Box::map(value, tg::value::Data::without_location),
 			},
 			Self::Prepend { values } => Self::Prepend {
 				values: values
 					.into_iter()
-					.map(tg::value::Data::without_location_and_tokens)
+					.map(tg::value::Data::without_location)
 					.collect(),
 			},
 			Self::Append { values } => Self::Append {
 				values: values
 					.into_iter()
-					.map(tg::value::Data::without_location_and_tokens)
+					.map(tg::value::Data::without_location)
 					.collect(),
 			},
 			Self::Prefix {
@@ -116,70 +116,19 @@ impl Data {
 				template,
 			} => Self::Prefix {
 				separator,
-				template: template.without_location_and_tokens(),
+				template: template.without_location(),
 			},
 			Self::Suffix {
 				separator,
 				template,
 			} => Self::Suffix {
 				separator,
-				template: template.without_location_and_tokens(),
+				template: template.without_location(),
 			},
 			Self::Merge { value } => Self::Merge {
 				value: value
 					.into_iter()
-					.map(|(key, value)| (key, value.without_location_and_tokens()))
-					.collect(),
-			},
-		}
-	}
-
-	#[must_use]
-	pub fn without_location_and_tokens_except_sync(self) -> Self {
-		match self {
-			Self::Unset => Self::Unset,
-			Self::Set { value } => Self::Set {
-				value: Box::map(
-					value,
-					tg::value::Data::without_location_and_tokens_except_sync,
-				),
-			},
-			Self::SetIfUnset { value } => Self::SetIfUnset {
-				value: Box::map(
-					value,
-					tg::value::Data::without_location_and_tokens_except_sync,
-				),
-			},
-			Self::Prepend { values } => Self::Prepend {
-				values: values
-					.into_iter()
-					.map(tg::value::Data::without_location_and_tokens_except_sync)
-					.collect(),
-			},
-			Self::Append { values } => Self::Append {
-				values: values
-					.into_iter()
-					.map(tg::value::Data::without_location_and_tokens_except_sync)
-					.collect(),
-			},
-			Self::Prefix {
-				separator,
-				template,
-			} => Self::Prefix {
-				separator,
-				template: template.without_location_and_tokens_except_sync(),
-			},
-			Self::Suffix {
-				separator,
-				template,
-			} => Self::Suffix {
-				separator,
-				template: template.without_location_and_tokens_except_sync(),
-			},
-			Self::Merge { value } => Self::Merge {
-				value: value
-					.into_iter()
-					.map(|(key, value)| (key, value.without_location_and_tokens_except_sync()))
+					.map(|(key, value)| (key, value.without_location()))
 					.collect(),
 			},
 		}

@@ -41,11 +41,11 @@ tg tag bar ($directory | path join 'bar')
 tg checkout --dependencies=false $id --path $path
 
 # The default lock mode should keep the lock in the lockattr.
-let output = tg checkin --no-tokens $path | complete
+let output = tg checkin $path | complete
 success $output 'the checkin of a file that is not a module should succeed'
 
 # The checkin should fail rather than write a lockfile.
-let output = tg checkin --no-tokens --lock=file $path | complete
+let output = tg checkin --lock=file $path | complete
 failure $output "the checkin should not write a lockfile for a file whose name is not a module's"
 assert ($output.stderr | str contains "cannot write a lockfile for a file whose name is not a module's")
 

@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let blob = "" | tg write --no-tokens | referent node
+let blob = "" | tg write | referent node
 
 let output = tg read $blob | complete
 success $output

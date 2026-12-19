@@ -36,7 +36,7 @@ impl Component {
 					.await
 			},
 			tg::Location::Local(_) => {
-				self.add_organization_member_local(session, organization, &arg.member, &arg.tokens)
+				self.add_organization_member_local(session, organization, &arg.member)
 					.await
 			},
 			tg::Location::Remote(remote) => {
@@ -51,16 +51,12 @@ impl Component {
 		session: &Session,
 		organization: &tg::organization::Selector,
 		member: &tg::organization::Member,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<()> {
 		let permission = tg::authorization::Permission::Organization(
 			tg::authorization::permission::organization::Permission::Admin,
 		);
 		session
-			.authorize(
-				tg::Referent::with_node_and_tokens(organization.clone(), tokens.clone()),
-				permission,
-			)
+			.authorize(tg::Referent::with_node(organization.clone()), permission)
 			.await?
 			.into_result()?;
 		let component = self.clone();
@@ -195,11 +191,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		arg.tokens = arg.tokens.for_location(&location);
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),

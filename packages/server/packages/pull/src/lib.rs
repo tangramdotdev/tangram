@@ -205,34 +205,11 @@ impl Component {
 			return Ok(None);
 		}
 
-		// Sign tokens for the verified permissions, bounded by the authorization proofs.
-		let created_at = session.server.clock.unix_timestamp();
-		let mut nodes = Vec::with_capacity(arg.nodes.len());
-		for ((node, authorization), permissions) in arg.nodes.iter().zip(outputs).zip(required) {
-			let time_to_live = if node.node.kind().is_object() {
-				session.server.config.object.permission_time_to_live
-			} else {
-				session.server.config.process.permission_time_to_live
-			};
-			let time_to_live = i64::try_from(time_to_live.as_secs())
-				.map_err(|error| tg::error!(!error, "failed to convert the permission ttl"))?;
-			let expires_at = created_at
-				.checked_add(time_to_live)
-				.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
-			let expires_at = authorization
-				.expires_at
-				.map_or(expires_at, |expiration| expiration.min(expires_at));
-			let id = node.node.clone();
-			let token = session.server.components.authorization.create_token(
-				session,
-				id.clone(),
-				permissions.iter().collect(),
-				expires_at,
-			)?;
-			let node = tg::Referent::with_node_and_local_tokens(id, token);
-			nodes.push(node);
-		}
-
+		let nodes = arg
+			.nodes
+			.iter()
+			.map(|node| tg::Referent::with_node(node.node.clone()))
+			.collect();
 		Ok(Some(nodes))
 	}
 

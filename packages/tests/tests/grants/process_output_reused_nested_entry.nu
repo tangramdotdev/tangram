@@ -1,8 +1,6 @@
 use ../../util/test.nu *
 
-# A build produces a deep directory, and the output reuses one of its deep entries nested inside
-# another directory. The reused entry is external and carries only an ancestor token whose resource
-# is the original directory, not the entry. Building this output must authorize it as a subtree.
+# Reusing a deeply nested output in another directory preserves subtree access.
 
 let local = server spawn
 

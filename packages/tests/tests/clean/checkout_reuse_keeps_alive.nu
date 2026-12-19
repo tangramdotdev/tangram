@@ -9,11 +9,11 @@ let server = server spawn --now 2026-01-01T00:00:00Z --config {
 	object: { ttl: 10, ttt: 0 }
 	vfs: false
 }
-let id = tg put --no-tokens 'tg.directory({ "hello.txt": "hello" })' | referent node
+let id = tg put 'tg.directory({ "hello.txt": "hello" })' | referent node
 let path = tg checkout $id | str trim
 
 # Put an untouched object whose removal shows that the cleaner has processed everything that expired with it.
-let sentinel = tg put --no-tokens 'tg.file("sentinel")' | referent node
+let sentinel = tg put 'tg.file("sentinel")' | referent node
 tg index
 let delete = checkpoint watch cleaning.object.delete --params { object: $sentinel }
 
