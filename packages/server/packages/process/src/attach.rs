@@ -573,11 +573,10 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, region = %region, "failed to get the region client"),
 			)?;
-		let mut location = tg::Location::Local(tg::location::Local {
+		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
 		});
-		let (arg, stream, sender) =
-			Self::attach_process_input(arg, &location, location.clone().into());
+		let (arg, stream, sender) = Self::attach_process_input(arg, location.clone().into());
 		let (header, output) = match client
 			.try_get_process_attach_stream(arg, stream)
 			.await
@@ -602,17 +601,13 @@ impl Component {
 		let output = output
 			.map(move |message| {
 				let mut message = message?;
-				Self::update_attach_process_message_referents_for_location(
-					&session,
-					&mut message,
-					&mut location,
-				);
 				if let tg::process::attach::ServerMessage::Notification(
 					tg::process::attach::ServerNotification::Progress(tg::progress::Event::Output(
 						output,
 					)),
-				) = &message
+				) = &mut message
 				{
+					output.location = Some(location.clone());
 					process = output.process.as_ref().right().cloned();
 				}
 				if matches!(
@@ -686,7 +681,7 @@ impl Component {
 				regions: remote.regions.clone(),
 			},
 		)]);
-		let (arg, stream, sender) = Self::attach_process_input(arg, &location, arg_location);
+		let (arg, stream, sender) = Self::attach_process_input(arg, arg_location);
 		let (header, output) = match client
 			.try_get_process_attach_stream(arg, stream)
 			.await
@@ -712,17 +707,23 @@ impl Component {
 		let output = output
 			.map(move |message| {
 				let mut message = message?;
-				Self::update_attach_process_message_referents_for_location(
-					&session,
-					&mut message,
-					&mut location,
-				);
 				if let tg::process::attach::ServerMessage::Notification(
 					tg::process::attach::ServerNotification::Progress(tg::progress::Event::Output(
 						output,
 					)),
-				) = &message
+				) = &mut message
 				{
+					if let tg::Location::Remote(remote) = &mut location {
+						remote.region = output
+							.location
+							.as_ref()
+							.and_then(|location| match location {
+								tg::Location::Local(local) => local.region.clone(),
+								tg::Location::Remote(remote) => remote.region.clone(),
+							})
+							.or_else(|| remote.region.clone());
+					}
+					output.location = Some(location.clone());
 					process = output.process.as_ref().right().cloned();
 				}
 				if matches!(
@@ -744,7 +745,6 @@ impl Component {
 
 	fn attach_process_input(
 		arg: tg::process::attach::Arg,
-		destination: &tg::Location,
 		location: tg::location::Arg,
 	) -> (tg::process::attach::Arg, Input, oneshot::Sender<Input>) {
 		// Keep the operation stream until the endpoint confirms that it found the process.
@@ -756,7 +756,7 @@ impl Component {
 		})
 		.try_flatten();
 		let mut arg = arg;
-		Self::update_attach_process_arg_for_location(&mut arg, destination, &location);
+		Self::update_attach_process_arg_for_location(&mut arg, &location);
 		let input = input
 			.map_ok(move |mut message| {
 				Self::update_attach_process_request_for_location(&mut message, &location);
@@ -766,77 +766,16 @@ impl Component {
 		(arg, input, sender)
 	}
 
-	fn update_attach_process_message_referents_for_location(
-		session: &Session,
-		message: &mut tg::process::attach::ServerMessage,
-		location: &mut tg::Location,
-	) {
-		match message {
-			tg::process::attach::ServerMessage::Ack(_)
-			| tg::process::attach::ServerMessage::Notification(
-				tg::process::attach::ServerNotification::Progress(
-					tg::progress::Event::Indicators(_) | tg::progress::Event::Log(_),
-				),
-			) => (),
-
-			tg::process::attach::ServerMessage::Notification(
-				tg::process::attach::ServerNotification::Outcome(outcome),
-			) => {
-				Self::update_outcome_referents_for_location(session, outcome, location);
-			},
-			tg::process::attach::ServerMessage::Notification(
-				tg::process::attach::ServerNotification::Progress(tg::progress::Event::Diagnostic(
-					diagnostic,
-				)),
-			) => {
-				if let Some(data) = &mut diagnostic.location {
-					data.module.referent.options.location = Some(location.clone());
-				}
-			},
-			tg::process::attach::ServerMessage::Notification(
-				tg::process::attach::ServerNotification::Progress(tg::progress::Event::Output(
-					output,
-				)),
-			) => {
-				if let tg::Location::Remote(remote) = location {
-					remote.region = output
-						.location
-						.as_ref()
-						.and_then(|location| match location {
-							tg::Location::Local(local) => local.region.clone(),
-							tg::Location::Remote(remote) => remote.region.clone(),
-						})
-						.or_else(|| remote.region.clone());
-				}
-				Self::update_spawn_process_output_referents_for_location(session, output, location);
-			},
-			tg::process::attach::ServerMessage::Response(response) => {
-				if let Some(error) = &mut response.error {
-					session
-						.server
-						.components
-						.authorization
-						.update_error_data_referents_for_location(error, location);
-				}
-			},
-		}
-	}
-
 	fn update_attach_process_arg_for_location(
 		arg: &mut tg::process::attach::Arg,
-		destination: &tg::Location,
 		location: &tg::location::Arg,
 	) {
 		let location = Some(location.clone());
 
 		arg.location = location.clone();
 		if let tg::Either::Left(spawn) = &mut arg.process {
-			if let Some(tg::Either::Right(sandbox)) = &mut spawn.sandbox {
-				sandbox.options.location =
-					location.as_ref().and_then(tg::location::Arg::to_location);
-			}
 			spawn.location = location;
-			Self::update_spawn_process_command_for_location(&mut spawn.command, destination);
+			Self::update_spawn_process_arg_for_location(spawn);
 		}
 	}
 

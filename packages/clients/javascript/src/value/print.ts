@@ -588,7 +588,7 @@ export class Printer {
 		return this.map({
 			kind: () => this.value(module.kind),
 			referent: () =>
-				this.referent(tg.Module.toReferent(module), (node) =>
+				this.referent(module.referent, (node) =>
 					typeof node === "string"
 						? this.value(node)
 						: this.graphEdgeObject(node),

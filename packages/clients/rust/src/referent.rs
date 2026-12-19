@@ -208,9 +208,6 @@ impl Options {
 	}
 
 	pub fn inherit(&mut self, parent: &Options) {
-		if self.location.is_none() {
-			self.location.clone_from(&parent.location);
-		}
 		if self.id.is_none() && self.tag.is_none() {
 			self.id = parent.id.clone();
 			self.tag = parent.tag.clone();

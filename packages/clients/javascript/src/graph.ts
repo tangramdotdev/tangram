@@ -31,14 +31,6 @@ export class Graph {
 		return this.#state;
 	}
 
-	/** Get a graph with a referent. */
-	static withReferent(referent: tg.Referent<tg.Graph.Id>): tg.Graph {
-		let graph = tg.Graph.withId(referent.node);
-		graph.state.location = referent.options?.location ?? null;
-
-		return graph;
-	}
-
 	/** Get a graph with an ID. */
 	static withId(id: tg.Graph.Id): tg.Graph {
 		return new tg.Graph({ id, stored: true });
@@ -352,7 +344,7 @@ export class Graph {
 			}
 			let nodes: Array<tg.Graph.Node> = [];
 			for (let child of object.children) {
-				let graph = this.#childGraph(child.graph);
+				let graph = child.graph;
 				nodes.push(...(await graph.nodes(client)));
 			}
 			return nodes;
@@ -381,7 +373,7 @@ export class Graph {
 			if (child === undefined) {
 				return undefined;
 			}
-			graph = graph.#childGraph(child.graph);
+			graph = child.graph;
 		}
 	}
 
@@ -412,16 +404,7 @@ export class Graph {
 			}
 		}
 
-		tg.Object.inheritLocation(artifact, this.#state.location);
-
 		return artifact;
-	}
-
-	/** Get a child graph of a branch, inheriting this graph's location. */
-	#childGraph(graph: tg.Graph): tg.Graph {
-		tg.Object.inheritLocation(graph, this.#state.location);
-
-		return graph;
 	}
 }
 

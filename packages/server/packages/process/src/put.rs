@@ -87,31 +87,22 @@ impl Component {
 	}
 
 	fn finished_process_objects(data: &tg::process::Data) -> Vec<tg::Referent<tg::object::Id>> {
-		let mut objects = data.command.objects();
+		let mut objects = BTreeSet::from_iter(data.command.objects());
 		if let Some(error) = &data.error {
-			match &error.node {
-				tg::Either::Left(data) => {
-					let mut children = BTreeSet::new();
-					data.children(&mut children);
-					objects.extend(
-						children
-							.into_iter()
-							.map(|child| tg::Referent::new(child, error.options.clone())),
-					);
-				},
+			match error {
+				tg::Either::Left(data) => data.children(&mut objects),
 				tg::Either::Right(id) => {
-					objects.push(tg::Referent::new(id.clone().into(), error.options.clone()));
+					objects.insert(id.clone().into());
 				},
 			}
 		}
 		if let Some(log) = &data.log {
-			objects.push(log.clone().map(tg::object::Id::from));
+			objects.insert(log.clone().into());
 		}
-		if let Some(output) = data.output_with_location() {
-			output.child_referents(&mut objects);
+		if let Some(output) = &data.output {
+			output.children(&mut objects);
 		}
-
-		objects
+		objects.into_iter().map(tg::Referent::with_node).collect()
 	}
 
 	pub(crate) async fn put_process_local_inner(
@@ -149,7 +140,7 @@ impl Component {
 		arg.data = arg.data.without_location();
 
 		// Create the index arguments.
-		let error_objects = arg.data.error.as_ref().map(|error| match &error.node {
+		let error_objects = arg.data.error.as_ref().map(|error| match error {
 			tg::Either::Left(data) => {
 				let mut children = BTreeSet::new();
 				data.children(&mut children);
@@ -162,7 +153,7 @@ impl Component {
 		});
 		let mut output_objects = BTreeSet::new();
 		if let Some(output) = &arg.data.output {
-			output.node.children(&mut output_objects);
+			output.children(&mut output_objects);
 		}
 		let output_objects = arg
 			.data
@@ -170,7 +161,7 @@ impl Component {
 			.as_ref()
 			.map(|_| output_objects.into_iter().collect::<Vec<_>>());
 		let log_object = Some(tg::update::Update::from(
-			arg.data.log.clone().map(|log| log.node.into()),
+			arg.data.log.clone().map(Into::into),
 		));
 		let destination = id.clone().into();
 		let objects = Self::finished_process_objects(&process_data)
@@ -196,14 +187,7 @@ impl Component {
 			cached: false,
 			captures,
 			children,
-			command: Some(
-				arg.data
-					.command
-					.objects()
-					.into_iter()
-					.map(|object| object.node)
-					.collect(),
-			),
+			command: Some(arg.data.command.objects()),
 			command_id: arg.data.command.command_id()?.into(),
 			data,
 			error: Some(error_objects.into()),

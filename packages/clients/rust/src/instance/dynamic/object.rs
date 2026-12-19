@@ -33,14 +33,14 @@ impl tg::instance::Object for Instance {
 		&self,
 		id: &tg::object::Id,
 		arg: tg::object::put::Arg,
-	) -> impl Future<Output = tg::Result<tg::object::put::Output>> {
+	) -> impl Future<Output = tg::Result<()>> {
 		unsafe { std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.put_object(id, arg)) }
 	}
 
 	fn post_object_batch(
 		&self,
 		arg: tg::object::batch::Arg,
-	) -> impl Future<Output = tg::Result<tg::object::batch::Output>> {
+	) -> impl Future<Output = tg::Result<()>> {
 		self.0.post_object_batch(arg)
 	}
 

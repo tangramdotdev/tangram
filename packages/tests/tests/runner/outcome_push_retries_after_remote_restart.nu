@@ -46,5 +46,5 @@ success (tg --url $remote.url health | complete)
 checkpoint pass $finished | ignore
 checkpoint unwatch $finished
 let data = tg --url $remote.url --token $root_token process get $process | from json
-let output = $data.output.node.value | split row '?' | first
+let output = $data.output.value | split row '?' | first
 success (tg --url $remote.url --token $root_token get $output | complete) "the output must reach the remote after the outcome push is retried"

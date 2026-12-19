@@ -55,7 +55,7 @@ fn rendering_preserves_each_object_id() {
 			let tg::Value::Object(object) = value else {
 				panic!("expected an object argument");
 			};
-			assert_eq!(object.id(), expected.node);
+			assert_eq!(object.id(), *expected);
 		}
 	}
 }
@@ -93,6 +93,6 @@ fn rendering_substitutes_secret_values_in_strings_and_prints_them_in_values() {
 
 fn input(bytes: &[u8]) -> tg::command::data::Value {
 	let id: tg::object::Id = tg::file::Id::new(bytes).into();
-	let referent = tg::Referent::with_node(id);
-	tg::command::data::Value::Value(tg::value::Data::Object(referent))
+
+	tg::command::data::Value::Value(tg::value::Data::Object(id))
 }

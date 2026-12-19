@@ -12,23 +12,6 @@ pub struct File {
 }
 
 impl File {
-	pub fn try_with_referent<T>(referent: tg::Referent<T>) -> std::result::Result<Self, T::Error>
-	where
-		T: TryInto<Id>,
-	{
-		let referent = referent.try_map(TryInto::try_into)?;
-
-		Ok(Self::with_referent(referent))
-	}
-
-	#[must_use]
-	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
-		let file = Self::with_id(referent.node);
-		file.state().set_location(referent.options.location);
-
-		file
-	}
-
 	#[must_use]
 	pub fn with_id(id: Id) -> Self {
 		Self::with_state(tg::object::State::with_id(id))
@@ -52,16 +35,6 @@ impl File {
 	#[must_use]
 	pub fn id(&self) -> Id {
 		self.state.id().try_into().unwrap()
-	}
-
-	#[must_use]
-	pub fn to_referent(&self) -> tg::Referent<Id> {
-		let options = tg::referent::Options {
-			location: self.state.location(),
-			..tg::referent::Options::default()
-		};
-
-		tg::Referent::new(self.id(), options)
 	}
 
 	pub async fn object(&self) -> tg::Result<Arc<Object>> {
@@ -145,12 +118,6 @@ impl File {
 			return Ok(None);
 		};
 		let object = object.unwrap_file_ref().clone();
-		if let Object::Pointer(pointer) = object.as_ref() {
-			pointer
-				.graph
-				.state()
-				.inherit_location(self.state.location().as_ref());
-		}
 		Ok(Some(object))
 	}
 
@@ -246,10 +213,6 @@ impl File {
 			Object::Node(object) => object.contents.clone(),
 		};
 
-		contents
-			.state()
-			.inherit_location(self.state.location().as_ref());
-
 		Ok(contents)
 	}
 
@@ -268,7 +231,6 @@ impl File {
 		I: tg::Instance,
 	{
 		let object = self.object_with_instance(instance).await?;
-		let location = self.state.location();
 
 		let dependencies = match object.as_ref() {
 			Object::Pointer(pointer) => {
@@ -301,9 +263,6 @@ impl File {
 									));
 								},
 							};
-							object.inherit_location(
-								dependency.0.options.location.as_ref().or(location.as_ref()),
-							);
 
 							Some(tg::file::Dependency(
 								dependency.0.clone().map(|_| Some(object)),
@@ -338,9 +297,6 @@ impl File {
 									));
 								},
 							};
-							object.inherit_location(
-								dependency.0.options.location.as_ref().or(location.as_ref()),
-							);
 
 							Some(tg::file::Dependency(
 								dependency.0.clone().map(|_| Some(object)),
@@ -404,29 +360,10 @@ impl File {
 			Some(tg::graph::Edge::Index(_)) => return Err(tg::error!("missing graph")),
 			Some(tg::graph::Edge::Pointer(pointer)) => {
 				let object: tg::Object = tg::Artifact::with_pointer(pointer).into();
-				object.inherit_location(
-					dependency
-						.0
-						.options
-						.location
-						.as_ref()
-						.or(self.state.location().as_ref()),
-				);
 
 				Some(object)
 			},
-			Some(tg::graph::Edge::Object(object)) => {
-				object.inherit_location(
-					dependency
-						.0
-						.options
-						.location
-						.as_ref()
-						.or(self.state.location().as_ref()),
-				);
-
-				Some(object)
-			},
+			Some(tg::graph::Edge::Object(object)) => Some(object),
 			None => None,
 		};
 		Ok(Some(tg::file::Dependency(tg::Referent {

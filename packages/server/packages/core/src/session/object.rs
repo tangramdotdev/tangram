@@ -37,11 +37,7 @@ impl tg::instance::Object for Session {
 			.await
 	}
 
-	async fn put_object(
-		&self,
-		id: &tg::object::Id,
-		arg: tg::object::put::Arg,
-	) -> tg::Result<tg::object::put::Output> {
+	async fn put_object(&self, id: &tg::object::Id, arg: tg::object::put::Arg) -> tg::Result<()> {
 		self.server
 			.components
 			.object
@@ -61,10 +57,7 @@ impl tg::instance::Object for Session {
 			.await
 	}
 
-	async fn post_object_batch(
-		&self,
-		arg: tg::object::batch::Arg,
-	) -> tg::Result<tg::object::batch::Output> {
+	async fn post_object_batch(&self, arg: tg::object::batch::Arg) -> tg::Result<()> {
 		self.server
 			.components
 			.object

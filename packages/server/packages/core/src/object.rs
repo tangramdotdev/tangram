@@ -24,14 +24,14 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 		arg: tg::object::batch::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::object::batch::Output>>;
+	) -> BoxFuture<'a, tg::Result<()>>;
 
 	fn put_object<'a>(
 		&'a self,
 		session: &'a Session,
 		id: &'a tg::object::Id,
 		arg: tg::object::put::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::object::put::Output>>;
+	) -> BoxFuture<'a, tg::Result<()>>;
 
 	fn put_object_cache_entry_batch<'a>(
 		&'a self,

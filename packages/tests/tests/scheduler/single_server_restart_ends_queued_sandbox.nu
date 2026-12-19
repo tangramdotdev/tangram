@@ -29,5 +29,5 @@ tg index
 let data = tg process get $process | from json
 assert equal $data.status finished
 assert equal $data.exit 1
-assert equal $data.error.node.message 'server restarted'
+assert equal $data.error.message 'server restarted'
 assert equal $data.started_at? null 'the process should not have started'

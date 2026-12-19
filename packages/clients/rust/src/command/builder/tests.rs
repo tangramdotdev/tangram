@@ -1,18 +1,12 @@
 use {super::Builder, crate::prelude::*};
 
 #[test]
-fn spawn_arg_preserves_executable_and_stdin_referents() {
-	let location = tg::Location::Remote(tg::location::Remote {
-		name: "remote".to_owned(),
-		region: None,
-	});
+fn spawn_arg_preserves_executable_and_stdin_ids() {
 	let file_id = tg::file::Id::new(b"executable");
 	let artifact = tg::Artifact::with_id(file_id.clone().into());
-	artifact.state().set_location(Some(location.clone()));
 
 	let blob_id = tg::blob::Id::new(b"stdin");
 	let blob = tg::Blob::with_id(blob_id.clone());
-	blob.state().set_location(Some(location.clone()));
 
 	let executable = tg::command::Executable {
 		artifact: Some(artifact),
@@ -24,15 +18,13 @@ fn spawn_arg_preserves_executable_and_stdin_referents() {
 		.build_spawn_arg()
 		.unwrap();
 
-	assert_eq!(arg.executable.options.location, Some(location.clone()));
-	let stdin = arg.stdin.as_ref().unwrap();
-	assert_eq!(stdin.options.location, Some(location.clone()));
-
+	assert_eq!(arg.executable.artifact, Some(file_id.clone().into()));
+	assert_eq!(arg.stdin, Some(blob_id.clone()));
 	let builder = Builder::try_with_spawn_arg(arg).unwrap();
 	let artifact = builder.executable.unwrap().artifact.unwrap();
 	let stdin = builder.stdin.unwrap();
-	assert_eq!(artifact.state().location(), Some(location.clone()));
-	assert_eq!(stdin.state().location(), Some(location));
+	assert_eq!(artifact.id(), file_id.into());
+	assert_eq!(stdin.id(), blob_id);
 }
 
 #[test]

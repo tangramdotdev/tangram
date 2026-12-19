@@ -114,7 +114,7 @@ impl Component {
 				.ok_or_else(|| tg::error!("expected the process to exist"))?;
 
 			if let Some(log) = output.data.log {
-				let blob = tg::Blob::with_referent(log);
+				let blob = tg::Blob::with_id(log);
 				let mut reader = session.server.components.read.reader(session, blob).await?;
 				let index = Self::read_log_index_from_blob(&mut reader).await?;
 				Inner::Blob(BlobInner {
@@ -362,7 +362,7 @@ impl Inner {
 		let Some(log) = output.data.log else {
 			return Ok(false);
 		};
-		let blob = tg::Blob::with_referent(log);
+		let blob = tg::Blob::with_id(log);
 		let mut reader = inner
 			.session
 			.server

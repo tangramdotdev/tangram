@@ -117,10 +117,9 @@ export class Template {
 						value: tg.Secret.toData(component),
 					};
 				} else {
-					let referent = tg.Object.toReferent(component);
 					return {
 						kind: "artifact",
-						value: tg.Referent.toDataString(referent, (id) => id),
+						value: component.id,
 					};
 				}
 			}),
@@ -137,11 +136,7 @@ export class Template {
 				} else if (component.kind === "secret") {
 					return tg.Secret.fromData(component.value);
 				} else {
-					let referent = tg.Referent.fromDataString(
-						component.value,
-						(id) => id as tg.Artifact.Id,
-					);
-					return tg.Artifact.withReferent(referent);
+					return tg.Artifact.withId(component.value);
 				}
 			}),
 		);
@@ -259,7 +254,7 @@ export namespace Template {
 			| { kind: "string"; value: string }
 			| {
 					kind: "artifact";
-					value: string;
+					value: tg.Artifact.Id;
 			  }
 			| { kind: "placeholder"; value: tg.Placeholder.Data }
 			| { kind: "secret"; value: tg.Secret.Data };
@@ -267,35 +262,11 @@ export namespace Template {
 		export let children = (data: tg.Template.Data): Array<tg.Object.Id> => {
 			return data.components.flatMap((component) => {
 				if (component.kind === "artifact") {
-					let referent = tg.Referent.fromDataString(
-						component.value,
-						(id) => id as tg.Artifact.Id,
-					);
-					return [referent.node];
+					return [component.value];
 				} else {
 					return [];
 				}
 			});
-		};
-
-		export let withoutLocation = (data: tg.Template.Data): tg.Template.Data => {
-			let components = data.components.map((component) => {
-				if (component.kind === "artifact") {
-					let referent = tg.Referent.fromDataString(
-						component.value,
-						(id) => id as tg.Artifact.Id,
-					);
-					return {
-						...component,
-						value: tg.Referent.toDataString(
-							tg.Referent.withoutLocation(referent),
-							(id) => id,
-						),
-					};
-				}
-				return component;
-			});
-			return { ...data, components };
 		};
 	}
 

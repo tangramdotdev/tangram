@@ -20,10 +20,7 @@ let program = '
 		});
 		// Give checkout the input directly so only output checkin must resolve the dependency.
 		await input.store();
-		const reference = tg.Referent.toDataString(
-			tg.Object.toReferent(input),
-			id => id,
-		);
+        const reference = input.id;
 		return tg.command({
 			args: ["checkout", "--dependencies=false", "--path", tg.output, reference],
 			env: { INPUT: input },
