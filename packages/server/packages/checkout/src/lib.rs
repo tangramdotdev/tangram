@@ -284,14 +284,13 @@ impl Component {
 			.iter()
 			.map(|named| {
 				let permission = Self::named_checkout_permission(&named.id)?;
-				let resource = tg::Referent::with_node(tg::Selector::Id(named.id.clone()));
-				let permissions = tg::authorization::permission::Set::from_permission(permission);
-
-				Ok::<_, tg::Error>((resource, permissions))
+				Ok::<_, tg::Error>(
+					tangram_server_core::verify::Arg::new(named.id.clone()).required(permission),
+				)
 			})
 			.collect::<tg::Result<Vec<_>>>()?;
-		let authorization = session.authorize_batch(authorization_args, None).await?;
-		tangram_server_core::authorization::check_exhaustion(&authorization)?;
+		let authorization = session.verify_batch(authorization_args).await?;
+		tangram_server_core::verify::check_exhaustion(&authorization)?;
 		let mut allowed = tree
 			.ancestors
 			.iter()

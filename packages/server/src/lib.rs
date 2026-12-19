@@ -53,7 +53,7 @@ fn components(arg: &tangram_server_core::component::Arg<'_>) -> tg::Result<Compo
 	let tag = Box::new(tangram_server_tag::Component::new());
 	let usage = Box::new(tangram_server_usage::Component::new());
 	let user = Box::new(tangram_server_user::Component::new());
-	let verify = Box::new(tangram_server_verify::Component::new());
+	let verify = Box::new(tangram_server_verify::Component::new(arg));
 	let vfs = Box::new(tangram_server_vfs::Component::new());
 	let watch = Box::new(tangram_server_watch::Component::new());
 	let whoami = Box::new(tangram_server_whoami::Component::new());

@@ -66,6 +66,12 @@ pub trait Component: crate::Component {
 		owner: &'a tg::Principal,
 	) -> BoxFuture<'a, tg::Result<Vec<tg::Id>>>;
 
+	fn get_runner_sync<'a>(
+		&'a self,
+		session: &'a Session,
+		runner: &'a tg::runner::Id,
+	) -> BoxFuture<'a, tg::Result<tg::sync::Key>>;
+
 	/// Select an available scheduler, such as the one that a start of a sandbox without a runner reserves its boot for.
 	fn select_scheduler<'a>(
 		&'a self,

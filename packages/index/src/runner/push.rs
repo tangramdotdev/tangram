@@ -47,11 +47,11 @@ pub struct Push {
 	#[tangram_serialize(id = 0)]
 	pub created_at: i64,
 
-	#[tangram_serialize(id = 1)]
-	pub join: tg::sync::Join,
-
 	#[tangram_serialize(id = 2)]
 	pub location: tg::Location,
+
+	#[tangram_serialize(id = 1)]
+	pub nonce: tg::Nonce,
 
 	#[tangram_serialize(id = 3)]
 	pub objects: Vec<tg::Referent<tg::object::Id>>,

@@ -172,7 +172,12 @@ impl Component {
 		);
 		let resource = tg::Referent::with_node(id.clone());
 		let permissions = session
-			.authorize_with_exhaustive(resource, permission, exhaustive)
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(permission)
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.boxed()
 			.await?
 			.check_exhaustion()?;

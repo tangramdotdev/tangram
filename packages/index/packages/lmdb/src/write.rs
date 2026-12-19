@@ -311,9 +311,6 @@ impl Index {
 						std::slice::from_ref(arg),
 					)?;
 				},
-				tangram_index::Write::PutSync(arg) => {
-					Self::put_sync_with_transaction(db, subspace, transaction, arg)?;
-				},
 				tangram_index::Write::PutTag(arg) => {
 					Self::put_tags_with_transaction(
 						db,

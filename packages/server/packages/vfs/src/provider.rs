@@ -903,7 +903,10 @@ impl Provider {
 			let permission = tangram_server_grant_common::read_permission_for_resource(&id)
 				.map_err(|error| named_node_error(&error))?;
 			let authorized = session
-				.authorize(tg::Selector::Id(id), permission)
+				.verify(
+					tangram_server_core::verify::Arg::new(tg::Selector::Id(id))
+						.required(permission),
+				)
 				.await
 				.map_err(|error| named_node_error(&error))?
 				.permissions
@@ -1343,15 +1346,9 @@ impl Provider {
 		let requested = tg::authorization::permission::Set::from(permission);
 		let output = self
 			.session()
-			.authorize_with_permissions(
-				resource,
-				requested,
-				requested,
-				requested.empty_like(),
-				None,
-			)
+			.verify(tangram_server_core::verify::Arg::new(resource).required(requested))
 			.await
-			.and_then(tangram_server_core::authorization::Output::check_exhaustion)
+			.and_then(tangram_server_core::verify::Output::check_exhaustion)
 			.map_err(|error| Self::map_cache_sync_error(&error))?;
 		if !output.permissions.contains(permission) {
 			return Err(std::io::Error::from_raw_os_error(libc::ENOENT));

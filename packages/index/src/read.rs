@@ -127,9 +127,6 @@ pub enum Request {
 	TryGetSpecifiersForIds {
 		ids: Vec<tg::Id>,
 	},
-	TryGetSyncs {
-		ids: Vec<tg::sync::Id>,
-	},
 	TryGetTags {
 		ids: Vec<tg::tag::Id>,
 	},
@@ -186,7 +183,6 @@ pub enum Response {
 	TryGetScheduler(Option<crate::scheduler::Scheduler>),
 	TryGetSecrets(Vec<Option<crate::secret::Secret>>),
 	TryGetSpecifiersForIds(Vec<Option<tg::Specifier>>),
-	TryGetSyncs(Vec<Option<crate::sync::Sync>>),
 	TryGetTags(Vec<Option<crate::tag::Tag>>),
 	TryGetUsers(Vec<Option<crate::user::User>>),
 	VerifyBatch(Vec<crate::verify::Output>),

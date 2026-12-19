@@ -38,7 +38,7 @@ pub(crate) type Service = BoxCloneSyncService<
 /// The key of a group of correlated requests, which the client sends over one connection, so that one server answers them all over its local channel.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Affinity {
-	Nonce(tg::process::Nonce),
+	Nonce(tg::Nonce),
 	Process(tg::process::Id),
 	Sandbox(tg::sandbox::Id),
 }
@@ -86,7 +86,7 @@ pub(crate) fn sse_until_lost(
 
 impl Affinity {
 	#[must_use]
-	pub(crate) fn with_process(process: &tg::Either<tg::process::Nonce, tg::process::Id>) -> Self {
+	pub(crate) fn with_process(process: &tg::Either<tg::Nonce, tg::process::Id>) -> Self {
 		match process {
 			tg::Either::Left(nonce) => Self::Nonce(*nonce),
 			tg::Either::Right(id) => Self::Process(id.clone()),

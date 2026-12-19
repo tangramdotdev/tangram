@@ -16,7 +16,6 @@ def --wrapped unavailable [token: string, ...period: string] {
 
 let root_token = random chars
 let local = server spawn --now '2025-12-29T00:00:00Z' --config {
-	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer runner scheduler],
 	scheduler: { runner_ttl: 300 },
@@ -35,13 +34,10 @@ let carol = tg login --verbose --name carol | from json
 
 # Alice owns one retained object and one transient object. Bob owns one transient object.
 let kept = tg --token $alice.token put 'tg.file("keep")' | referent node
-let watch = tg --token $root_token checkpoint watch capture.written --params ({ resource: $kept } | to json --raw) | from json | get watch
 tg --token $alice.token tag keep $kept
-success (tg --token $root_token checkpoint wait --timeout 10s capture.written $watch | complete)
-tg --token $root_token checkpoint unwatch capture.written $watch
 tg --token $alice.token put 'tg.file("remove")' | referent node
 tg --token $bob.token put 'tg.file("remove")' | referent node
-tg --token $alice.token index --database
+tg --token $alice.token index --database --capture
 
 # Expiration in the next hour preserves the completed hour and records the new storage gauges.
 advance_time $local 1hr

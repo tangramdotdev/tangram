@@ -8,11 +8,10 @@ use {
 
 pub struct PushOrPullForProcessArg<'a> {
 	pub destination: tg::Location,
-	pub join: Option<tg::sync::Join>,
+	pub nonce: tg::Nonce,
 	pub push_arg: &'a tg::push::Arg,
 	pub retry: tangram_futures::retry::Options,
 	pub source: tg::Location,
-	pub sync: Option<tg::Referent<tg::sync::Id>>,
 }
 
 /// The push component.
@@ -38,8 +37,8 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 		arg: tg::push::Arg,
-		sync: Option<tg::Referent<tg::sync::Id>>,
-		join: Option<tg::sync::Join>,
+
+		nonce: tg::Nonce,
 		retry: tangram_futures::retry::Options,
 	) -> BoxFuture<
 		'a,

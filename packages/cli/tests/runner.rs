@@ -772,7 +772,7 @@ async fn lazy_runner_push_reuses_an_indexed_child() -> tg::Result<()> {
 	let id = tg::file::Id::new(&file);
 	for (id, bytes) in [(tg::object::Id::from(contents), blob), (id.into(), file)] {
 		let arg = tg::sync::Arg {
-			sync: Some(tg::sync::Join::Runner(runner.clone())),
+			runner: Some(runner.clone()),
 			..Default::default()
 		};
 		let (sender, receiver) = futures::channel::mpsc::unbounded();
@@ -874,7 +874,7 @@ async fn lazy_runner_push_extends_an_initial_node_root() -> tg::Result<()> {
 			principal: Some(principal.clone()),
 			..tg::sync::Root::new(tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
 		}],
-		sync: Some(tg::sync::Join::Runner(runner)),
+		runner: Some(runner),
 		..Default::default()
 	};
 	let (sender, receiver) = futures::channel::mpsc::unbounded();

@@ -92,4 +92,4 @@ for entry in ($runners | enumerate) {
 	tg --url $entry.item.url checkpoint unwatch runner.process.child_lease.release $watch
 }
 success $output "the parent should not release leases for children it waited for"
-snapshot ($output.stdout | str trim) '{"exit":0,"output":[0,1,2,3,4,5,6,7]}'
+assert equal ($output.stdout | from json) { exit: 0, output: [0 1 2 3 4 5 6 7] }

@@ -33,7 +33,7 @@ pub(super) struct SpawnArg {
 	pub(super) get_sender:
 		Arc<Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>>,
 	pub(super) graph: Arc<Mutex<Graph>>,
-	pub(super) id: tg::sync::Id,
+	pub(super) id: tg::sync::Key,
 	pub(super) principal: tg::Principal,
 	pub(super) roots: Option<crate::get::roots::Sender>,
 }
@@ -43,7 +43,7 @@ struct TaskArg {
 	finish: tokio::sync::mpsc::UnboundedReceiver<tg::Result<()>>,
 	get_sender: Arc<Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>>,
 	graph: Arc<Mutex<Graph>>,
-	id: tg::sync::Id,
+	id: tg::sync::Key,
 	nodes: tokio::sync::mpsc::UnboundedReceiver<Vec<tg::Id>>,
 	principal: tg::Principal,
 	roots: Option<crate::get::roots::Sender>,
@@ -207,7 +207,7 @@ impl Component {
 	/// Ask a sync's service to verify a node, over the local channel if it runs on this server, waiting until the sync can answer.
 	pub(crate) async fn request_sync_verification(
 		&self,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 		arg: tg::sync::service::VerifyArg,
 		ack: &tokio::sync::Notify,
 	) -> tg::Result<Option<tg::sync::service::Output>> {
@@ -278,8 +278,8 @@ impl Component {
 
 		// Answer the requests as the sync's nodes arrive, retaining each until it can be answered.
 		let mut finished = None::<tg::Result<()>>;
-		let mut record = None;
-		let mut recorded = false;
+		let mut indexing = None;
+		let mut indexed = false;
 		let mut reads = Reads::default();
 		let mut retained = BTreeMap::<tg::Id, Vec<Retained>>::new();
 		let mut prune = tokio::time::interval(options.heartbeat_interval);
@@ -311,13 +311,13 @@ impl Component {
 						cancelled_at = Some(Instant::now());
 					}
 					self.sync_service_finish(server, &graph, principal, &mut finished, &mut retained, result).await;
-					if record.is_none() && !recorded {
-						record = Some(Self::sync_service_record(server.clone(), id.clone()).boxed());
+					if indexing.is_none() && !indexed {
+						indexing = Some(Self::sync_service_wait(server.clone(), id.clone()).boxed());
 					}
 				},
-				() = async { record.as_mut().unwrap().await }, if record.is_some() => {
-					record = None;
-					recorded = true;
+				() = async { indexing.as_mut().unwrap().await }, if indexing.is_some() => {
+					indexing = None;
+					indexed = true;
 				},
 				() = reads.send(&get_sender,eager), if finished.is_none() && !reads.pending.is_empty() => {},
 				Some(ids) = nodes.recv() => {
@@ -372,12 +372,12 @@ impl Component {
 				},
 			}
 
-			// Stop once a cancelled sync has rejected requests for one attempt ttl, or once the index records that the sync finished and the sync has no attempts left.
+			// Stop once a cancelled sync has rejected requests for one attempt ttl, or once indexing finishes and the sync has no attempts left.
 			let now = Instant::now();
 			let status = service.status();
 			if cancelled_at
 				.is_some_and(|cancelled_at| now >= cancelled_at + options.attempt_time_to_live)
-				|| (recorded && status.attempts == 0)
+				|| (indexed && status.attempts == 0)
 			{
 				break Ok(());
 			}
@@ -412,9 +412,8 @@ impl Component {
 		tangram_server_core::checkpoint!(server, "sync.service.finish").await;
 	}
 
-	/// Record in the index that the sync finished, after its permissions are indexed, retrying until the record succeeds, so that the service answers verification requests until the index can.
-	async fn sync_service_record(server: Server, id: tg::sync::Id) {
-		// Record the sync until an attempt succeeds, because the service stays up until the index records it.
+	// Keep answering verification requests until the permissions and storage are indexed.
+	async fn sync_service_wait(server: Server, id: tg::sync::Key) {
 		let options = tangram_futures::retry::Options {
 			max_retries: u64::MAX,
 			..server.config.sync.retry.clone().into()
@@ -423,52 +422,21 @@ impl Component {
 			let server = server.clone();
 			let id = id.clone();
 			async move {
-				let result = Self::sync_service_record_attempt(&server, &id).await;
+				let result =
+					Self::sync_service_await_indexing(&server.session(&server.context)).await;
 				let Err(error) = result else {
 					return Ok(ControlFlow::Break(()));
 				};
-				tracing::warn!(error = %error.trace(), %id, "failed to record that the sync finished");
-				tangram_server_core::checkpoint!(server, "sync.service.record.failed", id = %id)
+				tracing::warn!(error = %error.trace(), %id, "failed to wait for indexing");
+				tangram_server_core::checkpoint!(server, "sync.service.index.failed", id = %id)
 					.await;
 				Ok::<_, tg::Error>(ControlFlow::Continue(error))
 			}
 		})
 		.await;
 		if let Err(error) = result {
-			tracing::error!(error = %error.trace(), %id, "failed to record that the sync finished");
+			tracing::error!(error = %error.trace(), %id, "failed to wait for indexing");
 		}
-	}
-
-	async fn sync_service_record_attempt(server: &Server, id: &tg::sync::Id) -> tg::Result<()> {
-		// Wait for the sync's permissions to be indexed.
-		let session = server.session(&server.context);
-		Self::sync_service_await_indexing(&session).await?;
-
-		// Record that the sync finished.
-		let time_to_live = server.config.sync.permission_time_to_live.as_secs();
-		let time_to_live = i64::try_from(time_to_live)
-			.map_err(|source| tg::error!(!source, "invalid sync permission ttl"))?;
-		let expires_at = server.clock.unix_timestamp() + time_to_live;
-		let arg = tangram_index::sync::put::Arg {
-			expires_at,
-			id: id.clone(),
-		};
-		let arg = tangram_index::write::Arg {
-			writes: vec![tangram_index::Write::PutSync(Box::new(arg))],
-		};
-		server
-			.components
-			.indexer
-			.enqueue(
-				server,
-				tangram_server_core::indexer::EnqueueArg::with_index(arg),
-			)
-			.await?;
-
-		// Wait for the record to be indexed.
-		session.wait_for_index_writes().await?;
-
-		Ok(())
 	}
 
 	pub(crate) async fn sync_service_await_indexing(session: &Session) -> tg::Result<()> {

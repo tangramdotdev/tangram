@@ -908,6 +908,9 @@ pub struct Header {
 
 	#[tangram_serialize(id = 1)]
 	pub scheduler: tg::scheduler::Id,
+
+	#[tangram_serialize(id = 3)]
+	pub sync: tg::Nonce,
 }
 
 /// A boot that the scheduler ended because it declared the runner dead, which the runner abandons.

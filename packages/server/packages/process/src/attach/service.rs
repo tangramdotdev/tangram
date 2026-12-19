@@ -14,7 +14,7 @@ pub(crate) const NAME: &str = "process.attach.service";
 /// The subject under which the attach services serve the subjects of their nonces.
 pub(crate) const SUBJECT: &str = "processes.attach.service";
 
-/// The sender with which an attach tells its attach service the location of the server that it went to, its command sync, its opens, and its process. Dropping every sender finishes the service.
+/// The sender with which an attach tells its attach service the location of the server that it went to, its opens, and its process. Dropping every sender finishes the service.
 #[derive(Clone)]
 pub(crate) struct Sender {
 	sender: tokio::sync::mpsc::UnboundedSender<Event>,
@@ -23,7 +23,7 @@ pub(crate) struct Sender {
 /// The stdio streams that an attach declared, which the runner of a scheduled process opens when the process starts, and which the attach service hands to the first readers and writers of those streams.
 #[derive(Clone)]
 pub(crate) struct Open {
-	nonce: tg::process::Nonce,
+	nonce: tg::Nonce,
 	sender: Sender,
 	streams: Vec<tg::process::stdio::Stream>,
 }
@@ -32,7 +32,6 @@ enum Event {
 	Location(tg::Location),
 	Open(Vec<Offer>),
 	Process(tg::Referent<tg::process::Id>),
-	Sync(tg::Referent<tg::sync::Id>),
 }
 
 /// An open that an attach service offers to the first request for its streams.
@@ -56,34 +55,17 @@ struct State {
 	location: Option<tg::Location>,
 	open: Vec<Offer>,
 	process: Option<tg::Referent<tg::process::Id>>,
-	sync: Option<tg::Referent<tg::sync::Id>>,
-}
-
-#[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
-pub(crate) enum Request {
-	#[tangram_serialize(id = 0)]
-	Process(ProcessRequest),
-
-	#[tangram_serialize(id = 1)]
-	Sync(SyncRequest),
 }
 
 /// A request for the attach's process.
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
-pub(crate) struct ProcessRequest {
+pub(crate) struct Request {
 	#[tangram_serialize(id = 0)]
 	pub principal: tg::Principal,
 
 	/// The stdio streams whose open on the attach the request claims.
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "Vec::is_empty")]
 	pub streams: Vec<tg::process::stdio::Stream>,
-}
-
-/// A request for the attach's command sync.
-#[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
-pub(crate) struct SyncRequest {
-	#[tangram_serialize(id = 0)]
-	pub principal: tg::Principal,
 }
 
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
@@ -101,9 +83,6 @@ pub(crate) struct Response {
 
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
 	pub process: Option<tg::Referent<tg::process::Id>>,
-
-	#[tangram_serialize(id = 2, default, skip_serializing_if = "Option::is_none")]
-	pub sync: Option<tg::Referent<tg::sync::Id>>,
 }
 
 impl Sender {
@@ -113,7 +92,7 @@ impl Sender {
 
 	/// Create the open of an attach that declared the given streams.
 	#[must_use]
-	pub fn open(&self, nonce: &tg::process::Nonce, streams: &[tg::process::stdio::Stream]) -> Open {
+	pub fn open(&self, nonce: &tg::Nonce, streams: &[tg::process::stdio::Stream]) -> Open {
 		let mut streams = streams.to_vec();
 		streams.sort();
 		streams.dedup();
@@ -130,10 +109,6 @@ impl Sender {
 
 	pub fn set_process(&self, process: tg::Referent<tg::process::Id>) {
 		self.sender.send(Event::Process(process)).ok();
-	}
-
-	pub fn set_sync(&self, sync: tg::Referent<tg::sync::Id>) {
-		self.sender.send(Event::Sync(sync)).ok();
 	}
 }
 
@@ -199,57 +174,30 @@ impl Open {
 impl State {
 	/// Get the response to a request, claiming the open for its streams, or `None` if the attach cannot answer it yet.
 	fn response(&mut self, request: &Request) -> Option<Response> {
-		let response = match request {
-			Request::Process(request) => {
-				if self.location.is_none() && self.process.is_none() && !self.finished {
-					return None;
-				}
-				let mut streams = request.streams.clone();
-				streams.sort();
-				streams.dedup();
-				let open = if self.process.is_some() && !streams.is_empty() {
-					self.open
-						.iter_mut()
-						.find(|offer| !offer.claimed && offer.streams == streams)
-						.map(|offer| {
-							offer.claimed = true;
-							offer.id.clone()
-						})
-				} else {
-					None
-				};
-				Response {
-					error: None,
-					location: self.location.clone(),
-					open,
-					process: self.process.clone(),
-					sync: None,
-				}
-			},
-			Request::Sync(_) => {
-				if self.sync.is_none() && !self.finished {
-					return None;
-				}
-				Response {
-					error: None,
-					location: self.location.clone(),
-					open: None,
-					process: None,
-					sync: self.sync.clone(),
-				}
-			},
+		if self.location.is_none() && self.process.is_none() && !self.finished {
+			return None;
+		}
+		let mut streams = request.streams.clone();
+		streams.sort();
+		streams.dedup();
+		let open = if self.process.is_some() && !streams.is_empty() {
+			self.open
+				.iter_mut()
+				.find(|offer| !offer.claimed && offer.streams == streams)
+				.map(|offer| {
+					offer.claimed = true;
+					offer.id.clone()
+				})
+		} else {
+			None
+		};
+		let response = Response {
+			error: None,
+			location: self.location.clone(),
+			open,
+			process: self.process.clone(),
 		};
 		Some(response)
-	}
-}
-
-impl Request {
-	#[must_use]
-	pub fn principal(&self) -> &tg::Principal {
-		match self {
-			Self::Process(request) => &request.principal,
-			Self::Sync(request) => &request.principal,
-		}
 	}
 }
 
@@ -258,7 +206,7 @@ impl Component {
 	pub(crate) async fn try_resolve_process(
 		&self,
 		session: &Session,
-		process: &mut tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &mut tg::Either<tg::Nonce, tg::process::Id>,
 		location: &mut Option<tg::location::Arg>,
 		streams: &[tg::process::stdio::Stream],
 	) -> tg::Result<Option<Output>> {
@@ -279,11 +227,10 @@ impl Component {
 		}
 
 		// Ask this instance's attach service, leaving the nonce in place if no attach in this instance has it.
-		let request = ProcessRequest {
+		let request = Request {
 			principal: session.context.principal.clone(),
 			streams: streams.to_vec(),
 		};
-		let request = Request::Process(request);
 		let Some(response) = self.request_process_attach_service(&nonce, request).await? else {
 			return Ok(Some(Output::default()));
 		};
@@ -311,26 +258,11 @@ impl Component {
 		Ok(Some(output))
 	}
 
-	/// Get the command sync of the attach that a nonce names, waiting until the attach creates it.
-	pub async fn try_resolve_process_command_sync(
-		&self,
-		session: &Session,
-		nonce: &tg::process::Nonce,
-	) -> tg::Result<Option<tg::Referent<tg::sync::Id>>> {
-		let request = SyncRequest {
-			principal: session.context.principal.clone(),
-		};
-		let request = Request::Sync(request);
-		let response = self.request_process_attach_service(nonce, request).await?;
-		let sync = response.and_then(|response| response.sync);
-		Ok(sync)
-	}
-
 	/// Start answering the requests that locate this session's attach by its nonce, over the messenger and, for requests from this server, over a local channel.
 	pub(crate) fn spawn_process_attach_service_task(
 		&self,
 		session: &Session,
-		nonce: &tg::process::Nonce,
+		nonce: &tg::Nonce,
 	) -> tg::Result<Sender> {
 		// Start the attach service, and register it so that the requests on this server skip the messenger.
 		let options = session.server.config.process.attach.service.clone();
@@ -401,10 +333,10 @@ impl Component {
 		Ok(sender)
 	}
 
-	/// Ask an attach service for its attach's process or command sync, over the local channel if it runs on this server. A nonce that no attach owns resolves to `None` once the request times out.
+	/// Ask an attach service for its attach's process, over the local channel if it runs on this server. A nonce that no attach owns resolves to `None` once the request times out.
 	async fn request_process_attach_service(
 		&self,
-		nonce: &tg::process::Nonce,
+		nonce: &tg::Nonce,
 		request: Request,
 	) -> tg::Result<Option<Response>> {
 		// Ask the attach service.
@@ -471,7 +403,6 @@ impl Component {
 						Some(Event::Location(location)) => state.location = Some(location),
 						Some(Event::Open(offers)) => state.open = offers,
 						Some(Event::Process(process)) => state.process = Some(process),
-						Some(Event::Sync(sync)) => state.sync = Some(sync),
 						None => {
 							finished_at = Some(Instant::now());
 							state.finished = true;
@@ -514,7 +445,7 @@ impl Component {
 		retained: &mut Vec<(Request, service::Reply<Response>)>,
 	) {
 		// Reject a request from another principal.
-		if request.principal() != principal {
+		if &request.principal != principal {
 			let error = tg::error!(unauthorized, "the nonce belongs to another principal");
 			let tg::Either::Left(error) = error.to_data_or_id() else {
 				unreachable!()
@@ -524,7 +455,6 @@ impl Component {
 				location: None,
 				open: None,
 				process: None,
-				sync: None,
 			};
 			reply.send(&response);
 			return;
@@ -537,9 +467,7 @@ impl Component {
 		}
 
 		// Retain the request until the attach can answer it.
-		let sync = matches!(request, Request::Sync(_));
-		tangram_server_core::checkpoint!(server, "process.attach.service.retain", sync = sync)
-			.await;
+		tangram_server_core::checkpoint!(server, "process.attach.service.retain").await;
 		reply.acknowledge();
 		retained.push((request, reply));
 	}

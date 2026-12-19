@@ -3539,14 +3539,12 @@ async fn multiple_grants_preserve_descendant_proof_expiration() {
 }
 
 #[tokio::test]
-async fn verification_as_a_sync_does_not_delegate_to_users() {
+async fn verification_as_a_tag_does_not_delegate_to_users() {
 	let (_dir, index) = new_index();
-	let sync = tg::sync::Id::new();
+	let tag = tg::tag::Id::new();
 	let reader = tg::user::Id::new();
 	let root = object_id(900);
 	let child = object_id(901);
-	let join =
-		tg::authorization::Permission::Sync(tg::authorization::permission::sync::Permission::Join);
 	let subtree = object_permission(tg::authorization::permission::object::Permission::Subtree);
 	let mut transaction = index.env.write_txn().unwrap();
 	put_object(&index, &mut transaction, &root);
@@ -3555,35 +3553,21 @@ async fn verification_as_a_sync_does_not_delegate_to_users() {
 	put_resource_permission(
 		&index,
 		&mut transaction,
-		sync.clone().into(),
-		tg::authorization::Subject::User(reader.clone()),
-		join,
-	);
-	put_resource_permission(
-		&index,
-		&mut transaction,
 		root.clone().into(),
-		tg::authorization::Subject::Sync(sync.clone()),
+		tg::authorization::Subject::Tag(tag.clone()),
 		subtree,
 	);
 	transaction.commit().unwrap();
 	let config = tangram_index::verify::Config::default();
 
-	// Holding sync_join does not delegate the sync's object permissions to a user.
+	// A user does not inherit the tag's permissions.
 	for resource in [tg::Id::from(root.clone()), tg::Id::from(child.clone())] {
 		let arg = tangram_index::verify::Arg {
 			requested: subtree.into(),
 			required: subtree.into(),
 			resource: tg::Selector::Id(resource.clone()),
 			subject: None,
-			grants: vec![tg::authorization::Grant {
-				expires_at: 200,
-				permissions: vec![join],
-				resource: sync.clone().into(),
-				root: None,
-				subject: None,
-				sync: None,
-			}],
+			grants: Vec::new(),
 		};
 		let output = index
 			.verify_batch(&[arg], config, &tg::Principal::User(reader.clone()))
@@ -3591,12 +3575,12 @@ async fn verification_as_a_sync_does_not_delegate_to_users() {
 			.unwrap();
 		assert!(!output[0].permissions.contains(subtree));
 
-		// Verification as Subject::Sync finds permissions on both the root and its descendants.
+		// Verification as the tag finds permissions on both the root and its descendants.
 		let arg = tangram_index::verify::Arg {
 			requested: subtree.into(),
 			required: subtree.into(),
 			resource: tg::Selector::Id(resource),
-			subject: Some(tg::authorization::Subject::Sync(sync.clone())),
+			subject: Some(tg::authorization::Subject::Tag(tag.clone())),
 			grants: Vec::new(),
 		};
 		let output = index

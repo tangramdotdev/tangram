@@ -121,7 +121,7 @@ impl Component {
 			&arg.mode,
 			tg::process::control::Mode::Start(start) if start.shortcut.is_some()
 		);
-		let (shortcut, mut runner, token) = match (&session.context.principal, proof) {
+		let (shortcut, known_runner, token) = match (&session.context.principal, proof) {
 			(tg::Principal::Process(process), None) if process == &id => {
 				(false, None, session.context.token.clone())
 			},
@@ -153,8 +153,8 @@ impl Component {
 		};
 		let process_session = session.server.session(&context);
 
+		let runner;
 		let mut parent = None;
-		let resumed = matches!(&arg.mode, tg::process::control::Mode::Resume { .. });
 		match arg.mode {
 			tg::process::control::Mode::Resume { .. } => {
 				if local_process_control {
@@ -166,11 +166,12 @@ impl Component {
 					.ok_or_else(|| tg::error!(%id, "missing the process data"))?;
 
 				// Restore the runner that hosts the process's sandbox, so that the service of a resumed process answers its runner as the service of its start did.
-				if runner.is_none()
-					&& let Some(sandbox) = &process.sandbox
-				{
-					runner = Self::try_get_process_sandbox_runner(session, sandbox).await?;
-				}
+				runner = Self::get_process_control_runner(
+					session,
+					known_runner,
+					process.sandbox.as_ref(),
+				)
+				.await?;
 			},
 			tg::process::control::Mode::Start(start) => {
 				if shortcut {
@@ -206,22 +207,20 @@ impl Component {
 				parent.clone_from(&start_parent);
 
 				// Resolve the runner through the sandbox before publishing the process control service.
-				if !local_process_control
-					&& runner.is_none()
-					&& let Some(sandbox) = &data.sandbox
-				{
-					runner = Self::try_get_process_sandbox_runner(session, sandbox).await?;
-				}
-				if let (Some(parent), Some(runner)) = (&parent, &runner) {
-					let sync = tg::sync::Id::with_runner(runner);
+				runner =
+					Self::get_process_control_runner(session, known_runner, data.sandbox.as_ref())
+						.await?;
+
+				// Pass the parent's conditional command permissions to the shortcut child.
+				if let Some(parent) = &parent {
+					let source = tg::Principal::Process(parent.clone());
 					Self::cache_process_command_sync_permissions(
 						&process_session,
-						&process_session.context.principal,
-						&tg::Principal::Process(parent.clone()),
+						&source,
+						&id,
 						&data,
-						&sync,
 					)
-					.await;
+					.await?;
 				}
 				let index_arg = IndexProcessControlArg {
 					assign: shortcut,
@@ -251,26 +250,22 @@ impl Component {
 				}
 			},
 		}
-		// Use the authenticated runner for both pushes, retaining the process route for ordinary peers.
+
+		// Use the runner's sync for remote outcomes.
 		let sync = if local_process_control {
 			None
 		} else {
-			Some(runner.as_ref().map_or_else(
-				|| tg::sync::Id::with_process(&id, tg::sync::join::Kind::Outcome),
-				tg::sync::Id::with_runner,
-			))
+			Some(
+				session
+					.server
+					.components
+					.scheduler
+					.get_runner_sync(session, &runner)
+					.await?,
+			)
 		};
-		let command_sync = parent
-			.as_ref()
-			.zip(sync.as_ref())
-			.map(|(parent, sync)| (tg::Principal::Process(parent.clone()), sync.clone()));
 
-		let service_arg = service::Arg {
-			indexed: resumed,
-			parent,
-			runner,
-			syncs: sync.is_some(),
-		};
+		let service_arg = service::Arg { parent, runner };
 		let service = self.spawn_process_control_service_task(&process_session, &id, service_arg);
 
 		let forwarded_requests = Arc::new(DashSet::new());
@@ -391,15 +386,12 @@ impl Component {
 							match request.arg {
 								tg::process::control::ClientRequestArg::Finish(arg) => {
 									let result = async {
-										let command_sync = command_sync.clone();
-										let outcome_sync =
-											sync.clone().map(tg::Referent::with_node);
+										let outcome_sync = sync.clone();
 										component
 											.finish_process_control_request(
 												&session,
 												&id,
 												arg,
-												command_sync,
 												outcome_sync,
 											)
 											.boxed()
@@ -427,7 +419,7 @@ impl Component {
 							if let Some(tg::process::control::ClientResponseOutput::Get(output)) =
 								&mut response.output
 							{
-								output.sync = sync.clone().map(tg::Referent::with_node);
+								output.sync = sync.clone();
 							}
 							component
 								.publish_process_holder_response(&session.server, &id, response)
@@ -454,6 +446,41 @@ impl Component {
 			.await;
 
 		Ok(ControlFlow::Break(Some((header, stream))))
+	}
+
+	async fn get_process_control_runner(
+		session: &Session,
+		runner: Option<tg::runner::Id>,
+		sandbox: Option<&tg::sandbox::Id>,
+	) -> tg::Result<tg::runner::Id> {
+		use tangram_index::prelude::*;
+		if let Some(runner) = runner {
+			return Ok(runner);
+		}
+		if session.context.local_process_control {
+			return session
+				.server
+				.components
+				.runner
+				.local_runner_id(&session.server)
+				.ok_or_else(|| tg::error!("missing the local runner"));
+		}
+		let sandbox = sandbox.ok_or_else(|| tg::error!("missing the process sandbox"))?;
+		if let Some(runner) = session
+			.server
+			.index
+			.try_get_sandbox(sandbox)
+			.await?
+			.and_then(|sandbox| sandbox.runner)
+		{
+			return Ok(runner);
+		}
+
+		// Let the index catch up before contacting a sandbox control service on another server.
+		session.wait_for_index_writes().await?;
+		Self::try_get_process_sandbox_runner(session, sandbox)
+			.await?
+			.ok_or_else(|| tg::error!(%sandbox, "failed to find the sandbox's runner"))
 	}
 
 	/// Prepare and submit a start's index writes, continuing if the index cannot accept them, and failing for any other error.

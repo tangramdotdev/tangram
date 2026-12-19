@@ -608,20 +608,16 @@ impl Component {
 			let args = authorization_args
 				.iter()
 				.map(|(_, principal, resource, requested)| {
-					(principal.clone(), resource.clone(), *requested, None)
+					(
+						principal.to_subject(),
+						tangram_server_core::verify::Arg::new(resource.clone())
+							.required(Self::sync_put_object_node_permissions())
+							.optional(*requested)
+							.current_sync(Some(&state.current_sync)),
+					)
 				});
-			let arg = tangram_server_core::authorization::BatchArg {
-				current_sync: state
-					.arg
-					.sync
-					.as_ref()
-					.and_then(tg::sync::Join::sync)
-					.map(|sync| &sync.node),
-				defer_sync_errors: false,
-				required: Some(Self::sync_put_object_node_permissions()),
-				search: true,
-			};
-			let authorization = session.server.authorize_batch(&session.context, args, arg);
+
+			let authorization = session.server.verify_batch(session.context.origin, args);
 			tokio::pin!(authorization);
 			let pending = authorization_args
 				.iter()
@@ -813,16 +809,16 @@ impl Component {
 			if authorization_args.is_empty() {
 				break;
 			}
-			let authorization = session.authorize_batch_with_required(
-				authorization_args.clone(),
-				Self::sync_put_process_node_permissions(),
-				state
-					.arg
-					.sync
-					.as_ref()
-					.and_then(tg::sync::Join::sync)
-					.map(|sync| &sync.node),
-			);
+			let args = authorization_args
+				.iter()
+				.map(|(resource, permissions)| {
+					tangram_server_core::verify::Arg::new(resource.clone())
+						.required(Self::sync_put_process_node_permissions())
+						.optional(*permissions)
+						.current_sync(Some(&state.current_sync))
+				})
+				.collect::<Vec<_>>();
+			let authorization = session.verify_batch(args);
 			tokio::pin!(authorization);
 			let outputs = if let Some(outputs) =
 				futures::future::poll_immediate(authorization.as_mut()).await

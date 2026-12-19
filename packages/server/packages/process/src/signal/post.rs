@@ -12,7 +12,7 @@ impl Component {
 	pub(crate) async fn try_post_process_signal(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::signal::post::Arg,
 	) -> tg::Result<Option<()>> {
 		let mut process = process.clone();
@@ -152,7 +152,12 @@ impl Component {
 		);
 		let resource = tg::Referent::with_node(id.clone());
 		let authorized = session
-			.authorize_with_exhaustive(resource, parent, exhaustive)
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(parent)
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.await?
 			.check_exhaustion()?;
 		if !authorized.permissions.contains(parent) {
@@ -225,7 +230,7 @@ impl Component {
 	async fn try_post_process_signal_regions(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		signal: tg::process::Signal,
 		regions: &[String],
 	) -> tg::Result<Option<()>> {
@@ -255,7 +260,7 @@ impl Component {
 	async fn try_post_process_signal_region(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		signal: tg::process::Signal,
 		region: &str,
 	) -> tg::Result<Option<()>> {
@@ -284,7 +289,7 @@ impl Component {
 	async fn try_post_process_signal_remotes(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		signal: tg::process::Signal,
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<Option<()>> {
@@ -314,7 +319,7 @@ impl Component {
 	async fn try_post_process_signal_remote(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		signal: tg::process::Signal,
 		remote: &tangram_server_core::location::Remote,
 	) -> tg::Result<Option<()>> {
@@ -359,7 +364,7 @@ impl Component {
 
 		// Parse the process.
 		let process = process
-			.parse::<tg::Either<tg::process::Nonce, tg::process::Id>>()
+			.parse::<tg::Either<tg::Nonce, tg::process::Id>>()
 			.map_err(|_| tg::error!(argument, "failed to parse the process"))?;
 
 		// Get the arg.

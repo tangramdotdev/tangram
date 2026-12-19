@@ -131,7 +131,7 @@ impl<O> tg::Process<O> {
 impl tg::Session {
 	pub async fn try_get_process_children_stream(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 	) -> tg::Result<
 		Option<

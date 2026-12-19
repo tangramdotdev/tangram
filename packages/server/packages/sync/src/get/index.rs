@@ -282,7 +282,12 @@ impl Component {
 					);
 					let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
 					let output = session
-						.verify(resource, permissions, storage, Some(&state.id))
+						.verify(
+							tangram_server_core::verify::Arg::new(resource)
+								.required(permissions)
+								.storage(storage)
+								.current_sync(Some(&state.id)),
+						)
 						.await?
 						.check_exhaustion()?;
 					if output.outcome == tangram_server_core::authorization::Outcome::Satisfied {
@@ -584,7 +589,12 @@ impl Component {
 					let permissions = Graph::process_goal_permissions(&goal);
 					let storage = tg::storage::Set::Process(tg::process::storage::Set::NODE);
 					let output = session
-						.verify(resource, permissions, storage, Some(&state.id))
+						.verify(
+							tangram_server_core::verify::Arg::new(resource)
+								.required(permissions)
+								.storage(storage)
+								.current_sync(Some(&state.id)),
+						)
 						.await?
 						.check_exhaustion()?;
 					if output.outcome == tangram_server_core::authorization::Outcome::Satisfied {
@@ -717,7 +727,7 @@ impl Component {
 		session: &Session,
 		graph: Arc<Mutex<Graph>>,
 		public: bool,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 	) -> tg::Result<()> {
 		let put_sandbox_args = self
 			.sync_get_index_sandbox_args(session, &graph, public)
@@ -742,7 +752,7 @@ impl Component {
 		&self,
 		session: &Session,
 		graph: Arc<Mutex<Graph>>,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 	) -> tg::Result<()> {
 		self.sync_get_index_put_inner(session, graph, false, sync)
 			.await?;
@@ -755,7 +765,7 @@ impl Component {
 		session: &Session,
 		graph: Arc<Mutex<Graph>>,
 		public: bool,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 	) -> tg::Result<()> {
 		let options = session.server.config.sync.retry.clone().into();
 		tangram_futures::retry(&options, || {
@@ -771,7 +781,7 @@ impl Component {
 		session: &Session,
 		graph: Arc<Mutex<Graph>>,
 		public: bool,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 	) -> tg::Result<ControlFlow<(), tg::Error>> {
 		// Authorize process objects whose subtrees were already stored locally.
 		let process_objects = {
@@ -797,7 +807,7 @@ impl Component {
 			}
 			process_objects.into_iter().collect::<Vec<_>>()
 		};
-		self.sync_get_authorize_objects(session, &graph, sync, &process_objects, None)
+		self.sync_get_authorize_objects(session, &graph, sync, &process_objects, None, true)
 			.await?;
 
 		// Create the index args and update the graph with the permissions being written.
@@ -910,7 +920,7 @@ impl Component {
 	pub(super) async fn sync_get_index_roots(
 		session: &Session,
 		graph: &Arc<Mutex<Graph>>,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 		roots: &[tg::sync::PutRootMessage],
 	) -> tg::Result<()> {
 		let server = &session.server;
@@ -972,7 +982,7 @@ impl Component {
 
 	async fn sync_get_index_enqueue(
 		session: &Session,
-		sync: &tg::sync::Id,
+		sync: &tg::sync::Key,
 		mut batch: Batch,
 	) -> tg::Result<()> {
 		let server = &session.server;

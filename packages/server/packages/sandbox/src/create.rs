@@ -5,7 +5,7 @@ use {
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 mod arg;
@@ -258,7 +258,7 @@ impl Component {
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
 		session
-			.cache_permissions(id.clone().into(), vec![permission], None, None)
+			.cache_permissions(cache::Arg::new(id.clone(), [permission]))
 			.await;
 
 		let location = tg::Location::Local(tg::location::Local {

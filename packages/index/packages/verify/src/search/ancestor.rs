@@ -779,7 +779,6 @@ impl Search {
 			| tg::authorization::Permission::Organization(_)
 			| tg::authorization::Permission::Sandbox(_)
 			| tg::authorization::Permission::Secret(_)
-			| tg::authorization::Permission::Sync(_)
 			| tg::authorization::Permission::Tag(_)
 			| tg::authorization::Permission::User(_) => {},
 		}
@@ -1142,7 +1141,6 @@ impl Search {
 			| tg::authorization::Permission::Organization(_)
 			| tg::authorization::Permission::Sandbox(_)
 			| tg::authorization::Permission::Secret(_)
-			| tg::authorization::Permission::Sync(_)
 			| tg::authorization::Permission::Tag(_)
 			| tg::authorization::Permission::User(_) => {
 				Self::add_principal_dependencies(facts, *permission, &mut dependencies)?;
@@ -1346,9 +1344,6 @@ impl Search {
 			state.verify_ancestor_or_descendant(dependent.clone());
 			return true;
 		}
-		if matches!(permission.subject, tg::authorization::Subject::Sync(_)) {
-			return true;
-		}
 		if let tg::authorization::Subject::Tag(tag) = &permission.subject {
 			if !permission.permission.is_read_like() {
 				return true;
@@ -1479,7 +1474,6 @@ impl Search {
 			| tg::authorization::Subject::Root
 			| tg::authorization::Subject::Runner(_)
 			| tg::authorization::Subject::Sandbox(_)
-			| tg::authorization::Subject::Sync(_)
 			| tg::authorization::Subject::Tag(_)
 			| tg::authorization::Subject::User(_) => return,
 		};
@@ -1517,7 +1511,6 @@ impl Search {
 			| tg::authorization::Permission::Organization(_)
 			| tg::authorization::Permission::Sandbox(_)
 			| tg::authorization::Permission::Secret(_)
-			| tg::authorization::Permission::Sync(_)
 			| tg::authorization::Permission::Tag(_)
 			| tg::authorization::Permission::User(_) => None,
 		};

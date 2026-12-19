@@ -66,14 +66,12 @@ impl Component {
 		let requested = tg::authorization::permission::Set::Object(requested);
 		let resource = tg::Referent::with_node(id.clone());
 		let output = session
-			.authorize_batch_with_required_with_exhaustive(
-				[(resource, requested)],
-				permission.into(),
-				true,
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(permission)
+					.optional(requested),
 			)
 			.await?
-			.pop()
-			.unwrap()
 			.check_exhaustion()?;
 		if !output.permissions.contains(permission) {
 			return Ok(None);

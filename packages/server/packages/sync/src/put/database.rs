@@ -54,17 +54,10 @@ impl Component {
 		let resource = tg::Referent::with_node(resource);
 		let permissions = tg::authorization::permission::Set::from_permission(permission);
 		let authorization = session
-			.authorize_with_permissions(
-				resource,
-				permissions,
-				permissions,
-				permissions.empty_like(),
-				state
-					.arg
-					.sync
-					.as_ref()
-					.and_then(tg::sync::Join::sync)
-					.map(|sync| &sync.node),
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(permissions)
+					.current_sync(Some(&state.current_sync)),
 			)
 			.await?
 			.check_exhaustion()?;
@@ -97,7 +90,7 @@ impl Component {
 
 		// Read the node.
 		let output = self
-			.sync_put_database_read(session, state, &node, authorization)
+			.sync_put_database_read(session, state, &node, authorization.permissions)
 			.await?;
 		let Some(output) = output else {
 			if node.send {
@@ -181,7 +174,7 @@ impl Component {
 		session: &Session,
 		state: &State,
 		node: &Node,
-		authorization: tangram_server_core::authorization::Output,
+		permissions: tg::authorization::permission::Set,
 	) -> tg::Result<Option<Output>> {
 		let children_enabled = match node.id.kind() {
 			tg::id::Kind::Group => state.arg.group_children,
@@ -207,7 +200,7 @@ impl Component {
 							transaction,
 							&node,
 							children_enabled,
-							authorization,
+							permissions,
 						)
 						.await
 				}
@@ -222,7 +215,7 @@ impl Component {
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		node: &Node,
 		children_enabled: bool,
-		authorization: tangram_server_core::authorization::Output,
+		permissions: tg::authorization::permission::Set,
 	) -> tg::Result<ControlFlow<Option<Output>, tangram_server_core::database::Error>> {
 		let specifier =
 			match tangram_server_node_common::specifier::try_get_specifier_for_id_with_transaction(
@@ -244,7 +237,7 @@ impl Component {
 					transaction,
 					&node.id,
 					children_enabled,
-					authorization,
+					permissions,
 				)
 				.await?
 			{
@@ -391,7 +384,7 @@ impl Component {
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		id: &tg::Id,
 		enabled: bool,
-		authorization: tangram_server_core::authorization::Output,
+		permissions: tg::authorization::permission::Set,
 	) -> tg::Result<ControlFlow<Vec<tg::Referent<tg::Id>>, tangram_server_core::database::Error>>
 	{
 		if !enabled {
@@ -401,7 +394,7 @@ impl Component {
 			let permission = tg::authorization::Permission::Tag(
 				tg::authorization::permission::tag::Permission::Read,
 			);
-			if !authorization.permissions.contains(permission) {
+			if !permissions.contains(permission) {
 				return Ok(ControlFlow::Break(Vec::new()));
 			}
 			let tag = id.clone().try_into()?;

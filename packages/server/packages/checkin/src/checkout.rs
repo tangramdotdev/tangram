@@ -14,6 +14,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_server_core::{
 		Session,
+		authorization::cache,
 		checkout::Destination,
 		config::{CheckinCopy, CheckinHash},
 		fs::Filesystem,
@@ -811,7 +812,7 @@ impl Component {
 					tg::authorization::permission::object::Permission::Subtree,
 				);
 				session
-					.cache_permissions(id.into(), vec![permission], None, None)
+					.cache_permissions(cache::Arg::new(id, [permission]))
 					.await;
 			}
 			referents.push(artifact);

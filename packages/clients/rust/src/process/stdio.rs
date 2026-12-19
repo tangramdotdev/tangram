@@ -157,7 +157,7 @@ impl std::str::FromStr for Stdio {
 pub(super) struct StdioTaskArg<I> {
 	pub instance: I,
 	pub location: Option<tg::location::Arg>,
-	pub nonce: tg::process::Nonce,
+	pub nonce: tg::Nonce,
 	pub raw: Option<tokio::sync::oneshot::Receiver<()>>,
 	pub stderr: Option<tg::process::Stdio>,
 	pub stdin: Option<tg::process::Stdio>,
@@ -225,7 +225,7 @@ where
 async fn stdin_task<I>(
 	instance: &I,
 	location: Option<tg::location::Arg>,
-	nonce: tg::process::Nonce,
+	nonce: tg::Nonce,
 	stdin: tg::process::Stdio,
 	raw: Option<tokio::sync::oneshot::Receiver<()>>,
 ) -> tg::Result<()>
@@ -331,7 +331,7 @@ async fn stdin_stream(
 async fn stdout_stderr_task<I>(
 	instance: &I,
 	location: Option<tg::location::Arg>,
-	nonce: tg::process::Nonce,
+	nonce: tg::Nonce,
 	stdout: Option<tg::process::Stdio>,
 	stderr: Option<tg::process::Stdio>,
 ) -> tg::Result<()>
@@ -404,7 +404,7 @@ where
 async fn sigwinch_task<I>(
 	instance: &I,
 	location: Option<tg::location::Arg>,
-	nonce: tg::process::Nonce,
+	nonce: tg::Nonce,
 ) -> tg::Result<()>
 where
 	I: tg::Instance,
