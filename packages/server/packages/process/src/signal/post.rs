@@ -175,7 +175,7 @@ impl Component {
 			tg::authorization::permission::process::Permission::Node,
 		);
 		let authorized = self
-			.authorize_process_get(session, id, false, false, tokens, exhaustive)
+			.authorize_process_get(session, id, false, tokens, exhaustive)
 			.boxed()
 			.await?;
 		if !authorized.permissions.contains(node) {

@@ -494,6 +494,10 @@ impl Component {
 		for ((id, mut item), visible) in std::iter::zip(items, visible) {
 			// Skip an item that is neither visible nor readable, and fail if the search for an item that is not visible exhausted.
 			let authorized = if visible && id.kind() == tg::id::Kind::Tag {
+				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
+				session
+					.cache_permissions(id.clone(), vec![permission], None, None)
+					.await;
 				true
 			} else {
 				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;

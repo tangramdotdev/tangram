@@ -35,6 +35,8 @@ pub struct Output {
 	pub bytes: Bytes,
 	pub children: BTreeMap<tg::object::Id, Child>,
 	pub metadata: Option<tg::object::Metadata>,
+
+	pub permissions: tg::authorization::permission::object::Set,
 	pub tokens: tg::authorization::Tokens,
 }
 
@@ -69,6 +71,8 @@ struct Header {
 	children: BTreeMap<tg::object::Id, Child>,
 	#[tangram_serialize(id = 2)]
 	metadata: Option<tg::object::Metadata>,
+	#[tangram_serialize(id = 5)]
+	permissions: tg::authorization::permission::object::Set,
 	#[tangram_serialize(id = 3)]
 	size: usize,
 	#[tangram_serialize(id = 4)]
@@ -82,6 +86,7 @@ impl Output {
 			availability: self.availability,
 			children: self.children,
 			metadata: self.metadata,
+			permissions: self.permissions,
 			size: self.bytes.len(),
 			tokens: self.tokens,
 		};
@@ -108,6 +113,7 @@ impl Output {
 			bytes,
 			children: header.children,
 			metadata: header.metadata,
+			permissions: header.permissions,
 			tokens: header.tokens,
 		};
 

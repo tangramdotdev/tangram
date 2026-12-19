@@ -6,15 +6,40 @@ use {
 };
 
 impl Component {
+	pub(crate) async fn cache_process_children(
+		session: &Session,
+		output: &tg::process::get::Output,
+	) {
+		let permissions = output
+			.permissions
+			.iter()
+			.filter(|permission| {
+				*permission != Permission::Parent && *permission == permission.to_subtree()
+			})
+			.map(tg::authorization::Permission::Process)
+			.collect::<Vec<_>>();
+		if permissions.is_empty() {
+			return;
+		}
+		for child in output.data.children.iter().flatten() {
+			session
+				.cache_permissions(
+					child.process.node.clone().into(),
+					permissions.clone(),
+					None,
+					None,
+				)
+				.await;
+		}
+	}
+
 	pub(super) async fn add_tokens_to_process_get_output(
 		session: &Session,
 		id: &tg::process::Id,
 		authorization: tangram_server_core::authorization::Output,
 		output: &mut tg::process::get::Output,
 	) -> tg::Result<()> {
-		if session.server.authorization_tokens.secret.is_none() {
-			return Ok(());
-		}
+		Self::cache_process_children(session, output).await;
 
 		// Bound newly created tokens by the lifetime of the accepted authorization.
 		let expires_at = Self::process_get_token_expires_at(session, authorization.expires_at)?;
@@ -167,10 +192,6 @@ impl Component {
 		authorization_expires_at: Option<i64>,
 		outcome: &mut tg::process::outcome::Data,
 	) -> tg::Result<()> {
-		if session.server.authorization_tokens.secret.is_none() {
-			return Ok(());
-		}
-
 		// Bound newly created object tokens by the lifetime of the accepted authorization.
 		let expires_at = Self::process_get_token_expires_at(session, authorization_expires_at)?;
 		let object_time_to_live = i64::try_from(
@@ -345,9 +366,46 @@ impl Component {
 			.verify_batch_with_subject_without_search(args, permissions.empty_like(), subject)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to verify the process objects"))?;
-		let proofs = std::iter::zip(objects, outputs)
-			.filter(|(_, output)| !output.permissions.is_empty())
-			.collect();
+		let mut proofs = BTreeMap::new();
+		for (object, proof) in std::iter::zip(objects, outputs) {
+			// Keep the sync available to the reader until the process's objects are stored.
+			let principal = tg::Principal::Process(id.clone());
+			if session.context.principal != principal && !proof.storage.contains(storage) {
+				let key = tangram_server_core::authorization::cache::Key {
+					principal,
+					resource: object.clone().into(),
+				};
+				let server = &session.server;
+				for entry in server
+					.authorization_cache
+					.get(&key, server.clock.unix_timestamp())
+					.await
+				{
+					if let Some(sync) = entry.sync {
+						session
+							.cache_permissions(
+								key.resource.clone(),
+								entry.permissions,
+								Some(sync),
+								Some(entry.expires_at),
+							)
+							.await;
+					}
+				}
+			}
+			if proof.permissions.is_empty() {
+				continue;
+			}
+			session
+				.cache_permissions(
+					object.clone().into(),
+					proof.permissions.iter().collect(),
+					None,
+					proof.expires_at,
+				)
+				.await;
+			proofs.insert(object, proof);
+		}
 
 		Ok(proofs)
 	}

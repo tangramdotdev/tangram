@@ -284,7 +284,15 @@ impl Component {
 						.iter()
 						.any(|other| other != *permission && other.implies(*permission))
 				})
-				.collect();
+				.collect::<Vec<_>>();
+			let proof = tangram_server_core::authorization::cache::Sync {
+				id: sync.node.clone(),
+				root: None,
+				subject: session.context.principal.to_subject(),
+			};
+			session
+				.cache_permissions(id.clone(), permissions.clone(), Some(proof), None)
+				.await;
 			if let Some(token) = session
 				.server
 				.components

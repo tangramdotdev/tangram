@@ -145,7 +145,14 @@ impl Component {
 		// Associate the command and outcome objects with their syncs, both for the capture and in the stored data.
 		let process_principal = tg::Principal::Process(id.clone());
 		if let Some((principal, sync)) = &command_sync {
-			Self::add_process_command_sync_tokens(session, principal, &mut arg.data, sync)?;
+			Self::add_process_command_sync_tokens(
+				session,
+				&process_principal,
+				principal,
+				&mut arg.data,
+				sync,
+			)
+			.await?;
 		}
 		if let Some(sync) = &outcome_sync {
 			Self::add_process_outcome_sync_tokens(
@@ -153,7 +160,8 @@ impl Component {
 				&process_principal,
 				&mut arg.data,
 				&sync.node,
-			)?;
+			)
+			.await?;
 		}
 
 		// Keep the complete referents for capture and only local sync tokens in the stored data.
@@ -189,14 +197,19 @@ impl Component {
 		let objects = Self::finished_process_objects(&token_data)
 			.into_iter()
 			.map(|object| object.map(Into::into));
-		let captures = session.server.components.authorization.create_captures(
-			session,
-			destination,
-			None,
-			objects.into_iter().collect(),
-			principal.clone(),
-			now,
-		)?;
+		let captures = session
+			.server
+			.components
+			.authorization
+			.create_captures(
+				session,
+				destination,
+				None,
+				objects.into_iter().collect(),
+				principal.clone(),
+				now,
+			)
+			.await?;
 		let data = store_data.then(|| arg.data.clone());
 		let mut put_process_arg = tangram_index::process::put::Arg {
 			account: None,
@@ -311,7 +324,7 @@ impl Component {
 			let inherent = session.context.principal.is_root()
 				|| session.context.principal == tg::Principal::Process(id.clone());
 			let permissions = if inherent {
-				self.process_permission_for_data(session, &token_data)
+				self.process_permission_for_data(session, &token_data).await
 			} else if token_data.children.is_some() {
 				tg::authorization::permission::process::Set::NODE
 			} else {
@@ -321,6 +334,14 @@ impl Component {
 				.iter()
 				.map(tg::authorization::Permission::Process)
 				.collect::<Vec<_>>();
+			session
+				.cache_permissions(
+					id.clone().into(),
+					permissions.clone(),
+					None,
+					Some(permission_expires_at),
+				)
+				.await;
 			let token = if permissions.is_empty() {
 				None
 			} else {

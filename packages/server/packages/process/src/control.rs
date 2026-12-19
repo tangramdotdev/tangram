@@ -217,10 +217,12 @@ impl Component {
 					let sync = tg::sync::Id::with_runner(runner);
 					Self::add_process_command_sync_tokens(
 						&process_session,
+						&process_session.context.principal,
 						&tg::Principal::Process(parent.clone()),
 						&mut data,
 						&sync,
-					)?;
+					)
+					.await?;
 				}
 				let index_arg = IndexProcessControlArg {
 					assign: shortcut,
@@ -532,14 +534,19 @@ impl Component {
 			let destination = id.clone().into();
 			let roots = command_objects.into_iter().map(|root| root.map(Into::into));
 			let source = tg::Principal::Process(parent.clone());
-			let command_captures = session.server.components.authorization.create_captures(
-				session,
-				destination,
-				None,
-				roots.into_iter().collect(),
-				source,
-				touched_at,
-			)?;
+			let command_captures = session
+				.server
+				.components
+				.authorization
+				.create_captures(
+					session,
+					destination,
+					None,
+					roots.into_iter().collect(),
+					source,
+					touched_at,
+				)
+				.await?;
 			captures.extend(command_captures);
 		}
 		let process_arg = tangram_index::process::put::Arg {

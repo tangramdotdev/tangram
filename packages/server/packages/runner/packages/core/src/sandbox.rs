@@ -888,6 +888,7 @@ mod tests {
 			tty: None,
 		};
 		tg::runner::control::Process {
+			command_permissions: std::collections::BTreeMap::new(),
 			data,
 			id: Some(id.clone()),
 			lease: tg::process::Lease::new(),

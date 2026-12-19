@@ -20,6 +20,7 @@ export namespace Object {
 		export type Output = {
 			children?: Partial<Record<tg.Object.Id, Child>>;
 			data: tg.Object.Data;
+			permissions: Array<"node" | "subtree">;
 			tokens?: tg.Authorization.Tokens.Data | null;
 		};
 

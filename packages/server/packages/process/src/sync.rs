@@ -1,6 +1,6 @@
 use {
 	crate::Component,
-	std::collections::{BTreeMap, btree_map::Entry},
+	std::collections::{BTreeMap, BTreeSet, btree_map::Entry},
 	tangram_client::prelude::*,
 	tangram_server_core::Session,
 	tangram_server_process_common::{update_process_error_tokens, update_process_value_tokens},
@@ -8,6 +8,7 @@ use {
 
 pub(crate) struct Tokens<'a> {
 	error: Option<tg::Error>,
+	objects: BTreeSet<tg::object::Id>,
 	principal: &'a tg::Principal,
 	session: &'a Session,
 	sync: &'a tg::sync::Id,
@@ -15,8 +16,9 @@ pub(crate) struct Tokens<'a> {
 }
 
 impl Component {
-	pub(crate) fn add_process_command_sync_tokens(
+	pub(crate) async fn add_process_command_sync_tokens(
 		session: &Session,
+		recipient: &tg::Principal,
 		principal: &tg::Principal,
 		data: &mut tg::process::Data,
 		sync: &tg::sync::Id,
@@ -32,10 +34,10 @@ impl Component {
 				tokens.insert(&mut data.command.options.tokens, &id.clone().into());
 			},
 		}
-		tokens.finish()
+		tokens.finish(recipient).await
 	}
 
-	pub(crate) fn add_process_outcome_sync_tokens(
+	pub(crate) async fn add_process_outcome_sync_tokens(
 		session: &Session,
 		principal: &tg::Principal,
 		data: &mut tg::process::Data,
@@ -56,7 +58,7 @@ impl Component {
 		if let Some(output) = &mut data.output {
 			update_process_value_tokens(&mut output.node, &mut insert);
 		}
-		tokens.finish()
+		tokens.finish(principal).await
 	}
 }
 
@@ -68,6 +70,7 @@ impl<'a> Tokens<'a> {
 	) -> Self {
 		Self {
 			error: None,
+			objects: BTreeSet::new(),
 			principal,
 			session,
 			sync,
@@ -90,6 +93,7 @@ impl<'a> Tokens<'a> {
 	}
 
 	fn token(&mut self, id: &tg::object::Id) -> tg::Result<Option<tg::authorization::Token>> {
+		self.objects.insert(id.clone());
 		let entry = match self.values.entry(id.clone()) {
 			Entry::Occupied(entry) => return Ok(Some(entry.get().clone())),
 			Entry::Vacant(entry) => entry,
@@ -115,7 +119,23 @@ impl<'a> Tokens<'a> {
 		Ok(token)
 	}
 
-	pub(crate) fn finish(self) -> tg::Result<()> {
-		self.error.map_or(Ok(()), Err)
+	pub(crate) async fn finish(self, recipient: &tg::Principal) -> tg::Result<()> {
+		if let Some(error) = self.error {
+			return Err(error);
+		}
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		for object in self.objects {
+			let sync = tangram_server_core::authorization::cache::Sync {
+				id: self.sync.clone(),
+				root: None,
+				subject: self.principal.to_subject(),
+			};
+			self.session
+				.cache_permissions_for(recipient, object.into(), vec![subtree], Some(sync), None)
+				.await;
+		}
+		Ok(())
 	}
 }
