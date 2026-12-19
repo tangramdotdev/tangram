@@ -924,6 +924,9 @@ impl Component {
 							&mut request.arg
 						&& let Some(process) = &mut arg.process
 					{
+						if !trusted {
+							process.command_permissions.clear();
+						}
 						session
 							.server
 							.components

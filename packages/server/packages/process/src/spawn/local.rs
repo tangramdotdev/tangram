@@ -630,7 +630,7 @@ impl Component {
 			(None, None, tg::authorization::Tokens::default())
 		} else {
 			let id = tg::process::Id::new();
-			let token = Self::create_process_wait_token(session, &id, now)?;
+			let token = Self::create_process_wait_token(session, &id, now).await?;
 			let process_token = session
 				.server
 				.components

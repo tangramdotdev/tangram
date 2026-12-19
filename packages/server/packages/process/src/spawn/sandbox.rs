@@ -59,7 +59,7 @@ impl Component {
 					.connected_event
 					.ok_or_else(|| tg::error!("expected the process to be connected"))?;
 				process.data.sandbox = Some(ready_event.sandbox);
-				Self::spawn_process_apply_connected(session, process, connected_event)?;
+				Self::spawn_process_apply_connected(session, process, connected_event).await?;
 			},
 			Some(tg::Either::Left(_)) => {
 				let id = process
@@ -122,7 +122,7 @@ impl Component {
 						arg.public,
 					)
 					.await?;
-				Self::spawn_process_apply_connected(session, process, connected_event)?;
+				Self::spawn_process_apply_connected(session, process, connected_event).await?;
 			},
 			None => return Err(tg::error!("expected the sandbox to be set")),
 		}
@@ -236,7 +236,7 @@ impl Component {
 		Ok(started)
 	}
 
-	fn spawn_process_apply_connected(
+	async fn spawn_process_apply_connected(
 		session: &Session,
 		output: &mut Output,
 		connected_event: tangram_server_runner_core::process::ConnectedEvent,
@@ -248,7 +248,7 @@ impl Component {
 		// Create a wait token for the process ID that the runner assigned, so that the spawner can read the outcome.
 		if tokens.is_empty() {
 			let now = session.server.clock.unix_timestamp();
-			let token = Self::create_process_wait_token(session, &id, now)?;
+			let token = Self::create_process_wait_token(session, &id, now).await?;
 			output.tokens = tg::authorization::Tokens::with_authorization(token);
 		} else {
 			output.tokens = tokens;
@@ -258,17 +258,55 @@ impl Component {
 		Ok(())
 	}
 
-	fn spawn_process_runner_arg(
+	async fn spawn_process_runner_arg(
+		session: &Session,
 		output: &Output,
 		lease: tg::process::Lease,
-	) -> tg::runner::control::Process {
+	) -> tg::Result<tg::runner::control::Process> {
+		// Include only direct permissions so that a command can start while its objects are uploading.
+		let objects = output.data.command.objects();
+		let mut requested = tg::authorization::permission::object::Set::NODE;
+		requested.insert(tg::authorization::permission::object::Set::SUBTREE);
+		let requested = tg::authorization::permission::Set::Object(requested);
+		let args = objects.iter().map(|object| {
+			(
+				session.context.principal.clone(),
+				object.clone(),
+				requested,
+				None,
+			)
+		});
+		let arg = tangram_server_core::authorization::BatchArg {
+			current_sync: None,
+			defer_sync_errors: true,
+			required: None,
+			search: false,
+		};
+		let authorizations = session
+			.server
+			.authorize_batch(&session.context, args, arg)
+			.boxed()
+			.await?;
+		let command_permissions = std::iter::zip(objects, authorizations)
+			.filter_map(|(object, authorization)| {
+				let tg::authorization::permission::Set::Object(permissions) =
+					authorization.permissions
+				else {
+					unreachable!()
+				};
+				(!permissions.is_empty()).then_some((object.node, permissions))
+			})
+			.collect();
+
+		// Create the process for the runner.
 		let data = output.data.clone();
 		let id = output.id.clone();
 		let mut options = data.command.options.clone();
 		options.tokens.clear();
 		let parent = output.parent.clone();
 		let token = output.process_token.clone();
-		tg::runner::control::Process {
+		Ok(tg::runner::control::Process {
+			command_permissions,
 			data,
 			id,
 			lease,
@@ -278,7 +316,7 @@ impl Component {
 			options,
 			parent,
 			token,
-		}
+		})
 	}
 
 	#[tracing::instrument(name = "process.spawn_existing", level = "debug", skip_all, fields(process = output.id.as_ref().map(ToString::to_string), sandbox = output.data.sandbox.as_ref().map(ToString::to_string)), err(level = "debug"))]
@@ -290,7 +328,7 @@ impl Component {
 		public: bool,
 	) -> tg::Result<tangram_server_runner_core::process::ConnectedEvent> {
 		let lease = tg::process::Lease::new();
-		let process = Self::spawn_process_runner_arg(output, lease);
+		let process = Self::spawn_process_runner_arg(session, output, lease).await?;
 		let sandbox = output
 			.data
 			.sandbox
@@ -526,7 +564,7 @@ impl Component {
 			.sandbox_arg
 			.clone()
 			.ok_or_else(|| tg::error!("missing the sandbox arg"))?;
-		let process = Self::spawn_process_runner_arg(output, lease);
+		let process = Self::spawn_process_runner_arg(session, output, lease).await?;
 		if let Some(allocation) = output.allocation.take() {
 			let location = session.local_location(arg.location.as_ref())?;
 			let spawn_sandbox_task_arg = tangram_server_runner_core::sandbox::SpawnSandboxTaskArg {

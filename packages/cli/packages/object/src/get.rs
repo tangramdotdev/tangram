@@ -66,6 +66,7 @@ pub async fn run_inner(
 			bytes,
 			children: _,
 			metadata,
+			permissions: _,
 			tokens: _,
 		} = client
 			.try_get_object(&id, arg)

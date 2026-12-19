@@ -454,8 +454,9 @@ impl Component {
 					prepare_output: None,
 					wait_future: Some(wait_future),
 				};
-				let output =
-					self.get_process_attach_stream_local(session, options, input.take().unwrap())?;
+				let output = self
+					.get_process_attach_stream_local(session, options, input.take().unwrap())
+					.await?;
 				return Ok(ControlFlow::Break(Some(output)));
 			}
 		}
@@ -536,8 +537,9 @@ impl Component {
 			prepare_output,
 			wait_future,
 		};
-		let output =
-			self.get_process_attach_stream_local(session, options, input.take().unwrap())?;
+		let output = self
+			.get_process_attach_stream_local(session, options, input.take().unwrap())
+			.await?;
 		Ok(Some(output))
 	}
 

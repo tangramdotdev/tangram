@@ -433,6 +433,9 @@ impl Component {
 						return Err(tg::error!(node = %reference.node(), "expected a graph"));
 					}
 					if let Some(id) = object_edge_root(&edge) {
+						if !state.arg.options.solve {
+							state.graph.tokens.entry(id.clone()).or_default();
+						}
 						for token in reference.options().tokens.local_authorization() {
 							Self::checkin_merge_object_token(
 								session,
@@ -545,6 +548,9 @@ impl Component {
 						return Err(tg::error!(node = %reference.node(), "expected a graph"));
 					}
 					if let Some(id) = object_edge_root(&edge) {
+						if !state.arg.options.solve {
+							state.graph.tokens.entry(id.clone()).or_default();
+						}
 						for token in reference.options().tokens.local_authorization() {
 							Self::checkin_merge_object_token(
 								session,

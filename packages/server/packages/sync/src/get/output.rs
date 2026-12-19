@@ -32,7 +32,7 @@ impl Component {
 				.as_secs()
 				.to_i64()
 				.unwrap();
-		let nodes = {
+		let outputs = {
 			let graph = state.graph.lock().unwrap();
 			get.iter()
 				.filter_map(|node| match &node.node.node {
@@ -42,6 +42,15 @@ impl Component {
 				.map(|id| Self::sync_get_output_node(session, &graph, id, expires_at))
 				.collect::<tg::Result<Vec<_>>>()?
 		};
+
+		// Cache the graph permissions after releasing the lock.
+		let mut nodes = Vec::with_capacity(outputs.len());
+		for (node, permissions) in outputs {
+			session
+				.cache_permissions(node.node.clone(), permissions, None, None)
+				.await;
+			nodes.push(node);
+		}
 
 		// Send the get output.
 		let message = tg::sync::GetOutputMessage { nodes };
@@ -59,7 +68,7 @@ impl Component {
 		graph: &Graph,
 		id: &tg::Id,
 		expires_at: i64,
-	) -> tg::Result<tg::Referent<tg::Id>> {
+	) -> tg::Result<(tg::Referent<tg::Id>, Vec<tg::authorization::Permission>)> {
 		let permissions = match graph.nodes().get(id) {
 			Some(Node::Object(node)) => {
 				let proven = graph.object_local_permissions(&id.clone().try_into()?);
@@ -84,10 +93,10 @@ impl Component {
 				| Node::Tag(_)
 				| Node::User(_),
 			)
-			| None => return Ok(tg::Referent::with_node(id.clone())),
+			| None => return Ok((tg::Referent::with_node(id.clone()), Vec::new())),
 		};
 		if permissions.is_empty() {
-			return Ok(tg::Referent::with_node(id.clone()));
+			return Ok((tg::Referent::with_node(id.clone()), Vec::new()));
 		}
 		let token = session.server.components.authorization.create_token(
 			session,
@@ -97,6 +106,6 @@ impl Component {
 		)?;
 		let node = tg::Referent::with_node_and_local_tokens(id.clone(), token);
 
-		Ok(node)
+		Ok((node, permissions.iter().collect()))
 	}
 }

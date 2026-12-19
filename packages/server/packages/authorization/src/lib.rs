@@ -688,23 +688,33 @@ impl Component {
 		Ok(())
 	}
 
-	pub(crate) fn create_captures(
+	pub(crate) async fn create_captures(
 		session: &Session,
 		resource: tg::Id,
 		version: Option<String>,
-		roots: impl IntoIterator<Item = tg::Referent<tg::Id>>,
+		roots: Vec<tg::Referent<tg::Id>>,
 		principal: tg::Principal,
 		created_at: i64,
 	) -> tg::Result<tangram_index::capture::Captures> {
-		let roots = roots
-			.into_iter()
-			.map(|resource| {
-				let permissions =
-					tangram_server_authorization_common::capturable_permissions(&resource.node)?
-						.empty_like();
-				Ok((resource, permissions))
-			})
-			.collect::<tg::Result<Vec<_>>>()?;
+		// Check direct permissions as the source principal before scheduling background capture.
+		let mut args = Vec::with_capacity(roots.len());
+		for root in &roots {
+			let requested =
+				tangram_server_authorization_common::capturable_permissions(&root.node)?;
+			args.push((principal.clone(), root.clone(), requested, None));
+		}
+		let arg = tangram_server_core::authorization::BatchArg {
+			current_sync: None,
+			defer_sync_errors: true,
+			required: None,
+			search: false,
+		};
+		let outputs = session
+			.server
+			.authorize_batch(&session.context, args, arg)
+			.await?;
+		let roots = std::iter::zip(roots, outputs).map(|(root, output)| (root, output.permissions));
+
 		Self::create_captures_with_permissions(
 			session, resource, version, roots, principal, created_at,
 		)
@@ -847,16 +857,16 @@ impl Component {
 impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::authorization::Component for Component {
-	fn create_captures(
-		&self,
-		session: &Session,
+	fn create_captures<'a>(
+		&'a self,
+		session: &'a Session,
 		resource: tg::Id,
 		version: Option<String>,
 		roots: Vec<tg::Referent<tg::Id>>,
 		principal: tg::Principal,
 		created_at: i64,
-	) -> tg::Result<tangram_index::capture::Captures> {
-		Self::create_captures(session, resource, version, roots, principal, created_at)
+	) -> BoxFuture<'a, tg::Result<tangram_index::capture::Captures>> {
+		Self::create_captures(session, resource, version, roots, principal, created_at).boxed()
 	}
 
 	fn create_captures_with_permissions(

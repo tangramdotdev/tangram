@@ -106,7 +106,7 @@ impl Component {
 		});
 	}
 
-	pub(crate) fn add_spawn_process_command_sync_tokens(
+	pub(crate) async fn add_spawn_process_command_sync_tokens(
 		session: &Session,
 		principal: &tg::Principal,
 		command: &mut tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
@@ -116,7 +116,7 @@ impl Component {
 		Self::update_spawn_process_command_object_tokens(command, &mut |target, id| {
 			tokens.insert(target, id);
 		});
-		tokens.finish()
+		tokens.finish(principal).await
 	}
 
 	#[cfg(test)]

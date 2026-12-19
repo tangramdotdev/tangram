@@ -169,15 +169,8 @@ impl Session {
 		let args = args
 			.into_iter()
 			.map(|(resource, permissions, storage)| (resource, permissions, None, storage));
-		self.verify_batch_inner_with_subject(
-			args,
-			Some(required),
-			Some(subject),
-			None,
-			false,
-			false,
-		)
-		.await
+		self.verify_batch_inner_with_subject(args, Some(required), Some(subject), None, false, true)
+			.await
 	}
 
 	pub async fn verify_batch<R, I>(&self, args: I) -> tg::Result<Vec<Output>>

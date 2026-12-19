@@ -114,6 +114,9 @@ impl Component {
 			.checked_add(time_to_live)
 			.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
 		let expires_at = expiration.map_or(expires_at, |expiration| expiration.min(expires_at));
+		session
+			.cache_permissions(id.clone().into(), vec![subtree], None, Some(expires_at))
+			.await;
 		let root_token = session.server.components.authorization.create_token(
 			session,
 			id.clone().into(),
@@ -149,6 +152,14 @@ impl Component {
 			referent = tg::Referent::with_node_and_tokens(node, tokens);
 			referent.options.id = Some(id.into());
 			referent.options.path = Some(path.to_owned());
+			session
+				.cache_permissions(
+					referent.node.clone().into(),
+					vec![subtree],
+					None,
+					Some(expires_at),
+				)
+				.await;
 		}
 
 		// Replace the local tokens for the resolved artifact and its containing root while preserving remote tokens.

@@ -25,7 +25,7 @@ pub(super) struct AttachProcessSpawnLocalArg<'a> {
 }
 
 impl Component {
-	pub(super) fn get_process_attach_stream_local(
+	pub(super) async fn get_process_attach_stream_local(
 		&self,
 		session: &Session,
 		mut options: Options,
@@ -43,7 +43,8 @@ impl Component {
 				&session.context.principal,
 				&mut spawn.command,
 				&sync.node,
-			)?;
+			)
+			.await?;
 			Some(sync)
 		} else {
 			None
