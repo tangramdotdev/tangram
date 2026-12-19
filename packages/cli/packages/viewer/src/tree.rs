@@ -123,7 +123,7 @@ pub struct Display {
 impl Indicator {
 	fn finished(data: &tg::process::Data) -> Self {
 		if let Some(error) = &data.error
-			&& let tg::Either::Left(error) = &error.node
+			&& let tg::Either::Left(error) = error
 			&& matches!(error.code, Some(tg::error::Code::Cancellation))
 		{
 			Self::Canceled
@@ -1615,7 +1615,7 @@ impl Tree {
 						let target = match target.node {
 							tg::Either::Left(id) => {
 								let referent = tg::Referent::new(id, target_options);
-								tg::tag::Target::Object(tg::Object::with_referent(referent))
+								tg::tag::Target::Object(tg::Object::with_id(referent.node))
 							},
 							tg::Either::Right(id) => {
 								let referent = tg::Referent::new(id, target_options);
@@ -1703,7 +1703,7 @@ impl Tree {
 		let item = match item {
 			tg::get::Node::Id(id) if id.kind().is_object() => {
 				let id = id.try_into()?;
-				let object = tg::Object::with_referent(tg::Referent::new(id, options.clone()));
+				let object = tg::Object::with_id(id);
 				Item::Value(object.into())
 			},
 			tg::get::Node::Id(id) if matches!(id.kind(), tg::id::Kind::Process) => {
@@ -1717,7 +1717,7 @@ impl Tree {
 			},
 			tg::get::Node::Pointer(pointer) => {
 				let graph = pointer.graph.clone();
-				let graph = tg::Graph::with_referent(tg::Referent::new(graph, options.clone()));
+				let graph = tg::Graph::with_id(graph);
 				Item::Value(tg::Object::from(graph).into())
 			},
 		};
@@ -3293,23 +3293,8 @@ fn breadcrumb(names: &[String], width: usize) -> String {
 	format!("... › {}", shorten(current, width - 6))
 }
 
-fn command_handle(command: tg::process::data::Command) -> tg::Result<tg::Command> {
-	// Keep the original references so that nested objects remain navigable.
-	let data = tg::command::Data {
-		args: command.args,
-		cwd: command.cwd,
-		env: command.env,
-		executable: command.executable.node,
-		host: command.host,
-		stdin: None,
-		user: command.user,
-	};
-	let mut object = tg::command::Object::try_from_data(data)?;
-	if let Some(artifact) = &object.executable.artifact {
-		let referent = tg::Referent::new(artifact.id(), command.executable.options);
-		object.executable.artifact = Some(tg::Artifact::with_referent(referent));
-	}
-	object.stdin = command.stdin.map(tg::Blob::with_referent);
+fn command_handle(command: tg::command::Data) -> tg::Result<tg::Command> {
+	let object = tg::command::Object::try_from_data(command)?;
 	Ok(tg::Command::with_object(object))
 }
 

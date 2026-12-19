@@ -57,9 +57,7 @@ export namespace Value {
 		} else if (value instanceof Array) {
 			return value.map(toData);
 		} else if (tg.Object.is(value)) {
-			let referent = tg.Object.toReferent(value);
-			let value_ = tg.Referent.toDataString(referent, (id) => id);
-			return { kind: "object", value: value_ };
+			return { kind: "object", value: value.id };
 		} else if (value instanceof Uint8Array) {
 			return { kind: "bytes", value: tg.encoding.base64.encode(value) };
 		} else if (value instanceof tg.Mutation) {
@@ -103,11 +101,7 @@ export namespace Value {
 				]),
 			);
 		} else if (data.kind === "object") {
-			let referent = tg.Referent.fromDataString(
-				data.value,
-				(id) => id as tg.Object.Id,
-			);
-			return tg.Object.withReferent(referent);
+			return tg.Object.withId(data.value);
 		} else if (data.kind === "bytes") {
 			return tg.encoding.base64.decode(data.value);
 		} else if (data.kind === "mutation") {
@@ -200,15 +194,6 @@ export namespace Value {
 		}
 	};
 
-	export let inheritLocation = (
-		value: tg.Value,
-		location: tg.Location | null,
-	): void => {
-		for (let object of tg.Value.objects(value)) {
-			tg.Object.inheritLocation(object, location);
-		}
-	};
-
 	export let store = async (
 		value: tg.Value,
 		client = tg.client,
@@ -281,8 +266,7 @@ export namespace Value {
 	): Promise<void> => {
 		// Create the batch.
 		let objects: Array<tg.Object.Batch.Object> = [];
-		let stateGroupIndices = new Map<tg.Object.Id, number>();
-		let stateGroups: Array<Array<tg.Object.State>> = [];
+		let ids = new Set<tg.Object.Id>();
 		for (let state of states) {
 			if (state.object === null) {
 				throw new Error("expected the object to be loaded");
@@ -292,55 +276,18 @@ export namespace Value {
 			);
 			let id = client.objectId(data);
 			state.id = id;
-			let children = tg.Object.Object.children(state.object).map(
-				tg.Object.toReferent,
-			);
-			let object = { children, data, id };
-			let stateGroupIndex = stateGroupIndices.get(id);
-			if (stateGroupIndex === undefined) {
-				stateGroupIndex = stateGroups.length;
-				objects.push(object);
-				stateGroupIndices.set(id, stateGroupIndex);
-				stateGroups.push([]);
-			} else {
-				let existing = objects[stateGroupIndex]!;
-				existing.children ??= [];
-				for (let child of children) {
-					existing.children.push(child);
-				}
+			if (!ids.has(id)) {
+				ids.add(id);
+				objects.push({ data, id });
 			}
-			stateGroups[stateGroupIndex]!.push(state);
 		}
 
 		// Store the batch.
-		let output = await client.postObjectBatch({ objects });
+		await client.postObjectBatch({ objects });
 
 		// Update the states.
-		applyObjectBatchOutput(stateGroups, output);
-	};
-
-	let applyObjectBatchOutput = (
-		stateGroups: Array<Array<tg.Object.State>>,
-		output: tg.Object.Batch.Output,
-	) => {
-		if (stateGroups.length !== output.objects.length) {
-			throw new Error("invalid object batch output");
-		}
-		for (let [index, node] of output.objects.entries()) {
-			let states = stateGroups[index]!;
-			if (states.length === 0) {
-				throw new Error("invalid object batch output");
-			}
-			for (let state of states) {
-				if (state.id !== node.node) {
-					throw new Error("invalid object batch output");
-				}
-			}
-		}
-		for (let [index, node] of output.objects.entries()) {
-			for (let state of stateGroups[index]!) {
-				state.finishStore(node);
-			}
+		for (let state of states) {
+			state.finishStore();
 		}
 	};
 
@@ -351,7 +298,7 @@ export namespace Value {
 		| string
 		| Array<tg.Value.Data>
 		| { kind: "map"; value: { [key: string]: tg.Value.Data } }
-		| { kind: "object"; value: string }
+		| { kind: "object"; value: tg.Object.Id }
 		| { kind: "bytes"; value: string }
 		| { kind: "mutation"; value: tg.Mutation.Data }
 		| { kind: "module"; value: tg.Module.Data }
@@ -373,11 +320,7 @@ export namespace Value {
 			} else if (data.kind === "map") {
 				return globalThis.Object.values(data.value).flatMap(children);
 			} else if (data.kind === "object") {
-				let referent = tg.Referent.fromDataString(
-					data.value,
-					(id) => id as tg.Object.Id,
-				);
-				return [referent.node];
+				return [data.value];
 			} else if (data.kind === "mutation") {
 				return tg.Mutation.Data.children(data.value);
 			} else if (data.kind === "module") {
@@ -403,18 +346,6 @@ export namespace Value {
 							]),
 						),
 					};
-				} else if (data.kind === "object") {
-					let referent = tg.Referent.fromDataString(
-						data.value,
-						(id) => id as tg.Object.Id,
-					);
-					return {
-						...data,
-						value: tg.Referent.toDataString(
-							tg.Referent.withoutLocation(referent),
-							(id) => id,
-						),
-					};
 				} else if (data.kind === "mutation") {
 					return {
 						...data,
@@ -424,11 +355,6 @@ export namespace Value {
 					return {
 						...data,
 						value: tg.Module.Data.withoutLocation(data.value),
-					};
-				} else if (data.kind === "template") {
-					return {
-						...data,
-						value: tg.Template.Data.withoutLocation(data.value),
 					};
 				}
 				return { ...data };

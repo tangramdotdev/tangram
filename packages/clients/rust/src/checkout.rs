@@ -100,7 +100,7 @@ impl tg::Artifact {
 			extension: options.extension,
 			force: options.force,
 			lock: options.lock,
-			nodes: vec![self.to_referent().map(Into::into)],
+			nodes: vec![tg::Referent::with_node(self.id().into())],
 			path: options.path,
 		};
 		let stream = instance.checkout(arg).await?.boxed();

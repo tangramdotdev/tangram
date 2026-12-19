@@ -50,8 +50,7 @@ snapshot --normalize-ids $tree '
 	│ │       └╴referent: map
 	│ │         └╴node: "fil_010000000000000000000000000000000000000000000000000000"
 	│ ├╴executable: map
-	│ │ └╴node: map
-	│ │   └╴path: "tg"
+	│ │ └╴path: "tg"
 	│ └╴host: "<host>"
 	└╴children
 	  └╴✓ pcs_0011111111111111111111111111
@@ -87,8 +86,7 @@ snapshot --normalize-ids $tree '
 	    │ │     ├╴kind: "object"
 	    │ │     └╴value: "cmd_010000000000000000000000000000000000000000000000000000"
 	    │ ├╴executable: map
-	    │ │ └╴node: map
-	    │ │   └╴path: "tg"
+	    │ │ └╴path: "tg"
 	    │ └╴host: "<host>"
 	    └╴children
 	      └╴✓ pcs_0022222222222222222222222222
@@ -116,7 +114,6 @@ snapshot --normalize-ids $tree '
 	          │       └╴referent: map
 	          │         └╴node: "fil_010000000000000000000000000000000000000000000000000000"
 	          ├╴executable: map
-	          │ └╴node: map
-	          │   └╴path: "tg"
+	          │ └╴path: "tg"
 	          └╴host: "<host>"
 '

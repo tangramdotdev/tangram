@@ -14,18 +14,18 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: tg::object::batch::Arg,
-	) -> tg::Result<tg::object::batch::Output> {
+	) -> tg::Result<()> {
 		if arg.objects.is_empty() {
-			return Ok(tg::object::batch::Output::default());
+			return Ok(());
 		}
 
 		let location = session.local_location(arg.location.as_ref())?;
 
-		let mut output = match location.clone() {
+		match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
 			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
-				self.post_object_batch_region(session, arg, region).await?
+				self.post_object_batch_region(session, arg, region).await?;
 			},
 			tg::Location::Local(_) => self.post_object_batch_local(session, arg).await?,
 			tg::Location::Remote(tg::location::Remote {
@@ -33,21 +33,18 @@ impl Component {
 				region,
 			}) => {
 				self.post_object_batch_remote(session, arg, remote, region)
-					.await?
+					.await?;
 			},
-		};
-		for object in &mut output.objects {
-			object.options.location = Some(location.clone());
 		}
 
-		Ok(output)
+		Ok(())
 	}
 
 	async fn post_object_batch_local(
 		&self,
 		session: &Session,
 		arg: tg::object::batch::Arg,
-	) -> tg::Result<tg::object::batch::Output> {
+	) -> tg::Result<()> {
 		let now = session.server.clock.unix_timestamp();
 		let permission_expires_at = now
 			+ session
@@ -224,7 +221,7 @@ impl Component {
 		self.put_object_batch_and_index(&session.server, put_args, index_arg)
 			.await?;
 
-		let mut objects = Vec::with_capacity(arg.objects.len());
+		// Cache the permissions.
 		for object in arg.objects {
 			let permission = if subtree_objects.contains(&object.id) {
 				tg::authorization::permission::object::Permission::Subtree
@@ -234,17 +231,15 @@ impl Component {
 			session
 				.cache_permissions(
 					cache::Arg::new(
-						object.id.clone(),
+						object.id,
 						[tg::authorization::Permission::Object(permission)],
 					)
 					.expires_at(permission_expires_at),
 				)
 				.await;
-			let object = tg::Referent::with_node(object.id);
-			objects.push(object);
 		}
 
-		Ok(tg::object::batch::Output { objects })
+		Ok(())
 	}
 
 	async fn post_object_batch_region(
@@ -252,7 +247,7 @@ impl Component {
 		session: &Session,
 		arg: tg::object::batch::Arg,
 		region: String,
-	) -> tg::Result<tg::object::batch::Output> {
+	) -> tg::Result<()> {
 		let client = session.get_region_session(&region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
 		)?;
@@ -263,10 +258,10 @@ impl Component {
 			location: Some(location.into()),
 			..arg
 		};
-		let output = client.post_object_batch(arg).await.map_err(
+		client.post_object_batch(arg).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to post the object batch"),
 		)?;
-		Ok(output)
+		Ok(())
 	}
 
 	async fn post_object_batch_remote(
@@ -275,7 +270,7 @@ impl Component {
 		arg: tg::object::batch::Arg,
 		remote: String,
 		region: Option<String>,
-	) -> tg::Result<tg::object::batch::Output> {
+	) -> tg::Result<()> {
 		let client = session
 			.server
 			.components
@@ -290,10 +285,10 @@ impl Component {
 			location: Some(tg::Location::Local(tg::location::Local { region }).into()),
 			..arg
 		};
-		let output = client.post_object_batch(arg).await.map_err(
+		client.post_object_batch(arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote, "failed to post the object batch"),
 		)?;
-		Ok(output)
+		Ok(())
 	}
 
 	pub(crate) async fn post_object_batch_request(
@@ -301,12 +296,6 @@ impl Component {
 		session: &Session,
 		request: http::Request<BoxBody>,
 	) -> tg::Result<http::Response<BoxBody>> {
-		// Get the accept header.
-		let accept = request
-			.parse_header::<mime::Mime, _>(http::header::ACCEPT)
-			.transpose()
-			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
-
 		// Get the content type header.
 		let content_type = request
 			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
@@ -355,27 +344,12 @@ impl Component {
 		}
 
 		// Post the object batch.
-		let output = self
-			.post_object_batch(session, arg)
+		self.post_object_batch(session, arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to post the object batch"))?;
 
 		// Create the response.
-		match accept
-			.as_ref()
-			.map(|accept| (accept.type_(), accept.subtype()))
-		{
-			None | Some((mime::STAR, mime::STAR) | (mime::APPLICATION, mime::JSON)) => (),
-			Some((type_, subtype)) => {
-				return Err(tg::error!(argument, %type_, %subtype, "invalid accept type"));
-			},
-		}
-
-		let response = http::Response::builder()
-			.json(output)
-			.map_err(|error| tg::error!(!error, "failed to serialize the response"))?
-			.unwrap()
-			.boxed_body();
+		let response = http::Response::builder().empty().unwrap().boxed_body();
 
 		Ok(response)
 	}

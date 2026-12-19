@@ -186,7 +186,7 @@ class Error(Object, Exception):
 
     def to_data_or_id(self) -> ErrorData | str:
         if self.state.stored:
-            return self.to_referent().to_data_string()
+            return self.id
         return self.to_data()
 
     def _encode(self, value):
@@ -247,7 +247,7 @@ class Error(Object, Exception):
     @classmethod
     def from_data(cls, data: ErrorData | str) -> Self:
         return (
-            cls.with_referent(Referent.from_data_string(data))
+            cls.with_id(data)
             if isinstance(data, str)
             else cls.with_object(ErrorObject.from_data(data))
         )

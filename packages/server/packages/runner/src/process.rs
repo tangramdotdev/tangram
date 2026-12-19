@@ -38,7 +38,7 @@ mod stdio;
 #[cfg(test)]
 mod tests;
 
-type CommandFuture = Shared<BoxFuture<'static, tg::Result<tg::process::data::Command>>>;
+type CommandFuture = Shared<BoxFuture<'static, tg::Result<tg::command::Data>>>;
 type ControlConnection = (
 	tg::process::control::Header,
 	BoxStream<'static, tg::Result<tg::control::Event<tg::process::control::ServerMessage>>>,
@@ -105,7 +105,7 @@ struct FinishProcessRunArg {
 	index_receiver: tokio::sync::oneshot::Receiver<()>,
 	location: tg::Location,
 	log_buffered_receiver: tokio::sync::oneshot::Receiver<tg::Result<()>>,
-	log_task: Option<Task<tg::Result<Option<tg::Referent<tg::blob::Id>>>>>,
+	log_task: Option<Task<tg::Result<Option<tg::blob::Id>>>>,
 	outcome_sync: tokio::sync::oneshot::Sender<()>,
 	processes: Arc<tangram_server_process_core::Processes>,
 	ready_receiver: tokio::sync::oneshot::Receiver<()>,
@@ -138,7 +138,7 @@ struct FinishProcessTaskArg {
 
 struct IndexProcessTaskArg<'a> {
 	boot: &'a Boot,
-	command: tg::Referent<tg::Either<Box<tg::process::data::Command>, tg::command::Id>>,
+	command: tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
 	command_data: CommandFuture,
 	data: tg::process::Data,
 	id: &'a tg::process::Id,
@@ -194,7 +194,7 @@ struct Outcome {
 }
 
 struct RunProcessArg {
-	command: tg::process::data::Command,
+	command: tg::command::Data,
 	guest_url: tangram_uri::Uri,
 	id: tg::process::Id,
 	process_stopper: Stopper,
@@ -357,15 +357,7 @@ impl Component {
 		data.started_at
 			.get_or_insert_with(|| session.server.clock.unix_timestamp());
 		data.status = tg::process::Status::Started;
-		let mut state = tg::process::State::try_from_data(data)?;
-		let mut command_options = options.clone();
-
-		command_options.location = Some(if id.is_none() {
-			tg::Location::Local(tg::location::Local::default())
-		} else {
-			location.clone()
-		});
-		state.command.options = command_options;
+		let state = tg::process::State::try_from_data(data)?;
 		let process_stopper = Stopper::new();
 		let (requests_sender, requests_receiver) = tokio::sync::oneshot::channel::<
 			futures::stream::BoxStream<
@@ -635,13 +627,8 @@ impl Component {
 			let server = session.server.clone();
 			async move {
 				let command = match command.node {
-					tg::Either::Left(mut data) => {
-						data.inherit_location(&command.options);
-						return Ok(*data);
-					},
-					tg::Either::Right(id) => {
-						tg::Command::with_referent(tg::Referent::new(id, command.options))
-					},
+					tg::Either::Left(data) => return Ok(*data),
+					tg::Either::Right(id) => tg::Command::with_id(id),
 				};
 				// Check whether the command is available locally.
 				let command_id: tg::object::Id = command.id().into();
@@ -657,13 +644,11 @@ impl Component {
 				let session = if local { command_session } else { session };
 
 				// Load the command.
-				let data = command
+				let command = command
 					.data_with_instance(&session)
 					.await
 					.map_err(|error| tg::error!(!error, "failed to get the command data"))?;
 
-				let options = command.to_referent().options;
-				let command = tg::process::data::Command::with_command_data(data, &options);
 				Ok(command)
 			}
 			.instrument(tracing::debug_span!("process.command", process = %id))
@@ -1298,7 +1283,7 @@ impl Component {
 
 		// Store the error.
 		let (mut error, error_code) = if let Some(error) = &outcome.error {
-			let error = error.to_data_or_id().map_right(|_| error.to_referent());
+			let error = error.to_data_or_id();
 			let error_code = match &error {
 				tg::Either::Left(data) => data.code,
 				tg::Either::Right(_) => None,
@@ -1371,10 +1356,7 @@ impl Component {
 					.server
 					.components
 					.process
-					.store_process_error(
-						session,
-						error.to_data_or_id().map_right(|_| error.to_referent()),
-					)
+					.store_process_error(session, error.to_data_or_id())
 					.await;
 				data.set_error(Some(error));
 				exit = 1;
@@ -1383,7 +1365,7 @@ impl Component {
 			},
 		};
 		data.finished_at = Some(session.server.clock.unix_timestamp());
-		data.set_output(outcome.output.as_ref().map(tg::Value::to_data));
+		data.output = outcome.output.as_ref().map(tg::Value::to_data);
 		data.status = tg::process::Status::Finished;
 		tangram_server_process_common::validate_process_data(&data)?;
 		tracing::info!(exit, process = %id, sandbox = state.sandbox.as_ref().map(ToString::to_string), "collected the process output");
@@ -1509,7 +1491,7 @@ impl Component {
 				session,
 				tangram_index::runner::push::Priority::ShortcutCommand,
 				location.clone(),
-				objects,
+				objects.into_iter().map(tg::Referent::with_node).collect(),
 			)
 			.await?;
 
@@ -1557,17 +1539,17 @@ impl Component {
 	fn process_control_outcome_objects(
 		data: &tg::process::Data,
 	) -> Vec<tg::Referent<tg::object::Id>> {
-		let mut objects = Vec::new();
-		if let Some(output) = data.output_with_location() {
-			output.child_referents(&mut objects);
+		let mut objects = std::collections::BTreeSet::new();
+		if let Some(output) = &data.output {
+			output.children(&mut objects);
 		}
-		if let Some(tg::Either::Right(error)) = data.error_with_location() {
-			objects.push(error.map(tg::object::Id::Error));
+		if let Some(tg::Either::Right(error)) = &data.error {
+			objects.insert(error.clone().into());
 		}
 		if let Some(log) = &data.log {
-			objects.push(log.clone().map(tg::object::Id::from));
+			objects.insert(log.clone().into());
 		}
-		objects
+		objects.into_iter().map(tg::Referent::with_node).collect()
 	}
 
 	#[tracing::instrument(name = "process.index", level = "debug", skip_all, fields(process = %arg.id), err(level = "debug"))]
@@ -1708,7 +1690,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: WriteProcessLogTaskArg,
-	) -> tg::Result<Option<tg::Referent<tg::blob::Id>>> {
+	) -> tg::Result<Option<tg::blob::Id>> {
 		let WriteProcessLogTaskArg {
 			id,
 			location,
@@ -1967,7 +1949,7 @@ impl Component {
 		let roots = command
 			.objects()
 			.into_iter()
-			.map(|resource| (resource.map(Into::into), permissions));
+			.map(|resource| (tg::Referent::with_node(resource.into()), permissions));
 		let source = tg::Principal::Process(parent.unwrap_or(id).clone());
 		let command_captures = session
 			.server
@@ -1993,13 +1975,7 @@ impl Component {
 			cached: false,
 			captures,
 			children: None,
-			command: Some(
-				data.command
-					.objects()
-					.into_iter()
-					.map(|object| object.node)
-					.collect(),
-			),
+			command: Some(data.command.objects()),
 			command_id: command_id.into(),
 			data: Some(data.clone()),
 			error: None,
@@ -2171,13 +2147,13 @@ impl Component {
 				.or_insert_with(|| sandbox.host_scratch_path().to_string_lossy().into_owned());
 
 			// Render the executable.
-			let executable = if let Some(artifact) = &command.executable.node.artifact {
+			let executable = if let Some(artifact) = &command.executable.artifact {
 				let mut path = guest_store_path.join(artifact.to_string());
-				if let Some(executable_path) = &command.executable.node.path {
+				if let Some(executable_path) = &command.executable.path {
 					path.push(executable_path);
 				}
 				path
-			} else if let Some(path) = &command.executable.node.path {
+			} else if let Some(path) = &command.executable.path {
 				path.clone()
 			} else {
 				return Err(tg::error!("invalid executable"));
@@ -2309,14 +2285,14 @@ impl Component {
 	async fn write_process_stdin_blob(
 		&self,
 		session: &Session,
-		blob: Option<&tg::Referent<tg::blob::Id>>,
+		blob: Option<&tg::blob::Id>,
 		sandbox: &tangram_sandbox::Sandbox,
 		sandbox_process: &tangram_sandbox::Process,
 	) -> tg::Result<()> {
 		let Some(blob) = blob else {
 			return Ok(());
 		};
-		let blob = tg::Blob::with_referent(blob.clone());
+		let blob = tg::Blob::with_id(blob.clone());
 		let reader = blob
 			.read_with_instance(session, tg::read::Options::default())
 			.await
@@ -2461,10 +2437,10 @@ impl Component {
 				} else {
 					let string = String::from_utf8(bytes)
 						.map_err(|error| tg::error!(!error, "failed to decode the error xattr"))?;
-					let referent = string
+					let id = string
 						.parse()
 						.map_err(|error| tg::error!(!error, "failed to parse the error xattr"))?;
-					tg::Error::with_referent(referent)
+					tg::Error::with_id(id)
 				};
 				outcome.error = Some(error);
 			}
@@ -2513,7 +2489,7 @@ impl Component {
 					|error| tg::error!(!error, path = %path.display(), "failed to remove the output"),
 				)?;
 			}
-			let artifact = tg::Artifact::with_referent(checkin_output.artifact);
+			let artifact = tg::Artifact::with_id(checkin_output.artifact.node);
 			let value = artifact.into();
 			outcome.output = Some(value);
 		}
@@ -2564,7 +2540,7 @@ impl Component {
 	async fn checkout_process_artifacts(
 		&self,
 		session: &Session,
-		command: &tg::process::data::Command,
+		command: &tg::command::Data,
 		sandbox: &tg::sandbox::Id,
 		progress: tokio::sync::mpsc::UnboundedSender<Bytes>,
 		stderr: &tg::process::Stdio,
@@ -2573,11 +2549,8 @@ impl Component {
 		let artifacts = command
 			.objects()
 			.into_iter()
-			.filter_map(|object| {
-				let id = object.node.try_into().ok()?;
-				let artifact = tg::Referent::new(id, object.options);
-				Some(artifact)
-			})
+			.filter_map(|object| object.try_into().ok())
+			.map(tg::Referent::with_node)
 			.collect::<Vec<tg::Referent<tg::artifact::Id>>>();
 
 		let state = session
@@ -2687,8 +2660,8 @@ fn render_value_string(
 ) -> tg::Result<String> {
 	match value {
 		tg::value::Data::String(string) => Ok(string.clone()),
-		tg::value::Data::Object(object) if object.node.is_artifact() => {
-			let artifact: tg::artifact::Id = object.node.clone().try_into().unwrap();
+		tg::value::Data::Object(object) if object.is_artifact() => {
+			let artifact: tg::artifact::Id = object.clone().try_into().unwrap();
 			Ok(store_path
 				.join(artifact.to_string())
 				.to_string_lossy()
@@ -2697,7 +2670,7 @@ fn render_value_string(
 		tg::value::Data::Template(template) => template.try_render(|component| match component {
 			tg::template::data::Component::String(string) => Ok(string.clone().into()),
 			tg::template::data::Component::Artifact(artifact) => Ok(store_path
-				.join(artifact.node.to_string())
+				.join(artifact.to_string())
 				.to_str()
 				.unwrap()
 				.to_owned()

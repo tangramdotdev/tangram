@@ -20,7 +20,7 @@ impl Cli {
 				.object()
 				.map(|object| object.unwrap_error())
 			else {
-				let mut referent = error_handle.to_referent();
+				let mut referent = tg::Referent::with_node(error_handle.id());
 				referent.inherit(&error_referent);
 				let color = tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO);
 				let string = Self::format_referent(&referent, color);
@@ -172,7 +172,7 @@ impl Cli {
 			} {
 				error
 			} else {
-				let mut referent = error_referent.node().to_referent();
+				let mut referent = tg::Referent::with_node(error_referent.node().id());
 				referent.inherit(&error_referent);
 				let color = tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO);
 				let string = Self::format_referent(&referent, color);

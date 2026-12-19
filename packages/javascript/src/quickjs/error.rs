@@ -31,20 +31,15 @@ pub fn to_exception<'javascript>(
 				.map_err(|error| tg::error!(!error, "failed to call Tangram.Error.fromData"))?;
 			Ok(exception)
 		},
-		tg::Either::Right(_) => {
-			let with_referent = error_constructor
-				.get::<_, qjs::Function>("withReferent")
-				.unwrap();
-			let referent = error.to_referent();
-			let referent = Serde(&referent).into_js(ctx).map_err(|error| {
-				tg::error!(
-					!error,
-					"failed to serialize the error referent to JavaScript"
-				)
+		tg::Either::Right(id) => {
+			let with_id = error_constructor.get::<_, qjs::Function>("withId").unwrap();
+
+			let id = Serde(&id).into_js(ctx).map_err(|error| {
+				tg::error!(!error, "failed to serialize the error id to JavaScript")
 			})?;
-			let exception = with_referent
-				.call((referent,))
-				.map_err(|error| tg::error!(!error, "failed to call Tangram.Error.withReferent"))?;
+			let exception = with_id
+				.call((id,))
+				.map_err(|error| tg::error!(!error, "failed to call Tangram.Error.withId"))?;
 			Ok(exception)
 		},
 	}
@@ -190,7 +185,6 @@ pub fn from_exception<'javascript>(
 		.filter(|value| !value.is_null() && !value.is_undefined())
 		.and_then(|cause| from_exception(state, ctx, &cause))
 		.map(|error| {
-			let options = error.to_referent().options;
 			let node = error
 				.to_data_or_id()
 				.map_left(|data| {
@@ -202,7 +196,7 @@ pub fn from_exception<'javascript>(
 					}))
 				})
 				.map_right(|id| Box::new(tg::Error::with_id(id)));
-			tg::Referent::new(node, options)
+			tg::Referent::with_node(node)
 		});
 
 	Some(tg::Error::with_object(tg::error::Object {

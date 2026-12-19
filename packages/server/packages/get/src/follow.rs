@@ -173,7 +173,9 @@ impl Component {
 				output = event_output;
 			}
 		}
-		if let Some(output) = &mut output {
+		if reference.options().get.is_none()
+			&& let Some(output) = &mut output
+		{
 			output.referent.options.location = Some(source.clone());
 		}
 
@@ -231,7 +233,9 @@ impl Component {
 		{
 			let mut output = response.output;
 
-			if let Some(output) = &mut output {
+			if reference.options().get.is_none()
+				&& let Some(output) = &mut output
+			{
 				let location = tg::Location::Remote(remote.clone());
 				output.referent.options.location = Some(location.clone());
 			}
@@ -263,7 +267,9 @@ impl Component {
 			.put_cached_remote_response(session, &remote.name, &request, &response)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
-		if let Some(output) = &mut output {
+		if reference.options().get.is_none()
+			&& let Some(output) = &mut output
+		{
 			let location = tg::Location::Remote(remote);
 			output.referent.options.location = Some(location.clone());
 		}

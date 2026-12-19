@@ -58,7 +58,7 @@ checkpoint unwatch $abandoned
 # The process shows the failure that the scheduler recorded, because the runner answers no request for a process of a boot that it abandoned.
 let data = tg --url $url --token $root_token process get $process | from json
 assert equal $data.status finished "the process should be finished"
-assert equal $data.error?.node?.message? "heartbeat expired" "the process should show the scheduler's failure"
+assert equal $data.error?.message? "heartbeat expired" "the process should show the scheduler's failure"
 
 # The runner's own server shows the process failed and the sandbox stopped, because the runner records the end of a boot that it abandoned in its server's copies of the remote's records.
 let local = tg --url $runner.url --token $root_token process get $process | from json
@@ -82,5 +82,5 @@ checkpoint unwatch $connect
 tg --url $url --token $root_token index
 let data = tg --url $url --token $root_token process get $process | from json
 assert equal $data.status finished "the process should stay finished"
-assert equal $data.error?.node?.message? "heartbeat expired" "the process should keep the scheduler's failure"
+assert equal $data.error?.message? "heartbeat expired" "the process should keep the scheduler's failure"
 assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the sandbox should be stopped"

@@ -21,23 +21,6 @@ impl Graph {
 		Self::builder().nodes(nodes).build()
 	}
 
-	pub fn try_with_referent<T>(referent: tg::Referent<T>) -> std::result::Result<Self, T::Error>
-	where
-		T: TryInto<Id>,
-	{
-		let referent = referent.try_map(TryInto::try_into)?;
-
-		Ok(Self::with_referent(referent))
-	}
-
-	#[must_use]
-	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
-		let graph = Self::with_id(referent.node);
-		graph.state().set_location(referent.options.location);
-
-		graph
-	}
-
 	#[must_use]
 	pub fn with_id(id: Id) -> Self {
 		Self::with_state(tg::object::State::with_id(id))
@@ -61,16 +44,6 @@ impl Graph {
 	#[must_use]
 	pub fn id(&self) -> Id {
 		self.state.id().try_into().unwrap()
-	}
-
-	#[must_use]
-	pub fn to_referent(&self) -> tg::Referent<Id> {
-		let options = tg::referent::Options {
-			location: self.state.location(),
-			..tg::referent::Options::default()
-		};
-
-		tg::Referent::new(self.id(), options)
 	}
 
 	pub async fn object(&self) -> tg::Result<Arc<Object>> {
@@ -199,7 +172,7 @@ impl Graph {
 						.children
 						.iter()
 						.rev()
-						.map(|child| graph.child_graph(&child.graph));
+						.map(|child| child.graph.clone());
 					stack.extend(children);
 				},
 			}
@@ -240,7 +213,7 @@ impl Graph {
 			for child in &branch.children {
 				let count = child.count.to_usize().unwrap();
 				if offset < count {
-					child_graph = Some(graph.child_graph(&child.graph));
+					child_graph = Some(child.graph.clone());
 					break;
 				}
 				offset -= count;
@@ -284,7 +257,6 @@ impl Graph {
 	{
 		let edge = self.get_edge_with_instance(instance, index).await?;
 		let artifact = tg::Artifact::with_edge(edge)?;
-		artifact.inherit_location(self.state.location().as_ref());
 
 		Ok(artifact)
 	}
@@ -305,14 +277,6 @@ impl Graph {
 		});
 
 		Ok(edge)
-	}
-
-	/// Get a child graph of a branch, inheriting this graph's location.
-	fn child_graph(&self, child: &Self) -> Self {
-		let child = child.clone();
-		child.state.inherit_location(self.state.location().as_ref());
-
-		child
 	}
 }
 

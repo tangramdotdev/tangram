@@ -28,16 +28,16 @@ pub fn organization(data: &tg::organization::Data) -> Table {
 pub fn process(data: &tg::process::Data) -> tg::Result<Table> {
 	let command = match &data.command.node {
 		tg::Either::Left(command) => {
-			let object = tg::command::Object::try_from_data(command.to_command_data())?;
+			let object = tg::command::Object::try_from_data(command.as_ref().clone())?;
 			Cell::tgon(tg::Command::with_object(object).into())
 		},
 		tg::Either::Right(id) => Cell::id(id),
 	};
 	let output = match &data.output {
-		Some(output) => Cell::tgon(tg::Value::try_from_data(output.node.clone())?),
+		Some(output) => Cell::tgon(tg::Value::try_from_data(output.clone())?),
 		None => Cell::empty(),
 	};
-	let error = match data.error.as_ref().map(|error| &error.node) {
+	let error = match data.error.as_ref() {
 		Some(tg::Either::Left(error)) => Cell::tgon(tg::Error::try_from((**error).clone())?.into()),
 		Some(tg::Either::Right(id)) => Cell::id(id),
 		None => Cell::empty(),

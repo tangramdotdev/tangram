@@ -134,21 +134,11 @@ pub fn module_file(graphs: &Graphs, module: &tg::module::Data) -> tg::Result<tg:
 		tg::graph::Edge::Object(object) => object
 			.try_unwrap_file()
 			.map_err(|_| tg::error!("expected a python module file"))?,
-		tg::graph::Edge::Pointer(pointer) => {
-			pointer
-				.graph
-				.state()
-				.set_location(module.referent.options.location.clone());
-
-			tg::Artifact::with_pointer(pointer)
-				.try_unwrap_file()
-				.map_err(|_| tg::error!("expected a python module file"))?
-		},
+		tg::graph::Edge::Pointer(pointer) => tg::Artifact::with_pointer(pointer)
+			.try_unwrap_file()
+			.map_err(|_| tg::error!("expected a python module file"))?,
 		tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 	};
-
-	file.state()
-		.set_location(module.referent.options.location.clone());
 	Ok(file)
 }
 
@@ -884,9 +874,6 @@ async fn directory_member(
 			.map_err(|_| tg::error!("expected a directory"))?,
 		tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 	};
-	directory
-		.state()
-		.set_location(module.referent.options.location.clone());
 
 	let path = tangram_util::path::normalize(path);
 	if path.is_absolute() || path.starts_with("..") {

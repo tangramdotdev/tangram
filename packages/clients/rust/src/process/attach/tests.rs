@@ -183,7 +183,7 @@ async fn spawn_metadata_uses_native_types() {
 			],
 			"cwd": "/tmp",
 			"env": {"EXAMPLE": {"kind": "value", "value": true}},
-			"executable": {"node": {"path": "/bin/echo"}},
+			"executable": {"path": "/bin/echo"},
 			"host": "aarch64-darwin",
 			"user": "test"
 		}},
@@ -288,9 +288,7 @@ fn responses_preserve_errors_and_optional_null_outputs() {
 	let errors = [
 		None,
 		Some(tg::Either::Left(error)),
-		Some(tg::Either::Right(tg::Referent::with_node(
-			tg::error::Id::new(b"error"),
-		))),
+		Some(tg::Either::Right(tg::error::Id::new(b"error"))),
 	];
 	for error in errors {
 		for value in [None, Some(tg::value::Data::Null)] {

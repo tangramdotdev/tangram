@@ -48,7 +48,7 @@ pub(super) struct SandboxArg {
 
 struct SpawnProcessLocalCreateProcessArg<'a> {
 	cacheable: bool,
-	command: &'a tg::Referent<tg::Either<Box<tg::process::data::Command>, tg::command::Id>>,
+	command: &'a tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
 	host: &'a str,
 	parent_sandbox: Option<&'a tg::sandbox::Id>,
 	runner_derives_id: bool,
@@ -69,7 +69,7 @@ impl Output {
 		if !self.data.status.is_finished() {
 			return Ok(None);
 		}
-		let error = self.data.error_with_location();
+		let error = self.data.error();
 		let exit = self
 			.data
 			.exit
@@ -78,7 +78,7 @@ impl Output {
 			checksum: self.data.checksum.actual.clone(),
 			error,
 			exit,
-			output: self.data.output_with_location(),
+			output: self.data.output.clone(),
 		}))
 	}
 }
@@ -393,7 +393,7 @@ impl Component {
 		command: &tg::Referent<tg::command::Id>,
 	) -> tg::Result<(
 		String,
-		tg::Referent<tg::Either<Box<tg::process::data::Command>, tg::command::Id>>,
+		tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
 	)> {
 		let (host, node) = match &arg.command.node {
 			tg::Either::Left(command_arg) => {
@@ -401,11 +401,11 @@ impl Component {
 					.host
 					.clone()
 					.ok_or_else(|| tg::error!("expected a resolved host"))?;
-				let command = tg::process::data::Command::new(command_arg.clone(), host.clone());
+				let command = tg::command::Data::with_spawn_arg(command_arg.clone(), host.clone());
 				(host, tg::Either::Left(Box::new(command)))
 			},
 			tg::Either::Right(id) => {
-				let command = tg::Command::with_referent(command.clone());
+				let command = tg::Command::with_id(command.node.clone());
 				self.spawn_process_load_command(session, &command).await?;
 				let data = command.data_with_instance(session).await?;
 				(data.host, tg::Either::Right(id.clone()))
@@ -434,9 +434,9 @@ impl Component {
 		let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
 		if session
 			.verify(
-				tangram_server_core::verify::Arg::new(
-					command.to_referent().map(tg::object::Id::from),
-				)
+				tangram_server_core::verify::Arg::new(tg::Referent::with_node(
+					tg::object::Id::from(command.id()),
+				))
 				.required(permissions)
 				.storage(storage),
 			)
@@ -772,7 +772,7 @@ impl Component {
 			output.children(&mut objects);
 		}
 		if let Some(tg::Either::Right(error)) = &outcome.error {
-			objects.insert(error.node.clone().into());
+			objects.insert(error.clone().into());
 		}
 
 		Self::cache_process_objects(session, &id, objects).await

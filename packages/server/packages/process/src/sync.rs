@@ -27,9 +27,9 @@ impl Component {
 		let sandbox = data.sandbox.clone().map(tg::Principal::Sandbox);
 		for (object, output) in std::iter::zip(objects, outputs) {
 			// The index checks the parent's child list before granting direct permissions.
-			let sandbox = sandbox.as_ref().filter(|_| object.node.is_artifact());
+			let sandbox = sandbox.as_ref().filter(|_| object.is_artifact());
 			for recipient in std::iter::once(&process).chain(sandbox) {
-				let arg = cache::Arg::from_syncs(object.node.clone(), &output.syncs);
+				let arg = cache::Arg::from_syncs(object.clone(), &output.syncs);
 				session.server.cache_permissions(recipient, arg).await;
 			}
 		}
@@ -44,7 +44,7 @@ impl Component {
 	) {
 		let mut objects = BTreeSet::new();
 		if let Some(error) = &data.error {
-			match &error.node {
+			match error {
 				tg::Either::Left(data) => data.children(&mut objects),
 				tg::Either::Right(id) => {
 					objects.insert(id.clone().into());
@@ -52,10 +52,10 @@ impl Component {
 			}
 		}
 		if let Some(log) = &data.log {
-			objects.insert(log.node.clone().into());
+			objects.insert(log.clone().into());
 		}
 		if let Some(output) = &data.output {
-			output.node.children(&mut objects);
+			output.children(&mut objects);
 		}
 		Self::cache_sync_permissions(session, principal, objects, sync).await;
 	}

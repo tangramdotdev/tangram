@@ -1090,7 +1090,7 @@ async fn process_put_preserves_existing_contents() {
 
 	// A regular user cannot change data.log from None to a blob ID.
 	let mut with_log = arg.clone();
-	with_log.data.as_mut().unwrap().log = Some(tg::Referent::with_node(tg::blob::Id::new(b"log")));
+	with_log.data.as_mut().unwrap().log = Some(tg::blob::Id::new(b"log"));
 	assert!(put_process(&index, with_log.clone()).await.is_err());
 
 	// The process's own later ends are accepted and ignored, because the first end to arrive is final.
@@ -1111,7 +1111,7 @@ async fn finished_process_data_is_immutable_for_every_principal() {
 	let log = tg::blob::Id::new(b"log");
 	let mut arg = process_arg(id.clone(), tg::process::Status::Finished);
 	arg.children = Some(Vec::new());
-	arg.data.as_mut().unwrap().log = Some(tg::Referent::with_node(log.clone()));
+	arg.data.as_mut().unwrap().log = Some(log.clone());
 	arg.log = Some(tg::update::Update::Set(log.clone().into()));
 	arg.principal = tg::Principal::Root;
 	put_process(&index, arg.clone()).await.unwrap();
@@ -1132,7 +1132,7 @@ async fn finished_process_data_is_immutable_for_every_principal() {
 		let own = arg.principal == tg::Principal::Process(id.clone());
 		for replacement in [None, Some(tg::blob::Id::new(b"other log"))] {
 			let mut changed = arg.clone();
-			changed.data.as_mut().unwrap().log = replacement.clone().map(tg::Referent::with_node);
+			changed.data.as_mut().unwrap().log = replacement.clone();
 			changed.log = Some(replacement.map(Into::into).into());
 			assert_eq!(put_process(&index, changed).await.is_ok(), own);
 		}
@@ -1146,7 +1146,7 @@ async fn finished_process_data_is_immutable_for_every_principal() {
 	}
 	let (_, data) = index.try_get_process_with_data(&id).await.unwrap().unwrap();
 	let data = data.unwrap();
-	assert_eq!(data.log.unwrap().node, log);
+	assert_eq!(data.log.unwrap(), log);
 	assert_eq!(data.exit, Some(0));
 	assert!(data.status.is_finished());
 }

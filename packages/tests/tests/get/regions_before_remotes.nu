@@ -29,7 +29,7 @@ server stop $remote
 tg --url $region_a.url index
 let output = timeout 20s tg --url $region_a.url get --location='local(b),remote' $process | from json
 assert equal $output.status finished
-assert equal $output.output.options.location 'local(b)'
+assert equal $output.output 'done'
 tg --url $region_a.url index
 let output = timeout 20s tg --url $region_a.url get --location='local(b),remote' $sandbox | from json
 assert equal $output.data.id $sandbox

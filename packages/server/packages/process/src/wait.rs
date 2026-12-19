@@ -354,18 +354,9 @@ impl Component {
 					};
 					return future.await;
 				};
-				if let Some(mut outcome) = outcome {
+				if let Some(outcome) = outcome {
 					Self::cache_process_outcome_permissions(session, id, permissions, &outcome)
 						.await?;
-					// The runner has the outcome locally, but the process still belongs to its original location.
-					if runner.location.is_remote() {
-						let location = tg::Location::Local(tg::location::Local::default());
-						Self::update_outcome_referents_for_location(
-							session,
-							&mut outcome,
-							&location,
-						);
-					}
 					return Ok(Some(outcome));
 				}
 				runner.changed.changed().await.ok();
@@ -383,19 +374,15 @@ impl Component {
 			.ok_or_else(|| tg::error!("expected the exit to be set"))?;
 		let mut outcome = tg::process::outcome::Data {
 			checksum: data.checksum.actual.clone(),
-			error: data.error_with_location(),
+			error: data.error(),
 			exit,
-			output: data.output_with_location(),
+			output: data.output.clone(),
 		};
 
 		if !permissions.contains(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS) {
-			outcome.error = outcome.error.map(|error| match error {
-				tg::Either::Left(error) => tg::Either::Left(error.without_location()),
-				tg::Either::Right(mut error) => {
-					error.options.clear_location();
-					tg::Either::Right(error)
-				},
-			});
+			outcome.error = outcome
+				.error
+				.map(|error| error.map_left(tg::error::Data::without_location));
 		}
 		if !permissions.contains(tg::authorization::permission::process::Set::NODE_OUTPUT_OBJECTS) {
 			outcome.output = outcome.output.map(tg::value::Data::without_location);
@@ -514,7 +501,7 @@ impl Component {
 
 		let arg = tg::process::wait::Arg {
 			lease,
-			location: Some(location.clone().into()),
+			location: Some(location.into()),
 		};
 		let Some(future) = client.try_wait_process_future(process, arg).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to wait for the process"),
@@ -522,8 +509,7 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let future =
-			Self::update_wait_process_referents_for_location(session, future.boxed(), location);
+		let future = future.boxed();
 		Ok(Some((future, region.to_owned())))
 	}
 
@@ -584,11 +570,6 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
 
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-
 		let arg = tg::process::wait::Arg {
 			lease,
 			location: Some(tg::location::Arg(vec![
@@ -603,53 +584,8 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let future =
-			Self::update_wait_process_referents_for_location(session, future.boxed(), location);
+		let future = future.boxed();
 		Ok(Some((future, remote.clone())))
-	}
-
-	fn update_wait_process_referents_for_location(
-		session: &Session,
-		future: BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>,
-		location: tg::Location,
-	) -> BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>> {
-		let session = session.clone();
-		async move {
-			let mut outcome = future.await?;
-			if let Some(outcome) = &mut outcome {
-				Self::update_outcome_referents_for_location(&session, outcome, &location);
-			}
-			Ok(outcome)
-		}
-		.boxed()
-	}
-
-	pub(super) fn update_outcome_referents_for_location(
-		session: &Session,
-		outcome: &mut tg::process::outcome::Data,
-		location: &tg::Location,
-	) {
-		if let Some(error) = &mut outcome.error {
-			match error {
-				tg::Either::Left(error) => {
-					session
-						.server
-						.components
-						.authorization
-						.update_error_data_referents_for_location(error, location);
-				},
-				tg::Either::Right(error) => {
-					error.options.location = Some(location.clone());
-				},
-			}
-		}
-		if let Some(value) = &mut outcome.output {
-			session
-				.server
-				.components
-				.authorization
-				.update_value_data_referents_for_location(value, location);
-		}
 	}
 
 	pub(super) fn attach_wait_process_guard(

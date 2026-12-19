@@ -41,14 +41,6 @@ export class File {
 		return this.#state;
 	}
 
-	/** Get a file with a referent. */
-	static withReferent(referent: tg.Referent<tg.File.Id>): tg.File {
-		let file = tg.File.withId(referent.node);
-		file.state.location = referent.options?.location ?? null;
-
-		return file;
-	}
-
 	/** Get a file with an ID. */
 	static withId(id: tg.File.Id): tg.File {
 		return new tg.File({ id, stored: true });
@@ -195,9 +187,6 @@ export class File {
 	async load(client = tg.client): Promise<tg.File.Object> {
 		let object = await this.#state.load(client);
 		tg.assert(object.kind === "file");
-		if ("index" in object.value) {
-			object.value.graph.state.inheritLocation(this.#state.location);
-		}
 		return object.value;
 	}
 
@@ -233,8 +222,6 @@ export class File {
 				tg.assert(object.contents);
 				contents = object.contents;
 			}
-
-			tg.Object.inheritLocation(contents, this.#state.location);
 
 			return contents;
 		});
@@ -273,12 +260,7 @@ export class File {
 								} else {
 									object = dependency.node;
 								}
-								if (object !== null) {
-									tg.Object.inheritLocation(
-										object,
-										dependency.options?.location ?? this.#state.location,
-									);
-								}
+
 								let value: tg.Referent<tg.Object | null> = {
 									node: object,
 									options: dependency.options ?? {},
@@ -311,12 +293,7 @@ export class File {
 										object = dependency.node;
 									}
 								}
-								if (object !== null) {
-									tg.Object.inheritLocation(
-										object,
-										dependency.options?.location ?? this.#state.location,
-									);
-								}
+
 								let value: tg.Referent<tg.Object | null> = {
 									node: object,
 									options: dependency.options ?? {},

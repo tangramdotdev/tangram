@@ -45,12 +45,11 @@ class Object:
     Batch: ClassVar[type[ObjectBatch]]
     Put: ClassVar[type[ObjectPut]]
 
-    def __init__(self, value=None, *, id=None, location=None):
+    def __init__(self, value=None, *, id=None):
         if value is None and id is None:
             raise ValueError("missing object value or ID")
         self._id = id
         self._value = value
-        self._location = deepcopy(location)
 
         self._stored = id is not None
         self._loading: asyncio.Task | None = None
@@ -59,14 +58,6 @@ class Object:
     @property
     def _object_kind(self):
         return self.kind
-
-    @property
-    def location(self):
-        return self._location
-
-    @location.setter
-    def location(self, value):
-        self._location = value
 
     @property
     def id(self) -> str:
@@ -88,11 +79,6 @@ class Object:
     @classmethod
     def assert_(cls, value: builtins.object) -> None:
         cls.expect(value)
-
-    @staticmethod
-    def inherit_location(object_, location):
-        if object_.state.location is None:
-            object_.state.location = location
 
     @classmethod
     def with_id(cls, id: str) -> Self:
@@ -117,13 +103,6 @@ class Object:
         if type_ is None or (cls is not Object and cls is not type_):
             raise ValueError(f"invalid object id: {id}")
         return cast(Self, type_(id=id))
-
-    @classmethod
-    def with_referent(cls, referent: Referent) -> Self:
-        value = cls.with_id(referent.node)
-        value._location = (referent.options or {}).get("location")
-
-        return value
 
     @classmethod
     def with_object(cls, value) -> Self:
@@ -167,14 +146,6 @@ class Object:
         if self._stored:
             self._value = None
 
-    def to_referent(self) -> Referent:
-        return Referent(
-            self.id,
-            {
-                "location": self.state.location,
-            },
-        )
-
     def to_data(self):
         if self._value is None:
             raise ValueError("the object has not been loaded")
@@ -195,7 +166,7 @@ class Object:
     async def _load(self, client: Client | None):
         if client is None:
             from .client import client
-        output = await client.get_object(self.id, location=self._location)
+        output = await client.get_object(self.id)
         if output["data"]["kind"] != self._object_kind:
             raise ValueError("unexpected object kind")
 
@@ -212,10 +183,7 @@ class Object:
     @tg.property
     async def children(self, client: Client | None = None) -> list[Object]:
         await self.load(client)
-        children = self._children()
-        for child in children:
-            child.state.inherit_location(self._location)
-        return children
+        return self._children()
 
     def _children(self):
         return objects(self._value)
@@ -249,7 +217,6 @@ class ObjectState:
                 object_ = Object.with_id(arg["id"])
             object_._id = arg.get("id")
             object_._stored = arg.get("stored", False)
-            object_._location = deepcopy(arg.get("location"))
 
         self._object = object_
 
@@ -280,17 +247,6 @@ class ObjectState:
         self._object._stored = value
 
     @property
-    def location(self):
-        return deepcopy(self._object._location)
-
-    @location.setter
-    def location(self, value):
-        self._object._location = deepcopy(value)
-
-    def inherit_location(self, location):
-        Object.inherit_location(self._object, location)
-
-    @property
     def kind(self):
         return self._object._object_kind
 
@@ -303,10 +259,7 @@ class ObjectState:
             raise ValueError("the object state cannot start a store promise")
         self._object._storing = promise
 
-    def finish_store(self, referent):
-        if self.id != referent.node:
-            raise ValueError("invalid object batch output")
-        self.location = (referent.options or {}).get("location")
+    def finish_store(self):
         self.stored = True
 
     def clear_store_promise(self, promise):
@@ -667,26 +620,18 @@ class ObjectBatch:
     class Object(TypedDict):
         id: str
         data: ObjectData
-        children: NotRequired[list[Referent] | None]
 
     class Arg(TypedDict):
         objects: list[ObjectBatch.Object]
         location: NotRequired[str | dict[str, builtins.object] | None]
         public: NotRequired[bool]
 
-    class Output(TypedDict):
-        objects: list[Referent]
-
 
 class ObjectPut:
     class Arg(TypedDict):
         data: ObjectData
-        children: NotRequired[list[Referent] | None]
         location: NotRequired[str | dict[str, builtins.object] | None]
         public: NotRequired[bool]
-
-    class Output(TypedDict):
-        object: Referent
 
 
 Object.Get = ObjectGet

@@ -13,7 +13,7 @@ let path = artifact {
 				yield tg.encoding.utf8.encode("world");
 			}
 			const output = await tg.client.write({}, input());
-			return await tg.Blob.withReferent(output.blob).text;
+			return await tg.Blob.withId(output.blob).text;
 		}
 	'
 }

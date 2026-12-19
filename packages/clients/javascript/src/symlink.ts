@@ -32,14 +32,6 @@ export class Symlink {
 		return this.#state;
 	}
 
-	/** Get a symlink with a referent. */
-	static withReferent(referent: tg.Referent<tg.Symlink.Id>): tg.Symlink {
-		let symlink = tg.Symlink.withId(referent.node);
-		symlink.state.location = referent.options?.location ?? null;
-
-		return symlink;
-	}
-
 	/** Get a symlink with an ID. */
 	static withId(id: tg.Symlink.Id): tg.Symlink {
 		return new tg.Symlink({ id, stored: true });
@@ -172,9 +164,6 @@ export class Symlink {
 	async load(client = tg.client): Promise<tg.Symlink.Object> {
 		let object = await this.#state.load(client);
 		tg.assert(object.kind === "symlink");
-		if ("index" in object.value) {
-			object.value.graph.state.inheritLocation(this.#state.location);
-		}
 		return object.value;
 	}
 
@@ -232,9 +221,6 @@ export class Symlink {
 				} else {
 					artifact = object.artifact;
 				}
-			}
-			if (artifact !== null) {
-				tg.Object.inheritLocation(artifact, this.#state.location);
 			}
 			return artifact;
 		});

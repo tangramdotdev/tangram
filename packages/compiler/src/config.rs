@@ -320,8 +320,6 @@ where
 					.map_err(|_| tg::error!("expected the config to be a file"))?,
 				tg::graph::Edge::Pointer(pointer) => tg::File::with_pointer(pointer),
 			};
-			file.state()
-				.set_location(module.referent.options.location.clone());
 
 			Some(file.dependencies_with_instance(instance).await?)
 		},
@@ -411,9 +409,6 @@ where
 						.map_err(|_| tg::error!("expected the runtime to be a directory"))?,
 					tg::graph::Edge::Pointer(pointer) => tg::Directory::with_pointer(pointer),
 				};
-				directory
-					.state()
-					.set_location(package.referent.options.location.clone());
 
 				let Some(edge) = directory
 					.try_get_entry_edge_with_instance(instance, &name)

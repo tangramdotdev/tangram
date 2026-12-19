@@ -55,13 +55,7 @@ impl Component {
 			cached: false,
 			captures,
 			children: None,
-			command: Some(
-				data.command
-					.objects()
-					.into_iter()
-					.map(|object| object.node)
-					.collect(),
-			),
+			command: Some(data.command.objects()),
 			command_id: data.command.command_id()?.into(),
 			data: Some(data),
 			error: None,
@@ -109,7 +103,7 @@ impl Component {
 			.command
 			.objects()
 			.into_iter()
-			.map(|root| root.map(Into::into))
+			.map(|root| tg::Referent::with_node(root.into()))
 			.collect();
 		let captures = session
 			.server
@@ -142,7 +136,7 @@ impl Component {
 		data.children.get_or_insert_default();
 		data.exit = Some(1);
 		data.finished_at = Some(server.clock.unix_timestamp());
-		data.set_error(Some(error.map_right(tg::Referent::with_node)));
+		data.set_error(Some(error));
 		data.started_at = None;
 		data.status = tg::process::Status::Finished;
 		let mut context = server.context.clone();
