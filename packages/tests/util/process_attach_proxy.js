@@ -88,7 +88,7 @@ server.on("stream", (stream, headers) => {
 	});
 	stream.on("error", () => request.destroy());
 	stream.on("close", () => request.destroy());
-	request.flushHeaders();
+	if (headers[":method"] !== "GET") request.flushHeaders();
 	stream.pipe(request);
 });
 server.listen(Number(port), "127.0.0.1", () => writeFileSync(ready, "ready"));
