@@ -1279,6 +1279,11 @@ impl Component {
 					index_checkout_args.push(tangram_index::checkout::put::Arg {
 						dependencies,
 						id: artifact.clone().into(),
+						pointer: node
+							.edge
+							.as_ref()
+							.and_then(|edge| edge.try_unwrap_pointer_ref().ok())
+							.cloned(),
 						put: uuid::Uuid::now_v7().into_bytes(),
 						replace: false,
 						touched_at,

@@ -18,9 +18,9 @@ let path = tg --token $alice.token checkout $id | str trim
 let output = tg --token $bob.token get --bytes $id | complete
 failure $output 'Bob should not be able to read the file'
 
-# Checkin requires the same access as reading by ID.
-let output = tg --token $bob.token checkin $path | complete
-failure $output 'Bob should not be able to check in the checkout'
+# Recognizing the checkout ID does not grant Bob access to the file.
+assert equal (tg --token $bob.token checkin $path | referent node) $id
+failure (tg --token $bob.token get --bytes $id | complete) 'Bob should not be able to read the file after checkin'
 let output = tg --token $alice.token checkin $path | complete
 success $output
 snapshot $output.stderr ''

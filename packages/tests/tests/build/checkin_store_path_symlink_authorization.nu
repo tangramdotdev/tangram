@@ -20,7 +20,7 @@ let path = artifact {
 			const directory = await tg.directory({});
 			for (const input of [tg.symlink({ artifact: directory }), tg.symlink(secret)]) {
 				const output = await tg.build`
-					if tg checkin "\${INPUT%/*}/${secret}" > ${tg.output} 2>&1; then
+					if tg checkin --public "\${INPUT%/*}/${secret}" > ${tg.output} 2>&1; then
 						exit 1
 					fi
 				`.env({ INPUT: input }).then(tg.File.expect);
@@ -31,4 +31,4 @@ let path = artifact {
 }
 
 let output = tg build $path --arg-string $secret | complete
-success $output "the process must not check in an unrelated directory through a symlink"
+success $output "the process must not publish an unrelated directory through a symlink"

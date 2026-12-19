@@ -1,12 +1,12 @@
 use {
 	crate::{Component, Graph, Variant},
-	futures::TryStreamExt as _,
 	std::{
 		collections::BTreeMap,
 		path::{Path, PathBuf},
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::{Session, authorization::cache, fs::Filesystem},
+	tangram_index::checkout::Index as _,
+	tangram_server_core::{Session, fs::Filesystem, verify},
 };
 
 pub type Paths = BTreeMap<(usize, tg::Reference), tg::graph::data::Edge<tg::object::Id>>;
@@ -57,47 +57,24 @@ impl Component {
 		path: &Path,
 		public: bool,
 	) -> tg::Result<tg::checkin::Output> {
-		// Verify the caller's access to the root.
-		let mut referent = tg::Referent::with_node(id.clone());
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		let mut authorization = session
-			.verify(tangram_server_core::verify::Arg::object_read(
-				referent.clone(),
-			))
-			.await?
-			.check_exhaustion()?;
-		if !authorization.permissions.contains(subtree) {
-			self.checkin_store_path_pull(session, &referent).await?;
-			authorization = session
-				.verify(tangram_server_core::verify::Arg::object_read(
-					referent.clone(),
-				))
-				.await?
-				.check_exhaustion()?;
-			if !authorization.permissions.contains(subtree) {
-				return Err(tg::error!("unauthorized"));
+		// Store the pointer object only if the caller can read the graph it names.
+		if let Some(pointer) = Self::try_get_store_pointer(session, &id).await? {
+			let node = tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Node,
+			);
+			let arg = verify::Arg::object_read(tg::object::Id::from(pointer.graph.clone()));
+			let authorization = session.verify(arg).await?;
+			if authorization.permissions.contains(node) {
+				let pointer = tg::graph::Pointer::try_from_data(pointer)?;
+				let artifact = tg::Artifact::with_pointer(pointer);
+				artifact
+					.store_with_instance(session)
+					.await
+					.map_err(|error| tg::error!(!error, "failed to store the pointer artifact"))?;
 			}
 		}
-		let expiration = authorization.expires_at;
-		let now = session.server.clock.unix_timestamp();
-		let time_to_live = i64::try_from(
-			session
-				.server
-				.config
-				.object
-				.permission_time_to_live
-				.as_secs(),
-		)
-		.map_err(|error| tg::error!(!error, "failed to convert the permission ttl"))?;
-		let expires_at = now
-			.checked_add(time_to_live)
-			.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
-		let expires_at = expiration.map_or(expires_at, |expiration| expiration.min(expires_at));
-		session
-			.cache_permissions(cache::Arg::new(id.clone(), [subtree]).expires_at(expires_at))
-			.await;
+
+		let mut referent = tg::Referent::with_node(id.clone());
 
 		// Resolve the path within the root.
 		if !path.as_os_str().is_empty() {
@@ -116,15 +93,26 @@ impl Component {
 			referent = tg::Referent::with_node(node);
 			referent.options.id = Some(id.into());
 			referent.options.path = Some(path.to_owned());
-			session
-				.cache_permissions(
-					cache::Arg::new(referent.node.clone(), [subtree]).expires_at(expires_at),
-				)
-				.await;
 		}
 
 		// Grant public read access to the resolved artifact.
 		if public {
+			let subtree = tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			);
+			let arg = verify::Arg::new(referent.node.clone()).required(subtree);
+			let authorization = session.verify(arg).await?.check_exhaustion()?;
+			if !authorization.permissions.contains(subtree) {
+				return Err(tg::error!("unauthorized"));
+			}
+			let now = session.server.clock.unix_timestamp();
+			let time_to_live = session.server.config.object.permission_time_to_live;
+			let expires_at = now
+				.checked_add_unsigned(time_to_live.as_secs())
+				.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
+			let expires_at = authorization
+				.expires_at
+				.map_or(expires_at, |expiration| expiration.min(expires_at));
 			let permission = tangram_index::permission::put::Arg {
 				created_at: now,
 				permissions: subtree.into(),
@@ -155,38 +143,23 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn checkin_store_path_pull(
-		&self,
+	async fn try_get_store_pointer(
 		session: &Session,
-		referent: &tg::Referent<tg::artifact::Id>,
-	) -> tg::Result<()> {
-		// Get the configured remote.
-		let remote = session.try_get_default_remote().await?;
-		if remote.is_none() {
-			return Err(tg::error!("unauthorized"));
+		id: &tg::artifact::Id,
+	) -> tg::Result<Option<tg::graph::data::Pointer>> {
+		if let Some(provider) = session
+			.server
+			.try_get_store_provider(session.context.origin)?
+			&& let Some(pointer) = provider.try_get_pointer(id)
+		{
+			return Ok(Some(pointer));
 		}
-		let source = tg::Location::Remote(tg::location::Remote {
-			name: "default".to_owned(),
-			region: None,
-		});
-
-		// Pull the root.
-		let arg = tg::pull::Arg {
-			nodes: vec![referent.clone().map(tg::Id::from)],
-			source: Some(source),
-			..Default::default()
-		};
-		let (_, stream) = session
-			.pull(arg)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to pull the store path"))?;
-		let mut stream = std::pin::pin!(stream);
-		while let Some(event) = stream.try_next().await? {
-			if matches!(event, tg::progress::Event::Output(_)) {
-				return Ok(());
-			}
-		}
-		Err(tg::error!("the pull ended without an output"))
+		let checkout = session
+			.server
+			.index
+			.try_get_checkout(&id.clone().into())
+			.await?;
+		Ok(checkout.and_then(|checkout| checkout.pointer))
 	}
 
 	#[tracing::instrument(level = "trace", skip_all)]
