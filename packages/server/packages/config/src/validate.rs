@@ -8,7 +8,7 @@ impl Config {
 		self.validate_sizes()?;
 		self.validate_sandbox()?;
 		self.validate_pagination()?;
-		self.validate_archive()?;
+		self.validate_backends()?;
 		self.validate_durability()?;
 		self.validate_index()?;
 		self.validate_indexer()?;
@@ -551,8 +551,33 @@ impl Config {
 		Ok(())
 	}
 
-	fn validate_archive(&self) -> tg::Result<()> {
-		// Validate the archive configuration.
+	fn validate_backends(&self) -> tg::Result<()> {
+		// Require shared backends for every role in a multi-server instance.
+		if self.advanced.multi_server {
+			if !matches!(self.database, super::Database::Postgres(_)) {
+				return Err(tg::error!("multi-server mode requires a postgres database"));
+			}
+			if !matches!(self.index, super::Index::Fdb(_)) {
+				return Err(tg::error!("multi-server mode requires an FDB index"));
+			}
+			if !matches!(self.cache, super::Cache::Scylla(_)) {
+				return Err(tg::error!("multi-server mode requires a scylla cache"));
+			}
+			if !matches!(self.messenger, super::Messenger::Nats(_)) {
+				return Err(tg::error!("multi-server mode requires a NATS messenger"));
+			}
+		}
+
+		// Physical checkouts and the VFS both need synchronous cache reads.
+		if self.checkouts && matches!(self.cache, super::Cache::Scylla(_)) {
+			return Err(tg::error!(
+				"checkouts must be disabled with the scylla cache"
+			));
+		}
+		if self.vfs.is_some() && !self.checkouts {
+			return Err(tg::error!("the VFS requires checkouts to be enabled"));
+		}
+
 		if self.archive.is_some() && !matches!(&self.cache, super::Cache::Scylla(_)) {
 			return Err(tg::error!("an archive requires the scylla cache"));
 		}
@@ -561,7 +586,7 @@ impl Config {
 	}
 
 	fn validate_durability(&self) -> tg::Result<()> {
-		// Require durable queues and a durable scheduler on the servers that share state, each on the server that has its role, and reject the memory messenger, which servers cannot share.
+		// Require durability for each role that shares state across servers.
 		if self.advanced.multi_server {
 			if self.roles.contains(&super::Role::Indexer) && !self.indexer.archive_queue.durable {
 				return Err(tg::error!(
@@ -578,12 +603,16 @@ impl Config {
 					"the scheduler must be durable in multi-server mode"
 				));
 			}
-			if matches!(self.messenger, super::Messenger::Memory(_)) {
-				return Err(tg::error!(
-					"the memory messenger is not supported in multi-server mode"
-				));
-			}
 			return Ok(());
+		}
+
+		// Both durable queues must survive a server restart.
+		if matches!(self.cache, super::Cache::Memory(_))
+			&& (self.indexer.archive_queue.durable || self.indexer.index_queue.durable)
+		{
+			return Err(tg::error!(
+				"durable indexer queues require a persistent cache"
+			));
 		}
 
 		// Require a durable index queue for a durable scheduler on a single server, because the scheduler recovers from the index writes that the queue makes durable.
@@ -1052,6 +1081,9 @@ impl Config {
 	}
 
 	fn validate_runner(&self) -> tg::Result<()> {
+		if self.advanced.multi_server && self.roles.contains(&super::Role::Runner) {
+			return Err(tg::error!("the runner role requires single-server mode"));
+		}
 		if self.roles.contains(&super::Role::Runner)
 			&& let Some(name) = &self.runner.remote
 			&& let Some(remote) = self.remotes.as_ref().and_then(|remotes| remotes.get(name))
@@ -1418,6 +1450,95 @@ mod tests {
 	}
 
 	#[test]
+	fn validate_multi_server_roles() {
+		let config = multi_server_config();
+		config.validate().unwrap();
+
+		// Require explicit IDs for the indexer and scheduler roles.
+		let mut indexer = config.clone();
+		indexer.roles = BTreeSet::from([crate::Role::Indexer]);
+		indexer.indexer.archive_queue.durable = true;
+		indexer.indexer.index_queue.durable = true;
+		assert_invalid(&indexer, "indexer ID");
+		indexer.indexer.id = Some(tg::indexer::Id::new());
+		indexer.validate().unwrap();
+
+		let mut scheduler = config.clone();
+		scheduler.roles = BTreeSet::from([crate::Role::Scheduler]);
+		scheduler.scheduler.durable = true;
+		assert_invalid(&scheduler, "scheduler ID");
+		scheduler.scheduler.id = Some(tg::scheduler::Id::new());
+		scheduler.validate().unwrap();
+
+		let mut runner = config.clone();
+		runner.roles.insert(crate::Role::Runner);
+		assert_invalid(&runner, "runner role");
+	}
+
+	#[test]
+	fn validate_multi_server_backends() {
+		let config = multi_server_config();
+		let mut checkouts = config.clone();
+		checkouts.checkouts = true;
+		assert_invalid(&checkouts, "checkouts");
+
+		// Every role needs shared storage, including a server that only serves API requests.
+		for database in [
+			crate::Database::Sqlite(crate::SqliteDatabase::default()),
+			crate::Database::Turso(crate::TursoDatabase::default()),
+		] {
+			let mut local = config.clone();
+			local.database = database;
+			assert_invalid(&local, "postgres");
+		}
+		for cache in [
+			crate::Cache::Fjall(crate::FjallCache::default()),
+			crate::Cache::Lmdb(crate::LmdbCache::default()),
+			crate::Cache::Memory(crate::MemoryCache::default()),
+			crate::Cache::Rocksdb(crate::RocksdbCache::default()),
+		] {
+			let mut local = config.clone();
+			local.cache = cache;
+			assert_invalid(&local, "scylla");
+		}
+		let mut local = config.clone();
+		local.index = crate::Index::Lmdb(crate::LmdbIndex::default());
+		assert_invalid(&local, "FDB");
+		let mut local = config.clone();
+		local.messenger = crate::Messenger::Memory(crate::MemoryMessenger::default());
+		assert_invalid(&local, "NATS");
+	}
+
+	#[test]
+	fn validate_single_server_backends() {
+		// A single server can use shared backends with its own indexer.
+		let mut config = multi_server_config();
+		config.advanced.multi_server = false;
+		assert_invalid(&config, "indexer role");
+		config.roles.insert(crate::Role::Indexer);
+		config.validate().unwrap();
+		config.checkouts = true;
+		assert_invalid(&config, "checkouts");
+		config.checkouts = false;
+		config.vfs = Some(crate::Vfs::default());
+		assert_invalid(&config, "VFS");
+	}
+
+	#[test]
+	fn validate_memory_cache_requires_in_memory_queues() {
+		let mut config = Config {
+			cache: crate::Cache::Memory(crate::MemoryCache::default()),
+			..Default::default()
+		};
+		config.validate().unwrap();
+		config.indexer.archive_queue.durable = true;
+		assert_invalid(&config, "persistent cache");
+		config.indexer.archive_queue.durable = false;
+		config.indexer.index_queue.durable = true;
+		assert_invalid(&config, "persistent cache");
+	}
+
+	#[test]
 	fn validate_requires_a_durable_index_queue_for_a_durable_scheduler() {
 		// A durable scheduler on a single server requires only the index queue to be durable.
 		let mut config = Config::default();
@@ -1436,7 +1557,6 @@ mod tests {
 		// A server with the indexer role in multi-server mode requires both queues to be durable.
 		let mut config = Config::default();
 		config.advanced.multi_server = true;
-		config.messenger = crate::Messenger::Nats(crate::NatsMessenger::default());
 		config.roles = BTreeSet::from([crate::Role::Indexer]);
 		config.indexer.index_queue.durable = true;
 		let error = config.validate_durability().unwrap_err();
@@ -1457,7 +1577,6 @@ mod tests {
 		// A server with the scheduler role in multi-server mode requires a durable scheduler, and not durable queues.
 		let mut config = Config::default();
 		config.advanced.multi_server = true;
-		config.messenger = crate::Messenger::Nats(crate::NatsMessenger::default());
 		config.roles = BTreeSet::from([crate::Role::Scheduler]);
 		let error = config.validate_durability().unwrap_err();
 		assert_eq!(
@@ -1466,13 +1585,22 @@ mod tests {
 		);
 		config.scheduler.durable = true;
 		config.validate_durability().unwrap();
+	}
 
-		// The memory messenger is rejected in multi-server mode.
-		config.messenger = crate::Messenger::Memory(crate::MemoryMessenger::default());
-		let error = config.validate_durability().unwrap_err();
-		assert_eq!(
-			error.to_string(),
-			"the memory messenger is not supported in multi-server mode"
-		);
+	fn assert_invalid(config: &Config, message: &str) {
+		let error = config.validate().unwrap_err();
+		assert!(error.to_string().contains(message), "{error}");
+	}
+
+	fn multi_server_config() -> Config {
+		let mut config = Config::default();
+		config.advanced.multi_server = true;
+		config.cache = crate::Cache::Scylla(crate::ScyllaCache::default());
+		config.checkouts = false;
+		config.database = crate::Database::Postgres(crate::PostgresDatabase::default());
+		config.index = crate::Index::Fdb(crate::FdbIndex::default());
+		config.messenger = crate::Messenger::Nats(crate::NatsMessenger::default());
+		config.roles = BTreeSet::from([crate::Role::Api]);
+		config
 	}
 }

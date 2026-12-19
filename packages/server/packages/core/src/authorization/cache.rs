@@ -79,7 +79,15 @@ impl Server {
 			.saturating_add_unsigned(time_to_live.as_secs())
 	}
 
-	pub async fn cache_permissions(&self, principal: &tg::Principal, arg: Arg<'_>) {
+	pub async fn cache_permissions(&self, principal: &tg::Principal, mut arg: Arg<'_>) {
+		// Keep syncs so reads can still wait for storage.
+		if arg.sync.is_none() {
+			arg.permissions
+				.retain(|permission| self.config.authorization.requires_permission(*permission));
+			if arg.permissions.is_empty() && arg.verified_syncs.is_empty() {
+				return;
+			}
+		}
 		let key = Key {
 			principal: principal.clone(),
 			resource: arg.resource,

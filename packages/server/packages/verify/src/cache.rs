@@ -22,6 +22,9 @@ impl Component {
 		let mut delegations = Vec::new();
 		let mut seen = BTreeSet::new();
 		for (position, item) in items.iter_mut().enumerate() {
+			if syncs && item.proven() && item.permissions().contains(item.requested) {
+				continue;
+			}
 			let Some(key) = item.cache_key(subject) else {
 				continue;
 			};
@@ -246,30 +249,19 @@ impl Item {
 		}
 	}
 
-	pub(super) async fn cache_indexed(
-		&self,
-		cache: &super::store::Cache,
-		session: &Session,
-		subject: Option<&Subject>,
-	) {
+	pub(super) async fn cache_indexed(&self, session: &Session, subject: Option<&Subject>) {
 		let Some(output) = self.indexed.output(self.requested) else {
 			return;
 		};
 		let Some(key) = self.cache_key(subject) else {
 			return;
 		};
-		let server = &session.server;
-		let expires_at = server.permission_expiration(&key.resource);
-		let entry = Entry {
-			expires_at: output
-				.expires_at
-				.map_or(expires_at, |end| end.min(expires_at)),
-			permissions: output.permissions.iter().collect(),
-			sync: None,
-		};
-		cache
-			.insert(key, entry, server.clock.unix_timestamp())
-			.await;
+		let arg = tangram_server_core::authorization::cache::Arg::new(
+			key.resource,
+			output.permissions.iter(),
+		)
+		.expires_at(output.expires_at);
+		session.server.cache_permissions(&key.principal, arg).await;
 	}
 }
 

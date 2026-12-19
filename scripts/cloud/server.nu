@@ -32,7 +32,8 @@ def main [
 		},
 		indexer: {
 			id: (open --raw .tangram/cloud/indexer | str trim),
-			queue: { durable: true },
+			archive_queue: { durable: true },
+			index_queue: { durable: true },
 		},
 		instance: 'tangram_cloud',
 		messenger: {
