@@ -80,10 +80,7 @@ impl Component {
 				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 			};
 
-			// Tell the attach service the attach's command sync and the process it selects, and finish it when the connection ends.
-			if let (Some(sender), Some(sync)) = (&sender, &header.sync) {
-				sender.set_sync(sync.clone());
-			}
+			// Tell the attach service the process it selects, and finish it when the connection ends.
 			let output = match sender {
 				Some(sender) => output
 					.inspect_ok(move |message| {
@@ -217,9 +214,9 @@ impl Component {
 		let push = !arg.push;
 		arg.push = true;
 
-		// Push the command objects concurrently with the attach, joining the destination's command sync by the attach's nonce.
+		// Push the command objects concurrently with the attach, using the same nonce.
 		let push = push.then(|| {
-			let nonce = *arg.nonce.get_or_insert_with(tg::process::Nonce::new);
+			let nonce = *arg.nonce.get_or_insert_with(tg::Nonce::new);
 			self.push_process_attach_command(session, &spawn_arg.command, &location, nonce)
 		});
 
@@ -279,7 +276,7 @@ impl Component {
 		session: &Session,
 		command: &tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
 		location: &tg::Location,
-		nonce: tg::process::Nonce,
+		nonce: tg::Nonce,
 	) -> oneshot::Receiver<tg::Result<()>> {
 		if session
 			.server
@@ -333,7 +330,7 @@ impl Component {
 		session: &Session,
 		command: &tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
 		location: &tg::Location,
-		nonce: tg::process::Nonce,
+		nonce: tg::Nonce,
 	) -> tg::Result<()> {
 		let objects = Self::spawn_process_command_objects(command)?;
 		if objects.is_empty() {
@@ -347,10 +344,9 @@ impl Component {
 			.collect();
 		let arg = crate::PushProcessObjectsArg {
 			eager: false,
-			join: Some(tg::sync::Join::Attach(nonce)),
 			location: location.clone(),
 			nodes,
-			sync: None,
+			nonce,
 		};
 		let output = self.push_process_objects(session, arg).await?;
 		let result = output

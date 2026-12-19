@@ -172,7 +172,7 @@ async fn attach_remote() -> tg::Result<()> {
 	Ok(())
 }
 
-/// The header, carrying the command sync, arrives before the command push completes, and requests do not block the push.
+/// The header, carrying the command sync nonce, arrives before the command push completes, and requests do not block the push.
 #[tokio::test]
 async fn attach_command_sync_window() -> tg::Result<()> {
 	// Start a scheduler without a runner, a separate runner, and a local server that routes runs through the scheduler.
@@ -240,8 +240,8 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 		};
 		let mut attach = Attach::open_with_client(&client, None, arg).await?;
 		assert!(
-			attach.header.sync.is_some(),
-			"the header should carry the command sync"
+			attach.header.nonce.is_some(),
+			"the header should carry the command sync nonce"
 		);
 		for _ in 0..count {
 			let size = tg::process::tty::Size { cols: 80, rows: 24 };
@@ -300,7 +300,7 @@ async fn nonce() -> tg::Result<()> {
 	let (command, _) = command(&server, None).await?;
 
 	// Wait by the nonce, and hold the attach until the wait looks for the nonce's owner.
-	let nonce = tg::process::Nonce::new();
+	let nonce = tg::Nonce::new();
 	let heartbeat = "process.attach.service.heartbeat.request";
 	let watch = server
 		.watch_checkpoint(None, heartbeat, serde_json::json!({}))
@@ -321,7 +321,7 @@ async fn nonce() -> tg::Result<()> {
 	assert_eq!(outcome.exit, 0);
 
 	// A wait by a nonce that no attach owns is not found.
-	let unknown = wait_by_nonce(server.client()?, None, tg::process::Nonce::new()).await?;
+	let unknown = wait_by_nonce(server.client()?, None, tg::Nonce::new()).await?;
 	assert!(
 		unknown.is_none(),
 		"a wait by an unknown nonce should not be found"
@@ -348,7 +348,7 @@ async fn nonce_principal() -> tg::Result<()> {
 	let (command, _) = command(&server, Some(&alice.token)).await?;
 
 	// Wait as bob by alice's nonce, and hold alice's attach until the wait looks for the nonce's owner.
-	let nonce = tg::process::Nonce::new();
+	let nonce = tg::Nonce::new();
 	let heartbeat = "process.attach.service.heartbeat.request";
 	let watch = server
 		.watch_checkpoint(Some(root_token), heartbeat, serde_json::json!({}))
@@ -776,7 +776,7 @@ async fn attach_with_nonce(
 	server: &Server,
 	token: Option<&str>,
 	command: tg::command::Id,
-	nonce: tg::process::Nonce,
+	nonce: tg::Nonce,
 ) -> tg::Result<tg::process::outcome::Data> {
 	let mut spawn = spawn_arg(tg::Either::Right(command));
 	spawn.cached = Some(false);
@@ -801,7 +801,7 @@ async fn attach_with_nonce(
 async fn wait_by_nonce(
 	client: tg::Client,
 	token: Option<String>,
-	nonce: tg::process::Nonce,
+	nonce: tg::Nonce,
 ) -> tg::Result<Option<tg::process::outcome::Data>> {
 	let session = client.session(&tg::Context::new(token));
 	let process = tg::Either::Left(nonce);

@@ -116,9 +116,11 @@ impl Component {
 			tg::authorization::permission::group::Permission::Admin,
 		);
 		session
-			.authorize(
-				tg::Referent::with_node(tg::Selector::Id(group.clone())),
-				permission,
+			.verify(
+				tangram_server_core::verify::Arg::new(tg::Referent::with_node(tg::Selector::Id(
+					group.clone(),
+				)))
+				.required(permission),
 			)
 			.await?
 			.into_result()?;

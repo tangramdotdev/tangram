@@ -55,6 +55,9 @@ type NotificationStream =
 /// The maximum number of sandbox owners whose ancestors a server remembers.
 const OWNER_ANCESTORS_CAPACITY: u64 = 65_536;
 
+/// The maximum number of runner sync nonces to keep in memory.
+const RUNNER_SYNCS_CAPACITY: u64 = 65_536;
+
 /// The component.
 #[derive(Clone)]
 pub struct Component(Arc<State>);
@@ -65,6 +68,9 @@ pub struct State {
 
 	/// The ancestors of the owners of the sandboxes that this server enqueued, which is absent if the configuration does not remember them.
 	pub(crate) owner_ancestors: Option<moka::future::Cache<tg::Id, Vec<tg::Id>>>,
+
+	/// A runner keeps the same sync nonce across connections.
+	runner_syncs: moka::future::Cache<tg::runner::Id, tg::Nonce>,
 
 	pub(crate) scheduler_cache_task: Mutex<Option<Task<()>>>,
 
@@ -271,6 +277,7 @@ impl Component {
 		});
 
 		// Create the task handles and the scheduler cache.
+		let runner_syncs = moka::future::Cache::new(RUNNER_SYNCS_CAPACITY);
 		let scheduler_cache_task = Mutex::new(None);
 		let schedulers = tangram_server_core::service::Cache::default();
 		let task = Mutex::new(None);
@@ -279,6 +286,7 @@ impl Component {
 		let state = State {
 			ended: Mutex::new(Vec::new()),
 			owner_ancestors,
+			runner_syncs,
 			scheduler_cache_task,
 			schedulers,
 			started,
@@ -503,6 +511,31 @@ impl Component {
 			.ok_or_else(|| tg::error!(%owner, "failed to find the owner"))?;
 
 		Ok(ancestors)
+	}
+
+	async fn get_runner_sync(
+		&self,
+		session: &Session,
+		runner: &tg::runner::Id,
+	) -> tg::Result<tg::sync::Key> {
+		let nonce = self
+			.runner_syncs
+			.try_get_with_by_ref(runner, async {
+				let record = session
+					.server
+					.index
+					.try_get_runner(runner)
+					.await?
+					.ok_or_else(|| tg::error!(%runner, "failed to find the runner"))?;
+				Ok::<_, tg::Error>(record.sync)
+			})
+			.await
+			.map_err(|error| (*error).clone())?;
+		let key = tg::sync::Key {
+			nonce,
+			principal: tg::Principal::Runner(runner.clone()),
+		};
+		Ok(key)
 	}
 
 	/// Enqueue a sandbox with a scheduler that accepts its host. Sandboxes with a parent bypass the queue capacity limit. When every accepting scheduler's queue is full, other sandboxes wait for room or fail according to `wait`.
@@ -1335,6 +1368,14 @@ impl tangram_server_core::scheduler::Component for Component {
 		owner: &'a tg::Principal,
 	) -> BoxFuture<'a, tg::Result<Vec<tg::Id>>> {
 		self.get_owner_ancestors(session, owner).boxed()
+	}
+
+	fn get_runner_sync<'a>(
+		&'a self,
+		session: &'a Session,
+		runner: &'a tg::runner::Id,
+	) -> BoxFuture<'a, tg::Result<tg::sync::Key>> {
+		self.get_runner_sync(session, runner).boxed()
 	}
 
 	fn select_scheduler<'a>(

@@ -58,13 +58,13 @@ pub struct State {
 
 pub(crate) struct Attach {
 	pub client: service::Client<
-		tg::process::Nonce,
+		tg::Nonce,
 		self::attach::service::Request,
 		self::attach::service::Response,
 		Messenger,
 	>,
 	pub servers: DashMap<
-		tg::process::Nonce,
+		tg::Nonce,
 		service::Server<self::attach::service::Request, self::attach::service::Response>,
 		fnv::FnvBuildHasher,
 	>,
@@ -145,7 +145,7 @@ impl Component {
 		&self,
 		session: &Session,
 		data: &tg::process::Data,
-	) -> tg::authorization::permission::process::Set {
+	) -> tg::Result<tg::authorization::permission::process::Set> {
 		// Collect the process children and outcome objects.
 		let children = data.children.as_deref().unwrap_or_default();
 		let mut resources = children
@@ -173,7 +173,7 @@ impl Component {
 		}
 
 		// Require unconditional subtree access to each resource in an aspect.
-		let cached = session.cached_subtrees(resources).await;
+		let cached = session.verify_subtrees(resources).await?;
 		let mut permissions = tg::authorization::permission::process::Set::NODE;
 		if children
 			.iter()
@@ -204,7 +204,7 @@ impl Component {
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE_LOG_OBJECTS);
 		}
 
-		permissions
+		Ok(permissions)
 	}
 
 	pub(crate) async fn request(
@@ -608,25 +608,6 @@ impl tangram_server_core::process::Component for Component {
 			.boxed()
 	}
 
-	fn try_resolve_process_command_sync<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		nonce: &'a tg::process::Nonce,
-	) -> BoxFuture<'a, tg::Result<Option<tg::Referent<tg::sync::Id>>>> {
-		self.try_resolve_process_command_sync(session, nonce)
-			.boxed()
-	}
-
-	fn try_resolve_process_control_sync<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		id: &'a tg::process::Id,
-		kind: tg::sync::join::Kind,
-	) -> BoxFuture<'a, tg::Result<Option<tg::Referent<tg::sync::Id>>>> {
-		self.try_resolve_process_control_sync(session, id, kind)
-			.boxed()
-	}
-
 	fn try_get_process_attach_stream<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
@@ -712,7 +693,7 @@ impl tangram_server_core::process::Component for Component {
 	fn try_cancel_process<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::cancel::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<tg::process::cancel::Output>>> {
 		self.try_cancel_process(session, process, arg).boxed()
@@ -750,7 +731,7 @@ impl tangram_server_core::process::Component for Component {
 	fn try_signal_process<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::signal::post::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>> {
 		self.try_post_process_signal(session, process, arg).boxed()
@@ -759,7 +740,7 @@ impl tangram_server_core::process::Component for Component {
 	fn try_get_process_status_stream<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>>>
 	{
@@ -776,7 +757,7 @@ impl tangram_server_core::process::Component for Component {
 	fn try_get_process_children_stream<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 	) -> BoxFuture<
 		'a,
@@ -795,7 +776,7 @@ impl tangram_server_core::process::Component for Component {
 	fn try_set_process_tty_size<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::tty::size::put::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>> {
 		self.try_set_process_tty_size(session, process, arg).boxed()
@@ -804,7 +785,7 @@ impl tangram_server_core::process::Component for Component {
 	fn try_read_process_stdio<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::read::ClientMessage>>,
 	) -> BoxFuture<
@@ -829,7 +810,7 @@ impl tangram_server_core::process::Component for Component {
 	fn try_write_process_stdio<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::write::stream::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
 	) -> BoxFuture<
@@ -863,7 +844,7 @@ impl tangram_server_core::process::Component for Component {
 	fn try_wait_process_future<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		process: &'a tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::wait::Arg,
 	) -> BoxFuture<
 		'a,

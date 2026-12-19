@@ -8,7 +8,7 @@ use {
 impl Instance {
 	async fn try_cancel_process_inner(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::cancel::Arg,
 	) -> tg::Result<Option<tg::process::cancel::Output>> {
 		if let Some(connection) = process
@@ -29,7 +29,7 @@ impl Instance {
 
 	async fn try_signal_process_inner(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::signal::post::Arg,
 	) -> tg::Result<Option<()>> {
 		if let Some(connection) = process
@@ -50,7 +50,7 @@ impl Instance {
 
 	async fn try_set_process_tty_size_inner(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::tty::size::put::Arg,
 	) -> tg::Result<Option<()>> {
 		if let Some(connection) = process
@@ -71,7 +71,7 @@ impl Instance {
 
 	async fn try_read_process_stdio_inner(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::read::ClientMessage>>,
 	) -> tg::Result<
@@ -85,7 +85,7 @@ impl Instance {
 
 	async fn try_write_process_stdio_inner(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::write::stream::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
 	) -> tg::Result<
@@ -99,7 +99,7 @@ impl Instance {
 
 	async fn try_wait_process_future_inner(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::wait::Arg,
 	) -> tg::Result<Option<BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>>>
 	{
@@ -193,7 +193,7 @@ impl tg::instance::Process for Instance {
 
 	fn try_cancel_process(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::cancel::Arg,
 	) -> impl Future<Output = tg::Result<Option<tg::process::cancel::Output>>> {
 		self.try_cancel_process_inner(process, arg)
@@ -224,7 +224,7 @@ impl tg::instance::Process for Instance {
 
 	fn try_signal_process(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::signal::post::Arg,
 	) -> impl Future<Output = tg::Result<Option<()>>> {
 		self.try_signal_process_inner(process, arg)
@@ -232,7 +232,7 @@ impl tg::instance::Process for Instance {
 
 	fn try_get_process_status_stream(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
 	) -> impl Future<
 		Output = tg::Result<
@@ -248,7 +248,7 @@ impl tg::instance::Process for Instance {
 
 	fn try_get_process_children_stream(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 	) -> impl Future<
 		Output = tg::Result<
@@ -266,7 +266,7 @@ impl tg::instance::Process for Instance {
 
 	fn try_set_process_tty_size(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::tty::size::put::Arg,
 	) -> impl Future<Output = tg::Result<Option<()>>> {
 		self.try_set_process_tty_size_inner(process, arg)
@@ -274,7 +274,7 @@ impl tg::instance::Process for Instance {
 
 	fn try_read_process_stdio(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::read::ClientMessage>>,
 	) -> impl Future<
@@ -294,7 +294,7 @@ impl tg::instance::Process for Instance {
 
 	fn try_write_process_stdio(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::write::stream::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
 	) -> impl Future<
@@ -320,7 +320,7 @@ impl tg::instance::Process for Instance {
 
 	fn try_wait_process_future(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::wait::Arg,
 	) -> impl Future<
 		Output = tg::Result<

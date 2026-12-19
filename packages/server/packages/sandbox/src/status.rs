@@ -282,7 +282,12 @@ impl Component {
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
 		let resource = tg::Referent::with_node(id.clone());
-		let authorize_future = session.authorize_with_exhaustive(resource, permission, exhaustive);
+		let authorize_future = session.verify(
+			tangram_server_core::verify::Arg::new(resource)
+				.required(permission)
+				.search(exhaustive)
+				.syncs(exhaustive),
+		);
 		let get_future = self.try_get_sandbox_data_local(session, id, deadline, wakeups);
 		let (permissions, output) = future::try_join(authorize_future, get_future).await?;
 		let permissions = permissions.check_exhaustion()?;

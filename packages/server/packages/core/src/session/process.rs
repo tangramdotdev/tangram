@@ -102,7 +102,7 @@ impl tg::instance::Process for Session {
 
 	async fn try_cancel_process(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::cancel::Arg,
 	) -> tg::Result<Option<tg::process::cancel::Output>> {
 		self.server
@@ -134,7 +134,7 @@ impl tg::instance::Process for Session {
 
 	async fn try_signal_process(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::signal::post::Arg,
 	) -> tg::Result<Option<()>> {
 		self.server
@@ -146,7 +146,7 @@ impl tg::instance::Process for Session {
 
 	async fn try_get_process_status_stream(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
 	) -> tg::Result<
 		Option<impl Stream<Item = tg::Result<tg::process::status::Event>> + Send + 'static>,
@@ -160,7 +160,7 @@ impl tg::instance::Process for Session {
 
 	async fn try_get_process_children_stream(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 	) -> tg::Result<
 		Option<impl Stream<Item = tg::Result<tg::process::children::get::Event>> + Send + 'static>,
@@ -174,7 +174,7 @@ impl tg::instance::Process for Session {
 
 	async fn try_set_process_tty_size(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::tty::size::put::Arg,
 	) -> tg::Result<Option<()>> {
 		self.server
@@ -186,7 +186,7 @@ impl tg::instance::Process for Session {
 
 	async fn try_read_process_stdio(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::read::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::read::ClientMessage>>,
 	) -> tg::Result<
@@ -206,7 +206,7 @@ impl tg::instance::Process for Session {
 
 	async fn try_write_process_stdio(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::stdio::write::stream::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
 	) -> tg::Result<
@@ -238,7 +238,7 @@ impl tg::instance::Process for Session {
 
 	async fn try_wait_process_future(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::wait::Arg,
 	) -> tg::Result<
 		Option<

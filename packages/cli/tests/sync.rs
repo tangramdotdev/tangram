@@ -223,7 +223,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 
 			let arg = tg::sync::Arg {
 				get: vec![get],
-				sync: Some(tg::sync::Join::Sync(header.sync.unwrap())),
+				nonce: header.nonce,
 				..Default::default()
 			};
 			let (sender, receiver) = mpsc::unbounded();
@@ -269,7 +269,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 			return Ok(());
 		}
 		let arg = tg::sync::Arg {
-			sync: Some(tg::sync::Join::Sync(header.sync.unwrap())),
+			nonce: header.nonce,
 			..Default::default()
 		};
 		let (next, receiver) = mpsc::unbounded();

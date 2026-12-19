@@ -131,7 +131,6 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 		},
 
 		// A put of a record and its expiration.
-		tangram_index::Write::PutSync(_) => 2 * RELATION,
 
 		// A put of a record, its specifier, its relations to its parent and its target, its groups, its permissions, its captures, and the storage entry of its account.
 		tangram_index::Write::PutTag(arg) => {

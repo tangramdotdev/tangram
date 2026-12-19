@@ -92,7 +92,7 @@ impl<O> tg::Process<O> {
 impl tg::Session {
 	pub async fn try_cancel_process(
 		&self,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::cancel::Arg,
 	) -> tg::Result<Option<tg::process::cancel::Output>> {
 		let method = http::Method::POST;

@@ -17,11 +17,15 @@ doctest = false
 workspace = true
 
 [dependencies]
+async-channel = { workspace = true }
 futures = { workspace = true }
+moka = { workspace = true }
 num = { workspace = true }
+tangram_cache = { workspace = true }
 tangram_client = { workspace = true }
 tangram_futures = { workspace = true }
 tangram_index = { workspace = true }
 tangram_server_core = { workspace = true }
 tokio = { workspace = true }
+tokio-stream = { workspace = true }
 tracing = { workspace = true }

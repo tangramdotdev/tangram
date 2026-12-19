@@ -1,8 +1,4 @@
-use {
-	super::Proofs,
-	tangram_client::prelude::*,
-	tangram_server_core::authorization::{Outcome, Output},
-};
+use {super::Proofs, crate::Authorization as Output, tangram_client::prelude::*};
 
 #[test]
 fn merge_permissions_and_expirations() {
@@ -17,13 +13,11 @@ fn merge_permissions_and_expirations() {
 	let mut proofs = Proofs::default();
 	let output = Output {
 		expires_at: Some(10),
-		outcome: Outcome::Satisfied,
 		permissions: node,
 	};
 	proofs.insert(requested, output);
 	let output = Output {
 		expires_at: Some(20),
-		outcome: Outcome::Satisfied,
 		permissions: subtree,
 	};
 	proofs.insert(requested, output);
@@ -45,13 +39,11 @@ fn retain_independent_permissions() {
 	let mut proofs = Proofs::default();
 	let output = Output {
 		expires_at: None,
-		outcome: Outcome::Satisfied,
 		permissions: node,
 	};
 	proofs.insert(requested, output);
 	let output = Output {
 		expires_at: Some(10),
-		outcome: Outcome::Satisfied,
 		permissions: parent,
 	};
 	proofs.insert(requested, output);
@@ -78,7 +70,6 @@ fn reject_unrelated_permission_kinds() {
 	);
 	let output = Output {
 		expires_at: None,
-		outcome: Outcome::Satisfied,
 		permissions,
 	};
 	let mut proofs = Proofs::default();
@@ -94,7 +85,6 @@ fn preserve_known_resource_denial() {
 	assert!(proofs.output(requested).is_none());
 	let output = Output {
 		expires_at: None,
-		outcome: Outcome::Satisfied,
 		permissions: requested.empty_like(),
 	};
 	proofs.insert(requested, output);

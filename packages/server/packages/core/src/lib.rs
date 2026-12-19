@@ -110,7 +110,6 @@ pub struct Server(Arc<State>);
 pub struct State {
 	pub archive: Option<Archive>,
 	pub authentication_tokens: Tokens,
-	pub authorization_cache: authorization::cache::Cache,
 	pub cache: Cache,
 	pub checkpoints: Option<Arc<checkpoint::State>>,
 	pub clock: Clock,

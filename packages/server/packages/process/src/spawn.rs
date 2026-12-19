@@ -9,7 +9,7 @@ use {
 		task::{Stopper, Task},
 	},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 	tracing::Instrument as _,
 };
 
@@ -133,7 +133,12 @@ impl Component {
 				&& let Some(runner) =
 					Self::try_get_process_sandbox_runner(session, &process.sandbox).await?
 			{
-				let sync = tg::sync::Id::with_runner(&runner);
+				let sync = session
+					.server
+					.components
+					.scheduler
+					.get_runner_sync(session, &runner)
+					.await?;
 				Self::cache_spawn_command_sync_permissions(
 					session,
 					&session.context.principal,
@@ -474,7 +479,7 @@ impl Component {
 				.iter()
 				.map(tg::authorization::Permission::Process);
 			session
-				.cache_permissions(id.clone().into(), permissions.collect(), None, None)
+				.cache_permissions(cache::Arg::new(id.clone(), permissions))
 				.await;
 		}
 
@@ -727,7 +732,7 @@ impl Component {
 			tg::authorization::permission::process::Permission::Parent,
 		);
 		session
-			.cache_permissions(id.clone().into(), vec![permission], None, Some(expires_at))
+			.cache_permissions(cache::Arg::new(id.clone(), [permission]).expires_at(expires_at))
 			.await;
 	}
 

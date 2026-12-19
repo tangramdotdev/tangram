@@ -11,16 +11,16 @@ async fn delegation_traversal_and_propagation() {
 	let child = object(1);
 	let process = tg::process::Id::new();
 	let intermediate = tg::process::Id::new();
-	let sync = tg::authorization::Subject::Sync(tg::sync::Id::new());
+	let source = tg::authorization::Subject::User(tg::user::Id::new());
 	let subject = tg::authorization::Subject::Process(process.clone());
 	let middle = tg::authorization::Subject::Process(intermediate);
 	let arg = tangram_index::write::Arg {
 		writes: vec![
 			put_object(&root, BTreeSet::from([child.clone()])),
 			put_object(&child, BTreeSet::new()),
-			delegation(&root, &middle, &sync),
+			delegation(&root, &middle, &source),
 			delegation(&root, &subject, &middle),
-			permission(&root, &sync, false),
+			permission(&root, &source, false),
 		],
 	};
 	index.write(arg).await.unwrap().unwrap();
@@ -29,7 +29,7 @@ async fn delegation_traversal_and_propagation() {
 	assert!(!verified(&index, &root, &tg::process::Id::new(), false).await);
 
 	let arg = tangram_index::write::Arg {
-		writes: vec![permission(&child, &sync, true)],
+		writes: vec![permission(&child, &source, true)],
 	};
 	index.write(arg).await.unwrap().unwrap();
 	assert!(verified(&index, &root, &process, true).await);
@@ -175,7 +175,7 @@ async fn node_permissions_wait_for_object_children() {
 		let child = object(1);
 		let process = tg::process::Id::new();
 		let subject = tg::authorization::Subject::Process(process.clone());
-		let source = tg::authorization::Subject::Sync(tg::sync::Id::new());
+		let source = tg::authorization::Subject::User(tg::user::Id::new());
 		let arg = tangram_index::write::Arg {
 			writes: vec![
 				process_object(&process, &root),
@@ -219,7 +219,7 @@ async fn explicit_subtree_permissions_do_not_wait_for_indexing() {
 	let root = object(0);
 	let process = tg::process::Id::new();
 	let subject = tg::authorization::Subject::Process(process.clone());
-	let source = tg::authorization::Subject::Sync(tg::sync::Id::new());
+	let source = tg::authorization::Subject::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
 		writes: vec![
 			process_object(&process, &root),
@@ -246,7 +246,7 @@ async fn process_parent_traverses_delegations_before_propagation() {
 			let process = tg::process::Id::new();
 			let user = tg::user::Id::new();
 			let recipient = tg::authorization::Subject::Process(process.clone());
-			let source = tg::authorization::Subject::Sync(tg::sync::Id::new());
+			let source = tg::authorization::Subject::User(tg::user::Id::new());
 			let mut writes = vec![
 				put_object(&root, BTreeSet::new()),
 				process_object(&process, &root),
@@ -307,7 +307,7 @@ async fn node_requests_resolve_delegated_subtree_derivation() {
 		let process = tg::process::Id::new();
 		let recipient = tg::authorization::Subject::Process(process.clone());
 		let middle = tg::authorization::Subject::Process(tg::process::Id::new());
-		let source = tg::authorization::Subject::Sync(tg::sync::Id::new());
+		let source = tg::authorization::Subject::User(tg::user::Id::new());
 		let mut writes = vec![
 			put_object(&ancestor, BTreeSet::from([root.clone()])),
 			put_object(&root, BTreeSet::new()),
@@ -614,15 +614,14 @@ async fn subject_deletion_removes_all_delegation_indexes() {
 }
 
 #[tokio::test]
-async fn sync_grants_satisfy_dependencies_and_preserve_expiration() {
+async fn grants_satisfy_dependencies_and_preserve_expiration() {
 	let (_dir, index) = super::new_index();
 	let root = object(110);
 	let first = object(111);
 	let second = object(112);
 	let process = tg::process::Id::new();
 	let recipient = tg::authorization::Subject::Process(process.clone());
-	let sync = tg::sync::Id::new();
-	let source = tg::authorization::Subject::Sync(sync.clone());
+	let source = tg::authorization::Subject::User(tg::user::Id::new());
 	let arg = tangram_index::write::Arg {
 		writes: vec![
 			put_object(&root, BTreeSet::from([first.clone(), second.clone()])),

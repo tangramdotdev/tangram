@@ -1,8 +1,4 @@
-use {
-	std::collections::BTreeMap,
-	tangram_client::prelude::*,
-	tangram_server_core::authorization::{Outcome, Output},
-};
+use {crate::Authorization as Output, std::collections::BTreeMap, tangram_client::prelude::*};
 
 #[cfg(test)]
 mod tests;
@@ -52,11 +48,6 @@ impl Proofs {
 		}
 		self.known.then_some(Output {
 			expires_at,
-			outcome: if permissions.contains(requested) {
-				Outcome::Satisfied
-			} else {
-				Outcome::Unsatisfied
-			},
 			permissions,
 		})
 	}

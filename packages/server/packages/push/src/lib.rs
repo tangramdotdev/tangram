@@ -25,12 +25,11 @@ struct PushOrPullInnerArg<'a> {
 	arg: &'a tg::push::Arg,
 	destination: tg::Location,
 	get: Vec<tg::Referent<tg::Selector<tg::Id>>>,
-	join: Option<tg::sync::Join>,
+	nonce: tg::Nonce,
 	process: bool,
 	received_specifiers: Option<Arc<Mutex<BTreeSet<tg::Specifier>>>>,
 	retry: tangram_futures::retry::Options,
 	source: tg::Location,
-	sync: Option<tg::Referent<tg::sync::Id>>,
 }
 
 struct PushOrPullTaskArg {
@@ -38,14 +37,13 @@ struct PushOrPullTaskArg {
 	destination: tg::Location,
 	get: Vec<tg::Referent<tg::Selector<tg::Id>>>,
 	header_sender: HeaderSender,
-	join: Option<tg::sync::Join>,
+	nonce: tg::Nonce,
 	process: bool,
 	progress: tg::progress::Handle<tg::push::Output>,
 	received_specifiers: Option<Arc<Mutex<BTreeSet<tg::Specifier>>>>,
 	retry: tangram_futures::retry::Options,
 	source: tg::Location,
 	source_session: Option<tg::Session>,
-	sync: Option<tg::Referent<tg::sync::Id>>,
 }
 
 impl Component {
@@ -80,13 +78,13 @@ impl Component {
 		Ok((header, stream))
 	}
 
-	/// Push a process's objects, reusing the given sync's id at the destination when there is one, and retrying with the given options.
+	/// Push a process's objects, reusing the destination nonce, and retrying with the given options.
 	pub(crate) async fn push_for_process(
 		&self,
 		session: &Session,
 		arg: tg::push::Arg,
-		sync: Option<tg::Referent<tg::sync::Id>>,
-		join: Option<tg::sync::Join>,
+
+		nonce: tg::Nonce,
 		retry: tangram_futures::retry::Options,
 	) -> tg::Result<(
 		tg::push::Header,
@@ -102,11 +100,10 @@ impl Component {
 			.ok_or_else(|| tg::error!("expected a destination"))?;
 		let process_arg = PushOrPullForProcessArg {
 			destination,
-			join,
+			nonce,
 			push_arg: &arg,
 			retry,
 			source,
-			sync,
 		};
 		let (header, stream) = self.push_or_pull_for_process(session, process_arg).await?;
 		Ok((header, stream))
@@ -133,12 +130,11 @@ impl Component {
 			arg,
 			destination,
 			get,
-			join: None,
+			nonce: tg::Nonce::new(),
 			process: false,
 			received_specifiers: None,
 			retry,
 			source,
-			sync: None,
 		};
 		self.push_or_pull_inner(session, inner_arg).await
 	}
@@ -160,12 +156,11 @@ impl Component {
 			arg,
 			destination,
 			get,
-			join: None,
+			nonce: tg::Nonce::new(),
 			process: false,
 			received_specifiers: Some(received_specifiers.clone()),
 			retry,
 			source,
-			sync: None,
 		};
 		let (_, stream) = self.push_or_pull_inner(session, inner_arg).await?;
 		let output = (stream, received_specifiers);
@@ -183,11 +178,10 @@ impl Component {
 	)> {
 		let PushOrPullForProcessArg {
 			destination,
-			join,
+			nonce,
 			push_arg,
 			retry,
 			source,
-			sync,
 		} = arg;
 		let get = push_arg
 			.nodes
@@ -199,12 +193,11 @@ impl Component {
 			arg: push_arg,
 			destination,
 			get,
-			join,
+			nonce,
 			process: true,
 			received_specifiers: None,
 			retry,
 			source,
-			sync,
 		};
 		self.push_or_pull_inner(session, inner_arg).await
 	}
@@ -221,12 +214,11 @@ impl Component {
 			arg,
 			destination,
 			get,
-			join,
+			nonce,
 			process,
 			received_specifiers,
 			retry,
 			source,
-			sync,
 		} = inner_arg;
 		let source_session = match &source {
 			tg::Location::Local(_) => None,
@@ -329,14 +321,13 @@ impl Component {
 					destination,
 					get,
 					header_sender: header_sender.clone(),
-					join,
+					nonce,
 					process,
 					progress: progress.clone(),
 					received_specifiers,
 					retry,
 					source,
 					source_session,
-					sync,
 				};
 				let result = AssertUnwindSafe(component.push_or_pull_task(&session, task_arg))
 					.catch_unwind()
@@ -530,34 +521,29 @@ impl Component {
 			destination,
 			get,
 			header_sender,
-			join,
+			nonce,
 			process,
 			progress,
 			received_specifiers,
 			retry,
 			source,
 			source_session,
-			sync,
 		} = task_arg;
 		let trust = source_session.as_ref().is_some_and(tg::Session::trusted);
 		let session = session.clone();
-		let sync_state = Arc::new(Mutex::new(sync));
 		let output = tangram_futures::retry::retry(&retry, || {
 			let arg = arg.clone();
 			let destination = destination.clone();
 			let get = get.clone();
 			let header_sender = header_sender.clone();
-			let join = join.clone();
 			let progress = progress.clone();
 			let received_specifiers = received_specifiers.clone();
 			let session = session.clone();
 			let source = source.clone();
 			let source_session = source_session.clone();
-			let sync_state = sync_state.clone();
 			let server = session.server.clone();
 			async move {
 				let result = async move {
-					let sync = sync_state.lock().unwrap().clone();
 					if let Some(received_specifiers) = &received_specifiers {
 						received_specifiers.lock().unwrap().clear();
 					}
@@ -594,13 +580,14 @@ impl Component {
 						group_children: arg.group_children,
 						location: Some(source.clone().into()),
 						metadata: arg.metadata,
+						nonce: tg::Nonce::new(),
 						organization_children: arg.organization_children,
 						peer: Some(destination.clone()),
 						public: false,
 						put: Vec::new(),
 						roots: get.clone(),
+						runner: None,
 						sandbox_processes: arg.sandbox_processes,
-						sync: None,
 						tag_targets: arg.tag_targets,
 						user_children: arg.user_children,
 					};
@@ -640,13 +627,14 @@ impl Component {
 						group_children: arg.group_children,
 						location: Some(destination.clone().into()),
 						metadata: arg.metadata,
+						nonce,
 						organization_children: arg.organization_children,
 						peer: Some(source.clone()),
 						public: arg.public,
 						put: Vec::new(),
 						roots,
+						runner: None,
 						sandbox_processes: arg.sandbox_processes,
-						sync: sync.map(tg::sync::Join::Sync).or_else(|| join.clone()),
 						tag_targets: arg.tag_targets,
 						user_children: arg.user_children,
 					};
@@ -731,7 +719,7 @@ impl Component {
 							})?;
 
 						// End the attempt if the destination could not be reached.
-						let (sync_header, destination_output_stream) = match destination_output {
+						let (_, destination_output_stream) = match destination_output {
 							ControlFlow::Break(output) => output,
 							ControlFlow::Continue(error) => {
 								let error =
@@ -740,13 +728,9 @@ impl Component {
 							},
 						};
 
-						// Preserve the sync so the header remains valid across transfer retries.
-						*sync_state.lock().unwrap() = sync_header.sync.clone();
-
 						// Send the header before transferring the nodes.
 						let nodes = arg.nodes.clone();
-						let sync = sync_header.sync;
-						let header = tg::push::Header { nodes, sync };
+						let header = tg::push::Header { nodes };
 						if let Some(sender) = header_sender.lock().unwrap().take() {
 							sender.send(Ok(header)).ok();
 						}
@@ -985,8 +969,8 @@ impl tangram_server_core::push::Component for Component {
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		arg: tg::push::Arg,
-		sync: Option<tg::Referent<tg::sync::Id>>,
-		join: Option<tg::sync::Join>,
+
+		nonce: tg::Nonce,
 		retry: tangram_futures::retry::Options,
 	) -> BoxFuture<
 		'a,
@@ -995,8 +979,7 @@ impl tangram_server_core::push::Component for Component {
 			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
 		)>,
 	> {
-		self.push_for_process(session, arg, sync, join, retry)
-			.boxed()
+		self.push_for_process(session, arg, nonce, retry).boxed()
 	}
 
 	fn push_or_pull<'a>(

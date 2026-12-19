@@ -2,7 +2,7 @@ use {
 	crate::Component,
 	std::collections::BTreeSet,
 	tangram_client::{authorization::permission::process::Permission, prelude::*},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 impl Component {
@@ -23,12 +23,10 @@ impl Component {
 		}
 		for child in output.data.children.iter().flatten() {
 			session
-				.cache_permissions(
-					child.process.node.clone().into(),
+				.cache_permissions(cache::Arg::new(
+					child.process.node.clone(),
 					permissions.clone(),
-					None,
-					None,
-				)
+				))
 				.await;
 		}
 	}
@@ -36,7 +34,7 @@ impl Component {
 	pub(super) async fn cache_process_get_permissions(
 		session: &Session,
 		id: &tg::process::Id,
-		authorization: tangram_server_core::authorization::Output,
+		authorization: tangram_server_core::verify::Output,
 		output: &tg::process::get::Output,
 	) -> tg::Result<()> {
 		Self::cache_process_children(session, output).await;
@@ -119,56 +117,31 @@ impl Component {
 		let mut permissions = tg::authorization::permission::object::Set::NODE;
 		permissions.insert(tg::authorization::permission::object::Set::SUBTREE);
 		let permissions = tg::authorization::permission::Set::Object(permissions);
-		// Check storage in the same batch to determine which uploads are still in progress.
+		// Pass along the sync while the process objects are still arriving.
 		let storage = tg::storage::Set::Object(tg::object::storage::Set::SUBTREE);
-		let objects = objects.into_iter().collect::<Vec<_>>();
-		let args = objects
-			.iter()
-			.map(|object| (object.clone(), permissions, storage))
-			.collect::<Vec<_>>();
-		let subject = tg::authorization::Subject::Process(id.clone());
+		let principal = tg::Principal::Process(id.clone());
+		let args = objects.iter().map(|object| {
+			let arg = tangram_server_core::verify::Arg::new(object.clone())
+				.optional(permissions)
+				.storage(storage)
+				.search(false)
+				.syncs(false);
+			(principal.to_subject(), arg)
+		});
 		let outputs = session
-			.verify_batch_with_subject_without_search(args, permissions.empty_like(), subject)
+			.server
+			.verify_batch(session.context.origin, args)
 			.await
-			.map_err(|error| tg::error!(!error, %id, "failed to verify the process objects"))?;
-
+			.map_err(|error| tg::error!(!error,%id,"failed to verify the process objects"))?;
 		for (object, output) in std::iter::zip(objects, outputs) {
-			// Keep the sync available to the reader until the process's objects are stored.
-			let principal = tg::Principal::Process(id.clone());
-			if session.context.principal != principal && !output.storage.contains(storage) {
-				let key = tangram_server_core::authorization::cache::Key {
-					principal,
-					resource: object.clone().into(),
-				};
-				let server = &session.server;
-				for entry in server
-					.authorization_cache
-					.get(&key, server.clock.unix_timestamp())
-					.await
-				{
-					if let Some(sync) = entry.sync {
-						session
-							.cache_permissions(
-								key.resource.clone(),
-								entry.permissions,
-								Some(sync),
-								Some(entry.expires_at),
-							)
-							.await;
-					}
-				}
-			}
-			if output.permissions.is_empty() {
-				continue;
-			}
-			session
-				.cache_permissions(
-					object.clone().into(),
-					output.permissions.iter().collect(),
-					None,
-					output.expires_at,
-				)
-				.await;
+			let arg = if session.context.principal != principal && !output.storage.contains(storage)
+			{
+				cache::Arg::from_verification(object.clone(), &output)
+			} else {
+				cache::Arg::new(object.clone(), output.permissions.iter())
+					.expires_at(output.expires_at)
+			};
+			session.cache_permissions(arg).await;
 		}
 
 		Ok(())

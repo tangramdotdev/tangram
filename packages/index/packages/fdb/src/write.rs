@@ -399,9 +399,6 @@ impl Index {
 						.await
 					);
 				},
-				tangram_index::Write::PutSync(arg) => {
-					crate::propagate!(Self::put_sync_with_transaction(txn, subspace, arg).await);
-				},
 				tangram_index::Write::PutTag(arg) => {
 					crate::propagate!(
 						Self::put_tags_with_transaction(

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A forwarding server starts its command push before the destination's attach returns its header, joining the destination's command sync by the attach's nonce.
+# A forwarding server starts its command push before the destination's attach returns its header, using the same nonce.
 
 let root_token = random chars
 
@@ -41,16 +41,16 @@ let command = tg --url $local.url put $value | referent node | str trim
 
 # Hold the destination's attach before it creates its command sync.
 let start_watch = tg --url $remote.url --token $root_token checkpoint watch process.attach.start | from json | get watch
-let retain_watch = tg --url $remote.url --token $root_token checkpoint watch process.attach.service.retain | from json | get watch
+let store_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object | from json | get watch
 let run = job spawn {
 	let job_id = job id
 	tg --url $local.url run --cached=false --no-tty --remote --user $alice.user.id $command | complete | job send --tag $job_id 0
 }
 success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.attach.start $start_watch | complete) "the destination's attach should start"
 
-# The command push reaches the destination and waits for the command sync while the attach is held.
-success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.attach.service.retain $retain_watch | complete) "the command push should wait for the attach's command sync"
-tg --url $remote.url --token $root_token checkpoint unwatch process.attach.service.retain $retain_watch
+# The command push reaches the destination while the attach is held.
+success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $store_watch | complete) "the command push should reach the destination before the attach returns"
+tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $store_watch
 
 # Release the attach, and the run completes.
 tg --url $remote.url --token $root_token checkpoint unwatch process.attach.start $start_watch

@@ -12,7 +12,7 @@ impl Component {
 	pub async fn try_cancel_process(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::cancel::Arg,
 	) -> tg::Result<Option<tg::process::cancel::Output>> {
 		let mut process = process.clone();
@@ -212,7 +212,7 @@ impl Component {
 	async fn try_cancel_process_regions(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::cancel::Arg,
 		regions: &[String],
 	) -> tg::Result<Option<tg::process::cancel::Output>> {
@@ -242,7 +242,7 @@ impl Component {
 	async fn try_cancel_process_region(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::cancel::Arg,
 		region: &str,
 	) -> tg::Result<Option<tg::process::cancel::Output>> {
@@ -271,7 +271,7 @@ impl Component {
 	async fn try_cancel_process_remotes(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::cancel::Arg,
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<Option<tg::process::cancel::Output>> {
@@ -301,7 +301,7 @@ impl Component {
 	async fn try_cancel_process_remote(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::cancel::Arg,
 		remote: &tangram_server_core::location::Remote,
 	) -> tg::Result<Option<tg::process::cancel::Output>> {
@@ -345,7 +345,7 @@ impl Component {
 
 		// Parse the process.
 		let process = process
-			.parse::<tg::Either<tg::process::Nonce, tg::process::Id>>()
+			.parse::<tg::Either<tg::Nonce, tg::process::Id>>()
 			.map_err(|_| tg::error!(argument, "failed to parse the process"))?;
 
 		// Parse the arg.

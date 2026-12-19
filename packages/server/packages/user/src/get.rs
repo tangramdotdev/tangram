@@ -64,9 +64,11 @@ impl Component {
 			tg::authorization::permission::user::Permission::Read,
 		);
 		let authorized = session
-			.authorize(
-				tg::Referent::with_node(tg::user::Selector::Id(id.clone())),
-				permission,
+			.verify(
+				tangram_server_core::verify::Arg::new(tg::Referent::with_node(
+					tg::user::Selector::Id(id.clone()),
+				))
+				.required(permission),
 			)
 			.await?
 			.check_exhaustion()?;

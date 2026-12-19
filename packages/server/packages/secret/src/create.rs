@@ -97,9 +97,11 @@ impl Component {
 			tg::authorization::permission::secret::Permission::Write,
 		);
 		let authorized = session
-			.authorize(
-				tg::Selector::<tg::Id>::Specifier(arg.specifier.clone()),
-				permission,
+			.verify(
+				tangram_server_core::verify::Arg::new(tg::Selector::<tg::Id>::Specifier(
+					arg.specifier.clone(),
+				))
+				.required(permission),
 			)
 			.await?
 			.check_exhaustion()?;

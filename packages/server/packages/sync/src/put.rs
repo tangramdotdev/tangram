@@ -23,6 +23,7 @@ mod store;
 
 struct State {
 	arg: tg::sync::Arg,
+	current_sync: tg::sync::Key,
 	graph: Arc<Mutex<Graph>>,
 	pending: Mutex<BTreeSet<tg::Id>>,
 	progress: Progress,
@@ -106,7 +107,12 @@ impl Component {
 
 		// Create the state.
 
+		let current_sync = tg::sync::Key {
+			nonce: arg.nonce,
+			principal: session.context.principal.clone(),
+		};
 		let state = Arc::new(State {
+			current_sync,
 			roots: Mutex::default(),
 			arg,
 			graph,
