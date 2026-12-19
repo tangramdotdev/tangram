@@ -171,6 +171,9 @@ impl Component {
 		id: &tg::object::Id,
 		output: &ObjectOutput,
 	) {
+		if !output.output.permissions.is_empty() {
+			Self::checkin_merge_object_permissions(graph, next, id, output.output.permissions);
+		}
 		for token in output.output.tokens.local_authorization() {
 			Self::checkin_merge_object_token(session, graph, next, id, token);
 		}

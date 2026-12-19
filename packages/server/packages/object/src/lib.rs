@@ -36,6 +36,7 @@ struct TaskKey {
 	id: tg::object::Id,
 	location: tg::Location,
 	metadata: bool,
+	principal: tg::Principal,
 	tokens: tg::authorization::Tokens,
 }
 

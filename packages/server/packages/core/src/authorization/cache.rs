@@ -1,7 +1,7 @@
 use {
-	crate::Server,
+	crate::{Server, Session},
 	futures::StreamExt as _,
-	std::{ops::ControlFlow, sync::OnceLock},
+	std::{collections::BTreeSet, ops::ControlFlow, sync::OnceLock},
 	tangram_client::prelude::*,
 	tangram_futures::{retry, task::Task},
 };
@@ -149,12 +149,136 @@ impl Server {
 	}
 }
 
+impl Session {
+	pub async fn cached_subtrees(&self, resources: BTreeSet<tg::Id>) -> BTreeSet<tg::Id> {
+		let cache = &self.server.authorization_cache;
+		let now = self.server.clock.unix_timestamp();
+		let mut subtrees = BTreeSet::new();
+		let mut missing = Vec::new();
+		for resource in resources {
+			let key = Key {
+				principal: self.context.principal.clone(),
+				resource,
+			};
+			let entries = cache.get(&key, now).await;
+			if entries
+				.iter()
+				.any(|entry| grants_subtree(&key.resource, entry))
+			{
+				subtrees.insert(key.resource);
+			} else if cache.shared() {
+				missing.push(key);
+			}
+		}
+
+		if !missing.is_empty() {
+			match cache.get_shared_batch(&self.server, missing.clone()).await {
+				Ok(values) => {
+					let now = self.server.clock.unix_timestamp();
+					for (key, entries) in missing.into_iter().zip(values) {
+						if entries.iter().any(|entry| {
+							entry.expires_at > now && grants_subtree(&key.resource, entry)
+						}) {
+							subtrees.insert(key.resource);
+						}
+					}
+				},
+				Err(error) => {
+					tracing::warn!(error = %error.trace(), "failed to read the shared permissions");
+				},
+			}
+		}
+
+		subtrees
+	}
+
+	pub async fn cache_permissions(
+		&self,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		sync: Option<Sync>,
+		expires_at: Option<i64>,
+	) {
+		self.cache_permissions_for(
+			&self.context.principal,
+			resource,
+			permissions,
+			sync,
+			expires_at,
+		)
+		.await;
+	}
+
+	pub async fn cache_permissions_for(
+		&self,
+		principal: &tg::Principal,
+		resource: tg::Id,
+		permissions: Vec<tg::authorization::Permission>,
+		sync: Option<Sync>,
+		expires_at: Option<i64>,
+	) {
+		let key = Key {
+			principal: principal.clone(),
+			resource,
+		};
+		let end = self.server.permission_expiration(&key.resource);
+		let entry = Entry {
+			expires_at: expires_at.map_or(end, |expires_at| end.min(expires_at)),
+			permissions,
+			sync,
+		};
+		self.server
+			.authorization_cache
+			.insert(key, entry, self.server.clock.unix_timestamp())
+			.await;
+	}
+}
+
+fn grants_subtree(resource: &tg::Id, entry: &Entry) -> bool {
+	if entry.sync.is_some() {
+		return false;
+	}
+	let permission = if resource.kind().is_object() {
+		tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		)
+	} else if resource.kind() == tg::id::Kind::Process {
+		tg::authorization::Permission::Process(
+			tg::authorization::permission::process::Permission::Subtree,
+		)
+	} else {
+		return false;
+	};
+	entry.permissions.contains(&permission)
+}
+
 #[cfg(test)]
 mod tests {
 	use {
 		super::{Cache, Entry, Key, Sync},
 		tangram_client::prelude::*,
 	};
+
+	#[test]
+	fn writes_require_direct_subtree_access_for_the_resource_kind() {
+		let object = tg::Id::from(tg::blob::Id::new(b"child"));
+		let process = tg::Id::from(tg::process::Id::new());
+		let mut entry = Entry {
+			expires_at: 10,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			)],
+			sync: None,
+		};
+		assert!(super::grants_subtree(&object, &entry));
+		assert!(!super::grants_subtree(&process, &entry));
+		entry.sync = Some(Sync {
+			id: tg::sync::Id::new(),
+			root: None,
+			subject: tg::authorization::Subject::Process(tg::process::Id::new()),
+		});
+		assert!(!super::grants_subtree(&object, &entry));
+	}
 
 	#[tokio::test]
 	async fn permissions_are_scoped_to_the_reader_and_expire_independently() {

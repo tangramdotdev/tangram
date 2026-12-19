@@ -21,15 +21,15 @@ pub type CreateObjectToken<'a> = dyn FnMut(
 
 /// The authorization component.
 pub trait Component: crate::Component {
-	fn create_captures(
-		&self,
-		session: &Session,
+	fn create_captures<'a>(
+		&'a self,
+		session: &'a Session,
 		resource: tg::Id,
 		version: Option<String>,
 		roots: Vec<tg::Referent<tg::Id>>,
 		principal: tg::Principal,
 		created_at: i64,
-	) -> tg::Result<tangram_index::capture::Captures>;
+	) -> BoxFuture<'a, tg::Result<tangram_index::capture::Captures>>;
 
 	fn create_captures_with_permissions(
 		&self,

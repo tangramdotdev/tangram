@@ -2,7 +2,11 @@ use {
 	crate::prelude::*,
 	futures::stream::BoxStream,
 	serde_with::{DurationSecondsWithFrac, serde_as},
-	std::{collections::BTreeSet, ops::ControlFlow, time::Duration},
+	std::{
+		collections::{BTreeMap, BTreeSet},
+		ops::ControlFlow,
+		time::Duration,
+	},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
 	tangram_util::serde::is_default,
@@ -322,6 +326,10 @@ pub struct Capacity {
 	tangram_serialize::Serialize,
 )]
 pub struct Process {
+	/// The permissions the spawner proved on the command roots.
+	#[tangram_serialize(id = 9)]
+	pub command_permissions: BTreeMap<tg::object::Id, tg::authorization::permission::object::Set>,
+
 	#[tangram_serialize(id = 0)]
 	pub data: tg::process::Data,
 

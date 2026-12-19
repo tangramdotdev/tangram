@@ -772,6 +772,7 @@ class ObjectGet:
     class Output(TypedDict):
         data: ObjectData
         children: NotRequired[dict[str, ObjectGet.Child]]
+        permissions: list[str]
         tokens: NotRequired[dict[str, list[str]] | None]
 
 

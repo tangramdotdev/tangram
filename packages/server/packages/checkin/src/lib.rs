@@ -309,6 +309,14 @@ impl Component {
 						.as_secs()
 						.to_i64()
 						.unwrap();
+				session
+					.cache_permissions(
+						id.clone().into(),
+						vec![tg::authorization::Permission::Object(permission)],
+						None,
+						Some(expires_at),
+					)
+					.await;
 				let token = match session.server.components.authorization.create_token(
 					&session,
 					id.clone().into(),
@@ -380,18 +388,17 @@ impl Component {
 		permissions
 	}
 
-	async fn checkin_verify_object_tokens(
+	async fn checkin_verify_object_permissions(
 		session: &Session,
 		graph: &mut Graph,
 		next: usize,
+		search: bool,
 	) -> tg::Result<()> {
 		let mut ids = Vec::new();
 		let mut args = Vec::new();
 		for (id, tokens) in std::mem::take(&mut graph.tokens) {
-			let mut permissions = Set::empty();
-			for token in tokens.local_authorization() {
-				permissions.insert(Self::checkin_object_token_permissions(token));
-			}
+			let mut permissions = Set::NODE;
+			permissions.insert(Set::SUBTREE);
 			permissions.remove(graph.object_permissions(&id));
 			if permissions.is_empty() {
 				continue;
@@ -415,7 +422,7 @@ impl Component {
 			current_sync: None,
 			defer_sync_errors: true,
 			required: None,
-			search: true,
+			search,
 		};
 		let outputs = session
 			.server
@@ -743,7 +750,7 @@ impl Component {
 		Self::checkin_create_artifacts(create_artifacts_arg)?;
 
 		// Compute the permissions for the new objects.
-		Self::checkin_verify_object_tokens(session, &mut graph, next).await?;
+		Self::checkin_verify_object_permissions(session, &mut graph, next, arg.options.solve).await?;
 		Self::checkin_compute_permissions(&mut graph, &index_object_args, next)?;
 
 		// Check out.

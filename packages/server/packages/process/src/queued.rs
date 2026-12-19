@@ -23,7 +23,7 @@ impl Component {
 
 		// Create the creator permission and the command captures from the data with its tokens, so that the creator can access the process as soon as it is visible.
 		let (captures, permissions) = if permissions {
-			Self::create_queued_process_permissions(session, &id, &process.data, public)?
+			Self::create_queued_process_permissions(session, &id, &process.data, public).await?
 		} else {
 			(tangram_index::capture::Captures::default(), Vec::new())
 		};
@@ -89,7 +89,7 @@ impl Component {
 	}
 
 	/// Create the permission that lets the creator of a queued process access it, the temporary public permission of a public process, and the captures that give the process the creator's access to its command.
-	fn create_queued_process_permissions(
+	async fn create_queued_process_permissions(
 		session: &Session,
 		id: &tg::process::Id,
 		data: &tg::process::Data,
@@ -114,14 +114,19 @@ impl Component {
 			.into_iter()
 			.map(|root| root.map(Into::into))
 			.collect();
-		let captures = session.server.components.authorization.create_captures(
-			session,
-			id.clone().into(),
-			None,
-			roots,
-			data.creator.clone(),
-			data.created_at,
-		)?;
+		let captures = session
+			.server
+			.components
+			.authorization
+			.create_captures(
+				session,
+				id.clone().into(),
+				None,
+				roots,
+				data.creator.clone(),
+				data.created_at,
+			)
+			.await?;
 		let output = (captures, permissions);
 
 		Ok(output)

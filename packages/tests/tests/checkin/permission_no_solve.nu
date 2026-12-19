@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 use ../../util/checkin.nu reference-access
 
-# A dependency grant that is not embedded in its reference is not observed with solving disabled, so the checked-in file's reference does not grant another user access to the dependency.
+# Checkin with solving disabled can use a direct grant on an explicit dependency.
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
@@ -9,7 +9,6 @@ let local = server spawn --config {
 }
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
-let eve = tg login --verbose --name eve | from json
 
 let dependency = tg --token $alice.token put --no-tokens 'tg.directory({ "value": tg.file("no solve") })' | referent node
 tg --token $alice.token index
@@ -21,4 +20,4 @@ let directory = artifact {
 }
 let path = $directory | path join input
 let reference = tg --token $bob.token checkin --no-lock --root --no-solve $path | str trim
-assert equal (reference-access $reference --token $eve.token) node "the reference should grant only the checked in file"
+assert equal (reference-access $reference --token $bob.token) subtree "Bob should be able to read the file and its dependency"

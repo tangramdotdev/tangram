@@ -73,6 +73,13 @@ impl Component {
 			.components
 			.indexer
 			.spawn_publish_database_index_queue_notification_task(&session.server);
+		let permission = tg::authorization::Permission::Organization(
+			tg::authorization::permission::organization::Permission::Read,
+		);
+		session
+			.cache_permissions(output.data.id.clone().into(), vec![permission], None, None)
+			.await;
+
 		Ok(output)
 	}
 

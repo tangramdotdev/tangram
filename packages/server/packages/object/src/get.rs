@@ -31,6 +31,7 @@ struct JsonOutput {
 	data: tg::object::Data,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	metadata: Option<tg::object::Metadata>,
+	permissions: tg::authorization::permission::object::Set,
 	#[serde(skip_serializing_if = "tg::authorization::Tokens::is_empty")]
 	tokens: tg::authorization::Tokens,
 }
@@ -202,6 +203,10 @@ impl Component {
 		mut output: tg::object::get::Output,
 	) -> tg::Result<tg::object::get::Output> {
 		let permissions = authorization.permissions;
+		let tg::authorization::permission::Set::Object(set) = permissions else {
+			unreachable!()
+		};
+		output.permissions = set;
 		if metadata {
 			output.metadata = session
 				.server
@@ -212,7 +217,7 @@ impl Component {
 				.flatten()
 				.map(|object| object.metadata);
 		}
-		Self::add_tokens_to_object_get_output(session, id, &authorization, &mut output)?;
+		Self::add_tokens_to_object_get_output(session, id, &authorization, &mut output).await?;
 		if let Some(metadata) = output.metadata {
 			output.metadata = tangram_server_object_common::mask_object_metadata_with_permissions(
 				metadata,
@@ -230,16 +235,12 @@ impl Component {
 		Ok(output)
 	}
 
-	fn add_tokens_to_object_get_output(
+	async fn add_tokens_to_object_get_output(
 		session: &Session,
 		id: &tg::object::Id,
 		authorization: &tangram_server_core::verify::Output,
 		output: &mut tg::object::get::Output,
 	) -> tg::Result<()> {
-		if session.server.authorization_tokens.secret.is_none() {
-			return Ok(());
-		}
-
 		// Bound the tokens by the lifetime of the proof accepted during authorization.
 		let created_at = session.server.clock.unix_timestamp();
 		let time_to_live = i64::try_from(
@@ -284,8 +285,28 @@ impl Component {
 		data.children(&mut children);
 		for id in children {
 			let mut tokens = tg::authorization::Tokens::default();
-			if !direct {
+			if direct {
+				session
+					.cache_permissions(id.clone().into(), vec![subtree], None, None)
+					.await;
+				if let Some(token) = session.server.components.authorization.create_token(
+					session,
+					id.clone().into(),
+					vec![subtree],
+					expires_at,
+				)? {
+					tokens.insert_local_authorization(token);
+				}
+			} else {
 				for proof in &authorization.syncs {
+					let sync = tangram_server_core::authorization::cache::Sync {
+						id: proof.sync.clone(),
+						root: Some(proof.root.clone()),
+						subject: proof.subject.clone(),
+					};
+					session
+						.cache_permissions(id.clone().into(), vec![subtree], Some(sync), None)
+						.await;
 					if let Some(token) = session
 						.server
 						.components
@@ -301,13 +322,6 @@ impl Component {
 						tokens.insert_local_authorization(token);
 					}
 				}
-			} else if let Some(token) = session.server.components.authorization.create_token(
-				session,
-				id.clone().into(),
-				vec![subtree],
-				expires_at,
-			)? {
-				tokens.insert_local_authorization(token);
 			}
 			if !tokens.is_empty() {
 				let child = tg::object::get::Child { tokens };
@@ -350,6 +364,10 @@ impl Component {
 
 					return None;
 				}
+				let tg::authorization::permission::Set::Object(set) = *permissions else {
+					unreachable!()
+				};
+				output.permissions = set;
 				if let Some(metadata) = output.metadata.take() {
 					output.metadata =
 						tangram_server_object_common::mask_object_metadata_with_permissions(
@@ -507,6 +525,7 @@ impl Component {
 			id: id.clone(),
 			location,
 			metadata,
+			principal: session.context.principal.clone(),
 			tokens: tokens.clone(),
 		};
 		self.try_get_object_from_location_task(session, key).await
@@ -541,6 +560,7 @@ impl Component {
 			id,
 			location,
 			metadata,
+			principal: _,
 			tokens,
 		} = key;
 		let source = location.clone();
@@ -617,6 +637,11 @@ impl Component {
 			}
 		}
 		if let Some(output) = &mut output {
+			if trusted {
+				Self::cache_remote_object_permissions(session, &id, output).await?;
+			} else if source.is_remote() {
+				output.permissions = tg::authorization::permission::object::Set::empty();
+			}
 			session
 				.server
 				.components
@@ -637,6 +662,43 @@ impl Component {
 			}
 		}
 		Ok(output)
+	}
+
+	async fn cache_remote_object_permissions(
+		session: &Session,
+		id: &tg::object::Id,
+		output: &tg::object::get::Output,
+	) -> tg::Result<()> {
+		let permissions = output
+			.permissions
+			.iter()
+			.map(tg::authorization::Permission::Object)
+			.collect();
+		session
+			.cache_permissions(id.clone().into(), permissions, None, None)
+			.await;
+		if !output
+			.permissions
+			.contains(tg::authorization::permission::object::Set::SUBTREE)
+		{
+			return Ok(());
+		}
+
+		// Derive the immediate children from the bytes of the authorized object.
+		let data = tg::object::Data::deserialize(id.kind(), output.bytes.clone())
+			.map_err(|error| tg::error!(!error, "failed to deserialize the remote object"))?;
+		let mut children = BTreeSet::new();
+		data.children(&mut children);
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		for child in children {
+			session
+				.cache_permissions(child.into(), vec![subtree], None, None)
+				.await;
+		}
+
+		Ok(())
 	}
 
 	fn spawn_remote_object_put_task(
@@ -738,6 +800,7 @@ impl Component {
 					children: output.children,
 					data,
 					metadata: output.metadata,
+					permissions: output.permissions,
 					tokens: output.tokens,
 				};
 				let body = serde_json::to_vec(&output)
@@ -794,6 +857,7 @@ impl Component {
 			bytes,
 			children: BTreeMap::new(),
 			metadata,
+			permissions: tg::authorization::permission::object::Set::empty(),
 			tokens: tg::authorization::Tokens::default(),
 		};
 
@@ -834,6 +898,7 @@ impl Component {
 			bytes,
 			children: BTreeMap::new(),
 			metadata: None,
+			permissions: tg::authorization::permission::object::Set::empty(),
 			tokens: tg::authorization::Tokens::default(),
 		};
 		Ok(Some(output))
@@ -872,6 +937,7 @@ impl Component {
 					bytes,
 					children: BTreeMap::new(),
 					metadata,
+					permissions: tg::authorization::permission::object::Set::empty(),
 					tokens: tg::authorization::Tokens::default(),
 				})
 			})

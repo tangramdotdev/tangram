@@ -172,6 +172,7 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 	// Another runner reports that the process cannot run, and that the sandbox's boot ended.
 	let other = remote.create_runner(ROOT_TOKEN, None).await?;
 	let reported = tg::runner::control::Process {
+		command_permissions: std::collections::BTreeMap::new(),
 		data,
 		id: Some(process.clone()),
 		lease: tg::process::Lease::new(),
