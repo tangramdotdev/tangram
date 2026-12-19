@@ -628,7 +628,6 @@ impl Component {
 				async move {
 					let arg = tg::object::put::Arg {
 						bytes,
-						children: Vec::new(),
 						location: None,
 						metadata,
 						public: false,

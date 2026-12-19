@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Literal, TypeGuard
 
 if TYPE_CHECKING:
     from .graph import Pointer
-    from .referent import Referent
 
 from .directory import Directory
 from .file import File
@@ -69,13 +68,6 @@ class Artifact(metaclass=_ArtifactType):
     Id = ArtifactId
     Kind = Literal["directory", "file", "symlink"]
     Data = ArtifactData
-
-    @staticmethod
-    def with_referent(referent: Referent) -> Directory | File | Symlink:
-        artifact = Artifact.with_id(referent.node)
-        artifact.state.location = (referent.options or {}).get("location")
-
-        return artifact
 
     @staticmethod
     def with_id(id: str) -> Directory | File | Symlink:

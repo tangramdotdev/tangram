@@ -14,7 +14,7 @@ async fn buffered_writes_replay_after_a_connection_failure() -> tg::Result<()> {
 	let output = client
 		.write_bytes(tg::write::Arg::default(), "hello")
 		.await?;
-	assert_eq!(output.blob.node.to_string(), ID);
+	assert_eq!(output.blob.to_string(), ID);
 	assert_eq!(*bodies.lock().unwrap(), vec![b"hello".to_vec(); 2]);
 
 	Ok(())

@@ -436,7 +436,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 			.watch_checkpoint(Some(runner_root), inserted, serde_json::json!({}))
 			.await?;
 		let arg = serde_json::from_value::<tg::process::spawn::Arg>(serde_json::json!({
-			"command": { "node": { "executable": { "node": { "artifact": file } } } },
+			"command": { "node": { "executable": { "artifact": file } } },
 			"sandbox": {},
 			"stderr": "pipe",
 			"stdin": "pipe",

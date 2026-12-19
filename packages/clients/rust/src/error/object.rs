@@ -213,9 +213,6 @@ impl Error {
 				tg::Either::Left(object) => object.children(),
 				tg::Either::Right(error) => vec![(*error.clone()).into()],
 			};
-			for child in &source_children {
-				child.inherit_location(source.options.location.as_ref());
-			}
 			children.extend(source_children);
 		}
 		children

@@ -35,23 +35,6 @@ pub enum Artifact {
 }
 
 impl Artifact {
-	pub fn try_with_referent<T>(referent: tg::Referent<T>) -> std::result::Result<Self, T::Error>
-	where
-		T: TryInto<Id>,
-	{
-		let referent = referent.try_map(TryInto::try_into)?;
-
-		Ok(Self::with_referent(referent))
-	}
-
-	#[must_use]
-	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
-		let artifact = Self::with_id(referent.node);
-		artifact.state().set_location(referent.options.location);
-
-		artifact
-	}
-
 	#[must_use]
 	pub fn with_id(id: Id) -> Self {
 		match id {
@@ -88,25 +71,12 @@ impl Artifact {
 	}
 
 	#[must_use]
-	pub fn to_referent(&self) -> tg::Referent<Id> {
-		match self {
-			Self::Directory(artifact) => artifact.to_referent().map(Into::into),
-			Self::File(artifact) => artifact.to_referent().map(Into::into),
-			Self::Symlink(artifact) => artifact.to_referent().map(Into::into),
-		}
-	}
-
-	#[must_use]
 	pub fn state(&self) -> tg::object::State {
 		match self {
 			Self::Directory(directory) => directory.state().clone(),
 			Self::File(file) => file.state().clone(),
 			Self::Symlink(symlink) => symlink.state().clone(),
 		}
-	}
-
-	pub(crate) fn inherit_location(&self, location: Option<&tg::Location>) {
-		self.state().inherit_location(location);
 	}
 
 	pub async fn object(&self) -> tg::Result<Object> {
@@ -201,11 +171,6 @@ impl Artifact {
 	{
 		let object = self.load_with_instance(instance).await?;
 		let children = object.children();
-		let location = self.state().location();
-
-		for child in &children {
-			child.inherit_location(location.as_ref());
-		}
 
 		Ok(children)
 	}

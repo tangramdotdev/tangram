@@ -15,13 +15,11 @@ from ..mutation import UNSET as UNSET
 from ..mutation import Mutation
 from ..placeholder import Placeholder
 from ..placeholder import output as output
-from ..referent import Referent
 from ..secret import Secret
 from ..template import Template
 
 if TYPE_CHECKING:
     from ..client import Client
-    from ..location import LocationObject
     from ..module import ModuleDataObject
     from ..mutation import DataType as MutationDataType
     from ..object import Object
@@ -188,7 +186,7 @@ class Value:
                 "value": {key: Value.to_data(child) for key, child in value.items()},
             }
         if isinstance(value, Object):
-            return {"kind": "object", "value": value.to_referent().to_data_string()}
+            return {"kind": "object", "value": value.id}
         if isinstance(value, Placeholder):
             return {"kind": "placeholder", "value": {"name": value.name}}
         if isinstance(value, Secret):
@@ -214,7 +212,7 @@ class Value:
         if data["kind"] == "bytes":
             return base64.b64decode(data["value"], validate=True)
         if data["kind"] == "object":
-            return Object.with_referent(Referent.from_data_string(data["value"]))
+            return Object.with_id(data["value"])
         if data["kind"] == "placeholder":
             return Placeholder(data["value"]["name"])
         if data["kind"] == "secret":
@@ -303,13 +301,6 @@ class Value:
         return []
 
     @staticmethod
-    def inherit_location(value: ValueType, location: LocationObject | None) -> None:
-        for object_ in Value.objects(value):
-            from ..object import Object
-
-            Object.inherit_location(object_, location)
-
-    @staticmethod
     async def store(value: ValueType, client: Client | None = None) -> None:
         if client is None:
             from ..client import client
@@ -375,7 +366,7 @@ class Value:
                     for child in Value.Data.children(value)
                 ]
             if data["kind"] == "object":
-                return [Referent.from_data_string(data["value"]).node]
+                return [data["value"]]
             if data["kind"] == "mutation":
                 return Mutation.Data.children(data["value"])
             if data["kind"] == "module":
@@ -395,15 +386,10 @@ class Value:
                     key: Value.Data.without_location(value)
                     for key, value in data["value"].items()
                 }
-            elif data["kind"] == "object":
-                referent = Referent.from_data_string(data["value"])
-                value = referent.without_location().to_data_string()
             elif data["kind"] == "mutation":
                 value = Mutation.Data.without_location(data["value"])
             elif data["kind"] == "module":
                 value = Module.Data.without_location(data["value"])
-            elif data["kind"] == "template":
-                value = Template.Data.without_location(data["value"])
             else:
                 return cast(ValueData, dict(data))
             return cast(ValueData, {**data, "value": value})
@@ -412,8 +398,7 @@ class Value:
 async def _store_states(states, client):
     # Create the batch.
     objects: list[dict[str, Any]] = []
-    state_group_indices = {}
-    state_groups = []
+    ids = set()
     for state in states:
         if state._value is None:
             raise ValueError("expected the object to be loaded")
@@ -423,28 +408,13 @@ async def _store_states(states, client):
         data = json.loads(_native.normalize_object(json.dumps(data)))
         id_ = _native.object_id(json.dumps(data))
         state._id = id_
-        children = [child.to_referent() for child in state._children()]
-        group_index = state_group_indices.get(id_)
-        if group_index is None:
-            group_index = len(state_groups)
-            objects.append({"children": children, "data": data, "id": id_})
-            state_group_indices[id_] = group_index
-            state_groups.append([])
-        else:
-            objects[group_index]["children"].extend(children)
-        state_groups[group_index].append(state)
+        if id_ not in ids:
+            ids.add(id_)
+            objects.append({"data": data, "id": id_})
 
     # Store the batch.
-    output = await client.post_object_batch(objects)
+    await client.post_object_batch(objects)
 
-    # Update the states after validating the complete response.
-    nodes = output["objects"]
-    if len(nodes) != len(state_groups):
-        raise ValueError("invalid object batch output")
-    for states, node in zip(state_groups, nodes):
-        if not states or any(state.id != node.node for state in states):
-            raise ValueError("invalid object batch output")
-    for states, node in zip(state_groups, nodes):
-        for state in states:
-            state._location = node.options.get("location")
-            state._stored = True
+    # Update the states.
+    for object_ in states:
+        object_.state.finish_store()

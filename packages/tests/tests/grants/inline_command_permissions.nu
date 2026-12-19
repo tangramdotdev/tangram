@@ -22,7 +22,7 @@ let data = {
 				{ kind: value, value: { kind: object, value: $first } }
 				{ kind: value, value: { kind: object, value: $second } }
 			]
-			executable: { node: { path: '/bin/true' } }
+			executable: { path: '/bin/true' }
 			host: 'x86_64-linux'
 		}
 	}

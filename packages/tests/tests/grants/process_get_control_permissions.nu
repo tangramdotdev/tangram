@@ -29,7 +29,7 @@ tg --url $remote.url --token $root grant $reader.user.id process_node_output_obj
 tg --url $remote.url --token $root index --database
 let socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let result = http get --max-time 10sec --unix-socket $socket --headers { Authorization: $'Bearer ($reader.token)' } $'http://localhost/processes/($process)'
-let file = $result.data.output.node.value
+let file = $result.data.output.value
 let pull = job spawn {
 	let job_id = job id
 	let output = tg --url $remote.url --token $reader.token cat $file | complete
@@ -44,6 +44,6 @@ assert equal $output.stdout 'control-sync-output'
 
 # Read the output through the index too.
 let indexed = http get --max-time 10sec --unix-socket $socket --headers { Authorization: $'Bearer ($reader.token)' } $'http://localhost/processes/($process)'
-let output = tg --url $remote.url --token $reader.token cat $indexed.data.output.node.value | complete
+let output = tg --url $remote.url --token $reader.token cat $indexed.data.output.value | complete
 success $output
 assert equal $output.stdout 'control-sync-output'

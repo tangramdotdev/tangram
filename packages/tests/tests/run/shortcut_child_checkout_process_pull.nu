@@ -31,7 +31,7 @@ let path = artifact {
 			let object = await command.node.object();
 			let arg = {
 				args: object.args.map(tg.Command.Value.toData),
-				executable: { node: tg.Command.Executable.toData(object.executable) },
+				executable: tg.Command.Executable.toData(object.executable),
 				host: object.host,
 			};
 			// Spawn the child without the cache, so that the second run executes the child again instead of reusing the child of the first run.

@@ -30,4 +30,4 @@ tg index
 let data = tg process get $second | from json
 assert equal $data.status finished
 assert equal $data.exit 1
-assert equal $data.error.node.message 'runner restarted'
+assert equal $data.error.message 'runner restarted'

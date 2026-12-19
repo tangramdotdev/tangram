@@ -1,7 +1,7 @@
 use {
 	crate::prelude::*,
 	bytes::Bytes,
-	serde_with::{DisplayFromStr, serde_as},
+	serde_with::serde_as,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_util::serde::BytesBase64,
 };
@@ -33,25 +33,12 @@ pub struct Arg {
 	Clone, Debug, serde::Serialize, tangram_serialize::Deserialize, tangram_serialize::Serialize,
 )]
 pub struct Object {
-	#[tangram_serialize(id = 0)]
-	pub id: tg::object::Id,
-
 	#[tangram_serialize(id = 1)]
 	#[serde_as(as = "BytesBase64")]
 	pub bytes: Bytes,
 
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	#[serde_as(as = "Vec<DisplayFromStr>")]
-	#[tangram_serialize(default, id = 2, skip_serializing_if = "Vec::is_empty")]
-	pub children: Vec<tg::Referent<tg::object::Id>>,
-}
-
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-pub struct Output {
-	#[serde_as(as = "Vec<DisplayFromStr>")]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub objects: Vec<tg::Referent<tg::object::Id>>,
+	#[tangram_serialize(id = 0)]
+	pub id: tg::object::Id,
 }
 
 impl Arg {
@@ -88,8 +75,6 @@ impl<'de> serde::Deserialize<'de> for Object {
 		#[serde_as]
 		#[derive(serde::Deserialize)]
 		struct Helper {
-			id: tg::object::Id,
-
 			#[serde_as(as = "Option<BytesBase64>")]
 			#[serde(default)]
 			bytes: Option<Bytes>,
@@ -97,9 +82,7 @@ impl<'de> serde::Deserialize<'de> for Object {
 			#[serde(default)]
 			data: Option<tg::object::Data>,
 
-			#[serde(default)]
-			#[serde_as(as = "Vec<DisplayFromStr>")]
-			children: Vec<tg::Referent<tg::object::Id>>,
+			id: tg::object::Id,
 		}
 
 		let helper = Helper::deserialize(deserializer)?;
@@ -116,25 +99,20 @@ impl<'de> serde::Deserialize<'de> for Object {
 			},
 		};
 		Ok(Self {
-			id: helper.id,
 			bytes,
-			children: helper.children,
+			id: helper.id,
 		})
 	}
 }
 
 impl tg::Session {
-	pub async fn post_object_batch(
-		&self,
-		arg: tg::object::batch::Arg,
-	) -> tg::Result<tg::object::batch::Output> {
+	pub async fn post_object_batch(&self, arg: tg::object::batch::Arg) -> tg::Result<()> {
 		let method = http::Method::POST;
 		let uri = "/objects/batch";
 		let body = arg.serialize()?;
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::APPLICATION_JSON.to_string())
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_OCTET_STREAM.to_string(),
@@ -154,10 +132,7 @@ impl tg::Session {
 			let error = tg::error!(!error, status = %status, "the request failed");
 			return Err(error);
 		}
-		let output = response
-			.json()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to deserialize the response"))?;
-		Ok(output)
+
+		Ok(())
 	}
 }

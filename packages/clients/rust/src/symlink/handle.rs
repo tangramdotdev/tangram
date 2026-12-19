@@ -15,23 +15,6 @@ impl Symlink {
 		Builder::new()
 	}
 
-	pub fn try_with_referent<T>(referent: tg::Referent<T>) -> std::result::Result<Self, T::Error>
-	where
-		T: TryInto<Id>,
-	{
-		let referent = referent.try_map(TryInto::try_into)?;
-
-		Ok(Self::with_referent(referent))
-	}
-
-	#[must_use]
-	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
-		let symlink = Self::with_id(referent.node);
-		symlink.state().set_location(referent.options.location);
-
-		symlink
-	}
-
 	#[must_use]
 	pub fn with_id(id: Id) -> Self {
 		Self::with_state(tg::object::State::with_id(id))
@@ -55,16 +38,6 @@ impl Symlink {
 	#[must_use]
 	pub fn id(&self) -> Id {
 		self.state.id().try_into().unwrap()
-	}
-
-	#[must_use]
-	pub fn to_referent(&self) -> tg::Referent<Id> {
-		let options = tg::referent::Options {
-			location: self.state.location(),
-			..tg::referent::Options::default()
-		};
-
-		tg::Referent::new(self.id(), options)
 	}
 
 	pub async fn object(&self) -> tg::Result<Arc<Object>> {
@@ -148,12 +121,6 @@ impl Symlink {
 			return Ok(None);
 		};
 		let object = object.unwrap_symlink_ref().clone();
-		if let Object::Pointer(pointer) = object.as_ref() {
-			pointer
-				.graph
-				.state()
-				.inherit_location(self.state.location().as_ref());
-		}
 		Ok(Some(object))
 	}
 
@@ -279,9 +246,6 @@ impl Symlink {
 				Some(artifact)
 			},
 		};
-		if let Some(artifact) = &artifact {
-			artifact.inherit_location(self.state.location().as_ref());
-		}
 		Ok(artifact)
 	}
 

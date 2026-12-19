@@ -8,7 +8,7 @@ export namespace Write {
 	};
 
 	export type Output = {
-		blob: tg.Referent<tg.Blob.Id>;
+		blob: tg.Blob.Id;
 	};
 }
 
@@ -23,7 +23,7 @@ export async function write(
 				? Body.text(argOrBytes)
 				: Body.bytes(argOrBytes);
 		let output = await writeWithBody(client, {}, body);
-		return output.blob.node;
+		return output.blob;
 	}
 	tg.assert(input !== undefined);
 	let body = new Body(input);
@@ -55,8 +55,5 @@ async function writeWithBody(
 	if (response.status < 200 || response.status >= 300) {
 		throw tg.Error.fromData(await response.json<tg.Error.Data>());
 	}
-	let output = await response.json<{ blob: string }>();
-	return {
-		blob: tg.Referent.fromDataString(output.blob, (id) => id as tg.Blob.Id),
-	};
+	return await response.json<tg.Write.Output>();
 }

@@ -364,8 +364,8 @@ pub trait Component: crate::Component {
 	fn store_process_error<'a>(
 		&'a self,
 		session: &'a Session,
-		error: tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>,
-	) -> BoxFuture<'a, tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>>;
+		error: tg::Either<tg::error::Data, tg::error::Id>,
+	) -> BoxFuture<'a, tg::Either<tg::error::Data, tg::error::Id>>;
 
 	/// Touch processes with the permissions that the caller has already proved for each. This does no authorization.
 	fn touch_authorized_processes<'a>(

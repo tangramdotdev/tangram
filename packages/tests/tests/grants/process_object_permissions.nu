@@ -38,8 +38,8 @@ tg --token $eve.token wait $leak_process | ignore
 tg --token $eve.token index
 
 let got = tg --token $eve.token process get --metadata $leak_process | from json
-failure (read $stranger.token $got.output.node.value)
-failure (tg --token $eve.token get $got.output.node.value | complete) "Eve must not read the output through the process get output"
+failure (read $stranger.token $got.output.value)
+failure (tg --token $eve.token get $got.output.value | complete) "Eve must not read the output through the process get output"
 
 let cached = tg --token $eve.token build $leak_path | str trim
 failure (read $stranger.token $cached)
@@ -51,11 +51,11 @@ let parent = tg --token $eve.token build --detach $parent_path | str trim | refe
 tg --token $eve.token wait $parent | ignore
 tg --token $eve.token index
 let parent_data = tg --token $eve.token process get --metadata $parent | from json
-failure (read $stranger.token $parent_data.output.node.value)
+failure (read $stranger.token $parent_data.output.value)
 let child = $parent_data.children.0.process
 failure (tg --token $stranger.token process get --metadata $child | complete)
 let child_data = tg --token $eve.token process get --metadata $child | from json
-failure (read $stranger.token $child_data.output.node.value)
+failure (read $stranger.token $child_data.output.value)
 
 # Eve puts a finished process that names herself as its creator, and Alice's objects as its command, error, log, and output.
 let put_process = 'pcs_00081061050r3gg28a1c60t3gf20'
@@ -69,14 +69,14 @@ let data = {
 	finished_at: 1
 	host: 'x86_64-linux'
 	log: $log
-	output: { node: { kind: object, value: $file } }
+	output: { kind: object, value: $file }
 	owner: $eve.user.id
 	status: finished
 }
 tg --token $eve.token process put $put_process ($data | to json) | ignore
 tg --token $eve.token index
 let put = tg --token $eve.token process get --metadata $put_process | from json
-failure (read $stranger.token $put.output.node.value)
+failure (read $stranger.token $put.output.value)
 failure (tg --token $stranger.token cat $put.log | complete) "the put process log must not carry a token for Alice's log"
 failure (read $stranger.token $put.error)
 failure (read $stranger.token $put.command)
@@ -92,7 +92,7 @@ let own_process = tg --token $eve.token build --detach $own_path | str trim | re
 tg --token $eve.token wait $own_process | ignore
 tg --token $eve.token index
 let got = tg --token $eve.token process get --metadata $own_process | from json
-success (read $eve.token $got.output.node.value)
+success (read $eve.token $got.output.value)
 let cached = tg --token $eve.token build $own_path | str trim
 success (read $eve.token $cached)
 
@@ -102,12 +102,12 @@ let identity_process = tg --token $eve.token build --detach $identity_path --arg
 tg --token $eve.token wait $identity_process | ignore
 tg --token $eve.token index
 let got = tg --token $eve.token process get --metadata $identity_process | from json
-assert equal ($got.output.node.value | referent node) $input
-success (read $eve.token $got.output.node.value)
+assert equal ($got.output.value | referent node) $input
+success (read $eve.token $got.output.value)
 
 # Another user granted the process's output can read the output through the process.
 for permission in [process_node process_node_output_objects] {
 	tg --token $eve.token grant $reader.user.id $permission $own_process | ignore
 }
 let got = tg --token $reader.token process get $own_process | from json
-success (tg --token $reader.token get --depth inf $got.output.node.value | complete) "a user granted the process output must read it"
+success (tg --token $reader.token get --depth inf $got.output.value | complete) "a user granted the process output must read it"

@@ -90,11 +90,7 @@ class Symlink(Object):
         return await self.load(client)
 
     async def load(self, client: Client | None = None) -> SymlinkValue | Pointer:
-        from .graph import Pointer
-
         value = await super().load(client)
-        if isinstance(value, Pointer):
-            value.graph.state.inherit_location(self.state.location)
         return cast("SymlinkValue | Pointer", value)
 
     @classmethod
@@ -197,8 +193,6 @@ class Symlink(Object):
         assert in_graph or type(artifact) not in (int, float)
         if isinstance(artifact, Pointer):
             artifact = await artifact.graph.get(artifact.index, client)
-        if artifact is not None:
-            Object.inherit_location(artifact, self.state.location)
 
         return artifact
 

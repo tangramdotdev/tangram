@@ -706,7 +706,6 @@
       "referent": {
         "node": "graph=gph_01zab7rpxwme7ferj9kmtkd3p0mn3km3mgmm0k7h6vxwr3vxv46b2g&index=2&kind=file",
         "options": {
-          "location": "local",
           "path": "shapes.tg.py"
         }
       }
@@ -716,7 +715,6 @@
       "referent": {
         "node": "graph=gph_01zab7rpxwme7ferj9kmtkd3p0mn3km3mgmm0k7h6vxwr3vxv46b2g&index=0&kind=file",
         "options": {
-          "location": "local",
           "path": "helpers.tg.py"
         }
       }

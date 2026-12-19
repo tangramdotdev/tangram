@@ -143,7 +143,7 @@ impl tangram_server_core::object::Component for Component {
 		&'a self,
 		session: &'a Session,
 		arg: tg::object::batch::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::object::batch::Output>> {
+	) -> BoxFuture<'a, tg::Result<()>> {
 		self.post_object_batch(session, arg).boxed()
 	}
 
@@ -152,7 +152,7 @@ impl tangram_server_core::object::Component for Component {
 		session: &'a Session,
 		id: &'a tg::object::Id,
 		arg: tg::object::put::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::object::put::Output>> {
+	) -> BoxFuture<'a, tg::Result<()>> {
 		self.put_object(session, id, arg).boxed()
 	}
 

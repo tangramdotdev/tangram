@@ -713,8 +713,8 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 			"status": "finished"
 		}))
 		.unwrap();
-		let output = tg::value::Data::Object(tg::Referent::with_node(output.into()));
-		data.output = Some(tg::Referent::with_node(output));
+		let output = tg::value::Data::Object(output.into());
+		data.output = Some(output);
 		let arg = tg::process::put::Arg {
 			data,
 			location: None,

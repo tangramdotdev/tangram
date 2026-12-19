@@ -34,6 +34,7 @@ from ..command import (
     Command,
     CommandArgObject,
     CommandArgument,
+    CommandData,
     CommandValue,
     ExecutableObject,
     FieldInput,
@@ -54,7 +55,6 @@ from ..symlink import Symlink
 from ..template import Template
 from ..value import Value
 from .attach import Connection
-from .command import ProcessCommandData
 from .outcome import Outcome, ProcessOutcome
 from .stdio import ReadArgObject, Stdio, StdioChunk
 
@@ -114,16 +114,16 @@ class ProcessDataObject(TypedDict):
     cacheable: NotRequired[bool]
     checksum: NotRequired[ProcessChecksumData]
     children: NotRequired[list[ProcessChildData] | None]
-    command: ReferentData[ProcessCommandData | str] | str
+    command: ReferentData[CommandData | str] | str
     created_at: int | float
     creator: NotRequired[str]
     debug: NotRequired[DebugObject | None]
-    error: NotRequired[ReferentData[ErrorData | str] | str | None]
+    error: NotRequired[ErrorData | str | None]
     exit: NotRequired[int | None]
     finished_at: NotRequired[int | float | None]
     host: str
     log: NotRequired[str | None]
-    output: NotRequired[ReferentData[ValueData]]
+    output: NotRequired[ValueData]
     owner: NotRequired[str]
     retry: NotRequired[bool]
     sandbox: NotRequired[str | None]
@@ -431,18 +431,14 @@ class Process[O: ValueType]:
     @tg.property
     async def command(
         self, client: Client | None = None
-    ) -> Command[tuple[ValueType, ...], O] | ProcessCommandData:
+    ) -> Command[tuple[ValueType, ...], O] | CommandData:
         from ..command import Command
 
         state = await self.load(client)
         referent = state["command"]
         if isinstance(referent.node, str):
-            command = Command.with_referent(referent)
-
-            return command
-        from .command import inherit_options
-
-        return inherit_options(referent.node, referent.options)
+            return Command.with_id(referent.node)
+        return referent.node
 
     async def _command_field(self, field, default=None, client: Client | None = None):
         client = client or self.client
@@ -463,13 +459,9 @@ class Process[O: ValueType]:
                 for key, item in value.items()
             }
         if field == "executable":
-            referent = Referent.from_data(value)
-            executable = dict(referent.node)
+            executable = dict(value)
             if executable.get("artifact") is not None:
-                artifact = Object.with_id(executable["artifact"])
-                artifact.location = (referent.options or {}).get("location")
-
-                executable["artifact"] = artifact
+                executable["artifact"] = Object.with_id(executable["artifact"])
             return executable
         return value
 
@@ -1153,15 +1145,13 @@ class State:
             else [Child.from_data(child) for child in data["children"]]
         )
         state["error"] = (
-            _error_from_data(data["error"]) if data.get("error") is not None else None
+            Error.from_data(data["error"]) if data.get("error") is not None else None
         )
         state["log"] = (
-            Blob.with_referent(Referent.from_data_string(data["log"]))
-            if data.get("log") is not None
-            else None
+            Blob.with_id(data["log"]) if data.get("log") is not None else None
         )
         if "output" in data:
-            state["output"] = _output_from_data(data["output"])
+            state["output"] = Value.from_data(data["output"])
         return state
 
     @staticmethod
@@ -1203,16 +1193,11 @@ class State:
         if state.get("children") is not None:
             data["children"] = [Child.to_data(child) for child in state["children"]]
         if state.get("error") is not None:
-            error = state["error"]
-            data["error"] = (
-                error.to_referent().to_data_string()
-                if error.state.stored
-                else {"node": error.to_data()}
-            )
+            data["error"] = state["error"].to_data_or_id()
         if state.get("log") is not None:
-            data["log"] = state["log"].to_referent().to_data_string()
+            data["log"] = state["log"].id
         if "output" in state:
-            data["output"] = {"node": Value.to_data(state["output"])}
+            data["output"] = Value.to_data(state["output"])
         return data
 
 
@@ -1220,7 +1205,6 @@ class Data:
     @staticmethod
     def without_location(data):
         from ..object import ObjectDataNamespace
-        from .command import without_location
 
         output = dict(data)
         if data.get("children") is not None:
@@ -1239,31 +1223,19 @@ class Data:
             else Referent.from_data(data["command"])
         ).without_location()
         if not isinstance(command.node, str):
-            command.node = without_location(command.node)
+            command.node = Command.Data.without_location(command.node)
         output["command"] = (
             command.to_data_string()
             if isinstance(command.node, str)
             else command.to_data()
         )
-        for key in ("error", "log"):
-            value = data.get(key)
-            if isinstance(value, str):
-                output[key] = (
-                    Referent.from_data_string(value).without_location().to_data_string()
-                )
-            elif value is not None:
-                node = value["node"]
-                output[key] = {
-                    "node": node
-                    if isinstance(node, str)
-                    else ObjectDataNamespace.without_location(
-                        {"kind": "error", "value": node}
-                    )["value"]
-                }
+        error = data.get("error")
+        if error is not None and not isinstance(error, str):
+            output["error"] = ObjectDataNamespace.without_location(
+                {"kind": "error", "value": error}
+            )["value"]
         if "output" in data:
-            output["output"] = {
-                "node": Value.Data.without_location(data["output"]["node"])
-            }
+            output["output"] = Value.Data.without_location(data["output"])
         return output
 
 
@@ -1313,23 +1285,3 @@ Process.Stdio = Stdio
 Process.Tty = Tty
 
 Process.Mount = Mount
-
-
-def _error_from_data(data):
-    if isinstance(data, str):
-        return Error.from_data(data)
-    referent = Referent.from_data(data)
-    error = Error.from_data(referent.node)
-    options = referent.options or {}
-    Object.inherit_location(error, options.get("location"))
-
-    return error
-
-
-def _output_from_data(data):
-    referent = Referent.from_data(data)
-    value = Value.from_data(referent.node)
-    options = referent.options or {}
-    Value.inherit_location(value, options.get("location"))
-
-    return value

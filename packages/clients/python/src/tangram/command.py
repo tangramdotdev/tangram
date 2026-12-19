@@ -553,11 +553,11 @@ async def reduce_env(a, b):
 class CommandValueDataNamespace:
     @staticmethod
     def children(data):
-        return CommandDataNamespace._value_children(data["value"])
+        return Value.Data.children(data["value"])
 
     @staticmethod
     def without_location(data):
-        return {**data, "value": CommandDataNamespace._without_proofs(data["value"])}
+        return {**data, "value": Value.Data.without_location(data["value"])}
 
 
 class CommandArg:
@@ -713,10 +713,6 @@ class CommandDataNamespace:
         def children(data):
             return [data["artifact"]] if data.get("artifact") is not None else []
 
-        @staticmethod
-        def without_location(data):
-            return dict(data)
-
     @staticmethod
     def children(data):
         return [
@@ -747,93 +743,7 @@ class CommandDataNamespace:
                 key: CommandValueDataNamespace.without_location(value)
                 for key, value in data["env"].items()
             }
-        output["executable"] = CommandDataNamespace.Executable.without_location(
-            data["executable"]
-        )
         return output
-
-    @staticmethod
-    def _value_children(data):
-        from .object import objects
-
-        return [child.id for child in objects(Value.from_data(data))]
-
-    @staticmethod
-    def _without_proofs(data):
-        from .referent import Referent
-
-        def referent(value):
-            if isinstance(value, str):
-                return (
-                    Referent.from_data_string(value).without_location().to_data_string()
-                )
-            output = dict(value)
-            if "options" in output:
-                output["options"] = {
-                    key: child
-                    for key, child in output["options"].items()
-                    if key not in ("location",)
-                }
-            return output
-
-        if isinstance(data, list):
-            return [CommandDataNamespace._without_proofs(child) for child in data]
-        if not isinstance(data, dict):
-            return data
-        kind = data.get("kind")
-        if kind == "object":
-            return {**data, "value": referent(data["value"])}
-        if kind == "module":
-            return {
-                **data,
-                "value": {
-                    **data["value"],
-                    "referent": referent(data["value"]["referent"]),
-                },
-            }
-        if kind == "template":
-            return {
-                **data,
-                "value": {
-                    **data["value"],
-                    "components": [
-                        {**component, "value": referent(component["value"])}
-                        if component["kind"] == "artifact"
-                        else component
-                        for component in data["value"]["components"]
-                    ],
-                },
-            }
-        if kind == "mutation":
-            mutation = dict(data["value"])
-            if mutation["kind"] in ("set", "set_if_unset"):
-                mutation["value"] = CommandDataNamespace._without_proofs(
-                    mutation["value"]
-                )
-            elif mutation["kind"] in ("prepend", "append"):
-                mutation["values"] = [
-                    CommandDataNamespace._without_proofs(value)
-                    for value in mutation["values"]
-                ]
-            elif mutation["kind"] in ("prefix", "suffix"):
-                mutation["template"] = CommandDataNamespace._without_proofs(
-                    {"kind": "template", "value": mutation["template"]}
-                )["value"]
-            elif mutation["kind"] == "merge":
-                mutation["value"] = {
-                    key: CommandDataNamespace._without_proofs(value)
-                    for key, value in mutation["value"].items()
-                }
-            return {**data, "value": mutation}
-        if kind == "map":
-            return {
-                **data,
-                "value": {
-                    key: CommandDataNamespace._without_proofs(value)
-                    for key, value in data["value"].items()
-                },
-            }
-        return dict(data)
 
 
 class CommandBuilder[O: ValueType]:

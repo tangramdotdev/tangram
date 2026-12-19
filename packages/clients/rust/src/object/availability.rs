@@ -78,11 +78,8 @@ impl tg::Object {
 	where
 		I: tg::Instance,
 	{
-		let state = self.state();
 		let arg = tg::object::availability::Arg {
-			location: options
-				.location
-				.or_else(|| state.location().map(Into::into)),
+			location: options.location,
 		};
 		instance.try_get_object_availability(&self.id(), arg).await
 	}

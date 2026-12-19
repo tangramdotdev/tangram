@@ -67,28 +67,6 @@ impl Data {
 		}
 	}
 
-	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
-		match self {
-			Self::Unset => (),
-			Self::Set { value } | Self::SetIfUnset { value } => {
-				value.child_referents(children);
-			},
-			Self::Prepend { values } | Self::Append { values } => {
-				for value in values {
-					value.child_referents(children);
-				}
-			},
-			Self::Prefix { template, .. } | Self::Suffix { template, .. } => {
-				template.child_referents(children);
-			},
-			Self::Merge { value } => {
-				for value in value.values() {
-					value.child_referents(children);
-				}
-			},
-		}
-	}
-
 	#[must_use]
 	pub fn without_location(self) -> Self {
 		match self {
@@ -111,20 +89,7 @@ impl Data {
 					.map(tg::value::Data::without_location)
 					.collect(),
 			},
-			Self::Prefix {
-				separator,
-				template,
-			} => Self::Prefix {
-				separator,
-				template: template.without_location(),
-			},
-			Self::Suffix {
-				separator,
-				template,
-			} => Self::Suffix {
-				separator,
-				template: template.without_location(),
-			},
+			Self::Prefix { .. } | Self::Suffix { .. } => self,
 			Self::Merge { value } => Self::Merge {
 				value: value
 					.into_iter()
@@ -167,8 +132,8 @@ impl Data {
 			) => {
 				let second = match value {
 					tg::value::Data::Template(template) => template.clone(),
-					tg::value::Data::Object(object) if object.node.is_artifact() => {
-						let id: tg::artifact::Id = object.node.clone().try_into().unwrap();
+					tg::value::Data::Object(object) if object.is_artifact() => {
+						let id: tg::artifact::Id = object.clone().try_into().unwrap();
 						tg::template::Data::with_components([id.into()])
 					},
 					tg::value::Data::String(string) => {
@@ -208,8 +173,8 @@ impl Data {
 			) => {
 				let first = match value {
 					tg::value::Data::Template(template) => template.clone(),
-					tg::value::Data::Object(object) if object.node.is_artifact() => {
-						let id: tg::artifact::Id = object.node.clone().try_into().unwrap();
+					tg::value::Data::Object(object) if object.is_artifact() => {
+						let id: tg::artifact::Id = object.clone().try_into().unwrap();
 						tg::template::Data::with_components([id.into()])
 					},
 					tg::value::Data::String(string) => {

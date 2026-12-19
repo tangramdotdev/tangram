@@ -201,38 +201,15 @@ fn object(input: &mut Input) -> ModalResult<tg::Object> {
 			("tg", whitespace, ".", whitespace),
 			alt((blob, directory, file, symlink, graph, command, error)),
 		),
-		object_referent,
+		object_id,
 	))
 	.parse_next(input)
 }
 
-fn object_referent(input: &mut Input) -> ModalResult<tg::Object> {
-	repeat::<_, _, (), _, _>(
-		1..,
-		alt((
-			delimited('[', take_while(0.., |c| c != ']'), ']').void(),
-			take_while(1.., |c: char| {
-				!c.is_whitespace() && !matches!(c, ',' | '[' | ']' | '}' | ')')
-			})
-			.void(),
-		)),
-	)
-	.take()
-	.verify_map(|string: &str| {
-		let referent = string.parse::<tg::Referent<tg::object::Id>>().ok()?;
-		let options = &referent.options;
-		if options.id.is_some()
-			|| options.name.is_some()
-			|| options.path.is_some()
-			|| options.store.is_some()
-			|| options.tag.is_some()
-		{
-			return None;
-		}
-		let object = tg::Object::with_referent(referent);
-		Some(object)
-	})
-	.parse_next(input)
+fn object_id(input: &mut Input) -> ModalResult<tg::Object> {
+	take_while(1.., |c: char| c.is_ascii_alphanumeric() || c == '_')
+		.verify_map(|string: &str| string.parse().ok().map(tg::Object::with_id))
+		.parse_next(input)
 }
 
 fn blob(input: &mut Input) -> ModalResult<tg::Object> {

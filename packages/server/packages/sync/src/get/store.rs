@@ -287,13 +287,7 @@ impl Component {
 					cached: false,
 					captures: tangram_index::capture::Captures::default(),
 					children: data.children.clone(),
-					command: Some(
-						data.command
-							.objects()
-							.into_iter()
-							.map(|object| object.node)
-							.collect(),
-					),
+					command: Some(data.command.objects()),
 					command_id: data.command.command_id()?.into(),
 					data: Some(data.clone()),
 					error: None,

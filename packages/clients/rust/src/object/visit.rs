@@ -17,10 +17,6 @@ where
 	let mut stack: Vec<tg::Referent<tg::Object>> = vec![object.clone()];
 	let mut visited = HashSet::new();
 	while let Some(referent) = stack.pop() {
-		referent
-			.node
-			.inherit_location(referent.options.location.as_ref());
-
 		if !visited.insert(referent.clone().map(|r| r.id())) {
 			continue;
 		}
@@ -97,7 +93,6 @@ where
 					};
 					let options = tg::referent::Options {
 						id: referent.options.id.clone(),
-						location: referent.options.location.clone(),
 						path: Some(path),
 						tag,
 						..Default::default()

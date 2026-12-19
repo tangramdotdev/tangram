@@ -32,12 +32,6 @@ pub trait Component: crate::Component {
 		owner: Option<&'a tg::Principal>,
 	) -> BoxFuture<'a, tg::Result<()>>;
 
-	fn update_error_data_referents_for_location<'a>(
-		&'a self,
-		data: &'a mut tg::error::Data,
-		location: &'a tg::Location,
-	);
-
 	fn update_process_child_referent_for_location<'a>(
 		&'a self,
 		child: &'a mut tg::process::data::Child,
@@ -47,12 +41,6 @@ pub trait Component: crate::Component {
 	fn update_process_data_referents_for_location<'a>(
 		&'a self,
 		data: &'a mut tg::process::Data,
-		location: &'a tg::Location,
-	);
-
-	fn update_value_data_referents_for_location<'a>(
-		&'a self,
-		data: &'a mut tg::value::Data,
 		location: &'a tg::Location,
 	);
 }

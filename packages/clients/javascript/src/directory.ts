@@ -36,14 +36,6 @@ export class Directory {
 		return this.#state;
 	}
 
-	/** Get a directory with a referent. */
-	static withReferent(referent: tg.Referent<tg.Directory.Id>): tg.Directory {
-		let directory = tg.Directory.withId(referent.node);
-		directory.state.location = referent.options?.location ?? null;
-
-		return directory;
-	}
-
 	/** Get a directory with an ID. */
 	static withId(id: tg.Directory.Id): tg.Directory {
 		return new tg.Directory({ id, stored: true });
@@ -256,9 +248,6 @@ export class Directory {
 	async load(client = tg.client): Promise<tg.Directory.Object> {
 		let object = await this.#state.load(client);
 		tg.assert(object.kind === "directory");
-		if ("index" in object.value) {
-			object.value.graph.state.inheritLocation(this.#state.location);
-		}
 		return object.value;
 	}
 
@@ -377,17 +366,11 @@ export class Directory {
 				for (let [name, edge] of Object.entries(node.entries)) {
 					if (typeof edge === "number") {
 						let artifact = await graph.get(edge, client);
-						tg.Object.inheritLocation(artifact, this.#state.location);
-
 						yield [name, artifact];
 					} else if ("index" in edge) {
 						let artifact = await edge.graph.get(edge.index, client);
-						tg.Object.inheritLocation(artifact, this.#state.location);
-
 						yield [name, artifact];
 					} else {
-						tg.Object.inheritLocation(edge, this.#state.location);
-
 						yield [name, edge];
 					}
 				}
@@ -398,8 +381,6 @@ export class Directory {
 						graph,
 						client,
 					);
-					childDirectory.state.inheritLocation(this.#state.location);
-
 					for await (let entry of childDirectory[Symbol.asyncIterator](
 						client,
 					)) {
@@ -412,12 +393,8 @@ export class Directory {
 				tg.assert(typeof edge === "object", "expected an object");
 				if (tg.Graph.Pointer.is(edge)) {
 					let artifact = await edge.graph.get(edge.index, client);
-					tg.Object.inheritLocation(artifact, this.#state.location);
-
 					yield [name, artifact];
 				} else {
-					tg.Object.inheritLocation(edge, this.#state.location);
-
 					yield [name, edge];
 				}
 			}
@@ -427,8 +404,6 @@ export class Directory {
 					child.directory,
 					client,
 				);
-				childDirectory.state.inheritLocation(this.#state.location);
-
 				for await (let entry of childDirectory[Symbol.asyncIterator](client)) {
 					yield entry;
 				}

@@ -30,8 +30,6 @@ type GraphPointers =
 
 type ObservedGraphNodes = im::HashSet<(tg::graph::Id, usize), fnv::FnvBuildHasher>;
 
-type DirectoryOptions = im::HashMap<(usize, String), ObjectOptions, fnv::FnvBuildHasher>;
-
 struct State<'a> {
 	arg: &'a tg::checkin::Arg,
 	checkpoints: Vec<SavedCheckpoint>,
@@ -47,7 +45,6 @@ struct SavedCheckpoint {
 #[derive(Clone)]
 struct Checkpoint {
 	candidates: Option<im::Vector<Candidate>>,
-	directory_options: DirectoryOptions,
 	enqueued: im::HashSet<usize, fnv::FnvBuildHasher>,
 	graph: Graph,
 	graphs: Graphs,
@@ -59,11 +56,6 @@ struct Checkpoint {
 	queue: im::Vector<Item>,
 	solutions: Solutions,
 	visited: im::HashSet<ItemKey, fnv::FnvBuildHasher>,
-}
-
-struct CollectedDirectory {
-	entries: std::collections::BTreeMap<String, tg::graph::data::Edge<tg::artifact::Id>>,
-	options: std::collections::BTreeMap<String, ObjectOptions>,
 }
 
 struct GraphObservation {
@@ -83,7 +75,6 @@ struct Candidate {
 
 #[derive(Clone, Debug)]
 struct Item {
-	options: ObjectOptions,
 	referent: tg::Referent<usize>,
 	variant: ItemVariant,
 }
@@ -106,14 +97,8 @@ enum ItemVariant {
 #[derive(derive_more::IsVariant)]
 enum TagInnerOutput {
 	Conflicted,
-	Reused(
-		tg::Referent<tg::graph::data::Edge<tg::object::Id>>,
-		ObjectOptions,
-	),
-	Selected(
-		tg::Referent<tg::graph::data::Edge<tg::object::Id>>,
-		ObjectOptions,
-	),
+	Reused(tg::Referent<tg::graph::data::Edge<tg::object::Id>>),
+	Selected(tg::Referent<tg::graph::data::Edge<tg::object::Id>>),
 	Unsolved,
 }
 
@@ -140,7 +125,7 @@ struct CheckinSolveCreateEdgeForArtifactArg<'a> {
 	checkpoint: &'a mut Checkpoint,
 	id: &'a tg::artifact::Id,
 	item: &'a Item,
-	options: &'a mut ObjectOptions,
+	options: &'a ObjectOptions,
 	permission_only: bool,
 	state: &'a State<'a>,
 }
@@ -148,7 +133,7 @@ struct CheckinSolveCreateEdgeForArtifactArg<'a> {
 struct CheckinSolveCreateGraphPointerArg<'a> {
 	checkpoint: &'a mut Checkpoint,
 	item: &'a Item,
-	options: &'a mut ObjectOptions,
+	options: &'a ObjectOptions,
 	permission_only: bool,
 	pointer: &'a tg::graph::data::Pointer,
 	state: &'a State<'a>,
@@ -252,7 +237,6 @@ impl Component {
 		let index = graph.paths.get(root).unwrap();
 		let mut checkpoint = Checkpoint {
 			candidates: None,
-			directory_options: im::HashMap::default(),
 			enqueued: im::HashSet::default(),
 			graph: graph.clone(),
 			graphs: im::HashMap::default(),
@@ -266,8 +250,7 @@ impl Component {
 			visited: im::HashSet::default(),
 		};
 		let referent = tg::Referent::with_node(*index);
-		let options = ObjectOptions::default();
-		Self::checkin_solve_enqueue_items_for_node(&mut checkpoint, &referent, &options);
+		Self::checkin_solve_enqueue_items_for_node(&mut checkpoint, &referent);
 
 		// Solve.
 		while let Some(item) = checkpoint.queue.pop_front() {
@@ -306,7 +289,7 @@ impl Component {
 
 		// Check if the edge is already solved.
 		if let Some(edge) = Self::checkin_solve_get_solved_edge_for_item(checkpoint, &item) {
-			let mut options = Self::checkin_solve_get_object_options_for_item(checkpoint, &item);
+			let options = Self::checkin_solve_get_object_options_for_item(checkpoint, &item);
 			let permission_only = Self::checkin_solve_item_is_permission_only(checkpoint, &item);
 
 			// Try to remap the edge if necessary.
@@ -316,7 +299,7 @@ impl Component {
 					let arg = CheckinSolveCreateGraphPointerArg {
 						checkpoint,
 						item: &item,
-						options: &mut options,
+						options: &options,
 						permission_only,
 						pointer: &pointer,
 						state,
@@ -332,7 +315,7 @@ impl Component {
 						checkpoint,
 						id: &id,
 						item: &item,
-						options: &mut options,
+						options: &options,
 						permission_only,
 						state,
 					};
@@ -348,7 +331,7 @@ impl Component {
 						&mut checkpoint.graph,
 						checkpoint.next,
 						&id,
-						&mut options,
+						&options,
 					)
 					.await?;
 					tg::graph::data::Edge::Object(id)
@@ -364,7 +347,7 @@ impl Component {
 			// If the edge is a pointer into the checkin graph, enqueue its outgoing edges.
 			if let Ok(target_index) = edge.try_unwrap_index_ref() {
 				let referent = tg::Referent::with_node(*target_index);
-				Self::checkin_solve_enqueue_items_for_node(checkpoint, &referent, &options);
+				Self::checkin_solve_enqueue_items_for_node(checkpoint, &referent);
 			}
 
 			return Ok(());
@@ -402,7 +385,7 @@ impl Component {
 		checkpoint: &Checkpoint,
 		item: &Item,
 	) -> ObjectOptions {
-		let mut options = match &item.variant {
+		match &item.variant {
 			ItemVariant::FileDependency(reference) => checkpoint
 				.graph
 				.nodes
@@ -420,10 +403,7 @@ impl Component {
 			ItemVariant::DirectoryEntry(_) | ItemVariant::SymlinkArtifact => {
 				ObjectOptions::default()
 			},
-		};
-		options.inherit(&item.options);
-
-		options
+		}
 	}
 
 	fn checkin_solve_item_is_permission_only(checkpoint: &Checkpoint, item: &Item) -> bool {
@@ -533,8 +513,7 @@ impl Component {
 
 		// Handle the output.
 		match output {
-			TagInnerOutput::Reused(referent, options)
-			| TagInnerOutput::Selected(referent, options) => {
+			TagInnerOutput::Reused(referent) | TagInnerOutput::Selected(referent) => {
 				// Checkpoint.
 				if selected {
 					let saved_checkpoint = SavedCheckpoint {
@@ -571,7 +550,7 @@ impl Component {
 						.referrers
 						.insert(item.referent.node);
 					let referent = referent.clone().map(|_| *target_index);
-					Self::checkin_solve_enqueue_items_for_node(checkpoint, &referent, &options);
+					Self::checkin_solve_enqueue_items_for_node(checkpoint, &referent);
 				}
 			},
 
@@ -653,10 +632,10 @@ impl Component {
 				.ok_or_else(|| tg::error!("expected the solution object id"))?
 				.try_into()
 				.map_err(|_| tg::error!("expected an artifact"))?;
-			self.checkin_solve_observe_artifact(session, state, checkpoint, &id, &mut options)
+			self.checkin_solve_observe_artifact(session, state, checkpoint, &id, &options)
 				.await?;
 
-			return Ok(TagInnerOutput::Reused(referent, options));
+			return Ok(TagInnerOutput::Reused(referent));
 		}
 
 		// Get the lock candidate if necessary.
@@ -707,7 +686,7 @@ impl Component {
 				.clone()
 				.try_into()
 				.map_err(|_| tg::error!("expected an artifact"))?;
-			self.checkin_solve_observe_artifact(session, state, checkpoint, &id, &mut options)
+			self.checkin_solve_observe_artifact(session, state, checkpoint, &id, &options)
 				.await?;
 			tg::graph::data::Edge::Index(index)
 		} else {
@@ -720,7 +699,7 @@ impl Component {
 				checkpoint,
 				id: &id,
 				item,
-				options: &mut options,
+				options: &options,
 				permission_only: false,
 				state,
 			};
@@ -750,7 +729,7 @@ impl Component {
 		// Add the solution.
 		checkpoint.solutions.insert(key.clone(), solution);
 
-		Ok(TagInnerOutput::Selected(referent, options))
+		Ok(TagInnerOutput::Selected(referent))
 	}
 
 	fn checkin_solve_get_lock_candidate(
@@ -860,8 +839,8 @@ impl Component {
 		checkpoint: &mut Checkpoint,
 		directory: &tg::graph::data::Directory,
 		graph_id: Option<&tg::graph::Id>,
-		options: &ObjectOptions,
-	) -> tg::Result<CollectedDirectory> {
+	) -> tg::Result<std::collections::BTreeMap<String, tg::graph::data::Edge<tg::artifact::Id>>>
+	{
 		match directory {
 			tg::graph::data::Directory::Leaf(leaf) => {
 				let entries: std::collections::BTreeMap<
@@ -891,17 +870,13 @@ impl Component {
 						Ok((name.clone(), edge))
 					})
 					.collect::<tg::Result<_>>()?;
-				let options = entries
-					.keys()
-					.map(|name| (name.clone(), options.clone()))
-					.collect();
-				Ok(CollectedDirectory { entries, options })
+				Ok(entries)
 			},
 			tg::graph::data::Directory::Branch(branch) => {
 				let mut entries = std::collections::BTreeMap::new();
-				let mut entry_options = std::collections::BTreeMap::new();
+
 				for child in &branch.children {
-					let mut child_options = options.clone();
+					let child_options = ObjectOptions::default();
 					let (child_directory, child_graph_id) = match &child.directory {
 						tg::graph::data::Edge::Index(index) => {
 							let graph_id = graph_id.ok_or_else(|| tg::error!("missing graph"))?;
@@ -928,7 +903,7 @@ impl Component {
 									&mut checkpoint.graph,
 									checkpoint.next,
 									&object_id,
-									&mut child_options,
+									&child_options,
 								)
 								.await?;
 							let data = tg::directory::Data::deserialize(output.output.bytes)
@@ -944,7 +919,7 @@ impl Component {
 											prefetch,
 											checkpoint,
 											&pointer,
-											&mut child_options,
+											&child_options,
 										)
 										.await?;
 									(directory, Some(child_graph_id))
@@ -958,7 +933,7 @@ impl Component {
 									prefetch,
 									checkpoint,
 									pointer,
-									&mut child_options,
+									&child_options,
 								)
 								.await?;
 							(directory, Some(child_graph_id))
@@ -970,14 +945,11 @@ impl Component {
 						checkpoint,
 						&child_directory,
 						child_graph_id.as_ref(),
-						&child_options,
 					))
 					.await?;
-					entries.extend(child.entries);
-					entry_options.extend(child.options);
+					entries.extend(child);
 				}
-				let options = entry_options;
-				Ok(CollectedDirectory { entries, options })
+				Ok(entries)
 			},
 		}
 	}
@@ -988,7 +960,7 @@ impl Component {
 		prefetch: &Prefetch,
 		checkpoint: &mut Checkpoint,
 		pointer: &tg::graph::data::Pointer,
-		options: &mut ObjectOptions,
+		options: &ObjectOptions,
 	) -> tg::Result<(tg::graph::data::Directory, tg::graph::Id)> {
 		let graph_id = pointer.graph.clone();
 		let output = self
@@ -1007,7 +979,7 @@ impl Component {
 			let data = tg::graph::Data::deserialize(output.output.bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize graph data"))?;
 			let data = self
-				.checkin_solve_get_graph_leaf(session, prefetch, checkpoint, data, options)
+				.checkin_solve_get_graph_leaf(session, prefetch, checkpoint, data)
 				.await
 				.map(Arc::new)?;
 			checkpoint
@@ -1043,7 +1015,7 @@ impl Component {
 		state: &State<'_>,
 		checkpoint: &mut Checkpoint,
 		id: &tg::artifact::Id,
-		options: &mut ObjectOptions,
+		options: &ObjectOptions,
 	) -> tg::Result<()> {
 		// Get the artifact.
 		let object_id = tg::object::Id::from(id.clone());
@@ -1066,7 +1038,8 @@ impl Component {
 			_ => None,
 		};
 		if let Some(pointer) = pointer {
-			self.checkin_solve_observe_graph_pointer(session, state, checkpoint, pointer, options)
+			let options = ObjectOptions::default();
+			self.checkin_solve_observe_graph_pointer(session, state, checkpoint, pointer, &options)
 				.await?;
 		}
 
@@ -1108,16 +1081,16 @@ impl Component {
 		let _kind = data.kind();
 
 		// Try to create a checkin graph node.
-		let mut directory_options = std::collections::BTreeMap::new();
 		let variant = match data {
 			tg::artifact::Data::Directory(tg::directory::Data::Pointer(pointer))
 			| tg::artifact::Data::File(tg::file::Data::Pointer(pointer))
 			| tg::artifact::Data::Symlink(tg::symlink::Data::Pointer(pointer)) => {
 				// Get a pointer to the graph node.
+				let graph_options = ObjectOptions::default();
 				let arg = CheckinSolveCreateGraphPointerArg {
 					checkpoint,
 					item,
-					options,
+					options: &graph_options,
 					permission_only,
 					pointer: &pointer,
 					state,
@@ -1130,18 +1103,15 @@ impl Component {
 				return Ok(pointer);
 			},
 			tg::artifact::Data::Directory(tg::directory::Data::Node(directory)) => {
-				let collected = self
+				let entries = self
 					.checkin_solve_collect_directory_entries(
 						session,
 						&state.prefetch,
 						checkpoint,
 						&directory,
 						None,
-						options,
 					)
 					.await?;
-				let entries = collected.entries;
-				directory_options = collected.options;
 				Variant::Directory(Directory { entries })
 			},
 			tg::artifact::Data::File(tg::file::Data::Node(file)) => {
@@ -1219,11 +1189,6 @@ impl Component {
 		let index = checkpoint.graph.next;
 		checkpoint.graph.next += 1;
 		checkpoint.graph.nodes.insert(index, Box::new(node));
-		checkpoint.directory_options.extend(
-			directory_options
-				.into_iter()
-				.map(|(name, options)| ((index, name), options)),
-		);
 
 		let edge = tg::graph::data::Edge::Index(index);
 
@@ -1281,24 +1246,20 @@ impl Component {
 		if let Some(pointer) = checkpoint.graph_pointers.get(&key).cloned() {
 			return Ok(pointer);
 		}
-		self.checkin_solve_prefetch_from_graph_node(session, &state.prefetch, graph_node, options);
+		self.checkin_solve_prefetch_from_graph_node(session, &state.prefetch, graph_node);
 
 		// Create the checkin graph node.
-		let mut directory_options = std::collections::BTreeMap::new();
 		let variant = match graph_node {
 			tg::graph::data::Node::Directory(directory) => {
-				let collected = self
+				let entries = self
 					.checkin_solve_collect_directory_entries(
 						session,
 						&state.prefetch,
 						checkpoint,
 						directory,
 						Some(&graph_id),
-						options,
 					)
 					.await?;
-				let entries = collected.entries;
-				directory_options = collected.options;
 				Variant::Directory(Directory { entries })
 			},
 
@@ -1389,11 +1350,6 @@ impl Component {
 		let index = checkpoint.graph.next;
 		checkpoint.graph.next += 1;
 		checkpoint.graph.nodes.insert(index, Box::new(node));
-		checkpoint.directory_options.extend(
-			directory_options
-				.into_iter()
-				.map(|(name, options)| ((index, name), options)),
-		);
 
 		// Create the edge.
 		let edge = tg::graph::data::Edge::Index(index);
@@ -1410,7 +1366,7 @@ impl Component {
 		state: &State<'_>,
 		checkpoint: &mut Checkpoint,
 		pointer: &tg::graph::data::Pointer,
-		options: &mut ObjectOptions,
+		options: &ObjectOptions,
 	) -> tg::Result<GraphObservation> {
 		// Get the graph.
 		let graph_id = &pointer.graph;
@@ -1433,7 +1389,7 @@ impl Component {
 			let data = tg::graph::Data::deserialize(output.output.bytes.clone())
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
 			let data = self
-				.checkin_solve_get_graph_leaf(session, &state.prefetch, checkpoint, data, options)
+				.checkin_solve_get_graph_leaf(session, &state.prefetch, checkpoint, data)
 				.await
 				.map(Arc::new)?;
 			(data, None)
@@ -1490,7 +1446,6 @@ impl Component {
 		prefetch: &Prefetch,
 		checkpoint: &mut Checkpoint,
 		data: tg::graph::Data,
-		options: &mut ObjectOptions,
 	) -> tg::Result<tg::graph::data::Leaf> {
 		let mut nodes = Vec::new();
 		let mut stack = vec![data];
@@ -1502,6 +1457,7 @@ impl Component {
 				tg::graph::Data::Branch(branch) => {
 					for child in branch.children.into_iter().rev() {
 						let id = child.graph.into();
+						let options = ObjectOptions::default();
 						let output = self
 							.checkin_solve_get_object_with_options(
 								session,
@@ -1509,7 +1465,7 @@ impl Component {
 								&mut checkpoint.graph,
 								checkpoint.next,
 								&id,
-								options,
+								&options,
 							)
 							.await?;
 						let data = tg::graph::Data::deserialize(output.output.bytes).map_err(
@@ -1580,7 +1536,6 @@ impl Component {
 	fn checkin_solve_enqueue_items_for_node(
 		checkpoint: &mut Checkpoint,
 		referent: &tg::Referent<usize>,
-		options: &ObjectOptions,
 	) {
 		// Get the node.
 		let node = checkpoint.graph.nodes.get(&referent.node).unwrap();
@@ -1600,18 +1555,9 @@ impl Component {
 		// Enqueue the node's items.
 		match &node.variant {
 			Variant::Directory(directory) => {
-				let items = directory.entries.keys().map(|name| {
-					let mut item_options = checkpoint
-						.directory_options
-						.get(&(referent.node, name.clone()))
-						.cloned()
-						.unwrap_or_default();
-					item_options.inherit(options);
-					Item {
-						options: item_options,
-						referent: referent.clone(),
-						variant: ItemVariant::DirectoryEntry(name.clone()),
-					}
+				let items = directory.entries.keys().map(|name| Item {
+					referent: referent.clone(),
+					variant: ItemVariant::DirectoryEntry(name.clone()),
 				});
 				checkpoint.queue.extend(items);
 			},
@@ -1621,7 +1567,6 @@ impl Component {
 					.iter()
 					.filter(|(_, dependency)| solve || dependency.is_some())
 					.map(|(reference, _)| Item {
-						options: options.clone(),
 						referent: referent.clone(),
 						variant: ItemVariant::FileDependency(reference.clone()),
 					});
@@ -1630,7 +1575,6 @@ impl Component {
 			Variant::Object => {},
 			Variant::Symlink(symlink) => {
 				let items = symlink.artifact.iter().map(|_| Item {
-					options: options.clone(),
 					referent: referent.clone(),
 					variant: ItemVariant::SymlinkArtifact,
 				});
