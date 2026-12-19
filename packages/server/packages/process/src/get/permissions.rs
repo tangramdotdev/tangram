@@ -11,6 +11,11 @@ impl Component {
 		session: &Session,
 		output: &tg::process::get::Output,
 	) {
+		if !session.server.config.authorization.processes
+			&& !session.server.config.authorization.objects
+		{
+			return;
+		}
 		let permissions = output
 			.permissions
 			.iter()
