@@ -53,14 +53,10 @@ impl Component {
 			return Err(tg::error!("checkouts are disabled"));
 		}
 
-		// Give the store's VFS the tokens it needs to serve the paths.
+		// The virtual store loads artifacts on demand as the mount principal.
 		if let Destination::Store(origin) = destination
-			&& let Some(vfs) = session.server.try_get_store_provider(origin)?
+			&& session.server.try_get_store_provider(origin)?.is_some()
 		{
-			for artifact in artifacts {
-				let id = tg::Id::from(artifact.node);
-				vfs.seed_tokens(&id, &artifact.options.tokens);
-			}
 			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
 		}
 
@@ -483,7 +479,6 @@ impl Component {
 							id: node.id.clone(),
 							put: uuid::Uuid::now_v7().into_bytes(),
 							replace: tag,
-							tokens: tg::authorization::Tokens::default(),
 							touched_at,
 						},
 					)));
@@ -556,22 +551,6 @@ impl Component {
 		artifacts: &[tg::Referent<tg::artifact::Id>],
 		progress: &tg::progress::Handle<()>,
 	) -> tg::Result<()> {
-		let mut tokens = BTreeMap::<tg::artifact::Id, tg::authorization::Tokens>::new();
-		for artifact in artifacts {
-			tokens
-				.entry(artifact.node.clone())
-				.or_default()
-				.inherit(&artifact.options.tokens);
-		}
-		let artifacts = artifacts
-			.iter()
-			.cloned()
-			.map(|mut artifact| {
-				artifact.options.tokens = tokens[&artifact.node].clone();
-				artifact
-			})
-			.collect::<Vec<_>>();
-
 		let permissions = tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::SUBTREE,
 		);
@@ -654,27 +633,6 @@ impl Component {
 		// Check out the entry and all its dependencies.
 		self.checkout_internal_artifact(session, item, progress.clone())
 			.await?;
-
-		// Preserve each caller's remote tokens even when callers share the materialization task.
-		let mut tokens = artifact.options.tokens.clone();
-		tokens.remove_local();
-		if !tokens.is_empty() {
-			let id = tg::Id::from(id.clone());
-			let touched_at = session.server.clock.unix_timestamp();
-			let put = self.puts.lock(&id).await.put(touched_at);
-			let checkout = tangram_index::checkout::put::Arg {
-				dependencies: Vec::new(),
-				id,
-				put,
-				replace: false,
-				tokens,
-				touched_at,
-			};
-			let arg = tangram_index::write::Arg {
-				writes: vec![tangram_index::Write::PutCheckout(Box::new(checkout))],
-			};
-			session.server.index.write(arg).await??;
-		}
 
 		Ok(())
 	}
@@ -1243,7 +1201,7 @@ impl Component {
 		let mut references = Vec::with_capacity(node.dependencies.len());
 		let mut visited = HashSet::<tg::artifact::Id, tg::id::BuildHasher>::default();
 		for (reference, dependency) in &node.dependencies {
-			let mut reference = reference.clone();
+			let reference = reference.clone();
 			let Some(dependency) = dependency else {
 				references.push(reference);
 				continue;
@@ -1272,11 +1230,6 @@ impl Component {
 			let item =
 				Self::checkout_internal_get_item(session, &state.graphs, edge, graph.as_ref())
 					.map_err(|error| tg::error!(!error, "failed to get the item"))?;
-			session
-				.server
-				.components
-				.authorization
-				.add_permanent_token_to_object_reference(session, &mut reference, &item.id)?;
 			references.push(reference);
 
 			// Collect the dependency if it is not the root artifact.
@@ -1350,7 +1303,6 @@ impl Component {
 			let xattrs = tg::file::xattrs::Arg {
 				dependencies: (!references.is_empty()).then_some(references.as_slice()),
 				required: &required,
-				token: None,
 			};
 			tg::file::xattrs::write(path, xattrs, state.xattr_capabilities)?;
 
@@ -1473,17 +1425,12 @@ impl Component {
 		}
 
 		// Create the index arg.
-		let token = session
-			.server
-			.components
-			.authorization
-			.create_permanent_object_token(session, &item.id)?;
+
 		let arg = tangram_index::checkout::put::Arg {
 			dependencies: dependencies.iter().cloned().map(Into::into).collect(),
 			id,
 			put,
 			replace: false,
-			tokens: tg::authorization::Tokens::with_authorization(token),
 			touched_at,
 		};
 

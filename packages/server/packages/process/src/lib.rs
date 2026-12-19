@@ -202,9 +202,15 @@ impl Component {
 		}
 		resources.extend(objects.iter().cloned().map(tg::Id::from));
 		let error = data.error_with_location_and_tokens();
-		if let Some(tg::Either::Right(error)) = &error {
-			resources.insert(error.node.clone().into());
+		let mut errors = BTreeSet::new();
+		match &error {
+			Some(tg::Either::Left(data)) => data.children(&mut errors),
+			Some(tg::Either::Right(error)) => {
+				errors.insert(error.node.clone().into());
+			},
+			None => (),
 		}
+		resources.extend(errors.iter().cloned().map(tg::Id::from));
 		if let Some(log) = &data.log {
 			resources.insert(log.node.clone().into());
 		}
@@ -215,22 +221,19 @@ impl Component {
 		if children
 			.iter()
 			.all(|child| cached.contains(&tg::Id::from(child.process.node.clone())))
-			|| Self::process_children_grant_subtree(session, children)
 		{
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE);
 		}
 		if objects
 			.iter()
 			.all(|id| cached.contains(&tg::Id::from(id.clone())))
-			|| self
-				.process_output_has_subtree_permission(session, output.as_ref())
-				.unwrap_or(true)
 		{
 			permissions.insert(tg::authorization::permission::process::Set::NODE_OUTPUT_OBJECTS);
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE_OUTPUT_OBJECTS);
 		}
-		if matches!(&error, Some(tg::Either::Right(error)) if cached.contains(&tg::Id::from(error.node.clone())))
-			|| Self::process_error_has_subtree_permission(session, error.as_ref())
+		if errors
+			.iter()
+			.all(|id| cached.contains(&tg::Id::from(id.clone())))
 		{
 			permissions.insert(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS);
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE_ERROR_OBJECTS);
@@ -238,172 +241,13 @@ impl Component {
 		if data
 			.log
 			.as_ref()
-			.is_some_and(|log| cached.contains(&tg::Id::from(log.node.clone())))
-			|| Self::process_log_has_subtree_permission(session, data.log.as_ref())
+			.is_none_or(|log| cached.contains(&tg::Id::from(log.node.clone())))
 		{
 			permissions.insert(tg::authorization::permission::process::Set::NODE_LOG_OBJECTS);
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE_LOG_OBJECTS);
 		}
 
 		permissions
-	}
-
-	fn process_children_grant_subtree(
-		session: &Session,
-		children: &[tg::process::data::Child],
-	) -> bool {
-		children
-			.iter()
-			.all(|child| Self::process_token_grants_subtree(session, &child.process))
-	}
-
-	fn process_token_grants_subtree(
-		session: &Session,
-		process: &tg::Referent<tg::process::Id>,
-	) -> bool {
-		let tokens = process.options.tokens.local_authorization();
-		let resource = tg::Selector::Id(process.node.clone().into());
-		let permission = tg::authorization::Permission::Process(
-			tg::authorization::permission::process::Permission::Subtree,
-		);
-		tokens.iter().any(|token| {
-			session.server.components.authorization.authorize_token(
-				session,
-				&resource,
-				permission.into(),
-				token,
-			)
-		})
-	}
-
-	fn process_output_has_subtree_permission(
-		&self,
-		session: &Session,
-		output: Option<&tg::value::Data>,
-	) -> Option<bool> {
-		output.map(|output| self.value_data_tokens_grant_subtree(session, output))
-	}
-
-	fn process_error_has_subtree_permission(
-		session: &Session,
-		error: Option<&tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>>,
-	) -> bool {
-		let Some(error) = error else {
-			return true;
-		};
-		match error {
-			tg::Either::Left(data) => {
-				let mut children = std::collections::BTreeSet::new();
-				data.children(&mut children);
-				children.is_empty()
-			},
-			tg::Either::Right(error) => {
-				Self::object_token_grants_subtree_for_process(session, error)
-			},
-		}
-	}
-
-	fn process_log_has_subtree_permission(
-		session: &Session,
-		log: Option<&tg::Referent<tg::blob::Id>>,
-	) -> bool {
-		log.is_none_or(|log| Self::object_token_grants_subtree_for_process(session, log))
-	}
-
-	fn value_data_tokens_grant_subtree(&self, session: &Session, data: &tg::value::Data) -> bool {
-		match data {
-			tg::value::Data::Array(array) => array
-				.iter()
-				.all(|value| self.value_data_tokens_grant_subtree(session, value)),
-			tg::value::Data::Map(map) => map
-				.values()
-				.all(|value| self.value_data_tokens_grant_subtree(session, value)),
-			tg::value::Data::Mutation(mutation) => {
-				self.mutation_data_tokens_grant_subtree(session, mutation)
-			},
-			tg::value::Data::Module(module) => {
-				let mut children = std::collections::BTreeSet::new();
-				module.children(&mut children);
-				children.into_iter().all(|id| {
-					let object = tg::Referent::with_node_and_tokens(
-						id,
-						module.referent.options.tokens.clone(),
-					);
-					Self::object_token_grants_subtree_for_process(session, &object)
-				})
-			},
-			tg::value::Data::Object(object) => {
-				Self::object_token_grants_subtree_for_process(session, object)
-			},
-			tg::value::Data::Template(template) => {
-				Self::template_data_tokens_grant_subtree(session, template)
-			},
-			tg::value::Data::Bool(_)
-			| tg::value::Data::Bytes(_)
-			| tg::value::Data::Null
-			| tg::value::Data::Number(_)
-			| tg::value::Data::Placeholder(_)
-			| tg::value::Data::Secret(_)
-			| tg::value::Data::String(_) => true,
-		}
-	}
-
-	fn mutation_data_tokens_grant_subtree(
-		&self,
-		session: &Session,
-		data: &tg::mutation::Data,
-	) -> bool {
-		match data {
-			tg::mutation::Data::Append { values } | tg::mutation::Data::Prepend { values } => {
-				values
-					.iter()
-					.all(|value| self.value_data_tokens_grant_subtree(session, value))
-			},
-			tg::mutation::Data::Merge { value } => value
-				.values()
-				.all(|value| self.value_data_tokens_grant_subtree(session, value)),
-			tg::mutation::Data::Prefix { template, .. }
-			| tg::mutation::Data::Suffix { template, .. } => {
-				Self::template_data_tokens_grant_subtree(session, template)
-			},
-			tg::mutation::Data::Set { value } | tg::mutation::Data::SetIfUnset { value } => {
-				self.value_data_tokens_grant_subtree(session, value)
-			},
-			tg::mutation::Data::Unset => true,
-		}
-	}
-
-	fn template_data_tokens_grant_subtree(session: &Session, data: &tg::template::Data) -> bool {
-		data.components.iter().all(|component| match component {
-			tg::template::data::Component::Artifact(artifact) => {
-				Self::object_token_grants_subtree_for_process(session, artifact)
-			},
-			tg::template::data::Component::Placeholder(_)
-			| tg::template::data::Component::Secret(_)
-			| tg::template::data::Component::String(_) => true,
-		})
-	}
-
-	fn object_token_grants_subtree_for_process<T>(
-		session: &Session,
-		object: &tg::Referent<T>,
-	) -> bool
-	where
-		T: Clone + Into<tg::Id>,
-	{
-		let tokens = object.options.tokens.local_authorization();
-		let resource = tg::Selector::Id(object.node.clone().into());
-		let permission = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		tokens.iter().any(|token| {
-			session.server.components.authorization.authorize_token(
-				session,
-				&resource,
-				permission.into(),
-				token,
-			)
-		})
 	}
 
 	pub(crate) async fn request(

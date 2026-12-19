@@ -7,7 +7,7 @@ use {
 	futures::TryStreamExt as _,
 	num::ToPrimitive as _,
 	std::{
-		collections::{BTreeMap, HashMap, HashSet},
+		collections::{BTreeMap, HashMap},
 		ops::Deref,
 		os::fd::OwnedFd,
 		os::unix::{ffi::OsStrExt as _, fs::FileExt as _},
@@ -61,13 +61,12 @@ pub struct Inner {
 	server: Server,
 }
 
-/// The tokens given to the provider, the objects whose subtrees are known to be authorized, and the objects known to be authorized individually.
+/// The objects whose subtrees are known to be authorized, and the objects known to be authorized individually.
 #[derive(Default)]
 struct Authorizations {
 	expirations: HashMap<tg::object::Id, i64>,
 	nodes: HashMap<tg::object::Id, i64>,
 	pruned: usize,
-	tokens: HashMap<tg::Id, tg::authorization::Tokens>,
 }
 
 #[derive(Clone)]
@@ -176,7 +175,6 @@ struct SnapshotLoad<'a> {
 pub struct FileHandle {
 	authority: Arc<Authority>,
 	blob: tg::blob::Id,
-	tokens: Mutex<Option<tg::authorization::Tokens>>,
 }
 
 impl Provider {
@@ -231,38 +229,6 @@ impl Provider {
 
 	pub fn set_principal(&self, principal: tg::Principal) {
 		self.principal.lock().unwrap().replace(principal);
-	}
-
-	/// Retain the tokens given with an object, so that its sync tokens apply only to the objects reached through it.
-	pub fn seed_tokens(&self, id: &tg::Id, tokens: &tg::authorization::Tokens) {
-		let session = self.session();
-		let mut tokens = tokens.clone();
-		let authorization = tokens
-			.remove_local()
-			.unwrap_or_default()
-			.into_iter()
-			.filter(|token| {
-				session
-					.server
-					.components
-					.authorization
-					.verify_token(&session, token)
-			})
-			.collect::<Vec<_>>();
-		if !authorization.is_empty() {
-			tokens.set_local(authorization);
-		}
-		self.insert_tokens(id, &tokens, true);
-	}
-
-	/// Get the tokens that authorize an artifact at the root of the mount.
-	#[must_use]
-	pub fn root_tokens(&self, id: &tg::artifact::Id) -> tg::authorization::Tokens {
-		let artifact = self.nodes.root_artifact(id);
-		if matches!(self.origin, tangram_server_core::context::Origin::Host) {
-			return self.given_tokens(&artifact.authority, &id.clone().into());
-		}
-		self.tokens(&artifact.authority, &id.clone().into())
 	}
 
 	pub fn handle_batch(
@@ -590,13 +556,12 @@ impl Provider {
 		if !matches!(artifact.id.kind(), tg::artifact::Kind::File) {
 			return Ok(None);
 		}
-		let (file, graph) = self.file_node_inner(&artifact).await?;
+		let (file, _) = self.file_node_inner(&artifact).await?;
 		if tg::file::xattrs::is_dependencies_name(name) {
 			if file.dependencies.is_empty() {
 				return Ok(None);
 			}
-			let references =
-				self.file_dependency_references(&artifact.authority, &file, graph.as_ref(), None)?;
+			let references = file.dependencies.keys().cloned().collect::<Vec<_>>();
 			let xattrs = tg::file::xattrs::encode_dependencies(
 				&references,
 				tg::file::xattrs::MAX_VALUE_SIZE,
@@ -605,11 +570,6 @@ impl Provider {
 			let value = xattrs
 				.into_iter()
 				.find_map(|xattr| (xattr.name == name).then_some(xattr.value));
-			return Ok(value);
-		}
-		if name == tg::file::xattrs::TOKEN_NAME {
-			let token = self.artifact_token(&artifact)?;
-			let value = token.map(|token| Bytes::from(token.to_string()));
 			return Ok(value);
 		}
 		if name == tg::file::xattrs::MODULE_NAME {
@@ -638,17 +598,12 @@ impl Provider {
 		if !matches!(artifact.id.kind(), tg::artifact::Kind::File) {
 			return Ok(None);
 		}
-		let (file, graph) = self.file_node_sync_inner(&artifact, transaction)?;
+		let (file, _) = self.file_node_sync_inner(&artifact, transaction)?;
 		if tg::file::xattrs::is_dependencies_name(name) {
 			if file.dependencies.is_empty() {
 				return Ok(None);
 			}
-			let references = self.file_dependency_references(
-				&artifact.authority,
-				&file,
-				graph.as_ref(),
-				transaction,
-			)?;
+			let references = file.dependencies.keys().cloned().collect::<Vec<_>>();
 			let xattrs = tg::file::xattrs::encode_dependencies(
 				&references,
 				tg::file::xattrs::MAX_VALUE_SIZE,
@@ -659,11 +614,6 @@ impl Provider {
 				.find_map(|xattr| (xattr.name == name).then_some(xattr.value));
 			return Ok(value);
 		}
-		if name == tg::file::xattrs::TOKEN_NAME {
-			let token = self.artifact_token(&artifact)?;
-			let value = token.map(|token| Bytes::from(token.to_string()));
-			return Ok(value);
-		}
 		if name == tg::file::xattrs::MODULE_NAME {
 			let Some(module) = file.module else {
 				return Ok(None);
@@ -671,65 +621,6 @@ impl Provider {
 			return Ok(Some(module.to_string().as_bytes().to_vec().into()));
 		}
 		Ok(None)
-	}
-
-	fn artifact_token(
-		&self,
-		artifact: &ArtifactState,
-	) -> std::io::Result<Option<tg::authorization::Token>> {
-		self.authorize(&artifact.authority, &artifact.id.clone().into())?;
-		let resource = tg::Id::from(artifact.id.clone());
-		let token = self
-			.tokens(&artifact.authority, &artifact.id.clone().into())
-			.local_authorization()
-			.iter()
-			.filter(|token| token.body.resource == resource)
-			.max_by_key(|token| token.body.expires_at)
-			.cloned();
-		Ok(token)
-	}
-
-	/// Determine whether a token for an artifact can be handed out, without signing one.
-	fn can_create_artifact_token(&self, artifact: &ArtifactState) -> std::io::Result<bool> {
-		self.authorize(&artifact.authority, &artifact.id.clone().into())?;
-		if self.server.authorization_tokens.secret.is_some() {
-			return Ok(true);
-		}
-		let resource = tg::Id::from(artifact.id.clone());
-		let available = self
-			.authorizations
-			.lock()
-			.unwrap()
-			.tokens
-			.get(&resource)
-			.is_some_and(|tokens| !tokens.local_authorization().is_empty());
-		Ok(available)
-	}
-
-	fn file_dependency_references(
-		&self,
-		authority: &Arc<Authority>,
-		file: &tg::graph::data::File,
-		graph: Option<&tg::graph::Id>,
-		transaction: Option<&Transaction<'_>>,
-	) -> std::io::Result<Vec<tg::Reference>> {
-		let mut references = Vec::with_capacity(file.dependencies.len());
-		for (reference, dependency) in &file.dependencies {
-			let mut reference = reference.clone();
-			let Some(dependency) =
-				self.file_dependency_artifact(authority, dependency.as_ref(), graph, transaction)?
-			else {
-				references.push(reference);
-				continue;
-			};
-			let tokens = self.tokens(&dependency.authority, &dependency.id.clone().into());
-			let mut options = reference.options().clone();
-			options.tokens.inherit(&tokens);
-			reference.set_options(options);
-			references.push(reference);
-		}
-
-		Ok(references)
 	}
 
 	fn file_dependency_artifact(
@@ -757,11 +648,10 @@ impl Provider {
 		if !matches!(artifact.id.kind(), tg::artifact::Kind::File) {
 			return Ok(Vec::new());
 		}
-		let (file, graph) = self.file_node_inner(&artifact).await?;
+		let (file, _) = self.file_node_inner(&artifact).await?;
 		let mut names = Vec::new();
 		if !file.dependencies.is_empty() {
-			let references =
-				self.file_dependency_references(&artifact.authority, &file, graph.as_ref(), None)?;
+			let references = file.dependencies.keys().cloned().collect::<Vec<_>>();
 			let xattrs = tg::file::xattrs::encode_dependencies(
 				&references,
 				tg::file::xattrs::MAX_VALUE_SIZE,
@@ -771,9 +661,6 @@ impl Provider {
 		}
 		if file.module.is_some() {
 			names.push(tg::file::xattrs::MODULE_NAME.to_owned());
-		}
-		if self.can_create_artifact_token(&artifact)? {
-			names.push(tg::file::xattrs::TOKEN_NAME.to_owned());
 		}
 		Ok(names)
 	}
@@ -794,15 +681,10 @@ impl Provider {
 		if !matches!(artifact.id.kind(), tg::artifact::Kind::File) {
 			return Ok(Vec::new());
 		}
-		let (file, graph) = self.file_node_sync_inner(&artifact, transaction)?;
+		let (file, _) = self.file_node_sync_inner(&artifact, transaction)?;
 		let mut names = Vec::new();
 		if !file.dependencies.is_empty() {
-			let references = self.file_dependency_references(
-				&artifact.authority,
-				&file,
-				graph.as_ref(),
-				transaction,
-			)?;
+			let references = file.dependencies.keys().cloned().collect::<Vec<_>>();
 			let xattrs = tg::file::xattrs::encode_dependencies(
 				&references,
 				tg::file::xattrs::MAX_VALUE_SIZE,
@@ -812,9 +694,6 @@ impl Provider {
 		}
 		if file.module.is_some() {
 			names.push(tg::file::xattrs::MODULE_NAME.to_owned());
-		}
-		if self.can_create_artifact_token(&artifact)? {
-			names.push(tg::file::xattrs::TOKEN_NAME.to_owned());
 		}
 		Ok(names)
 	}
@@ -974,7 +853,6 @@ impl Provider {
 			NamedNodeEntry::Directory => return Ok(None),
 			NamedNodeEntry::Symlink(target) => {
 				let depth = self.nodes.get_sync(parent)?.depth + 1;
-				self.register_target_tokens(&target);
 				let target_path = Self::build_tag_target(depth, &target.node, suffix);
 				let size = target_path.len().to_u64().unwrap();
 				(
@@ -1138,10 +1016,6 @@ impl Provider {
 			.collect();
 
 		Ok(children)
-	}
-
-	fn register_target_tokens(&self, target: &tg::Referent<tg::Id>) {
-		self.seed_tokens(&target.node, &target.options.tokens);
 	}
 
 	fn session(&self) -> Session {
@@ -1437,13 +1311,13 @@ impl Provider {
 			Ok(expires_at) => return Ok(expires_at),
 			Err(error) => error,
 		};
-		if self.principal.lock().unwrap().is_none() || !self.has_given_tokens(authority, id) {
+		if self.principal.lock().unwrap().is_none() {
 			return Err(error);
 		}
 
-		// Get the object with the tokens of the paths that reached it, which authorizes it.
-		if let Err(source) = self.try_get_object_with_tokens(authority, id).await {
-			tracing::debug!(error = %source.trace(), %id, "failed to get the object with its tokens");
+		// Get the object as the mount principal.
+		if let Err(source) = self.try_get_authorized_object(id).await {
+			tracing::debug!(error = %source.trace(), %id, "failed to get the object as the mount principal");
 			return Err(error);
 		}
 		let expires_at = self.authorize(authority, id).map_err(|_| error)?;
@@ -1463,9 +1337,7 @@ impl Provider {
 			return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
 		}
 
-		// Use the tokens given to the provider to search for the subtree permission.
-		let tokens = self.given_tokens(authority, id);
-		let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+		let resource = tg::Referent::with_node(id.clone());
 		let permission = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
@@ -1487,24 +1359,18 @@ impl Provider {
 		}
 
 		// Remember the authorization, so that the object and the objects reached through it are not searched again.
-		let expires_at = self.token_expiration(output.expires_at)?;
+		let expires_at = self.permission_expiration(output.expires_at)?;
 		self.insert_expiration(id, expires_at);
 
 		Ok(Some(expires_at))
 	}
 
-	/// Get an object with the tokens given to the provider, remembering the authorization that the get grants.
-	async fn try_get_object_with_tokens(
+	/// Load an object and retain the permissions returned for the mount principal.
+	async fn try_get_authorized_object(
 		&self,
-		authority: &Authority,
 		id: &tg::object::Id,
 	) -> tg::Result<Option<tg::object::get::Output>> {
-		// Get the object, which waits for an object that is still being pushed.
-		let tokens = self.tokens(authority, id);
-		let arg = tg::object::get::Arg {
-			tokens,
-			..Default::default()
-		};
+		let arg = tg::object::get::Arg::default();
 		let session = self.session();
 		let output = self
 			.server
@@ -1515,36 +1381,19 @@ impl Provider {
 		let Some(output) = output else {
 			return Ok(None);
 		};
-		self.register_output(id, &output);
 
-		// Remember the subtree authorization that the get granted, or otherwise the object's individual authorization.
-		let resource = tg::Id::from(id.clone());
-		let subtree = output
-			.tokens
-			.iter()
-			.flat_map(|(_, entry)| entry)
-			.filter(|token| token.authorizes_object_subtree(&resource))
-			.map(|token| token.body.expires_at)
-			.max();
-		if let Some(expires_at) = subtree {
-			let expires_at = self
-				.token_expiration(Some(expires_at))
-				.map_err(|error| tg::error!(!error, "failed to compute the expiration"))?;
+		let expires_at = self
+			.permission_expiration(None)
+			.map_err(|error| tg::error!(!error, "failed to compute the expiration"))?;
+		if output
+			.permissions
+			.contains(tg::authorization::permission::object::Set::SUBTREE)
+		{
 			self.insert_expiration(id, expires_at);
-		} else {
-			let node = tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Node,
-			);
-			let expires_at = output
-				.tokens
-				.iter()
-				.flat_map(|(_, entry)| entry)
-				.filter(|token| token.authorizes(&resource, node))
-				.map(|token| token.body.expires_at)
-				.max();
-			let expires_at = self
-				.token_expiration(expires_at)
-				.map_err(|error| tg::error!(!error, "failed to compute the expiration"))?;
+		} else if output
+			.permissions
+			.contains(tg::authorization::permission::object::Set::NODE)
+		{
 			self.authorizations
 				.lock()
 				.unwrap()
@@ -1558,9 +1407,9 @@ impl Provider {
 	}
 
 	fn insert_expiration(&self, id: &tg::object::Id, expires_at: i64) {
-		self.authorizations
-			.lock()
-			.unwrap()
+		let mut authorizations = self.authorizations.lock().unwrap();
+		authorizations.prune(self.server.clock.unix_timestamp());
+		authorizations
 			.expirations
 			.entry(id.clone())
 			.and_modify(|existing| *existing = (*existing).max(expires_at))
@@ -1580,158 +1429,14 @@ impl Provider {
 		})
 	}
 
-	/// Get the tokens to hand out for an object reached through an authority, signing a token for the object when it is authorized.
-	fn tokens(&self, authority: &Authority, id: &tg::object::Id) -> tg::authorization::Tokens {
-		let mut tokens = self.given_tokens(authority, id);
-		let session = self.session();
-
-		// Sign a subtree token for an object whose subtree is authorized, and a node token for an object that is authorized individually.
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		let node = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Node,
-		);
-		let authorization = self
-			.authorize_subtree(authority, id)
-			.map(|expires_at| (subtree, expires_at))
-			.ok()
-			.or_else(|| {
-				self.authorize_node(id)
-					.map(|expires_at| (node, Some(expires_at)))
-			});
-		if let Some((permission, expires_at)) = authorization
-			&& let Ok(expires_at) = self.token_expiration(expires_at)
-			&& let Ok(Some(token)) = session.server.components.authorization.create_token(
-				&session,
-				id.clone().into(),
-				vec![permission],
-				expires_at,
-			) {
-			tokens.insert_local_authorization(token);
-		}
-		tokens.normalize(Some(&id.clone().into()));
-		tokens
-	}
-
-	/// Get the tokens given to the provider for an object and the objects on every path that reached it.
-	fn given_tokens(
-		&self,
-		authority: &Authority,
-		id: &tg::object::Id,
-	) -> tg::authorization::Tokens {
-		let ids = Self::path_ids(authority, id);
-		let authorizations = self.authorizations.lock().unwrap();
-		let mut tokens = tg::authorization::Tokens::default();
-		for id in ids {
-			if let Some(given) = authorizations.tokens.get(&id.into()) {
-				tokens.inherit(given);
-			}
-		}
-
-		tokens.retain_unexpired(self.server.clock.unix_timestamp());
-		tokens
-	}
-
-	/// Determine whether any tokens were given for an object or the objects on the paths that reached it.
-	fn has_given_tokens(&self, authority: &Authority, id: &tg::object::Id) -> bool {
-		let now = self.server.clock.unix_timestamp();
-		let ids = Self::path_ids(authority, id);
-		let authorizations = self.authorizations.lock().unwrap();
-		ids.into_iter().any(|id| {
-			authorizations.tokens.get(&id.into()).is_some_and(|tokens| {
-				tokens
-					.iter()
-					.flat_map(|(_, tokens)| tokens)
-					.any(|token| token.body.expires_at >= now)
-			})
-		})
-	}
-
-	/// Get an object and the objects on the paths that reached it.
-	fn path_ids(authority: &Authority, id: &tg::object::Id) -> Vec<tg::object::Id> {
-		// Walk the current path.
-		let mut ids = vec![id.clone(), authority.id.clone()];
-		let mut branched = authority.has_previous.load(Ordering::Relaxed);
-		let mut link = authority.parent();
-		while let Some(current) = link {
-			ids.push(current.id.clone());
-			branched |= current.has_previous.load(Ordering::Relaxed);
-			link = current.parent();
-		}
-		if !branched {
-			return ids;
-		}
-
-		// Walk every path when a link retains other paths.
-		let mut visited = HashSet::new();
-		let mut stack = authority.parents();
-		while let Some(current) = stack.pop() {
-			if !visited.insert(Arc::as_ptr(&current)) {
-				continue;
-			}
-			ids.push(current.id.clone());
-			stack.extend(current.parents());
-		}
-
-		ids
-	}
-
-	/// Retain tokens given to the provider. Tokens with a subject are retained for the object they were given with, and verified local subtree tokens without a subject also authorize their objects.
-	fn insert_tokens(&self, id: &tg::Id, tokens: &tg::authorization::Tokens, verified: bool) {
-		let now = self.server.clock.unix_timestamp();
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		let mut authorizations = self.authorizations.lock().unwrap();
-		for (location, entry) in tokens.iter() {
-			for token in entry {
-				if token.body.expires_at < now {
-					continue;
-				}
-				let key = if token.body.has_subject() {
-					id.clone()
-				} else {
-					token.body.resource.clone()
-				};
-				// Retain ancestor proofs on the checkout that received them as well as on their own resources.
-				if verified && &key != id {
-					authorizations
-						.tokens
-						.entry(id.clone())
-						.or_default()
-						.insert_authorization(location.clone(), token.clone());
-				}
-				authorizations
-					.tokens
-					.entry(key)
-					.or_default()
-					.insert_authorization(location.clone(), token.clone());
-				if verified
-					&& matches!(location, tg::Location::Local(_))
-					&& !token.body.has_subject()
-					&& token.body.authorizes(subtree)
-					&& let Ok(object) = tg::object::Id::try_from(token.body.resource.clone())
-				{
-					authorizations
-						.expirations
-						.entry(object)
-						.and_modify(|existing| *existing = (*existing).max(token.body.expires_at))
-						.or_insert(token.body.expires_at);
-				}
-			}
-		}
-		authorizations.prune(now);
-	}
-
-	fn token_expiration(&self, expiration: Option<i64>) -> std::io::Result<i64> {
+	fn permission_expiration(&self, expiration: Option<i64>) -> std::io::Result<i64> {
 		let now = self.server.clock.unix_timestamp();
 		let time_to_live =
 			i64::try_from(self.server.config.object.permission_time_to_live.as_secs())
 				.map_err(std::io::Error::other)?;
 		let expires_at = now
 			.checked_add(time_to_live)
-			.ok_or_else(|| std::io::Error::other("the token expiration overflowed"))?;
+			.ok_or_else(|| std::io::Error::other("the permission expiration overflowed"))?;
 		Ok(expiration.map_or(expires_at, |expiration| expiration.min(expires_at)))
 	}
 
@@ -1771,7 +1476,6 @@ impl Provider {
 		let file_handle = FileHandle {
 			authority: artifact.authority,
 			blob,
-			tokens: Mutex::new(None),
 		};
 
 		// Insert the file handle.
@@ -1827,7 +1531,6 @@ impl Provider {
 		let file_handle = FileHandle {
 			authority: artifact.authority,
 			blob,
-			tokens: Mutex::new(None),
 		};
 		self.file_handles.insert(id, file_handle);
 
@@ -2154,22 +1857,6 @@ impl Provider {
 		let blob: tg::object::Id = file_handle.blob.clone().into();
 		self.authorize_inner(&file_handle.authority, &blob).await?;
 
-		// Get the handle's tokens, signing them on the first read and after they expire.
-		let now = self.server.clock.unix_timestamp();
-		let tokens = file_handle.tokens.lock().unwrap().clone().filter(|tokens| {
-			tokens
-				.local_authorization()
-				.iter()
-				.all(|token| token.body.expires_at >= now)
-		});
-		let tokens = if let Some(tokens) = tokens {
-			tokens
-		} else {
-			let tokens = self.tokens(&file_handle.authority, &blob);
-			file_handle.tokens.lock().unwrap().replace(tokens.clone());
-			tokens
-		};
-
 		// Create the stream.
 		let options = tg::read::Options {
 			length: Some(length),
@@ -2179,7 +1866,7 @@ impl Provider {
 		let arg = tg::read::Arg {
 			blob: file_handle.blob.clone(),
 			options,
-			tokens,
+			tokens: tg::authorization::Tokens::default(),
 		};
 		let stream = self
 			.session()
@@ -2392,11 +2079,7 @@ impl Provider {
 			let children = self
 				.list_named_node_children(parent.clone(), position, length)
 				.await?;
-			for child in &children {
-				if let Some(target) = &child.target {
-					self.register_target_tokens(target);
-				}
-			}
+
 			let children = children
 				.into_iter()
 				.map(|child| Self::named_node_child_snapshot_entry(parent.as_ref(), child))
@@ -2459,11 +2142,7 @@ impl Provider {
 				position,
 				length,
 			))?;
-			for child in &children {
-				if let Some(target) = &child.target {
-					self.register_target_tokens(target);
-				}
-			}
+
 			let children = children
 				.into_iter()
 				.map(|child| Self::named_node_child_snapshot_entry(parent.as_ref(), child))
@@ -2566,7 +2245,6 @@ impl Provider {
 				(node, attrs)
 			} else if let Some(named_node) = entry.named {
 				let attrs = if let Some(target) = &named_node.target {
-					self.register_target_tokens(target);
 					let target = Self::build_tag_target(directory.depth + 1, &target.node, None);
 					let size = target.len().to_u64().unwrap();
 					vfs::Attrs::new(vfs::AttrsInner::Symlink { size }).cacheable(false)
@@ -2695,7 +2373,6 @@ impl Provider {
 				(node, attrs)
 			} else if let Some(named_node) = entry.named {
 				let attrs = if let Some(target) = &named_node.target {
-					self.register_target_tokens(target);
 					let target = Self::build_tag_target(directory.depth + 1, &target.node, None);
 					let size = target.len().to_u64().unwrap();
 					vfs::Attrs::new(vfs::AttrsInner::Symlink { size }).cacheable(false)
@@ -2743,7 +2420,6 @@ impl Provider {
 			let Some(target) = named_node.target else {
 				return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
 			};
-			self.register_target_tokens(&target);
 			return Ok(Self::build_tag_target(
 				depth,
 				&target.node,
@@ -2796,7 +2472,6 @@ impl Provider {
 			let Some(target) = named_node.target else {
 				return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
 			};
-			self.register_target_tokens(&target);
 			return Ok(Self::build_tag_target(
 				depth,
 				&target.node,
@@ -3355,14 +3030,6 @@ impl Provider {
 		}
 	}
 
-	/// Retain the tokens returned with an object.
-	fn register_output(&self, id: &tg::object::Id, output: &tg::object::get::Output) {
-		self.insert_tokens(&id.clone().into(), &output.tokens, false);
-		for (id, child) in &output.children {
-			self.insert_tokens(&id.clone().into(), &child.tokens, false);
-		}
-	}
-
 	async fn try_get_data_inner(
 		&self,
 		authority: &Arc<Authority>,
@@ -3385,23 +3052,20 @@ impl Provider {
 		}
 		let error = match local {
 			Ok(_) => None,
-			Err(error)
-				if self.principal.lock().unwrap().is_none()
-					|| !self.has_given_tokens(authority, id) =>
-			{
+			Err(error) if self.principal.lock().unwrap().is_none() => {
 				return Err(error);
 			},
 			Err(error) => Some(error),
 		};
 
-		// Get the object with its tokens, and require that the get authorize it when the local proofs did not.
-		let output = match self.try_get_object_with_tokens(authority, id).await {
+		// Get the object as the mount principal, and require that the get authorize it when the local proofs did not.
+		let output = match self.try_get_authorized_object(id).await {
 			Ok(output) => output,
 			Err(source) => {
 				let Some(error) = error else {
 					return Err(Self::map_cache_sync_error(&source));
 				};
-				tracing::debug!(error = %source.trace(), %id, "failed to get the object with its tokens");
+				tracing::debug!(error = %source.trace(), %id, "failed to get the object as the mount principal");
 				return Err(error);
 			},
 		};
@@ -4146,7 +3810,7 @@ impl Authority {
 		self.parent.lock().unwrap().clone()
 	}
 
-	/// Release the paths that reached this authority's object once its subtree is proven, because the object's own tokens authorize the objects reached through it.
+	/// Release the paths that reached this authority's object once its subtree is proven.
 	fn release(&self, id: &tg::object::Id) {
 		if self.id != *id
 			|| self.proven.load(Ordering::Relaxed)
@@ -4174,6 +3838,7 @@ impl Authority {
 	}
 
 	/// Get the parents of every path that reached this authority.
+	#[cfg(test)]
 	fn parents(&self) -> Vec<Arc<Self>> {
 		let mut parents = self.previous.lock().unwrap().clone();
 		parents.extend(self.parent());
@@ -4196,7 +3861,7 @@ impl Authority {
 			link = current.parent();
 		}
 
-		// Replace the path, and retain the replaced path so that its tokens still apply unless the new path is known to be authorized.
+		// Replace the path, and retain the replaced path so that its permissions still apply unless the new path is known to be authorized.
 		if let Some(replaced) = self.parent.lock().unwrap().replace(parent.clone())
 			&& !Arc::ptr_eq(&replaced, &parent)
 			&& !parent.authorized()
@@ -4215,19 +3880,15 @@ impl Authority {
 }
 
 impl Authorizations {
-	/// Remove the expired tokens and authorizations once the retained tokens have doubled since the last pruning.
+	/// Remove the expired authorizations once the retained entries have doubled since the last pruning.
 	fn prune(&mut self, now: i64) {
-		let count = self.expirations.len() + self.nodes.len() + self.tokens.len();
+		let count = self.expirations.len() + self.nodes.len();
 		if count < self.pruned.saturating_mul(2).max(1024) {
 			return;
 		}
 		self.expirations.retain(|_, expires_at| *expires_at >= now);
 		self.nodes.retain(|_, expires_at| *expires_at >= now);
-		for tokens in self.tokens.values_mut() {
-			tokens.retain_unexpired(now);
-		}
-		self.tokens.retain(|_, tokens| !tokens.is_empty());
-		self.pruned = self.expirations.len() + self.nodes.len() + self.tokens.len();
+		self.pruned = self.expirations.len() + self.nodes.len();
 	}
 }
 
@@ -4583,7 +4244,7 @@ impl Nodes {
 				if state.nodes[&vfs::ROOT_NODE_ID].children.get(&name) != Some(&id) {
 					continue;
 				}
-				// Preserve a shared dependency only while another existing inode supplies its tokens.
+				// Preserve a shared dependency only while another existing inode supplies its permissions.
 				let source = state.nodes.iter().find_map(|(id, node)| {
 					node.dependencies
 						.iter()
@@ -4752,17 +4413,6 @@ impl Drop for PendingNodes<'_> {
 }
 
 impl tangram_server_vfs_core::Provider for Weak {
-	fn root_tokens(&self, id: &tg::artifact::Id) -> tg::authorization::Tokens {
-		self.upgrade()
-			.map_or_default(|provider| provider.root_tokens(id))
-	}
-
-	fn seed_tokens(&self, id: &tg::Id, tokens: &tg::authorization::Tokens) {
-		if let Some(provider) = self.upgrade() {
-			provider.seed_tokens(id, tokens);
-		}
-	}
-
 	fn set_principal(&self, principal: tg::Principal) {
 		if let Some(provider) = self.upgrade() {
 			provider.set_principal(principal);

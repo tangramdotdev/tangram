@@ -778,12 +778,6 @@ impl Component {
 				outputs.insert(message.id.clone(), permissions.clone());
 				continue;
 			}
-			if let Some(permissions) =
-				Self::sync_get_database_tag_permissions_from_tokens(session, message)?
-			{
-				outputs.insert(message.id.clone(), permissions);
-				continue;
-			}
 			let (aspects, permissions) =
 				if let Ok(id) = tg::object::Id::try_from(message.target.clone()) {
 					let aspects = vec![tg::authorization::Permission::Object(
@@ -857,36 +851,6 @@ impl Component {
 		} else {
 			false
 		}
-	}
-
-	fn sync_get_database_tag_permissions_from_tokens(
-		session: &Session,
-		message: &tg::sync::PutNodeTagMessage,
-	) -> tg::Result<Option<Vec<tg::authorization::Permission>>> {
-		if message.tokens.is_empty() {
-			return Ok(None);
-		}
-		let mut permissions = BTreeSet::new();
-		for token in &message.tokens {
-			if token.body.resource != message.target
-				|| !session
-					.server
-					.components
-					.authorization
-					.verify_token(session, token)
-			{
-				return Err(tg::error!("invalid tag target token"));
-			}
-			if !Self::valid_tag_target_permissions(&message.target, &token.body.permissions) {
-				return Err(tg::error!("invalid tag target token permissions"));
-			}
-			// Leave tokens with a subject on the target for verification during capture.
-			if !token.body.has_subject() {
-				permissions.extend(token.body.permissions.iter().copied());
-			}
-		}
-
-		Ok(Some(permissions.into_iter().collect()))
 	}
 
 	async fn sync_get_database_specifiers_with_transaction(

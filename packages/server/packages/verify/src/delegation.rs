@@ -44,20 +44,6 @@ struct SyncVerification<'a> {
 	requests: FuturesUnordered<BoxFuture<'a, Option<Answer<'a>>>>,
 }
 
-pub(super) fn collect(session: &Session, items: &mut [Item]) -> Vec<Delegation> {
-	let mut delegations = Vec::new();
-	for (position, item) in items.iter_mut().enumerate() {
-		for token in std::mem::take(&mut item.tokens) {
-			if !token.body.has_subject() {
-				item.tokens.push(token);
-			} else if let Some(delegation) = Delegation::new(session, position, item, token) {
-				delegations.push(delegation);
-			}
-		}
-	}
-	delegations
-}
-
 #[expect(clippy::too_many_arguments)]
 pub(super) async fn verify(
 	component: &Component,
@@ -69,7 +55,7 @@ pub(super) async fn verify(
 	subject: Option<&Subject>,
 	start: tokio::time::Instant,
 ) -> tg::Result<()> {
-	// Resolve the caller's and the signed subjects' direct permissions in one batch.
+	// Resolve the caller's and the sync subjects' direct permissions in one batch.
 	let all = delegations.iter().collect::<Vec<_>>();
 	let mut error = direct(session, items, subject, &all).await.err();
 	let remaining = all
@@ -267,7 +253,6 @@ impl<'a> SyncVerification<'a> {
 		for item in &mut items {
 			item.bodies.clear();
 			item.syncs.clear();
-			item.tokens.clear();
 		}
 		Self {
 			cancel,
@@ -463,23 +448,6 @@ impl<'a> SyncVerification<'a> {
 }
 
 impl Delegation {
-	fn new(
-		session: &Session,
-		position: usize,
-		item: &Item,
-		token: tg::authorization::Token,
-	) -> Option<Self> {
-		if !session
-			.server
-			.components
-			.authorization
-			.verify_token(session, &token)
-		{
-			return None;
-		}
-		Self::from_body(position, item, token.body)
-	}
-
 	pub(super) fn from_body(position: usize, item: &Item, body: Body) -> Option<Self> {
 		let tg::Selector::Id(target) = &item.resource else {
 			return None;
@@ -597,7 +565,7 @@ impl Delegation {
 			item.bodies.push(body);
 		}
 
-		// Preserve the signed root when issuing tokens for the object's children.
+		// Preserve the root when caching permissions for the object's children.
 		if self.resource != self.target
 			|| !self
 				.permissions
@@ -699,7 +667,7 @@ pub(super) async fn direct(
 		}
 	}
 
-	// Only an exact token can name a signed root for the target.
+	// Only an exact cache entry can name a root for the target.
 	let mut lookups = Vec::new();
 	let mut roots = Vec::new();
 	for &d in group {
@@ -1098,7 +1066,7 @@ mod tests {
 	}
 
 	#[test]
-	fn child_tokens_keep_the_original_root_and_the_shorter_expiration() {
+	fn child_permissions_keep_the_original_root_and_the_shorter_expiration() {
 		let (mut item, delegation) = example(true);
 		let node = Permission::Object(Object::Node);
 		delegation.apply(&mut item, &[node], None, 11);
@@ -1114,7 +1082,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_node_token_cannot_delegate_a_subtree() {
+	fn a_node_permission_cannot_delegate_a_subtree() {
 		let (mut item, delegation) = example(false);
 		let node = Set::from_permission(Permission::Object(Object::Node));
 		delegation.apply(&mut item, &[Permission::Object(Object::Subtree)], None, 0);

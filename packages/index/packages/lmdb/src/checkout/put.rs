@@ -16,17 +16,6 @@ impl Index {
 			Self::delete_checkout(db, subspace, transaction, &arg.id)?;
 		}
 
-		// Merge the tokens for this checkout.
-		if !arg.tokens.is_empty() {
-			Self::update_checkout_tokens(
-				db,
-				subspace,
-				transaction,
-				&arg.id,
-				tangram_index::checkout::tokens::Update::Put(arg),
-			)?;
-		}
-
 		// Put the checkout.
 		let key = Key::Checkout(crate::checkout::Key::Checkout(arg.id.clone()));
 		let key = Self::pack(subspace, &key);

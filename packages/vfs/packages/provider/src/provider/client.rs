@@ -1,48 +1,30 @@
 use {
-	super::{ArtifactState, Authority, Inner, eio, fallback},
+	super::{ArtifactState, Inner, eio, fallback},
 	num::ToPrimitive as _,
-	std::{collections::BTreeMap, sync::Arc},
+	std::collections::BTreeMap,
 	tangram_client::prelude::*,
 };
 
 impl Inner {
-	pub(super) fn tokens(
-		&self,
-		authority: &Arc<Authority>,
-		id: &tg::object::Id,
-	) -> tg::authorization::Tokens {
-		self.authorizations.lock().unwrap().tokens(authority, id)
-	}
-
 	pub(super) async fn get_object(
 		&self,
-		authority: &Arc<Authority>,
 		id: &tg::object::Id,
 	) -> std::io::Result<tg::object::get::Output> {
-		let arg = tg::object::get::Arg {
-			tokens: self.tokens(authority, id),
-			..Default::default()
-		};
+		let arg = tg::object::get::Arg::default();
 		let session = self.client.session(self.client.context());
 		let output = session
 			.try_get_object(id, arg)
 			.await
 			.map_err(eio)?
 			.ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOENT))?;
-		let mut authorizations = self.authorizations.lock().unwrap();
-		authorizations.insert(&id.clone().into(), &output.tokens, true);
-		for (child, entry) in &output.children {
-			authorizations.insert(&child.clone().into(), &entry.tokens, true);
-		}
 		Ok(output)
 	}
 
 	pub(super) async fn object_data(
 		&self,
-		authority: &Arc<Authority>,
 		id: &tg::object::Id,
 	) -> std::io::Result<tg::object::Data> {
-		let output = self.get_object(authority, id).await?;
+		let output = self.get_object(id).await?;
 		let data = tg::object::Data::deserialize(id.kind(), output.bytes).map_err(eio)?;
 		Ok(data)
 	}
@@ -54,7 +36,7 @@ impl Inner {
 		if let Some(data) = &artifact.data {
 			return Ok(data.clone());
 		}
-		self.object_data(&artifact.authority, &artifact.id.clone().into())
+		self.object_data(&artifact.id.clone().into())
 			.await?
 			.try_into()
 			.map_err(eio)
@@ -62,21 +44,16 @@ impl Inner {
 
 	pub(super) async fn graph_data(
 		&self,
-		authority: &Arc<Authority>,
 		graph: &tg::graph::Id,
 	) -> std::io::Result<tg::graph::Data> {
-		self.object_data(authority, &graph.clone().into())
+		self.object_data(&graph.clone().into())
 			.await?
 			.try_into()
 			.map_err(eio)
 	}
 
-	pub(super) async fn blob_length(
-		&self,
-		authority: &Arc<Authority>,
-		blob: &tg::blob::Id,
-	) -> std::io::Result<u64> {
-		let data = self.object_data(authority, &blob.clone().into()).await?;
+	pub(super) async fn blob_length(&self, blob: &tg::blob::Id) -> std::io::Result<u64> {
+		let data = self.object_data(&blob.clone().into()).await?;
 		match data {
 			tg::object::Data::Blob(tg::blob::Data::Branch(branch)) => {
 				Ok(branch.children.iter().map(|child| child.length).sum())
@@ -89,16 +66,13 @@ impl Inner {
 	}
 	pub(super) async fn graph_node(
 		&self,
-		authority: &Arc<Authority>,
 		graph: &tg::graph::Id,
 		index: usize,
 	) -> std::io::Result<Option<tg::graph::data::Node>> {
 		let mut current = graph.clone();
-		let mut authority = authority.clone();
 		let mut offset = index;
 		loop {
-			authority = Authority::new(current.clone().into(), Some(&authority));
-			let data = self.graph_data(&authority, &current).await?;
+			let data = self.graph_data(&current).await?;
 			let branch = match data {
 				tg::graph::Data::Leaf(leaf) => return Ok(leaf.nodes.into_iter().nth(offset)),
 				tg::graph::Data::Branch(branch) => branch,
@@ -121,12 +95,11 @@ impl Inner {
 
 	pub(super) async fn resolve_graph_node(
 		&self,
-		authority: &Arc<Authority>,
 		pointer: &tg::graph::data::Pointer,
 	) -> std::io::Result<(tg::graph::data::Node, tg::graph::Id)> {
 		let graph = pointer.graph.clone();
 		let node = self
-			.graph_node(authority, &graph, pointer.index)
+			.graph_node(&graph, pointer.index)
 			.await?
 			.ok_or_else(|| {
 				tracing::error!(graph = %graph, pointer = ?pointer, "invalid graph node");
@@ -148,7 +121,6 @@ impl Inner {
 		&self,
 		directory: &ArtifactState,
 	) -> std::io::Result<(tg::graph::data::Directory, Option<tg::graph::Id>)> {
-		let authority = &directory.authority;
 		let data = self.artifact_data(directory).await?;
 		let tg::artifact::data::Artifact::Directory(directory) = data else {
 			tracing::error!("expected directory data");
@@ -157,7 +129,7 @@ impl Inner {
 		match directory {
 			tg::directory::Data::Node(node) => Ok((node, None)),
 			tg::directory::Data::Pointer(pointer) => {
-				let (node, graph) = self.resolve_graph_node(authority, &pointer).await?;
+				let (node, graph) = self.resolve_graph_node(&pointer).await?;
 				let tg::graph::data::Node::Directory(node) = node else {
 					tracing::error!(pointer = ?pointer, "expected a directory node in the graph");
 					return Err(std::io::Error::from_raw_os_error(libc::EIO));
@@ -171,7 +143,6 @@ impl Inner {
 		&self,
 		file: &ArtifactState,
 	) -> std::io::Result<(tg::graph::data::File, Option<tg::graph::Id>)> {
-		let authority = &file.authority;
 		let data = self.artifact_data(file).await?;
 		let tg::artifact::data::Artifact::File(file) = data else {
 			tracing::error!("expected file data");
@@ -180,7 +151,7 @@ impl Inner {
 		match file {
 			tg::file::Data::Node(node) => Ok((node, None)),
 			tg::file::Data::Pointer(pointer) => {
-				let (node, graph) = self.resolve_graph_node(authority, &pointer).await?;
+				let (node, graph) = self.resolve_graph_node(&pointer).await?;
 				let tg::graph::data::Node::File(node) = node else {
 					tracing::error!(pointer = ?pointer, "expected a file node in the graph");
 					return Err(std::io::Error::from_raw_os_error(libc::EIO));
@@ -194,7 +165,6 @@ impl Inner {
 		&self,
 		symlink: &ArtifactState,
 	) -> std::io::Result<(tg::graph::data::Symlink, Option<tg::graph::Id>)> {
-		let authority = &symlink.authority;
 		let data = self.artifact_data(symlink).await?;
 		let tg::artifact::data::Artifact::Symlink(symlink) = data else {
 			tracing::error!("expected symlink data");
@@ -203,7 +173,7 @@ impl Inner {
 		match symlink {
 			tg::symlink::Data::Node(node) => Ok((node, None)),
 			tg::symlink::Data::Pointer(pointer) => {
-				let (node, graph) = self.resolve_graph_node(authority, &pointer).await?;
+				let (node, graph) = self.resolve_graph_node(&pointer).await?;
 				let tg::graph::data::Node::Symlink(node) = node else {
 					tracing::error!(pointer = ?pointer, "expected a symlink node in the graph");
 					return Err(std::io::Error::from_raw_os_error(libc::EIO));
@@ -220,27 +190,20 @@ impl Inner {
 		let mut entries = BTreeMap::new();
 		let mut stack = vec![(directory.clone(), None)];
 		while let Some((directory, default_graph)) = stack.pop() {
-			let authority = directory.authority.clone();
 			let (directory, graph) = self.directory_node(&directory).await?;
 			let graph = graph.or(default_graph);
 			match directory {
 				tg::graph::data::Directory::Branch(branch) => {
 					for child in branch.children.into_iter().rev() {
 						let artifact = self
-							.artifact_from_directory_edge(
-								&authority,
-								child.directory,
-								graph.as_ref(),
-							)
+							.artifact_from_directory_edge(child.directory, graph.as_ref())
 							.await?;
 						stack.push((artifact, graph.clone()));
 					}
 				},
 				tg::graph::data::Directory::Leaf(leaf) => {
 					for (name, edge) in leaf.entries {
-						let artifact = self
-							.artifact_from_edge(&authority, edge, graph.as_ref())
-							.await?;
+						let artifact = self.artifact_from_edge(edge, graph.as_ref()).await?;
 						entries.insert(name, artifact);
 					}
 				},
@@ -251,67 +214,49 @@ impl Inner {
 
 	pub(super) async fn artifact_from_edge(
 		&self,
-		authority: &Arc<Authority>,
 		edge: tg::graph::data::Edge<tg::artifact::Id>,
 		default_graph: Option<&tg::graph::Id>,
 	) -> std::io::Result<ArtifactState> {
 		match edge {
 			tg::graph::data::Edge::Index(index) => {
-				self.artifact_from_index(authority, index, default_graph, None)
-					.await
+				self.artifact_from_index(index, default_graph, None).await
 			},
-			tg::graph::data::Edge::Object(artifact) => {
-				Ok(ArtifactState::new(artifact, Some(authority)))
-			},
-			tg::graph::data::Edge::Pointer(pointer) => {
-				artifact_from_pointer(authority, &pointer, None)
-			},
+			tg::graph::data::Edge::Object(artifact) => Ok(ArtifactState::new(artifact)),
+			tg::graph::data::Edge::Pointer(pointer) => artifact_from_pointer(&pointer, None),
 		}
 	}
 
 	pub(super) async fn artifact_from_directory_edge(
 		&self,
-		authority: &Arc<Authority>,
 		edge: tg::graph::data::Edge<tg::directory::Id>,
 		default_graph: Option<&tg::graph::Id>,
 	) -> std::io::Result<ArtifactState> {
 		match edge {
 			tg::graph::data::Edge::Index(index) => {
-				self.artifact_from_index(
-					authority,
-					index,
-					default_graph,
-					Some(tg::artifact::Kind::Directory),
-				)
-				.await
+				self.artifact_from_index(index, default_graph, Some(tg::artifact::Kind::Directory))
+					.await
 			},
-			tg::graph::data::Edge::Object(directory) => {
-				Ok(ArtifactState::new(directory.into(), Some(authority)))
-			},
+			tg::graph::data::Edge::Object(directory) => Ok(ArtifactState::new(directory.into())),
 			tg::graph::data::Edge::Pointer(pointer) => {
-				artifact_from_pointer(authority, &pointer, Some(tg::artifact::Kind::Directory))
+				artifact_from_pointer(&pointer, Some(tg::artifact::Kind::Directory))
 			},
 		}
 	}
 
 	pub(super) async fn artifact_from_index(
 		&self,
-		authority: &Arc<Authority>,
 		index: usize,
 		graph: Option<&tg::graph::Id>,
 		expected_kind: Option<tg::artifact::Kind>,
 	) -> std::io::Result<ArtifactState> {
 		let graph = graph.ok_or_else(fallback)?;
-		let node = self
-			.graph_node(authority, graph, index)
-			.await?
-			.ok_or_else(fallback)?;
+		let node = self.graph_node(graph, index).await?.ok_or_else(fallback)?;
 		let pointer = tg::graph::data::Pointer {
 			graph: graph.clone(),
 			index,
 			kind: node.kind(),
 		};
-		artifact_from_pointer(authority, &pointer, expected_kind)
+		artifact_from_pointer(&pointer, expected_kind)
 	}
 
 	pub(super) async fn try_get_reference(
@@ -340,7 +285,6 @@ impl Inner {
 }
 
 pub(super) fn artifact_from_pointer(
-	authority: &Arc<Authority>,
 	pointer: &tg::graph::data::Pointer,
 	expected_kind: Option<tg::artifact::Kind>,
 ) -> std::io::Result<ArtifactState> {
@@ -354,8 +298,7 @@ pub(super) fn artifact_from_pointer(
 	};
 	let bytes = data.serialize().map_err(eio)?;
 	let id = tg::artifact::Id::new(pointer.kind, &bytes);
-	let graph = Authority::new(pointer.graph.clone().into(), Some(authority));
-	let mut artifact = ArtifactState::new(id, Some(&graph));
+	let mut artifact = ArtifactState::new(id);
 	artifact.data = Some(data);
 	Ok(artifact)
 }

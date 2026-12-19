@@ -1,7 +1,6 @@
 use {
 	futures::{FutureExt as _, future::BoxFuture},
 	num::ToPrimitive as _,
-	std::collections::BTreeMap,
 	tangram_client::prelude::*,
 	tangram_server_core::{Session, authorization::CreateObjectToken},
 };
@@ -123,27 +122,6 @@ impl Component {
 	}
 
 	#[must_use]
-	pub(crate) fn authorize_token(
-		session: &Session,
-		resource: &tg::Selector<tg::Id>,
-		permissions: tg::authorization::permission::Set,
-		token: &tg::authorization::Token,
-	) -> bool {
-		if token.body.sync.is_some() {
-			return false;
-		}
-		if !matches!(resource, tg::Selector::Id(id) if token.body.resource == *id) {
-			return false;
-		}
-		if !Self::verify_token(session, token) {
-			return false;
-		}
-		permissions
-			.iter()
-			.all(|permission| token.body.authorizes(permission))
-	}
-
-	#[must_use]
 	pub(crate) fn verify_local_token(session: &Session, token: &tg::authorization::Token) -> bool {
 		session
 			.server
@@ -197,38 +175,6 @@ impl Component {
 				.to_i64()
 				.unwrap();
 		Self::create_token(session, id.clone(), vec![permission], expires_at)
-	}
-
-	pub(crate) fn add_permanent_token_to_object_reference(
-		session: &Session,
-		reference: &mut tg::Reference,
-		resource: &tg::artifact::Id,
-	) -> tg::Result<()> {
-		let token = Self::create_permanent_object_token(session, resource)?;
-		if let Some(token) = token {
-			let mut options = reference.options().clone();
-			options.tokens.insert_local_authorization(token);
-			reference.set_options(options);
-		}
-
-		Ok(())
-	}
-
-	pub(crate) fn create_permanent_object_token(
-		session: &Session,
-		resource: &tg::artifact::Id,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		let expires_at = i64::MAX;
-		let token = Self::create_token(
-			session,
-			resource.clone().into(),
-			vec![tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Subtree,
-			)],
-			expires_at,
-		)?;
-
-		Ok(token)
 	}
 
 	pub(crate) fn update_tokens_and_location(
@@ -741,7 +687,7 @@ impl Component {
 		};
 		let mut captures = tangram_index::capture::Captures::default();
 		let mut pending = Vec::new();
-		for (mut resource, mut proven) in roots {
+		for (resource, mut proven) in roots {
 			let requested =
 				tangram_server_authorization_common::capturable_permissions(&resource.node)?;
 			let accepted = proven;
@@ -750,34 +696,8 @@ impl Component {
 					proven.insert(permission.into());
 				}
 			}
-			let mut tokens = Vec::new();
 			if principal.is_root() {
 				proven = requested;
-			} else if !proven.contains(requested) {
-				// Check exact proofs first so the fast path verifies only the tokens it needs.
-				let local = resource.options.tokens.local_authorization();
-				let exact = local
-					.iter()
-					.filter(|token| token.body.resource == resource.node);
-				let other = local
-					.iter()
-					.filter(|token| token.body.resource != resource.node);
-				for token in exact.chain(other) {
-					if !Self::verify_token(session, token) {
-						continue;
-					}
-					if token.body.resource == resource.node && !token.body.has_subject() {
-						for permission in requested.iter() {
-							if token.body.authorizes(permission) {
-								proven.insert(permission.into());
-							}
-						}
-					}
-					tokens.push(token.clone());
-					if proven.contains(requested) {
-						break;
-					}
-				}
 			}
 			if !proven.is_empty() {
 				let arg = tangram_index::permission::put::Arg {
@@ -795,7 +715,7 @@ impl Component {
 				continue;
 			}
 
-			// Delegate only roots that still need capture, including permissions from authorization tokens with a subject.
+			// Delegate only roots that still need capture.
 			let time_to_live = i64::try_from(
 				session
 					.server
@@ -809,31 +729,11 @@ impl Component {
 			let expires_at = created_at
 				.checked_add(time_to_live)
 				.ok_or_else(|| tg::error!("the delegation expiration overflowed"))?;
-			let mut sources = BTreeMap::new();
 			let source = match &principal {
 				tg::Principal::Anonymous => tg::authorization::Subject::Public,
 				source => source.try_to_subject()?,
 			};
-			sources.insert(source, expires_at);
-			for token in &tokens {
-				if token.body.resource == resource.node
-					&& requested
-						.iter()
-						.all(|permission| token.body.authorizes(permission))
-					&& let Some(token_subject) = &token.body.subject
-					&& !token_subject.is_root()
-				{
-					let until = expires_at.min(token.body.expires_at);
-					sources
-						.entry(token_subject.clone())
-						.and_modify(|expiry| *expiry = (*expiry).max(until))
-						.or_insert(until);
-				}
-			}
-			for (source, expires_at) in sources {
-				if source == subject {
-					continue;
-				}
+			if source != subject {
 				let arg = tangram_index::delegation::put::Arg {
 					expires_at,
 					resource: resource.node.clone(),
@@ -843,7 +743,6 @@ impl Component {
 				};
 				captures.delegations.push(arg);
 			}
-			resource.options.tokens = tg::authorization::Tokens::with_authorization(tokens);
 			pending.push(resource);
 		}
 		if session.server.config.indexer.capture.enabled {
@@ -883,15 +782,6 @@ impl tangram_server_core::authorization::Component for Component {
 		)
 	}
 
-	fn add_permanent_token_to_object_reference<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		reference: &'a mut tg::Reference,
-		resource: &'a tg::artifact::Id,
-	) -> tg::Result<()> {
-		Self::add_permanent_token_to_object_reference(session, reference, resource)
-	}
-
 	fn add_tokens_to_module_data<'a>(
 		&'a self,
 		module: &'a mut tg::module::Data,
@@ -914,24 +804,6 @@ impl tangram_server_core::authorization::Component for Component {
 		owner: Option<&'a tg::Principal>,
 	) -> BoxFuture<'a, tg::Result<()>> {
 		Self::authorize_owner(session, owner).boxed()
-	}
-
-	fn authorize_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		resource: &'a tg::Selector<tg::Id>,
-		permissions: tg::authorization::permission::Set,
-		token: &'a tg::authorization::Token,
-	) -> bool {
-		Self::authorize_token(session, resource, permissions, token)
-	}
-
-	fn create_permanent_object_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		resource: &'a tg::artifact::Id,
-	) -> tg::Result<Option<tg::authorization::Token>> {
-		Self::create_permanent_object_token(session, resource)
 	}
 
 	fn create_read_token<'a>(
