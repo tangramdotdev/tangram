@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A list includes a node that is visible to the client when the permission search for a read token exhausts.
+# A list includes a node that is visible to the client when the permission search for read access exhausts.
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
@@ -17,7 +17,7 @@ let local = server spawn --config {
 let alice = tg login --verbose --name alice | from json
 let config = mktemp
 {} | to json | save -f $config
-let file = tg --token $alice.token put --no-tokens 'tg.file("public")' | referent node
+let file = tg --token $alice.token put 'tg.file("public")' | referent node
 
 # Alice puts a public tag in a group.
 tg --token $alice.token group create team
@@ -27,7 +27,7 @@ tg --token $alice.token index
 # An anonymous client lists the group and its public tag. The list excludes users, because the permission search for Alice's user, which is not visible to the client, exhausts.
 with-env { TANGRAM_CONFIG: $config } {
 	let output = tg --url $local.url list --no-users | complete
-	success $output "the list should not fail because the permission search for a read token exhausted"
+	success $output "the list should not fail because the permission search for read access exhausted"
 	assert equal ($output.stdout | from json | get specifier) [team]
 	assert equal (tg --url $local.url list team | from json | get specifier) [team/1.0.0]
 

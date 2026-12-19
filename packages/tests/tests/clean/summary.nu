@@ -5,11 +5,11 @@ use ../../util/test.nu *
 let local = server spawn
 
 # Store a file and its blob, repeat the blob put, and retain a different blob with a tag.
-let blob = tg put --no-tokens 'tg.blob("hello")' | referent node
-tg put --no-tokens 'tg.blob("hello")' | ignore
+let blob = tg put 'tg.blob("hello")' | referent node
+tg put 'tg.blob("hello")' | ignore
 let file_value = ['tg.file({"contents":' $blob '})'] | str join
-let file = tg put --no-tokens $file_value | referent node
-let retained = tg put --no-tokens 'tg.blob("retained")' | referent node
+let file = tg put $file_value | referent node
+let retained = tg put 'tg.blob("retained")' | referent node
 tg tag retained $retained
 tg index
 let size = [$blob $file] | each { |id| tg object metadata $id | from json | get node.size } | math sum

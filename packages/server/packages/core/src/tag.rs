@@ -47,7 +47,6 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 		id: &'a tg::tag::Id,
-		tokens: tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<Option<tg::tag::get::Output>>>;
 
 	fn try_get_tag_remote<'a>(
@@ -56,7 +55,6 @@ pub trait Component: crate::Component {
 		id: &'a tg::tag::Id,
 		arg: tg::tag::get::Arg,
 		remote: tg::location::Remote,
-		tokens: tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<Option<tg::tag::get::Output>>>;
 
 	fn try_get_tag_data_with_transaction<'a>(

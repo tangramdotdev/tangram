@@ -492,7 +492,7 @@ impl Database {
 		let mut visited = BTreeSet::new();
 		let mut paths = BTreeSet::new();
 		while let Some(entry) = pending.pop() {
-			if !visited.insert(entry.module.without_token().to_string()) {
+			if !visited.insert(entry.module.to_string()) {
 				continue;
 			}
 			if entry.module.kind == tg::module::Kind::Python

@@ -85,7 +85,7 @@ impl crate::backend::Backend for Backend {
 					continue;
 				};
 				let location = range.map(|range| tg::module::data::Location {
-					module: module.without_token(),
+					module: module.clone(),
 					range,
 				});
 				let message = crate::interface::non_value_message(&error);
@@ -322,8 +322,7 @@ where
 			};
 			file.state()
 				.set_location(module.referent.options.location.clone());
-			file.state()
-				.set_tokens(module.referent.options.tokens.clone());
+
 			Some(file.dependencies_with_instance(instance).await?)
 		},
 	};
@@ -415,9 +414,7 @@ where
 				directory
 					.state()
 					.set_location(package.referent.options.location.clone());
-				directory
-					.state()
-					.set_tokens(package.referent.options.tokens.clone());
+
 				let Some(edge) = directory
 					.try_get_entry_edge_with_instance(instance, &name)
 					.await?

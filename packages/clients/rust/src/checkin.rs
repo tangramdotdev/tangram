@@ -105,8 +105,8 @@ pub enum Lock {
 #[serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
-	/// The checked-in artifact, with exact authorization tokens when signing is enabled.
-	/// For a store subpath, `options.id` names the containing root and `options.path` is relative to it; `options.tokens` authorizes both artifacts.
+	/// The checked-in artifact.
+	/// For a store subpath, `options.id` names the containing root and `options.path` is relative to it.
 	#[serde_as(as = "DisplayFromStr")]
 	pub artifact: tg::Referent<tg::artifact::Id>,
 }

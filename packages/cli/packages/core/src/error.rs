@@ -23,7 +23,7 @@ impl Cli {
 				let mut referent = error_handle.to_referent();
 				referent.inherit(&error_referent);
 				let color = tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO);
-				let string = Self::format_referent(&referent, color, true);
+				let string = Self::format_referent(&referent, color);
 				eprintln!("{} {string}", "->".red());
 				continue;
 			};
@@ -158,11 +158,6 @@ impl Cli {
 			.unwrap_or(false);
 		let mut stack = vec![error];
 		while let Some(error_referent) = stack.pop() {
-			error_referent
-				.node()
-				.state()
-				.inherit_tokens(&error_referent.options.tokens);
-
 			// Attempt to get the object.
 			let error = if let Some(error) = error_referent
 				.node()
@@ -180,7 +175,7 @@ impl Cli {
 				let mut referent = error_referent.node().to_referent();
 				referent.inherit(&error_referent);
 				let color = tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO);
-				let string = Self::format_referent(&referent, color, true);
+				let string = Self::format_referent(&referent, color);
 				eprintln!("{} {string}", "->".red());
 				continue;
 			};

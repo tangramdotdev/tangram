@@ -18,22 +18,22 @@ export let inheritOptions = (
 	return output;
 };
 
-export let withoutLocationAndTokens = (
+export let withoutLocation = (
 	command: tg.Process.Data.Command,
 ): tg.Process.Data.Command => ({
 	...command,
 	args: (command.args ?? []).map((value) => ({
 		...value,
-		value: tg.Value.Data.withoutLocationAndTokens(value.value),
+		value: tg.Value.Data.withoutLocation(value.value),
 	})),
 	env: Object.fromEntries(
 		Object.entries(command.env ?? {}).map(([key, value]) => [
 			key,
-			{ ...value, value: tg.Value.Data.withoutLocationAndTokens(value.value) },
+			{ ...value, value: tg.Value.Data.withoutLocation(value.value) },
 		]),
 	),
 	executable: tg.Referent.toData(
-		tg.Referent.withoutLocationAndTokens(
+		tg.Referent.withoutLocation(
 			tg.Referent.fromData(command.executable, (node) => node),
 		),
 		(node) => node,
@@ -42,7 +42,7 @@ export let withoutLocationAndTokens = (
 		command.stdin === undefined || command.stdin === null
 			? null
 			: tg.Referent.toData(
-					tg.Referent.withoutLocationAndTokens(
+					tg.Referent.withoutLocation(
 						tg.Referent.fromData(command.stdin, (node) => node),
 					),
 					(node) => node,
@@ -57,7 +57,7 @@ let inheritReferent = <T>(
 	let referent = tg.Referent.fromData(data, (node) => node);
 	referent.options ??= {};
 	referent.options.location ??= options.location ?? null;
-	referent.options.tokens ??= {};
+
 	resource ??=
 		typeof referent.node === "string"
 			? referent.node
@@ -67,11 +67,7 @@ let inheritReferent = <T>(
 				  typeof referent.node.artifact === "string"
 				? referent.node.artifact
 				: undefined;
-	tg.Authorization.Tokens.Data.inherit(
-		referent.options.tokens,
-		options.tokens ?? {},
-		resource,
-	);
+
 	return tg.Referent.toData(referent, (node) => node);
 };
 
@@ -79,12 +75,7 @@ let inheritString = (data: string, options: tg.Referent.Options): string => {
 	let referent = tg.Referent.fromDataString(data, (node) => node);
 	referent.options ??= {};
 	referent.options.location ??= options.location ?? null;
-	referent.options.tokens ??= {};
-	tg.Authorization.Tokens.Data.inherit(
-		referent.options.tokens,
-		options.tokens ?? {},
-		referent.node,
-	);
+
 	return tg.Referent.toDataString(referent, (node) => node);
 };
 

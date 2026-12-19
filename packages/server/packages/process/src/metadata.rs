@@ -35,13 +35,7 @@ impl Component {
 		};
 		if node.is_some()
 			&& let Some(metadata) = self
-				.try_get_process_metadata_local(
-					session,
-					id,
-					arg.tokens.local_authorization(),
-					node.clone(),
-					false,
-				)
+				.try_get_process_metadata_local(session, id, node.clone(), false)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to get the process metadata"))?
 		{
@@ -53,20 +47,14 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_process_metadata_local(
-				session,
-				id,
-				arg.tokens.local_authorization(),
-				node,
-				true,
-			)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get the process metadata"))
+			self.try_get_process_metadata_local(session, id, node, true)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to get the process metadata"))
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
 				&& let Some(metadata) = self
-					.try_get_process_metadata_regions(session, id, &local.regions, &arg.tokens)
+					.try_get_process_metadata_regions(session, id, &local.regions)
 					.await
 					.map_err(|error| {
 						tg::error!(
@@ -76,7 +64,7 @@ impl Component {
 					})? {
 				return Ok(Some(metadata));
 			}
-			self.try_get_process_metadata_remotes(session, id, &locations.remotes, &arg.tokens)
+			self.try_get_process_metadata_remotes(session, id, &locations.remotes)
 				.await
 				.map_err(|error| {
 					tg::error!(!error, "failed to get the process metadata from a remote")
@@ -96,7 +84,6 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::process::Id,
-		tokens: &[tg::authorization::Token],
 		node: Option<tg::process::Metadata>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::Metadata>> {
@@ -110,7 +97,7 @@ impl Component {
 		let Some(metadata) = metadata else {
 			return Ok(None);
 		};
-		self.mask_process_metadata(session, id, metadata, tokens, exhaustive)
+		self.mask_process_metadata(session, id, metadata, exhaustive)
 			.await
 	}
 
@@ -139,10 +126,9 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		metadata: tg::process::Metadata,
-		tokens: &[tg::authorization::Token],
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::Metadata>> {
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let requested = tg::authorization::permission::Set::Process(
 			tg::authorization::permission::process::Set::all(),
 		);
@@ -172,11 +158,10 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		regions: &[String],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::process::Metadata>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| self.try_get_process_metadata_region(session, id, region, tokens))
+			.map(|region| self.try_get_process_metadata_region(session, id, region))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -202,7 +187,6 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		region: &str,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::process::Metadata>> {
 		let client = session
 			.get_region_session_for_process(region)
@@ -215,7 +199,6 @@ impl Component {
 		});
 		let arg = tg::process::metadata::Arg {
 			location: Some(location.clone().into()),
-			tokens: tokens.for_location(&location),
 		};
 		let Some(metadata) = client.try_get_process_metadata(id, arg).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the process metadata"),
@@ -231,11 +214,10 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		remotes: &[tangram_server_core::location::Remote],
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::process::Metadata>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| self.try_get_process_metadata_remote(session, id, remote, tokens))
+			.map(|remote| self.try_get_process_metadata_remote(session, id, remote))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -261,7 +243,6 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		remote: &tangram_server_core::location::Remote,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::process::Metadata>> {
 		let client = session
 			.server
@@ -272,17 +253,13 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
+
 		let arg = tg::process::metadata::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens: tokens.for_location(&location),
 		};
 		let Some(metadata) = client.try_get_process_metadata(id, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to get the process metadata"),

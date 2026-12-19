@@ -8,7 +8,7 @@ if $nu.os-info.name != 'linux' {
 
 let local = server spawn --busybox
 container_cgroup_parent [cpu memory] | ignore
-let sandbox = tg sandbox create --cpu 1 --memory 268435456 --no-tokens | referent node
+let sandbox = tg sandbox create --cpu 1 --memory 268435456 | referent node
 
 let script = r#'
 	set -eu
@@ -35,5 +35,5 @@ let process = tg spawn $"--sandbox=($sandbox)" --verbose --executable /bin/sh --
 let output = timeout 60s tg wait $process | complete
 success $output 'the process should finish after an OOM kill'
 let outcome = $output.stdout | from json
-let error = tg get --depth inf --no-tokens $outcome.error
+let error = tg get --depth inf $outcome.error
 assert ($error | str contains 'the sandbox exceeded its memory max') $error

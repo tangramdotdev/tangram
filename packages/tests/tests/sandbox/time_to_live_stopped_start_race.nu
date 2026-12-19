@@ -31,8 +31,8 @@ let read = tg build $'($path)#read' | str trim
 # Create a sandbox with a ttl and a file, stop it, and hold its expiry and a start just before each changes the sandbox in the index.
 def hold [server: record, write: string] {
 	let url = $server.url
-	let sandbox = tg sandbox create --wait --no-tokens --ttl 5s | referent node
-	success (tg run --no-tokens $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
+	let sandbox = tg sandbox create --wait --ttl 5s | referent node
+	success (tg run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 	tg sandbox stop --wait $sandbox
 	let destroy_reserve = checkpoint watch sandbox.destroy.reserve --params { sandbox: $sandbox }
 	let start_reserve = checkpoint watch sandbox.start.reserve --params { sandbox: $sandbox }
@@ -57,7 +57,7 @@ checkpoint pass $updated | ignore
 checkpoint unwatch $updated
 checkpoint unwatch $held.start_reserve
 checkpoint unwatch $held.destroy_reserve
-let output = tg run --no-tokens $'--sandbox=($sandbox)' $read | complete
+let output = tg run $'--sandbox=($sandbox)' $read | complete
 success $output "the read should succeed"
 assert ($output.stdout | str contains 'hello') "the file should survive the expiry"
 assert equal (tg sandbox get $sandbox | from json | get data.status) started
@@ -74,4 +74,4 @@ assert ($output.stderr | str contains 'the sandbox was destroyed')
 checkpoint unwatch $held.start_reserve
 checkpoint unwatch $held.destroy_reserve
 assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
-failure (tg run --no-tokens $'--sandbox=($sandbox)' $read | complete) "a process should not run in the destroyed sandbox"
+failure (tg run $'--sandbox=($sandbox)' $read | complete) "a process should not run in the destroyed sandbox"

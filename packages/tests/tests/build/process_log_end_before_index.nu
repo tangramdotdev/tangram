@@ -14,7 +14,7 @@ let path = artifact {
 		export function child() { console.log("hello"); }
 	',
 }
-let id = tg build --no-tokens --detach $path | referent node
+let id = tg build --detach $path | referent node
 tg checkpoint wait --timeout 10s index.write $batch | ignore
 
 # EOF must reach persistence while the child's initial index write is pending.

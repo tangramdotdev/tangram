@@ -9,10 +9,7 @@
           "entries": {
             "fil_016v4jk5zqc9neeshx69mak5wf1nez6js2qadw87g90846w8fzjk20": {
               "kind": "file",
-              "contents": "hello from artifact",
-              "xattrs": {
-                "user.tangram.token": "<token>"
-              }
+              "contents": "hello from artifact"
             }
           }
         }

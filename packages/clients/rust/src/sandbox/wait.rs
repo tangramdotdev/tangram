@@ -22,14 +22,6 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 2,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug)]
@@ -62,7 +54,6 @@ impl tg::Sandbox {
 	{
 		let arg = tg::sandbox::wait::Arg {
 			location: options.location.or_else(|| self.location()),
-			tokens: self.tokens(),
 		};
 		let id = self.id();
 		let data = loop {

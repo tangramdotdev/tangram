@@ -25,7 +25,6 @@ impl File {
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let file = Self::with_id(referent.node);
 		file.state().set_location(referent.options.location);
-		file.state().set_tokens(referent.options.tokens);
 
 		file
 	}
@@ -59,7 +58,6 @@ impl File {
 	pub fn to_referent(&self) -> tg::Referent<Id> {
 		let options = tg::referent::Options {
 			location: self.state.location(),
-			tokens: self.state.collect_tokens(),
 			..tg::referent::Options::default()
 		};
 
@@ -251,7 +249,6 @@ impl File {
 		contents
 			.state()
 			.inherit_location(self.state.location().as_ref());
-		contents.state().inherit_tokens(&self.state.tokens());
 
 		Ok(contents)
 	}
@@ -272,7 +269,7 @@ impl File {
 	{
 		let object = self.object_with_instance(instance).await?;
 		let location = self.state.location();
-		let tokens = self.state.tokens();
+
 		let dependencies = match object.as_ref() {
 			Object::Pointer(pointer) => {
 				let graph = &pointer.graph;
@@ -307,8 +304,7 @@ impl File {
 							object.inherit_location(
 								dependency.0.options.location.as_ref().or(location.as_ref()),
 							);
-							object.inherit_tokens(&dependency.0.options.tokens);
-							object.inherit_tokens(&tokens);
+
 							Some(tg::file::Dependency(
 								dependency.0.clone().map(|_| Some(object)),
 							))
@@ -345,8 +341,7 @@ impl File {
 							object.inherit_location(
 								dependency.0.options.location.as_ref().or(location.as_ref()),
 							);
-							object.inherit_tokens(&dependency.0.options.tokens);
-							object.inherit_tokens(&tokens);
+
 							Some(tg::file::Dependency(
 								dependency.0.clone().map(|_| Some(object)),
 							))
@@ -417,8 +412,7 @@ impl File {
 						.as_ref()
 						.or(self.state.location().as_ref()),
 				);
-				object.inherit_tokens(&dependency.0.options.tokens);
-				object.inherit_tokens(&self.state.tokens());
+
 				Some(object)
 			},
 			Some(tg::graph::Edge::Object(object)) => {
@@ -430,8 +424,7 @@ impl File {
 						.as_ref()
 						.or(self.state.location().as_ref()),
 				);
-				object.inherit_tokens(&dependency.0.options.tokens);
-				object.inherit_tokens(&self.state.tokens());
+
 				Some(object)
 			},
 			None => None,
@@ -481,7 +474,7 @@ impl File {
 	where
 		I: tg::Instance,
 	{
-		let reference = reference.without_token();
+		let reference = reference.clone();
 		let object = self.object_with_instance(instance).await?;
 		let dependency = match object.as_ref() {
 			Object::Pointer(pointer) => {

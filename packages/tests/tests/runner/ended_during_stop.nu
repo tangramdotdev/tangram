@@ -21,7 +21,7 @@ let runner = server spawn --name runner --config {
 }
 wait_for_log $runner 'the runner is ready to accept work'
 let url = $remote.url
-let sandbox = tg --url $url --token $root_token sandbox create --wait --ttl 1h --no-tokens | referent node
+let sandbox = tg --url $url --token $root_token sandbox create --wait --ttl 1h | referent node
 
 # Stop the sandbox, and hold the runner's teardown of the boot once the sandbox has shut down.
 let shutdown = checkpoint watch runner.sandbox.shutdown --params { sandbox: $sandbox } --url $runner.url

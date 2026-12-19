@@ -7,7 +7,7 @@ let local = server spawn --config { advanced: { checkpoints: true } }
 # Wait for the file's write while its metadata update is paused.
 let batch = checkpoint watch indexer.update.storage_and_metadata.batch
 checkpoint wait $batch | ignore
-tg put --no-tokens 'tg.file("unrelated")' | ignore
+tg put 'tg.file("unrelated")' | ignore
 tg index --no-updates
 
 let id = 'pcs_0006h7mn2wx5vfdd93t5ycq65rxg'

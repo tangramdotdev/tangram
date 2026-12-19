@@ -38,9 +38,6 @@ pub struct Graph {
 	local_queued: HashSet<usize, fnv::FnvBuildHasher>,
 	local_roots: HashSet<tg::Id, fnv::FnvBuildHasher>,
 	local_selectors: HashSet<tg::Specifier, fnv::FnvBuildHasher>,
-	location_selector_tokens:
-		HashMap<tg::Specifier, tg::authorization::Tokens, fnv::FnvBuildHasher>,
-	location_tokens: HashMap<tg::Id, tg::authorization::Tokens, fnv::FnvBuildHasher>,
 	nodes: Nodes,
 	remote_end_updates: u64,
 	remote_pending_roots: usize,
@@ -99,7 +96,6 @@ pub struct DatabaseNode {
 	local_end: bool,
 	local_message: Option<tg::sync::PutNodeMessage>,
 	local_requested: bool,
-	local_tokens: Vec<tg::authorization::Token>,
 	parents: IndexSet<Parent, fnv::FnvBuildHasher>,
 	remote_descendants: Descendants,
 	remote_end: bool,
@@ -108,7 +104,6 @@ pub struct DatabaseNode {
 	remote_requested: bool,
 	remote_selectors: BTreeSet<tg::Selector<tg::Id>>,
 	remote_sent: bool,
-	remote_tokens: Vec<tg::authorization::Token>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -118,7 +113,6 @@ pub struct ObjectNode {
 	local_end: bool,
 	local_permissions: Option<tg::authorization::permission::Set>,
 	local_storage: tg::object::storage::Set,
-	local_tokens: Vec<tg::authorization::Token>,
 	marked: bool,
 	metadata: Option<tg::object::Metadata>,
 	parents: IndexSet<Parent, fnv::FnvBuildHasher>,
@@ -131,7 +125,6 @@ pub struct ObjectNode {
 	remote_pending_children: Option<usize>,
 	remote_requested: bool,
 	remote_sent: bool,
-	remote_tokens: Vec<tg::authorization::Token>,
 	requested: Option<Requested>,
 	state: state::Object,
 	subjects: Option<Box<roots::Subjects>>,
@@ -146,7 +139,6 @@ pub struct ProcessNode {
 	local_end: bool,
 	local_permissions: Option<tg::authorization::permission::Set>,
 	local_storage: tg::process::storage::Set,
-	local_tokens: Vec<tg::authorization::Token>,
 	marked: bool,
 	metadata: Option<tg::process::Metadata>,
 	objects: Option<Vec<(usize, tangram_index::process::object::Kind)>>,
@@ -165,7 +157,6 @@ pub struct ProcessNode {
 	remote_propagated_availability: tg::process::Availability,
 	remote_requested: bool,
 	remote_sent: bool,
-	remote_tokens: Vec<tg::authorization::Token>,
 	requested: Option<Requested>,
 	state: Box<state::Process>,
 }
@@ -188,7 +179,6 @@ pub struct RemoteSelector {
 	pub descendants: bool,
 	pub eager: bool,
 	pub process: tg::process::Availability,
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -198,7 +188,6 @@ pub struct Requested {
 
 pub struct Authorization {
 	pub permissions: tg::authorization::permission::Set,
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 pub struct UpdateObjectLocalArg<'a> {
@@ -244,8 +233,6 @@ impl Graph {
 			local_queued: HashSet::default(),
 			local_roots: HashSet::default(),
 			local_selectors: HashSet::default(),
-			location_selector_tokens: HashMap::default(),
-			location_tokens: HashMap::default(),
 			nodes: Nodes::default(),
 			remote_end_updates: 0,
 			remote_pending_roots: 0,
@@ -267,11 +254,6 @@ impl Graph {
 			if let tg::Availability::Process(goal) = &root.availability {
 				graph.require_remote_process(&root.node, goal);
 			}
-		}
-
-		// Add the root tokens.
-		for root in &arg.roots {
-			graph.insert_location_tokens(&root.node, &root.options.tokens);
 		}
 
 		graph
@@ -335,65 +317,6 @@ impl Graph {
 		self.checkout_queued_objects.remove(id);
 	}
 
-	/// Add this side's tokens for a root, keyed by its locations.
-	pub fn insert_location_tokens(
-		&mut self,
-		selector: &tg::Selector<tg::Id>,
-		tokens: &tg::authorization::Tokens,
-	) {
-		match selector {
-			tg::Selector::Id(id) => self.insert_node_location_tokens(id, tokens),
-			tg::Selector::Specifier(specifier) => {
-				self.location_selector_tokens
-					.entry(specifier.clone())
-					.or_default()
-					.inherit(tokens);
-			},
-		}
-	}
-
-	/// Add this side's tokens for a node, keyed by its locations.
-	pub fn insert_node_location_tokens(&mut self, id: &tg::Id, tokens: &tg::authorization::Tokens) {
-		if tokens.is_empty() {
-			return;
-		}
-		self.location_tokens
-			.entry(id.clone())
-			.or_default()
-			.inherit(tokens);
-	}
-
-	/// Give the node that a specifier resolves to the tokens of the root that the specifier names.
-	pub fn resolve_location_tokens(&mut self, specifier: &tg::Specifier, id: &tg::Id) {
-		let Some(tokens) = self.location_selector_tokens.remove(specifier) else {
-			return;
-		};
-		self.insert_node_location_tokens(id, &tokens);
-	}
-
-	pub fn update_root_tokens(
-		&mut self,
-		id: &tg::Id,
-		local: &[tg::authorization::Token],
-		remote: &[tg::authorization::Token],
-	) {
-		match id.kind() {
-			tg::id::Kind::Process => {
-				self.update_process_tokens(&id.clone().try_into().unwrap(), local, remote);
-			},
-			tg::id::Kind::Group
-			| tg::id::Kind::Organization
-			| tg::id::Kind::Sandbox
-			| tg::id::Kind::Secret
-			| tg::id::Kind::Tag
-			| tg::id::Kind::User => self.update_node_tokens(id, local, remote),
-			_ if tg::object::Id::try_from(id.clone()).is_ok() => {
-				self.update_object_tokens(&id.clone().try_into().unwrap(), local, remote);
-			},
-			_ => {},
-		}
-	}
-
 	pub fn set_get_open(&mut self, open: bool) {
 		self.get_open = open;
 	}
@@ -451,14 +374,12 @@ impl Graph {
 		eager: bool,
 		process: tg::process::Availability,
 		specifier: tg::Specifier,
-		tokens: Vec<tg::authorization::Token>,
 	) -> bool {
 		let Some(request) = self.remote_selectors.get_mut(&specifier) else {
 			let request = RemoteSelector {
 				descendants,
 				eager,
 				process,
-				tokens,
 			};
 			self.remote_selectors.insert(specifier, request);
 
@@ -467,7 +388,6 @@ impl Graph {
 		request.descendants |= descendants;
 		request.eager |= eager;
 		request.process.merge(&process);
-		tg::authorization::tokens::inherit(&mut request.tokens, &tokens);
 
 		false
 	}
@@ -476,7 +396,6 @@ impl Graph {
 		if !self.local_selectors.remove(specifier) {
 			return false;
 		}
-		self.resolve_location_tokens(specifier, &id);
 		self.insert_local_root(id);
 		true
 	}
@@ -555,17 +474,10 @@ impl Graph {
 		Ok(())
 	}
 
-	pub fn update_node_local_requested(
-		&mut self,
-		id: &tg::Id,
-		local: &[tg::authorization::Token],
-		remote: &[tg::authorization::Token],
-	) -> bool {
+	pub fn update_node_local_requested(&mut self, id: &tg::Id) -> bool {
 		let index = self.nodes.ensure(id.clone());
 		let node = self.nodes.get_index_mut(index).unwrap().1;
 		let node = node.unwrap_database_mut();
-		tg::authorization::tokens::inherit(&mut node.local_tokens, local);
-		tg::authorization::tokens::inherit(&mut node.remote_tokens, remote);
 		let inserted = !node.local_requested;
 		node.local_requested = true;
 
@@ -577,7 +489,6 @@ impl Graph {
 		descendants: bool,
 		id: &tg::Id,
 		selector: tg::Selector<tg::Id>,
-		tokens: &[tg::authorization::Token],
 	) -> RemoteAction {
 		let index = self.nodes.ensure(id.clone());
 		let node = self
@@ -586,7 +497,6 @@ impl Graph {
 			.unwrap()
 			.1
 			.unwrap_database_mut();
-		tg::authorization::tokens::inherit(&mut node.local_tokens, tokens);
 		let enqueue_descendants = node.remote_descendants.request(descendants, false, false);
 		let send = !node.remote_requested && (!node.remote_sent || node.remote_missing);
 		if !node.remote_sent || node.remote_missing {
@@ -609,12 +519,7 @@ impl Graph {
 		}
 	}
 
-	pub fn update_node_remote(
-		&mut self,
-		descendants: bool,
-		id: &tg::Id,
-		tokens: &[tg::authorization::Token],
-	) -> RemoteAction {
+	pub fn update_node_remote(&mut self, descendants: bool, id: &tg::Id) -> RemoteAction {
 		let index = self.nodes.ensure(id.clone());
 		let node = self
 			.nodes
@@ -622,7 +527,6 @@ impl Graph {
 			.unwrap()
 			.1
 			.unwrap_database_mut();
-		tg::authorization::tokens::inherit(&mut node.local_tokens, tokens);
 		let enqueue_descendants = node.remote_descendants.request(descendants, false, false);
 		let send = !node.remote_requested && (!node.remote_sent || node.remote_missing);
 		if send {
@@ -729,19 +633,6 @@ impl Graph {
 		node.remote_requested = false;
 		node.remote_sent = true;
 		self.update_remote_end(index);
-	}
-
-	pub fn update_node_tokens(
-		&mut self,
-		id: &tg::Id,
-		local: &[tg::authorization::Token],
-		remote: &[tg::authorization::Token],
-	) {
-		let index = self.nodes.ensure(id.clone());
-		let node = self.nodes.get_index_mut(index).unwrap().1;
-		let node = node.unwrap_database_mut();
-		tg::authorization::tokens::inherit(&mut node.local_tokens, local);
-		tg::authorization::tokens::inherit(&mut node.remote_tokens, remote);
 	}
 
 	pub fn update_object_local(&mut self, update: UpdateObjectLocalArg) {
@@ -1693,10 +1584,7 @@ impl Graph {
 			let permissions = tg::authorization::permission::Set::Object(
 				tg::authorization::permission::object::Set::empty(),
 			);
-			return Authorization {
-				permissions,
-				tokens: Vec::new(),
-			};
+			return Authorization { permissions };
 		};
 		self.get_local_authorization(index, required)
 	}
@@ -1711,10 +1599,7 @@ impl Graph {
 			let permissions = tg::authorization::permission::Set::Process(
 				tg::authorization::permission::process::Set::empty(),
 			);
-			return Authorization {
-				permissions,
-				tokens: Vec::new(),
-			};
+			return Authorization { permissions };
 		};
 		self.get_local_authorization(index, required)
 	}
@@ -1765,7 +1650,7 @@ impl Graph {
 			_ => return false,
 		};
 
-		// Cross from an object to a process only through a field covered by the token.
+		// Cross from an object to a process only through a field covered by the permission.
 		let mut visited = HashSet::new();
 		let mut stack = vec![start];
 		while let Some(index) = stack.pop() {
@@ -1857,9 +1742,9 @@ impl Graph {
 					return Err(tg::error!("expected object permissions"));
 				};
 				Output::Object(ObjectOutput {
+					grants: Vec::new(),
 					permissions,
 					storage: node.local_storage,
-					tokens: Vec::new(),
 				})
 			},
 			Node::Process(node) => {
@@ -1872,9 +1757,9 @@ impl Graph {
 					return Err(tg::error!("expected process permissions"));
 				};
 				Output::Process(ProcessOutput {
+					grants: Vec::new(),
 					permissions,
 					storage: node.local_storage,
-					tokens: Vec::new(),
 				})
 			},
 			_ => return Err(tg::error!("expected an object or process")),
@@ -1893,17 +1778,17 @@ impl Graph {
 				tg::authorization::permission::Set::Object(permissions),
 				tg::storage::Set::Object(storage),
 			) => tg::sync::service::Output::Object(tg::sync::service::ObjectOutput {
+				grants: Vec::new(),
 				permissions: *permissions,
 				storage: *storage,
-				tokens: Vec::new(),
 			}),
 			(
 				tg::authorization::permission::Set::Process(permissions),
 				tg::storage::Set::Process(storage),
 			) => tg::sync::service::Output::Process(tg::sync::service::ProcessOutput {
+				grants: Vec::new(),
 				permissions: *permissions,
 				storage: *storage,
-				tokens: Vec::new(),
 			}),
 			_ => return Err(tg::error!("expected verified object or process storage")),
 		};
@@ -1950,97 +1835,6 @@ impl Graph {
 			},
 		}
 		Ok(())
-	}
-
-	#[must_use]
-	pub fn get_node_local_tokens(&self, id: &tg::Id) -> Vec<tg::authorization::Token> {
-		self.get_node_tokens(id, Node::local_tokens, |_| true)
-	}
-
-	#[must_use]
-	pub fn get_node_remote_tokens(&self, id: &tg::Id) -> Vec<tg::authorization::Token> {
-		self.get_node_tokens(id, Node::remote_tokens, |_| true)
-	}
-
-	/// Collect this side's tokens for the node and its ancestors, keyed by its locations.
-	#[must_use]
-	pub fn get_node_location_tokens(&self, id: &tg::Id) -> tg::authorization::Tokens {
-		let mut tokens = self.location_tokens.get(id).cloned().unwrap_or_default();
-		let Some(index) = self.nodes.get_index_of(id) else {
-			return tokens;
-		};
-		let mut queue = VecDeque::from([index]);
-		let mut visited = HashSet::new();
-		while let Some(index) = queue.pop_front() {
-			if !visited.insert(index) {
-				continue;
-			}
-			let (id, node) = self.nodes.get_index(index).unwrap();
-			if let Some(root) = self.location_tokens.get(id) {
-				tokens.inherit(root);
-			}
-			for parent in node.parents() {
-				queue.push_back(parent.index());
-			}
-		}
-		tokens
-	}
-
-	/// Collect the tokens attached to the node and its ancestors.
-	fn get_node_tokens(
-		&self,
-		id: &tg::Id,
-		tokens: fn(&Node) -> &[tg::authorization::Token],
-		filter: fn(&tg::authorization::Token) -> bool,
-	) -> Vec<tg::authorization::Token> {
-		let mut entry = Vec::new();
-		let Some(index) = self.nodes.get_index_of(id) else {
-			return entry;
-		};
-		let mut queue = VecDeque::from([index]);
-		let mut visited = HashSet::new();
-		while let Some(index) = queue.pop_front() {
-			if !visited.insert(index) {
-				continue;
-			}
-			let (_, node) = self.nodes.get_index(index).unwrap();
-			entry.extend(tokens(node).iter().filter(|token| filter(token)).cloned());
-			for parent in node.parents() {
-				queue.push_back(parent.index());
-			}
-		}
-		tg::authorization::tokens::normalize(&mut entry, None);
-		entry
-	}
-
-	pub fn update_object_tokens(
-		&mut self,
-		id: &tg::object::Id,
-		local: &[tg::authorization::Token],
-		remote: &[tg::authorization::Token],
-	) {
-		let index = self.nodes.ensure(id.clone().into());
-		let node = self.nodes.get_index_mut(index).unwrap().1;
-		let node = node.unwrap_object_mut();
-		tg::authorization::tokens::inherit(&mut node.local_tokens, local);
-		tg::authorization::tokens::inherit(&mut node.remote_tokens, remote);
-		self.queue_local(index);
-		self.propagate_local();
-	}
-
-	pub fn update_process_tokens(
-		&mut self,
-		id: &tg::process::Id,
-		local: &[tg::authorization::Token],
-		remote: &[tg::authorization::Token],
-	) {
-		let index = self.nodes.ensure(id.clone().into());
-		let node = self.nodes.get_index_mut(index).unwrap().1;
-		let node = node.unwrap_process_mut();
-		tg::authorization::tokens::inherit(&mut node.local_tokens, local);
-		tg::authorization::tokens::inherit(&mut node.remote_tokens, remote);
-		self.queue_local(index);
-		self.propagate_local();
 	}
 
 	pub fn set_subtree_enqueued(&mut self, id: &tg::object::Id) {
@@ -2149,66 +1943,8 @@ impl Graph {
 		let permissions = node
 			.local_permissions()
 			.map_or_else(|| required.empty_like(), Self::normalize_permissions);
-		let mut tokens = if permissions.contains(required) {
-			node.local_tokens().to_vec()
-		} else {
-			self.local_authorization_tokens(index, required)
-		};
-		let id = self.nodes.get_index(index).unwrap().0;
-		tokens.extend(
-			self.get_node_tokens(id, Node::local_tokens, |token| token.body.sync.is_some()),
-		);
-		tg::authorization::tokens::normalize(&mut tokens, Some(id));
-		Authorization {
-			permissions,
-			tokens,
-		}
-	}
 
-	#[must_use]
-	fn local_authorization_tokens(
-		&self,
-		index: usize,
-		required: tg::authorization::permission::Set,
-	) -> Vec<tg::authorization::Token> {
-		// Seed the walk with the missing permissions.
-		let node = self.nodes.get_index(index).unwrap().1;
-		let mut tokens = node.local_tokens().to_vec();
-		let permissions = node
-			.local_permissions()
-			.unwrap_or_else(|| required.empty_like());
-		let mut queue = VecDeque::new();
-		let mut visited = HashSet::new();
-		for permission in required
-			.iter()
-			.filter(|permission| !permissions.contains(*permission))
-		{
-			queue.push_back((index, permission));
-			visited.insert((index, permission));
-		}
-
-		// Collect the tokens along the applicable parent edges.
-		while let Some((index, permission)) = queue.pop_front() {
-			let node = self.nodes.get_index(index).unwrap().1;
-			tg::authorization::tokens::inherit(&mut tokens, node.local_tokens());
-			if node
-				.local_permissions()
-				.is_some_and(|permissions| permissions.contains(permission))
-			{
-				continue;
-			}
-			for &parent in node.parents() {
-				let Some(permission) = Self::parent_required_permission(parent, permission) else {
-					continue;
-				};
-				let state = (parent.index(), permission);
-				if visited.insert(state) {
-					queue.push_back(state);
-				}
-			}
-		}
-
-		tokens
+		Authorization { permissions }
 	}
 
 	#[must_use]
@@ -2235,29 +1971,6 @@ impl Graph {
 			.unwrap_or(tg::authorization::permission::Set::Process(
 				tg::authorization::permission::process::Set::empty(),
 			))
-	}
-
-	fn parent_required_permission(
-		parent: Parent,
-		permission: tg::authorization::Permission,
-	) -> Option<tg::authorization::Permission> {
-		match parent {
-			Parent::Node(_) | Parent::ProcessObject { .. } => None,
-			Parent::Object(_) => match permission {
-				tg::authorization::Permission::Object(_) => {
-					Some(tg::authorization::Permission::Object(
-						tg::authorization::permission::object::Permission::Subtree,
-					))
-				},
-				_ => None,
-			},
-			Parent::Process(_) => match permission {
-				tg::authorization::Permission::Process(permission) => Some(
-					tg::authorization::Permission::Process(permission.to_subtree()),
-				),
-				_ => None,
-			},
-		}
 	}
 
 	fn normalize_permissions(
@@ -3087,32 +2800,6 @@ impl Node {
 			| Self::User(node) => node.remote_end = remote_end,
 			Self::Object(node) => node.remote_end = remote_end,
 			Self::Process(node) => node.remote_end = remote_end,
-		}
-	}
-
-	pub fn local_tokens(&self) -> &[tg::authorization::Token] {
-		match self {
-			Self::Group(node)
-			| Self::Organization(node)
-			| Self::Sandbox(node)
-			| Self::Secret(node)
-			| Self::Tag(node)
-			| Self::User(node) => &node.local_tokens,
-			Self::Object(node) => &node.local_tokens,
-			Self::Process(node) => &node.local_tokens,
-		}
-	}
-
-	pub fn remote_tokens(&self) -> &[tg::authorization::Token] {
-		match self {
-			Self::Group(node)
-			| Self::Organization(node)
-			| Self::Sandbox(node)
-			| Self::Secret(node)
-			| Self::Tag(node)
-			| Self::User(node) => &node.remote_tokens,
-			Self::Object(node) => &node.remote_tokens,
-			Self::Process(node) => &node.remote_tokens,
 		}
 	}
 

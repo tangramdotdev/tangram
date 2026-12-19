@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 use ../../util/vfs.nu
 
-# The client-backed VFS traverses directories and graphs, reads blobs and symlinks, and exports dependency proofs.
+# Verify directory, graph, blob, symlink and dependency access through the client VFS.
 vfs skip_unless_supported
 
 for kind in [fjall lmdb] {
@@ -38,12 +38,6 @@ for kind in [fjall lmdb] {
 	let file_path = $root | path join nested file
 	assert equal (xattr_read user.tangram.module $file_path) typescript
 	let references = xattr_read user.tangram.dependencies $file_path | from json
-	let token_params = $'http://localhost/($references | first)' | url parse | get params | where key =~ '^tokens'
-	assert (not ($token_params | is-empty)) 'the dependency reference must carry its authorization proofs'
-	let bodies = $token_params | each { |entry| $entry.value | token body }
-	assert ($bodies | any { |body| $body.resource == $artifacts.dependency and ('object_subtree' in $body.permissions) }) 'the reference must authorize the dependency subtree'
-	let file_body = xattr_read user.tangram.token $file_path | token body
-	assert equal $file_body.resource $artifacts.file
-	assert ('object_subtree' in $file_body.permissions) 'the file xattr must carry a subtree proof' 
+	assert equal $references [dependency]
 	server stop $local
 }

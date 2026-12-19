@@ -9,6 +9,6 @@ let local = server spawn --config {
 	messenger: { kind: nats, url: $nats.url },
 }
 let path = artifact 'Hello, World!'
-let output = tg --url $local.url checkin --no-tokens $path | complete
+let output = tg --url $local.url checkin $path | complete
 failure $output
 assert ($output.stderr | str contains 'check-in is not supported in multi-server mode')

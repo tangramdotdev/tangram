@@ -16,7 +16,6 @@ pub struct ObjectNode {
 	pub permissions: tg::authorization::permission::Set,
 	pub send: bool,
 	pub subject: Option<tg::authorization::Subject>,
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 pub struct ProcessNode {
@@ -25,7 +24,6 @@ pub struct ProcessNode {
 	pub id: tg::process::Id,
 	pub permissions: tg::authorization::permission::Set,
 	pub send: bool,
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 impl Component {
@@ -94,15 +92,9 @@ impl Component {
 				.await;
 		}
 		let objects = {
-			let graph = state.graph.lock().unwrap();
 			nodes
 				.iter()
-				.map(|node| {
-					let mut tokens = graph.get_node_location_tokens(&node.id.clone().into());
-					let local = tg::authorization::Tokens::with_authorization(node.tokens.clone());
-					tokens.inherit(&local);
-					tg::Referent::with_node_and_tokens(node.id.clone(), tokens)
-				})
+				.map(|node| tg::Referent::with_node(node.id.clone()))
 				.collect::<Vec<_>>()
 		};
 		let permissions = nodes
@@ -143,7 +135,6 @@ impl Component {
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
 						subject: node.subject,
 						selector: tg::Selector::Id(node.id.clone().into()),
-						tokens: Vec::new(),
 					});
 					state.sender.send(Ok(message)).await.ok();
 				}
@@ -282,9 +273,7 @@ impl Component {
 						eager: node.eager,
 						id: child,
 						kind: node.kind,
-						local_tokens: node.tokens.clone(),
 						parent: Some(node.id.clone().into()),
-						remote_tokens: Vec::new(),
 					};
 					state.queue.enqueue_object(child_node)?;
 				}
@@ -401,7 +390,6 @@ impl Component {
 								regions,
 								metadata,
 								false,
-								&object.options.tokens,
 							)
 							.await
 							.map_err(|error| {
@@ -414,14 +402,7 @@ impl Component {
 							.server
 							.components
 							.object
-							.try_get_object_remotes(
-								session,
-								&object.node,
-								remotes,
-								metadata,
-								false,
-								&object.options.tokens,
-							)
+							.try_get_object_remotes(session, &object.node, remotes, metadata, false)
 							.await
 							.map_err(
 								|error| tg::error!(!error, id = %object.node, "failed to get the object from a remote"),
@@ -461,15 +442,9 @@ impl Component {
 				.await;
 		}
 		let processes = {
-			let graph = state.graph.lock().unwrap();
 			nodes
 				.iter()
-				.map(|node| {
-					let mut tokens = graph.get_node_location_tokens(&node.id.clone().into());
-					let local = tg::authorization::Tokens::with_authorization(node.tokens.clone());
-					tokens.inherit(&local);
-					tg::Referent::with_node_and_tokens(node.id.clone(), tokens)
-				})
+				.map(|node| tg::Referent::with_node(node.id.clone()))
 				.collect::<Vec<_>>()
 		};
 		let permissions = nodes
@@ -509,7 +484,6 @@ impl Component {
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
 						subject: None,
 						selector: tg::Selector::Id(node.id.clone().into()),
-						tokens: Vec::new(),
 					});
 					state.sender.send(Ok(message)).await.ok();
 				}
@@ -549,16 +523,8 @@ impl Component {
 
 			// Load any children that are not stored locally.
 			if output.data.children.is_none() {
-				let mut tokens = state
-					.graph
-					.lock()
-					.unwrap()
-					.get_node_location_tokens(&node.id.clone().into());
-				let local = tg::authorization::Tokens::with_authorization(node.tokens.clone());
-				tokens.inherit(&local);
 				let arg = tg::process::children::get::Arg {
 					location: output.location.clone().map(Into::into),
-					tokens,
 					..Default::default()
 				};
 				let children = session
@@ -702,9 +668,7 @@ impl Component {
 						descendants: true,
 						eager: true,
 						id: child.process.node.clone(),
-						local_tokens: node.tokens.clone(),
 						parent: Some(node.id.clone()),
-						remote_tokens: Vec::new(),
 					};
 					state.queue.enqueue_process(child)?;
 				}
@@ -715,9 +679,7 @@ impl Component {
 						eager: true,
 						id,
 						kind: Some(kind),
-						local_tokens: node.tokens.clone(),
 						parent: Some(node.id.clone().into()),
-						remote_tokens: Vec::new(),
 					};
 					state.queue.enqueue_object(child)?;
 				}
@@ -824,7 +786,6 @@ impl Component {
 							id: &process.node,
 							metadata,
 							regions,
-							tokens: &process.options.tokens,
 						};
 						if let Some(output) = session
 							.server
@@ -843,7 +804,6 @@ impl Component {
 							id: &process.node,
 							metadata,
 							remotes,
-							tokens: &process.options.tokens,
 						};
 						session
 							.server

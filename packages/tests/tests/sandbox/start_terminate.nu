@@ -25,7 +25,7 @@ let path = artifact {
 let write = tg build $'($path)#write' | str trim
 let read = tg build $'($path)#read' | str trim
 
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 success (tg run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 
 # Terminate the server, then start it again.

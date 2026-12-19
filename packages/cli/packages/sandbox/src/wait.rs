@@ -28,7 +28,6 @@ pub struct Options {
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let entry = tg::sandbox::Options {
 		location: args.options.locations.get_for_options(&args.sandbox),
-		tokens: args.sandbox.options.tokens.clone(),
 		..tg::sandbox::Options::default()
 	};
 	let sandbox = tg::Sandbox::new(args.sandbox.node, entry);

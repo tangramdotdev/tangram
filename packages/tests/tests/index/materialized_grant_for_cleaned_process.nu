@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A non-expiring materialized grant must not survive after a supporting explicit grant is revoked while the process is absent from the index.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --now '2026-01-01T00:00:00Z' --config { authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --verbose --name alice | from json
 let eve = tg login --verbose --name eve | from json
@@ -43,6 +43,9 @@ assert equal $metadata.subtree.count 2 "the explicit grants should materialize a
 tg --token $alice.token clean
 tg --token $alice.token revoke $eve.user.id process_subtree $child | ignore
 tg --token $alice.token index --database
+
+# Allow Eve's cached permissions to expire.
+advance_time $local 2hr
 
 # Restore the same graph without restoring the revoked grant.
 tg --token $alice.token process put $child ($child_data | to json)

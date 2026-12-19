@@ -6,10 +6,10 @@ let server = server spawn --config { authentication: { users: { providers: { ins
 let alice = tg login --verbose --name alice | from json
 
 # Alice destroys her sandbox, and then spawns a process in it.
-let sandbox = tg --token $alice.token sandbox create --no-tokens | referent node
+let sandbox = tg --token $alice.token sandbox create | referent node
 tg --token $alice.token sandbox destroy $sandbox
 tg --token $alice.token sandbox wait $sandbox | ignore
-let spawned = tg --token $alice.token spawn --no-tokens --verbose $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'exit 0' | from json
+let spawned = tg --token $alice.token spawn --verbose $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'exit 0' | from json
 let process = $spawned.process
 let outcome = tg --token $alice.token wait $process | from json
 assert equal $outcome.exit 1

@@ -81,14 +81,13 @@ impl Component {
 				| tg::id::Kind::Organization
 				| tg::id::Kind::Secret
 				| tg::id::Kind::User
-		) || (options.tokens.is_empty() && id.kind() == tg::id::Kind::Tag)
+		) || id.kind() == tg::id::Kind::Tag
 		{
 			let output = self
 				.try_get_with_selector(
 					session,
 					&tg::Selector::Id(id.clone()),
 					options.location.as_ref(),
-					&options.tokens,
 					arg.cached,
 					arg.time_to_live,
 				)
@@ -104,13 +103,11 @@ impl Component {
 				cached: arg.cached,
 				location: options.location.clone(),
 				time_to_live: arg.time_to_live,
-				tokens: options.tokens.clone(),
 			};
 			let sandbox = session.try_get_sandbox(&id, entry).await?;
 			let output = sandbox.map(|sandbox| {
 				let options = tg::referent::Options {
 					location: sandbox.location,
-					tokens: sandbox.tokens,
 					..tg::referent::Options::default()
 				};
 				let referent =
@@ -227,7 +224,6 @@ impl Component {
 				session,
 				&tg::Selector::Specifier(specifier),
 				options.location.as_ref(),
-				&options.tokens,
 				arg.cached,
 				arg.time_to_live,
 			)
@@ -273,7 +269,6 @@ impl Component {
 				let graph = pointer.graph.clone();
 				let options = tg::referent::Options {
 					location: output.referent.options.location.clone(),
-					tokens: output.referent.options.tokens.clone(),
 					..tg::referent::Options::default()
 				};
 				let graph = tg::Referent::new(graph, options);
@@ -391,14 +386,13 @@ impl Component {
 impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::get::Component for Component {
-	fn create_tag_target_token<'a>(
+	fn cache_tag_target_permissions<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		id: &'a tg::tag::Id,
 		target: &'a tg::Id,
-		tokens: &'a tg::authorization::Tokens,
-	) -> BoxFuture<'a, tg::Result<Option<tg::authorization::Token>>> {
-		self.create_tag_target_token(session, id, target, tokens)
+	) -> BoxFuture<'a, tg::Result<()>> {
+		self.cache_tag_target_permissions(session, id, target)
 			.boxed()
 	}
 
@@ -420,11 +414,10 @@ impl tangram_server_core::get::Component for Component {
 		session: &'a tangram_server_core::Session,
 		selector: &'a tg::Selector<tg::Id>,
 		location: Option<&'a tg::location::Arg>,
-		tokens: &'a tg::authorization::Tokens,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> BoxFuture<'a, tg::Result<Option<tg::get::Output>>> {
-		self.try_get_with_selector(session, selector, location, tokens, cached, time_to_live)
+		self.try_get_with_selector(session, selector, location, cached, time_to_live)
 			.boxed()
 	}
 

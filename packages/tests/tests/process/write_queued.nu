@@ -24,8 +24,8 @@ let mount = artifact {}
 let spin = tg build $'($path)#spin' | str trim
 
 # Fill the runner, so that the process waits in the queue, and signal it while it is queued, freeing the runner once the scheduler has replied that the queued process is not ready for the signal.
-let sandbox = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let spawned = tg process spawn --no-tokens --verbose --sandbox=true --mount $"($mount):/target" $spin | from json
+let sandbox = tg sandbox create --wait --cpu 1 | referent node
+let spawned = tg process spawn --verbose --sandbox=true --mount $"($mount):/target" $spin | from json
 assert equal (tg get $spawned.process | from json | get status) queued
 let not_ready = checkpoint watch process.control.response.publish --params { kind: not_ready, process: $spawned.process }
 let signal = job spawn {
@@ -41,8 +41,8 @@ let outcome = timeout 30s tg wait $spawned.process | from json
 assert ($outcome.exit != 0) "the signal should kill the process"
 
 # Fill the runner again, and resize the tty of a process while it is queued, freeing the runner once the scheduler has replied that the queued process is not ready for the resize.
-let sandbox = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let spawned = tg process spawn --no-tokens --verbose --sandbox=true --mount $"($mount):/target" --tty=24,80 $spin | from json
+let sandbox = tg sandbox create --wait --cpu 1 | referent node
+let spawned = tg process spawn --verbose --sandbox=true --mount $"($mount):/target" --tty=24,80 $spin | from json
 assert equal (tg get $spawned.process | from json | get status) queued
 let not_ready = checkpoint watch process.control.response.publish --params { kind: not_ready, process: $spawned.process }
 let body = { size: { cols: 100, rows: 40 } } | to json --raw

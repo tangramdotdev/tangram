@@ -12,7 +12,7 @@ impl Project {
 	) -> tg::Result<selection_range::Output> {
 		self.with_language_service(&arg.module, |context, service| {
 			let text_document = native::TextDocumentIdentifier {
-				uri: self.uri(&arg.module),
+				uri: Self::uri(&arg.module),
 			};
 			let positions = arg.positions.into_iter().map(position).collect();
 			let mut params = native::SelectionRangeParams::default();

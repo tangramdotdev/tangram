@@ -71,7 +71,6 @@ impl Contents {
 					cached: false,
 					location: tag.location.clone().map(Into::into),
 					time_to_live: tg::remote::cache::TimeToLive::default(),
-					tokens: tag.tokens.clone(),
 				};
 				let output = client
 					.try_get_tag(&tg::tag::Selector::Id(tag.id), arg)
@@ -467,7 +466,6 @@ fn metadata_lines(table: &Table) -> Vec<Line<'static>> {
 pub(super) fn compact_value(value: &tg::Value) -> String {
 	let options = tg::value::print::Options {
 		depth: Some(0),
-		tokens: false,
 		..Default::default()
 	};
 	value.print(options)

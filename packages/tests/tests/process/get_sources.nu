@@ -22,7 +22,7 @@ let finish_watch = tg --url $runner.url --token $root_token checkpoint watch run
 let retention_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.control.linger.finished | from json | get watch
 let path = artifact { tangram.ts: 'export default () => { console.log("finished log"); return "done"; };' }
 let id = checkin push $local_owner $path --token $root_token
-let process = tg --url $local_owner.url --token $root_token build --no-tokens --detach $id | referent node
+let process = tg --url $local_owner.url --token $root_token build --detach $id | referent node
 tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 let params = { process: $process } | to json --raw
 

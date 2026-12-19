@@ -73,7 +73,6 @@ impl Scheduler {
 		let data = tg::sandbox::get::Output {
 			data,
 			location: Some(location.clone()),
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let account = self
 			.server
@@ -220,7 +219,6 @@ impl Scheduler {
 		let data = tg::sandbox::get::Output {
 			data,
 			location: Some(location.clone()),
-			tokens: tg::authorization::Tokens::default(),
 		};
 
 		// Get the account and create the write of a queued process, which is carried in the sandbox's write so that the two are written together, and do both again after a failure, so that the write that carries the process's permissions is not skipped.

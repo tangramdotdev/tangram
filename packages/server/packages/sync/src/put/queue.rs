@@ -33,7 +33,6 @@ pub(super) struct DatabaseNode {
 	pub id: tg::Id,
 	pub selector: tg::Selector<tg::Id>,
 	pub send: bool,
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 pub(super) struct ObjectNode {
@@ -61,7 +60,6 @@ pub(super) struct SandboxNode {
 	pub eager: bool,
 	pub id: tg::sandbox::Id,
 	pub send: bool,
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 pub(super) struct SyncPutQueueArg {
@@ -93,13 +91,8 @@ impl Queue {
 		}
 	}
 
-	pub fn enqueue(
-		&self,
-		eager: bool,
-		id: tg::Id,
-		tokens: Vec<tg::authorization::Token>,
-	) -> tg::Result<()> {
-		self.enqueue_with_descendants(true, eager, id, tokens)
+	pub fn enqueue(&self, eager: bool, id: tg::Id) -> tg::Result<()> {
+		self.enqueue_with_descendants(true, eager, id)
 	}
 
 	pub fn promote(&self, id: &tg::Id, order: crate::Order) {
@@ -121,7 +114,6 @@ impl Queue {
 		descendants: bool,
 		eager: bool,
 		id: tg::Id,
-		tokens: Vec<tg::authorization::Token>,
 		subject: Option<tg::authorization::Subject>,
 		push_kind: Option<tg::sync::PushKind>,
 	) -> tg::Result<()> {
@@ -130,7 +122,7 @@ impl Queue {
 		}
 		let mut graph = self.graph.lock().unwrap();
 		graph.insert_remote_root(id.clone());
-		self.enqueue_with_descendants_with_graph(&mut graph, descendants, eager, id, tokens)
+		self.enqueue_with_descendants_with_graph(&mut graph, descendants, eager, id)
 	}
 
 	pub fn enqueue_object_request(
@@ -160,10 +152,9 @@ impl Queue {
 		descendants: bool,
 		eager: bool,
 		id: tg::Id,
-		tokens: Vec<tg::authorization::Token>,
 	) -> tg::Result<()> {
 		let mut graph = self.graph.lock().unwrap();
-		self.enqueue_with_descendants_with_graph(&mut graph, descendants, eager, id, tokens)
+		self.enqueue_with_descendants_with_graph(&mut graph, descendants, eager, id)
 	}
 
 	pub fn enqueue_object(&self, node: raw::ObjectNode) -> tg::Result<()> {
@@ -184,7 +175,6 @@ impl Queue {
 		let Some(id) = id else {
 			return Ok(());
 		};
-		graph.resolve_location_tokens(specifier, &id);
 		graph.require_remote_process(&id, &request.process);
 		graph.insert_remote_root(id.clone());
 		let selector = tg::Selector::Specifier(specifier.clone());
@@ -192,8 +182,6 @@ impl Queue {
 			descendants: request.descendants,
 			eager: request.eager,
 			id,
-			local_tokens: request.tokens,
-			remote_tokens: Vec::new(),
 			selector,
 		};
 		self.enqueue_database_with_graph(&mut graph, node)
@@ -235,7 +223,6 @@ impl Queue {
 		descendants: bool,
 		eager: bool,
 		id: tg::Id,
-		tokens: Vec<tg::authorization::Token>,
 	) -> tg::Result<()> {
 		match id.kind() {
 			tg::id::Kind::Group
@@ -248,8 +235,6 @@ impl Queue {
 					descendants,
 					eager,
 					id,
-					local_tokens: tokens,
-					remote_tokens: Vec::new(),
 					selector,
 				};
 				self.enqueue_database_with_graph(graph, node)?;
@@ -259,9 +244,7 @@ impl Queue {
 					descendants,
 					eager,
 					id: id.try_into()?,
-					local_tokens: tokens,
 					parent: None,
-					remote_tokens: Vec::new(),
 				};
 				self.enqueue_process_with_graph(graph, node)?;
 			},
@@ -270,8 +253,6 @@ impl Queue {
 					descendants,
 					eager,
 					id: id.try_into()?,
-					local_tokens: tokens,
-					remote_tokens: Vec::new(),
 				};
 				self.enqueue_sandbox_with_graph(graph, node)?;
 			},
@@ -284,9 +265,7 @@ impl Queue {
 					eager,
 					id,
 					kind: None,
-					local_tokens: tokens,
 					parent: None,
-					remote_tokens: Vec::new(),
 				};
 				self.enqueue_object_with_graph(graph, node)?;
 			},
@@ -300,23 +279,18 @@ impl Queue {
 		graph: &mut Graph,
 		node: raw::DatabaseNode,
 	) -> tg::Result<()> {
-		let action = graph.update_database_node_remote(
-			node.descendants,
-			&node.id,
-			node.selector.clone(),
-			&node.local_tokens,
-		);
+		let action =
+			graph.update_database_node_remote(node.descendants, &node.id, node.selector.clone());
 		if !action.descendants && !action.send {
 			return Ok(());
 		}
-		let tokens = graph.get_node_local_tokens(&node.id);
+
 		let node = DatabaseNode {
 			descendants: action.descendants,
 			eager: node.eager,
 			id: node.id,
 			selector: node.selector,
 			send: action.send,
-			tokens,
 		};
 		self.pending_nodes.fetch_add(1, Ordering::Relaxed);
 		if self.database.force_send(node).is_err() {
@@ -332,7 +306,6 @@ impl Queue {
 		graph: &mut Graph,
 		node: raw::ObjectNode,
 	) -> tg::Result<()> {
-		graph.update_object_tokens(&node.id, &node.local_tokens, &node.remote_tokens);
 		let parent = node.parent.clone();
 		let (action, _) = graph.update_object_remote_inner(
 			node.descendants,
@@ -386,7 +359,6 @@ impl Queue {
 		graph: &mut Graph,
 		node: raw::ProcessNode,
 	) -> tg::Result<()> {
-		graph.update_process_tokens(&node.id, &node.local_tokens, &node.remote_tokens);
 		let parent = node.parent.clone().map(Into::into);
 		let (action, _) =
 			graph.update_process_remote_inner(node.descendants, node.eager, &node.id, parent, None);
@@ -417,17 +389,16 @@ impl Queue {
 		node: raw::SandboxNode,
 	) -> tg::Result<()> {
 		let id = node.id.clone().into();
-		let action = graph.update_node_remote(node.descendants, &id, &node.local_tokens);
+		let action = graph.update_node_remote(node.descendants, &id);
 		if !action.descendants && !action.send {
 			return Ok(());
 		}
-		let tokens = graph.get_node_local_tokens(&id);
+
 		let node = SandboxNode {
 			descendants: action.descendants,
 			eager: node.eager,
 			id: node.id,
 			send: action.send,
-			tokens,
 		};
 		self.pending_nodes.fetch_add(1, Ordering::Relaxed);
 		if self.sandbox.force_send(node).is_err() {
@@ -474,7 +445,6 @@ impl Component {
 					eager: node.eager,
 					id: node.id,
 					send: node.send,
-					tokens: node.tokens,
 				};
 				database_sender
 					.send(node)
@@ -536,7 +506,6 @@ impl Component {
 					eager: node.eager,
 					id: node.id,
 					send: node.send,
-					tokens: node.tokens,
 				};
 				sandbox_sender
 					.send(node)
@@ -589,12 +558,12 @@ impl Component {
 		for (position, node) in nodes.iter().enumerate() {
 			if let Some(subject) = &node.subject {
 				let graph = state.graph.lock().unwrap();
-				if let Some((subtree, tokens)) = graph.try_push_authorization(&node.id, subject) {
+				if let Some(subtree) = graph.try_push_authorization(&node.id, subject) {
 					if subtree {
 						authorized[position] = required;
 						continue;
 					}
-					let resource = tg::Referent::with_node_and_tokens(node.id.clone(), tokens);
+					let resource = tg::Referent::with_node(node.id.clone());
 					let principal = subject.try_to_principal()?;
 					authorization_args.push((position, principal, resource, required));
 				}
@@ -613,8 +582,8 @@ impl Component {
 
 			let id = node.id.clone();
 			drop(graph);
-			let tokens = tg::authorization::Tokens::with_authorization(authorization.tokens);
-			let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+
+			let resource = tg::Referent::with_node(id.clone());
 			authorization_args.push((
 				position,
 				session.context.principal.clone(),
@@ -718,10 +687,7 @@ impl Component {
 			}
 			let requested = Self::sync_put_object_node_permissions();
 			let authorization = if subject.is_some() {
-				crate::graph::Authorization {
-					permissions,
-					tokens: Vec::new(),
-				}
+				crate::graph::Authorization { permissions }
 			} else {
 				state
 					.graph
@@ -751,7 +717,6 @@ impl Component {
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
 						subject: subject.clone(),
 						selector: tg::Selector::Id(node.id.clone().into()),
-						tokens: Vec::new(),
 					});
 					state.sender.send(Ok(message)).await.ok();
 				}
@@ -778,7 +743,6 @@ impl Component {
 					kind: node.kind,
 					permissions: authorization.permissions,
 					send: node.send,
-					tokens: authorization.tokens,
 				};
 				state
 					.queue
@@ -832,8 +796,8 @@ impl Component {
 
 			let id = node.id.clone();
 			drop(graph);
-			let tokens = tg::authorization::Tokens::with_authorization(authorization.tokens);
-			let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+
+			let resource = tg::Referent::with_node(id.clone());
 			authorization_args.push((resource, requested));
 		}
 
@@ -932,7 +896,6 @@ impl Component {
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
 						subject: None,
 						selector: tg::Selector::Id(node.id.clone().into()),
-						tokens: Vec::new(),
 					});
 					state.sender.send(Ok(message)).await.ok();
 				}
@@ -955,7 +918,6 @@ impl Component {
 					id: node.id,
 					permissions: authorization.permissions,
 					send: node.send,
-					tokens: authorization.tokens,
 				};
 				state
 					.queue

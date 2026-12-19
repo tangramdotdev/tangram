@@ -31,7 +31,6 @@ impl Component {
 				session,
 				&selector,
 				arg.location.as_ref(),
-				&arg.tokens,
 				arg.cached,
 				arg.time_to_live,
 			)
@@ -48,12 +47,11 @@ impl Component {
 		let Ok(id) = tg::group::Id::try_from(id) else {
 			return Ok(None);
 		};
-		let tokens = output.referent.options.tokens;
+
 		match location {
-			tg::Location::Local(_) => self.try_get_group_local(session, &id, tokens).await,
+			tg::Location::Local(_) => self.try_get_group_local(session, &id).await,
 			tg::Location::Remote(remote) => {
-				self.try_get_group_remote(session, &id, arg, remote, tokens)
-					.await
+				self.try_get_group_remote(session, &id, arg, remote).await
 			},
 		}
 	}
@@ -62,17 +60,13 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::group::Id,
-		tokens: tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::group::get::Output>> {
 		let permission = tg::authorization::Permission::Group(
 			tg::authorization::permission::group::Permission::Read,
 		);
 		let authorized = session
 			.authorize(
-				tg::Referent::with_node_and_tokens(
-					tg::group::Selector::Id(id.clone()),
-					tokens.clone(),
-				),
+				tg::Referent::with_node(tg::group::Selector::Id(id.clone())),
 				permission,
 			)
 			.await?;
@@ -108,7 +102,6 @@ impl Component {
 		let output = tg::group::get::Output {
 			data,
 			location: Some(tg::Location::Local(tg::location::Local::default())),
-			tokens,
 		};
 
 		Ok(Some(output))
@@ -120,10 +113,9 @@ impl Component {
 		id: &tg::group::Id,
 		mut arg: tg::group::get::Arg,
 		remote: tg::location::Remote,
-		tokens: tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::group::get::Output>> {
 		let cached = arg.cached;
-		let cacheable = arg.tokens.is_empty();
+
 		let time_to_live = arg.time_to_live;
 		let location = tg::Location::Remote(remote.clone());
 		let client = session
@@ -135,9 +127,8 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		arg.cached = false;
-		arg.tokens = arg.tokens.for_location(&location);
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),
@@ -145,8 +136,8 @@ impl Component {
 			.into(),
 		);
 		arg.time_to_live = tg::remote::cache::TimeToLive::default();
-		let mut cache_arg = arg.clone();
-		cache_arg.tokens.clear();
+		let cache_arg = arg.clone();
+
 		let request = tangram_server_remote_core::cache::Request::GroupGet(
 			tangram_server_remote_core::cache::GroupGetRequest {
 				arg: cache_arg,
@@ -161,34 +152,12 @@ impl Component {
 			.await?
 		{
 			let mut output = response.output;
-			let valid = output.as_ref().is_none_or(|output| {
-				tangram_server_remote_common::tokens_valid(
-					output.tokens.local_authorization(),
-					&session.server.clock,
-				)
-			});
-			if valid || cached {
-				if let Some(output) = &mut output {
-					tangram_server_remote_common::remove_expired_tokens(
-						&mut output.tokens,
-						&session.server.clock,
-					);
-					session
-						.server
-						.components
-						.authorization
-						.update_tokens_and_location(
-							session,
-							&mut output.tokens,
-							Some(&mut output.location),
-							&location,
-							trusted,
-						)?;
-					output.tokens.inherit(&tokens);
-				}
 
-				return Ok(output);
+			if let Some(output) = &mut output {
+				output.location = Some(location.clone());
 			}
+
+			return Ok(output);
 		}
 		if cached {
 			return Ok(None);
@@ -202,27 +171,14 @@ impl Component {
 				output: output.clone(),
 			},
 		);
-		if cacheable {
-			session
-				.server
-				.components
-				.remote
-				.put_cached_remote_response(session, &remote.name, &request, &response)
-				.await?;
-		}
+		session
+			.server
+			.components
+			.remote
+			.put_cached_remote_response(session, &remote.name, &request, &response)
+			.await?;
 		if let Some(output) = &mut output {
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut output.tokens,
-					Some(&mut output.location),
-					&location,
-					trusted,
-				)?;
-			output.tokens.inherit(&tokens);
+			output.location = Some(location.clone());
 		}
 
 		Ok(output)

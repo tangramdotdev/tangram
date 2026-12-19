@@ -19,14 +19,13 @@ let finished = tg --url $runner.url checkpoint watch runner.process.control.fini
 let synced = tg --url $runner.url checkpoint watch runner.process.outcome.sync.finished | from json | get watch
 let alice = tg --url $remote.url login --verbose --name alice | from json
 let path = artifact { tangram.ts: 'export default () => tg.file("reconnected outcome");' }
-let process = tg --url $remote.url --token $alice.token build --detach --no-tokens $path | referent node
+let process = tg --url $remote.url --token $alice.token build --detach $path | referent node
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $watch | complete)
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.finish.succeeded $finished | complete)
 tg --url $runner.url checkpoint unwatch runner.process.control.finish.succeeded $finished
 let outcome = timeout 30s tg --url $remote.url --token $alice.token wait $process | from json
 tg --url $remote.url --token $alice.token index
 assert equal $outcome.exit 0
-assert ($outcome.output.value | str contains 'tokens[') "the indexed outcome must carry authorization before reconnect"
 
 let remote_pid = server_pid $remote.directory
 kill --signal 9 $remote_pid

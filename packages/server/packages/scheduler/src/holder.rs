@@ -382,7 +382,6 @@ impl SchedulerState {
 		tg::sandbox::get::Output {
 			data,
 			location: Some(location),
-			tokens: tg::authorization::Tokens::default(),
 		}
 	}
 

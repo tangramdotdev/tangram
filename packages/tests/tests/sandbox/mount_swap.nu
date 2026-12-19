@@ -20,7 +20,7 @@ mkdir $allowed $secret
 
 # Hold a warm pooled sandbox before mounting, move the allowed directory away, and replace its path with a symlink to secret.
 let configure = checkpoint watch runner.sandbox.pool.configure
-let sandbox = tg sandbox create --no-tokens --mount $'($allowed):/mnt,ro' | referent node
+let sandbox = tg sandbox create --mount $'($allowed):/mnt,ro' | referent node
 checkpoint wait $configure | ignore
 ^mv $allowed $moved
 ^ln -s $secret $allowed

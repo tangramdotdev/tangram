@@ -141,49 +141,6 @@ impl Component {
 		Ok(component)
 	}
 
-	pub(crate) async fn mask_process_child_tokens(
-		&self,
-		session: &Session,
-		id: &tg::process::Id,
-		tokens: &tg::authorization::Tokens,
-		children: &mut [tg::process::data::Child],
-	) -> tg::Result<()> {
-		if children
-			.iter()
-			.all(|child| child.process.options.tokens.is_empty())
-		{
-			return Ok(());
-		}
-		// Reading a process node does not grant its children's parent permissions.
-		let resource = tg::Referent::with_node_and_local_tokens(
-			id.clone(),
-			tokens.local_authorization().to_vec(),
-		);
-		let permission = tg::authorization::Permission::Process(
-			tg::authorization::permission::process::Permission::Parent,
-		);
-		let authorization = session
-			.authorize(resource, permission)
-			.await?
-			.check_exhaustion()?;
-		Self::mask_process_child_tokens_with_permissions(children, authorization.permissions);
-		Ok(())
-	}
-
-	pub(crate) fn mask_process_child_tokens_with_permissions(
-		children: &mut [tg::process::data::Child],
-		permissions: tg::authorization::permission::Set,
-	) {
-		let permission = tg::authorization::Permission::Process(
-			tg::authorization::permission::process::Permission::Parent,
-		);
-		if !permissions.contains(permission) {
-			for child in children {
-				child.process.options.tokens.clear();
-			}
-		}
-	}
-
 	pub(crate) async fn process_permission_for_data(
 		&self,
 		session: &Session,
@@ -195,13 +152,13 @@ impl Component {
 			.iter()
 			.map(|child| tg::Id::from(child.process.node.clone()))
 			.collect::<BTreeSet<_>>();
-		let output = data.output_with_location_and_tokens();
+		let output = data.output_with_location();
 		let mut objects = BTreeSet::new();
 		if let Some(output) = &output {
 			output.children(&mut objects);
 		}
 		resources.extend(objects.iter().cloned().map(tg::Id::from));
-		let error = data.error_with_location_and_tokens();
+		let error = data.error_with_location();
 		let mut errors = BTreeSet::new();
 		match &error {
 			Some(tg::Either::Left(data)) => data.children(&mut errors),
@@ -372,20 +329,10 @@ impl tangram_server_core::process::Component for Component {
 		id: &'a tg::process::Id,
 		metadata: bool,
 		availability: bool,
-		tokens: &'a [tg::authorization::Token],
 	) -> BoxFuture<'a, tg::Result<Option<tg::process::get::Output>>> {
 		let request_id = tangram_server_core::control::id();
-		self.try_get_process_local(
-			session,
-			id,
-			request_id,
-			metadata,
-			availability,
-			tokens,
-			None,
-			true,
-		)
-		.boxed()
+		self.try_get_process_local(session, id, request_id, metadata, availability, None, true)
+			.boxed()
 	}
 
 	fn authorize_with_process_control_service<'a>(

@@ -209,15 +209,6 @@ export namespace Value {
 		}
 	};
 
-	export let inheritTokens = (
-		value: tg.Value,
-		tokens: tg.Authorization.Tokens | tg.Authorization.Tokens.Data,
-	): void => {
-		for (let object of tg.Value.objects(value)) {
-			tg.Object.inheritTokens(object, tokens);
-		}
-	};
-
 	export let store = async (
 		value: tg.Value,
 		client = tg.client,
@@ -296,7 +287,7 @@ export namespace Value {
 			if (state.object === null) {
 				throw new Error("expected the object to be loaded");
 			}
-			let data = tg.Object.Data.withoutLocationAndTokens(
+			let data = tg.Object.Data.withoutLocation(
 				tg.Object.Object.toData(state.object),
 			);
 			let id = client.objectId(data);
@@ -398,11 +389,9 @@ export namespace Value {
 			}
 		};
 
-		export let withoutLocationAndTokens = (
-			data: tg.Value.Data,
-		): tg.Value.Data => {
+		export let withoutLocation = (data: tg.Value.Data): tg.Value.Data => {
 			if (data instanceof Array) {
-				return data.map(withoutLocationAndTokens);
+				return data.map(withoutLocation);
 			} else if (typeof data === "object" && data !== null) {
 				if (data.kind === "map") {
 					return {
@@ -410,7 +399,7 @@ export namespace Value {
 						value: globalThis.Object.fromEntries(
 							globalThis.Object.entries(data.value).map(([key, value]) => [
 								key,
-								withoutLocationAndTokens(value),
+								withoutLocation(value),
 							]),
 						),
 					};
@@ -422,24 +411,24 @@ export namespace Value {
 					return {
 						...data,
 						value: tg.Referent.toDataString(
-							tg.Referent.withoutLocationAndTokens(referent),
+							tg.Referent.withoutLocation(referent),
 							(id) => id,
 						),
 					};
 				} else if (data.kind === "mutation") {
 					return {
 						...data,
-						value: tg.Mutation.Data.withoutLocationAndTokens(data.value),
+						value: tg.Mutation.Data.withoutLocation(data.value),
 					};
 				} else if (data.kind === "module") {
 					return {
 						...data,
-						value: tg.Module.Data.withoutLocationAndTokens(data.value),
+						value: tg.Module.Data.withoutLocation(data.value),
 					};
 				} else if (data.kind === "template") {
 					return {
 						...data,
-						value: tg.Template.Data.withoutLocationAndTokens(data.value),
+						value: tg.Template.Data.withoutLocation(data.value),
 					};
 				}
 				return { ...data };

@@ -32,7 +32,7 @@ let command = artifact {
 # Destroy a stopped sandbox, whose destruction finishes once its directory is removed.
 let directory = mktemp --directory
 let local = server spawn --busybox --directory $directory
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 let output = tg run --arg-string $script --arg-string $sandbox $command | complete
 success $output 'the workload should write the files'
 assert equal ($output.stdout | str trim) 'written'
@@ -50,13 +50,13 @@ success $output 'the server directory should be removable'
 
 # Destroy a sandbox while it runs, and then run the workload in another sandbox.
 let local = server spawn --busybox
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 let output = tg run --arg-string $script --arg-string $sandbox $command | complete
 success $output 'the workload should write the files'
 let output = tg sandbox destroy --wait $sandbox | complete
 success $output 'the running sandbox should be destroyed'
 assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 let output = tg run --arg-string $script --arg-string $sandbox $command | complete
 success $output 'another sandbox should write the files'
 tg sandbox destroy --wait $sandbox

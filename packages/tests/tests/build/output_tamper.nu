@@ -22,11 +22,11 @@ let path = artifact {
 		`.env(tg.build(busybox), { FIFO: fifo });
 	'#
 }
-let command = tg build --no-tokens $path --arg-string $directory | str trim
+let command = tg build $path --arg-string $directory | str trim
 
 # Run the process in a sandbox that outlives it, so that its writer, which escapes the process's group, keeps running.
-let sandbox = tg sandbox create --wait --no-tokens --no-time-to-live --no-time-to-stop --mount $'($directory):($directory),rw' | referent node
-let output = tg run --no-tokens $'--sandbox=($sandbox)' $command | complete
+let sandbox = tg sandbox create --wait --no-time-to-live --no-time-to-stop --mount $'($directory):($directory),rw' | referent node
+let output = tg run $'--sandbox=($sandbox)' $command | complete
 success $output
 let id = $output.stdout | str trim | lines | last
 

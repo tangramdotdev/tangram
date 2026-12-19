@@ -61,24 +61,14 @@ impl Component {
 					name: remote.name.clone(),
 					region: remote.region,
 				});
-				let trusted = client.trusted();
+
 				for item in &mut output.data {
 					match item {
 						tg::Either::Left(output) => {
 							output.location = Some(location.clone());
 						},
 						tg::Either::Right(referent) => {
-							session
-								.server
-								.components
-								.authorization
-								.update_tokens_and_location(
-									session,
-									&mut referent.options.tokens,
-									Some(&mut referent.options.location),
-									&location,
-									trusted,
-								)?;
+							referent.options.location = Some(location.clone());
 						},
 					}
 				}

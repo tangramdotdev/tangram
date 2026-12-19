@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let sandbox = tg sandbox create --wait --no-tokens | referent node
+let sandbox = tg sandbox create --wait | referent node
 let output = tg sandbox status $sandbox | from json
 assert equal $output [started] "the status should be the current status"
 let output = tg sandbox status --until started $sandbox | from json

@@ -48,7 +48,7 @@ Request adapters live in `src/javascript/`. Declaration, definition, and type de
 
 The backend uses the compiler's document listing, module loading, source revisions, module resolution, and lockfile-version APIs. The native host translates those versions into snapshot updates and tracks which versions its own cache has consumed. Diagnostic conversion follows the compiler's missing-module message policy, and native checking uses tsrs's diagnostic-chain formatter.
 
-The virtual filesystem exposes bundled declarations and Tangram modules, including open buffers. Module identities and authorization tokens remain separate. The resolver passes attributes from static imports, re-exports, and dynamic imports into Tangram resolution, including distinct attributes for identical specifiers.
+The virtual filesystem exposes bundled declarations and Tangram modules, including open buffers. The resolver passes attributes from static imports, re-exports, and dynamic imports into Tangram resolution, including distinct attributes for identical specifiers.
 
 The worker retains the editor project, snapshot host, parse cache, current snapshot, and cached native language service across requests. Unchanged queries reuse the same program and language service. Source revisions, open-document roots, and full lockfile timestamps drive updates to the existing synthetic project. Native updates reuse unchanged parsed files; a new program version refreshes the language-service wrapper and its program-specific caches. Completion preparation is retained per file and program version. The host also retries unresolved imports to detect newly created dependencies.
 

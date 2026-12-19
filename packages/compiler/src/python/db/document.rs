@@ -1000,13 +1000,13 @@ impl<'a> Converter<'a> {
 	}
 
 	fn location(&mut self, context: &Context<'a>, range: TextRange) -> Option<Location> {
-		// Get the module's index, adding the module without its tokens if necessary.
+		// Get the module's index, adding the module if necessary.
 		let module = if let Some(module) = self.module_ids.get(&context.file) {
 			*module
 		} else {
 			let entry = self.database.entry(context.file)?;
 			let index = self.modules.len();
-			self.modules.push(entry.module.without_token());
+			self.modules.push(entry.module.clone());
 			self.module_ids.insert(context.file, index);
 			index
 		};

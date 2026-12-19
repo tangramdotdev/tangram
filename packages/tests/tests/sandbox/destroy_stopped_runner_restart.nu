@@ -15,7 +15,7 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
 }
 
-let sandbox = tg --url $remote.url --token $root_token sandbox create --wait --no-tokens | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create --wait | referent node
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 
 # Kill the runner, and destroy the stopped sandbox while the scheduler still has the runner.

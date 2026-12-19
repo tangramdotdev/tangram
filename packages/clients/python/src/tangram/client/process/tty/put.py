@@ -18,7 +18,6 @@ from tangram.location import ArgObject as LocationArgObject
 class KeywordOptions(TypedDict, total=False):
     location: LocationArgObject | None
     size: TtySize
-    tokens: dict[str, list[str]] | None
 
 
 async def set_process_tty_size(

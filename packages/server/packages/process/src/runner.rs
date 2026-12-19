@@ -42,17 +42,13 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		location: Option<&tg::location::Arg>,
-		tokens: &tg::authorization::Tokens,
 		required: tg::authorization::permission::process::Set,
 	) -> tg::Result<Option<Control>> {
 		let Some(control) = Self::try_get_process_control_runner_inner(session, id, location)
 		else {
 			return Ok(None);
 		};
-		let resource = tg::Referent::with_node_and_local_tokens(
-			id.clone(),
-			tokens.local_authorization().to_vec(),
-		);
+		let resource = tg::Referent::with_node(id.clone());
 		let required = tg::authorization::permission::Set::Process(required);
 		// Select the local route only when it can authorize the entire operation.
 		let permissions = session
@@ -103,15 +99,11 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::process::Id,
-		tokens: &tg::authorization::Tokens,
 		permissions: tg::authorization::permission::process::Set,
 	) -> tg::Result<Option<tg::authorization::permission::Set>> {
-		let resource = tg::Referent::with_node_and_local_tokens(
-			id.clone(),
-			tokens.local_authorization().to_vec(),
-		);
+		let resource = tg::Referent::with_node(id.clone());
 		let permissions = tg::authorization::permission::Set::Process(permissions);
-		// Use only the caller's local authority here because remote authorization tokens apply at the server that issued them.
+		// Use only the caller's local authority here.
 		let required = tg::authorization::permission::Set::Process(
 			tg::authorization::permission::process::Set::NODE,
 		);

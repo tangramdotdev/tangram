@@ -35,13 +35,13 @@ let module = '
 let path = artifact { tangram.ts: $module }
 
 # Store an old object, and advance the clock past the time to touch but not to the next cleaning.
-let old = tg put --no-tokens $"tg.file\((random chars | to json --raw)\)" | referent node
+let old = tg put $"tg.file\((random chars | to json --raw)\)" | referent node
 tg index
 advance_time $local 2hr
 
 # Spawn the process, and wait for it to store its object.
 let contents = random chars
-let process = tg spawn --no-tokens --sandbox --mount $'($directory):($directory)' $path --arg-string $contents | str trim
+let process = tg spawn --sandbox --mount $'($directory):($directory)' $path --arg-string $contents | str trim
 success (timeout 60s sh -c 'echo started > "$1"' sh $started | complete) 'the process should store the object'
 tg index
 

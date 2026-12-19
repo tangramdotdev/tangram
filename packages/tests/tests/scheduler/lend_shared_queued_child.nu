@@ -39,8 +39,8 @@ success $output 'the shared child should run on the capacity that its parent len
 assert equal ($output.stdout | from json | get output) ["leaf" "leaf"]
 
 # The parent and the waiter share one leaf process, so the command runs once.
-let children = tg process children --no-tokens $root | from json | get process | each { split row '?' | first }
+let children = tg process children $root | from json | get process | each { split row '?' | first }
 let waiter = $children | get 0
 let leaf = $children | get 1
-let shared = tg process children --no-tokens $waiter | from json | get 0.process | split row '?' | first
+let shared = tg process children $waiter | from json | get 0.process | split row '?' | first
 assert equal $shared $leaf 'the waiter should reuse the leaf that its parent queued'

@@ -21,17 +21,17 @@ for kind in [directory attr file] {
 	for version in 0..3 {
 		let dependency = artifact { tangram.ts: $'// a 1.($version).0' }
 		tg tag -p $'a/1.($version).0' $dependency
-		let id = tg checkin --no-tokens --watch --no-checkout-pointers $'--lock=($lock)' $path --update a | referent node
-		let object = tg object get --blobs --depth=inf --no-tokens $id
+		let id = tg checkin --watch --no-checkout-pointers $'--lock=($lock)' $path --update a | referent node
+		let object = tg object get --blobs --depth=inf $id
 		assert ($object | str contains $'// a 1.($version).0') 'the watched update should resolve the new dependency'
-		let unchanged = tg checkin --no-tokens --watch --no-checkout-pointers $'--lock=($lock)' $path | referent node
+		let unchanged = tg checkin --watch --no-checkout-pointers $'--lock=($lock)' $path | referent node
 		assert equal $unchanged $id
 	}
 
 	# A failed locked update must resume the existing watch.
 	let dependency = artifact { tangram.ts: '// a 1.4.0' }
 	tg tag -p a/1.4.0 $dependency
-	let output = tg checkin --no-tokens --watch --no-checkout-pointers $'--lock=($lock)' --locked $path --update a | complete
+	let output = tg checkin --watch --no-checkout-pointers $'--lock=($lock)' --locked $path --update a | complete
 	failure $output
 	assert ($output.stderr | str contains 'the lock is out of date')
 
@@ -40,12 +40,12 @@ for kind in [directory attr file] {
 	'import a from "a/^1"; // after failure' | save --force $source
 	checkpoint wait $event | ignore
 	checkpoint unwatch $event
-	let id = tg checkin --no-tokens --watch --no-checkout-pointers $'--lock=($lock)' $path | referent node
+	let id = tg checkin --watch --no-checkout-pointers $'--lock=($lock)' $path | referent node
 	let id = if $kind == directory { $'($id)?get=tangram.ts' } else { $id }
 	assert (tg read $id | str contains '// after failure') 'the watch should detect source edits after a failed checkin'
 
-	let id = tg checkin --no-tokens --watch --no-checkout-pointers $'--lock=($lock)' $path --update a | referent node
-	let object = tg object get --blobs --depth=inf --no-tokens $id
+	let id = tg checkin --watch --no-checkout-pointers $'--lock=($lock)' $path --update a | referent node
+	let object = tg object get --blobs --depth=inf $id
 	assert ($object | str contains '// a 1.4.0') 'the watch should remain usable after a failed checkin'
 
 	# Clear the tags before exercising the next lock representation.

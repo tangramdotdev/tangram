@@ -21,8 +21,8 @@ let runner = server spawn --name runner --config {
 		token: $created.token.token,
 	},
 }
-let started = tg --url $remote.url --token $root_token sandbox create --wait --no-tokens --cpu 1 | referent node
-let queued = tg --url $remote.url --token $root_token sandbox create --no-tokens --cpu 1 | referent node
+let started = tg --url $remote.url --token $root_token sandbox create --wait --cpu 1 | referent node
+let queued = tg --url $remote.url --token $root_token sandbox create --cpu 1 | referent node
 
 # Kill the scheduler and restart it with the same ID.
 let pid = server_pid $remote.directory

@@ -259,7 +259,7 @@ impl Database {
 		for (file, records) in resolutions {
 			for (key, mut record) in records {
 				let output = self.resolve_inner(record.request.clone());
-				if output.without_token() != record.output.without_token() {
+				if output.clone() != record.output.clone() {
 					changed = true;
 				}
 				// Retain refreshed authorization even when the resolution identity is unchanged.
@@ -301,7 +301,7 @@ impl Database {
 			.collect::<Vec<_>>();
 		let mut reachable = BTreeSet::new();
 		while let Some(entry) = pending.pop() {
-			if !reachable.insert(entry.module.without_token().to_string()) {
+			if !reachable.insert(entry.module.to_string()) {
 				continue;
 			}
 			pending.extend(self.dependencies(entry.file));
@@ -309,7 +309,7 @@ impl Database {
 
 		// Remove the other modules and their sources.
 		for entry in entries {
-			let key = entry.module.without_token().to_string();
+			let key = entry.module.to_string();
 			if reachable.contains(&key) {
 				continue;
 			}
@@ -421,7 +421,7 @@ impl Database {
 					.into_iter()
 					.map(|mut diagnostic| {
 						if let Some(location) = &mut diagnostic.location {
-							location.module = module.without_token();
+							location.module = module.clone();
 						}
 						diagnostic.try_into()
 					})
@@ -472,7 +472,7 @@ impl Database {
 	) -> tg::Result<tg::module::data::Location> {
 		let text = source_text(self, file);
 		let module = if let Some(entry) = self.entry(file) {
-			entry.module.without_token()
+			entry.module.clone()
 		} else {
 			let path = file.path(self);
 			let path = if let Some(path) = path
@@ -519,7 +519,7 @@ impl Database {
 		let mut checked = BTreeSet::new();
 		let mut diagnostics = Vec::new();
 		while let Some(entry) = pending.pop() {
-			if !checked.insert(entry.module.without_token().to_string()) {
+			if !checked.insert(entry.module.to_string()) {
 				continue;
 			}
 			if let Some(error) = &entry.error {
@@ -550,7 +550,7 @@ impl Database {
 			.compiler
 			.main_runtime_handle
 			.block_on(self.resolver.prepare_module(module))?;
-		let key = module.without_token().to_string();
+		let key = module.to_string();
 		{
 			let modules = self.modules.lock().unwrap();
 			if let Some(index) = modules.keys.get(&key) {
@@ -643,7 +643,7 @@ impl Database {
 			return Err(error);
 		};
 		let location = tg::module::data::Location {
-			module: module.without_token(),
+			module: module.clone(),
 			range: location.range,
 		};
 		let mut message = error.to_string();
@@ -669,7 +669,7 @@ impl Database {
 				tg::module::data::Source::Edge(_)
 			) && entry.module.referent.path().is_none()
 			{
-				return Some(Cow::Owned(entry.module.without_token().to_string()));
+				return Some(Cow::Owned(entry.module.to_string()));
 			}
 			let descriptor = resolve::Module::new(entry.module.clone());
 			return Some(Cow::Owned(descriptor.filename.display().to_string()));
@@ -1022,7 +1022,7 @@ impl Database {
 				let range = tg::Range::try_from_byte_range_in_string(&entry.text, bytes, encoding)
 					.ok_or_else(|| tg::error!("invalid python diagnostic source range"))?;
 				Ok(Some(tg::module::data::Location {
-					module: entry.module.without_token(),
+					module: entry.module.clone(),
 					range,
 				}))
 			})

@@ -2,7 +2,6 @@
 default-members = [
   "packages/cli",
   "packages/cli/packages/archive",
-  "packages/cli/packages/authorization",
   "packages/cli/packages/availability",
   "packages/cli/packages/builtin",
   "packages/cli/packages/builtin/packages/config",
@@ -164,7 +163,6 @@ members = [
   "packages/server/packages/read",
   "packages/server/packages/read/packages/core",
   "packages/server/packages/remote",
-  "packages/server/packages/remote/packages/common",
   "packages/server/packages/remote/packages/core",
   "packages/server/packages/runner",
   "packages/server/packages/runner/packages/core",
@@ -378,7 +376,6 @@ tangram_cache_memory = { path = "packages/cache/packages/memory" }
 tangram_cache_rocksdb = { path = "packages/cache/packages/rocksdb" }
 tangram_cache_scylla = { path = "packages/cache/packages/scylla" }
 tangram_cli_archive = { path = "packages/cli/packages/archive" }
-tangram_cli_authorization = { path = "packages/cli/packages/authorization" }
 tangram_cli_availability = { path = "packages/cli/packages/availability" }
 tangram_cli_builtin = { path = "packages/cli/packages/builtin" }
 tangram_cli_builtin_config = { path = "packages/cli/packages/builtin/packages/config" }
@@ -525,7 +522,6 @@ tangram_server_push = { path = "packages/server/packages/push" }
 tangram_server_read = { path = "packages/server/packages/read" }
 tangram_server_read_core = { path = "packages/server/packages/read/packages/core" }
 tangram_server_remote = { path = "packages/server/packages/remote" }
-tangram_server_remote_common = { path = "packages/server/packages/remote/packages/common" }
 tangram_server_remote_core = { path = "packages/server/packages/remote/packages/core" }
 tangram_server_runner = { path = "packages/server/packages/runner" }
 tangram_server_runner_core = { path = "packages/server/packages/runner/packages/core" }

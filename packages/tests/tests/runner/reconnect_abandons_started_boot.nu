@@ -38,7 +38,7 @@ let path = artifact { tangram.ts: $module }
 let id = checkin push $remote $path --token $root_token
 
 # Spawn the command in a new sandbox with a nonzero ttl, and wait for it to start.
-let process = tg --url $url --token $root_token spawn --sandbox --ttl 1h --no-tokens --verbose $id | from json | get process
+let process = tg --url $url --token $root_token spawn --sandbox --ttl 1h --verbose $id | from json | get process
 let sandbox = tg --url $url --token $root_token process get $process | from json | get sandbox
 tg --url $url --token $root_token process status --until started $process | ignore
 

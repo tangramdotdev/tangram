@@ -1,7 +1,4 @@
-use {
-	std::{collections::BTreeMap, sync::Arc},
-	tangram_client::prelude::*,
-};
+use tangram_client::prelude::*;
 
 #[derive(Clone, Default)]
 pub struct Solutions {
@@ -33,9 +30,7 @@ pub struct Referrer {
 
 #[derive(Clone, Debug, Default)]
 pub struct ObjectOptions {
-	pub children: Option<Arc<BTreeMap<tg::object::Id, tg::object::get::Child>>>,
 	pub location: Option<tg::location::Arg>,
-	pub tokens: tg::authorization::Tokens,
 }
 
 impl Solutions {
@@ -179,70 +174,33 @@ impl ObjectOptions {
 			.clone()
 			.map(Into::into)
 			.or_else(|| reference.options().location.clone());
-		let mut tokens = dependency.options.tokens.clone();
-		tokens.inherit(&reference.options().tokens);
-		Self {
-			children: None,
-			location,
-			tokens,
-		}
+
+		Self { location }
 	}
 
 	#[must_use]
 	pub fn from_reference(reference: &tg::Reference) -> Self {
 		Self {
-			children: None,
 			location: reference.options().location.clone(),
-			tokens: reference.options().tokens.clone(),
 		}
 	}
 
 	#[must_use]
-	pub fn with_location_and_tokens(
-		location: Option<tg::Location>,
-		tokens: tg::authorization::Tokens,
-	) -> Self {
+	pub fn with_location(location: Option<tg::Location>) -> Self {
 		let location = location.map(Into::into);
-		Self {
-			children: None,
-			location,
-			tokens,
-		}
+		Self { location }
 	}
 
 	#[must_use]
 	pub fn from_referent_options(options: &tg::referent::Options) -> Self {
 		Self {
-			children: None,
 			location: options.location.clone().map(Into::into),
-			tokens: options.tokens.clone(),
 		}
 	}
 
 	pub fn inherit(&mut self, parent: &Self) {
-		if self.children.is_none() {
-			self.children.clone_from(&parent.children);
-		}
-		self.tokens.inherit(&parent.tokens);
 		if self.location.is_none() {
 			self.location.clone_from(&parent.location);
 		}
-	}
-
-	pub fn update_from_output(&mut self, output: &tg::object::get::Output) {
-		self.children = Some(Arc::new(output.children.clone()));
-		if !output.tokens.is_empty() {
-			self.tokens.clone_from(&output.tokens);
-		}
-	}
-
-	#[must_use]
-	pub fn tokens_for_object(&self, id: &tg::object::Id) -> tg::authorization::Tokens {
-		let Some(child) = self.children.as_ref().and_then(|children| children.get(id)) else {
-			return self.tokens.clone();
-		};
-		let mut tokens = child.tokens.clone();
-		tokens.inherit(&self.tokens);
-		tokens
 	}
 }

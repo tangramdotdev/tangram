@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A dependency on an artifact in a graph that is split into leaves and a branch is readable by another user through the checked-in file's reference with a trusted remote but not with an untrusted remote, as an artifact in an unsplit graph is.
+# A trusted remote lets the caller read the dependency after checkin.
 
 let root_token = random chars
 let remote = server spawn --name remote --config { remotes: {} }
@@ -21,13 +21,13 @@ let dependency_path = artifact {
 		'
 	}
 }
-let dependency = tg --url $remote.url checkin --no-tokens --no-lock ($dependency_path | path join a) | referent node
+let dependency = tg --url $remote.url checkin --no-lock ($dependency_path | path join a) | referent node
 tg --url $remote.url index
 
 # The dependency is a pointer into a branched graph.
-let object = tg --url $remote.url object get --no-tokens $dependency
+let object = tg --url $remote.url object get $dependency
 let graph = $object | parse --regex '(?<graph>gph_[0-9a-z]+)' | get graph | first
-let graph_object = tg --url $remote.url object get --no-tokens $graph
+let graph_object = tg --url $remote.url object get $graph
 assert ($graph_object | str contains '"children"') 'the dependency graph must be a branch'
 
 def dependency_file [dependency: string, contents: string] {
@@ -38,29 +38,31 @@ def dependency_file [dependency: string, contents: string] {
 	$directory | path join input
 }
 
-# A trusted remote lets the reference grant the dependency.
+# A trusted remote lets the caller access the dependency.
 let remote_trusted = server spawn --name remote-trusted --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	remotes: { default: { trusted: true, url: $remote.url } }
 }
 let eve = tg --url $remote_trusted.url login --verbose --name eve | from json
+tg --url $remote_trusted.url --token $root_token remote put --principal $eve.user.id default $remote.url --trusted
 let path = dependency_file $dependency trusted
-let reference = tg --url $remote_trusted.url --token $root_token checkin --no-lock --root $path | str trim
+let reference = tg --url $remote_trusted.url --token $eve.token checkin --no-lock --root $path | str trim
 
-# Store the dependency locally, then read it as another user through the reference.
+# Store the dependency locally, then read it as the user who checked in the file.
 tg --url $remote_trusted.url --token $root_token get --depth=inf $reference | ignore
-success (tg --url $remote_trusted.url --token $eve.token get --depth=inf $reference | complete) "a trusted remote should make the reference grant the dependency"
+success (tg --url $remote_trusted.url --token $eve.token get --local --depth=inf $reference | complete) "a trusted remote should give the caller access to the dependency"
 
-# An untrusted remote does not let the reference grant the dependency.
+# An untrusted remote does not let the caller access the dependency.
 let remote_untrusted = server spawn --name remote-untrusted --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	remotes: { default: { url: $remote.url } }
 }
 let eve = tg --url $remote_untrusted.url login --verbose --name eve | from json
+tg --url $remote_untrusted.url --token $root_token remote put --principal $eve.user.id default $remote.url
 let path = dependency_file $dependency untrusted
-let reference = tg --url $remote_untrusted.url --token $root_token checkin --no-lock --root $path | str trim
+let reference = tg --url $remote_untrusted.url --token $eve.token checkin --no-lock --root $path | str trim
 
-# Store the dependency locally, then read it as another user through the reference.
+# Store the dependency locally, then read it as the user who checked in the file.
 tg --url $remote_untrusted.url --token $root_token get --depth=inf $reference | ignore
-success (tg --url $remote_untrusted.url --token $eve.token get $reference | complete) "an untrusted remote should make the reference grant the checked in file"
-failure (tg --url $remote_untrusted.url --token $eve.token get --depth=inf $reference | complete) "an untrusted remote should not make the reference grant the dependency"
+success (tg --url $remote_untrusted.url --token $eve.token get --local $reference | complete) "an untrusted remote should give the caller access to the checked in file"
+failure (tg --url $remote_untrusted.url --token $eve.token get --local --depth=inf $reference | complete) "an untrusted remote should not give the caller access to the dependency"

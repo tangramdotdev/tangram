@@ -26,7 +26,7 @@ tg tag b ($path | path join dependencies b.tg.ts)
 tg tag a ($path | path join dependencies a.tg.ts)
 
 let module_path = $path | path join package main.tg.ts
-tg checkin --no-tokens --watch --lock=file $module_path | ignore
+tg checkin --watch --lock=file $module_path | ignore
 
 # Hold the next watched checkin after it writes its lock and before it updates the watch.
 let checkpoint_watch = (
@@ -36,7 +36,7 @@ let checkpoint_watch = (
 )
 let checkin = job spawn {
 	let job_id = job id
-	let output = tg checkin --no-tokens --watch $module_path | complete
+	let output = tg checkin --watch $module_path | complete
 	$output | job send --tag $job_id 0
 }
 tg checkpoint wait checkin.watch.update $checkpoint_watch | ignore

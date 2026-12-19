@@ -11,7 +11,7 @@ let processes = 0..2 | each { |index|
 	let path = artifact {
 		tangram.ts: $'export default () => ($index);',
 	}
-	let process = tg --token $alice.token spawn --no-tokens $path | referent node
+	let process = tg --token $alice.token spawn $path | referent node
 	tg --token $alice.token wait $process | ignore
 	$process
 }

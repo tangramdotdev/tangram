@@ -376,7 +376,7 @@ async fn is_verified(
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(resource),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let output = index
 		.verify_batch(&[arg], tangram_index::verify::Config::default(), principal)
@@ -397,7 +397,7 @@ async fn verify_secs(
 		requested: node,
 		required: node,
 		resource: tg::Selector::Id(resource.clone().into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let start = Instant::now();
 	let output = index
@@ -427,7 +427,7 @@ async fn verify_batch_chain_secs(
 			requested: node,
 			required: node,
 			resource: tg::Selector::Id(resource.clone().into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		})
 		.collect::<Vec<_>>();
 	let start = Instant::now();
@@ -504,7 +504,7 @@ async fn verify_overlapping_exhausted_secs(
 			requested: node,
 			required: node,
 			resource: tg::Selector::Id(leaf.clone().into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		})
 		.collect::<Vec<_>>();
 	let start = Instant::now();
@@ -555,7 +555,7 @@ async fn verify_overlapping_descendant_secs(
 			requested: node,
 			required: node,
 			resource: tg::Selector::Id(leaf.clone().into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		})
 		.collect::<Vec<_>>();
 	let start = Instant::now();
@@ -605,7 +605,7 @@ async fn verify_overlapping_subtree_secs(
 			requested: subtree,
 			required: subtree,
 			resource: tg::Selector::Id(node.clone().into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		})
 		.collect::<Vec<_>>();
 	let start = Instant::now();
@@ -679,7 +679,7 @@ async fn verify_object_process_permissions_secs(
 		requested: node,
 		required: node,
 		resource: tg::Selector::Id(object.clone().into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let start = Instant::now();
 	let outcomes = index
@@ -707,7 +707,7 @@ async fn deny_secs(
 		requested: node,
 		required: node,
 		resource: tg::Selector::Id(resource.clone().into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let start = Instant::now();
 	let output = index
@@ -769,21 +769,21 @@ async fn verify_new_specifier_with_parent_write_permission() {
 			requested: permissions,
 			required: permissions,
 			resource: tg::Selector::Specifier("alice/new".parse().unwrap()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		},
 		tangram_index::verify::Arg {
 			subject: None,
 			requested: permissions,
 			required: permissions,
 			resource: tg::Selector::Specifier("alice/taken".parse().unwrap()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		},
 		tangram_index::verify::Arg {
 			subject: None,
 			requested: permissions,
 			required: permissions,
 			resource: tg::Selector::Specifier("unclaimed/new".parse().unwrap()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		},
 	];
 	let outputs = index
@@ -949,7 +949,7 @@ async fn verify_process_parent_delegates_only_read_like_permissions() {
 		requested,
 		required: read,
 		resource: tg::Selector::Id(target.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outputs = index
 		.verify_batch(
@@ -1226,7 +1226,7 @@ async fn verify_process_node_fields_cover_object_subtrees() {
 		}
 		transaction.commit().unwrap();
 
-		// Exercise permissions and tokens through both search directions independently and together.
+		// Exercise permissions and grants through both search directions independently and together.
 		let disabled = tangram_index::verify::SearchConfig {
 			max_depth: 0,
 			max_edges: 0,
@@ -1258,13 +1258,13 @@ async fn verify_process_node_fields_cover_object_subtrees() {
 					.into_iter()
 					.filter(|(_, permission, _)| !node_only || *permission == node)
 					.collect::<Vec<_>>();
-				for with_token in [false, true] {
-					let principal = if with_token {
+				for with_grant in [false, true] {
+					let principal = if with_grant {
 						tg::Principal::Anonymous
 					} else {
 						tg::Principal::User(reader.clone())
 					};
-					let token = with_token.then(|| tg::authorization::Body {
+					let grant = with_grant.then(|| tg::authorization::Grant {
 						expires_at: i64::MAX,
 						permissions: vec![tg::authorization::Permission::Process(permission)],
 						resource: process.clone().into(),
@@ -1281,7 +1281,7 @@ async fn verify_process_node_fields_cover_object_subtrees() {
 								requested: permissions,
 								required: permissions,
 								resource: tg::Selector::Id((*object).clone().into()),
-								tokens: token.iter().cloned().collect(),
+								grants: grant.iter().cloned().collect(),
 							}
 						})
 						.collect::<Vec<_>>();
@@ -1329,7 +1329,7 @@ async fn verify_process_node_fields_cover_object_subtrees() {
 									tangram_index::verify::Outcome::Satisfied
 								),
 								expected,
-								"{kind:?} {permission}, {search}, token={with_token}, node_only={node_only}, {object} {object_permission}: {outcome:?}"
+								"{kind:?} {permission}, {search}, grant={with_grant}, node_only={node_only}, {object} {object_permission}: {outcome:?}"
 							);
 						}
 					}
@@ -1531,7 +1531,7 @@ async fn verify_derives_process_permissions_without_materialized_permissions() {
 		requested: permission.into(),
 		required: permission.into(),
 		resource: tg::Selector::Id(parent.clone().into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outcomes = index
 		.verify_batch(&[arg], initial_config, &tg::Principal::User(user.clone()))
@@ -1668,7 +1668,7 @@ async fn verify_combines_ancestor_and_descendant_searches() {
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(nodes[DEPTH].clone().into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outcomes = index
 		.verify_batch(&[arg], config, &tg::Principal::User(user))
@@ -1722,7 +1722,7 @@ async fn verify_deep_chain_batch_scales_linearly() {
 	let deep = verify_batch_chain_secs(&index, config, &nodes[1..=DEEP], &user).await;
 	let ratio = deep / base;
 	eprintln!(
-		"no-token batch: {BASE} nodes = {:.1}ms, {DEEP} nodes = {:.1}ms, ratio = {ratio:.1}x",
+		"no-grant batch: {BASE} nodes = {:.1}ms, {DEEP} nodes = {:.1}ms, ratio = {ratio:.1}x",
 		base * 1e3,
 		deep * 1e3,
 	);
@@ -1874,7 +1874,7 @@ async fn verify_ancestor_search_can_deny_when_the_descendant_cannot() {
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(object.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let output = index
 		.verify_batch(&[arg], config, &tg::Principal::Process(process))
@@ -1926,7 +1926,7 @@ async fn verify_initial_search_limits_can_disable_descendants() {
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(child.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outcomes = index
 		.verify_batch(
@@ -1996,7 +1996,7 @@ async fn verify_initial_search_limits_can_disable_derived_subtrees() {
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(root.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outcomes = index
 		.verify_batch(
@@ -2104,14 +2104,14 @@ async fn verify_returns_an_exhausted_outcome_when_searches_exhaust() {
 		requested: permissions,
 		required: permissions,
 		resource: resource.clone(),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let verified_arg = tangram_index::verify::Arg {
 		subject: None,
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(verified.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outcomes = index
 		.verify_batch(
@@ -2176,7 +2176,7 @@ async fn verify_returns_an_exhausted_outcome_when_the_subtree_search_exhausts() 
 		requested: permissions,
 		required: permissions,
 		resource: resource.clone(),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outcomes = index
 		.verify_batch(&[arg], config, &tg::Principal::User(user.clone()))
@@ -2236,7 +2236,7 @@ async fn verify_returns_required_permissions_when_an_optional_search_exhausts() 
 		requested: permissions,
 		required,
 		resource: tg::Selector::Id(object.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let mut strict = arg.clone();
 	strict.required = permissions;
@@ -2425,7 +2425,7 @@ async fn verify_process_aspect_denial_wins_over_an_exhausted_object() {
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(process.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outcomes = index
 		.verify_batch(&[arg], config, &tg::Principal::User(user))
@@ -2439,7 +2439,7 @@ async fn verify_process_aspect_denial_wins_over_an_exhausted_object() {
 }
 
 #[tokio::test]
-async fn verify_does_not_share_token_results_between_batch_arguments() {
+async fn verify_does_not_share_grant_results_between_batch_arguments() {
 	let (_dir, index) = new_index();
 	let user = tg::user::Id::new();
 	let parent = object_id(0);
@@ -2457,7 +2457,7 @@ async fn verify_does_not_share_token_results_between_batch_arguments() {
 			requested: node,
 			required: node,
 			resource: tg::Selector::Id(child.clone().into()),
-			tokens: vec![tg::authorization::Body {
+			grants: vec![tg::authorization::Grant {
 				expires_at: i64::MAX,
 				permissions: vec![object_permission(
 					tg::authorization::permission::object::Permission::Subtree,
@@ -2473,7 +2473,7 @@ async fn verify_does_not_share_token_results_between_batch_arguments() {
 			requested: node,
 			required: node,
 			resource: tg::Selector::Id(child.into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		},
 	];
 	let reversed = vec![args[1].clone(), args[0].clone()];
@@ -2514,14 +2514,14 @@ async fn verify_keeps_ancestor_or_descendant_and_derived_subtree_results_separat
 			requested: subtree,
 			required: subtree,
 			resource: tg::Selector::Id(root.into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		},
 		tangram_index::verify::Arg {
 			subject: None,
 			requested: subtree,
 			required: subtree,
 			resource: tg::Selector::Id(child.into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		},
 	];
 	let output = verify(&index, args, &user).await;
@@ -2575,7 +2575,7 @@ async fn verify_reuses_an_overlapping_derived_subtree_denial() {
 				requested: subtree,
 				required: subtree,
 				resource: tg::Selector::Id(object.clone().into()),
-				tokens: Vec::new(),
+				grants: Vec::new(),
 			})
 			.collect::<Vec<_>>();
 		let outcomes = index
@@ -2631,7 +2631,7 @@ async fn verify_reuses_an_overlapping_derived_subtree_proof() {
 				requested: subtree,
 				required: subtree,
 				resource: tg::Selector::Id(object.clone().into()),
-				tokens: Vec::new(),
+				grants: Vec::new(),
 			})
 			.collect::<Vec<_>>();
 		let outcomes = index
@@ -2687,7 +2687,7 @@ async fn verify_prunes_a_covered_subtree_before_loading_its_children() {
 			requested: subtree,
 			required: subtree,
 			resource: tg::Selector::Id(root.into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		}],
 		&user,
 	)
@@ -2746,7 +2746,7 @@ async fn verify_visits_shared_descendants_once() {
 			requested: subtree,
 			required: subtree,
 			resource: tg::Selector::Id(root.into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		}],
 		&user,
 	)
@@ -2786,7 +2786,7 @@ async fn verify_subtree_ignores_a_visited_child_at_the_depth_limit() {
 			requested: subtree,
 			required: subtree,
 			resource: tg::Selector::Id(objects[0].clone().into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		}],
 		&user,
 	)
@@ -2825,7 +2825,7 @@ async fn verify_accumulates_permissions_from_different_proofs() {
 			requested: permissions,
 			required: permissions,
 			resource: tg::Selector::Id(root.into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		}],
 		&user,
 	)
@@ -2864,7 +2864,7 @@ async fn verify_ancestor_or_descendant_cycle_with_an_verified_escape() {
 			requested: node,
 			required: node,
 			resource: tg::Selector::Id(first.into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		}],
 		&user,
 	)
@@ -2939,7 +2939,7 @@ async fn verify_descendant_node_proof_can_walk_upward() {
 			requested: subtree,
 			required: subtree,
 			resource: tg::Selector::Id(object.into()),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		}],
 		&user,
 	)
@@ -3056,7 +3056,7 @@ async fn verify_searches_traverse_memberships_in_both_directions() {
 		requested: node,
 		required: node,
 		resource: tg::Selector::Id(object.clone().into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let ancestor = tangram_index::verify::SearchConfig {
 		max_nodes: 0,
@@ -3083,7 +3083,7 @@ async fn verify_searches_traverse_memberships_in_both_directions() {
 		requested: node,
 		required: node,
 		resource: tg::Selector::Id(object.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let descendant = tangram_index::verify::SearchConfig {
 		max_nodes: 0,
@@ -3175,7 +3175,7 @@ async fn verify_ancestor_search_processes_the_shallowest_depth_first() {
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(target.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outcomes = index
 		.verify_batch(&[arg], config, &tg::Principal::User(user))
@@ -3230,7 +3230,7 @@ async fn verify_derived_search_can_finish_after_ancestor_or_descendant_search_ex
 		requested: subtree,
 		required: subtree,
 		resource: tg::Selector::Id(root.into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let outcomes = index
 		.verify_batch(&[arg], config, &tg::Principal::User(user))
@@ -3309,7 +3309,7 @@ async fn verify_batch_propagates_a_converging_positive_proof() {
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(object.clone().into()),
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	});
 	let outcomes = index
 		.verify_batch(&args, config, &tg::Principal::User(user))
@@ -3363,7 +3363,7 @@ async fn verify_checks_the_requested_object_before_enumerating() {
 	transaction.commit().unwrap();
 	let permission = object_permission(tg::authorization::permission::object::Permission::Subtree);
 	let permissions = tg::authorization::permission::Set::from(permission);
-	let token = tg::authorization::Body {
+	let grant = tg::authorization::Grant {
 		expires_at: i64::MAX,
 		permissions: vec![permission],
 		resource: parent.into(),
@@ -3376,7 +3376,7 @@ async fn verify_checks_the_requested_object_before_enumerating() {
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(child.into()),
-		tokens: vec![token],
+		grants: vec![grant],
 	};
 	for config in [
 		tangram_index::verify::Config {
@@ -3422,7 +3422,7 @@ async fn verify_checks_the_requested_object_before_enumerating() {
 }
 
 #[tokio::test]
-async fn multiple_tokens_combine_subtree_proofs_and_expirations() {
+async fn multiple_grants_combine_subtree_proofs_and_expirations() {
 	use tg::authorization::permission::object::Permission;
 	let (_directory, index) = new_index();
 	let parent = object_id(100);
@@ -3436,7 +3436,7 @@ async fn multiple_tokens_combine_subtree_proofs_and_expirations() {
 	put_child(&index, &mut transaction, &parent, &first);
 	put_child(&index, &mut transaction, &parent, &second);
 	transaction.commit().unwrap();
-	let body = |resource: &tg::object::Id, permission, expires_at| tg::authorization::Body {
+	let body = |resource: &tg::object::Id, permission, expires_at| tg::authorization::Grant {
 		expires_at,
 		permissions: vec![object_permission(permission)],
 		resource: resource.clone().into(),
@@ -3444,7 +3444,7 @@ async fn multiple_tokens_combine_subtree_proofs_and_expirations() {
 		subject: None,
 		sync: None,
 	};
-	let tokens = vec![
+	let grants = vec![
 		body(&parent, Permission::Node, 200),
 		body(&first, Permission::Subtree, 300),
 		body(&second, Permission::Subtree, 400),
@@ -3456,7 +3456,7 @@ async fn multiple_tokens_combine_subtree_proofs_and_expirations() {
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(parent.into()),
-		tokens,
+		grants,
 	};
 	for config in [
 		tangram_index::verify::Config::default(),
@@ -3485,7 +3485,7 @@ async fn multiple_tokens_combine_subtree_proofs_and_expirations() {
 }
 
 #[tokio::test]
-async fn multiple_tokens_preserve_descendant_proof_expiration() {
+async fn multiple_grants_preserve_descendant_proof_expiration() {
 	use tg::authorization::permission::object::Permission;
 	let (_directory, index) = new_index();
 	let parent = object_id(100);
@@ -3497,7 +3497,7 @@ async fn multiple_tokens_preserve_descendant_proof_expiration() {
 	}
 	put_child(&index, &mut transaction, &parent, &child);
 	transaction.commit().unwrap();
-	let body = |resource: tg::object::Id, expires_at| tg::authorization::Body {
+	let body = |resource: tg::object::Id, expires_at| tg::authorization::Grant {
 		expires_at,
 		permissions: vec![object_permission(Permission::Subtree)],
 		resource: resource.into(),
@@ -3511,7 +3511,7 @@ async fn multiple_tokens_preserve_descendant_proof_expiration() {
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(child.into()),
-		tokens: vec![body(parent, 200), body(unrelated, 1)],
+		grants: vec![body(parent, 200), body(unrelated, 1)],
 	};
 	for config in [
 		tangram_index::verify::Config::default(),
@@ -3576,7 +3576,7 @@ async fn verification_as_a_sync_does_not_delegate_to_users() {
 			required: subtree.into(),
 			resource: tg::Selector::Id(resource.clone()),
 			subject: None,
-			tokens: vec![tg::authorization::Body {
+			grants: vec![tg::authorization::Grant {
 				expires_at: 200,
 				permissions: vec![join],
 				resource: sync.clone().into(),
@@ -3597,7 +3597,7 @@ async fn verification_as_a_sync_does_not_delegate_to_users() {
 			required: subtree.into(),
 			resource: tg::Selector::Id(resource),
 			subject: Some(tg::authorization::Subject::Sync(sync.clone())),
-			tokens: Vec::new(),
+			grants: Vec::new(),
 		};
 		let output = index
 			.verify_batch(&[arg], config, &tg::Principal::Anonymous)
@@ -3669,7 +3669,7 @@ async fn mixed_principal_searches_isolate_authority_on_the_same_descendant() {
 		required: requested,
 		resource: tg::Selector::Id(child.into()),
 		subject: None,
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let as_bob = tangram_index::verify::Arg {
 		subject: Some(tg::authorization::Subject::User(bob.clone())),

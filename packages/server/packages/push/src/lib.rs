@@ -402,7 +402,6 @@ impl Component {
 						if let Ok(object) = tg::object::Id::try_from(node.node.clone()) {
 							let metadata_arg = tg::object::metadata::Arg {
 								location: Some(source.clone().into()),
-								tokens: node.options.tokens.clone(),
 							};
 							let metadata = session
 								.server
@@ -418,7 +417,6 @@ impl Component {
 							let process = tg::process::Id::try_from(node.node.clone())?;
 							let metadata_arg = tg::process::metadata::Arg {
 								location: Some(source.clone().into()),
-								tokens: node.options.tokens.clone(),
 							};
 							let Some(metadata) = session
 								.try_get_process_metadata(&process, metadata_arg)
@@ -610,7 +608,7 @@ impl Component {
 						.map(Ok)
 						.boxed();
 
-					// Create the destination arg and input stream, writing the tokens of the nodes to get as the source checks them.
+					// Create the destination arg and input stream, including the nodes to get.
 					let process_availability = tg::process::Availability {
 						node_command_objects: !arg.process_children && arg.process_command_objects,
 						node_error_objects: !arg.process_children && arg.process_error_objects,
@@ -627,8 +625,7 @@ impl Component {
 					let roots = get.clone();
 					let get = get
 						.into_iter()
-						.map(|mut node| {
-							node.options.tokens = node.options.tokens.for_location(&source);
+						.map(|node| {
 							tg::sync::Root::with_process_availability(
 								node,
 								process_availability.clone(),
@@ -747,25 +744,8 @@ impl Component {
 						*sync_state.lock().unwrap() = sync_header.sync.clone();
 
 						// Send the header before transferring the nodes.
-						let mut nodes = arg.nodes.clone();
-						for node in &mut nodes {
-							if let Some(token) = sync_header.tokens.get(&node.node) {
-								node.options
-									.tokens
-									.insert_authorization(destination.clone(), token.clone());
-							}
-						}
-						let sync = sync_header.sync.as_ref().map(|sync| {
-							let mut tokens = tg::authorization::Tokens::default();
-							for token in sync.options.tokens.local_authorization() {
-								tokens.insert_authorization(destination.clone(), token.clone());
-							}
-							let options = tg::referent::Options {
-								tokens,
-								..Default::default()
-							};
-							tg::Referent::new(sync.node.clone(), options)
-						});
+						let nodes = arg.nodes.clone();
+						let sync = sync_header.sync;
 						let header = tg::push::Header { nodes, sync };
 						if let Some(sender) = header_sender.lock().unwrap().take() {
 							sender.send(Ok(header)).ok();
@@ -789,16 +769,13 @@ impl Component {
 							},
 						)
 						.await?;
-						Ok(Self::push_or_pull_completion(
-							completed,
-							(sync_header, get_output),
-						))
+						Ok(Self::push_or_pull_completion(completed, get_output))
 					};
 
 					let completed = self::join(source_future, destination_future)
 						.boxed()
 						.await?;
-					let ((), (sync_header, get_output)) = match completed {
+					let ((), get_output) = match completed {
 						ControlFlow::Break(output) => output,
 						ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 					};
@@ -808,31 +785,9 @@ impl Component {
 						.iter()
 						.map(|node| tg::Referent::with_node(node.node.clone()))
 						.collect();
-					for node in &mut output.nodes {
-						if let Some(token) = sync_header.tokens.get(&node.node) {
-							node.options
-								.tokens
-								.insert_authorization(destination.clone(), token.clone());
-						}
-					}
-
-					// Add the destination's authorization tokens from the get output to the push output nodes.
 					if !get_empty && get_output.is_none() {
 						return Err(tg::error!("the destination did not send the get output"));
 					}
-					let get_output_nodes = get_output.into_iter().flat_map(|output| output.nodes);
-					for get_output_node in get_output_nodes {
-						let mut tokens = tg::authorization::Tokens::default();
-						for token in get_output_node.options.tokens.local_authorization() {
-							tokens.insert_authorization(destination.clone(), token.clone());
-						}
-						for node in &mut output.nodes {
-							if node.node == get_output_node.node {
-								node.options.tokens.inherit(&tokens);
-							}
-						}
-					}
-
 					Ok(ControlFlow::Break(output))
 				}
 				.await;

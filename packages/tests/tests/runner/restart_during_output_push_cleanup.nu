@@ -38,7 +38,7 @@ export const child = async () => await tg.file("restart during output push");
 }
 
 # Hold the remote's store of the output blob, so the runner dies with the child's output push in progress.
-let blob = tg --url $local.url put --no-tokens 'tg.blob("restart during output push")' | referent node
+let blob = tg --url $local.url put 'tg.blob("restart during output push")' | referent node
 let store = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json --raw) | from json | get watch
 let id = tg --url $local.url build --remote --detach $path | referent node
 success (tg --url $remote.url --token $root_token checkpoint wait --timeout 60s sync.get.store.object $store | complete) "the runner must push the child's output"

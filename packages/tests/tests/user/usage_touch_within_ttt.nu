@@ -15,7 +15,8 @@ let referent = tg --token $alice.token put 'tg.file("hello")' | str trim
 tg index
 let alice_usage = tg --token $alice.token user usage | from json
 
-# Eve touches the file with Alice's token at the same time.
+tg --token $alice.token grant $eve.user.id object_subtree ($referent | referent node)
+tg index --database
 tg --token $eve.token object touch $referent
 tg index
 

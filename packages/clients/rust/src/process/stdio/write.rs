@@ -105,7 +105,6 @@ impl<O> tg::Process<O> {
 			id: None,
 			location: options.location.or_else(|| self.location()),
 			streams: options.streams,
-			tokens: self.tokens(),
 		};
 		instance
 			.write_process_stdio_all(&tg::Either::Right(id.clone()), arg, input)

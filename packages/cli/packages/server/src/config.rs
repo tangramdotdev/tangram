@@ -24,7 +24,7 @@ use {
 			Service, Spawn, SqliteDatabase, SyncGet, SyncGetCheckout, SyncGetDatabase,
 			SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject, SyncOptions, SyncPut,
 			SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore, TokenPreviousSecret,
-			TokenSecret, TokenSecrets, TursoDatabase, Usage, UserAuthentication, Verification,
+			TokenSecret, TursoDatabase, Usage, UserAuthentication, Verification,
 			VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch,
 			WatchBarrier, Write,
 		},
@@ -59,7 +59,7 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 		target.authentication = resolve_authentication(source)?;
 	}
 	if let Some(source) = source.authorization {
-		target.authorization = resolve_authorization(source)?;
+		target.authorization = resolve_authorization(source);
 	}
 	if let Some(source) = source.verification {
 		target.verification = resolve_verification(source)?;
@@ -404,7 +404,7 @@ fn resolve_github(source: Github) -> tg::Result<server::Github> {
 	Ok(target)
 }
 
-fn resolve_authorization(source: Authorization) -> tg::Result<server::Authorization> {
+fn resolve_authorization(source: Authorization) -> server::Authorization {
 	let mut target = server::Authorization::default();
 	if let Some(cache) = source.cache {
 		if let Some(value) = cache.batch_size {
@@ -426,11 +426,8 @@ fn resolve_authorization(source: Authorization) -> tg::Result<server::Authorizat
 			target.cache.time_to_live = value;
 		}
 	}
-	if let Some(source) = source.tokens {
-		target.tokens = resolve_bool_or(source, resolve_token_secrets)?;
-	}
 
-	Ok(target)
+	target
 }
 
 fn resolve_secrets(source: Secrets) -> tg::Result<server::Secrets> {
@@ -582,21 +579,6 @@ fn resolve_permission_subtree(source: PermissionSubtree) -> server::PermissionSu
 		target.max_processes = value;
 	}
 	target
-}
-
-fn resolve_token_secrets(source: TokenSecrets) -> tg::Result<server::TokenSecrets> {
-	let mut target = server::TokenSecrets::default();
-	if let Some(previous_secrets) = source.previous_secrets {
-		target.previous_secrets = previous_secrets
-			.into_iter()
-			.map(resolve_token_previous_secret)
-			.collect::<tg::Result<_>>()?;
-	}
-	if let Some(source) = source.secret {
-		target.secret = resolve_bool_or(source, resolve_token_secret)?;
-	}
-
-	Ok(target)
 }
 
 fn resolve_token_secret(source: TokenSecret) -> tg::Result<server::TokenSecret> {

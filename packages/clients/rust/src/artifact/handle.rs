@@ -48,7 +48,6 @@ impl Artifact {
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let artifact = Self::with_id(referent.node);
 		artifact.state().set_location(referent.options.location);
-		artifact.state().set_tokens(referent.options.tokens);
 
 		artifact
 	}
@@ -104,10 +103,6 @@ impl Artifact {
 			Self::File(file) => file.state().clone(),
 			Self::Symlink(symlink) => symlink.state().clone(),
 		}
-	}
-
-	pub(crate) fn inherit_tokens(&self, tokens: &tg::authorization::Tokens) {
-		self.state().inherit_tokens(tokens);
 	}
 
 	pub(crate) fn inherit_location(&self, location: Option<&tg::Location>) {
@@ -207,11 +202,9 @@ impl Artifact {
 		let object = self.load_with_instance(instance).await?;
 		let children = object.children();
 		let location = self.state().location();
-		let tokens = self.state().tokens();
 
 		for child in &children {
 			child.inherit_location(location.as_ref());
-			child.inherit_tokens(&tokens);
 		}
 
 		Ok(children)

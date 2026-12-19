@@ -59,9 +59,9 @@ async def main():
         assert await (await loaded.get("link", client)).text(client) == "Hello, World!"
         blobs = [tg.Blob(str(index)) for index in range(8)]
         await asyncio.gather(*(blob.store(client) for blob in blobs))
-        assert await asyncio.gather(
-            *(client.read(blob.id, tokens=blob.tokens.to_data()) for blob in blobs)
-        ) == [str(index).encode() for index in range(8)]
+        assert await asyncio.gather(*(client.read(blob.id) for blob in blobs)) == [
+            str(index).encode() for index in range(8)
+        ]
     print("hello from the Python client")
 
 

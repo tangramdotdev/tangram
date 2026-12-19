@@ -152,7 +152,6 @@ impl Reads {
 			priority: tg::sync::Priority::High,
 			selector: tg::Selector::Id(id),
 			subject: None,
-			tokens: tg::authorization::Tokens::default(),
 		};
 		permit.send(Ok(tg::sync::GetMessage::Node(message)));
 	}
@@ -530,7 +529,7 @@ impl Component {
 		}
 	}
 
-	/// Create the response to a request, with a token for the verified permissions.
+	/// Create the response to a request, with the verified permissions.
 	pub(crate) fn sync_service_response(
 		server: &Server,
 		arg: &tg::sync::service::VerifyArg,
@@ -538,7 +537,7 @@ impl Component {
 	) -> tg::sync::service::Response {
 		let result = result.map(|mut output| {
 			if let Some(output) = &mut output {
-				Self::sync_service_add_token(server, arg, output);
+				Self::sync_service_add_grant(server, arg, output);
 			}
 			output
 		});
@@ -560,7 +559,7 @@ impl Component {
 		}
 	}
 
-	fn sync_service_add_token(
+	fn sync_service_add_grant(
 		server: &Server,
 		arg: &tg::sync::service::VerifyArg,
 		output: &mut tg::sync::service::Output,
@@ -571,7 +570,7 @@ impl Component {
 		}
 		let expires_at = server.clock.unix_timestamp()
 			+ i64::try_from(server.config.sync.permission_time_to_live.as_secs()).unwrap();
-		let body = tg::authorization::Body {
+		let grant = tg::authorization::Grant {
 			expires_at,
 			permissions,
 			resource: arg.node.clone(),
@@ -580,8 +579,8 @@ impl Component {
 			sync: None,
 		};
 		match output {
-			tg::sync::service::Output::Object(output) => output.tokens.push(body),
-			tg::sync::service::Output::Process(output) => output.tokens.push(body),
+			tg::sync::service::Output::Object(output) => output.grants.push(grant),
+			tg::sync::service::Output::Process(output) => output.grants.push(grant),
 		}
 	}
 }

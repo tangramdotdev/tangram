@@ -33,8 +33,6 @@ pub struct PageArg<'a> {
 	pub scope: Scope,
 
 	pub time_to_live: tg::remote::cache::TimeToLive,
-
-	pub tokens: &'a tg::authorization::Tokens,
 }
 
 /// The specifiers that a page of local items is listed from.

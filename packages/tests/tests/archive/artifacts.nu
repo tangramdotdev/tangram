@@ -13,7 +13,7 @@ let path = artifact {
 	link: (symlink 'hello.txt')
 }
 
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 
 # Test each archive format and compression combination by archiving and extracting the artifact, then comparing the result to the original.
 def roundtrip [format: string, compression?: string] {
@@ -22,7 +22,7 @@ def roundtrip [format: string, compression?: string] {
 		$args = ($args | append [--compression $compression])
 	}
 	let blob_id = tg archive ...$args $id | str trim
-	let extracted_id = tg extract --no-tokens $blob_id | str trim
+	let extracted_id = tg extract $blob_id | str trim
 	assert ($extracted_id == $id) $"roundtrip failed for format=($format) compression=($compression)"
 }
 

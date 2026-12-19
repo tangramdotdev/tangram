@@ -9,8 +9,8 @@ let remote = server spawn --name remote --config {
 let local = server spawn --name local --config {
 	remotes: { default: { token: $root_token, url: $remote.url } },
 }
-let first = tg --url $local.url put --no-tokens 'tg.file("first")' | referent node
-let second = tg --url $local.url put --no-tokens 'tg.file("second")' | referent node
+let first = tg --url $local.url put 'tg.file("first")' | referent node
+let second = tg --url $local.url put 'tg.file("second")' | referent node
 let watch = checkpoint watch sync.request.response --count --url $remote.url --token $root_token
 let unmatched = checkpoint watch sync.request.response --count --params { key: value } --url $remote.url --token $root_token
 assert equal (checkpoint count $watch) 0

@@ -139,18 +139,14 @@ pub fn module_file(graphs: &Graphs, module: &tg::module::Data) -> tg::Result<tg:
 				.graph
 				.state()
 				.set_location(module.referent.options.location.clone());
-			pointer
-				.graph
-				.state()
-				.set_tokens(module.referent.options.tokens.clone());
+
 			tg::Artifact::with_pointer(pointer)
 				.try_unwrap_file()
 				.map_err(|_| tg::error!("expected a python module file"))?
 		},
 		tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 	};
-	file.state()
-		.set_tokens(module.referent.options.tokens.clone());
+
 	file.state()
 		.set_location(module.referent.options.location.clone());
 	Ok(file)
@@ -172,16 +168,11 @@ async fn prepare_module_with_graphs(
 	{
 		module.referent.node =
 			tg::module::data::Source::Edge(tg::graph::data::Edge::Pointer(pointer.to_data()));
-		module
-			.referent
-			.options
-			.tokens
-			.inherit(&pointer.graph.state().tokens());
 	}
 	let dependencies = file.dependencies_with_instance(instance).await?;
 	let mut paths = Vec::new();
 	for (reference, dependency) in dependencies {
-		if reference.without_token().options() != &tg::reference::Options::default() {
+		if reference.options() != &tg::reference::Options::default() {
 			continue;
 		}
 		let Some(object) = dependency.and_then(|dependency| dependency.0.node) else {
@@ -636,7 +627,7 @@ impl Resolver {
 		let dependencies = file.dependencies_with_instance(&self.instance).await?;
 		let mut paths = DependencyPaths::new();
 		for (reference, dependency) in dependencies {
-			if reference.without_token().options() != &tg::reference::Options::default() {
+			if reference.options() != &tg::reference::Options::default() {
 				continue;
 			}
 			let Ok(relative) = reference.node().try_unwrap_path_ref() else {
@@ -657,16 +648,11 @@ impl Resolver {
 		Ok(paths)
 	}
 
-	/// Prepare a module, reusing the result for a module with the same identity, which only differs in its tokens.
+	/// Prepare a module, reusing the result for a module with the same identity.
 	pub async fn prepare_module(&self, module: tg::module::Data) -> tg::Result<tg::module::Data> {
-		let key = module.without_token().to_string();
+		let key = module.to_string();
 		let prepared = self.prepared.lock().unwrap().get(&key).cloned();
-		if let Some(mut prepared) = prepared {
-			prepared
-				.referent
-				.options
-				.tokens
-				.inherit(&module.referent.options.tokens);
+		if let Some(prepared) = prepared {
 			return Ok(prepared);
 		}
 		let prepared = prepare_module_with_graphs(&self.instance, &self.graphs, module).await?;
@@ -676,26 +662,7 @@ impl Resolver {
 }
 
 #[cfg(feature = "ty")]
-impl Output {
-	#[must_use]
-	pub(crate) fn without_token(&self) -> Self {
-		let mut output = self.clone();
-		if let Self::Resolved(resolution) = &mut output {
-			if let Some(context) = &mut resolution.context {
-				context.clear_tokens();
-			}
-			if let Some(root) = &mut resolution.root {
-				root.clear_tokens();
-			}
-			for step in &mut resolution.steps {
-				step.parent.clear_tokens();
-				step.target.clear_tokens();
-			}
-			resolution.target.clear_tokens();
-		}
-		output
-	}
-}
+impl Output {}
 
 impl Resolution {
 	#[must_use]
@@ -711,12 +678,7 @@ impl Resolution {
 }
 
 #[cfg(feature = "ty")]
-impl Context {
-	fn clear_tokens(&mut self) {
-		self.parent.clear_tokens();
-		self.referrer.referent.options.tokens.clear();
-	}
-}
+impl Context {}
 
 impl Target {
 	#[must_use]
@@ -748,17 +710,6 @@ impl Target {
 			referrer,
 		})
 	}
-
-	#[cfg(feature = "ty")]
-	fn clear_tokens(&mut self) {
-		match self {
-			Self::Module(module) => module.data.referent.options.tokens.clear(),
-			Self::Namespace(namespace) => {
-				namespace.parent.clear_tokens();
-				namespace.referrer.referent.options.tokens.clear();
-			},
-		}
-	}
 }
 
 impl Module {
@@ -767,7 +718,7 @@ impl Module {
 		let filename = module_path(&data)
 			.unwrap_or_else(|| Path::new("tangram.py"))
 			.to_owned();
-		let key = data.without_token().to_string();
+		let key = data.to_string();
 		let package = data.kind == tg::module::Kind::Python
 			&& filename
 				.file_name()
@@ -936,9 +887,7 @@ async fn directory_member(
 	directory
 		.state()
 		.set_location(module.referent.options.location.clone());
-	directory
-		.state()
-		.set_tokens(module.referent.options.tokens.clone());
+
 	let path = tangram_util::path::normalize(path);
 	if path.is_absolute() || path.starts_with("..") {
 		return Ok(None);
@@ -1032,7 +981,7 @@ mod tests {
 				let module = Module::new(data.clone());
 				assert_eq!(module.filename, Path::new(path));
 				assert_eq!(module.package, package);
-				assert_eq!(module.key, data.without_token().to_string());
+				assert_eq!(module.key, data.to_string());
 			}
 		}
 	}

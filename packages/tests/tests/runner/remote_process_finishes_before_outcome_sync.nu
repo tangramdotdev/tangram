@@ -25,7 +25,7 @@ let synced_watch = tg --url $runner.url checkpoint watch runner.process.outcome.
 let finished_watch = tg --url $runner.url checkpoint watch runner.process.control.finish.succeeded | from json | get watch
 let received_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.finish | from json | get watch
 let artifact = 'tg.file({ "contents": tg.blob("#!/bin/sh\nprintf hello > \"$TANGRAM_OUTPUT\""), "executable": true })'
-let file = tg --url $local.url put --no-tokens $artifact | referent node
+let file = tg --url $local.url put $artifact | referent node
 let build = job spawn {
 	let job_id = job id
 	let output = tg --url $local.url build --remote $file | complete
@@ -47,12 +47,7 @@ tg --url $remote.url --token $alice.token index
 assert equal $outcome.exit 0
 let file = $outcome.output.value
 assert equal ($output.stdout | str trim | split row '?' | first) ($file | split row '?' | first)
-let params = $'http://localhost/($file)' | url parse | get params
 let file_id = $file | split row '?' | first
-assert ($params | where {|param| $param.key starts-with 'tokens[' } | any {|param|
-	let body = $param.value | token body
-	($body.resource == $file_id) and (($body.sync? | default '') | str starts-with 'syn_') and ('object_subtree' in $body.permissions)
-}) "the outcome must carry sync authorization"
 
 # Reading the outcome that the local server returned must wait for its objects rather than fail authorization.
 let referent = $output.stdout | str trim

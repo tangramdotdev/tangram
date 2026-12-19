@@ -14,7 +14,7 @@ let path = artifact {
 	}
 }
 let directory = $path | path join directory
-tg checkin --no-tokens $path --watch | ignore
+tg checkin $path --watch | ignore
 
 # Invalidate the directory.
 tg watch touch $path $directory
@@ -24,7 +24,7 @@ let event = checkpoint watch watch.event --params { path: ($directory | path joi
 let checkpoint_watch = tg checkpoint watch checkin.watch.update | from json | get watch
 let checkin = job spawn {
 	let job_id = job id
-	let output = tg checkin --no-tokens $path --watch | complete
+	let output = tg checkin $path --watch | complete
 	$output | job send --tag $job_id 0
 }
 tg checkpoint wait checkin.watch.update $checkpoint_watch | ignore
@@ -36,6 +36,6 @@ tg checkpoint unwatch checkin.watch.update $checkpoint_watch
 job recv --tag $checkin --timeout 10sec | ignore
 
 # The next watched checkin must return the id of a cold checkin.
-let cold = tg checkin --no-watch --no-tokens $path | referent node
-let watched = tg checkin --no-tokens $path --watch | referent node
+let cold = tg checkin --no-watch $path | referent node
+let watched = tg checkin $path --watch | referent node
 assert ($watched == $cold) "the watched checkin should equal a cold checkin"

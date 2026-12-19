@@ -18,7 +18,7 @@ for method in [status wait] {
 	let finish = tg --url $runner.url checkpoint watch runner.process.finish | from json | get watch
 	let source = ['export default () => ' ($method | to json) ';'] | str join
 	let path = artifact { tangram.ts: $source }
-	let process = tg --url $local_owner.url spawn --no-tokens $path | referent node
+	let process = tg --url $local_owner.url spawn $path | referent node
 	tg --url $runner.url checkpoint wait --timeout 10s runner.process.finish $finish | ignore
 	tg --url $local_owner.url index
 	let watch = tg --url $local_owner.url checkpoint watch process.get.control | from json | get watch

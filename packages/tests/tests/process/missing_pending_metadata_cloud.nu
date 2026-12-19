@@ -12,7 +12,7 @@ tg --token $root_token index --database
 # Pause an unrelated object put after its write reaches the index.
 let batch = checkpoint watch indexer.update.storage_and_metadata.batch --token $root_token
 checkpoint wait $batch | ignore
-tg --token $root_token put --no-tokens 'tg.file("unrelated")' | ignore
+tg --token $root_token put 'tg.file("unrelated")' | ignore
 tg --token $root_token index --no-updates
 
 let id = 'pcs_0006h7mn2wx5vfdd93t5ycq65rxg'

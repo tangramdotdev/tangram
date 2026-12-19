@@ -82,12 +82,12 @@ impl Object {
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(self) -> Self {
+	pub fn without_location(self) -> Self {
 		match self {
-			Self::Command(command) => Self::Command(command.without_location_and_tokens()),
-			Self::Error(error) => Self::Error(error.without_location_and_tokens()),
-			Self::File(file) => Self::File(file.without_location_and_tokens()),
-			Self::Graph(graph) => Self::Graph(graph.without_location_and_tokens()),
+			Self::Command(command) => Self::Command(command.without_location()),
+			Self::Error(error) => Self::Error(error.without_location()),
+			Self::File(file) => Self::File(file.without_location()),
+			Self::Graph(graph) => Self::Graph(graph.without_location()),
 			value @ (Self::Blob(_) | Self::Directory(_) | Self::Symlink(_)) => value,
 		}
 	}

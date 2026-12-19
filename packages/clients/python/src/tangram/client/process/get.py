@@ -20,7 +20,6 @@ class Get:
     class Arg(TypedDict):
         location: NotRequired[LocationArgObject | None]
         metadata: NotRequired[bool]
-        tokens: NotRequired[dict[str, list[str]] | None]
 
     class Output(TypedDict):
         data: "ProcessDataObject"
@@ -28,7 +27,6 @@ class Get:
         location: NotRequired[LocationObject | None]
         metadata: NotRequired[object]
         permissions: list[str]
-        tokens: NotRequired[dict[str, list[str]] | None]
 
 
 class WireOutput(TypedDict):
@@ -37,7 +35,6 @@ class WireOutput(TypedDict):
     location: NotRequired[str | LocationObject | None]
     metadata: NotRequired[object]
     permissions: list[str]
-    tokens: NotRequired[dict[str, list[str]] | None]
 
 
 async def get_process(
@@ -61,7 +58,6 @@ async def try_get_process(
             if arg_.get("location") is None
             else LocationArg.to_data_string(arg_["location"]),
             "metadata": False if arg_.get("metadata") is None else arg_["metadata"],
-            "tokens": {} if arg_.get("tokens") is None else arg_["tokens"],
         }
     )
     response = await client.send_with_retry(request)

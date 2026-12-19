@@ -18,7 +18,6 @@ struct Converter<'a> {
 	depth_exceeded: bool,
 	exports: HashMap<String, P<Symbol>>,
 	failures: HashMap<P<tsrs_checker::Type>, tg::Error>,
-	host: &'a super::host::Host,
 	imports: BTreeMap<String, tg::module::Data>,
 	log: Vec<Entry>,
 	names: HashMap<(P<tsrs_checker::Type>, Mode), String>,
@@ -67,7 +66,7 @@ impl Project {
 		let mut interface = crate::interface::module(module, text)?;
 
 		// Keep each re-export that Python binds to the bindings of its module, and type each other re-export like any other export, because Python binds it as a command for this module's export.
-		let path = self.host.path(module);
+		let path = super::module::module_path(module);
 		for export in interface.exports.values_mut() {
 			let Some(reexport) = &export.reexport else {
 				continue;
@@ -82,7 +81,7 @@ impl Project {
 				.resolve(&specifier, &path, attributes)
 				.ok()
 				.flatten()
-				.and_then(|path| self.host.try_module(&path).ok().flatten())
+				.and_then(|path| super::module::try_module_from_path(&path).ok().flatten())
 				.map(|module| module.kind);
 			if !kind.is_some_and(|kind| crate::load::forwards(reexport, Some(kind))) {
 				export.reexport = None;
@@ -104,7 +103,6 @@ impl Project {
 			depth_exceeded: false,
 			exports: HashMap::new(),
 			failures: HashMap::new(),
-			host: &self.host,
 			imports: BTreeMap::new(),
 			log: Vec::new(),
 			names: HashMap::new(),
@@ -926,7 +924,7 @@ impl Converter<'_> {
 				};
 				(target == symbol).then(|| export.name().to_owned())
 			})?;
-		let module = self.host.try_module(&path).ok().flatten()?;
+		let module = super::module::try_module_from_path(&path).ok().flatten()?;
 		let target = Target { module, name };
 		Some(target)
 	}

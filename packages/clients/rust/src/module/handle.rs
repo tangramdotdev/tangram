@@ -40,17 +40,8 @@ impl Module {
 		};
 		for child in &children {
 			child.inherit_location(self.referent.options.location.as_ref());
-			child.inherit_tokens(&self.referent.options.tokens);
 		}
 		children
-	}
-
-	#[must_use]
-	pub fn without_token(&self) -> Self {
-		let mut module = self.clone();
-		module.referent = module.referent.without_token();
-
-		module
 	}
 
 	#[must_use]
@@ -58,10 +49,7 @@ impl Module {
 		let mut referent = self.referent.clone();
 		for child in self.children() {
 			let options = child.to_referent().options;
-			referent
-				.options
-				.tokens
-				.inherit_with_resource(&options.tokens, Some(&child.id().into()));
+
 			if referent.options.location.is_none() {
 				referent.options.location = options.location;
 			}

@@ -37,18 +37,6 @@ export namespace Outcome {
 		return outcome;
 	};
 
-	export let inheritTokens = (
-		outcome: tg.Process.Outcome,
-		tokens: tg.Authorization.Tokens | tg.Authorization.Tokens.Data,
-	): void => {
-		if (outcome.error !== null) {
-			tg.Object.inheritTokens(outcome.error, tokens);
-		}
-		if (outcome.output !== undefined) {
-			tg.Value.inheritTokens(outcome.output, tokens);
-		}
-	};
-
 	export let toData = (value: Outcome): Data => {
 		let outcome: Data = {
 			exit: value.exit,

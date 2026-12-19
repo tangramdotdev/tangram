@@ -206,8 +206,8 @@ fn resolve_module_callback<'s>(
 	let resolution = state.preloaded.borrow().resolution(Some(&module), &import);
 	let Some(module) = resolution else {
 		let error = tg::error!(
-			import = ?import.without_token(),
-			referrer = ?module.without_token(),
+			import = ?import,
+			referrer = ?module,
 			"failed to find the preloaded import"
 		);
 		let exception = error::to_exception(scope, &error)?;
@@ -222,22 +222,15 @@ fn resolve_module_callback<'s>(
 	compile_preloaded_module(scope, &state, &module)
 }
 
-/// Get a compiled module, adding the tokens of the given module to it.
+/// Get a compiled module.
 fn existing_module<'s>(
 	scope: &mut v8::PinScope<'s, '_>,
 	state: &State,
 	module: &tg::module::Data,
 ) -> Option<v8::Local<'s, v8::Module>> {
 	let index = state.module_index(module)?;
-	let mut modules = state.modules.borrow_mut();
-	let entry = &mut modules[index];
-	let resource = crate::module::resource(&entry.data);
-	entry
-		.data
-		.referent
-		.options
-		.tokens
-		.inherit_with_resource(&module.referent.options.tokens, resource.as_ref());
+	let modules = state.modules.borrow();
+	let entry = &modules[index];
 	let v8_module = entry.v8.as_ref().unwrap().clone();
 	Some(v8::Local::new(scope, v8_module))
 }
@@ -250,8 +243,7 @@ fn compile_preloaded_module<'s>(
 ) -> Option<v8::Local<'s, v8::Module>> {
 	let entry = state.preloaded.borrow().entry(module);
 	let Some(entry) = entry else {
-		let error =
-			tg::error!(module = ?module.without_token(), "failed to find the preloaded module");
+		let error = tg::error!(module = ?module, "failed to find the preloaded module");
 		let exception = error::to_exception(scope, &error)?;
 		scope.throw_exception(exception);
 		return None;
@@ -284,7 +276,7 @@ fn compile_module<'s>(
 	// Set the module.
 	let id = {
 		let mut modules = state.modules.borrow_mut();
-		let key = module.without_token().to_string();
+		let key = module.to_string();
 		state.module_indices.borrow_mut().insert(key, modules.len());
 		modules.push(Module {
 			data: module.clone(),
@@ -295,9 +287,7 @@ fn compile_module<'s>(
 	};
 
 	// Define the module's origin.
-	let resource_name = v8::String::new(scope, &module.without_token().to_string())
-		.unwrap()
-		.into();
+	let resource_name = v8::String::new(scope, &module.to_string()).unwrap().into();
 	let resource_line_offset = 0;
 	let resource_column_offset = 0;
 	let resource_is_shared_cross_origin = false;

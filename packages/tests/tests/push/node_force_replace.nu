@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let remote_destination = server spawn --cloud --name remote-destination
 let old_root = tg --url $remote_destination.url group create tree | from json
 let old_child = tg --url $remote_destination.url group create tree/old | from json
-let old_target = tg --url $remote_destination.url put --no-tokens 'tg.file("old")' | referent node
+let old_target = tg --url $remote_destination.url put 'tg.file("old")' | referent node
 tg --url $remote_destination.url tag put tree/old/leaf $old_target
 let old_leaf = tg --url $remote_destination.url tag get tree/old/leaf | from json
 

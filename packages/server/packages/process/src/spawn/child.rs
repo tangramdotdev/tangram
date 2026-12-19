@@ -13,7 +13,6 @@ pub(super) struct AddProcessChildArg<'a> {
 	pub options: &'a tg::referent::Options,
 	pub outcome: Option<&'a tg::process::outcome::Data>,
 	pub parent: &'a tg::process::Id,
-	pub tokens: &'a tg::authorization::Tokens,
 }
 
 /// The parent of a child that a spawn indexes, whose data the parent's holder writes with the child, numbered by the parent's boot.
@@ -35,7 +34,6 @@ impl Component {
 		let parent = arg.parent.clone();
 		let mut options = arg.options.clone();
 		options.location = arg.location.cloned();
-		options.tokens = arg.tokens.clone();
 		let data = tg::process::data::Child {
 			cached: arg.cached,
 			process: tg::Referent::new(child.clone(), options),
@@ -153,7 +151,7 @@ impl Component {
 					location,
 					sequence,
 				} = parent_data;
-				let parent_data = parent_data.without_location_and_tokens_except_sync();
+				let parent_data = parent_data.without_location();
 				Ok(tangram_index::process::put::Arg {
 					account: None,
 					boot: Some(boot),

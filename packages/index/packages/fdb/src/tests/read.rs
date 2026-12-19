@@ -32,7 +32,7 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 		write_transaction_size: 1024 * 1024,
 	};
 	super::run(&options, async |index| {
-		// Create a tree that a token grants and a resource tree whose subtree is not granted.
+		// Create a tree that has a subtree grant and a resource tree whose subtree is not granted.
 		let leaf = super::directory(&[]);
 		let (granted, granted_objects) = tree("granted", 32, 64, &leaf.id);
 		let (resource, resource_objects) = tree("resource", 32, 32, &leaf.id);
@@ -45,12 +45,12 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 		set.insert(tg::authorization::permission::object::Set::NODE);
 		set.insert(tg::authorization::permission::object::Set::SUBTREE);
 		let permissions = tg::authorization::permission::Set::Object(set);
-		let tokens = vec![
-			token(
+		let grants = vec![
+			grant(
 				&granted,
 				tg::authorization::permission::object::Permission::Subtree,
 			),
-			token(
+			grant(
 				&resource,
 				tg::authorization::permission::object::Permission::Node,
 			),
@@ -60,7 +60,7 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 			required: permissions,
 			resource: tg::Selector::Id(resource.into()),
 			subject: None,
-			tokens,
+			grants,
 		};
 		let args = [arg];
 		let config = tangram_index::verify::Config::default();
@@ -128,13 +128,13 @@ fn tree(
 	(id, objects)
 }
 
-fn token(
+fn grant(
 	resource: &tg::object::Id,
 	permission: tg::authorization::permission::object::Permission,
-) -> tg::authorization::Body {
+) -> tg::authorization::Grant {
 	let permissions = vec![tg::authorization::Permission::Object(permission)];
 	let resource = resource.clone().into();
-	tg::authorization::Body {
+	tg::authorization::Grant {
 		expires_at: i64::MAX,
 		permissions,
 		resource,

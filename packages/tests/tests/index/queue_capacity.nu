@@ -11,9 +11,9 @@ let server = server spawn --config {
 
 # Hold the first put's index writes in the write task, so that the later puts' writes fill the index queue's capacity and overflow.
 let write = checkpoint watch index.write
-let first = tg put --no-tokens 'tg.file("0")' | referent node
+let first = tg put 'tg.file("0")' | referent node
 checkpoint wait $write | ignore
-let ids = 1..20 | each { |index| tg put --no-tokens ('tg.file("' + ($index | into string) + '")') | referent node }
+let ids = 1..20 | each { |index| tg put ('tg.file("' + ($index | into string) + '")') | referent node }
 
 # Every object is indexed once the write task continues.
 checkpoint unwatch $write

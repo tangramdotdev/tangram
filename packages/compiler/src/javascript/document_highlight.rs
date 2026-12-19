@@ -11,7 +11,7 @@ impl Project {
 		arg: &document_highlight::Arg,
 	) -> tg::Result<document_highlight::Output> {
 		self.with_language_service(&arg.module, |context, service| {
-			let uri = self.uri(&arg.module);
+			let uri = Self::uri(&arg.module);
 			let output = service
 				.provide_document_highlights(context, &uri, position(arg.position))
 				.map_err(|error| {

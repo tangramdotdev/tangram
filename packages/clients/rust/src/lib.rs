@@ -61,6 +61,7 @@ pub use {
 pub(crate) use self::instance::instance;
 
 pub mod artifact;
+pub mod authentication;
 pub mod authorization;
 pub mod availability;
 pub mod blob;

@@ -210,6 +210,7 @@ impl Component {
 		}
 
 		// Join the command sync of the attach that a nonce names, or the process sync.
+		let retry = matches!(arg.sync, Some(tg::sync::Join::Sync(_)));
 		let sync = match arg.sync.take() {
 			Some(tg::sync::Join::Runner(runner)) => {
 				if !session.context.principal.is_root()
@@ -242,7 +243,12 @@ impl Component {
 					)?;
 				Some(sync)
 			},
-			Some(tg::sync::Join::Sync(sync)) => Some(sync),
+			Some(tg::sync::Join::Sync(sync)) => {
+				if !Self::can_join_sync(session, &sync.node).await? {
+					return Err(tg::error!("invalid sync authorization"));
+				}
+				Some(sync)
+			},
 			None => None,
 		};
 
@@ -250,12 +256,20 @@ impl Component {
 		let sync = if let Some(tg::sync::Join::Runner(runner)) = &arg.sync {
 			tg::Referent::with_node(tg::sync::Id::with_runner(runner))
 		} else {
-			let sync = Self::prepare_sync(session, sync)?;
+			let sync = sync.unwrap_or_else(|| tg::Referent::with_node(tg::sync::Id::new()));
+			if !retry {
+				let join = tg::authorization::Permission::Sync(
+					tg::authorization::permission::sync::Permission::Join,
+				);
+				session
+					.cache_permissions(sync.node.clone().into(), vec![join], None, None)
+					.await;
+			}
 			arg.sync = Some(tg::sync::Join::Sync(sync.clone()));
 			sync
 		};
 
-		// Issue one token per ID for the union of the session principal's requests.
+		// Cache the union of the session principal's requests.
 		let mut goals = BTreeMap::<tg::Id, tg::authorization::permission::Set>::new();
 		for root in &arg.get {
 			if root.principal.is_some() || matches!(arg.sync, Some(tg::sync::Join::Runner(_))) {
@@ -279,7 +293,7 @@ impl Component {
 				.and_modify(|set| set.insert(permissions))
 				.or_insert(permissions);
 		}
-		let mut tokens = BTreeMap::new();
+
 		for (id, permissions) in goals {
 			let permissions = permissions
 				.iter()
@@ -289,32 +303,16 @@ impl Component {
 						.any(|other| other != *permission && other.implies(*permission))
 				})
 				.collect::<Vec<_>>();
-			let proof = tangram_server_core::authorization::cache::Sync {
+			let entry = tangram_server_core::authorization::cache::Sync {
 				id: sync.node.clone(),
 				root: None,
 				subject: session.context.principal.to_subject(),
 			};
 			session
-				.cache_permissions(id.clone(), permissions.clone(), Some(proof), None)
+				.cache_permissions(id, permissions, Some(entry), None)
 				.await;
-			if let Some(token) = session
-				.server
-				.components
-				.authorization
-				.create_token_with_subject(
-					session,
-					id.clone(),
-					permissions,
-					session.context.principal.clone(),
-					sync.node.clone(),
-				)? {
-				tokens.insert(id, token);
-			}
 		}
-		let header = tg::sync::Header {
-			sync: Some(sync),
-			tokens,
-		};
+		let header = tg::sync::Header { sync: Some(sync) };
 
 		// Start the transfer.
 		let capacity = session.server.config.sync.channel_capacity;
@@ -380,51 +378,45 @@ impl Component {
 		Ok((header, stream.boxed()))
 	}
 
-	pub(crate) fn prepare_sync(
-		session: &Session,
-		sync: Option<tg::Referent<tg::sync::Id>>,
-	) -> tg::Result<tg::Referent<tg::sync::Id>> {
-		// Verify an existing sync, or create a new one.
-		let id = if let Some(sync) = sync {
-			let authorized = sync
-				.options
-				.tokens
-				.local_authorization()
-				.iter()
-				.any(|token| {
-					session
-						.server
-						.components
-						.authorization
-						.try_get_sync_join_id_from_token(session, token)
-						.as_ref()
-						== Some(&sync.node)
-				});
-			if !authorized {
-				return Err(tg::error!("invalid sync authorization"));
-			}
-			sync.node
-		} else {
-			tg::sync::Id::new()
+	async fn can_join_sync(session: &Session, id: &tg::sync::Id) -> tg::Result<bool> {
+		let key = tangram_server_core::authorization::cache::Key {
+			principal: session.context.principal.clone(),
+			resource: id.clone().into(),
 		};
+		let join = tg::authorization::Permission::Sync(
+			tg::authorization::permission::sync::Permission::Join,
+		);
+		let server = &session.server;
+		let cache = &server.authorization_cache;
+		let authorized = |entries: Vec<tangram_server_core::authorization::cache::Entry>| {
+			entries.iter().any(|entry| {
+				entry.expires_at > server.clock.unix_timestamp()
+					&& entry.sync.is_none()
+					&& entry.permissions.contains(&join)
+			})
+		};
+		if authorized(cache.get(&key, server.clock.unix_timestamp()).await) {
+			return Ok(true);
+		}
+		if !cache.shared() {
+			return Ok(false);
+		}
 
-		// Issue a fresh join token for the sync, so that a new attempt of the sync holds an unexpired token.
-		let sync = Self::refresh_sync(session, id)?;
-
-		Ok(sync)
-	}
-
-	pub(crate) fn refresh_sync(
-		session: &Session,
-		id: tg::sync::Id,
-	) -> tg::Result<tg::Referent<tg::sync::Id>> {
-		let token = session
-			.server
-			.components
-			.authorization
-			.create_sync_join_token(session, &id)?;
-		let sync = tg::Referent::with_node_and_local_tokens(id, token);
-		Ok(sync)
+		// Allow the server that created the sync to publish the join permission.
+		let deadline = tokio::time::Instant::now() + server.config.verification.permissions.delay;
+		let mut delay = std::time::Duration::from_millis(1);
+		loop {
+			let mut entries = cache.get_shared_batch(server, vec![key.clone()]).await?;
+			if authorized(entries.pop().unwrap()) {
+				return Ok(true);
+			}
+			let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+			if remaining.is_zero() {
+				return Ok(false);
+			}
+			tokio::time::sleep(delay.min(remaining)).await;
+			delay = delay.saturating_mul(2);
+		}
 	}
 
 	async fn sync_region(
@@ -900,22 +892,6 @@ impl tangram_server_core::sync::Component for Component {
 	) -> BoxFuture<'a, tg::Result<()>> {
 		self.sync_roots(session, roots).boxed()
 	}
-	fn prepare_sync<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		sync: Option<tg::Referent<tg::sync::Id>>,
-	) -> tg::Result<tg::Referent<tg::sync::Id>> {
-		Self::prepare_sync(session, sync)
-	}
-
-	fn refresh_sync<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		id: tg::sync::Id,
-	) -> tg::Result<tg::Referent<tg::sync::Id>> {
-		Self::refresh_sync(session, id)
-	}
-
 	fn request_sync_verification<'a>(
 		&'a self,
 		sync: &'a tg::sync::Id,

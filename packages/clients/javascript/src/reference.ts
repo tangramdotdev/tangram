@@ -19,7 +19,6 @@ export namespace Reference {
 		source?: string | null;
 		store?: tg.Artifact.Id | null;
 		tag?: tg.Tag | null;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 
 	export let toData = <T, U>(
@@ -55,9 +54,7 @@ export namespace Reference {
 		if (value.options?.tag !== undefined && value.options.tag !== null) {
 			options.tag = value.options.tag;
 		}
-		if (value.options?.tokens !== undefined && value.options.tokens !== null) {
-			options.tokens = value.options.tokens;
-		}
+
 		return {
 			node,
 			options,
@@ -98,9 +95,7 @@ export namespace Reference {
 		if (data.options?.tag !== undefined && data.options.tag !== null) {
 			options.tag = data.options.tag;
 		}
-		if (data.options?.tokens !== undefined && data.options.tokens !== null) {
-			options.tokens = data.options.tokens;
-		}
+
 		return {
 			node,
 			options,
@@ -142,13 +137,7 @@ export namespace Reference {
 		if (value.options?.tag !== undefined && value.options.tag !== null) {
 			params.push(`tag=${encodeURIComponent(value.options.tag)}`);
 		}
-		for (let [location, entry] of Object.entries(value.options?.tokens ?? {})) {
-			for (let [index, token] of entry.entries()) {
-				params.push(
-					`tokens[${encodeURIComponent(location)}][${index}]=${encodeURIComponent(token)}`,
-				);
-			}
-		}
+
 		if (params.length > 0) {
 			string += "?";
 			string += params.join("&");
@@ -205,18 +194,7 @@ export namespace Reference {
 						break;
 					}
 					default: {
-						let match = key?.match(/^tokens\[(.*?)\]\[(\d+)\]$/);
-						if (match === null || match === undefined) {
-							throw new Error("invalid key");
-						}
-						options.tokens ??= {};
-						let location = decodeURIComponent(match[1]!);
-						let tokens = (options.tokens[location] ??= []);
-						let index = Number(match[2]);
-						if (match[2] === undefined || index !== tokens.length) {
-							throw new Error("invalid token index");
-						}
-						tokens.push(decodeURIComponent(value));
+						throw new Error("invalid key");
 					}
 				}
 			}
@@ -236,26 +214,6 @@ export namespace Reference {
 		  };
 
 	export namespace Data {
-		export let withoutTokens = <T>(
-			data: tg.Reference.Data<T>,
-		): tg.Reference.Data<T> => {
-			if (typeof data === "string") {
-				let reference = tg.Reference.fromDataString(data, (node) => node);
-				let options = { ...reference.options };
-				delete options.tokens;
-				return tg.Reference.toDataString(
-					{ ...reference, options },
-					(node) => node,
-				);
-			}
-			let output = { ...data };
-			if (output.options !== undefined) {
-				output.options = { ...output.options };
-				delete output.options.tokens;
-			}
-			return output;
-		};
-
 		export type Options = {
 			get?: string | null;
 			id?: tg.Object.Id | null;
@@ -265,7 +223,6 @@ export namespace Reference {
 			source?: string | null;
 			store?: tg.Artifact.Id | null;
 			tag?: tg.Tag | null;
-			tokens?: tg.Authorization.Tokens.Data | null;
 		};
 	}
 }

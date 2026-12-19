@@ -52,10 +52,7 @@ impl Component {
 					| tg::module::Kind::Python
 			) {
 			let text = tangram_compiler::python::load::object_module(&arg.module)?;
-			return Ok(tg::module::load::Output {
-				text,
-				tokens: tg::authorization::Tokens::default(),
-			});
+			return Ok(tg::module::load::Output { text });
 		}
 
 		// Generate the bindings of a config module from its interface file, without resolving the interface's imports, which the bindings use only for types.
@@ -110,10 +107,7 @@ impl Component {
 					.get_file(path)
 					.ok_or_else(|| tg::error!(?path, "failed to find the library module"))?;
 				let text = file.contents_utf8().unwrap().to_owned();
-				Ok(tg::module::load::Output {
-					text,
-					tokens: tg::authorization::Tokens::default(),
-				})
+				Ok(tg::module::load::Output { text })
 			},
 
 			// Handle a text module from a path.
@@ -147,10 +141,7 @@ impl Component {
 				let text = String::from_utf8(bytes).map_err(
 					|error| tg::error!(!error, path = %path.display(), "failed to read the file"),
 				)?;
-				Ok(tg::module::load::Output {
-					text,
-					tokens: tg::authorization::Tokens::default(),
-				})
+				Ok(tg::module::load::Output { text })
 			},
 
 			// Handle a text module from an object.
@@ -172,27 +163,18 @@ impl Component {
 					},
 				..
 			} => {
-				let (graph, resource, object) = match edge {
+				let object = match edge {
 					tg::graph::data::Edge::Index(_) => return Err(tg::error!("expected a file")),
-					tg::graph::data::Edge::Object(object) => {
-						let resource = tg::Id::from(object.clone());
-						(None, resource, tg::Object::with_id(object.clone()))
-					},
+					tg::graph::data::Edge::Object(object) => tg::Object::with_id(object.clone()),
 					tg::graph::data::Edge::Pointer(pointer) => {
 						let pointer = tg::graph::Pointer::try_from_data(pointer.clone())?;
 						let graph = pointer.graph.clone();
-						let resource = tg::Id::from(graph.id());
-						graph.state().set_tokens(options.tokens.clone());
 						graph.state().inherit_location(options.location.as_ref());
-						(
-							Some(graph),
-							resource,
-							tg::Artifact::with_pointer(pointer).into(),
-						)
+						tg::Artifact::with_pointer(pointer).into()
 					},
 				};
 				object.state().inherit_location(options.location.as_ref());
-				object.state().set_tokens(options.tokens.clone());
+
 				let file = object
 					.try_unwrap_file()
 					.ok()
@@ -218,13 +200,8 @@ impl Component {
 					.read_to_string(&mut text)
 					.await
 					.map_err(|error| tg::error!(!error, "failed to read the module text"))?;
-				let mut tokens = file.to_referent().options.tokens;
-				if let Some(graph) = &graph {
-					tokens.inherit_with_resource(&graph.state().tokens(), Some(&resource));
-				} else {
-					tokens.normalize(Some(&resource));
-				}
-				Ok(tg::module::load::Output { text, tokens })
+
+				Ok(tg::module::load::Output { text })
 			},
 
 			// Handle object modules.
@@ -238,10 +215,7 @@ impl Component {
 					| tg::module::Kind::Symlink
 					| tg::module::Kind::Graph
 					| tg::module::Kind::Command,
-				referent: tg::Referent {
-					node: source,
-					options,
-				},
+				referent: tg::Referent { node: source, .. },
 				..
 			} => {
 				let class = match module.kind {
@@ -255,12 +229,6 @@ impl Component {
 					tg::module::Kind::Command => "Command",
 					_ => unreachable!(),
 				};
-				let inherit_tokens = if options.tokens.is_empty() {
-					String::new()
-				} else {
-					let tokens = serde_json::to_string(&options.tokens).unwrap();
-					format!("tg.Object.inheritTokens(object, {tokens});")
-				};
 				let text = match source {
 					tg::module::data::Source::Edge(edge) => match edge {
 						tg::graph::data::Edge::Index(_) => return Err(tg::error!("missing graph")),
@@ -270,10 +238,6 @@ impl Component {
 										// @ts-nocheck
 										const pointer = tg.Graph.Pointer.fromDataString("{pointer}");
 										const object = tg.{class}.withPointer(pointer);
-										{inherit_tokens}
-										if (pointer.graph) {{
-											tg.Object.inheritTokens(pointer.graph, object.state.tokens);
-										}}
 										export default object as tg.{class};
 									"#
 							)
@@ -283,7 +247,6 @@ impl Component {
 								r#"
 										// @ts-nocheck
 										const object = tg.{class}.withId("{object}");
-										{inherit_tokens}
 										export default object as tg.{class};
 									"#
 							)
@@ -298,10 +261,7 @@ impl Component {
 						)
 					},
 				};
-				Ok(tg::module::load::Output {
-					text,
-					tokens: tg::authorization::Tokens::default(),
-				})
+				Ok(tg::module::load::Output { text })
 			},
 
 			_ => Err(tg::error!("invalid module")),

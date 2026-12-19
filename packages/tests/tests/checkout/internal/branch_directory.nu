@@ -8,7 +8,7 @@ let local = server spawn
 let entries = 0..<1_025 | each { |i| { name: $'($i | into string | fill --alignment right --character "0" --width 4).txt', contents: $'File ($i)' } } | transpose --header-row --as-record
 let path = artifact $entries
 
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 
 # Check out the branch directory.
 tg checkout $id

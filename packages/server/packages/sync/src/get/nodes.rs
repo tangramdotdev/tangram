@@ -12,21 +12,14 @@ impl Component {
 		let graph = &get.graph;
 		let queue = &get.queue;
 		let sender = &get.sender;
-		let tokens = node.options.tokens.clone();
+
 		match &node.node {
 			tg::Selector::Id(id) => {
-				let mut local_tokens = arg.root_tokens(&node.node).local_authorization().to_vec();
-				tg::authorization::tokens::inherit(
-					&mut local_tokens,
-					root.tokens.local_authorization(),
-				);
-				let remote_tokens = tokens.local_authorization().to_vec();
 				{
 					let mut graph = graph.lock().unwrap();
 					graph.insert_local_root(id.clone());
-					graph.update_root_tokens(id, &local_tokens, &remote_tokens);
 				}
-				queue.enqueue(arg.eager, id.clone(), local_tokens, remote_tokens)?;
+				queue.enqueue(arg.eager, id.clone())?;
 			},
 			tg::Selector::Specifier(specifier) => {
 				graph
@@ -41,7 +34,6 @@ impl Component {
 					eager: arg.eager,
 					priority: tg::sync::Priority::Normal,
 					selector: tg::Selector::Specifier(specifier.clone()),
-					tokens,
 				};
 				sender
 					.send(Ok(tg::sync::GetMessage::Node(message)))

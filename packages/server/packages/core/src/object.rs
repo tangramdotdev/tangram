@@ -67,7 +67,6 @@ pub trait Component: crate::Component {
 		id: &'a tg::object::Id,
 		metadata: bool,
 		availability: bool,
-		tokens: &'a [tg::authorization::Token],
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>>;
 
 	fn try_get_object_metadata<'a>(
@@ -84,7 +83,6 @@ pub trait Component: crate::Component {
 		regions: &'a [String],
 		metadata: bool,
 		availability: bool,
-		tokens: &'a tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>>;
 
 	fn try_get_object_remotes<'a>(
@@ -94,7 +92,6 @@ pub trait Component: crate::Component {
 		remotes: &'a [crate::location::Remote],
 		metadata: bool,
 		availability: bool,
-		tokens: &'a tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>>;
 
 	fn try_touch_object<'a>(

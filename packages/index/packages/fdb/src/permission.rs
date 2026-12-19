@@ -118,7 +118,7 @@ impl Index {
 	pub async fn get_permissions(
 		&self,
 		args: &[tangram_index::permission::get::Arg],
-	) -> tg::Result<Vec<Vec<tg::authorization::Permission>>> {
+	) -> tg::Result<Vec<tangram_index::permission::get::Output>> {
 		if args.is_empty() {
 			return Ok(Vec::new());
 		}
@@ -419,7 +419,7 @@ impl tangram_index::permission::Index for Index {
 	async fn get_permissions(
 		&self,
 		args: &[tangram_index::permission::get::Arg],
-	) -> tg::Result<Vec<Vec<tg::authorization::Permission>>> {
+	) -> tg::Result<Vec<tangram_index::permission::get::Output>> {
 		self.get_permissions(args).await
 	}
 

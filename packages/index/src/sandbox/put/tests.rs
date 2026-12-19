@@ -552,7 +552,6 @@ fn data(
 	tg::sandbox::get::Output {
 		data,
 		location: None,
-		tokens: tg::authorization::Tokens::default(),
 	}
 }
 

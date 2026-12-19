@@ -16,7 +16,7 @@ let path = artifact {
 	'
 }
 
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 
 let override_tag = "overridden-pkg/2.0.0"
 tg publish --tag $override_tag $path
@@ -30,8 +30,8 @@ let remote_tag = tg --url $remote.url tag get $override_tag | from json | get ta
 assert equal $remote_tag $id "Remote override tag does not match expected ID."
 
 # Verify object synced.
-let local_object = tg object get --no-tokens $id
-let remote_object = tg --url $remote.url object get --no-tokens $id
+let local_object = tg object get $id
+let remote_object = tg --url $remote.url object get $id
 assert equal $local_object $remote_object "Object not synced between local and remote."
 
 # Index servers.

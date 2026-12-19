@@ -50,7 +50,6 @@ class SymlinkConstructorArg(TypedDict, total=False):
     id: str
     object: SymlinkValue | Pointer
     stored: Required[bool]
-    tokens: dict[str, list[str]] | None
 
 
 class Symlink(Object):
@@ -80,9 +79,7 @@ class Symlink(Object):
             key in path for key in ("object", "id", "stored")
         ):
             arg = path
-            super().__init__(
-                arg.get("object"), id=arg.get("id"), tokens=arg.get("tokens")
-            )
+            super().__init__(arg.get("object"), id=arg.get("id"))
             self._stored = arg["stored"]
             return
         if path is not None or artifact is not None:
@@ -202,7 +199,7 @@ class Symlink(Object):
             artifact = await artifact.graph.get(artifact.index, client)
         if artifact is not None:
             Object.inherit_location(artifact, self.state.location)
-            Object.inherit_tokens(artifact, self.state.tokens)
+
         return artifact
 
     @tg.property

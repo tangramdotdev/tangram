@@ -76,7 +76,6 @@ class BlobConstructorArg(TypedDict, total=False):
     id: str
     object: BlobValue
     stored: Required[bool]
-    tokens: dict[str, list[str]] | None
 
 
 class Blob(Object):
@@ -103,9 +102,7 @@ class Blob(Object):
             key in value for key in ("object", "id", "stored")
         ):
             arg = value
-            super().__init__(
-                arg.get("object"), id=arg.get("id"), tokens=arg.get("tokens")
-            )
+            super().__init__(arg.get("object"), id=arg.get("id"))
             self._stored = arg["stored"]
             return
         if isinstance(value, str):
@@ -202,7 +199,6 @@ class Blob(Object):
             position=options.get("position"),
             length=options.get("length"),
             size=options.get("size"),
-            tokens=self.tokens.to_data(),
         )
 
     @tg.property

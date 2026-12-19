@@ -15,7 +15,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::group::members::remove::Arg {
 		location: args.location.get_for_options(&args.group),
-		tokens: args.group.options.tokens,
 	};
 	client
 		.remove_group_member(&args.group.node, &args.member, arg)

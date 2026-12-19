@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, NotRequired, TypedDict
 if TYPE_CHECKING:
     from ..command import CommandValueData
 
-from .. import authorization
+
 from ..module import Module
 from ..referent import Referent
 from ..value import Value
@@ -34,22 +34,22 @@ def inherit_options(command: ProcessCommandData, options) -> ProcessCommandData:
     return output
 
 
-def without_location_and_tokens(command):
+def without_location(command):
     return {
         **command,
         "args": [
-            {**value, "value": Value.Data.without_location_and_tokens(value["value"])}
+            {**value, "value": Value.Data.without_location(value["value"])}
             for value in command.get("args") or []
         ],
         "env": {
             key: {
                 **value,
-                "value": Value.Data.without_location_and_tokens(value["value"]),
+                "value": Value.Data.without_location(value["value"]),
             }
             for key, value in (command.get("env") or {}).items()
         },
         "executable": Referent.from_data(command["executable"])
-        .without_location_and_tokens()
+        .without_location()
         .to_data(),
         "stdin": None
         if command.get("stdin") is None
@@ -58,7 +58,7 @@ def without_location_and_tokens(command):
             if isinstance(command["stdin"], str)
             else Referent.from_data(command["stdin"])
         )
-        .without_location_and_tokens()
+        .without_location()
         .to_data(),
     }
 
@@ -73,20 +73,6 @@ def inherit_referent(data, options, resource=None):
         referent.options = {}
     if referent.options.get("location") is None:
         referent.options["location"] = options.get("location")
-    if referent.options.get("tokens") is None:
-        referent.options["tokens"] = {}
-    if resource is None:
-        if isinstance(referent.node, str):
-            resource = referent.node
-        elif isinstance(referent.node, dict) and isinstance(
-            referent.node.get("artifact"), str
-        ):
-            resource = referent.node["artifact"]
-    tokens = referent.options["tokens"]
-    if tokens is None:
-        tokens = {}
-        referent.options["tokens"] = tokens
-    authorization.Tokens.Data.inherit(tokens, options.get("tokens") or {}, resource)
     return referent.to_data()
 
 
@@ -96,15 +82,6 @@ def inherit_string(data, options):
         referent.options = {}
     if referent.options.get("location") is None:
         referent.options["location"] = options.get("location")
-    if referent.options.get("tokens") is None:
-        referent.options["tokens"] = {}
-    tokens = referent.options["tokens"]
-    if tokens is None:
-        tokens = {}
-        referent.options["tokens"] = tokens
-    authorization.Tokens.Data.inherit(
-        tokens, options.get("tokens") or {}, referent.node
-    )
     return referent.to_data_string()
 
 

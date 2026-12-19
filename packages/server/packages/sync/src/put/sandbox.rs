@@ -11,7 +11,6 @@ pub struct Node {
 	pub eager: bool,
 	pub id: tg::sandbox::Id,
 	pub send: bool,
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 impl Component {
@@ -38,8 +37,8 @@ impl Component {
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
-		let tokens = tg::authorization::Tokens::with_authorization(node.tokens.clone());
-		let resource = tg::Referent::with_node_and_tokens(node.id.clone(), tokens);
+
+		let resource = tg::Referent::with_node(node.id.clone());
 		let sync = state
 			.arg
 			.sync
@@ -70,7 +69,7 @@ impl Component {
 			self.sync_put_sandbox_finish_missing(state, &node).await;
 			return Ok(());
 		};
-		let mut data = sandbox
+		let data = sandbox
 			.data
 			.ok_or_else(|| tg::error!(id = %node.id, "missing the sandbox data"))?;
 		if data.data.id != node.id {
@@ -83,11 +82,9 @@ impl Component {
 		if !data.data.status.is_destroyed() {
 			return Err(tg::error!(id = %node.id, "cannot sync a started sandbox"));
 		}
-		data.tokens.clear();
 
 		// Read the ordered relationships even when the process records are not being sent.
 		let arg = tg::sandbox::processes::get::Arg {
-			tokens: tg::authorization::Tokens::with_authorization(node.tokens.clone()),
 			..Default::default()
 		};
 		let processes = session
@@ -130,9 +127,7 @@ impl Component {
 		if node.descendants {
 			if node.eager {
 				for child in &children {
-					state
-						.queue
-						.enqueue(node.eager, child.clone(), node.tokens.clone())?;
+					state.queue.enqueue(node.eager, child.clone())?;
 				}
 				state
 					.graph
@@ -141,9 +136,6 @@ impl Component {
 					.finish_node_remote_descendants(&id, &children);
 			} else {
 				let mut graph = state.graph.lock().unwrap();
-				for child in &children {
-					graph.update_root_tokens(child, &node.tokens, &[]);
-				}
 				graph.finish_node_remote_descendants(&id, &[]);
 			}
 		}
@@ -158,7 +150,6 @@ impl Component {
 			let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
 				subject: None,
 				selector: tg::Selector::Id(id.clone()),
-				tokens: Vec::new(),
 			});
 			state.sender.send(Ok(message)).await.ok();
 			state.graph.lock().unwrap().finish_node_remote_missing(&id);

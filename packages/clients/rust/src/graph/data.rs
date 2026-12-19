@@ -459,8 +459,8 @@ impl Dependency {
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
-		self.0.options.clear_location_and_tokens();
+	pub fn without_location(mut self) -> Self {
+		self.0.options.clear_location();
 
 		self
 	}
@@ -468,9 +468,9 @@ impl Dependency {
 
 impl Graph {
 	#[must_use]
-	pub fn without_location_and_tokens(self) -> Self {
+	pub fn without_location(self) -> Self {
 		match self {
-			Self::Leaf(leaf) => Self::Leaf(leaf.without_location_and_tokens()),
+			Self::Leaf(leaf) => Self::Leaf(leaf.without_location()),
 			Self::Branch(branch) => Self::Branch(branch),
 		}
 	}
@@ -478,12 +478,8 @@ impl Graph {
 
 impl Leaf {
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
-		self.nodes = self
-			.nodes
-			.into_iter()
-			.map(Node::without_location_and_tokens)
-			.collect();
+	pub fn without_location(mut self) -> Self {
+		self.nodes = self.nodes.into_iter().map(Node::without_location).collect();
 
 		self
 	}
@@ -491,9 +487,9 @@ impl Leaf {
 
 impl Node {
 	#[must_use]
-	pub fn without_location_and_tokens(self) -> Self {
+	pub fn without_location(self) -> Self {
 		match self {
-			Self::File(file) => Self::File(file.without_location_and_tokens()),
+			Self::File(file) => Self::File(file.without_location()),
 			value @ (Self::Directory(_) | Self::Symlink(_)) => value,
 		}
 	}
@@ -501,15 +497,12 @@ impl Node {
 
 impl File {
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
+	pub fn without_location(mut self) -> Self {
 		self.dependencies = self
 			.dependencies
 			.into_iter()
 			.map(|(reference, dependency)| {
-				(
-					reference.without_tokens(),
-					dependency.map(Dependency::without_location_and_tokens),
-				)
+				(reference, dependency.map(Dependency::without_location))
 			})
 			.collect();
 

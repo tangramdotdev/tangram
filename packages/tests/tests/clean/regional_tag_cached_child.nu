@@ -31,11 +31,11 @@ let package = checkin push $secondary $path
 checkin push $primary $path | ignore
 
 # Populate only the secondary region with the child process and its output.
-let child = tg --url $secondary.url build --no-tokens --detach $'($package)#child' | referent node
+let child = tg --url $secondary.url build --detach $'($package)#child' | referent node
 tg --url $secondary.url wait $child | ignore
 tg --url $secondary.url index
 tg --url $secondary.url index
-let process_sentinel = tg --url $secondary.url build --no-tokens --detach $'($package)#sentinel' | referent node
+let process_sentinel = tg --url $secondary.url build --detach $'($package)#sentinel' | referent node
 tg --url $secondary.url wait $process_sentinel | ignore
 tg --url $secondary.url index
 tg --url $secondary.url index
@@ -48,7 +48,7 @@ advance_time $secondary 23hr
 
 # The parent must reuse that exact process from the peer cache rather than execute a new child.
 let watch = tg --url $secondary.url checkpoint watch process.spawn.child.add --params ({ cached: true, child: $child } | to json --raw) | from json | get watch
-let parent = tg --url $primary.url build --no-tokens --detach $package | referent node
+let parent = tg --url $primary.url build --detach $package | referent node
 tg --url $secondary.url checkpoint wait --timeout 30s process.spawn.child.add $watch | ignore
 tg --url $secondary.url checkpoint continue process.spawn.child.add $watch 0
 tg --url $secondary.url checkpoint unwatch process.spawn.child.add $watch
@@ -62,8 +62,6 @@ assert equal ($children.0.process | referent node) $child "the parent must reuse
 assert equal $children.0.cached true "the child must be a cache hit"
 let location = $'http://localhost/($children.0.process)' | url parse | get params | where key == location | get value | first
 assert equal $location 'local(secondary)' "the indexed child should preserve its region"
-let tokens = $children.0.process | referent tokens local
-assert ($tokens | is-not-empty) "the indexed child should preserve its authorization token"
 tg --url $secondary.url index
 failure (tg --url $secondary.url process get --location='local(secondary)' $parent | complete) "the parent record should remain in the primary region"
 for id in [$file $blob] {

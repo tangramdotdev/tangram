@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Putting a process with references that have no authorizing tokens succeeds and returns a token without searching for object or process permissions.
+# A process can be stored without searching for permission on every referenced object.
 let searches = {
 	ancestor: { max_depth: 0, max_edges: 0, max_nodes: 0 }
 	descendant: { max_depth: 0, max_edges: 0, max_nodes: 0 }
@@ -26,4 +26,3 @@ let data = {
 }
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let response = http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($alice.token)' } --content-type application/json $'http://localhost/processes/($process)' { data: $data } | from json
-assert (($response | get --optional tokens.local | default [] | length) > 0) "the put must return a node token without searching"

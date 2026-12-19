@@ -358,48 +358,12 @@ impl Component {
 		data.status = tg::process::Status::Started;
 		let mut state = tg::process::State::try_from_data(data)?;
 		let mut command_options = options.clone();
-		command_options
-			.tokens
-			.inherit(&state.command.options.tokens);
-		let local = command_options
-			.tokens
-			.local_authorization()
-			.iter()
-			.any(|token| {
-				session
-					.server
-					.components
-					.authorization
-					.verify_local_token(session, token)
-			});
-		if local {
-			command_options.location = Some(tg::Location::Local(tg::location::Local::default()));
+
+		command_options.location = Some(if id.is_none() {
+			tg::Location::Local(tg::location::Local::default())
 		} else {
-			let trusted = match &location {
-				tg::Location::Remote(remote) => session
-					.server
-					.components
-					.remote
-					.get_remote_session(session, &remote.name)
-					.await
-					.map_err(
-						|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
-					)?
-					.trusted(),
-				tg::Location::Local(_) => false,
-			};
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut command_options.tokens,
-					Some(&mut command_options.location),
-					&location,
-					trusted,
-				)?;
-		}
+			location.clone()
+		});
 		state.command.options = command_options;
 		let process_stopper = Stopper::new();
 		let (requests_sender, requests_receiver) = tokio::sync::oneshot::channel::<
@@ -672,7 +636,7 @@ impl Component {
 			async move {
 				let command = match command.node {
 					tg::Either::Left(mut data) => {
-						data.inherit_location_and_tokens(&command.options);
+						data.inherit_location(&command.options);
 						return Ok(*data);
 					},
 					tg::Either::Right(id) => {
@@ -1470,8 +1434,7 @@ impl Component {
 		// Retain the finish request across retries and reconnects without waiting for its response.
 		tangram_server_core::checkpoint!(session.server, "runner.process.control.finish.request")
 			.await;
-		let mut finish_data = data.clone();
-		Self::inherit_process_control_tokens(&mut finish_data, &location);
+		let finish_data = data.clone();
 		let arg = tg::process::control::ClientRequestArg::Finish(
 			tg::process::control::FinishClientRequestArg {
 				data: finish_data,
@@ -1529,8 +1492,7 @@ impl Component {
 		data: &tg::process::Data,
 		location: &tg::Location,
 	) -> tg::Result<Option<tokio::sync::oneshot::Receiver<tg::Result<()>>>> {
-		let mut data = data.clone();
-		Self::inherit_process_control_tokens(&mut data, location);
+		let data = data.clone();
 		let objects = data.command.objects();
 		if objects.is_empty() {
 			let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Command);
@@ -1573,8 +1535,7 @@ impl Component {
 		data: &tg::process::Data,
 		shortcut: bool,
 	) -> tg::Result<Option<tokio::sync::oneshot::Receiver<tg::Result<()>>>> {
-		let mut data = data.clone();
-		Self::inherit_process_control_tokens(&mut data, location);
+		let data = data.clone();
 		let objects = Self::process_control_outcome_objects(&data);
 		if objects.is_empty() {
 			let sync = tg::sync::Id::with_process(id, tg::sync::join::Kind::Outcome);
@@ -1614,62 +1575,16 @@ impl Component {
 		data: &tg::process::Data,
 	) -> Vec<tg::Referent<tg::object::Id>> {
 		let mut objects = Vec::new();
-		if let Some(output) = data.output_with_location_and_tokens() {
-			output.children_with_tokens(&mut objects);
+		if let Some(output) = data.output_with_location() {
+			output.child_referents(&mut objects);
 		}
-		if let Some(tg::Either::Right(error)) = data.error_with_location_and_tokens() {
+		if let Some(tg::Either::Right(error)) = data.error_with_location() {
 			objects.push(error.map(tg::object::Id::Error));
 		}
 		if let Some(log) = &data.log {
 			objects.push(log.clone().map(tg::object::Id::from));
 		}
 		objects
-	}
-
-	fn inherit_process_control_tokens(data: &mut tg::process::Data, destination: &tg::Location) {
-		if !destination.is_remote() {
-			return;
-		}
-		let inherit = |tokens: &mut tg::authorization::Tokens| {
-			let Some(entry) = tokens.get(destination) else {
-				return;
-			};
-			let mut local = tokens.local_authorization().to_vec();
-			local.extend_from_slice(entry);
-			tokens.set_local(local);
-		};
-		inherit(&mut data.command.options.tokens);
-		if let tg::Either::Left(command) = &mut data.command.node {
-			inherit(&mut command.executable.options.tokens);
-			for value in command.args.iter_mut().chain(command.env.values_mut()) {
-				let (tg::command::data::Value::String(value)
-				| tg::command::data::Value::Value(value)) = value;
-				tangram_server_process_common::update_process_value_tokens(
-					value,
-					&mut |tokens, _| {
-						inherit(tokens);
-					},
-				);
-			}
-			if let Some(stdin) = &mut command.stdin {
-				inherit(&mut stdin.options.tokens);
-			}
-		}
-		if let Some(output) = &mut data.output {
-			inherit(&mut output.options.tokens);
-			tangram_server_process_common::update_process_value_tokens(
-				&mut output.node,
-				&mut |tokens, _| {
-					inherit(tokens);
-				},
-			);
-		}
-		if let Some(error) = &mut data.error {
-			inherit(&mut error.options.tokens);
-		}
-		if let Some(log) = &mut data.log {
-			inherit(&mut log.options.tokens);
-		}
 	}
 
 	#[tracing::instrument(name = "process.index", level = "debug", skip_all, fields(process = %arg.id), err(level = "debug"))]
@@ -1836,7 +1751,6 @@ impl Component {
 				id: None,
 				location: Some(location.into()),
 				streams,
-				tokens: tg::authorization::Tokens::default(),
 			};
 			let chunks = futures::stream::once(future::ready(Ok(first)))
 				.chain(tokio_stream::wrappers::ReceiverStream::new(chunks))
@@ -2026,8 +1940,8 @@ impl Component {
 		// Resolve the command before a finish can register its tracked write.
 		command_data.await?;
 
-		let data = data.without_location_and_tokens_except_sync();
-		options.clear_location_and_tokens();
+		let data = data.without_location();
+		options.clear_location();
 		let command_id = data.command.command_id()?;
 		let sandbox = data
 			.sandbox
@@ -2734,7 +2648,6 @@ fn render_args(
 
 fn render_value(value: &tg::Value) -> String {
 	let options = tg::value::print::Options {
-		tokens: true,
 		..Default::default()
 	};
 	value.print(options)

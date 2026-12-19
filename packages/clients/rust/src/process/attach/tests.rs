@@ -27,7 +27,6 @@ impl MockConnection {
 			location: None,
 			outcome: None,
 			process: tg::Either::Right(id.clone()),
-			tokens: tg::authorization::Tokens::default(),
 		};
 		self.output
 			.send(Ok(ServerMessage::Notification(
@@ -52,7 +51,6 @@ async fn header_does_not_wait_for_input_or_process_selection() {
 		open: Vec::new(),
 		process: tg::Either::Right(id.clone()),
 		push: false,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	let (_, mut output) = tokio::time::timeout(
 		Duration::from_secs(5),
@@ -83,7 +81,6 @@ async fn handles_preserve_not_found() {
 		open: Vec::new(),
 		process: tg::Either::Right(tg::process::Id::new()),
 		push: false,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	for instance in handles {
 		let instance = tg::instance::dynamic::Instance::new(instance);
@@ -163,7 +160,6 @@ fn opening_metadata_roundtrips() {
 		open: Vec::new(),
 		process: tg::Either::Right(id.clone()),
 		push: false,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	let json = serde_json::to_value(&arg).unwrap();
 	assert_eq!(json["process"], id.to_string());
@@ -220,7 +216,6 @@ async fn spawn_metadata_uses_native_types() {
 			open: Vec::new(),
 			process: tg::Either::Left(Box::new(arg.clone())),
 			push: false,
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let json = serde_json::to_value(&request).unwrap();
 		assert_eq!(json["process"], serde_json::to_value(&arg).unwrap());
@@ -315,7 +310,6 @@ fn responses_preserve_errors_and_optional_null_outputs() {
 				location: Some("remote:test".parse().unwrap()),
 				outcome: Some(outcome),
 				process: tg::Either::Right(tg::process::Id::new()),
-				tokens: tg::authorization::Tokens::default(),
 			};
 			assert_roundtrip(&ServerNotification::Progress(tg::progress::Event::Output(
 				output,

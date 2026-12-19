@@ -457,7 +457,7 @@ impl Component {
 		graph: &Arc<Mutex<Graph>>,
 		sync: &tg::sync::Id,
 		ids: &[tg::object::Id],
-		nodes: Option<(&[crate::queue::ObjectNode], &[tg::Principal])>,
+		principals: Option<&[tg::Principal]>,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
 		let mut requested = tg::authorization::permission::object::Set::empty();
 		requested.insert(tg::authorization::permission::object::Set::NODE);
@@ -475,10 +475,9 @@ impl Component {
 			ids.iter().enumerate().map(|(index, id)| {
 				(
 					tg::Id::from(id.clone()),
-					nodes.and_then(|(nodes, principals)| {
+					principals.and_then(|principals| {
 						let principal = &principals[index];
-						(principal != &session.context.principal)
-							.then_some((principal, nodes[index].local_tokens.as_slice()))
+						(principal != &session.context.principal).then_some(principal)
 					}),
 				)
 			}),
@@ -607,12 +606,7 @@ impl Component {
 		session: &Session,
 		graph: &Arc<Mutex<Graph>>,
 		sync: &tg::sync::Id,
-		ids: impl IntoIterator<
-			Item = (
-				tg::Id,
-				Option<(&'a tg::Principal, &'a [tg::authorization::Token])>,
-			),
-		>,
+		ids: impl IntoIterator<Item = (tg::Id, Option<&'a tg::Principal>)>,
 		requested: tg::authorization::permission::Set,
 		required: tg::authorization::permission::Set,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
@@ -624,12 +618,10 @@ impl Component {
 		let mut outputs = vec![None; ids.len()];
 		{
 			let graph = graph.lock().unwrap();
-			for (position, (id, tokens)) in ids.iter().enumerate() {
+			for (position, (id, principal)) in ids.iter().enumerate() {
 				// Keep the caller's graph permissions separate from those of another subject.
-				if let Some((principal, tokens)) = tokens {
-					let tokens =
-						tg::authorization::Tokens::with_authorization(tokens.iter().cloned());
-					let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+				if let Some(principal) = principal {
+					let resource = tg::Referent::with_node(id.clone());
 					args.push(((*principal).clone(), resource, requested, None));
 					positions.push(position);
 					continue;
@@ -644,8 +636,8 @@ impl Component {
 					outputs[position] = Some(authorization.permissions);
 					continue;
 				}
-				let tokens = tg::authorization::Tokens::with_authorization(authorization.tokens);
-				let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+
+				let resource = tg::Referent::with_node(id.clone());
 				args.push((session.context.principal.clone(), resource, requested, None));
 				positions.push(position);
 			}
@@ -671,8 +663,8 @@ impl Component {
 		for (position, output) in std::iter::zip(positions, authorization_outputs) {
 			{
 				let permissions = output.permissions;
-				let (id, tokens) = &ids[position];
-				if tokens.is_some() {
+				let (id, principal) = &ids[position];
+				if principal.is_some() {
 					outputs[position] = permissions.contains(required).then_some(permissions);
 					continue;
 				}
@@ -687,8 +679,8 @@ impl Component {
 				}
 			}
 		}
-		for (position, (id, tokens)) in ids.iter().enumerate() {
-			if tokens.is_some() {
+		for (position, (id, principal)) in ids.iter().enumerate() {
+			if principal.is_some() {
 				continue;
 			}
 			let authorization = match id.kind() {

@@ -53,7 +53,6 @@ class OutputObject(TypedDict):
     lease: NotRequired[str | None]
     location: NotRequired[LocationObject | None]
     outcome: NotRequired["Outcome.Data | None"]
-    tokens: NotRequired[dict[str, list[str]] | None]
 
 
 class Arg:

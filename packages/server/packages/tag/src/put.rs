@@ -306,7 +306,7 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 		let mut batch = tangram_index::write::Arg::default();
-		let tokens = arg.tokens.clone();
+
 		let (data, version, groups, permissions) = match self
 			.put_tag_with_transaction(session, transaction, arg, &mut batch)
 			.await?
@@ -329,13 +329,10 @@ impl Component {
 			tg::tag::data::Target::Object(id) => tg::Either::Left(id),
 			tg::tag::data::Target::Process(id) => tg::Either::Right(id),
 		};
-		let resource = tg::Referent::with_node_and_tokens(
-			match &target {
-				tg::Either::Left(id) => tg::Id::from(id.clone()),
-				tg::Either::Right(id) => tg::Id::from(id.clone()),
-			},
-			tokens,
-		);
+		let resource = tg::Referent::with_node(match &target {
+			tg::Either::Left(id) => tg::Id::from(id.clone()),
+			tg::Either::Right(id) => tg::Id::from(id.clone()),
+		});
 		let captures = session
 			.server
 			.components
@@ -666,11 +663,6 @@ impl Component {
 		let client = session.get_region_session(&region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
 		)?;
-		arg.tokens = arg
-			.tokens
-			.for_location(&tg::Location::Local(tg::location::Local {
-				region: Some(region.clone()),
-			}));
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: Some(region.clone()),
@@ -700,9 +692,6 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		arg.tokens = arg
-			.tokens
-			.for_location(&tg::Location::Remote(remote.clone()));
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),

@@ -37,7 +37,6 @@ struct TaskKey {
 	location: tg::Location,
 	metadata: bool,
 	principal: tg::Principal,
-	tokens: tg::authorization::Tokens,
 }
 
 impl Component {
@@ -200,9 +199,8 @@ impl tangram_server_core::object::Component for Component {
 		id: &'a tg::object::Id,
 		metadata: bool,
 		availability: bool,
-		tokens: &'a [tg::authorization::Token],
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>> {
-		self.try_get_object_local(session, id, metadata, availability, tokens, None, true)
+		self.try_get_object_local(session, id, metadata, availability, None, true)
 			.boxed()
 	}
 
@@ -222,9 +220,8 @@ impl tangram_server_core::object::Component for Component {
 		regions: &'a [String],
 		metadata: bool,
 		availability: bool,
-		tokens: &'a tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>> {
-		self.try_get_object_regions(session, id, regions, metadata, availability, tokens)
+		self.try_get_object_regions(session, id, regions, metadata, availability)
 			.boxed()
 	}
 
@@ -235,9 +232,8 @@ impl tangram_server_core::object::Component for Component {
 		remotes: &'a [tangram_server_core::location::Remote],
 		metadata: bool,
 		availability: bool,
-		tokens: &'a tg::authorization::Tokens,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>> {
-		self.try_get_object_remotes(session, id, remotes, metadata, availability, tokens)
+		self.try_get_object_remotes(session, id, remotes, metadata, availability)
 			.boxed()
 	}
 

@@ -17,13 +17,13 @@ let path = artifact {
 		}
 	}
 }
-let first = tg checkin --no-tokens --watch $path | referent node
+let first = tg checkin --watch $path | referent node
 
 # Hold a watched checkin after snapshotting the watch while writing and deleting files in the ignored directory.
 let snapshot_watch = tg checkpoint watch checkin.watch.snapshot | from json | get watch
 let checkin = job spawn {
 	let job_id = job id
-	let output = tg checkin --no-tokens --watch $path | complete
+	let output = tg checkin --watch $path | complete
 	$output | job send --tag $job_id 0
 }
 tg checkpoint wait checkin.watch.snapshot $snapshot_watch | ignore
@@ -47,14 +47,14 @@ let event = checkpoint watch watch.event --params { path: $gitignore }
 checkpoint wait $event | ignore
 checkpoint unwatch $event
 
-let after = tg checkin --no-tokens --watch $path | referent node
-let cold = tg checkin --no-tokens --no-watch $path | referent node
+let after = tg checkin --watch $path | referent node
+let cold = tg checkin --no-watch $path | referent node
 assert ($after != $first) "unignoring target/ should change the artifact"
 assert equal $after $cold "the watched checkin after editing .gitignore should match a cold checkin"
 
 # Editing .gitignore back to ignore target/ evicts the previously cached nested subtree.
 "target/" | save --force $gitignore
-let reignored = tg checkin --no-tokens --watch $path | referent node
-let reignored_cold = tg checkin --no-tokens --no-watch $path | referent node
+let reignored = tg checkin --watch $path | referent node
+let reignored_cold = tg checkin --no-watch $path | referent node
 assert equal $reignored $reignored_cold "re-ignoring a previously cached directory should match a cold checkin"
 assert equal $reignored $first "re-ignoring target/ should restore the original artifact"

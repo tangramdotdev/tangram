@@ -26,7 +26,7 @@ let start = checkpoint watch process.spawn.start.index
 let ended = checkpoint watch process.spawn.boot.ended
 let spawn = job spawn {
 	let job_id = job id
-	let output = tg spawn --no-tokens --wait $second | complete
+	let output = tg spawn --wait $second | complete
 	$output | job send --tag $job_id 0
 }
 checkpoint wait $start | ignore

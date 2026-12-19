@@ -12,7 +12,7 @@ impl Project {
 			let output = service
 				.provide_completion(
 					context,
-					&self.uri(&arg.module),
+					&Self::uri(&arg.module),
 					position(arg.position),
 					None,
 				)
@@ -53,7 +53,7 @@ impl Project {
 					let output = service
 						.provide_completion(
 							context,
-							&self.uri(&arg.module),
+							&Self::uri(&arg.module),
 							position(arg.position),
 							None,
 						)

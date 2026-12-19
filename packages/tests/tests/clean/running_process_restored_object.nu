@@ -22,12 +22,12 @@ let path = artifact { tangram.ts: $module }
 
 # Store the object, and create the process within the time to touch of the object's touch.
 let contents = random chars
-let object = tg put --no-tokens $"tg.file\(($contents | to json --raw)\)" | referent node
+let object = tg put $"tg.file\(($contents | to json --raw)\)" | referent node
 tg index
 advance_time $local 30min
 
 # Spawn the process, and wait for it to store the object again.
-let process = tg spawn --no-tokens --sandbox --mount $'($directory):($directory)' $path --arg-string $contents | str trim
+let process = tg spawn --sandbox --mount $'($directory):($directory)' $path --arg-string $contents | str trim
 success (timeout 60s sh -c 'echo started > "$1"' sh $started | complete) 'the process should store the object'
 
 # Clean while the process runs, and then let it return the object.

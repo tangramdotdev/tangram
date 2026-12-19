@@ -111,7 +111,6 @@ pub struct State {
 	pub archive: Option<Archive>,
 	pub authentication_tokens: Tokens,
 	pub authorization_cache: authorization::cache::Cache,
-	pub authorization_tokens: Tokens,
 	pub cache: Cache,
 	pub checkpoints: Option<Arc<checkpoint::State>>,
 	pub clock: Clock,
@@ -187,8 +186,8 @@ pub enum Shutdown {
 }
 
 pub struct Tokens {
-	pub previous_secrets: BTreeMap<u64, tg::authorization::Secret>,
-	pub secret: Option<tg::authorization::Secret>,
+	pub previous_secrets: BTreeMap<u64, tg::authentication::Secret>,
+	pub secret: Option<tg::authentication::Secret>,
 }
 
 impl Owned {
@@ -351,7 +350,7 @@ impl Server {
 impl Tokens {
 	/// Get the secret with the given ID that verifies tokens, which is either the signing secret or one of the previous secrets.
 	#[must_use]
-	pub fn verification_secret(&self, id: u64) -> Option<&tg::authorization::Secret> {
+	pub fn verification_secret(&self, id: u64) -> Option<&tg::authentication::Secret> {
 		self.secret
 			.as_ref()
 			.filter(|secret| secret.id == id)
@@ -414,7 +413,7 @@ async fn load_token_secrets(
 				None => load_or_create_token_secret(config, path).await?,
 			};
 			let secret =
-				tg::authorization::Secret::from_slice(config.id, config.algorithm, &bytes)?;
+				tg::authentication::Secret::from_slice(config.id, config.algorithm, &bytes)?;
 			Some(secret)
 		},
 		None => None,
@@ -428,7 +427,7 @@ async fn load_token_secrets(
 			|error| tg::error!(!error, path = %config.path.display(), "failed to read the previous secret"),
 		)?;
 		let previous_secret =
-			tg::authorization::Secret::from_slice(config.id, config.algorithm, &bytes)?;
+			tg::authentication::Secret::from_slice(config.id, config.algorithm, &bytes)?;
 		let duplicate = secret.as_ref().is_some_and(|secret| secret.id == config.id);
 		if duplicate
 			|| previous_secrets
@@ -443,7 +442,6 @@ async fn load_token_secrets(
 		previous_secrets,
 		secret,
 	};
-
 	Ok(tokens)
 }
 
@@ -463,7 +461,7 @@ async fn load_or_create_token_secret(
 	}
 
 	// Publish a complete secret while the server holds the directory lock.
-	let secret = tg::authorization::Secret::generate(config.id, config.algorithm);
+	let secret = tg::authentication::Secret::generate(config.id, config.algorithm);
 	let directory = path.parent().unwrap();
 	let temp_path = directory.join("tmp").join(uuid::Uuid::now_v7().to_string());
 	let mut file = tokio::fs::OpenOptions::new()

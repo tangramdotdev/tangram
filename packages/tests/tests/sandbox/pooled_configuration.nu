@@ -51,12 +51,12 @@ for backend in $backends {
 			let checkpoint = checkpoint watch runner.sandbox.pool.take
 			let job = job spawn {
 				let job_id = job id
-				tg sandbox create --no-tokens --no-ttl --cpu-min 0.25 --cpu $bounds.cpu --memory-min 33554432 --memory $bounds.memory --hostname configured --mount $'($source):/target,ro' --mount $'($source):/etc,ro' ...$mounts ...$network | job send --tag $job_id 0
+				tg sandbox create --no-ttl --cpu-min 0.25 --cpu $bounds.cpu --memory-min 33554432 --memory $bounds.memory --hostname configured --mount $'($source):/target,ro' --mount $'($source):/etc,ro' ...$mounts ...$network | job send --tag $job_id 0
 			}
 			checkpoint pass $checkpoint | ignore
 			checkpoint unwatch $checkpoint
 			let sandbox = job recv --tag $job | referent node
-			let output = tg run --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c $script | complete
+			let output = tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c $script | complete
 			success $output 'the configured sandbox should run a workload'
 			let network = if $connected { 'connected' } else { 'isolated' }
 			assert equal $output.stdout $"configured\n($bounds.cpu)\nhello\n($network)\n"
@@ -64,9 +64,9 @@ for backend in $backends {
 			assert equal (^uname -n | str trim) $hostname
 
 			# The requested memory maximum applies to processes in the claimed sandbox.
-			let process = tg spawn --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'export PATH=/usr/bin:/bin; dd if=/dev/zero of=/dev/null bs=402653184 count=1' | referent node
+			let process = tg spawn $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'export PATH=/usr/bin:/bin; dd if=/dev/zero of=/dev/null bs=402653184 count=1' | referent node
 			let output = tg wait $process | from json
-			let error = tg get --depth inf --no-tokens $output.error
+			let error = tg get --depth inf $output.error
 			assert ($error | str contains 'the sandbox exceeded its memory max')
 			tg sandbox destroy $sandbox | complete | ignore
 			tg sandbox wait $sandbox | ignore

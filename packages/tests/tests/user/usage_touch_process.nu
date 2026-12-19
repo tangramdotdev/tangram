@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Touching another user's process with a token for the process charges the toucher for the process.
+# Touching another user's process charges the toucher for the process.
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } },
@@ -19,7 +19,8 @@ tg index
 let alice_usage = tg --token $alice.token user usage | from json
 assert ($alice_usage.process_count > 0) "the build should charge Alice for its process"
 
-# Eve touches the process with Alice's token.
+tg --token $alice.token grant $eve.user.id process_parent ($referent | referent node)
+tg index --database
 tg --token $eve.token process touch $referent
 tg index
 

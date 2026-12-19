@@ -201,12 +201,12 @@ fn object(input: &mut Input) -> ModalResult<tg::Object> {
 			("tg", whitespace, ".", whitespace),
 			alt((blob, directory, file, symlink, graph, command, error)),
 		),
-		object_id_with_token,
+		object_referent,
 	))
 	.parse_next(input)
 }
 
-fn object_id_with_token(input: &mut Input) -> ModalResult<tg::Object> {
+fn object_referent(input: &mut Input) -> ModalResult<tg::Object> {
 	repeat::<_, _, (), _, _>(
 		1..,
 		alt((
@@ -1573,7 +1573,6 @@ fn parse_referent_options(map: &tg::value::Map) -> tg::Result<tg::referent::Opti
 		path,
 		store,
 		tag,
-		tokens: tg::authorization::Tokens::default(),
 	})
 }
 
@@ -1884,7 +1883,7 @@ fn whitespace(input: &mut Input) -> ModalResult<()> {
 
 #[cfg(test)]
 mod tests {
-	use {indoc::indoc, std::collections::BTreeMap};
+	use indoc::indoc;
 
 	// The id parser parses a generated sandbox id and preserves its kind.
 	#[test]
@@ -1894,89 +1893,6 @@ mod tests {
 		let mut input = super::Input::new(&string);
 		let value = super::id(&mut input).expect("failed to parse the sandbox id");
 		assert_eq!(value.kind(), crate::id::Kind::Sandbox);
-	}
-
-	// The value parser preserves object tokens in bare object ids.
-	#[test]
-	fn parse_object_id_with_token() {
-		let id = crate::object::Id::new(crate::object::Kind::File, &bytes::Bytes::new());
-		let secret =
-			crate::authorization::Secret::generate(0, crate::authorization::Algorithm::Blake3);
-		let body = crate::authorization::Body {
-			expires_at: 20,
-			permissions: vec![crate::authorization::Permission::Object(
-				crate::authorization::permission::object::Permission::Subtree,
-			)],
-			resource: id.clone().into(),
-			root: None,
-			subject: None,
-			sync: None,
-		};
-		let token = crate::authorization::Token::sign(body, &secret).unwrap();
-		let tgon = crate::Referent::with_node_and_local_tokens(id.clone(), Some(token.clone()))
-			.to_string();
-
-		let value = super::parse(&tgon).unwrap();
-		let options = crate::value::print::Options {
-			tokens: true,
-			..Default::default()
-		};
-		assert_eq!(value.print(options), tgon);
-		let object = value.try_unwrap_object().unwrap();
-
-		assert_eq!(object.id(), id);
-		assert_eq!(
-			object.state().tokens().local_authorization(),
-			std::slice::from_ref(&token)
-		);
-	}
-
-	// The value parser preserves multiple per-location tokens in nested values.
-	#[test]
-	fn parse_object_ids_with_tokens() {
-		let id = crate::object::Id::new(crate::object::Kind::File, &bytes::Bytes::new());
-		let body = crate::authorization::Body {
-			expires_at: i64::MAX,
-			permissions: vec![crate::authorization::Permission::Object(
-				crate::authorization::permission::object::Permission::Subtree,
-			)],
-			resource: id.clone().into(),
-			root: None,
-			subject: None,
-			sync: None,
-		};
-		let local_key =
-			crate::authorization::Secret::generate(0, crate::authorization::Algorithm::Blake3);
-		let local_token = crate::authorization::Token::sign(body.clone(), &local_key).unwrap();
-		let remote_key =
-			crate::authorization::Secret::generate(0, crate::authorization::Algorithm::Blake3);
-		let remote_token = crate::authorization::Token::sign(body, &remote_key).unwrap();
-		let local = crate::Location::Local(crate::location::Local::default());
-		let remote = crate::Location::Remote(crate::location::Remote {
-			name: "production".into(),
-			region: None,
-		});
-		let mut tokens = crate::authorization::Tokens::default();
-		tokens.insert_authorization(local, local_token);
-		tokens.insert_authorization(remote, remote_token);
-		let referent = crate::Referent::with_node_and_tokens(id, tokens);
-		let object = crate::Object::with_referent(referent);
-		let value = crate::Value::Map(BTreeMap::from([
-			(
-				"array".into(),
-				crate::Value::Array(vec![crate::Value::Object(object.clone())]),
-			),
-			("object".into(), crate::Value::Object(object)),
-		]));
-		let options = crate::value::print::Options {
-			tokens: true,
-			..Default::default()
-		};
-		let tgon = value.print(options);
-
-		let parsed = super::parse(&tgon).unwrap();
-
-		assert_eq!(parsed.to_data(), value.to_data());
 	}
 
 	// The value parser parses a large, realistic tgon document with nested mutations, templates, and placeholders.

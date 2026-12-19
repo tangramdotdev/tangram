@@ -30,7 +30,7 @@ let reply = checkpoint watch scheduler.response.publish --token $root --url $sch
 let url = $api.url
 let create = job spawn {
 	let id = job id
-	tg --url $url --token $root sandbox create --no-tokens | complete | job send --tag $id 0
+	tg --url $url --token $root sandbox create | complete | job send --tag $id 0
 }
 checkpoint wait $reply | ignore
 

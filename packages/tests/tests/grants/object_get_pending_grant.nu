@@ -7,14 +7,14 @@ let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
 let alice = tg login --verbose --name alice | from json
-let object = tg --token $root_token put --no-tokens 'tg.directory({})' | referent node
+let object = tg --token $root_token put 'tg.directory({})' | referent node
 let expected = tg --token $root_token object get --bytes $object | into binary
 tg --token $root_token index --database
 
 # Hold the metadata update after the file reaches the index.
 let batch = checkpoint watch indexer.update.storage_and_metadata.batch --token $root_token
 checkpoint wait $batch | ignore
-tg --token $root_token put --no-tokens 'tg.file("unrelated")' | ignore
+tg --token $root_token put 'tg.file("unrelated")' | ignore
 tg --token $root_token index --no-updates
 
 # Hold permission derivation so only the direct grant can authorize the read.

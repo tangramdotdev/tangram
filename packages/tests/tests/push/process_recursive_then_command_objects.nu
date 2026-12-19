@@ -24,7 +24,7 @@ def test [path: string, ...args] {
 	tg remote put default $remote.url
 
 	# Build the module.
-	let process_id = tg build --no-tokens --detach $path | referent node
+	let process_id = tg build --detach $path | referent node
 
 	# Wait for the process to finish.
 	tg wait $process_id
@@ -38,14 +38,14 @@ def test [path: string, ...args] {
 	tg push "--process-children" ...$args $process_id
 
 	# Confirm the process is on the remote and the same.
-	let local_process = tg get $process_id --no-tokens --pretty
-	let remote_process = tg --url $remote.url get $process_id --no-tokens --pretty
+	let local_process = tg get $process_id --pretty
+	let remote_process = tg --url $remote.url get $process_id --pretty
 	assert equal $local_process $remote_process
 
 	# Confirm output is present.
 	if (($output.output.node | describe) | str starts-with 'record') {
 		if $output.output.node.kind == "object" {
-			tg --url $remote.url get $output.output.node.value --no-tokens --pretty
+			tg --url $remote.url get $output.output.node.value --pretty
 		}
 	}
 
@@ -74,7 +74,7 @@ def test [path: string, ...args] {
 
 	# For each of the commands, confirm that they are present.
 	for command in $commands {
-		tg --url $remote.url get $command --no-tokens --pretty
+		tg --url $remote.url get $command --pretty
 	}
 }
 

@@ -14,10 +14,8 @@ success $output
 let group = $output.stdout | from json
 assert equal $group.id $remote_group.id
 assert (($group | get --optional location) == null) "remote get should not print a location to stdout"
-assert (($group | get --optional tokens) == null) "remote get should not print tokens to stdout"
 assert equal ($output.stderr | lines | length) 1 "remote get should print only the resolved referent as info"
 assert ($output.stderr | str contains "location=remote") "the resolved referent should include its location"
-assert ($output.stderr | str contains "tokens") "the resolved referent should include its tokens"
 
 let pid = server_pid $remote.directory
 kill --signal 2 $pid
@@ -28,7 +26,5 @@ success $output
 let cached = $output.stdout | from json
 assert equal $cached.id $remote_group.id
 assert (($cached | get --optional location) == null) "cached get should not print a location to stdout"
-assert (($cached | get --optional tokens) == null) "cached get should not print tokens to stdout"
 assert equal ($output.stderr | lines | length) 1 "cached get should print only the resolved referent as info"
 assert ($output.stderr | str contains "location=remote") "the cached referent should include its location"
-assert ($output.stderr | str contains "tokens") "the cached referent should include its tokens"

@@ -13,7 +13,7 @@ impl Index {
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		args: &[tangram_index::permission::get::Arg],
-	) -> tg::Result<ControlFlow<Vec<Vec<tg::authorization::Permission>>, fdb::FdbError>> {
+	) -> tg::Result<ControlFlow<Vec<tangram_index::permission::get::Output>, fdb::FdbError>> {
 		// Get the permissions of each subject on each resource.
 		let results = futures::future::try_join_all(args.iter().map(|arg| async move {
 			let entries = crate::propagate!(
@@ -25,7 +25,15 @@ impl Index {
 				)
 				.await
 			);
+			let expires_at = entries
+				.iter()
+				.filter_map(|entry| entry.effective_expires_at()?.timestamp())
+				.min();
 			let permissions = entries.into_iter().map(|entry| entry.permission).collect();
+			let permissions = tangram_index::permission::get::Output {
+				expires_at,
+				permissions,
+			};
 			Ok::<_, tg::Error>(ControlFlow::Break(permissions))
 		}))
 		.await?;

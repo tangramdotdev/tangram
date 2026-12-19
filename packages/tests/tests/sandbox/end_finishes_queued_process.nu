@@ -32,14 +32,14 @@ for command in [stop destroy] {
 	let finish = tg --url $remote.url --token $root_token build $'($id)#exit' | str trim
 
 	# Create a sandbox, and spawn a process that keeps it started.
-	let sandbox = tg --url $remote.url --token $root_token sandbox create --wait --no-tokens | referent node
-	tg --url $remote.url --token $root_token spawn --no-tokens $'--sandbox=($sandbox)' $loop | ignore
+	let sandbox = tg --url $remote.url --token $root_token sandbox create --wait | referent node
+	tg --url $remote.url --token $root_token spawn $'--sandbox=($sandbox)' $loop | ignore
 
 	# Spawn a second process in the sandbox, and hold the scheduler after it records the process and before it sends the process to the sandbox's runner.
 	let request = checkpoint watch scheduler.process.spawn --params { sandbox: $sandbox } --token $root_token --url $remote.url
 	let url = $remote.url
 	job spawn {
-		tg --url $url --token $root_token spawn --no-tokens $'--sandbox=($sandbox)' $finish | complete | ignore
+		tg --url $url --token $root_token spawn $'--sandbox=($sandbox)' $finish | complete | ignore
 	}
 	checkpoint wait $request | ignore
 	tg --url $remote.url --token $root_token index

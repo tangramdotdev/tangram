@@ -15,7 +15,7 @@ let path = artifact {
 		export default function () { return "hello"; }
 	'
 }
-let id = tg --url $local.url checkin --no-tokens $path | referent node
+let id = tg --url $local.url checkin $path | referent node
 
 def index_background [url: string] {
 	job spawn {

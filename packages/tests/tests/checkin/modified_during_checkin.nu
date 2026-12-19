@@ -19,7 +19,7 @@ let directory = $path | path join directory
 let copy = checkpoint watch checkin.checkout.copy --params { path: $directory }
 let checkin = job spawn {
 	let job_id = job id
-	let output = tg checkin --no-watch --no-tokens $directory | complete
+	let output = tg checkin --no-watch $directory | complete
 	$output | job send --tag $job_id 0
 }
 let hit = checkpoint wait $copy
@@ -31,5 +31,5 @@ failure $output "the checkin of a file that is modified during the checkin shoul
 assert ($output.stderr | str contains 'the file was modified during the checkin')
 
 # A checkin of the modified file succeeds.
-let output = tg checkin --no-watch --no-tokens $directory | complete
+let output = tg checkin --no-watch $directory | complete
 success $output "the checkin of the modified file should succeed"

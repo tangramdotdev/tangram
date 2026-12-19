@@ -12,7 +12,7 @@ for name in ['.DS_Store' 'tangram.lock' 'main.tg.ts.lock' 'main.tgi.ts.lock'] {
 		main.tg.ts: $import
 		$name: 'a'
 	}
-	let output = tg checkin --no-tokens --no-lock ($path | path join main.tg.ts) | complete
+	let output = tg checkin --no-lock ($path | path join main.tg.ts) | complete
 	failure $output $'the checkin of a module that imports ($name) should fail'
 	assert ($output.stderr | str contains 'cannot depend on an ignored path')
 
@@ -21,7 +21,7 @@ for name in ['.DS_Store' 'tangram.lock' 'main.tg.ts.lock' 'main.tgi.ts.lock'] {
 		tangram.ts: $import
 		$name: 'a'
 	}
-	let output = tg checkin --no-tokens --no-lock $path | complete
+	let output = tg checkin --no-lock $path | complete
 	failure $output $'the checkin of a package that imports ($name) should fail'
 	assert ($output.stderr | str contains 'cannot depend on an ignored path')
 }

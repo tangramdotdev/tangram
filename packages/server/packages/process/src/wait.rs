@@ -50,13 +50,7 @@ impl Component {
 	{
 		let mut process = process.clone();
 		if self
-			.try_resolve_process(
-				session,
-				&mut process,
-				&mut arg.location,
-				Some(&mut arg.tokens),
-				&[],
-			)
+			.try_resolve_process(session, &mut process, &mut arg.location, &[])
 			.await?
 			.is_none()
 		{
@@ -192,13 +186,13 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
-		let tokens = arg.tokens.local_authorization().to_vec();
+
 		let local = tg::Location::Local(tg::location::Local::default());
 
 		// Wait for the local process without a search.
 		if current
 			&& let Some(future) = self
-				.try_wait_process_local(session, id, tokens.clone(), false)
+				.try_wait_process_local(session, id, false)
 				.await
 				.map_err(|error| tg::error!(!error, %id, "failed to wait for the process"))?
 		{
@@ -211,7 +205,7 @@ impl Component {
 				return Ok(None);
 			}
 			let future = self
-				.try_wait_process_local(session, id, tokens, true)
+				.try_wait_process_local(session, id, true)
 				.await
 				.map_err(|error| tg::error!(!error, %id, "failed to wait for the process"))?;
 			Ok(future.map(|future| (future, local)))
@@ -219,13 +213,7 @@ impl Component {
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
 				&& let Some((future, region)) = self
-					.try_wait_process_regions(
-						session,
-						&process,
-						arg.lease,
-						arg.tokens.clone(),
-						&local.regions,
-					)
+					.try_wait_process_regions(session, &process, arg.lease, &local.regions)
 					.await
 					.map_err(
 						|error| tg::error!(!error, %id, "failed to wait for the process in another region"),
@@ -236,13 +224,7 @@ impl Component {
 				return Ok(Some((future, location)));
 			}
 			let output = self
-				.try_wait_process_remotes(
-					session,
-					&process,
-					arg.lease,
-					arg.tokens.clone(),
-					&locations.remotes,
-				)
+				.try_wait_process_remotes(session, &process, arg.lease, &locations.remotes)
 				.await
 				.map_err(
 					|error| tg::error!(!error, %id, "failed to wait for the process on the remote"),
@@ -282,13 +264,7 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
 		if let Some(local) = &locations.local
 			&& let Some((future, _)) = self
-				.try_wait_process_regions(
-					session,
-					process,
-					arg.lease,
-					arg.tokens.clone(),
-					&local.regions,
-				)
+				.try_wait_process_regions(session, process, arg.lease, &local.regions)
 				.await
 				.map_err(
 					|error| tg::error!(!error, %process, "failed to wait for the process in another region"),
@@ -296,13 +272,7 @@ impl Component {
 			return Ok(Some(future));
 		}
 		let Some((future, _)) = self
-			.try_wait_process_remotes(
-				session,
-				process,
-				arg.lease,
-				arg.tokens.clone(),
-				&locations.remotes,
-			)
+			.try_wait_process_remotes(session, process, arg.lease, &locations.remotes)
 			.await
 			.map_err(
 				|error| tg::error!(!error, %process, "failed to wait for the process on the remote"),
@@ -332,7 +302,7 @@ impl Component {
 		requested.insert(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS);
 		requested.insert(tg::authorization::permission::process::Set::NODE_OUTPUT_OBJECTS);
 		let Some(tg::authorization::permission::Set::Process(permissions)) = self
-			.authorize_process_runner(session, id, &arg.tokens, requested)
+			.authorize_process_runner(session, id, requested)
 			.await?
 		else {
 			return Ok(None);
@@ -368,12 +338,8 @@ impl Component {
 						if !process.data.status.is_finished() {
 							return Ok(None);
 						}
-						let outcome = Self::create_process_outcome_data(
-							session,
-							&process.data,
-							permissions,
-							false,
-						)?;
+						let outcome =
+							Self::create_process_outcome_data(&process.data, permissions)?;
 						Ok(Some(outcome))
 					})
 					.transpose()?;
@@ -389,14 +355,8 @@ impl Component {
 					return future.await;
 				};
 				if let Some(mut outcome) = outcome {
-					Self::add_tokens_to_process_outcome(
-						session,
-						id,
-						permissions,
-						None,
-						&mut outcome,
-					)
-					.await?;
+					Self::cache_process_outcome_permissions(session, id, permissions, &outcome)
+						.await?;
 					// The runner has the outcome locally, but the process still belongs to its original location.
 					if runner.location.is_remote() {
 						let location = tg::Location::Local(tg::location::Local::default());
@@ -404,8 +364,7 @@ impl Component {
 							session,
 							&mut outcome,
 							&location,
-							false,
-						)?;
+						);
 					}
 					return Ok(Some(outcome));
 				}
@@ -416,107 +375,38 @@ impl Component {
 	}
 
 	fn create_process_outcome_data(
-		session: &Session,
 		data: &tg::process::Data,
 		permissions: tg::authorization::permission::process::Set,
-		retain_stored_sync: bool,
 	) -> tg::Result<tg::process::outcome::Data> {
 		let exit = data
 			.exit
 			.ok_or_else(|| tg::error!("expected the exit to be set"))?;
 		let mut outcome = tg::process::outcome::Data {
 			checksum: data.checksum.actual.clone(),
-			error: data.error_with_location_and_tokens(),
+			error: data.error_with_location(),
 			exit,
-			output: data.output_with_location_and_tokens(),
+			output: data.output_with_location(),
 		};
 
-		outcome.error = outcome.error.map(|error| match error {
-			tg::Either::Left(mut error) => {
-				if permissions
-					.contains(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS)
-				{
-					tangram_server_process_common::update_process_error_tokens(
-						&mut error,
-						&mut |tokens, id| {
-							Self::retain_wait_object_tokens(
-								session,
-								tokens,
-								id,
-								retain_stored_sync,
-							);
-						},
-					);
-					tg::Either::Left(error)
-				} else {
-					tg::Either::Left(error.without_location_and_tokens())
-				}
-			},
-			tg::Either::Right(mut error) => {
-				if permissions
-					.contains(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS)
-				{
-					Self::retain_wait_object_tokens(
-						session,
-						&mut error.options.tokens,
-						&error.node.clone().into(),
-						retain_stored_sync,
-					);
-				} else {
-					error.options.clear_location_and_tokens();
-				}
-				tg::Either::Right(error)
-			},
-		});
-		outcome.output = outcome.output.map(|mut value| {
-			if permissions
-				.contains(tg::authorization::permission::process::Set::NODE_OUTPUT_OBJECTS)
-			{
-				tangram_server_process_common::update_process_value_tokens(
-					&mut value,
-					&mut |tokens, id| {
-						Self::retain_wait_object_tokens(session, tokens, id, retain_stored_sync);
-					},
-				);
-				value
-			} else {
-				value.without_location_and_tokens()
-			}
-		});
-
-		Ok(outcome)
-	}
-
-	pub(super) fn retain_wait_object_tokens(
-		session: &Session,
-		tokens: &mut tg::authorization::Tokens,
-		id: &tg::object::Id,
-		retain_sync: bool,
-	) {
-		// An inherited authorization token can cover objects outside this result, and foreign local tokens must not be retained.
-		let original = std::mem::take(tokens);
-		for (location, entry) in original.iter() {
-			for token in entry {
-				if token.body.resource == tg::Id::from(id.clone())
-					&& (token.body.sync.is_none() || retain_sync)
-					&& (!location.is_local()
-						|| session
-							.server
-							.components
-							.authorization
-							.verify_token(session, token))
-				{
-					tokens.insert_authorization(location.clone(), token.clone());
-				}
-			}
+		if !permissions.contains(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS) {
+			outcome.error = outcome.error.map(|error| match error {
+				tg::Either::Left(error) => tg::Either::Left(error.without_location()),
+				tg::Either::Right(mut error) => {
+					error.options.clear_location();
+					tg::Either::Right(error)
+				},
+			});
 		}
+		if !permissions.contains(tg::authorization::permission::process::Set::NODE_OUTPUT_OBJECTS) {
+			outcome.output = outcome.output.map(tg::value::Data::without_location);
+		}
+		Ok(outcome)
 	}
 
 	pub(super) async fn try_wait_process_local(
 		&self,
 		session: &Session,
 		id: &tg::process::Id,
-		tokens: Vec<tg::authorization::Token>,
 		exhaustive: bool,
 	) -> tg::Result<Option<BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>>>
 	{
@@ -531,7 +421,6 @@ impl Component {
 			.try_get_process_observation_local_with_permissions(
 				session,
 				id,
-				&tokens,
 				deadline,
 				requested,
 				exhaustive,
@@ -541,7 +430,7 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let expires_at = observation.expires_at;
+
 		let permissions = observation.permissions;
 
 		// Read the process again in the stream if its status changed during the read.
@@ -558,16 +447,8 @@ impl Component {
 					break process;
 				}
 			};
-			let mut outcome =
-				Self::create_process_outcome_data(&session, &process, permissions, true)?;
-			Self::add_tokens_to_process_outcome(
-				&session,
-				&id,
-				permissions,
-				expires_at,
-				&mut outcome,
-			)
-			.await?;
+			let outcome = Self::create_process_outcome_data(&process, permissions)?;
+			Self::cache_process_outcome_permissions(&session, &id, permissions, &outcome).await?;
 			Ok(Some(outcome))
 		};
 
@@ -579,7 +460,6 @@ impl Component {
 		session: &Session,
 		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
 		lease: Option<tg::process::Lease>,
-		tokens: tg::authorization::Tokens,
 		regions: &[String],
 	) -> tg::Result<
 		Option<(
@@ -589,9 +469,7 @@ impl Component {
 	> {
 		let mut futures = regions
 			.iter()
-			.map(|region| {
-				self.try_wait_process_region(session, process, lease, tokens.clone(), region)
-			})
+			.map(|region| self.try_wait_process_region(session, process, lease, region))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -617,7 +495,6 @@ impl Component {
 		session: &Session,
 		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
 		lease: Option<tg::process::Lease>,
-		tokens: tg::authorization::Tokens,
 		region: &str,
 	) -> tg::Result<
 		Option<(
@@ -634,11 +511,10 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
 		});
-		let tokens = tokens.for_location(&location);
+
 		let arg = tg::process::wait::Arg {
 			lease,
 			location: Some(location.clone().into()),
-			tokens,
 		};
 		let Some(future) = client.try_wait_process_future(process, arg).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to wait for the process"),
@@ -646,12 +522,8 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let future = Self::update_wait_process_referents_for_location(
-			session,
-			future.boxed(),
-			location,
-			false,
-		);
+		let future =
+			Self::update_wait_process_referents_for_location(session, future.boxed(), location);
 		Ok(Some((future, region.to_owned())))
 	}
 
@@ -660,7 +532,6 @@ impl Component {
 		session: &Session,
 		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
 		lease: Option<tg::process::Lease>,
-		tokens: tg::authorization::Tokens,
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<
 		Option<(
@@ -670,9 +541,7 @@ impl Component {
 	> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| {
-				self.try_wait_process_remote(session, process, lease, tokens.clone(), remote)
-			})
+			.map(|remote| self.try_wait_process_remote(session, process, lease, remote))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -698,7 +567,6 @@ impl Component {
 		session: &Session,
 		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
 		lease: Option<tg::process::Lease>,
-		tokens: tg::authorization::Tokens,
 		remote: &tangram_server_core::location::Remote,
 	) -> tg::Result<
 		Option<(
@@ -715,12 +583,12 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		let location = tg::Location::Remote(tg::location::Remote {
 			name: remote.name.clone(),
 			region: None,
 		});
-		let tokens = tokens.for_location(&location);
+
 		let arg = tg::process::wait::Arg {
 			lease,
 			location: Some(tg::location::Arg(vec![
@@ -728,7 +596,6 @@ impl Component {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens,
 		};
 		let Some(future) = client.try_wait_process_future(process, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to wait for the process"),
@@ -736,12 +603,8 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let future = Self::update_wait_process_referents_for_location(
-			session,
-			future.boxed(),
-			location,
-			trusted,
-		);
+		let future =
+			Self::update_wait_process_referents_for_location(session, future.boxed(), location);
 		Ok(Some((future, remote.clone())))
 	}
 
@@ -749,13 +612,12 @@ impl Component {
 		session: &Session,
 		future: BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>,
 		location: tg::Location,
-		trusted: bool,
 	) -> BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>> {
 		let session = session.clone();
 		async move {
 			let mut outcome = future.await?;
 			if let Some(outcome) = &mut outcome {
-				Self::update_outcome_referents_for_location(&session, outcome, &location, trusted)?;
+				Self::update_outcome_referents_for_location(&session, outcome, &location);
 			}
 			Ok(outcome)
 		}
@@ -766,8 +628,7 @@ impl Component {
 		session: &Session,
 		outcome: &mut tg::process::outcome::Data,
 		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
+	) {
 		if let Some(error) = &mut outcome.error {
 			match error {
 				tg::Either::Left(error) => {
@@ -775,22 +636,10 @@ impl Component {
 						.server
 						.components
 						.authorization
-						.update_error_data_referents_for_location(
-							session, error, location, trusted,
-						)?;
+						.update_error_data_referents_for_location(error, location);
 				},
 				tg::Either::Right(error) => {
-					session
-						.server
-						.components
-						.authorization
-						.update_tokens_and_location(
-							session,
-							&mut error.options.tokens,
-							Some(&mut error.options.location),
-							location,
-							trusted,
-						)?;
+					error.options.location = Some(location.clone());
 				},
 			}
 		}
@@ -799,9 +648,8 @@ impl Component {
 				.server
 				.components
 				.authorization
-				.update_value_data_referents_for_location(session, value, location, trusted)?;
+				.update_value_data_referents_for_location(value, location);
 		}
-		Ok(())
 	}
 
 	pub(super) fn attach_wait_process_guard(

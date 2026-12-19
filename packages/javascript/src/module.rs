@@ -82,20 +82,6 @@ pub(crate) async fn preload(arg: Arg) -> tg::Result<Output> {
 	Ok(output)
 }
 
-/// Get the backing object resource of a module, if any.
-pub(crate) fn resource(module: &tg::module::Data) -> Option<tg::Id> {
-	match &module.referent.node {
-		tg::module::data::Source::Edge(tg::graph::data::Edge::Object(object)) => {
-			Some(object.clone().into())
-		},
-		tg::module::data::Source::Edge(tg::graph::data::Edge::Pointer(pointer)) => {
-			Some(pointer.graph.clone().into())
-		},
-		tg::module::data::Source::Edge(tg::graph::data::Edge::Index(_))
-		| tg::module::data::Source::Path(_) => None,
-	}
-}
-
 impl Modules {
 	/// Get the preloaded module.
 	pub(crate) fn entry(&self, module: &tg::module::Data) -> Option<Arc<Entry>> {
@@ -129,7 +115,7 @@ impl Modules {
 async fn load(
 	graphs: &tangram_compiler::graphs::Graphs,
 	instance: &tg::instance::dynamic::Instance,
-	mut module: tg::module::Data,
+	module: tg::module::Data,
 ) -> tg::Result<Loaded> {
 	// Load the module without the instance if possible.
 	let language = tg::module::load::Language::JavaScript;
@@ -143,18 +129,11 @@ async fn load(
 		instance.load_module(arg).await.map_err(|error| {
 			tg::error!(
 				!error,
-				module = ?module.without_token(),
+				module = ?module,
 				"failed to load the module"
 			)
 		})?
 	};
-	let resource = resource(&module);
-	module
-		.referent
-		.options
-		.tokens
-		.inherit_with_resource(&output.tokens, resource.as_ref());
-
 	// Transpile the module.
 	let transpiled = tangram_compiler::Compiler::transpile(&output.text, &module);
 	if !transpiled.diagnostics.is_empty() {
@@ -212,8 +191,8 @@ async fn resolve(
 	let output = instance.resolve_module(arg).await.map_err(|error| {
 		tg::error!(
 			!error,
-			import = ?import.without_token(),
-			referrer = ?referrer.map(tg::module::Data::without_token),
+			import = ?import,
+			referrer = ?referrer,
 			"failed to resolve the module"
 		)
 	})?;
@@ -221,7 +200,7 @@ async fn resolve(
 	Ok(output.module)
 }
 
-/// Get the key of a module, which does not depend on its tokens.
+/// Get the key of a module.
 fn key(module: &tg::module::Data) -> String {
-	module.without_token().to_string()
+	module.to_string()
 }
