@@ -14,4 +14,8 @@ pub trait Provider: Send + Sync {
 	fn cache_subtree(&self, id: &tg::object::Id, expires_at: i64);
 
 	fn set_principal(&self, principal: tg::Principal);
+
+	fn try_authorize_subtree(&self, id: &tg::artifact::Id) -> Option<i64>;
+
+	fn try_get_pointer(&self, id: &tg::artifact::Id) -> Option<tg::graph::data::Pointer>;
 }

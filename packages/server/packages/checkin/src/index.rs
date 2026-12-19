@@ -39,21 +39,18 @@ impl Component {
 			if arg.options.destructive {
 				let index = graph.paths.get(root).unwrap();
 				let dependencies = Self::checkin_get_checkout_dependencies(graph, *index);
-				let id: tg::artifact::Id = graph
-					.nodes
-					.get(index)
-					.unwrap()
-					.id
-					.as_ref()
-					.unwrap()
-					.clone()
-					.try_into()
-					.unwrap();
+				let node = graph.nodes.get(index).unwrap();
+				let id: tg::artifact::Id = node.id.as_ref().unwrap().clone().try_into().unwrap();
 				let put = checkout_put
 					.ok_or_else(|| tg::error!("expected the put token of the checkout"))?;
 				put_index_checkout_args.push(tangram_index::checkout::put::Arg {
 					dependencies,
 					id: id.into(),
+					pointer: node
+						.edge
+						.as_ref()
+						.and_then(|edge| edge.try_unwrap_pointer_ref().ok())
+						.cloned(),
 					put,
 					replace: false,
 					touched_at,
