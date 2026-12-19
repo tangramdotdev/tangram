@@ -8,7 +8,7 @@ import os
 import random
 import socket
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Any, Self, TypedDict, Unpack, cast, overload
+from typing import TYPE_CHECKING, Any, Self, Unpack, cast, overload
 
 from ..config import (
     Config,
@@ -82,14 +82,6 @@ if TYPE_CHECKING:
     from .sandbox.start import ArgObject as SandboxStartArg
     from .sandbox.stop import ArgObject as SandboxStopArg
     from .write import Write
-
-
-class ObjectPutOutput(TypedDict):
-    object: Referent[str]
-
-
-class ObjectBatchOutput(TypedDict):
-    objects: list[Referent[str]]
 
 
 class RequestError(Exception):
@@ -310,19 +302,16 @@ class Client:
         id: str,
         arg: ObjectPut.Arg | ObjectData,
         *,
-        children: list[Referent[str]] | None = None,
         location: LocationArgObject | LocationObject | str | None = None,
         public: bool = False,
-    ) -> ObjectPut.Output:
+    ) -> None:
         from .object.put import put_object
 
         if "data" in arg:
             return await put_object(
                 self, id, {**arg, "public": arg.get("public", public)}
             )
-        return await put_object(
-            self, id, arg, children=children, location=location, public=public
-        )
+        return await put_object(self, id, arg, location=location, public=public)
 
     async def post_object_batch(
         self,
@@ -330,7 +319,7 @@ class Client:
         *,
         location: LocationArgObject | LocationObject | str | None = None,
         public: bool = False,
-    ) -> ObjectBatch.Output:
+    ) -> None:
         from .object.batch import post_object_batch
 
         if isinstance(arg, dict):

@@ -140,9 +140,6 @@ fn module_artifact(module: &tg::Module) -> tg::Result<tg::Artifact> {
 	};
 
 	// Authorize the artifact with the module's tokens.
-	artifact
-		.state()
-		.set_location(module.referent.options.location.clone());
 
 	Ok(artifact)
 }

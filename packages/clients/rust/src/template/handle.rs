@@ -111,7 +111,7 @@ impl Component {
 		match self {
 			Self::String(string) => tg::template::data::Component::String(string.clone()),
 			Self::Artifact(artifact) => {
-				let artifact = artifact.to_referent();
+				let artifact = artifact.id();
 				tg::template::data::Component::Artifact(artifact)
 			},
 			Self::Placeholder(placeholder) => {
@@ -158,8 +158,8 @@ impl TryFrom<tg::template::data::Component> for Component {
 	fn try_from(data: tg::template::data::Component) -> tg::Result<Self, Self::Error> {
 		Ok(match data {
 			tg::template::data::Component::String(string) => Self::String(string),
-			tg::template::data::Component::Artifact(referent) => {
-				let artifact = tg::Artifact::with_referent(referent);
+			tg::template::data::Component::Artifact(id) => {
+				let artifact = tg::Artifact::with_id(id);
 				Self::Artifact(artifact)
 			},
 			tg::template::data::Component::Placeholder(data) => {

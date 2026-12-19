@@ -40,7 +40,7 @@ pub enum Data {
 
 	Map(BTreeMap<String, Data>),
 
-	Object(tg::Referent<tg::object::Id>),
+	Object(tg::object::Id),
 
 	Bytes(Bytes),
 
@@ -111,37 +111,11 @@ impl Data {
 				}
 			},
 			Self::Object(object) => {
-				children.insert(object.node.clone());
+				children.insert(object.clone());
 			},
 			Self::Mutation(mutation) => mutation.children(children),
 			Self::Module(module) => module.children(children),
 			Self::Template(template) => template.children(children),
-		}
-	}
-
-	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
-		match self {
-			Self::Null
-			| Self::Bool(_)
-			| Self::Number(_)
-			| Self::String(_)
-			| Self::Bytes(_)
-			| Self::Placeholder(_)
-			| Self::Secret(_) => (),
-			Self::Array(array) => {
-				for value in array {
-					value.child_referents(children);
-				}
-			},
-			Self::Map(map) => {
-				for value in map.values() {
-					value.child_referents(children);
-				}
-			},
-			Self::Object(object) => children.push(object.clone()),
-			Self::Mutation(mutation) => mutation.child_referents(children),
-			Self::Module(module) => module.child_referents(children),
-			Self::Template(template) => template.child_referents(children),
 		}
 	}
 
@@ -156,14 +130,12 @@ impl Data {
 					.map(|(key, value)| (key, value.without_location()))
 					.collect(),
 			),
-			Self::Object(mut object) => {
-				object.options.clear_location();
-				Self::Object(object)
-			},
 			Self::Mutation(mutation) => Self::Mutation(mutation.without_location()),
 			Self::Module(module) => Self::Module(module.without_location()),
-			Self::Template(template) => Self::Template(template.without_location()),
-			value @ (Self::Null
+
+			value @ (Self::Object(_)
+			| Self::Template(_)
+			| Self::Null
 			| Self::Bool(_)
 			| Self::Number(_)
 			| Self::String(_)
@@ -502,12 +474,7 @@ impl<'de> serde::Deserialize<'de> for Data {
 							};
 							value = Some(match kind {
 								"map" => Data::Map(map.next_value()?),
-								"object" => {
-									let string = map.next_value::<String>()?;
-									let referent =
-										string.parse().map_err(serde::de::Error::custom)?;
-									Data::Object(referent)
-								},
+								"object" => Data::Object(map.next_value()?),
 								"bytes" => Data::Bytes(
 									data_encoding::BASE64
 										.decode(map.next_value::<String>()?.as_bytes())

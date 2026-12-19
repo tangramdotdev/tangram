@@ -27,7 +27,7 @@ async def main():
             command = tg.Referent(
                 {
                     "executable": {
-                        "node": {"artifact": executable.id},
+                        "artifact": executable.id,
                     },
                     "host": tg.host.current,
                 }

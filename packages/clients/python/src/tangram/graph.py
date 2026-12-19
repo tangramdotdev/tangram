@@ -473,7 +473,7 @@ class Graph(Object):
             return cast(GraphLeafValue, value)["nodes"]
         nodes: list[GraphNode] = []
         for child in value["children"]:
-            nodes.extend(await self._child_graph(child["graph"]).nodes(client))
+            nodes.extend(await child["graph"].nodes(client))
         return nodes
 
     async def node(self, index: int, client: Client | None = None) -> GraphNode | None:
@@ -487,17 +487,11 @@ class Graph(Object):
                 return nodes[offset] if 0 <= offset < len(nodes) else None
             for child in value["children"]:
                 if offset < child["count"]:
-                    graph = graph._child_graph(child["graph"])
+                    graph = child["graph"]
                     break
                 offset -= child["count"]
             else:
                 return None
-
-    def _child_graph(self, graph: Graph) -> Graph:
-        # Inherit this graph's location.
-        Object.inherit_location(graph, self.state.location)
-
-        return graph
 
     async def get(
         self, index: int, client: Client | None = None
@@ -509,7 +503,6 @@ class Graph(Object):
         if node is None:
             raise AssertionError("invalid graph index")
         artifact = self.pointer(index, node["kind"]).artifact()
-        Object.inherit_location(artifact, self.state.location)
 
         return artifact
 

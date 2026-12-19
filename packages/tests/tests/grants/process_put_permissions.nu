@@ -9,7 +9,7 @@ def put-process [socket: string, token: string, id: string, command: string, out
 		exit: 0,
 		finished_at: 1,
 		host: "x86_64-linux",
-		output: { node: { kind: "object", value: $output } },
+		output: { kind: "object", value: $output },
 		status: "finished",
 	}
 	http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($token)' } --content-type application/json $'http://localhost/processes/($id)' { data: $data } | ignore

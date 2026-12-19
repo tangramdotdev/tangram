@@ -18,16 +18,16 @@ let producer = artifact {
 			const stdin = await tg.blob("input data");
 			await tg.Value.store([executable, stdin]);
 			return {
-				executable: { node: executable.id },
-				stdin: { node: stdin.id },
+				executable: executable.id,
+				stdin: stdin.id,
 			};
 		}
 	'
 }
 let inputs = tg --token $alice.token build $producer | from json
-let executable_referent = $inputs.executable
-let stdin_referent = $inputs.stdin
-failure (tg --token $bob.token get $executable_referent.node | complete) 'Bob must not have a direct grant for the executable'
+let executable_id = $inputs.executable
+let stdin_id = $inputs.stdin
+failure (tg --token $bob.token get $executable_id | complete) 'Bob must not have a direct grant for the executable'
 
 # Disable permission searches.
 let config = $local.config | merge deep {
@@ -47,18 +47,18 @@ let socket = $local.url | str replace 'http+unix://' '' | url decode | path expa
 for mode in [none stdin executable both] {
  let reader = tg login --verbose --name $mode | from json
  if $mode in [executable both] {
-  tg --token $root grant $reader.user.id object_subtree $executable_referent.node
+  tg --token $root grant $reader.user.id object_subtree $executable_id
  }
  if $mode in [stdin both] {
-  tg --token $root grant $reader.user.id object_subtree $stdin_referent.node
+  tg --token $root grant $reader.user.id object_subtree $stdin_id
  }
  tg --token $root index --database
  let headers = { Authorization: $'Bearer ($reader.token)', 'Content-Type': 'application/json' }
 	let arg = {
 		command: {
 			node: {
-				executable: { node: { artifact: $executable_referent.node } }
-				stdin: { node: $stdin_referent.node }
+				executable: { artifact: $executable_id }
+				stdin: $stdin_id
 			}
 		}
 		sandbox: { ttl: 0 }

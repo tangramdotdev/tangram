@@ -29,7 +29,7 @@ assert equal $output { parent: $host, child: $host }
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let arg = {
 	cached: false,
-	command: { node: { executable: { node: { path: sh } }, args: [{ kind: string, value: '-c' } { kind: string, value: 'printf hello' }] } },
+	command: { node: { executable: { path: sh }, args: [{ kind: string, value: '-c' } { kind: string, value: 'printf hello' }] } },
 	location: remote,
 	sandbox: {},
 	stdin: 'null',

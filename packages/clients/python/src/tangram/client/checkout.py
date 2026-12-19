@@ -76,7 +76,7 @@ async def checkout(
 
 def node_to_data_string(node):
     if isinstance(node, Object):
-        node = node.to_referent()
+        return node.id
     if isinstance(node, Referent):
         return node.to_data_string()
     if isinstance(node, dict):

@@ -631,8 +631,7 @@ where
 	}
 
 	fn object_id(&mut self, state: &tg::object::State) -> Result {
-		let referent = tg::Referent::with_node(state.id());
-		self.referent(&referent)
+		self.color(state.id(), Color::Blue)
 	}
 
 	pub fn referent<T>(&mut self, referent: &tg::Referent<T>) -> Result
@@ -819,7 +818,7 @@ where
 	}
 
 	pub fn module(&mut self, value: &tg::Module) -> Result {
-		let referent = value.to_referent();
+		let referent = &value.referent;
 		self.start_map()?;
 		self.map_entry("kind", |s| s.string(&value.kind.to_string()))?;
 		self.map_entry("referent", |s| {

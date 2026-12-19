@@ -174,10 +174,6 @@ fn a_process_write_below_its_boot_end_applies() {
 }
 
 #[test]
-#[expect(
-	clippy::large_stack_arrays,
-	reason = "the test lists the writes that it applies in every order"
-)]
 fn the_end_of_a_boot_and_the_writes_of_its_processes_keep_the_first_end_in_every_order() {
 	let first = tg::process::Id::new();
 	let second = tg::process::Id::new();
@@ -200,8 +196,8 @@ fn the_end_of_a_boot_and_the_writes_of_its_processes_keep_the_first_end_in_every
 	finished.log = Some(tg::update::Update::Set(tg::blob::Id::new(b"log").into()));
 	finished.output = Some(tg::update::Update::Set(Vec::new()));
 	let finished_data = finished.data.as_mut().unwrap();
-	finished_data.log = Some(tg::Referent::with_node(tg::blob::Id::new(b"log")));
-	finished_data.output = Some(tg::Referent::with_node(tg::value::Data::Null));
+	finished_data.log = Some(tg::blob::Id::new(b"log"));
+	finished_data.output = Some(tg::value::Data::Null);
 
 	// Create the writes of the second process, which the runner starts and its holder writes again for its child's spawn.
 	let mut booted = arg(&second, data(&sandbox_id, tg::process::Status::Started));

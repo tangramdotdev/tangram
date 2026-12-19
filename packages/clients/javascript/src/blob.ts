@@ -43,14 +43,6 @@ export class Blob {
 		return this.#state;
 	}
 
-	/** Get a blob with a referent. */
-	static withReferent(referent: tg.Referent<tg.Blob.Id>): tg.Blob {
-		let blob = tg.Blob.withId(referent.node);
-		blob.state.location = referent.options?.location ?? null;
-
-		return blob;
-	}
-
 	/** Get a blob with an ID. */
 	static withId(id: tg.Blob.Id): tg.Blob {
 		return new tg.Blob({ id, stored: true });

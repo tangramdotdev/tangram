@@ -670,17 +670,13 @@ impl Unfinished {
 
 /// Finish a process's data as failed by the end of its boot, with the end's time and error, or a cancellation if the end has no error. Clear the log, the output, and the actual checksum, which only the process's own finish sets, so that the failed data is the same whichever write's data it fails.
 fn fail(mut data: tg::process::Data, end: &crate::sandbox::End) -> tg::process::Data {
-	let error = end
-		.error
-		.clone()
-		.unwrap_or_else(|| {
-			tg::Either::Left(tg::error::Data {
-				code: Some(tg::error::Code::Cancellation),
-				message: Some("the boot ended".to_owned()),
-				..Default::default()
-			})
+	let error = end.error.clone().unwrap_or_else(|| {
+		tg::Either::Left(tg::error::Data {
+			code: Some(tg::error::Code::Cancellation),
+			message: Some("the boot ended".to_owned()),
+			..Default::default()
 		})
-		.map_right(tg::Referent::with_node);
+	});
 	data.cacheable = false;
 	data.checksum.actual = None;
 	data.children = None;

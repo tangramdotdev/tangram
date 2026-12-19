@@ -45,7 +45,7 @@ pub(crate) async fn run_inner(
 	let client = cli.client().await?;
 	let id = object.node.clone();
 	let location = options.locations.get_for_options(&object);
-	let object = tg::Object::with_referent(object);
+	let object = tg::Object::with_id(object.node);
 	let options_ = tg::object::get::Options { location };
 	let children = object
 		.children_with_instance(&client, options_)

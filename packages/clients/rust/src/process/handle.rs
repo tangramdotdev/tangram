@@ -291,7 +291,7 @@ impl<O> Process<O> {
 		Ok(Some(state))
 	}
 
-	pub async fn command(&self) -> tg::Result<tg::Either<tg::process::data::Command, tg::Command>> {
+	pub async fn command(&self) -> tg::Result<tg::Either<tg::command::Data, tg::Command>> {
 		let instance = tg::instance()?;
 		self.command_with_instance(instance).await
 	}
@@ -299,21 +299,14 @@ impl<O> Process<O> {
 	pub async fn command_with_instance<I>(
 		&self,
 		instance: &I,
-	) -> tg::Result<tg::Either<tg::process::data::Command, tg::Command>>
+	) -> tg::Result<tg::Either<tg::command::Data, tg::Command>>
 	where
 		I: tg::Instance,
 	{
 		let state = self.load_with_instance(instance).await?;
 		let command = match &state.command.node {
-			tg::Either::Left(command) => {
-				let mut command = command.as_ref().clone();
-				command.inherit_location(&state.command.options);
-				tg::Either::Left(command)
-			},
-			tg::Either::Right(id) => {
-				let referent = tg::Referent::new(id.clone(), state.command.options.clone());
-				tg::Either::Right(tg::Command::with_referent(referent))
-			},
+			tg::Either::Left(command) => tg::Either::Left(command.as_ref().clone()),
+			tg::Either::Right(id) => tg::Either::Right(tg::Command::with_id(id.clone())),
 		};
 		Ok(command)
 	}

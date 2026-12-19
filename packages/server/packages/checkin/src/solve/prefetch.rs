@@ -88,13 +88,12 @@ impl Component {
 		lock: &tg::graph::data::Leaf,
 		next: usize,
 	) {
-		let options = ObjectOptions::default();
 		for node in graph
 			.nodes
 			.range(next..)
 			.filter_map(|(_, node)| node.lock_index.and_then(|index| lock.nodes.get(index)))
 		{
-			self.checkin_solve_prefetch_from_graph_node(session, prefetch, node, &options);
+			self.checkin_solve_prefetch_from_graph_node(session, prefetch, node);
 			if let tg::graph::data::Node::File(file) = node {
 				for (reference, dependency) in &file.dependencies {
 					let Some(dependency) = dependency else {
@@ -119,7 +118,7 @@ impl Component {
 		graph: &mut Graph,
 		next: usize,
 		id: &tg::object::Id,
-		options: &mut ObjectOptions,
+		options: &ObjectOptions,
 	) -> tg::Result<ObjectOutput> {
 		self.checkin_solve_try_get_object_with_options(session, prefetch, graph, next, id, options)
 			.await?
@@ -133,7 +132,7 @@ impl Component {
 		graph: &mut Graph,
 		next: usize,
 		id: &tg::object::Id,
-		options: &mut ObjectOptions,
+		options: &ObjectOptions,
 	) -> tg::Result<Option<ObjectOutput>> {
 		let key = ObjectKey {
 			id: id.clone(),
@@ -244,10 +243,6 @@ impl Component {
 		let requires_solving =
 			Self::checkin_solve_metadata_requires_solving(output.metadata.as_ref());
 		if requires_solving && prefetch.prefetched_objects.insert(key.id.clone()) {
-			let options = ObjectOptions {
-				location: key.location.clone(),
-			};
-
 			match data.as_ref() {
 				tg::object::Data::Directory(tg::directory::Data::Pointer(pointer))
 				| tg::object::Data::File(tg::file::Data::Pointer(pointer))
@@ -258,22 +253,22 @@ impl Component {
 							session,
 							prefetch,
 							&graph_id.clone().into(),
-							options.clone(),
+							ObjectOptions::default(),
 						);
 					}
 				},
 
 				tg::object::Data::Directory(tg::directory::Data::Node(directory)) => {
 					let node = tg::graph::data::Node::Directory(directory.clone());
-					self.checkin_solve_prefetch_from_graph_node(session, prefetch, &node, &options);
+					self.checkin_solve_prefetch_from_graph_node(session, prefetch, &node);
 				},
 				tg::object::Data::File(tg::file::Data::Node(file)) => {
 					let node = tg::graph::data::Node::File(file.clone());
-					self.checkin_solve_prefetch_from_graph_node(session, prefetch, &node, &options);
+					self.checkin_solve_prefetch_from_graph_node(session, prefetch, &node);
 				},
 				tg::object::Data::Symlink(tg::symlink::Data::Node(symlink)) => {
 					let node = tg::graph::data::Node::Symlink(symlink.clone());
-					self.checkin_solve_prefetch_from_graph_node(session, prefetch, &node, &options);
+					self.checkin_solve_prefetch_from_graph_node(session, prefetch, &node);
 				},
 
 				_ => {},
@@ -292,16 +287,10 @@ impl Component {
 		session: &Session,
 		prefetch: &Prefetch,
 		node: &tg::graph::data::Node,
-		parent_options: &ObjectOptions,
 	) {
 		match node {
 			tg::graph::data::Node::Directory(directory) => {
-				self.checkin_solve_prefetch_from_directory(
-					session,
-					prefetch,
-					directory,
-					parent_options,
-				);
+				self.checkin_solve_prefetch_from_directory(session, prefetch, directory);
 			},
 			tg::graph::data::Node::File(file) => {
 				for reference in file.dependencies.keys() {
@@ -314,8 +303,7 @@ impl Component {
 						&& let Some(edge) = &dependency.node()
 						&& !reference.is_solvable()
 					{
-						let mut options = ObjectOptions::from_dependency(reference, dependency);
-						options.inherit(parent_options);
+						let options = ObjectOptions::from_dependency(reference, dependency);
 						self.checkin_solve_prefetch_from_object_edge(
 							session, prefetch, edge, options,
 						);
@@ -328,7 +316,7 @@ impl Component {
 						session,
 						prefetch,
 						edge,
-						parent_options.clone(),
+						ObjectOptions::default(),
 					);
 				}
 			},
@@ -397,7 +385,6 @@ impl Component {
 		session: &Session,
 		prefetch: &Prefetch,
 		directory: &tg::graph::data::Directory,
-		options: &ObjectOptions,
 	) {
 		match directory {
 			tg::graph::data::Directory::Leaf(leaf) => {
@@ -406,7 +393,7 @@ impl Component {
 						session,
 						prefetch,
 						edge,
-						options.clone(),
+						ObjectOptions::default(),
 					);
 				}
 			},
@@ -416,7 +403,7 @@ impl Component {
 						session,
 						prefetch,
 						&child.directory,
-						options.clone(),
+						ObjectOptions::default(),
 					);
 				}
 			},

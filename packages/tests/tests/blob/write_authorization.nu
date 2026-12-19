@@ -13,4 +13,4 @@ let output = (
 		--unix-socket $socket
 		'http://localhost/write'
 )
-assert equal (tg read ($output.blob | referent node)) 'hello'
+assert equal (tg read $output.blob) 'hello'

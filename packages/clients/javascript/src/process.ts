@@ -7,7 +7,7 @@ import type { Wait as ProcessWait } from "./client/process/wait.ts";
 import { encodeModuleArgs } from "./command.ts";
 import * as tg from "./index.ts";
 import * as build from "./process/build.ts";
-import * as commandData from "./process/command.ts";
+
 import * as attach from "./process/attach.ts";
 import * as exec from "./process/exec.ts";
 import * as outcome from "./process/outcome.ts";
@@ -401,18 +401,14 @@ export class Process<O extends tg.Value = tg.Value> {
 	}
 
 	/** Get this process's command. */
-	get command(): tg.Property<tg.Process.Data.Command | tg.Command> {
+	get command(): tg.Property<tg.Command.Data | tg.Command> {
 		return tg.property(async (client = tg.client) => {
 			await this.load(client);
 			let referent = this.#state!.command;
-			let options = {
-				...referent.options,
-			};
-
 			if (typeof referent.node === "string") {
-				return tg.Command.withReferent({ node: referent.node, options });
+				return tg.Command.withId(referent.node);
 			}
-			return commandData.inheritOptions(referent.node, options);
+			return referent.node;
 		});
 	}
 
@@ -468,15 +464,7 @@ export class Process<O extends tg.Value = tg.Value> {
 			if (command instanceof tg.Command) {
 				return await command.executable(client);
 			}
-			let referent = tg.Referent.fromData(command.executable, (node) => node);
-			let executable = tg.Command.Executable.fromData(referent.node);
-			if (executable.artifact !== null) {
-				tg.Object.inheritLocation(
-					executable.artifact,
-					referent.options?.location ?? null,
-				);
-			}
-			return executable;
+			return tg.Command.Executable.fromData(command.executable);
 		});
 	}
 
@@ -837,7 +825,7 @@ export namespace Process {
 
 	export namespace Spawn {
 		export import Arg = ProcessSpawn.Arg;
-		export import CommandArg = ProcessSpawn.CommandArg;
+		export type CommandArg = ProcessSpawn.CommandArg;
 
 		export import Output = ProcessSpawn.Output;
 	}
@@ -1349,7 +1337,7 @@ export namespace Process {
 		cacheable: boolean;
 		checksum: tg.Process.Checksum;
 		children: Array<tg.Process.Child> | null;
-		command: tg.Referent<tg.Process.Data.Command | tg.Command.Id>;
+		command: tg.Referent<tg.Command.Data | tg.Command.Id>;
 		createdAt: number;
 		debug: tg.Process.Debug | null;
 		error: tg.Error | null;
@@ -1483,8 +1471,7 @@ export namespace Process {
 				output.debug = value.debug;
 			}
 			if (value.error !== null) {
-				let error = tg.Error.toDataOrId(value.error);
-				output.error = typeof error === "string" ? error : { node: error };
+				output.error = tg.Error.toDataOrId(value.error);
 			}
 			if (value.exit !== null) {
 				output.exit = value.exit;
@@ -1493,11 +1480,10 @@ export namespace Process {
 				output.finished_at = value.finishedAt;
 			}
 			if (value.log !== null) {
-				let referent = tg.Object.toReferent(value.log);
-				output.log = tg.Referent.toDataString(referent, (id) => id);
+				output.log = value.log.id;
 			}
 			if (value.output !== undefined) {
-				output.output = { node: tg.Value.toData(value.output) };
+				output.output = tg.Value.toData(value.output);
 			}
 			if (value.retry) {
 				output.retry = value.retry;
@@ -1540,20 +1526,16 @@ export namespace Process {
 				debug: data.debug ?? null,
 				error:
 					data.error !== undefined && data.error !== null
-						? errorFromData(data.error)
+						? typeof data.error === "string"
+							? tg.Error.withId(data.error)
+							: tg.Error.fromData(data.error)
 						: null,
 				exit: data.exit ?? null,
 				finishedAt: data.finished_at ?? null,
 				host: data.host,
 				log:
 					data.log !== undefined && data.log !== null
-						? (() => {
-								let referent = tg.Referent.fromDataString(
-									data.log,
-									(id) => id as tg.Blob.Id,
-								);
-								return tg.Blob.withReferent(referent);
-							})()
+						? tg.Blob.withId(data.log)
 						: null,
 				retry: data.retry ?? false,
 				sandbox: data.sandbox ?? null,
@@ -1565,7 +1547,7 @@ export namespace Process {
 				tty: data.tty ?? null,
 			};
 			if (data.output !== undefined) {
-				output.output = outputFromData(data.output);
+				output.output = tg.Value.fromData(data.output);
 			}
 			return output;
 		};
@@ -1615,12 +1597,12 @@ export namespace Process {
 		created_at: number;
 		creator?: string;
 		debug?: tg.Process.Debug | null;
-		error?: tg.Process.Data.ErrorReferent | null;
+		error?: tg.Error.Data | tg.Error.Id | null;
 		exit?: number | null;
 		finished_at?: number | null;
 		host: string;
-		log?: string | null;
-		output?: tg.Process.Data.OutputReferent;
+		log?: tg.Blob.Id | null;
+		output?: tg.Value.Data;
 		owner?: string;
 		retry?: boolean;
 		sandbox?: string | null;
@@ -1639,24 +1621,8 @@ export namespace Process {
 		};
 
 		export type CommandReferent = tg.Referent.Data<
-			tg.Process.Data.Command | tg.Command.Id
+			tg.Command.Data | tg.Command.Id
 		>;
-
-		export type ErrorReferent = tg.Referent.Data<tg.Error.Data | tg.Error.Id>;
-
-		export type OutputReferent = {
-			node: tg.Value.Data;
-			options?: tg.Referent.Data.Options;
-		};
-
-		export type Command = Omit<
-			tg.Process.Spawn.CommandArg,
-			"executable" | "host" | "stdin"
-		> & {
-			executable: tg.Referent.Data<tg.Command.Data.Executable>;
-			host: string;
-			stdin?: tg.Referent.Data<tg.Blob.Id> | null;
-		};
 
 		export type Child = {
 			cached?: boolean;
@@ -1684,43 +1650,18 @@ export namespace Process {
 				commandReferentFromData(data.command),
 			);
 			if (typeof referent.node !== "string") {
-				referent.node = commandData.withoutLocation(referent.node);
+				referent.node = tg.Command.Data.withoutLocation(referent.node);
 			}
 			output.command = commandReferentToData(referent);
-			if (data.error !== undefined && data.error !== null) {
-				if (typeof data.error === "string") {
-					let referent = tg.Referent.fromDataString(
-						data.error,
-						(id) => id as tg.Error.Id,
-					);
-					output.error = tg.Referent.toDataString(
-						tg.Referent.withoutLocation(referent),
-						(id) => id,
-					);
-				} else {
-					let node = data.error.node;
-					output.error = {
-						node:
-							typeof node === "string"
-								? node
-								: tg.Error.Data.withoutLocation(node),
-					};
-				}
-			}
-			if (data.log !== undefined && data.log !== null) {
-				let referent = tg.Referent.fromDataString(
-					data.log,
-					(id) => id as tg.Blob.Id,
-				);
-				output.log = tg.Referent.toDataString(
-					tg.Referent.withoutLocation(referent),
-					(id) => id,
-				);
+			if (
+				data.error !== undefined &&
+				data.error !== null &&
+				typeof data.error !== "string"
+			) {
+				output.error = tg.Error.Data.withoutLocation(data.error);
 			}
 			if (data.output !== undefined) {
-				output.output = {
-					node: tg.Value.Data.withoutLocation(data.output.node),
-				};
+				output.output = tg.Value.Data.withoutLocation(data.output);
 			}
 			return output;
 		};
@@ -1776,36 +1717,14 @@ async function isModuleProcessBuilderArg(
 
 function commandReferentFromData(
 	data: tg.Process.Data.CommandReferent,
-): tg.Referent<tg.Process.Data.Command | tg.Command.Id> {
+): tg.Referent<tg.Command.Data | tg.Command.Id> {
 	return typeof data === "string"
 		? tg.Referent.fromDataString(data, (id) => id as tg.Command.Id)
 		: tg.Referent.fromData(data, (node) => node);
 }
 
-function errorFromData(data: tg.Process.Data.ErrorReferent): tg.Error {
-	if (typeof data === "string") {
-		let referent = tg.Referent.fromDataString(data, (id) => id as tg.Error.Id);
-		return tg.Error.withReferent(referent);
-	}
-	let referent = tg.Referent.fromData(data, (node) => node);
-	if (typeof referent.node === "string") {
-		return tg.Error.withReferent({ ...referent, node: referent.node });
-	}
-	let error = tg.Error.fromData(referent.node);
-	tg.Object.inheritLocation(error, referent.options?.location ?? null);
-
-	return error;
-}
-
-function outputFromData(data: tg.Process.Data.OutputReferent): tg.Value {
-	let referent = tg.Referent.fromData(data, tg.Value.fromData);
-	tg.Value.inheritLocation(referent.node, referent.options?.location ?? null);
-
-	return referent.node;
-}
-
 function commandReferentToData(
-	referent: tg.Referent<tg.Process.Data.Command | tg.Command.Id>,
+	referent: tg.Referent<tg.Command.Data | tg.Command.Id>,
 ): tg.Process.Data.CommandReferent {
 	return typeof referent.node === "string"
 		? tg.Referent.toDataString({ ...referent, node: referent.node }, (id) => id)

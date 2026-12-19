@@ -579,7 +579,7 @@ class Printer:
             {
                 "kind": lambda: self.value(module.kind),
                 "referent": lambda: self.referent(
-                    module.to_referent(),
+                    module.referent,
                     lambda node: (
                         self.value(node)
                         if isinstance(node, str)

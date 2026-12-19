@@ -47,12 +47,12 @@ pub trait Object: Clone + Unpin + Send + Sync + 'static {
 		&self,
 		id: &tg::object::Id,
 		arg: tg::object::put::Arg,
-	) -> impl Future<Output = tg::Result<tg::object::put::Output>> + Send;
+	) -> impl Future<Output = tg::Result<()>> + Send;
 
 	fn post_object_batch(
 		&self,
 		arg: tg::object::batch::Arg,
-	) -> impl Future<Output = tg::Result<tg::object::batch::Output>> + Send;
+	) -> impl Future<Output = tg::Result<()>> + Send;
 
 	fn touch_object(
 		&self,
@@ -102,18 +102,11 @@ impl tg::instance::Object for tg::Client {
 		self.session(&self.context).try_get_object(id, arg).await
 	}
 
-	async fn put_object(
-		&self,
-		id: &tg::object::Id,
-		arg: tg::object::put::Arg,
-	) -> tg::Result<tg::object::put::Output> {
+	async fn put_object(&self, id: &tg::object::Id, arg: tg::object::put::Arg) -> tg::Result<()> {
 		self.session(&self.context).put_object(id, arg).await
 	}
 
-	async fn post_object_batch(
-		&self,
-		arg: tg::object::batch::Arg,
-	) -> tg::Result<tg::object::batch::Output> {
+	async fn post_object_batch(&self, arg: tg::object::batch::Arg) -> tg::Result<()> {
 		self.session(&self.context).post_object_batch(arg).await
 	}
 

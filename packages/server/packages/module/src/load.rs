@@ -159,7 +159,7 @@ impl Component {
 				referent:
 					tg::Referent {
 						node: tg::module::data::Source::Edge(edge),
-						options,
+						..
 					},
 				..
 			} => {
@@ -168,12 +168,10 @@ impl Component {
 					tg::graph::data::Edge::Object(object) => tg::Object::with_id(object.clone()),
 					tg::graph::data::Edge::Pointer(pointer) => {
 						let pointer = tg::graph::Pointer::try_from_data(pointer.clone())?;
-						let graph = pointer.graph.clone();
-						graph.state().inherit_location(options.location.as_ref());
+
 						tg::Artifact::with_pointer(pointer).into()
 					},
 				};
-				object.state().inherit_location(options.location.as_ref());
 
 				let file = object
 					.try_unwrap_file()

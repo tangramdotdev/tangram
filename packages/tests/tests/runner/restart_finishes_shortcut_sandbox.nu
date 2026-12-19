@@ -32,6 +32,6 @@ for directory in [true false] {
 	let data = tg process get $process | from json
 	assert equal $data.status finished
 	assert equal $data.exit 1
-	assert equal $data.error.node.message 'runner restarted'
+	assert equal $data.error.message 'runner restarted'
 	server stop $server
 }

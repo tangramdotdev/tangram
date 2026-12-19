@@ -119,7 +119,7 @@ impl Component {
 				cache::Arg::new(blob.id.clone(), [permission]).expires_at(permission_expires_at),
 			)
 			.await;
-		let blob = tg::Referent::with_node(blob.id.clone());
+		let blob = blob.id.clone();
 		let output = tg::write::Output { blob };
 
 		Ok(output)

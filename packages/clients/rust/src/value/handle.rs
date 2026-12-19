@@ -81,12 +81,6 @@ impl Value {
 		}
 	}
 
-	pub(crate) fn inherit_location(&self, location: Option<&tg::Location>) {
-		for object in self.objects() {
-			object.inherit_location(location);
-		}
-	}
-
 	pub async fn store(&self) -> tg::Result<()> {
 		let instance = tg::instance()?;
 		self.store_with_instance(instance).await
@@ -212,8 +206,7 @@ impl Value {
 	{
 		// Create the batch.
 		let mut objects = Vec::<tg::object::batch::Object>::with_capacity(states.len());
-		let mut state_group_indices = BTreeMap::<tg::object::Id, usize>::new();
-		let mut state_groups = Vec::<Vec<tg::object::State>>::new();
+		let mut ids = BTreeSet::new();
 		for state in &states {
 			let object = state
 				.object()
@@ -226,29 +219,10 @@ impl Value {
 			data.check_limits(bytes.len())
 				.map_err(|error| tg::error!(!error, %id, "failed to store the object"))?;
 			state.set_id(id.clone());
-			let children = object
-				.children()
-				.iter()
-				.map(Self::object_referent)
-				.collect();
-			let batch_object = tg::object::batch::Object {
-				bytes,
-				children,
-				id: id.clone(),
-			};
-			let state_group_index = if let Some(&state_group_index) = state_group_indices.get(&id) {
-				objects[state_group_index]
-					.children
-					.extend(batch_object.children);
-				state_group_index
-			} else {
-				let state_group_index = state_groups.len();
-				objects.push(batch_object);
-				state_group_indices.insert(id, state_group_index);
-				state_groups.push(Vec::new());
-				state_group_index
-			};
-			state_groups[state_group_index].push(state.clone());
+			if ids.insert(id.clone()) {
+				let object = tg::object::batch::Object { bytes, id };
+				objects.push(object);
+			}
 		}
 
 		// Store the batch.
@@ -257,10 +231,12 @@ impl Value {
 			objects,
 			public,
 		};
-		let output = instance.post_object_batch(arg).await?;
+		instance.post_object_batch(arg).await?;
 
 		// Update the states.
-		Self::apply_object_batch_output(&state_groups, output)?;
+		for state in states {
+			state.finish_store();
+		}
 
 		Ok(())
 	}
@@ -278,16 +254,7 @@ impl Value {
 					.map(|(key, value)| (key.clone(), value.to_data()))
 					.collect(),
 			),
-			Self::Object(object) => {
-				let id = object.id();
-				let location = object.state().location();
-
-				let options = tg::referent::Options {
-					location,
-					..tg::referent::Options::default()
-				};
-				Data::Object(tg::Referent::new(id, options))
-			},
+			Self::Object(object) => Data::Object(object.id()),
 			Self::Bytes(bytes) => Data::Bytes(bytes.clone()),
 			Self::Mutation(mutation) => Data::Mutation(mutation.to_data()),
 			Self::Module(module) => Data::Module(module.to_data()),
@@ -295,35 +262,6 @@ impl Value {
 			Self::Placeholder(placeholder) => Data::Placeholder(placeholder.to_data()),
 			Self::Secret(secret) => Data::Secret(secret.clone()),
 		}
-	}
-
-	fn apply_object_batch_output(
-		state_groups: &[Vec<tg::object::State>],
-		output: tg::object::batch::Output,
-	) -> tg::Result<()> {
-		if state_groups.len() != output.objects.len() {
-			return Err(tg::error!("invalid object batch output"));
-		}
-		for (states, object) in state_groups.iter().zip(&output.objects) {
-			if states.is_empty() {
-				return Err(tg::error!("invalid object batch output"));
-			}
-			for state in states {
-				if state.try_get_id().as_ref() != Some(&object.node) {
-					return Err(tg::error!("invalid object batch output"));
-				}
-			}
-		}
-		for (states, object) in state_groups.iter().zip(output.objects) {
-			for state in states {
-				state.finish_store(object.clone())?;
-			}
-		}
-		Ok(())
-	}
-
-	fn object_referent(object: &tg::Object) -> tg::Referent<tg::object::Id> {
-		object.to_referent()
 	}
 
 	pub fn try_from_data(data: Data) -> tg::Result<Self> {
@@ -343,7 +281,7 @@ impl Value {
 					.map(|(key, value)| Ok::<_, tg::Error>((key, Self::try_from_data(value)?)))
 					.collect::<tg::Result<_>>()?,
 			),
-			Data::Object(object) => Self::Object(tg::object::Handle::with_referent(object)),
+			Data::Object(object) => Self::Object(tg::object::Handle::with_id(object)),
 			Data::Bytes(bytes) => Self::Bytes(bytes),
 			Data::Mutation(mutation) => Self::Mutation(tg::Mutation::try_from_data(mutation)?),
 			Data::Module(module) => Self::Module(tg::Module::try_from(module)?),

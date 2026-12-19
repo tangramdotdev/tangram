@@ -103,14 +103,6 @@ export class Error {
 		return this.#state;
 	}
 
-	/** Get an error with a referent. */
-	static withReferent(referent: tg.Referent<tg.Error.Id>): tg.Error {
-		let error = tg.Error.withId(referent.node);
-		error.state.location = referent.options?.location ?? null;
-
-		return error;
-	}
-
 	/** Get an error with an ID. */
 	static withId(id: tg.Error.Id): tg.Error {
 		return new tg.Error({ id, stored: true });
@@ -210,10 +202,9 @@ export class Error {
 		return tg.Error.Object.toData(object.value);
 	}
 
-	static toDataOrId(value: tg.Error): tg.Error.Data | string {
+	static toDataOrId(value: tg.Error): tg.Error.Data | tg.Error.Id {
 		if (value.state.stored) {
-			let referent = tg.Object.toReferent(value);
-			return tg.Referent.toDataString(referent, (id) => id);
+			return value.id;
 		}
 		return tg.Error.toData(value);
 	}
@@ -596,12 +587,6 @@ export namespace Error {
 				source = [object.source.node];
 			} else {
 				source = tg.Error.Object.children(object.source.node);
-			}
-			for (let child of source) {
-				tg.Object.inheritLocation(
-					child,
-					object.source?.options?.location ?? null,
-				);
 			}
 			return [...diagnostics, ...location, ...stack, ...source];
 		};

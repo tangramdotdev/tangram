@@ -45,16 +45,8 @@ pub fn object_module(module: &tg::module::Data) -> tg::Result<String> {
 	} else {
 		format!("tg.{class}")
 	};
-	let mut text = format!(
+	let text = format!(
 		"from typing import cast as _cast\n{prefix}default: {annotation} = _cast({annotation}, {expression})\n"
 	);
-	if !matches!(module.referent.node, tg::module::data::Source::Path(_)) {
-		text.push_str(
-			"tg.Object.inherit_location(default, __tangram_module__.referent.options.get(\"location\"))\n",
-		);
-		if !prefix.is_empty() {
-			text.push_str("tg.Object.inherit_location(pointer.graph, default.state.location)\n");
-		}
-	}
 	Ok(text)
 }

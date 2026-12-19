@@ -23,7 +23,7 @@ tg --url $remote.url --token $alice.token index
 tg --url $remote.url --token $remote_root index
 tg --url $remote.url --token $alice.token index
 let child_data = tg --url $remote.url --token $alice.token process get --local $child | from json
-let file = $child_data.output.node.value | referent node
+let file = $child_data.output.value | referent node
 failure (tg --url $remote.url --token $remote_bob.token wait $child | complete) "an unrelated user must not read the cached process"
 
 let local_root = random chars

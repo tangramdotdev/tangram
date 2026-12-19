@@ -94,16 +94,6 @@ export namespace Artifact {
 		};
 	}
 
-	/** Get an artifact with a referent. */
-	export let withReferent = (
-		referent: tg.Referent<tg.Artifact.Id>,
-	): tg.Artifact => {
-		let artifact = withId(referent.node);
-		artifact.state.location = referent.options?.location ?? null;
-
-		return artifact;
-	};
-
 	/** Get an artifact with an ID. */
 	export let withId = (id: tg.Artifact.Id): tg.Artifact => {
 		tg.assert(typeof id === "string", `expected a string: ${id}`);

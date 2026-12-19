@@ -57,10 +57,10 @@ impl Component {
 		// Collect the objects of the permitted fields.
 		let mut objects = BTreeSet::new();
 		if command {
-			objects.extend(data.command.objects().into_iter().map(|object| object.node));
+			objects.extend(data.command.objects());
 		}
 		if error && let Some(error) = &data.error {
-			match &error.node {
+			match error {
 				tg::Either::Left(data) => data.children(&mut objects),
 				tg::Either::Right(id) => {
 					objects.insert(id.clone().into());
@@ -68,10 +68,10 @@ impl Component {
 			}
 		}
 		if log && let Some(log) = &data.log {
-			objects.insert(log.node.clone().into());
+			objects.insert(log.clone().into());
 		}
 		if output && let Some(output) = &data.output {
-			output.node.children(&mut objects);
+			output.children(&mut objects);
 		}
 
 		Self::cache_process_objects(session, id, objects).await
@@ -95,7 +95,7 @@ impl Component {
 			match error {
 				tg::Either::Left(data) => data.children(&mut objects),
 				tg::Either::Right(error) => {
-					objects.insert(error.node.clone().into());
+					objects.insert(error.clone().into());
 				},
 			}
 		}
