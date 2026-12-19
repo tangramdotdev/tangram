@@ -23,7 +23,7 @@ export type Options = {
 	retry: boolean;
 };
 
-/** Check a target's staged files against the source, and archive its binary with the tg symlink and the tgx wrapper in a sandboxed build at release/tangram_<target>.tar.gz. Sign and notarize a copy of a macOS binary first when signing, and archive the signed copy. */
+/** Check a target's staged files against the source, and archive its binary with the tg and tgx symlinks in a sandboxed build at release/tangram_<target>.tar.gz. Sign and notarize a copy of a macOS binary first when signing, and archive the signed copy. */
 export const tarball = async (
 	target: Target,
 	options: Options & { sign: boolean },

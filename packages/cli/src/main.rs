@@ -25,6 +25,7 @@ mod tests;
 	unknown_flags = "error",
 	version = version(),
 	version_spec = "0.0.0",
+	view("tgx", root = "run", globals),
 )]
 struct Args {
 	#[usage(subcommand)]
@@ -208,6 +209,13 @@ enum Command {
 fn main() -> std::process::ExitCode {
 	// Parse the args.
 	let mut args = Args::parse();
+	if let Command::Run(run) = &mut args.command
+		&& let Some(program) = std::env::args_os().next()
+		&& usage::argv::spec::view_for_program(Args::spec(), &program)
+			.is_some_and(|view| view.id == "tgx")
+	{
+		run.options.spawn.build = true;
+	}
 	if let Err(error) = args.global.apply_env() {
 		Cli::print_error_basic(tg::Referent::with_node(error), false);
 		return std::process::ExitCode::FAILURE;

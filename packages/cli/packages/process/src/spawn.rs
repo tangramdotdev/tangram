@@ -73,7 +73,7 @@ pub struct Options {
 	#[usage(long = "env-value", short = 'E', value_name = "ENV")]
 	pub env_values: Vec<String>,
 
-	/// The executable to run.
+	/// The executable to run. A directory without a root module falls back to bin/run.
 	#[usage(long = "executable", short = 'x', value_name = "EXECUTABLE")]
 	pub executable: Option<tg::command::data::Executable>,
 
@@ -563,8 +563,8 @@ pub(crate) async fn spawn_inner(
 				tg::Command::builder().executable(executable)
 			} else {
 				match artifact {
-					tg::Artifact::Directory(directory) => {
-						let root_module_file_name =
+					tg::Artifact::Directory(directory) => 'directory: {
+						let Some(root_module_file_name) =
 							tg::module::try_get_root_module_file_name_with_instance(
 								&client,
 								tg::Either::Left(&directory),
@@ -573,9 +573,22 @@ pub(crate) async fn spawn_inner(
 							.map_err(|error| {
 								tg::error!(!error, "failed to get the root module name")
 							})?
-							.ok_or_else(
-								|| tg::error!(directory = %directory.id(), "failed to find a root module"),
-							)?;
+						else {
+							if directory
+								.try_get_with_instance(&client, "bin/run")
+								.await?
+								.is_none()
+							{
+								return Err(
+									tg::error!(directory = %directory.id(), "failed to find a root module or bin/run"),
+								);
+							}
+							let executable = tg::command::Executable {
+								artifact: Some(directory.into()),
+								path: Some("bin/run".into()),
+							};
+							break 'directory tg::Command::builder().executable(executable);
+						};
 						let kind = tg::module::module_kind_for_path(root_module_file_name).unwrap();
 						if let Some(path) = &mut referent.options.path {
 							*path = path.join(root_module_file_name);

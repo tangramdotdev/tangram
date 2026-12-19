@@ -17,8 +17,9 @@ sha256sums=('@CONFIG_SHA256@' '@SERVICE_SHA256@' '@SYSUSERS_SHA256@' '@LICENSE_S
 
 package() {
     install -Dm755 tangram "$pkgdir/usr/lib/tangram/tangram"
-    install -Dm755 tgx "$pkgdir/usr/bin/tgx"
+    install -d "$pkgdir/usr/bin"
     ln -s ../lib/tangram/tangram "$pkgdir/usr/bin/tg"
+    ln -s ../lib/tangram/tangram "$pkgdir/usr/bin/tgx"
     install -Dm644 config.json "$pkgdir/etc/tangram/config.json"
     install -Dm644 tangram.service "$pkgdir/usr/lib/systemd/system/tangram.service"
     install -Dm644 tangram.sysusers "$pkgdir/usr/lib/sysusers.d/tangram.conf"

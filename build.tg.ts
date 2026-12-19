@@ -184,7 +184,10 @@ export default self;
 
 const packageCli = async (options: cargo.Arg) => {
 	const output = await cargo.build(options);
-	const bin = { "bin/tg": tg.symlink("tangram") };
+	const bin = {
+		"bin/tg": tg.symlink("tangram"),
+		"bin/tgx": tg.symlink("tangram"),
+	};
 	if (options.bootstrap || options.unwrapped) return tg.directory(output, bin);
 
 	const host = options.host ?? std.triple.host();
@@ -365,9 +368,7 @@ export const image = async (...args: tg.Args<ImageArg>) => {
 		: arg.release!.get("tangram").then(tg.File.expect);
 	bin["tangram"] = tangram;
 	bin["tg"] = tg.symlink("tangram");
-	bin["tgx"] = tg.file('#!/bin/sh\nexec tg run -b "$@"\n', {
-		executable: true,
-	});
+	bin["tgx"] = tg.symlink("tangram");
 
 	// Collect the libraries that the unwrapped executable needs in the image.
 	const lib = wrapped
@@ -932,6 +933,7 @@ const buildIntegration = async (arg: {
 	});
 	return tg.directory(binaries, {
 		"bin/tg": tg.symlink("tangram"),
+		"bin/tgx": tg.symlink("tangram"),
 		lib: extensions.get("lib").then(tg.Directory.expect),
 	});
 };

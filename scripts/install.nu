@@ -54,18 +54,20 @@ def --wrapped main [
 		return
 	}
 
-	# Install the binary and the symlink.
+	# Install the binary and the symlinks.
 	let directory = $directory | default '~/.tangram/bin' | path expand
 	let binary_path = $directory | path join tangram
-	let link_path = $directory | path join tg
-	for path in [$binary_path $link_path] {
+	let links = [tg tgx] | each {|name| $directory | path join $name }
+	for path in [$binary_path ...$links] {
 		if ($path | path type) == dir {
 			error make { msg: $"the install destination is a directory: ($path)" }
 		}
 	}
 	mkdir $directory
 	^install -m 755 $source_path $binary_path
-	^ln -sfn tangram $link_path
+	for link in $links {
+		^ln -sfn tangram $link
+	}
 
 	let symbol = if (is-terminal --stderr) and ($env.NO_COLOR? == null) {
 		$"(ansi green)✓(ansi reset)"
@@ -73,7 +75,9 @@ def --wrapped main [
 		'✓'
 	}
 	print -e $"($symbol) installed ($binary_path)"
-	print -e $"($symbol) linked ($link_path) -> tangram"
+	for link in $links {
+		print -e $"($symbol) linked ($link) -> tangram"
+	}
 }
 
 # Resolve the unit and its executable before building the replacement.
