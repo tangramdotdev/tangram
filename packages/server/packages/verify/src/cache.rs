@@ -1,5 +1,5 @@
 use {
-	super::{Component, Item, delegation},
+	super::{Authorization, Component, Item, delegation},
 	std::{collections::BTreeSet, time::Duration},
 	tangram_cache::permission::{Entry, Key},
 	tangram_client::{authorization::Subject, prelude::*},
@@ -30,6 +30,14 @@ impl Component {
 					seen.insert((position, entry.clone()));
 				}
 				item.apply_entry(position, entry, &mut delegations, syncs);
+			}
+			if let tg::Principal::Process(process) = &key.principal
+				&& let tangram_server_core::context::Origin::Sandbox(index) = session.context.origin
+				&& !item.permissions().contains(item.requested)
+				&& let Ok(artifact) = tg::artifact::Id::try_from(key.resource)
+			{
+				self.verify_sandbox_artifact(session, item, index, process, &artifact)
+					.await;
 			}
 		}
 		let start = Instant::now();
@@ -131,6 +139,53 @@ impl Component {
 			for (position, entry) in entries {
 				items[position].apply_entry(position, entry, &mut delegations, syncs);
 			}
+		}
+	}
+
+	async fn verify_sandbox_artifact(
+		&self,
+		session: &Session,
+		item: &mut Item,
+		index: u64,
+		process: &tg::process::Id,
+		artifact: &tg::artifact::Id,
+	) {
+		// Only share the originating sandbox's store with its own processes.
+		let state = session.server.components.runner.state();
+		let Some((sandbox, provider)) = state
+			.sandboxes()
+			.get(index)
+			.filter(|sandbox| sandbox.processes.get(process).is_some())
+			.map(|sandbox| (sandbox.id.clone(), sandbox.vfs.clone()))
+		else {
+			return;
+		};
+
+		// Use only established permissions without starting a search or waiting for a sync.
+		let key = Key {
+			principal: tg::Principal::Sandbox(sandbox),
+			resource: artifact.clone().into(),
+		};
+		for entry in self
+			.cache
+			.get(&key, session.server.clock.unix_timestamp())
+			.await
+		{
+			if entry.sync.is_none() {
+				item.insert_grant(&entry.into_grant(key.resource.clone()));
+			}
+		}
+		if !item.permissions().contains(item.requested)
+			&& let Some(expires_at) =
+				provider.and_then(|provider| provider.try_authorize_subtree(artifact))
+		{
+			let output = Authorization {
+				expires_at: Some(expires_at),
+				permissions: tg::authorization::permission::Set::Object(
+					tg::authorization::permission::object::Set::SUBTREE,
+				),
+			};
+			item.proofs.insert(item.requested, output);
 		}
 	}
 }

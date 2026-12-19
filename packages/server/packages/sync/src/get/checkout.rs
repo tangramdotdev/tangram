@@ -62,6 +62,7 @@ struct File {
 	executable: bool,
 	path: Arc<PathBuf>,
 	pending: usize,
+	pointer: Option<tg::graph::data::Pointer>,
 	root: tg::blob::Id,
 	sources: Vec<tg::blob::Id>,
 	temp: Temp,
@@ -242,6 +243,7 @@ impl Component {
 			dependencies: Vec::new(),
 			executable: false,
 			id,
+			pointer: None,
 		};
 
 		Ok(file)
@@ -278,6 +280,7 @@ impl Component {
 			executable: file.executable,
 			path,
 			pending: 1,
+			pointer: file.pointer,
 			root: root.clone(),
 			sources: Vec::new(),
 			temp,
@@ -771,6 +774,7 @@ impl Component {
 			executable,
 			path: source_path,
 			pending: _,
+			pointer,
 			root,
 			sources,
 			temp,
@@ -821,7 +825,11 @@ impl Component {
 				source.path = path.clone();
 			}
 		}
-		let checkout = super::super::graph::Checkout { dependencies, put };
+		let checkout = super::super::graph::Checkout {
+			dependencies,
+			pointer,
+			put,
+		};
 		state
 			.graph
 			.lock()
