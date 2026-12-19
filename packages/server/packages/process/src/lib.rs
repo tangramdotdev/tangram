@@ -141,6 +141,14 @@ impl Component {
 		Ok(component)
 	}
 
+	fn process_read_permissions(session: &Session) -> tg::authorization::permission::process::Set {
+		let mut permissions = tg::authorization::permission::process::Set::all();
+		if !session.server.config.authorization.processes {
+			permissions.remove(tg::authorization::permission::process::Set::PARENT);
+		}
+		permissions
+	}
+
 	pub(crate) async fn process_permission_for_data(
 		&self,
 		session: &Session,

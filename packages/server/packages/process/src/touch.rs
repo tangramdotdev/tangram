@@ -60,9 +60,8 @@ impl Component {
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
-		let requested = tg::authorization::permission::Set::Process(
-			tg::authorization::permission::process::Set::all(),
-		);
+		let requested =
+			tg::authorization::permission::Set::Process(Self::process_read_permissions(session));
 		let resource = tg::Referent::with_node(id.clone());
 		let output = session
 			.verify(
