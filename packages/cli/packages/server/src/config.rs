@@ -135,6 +135,7 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 	if let Some(source) = &source.region_client {
 		target.region_client = resolve_server_client(source);
 	}
+	target.region_secret = source.region_secret;
 	if let Some(source) = source.remote_cache {
 		target.remote_cache = resolve_remote_cache(source);
 	}

@@ -20,6 +20,8 @@ pub mod id;
 pub mod join;
 pub mod service;
 
+pub const REGION_SECRET_HEADER: &str = "x-tangram-region-secret";
+
 pub const CONTENT_TYPE: &str = "application/vnd.tangram.sync";
 
 #[derive(Clone, Copy, Debug)]
@@ -705,6 +707,10 @@ pub struct PutNodeTagMessage {
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub parent: Option<tg::Id>,
 
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 7, skip_serializing_if = "Option::is_none")]
+	pub permissions: Option<Vec<tg::authorization::Permission>>,
+
 	#[tangram_serialize(id = 4)]
 	pub specifier: tg::Specifier,
 
@@ -924,6 +930,23 @@ impl tg::Session {
 			tg::Error,
 		>,
 	> {
+		self.sync_with_region_secret(arg, None, stream).await
+	}
+
+	pub async fn sync_with_region_secret(
+		&self,
+		arg: tg::sync::Arg,
+		region_secret: Option<&str>,
+		stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
+	) -> tg::Result<
+		ControlFlow<
+			(
+				tg::sync::Header,
+				impl Stream<Item = tg::Result<tg::sync::Message>> + Send + use<>,
+			),
+			tg::Error,
+		>,
+	> {
 		let max_frame_size = self.client().sync.max_frame_size;
 		let method = http::Method::POST;
 		let uri = Uri::builder().path("/sync").build().unwrap();
@@ -941,6 +964,18 @@ impl tg::Session {
 				http::header::CONTENT_TYPE,
 				tg::sync::CONTENT_TYPE.to_string(),
 			);
+
+		if let Some(secret) = region_secret {
+			if !matches!(self.client().url().scheme(), Some("https" | "http+unix")) {
+				return Err(tg::error!(
+					"expected HTTPS or a Unix socket for the region sync"
+				));
+			}
+			let mut value = http::HeaderValue::from_str(secret)
+				.map_err(|error| tg::error!(!error, "invalid region secret"))?;
+			value.set_sensitive(true);
+			request = request.header(REGION_SECRET_HEADER, value);
+		}
 
 		// Keep nested roots intact when their availability or tokens serialize as empty records.
 		if !arg.get.is_empty() || !arg.put.is_empty() {

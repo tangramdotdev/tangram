@@ -16,7 +16,7 @@ tg --url $remote.url --token $alice.token group create tangram/engineering
 let created = tg --url $remote.url --token $alice.token runner create --owner tangram | from json
 
 let runner_organization = server spawn --name runner-organization --config {
-	remotes: { default: { token: $created.token.token, url: $remote.url } },
+	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
 }
 
@@ -49,7 +49,7 @@ assert equal $premature null "the organization runner should not run an unrelate
 
 let created = tg --url $remote.url --token $bob.token runner create --owner $bob.user.id | from json
 let runner_user = server spawn --name runner-user --config {
-	remotes: { default: { token: $created.token.token, url: $remote.url } },
+	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
 }
 let output = try { job recv --tag $build --timeout 30sec } catch { null }

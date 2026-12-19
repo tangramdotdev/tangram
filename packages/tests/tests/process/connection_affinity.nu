@@ -33,7 +33,7 @@ let client = { pool: { max: 64, shared: 1 } }
 let created = tg --url $first.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
 	remote_client: $client,
-	remotes: { default: { token: $created.token.token, url: $url } },
+	remotes: { default: { token: $created.token.token, trusted: true, url: $url } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }

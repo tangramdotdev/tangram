@@ -110,6 +110,12 @@ impl Component {
 			.try_get_remote_row(session, &remote, &tg::Principal::Root)
 			.await?;
 
+		if let Some(row) = &row
+			&& !row.trusted
+		{
+			return Err(tg::error!(remote = %row.name, "the runner remote must be trusted"));
+		}
+
 		Ok(row)
 	}
 
