@@ -93,11 +93,13 @@ def main [
 		mkdir $bin_path
 		ln -sf $tangram_path ($bin_path | path join 'tangram')
 		ln -sf $tangram_path ($bin_path | path join 'tg')
+		ln -sf $tangram_path ($bin_path | path join 'tgx')
 		path add $target_path
 		path add $bin_path
 	} else {
 		run_limited $limit [cargo build ...$profile_args --all-features --package tangram_cli ...$packages]
 		ln -sf tangram ($target_path | path join 'tg')
+		ln -sf tangram ($target_path | path join 'tgx')
 		path add $target_path
 	}
 

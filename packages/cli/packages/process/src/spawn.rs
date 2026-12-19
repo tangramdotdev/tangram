@@ -73,7 +73,7 @@ pub struct Options {
 	#[usage(long = "env-value", short = 'E', value_name = "ENV")]
 	pub env_values: Vec<String>,
 
-	/// The executable to run.
+	/// The executable to run. A directory without a root module falls back to bin/run.
 	#[usage(long = "executable", short = 'x', value_name = "EXECUTABLE")]
 	pub executable: Option<tg::command::data::Executable>,
 
@@ -555,94 +555,74 @@ pub(crate) async fn spawn_inner(
 				},
 			};
 
-			if let Some(path) = executable_path {
-				let executable = tg::command::Executable {
-					artifact: Some(artifact),
-					path: Some(path),
-				};
-				tg::Command::builder().executable(executable)
-			} else {
-				match artifact {
-					tg::Artifact::Directory(directory) => {
-						let root_module_file_name =
-							tg::module::try_get_root_module_file_name_with_instance(
-								&client,
-								tg::Either::Left(&directory),
-							)
-							.await
-							.map_err(|error| {
-								tg::error!(!error, "failed to get the root module name")
-							})?
-							.ok_or_else(
-								|| tg::error!(directory = %directory.id(), "failed to find a root module"),
-							)?;
-						let kind = tg::module::module_kind_for_path(root_module_file_name).unwrap();
+			// Look for a module unless the caller selected an executable.
+			let module = match &artifact {
+				_ if executable_path.is_some() => None,
+
+				tg::Artifact::Directory(directory) => {
+					let name = tg::module::try_get_root_module_file_name_with_instance(
+						&client,
+						tg::Either::Left(directory),
+					)
+					.await
+					.map_err(|error| tg::error!(!error, "failed to get the root module name"))?;
+					if let Some(name) = name {
+						let kind = tg::module::module_kind_for_path(name).unwrap();
 						if let Some(path) = &mut referent.options.path {
-							*path = path.join(root_module_file_name);
+							*path = path.join(name);
 						} else {
-							referent.options.path.replace(root_module_file_name.into());
+							referent.options.path.replace(name.into());
 						}
 						let edge = directory
-							.get_entry_edge_with_instance(&client, root_module_file_name)
+							.get_entry_edge_with_instance(&client, name)
 							.await
 							.map_err(|error| tg::error!(!error, "failed to get the root module"))?;
-						let source = tg::module::Source::Edge(edge.into());
-						command_options = Some(referent.options.clone());
-						let mut referent = referent.clone().map(|_| source);
-						referent.options.name.take();
-						referent.options.id.take();
-						referent.options.path.take();
-						referent.options.tag.take();
-						let module = tg::Module { kind, referent };
-						let export = reference.export().unwrap_or("default").to_owned();
-						tg::command::Builder::with_module(
-							module,
-							Some(export),
-							std::mem::take(&mut args_),
-						)
-					},
+						Some((kind, edge.into()))
+					} else {
+						None
+					}
+				},
 
-					tg::Artifact::File(file) => {
-						let kind = referent.path().and_then(|path| {
-							tg::module::module_kind_for_path(path)
-								.ok()
-								.or_else(|| tg::file::xattrs::read_module(path).ok().flatten())
-						});
-						let kind = if kind.is_some() {
-							kind
-						} else {
-							file.module_with_instance(&client).await.map_err(|error| {
-								tg::error!(!error, "failed to get the module kind")
-							})?
-						};
-						if let Some(kind) = kind {
-							let source = tg::module::Source::Edge(edge);
-							command_options = Some(referent.options.clone());
-							let mut referent = referent.clone().map(|_| source);
-							referent.options.name.take();
-							referent.options.id.take();
-							referent.options.path.take();
-							referent.options.tag.take();
-							let module = tg::Module { kind, referent };
-							let export = reference.export().unwrap_or("default").to_owned();
-							tg::command::Builder::with_module(
-								module,
-								Some(export),
-								std::mem::take(&mut args_),
-							)
-						} else {
-							let executable = tg::command::Executable {
-								artifact: Some(file.clone().into()),
-								path: None,
-							};
-							tg::Command::builder().executable(executable)
-						}
-					},
+				tg::Artifact::File(file) => {
+					let kind = referent.path().and_then(|path| {
+						tg::module::module_kind_for_path(path)
+							.ok()
+							.or_else(|| tg::file::xattrs::read_module(path).ok().flatten())
+					});
+					let kind = if kind.is_some() {
+						kind
+					} else {
+						file.module_with_instance(&client)
+							.await
+							.map_err(|error| tg::error!(!error, "failed to get the module kind"))?
+					};
+					kind.map(|kind| (kind, edge))
+				},
 
-					tg::Artifact::Symlink(_) => {
-						return Err(tg::error!("unimplemented"));
-					},
-				}
+				tg::Artifact::Symlink(_) => return Err(tg::error!("unimplemented")),
+			};
+
+			// Run the module or the executable.
+			if let Some((kind, edge)) = module {
+				let source = tg::module::Source::Edge(edge);
+				command_options = Some(referent.options.clone());
+				let mut referent = referent.clone().map(|_| source);
+				referent.options.name.take();
+				referent.options.id.take();
+				referent.options.path.take();
+				referent.options.tag.take();
+				let module = tg::Module { kind, referent };
+				let export = reference.export().unwrap_or("default").to_owned();
+				tg::command::Builder::with_module(module, Some(export), std::mem::take(&mut args_))
+			} else {
+				let path = executable_path.or_else(|| {
+					matches!(artifact, tg::Artifact::Directory(_)).then(|| "bin/run".into())
+				});
+				let executable = tg::command::Executable {
+					artifact: Some(artifact),
+					path,
+				};
+				tg::Command::builder().executable(executable)
 			}
 		},
 	};

@@ -236,7 +236,7 @@ async fn stop_tangram_processes() -> Result<usize> {
 	Err("test cleanup could not stop all Tangram processes".into())
 }
 
-/// Find the processes whose executable is the tangram binary, including through the tg link.
+/// Find the processes whose executable is the tangram binary, including through the tg and tgx links.
 async fn tangram_processes() -> Vec<libc::pid_t> {
 	let output = database::output(
 		Command::new("ps").args(["-axo", "pid=,command="]),
@@ -256,7 +256,7 @@ async fn tangram_processes() -> Vec<libc::pid_t> {
 			let pid = pid.parse::<libc::pid_t>().ok()?;
 			let executable = PathBuf::from(command.trim().split(' ').next()?);
 			let name = executable.file_name()?.to_str()?;
-			if !matches!(name, "tangram" | "tg") || pid == current {
+			if !matches!(name, "tangram" | "tg" | "tgx") || pid == current {
 				return None;
 			}
 			let resolved = executable_path(pid)?;

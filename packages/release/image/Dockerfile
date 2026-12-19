@@ -91,7 +91,7 @@ RUN set -eu; \
     ldconfig
 
 COPY --from=build /output/tangram /usr/local/bin/tangram
-RUN ln -s tangram /usr/local/bin/tg && printf '#!/bin/sh\nexec tg run -b "$@"\n' >/usr/local/bin/tgx && chmod +x /usr/local/bin/tgx
+RUN ln -s tangram /usr/local/bin/tg && ln -s tangram /usr/local/bin/tgx
 COPY packages/release/config.json /etc/tangram/config.json
 
 # Store the state directory of the packaged configuration in a volume, because overlayfs refuses a sandbox upper directory on the container's overlay filesystem.

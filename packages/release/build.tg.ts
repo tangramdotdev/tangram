@@ -79,7 +79,7 @@ const roots = {
 	},
 } as const;
 
-/** Archive a release target's `tangram` executable with the `tg` symlink and the `tgx` wrapper as a gzipped tarball. */
+/** Archive a release target's `tangram` executable with the `tg` and `tgx` symlinks as a gzipped tarball. */
 export const tarball = async (arg: Pick<Arg, "release">) => {
 	const tangram = await arg.release.get("tangram").then(tg.File.expect);
 	const output = await std.build`
@@ -89,8 +89,7 @@ export const tarball = async (arg: Pick<Arg, "release">) => {
 		cp ${tangram} contents/tangram
 		chmod 755 contents/tangram
 		ln -s tangram contents/tg
-		printf '#!/bin/sh\\nexec tg run -b "$@"\\n' > contents/tgx
-		chmod 755 contents/tgx
+		ln -s tangram contents/tgx
 		tar --format=gnu --mtime=@$SOURCE_DATE_EPOCH --owner=0 --group=0 --numeric-owner -C contents -cf - tangram tg tgx | gzip -n > ${tg.output}
 	`
 		.named("tarball")

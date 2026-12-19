@@ -22,7 +22,7 @@ enum CommandLineTool {
 
 	private static let app = URL(filePath: "/Applications/Tangram.app", directoryHint: .isDirectory)
 	private static let executable = app.appending(path: "Contents/Helpers/tangram")
-	private static let names = ["tg", "tangram"]
+	private static let names = ["tg", "tgx", "tangram"]
 	private static let promptKey = "TangramCommandLineToolPrompted"
 
 	static var canInstall: Bool {
@@ -46,7 +46,7 @@ enum CommandLineTool {
 
 		let alert = NSAlert()
 		alert.messageText = "Install Tangram Command-Line Tools?"
-		alert.informativeText = "Use tg and tangram in your shell. Install for your account in \(Scope.user.displayPath), or install for everyone in \(Scope.system.displayPath) with administrator approval."
+		alert.informativeText = "Use tg, tgx, and tangram in your shell. Install for your account in \(Scope.user.displayPath), or install for everyone in \(Scope.system.displayPath) with administrator approval."
 		alert.addButton(withTitle: "Install for Me")
 		alert.addButton(withTitle: "Install for Everyone")
 		alert.addButton(withTitle: "Not Now")
@@ -125,13 +125,13 @@ enum CommandLineTool {
 		source=/Applications/Tangram.app/Contents/Helpers/tangram
 		[ -x \"$source\" ] && [ ! -L /usr/local ] && [ ! -L /usr/local/bin ] || exit 1
 		/bin/mkdir -p /usr/local/bin
-		for name in tg tangram; do
+		for name in tg tgx tangram; do
 			link=/usr/local/bin/$name
 			if [ -e \"$link\" ] || [ -L \"$link\" ]; then
 				[ -L \"$link\" ] && [ \"$(/usr/bin/readlink \"$link\")\" = \"$source\" ] || exit 1
 			fi
 		done
-		for name in tg tangram; do
+		for name in tg tgx tangram; do
 			link=/usr/local/bin/$name
 			[ -L \"$link\" ] || /bin/ln -sh \"$source\" \"$link\"
 		done
@@ -149,7 +149,7 @@ enum CommandLineTool {
 	}
 
 	private static func showSuccess(in scope: Scope) {
-		showResult("Tangram Command-Line Tools Installed", "The tg and tangram commands are linked in \(scope.displayPath). Make sure that directory is in your shell’s PATH.")
+		showResult("Tangram Command-Line Tools Installed", "The tg, tgx, and tangram commands are linked in \(scope.displayPath). Make sure that directory is in your shell’s PATH.")
 	}
 
 	private static func showResult(_ title: String, _ message: String) {
