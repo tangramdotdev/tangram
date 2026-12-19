@@ -338,7 +338,7 @@ impl Component {
 		};
 
 		// Validate and open the mount sources as the starting caller.
-		let mount_fds = session.validate_sandbox_mounts(&mut arg.mounts).await?;
+		let handoff = session.validate_sandbox_mounts(&mut arg.mounts).await?;
 		let parent = session
 			.server
 			.try_get_request_origin_sandbox(session.context.origin)?
@@ -356,7 +356,7 @@ impl Component {
 		// Get the sandbox's scheduler, which is the scheduler that first queued the sandbox, or for a sandbox that its runner's server created on the shortcut path, the scheduler of its runner, because a sandbox and a runner each belong to one scheduler for their whole lives.
 		// Require the sandbox with host mounts to start on this server's runner.
 		let mut runner = indexed.runner;
-		if mount_fds.is_some() {
+		if handoff.is_some() {
 			let local = session
 				.server
 				.components
@@ -417,8 +417,7 @@ impl Component {
 		// Ask the scheduler to start the boot, which it accepts once the index applied the start's write.
 		tangram_server_core::checkpoint!(session.server, "sandbox.start.enqueue", sandbox = %id)
 			.await;
-		if let Some(mounts) = mount_fds {
-			let handoff = tangram_server_runner_core::handoff::Handoff { mounts };
+		if let Some(handoff) = handoff {
 			session
 				.server
 				.components

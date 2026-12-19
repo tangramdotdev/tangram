@@ -45,7 +45,7 @@ pub(super) struct Output {
 #[derive(Clone, Debug)]
 pub(super) struct SandboxArg {
 	pub arg: tg::sandbox::create::Arg,
-	pub mount_fds: Option<Vec<std::sync::Arc<std::os::fd::OwnedFd>>>,
+	pub handoff: Option<tangram_server_runner_core::handoff::Handoff>,
 	pub owner: tg::Principal,
 }
 
@@ -646,7 +646,7 @@ impl Component {
 				let mut sandbox_arg = tangram_server_sandbox_common::normalize_sandbox_create_arg(
 					sandbox_arg.clone(),
 				)?;
-				let mount_fds = session
+				let handoff = session
 					.validate_sandbox_mounts(&mut sandbox_arg.mounts)
 					.await?;
 				sandbox_arg.host = Some(host.to_owned());
@@ -677,7 +677,7 @@ impl Component {
 				};
 				let sandbox_arg = SandboxArg {
 					arg: sandbox_arg,
-					mount_fds,
+					handoff,
 					owner: owner.clone(),
 				};
 				(sandbox, Some(sandbox_arg), token)

@@ -20,14 +20,25 @@ use {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Arg {
 	pub(crate) fds: [i32; 6],
+
 	pub(crate) gid: u32,
+
 	pub(crate) hostname: Option<String>,
+
 	#[serde(default)]
 	pub(crate) mount_fds: Vec<Option<i32>>,
+
+	#[serde(default)]
+	pub(crate) mount_mapping: Option<crate::MountMapping>,
+
 	pub(crate) mounts: Vec<tg::sandbox::Mount>,
+
 	pub(crate) network: Option<Network>,
+
 	pub(crate) pid: Option<u32>,
+
 	pub(crate) restore: Vec<(PathBuf, bool)>,
+
 	pub(crate) uid: u32,
 }
 
@@ -51,6 +62,17 @@ pub fn run() -> tg::Result<ExitCode> {
 		crate::linux::validate_descriptor(fd)?;
 	}
 
+	// Prepare the pinned mount sources before entering the sandbox namespaces.
+	for fd in arg.mount_fds.iter().flatten() {
+		crate::linux::validate_descriptor(*fd)?;
+	}
+	let fds = arg
+		.mount_fds
+		.iter()
+		.zip(&arg.mounts)
+		.filter_map(|(fd, mount)| fd.map(|fd| (fd, mount.readonly)));
+	let mut prepared = crate::mount::prepare_sources(fds, arg.mount_mapping)?;
+
 	// Configure networking in its owning user namespace before entering a nested runtime's user namespace.
 	if let Some(network) = &arg.network {
 		enter_user(arg.fds[5])?;
@@ -59,10 +81,6 @@ pub fn run() -> tg::Result<ExitCode> {
 	}
 	if arg.hostname.is_some() || !arg.mounts.is_empty() {
 		enter_user(arg.fds[3])?;
-	}
-	// Validate the inherited mount descriptors.
-	for fd in arg.mount_fds.iter().flatten() {
-		crate::linux::validate_descriptor(*fd)?;
 	}
 
 	// Clone the sources in a private host mount namespace before entering the sandbox mount namespace.
@@ -74,14 +92,14 @@ pub fn run() -> tg::Result<ExitCode> {
 			.iter()
 			.enumerate()
 			.map(|(index, mount)| {
-				if let Some(fd) = arg.mount_fds.get(index).copied().flatten() {
-					crate::mount::clone_descriptor(fd)
-				} else {
-					crate::mount::clone_source(&mount.source)
-				}
+				let fd = arg.mount_fds.get(index).copied().flatten();
+				let (source, _) =
+					crate::mount::clone_source(&mut prepared, &mount.source, fd, None)?;
+				Ok(source)
 			})
 			.collect::<tg::Result<Vec<_>>>()?
 	};
+
 	// Translate the workload identity when the runtime added a child user namespace.
 	let (uid, gid) = if let Some(pid) = arg.pid {
 		(
@@ -307,6 +325,7 @@ mod tests {
 			gid: 0,
 			hostname: None,
 			mount_fds: Vec::new(),
+			mount_mapping: None,
 			mounts: Vec::new(),
 			network: None,
 			pid: None,

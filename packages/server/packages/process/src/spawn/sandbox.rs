@@ -520,7 +520,7 @@ impl Component {
 	) -> tg::Result<NewSandboxOutput> {
 		let super::local::SandboxArg {
 			arg,
-			mount_fds,
+			handoff,
 			owner,
 		} = output
 			.sandbox_arg
@@ -529,8 +529,6 @@ impl Component {
 		let process = Self::spawn_process_runner_arg(output, lease);
 		if let Some(allocation) = output.allocation.take() {
 			let location = session.local_location(arg.location.as_ref())?;
-			let handoff =
-				mount_fds.map(|mounts| tangram_server_runner_core::handoff::Handoff { mounts });
 			let spawn_sandbox_task_arg = tangram_server_runner_core::sandbox::SpawnSandboxTaskArg {
 				allocation,
 				arg,
@@ -598,7 +596,7 @@ impl Component {
 		}
 
 		// Pin a sandbox with host mounts to this server's runner, and hand off the opened descriptors.
-		let runner = if mount_fds.is_some() {
+		let runner = if handoff.is_some() {
 			let runner = session
 				.server
 				.components
@@ -634,8 +632,7 @@ impl Component {
 			scheduler: output.scheduler.clone(),
 			token: output.sandbox_token.clone(),
 		};
-		if let Some(mounts) = mount_fds {
-			let handoff = tangram_server_runner_core::handoff::Handoff { mounts };
+		if let Some(handoff) = handoff {
 			session
 				.server
 				.components

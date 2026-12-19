@@ -1,7 +1,6 @@
 use {
 	std::{
 		collections::HashMap,
-		os::fd::OwnedFd,
 		sync::{Arc, Mutex},
 	},
 	tangram_client::prelude::*,
@@ -14,9 +13,9 @@ pub struct Handoffs {
 }
 
 /// The local-only state for one boot of a sandbox.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Handoff {
-	pub mounts: Vec<Arc<OwnedFd>>,
+	pub mounts: tangram_sandbox::MountSources,
 }
 
 impl Handoffs {

@@ -39,6 +39,8 @@ mod stderr;
 mod usage;
 mod util;
 
+#[cfg(target_os = "linux")]
+pub use self::mount::MountMapping;
 pub use {
 	self::backend::{Backend, Kind, Platform},
 	tangram_sandbox_network as network,
@@ -189,7 +191,7 @@ pub struct Arg {
 	pub memory_sampling_interval: Duration,
 
 	#[cfg(target_os = "linux")]
-	pub mount_fds: Vec<Option<Arc<std::os::fd::OwnedFd>>>,
+	pub mount_sources: MountSources,
 
 	pub mounts: Vec<tg::sandbox::Mount>,
 
@@ -224,6 +226,15 @@ pub struct Arg {
 	pub tangram_path: PathBuf,
 
 	pub tangram_socket_path: Option<PathBuf>,
+}
+
+/// The host mount descriptors validated for one boot and the identity mapping for its writable mounts.
+#[derive(Clone, Debug, Default)]
+pub struct MountSources {
+	pub fds: Vec<Arc<std::os::fd::OwnedFd>>,
+
+	#[cfg(target_os = "linux")]
+	pub mapping: Option<MountMapping>,
 }
 
 #[derive(Clone, Debug)]
@@ -555,7 +566,7 @@ impl Sandbox {
 		#[cfg(target_os = "linux")]
 		let arg = Arg {
 			fuse_fd: None,
-			mount_fds: Vec::new(),
+			mount_sources: MountSources::default(),
 			..arg
 		};
 
@@ -1299,9 +1310,11 @@ impl Sandbox {
 				return Err(error);
 			};
 			let status = status?;
+			let stderr = self.0.stderr.tail(None).await;
 			let error = tg::error!(
 				!error,
-				status = ?status,
+				%status,
+				%stderr,
 				"failed to spawn a process in the sandbox"
 			);
 			return Err(self.termination_error(error).await);

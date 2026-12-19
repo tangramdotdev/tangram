@@ -592,6 +592,7 @@ impl Options {
 			fuse_path: self.fuse_path,
 			index: self.index.unwrap_or(0),
 			isolate_root: self.unshare_all,
+			mount_mapping: None,
 			mounts,
 			network,
 			nice: self.nice.unwrap_or(0),

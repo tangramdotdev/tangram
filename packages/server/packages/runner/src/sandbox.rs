@@ -1343,15 +1343,14 @@ impl Component {
 			} else {
 				configure.storage = None;
 			}
-			let mount_fds = handoff
-				.map_or_default(|handoff| handoff.mounts.iter().cloned().map(Some).collect());
+			let mount_sources = handoff.map_or_default(|handoff| handoff.mounts.clone());
 			tangram_server_core::checkpoint!(
 				session.server,
 				"runner.sandbox.pool.configure",
 				path = %output.temp.path().display(),
 			)
 			.await;
-			if let Err(error) = output.sandbox.configure(configure, mount_fds).await {
+			if let Err(error) = output.sandbox.configure(configure, mount_sources).await {
 				tangram_server_core::checkpoint!(session.server, "runner.sandbox.pool.reject",)
 					.await;
 				if let Err(error) = self::pool::destroy(output).await {
@@ -1730,8 +1729,7 @@ impl Component {
 			memory_sampling_interval: session.server.config.runner.memory_sampling_interval,
 
 			#[cfg(target_os = "linux")]
-			mount_fds: handoff
-				.map_or_default(|handoff| handoff.mounts.into_iter().map(Some).collect()),
+			mount_sources: handoff.map_or_default(|handoff| handoff.mounts),
 
 			mounts,
 

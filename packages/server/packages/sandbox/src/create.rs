@@ -1,7 +1,6 @@
 use {
 	crate::Component,
 	futures::FutureExt as _,
-	std::{os::fd::OwnedFd, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
@@ -18,7 +17,7 @@ impl Component {
 		mut arg: tg::sandbox::create::Arg,
 	) -> tg::Result<Option<tg::sandbox::create::Output>> {
 		// Validate and open the mount sources as the caller.
-		let mount_fds = session.validate_sandbox_mounts(&mut arg.mounts).await?;
+		let handoff = session.validate_sandbox_mounts(&mut arg.mounts).await?;
 
 		let parent = session
 			.server
@@ -45,7 +44,7 @@ impl Component {
 						.await?
 				},
 				tg::Location::Local(_) => {
-					self.try_create_sandbox_local(session, arg.clone(), mount_fds.clone())
+					self.try_create_sandbox_local(session, arg.clone(), handoff.clone())
 						.await?
 				},
 				tg::Location::Remote(tg::location::Remote {
@@ -83,7 +82,7 @@ impl Component {
 		&self,
 		session: &Session,
 		mut arg: tg::sandbox::create::Arg,
-		mount_fds: Option<Vec<Arc<OwnedFd>>>,
+		handoff: Option<tangram_server_runner_core::handoff::Handoff>,
 	) -> tg::Result<Option<tg::sandbox::create::Output>> {
 		// Authorize and normalize the sandbox request.
 		session
@@ -151,7 +150,7 @@ impl Component {
 		};
 
 		// Pin a sandbox with host mounts to this server's runner, and hand off the opened descriptors.
-		let runner = if mount_fds.is_some() {
+		let runner = if handoff.is_some() {
 			let runner = session
 				.server
 				.components
@@ -190,8 +189,7 @@ impl Component {
 		};
 		let data =
 			tangram_server_scheduler_core::sandbox_data(&request, tg::sandbox::Status::Starting);
-		if let Some(mounts) = mount_fds {
-			let handoff = tangram_server_runner_core::handoff::Handoff { mounts };
+		if let Some(handoff) = handoff {
 			session
 				.server
 				.components
