@@ -347,6 +347,7 @@ pub struct Advanced {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub internal_error_locations: Option<bool>,
 
+	/// Share state across servers using PostgreSQL, `FoundationDB`, Scylla and NATS. Disable checkouts and run each runner on a separate single-server instance.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub multi_server: Option<bool>,
 
