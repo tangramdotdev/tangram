@@ -202,7 +202,7 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
 		"advanced": { "checkpoints": true },
-		"remotes": { "default": { "token": runner_token, "url": remote_url } },
+		"remotes": { "default": { "token": runner_token, "trusted": true, "url": remote_url } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": runner_token },
 	}));
@@ -413,7 +413,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 	config.merge(serde_json::json!({
 		"advanced": { "checkpoints": true },
 		"authentication": { "root": { "token": runner_root }, "users": { "providers": { "insecure": true } } },
-		"remotes": { "default": { "token": runner_token, "url": remote_url } },
+		"remotes": { "default": { "token": runner_token, "trusted": true, "url": remote_url } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": runner_token },
 	}));

@@ -14,7 +14,7 @@ for location in [local remote] {
 	let runner = if $location == remote {
 		let created = tg --url $local_owner.url --token $root_token runner create | from json
 		server spawn --name runner --config {
-			remotes: { default: { token: $root_token, url: $local_owner.url } },
+			remotes: { default: { token: $root_token, trusted: true, url: $local_owner.url } },
 			roles: [api indexer runner],
 			runner: { id: $created.data.id, process_state_ttl: 0, remote: default, token: $created.token.token },
 		}

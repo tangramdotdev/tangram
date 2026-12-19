@@ -11,7 +11,7 @@ for order in [process sandbox] {
 	let created = tg --url $remote.url --token $root_token runner create | from json
 	let runner = server spawn --name $'runner-($order)' --config {
 		advanced: { checkpoints: true },
-		remotes: { default: { token: $created.token.token, url: $remote.url } },
+		remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
 		roles: [api indexer runner],
 		runner: { id: $created.data.id, remote: default, token: $created.token.token },
 	}

@@ -18,6 +18,7 @@ workspace = true
 
 [dependencies]
 async-channel = { workspace = true }
+blake3 = { workspace = true }
 bytes = { workspace = true }
 dashmap = { workspace = true }
 fnv = { workspace = true }

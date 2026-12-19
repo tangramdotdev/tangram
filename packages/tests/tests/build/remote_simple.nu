@@ -18,6 +18,7 @@ let config = {
 	remotes: {
 		default: {
 			token: $created.token.token
+			trusted: true,
 			url: $remote.url
 		}
 	},
