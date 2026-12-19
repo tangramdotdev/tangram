@@ -2,21 +2,13 @@ use ../../util/test.nu *
 
 # Indexing uses the index queue when the server is in multi-server mode.
 
-let local = server spawn --config {
-	database: {
-		kind: 'sqlite',
-		path: 'database.sqlite3',
-	},
+let local = server spawn --cloud --config {
 	indexer: {
-		archive_queue: { durable: true, sequence_reservation_size: 2 },
+		archive_queue: { sequence_reservation_size: 2 },
 		enqueue: { request_size: 64 },
-		id: 'idx_0000000000000000000000000000',
-		index_queue: { durable: true, sequence_reservation_size: 2 },
+		index_queue: { sequence_reservation_size: 2 },
 	},
-	object: {
-		queue_checkpoint_interval: 0.01,
-	},
-	scheduler: { durable: true },
+	object: { queue_checkpoint_interval: 0.01 },
 }
 let group = tg --url $local.url group create project | from json
 tg --url $local.url index --database

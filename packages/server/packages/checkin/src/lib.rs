@@ -98,13 +98,12 @@ impl Component {
 			return Err(tg::error!("only the server may check in destructively"));
 		}
 
-		if !session.server.checkouts_enabled() {
-			return Err(tg::error!("checkouts are disabled"));
-		}
-
-		// Validate the arg.
 		if session.server.config.advanced.multi_server {
 			return Err(tg::error!("check-in is not supported in multi-server mode"));
+		}
+
+		if !session.server.checkouts_enabled() {
+			return Err(tg::error!("checkouts are disabled"));
 		}
 
 		// Get the caller's view of the filesystem.
