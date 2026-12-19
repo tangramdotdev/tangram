@@ -185,14 +185,14 @@ impl Component {
 				|| tg::error!(referrer = %referrer.node, "the referrer must be a file"),
 			)?;
 
-		// Get the dependency edge and the refreshed authorization token.
-		let mut dependency = file
+		// Get the dependency edge.
+		let dependency = file
 			.get_dependency_edge_with_instance(session, &import.reference)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the dependency edge"))?;
 		let authorization = authorization.to_referent();
 
-		// Create and attach an exact token for the dependency edge.
+		// Cache the permissions for the dependency edge.
 		let edge = dependency
 			.0
 			.node
@@ -203,30 +203,11 @@ impl Component {
 			tg::graph::Edge::Object(object) => object.id().into(),
 			tg::graph::Edge::Pointer(pointer) => pointer.graph.id().into(),
 		};
-		if let Some(token) =
-			Self::create_module_resolution_token(session, resource, &authorization).await?
-		{
-			dependency
-				.0
-				.options
-				.tokens
-				.insert_local_authorization(token);
-		}
+		Self::cache_module_permissions(session, resource, &authorization).await;
 		let object = match edge {
 			tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
-			tg::graph::Edge::Object(object) => {
-				object.state().inherit_tokens(&dependency.0.options.tokens);
-				object
-			},
-			tg::graph::Edge::Pointer(pointer) => {
-				let graph = &pointer.graph;
-				graph.state().inherit_tokens(&dependency.0.options.tokens);
-				let artifact = tg::Artifact::with_pointer(pointer);
-				artifact
-					.state()
-					.inherit_tokens(&dependency.0.options.tokens);
-				artifact.into()
-			},
+			tg::graph::Edge::Object(object) => object,
+			tg::graph::Edge::Pointer(pointer) => tg::Artifact::with_pointer(pointer).into(),
 		};
 
 		// Resolve the dependency edge to a module referent.
@@ -388,17 +369,17 @@ impl Component {
 			referent.options.tokens.inherit(&options.tokens);
 		}
 
-		// Create the output referent and attach its exact token.
+		// Create the output referent and cache its permissions.
 		let mut referent = referent.map(|edge| tg::module::data::Source::Edge(edge.to_data()));
 		referent.inherit(referrer);
-		Self::add_token_to_resolved_module_referent(session, &mut referent, &authorization).await?;
+		Self::cache_resolved_module_permissions(session, &referent, &authorization).await?;
 
 		Ok(referent)
 	}
 
-	async fn add_token_to_resolved_module_referent(
+	async fn cache_resolved_module_permissions(
 		session: &Session,
-		referent: &mut tg::Referent<tg::module::data::Source>,
+		referent: &tg::Referent<tg::module::data::Source>,
 		authorization: &tg::Referent<tg::object::Id>,
 	) -> tg::Result<()> {
 		let tg::module::data::Source::Edge(edge) = &referent.node else {
@@ -409,21 +390,16 @@ impl Component {
 			tg::graph::data::Edge::Object(object) => object.clone().into(),
 			tg::graph::data::Edge::Pointer(pointer) => pointer.graph.clone().into(),
 		};
-		let token =
-			Self::create_module_resolution_token(session, resource.clone(), authorization).await?;
-		if let Some(token) = token {
-			referent.options.tokens.insert_local_authorization(token);
-		}
-		referent.options.tokens.normalize(Some(&resource));
+		Self::cache_module_permissions(session, resource, authorization).await;
 
 		Ok(())
 	}
 
-	async fn create_module_resolution_token(
+	async fn cache_module_permissions(
 		session: &Session,
 		resource: tg::Id,
 		authorization: &tg::Referent<tg::object::Id>,
-	) -> tg::Result<Option<tg::authorization::Token>> {
+	) {
 		let authorization_resource: tg::Id = authorization.node.clone().into();
 		let permission = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
@@ -457,50 +433,6 @@ impl Component {
 					.await;
 			}
 		}
-
-		let Some(authorization_token) = authorization
-			.tokens()
-			.local_authorization()
-			.iter()
-			.filter(|token| {
-				token.body.resource == authorization_resource
-					&& token.body.authorizes(permission)
-					&& session
-						.server
-						.components
-						.authorization
-						.verify_token(session, token)
-			})
-			.max_by_key(|token| (!token.body.has_subject(), token.body.expires_at))
-		else {
-			return Ok(None);
-		};
-		let token = if authorization_token.body.resource == resource {
-			Some(authorization_token.clone())
-		} else {
-			// Preserve the subject and the original root when deriving a dependency token.
-			let body = &authorization_token.body;
-			let scope = body.subject.clone().zip(body.sync.clone());
-			let root = scope.as_ref().map(|_| {
-				body.root
-					.clone()
-					.unwrap_or_else(|| authorization.node.clone())
-			});
-			session
-				.server
-				.components
-				.authorization
-				.create_token_with_sync(
-					session,
-					resource,
-					vec![permission],
-					root,
-					scope,
-					body.expires_at,
-				)?
-		};
-
-		Ok(token)
 	}
 
 	async fn resolve_module_with_path_referrer(

@@ -227,10 +227,6 @@ impl Index {
 		);
 		let remaining_batch_size =
 			batch_size.saturating_sub(permissions + delegations + syncs + scheduler_processes);
-		let checkout_tokens = crate::propagate!(
-			Self::delete_expired_checkout_tokens(txn, subspace, now, remaining_batch_size).await
-		);
-		let remaining_batch_size = remaining_batch_size.saturating_sub(checkout_tokens);
 
 		// Preserve the numeric kind order when timestamps tie.
 		let cutoffs = [
@@ -406,8 +402,7 @@ impl Index {
 			.await
 		);
 		let remaining_batch_size = remaining_batch_size.saturating_sub(propagations);
-		output.done = checkout_tokens == 0
-			&& delegations == 0
+		output.done = delegations == 0
 			&& permissions == 0
 			&& scheduler_processes == 0
 			&& syncs == 0
@@ -944,15 +939,6 @@ impl Index {
 		id: &tg::Id,
 		partition_total: u64,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
-		crate::propagate!(
-			Self::update_checkout_tokens(
-				txn,
-				subspace,
-				id,
-				tangram_index::checkout::tokens::Update::Delete
-			)
-			.await
-		);
 		let key = crate::Key::Checkout(crate::checkout::Key::Checkout(id.clone()));
 		let key = Self::pack(subspace, &key);
 		txn.clear(&key);

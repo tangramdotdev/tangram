@@ -45,7 +45,6 @@ struct FileXattrs {
 	lock: Option<Vec<u8>>,
 	module: Option<String>,
 	references: Vec<tg::Reference>,
-	token: Option<tg::authorization::Token>,
 }
 
 impl Component {
@@ -546,18 +545,6 @@ impl Component {
 							sym,
 						)?;
 						batch.symlink(&target, &child_path)?;
-						#[cfg(target_os = "macos")]
-						if let Some(token) = session
-							.server
-							.components
-							.authorization
-							.create_permanent_object_token(session, &child.id)?
-						{
-							tg::file::xattrs::write_token_with_object(
-								&filesystem.xattrs(&child_path)?,
-								&token,
-							)?;
-						}
 						state.progress.increment("artifacts", 1);
 					},
 					tg::graph::data::Node::File(file) => {
@@ -583,14 +570,7 @@ impl Component {
 								.ok_or_else(|| tg::error!("missing contents"))?;
 							let permissions =
 								Permissions::from_mode(if file.executable { 0o755 } else { 0o644 });
-							let xattrs = FileXattrs::new(
-								session,
-								state,
-								&child_path,
-								&child.id,
-								file,
-								references,
-							)?;
+							let xattrs = FileXattrs::new(state, &child_path, file, references);
 							if file.executable {
 								executables.push(child_path.clone());
 							}
@@ -689,16 +669,6 @@ impl Component {
 		// Remove from visiting set.
 		state.visiting.remove(id);
 
-		// Retain the exact directory authorization token on the physical checkout.
-		if let Some(token) = session
-			.server
-			.components
-			.authorization
-			.create_permanent_object_token(session, id)?
-		{
-			tg::file::xattrs::write_token_with_object(&filesystem.xattrs(path)?, &token)?;
-		}
-
 		// Increment the progress.
 		state.progress.increment("artifacts", 1);
 
@@ -729,7 +699,7 @@ impl Component {
 		let Item { graph, .. } = item;
 		let mut references = Vec::with_capacity(node.dependencies.len());
 		for (reference, dependency) in &node.dependencies {
-			let mut reference = reference.clone();
+			let reference = reference.clone();
 			let Some(dependency) = dependency else {
 				references.push(reference);
 				continue;
@@ -753,11 +723,6 @@ impl Component {
 			};
 			let item = Self::checkout_get_item(session, &state.graphs, edge, graph.as_ref())
 				.map_err(|error| tg::error!(!error, "failed to get the item"))?;
-			session
-				.server
-				.components
-				.authorization
-				.add_permanent_token_to_object_reference(session, &mut reference, &item.id)?;
 			references.push(reference);
 			if item.id != state.artifact {
 				self.checkout_dependency(session, filesystem, state, &item)
@@ -812,8 +777,8 @@ impl Component {
 			file
 		};
 
-		// Write all file xattrs with the required xattrs taking priority over tokens.
-		let xattrs = FileXattrs::new(session, state, path, id, node, references)?;
+		// Write the file xattrs.
+		let xattrs = FileXattrs::new(state, path, node, references);
 		xattrs.write(filesystem, &file)?;
 		drop(file);
 
@@ -905,17 +870,6 @@ impl Component {
 
 		// Create the symlink.
 		filesystem.symlink(&target, path)?;
-
-		// Retain the symlink authorization token on macOS, where symlink xattrs are supported.
-		#[cfg(target_os = "macos")]
-		if let Some(token) = session
-			.server
-			.components
-			.authorization
-			.create_permanent_object_token(session, &item.id)?
-		{
-			tg::file::xattrs::write_token_with_object(&filesystem.xattrs(path)?, &token)?;
-		}
 
 		// Increment the progress.
 		state.progress.increment("artifacts", 1);
@@ -1086,13 +1040,11 @@ impl Component {
 
 impl FileXattrs {
 	fn new(
-		session: &Session,
 		state: &State,
 		path: &Path,
-		id: &tg::artifact::Id,
 		node: &tg::graph::data::File,
 		references: Vec<tg::Reference>,
-	) -> tg::Result<Self> {
+	) -> Self {
 		let lock = if path == state.path {
 			match &state.lock {
 				Some(lock::Output::Attr { contents, .. }) => Some(contents.clone()),
@@ -1102,19 +1054,12 @@ impl FileXattrs {
 			None
 		};
 		let module = node.module.as_ref().map(ToString::to_string);
-		let token = session
-			.server
-			.components
-			.authorization
-			.create_permanent_object_token(session, id)?;
-		let xattrs = Self {
+		Self {
 			capabilities: state.xattr_capabilities,
 			lock,
 			module,
 			references,
-			token,
-		};
-		Ok(xattrs)
+		}
 	}
 
 	#[cfg(not(target_os = "macos"))]
@@ -1144,7 +1089,6 @@ impl FileXattrs {
 		tg::file::xattrs::Arg {
 			dependencies: (!self.references.is_empty()).then_some(self.references.as_slice()),
 			required,
-			token: self.token.as_ref(),
 		}
 	}
 }

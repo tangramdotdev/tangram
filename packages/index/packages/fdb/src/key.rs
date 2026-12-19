@@ -113,8 +113,6 @@ pub enum Kind {
 	RunnerPush = 101,
 	RunnerPushCreatedAt = 102,
 	PermissionUpdateRemoved = 103,
-	CheckoutTokens = 104,
-	CheckoutTokensExpiresAt = 105,
 }
 
 impl fdbt::TuplePack for Key {
@@ -268,19 +266,6 @@ impl fdbt::TuplePack for Key {
 			Key::Checkout(crate::checkout::Key::Checkout(id)) => {
 				(Kind::Checkout.to_i32().unwrap(), id.to_bytes().as_ref()).pack(w, tuple_depth)
 			},
-
-			Key::Checkout(crate::checkout::Key::CheckoutTokens(id)) => (
-				Kind::CheckoutTokens.to_i32().unwrap(),
-				id.to_bytes().as_ref(),
-			)
-				.pack(w, tuple_depth),
-
-			Key::Checkout(crate::checkout::Key::CheckoutTokensExpiresAt { expires_at, id }) => (
-				Kind::CheckoutTokensExpiresAt.to_i32().unwrap(),
-				*expires_at,
-				id.to_bytes().as_ref(),
-			)
-				.pack(w, tuple_depth),
 
 			Key::Object(crate::object::Key::Object(id)) => {
 				(Kind::Object.to_i32().unwrap(), id.to_bytes().as_ref()).pack(w, tuple_depth)
@@ -1184,29 +1169,6 @@ impl fdbt::TupleUnpack<'_> for Key {
 				let id = tg::Id::from_slice(&id_bytes)
 					.map_err(|_| fdbt::PackError::Message("invalid id".into()))?;
 				Ok((input, Key::Checkout(crate::checkout::Key::Checkout(id))))
-			},
-
-			Kind::CheckoutTokens => {
-				let (input, id_bytes): (_, Vec<u8>) =
-					fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-				let id = tg::Id::from_slice(&id_bytes)
-					.map_err(|_| fdbt::PackError::Message("invalid id".into()))?;
-				Ok((
-					input,
-					Key::Checkout(crate::checkout::Key::CheckoutTokens(id)),
-				))
-			},
-
-			Kind::CheckoutTokensExpiresAt => {
-				let (input, expires_at): (_, i64) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-				let (input, id_bytes): (_, Vec<u8>) =
-					fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-				let id = tg::Id::from_slice(&id_bytes)
-					.map_err(|_| fdbt::PackError::Message("invalid id".into()))?;
-				Ok((
-					input,
-					Key::Checkout(crate::checkout::Key::CheckoutTokensExpiresAt { expires_at, id }),
-				))
 			},
 
 			Kind::Object => {

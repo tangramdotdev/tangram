@@ -82,7 +82,7 @@ impl Component {
 		// Create the cache and index args.
 		let mut batch_objects = BTreeSet::new();
 		let mut object_children = BTreeMap::new();
-		let mut object_children_with_tokens = BTreeMap::new();
+
 		let mut put_args = Vec::with_capacity(arg.objects.len());
 		let mut put_object_args = Vec::with_capacity(arg.objects.len());
 		for object in &arg.objects {
@@ -114,10 +114,6 @@ impl Component {
 
 			// Record the children.
 			object_children.insert(object.id.clone(), children.clone());
-			object_children_with_tokens
-				.entry(object.id.clone())
-				.or_insert_with(Vec::new)
-				.extend(object.children.iter().cloned());
 
 			// Create the metadata.
 			let metadata = tg::object::Metadata {
@@ -165,15 +161,13 @@ impl Component {
 					continue;
 				}
 				let children = object_children.get(&object.id).unwrap();
-				let children_with_tokens = object_children_with_tokens.get(&object.id).unwrap();
-				if Self::post_object_batch_authorize(
-					session,
-					children_with_tokens,
-					&cached,
-					children,
-					&subtree_objects,
-					&batch_objects,
-				) {
+				if children.iter().all(|child| {
+					if batch_objects.contains(child) {
+						subtree_objects.contains(child)
+					} else {
+						cached.contains(&tg::Id::from(child.clone()))
+					}
+				}) {
 					subtree_objects.insert(object.id.clone());
 					changed = true;
 				}
@@ -267,41 +261,6 @@ impl Component {
 		}
 
 		Ok(tg::object::batch::Output { objects })
-	}
-
-	pub(crate) fn post_object_batch_authorize(
-		session: &Session,
-		children: &[tg::Referent<tg::object::Id>],
-		cached: &BTreeSet<tg::Id>,
-		actual_children: &BTreeSet<tg::object::Id>,
-		batch_subtrees: &BTreeSet<tg::object::Id>,
-		batch_objects: &BTreeSet<tg::object::Id>,
-	) -> bool {
-		let permission = tg::authorization::permission::Set::from_permission(
-			tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Subtree,
-			),
-		);
-		actual_children.iter().all(|child| {
-			if batch_objects.contains(child) {
-				return batch_subtrees.contains(child);
-			}
-			if cached.contains(&tg::Id::from(child.clone())) {
-				return true;
-			}
-			let resource = tg::Selector::Id(child.clone().into());
-			children
-				.iter()
-				.filter(|referent| referent.node == *child)
-				.flat_map(|referent| referent.options.tokens.local_authorization())
-				.any(|token| {
-					session
-						.server
-						.components
-						.authorization
-						.authorize_token(session, &resource, permission, token)
-				})
-		})
 	}
 
 	async fn post_object_batch_region(

@@ -130,8 +130,6 @@ typedef struct {
 	// The principal the mount serves, in the display form of a principal. NULL or empty leaves the mount unenforced.
 	const char *principal;
 
-	// The authorization tokens the mount holds, as a JSON array of authorization tokens. NULL or empty provides no tokens.
-	const char *tokens;
 } TgConfig;
 
 // Manage provider lifecycle; the optional config pointer selects the provider configuration, and NULL selects the defaults.

@@ -6,7 +6,7 @@ use {
 		path::{Path, PathBuf},
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::{Session, context::Origin, fs::Filesystem},
+	tangram_server_core::{Session, fs::Filesystem},
 };
 
 pub type Paths = BTreeMap<(usize, tg::Reference), tg::graph::data::Edge<tg::object::Id>>;
@@ -19,8 +19,6 @@ impl Component {
 		path: &Path,
 		public: bool,
 	) -> tg::Result<Option<tg::checkin::Output>> {
-		let physical = matches!(session.context.origin, Origin::Host)
-			&& path.starts_with(session.server.checkout_path());
 		let Some(path) = filesystem
 			.store_paths()
 			.iter()
@@ -45,7 +43,7 @@ impl Component {
 		};
 		let path = components.collect::<PathBuf>();
 		let output = self
-			.checkin_store_path_inner(session, id, &path, physical, public)
+			.checkin_store_path_inner(session, id, &path, public)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to check in the store path"))?;
 
@@ -57,49 +55,28 @@ impl Component {
 		session: &Session,
 		id: tg::artifact::Id,
 		path: &Path,
-		physical: bool,
 		public: bool,
 	) -> tg::Result<tg::checkin::Output> {
-		// Recover the tokens from the store used by the caller.
-		let origin = session.context.origin;
-		let authorized = matches!(origin, Origin::Host)
-			|| Self::try_get_checkin_origin_sandbox(session)?.is_some();
-		let provider = if authorized && !physical {
-			session.server.try_get_store_provider(origin)?
-		} else {
-			None
-		};
-		let tokens = if !authorized {
-			tg::authorization::Tokens::default()
-		} else if let Some(provider) = &provider {
-			provider.root_tokens(&id)
-		} else {
-			let now = session.server.clock.unix_timestamp();
-			session
-				.server
-				.index
-				.get_checkout_tokens(&id.clone().into(), now)
-				.await?
-		};
-
-		// Authorize the root and bound both returned tokens by the accepted proof.
-		let mut referent = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+		// Verify the caller's access to the root.
+		let mut referent = tg::Referent::with_node(id.clone());
 		let subtree = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
-		let authorization = session
+		let mut authorization = session
 			.authorize_object_read(referent.clone())
 			.await?
 			.check_exhaustion()?;
-		let expiration = if authorization.permissions.contains(subtree) {
-			authorization.expires_at
-		} else {
-			let expiration = self
-				.checkin_store_path_pull(session, &referent)
+		if !authorization.permissions.contains(subtree) {
+			self.checkin_store_path_pull(session, &referent).await?;
+			authorization = session
+				.authorize_object_read(referent.clone())
 				.await?
-				.ok_or_else(|| tg::error!("unauthorized"))?;
-			Some(expiration)
-		};
+				.check_exhaustion()?;
+			if !authorization.permissions.contains(subtree) {
+				return Err(tg::error!("unauthorized"));
+			}
+		}
+		let expiration = authorization.expires_at;
 		let now = session.server.clock.unix_timestamp();
 		let time_to_live = i64::try_from(
 			session
@@ -117,22 +94,9 @@ impl Component {
 		session
 			.cache_permissions(id.clone().into(), vec![subtree], None, Some(expires_at))
 			.await;
-		let root_token = session.server.components.authorization.create_token(
-			session,
-			id.clone().into(),
-			vec![subtree],
-			expires_at,
-		)?;
-		if let Some(token) = &root_token {
-			referent
-				.options
-				.tokens
-				.insert_local_authorization(token.clone());
-		}
 
-		// Resolve through artifact handles carrying the proof and the derived child tokens.
+		// Resolve the path within the root.
 		if !path.as_os_str().is_empty() {
-			let mut tokens = referent.options.tokens.clone();
 			let directory = tg::Artifact::with_referent(referent)
 				.try_unwrap_directory()
 				.ok()
@@ -145,11 +109,7 @@ impl Component {
 				.store_with_instance(session)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to store the resolved artifact"))?;
-			tokens.inherit(&artifact.state().tokens());
-			if let Some(provider) = &provider {
-				tokens.inherit(&provider.root_tokens(&node));
-			}
-			referent = tg::Referent::with_node_and_tokens(node, tokens);
+			referent = tg::Referent::with_node(node);
 			referent.options.id = Some(id.into());
 			referent.options.path = Some(path.to_owned());
 			session
@@ -161,22 +121,6 @@ impl Component {
 				)
 				.await;
 		}
-
-		// Replace the local tokens for the resolved artifact and its containing root while preserving remote tokens.
-		referent.options.tokens.remove_local();
-		if referent.options.id.is_some()
-			&& let Some(token) = session.server.components.authorization.create_token(
-				session,
-				referent.node.clone().into(),
-				vec![subtree],
-				expires_at,
-			)? {
-			referent.options.tokens.insert_local_authorization(token);
-		}
-		if let Some(token) = root_token {
-			referent.options.tokens.insert_local_authorization(token);
-		}
-		referent.options.tokens.retain_unexpired(now);
 
 		// Grant public read access to the resolved artifact.
 		if public {
@@ -210,16 +154,15 @@ impl Component {
 		Ok(output)
 	}
 
-	/// Pull a store path's root from the configured remote with its tokens, which waits for a root that is still being pushed, and return the expiration of the subtree authorization that the pull proves.
 	async fn checkin_store_path_pull(
 		&self,
 		session: &Session,
 		referent: &tg::Referent<tg::artifact::Id>,
-	) -> tg::Result<Option<i64>> {
+	) -> tg::Result<()> {
 		// Get the configured remote.
 		let remote = session.try_get_default_remote().await?;
 		if remote.is_none() {
-			return Ok(None);
+			return Err(tg::error!("unauthorized"));
 		}
 		let source = tg::Location::Remote(tg::location::Remote {
 			name: "default".to_owned(),
@@ -237,45 +180,12 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to pull the store path"))?;
 		let mut stream = std::pin::pin!(stream);
-		let mut output = None;
 		while let Some(event) = stream.try_next().await? {
-			if let tg::progress::Event::Output(value) = event {
-				output = Some(value);
-				break;
+			if matches!(event, tg::progress::Event::Output(_)) {
+				return Ok(());
 			}
 		}
-		let output = output.ok_or_else(|| tg::error!("the pull ended without an output"))?;
-
-		// Find the subtree authorization that the pull returned for the root.
-		let resource = tg::Id::from(tg::object::Id::from(referent.node.clone()));
-		let expiration = output
-			.nodes
-			.iter()
-			.filter(|node| node.node == resource)
-			.flat_map(|node| node.options.tokens.iter())
-			.flat_map(|(_, entry)| entry)
-			.filter(|token| token.authorizes_object_subtree(&resource))
-			.map(|token| token.body.expires_at)
-			.max();
-
-		Ok(expiration)
-	}
-
-	fn try_get_checkin_origin_sandbox(session: &Session) -> tg::Result<Option<tg::sandbox::Id>> {
-		let Some(sandbox) = session
-			.server
-			.try_get_request_origin_sandbox(session.context.origin)?
-		else {
-			return Ok(None);
-		};
-		let authorized = match &session.context.principal {
-			tg::Principal::Process(id) => sandbox.processes.get(id).is_some(),
-			tg::Principal::Sandbox(id) => sandbox.id == *id,
-			_ => false,
-		};
-		let id = authorized.then(|| sandbox.id.clone());
-
-		Ok(id)
+		Err(tg::error!("the pull ended without an output"))
 	}
 
 	#[tracing::instrument(level = "trace", skip_all)]

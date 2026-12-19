@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 use ../../util/checkin.nu reference-access
 
-# An embedded graph token lets a checked-in file's reference grant another user read access to a pointer dependency with solving disabled.
+# Checkin can use the graph permission of the caller for a pointer dependency with solving disabled.
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
@@ -27,20 +27,12 @@ let graph = (
 tg --token $alice.token index
 tg --token $alice.token grant $bob.user.id object_subtree $graph | ignore
 
-let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
-let response = (
-	http get
-		--headers { Accept: 'application/json', Authorization: $'Bearer ($bob.token)' }
-		--unix-socket $socket
-		$'http://localhost/objects/($graph)?metadata=true'
-)
-let tokens = $response.tokens
-let token = $tokens.local.0 | url encode --all
-let reference = $'graph=($graph)&index=0&kind=file?tokens[local][0]=($token)'
+let reference = $'graph=($graph)&index=0&kind=file'
 let dependencies = [$reference] | to json
 let directory = artifact {
 	input: (file --xattrs { "user.tangram.dependencies": $dependencies } pointer)
 }
 let path = $directory | path join input
 let reference = tg --token $bob.token checkin --no-lock --root --no-solve $path | str trim
-assert equal (reference-access $reference --token $eve.token) subtree "the embedded graph token should make the reference grant the subtree"
+assert equal (reference-access $reference --token $bob.token) subtree "Bob should be able to read the pointer dependency"
+assert equal (reference-access $reference --token $eve.token) none "Eve should receive no access through the reference"
