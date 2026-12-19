@@ -36,4 +36,4 @@ checkpoint unwatch $not_ready
 checkpoint unwatch $create
 let output = job recv --tag $stop --timeout 30sec
 success $output "the stop should succeed after the runner accepts the sandbox"
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the sandbox should be stopped"
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) stopped "the sandbox should be stopped"

@@ -60,7 +60,7 @@ checkpoint unwatch $held.destroy_reserve
 let output = tg run $'--sandbox=($sandbox)' $read | complete
 success $output "the read should succeed"
 assert ($output.stdout | str contains 'hello') "the file should survive the expiry"
-assert equal (tg sandbox get $sandbox | from json | get data.status) started
+assert equal (tg sandbox get $sandbox | from json | get status) started
 
 # The expiry is first, so the sandbox is destroyed, and the start fails.
 let held = hold $local $write
@@ -73,5 +73,5 @@ failure $output "the start should fail after the expiry"
 assert ($output.stderr | str contains 'the sandbox was destroyed')
 checkpoint unwatch $held.start_reserve
 checkpoint unwatch $held.destroy_reserve
-assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg sandbox get $sandbox | from json | get status) destroyed
 failure (tg run $'--sandbox=($sandbox)' $read | complete) "a process should not run in the destroyed sandbox"

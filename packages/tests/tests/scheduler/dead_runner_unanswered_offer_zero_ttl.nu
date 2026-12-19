@@ -34,4 +34,4 @@ checkpoint unwatch $expired
 
 # The sandbox is destroyed.
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until destroyed $sandbox | complete) "the sandbox should be destroyed"
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) destroyed

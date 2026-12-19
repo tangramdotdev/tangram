@@ -14,7 +14,7 @@ assert equal (tg runner list --local | from json) []
 let runners = tg runner list -r=staging --all | from json
 assert equal ($runners | get node) [$runner.data.id]
 assert equal ($runners | get options.location) [remote:staging]
-assert equal (tg runner list -r=staging --all --expand | from json | get location) [remote:staging]
+assert equal (tg runner list -r=staging --all --all-columns | from json | get location) [remote:staging]
 let output = tg --no-quiet runner get $"($runner.data.id)?location=remote:staging" | complete
 success $output
 assert equal ($output.stdout | from json | get id) $runner.data.id

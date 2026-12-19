@@ -13,7 +13,7 @@ tg --token $alice.token grant $bob.user.id write team
 
 let team = tg --token $bob.token group get team | from json
 let sandbox = tg --token $bob.token sandbox create --owner team --no-network | referent node
-let data = tg --token $bob.token sandbox get $sandbox | from json | get data
+let data = tg --token $bob.token sandbox get $sandbox | from json
 
 assert equal $data.owner $team.id "the sandbox should store the resolved owner"
 success (tg --token $alice.token sandbox get $sandbox | complete) "Alice should get a sandbox owned by her group"

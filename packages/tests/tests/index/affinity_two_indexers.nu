@@ -37,8 +37,8 @@ for _ in 0..3 {
 	assert ($output.stdout | str contains 'hello') "the run should print its output"
 	tg --url $a.url --token $root_token sandbox stop --wait $sandbox
 	success (tg --url $a.url --token $root_token index | complete) "the wait for indexing should finish"
-	assert equal (tg --url $b.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped
+	assert equal (tg --url $b.url --token $root_token sandbox get $sandbox | from json | get status) stopped
 	success (timeout 30s tg --url $a.url --token $root_token sandbox destroy --wait $sandbox | complete) "the destroy should finish"
 	success (tg --url $b.url --token $root_token index | complete) "the wait for indexing should finish"
-	assert equal (tg --url $b.url --token $root_token sandbox get $sandbox | from json | get data.status) destroyed
+	assert equal (tg --url $b.url --token $root_token sandbox get $sandbox | from json | get status) destroyed
 }

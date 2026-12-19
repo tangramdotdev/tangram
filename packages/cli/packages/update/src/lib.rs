@@ -23,6 +23,9 @@ pub struct Args {
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::update::Args,
+
 	#[usage(num_args = 1..)]
 	pub updates: Option<Vec<tg::specifier::Pattern>>,
 }
@@ -190,7 +193,9 @@ pub fn format_referrer<T>(referrer: &tg::Referent<T>) -> String {
 	name
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	args.print.validate_table()?;
 
 	let client = cli.client().await?;

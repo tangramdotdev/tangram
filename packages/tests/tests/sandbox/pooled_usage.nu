@@ -23,7 +23,7 @@ tg checkpoint unwatch runner.sandbox.pool.take $watch
 let sandbox = job recv --tag $job | referent node
 tg sandbox destroy --wait $sandbox
 let elapsed = (date now) - $released_at
-let usage = tg sandbox get $sandbox | from json | get data.usage
+let usage = tg sandbox get $sandbox | from json | get usage
 assert ($usage.cpu.consumption < 1000) 'startup CPU must be excluded from the assigned usage'
 
 # The memory reservation charges the one mebibyte minimum for each millisecond of the assigned lifetime, which must fit within the time after the claim was released.

@@ -1,12 +1,4 @@
-use {
-	std::time::Duration,
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Row, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// List nodes.
 #[derive(Clone, Debug, usage::Args)]
@@ -46,6 +38,9 @@ pub struct Args {
 
 	#[usage(long)]
 	pub reverse: bool,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::entries::Args,
 
 	#[usage(flatten)]
 	pub time_to_live: TimeToLive,
@@ -133,7 +128,9 @@ pub struct TimeToLive {
 	pub time_to_live: Option<Duration>,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	// Get the node.
 	let node = if let Some(reference) = &args.reference {
 		let reference = args.locations.apply_to_reference(reference);
@@ -182,26 +179,13 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		client.list(arg).await
 	}
 	.map_err(|error| tg::error!(!error, reference = ?args.reference, "failed to list entries"))?;
-	if args.output.verbose {
-		cli.print_table(&output, args.print, Table::fields).await?;
-	} else {
-		cli.print_table(&output.data, args.print, |items| {
-			let mut table = Table::new(["Specifier", "ID", "Target"]);
-			for item in items {
-				table.push(Row::new([
-					Cell::text(&item.specifier),
-					Cell::id(&item.node.node),
-					item.target
-						.as_ref()
-						.map_or_else(Cell::empty, |target| Cell::id(&target.node)),
-				]));
-			}
-			Ok(table)
-		})
+	args.output.apply(&mut args.print, &output)?;
+	cli.print_records(&output.data, args.print, &["specifier", "id", "target"])
 		.await?;
-		if let Some(cursor) = output.cursor {
-			cli.print_info_message(&format!("Next cursor: {cursor}"));
-		}
+	if !args.output.verbose
+		&& let Some(cursor) = output.cursor
+	{
+		cli.print_info_message(&format!("Next cursor: {cursor}"));
 	}
 	Ok(())
 }

@@ -27,7 +27,7 @@ let runner = server spawn --name runner --config {
 # Fill the runner, so that the next sandbox waits in the queue.
 let started = tg --url $remote.url --token $root_token sandbox create --wait --cpu 1 | referent node
 let queued = tg --url $remote.url --token $root_token sandbox create --cpu 1 | referent node
-assert equal (tg --url $remote.url --token $root_token sandbox get $queued | from json | get data.status) starting
+assert equal (tg --url $remote.url --token $root_token sandbox get $queued | from json | get status) starting
 
 # Kill the scheduler and restart it with the same ID.
 let pid = server_pid $remote.directory

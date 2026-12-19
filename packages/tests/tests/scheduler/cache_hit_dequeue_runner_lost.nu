@@ -61,4 +61,4 @@ checkpoint unwatch $removed
 # The build succeeds with the cache hit, and the candidate is destroyed.
 success (job recv --tag $build --timeout 30sec) "the cache hit should win"
 tg --url $url --token $root_token index
-assert equal (tg --url $url --token $root_token sandbox get $candidate | from json | get data.status) destroyed "the unused candidate should be destroyed"
+assert equal (tg --url $url --token $root_token sandbox get $candidate | from json | get status) destroyed "the unused candidate should be destroyed"

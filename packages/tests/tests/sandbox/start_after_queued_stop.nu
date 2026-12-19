@@ -48,4 +48,4 @@ success (job recv --tag $start --timeout 30sec) "the start should succeed"
 # Free the runner. The sandbox starts, and a get reports it started.
 tg --url $url --token $root_token sandbox destroy --wait $started
 success (timeout 30s tg --url $url --token $root_token sandbox start --wait $sandbox | complete) "the sandbox should start"
-assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get data.status) started "the sandbox should be started"
+assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get status) started "the sandbox should be started"

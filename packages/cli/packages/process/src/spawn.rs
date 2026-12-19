@@ -1,7 +1,7 @@
 use {
 	futures::prelude::*,
 	std::{fmt::Write as _, net::ToSocketAddrs as _, path::PathBuf, time::Duration},
-	tangram_cli_core::{Argument, Cli, print::Table},
+	tangram_cli_core::{Argument, Cli},
 	tangram_client::prelude::*,
 	tg::Client,
 	usage_rs as usage,
@@ -19,6 +19,9 @@ pub struct Args {
 	/// The reference to the command, artifact, or process.
 	#[usage(value_terminator = "--")]
 	pub reference: Option<tg::Reference>,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::spawn::Args,
 
 	/// Set arguments.
 	#[usage(trailing_var_arg)]
@@ -258,7 +261,10 @@ pub(crate) struct InnerOutput {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	if args.verbose {
+	args.selection.apply(&mut args.print)?;
+	let record = args.verbose || args.print.selection.is_explicit();
+
+	if record {
 		args.print.validate_table()?;
 	} else {
 		args.print.validate_referent()?;
@@ -314,7 +320,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	output.detach().await?;
 
-	if args.verbose {
+	if record {
 		let output = tg::process::spawn::Output {
 			cached: output.cached().unwrap_or(false),
 			command: None,
@@ -325,7 +331,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			outcome: output.outcome_data(),
 			process: output.id().cloned(),
 		};
-		cli.print_table(&output, args.print, Table::fields).await?;
+		cli.print_record(&output, args.print).await?;
 	} else {
 		Cli::print_referent(&output.to_referent(), &args.print)?;
 	}

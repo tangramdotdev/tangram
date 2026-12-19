@@ -20,9 +20,14 @@ pub struct Args {
 
 	#[usage(long)]
 	pub recursive: bool,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::deleted::Args,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	args.print.validate_table()?;
 
 	let client = cli.client().await?;
@@ -36,7 +41,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, pattern = %args.pattern, "failed to delete the tag"))?;
 	cli.print_table(&output, args.print, |output| {
-		let mut table = Table::new(["Deleted", "ID"]);
+		let mut table = Table::new(["Specifier", "ID"]);
 		for tag in &output.deleted {
 			table.push(Row::new([Cell::text(&tag.specifier), Cell::id(&tag.id)]));
 		}

@@ -16,4 +16,4 @@ let got = tg --token $alice.token organization get acme | from json
 assert ($got.id == $organization.data.id) "the created organization should be retrievable"
 
 # The creator has admin, so it can list the organization's grants.
-tg --token $alice.token grants list --resource acme
+tg --token $alice.token grant list --resource acme

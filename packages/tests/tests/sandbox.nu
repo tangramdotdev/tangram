@@ -14,7 +14,7 @@ assert ($create | str starts-with "sbx_")
 
 let list = tg sandbox list | from json
 let referent = ($list | where node == $create | first)
-let list = tg sandbox list --expand | from json
+let list = tg sandbox list --all-columns | from json
 let sandbox = ($list | where data.id == $create | first)
 if $nu.os-info.name == 'linux' {
 	assert ($sandbox.data.hostname == "sandbox-test")

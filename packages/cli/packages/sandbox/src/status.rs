@@ -22,6 +22,9 @@ pub struct Args {
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
 
 	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::status::Args,
+
+	#[usage(flatten)]
 	pub timeout: Timeout,
 
 	/// Wait until the sandbox's status is this status, and fail if the sandbox can no longer have it.
@@ -43,7 +46,9 @@ pub struct Timeout {
 	pub no_timeout: bool,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	// Get the status stream.
 	let client = cli.client().await?;
 	let id = args.sandbox.node.clone();

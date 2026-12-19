@@ -7,7 +7,7 @@ let local = server spawn
 let sandbox = tg sandbox create --wait | referent node
 tg sandbox stop --wait $sandbox
 
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.status stopped "the sandbox should be stopped"
 
 let ids = tg sandbox list --status stopped | from json | get node

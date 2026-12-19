@@ -33,5 +33,5 @@ success $output 'the create should reply once the index write finishes'
 let sandbox = $output.stdout | str trim
 success (tg --url $url sandbox wait $sandbox | complete) 'the sandbox should end'
 let data = tg --url $url sandbox get $sandbox | from json
-assert equal $data.data.status 'destroyed'
-assert ($data.data.error.message | str contains 'no runners available')
+assert equal $data.status 'destroyed'
+assert ($data.error.message | str contains 'no runners available')

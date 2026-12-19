@@ -1,11 +1,4 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Get a secret's metadata, without its value or its checksum.
 #[derive(Clone, Debug, usage::Args)]
@@ -18,12 +11,20 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
+	pub output: tangram_cli_core::print::OutputOptions,
+
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	pub secret: tg::Referent<tg::secret::Selector>,
+
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::group::Args,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let arg = tg::secret::get::Arg {
 		checksum: args.checksum,
@@ -36,20 +37,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			|error| tg::error!(!error, secret = %args.secret.node, "failed to get the secret"),
 		)?
 		.ok_or_else(|| tg::error!(secret = %args.secret.node, "failed to find the secret"))?;
-	cli.print_table(&output.data, args.print, |data| Ok(render(data)))
-		.await?;
+	args.output.apply(&mut args.print, &output)?;
+	cli.print_record(&output.data, args.print).await?;
 	Ok(())
-}
-
-#[must_use]
-pub fn render(data: &tg::secret::Data) -> Table {
-	Table::record([
-		("ID", Cell::id(&data.id)),
-		("Name", Cell::text(&data.name)),
-		("Specifier", Cell::text(&data.specifier)),
-		(
-			"Parent",
-			data.parent.as_ref().map_or_else(Cell::empty, Cell::id),
-		),
-	])
 }

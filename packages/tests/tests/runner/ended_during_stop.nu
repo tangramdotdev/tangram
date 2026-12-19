@@ -39,7 +39,7 @@ advance_time $remote 4sec
 checkpoint pass $expired | ignore
 checkpoint unwatch $expired
 tg --url $url --token $root_token index
-let ended = tg --url $url --token $root_token sandbox get $sandbox | from json | get data
+let ended = tg --url $url --token $root_token sandbox get $sandbox | from json
 assert equal $ended.status stopped "the scheduler should stop the sandbox when it declares the runner dead"
 
 # Let the runner's teardown continue, and wait for the runner to discard the boot's state.
@@ -51,7 +51,7 @@ checkpoint unwatch $removed
 
 # The sandbox keeps the end that the scheduler recorded.
 tg --url $url --token $root_token index
-let data = tg --url $url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $url --token $root_token sandbox get $sandbox | from json
 assert equal $data.status stopped "the sandbox should stay stopped"
 assert equal $data.error $ended.error "the sandbox should keep the scheduler's error"
 assert equal $data.stopped_at $ended.stopped_at "the sandbox should keep the scheduler's stop"

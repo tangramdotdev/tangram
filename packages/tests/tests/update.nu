@@ -92,14 +92,14 @@ let stdout = (
 	| str trim
 )
 snapshot $stdout '
-	╭───────────┬──────────────────┬──────────────────┬──────────────────────╮
-	│ CHANGE    │ FROM             │ TO               │ REQUIRED BY          │
-	├───────────┼──────────────────┼──────────────────┼──────────────────────┤
-	│ + added   │ –                │ added/1.0.0      │ tangram.ts           │
-	│ + added   │ –                │ added/1.0.0      │ dep/1.1.0/tangram.ts │
-	│ ↑ updated │ dep/1.0.0        │ dep/1.1.0        │ tangram.ts           │
-	│ - removed │ removed/1.0.0    │ –                │ tangram.ts           │
-	│ - removed │ transitive/1.0.0 │ –                │ dep/1.0.0/tangram.ts │
-	│ + added   │ –                │ transitive/1.1.0 │ dep/1.1.0/tangram.ts │
-	╰───────────┴──────────────────┴──────────────────┴──────────────────────╯
+	╭───────────┬──────────────────┬──────────────────────┬──────────────────╮
+	│ CHANGE    │ FROM             │ REQUIRED BY          │ TO               │
+	├───────────┼──────────────────┼──────────────────────┼──────────────────┤
+	│ + added   │ –                │ tangram.ts           │ added/1.0.0      │
+	│ + added   │ –                │ dep/1.1.0/tangram.ts │ added/1.0.0      │
+	│ ↑ updated │ dep/1.0.0        │ tangram.ts           │ dep/1.1.0        │
+	│ - removed │ removed/1.0.0    │ tangram.ts           │ –                │
+	│ - removed │ transitive/1.0.0 │ dep/1.0.0/tangram.ts │ –                │
+	│ + added   │ –                │ dep/1.1.0/tangram.ts │ transitive/1.1.0 │
+	╰───────────┴──────────────────┴──────────────────────┴──────────────────╯
 '

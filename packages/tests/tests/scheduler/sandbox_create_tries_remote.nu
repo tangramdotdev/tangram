@@ -15,7 +15,7 @@ let output = tg --url $local.url sandbox create --wait | complete
 success $output "the create should create the sandbox on the remote"
 let sandbox = $output.stdout | str trim | split row '?' | first
 let data = tg --url $remote.url sandbox get $sandbox | from json
-assert equal $data.data.status 'started'
+assert equal $data.status 'started'
 
 # A create at this server fails, because its scheduler does not accept the host.
 let output = tg --url $local.url sandbox create --local | complete

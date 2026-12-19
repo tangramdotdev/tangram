@@ -15,7 +15,7 @@ let acme = tg --token $bob.token organization get acme | from json
 
 # An organization resolves and is stored as the owner.
 let sandbox = tg --token $bob.token sandbox create --organization acme --no-network | referent node
-let data = tg --token $bob.token sandbox get $sandbox | from json | get data
+let data = tg --token $bob.token sandbox get $sandbox | from json
 assert equal $data.owner $acme.id "the --organization alias should resolve an organization owner"
 
 # A group is not an organization, so --organization must reject it.

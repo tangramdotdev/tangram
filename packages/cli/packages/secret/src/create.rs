@@ -19,11 +19,17 @@ pub struct Args {
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
+	#[usage(flatten)]
+	pub selection: tangram_cli_core::print::selection::group::Args,
+
 	pub specifier: tg::Specifier,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	if args.output.verbose {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.selection.apply(&mut args.print)?;
+	let record = args.output.verbose || args.print.selection.is_explicit();
+
+	if record {
 		args.print.validate_table()?;
 	} else {
 		args.print.validate_string()?;
@@ -41,11 +47,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let output = client.create_secret(arg).await.map_err(
 		|error| tg::error!(!error, specifier = %args.specifier, "failed to create the secret"),
 	)?;
-	if args.output.verbose {
-		cli.print_table(&output.data, args.print, |data| {
-			Ok(super::get::render(data))
-		})
-		.await?;
+	if record {
+		args.output.apply(&mut args.print, &output)?;
+		cli.print_record(&output.data, args.print).await?;
 	} else {
 		Cli::print_string(checksum, &args.print)?;
 	}

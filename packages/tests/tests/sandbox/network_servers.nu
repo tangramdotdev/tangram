@@ -30,7 +30,7 @@ for firewall in [nft iptables] {
 		let output = timeout 30s tg --url $server.url log --no-timeout --length 6 $process | complete
 		success $output 'the listener should start'
 		assert equal $output.stdout "ready\n"
-		let port = tg --url $server.url sandbox get $sandbox | from json | get data.network.ports.0 | split row ':' | get 1
+		let port = tg --url $server.url sandbox get $sandbox | from json | get network.ports.0 | split row ':' | get 1
 		{ name: $name, port: $port, process: $process, sandbox: $sandbox, server: $server }
 	}
 

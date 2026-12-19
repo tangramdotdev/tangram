@@ -55,4 +55,4 @@ assert equal ($statuses | drop | uniq | where $it != 'starting') [] 'the sandbox
 let heartbeat = checkpoint watch runner.control.heartbeat.received --params { runner: $created.data.id } --token $root --url $scheduler.url
 checkpoint pass $heartbeat | ignore
 checkpoint unwatch $heartbeat
-assert equal (tg --url $api.url --token $root sandbox get $sandbox | from json | get data.status) started 'the sandbox should stay started'
+assert equal (tg --url $api.url --token $root sandbox get $sandbox | from json | get status) started 'the sandbox should stay started'

@@ -21,7 +21,7 @@ let sandboxes = 0..4 | each {
 	tg sandbox stop --wait $sandbox
 	$sandbox
 }
-let usage = {|sandbox| tg sandbox get $sandbox | from json | get data | get usage?.storage?.consumption? | default 0 }
+let usage = {|sandbox| tg sandbox get $sandbox | from json | get usage?.storage?.consumption? | default 0 }
 let stopped = $sandboxes | each {|sandbox| do $usage $sandbox }
 
 # Advance the clock, wait for the runner to report its stopped sandboxes, and await indexing. Every sandbox accrues storage usage.

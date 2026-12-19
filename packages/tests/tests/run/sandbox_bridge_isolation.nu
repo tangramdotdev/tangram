@@ -56,7 +56,7 @@ def test_backend [firewall: string] {
 
 	let output = timeout 5s tg run $'--sandbox=($client_sandbox)' $client_command | complete
 	failure $output 'a process should not reach a listener in a peer sandbox'
-	let port = tg sandbox get $listener_sandbox | from json | get data.network.ports.0 | split row ':' | get 1
+	let port = tg sandbox get $listener_sandbox | from json | get network.ports.0 | split row ':' | get 1
 	let published_command = tg build $module --arg-string $'nc -w 2 127.0.0.1 ($port)' | str trim
 	let output = timeout 5s tg run $published_command | complete
 	success $output 'a published port should remain reachable from the host'

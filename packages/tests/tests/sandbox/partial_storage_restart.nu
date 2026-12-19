@@ -22,14 +22,14 @@ let second = tg sandbox create --wait --no-ttl --cpu 1 --storage-min 8388608 --s
 tg sandbox stop --wait $second
 tg sandbox destroy --wait $first
 let local = server restart $local
-let stopped = tg sandbox get $second | from json | get data
+let stopped = tg sandbox get $second | from json
 assert equal $stopped.storage { min: 8388608, max: 67108864 }
 assert equal $stopped.allocation.storage { min: 8388608, max: 50331648 }
 
 # Stop a queued restart before the runner can replace the last allocation.
 let filler = tg sandbox create --wait --no-ttl --cpu 1 | referent node
 tg sandbox start $second
-let queued = tg sandbox get $second | from json | get data
+let queued = tg sandbox get $second | from json
 assert equal $queued.status starting
 assert equal $queued.allocation $stopped.allocation
 tg sandbox stop --wait $second
@@ -37,16 +37,16 @@ tg sandbox destroy --wait $filler
 
 # Recover the same reservation even though the queued boot never ran.
 let local = server restart $local
-let recovered = tg sandbox get $second | from json | get data
+let recovered = tg sandbox get $second | from json
 assert equal $recovered.status stopped
 assert equal $recovered.allocation $stopped.allocation
 
 # Only the remaining 16 MiB can be allocated to a new sandbox.
 let third = timeout 30s tg sandbox create --wait --no-ttl --storage-min 16777216 --storage 67108864 | referent node
-assert equal (tg sandbox get $third | from json | get data.allocation.storage.max) 16777216
+assert equal (tg sandbox get $third | from json | get allocation.storage.max) 16777216
 tg sandbox destroy --wait $third
 
 # The next boot can use the full original request.
 timeout 30s tg sandbox start --wait $second
-assert equal (tg sandbox get $second | from json | get data.allocation.storage.max) 67108864
+assert equal (tg sandbox get $second | from json | get allocation.storage.max) 67108864
 tg sandbox destroy --wait $second

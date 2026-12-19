@@ -65,7 +65,7 @@ let local = tg --url $runner.url --token $root_token process get $process | from
 assert equal $local.status finished "the runner's server should show the process finished"
 assert equal $local.exit 1 "the runner's server should show the process failed"
 assert (error_text $runner.url $root_token $local.error | str contains "the sandbox's scheduler ended the boot") "the runner's server should show the end of the boot"
-assert equal (tg --url $runner.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the runner's server should show the sandbox stopped"
+assert equal (tg --url $runner.url --token $root_token sandbox get $sandbox | from json | get status) stopped "the runner's server should show the sandbox stopped"
 
 # Let the runner stop the sandbox, let its heartbeats continue, and advance the remote's clock past the runner's scheduler ttl, so that the runner connects again.
 let stopped = checkpoint watch runner.sandbox.stopped --params { sandbox: $sandbox } --url $runner.url
@@ -83,4 +83,4 @@ tg --url $url --token $root_token index
 let data = tg --url $url --token $root_token process get $process | from json
 assert equal $data.status finished "the process should stay finished"
 assert equal $data.error?.message? "heartbeat expired" "the process should keep the scheduler's failure"
-assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the sandbox should be stopped"
+assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get status) stopped "the sandbox should be stopped"

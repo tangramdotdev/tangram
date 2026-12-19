@@ -40,4 +40,4 @@ let output = timeout 30s tg --url $local.url build $"($path)#remote" | complete
 success $output 'a remote cache hit should succeed while the queue is full'
 assert equal ($output.stdout | str trim) '"remote"'
 
-assert equal (tg --url $local.url sandbox get $queued | from json | get data.status) starting
+assert equal (tg --url $local.url sandbox get $queued | from json | get status) starting

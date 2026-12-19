@@ -2,12 +2,19 @@ use {bytes::Bytes, num::ToPrimitive as _, std::borrow::Cow};
 
 pub struct BytesBase64;
 
+impl BytesBase64 {
+	#[must_use]
+	pub fn encode(value: &[u8]) -> String {
+		data_encoding::BASE64.encode(value)
+	}
+}
+
 impl serde_with::SerializeAs<Bytes> for BytesBase64 {
 	fn serialize_as<S>(value: &Bytes, serializer: S) -> Result<S::Ok, S::Error>
 	where
 		S: serde::Serializer,
 	{
-		let string = data_encoding::BASE64.encode(value);
+		let string = Self::encode(value);
 		serializer.serialize_str(&string)
 	}
 }
