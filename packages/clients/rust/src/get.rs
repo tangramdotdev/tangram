@@ -71,19 +71,17 @@ impl Node {
 impl tg::Referent<Node> {
 	pub fn into_graph_edge(self) -> tg::Result<tg::Referent<tg::graph::Edge<tg::Object>>> {
 		let location = self.options.location.clone();
-		let tokens = self.options.tokens.clone();
+
 		let referent = self.try_map(Node::to_graph_edge)?;
 		match &referent.node {
 			tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 			tg::graph::Edge::Object(object) => {
 				object.inherit_location(location.as_ref());
-				object.inherit_tokens(&tokens);
 			},
 			tg::graph::Edge::Pointer(pointer) => {
 				let graph = &pointer.graph;
 				{
 					graph.state().inherit_location(location.as_ref());
-					graph.state().inherit_tokens(&tokens);
 				}
 			},
 		}

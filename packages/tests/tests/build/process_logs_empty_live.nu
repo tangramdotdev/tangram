@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn --config { advanced: { checkpoints: true } }
 let finish_watch = tg checkpoint watch runner.process.finish | from json | get watch
 let path = artifact { tangram.ts: 'export default function () {}' }
-let id = tg build --no-tokens --detach $path | referent node
+let id = tg build --detach $path | referent node
 tg checkpoint wait --timeout 10s runner.process.finish $finish_watch | ignore
 tg index
 
@@ -24,5 +24,5 @@ let output = job recv --tag $log_job --timeout 10sec
 success $output
 assert equal $output.stdout ""
 assert equal $output.stderr ""
-let data = tg get --no-tokens $id | from json
+let data = tg get $id | from json
 assert equal $data.log? null

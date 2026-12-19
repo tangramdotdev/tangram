@@ -35,14 +35,14 @@ let hello = tg build $'($path)#hello' | str trim
 let spin = tg build $'($path)#spin' | str trim
 
 # Fill the runner, so that the process waits in the queue.
-let sandbox = tg sandbox create --wait --no-tokens --cpu 1 | referent node
+let sandbox = tg sandbox create --wait --cpu 1 | referent node
 
 # Reads and writes wait for the process to start. Free the runner once the read and the write have reached the server and the relay's timeout, which is measured in real time, has passed several times over.
 let read = checkpoint watch process.stdio.read.request
 let write = checkpoint watch process.stdio.write.request
 let run = job spawn {
 	let job_id = job id
-	let output = "world\n" | tg run --no-tokens --cached=false --sandbox=true $hello | complete
+	let output = "world\n" | tg run --cached=false --sandbox=true $hello | complete
 	$output | job send --tag $job_id 0
 }
 checkpoint pass $read | ignore
@@ -58,8 +58,8 @@ success $output
 assert ($output.stdout | str contains 'hello world')
 
 # A signal waits for the process to start.
-let sandbox = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let spawned = tg process spawn --no-tokens --verbose --sandbox=true --mount $"($mount):/target" $spin | from json
+let sandbox = tg sandbox create --wait --cpu 1 | referent node
+let spawned = tg process spawn --verbose --sandbox=true --mount $"($mount):/target" $spin | from json
 assert equal (tg get $spawned.process | from json | get status) queued
 assert equal (tg process children $spawned.process | from json) []
 let not_ready = checkpoint watch process.control.response.publish --params { kind: not_ready, process: $spawned.process }
@@ -75,11 +75,11 @@ let outcome = tg wait $spawned.process | from json
 assert ($outcome.exit != 0)
 
 # A read of a process that finishes without starting ends.
-let sandbox = tg sandbox create --wait --no-tokens --cpu 1 | referent node
+let sandbox = tg sandbox create --wait --cpu 1 | referent node
 let read = checkpoint watch process.stdio.read.request
 let run = job spawn {
 	let job_id = job id
-	let output = "world\n" | tg run --no-tokens --cached=false --sandbox=true $hello | complete
+	let output = "world\n" | tg run --cached=false --sandbox=true $hello | complete
 	$output | job send --tag $job_id 0
 }
 let queued = checkpoint pass $read | get params.process

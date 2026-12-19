@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Physical directory checkout tokens remain valid after the input authorization token expires, including graph symlink targets.
+# Symlink targets remain accessible after the original object permissions expire.
 
 for case in [
 	{ time: '2026-01-01T00:01:01Z', reuse: false },
@@ -10,12 +10,7 @@ for case in [
 	let server = server spawn --now '2026-01-01T00:00:00Z' --config {
 		advanced: { checkpoints: true }
 		authentication: { root: { token: $root_token } }
-		verification: {
-			permissions: {
-				final: false
-				initial: false
-			}
-		}
+		authorization: { cache: { ttl: 60 } }
 		object: { permission_ttl: 60 }
 		scheduler: { runner_ttl: 300 }
 		vfs: false
@@ -30,7 +25,7 @@ for case in [
 				] });
 				const directory = await tg.directory({ graph, index: 2, kind: "directory" });
 				return tg.command({
-					args: ["-ec", `tg checkin --no-tokens "\${INPUT%/*}/${directory.id}"`],
+					args: ["-ec", `tg checkin "\${INPUT%/*}/${directory.id}"`],
 					env: { INPUT: tg.symlink({ graph, index: 0, kind: "symlink" }) },
 					executable: "/bin/sh",
 					host: tg.host.current,
@@ -39,35 +34,28 @@ for case in [
 		'
 	}
 	let command = tg --token $root_token build $path | str trim | split row '?' | first
-	let socket = $server.url | str replace 'http+unix://' '' | url decode | path expand
-	let output = http get --headers { Authorization: $'Bearer ($root_token)', Accept: 'application/json' } --unix-socket $socket $'http://localhost/objects/($command)'
-	let token = $output.tokens.local.0
-	let reference = $'($command)?tokens[local][0]=($token | url encode --all)'
-	let sandbox = tg --token $root_token sandbox create --no-tokens --no-network | referent node
+	let sandbox = tg --token $root_token sandbox create --no-network | referent node
 
-	# Materialize the target before reusing the checkout with the older input authorization token.
+	# Reuse a previously materialized target.
 	if $case.reuse {
 		advance_time $server 20sec
-		let output = http get --headers { Authorization: $'Bearer ($root_token)', Accept: 'application/json' } --unix-socket $socket $'http://localhost/objects/($command)'
-		let token = $output.tokens.local.0
-		let reference = $'($command)?tokens[local][0]=($token | url encode --all)'
-		let output = tg --token $root_token run $'--sandbox=($sandbox)' $reference | complete
-		success $output "the newer authorization token should seed the shared sandbox"
+		let output = tg --token $root_token run $'--sandbox=($sandbox)' $command | complete
+		success $output
 	}
 
 	set_time $server '2026-01-01T00:00:40Z'
 	let watch = tg --token $root_token checkpoint watch runner.process.start | from json | get watch
-	let process = tg --token $root_token run --no-tokens $'--sandbox=($sandbox)' --detach $reference | referent node
+	let process = tg --token $root_token run $'--sandbox=($sandbox)' --detach $command | referent node
 	let output = tg --token $root_token checkpoint wait --timeout 30s runner.process.start $watch | complete
 	success $output "the process must reach the start checkpoint"
-	# Index the started process while its input authorization token is still valid.
+	# Index the process before cache expiry.
 	let output = timeout 30s tg --token $root_token index | complete
-	success $output "the process must be indexed before the input authorization token expires"
+	success $output
 	set_time $server $case.time
 	tg --token $root_token checkpoint continue runner.process.start $watch 0
 	tg --token $root_token checkpoint unwatch runner.process.start $watch
 	let output = timeout 30s tg --token $root_token wait $process | from json
-	assert equal $output.exit 0
+	assert equal $output.exit 0 $case.time
 	tg --token $root_token sandbox destroy $sandbox
 	server stop $server
 }

@@ -25,7 +25,7 @@ let connect_watch = tg --url $remote.url --token $root_token checkpoint watch sa
 let state_watch = tg --url $runner.url checkpoint watch runner.sandbox.state.inserted | from json | get watch
 let create_job = job spawn {
 	let job_id = job id
-	let output = tg --url $remote.url --token $root_token sandbox create --no-tokens | complete
+	let output = tg --url $remote.url --token $root_token sandbox create | complete
 	$output | job send --tag $job_id 0
 }
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.state.inserted $state_watch | complete) "the runner must insert the sandbox state"
@@ -37,8 +37,6 @@ let query = { location: 'remote(hint)' } | url build-query
 let output = http get --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)?($query)'
 assert equal $output.location remote
 assert equal $output.data.status started
-assert ($output.tokens.local? | is-not-empty)
-assert ($output.tokens.remote? | is-empty) "the runner's own remote capability must not be returned"
 let status = http get --max-time 10sec --raw --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/status?($query)&timeout=0'
 assert ($status | str contains started)
 

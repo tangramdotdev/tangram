@@ -8,8 +8,8 @@ let local = server spawn
 let path1 = artifact 'one'
 let path2 = artifact 'two'
 
-let id1 = tg checkin --no-tokens $path1 | referent node
-let id2 = tg checkin --no-tokens $path2 | referent node
+let id1 = tg checkin $path1 | referent node
+let id2 = tg checkin $path2 | referent node
 
 # Create the tag.
 tg tag put test $id1

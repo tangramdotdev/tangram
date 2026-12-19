@@ -2,19 +2,6 @@ use {super::*, tangram_http::request::builder::Ext as _};
 
 #[tokio::test]
 async fn request_arg_preserves_list_and_node_options() {
-	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-	let body = tg::authorization::Body {
-		expires_at: i64::MAX,
-		permissions: vec![tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		)],
-		resource: tg::file::Id::new(b"contents").into(),
-		root: None,
-		subject: None,
-		sync: None,
-	};
-	let token = tg::authorization::Token::sign(body, &key).unwrap();
-	let tokens = tg::authorization::Tokens::with_authorization([token]);
 	let location = tg::Location::Remote(tg::location::Remote {
 		name: "remote".into(),
 		region: Some("region".into()),
@@ -33,7 +20,6 @@ async fn request_arg_preserves_list_and_node_options() {
 			"recursive": true,
 			"reverse": true,
 			"tags": false,
-			"tokens": tokens,
 			"time_to_live": "infinite",
 			"users": false,
 		});
@@ -60,7 +46,6 @@ async fn request_arg_preserves_list_and_node_options() {
 		assert!(!arg.users);
 		assert_eq!(options.name.as_deref(), Some(name.as_str()));
 		assert_eq!(options.path, Some("child".into()));
-		assert_eq!(options.tokens, tokens);
 	}
 }
 

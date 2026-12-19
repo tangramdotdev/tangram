@@ -67,7 +67,6 @@ impl Component {
 			reverse: arg.reverse,
 			scope,
 			time_to_live: arg.time_to_live,
-			tokens: &arg.tokens,
 		};
 		let page = session
 			.server

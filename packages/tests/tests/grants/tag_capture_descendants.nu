@@ -15,7 +15,7 @@ let bob = tg login --verbose --name bob | from json
 let missing = 'fil_010000000000000000000000000000000000000000000000000000'
 let expression = 'tg.directory({"file":tg.file({"contents":"capture","dependencies":{"missing":{"node":MISSING}}})})'
 	| str replace MISSING $missing
-let directory = tg --token $alice.token put --no-tokens $expression | referent node
+let directory = tg --token $alice.token put $expression | referent node
 let file = tg --token $alice.token object children $directory | from json | get 0 | split row '?' | first
 tg --token $root_token index
 
@@ -36,7 +36,7 @@ tg --token $root_token checkpoint wait --timeout 30s capture.advanced $advanced 
 tg --token $root_token checkpoint unwatch capture.advance $advance
 tg --token $root_token checkpoint unwatch capture.advanced $advanced
 
-# Expire every source proof and delegation, then use raw ids without inherited tokens.
+# Wait for the source permissions and delegations to expire before reading by ID.
 advance_time $local 2min
 tg --token $root_token clean
 for id in [$directory $file] {

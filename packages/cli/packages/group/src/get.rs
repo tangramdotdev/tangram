@@ -27,19 +27,14 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		cached: args.cached,
 		location: args.location.get_for_options(&args.group),
 		time_to_live: args.time_to_live.get(),
-		tokens: args.group.options.tokens,
 	};
 	let group = client
 		.try_get_group(&args.group.node, arg)
 		.await
 		.map_err(|error| tg::error!(!error, group = %args.group.node, "failed to get the group"))?
 		.ok_or_else(|| tg::error!("failed to find the group"))?;
-	let tg::group::get::Output {
-		data,
-		location,
-		tokens,
-	} = group;
-	cli.print_location_and_tokens(location.as_ref(), &tokens)?;
+	let tg::group::get::Output { data, location } = group;
+	cli.print_info_location(location.as_ref())?;
 	cli.print_table(&data, args.print, |data| Ok(render(data)))
 		.await?;
 	Ok(())

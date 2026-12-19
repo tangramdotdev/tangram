@@ -23,7 +23,7 @@ let path = artifact { tangram.ts: 'export default function () { console.log("ali
 let local_source = server spawn --name local-source --config {
 	remotes: { default: { url: $remote.url, token: $alice.token } },
 }
-let process = tg --url $local_source.url build --no-tokens --remote --detach $path | referent node
+let process = tg --url $local_source.url build --remote --detach $path | referent node
 success (timeout 30s tg --url $local_source.url wait $process | complete) "the process should finish"
 
 # Alice has her own server that talks to the remote as herself.

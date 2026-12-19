@@ -32,7 +32,7 @@ let command = tg --url $url --token $root_token build $'($id)#sleep' | str trim
 let connect = checkpoint watch runner.process.control.connect --url $runner.url
 let job = job spawn {
 	let id = job id
-	timeout 60s tg --url $url --token $root_token process spawn --no-tokens $command | complete | job send --tag $id 0
+	timeout 60s tg --url $url --token $root_token process spawn $command | complete | job send --tag $id 0
 }
 let hit = checkpoint wait $connect
 let process = $hit.params.process

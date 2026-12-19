@@ -17,7 +17,7 @@ let runner = server spawn --name runner --config {
 }
 
 # Create a sandbox, and stop it.
-let sandbox = tg --url $remote.url --token $root_token sandbox create --wait --no-tokens | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create --wait | referent node
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 
 # Destroy the sandbox, and kill the server after it records the destruction and before it hands the removal of the sandbox's directory to the scheduler.

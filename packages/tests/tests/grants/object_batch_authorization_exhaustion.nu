@@ -7,16 +7,12 @@ let local = server spawn --config {
 }
 let bob = tg login --verbose --name bob | from json
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
-let child = tg --token $root_token put --no-tokens 'tg.file("private")' | referent node
-let parent = tg --token $root_token put --no-tokens ('tg.directory({ "value": CHILD })' | str replace CHILD $child) | referent node
-let unrelated = tg --token $bob.token put --no-tokens 'tg.blob("unrelated")' | referent node
-let unrelated = http get --headers { Accept: 'application/json', Authorization: $'Bearer ($root_token)' } --unix-socket $socket $'http://localhost/objects/($unrelated)'
-let token = $unrelated.tokens.local.0
-let child_referent = $'($child)?tokens[local][0]=($token | url encode --all)'
+let child = tg --token $root_token put 'tg.file("private")' | referent node
+let parent = tg --token $root_token put ('tg.directory({ "value": CHILD })' | str replace CHILD $child) | referent node
 let object = {
 	id: $parent,
 	data: { kind: directory, value: { entries: { value: $child } } },
-	children: [$child_referent],
+	children: [$child],
 }
 
 # Optional subtree authorization must not prevent storing the supplied parent node.

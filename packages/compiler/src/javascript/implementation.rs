@@ -12,7 +12,7 @@ impl Project {
 	) -> tg::Result<implementation::Output> {
 		self.with_language_service(&arg.module, |context, service| {
 			let text_document = native::TextDocumentIdentifier {
-				uri: self.uri(&arg.module),
+				uri: Self::uri(&arg.module),
 			};
 			let params = native::ImplementationParams {
 				position: position(arg.position),
@@ -24,7 +24,7 @@ impl Project {
 				.map_err(|error| {
 					tg::error!(!error, "failed to get the javascript implementations")
 				})?;
-			let locations = self.definition_locations(output)?;
+			let locations = Self::definition_locations(output)?;
 			let output = implementation::Output { locations };
 
 			Ok(output)

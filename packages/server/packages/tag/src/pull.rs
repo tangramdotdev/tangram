@@ -26,7 +26,6 @@ impl Component {
 				secrets: false,
 				tags: true,
 				time_to_live: tg::remote::cache::TimeToLive::default(),
-				tokens: tg::authorization::Tokens::default(),
 				users: false,
 			})
 			.await

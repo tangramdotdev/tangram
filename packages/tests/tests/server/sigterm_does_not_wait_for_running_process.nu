@@ -14,7 +14,7 @@ let path = artifact {
 }
 
 # Wait until the process is running, so that the server is signaled with work in flight.
-let process = tg build --no-tokens --detach $path | referent node
+let process = tg build --detach $path | referent node
 success (timeout 30s tg log --no-timeout --length 8 $process | complete) "the process must start"
 
 # Send SIGTERM to the server.

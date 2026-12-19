@@ -25,7 +25,7 @@ let path = artifact {
 		}
 	',
 }
-let id = tg --url $local.url build --wait --no-tokens --remote --detach $path | referent node
+let id = tg --url $local.url build --wait --remote --detach $path | referent node
 assert equal (tg --url $remote.url --token $root_token get $id | from json | get status) "started"
 
 # Kill the runner, start it again, and hold its connection once it has read the sandboxes that it no longer holds.

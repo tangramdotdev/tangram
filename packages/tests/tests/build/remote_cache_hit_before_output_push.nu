@@ -48,7 +48,7 @@ let push_watch = (
 )
 
 # Start the first build and wait for it to reach its outcome sync.
-let process = tg --url $local_first.url build --no-tokens --detach --remote --user $alice.user.id $path | referent node
+let process = tg --url $local_first.url build --detach --remote --user $alice.user.id $path | referent node
 let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $push_watch | complete
 success $output "the first build should reach its outcome sync"
 
@@ -56,7 +56,7 @@ success $output "the first build should reach its outcome sync"
 tg --url $remote.url --token $root_token index
 
 # The second build must be a cache hit for the first process while its outcome sync is held.
-let cached = tg --url $local_second.url build --cached --no-tokens --detach --remote --user $alice.user.id $path | referent node
+let cached = tg --url $local_second.url build --cached --detach --remote --user $alice.user.id $path | referent node
 assert equal $cached $process "the second build should reuse the first process while its outcome sync is held"
 
 # The cached process's wait completes and names the output file.
@@ -74,7 +74,7 @@ if $output != null {
 	error make { msg: $"the output read should wait while the push is held: ($output)" }
 }
 
-# Release the sync. The read carries the authorization token for the process sync, so it retries until the contents land.
+# Release the sync. The read carries a cached permission for the process sync, so it retries until the contents land.
 tg --url $runner.url checkpoint continue runner.process.outcome.sync.started $push_watch 0
 tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.started $push_watch
 

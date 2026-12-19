@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn
 let url = $local.url
 
-let sandbox = tg sandbox create --wait --no-tokens | referent node
+let sandbox = tg sandbox create --wait | referent node
 
 # Stop and destroy the sandbox at once.
 let stop = job spawn {

@@ -22,7 +22,7 @@ let path = artifact {
 
 # Start a blocker that holds the runner's only capacity until it is cancelled.
 let start = checkpoint watch runner.process.start
-let blocker = tg build --no-tokens --detach --verbose $"($path)#blocker" | from json
+let blocker = tg build --detach --verbose $"($path)#blocker" | from json
 checkpoint pass $start
 checkpoint unwatch $start
 

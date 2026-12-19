@@ -41,7 +41,6 @@ impl Component {
 				});
 				let arg = tg::process::stdio::read::Arg {
 					location: Some(location.clone().into()),
-					tokens: arg.tokens.for_location(&location),
 					..arg
 				};
 				client
@@ -72,13 +71,9 @@ impl Component {
 					.map_err(
 						|error| tg::error!(!error, remote = %remote, "failed to get the remote client"),
 					)?;
-				let location = tg::Location::Remote(tg::location::Remote {
-					name: remote.clone(),
-					region: region.clone(),
-				});
+
 				let arg = tg::process::stdio::read::Arg {
 					location: Some(tg::Location::Local(tg::location::Local { region }).into()),
-					tokens: arg.tokens.for_location(&location),
 					..arg
 				};
 				client

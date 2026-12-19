@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let sandbox = tg sandbox create --no-tokens --no-network | referent node
+let sandbox = tg sandbox create --no-network | referent node
 tg index
 
 # The started sandbox is listed by default.

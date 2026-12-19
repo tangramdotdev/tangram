@@ -124,9 +124,9 @@ let packages = [
 
 # Read every package's tag and object from both servers concurrently.
 let results = $packages | par-each --keep-order { |package|
-	let local_object = tg object get --no-tokens $package.id
+	let local_object = tg object get $package.id
 	let local_tag = tg tag get $package.tag | from json | get target.id
-	let remote_object = tg --url $remote.url object get --no-tokens $package.id
+	let remote_object = tg --url $remote.url object get $package.id
 	let remote_tag = tg --url $remote.url tag get $package.tag | from json | get target.id
 	{ local_object: $local_object, local_tag: $local_tag, remote_object: $remote_object, remote_tag: $remote_tag }
 }

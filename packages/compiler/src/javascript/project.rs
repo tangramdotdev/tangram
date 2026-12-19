@@ -87,7 +87,7 @@ impl Project {
 		// Load the roots before the native filesystem turns read errors into missing files.
 		let mut root_file_names = modules
 			.into_iter()
-			.map(|module| host.path(&module))
+			.map(|module| super::module::module_path(&module))
 			.collect::<BTreeSet<_>>()
 			.into_iter()
 			.collect::<Vec<_>>();
@@ -180,7 +180,7 @@ impl Project {
 		let roots = modules;
 		let mut root_file_names = roots
 			.iter()
-			.map(|module| self.host.path(module))
+			.map(super::module::module_path)
 			.collect::<BTreeSet<_>>()
 			.into_iter()
 			.collect::<Vec<_>>();
@@ -286,10 +286,10 @@ impl Project {
 		f: impl FnOnce(&Context, &tsrs_ls::LanguageService) -> tg::Result<T>,
 	) -> tg::Result<T> {
 		// Prepare each file once for the current project version.
-		let path = self.host.path(module);
+		let path = super::module::module_path(module);
 		let context = Self::context();
 		if auto_imports && !self.prepared_files.borrow().contains(&path) {
-			let uri = self.uri(module);
+			let uri = Self::uri(module);
 			let snapshot = self.snapshot_host.clone_snapshot_with_auto_imports(
 				&context,
 				&self.snapshot.borrow().0,

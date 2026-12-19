@@ -33,11 +33,11 @@ let operating_system = if $nu.os-info.name == 'macos' { 'darwin' } else { $nu.os
 let host = $"($architecture)-($operating_system)"
 let contents = "#!/bin/sh\necho hello\n"
 let blob_value = ['tg.blob(' ($contents | to json) ')'] | str join
-let blob = tg --url $local.url put --no-tokens $blob_value | referent node
+let blob = tg --url $local.url put $blob_value | referent node
 let file_value = ['tg.file({"contents":' $blob ',"executable":true})'] | str join
-let file = tg --url $local.url put --no-tokens $file_value | referent node
+let file = tg --url $local.url put $file_value | referent node
 let value = ['tg.command({"executable":{"artifact":' $file '},"host":' ($host | to json) '})'] | str join
-let command = tg --url $local.url put --no-tokens $value | referent node | str trim
+let command = tg --url $local.url put $value | referent node | str trim
 
 # Hold the destination's attach before it creates its command sync.
 let start_watch = tg --url $remote.url --token $root_token checkpoint watch process.attach.start | from json | get watch

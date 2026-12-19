@@ -21,7 +21,7 @@ impl Component {
 			.clone()
 			.ok_or_else(|| tg::error!("expected the queued process to have an id"))?;
 
-		// Create the creator permission and the command captures from the data with its tokens, so that the creator can access the process as soon as it is visible.
+		// Create the creator permission and the command captures from the data, so that the creator can access the process as soon as it is visible.
 		let (captures, permissions) = if permissions {
 			Self::create_queued_process_permissions(session, &id, &process.data, public).await?
 		} else {
@@ -38,17 +38,14 @@ impl Component {
 				.usage_account(session, &process.data.creator)
 				.await?;
 			let mut options = process.options.clone();
-			options.clear_location_and_tokens();
+			options.clear_location();
 			(account, options)
 		} else {
 			(None, tg::referent::Options::default())
 		};
 
 		// Create the record.
-		let data = process
-			.data
-			.clone()
-			.without_location_and_tokens_except_sync();
+		let data = process.data.clone().without_location();
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});

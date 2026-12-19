@@ -33,7 +33,7 @@ impl Component {
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::read::Event>>>> {
 		// Create the reader.
 		let blob = tg::Blob::with_id(arg.blob.clone());
-		blob.state().set_tokens(arg.tokens.clone());
+
 		let reader = self
 			.reader(session, blob)
 			.await

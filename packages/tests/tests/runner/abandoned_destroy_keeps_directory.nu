@@ -42,7 +42,7 @@ let write = tg --url $url --token $root_token build $'($id)#write' | str trim
 let read = tg --url $url --token $root_token build $'($id)#read' | str trim
 
 # Create a sandbox with a nonzero ttl, and write a file in it.
-let sandbox = tg --url $url --token $root_token sandbox create --wait --ttl 1h --no-tokens | referent node
+let sandbox = tg --url $url --token $root_token sandbox create --wait --ttl 1h | referent node
 success (tg --url $url --token $root_token run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 
 # Destroy the sandbox, and hold the runner's teardown once the sandbox has shut down.

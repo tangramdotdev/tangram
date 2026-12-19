@@ -8,9 +8,6 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	pub tokens: tg::authorization::Tokens,
-
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub wait: bool,
 }
@@ -27,7 +24,6 @@ impl tg::Sandbox {
 	{
 		let arg = tg::sandbox::start::Arg {
 			location: self.location(),
-			tokens: self.tokens(),
 			wait: false,
 		};
 		instance

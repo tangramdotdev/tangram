@@ -41,7 +41,6 @@ assert (not ($xattrs | is-empty))
 
 # All file xattrs are present alongside the required lock xattr.
 assert equal (xattr_read 'user.tangram.module' $path) 'typescript'
-assert (not (xattr_read 'user.tangram.token' $path | is-empty))
 assert equal (xattr_read 'user.tangram.dependencies' $path | from json | length) 1
 assert (not (xattr_read 'user.tangram.lock' $path | from json | get nodes | is-empty))
 
@@ -51,4 +50,3 @@ assert equal (xattr_read 'user.tangram.module' $internal) 'typescript'
 tg checkout --force --lock=attr --dependencies=false $id --path $path
 assert equal (xattr_read 'user.tangram.module' $path) 'typescript'
 assert (not (xattr_read 'user.tangram.lock' $path | from json | get nodes | is-empty))
-assert (not (xattr_read 'user.tangram.token' $path | is-empty))

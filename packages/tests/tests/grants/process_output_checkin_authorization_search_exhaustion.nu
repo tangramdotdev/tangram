@@ -18,7 +18,7 @@ let program = '
 			contents: tg.blob("input"),
 			dependencies: { [dependency.id]: dependency },
 		});
-		// Give checkout the input token directly so only output checkin must resolve the dependency.
+		// Give checkout the input directly so only output checkin must resolve the dependency.
 		await input.store();
 		const reference = tg.Referent.toDataString(
 			tg.Object.toReferent(input),
@@ -39,5 +39,5 @@ let path = artifact {
 let command = tg build $path | str trim
 let output = tg build $command | complete
 success $output "the process should check in its authorized materialized dependency"
-let object = tg get --no-tokens --pretty ($output.stdout | str trim)
+let object = tg get --pretty ($output.stdout | str trim)
 assert ($object | str contains 'dependencies') "the output should preserve the dependency xattr"

@@ -19,7 +19,6 @@ from .create import WireOutput
 
 class ArgObject(TypedDict, total=False):
     location: LocationArgObject | None
-    tokens: dict[str, list[str]] | None
 
 
 async def get_sandbox(
@@ -40,7 +39,6 @@ async def try_get_sandbox(
         "GET", f"/sandboxes/{percent_encode(id)}", {"accept": "application/json"}
     ).arg(
         {
-            "tokens": {} if options.get("tokens") is None else options["tokens"],
             "location": None
             if location is None
             else LocationArg.to_data_string(location),

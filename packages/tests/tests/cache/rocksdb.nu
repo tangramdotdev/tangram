@@ -17,8 +17,8 @@ let path = artifact {
 		}
 	'
 }
-let id = tg checkin --no-checkout-pointers --no-tokens $path | referent node
-let process = tg build --no-tokens --detach $path | referent node
+let id = tg checkin --no-checkout-pointers $path | referent node
+let process = tg build --detach $path | referent node
 tg wait $process | ignore
 
 let local = server restart $local

@@ -6,7 +6,6 @@ export namespace Wait {
 	export type Arg = {
 		lease?: string | null;
 		location?: tg.Location.Arg | null;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 }
 
@@ -88,7 +87,6 @@ async function waitProcessOnce(
 			arg.location === undefined || arg.location === null
 				? null
 				: tg.Location.Arg.toDataString(arg.location),
-		tokens: arg.tokens ?? {},
 	});
 	let response = await client.sendWithRetry(request);
 	if (response.status === 404) {

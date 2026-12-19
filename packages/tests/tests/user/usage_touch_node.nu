@@ -11,7 +11,7 @@ let alice = tg login --verbose --name alice | from json
 let eve = tg login --verbose --name eve | from json
 
 # Alice stores a directory with a file and grants Eve the node permission for the directory.
-let id = tg --token $alice.token put --no-tokens 'tg.directory({ "file": tg.file("hello") })' | referent node
+let id = tg --token $alice.token put 'tg.directory({ "file": tg.file("hello") })' | referent node
 tg index
 let size = tg --token $alice.token object get --bytes $id | into binary | bytes length
 tg --token $alice.token grant $eve.user.id object_node $id | ignore

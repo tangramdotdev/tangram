@@ -36,7 +36,7 @@ impl Component {
 					.await
 			},
 			tg::Location::Local(_) => {
-				self.manage_organization_billing_local(session, organization, &arg.tokens)
+				self.manage_organization_billing_local(session, organization)
 					.await
 			},
 			tg::Location::Remote(remote) => {
@@ -50,13 +50,12 @@ impl Component {
 		&self,
 		session: &Session,
 		organization: &tg::organization::Selector,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<tg::organization::billing::manage::Output> {
 		if !session.server.components.billing.configured() {
 			return Err(tg::error!("billing is not configured"));
 		}
 		let organization = organization.clone();
-		let tokens = tokens.clone();
+
 		let options = session
 			.server
 			.config
@@ -70,10 +69,10 @@ impl Component {
 			let organization = organization.clone();
 			let component = component.clone();
 			let session = session.clone();
-			let tokens = tokens.clone();
+
 			async move {
 				match component
-					.manage_organization_billing_local_attempt(&session, &organization, &tokens)
+					.manage_organization_billing_local_attempt(&session, &organization)
 					.await?
 				{
 					ControlFlow::Break(output) => Ok(ControlFlow::Break(output)),
@@ -101,7 +100,6 @@ impl Component {
 		&self,
 		session: &Session,
 		organization: &tg::organization::Selector,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<ControlFlow<String>> {
 		let selector = match organization {
 			tg::Selector::Id(id) => tg::Selector::Id(id.clone().into()),
@@ -125,10 +123,7 @@ impl Component {
 		);
 		session
 			.authorize(
-				tg::Referent::with_node_and_tokens(
-					tg::Selector::Id(organization.clone()),
-					tokens.clone(),
-				),
+				tg::Referent::with_node(tg::Selector::Id(organization.clone())),
 				permission,
 			)
 			.await?
@@ -339,11 +334,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		arg.tokens = arg.tokens.for_location(&location);
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),

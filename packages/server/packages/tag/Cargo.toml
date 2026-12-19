@@ -32,6 +32,5 @@ tangram_server_authorization_common = { workspace = true }
 tangram_server_core = { workspace = true }
 tangram_server_grant_common = { workspace = true }
 tangram_server_node_common = { workspace = true }
-tangram_server_remote_common = { workspace = true }
 tangram_server_remote_core = { workspace = true }
 tangram_server_tag_common = { workspace = true }

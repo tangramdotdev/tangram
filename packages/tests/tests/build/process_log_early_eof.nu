@@ -15,7 +15,7 @@ let path = artifact {
 	'
 }
 
-let id = tg --url $local.url build --no-tokens --detach $path | referent node
+let id = tg --url $local.url build --detach $path | referent node
 tg --url $local.url wait $id
 tg --url $local.url index
 tg --url $local.url index

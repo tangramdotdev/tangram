@@ -38,7 +38,7 @@ for checkpoint in [runner.process.control.connect process.control.header process
 	let received_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.finish | from json | get watch
 
 	let artifact = 'tg.file({ "contents": tg.blob("#!/bin/sh\nprintf \"%s\" \"$1\" > \"$TANGRAM_OUTPUT\""), "executable": true })'
-	let file = tg --url $local.url put --no-tokens $artifact | referent node
+	let file = tg --url $local.url put $artifact | referent node
 	let build = job spawn {
 		let job_id = job id
 		let output = tg --url $local.url build --checksum sha256:any --stdout null --stderr null --remote $file --arg-string $checkpoint | complete

@@ -8,12 +8,12 @@ let path = artifact {
 	data.lock: 'a'
 }
 let file_path = $path | path join data.lock
-tg checkin --no-tokens --watch --no-lock $file_path | ignore
+tg checkin --watch --no-lock $file_path | ignore
 
 # Edit the file and synchronously deliver its event.
 'b' | save --force $file_path
 tg watch touch $file_path $file_path
 
-let cold = tg checkin --no-tokens --no-watch --no-lock $file_path | referent node
-let watched = tg checkin --no-tokens --watch --no-lock $file_path | referent node
+let cold = tg checkin --no-watch --no-lock $file_path | referent node
+let watched = tg checkin --watch --no-lock $file_path | referent node
 assert equal $watched $cold "the watched checkin should reflect the edit"

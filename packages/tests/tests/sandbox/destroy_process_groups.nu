@@ -6,7 +6,7 @@ let server = server spawn
 let directory = mktemp -d
 let alive = $directory | path join 'alive'
 ^mkfifo $alive
-let sandbox = tg sandbox create --no-tokens --mount $'($directory):($directory),rw' | referent node
+let sandbox = tg sandbox create --mount $'($directory):($directory),rw' | referent node
 
 # Require job control, and run a child in another process group that holds the write end of the fifo for as long as it lives.
 let script = '
@@ -28,7 +28,7 @@ let reader = job spawn {
 	let id = job id
 	timeout 30s cat $alive | complete | job send --tag $id 0
 }
-let process = tg spawn --no-tokens $'--sandbox=($sandbox)' --cwd $directory --executable /bin/sh -- -c $script | referent node
+let process = tg spawn $'--sandbox=($sandbox)' --cwd $directory --executable /bin/sh -- -c $script | referent node
 
 # Wait for the child to open the fifo and produce output.
 let output = timeout 10s tg log --no-timeout --length 6 $process | complete

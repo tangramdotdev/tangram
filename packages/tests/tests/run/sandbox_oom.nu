@@ -12,17 +12,17 @@ let local = server spawn --config {
 	runner: { backend: { kind: builtin } },
 }
 let memory = 134_217_728
-let sandbox = tg sandbox create --no-tokens --memory $memory | referent node
+let sandbox = tg sandbox create --memory $memory | referent node
 
 # Hold a process before it is spawned in the sandbox.
 let start_watch = tg checkpoint watch runner.process.start | from json | get watch
 let shutdown_watch = tg checkpoint watch runner.sandbox.shutdown | from json | get watch
-let queued = tg spawn --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'sleep 1000' | referent node
+let queued = tg spawn $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'sleep 1000' | referent node
 tg checkpoint wait --timeout 30s runner.process.start $start_watch | ignore
 
 # Exceed the sandbox's memory limit with a second process.
 let script = 'value=x; while :; do value="$value$value"; done'
-let running = tg spawn --no-tokens $'--sandbox=($sandbox)' --executable /bin/sh -- -c $script | referent node
+let running = tg spawn $'--sandbox=($sandbox)' --executable /bin/sh -- -c $script | referent node
 tg checkpoint wait --timeout 30s runner.process.start $start_watch --after 0 | ignore
 tg checkpoint continue runner.process.start $start_watch 1
 
@@ -39,7 +39,7 @@ for process in [$running $queued] {
 	success $output 'the process should finish after an OOM kill'
 	let outcome = $output.stdout | from json
 	assert equal $outcome.exit 1
-	let error = tg get --depth inf --no-tokens $outcome.error
+	let error = tg get --depth inf $outcome.error
 	assert not ($error | str contains '"code":"cancellation"') 'an OOM kill should not report a cancellation'
 	if $process == $running {
 		assert ($error | str contains 'the sandbox exceeded its memory max') $error

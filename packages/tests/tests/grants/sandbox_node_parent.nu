@@ -5,7 +5,7 @@ let local = server spawn --config { authentication: { users: { providers: { inse
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
 let carol = tg login --verbose --name carol | from json
-let sandbox = tg --token $alice.token sandbox create --no-tokens --no-network | referent node
+let sandbox = tg --token $alice.token sandbox create --no-network | referent node
 tg --token $alice.token grant $bob.user.id node $sandbox
 tg index --database
 success (tg --token $bob.token sandbox get $sandbox | complete)

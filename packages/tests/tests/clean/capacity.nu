@@ -19,7 +19,7 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 
 # Watch every object deletion before the put, because capacity cleaning may collect the object as soon as it is indexed.
 let delete = checkpoint watch cleaning.object.delete
-let object = tg put --no-tokens 'tg.file("clean me")' | referent node
+let object = tg put 'tg.file("clean me")' | referent node
 tg index
 
 # Advance the clock to wake cleaning, and wait for it to delete the object.

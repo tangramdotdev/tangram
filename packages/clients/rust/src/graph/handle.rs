@@ -34,7 +34,6 @@ impl Graph {
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let graph = Self::with_id(referent.node);
 		graph.state().set_location(referent.options.location);
-		graph.state().set_tokens(referent.options.tokens);
 
 		graph
 	}
@@ -68,7 +67,6 @@ impl Graph {
 	pub fn to_referent(&self) -> tg::Referent<Id> {
 		let options = tg::referent::Options {
 			location: self.state.location(),
-			tokens: self.state.collect_tokens(),
 			..tg::referent::Options::default()
 		};
 
@@ -287,7 +285,6 @@ impl Graph {
 		let edge = self.get_edge_with_instance(instance, index).await?;
 		let artifact = tg::Artifact::with_edge(edge)?;
 		artifact.inherit_location(self.state.location().as_ref());
-		artifact.inherit_tokens(&self.state.tokens());
 
 		Ok(artifact)
 	}
@@ -310,11 +307,11 @@ impl Graph {
 		Ok(edge)
 	}
 
-	/// Get a child graph of a branch, inheriting this graph's location and tokens.
+	/// Get a child graph of a branch, inheriting this graph's location.
 	fn child_graph(&self, child: &Self) -> Self {
 		let child = child.clone();
 		child.state.inherit_location(self.state.location().as_ref());
-		child.state.inherit_tokens(&self.state.tokens());
+
 		child
 	}
 }

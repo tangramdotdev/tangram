@@ -1,4 +1,3 @@
-
 use ../util/test.nu *
 
 # The children of a build process report their named options and cached status, and named child processes can be built individually.
@@ -35,13 +34,13 @@ let foo = $children | get 0 | to json
 snapshot --normalize-ids $foo '
 	{
 	  "cached": true,
-	  "process": "pcs_0000000000000000000000000000?location=local&name=foo&tokens[local][0]=<token>"
+	  "process": "pcs_0000000000000000000000000000?location=local&name=foo"
 	}
 '
 
 let bar = $children | get 1 | to json
 snapshot --normalize-ids $bar '
 	{
-	  "process": "pcs_0000000000000000000000000000?location=local&name=bar&tokens[local][0]=<token>"
+	  "process": "pcs_0000000000000000000000000000?location=local&name=bar"
 	}
 '

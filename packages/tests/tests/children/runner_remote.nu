@@ -34,7 +34,7 @@ let path = artifact {
 	',
 }
 let finish_watch = tg --url $runner.url checkpoint watch runner.process.finish | from json | get watch
-let process = tg --url $local.url build --no-tokens --remote --detach $path | referent node
+let process = tg --url $local.url build --remote --detach $path | referent node
 tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 
 # Hold control reads on the remote so children can only arrive from runner state.

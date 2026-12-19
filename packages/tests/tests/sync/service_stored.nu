@@ -18,7 +18,7 @@ for kind in [object process] {
 		remotes: { default: { token: $root_token, url: $remote.url } },
 	}
 	let node = if $kind == object {
-		tg --url $local.url --token $root_token put --no-tokens 'tg.blob("stored")' | referent node
+		tg --url $local.url --token $root_token put 'tg.blob("stored")' | referent node
 	} else {
 		let process = 'pcs_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0'
 		let data = {
@@ -34,7 +34,7 @@ for kind in [object process] {
 		tg --url $local.url --token $root_token process put $process ($data | to json)
 		$process
 	}
-	let blocker = tg --url $local.url --token $root_token put --no-tokens 'tg.blob("later")' | referent node
+	let blocker = tg --url $local.url --token $root_token put 'tg.blob("later")' | referent node
 	let socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 	let headers = { Accept: 'application/json', Authorization: $'Bearer ($root_token)' }
 
@@ -45,24 +45,15 @@ for kind in [object process] {
 	let blocker_watch = tg --url $remote.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blocker } | to json --raw) | from json | get watch
 	let ack_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.ack --params ({ node: $node } | to json --raw) | from json | get watch
 	let blocker_ack_watch = tg --url $remote.url --token $root_token checkpoint watch sync.service.ack --params ({ node: $blocker } | to json --raw) | from json | get watch
-	let push_log = $env.TMPDIR | path join $'push-($kind).log'
-	'' | save --force $push_log
+
 	let push = job spawn {
 		let job_id = job id
-		let output = tg --no-quiet --url $local.url --token $root_token push $node $blocker o+e>| tee { save --append $push_log } | complete
+		let output = tg --no-quiet --url $local.url --token $root_token push $node $blocker | complete
 		$output | job send --tag $job_id 0
 	}
 	tg --url $url --token $root_token checkpoint wait --timeout 10s $checkpoint $watch | ignore
-	wait_for_log { log: $push_log } $node
-	wait_for_log { log: $push_log } $blocker
-	let node_referent = open --raw $push_log | lines | where {|line| ($line | str contains $node) and ($line =~ 'tokens\[remote\]') } | first | str trim | str replace --regex '^info ' ''
-	let node_sync = $'http://localhost/($node_referent)' | url parse | get params | where key == 'tokens[remote][0]' | first | get value
-	let query = { 'tokens[local][0]': $node_sync } | url build-query
-	let blocker_referent = open --raw $push_log | lines | where {|line| ($line | str contains $blocker) and ($line =~ 'tokens\[remote\]') } | first | str trim | str replace --regex '^info ' ''
-	let blocker_sync = $'http://localhost/($blocker_referent)' | url parse | get params | where key == 'tokens[remote][0]' | first | get value
-	let blocker_query = { 'tokens[local][0]': $blocker_sync } | url build-query
 	let endpoint = if $kind == object { 'objects' } else { 'processes' }
-	let uri = $'http://localhost/($endpoint)/($node)?($query)'
+	let uri = $'http://localhost/($endpoint)/($node)'
 
 	# Each missing read verifies storage before storage resumes, and the reads share the server's client for the sync.
 	let reads = 0..3 | each {
@@ -80,7 +71,7 @@ for kind in [object process] {
 	assert equal ($attempts | uniq | length) 1 'the reads should share the client attempt'
 	let blocked_read = job spawn {
 		let job_id = job id
-		let output = http get --max-time 30sec --unix-socket $socket --headers $headers $'http://localhost/objects/($blocker)?($blocker_query)'
+		let output = http get --max-time 30sec --unix-socket $socket --headers $headers $'http://localhost/objects/($blocker)'
 		$output | job send --tag $job_id 0
 	}
 	tg --url $remote.url --token $root_token checkpoint wait --timeout 10s sync.service.ack $blocker_ack_watch | ignore

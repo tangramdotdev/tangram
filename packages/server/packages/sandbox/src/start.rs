@@ -92,7 +92,6 @@ impl Component {
 			.authorize_sandbox_runner(
 				session,
 				id,
-				arg.tokens.local_authorization(),
 				tg::authorization::permission::sandbox::Permission::Parent,
 			)
 			.await?
@@ -135,7 +134,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Parent,
 		);
-		let resource = tg::Referent::with_node_and_tokens(id.clone(), arg.tokens.clone());
+		let resource = tg::Referent::with_node(id.clone());
 		let authorized = session
 			.authorize_with_exhaustive(resource, permission, exhaustive)
 			.await?
@@ -596,7 +595,6 @@ impl Component {
 		});
 		let arg = tg::sandbox::start::Arg {
 			location: Some(location.clone().into()),
-			tokens: arg.tokens.for_location(&location),
 			wait: arg.wait,
 		};
 		let Some(started) = client
@@ -655,17 +653,13 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, %id, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
+
 		let arg = tg::sandbox::start::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens: arg.tokens.for_location(&location),
 			wait: arg.wait,
 		};
 		let Some(started) = client.try_start_sandbox(id, arg).await.map_err(

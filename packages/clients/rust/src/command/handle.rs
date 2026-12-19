@@ -29,7 +29,6 @@ impl Command {
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let command = Self::with_id(referent.node);
 		command.state().set_location(referent.options.location);
-		command.state().set_tokens(referent.options.tokens);
 
 		command
 	}
@@ -63,7 +62,6 @@ impl Command {
 	pub fn to_referent(&self) -> tg::Referent<Id> {
 		let options = tg::referent::Options {
 			location: self.state.location(),
-			tokens: self.state.collect_tokens(),
 			..tg::referent::Options::default()
 		};
 

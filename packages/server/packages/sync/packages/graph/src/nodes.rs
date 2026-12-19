@@ -13,12 +13,6 @@ impl Nodes {
 		self.slots.len()
 	}
 
-	#[cfg(test)]
-	pub(super) fn insert(&mut self, id: tg::Id, node: Node) {
-		let index = self.ensure(id);
-		*self.get_index_mut(index).unwrap().1 = node;
-	}
-
 	pub(super) fn ensure(&mut self, id: tg::Id) -> usize {
 		if let Some(index) = self.get_index_of(&id) {
 			return index;

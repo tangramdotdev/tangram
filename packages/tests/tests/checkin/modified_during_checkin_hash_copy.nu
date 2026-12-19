@@ -22,7 +22,7 @@ let directory = $path | path join directory
 let copy = checkpoint watch checkin.checkout.copy --params { path: $directory }
 let checkin = job spawn {
 	let job_id = job id
-	let output = tg checkin --no-watch --no-tokens $directory | complete
+	let output = tg checkin --no-watch $directory | complete
 	$output | job send --tag $job_id 0
 }
 let hit = checkpoint wait $copy
@@ -39,7 +39,7 @@ let original = artifact {
 		"a.txt": 'a'
 	}
 }
-let original_id = tg checkin --no-watch --no-tokens ($original | path join directory) | referent node
+let original_id = tg checkin --no-watch ($original | path join directory) | referent node
 assert equal $id $original_id
 let checkout = mktemp --directory | path join checkout
 tg checkout $id --path $checkout

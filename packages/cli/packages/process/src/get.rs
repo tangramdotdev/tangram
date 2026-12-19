@@ -65,11 +65,7 @@ pub async fn run_inner(
 			.map_err(|error| tg::error!(!error, "failed to serialize the availability"))?;
 		cli.print_info_message(&availability);
 	}
-	let data = if options.print.tokens.get() {
-		output.data
-	} else {
-		output.data.without_location_and_tokens()
-	};
+	let data = output.data;
 	cli.print_table(
 		&data,
 		options.print,

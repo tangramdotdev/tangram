@@ -133,75 +133,36 @@ pub struct Child {
 
 impl Data {
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
-		self.command.options.clear_location_and_tokens();
+	pub fn without_location(mut self) -> Self {
+		self.command.options.clear_location();
 		self.command.node = self
 			.command
 			.node
-			.map_left(|command| Box::map(command, Command::without_location_and_tokens));
-		self.children = self.children.map(|children| {
-			children
-				.into_iter()
-				.map(Child::without_location_and_tokens)
-				.collect()
-		});
+			.map_left(|command| Box::map(command, Command::without_location));
+		self.children = self
+			.children
+			.map(|children| children.into_iter().map(Child::without_location).collect());
 		self.error = self.error.map(|mut error| {
-			error.options.clear_location_and_tokens();
+			error.options.clear_location();
 			error.node = error
 				.node
-				.map_left(|data| Box::map(data, tg::error::Data::without_location_and_tokens));
+				.map_left(|data| Box::map(data, tg::error::Data::without_location));
 			error
 		});
 		self.log = self.log.map(|mut log| {
-			log.options.clear_location_and_tokens();
+			log.options.clear_location();
 			log
 		});
 		self.output = self.output.map(|mut output| {
-			output.options.clear_location_and_tokens();
-			output.node = output.node.without_location_and_tokens();
+			output.options.clear_location();
+			output.node = output.node.without_location();
 			output
 		});
 
 		self
 	}
 
-	/// Remove the locations and tokens, except the local tokens with a subject on the command, error, log, and output referents.
-	#[must_use]
-	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
-		self.command.options.clear_location_and_tokens_except_sync();
-		self.command.node = self.command.node.map_left(|command| {
-			Box::map(command, Command::without_location_and_tokens_except_sync)
-		});
-		self.children = self.children.map(|children| {
-			children
-				.into_iter()
-				.map(Child::without_location_and_tokens)
-				.collect()
-		});
-		self.error = self.error.map(|mut error| {
-			error.options.clear_location_and_tokens_except_sync();
-			error.node = error.node.map_left(|data| {
-				Box::map(
-					data,
-					tg::error::Data::without_location_and_tokens_except_sync,
-				)
-			});
-			error
-		});
-		self.log = self.log.map(|mut log| {
-			log.options.clear_location_and_tokens_except_sync();
-			log
-		});
-		self.output = self.output.map(|mut output| {
-			output.options.clear_location_and_tokens_except_sync();
-			output.node = output.node.without_location_and_tokens_except_sync();
-			output
-		});
-
-		self
-	}
-
-	/// Set the error, moving the location and tokens of an error ID's referent to the error referent.
+	/// Set the error, moving the location of an error ID's referent to the error referent.
 	pub fn set_error(
 		&mut self,
 		error: Option<tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>>,
@@ -212,21 +173,21 @@ impl Data {
 		});
 	}
 
-	/// Set the output, leaving the tokens on the output's object referents.
+	/// Set the output.
 	pub fn set_output(&mut self, output: Option<tg::value::Data>) {
 		self.output = output.map(tg::Referent::with_node);
 	}
 
-	/// Get the error, with the error referent's location and tokens inherited by the error's referents.
+	/// Get the error, with the error referent's location inherited by the error's referents.
 	#[must_use]
-	pub fn error_with_location_and_tokens(
+	pub fn error_with_location(
 		&self,
 	) -> Option<tg::Either<tg::error::Data, tg::Referent<tg::error::Id>>> {
 		let error = self.error.as_ref()?;
 		let error = match &error.node {
 			tg::Either::Left(data) => {
 				let mut data = data.as_ref().clone();
-				command::inherit_error_location_and_tokens(&mut data, &error.options);
+				command::inherit_error_location(&mut data, &error.options);
 				tg::Either::Left(data)
 			},
 			tg::Either::Right(id) => {
@@ -236,20 +197,20 @@ impl Data {
 		Some(error)
 	}
 
-	/// Get the output, with the output referent's location and tokens inherited by the output's object referents.
+	/// Get the output, with the output referent's location inherited by the output's object referents.
 	#[must_use]
-	pub fn output_with_location_and_tokens(&self) -> Option<tg::value::Data> {
+	pub fn output_with_location(&self) -> Option<tg::value::Data> {
 		let output = self.output.as_ref()?;
 		let mut value = output.node.clone();
-		command::inherit_value_location_and_tokens(&mut value, &output.options);
+		command::inherit_value_location(&mut value, &output.options);
 		Some(value)
 	}
 }
 
 impl Child {
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
-		self.process.options.clear_location_and_tokens();
+	pub fn without_location(mut self) -> Self {
+		self.process.options.clear_location();
 
 		self
 	}

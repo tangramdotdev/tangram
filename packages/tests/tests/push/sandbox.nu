@@ -18,7 +18,7 @@ let path = artifact {
 		}
 	',
 }
-let process = tg build --no-tokens --detach $path | referent node
+let process = tg build --detach $path | referent node
 tg wait $process
 tg index
 let sandbox = tg get $process | from json | get sandbox
@@ -30,7 +30,6 @@ tg push $sandbox
 let remote_sandbox = tg --url $remote.url --token $alice.token sandbox get $sandbox | from json
 assert equal $remote_sandbox.data.id $sandbox
 assert equal $remote_sandbox.data.status destroyed
-assert (($remote_sandbox | get --optional tokens.local) != null) "sandbox get should return a token"
 tg --url $remote.url --token $root_token index
 failure (tg --url $remote.url --token $root_token process get $process | complete) "the remote must not store the process"
 

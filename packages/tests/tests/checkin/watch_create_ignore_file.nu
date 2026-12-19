@@ -12,11 +12,11 @@ let path = artifact {
 		}
 	}
 }
-let first = tg checkin --no-tokens --watch $path | referent node
+let first = tg checkin --watch $path | referent node
 
 # Ignore the log files and check in immediately.
 '*.log' | save ($path | path join directory .gitignore)
-let watched = tg checkin --no-tokens --watch $path | referent node
-let cold = tg checkin --no-tokens --no-watch $path | referent node
+let watched = tg checkin --watch $path | referent node
+let cold = tg checkin --no-watch $path | referent node
 assert ($watched != $first) "ignoring the log files should change the artifact"
 assert equal $watched $cold "the watched checkin after creating an ignore file should match a cold checkin"

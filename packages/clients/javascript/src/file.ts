@@ -34,7 +34,6 @@ export class File {
 			...(arg.id !== undefined ? { id: arg.id } : {}),
 			...(object !== undefined ? { object } : {}),
 			stored: arg.stored,
-			...(arg.tokens !== undefined ? { tokens: arg.tokens } : {}),
 		});
 	}
 
@@ -46,7 +45,7 @@ export class File {
 	static withReferent(referent: tg.Referent<tg.File.Id>): tg.File {
 		let file = tg.File.withId(referent.node);
 		file.state.location = referent.options?.location ?? null;
-		file.state.tokens = referent.options?.tokens ?? {};
+
 		return file;
 	}
 
@@ -236,7 +235,6 @@ export class File {
 			}
 
 			tg.Object.inheritLocation(contents, this.#state.location);
-			tg.Object.inheritTokens(contents, this.#state.tokens);
 
 			return contents;
 		});
@@ -280,11 +278,6 @@ export class File {
 										object,
 										dependency.options?.location ?? this.#state.location,
 									);
-									tg.Object.inheritTokens(
-										object,
-										dependency.options?.tokens ?? {},
-									);
-									tg.Object.inheritTokens(object, this.#state.tokens);
 								}
 								let value: tg.Referent<tg.Object | null> = {
 									node: object,
@@ -323,11 +316,6 @@ export class File {
 										object,
 										dependency.options?.location ?? this.#state.location,
 									);
-									tg.Object.inheritTokens(
-										object,
-										dependency.options?.tokens ?? {},
-									);
-									tg.Object.inheritTokens(object, this.#state.tokens);
 								}
 								let value: tg.Referent<tg.Object | null> = {
 									node: object,
@@ -430,7 +418,6 @@ export namespace File {
 		id?: tg.File.Id;
 		object?: tg.File.Object;
 		stored: boolean;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 
 	export class Builder {
@@ -585,11 +572,9 @@ export namespace File {
 			}
 		};
 
-		export let withoutLocationAndTokens = (
-			data: tg.File.Data,
-		): tg.File.Data => {
+		export let withoutLocation = (data: tg.File.Data): tg.File.Data => {
 			if (!tg.Graph.Data.Pointer.is(data)) {
-				return tg.Graph.Data.File.withoutLocationAndTokens(data);
+				return tg.Graph.Data.File.withoutLocation(data);
 			}
 			return typeof data === "object" ? { ...data } : data;
 		};

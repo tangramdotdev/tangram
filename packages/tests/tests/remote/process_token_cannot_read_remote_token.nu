@@ -7,7 +7,7 @@ let local = server spawn --name local --config { authentication: { users: { prov
 
 let remote_alice = tg --url $remote.url login --verbose --name alice | from json
 let local_alice = tg --url $local.url login --verbose --name alice | from json
-let secret = tg --url $remote.url --token $remote_alice.token write --no-tokens "remote secret" | referent node
+let secret = tg --url $remote.url --token $remote_alice.token write "remote secret" | referent node
 tg --url $local.url --token $local_alice.token remote put default $remote.url
 let login = tg --url $local.url --token $local_alice.token login --remote=default --verbose --name alice | from json
 assert equal $login.user.id $remote_alice.user.id

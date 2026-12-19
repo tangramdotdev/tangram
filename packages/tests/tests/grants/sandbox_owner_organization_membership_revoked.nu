@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A member who did not create an organization-owned sandbox loses get, list, and destroy on it once their membership is revoked, while its creator keeps access.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --now '2026-01-01T00:00:00Z' --config { authorization: { cache: { ttl: 1, named_ttl: 1 } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
 
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
@@ -14,7 +14,7 @@ tg --token $alice.token organization members add acme $bob.user.id
 tg --token $alice.token organization members add acme $carol.user.id
 
 let acme = tg --token $bob.token organization get acme | from json
-let sandbox = tg --token $bob.token sandbox create --no-tokens --organization acme --no-network | referent node
+let sandbox = tg --token $bob.token sandbox create --organization acme --no-network | referent node
 
 let data = tg --token $bob.token sandbox get $sandbox | from json | get data
 assert equal $data.owner $acme.id "the sandbox should be owned by the organization"
@@ -27,7 +27,9 @@ failure (tg --token $eve.token sandbox get $sandbox | complete) "Eve must not ge
 
 # Revoking Carol's and Bob's memberships removes their memberships and the auto-granted write on the organization.
 tg --token $alice.token organization members remove acme $carol.user.id
+advance_time $local 2sec
 tg --token $alice.token organization members remove acme $bob.user.id
+advance_time $local 2sec
 tg index --database
 
 failure (tg --token $carol.token sandbox get $sandbox | complete) "Carol must not get the sandbox after her membership is revoked"

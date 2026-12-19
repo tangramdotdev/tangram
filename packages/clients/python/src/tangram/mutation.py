@@ -412,7 +412,7 @@ class MutationData:
         raise ValueError("invalid mutation kind")
 
     @staticmethod
-    def without_location_and_tokens(data: DataType) -> DataType:
+    def without_location(data: DataType) -> DataType:
         from .value import Value
 
         if data["kind"] == "unset":
@@ -422,7 +422,7 @@ class MutationData:
                 "DataType",
                 {
                     **data,
-                    "value": Value.Data.without_location_and_tokens(data["value"]),
+                    "value": Value.Data.without_location(data["value"]),
                 },
             )
         if data["kind"] == "prepend" or data["kind"] == "append":
@@ -431,8 +431,7 @@ class MutationData:
                 {
                     **data,
                     "values": [
-                        Value.Data.without_location_and_tokens(value)
-                        for value in data["values"]
+                        Value.Data.without_location(value) for value in data["values"]
                     ],
                 },
             )
@@ -441,9 +440,7 @@ class MutationData:
                 "DataType",
                 {
                     **data,
-                    "template": Template.Data.without_location_and_tokens(
-                        data["template"]
-                    ),
+                    "template": Template.Data.without_location(data["template"]),
                 },
             )
         if data["kind"] == "merge":
@@ -452,7 +449,7 @@ class MutationData:
                 {
                     **data,
                     "value": {
-                        key: Value.Data.without_location_and_tokens(value)
+                        key: Value.Data.without_location(value)
                         for key, value in data["value"].items()
                     },
                 },

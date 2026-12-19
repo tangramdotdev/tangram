@@ -18,14 +18,12 @@ pub(super) struct Inner {
 	pub(super) location: RwLock<Option<tg::location::Arg>>,
 	owned: AtomicBool,
 	pub(super) state: RwLock<Option<Arc<tg::sandbox::get::Output>>>,
-	pub(super) tokens: RwLock<tg::authorization::Tokens>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {
 	pub location: Option<tg::location::Arg>,
 	pub state: Option<tg::sandbox::get::Output>,
-	pub tokens: tg::authorization::Tokens,
 }
 
 impl Sandbox {
@@ -38,7 +36,6 @@ impl Sandbox {
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let options = tg::sandbox::Options {
 			location: referent.options.location.map(Into::into),
-			tokens: referent.options.tokens,
 			..tg::sandbox::Options::default()
 		};
 
@@ -61,27 +58,18 @@ impl Sandbox {
 		options: tg::sandbox::Options,
 		instance: Option<tg::instance::dynamic::Instance>,
 	) -> Self {
-		let tg::sandbox::Options {
-			location,
-			state,
-			tokens,
-		} = options;
+		let tg::sandbox::Options { location, state } = options;
 		let location = RwLock::new(location);
 		let owned = AtomicBool::new(instance.is_some());
-		let mut tokens = tokens;
-		tokens.normalize(None);
-		if let Some(state) = &state {
-			tokens.inherit(&state.tokens);
-		}
+
 		let state = RwLock::new(state.map(Arc::new));
-		let tokens = RwLock::new(tokens);
+
 		let inner = Inner {
 			id,
 			instance,
 			location,
 			owned,
 			state,
-			tokens,
 		};
 
 		Self(Arc::new(inner))
@@ -103,15 +91,9 @@ impl Sandbox {
 	}
 
 	#[must_use]
-	pub fn tokens(&self) -> tg::authorization::Tokens {
-		self.0.tokens.read().unwrap().clone()
-	}
-
-	#[must_use]
 	pub fn to_referent(&self) -> tg::Referent<Id> {
 		let options = tg::referent::Options {
 			location: self.location().and_then(|location| location.to_location()),
-			tokens: self.tokens(),
 			..tg::referent::Options::default()
 		};
 		tg::Referent::new(self.id().clone(), options)
@@ -157,7 +139,7 @@ impl Drop for Inner {
 		};
 		let id = self.id.clone();
 		let location = self.location.read().unwrap().clone();
-		let tokens = self.tokens.read().unwrap().clone();
+
 		let Ok(runtime) = tokio::runtime::Handle::try_current() else {
 			return;
 		};
@@ -165,7 +147,6 @@ impl Drop for Inner {
 			let arg = tg::sandbox::destroy::Arg {
 				error: None,
 				location,
-				tokens,
 				wait: false,
 			};
 			instance.try_destroy_sandbox(&id, arg).await.ok();

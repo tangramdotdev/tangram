@@ -10,7 +10,7 @@ let path = artifact {
 
 # Hold the process before it finishes.
 let watch = tg checkpoint watch runner.process.finish | from json | get watch
-let process = tg build --no-tokens --detach $path | referent node
+let process = tg build --detach $path | referent node
 tg checkpoint wait runner.process.finish $watch | ignore
 assert equal (tg process status --timeout 0 $process | from json) ["started"] "the process should not have finished"
 

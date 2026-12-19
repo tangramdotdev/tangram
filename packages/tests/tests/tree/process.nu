@@ -17,7 +17,7 @@ let path = artifact {
 	'
 }
 
-let id = tg run --no-tokens --detach --sandbox $path | referent node
+let id = tg run --detach --sandbox $path | referent node
 let result = tg wait $id
 snapshot $result '{"exit":0,"output":"recovered"}'
 

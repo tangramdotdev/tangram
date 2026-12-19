@@ -15,7 +15,6 @@ pub struct Node {
 	pub eager: bool,
 	pub id: tg::Id,
 	pub send: bool,
-	pub tokens: Vec<tg::authorization::Token>,
 }
 
 struct Output {
@@ -51,8 +50,8 @@ impl Component {
 		// Authorize the node.
 		let permission = Self::sync_put_database_read_permission(&node.id)?;
 		let resource = tg::Selector::Id(node.id.clone());
-		let tokens = tg::authorization::Tokens::with_authorization(node.tokens.clone());
-		let resource = tg::Referent::with_node_and_tokens(resource, tokens);
+
+		let resource = tg::Referent::with_node(resource);
 		let permissions = tg::authorization::permission::Set::from_permission(permission);
 		let authorization = session
 			.authorize_with_permissions(
@@ -151,7 +150,7 @@ impl Component {
 		)
 		.await;
 
-		// Update the graph and enqueue the children eagerly, or retain their tokens for lazy requests from the getter.
+		// Update the graph and enqueue the children eagerly when requested.
 		if node.descendants {
 			if node.eager {
 				let children = output
@@ -160,9 +159,7 @@ impl Component {
 					.map(|child| child.node.clone())
 					.collect::<Vec<_>>();
 				for child in output.children {
-					let mut tokens = child.options.tokens.local_authorization().to_vec();
-					tg::authorization::tokens::inherit(&mut tokens, &node.tokens);
-					state.queue.enqueue(node.eager, child.node, tokens)?;
+					state.queue.enqueue(node.eager, child.node)?;
 				}
 				state
 					.graph
@@ -171,11 +168,6 @@ impl Component {
 					.finish_node_remote_descendants(&node.id, &children);
 			} else {
 				let mut graph = state.graph.lock().unwrap();
-				for child in output.children {
-					let mut tokens = child.options.tokens.local_authorization().to_vec();
-					tg::authorization::tokens::inherit(&mut tokens, &node.tokens);
-					graph.update_root_tokens(&child.node, &tokens, &[]);
-				}
 				graph.finish_node_remote_descendants(&node.id, &[]);
 			}
 		}
@@ -359,7 +351,6 @@ impl Component {
 						specifier: data.specifier,
 						target,
 						target_included: !children.is_empty(),
-						tokens: Vec::new(),
 					})
 				},
 				tg::id::Kind::User => {
@@ -429,31 +420,7 @@ impl Component {
 				tg::tag::data::Target::Object(id) => id.into(),
 				tg::tag::data::Target::Process(id) => id.into(),
 			};
-			// Carry only the proven tag permission; resolve target permissions outside the transaction.
-			let time_to_live = if id.kind().is_object() {
-				session.server.config.object.permission_time_to_live
-			} else {
-				session.server.config.process.permission_time_to_live
-			};
-			let expires_at = session
-				.server
-				.clock
-				.unix_timestamp()
-				.checked_add(
-					i64::try_from(time_to_live.as_secs())
-						.map_err(|error| tg::error!(!error, "invalid permission ttl"))?,
-				)
-				.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
-			let expires_at = authorization
-				.expires_at
-				.map_or(expires_at, |expiration| expires_at.min(expiration));
-			let token = session.server.components.authorization.create_token(
-				session,
-				tag.into(),
-				vec![permission],
-				expires_at,
-			)?;
-			let node = tg::Referent::with_node_and_local_tokens(id, token);
+			let node = tg::Referent::with_node(id);
 
 			return Ok(ControlFlow::Break(vec![node]));
 		}
@@ -495,7 +462,6 @@ impl Component {
 			let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
 				subject: None,
 				selector,
-				tokens: Vec::new(),
 			});
 			state.sender.send(Ok(message)).await.ok();
 		}

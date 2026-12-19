@@ -12,10 +12,7 @@
               "entries": {
                 "file.txt": {
                   "kind": "file",
-                  "contents": "contents",
-                  "xattrs": {
-                    "user.tangram.token": "<token>"
-                  }
+                  "contents": "contents"
                 },
                 "link": {
                   "kind": "symlink",
@@ -31,16 +28,14 @@
       "kind": "file",
       "contents": "bar",
       "xattrs": {
-        "user.tangram.dependencies": "[\"dir_01adw2800e84an26zs18h1h7q1swfv7hvdvsb3g0zxz59c91rkh51g?tokens[local][0]=<token>\"]",
-        "user.tangram.token": "<token>"
+        "user.tangram.dependencies": "[\"dir_01adw2800e84an26zs18h1h7q1swfv7hvdvsb3g0zxz59c91rkh51g\"]"
       }
     },
     "foo.txt": {
       "kind": "file",
       "contents": "foo",
       "xattrs": {
-        "user.tangram.dependencies": "[\"dir_01adw2800e84an26zs18h1h7q1swfv7hvdvsb3g0zxz59c91rkh51g?tokens[local][0]=<token>\"]",
-        "user.tangram.token": "<token>"
+        "user.tangram.dependencies": "[\"dir_01adw2800e84an26zs18h1h7q1swfv7hvdvsb3g0zxz59c91rkh51g\"]"
       }
     }
   }

@@ -119,7 +119,7 @@ impl Data {
 		}
 	}
 
-	pub fn children_with_tokens(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
+	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
 		match self {
 			Self::Null
 			| Self::Bool(_)
@@ -130,77 +130,39 @@ impl Data {
 			| Self::Secret(_) => (),
 			Self::Array(array) => {
 				for value in array {
-					value.children_with_tokens(children);
+					value.child_referents(children);
 				}
 			},
 			Self::Map(map) => {
 				for value in map.values() {
-					value.children_with_tokens(children);
+					value.child_referents(children);
 				}
 			},
 			Self::Object(object) => children.push(object.clone()),
-			Self::Mutation(mutation) => mutation.children_with_tokens(children),
-			Self::Module(module) => module.children_with_tokens(children),
-			Self::Template(template) => template.children_with_tokens(children),
+			Self::Mutation(mutation) => mutation.child_referents(children),
+			Self::Module(module) => module.child_referents(children),
+			Self::Template(template) => template.child_referents(children),
 		}
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(self) -> Self {
+	pub fn without_location(self) -> Self {
 		match self {
-			Self::Array(array) => Self::Array(
-				array
-					.into_iter()
-					.map(Self::without_location_and_tokens)
-					.collect(),
-			),
+			Self::Array(array) => {
+				Self::Array(array.into_iter().map(Self::without_location).collect())
+			},
 			Self::Map(map) => Self::Map(
 				map.into_iter()
-					.map(|(key, value)| (key, value.without_location_and_tokens()))
+					.map(|(key, value)| (key, value.without_location()))
 					.collect(),
 			),
 			Self::Object(mut object) => {
-				object.options.clear_location_and_tokens();
+				object.options.clear_location();
 				Self::Object(object)
 			},
-			Self::Mutation(mutation) => Self::Mutation(mutation.without_location_and_tokens()),
-			Self::Module(module) => Self::Module(module.without_location_and_tokens()),
-			Self::Template(template) => Self::Template(template.without_location_and_tokens()),
-			value @ (Self::Null
-			| Self::Bool(_)
-			| Self::Number(_)
-			| Self::String(_)
-			| Self::Bytes(_)
-			| Self::Placeholder(_)
-			| Self::Secret(_)) => value,
-		}
-	}
-
-	#[must_use]
-	pub fn without_location_and_tokens_except_sync(self) -> Self {
-		match self {
-			Self::Array(array) => Self::Array(
-				array
-					.into_iter()
-					.map(Self::without_location_and_tokens_except_sync)
-					.collect(),
-			),
-			Self::Map(map) => Self::Map(
-				map.into_iter()
-					.map(|(key, value)| (key, value.without_location_and_tokens_except_sync()))
-					.collect(),
-			),
-			Self::Object(mut object) => {
-				object.options.clear_location_and_tokens_except_sync();
-				Self::Object(object)
-			},
-			Self::Mutation(mutation) => {
-				Self::Mutation(mutation.without_location_and_tokens_except_sync())
-			},
-			Self::Module(module) => Self::Module(module.without_location_and_tokens_except_sync()),
-			Self::Template(template) => {
-				Self::Template(template.without_location_and_tokens_except_sync())
-			},
+			Self::Mutation(mutation) => Self::Mutation(mutation.without_location()),
+			Self::Module(module) => Self::Module(module.without_location()),
+			Self::Template(template) => Self::Template(template.without_location()),
 			value @ (Self::Null
 			| Self::Bool(_)
 			| Self::Number(_)

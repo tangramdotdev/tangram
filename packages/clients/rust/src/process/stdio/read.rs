@@ -56,14 +56,6 @@ pub struct Arg {
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 6,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(
@@ -306,7 +298,6 @@ impl<O> tg::Process<O> {
 			size: options.size,
 			streams: options.streams,
 			timeout: options.timeout,
-			tokens: self.tokens(),
 		};
 		let Some(stream) = instance
 			.try_read_process_stdio_all(&tg::Either::Right(id.clone()), arg)

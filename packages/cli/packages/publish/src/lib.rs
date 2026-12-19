@@ -279,11 +279,10 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 					referent
 				};
 				let id = node.node.clone();
-				let tokens = node.options.tokens.clone();
+
 				items.push(node);
 				tags.push((tag.clone(), id.clone()));
 				let arg = tg::tag::put::Arg {
-					tokens,
 					ancestors: tg::node::Ancestors {
 						create: true,
 						..Default::default()
@@ -309,7 +308,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 					let checked_in = publish_checkin(&client, path, false).await?;
 					let id = checked_in.node;
 					let arg = tg::tag::put::Arg {
-						tokens: checked_in.options.tokens,
 						ancestors: tg::node::Ancestors {
 							create: true,
 							..Default::default()
@@ -330,11 +328,10 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 					let path = path.ok_or_else(|| tg::error!("cycle items must have paths"))?;
 					let node = publish_checkin(&client, path, true).await?;
 					let id = node.node.clone();
-					let tokens = node.options.tokens.clone();
+
 					items.push(node);
 					tags.push((tag.clone(), id.clone()));
 					let arg = tg::tag::put::Arg {
-						tokens,
 						ancestors: tg::node::Ancestors {
 							create: true,
 							..Default::default()
@@ -402,7 +399,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let tags = tags
 		.into_iter()
 		.map(|(tag, node)| tg::tag::batch::Item {
-			tokens: tg::authorization::Tokens::default(),
 			target: node.into(),
 			specifier: tag,
 		})
@@ -509,7 +505,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map(|(tag, process)| tg::tag::batch::Item {
 			specifier: tag,
 			target: process.into(),
-			tokens: tg::authorization::Tokens::default(),
 		})
 		.collect::<Vec<_>>();
 	let arg = tg::tag::batch::Arg {
@@ -1459,7 +1454,6 @@ async fn publish_build_wait(
 	// Wait for the build to succeed.
 	let arg = tg::process::wait::Arg {
 		location: process.options.location.clone().map(Into::into),
-		tokens: process.options.tokens.clone(),
 		..Default::default()
 	};
 	let outcome = client.wait_process(&process.node, arg).await.map_err(
@@ -1486,7 +1480,6 @@ async fn publish_build_wait(
 		public,
 		specifier: build.tag.clone(),
 		target: process.node.clone().into(),
-		tokens: process.options.tokens.clone(),
 	};
 	client
 		.put_tag(arg)
@@ -1500,11 +1493,10 @@ async fn publish_path(
 	client: &impl tg::Instance,
 	options: &tg::referent::Options,
 ) -> tg::Result<PathBuf> {
-	// Resolve the artifact-relative path through its root, retaining the authorization tokens.
+	// Resolve the artifact-relative path through its root.
 	let path = if let Some(id) = &options.id {
 		let root_options = tg::referent::Options {
 			location: options.location.clone(),
-			tokens: options.tokens.clone(),
 			..Default::default()
 		};
 		let node = tg::Referent::new(id.clone().into(), root_options);

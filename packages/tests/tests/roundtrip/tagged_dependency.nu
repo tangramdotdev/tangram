@@ -17,7 +17,7 @@ let artifact = artifact {
 		export default function () { return tg.directory({ foo: foo() }); }
 	'
 }
-let id = tg build --no-tokens $artifact
+let id = tg build $artifact
 
 let tmp = mktemp --directory
 let path = $tmp | path join "checkout"
@@ -27,6 +27,6 @@ tg checkout --dependencies=true $id --path $path
 tg tag delete foo/1.0.0
 tg clean
 
-let left = tg checkin --no-tokens $path | referent node
+let left = tg checkin $path | referent node
 
 assert equal $left $id

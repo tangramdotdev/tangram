@@ -74,7 +74,6 @@ class ReadArgObject(TypedDict):
     position: NotRequired[int | str | None]
     size: NotRequired[int | None]
     timeout: NotRequired[int | float | None]
-    tokens: NotRequired[dict[str, list[str]] | None]
 
 
 class StdioWriteOutput(TypedDict):
@@ -326,7 +325,6 @@ class Writer:
         )
         arg: WriteOptions = {
             "streams": [self.stream],
-            "tokens": process.tokens.to_data(),
         }
         if location is not None:
             arg["location"] = location

@@ -20,7 +20,7 @@ wait_for_log $runner 'the runner is ready to accept work'
 
 # Hold the sandbox's connection, so that its runner has not started to answer for it.
 let connect = checkpoint watch sandbox.control.connect --token $root_token --url $remote.url
-let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create | referent node
 checkpoint wait $connect | ignore
 
 # The destroy returns without the connection, and the teardown finishes once the connection is released after the scheduler replies that it no longer holds the sandbox's boot.

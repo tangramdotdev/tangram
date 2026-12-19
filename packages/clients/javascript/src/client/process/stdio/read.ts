@@ -302,7 +302,6 @@ async function readProcessStdioOnce(
 				? null
 				: tg.Location.Arg.toDataString(arg.location),
 		streams: arg.streams.join(","),
-		tokens: arg.tokens ?? {},
 	});
 	let response = await client.send(request);
 	if (response.status === 404) {

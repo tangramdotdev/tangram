@@ -17,7 +17,7 @@ let instance = instance --cloud --primary-region a --regions [{ name: a }, { nam
 let a = server spawn --instance $instance --region a --name a --url (instance region url $instance a)
 let b = server spawn --instance $instance --region b --name b --url (instance region url $instance b)
 let source = server spawn --name source --config { remotes: { default: { token: $root, url: $a.url } } }
-let target = tg --url $a.url --token $root put --no-tokens 'tg.file("replacement")' | referent node
+let target = tg --url $a.url --token $root put 'tg.file("replacement")' | referent node
 
 for mode in [single batch sync] {
 	let user = tg --url $a.url login --verbose --email $'($mode)@example.com' --name $mode | from json
@@ -37,7 +37,7 @@ for mode in [single batch sync] {
 			| ignore
 		},
 		sync => {
-			let target = tg --url $source.url put --no-tokens 'tg.file("replacement")' | referent node
+			let target = tg --url $source.url put 'tg.file("replacement")' | referent node
 			tg --url $source.url tag put $mode $target
 			tg --url $source.url push --force $mode
 		},

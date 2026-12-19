@@ -25,14 +25,14 @@ let path = artifact {
 		}
 	'
 }
-let parent = tg --url $source.url build --no-tokens --detach $path | referent node
+let parent = tg --url $source.url build --detach $path | referent node
 tg --url $source.url wait $parent
 tg --url $source.url index
 tg --url $source.url push $parent --process-children --process-command-objects --process-log-objects
 tg --url $remote.url index
 
 # A later server has only the parent process node.
-tg --url $source.url get --no-tokens $parent | tg --url $later.url put --no-tokens --id $parent | referent node
+tg --url $source.url get $parent | tg --url $later.url put --id $parent | referent node
 tg --url $later.url index
 
 # The remote already stores both processes, so the push reports them as skipped.

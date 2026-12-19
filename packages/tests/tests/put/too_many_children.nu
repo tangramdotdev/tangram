@@ -13,7 +13,7 @@ let entries = 0..<1_025 | each { |i|
 let data = { entries: $entries }
 
 # The server rejects the object put with the CLI.
-let output = $data | to json --raw | tg object put --no-tokens --bytes --kind directory | complete
+let output = $data | to json --raw | tg object put --bytes --kind directory | complete
 failure $output 'the object put must fail'
 assert ($output.stderr | str contains 'the object has too many children') 'the error must name the children limit'
 

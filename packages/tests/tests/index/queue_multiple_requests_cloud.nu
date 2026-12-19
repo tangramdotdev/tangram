@@ -12,7 +12,7 @@ let local = server spawn --cloud --config {
 
 # Put a directory of eight files, which stores seventeen objects.
 let files = 0..<8 | each { |i| $'"($i).txt":' + 'tg.file("' + ($i | into string) + '")' } | str join ','
-let output = ('tg.directory({' + $files + '})') | tg --url $local.url put --no-tokens | complete
+let output = ('tg.directory({' + $files + '})') | tg --url $local.url put | complete
 success $output 'the directory must be stored'
 let id = $output.stdout | referent node
 

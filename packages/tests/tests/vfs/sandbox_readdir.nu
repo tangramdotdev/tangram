@@ -19,7 +19,7 @@ let module = artifact {
 		};
 	'
 }
-let command = tg build --no-tokens $module | referent node
+let command = tg build $module | referent node
 let output = tg run --sandbox $command | complete
 success $output 'a sandbox should repeatedly enumerate its input directory'
 let suffix = 'x' | fill --alignment left --character x --width 96

@@ -6,7 +6,6 @@ use {
 			graph::{Graph, Node},
 		},
 	},
-	num::ToPrimitive as _,
 	tangram_client::prelude::*,
 	tangram_server_core::Session,
 };
@@ -22,16 +21,6 @@ impl Component {
 			return Ok(());
 		}
 
-		// Create the nodes with authorization tokens for permissions derived from the graph.
-		let expires_at = session.server.clock.unix_timestamp()
-			+ session
-				.server
-				.config
-				.sync
-				.permission_time_to_live
-				.as_secs()
-				.to_i64()
-				.unwrap();
 		let outputs = {
 			let graph = state.graph.lock().unwrap();
 			get.iter()
@@ -39,7 +28,7 @@ impl Component {
 					tg::Selector::Id(id) => Some(id),
 					tg::Selector::Specifier(_) => None,
 				})
-				.map(|id| Self::sync_get_output_node(session, &graph, id, expires_at))
+				.map(|id| Self::sync_get_output_node(&graph, id))
 				.collect::<tg::Result<Vec<_>>>()?
 		};
 
@@ -64,10 +53,8 @@ impl Component {
 	}
 
 	fn sync_get_output_node(
-		session: &Session,
 		graph: &Graph,
 		id: &tg::Id,
-		expires_at: i64,
 	) -> tg::Result<(tg::Referent<tg::Id>, Vec<tg::authorization::Permission>)> {
 		let permissions = match graph.nodes().get(id) {
 			Some(Node::Object(node)) => {
@@ -95,16 +82,7 @@ impl Component {
 			)
 			| None => return Ok((tg::Referent::with_node(id.clone()), Vec::new())),
 		};
-		if permissions.is_empty() {
-			return Ok((tg::Referent::with_node(id.clone()), Vec::new()));
-		}
-		let token = session.server.components.authorization.create_token(
-			session,
-			id.clone(),
-			permissions.iter().collect(),
-			expires_at,
-		)?;
-		let node = tg::Referent::with_node_and_local_tokens(id.clone(), token);
+		let node = tg::Referent::with_node(id.clone());
 
 		Ok((node, permissions.iter().collect()))
 	}

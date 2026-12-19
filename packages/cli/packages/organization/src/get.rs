@@ -23,7 +23,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		cached: args.cached,
 		location: args.location.get_for_options(&args.organization),
 		time_to_live: args.time_to_live.get(),
-		tokens: args.organization.options.tokens,
 	};
 	let organization = client
 		.try_get_organization(&args.organization.node, arg)
@@ -32,12 +31,8 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			|error| tg::error!(!error, organization = %args.organization.node, "failed to get the organization"),
 		)?
 		.ok_or_else(|| tg::error!("failed to find the organization"))?;
-	let tg::organization::get::Output {
-		data,
-		location,
-		tokens,
-	} = organization;
-	cli.print_location_and_tokens(location.as_ref(), &tokens)?;
+	let tg::organization::get::Output { data, location } = organization;
+	cli.print_info_location(location.as_ref())?;
 	cli.print_table(&data, args.print, |data| Ok(render(data)))
 		.await?;
 	Ok(())

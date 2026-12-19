@@ -167,7 +167,6 @@ impl Component {
 		let output = tg::organization::create::Output {
 			data: organization.data,
 			location: organization.location,
-			tokens: organization.tokens,
 		};
 
 		Ok(ControlFlow::Break(ControlFlow::Break(output)))
@@ -234,7 +233,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),
@@ -251,17 +250,7 @@ impl Component {
 			.invalidate_remote_cache(session, &remote.name)
 			.await;
 		let location = tg::Location::Remote(remote);
-		session
-			.server
-			.components
-			.authorization
-			.update_tokens_and_location(
-				session,
-				&mut output.tokens,
-				Some(&mut output.location),
-				&location,
-				trusted,
-			)?;
+		output.location = Some(location.clone());
 
 		Ok(output)
 	}
@@ -349,13 +338,7 @@ impl Component {
 				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 			}
 		}
-		let tokens = tg::authorization::Tokens::with_authorization(
-			session
-				.server
-				.components
-				.authorization
-				.create_read_token(session, &id.clone().into())?,
-		);
+
 		let data = tg::organization::Data {
 			id,
 			name,
@@ -364,7 +347,6 @@ impl Component {
 		let organization = tg::organization::create::Output {
 			data,
 			location: Some(tg::Location::Local(tg::location::Local::default())),
-			tokens,
 		};
 
 		Ok(ControlFlow::Break(organization))

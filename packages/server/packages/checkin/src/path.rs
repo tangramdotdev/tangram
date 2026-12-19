@@ -421,7 +421,7 @@ impl Component {
 				.server
 				.components
 				.object
-				.try_get_object_local(session, &id.clone().into(), false, false, &[])
+				.try_get_object_local(session, &id.clone().into(), false, false)
 				.await?
 				.ok_or_else(|| tg::error!(%id, "graph not found"))?;
 			let data = tg::graph::Data::deserialize(output.bytes)
@@ -451,7 +451,7 @@ impl Component {
 			.server
 			.components
 			.object
-			.try_get_object_local(session, &id.clone().into(), false, false, &[])
+			.try_get_object_local(session, &id.clone().into(), false, false)
 			.await?
 			.ok_or_else(|| tg::error!("directory not found"))?;
 		let data = tg::directory::Data::deserialize(output.bytes)

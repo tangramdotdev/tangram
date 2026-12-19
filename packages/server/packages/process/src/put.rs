@@ -20,13 +20,12 @@ impl Component {
 	) -> tg::Result<tg::process::put::Output> {
 		let location = session.local_location(arg.location.as_ref())?;
 
-		let (mut output, trusted) = match location.clone() {
+		let output = match location.clone() {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
-			}) if Some(region.as_str()) != session.server.config.region.as_deref() => (
-				self.put_process_region(session, id, arg, region).await?,
-				false,
-			),
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
+				self.put_process_region(session, id, arg, region).await?
+			},
 			tg::Location::Local(_) => {
 				let options = Options {
 					command_sync: None,
@@ -36,10 +35,7 @@ impl Component {
 					sequence: 0,
 					store_data: true,
 				};
-				(
-					self.put_process_local(session, id, arg, options).await?,
-					false,
-				)
+				self.put_process_local(session, id, arg, options).await?
 			},
 			tg::Location::Remote(tg::location::Remote {
 				name: remote,
@@ -49,11 +45,6 @@ impl Component {
 					.await?
 			},
 		};
-		session
-			.server
-			.components
-			.authorization
-			.update_tokens_and_location(session, &mut output.tokens, None, &location, trusted)?;
 
 		Ok(output)
 	}
@@ -117,8 +108,8 @@ impl Component {
 		if let Some(log) = &data.log {
 			objects.push(log.clone().map(tg::object::Id::from));
 		}
-		if let Some(output) = data.output_with_location_and_tokens() {
-			output.children_with_tokens(&mut objects);
+		if let Some(output) = data.output_with_location() {
+			output.child_referents(&mut objects);
 		}
 
 		objects
@@ -145,29 +136,29 @@ impl Component {
 		// Associate the command and outcome objects with their syncs, both for the capture and in the stored data.
 		let process_principal = tg::Principal::Process(id.clone());
 		if let Some((principal, sync)) = &command_sync {
-			Self::add_process_command_sync_tokens(
+			Self::cache_process_command_sync_permissions(
 				session,
 				&process_principal,
 				principal,
-				&mut arg.data,
+				&arg.data,
 				sync,
 			)
-			.await?;
+			.await;
 		}
 		if let Some(sync) = &outcome_sync {
-			Self::add_process_outcome_sync_tokens(
+			Self::cache_process_outcome_sync_permissions(
 				session,
 				&process_principal,
-				&mut arg.data,
+				&arg.data,
 				&sync.node,
 			)
-			.await?;
+			.await;
 		}
 
-		// Keep the complete referents for capture and only local sync tokens in the stored data.
+		// Keep the complete referents for capture and strip locations from the stored data.
 		let token_data = arg.data.clone();
 		let children = arg.data.children.take();
-		arg.data = arg.data.without_location_and_tokens_except_sync();
+		arg.data = arg.data.without_location();
 
 		// Create the index arguments.
 		let error_objects = arg.data.error.as_ref().map(|error| match &error.node {
@@ -317,10 +308,7 @@ impl Component {
 		result
 			.map_err(|error| tg::error!(!error, %id, "failed to put the process in the index"))?;
 
-		// Issue tokens only for permissions established by the write or the principal's inherent authority.
-		let tokens = if principal == tg::Principal::Process(id.clone()) && defer_index {
-			tg::authorization::Tokens::default()
-		} else {
+		if principal != tg::Principal::Process(id.clone()) || !defer_index {
 			let inherent = session.context.principal.is_root()
 				|| session.context.principal == tg::Principal::Process(id.clone());
 			let permissions = if inherent {
@@ -337,25 +325,14 @@ impl Component {
 			session
 				.cache_permissions(
 					id.clone().into(),
-					permissions.clone(),
+					permissions,
 					None,
 					Some(permission_expires_at),
 				)
 				.await;
-			let token = if permissions.is_empty() {
-				None
-			} else {
-				session.server.components.authorization.create_token(
-					session,
-					id.clone().into(),
-					permissions,
-					permission_expires_at,
-				)?
-			};
-			tg::authorization::Tokens::with_authorization(token)
-		};
+		}
 
-		Ok(tg::process::put::Output { tokens })
+		Ok(tg::process::put::Output {})
 	}
 
 	async fn put_process_region(
@@ -389,7 +366,7 @@ impl Component {
 		arg: tg::process::put::Arg,
 		remote: String,
 		region: Option<String>,
-	) -> tg::Result<(tg::process::put::Output, bool)> {
+	) -> tg::Result<tg::process::put::Output> {
 		let client = session
 			.server
 			.components
@@ -399,7 +376,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote, %id, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		let location = region.as_deref().map_or_else(
 			|| tg::Location::Local(tg::location::Local::default()),
 			|region| {
@@ -416,7 +393,7 @@ impl Component {
 			.put_process(id, arg)
 			.await
 			.map_err(|error| tg::error!(!error, remote = %remote, "failed to put the process"))?;
-		Ok((output, trusted))
+		Ok(output)
 	}
 
 	pub(crate) async fn put_process_request(

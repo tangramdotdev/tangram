@@ -33,7 +33,6 @@ impl Component {
 				session,
 				&selector,
 				arg.location.as_ref(),
-				&arg.tokens,
 				arg.cached,
 				arg.time_to_live,
 			)
@@ -50,12 +49,11 @@ impl Component {
 		let Ok(id) = tg::tag::Id::try_from(id) else {
 			return Ok(None);
 		};
-		let tokens = output.referent.options.tokens;
+
 		match location {
-			tg::Location::Local(_) => self.try_get_tag_local(session, &id, tokens).await,
+			tg::Location::Local(_) => self.try_get_tag_local(session, &id).await,
 			tg::Location::Remote(remote) => {
-				self.try_get_tag_remote(session, &id, arg, remote, tokens)
-					.await
+				self.try_get_tag_remote(session, &id, arg, remote).await
 			},
 		}
 	}
@@ -64,7 +62,6 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::tag::Id,
-		tokens: tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::tag::get::Output>> {
 		// Get the tag.
 		let id = id.clone();
@@ -93,10 +90,7 @@ impl Component {
 			.unwrap()
 			|| session
 				.authorize(
-					tg::Referent::with_node_and_tokens(
-						tg::Selector::Id(id.clone()),
-						tokens.clone(),
-					),
+					tg::Referent::with_node(tg::Selector::Id(id.clone())),
 					tg::authorization::Permission::Tag(
 						tg::authorization::permission::tag::Permission::Read,
 					),
@@ -114,7 +108,6 @@ impl Component {
 		Ok(Some(tg::tag::get::Output {
 			data,
 			location: Some(tg::Location::Local(tg::location::Local::default())),
-			tokens,
 		}))
 	}
 
@@ -124,10 +117,9 @@ impl Component {
 		id: &tg::tag::Id,
 		mut arg: tg::tag::get::Arg,
 		remote: tg::location::Remote,
-		tokens: tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::tag::get::Output>> {
 		let cached = arg.cached;
-		let cacheable = arg.tokens.is_empty();
+
 		let time_to_live = arg.time_to_live;
 		let location = tg::Location::Remote(remote.clone());
 		let client = session
@@ -139,9 +131,8 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		arg.cached = false;
-		arg.tokens = arg.tokens.for_location(&location);
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),
@@ -149,8 +140,8 @@ impl Component {
 			.into(),
 		);
 		arg.time_to_live = tg::remote::cache::TimeToLive::default();
-		let mut cache_arg = arg.clone();
-		cache_arg.tokens.clear();
+		let cache_arg = arg.clone();
+
 		let request = tangram_server_remote_core::cache::Request::TagGet(
 			tangram_server_remote_core::cache::TagGetRequest {
 				arg: cache_arg,
@@ -165,34 +156,12 @@ impl Component {
 			.await?
 		{
 			let mut output = response.output;
-			let valid = output.as_ref().is_none_or(|tag| {
-				tangram_server_remote_common::tokens_valid(
-					tag.tokens.local_authorization(),
-					&session.server.clock,
-				)
-			});
-			if valid || cached {
-				if let Some(tag) = &mut output {
-					tangram_server_remote_common::remove_expired_tokens(
-						&mut tag.tokens,
-						&session.server.clock,
-					);
-					session
-						.server
-						.components
-						.authorization
-						.update_tokens_and_location(
-							session,
-							&mut tag.tokens,
-							Some(&mut tag.location),
-							&location,
-							trusted,
-						)?;
-					tag.tokens.inherit(&tokens);
-				}
 
-				return Ok(output);
+			if let Some(tag) = &mut output {
+				tag.location = Some(location.clone());
 			}
+
+			return Ok(output);
 		}
 		if cached {
 			return Ok(None);
@@ -207,27 +176,14 @@ impl Component {
 				output: output.clone(),
 			},
 		);
-		if cacheable {
-			session
-				.server
-				.components
-				.remote
-				.put_cached_remote_response(session, &remote.name, &request, &response)
-				.await?;
-		}
+		session
+			.server
+			.components
+			.remote
+			.put_cached_remote_response(session, &remote.name, &request, &response)
+			.await?;
 		if let Some(tag) = &mut output {
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut tag.tokens,
-					Some(&mut tag.location),
-					&location,
-					trusted,
-				)?;
-			tag.tokens.inherit(&tokens);
+			tag.location = Some(location.clone());
 		}
 
 		Ok(output)

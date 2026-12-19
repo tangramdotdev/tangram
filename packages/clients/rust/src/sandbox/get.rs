@@ -16,9 +16,6 @@ pub struct Arg {
 
 	#[serde(alias = "ttl", default, skip_serializing_if = "is_default")]
 	pub time_to_live: tg::remote::cache::TimeToLive,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(
@@ -36,14 +33,6 @@ pub struct Output {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 2,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -94,7 +83,6 @@ impl tg::Sandbox {
 			cached: options.cached,
 			location: self.location(),
 			time_to_live: options.time_to_live,
-			tokens: self.tokens(),
 		};
 		let Some(output) = instance.try_get_sandbox(self.id(), arg).await? else {
 			return Ok(None);
@@ -105,9 +93,6 @@ impl tg::Sandbox {
 				.write()
 				.unwrap()
 				.replace(location.clone().into());
-		}
-		if !output.tokens.is_empty() {
-			self.0.tokens.write().unwrap().inherit(&output.tokens);
 		}
 		let state = Arc::new(output);
 		self.0.state.write().unwrap().replace(state.clone());

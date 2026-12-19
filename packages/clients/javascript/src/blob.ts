@@ -36,7 +36,6 @@ export class Blob {
 			...(arg.id !== undefined ? { id: arg.id } : {}),
 			...(object !== undefined ? { object } : {}),
 			stored: arg.stored,
-			...(arg.tokens !== undefined ? { tokens: arg.tokens } : {}),
 		});
 	}
 
@@ -48,7 +47,7 @@ export class Blob {
 	static withReferent(referent: tg.Referent<tg.Blob.Id>): tg.Blob {
 		let blob = tg.Blob.withId(referent.node);
 		blob.state.location = referent.options?.location ?? null;
-		blob.state.tokens = referent.options?.tokens ?? {};
+
 		return blob;
 	}
 
@@ -214,7 +213,7 @@ export class Blob {
 	): Promise<Uint8Array> {
 		let id = await this.store(client);
 		let arg: tg.Read.Arg = { blob: id, ...options };
-		arg.tokens = this.state.tokens.toData();
+
 		return await client.read(arg);
 	}
 
@@ -239,7 +238,6 @@ export namespace Blob {
 		id?: tg.Blob.Id;
 		object?: tg.Blob.Object;
 		stored: boolean;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 
 	export class Builder {

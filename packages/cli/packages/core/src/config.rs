@@ -307,7 +307,6 @@ pub enum CapacityThresholdDirection<T> {
 #[serde(deny_unknown_fields)]
 pub struct CapacityThresholdAbove<T> {
 	pub start_above: T,
-
 	pub stop_at: T,
 }
 
@@ -315,7 +314,6 @@ pub struct CapacityThresholdAbove<T> {
 #[serde(deny_unknown_fields)]
 pub struct CapacityThresholdBelow<T> {
 	pub start_below: T,
-
 	pub stop_at: T,
 }
 
@@ -484,9 +482,6 @@ pub struct Github {
 pub struct Authorization {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<AuthorizationCache>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub tokens: Option<BoolOr<TokenSecrets>>,
 }
 
 #[serde_as]
@@ -645,7 +640,7 @@ pub struct TokenSecrets {
 #[serde(deny_unknown_fields)]
 pub struct TokenSecret {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub algorithm: Option<tg::authorization::Algorithm>,
+	pub algorithm: Option<tg::authentication::Algorithm>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub id: Option<u64>,
@@ -659,7 +654,7 @@ pub struct TokenSecret {
 #[serde(deny_unknown_fields)]
 pub struct TokenPreviousSecret {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub algorithm: Option<tg::authorization::Algorithm>,
+	pub algorithm: Option<tg::authentication::Algorithm>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub id: Option<u64>,

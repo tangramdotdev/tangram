@@ -25,7 +25,7 @@ let path = artifact {
 
 			// Queue enough attaches to expose the race with the idle connection closing.
 			let attaches = Array.from({ length: 50 }, () => {
-				return tg.Process.attach(spawned.id, { tokens: spawned.tokens.toData() });
+				return tg.Process.attach(spawned.id, { });
 			});
 			let spawns = commands.map((command) => {
 				return tg.spawn(command).sandbox().then((process) => process);
@@ -46,7 +46,7 @@ let path = artifact {
 let process = tg build --detach --verbose $path | from json
 let outcome = tg wait $process.process | from json
 if $outcome.exit != 0 {
-	print (tg get --no-tokens --depth inf $outcome.error)
+	print (tg get --depth inf $outcome.error)
 }
 assert equal $outcome.exit 0 'the queued attaches should succeed'
 assert equal $outcome.output 'done'

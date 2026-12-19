@@ -4,7 +4,7 @@ let local = server spawn
 let path = artifact {
 	tangram.ts: 'export default function () { return "hello"; }'
 }
-let process = tg build --no-tokens --detach $path | referent node
+let process = tg build --detach $path | referent node
 tg wait $process | ignore
 
 # Check the status stream in both formats.
@@ -39,14 +39,13 @@ assert equal (tg process output --print=tgon $process) '"hello"'
 assert equal (tg output --json $process | from json) hello
 failure (tg output --table $process | complete)
 
-# Preserve object tokens unless the caller opts out.
+# Object output uses the same ID in text and JSON.
 let file = artifact { tangram.ts: 'export default function () { return tg.file("hello"); }' }
 let build = tg build --detach $file
 let output = tg output --json $build | from json | get value
-assert not ($output | referent tokens local | is-empty)
 let id = $output | referent node
-assert equal (tg output --json --no-tokens $build | from json | get value) $id
-assert equal (tg output --no-tokens $build) $id
+assert equal (tg output --json $build | from json | get value | referent node) $id
+assert equal (tg output $build) $id
 
 # Null results stay silent by default and are valid JSON when requested.
 let empty = artifact { tangram.ts: 'export default function () { return null; }' }

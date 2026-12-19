@@ -932,22 +932,10 @@ impl Component {
 							.components
 							.authorization
 							.update_process_data_referents_for_location(
-								&session,
 								&mut process.data,
 								&location,
-								trusted,
-							)?;
-						session
-							.server
-							.components
-							.authorization
-							.update_tokens_and_location(
-								&session,
-								&mut process.options.tokens,
-								Some(&mut process.options.location),
-								&location,
-								trusted,
-							)?;
+							);
+						process.options.location = Some(location.clone());
 					}
 					Ok(message)
 				}

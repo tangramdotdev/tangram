@@ -13,9 +13,9 @@ let alice = tg login --verbose --name alice | from json
 let eve = tg login --verbose --name eve | from json
 
 # Alice stores an object, and a second later a sentinel whose removal shows that the cleaner has processed the object.
-let id = tg --token $alice.token put --no-tokens 'tg.file("private")' | referent node
+let id = tg --token $alice.token put 'tg.file("private")' | referent node
 advance_time $local 1sec
-let sentinel = tg --token $alice.token put --no-tokens 'tg.file("sentinel")' | referent node
+let sentinel = tg --token $alice.token put 'tg.file("sentinel")' | referent node
 tg --token $root_token index
 let delete = checkpoint watch cleaning.object.delete --params { object: $sentinel } --token $root_token
 

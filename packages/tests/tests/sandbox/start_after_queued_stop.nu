@@ -18,9 +18,9 @@ let runner = server spawn --name runner --config {
 let url = $remote.url
 
 # Stop a sandbox, fill the runner with another sandbox, and start the first one, so that its next boot is queued.
-let sandbox = tg --url $url --token $root_token sandbox create --wait --no-tokens --cpu 1 | referent node
+let sandbox = tg --url $url --token $root_token sandbox create --wait --cpu 1 | referent node
 tg --url $url --token $root_token sandbox stop --wait $sandbox
-let started = tg --url $url --token $root_token sandbox create --wait --no-tokens --cpu 1 | referent node
+let started = tg --url $url --token $root_token sandbox create --wait --cpu 1 | referent node
 success (timeout 30s tg --url $url --token $root_token sandbox start $sandbox | complete) "the start should return on acceptance"
 
 # Hold the index writes, and stop the queued boot, so that the scheduler ends the boot while the index has not recorded the stop.

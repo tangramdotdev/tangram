@@ -28,7 +28,6 @@ async def main():
                 {
                     "executable": {
                         "node": {"artifact": executable.id},
-                        "options": {"tokens": executable.tokens.to_data()},
                     },
                     "host": tg.host.current,
                 }
@@ -49,7 +48,6 @@ async def main():
                 "location": None
                 if output.get("location") is None
                 else tg.Location.Arg.from_location(output["location"]),
-                "tokens": output.get("tokens") or {},
             }
             process = tg.Process(output["process"], client=unavailable, **options)
             await process.load(client)

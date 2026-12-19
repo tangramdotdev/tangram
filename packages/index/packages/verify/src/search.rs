@@ -401,7 +401,7 @@ pub(crate) struct State {
 	subtree_budget: SubtreeBudget,
 	sync_access: BTreeSet<Key>,
 
-	token_subject: Option<tg::authorization::Subject>,
+	grant_subject: Option<tg::authorization::Subject>,
 	subject_key_dependents: BTreeMap<
 		(
 			Option<tg::authorization::Subject>,
@@ -702,7 +702,7 @@ impl AncestorOrDescendantSearch {
 		config: crate::Config,
 		principal: &tg::Principal,
 		roots: &[Key],
-		tokens: &[tg::authorization::Body],
+		grants: &[tg::authorization::Grant],
 		state: &mut State,
 	) -> Self {
 		if let Ok(subject) = principal.try_to_subject() {
@@ -725,7 +725,7 @@ impl AncestorOrDescendantSearch {
 				config.permissions.ancestor,
 				principal,
 				&roots,
-				tokens.to_vec(),
+				grants.to_vec(),
 				state,
 			);
 			let descendant = if let Some(mut descendant) = state.take_descendant() {
@@ -737,7 +737,7 @@ impl AncestorOrDescendantSearch {
 					principal,
 					state,
 					roots.clone(),
-					tokens,
+					grants,
 				)
 			};
 
@@ -963,13 +963,13 @@ impl State {
 		!self.ancestor_budget.has_node_capacity(1, 0)
 	}
 
-	pub(crate) fn set_token_subject(&mut self, subject: Option<tg::authorization::Subject>) {
-		self.token_subject = subject;
+	pub(crate) fn set_grant_subject(&mut self, subject: Option<tg::authorization::Subject>) {
+		self.grant_subject = subject;
 	}
 
 	#[must_use]
-	pub(crate) fn token_subject(&self) -> Option<&tg::authorization::Subject> {
-		self.token_subject.as_ref()
+	pub(crate) fn grant_subject(&self) -> Option<&tg::authorization::Subject> {
+		self.grant_subject.as_ref()
 	}
 
 	#[must_use]

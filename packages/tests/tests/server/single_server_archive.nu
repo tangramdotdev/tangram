@@ -10,7 +10,7 @@ let local = server spawn --cloud --config {
 	object: { put_timeout: 5 },
 	roles: [api indexer],
 }
-let output = 'hello' | timeout 10 tg write --no-tokens | complete
+let output = 'hello' | timeout 10 tg write | complete
 success $output
 let requests = http get --max-time 30sec $'($archive.url)/requests?count=1'
 assert equal ($requests | length) 1 'the upload must start'

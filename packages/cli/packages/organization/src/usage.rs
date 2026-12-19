@@ -21,7 +21,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let mut arg = tg::usage::Arg::from(args.period);
 	arg.location = args.location.get_for_options(&args.organization);
-	arg.tokens = args.organization.options.tokens;
 	let usage = client
 		.try_get_organization_usage(&args.organization.node, arg)
 		.await?

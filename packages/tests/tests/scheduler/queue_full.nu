@@ -6,9 +6,9 @@ let local = server spawn --config {
 	runner: { cpus: 1, overcommit: { cpu: 1 } },
 	scheduler: { queue_capacity: 1, default_cpu: 1, default_memory: 1_073_741_824 },
 }
-let started = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let queued = tg sandbox create --no-tokens --cpu 1 | referent node
-let output = tg sandbox create --no-tokens --cpu 1 | complete
+let started = tg sandbox create --wait --cpu 1 | referent node
+let queued = tg sandbox create --cpu 1 | referent node
+let output = tg sandbox create --cpu 1 | complete
 failure $output "a request to a full queue should fail"
 assert ($output.stderr | str contains "the scheduler queue is full")
 assert equal (tg sandbox get $queued | from json | get data.status) starting

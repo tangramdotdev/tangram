@@ -16,7 +16,7 @@ let contents = open --raw $lockfile_path
 
 tg tag foo ($path | path join 'foo.tg.ts')
 
-let output = tg checkin --no-tokens ($path | path join 'bar.tg.ts') | complete
+let output = tg checkin ($path | path join 'bar.tg.ts') | complete
 failure $output 'the checkin of a module with an invalid lockfile should fail'
 assert ($output.stderr | str contains 'failed to deserialize the lock')
 assert equal (open --raw $lockfile_path) $contents 'the failed checkin should leave the lockfile unchanged'

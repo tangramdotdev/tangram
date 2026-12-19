@@ -26,7 +26,7 @@ pub fn convert_diagnostic(
 				},
 			});
 	let location = Some(tg::module::data::Location {
-		module: module.without_token(),
+		module: module.clone(),
 		range,
 	});
 	let message = diagnostic.message.as_ref().to_owned();

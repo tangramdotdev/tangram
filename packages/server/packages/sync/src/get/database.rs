@@ -1617,10 +1617,7 @@ impl Component {
 					for permission in permissions {
 						proven.insert(permission.into());
 					}
-					let resource = tg::Referent::with_node_and_local_tokens(
-						message.target.clone(),
-						message.tokens.clone(),
-					);
+					let resource = tg::Referent::with_node(message.target.clone());
 					let root = (resource, proven);
 					let destination = message.id.clone().into();
 					let captures = session

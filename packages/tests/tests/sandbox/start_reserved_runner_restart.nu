@@ -39,7 +39,7 @@ let write = tg --url $remote.url --token $root_token build $'($id)#write' | str 
 let read = tg --url $remote.url --token $root_token build $'($id)#read' | str trim
 
 # Create a sandbox with a file, and stop it.
-let sandbox = tg --url $remote.url --token $root_token sandbox create --wait --no-tokens | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create --wait | referent node
 success (tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 

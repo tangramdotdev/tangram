@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 let path = artifact {
 	tangram.ts: '
 		export default async function () {
@@ -12,7 +12,7 @@ let path = artifact {
 		}
 	',
 }
-let process = tg run --no-tokens --detach $"--sandbox=($sandbox)" $path | referent node
+let process = tg run --detach $"--sandbox=($sandbox)" $path | referent node
 tg sandbox stop $sandbox
 
 let output = tg wait $process | from json

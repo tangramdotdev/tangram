@@ -23,7 +23,7 @@ let path = artifact {
 }
 
 # Build the graph once and get the IDs of the processes it ran.
-let a_process = tg process spawn --no-tokens --sandbox ($path + '#a') | referent node
+let a_process = tg process spawn --sandbox ($path + '#a') | referent node
 let outcome = tg wait $a_process | from json
 assert equal $outcome.exit 0
 tg index

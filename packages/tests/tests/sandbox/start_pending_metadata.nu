@@ -5,14 +5,14 @@ use ../../util/test.nu *
 let local = server spawn --config { advanced: { checkpoints: true } }
 
 # Index the stop before holding the metadata update.
-let sandbox = tg sandbox create --wait --no-tokens | referent node
+let sandbox = tg sandbox create --wait | referent node
 tg sandbox stop --wait $sandbox
 tg index
 
 # Wait for the file's write while its metadata update is paused.
 let batch = checkpoint watch indexer.update.storage_and_metadata.batch
 checkpoint wait $batch | ignore
-tg put --no-tokens 'tg.file("unrelated")' | ignore
+tg put 'tg.file("unrelated")' | ignore
 tg index --no-updates
 
 let output = timeout 10s tg sandbox start --wait $sandbox | complete

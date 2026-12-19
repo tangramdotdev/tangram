@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal, cast, overload
 
 import tangram as tg
 
-from .. import authorization, host
+from .. import host
 from ..client import last_output
 from ..command import (
     Command,
@@ -48,10 +48,7 @@ async def _spawn_arg_from_resolved_with_sandbox(arg, sandbox, client):
         command = command.node
     if command is not None:
         commands.append(command)
-        if isinstance(command, Command):
-            options["tokens"] = authorization.Tokens.Data.inherit(
-                options.get("tokens") or {}, command.state.tokens
-            )
+
     if "name" in arg:
         options["name"] = arg["name"]
     from . import env
@@ -227,7 +224,6 @@ async def spawn_sandboxed(
                     command_id,
                     {
                         **(referent.options or {}),
-                        "tokens": command.state.tokens.to_data(),
                     },
                 )
         else:
@@ -306,7 +302,6 @@ async def spawn_sandboxed(
         location=location,
         options=options or {},
         lease=output.get("lease"),
-        tokens=output.get("tokens") or {},
         outcome=Outcome.from_data(outcome) if outcome is not None else None,
     )
     process.spawn_output = output
@@ -383,7 +378,7 @@ class LocalProcess(Process):
         self._stdio_promise = None
         self._stopper = stopper
         self._owned = False
-        self.tokens = {}
+
         self.location = None
         self.lease = None
         self.stdin = Writer(fd=child.stdin, unavailable=child.stdin is None)
@@ -421,9 +416,7 @@ class LocalProcess(Process):
 
     async def wait(self):
         outcome = await asyncio.shield(self._wait)
-        from .outcome import Outcome
 
-        Outcome.inherit_tokens(outcome, self.tokens)
         return outcome
 
     async def _wait_inner(self):
@@ -483,11 +476,7 @@ async def prepare_local(command, client, output_path, options=None):
         referents = []
         for child in artifacts.values():
             referent = child.to_referent()
-            authorization.Tokens.Data.inherit(
-                referent.options.setdefault("tokens", {}),
-                options.get("tokens", {}),
-                child.id,
-            )
+
             if referent.options.get("location") is None and "location" in options:
                 referent.options["location"] = options["location"]
             referents.append(referent)

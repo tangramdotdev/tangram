@@ -11,7 +11,7 @@ let local_source = server spawn --name local-source --config {
 }
 
 let path = artifact 'Hello, World!'
-let id = tg --url $local_source.url checkin --no-tokens $path | referent node
+let id = tg --url $local_source.url checkin $path | referent node
 tg --url $local_source.url push $id
 tg --url $remote.url tag put -p "a/b" $id
 
@@ -20,11 +20,11 @@ tg --url $local.url get --ttl 0 "a?follow=true" | ignore
 
 # Update the child on the remote.
 let path2 = artifact 'Final version'
-let id2 = tg --url $local_source.url checkin --no-tokens $path2 | referent node
+let id2 = tg --url $local_source.url checkin $path2 | referent node
 tg --url $local_source.url push $id2
-let new = tg --url $remote.url get --no-tokens $id2 | str trim
+let new = tg --url $remote.url get $id2 | str trim
 tg --url $remote.url tag put --force -p "a/b" $id2
 
 # Busting the cache for the child specifically returns the new node.
-let b = tg --url $local.url get --no-tokens --ttl 0 "a/b?follow=true" | str trim
+let b = tg --url $local.url get --ttl 0 "a/b?follow=true" | str trim
 assert equal $b $new "the child updated individually should return the new node"

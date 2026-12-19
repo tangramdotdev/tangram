@@ -6,7 +6,7 @@ let local = server spawn
 
 # Check in an artifact.
 let path = artifact 'unreferenced'
-let id = tg checkin --no-tokens $path | referent node
+let id = tg checkin $path | referent node
 tg object get $id
 
 # Clean, and check that the artifact is no longer readable.

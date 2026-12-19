@@ -18,13 +18,13 @@ let mounts = if $nu.os-info.name == 'linux' {
 } else {
 	[--mount '/bin:/bin,ro']
 }
-tg run --no-tokens --sandbox ...$mounts --executable /bin/sh -- -c 'mkdir "$TANGRAM_OUTPUT"' | referent node
+tg run --sandbox ...$mounts --executable /bin/sh -- -c 'mkdir "$TANGRAM_OUTPUT"' | referent node
 
 let path = artifact {
 	tangram.ts: '
 		export default async function () {
 			const directory = await tg.directory({});
-			return tg.build`tg checkin --no-tokens "\${SYMLINK%/*}/${directory.id}"`.env({
+			return tg.build`tg checkin "\${SYMLINK%/*}/${directory.id}"`.env({
 				SYMLINK: tg.symlink({ artifact: directory }),
 			});
 		}

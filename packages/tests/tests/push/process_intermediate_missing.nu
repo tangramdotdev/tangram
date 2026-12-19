@@ -29,7 +29,7 @@ def test [...args] {
 	}
 
 	# Build the module.
-	let process_id = tg --url $local_source.url build --no-tokens --detach $path | referent node
+	let process_id = tg --url $local_source.url build --detach $path | referent node
 
 	# Wait for the process to finish.
 	tg --url $local_source.url wait $process_id
@@ -60,26 +60,26 @@ def test [...args] {
 	}
 
 	# Put the process to the local server.
-	tg --url $local_source.url get $process_id | tg --url $local.url put --no-tokens --id $process_id | referent node
+	tg --url $local_source.url get $process_id | tg --url $local.url put --id $process_id | referent node
 
 	# Put the module to the remote server (intermediate missing locally).
-	tg --url $local_source.url get --bytes $module_id | tg --url $remote.url put --no-tokens --bytes --kind fil | referent node
+	tg --url $local_source.url get --bytes $module_id | tg --url $remote.url put --bytes --kind fil | referent node
 
 	# Put the module's descendants to the remote server.
 	for child_id in $all_descendants {
 		let kind = $child_id | str substring 0..<3
-		tg --url $local_source.url get --bytes $child_id | tg --url $remote.url put --no-tokens --bytes --kind $kind | referent node
+		tg --url $local_source.url get --bytes $child_id | tg --url $remote.url put --bytes --kind $kind | referent node
 	}
 
 	# Put the output to the local server.
-	tg --url $local_source.url get --bytes $output_id | tg --url $local.url put --no-tokens --bytes --kind fil | referent node
+	tg --url $local_source.url get --bytes $output_id | tg --url $local.url put --bytes --kind fil | referent node
 
 	# Put the output's blob to the local server.
-	tg --url $local_source.url get --bytes $blb_id | tg --url $local.url put --no-tokens --bytes --kind blob | referent node
+	tg --url $local_source.url get --bytes $blb_id | tg --url $local.url put --bytes --kind blob | referent node
 
 	# Put the log to the local server.
 	let log_id = tg --url $local_source.url get $process_id | from json | get log
-	tg --url $local_source.url push $log_id --remote=fixture-local --no-tokens
+	tg --url $local_source.url push $log_id --remote=fixture-local
 
 	# Confirm the module is not on the local server.
 	let output = tg --url $local.url get $module_id | complete
@@ -100,8 +100,8 @@ def test [...args] {
 	tg --url $local.url push $process_id --process-command-objects --process-log-objects ...$args
 
 	# Confirm the process is on the source and remote.
-	let source_process = tg --url $local_source.url get $process_id --no-tokens --pretty
-	let remote_process = tg --url $remote.url get $process_id --no-tokens --pretty
+	let source_process = tg --url $local_source.url get $process_id --pretty
+	let remote_process = tg --url $remote.url get $process_id --pretty
 	assert equal $source_process $remote_process
 
 	# Index.

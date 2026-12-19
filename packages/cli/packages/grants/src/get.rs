@@ -31,7 +31,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map_err(|error| tg::error!(!error, %grant, "failed to get the grant"))?
 		.ok_or_else(|| tg::error!(%grant, "failed to find the grant"))?;
 	let tg::grant::get::Output { data, location } = output;
-	cli.print_location_and_tokens(location.as_ref(), &tg::authorization::Tokens::default())?;
+	cli.print_info_location(location.as_ref())?;
 	cli.print_table(&data, args.print, |data| Ok(render(data)))
 		.await?;
 

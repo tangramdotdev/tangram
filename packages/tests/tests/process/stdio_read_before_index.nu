@@ -38,7 +38,7 @@ checkpoint unwatch $connection
 
 # Hold the index writes, so that the index does not have the child.
 let write = checkpoint watch index.write --token $root_token --url $remote.url
-let parent = tg --url $remote.url --token $root_token spawn --network --no-tokens $id | referent node
+let parent = tg --url $remote.url --token $root_token spawn --network $id | referent node
 checkpoint wait $write | ignore
 
 # Get the child from its parent's holder once the parent spawns it.

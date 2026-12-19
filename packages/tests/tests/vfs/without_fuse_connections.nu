@@ -21,7 +21,7 @@ let script = '
 		UNAVAILABLE
 	fi
 	tangram --config "$1" --directory "$2" --no-remotes server start
-	id=$(tangram --config "$1" --directory "$2" --no-remotes checkin --no-tokens --root "$3")
+	id=$(tangram --config "$1" --directory "$2" --no-remotes checkin --root "$3")
 	cat "$2/store/${id%%\?*}"
 	tangram --config "$1" --directory "$2" --no-remotes server stop
 	! mountpoint -q "$2/store"

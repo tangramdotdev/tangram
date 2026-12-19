@@ -73,7 +73,7 @@ impl Template {
 		}
 	}
 
-	pub fn children_with_tokens(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
+	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
 		for component in &self.components {
 			if let Component::Artifact(artifact) = component {
 				let object = artifact.clone().map(Into::into);
@@ -83,21 +83,10 @@ impl Template {
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
+	pub fn without_location(mut self) -> Self {
 		for component in &mut self.components {
 			if let Component::Artifact(artifact) = component {
-				artifact.options.clear_location_and_tokens();
-			}
-		}
-
-		self
-	}
-
-	#[must_use]
-	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
-		for component in &mut self.components {
-			if let Component::Artifact(artifact) = component {
-				artifact.options.clear_location_and_tokens_except_sync();
+				artifact.options.clear_location();
 			}
 		}
 

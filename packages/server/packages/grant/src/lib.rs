@@ -196,10 +196,7 @@ impl Component {
 		}
 		let resource = self.resolve_resource(session, &arg.resource.node).await?;
 		let permissions = Self::normalize_grant_permissions(&resource, arg.permissions.clone())?;
-		let authorization_resource = tg::Referent::with_node_and_tokens(
-			tg::Selector::Id(resource.clone()),
-			arg.resource.options.tokens.clone(),
-		);
+		let authorization_resource = tg::Referent::with_node(tg::Selector::Id(resource.clone()));
 		match &resource {
 			id if tg::object::Id::try_from(id.clone()).is_ok()
 				|| matches!(
@@ -334,10 +331,7 @@ impl Component {
 		}
 		let resource = self.resolve_resource(session, &arg.resource.node).await?;
 		let permissions = Self::normalize_grant_permissions(&resource, arg.permissions.clone())?;
-		let authorization_resource = tg::Referent::with_node_and_tokens(
-			tg::Selector::Id(resource.clone()),
-			arg.resource.options.tokens.clone(),
-		);
+		let authorization_resource = tg::Referent::with_node(tg::Selector::Id(resource.clone()));
 		match &resource {
 			id if tg::object::Id::try_from(id.clone()).is_ok()
 				|| matches!(
@@ -1711,13 +1705,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		if let Some(resource) = &mut arg.resource {
-			let location = tg::Location::Remote(tg::location::Remote {
-				name: remote.name.clone(),
-				region: None,
-			});
-			resource.options.tokens = resource.options.tokens.for_location(&location);
-		}
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),
@@ -1733,24 +1721,14 @@ impl Component {
 			return Ok(None);
 		};
 		let location = tg::Location::Remote(remote.clone());
-		let trusted = client.trusted();
+
 		for item in &mut output.data {
 			match item {
 				tg::Either::Left(output) => {
 					output.location = Some(location.clone());
 				},
 				tg::Either::Right(referent) => {
-					session
-						.server
-						.components
-						.authorization
-						.update_tokens_and_location(
-							session,
-							&mut referent.options.tokens,
-							Some(&mut referent.options.location),
-							&location,
-							trusted,
-						)?;
+					referent.options.location = Some(location.clone());
 				},
 			}
 		}

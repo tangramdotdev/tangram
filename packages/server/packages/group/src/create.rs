@@ -182,7 +182,6 @@ impl Component {
 		let output = tg::group::create::Output {
 			data: group.data,
 			location: group.location,
-			tokens: group.tokens,
 		};
 
 		Ok(ControlFlow::Break(ControlFlow::Break(output)))
@@ -247,7 +246,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),
@@ -264,17 +263,7 @@ impl Component {
 			.invalidate_remote_cache(session, &remote.name)
 			.await;
 		let location = tg::Location::Remote(remote);
-		session
-			.server
-			.components
-			.authorization
-			.update_tokens_and_location(
-				session,
-				&mut output.tokens,
-				Some(&mut output.location),
-				&location,
-				trusted,
-			)?;
+		output.location = Some(location.clone());
 
 		Ok(output)
 	}
@@ -305,19 +294,10 @@ impl Component {
 					ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 				};
 				let data = group.ok_or_else(|| tg::error!("failed to find the group"))?;
-				let mut tokens = tg::authorization::Tokens::default();
-				if let Some(token) = session
-					.server
-					.components
-					.authorization
-					.create_read_token(session, &id.clone().into())?
-				{
-					tokens.insert_local_authorization(token);
-				}
+
 				let group = tg::group::create::Output {
 					data,
 					location: Some(tg::Location::Local(tg::location::Local::default())),
-					tokens,
 				};
 
 				return Ok(ControlFlow::Break(group));
@@ -378,20 +358,9 @@ impl Component {
 			.writes
 			.push(tangram_index::Write::PutGroup(Box::new(arg)));
 
-		// Create the output.
-		let mut tokens = tg::authorization::Tokens::default();
-		if let Some(token) = session
-			.server
-			.components
-			.authorization
-			.create_read_token(session, &group.id.clone().into())?
-		{
-			tokens.insert_local_authorization(token);
-		}
 		let group = tg::group::create::Output {
 			data: group,
 			location: Some(tg::Location::Local(tg::location::Local::default())),
-			tokens,
 		};
 
 		Ok(ControlFlow::Break(group))

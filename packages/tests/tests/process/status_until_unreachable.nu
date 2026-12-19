@@ -20,8 +20,8 @@ let path = artifact {
 let command = tg build $'($path)#hello' | str trim
 
 # Fill the runner, so that the process waits in the queue, and cancel the process, which finishes it without starting.
-let filler = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let output = tg process spawn --no-tokens --verbose --sandbox=true $command | from json
+let filler = tg sandbox create --wait --cpu 1 | referent node
+let output = tg process spawn --verbose --sandbox=true $command | from json
 let process = $output.process
 tg process cancel $process $output.lease
 tg wait $process | ignore

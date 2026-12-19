@@ -17,7 +17,7 @@ let runner = server spawn --name runner --config {
 }
 
 # Create a sandbox and stop it.
-let sandbox = tg --url $remote.url --token $root_token sandbox create --no-tokens | referent node
+let sandbox = tg --url $remote.url --token $root_token sandbox create | referent node
 tg --url $remote.url --token $root_token sandbox stop --wait $sandbox
 
 # Start the sandbox, and hold the start once its reservation of the next boot applies.

@@ -27,9 +27,6 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	pub timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug)]
@@ -97,14 +94,13 @@ impl<O> tg::Process<O> {
 		I: tg::Instance,
 	{
 		let location = options.location.or_else(|| self.location());
-		let tokens = self.tokens();
+
 		let arg = tg::process::children::get::Arg {
 			length: options.length,
 			location: location.clone(),
 			position: options.position,
 			size: options.size,
 			timeout: options.timeout,
-			tokens: tokens.clone(),
 		};
 		let Some(id) = self.id().right() else {
 			return Err(tg::error!(
@@ -118,11 +114,11 @@ impl<O> tg::Process<O> {
 				stream
 					.map_ok(move |chunk| {
 						let location = location.clone();
-						let tokens = tokens.clone();
+
 						stream::iter(chunk.data.into_iter().map(move |data| {
 							let child = tg::process::state::Child::try_from_data(data)?;
 							child.process.inherit_location(location.clone());
-							child.process.inherit_tokens(&tokens);
+
 							Ok(child)
 						}))
 					})

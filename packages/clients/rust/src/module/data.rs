@@ -79,13 +79,12 @@ impl Module {
 		}
 	}
 
-	pub fn children_with_tokens(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
+	pub fn child_referents(&self, children: &mut Vec<tg::Referent<tg::object::Id>>) {
 		let mut ids = BTreeSet::new();
 		self.children(&mut ids);
 		children.extend(ids.into_iter().map(|id| {
 			let options = tg::referent::Options {
 				location: self.referent.options.location.clone(),
-				tokens: self.referent.options.tokens.clone(),
 				..tg::referent::Options::default()
 			};
 			tg::Referent::new(id, options)
@@ -93,17 +92,8 @@ impl Module {
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
-		self.referent.options.clear_location_and_tokens();
-
-		self
-	}
-
-	#[must_use]
-	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
-		self.referent
-			.options
-			.clear_location_and_tokens_except_sync();
+	pub fn without_location(mut self) -> Self {
+		self.referent.options.clear_location();
 
 		self
 	}
@@ -112,7 +102,7 @@ impl Module {
 impl Module {
 	#[must_use]
 	pub fn has_same_identity(&self, other: &Self) -> bool {
-		// Compare every field except the tokens without cloning either module.
+		// Compare every field without cloning either module.
 		let tg::referent::Options {
 			id,
 			location,
@@ -120,7 +110,6 @@ impl Module {
 			path,
 			store,
 			tag,
-			tokens: _,
 		} = &self.referent.options;
 		let options = &other.referent.options;
 		self.kind == other.kind
@@ -166,14 +155,6 @@ impl Module {
 				options,
 			},
 		})
-	}
-
-	#[must_use]
-	pub fn without_token(&self) -> Self {
-		let mut module = self.clone();
-		module.referent = module.referent.without_token();
-
-		module
 	}
 }
 
@@ -234,15 +215,8 @@ impl Location {
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
-		self.module = self.module.without_location_and_tokens();
-
-		self
-	}
-
-	#[must_use]
-	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
-		self.module = self.module.without_location_and_tokens_except_sync();
+	pub fn without_location(mut self) -> Self {
+		self.module = self.module.without_location();
 
 		self
 	}
