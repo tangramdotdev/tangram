@@ -189,6 +189,7 @@ impl Component {
 					id,
 					location: Some(location.clone()),
 					metadata: None,
+					permissions: tg::authorization::permission::process::Set::empty(),
 					tokens: tg::authorization::Tokens::default(),
 				};
 				Some(output)
@@ -226,6 +227,7 @@ impl Component {
 			{
 				output.tokens.insert_local_authorization(token);
 			}
+			output.permissions = tg::authorization::permission::process::Set::NODE;
 			authorized.push(output);
 		}
 		let page = Page {
@@ -349,6 +351,7 @@ impl Component {
 		});
 		let mut page = Page::try_from(output)?;
 		for output in &mut page.data {
+			Self::cache_remote_process_permissions(session, output, trusted).await;
 			session
 				.server
 				.components

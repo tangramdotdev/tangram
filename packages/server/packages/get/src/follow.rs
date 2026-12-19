@@ -901,7 +901,7 @@ impl Component {
 			return Ok(None);
 		}
 
-		// Discard a proof if the tag changed while verification was pending.
+		// Check that the tag still points to the verified target.
 		if self.try_get_tag_target_state(session, id).await? != Some((target.clone(), version)) {
 			return Ok(None);
 		}
@@ -919,7 +919,10 @@ impl Component {
 			.into_iter()
 			.chain(verified.expires_at)
 			.fold(expires_at, i64::min);
-		let permissions = verified.permissions.iter().collect();
+		let permissions = verified.permissions.iter().collect::<Vec<_>>();
+		session
+			.cache_permissions(target.clone(), permissions.clone(), None, Some(expires_at))
+			.await;
 		let token = session.server.components.authorization.create_token(
 			session,
 			target.clone(),

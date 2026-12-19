@@ -255,6 +255,13 @@ impl Component {
 			return Ok(Some(output));
 		}
 
+		let permission = tg::authorization::Permission::Sandbox(
+			tg::authorization::permission::sandbox::Permission::Node,
+		);
+		session
+			.cache_permissions(id.clone().into(), vec![permission], None, None)
+			.await;
+
 		// Create the output from the request.
 		let mut tokens = tg::authorization::Tokens::default();
 		if let Some(token) = session

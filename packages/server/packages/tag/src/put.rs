@@ -103,6 +103,7 @@ impl Component {
 		)
 		.await?;
 		tangram_server_core::checkpoint!(session.server, "tag.put.authorized", specifier = %arg.specifier).await;
+		let target_permissions = Self::verify_tag_targets(session, [&arg.target]).await?[0];
 		let component = self.clone();
 		let session = session.clone();
 		let output = session
@@ -120,6 +121,7 @@ impl Component {
 							transaction,
 							arg,
 							&ids_by_specifier,
+							target_permissions,
 							touched_at,
 						)
 						.await
@@ -140,6 +142,45 @@ impl Component {
 			.await;
 
 		Ok(ControlFlow::Break(()))
+	}
+
+	pub(crate) async fn verify_tag_targets<'a>(
+		session: &Session,
+		targets: impl IntoIterator<Item = &'a tg::tag::data::Target>,
+	) -> tg::Result<Vec<tg::authorization::permission::Set>> {
+		// Collect the permissions each tag can capture.
+		let mut args = Vec::new();
+		for target in targets {
+			let id = match target {
+				tg::tag::data::Target::Object(id) => tg::Id::from(id.clone()),
+				tg::tag::data::Target::Process(id) => tg::Id::from(id.clone()),
+			};
+			let permissions = tangram_server_authorization_common::capturable_permissions(&id)?;
+			args.push((
+				session.context.principal.clone(),
+				tg::Selector::Id(id),
+				permissions,
+				None,
+			));
+		}
+
+		// Leave any search for missing permissions to the background capture.
+		let arg = tangram_server_core::authorization::BatchArg {
+			current_sync: None,
+			defer_sync_errors: true,
+			required: None,
+			search: false,
+		};
+		let outputs = session
+			.server
+			.authorize_batch(&session.context, args, arg)
+			.await?;
+		let permissions = outputs
+			.into_iter()
+			.map(|output| output.permissions)
+			.collect();
+
+		Ok(permissions)
 	}
 
 	pub(crate) async fn authorize_tag_puts(
@@ -246,6 +287,7 @@ impl Component {
 		transaction: &Transaction<'_>,
 		arg: tg::tag::put::Arg,
 		ids_by_specifier: &BTreeMap<tg::Specifier, Option<tg::Id>>,
+		target_permissions: tg::authorization::permission::Set,
 		touched_at: i64,
 	) -> tg::Result<ControlFlow<ControlFlow<Vec<tg::user::Id>>, tangram_server_core::database::Error>>
 	{
@@ -294,14 +336,18 @@ impl Component {
 			},
 			tokens,
 		);
-		let captures = session.server.components.authorization.create_captures(
-			session,
-			destination,
-			Some(version.clone()),
-			vec![resource],
-			session.context.principal.clone(),
-			touched_at,
-		)?;
+		let captures = session
+			.server
+			.components
+			.authorization
+			.create_captures_with_permissions(
+				session,
+				destination,
+				Some(version.clone()),
+				vec![(resource, target_permissions)],
+				session.context.principal.clone(),
+				touched_at,
+			)?;
 		let arg = tangram_index::tag::put::Arg {
 			account: account.clone(),
 			captures,

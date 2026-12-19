@@ -713,6 +713,17 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote, "failed to get the control stream"),
 			)?
 			.map_break(|(header, stream)| {
+				let trusted = client.trusted();
+				let stream = stream.map_ok(move |mut message| {
+					if !trusted
+						&& let tg::sandbox::control::ServerMessage::Request(request) = &mut message
+						&& let tg::sandbox::control::ServerRequestArg::SpawnProcess(arg) =
+							&mut request.arg
+					{
+						arg.process.command_permissions.clear();
+					}
+					message
+				});
 				let stream = stream.with_stopper(session.context.stopper.clone()).boxed();
 				(header, stream)
 			})

@@ -1,7 +1,7 @@
 use {
 	dashmap::DashMap,
 	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
-	std::{ops::ControlFlow, sync::Arc},
+	std::{collections::BTreeSet, ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_http::body::Boxed as BoxBody,
 	tangram_server_core::{
@@ -184,35 +184,67 @@ impl Component {
 		}
 	}
 
-	pub(crate) fn process_permission_for_data(
+	pub(crate) async fn process_permission_for_data(
 		&self,
 		session: &Session,
 		data: &tg::process::Data,
 	) -> tg::authorization::permission::process::Set {
+		// Collect the process children and outcome objects.
+		let children = data.children.as_deref().unwrap_or_default();
+		let mut resources = children
+			.iter()
+			.map(|child| tg::Id::from(child.process.node.clone()))
+			.collect::<BTreeSet<_>>();
+		let output = data.output_with_location_and_tokens();
+		let mut objects = BTreeSet::new();
+		if let Some(output) = &output {
+			output.children(&mut objects);
+		}
+		resources.extend(objects.iter().cloned().map(tg::Id::from));
+		let error = data.error_with_location_and_tokens();
+		if let Some(tg::Either::Right(error)) = &error {
+			resources.insert(error.node.clone().into());
+		}
+		if let Some(log) = &data.log {
+			resources.insert(log.node.clone().into());
+		}
+
+		// Require unconditional subtree access to each resource in an aspect.
+		let cached = session.cached_subtrees(resources).await;
 		let mut permissions = tg::authorization::permission::process::Set::NODE;
-		if Self::process_children_grant_subtree(
-			session,
-			data.children.as_deref().unwrap_or_default(),
-		) {
+		if children
+			.iter()
+			.all(|child| cached.contains(&tg::Id::from(child.process.node.clone())))
+			|| Self::process_children_grant_subtree(session, children)
+		{
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE);
 		}
-		let output = data.output_with_location_and_tokens();
-		if self
-			.process_output_has_subtree_permission(session, output.as_ref())
-			.unwrap_or(true)
+		if objects
+			.iter()
+			.all(|id| cached.contains(&tg::Id::from(id.clone())))
+			|| self
+				.process_output_has_subtree_permission(session, output.as_ref())
+				.unwrap_or(true)
 		{
 			permissions.insert(tg::authorization::permission::process::Set::NODE_OUTPUT_OBJECTS);
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE_OUTPUT_OBJECTS);
 		}
-		let error = data.error_with_location_and_tokens();
-		if Self::process_error_has_subtree_permission(session, error.as_ref()) {
+		if matches!(&error, Some(tg::Either::Right(error)) if cached.contains(&tg::Id::from(error.node.clone())))
+			|| Self::process_error_has_subtree_permission(session, error.as_ref())
+		{
 			permissions.insert(tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS);
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE_ERROR_OBJECTS);
 		}
-		if Self::process_log_has_subtree_permission(session, data.log.as_ref()) {
+		if data
+			.log
+			.as_ref()
+			.is_some_and(|log| cached.contains(&tg::Id::from(log.node.clone())))
+			|| Self::process_log_has_subtree_permission(session, data.log.as_ref())
+		{
 			permissions.insert(tg::authorization::permission::process::Set::NODE_LOG_OBJECTS);
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE_LOG_OBJECTS);
 		}
+
 		permissions
 	}
 

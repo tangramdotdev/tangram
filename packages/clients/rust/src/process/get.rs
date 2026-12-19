@@ -42,6 +42,8 @@ pub struct Output {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub metadata: Option<tg::process::Metadata>,
 
+	pub permissions: tg::authorization::permission::process::Set,
+
 	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
 	pub tokens: tg::authorization::Tokens,
 }

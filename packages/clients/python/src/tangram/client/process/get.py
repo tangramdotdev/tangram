@@ -27,6 +27,7 @@ class Get:
         id: str
         location: NotRequired[LocationObject | None]
         metadata: NotRequired[object]
+        permissions: list[str]
         tokens: NotRequired[dict[str, list[str]] | None]
 
 
@@ -35,6 +36,7 @@ class WireOutput(TypedDict):
     id: str
     location: NotRequired[str | LocationObject | None]
     metadata: NotRequired[object]
+    permissions: list[str]
     tokens: NotRequired[dict[str, list[str]] | None]
 
 

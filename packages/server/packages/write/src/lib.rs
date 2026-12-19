@@ -110,12 +110,21 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to store and index the blob"))?;
 
 		// Create the output.
+		let permission = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		session
+			.cache_permissions(
+				blob.id.clone().into(),
+				vec![permission],
+				None,
+				Some(permission_expires_at),
+			)
+			.await;
 		let token = session.server.components.authorization.create_token(
 			session,
 			blob.id.clone().into(),
-			vec![tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Subtree,
-			)],
+			vec![permission],
 			permission_expires_at,
 		)?;
 		let blob = tg::Referent::with_node_and_local_tokens(blob.id.clone(), token);
