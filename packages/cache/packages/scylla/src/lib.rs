@@ -6,6 +6,7 @@ mod flush;
 mod index;
 mod log;
 mod object;
+mod permission;
 mod queue;
 
 #[derive(Clone, Debug)]
@@ -65,6 +66,7 @@ struct Statements {
 	get_object_info_for_put: scylla::statement::prepared::PreparedStatement,
 	index: index::Statements,
 	log: log::Statements,
+	permission: permission::Statements,
 	put_object: scylla::statement::prepared::PreparedStatement,
 	put_object_cache_entry: scylla::statement::prepared::PreparedStatement,
 }
@@ -305,6 +307,7 @@ impl Cache {
 		let log = log::Statements::new(&session).await?;
 		let archive = archive::Statements::new(&session, execution_profile.as_ref()).await?;
 		let index = index::Statements::new(&session, execution_profile.as_ref()).await?;
+		let permission = permission::Statements::new(&session, execution_profile.as_ref()).await?;
 
 		let capacity = config
 			.capacity
@@ -329,6 +332,7 @@ impl Cache {
 				get_object_info_for_put,
 				index,
 				log,
+				permission,
 				put_object,
 				put_object_cache_entry,
 			},

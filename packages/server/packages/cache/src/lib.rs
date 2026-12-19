@@ -4,6 +4,7 @@ pub mod archive;
 pub mod index;
 pub mod log;
 pub mod object;
+pub mod permission;
 
 #[derive(derive_more::IsVariant, derive_more::TryUnwrap, derive_more::Unwrap)]
 #[try_unwrap(ref)]

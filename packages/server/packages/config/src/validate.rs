@@ -46,6 +46,13 @@ impl Config {
 			.service
 			.validate()
 			.map_err(|source| tg::error!(!source, "invalid sync service configuration"))?;
+		if self.authorization.cache.batch_size == 0
+			|| self.authorization.cache.channel_capacity == 0
+		{
+			return Err(tg::error!(
+				"the authorization cache batch size and channel capacity must be greater than zero"
+			));
+		}
 		if self.authentication.cache.capacity != 0
 			&& self.authentication.cache.time_to_live.is_zero()
 		{

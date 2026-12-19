@@ -10799,6 +10799,8 @@ dependencies = [
  "tangram_cache_scylla",
  "tangram_client",
  "tangram_server_config",
+ "tangram_tests_util",
+ "tokio",
 ]
 
 [[package]]
@@ -11015,6 +11017,7 @@ dependencies = [
 name = "tangram_server_core"
 version = "0.0.0"
 dependencies = [
+ "async-channel",
  "async-nats",
  "bytes",
  "dashmap",
@@ -11028,6 +11031,7 @@ dependencies = [
  "hyper-util",
  "io-uring",
  "libc",
+ "moka",
  "num",
  "opentelemetry",
  "rand 0.10.5",
@@ -11040,6 +11044,7 @@ dependencies = [
  "serde_json",
  "tangram_archive",
  "tangram_billing",
+ "tangram_cache",
  "tangram_client",
  "tangram_compiler",
  "tangram_database_postgres",

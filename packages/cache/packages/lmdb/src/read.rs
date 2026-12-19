@@ -1,5 +1,5 @@
 use {
-	tangram_cache::{archive, index, log, object},
+	tangram_cache::{archive, index, log, object, permission},
 	tangram_client::prelude::*,
 };
 
@@ -12,6 +12,7 @@ pub(crate) enum Request {
 	GetIndexQueueItems(index::queue::get::batch::Arg),
 	GetLogCacheEntries(log::cache::get::Arg),
 	GetObjectCacheEntries(object::cache::get::Arg),
+	GetPermissionsBatch(Vec<permission::Key>, i64),
 	#[cfg(test)]
 	GetTransactionId,
 	TryGetArchiveQueueItem(archive::queue::get::Arg),
@@ -28,6 +29,7 @@ pub(crate) enum Response {
 	GetArchiveQueueItems(Vec<archive::queue::Item>),
 	GetIndexQueueItems(Vec<index::queue::Item>),
 	GetObjectCacheEntries(Vec<object::cache::Entry>),
+	GetPermissionsBatch(Vec<Vec<permission::Entry>>),
 	#[cfg(test)]
 	GetTransactionId(u64),
 	TryGetArchiveQueueItem(Option<archive::queue::Item>),
