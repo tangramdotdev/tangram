@@ -129,6 +129,13 @@ impl Cache {
 					Self::get_object_cache_entries_with_transaction(db, transaction, &arg)?;
 				crate::read::Response::GetObjectCacheEntries(output)
 			},
+			crate::read::Request::GetPermissionsBatch(keys, now) => {
+				let entries = keys
+					.iter()
+					.map(|key| Self::get_permissions_with_transaction(db, transaction, key, now))
+					.collect::<tg::Result<_>>()?;
+				crate::read::Response::GetPermissionsBatch(entries)
+			},
 			#[cfg(test)]
 			crate::read::Request::GetTransactionId => {
 				crate::read::Response::GetTransactionId(transaction.id() as u64)

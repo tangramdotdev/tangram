@@ -405,6 +405,26 @@ fn resolve_github(source: Github) -> tg::Result<server::Github> {
 
 fn resolve_authorization(source: Authorization) -> tg::Result<server::Authorization> {
 	let mut target = server::Authorization::default();
+	if let Some(cache) = source.cache {
+		if let Some(value) = cache.batch_size {
+			target.cache.batch_size = value;
+		}
+		if let Some(value) = cache.batch_timeout {
+			target.cache.batch_timeout = value;
+		}
+		if let Some(value) = cache.capacity {
+			target.cache.capacity = value;
+		}
+		if let Some(value) = cache.channel_capacity {
+			target.cache.channel_capacity = value;
+		}
+		if let Some(value) = cache.named_time_to_live {
+			target.cache.named_time_to_live = value;
+		}
+		if let Some(value) = cache.time_to_live {
+			target.cache.time_to_live = value;
+		}
+	}
 	if let Some(source) = source.tokens {
 		target.tokens = resolve_bool_or(source, resolve_token_secrets)?;
 	}

@@ -32,3 +32,7 @@ tangram_cache_rocksdb = { workspace = true, optional = true }
 tangram_cache_scylla = { workspace = true, optional = true }
 tangram_client = { workspace = true }
 tangram_server_config = { workspace = true }
+
+[dev-dependencies]
+tangram_tests_util = { workspace = true, features = ["instance"] }
+tokio = { workspace = true }
