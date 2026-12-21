@@ -343,14 +343,6 @@ impl tangram_index::Index for Index {
 		self.read_verification_facts(requests).await
 	}
 
-	async fn verify_batch_with_principals(
-		&self,
-		args: Vec<(tg::Principal, tangram_index::verify::Arg)>,
-		config: tangram_index::verify::Config,
-	) -> tg::Result<Vec<tangram_index::verify::Output>> {
-		self.verify_batch_with_principals(args, config).await
-	}
-
 	async fn contains_ids(&self, ids: &[tg::Id]) -> tg::Result<Vec<bool>> {
 		self.contains_ids(ids).await
 	}

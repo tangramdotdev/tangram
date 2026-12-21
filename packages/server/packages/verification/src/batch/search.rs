@@ -326,7 +326,7 @@ pub(crate) enum Outcome {
 
 #[derive(Default)]
 struct Budget {
-	config: crate::SearchConfig,
+	config: crate::batch::SearchConfig,
 	edges: usize,
 	facts: usize,
 	nodes: usize,
@@ -334,7 +334,7 @@ struct Budget {
 
 #[derive(Default)]
 struct SubtreeBudget {
-	config: crate::SubtreeConfig,
+	config: crate::batch::SubtreeConfig,
 	objects: usize,
 	processes: usize,
 }
@@ -619,7 +619,7 @@ impl ReadOutput {
 
 impl Budget {
 	#[must_use]
-	fn new(mut config: crate::SearchConfig, root_total: usize) -> Self {
+	fn new(mut config: crate::batch::SearchConfig, root_total: usize) -> Self {
 		config.max_edges = config.max_edges.saturating_mul(root_total);
 		config.max_nodes = config.max_nodes.saturating_mul(root_total);
 
@@ -674,7 +674,7 @@ impl Budget {
 
 impl SubtreeBudget {
 	#[must_use]
-	fn new(mut config: crate::SubtreeConfig, root_total: usize) -> Self {
+	fn new(mut config: crate::batch::SubtreeConfig, root_total: usize) -> Self {
 		config.max_objects = config.max_objects.saturating_mul(root_total);
 		config.max_processes = config.max_processes.saturating_mul(root_total);
 
@@ -699,7 +699,7 @@ impl SubtreeBudget {
 impl AncestorOrDescendantSearch {
 	#[must_use]
 	pub(crate) fn new(
-		config: crate::Config,
+		config: crate::batch::Config,
 		principal: &tg::Principal,
 		roots: &[Key],
 		grants: &[tg::authorization::Grant],
@@ -951,7 +951,7 @@ impl KeyEvaluation {
 
 impl State {
 	/// Set the budget that the searches share, which is the configured budget for each root of the verification. The first search has one budget, and all of the final searches share another.
-	pub(crate) fn set_budget(&mut self, config: crate::Config, root_total: usize) {
+	pub(crate) fn set_budget(&mut self, config: crate::batch::Config, root_total: usize) {
 		self.ancestor_budget = Budget::new(config.permissions.ancestor, root_total);
 		self.descendant_budget = Budget::new(config.permissions.descendant, root_total);
 		self.subtree_budget = SubtreeBudget::new(config.permissions.subtree, root_total);
@@ -1455,7 +1455,7 @@ impl State {
 			}
 			self.newly_evaluated.insert(key.clone());
 			stack.extend(
-				crate::permissions_implied_by(key.1)
+				crate::batch::permissions_implied_by(key.1)
 					.into_iter()
 					.filter(|permission| *permission != key.1)
 					.map(|permission| ((key.0.clone(), permission, key.2.clone()), expires_at)),
@@ -1720,7 +1720,7 @@ mod tests {
 		let principal = tg::Principal::User(tg::user::Id::new());
 		let mut state = State::default();
 		let mut search = AncestorOrDescendantSearch::new(
-			crate::Config::default(),
+			crate::batch::Config::default(),
 			&principal,
 			std::slice::from_ref(&root),
 			&[],
@@ -1747,7 +1747,7 @@ mod tests {
 		let principal = tg::Principal::User(tg::user::Id::new());
 		let mut state = State::default();
 		let mut search = AncestorOrDescendantSearch::new(
-			crate::Config::default(),
+			crate::batch::Config::default(),
 			&principal,
 			std::slice::from_ref(&root),
 			&[],
@@ -1795,7 +1795,7 @@ mod tests {
 		let root = key();
 		let mut state = State::default();
 		let mut search = AncestorOrDescendantSearch::new(
-			crate::Config::default(),
+			crate::batch::Config::default(),
 			&tg::Principal::Anonymous,
 			std::slice::from_ref(&root),
 			&[],

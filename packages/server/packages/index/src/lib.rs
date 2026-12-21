@@ -51,19 +51,6 @@ impl index::Index for Index {
 		}
 	}
 
-	async fn verify_batch_with_principals(
-		&self,
-		args: Vec<(tg::Principal, index::verify::Arg)>,
-		config: index::verify::Config,
-	) -> tg::Result<Vec<index::verify::Output>> {
-		match self {
-			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => index.verify_batch_with_principals(args, config).await,
-			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.verify_batch_with_principals(args, config).await,
-		}
-	}
-
 	async fn contains_ids(&self, ids: &[tg::Id]) -> tg::Result<Vec<bool>> {
 		match self {
 			#[cfg(feature = "foundationdb")]

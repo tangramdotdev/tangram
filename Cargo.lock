@@ -10354,8 +10354,8 @@ dependencies = [
  "serde_json",
  "tangram_client",
  "tangram_index",
- "tangram_index_verify",
  "tangram_serialize",
+ "tangram_server_verification",
  "tangram_tests_util",
  "tangram_util",
  "tokio",
@@ -10378,21 +10378,10 @@ dependencies = [
  "serde_json",
  "tangram_client",
  "tangram_index",
- "tangram_index_verify",
  "tangram_serialize",
+ "tangram_server_verification",
  "tangram_util",
  "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "tangram_index_verify"
-version = "0.0.0"
-dependencies = [
- "futures",
- "tangram_client",
- "tangram_index",
  "tokio",
  "tracing",
 ]
@@ -10678,7 +10667,7 @@ dependencies = [
  "tangram_server_tag",
  "tangram_server_usage",
  "tangram_server_user",
- "tangram_server_verify",
+ "tangram_server_verification",
  "tangram_server_vfs",
  "tangram_server_watch",
  "tangram_server_whoami",
@@ -11933,7 +11922,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tangram_server_verify"
+name = "tangram_server_verification"
 version = "0.0.0"
 dependencies = [
  "async-channel",

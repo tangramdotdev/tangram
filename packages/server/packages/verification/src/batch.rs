@@ -1,15 +1,15 @@
 use {
+	self::engine::Batch,
+	std::{convert::Infallible, ops::ControlFlow},
 	tangram_client::prelude::*,
 	tangram_index::verify::{Arg, Config, Outcome, Output, SearchConfig, SubtreeConfig, validate},
 };
 
 mod engine;
+mod facts;
 mod search;
 
-pub use self::engine::Batch;
-
-#[doc(hidden)]
-pub mod facts;
+const CONCURRENCY: usize = 64;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Check {
@@ -37,6 +37,33 @@ enum NamedPermission {
 	Admin,
 	Read,
 	Write,
+}
+
+pub async fn verify_batch(
+	index: &impl tangram_index::Index,
+	args: &[Arg],
+	config: Config,
+	principal: &tg::Principal,
+) -> tg::Result<Vec<Output>> {
+	let batch = Batch::new(args, config, principal)?;
+	run(index, batch).await
+}
+
+pub async fn verify_batch_with_principals(
+	index: &impl tangram_index::Index,
+	args: Vec<(tg::Principal, Arg)>,
+	config: Config,
+) -> tg::Result<Vec<Output>> {
+	let batch = Batch::with_principals(args, config)?;
+	run(index, batch).await
+}
+
+async fn run(index: &impl tangram_index::Index, mut batch: Batch) -> tg::Result<Vec<Output>> {
+	let (client, receiver) = facts::channel::<Infallible>(CONCURRENCY);
+	let verify = batch.run(client);
+	let provide = facts::read(index, receiver, CONCURRENCY);
+	let (ControlFlow::Break(output), ()) = futures::try_join!(verify, provide)?;
+	Ok(output)
 }
 
 impl Check {

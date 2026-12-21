@@ -832,11 +832,13 @@ pub(super) async fn search_index(
 	let mut sources = Vec::new();
 	if !searches.is_empty() {
 		let (delegations, args): (Vec<_>, Vec<_>) = searches.into_iter().unzip();
-		let outputs = session
-			.server
-			.index
-			.verify_batch(&args, config, &tg::Principal::Anonymous)
-			.await?;
+		let outputs = crate::verify_batch(
+			&session.server.index,
+			&args,
+			config,
+			&tg::Principal::Anonymous,
+		)
+		.await?;
 		let now = session.server.clock.unix_timestamp();
 		for (d, output) in delegations.into_iter().zip(outputs) {
 			let permissions = output.permissions.iter().collect::<Vec<_>>();
@@ -886,11 +888,13 @@ pub(super) async fn search_index(
 		paths.push((d, expires_at));
 	}
 	if !args.is_empty() {
-		let outputs = session
-			.server
-			.index
-			.verify_batch(&args, config, &tg::Principal::Anonymous)
-			.await?;
+		let outputs = crate::verify_batch(
+			&session.server.index,
+			&args,
+			config,
+			&tg::Principal::Anonymous,
+		)
+		.await?;
 		let now = session.server.clock.unix_timestamp();
 		for ((d, end), output) in paths.into_iter().zip(outputs) {
 			let expiry = output.expires_at.map_or(end, |expiry| expiry.min(end));

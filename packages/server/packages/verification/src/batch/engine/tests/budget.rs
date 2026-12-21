@@ -1,5 +1,5 @@
 use {
-	crate::{Arg, Config, engine::Batch, facts},
+	crate::batch::{Arg, Config, engine::Batch, facts},
 	std::{
 		ops::ControlFlow,
 		sync::{
@@ -50,7 +50,7 @@ async fn bounded(kind: Kind) {
 	};
 	let config = Config {
 		permissions: tangram_index::verify::PermissionsConfig {
-			ancestor: crate::SearchConfig {
+			ancestor: crate::batch::SearchConfig {
 				max_edges: 40,
 				page_size: 4,
 				..tangram_index::verify::PermissionsConfig::default().ancestor
@@ -187,7 +187,7 @@ async fn bounded(kind: Kind) {
 		}
 	});
 	let (output, ()) = futures::future::join(search, serve).await;
-	assert_eq!(output.outcome, crate::Outcome::Exhausted);
+	assert_eq!(output.outcome, crate::batch::Outcome::Exhausted);
 	// Each admitted dependency can request several fact kinds.
 	assert!(
 		work.load(Ordering::Relaxed) <= config.permissions.ancestor.max_edges * 8,

@@ -1,5 +1,5 @@
 use {
-	crate::{
+	crate::batch::{
 		Arg, Config,
 		engine::Batch,
 		search::{AncestorNodeRead, DelegationRead, Read, ReadOutput},
@@ -10,7 +10,7 @@ use {
 
 struct Work {
 	edges: usize,
-	outcome: crate::Outcome,
+	outcome: crate::batch::Outcome,
 	reads: usize,
 	repeats: usize,
 }
@@ -25,7 +25,11 @@ fn a_subtree_request_does_a_bounded_amount_of_work() {
 			reads,
 			..
 		} = subtree_work(processes, None);
-		assert_ne!(outcome, crate::Outcome::Satisfied, "processes: {processes}");
+		assert_ne!(
+			outcome,
+			crate::batch::Outcome::Satisfied,
+			"processes: {processes}"
+		);
 		// The first search and the final searches each have one budget of edges for the ancestor search and one for the descendant search.
 		assert!(
 			edges <= max_edges * 4,
@@ -49,7 +53,11 @@ fn a_subtree_request_is_satisfied_through_one_of_many_processes() {
 			reads,
 			..
 		} = subtree_work(450, Some(grantor));
-		assert_eq!(outcome, crate::Outcome::Satisfied, "grantor: {grantor}");
+		assert_eq!(
+			outcome,
+			crate::batch::Outcome::Satisfied,
+			"grantor: {grantor}"
+		);
 		assert!(edges <= max_edges * 4, "grantor: {grantor}, edges: {edges}");
 		assert!(reads <= max_edges * 8, "grantor: {grantor}, reads: {reads}");
 	}
@@ -95,7 +103,7 @@ fn subtree_work(processes: usize, grantor: Option<usize>) -> Work {
 		.collect();
 	let direct = grantor
 		.iter()
-		.map(|grantor| crate::search::Permission {
+		.map(|grantor| crate::batch::search::Permission {
 			direct: true,
 			permission: tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Node,
@@ -193,7 +201,7 @@ fn facts(read: &Read) -> Vec<String> {
 		Read::AncestorChecks(checks) => checks
 			.candidates()
 			.iter()
-			.flat_map(crate::search::AncestorCandidate::checks)
+			.flat_map(crate::batch::search::AncestorCandidate::checks)
 			.map(|check| format!("{check:?}"))
 			.collect(),
 		Read::AncestorNode { read, .. } => vec![format!("{read:?}")],
