@@ -5,6 +5,7 @@ import builtins
 import json
 from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -35,6 +36,12 @@ if TYPE_CHECKING:
     from .symlink import SymlinkData
 
 
+@dataclass(frozen=True, slots=True)
+class _Ancestor:
+    id: str
+    parent: _Ancestor | None
+
+
 class Object:
     __tangram_atomic__ = True
     kind: Any
@@ -48,6 +55,7 @@ class Object:
     def __init__(self, value=None, *, id=None):
         if value is None and id is None:
             raise ValueError("missing object value or ID")
+        self._ancestor: _Ancestor | None = None
         self._id = id
         self._value = value
 
@@ -163,14 +171,30 @@ class Object:
             if task.done():
                 self._loading = None
 
+    def _ancestors(self) -> list[str]:
+        ids = []
+        node = self._ancestor
+        while node is not None:
+            ids.append(node.id)
+            node = node.parent
+        ids.reverse()
+        return ids
+
     async def _load(self, client: Client | None):
         if client is None:
             from .client import client
-        output = await client.get_object(self.id)
+        ancestors = self._ancestors()
+        if ancestors:
+            output = await client.get_object(self.id, ancestors=ancestors)
+        else:
+            output = await client.get_object(self.id)
         if output["data"]["kind"] != self._object_kind:
             raise ValueError("unexpected object kind")
 
         self._value = self._decode(output["data"]["value"])
+        ancestor = _Ancestor(self.id, self._ancestor)
+        for child in self._children():
+            child._ancestor = ancestor
 
         return self._value
 
@@ -607,6 +631,7 @@ type ObjectData = (
 
 class ObjectGet:
     class Arg(TypedDict, total=False):
+        ancestors: list[str]
         location: str | dict[str, builtins.object] | None
         metadata: bool
 

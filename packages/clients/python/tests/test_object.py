@@ -30,3 +30,55 @@ class ObjectTests(unittest.IsolatedAsyncioTestCase):
         await tg.Value.store(blobs, client)
         for blob in blobs:
             self.assertTrue(blob.state.stored)
+
+    async def test_cached_children_retain_ancestors(self):
+        client = Client()
+        gets = []
+        reads = []
+
+        async def get_object(id, **options):
+            gets.append(options.get("ancestors", []))
+            blob = "blb_branch" if id == "blb_root" else "blb_leaf"
+            value = {"children": [{"blob": blob, "length": 1}]}
+            return {"data": {"kind": "blob", "value": value}, "permissions": []}
+
+        async def read(id, **options):
+            reads.append(options.get("ancestors", []))
+            return b""
+
+        client.get_object = get_object
+        client.read = read
+        root = tg.Blob.with_id("blb_root")
+        await root.children(client)
+        (branch,) = await root.children(client)
+        (leaf,) = await branch.children(client)
+        wrapper = tg.Blob.with_object({"children": [{"blob": leaf, "length": 1}]})
+        await wrapper.children(client)
+        await leaf.read(client=client)
+        await tg.Blob.with_id("blb_leaf").read(client=client)
+        self.assertEqual(gets, [[], ["blb_root"]])
+        self.assertEqual(reads, [["blb_root", "blb_branch"], []])
+
+    async def test_graph_ancestors_exclude_file_pointer(self):
+        client = Client()
+        reads = []
+
+        async def get_object(id, **options):
+            if id == "gph_root":
+                value = {"children": [{"graph": "gph_leaf", "count": 1}]}
+            else:
+                self.assertEqual(id, "gph_leaf")
+                self.assertEqual(options["ancestors"], ["gph_root"])
+                value = {"nodes": [{"kind": "file", "contents": "blb_contents"}]}
+            return {"data": {"kind": "graph", "value": value}, "permissions": []}
+
+        async def read(id, **options):
+            reads.append(options.get("ancestors", []))
+            return b""
+
+        client.get_object = get_object
+        client.read = read
+        file = await tg.Graph.with_id("gph_root").get(0, client)
+        self.assertIsInstance(file, tg.File)
+        await file.read(client=client)
+        self.assertEqual(reads, [["gph_root", "gph_leaf"]])
