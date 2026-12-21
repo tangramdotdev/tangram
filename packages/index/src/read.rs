@@ -134,10 +134,6 @@ pub enum Request {
 		ids: Vec<tg::user::Id>,
 	},
 	VerificationFacts(Vec<crate::verify::facts::Request>),
-	VerifyBatch {
-		args: Vec<(tg::Principal, crate::verify::Arg)>,
-		config: crate::verify::Config,
-	},
 	Visible {
 		ids: Vec<tg::Id>,
 		principal: tg::Principal,
@@ -187,6 +183,5 @@ pub enum Response {
 	TryGetTags(Vec<Option<crate::tag::Tag>>),
 	TryGetUsers(Vec<Option<crate::user::User>>),
 	VerificationFacts(Vec<crate::verify::facts::Output>),
-	VerifyBatch(Vec<crate::verify::Output>),
 	Visible(Vec<bool>),
 }

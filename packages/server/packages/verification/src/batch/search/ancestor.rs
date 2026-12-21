@@ -74,7 +74,7 @@ struct MembershipPage {
 
 pub(super) struct Search {
 	verification_revision: usize,
-	config: crate::SearchConfig,
+	config: crate::batch::SearchConfig,
 	incomplete_nodes: HashSet<tg::Id>,
 	delegation_search_started: bool,
 	dormant: HashMap<Key, Vec<AncestorTask>>,
@@ -130,7 +130,7 @@ impl AncestorTask {
 impl Search {
 	#[must_use]
 	pub(super) fn new(
-		config: crate::SearchConfig,
+		config: crate::batch::SearchConfig,
 		principal: &tg::Principal,
 		roots: &[Key],
 		grants: Vec<tg::authorization::Grant>,
@@ -418,7 +418,7 @@ impl Search {
 								let guard = (
 									process.clone().into(),
 									tg::authorization::Permission::Process(
-										crate::process_object_permission(kind),
+										crate::batch::process_object_permission(kind),
 									),
 									dependent.2.clone(),
 								);
@@ -706,7 +706,7 @@ impl Search {
 						parent_permission,
 						self.grant_subject.clone(),
 					);
-					let check = crate::Check::ObjectChild {
+					let check = crate::batch::Check::ObjectChild {
 						child: object.clone(),
 						parent,
 					};
@@ -729,7 +729,7 @@ impl Search {
 						tangram_index::process::object::Kind::Output,
 					] {
 						let dependency_permission = tg::authorization::Permission::Process(
-							crate::process_object_permission(kind),
+							crate::batch::process_object_permission(kind),
 						);
 						let dependency =
 							(tg::Id::from(process.clone()), dependency_permission, None);
@@ -737,12 +737,12 @@ impl Search {
 							continue;
 						}
 						for covering_permission in &covering_permissions {
-							let relationship = crate::Check::ProcessObject {
+							let relationship = crate::batch::Check::ProcessObject {
 								kind,
 								object: object.clone(),
 								process: process.clone(),
 							};
-							let permission = crate::Check::ProcessObjectPermission {
+							let permission = crate::batch::Check::ProcessObjectPermission {
 								object: object.clone(),
 								permission: *covering_permission,
 								process: process.clone(),
@@ -768,7 +768,7 @@ impl Search {
 					if !self.source_verifys(&dependency) {
 						continue;
 					}
-					let check = crate::Check::ProcessChild {
+					let check = crate::batch::Check::ProcessChild {
 						child: process.clone(),
 						parent,
 					};
@@ -1117,7 +1117,7 @@ impl Search {
 			tg::authorization::Permission::Object(_) => {
 				for (process, kind) in &facts.object_processes {
 					let permission = tg::authorization::Permission::Process(
-						crate::process_object_permission(*kind),
+						crate::batch::process_object_permission(*kind),
 					);
 					let process_key = (tg::Id::from(process.clone()), permission, key.2.clone());
 					if direct_processes.contains(process) {
@@ -1145,7 +1145,8 @@ impl Search {
 			| tg::authorization::Permission::User(_) => {
 				Self::add_principal_dependencies(facts, *permission, &mut dependencies)?;
 				if let Some(parent) = &facts.parent {
-					let permission = crate::permission_for_named_parent(parent, *permission)?;
+					let permission =
+						crate::batch::permission_for_named_parent(parent, *permission)?;
 					dependencies.push((parent.clone(), permission, None));
 				}
 			},
@@ -1195,9 +1196,9 @@ impl Search {
 					continue;
 				},
 			};
-			let permission = match crate::principal_read_permission_for_resource(&resource) {
+			let permission = match crate::batch::principal_read_permission_for_resource(&resource) {
 				Some(permission) if read => permission,
-				_ => crate::write_permission_for_resource(&resource)?,
+				_ => crate::batch::write_permission_for_resource(&resource)?,
 			};
 			dependencies.push((resource, permission, None));
 		}
@@ -1759,7 +1760,7 @@ impl Search {
 fn ancestor_candidate(
 	dependency: Key,
 	edges: usize,
-	checks: impl IntoIterator<Item = crate::Check>,
+	checks: impl IntoIterator<Item = crate::batch::Check>,
 ) -> AncestorCandidate {
 	let checks = checks.into_iter().collect();
 

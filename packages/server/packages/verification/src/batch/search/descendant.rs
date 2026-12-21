@@ -83,7 +83,7 @@ enum DescendantTask {
 pub(super) struct Search {
 	verification_revision: usize,
 	complete: bool,
-	config: crate::SearchConfig,
+	config: crate::batch::SearchConfig,
 	pub(super) exhausted: bool,
 	queues: BTreeMap<usize, VecDeque<DescendantTask>>,
 	grant_subject: Option<tg::authorization::Subject>,
@@ -96,7 +96,7 @@ pub(super) struct Search {
 impl Search {
 	#[must_use]
 	pub(super) fn new(
-		config: crate::SearchConfig,
+		config: crate::batch::SearchConfig,
 		principal: &tg::Principal,
 		state: &mut State,
 		targets: Vec<Key>,
@@ -181,7 +181,7 @@ impl Search {
 		}
 	}
 
-	pub(super) fn add_targets(&mut self, config: crate::SearchConfig, targets: Vec<Key>) {
+	pub(super) fn add_targets(&mut self, config: crate::batch::SearchConfig, targets: Vec<Key>) {
 		let added = targets
 			.into_iter()
 			.filter(|target| self.unresolved.insert(target.clone()))
@@ -683,7 +683,7 @@ impl Search {
 								let proofs = covering
 									.into_iter()
 									.map(|permission| {
-										vec![crate::Check::ProcessObjectPermission {
+										vec![crate::batch::Check::ProcessObjectPermission {
 											object: child.clone().try_into().unwrap(),
 											permission,
 											process: process.clone(),
@@ -1056,8 +1056,9 @@ impl Search {
 				});
 		}
 		// Walk to the processes and sandboxes that the principal created or owns, when the permission on the principal confers authority over them.
-		let confers = crate::write_permission_for_resource(&resource).ok() == Some(permission)
-			|| crate::principal_read_permission_for_resource(&resource) == Some(permission);
+		let confers = crate::batch::write_permission_for_resource(&resource).ok()
+			== Some(permission)
+			|| crate::batch::principal_read_permission_for_resource(&resource) == Some(permission);
 		if confers && let Some(owner) = principal_for_resource(&resource) {
 			let queue = self.queues.entry(depth).or_default();
 			queue.push_back(DescendantTask::CreatorProcesses {
@@ -1163,7 +1164,7 @@ impl Search {
 	}
 
 	fn expand_node_implications(&mut self, state: &mut State, depth: usize, key: Key) {
-		let implied = crate::permissions_implied_by(key.1)
+		let implied = crate::batch::permissions_implied_by(key.1)
 			.into_iter()
 			.rev()
 			.filter(|permission| *permission != key.1)
@@ -1209,7 +1210,7 @@ impl Search {
 			.into_iter()
 			.filter(|child| child != object)
 			.map(|child| {
-				let check = crate::Check::ObjectChild {
+				let check = crate::batch::Check::ObjectChild {
 					child: child.clone(),
 					parent: object.clone(),
 				};
@@ -1256,7 +1257,7 @@ impl Search {
 				if !permission.implies(target) {
 					continue;
 				}
-				let check = crate::Check::ProcessChild {
+				let check = crate::batch::Check::ProcessChild {
 					child: child.clone(),
 					parent: process.clone(),
 				};
@@ -1372,13 +1373,13 @@ impl Search {
 			.map(|covering_permission| {
 				let mut proof = Vec::new();
 				if !relationship_is_known {
-					proof.push(crate::Check::ProcessObject {
+					proof.push(crate::batch::Check::ProcessObject {
 						kind,
 						object: object.clone(),
 						process: process.clone(),
 					});
 				}
-				proof.push(crate::Check::ProcessObjectPermission {
+				proof.push(crate::batch::Check::ProcessObjectPermission {
 					object: object.clone(),
 					permission: covering_permission,
 					process: process.clone(),
@@ -1640,7 +1641,7 @@ fn process_object_kinds(
 		tangram_index::process::object::Kind::Output,
 	]
 	.into_iter()
-	.filter(|kind| permission.implies(crate::process_object_permission(*kind)))
+	.filter(|kind| permission.implies(crate::batch::process_object_permission(*kind)))
 	.collect()
 }
 
@@ -1669,7 +1670,7 @@ fn subject_for_member(member: tg::Id) -> tg::Result<tg::authorization::Subject> 
 fn inherent_sources(principal: &tg::Principal) -> Vec<Key> {
 	match principal {
 		tg::Principal::Process(process) => {
-			crate::permissions_implied_by(tg::authorization::Permission::Process(
+			crate::batch::permissions_implied_by(tg::authorization::Permission::Process(
 				tg::authorization::permission::process::Permission::Parent,
 			))
 			.into_iter()
@@ -1693,7 +1694,7 @@ fn inherent_sources(principal: &tg::Principal) -> Vec<Key> {
 			),
 		],
 		tg::Principal::User(user) => {
-			crate::permissions_implied_by(tg::authorization::Permission::User(
+			crate::batch::permissions_implied_by(tg::authorization::Permission::User(
 				tg::authorization::permission::user::Permission::Admin,
 			))
 			.into_iter()
@@ -1733,7 +1734,7 @@ fn principal_for_resource(resource: &tg::Id) -> Option<tg::Principal> {
 fn principal_process_permissions(
 	permission: tg::authorization::Permission,
 ) -> &'static [tg::authorization::permission::process::Permission] {
-	if crate::is_principal_read_permission(permission) {
+	if crate::batch::is_principal_read_permission(permission) {
 		&[
 			tg::authorization::permission::process::Permission::Subtree,
 			tg::authorization::permission::process::Permission::SubtreeCommandObjects,
@@ -1749,7 +1750,7 @@ fn principal_process_permissions(
 fn principal_sandbox_permissions(
 	permission: tg::authorization::Permission,
 ) -> &'static [tg::authorization::permission::sandbox::Permission] {
-	if crate::is_principal_read_permission(permission) {
+	if crate::batch::is_principal_read_permission(permission) {
 		&[tg::authorization::permission::sandbox::Permission::Node]
 	} else {
 		&[
@@ -1765,7 +1766,7 @@ mod tests {
 
 	#[test]
 	fn exceeding_the_depth_limit_does_not_exhaust_the_search() {
-		let config = crate::SearchConfig {
+		let config = crate::batch::SearchConfig {
 			max_depth: 1,
 			..Default::default()
 		};
@@ -1819,7 +1820,7 @@ mod tests {
 
 	#[test]
 	fn a_checks_shortcut_queues_the_fallback_for_later_targets() {
-		let config = crate::SearchConfig::default();
+		let config = crate::batch::SearchConfig::default();
 		let mut state = State::default();
 		let source = key(0);
 		let first = key(1);

@@ -70,7 +70,10 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 		let count = 64;
 		let deadline = Duration::from_secs(30);
 		let outputs = future::join_all((0..count).map(|_| {
-			tokio::time::timeout(deadline, index.verify_batch(&args, config, &principal))
+			tokio::time::timeout(
+				deadline,
+				tangram_server_verification::verify_batch(index, &args, config, &principal),
+			)
 		}))
 		.await;
 

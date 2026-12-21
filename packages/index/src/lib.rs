@@ -57,51 +57,6 @@ pub trait Index:
 		requests: Vec<crate::verify::facts::Request>,
 	) -> impl Future<Output = tg::Result<Vec<crate::verify::facts::Output>>> + Send;
 
-	fn verify_batch(
-		&self,
-		args: &[crate::verify::Arg],
-		config: crate::verify::Config,
-		principal: &tg::Principal,
-	) -> impl Future<Output = tg::Result<Vec<crate::verify::Output>>> + Send {
-		let args = args
-			.iter()
-			.cloned()
-			.map(|arg| (principal.clone(), arg))
-			.collect();
-		self.verify_batch_with_principals(args, config)
-	}
-
-	fn verify_batch_with_principals(
-		&self,
-		args: Vec<(tg::Principal, crate::verify::Arg)>,
-		config: crate::verify::Config,
-	) -> impl Future<Output = tg::Result<Vec<crate::verify::Output>>> + Send;
-
-	fn verify(
-		&self,
-		resource: tg::Selector<tg::Id>,
-		permissions: tg::authorization::permission::Set,
-		config: crate::verify::Config,
-		principal: &tg::Principal,
-	) -> impl Future<Output = tg::Result<crate::verify::Output>> + Send
-	where
-		Self: Sync,
-	{
-		let arg = crate::verify::Arg {
-			subject: None,
-			requested: permissions,
-			required: permissions,
-			resource,
-			grants: Vec::new(),
-		};
-		async move {
-			let mut outcomes = self.verify_batch(&[arg], config, principal).await?;
-			let outcome = outcomes.pop().unwrap();
-
-			Ok(outcome)
-		}
-	}
-
 	fn contains_id(&self, id: &tg::Id) -> impl Future<Output = tg::Result<bool>> + Send {
 		self.contains_ids(std::slice::from_ref(id))
 			.map(|result| result.map(|mut output| output.pop().unwrap()))

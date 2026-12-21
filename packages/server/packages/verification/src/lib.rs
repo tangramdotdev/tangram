@@ -12,12 +12,15 @@ use {
 	},
 };
 
+mod batch;
 mod cache;
 mod delegation;
 mod proofs;
 mod store;
 #[cfg(test)]
 mod tests;
+
+pub use self::batch::{verify_batch, verify_batch_with_principals};
 
 /// The component.
 pub struct Component {
@@ -396,11 +399,7 @@ impl Component {
 		if args.is_empty() {
 			return Ok(Vec::new());
 		}
-		session
-			.server
-			.index
-			.verify_batch_with_principals(args, config)
-			.await
+		crate::verify_batch_with_principals(&session.server.index, args, config).await
 	}
 
 	fn apply_search(
@@ -602,10 +601,7 @@ impl Component {
 			subject: subject.cloned(),
 			grants: item.grants.clone(),
 		};
-		let output = session
-			.server
-			.index
-			.verify_batch(&[arg], config, &item.principal)
+		let output = crate::verify_batch(&session.server.index, &[arg], config, &item.principal)
 			.await?
 			.pop()
 			.ok_or_else(|| tg::error!("expected a parent verification outcome"))?;
