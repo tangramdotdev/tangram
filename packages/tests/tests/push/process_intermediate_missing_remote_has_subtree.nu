@@ -93,7 +93,7 @@ def test [...args] {
 	let blob_d_id = $output_d_children | get 0
 
 	# Put process A to the local server (local has A).
-	tg --url $local_source.url get $process_a_id | tg --url $local.url put --id $process_a_id | referent node
+	tg --url $local_source.url get $process_a_id | tg --url $local.url put --kind process
 
 	# Push module A and its descendants to the local server.
 	tg --url $local_source.url push $module_a_id --remote=fixture-local
@@ -108,7 +108,7 @@ def test [...args] {
 	# Local does NOT have process B (the intermediate process is missing locally).
 
 	# Put process B, C, and D to the remote server (remote has everything from B downward).
-	tg --url $local_source.url get $process_b_id | tg --url $remote.url put --id $process_b_id | referent node
+	tg --url $local_source.url get $process_b_id | tg --url $remote.url put --kind process
 
 	# Push module B and its descendants to the remote server.
 	tg --url $local_source.url push $module_b_id --remote=fixture-remote
@@ -117,8 +117,8 @@ def test [...args] {
 	tg --url $local_source.url get --bytes $output_b_id | tg --url $remote.url put --bytes --kind fil | referent node
 
 	# Put process C and D to the remote server.
-	tg --url $local_source.url get $process_c_id | tg --url $remote.url put --id $process_c_id | referent node
-	tg --url $local_source.url get $process_d_id | tg --url $remote.url put --id $process_d_id | referent node
+	tg --url $local_source.url get $process_c_id | tg --url $remote.url put --kind process
+	tg --url $local_source.url get $process_d_id | tg --url $remote.url put --kind process
 
 	# Push modules C and D and their descendants to the remote server.
 	tg --url $local_source.url push $module_c_id --remote=fixture-remote

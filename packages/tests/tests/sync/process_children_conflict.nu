@@ -11,11 +11,12 @@ let data = {
 	exit: 0,
 	finished_at: 1,
 	host: "x86_64-linux",
+	id: $parent,
 	status: "finished",
 }
 let parent_data = $data | update children [{ id: $child }]
-tg --url $remote.url process put $child ($data | to json)
-tg --url $remote.url process put $parent ($parent_data | to json)
+tg --url $remote.url process put ($data | update id $child | to json)
+tg --url $remote.url process put ($parent_data | to json)
 tg --url $remote.url index
 
 for conflict in [true false] {
@@ -36,7 +37,7 @@ for conflict in [true false] {
 	}
 	tg --url $remote.url checkpoint wait --timeout 10s sync.put.store.process $watch | ignore
 	let local_data = if $conflict { $data } else { $data | reject children }
-	tg --url $local.url process put $parent ($local_data | to json)
+	tg --url $local.url process put ($local_data | to json)
 	tg --url $remote.url checkpoint unwatch sync.put.store.process $watch
 
 	# A conflict must fail before fetching the child, while a missing list can be completed.

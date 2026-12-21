@@ -166,11 +166,8 @@ export class Client {
 		return tryGetProcess(this, id, arg);
 	}
 
-	putProcess(
-		id: tg.Process.Id,
-		arg: tg.Process.Put.Arg,
-	): Promise<tg.Process.Put.Output> {
-		return putProcess(this, id, arg);
+	putProcess(arg: tg.Process.Put.Arg): Promise<tg.Process.Put.Output> {
+		return putProcess(this, arg);
 	}
 
 	tryReadProcessStdio(

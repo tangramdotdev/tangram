@@ -55,6 +55,7 @@ async fn process_location_survives_partial_and_finished_updates() {
 				"created_at": 1,
 				"finished_at": 2,
 				"host": "builtin",
+				"id": process.id,
 				"sandbox": tg::sandbox::Id::new(),
 				"status": "finished",
 			}))

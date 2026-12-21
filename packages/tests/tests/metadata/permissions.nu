@@ -35,8 +35,9 @@ let process_data = {
 	status: "finished",
 }
 
-tg --token $alice.token process put $child ($process_data | merge { children: [] } | to json)
-tg --token $alice.token process put $parent ($process_data | merge {
+tg --token $alice.token process put ($process_data | merge { children: [], id: $child } | to json)
+tg --token $alice.token process put ($process_data | merge {
+	id: $parent,
 	children: [
 		{
 			cached: false,

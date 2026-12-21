@@ -861,41 +861,30 @@ mod tests {
 	}
 
 	fn process(id: &tg::process::Id) -> tg::runner::control::Process {
-		let data = tg::process::Data {
+		tg::runner::control::Process {
 			cacheable: false,
 			checksum: tg::process::Checksum::default(),
-			children: None,
 			command: tg::Either::Right(tg::command::Id::new(b"command")),
+			command_permissions: std::collections::BTreeMap::new(),
 			created_at: 0,
 			creator: tg::Principal::Root,
 			debug: None,
-			error: None,
-			exit: None,
-			finished_at: None,
 			host: "host".to_owned(),
-			log: None,
-			output: None,
-			owner: tg::Principal::Root,
-			retry: false,
-			sandbox: None,
-			started_at: None,
-			status: tg::process::Status::Started,
-			stderr: tg::process::Stdio::default(),
-			stdin: tg::process::Stdio::default(),
-			stdout: tg::process::Stdio::default(),
-			tty: None,
-		};
-		tg::runner::control::Process {
-			command_permissions: std::collections::BTreeMap::new(),
-			data,
 			id: Some(id.clone()),
 			lease: tg::process::Lease::new(),
 			leases: Vec::new(),
 			link_parent: false,
 			name: tg::process::Name::default(),
 			open: Vec::new(),
+			owner: tg::Principal::Root,
 			parent: None,
+			retry: false,
+			sandbox: None,
+			stderr: tg::process::Stdio::default(),
+			stdin: tg::process::Stdio::default(),
+			stdout: tg::process::Stdio::default(),
 			token: None,
+			tty: None,
 		}
 	}
 

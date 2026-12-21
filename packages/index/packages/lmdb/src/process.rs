@@ -120,13 +120,7 @@ impl Index {
 	pub async fn try_get_cached_processes(
 		&self,
 		command: &tg::object::Id,
-	) -> tg::Result<
-		Vec<(
-			tg::process::Id,
-			tangram_index::process::Process,
-			tg::process::Data,
-		)>,
-	> {
+	) -> tg::Result<Vec<(tangram_index::process::Process, tg::process::Data)>> {
 		let request = tangram_index::read::Request::TryGetCachedProcesses {
 			command: command.clone(),
 		};
@@ -340,13 +334,7 @@ impl tangram_index::process::Index for Index {
 	async fn try_get_cached_processes(
 		&self,
 		command: &tg::object::Id,
-	) -> tg::Result<
-		Vec<(
-			tg::process::Id,
-			tangram_index::process::Process,
-			tg::process::Data,
-		)>,
-	> {
+	) -> tg::Result<Vec<(tangram_index::process::Process, tg::process::Data)>> {
 		self.try_get_cached_processes(command).await
 	}
 

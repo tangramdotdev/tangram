@@ -97,7 +97,7 @@ impl Component {
 			data.truncate(limit);
 			let item = data.last().unwrap();
 			Some(Cursor::V0 {
-				process: item.id.clone(),
+				process: item.data.id.clone(),
 				status: item.data.status,
 			})
 		} else {
@@ -175,7 +175,7 @@ impl Component {
 		let data = output
 			.data
 			.into_iter()
-			.filter_map(|(id, process, data)| {
+			.filter_map(|(process, data)| {
 				if process
 					.location
 					.as_ref()
@@ -186,7 +186,6 @@ impl Component {
 				let output = tg::process::get::Output {
 					availability: None,
 					data,
-					id,
 					location: Some(location.clone()),
 					metadata: None,
 					permissions: tg::authorization::permission::process::Set::empty(),
@@ -200,7 +199,7 @@ impl Component {
 			tg::authorization::permission::process::Permission::Node,
 		);
 		let args = data.iter().map(|output| {
-			tangram_server_core::verify::Arg::new(output.id.clone()).required(permission)
+			tangram_server_core::verify::Arg::new(output.data.id.clone()).required(permission)
 		});
 		let authorizations = session
 			.verify_batch(args)
@@ -417,12 +416,12 @@ fn item(output: tg::process::get::Output, expand: bool) -> tg::process::list::It
 		..Default::default()
 	};
 	let referent = tg::Referent {
-		node: output.id,
+		node: output.data.id,
 		options,
 	};
 	tg::Either::Right(referent)
 }
 
 fn item_key(output: &tg::process::get::Output) -> (String, tg::process::Id) {
-	(output.data.status.to_string(), output.id.clone())
+	(output.data.status.to_string(), output.data.id.clone())
 }

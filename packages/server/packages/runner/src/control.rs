@@ -918,28 +918,17 @@ impl Component {
 				return Ok(ControlFlow::Continue(error));
 			},
 		};
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote,
-			region,
-		});
 		let stream = stream
 			.map({
-				let session = session.clone();
 				move |result| {
 					let mut message = result?;
 					if let tg::runner::control::ServerMessage::Request(request) = &mut message
 						&& let tg::runner::control::ServerRequestArg::OfferBoot(arg) =
 							&mut request.arg
 						&& let Some(process) = &mut arg.process
+						&& !trusted
 					{
-						if !trusted {
-							process.command_permissions.clear();
-						}
-						session
-							.server
-							.components
-							.authorization
-							.update_process_children_locations(&mut process.data, &location);
+						process.command_permissions.clear();
 					}
 					Ok(message)
 				}

@@ -20,11 +20,10 @@ pub struct Output {}
 impl tg::Session {
 	pub async fn put_process(
 		&self,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 	) -> tg::Result<tg::process::put::Output> {
 		let method = http::Method::PUT;
-		let uri = format!("/processes/{id}");
+		let uri = "/processes";
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)

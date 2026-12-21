@@ -6,17 +6,12 @@ if TYPE_CHECKING:
     from tangram.client import Client
     from tangram.process import ProcessDataObject
 
-from typing import Any, NotRequired
+from typing import NotRequired
 
 from tangram.error import Error, ErrorData
-from tangram.http import Body, Request, percent_encode
+from tangram.http import Body, Request
 from tangram.location import Arg as LocationArg
 from tangram.location import ArgObject as LocationArgObject
-
-
-class KeywordOptions(TypedDict, total=False):
-    location: LocationArgObject | None
-    public: bool
 
 
 class Put:
@@ -29,34 +24,19 @@ class Put:
         pass
 
 
-async def put_process(
-    client: "Client",
-    id: str,
-    arg: "Put.Arg | ProcessDataObject | None" = None,
-    *,
-    data=None,
-    **options,
-) -> Put.Output:
-    arg_: dict[str, Any] = dict(arg or {})
-    if not arg_:
-        arg_ = {}
-    elif "data" not in arg_:
-        arg_ = {"data": arg_}
-    arg_ = {**arg_, **options}
-    if data is not None:
-        arg_["data"] = data
+async def put_process(client: "Client", arg: Put.Arg) -> Put.Output:
+    location = arg.get("location")
     body = Body.json(
         {
-            **arg_,
-            "data": arg_["data"],
+            **arg,
             "location": None
-            if arg_.get("location") is None
-            else LocationArg.to_data_string(arg_["location"]),
+            if location is None
+            else LocationArg.to_data_string(location),
         }
     )
     request = Request(
         "PUT",
-        f"/processes/{percent_encode(id)}",
+        "/processes",
         {"accept": "application/json", "content-type": "application/json"},
         body,
     )

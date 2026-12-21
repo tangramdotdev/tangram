@@ -89,7 +89,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 					tg::Either::Left(output) => {
 						let data = &output.data;
 						table.push(Row::new([
-							Cell::id(&output.id),
+							Cell::id(&data.id),
 							crate::print::outcome(data),
 							Cell::text(&data.host),
 							Cell::age(data.created_at),

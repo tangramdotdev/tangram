@@ -711,6 +711,7 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 			"created_at": 0,
 			"finished_at": 0,
 			"host": "test",
+			"id": id,
 			"log": log,
 			"status": "finished"
 		}))
@@ -722,7 +723,7 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 			location: None,
 			public: false,
 		};
-		session.put_process(id, arg).await?;
+		session.put_process(arg).await?;
 	}
 	let mut events = session.index(tg::index::Arg::default()).await?.boxed();
 	while let Some(event) = events.next().await {

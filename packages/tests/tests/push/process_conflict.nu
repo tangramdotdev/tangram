@@ -18,10 +18,11 @@ let data = {
 	exit: 0,
 	finished_at: 1,
 	host: "x86_64-linux",
+	id: $process,
 	status: "finished",
 }
-tg --url $remote.url --token $alice.token process put $process ($data | to json)
-tg process put $process ($data | upsert exit 1 | to json)
+tg --url $remote.url --token $alice.token process put ($data | to json)
+tg process put ($data | upsert exit 1 | to json)
 failure (tg push --eager $process | complete)
 let stored = tg --url $remote.url --token $alice.token process get $process | from json
 assert equal $stored.exit 0
@@ -31,6 +32,6 @@ failure (tg --url $remote.url --token $bob.token process get $process | complete
 let copy = server spawn --name copy --config {
 	remotes: { default: { token: $bob.token, url: $remote.url } },
 }
-tg process put $process ($data | to json)
+tg process put ($data | to json)
 success (tg push --eager $process | complete)
 success (tg --url $remote.url --token $bob.token process get $process | complete)

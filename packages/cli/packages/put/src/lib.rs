@@ -7,13 +7,15 @@ pub struct Args {
 	#[usage(long)]
 	pub bytes: bool,
 
+	/// Set the expected object ID.
 	#[usage(long)]
-	pub id: Option<tg::Either<tg::object::Id, tg::process::Id>>,
+	pub id: Option<tg::object::Id>,
 
 	pub input: Option<String>,
 
+	/// Set the object kind or use process to read process data as JSON.
 	#[usage(long, short)]
-	pub kind: Option<tg::object::Kind>,
+	pub kind: Option<tg::id::Kind>,
 
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
@@ -27,33 +29,30 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	let location = args.location;
-
-	match (args.id, args.kind) {
-		(id, kind) if id.is_none() || id.as_ref().is_some_and(tg::Either::is_left) => {
-			let args = tangram_cli_object::put::Args {
-				bytes: args.bytes,
-				id: id.map(tg::Either::unwrap_left),
-				input: args.input,
-				kind,
-				location: location.clone(),
-				print: args.print,
-				public: args.public,
-			};
-			tangram_cli_object::put::run(cli, args).await?;
-		},
-		(Some(tg::Either::Right(id)), None) => {
-			let args = tangram_cli_process::put::Args {
-				bytes: args.input,
-				id,
-				location,
-				public: args.public,
-			};
-			tangram_cli_process::put::run(cli, args).await?;
-		},
-		_ => {
-			return Err(tg::error!("invalid args"));
-		},
+	if args.kind == Some(tg::id::Kind::Process) {
+		if args.id.is_some() || args.bytes {
+			return Err(tg::error!(
+				"--kind process cannot be used with --id or --bytes"
+			));
+		}
+		let args = tangram_cli_process::put::Args {
+			data: args.input,
+			location: args.location,
+			public: args.public,
+		};
+		tangram_cli_process::put::run(cli, args).await?;
+	} else {
+		let kind = args.kind.map(tg::object::Kind::try_from).transpose()?;
+		let args = tangram_cli_object::put::Args {
+			bytes: args.bytes,
+			id: args.id,
+			input: args.input,
+			kind,
+			location: args.location,
+			print: args.print,
+			public: args.public,
+		};
+		tangram_cli_object::put::run(cli, args).await?;
 	}
 
 	Ok(())

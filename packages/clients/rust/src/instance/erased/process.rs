@@ -55,11 +55,10 @@ pub trait Process: Send + Sync + 'static {
 		arg: tg::process::get::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<tg::process::get::Output>>>;
 
-	fn put_process<'a>(
-		&'a self,
-		id: &'a tg::process::Id,
+	fn put_process(
+		&self,
 		arg: tg::process::put::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::process::put::Output>>;
+	) -> BoxFuture<'_, tg::Result<tg::process::put::Output>>;
 
 	fn try_cancel_process<'a>(
 		&'a self,
@@ -225,12 +224,11 @@ where
 		self.try_get_process(id, arg).boxed()
 	}
 
-	fn put_process<'a>(
-		&'a self,
-		id: &'a tg::process::Id,
+	fn put_process(
+		&self,
 		arg: tg::process::put::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::process::put::Output>> {
-		self.put_process(id, arg).boxed()
+	) -> BoxFuture<'_, tg::Result<tg::process::put::Output>> {
+		self.put_process(arg).boxed()
 	}
 
 	fn try_cancel_process<'a>(

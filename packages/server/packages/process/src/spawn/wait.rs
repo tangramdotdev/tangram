@@ -256,18 +256,16 @@ impl Component {
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
 		command: &tg::command::Id,
-		output: Option<Output>,
+		output: Output,
 		location: Option<&tg::Location>,
 		events: &tokio::sync::mpsc::UnboundedSender<Event>,
 		enqueue_stopper: Option<Stopper>,
 	) -> tg::Result<Option<(tg::process::spawn::Output, Option<tg::sandbox::Id>)>> {
 		let enqueue_stopper = enqueue_stopper.unwrap_or_default();
-		let candidate = output.as_ref().and_then(|output| output.id.clone());
-		let scheduled_sandbox = output.as_ref().and_then(|output| {
-			(output.sandbox_arg.is_some() && output.allocation.is_none())
-				.then(|| output.data.sandbox.clone())
-				.flatten()
-		});
+		let candidate = output.process.id.clone();
+		let scheduled_sandbox = (output.sandbox_arg.is_some() && output.allocation.is_none())
+			.then(|| output.process.sandbox.clone())
+			.flatten();
 		let (scheduler_sender, scheduler_receiver) = if scheduled_sandbox.is_some() {
 			let (sender, receiver) = tokio::sync::oneshot::channel();
 			(Some(sender), Some(receiver))
@@ -330,7 +328,7 @@ impl Component {
 							if let Some(output) = result? {
 								self.destroy_process_candidate_sandbox(
 									session,
-									output.data.sandbox.as_ref().ok_or_else(|| {
+									output.process.sandbox.as_ref().ok_or_else(|| {
 										tg::error!("the scheduled process has no sandbox")
 									})?,
 								)
@@ -359,7 +357,7 @@ impl Component {
 		let cache = cache.filter(|cache| {
 			output
 				.as_ref()
-				.is_none_or(|output| cache.process() != output.id.as_ref())
+				.is_none_or(|output| cache.process() != output.process.id.as_ref())
 		});
 		if let Some(cache) = cache {
 			// Return the cached process if no scheduler accepted the candidate's sandbox.
@@ -370,6 +368,7 @@ impl Component {
 
 			// Cancel the candidate, logging a failure, because the spawn already has the cached process.
 			let process = output
+				.process
 				.id
 				.clone()
 				.ok_or_else(|| tg::error!("expected the candidate process to have an id"))?;
@@ -377,7 +376,7 @@ impl Component {
 				.spawn_process_cancel_candidate(
 					session,
 					process.clone(),
-					output.lease,
+					Some(output.process.lease),
 					arg.location.clone(),
 				)
 				.await;
@@ -390,7 +389,7 @@ impl Component {
 		let Some(output) = output else {
 			return Ok(None);
 		};
-		let output = Self::spawn_process_local_output(output, None)?;
+		let output = Self::spawn_process_local_output(output)?;
 
 		Ok(Some((output, None)))
 	}
@@ -458,7 +457,7 @@ impl Component {
 						.sandbox
 						.clone()
 						.filter(|_| output.data.status.is_queued());
-					let mut output = Self::spawn_process_local_output(output, None)?;
+					let mut output = output.into_output()?;
 					if let Some(location) = location {
 						output.location = Some(location.clone());
 					}
@@ -584,23 +583,17 @@ impl Component {
 
 	pub(super) fn spawn_process_local_output(
 		output: Output,
-		outcome: Option<tg::process::outcome::Data>,
 	) -> tg::Result<tg::process::spawn::Output> {
-		let outcome = outcome.or(output.try_outcome()?);
-		let lease = if outcome.is_some() {
-			None
-		} else {
-			output.lease
-		};
 		let process = output
+			.process
 			.id
 			.ok_or_else(|| tg::error!("expected the process to have an id"))?;
 		let output = tg::process::spawn::Output {
-			cached: output.cached,
+			cached: false,
 			command: None,
-			lease,
+			lease: Some(output.process.lease),
 			location: Some(tg::Location::Local(tg::location::Local::default())),
-			outcome,
+			outcome: None,
 			process: tg::Either::Right(process),
 		};
 

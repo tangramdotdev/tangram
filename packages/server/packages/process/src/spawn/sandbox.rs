@@ -41,23 +41,15 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
-		mut output: Option<Output>,
+		mut output: Output,
 		mut scheduler_sender: Option<tokio::sync::oneshot::Sender<tg::scheduler::Id>>,
 		events: Option<&tokio::sync::mpsc::UnboundedSender<super::Event>>,
 		enqueue_stopper: Option<Stopper>,
 	) -> tg::Result<Option<Output>> {
-		let Some(process) = output.as_mut() else {
-			return Ok(output);
-		};
-		if process.cached || process.data.status.is_finished() {
-			return Ok(output);
-		}
-
 		match &arg.sandbox {
-			Some(tg::Either::Left(_)) if process.allocation.is_some() => {
-				let lease = tg::process::Lease::new();
+			Some(tg::Either::Left(_)) if output.allocation.is_some() => {
 				let NewSandboxOutput::Ready(ready_event) = self
-					.spawn_process_local_in_new_sandbox(session, process, lease, arg.public, None)
+					.spawn_process_local_in_new_sandbox(session, &mut output, arg.public, None)
 					.await?
 				else {
 					return Err(tg::error!("expected the sandbox to be ready"));
@@ -65,17 +57,18 @@ impl Component {
 				let connected_event = ready_event
 					.connected_event
 					.ok_or_else(|| tg::error!("expected the process to be connected"))?;
-				process.data.sandbox = Some(ready_event.sandbox);
-				Self::spawn_process_apply_connected(session, process, connected_event).await?;
+				output.process.sandbox = Some(ready_event.sandbox);
+				Self::spawn_process_apply_connected(session, &mut output, connected_event).await?;
 			},
 			Some(tg::Either::Left(_)) => {
-				let id = process
+				let id = output
+					.process
 					.id
 					.clone()
 					.ok_or_else(|| tg::error!("the scheduled process has no id"))?;
-				let lease = tg::process::Lease::new();
-				let sandbox = process
-					.data
+				let lease = output.process.lease;
+				let sandbox = output
+					.process
 					.sandbox
 					.clone()
 					.ok_or_else(|| tg::error!("the scheduled process has no sandbox"))?;
@@ -85,17 +78,16 @@ impl Component {
 					.sandbox
 					.subscribe_sandbox_connection(session, &sandbox)
 					.await?;
-				let output = self
+				let result = self
 					.spawn_process_local_in_new_sandbox(
 						session,
-						process,
-						lease,
+						&mut output,
 						arg.public,
 						enqueue_stopper,
 					)
 					.await?;
 				if matches!(
-					output,
+					result,
 					NewSandboxOutput::Cancelled | NewSandboxOutput::Declined
 				) {
 					return Ok(None);
@@ -103,7 +95,7 @@ impl Component {
 				let now = session.server.clock.unix_timestamp();
 				Self::cache_process_parent_permission(session, &id, now).await;
 				if let Some(sender) = scheduler_sender.take() {
-					let scheduler = process
+					let scheduler = output
 						.scheduler
 						.clone()
 						.ok_or_else(|| tg::error!("missing the scheduler"))?;
@@ -120,23 +112,22 @@ impl Component {
 					self.wait_process_start(session, &id, &sandbox, &mut sandbox_connection_future)
 						.await?;
 				}
-				process.lease = Some(lease);
 			},
 			Some(tg::Either::Right(_)) => {
 				let connected_event = self
 					.spawn_process_local_in_existing_sandbox(
 						session,
-						process,
+						&output,
 						arg.location.as_ref(),
 						arg.public,
 					)
 					.await?;
-				Self::spawn_process_apply_connected(session, process, connected_event).await?;
+				Self::spawn_process_apply_connected(session, &mut output, connected_event).await?;
 			},
 			None => return Err(tg::error!("expected the sandbox to be set")),
 		}
 
-		Ok(output)
+		Ok(Some(output))
 	}
 
 	async fn wait_process_start(
@@ -251,22 +242,18 @@ impl Component {
 		connected_event: tangram_server_runner_core::process::ConnectedEvent,
 	) -> tg::Result<()> {
 		let id = connected_event.process.node;
-		output.lease = Some(connected_event.lease);
+		output.process.lease = connected_event.lease;
 
 		let now = session.server.clock.unix_timestamp();
 		Self::cache_process_parent_permission(session, &id, now).await;
-		output.id = Some(id);
+		output.process.id = Some(id);
 
 		Ok(())
 	}
 
-	async fn spawn_process_runner_arg(
-		session: &Session,
-		output: &Output,
-		lease: tg::process::Lease,
-	) -> tg::Result<RunnerArg> {
+	async fn spawn_process_runner_arg(session: &Session, output: &Output) -> tg::Result<RunnerArg> {
 		// Verify the command without waiting for its objects to arrive.
-		let objects = output.data.command.objects();
+		let objects = output.process.command.objects();
 		let args = objects.iter().map(|object| {
 			tangram_server_core::verify::Arg::object_read(object.clone())
 				.search(false)
@@ -287,25 +274,8 @@ impl Component {
 			})
 			.collect();
 
-		// Create the process for the runner.
-		let data = output.data.clone();
-		let id = output.id.clone();
-		let name = output.name.clone();
-
-		let parent = output.parent.clone();
-		let token = output.process_token.clone();
-		let process = tg::runner::control::Process {
-			command_permissions,
-			data,
-			id,
-			lease,
-			leases: Vec::new(),
-			link_parent: output.link_parent,
-			name,
-			open: Vec::new(),
-			parent,
-			token,
-		};
+		let mut process = output.process.clone();
+		process.command_permissions = command_permissions;
 		Ok(RunnerArg {
 			authorizations,
 			process,
@@ -333,7 +303,7 @@ impl Component {
 		}
 	}
 
-	#[tracing::instrument(name = "process.spawn_existing", level = "debug", skip_all, fields(process = output.id.as_ref().map(ToString::to_string), sandbox = output.data.sandbox.as_ref().map(ToString::to_string)), err(level = "debug"))]
+	#[tracing::instrument(name = "process.spawn_existing", level = "debug", skip_all, fields(process = output.process.id.as_ref().map(ToString::to_string), sandbox = output.process.sandbox.as_ref().map(ToString::to_string)), err(level = "debug"))]
 	async fn spawn_process_local_in_existing_sandbox(
 		&self,
 		session: &Session,
@@ -341,17 +311,16 @@ impl Component {
 		location: Option<&tg::location::Arg>,
 		public: bool,
 	) -> tg::Result<tangram_server_runner_core::process::ConnectedEvent> {
-		let lease = tg::process::Lease::new();
-		let process = Self::spawn_process_runner_arg(session, output, lease).await?;
+		let process = Self::spawn_process_runner_arg(session, output).await?;
 		let sandbox = output
-			.data
+			.process
 			.sandbox
 			.clone()
 			.ok_or_else(|| tg::error!("the scheduled process has no sandbox"))?;
 
 		// Send the request to the sandbox's holder in a task when the spawn created the process's ID, so that a dropped spawn does not leave the process queued.
 		let component = self.clone();
-		let id = output.id.clone();
+		let id = output.process.id.clone();
 		let location = location.cloned();
 		let session = session.clone();
 		let request = async move {
@@ -367,7 +336,7 @@ impl Component {
 				.boxed()
 				.await
 		};
-		let connected_event = if let Some(id) = output.id.clone() {
+		let connected_event = if let Some(id) = output.process.id.clone() {
 			let task = tokio::spawn(request.instrument(tracing::Span::current()));
 			task.await
 				.map_err(|error| tg::error!(!error, process = %id, "the spawn task panicked"))??
@@ -440,7 +409,7 @@ impl Component {
 			match (result, id) {
 				(Ok(response), _) => response,
 				(Err(error), Some(id)) => {
-					let data = queued.data.clone().without_location();
+					let data = queued.to_data(id).without_location();
 					if let Err(error) = self
 						.finish_queued_process(&session.server, id, data, error.to_data_or_id(), 0)
 						.await
@@ -577,12 +546,11 @@ impl Component {
 		Ok(())
 	}
 
-	#[tracing::instrument(name = "process.spawn_new", level = "debug", skip_all, fields(process = output.id.as_ref().map(ToString::to_string), sandbox = output.data.sandbox.as_ref().map(ToString::to_string)), err(level = "debug"))]
+	#[tracing::instrument(name = "process.spawn_new", level = "debug", skip_all, fields(process = output.process.id.as_ref().map(ToString::to_string), sandbox = output.process.sandbox.as_ref().map(ToString::to_string)), err(level = "debug"))]
 	async fn spawn_process_local_in_new_sandbox(
 		&self,
 		session: &Session,
 		output: &mut Output,
-		lease: tg::process::Lease,
 		public: bool,
 		enqueue_stopper: Option<Stopper>,
 	) -> tg::Result<NewSandboxOutput> {
@@ -597,7 +565,7 @@ impl Component {
 		let RunnerArg {
 			authorizations,
 			process,
-		} = Self::spawn_process_runner_arg(session, output, lease).await?;
+		} = Self::spawn_process_runner_arg(session, output).await?;
 		if let Some(allocation) = output.allocation.take() {
 			let location = session.local_location(arg.location.as_ref())?;
 			let spawn_sandbox_task_arg = tangram_server_runner_core::sandbox::SpawnSandboxTaskArg {
@@ -652,7 +620,7 @@ impl Component {
 
 			Self::cache_accepted_command_permissions(
 				session,
-				output.id.as_ref(),
+				output.process.id.as_ref(),
 				&ready_event.sandbox,
 				authorizations,
 			)
@@ -661,7 +629,7 @@ impl Component {
 		}
 
 		let sandbox = output
-			.data
+			.process
 			.sandbox
 			.clone()
 			.ok_or_else(|| tg::error!("the scheduled process has no sandbox"))?;
@@ -738,7 +706,7 @@ impl Component {
 				return Err(tg::error!(
 					!error,
 					sandbox = %sandbox,
-					process = ?output.id,
+					process = ?output.process.id,
 					"failed to enqueue the sandbox"
 				));
 			},
@@ -769,7 +737,7 @@ impl Component {
 		output.scheduler = Some(scheduler);
 		Self::cache_accepted_command_permissions(
 			session,
-			output.id.as_ref(),
+			output.process.id.as_ref(),
 			&sandbox,
 			authorizations,
 		)

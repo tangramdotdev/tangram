@@ -6,11 +6,8 @@ use {
 /// Put a process.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	#[usage(index = 2)]
-	pub bytes: Option<String>,
-
-	#[usage(index = 1)]
-	pub id: tg::process::Id,
+	/// The process data as JSON. Defaults to stdin.
+	pub data: Option<String>,
 
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
@@ -22,29 +19,30 @@ pub struct Args {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
-	let bytes = if let Some(bytes) = args.bytes {
-		bytes
+	let data = if let Some(data) = args.data {
+		data
 	} else {
-		let mut bytes = String::new();
+		let mut data = String::new();
 		StreamReader::new(
 			tangram_util::io::stdin()
 				.map_err(|error| tg::error!(!error, "failed to open stdin"))?,
 		)
-		.read_to_string(&mut bytes)
+		.read_to_string(&mut data)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to read stdin"))?;
-		bytes
+		data
 	};
-	let data = serde_json::from_str(&bytes)
+	let data: tg::process::Data = serde_json::from_str(&data)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
+	let id = data.id.clone();
 	let arg = tg::process::put::Arg {
 		data,
 		location: args.location.get(),
 		public: args.public,
 	};
 	client
-		.put_process(&args.id, arg)
+		.put_process(arg)
 		.await
-		.map_err(|error| tg::error!(!error, id = %args.id, "failed to put the process"))?;
+		.map_err(|error| tg::error!(!error, %id, "failed to put the process"))?;
 	Ok(())
 }

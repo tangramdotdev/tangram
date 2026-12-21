@@ -32,7 +32,7 @@ tg --url $source.url push $parent --process-children --process-command-objects -
 tg --url $remote.url index
 
 # A later server has only the parent process node.
-tg --url $source.url get $parent | tg --url $later.url put --id $parent | referent node
+tg --url $source.url get $parent | tg --url $later.url put --kind process
 tg --url $later.url index
 
 # The remote already stores both processes, so the push reports them as skipped.

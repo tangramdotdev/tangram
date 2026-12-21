@@ -17,8 +17,9 @@ let process_data = {
 	sandbox: "sbx_00041061050r3gg28a1c60t3gf20",
 	status: "finished",
 }
-let child_data = $process_data | merge { children: [] }
+let child_data = $process_data | merge { children: [], id: $child }
 let parent_data = $process_data | merge {
+	id: $parent,
 	children: [
 		{
 			cached: false,
@@ -27,8 +28,8 @@ let parent_data = $process_data | merge {
 	],
 }
 
-tg --token $alice.token process put $child ($child_data | to json)
-tg --token $alice.token process put $parent ($parent_data | to json)
+tg --token $alice.token process put ($child_data | to json)
+tg --token $alice.token process put ($parent_data | to json)
 
 # These explicit grants imply a non-expiring process_subtree grant on the parent.
 tg --token $alice.token grant $eve.user.id process_node $parent | ignore
@@ -47,8 +48,8 @@ tg --token $alice.token index --database
 advance_time $local 2hr
 
 # Restore the same graph without restoring the revoked grant.
-tg --token $alice.token process put $child ($child_data | to json)
-tg --token $alice.token process put $parent ($parent_data | to json)
+tg --token $alice.token process put ($child_data | to json)
+tg --token $alice.token process put ($parent_data | to json)
 tg --token $alice.token index --database
 
 let metadata = tg --token $eve.token metadata $parent | from json

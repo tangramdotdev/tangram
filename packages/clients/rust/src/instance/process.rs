@@ -150,7 +150,6 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 
 	fn put_process(
 		&self,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 	) -> impl Future<Output = tg::Result<tg::process::put::Output>> + Send;
 
@@ -414,10 +413,9 @@ impl tg::instance::Process for tg::Client {
 
 	async fn put_process(
 		&self,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 	) -> tg::Result<tg::process::put::Output> {
-		self.session(&self.context).put_process(id, arg).await
+		self.session(&self.context).put_process(arg).await
 	}
 
 	async fn try_cancel_process(

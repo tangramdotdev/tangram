@@ -56,7 +56,8 @@ async fn control_early_finish() -> tg::Result<()> {
 		let finish_watch = server
 			.watch_checkpoint(None, "process.control.finish", serde_json::json!({}))
 			.await?;
-		let finished = finished_data(finished, &parent);
+		let mut finished = finished_data(finished, &parent);
+		finished.id = tg::process::Id::new();
 		let finish = tg::process::control::ClientRequestArg::Finish(
 			tg::process::control::FinishClientRequestArg {
 				data: finished.clone(),
@@ -70,7 +71,7 @@ async fn control_early_finish() -> tg::Result<()> {
 		let message = tg::process::control::ClientMessage::Request(request);
 		let start = start(&parent, &finished)?;
 		let client = server.client()?;
-		let id = tg::process::Id::new();
+		let id = finished.id.clone();
 		let pending = tokio::spawn({
 			let id = id.clone();
 			let data = started_data(&finished);
@@ -146,9 +147,9 @@ async fn control_early_finish() -> tg::Result<()> {
 /// A process log reader can follow output as the log grows.
 #[tokio::test]
 async fn log_growing() -> tg::Result<()> {
-	let (server, parent, finished) = finished_process().await?;
+	let (server, parent, mut finished) = finished_process().await?;
 	for added in [46, 96] {
-		let (control, id, token) = start_process(&server, &parent, &finished).await?;
+		let (control, id, token) = start_process(&server, &parent, &mut finished).await?;
 		let mut control = control;
 		write(
 			&server,
@@ -210,8 +211,8 @@ async fn log_growing() -> tg::Result<()> {
 /// A process log stream resumes after its connection is interrupted.
 #[tokio::test]
 async fn log_reconnect() -> tg::Result<()> {
-	let (server, parent, finished) = finished_process().await?;
-	let (mut control, id, token) = start_process(&server, &parent, &finished).await?;
+	let (server, parent, mut finished) = finished_process().await?;
+	let (mut control, id, token) = start_process(&server, &parent, &mut finished).await?;
 	let id_string = id.to_string();
 	let stdout = tg::process::stdio::Stream::Stdout;
 	let stderr = tg::process::stdio::Stream::Stderr;
@@ -262,11 +263,11 @@ async fn log_reconnect() -> tg::Result<()> {
 /// Process log chunks are returned in stream order.
 #[tokio::test]
 async fn log_reordered() -> tg::Result<()> {
-	let (server, parent, finished) = finished_process().await?;
+	let (server, parent, mut finished) = finished_process().await?;
 	let stdout = tg::process::stdio::Stream::Stdout;
 	let stderr = tg::process::stdio::Stream::Stderr;
 	for last in [stdout, stderr] {
-		let (mut control, id, token) = start_process(&server, &parent, &finished).await?;
+		let (mut control, id, token) = start_process(&server, &parent, &mut finished).await?;
 		let id_string = id.to_string();
 
 		// Replay the last chunk before the missing initial and middle chunks.
@@ -560,9 +561,10 @@ async fn finished_process() -> tg::Result<(Server, tg::process::Id, tg::process:
 async fn start_process(
 	server: &Server,
 	parent: &tg::process::Id,
-	finished: &tg::process::Data,
+	finished: &mut tg::process::Data,
 ) -> tg::Result<(Control, tg::process::Id, String)> {
 	let id = tg::process::Id::new();
+	finished.id = id.clone();
 	let start = start(parent, finished)?;
 	let (control, header) = Control::connect(
 		server.client()?,

@@ -90,14 +90,9 @@ impl tg::instance::Process for Session {
 
 	async fn put_process(
 		&self,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 	) -> tg::Result<tg::process::put::Output> {
-		self.server
-			.components
-			.process
-			.put_process(self, id, arg)
-			.await
+		self.server.components.process.put_process(self, arg).await
 	}
 
 	async fn try_cancel_process(

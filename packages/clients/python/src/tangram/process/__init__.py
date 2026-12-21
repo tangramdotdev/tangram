@@ -130,6 +130,7 @@ class ProcessDataObject(TypedDict):
     exit: NotRequired[int | None]
     finished_at: NotRequired[int | float | None]
     host: str
+    id: str
     log: NotRequired[str | None]
     output: NotRequired[ValueData]
     owner: NotRequired[str]
@@ -1105,7 +1106,11 @@ class State:
             )
         }
         state.update(
-            {key: data[key] for key in ("created_at", "host", "status") if key in data}
+            {
+                key: data[key]
+                for key in ("created_at", "host", "id", "status")
+                if key in data
+            }
         )
         state.update({key: (data.get(key) or False) for key in ("cacheable", "retry")})
         state.update(
@@ -1138,7 +1143,7 @@ class State:
         data.update(
             {
                 key: state[key]
-                for key in ("created_at", "host", "status")
+                for key in ("created_at", "host", "id", "status")
                 if key in state
             }
         )

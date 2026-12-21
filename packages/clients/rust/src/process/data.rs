@@ -63,6 +63,9 @@ pub struct Data {
 	#[tangram_serialize(id = 9)]
 	pub host: String,
 
+	#[tangram_serialize(id = 22)]
+	pub id: tg::process::Id,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 10, skip_serializing_if = "Option::is_none")]
 	pub log: Option<tg::blob::Id>,
@@ -142,6 +145,13 @@ pub struct Child {
 }
 
 impl Data {
+	pub fn validate_id(&self, id: &tg::process::Id) -> tg::Result<()> {
+		if self.id != *id {
+			return Err(tg::error!(%id, actual = %self.id, "the process data has the wrong id"));
+		}
+		Ok(())
+	}
+
 	#[must_use]
 	pub fn without_location(mut self) -> Self {
 		self.command = self

@@ -38,6 +38,7 @@ mod tests {
 			exit: Some(0),
 			finished_at: Some(3),
 			host: "host".repeat(1_000),
+			id: tg::process::Id::new(),
 			log: None,
 			output: Some(tg::value::Data::String("output".repeat(10_000))),
 			owner: tg::Principal::Root,
