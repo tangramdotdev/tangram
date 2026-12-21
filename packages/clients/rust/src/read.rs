@@ -13,6 +13,10 @@ use {
 #[serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
+	/// The ancestors in order from the root, excluding the target.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub ancestors: Vec<tg::object::Id>,
+
 	pub blob: tg::blob::Id,
 
 	#[serde(default, flatten, skip_serializing_if = "is_default")]
@@ -152,6 +156,7 @@ impl Arg {
 	#[must_use]
 	pub fn with_blob(blob: tg::blob::Id) -> Self {
 		Self {
+			ancestors: Vec::new(),
 			blob,
 			options: tg::read::Options::default(),
 		}

@@ -18,7 +18,18 @@ struct Loader {
 }
 
 impl Component {
-	pub(crate) async fn reader(&self, session: &Session, blob: tg::Blob) -> tg::Result<Reader> {
+	pub(crate) async fn reader(
+		&self,
+		session: &Session,
+		blob: tg::Blob,
+		ancestors: &[tg::object::Id],
+	) -> tg::Result<Reader> {
+		let ancestors =
+			if ancestors.len() <= session.server.config.verification.permissions.max_ancestors {
+				ancestors
+			} else {
+				&[]
+			};
 		let id = blob.id();
 		let checkout_pointer = if session.server.checkouts_enabled() {
 			let arg = tangram_server_core::cache::object::get::Arg {
@@ -43,7 +54,11 @@ impl Component {
 			);
 			let resource = tg::Referent::with_node(tg::object::Id::from(id.clone()));
 			let authorized = session
-				.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
+				.verify(
+					tangram_server_core::verify::Arg::new(resource)
+						.ancestors(ancestors.to_vec())
+						.required(permission),
+				)
 				.await?
 				.permissions
 				.contains(permission);
@@ -67,6 +82,13 @@ impl Component {
 				.map_err(|error| tg::error!(!error, %id, "failed to create the file reader"))?;
 			Reader::File(reader)
 		} else {
+			if !ancestors.is_empty() {
+				let arg = tg::object::get::Arg {
+					ancestors: ancestors.to_vec(),
+					..Default::default()
+				};
+				blob.load_with_arg_with_instance(session, arg).await?;
+			}
 			let length = blob
 				.length_with_instance(session)
 				.await

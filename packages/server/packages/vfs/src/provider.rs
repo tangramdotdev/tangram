@@ -1860,6 +1860,7 @@ impl Provider {
 			size: None,
 		};
 		let arg = tg::read::Arg {
+			ancestors: Vec::new(),
 			blob: file_handle.blob.clone(),
 			options,
 		};

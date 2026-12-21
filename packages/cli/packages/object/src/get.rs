@@ -56,6 +56,7 @@ pub async fn run_inner(
 
 	if options.bytes {
 		let arg = tg::object::get::Arg {
+			ancestors: Vec::new(),
 			availability: options.availability,
 			location: location.clone(),
 			metadata: options.metadata,

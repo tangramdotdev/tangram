@@ -12,6 +12,7 @@ use {
 	},
 };
 
+mod ancestors;
 mod batch;
 mod cache;
 mod delegation;
@@ -35,6 +36,7 @@ struct Authorization {
 
 #[derive(Clone)]
 struct Item {
+	ancestors: Vec<tg::object::Id>,
 	error: Option<tg::Error>,
 	exhausted: bool,
 	grants: Vec<tg::authorization::Grant>,
@@ -725,6 +727,7 @@ impl Component {
 impl Item {
 	fn new(arg: Arg, principal: tg::Principal) -> tg::Result<Self> {
 		let Arg {
+			ancestors,
 			ignore_sync_errors,
 			optional,
 			required,
@@ -754,6 +757,7 @@ impl Item {
 		let storage =
 			storage.unwrap_or_else(|| tangram_server_core::verify::empty_storage(requested));
 		let mut item = Self {
+			ancestors,
 			error: None,
 			exhausted: false,
 			grants: Vec::new(),
