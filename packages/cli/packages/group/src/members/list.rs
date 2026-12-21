@@ -39,6 +39,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	// List the group members.
 	let client = cli.client().await?;
+	args.print.pagination.previous = args.cursor.is_some();
 	let arg = tg::group::members::list::Arg {
 		cursor: args.cursor,
 		limit: args.limit,
@@ -55,6 +56,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	if args.print.raw {
 		return Cli::print_raw(&output).await;
 	}
+	args.print.pagination.next = output.cursor.is_some();
 	cli.print_table(&output.items, args.print, |items| {
 		let mut table = Table::new(["Member"]);
 		for member in items {
@@ -63,8 +65,5 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		Ok(table)
 	})
 	.await?;
-	if let Some(cursor) = output.cursor {
-		cli.print_info_message(&format!("Next cursor: {cursor}"));
-	}
 	Ok(())
 }

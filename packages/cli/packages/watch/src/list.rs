@@ -38,6 +38,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		),
 		None => None,
 	};
+	args.print.pagination.previous = args.cursor.is_some();
 	let arg = tg::watch::list::Arg {
 		cursor: args.cursor,
 		limit: args.limit,
@@ -54,11 +55,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	if args.print.raw {
 		return Cli::print_raw(&output).await;
 	}
+	args.print.pagination.next = output.cursor.is_some();
 	cli.print_resources(&output.items, args.print, &["id", "path"])
 		.await?;
-	if let Some(cursor) = output.cursor {
-		cli.print_info_message(&format!("Next cursor: {cursor}"));
-	}
 
 	Ok(())
 }

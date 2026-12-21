@@ -17,7 +17,7 @@ assert equal $remaining.id ($expected | skip 1)
 let flat = tg --no-quiet --url $local.url sandbox list --limit 1 | complete
 success $flat
 assert equal ($flat.stdout | from json | get id) ($expected | first 1)
-assert ($flat.stderr | str contains $first.cursor) "the info message should include the cursor"
+assert equal $flat.stderr ""
 let scoped = tg --url $local.url sandbox list --local --all --limit 1 | from json
 assert equal $scoped.id ($local_ids | sort)
 for cursor in ["!" "eyJ2ZXJzaW9uIjoiVjEifQ"] {

@@ -47,6 +47,9 @@ pub struct Options {
 	#[usage(long, conflicts = "--table")]
 	pub json: bool,
 
+	#[usage(skip)]
+	pub pagination: Pagination,
+
 	/// Print the complete response as JSON, with one line per stream item.
 	#[usage(long, conflicts = ["--blobs", "--compact", "--depth", "--json", "--pretty", "--print", "--table"])]
 	pub raw: bool,
@@ -60,6 +63,12 @@ pub struct Options {
 	/// Print a human-readable table.
 	#[usage(long)]
 	pub table: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pagination {
+	pub next: bool,
+	pub previous: bool,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -133,7 +142,7 @@ impl Options {
 	}
 
 	fn render(&self, table: Table) -> String {
-		table.render(color(), self.style.pretty, width())
+		table.render(color(), self.style.pretty, width(), self.pagination)
 	}
 
 	pub fn validate_table(&self) -> tg::Result<()> {
@@ -427,7 +436,11 @@ impl Cli {
 				let widths = indices.iter().map(|&i| columns[i].1).collect();
 				let layout = table::Layout::new(widths, color(), width());
 				stdout
-					.write_all(layout.start(Some(&header)).as_bytes())
+					.write_all(
+						layout
+							.start(Some(&header), options.pagination.previous)
+							.as_bytes(),
+					)
 					.await
 					.map_err(write_error)?;
 				while let Some(value) = stream.try_next().await? {
@@ -441,7 +454,7 @@ impl Cli {
 					stdout.flush().await.map_err(write_error)?;
 				}
 				stdout
-					.write_all(layout.end().as_bytes())
+					.write_all(layout.end(options.pagination.next).as_bytes())
 					.await
 					.map_err(write_error)?;
 			},

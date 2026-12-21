@@ -28,7 +28,7 @@ def check_pages [args: list<string>] {
 	let flat = tg --no-quiet ...$args --limit 1 | complete
 	success $flat
 	assert equal ($flat.stdout | from json) ($rows | first 1)
-	assert ($flat.stderr | str contains $first.cursor) "the info message should include the cursor"
+	assert equal $flat.stderr ""
 	let all = tg --no-quiet ...$args --all --limit 1 | complete
 	success $all
 	assert equal $all.stderr ""
