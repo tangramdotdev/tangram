@@ -65,6 +65,8 @@ async def try_get_process(
     elif response.status < 200 or response.status >= 300:
         raise Error.from_data(cast(ErrorData, await response.json()))
     output = cast(WireOutput, await response.json())
+    if output["data"].get("id") != id:
+        raise ValueError("the process data has the wrong id")
     location = output.get("location")
     if isinstance(location, str):
         output["location"] = Location.from_data_string(location)
