@@ -259,6 +259,7 @@ async fn read(
 			object
 		} else {
 			let arg = tg::object::get::Arg {
+				ancestors: state.ancestors(),
 				..Default::default()
 			};
 			let output = session
@@ -268,9 +269,10 @@ async fn read(
 
 			let data = tg::blob::Data::deserialize(output.bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the blob"))?;
-			let object = tg::blob::Object::try_from_data(data)
-				.map_err(|error| tg::error!(!error, "failed to create the blob object"))?;
-			let object = Arc::new(object);
+			let object = state
+				.decode(data.into())
+				.map_err(|error| tg::error!(!error, "failed to create the blob object"))?
+				.unwrap_blob();
 			if object.is_branch() {
 				state.set_object(object.clone());
 			}

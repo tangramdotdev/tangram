@@ -8,7 +8,7 @@ pub use self::{
 	kind::Kind,
 	metadata::Metadata,
 	object::Object,
-	state::State,
+	state::{Ancestor, State},
 	storage::Storage,
 	visit::{Visitor, visit},
 };

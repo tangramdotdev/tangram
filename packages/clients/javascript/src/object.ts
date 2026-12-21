@@ -99,6 +99,21 @@ export namespace Object {
 		#stored: boolean;
 		#storePromise: Promise<void> | null;
 
+		static withIdAndAncestors(
+			id: tg.Object.Id,
+			ancestors: ReadonlyArray<tg.Object.Id>,
+		): tg.Object {
+			let object = tg.Object.withId(id);
+			let state = object.state;
+			for (let id of ancestors) {
+				state.#ancestor = globalThis.Object.freeze({
+					id,
+					parent: state.#ancestor,
+				});
+			}
+			return object;
+		}
+
 		constructor(arg: tg.Object.State.ConstructorArg) {
 			this.#id = arg.id ?? null;
 			this.#loadPromise = null;

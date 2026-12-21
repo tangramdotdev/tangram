@@ -123,6 +123,7 @@ async fn load(
 		output
 	} else {
 		let arg = tg::module::load::Arg {
+			ancestors: graphs.ancestry.ancestors(&module),
 			language: Some(language),
 			module: module.clone(),
 		};
@@ -185,6 +186,7 @@ async fn resolve(
 	}
 
 	let arg = tg::module::resolve::Arg {
+		ancestors: referrer.map_or_else(Vec::new, |module| graphs.ancestry.ancestors(module)),
 		referrer: referrer.cloned(),
 		import: import.clone(),
 	};
@@ -197,6 +199,7 @@ async fn resolve(
 		)
 	})?;
 
+	graphs.ancestry.remember(&output);
 	Ok(output.module)
 }
 

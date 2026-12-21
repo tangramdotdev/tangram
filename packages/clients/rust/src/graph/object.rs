@@ -2,7 +2,7 @@ use {
 	super::Data,
 	crate::prelude::*,
 	num::ToPrimitive as _,
-	std::{collections::BTreeMap, path::PathBuf},
+	std::{collections::BTreeMap, path::PathBuf, sync::Arc},
 };
 
 #[cfg(test)]
@@ -579,6 +579,21 @@ where
 	T: TryFrom<tg::Object, Error = E>,
 	E: std::error::Error + Send + Sync + 'static,
 {
+	pub fn try_from_data_with_ancestor<U>(
+		data: tg::graph::data::Edge<U>,
+		ancestor: Option<Arc<tg::object::Ancestor>>,
+	) -> tg::Result<Self>
+	where
+		U: Into<tg::object::Id>,
+		T: Clone + Into<tg::Object>,
+	{
+		let edge = Self::try_from_data(data)?;
+		if let Some(child) = edge.children().first() {
+			child.state().set_ancestor(ancestor);
+		}
+		Ok(edge)
+	}
+
 	pub fn try_from_data<U>(data: tg::graph::data::Edge<U>) -> tg::Result<Self>
 	where
 		U: Into<tg::object::Id>,

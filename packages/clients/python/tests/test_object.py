@@ -82,3 +82,17 @@ class ObjectTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(file, tg.File)
         await file.read(client=client)
         self.assertEqual(reads, [["gph_root", "gph_leaf"]])
+
+    async def test_regenerated_module_object_ancestors(self):
+        client = Client()
+        ancestors = ["dir_root", "gph_parent"]
+        object_ = tg.Object.with_id("blb_leaf", ancestors=ancestors)
+
+        async def get_object(id, **options):
+            self.assertEqual(id, "blb_leaf")
+            self.assertEqual(options["ancestors"], ancestors)
+            return {"data": {"kind": "blob", "value": {"bytes": ""}}, "permissions": []}
+
+        client.get_object = get_object
+        await object_.children(client)
+        self.assertEqual(object_.id, "blb_leaf")
