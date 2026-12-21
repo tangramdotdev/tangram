@@ -15,3 +15,21 @@ assert equal (tg get --raw --metadata --availability $id | from json) $full
 failure (tg get --fields id $id | complete)
 failure (tg object get --fields bytes $id | complete)
 failure (tg object get --bytes --raw $id | complete)
+
+# Both commands print TGON by default and keep serialized bytes separate.
+let tgon = tg object get $id
+assert ($tgon | str starts-with "tg.file(")
+assert equal (tg object get --print=tgon $id) $tgon
+assert equal (tg get $id) $tgon
+assert equal (tg get --print=tgon $id) $tgon
+assert equal (tg get --bytes $id | into binary) $bytes
+for flag in [--json --print=json --table --print=string] {
+	failure (tg object get $flag $id | complete)
+	failure (tg get $flag $id | complete)
+}
+for flag in [--blobs --compact --depth=1 --json --pretty --print=tgon --raw --table] {
+	failure (tg object get --bytes $flag $id | complete)
+	failure (tg get --bytes $flag $id | complete)
+}
+failure (tg object get --raw --print=tgon $id | complete)
+failure (tg get --raw --print=tgon $id | complete)

@@ -1,11 +1,17 @@
 use {
-	tangram_cli_core::Cli, tangram_client::prelude::*, tokio::io::AsyncWriteExt as _,
+	tangram_cli_core::{Cli, print},
+	tangram_client::prelude::*,
+	tokio::io::AsyncWriteExt as _,
 	usage_rs as usage,
 };
 
-/// Get an object.
+/// Print an object as TGON, its serialized bytes, or the complete client response.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	/// Print the object as TGON (the default).
+	#[usage(long = "print", value_enum, value_name = "FORMAT", conflicts = ["--bytes", "--raw"])]
+	pub format: Option<Format>,
+
 	#[usage(flatten)]
 	pub options: Options,
 
@@ -19,9 +25,17 @@ pub struct Options {
 	#[usage(long)]
 	pub availability: bool,
 
-	/// Get the object's raw bytes.
-	#[usage(long, conflicts = "--raw")]
+	/// Include blob contents in TGON.
+	#[usage(long)]
+	pub blobs: bool,
+
+	/// Write the serialized object bytes to stdout.
+	#[usage(long, conflicts = ["--blobs", "--compact", "--depth", "--pretty", "--raw"])]
 	pub bytes: bool,
+
+	/// Set the depth of objects to load for TGON.
+	#[usage(long)]
+	pub depth: Option<print::Depth>,
 
 	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
@@ -30,8 +44,17 @@ pub struct Options {
 	#[usage(long)]
 	pub metadata: bool,
 
+	/// Print the complete client response as JSON.
+	#[usage(long, conflicts = ["--blobs", "--compact", "--depth", "--pretty"])]
+	pub raw: bool,
+
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub style: print::Style,
+}
+
+#[derive(Clone, Copy, Debug, usage::ValueEnum)]
+pub enum Format {
+	Tgon,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
@@ -51,13 +74,13 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 pub async fn run_inner(
 	cli: &mut Cli,
 	object: tg::Referent<tg::object::Id>,
-	mut options: Options,
+	options: Options,
 ) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let id = object.node.clone();
 	let location = options.locations.get_for_options(&object);
 
-	if options.bytes || options.print.raw {
+	if options.bytes || options.raw {
 		let arg = tg::object::get::Arg {
 			ancestors: Vec::new(),
 			availability: options.availability,
@@ -69,7 +92,7 @@ pub async fn run_inner(
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to get the object"))?
 			.ok_or_else(|| tg::error!(%id, "failed to find the object"))?;
-		if options.print.raw {
+		if options.raw {
 			return Cli::print_raw(&output).await;
 		}
 		if let Some(metadata) = output.metadata {
@@ -89,10 +112,6 @@ pub async fn run_inner(
 		return Ok(());
 	}
 	let object = tg::Object::with_id(object.node);
-	options
-		.print
-		.depth
-		.get_or_insert(tangram_cli_core::print::Depth::Finite(1));
 	if options.metadata {
 		let options_ = tg::object::metadata::Options {
 			location: location.clone(),
@@ -118,7 +137,13 @@ pub async fn run_inner(
 		cli.print_info_message(&availability);
 	}
 	let value = tg::Value::Object(object);
-	cli.print_value(&value, options.print, options.locations.get())
+	let print = print::Options {
+		blobs: options.blobs,
+		depth: Some(options.depth.unwrap_or(print::Depth::Finite(1))),
+		style: options.style,
+		..Default::default()
+	};
+	cli.print_value(&value, print, options.locations.get())
 		.await?;
 	Ok(())
 }

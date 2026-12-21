@@ -1,5 +1,8 @@
 use {
-	tangram_cli_core::{Cli, print::selection},
+	tangram_cli_core::{
+		Cli,
+		print::{Format, selection},
+	},
 	tangram_client::prelude::*,
 	usage_rs as usage,
 };
@@ -12,8 +15,8 @@ pub struct Args {
 	/// Get the availability.
 	#[usage(long)]
 	pub availability: bool,
-	/// Get the object's raw bytes.
-	#[usage(long, conflicts = "--raw")]
+	/// Write the serialized bytes of an object to stdout.
+	#[usage(long, conflicts = ["--blobs", "--compact", "--depth", "--json", "--pretty", "--print", "--raw", "--table"])]
 	pub bytes: bool,
 	/// Only use cached remote results. Do not fetch from remotes.
 	#[usage(long)]
@@ -28,7 +31,7 @@ pub struct Args {
 	pub reference: tg::Reference,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::get::Args,
+	pub selection: selection::get::Args,
 	#[usage(flatten)]
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 }
@@ -83,18 +86,12 @@ pub(crate) async fn print_get_output(
 		_ => (),
 	}
 
-	if kind.is_some_and(|kind| {
-		matches!(
-			kind,
-			tg::id::Kind::Blob
-				| tg::id::Kind::Directory
-				| tg::id::Kind::File
-				| tg::id::Kind::Symlink
-				| tg::id::Kind::Graph
-				| tg::id::Kind::Command
-				| tg::id::Kind::Error
-		)
-	}) {
+	if kind.is_some_and(|kind| kind.is_object()) {
+		if !print.raw && !matches!(print.format(), None | Some(Format::Tgon)) {
+			return Err(tg::error!(
+				"expected --print=tgon, --bytes or --raw for an object"
+			));
+		}
 		let object = output
 			.referent
 			.try_map::<tg::object::Id, _>(|node| match node {
@@ -103,14 +100,20 @@ pub(crate) async fn print_get_output(
 			})?;
 		let options = tangram_cli_object::get::Options {
 			availability: args.availability,
+			blobs: print.blobs,
 			bytes: args.bytes,
+			depth: print.depth,
 			locations: args.locations,
 			metadata: args.metadata,
-			print,
+			raw: print.raw,
+			style: print.style,
 		};
 		tangram_cli_object::get::run_inner(cli, object, options).await?;
 
 		return Ok(());
+	}
+	if args.bytes {
+		return Err(tg::error!("--bytes requires an object"));
 	}
 	if kind == Some(tg::id::Kind::Process) {
 		let process = output
@@ -236,7 +239,7 @@ pub(crate) async fn print_get_output(
 					locations,
 					print,
 					sandbox,
-					selection: tangram_cli_core::print::selection::sandbox::Args::default(),
+					selection: selection::sandbox::Args::default(),
 					time_to_live: args.time_to_live,
 				};
 				tangram_cli_sandbox::get::run(cli, args).await?;
