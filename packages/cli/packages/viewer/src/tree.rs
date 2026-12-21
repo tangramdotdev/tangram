@@ -1584,7 +1584,7 @@ impl Tree {
 
 		// Get the children of this group.
 		let mut children = output
-			.data
+			.items
 			.into_iter()
 			.filter_map(|item| {
 				let tg::list::Item {

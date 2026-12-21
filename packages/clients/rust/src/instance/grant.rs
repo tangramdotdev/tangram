@@ -34,7 +34,7 @@ pub trait Grant: Clone + Unpin + Send + Sync + 'static {
 				let Some(page) = self.list_grants(arg.clone()).await? else {
 					return Ok(None);
 				};
-				output.data.extend(page.data);
+				output.items.extend(page.items);
 				output.cursor = page.cursor;
 			}
 			Ok(Some(output))

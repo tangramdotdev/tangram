@@ -150,7 +150,7 @@ pub trait Instance:
 			while let Some(cursor) = output.cursor.take() {
 				arg.cursor = Some(cursor);
 				let page = self.list(arg.clone()).await?;
-				output.data.extend(page.data);
+				output.items.extend(page.items);
 				output.cursor = page.cursor;
 			}
 			Ok(output)
@@ -170,7 +170,7 @@ pub trait Instance:
 			while let Some(cursor) = output.cursor.take() {
 				arg.cursor = Some(cursor);
 				let page = self.match_(arg.clone()).await?;
-				output.data.extend(page.data);
+				output.items.extend(page.items);
 				output.cursor = page.cursor;
 			}
 			Ok(output)

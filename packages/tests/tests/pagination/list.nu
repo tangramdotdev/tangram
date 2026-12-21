@@ -3,34 +3,34 @@ use ../../util/test.nu *
 # Every listing uses the same page, collection, and CLI output contract.
 def check_pages [args: list<string>] {
 	let expected = tg ...$args --limit 1000 --verbose | from json
-	assert (($expected.data | length) > 1) "the fixture should span multiple pages"
+	assert (($expected.items | length) > 1) "the fixture should span multiple pages"
 	let first_output = tg --no-quiet ...$args --limit 1 --verbose | complete
 	success $first_output
 	assert equal $first_output.stderr ""
 	let first = $first_output.stdout | from json
-	assert equal $first.data ($expected.data | first 1)
+	assert equal $first.items ($expected.items | first 1)
 	mut page = $first
-	mut data = $page.data
+	mut items = $page.items
 	while ($page | get --optional cursor) != null {
 		$page = ^tg ...$args --limit 1 --cursor $page.cursor --verbose | from json
-		$data = $data | append $page.data
-		assert (($data | length) <= ($expected.data | length)) "pagination should terminate"
+		$items = $items | append $page.items
+		assert (($items | length) <= ($expected.items | length)) "pagination should terminate"
 	}
-	assert equal $data $expected.data
+	assert equal $items $expected.items
 	let all = tg --no-quiet ...$args --all --limit 1 --verbose | complete
 	success $all
 	assert equal $all.stderr ""
 	assert equal ($all.stdout | from json) $expected
 	let remaining = tg ...$args --all --limit 1 --cursor $first.cursor | from json
-	assert equal $remaining ($expected.data | skip 1)
+	assert equal $remaining ($expected.items | skip 1)
 	let flat = tg --no-quiet ...$args --limit 1 | complete
 	success $flat
-	assert equal ($flat.stdout | from json) $first.data
+	assert equal ($flat.stdout | from json) $first.items
 	assert ($flat.stderr | str contains $first.cursor) "the info message should include the cursor"
 	let all = tg --no-quiet ...$args --all --limit 1 | complete
 	success $all
 	assert equal $all.stderr ""
-	assert equal ($all.stdout | from json) $expected.data
+	assert equal ($all.stdout | from json) $expected.items
 	for limit in ["0" "1001"] {
 		failure (tg ...$args --limit $limit | complete)
 	}
@@ -90,7 +90,7 @@ check_pages [--token $alice.token watch list]
 let watches = tg --token $alice.token watch list --all | from json
 assert equal $watches.path ($paths | sort)
 let first = tg --token $alice.token watch list --limit 1 --verbose | from json
-tg --token $alice.token watch delete $first.data.0.path
+tg --token $alice.token watch delete $first.items.0.path
 let remaining = tg --token $alice.token watch list --cursor $first.cursor --all --limit 1 | from json
 assert equal $remaining.path ($paths | sort | skip 1)
 let other = tg --token $bob.token watch list --cursor $first.cursor --all | from json

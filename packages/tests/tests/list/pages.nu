@@ -48,7 +48,7 @@ mut cursor: any = null
 loop {
 	let cursor_args = if $cursor == null { [] } else { [--cursor $cursor] }
 	let page = tg --url $local.url list --verbose --location 'local,remote:default' --limit 1 ...$cursor_args | from json
-	$specifiers = $specifiers | append ($page.data | get specifier)
+	$specifiers = $specifiers | append ($page.items | get specifier)
 	$cursor = $page.cursor? | default null
 	if $cursor == null {
 		break

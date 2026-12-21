@@ -422,7 +422,7 @@ impl Component {
 		let output = session.match_(arg).await.map_err(
 			|error| tg::error!(!error, pattern = %pattern_for_error, "failed to match the items"),
 		)?;
-		let node = output.data.into_iter().next().map(named_node_from_item);
+		let node = output.items.into_iter().next().map(named_node_from_item);
 
 		Ok(node)
 	}
@@ -480,7 +480,7 @@ impl Component {
 			time_to_live,
 			users: false,
 		};
-		let items = session.list(arg).await?.data;
+		let items = session.list(arg).await?.items;
 		let tag = items
 			.into_iter()
 			.next()
@@ -901,7 +901,7 @@ impl Component {
 						else {
 							return Ok(tg::match_::Output {
 								cursor: None,
-								data: Vec::new(),
+								items: Vec::new(),
 							});
 						};
 						let tg::tag::get::Output { data, location } = output;
@@ -927,13 +927,13 @@ impl Component {
 						};
 						return Ok(tg::match_::Output {
 							cursor: None,
-							data: vec![item],
+							items: vec![item],
 						});
 					},
 					_ => {
 						return Ok(tg::match_::Output {
 							cursor: None,
-							data: Vec::new(),
+							items: Vec::new(),
 						});
 					},
 				}
@@ -960,7 +960,7 @@ impl Component {
 
 		if let Some(length) = length {
 			output
-				.data
+				.items
 				.truncate(usize::try_from(length).unwrap_or(usize::MAX));
 		}
 

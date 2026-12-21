@@ -1553,7 +1553,7 @@ async fn sandboxes_are_listed_by_page() {
 	};
 	let output = index.list_sandboxes_for_creator(arg).await.unwrap();
 	let page = output
-		.data
+		.items
 		.into_iter()
 		.map(|(id, _)| id)
 		.collect::<Vec<_>>();
@@ -1570,7 +1570,7 @@ async fn sandboxes_are_listed_by_page() {
 	};
 	let output = index.list_sandboxes_for_creator(arg).await.unwrap();
 	let page = output
-		.data
+		.items
 		.into_iter()
 		.map(|(id, _)| id)
 		.collect::<Vec<_>>();
@@ -1591,7 +1591,7 @@ async fn sandboxes_are_listed_by_page() {
 	};
 	let ids_of = |output: tangram_index::sandbox::list::Output| {
 		output
-			.data
+			.items
 			.into_iter()
 			.map(|(id, _)| id)
 			.collect::<Vec<_>>()

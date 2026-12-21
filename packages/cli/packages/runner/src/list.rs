@@ -62,8 +62,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	.map_err(|error| tg::error!(!error, "failed to list the runners"))?;
 
 	// Print the output.
-	args.output.apply(&mut args.print, &output)?;
-	cli.print_records(&output.data, args.print, &["id"]).await?;
+	args.output.apply_list(&mut args.print, &output)?;
+	cli.print_records(&output.items, args.print, &["id"])
+		.await?;
 	if !args.output.verbose
 		&& let Some(cursor) = output.cursor
 	{

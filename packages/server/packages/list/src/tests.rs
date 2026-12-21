@@ -56,16 +56,16 @@ fn merge_pages_orders_by_version_and_keeps_the_first_item() {
 		let local = item("1");
 		let local_id = local.id().clone();
 		let local = Page {
-			data: vec![item("10"), local],
+			items: vec![item("10"), local],
 			next: None,
 		};
 		let remote = Page {
-			data: vec![item("2"), item("1"), item("01")],
+			items: vec![item("2"), item("1"), item("01")],
 			next: None,
 		};
 		let page = merge_pages(vec![local, remote], 10, reverse);
 		let specifiers = page
-			.data
+			.items
 			.iter()
 			.map(|item| item.specifier().to_string())
 			.collect::<Vec<_>>();
@@ -75,7 +75,7 @@ fn merge_pages_orders_by_version_and_keeps_the_first_item() {
 		}
 		assert_eq!(specifiers, expected);
 		let one = page
-			.data
+			.items
 			.iter()
 			.find(|item| item.specifier().to_string() == "1")
 			.unwrap();
@@ -83,12 +83,12 @@ fn merge_pages_orders_by_version_and_keeps_the_first_item() {
 		assert!(page.next.is_none());
 	}
 	let more = Page {
-		data: vec![item("1"), item("2")],
+		items: vec![item("1"), item("2")],
 		next: Some(Vec::new()),
 	};
 	let page = merge_pages(vec![more], 1, false);
-	assert_eq!(page.data.len(), 1);
-	assert_eq!(page.next, Some(page.data[0].specifier().key()));
+	assert_eq!(page.items.len(), 1);
+	assert_eq!(page.next, Some(page.items[0].specifier().key()));
 }
 
 fn item(specifier: &str) -> tg::list::Item {

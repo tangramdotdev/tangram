@@ -99,15 +99,15 @@ impl Index {
 			}))
 			.await;
 		let results = result?;
-		let mut data = Vec::with_capacity(results.len());
+		let mut items = Vec::with_capacity(results.len());
 		for result in results {
 			let value = match result {
 				ControlFlow::Break(value) => value,
 				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 			};
-			data.extend(value);
+			items.extend(value);
 		}
-		let output = tangram_index::process::list::Output { data, next };
+		let output = tangram_index::process::list::Output { items, next };
 
 		Ok(ControlFlow::Break(output))
 	}

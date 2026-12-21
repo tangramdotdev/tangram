@@ -1,26 +1,26 @@
 use ../../util/test.nu *
 
-def identities [data: list, key: string] {
-	$data | get $key
+def identities [items: list, key: string] {
+	$items | get $key
 }
 
 def check_pages [args: list<string>, key: string] {
 	let expected = tg ...$args --limit 1000 --verbose | from json
 	let first = tg ...$args --limit 17 --verbose | from json
-	assert equal ($first.data | length) 17
+	assert equal ($first.items | length) 17
 	mut page = $first
-	mut data = $page.data
+	mut items = $page.items
 	while ($page | get --optional cursor) != null {
 		$page = ^tg ...$args --limit 17 --cursor $page.cursor --verbose | from json
-		$data = $data | append $page.data
-		assert (($data | length) <= ($expected.data | length)) "pagination should terminate"
+		$items = $items | append $page.items
+		assert (($items | length) <= ($expected.items | length)) "pagination should terminate"
 	}
-	assert equal (identities $data $key) (identities $expected.data $key)
+	assert equal (identities $items $key) (identities $expected.items $key)
 	let all = tg ...$args --all --limit 17 --verbose | from json
-	assert equal (identities $all.data $key) (identities $expected.data $key)
+	assert equal (identities $all.items $key) (identities $expected.items $key)
 	assert equal ($all | get --optional cursor) null
 	let remaining = tg ...$args --all --limit 23 --cursor $first.cursor --verbose | from json
-	assert equal (identities $remaining.data $key) (identities ($expected.data | skip 17) $key)
+	assert equal (identities $remaining.items $key) (identities ($expected.items | skip 17) $key)
 	let flat = tg --no-quiet ...$args --limit 17 | complete
 	success $flat
 	assert equal ($flat.stdout | from json | length) 17

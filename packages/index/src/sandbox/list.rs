@@ -10,7 +10,7 @@ pub struct Arg {
 
 #[derive(Clone, Debug)]
 pub struct Output {
-	pub data: Vec<(tg::sandbox::Id, crate::sandbox::Sandbox)>,
+	pub items: Vec<(tg::sandbox::Id, crate::sandbox::Sandbox)>,
 	pub next: Option<Position>,
 }
 

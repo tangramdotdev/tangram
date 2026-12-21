@@ -41,7 +41,7 @@ pub trait Group: Clone + Unpin + Send + Sync + 'static {
 			while let Some(cursor) = output.cursor.take() {
 				arg.cursor = Some(cursor);
 				let page = self.list_group_members(group, arg.clone()).await?;
-				output.data.extend(page.data);
+				output.items.extend(page.items);
 				output.cursor = page.cursor;
 			}
 			Ok(output)

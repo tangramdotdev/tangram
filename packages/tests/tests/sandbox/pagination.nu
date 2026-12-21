@@ -8,10 +8,10 @@ tg --url $local.url index
 tg --url $remote.url index
 let expected = $local_ids | append $remote_ids | sort
 let all = tg --url $local.url sandbox list --all --limit 1 --verbose | from json
-assert equal $all.data.node $expected
+assert equal $all.items.node $expected
 assert equal ($all | get --optional cursor) null
 let first = tg --url $local.url sandbox list --limit 1 --verbose | from json
-assert equal $first.data.node ($expected | first 1)
+assert equal $first.items.node ($expected | first 1)
 let remaining = tg --url $local.url sandbox list --cursor $first.cursor --limit 2 --all | from json
 assert equal $remaining.node ($expected | skip 1)
 let flat = tg --no-quiet --url $local.url sandbox list --limit 1 | complete

@@ -70,7 +70,7 @@ impl Component {
 					region: remote.region,
 				});
 
-				for item in &mut output.data {
+				for item in &mut output.items {
 					match item {
 						tg::Either::Left(output) => {
 							output.location = Some(location.clone());
@@ -159,7 +159,7 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
-		let data = rows
+		let items = rows
 			.into_iter()
 			.map(|row| {
 				let owner = row.owner.map(Self::runner_owner_from_id).transpose()?;
@@ -176,7 +176,7 @@ impl Component {
 			})
 			.collect::<tg::Result<_>>()?;
 
-		let output = tg::runner::list::Output { cursor, data };
+		let output = tg::runner::list::Output { cursor, items };
 
 		Ok(output)
 	}

@@ -1,6 +1,45 @@
 use crate::prelude::*;
 
 pub trait User: Clone + Unpin + Send + Sync + 'static {
+	fn create_user_token(
+		&self,
+		arg: tg::user::token::create::Arg,
+	) -> impl Future<Output = tg::Result<tg::user::token::create::Output>> + Send;
+
+	fn try_delete_user_token(
+		&self,
+		token: &tg::token::Id,
+		arg: tg::user::token::delete::Arg,
+	) -> impl Future<Output = tg::Result<Option<()>>> + Send;
+
+	fn try_get_user_token(
+		&self,
+		token: &tg::token::Id,
+		arg: tg::user::token::get::Arg,
+	) -> impl Future<Output = tg::Result<Option<tg::user::token::get::Output>>> + Send;
+
+	/// Collect all pages, using the limit as the page size and the cursor as the starting point.
+	fn list_all_user_tokens(
+		&self,
+		mut arg: tg::user::token::list::Arg,
+	) -> impl Future<Output = tg::Result<tg::user::token::list::Output>> + Send {
+		async move {
+			let mut output = self.list_user_tokens(arg.clone()).await?;
+			while let Some(cursor) = output.cursor.take() {
+				arg.cursor = Some(cursor);
+				let page = self.list_user_tokens(arg.clone()).await?;
+				output.items.extend(page.items);
+				output.cursor = page.cursor;
+			}
+			Ok(output)
+		}
+	}
+
+	fn list_user_tokens(
+		&self,
+		arg: tg::user::token::list::Arg,
+	) -> impl Future<Output = tg::Result<tg::user::token::list::Output>> + Send;
+
 	fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,

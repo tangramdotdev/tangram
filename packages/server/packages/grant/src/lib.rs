@@ -1427,7 +1427,7 @@ impl Component {
 		expand: bool,
 	) -> tg::Result<tg::grant::list::Output> {
 		// Read an extra row to determine whether another page exists.
-		let mut data = session
+		let mut grants = session
 			.server
 			.database
 			.run_with_options(db::ConnectionOptions::default(), |transaction| {
@@ -1447,10 +1447,10 @@ impl Component {
 			.await?;
 
 		// Create the continuation cursor.
-		let cursor = if u64::try_from(data.len()).unwrap() > limit {
-			data.pop();
+		let cursor = if u64::try_from(grants.len()).unwrap() > limit {
+			grants.pop();
 			let cursor = Cursor::V0 {
-				after: data.last().unwrap().id.clone(),
+				after: grants.last().unwrap().id.clone(),
 			};
 			Some(tangram_server_core::cursor::serialize(&cursor)?)
 		} else {
@@ -1459,7 +1459,7 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
-		let data = data
+		let items = grants
 			.into_iter()
 			.map(|data| {
 				let output = tg::grant::get::Output {
@@ -1469,7 +1469,7 @@ impl Component {
 				item(output, expand)
 			})
 			.collect();
-		let output = tg::grant::list::Output { cursor, data };
+		let output = tg::grant::list::Output { cursor, items };
 
 		Ok(output)
 	}
@@ -1573,7 +1573,7 @@ impl Component {
 		expand: bool,
 	) -> tg::Result<tg::grant::list::Output> {
 		// Read an extra row to determine whether another page exists.
-		let mut data = session
+		let mut grants = session
 			.server
 			.database
 			.run_with_options(db::ConnectionOptions::default(), |transaction| {
@@ -1593,10 +1593,10 @@ impl Component {
 			.await?;
 
 		// Create the continuation cursor.
-		let cursor = if u64::try_from(data.len()).unwrap() > limit {
-			data.pop();
+		let cursor = if u64::try_from(grants.len()).unwrap() > limit {
+			grants.pop();
 			let cursor = Cursor::V0 {
-				after: data.last().unwrap().id.clone(),
+				after: grants.last().unwrap().id.clone(),
 			};
 			Some(tangram_server_core::cursor::serialize(&cursor)?)
 		} else {
@@ -1605,7 +1605,7 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
-		let data = data
+		let items = grants
 			.into_iter()
 			.map(|data| {
 				let output = tg::grant::get::Output {
@@ -1615,7 +1615,7 @@ impl Component {
 				item(output, expand)
 			})
 			.collect();
-		let output = tg::grant::list::Output { cursor, data };
+		let output = tg::grant::list::Output { cursor, items };
 
 		Ok(output)
 	}
@@ -1731,7 +1731,7 @@ impl Component {
 		};
 		let location = tg::Location::Remote(remote.clone());
 
-		for item in &mut output.data {
+		for item in &mut output.items {
 			match item {
 				tg::Either::Left(output) => {
 					output.location = Some(location.clone());

@@ -798,14 +798,14 @@ impl Component {
 			.await?;
 
 		let candidates = output
-			.data
+			.items
 			.into_iter()
-			.filter_map(|output| {
-				if output.kind() != tg::id::Kind::Tag {
+			.filter_map(|item| {
+				if item.kind() != tg::id::Kind::Tag {
 					return None;
 				}
-				let tag = output.specifier;
-				let target = output.target?;
+				let tag = item.specifier;
+				let target = item.target?;
 				let object = target.node.left()?;
 
 				let index = None;

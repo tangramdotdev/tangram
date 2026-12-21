@@ -30,7 +30,7 @@ impl Component {
 			})
 			.await
 			.map_err(|error| tg::error!(!error, "failed to list entries"))?
-			.data;
+			.items;
 		list.into_iter()
 			.filter_map(|entry| {
 				if entry.kind() != tg::id::Kind::Tag {

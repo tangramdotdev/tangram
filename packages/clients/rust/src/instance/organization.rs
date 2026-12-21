@@ -51,7 +51,7 @@ pub trait Organization: Clone + Unpin + Send + Sync + 'static {
 				let page = self
 					.list_organization_members(organization, arg.clone())
 					.await?;
-				output.data.extend(page.data);
+				output.items.extend(page.items);
 				output.cursor = page.cursor;
 			}
 			Ok(output)

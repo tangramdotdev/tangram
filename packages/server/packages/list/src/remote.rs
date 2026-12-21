@@ -83,18 +83,18 @@ impl Component {
 				_ => unreachable!(),
 			};
 			let next = next_key(output.cursor.as_deref())?;
-			let mut items = output.data;
+			let mut items = output.items;
 
 			for item in &mut items {
 				Self::set_remote_item_location(item, &remote.name);
 			}
-			let page = Page { data: items, next };
+			let page = Page { items, next };
 
 			return Ok(page);
 		}
 		if cached {
 			let page = Page {
-				data: Vec::new(),
+				items: Vec::new(),
 				next: None,
 			};
 			return Ok(page);
@@ -130,15 +130,15 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
 		let next = next_key(output.cursor.as_deref())?;
-		let data = output
-			.data
+		let items = output
+			.items
 			.into_iter()
 			.map(|mut item| {
 				Self::set_remote_item_location(&mut item, &remote.name);
 				item
 			})
 			.collect();
-		let page = Page { data, next };
+		let page = Page { items, next };
 
 		Ok(page)
 	}
