@@ -1,4 +1,4 @@
-import { development } from "../build.tg.ts";
+import { development } from "./environment.tg.ts";
 import { repositoryRoot } from "./root.tg.ts";
 
 /** Resolve the tools once for all of the tasks in this invocation. */
