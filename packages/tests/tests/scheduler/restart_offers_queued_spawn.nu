@@ -37,7 +37,7 @@ checkpoint wait $request | ignore
 tg --url $remote.url --token $root_token index
 let queued = tg --url $remote.url --token $root_token ps --status queued | from json
 assert equal ($queued | length) 1 'the process should be queued'
-let process = $queued | first | get node
+let process = $queued | first | get id
 
 # Kill the scheduler and restart it with the same ID.
 let pid = server_pid $remote.directory

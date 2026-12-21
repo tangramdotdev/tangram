@@ -22,7 +22,7 @@ assert equal $data.owner $acme.id "the sandbox should be owned by the organizati
 # While Carol is a member, she can get, list, and (later) destroy the organization-owned sandbox, and Eve cannot.
 success (tg --token $carol.token sandbox get $sandbox | complete) "Carol should get a sandbox owned by her organization"
 let carol_list = tg --token $carol.token sandbox list --owner $acme.id | from json
-assert (($carol_list | where node == $sandbox | is-empty) == false) "Carol should see the organization-owned sandbox while a member"
+assert (($carol_list | where id == $sandbox | is-empty) == false) "Carol should see the organization-owned sandbox while a member"
 failure (tg --token $eve.token sandbox get $sandbox | complete) "Eve must not get a sandbox owned by an organization she is not in"
 
 # Revoking Carol's and Bob's memberships removes their memberships and the auto-granted write on the organization.
@@ -34,7 +34,7 @@ tg index --database
 
 failure (tg --token $carol.token sandbox get $sandbox | complete) "Carol must not get the sandbox after her membership is revoked"
 let carol_list_after = tg --token $carol.token sandbox list --owner $acme.id | from json
-assert ($carol_list_after | where node == $sandbox | is-empty) "Carol must not see the sandbox after her membership is revoked"
+assert ($carol_list_after | where id == $sandbox | is-empty) "Carol must not see the sandbox after her membership is revoked"
 failure (tg --token $carol.token sandbox destroy $sandbox | complete) "Carol must not destroy the sandbox after her membership is revoked"
 
 # Bob created the sandbox, so he keeps access after his membership is revoked.

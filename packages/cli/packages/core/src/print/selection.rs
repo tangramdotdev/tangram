@@ -17,7 +17,6 @@ pub struct Selection {
 #[derive(Clone, Copy, Debug, Default)]
 struct Source {
 	aliases: &'static [(&'static str, &'static str)],
-	compact: &'static [&'static str],
 	payload: Option<&'static str>,
 	rows: Rows,
 	scalar: bool,
@@ -42,14 +41,6 @@ impl Selection {
 	#[must_use]
 	pub fn is_explicit(&self) -> bool {
 		self.all || self.names.is_some()
-	}
-
-	#[must_use]
-	pub fn expand(&self) -> bool {
-		self.all
-			|| self
-				.names()
-				.is_some_and(|names| names != self.source.compact)
 	}
 
 	fn with_names(self, all: bool, names: Option<Vec<&'static str>>) -> tg::Result<Self> {
@@ -124,7 +115,8 @@ impl Selection {
 						.iter()
 						.filter(|(alias, _)| *alias == name)
 						.find_map(|(_, path)| item.pointer(path))
-						.or_else(|| payload.get(name))?
+						.or_else(|| payload.get(name))
+						.or_else(|| item.get(name))?
 				};
 				Some((name, value.clone()))
 			})

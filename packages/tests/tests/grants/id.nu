@@ -21,15 +21,15 @@ let got = tg --token $alice.token grant get $grant.id | from json
 assert equal $got.id $grant.id
 assert equal $got.creator $alice.user.id
 assert equal $got.permissions { kind: group, value: [read write] }
-let grants = tg --token $alice.token grant ls --resource team | from json
-assert ($grant.id in ($grants | get node)) "the grant should be listed by its ID"
-let listed = $grants | where node == $grant.id | first
-let got = tg --token $alice.token grant get $"($listed.node)?location=($listed.options.location)" | from json
-assert equal $got.id $grant.id "the grant should be found from its listed referent"
+let grants = tg --token $alice.token grant ls --resource team --columns id,location | from json
+assert ($grant.id in ($grants | get id)) "the grant should be listed by its ID"
+let listed = $grants | where id == $grant.id | first
+let got = tg --token $alice.token grant get $"($listed.id)?location=($listed.location)" | from json
+assert equal $got.id $grant.id "the grant should be found from its listed ID and location"
 
 # The grant's subject can get the grant that it lists, but cannot delete it.
 let listed = tg --token $bob.token grant list --subject $bob.user.id | from json
-assert ($grant.id in ($listed | get node)) "the subject should list the grant by its ID"
+assert ($grant.id in ($listed | get id)) "the subject should list the grant by its ID"
 let got = tg --token $bob.token grant get $grant.id | from json
 assert equal $got.id $grant.id "the subject should get the grant that it lists"
 failure (tg --token $bob.token grant delete $grant.id | complete) "the subject must not delete the grant"
@@ -50,7 +50,7 @@ failure (tg --token $alice.token grant get $eve_grant.id | complete) "the delete
 tg --token $alice.token grant rm $grant.id
 failure (tg --token $alice.token grant get $grant.id | complete) "the revoked grant should not be found"
 let grants = tg --token $alice.token grant list --resource team | from json
-assert ($grant.id not-in ($grants | get node)) "the revoked grant should not be listed"
+assert ($grant.id not-in ($grants | get id)) "the revoked grant should not be listed"
 
 # Deleting a grant that no longer exists fails.
 let output = tg --token $alice.token grant delete $grant.id | complete

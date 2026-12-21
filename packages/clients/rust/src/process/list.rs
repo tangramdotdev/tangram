@@ -3,10 +3,7 @@ use {
 	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::is_false,
 };
-
-pub type Item = tg::Either<tg::process::get::Output, tg::Referent<tg::process::Id>>;
 
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
@@ -16,10 +13,6 @@ pub struct Arg {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cursor: Option<String>,
-
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
-	pub expand: bool,
 
 	#[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -43,11 +36,18 @@ pub struct Output {
 	pub items: Vec<Item>,
 }
 
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct Item {
+	pub data: tg::process::Data,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub location: Option<tg::Location>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Options {
 	pub creator: Option<tg::Principal>,
 	pub cursor: Option<String>,
-	pub expand: bool,
 	pub limit: Option<u64>,
 	pub location: Option<tg::location::Arg>,
 	pub owner: Option<tg::Principal>,
@@ -69,7 +69,6 @@ where
 	let arg = tg::process::list::Arg {
 		creator: options.creator,
 		cursor: options.cursor,
-		expand: options.expand,
 		limit: options.limit,
 		location: options.location,
 		owner: options.owner,

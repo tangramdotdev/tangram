@@ -20,7 +20,7 @@ let queued = tg --token $alice.token ps --status queued | from json
 assert ($queued | is-empty) 'no process should be queued'
 let finished = tg --token $alice.token ps --status finished | from json
 assert equal ($finished | length) 1 'the process should be finished'
-assert equal ($finished | first | get node) $process
+assert equal ($finished | first | get id) $process
 let data = tg --token $alice.token process get $process | from json
 assert equal $data.status finished
 assert equal $data.exit 1

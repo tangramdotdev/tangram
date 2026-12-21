@@ -25,9 +25,9 @@ assert equal $data.owner $alice.user.id "the process owner should default to the
 
 # Alice sees the started process, and Eve does not.
 let alice_list = tg --token $alice.token ps | from json
-assert (($alice_list | where node == $process | is-empty) == false) "Alice should see her started process"
+assert (($alice_list | where id == $process | is-empty) == false) "Alice should see her started process"
 let eve_list = tg --token $eve.token ps | from json
-assert ($eve_list | where node == $process | is-empty) "Eve must not see Alice's process"
+assert ($eve_list | where id == $process | is-empty) "Eve must not see Alice's process"
 
 # Cancel the process and wait for it to finish.
 tg --token $alice.token cancel $process $spawned.lease
@@ -36,11 +36,11 @@ tg index
 
 # The finished process is no longer listed by default, and is listed with the finished status.
 let started = tg --token $alice.token ps | from json
-assert ($started | where node == $process | is-empty) "a finished process should not be listed by default"
+assert ($started | where id == $process | is-empty) "a finished process should not be listed by default"
 let finished = tg --token $alice.token ps --status finished | from json
-assert (($finished | where node == $process | is-empty) == false) "a finished process should be listed with the finished status"
+assert (($finished | where id == $process | is-empty) == false) "a finished process should be listed with the finished status"
 let any = tg --token $alice.token ps --any-status | from json
-assert (($any | where node == $process | is-empty) == false) "a finished process should be listed with any status"
+assert (($any | where id == $process | is-empty) == false) "a finished process should be listed with any status"
 
 # Reject conflicting status filters.
 failure (tg ps --any-status --status=finished | complete)

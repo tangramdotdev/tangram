@@ -361,6 +361,24 @@ impl Cli {
 		Ok(())
 	}
 
+	pub async fn print_resources<T: record::Record + serde::Serialize>(
+		&self,
+		items: &[T],
+		options: Options,
+		defaults: &[&'static str],
+	) -> tg::Result<()> {
+		if options.table_format() == Format::Json
+			&& !matches!(options.response, Some(Response::Json(_)))
+		{
+			let names = options.selection.table_names().unwrap_or(defaults);
+			let rows = options.selection.project(items, names)?;
+			options.write_json(&rows).await?;
+			return Ok(());
+		}
+		self.print_records(items, options, defaults).await?;
+		Ok(())
+	}
+
 	pub async fn print_records<T: record::Record + serde::Serialize>(
 		&self,
 		items: &[T],

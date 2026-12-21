@@ -2,22 +2,14 @@ use super::{Rows, Selection, Source};
 
 const FIELDS: Source = Source {
 	aliases: &[],
-	compact: &[],
 	payload: None,
 	rows: Rows::Plain,
 	scalar: false,
 };
 
-const EXPANDED: Source = Source {
-	aliases: &[("id", "/node")],
-	compact: &["id"],
+const DATA: Source = Source {
 	payload: Some("data"),
 	..FIELDS
-};
-
-const PROCESS: Source = Source {
-	aliases: &[("id", "/id"), ("id", "/node")],
-	..EXPANDED
 };
 
 const DELETED: Source = Source {
@@ -63,7 +55,7 @@ macro_rules! schema {
 			#[derive(Clone, Debug, Default, usage::Args)]
 			pub struct Args {
 				$(
-					/// Show all columns and fetch expanded list entries where available.
+					/// Show all columns.
 					#[usage(long = $long, conflicts = $conflict)]
 					$all: bool,
 				)?
@@ -115,6 +107,10 @@ macro_rules! fields {
 }
 
 macro_rules! record_and_list {
+	($record:ident, $list:ident, DATA, $($key:ident),+ $(,)?) => {
+		fields!($record, DATA, $($key),+);
+		columns!($list, DATA, $($key),+, location);
+	};
 	($record:ident, $list:ident, $source:ident, $($key:ident),+ $(,)?) => {
 		fields!($record, $source, $($key),+);
 		columns!($list, $source, $($key),+);
@@ -200,7 +196,7 @@ fields!(
 record_and_list!(
 	grant,
 	grants,
-	EXPANDED,
+	DATA,
 	id,
 	created_at,
 	creator,
@@ -230,7 +226,7 @@ columns!(outdated, FIELDS, compatible, current, latest, referrer);
 record_and_list!(
 	process,
 	processes,
-	PROCESS,
+	DATA,
 	id,
 	cacheable,
 	checksum,
@@ -257,13 +253,13 @@ record_and_list!(
 );
 fields!(process_wait, FIELDS, checksum, error, exit, output);
 columns!(publish, PUBLISH, id, builds, path, tag);
-record_and_list!(remote, remotes, EXPANDED, id, name, principal, trusted, url);
-record_and_list!(runner, runners, EXPANDED, id, created_at, owner);
+record_and_list!(remote, remotes, FIELDS, id, name, principal, trusted, url);
+record_and_list!(runner, runners, DATA, id, created_at, owner);
 fields!(runner_create, RUNNER_CREATE, id, token, token_id);
 record_and_list!(
 	sandbox,
 	sandboxes,
-	EXPANDED,
+	DATA,
 	id,
 	allocation,
 	boot,
@@ -292,7 +288,7 @@ columns!(status, SCALAR, status);
 fields!(subtree, FIELDS, subtree);
 fields!(tag, FIELDS, id, name, parent, specifier, target);
 fields!(token, FIELDS, id, created_at, token);
-columns!(tokens, EXPANDED, id, created_at);
+columns!(tokens, DATA, id, created_at, location);
 columns!(update, FIELDS, new, old, pattern);
 fields!(
 	usage,

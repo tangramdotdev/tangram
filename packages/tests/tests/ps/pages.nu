@@ -23,9 +23,9 @@ assert equal ($first.items | length) 2
 assert ($first.cursor? != null) "the first page should have a cursor"
 let second = tg --token $alice.token ps --verbose --status finished --limit 2 --cursor $first.cursor | from json
 assert equal ($second.cursor? | default null) null "the second page should not have a cursor"
-let listed = $first.items | append $second.items | get node
+let listed = $first.items | append $second.items | get id
 assert equal ($listed | sort) ($processes | sort)
 
 # Fetch every page across statuses with a single command.
-let all = tg --token $alice.token ps --any-status --limit 1 --all | from json | get node
+let all = tg --token $alice.token ps --any-status --limit 1 --all | from json | get id
 assert equal ($all | sort) ($processes | sort)

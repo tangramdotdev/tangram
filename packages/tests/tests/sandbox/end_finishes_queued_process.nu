@@ -45,7 +45,7 @@ for command in [stop destroy] {
 	tg --url $remote.url --token $root_token index
 	let queued = tg --url $remote.url --token $root_token ps --status queued | from json
 	assert equal ($queued | length) 1 'the process should be queued'
-	let process = $queued | first | get node
+	let process = $queued | first | get id
 
 	# End the boot, and let the scheduler send the process to the runner of the boot that ended.
 	tg --url $remote.url --token $root_token sandbox $command --wait $sandbox

@@ -38,11 +38,7 @@ impl Component {
 				.try_get_runner_remote(session)
 				.await?
 				.filter(|row| after.as_ref().is_none_or(|after| row.id > *after))
-				.map(|row| {
-					let data = row.into();
-					let output = tg::remote::get::Output { data };
-					item(output, arg.expand)
-				})
+				.map(Into::into)
 				.into_iter()
 				.collect();
 			let output = tg::remote::list::Output {
@@ -96,14 +92,7 @@ impl Component {
 		};
 
 		// Create the output.
-		let items = rows
-			.into_iter()
-			.map(|row| {
-				let data = row.into();
-				let output = tg::remote::get::Output { data };
-				item(output, arg.expand)
-			})
-			.collect();
+		let items = rows.into_iter().map(Into::into).collect();
 		let output = tg::remote::list::Output { cursor, items };
 
 		Ok(output)
@@ -191,12 +180,4 @@ impl Component {
 
 		Ok(response)
 	}
-}
-
-fn item(output: tg::remote::get::Output, expand: bool) -> tg::remote::list::Item {
-	if expand {
-		return tg::Either::Left(output);
-	}
-	let referent = tg::Referent::with_node(output.data.id);
-	tg::Either::Right(referent)
 }
