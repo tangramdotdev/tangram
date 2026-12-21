@@ -1726,9 +1726,9 @@ impl Graph {
 
 	pub fn try_verify_node_local_service_output(
 		&self,
-		arg: &tg::sync::service::VerifyArg,
-	) -> tg::Result<Option<tg::sync::service::Output>> {
-		use tg::sync::service::{ObjectOutput, Output, ProcessOutput};
+		arg: &tangram_server_core::sync::service::VerifyArg,
+	) -> tg::Result<Option<tangram_server_core::sync::service::Output>> {
+		use tangram_server_core::sync::service::{ObjectOutput, Output, ProcessOutput};
 		arg.validate()?;
 		if let Some(root) = &arg.root
 			&& !self.is_descendant(root, &arg.node, arg.root_permissions)
@@ -1749,7 +1749,7 @@ impl Graph {
 					return Err(tg::error!("expected object permissions"));
 				};
 				Output::Object(ObjectOutput {
-					grants: Vec::new(),
+					entries: Vec::new(),
 					permissions,
 					storage: node.local_storage,
 				})
@@ -1764,7 +1764,7 @@ impl Graph {
 					return Err(tg::error!("expected process permissions"));
 				};
 				Output::Process(ProcessOutput {
-					grants: Vec::new(),
+					entries: Vec::new(),
 					permissions,
 					storage: node.local_storage,
 				})
@@ -1784,19 +1784,23 @@ impl Graph {
 			(
 				tg::authorization::permission::Set::Object(permissions),
 				tg::storage::Set::Object(storage),
-			) => tg::sync::service::Output::Object(tg::sync::service::ObjectOutput {
-				grants: Vec::new(),
-				permissions: *permissions,
-				storage: *storage,
-			}),
+			) => tangram_server_core::sync::service::Output::Object(
+				tangram_server_core::sync::service::ObjectOutput {
+					entries: Vec::new(),
+					permissions: *permissions,
+					storage: *storage,
+				},
+			),
 			(
 				tg::authorization::permission::Set::Process(permissions),
 				tg::storage::Set::Process(storage),
-			) => tg::sync::service::Output::Process(tg::sync::service::ProcessOutput {
-				grants: Vec::new(),
-				permissions: *permissions,
-				storage: *storage,
-			}),
+			) => tangram_server_core::sync::service::Output::Process(
+				tangram_server_core::sync::service::ProcessOutput {
+					entries: Vec::new(),
+					permissions: *permissions,
+					storage: *storage,
+				},
+			),
 			_ => return Err(tg::error!("expected verified object or process storage")),
 		};
 		self.update_node_local_service_output(id, &output)?;
@@ -1806,10 +1810,10 @@ impl Graph {
 	pub fn update_node_local_service_output(
 		&mut self,
 		id: &tg::Id,
-		output: &tg::sync::service::Output,
+		output: &tangram_server_core::sync::service::Output,
 	) -> tg::Result<()> {
 		match output {
-			tg::sync::service::Output::Object(output) => {
+			tangram_server_core::sync::service::Output::Object(output) => {
 				let id = id.clone().try_into()?;
 				let arg = UpdateObjectLocalArg {
 					data: None,
@@ -1825,7 +1829,7 @@ impl Graph {
 				};
 				self.update_object_local(arg);
 			},
-			tg::sync::service::Output::Process(output) => {
+			tangram_server_core::sync::service::Output::Process(output) => {
 				let id = id.clone().try_into()?;
 				let arg = UpdateProcessLocalArg {
 					data: None,

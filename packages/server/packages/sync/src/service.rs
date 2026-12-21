@@ -66,18 +66,18 @@ struct Read {
 
 /// A request that waits until the sync can answer it.
 struct Retained {
-	arg: tg::sync::service::VerifyArg,
+	arg: tangram_server_core::sync::service::VerifyArg,
 	reply: service::Reply<Response>,
 }
 
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub(crate) enum Request {
 	#[tangram_serialize(id = 0)]
-	Verify(tg::sync::service::VerifyArg),
+	Verify(tangram_server_core::sync::service::VerifyArg),
 }
 
 #[derive(Clone)]
-pub(crate) struct Response(pub tg::sync::service::Response);
+pub(crate) struct Response(pub tangram_server_core::sync::service::Response);
 
 impl Handle {
 	pub fn finish(&self, result: tg::Result<()>) {
@@ -86,7 +86,7 @@ impl Handle {
 }
 
 impl Reads {
-	fn request(&mut self, graph: &Graph, arg: &tg::sync::service::VerifyArg) {
+	fn request(&mut self, graph: &Graph, arg: &tangram_server_core::sync::service::VerifyArg) {
 		use tg::authorization::permission::{Set, process::Permission};
 		let descendants = match arg.permissions {
 			Set::Object(set) => set.contains(tg::authorization::permission::object::Set::SUBTREE),
@@ -208,9 +208,9 @@ impl Component {
 	pub(crate) async fn request_sync_verification(
 		&self,
 		sync: &tg::sync::Key,
-		arg: tg::sync::service::VerifyArg,
+		arg: tangram_server_core::sync::service::VerifyArg,
 		ack: &tokio::sync::Notify,
-	) -> tg::Result<Option<tg::sync::service::Output>> {
+	) -> tg::Result<Option<tangram_server_core::sync::service::Output>> {
 		let server = self.servers.get(sync).map(|server| server.value().clone());
 		let result = self
 			.client
@@ -478,8 +478,8 @@ impl Component {
 		graph: &Mutex<Graph>,
 		principal: &tg::Principal,
 		finished: Option<&tg::Result<()>>,
-		arg: &tg::sync::service::VerifyArg,
-	) -> Option<tg::Result<Option<tg::sync::service::Output>>> {
+		arg: &tangram_server_core::sync::service::VerifyArg,
+	) -> Option<tg::Result<Option<tangram_server_core::sync::service::Output>>> {
 		if arg
 			.principal
 			.as_ref()
@@ -500,17 +500,17 @@ impl Component {
 	/// Create the response to a request, with the verified permissions.
 	pub(crate) fn sync_service_response(
 		server: &Server,
-		arg: &tg::sync::service::VerifyArg,
-		result: tg::Result<Option<tg::sync::service::Output>>,
-	) -> tg::sync::service::Response {
+		arg: &tangram_server_core::sync::service::VerifyArg,
+		result: tg::Result<Option<tangram_server_core::sync::service::Output>>,
+	) -> tangram_server_core::sync::service::Response {
 		let result = result.map(|mut output| {
 			if let Some(output) = &mut output {
-				Self::sync_service_add_grant(server, arg, output);
+				Self::sync_service_add_entry(server, arg, output);
 			}
 			output
 		});
 		match result {
-			Ok(output) => tg::sync::service::Response {
+			Ok(output) => tangram_server_core::sync::service::Response {
 				error: None,
 				output,
 			},
@@ -519,7 +519,7 @@ impl Component {
 				let tg::Either::Left(error) = error.to_data_or_id() else {
 					unreachable!()
 				};
-				tg::sync::service::Response {
+				tangram_server_core::sync::service::Response {
 					error: Some(error),
 					output: None,
 				}
@@ -527,10 +527,10 @@ impl Component {
 		}
 	}
 
-	fn sync_service_add_grant(
+	fn sync_service_add_entry(
 		server: &Server,
-		arg: &tg::sync::service::VerifyArg,
-		output: &mut tg::sync::service::Output,
+		arg: &tangram_server_core::sync::service::VerifyArg,
+		output: &mut tangram_server_core::sync::service::Output,
 	) {
 		let permissions = output.permissions().iter().collect::<Vec<_>>();
 		if permissions.is_empty() {
@@ -538,17 +538,18 @@ impl Component {
 		}
 		let expires_at = server.clock.unix_timestamp()
 			+ i64::try_from(server.config.sync.permission_time_to_live.as_secs()).unwrap();
-		let grant = tg::authorization::Grant {
+		let entry = tangram_cache::permission::Entry {
 			expires_at,
 			permissions,
-			resource: arg.node.clone(),
-			root: None,
-			subject: None,
 			sync: None,
 		};
 		match output {
-			tg::sync::service::Output::Object(output) => output.grants.push(grant),
-			tg::sync::service::Output::Process(output) => output.grants.push(grant),
+			tangram_server_core::sync::service::Output::Object(output) => {
+				output.entries.push((arg.node.clone(), entry));
+			},
+			tangram_server_core::sync::service::Output::Process(output) => {
+				output.entries.push((arg.node.clone(), entry));
+			},
 		}
 	}
 }

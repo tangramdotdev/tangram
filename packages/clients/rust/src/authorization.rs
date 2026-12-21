@@ -1,6 +1,5 @@
-pub use {grant::Grant, permission::Permission, subject::Subject};
+pub use {permission::Permission, subject::Subject};
 
-pub mod grant;
 pub mod permission;
 pub mod subject;
 

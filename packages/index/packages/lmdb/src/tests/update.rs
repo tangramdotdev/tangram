@@ -473,12 +473,12 @@ async fn shared_log_objects_do_not_materialize_permissions_on_unrelated_processe
 
 	// Verify that an unrelated process is still authorized to read the shared log without a materialized permission.
 	let permissions = tg::authorization::permission::Set::from(node_log_objects());
-	let arg = tangram_index::verify::Arg {
+	let arg = tangram_server_verification::Arg {
+		entries: Vec::new(),
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(processes[0].clone().into()),
 		subject: None,
-		grants: Vec::new(),
 	};
 	let principal = tg::Principal::Process(processes[3].clone());
 	let output = tangram_server_verification::verify_batch(
@@ -537,12 +537,12 @@ async fn shared_log_objects_do_not_materialize_implied_permissions_for_a_parent(
 
 	// Verify that the parent is still authorized to read the child's log.
 	let permissions = tg::authorization::permission::Set::from(node_log_objects());
-	let arg = tangram_index::verify::Arg {
+	let arg = tangram_server_verification::Arg {
+		entries: Vec::new(),
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(child.clone().into()),
 		subject: None,
-		grants: Vec::new(),
 	};
 	let principal = tg::Principal::Process(parent.clone());
 	let output = tangram_server_verification::verify_batch(

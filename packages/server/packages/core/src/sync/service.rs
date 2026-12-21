@@ -1,4 +1,4 @@
-use crate::prelude::*;
+use tangram_client::prelude::*;
 
 /// A request to a sync's service to verify a node's permissions and storage.
 #[derive(
@@ -77,14 +77,14 @@ pub enum Output {
 	tangram_serialize::Serialize,
 )]
 pub struct ObjectOutput {
+	#[tangram_serialize(id = 2)]
+	pub entries: Vec<(tg::Id, tangram_cache::permission::Entry)>,
+
 	#[tangram_serialize(id = 1)]
 	pub permissions: tg::authorization::permission::object::Set,
 
 	#[tangram_serialize(id = 0)]
 	pub storage: tg::object::storage::Set,
-
-	#[tangram_serialize(id = 2)]
-	pub grants: Vec<tg::authorization::Grant>,
 }
 
 #[derive(
@@ -96,14 +96,14 @@ pub struct ObjectOutput {
 	tangram_serialize::Serialize,
 )]
 pub struct ProcessOutput {
+	#[tangram_serialize(id = 2)]
+	pub entries: Vec<(tg::Id, tangram_cache::permission::Entry)>,
+
 	#[tangram_serialize(id = 1)]
 	pub permissions: tg::authorization::permission::process::Set,
 
 	#[tangram_serialize(id = 0)]
 	pub storage: tg::process::storage::Set,
-
-	#[tangram_serialize(id = 2)]
-	pub grants: Vec<tg::authorization::Grant>,
 }
 
 impl VerifyArg {
@@ -198,10 +198,10 @@ impl Output {
 	}
 
 	#[must_use]
-	pub fn grants(&self) -> &[tg::authorization::Grant] {
+	pub fn entries(&self) -> &[(tg::Id, tangram_cache::permission::Entry)] {
 		match self {
-			Self::Object(output) => &output.grants,
-			Self::Process(output) => &output.grants,
+			Self::Object(output) => &output.entries,
+			Self::Process(output) => &output.entries,
 		}
 	}
 
@@ -213,5 +213,34 @@ impl Output {
 				tg::authorization::permission::Set::Process(output.permissions)
 			},
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn permission_entries_round_trip_with_their_resources() {
+		let id = tg::Id::new_uuidv7(tg::id::Kind::File);
+		let entry = tangram_cache::permission::Entry {
+			expires_at: 42,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Node,
+			)],
+			sync: None,
+		};
+		let output = ObjectOutput {
+			entries: vec![(id, entry)],
+			permissions: tg::authorization::permission::object::Set::NODE,
+			storage: tg::object::storage::Set::NODE,
+		};
+		let output = Output::Object(output);
+		let json = serde_json::to_vec(&output).unwrap();
+		let bytes = tangram_serialize::to_vec(&output).unwrap();
+		let from_json: Output = serde_json::from_slice(&json).unwrap();
+		let from_bytes: Output = tangram_serialize::from_slice(&bytes).unwrap();
+		assert_eq!(from_json.entries(), output.entries());
+		assert_eq!(from_bytes.entries(), output.entries());
 	}
 }

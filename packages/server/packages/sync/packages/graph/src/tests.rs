@@ -448,12 +448,12 @@ fn process_log_metadata_includes_the_finished_log() {
 
 #[test]
 fn object_control_updates_keep_storage_and_permissions_independent() {
-	use tg::sync::service::{ObjectOutput, Output};
+	use tangram_server_core::sync::service::{ObjectOutput, Output};
 	let arg = tg::sync::Arg::default();
 	let mut graph = Graph::new(&arg, false);
 	let id = tg::object::Id::from(tg::file::Id::new(b"object"));
 	let output = Output::Object(ObjectOutput {
-		grants: Vec::new(),
+		entries: Vec::new(),
 		permissions: tg::authorization::permission::object::Set::SUBTREE,
 		storage: tg::object::storage::Set::NODE,
 	});
@@ -463,7 +463,7 @@ fn object_control_updates_keep_storage_and_permissions_independent() {
 	assert!(!graph.get_object_local_availability(&id).subtree);
 
 	let output = Output::Object(ObjectOutput {
-		grants: Vec::new(),
+		entries: Vec::new(),
 		permissions: tg::authorization::permission::object::Set::empty(),
 		storage: tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 	});
@@ -473,7 +473,7 @@ fn object_control_updates_keep_storage_and_permissions_independent() {
 	assert!(graph.get_object_local_availability(&id).subtree);
 
 	let output = Output::Object(ObjectOutput {
-		grants: Vec::new(),
+		entries: Vec::new(),
 		permissions: tg::authorization::permission::object::Set::empty(),
 		storage: tg::object::storage::Set::empty(),
 	});
@@ -485,12 +485,12 @@ fn object_control_updates_keep_storage_and_permissions_independent() {
 
 #[test]
 fn process_control_updates_merge_individual_fields() {
-	use tg::sync::service::{Output, ProcessOutput};
+	use tangram_server_core::sync::service::{Output, ProcessOutput};
 	let arg = tg::sync::Arg::default();
 	let mut graph = Graph::new(&arg, false);
 	let id = tg::process::Id::new();
 	let output = Output::Process(ProcessOutput {
-		grants: Vec::new(),
+		entries: Vec::new(),
 		permissions: tg::authorization::permission::process::Set::NODE_LOG_OBJECTS,
 		storage: tg::process::storage::Set::NODE
 			| tg::process::storage::Set::NODE_LOG_OBJECTS
@@ -504,7 +504,7 @@ fn process_control_updates_merge_individual_fields() {
 	assert!(!availability.node_output_objects);
 
 	let output = Output::Process(ProcessOutput {
-		grants: Vec::new(),
+		entries: Vec::new(),
 		permissions: tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS,
 		storage: tg::process::storage::Set::NODE | tg::process::storage::Set::NODE_ERROR_OBJECTS,
 	});
@@ -525,20 +525,20 @@ fn process_control_updates_merge_individual_fields() {
 
 #[test]
 fn control_responses_preserve_storage_and_permissions_on_the_wire() {
-	use tg::sync::service::{ObjectOutput, Output, ProcessOutput};
+	use tangram_server_core::sync::service::{ObjectOutput, Output, ProcessOutput};
 	let outputs = [
 		Output::Object(ObjectOutput {
-			grants: Vec::new(),
+			entries: Vec::new(),
 			permissions: tg::authorization::permission::object::Set::empty(),
 			storage: tg::object::storage::Set::empty(),
 		}),
 		Output::Object(ObjectOutput {
-			grants: Vec::new(),
+			entries: Vec::new(),
 			permissions: tg::authorization::permission::object::Set::SUBTREE,
 			storage: tg::object::storage::Set::NODE,
 		}),
 		Output::Process(ProcessOutput {
-			grants: Vec::new(),
+			entries: Vec::new(),
 			permissions: tg::authorization::permission::process::Set::all(),
 			storage: tg::process::storage::Set::NODE
 				| tg::process::storage::Set::NODE_COMMAND_OBJECTS
@@ -559,7 +559,7 @@ fn control_responses_preserve_storage_and_permissions_on_the_wire() {
 
 #[test]
 fn control_requirements_are_independent_in_either_order() {
-	use tg::sync::service::{ObjectOutput, Output, VerifyArg};
+	use tangram_server_core::sync::service::{ObjectOutput, Output, VerifyArg};
 	for storage_first in [false, true] {
 		let config = tg::sync::Arg::default();
 		let mut graph = Graph::new(&config, false);
@@ -591,7 +591,7 @@ fn control_requirements_are_independent_in_either_order() {
 		);
 		for stored in [storage_first, !storage_first] {
 			let output = Output::Object(ObjectOutput {
-				grants: Vec::new(),
+				entries: Vec::new(),
 				permissions: if stored {
 					tg::authorization::permission::object::Set::empty()
 				} else {
@@ -654,7 +654,7 @@ fn control_requirements_are_independent_in_either_order() {
 
 #[test]
 fn process_data_and_permissions_do_not_prove_storage() {
-	use tg::sync::service::VerifyArg;
+	use tangram_server_core::sync::service::VerifyArg;
 	let config = tg::sync::Arg::default();
 	let mut graph = Graph::new(&config, false);
 	let id = tg::process::Id::new();
@@ -734,7 +734,7 @@ fn process_data_and_permissions_do_not_prove_storage() {
 
 #[test]
 fn permissions_aggregate_without_storage() {
-	use tg::sync::service::{ObjectOutput, Output, VerifyArg};
+	use tangram_server_core::sync::service::{ObjectOutput, Output, VerifyArg};
 	let config = tg::sync::Arg::default();
 	let mut graph = Graph::new(&config, false);
 	let parent = tg::object::Id::from(tg::blob::Id::new(b"parent"));
@@ -775,7 +775,7 @@ fn permissions_aggregate_without_storage() {
 			.is_none()
 	);
 	let output = Output::Object(ObjectOutput {
-		grants: Vec::new(),
+		entries: Vec::new(),
 		permissions: tg::authorization::permission::object::Set::SUBTREE,
 		storage: tg::object::storage::Set::empty(),
 	});
@@ -848,7 +848,7 @@ fn process_command_permissions_aggregate_without_process_storage() {
 
 #[test]
 fn control_requests_preserve_storage_variants_on_the_wire() {
-	use tg::sync::service::VerifyArg;
+	use tangram_server_core::sync::service::VerifyArg;
 	let object: tg::Id = tg::blob::Id::new(b"object").into();
 	let process: tg::Id = tg::process::Id::new().into();
 	for (node, permissions, storage) in [
@@ -1359,7 +1359,7 @@ fn verify_node_local_service_output_respects_root_subtree_scope() {
 		Some(node_only)
 	));
 
-	let verify_child_a_under_a = tg::sync::service::VerifyArg {
+	let verify_child_a_under_a = tangram_server_core::sync::service::VerifyArg {
 		node: child_a.clone().into(),
 		permissions: tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::NODE,
@@ -1376,7 +1376,7 @@ fn verify_node_local_service_output_respects_root_subtree_scope() {
 			.is_some()
 	);
 
-	let verify_child_a_under_a_node_only = tg::sync::service::VerifyArg {
+	let verify_child_a_under_a_node_only = tangram_server_core::sync::service::VerifyArg {
 		node: child_a.clone().into(),
 		permissions: tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::NODE,
@@ -1393,7 +1393,7 @@ fn verify_node_local_service_output_respects_root_subtree_scope() {
 			.is_none()
 	);
 
-	let verify_child_b_under_a = tg::sync::service::VerifyArg {
+	let verify_child_b_under_a = tangram_server_core::sync::service::VerifyArg {
 		node: child_b.into(),
 		permissions: tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::NODE,

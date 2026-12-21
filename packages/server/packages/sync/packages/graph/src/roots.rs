@@ -341,15 +341,16 @@ impl Graph {
 	}
 
 	#[must_use]
-	pub fn delegated(&self, id: &Id, grant: &tg::authorization::Grant, now: i64) -> Set {
-		let Some(subject) = &grant.subject else {
+	pub fn delegated(&self, id: &Id, entry: &tangram_cache::permission::Entry, now: i64) -> Set {
+		let Some(sync) = &entry.sync else {
 			return Set::empty();
 		};
-		if grant.resource != tg::Id::from(id.clone()) || grant.expires_at < now {
+		let subject = &sync.subject;
+		if entry.expires_at < now {
 			return Set::empty();
 		}
 		let mut source = self.permissions(id, subject, now);
-		if grant
+		if sync
 			.root
 			.as_ref()
 			.is_some_and(|root| self.permissions(root, subject, now).contains(Set::SUBTREE))
@@ -359,7 +360,7 @@ impl Graph {
 		}
 		let mut permissions = Set::empty();
 		for permission in source.iter() {
-			if grant.authorizes(tg::authorization::Permission::Object(permission)) {
+			if entry.authorizes(tg::authorization::Permission::Object(permission)) {
 				permissions.insert(Set::from_permission(permission));
 			}
 		}

@@ -26,6 +26,8 @@ pub struct Key {
 	Ord,
 	PartialEq,
 	PartialOrd,
+	serde::Deserialize,
+	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -47,6 +49,8 @@ pub struct Entry {
 	Ord,
 	PartialEq,
 	PartialOrd,
+	serde::Deserialize,
+	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -72,15 +76,47 @@ pub enum Write {
 
 impl Entry {
 	#[must_use]
-	pub fn into_grant(self, resource: tg::Id) -> tg::authorization::Grant {
-		tg::authorization::Grant {
-			expires_at: self.expires_at,
-			permissions: self.permissions,
-			resource,
-			root: self.sync.as_ref().and_then(|sync| sync.root.clone()),
-			subject: self.sync.as_ref().map(|sync| sync.subject.clone()),
-			sync: self.sync.map(|sync| sync.key()),
+	pub fn authorizes(&self, permission: tg::authorization::Permission) -> bool {
+		self.permissions
+			.iter()
+			.any(|granted| granted.implies(permission))
+	}
+
+	pub fn validate(&self, resource: &tg::Id) -> tg::Result<()> {
+		let Some(kind) = tg::authorization::ResourceKind::from_id_kind(resource.kind()) else {
+			return Err(tg::error!("invalid resource"));
+		};
+		if !self
+			.permissions
+			.iter()
+			.all(|permission| permission.kind() == kind)
+		{
+			return Err(tg::error!("invalid permissions"));
 		}
+		if let Some(sync) = &self.sync {
+			if !sync.subject.is_public() {
+				sync.subject.try_to_principal()?;
+			}
+			if !resource.kind().is_object() {
+				if sync.root.is_some() {
+					return Err(tg::error!("invalid permission root"));
+				}
+				if resource.kind() != tg::id::Kind::Process {
+					return Err(tg::error!(
+						"invalid resource for a permission with a subject"
+					));
+				}
+			}
+		}
+		Ok(())
+	}
+
+	pub fn validate_at(&self, resource: &tg::Id, now: i64) -> tg::Result<()> {
+		self.validate(resource)?;
+		if now > self.expires_at {
+			return Err(tg::error!("expired permission entry"));
+		}
+		Ok(())
 	}
 
 	/// Keep the longest expiration for identical permissions with the same sync.
