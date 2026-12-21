@@ -22,8 +22,13 @@ pub struct Args {
 	pub recursive: bool,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::deleted::Args,
+	pub selection: Columns,
 }
+
+tangram_cli_core::columns!(
+	id, specifier;
+	rows: tangram_cli_core::print::selection::Rows::Nested("deleted")
+);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

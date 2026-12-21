@@ -17,8 +17,10 @@ pub struct Args {
 	pub reference: tg::Reference,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::ids::Args,
+	pub selection: Columns,
 }
+
+tangram_cli_core::columns!(id; scalar: true);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {

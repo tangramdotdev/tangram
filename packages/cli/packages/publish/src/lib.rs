@@ -55,7 +55,7 @@ pub struct Args {
 	pub retry: bool,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::publish::Args,
+	pub selection: Columns,
 
 	#[usage(long, short)]
 	pub tag: Option<String>,
@@ -64,6 +64,12 @@ pub struct Args {
 	#[usage(default = "false", long)]
 	pub update_interfaces: bool,
 }
+
+tangram_cli_core::columns!(
+	id, builds, path, tag;
+	aliases: &[("id", "/referent/node")],
+	rows: tangram_cli_core::print::selection::Rows::Flatten
+);
 
 /// The builds that a package's metadata requests.
 #[derive(Clone, Debug, Default)]

@@ -24,11 +24,13 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::update::Args,
+	pub selection: Columns,
 
 	#[usage(num_args = 1..)]
 	pub updates: Option<Vec<tg::specifier::Pattern>>,
 }
+
+tangram_cli_core::columns!(new, old, pattern);
 
 #[derive(Clone, Debug)]
 struct Graph {

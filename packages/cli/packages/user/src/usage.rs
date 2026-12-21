@@ -15,7 +15,7 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::usage::Args,
+	pub selection: tangram_cli_usage::Fields,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {

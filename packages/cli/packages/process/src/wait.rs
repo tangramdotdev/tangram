@@ -9,8 +9,10 @@ pub struct Args {
 	pub reference: tg::Reference,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::process_wait::Args,
+	pub selection: Fields,
 }
+
+tangram_cli_core::fields!(checksum, error, exit, output);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {

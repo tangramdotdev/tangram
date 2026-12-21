@@ -16,8 +16,10 @@ pub struct Args {
 	pub secret: tg::Referent<tg::secret::Selector>,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::group::Args,
+	pub selection: Fields,
 }
+
+tangram_cli_core::fields!(id, name, parent, specifier);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

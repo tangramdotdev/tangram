@@ -2,8 +2,6 @@ use {indexmap::IndexMap, serde_json::Value, tangram_client::prelude::*};
 
 mod schema;
 
-pub use schema::*;
-
 pub(super) type Properties = IndexMap<&'static str, Value>;
 
 #[derive(Clone, Debug, Default)]
@@ -15,15 +13,15 @@ pub struct Selection {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-struct Source {
-	aliases: &'static [(&'static str, &'static str)],
-	payload: Option<&'static str>,
-	rows: Rows,
-	scalar: bool,
+pub struct Source {
+	pub aliases: &'static [(&'static str, &'static str)],
+	pub payload: Option<&'static str>,
+	pub rows: Rows,
+	pub scalar: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-enum Rows {
+pub enum Rows {
 	Flatten,
 
 	Nested(&'static str),
@@ -41,20 +39,6 @@ impl Selection {
 	#[must_use]
 	pub fn is_explicit(&self) -> bool {
 		self.all || self.names.is_some()
-	}
-
-	fn with_names(self, all: bool, names: Option<Vec<&'static str>>) -> tg::Result<Self> {
-		if let Some(names) = &names {
-			for (index, name) in names.iter().enumerate() {
-				if !self.schema.contains(name) {
-					return Err(tg::error!(%name, "unknown property"));
-				}
-				if names[..index].contains(name) {
-					return Err(tg::error!(%name, "duplicate selection"));
-				}
-			}
-		}
-		Ok(Self { all, names, ..self })
 	}
 
 	pub(super) fn properties<T: serde::Serialize + ?Sized>(
@@ -121,5 +105,41 @@ impl Selection {
 				Some((name, value.clone()))
 			})
 			.collect()
+	}
+}
+
+impl super::Options {
+	/// Validate the command's selection, including names passed by a parent command.
+	pub fn select(
+		&mut self,
+		schema: &'static [&'static str],
+		source: Source,
+		all: bool,
+		names: Option<Vec<&'static str>>,
+	) -> tg::Result<()> {
+		let all = all || self.selection.all;
+		let names = names.or_else(|| self.selection.names.take());
+		if self.raw && (all || names.is_some()) {
+			return Err(tg::error!(
+				"cannot combine --raw with field or column selection"
+			));
+		}
+		if let Some(names) = &names {
+			for (index, name) in names.iter().enumerate() {
+				if !schema.contains(name) {
+					return Err(tg::error!(%name, "unknown property"));
+				}
+				if names[..index].contains(name) {
+					return Err(tg::error!(%name, "duplicate selection"));
+				}
+			}
+		}
+		self.selection = Selection {
+			all,
+			names,
+			schema,
+			source,
+		};
+		Ok(())
 	}
 }

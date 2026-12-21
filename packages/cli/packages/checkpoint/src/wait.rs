@@ -16,7 +16,7 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::checkpoint_wait::Args,
+	pub selection: Fields,
 
 	/// Fail if the hit does not occur within this duration.
 	#[usage(long, value_parser = humantime::parse_duration)]
@@ -24,6 +24,8 @@ pub struct Args {
 
 	pub watch: u64,
 }
+
+tangram_cli_core::fields!(count, hit, params);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

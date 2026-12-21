@@ -37,11 +37,13 @@ pub struct Args {
 	pub reverse: bool,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::entries::Args,
+	pub selection: Columns,
 
 	#[usage(flatten)]
 	pub time_to_live: TimeToLive,
 }
+
+tangram_cli_core::columns!(id, parent, specifier, target; aliases: &[("id", "/node/node")]);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Entries {

@@ -16,8 +16,10 @@ pub struct Args {
 	pub reference: tg::Reference,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::availability::Args,
+	pub selection: Columns,
 }
+
+tangram_cli_core::columns!(available, command, error, log, output, scope);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {

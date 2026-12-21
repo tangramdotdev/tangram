@@ -14,8 +14,10 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::directories::Args,
+	pub selection: Columns,
 }
+
+tangram_cli_core::columns!(directory, export);
 
 #[derive(serde::Serialize)]
 struct Entry<'a> {

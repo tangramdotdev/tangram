@@ -1,8 +1,5 @@
 use {
-	tangram_cli_core::{
-		Cli,
-		print::{Format, selection},
-	},
+	tangram_cli_core::{Cli, print::Format},
 	tangram_client::prelude::*,
 	usage_rs as usage,
 };
@@ -31,10 +28,54 @@ pub struct Args {
 	pub reference: tg::Reference,
 
 	#[usage(flatten)]
-	pub selection: selection::get::Args,
+	pub selection: Fields,
 	#[usage(flatten)]
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 }
+
+tangram_cli_core::fields!(
+	allocation,
+	boot,
+	cacheable,
+	checksum,
+	children,
+	command,
+	cpu,
+	created_at,
+	creator,
+	debug,
+	emails,
+	error,
+	exit,
+	expires_at,
+	finished_at,
+	host,
+	hostname,
+	id,
+	log,
+	memory,
+	mounts,
+	name,
+	network,
+	output,
+	owner,
+	parent,
+	retry,
+	sandbox,
+	specifier,
+	started_at,
+	status,
+	stderr,
+	stdin,
+	stdout,
+	stopped_at,
+	storage,
+	target,
+	time_to_live,
+	time_to_stop,
+	tty,
+	usage
+);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;
@@ -70,16 +111,27 @@ pub(crate) async fn print_get_output(
 		tg::resolve::Edge::Pointer(_) => None,
 	};
 	match kind {
-		Some(tg::id::Kind::Group | tg::id::Kind::Secret) => {
-			selection::group::Args::default().apply(&mut print)?;
+		Some(tg::id::Kind::Group) => {
+			tangram_cli_group::get::Fields::default().apply(&mut print)?;
 		},
 		Some(tg::id::Kind::Organization) => {
-			selection::organization::Args::default().apply(&mut print)?;
+			tangram_cli_organization::get::Fields::default().apply(&mut print)?;
 		},
-		Some(tg::id::Kind::Process) => selection::process::Args::default().apply(&mut print)?,
-		Some(tg::id::Kind::Sandbox) => selection::sandbox::Args::default().apply(&mut print)?,
-		Some(tg::id::Kind::Tag) => selection::tag::Args::default().apply(&mut print)?,
-		Some(tg::id::Kind::User) => selection::user::Args::default().apply(&mut print)?,
+		Some(tg::id::Kind::Process) => {
+			tangram_cli_process::get::Fields::default().apply(&mut print)?;
+		},
+		Some(tg::id::Kind::Sandbox) => {
+			tangram_cli_sandbox::get::Fields::default().apply(&mut print)?;
+		},
+		Some(tg::id::Kind::Secret) => {
+			tangram_cli_secret::get::Fields::default().apply(&mut print)?;
+		},
+		Some(tg::id::Kind::Tag) => {
+			tangram_cli_tag::get::Fields::default().apply(&mut print)?;
+		},
+		Some(tg::id::Kind::User) => {
+			tangram_cli_user::get::Fields::default().apply(&mut print)?;
+		},
 		_ if print.selection.is_explicit() => {
 			return Err(tg::error!("the reference does not have selectable fields"));
 		},
@@ -239,7 +291,7 @@ pub(crate) async fn print_get_output(
 					locations,
 					print,
 					sandbox,
-					selection: selection::sandbox::Args::default(),
+					selection: tangram_cli_sandbox::get::Fields::default(),
 					time_to_live: args.time_to_live,
 				};
 				tangram_cli_sandbox::get::run(cli, args).await?;

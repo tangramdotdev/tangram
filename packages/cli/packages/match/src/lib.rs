@@ -34,7 +34,7 @@ pub struct Args {
 	pub reverse: bool,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::entries::Args,
+	pub selection: tangram_cli_list::Columns,
 
 	#[usage(flatten)]
 	pub time_to_live: tangram_cli_list::TimeToLive,

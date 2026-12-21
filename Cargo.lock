@@ -9509,10 +9509,15 @@ name = "tangram_cli_get"
 version = "0.0.0"
 dependencies = [
  "tangram_cli_core",
+ "tangram_cli_group",
  "tangram_cli_object",
+ "tangram_cli_organization",
  "tangram_cli_process",
  "tangram_cli_reference",
  "tangram_cli_sandbox",
+ "tangram_cli_secret",
+ "tangram_cli_tag",
+ "tangram_cli_user",
  "tangram_client",
  "usage-rs",
 ]

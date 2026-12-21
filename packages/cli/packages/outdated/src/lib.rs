@@ -19,8 +19,10 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::outdated::Args,
+	pub selection: Columns,
 }
+
+tangram_cli_core::columns!(compatible, current, latest, referrer);
 
 #[derive(Debug, Default)]
 pub struct Graph {

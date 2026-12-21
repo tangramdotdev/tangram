@@ -9,8 +9,10 @@ pub struct Args {
 	pub reference: tg::Reference,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::subtree::Args,
+	pub selection: Fields,
 }
+
+tangram_cli_core::fields!(subtree);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
