@@ -44,6 +44,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
+	args.print.pagination.previous = args.cursor.is_some();
 	let arg = tg::match_::Arg {
 		cached: args.cached,
 		cursor: args.cursor,
@@ -67,11 +68,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	if args.print.raw {
 		return Cli::print_raw(&output).await;
 	}
+	args.print.pagination.next = output.cursor.is_some();
 	cli.print_records(&output.items, args.print, &["specifier", "id", "target"])
 		.await?;
-	if let Some(cursor) = output.cursor {
-		cli.print_info_message(&format!("Next cursor: {cursor}"));
-	}
 
 	Ok(())
 }

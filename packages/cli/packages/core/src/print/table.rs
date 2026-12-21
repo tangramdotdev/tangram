@@ -136,7 +136,13 @@ impl Table {
 		self.rows.push(row);
 	}
 
-	pub(super) fn render(mut self, color: bool, pretty: bool, width: usize) -> String {
+	pub(super) fn render(
+		mut self,
+		color: bool,
+		pretty: bool,
+		width: usize,
+		pagination: super::Pagination,
+	) -> String {
 		let mut widths = Vec::new();
 		for row in self.header.iter_mut().chain(&mut self.rows) {
 			widths.resize(row.0.len(), 1);
@@ -170,14 +176,17 @@ impl Table {
 				*width = (*width).max(measure_text_width(&cell.text)).max(minimum);
 			}
 		}
-		let mut output = layout.start(self.header.as_ref());
+		if layout.widths.len() == 1 && (pagination.previous || pagination.next) {
+			layout.widths[0] = layout.widths[0].max(3);
+		}
+		let mut output = layout.start(self.header.as_ref(), pagination.previous);
 		for mut row in self.rows {
 			if self.header.is_none() {
 				row.0[1].wrap(layout.widths[1]);
 			}
 			output.push_str(&layout.row(&row));
 		}
-		output.push_str(&layout.end());
+		output.push_str(&layout.end(pagination.next));
 		output
 	}
 }
@@ -402,17 +411,35 @@ impl Layout {
 		Self { color, widths }
 	}
 
-	pub(super) fn start(&self, header: Option<&Row>) -> String {
+	pub(super) fn start(&self, header: Option<&Row>, previous: bool) -> String {
 		let mut output = self.border("╭", "┬", "╮");
 		if let Some(header) = header {
 			output.push_str(&self.row(header));
-			output.push_str(&self.border("├", "┼", "┤"));
+			if previous {
+				output.push_str(&self.continuation());
+				output.push_str(&self.border("├", "┬", "┤"));
+			} else {
+				output.push_str(&self.border("├", "┼", "┤"));
+			}
 		}
 		output
 	}
 
-	pub(super) fn end(&self) -> String {
-		self.border("╰", "┴", "╯")
+	pub(super) fn end(&self, next: bool) -> String {
+		if next {
+			let mut output = self.continuation();
+			output.push_str(&self.border("╰", "─", "╯"));
+			output
+		} else {
+			self.border("╰", "┴", "╯")
+		}
+	}
+
+	fn continuation(&self) -> String {
+		let width = self.widths.iter().sum::<usize>() + 3 * (self.widths.len() - 1);
+		let mut output = self.border("├", "┴", "┤");
+		output.push_str(&self.dim(&format!("│ {:width$} │\n", "...")));
+		output
 	}
 
 	fn border(&self, left: &str, middle: &str, right: &str) -> String {

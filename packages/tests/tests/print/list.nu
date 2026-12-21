@@ -65,6 +65,22 @@ assert ($next.items.0.id != $page.items.0.id)
 let all = tg remote list --raw --all --limit 1 | from json
 assert equal $all {items: ($page.items | append $next.items)}
 
+# Show page boundaries across the entire table.
+tg remote put third "http://localhost:9997"
+let first = tg remote list --limit 1 --raw | from json
+let middle = tg --no-quiet remote list --table --columns name,trusted --limit 1 --cursor $first.cursor | complete
+success $middle
+assert equal $middle.stderr ""
+let lines = $middle.stdout | lines
+assert ($lines.2 | str contains "┴")
+assert ($lines.4 | str contains "┬")
+assert ($lines.6 | str contains "┴")
+assert equal ($lines.3 | str trim --char '│' | str trim) "..."
+assert equal $lines.3 $lines.7
+assert equal ($lines | each { str length --grapheme-clusters } | uniq | length) 1
+assert equal (tg remote list --table --all --cursor $first.cursor | lines | where {str contains "..."} | length) 1
+assert not (tg remote list --table --all --limit 1 | str contains "...")
+
 # Reject invalid selections before executing the command.
 failure (tg remote list --columns id,id | complete)
 failure (tg remote list --columns unknown | complete)

@@ -30,13 +30,12 @@ let remaining = tg --no-quiet --token $alice.token user token list --all --limit
 assert equal $remaining.items ($expected | skip 2)
 assert equal ($remaining | get --optional cursor) null
 
-# Print flat items and report a continuation using the normal info mechanism.
+# Print flat items without sending the cursor to stderr.
 let output = tg --no-quiet --token $alice.token user token list --limit 2 | complete
 success $output
 assert equal ($output.stdout | from json) ($first.items.data | select id)
-assert ($output.stderr | str contains $first.cursor) "the info message should include the cursor"
-assert ($output.stderr | str contains "info") "the cursor should use the info printer"
-let output = tg --no-quiet --token $alice.token token list --limit 2 --cursor $second.cursor | complete
+assert equal $output.stderr ""
+let output = tg --no-quiet --token $alice.token user token list --limit 2 --cursor $second.cursor | complete
 success $output
 assert equal $output.stderr ""
 assert equal ($output.stdout | from json) ($third.items.data | select id)
