@@ -125,6 +125,9 @@ pub enum ClientNotification {
 
 	#[tangram_serialize(id = 1)]
 	ChildSpawned,
+
+	#[tangram_serialize(id = 2)]
+	End,
 }
 
 #[derive(

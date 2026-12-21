@@ -19,7 +19,6 @@ workspace = true
 [dependencies]
 async-channel = { workspace = true }
 futures = { workspace = true }
-moka = { workspace = true }
 num = { workspace = true }
 tangram_cache = { workspace = true }
 tangram_client = { workspace = true }

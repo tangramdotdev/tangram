@@ -9123,6 +9123,7 @@ dependencies = [
 name = "tangram_cache_scylla"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "bytes",
  "futures",
  "indoc",
@@ -11937,7 +11938,6 @@ version = "0.0.0"
 dependencies = [
  "async-channel",
  "futures",
- "moka",
  "num",
  "tangram_cache",
  "tangram_client",

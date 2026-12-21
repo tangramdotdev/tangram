@@ -913,6 +913,9 @@ impl tangram_server_core::verify::Component for Component {
 	) -> BoxFuture<'_, ()> {
 		self.cache.insert(key, entry, now).boxed()
 	}
+	fn evict_permissions(&self, principal: tg::Principal) -> BoxFuture<'_, ()> {
+		self.cache.evict_principal(principal).boxed()
+	}
 	fn verify_batch<'a>(
 		&'a self,
 		session: &'a Session,

@@ -436,8 +436,13 @@ impl Component {
 									.await?;
 							}
 						},
-						tg::sandbox::control::ClientMessage::Notification(notification) => {
-							match notification {}
+						tg::sandbox::control::ClientMessage::Notification(
+							tg::sandbox::control::ClientNotification::End,
+						) => {
+							session
+								.server
+								.evict_permissions(tg::Principal::Sandbox(id.clone()))
+								.await;
 						},
 						tg::sandbox::control::ClientMessage::Request(request) => {
 							let request_id = request.id;
