@@ -51,7 +51,7 @@ impl Component {
 		// Otherwise, get the interface from the module's source without types.
 		#[cfg(not(all(feature = "javascript", feature = "python")))]
 		let interface = {
-			let output = self.load_module_inner(session, &arg.module).await?;
+			let output = self.load_module_inner(session, &arg.module, &[]).await?;
 			tangram_compiler::interface::module(&arg.module, &output.text)?
 		};
 

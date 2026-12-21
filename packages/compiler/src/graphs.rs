@@ -1,11 +1,83 @@
 use {
-	std::{collections::HashMap, sync::Mutex},
+	std::{
+		collections::HashMap,
+		sync::{Arc, Mutex},
+	},
 	tangram_client::prelude::*,
 };
 
+#[cfg(test)]
+mod tests;
+
 /// The graphs that a runtime has loaded, so that resolving and loading the modules of a graph loads the graph once.
 #[derive(Default)]
-pub struct Graphs(Mutex<HashMap<tg::graph::Id, tg::Graph, tg::id::BuildHasher>>);
+pub struct Graphs {
+	pub ancestry: Ancestry,
+	graphs: Mutex<HashMap<tg::graph::Id, tg::Graph, tg::id::BuildHasher>>,
+}
+
+/// The paths to objects reached during module resolution, separate from module identity.
+#[derive(Default)]
+pub struct Ancestry(Mutex<HashMap<tg::object::Id, Arc<tg::object::Ancestor>, tg::id::BuildHasher>>);
+
+impl Ancestry {
+	#[must_use]
+	pub fn ancestors(&self, module: &tg::module::Data) -> Vec<tg::object::Id> {
+		self.ancestor(&module.referent.node)
+			.map_or_else(Vec::new, |ancestor| ancestor.ids())
+	}
+
+	pub fn remember(&self, output: &tg::module::resolve::Output) {
+		self.insert(&output.module, &output.ancestors);
+	}
+
+	pub fn insert(&self, module: &tg::module::Data, ancestors: &[tg::object::Id]) {
+		if let Some(id) = Self::id(&module.referent.node)
+			&& let Some(ancestor) = tg::object::Ancestor::from_ids(ancestors)
+		{
+			self.0.lock().unwrap().entry(id).or_insert(ancestor);
+		}
+	}
+
+	pub fn remember_object(&self, object: &tg::Object) {
+		if let Some(ancestor) = object.state().ancestor() {
+			self.0
+				.lock()
+				.unwrap()
+				.entry(object.id())
+				.or_insert(ancestor);
+		}
+	}
+
+	pub fn edge(
+		&self,
+		module: &tg::module::Data,
+	) -> tg::Result<Option<tg::graph::Edge<tg::Object>>> {
+		let tg::module::data::Source::Edge(edge) = &module.referent.node else {
+			return Ok(None);
+		};
+		let ancestor = self.ancestor(&module.referent.node);
+		let edge = tg::graph::Edge::try_from_data_with_ancestor(edge.clone(), ancestor)?;
+		Ok(Some(edge))
+	}
+
+	#[must_use]
+	pub fn ancestor(&self, source: &tg::module::data::Source) -> Option<Arc<tg::object::Ancestor>> {
+		let id = Self::id(source)?;
+		self.0.lock().unwrap().get(&id).cloned()
+	}
+
+	fn id(source: &tg::module::data::Source) -> Option<tg::object::Id> {
+		match source {
+			tg::module::data::Source::Edge(tg::graph::data::Edge::Object(id)) => Some(id.clone()),
+			tg::module::data::Source::Edge(tg::graph::data::Edge::Pointer(pointer)) => {
+				Some(pointer.graph.clone().into())
+			},
+			tg::module::data::Source::Edge(tg::graph::data::Edge::Index(_))
+			| tg::module::data::Source::Path(_) => None,
+		}
+	}
+}
 
 impl Graphs {
 	/// Resolve an import of a file in a graph to another file in the same graph without the instance, returning `None` when the instance must resolve it.
@@ -174,11 +246,16 @@ impl Graphs {
 
 		// Get or insert the graph.
 		let graph = self
-			.0
+			.graphs
 			.lock()
 			.unwrap()
 			.entry(pointer.graph.clone())
-			.or_insert_with(|| tg::Graph::with_id(pointer.graph.clone()))
+			.or_insert_with(|| {
+				let ancestor = self.ancestry.ancestor(&referent.node);
+				let state =
+					tg::object::State::with_id_and_ancestor(pointer.graph.clone(), ancestor);
+				tg::Graph::with_state(state)
+			})
 			.clone();
 
 		// Create the file.

@@ -54,7 +54,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let config = tg::module::Config::parse(&text, format)?;
 
 	// Resolve the runtime, the dependencies, and the package, which a root config imports as `.`, relative to the config file.
-	let referrer = module.to_data();
+	let referrer = module;
 	let import = config.runtime.import()?;
 	let runtime = resolve(&client, &referrer, import).await?;
 	let mut dependencies = BTreeMap::new();
@@ -147,16 +147,20 @@ fn module_artifact(module: &tg::Module) -> tg::Result<tg::Artifact> {
 /// Resolve an import of a config module.
 async fn resolve(
 	client: &tg::Client,
-	referrer: &tg::module::Data,
+	referrer: &tg::Module,
 	import: tg::module::Import,
 ) -> tg::Result<tg::Module> {
 	let arg = tg::module::resolve::Arg {
+		ancestors: referrer
+			.children()
+			.first()
+			.map_or_else(Vec::new, |child| child.state().ancestors()),
 		import,
-		referrer: Some(referrer.clone()),
+		referrer: Some(referrer.to_data()),
 	};
 	let output = client
 		.resolve_module(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to resolve the import of the config"))?;
-	tg::Module::try_from_data(output.module)
+	tg::Module::try_from_data_with_ancestors(output.module, &output.ancestors)
 }

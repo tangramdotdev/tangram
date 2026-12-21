@@ -86,6 +86,8 @@ pub struct Owned {
 pub struct Compiler(Arc<State>);
 
 pub struct State {
+	ancestry: graphs::Ancestry,
+
 	/// The documents, keyed by source identity.
 	documents: DashMap<document::Key, Document, fnv::FnvBuildHasher>,
 
@@ -185,6 +187,8 @@ impl Compiler {
 
 		// Create the compiler.
 		let compiler = Self(Arc::new(State {
+			ancestry: graphs::Ancestry::default(),
+
 			documents,
 
 			filesystem,
@@ -940,11 +944,13 @@ impl Compiler {
 				.try_unwrap_directory()
 				.ok()
 				.ok_or_else(|| tg::error!("expected a directory"))?;
-			directory
+			let edge = directory
 				.get_edge_with_instance(&self.instance, &path)
-				.await?
-				.to_data_artifact()
-				.into()
+				.await?;
+			if let Some(child) = edge.children().first() {
+				self.ancestry.remember_object(child);
+			}
+			edge.to_data_artifact().into()
 		};
 		let source = tg::module::data::Source::Edge(edge);
 		let options = if path.as_os_str().is_empty() {
@@ -1038,11 +1044,13 @@ impl Compiler {
 				.try_unwrap_directory()
 				.ok()
 				.ok_or_else(|| tg::error!("expected a directory"))?;
-			directory
+			let edge = directory
 				.get_edge_with_instance(&self.instance, &relative_path)
-				.await?
-				.to_data_artifact()
-				.into()
+				.await?;
+			if let Some(child) = edge.children().first() {
+				self.ancestry.remember_object(child);
+			}
+			edge.to_data_artifact().into()
 		};
 
 		// Create the module.
@@ -1333,6 +1341,7 @@ impl Compiler {
 			return load::module(module, document.text.as_ref().unwrap(), language);
 		}
 		let arg = tg::module::load::Arg {
+			ancestors: self.ancestry.ancestors(module),
 			language,
 			module: module.clone(),
 		};

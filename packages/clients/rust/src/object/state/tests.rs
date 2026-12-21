@@ -6,9 +6,7 @@ fn decoded_children_share_ancestors() {
 	let branch = tg::Blob::from("branch").id();
 	let leaf = tg::Blob::from("leaf").id();
 	let state = State::with_id(root.clone());
-	let object = state
-		.decode(root.clone().into(), data(branch.clone()))
-		.unwrap();
+	let object = state.decode(data(branch.clone())).unwrap();
 	let children = object.children();
 	let left = children[0].state();
 	let right = children[1].state();
@@ -17,9 +15,7 @@ fn decoded_children_share_ancestors() {
 		right.0.read().unwrap().ancestor.as_ref().unwrap()
 	));
 
-	let object = left
-		.decode(branch.clone().into(), data(leaf.clone()))
-		.unwrap();
+	let object = left.decode(data(leaf.clone())).unwrap();
 	let child = object.children()[0].state();
 	assert_eq!(
 		child.ancestors(),
