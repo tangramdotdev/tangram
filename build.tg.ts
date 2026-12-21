@@ -183,6 +183,8 @@ export const self = async (...args: tg.Args<Arg>) => {
 export default self;
 
 const packageCli = async (options: cargo.Arg) => {
+	if (options.source instanceof tg.Directory && options.source.id === source.id)
+		options = { ...options, source: await cargoSource() };
 	const output = await cargo.build(options);
 	const bin = {
 		"bin/tg": tg.symlink("tangram"),
@@ -202,6 +204,35 @@ const packageCli = async (options: cargo.Arg) => {
 	return tg.directory(output, bin, {
 		"bin/tangram": std.wrap(executable, { host, libraryPaths }),
 	});
+};
+
+// Omit the Tangram build modules that import the workspace when preparing the source for Cargo.
+const cargoSource = async () => {
+	const root = await source.object();
+	if (!("index" in root)) return source;
+	const graph = root.graph.id;
+
+	const visit = async (directory: tg.Directory): Promise<tg.Directory> => {
+		const entries: Record<string, tg.Unresolved<tg.Artifact>> = {};
+		for await (const [name, artifact] of directory) {
+			entries[name] = artifact;
+			if (artifact instanceof tg.Directory) {
+				const object = await artifact.object();
+				if ("index" in object && object.graph.id === graph)
+					entries[name] = visit(artifact);
+			} else if (
+				artifact instanceof tg.File &&
+				(name === "tangram.ts" || name.endsWith(".tg.ts"))
+			) {
+				const object = await artifact.object();
+				if ("index" in object && object.graph.id === graph)
+					delete entries[name];
+			}
+		}
+		return tg.directory(entries);
+	};
+
+	return visit(source);
 };
 
 /** Build Tangram in a sandbox from the target directory that the last such build kept, so that Cargo compiles only what changed, and keep the new target directory. Run it with `tg run ./build.tg.ts#warm` from within the repository. The id of the kept directory is in `target/.tangram-target-directory`, and a build starts from an empty target directory when the file is missing or its directory is no longer available. */
@@ -541,7 +572,6 @@ export const release = async (...args: tg.Args<ReleaseArg>) => {
 		source: cwd,
 		packages,
 		targetDir: arg.targetDir,
-		trackedEnv: ["TANGRAM_CLI_COMMIT_HASH"],
 	});
 	return tg.directory({
 		tangram: output.get("bin/tangram").then(tg.File.expect),
@@ -1151,11 +1181,11 @@ const nodeModules = async (hostArg?: string) => {
 		"bun.lock": bunLock,
 		packages: {
 			clients: {
-				javascript: clientsJavaScript,
+				javascript: tg.directory(clientsJavaScript, { "tangram.ts": null }),
 			},
-			javascript,
+			javascript: tg.directory(javascript, { "tangram.ts": null }),
 			"release/package.json": source.get("packages/release/package.json"),
-			vscode,
+			vscode: tg.directory(vscode, { "tangram.ts": null }),
 		},
 	});
 
@@ -1163,7 +1193,6 @@ const nodeModules = async (hostArg?: string) => {
 			cp -R ${workspaceSource}/. ${tg.output}
 			chmod -R u+w ${tg.output}
 			cd ${tg.output}
-			rm -f packages/*/tangram.ts packages/clients/*/tangram.ts
 			bun install --frozen-lockfile --linker=hoisted
 			mkdir -p packages/javascript/node_modules/@tangramdotdev
 			ln -sf ../../../../clients/javascript packages/javascript/node_modules/@tangramdotdev/client
