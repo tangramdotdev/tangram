@@ -3,17 +3,6 @@ use tangram_client::prelude::*;
 pub mod facts;
 
 #[derive(Clone, Debug)]
-pub struct Arg {
-	pub requested: tg::authorization::permission::Set,
-	pub required: tg::authorization::permission::Set,
-	pub resource: tg::Selector<tg::Id>,
-	/// The subject to verify, or the request principal when absent.
-	pub subject: Option<tg::authorization::Subject>,
-	/// Validated grants available to the subject being verified.
-	pub grants: Vec<tg::authorization::Grant>,
-}
-
-#[derive(Clone, Debug)]
 pub struct Output {
 	pub expires_at: Option<i64>,
 	pub outcome: Outcome,
@@ -74,18 +63,6 @@ pub struct SubtreeConfig {
 
 	#[tangram_serialize(id = 2)]
 	pub max_processes: usize,
-}
-
-impl Arg {
-	pub fn validate(&self) -> tg::Result<()> {
-		if !self.requested.contains(self.required) {
-			return Err(tg::error!(
-				"the required permissions must be contained in the requested permissions"
-			));
-		}
-
-		Ok(())
-	}
 }
 
 impl Output {

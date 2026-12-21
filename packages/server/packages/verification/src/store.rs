@@ -277,7 +277,7 @@ impl Entries {
 		}
 	}
 
-	// Track only the next expiration for each resource, even when several grants share it.
+	// Track only the next expiration for each resource, even when several entries share it.
 	fn update(&mut self, key: &Key, change: impl FnOnce(&mut Vec<Entry>)) {
 		let resources = self.by_principal.entry(key.principal.clone()).or_default();
 		let entries = resources.entry(key.resource.clone()).or_default();

@@ -815,9 +815,9 @@ impl tangram_server_core::sync::Component for Component {
 	fn request_sync_verification<'a>(
 		&'a self,
 		sync: &'a tg::sync::Key,
-		arg: tg::sync::service::VerifyArg,
+		arg: tangram_server_core::sync::service::VerifyArg,
 		ack: &'a tokio::sync::Notify,
-	) -> BoxFuture<'a, tg::Result<Option<tg::sync::service::Output>>> {
+	) -> BoxFuture<'a, tg::Result<Option<tangram_server_core::sync::service::Output>>> {
 		self.request_sync_verification(sync, arg, ack).boxed()
 	}
 

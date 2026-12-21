@@ -95,10 +95,10 @@ impl Lookup<'_> {
 			let now = server.clock.unix_timestamp();
 			for (position, item) in positions.into_iter().zip(items) {
 				results[position] = item
-					.grants
+					.entries
 					.iter()
-					.filter(|grant| grant.authorizes(nodes[position].1) && grant.expires_at > now)
-					.map(|grant| grant.expires_at)
+					.filter(|entry| entry.authorizes(nodes[position].1) && entry.expires_at > now)
+					.map(|entry| entry.expires_at)
 					.max();
 			}
 		}
@@ -312,7 +312,7 @@ impl Component {
 		};
 		for entry in self.cache.get(&key, session.server.clock.unix_timestamp()) {
 			if entry.sync.is_none() {
-				item.insert_grant(&entry.into_grant(key.resource.clone()));
+				item.insert_entry(&entry);
 			}
 		}
 		if !item.permissions().contains(item.requested)
@@ -369,13 +369,14 @@ impl Item {
 			}
 			return;
 		}
-		let grant = entry.into_grant(resource.clone());
-		if grant.has_subject() {
-			if let Some(delegation) = delegation::Delegation::from_grant(position, self, grant) {
+		if entry.sync.is_some() {
+			if let Some(delegation) =
+				delegation::Delegation::from_entry(position, self, resource.clone(), entry)
+			{
 				delegations.push(delegation);
 			}
 		} else {
-			self.insert_grant(&grant);
+			self.insert_entry(&entry);
 		}
 	}
 

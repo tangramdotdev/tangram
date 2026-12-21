@@ -6,6 +6,8 @@ use {
 	tangram_http::body::Boxed as BoxBody,
 };
 
+pub mod service;
+
 /// The sync component.
 pub trait Component: crate::Component {
 	fn sync_roots<'a>(
@@ -40,9 +42,9 @@ pub trait Component: crate::Component {
 	fn request_sync_verification<'a>(
 		&'a self,
 		sync: &'a tg::sync::Key,
-		arg: tg::sync::service::VerifyArg,
+		arg: service::VerifyArg,
 		ack: &'a tokio::sync::Notify,
-	) -> BoxFuture<'a, tg::Result<Option<tg::sync::service::Output>>>;
+	) -> BoxFuture<'a, tg::Result<Option<service::Output>>>;
 
 	fn sync_inner<'a>(
 		&'a self,

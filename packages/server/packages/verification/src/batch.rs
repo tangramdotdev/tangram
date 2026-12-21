@@ -2,7 +2,7 @@ use {
 	self::engine::Batch,
 	std::{convert::Infallible, ops::ControlFlow},
 	tangram_client::prelude::*,
-	tangram_index::verify::{Arg, Config, Outcome, Output, SearchConfig, SubtreeConfig, validate},
+	tangram_index::verify::{Config, Outcome, Output, SearchConfig, SubtreeConfig, validate},
 };
 
 mod engine;
@@ -10,6 +10,15 @@ mod facts;
 pub(super) mod search;
 
 const CONCURRENCY: usize = 64;
+
+#[derive(Clone, Debug)]
+pub struct Arg {
+	pub entries: Vec<(tg::Id, crate::Entry)>,
+	pub requested: tg::authorization::permission::Set,
+	pub required: tg::authorization::permission::Set,
+	pub resource: tg::Selector<tg::Id>,
+	pub subject: Option<tg::authorization::Subject>,
+}
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Check {
@@ -77,6 +86,25 @@ async fn run(
 	let provide = facts::read(index, receiver, CONCURRENCY);
 	let (ControlFlow::Break(output), ()) = futures::try_join!(verify, provide)?;
 	Ok(output)
+}
+
+impl Arg {
+	pub fn validate(&self) -> tg::Result<()> {
+		if !self.requested.contains(self.required) {
+			return Err(tg::error!(
+				"the required permissions must be contained in the requested permissions"
+			));
+		}
+
+		for (resource, entry) in &self.entries {
+			entry.validate(resource)?;
+			if entry.sync.is_some() {
+				return Err(tg::error!("expected a verified permission entry"));
+			}
+		}
+
+		Ok(())
+	}
 }
 
 impl Check {

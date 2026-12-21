@@ -74,9 +74,7 @@ impl Lookup<'_> {
 				}
 
 				for mut entry in entries {
-					if entry.expires_at <= now
-						|| !entry.permissions.iter().any(|p| p.implies(permission))
-					{
+					if entry.expires_at <= now || !entry.authorizes(permission) {
 						continue;
 					}
 					let Some(sync) = &mut entry.sync else {
@@ -89,7 +87,7 @@ impl Lookup<'_> {
 							.get_or_insert(tg::object::Id::try_from(resource.clone())?);
 						item.apply_entry(position, entry, delegations, self.syncs);
 					} else if let Some(delegation) =
-						Delegation::from_grant(position, item, entry.into_grant(resource.clone()))
+						Delegation::from_entry(position, item, resource.clone(), entry)
 					{
 						// Ask the sync to establish the missing path as well.
 						delegations.push(delegation);

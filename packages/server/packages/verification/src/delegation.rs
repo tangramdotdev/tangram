@@ -1,5 +1,5 @@
 use {
-	super::{Component, Item},
+	super::{Component, Entry, Item},
 	futures::{
 		FutureExt as _, StreamExt as _,
 		future::{AbortHandle, BoxFuture, abortable},
@@ -11,7 +11,7 @@ use {
 	},
 	tangram_client::{
 		authorization::{
-			Grant, Permission, Subject,
+			Permission, Subject,
 			permission::{Set, object::Permission as Object, process::Permission as Process},
 		},
 		prelude::*,
@@ -22,7 +22,7 @@ use {
 
 type Answer<'a> = (
 	&'a Delegation,
-	tg::Result<Option<tg::sync::service::Output>>,
+	tg::Result<Option<tangram_server_core::sync::service::Output>>,
 );
 
 pub(super) struct Delegation {
@@ -246,7 +246,7 @@ impl<'a> SyncVerification<'a> {
 		// Keep only new sync proofs in the live batch while the index borrows the original items.
 		let mut items = items.to_vec();
 		for item in &mut items {
-			item.grants.clear();
+			item.entries.clear();
 			item.syncs.clear();
 		}
 		Self {
@@ -432,10 +432,10 @@ impl<'a> SyncVerification<'a> {
 	fn merge(&mut self, items: &mut [Item]) {
 		for (position, (item, live)) in items.iter_mut().zip(&mut self.items).enumerate() {
 			item.stored.insert(live.stored);
-			for grant in live.grants.drain(..) {
-				item.insert_grant(&grant);
-				if !item.grants.contains(&grant) {
-					item.grants.push(grant);
+			for entry in live.entries.drain(..) {
+				item.insert_entry(&entry);
+				if !item.entries.contains(&entry) {
+					item.entries.push(entry);
 				}
 			}
 			if let Some(error) = live.error.take() {
@@ -456,7 +456,12 @@ impl<'a> SyncVerification<'a> {
 }
 
 impl Delegation {
-	pub(super) fn from_grant(position: usize, item: &Item, grant: Grant) -> Option<Self> {
+	pub(super) fn from_entry(
+		position: usize,
+		item: &Item,
+		resource: tg::Id,
+		entry: Entry,
+	) -> Option<Self> {
 		let tg::Selector::Id(target) = &item.resource else {
 			return None;
 		};
@@ -468,12 +473,12 @@ impl Delegation {
 			if !permission.is_read_like() {
 				return false;
 			}
-			if grant.resource == *target {
-				return grant.authorizes(permission);
+			if resource == *target {
+				return entry.authorizes(permission);
 			}
 			match permission {
 				Permission::Object(_) => {
-					grant.authorizes(Permission::Object(Object::Subtree))
+					entry.authorizes(Permission::Object(Object::Subtree))
 						|| [
 							Process::NodeCommandObjects,
 							Process::NodeErrorObjects,
@@ -481,24 +486,24 @@ impl Delegation {
 							Process::NodeOutputObjects,
 						]
 						.into_iter()
-						.any(|p| grant.authorizes(Permission::Process(p)))
+						.any(|p| entry.authorizes(Permission::Process(p)))
 				},
-				Permission::Process(p) => grant.authorizes(Permission::Process(p.to_subtree())),
+				Permission::Process(p) => entry.authorizes(Permission::Process(p.to_subtree())),
 				_ => false,
 			}
 		});
 		if limit.is_empty() && item.stored.contains(item.storage) {
 			return None;
 		}
-		let Grant {
+		let Entry {
 			expires_at,
 			permissions,
-			resource,
-			root,
-			subject,
 			sync,
-		} = grant;
-		let subject = subject?;
+		} = entry;
+		let sync = sync?;
+		let key = sync.key();
+		let subject = sync.subject;
+		let root = sync.root;
 		let principal = if subject.is_public() {
 			tg::Principal::Anonymous
 		} else {
@@ -518,7 +523,7 @@ impl Delegation {
 			resource,
 			root,
 			subject,
-			sync: sync?,
+			sync: key,
 			target: target.clone(),
 		})
 	}
@@ -560,17 +565,14 @@ impl Delegation {
 		if permissions.is_empty() {
 			return;
 		}
-		let grant = Grant {
+		let entry = Entry {
 			expires_at,
 			permissions,
-			resource: self.target.clone(),
-			root: None,
-			subject: None,
 			sync: None,
 		};
-		item.insert_grant(&grant);
-		if !item.grants.contains(&grant) {
-			item.grants.push(grant);
+		item.insert_entry(&entry);
+		if !item.entries.contains(&entry) {
+			item.entries.push(entry);
 		}
 
 		// Preserve the root when caching permissions for the object's children.
@@ -598,36 +600,38 @@ impl Delegation {
 	fn apply_live(
 		&self,
 		item: &mut Item,
-		output: &tg::sync::service::Output,
+		output: &tangram_server_core::sync::service::Output,
 		now: i64,
 	) -> tg::Result<()> {
 		let storage = match output {
-			tg::sync::service::Output::Object(object) => tg::storage::Set::Object(object.storage),
-			tg::sync::service::Output::Process(process) => {
+			tangram_server_core::sync::service::Output::Object(object) => {
+				tg::storage::Set::Object(object.storage)
+			},
+			tangram_server_core::sync::service::Output::Process(process) => {
 				tg::storage::Set::Process(process.storage)
 			},
 		};
-		for grant in output.grants() {
-			if grant.resource != self.target || grant.has_subject() {
+		for (resource, entry) in output.entries() {
+			if resource != &self.target || entry.sync.is_some() {
 				return Err(tg::error!(
-					"received an unexpected authorization grant from a sync"
+					"received an unexpected authorization entry from a sync"
 				));
 			}
-			grant.validate_at(now).map_err(|error| {
+			entry.validate_at(resource, now).map_err(|error| {
 				tg::error!(
 					!error,
-					"received an invalid authorization grant from a sync"
+					"received an invalid authorization entry from a sync"
 				)
 			})?;
 		}
 		item.stored.insert(storage);
-		for grant in output.grants() {
-			self.apply(item, &grant.permissions, Some(grant.expires_at), now);
+		for (_, entry) in output.entries() {
+			self.apply(item, &entry.permissions, Some(entry.expires_at), now);
 		}
 		Ok(())
 	}
 
-	fn request(&self, item: &Item) -> Option<tg::sync::service::VerifyArg> {
+	fn request(&self, item: &Item) -> Option<tangram_server_core::sync::service::VerifyArg> {
 		let permissions = filter(item.missing_permissions(), |p| {
 			self.limit.contains(Set::from_permission(p))
 		});
@@ -644,7 +648,7 @@ impl Delegation {
 		} else {
 			(Some(self.resource.clone()), Some(self.permissions))
 		};
-		Some(tg::sync::service::VerifyArg {
+		Some(tangram_server_core::sync::service::VerifyArg {
 			node: self.target.clone(),
 			permissions,
 			principal: Some(self.principal.clone()),
@@ -834,12 +838,12 @@ pub(super) async fn search_index(
 		} else {
 			d.permissions
 		};
-		let arg = tangram_index::verify::Arg {
+		let arg = crate::Arg {
+			entries: Vec::new(),
 			requested,
 			required: requested.empty_like(),
 			resource: tg::Selector::Id(d.resource.clone()),
 			subject: Some(d.subject.clone()),
-			grants: Vec::new(),
 		};
 		searches.push((d, arg));
 	}
@@ -881,20 +885,17 @@ pub(super) async fn search_index(
 		{
 			continue;
 		}
-		let grant = Grant {
+		let entry = Entry {
 			expires_at,
 			permissions,
-			resource: d.resource.clone(),
-			root: None,
-			subject: None,
 			sync: None,
 		};
-		let arg = tangram_index::verify::Arg {
+		let arg = crate::Arg {
+			entries: vec![(d.resource.clone(), entry)],
 			requested: d.limit,
 			required: d.limit.empty_like(),
 			resource: items[d.position].resource.clone(),
 			subject: None,
-			grants: vec![grant],
 		};
 		args.push(arg);
 		paths.push((d, expires_at));
@@ -938,12 +939,13 @@ mod tests {
 			verification.requests.push(
 				async {
 					sender.send(()).unwrap();
-					let output = tg::sync::service::ObjectOutput {
+					let output = tangram_server_core::sync::service::ObjectOutput {
+						entries: Vec::new(),
 						permissions: tg::authorization::permission::object::Set::empty(),
 						storage: tg::object::storage::Set::NODE,
-						grants: Vec::new(),
 					};
-					let output = available.then_some(tg::sync::service::Output::Object(output));
+					let output = available
+						.then_some(tangram_server_core::sync::service::Output::Object(output));
 					Some((&delegation, Ok(output)))
 				}
 				.boxed(),
@@ -991,14 +993,16 @@ mod tests {
 			verification.requests.push(
 				async move {
 					receiver.await.unwrap();
-					let output = tg::sync::service::ObjectOutput {
+					let output = tangram_server_core::sync::service::ObjectOutput {
+						entries: Vec::new(),
 						permissions: tg::authorization::permission::object::Set::empty(),
 						storage,
-						grants: Vec::new(),
 					};
 					Some((
 						delegation,
-						Ok(Some(tg::sync::service::Output::Object(output))),
+						Ok(Some(tangram_server_core::sync::service::Output::Object(
+							output,
+						))),
 					))
 				}
 				.boxed(),
@@ -1059,22 +1063,21 @@ mod tests {
 		let subtree = Permission::Object(Object::Subtree);
 
 		// Answer the second item through the sync while the first still has a pending request.
-		let grant = Grant {
+		let entry = Entry {
 			expires_at: delegation.expires_at,
 			permissions: vec![subtree],
-			resource: delegation.target.clone(),
-			root: None,
-			subject: None,
 			sync: None,
 		};
-		let output = tg::sync::service::ObjectOutput {
+		let output = tangram_server_core::sync::service::ObjectOutput {
+			entries: vec![(delegation.target.clone(), entry)],
 			permissions: tg::authorization::permission::object::Set::SUBTREE,
 			storage: tg::object::storage::Set::empty(),
-			grants: vec![grant],
 		};
 		let answer = Some((
 			&delegation,
-			Ok(Some(tg::sync::service::Output::Object(output))),
+			Ok(Some(tangram_server_core::sync::service::Output::Object(
+				output,
+			))),
 		));
 		verification
 			.requests
@@ -1108,6 +1111,49 @@ mod tests {
 		);
 		assert!(items[0].syncs.is_empty());
 		assert_eq!(items[1].syncs[0].sync, delegation.sync);
+	}
+
+	#[test]
+	fn live_entries_require_the_requested_resource_and_unconditional_permissions() {
+		use tangram_server_core::sync::service::{ObjectOutput, Output};
+		let (mut item, delegation) = example(true);
+		let target = delegation.target.clone();
+		let entry = Entry {
+			expires_at: 10,
+			permissions: vec![Permission::Object(Object::Node)],
+			sync: None,
+		};
+		let mut contingent = entry.clone();
+		let sync = tangram_cache::permission::Sync {
+			nonce: tg::Nonce::new(),
+			principal: tg::Principal::Root,
+			root: None,
+			subject: tg::authorization::Subject::Root,
+		};
+		contingent.sync = Some(sync);
+		let mut expired = entry.clone();
+		expired.expires_at = 1;
+		let mut invalid = entry.clone();
+		invalid.permissions = vec![Permission::Process(Process::Node)];
+		for pair in [
+			(tg::Id::new_uuidv7(tg::id::Kind::File), entry),
+			(target.clone(), contingent),
+			(target.clone(), expired),
+			(target, invalid),
+		] {
+			let output = ObjectOutput {
+				entries: vec![pair],
+				permissions: tg::authorization::permission::object::Set::NODE,
+				storage: tg::object::storage::Set::NODE,
+			};
+			assert!(
+				delegation
+					.apply_live(&mut item, &Output::Object(output), 2)
+					.is_err()
+			);
+			assert!(item.permissions().is_empty());
+			assert!(item.stored.is_empty());
+		}
 	}
 
 	#[test]

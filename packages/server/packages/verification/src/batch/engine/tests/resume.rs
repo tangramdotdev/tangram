@@ -97,8 +97,8 @@ async fn a_batch_keeps_progress_across_repeated_interruptions() {
 #[tokio::test]
 async fn completed_search_reads_are_preserved() {
 	let args = [
-		arg(object(0).into(), Some(super::empty_grant(object(2)))),
-		arg(object(1).into(), Some(super::empty_grant(object(3)))),
+		arg(object(0).into(), Some(super::empty_entry(object(2)))),
+		arg(object(1).into(), Some(super::empty_entry(object(3)))),
 	];
 	let mut batch = Batch::new(&args, Config::default(), &tg::Principal::Anonymous).unwrap();
 	let complete = run(&mut batch, 1, None).await;
@@ -163,20 +163,20 @@ async fn an_interrupted_concurrent_group_replays_its_successful_reads() {
 }
 
 fn args() -> Vec<Arg> {
-	let grant = tg::authorization::Grant {
-		expires_at: i64::MAX - 1,
-		permissions: vec![tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Node,
-		)],
-		resource: object(4).into(),
-		root: None,
-		subject: None,
-		sync: None,
-	};
+	let entry = (
+		object(4).into(),
+		crate::Entry {
+			expires_at: i64::MAX - 1,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Node,
+			)],
+			sync: None,
+		},
+	);
 	vec![
-		arg(object(0).into(), Some(super::empty_grant(object(2)))),
-		arg(object(1).into(), Some(super::empty_grant(object(3)))),
-		arg(object(4).into(), Some(grant)),
+		arg(object(0).into(), Some(super::empty_entry(object(2)))),
+		arg(object(1).into(), Some(super::empty_entry(object(3)))),
+		arg(object(4).into(), Some(entry)),
 	]
 }
 
