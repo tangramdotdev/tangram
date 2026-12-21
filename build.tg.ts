@@ -153,7 +153,7 @@ export const cli = async (...args: tg.Args<CliArg>) => {
 		libraries.push(darwin ? "libfdb_c.dylib" : "libfdb_c.so");
 	}
 	if (bootstrap && !darwin) libraries.push("libcap-ng.so.0", "libseccomp.so.2");
-	const options = await buildArg({
+	const options: Arg = {
 		...features,
 		bootstrap,
 		...(targetDir && !bootstrap
@@ -162,15 +162,31 @@ export const cli = async (...args: tg.Args<CliArg>) => {
 		profile: dev ? "dev" : "release",
 		packages: ["tangram_cli"],
 		unwrapped: unwrapped && { libraries },
-	});
-	if (!bootstrap && !targetDir) return packageCli(options);
-	return packageCli({
-		...options,
+	};
+	if (!bootstrap && !targetDir) return packageCli(await buildArg(options));
+	const local = {
 		source: await repositoryRoot(),
 		...std.args.optional("targetDir", targetDir),
 		network: true,
 		useCargoVendor: false,
-	});
+	};
+
+	// Use the shell's toolchain once so that switching commands preserves Cargo's build script inputs.
+	if (dev && features.allFeatures && !bootstrap && !unwrapped) {
+		const cert = tg`${std.caCertificates()}/cacert.pem`;
+		const output = await cargo.build({
+			...options,
+			...local,
+			bootstrap: true,
+			env: await std.env.compose(development(), {
+				SSL_CERT_FILE: cert,
+				CARGO_HTTP_CAINFO: cert,
+			}),
+			locked: true,
+		});
+		return wrapCli(options, output);
+	}
+	return packageCli({ ...(await buildArg(options)), ...local });
 };
 
 // Build targets.
@@ -185,7 +201,10 @@ export default self;
 const packageCli = async (options: cargo.Arg) => {
 	if (options.source instanceof tg.Directory && options.source.id === source.id)
 		options = { ...options, source: await cargoSource() };
-	const output = await cargo.build(options);
+	return wrapCli(options, await cargo.build(options));
+};
+
+const wrapCli = async (options: cargo.Arg, output: tg.Directory) => {
 	const bin = {
 		"bin/tg": tg.symlink("tangram"),
 		"bin/tgx": tg.symlink("tangram"),
