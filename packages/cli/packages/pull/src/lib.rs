@@ -126,11 +126,11 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	}
 	let output = cli.render_progress_stream(stream).await?;
 
+	tangram_cli_push::print_push_or_pull_amounts(cli, "skipped", &output.skipped);
+	tangram_cli_push::print_push_or_pull_amounts(cli, "transferred", &output.transferred);
 	if args.print.raw {
 		return Cli::print_raw(&output).await;
 	}
-	tangram_cli_push::print_push_or_pull_amounts(cli, "skipped", &output.skipped);
-	tangram_cli_push::print_push_or_pull_amounts(cli, "transferred", &output.transferred);
 	Cli::print_referents(&output.nodes, &args.print)?;
 
 	Ok(())
