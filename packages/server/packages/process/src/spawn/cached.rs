@@ -8,16 +8,17 @@ use {
 	tangram_server_core::{Session, authorization::cache},
 };
 
-type Candidate = (
-	tg::process::Id,
-	tangram_index::process::Process,
-	tg::process::Data,
-);
+type Candidate = (tangram_index::process::Process, tg::process::Data);
 
 enum CandidateOutcome {
 	Active,
 	Failure,
 	Success,
+}
+
+pub(super) struct LocalOutput {
+	pub data: tg::process::Data,
+	pub lease: Option<tg::process::Lease>,
 }
 
 pub(super) struct Output {
@@ -36,6 +37,39 @@ struct TryGetCachedProcessWithMismatchedChecksumLocalArg<'a> {
 	cycle: &'a mut Option<tg::process::Id>,
 	public: bool,
 	spawn_arg: &'a tg::process::spawn::Arg,
+}
+
+impl LocalOutput {
+	pub fn into_output(self) -> tg::Result<tg::process::spawn::Output> {
+		let outcome = self.try_outcome()?;
+		let lease = if outcome.is_some() { None } else { self.lease };
+		let output = tg::process::spawn::Output {
+			cached: true,
+			command: None,
+			lease,
+			location: Some(tg::Location::Local(tg::location::Local::default())),
+			outcome,
+			process: tg::Either::Right(self.data.id),
+		};
+		Ok(output)
+	}
+
+	fn try_outcome(&self) -> tg::Result<Option<tg::process::outcome::Data>> {
+		if !self.data.status.is_finished() {
+			return Ok(None);
+		}
+		let error = self.data.error();
+		let exit = self
+			.data
+			.exit
+			.ok_or_else(|| tg::error!(process = ?self.data.id, "expected the exit to be set"))?;
+		Ok(Some(tg::process::outcome::Data {
+			checksum: self.data.checksum.actual.clone(),
+			error,
+			exit,
+			output: self.data.output.clone(),
+		}))
+	}
 }
 
 impl Output {
@@ -67,7 +101,7 @@ impl Component {
 		arg: &tg::process::spawn::Arg,
 		command: &tg::command::Id,
 		candidate: Option<&tg::process::Id>,
-	) -> tg::Result<Option<super::local::Output>> {
+	) -> tg::Result<Option<LocalOutput>> {
 		match self
 			.try_get_cached_process_local_inner(session, arg, command, candidate)
 			.await
@@ -89,7 +123,7 @@ impl Component {
 		arg: &tg::process::spawn::Arg,
 		command: &tg::command::Id,
 		candidate: Option<&tg::process::Id>,
-	) -> tg::Result<Option<super::local::Output>> {
+	) -> tg::Result<Option<LocalOutput>> {
 		let public = arg.public && arg.cached == Some(true);
 
 		// List the candidates.
@@ -104,7 +138,7 @@ impl Component {
 		// A running remote candidate cannot acquire a lease through local process control.
 		let candidates = candidates
 			.into_iter()
-			.filter(|(_, process, data)| {
+			.filter(|(process, data)| {
 				!process
 					.location
 					.as_ref()
@@ -116,8 +150,8 @@ impl Component {
 		// Two spawns whose processes are queued must not each cancel themselves for the other, so only the older process counts as a cache hit.
 		let candidates = candidates
 			.into_iter()
-			.filter(|(id, _, data)| {
-				!data.status.is_queued() || candidate.is_none_or(|candidate| id < candidate)
+			.filter(|(_, data)| {
+				!data.status.is_queued() || candidate.is_none_or(|candidate| &data.id < candidate)
 			})
 			.collect::<Vec<_>>();
 		let mut cycle = None;
@@ -178,8 +212,8 @@ impl Component {
 		let candidate_outcomes = candidates
 			.iter()
 			.enumerate()
-			.filter(|(_, (_, _, data))| data.cacheable && data.checksum.expected == arg.checksum)
-			.map(|(index, (_, _, data))| (index, Self::cached_process_outcome(data)));
+			.filter(|(_, (_, data))| data.cacheable && data.checksum.expected == arg.checksum)
+			.map(|(index, (_, data))| (index, Self::cached_process_outcome(data)));
 
 		Self::prioritize_cached_process_candidate_indices(candidate_outcomes, arg.retry)
 	}
@@ -192,7 +226,7 @@ impl Component {
 		candidate_indices: &[usize],
 		cycle: &mut Option<tg::process::Id>,
 		public: bool,
-	) -> tg::Result<Option<super::local::Output>> {
+	) -> tg::Result<Option<LocalOutput>> {
 		let batch_size = session.server.config.process.spawn.authorization_batch_size;
 		for candidate_indices in candidate_indices.chunks(batch_size) {
 			let authorizations = self
@@ -202,7 +236,8 @@ impl Component {
 				let Some(authorization) = authorized else {
 					continue;
 				};
-				let (id, process, data) = &candidates[*index];
+				let (process, data) = &candidates[*index];
+				let id = &data.id;
 				if !self
 					.touch_cached_process_if_needed(session, id, process, data)
 					.await?
@@ -216,8 +251,10 @@ impl Component {
 					cycle.get_or_insert_with(|| id.clone());
 					continue;
 				}
-				let output =
-					Self::cached_process_output(id.clone(), data.clone(), arg.name.clone());
+				let output = LocalOutput {
+					data: data.clone(),
+					lease: None,
+				};
 				if let Some(output) = self
 					.acquire_cached_process_lease(session, output)
 					.boxed()
@@ -254,31 +291,30 @@ impl Component {
 		let Some(expected_checksum) = &arg.checksum else {
 			return Vec::new();
 		};
-		let candidate_outcomes =
-			candidates
-				.iter()
-				.enumerate()
-				.filter_map(|(index, (_, _, data))| {
-					let actual_checksum = data.checksum.actual.as_ref()?;
-					let source_expected_checksum = data.checksum.expected.as_ref()?;
-					if !data.cacheable
-						|| source_expected_checksum == actual_checksum
-						|| !matches!(
-							Self::cached_process_error_code(data),
-							Some(tg::error::Code::ChecksumMismatch)
-						)
-						|| actual_checksum.algorithm() != expected_checksum.algorithm()
-					{
-						return None;
-					}
-					let outcome = if actual_checksum == expected_checksum {
-						CandidateOutcome::Success
-					} else {
-						CandidateOutcome::Failure
-					};
+		let candidate_outcomes = candidates
+			.iter()
+			.enumerate()
+			.filter_map(|(index, (_, data))| {
+				let actual_checksum = data.checksum.actual.as_ref()?;
+				let source_expected_checksum = data.checksum.expected.as_ref()?;
+				if !data.cacheable
+					|| source_expected_checksum == actual_checksum
+					|| !matches!(
+						Self::cached_process_error_code(data),
+						Some(tg::error::Code::ChecksumMismatch)
+					)
+					|| actual_checksum.algorithm() != expected_checksum.algorithm()
+				{
+					return None;
+				}
+				let outcome = if actual_checksum == expected_checksum {
+					CandidateOutcome::Success
+				} else {
+					CandidateOutcome::Failure
+				};
 
-					Some((index, outcome))
-				});
+				Some((index, outcome))
+			});
 
 		Self::prioritize_cached_process_candidate_indices(candidate_outcomes, arg.retry)
 	}
@@ -287,7 +323,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: TryGetCachedProcessWithMismatchedChecksumLocalArg<'_>,
-	) -> tg::Result<Option<super::local::Output>> {
+	) -> tg::Result<Option<LocalOutput>> {
 		let TryGetCachedProcessWithMismatchedChecksumLocalArg {
 			candidate_indices,
 			candidates,
@@ -304,7 +340,8 @@ impl Component {
 				if authorized.is_none() {
 					continue;
 				}
-				let (source, process, data) = &candidates[*index];
+				let (process, data) = &candidates[*index];
+				let source = &data.id;
 				if !self
 					.touch_cached_process_if_needed(session, source, process, data)
 					.await?
@@ -355,8 +392,8 @@ impl Component {
 			self.cache_principal(session).await?
 		};
 		let args = candidate_indices.iter().map(|index| {
-			let arg = tangram_server_core::verify::Arg::new(candidates[*index].0.clone())
-				.required(permissions);
+			let (_, data) = &candidates[*index];
+			let arg = tangram_server_core::verify::Arg::new(data.id.clone()).required(permissions);
 			(principal.to_subject(), arg)
 		});
 		let authorizations = session
@@ -429,15 +466,12 @@ impl Component {
 	async fn acquire_cached_process_lease(
 		&self,
 		session: &Session,
-		mut output: super::local::Output,
-	) -> tg::Result<Option<super::local::Output>> {
+		mut output: LocalOutput,
+	) -> tg::Result<Option<LocalOutput>> {
 		if output.data.status.is_finished() {
 			return Ok(Some(output));
 		}
-		let id = output
-			.id
-			.clone()
-			.ok_or_else(|| tg::error!("expected the cached process to have an id"))?;
+		let id = output.data.id.clone();
 
 		let request = tg::process::control::ServerRequestArg::AcquireLease(
 			tg::process::control::AcquireLeaseServerRequestArg {},
@@ -533,6 +567,7 @@ impl Component {
 		let response = response
 			.try_unwrap_acquire_lease()
 			.map_err(|_| tg::error!("expected an acquire process lease response"))?;
+		response.data.validate_id(&id)?;
 		output.data = response.data;
 		output.lease = response.lease;
 		tangram_server_core::checkpoint!(
@@ -632,36 +667,13 @@ impl Component {
 		Ok(process.is_some())
 	}
 
-	fn cached_process_output(
-		id: tg::process::Id,
-		data: tg::process::Data,
-		name: tg::process::Name,
-	) -> super::local::Output {
-		super::local::Output {
-			allocation: None,
-			open: None,
-			cached: true,
-			data,
-			id: Some(id),
-			lease: None,
-			link_parent: false,
-			name,
-			parent: None,
-			parent_sandbox: None,
-			process_token: None,
-			sandbox_arg: None,
-			sandbox_token: None,
-			scheduler: None,
-		}
-	}
-
 	async fn create_mismatched_checksum_process(
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
 		host: &str,
 		source: tg::process::Data,
-	) -> tg::Result<super::local::Output> {
+	) -> tg::Result<LocalOutput> {
 		let expected_checksum = arg.checksum.clone().unwrap();
 		let actual_checksum = source.checksum.actual.clone().unwrap();
 		let (exit, error) = if expected_checksum == actual_checksum {
@@ -709,6 +721,7 @@ impl Component {
 			exit: Some(exit),
 			finished_at: Some(now),
 			host: host.to_owned(),
+			id: id.clone(),
 			log: None,
 			output: source.output,
 			owner,
@@ -736,25 +749,10 @@ impl Component {
 			sequence: 0,
 			store_data: true,
 		};
-		self.put_process_local(session, &id, entry, options)
+		self.put_process_local(session, entry, options)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to store the process"))?;
-		Ok(super::local::Output {
-			allocation: None,
-			open: None,
-			cached: true,
-			data,
-			id: Some(id),
-			lease: None,
-			link_parent: false,
-			name: arg.name.clone(),
-			parent: None,
-			parent_sandbox: None,
-			process_token: None,
-			sandbox_arg: None,
-			sandbox_token: None,
-			scheduler: None,
-		})
+		Ok(LocalOutput { data, lease: None })
 	}
 
 	pub(super) async fn try_get_cached_process_regions_and_remotes(

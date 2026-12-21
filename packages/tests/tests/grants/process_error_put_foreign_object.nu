@@ -28,10 +28,11 @@ let process_data = {
 	error: $alice_error,
 	exit: 1,
 	host: "x86_64-linux",
+	id: $eve_process,
 	sandbox: "sbx_00041061050r3gg28a1c60t3gf20",
 	status: "finished",
 }
-tg --token $eve.token process put $eve_process ($process_data | to json)
+tg --token $eve.token process put ($process_data | to json)
 tg --token $eve.token index
 
 # Eve must not gain read access to Alice's error object by naming it as her process's error.

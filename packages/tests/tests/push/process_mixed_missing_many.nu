@@ -51,7 +51,7 @@ def test [...args] {
 	tg --url $local_source.url index
 
 	# Put the main process to the local server.
-	tg --url $local_source.url get $process_id | tg --url $local.url put --id $process_id | referent node
+	tg --url $local_source.url get $process_id | tg --url $local.url put --kind process
 
 	# Put the main module to the local server.
 	tg --url $local_source.url get --bytes $main_module_id | tg --url $local.url put --bytes --kind fil | referent node
@@ -123,10 +123,10 @@ def test [...args] {
 		# Put some child processes to local, some to remote (process root missing).
 		if ($i mod 4) == 0 {
 			# Put to remote only (root missing locally).
-			tg --url $local_source.url get $child_id | tg --url $remote.url put --id $child_id | referent node
+			tg --url $local_source.url get $child_id | tg --url $remote.url put --kind process
 		} else {
 			# Put to local.
-			tg --url $local_source.url get $child_id | tg --url $local.url put --id $child_id | referent node
+			tg --url $local_source.url get $child_id | tg --url $local.url put --kind process
 		}
 
 		# Get all the child module's descendants recursively.

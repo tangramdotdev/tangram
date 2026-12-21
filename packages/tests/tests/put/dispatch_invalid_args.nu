@@ -1,13 +1,12 @@
 use ../../util/test.nu *
 
-# Combining a process id with the kind flag is rejected because kind only applies to objects.
-
+# The ID of a process must come from its data.
 let local = server spawn
-
-let output = tg put --id pcs_010000000000000000000000000000000000000000000000000000 --kind blb "x" | complete
-failure $output
-snapshot --normalize $output.stderr '
-	error an error occurred
-	-> invalid args
-
-'
+let object = tg put 'tg.file("example")' | referent node
+for result in [
+	(tg put --id $object --kind process "{}" | complete)
+	(tg put --bytes --kind process "{}" | complete)
+] {
+	failure $result
+	assert ($result.stderr | str contains "--kind process cannot be used with --id or --bytes")
+}

@@ -17,14 +17,7 @@ impl Index {
 		subspace: &Subspace,
 		command: &tg::object::Id,
 	) -> tg::Result<
-		ControlFlow<
-			Vec<(
-				tg::process::Id,
-				tangram_index::process::Process,
-				tg::process::Data,
-			)>,
-			fdb::FdbError,
-		>,
+		ControlFlow<Vec<(tangram_index::process::Process, tg::process::Data)>, fdb::FdbError>,
 	> {
 		let processes = crate::propagate!(
 			crate::page::collect(|after| async move {
@@ -47,7 +40,7 @@ impl Index {
 							.await
 					);
 
-					Ok::<_, tg::Error>(ControlFlow::Break((process, output)))
+					Ok::<_, tg::Error>(ControlFlow::Break(output))
 				}))
 				.await;
 			let results = result?;
@@ -63,13 +56,15 @@ impl Index {
 		};
 		let mut output = processes
 			.into_iter()
-			.filter_map(|(id, output)| {
+			.filter_map(|output| {
 				let (process, data) = output?;
-				Some((id, process, data?))
+				Some((process, data?))
 			})
 			.collect::<Vec<_>>();
-		output.sort_unstable_by(|(a_id, _, a), (b_id, _, b)| {
-			a.created_at.cmp(&b.created_at).then_with(|| a_id.cmp(b_id))
+		output.sort_unstable_by(|(_, a), (_, b)| {
+			a.created_at
+				.cmp(&b.created_at)
+				.then_with(|| a.id.cmp(&b.id))
 		});
 		Ok(ControlFlow::Break(output))
 	}

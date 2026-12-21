@@ -7,6 +7,7 @@ fn optional_sandbox_roundtrips() {
 			"command": tg::command::Id::new(b"command"),
 			"created_at": 0,
 			"host": "test",
+			"id": tg::process::Id::new(),
 			"sandbox": sandbox,
 			"status": "finished",
 		});
@@ -105,6 +106,7 @@ fn process_data() -> Data {
 		"command": tg::command::Id::new(b"command"),
 		"created_at": 0,
 		"host": "test",
+		"id": tg::process::Id::new(),
 		"status": "finished",
 	});
 	serde_json::from_value(value).unwrap()

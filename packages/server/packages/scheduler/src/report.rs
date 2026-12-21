@@ -439,7 +439,7 @@ impl Scheduler {
 			let Some(id) = &process.id else {
 				continue;
 			};
-			let data = process.data.without_location();
+			let data = process.to_data(id).without_location();
 			let result = self
 				.server
 				.components

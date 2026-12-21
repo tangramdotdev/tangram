@@ -433,6 +433,10 @@ impl Arg {
 	}
 
 	pub fn validate(&self) -> tg::Result<()> {
+		if let Some(data) = &self.data {
+			data.validate_id(&self.id)?;
+		}
+
 		if self.principal != tg::Principal::Process(self.id.clone())
 			&& self
 				.data

@@ -31,8 +31,6 @@ pub struct Output {
 
 	pub data: tg::process::Data,
 
-	pub id: tg::process::Id,
-
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 
@@ -156,6 +154,7 @@ impl tg::Session {
 			.json::<tg::process::get::Output>()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the response"))?;
+		output.data.validate_id(id)?;
 		if let Some(metadata) = metadata {
 			output.metadata = Some(metadata);
 		}

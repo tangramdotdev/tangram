@@ -79,11 +79,12 @@ let process_data = {
 	created_at: 0,
 	finished_at: 0,
 	host: "test",
+	id: $process,
 	output: 5,
 	sandbox: "sbx_00041061050r3gg28a1c60t3gf20",
 	status: "finished",
 }
-tg --url $remote.url process put $process ($process_data | to json)
+tg --url $remote.url process put ($process_data | to json)
 tg --url $remote.url index
 
 let process_filter_watch = (

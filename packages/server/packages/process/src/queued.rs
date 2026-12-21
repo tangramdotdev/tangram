@@ -22,9 +22,11 @@ impl Component {
 			.clone()
 			.ok_or_else(|| tg::error!("expected the queued process to have an id"))?;
 
+		let data = process.to_data(&id);
+
 		// Create the creator permission and the command captures from the data, so that the creator can access the process as soon as it is visible.
 		let (captures, permissions) = if permissions {
-			Self::create_queued_process_permissions(session, &id, &process.data, public).await?
+			Self::create_queued_process_permissions(session, &id, &data, public).await?
 		} else {
 			(tangram_index::capture::Captures::default(), Vec::new())
 		};
@@ -36,7 +38,7 @@ impl Component {
 				.server
 				.components
 				.usage
-				.usage_account(session, &process.data.creator)
+				.usage_account(session, &data.creator)
 				.await?;
 			let name = process.name.clone();
 			(account, name)
@@ -45,7 +47,7 @@ impl Component {
 		};
 
 		// Create the record.
-		let data = process.data.clone().without_location();
+		let data = data.without_location();
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
@@ -154,7 +156,7 @@ impl Component {
 			sequence,
 			store_data: true,
 		};
-		self.put_process_local(&session, id, entry, options)
+		self.put_process_local(&session, entry, options)
 			.boxed()
 			.await
 			.map_err(|source| tg::error!(!source, process = %id, "failed to store the process"))?;

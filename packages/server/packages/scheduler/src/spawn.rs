@@ -371,7 +371,7 @@ async fn finish_spawn(
 
 	// Finish the process.
 	loop {
-		let data = process.data.clone().without_location();
+		let data = process.to_data(id).without_location();
 		let result = server
 			.components
 			.process

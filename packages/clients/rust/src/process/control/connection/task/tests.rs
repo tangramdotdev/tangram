@@ -108,6 +108,7 @@ async fn start_requires_a_successful_response_before_resume() {
 			"command": tg::command::Id::new(b"command"),
 			"created_at": 0,
 			"host": "test",
+			"id": tg::process::Id::new(),
 			"status": "started",
 		});
 		let lease = tg::process::Lease::new();
@@ -173,6 +174,7 @@ async fn a_rejected_start_ends_the_connection_and_fails_pending_requests() {
 		"command": tg::command::Id::new(b"command"),
 		"created_at": 0,
 		"host": "test",
+		"id": tg::process::Id::new(),
 		"status": "started",
 	});
 	let start = StartClientRequestArg {
@@ -241,6 +243,7 @@ fn request(id: &str) -> ClientMessage {
 		"command": tg::command::Id::new(b"command"),
 		"created_at": 0,
 		"host": "test",
+		"id": tg::process::Id::new(),
 		"status": "finished",
 	});
 	let finish = FinishClientRequestArg {

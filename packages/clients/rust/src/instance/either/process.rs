@@ -95,12 +95,11 @@ where
 
 	fn put_process(
 		&self,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 	) -> impl Future<Output = tg::Result<tg::process::put::Output>> {
 		match self {
-			tg::Either::Left(s) => s.put_process(id, arg).left_future(),
-			tg::Either::Right(s) => s.put_process(id, arg).right_future(),
+			tg::Either::Left(s) => s.put_process(arg).left_future(),
+			tg::Either::Right(s) => s.put_process(arg).right_future(),
 		}
 	}
 

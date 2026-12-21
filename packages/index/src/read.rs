@@ -158,7 +158,7 @@ pub enum Response {
 	ListSandboxes(crate::sandbox::list::Output),
 	ProcessHasAncestor(bool),
 	TryGetAncestors(Option<Vec<tg::Id>>),
-	TryGetCachedProcesses(Vec<(tg::process::Id, crate::process::Process, tg::process::Data)>),
+	TryGetCachedProcesses(Vec<(crate::process::Process, tg::process::Data)>),
 	TryGetCheckouts(Vec<Option<crate::checkout::Checkout>>),
 	TryGetGroups(Vec<Option<crate::group::Group>>),
 	TryGetIdsForSpecifiers(Vec<Option<tg::Id>>),

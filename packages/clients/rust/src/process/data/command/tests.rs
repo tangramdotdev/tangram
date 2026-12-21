@@ -49,6 +49,7 @@ fn command_field_serialization_preserves_variants() {
 			"command": string,
 			"created_at": 0,
 			"host": "test",
+			"id": tg::process::Id::new(),
 			"sandbox": "sbx_00041061050r3gg28a1c60t3gf20",
 			"status": "started"
 		}))

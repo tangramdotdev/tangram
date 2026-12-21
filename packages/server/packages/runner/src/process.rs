@@ -127,7 +127,6 @@ struct FinishProcessRunOutput {
 
 struct IndexFinishedProcessTaskArg {
 	data: tg::process::Data,
-	id: tg::process::Id,
 	location: tg::Location,
 }
 
@@ -142,7 +141,6 @@ struct IndexProcessTaskArg<'a> {
 	command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
 	command_data: CommandFuture,
 	data: tg::process::Data,
-	id: &'a tg::process::Id,
 	location: &'a tg::Location,
 	name: tg::process::Name,
 	parent: Option<&'a tg::process::Id>,
@@ -342,23 +340,18 @@ impl Component {
 		} = arg;
 
 		// Keep a copy of the process, which the control task finishes as failed through its boot if no server answers its finish.
-		let mut unfinished = process.clone();
+		let mut unfinished = process;
 		let tg::runner::control::Process {
 			command_permissions,
-			mut data,
 			id,
 			lease,
 			leases,
-			link_parent: _,
 			name,
 			open,
 			parent,
 			token,
-		} = process;
-		data.started_at
-			.get_or_insert_with(|| session.server.clock.unix_timestamp());
-		data.status = tg::process::Status::Started;
-		let state = tg::process::State::try_from_data(data)?;
+			..
+		} = unfinished.clone();
 		let process_stopper = Stopper::new();
 		let (requests_sender, requests_receiver) = tokio::sync::oneshot::channel::<
 			futures::stream::BoxStream<
@@ -418,7 +411,7 @@ impl Component {
 				};
 
 				// Prove the sandbox with its token, or, while the runner waits for the sandbox's token, with the sandbox's control service.
-				let sandbox_token = state
+				let sandbox_token = unfinished
 					.sandbox
 					.as_ref()
 					.and_then(|sandbox| self.state.sandboxes.get_by_id(sandbox))
@@ -442,6 +435,12 @@ impl Component {
 				));
 			},
 		};
+
+		// Start the process with its assigned identity.
+		let mut data = unfinished.to_data(&id);
+		data.started_at = Some(session.server.clock.unix_timestamp());
+		data.status = tg::process::Status::Started;
+		let state = tg::process::State::try_from_data(data)?;
 
 		// Remember a process whose ID the runner derived in its boot, which this server spawned, and start nothing in a boot that is over. Begin the process's finish, which is under way until a server answers it, so that the end of the boot waits for it, and keep the process to finish it as failed if no server answers its finish.
 		if unfinished.id.is_none() {
@@ -1043,7 +1042,6 @@ impl Component {
 			command: state.command.clone(),
 			command_data: command.clone(),
 			data,
-			id: &id,
 			location: &location,
 			name,
 			parent: parent.as_ref(),
@@ -1393,7 +1391,6 @@ impl Component {
 		// Index completion and capture permissions independently of the output transfer.
 		let arg = IndexFinishedProcessTaskArg {
 			data: data.clone(),
-			id: id.clone(),
 			location: location.clone(),
 		};
 		let index_task = tangram_server_process_core::IndexTask::spawn({
@@ -1549,13 +1546,14 @@ impl Component {
 		objects.into_iter().map(tg::Referent::with_node).collect()
 	}
 
-	#[tracing::instrument(name = "process.index", level = "debug", skip_all, fields(process = %arg.id), err(level = "debug"))]
+	#[tracing::instrument(name = "process.index", level = "debug", skip_all, fields(process = %arg.data.id), err(level = "debug"))]
 	async fn index_finished_process_task(
 		&self,
 		session: &Session,
 		arg: IndexFinishedProcessTaskArg,
 	) -> tg::Result<()> {
-		let IndexFinishedProcessTaskArg { data, id, location } = arg;
+		let IndexFinishedProcessTaskArg { data, location } = arg;
+		let id = data.id.clone();
 		let options = tangram_server_process_core::put::Options {
 			defer_index: false,
 			location: Some(location.clone()),
@@ -1580,13 +1578,7 @@ impl Component {
 			.server
 			.components
 			.process
-			.put_process_local_inner(
-				session,
-				&id,
-				arg,
-				tg::Principal::Process(id.clone()),
-				options,
-			)
+			.put_process_local_inner(session, arg, tg::Principal::Process(id.clone()), options)
 			.await;
 		if let Err(error) = &result {
 			tracing::error!(error = %error.trace(), process = %id, "failed to index the finished process");
@@ -1881,7 +1873,6 @@ impl Component {
 			command,
 			command_data,
 			data,
-			id,
 			location,
 			name,
 			parent,
@@ -1894,7 +1885,7 @@ impl Component {
 		tangram_server_core::checkpoint!(
 			session.server,
 			"runner.process.index.started",
-			process = %id,
+			process = %data.id,
 		)
 		.await;
 
@@ -1902,6 +1893,7 @@ impl Component {
 		command_data.await?;
 
 		let data = data.without_location();
+		let id = &data.id;
 
 		let command_id = data.command.command_id()?;
 		let sandbox = data

@@ -1,5 +1,5 @@
 import * as tg from "../../index.ts";
-import { Body, Request, percentEncode } from "../../http.ts";
+import { Body, Request } from "../../http.ts";
 import type { Client } from "../../client.ts";
 
 export namespace Put {
@@ -14,18 +14,16 @@ export namespace Put {
 
 export async function putProcess(
 	client: Client,
-	id: tg.Process.Id,
 	arg: Put.Arg,
 ): Promise<Put.Output> {
 	let method = "PUT";
-	let uri = `/processes/${percentEncode(id)}`;
+	let uri = "/processes";
 	let headers = {
 		accept: "application/json",
 		"content-type": "application/json",
 	};
 	let body = Body.json({
 		...arg,
-		data: arg.data,
 		location:
 			arg.location === undefined || arg.location === null
 				? null

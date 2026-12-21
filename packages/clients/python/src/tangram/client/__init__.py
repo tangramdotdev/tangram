@@ -41,7 +41,6 @@ if TYPE_CHECKING:
     from ..location import ArgObject as LocationArgObject
     from ..location import LocationObject
     from ..object import ObjectBatch, ObjectData, ObjectGet, ObjectPut
-    from ..process import ProcessDataObject
     from ..process.outcome import ProcessOutcome
     from ..process.stdio import ReadArgObject, StdioChunk
     from ..sandbox import SandboxOutput
@@ -64,7 +63,6 @@ if TYPE_CHECKING:
     from .process.cancel import Cancel
     from .process.cancel import KeywordOptions as CancelKeywordOptions
     from .process.get import Get as ProcessGet
-    from .process.put import KeywordOptions as PutKeywordOptions
     from .process.put import Put as ProcessPut
     from .process.signal import KeywordOptions as SignalKeywordOptions
     from .process.signal import Signal
@@ -433,17 +431,10 @@ class Client:
 
         return await get_process(self, id, **_options(arg, options))
 
-    async def put_process(
-        self,
-        id: str,
-        arg: ProcessPut.Arg | ProcessDataObject,
-        **options: Unpack[PutKeywordOptions],
-    ) -> ProcessPut.Output:
+    async def put_process(self, arg: ProcessPut.Arg) -> ProcessPut.Output:
         from .process.put import put_process
 
-        if "data" in arg:
-            return await put_process(self, id, **_options(arg, options))
-        return await put_process(self, id, arg, **options)
+        return await put_process(self, arg)
 
     async def try_spawn_process(
         self, arg: SpawnArg

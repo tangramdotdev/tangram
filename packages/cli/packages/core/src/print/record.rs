@@ -43,6 +43,7 @@ pub fn process(data: &tg::process::Data) -> tg::Result<Table> {
 		None => Cell::empty(),
 	};
 	let fields = [
+		("ID", Cell::id(&data.id)),
 		("Command", command),
 		("Status", super::process::outcome(data)),
 		("Host", Cell::text(&data.host)),

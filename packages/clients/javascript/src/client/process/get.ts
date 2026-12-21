@@ -10,7 +10,6 @@ export namespace Get {
 
 	export type Output = {
 		data: tg.Process.Data;
-		id: tg.Process.Id;
 		location?: tg.Location | null;
 		metadata?: unknown;
 		permissions: Array<string>;

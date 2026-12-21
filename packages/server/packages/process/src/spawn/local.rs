@@ -2,7 +2,10 @@ use {
 	super::child::AddProcessChildArg,
 	crate::Component,
 	futures::{FutureExt as _, TryStreamExt as _, future, future::BoxFuture},
-	std::{collections::BTreeSet, pin::pin},
+	std::{
+		collections::{BTreeMap, BTreeSet},
+		pin::pin,
+	},
 	tangram_client::prelude::*,
 	tangram_server_core::Session,
 };
@@ -15,24 +18,9 @@ pub(super) struct Output {
 	#[debug(ignore)]
 	pub open: Option<crate::attach::service::Open>,
 
-	pub cached: bool,
-
-	pub data: tg::process::Data,
-
-	/// The process's ID, which is absent until the process connects if its runner derives the ID.
-	pub id: Option<tg::process::Id>,
-
-	pub lease: Option<tg::process::Lease>,
-
-	pub link_parent: bool,
-
-	pub name: tg::process::Name,
-
-	pub parent: Option<tg::process::Id>,
-
 	pub parent_sandbox: Option<tg::sandbox::Id>,
 
-	pub process_token: Option<String>,
+	pub process: tg::runner::control::Process,
 
 	pub sandbox_arg: Option<SandboxArg>,
 
@@ -48,13 +36,13 @@ pub(super) struct SandboxArg {
 	pub owner: tg::Principal,
 }
 
-struct SpawnProcessLocalCreateProcessArg<'a> {
-	cacheable: bool,
-	command: &'a tg::Either<Box<tg::command::Data>, tg::command::Id>,
-	host: &'a str,
-	parent_sandbox: Option<&'a tg::sandbox::Id>,
-	runner_derives_id: bool,
-	spawn_arg: &'a tg::process::spawn::Arg,
+pub(super) struct SpawnProcessLocalCreateProcessArg<'a> {
+	pub(super) cacheable: bool,
+	pub(super) command: &'a tg::Either<Box<tg::command::Data>, tg::command::Id>,
+	pub(super) host: &'a str,
+	pub(super) parent_sandbox: Option<&'a tg::sandbox::Id>,
+	pub(super) runner_derives_id: bool,
+	pub(super) spawn_arg: &'a tg::process::spawn::Arg,
 }
 
 /// What borrows a parent's capacity.
@@ -64,25 +52,6 @@ pub(super) enum Borrower<'a> {
 
 	/// A child that the spawn creates, with the capacity that it needs.
 	Child(tg::runner::Capacity),
-}
-
-impl Output {
-	pub fn try_outcome(&self) -> tg::Result<Option<tg::process::outcome::Data>> {
-		if !self.data.status.is_finished() {
-			return Ok(None);
-		}
-		let error = self.data.error();
-		let exit = self
-			.data
-			.exit
-			.ok_or_else(|| tg::error!(process = ?self.id, "expected the exit to be set"))?;
-		Ok(Some(tg::process::outcome::Data {
-			checksum: self.data.checksum.actual.clone(),
-			error,
-			exit,
-			output: self.data.output.clone(),
-		}))
-	}
 }
 
 impl Component {
@@ -486,38 +455,7 @@ impl Component {
 	}
 
 	#[allow(clippy::too_many_arguments)]
-	pub(super) async fn spawn_process_local_get_or_create_process(
-		&self,
-		session: &Session,
-		arg: &tg::process::spawn::Arg,
-		command: &tg::command::Id,
-		parent_sandbox: Option<&tg::sandbox::Id>,
-		cacheable: bool,
-		runner_derives_id: bool,
-	) -> tg::Result<Option<Output>> {
-		if !matches!(arg.cached, Some(true)) {
-			let (host, command) = self.spawn_process_get_command(session, arg).await?;
-			let arg = SpawnProcessLocalCreateProcessArg {
-				cacheable,
-				command: &command,
-				host: &host,
-				parent_sandbox,
-				runner_derives_id,
-				spawn_arg: arg,
-			};
-			return self
-				.spawn_process_local_create_process(session, arg)
-				.boxed()
-				.await
-				.map(Some);
-		}
-		self.try_get_cached_process_local(session, arg, command, None)
-			.boxed()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get a cached process"))
-	}
-
-	async fn spawn_process_local_create_process(
+	pub(super) async fn spawn_process_local_create_process(
 		&self,
 		session: &Session,
 		arg: SpawnProcessLocalCreateProcessArg<'_>,
@@ -694,42 +632,36 @@ impl Component {
 			actual: None,
 			expected: spawn_arg.checksum.clone(),
 		};
-		let data = tg::process::Data {
+		let process = tg::runner::control::Process {
 			cacheable,
 			checksum,
-			children: None,
 			command: command.clone(),
+			command_permissions: BTreeMap::new(),
 			created_at: now,
 			creator: session.context.principal.clone(),
 			debug: spawn_arg.debug.clone(),
-			error: None,
-			exit: None,
-			finished_at: None,
 			host: host.to_owned(),
-			log: None,
-			output: None,
+			id,
+			lease: tg::process::Lease::new(),
+			leases: Vec::new(),
+			link_parent: !runner_derives_id && Self::spawn_process_links_parent(spawn_arg),
+			name: spawn_arg.name.clone(),
+			open: Vec::new(),
 			owner: owner.clone(),
+			parent: spawn_arg.parent.clone(),
 			retry: spawn_arg.retry,
 			sandbox,
-			started_at: None,
-			status: tg::process::Status::Queued,
 			stderr: spawn_arg.stderr.clone(),
 			stdin: spawn_arg.stdin.clone(),
 			stdout: spawn_arg.stdout.clone(),
+			token: process_token,
 			tty,
 		};
 		let output = Output {
 			allocation: None,
 			open: None,
-			cached: false,
-			data,
-			id,
-			lease: None,
-			link_parent: !runner_derives_id && Self::spawn_process_links_parent(spawn_arg),
-			name: spawn_arg.name.clone(),
-			parent: spawn_arg.parent.clone(),
 			parent_sandbox: parent_sandbox.cloned(),
-			process_token,
+			process,
 			sandbox_arg,
 			sandbox_token,
 			scheduler: spawn_arg.scheduler.clone(),

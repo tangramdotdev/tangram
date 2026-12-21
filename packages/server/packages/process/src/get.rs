@@ -174,7 +174,7 @@ impl Component {
 		};
 
 		let mut output =
-			Self::create_process_get_output(session, id, data, Some(runner.location.clone()), None);
+			Self::create_process_get_output(session, data, Some(runner.location.clone()), None);
 
 		let permissions = authorization.permissions;
 		let tg::authorization::permission::Set::Process(set) = permissions else {
@@ -502,7 +502,7 @@ impl Component {
 				(data, indexed.location, metadata)
 			},
 		};
-		let output = Self::create_process_get_output(session, id, data, location, metadata);
+		let output = Self::create_process_get_output(session, data, location, metadata);
 
 		Ok(Some(output))
 	}
@@ -542,6 +542,7 @@ impl Component {
 		let Ok(mut output) = reply.try_unwrap_get() else {
 			return Ok(None);
 		};
+		output.data.validate_id(id)?;
 		if let Some(sync) = &output.sync {
 			output.data = output.data.without_location();
 			Self::cache_process_outcome_sync_permissions(
@@ -627,7 +628,6 @@ impl Component {
 
 	fn create_process_get_output(
 		session: &Session,
-		id: &tg::process::Id,
 		data: tg::process::Data,
 		location: Option<tg::Location>,
 		metadata: Option<tg::process::Metadata>,
@@ -640,7 +640,6 @@ impl Component {
 		tg::process::get::Output {
 			availability: None,
 			data,
-			id: id.clone(),
 			location: Some(location),
 			metadata,
 			permissions: tg::authorization::permission::process::Set::empty(),
@@ -772,7 +771,7 @@ impl Component {
 
 		// Spawn a task to put the process if it is finished.
 		if output.data.status.is_finished() {
-			self.spawn_remote_process_put_task(session, id, &output.data, output.location.as_ref());
+			self.spawn_remote_process_put_task(session, &output.data, output.location.as_ref());
 		}
 
 		Ok(Some(output))
@@ -781,7 +780,6 @@ impl Component {
 	fn spawn_remote_process_put_task(
 		&self,
 		session: &Session,
-		id: &tg::process::Id,
 		data: &tg::process::Data,
 		location: Option<&tg::Location>,
 	) {
@@ -791,12 +789,12 @@ impl Component {
 		self.remote_put_tasks
 			.spawn(|_| {
 				let data = data.clone();
-				let id = id.clone();
+				let id = data.id.clone();
 				let location = location.cloned().map(Into::into);
 
 				async move {
 					if let Err(error) = component
-						.cache_process_remote_task(&task_session, &id, data, location)
+						.cache_process_remote_task(&task_session, data, location)
 						.boxed()
 						.await
 					{
@@ -810,7 +808,6 @@ impl Component {
 	async fn cache_process_remote_task(
 		&self,
 		session: &Session,
-		id: &tg::process::Id,
 		mut data: tg::process::Data,
 		location: Option<tg::location::Arg>,
 	) -> tg::Result<()> {
@@ -822,7 +819,7 @@ impl Component {
 				..Default::default()
 			};
 			session
-				.try_get_process_children(id, arg)
+				.try_get_process_children(&data.id, arg)
 				.await?
 				.ok_or_else(|| tg::error!("expected the process to exist"))?
 				.map_ok(|chunk| stream::iter(chunk.data).map(Ok::<_, tg::Error>))
@@ -843,7 +840,7 @@ impl Component {
 			sequence: 0,
 			store_data: true,
 		};
-		self.put_process_local(session, id, arg, options)
+		self.put_process_local(session, arg, options)
 			.boxed()
 			.await?;
 
@@ -920,7 +917,7 @@ impl Component {
 			.iter()
 			.map(tg::authorization::Permission::Process);
 		session
-			.cache_permissions(cache::Arg::new(output.id.clone(), permissions))
+			.cache_permissions(cache::Arg::new(output.data.id.clone(), permissions))
 			.await;
 		Self::cache_process_children(session, output).await;
 	}

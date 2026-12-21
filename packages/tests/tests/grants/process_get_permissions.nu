@@ -7,7 +7,7 @@ def get-process [socket: string, user_token: string, process: string, metadata: 
 	http get --unix-socket $socket --headers { Authorization: $'Bearer ($user_token)' } $'http://localhost/processes/($process)?($query)'
 }
 def put-process [socket: string, root: string, process: string, data: record] {
-	http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($root)' } --content-type application/json $'http://localhost/processes/($process)' { data: $data } | ignore
+	http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($root)' } --content-type application/json 'http://localhost/processes' { data: ($data | insert id $process) } | ignore
 }
 let root = random chars
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {

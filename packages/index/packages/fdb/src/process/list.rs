@@ -94,9 +94,7 @@ impl Index {
 					Self::try_get_process_data_with_transaction(txn, subspace, &position.process)
 						.await
 				);
-				let value = process
-					.zip(data)
-					.map(|(process, data)| (position.process, process, data));
+				let value = process.zip(data);
 				Ok::<_, tg::Error>(ControlFlow::Break(value))
 			}))
 			.await;

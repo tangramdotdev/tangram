@@ -42,7 +42,11 @@ fn sandbox_id() -> tg::sandbox::Id {
 	"sbx_0006gwnhtrsdvah1bjsskmh8bczm".parse().unwrap()
 }
 
-fn process_data(status: tg::process::Status, host: String) -> tg::process::Data {
+fn process_data(
+	id: &tg::process::Id,
+	status: tg::process::Status,
+	host: String,
+) -> tg::process::Data {
 	let finished = status.is_finished();
 	tg::process::Data {
 		cacheable: false,
@@ -56,6 +60,7 @@ fn process_data(status: tg::process::Status, host: String) -> tg::process::Data 
 		exit: finished.then_some(0),
 		finished_at: finished.then_some(0),
 		host,
+		id: id.clone(),
 		log: None,
 		output: None,
 		owner: tg::Principal::Root,
@@ -205,11 +210,11 @@ fn permutations(length: usize) -> Vec<Vec<usize>> {
 fn lifecycle_args(id: &tg::process::Id) -> [tangram_index::process::put::Arg; 3] {
 	let mut queued = queued_process_arg(id, &sandbox_id());
 	queued.data.as_mut().unwrap().created_at = 5;
-	let mut data = process_data(tg::process::Status::Started, String::new());
+	let mut data = process_data(id, tg::process::Status::Started, String::new());
 	data.created_at = 3;
 	let mut started = process_arg(id, data);
 	started.sequence = 1;
-	let mut data = process_data(tg::process::Status::Finished, String::new());
+	let mut data = process_data(id, tg::process::Status::Finished, String::new());
 	data.created_at = 5;
 	let mut finished = process_arg(id, data);
 	finished.sequence = 2;
@@ -222,12 +227,12 @@ async fn rewriting_process_data_replaces_its_fragments() {
 	let id = tg::process::Id::new();
 
 	// Put started process data that spans many fragments.
-	let data = process_data(tg::process::Status::Started, "host".repeat(100));
+	let data = process_data(&id, tg::process::Status::Started, "host".repeat(100));
 	put_process(&index, process_arg(&id, data)).await;
 	let started = count_process_data_fragments(&index, &id);
 
 	// Finish the process with shorter data.
-	let data = process_data(tg::process::Status::Finished, String::new());
+	let data = process_data(&id, tg::process::Status::Finished, String::new());
 	let bytes = tangram_index::process::data::serialize(&data).unwrap();
 	put_process(&index, process_arg(&id, data.clone())).await;
 	let finished = count_process_data_fragments(&index, &id);
@@ -247,7 +252,7 @@ async fn rewriting_process_data_replaces_its_fragments() {
 async fn cleaning_a_process_deletes_its_data() {
 	let (_dir, index) = super::new_index();
 	let id = tg::process::Id::new();
-	let data = process_data(tg::process::Status::Finished, "host".repeat(100));
+	let data = process_data(&id, tg::process::Status::Finished, "host".repeat(100));
 	put_process(&index, process_arg(&id, data)).await;
 	assert!(count_process_data_fragments(&index, &id) > 1);
 
@@ -276,13 +281,13 @@ async fn an_unfinished_process_is_cleaned_only_after_it_finishes() {
 	let id = tg::process::Id::new();
 
 	// Verify that a clean keeps the started process.
-	let data = process_data(tg::process::Status::Started, String::new());
+	let data = process_data(&id, tg::process::Status::Started, String::new());
 	put_process(&index, process_arg(&id, data)).await;
 	assert_eq!(clean_processes(&index).await, Vec::new());
 	assert!(index.try_get_process(&id).await.unwrap().is_some());
 
 	// Verify that a clean deletes the process after it finishes with the same touch time.
-	let data = process_data(tg::process::Status::Finished, String::new());
+	let data = process_data(&id, tg::process::Status::Finished, String::new());
 	put_process(&index, process_arg(&id, data)).await;
 	assert_eq!(clean_processes(&index).await, vec![id.clone()]);
 	assert!(index.try_get_process(&id).await.unwrap().is_none());
@@ -292,7 +297,7 @@ async fn an_unfinished_process_is_cleaned_only_after_it_finishes() {
 async fn a_finished_process_is_cleaned() {
 	let (_dir, index) = super::new_index();
 	let id = tg::process::Id::new();
-	let data = process_data(tg::process::Status::Finished, String::new());
+	let data = process_data(&id, tg::process::Status::Finished, String::new());
 	put_process(&index, process_arg(&id, data)).await;
 	assert_eq!(clean_processes(&index).await, vec![id.clone()]);
 	assert!(index.try_get_process(&id).await.unwrap().is_none());
@@ -302,7 +307,7 @@ async fn a_finished_process_is_cleaned() {
 async fn a_process_without_a_status_is_cleaned() {
 	let (_dir, index) = super::new_index();
 	let id = tg::process::Id::new();
-	let data = process_data(tg::process::Status::Finished, String::new());
+	let data = process_data(&id, tg::process::Status::Finished, String::new());
 	let mut arg = process_arg(&id, data);
 	arg.data = None;
 	put_process(&index, arg).await;
@@ -319,7 +324,7 @@ async fn putting_a_process_without_data_keeps_its_cache_entry() {
 	let (_dir, index) = super::new_index();
 	let id = tg::process::Id::new();
 	let command: tg::object::Id = tg::command::Id::new(b"command").into();
-	let mut data = process_data(tg::process::Status::Finished, String::new());
+	let mut data = process_data(&id, tg::process::Status::Finished, String::new());
 	data.cacheable = true;
 	put_process(&index, process_arg(&id, data.clone())).await;
 	assert_eq!(
@@ -339,7 +344,7 @@ async fn putting_a_process_without_data_keeps_its_cache_entry() {
 	// Verify that the process is still a cache candidate.
 	let cached = index.try_get_cached_processes(&command).await.unwrap();
 	assert_eq!(cached.len(), 1);
-	assert_eq!(cached[0].0, id);
+	assert_eq!(cached[0].1.id, id);
 }
 
 #[tokio::test]
@@ -347,7 +352,7 @@ async fn touching_a_process_with_data_returns_its_data() {
 	let (_dir, index) = super::new_index();
 	let id = tg::process::Id::new();
 	let missing = tg::process::Id::new();
-	let data = process_data(tg::process::Status::Finished, "host".repeat(100));
+	let data = process_data(&id, tg::process::Status::Finished, "host".repeat(100));
 	let bytes = tangram_index::process::data::serialize(&data).unwrap();
 	put_process(&index, process_arg(&id, data)).await;
 
@@ -418,11 +423,11 @@ async fn a_queued_record_that_arrives_after_the_process_started_puts_its_permiss
 	let id = tg::process::Id::new();
 
 	// Start the process.
-	let data = process_data(tg::process::Status::Started, String::new());
+	let data = process_data(&id, tg::process::Status::Started, String::new());
 	put_process(&index, process_arg(&id, data)).await;
 
 	// Put a queued record that another principal rejects, and verify that it puts no permissions.
-	let data = process_data(tg::process::Status::Queued, String::new());
+	let data = process_data(&id, tg::process::Status::Queued, String::new());
 	let mut arg = process_arg(&id, data.clone());
 	arg.permissions = vec![creator_permission_arg(&id)];
 	arg.principal = tg::Principal::Root;
@@ -487,7 +492,7 @@ async fn a_finished_process_accepts_only_the_children_that_it_lists() {
 	// Finish the parent with a list of children that includes only the listed child.
 	let mut arg = process_arg(
 		&parent,
-		process_data(tg::process::Status::Finished, String::new()),
+		process_data(&parent, tg::process::Status::Finished, String::new()),
 	);
 	arg.children = Some(vec![tg::process::data::Child {
 		cached: false,
@@ -501,7 +506,7 @@ async fn a_finished_process_accepts_only_the_children_that_it_lists() {
 	for child in [&listed, &unlisted] {
 		let mut arg = process_arg(
 			child,
-			process_data(tg::process::Status::Started, String::new()),
+			process_data(child, tg::process::Status::Started, String::new()),
 		);
 		arg.parent = Some(parent.clone());
 		let delegation = tangram_index::delegation::put::Arg {
@@ -548,7 +553,7 @@ async fn processes_are_listed_by_creator_and_owner_and_status() {
 	let finished = Some(tg::process::Status::Finished);
 
 	// Put a started process.
-	let mut data = process_data(tg::process::Status::Started, String::new());
+	let mut data = process_data(&id, tg::process::Status::Started, String::new());
 	data.creator = creator.clone();
 	data.owner = owner.clone();
 	put_process(&index, process_arg(&id, data.clone())).await;
@@ -564,7 +569,7 @@ async fn processes_are_listed_by_creator_and_owner_and_status() {
 		output
 			.data
 			.into_iter()
-			.map(|(id, _, _)| id)
+			.map(|(_, data)| data.id)
 			.collect::<Vec<_>>()
 	};
 	let output = index
@@ -584,7 +589,7 @@ async fn processes_are_listed_by_creator_and_owner_and_status() {
 	assert!(output.data.is_empty());
 
 	// Finish the process.
-	let mut data = process_data(tg::process::Status::Finished, String::new());
+	let mut data = process_data(&id, tg::process::Status::Finished, String::new());
 	data.creator = creator.clone();
 	data.owner = owner.clone();
 	put_process(&index, process_arg(&id, data)).await;
@@ -642,7 +647,7 @@ async fn processes_are_listed_by_page() {
 	let mut ids = Vec::new();
 	for _ in 0..3 {
 		let id = tg::process::Id::new();
-		let mut data = process_data(tg::process::Status::Started, String::new());
+		let mut data = process_data(&id, tg::process::Status::Started, String::new());
 		data.creator = creator.clone();
 		put_process(&index, process_arg(&id, data)).await;
 		ids.push(id);
@@ -659,7 +664,7 @@ async fn processes_are_listed_by_page() {
 	let page = output
 		.data
 		.into_iter()
-		.map(|(id, _, _)| id)
+		.map(|(_, data)| data.id)
 		.collect::<Vec<_>>();
 	assert_eq!(page, ids[..2]);
 	let next = output.next.unwrap();
@@ -676,7 +681,7 @@ async fn processes_are_listed_by_page() {
 	let page = output
 		.data
 		.into_iter()
-		.map(|(id, _, _)| id)
+		.map(|(_, data)| data.id)
 		.collect::<Vec<_>>();
 	assert_eq!(page, ids[2..]);
 	assert!(output.next.is_none());
@@ -689,7 +694,7 @@ async fn a_write_cannot_change_the_creator_or_the_owner_of_a_process() {
 	let user = tg::Principal::Process(tg::process::Id::new());
 
 	// Start the process.
-	let data = process_data(tg::process::Status::Started, String::new());
+	let data = process_data(&id, tg::process::Status::Started, String::new());
 	put_process(&index, process_arg(&id, data.clone())).await;
 
 	// Put the process's own data with another creator, and verify that the write is rejected.
@@ -726,7 +731,7 @@ async fn a_write_cannot_change_the_sandbox_of_a_process() {
 	let sandbox = tg::sandbox::Id::new();
 
 	// Queue the process in a sandbox.
-	let mut data = process_data(tg::process::Status::Queued, String::new());
+	let mut data = process_data(&id, tg::process::Status::Queued, String::new());
 	data.sandbox = Some(sandbox.clone());
 	put_process(&index, process_arg(&id, data.clone())).await;
 
@@ -803,7 +808,7 @@ fn queued_process_arg(
 	id: &tg::process::Id,
 	sandbox: &tg::sandbox::Id,
 ) -> tangram_index::process::put::Arg {
-	let mut data = process_data(tg::process::Status::Queued, String::new());
+	let mut data = process_data(id, tg::process::Status::Queued, String::new());
 	data.sandbox = Some(sandbox.clone());
 	data.started_at = None;
 	process_arg(id, data)
@@ -862,7 +867,7 @@ async fn a_zero_end_fails_the_unfinished_processes_of_exactly_its_boot() {
 	let mut arg = queued_process_arg(&unfinished, &sandbox);
 	arg.boot = Some(0);
 	let mut writes = vec![tangram_index::Write::PutProcess(Box::new(arg))];
-	let mut data = process_data(tg::process::Status::Finished, String::new());
+	let mut data = process_data(&finished, tg::process::Status::Finished, String::new());
 	data.sandbox = Some(sandbox.clone());
 	let mut arg = process_arg(&finished, data);
 	arg.boot = Some(0);
@@ -955,7 +960,7 @@ async fn the_clean_keeps_what_was_touched_after_the_oldest_unfinished_process_wa
 	arg.data.as_mut().unwrap().created_at = 50;
 	put_process(&index, arg).await;
 	let finished = tg::process::Id::new();
-	let data = process_data(tg::process::Status::Finished, String::new());
+	let data = process_data(&finished, tg::process::Status::Finished, String::new());
 	let mut arg = process_arg(&finished, data);
 	arg.touched_at = 200;
 	put_process(&index, arg).await;
@@ -966,7 +971,7 @@ async fn the_clean_keeps_what_was_touched_after_the_oldest_unfinished_process_wa
 	assert_eq!(cutoff, Some(39));
 
 	// Finish the oldest process, and verify that the remaining unfinished process sets the cutoff.
-	let mut data = process_data(tg::process::Status::Finished, String::new());
+	let mut data = process_data(&second, tg::process::Status::Finished, String::new());
 	data.created_at = 50;
 	let mut arg = process_arg(&second, data);
 	arg.sequence = 1;
@@ -976,7 +981,7 @@ async fn the_clean_keeps_what_was_touched_after_the_oldest_unfinished_process_wa
 	assert_eq!(cutoff, Some(89));
 
 	// Finish the last process, and verify that the clean uses the caller's cutoff and removes both finished processes.
-	let mut data = process_data(tg::process::Status::Finished, String::new());
+	let mut data = process_data(&first, tg::process::Status::Finished, String::new());
 	data.created_at = 100;
 	let mut arg = process_arg(&first, data);
 	arg.sequence = 1;

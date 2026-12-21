@@ -151,9 +151,7 @@ pub trait Index {
 	fn try_get_cached_processes(
 		&self,
 		command: &tg::object::Id,
-	) -> impl Future<
-		Output = tg::Result<Vec<(tg::process::Id, crate::process::Process, tg::process::Data)>>,
-	> + Send;
+	) -> impl Future<Output = tg::Result<Vec<(crate::process::Process, tg::process::Data)>>> + Send;
 
 	fn process_has_ancestor(
 		&self,

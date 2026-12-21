@@ -20,7 +20,7 @@ struct State {
 fn a_sync_matches_the_first_finish_and_the_first_child_list() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let finished = arg(&id, data(&sandbox, tg::process::Status::Finished));
+	let finished = arg(&id, &sandbox, tg::process::Status::Finished);
 	for principal in [tg::Principal::Process(id.clone()), tg::Principal::Root] {
 		// Write the process before its children are known.
 		let mut state = State::default();
@@ -56,13 +56,13 @@ fn a_sync_matches_the_first_finish_and_the_first_child_list() {
 fn the_lifecycle_writes_of_a_process_converge_in_every_order() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let mut queued = arg(&id, data(&sandbox, tg::process::Status::Queued));
+	let mut queued = arg(&id, &sandbox, tg::process::Status::Queued);
 	queued.boot = Some(0);
 	queued.permissions = vec![permission(&id, 1)];
-	let mut started = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let mut started = arg(&id, &sandbox, tg::process::Status::Started);
 	started.boot = Some(0);
 	started.sequence = 1;
-	let mut finished = arg(&id, data(&sandbox, tg::process::Status::Finished));
+	let mut finished = arg(&id, &sandbox, tg::process::Status::Finished);
 	finished.children = Some(Vec::new());
 	finished.sequence = 2;
 	let state = assert_every_order_converges(&[queued, started, finished], None);
@@ -78,10 +78,10 @@ fn the_lifecycle_writes_of_a_process_converge_in_every_order() {
 fn a_holder_write_supersedes_the_writes_with_lower_sequences() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let queued = arg(&id, data(&sandbox, tg::process::Status::Queued));
-	let mut started = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let queued = arg(&id, &sandbox, tg::process::Status::Queued);
+	let mut started = arg(&id, &sandbox, tg::process::Status::Started);
 	started.sequence = 1;
-	let mut later = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let mut later = arg(&id, &sandbox, tg::process::Status::Started);
 	later.sequence = 2;
 	later.data.as_mut().unwrap().started_at = Some(5);
 	let state = assert_every_order_converges(&[queued, started, later], None);
@@ -93,9 +93,9 @@ fn the_permissions_of_a_queued_record_apply_after_a_child_link() {
 	let id = tg::process::Id::new();
 	let parent = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let mut queued = arg(&id, data(&sandbox, tg::process::Status::Queued));
+	let mut queued = arg(&id, &sandbox, tg::process::Status::Queued);
 	queued.permissions = vec![permission(&id, 1)];
-	let mut link = arg(&id, data(&sandbox, tg::process::Status::Queued));
+	let mut link = arg(&id, &sandbox, tg::process::Status::Queued);
 	link.boot = None;
 	link.data = None;
 	link.parent = Some(parent.clone());
@@ -108,11 +108,11 @@ fn the_permissions_of_a_queued_record_apply_after_a_child_link() {
 fn the_first_end_to_arrive_is_final() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let mut started = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let mut started = arg(&id, &sandbox, tg::process::Status::Started);
 	started.sequence = 1;
-	let mut holder = arg(&id, data(&sandbox, tg::process::Status::Finished));
+	let mut holder = arg(&id, &sandbox, tg::process::Status::Finished);
 	holder.sequence = 2;
-	let mut other = arg(&id, data(&sandbox, tg::process::Status::Finished));
+	let mut other = arg(&id, &sandbox, tg::process::Status::Finished);
 	other.data.as_mut().unwrap().exit = Some(1);
 	let ends = [&holder, &other].map(|end| serde_json::to_value(end.data.as_ref()).unwrap());
 	let args = [started, holder.clone(), other.clone()];
@@ -147,7 +147,7 @@ fn a_process_write_at_or_above_its_boot_end_is_failed() {
 		.into_iter()
 		.flat_map(|status| [(status, 3), (status, 4)])
 	{
-		let mut write = arg(&id, data(&sandbox_id, status));
+		let mut write = arg(&id, &sandbox_id, status);
 		write.boot = Some(0);
 		write.permissions = vec![permission(&id, 1)];
 		write.sequence = sequence;
@@ -167,7 +167,7 @@ fn a_process_write_below_its_boot_end_applies() {
 	let mut sandbox = sandbox_record(1, tg::sandbox::Status::Started);
 	sandbox.ends.insert(0, end(3));
 	let sandbox_id = sandbox.data.as_ref().unwrap().data.id.clone();
-	let mut started = arg(&id, data(&sandbox_id, tg::process::Status::Started));
+	let mut started = arg(&id, &sandbox_id, tg::process::Status::Started);
 	started.boot = Some(0);
 	started.sequence = 2;
 	let mut state = State::default();
@@ -182,15 +182,15 @@ fn the_end_of_a_boot_and_the_writes_of_its_processes_keep_the_first_end_in_every
 	let sandbox_id = tg::sandbox::Id::new();
 
 	// Create the writes of the first process, which the scheduler queues and the runner then starts and finishes. Every write has its own time, and every write that records the start carries the same start, because the runner sets it once.
-	let mut queued = arg(&first, data(&sandbox_id, tg::process::Status::Queued));
+	let mut queued = arg(&first, &sandbox_id, tg::process::Status::Queued);
 	queued.boot = Some(0);
 	queued.permissions = vec![permission(&first, 1)];
 	queued.touched_at = 10;
-	let mut started = arg(&first, data(&sandbox_id, tg::process::Status::Started));
+	let mut started = arg(&first, &sandbox_id, tg::process::Status::Started);
 	started.boot = Some(0);
 	started.sequence = 1;
 	started.touched_at = 20;
-	let mut finished = arg(&first, data(&sandbox_id, tg::process::Status::Finished));
+	let mut finished = arg(&first, &sandbox_id, tg::process::Status::Finished);
 	finished.boot = Some(0);
 	finished.sequence = 2;
 	finished.touched_at = 30;
@@ -202,10 +202,10 @@ fn the_end_of_a_boot_and_the_writes_of_its_processes_keep_the_first_end_in_every
 	finished_data.output = Some(tg::value::Data::Null);
 
 	// Create the writes of the second process, which the runner starts and its holder writes again for its child's spawn.
-	let mut booted = arg(&second, data(&sandbox_id, tg::process::Status::Started));
+	let mut booted = arg(&second, &sandbox_id, tg::process::Status::Started);
 	booted.sequence = 1;
 	booted.touched_at = 40;
-	let mut spawned = arg(&second, data(&sandbox_id, tg::process::Status::Started));
+	let mut spawned = arg(&second, &sandbox_id, tg::process::Status::Started);
 	spawned.sequence = 2;
 	spawned.touched_at = 50;
 
@@ -316,10 +316,10 @@ fn a_process_of_a_boot_that_its_holder_ended_keeps_its_own_end_in_every_order() 
 	let mut sandbox = sandbox_record(1, tg::sandbox::Status::Started);
 	sandbox.ends.insert(0, end(3));
 	let sandbox_id = sandbox.data.as_ref().unwrap().data.id.clone();
-	let mut started = arg(&id, data(&sandbox_id, tg::process::Status::Started));
+	let mut started = arg(&id, &sandbox_id, tg::process::Status::Started);
 	started.boot = Some(0);
 	started.sequence = 1;
-	let mut finished = arg(&id, data(&sandbox_id, tg::process::Status::Finished));
+	let mut finished = arg(&id, &sandbox_id, tg::process::Status::Finished);
 	finished.boot = Some(0);
 	finished.sequence = 2;
 	let state = assert_every_order_converges(&[started.clone(), finished], Some(&sandbox));
@@ -337,9 +337,9 @@ fn a_process_of_an_active_boot_is_not_finished() {
 	let id = tg::process::Id::new();
 	let sandbox = sandbox_record(0, tg::sandbox::Status::Started);
 	let sandbox_id = sandbox.data.as_ref().unwrap().data.id.clone();
-	let mut queued = arg(&id, data(&sandbox_id, tg::process::Status::Queued));
+	let mut queued = arg(&id, &sandbox_id, tg::process::Status::Queued);
 	queued.boot = Some(0);
-	let mut started = arg(&id, data(&sandbox_id, tg::process::Status::Started));
+	let mut started = arg(&id, &sandbox_id, tg::process::Status::Started);
 	started.boot = Some(0);
 	started.sequence = 1;
 	let state = assert_every_order_converges(&[queued, started], Some(&sandbox));
@@ -350,12 +350,12 @@ fn a_process_of_an_active_boot_is_not_finished() {
 fn an_unfinished_process_is_listed_under_its_earliest_creation_time_in_every_order() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let mut queued = arg(&id, data(&sandbox, tg::process::Status::Queued));
+	let mut queued = arg(&id, &sandbox, tg::process::Status::Queued);
 	queued.data.as_mut().unwrap().created_at = 5;
-	let mut started = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let mut started = arg(&id, &sandbox, tg::process::Status::Started);
 	started.data.as_mut().unwrap().created_at = 3;
 	started.sequence = 1;
-	let mut later = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let mut later = arg(&id, &sandbox, tg::process::Status::Started);
 	later.data.as_mut().unwrap().created_at = 4;
 	later.sequence = 2;
 	let state = assert_every_order_converges(&[queued.clone(), started.clone(), later], None);
@@ -363,7 +363,7 @@ fn an_unfinished_process_is_listed_under_its_earliest_creation_time_in_every_ord
 	assert_eq!(state.unfinished, BTreeSet::from([3]));
 
 	// Check that the finish of the process deletes its unfinished key in every order.
-	let mut finished = arg(&id, data(&sandbox, tg::process::Status::Finished));
+	let mut finished = arg(&id, &sandbox, tg::process::Status::Finished);
 	finished.data.as_mut().unwrap().created_at = 5;
 	finished.sequence = 3;
 	let state = assert_every_order_converges(&[queued, started, finished], None);
@@ -375,7 +375,7 @@ fn a_record_without_a_status_is_not_listed_as_unfinished() {
 	let id = tg::process::Id::new();
 	let parent = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let mut link = arg(&id, data(&sandbox, tg::process::Status::Queued));
+	let mut link = arg(&id, &sandbox, tg::process::Status::Queued);
 	link.boot = None;
 	link.data = None;
 	link.parent = Some(parent.clone());
@@ -389,9 +389,9 @@ fn a_record_without_a_status_is_not_listed_as_unfinished() {
 fn a_write_that_changes_the_boot_is_rejected() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let mut queued = arg(&id, data(&sandbox, tg::process::Status::Queued));
+	let mut queued = arg(&id, &sandbox, tg::process::Status::Queued);
 	queued.boot = Some(0);
-	let mut started = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let mut started = arg(&id, &sandbox, tg::process::Status::Started);
 	started.boot = Some(1);
 	started.sequence = 1;
 	let mut state = State::default();
@@ -404,8 +404,8 @@ fn a_write_that_changes_the_boot_is_rejected() {
 fn a_write_that_changes_the_command_of_a_process_is_rejected() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let queued = arg(&id, data(&sandbox, tg::process::Status::Queued));
-	let mut started = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let queued = arg(&id, &sandbox, tg::process::Status::Queued);
+	let mut started = arg(&id, &sandbox, tg::process::Status::Started);
 	started.command_id = tg::command::Id::new(b"other").into();
 	started.sequence = 1;
 	let mut state = State::default();
@@ -419,10 +419,10 @@ fn a_write_that_changes_the_sandbox_of_a_process_is_rejected() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
 	let other = tg::sandbox::Id::new();
-	let queued = arg(&id, data(&sandbox, tg::process::Status::Queued));
-	let mut started = arg(&id, data(&other, tg::process::Status::Started));
+	let queued = arg(&id, &sandbox, tg::process::Status::Queued);
+	let mut started = arg(&id, &other, tg::process::Status::Started);
 	started.sequence = 1;
-	let mut link = arg(&id, data(&sandbox, tg::process::Status::Queued));
+	let mut link = arg(&id, &sandbox, tg::process::Status::Queued);
 	link.boot = None;
 	link.data = None;
 	link.sandbox = Some(other);
@@ -437,12 +437,12 @@ fn a_write_that_changes_the_sandbox_of_a_process_is_rejected() {
 fn an_unfinished_write_without_a_boot_or_a_sandbox_is_rejected() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let mut unbooted = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let mut unbooted = arg(&id, &sandbox, tg::process::Status::Started);
 	unbooted.boot = None;
-	let mut unsandboxed = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let mut unsandboxed = arg(&id, &sandbox, tg::process::Status::Started);
 	unsandboxed.data.as_mut().unwrap().sandbox = None;
 	unsandboxed.sandbox = Some(sandbox.clone());
-	let mut finished = arg(&id, data(&sandbox, tg::process::Status::Finished));
+	let mut finished = arg(&id, &sandbox, tg::process::Status::Finished);
 	finished.boot = None;
 	let mut state = State::default();
 	apply(&mut state, 0, &unbooted, None);
@@ -455,7 +455,7 @@ fn an_unfinished_write_without_a_boot_or_a_sandbox_is_rejected() {
 fn a_write_with_a_boot_and_without_data_is_rejected() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
-	let mut link = arg(&id, data(&sandbox, tg::process::Status::Started));
+	let mut link = arg(&id, &sandbox, tg::process::Status::Started);
 	link.data = None;
 	link.sandbox = Some(sandbox);
 	let mut state = State::default();
@@ -560,7 +560,8 @@ fn outcome(
 	(process, data, permissions, rejected, unfinished)
 }
 
-fn arg(id: &tg::process::Id, data: tg::process::Data) -> Arg {
+fn arg(id: &tg::process::Id, sandbox: &tg::sandbox::Id, status: tg::process::Status) -> Arg {
+	let data = data(id, sandbox, status);
 	Arg {
 		account: None,
 		boot: Some(0),
@@ -589,7 +590,11 @@ fn arg(id: &tg::process::Id, data: tg::process::Data) -> Arg {
 	}
 }
 
-fn data(sandbox: &tg::sandbox::Id, status: tg::process::Status) -> tg::process::Data {
+fn data(
+	id: &tg::process::Id,
+	sandbox: &tg::sandbox::Id,
+	status: tg::process::Status,
+) -> tg::process::Data {
 	let finished = status.is_finished();
 	tg::process::Data {
 		cacheable: false,
@@ -603,6 +608,7 @@ fn data(sandbox: &tg::sandbox::Id, status: tg::process::Status) -> tg::process::
 		exit: finished.then_some(0),
 		finished_at: finished.then_some(2),
 		host: "host".to_owned(),
+		id: id.clone(),
 		log: None,
 		output: None,
 		owner: tg::Principal::Root,

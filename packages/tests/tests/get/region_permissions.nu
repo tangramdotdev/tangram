@@ -38,9 +38,9 @@ let data = {
 	status: "finished",
 }
 for entry in [{ url: $a.url, token: $alice.token }, { url: $b.url, token: $bob.token }] {
-	tg --url $entry.url --token $entry.token process put $child ($data | merge { children: [] } | to json)
+	tg --url $entry.url --token $entry.token process put ($data | merge { children: [], id: $child } | to json)
 	let children = [{ cached: false, id: $child }]
-	tg --url $entry.url --token $entry.token process put $parent ($data | merge { children: $children } | to json)
+	tg --url $entry.url --token $entry.token process put ($data | merge { children: $children, id: $parent } | to json)
 	tg --url $entry.url --token $entry.token index
 }
 failure (tg --url $b.url --token $alice.token process get --location='local(b)' $child | complete)

@@ -1334,6 +1334,7 @@ export namespace Process {
 		exit: number | null;
 		finishedAt: number | null;
 		host: string;
+		id: tg.Process.Id;
 		log: tg.Blob | null;
 		output?: tg.Value;
 		retry: boolean;
@@ -1403,6 +1404,7 @@ export namespace Process {
 				command,
 				created_at: value.createdAt,
 				host: value.host,
+				id: value.id,
 				status: value.status,
 			};
 			if (value.cacheable) {
@@ -1486,6 +1488,7 @@ export namespace Process {
 				exit: data.exit ?? null,
 				finishedAt: data.finished_at ?? null,
 				host: data.host,
+				id: data.id,
 				log:
 					data.log !== undefined && data.log !== null
 						? tg.Blob.withId(data.log)
@@ -1554,6 +1557,7 @@ export namespace Process {
 		exit?: number | null;
 		finished_at?: number | null;
 		host: string;
+		id: tg.Process.Id;
 		log?: tg.Blob.Id | null;
 		output?: tg.Value.Data;
 		owner?: string;

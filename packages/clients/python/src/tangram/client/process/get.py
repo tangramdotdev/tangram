@@ -23,7 +23,6 @@ class Get:
 
     class Output(TypedDict):
         data: "ProcessDataObject"
-        id: str
         location: NotRequired[LocationObject | None]
         metadata: NotRequired[object]
         permissions: list[str]
@@ -31,7 +30,6 @@ class Get:
 
 class WireOutput(TypedDict):
     data: "ProcessDataObject"
-    id: str
     location: NotRequired[str | LocationObject | None]
     metadata: NotRequired[object]
     permissions: list[str]

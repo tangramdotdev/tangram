@@ -244,6 +244,7 @@ async fn cleans_command_cache_key_without_command_objects() {
 			"command": command.to_string(),
 			"created_at": 0,
 			"host": "x86_64-linux",
+			"id": process.id,
 			"sandbox": tg::sandbox::Id::new(),
 			"status": "finished"
 		}))
