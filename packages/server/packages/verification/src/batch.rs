@@ -7,7 +7,7 @@ use {
 
 mod engine;
 mod facts;
-mod search;
+pub(super) mod search;
 
 const CONCURRENCY: usize = 64;
 
@@ -46,7 +46,7 @@ pub async fn verify_batch(
 	principal: &tg::Principal,
 ) -> tg::Result<Vec<Output>> {
 	let batch = Batch::new(args, config, principal)?;
-	run(index, batch).await
+	run(index, batch, None).await
 }
 
 pub async fn verify_batch_with_principals(
@@ -55,12 +55,25 @@ pub async fn verify_batch_with_principals(
 	config: Config,
 ) -> tg::Result<Vec<Output>> {
 	let batch = Batch::with_principals(args, config)?;
-	run(index, batch).await
+	run(index, batch, None).await
 }
 
-async fn run(index: &impl tangram_index::Index, mut batch: Batch) -> tg::Result<Vec<Output>> {
+pub(super) async fn search(
+	lookup: &crate::cache::Lookup<'_>,
+	args: Vec<(tg::Principal, Arg)>,
+	config: Config,
+) -> tg::Result<Vec<Output>> {
+	let batch = Batch::with_principals(args, config)?;
+	run(&lookup.session.server.index, batch, Some(lookup)).await
+}
+
+async fn run(
+	index: &impl tangram_index::Index,
+	mut batch: Batch,
+	lookup: Option<&crate::cache::Lookup<'_>>,
+) -> tg::Result<Vec<Output>> {
 	let (client, receiver) = facts::channel::<Infallible>(CONCURRENCY);
-	let verify = batch.run(client);
+	let verify = batch.run(client, lookup);
 	let provide = facts::read(index, receiver, CONCURRENCY);
 	let (ControlFlow::Break(output), ()) = futures::try_join!(verify, provide)?;
 	Ok(output)

@@ -140,7 +140,7 @@ impl Batch {
 		E: Clone + Send + Sync + 'static,
 	{
 		let mut batch = Self::new(args, config, principal)?;
-		batch.run(client).await
+		batch.run(client, None).await
 	}
 
 	/// Run the batch, retaining completed search progress on `Continue` for the next attempt.
@@ -150,6 +150,7 @@ impl Batch {
 	pub async fn run<E>(
 		&mut self,
 		client: facts::Client<E>,
+		lookup: Option<&crate::cache::Lookup<'_>>,
 	) -> Result<ControlFlow<Vec<super::Output>, E>, tg::Error>
 	where
 		E: Clone + Send + Sync + 'static,
@@ -158,7 +159,7 @@ impl Batch {
 		tracing::debug!(target: "tangram_index::verify::timing", args = self.args.len(), "starting a verification batch");
 
 		let client_for_reads = client.clone();
-		let result = self.verify_inner(client).await;
+		let result = self.verify_inner(client, lookup).await;
 		let reads = client_for_reads.reads();
 		tracing::debug!(
 			target: "tangram_index::verify::timing",
@@ -182,6 +183,7 @@ impl Batch {
 	async fn verify_inner<E>(
 		&mut self,
 		client: facts::Client<E>,
+		lookup: Option<&crate::cache::Lookup<'_>>,
 	) -> Result<ControlFlow<Vec<super::Output>, E>, tg::Error>
 	where
 		E: Clone + Send + Sync + 'static,
@@ -211,7 +213,7 @@ impl Batch {
 		let searches = std::mem::take(&mut self.searches);
 		let results = futures::future::try_join_all(searches.into_iter().map(|search| {
 			let client = client.clone();
-			async move { execute_grant_search(&client, search).await }
+			async move { execute_grant_search(&client, search, lookup).await }
 		}))
 		.await?;
 		let mut interrupted = None;
@@ -1239,16 +1241,36 @@ where
 async fn execute_grant_search<E>(
 	client: &facts::Client<E>,
 	mut search: GrantSearch,
+	lookup: Option<&crate::cache::Lookup<'_>>,
 ) -> Result<ControlFlow<GrantSearch, (GrantSearch, E)>, tg::Error>
 where
 	E: Clone + Send + Sync + 'static,
 {
+	search.state.check_cache = lookup.is_some();
 	while !search.complete() {
 		let reads = if search.inflight.is_empty() {
 			search.take_reads(client.concurrency())?
 		} else {
 			search.inflight.clone()
 		};
+		let (cached, reads): (Vec<_>, Vec<_>) = reads
+			.into_iter()
+			.partition(|read| matches!(read, Read::AncestorCache { .. }));
+		if !cached.is_empty() {
+			let keys = cached
+				.iter()
+				.map(|read| {
+					let Read::AncestorCache { key, .. } = read else {
+						unreachable!()
+					};
+					key
+				})
+				.collect::<Vec<_>>();
+			let results = lookup.unwrap().read(&search.principal, &keys).await?;
+			for (read, expires_at) in cached.into_iter().zip(results) {
+				search.apply(read, ReadOutput::Cached(expires_at))?;
+			}
+		}
 		search.inflight = reads.clone();
 		let results = match execute_reads(client, reads).await? {
 			ControlFlow::Break(results) => results,
@@ -1280,6 +1302,7 @@ where
 	}
 
 	let output = match read {
+		Read::AncestorCache { .. } => unreachable!(),
 		Read::AncestorChecks(checks) => {
 			let mut values = Vec::with_capacity(checks.candidates().len());
 			for candidate in checks.candidates() {
@@ -2390,6 +2413,7 @@ mod tests {
 
 	fn default_output(read: &Read) -> ReadOutput {
 		match read {
+			Read::AncestorCache { .. } => unreachable!(),
 			Read::AncestorChecks(checks) => {
 				ReadOutput::Bools(vec![false; checks.candidates().len()])
 			},

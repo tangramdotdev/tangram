@@ -742,7 +742,8 @@ impl Search {
 
 				(depth, depth, continuation, neighbors)
 			},
-			Read::AncestorChecks(_)
+			Read::AncestorCache { .. }
+			| Read::AncestorChecks(_)
 			| Read::AncestorNode { .. }
 			| Read::GroupMembers { .. }
 			| Read::ObjectParents { .. }
@@ -1598,7 +1599,8 @@ impl Search {
 					subject,
 				},
 			),
-			Read::AncestorChecks(_)
+			Read::AncestorCache { .. }
+			| Read::AncestorChecks(_)
 			| Read::AncestorNode { .. }
 			| Read::GroupMembers { .. }
 			| Read::ObjectParents { .. }

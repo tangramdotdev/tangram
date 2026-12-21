@@ -214,7 +214,7 @@ async fn run(batch: &mut Batch, concurrency: usize, interrupt_at: Option<usize>)
 	});
 	let (outcome, ()) = tokio::time::timeout(
 		Duration::from_secs(5),
-		futures::future::join(batch.run(client), provide),
+		futures::future::join(batch.run(client, None), provide),
 	)
 	.await
 	.expect("the verification attempt stalled");
