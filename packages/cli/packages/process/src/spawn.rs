@@ -308,7 +308,6 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		args.options,
 		args.reference,
 		args.trailing,
-		false,
 		tg::process::attach::Mode::Spawn,
 	)
 	.boxed()
@@ -333,7 +332,6 @@ pub(crate) async fn spawn(
 	options: Options,
 	reference: Option<tg::Reference>,
 	trailing: Vec<String>,
-	print_referent: bool,
 	mode: tg::process::attach::Mode,
 ) -> tg::Result<(tg::Process, tg::process::spawn::Output)> {
 	let InnerOutput {
@@ -349,7 +347,7 @@ pub(crate) async fn spawn(
 	let process = tg::Process::spawn_with_progress_with_instance(&client, arg, options, |stream| {
 		cli.render_progress_stream_with_output(stream, |cli, output| {
 			response = Some(output.clone());
-			if print_referent && sandboxed {
+			if mode == tg::process::attach::Mode::Run && sandboxed {
 				let options = tg::referent::Options {
 					location: output.location.clone(),
 					..Default::default()

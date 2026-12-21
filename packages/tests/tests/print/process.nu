@@ -104,8 +104,21 @@ let empty = artifact { tangram.ts: 'export default function () { return null; }'
 assert equal (tg build $empty | complete).stdout ""
 assert equal (tg build --json $empty) "null"
 
-# Keep the process stdout separate from the raw outcome.
-assert equal (tg build --raw $path | from json | get output) hello
-assert equal (tg run --raw --executable /bin/sh -- -c "echo noisy" | from json | get exit) 0
-assert equal (tg run --raw --sandbox --executable /bin/sh -- -c "echo noisy" | from json | get exit) 0
-failure (tg run --raw --stdout inherit --executable /bin/sh | complete)
+# Only detached commands return the spawn response.
+for result in [
+	(tg run --raw --executable /bin/sh -- -c "echo noisy" | complete)
+	(tg run --raw --sandbox $path | complete)
+	(tg build --raw $path | complete)
+] {
+	failure $result
+	assert equal $result.stdout ""
+	assert ($result.stderr | str contains "--raw requires --detach")
+}
+for response in [
+	(tg spawn --raw $path | from json)
+	(tg run -d --sandbox --raw $path | from json)
+	(tg build -d --raw $path | from json)
+] {
+	assert ($response.process | str starts-with "pcs_")
+	assert equal (tg wait --raw $response.process | from json | get output) hello
+}

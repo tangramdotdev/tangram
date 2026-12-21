@@ -44,7 +44,7 @@ pub struct Options {
 	pub detach: bool,
 
 	/// Echo the process's logged stdout and stderr to stdout and stderr while waiting for the process to finish.
-	#[usage(conflicts = ["--detach", "--raw"], long = "echo")]
+	#[usage(conflicts = "--detach", long = "echo")]
 	pub echo: bool,
 
 	#[usage(flatten)]
@@ -101,6 +101,8 @@ pub(crate) async fn run_inner(
 	// Validate the output format before spawning the process.
 	if options.detach {
 		options.print.validate_referent()?;
+	} else if options.print.raw {
+		return Err(tg::error!("--raw requires --detach"));
 	} else if options.print.format() == Some(tangram_cli_core::print::Format::Table) {
 		return Err(tg::error!(
 			"expected --print=tgon, --print=json or --print=string"
@@ -108,21 +110,6 @@ pub(crate) async fn run_inner(
 	}
 
 	let client = cli.client().await?;
-
-	// Reserve stdout for the response.
-	if options.print.raw && !options.detach {
-		match options.spawn.stdout {
-			None => {
-				options.spawn.stdout = Some(if options.spawn.sandboxed() {
-					tg::process::Stdio::Log
-				} else {
-					tg::process::Stdio::Null
-				});
-			},
-			Some(tg::process::Stdio::Null | tg::process::Stdio::Log) => (),
-			Some(_) => return Err(tg::error!("invalid stdout with --raw")),
-		}
-	}
 
 	// If detach is set, then set stdio if necessary.
 	if options.detach {
@@ -197,7 +184,6 @@ pub(crate) async fn run_inner(
 	};
 
 	// Spawn the process. After a signal, finish spawning so that the signal can be forwarded or the lease released, and terminate with the signal if the spawn fails or another signal arrives.
-	let print_referent = !options.detach && !options.print.raw;
 	let mut spawn_signal = None;
 	let (process, output) = {
 		let mut spawn_future = Box::pin(crate::spawn::spawn(
@@ -205,7 +191,6 @@ pub(crate) async fn run_inner(
 			options.spawn,
 			reference,
 			trailing,
-			print_referent,
 			mode,
 		));
 		match &mut signals {
@@ -400,12 +385,6 @@ pub(crate) async fn run_inner(
 			.map_err(|error| tg::error!(!error, "failed to echo the process stdio"))?;
 	}
 	let outcome = outcome?;
-
-	// Print the completed process outcome.
-	if options.print.raw {
-		Cli::print_raw(&outcome.to_data()).await?;
-		return Ok(tg::Value::Null);
-	}
 
 	// Set the exit.
 	if outcome.exit != 0 {
