@@ -1,11 +1,12 @@
 use {
 	crate::{Cache, queue::prepare},
 	futures::{StreamExt as _, TryStreamExt as _, stream},
-	tangram_cache::permission::{Entry, Key},
+	tangram_cache::permission::{Entry, Key, Write},
 	tangram_client::prelude::*,
 };
 
 pub(super) struct Statements {
+	delete_principal: scylla::statement::prepared::PreparedStatement,
 	get: scylla::statement::prepared::PreparedStatement,
 	put: scylla::statement::prepared::PreparedStatement,
 }
@@ -34,11 +35,14 @@ impl Cache {
 	}
 
 	async fn get_permissions(&self, key: Key, now: i64) -> tg::Result<Vec<Entry>> {
-		let key = tangram_serialize::to_vec(&key)
+		let principal = tangram_serialize::to_vec(&key.principal)
 			.map_err(|error| tg::error!(!error, "failed to serialize the permission key"))?;
 		let pager = self
 			.session
-			.execute_iter(self.statements.permission.get.clone(), (key,))
+			.execute_iter(
+				self.statements.permission.get.clone(),
+				(principal, key.resource.to_bytes().to_vec()),
+			)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the permissions"))?;
 		let mut rows = pager
@@ -65,38 +69,59 @@ impl Cache {
 		Ok(entries)
 	}
 
-	pub async fn put_permissions_batch(
-		&self,
-		entries: Vec<(Key, Entry)>,
-		now: i64,
-	) -> tg::Result<()> {
+	pub async fn write_permissions_batch(&self, entries: Vec<Write>, now: i64) -> tg::Result<()> {
 		stream::iter(entries)
 			.map(Ok)
-			.try_for_each_concurrent(self.object_concurrency, |(key, entry)| {
-				self.put_permission(key, entry, now)
+			.try_for_each_concurrent(self.object_concurrency, |write| {
+				self.write_permission(write, now)
 			})
 			.await?;
 		Ok(())
 	}
 
-	async fn put_permission(&self, key: Key, entry: Entry, now: i64) -> tg::Result<()> {
+	async fn write_permission(&self, write: Write, now: i64) -> tg::Result<()> {
+		let statements = &self.statements.permission;
+		let (key, entry) = match write {
+			Write::DeletePrincipal(principal) => {
+				let principal = tangram_serialize::to_vec(&principal)
+					.map_err(|error| tg::error!(!error, "failed to serialize the principal"))?;
+				self.session
+					.execute_unpaged(&statements.delete_principal, (principal,))
+					.await
+					.map_err(|error| {
+						tg::error!(!error, "failed to delete the principal's permissions")
+					})?;
+				return Ok(());
+			},
+			Write::Put(key, entry) => (key, entry),
+		};
 		if entry.expires_at <= now {
 			return Ok(());
 		}
-		let time_to_live = i32::try_from(entry.expires_at.saturating_sub(now))
-			.map_err(|error| tg::error!(!error, "invalid permission ttl"))?;
-		let key = tangram_serialize::to_vec(&key)
-			.map_err(|error| tg::error!(!error, "failed to serialize the permission key"))?;
-		let permissions = Permissions {
+		let principal = tangram_serialize::to_vec(&key.principal)
+			.map_err(|error| tg::error!(!error, "failed to serialize the principal"))?;
+		let resource = key.resource.to_bytes().to_vec();
+		let value = Permissions {
 			permissions: entry.permissions,
 			sync: entry.sync,
 		};
-		let permissions = tangram_serialize::to_vec(&permissions)
-			.map_err(|error| tg::error!(!error, "failed to serialize the permission"))?;
+		let bytes = tangram_serialize::to_vec(&value)
+			.map_err(|error| tg::error!(!error, "failed to serialize the permissions"))?;
+		let hash = blake3::hash(&bytes).as_bytes().to_vec();
+
+		let time_to_live = i32::try_from(entry.expires_at.saturating_sub(now))
+			.map_err(|error| tg::error!(!error, "invalid permission ttl"))?;
 		self.session
 			.execute_unpaged(
-				&self.statements.permission.put,
-				(key, permissions, entry.expires_at, time_to_live),
+				&statements.put,
+				(
+					principal,
+					resource,
+					hash,
+					bytes,
+					entry.expires_at,
+					time_to_live,
+				),
 			)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to put the permission"))?;
@@ -109,20 +134,27 @@ impl Statements {
 		session: &scylla::client::session::Session,
 		execution_profile: Option<&scylla::client::execution_profile::ExecutionProfileHandle>,
 	) -> tg::Result<Self> {
+		let mut delete_principal =
+			prepare(session, "delete from permissions where principal = ?").await?;
 		let mut get = prepare(
 			session,
-			"select permissions_sync, expires_at from permissions where principal_resource = ?",
+			"select entry, expires_at from permissions where principal = ? and resource = ?",
 		)
 		.await?;
 		let mut put = prepare(
 			session,
-			"insert into permissions (principal_resource, permissions_sync, expires_at) values (?, ?, ?) using ttl ?",
+			"insert into permissions (principal, resource, entry_hash, entry, expires_at) values (?, ?, ?, ?, ?) using ttl ?",
 		)
 		.await?;
 		if let Some(handle) = execution_profile {
+			delete_principal.set_execution_profile_handle(Some(handle.clone()));
 			get.set_execution_profile_handle(Some(handle.clone()));
 			put.set_execution_profile_handle(Some(handle.clone()));
 		}
-		Ok(Self { get, put })
+		Ok(Self {
+			delete_principal,
+			get,
+			put,
+		})
 	}
 }

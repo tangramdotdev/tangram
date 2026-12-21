@@ -55,6 +55,7 @@ pub trait Component: crate::Component {
 		entry: tangram_cache::permission::Entry,
 		now: i64,
 	) -> BoxFuture<'_, ()>;
+	fn evict_permissions(&self, principal: tg::Principal) -> BoxFuture<'_, ()>;
 	fn verify_batch<'a>(
 		&'a self,
 		session: &'a Session,

@@ -2,7 +2,7 @@ use {
 	crate::{Cache, Db, read, request},
 	foundationdb_tuple::TuplePack as _,
 	heed as lmdb,
-	tangram_cache::permission::{Entry, Key},
+	tangram_cache::permission::{Entry, Key, Write},
 	tangram_client::prelude::*,
 };
 
@@ -39,29 +39,41 @@ impl Cache {
 		Ok(entries)
 	}
 
-	pub async fn put_permissions_batch(
-		&self,
-		entries: Vec<(Key, Entry)>,
-		now: i64,
-	) -> tg::Result<()> {
-		let request = request::Request::PutPermissionsBatch(entries, now);
+	pub async fn write_permissions_batch(&self, entries: Vec<Write>, now: i64) -> tg::Result<()> {
+		let request = request::Request::WritePermissionsBatch(entries, now);
 		self.send_write_request(request).await?;
 		Ok(())
 	}
 
-	pub(super) fn put_permission_with_transaction(
+	pub(super) fn write_permission_with_transaction(
 		db: &Db,
 		transaction: &mut lmdb::RwTxn<'_>,
-		key: &Key,
-		entry: Entry,
+		write: Write,
 		now: i64,
 	) -> tg::Result<()> {
+		let (key, entry) = match write {
+			Write::DeletePrincipal(principal) => {
+				let prefix = principal_prefix(&principal)?;
+				let keys = db
+					.prefix_iter(transaction, &prefix)
+					.map_err(|error| tg::error!(!error, "failed to iterate the permissions"))?
+					.map(|item| item.map(|(key, _)| key.to_vec()))
+					.collect::<Result<Vec<_>, _>>()
+					.map_err(|error| tg::error!(!error, "failed to read the permission keys"))?;
+				for key in keys {
+					db.delete(transaction, &key)
+						.map_err(|error| tg::error!(!error, "failed to delete the permissions"))?;
+				}
+				return Ok(());
+			},
+			Write::Put(key, entry) => (key, entry),
+		};
 		if entry.expires_at <= now {
 			return Ok(());
 		}
-		let mut entries = Self::get_permissions_with_transaction(db, transaction, key, now)?;
+		let mut entries = Self::get_permissions_with_transaction(db, transaction, &key, now)?;
 		entry.merge_into(&mut entries);
-		let key = permission_key(key)?;
+		let key = permission_key(&key)?;
 		let value = tangram_serialize::to_vec(&entries)
 			.map_err(|error| tg::error!(!error, "failed to serialize the permissions"))?;
 		db.put(transaction, &key, &value)
@@ -71,8 +83,13 @@ impl Cache {
 }
 
 fn permission_key(key: &Key) -> tg::Result<Vec<u8>> {
-	let bytes = tangram_serialize::to_vec(key)
-		.map_err(|error| tg::error!(!error, "failed to serialize the permission key"))?;
-	let key = crate::Key::Permission(&bytes).pack_to_vec();
-	Ok(key)
+	let mut bytes = principal_prefix(&key.principal)?;
+	bytes.extend_from_slice(&key.resource.to_bytes());
+	Ok(bytes)
+}
+
+fn principal_prefix(principal: &tg::Principal) -> tg::Result<Vec<u8>> {
+	let bytes = tangram_serialize::to_vec(principal)
+		.map_err(|error| tg::error!(!error, "failed to serialize the principal"))?;
+	Ok(crate::Key::Permission(&bytes).pack_to_vec())
 }

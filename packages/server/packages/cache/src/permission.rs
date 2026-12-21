@@ -1,6 +1,6 @@
 use tangram_client::prelude::*;
 
-pub use tangram_cache::permission::{Entry, Key, Sync};
+pub use tangram_cache::permission::{Entry, Key, Sync, Write};
 
 impl super::Cache {
 	pub async fn get_permissions_batch(
@@ -17,16 +17,12 @@ impl super::Cache {
 		}
 	}
 
-	pub async fn put_permissions_batch(
-		&self,
-		entries: Vec<(Key, Entry)>,
-		now: i64,
-	) -> tg::Result<()> {
+	pub async fn write_permissions_batch(&self, entries: Vec<Write>, now: i64) -> tg::Result<()> {
 		match self {
 			#[cfg(feature = "lmdb")]
-			Self::Lmdb(cache) => cache.put_permissions_batch(entries, now).await?,
+			Self::Lmdb(cache) => cache.write_permissions_batch(entries, now).await?,
 			#[cfg(feature = "scylla")]
-			Self::Scylla(cache) => cache.put_permissions_batch(entries, now).await?,
+			Self::Scylla(cache) => cache.write_permissions_batch(entries, now).await?,
 			_ => return Err(tg::error!("the cache does not support permissions")),
 		}
 		Ok(())
@@ -36,7 +32,7 @@ impl super::Cache {
 #[cfg(all(test, any(feature = "lmdb", feature = "scylla")))]
 mod tests {
 	use {
-		super::{Entry, Key, Sync},
+		super::{Entry, Key, Sync, Write},
 		crate::Cache,
 		tangram_client::prelude::*,
 	};
@@ -104,8 +100,8 @@ mod tests {
 			..direct.clone()
 		};
 		tokio::try_join!(
-			cache.put_permissions_batch(vec![(key.clone(), direct.clone())], 0),
-			cache.put_permissions_batch(vec![(key.clone(), delegated.clone())], 0)
+			cache.write_permissions_batch(vec![Write::Put(key.clone(), direct.clone())], 0),
+			cache.write_permissions_batch(vec![Write::Put(key.clone(), delegated.clone())], 0)
 		)?;
 
 		// Refresh the direct permission and add a second sync.
@@ -116,28 +112,56 @@ mod tests {
 		let mut second = delegated.clone();
 		second.sync.as_mut().unwrap().nonce = tg::Nonce::new();
 		cache
-			.put_permissions_batch(
-				vec![(key.clone(), direct.clone()), (key.clone(), second.clone())],
+			.write_permissions_batch(
+				vec![
+					Write::Put(key.clone(), direct.clone()),
+					Write::Put(key.clone(), second.clone()),
+				],
 				1,
 			)
 			.await?;
 
 		// Check the order, isolation and expiration of the results.
 		let mut entries = cache
-			.get_permissions_batch(vec![other, key.clone()], 1)
+			.get_permissions_batch(vec![other.clone(), key.clone()], 1)
 			.await?;
 		entries[1].sort();
 		let mut syncs = vec![delegated, second];
 		syncs.sort();
 		assert_eq!(
 			entries,
-			vec![vec![], vec![direct, syncs[0].clone(), syncs[1].clone()]]
+			vec![
+				vec![],
+				vec![direct.clone(), syncs[0].clone(), syncs[1].clone()]
+			]
 		);
 		let mut entries = cache.get_permissions_batch(vec![key.clone()], 1500).await?;
 		entries[0].sort();
 		assert_eq!(entries, vec![syncs]);
-		let entries = cache.get_permissions_batch(vec![key], 2000).await?;
+		let entries = cache.get_permissions_batch(vec![key.clone()], 2000).await?;
 		assert_eq!(entries, vec![Vec::<Entry>::new()]);
+
+		// Delete every resource belonging to the principal and leave the other principal alone.
+		let second = Key {
+			resource: tg::blob::Id::new(b"second").into(),
+			..key.clone()
+		};
+		cache
+			.write_permissions_batch(
+				vec![
+					Write::Put(second.clone(), direct.clone()),
+					Write::Put(other.clone(), direct.clone()),
+				],
+				2,
+			)
+			.await?;
+		cache
+			.write_permissions_batch(vec![Write::DeletePrincipal(key.principal.clone())], 3)
+			.await?;
+		let entries = cache
+			.get_permissions_batch(vec![key, second, other], 3)
+			.await?;
+		assert_eq!(entries, vec![vec![], vec![], vec![direct]]);
 
 		Ok(())
 	}

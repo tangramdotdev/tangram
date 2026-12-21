@@ -327,9 +327,15 @@ impl Component {
 			.await;
 
 		// Keep control open until the command and outcome pushes complete, or until the runner stops.
-		tokio::select! {
-			_ = outcome_sync => {},
-			() = linger_stopper.wait() => {},
+		let pushed = tokio::select! {
+			result = outcome_sync => result.is_ok(),
+			() = linger_stopper.wait() => false,
+		};
+		if pushed {
+			session
+				.server
+				.evict_permissions(session.context.principal.clone())
+				.await;
 		}
 
 		let stdio_task = async {
@@ -337,6 +343,12 @@ impl Component {
 				.wait()
 				.await
 				.map_err(|error| tg::error!(!error, "the process stdio task panicked"))??;
+			if pushed {
+				let message = tg::process::control::ClientMessage::Notification(
+					tg::process::control::ClientNotification::End,
+				);
+				sender.send(message).await.ok();
+			}
 			sender.wait_for_empty().await;
 
 			Ok::<_, tg::Error>(())

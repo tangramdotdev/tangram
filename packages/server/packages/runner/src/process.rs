@@ -1445,18 +1445,14 @@ impl Component {
 		};
 		tokio::spawn(
 			async move {
-				let command = async {
-					if let Some(receiver) = command_push {
-						receiver.await.ok();
-					}
-				};
-				let outcome = async {
-					if let Some(receiver) = outcome_push {
-						receiver.await.ok();
-					}
-				};
-				futures::future::join(command, outcome).await;
-				outcome_sync.send(()).ok();
+				// Signal completion only when neither push needs to be retried.
+				let mut succeeded = true;
+				for receiver in [command_push, outcome_push].into_iter().flatten() {
+					succeeded &= matches!(receiver.await, Ok(Ok(())));
+				}
+				if succeeded {
+					outcome_sync.send(()).ok();
+				}
 			}
 			.in_current_span(),
 		);

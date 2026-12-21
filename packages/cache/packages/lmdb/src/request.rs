@@ -17,11 +17,5 @@ pub(super) enum Request {
 	PutObjectBatch(Vec<super::object::put::Request>),
 	PutObjectCacheEntry(tangram_cache::object::cache::put::Arg),
 	PutObjectCacheEntryWithObject(tangram_cache::object::cache::put::object::Arg),
-	PutPermissionsBatch(
-		Vec<(
-			tangram_cache::permission::Key,
-			tangram_cache::permission::Entry,
-		)>,
-		i64,
-	),
+	WritePermissionsBatch(Vec<tangram_cache::permission::Write>, i64),
 }
