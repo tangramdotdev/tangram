@@ -13,6 +13,16 @@ use {
 };
 
 impl Index {
+	pub async fn read_verification_facts(&self, requests: Vec<Request>) -> tg::Result<Vec<Output>> {
+		let request = tangram_index::read::Request::VerificationFacts(requests);
+		let response = self.send_read_request(request).await?;
+		let tangram_index::read::Response::VerificationFacts(output) = response else {
+			return Err(tg::error!("unexpected read response"));
+		};
+
+		Ok(output)
+	}
+
 	pub async fn verify_batch(
 		&self,
 		args: &[tangram_index::verify::Arg],
@@ -59,7 +69,7 @@ impl Index {
 		outcome
 	}
 
-	async fn execute_verification_fact_with_transaction(
+	pub(crate) async fn execute_verification_fact_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		request: &Request,
