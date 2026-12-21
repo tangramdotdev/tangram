@@ -9,7 +9,8 @@ let local = server spawn --busybox --name local --config {
 
 # Create the secret on the remote and locally with different values.
 "remote" | tg --url $local.url secret create key | ignore
-let checksum = "local" | tg --url $local.url secret create --local key | str trim
+"local" | tg --url $local.url secret create --local key | ignore
+let checksum = $"sha256:("local" | hash sha256)"
 assert equal (tg --url $remote.url secret read --local key) "remote" "the remote secret should keep its value"
 
 # Read and get the secret, which finds the local secret.

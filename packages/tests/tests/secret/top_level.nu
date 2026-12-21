@@ -12,7 +12,8 @@ assert equal $data.parent? null "the secret should have no parent"
 assert equal (tg secret read key) "first" "reading the secret should print its value"
 
 # Write a new value and read it.
-let checksum = "second" | tg secret write key | str trim
+"second" | tg secret write key | ignore
+let checksum = $"sha256:("second" | hash sha256)"
 assert equal (tg secret read key) "second" "reading the secret should print its new value"
 
 # List the secret at the top level.

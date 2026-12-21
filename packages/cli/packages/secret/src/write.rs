@@ -1,12 +1,8 @@
 use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
-/// Replace a secret's value with one that is read from stdin, or prompted for without echo on a terminal, and print the value's checksum.
+/// Replace a secret's value and print its metadata. Read the value from stdin or prompt without echo on a terminal.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	/// The algorithm of the printed checksum.
-	#[usage(default = "sha256", long)]
-	pub algorithm: tg::checksum::Algorithm,
-
 	#[usage(flatten)]
 	pub fields: super::get::Fields,
 
@@ -21,16 +17,9 @@ pub struct Args {
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
-	let record = args.print.selection.is_explicit();
-
-	if record {
-		args.print.validate_table()?;
-	} else {
-		args.print.validate_string()?;
-	}
+	args.print.validate_table()?;
 
 	let value = crate::value::read().await?;
-	let checksum = crate::value::checksum(&value, args.algorithm);
 	let client = cli.client().await?;
 	let arg = tg::secret::write::Arg {
 		location: args.location.get_for_options(&args.secret),
@@ -46,10 +35,6 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	if args.print.raw {
 		return Cli::print_raw(&output).await;
 	}
-	if record {
-		cli.print_record(&output.data, args.print).await?;
-	} else {
-		Cli::print_string(checksum, &args.print)?;
-	}
+	cli.print_record(&output.data, args.print).await?;
 	Ok(())
 }
