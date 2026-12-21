@@ -22,6 +22,7 @@ snapshot $table '
 # Check the vertical and horizontal process layouts.
 let data = tg process get $process | from json
 assert equal $data.status finished
+failure (tg get --bytes $process | complete)
 assert equal (tg pcs get $process --fields owner,status,retry,creator --json | from json) {status: finished}
 failure (tg pcs get $process --raw --fields retry,owner | complete)
 assert equal (tg pcs ls --any-status --columns status,owner,retry --json | from json | first) {status: finished}
