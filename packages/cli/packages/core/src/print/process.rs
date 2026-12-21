@@ -1,4 +1,28 @@
-use {super::Cell, tangram_client::prelude::*};
+use {
+	super::Cell, crate::Cli, crossterm::style::Stylize as _, std::fmt::Write as _,
+	tangram_client::prelude::*,
+};
+
+pub const CACHE_HIT: &str = "✦ ";
+
+#[must_use]
+pub fn spawn(output: &tg::process::spawn::Output) -> String {
+	let options = tg::referent::Options {
+		location: output.location.clone(),
+		..Default::default()
+	};
+	let referent = tg::Referent::new(output.process.clone(), options);
+	let mut message = String::new();
+	if output.cached {
+		write!(message, "{}", CACHE_HIT.yellow()).unwrap();
+	}
+	message.push_str(&Cli::format_referent(&referent, false));
+	if let Some(lease) = &output.lease {
+		write!(message, " {lease}").unwrap();
+	}
+
+	message
+}
 
 #[must_use]
 pub fn status(status: tg::process::Status) -> Cell {

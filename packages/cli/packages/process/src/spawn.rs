@@ -1,6 +1,6 @@
 use {
 	futures::prelude::*,
-	std::{fmt::Write as _, net::ToSocketAddrs as _, path::PathBuf, time::Duration},
+	std::{net::ToSocketAddrs as _, path::PathBuf, time::Duration},
 	tangram_cli_core::{Argument, Cli},
 	tangram_client::prelude::*,
 	tg::Client,
@@ -348,15 +348,7 @@ pub(crate) async fn spawn(
 		cli.render_progress_stream_with_output(stream, |cli, output| {
 			response = Some(output.clone());
 			if mode == tg::process::attach::Mode::Run && sandboxed {
-				let options = tg::referent::Options {
-					location: output.location.clone(),
-					..Default::default()
-				};
-				let referent = tg::Referent::new(output.process.clone(), options);
-				let mut message = Cli::format_referent(&referent, false);
-				if let Some(lease) = &output.lease {
-					write!(message, " {lease}").unwrap();
-				}
+				let message = crate::print::spawn(output);
 				cli.print_info_message(&message);
 			}
 		})
