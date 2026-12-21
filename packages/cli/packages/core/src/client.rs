@@ -36,11 +36,10 @@ impl Cli {
 				.map_err(|error| tg::error!(!error, "failed to get the health"))?;
 			self.health.replace(health);
 		}
-		if !self.args.quiet.get()
-			&& let Some(server_version) = self
-				.health
-				.as_ref()
-				.and_then(|health| health.version.as_ref())
+		if let Some(server_version) = self
+			.health
+			.as_ref()
+			.and_then(|health| health.version.as_ref())
 			&& *server_version != self.version
 		{
 			let diagnostic = tg::Diagnostic {
@@ -54,11 +53,10 @@ impl Cli {
 			self.print_diagnostic(tg::Referent::with_node(diagnostic))
 				.await;
 		}
-		if !self.args.quiet.get()
-			&& let Some(diagnostics) = self
-				.health
-				.as_ref()
-				.and_then(|health| health.diagnostics.clone())
+		if let Some(diagnostics) = self
+			.health
+			.as_ref()
+			.and_then(|health| health.diagnostics.clone())
 		{
 			for diagnostic in diagnostics {
 				let diagnostic: tg::Diagnostic = diagnostic.try_into()?;
@@ -130,18 +128,16 @@ impl Cli {
 
 				// Start the server again if it stopped.
 				if let Stop::Stopped = stop {
-					if !self.args.quiet.get() {
-						let diagnostic = tg::Diagnostic {
-							location: None,
-							message: format!(
-								"the server version ({server_version}) differs from the CLI version ({}); restarting the local server",
-								self.version
-							),
-							severity: tg::diagnostic::Severity::Warning,
-						};
-						self.print_diagnostic(tg::Referent::with_node(diagnostic))
-							.await;
-					}
+					let diagnostic = tg::Diagnostic {
+						location: None,
+						message: format!(
+							"the server version ({server_version}) differs from the CLI version ({}); restarting the local server",
+							self.version
+						),
+						severity: tg::diagnostic::Severity::Warning,
+					};
+					self.print_diagnostic(tg::Referent::with_node(diagnostic))
+						.await;
 					self.spawn_server(&client).await.map_err(
 						|error| tg::error!(!error, url = %client.url(), "failed to start the server"),
 					)?;

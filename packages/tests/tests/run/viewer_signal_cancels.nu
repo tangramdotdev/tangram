@@ -31,7 +31,7 @@ for entry in ([
 	let run = job spawn {
 		let job_id = job id
 		let output = (
-			^bash -c 'echo "$$" > "$1"; exec "$2" run --sandbox --view inline "$3"' _ $pid_path $tangram $path
+			^bash -c 'echo "$$" > "$1"; exec "$2" --no-quiet run --sandbox --view inline "$3"' _ $pid_path $tangram $path
 			| complete
 		)
 		$output | job send --tag $job_id 0

@@ -20,7 +20,7 @@ for _ in 1..2 {
 }
 
 # Echo cannot be used with a view.
-let output = tg build --echo --view inline $path | complete
+let output = tg --no-quiet build --echo --view inline $path | complete
 failure $output
 
 # A process echoes the stdio of the children that it awaits with echo, in TypeScript and in Python.
