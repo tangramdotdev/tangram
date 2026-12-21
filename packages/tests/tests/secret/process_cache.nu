@@ -5,7 +5,8 @@ use ../../util/test.nu *
 let local = server spawn --busybox --config { authentication: { users: { providers: { insecure: true } } } }
 let alice = tg login --raw --name alice | from json
 tg --token $alice.token group create team
-let first = "first" | tg --token $alice.token secret create team/key | str trim
+"first" | tg --token $alice.token secret create team/key | ignore
+let first = $"sha256:("first" | hash sha256)"
 
 def secret_module [checksum: string] {
 	artifact {
@@ -30,7 +31,8 @@ let b_child = tg --token $alice.token process children $b.process | from json | 
 assert equal $a_child $b_child "the build with the secret's checksum should be a cache hit"
 
 # Changing the value leaves the cached process with the old checksum in place.
-let second = "second" | tg --token $alice.token secret write team/key | str trim
+"second" | tg --token $alice.token secret write team/key | ignore
+let second = $"sha256:("second" | hash sha256)"
 let c = tg --token $alice.token build --detach --raw $path | from json
 tg --token $alice.token wait $c.process | ignore
 let c_child = tg --token $alice.token process children $c.process | from json | get 0.id

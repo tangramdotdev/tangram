@@ -5,7 +5,8 @@ use ../../util/test.nu *
 let local = server spawn --busybox --config { authentication: { users: { providers: { insecure: true } } } }
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json
-let checksum = "s3cr3t" | tg --token $alice.token secret create key | str trim
+"s3cr3t" | tg --token $alice.token secret create key | ignore
+let checksum = $"sha256:("s3cr3t" | hash sha256)"
 assert equal (tg --token $alice.token secret read key) "s3cr3t" "the creator should read the secret"
 
 # Bob may neither read, write, delete, nor claim the secret.
