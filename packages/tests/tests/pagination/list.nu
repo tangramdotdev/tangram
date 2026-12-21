@@ -2,9 +2,9 @@ use ../../util/test.nu *
 
 # Every listing uses the same page, collection, and CLI output contract.
 def check_pages [args: list<string>] {
-	let expected = tg ...$args --limit 1000 --verbose | from json
+	let expected = tg ...$args --limit 1000 --raw | from json
 	assert (($expected.items | length) > 1) "the fixture should span multiple pages"
-	let first_output = tg --no-quiet ...$args --limit 1 --verbose | complete
+	let first_output = tg --no-quiet ...$args --limit 1 --raw | complete
 	success $first_output
 	assert equal $first_output.stderr ""
 	let first = $first_output.stdout | from json
@@ -12,12 +12,12 @@ def check_pages [args: list<string>] {
 	mut page = $first
 	mut items = $page.items
 	while ($page | get --optional cursor) != null {
-		$page = ^tg ...$args --limit 1 --cursor $page.cursor --verbose | from json
+		$page = ^tg ...$args --limit 1 --cursor $page.cursor --raw | from json
 		$items = $items | append $page.items
 		assert (($items | length) <= ($expected.items | length)) "pagination should terminate"
 	}
 	assert equal $items $expected.items
-	let all = tg --no-quiet ...$args --all --limit 1 --verbose | complete
+	let all = tg --no-quiet ...$args --all --limit 1 --raw | complete
 	success $all
 	assert equal $all.stderr ""
 	assert equal ($all.stdout | from json) $expected
@@ -45,15 +45,15 @@ let local = server spawn --config {
 	authentication: { root: { token: "root-token" }, users: { providers: { insecure: true } } },
 	remotes: { configured: { url: "http://localhost:9999" } },
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let carol = tg login --verbose --name carol | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let carol = tg login --raw --name carol | from json
 
 let runners = 1..3 | each { tg --token $alice.token runner create --owner $alice.user.id | from json }
 tg --token "root-token" runner create
 check_pages [--token $alice.token runner list]
 check_pages [--token "root-token" runner list --any-owner]
-let first = tg --token "root-token" runner list --any-owner --limit 1 --verbose | from json
+let first = tg --token "root-token" runner list --any-owner --limit 1 --raw | from json
 let scoped = tg --token $alice.token runner list --cursor $first.cursor --all --all-columns | from json
 assert ($scoped | all { $in.owner == $alice.user.id }) "a cursor should preserve owner scoping"
 
@@ -91,7 +91,7 @@ let paths = 1..3 | each {
 check_pages [--token $alice.token watch list]
 let watches = tg --token $alice.token watch list --all | from json
 assert equal $watches.path ($paths | sort)
-let first = tg --token $alice.token watch list --limit 1 --verbose | from json
+let first = tg --token $alice.token watch list --limit 1 --raw | from json
 tg --token $alice.token watch delete $first.items.0.path
 let remaining = tg --token $alice.token watch list --cursor $first.cursor --all --limit 1 | from json
 assert equal $remaining.path ($paths | sort | skip 1)

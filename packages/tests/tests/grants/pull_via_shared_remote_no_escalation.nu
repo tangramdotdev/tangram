@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local_source = server spawn --cloud --name local-source --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice_s = tg --url $local_source.url login --verbose --name alice | from json
+let alice_s = tg --url $local_source.url login --raw --name alice | from json
 
 # Alice stores a private file on the source.
 let file = tg --url $local_source.url --token $alice_s.token put 'tg.file("topsecret")' | referent node
@@ -16,7 +16,7 @@ let remote_shared = server spawn --name remote-shared --config {
 	remotes: { default: { url: $local_source.url, token: $alice_s.token } },
 }
 
-let eve_b = tg --url $remote_shared.url login --local --verbose --name eve | from json
+let eve_b = tg --url $remote_shared.url login --local --raw --name eve | from json
 
 # Eve does not inherit the server-level remote.
 let eve_remotes = tg --url $remote_shared.url --token $eve_b.token remote list | from json

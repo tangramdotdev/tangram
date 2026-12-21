@@ -32,7 +32,7 @@ let watch = (
 	| get watch
 )
 
-let process = tg build --detach --verbose $long | from json
+let process = tg build --detach --raw $long | from json
 tg cancel $process.process $process.lease
 
 # Wait until cancellation cleanup reaches the capacity release.

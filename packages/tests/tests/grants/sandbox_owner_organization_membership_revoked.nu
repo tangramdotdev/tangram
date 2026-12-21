@@ -4,10 +4,10 @@ use ../../util/test.nu *
 
 let local = server spawn --now '2026-01-01T00:00:00Z' --config { authorization: { cache: { ttl: 1, named_ttl: 1 } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let carol = tg login --verbose --name carol | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let carol = tg login --raw --name carol | from json
+let eve = tg login --raw --name eve | from json
 
 tg --token $alice.token organization create acme
 tg --token $alice.token organization members add acme $bob.user.id

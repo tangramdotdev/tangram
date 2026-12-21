@@ -47,7 +47,7 @@ for entry in ([
 	tg checkpoint continue process.wait.attach $watch $entry.index
 	let output = job recv --tag $run --timeout 10sec
 	assert equal $output.exit_code $case.exit "the viewer should preserve the signal exit code"
-	assert equal (tg process status --timeout 0 $process | from json | last) "finished" "the process should be finished when the viewer exits"
+	assert equal (tg process status --timeout 0 $process | from json | get status | last) "finished" "the process should be finished when the viewer exits"
 
 	let outcome = tg wait $process | from json
 	assert equal $outcome.exit 1 "exiting the viewer should cancel the process"

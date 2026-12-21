@@ -56,7 +56,7 @@ let outcome = tg --url $primary.url wait $parent | from json
 tg --url $primary.url index
 assert equal $outcome.exit 0 "the parent should finish using its peer cache hit"
 tg --url $primary.url index
-let children = tg --url $primary.url process children --local $parent | from json
+let children = tg --url $primary.url process children --all-columns --local $parent | from json
 assert equal ($children | length) 1
 assert equal ($children.0.id) $child "the parent must reuse the process originally built in the secondary region"
 assert equal $children.0.cached true "the child must be a cache hit"

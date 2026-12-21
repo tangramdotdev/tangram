@@ -22,7 +22,7 @@ let command = tg build $'($path)#hello' | str trim
 
 # Fill the runner, so that the process waits in the queue.
 let filler = tg sandbox create --wait --cpu 1 | referent node
-let process = tg process spawn --verbose --sandbox=true $command | from json | get process
+let process = tg process spawn --raw --sandbox=true $command | from json | get process
 
 # Hold the process before it finishes, so that it is started while the status is read.
 let finish = checkpoint watch runner.process.finish --params { process: $process }
@@ -39,7 +39,7 @@ tg sandbox destroy $filler
 
 let output = job recv --tag $status --timeout 60sec
 success $output "waiting for the process to start should succeed"
-assert equal ($output.stdout | from json) [queued started] "the statuses should end once the process starts"
+assert equal ($output.stdout | from json | get status) [queued started] "the statuses should end once the process starts"
 
 # Let the process finish.
 checkpoint unwatch $finish

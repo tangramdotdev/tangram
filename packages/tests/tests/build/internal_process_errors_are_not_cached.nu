@@ -15,7 +15,7 @@ let path = artifact {
 	',
 }
 
-let first = tg build --detach --verbose $"($path)#first" | from json
+let first = tg build --detach --raw $"($path)#first" | from json
 let first_output = tg output $first.process | complete
 failure $first_output
 
@@ -47,7 +47,7 @@ snapshot --normalize-ids --redact $path $first_error_pretty '
 	})
 '
 
-let second = tg build --detach --verbose $"($path)#second" | from json
+let second = tg build --detach --raw $"($path)#second" | from json
 let second_output = tg output $second.process | complete
 failure $second_output
 

@@ -12,7 +12,7 @@ let path = artifact {
 		}
 	'
 }
-let output = tg spawn --sandbox --mount $"($mount):/target" --verbose $path | from json
+let output = tg spawn --sandbox --mount $"($mount):/target" --raw $path | from json
 let process = $output.process
 
 let output = tg signal --signal KILL $process | complete

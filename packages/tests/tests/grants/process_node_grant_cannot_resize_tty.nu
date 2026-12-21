@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # Granting process_node to a principal should not allow that principal to resize the process's tty.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 let path = artifact { tangram.ts: 'export default async function () { await tg.sleep(30); return "done"; }' }
 let process = tg --token $alice.token spawn --network=true --tty=24,80 $path | referent node

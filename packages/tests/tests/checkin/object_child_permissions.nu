@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let replacement = tg --token $alice.token put 'tg.file("replacement")' | referent node
 tg --token $alice.token tag -p replacement/1.0.0 $replacement
 let fixture = artifact {

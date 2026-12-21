@@ -11,9 +11,9 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 	scheduler: { runner_ttl: 300 }
 	verification: { permissions: { initial: false } }
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let carol = tg login --verbose --name carol | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let carol = tg login --raw --name carol | from json
 let directory = tg --token $root_token put 'tg.directory({"file":tg.file("best")})' | referent node
 let file = tg --token $root_token object children $directory | from json | first | referent node
 tg --token $root_token grant $alice.user.id object_node $directory

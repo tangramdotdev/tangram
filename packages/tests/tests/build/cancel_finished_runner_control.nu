@@ -10,7 +10,7 @@ let finish_watch = tg checkpoint watch runner.process.finish | from json | get w
 let cancel_watch = tg checkpoint watch process.cancel.runner | from json | get watch
 let control_watch = tg checkpoint watch runner.process.control.finished | from json | get watch
 let path = artifact { tangram.ts: 'export default () => "done";' }
-let spawned = tg build --detach --verbose $path | from json
+let spawned = tg build --detach --raw $path | from json
 success (tg checkpoint wait --timeout 30s runner.process.finish $finish_watch | complete)
 tg index
 let batch_watch = tg checkpoint watch index.write --params '{"finished_process":true}' | from json | get watch

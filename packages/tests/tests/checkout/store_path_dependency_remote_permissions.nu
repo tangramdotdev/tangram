@@ -21,7 +21,7 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 
 # Check in the store path and use it as a dependency of a new file, as the linker does.
 let path = artifact {

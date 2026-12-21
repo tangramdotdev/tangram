@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 tg --token $alice.token group create shared
 
 let output = tg login --name shared | complete

@@ -55,7 +55,7 @@ export def --env process_lifecycle [commands: record] {
 	let spin = $commands.spin
 	# Fill the runner, so that the process waits in the queue.
 	let sandbox = tg sandbox create --wait --cpu 1 | referent node
-	let spawned = tg process spawn --verbose --sandbox=true --network $spin | from json
+	let spawned = tg process spawn --raw --sandbox=true --network $spin | from json
 	let process = $spawned.process
 
 	# The process is queued.

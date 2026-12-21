@@ -6,7 +6,7 @@ let local = server spawn --config {
 	advanced: { checkpoints: true }
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let object = tg --token $root_token put 'tg.directory({})' | referent node
 let expected = tg --token $root_token object get --bytes $object | into binary
 tg --token $root_token index --database

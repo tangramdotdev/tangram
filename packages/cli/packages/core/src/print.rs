@@ -10,7 +10,7 @@ use {
 	anstream::{eprintln, println},
 	crossterm::style::Stylize,
 	futures::{Stream, TryStreamExt as _},
-	std::{collections::BTreeMap, io::IsTerminal as _, pin::pin},
+	std::{io::IsTerminal as _, pin::pin},
 	tangram_client::prelude::*,
 	tokio::io::AsyncWriteExt as _,
 	usage_rs as usage,
@@ -23,9 +23,9 @@ pub use table::{Cell, Row, Table};
 pub mod metadata;
 pub mod process;
 pub mod record;
-pub mod response;
 pub mod sandbox;
 pub mod selection;
+pub mod stream;
 
 const INDENTATION: &str = "  ";
 
@@ -47,8 +47,9 @@ pub struct Options {
 	#[usage(long, conflicts = "--table")]
 	pub json: bool,
 
-	#[usage(skip)]
-	response: Option<Response>,
+	/// Print the complete response as JSON, with one line per stream item.
+	#[usage(long, conflicts = ["--blobs", "--compact", "--depth", "--json", "--pretty", "--print", "--table"])]
+	pub raw: bool,
 
 	#[usage(skip)]
 	pub selection: selection::Selection,
@@ -59,27 +60,6 @@ pub struct Options {
 	/// Print a human-readable table.
 	#[usage(long)]
 	pub table: bool,
-}
-
-#[derive(Clone, Debug)]
-enum Response {
-	Json(String),
-
-	Projected {
-		key: &'static str,
-		metadata: serde_json::Map<String, serde_json::Value>,
-	},
-
-	Table(record::Fields),
-}
-
-#[derive(serde::Serialize)]
-struct Projection<'a, T: ?Sized> {
-	#[serde(flatten)]
-	data: BTreeMap<&'static str, &'a T>,
-
-	#[serde(flatten)]
-	metadata: &'a serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -96,6 +76,10 @@ pub struct JsonOptions {
 	/// Print JSON.
 	#[usage(long)]
 	pub json: bool,
+
+	/// Print the complete response as JSON.
+	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print"])]
+	pub raw: bool,
 
 	#[usage(flatten)]
 	pub style: Style,
@@ -117,13 +101,6 @@ pub enum JsonFormat {
 	Json,
 }
 
-#[derive(Clone, Debug, Default, usage::Args)]
-pub struct OutputOptions {
-	/// Print the complete operation output.
-	#[usage(long)]
-	pub verbose: bool,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub enum Depth {
 	Finite(u64),
@@ -141,7 +118,7 @@ pub enum Format {
 impl Options {
 	#[must_use]
 	pub fn format(&self) -> Option<Format> {
-		if self.json {
+		if self.json || self.raw {
 			Some(Format::Json)
 		} else if self.table {
 			Some(Format::Table)
@@ -150,63 +127,13 @@ impl Options {
 		}
 	}
 
-	/// Keep the response metadata separate so selection only affects the payload.
-	pub fn set_response<T: response::Response + serde::Serialize + ?Sized>(
-		&mut self,
-		key: &'static str,
-		output: &T,
-	) -> tg::Result<()> {
-		if self.table_format() == Format::Table {
-			let fields = output.metadata(self.style.pretty)?;
-			self.response = Some(Response::Table(fields));
-			return Ok(());
-		}
-
-		// Serialize the original response directly when no projection is requested.
-		if self.selection.names().is_none() {
-			let mut text = json(output, self.style.pretty())?;
-			text.push('\n');
-			self.response = Some(Response::Json(text));
-			return Ok(());
-		}
-
-		let output = serde_json::to_value(output)
-			.map_err(|error| tg::error!(!error, "failed to serialize the response"))?;
-		let serde_json::Value::Object(mut metadata) = output else {
-			return Err(tg::error!("expected a response object"));
-		};
-		metadata
-			.remove(key)
-			.ok_or_else(|| tg::error!(%key, "missing the response payload"))?;
-		self.response = Some(Response::Projected { key, metadata });
-		Ok(())
-	}
-
 	async fn write_json<T: serde::Serialize + ?Sized>(&self, value: &T) -> tg::Result<()> {
-		let pretty = self.style.pretty();
-		match &self.response {
-			Some(Response::Json(text)) => write_output(text).await?,
-			Some(Response::Projected { key, metadata }) => {
-				let projection = Projection {
-					data: BTreeMap::from([(*key, value)]),
-					metadata,
-				};
-				write_json(&projection, pretty).await?;
-			},
-			None => write_json(value, pretty).await?,
-			Some(Response::Table(_)) => unreachable!(),
-		}
+		write_json(value, !self.raw && self.style.pretty()).await?;
 		Ok(())
 	}
 
-	fn render(self, table: Table) -> String {
-		let mut text = table.render(color(), self.style.pretty, width());
-		if let Some(Response::Table(fields)) = self.response {
-			let mut metadata = Table::from_fields(fields, None);
-			metadata.sort();
-			text.push_str(&metadata.render(color(), self.style.pretty, width()));
-		}
-		text
+	fn render(&self, table: Table) -> String {
+		table.render(color(), self.style.pretty, width())
 	}
 
 	pub fn validate_table(&self) -> tg::Result<()> {
@@ -239,30 +166,6 @@ impl Options {
 				Format::Json
 			}
 		})
-	}
-}
-
-impl OutputOptions {
-	pub fn apply_list<T: response::Response + serde::Serialize + ?Sized>(
-		&self,
-		print: &mut Options,
-		output: &T,
-	) -> tg::Result<()> {
-		if self.verbose {
-			print.set_response("items", output)?;
-		}
-		Ok(())
-	}
-
-	pub fn apply<T: response::Response + serde::Serialize + ?Sized>(
-		&self,
-		print: &mut Options,
-		output: &T,
-	) -> tg::Result<()> {
-		if self.verbose {
-			print.set_response("data", output)?;
-		}
-		Ok(())
 	}
 }
 
@@ -311,7 +214,22 @@ impl Cli {
 		value: &T,
 		options: JsonOptions,
 	) -> tg::Result<()> {
-		write_json(value, options.style.pretty()).await?;
+		write_json(value, !options.raw && options.style.pretty()).await?;
+		Ok(())
+	}
+
+	pub async fn print_raw<T: serde::Serialize + ?Sized>(value: &T) -> tg::Result<()> {
+		write_json(value, false).await?;
+		Ok(())
+	}
+
+	pub async fn print_raw_stream<T: serde::Serialize>(
+		stream: impl Stream<Item = tg::Result<T>>,
+	) -> tg::Result<()> {
+		let mut stream = pin!(stream);
+		while let Some(item) = stream.try_next().await? {
+			Self::print_raw(&item).await?;
+		}
 		Ok(())
 	}
 
@@ -320,36 +238,19 @@ impl Cli {
 		value: &T,
 		options: Options,
 	) -> tg::Result<()> {
-		self.print_record_with(value, options, value).await?;
-		Ok(())
-	}
-
-	pub async fn print_record_with<T: serde::Serialize, R: record::Record + serde::Serialize>(
-		&self,
-		value: &T,
-		mut options: Options,
-		record: &R,
-	) -> tg::Result<()> {
 		let selection = &options.selection;
 		match options.table_format() {
 			Format::Json => {
 				if let Some(names) = selection.names() {
-					let fields = selection.properties(record, names)?;
+					let fields = selection.properties(value, names)?;
 					options.write_json(&fields).await?;
 				} else {
 					options.write_json(value).await?;
 				}
 			},
 			Format::Table => {
-				let fields = record.fields(options.style.pretty)?;
+				let fields = value.fields(options.style.pretty)?;
 
-				// Avoid repeating metadata already displayed in the record.
-				if let Some(Response::Table(metadata)) = &mut options.response {
-					metadata.retain(|name, _| {
-						!fields.contains_key(name)
-							|| selection.names().is_some_and(|names| !names.contains(name))
-					});
-				}
 				let mut table = Table::from_fields(fields, selection.names());
 				if selection.names().is_none() {
 					table.sort();
@@ -367,9 +268,7 @@ impl Cli {
 		options: Options,
 		defaults: &[&'static str],
 	) -> tg::Result<()> {
-		if options.table_format() == Format::Json
-			&& !matches!(options.response, Some(Response::Json(_)))
-		{
+		if options.table_format() == Format::Json {
 			let names = options.selection.table_names().unwrap_or(defaults);
 			let rows = options.selection.project(items, names)?;
 			options.write_json(&rows).await?;
@@ -469,24 +368,24 @@ impl Cli {
 		&self,
 		stream: S,
 		options: Options,
-		columns: [(&str, usize); N],
+		columns: [(&'static str, usize); N],
 		render: impl Fn(&T) -> Row,
 	) -> tg::Result<()> {
+		if options.raw {
+			return Self::print_raw_stream(stream).await;
+		}
 		let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
 		let mut stream = pin!(stream);
 		match options.table_format() {
 			Format::Json => {
 				let pretty = options.style.pretty();
+				let defaults = columns.map(|(name, _)| name);
+				let names = options.selection.table_names().unwrap_or(&defaults);
 				stdout.write_all(b"[").await.map_err(write_error)?;
 				let mut first = true;
 				while let Some(value) = stream.try_next().await? {
-					let mut text = if let Some(names) = options.selection.names() {
-						let value = serde_json::to_value(&value)
-							.map_err(|error| tg::error!(!error, "failed to serialize the item"))?;
-						json(&options.selection.item(&value, names), pretty)?
-					} else {
-						json(&value, pretty)?
-					};
+					let fields = options.selection.properties(&value, names)?;
+					let mut text = json(&fields, pretty)?;
 					if !first {
 						stdout.write_all(b",").await.map_err(write_error)?;
 					}

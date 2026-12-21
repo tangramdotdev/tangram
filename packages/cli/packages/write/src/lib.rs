@@ -38,6 +38,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to write the blob"))?
 	};
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	Cli::print_referent(&tg::Referent::with_node(output.blob), &args.print)?;
 	Ok(())
 }

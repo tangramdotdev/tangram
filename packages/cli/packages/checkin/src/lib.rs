@@ -265,6 +265,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let output = cli.render_progress_stream(stream).await?;
 
 	// Print.
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	Cli::print_referent(&output.artifact, &args.print)?;
 
 	Ok(())

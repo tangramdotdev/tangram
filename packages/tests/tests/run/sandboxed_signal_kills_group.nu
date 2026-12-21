@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 let mount = artifact {}
-let output = tg spawn --sandbox --mount $"($mount):/target" --verbose --executable /bin/sh -- -c '/bin/sh -c "echo ready; while :; do :; done"; :' | from json
+let output = tg spawn --sandbox --mount $"($mount):/target" --raw --executable /bin/sh -- -c '/bin/sh -c "echo ready; while :; do :; done"; :' | from json
 let process = $output.process
 let sandbox = tg process get $process | from json | get sandbox
 

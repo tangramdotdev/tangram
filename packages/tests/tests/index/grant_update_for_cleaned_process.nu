@@ -11,7 +11,7 @@ let path = artifact {
 }
 
 # Build and grant the public subject the subtree, so the index has a grant on the process.
-let build = tg build --detach --verbose $path | from json
+let build = tg build --detach --raw $path | from json
 let process = $build.process
 tg wait $process
 tg grant public subtree $process | ignore

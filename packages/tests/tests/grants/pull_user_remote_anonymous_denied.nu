@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local_source = server spawn --cloud --name local-source --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice_s = tg --url $local_source.url login --verbose --name alice | from json
+let alice_s = tg --url $local_source.url login --raw --name alice | from json
 
 # Alice stores a private file on the source.
 let file = tg --url $local_source.url --token $alice_s.token put 'tg.file("topsecret")' | referent node
@@ -17,7 +17,7 @@ let remote_shared = server spawn --name remote-shared --config {
 }
 
 # Eve, a user on the shared server, adds her own remote to the source.
-let eve_b = tg --url $remote_shared.url login --local --verbose --name eve | from json
+let eve_b = tg --url $remote_shared.url login --local --raw --name eve | from json
 tg --url $remote_shared.url --token $eve_b.token remote put default $local_source.url
 
 # Eve's own remote carries no credential, so her pull authenticates anonymously and the source denies the private file.

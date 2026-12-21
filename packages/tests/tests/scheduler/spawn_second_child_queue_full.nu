@@ -28,7 +28,7 @@ let path = artifact {
 
 # Hold the process before it runs, and fill the queue with a sandbox that waits for the capacity that the process holds.
 let start = checkpoint watch runner.process.start
-let root = tg build --detach --verbose $path | from json | get process
+let root = tg build --detach --raw $path | from json | get process
 checkpoint wait $start | ignore
 tg sandbox create | ignore
 checkpoint unwatch $start

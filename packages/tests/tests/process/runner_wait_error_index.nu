@@ -7,14 +7,14 @@ let local = server spawn --config {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let finish_watch = tg --token $root_token checkpoint watch runner.process.finish | from json | get watch
 let control_watch = tg --token $root_token checkpoint watch process.control.finish | from json | get watch
 let path = artifact {
 	tangram.ts: 'export default async () => { console.log("ready"); await tg.sleep(120); };',
 }
-let spawned = tg --token $root_token spawn --verbose $path | from json
+let spawned = tg --token $root_token spawn --raw $path | from json
 let process = $spawned.process
 timeout 30s tg --token $root_token process log --no-timeout --length 6 $process | ignore
 tg --token $root_token grant $alice.user.id process_node_error_objects $process | ignore

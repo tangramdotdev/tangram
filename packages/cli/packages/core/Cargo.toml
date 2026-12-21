@@ -31,6 +31,7 @@ console-subscriber = { workspace = true }
 crossterm = { workspace = true }
 derive_more = { workspace = true }
 futures = { workspace = true }
+humantime = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry-appender-tracing = { workspace = true }
 opentelemetry-otlp = { workspace = true }

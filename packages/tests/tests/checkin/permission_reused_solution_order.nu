@@ -20,7 +20,7 @@ let local = server spawn --name local --config {
 		z: { trusted: true, url: $remote.url }
 	}
 }
-let eve = tg --url $local.url login --verbose --name eve | from json
+let eve = tg --url $local.url login --raw --name eve | from json
 tg --url $local.url --token $root_token remote put --principal $eve.user.id z $remote.url --trusted
 tg --url $local.url --token $root_token remote put --principal $eve.user.id a $remote.url
 

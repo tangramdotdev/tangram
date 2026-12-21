@@ -5,21 +5,21 @@ def identities [items: list, key: string] {
 }
 
 def check_pages [args: list<string>, key: string] {
-	let expected = tg ...$args --limit 1000 --verbose | from json
-	let first = tg ...$args --limit 17 --verbose | from json
+	let expected = tg ...$args --limit 1000 --raw | from json
+	let first = tg ...$args --limit 17 --raw | from json
 	assert equal ($first.items | length) 17
 	mut page = $first
 	mut items = $page.items
 	while ($page | get --optional cursor) != null {
-		$page = ^tg ...$args --limit 17 --cursor $page.cursor --verbose | from json
+		$page = ^tg ...$args --limit 17 --cursor $page.cursor --raw | from json
 		$items = $items | append $page.items
 		assert (($items | length) <= ($expected.items | length)) "pagination should terminate"
 	}
 	assert equal (identities $items $key) (identities $expected.items $key)
-	let all = tg ...$args --all --limit 17 --verbose | from json
+	let all = tg ...$args --all --limit 17 --raw | from json
 	assert equal (identities $all.items $key) (identities $expected.items $key)
 	assert equal ($all | get --optional cursor) null
-	let remaining = tg ...$args --all --limit 23 --cursor $first.cursor --verbose | from json
+	let remaining = tg ...$args --all --limit 23 --cursor $first.cursor --raw | from json
 	assert equal (identities $remaining.items $key) (identities ($expected.items | skip 17) $key)
 	let flat = tg --no-quiet ...$args --limit 17 | complete
 	success $flat

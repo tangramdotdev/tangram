@@ -31,7 +31,7 @@ assert equal ($output.stdout | str trim) 'nested'
 
 # A process that exceeds the outer memory limit after the nested container ran is killed for exceeding the sandbox memory.
 let script = 'value=x; while :; do value="$value$value"; done'
-let process = tg spawn $"--sandbox=($sandbox)" --verbose --executable /bin/sh -- -c $script | from json | get process
+let process = tg spawn $"--sandbox=($sandbox)" --raw --executable /bin/sh -- -c $script | from json | get process
 let output = timeout 60s tg wait $process | complete
 success $output 'the process should finish after an OOM kill'
 let outcome = $output.stdout | from json

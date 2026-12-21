@@ -102,7 +102,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 	spawn
 		.arg("--token")
 		.arg(&alice.token)
-		.args(["spawn", "--verbose", "--wait", "--cached=false"])
+		.args(["spawn", "--raw", "--wait", "--cached=false"])
 		.arg("--sandbox")
 		.arg(command.to_string());
 	let spawn = tokio::spawn(async move { spawn.output().await });

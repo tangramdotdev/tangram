@@ -14,9 +14,9 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
-let bob = tg --url $remote.url login --verbose --name bob | from json
-let carol = tg --url $remote.url login --verbose --name carol | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
+let bob = tg --url $remote.url login --raw --name bob | from json
+let carol = tg --url $remote.url login --raw --name carol | from json
 
 for field in [output error log] {
 	let operation = if $field == log { 'get' } else { 'wait' }
@@ -29,7 +29,7 @@ for field in [output error log] {
 		'export default () => { console.log("indexed log"); return tg.file("indexed output"); };'
 	}
 	let path = artifact { tangram.ts: $source }
-	let spawned = tg --url $remote.url --token $root_token build --detach --verbose $path | from json
+	let spawned = tg --url $remote.url --token $root_token build --detach --raw $path | from json
 	let process = $spawned.process | split row '?' | first
 	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $push_watch | complete) "the outcome sync must be held"
 	tg --url $remote.url --token $root_token grant $alice.user.id process_node,process_node_output_objects,process_node_error_objects,process_node_log_objects $process | ignore

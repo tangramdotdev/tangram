@@ -4,9 +4,9 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
-let organization = tg --token $alice.token organization create --verbose acme | from json
+let organization = tg --token $alice.token organization create --raw acme | from json
 assert ($organization.data.id | str starts-with "org_") "create should return an organization id"
 assert ($organization.data.name == "acme") "the organization name should match the specifier"
 assert ($organization.data.specifier == "acme") "the organization specifier should match the input"

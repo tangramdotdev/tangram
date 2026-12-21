@@ -7,7 +7,7 @@ let local = server spawn
 let path = artifact {
 	tangram.ts: 'export default function () { return tg.file("dispatch"); }'
 }
-let build = tg build --detach --verbose $path | from json
+let build = tg build --detach --raw $path | from json
 tg wait $build.process
 tg index
 

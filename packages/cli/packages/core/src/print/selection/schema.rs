@@ -78,6 +78,9 @@ macro_rules! schema {
 					let names = self.names.as_ref().map(|names| names.iter().map(|name| name.0).collect());
 					let names = names.or_else(|| options.selection.names.take());
 					let all = options.selection.all $(|| self.$all)?;
+					if options.raw && (all || names.is_some()) {
+						return Err(tg::error!("cannot combine --raw with field or column selection"));
+					}
 					options.selection = DEFAULT.with_names(all, names)?;
 					Ok(())
 				}

@@ -13,9 +13,6 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
@@ -39,10 +36,10 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, group = %args.group.node, "failed to get the group"))?
 		.ok_or_else(|| tg::error!("failed to find the group"))?;
-	args.output.apply(&mut args.print, &group)?;
-	if !args.output.verbose {
-		cli.print_info_location(group.location.as_ref())?;
+	if args.print.raw {
+		return Cli::print_raw(&group).await;
 	}
+	cli.print_info_location(group.location.as_ref())?;
 	cli.print_record(&group.data, args.print).await?;
 	Ok(())
 }

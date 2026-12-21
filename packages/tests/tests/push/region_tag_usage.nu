@@ -17,8 +17,8 @@ let common = {
 let instance = instance --cloud --primary-region a --regions $regions --config $common
 let remote_region_a = server spawn --instance $instance --region a --name remote-region-a --url (instance region url $instance a)
 let remote_region_b = server spawn --instance $instance --region b --name remote-region-b --url (instance region url $instance b)
-let alice = tg --url $remote_region_a.url login --verbose --name alice | from json
-let bob = tg --url $remote_region_a.url login --verbose --name bob | from json
+let alice = tg --url $remote_region_a.url login --raw --name alice | from json
+let bob = tg --url $remote_region_a.url login --raw --name bob | from json
 let local = server spawn --name local --config {
 	remotes: {
 		a: { token: $bob.token, url: $remote_region_a.url }

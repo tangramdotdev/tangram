@@ -24,5 +24,5 @@ tg sandbox destroy $filler
 
 let output = job recv --tag $status --timeout 60sec
 success $output "waiting for the sandbox to start should succeed"
-assert equal ($output.stdout | from json) [starting started] "the statuses should end once the sandbox starts"
+assert equal ($output.stdout | from json | get status) [starting started] "the statuses should end once the sandbox starts"
 tg sandbox destroy $sandbox

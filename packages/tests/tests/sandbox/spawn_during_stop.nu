@@ -43,7 +43,7 @@ checkpoint wait $shutdown | ignore
 
 # Spawn into the sandbox, and wait for the runner to refuse the process, because the boot is over.
 let refused = checkpoint watch runner.process.refused --params { sandbox: $sandbox } --url $runner.url
-let process = tg --url $url --token $root_token process spawn --verbose $'--sandbox=($sandbox)' $command | from json | get process
+let process = tg --url $url --token $root_token process spawn --raw $'--sandbox=($sandbox)' $command | from json | get process
 checkpoint pass $refused | ignore
 checkpoint unwatch $refused
 

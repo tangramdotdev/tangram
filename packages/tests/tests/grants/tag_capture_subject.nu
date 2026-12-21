@@ -6,8 +6,8 @@ let root_token = random chars
 let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let target = tg --token $alice.token put 'tg.file("capture")' | referent node
 tg --token $alice.token tag put private $target
 tg --token $root_token index --database

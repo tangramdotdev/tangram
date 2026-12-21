@@ -10,9 +10,6 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 	pub organization: tg::Referent<tg::organization::Selector>,
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
@@ -37,10 +34,10 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			|error| tg::error!(!error, organization = %args.organization.node, "failed to get the organization"),
 		)?
 		.ok_or_else(|| tg::error!("failed to find the organization"))?;
-	args.output.apply(&mut args.print, &organization)?;
-	if !args.output.verbose {
-		cli.print_info_location(organization.location.as_ref())?;
+	if args.print.raw {
+		return Cli::print_raw(&organization).await;
 	}
+	cli.print_info_location(organization.location.as_ref())?;
 	cli.print_record(&organization.data, args.print).await?;
 	Ok(())
 }

@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 # Run a command as an anonymous client.
 let config = mktemp
@@ -28,7 +28,7 @@ for permission in [process_node process_node_error_objects process_node_output_o
 tg --token $alice.token index
 
 # Bob builds the same command publicly and gets a cache hit on Alice's process.
-let build = tg --token $bob.token build --detach --verbose --public $path | from json
+let build = tg --token $bob.token build --detach --raw --public $path | from json
 assert equal ($build.process | referent node) $process "Bob should get a cache hit on Alice's process"
 assert ($build.cached? | default false) "Bob's build should be a cache hit"
 tg --token $bob.token wait $build.process | ignore

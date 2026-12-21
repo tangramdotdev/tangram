@@ -20,7 +20,7 @@ pub struct Options {
 	pub availability: bool,
 
 	/// Get the object's raw bytes.
-	#[usage(long)]
+	#[usage(long, conflicts = "--raw")]
 	pub bytes: bool,
 
 	#[usage(flatten)]
@@ -29,9 +29,6 @@ pub struct Options {
 	/// Get the object's metadata.
 	#[usage(long)]
 	pub metadata: bool,
-
-	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
@@ -60,10 +57,7 @@ pub async fn run_inner(
 	let id = object.node.clone();
 	let location = options.locations.get_for_options(&object);
 
-	if options.bytes && options.output.verbose {
-		return Err(tg::error!("cannot combine --bytes and --verbose"));
-	}
-	if options.bytes || options.output.verbose {
+	if options.bytes || options.print.raw {
 		let arg = tg::object::get::Arg {
 			ancestors: Vec::new(),
 			availability: options.availability,
@@ -75,9 +69,8 @@ pub async fn run_inner(
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to get the object"))?
 			.ok_or_else(|| tg::error!(%id, "failed to find the object"))?;
-		if options.output.verbose {
-			cli.print_record(&output, options.print).await?;
-			return Ok(());
+		if options.print.raw {
+			return Cli::print_raw(&output).await;
 		}
 		if let Some(metadata) = output.metadata {
 			let metadata = serde_json::to_string(&metadata)

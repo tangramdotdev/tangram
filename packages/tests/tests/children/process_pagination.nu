@@ -19,11 +19,17 @@ let path = artifact {
 	'
 }
 let watch = tg checkpoint watch runner.process.control.linger.finished | from json | get watch
-let build = tg build --detach --verbose $path | from json
+let build = tg build --detach --raw $path | from json
 tg wait $build.process
 
-let all = tg process children $build.process | from json
+let all = tg process children --all-columns $build.process | from json
 assert equal ($all | child_names) [a b c] "the children should be in spawn order"
+
+# The raw stream retains each chunk and its absolute position.
+let chunks = tg process children --raw --size 1 $build.process | lines | each { from json }
+assert equal $chunks.position [0 1 2]
+assert equal ($chunks.data | flatten) $all
+assert equal (tg process children $build.process | from json | get id) $all.id
 
 # Select streamed columns without changing the order of the children.
 let selected = tg process children --size 1 --columns name,id $build.process | from json
@@ -34,19 +40,19 @@ let table = tg process children --columns name,id $build.process --table | lines
 assert equal ($table | get 1 | split row "│" | str trim | compact --empty) [NAME ID]
 assert equal ($table | get 3 | split row "│" | get 1 | str trim) a
 
-let chunked = tg process children --size 1 $build.process | from json
+let chunked = tg process children --all-columns --size 1 $build.process | from json
 assert equal ($chunked | child_names) [a b c] "chunking should preserve spawn order"
 
-let first = tg process children --length 1 $build.process | from json
+let first = tg process children --all-columns --length 1 $build.process | from json
 assert equal ($first | child_names) [a] "the length flag should limit the list"
 
-let rest = tg process children --position 1 $build.process | from json
+let rest = tg process children --all-columns --position 1 $build.process | from json
 assert equal ($rest | child_names) [b c] "the position flag should skip the beginning of the list"
 
-let middle = tg process children --position 1 --length 1 $build.process | from json
+let middle = tg process children --all-columns --position 1 --length 1 $build.process | from json
 assert equal ($middle | child_names) [b] "the position and length flags should combine"
 
-let tail = tg process children --position=end.-2 --size 1 $build.process | from json
+let tail = tg process children --all-columns --position=end.-2 --size 1 $build.process | from json
 assert equal ($tail | child_names) [b c] "end-relative positions should work across chunks"
 
 # End-relative reads report absolute positions for every source.

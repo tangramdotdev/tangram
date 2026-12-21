@@ -4,18 +4,18 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 let path = artifact { tangram.ts: 'export default function () { return tg.file("publicsecret"); }' }
 
 # Alice builds the command publicly, so it is not a cache hit.
-let alice_build = tg --token $alice.token build --detach --verbose --public $path | from json
+let alice_build = tg --token $alice.token build --detach --raw --public $path | from json
 success (tg --token $alice.token wait $alice_build.process | complete)
 tg --token $alice.token index --database
 assert (($alice_build.cached? | default false) == false) "Alice's first public build should not be a cache hit."
 
 # Eve building the identical deterministic command reuses Alice's public cached process.
-let eve_build = tg --token $eve.token build --detach --verbose $path | from json
+let eve_build = tg --token $eve.token build --detach --raw $path | from json
 success (tg --token $eve.token wait $eve_build.process | complete)
 assert (($eve_build.cached? | default false) == true) "Eve should reuse Alice's public cached process."

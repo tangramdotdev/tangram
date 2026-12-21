@@ -6,7 +6,7 @@ let local = server spawn --config { advanced: { checkpoints: true } }
 let watch = tg checkpoint watch runner.sandbox.pool.take | from json | get watch
 let spawn = job spawn {
 	let job_id = job id
-	let output = tg --url $local.url spawn --sandbox --verbose --executable /bin/sh -- -c 'echo ready; while :; do :; done' | complete
+	let output = tg --url $local.url spawn --sandbox --raw --executable /bin/sh -- -c 'echo ready; while :; do :; done' | complete
 	$output | job send --tag $job_id 0
 }
 

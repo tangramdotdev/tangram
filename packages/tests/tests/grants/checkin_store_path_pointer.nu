@@ -6,7 +6,7 @@ let local = server spawn --config {
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } }
 	vfs: false
 }
-let bob = tg login --verbose --name bob | from json
+let bob = tg login --raw --name bob | from json
 let graph = 'tg.graph({ "nodes": [
 	{ "kind": "symlink", "artifact": 1 },
 	{ "kind": "directory", "entries": { "secret": tg.file("private") } }

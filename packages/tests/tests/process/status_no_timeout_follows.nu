@@ -26,5 +26,5 @@ tg checkpoint unwatch runner.process.finish $watch
 
 let output = job recv --tag $status --timeout 60sec
 success $output
-let output = $output.stdout | from json
+let output = $output.stdout | from json | get status
 assert (($output | last) == "finished") "the status with follow should end with finished"

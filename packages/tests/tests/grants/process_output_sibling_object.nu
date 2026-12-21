@@ -7,8 +7,8 @@ let local = server spawn --config {
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	scheduler: { durable: true },
 }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 let path = artifact {
 	tangram.ts: '
@@ -26,7 +26,7 @@ let path = artifact {
 }
 
 let id = checkin push $local $path --token $alice.token
-let build = tg --token $alice.token build --detach --verbose $id | from json
+let build = tg --token $alice.token build --detach --raw $id | from json
 let outcome = tg --token $alice.token wait $build.process | from json
 assert equal $outcome.exit 0 "the parent may return the output it received from the consumer."
 

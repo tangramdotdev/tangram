@@ -26,6 +26,7 @@ pub struct Args {
 pub struct Options {
 	/// Whether to check out the output.
 	#[usage(
+		conflicts = "--raw",
 		long = "checkout",
 		value_parser = parse_checkout,
 		require_equals = true,
@@ -43,7 +44,7 @@ pub struct Options {
 	pub detach: bool,
 
 	/// Echo the process's logged stdout and stderr to stdout and stderr while waiting for the process to finish.
-	#[usage(conflicts = "--detach", long = "echo")]
+	#[usage(conflicts = ["--detach", "--raw"], long = "echo")]
 	pub echo: bool,
 
 	#[usage(flatten)]
@@ -51,10 +52,6 @@ pub struct Options {
 
 	#[usage(flatten)]
 	pub spawn: crate::spawn::Options,
-
-	/// Print the full spawn output instead of just the process ID.
-	#[usage(long = "verbose", short = 'v')]
-	pub verbose: bool,
 
 	/// The view to display if the process's stdio is not attached.
 	#[usage(long = "view", value_enum, value_name = "VIEW")]
@@ -102,7 +99,7 @@ pub(crate) async fn run_inner(
 	trailing: Vec<String>,
 ) -> tg::Result<tg::Value> {
 	// Validate the output format before spawning the process.
-	if options.detach && !options.verbose {
+	if options.detach {
 		options.print.validate_referent()?;
 	} else if options.print.format() == Some(tangram_cli_core::print::Format::Table) {
 		return Err(tg::error!(
@@ -111,6 +108,21 @@ pub(crate) async fn run_inner(
 	}
 
 	let client = cli.client().await?;
+
+	// Reserve stdout for the response.
+	if options.print.raw && !options.detach {
+		match options.spawn.stdout {
+			None => {
+				options.spawn.stdout = Some(if options.spawn.sandboxed() {
+					tg::process::Stdio::Log
+				} else {
+					tg::process::Stdio::Null
+				});
+			},
+			Some(tg::process::Stdio::Null | tg::process::Stdio::Log) => (),
+			Some(_) => return Err(tg::error!("invalid stdout with --raw")),
+		}
+	}
 
 	// If detach is set, then set stdio if necessary.
 	if options.detach {
@@ -185,15 +197,15 @@ pub(crate) async fn run_inner(
 	};
 
 	// Spawn the process. After a signal, finish spawning so that the signal can be forwarded or the lease released, and terminate with the signal if the spawn fails or another signal arrives.
-	let print = (!options.detach).then(|| options.print.clone());
+	let print_referent = !options.detach && !options.print.raw;
 	let mut spawn_signal = None;
-	let process = {
+	let (process, output) = {
 		let mut spawn_future = Box::pin(crate::spawn::spawn(
 			cli,
 			options.spawn,
 			reference,
 			trailing,
-			print,
+			print_referent,
 			mode,
 		));
 		match &mut signals {
@@ -218,21 +230,9 @@ pub(crate) async fn run_inner(
 	// If the detach flag is set, then return the process referent.
 	if options.detach {
 		process.detach().await?;
-		if options.verbose {
-			let output = tg::process::spawn::Output {
-				cached: process.cached().unwrap_or(false),
-				command: None,
-				lease: process.lease().copied(),
-				location: process
-					.location()
-					.and_then(|location| location.to_location()),
-				outcome: process.outcome_data(),
-				process: process.id().cloned(),
-			};
-			let value = serde_json::to_value(output)
-				.map_err(|error| tg::error!(!error, "failed to serialize the output"))?
-				.into();
-			return Ok(value);
+		if options.print.raw {
+			Cli::print_raw(&output).await?;
+			return Ok(tg::Value::Null);
 		}
 		return Ok(process.to_referent().to_string().into());
 	}
@@ -401,13 +401,10 @@ pub(crate) async fn run_inner(
 	}
 	let outcome = outcome?;
 
-	// If verbose, return the outcome.
-	if options.verbose {
-		let data = outcome.to_data();
-		let value = serde_json::to_value(&data)
-			.map_err(|error| tg::error!(!error, "failed to serialize the outcome"))?
-			.into();
-		return Ok(value);
+	// Print the completed process outcome.
+	if options.print.raw {
+		Cli::print_raw(&outcome.to_data()).await?;
+		return Ok(tg::Value::Null);
 	}
 
 	// Set the exit.

@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # PUT with matching process data and children grants node permission. PUT with a different exit code fails.
 let root_token = random chars
 let local = server spawn --config { authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let process = "pcs_00081061050r3gg28a1c60t3gf20"
 let data = {
 	children: [],

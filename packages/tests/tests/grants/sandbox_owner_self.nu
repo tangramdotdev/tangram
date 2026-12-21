@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
 let sandbox = tg --token $alice.token sandbox create --owner $alice.user.id --no-network | referent node
 let data = tg --token $alice.token sandbox get $sandbox | from json

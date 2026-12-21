@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A public tag makes its ancestor groups appear in an anonymous client's list, whether the tag is made public by a grant or when it is put, and whether or not the put creates the groups.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let config = mktemp
 {} | to json | save -f $config
 let file = tg --token $alice.token put 'tg.file("public")' | referent node

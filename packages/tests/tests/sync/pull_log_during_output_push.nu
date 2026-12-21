@@ -20,11 +20,11 @@ let runner = server spawn --name runner --config {
 }
 
 # Alice builds and Bob pulls.
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let alice_local = server spawn --name alice-local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
-let bob = tg --url $remote.url login --verbose --name bob | from json
+let bob = tg --url $remote.url login --raw --name bob | from json
 let bob_local = server spawn --name bob-local --config {
 	remotes: { default: { token: $bob.token, url: $remote.url } },
 }

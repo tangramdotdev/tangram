@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 # Alice creates a private command object.
 let alice_path = artifact { tangram.ts: 'export const secret = () => "alicesecret"; export default () => tg.command(secret);' }

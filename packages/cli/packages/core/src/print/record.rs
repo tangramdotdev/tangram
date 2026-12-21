@@ -146,12 +146,6 @@ impl Record for tg::organization::Data {
 	}
 }
 
-impl Record for tg::process::get::Output {
-	fn fields(&self, pretty: bool) -> tg::Result<Fields> {
-		self.data.fields(pretty)
-	}
-}
-
 impl Record for tg::process::Data {
 	fn fields(&self, pretty: bool) -> tg::Result<Fields> {
 		let data = self;
@@ -487,24 +481,6 @@ impl Record for tg::Id {
 	fn fields(&self, _pretty: bool) -> tg::Result<Fields> {
 		let mut fields = Fields::new();
 		fields.insert("id", Cell::id(self));
-		Ok(fields)
-	}
-}
-
-impl Record for tg::object::get::Output {
-	fn fields(&self, pretty: bool) -> tg::Result<Fields> {
-		let mut fields = Fields::new();
-		if let Some(value) = &self.availability {
-			fields.insert("availability", Cell::structured(value, pretty)?);
-		}
-		fields.insert(
-			"bytes",
-			Cell::text(tangram_util::serde::BytesBase64::encode(&self.bytes)),
-		);
-		if let Some(value) = &self.metadata {
-			fields.insert("metadata", Cell::structured(value, pretty)?);
-		}
-		fields.insert("permissions", Cell::structured(&self.permissions, pretty)?);
 		Ok(fields)
 	}
 }

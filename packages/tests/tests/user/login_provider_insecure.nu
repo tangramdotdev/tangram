@@ -4,5 +4,5 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let user = tg login --verbose --name alice | from json
+let user = tg login --raw --name alice | from json
 assert equal $user.user.name alice

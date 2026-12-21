@@ -153,6 +153,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	})?;
 
 	// Print the outputs.
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	Cli::print_strings(output.paths.iter().map(|path| path.display()), &args.print)?;
 
 	Ok(())

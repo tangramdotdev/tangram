@@ -17,7 +17,7 @@ for kind in [sandbox process] {
 		roles: [api indexer runner],
 		runner: { cpus: 1, overcommit: { cpu: 1 }, id: $created.data.id, remote: default, sandbox_pool_size: 1, token: $created.token.token },
 	}
-	let alice = tg --url $remote.url login --verbose --name alice | from json
+	let alice = tg --url $remote.url login --raw --name alice | from json
 	let local = server spawn --name $'local-($kind)' --config {
 		remotes: { default: { token: $alice.token, url: $remote.url } },
 	}

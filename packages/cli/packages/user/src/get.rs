@@ -11,9 +11,6 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
@@ -39,10 +36,10 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, user = %args.user.node, "failed to get the user"))?
 		.ok_or_else(|| tg::error!(user = %args.user.node, "failed to find the user"))?;
-	args.output.apply(&mut args.print, &user)?;
-	if !args.output.verbose {
-		cli.print_info_location(user.location.as_ref())?;
+	if args.print.raw {
+		return Cli::print_raw(&user).await;
 	}
+	cli.print_info_location(user.location.as_ref())?;
 	cli.print_record(&user.data, args.print).await?;
 	Ok(())
 }

@@ -24,17 +24,17 @@ snapshot $output.stdout '
 
 tg index
 
-let process = tg build --detach --verbose $path | from json
+let process = tg build --detach --raw $path | from json
 let output = tg wait $process.process
 snapshot $output '{"exit":0,"output":["foo","bar"]}'
 
-let children = tg process children $process.process | from json
+let children = tg process children --all-columns $process.process | from json
 
 let foo = $children | get 0 | reject -o location | to json
 snapshot --normalize-ids $foo '
 	{
-	  "cached": true,
 	  "id": "pcs_0000000000000000000000000000",
+	  "cached": true,
 	  "name": {
 	    "custom": "foo"
 	  }

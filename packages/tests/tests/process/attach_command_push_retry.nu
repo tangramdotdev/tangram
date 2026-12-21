@@ -23,7 +23,7 @@ let runner = server spawn --name runner --config {
 }
 
 # Create a user and a local server that routes runs through the scheduler.
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	advanced: { checkpoints: true },
 	remotes: { default: { token: $alice.token, url: $remote.url } },

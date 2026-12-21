@@ -76,25 +76,35 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let time_to_stop = args.time_to_stop.get(client.arg().sandbox.time_to_stop);
 
 	// Create the sandbox.
-	let sandbox = tg::Sandbox::builder()
-		.cpu(cpu)
-		.host(args.host)
-		.hostname(args.arg.hostname)
-		.location(args.location.get())
-		.memory(crate::resource(args.arg.memory_min, args.arg.memory))
-		.storage(crate::resource(args.arg.storage_min, args.arg.storage))
-		.mounts(args.arg.mounts)
-		.network(network)
-		.owner(owner)
-		.time_to_live(time_to_live)
-		.time_to_stop(time_to_stop)
-		.wait(args.wait)
-		.build_with_instance(&client)
+	let arg = tg::sandbox::create::Arg {
+		cpu,
+		host: Some(args.host.unwrap_or_else(|| tg::host::current().to_owned())),
+		hostname: args.arg.hostname,
+		location: args.location.get(),
+		memory: crate::resource(args.arg.memory_min, args.arg.memory),
+		mounts: args.arg.mounts,
+		network,
+		owner,
+		storage: crate::resource(args.arg.storage_min, args.arg.storage),
+		time_to_live,
+		time_to_stop,
+		wait: args.wait,
+	};
+	let output = client
+		.create_sandbox(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to create the sandbox"))?;
 
 	// Print the sandbox referent.
-	Cli::print_referent(&sandbox.to_referent(), &args.print)?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
+	let options = tg::referent::Options {
+		location: output.location,
+		..Default::default()
+	};
+	let referent = tg::Referent::new(output.data.id, options);
+	Cli::print_referent(&referent, &args.print)?;
 
 	Ok(())
 }

@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
 # Importing the module's own directory creates a cycle, so checkin stores it as a graph.
 let path = artifact {

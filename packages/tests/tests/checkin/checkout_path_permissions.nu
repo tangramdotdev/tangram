@@ -7,8 +7,8 @@ let local = server spawn --config {
 	remotes: {}
 	vfs: false
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 let id = tg --token $alice.token put 'tg.file("contents")' | referent node
 tg index

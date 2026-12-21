@@ -16,7 +16,7 @@ let common = {
 let instance = instance --cloud --primary-region a --regions [{ name: a }, { name: b }] --config $common
 let a = server spawn --instance $instance --region a --name a --url (instance region url $instance a)
 let b = server spawn --instance $instance --region b --name b --url (instance region url $instance b)
-let alice = tg --url $a.url login --verbose --email alice@example.com --name alice | from json
+let alice = tg --url $a.url login --raw --email alice@example.com --name alice | from json
 with-env { BROWSER: 'false' } { tg --url $a.url --token $alice.token user billing manage }
 let ready = { data: { object: { id: cus_mock } }, id: evt_ready, type: customer.updated }
 assert equal (send_stripe_webhook $a $secret $ready) 200

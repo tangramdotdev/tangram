@@ -15,7 +15,7 @@ let runner = server spawn --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 
 # Hold the process's started and finished writes, and its sandbox's destroyed write so that no other write is in flight.
 let started = checkpoint watch index.write --params { started_process: true } --url $remote.url --token $root

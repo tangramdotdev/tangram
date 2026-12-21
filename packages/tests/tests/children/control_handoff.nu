@@ -42,7 +42,7 @@ for id in [$process pcs_010000000000000000000000000000000000000000000000000000] 
 	if $id == $process {
 		let output = timeout 5s tg --url $local_owner.url --token $root_token process get $id | from json
 		assert equal $output.status started "get must still use the indexed process without indexed children"
-		let output = timeout 5s tg --url $local_owner.url --token $root_token process status $id | from json
+		let output = timeout 5s tg --url $local_owner.url --token $root_token process status $id | from json | get status
 		assert equal $output [started] "status must still use the indexed process without indexed children"
 	}
 	tg --url $local_owner.url --token $root_token checkpoint unwatch process.get.control $control_watch

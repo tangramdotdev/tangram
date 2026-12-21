@@ -14,7 +14,7 @@ let local = server spawn --config {
 		}
 	}
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let config = mktemp
 {} | to json | save -f $config
 let file = tg --token $alice.token put 'tg.file("public")' | referent node

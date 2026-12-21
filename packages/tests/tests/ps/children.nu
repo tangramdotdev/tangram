@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
 let path = artifact {
 	tangram.ts: '
@@ -22,7 +22,7 @@ let path = artifact {
 		};
 	',
 }
-let output = tg --token $alice.token build --detach --verbose $path | from json
+let output = tg --token $alice.token build --detach --raw $path | from json
 let parent = $output.process | split row '?' | first
 tg --token $alice.token process wait $parent | ignore
 let child = tg --token $alice.token process output --json $parent | from json

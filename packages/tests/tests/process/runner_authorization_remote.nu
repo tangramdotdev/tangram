@@ -19,12 +19,12 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
-let alice = tg --url $runner.url login --verbose --name alice | from json
+let alice = tg --url $runner.url login --raw --name alice | from json
 tg --url $runner.url --token $alice.token remote put default $remote.url
 let finish_watch = tg --url $runner.url --token $runner_root checkpoint watch runner.process.finish | from json | get watch
 let path = artifact { tangram.ts: 'export default () => tg.file("private output");' }
 let id = checkin push $remote $path --token $remote_root
-let spawned = tg --url $remote.url --token $remote_root build --detach --verbose $id | from json
+let spawned = tg --url $remote.url --token $remote_root build --detach --raw $id | from json
 let process = $spawned.process
 tg --url $runner.url --token $runner_root checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 
@@ -38,7 +38,7 @@ let denied = http get --allow-errors --full --unix-socket $runner_socket --heade
 assert equal $denied.status 404 "the runner's own remote credentials must not authorize the reader"
 
 # Grant Alice access on the runner and on the scheduler.
-let remote_alice = tg --url $runner.url --token $alice.token login --remote=default --verbose --name alice | from json
+let remote_alice = tg --url $runner.url --token $alice.token login --remote=default --raw --name alice | from json
 tg --url $remote.url --token $remote_root grant $remote_alice.user.id process_parent $process
 tg --url $runner.url --token $runner_root grant $alice.user.id process_parent $process
 tg --url $remote.url --token $remote_root index --database

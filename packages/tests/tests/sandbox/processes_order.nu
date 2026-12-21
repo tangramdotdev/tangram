@@ -25,8 +25,8 @@ tg checkpoint continue runner.process.state.insert $watch 1
 let second = job recv --tag $second --timeout 10sec
 let reader = job spawn {
 	let job_id = job id
-	http get --raw --max-time 20sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/processes?size=1&length=2'
-	| lines | where { $in starts-with 'data: ' } | each { str substring 6.. | from json | job send --tag $job_id 0 } | ignore
+	tg sandbox processes --raw --no-timeout --size 1 --length 2 $sandbox
+	| lines | each { from json | job send --tag $job_id 0 } | ignore
 }
 assert equal (job recv --tag $reader --timeout 10sec) { data: [$second], position: 0 }
 tg checkpoint continue runner.process.state.insert $watch 0
@@ -44,3 +44,8 @@ let output = http get --raw --max-time 10sec --unix-socket $socket $'http://loca
 let chunks = $output | lines | where { $in starts-with 'data: ' } | each { str substring 6.. | from json }
 assert equal ($chunks | get data | flatten) [$second $first]
 assert equal ($chunks | get position) [0 1]
+
+let raw = tg sandbox processes --raw --size 1 $sandbox | lines | each { from json }
+assert equal $raw $chunks
+assert equal (tg sandbox processes --json $sandbox | from json) [{id: $second} {id: $first}]
+assert equal (tg sandbox processes --columns id --length 1 $sandbox | from json) [{id: $second}]

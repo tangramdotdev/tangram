@@ -27,7 +27,7 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 		week_ttl: 604800,
 	},
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let object = tg --token $alice.token put 'tg.file("keep")' | referent node
 tg --token $alice.token tag keep $object
 tg --token $alice.token index --database --capture

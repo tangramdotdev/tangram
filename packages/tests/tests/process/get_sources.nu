@@ -39,7 +39,7 @@ for operation in [get status children] {
 	success $output $'a live ($operation) must not wait for the index'
 	let output = $output.stdout | from json
 	if $operation == get { assert equal $output.status started }
-	if $operation == status { assert equal $output [started] }
+	if $operation == status { assert equal $output.status [started] }
 	if $operation == children { assert equal $output [] }
 	tg --url $local_owner.url --token $root_token checkpoint unwatch process.get.index $watch
 }
@@ -63,7 +63,7 @@ for operation in [status wait] {
 	let output = job recv --tag $get_job --timeout 10sec
 	success $output $'a finished ($operation) must not wait for the index'
 	let output = $output.stdout | from json
-	if $operation == status { assert equal $output [finished] }
+	if $operation == status { assert equal $output.status [finished] }
 	if $operation == wait {
 		assert equal $output.exit 0
 		assert equal $output.output done

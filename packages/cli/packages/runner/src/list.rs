@@ -22,9 +22,6 @@ pub struct Args {
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
 	/// List runners for this owner. Defaults to the current principal.
 	#[usage(long, conflicts = "--any-owner")]
 	pub owner: Option<tg::principal::Selector>,
@@ -60,12 +57,12 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	.map_err(|error| tg::error!(!error, "failed to list the runners"))?;
 
 	// Print the output.
-	args.output.apply_list(&mut args.print, &output)?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	cli.print_resources(&output.items, args.print, &["id"])
 		.await?;
-	if !args.output.verbose
-		&& let Some(cursor) = output.cursor
-	{
+	if let Some(cursor) = output.cursor {
 		cli.print_info_message(&format!("Next cursor: {cursor}"));
 	}
 

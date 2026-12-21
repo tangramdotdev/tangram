@@ -9,7 +9,7 @@ let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	billing: { stripe: { secret_key: 'sk_test_mock', url: $stripe.url, webhook_secret: $webhook_secret } },
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 with-env { BROWSER: 'false' } {
 	tg --token $alice.token user billing manage
 }

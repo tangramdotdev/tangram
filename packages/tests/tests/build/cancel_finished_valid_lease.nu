@@ -9,7 +9,7 @@ let path = artifact {
 		export default function () { return "Hello, World!"; }
 	'
 }
-let process = tg build --detach --verbose $path | from json
+let process = tg build --detach --raw $path | from json
 tg wait $process.process
 
 tg cancel $process.process $process.lease

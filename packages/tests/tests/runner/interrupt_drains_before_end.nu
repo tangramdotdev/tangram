@@ -64,7 +64,7 @@ kill --signal 2 $runner.pid
 checkpoint pass $heartbeat | ignore
 checkpoint pass $heartbeat | ignore
 checkpoint unwatch $heartbeat
-assert equal (tg --url $remote.url --token $root_token process status --timeout 0 $process | from json) [started] "the scheduler should not end the running process's boot"
+assert equal (tg --url $remote.url --token $root_token process status --timeout 0 $process | from json | get status) [started] "the scheduler should not end the running process's boot"
 
 # Release the process. The runner exits once the process finishes, and the process keeps its real outcome.
 success (timeout 30s sh -c 'echo go > "$1"' _ $trigger | complete) "the process should resume"

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Without anonymous ownership, a public writer can update an existing tag but cannot claim new names or run a new build.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let target = tg --token $alice.token put 'tg.file("first")' | referent node
 tg --token $alice.token tag put shared $target
 tg --token $alice.token grant public write shared

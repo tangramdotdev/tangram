@@ -24,7 +24,7 @@ let local = server spawn --name local --config {
 let path = artifact {
 	tangram.ts: 'export default async () => { await tg.sleep(120); };',
 }
-let spawned = tg --url $local.url spawn --remote --network --tty=24,80 --verbose $path | from json
+let spawned = tg --url $local.url spawn --remote --network --tty=24,80 --raw $path | from json
 let process = $spawned.process
 
 # Hold the runner after it receives and acknowledges the tty size request but before it responds.

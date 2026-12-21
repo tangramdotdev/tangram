@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # Creating, reading, or writing a secret requires permission on the secret, which a grant on its parent group gives.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 tg --token $alice.token group create team
 "value" | tg --token $alice.token secret create team/key | ignore
 

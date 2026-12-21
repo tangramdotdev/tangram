@@ -21,13 +21,13 @@ let command = tg build $'($path)#hello' | str trim
 
 # Fill the runner, so that the process waits in the queue.
 let filler = tg sandbox create --wait --cpu 1 | referent node
-let spawn = tg process spawn --verbose --sandbox=true $command | from json
+let spawn = tg process spawn --raw --sandbox=true $command | from json
 let process = $spawn.process
 
 let output = tg process status --until started --timeout 500ms $process | complete
 failure $output "waiting past the timeout should fail"
 assert ($output.stderr | str contains "the timeout passed before the process had the status")
-assert equal ($output.stdout | from json) [queued] "the statuses should be the statuses observed before the timeout"
+assert equal ($output.stdout | from json | get status) [queued] "the statuses should be the statuses observed before the timeout"
 
 tg process cancel $process $spawn.lease
 tg sandbox destroy $filler

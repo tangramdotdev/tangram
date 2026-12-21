@@ -25,7 +25,7 @@ let remote_region_a = server spawn --instance $instance --region a --name remote
 let remote_region_b = server spawn --instance $instance --region b --name remote-region-b --url (instance region url $instance b)
 assert ($instance.directory? == null) 'a cloud instance must not own a directory'
 assert ($remote_region_a.directory != $remote_region_b.directory) 'cloud servers must own separate directories'
-let alice = tg --url $remote_region_a.url login --verbose --name alice | from json
+let alice = tg --url $remote_region_a.url login --raw --name alice | from json
 let local = server spawn --name local --config ($backpressure | merge {
 	remotes: { default: { token: $alice.token, url: $remote_region_b.url } },
 })

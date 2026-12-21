@@ -18,8 +18,11 @@ let id = tg remote get upstream --json | from json | get id
 let items = tg remote list --all-columns | from json
 assert equal (tg remote list --json | from json) [{id: $id}]
 assert equal ($items | get id) [$id]
-assert equal (tg remote list --verbose --json | from json | get items) $items
-assert equal (tg remote list --all-columns --verbose --json | from json | get items) $items
+assert equal (tg remote list --raw | from json | get items) $items
+for flag in [--all-columns --json --print=json --pretty --compact --table --blobs --depth=1] {
+	failure (tg remote list --raw $flag | complete)
+}
+failure (tg remote list --raw --columns id | complete)
 let table = tg remote list --all-columns --table
 assert ($table | str contains "│ NAME")
 assert ($table | str contains "upstream")
@@ -35,9 +38,9 @@ let fields = tg remote get upstream --fields name,id --json | from json
 assert equal ($fields | columns) [name id]
 assert equal $fields {name: upstream, id: $id}
 
-let response = tg remote get upstream --verbose --fields name,id --json | from json
-assert equal $response.data $fields
-assert equal ($response.data | columns) [name id]
+let response = tg remote get upstream --raw | from json
+assert equal $response.data ($items | first)
+failure (tg remote get upstream --raw --fields id | complete)
 
 let header = tg remote list --columns url,id,name --table | lines | get 1
 assert equal ($header | split row "│" | str trim | compact --empty) [URL ID NAME]
@@ -53,16 +56,14 @@ assert equal (tg remote list --columns principal,trusted --json | from json) [{t
 let table = tg remote list --columns principal,trusted --table
 assert ($table | str contains "root")
 
-# Keep the cursor and the requested column order together.
+# Raw pages preserve cursors and --all collects the original items into one response.
 tg remote put second "http://localhost:9998"
-let page = tg remote list --verbose --columns url,id --limit 1 --json | from json
-assert equal ($page.items | columns) [url id]
+let page = tg remote list --raw --limit 1 | from json
 assert equal ($page.items | length) 1
-let next = tg remote list --verbose --columns url,id --cursor $page.cursor --json | from json
+let next = tg remote list --raw --cursor $page.cursor | from json
 assert ($next.items.0.id != $page.items.0.id)
-let table = tg remote list --verbose --columns url,id --limit 1 --table
-assert ($table | str contains "│ Cursor")
-assert equal ($table | lines | get 1 | split row "│" | str trim | compact --empty) [URL ID]
+let all = tg remote list --raw --all --limit 1 | from json
+assert equal $all {items: ($page.items | append $next.items)}
 
 # Reject invalid selections before executing the command.
 failure (tg remote list --columns id,id | complete)

@@ -4,15 +4,15 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 let path = artifact {
 	tangram.ts: 'export default async () => { console.log("ready"); await tg.sleep(120); };',
 }
 
 # Spawn a process that runs until it is canceled.
-let spawned = tg --token $alice.token spawn --verbose $path | from json
+let spawned = tg --token $alice.token spawn --raw $path | from json
 let process = $spawned.process
 let log = timeout 30s tg --token $alice.token process log --no-timeout --length 6 $process | str trim
 assert equal $log ready

@@ -16,13 +16,13 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
 let run_watch = tg --url $runner.url checkpoint watch runner.process.start | from json | get watch
 let path = artifact { tangram.ts: 'export default async () => tg.run(await tg.file({ contents: "#!/bin/sh\nprintf 42", executable: true })).sandbox(true);' }
-let spawned = tg --url $local.url build --remote --detach --verbose --user $alice.user.id $path | from json
+let spawned = tg --url $local.url build --remote --detach --raw --user $alice.user.id $path | from json
 let parent = $spawned.process | split row '?' | first
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $run_watch | complete)
 tg --url $remote.url --token $root_token index --database

@@ -47,7 +47,7 @@ let sandbox = $output.stdout | referent node
 # The sandbox starts on the runner that the scheduler handed it to.
 let output = timeout 30s tg --url $api.url --token $root sandbox status --until started $sandbox | complete
 success $output 'the sandbox should start'
-let statuses = $output.stdout | from json
+let statuses = $output.stdout | from json | get status
 assert equal ($statuses | last) 'started'
 assert equal ($statuses | drop | uniq | where $it != 'starting') [] 'the sandbox should only be starting before it starts'
 

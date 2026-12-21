@@ -23,7 +23,7 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
 }
-let alice = tg --url $a.url login --verbose --email alice@example.com --name alice | from json
+let alice = tg --url $a.url login --raw --email alice@example.com --name alice | from json
 with-env { BROWSER: 'false' } { tg --url $a.url --token $alice.token user billing manage }
 tg --url $b.url --token $alice.token index --database
 failure (tg --url $b.url --token $alice.token sandbox create --no-network | complete)

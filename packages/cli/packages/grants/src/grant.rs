@@ -7,9 +7,6 @@ pub struct Args {
 	#[usage(long)]
 	pub create: bool,
 
-	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
 	#[usage(index = 2)]
 	pub permissions: Option<tg::Either<tg::authorization::permission::Set, String>>,
 
@@ -52,7 +49,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.grant(arg)
 		.await
 		.map_err(|error| tg::error!(!error, %resource, %subject, "failed to create the grant"))?;
-	args.output.apply(&mut args.print, &output)?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	cli.print_record(&output.data, args.print).await?;
 	Ok(())
 }

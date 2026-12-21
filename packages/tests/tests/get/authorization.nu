@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # Only a reader of the ancestor can select, list and follow its private descendants.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg --url $local.url login --verbose --name alice | from json
-let bob = tg --url $local.url login --verbose --name bob | from json
+let alice = tg --url $local.url login --raw --name alice | from json
+let bob = tg --url $local.url login --raw --name bob | from json
 let path = artifact 'contents'
 let artifact = tg --url $local.url --token $alice.token checkin $path | referent node
 tg --url $local.url --token $alice.token group create private | ignore

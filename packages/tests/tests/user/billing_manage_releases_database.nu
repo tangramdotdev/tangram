@@ -10,7 +10,7 @@ let local = server spawn --config {
 	billing: { stripe: { secret_key: 'sk_test_mock', url: $stripe.url, webhook_secret: 'whsec_mock' } }
 	database: { kind: 'sqlite', pool: { max: 1 } }
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let manage = job spawn {
 	let job_id = job id
 	let output = with-env { BROWSER: 'false' } {

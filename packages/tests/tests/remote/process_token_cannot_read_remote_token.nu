@@ -5,11 +5,11 @@ use ../../util/test.nu *
 let remote = server spawn --name remote --config { authentication: { users: { providers: { insecure: true } } } }
 let local = server spawn --name local --config { authentication: { users: { providers: { insecure: true } } } }
 
-let remote_alice = tg --url $remote.url login --verbose --name alice | from json
-let local_alice = tg --url $local.url login --verbose --name alice | from json
+let remote_alice = tg --url $remote.url login --raw --name alice | from json
+let local_alice = tg --url $local.url login --raw --name alice | from json
 let secret = tg --url $remote.url --token $remote_alice.token write "remote secret" | referent node
 tg --url $local.url --token $local_alice.token remote put default $remote.url
-let login = tg --url $local.url --token $local_alice.token login --remote=default --verbose --name alice | from json
+let login = tg --url $local.url --token $local_alice.token login --remote=default --raw --name alice | from json
 assert equal $login.user.id $remote_alice.user.id
 
 # Run a command that exposes its process token and stays alive.
@@ -21,7 +21,7 @@ let path = artifact {
 		}
 	'
 }
-let process = tg --url $local.url --token $local_alice.token run --network=true --detach --verbose $path | from json
+let process = tg --url $local.url --token $local_alice.token run --network=true --detach --raw $path | from json
 timeout 30s tg --url $local.url --token $local_alice.token log --no-timeout --length 1 $process.process | ignore
 let process_token = tg --url $local.url --token $local_alice.token log $process.process | str trim
 

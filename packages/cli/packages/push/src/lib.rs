@@ -208,6 +208,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	}
 	let output = cli.render_progress_stream(stream).await?;
 
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	print_push_or_pull_amounts(cli, "skipped", &output.skipped);
 	print_push_or_pull_amounts(cli, "transferred", &output.transferred);
 	Cli::print_referents(&output.nodes, &args.print)?;

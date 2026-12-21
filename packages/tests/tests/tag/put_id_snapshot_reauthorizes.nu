@@ -7,7 +7,7 @@ let local = server spawn --config {
 	advanced: { checkpoints: true }
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let path = artifact 'data'
 let target = tg --token $alice.token checkin $path | referent node
 let watch = (

@@ -4,10 +4,10 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
-let reader = tg login --verbose --name reader | from json
-let stranger = tg login --verbose --name stranger | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
+let reader = tg login --raw --name reader | from json
+let stranger = tg login --raw --name stranger | from json
 
 def read [token: string, referent: string] {
 	tg --token $token get --depth inf $referent | complete

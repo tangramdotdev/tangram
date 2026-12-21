@@ -4,9 +4,9 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let eve = tg login --raw --name eve | from json
 
 tg --token $alice.token organization create acme
 tg --token $alice.token organization members add acme $bob.user.id
@@ -15,7 +15,7 @@ let acme = tg --token $alice.token organization get acme | from json
 let path = artifact {
 	tangram.ts: 'export default () => "done";',
 }
-let output = tg --token $alice.token build --detach --verbose --organization acme $path | from json
+let output = tg --token $alice.token build --detach --raw --organization acme $path | from json
 let process = $output.process | split row '?' | first
 tg --token $alice.token process wait $process | ignore
 tg index --database

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # An inherited token applies only to the inherited server, so naming a server on the command line does not send it there.
 
 let remote = server spawn --name remote --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let config = mktemp
 {} | to json | save -f $config
 

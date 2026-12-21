@@ -21,7 +21,7 @@ let path = artifact {
 }
 
 for locations in [[] ["--remote=other,default"]] {
-	let parent = tg --url $remote.url run --network=true --detach --verbose $path | from json
+	let parent = tg --url $remote.url run --network=true --detach --raw $path | from json
 	let length = ($parent.process | referent node | str length) + 1
 	let child = timeout 30s tg --url $remote.url log --no-timeout --length $length $parent.process | str trim
 

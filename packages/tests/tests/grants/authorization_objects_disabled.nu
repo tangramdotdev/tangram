@@ -4,8 +4,8 @@ let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } },
 	authorization: { objects: false },
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 # Alice shares a file ID with Bob. Her build remains private.
 let path = artifact { tangram.ts: 'export default function () { return tg.file("hello"); }' }
