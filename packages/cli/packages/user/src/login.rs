@@ -7,6 +7,9 @@ pub struct Args {
 	pub email: Option<String>,
 
 	#[usage(flatten)]
+	pub fields: super::get::Fields,
+
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(hide, long, short)]
@@ -14,13 +17,10 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
-
-	#[usage(flatten)]
-	pub selection: super::get::Fields,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	args.print.validate_table()?;
 

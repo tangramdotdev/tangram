@@ -11,6 +11,9 @@ pub struct Args {
 	#[usage(long)]
 	pub cached: bool,
 
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	/// Continue from this cursor.
 	#[usage(long)]
 	pub cursor: Option<String>,
@@ -35,9 +38,6 @@ pub struct Args {
 
 	#[usage(long)]
 	pub reverse: bool,
-
-	#[usage(flatten)]
-	pub selection: Columns,
 
 	#[usage(flatten)]
 	pub time_to_live: TimeToLive,
@@ -128,7 +128,7 @@ pub struct TimeToLive {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	// Get the node.
 	let node = if let Some(reference) = &args.reference {

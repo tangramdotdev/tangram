@@ -4,19 +4,19 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub fields: super::get::Fields,
+
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	#[usage(flatten)]
-	pub selection: super::get::Fields,
-
 	pub specifier: tg::Specifier,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	args.print.validate_table()?;
 

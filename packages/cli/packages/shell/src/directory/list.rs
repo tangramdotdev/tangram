@@ -11,10 +11,10 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub columns: Columns,
 
 	#[usage(flatten)]
-	pub selection: Columns,
+	pub print: tangram_cli_core::print::Options,
 }
 
 tangram_cli_core::columns!(directory, export);
@@ -26,7 +26,7 @@ struct Entry<'a> {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	let directories = cli
 		.config

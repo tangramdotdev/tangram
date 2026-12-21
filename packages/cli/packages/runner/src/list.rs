@@ -11,6 +11,9 @@ pub struct Args {
 	#[usage(long, conflicts = "--owner")]
 	pub any_owner: bool,
 
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	/// Continue from this cursor.
 	#[usage(long)]
 	pub cursor: Option<String>,
@@ -28,15 +31,12 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
-
-	#[usage(flatten)]
-	pub selection: Columns,
 }
 
 tangram_cli_core::columns!(id, created_at, owner, location; payload: Some("data"));
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	// List the runners.
 	let client = cli.client().await?;

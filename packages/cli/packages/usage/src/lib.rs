@@ -6,6 +6,9 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub fields: Fields,
+
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
@@ -13,9 +16,6 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
-
-	#[usage(flatten)]
-	pub selection: Fields,
 
 	pub selector: Option<tg::Referent<tg::Selector<tg::Id>>>,
 }
@@ -57,7 +57,7 @@ pub struct PeriodArgs {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 	let location = args.location.get();

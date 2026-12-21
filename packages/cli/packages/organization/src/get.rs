@@ -6,6 +6,10 @@ pub struct Args {
 	/// Only use cached remote results. Do not fetch from remotes.
 	#[usage(long)]
 	pub cached: bool,
+
+	#[usage(flatten)]
+	pub fields: Fields,
+
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 	pub organization: tg::Referent<tg::organization::Selector>,
@@ -13,15 +17,13 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: Fields,
-	#[usage(flatten)]
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 }
 
 tangram_cli_core::fields!(id, name, specifier);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 	let arg = tg::organization::get::Arg {

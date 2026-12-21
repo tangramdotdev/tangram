@@ -12,14 +12,14 @@ use {
 /// Get a package's outdated dependencies.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	#[usage(default = ".")]
 	pub path: PathBuf,
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
-
-	#[usage(flatten)]
-	pub selection: Columns,
 }
 
 tangram_cli_core::columns!(compatible, current, latest, referrer);
@@ -51,7 +51,7 @@ struct Entry {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	// Find the root.
 	let root = find_root(args.path.clone())

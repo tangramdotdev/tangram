@@ -11,6 +11,9 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub fields: Fields,
+
+	#[usage(flatten)]
 	pub options: Options,
 
 	#[usage(flatten)]
@@ -19,9 +22,6 @@ pub struct Args {
 	/// The reference to the command, artifact, or process.
 	#[usage(value_terminator = "--")]
 	pub reference: Option<tg::Reference>,
-
-	#[usage(flatten)]
-	pub selection: Fields,
 
 	/// Set arguments.
 	#[usage(trailing_var_arg)]
@@ -259,7 +259,7 @@ pub(crate) struct InnerOutput {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 	let record = args.print.selection.is_explicit();
 
 	if record {

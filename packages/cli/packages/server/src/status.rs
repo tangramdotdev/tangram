@@ -14,10 +14,10 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub fields: Fields,
 
 	#[usage(flatten)]
-	pub selection: Fields,
+	pub print: tangram_cli_core::print::Options,
 }
 
 tangram_cli_core::fields!(manager, pid, status);
@@ -41,7 +41,7 @@ pub enum Status {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	// Get the status.
 	let client = cli.create_client()?;

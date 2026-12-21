@@ -8,6 +8,9 @@ pub struct Args {
 	#[usage(conflicts = "--panic", long)]
 	pub count: bool,
 
+	#[usage(flatten)]
+	pub fields: Fields,
+
 	/// Panic when a matching hit occurs.
 	#[usage(long)]
 	pub panic: bool,
@@ -17,15 +20,12 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
-
-	#[usage(flatten)]
-	pub selection: Fields,
 }
 
 tangram_cli_core::fields!(watch);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	args.print.validate_table()?;
 
