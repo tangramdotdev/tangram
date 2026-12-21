@@ -19,6 +19,15 @@ export const manifests = tg.directory({
 	"packages/vscode/package.json": vscode,
 });
 
+/** Make the workspace binaries available without loading the Rust toolchain. */
+export const nodeEnv = async (host = std.triple.host()) => {
+	const modules = await nodeModules(host);
+	return {
+		NODE_PATH: await tg`${modules}/node_modules`,
+		PATH: await tg.Mutation.prefix(tg`${modules}/node_modules/.bin`, ":"),
+	};
+};
+
 export const nodeModules = async (host = std.triple.host()) => {
 	const output = await std.build`
 		cp -R ${manifests}/. ${tg.output}

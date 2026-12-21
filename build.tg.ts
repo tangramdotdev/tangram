@@ -37,9 +37,9 @@ import entrypoint from "./packages/release/image/entrypoint.sh" with { type: "fi
 import {
 	type Arg,
 	buildArg,
-	development,
 	hasFeature,
 	localSdk,
+	workspaceTools,
 } from "./scripts/environment.tg.ts";
 import { repositoryRoot } from "./scripts/root.tg.ts";
 import { workspace } from "./scripts/workspace.tg.ts";
@@ -105,14 +105,14 @@ export const cli = async (...args: tg.Args<CliArg>) => {
 		useCargoVendor: false,
 	};
 
-	// Use the shell's toolchain once so that switching commands preserves Cargo's build script inputs.
+	// Use the same toolchain as the all-features check so Cargo can reuse its build script inputs.
 	if (dev && features.allFeatures && !bootstrap && !unwrapped) {
 		const cert = tg`${std.caCertificates()}/cacert.pem`;
 		const output = await cargo.build({
 			...options,
 			...local,
 			bootstrap: true,
-			env: await std.env.compose(development(), {
+			env: await std.env.compose(workspaceTools({ allFeatures: true }), {
 				SSL_CERT_FILE: cert,
 				CARGO_HTTP_CAINFO: cert,
 			}),

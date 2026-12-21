@@ -36,7 +36,7 @@ import uv from "uv" with { source: "../../packages/packages/uv" };
 import lock from "../Cargo.lock" with { type: "file" };
 import pythonBuild from "../packages/python/packages/build" with { type: "directory" };
 import uvLock from "../uv.lock" with { type: "file" };
-import { bunEnvArg, nodeModules } from "./node.tg.ts";
+import { bunEnvArg, nodeEnv } from "./node.tg.ts";
 
 export type Arg = cargo.Arg & { source?: tg.Directory };
 
@@ -64,23 +64,34 @@ export const development = async (...args: tg.Args<ShellArg>) => {
 		reduce: { sdk: std.sdk.mergeArg, targets: "append" },
 	});
 	const host = arg.host ?? std.triple.host();
-	const sdk = arg.sdk ?? localSdk(host);
-	const { env } = await buildArg({ ...arg, allFeatures: true, sdk });
 	return std.env.arg(
-		std.sdk(std.sdk.argObject(sdk) ?? {}, { host, target: host }),
-		arg.target && rustTriple(arg.target) !== rustTriple(host)
-			? std.sdk(std.sdk.argObject(sdk) ?? {}, { host, target: arg.target })
-			: null,
-		rust({ ...arg, sdk }),
-		env ?? null,
+		workspaceTools({ ...arg, allFeatures: true }),
 		nodejs({ host }),
 		python({ host }),
 		uv({ host }),
 		nushell({ host }),
 		nextest({ host }),
 		fd({ host }),
-		pkgconf({ host }),
 		sqlite({ host }),
+	);
+};
+
+/** Compile the workspace with the native libraries for the selected features. */
+export const workspaceTools = async ({
+	allFeatures = false,
+	...arg
+}: ShellArg & { allFeatures?: boolean } = {}) => {
+	const host = arg.host ?? std.triple.host();
+	const sdk = arg.sdk ?? localSdk(host);
+	const { env } = await buildArg({ ...arg, allFeatures, sdk });
+	return std.env.compose(
+		std.sdk(std.sdk.argObject(sdk) ?? {}, { host, target: host }),
+		arg.target && rustTriple(arg.target) !== rustTriple(host)
+			? std.sdk(std.sdk.argObject(sdk) ?? {}, { host, target: arg.target })
+			: null,
+		rust({ ...arg, sdk }),
+		env ?? null,
+		pkgconf({ host }),
 		{ TGRUSTC_PASSTHROUGH: arg.unwrapped ? "0" : "1" },
 	);
 };
@@ -165,11 +176,7 @@ export const buildArg = async (merged: Arg) => {
 	}
 
 	// Build node_modules and set NODE_PATH for esbuild and build scripts.
-	const nodeModulesArtifact = nodeModules(build);
-	envs.push({
-		NODE_PATH: tg`${nodeModulesArtifact}/node_modules`,
-		PATH: tg.Mutation.prefix(tg`${nodeModulesArtifact}/node_modules/.bin`, ":"),
-	});
+	envs.push(nodeEnv(build));
 
 	// Bindgen runs on the build machine and parses headers for the target.
 	if (useFoundationdb || hasFeature(merged, "rocksdb")) {
