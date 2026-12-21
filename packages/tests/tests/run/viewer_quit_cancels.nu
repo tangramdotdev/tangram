@@ -32,7 +32,7 @@ let tangram = which tg | where type == external | get path | first
 let run = job spawn {
 	let job_id = job id
 	let output = (
-		^python3 $driver $trigger_path $tangram run --sandbox --stderr log --stdin null --stdout log --view fullscreen $path
+		^python3 $driver $trigger_path $tangram --no-quiet run --sandbox --stderr log --stdin null --stdout log --view fullscreen $path
 		| complete
 	)
 	$output | job send --tag $job_id 0

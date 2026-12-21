@@ -87,7 +87,7 @@ struct Signals {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let options = args.options.clone();
-	let output = run_inner(cli, args.options, args.reference, args.trailing).await?;
+	let output = run_inner(cli, args.options, args.reference, args.trailing, View::None).await?;
 	crate::build::print_build_output(cli, &options, output).await?;
 	Ok(())
 }
@@ -97,7 +97,19 @@ pub(crate) async fn run_inner(
 	mut options: Options,
 	reference: Option<tg::Reference>,
 	trailing: Vec<String>,
+	default_view: View,
 ) -> tg::Result<tg::Value> {
+	// Resolve the viewer before spawning the process.
+	if cli.args.quiet.get() {
+		if matches!(options.view, Some(View::Fullscreen | View::Inline)) {
+			return Err(tg::error!(
+				"cannot use --quiet with --view=inline or --view=fullscreen"
+			));
+		}
+	} else if !options.echo && !options.detach {
+		options.view.get_or_insert(default_view);
+	}
+
 	// Validate the output format before spawning the process.
 	if options.detach {
 		options.print.validate_referent()?;

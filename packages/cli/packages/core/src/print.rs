@@ -500,9 +500,6 @@ impl Cli {
 	where
 		T: std::fmt::Display,
 	{
-		if self.args.quiet.get() {
-			return;
-		}
 		let color = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
 		let string = Self::format_referent(referent, color);
 		self.print_info_message(&string);

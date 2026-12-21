@@ -87,11 +87,14 @@ pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<tg::Value> {
 		return Err(tg::error!("a build must be cacheable"));
 	}
 
-	if args.options.view.is_none() && !args.options.echo {
-		args.options.view = Some(crate::run::View::Inline);
-	}
-
-	let output = crate::run::run_inner(cli, args.options, args.reference, args.trailing).await?;
+	let output = crate::run::run_inner(
+		cli,
+		args.options,
+		args.reference,
+		args.trailing,
+		crate::run::View::Inline,
+	)
+	.await?;
 
 	Ok(output)
 }

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Commands report a server version mismatch, while quiet mode suppresses the warning.
+# Commands report a server version mismatch even in quiet mode.
 
 let port = mktemp
 let supervisor = mktemp -d
@@ -27,4 +27,4 @@ assert ($output.stderr | str contains 'old-test-version') $output.stderr
 assert ($output.stderr | str contains 'differs from the CLI version') $output.stderr
 let output = tg --quiet --url $url health --fields version | complete
 success $output
-assert (not ($output.stderr | str contains 'differs from the CLI version')) $output.stderr
+assert ($output.stderr | str contains 'differs from the CLI version') $output.stderr
