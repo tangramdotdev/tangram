@@ -303,7 +303,7 @@ impl Cli {
 		rows: &[R],
 		render: impl FnOnce(&[R]) -> Table,
 	) -> tg::Result<()> {
-		if options.table_format() == Format::Json && options.selection.names().is_none() {
+		if options.table_format() == Format::Json && !options.selection.is_explicit() {
 			options.write_json(value).await?;
 		} else {
 			self.print_table(rows, options, |rows| Ok(render(rows)))
@@ -339,7 +339,7 @@ impl Cli {
 		let selection = &options.selection;
 		let output = match options.table_format() {
 			Format::Json => {
-				let Some(names) = selection.names() else {
+				let Some(names) = selection.table_names() else {
 					return options.write_json(value).await;
 				};
 				let rows = selection.project(value, names)?;

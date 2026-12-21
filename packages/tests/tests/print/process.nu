@@ -73,6 +73,9 @@ assert equal ($selected | where id == $process | first | get status) finished
 failure (tg process list --raw --columns id | complete)
 let header = tg pcs ls --any-status --columns created_at,id --table | lines | get 1
 assert equal ($header | split row "│" | str trim | compact --empty) ["CREATED AT" ID]
+let all = tg process metadata $process --all-columns --json | from json
+assert equal $all.0.scope Subtree
+assert equal $all.0.objects Processes
 let metadata = tg process metadata $process --columns scope,objects --json | from json
 assert equal ($metadata | columns) [scope objects]
 assert equal ($metadata | first) {scope: Subtree, objects: Processes}
