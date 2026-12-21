@@ -24,7 +24,7 @@ pub struct Output {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cursor: Option<String>,
 
-	pub data: Vec<tg::organization::Member>,
+	pub items: Vec<tg::organization::Member>,
 }
 
 impl tg::Session {

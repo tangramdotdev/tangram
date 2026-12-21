@@ -10,7 +10,7 @@ pub struct Arg {
 
 #[derive(Clone, Debug)]
 pub struct Output {
-	pub data: Vec<(crate::process::Process, tg::process::Data)>,
+	pub items: Vec<(crate::process::Process, tg::process::Data)>,
 	pub next: Option<Position>,
 }
 

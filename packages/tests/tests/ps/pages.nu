@@ -19,11 +19,11 @@ tg index
 
 # List the finished processes two at a time.
 let first = tg --token $alice.token ps --verbose --status finished --limit 2 | from json
-assert equal ($first.data | length) 2
+assert equal ($first.items | length) 2
 assert ($first.cursor? != null) "the first page should have a cursor"
 let second = tg --token $alice.token ps --verbose --status finished --limit 2 --cursor $first.cursor | from json
 assert equal ($second.cursor? | default null) null "the second page should not have a cursor"
-let listed = $first.data | append $second.data | get node
+let listed = $first.items | append $second.items | get node
 assert equal ($listed | sort) ($processes | sort)
 
 # Fetch every page across statuses with a single command.

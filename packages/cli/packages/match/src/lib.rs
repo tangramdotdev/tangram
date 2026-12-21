@@ -67,8 +67,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		client.match_(arg).await
 	}
 	.map_err(|error| tg::error!(!error, pattern = %args.pattern, "failed to match entries"))?;
-	args.output.apply(&mut args.print, &output)?;
-	cli.print_records(&output.data, args.print, &["specifier", "id", "target"])
+	args.output.apply_list(&mut args.print, &output)?;
+	cli.print_records(&output.items, args.print, &["specifier", "id", "target"])
 		.await?;
 	if !args.output.verbose
 		&& let Some(cursor) = output.cursor

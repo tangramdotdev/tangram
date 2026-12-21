@@ -59,8 +59,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	.map_err(|error| tg::error!(!error, "failed to list the organization members"))?;
 
 	// Print the output.
-	args.output.apply(&mut args.print, &output)?;
-	cli.print_table(&output.data, args.print, |items| {
+	args.output.apply_list(&mut args.print, &output)?;
+	cli.print_table(&output.items, args.print, |items| {
 		let mut table = Table::new(["Member"]);
 		for member in items {
 			table.push(Row::new([Cell::id(member)]));

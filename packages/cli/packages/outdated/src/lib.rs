@@ -100,7 +100,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			let compatible = client
 				.match_(arg)
 				.await?
-				.data
+				.items
 				.into_iter()
 				.find_map(|entry| (entry.kind() == tg::id::Kind::Tag).then_some(entry.specifier));
 
@@ -122,7 +122,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			let latest = client
 				.match_(arg)
 				.await?
-				.data
+				.items
 				.into_iter()
 				.find_map(|entry| (entry.kind() == tg::id::Kind::Tag).then_some(entry.specifier));
 

@@ -752,7 +752,7 @@ impl Inner {
 		};
 		let output = session.list_all(arg).await.map_err(eio)?;
 		let children = output
-			.data
+			.items
 			.into_iter()
 			.skip(usize::try_from(position).unwrap_or(usize::MAX))
 			.take(usize::try_from(length).unwrap_or(usize::MAX))

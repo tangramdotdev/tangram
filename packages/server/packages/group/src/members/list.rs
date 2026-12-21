@@ -168,12 +168,12 @@ impl Component {
 		};
 
 		// Create the output.
-		let data = rows
+		let items = rows
 			.into_iter()
 			.map(|row| row.member.try_into())
 			.collect::<tg::Result<_>>()?;
 
-		let output = tg::group::members::list::Output { cursor, data };
+		let output = tg::group::members::list::Output { cursor, items };
 
 		Ok(ControlFlow::Break(output))
 	}

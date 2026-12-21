@@ -9,14 +9,14 @@ let first_output = tg --no-quiet --token $alice.token token list --limit 2 --ver
 success $first_output
 assert equal $first_output.stderr ""
 let first = $first_output.stdout | from json
-assert equal ($first.data | length) 2
+assert equal ($first.items | length) 2
 assert (($first.cursor | str length) > 0) "the first page should have a cursor"
-let second = tg --no-quiet --token $alice.token token list --limit 2 --cursor $first.cursor --verbose | from json
-let third = tg --no-quiet --token $alice.token token list --limit 2 --cursor $second.cursor --verbose | from json
-assert equal ($second.data | length) 2
-assert equal ($third.data | length) 2
+let second = tg --no-quiet --token $alice.token user token list --limit 2 --cursor $first.cursor --verbose | from json
+let third = tg --no-quiet --token $alice.token user token list --limit 2 --cursor $second.cursor --verbose | from json
+assert equal ($second.items | length) 2
+assert equal ($third.items | length) 2
 assert equal ($third | get --optional cursor) null
-let expected = $first.data | append $second.data | append $third.data
+let expected = $first.items | append $second.items | append $third.items
 assert equal $expected.node ($expected.node | sort | uniq)
 let expanded = tg --token $alice.token user token list --all --all-columns | from json
 assert not ("token" in ($expanded.data | columns)) "listing should not expose token secrets"
@@ -25,23 +25,23 @@ let all_output = tg --no-quiet --token $alice.token token list --all --limit 2 -
 success $all_output
 assert equal $all_output.stderr ""
 let all = $all_output.stdout | from json
-assert equal $all.data $expected
+assert equal $all.items $expected
 assert equal ($all | get --optional cursor) null
-let remaining = tg --no-quiet --token $alice.token token list --all --limit 1 --cursor $first.cursor --verbose | from json
-assert equal $remaining.data ($expected | skip 2)
+let remaining = tg --no-quiet --token $alice.token user token list --all --limit 1 --cursor $first.cursor --verbose | from json
+assert equal $remaining.items ($expected | skip 2)
 assert equal ($remaining | get --optional cursor) null
 
-# Print flat data and report a continuation using the normal info mechanism.
-let output = tg --no-quiet --token $alice.token token list --limit 2 | complete
+# Print flat items and report a continuation using the normal info mechanism.
+let output = tg --no-quiet --token $alice.token user token list --limit 2 | complete
 success $output
-assert equal ($output.stdout | from json) $first.data
+assert equal ($output.stdout | from json) $first.items
 assert ($output.stderr | str contains $first.cursor) "the info message should include the cursor"
 assert ($output.stderr | str contains "info") "the cursor should use the info printer"
 let output = tg --no-quiet --token $alice.token token list --limit 2 --cursor $second.cursor | complete
 success $output
 assert equal $output.stderr ""
-assert equal ($output.stdout | from json) $third.data
-let output = tg --no-quiet --token $alice.token token list --all --limit 2 | complete
+assert equal ($output.stdout | from json) $third.items
+let output = tg --no-quiet --token $alice.token user token list --all --limit 2 | complete
 success $output
 assert equal $output.stderr ""
 assert equal ($output.stdout | from json) $expected
@@ -60,8 +60,8 @@ let bob_tokens = tg --token $bob.token token list --cursor $first.cursor --all -
 assert ($bob_tokens | all {|token| $token.node not-in $expected.node }) "the cursor should not expose another user's tokens"
 
 # Continuation survives deletion of the row that established its position.
-let boundary = $first.data.1.node
-let authentication = $created | where data.id != $boundary | first | get token
-tg --token $authentication token delete $boundary
-let remaining = tg --token $authentication token list --cursor $first.cursor --all --limit 1 --verbose | from json
-assert equal $remaining.data ($expected | skip 2)
+let boundary = $first.items.1.node
+let authentication = $created | where id != $boundary | first | get token
+tg --token $authentication user token delete $boundary
+let remaining = tg --token $authentication user token list --cursor $first.cursor --all --limit 1 --verbose | from json
+assert equal $remaining.items ($expected | skip 2)

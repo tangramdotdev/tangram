@@ -200,7 +200,7 @@ impl Session {
 			};
 			let output = self.list_all_remotes(arg).await?;
 			let remotes = output
-				.data
+				.items
 				.into_iter()
 				.filter_map(tg::Either::left)
 				.map(|output| Remote {

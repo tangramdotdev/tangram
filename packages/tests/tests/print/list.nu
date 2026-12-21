@@ -12,12 +12,12 @@ snapshot $empty '
 	╰────╯
 '
 
-# Expansion and verbosity select the data independently of the format.
+# Expansion and verbosity select the items independently of the format.
 tg remote put upstream "http://localhost:9999"
 let id = tg remote get upstream --json | from json | get id
 let items = tg remote list --all-columns | from json
 assert equal ($items | get data.id) [$id]
-assert equal (tg remote list --all-columns --verbose --json | from json | get data) $items
+assert equal (tg remote list --all-columns --verbose --json | from json | get items) $items
 let table = tg remote list --all-columns --table
 assert ($table | str contains "│ NAME")
 assert ($table | str contains "upstream")
@@ -54,10 +54,10 @@ assert ($table | str contains "root")
 # Keep the cursor and the requested column order together.
 tg remote put second "http://localhost:9998"
 let page = tg remote list --verbose --columns url,id --limit 1 --json | from json
-assert equal ($page.data | columns) [url id]
-assert equal ($page.data | length) 1
+assert equal ($page.items | columns) [url id]
+assert equal ($page.items | length) 1
 let next = tg remote list --verbose --columns url,id --cursor $page.cursor --json | from json
-assert ($next.data.0.id != $page.data.0.id)
+assert ($next.items.0.id != $page.items.0.id)
 let table = tg remote list --verbose --columns url,id --limit 1 --table
 assert ($table | str contains "│ Cursor")
 assert equal ($table | lines | get 1 | split row "│" | str trim | compact --empty) [URL ID]

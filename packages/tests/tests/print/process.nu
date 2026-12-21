@@ -67,7 +67,7 @@ assert equal (tg pcs ls --columns status,id,created_at --any-status --json | fro
 assert equal ($selected | columns) [status id created_at]
 assert equal ($selected | where id == $process | first | get status) finished
 let page = tg process list --verbose --columns status,id,created_at --any-status --json | from json
-assert equal $page.data $selected
+assert equal $page.items $selected
 let header = tg pcs ls --any-status --verbose --columns created_at,id --table | lines | get 1
 assert equal ($header | split row "│" | str trim | compact --empty) ["CREATED AT" ID]
 let metadata = tg process metadata $process --columns scope,objects --json | from json

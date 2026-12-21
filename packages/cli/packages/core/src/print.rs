@@ -243,6 +243,17 @@ impl Options {
 }
 
 impl OutputOptions {
+	pub fn apply_list<T: response::Response + serde::Serialize + ?Sized>(
+		&self,
+		print: &mut Options,
+		output: &T,
+	) -> tg::Result<()> {
+		if self.verbose {
+			print.set_response("items", output)?;
+		}
+		Ok(())
+	}
+
 	pub fn apply<T: response::Response + serde::Serialize + ?Sized>(
 		&self,
 		print: &mut Options,

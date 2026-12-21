@@ -16,7 +16,7 @@ enum Cursor {
 }
 
 struct Page {
-	data: Vec<tg::process::get::Output>,
+	items: Vec<tg::process::get::Output>,
 	next: Option<Cursor>,
 }
 
@@ -81,21 +81,21 @@ impl Component {
 			.iter()
 			.filter_map(|page| page.next.clone())
 			.min_by_key(Cursor::key);
-		let mut data = pages
+		let mut items = pages
 			.into_iter()
-			.flat_map(|page| page.data)
+			.flat_map(|page| page.items)
 			.filter(|item| {
 				bound
 					.as_ref()
 					.is_none_or(|bound| item_key(item) <= bound.key())
 			})
 			.collect::<Vec<_>>();
-		data.sort_by_key(item_key);
+		items.sort_by_key(item_key);
 
 		// Select the page and create the continuation cursor.
-		let next = if data.len() > limit {
-			data.truncate(limit);
-			let item = data.last().unwrap();
+		let next = if items.len() > limit {
+			items.truncate(limit);
+			let item = items.last().unwrap();
 			Some(Cursor::V0 {
 				process: item.data.id.clone(),
 				status: item.data.status,
@@ -107,11 +107,11 @@ impl Component {
 			.as_ref()
 			.map(tangram_server_core::cursor::serialize)
 			.transpose()?;
-		let data = data
+		let items = items
 			.into_iter()
 			.map(|output| item(output, arg.expand))
 			.collect();
-		let output = tg::process::list::Output { cursor, data };
+		let output = tg::process::list::Output { cursor, items };
 
 		Ok(output)
 	}
@@ -172,8 +172,8 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
-		let data = output
-			.data
+		let items = output
+			.items
 			.into_iter()
 			.filter_map(|(process, data)| {
 				if process
@@ -198,7 +198,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
-		let args = data.iter().map(|output| {
+		let args = items.iter().map(|output| {
 			tangram_server_core::verify::Arg::new(output.data.id.clone()).required(permission)
 		});
 		let authorizations = session
@@ -207,7 +207,7 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to authorize the processes"))?;
 		tangram_server_core::verify::check_exhaustion(&authorizations)?;
 		let mut authorized = Vec::new();
-		for (mut output, permissions) in std::iter::zip(data, authorizations) {
+		for (mut output, permissions) in std::iter::zip(items, authorizations) {
 			if !permissions.permissions.contains(permission) {
 				continue;
 			}
@@ -215,7 +215,7 @@ impl Component {
 			authorized.push(output);
 		}
 		let page = Page {
-			data: authorized,
+			items: authorized,
 			next,
 		};
 
@@ -264,7 +264,7 @@ impl Component {
 			|error| tg::error!(!error, region = %region, "failed to list the processes"),
 		)?;
 		let mut page = Page::try_from(output)?;
-		for output in &mut page.data {
+		for output in &mut page.items {
 			Self::cache_remote_process_permissions(session, output, true).await;
 			output.location = Some(location.clone());
 		}
@@ -325,7 +325,7 @@ impl Component {
 			region: None,
 		});
 		let mut page = Page::try_from(output)?;
-		for output in &mut page.data {
+		for output in &mut page.items {
 			Self::cache_remote_process_permissions(session, output, trusted).await;
 			output.location = Some(location.clone());
 		}
@@ -394,15 +394,15 @@ impl TryFrom<tg::process::list::Output> for Page {
 			.as_deref()
 			.map(tangram_server_core::cursor::deserialize::<Cursor>)
 			.transpose()?;
-		let data = output
-			.data
+		let items = output
+			.items
 			.into_iter()
 			.map(|item| match item {
 				tg::Either::Left(output) => Ok(output),
 				tg::Either::Right(_) => Err(tg::error!("expected an expanded process")),
 			})
 			.collect::<tg::Result<_>>()?;
-		let page = Self { data, next };
+		let page = Self { items, next };
 		Ok(page)
 	}
 }
