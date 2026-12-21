@@ -38,14 +38,12 @@ pub struct Args {
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;
-	let expand = args.print.selection.expand();
 
 	// List the grants.
 	let client = cli.client().await?;
 	let subject = args.subject.is_some();
 	let arg = tg::grant::list::Arg {
 		cursor: args.cursor,
-		expand,
 		limit: args.limit,
 		location: args
 			.resource
@@ -71,7 +69,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	// Print the output.
 	args.output.apply_list(&mut args.print, &output)?;
-	cli.print_records(&output.items, args.print, &["id"])
+	cli.print_resources(&output.items, args.print, &["id"])
 		.await?;
 	if !args.output.verbose
 		&& let Some(cursor) = output.cursor

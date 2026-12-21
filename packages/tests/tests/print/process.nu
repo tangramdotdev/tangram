@@ -62,6 +62,13 @@ assert equal ($labels | skip) ($labels | skip | sort)
 let availability = tg availability $process --columns scope,available --json | from json
 assert equal ($availability | columns) [scope available]
 assert equal ($availability | get scope) [Node Subtree]
+let ids = tg ps --any-status --json | from json
+assert equal $ids [{id: $process}]
+assert equal (tg ps --any-status --columns id --json | from json) $ids
+let page = tg ps --any-status --verbose --json | from json
+assert equal $page.items.0.id $process
+assert equal $page.items.0.data.status finished
+assert equal (tg ps --any-status --columns location,status --json | from json) [{location: local, status: finished}]
 let selected = tg process list --columns status,id,created_at --any-status --json | from json
 assert equal (tg pcs ls --columns status,id,created_at --any-status --json | from json) $selected
 assert equal ($selected | columns) [status id created_at]

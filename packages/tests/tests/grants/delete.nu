@@ -13,15 +13,15 @@ tg --token $alice.token group create team
 tg --token $alice.token grant $bob.user.id read team
 tg --token $alice.token revoke $bob.user.id read team
 advance_time $local 2sec
-let grants = tg --token $alice.token grant list --resource team --all-columns | from json | each {|item| $item.data }
+let grants = tg --token $alice.token grant list --resource team --all-columns | from json
 assert (not ($grants | any {|g| $g.subject == $bob.user.id and $g.permissions == { kind: group, value: [read] } })) "the grant should be gone after revoke"
 
-# Deleting a grant by its listed referent removes it.
+# Deleting a grant by its listed ID and location removes it.
 let grant = tg --token $alice.token grant $bob.user.id write team | from json
-let listed = tg --token $alice.token grant list --resource team | from json | where node == $grant.id | first
-tg --token $alice.token grant delete $"($listed.node)?location=($listed.options.location)"
+let listed = tg --token $alice.token grant list --resource team --columns id,location | from json | where id == $grant.id | first
+tg --token $alice.token grant delete $"($listed.id)?location=($listed.location)"
 advance_time $local 2sec
-let grants = tg --token $alice.token grant list --resource team --all-columns | from json | each {|item| $item.data }
+let grants = tg --token $alice.token grant list --resource team --all-columns | from json
 assert (not ($grants | any {|g| $g.subject == $bob.user.id and $g.permissions == { kind: group, value: [write] } })) "deleting the grant should remove it"
 
 # Deleting a grant by its ID removes the subject's access.

@@ -12,11 +12,13 @@ snapshot $empty '
 	╰────╯
 '
 
-# Expansion and verbosity select the items independently of the format.
+# The default projection contains only the ID, while the response contains the full remote.
 tg remote put upstream "http://localhost:9999"
 let id = tg remote get upstream --json | from json | get id
 let items = tg remote list --all-columns | from json
-assert equal ($items | get data.id) [$id]
+assert equal (tg remote list --json | from json) [{id: $id}]
+assert equal ($items | get id) [$id]
+assert equal (tg remote list --verbose --json | from json | get items) $items
 assert equal (tg remote list --all-columns --verbose --json | from json | get items) $items
 let table = tg remote list --all-columns --table
 assert ($table | str contains "│ NAME")

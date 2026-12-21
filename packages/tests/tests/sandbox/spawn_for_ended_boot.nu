@@ -42,7 +42,7 @@ checkpoint wait $spawn | ignore
 tg --url $url --token $root_token index
 let queued = tg --url $url --token $root_token ps --status queued | from json
 assert equal ($queued | length) 1 "the process should be queued"
-let process = $queued | first | get node
+let process = $queued | first | get id
 
 # Stop the sandbox and start its next boot.
 success (timeout 30s tg --url $url --token $root_token sandbox stop --wait $sandbox | complete) "the stop should succeed"

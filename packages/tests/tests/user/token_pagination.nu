@@ -17,9 +17,8 @@ assert equal ($second.items | length) 2
 assert equal ($third.items | length) 2
 assert equal ($third | get --optional cursor) null
 let expected = $first.items | append $second.items | append $third.items
-assert equal $expected.node ($expected.node | sort | uniq)
-let expanded = tg --token $alice.token user token list --all --all-columns | from json
-assert not ("token" in ($expanded.data | columns)) "listing should not expose token secrets"
+assert equal $expected.data.id ($expected.data.id | sort | uniq)
+assert not ("token" in ($expected.data | columns)) "listing should not expose token secrets"
 
 let all_output = tg --no-quiet --token $alice.token token list --all --limit 2 --verbose | complete
 success $all_output
@@ -34,17 +33,17 @@ assert equal ($remaining | get --optional cursor) null
 # Print flat items and report a continuation using the normal info mechanism.
 let output = tg --no-quiet --token $alice.token user token list --limit 2 | complete
 success $output
-assert equal ($output.stdout | from json) $first.items
+assert equal ($output.stdout | from json) ($first.items.data | select id)
 assert ($output.stderr | str contains $first.cursor) "the info message should include the cursor"
 assert ($output.stderr | str contains "info") "the cursor should use the info printer"
 let output = tg --no-quiet --token $alice.token token list --limit 2 --cursor $second.cursor | complete
 success $output
 assert equal $output.stderr ""
-assert equal ($output.stdout | from json) $third.items
+assert equal ($output.stdout | from json) ($third.items.data | select id)
 let output = tg --no-quiet --token $alice.token user token list --all --limit 2 | complete
 success $output
 assert equal $output.stderr ""
-assert equal ($output.stdout | from json) $expected
+assert equal ($output.stdout | from json) ($expected.data | select id)
 
 # Reject invalid limits, malformed encodings, and unknown cursor versions.
 for limit in ["0" "1001" "18446744073709551615"] {
@@ -56,11 +55,11 @@ for cursor in ["!" "bm90IGpzb24" "eyJ2ZXJzaW9uIjoiVjEifQ"] {
 
 # A cursor cannot bypass the authenticated user's scope.
 let bob = tg login --verbose --name bob | from json
-let bob_tokens = tg --token $bob.token token list --cursor $first.cursor --all --limit 1 | from json
-assert ($bob_tokens | all {|token| $token.node not-in $expected.node }) "the cursor should not expose another user's tokens"
+let bob_tokens = tg --token $bob.token user token list --cursor $first.cursor --all --limit 1 | from json
+assert ($bob_tokens | all {|token| $token.id not-in $expected.data.id }) "the cursor should not expose another user's tokens"
 
 # Continuation survives deletion of the row that established its position.
-let boundary = $first.items.1.node
+let boundary = $first.items.1.data.id
 let authentication = $created | where id != $boundary | first | get token
 tg --token $authentication user token delete $boundary
 let remaining = tg --token $authentication user token list --cursor $first.cursor --all --limit 1 --verbose | from json

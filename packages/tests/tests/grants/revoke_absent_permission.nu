@@ -25,6 +25,6 @@ snapshot --normalize $output.stderr '
 '
 
 # The read grant is untouched, so bob can still read the group.
-let grants = tg --token $alice.token grant list --resource team --all-columns | from json | each {|item| $item.data }
+let grants = tg --token $alice.token grant list --resource team --all-columns | from json
 assert ($grants | any {|g| $g.subject == $bob.user.id and $g.permissions == { kind: group, value: [read] } }) "the read grant should survive the failed revoke"
 tg --token $bob.token group get team

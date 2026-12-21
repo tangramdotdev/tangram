@@ -148,7 +148,13 @@ impl Record for tg::organization::Data {
 
 impl Record for tg::process::get::Output {
 	fn fields(&self, pretty: bool) -> tg::Result<Fields> {
-		let data = &self.data;
+		self.data.fields(pretty)
+	}
+}
+
+impl Record for tg::process::Data {
+	fn fields(&self, pretty: bool) -> tg::Result<Fields> {
+		let data = self;
 		let command = match &data.command {
 			tg::Either::Left(command) => {
 				let object = tg::command::Object::try_from_data(command.as_ref().clone())?;
@@ -503,37 +509,24 @@ impl Record for tg::object::get::Output {
 	}
 }
 
-// Compact list items carry a referent and expanded items reuse the resource's record.
 macro_rules! list_item {
-	($item:ty, |$output:ident| $record:expr $(, $date:ident)?) => {
+	($item:ty $(, $date:ident)?) => {
 		impl Record for $item {
 			fn fields(&self, pretty: bool) -> tg::Result<Fields> {
-				match self {
-					tg::Either::Left($output) => {
-						let fields = $record.fields(pretty)?;
-						$(let mut fields = fields;
-						fields.insert(stringify!($date), Cell::age($output.data.$date));)?
-						Ok(fields)
-					},
-					tg::Either::Right(reference) => Ok(Fields::from([("id", Cell::id(&reference.node))])),
+				let mut fields = self.data.fields(pretty)?;
+				$(fields.insert(stringify!($date), Cell::age(self.data.$date));)?
+				if let Some(location) = &self.location {
+					fields.insert("location", Cell::text(location));
 				}
+				Ok(fields)
 			}
 		}
 	};
 }
 
-list_item!(tg::grant::list::Item, |output| output.data);
-list_item!(tg::process::list::Item, |output| output, created_at);
-list_item!(tg::remote::list::Item, |output| output.data);
-list_item!(tg::runner::list::Item, |output| output.data, created_at);
-list_item!(
-	tg::runner::token::list::Item,
-	|output| output.data,
-	created_at
-);
-list_item!(tg::sandbox::list::Item, |output| output.data);
-list_item!(
-	tg::user::token::list::Item,
-	|output| output.data,
-	created_at
-);
+list_item!(tg::grant::list::Item);
+list_item!(tg::process::list::Item, created_at);
+list_item!(tg::runner::list::Item, created_at);
+list_item!(tg::runner::token::list::Item, created_at);
+list_item!(tg::sandbox::list::Item);
+list_item!(tg::user::token::list::Item, created_at);

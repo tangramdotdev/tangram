@@ -30,13 +30,11 @@ pub struct Args {
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;
-	let expand = args.print.selection.expand();
 
 	// List the remotes.
 	let client = cli.client().await?;
 	let arg = tg::remote::list::Arg {
 		cursor: args.cursor,
-		expand,
 		limit: args.limit,
 		principal: args.principal,
 	};
@@ -49,7 +47,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	// Print the output.
 	args.output.apply_list(&mut args.print, &output)?;
-	cli.print_records(&output.items, args.print, &["id"])
+	cli.print_resources(&output.items, args.print, &["id"])
 		.await?;
 	if !args.output.verbose
 		&& let Some(cursor) = output.cursor

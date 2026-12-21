@@ -8,7 +8,7 @@ let sandbox = tg sandbox create --no-network --ttl 5m | referent node
 tg index
 
 # The started sandbox is listed by default.
-let started = tg sandbox list | from json | get node
+let started = tg sandbox list | from json | get id
 assert ($sandbox in $started) "a started sandbox should be listed by default"
 
 # Select properties from the sandbox and its list entry.
@@ -33,13 +33,13 @@ tg wait $sandbox | ignore
 tg index
 
 # The destroyed sandbox is listed only with the destroyed status or any status.
-let started = tg sandbox list | from json | get node
+let started = tg sandbox list | from json | get id
 assert ($sandbox not-in $started) "a destroyed sandbox should not be listed by default"
 let destroyed = tg sandbox list --status destroyed --all-columns | from json
-let listed = $destroyed | where data.id == $sandbox
+let listed = $destroyed | where id == $sandbox
 assert equal ($listed | length) 1 "a destroyed sandbox should be listed with the destroyed status"
-assert equal ($listed | first | get data.status) destroyed
-let any = tg sandbox list --any-status | from json | get node
+assert equal ($listed | first | get status) destroyed
+let any = tg sandbox list --any-status | from json | get id
 assert ($sandbox in $any) "a destroyed sandbox should be listed with any status"
 
 # Reject conflicting status filters.

@@ -17,8 +17,8 @@ assert (($get.network.ports | where { |port| $port =~ '^[0-9]+:80$' } | length) 
 assert (($get.network.ports | where { |port| $port =~ '^127\.0\.0\.1:[0-9]+:53/udp$' } | length) == 1)
 
 let list = tg sandbox list --all-columns | from json
-let listed = ($list | where data.id == $sandbox | first)
-assert equal $listed.data.network.ports $get.network.ports
+let listed = ($list | where id == $sandbox | first)
+assert equal $listed.network.ports $get.network.ports
 
 let output = tg sandbox create --no-network --port 8080:80 | complete
 failure $output

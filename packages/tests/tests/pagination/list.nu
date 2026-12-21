@@ -21,16 +21,18 @@ def check_pages [args: list<string>] {
 	success $all
 	assert equal $all.stderr ""
 	assert equal ($all.stdout | from json) $expected
+	let rows = tg ...$args --limit 1000 | from json
+	assert equal ($rows | length) ($expected.items | length)
 	let remaining = tg ...$args --all --limit 1 --cursor $first.cursor | from json
-	assert equal $remaining ($expected.items | skip 1)
+	assert equal $remaining ($rows | skip 1)
 	let flat = tg --no-quiet ...$args --limit 1 | complete
 	success $flat
-	assert equal ($flat.stdout | from json) $first.items
+	assert equal ($flat.stdout | from json) ($rows | first 1)
 	assert ($flat.stderr | str contains $first.cursor) "the info message should include the cursor"
 	let all = tg --no-quiet ...$args --all --limit 1 | complete
 	success $all
 	assert equal $all.stderr ""
-	assert equal ($all.stdout | from json) $expected.items
+	assert equal ($all.stdout | from json) $rows
 	for limit in ["0" "1001"] {
 		failure (tg ...$args --limit $limit | complete)
 	}
@@ -53,7 +55,7 @@ check_pages [--token $alice.token runner list]
 check_pages [--token "root-token" runner list --any-owner]
 let first = tg --token "root-token" runner list --any-owner --limit 1 --verbose | from json
 let scoped = tg --token $alice.token runner list --cursor $first.cursor --all --all-columns | from json
-assert ($scoped | all { $in.data.owner == $alice.user.id }) "a cursor should preserve owner scoping"
+assert ($scoped | all { $in.owner == $alice.user.id }) "a cursor should preserve owner scoping"
 
 let runner = $runners.0.data.id
 1..3 | each { tg --token $alice.token token create --principal $runner } | ignore
@@ -79,7 +81,7 @@ for name in [zeta alpha beta] {
 }
 check_pages [--token "root-token" remote list]
 let remotes = tg --token "root-token" remote list --all --all-columns | from json
-assert equal $remotes.data.name [configured zeta alpha beta] "remotes should be listed in the order they were created"
+assert equal $remotes.name [configured zeta alpha beta] "remotes should be listed in the order they were created"
 
 let paths = 1..3 | each {
 	let path = artifact { tangram.ts: 'export default () => 42;' }

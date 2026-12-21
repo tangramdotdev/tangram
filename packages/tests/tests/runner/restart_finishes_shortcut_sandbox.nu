@@ -14,7 +14,7 @@ for directory in [true false] {
 	tg index
 	let queued = tg ps --status queued | from json
 	assert equal ($queued | length) 1 'the process should be queued'
-	let process = $queued | first | get node
+	let process = $queued | first | get id
 
 	# Crash the server, remove the sandboxes' directories to leave the state of a crash before the runner created the sandbox's directory if requested, and start the server again.
 	let pid = server_pid $server.directory

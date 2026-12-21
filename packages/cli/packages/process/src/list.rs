@@ -45,7 +45,6 @@ pub struct Args {
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;
-	let expand = args.print.selection.expand();
 
 	let client = cli.client().await?;
 	let creator = tangram_cli_sandbox::resolve_creator(&client, args.creator).await?;
@@ -58,7 +57,6 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let arg = tg::process::list::Arg {
 		creator,
 		cursor: args.cursor,
-		expand,
 		limit: args.limit,
 		location: args.locations.get(),
 		owner,
@@ -71,7 +69,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	}
 	.map_err(|error| tg::error!(!error, "failed to list the processes"))?;
 	args.output.apply_list(&mut args.print, &output)?;
-	cli.print_records(&output.items, args.print, &["id"])
+	cli.print_resources(&output.items, args.print, &["id"])
 		.await?;
 	if !args.output.verbose
 		&& let Some(cursor) = output.cursor

@@ -9,21 +9,21 @@ let local = server spawn --name local --config {
 	},
 }
 let runner = tg runner create | from json
-assert equal (tg runner list --all | from json | get node) [$runner.data.id]
+assert equal (tg runner list --all | from json | get id) [$runner.data.id]
 assert equal (tg runner list --local | from json) []
-let runners = tg runner list -r=staging --all | from json
-assert equal ($runners | get node) [$runner.data.id]
-assert equal ($runners | get options.location) [remote:staging]
+let runners = tg runner list -r=staging --all --columns id,location | from json
+assert equal ($runners | get id) [$runner.data.id]
+assert equal ($runners | get location) [remote:staging]
 assert equal (tg runner list -r=staging --all --all-columns | from json | get location) [remote:staging]
 let output = tg --no-quiet runner get $"($runner.data.id)?location=remote:staging" | complete
 success $output
 assert equal ($output.stdout | from json | get id) $runner.data.id
 assert ($output.stderr | str contains "remote:staging") "getting a listed runner should report its location"
-let token = tg token create --principal $runner.data.id | from json
-assert ((tg token list --all --principal $runner.data.id | from json | get node) | any { $in == $token.data.id })
-let listed = tg token list -r=staging --all --principal $runner.data.id | from json | where node == $token.data.id | first
-tg token delete $"($listed.node)?location=($listed.options.location)"
-assert not ((tg token list --all --principal $runner.data.id | from json | get node) | any { $in == $token.data.id })
+let token = tg runner token create $runner.data.id | from json
+assert ((tg runner token list --all $runner.data.id | from json | get id) | any { $in == $token.id })
+let listed = tg runner token list -r=staging --all --columns id,location $runner.data.id | from json | where id == $token.id | first
+tg runner token delete $runner.data.id $"($listed.id)?location=($listed.location)"
+assert not ((tg runner token list --all $runner.data.id | from json | get id) | any { $in == $token.id })
 let path = artifact { tangram.ts: 'export default () => "hello";' }
 assert equal (tg build $path | from json) hello
 tg runner delete $runner.data.id
@@ -31,7 +31,7 @@ assert equal (tg runner list | from json) []
 
 # An explicitly local runner is managed locally.
 let local_runner = tg runner create --local | from json
-assert equal (tg runner list --local | from json | get node) [$local_runner.data.id]
+assert equal (tg runner list --local | from json | get id) [$local_runner.data.id]
 assert equal (tg runner list | from json) []
 tg runner delete --local $local_runner.data.id
 assert equal (tg runner list --local | from json) []
@@ -41,6 +41,6 @@ let local = server spawn --name without-default --config {
 	remotes: { staging: { url: $remote.url } },
 }
 let runner = tg runner create | from json
-assert equal (tg runner list | from json | get node) [$runner.data.id]
+assert equal (tg runner list | from json | get id) [$runner.data.id]
 assert equal (tg runner list -r=staging | from json) []
 tg runner delete $runner.data.id

@@ -19,11 +19,11 @@ failure (tg --token $bob.token token get $created.data.id | complete) "another u
 assert equal (tg --token $created.token whoami) $alice.user.id
 
 let tokens = tg --token $alice.token user token list | from json
-assert ($created.id in $tokens.node) "the created token should be listed"
+assert ($created.id in $tokens.id) "the created token should be listed"
 let tokens = tg --token $alice.token user token list --all-columns | from json
-assert not ("token" in ($tokens.data | columns)) "token secrets should not be listed"
+assert not ("token" in ($tokens | columns)) "token secrets should not be listed"
 
-tg --token $alice.token token delete $created.data.id
-let tokens = tg --token $alice.token token list | from json
-assert not ($created.data.id in $tokens.node) "the deleted token should not be listed"
+tg --token $alice.token user token delete $created.id
+let tokens = tg --token $alice.token user token list | from json
+assert not ($created.id in $tokens.id) "the deleted token should not be listed"
 assert equal (tg --token $created.token whoami) 'anonymous' "the deleted token should be revoked"

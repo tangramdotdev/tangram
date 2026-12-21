@@ -16,7 +16,7 @@ enum Cursor {
 }
 
 struct Page {
-	items: Vec<tg::sandbox::get::Output>,
+	items: Vec<tg::sandbox::list::Item>,
 	next: Option<Cursor>,
 }
 
@@ -106,10 +106,6 @@ impl Component {
 			.as_ref()
 			.map(tangram_server_core::cursor::serialize)
 			.transpose()?;
-		let items = items
-			.into_iter()
-			.map(|output| item(output, arg.expand))
-			.collect();
 		let output = tg::sandbox::list::Output { cursor, items };
 
 		Ok(output)
@@ -183,7 +179,7 @@ impl Component {
 				{
 					return None;
 				}
-				let output = tg::sandbox::get::Output {
+				let output = tg::sandbox::list::Item {
 					data: data.data,
 					location: Some(location.clone()),
 				};
@@ -250,7 +246,6 @@ impl Component {
 		let arg = tg::sandbox::list::Arg {
 			creator: arg.creator.clone(),
 			cursor: arg.cursor.clone(),
-			expand: true,
 			limit: Some(u64::try_from(limit).unwrap()),
 			location: Some(location.clone().into()),
 			owner: arg.owner.clone(),
@@ -302,7 +297,6 @@ impl Component {
 		let arg = tg::sandbox::list::Arg {
 			creator: arg.creator.clone(),
 			cursor: arg.cursor.clone(),
-			expand: true,
 			limit: Some(u64::try_from(limit).unwrap()),
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
@@ -388,34 +382,12 @@ impl TryFrom<tg::sandbox::list::Output> for Page {
 			.as_deref()
 			.map(tangram_server_core::cursor::deserialize::<Cursor>)
 			.transpose()?;
-		let items = output
-			.items
-			.into_iter()
-			.map(|item| match item {
-				tg::Either::Left(output) => Ok(output),
-				tg::Either::Right(_) => Err(tg::error!("expected an expanded sandbox")),
-			})
-			.collect::<tg::Result<_>>()?;
+		let items = output.items;
 		let page = Self { items, next };
 		Ok(page)
 	}
 }
 
-fn output_key(output: &tg::sandbox::get::Output) -> (String, tg::sandbox::Id) {
+fn output_key(output: &tg::sandbox::list::Item) -> (String, tg::sandbox::Id) {
 	(output.data.status.to_string(), output.data.id.clone())
-}
-
-fn item(output: tg::sandbox::get::Output, expand: bool) -> tg::sandbox::list::Item {
-	if expand {
-		return tg::Either::Left(output);
-	}
-	let options = tg::referent::Options {
-		location: output.location,
-		..Default::default()
-	};
-	let referent = tg::Referent {
-		node: output.data.id,
-		options,
-	};
-	tg::Either::Right(referent)
 }

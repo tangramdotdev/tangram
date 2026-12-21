@@ -12,9 +12,9 @@ let spawn = job spawn {
 }
 let sandbox = checkpoint wait $connect | get params.sandbox
 tg index
-let listed = tg sandbox list --status starting --all-columns | from json | where data.id == $sandbox
+let listed = tg sandbox list --status starting --all-columns | from json | where id == $sandbox
 assert equal ($listed | length) 1 'the sandbox should be listed before the process starts'
-assert equal ($listed | first | get data.status) starting
+assert equal ($listed | first | get status) starting
 
 # Let the spawn return, and the sandbox is listed with its process.
 checkpoint unwatch $connect
@@ -23,4 +23,4 @@ success $output 'the spawn should succeed'
 let process = $output.stdout | from json | get process
 tg index
 assert equal (tg process get $process | from json | get sandbox) $sandbox
-assert equal (tg sandbox list --any-status | from json | where node == $sandbox | length) 1 'the sandbox should be listed after the spawn returns'
+assert equal (tg sandbox list --any-status | from json | where id == $sandbox | length) 1 'the sandbox should be listed after the spawn returns'

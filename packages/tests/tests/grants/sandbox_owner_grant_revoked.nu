@@ -22,6 +22,6 @@ advance_time $local 2sec
 tg --token $alice.token index --database
 failure (tg --token $carol.token sandbox get $sandbox | complete) "Carol must not get the sandbox after her write grant is revoked"
 let carol_list = tg --token $carol.token sandbox list --owner $team.id | from json
-assert ($carol_list | where node == $sandbox | is-empty) "Carol must not see the sandbox after her write grant is revoked"
+assert ($carol_list | where id == $sandbox | is-empty) "Carol must not see the sandbox after her write grant is revoked"
 
 tg --token $bob.token sandbox destroy $sandbox

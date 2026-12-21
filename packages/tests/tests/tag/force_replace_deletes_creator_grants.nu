@@ -20,7 +20,7 @@ tg index --database
 advance_time $local 61sec
 
 failure (tg --token $bob.token group get team | complete) "the grant created by the replaced user should be deleted"
-let grants = tg --token $root_token grant list --resource team --all-columns | from json | each {|item| $item.data }
+let grants = tg --token $root_token grant list --resource team --all-columns | from json
 assert not (
 	$grants | any {|grant|
 		$grant.creator == $alice.user.id and $grant.subject == $bob.user.id

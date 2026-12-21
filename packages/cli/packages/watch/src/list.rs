@@ -55,7 +55,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	// Print the output.
 	args.output.apply_list(&mut args.print, &output)?;
-	cli.print_records(&output.items, args.print, &["id", "path"])
+	cli.print_resources(&output.items, args.print, &["id", "path"])
 		.await?;
 	if !args.output.verbose
 		&& let Some(cursor) = output.cursor

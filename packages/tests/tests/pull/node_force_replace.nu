@@ -48,7 +48,7 @@ assert not ($old_root.id in $organization_members) "the replaced group should be
 let runner = (
 	tg --url $remote_destination.url runner list --local --any-owner --all-columns
 	| from json
-	| where data.id == $runner.data.id
+	| where id == $runner.data.id
 	| first
 )
-assert (($runner.data | get --optional owner) == null) "the replaced group should be cleared as the runner owner"
+assert (($runner | get --optional owner) == null) "the replaced group should be cleared as the runner owner"
