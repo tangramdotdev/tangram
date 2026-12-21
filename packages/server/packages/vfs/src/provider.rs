@@ -133,6 +133,7 @@ struct Authority {
 	has_previous: AtomicBool,
 	id: tg::object::Id,
 	parent: Mutex<Option<Arc<Authority>>>,
+	path: Mutex<Arc<tg::object::Ancestor>>,
 	previous: Mutex<Vec<Arc<Authority>>>,
 	proven: AtomicBool,
 }
@@ -1318,7 +1319,7 @@ impl Provider {
 		}
 
 		// Get the object as the mount principal.
-		if let Err(source) = self.try_get_authorized_object(id).await {
+		if let Err(source) = self.try_get_authorized_object(authority, id).await {
 			tracing::debug!(error = %source.trace(), %id, "failed to get the object as the mount principal");
 			return Err(error);
 		}
@@ -1346,7 +1347,11 @@ impl Provider {
 		let requested = tg::authorization::permission::Set::from(permission);
 		let output = self
 			.session()
-			.verify(tangram_server_core::verify::Arg::new(resource).required(requested))
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.ancestors(authority.ancestors(id))
+					.required(requested),
+			)
 			.await
 			.and_then(tangram_server_core::verify::Output::check_exhaustion)
 			.map_err(|error| Self::map_cache_sync_error(&error))?;
@@ -1364,9 +1369,13 @@ impl Provider {
 	/// Load an object and retain the permissions returned for the mount principal.
 	async fn try_get_authorized_object(
 		&self,
+		authority: &Authority,
 		id: &tg::object::Id,
 	) -> tg::Result<Option<tg::object::get::Output>> {
-		let arg = tg::object::get::Arg::default();
+		let arg = tg::object::get::Arg {
+			ancestors: authority.ancestors(id),
+			..Default::default()
+		};
 		let session = self.session();
 		let output = self
 			.server
@@ -1860,7 +1869,7 @@ impl Provider {
 			size: None,
 		};
 		let arg = tg::read::Arg {
-			ancestors: Vec::new(),
+			ancestors: file_handle.authority.ancestors(&blob),
 			blob: file_handle.blob.clone(),
 			options,
 		};
@@ -2720,8 +2729,15 @@ impl Provider {
 			std::io::Error::from_raw_os_error(libc::EIO)
 		})?;
 		let id = tg::artifact::Id::new(kind, &bytes);
-		self.authorize(authority, &graph.into())?;
+		let graph = graph.into();
+		self.authorize(authority, &graph)?;
 		let mut artifact = Self::artifact(id, authority);
+
+		// Use the graph that contains the node in place of the synthetic pointer artifact.
+		let path = authority.path();
+		*artifact.authority.path.lock().unwrap() = path
+			.find(&graph)
+			.unwrap_or_else(|| tg::object::Ancestor::new(graph, Some(path)));
 		artifact.data = Some(data);
 		Ok(artifact)
 	}
@@ -2955,6 +2971,7 @@ impl Provider {
 		let mut offset = index;
 		loop {
 			let data = self.graph_data_inner(authority, &current).await?;
+			authority.record_graph(&current);
 			match Self::graph_node_step(data, &mut offset) {
 				GraphNodeStep::Child(child) => current = child,
 				GraphNodeStep::Node(node) => return Ok(node),
@@ -3016,6 +3033,10 @@ impl Provider {
 			has_previous: AtomicBool::new(false),
 			id: id.clone().into(),
 			parent: Mutex::new(Some(parent.clone())),
+			path: Mutex::new(tg::object::Ancestor::new(
+				id.clone().into(),
+				Some(parent.path()),
+			)),
 			previous: Mutex::new(Vec::new()),
 			proven: AtomicBool::new(false),
 		};
@@ -3055,7 +3076,7 @@ impl Provider {
 		};
 
 		// Get the object as the mount principal, and require that the get authorize it when the local proofs did not.
-		let output = match self.try_get_authorized_object(id).await {
+		let output = match self.try_get_authorized_object(authority, id).await {
 			Ok(output) => output,
 			Err(source) => {
 				let Some(error) = error else {
@@ -3185,6 +3206,7 @@ impl Provider {
 		let mut offset = index;
 		loop {
 			let data = self.graph_data_sync_inner(authority, &current, transaction)?;
+			authority.record_graph(&current);
 			match Self::graph_node_step(data, &mut offset) {
 				GraphNodeStep::Child(child) => current = child,
 				GraphNodeStep::Node(node) => return Ok(node),
@@ -3802,6 +3824,27 @@ impl Provider {
 }
 
 impl Authority {
+	// Retain only the object IDs for remote hints when local authorization releases the proof chain.
+	fn path(&self) -> Arc<tg::object::Ancestor> {
+		self.path.lock().unwrap().clone()
+	}
+
+	fn ancestors(&self, id: &tg::object::Id) -> Vec<tg::object::Id> {
+		let mut ids = self.path().ids();
+		if let Some(index) = ids.iter().position(|ancestor| ancestor == id) {
+			ids.truncate(index);
+		}
+		ids
+	}
+
+	fn record_graph(&self, graph: &tg::graph::Id) {
+		let id = graph.clone().into();
+		let mut path = self.path.lock().unwrap();
+		if path.find(&id).is_none() {
+			*path = tg::object::Ancestor::new(id, Some(path.clone()));
+		}
+	}
+
 	fn parent(&self) -> Option<Arc<Self>> {
 		self.parent.lock().unwrap().clone()
 	}
@@ -3843,10 +3886,19 @@ impl Authority {
 
 	/// Authorize this authority through the path that reached another authority for the same object, unless this authority is proven or that path passes through it.
 	fn adopt(&self, incoming: &Self) {
-		if std::ptr::eq(self, incoming) || self.proven.load(Ordering::Relaxed) {
+		if std::ptr::eq(self, incoming) {
 			return;
 		}
-		let Some(parent) = incoming.parent() else {
+
+		// Keep the incoming hint even if either local proof has already released its parent.
+		let path = incoming.path();
+		let Some(parent) = incoming
+			.parent()
+			.filter(|_| !self.proven.load(Ordering::Relaxed))
+		else {
+			if !incoming.ancestors(&self.id).is_empty() {
+				*self.path.lock().unwrap() = path;
+			}
 			return;
 		};
 		let mut link = Some(parent.clone());
@@ -3856,6 +3908,8 @@ impl Authority {
 			}
 			link = current.parent();
 		}
+
+		*self.path.lock().unwrap() = path;
 
 		// Replace the path, and retain the replaced path so that its permissions still apply unless the new path is known to be authorized.
 		if let Some(replaced) = self.parent.lock().unwrap().replace(parent.clone())
@@ -4035,6 +4089,7 @@ impl Nodes {
 			has_previous: AtomicBool::new(false),
 			id: id.clone().into(),
 			parent: Mutex::new(None),
+			path: Mutex::new(tg::object::Ancestor::new(id.clone().into(), None)),
 			previous: Mutex::new(Vec::new()),
 			proven: AtomicBool::new(false),
 		};
@@ -4660,6 +4715,44 @@ mod tests {
 	};
 
 	#[test]
+	fn ancestors_survive_local_authorization() {
+		let root = artifact(b"root");
+		let directory = Provider::artifact(file_id(b"directory"), &root.authority);
+		let file = Provider::artifact(file_id(b"file"), &directory.authority);
+		let id = file.authority.id.clone();
+		let blob = tg::Blob::from("contents").id().into();
+		file.authority.release(&id);
+		assert!(file.authority.parent().is_none());
+		let mut expected = vec![root.authority.id.clone(), directory.authority.id.clone()];
+		assert_eq!(file.authority.ancestors(&id), expected);
+		expected.push(id);
+		assert_eq!(file.authority.ancestors(&blob), expected);
+	}
+
+	#[test]
+	fn dependency_ancestors_include_the_graph_path() {
+		let root = artifact(b"root");
+		let branch = tg::graph::Id::new(b"branch");
+		let leaf = tg::graph::Id::new(b"leaf");
+		root.authority.record_graph(&branch);
+		root.authority.record_graph(&leaf);
+		root.authority.record_graph(&branch);
+		let incoming = Provider::artifact(file_id(b"target"), &root.authority);
+		let loaded = artifact(b"target");
+		loaded.authority.release(&loaded.authority.id);
+		loaded.authority.adopt(&incoming.authority);
+		let expected = vec![root.authority.id.clone(), branch.into(), leaf.into()];
+		assert_eq!(loaded.authority.ancestors(&loaded.authority.id), expected);
+		assert!(loaded.authority.parent().is_none());
+
+		incoming.authority.release(&incoming.authority.id);
+		let other = artifact(b"target");
+		other.authority.adopt(&incoming.authority);
+		assert_eq!(other.authority.ancestors(&other.authority.id), expected);
+		assert!(other.authority.parent().is_none());
+	}
+
+	#[test]
 	fn forget_releases_authorities_and_dependencies() {
 		let nodes = Nodes::new();
 		let source = artifact(b"source");
@@ -4883,6 +4976,7 @@ mod tests {
 			has_previous: AtomicBool::new(false),
 			id: id.clone().into(),
 			parent: Mutex::new(None),
+			path: Mutex::new(tg::object::Ancestor::new(id.clone().into(), None)),
 			previous: Mutex::new(Vec::new()),
 			proven: AtomicBool::new(false),
 		};
