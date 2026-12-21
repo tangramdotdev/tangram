@@ -6,14 +6,14 @@ use {
 /// Remove unused checkouts, objects, processes, and sandboxes.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub fields: Fields,
+
 	#[usage(long, short)]
 	force: bool,
 
 	#[usage(flatten)]
 	print: tangram_cli_core::print::Options,
-
-	#[usage(flatten)]
-	pub selection: Fields,
 }
 
 tangram_cli_core::fields!(
@@ -29,7 +29,7 @@ tangram_cli_core::fields!(
 );
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	args.print.validate_table()?;
 

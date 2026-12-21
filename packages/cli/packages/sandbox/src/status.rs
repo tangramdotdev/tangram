@@ -14,15 +14,15 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub columns: Columns,
+
+	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
-
-	#[usage(flatten)]
-	pub selection: Columns,
 
 	#[usage(flatten)]
 	pub timeout: Timeout,
@@ -49,7 +49,7 @@ pub struct Timeout {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	// Get the status stream.
 	let client = cli.client().await?;

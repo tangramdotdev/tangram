@@ -18,6 +18,10 @@ pub struct Args {
 	/// Only use cached remote results. Do not fetch from remotes.
 	#[usage(long)]
 	pub cached: bool,
+
+	#[usage(flatten)]
+	pub fields: Fields,
+
 	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 	/// Get the metadata.
@@ -27,8 +31,6 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 	pub reference: tg::Reference,
 
-	#[usage(flatten)]
-	pub selection: Fields,
 	#[usage(flatten)]
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 }
@@ -78,7 +80,7 @@ tangram_cli_core::fields!(
 );
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	args.locations.set_from_reference_if_unset(&args.reference);
 	let reference = args.locations.apply_to_reference(&args.reference);
@@ -288,10 +290,10 @@ pub(crate) async fn print_get_output(
 				let sandbox = tg::Referent::new(id.clone().try_into()?, options);
 				let args = tangram_cli_sandbox::get::Args {
 					cached: args.cached,
+					fields: tangram_cli_sandbox::get::Fields::default(),
 					locations,
 					print,
 					sandbox,
-					selection: tangram_cli_sandbox::get::Fields::default(),
 					time_to_live: args.time_to_live,
 				};
 				tangram_cli_sandbox::get::run(cli, args).await?;

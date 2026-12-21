@@ -11,19 +11,19 @@ pub struct Args {
 	pub ancestors: tangram_cli_core::node::Ancestors,
 
 	#[usage(flatten)]
+	pub fields: super::get::Fields,
+
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	#[usage(flatten)]
-	pub selection: super::get::Fields,
-
 	pub specifier: tg::Specifier,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 	let record = args.print.selection.is_explicit();
 
 	if record {

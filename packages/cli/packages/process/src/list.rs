@@ -11,6 +11,9 @@ pub struct Args {
 	#[usage(long, conflicts = "--status")]
 	pub any_status: bool,
 
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	/// List the processes created by this principal. This defaults to the current principal when no owner is given.
 	#[usage(conflicts = ["--owner", "--user", "--group", "--organization"], long)]
 	pub creator: Option<tg::principal::Selector>,
@@ -31,9 +34,6 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
-
-	#[usage(flatten)]
-	pub selection: Columns,
 
 	/// List processes with this status. Defaults to started.
 	#[usage(long)]
@@ -69,7 +69,7 @@ tangram_cli_core::columns!(
 );
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 	let creator = tangram_cli_sandbox::resolve_creator(&client, args.creator).await?;

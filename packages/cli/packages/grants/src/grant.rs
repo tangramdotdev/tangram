@@ -7,6 +7,9 @@ pub struct Args {
 	#[usage(long)]
 	pub create: bool,
 
+	#[usage(flatten)]
+	pub fields: super::get::Fields,
+
 	#[usage(index = 2)]
 	pub permissions: Option<tg::Either<tg::authorization::permission::Set, String>>,
 
@@ -16,15 +19,12 @@ pub struct Args {
 	#[usage(index = 3)]
 	pub resource: Option<tg::Referent<tg::Selector<tg::Id>>>,
 
-	#[usage(flatten)]
-	pub selection: super::get::Fields,
-
 	#[usage(index = 1)]
 	pub subject: Option<tg::authorization::subject::Selector>,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	args.print.validate_table()?;
 

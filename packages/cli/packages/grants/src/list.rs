@@ -7,6 +7,9 @@ pub struct Args {
 	#[usage(long)]
 	pub all: bool,
 
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	/// Continue from this cursor.
 	#[usage(long)]
 	pub cursor: Option<String>,
@@ -25,9 +28,6 @@ pub struct Args {
 	#[usage(long)]
 	pub resource: Option<tg::Referent<tg::Selector<tg::Id>>>,
 
-	#[usage(flatten)]
-	pub selection: Columns,
-
 	/// List the grants held by this subject.
 	#[usage(conflicts = "--resource", long)]
 	pub subject: Option<tg::authorization::subject::Selector>,
@@ -39,7 +39,7 @@ tangram_cli_core::columns!(
 );
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	// List the grants.
 	let client = cli.client().await?;

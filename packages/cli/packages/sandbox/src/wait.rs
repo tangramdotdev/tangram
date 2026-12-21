@@ -4,12 +4,12 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub fields: Fields,
+
+	#[usage(flatten)]
 	pub options: Options,
 
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
-
-	#[usage(flatten)]
-	pub selection: Fields,
 }
 
 tangram_cli_core::fields!(error);
@@ -24,7 +24,7 @@ pub struct Options {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.options.print)?;
+	args.fields.apply(&mut args.options.print)?;
 
 	let entry = tg::sandbox::Options {
 		location: args.options.locations.get_for_options(&args.sandbox),

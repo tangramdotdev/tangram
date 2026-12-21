@@ -3,6 +3,9 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 /// Get a remote.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub fields: Fields,
+
 	#[usage(long)]
 	pub principal: Option<tg::principal::Selector>,
 
@@ -11,15 +14,12 @@ pub struct Args {
 
 	/// The remote's ID or name.
 	pub remote: tg::remote::Selector,
-
-	#[usage(flatten)]
-	pub selection: Fields,
 }
 
 tangram_cli_core::fields!(id, name, principal, trusted, url);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 	let arg = tg::remote::get::Arg {

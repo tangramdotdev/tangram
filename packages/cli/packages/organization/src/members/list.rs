@@ -14,6 +14,9 @@ pub struct Args {
 	#[usage(long)]
 	pub all: bool,
 
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	/// Continue from this cursor.
 	#[usage(long)]
 	pub cursor: Option<String>,
@@ -29,15 +32,12 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
-
-	#[usage(flatten)]
-	pub selection: Columns,
 }
 
 tangram_cli_core::columns!(member; scalar: true);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	// List the organization members.
 	let client = cli.client().await?;

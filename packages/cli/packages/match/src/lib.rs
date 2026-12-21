@@ -11,6 +11,9 @@ pub struct Args {
 	#[usage(long)]
 	pub cached: bool,
 
+	#[usage(flatten)]
+	pub columns: tangram_cli_list::Columns,
+
 	/// Continue from this cursor.
 	#[usage(long)]
 	pub cursor: Option<String>,
@@ -34,14 +37,11 @@ pub struct Args {
 	pub reverse: bool,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_list::Columns,
-
-	#[usage(flatten)]
 	pub time_to_live: tangram_cli_list::TimeToLive,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 	args.print.pagination.previous = args.cursor.is_some();

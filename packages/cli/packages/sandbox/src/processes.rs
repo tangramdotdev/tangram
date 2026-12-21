@@ -12,18 +12,18 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub columns: Columns,
+
+	#[usage(flatten)]
 	pub options: Options,
 
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
-
-	#[usage(flatten)]
-	pub selection: Columns,
 }
 
 tangram_cli_core::columns!(id; scalar: true);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.options.print)?;
+	args.columns.apply(&mut args.options.print)?;
 	let client = cli.client().await?;
 	let options = args.options;
 	let location = options.locations.get_for_options(&args.sandbox);

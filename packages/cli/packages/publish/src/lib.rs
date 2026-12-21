@@ -17,6 +17,9 @@ use {
 /// Publish packages with their transitive source dependencies.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	#[usage(default = "false", long)]
 	pub dry_run: bool,
 
@@ -53,9 +56,6 @@ pub struct Args {
 	/// Retry failed builds.
 	#[usage(long)]
 	pub retry: bool,
-
-	#[usage(flatten)]
-	pub selection: Columns,
 
 	#[usage(long, short)]
 	pub tag: Option<String>,
@@ -133,7 +133,7 @@ struct Item {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 

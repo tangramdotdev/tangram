@@ -13,10 +13,10 @@ pub struct Args {
 	pub count: Option<u64>,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub fields: Fields,
 
 	#[usage(flatten)]
-	pub selection: Fields,
+	pub print: tangram_cli_core::print::Options,
 
 	/// Fail if the hit does not occur within this duration.
 	#[usage(long, value_parser = humantime::parse_duration)]
@@ -28,7 +28,7 @@ pub struct Args {
 tangram_cli_core::fields!(count, hit, params);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 	let arg = tg::checkpoint::wait::Arg {

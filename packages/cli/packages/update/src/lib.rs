@@ -17,14 +17,14 @@ pub struct Args {
 	#[usage(flatten)]
 	pub checkin: tangram_cli_checkin::Options,
 
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	#[usage(default = ".")]
 	pub path: PathBuf,
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
-
-	#[usage(flatten)]
-	pub selection: Columns,
 
 	#[usage(num_args = 1..)]
 	pub updates: Option<Vec<tg::specifier::Pattern>>,
@@ -196,7 +196,7 @@ pub fn format_referrer<T>(referrer: &tg::Referent<T>) -> String {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	args.print.validate_table()?;
 

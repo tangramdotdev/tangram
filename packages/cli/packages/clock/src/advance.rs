@@ -8,14 +8,14 @@ pub struct Args {
 	pub duration: Duration,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub fields: super::get::Fields,
 
 	#[usage(flatten)]
-	pub selection: super::get::Fields,
+	pub print: tangram_cli_core::print::Options,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.fields.apply(&mut args.print)?;
 
 	args.print.validate_table()?;
 

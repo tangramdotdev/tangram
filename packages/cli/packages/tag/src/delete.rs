@@ -11,6 +11,9 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub columns: Columns,
+
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
 	pub pattern: tg::specifier::Pattern,
@@ -20,9 +23,6 @@ pub struct Args {
 
 	#[usage(long)]
 	pub recursive: bool,
-
-	#[usage(flatten)]
-	pub selection: Columns,
 }
 
 tangram_cli_core::columns!(
@@ -31,7 +31,7 @@ tangram_cli_core::columns!(
 );
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.selection.apply(&mut args.print)?;
+	args.columns.apply(&mut args.print)?;
 
 	args.print.validate_table()?;
 
