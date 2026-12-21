@@ -138,6 +138,10 @@ pub(crate) enum DelegationRead {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Read {
+	AncestorCache {
+		depth: usize,
+		key: Key,
+	},
 	AncestorChecks(AncestorChecks),
 	AncestorNode {
 		depth: usize,
@@ -283,6 +287,7 @@ pub(crate) enum ReadOutput {
 	},
 
 	Bools(Vec<bool>),
+	Cached(Option<i64>),
 	Permissions {
 		next: Option<Vec<u8>>,
 		permissions: Vec<Permission>,
@@ -373,6 +378,7 @@ struct KeyEvaluation {
 pub(crate) struct State {
 	// Retain admitted proof edges, evaluations, and traversal cursors, never database pages.
 	ancestor_budget: Budget,
+	pub(super) check_cache: bool,
 	ancestor_complete: BTreeSet<Key>,
 	ancestor_cursors: BTreeMap<Key, Vec<u8>>,
 	ancestor_facts: HashMap<tg::Id, Arc<AncestorNodeFacts>>,
@@ -862,7 +868,8 @@ impl AncestorOrDescendantSearch {
 		output: ReadOutput,
 	) -> tg::Result<()> {
 		match read {
-			read @ (Read::AncestorChecks(_)
+			read @ (Read::AncestorCache { .. }
+			| Read::AncestorChecks(_)
 			| Read::AncestorNode { .. }
 			| Read::Delegation { .. }
 			| Read::GroupMembers { .. }
@@ -1714,6 +1721,45 @@ fn has_derived_proof(permission: tg::authorization::Permission) -> bool {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn cached_ancestor_proofs_precede_expansion() {
+		let roots = [subtree_key(1), subtree_key(2)];
+		let principal = tg::Principal::User(tg::user::Id::new());
+		let mut state = State {
+			check_cache: true,
+			..State::default()
+		};
+		let mut search = AncestorOrDescendantSearch::new(
+			crate::batch::Config::default(),
+			&principal,
+			&roots,
+			&[],
+			&mut state,
+		);
+		let ancestor = search.ancestor.as_mut().unwrap();
+		let reads = ancestor.take_reads(&mut state, 16).unwrap();
+		assert_eq!(reads.len(), 2);
+		for read in reads {
+			let Read::AncestorCache { key, .. } = &read else {
+				panic!()
+			};
+			let expires_at = (key == &roots[0]).then_some(42);
+			ancestor
+				.apply(&mut state, read, ReadOutput::Cached(expires_at))
+				.unwrap();
+		}
+		assert!(state.is_verified(&roots[0]));
+		assert_eq!(state.expires_at(&roots[0]), 42);
+		assert!(!state.is_verified(&roots[1]));
+		let reads = ancestor.take_reads(&mut state, 16).unwrap();
+		assert!(!reads.is_empty());
+		assert!(
+			reads
+				.iter()
+				.all(|read| matches!(read, Read::AncestorNode { key, .. } if key == &roots[1]))
+		);
+	}
 
 	#[test]
 	fn ancestor_and_descendant_searches_share_a_read_batch() {

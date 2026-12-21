@@ -1,7 +1,7 @@
 use {
 	futures::StreamExt as _,
 	std::{
-		collections::{BTreeSet, HashMap},
+		collections::{BTreeMap, BTreeSet, HashMap},
 		ops::ControlFlow,
 		sync::{Mutex, OnceLock},
 	},
@@ -9,11 +9,18 @@ use {
 	tangram_client::prelude::*,
 	tangram_futures::{retry, task::Task},
 	tangram_server_core::Server,
+	tokio::sync::oneshot,
 };
 
 pub struct Cache {
 	entries: Mutex<Entries>,
+	reader: OnceLock<async_channel::Sender<Read>>,
 	sender: OnceLock<async_channel::Sender<Write>>,
+}
+
+struct Read {
+	key: Key,
+	sender: oneshot::Sender<tg::Result<Vec<Entry>>>,
 }
 
 struct Entries {
@@ -28,6 +35,7 @@ impl Cache {
 		let entries = Mutex::new(Entries::new(capacity));
 		Self {
 			entries,
+			reader: OnceLock::new(),
 			sender: OnceLock::new(),
 		}
 	}
@@ -43,9 +51,59 @@ impl Cache {
 		let (sender, receiver) =
 			async_channel::bounded(server.config.authorization.cache.channel_capacity);
 		self.sender.set(sender).unwrap();
+		let (reader, reads) =
+			async_channel::bounded(server.config.authorization.cache.channel_capacity);
+		self.reader.set(reader).unwrap();
 		let server = server.clone();
-		let task = Task::spawn(move |_| async move { Self::write_task(&server, receiver).await });
+		let task = Task::spawn(move |_| async move {
+			tokio::join!(
+				Self::read_task(
+					reads,
+					server.config.authorization.cache.batch_size,
+					|keys| server
+						.cache
+						.get_permissions_batch(keys, server.clock.unix_timestamp())
+				),
+				Self::write_task(&server, receiver)
+			);
+		});
 		Some(task)
+	}
+
+	async fn read_task<F: Future<Output = tg::Result<Vec<Vec<Entry>>>>>(
+		receiver: async_channel::Receiver<Read>,
+		size: usize,
+		read: impl Fn(Vec<Key>) -> F,
+	) {
+		let batches = receiver.ready_chunks(size);
+		tokio::pin!(batches);
+		while let Some(batch) = batches.next().await {
+			let mut pending = BTreeMap::new();
+			for Read { key, sender } in batch {
+				if !sender.is_closed() {
+					pending.entry(key).or_insert_with(Vec::new).push(sender);
+				}
+			}
+			if pending.is_empty() {
+				continue;
+			}
+			let (keys, groups): (Vec<_>, Vec<_>) = pending.into_iter().unzip();
+			let result = read(keys).await;
+			match result {
+				Ok(entries) => {
+					for (senders, entries) in groups.into_iter().zip(entries) {
+						for sender in senders {
+							sender.send(Ok(entries.clone())).ok();
+						}
+					}
+				},
+				Err(error) => {
+					for sender in groups.into_iter().flatten() {
+						sender.send(Err(error.clone())).ok();
+					}
+				},
+			}
+		}
 	}
 
 	async fn write_task(server: &Server, receiver: async_channel::Receiver<Write>) {
@@ -85,6 +143,9 @@ impl Cache {
 	}
 
 	pub(crate) fn close(&self) {
+		if let Some(reader) = self.reader.get() {
+			reader.close();
+		}
 		if let Some(sender) = self.sender.get() {
 			sender.close();
 		}
@@ -118,10 +179,31 @@ impl Cache {
 		server: &Server,
 		keys: Vec<Key>,
 	) -> tg::Result<Vec<Vec<Entry>>> {
-		let entries = server
-			.cache
-			.get_permissions_batch(keys.clone(), server.clock.unix_timestamp())
-			.await?;
+		let reader = self
+			.reader
+			.get()
+			.ok_or_else(|| tg::error!("the permission reader has not started"))?;
+		let mut receivers = Vec::with_capacity(keys.len());
+		for key in &keys {
+			let (sender, receiver) = oneshot::channel();
+			let read = Read {
+				key: key.clone(),
+				sender,
+			};
+			reader
+				.send(read)
+				.await
+				.map_err(|_| tg::error!("the permission reader stopped"))?;
+			receivers.push(receiver);
+		}
+		let mut entries = Vec::with_capacity(keys.len());
+		for receiver in receivers {
+			entries.push(
+				receiver
+					.await
+					.map_err(|error| tg::error!(!error, "failed to receive the permissions"))??,
+			);
+		}
 		let now = server.clock.unix_timestamp();
 		for (key, values) in keys.into_iter().zip(&entries) {
 			for entry in values {
@@ -222,10 +304,59 @@ impl Entries {
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Cache, Entry, Key, Write},
+		super::{Cache, Entry, Key, Read, Write},
 		tangram_cache::permission::Sync,
 		tangram_client::prelude::*,
 	};
+
+	#[tokio::test]
+	async fn shared_reads_coalesce_keys_and_ignore_canceled_requests() {
+		let (sender, receiver) = async_channel::bounded(4);
+		let key = Key {
+			principal: tg::Principal::Process(tg::process::Id::new()),
+			resource: tg::blob::Id::new(b"blob").into(),
+		};
+		let other = Key {
+			principal: tg::Principal::User(tg::user::Id::new()),
+			..key.clone()
+		};
+		let canceled = Key {
+			principal: tg::Principal::Anonymous,
+			..key.clone()
+		};
+		let mut replies = Vec::new();
+		for key in [key.clone(), other.clone(), key.clone(), canceled] {
+			let (reply, response) = tokio::sync::oneshot::channel();
+			let request = Read { key, sender: reply };
+			sender.send(request).await.unwrap();
+			replies.push(response);
+		}
+		replies.pop();
+		sender.close();
+
+		Cache::read_task(receiver, 4, |keys| async {
+			assert_eq!(keys.len(), 2);
+			assert!(keys.contains(&key) && keys.contains(&other));
+			let entries = keys
+				.into_iter()
+				.map(|k| {
+					vec![Entry {
+						expires_at: if k == key { 10 } else { 20 },
+						permissions: vec![tg::authorization::Permission::Object(
+							tg::authorization::permission::object::Permission::Node,
+						)],
+						sync: None,
+					}]
+				})
+				.collect();
+			Ok(entries)
+		})
+		.await;
+
+		for (reply, expires_at) in replies.into_iter().zip([10, 20, 10]) {
+			assert_eq!(reply.await.unwrap().unwrap()[0].expires_at, expires_at);
+		}
+	}
 
 	#[tokio::test]
 	async fn permissions_are_scoped_to_the_reader_and_expire_independently() {
