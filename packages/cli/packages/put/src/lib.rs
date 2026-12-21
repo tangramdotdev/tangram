@@ -39,6 +39,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			data: args.input,
 			location: args.location,
 			public: args.public,
+			raw: args.print.raw,
 		};
 		tangram_cli_process::put::run(cli, args).await?;
 	} else {
