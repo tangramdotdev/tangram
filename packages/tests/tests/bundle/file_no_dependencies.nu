@@ -11,7 +11,11 @@ let temp_file = mktemp --tmpdir
 let id = tg checkin $temp_file | referent node
 
 # Bundle the file.
-let bundle_id = tg bundle $id | referent node
+let bundle_id = tg bundle $id
+assert equal $bundle_id $id
+for flag in [--raw --json --table --print=tgon --pretty --compact --blobs --depth=1] {
+	failure (tg bundle $flag $id | complete)
+}
 
 # Get the bundled object.
 let output = tg object get $bundle_id --blobs --depth=inf --pretty

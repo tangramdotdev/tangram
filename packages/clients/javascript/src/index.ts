@@ -7,13 +7,13 @@ import { Blob, blob } from "./blob.ts";
 import {
 	type ArchiveFormat,
 	archive,
-	bundle,
 	type CompressionFormat,
 	compress,
 	decompress,
 	download,
 	extract,
 } from "./builtin.ts";
+import { bundle } from "./bundle.ts";
 import { Checksum, checksum } from "./checksum.ts";
 import { Client, client } from "./client.ts";
 import { Command, command } from "./command.ts";

@@ -17,12 +17,12 @@ from .builtin import (
     ArchiveFormat,
     CompressionFormat,
     archive,
-    bundle,
     compress,
     decompress,
     download,
     extract,
 )
+from .bundle import bundle
 from .checksum import Checksum, checksum
 from .client import Client, client, last_output
 from .client.checkin import Checkin
