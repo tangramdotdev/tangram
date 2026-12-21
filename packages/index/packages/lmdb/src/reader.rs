@@ -128,6 +128,20 @@ impl Index {
 		request: tangram_index::read::Request,
 	) -> tg::Result<tangram_index::read::Response> {
 		let response = match request {
+			tangram_index::read::Request::VerificationFacts(requests) => {
+				let output = requests
+					.iter()
+					.map(|request| {
+						Self::execute_verification_fact_with_transaction(
+							db,
+							subspace,
+							transaction,
+							request,
+						)
+					})
+					.collect::<tg::Result<Vec<_>>>()?;
+				tangram_index::read::Response::VerificationFacts(output)
+			},
 			tangram_index::read::Request::VerifyBatch { args, config } => {
 				let output = Self::verify_batch_with_transaction(
 					verification_fact_cache,

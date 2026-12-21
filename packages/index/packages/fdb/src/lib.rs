@@ -336,6 +336,13 @@ impl Index {
 }
 
 impl tangram_index::Index for Index {
+	async fn read_verification_facts(
+		&self,
+		requests: Vec<tangram_index::verify::facts::Request>,
+	) -> tg::Result<Vec<tangram_index::verify::facts::Output>> {
+		self.read_verification_facts(requests).await
+	}
+
 	async fn verify_batch_with_principals(
 		&self,
 		args: Vec<(tg::Principal, tangram_index::verify::Arg)>,

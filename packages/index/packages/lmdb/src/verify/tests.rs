@@ -157,3 +157,28 @@ async fn ancestor_search_must_not_abort_with_the_proof_enqueued() {
 		tangram_index::verify::Outcome::Satisfied
 	));
 }
+
+#[tokio::test]
+async fn read_verification_facts_preserves_order() {
+	use tangram_index::verify::facts::{Output, Request};
+
+	let (_dir, index) = new_index();
+	let output = index.read_verification_facts(vec![]).await.unwrap();
+	assert!(output.is_empty());
+
+	let object = ordered_object_id(1);
+	let indexed = Request::ObjectIndexed {
+		object: object.clone(),
+	};
+	let children = Request::ObjectChildren {
+		after: None,
+		limit: 1,
+		object,
+	};
+	let requests = vec![indexed.clone(), children, indexed];
+	let output = index.read_verification_facts(requests).await.unwrap();
+	assert!(matches!(
+		output.as_slice(),
+		[Output::Bool(false), Output::Ids { ids, next: None }, Output::Bool(false)] if ids.is_empty()
+	));
+}
