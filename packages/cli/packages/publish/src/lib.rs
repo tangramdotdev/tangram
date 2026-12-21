@@ -394,19 +394,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.render_progress_stream(stream)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push items"))?;
-
-	let processes = output.skipped.processes;
-	let objects = output.skipped.objects;
-	let bytes = byte_unit::Byte::from_u64(output.skipped.bytes)
-		.get_appropriate_unit(byte_unit::UnitType::Decimal);
-	let message = format!("skipped {processes} processes, {objects} objects, {bytes:#.1}");
-	cli.print_info_message(&message);
-	let processes = output.transferred.processes;
-	let objects = output.transferred.objects;
-	let bytes = byte_unit::Byte::from_u64(output.transferred.bytes)
-		.get_appropriate_unit(byte_unit::UnitType::Decimal);
-	let message = format!("transferred {processes} processes, {objects} objects, {bytes:#.1}");
-	cli.print_info_message(&message);
+	tangram_cli_push::print_summary(cli, &output);
 
 	// Put tags on the remote.
 	let tags = tags
@@ -508,9 +496,11 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.push(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push the builds"))?;
-	cli.render_progress_stream(stream)
+	let output = cli
+		.render_progress_stream(stream)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push the builds"))?;
+	tangram_cli_push::print_summary(cli, &output);
 
 	// Put the build tags on the remote.
 	let tags = build_tags
@@ -969,9 +959,11 @@ async fn push_tag_ancestors(
 			.push(arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to push tag ancestors"))?;
-		cli.render_progress_stream(stream)
+		let output = cli
+			.render_progress_stream(stream)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to push tag ancestors"))?;
+		tangram_cli_push::print_summary(cli, &output);
 	}
 
 	Ok(())

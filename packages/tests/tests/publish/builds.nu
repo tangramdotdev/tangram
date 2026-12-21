@@ -19,8 +19,11 @@ let path = artifact {
 		};
 	'
 }
-let output = tg publish --host $host $path | complete
+let output = tg --no-quiet publish --host $host $path | complete
 success $output "the publish should succeed"
+assert ($output.stderr =~ 'info transferred [1-9][0-9]* objects?') $output.stderr
+assert ($output.stderr | str contains "info transferred 1 process") $output.stderr
+assert ($output.stderr !~ 'info (skipped|transferred) 0 ') $output.stderr
 let tag = $'builds-true/builds/1.0.0/default/($host)'
 let local_target = tg tag get $tag | from json | get target.id
 assert ($local_target | str starts-with 'pcs_') "the local build tag should target a process"

@@ -9710,7 +9710,6 @@ dependencies = [
 name = "tangram_cli_publish"
 version = "0.0.0"
 dependencies = [
- "byte-unit",
  "futures",
  "petgraph",
  "radix_trie",
@@ -9718,6 +9717,7 @@ dependencies = [
  "serde_json",
  "tangram_cli_core",
  "tangram_cli_process",
+ "tangram_cli_push",
  "tangram_cli_reference",
  "tangram_client",
  "tangram_compiler",
