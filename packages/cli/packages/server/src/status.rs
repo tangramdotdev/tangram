@@ -3,7 +3,7 @@ use {
 		Cli,
 		print::{
 			Cell,
-			record::{Fields, Record},
+			record::{self, Record},
 		},
 	},
 	tangram_client::prelude::*,
@@ -17,8 +17,10 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::server::Args,
+	pub selection: Fields,
 }
+
+tangram_cli_core::fields!(manager, pid, status);
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Output {
@@ -72,8 +74,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 }
 
 impl Record for Output {
-	fn fields(&self, _pretty: bool) -> tg::Result<Fields> {
-		let mut fields = Fields::new();
+	fn fields(&self, _pretty: bool) -> tg::Result<record::Fields> {
+		let mut fields = record::Fields::new();
 		if let Some(manager) = self.manager {
 			fields.insert("manager", Cell::text(manager));
 		}

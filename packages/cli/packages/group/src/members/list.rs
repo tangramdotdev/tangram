@@ -31,8 +31,10 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::members::Args,
+	pub selection: Columns,
 }
+
+tangram_cli_core::columns!(member; scalar: true);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

@@ -17,8 +17,10 @@ pub struct Args {
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::ids::Args,
+	pub selection: Columns,
 }
+
+tangram_cli_core::columns!(id; scalar: true);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.options.print)?;

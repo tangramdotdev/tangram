@@ -13,8 +13,10 @@ pub struct Args {
 	pub reference: tg::Reference,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::object_metadata::Args,
+	pub selection: Columns,
 }
+
+tangram_cli_core::columns!(count, depth, scope, size, solvable, solved);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {

@@ -17,7 +17,7 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::group::Args,
+	pub selection: super::get::Fields,
 
 	pub specifier: tg::Specifier,
 }

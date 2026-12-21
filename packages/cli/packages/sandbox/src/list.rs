@@ -33,12 +33,35 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::sandboxes::Args,
+	pub selection: Columns,
 
 	/// List sandboxes with this status. Defaults to started.
 	#[usage(long)]
 	pub status: Option<tg::sandbox::Status>,
 }
+
+tangram_cli_core::columns!(
+	id,
+	allocation,
+	boot,
+	cpu,
+	creator,
+	error,
+	expires_at,
+	hostname,
+	memory,
+	mounts,
+	network,
+	owner,
+	status,
+	stopped_at,
+	storage,
+	time_to_live,
+	time_to_stop,
+	usage,
+	location;
+	payload: Some("data")
+);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

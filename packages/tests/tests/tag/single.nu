@@ -36,3 +36,7 @@ assert equal $tag.name test
 assert equal $tag.specifier test
 assert (($tag | get --optional location) == null) "tag get should not print a location to stdout"
 assert equal ($output.stderr | lines | length) 1 "tag get should print the location"
+
+# Project the deleted entries from the response.
+let deleted = tg tag delete $pattern --columns specifier,id --json | from json
+assert equal $deleted [{specifier: $pattern, id: $tag.id}]

@@ -4,7 +4,7 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
-	pub fields: tangram_cli_core::print::selection::subtree::Args,
+	pub fields: tangram_cli_object::availability::Fields,
 
 	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
@@ -15,7 +15,7 @@ pub struct Args {
 	pub reference: tg::Reference,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::availability::Args,
+	pub selection: tangram_cli_process::availability::Columns,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {

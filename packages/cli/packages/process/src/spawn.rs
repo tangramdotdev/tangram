@@ -21,12 +21,14 @@ pub struct Args {
 	pub reference: Option<tg::Reference>,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::spawn::Args,
+	pub selection: Fields,
 
 	/// Set arguments.
 	#[usage(trailing_var_arg)]
 	pub trailing: Vec<String>,
 }
+
+tangram_cli_core::fields!(cached, command, lease, location, outcome, process);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {

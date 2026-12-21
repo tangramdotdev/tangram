@@ -13,8 +13,10 @@ pub struct Args {
 	pub remote: tg::remote::Selector,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::remote::Args,
+	pub selection: Fields,
 }
+
+tangram_cli_core::fields!(id, name, principal, trusted, url);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

@@ -17,7 +17,7 @@ pub struct Args {
 	pub resource: Option<tg::Referent<tg::Selector<tg::Id>>>,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::grant::Args,
+	pub selection: super::get::Fields,
 
 	#[usage(index = 1)]
 	pub subject: Option<tg::authorization::subject::Selector>,

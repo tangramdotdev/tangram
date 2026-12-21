@@ -16,11 +16,32 @@ pub struct Args {
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::sandbox::Args,
+	pub selection: Fields,
 
 	#[usage(flatten)]
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 }
+
+tangram_cli_core::fields!(
+	id,
+	allocation,
+	boot,
+	cpu,
+	creator,
+	error,
+	expires_at,
+	hostname,
+	memory,
+	mounts,
+	network,
+	owner,
+	status,
+	stopped_at,
+	storage,
+	time_to_live,
+	time_to_stop,
+	usage
+);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

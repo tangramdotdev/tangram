@@ -33,12 +33,40 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::processes::Args,
+	pub selection: Columns,
 
 	/// List processes with this status. Defaults to started.
 	#[usage(long)]
 	pub status: Option<tg::process::Status>,
 }
+
+tangram_cli_core::columns!(
+	id,
+	cacheable,
+	checksum,
+	children,
+	command,
+	created_at,
+	creator,
+	debug,
+	error,
+	exit,
+	finished_at,
+	host,
+	log,
+	output,
+	owner,
+	retry,
+	sandbox,
+	started_at,
+	status,
+	stderr,
+	stdin,
+	stdout,
+	tty,
+	location;
+	payload: Some("data")
+);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

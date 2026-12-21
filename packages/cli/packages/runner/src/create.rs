@@ -13,8 +13,14 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::runner_create::Args,
+	pub selection: Fields,
 }
+
+tangram_cli_core::fields!(
+	id, token, token_id;
+	aliases: &[("token", "/token/token"), ("token_id", "/token/id")],
+	payload: Some("data")
+);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

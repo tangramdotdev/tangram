@@ -12,8 +12,10 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::grant::Args,
+	pub selection: Fields,
 }
+
+tangram_cli_core::fields!(id, created_at, creator, permissions, resource, subject);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

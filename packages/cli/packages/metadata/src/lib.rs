@@ -12,7 +12,7 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::metadata::Args,
+	pub selection: tangram_cli_process::metadata::Columns,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
@@ -32,8 +32,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			tangram_cli_process::metadata::run_inner(cli, process, options).await?;
 		},
 		node => {
-			tangram_cli_core::print::selection::object_metadata::Args::default()
-				.apply(&mut print)?;
+			tangram_cli_object::metadata::Columns::default().apply(&mut print)?;
 			let object = tg::Referent::new(node, referent.options)
 				.into_graph_edge()?
 				.try_map::<tg::object::Id, _>(|edge| {

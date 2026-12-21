@@ -9,8 +9,10 @@ pub struct Args {
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::sandbox_wait::Args,
+	pub selection: Fields,
 }
+
+tangram_cli_core::fields!(error);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {

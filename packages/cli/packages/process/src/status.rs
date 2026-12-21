@@ -22,7 +22,7 @@ pub struct Args {
 	pub reference: tg::Reference,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::status::Args,
+	pub selection: Columns,
 
 	#[usage(flatten)]
 	pub timeout: Timeout,
@@ -31,6 +31,8 @@ pub struct Args {
 	#[usage(long)]
 	pub until: Option<tg::process::Status>,
 }
+
+tangram_cli_core::columns!(status; scalar: true);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Timeout {

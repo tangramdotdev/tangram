@@ -13,8 +13,20 @@ pub struct Args {
 	print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::clean::Args,
+	pub selection: Fields,
 }
+
+tangram_cli_core::fields!(
+	cached_responses,
+	checkout_bytes,
+	checkout_files,
+	checkouts,
+	object_bytes,
+	objects,
+	processes,
+	sandboxes,
+	unfinished_cutoff
+);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;

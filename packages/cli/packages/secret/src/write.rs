@@ -16,7 +16,7 @@ pub struct Args {
 	pub secret: tg::Referent<tg::secret::Selector>,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::group::Args,
+	pub selection: super::get::Fields,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {

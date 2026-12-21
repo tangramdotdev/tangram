@@ -15,10 +15,27 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
-	pub selection: tangram_cli_core::print::selection::usage::Args,
+	pub selection: Fields,
 
 	pub selector: Option<tg::Referent<tg::Selector<tg::Id>>>,
 }
+
+tangram_cli_core::fields!(
+	account,
+	end,
+	object_count,
+	object_size,
+	process_count,
+	sandbox_count,
+	sandbox_cpu_consumption,
+	sandbox_cpu_reservation,
+	sandbox_memory_consumption,
+	sandbox_memory_reservation,
+	sandbox_storage_consumption,
+	sandbox_storage_reservation,
+	start;
+	aliases: &[("start", "/period/start"), ("end", "/period/end")]
+);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct PeriodArgs {
