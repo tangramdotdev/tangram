@@ -1,23 +1,16 @@
-import { context } from "../../scripts/context.tg.ts";
-import { task } from "../../scripts/task.tg.ts";
+import { context, packageTask } from "../../scripts/context.tg.ts";
 
-export const check = async (...args: string[]) => {
-	const { cwd, env, js } = await context("packages/vscode", args);
-	await task(
-		"vscode",
-		"check",
-		tg.run`${js("tsc")} && ${js("oxlint")} extension.ts`.cwd(cwd).env(env),
-	);
-};
+export const check = packageTask(
+	"vscode",
+	"check",
+	(js) => tg.run`${js("tsc")} && ${js("oxlint")} extension.ts`,
+);
 
-export const format = async (...args: string[]) => {
-	const { cwd, env, js } = await context("packages/vscode", args);
-	await task(
-		"vscode",
-		"format",
-		tg.run`${js("oxfmt")} --write extension.ts`.cwd(cwd).env(env),
-	);
-};
+export const format = packageTask(
+	"vscode",
+	"format",
+	(js) => tg.run`${js("oxfmt")} --write extension.ts`,
+);
 
 export const build = async (...flags: string[]) => {
 	const { args, cwd, env, js } = await context("packages/vscode", flags);

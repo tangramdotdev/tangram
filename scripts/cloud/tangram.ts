@@ -1,7 +1,6 @@
-import { context, nu } from "../context.tg.ts";
+import { context, script } from "../context.tg.ts";
 
-export const databases = (...args: string[]) =>
-	nu("scripts/cloud/databases.nu", args);
+export const databases = script("nu", "scripts/cloud/databases.nu");
 
 export const deinit = async (...flags: string[]) => {
 	const { args, cwd, env } = await context(".", flags);
@@ -13,10 +12,8 @@ export const deinit = async (...flags: string[]) => {
 	});
 };
 
-export const init = (...args: string[]) => nu("scripts/cloud/init.nu", args);
+export const init = script("nu", "scripts/cloud/init.nu");
 
-export const runner = (...args: string[]) =>
-	nu("scripts/cloud/runner.nu", args);
+export const runner = script("nu", "scripts/cloud/runner.nu");
 
-export const server = (...args: string[]) =>
-	nu("scripts/cloud/server.nu", args);
+export const server = script("nu", "scripts/cloud/server.nu");

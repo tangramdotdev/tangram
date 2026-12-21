@@ -7,7 +7,7 @@ import * as python from "./packages/python";
 import release, * as releasePackage from "./packages/release";
 import * as tests from "./packages/tests";
 import * as vscode from "./packages/vscode";
-import { context, environment, nu } from "./scripts/context.tg.ts";
+import { context, environment, script } from "./scripts/context.tg.ts";
 import { task } from "./scripts/task.tg.ts";
 
 export const metadata = { name: "tangram", run: "tangram" };
@@ -34,16 +34,6 @@ export const shell = async (...args: string[] | tg.Args<project.ShellArg>) => {
 		executable,
 	});
 };
-
-const packages = [
-	javascriptClient,
-	pythonClient,
-	javascript,
-	python,
-	releasePackage,
-	tests,
-	vscode,
-];
 
 /** Parse only leading build flags so the CLI receives the rest of its arguments unchanged. */
 const parse = (args: string[], run = false) => {
@@ -99,10 +89,7 @@ const scriptFiles =
 
 export const check = async (...args: string[]) => {
 	await checkRust(...args);
-	await Promise.all([
-		...packages.map((pkg) => pkg.check(...args)),
-		checkScripts(...args),
-	]);
+	await Promise.all(tasks.map((task) => task.check(...args)));
 };
 
 export const checkRust = async (...args: string[]) => {
@@ -128,10 +115,7 @@ const checkScripts = async (...args: string[]) => {
 
 export const format = async (...args: string[]) => {
 	await formatRust(...args);
-	await Promise.all([
-		...packages.map((pkg) => pkg.format(...args)),
-		formatScripts(...args),
-	]);
+	await Promise.all(tasks.map((task) => task.format(...args)));
 };
 
 export const formatRust = async (...args: string[]) => {
@@ -154,18 +138,21 @@ const formatScripts = async (...args: string[]) => {
 	);
 };
 
+const tasks = [
+	javascriptClient,
+	pythonClient,
+	javascript,
+	python,
+	releasePackage,
+	tests,
+	vscode,
+	{ check: checkScripts, format: formatScripts },
+];
+
 export const self = (...args: string[] | tg.Args<project.CliArg>) =>
 	flags(args) ? project.cli(parse(args)) : project.cli(...args);
 
-export const canary = async (...args: string[]) => {
-	const { cwd, env } = await context(".", args);
-	await tg.run({
-		args: ["scripts/canary.ts", ...args],
-		cwd,
-		env,
-		executable: "bun",
-	});
-};
+export const canary = script("bun", "scripts/canary.ts");
 
 export const clean = async () => {
 	await tg.run({
@@ -186,6 +173,8 @@ const cli = async (...args: string[]) => {
 	});
 };
 
+const bootstrapImage = script("nu", "scripts/image.nu");
+
 /** Build and load the container image. With `--bootstrap-and-monkey-patch [<image>]`, replace the CLI in the supplied or published image with a host Cargo build. */
 export const image = async (...args: string[]) => {
 	const index = args.indexOf("--bootstrap-and-monkey-patch");
@@ -196,7 +185,7 @@ export const image = async (...args: string[]) => {
 	if (base && !base.startsWith("--")) args[index] = "--base";
 	else args.splice(index, 1);
 	if (!args.includes("--bootstrap")) args.unshift("--bootstrap");
-	await nu("scripts/image.nu", args);
+	await bootstrapImage(...args);
 };
 
 export const imagePush = async (...flags: string[]) => {
@@ -211,7 +200,7 @@ export const imagePush = async (...flags: string[]) => {
 export const imagePublish = (...args: string[]) =>
 	release("image", "publish", ...args);
 
-export const install = (...args: string[]) => nu("scripts/install.nu", args);
+export const install = script("nu", "scripts/install.nu");
 
 export const test = async (...args: string[]) => {
 	const flags = args.filter((arg) => arg === "--bootstrap");

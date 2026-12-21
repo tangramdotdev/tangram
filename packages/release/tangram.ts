@@ -1,36 +1,21 @@
-import { context } from "../../scripts/context.tg.ts";
-import { task } from "../../scripts/task.tg.ts";
+import { context, packageTask, script } from "../../scripts/context.tg.ts";
 
 /** Release Tangram with `packages/release/src/release.ts`. Run `tg run .#release -- --help` for the arguments. */
-const release = async (...args: string[]) => {
-	const { cwd, env } = await context(".", args);
-	await tg.run({
-		args: ["packages/release/src/release.ts", ...args],
-		cwd,
-		env,
-		executable: "bun",
-	});
-};
+const release = script("bun", "packages/release/src/release.ts");
 
 export default release;
 
-export const check = async (...args: string[]) => {
-	const { cwd, env, js } = await context("packages/release", args);
-	await task(
-		"release",
-		"check",
-		tg.run`${js("tsc")} && ${js("oxlint")} src`.cwd(cwd).env(env),
-	);
-};
+export const check = packageTask(
+	"release",
+	"check",
+	(js) => tg.run`${js("tsc")} && ${js("oxlint")} src`,
+);
 
-export const format = async (...args: string[]) => {
-	const { cwd, env, js } = await context("packages/release", args);
-	await task(
-		"release",
-		"format",
-		tg.run`${js("oxfmt")} --write src`.cwd(cwd).env(env),
-	);
-};
+export const format = packageTask(
+	"release",
+	"format",
+	(js) => tg.run`${js("oxfmt")} --write src`,
+);
 
 /** Download the release's signing keys from the private key bucket with the authenticated cf CLI, and create or update their local Tangram secrets, which signing reads. */
 export const keys = async (...args: string[]) => {

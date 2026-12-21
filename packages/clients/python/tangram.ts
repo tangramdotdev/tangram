@@ -1,27 +1,17 @@
-import { context } from "../../../scripts/context.tg.ts";
-import { task } from "../../../scripts/task.tg.ts";
+import { context, packageTask } from "../../../scripts/context.tg.ts";
 
-export const check = async (...args: string[]) => {
-	const { cwd, env } = await context("packages/clients/python", args);
-	await task(
-		"clients/python",
-		"check",
-		tg.run`uv run --locked --package tangram python -m ruff check . && uv run --locked --package tangram ty check src && uv run --locked --package tangram python -X pycache_prefix=../../../target/pycache -m compileall -q src`
-			.cwd(cwd)
-			.env(env),
-	);
-};
+export const check = packageTask(
+	"clients/python",
+	"check",
+	() =>
+		tg.run`uv run --locked --package tangram python -m ruff check . && uv run --locked --package tangram ty check src && uv run --locked --package tangram python -X pycache_prefix=../../../target/pycache -m compileall -q src`,
+);
 
-export const format = async (...args: string[]) => {
-	const { cwd, env } = await context("packages/clients/python", args);
-	await task(
-		"clients/python",
-		"format",
-		tg.run`uv run --locked --package tangram python -m ruff format .`
-			.cwd(cwd)
-			.env(env),
-	);
-};
+export const format = packageTask(
+	"clients/python",
+	"format",
+	() => tg.run`uv run --locked --package tangram python -m ruff format .`,
+);
 
 export const test = async (...flags: string[]) => {
 	const { args, cwd, env } = await context("packages/clients/python", flags);
