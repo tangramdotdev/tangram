@@ -4,6 +4,7 @@ import type { Client } from "../client.ts";
 
 export namespace Read {
 	export type Arg = {
+		ancestors?: Array<tg.Object.Id>;
 		blob: tg.Blob.Id;
 	} & Read.Options;
 
@@ -58,6 +59,7 @@ export async function tryReadStream(
 		uri,
 		headers,
 	}).arg({
+		ancestors: arg.ancestors ?? [],
 		blob: arg.blob,
 		length: arg.length ?? null,
 		position: arg.position ?? null,

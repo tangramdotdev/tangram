@@ -32,6 +32,7 @@ async def try_get_object(
         "GET", f"/objects/{percent_encode(id)}", {"accept": "application/json"}
     ).arg(
         {
+            "ancestors": options.get("ancestors", []),
             "location": None if location is None else location_to_data_string(location),
             "metadata": False
             if options.get("metadata") is None

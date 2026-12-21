@@ -205,6 +205,10 @@ export class Blob {
 	): Promise<Uint8Array> {
 		let id = await this.store(client);
 		let arg: tg.Read.Arg = { blob: id, ...options };
+		let ancestors = this.#state.ancestors;
+		if (ancestors.length > 0) {
+			arg.ancestors = ancestors;
+		}
 
 		return await client.read(arg);
 	}

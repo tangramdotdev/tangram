@@ -8,11 +8,17 @@ use {
 	tangram_futures::task::Shared,
 };
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Debug)]
 pub struct State(Arc<RwLock<Inner>>);
 
 #[derive(derive_more::Debug)]
 struct Inner {
+	#[debug(ignore)]
+	ancestor: Option<Arc<Ancestor>>,
+
 	id: Option<tg::object::Id>,
 	#[debug(ignore)]
 	load: Option<Shared<tg::Result<Option<tg::object::Object>>>>,
@@ -20,6 +26,11 @@ struct Inner {
 	#[debug(ignore)]
 	store: Option<StoreTask>,
 	stored: bool,
+}
+
+struct Ancestor {
+	id: tg::object::Id,
+	parent: Option<Arc<Ancestor>>,
 }
 
 #[derive(Clone)]
@@ -41,6 +52,7 @@ impl State {
 		let object = object.map(Into::into);
 		let stored = id.is_some();
 		Self(Arc::new(RwLock::new(Inner {
+			ancestor: None,
 			id,
 			load: None,
 			object,
@@ -52,6 +64,7 @@ impl State {
 	#[must_use]
 	pub fn with_id(id: impl Into<tg::object::Id>) -> Self {
 		Self(Arc::new(RwLock::new(Inner {
+			ancestor: None,
 			id: Some(id.into()),
 			load: None,
 			object: None,
@@ -63,12 +76,26 @@ impl State {
 	#[must_use]
 	pub fn with_object(object: impl Into<tg::object::Object>) -> Self {
 		Self(Arc::new(RwLock::new(Inner {
+			ancestor: None,
 			id: None,
 			load: None,
 			object: Some(object.into()),
 			store: None,
 			stored: false,
 		})))
+	}
+
+	#[must_use]
+	pub(crate) fn ancestors(&self) -> Vec<tg::object::Id> {
+		let ancestor = self.0.read().unwrap().ancestor.clone();
+		let mut node = ancestor.as_deref();
+		let mut ids = Vec::new();
+		while let Some(ancestor) = node {
+			ids.push(ancestor.id.clone());
+			node = ancestor.parent.as_deref();
+		}
+		ids.reverse();
+		ids
 	}
 
 	#[must_use]
@@ -322,12 +349,15 @@ impl State {
 		&self,
 		instance: I,
 		id: tg::object::Id,
-		arg: tg::object::get::Arg,
+		mut arg: tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::Object>>
 	where
 		I: tg::Instance,
 	{
 		// Load the object.
+		if arg.ancestors.is_empty() {
+			arg.ancestors = self.ancestors();
+		}
 		let Some(output) = instance.try_get_object(&id, arg).await? else {
 			return Ok(None);
 		};
@@ -335,11 +365,23 @@ impl State {
 		// Deserialize the object.
 		let data = tg::object::Data::deserialize(id.kind(), output.bytes)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
-		let object = tg::object::Object::try_from_data(data)?;
+		let object = self.decode(id, data)?;
 
 		self.0.write().unwrap().object.replace(object.clone());
 
 		Ok(Some(object))
+	}
+
+	fn decode(&self, id: tg::object::Id, data: tg::object::Data) -> tg::Result<tg::object::Object> {
+		let object = tg::object::Object::try_from_data(data)?;
+		let ancestor = Arc::new(Ancestor {
+			id,
+			parent: self.0.read().unwrap().ancestor.clone(),
+		});
+		for child in object.children() {
+			child.state().0.write().unwrap().ancestor = Some(ancestor.clone());
+		}
+		Ok(object)
 	}
 
 	fn spawn_load_task_cleanup(&self, mut task: Shared<tg::Result<Option<tg::object::Object>>>) {

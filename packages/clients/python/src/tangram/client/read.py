@@ -15,6 +15,7 @@ from tangram.http import Request, Stream
 
 
 class KeywordOptions(TypedDict, total=False):
+    ancestors: list[str]
     length: int | None
     position: int | str | None
     size: int | None
@@ -32,6 +33,7 @@ class Read:
         size: NotRequired[int | None]
 
     class Arg(Options):
+        ancestors: NotRequired[list[str]]
         blob: str
 
     class Event:
@@ -76,6 +78,7 @@ async def try_read_stream(
     }
     request = Request("GET", "/read", {"accept": "application/octet-stream"}).arg(
         {
+            "ancestors": arg_.get("ancestors", []),
             "blob": arg_["blob"],
             "length": arg_.get("length"),
             "position": arg_.get("position"),

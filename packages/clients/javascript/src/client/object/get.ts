@@ -29,6 +29,7 @@ export async function tryGetObject(
 		uri,
 		headers,
 	}).arg({
+		ancestors: arg?.ancestors ?? [],
 		location:
 			arg?.location === undefined || arg.location === null
 				? null

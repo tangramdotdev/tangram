@@ -196,6 +196,7 @@ class Blob(Object):
         id_ = await self.store(client)
         return await client.read(
             id_,
+            ancestors=self._ancestors(),
             position=options.get("position"),
             length=options.get("length"),
             size=options.get("size"),
