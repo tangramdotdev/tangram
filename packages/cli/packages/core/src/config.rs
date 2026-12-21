@@ -584,6 +584,9 @@ pub struct VerificationPermissions {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub initial: Option<BoolOr<PermissionSearches>>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_ancestors: Option<usize>,
 }
 
 #[serde_as]

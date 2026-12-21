@@ -32,6 +32,7 @@ pub struct State {
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct TaskKey {
+	ancestors: Vec<tg::object::Id>,
 	availability: bool,
 	id: tg::object::Id,
 	location: tg::Location,
@@ -200,8 +201,16 @@ impl tangram_server_core::object::Component for Component {
 		metadata: bool,
 		availability: bool,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>> {
-		self.try_get_object_local(session, id, metadata, availability, None, true)
-			.boxed()
+		async move {
+			let arg = tg::object::get::Arg {
+				availability,
+				metadata,
+				..Default::default()
+			};
+			self.try_get_object_local(session, id, &arg, None, true)
+				.await
+		}
+		.boxed()
 	}
 
 	fn try_get_object_metadata<'a>(
@@ -221,8 +230,16 @@ impl tangram_server_core::object::Component for Component {
 		metadata: bool,
 		availability: bool,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>> {
-		self.try_get_object_regions(session, id, regions, metadata, availability)
-			.boxed()
+		async move {
+			let arg = tg::object::get::Arg {
+				availability,
+				metadata,
+				..Default::default()
+			};
+			self.try_get_object_regions(session, id, regions, &arg)
+				.await
+		}
+		.boxed()
 	}
 
 	fn try_get_object_remotes<'a>(
@@ -233,8 +250,16 @@ impl tangram_server_core::object::Component for Component {
 		metadata: bool,
 		availability: bool,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>> {
-		self.try_get_object_remotes(session, id, remotes, metadata, availability)
-			.boxed()
+		async move {
+			let arg = tg::object::get::Arg {
+				availability,
+				metadata,
+				..Default::default()
+			};
+			self.try_get_object_remotes(session, id, remotes, &arg)
+				.await
+		}
+		.boxed()
 	}
 
 	fn try_touch_object<'a>(

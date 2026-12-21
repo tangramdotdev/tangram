@@ -247,6 +247,7 @@ pub struct VerificationPermissions {
 	pub delay: Duration,
 	pub final_: PermissionSearches,
 	pub initial: PermissionSearches,
+	pub max_ancestors: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2026,6 +2027,7 @@ impl Default for VerificationPermissions {
 			delay: Duration::from_millis(10),
 			final_: PermissionSearches::default(),
 			initial: permission_initial_default(),
+			max_ancestors: 64,
 		}
 	}
 }

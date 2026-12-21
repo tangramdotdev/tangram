@@ -889,6 +889,7 @@ impl Inner {
 
 		// Read through the client.
 		let arg = tg::read::Arg {
+			ancestors: Vec::new(),
 			blob: blob.clone(),
 			options: tg::read::Options {
 				length: Some(length),

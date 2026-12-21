@@ -502,6 +502,9 @@ fn resolve_verification_permissions(
 	if let Some(source) = source.initial {
 		target.initial = resolve_permission_searches_bool_or(source, target.initial)?;
 	}
+	if let Some(max_ancestors) = source.max_ancestors {
+		target.max_ancestors = max_ancestors;
+	}
 
 	Ok(target)
 }
@@ -3219,6 +3222,7 @@ mod tests {
 			"verification": {
 				"permissions": {
 					"delay": 0.025,
+					"max_ancestors": 7,
 					"final": {
 						"ancestor": { "max_edges": 2 },
 						"descendant": { "max_edges": 3 },
@@ -3231,6 +3235,7 @@ mod tests {
 		.unwrap();
 		let target = resolve_server_config(&source).unwrap();
 		let verification = target.verification;
+		assert_eq!(verification.permissions.max_ancestors, 7);
 		assert_eq!(verification.permissions.final_.ancestor.max_edges, 2);
 		assert_eq!(verification.permissions.final_.descendant.max_edges, 3);
 		assert_eq!(verification.permissions.final_.subtree.max_objects, 4);

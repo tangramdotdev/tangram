@@ -38,8 +38,12 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		arg: tg::object::get::Arg,
+		mut arg: tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
+		if arg.ancestors.len() > session.server.config.verification.permissions.max_ancestors {
+			arg.ancestors.clear();
+		}
+
 		let locations = session
 			.locations(arg.location.as_ref())
 			.await
@@ -56,14 +60,7 @@ impl Component {
 		};
 		if current
 			&& let Some(output) = self
-				.try_get_object_local(
-					session,
-					id,
-					arg.metadata,
-					arg.availability,
-					node.clone(),
-					false,
-				)
+				.try_get_object_local(session, id, &arg, node.clone(), false)
 				.await?
 		{
 			return Ok(Some(output));
@@ -74,34 +71,22 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_object_local(session, id, arg.metadata, arg.availability, node, true)
+			self.try_get_object_local(session, id, &arg, node, true)
 				.await
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
 				&& let Some(output) = self
-					.try_get_object_regions(
-						session,
-						id,
-						&local.regions,
-						arg.metadata,
-						arg.availability,
-					)
+					.try_get_object_regions(session, id, &local.regions, &arg)
 					.await
 					.map_err(
 						|error| tg::error!(!error, %id, "failed to get the object from another region"),
 					)? {
 				return Ok(Some(output));
 			}
-			self.try_get_object_remotes(
-				session,
-				id,
-				&locations.remotes,
-				arg.metadata,
-				arg.availability,
-			)
-			.await
-			.map_err(|error| tg::error!(!error, %id, "failed to get the object from a remote"))
+			self.try_get_object_remotes(session, id, &locations.remotes, &arg)
+				.await
+				.map_err(|error| tg::error!(!error, %id, "failed to get the object from a remote"))
 		};
 		let output = await_first_found_of_local_regions_remotes_futures(
 			local_future,
@@ -117,8 +102,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		metadata: bool,
-		availability: bool,
+		arg: &tg::object::get::Arg,
 		node: Option<tg::object::get::Output>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::object::get::Output>> {
@@ -130,6 +114,7 @@ impl Component {
 		let authorization = session
 			.verify(
 				tangram_server_core::verify::Arg::object_read(resource.clone())
+					.ancestors(arg.ancestors.clone())
 					.search(exhaustive)
 					.syncs(exhaustive),
 			)
@@ -160,6 +145,7 @@ impl Component {
 					tangram_server_core::verify::Arg::new(resource)
 						.required(permissions)
 						.storage(storage)
+						.ancestors(arg.ancestors.clone())
 						.search(exhaustive)
 						.syncs(exhaustive),
 				)
@@ -181,7 +167,14 @@ impl Component {
 			return Ok(None);
 		};
 		let output = self
-			.create_object_get_output(session, id, metadata, availability, authorization, output)
+			.create_object_get_output(
+				session,
+				id,
+				arg.metadata,
+				arg.availability,
+				authorization,
+				output,
+			)
 			.await?;
 
 		Ok(Some(output))
@@ -334,12 +327,11 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		regions: &[String],
-		metadata: bool,
-		availability: bool,
+		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| self.try_get_object_region(session, id, region, metadata, availability))
+			.map(|region| self.try_get_object_region(session, id, region, arg))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -368,14 +360,13 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		region: &str,
-		metadata: bool,
-		availability: bool,
+		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
 		});
 		let Some(output) = self
-			.try_get_object_location(session, id, location, metadata, availability)
+			.try_get_object_location(session, id, location, arg)
 			.await
 			.map_err(
 				|error| tg::error!(!error, %id, region = %region, "failed to get the object"),
@@ -391,12 +382,11 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		remotes: &[tangram_server_core::location::Remote],
-		metadata: bool,
-		availability: bool,
+		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| self.try_get_object_remote(session, id, remote, metadata, availability))
+			.map(|remote| self.try_get_object_remote(session, id, remote, arg))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -425,15 +415,14 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		remote: &tangram_server_core::location::Remote,
-		metadata: bool,
-		availability: bool,
+		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let location = tg::Location::Remote(tg::location::Remote {
 			name: remote.name.clone(),
 			region: None,
 		});
 		let Some(output) = self
-			.try_get_object_location(session, id, location, metadata, availability)
+			.try_get_object_location(session, id, location, arg)
 			.await
 			.map_err(|error| {
 				tg::error!(
@@ -454,14 +443,14 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		location: tg::Location,
-		metadata: bool,
-		availability: bool,
+		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let key = crate::TaskKey {
-			availability,
+			ancestors: arg.ancestors.clone(),
+			availability: arg.availability,
 			id: id.clone(),
 			location,
-			metadata,
+			metadata: arg.metadata,
 			principal: session.context.principal.clone(),
 		};
 		self.try_get_object_from_location_task(session, key).await
@@ -492,6 +481,7 @@ impl Component {
 		key: crate::TaskKey,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let crate::TaskKey {
+			ancestors,
 			availability,
 			id,
 			location,
@@ -516,6 +506,7 @@ impl Component {
 					region: Some(region.to_owned()),
 				});
 				let arg = tg::object::get::Arg {
+					ancestors,
 					availability,
 					location: Some(location.into()),
 					metadata,
@@ -540,6 +531,7 @@ impl Component {
 						)
 					})?;
 				let arg = tg::object::get::Arg {
+					ancestors,
 					availability,
 					location: Some(remote.region.as_deref().map_or_else(
 						|| tg::Location::Local(tg::location::Local::default()).into(),
