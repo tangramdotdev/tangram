@@ -11,7 +11,7 @@ let config = {
 	secrets: { keys: [{ id: a, path: ($keys | path join a) }] },
 }
 let local = server spawn --busybox --config $config
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 tg --token $alice.token group create team
 "old" | tg --token $alice.token secret create team/old | ignore
 assert equal (tg --token $alice.token secret read team/old) "old" "an encrypted secret should be read"

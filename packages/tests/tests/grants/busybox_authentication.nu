@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A user can build a package that depends on busybox under authentication.
 
 let local = server spawn --busybox --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
 let path = artifact {
 	tangram.ts: '

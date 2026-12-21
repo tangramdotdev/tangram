@@ -15,9 +15,6 @@ pub struct Args {
 	#[usage(long)]
 	pub limit: Option<u64>,
 
-	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
 	#[usage(long)]
 	pub principal: Option<tg::principal::Selector>,
 
@@ -46,12 +43,12 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	.map_err(|error| tg::error!(!error, "failed to list the remotes"))?;
 
 	// Print the output.
-	args.output.apply_list(&mut args.print, &output)?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	cli.print_resources(&output.items, args.print, &["id"])
 		.await?;
-	if !args.output.verbose
-		&& let Some(cursor) = output.cursor
-	{
+	if let Some(cursor) = output.cursor {
 		cli.print_info_message(&format!("Next cursor: {cursor}"));
 	}
 	Ok(())

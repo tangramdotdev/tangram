@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
 let output = with-env { TANGRAM_QUIET: "false" } { tg --token $alice.token user get $alice.user.id | complete }
 success $output

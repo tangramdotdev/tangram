@@ -16,11 +16,11 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner]
 	runner: { id: $created.data.id, remote: default, token: $created.token.token }
 }
-let reader = tg --url $remote.url login --verbose --name reader | from json
+let reader = tg --url $remote.url login --raw --name reader | from json
 let output_watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.started | from json | get watch
 let path = artifact { tangram.ts: 'export default () => tg.file("control-sync-output");' }
 let id = checkin push $remote $path --token $root
-let spawned = tg --url $remote.url --token $root build --detach --verbose $id | from json
+let spawned = tg --url $remote.url --token $root build --detach --raw $id | from json
 let process = $spawned.process | referent node
 tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $output_watch | ignore
 tg --url $remote.url --token $root wait $process | ignore

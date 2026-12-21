@@ -5,8 +5,8 @@ let local = server spawn --name local --config {
 	authentication: { users: { providers: { insecure: true } } },
 	runner: { process_state_ttl: 60, sandbox_state_ttl: 60 },
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let sandbox = tg --url $local.url --token $alice.token sandbox create --no-network | referent node
 let other = tg --url $local.url --token $alice.token sandbox create --no-network | referent node
 let path = artifact { tangram.ts: 'export default () => tg.file("sandbox-read");' }

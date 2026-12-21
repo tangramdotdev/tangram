@@ -7,9 +7,6 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
@@ -31,7 +28,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let output = client.create_organization(arg).await.map_err(
 		|error| tg::error!(!error, specifier = %args.specifier, "failed to create the organization"),
 	)?;
-	args.output.apply(&mut args.print, &output)?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	cli.print_record(&output.data, args.print).await?;
 	Ok(())
 }

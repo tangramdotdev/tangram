@@ -4,9 +4,9 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let dave = tg login --verbose --name dave | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let dave = tg login --raw --name dave | from json
 
 tg --token $alice.token group create team
 tg --token $alice.token group members add team $bob.user.id
@@ -19,7 +19,7 @@ let process = tg --token $alice.token run --wait --network=true --detach --group
 # Dave can read the process through read on the team but cannot signal it.
 success (tg --token $dave.token get $process | complete) "read on the group should allow reading its process"
 failure (tg --token $dave.token process signal $process --signal KILL | complete) "read on the group must not allow signaling its process"
-let status = tg --token $alice.token process status $process | from json | get 0
+let status = tg --token $alice.token process status $process | from json | get status | get 0
 assert ($status == "started") "Dave's signal must not have terminated the process"
 
 # Bob, a member with write on the team, can signal the process.

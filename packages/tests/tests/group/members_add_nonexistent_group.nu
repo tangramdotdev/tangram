@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
 let output = tg --token $alice.token group members add ghost $alice.user.id | complete
 failure $output "adding a member to a nonexistent group should fail"

@@ -21,13 +21,13 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 	process: { permission_ttl: 60 }
 	runner: { process_state_ttl: 60, sandbox_state_ttl: 60 }
 }
-let reader = tg login --verbose --name reader | from json
-let stranger = tg login --verbose --name stranger | from json
+let reader = tg login --raw --name reader | from json
+let stranger = tg login --raw --name stranger | from json
 let path = artifact {
 	tangram.ts: 'export default async () => await tg.build(child); export function child() { return tg.file("runner-output"); }'
 }
 let retention = tg --token $root checkpoint watch runner.process.control.linger.finished | from json | get watch
-let spawned = tg --token $root build --detach --verbose $path | from json
+let spawned = tg --token $root build --detach --raw $path | from json
 let process = $spawned.process | referent node
 tg --token $root wait $process | ignore
 tg --token $root index

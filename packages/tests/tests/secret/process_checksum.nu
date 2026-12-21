@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A wrong checksum fails the process, and a process must read a secret with a checksum unless its sandbox has network access.
 
 let local = server spawn --busybox --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 tg --token $alice.token group create team
 "s3cr3t" | tg --token $alice.token secret create team/key | ignore
 let wrong = $"sha256:("other" | hash sha256)"

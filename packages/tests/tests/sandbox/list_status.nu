@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let sandbox = tg sandbox create --no-network --ttl 5m | referent node
+let sandbox = tg sandbox create --no-network --ttl 5m --raw | from json | get data.id
 tg index
 
 # The started sandbox is listed by default.
@@ -21,8 +21,9 @@ let table = tg sandbox list --columns id,boot --table
 assert equal ($table | lines | get 3 | split row "│" | get 2 | str trim) "0"
 let plain = tg sandbox get $sandbox --json | from json
 assert equal $plain.id $sandbox
-let verbose = tg get $sandbox --verbose --fields status,id,boot,time_to_live --json | from json
-assert equal $verbose.data $fields
+let response = tg get $sandbox --raw | from json
+assert equal $response.data $plain
+assert equal (tg sandbox status $sandbox --raw | from json) started
 let rows = tg sandbox list --columns status,id,boot,time_to_live --json | from json
 assert equal ($rows | where id == $sandbox | first) $fields
 assert equal (tg get $sandbox --fields status,id,boot,time_to_live --json | from json) $fields

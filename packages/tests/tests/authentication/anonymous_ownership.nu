@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Anonymous ownership allows public administration of new names and preserves other users' permissions.
 
 let local = server spawn --config { authentication: { anonymous_ownership: true, users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 tg --token $alice.token group create private
 tg --token $alice.token index
 let config = mktemp

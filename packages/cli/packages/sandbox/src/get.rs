@@ -11,9 +11,6 @@ pub struct Args {
 	pub locations: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
@@ -45,7 +42,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, sandbox = %id, "failed to get the sandbox"))?
 		.ok_or_else(|| tg::error!(sandbox = %id, "failed to find the sandbox"))?;
-	args.output.apply(&mut args.print, output.as_ref())?;
+	if args.print.raw {
+		return Cli::print_raw(output.as_ref()).await;
+	}
 	cli.print_record(&output.data, args.print).await?;
 	Ok(())
 }

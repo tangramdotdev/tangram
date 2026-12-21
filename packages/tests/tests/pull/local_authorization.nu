@@ -7,8 +7,8 @@ let local = server spawn --now 2026-01-01T00:00:00Z --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	object: { permission_ttl: 3600 },
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let object = tg --token $alice.token put 'tg.file("local private object")' | str trim
 let id = $object | referent node
 failure (tg --token $bob.token pull $id | complete)

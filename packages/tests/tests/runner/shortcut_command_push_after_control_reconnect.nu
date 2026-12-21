@@ -15,7 +15,7 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
@@ -32,7 +32,7 @@ let path = artifact {
 let push_watch = tg --url $runner.url checkpoint watch runner.process.command.sync.started | from json | get watch
 let pushed_watch = tg --url $runner.url checkpoint watch runner.process.command.sync.finished | from json | get watch
 let started_watch = tg --url $runner.url checkpoint watch runner.process.control.start.succeeded | from json | get watch
-let spawned = tg --url $local.url build --remote --detach --verbose $path | from json
+let spawned = tg --url $local.url build --remote --detach --raw $path | from json
 let process = $spawned.process | split row '?' | first
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.command.sync.started $push_watch | complete) "the child's command push should start"
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.start.succeeded $started_watch | complete) "the child's control connection should start"

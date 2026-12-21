@@ -28,7 +28,10 @@ pub async fn print_build_output(
 	options: &Options,
 	output: tg::Value,
 ) -> tg::Result<()> {
-	if options.detach && !options.verbose {
+	if options.print.raw {
+		return Ok(());
+	}
+	if options.detach {
 		let string = output
 			.try_unwrap_string()
 			.ok()
@@ -37,10 +40,7 @@ pub async fn print_build_output(
 			.parse::<tg::Referent<tg::Either<u32, tg::process::Id>>>()
 			.map_err(|error| tg::error!(!error, "failed to parse the process referent"))?;
 		Cli::print_referent(&referent, &options.print)?;
-	} else if (options.detach && options.verbose)
-		|| !output.is_null()
-		|| options.print.format().is_some()
-	{
+	} else if !output.is_null() || options.print.format().is_some() {
 		cli.print_value(&output, options.print.clone(), None)
 			.await?;
 	}

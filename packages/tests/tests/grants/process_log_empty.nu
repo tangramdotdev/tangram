@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 let path = artifact { tangram.ts: 'export default function () {}' }
 let referent = tg --token $alice.token build --detach $path

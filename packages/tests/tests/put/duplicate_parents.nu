@@ -11,7 +11,7 @@ let local = server spawn --name local --config {
 		}
 	}
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 for reverse in [false true] {
 	let file = tg --token $root_token put (['tg.file("duplicate parent ' ($reverse | into string) '")'] | str join) | referent node
 	tg --token $root_token grant $alice.user.id object_subtree $file

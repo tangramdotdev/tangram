@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A secret is created, read, written, and deleted through the CLI, its checksum is the checksum of its value, and getting it prints neither its value nor its checksum.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 tg --token $alice.token group create team
 
 # Create the secret and check that the printed checksum is the value's checksum.

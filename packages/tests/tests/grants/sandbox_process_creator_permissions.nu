@@ -2,9 +2,9 @@ use ../../util/test.nu *
 
 # Both the process creator and the process owner receive parent authority.
 let local = server spawn --name local --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let carol = tg login --verbose --name carol | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let carol = tg login --raw --name carol | from json
 let sandbox = tg --token $alice.token sandbox create | referent node
 tg --token $alice.token grant $bob.user.id parent $sandbox
 let path = artifact { tangram.ts: 'export default () => tg.file("creator-access");' }

@@ -16,7 +16,7 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
@@ -45,7 +45,7 @@ checkpoint wait $finished | ignore
 success (tg --url $remote.url --token $alice.token object get --bytes $output | complete) 'Alice should be able to read her output by ID'
 
 # The output stays private before and after indexing.
-let bob = tg --url $remote.url login --verbose --name bob | from json
+let bob = tg --url $remote.url login --raw --name bob | from json
 failure (tg --url $remote.url --token $bob.token object get --bytes $output | complete) 'the id alone must not authorize the read'
 checkpoint unwatch $finished
 tg --url $remote.url --token $root_token index

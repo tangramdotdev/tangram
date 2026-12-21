@@ -26,9 +26,6 @@ pub struct Options {
 	pub metadata: bool,
 
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
 
@@ -51,7 +48,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 pub async fn run_inner(
 	cli: &mut Cli,
 	process: tg::Referent<tg::process::Id>,
-	mut options: Options,
+	options: Options,
 ) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let id = process.node.clone();
@@ -66,20 +63,19 @@ pub async fn run_inner(
 		.get_with_instance(&client, options_)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the process"))?;
-	options.output.apply(&mut options.print, &output)?;
-	if !options.output.verbose {
-		if let Some(metadata) = &output.metadata {
-			let metadata = serde_json::to_string(metadata)
-				.map_err(|error| tg::error!(!error, "failed to serialize the metadata"))?;
-			cli.print_info_message(&metadata);
-		}
-		if let Some(availability) = &output.availability {
-			let availability = serde_json::to_string(availability)
-				.map_err(|error| tg::error!(!error, "failed to serialize the availability"))?;
-			cli.print_info_message(&availability);
-		}
+	if options.print.raw {
+		return Cli::print_raw(&output).await;
 	}
-	cli.print_record_with(&output.data, options.print, &output)
-		.await?;
+	if let Some(metadata) = &output.metadata {
+		let metadata = serde_json::to_string(metadata)
+			.map_err(|error| tg::error!(!error, "failed to serialize the metadata"))?;
+		cli.print_info_message(&metadata);
+	}
+	if let Some(availability) = &output.availability {
+		let availability = serde_json::to_string(availability)
+			.map_err(|error| tg::error!(!error, "failed to serialize the availability"))?;
+		cli.print_info_message(&availability);
+	}
+	cli.print_record(&output.data, options.print).await?;
 	Ok(())
 }

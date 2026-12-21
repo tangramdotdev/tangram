@@ -11,7 +11,7 @@ let target_path = artifact {
 		}
 	'
 }
-let target = tg build --detach --verbose $target_path | from json
+let target = tg build --detach --raw $target_path | from json
 
 let path = artifact {
 	tangram.ts: '

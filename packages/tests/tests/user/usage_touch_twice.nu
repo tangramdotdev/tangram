@@ -7,8 +7,8 @@ let local = server spawn --config {
 	object: { ttt: 0 },
 	usage: true,
 }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 # Alice stores a directory with a file and grants Eve access.
 let referent = tg --token $alice.token put 'tg.directory({ "file": tg.file("hello") })' | str trim

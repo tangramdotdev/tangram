@@ -7,10 +7,10 @@ let remote_ids = 1..2 | each { tg --url $remote.url sandbox create --local | ref
 tg --url $local.url index
 tg --url $remote.url index
 let expected = $local_ids | append $remote_ids | sort
-let all = tg --url $local.url sandbox list --all --limit 1 --verbose | from json
+let all = tg --url $local.url sandbox list --all --limit 1 --raw | from json
 assert equal $all.items.data.id $expected
 assert equal ($all | get --optional cursor) null
-let first = tg --url $local.url sandbox list --limit 1 --verbose | from json
+let first = tg --url $local.url sandbox list --limit 1 --raw | from json
 assert equal $first.items.data.id ($expected | first 1)
 let remaining = tg --url $local.url sandbox list --cursor $first.cursor --limit 2 --all | from json
 assert equal $remaining.id ($expected | skip 1)

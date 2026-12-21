@@ -22,7 +22,7 @@ let path = artifact {
 
 # Hold the waiter before execution while it borrows the parent's capacity.
 let start = checkpoint watch runner.process.start
-let root = tg build --detach --verbose $path | from json | get process
+let root = tg build --detach --raw $path | from json | get process
 let enqueued = checkpoint watch scheduler.sandbox.enqueued
 checkpoint pass $start | ignore
 checkpoint pass $enqueued | ignore

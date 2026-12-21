@@ -9,7 +9,7 @@ let local = server spawn --config {
 	http: { request_timeout: 2 },
 	messenger: { kind: nats, url: $nats.url },
 }
-let users = [alice bob carol] | each { |name| tg --token $root login --verbose --name $name | from json }
+let users = [alice bob carol] | each { |name| tg --token $root login --raw --name $name | from json }
 for user in $users {
 	assert equal (tg --token $user.token whoami) $user.user.id
 }

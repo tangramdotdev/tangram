@@ -9,7 +9,7 @@ let remote = server spawn --name remote --now '2026-01-01T00:00:00Z' --config {
 	process: { permission_ttl: 60 }
 	scheduler: { runner_ttl: 300 }
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	remotes: { default: { url: $remote.url, token: $alice.token } },
 }

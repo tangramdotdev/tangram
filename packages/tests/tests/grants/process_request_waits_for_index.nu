@@ -24,7 +24,7 @@ let runner = server spawn --name runner --config {
 }
 
 # Create user credentials and spawn the local server.
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
@@ -71,7 +71,7 @@ success $output "the runner must return process data before indexing completes"
 assert equal ($output.stdout | from json | get status) started
 let output = timeout 5s tg --url $runner.url process status --remote $process | complete
 success $output "the runner must return process status before indexing completes"
-assert equal ($output.stdout | from json) [started]
+assert equal ($output.stdout | from json | get status) [started]
 let output = timeout 5s tg --url $runner.url process children --remote $process | complete
 success $output "the runner must return process children before indexing completes"
 assert equal ($output.stdout | from json) []

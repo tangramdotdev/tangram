@@ -22,9 +22,9 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 	object: { permission_ttl: 60 }
 	scheduler: { runner_ttl: 300 }
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let reader = tg login --verbose --name reader | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let reader = tg login --raw --name reader | from json
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let command = tg --token $root put 'tg.command({"executable":"/bin/true","host":"x86_64-linux"})' | referent node
 let subtree = tg --token $root put 'tg.file("subtree grant")' | referent node

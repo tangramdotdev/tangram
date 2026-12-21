@@ -3,14 +3,14 @@ use ../../util/test.nu *
 # A server with no token for its remote gets a cache hit on the remote's public process and a cache miss on its private process.
 
 let remote = server spawn --name remote --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 
 # Alice builds a public process and a private process on the remote.
 let public_path = artifact { tangram.ts: 'export default function () { return "public"; }' }
-let public = tg --url $remote.url --token $alice.token build --detach --verbose --public $public_path | from json
+let public = tg --url $remote.url --token $alice.token build --detach --raw --public $public_path | from json
 tg --url $remote.url --token $alice.token wait $public.process | ignore
 let private_path = artifact { tangram.ts: 'export default function () { return "private"; }' }
-let private = tg --url $remote.url --token $alice.token build --detach --verbose $private_path | from json
+let private = tg --url $remote.url --token $alice.token build --detach --raw $private_path | from json
 tg --url $remote.url --token $alice.token wait $private.process | ignore
 tg --url $remote.url --token $alice.token index
 

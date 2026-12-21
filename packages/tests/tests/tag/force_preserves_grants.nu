@@ -5,8 +5,8 @@ use ../../util/test.nu *
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let old_target = tg --token $alice.token put 'tg.file("old")' | referent node
 tg --token $alice.token tag put shared $old_target
 let tag = tg --token $alice.token tag get shared | from json

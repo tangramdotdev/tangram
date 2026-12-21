@@ -10,9 +10,9 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 	scheduler: { runner_ttl: 300 }
 	sync: { permission_ttl: 60 }
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let reader = tg login --verbose --name reader | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let reader = tg login --raw --name reader | from json
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let directory = tg --token $alice.token put 'tg.directory({"file":tg.file("fast")})' | referent node
 tg --token $root_token index

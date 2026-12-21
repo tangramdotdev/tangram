@@ -4,8 +4,8 @@ let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } },
 	authorization: { objects: false, processes: false },
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 # Bob can read the file by ID while Alice's tag remains private.
 let file = tg --token $alice.token put 'tg.file("hello")' | referent node

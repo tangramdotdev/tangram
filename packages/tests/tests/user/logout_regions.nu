@@ -8,7 +8,7 @@ let common = {
 let instance = instance --cloud --primary-region b --regions [{ name: a }, { name: b }] --config $common
 let region_a = server spawn --instance $instance --region a --name region-a --url (instance region url $instance a)
 let region_b = server spawn --instance $instance --region b --name region-b --url (instance region url $instance b)
-let alice = tg --url $region_b.url login --verbose --name alice | from json
+let alice = tg --url $region_b.url login --raw --name alice | from json
 
 assert equal (tg --url $region_a.url whoami --location='local(b)') $alice.user.id
 tg --url $region_a.url logout --location='local(b)'

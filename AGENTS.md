@@ -36,7 +36,7 @@ Run `tg run .#format -- --bootstrap` to format all code when you complete change
 
 ## CLI tables
 
-Use `Table::record` for a single item and `Table::new` or `print_stream` for a list. Put ID first when present and alphabetize the remaining labels. Declare selectable properties in `tangram_cli_core::print::selection` using serialized names. Preserve the exact order of `--fields` and `--columns`, including ID, in tables and JSON. Build tables directly from typed client values, including meaningful defaults. Use Serde for JSON, preserving explicit nulls and omitting skipped fields. Keep selection generic and independent of formatting. Use `--all-columns` to request every column. Use `--verbose` to retain the client response around the selected data. Keep pagination (`--all`) independent of selection.
+Use `Table::record` for a single item and `Table::new` or `print_stream` for a list. Put ID first when present and alphabetize the remaining labels. Declare selectable properties in `tangram_cli_core::print::selection` using serialized names. Preserve the exact order of `--fields` and `--columns`, including ID, in tables and JSON. Build tables directly from typed client values, including meaningful defaults. Use Serde for JSON, preserving explicit nulls and omitting skipped fields. Keep selection generic and independent of formatting. Use `--all-columns` to request every column. Use `--raw` to print the complete client response as JSON, with one line per stream item. Reject formatting and selection flags with `--raw`. Keep pagination (`--all`) independent of selection.
 
 ## Testing
 

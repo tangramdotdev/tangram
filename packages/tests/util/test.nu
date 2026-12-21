@@ -662,7 +662,7 @@ export def --env "server spawn" [
 		';
 		$source | save ($path | path join 'tangram.ts')
 		if ($config.authentication?.users?.providers?.insecure? | default false) {
-			let alice = tg -c ($config_path) login --verbose --name alice | from json
+			let alice = tg -c ($config_path) login --raw --name alice | from json
 			tg -c ($config_path) --token ($alice.token) tag 'busybox' $path
 			tg -c ($config_path) --token ($alice.token) grant public tag_read 'busybox'
 		} else {

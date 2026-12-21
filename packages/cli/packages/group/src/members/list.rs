@@ -28,9 +28,6 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(flatten)]
@@ -55,7 +52,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	.map_err(|error| tg::error!(!error, "failed to list the group members"))?;
 
 	// Print the output.
-	args.output.apply_list(&mut args.print, &output)?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	cli.print_table(&output.items, args.print, |items| {
 		let mut table = Table::new(["Member"]);
 		for member in items {
@@ -64,9 +63,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		Ok(table)
 	})
 	.await?;
-	if !args.output.verbose
-		&& let Some(cursor) = output.cursor
-	{
+	if let Some(cursor) = output.cursor {
 		cli.print_info_message(&format!("Next cursor: {cursor}"));
 	}
 	Ok(())

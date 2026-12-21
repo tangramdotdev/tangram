@@ -4,15 +4,15 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let eve = tg login --raw --name eve | from json
 
 tg --token $alice.token group create team
 tg --token $alice.token grant $bob.user.id write team
 
 let parent_path = artifact { tangram.ts: 'export default async () => { console.log(tg.process.env.TANGRAM_TOKEN); await tg.sleep(30); }' }
-let parent = tg --token $alice.token run --network=true --detach --verbose --owner team $parent_path | from json
+let parent = tg --token $alice.token run --network=true --detach --raw --owner team $parent_path | from json
 timeout 30s tg --token $alice.token log --no-timeout --length 1 $parent.process | ignore
 let token = tg --token $alice.token log $parent.process | str trim
 
@@ -31,5 +31,5 @@ tg --token $alice.token grant $eve.user.id process_parent $parent.process
 success (tg --token $eve.token process signal $child --signal KILL | complete) "an explicit parent grant should permit signaling a descendant process"
 
 tg --token $alice.token process wait $child | complete | ignore
-assert equal (tg --token $alice.token process status $child | from json | get 0) "finished" "the child should finish after Eve signals it"
+assert equal (tg --token $alice.token process status $child | from json | get status | get 0) "finished" "the child should finish after Eve signals it"
 tg --token $alice.token process signal $parent.process --signal KILL | complete | ignore

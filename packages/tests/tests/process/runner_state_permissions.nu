@@ -9,21 +9,21 @@ let local = server spawn --config {
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	scheduler: { durable: true },
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let carol = tg login --verbose --name carol | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let carol = tg login --raw --name carol | from json
 let runner_finish_watch = tg --token $root_token checkpoint watch runner.process.finish | from json | get watch
 let finish_watch = tg --token $root_token checkpoint watch process.control.finish | from json | get watch
 let path = artifact { tangram.ts: 'export default () => tg.file("output");' }
 let id = checkin push $local $path --token $alice.token
-let spawned = tg --token $alice.token build --detach --verbose $id | from json
+let spawned = tg --token $alice.token build --detach --raw $id | from json
 let process = $spawned.process
 tg --token $root_token checkpoint wait --timeout 30s runner.process.finish $runner_finish_watch | ignore
 tg --token $alice.token grant $bob.user.id process_node $process | ignore
 
 success (tg --token $bob.token process get $process | complete)
 success (tg --token $bob.token process children $process | complete)
-let status = tg --token $bob.token process status $process | from json
+let status = tg --token $bob.token process status $process | from json | get status
 assert equal $status [started]
 
 let output = tg --token $carol.token process get $process | complete

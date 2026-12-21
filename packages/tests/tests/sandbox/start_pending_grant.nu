@@ -6,7 +6,7 @@ let local = server spawn --config {
 	advanced: { checkpoints: true }
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let sandbox = tg --token $root_token sandbox create --wait | referent node
 tg --token $root_token sandbox stop --wait $sandbox
 tg --token $root_token index --database

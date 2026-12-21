@@ -21,7 +21,7 @@ let runner = server spawn --name runner --config {
 		token: $created.token.token,
 	},
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
@@ -35,7 +35,7 @@ let path = artifact {
 		export default async () => tg.run(await tg.file({ contents: "#!/bin/sh\nprintf 42", executable: true })).sandbox(true);
 	'
 }
-let spawned = tg --url $local.url build --remote --detach --verbose --user $alice.user.id $"($path)/example.tg.ts" | from json
+let spawned = tg --url $local.url build --remote --detach --raw --user $alice.user.id $"($path)/example.tg.ts" | from json
 let process = $spawned.process | split row '?' | first
 
 # The remote receives both requests and is held before indexing either.

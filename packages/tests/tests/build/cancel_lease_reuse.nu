@@ -13,7 +13,7 @@ let path = artifact {
 		}
 	'
 }
-let process = tg build --detach --verbose $path | from json
+let process = tg build --detach --raw $path | from json
 
 tg cancel $process.process $process.lease
 tg wait $process.process

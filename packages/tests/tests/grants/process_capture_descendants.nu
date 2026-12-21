@@ -11,8 +11,8 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 	scheduler: { runner_ttl: 300 }
 	sync: { permission_ttl: 60 }
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let missing = 'fil_010000000000000000000000000000000000000000000000000000'
 
 # Compute the expected ids so the descendant checkpoint is installed before the process finishes.

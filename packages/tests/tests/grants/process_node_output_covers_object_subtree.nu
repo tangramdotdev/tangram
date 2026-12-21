@@ -4,8 +4,8 @@ use ../../util/command.nu
 # Node output permissions cover this process's object subtrees, not child processes' outputs.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 # Alice builds a parent and child with distinct output object subtrees.
 let path = artifact {

@@ -37,7 +37,7 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
-let alice = tg --url $first.url login --verbose --name alice | from json
+let alice = tg --url $first.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	remote_client: $client,
 	remotes: { default: { token: $alice.token, url: $url } },

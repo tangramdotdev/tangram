@@ -28,7 +28,7 @@ for location in [remote 'local(east)'] {
 		}
 
 		# Create a user and a local server that routes runs through the scheduler.
-		let alice = tg --url $remote.url login --verbose --name alice | from json
+		let alice = tg --url $remote.url login --raw --name alice | from json
 		let config = {
 			advanced: { checkpoints: true },
 			authentication: { root: { token: $root_token } },

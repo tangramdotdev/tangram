@@ -39,7 +39,7 @@ let command = tg --url $remote.url --token $root_token build $'($id)#append' | s
 let take = checkpoint watch runner.sandbox.pool.take --url $runner.url
 let handoff = checkpoint watch scheduler.boot.handoff --token $root_token --url $remote.url
 let connected = checkpoint watch sandbox.control.index.submitted --token $root_token --url $remote.url
-let process = tg --url $remote.url --token $root_token spawn --sandbox --ttl 1h --verbose $command | from json | get process
+let process = tg --url $remote.url --token $root_token spawn --sandbox --ttl 1h --raw $command | from json | get process
 let sandbox = tg --url $remote.url --token $root_token process get $process | from json | get sandbox
 checkpoint wait $take | ignore
 checkpoint pass $handoff | ignore

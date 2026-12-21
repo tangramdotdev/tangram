@@ -8,7 +8,7 @@ let server = server spawn --config { advanced: { checkpoints: true } }
 let connect = checkpoint watch sandbox.control.connect
 let spawn = job spawn {
 	let id = job id
-	tg spawn --verbose --sandbox --executable /bin/sh -- -c 'exit 0' | complete | job send --tag $id 0
+	tg spawn --raw --sandbox --executable /bin/sh -- -c 'exit 0' | complete | job send --tag $id 0
 }
 let sandbox = checkpoint wait $connect | get params.sandbox
 tg index

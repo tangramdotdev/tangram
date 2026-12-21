@@ -30,7 +30,7 @@ tg checkpoint unwatch process.wait.attach $watch
 let process = $hit.params.process
 
 # Start a detached build of the same module, which shares the process.
-let second = tg build --detach --verbose $path | from json
+let second = tg build --detach --raw $path | from json
 assert equal $second.process $process "the builds should share the process"
 
 # Terminate the first build, which exits while the process keeps running for the second.
@@ -38,5 +38,5 @@ let pid = open --raw $pid_path | str trim | into int
 kill --signal 15 $pid
 let output = job recv --tag $first --timeout 10sec
 assert equal $output.exit_code 143 "the build should exit with the code for the signal"
-assert equal (tg process status --timeout 0 $process | from json) ["started"] "the process should still be running"
+assert equal (tg process status --timeout 0 $process | from json | get status) ["started"] "the process should still be running"
 tg cancel $process $second.lease

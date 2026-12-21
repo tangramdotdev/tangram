@@ -25,9 +25,6 @@ pub struct Args {
 	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
-	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
 	pub pattern: tg::specifier::Pattern,
 
 	#[usage(flatten)]
@@ -67,12 +64,12 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		client.match_(arg).await
 	}
 	.map_err(|error| tg::error!(!error, pattern = %args.pattern, "failed to match entries"))?;
-	args.output.apply_list(&mut args.print, &output)?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	cli.print_records(&output.items, args.print, &["specifier", "id", "target"])
 		.await?;
-	if !args.output.verbose
-		&& let Some(cursor) = output.cursor
-	{
+	if let Some(cursor) = output.cursor {
 		cli.print_info_message(&format!("Next cursor: {cursor}"));
 	}
 

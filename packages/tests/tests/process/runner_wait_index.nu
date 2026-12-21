@@ -23,8 +23,8 @@ for location in [local remote] {
 	} else {
 		$local_owner
 	}
-	let alice = tg --url $runner.url login --verbose --name alice | from json
-	let bob = tg --url $runner.url login --verbose --name bob | from json
+	let alice = tg --url $runner.url login --raw --name alice | from json
+	let bob = tg --url $runner.url login --raw --name bob | from json
 	let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 	for case in [{ field: output, both: false, inherited: false }, { field: error, both: false, inherited: false }, { field: error, both: true, inherited: false }, { field: output, both: false, inherited: true }] {
 		let field = $case.field
@@ -46,7 +46,7 @@ for location in [local remote] {
 		let source = $source + $"\n// ($location) ($case.both)"
 		let path = artifact { tangram.ts: $source }
 		let id = checkin push $local_owner $path --token $root_token
-		let spawned = tg --url $local_owner.url --token $root_token build --detach --verbose $id | from json
+		let spawned = tg --url $local_owner.url --token $root_token build --detach --raw $id | from json
 		let process = $spawned.process | split row '?' | first
 		success (tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.finish $finish_watch | complete) "the runner must reach the finish checkpoint"
 		tg --url $runner.url --token $root_token grant $alice.user.id process_node $process | ignore

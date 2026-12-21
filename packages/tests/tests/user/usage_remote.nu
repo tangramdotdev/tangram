@@ -5,7 +5,7 @@ let remote = server spawn --now 2026-08-11T12:00:00Z --config {
 	authentication: { users: { providers: { insecure: true } } },
 	usage: true,
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let organization = tg organization create acme | from json
 let user_usage = tg usage | from json
 let organization_usage = tg usage acme | from json

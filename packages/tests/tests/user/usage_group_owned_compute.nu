@@ -6,7 +6,7 @@ let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } },
 	usage: true,
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 tg --token $alice.token group create alice/team
 
 let before = tg --token $alice.token usage | from json

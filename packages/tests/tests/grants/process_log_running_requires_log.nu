@@ -4,12 +4,12 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 # Alice starts a long-running process that logs a secret and then sleeps, so its log stays live.
 let path = artifact { tangram.ts: 'export default async function () { console.log("loghello"); await tg.sleep(60) }' }
-let started = tg --token $alice.token build --detach --verbose $path | from json
+let started = tg --token $alice.token build --detach --raw $path | from json
 let process = $started.process
 
 # Wait until the process has logged but is still running. The owner reads her own live log.

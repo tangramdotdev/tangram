@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 let path = artifact {
 	tangram.ts: '
@@ -16,12 +16,12 @@ let path = artifact {
 }
 
 # Alice builds parent a publicly, creating the public child.
-let a = tg --token $alice.token build --detach --verbose --public $"($path)#a" | from json
+let a = tg --token $alice.token build --detach --raw --public $"($path)#a" | from json
 tg --token $alice.token wait $a.process | complete
 let a_child = tg --token $alice.token process children $a.process | from json | get 0.id
 
 # Eve builds the distinct parent b publicly; it reuses the common public child.
-let b = tg --token $eve.token build --detach --verbose --public $"($path)#b" | from json
+let b = tg --token $eve.token build --detach --raw --public $"($path)#b" | from json
 tg --token $eve.token wait $b.process | complete
 let b_child = tg --token $eve.token process children $b.process | from json | get 0.id
 

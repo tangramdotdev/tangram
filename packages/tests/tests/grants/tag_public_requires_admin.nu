@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # Making an existing tag public requires admin on it, so a write user cannot make it public.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 let config = mktemp
 {} | to json | save -f $config
 

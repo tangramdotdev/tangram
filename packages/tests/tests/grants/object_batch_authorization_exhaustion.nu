@@ -5,7 +5,7 @@ let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	verification: { permissions: { initial: false, final: false } },
 }
-let bob = tg login --verbose --name bob | from json
+let bob = tg login --raw --name bob | from json
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let child = tg --token $root_token put 'tg.file("private")' | referent node
 let parent = tg --token $root_token put ('tg.directory({ "value": CHILD })' | str replace CHILD $child) | referent node

@@ -7,8 +7,8 @@ let local = server spawn --name local --config {
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } }
 	sync: { service: { request_ack_timeout: 0.2, retry: { backoff: 0.05, jitter: 0.05, max_delay: 0.2, max_retries: 2 } } }
 }
-let alice = tg --url $local.url login --verbose --name alice | from json
-let bob = tg --url $local.url login --verbose --name bob | from json
+let alice = tg --url $local.url login --raw --name alice | from json
+let bob = tg --url $local.url login --raw --name bob | from json
 let dependency = tg --url $local.url --token $root put 'tg.file("private")' | referent node
 tg --url $local.url --token $root index
 

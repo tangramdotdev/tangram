@@ -59,7 +59,7 @@ assert ($output.stdout | str contains 'hello world')
 
 # A signal waits for the process to start.
 let sandbox = tg sandbox create --wait --cpu 1 | referent node
-let spawned = tg process spawn --verbose --sandbox=true --mount $"($mount):/target" $spin | from json
+let spawned = tg process spawn --raw --sandbox=true --mount $"($mount):/target" $spin | from json
 assert equal (tg get $spawned.process | from json | get status) queued
 assert equal (tg process children $spawned.process | from json) []
 let not_ready = checkpoint watch process.control.response.publish --params { kind: not_ready, process: $spawned.process }

@@ -21,7 +21,7 @@ tg --url $local.url group create letters
 for letter in [a b c] {
 	tg --url $local.url tag put $"letters/($letter)" $local_file
 }
-let first = tg --url $local.url list --local --limit 2 --verbose letters | from json
+let first = tg --url $local.url list --local --limit 2 --raw letters | from json
 tg --url $local.url tag delete letters/a
 let second = tg --url $local.url list --local --cursor $first.cursor letters | from json | get specifier
 assert equal $second [letters/c] "deleting an earlier item should not skip a later one"
@@ -47,7 +47,7 @@ mut specifiers: list<string> = []
 mut cursor: any = null
 loop {
 	let cursor_args = if $cursor == null { [] } else { [--cursor $cursor] }
-	let page = tg --url $local.url list --verbose --location 'local,remote:default' --limit 1 ...$cursor_args | from json
+	let page = tg --url $local.url list --raw --location 'local,remote:default' --limit 1 ...$cursor_args | from json
 	$specifiers = $specifiers | append ($page.items | get specifier)
 	$cursor = $page.cursor? | default null
 	if $cursor == null {

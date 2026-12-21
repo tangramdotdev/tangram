@@ -7,7 +7,7 @@ let local = server spawn
 let path = artifact {
 	tangram.ts: 'export default function () { return tg.file("contents"); }',
 }
-let spawned = tg build --detach --verbose $path | from json
+let spawned = tg build --detach --raw $path | from json
 
 let output = tg --no-quiet get $"($spawned.process)?path=foo" | complete
 success $output

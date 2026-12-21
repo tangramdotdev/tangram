@@ -14,7 +14,7 @@ let package = artifact {
     'README.md': 'first revision'
 }
 let task = $package | path join task.tg.py
-let first = tg build --detach --verbose $task | from json
+let first = tg build --detach --raw $task | from json
 tg wait $first.process
 let first_id = $first.process | split row '?' | first
 let first_file = tg checkin $task | split row '?' | first
@@ -22,14 +22,14 @@ let first_file = tg checkin $task | split row '?' | first
 # A file command captures its initializer and imports, not the whole directory.
 'next revision' | save --force ($package | path join README.md)
 'unused = 2' | save --force ($package | path join unused.tg.py)
-let second = tg build --detach --verbose $task | from json
+let second = tg build --detach --raw $task | from json
 tg wait $second.process
 assert equal ($second.process | split row '?' | first) $first_id
 assert equal (tg checkin $task | split row '?' | first) $first_file
 
 # Required imports and initializers remain real dependencies.
 'delta = 3' | save --force ($package | path join helper.tg.py)
-let third = tg build --detach --verbose $task | from json
+let third = tg build --detach --raw $task | from json
 tg wait $third.process
 assert (($third.process | split row '?' | first) != $first_id)
 assert ((tg checkin $task | split row '?' | first) != $first_file)

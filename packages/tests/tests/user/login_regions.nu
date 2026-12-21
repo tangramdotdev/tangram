@@ -10,9 +10,9 @@ let region_a = server spawn --instance $instance --region a --name region-a --ur
 let region_b = server spawn --instance $instance --region b --name region-b --url (instance region url $instance b) --config { authentication: { users: null } }
 
 # An unspecified region retains primary-region login routing.
-let alice = tg --url $region_b.url login --verbose --name alice | from json
+let alice = tg --url $region_b.url login --raw --name alice | from json
 assert equal $alice.user.specifier alice
-let bob = tg --url $region_b.url login --location='local(a)' --verbose --name bob | from json
+let bob = tg --url $region_b.url login --location='local(a)' --raw --name bob | from json
 assert equal $bob.user.specifier bob
 
 # Region B has no login providers, even when the receiving server is region A.

@@ -6,7 +6,7 @@ let server = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } },
 	process: { control_service: { request_ack_timeout: 3600 } },
 }
-let mallory = tg login --verbose --name mallory | from json
+let mallory = tg login --raw --name mallory | from json
 
 # Create an ID whose UUIDv7 body has a timestamp an hour ago, which no process uses.
 let milliseconds = ((date now) - 1hr | into int) // 1_000_000

@@ -3,13 +3,13 @@ use ../../util/test.nu *
 # A spawn into a sandbox that is destroyed returns the process, which finishes with the failure for its creator, with no process queued.
 
 let server = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
 # Alice destroys her sandbox, and then spawns a process in it.
 let sandbox = tg --token $alice.token sandbox create | referent node
 tg --token $alice.token sandbox destroy $sandbox
 tg --token $alice.token sandbox wait $sandbox | ignore
-let spawned = tg --token $alice.token spawn --verbose $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'exit 0' | from json
+let spawned = tg --token $alice.token spawn --raw $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'exit 0' | from json
 let process = $spawned.process
 let outcome = tg --token $alice.token wait $process | from json
 assert equal $outcome.exit 1

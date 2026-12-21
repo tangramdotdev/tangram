@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # Checking out an artifact to a path must require its subtree: a principal without an artifact's subtree must not be able to materialize it to disk. Otherwise external checkout is an exfiltration channel that bypasses the subtree check that internal checkout enforces.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 # Alice builds a private file (artifact).
 let path = artifact { tangram.ts: 'export default function () { return tg.file("topsecret"); }' }

@@ -24,11 +24,11 @@ let path = artifact {
 	',
 }
 
-let first = tg build --detach --verbose $"($path)#first" | from json
+let first = tg build --detach --raw $"($path)#first" | from json
 success (tg wait $first.process | complete)
 let first_shared = tg process children $first.process | from json | get 0
 
-let second = tg build --detach --verbose $"($path)#second" | from json
+let second = tg build --detach --raw $"($path)#second" | from json
 success (tg wait $second.process | complete)
 let second_shared = tg process children $second.process | from json | get 0
 

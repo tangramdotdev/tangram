@@ -20,7 +20,7 @@ let path = artifact {
 	tangram.ts: 'export default async () => { console.log("ready"); await tg.sleep(120); };',
 }
 let id = checkin push $remote $path --token $root_token
-let spawned = tg --url $remote.url --token $root_token spawn --verbose $id | from json
+let spawned = tg --url $remote.url --token $root_token spawn --raw $id | from json
 let process = $spawned.process
 let log = timeout 30s tg --url $remote.url --token $root_token process log --no-timeout --length 6 $process | str trim
 assert equal $log ready
@@ -33,7 +33,7 @@ assert equal $output.data.status started
 
 # The same index entry must not be selected for a local AcquireLease request.
 tg --url $runner.url index
-let cached = timeout 10s tg --url $runner.url spawn --cached --local --verbose $path | complete
+let cached = timeout 10s tg --url $runner.url spawn --cached --local --raw $path | complete
 failure $cached "a running remote process must not be treated as a local cache candidate"
 assert ($cached.stderr | str contains "failed to find a cached process") $cached.stderr
 

@@ -27,9 +27,6 @@ pub struct Args {
 	pub locations: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub owner: crate::Owner,
 
 	#[usage(flatten)]
@@ -68,12 +65,12 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		client.list_sandboxes(arg).await
 	}
 	.map_err(|error| tg::error!(!error, "failed to list the sandboxes"))?;
-	args.output.apply_list(&mut args.print, &output)?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	cli.print_resources(&output.items, args.print, &["id"])
 		.await?;
-	if !args.output.verbose
-		&& let Some(cursor) = output.cursor
-	{
+	if let Some(cursor) = output.cursor {
 		cli.print_info_message(&format!("Next cursor: {cursor}"));
 	}
 	Ok(())

@@ -22,7 +22,7 @@ let path = artifact {
 	'
 }
 
-let build = tg build --detach --verbose $path | from json
+let build = tg build --detach --raw $path | from json
 let process = $build.process
 tg wait $process
 let data = tg process get $process

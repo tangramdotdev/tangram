@@ -35,7 +35,7 @@ let runner = server spawn --name runner --config {
 }
 
 # Log in to the remote as a user.
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 
 # Start the local server.
 let local = server spawn --name local --config {

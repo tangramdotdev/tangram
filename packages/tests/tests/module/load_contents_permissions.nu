@@ -4,8 +4,8 @@ let root_token = random chars
 let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let text = 'export default () => 1;'
 let file = tg --token $root_token put 'tg.file("export default () => 1;")' | referent node

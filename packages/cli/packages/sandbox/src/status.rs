@@ -63,7 +63,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	// Print the statuses if the command does not wait for a status.
 	let Some(until) = args.until else {
-		cli.print_stream(stream.boxed(), args.print, [("Status", 10)], |status| {
+		cli.print_stream(stream.boxed(), args.print, [("status", 10)], |status| {
 			Row::new([crate::print::status(*status)])
 		})
 		.await?;
@@ -84,7 +84,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 				last.lock().unwrap().replace(*status);
 			}
 		});
-	cli.print_stream(stream.boxed(), args.print, [("Status", 10)], |status| {
+	cli.print_stream(stream.boxed(), args.print, [("status", 10)], |status| {
 		Row::new([crate::print::status(*status)])
 	})
 	.await?;

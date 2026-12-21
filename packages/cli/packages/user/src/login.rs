@@ -12,10 +12,6 @@ pub struct Args {
 	#[usage(hide, long, short)]
 	pub name: Option<tg::Specifier>,
 
-	/// Print the token and user.
-	#[usage(long)]
-	pub verbose: bool,
-
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
@@ -67,8 +63,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	}
 
 	// Print the output.
-	if args.verbose {
-		args.print.set_response("user", &output)?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
 	}
 	cli.print_record(&output.user, args.print).await?;
 

@@ -27,7 +27,7 @@ let runner = server spawn --name runner --config {
 }
 
 # Store an executable command on the scheduler as a user.
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let architecture = (^uname -m | str trim | str replace arm64 aarch64)
 let operating_system = if $nu.os-info.name == 'macos' { 'darwin' } else { $nu.os-info.name }
 let host = $"($architecture)-($operating_system)"

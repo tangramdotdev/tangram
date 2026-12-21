@@ -26,10 +26,6 @@ pub struct Args {
 	/// Set arguments.
 	#[usage(trailing_var_arg)]
 	pub trailing: Vec<String>,
-
-	/// Print the full spawn output instead of just the process ID.
-	#[usage(long, short)]
-	pub verbose: bool,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -262,7 +258,7 @@ pub(crate) struct InnerOutput {
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.selection.apply(&mut args.print)?;
-	let record = args.verbose || args.print.selection.is_explicit();
+	let record = args.print.selection.is_explicit();
 
 	if record {
 		args.print.validate_table()?;
@@ -307,33 +303,26 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		},
 	}
 
-	let output = spawn(
+	let (process, output) = spawn(
 		cli,
 		args.options,
 		args.reference,
 		args.trailing,
-		None,
+		false,
 		tg::process::attach::Mode::Spawn,
 	)
 	.boxed()
 	.await?;
 
-	output.detach().await?;
+	process.detach().await?;
 
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	if record {
-		let output = tg::process::spawn::Output {
-			cached: output.cached().unwrap_or(false),
-			command: None,
-			lease: output.lease().copied(),
-			location: output
-				.location()
-				.and_then(|location| location.to_location()),
-			outcome: output.outcome_data(),
-			process: output.id().cloned(),
-		};
 		cli.print_record(&output, args.print).await?;
 	} else {
-		Cli::print_referent(&output.to_referent(), &args.print)?;
+		Cli::print_referent(&process.to_referent(), &args.print)?;
 	}
 
 	Ok(())
@@ -344,9 +333,9 @@ pub(crate) async fn spawn(
 	options: Options,
 	reference: Option<tg::Reference>,
 	trailing: Vec<String>,
-	print: Option<tangram_cli_core::print::Options>,
+	print_referent: bool,
 	mode: tg::process::attach::Mode,
-) -> tg::Result<tg::Process> {
+) -> tg::Result<(tg::Process, tg::process::spawn::Output)> {
 	let InnerOutput {
 		arg,
 		client,
@@ -356,9 +345,11 @@ pub(crate) async fn spawn(
 	} = spawn_inner(cli, options, reference, trailing).await?;
 
 	let options = tg::process::spawn::Options { mode };
+	let mut response = None;
 	let process = tg::Process::spawn_with_progress_with_instance(&client, arg, options, |stream| {
 		cli.render_progress_stream_with_output(stream, |cli, output| {
-			if print.is_some() && sandboxed {
+			response = Some(output.clone());
+			if print_referent && sandboxed {
 				let options = tg::referent::Options {
 					location: output.location.clone(),
 					..Default::default()
@@ -398,7 +389,8 @@ pub(crate) async fn spawn(
 			.map_err(|error| tg::error!(!error, %specifier, "failed to tag the process"))?;
 	}
 
-	Ok(process)
+	let output = response.ok_or_else(|| tg::error!("missing the spawn output"))?;
+	Ok((process, output))
 }
 
 pub(crate) async fn spawn_inner(

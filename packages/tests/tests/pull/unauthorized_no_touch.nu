@@ -9,8 +9,8 @@ let local = server spawn --now 2026-01-01T00:00:00Z --config {
 	indexer: { cleaning: {} },
 	object: { ttl: 10, ttt: 0 },
 }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 # Alice stores an object, and a second later a sentinel whose removal shows that the cleaner has processed the object.
 let id = tg --token $alice.token put 'tg.file("private")' | referent node

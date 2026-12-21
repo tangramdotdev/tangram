@@ -849,7 +849,7 @@ async fn build(
 		.path()
 		.to_str()
 		.ok_or_else(|| tg::error!("invalid path"))?;
-	let mut command = vec!["build", "--detach", "--verbose"];
+	let mut command = vec!["build", "--detach", "--raw"];
 	command.extend(args);
 	command.push(path);
 	let output = server.tg(None, command).await?;

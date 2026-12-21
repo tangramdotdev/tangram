@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let server = server spawn --config { advanced: { checkpoints: true } }
 
 # Spawn a process that keeps a new sandbox started.
-let first = tg spawn --verbose --sandbox --executable /bin/sh -- -c 'while :; do :; done' | from json
+let first = tg spawn --raw --sandbox --executable /bin/sh -- -c 'while :; do :; done' | from json
 let sandbox = tg process get $first.process | from json | get sandbox
 
 # Spawn a second process in the sandbox, and hold it before the runner holds it.

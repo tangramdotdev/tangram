@@ -26,7 +26,7 @@ let module = artifact {
 		}
 	',
 }
-let output = tg build --detach --verbose $module | from json
+let output = tg build --detach --raw $module | from json
 
 # Stage a group and tag before encountering the running process.
 tg tag put -p atomic/incomplete $output.process

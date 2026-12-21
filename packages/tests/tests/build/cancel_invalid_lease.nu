@@ -14,11 +14,11 @@ let path = artifact {
 	'
 }
 
-let process = tg build --detach --verbose $path | from json
+let process = tg build --detach --raw $path | from json
 
 let output = tg cancel $process.process 06d0000001r010000000000000 | complete
 success $output
-assert equal (tg process status --timeout 0 $process.process | from json) [started] "a lease that the process does not hold should not stop the process"
+assert equal (tg process status --timeout 0 $process.process | from json | get status) [started] "a lease that the process does not hold should not stop the process"
 
 tg cancel $process.process $process.lease
 tg wait $process.process

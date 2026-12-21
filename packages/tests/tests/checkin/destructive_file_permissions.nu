@@ -7,8 +7,8 @@ let local_ordinary = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 	vfs: false
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let ordinary_id = tg --token $alice.token checkin --no-ignore (artifact 'hello') | referent node
 let checkout = tg --token $alice.token checkout $ordinary_id | str trim
 assert equal (tg --token $bob.token checkin $checkout | referent node) $ordinary_id
@@ -21,8 +21,8 @@ let local_destructive = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 	vfs: false
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let destructive_id = tg --token $alice.token build --executable /bin/sh -- -c 'printf hello > "$TANGRAM_OUTPUT"' | referent node
 assert equal $destructive_id $ordinary_id
 let checkout = tg --token $alice.token checkout $destructive_id | str trim

@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
 # Alice cannot act as root, so she must not claim root as a sandbox owner.
 let create = tg --token $alice.token sandbox create --owner root --no-network | complete

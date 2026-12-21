@@ -20,7 +20,7 @@ let runner = server spawn --name runner --config {
 	verification: { permissions: { initial: false, final: false } },
 	vfs: true,
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	verification: { permissions: { initial: false, final: false } },
 	remotes: { default: { token: $alice.token, url: $remote.url } },

@@ -10,7 +10,7 @@ let local = server spawn --name local --config {
 		users: { providers: { insecure: true } },
 	},
 }
-let alice = tg --url $local.url login --verbose --name alice | from json
+let alice = tg --url $local.url login --raw --name alice | from json
 
 let output = tg --url $local.url --token $alice.token remote put default $remote_upstream.url --trusted | complete
 failure $output "a user must not mark a remote as trusted"

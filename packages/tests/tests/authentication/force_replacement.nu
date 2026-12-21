@@ -20,7 +20,7 @@ let source = server spawn --name source --config { remotes: { default: { token: 
 let target = tg --url $a.url --token $root put 'tg.file("replacement")' | referent node
 
 for mode in [single batch sync] {
-	let user = tg --url $a.url login --verbose --email $'($mode)@example.com' --name $mode | from json
+	let user = tg --url $a.url login --raw --email $'($mode)@example.com' --name $mode | from json
 	with-env { BROWSER: 'false' } { tg --url $a.url --token $user.token user billing manage }
 	let invalidations = [$a $b] | each { |server| checkpoint watch authentication.cache.invalidated --params { id: $user.user.id, kind: principal } --token $root --url $server.url }
 	let ready = { data: { object: { id: cus_mock } }, id: $'evt_ready_($mode)', type: customer.updated }

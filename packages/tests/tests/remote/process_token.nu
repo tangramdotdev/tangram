@@ -9,7 +9,7 @@ let local = server spawn --config {
 	remotes: { root: { url: $remote_root.url } },
 }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 tg --token $alice.token remote put alice $remote_alice.url
 
 # Run a command that logs its process token and stays alive.
@@ -21,7 +21,7 @@ let path = artifact {
 		}
 	'
 }
-let parent = tg build --detach --verbose $path | from json
+let parent = tg build --detach --raw $path | from json
 timeout 30s tg log --no-timeout --length 1 $parent.process | ignore
 let token = tg log $parent.process | str trim
 

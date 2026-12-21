@@ -7,8 +7,8 @@ let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let organization = tg --token $alice.token organization create any | from json
 
 let alice_runner = tg --token $alice.token runner create --owner $alice.user.id | from json

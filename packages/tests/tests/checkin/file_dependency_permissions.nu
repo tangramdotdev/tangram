@@ -7,8 +7,8 @@ let local = server spawn --config {
 	remotes: {}
 	vfs: false
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let dependency = tg --token $alice.token put 'tg.directory({"library":tg.file("contents")})' | referent node
 let source = 'tg.file({"contents":"wrapper","dependencies":{"DEPENDENCY":{"node":DEPENDENCY}}})'
 	| str replace --all DEPENDENCY $dependency

@@ -4,17 +4,17 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let created = tg --token $alice.token token create | from json
-assert ($created.data.id | str starts-with "tok_") "a token should have a token ID"
+let alice = tg login --raw --name alice | from json
+let created = tg --token $alice.token user token create | from json
+assert ($created.id | str starts-with "tok_") "a token should have a token ID"
 assert (($created.token | str length) > 0) "the token secret should be returned on creation"
 
 # Getting a token returns its ID without its secret, and only to its user.
 let got = tg --token $alice.token token get $created.data.id | from json
 assert equal $got.id $created.data.id
 assert not ("token" in ($got | columns)) "getting a token should not return its secret"
-let bob = tg login --verbose --name bob | from json
-failure (tg --token $bob.token token get $created.data.id | complete) "another user must not get the token"
+let bob = tg login --raw --name bob | from json
+failure (tg --token $bob.token user token get $created.id | complete) "another user must not get the token"
 
 assert equal (tg --token $created.token whoami) $alice.user.id
 

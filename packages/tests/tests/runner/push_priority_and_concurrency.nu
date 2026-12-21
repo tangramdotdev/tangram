@@ -23,7 +23,7 @@ let runner = server spawn --name runner --config {
 		token: $created.token.token,
 	},
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }

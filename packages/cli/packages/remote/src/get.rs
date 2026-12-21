@@ -7,9 +7,6 @@ pub struct Args {
 	pub principal: Option<tg::principal::Selector>,
 
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	/// The remote's ID or name.
@@ -31,7 +28,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, remote = %args.remote, "failed to get the remote"))?
 		.ok_or_else(|| tg::error!(remote = %args.remote, "failed to find the remote"))?;
-	args.output.apply(&mut args.print, &output)?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	cli.print_record(&output.data, args.print).await?;
 	Ok(())
 }

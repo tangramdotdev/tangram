@@ -18,9 +18,9 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner]
 	runner: { id: $created.data.id, remote: default, token: $created.token.token }
 }
-let alice = tg --url $runner.url login --verbose --name alice | from json
-let reader = tg --url $runner.url login --verbose --name reader | from json
-let eve = tg --url $remote.url login --verbose --name eve | from json
+let alice = tg --url $runner.url login --raw --name alice | from json
+let reader = tg --url $runner.url login --raw --name reader | from json
+let eve = tg --url $remote.url login --raw --name eve | from json
 let file = tg --url $runner.url --token $alice.token put 'tg.file("private unused argument")' | referent node
 tg --url $runner.url --token $runner_root index
 failure (tg --url $runner.url --token $reader.token get --bytes $file | complete) "the reader must not have access to the private file."

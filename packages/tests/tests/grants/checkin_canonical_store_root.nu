@@ -8,8 +8,8 @@ let local = server spawn --config {
 	remotes: {}
 	vfs: false
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let secret = tg --token $alice.token put 'tg.directory({ "program": tg.file("secret") })' | referent node
 # A directory at the target path lets the filesystem resolve the symlink without sharing the secret.
 let secret_path = $local.checkout_directory | path join $secret

@@ -54,7 +54,7 @@ impl Contents {
 					.ok_or_else(|| tg::error!("failed to find the process"))?;
 				Contents::new(
 					serde_json::to_string_pretty(&output.data).unwrap(),
-					output.table()?,
+					output.data.table()?,
 				)
 				.with_metadata(output.metadata.as_ref().map(metadata::process))
 			},

@@ -2,9 +2,9 @@ use ../../util/test.nu *
 
 # Node grants permit reading and sharing, while parent grants permit spawn and destroy.
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let carol = tg login --verbose --name carol | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let carol = tg login --raw --name carol | from json
 let sandbox = tg --token $alice.token sandbox create --no-network | referent node
 tg --token $alice.token grant $bob.user.id node $sandbox
 tg index --database
