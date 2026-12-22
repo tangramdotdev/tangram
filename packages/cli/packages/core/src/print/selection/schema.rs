@@ -1,6 +1,23 @@
 /// Declare the selectable fields of a record alongside its command arguments.
 #[macro_export]
 macro_rules! fields {
+	(get $output:ty; $($schema:tt)*) => {
+		$crate::fields!($($schema)*);
+
+		/// Print the complete get response or its selected data.
+		pub async fn print_output(
+			cli: &$crate::Cli,
+			output: &$output,
+			print: $crate::print::Options,
+		) -> tangram_client::Result<()> {
+			if print.raw {
+				return $crate::Cli::print_raw(output).await;
+			}
+			cli.print_record(&output.data, print).await?;
+			Ok(())
+		}
+	};
+
 	($($schema:tt)*) => {
 		$crate::selection_args!(Fields, FieldName, "fields", "Show the comma-separated fields in the given order."; $($schema)*);
 	};
