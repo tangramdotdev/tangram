@@ -128,7 +128,7 @@ pub(crate) enum MemberRead {
 	Organizations { after: Option<Vec<u8>> },
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum DelegationRead {
 	Delegations,
 	ObjectParents,
@@ -377,6 +377,7 @@ pub(crate) struct State {
 	ancestor_cursors: BTreeMap<Key, Vec<u8>>,
 	ancestor_facts: HashMap<tg::Id, Arc<AncestorNodeFacts>>,
 	ancestor_nodes: BTreeSet<Key>,
+	empty_delegation_reads: HashSet<(tg::Id, DelegationRead)>,
 	verification_conjunctions: BTreeMap<Key, BTreeSet<(Key, Key)>>,
 	verification_dependencies: BTreeMap<Key, BTreeSet<Key>>,
 	verification_expirations: BTreeMap<(Key, Key), i64>,

@@ -197,6 +197,10 @@ impl Search {
 					self.remove_verified(state, verified);
 					continue;
 				}
+				// Apply the outstanding reads before deciding whether the graph has delegations.
+				if !reads.is_empty() {
+					break;
+				}
 				if !self.delegation_search_started {
 					self.delegation_search_started = true;
 					if state.has_graph_scopes() {
@@ -233,6 +237,19 @@ impl Search {
 					read,
 					resource,
 				} => {
+					if state
+						.empty_delegation_reads
+						.contains(&(resource.clone(), read))
+					{
+						continue;
+					}
+					if after.is_none()
+						&& matches!(read, DelegationRead::ObjectProcesses)
+						&& let Some(facts) = state.ancestor_facts(&resource)
+					{
+						self.apply_processes(state, &dependent, depth, &facts.object_processes);
+						continue;
+					}
 					let limit = self.config.page_size;
 					reads.push(Read::Delegation {
 						after,
@@ -378,12 +395,23 @@ impl Search {
 				self.apply_checks(state, checks, values);
 			},
 			Read::Delegation {
+				after,
 				dependent,
 				depth,
 				read,
 				resource,
 				..
 			} => {
+				// Reuse empty relationships when the node and subtree searches visit the same process.
+				if after.is_none()
+					&& (matches!(&output, ReadOutput::Delegations { delegations, next: None } if delegations.is_empty())
+						|| matches!(&output, ReadOutput::Ids { ids, next: None } if ids.is_empty())
+						|| matches!(&output, ReadOutput::ObjectProcesses { processes, next: None } if processes.is_empty()))
+				{
+					state
+						.empty_delegation_reads
+						.insert((resource.clone(), read));
+				}
 				let after = match read {
 					DelegationRead::Delegations => {
 						let ReadOutput::Delegations {
@@ -413,52 +441,8 @@ impl Search {
 					},
 					DelegationRead::ObjectProcesses => {
 						let (after, processes) = output.into_object_processes()?;
-						for (process, kind) in processes {
-							if matches!(dependent.1, tg::authorization::Permission::Object(_)) {
-								let guard = (
-									process.clone().into(),
-									tg::authorization::Permission::Process(
-										crate::batch::process_object_permission(kind),
-									),
-									dependent.2.clone(),
-								);
-								let source = (
-									dependent.0.clone(),
-									dependent.1,
-									Some(tg::authorization::Subject::Process(process.clone())),
-								);
-								if source != dependent
-									&& !self.add_conjunction(
-										state,
-										&dependent,
-										guard.clone(),
-										source.clone(),
-										depth + 1,
-									) {
-									return Ok(());
-								}
-
-								// Search the delegations of the second half only once its guard is verified, because it cannot verify its dependent before then.
-								if source == dependent || state.is_verified(&guard) {
-									self.queue_delegation_root(
-										state,
-										&source,
-										&source.0,
-										depth + 1,
-									);
-								} else {
-									self.guarded_delegations
-										.entry(guard)
-										.or_default()
-										.push((source, depth + 1));
-								}
-							}
-							self.queue_delegation_root(
-								state,
-								&dependent,
-								&process.into(),
-								depth + 1,
-							);
+						if !self.apply_processes(state, &dependent, depth, &processes) {
+							return Ok(());
 						}
 						after
 					},
@@ -1205,6 +1189,55 @@ impl Search {
 
 		Ok(())
 	}
+
+	fn apply_processes(
+		&mut self,
+		state: &mut State,
+		dependent: &Key,
+		depth: usize,
+		processes: &[(tg::process::Id, tangram_index::process::object::Kind)],
+	) -> bool {
+		for (process, kind) in processes.iter().cloned() {
+			if matches!(dependent.1, tg::authorization::Permission::Object(_)) {
+				let guard = (
+					process.clone().into(),
+					tg::authorization::Permission::Process(
+						crate::batch::process_object_permission(kind),
+					),
+					dependent.2.clone(),
+				);
+				let source = (
+					dependent.0.clone(),
+					dependent.1,
+					Some(tg::authorization::Subject::Process(process.clone())),
+				);
+				if source != *dependent
+					&& !self.add_conjunction(
+						state,
+						dependent,
+						guard.clone(),
+						source.clone(),
+						depth + 1,
+					) {
+					return false;
+				}
+
+				// Search the delegations of the second half only once its guard is verified, because it cannot verify its dependent before then.
+				if source == *dependent || state.is_verified(&guard) {
+					self.queue_delegation_root(state, &source, &source.0, depth + 1);
+				} else {
+					self.guarded_delegations
+						.entry(guard)
+						.or_default()
+						.push((source, depth + 1));
+				}
+			}
+			self.queue_delegation_root(state, dependent, &process.into(), depth + 1);
+		}
+
+		true
+	}
+
 	fn apply_delegations(
 		&mut self,
 		state: &mut State,
