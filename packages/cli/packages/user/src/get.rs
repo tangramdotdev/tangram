@@ -41,7 +41,6 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	if args.print.raw {
 		return Cli::print_raw(&user).await;
 	}
-	cli.print_info_location(user.location.as_ref())?;
 	cli.print_record(&user.data, args.print).await?;
 	Ok(())
 }

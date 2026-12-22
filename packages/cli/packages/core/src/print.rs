@@ -738,15 +738,6 @@ impl Cli {
 		Ok(())
 	}
 
-	pub fn print_info_location(&self, location: Option<&tg::Location>) -> tg::Result<()> {
-		if let Some(location) = location {
-			let location = serde_json::to_string(location)
-				.map_err(|error| tg::error!(!error, "failed to serialize the location"))?;
-			self.print_info_message(&location);
-		}
-		Ok(())
-	}
-
 	pub fn print_info_message(&self, string: &str) {
 		if self.args.quiet.get() {
 			return;

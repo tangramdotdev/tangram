@@ -13,14 +13,14 @@ success $output
 let by_id = $output.stdout | from json
 assert ($by_id.id == $group.id) "getting a group by id should return that group"
 assert (($by_id | get --optional location) == null) "getting a group by id should not print a location to stdout"
-assert equal ($output.stderr | lines | length) 1 "getting a group by id should print the location"
+assert equal $output.stderr ""
 
 let output = with-env { TANGRAM_QUIET: "false" } { tg --token $alice.token group get project | complete }
 success $output
 let by_specifier = $output.stdout | from json
 assert ($by_specifier.id == $group.id) "getting a group by specifier should return that group"
 assert (($by_specifier | get --optional location) == null) "getting a group by specifier should not print a location to stdout"
-assert equal ($output.stderr | lines | length) 1 "getting a group by specifier should print the location"
+assert equal $output.stderr ""
 
 let output = with-env { TANGRAM_QUIET: "false" } { tg --token $alice.token get $group.id | complete }
 success $output
