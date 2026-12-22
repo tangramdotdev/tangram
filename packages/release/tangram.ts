@@ -10,6 +10,7 @@ const release = script("bun", "packages/release/src/release.ts", [
 	tools.bun,
 	tools.python,
 	tools.nu,
+	tools.uv,
 ]);
 
 export default release;
