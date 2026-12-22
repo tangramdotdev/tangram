@@ -10,6 +10,10 @@ let dir = mktemp --directory
 let output = tg check $dir | complete
 failure $output
 snapshot --normalize --redact $dir $output.stderr '
+	error Unexpected token
+	   ╭─[<redacted>/tangram.ts:1:20]
+	 1 │ export default ((((
+	   ╰────
 	error Expression expected.
 	   ╭─[<redacted>/tangram.ts:1:20]
 	 1 │ export default ((((

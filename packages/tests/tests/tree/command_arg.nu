@@ -19,7 +19,7 @@ let root = artifact {
 	'#
 }
 
-let process = tg build -dv $root | from json | get process
+let process = tg build --detach --raw $root | from json | get process
 let output = tg wait $process
 snapshot $output '{"exit":0,"output":"hello"}'
 let tree = tg view --tree=graph --mode=inline --expand-processes $process | ansi strip | str replace --all --regex 'host: "[^"]+"' 'host: "<host>"'

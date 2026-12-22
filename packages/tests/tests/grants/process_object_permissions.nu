@@ -37,7 +37,7 @@ let leak_process = tg --token $eve.token build --detach $leak_path | str trim | 
 tg --token $eve.token wait $leak_process | ignore
 tg --token $eve.token index
 
-let got = tg --token $eve.token process get --metadata $leak_process | from json
+let got = tg --token $eve.token process get $leak_process | from json
 failure (read $stranger.token $got.output.value)
 failure (tg --token $eve.token get $got.output.value | complete) "Eve must not read the output through the process get output"
 
@@ -50,11 +50,11 @@ let parent_path = artifact { tangram.ts: $source }
 let parent = tg --token $eve.token build --detach $parent_path | str trim | referent node
 tg --token $eve.token wait $parent | ignore
 tg --token $eve.token index
-let parent_data = tg --token $eve.token process get --metadata $parent | from json
+let parent_data = tg --token $eve.token process get $parent | from json
 failure (read $stranger.token $parent_data.output.value)
 let child = $parent_data.children.0.id
-failure (tg --token $stranger.token process get --metadata $child | complete)
-let child_data = tg --token $eve.token process get --metadata $child | from json
+failure (tg --token $stranger.token process get $child | complete)
+let child_data = tg --token $eve.token process get $child | from json
 failure (read $stranger.token $child_data.output.value)
 
 # Eve puts a finished process that names herself as its creator, and Alice's objects as its command, error, log, and output.
@@ -76,7 +76,7 @@ let data = {
 }
 tg --token $eve.token process put ($data | to json) | ignore
 tg --token $eve.token index
-let put = tg --token $eve.token process get --metadata $put_process | from json
+let put = tg --token $eve.token process get $put_process | from json
 failure (read $stranger.token $put.output.value)
 failure (tg --token $stranger.token cat $put.log | complete) "the put process log must not carry a token for Alice's log"
 failure (read $stranger.token $put.error)
@@ -92,7 +92,7 @@ let own_path = artifact { tangram.ts: 'export default function () { return tg.di
 let own_process = tg --token $eve.token build --detach $own_path | str trim | referent node
 tg --token $eve.token wait $own_process | ignore
 tg --token $eve.token index
-let got = tg --token $eve.token process get --metadata $own_process | from json
+let got = tg --token $eve.token process get $own_process | from json
 success (read $eve.token $got.output.value)
 let cached = tg --token $eve.token build $own_path | str trim
 success (read $eve.token $cached)
@@ -102,7 +102,7 @@ let identity_path = artifact { tangram.ts: 'export default function (file: tg.Fi
 let identity_process = tg --token $eve.token build --detach $identity_path --arg-value $input | str trim | referent node
 tg --token $eve.token wait $identity_process | ignore
 tg --token $eve.token index
-let got = tg --token $eve.token process get --metadata $identity_process | from json
+let got = tg --token $eve.token process get $identity_process | from json
 assert equal ($got.output.value | referent node) $input
 success (read $eve.token $got.output.value)
 
