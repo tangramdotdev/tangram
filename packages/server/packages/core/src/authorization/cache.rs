@@ -8,6 +8,7 @@ pub use tangram_cache::permission::Sync;
 
 pub struct Arg<'a> {
 	expires_at: Option<i64>,
+	parent: Option<tg::object::Id>,
 	permissions: Vec<tg::authorization::Permission>,
 	resource: tg::Id,
 	sync: Option<Sync>,
@@ -22,6 +23,7 @@ impl<'a> Arg<'a> {
 	) -> Self {
 		Self {
 			expires_at: None,
+			parent: None,
 			permissions: permissions.into_iter().collect(),
 			resource: resource.into(),
 			sync: None,
@@ -52,6 +54,12 @@ impl<'a> Arg<'a> {
 	#[must_use]
 	pub fn expires_at(mut self, expires_at: impl Into<Option<i64>>) -> Self {
 		self.expires_at = expires_at.into();
+		self
+	}
+
+	#[must_use]
+	pub fn parent(mut self, parent: &tg::object::Id) -> Self {
+		self.parent = Some(parent.clone());
 		self
 	}
 
@@ -105,7 +113,12 @@ impl Server {
 			};
 			self.components
 				.verify
-				.cache_permissions(key.clone(), entry, self.clock.unix_timestamp())
+				.cache_permissions(
+					key.clone(),
+					entry,
+					arg.parent.clone(),
+					self.clock.unix_timestamp(),
+				)
 				.await;
 		}
 		if !arg.permissions.is_empty() {
@@ -116,7 +129,7 @@ impl Server {
 			};
 			self.components
 				.verify
-				.cache_permissions(key, entry, self.clock.unix_timestamp())
+				.cache_permissions(key, entry, arg.parent, self.clock.unix_timestamp())
 				.await;
 		}
 	}

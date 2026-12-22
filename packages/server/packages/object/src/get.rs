@@ -248,7 +248,7 @@ impl Component {
 		for child in children {
 			if direct {
 				session
-					.cache_permissions(cache::Arg::new(child.clone(), [subtree]))
+					.cache_permissions(cache::Arg::new(child.clone(), [subtree]).parent(id))
 					.await;
 			} else {
 				for permission in &authorization.syncs {
@@ -260,6 +260,7 @@ impl Component {
 					session
 						.cache_permissions(
 							cache::Arg::new(child.clone(), [subtree])
+								.parent(id)
 								.sync(sync)
 								.expires_at(permission.expires_at),
 						)
@@ -603,7 +604,7 @@ impl Component {
 		);
 		for child in children {
 			session
-				.cache_permissions(cache::Arg::new(child, [subtree]))
+				.cache_permissions(cache::Arg::new(child, [subtree]).parent(id))
 				.await;
 		}
 

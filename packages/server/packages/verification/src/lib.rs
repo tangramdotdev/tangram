@@ -916,9 +916,23 @@ impl tangram_server_core::verify::Component for Component {
 		&self,
 		key: tangram_cache::permission::Key,
 		entry: tangram_cache::permission::Entry,
+		parent: Option<tg::object::Id>,
 		now: i64,
 	) -> BoxFuture<'_, ()> {
-		self.cache.insert(key, entry, now).boxed()
+		self.cache.insert(key, entry, parent, now).boxed()
+	}
+	fn object_ancestors(
+		&self,
+		server: &tangram_server_core::Server,
+		principal: &tg::Principal,
+		id: &tg::object::Id,
+	) -> Vec<tg::object::Id> {
+		self.cache.object_ancestors(
+			principal,
+			id,
+			server.config.verification.permissions.max_ancestors,
+			server.clock.unix_timestamp(),
+		)
 	}
 	fn evict_permissions(&self, principal: tg::Principal) -> BoxFuture<'_, ()> {
 		self.cache.evict_principal(principal).boxed()
