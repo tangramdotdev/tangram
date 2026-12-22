@@ -349,7 +349,7 @@ fn start_arg(
 async fn start_process(
 	server: &Server,
 	token: &str,
-	start: tg::process::control::StartClientRequestArg,
+	mut start: tg::process::control::StartClientRequestArg,
 	runner: Option<&tg::runner::Id>,
 ) -> tg::Result<(tg::process::Id, tg::Result<tg::process::control::Header>)> {
 	let (id, proof) = match runner {
@@ -359,6 +359,7 @@ async fn start_process(
 		},
 		None => (tg::process::Id::new(), None),
 	};
+	start.data.id = id.clone();
 	let location = tg::Location::Local(tg::location::Local::default());
 	let arg = tg::process::control::Arg {
 		id: id.clone(),
