@@ -1,11 +1,14 @@
 use {
-	std::path::PathBuf,
+	std::{path::PathBuf, time::Duration},
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
 	tokio::signal::unix::{Signal, SignalKind, signal},
 	usage_rs as usage,
 };
+
+/// The time to wait for the server to handle a signal.
+const SIGNAL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Spawn and await a process. Put Tangram options before the reference.
 #[derive(Clone, Debug, usage::Args)]
@@ -350,10 +353,21 @@ pub(crate) async fn run_inner(
 			if let Some(signal) = signal.take() {
 				let released = tokio::select! {
 					result = &mut wait_future => break result,
-					result = signal_process(&client, &process, signal) => result,
+					result = tokio::time::timeout(SIGNAL_TIMEOUT, signal_process(&client, &process, signal)) => {
+						result.unwrap_or_else(|_| Err(tg::error!("timed out handling the signal")))
+					},
 				};
 				let released = released.unwrap_or_else(|error| {
 					tracing::warn!(?error, "failed to handle the signal");
+
+					// Terminate with the signal unless it is user-defined, so that an unresponsive server cannot keep the CLI running.
+					if !matches!(
+						signal,
+						tg::process::Signal::SIGUSR1 | tg::process::Signal::SIGUSR2
+					) {
+						terminate_with_signal(signal);
+					}
+
 					false
 				});
 
