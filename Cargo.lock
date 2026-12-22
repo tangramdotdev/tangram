@@ -10724,10 +10724,8 @@ version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
  "blake3",
- "rand 0.10.5",
  "tangram_client",
  "tangram_index",
- "tangram_util",
 ]
 
 [[package]]

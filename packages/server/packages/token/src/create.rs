@@ -55,7 +55,7 @@ impl Component {
 			return self.create_token_primary_region(session, arg).await;
 		}
 		let principal = Self::token_principal(session, arg.principal).await?;
-		let (id, token) = tangram_server_authentication_common::token::create(principal.kind());
+		let (id, token) = tangram_server_authentication_common::token::create();
 		let created_at = session.server.clock.unix_timestamp();
 		let token_hash = tangram_server_authentication_common::token::hash(&token);
 		session
