@@ -1,10 +1,6 @@
 use {
 	crate::Component,
-	futures::FutureExt as _,
-	indoc::formatdoc,
-	std::ops::ControlFlow,
 	tangram_client::prelude::*,
-	tangram_database::{self as db, prelude::*},
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
@@ -69,40 +65,12 @@ impl Component {
 		if !session.server.is_primary_region() {
 			return self.logout_primary_region(session).await;
 		}
-		let tg::Principal::User(user) = &session.context.principal else {
-			return Err(tg::error!("not logged in"));
-		};
-		let token = session
-			.context
-			.token
-			.as_deref()
-			.ok_or_else(|| tg::error!("missing the session token"))?;
-		let tg::token::String::Secret(secret) = token.parse()? else {
-			return Err(tg::error!("expected a token secret"));
-		};
-		let hash = secret.hash().to_string();
-		let user = user.to_string();
-		session
-			.server
-			.database
-			.run(|transaction| {
-				let hash = hash.clone();
-				let user = user.clone();
-				async move { Self::logout_with_transaction(transaction, &hash, &user).await }
-					.boxed()
-			})
-			.await?;
-
 		session
 			.server
 			.components
-			.authentication
-			.invalidate_authentication(
-				&session.server,
-				tangram_server_core::authentication::cache::Invalidation::Token(hash),
-			)
-			.await;
-
+			.token
+			.revoke_session_token(session)
+			.await?;
 		Ok(())
 	}
 
@@ -120,31 +88,6 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to log out in the primary region"))?;
 
 		Ok(())
-	}
-
-	async fn logout_with_transaction(
-		transaction: &tangram_server_core::database::Transaction<'_>,
-		hash: &str,
-		user: &str,
-	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
-		let p = transaction.p();
-		let statement = formatdoc!(
-			r"
-				delete from tokens
-				where
-					hash = {p}1
-					and principal = {p}2;
-			"
-		);
-		let result = transaction
-			.execute(statement.into(), db::params![hash, user])
-			.await;
-		let n = tangram_server_core::database::retry!(result, "failed to execute the statement");
-		if n != 1 {
-			return Err(tg::error!("invalid session"));
-		}
-
-		Ok(ControlFlow::Break(()))
 	}
 
 	pub(crate) async fn logout_request(

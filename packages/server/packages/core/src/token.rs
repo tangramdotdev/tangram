@@ -25,6 +25,8 @@ pub trait Component: crate::Component {
 		arg: tg::token::delete::Arg,
 	) -> BoxFuture<'a, tg::Result<Option<()>>>;
 
+	fn revoke_session_token<'a>(&'a self, session: &'a Session) -> BoxFuture<'a, tg::Result<()>>;
+
 	fn try_get_token<'a>(
 		&'a self,
 		session: &'a Session,

@@ -11,6 +11,12 @@ use {
 	tangram_server_core::Session,
 };
 
+#[derive(Clone)]
+enum Selector {
+	Hash(String),
+	Id(tg::token::Id),
+}
+
 impl Component {
 	pub(crate) async fn try_delete_token(
 		&self,
@@ -63,16 +69,61 @@ impl Component {
 		let Some(output) = self.try_get_token_local(session, token).await? else {
 			return Ok(None);
 		};
-		let principal = output.data.principal;
-		let token = token.clone();
+		let selector = Selector::Id(token.clone());
+		Self::try_revoke_token(session, selector, &output.data.principal).await
+	}
+
+	async fn try_delete_token_primary_region(
+		&self,
+		session: &Session,
+		token: &tg::token::Id,
+		arg: tg::token::delete::Arg,
+	) -> tg::Result<Option<()>> {
+		let client = session
+			.get_primary_region_session()
+			.await
+			.map_err(|error| tg::error!(!error, "failed to get the primary region session"))?;
+		let output = client.try_delete_token(token, arg).await.map_err(|error| {
+			tg::error!(!error, "failed to delete the token in the primary region")
+		})?;
+
+		Ok(output)
+	}
+
+	pub(crate) async fn revoke_session_token(&self, session: &Session) -> tg::Result<()> {
+		let principal = &session.context.principal;
+		if !matches!(principal, tg::Principal::User(_)) {
+			return Err(tg::error!("not logged in"));
+		}
+		let token = session
+			.context
+			.token
+			.as_deref()
+			.ok_or_else(|| tg::error!("missing the session token"))?;
+		let tg::token::String::Secret(secret) = token.parse()? else {
+			return Err(tg::error!("expected a token secret"));
+		};
+		let selector = Selector::Hash(secret.hash().to_string());
+		Self::try_revoke_token(session, selector, principal)
+			.await?
+			.ok_or_else(|| tg::error!("invalid session"))?;
+		Ok(())
+	}
+
+	async fn try_revoke_token(
+		session: &Session,
+		selector: Selector,
+		principal: &tg::Principal,
+	) -> tg::Result<Option<()>> {
 		let deleted = session
 			.server
 			.database
 			.run(|transaction| {
-				let token = token.clone();
+				let selector = selector.clone();
 				let principal = principal.clone();
 				async move {
-					Self::delete_token_with_transaction(transaction, &token, &principal).await
+					Self::try_revoke_token_with_transaction(transaction, &selector, &principal)
+						.await
 				}
 				.boxed()
 			})
@@ -94,26 +145,9 @@ impl Component {
 		Ok(Some(()))
 	}
 
-	async fn try_delete_token_primary_region(
-		&self,
-		session: &Session,
-		token: &tg::token::Id,
-		arg: tg::token::delete::Arg,
-	) -> tg::Result<Option<()>> {
-		let client = session
-			.get_primary_region_session()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get the primary region session"))?;
-		let output = client.try_delete_token(token, arg).await.map_err(|error| {
-			tg::error!(!error, "failed to delete the token in the primary region")
-		})?;
-
-		Ok(output)
-	}
-
-	async fn delete_token_with_transaction(
+	async fn try_revoke_token_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
-		token: &tg::token::Id,
+		selector: &Selector,
 		principal: &tg::Principal,
 	) -> tg::Result<
 		ControlFlow<
@@ -121,17 +155,21 @@ impl Component {
 			tangram_server_core::database::Error,
 		>,
 	> {
+		let (column, value) = match selector {
+			Selector::Hash(hash) => ("hash", hash.clone()),
+			Selector::Id(id) => ("id", id.to_string()),
+		};
 		let p = transaction.p();
 		let statement = formatdoc!(
 			r"
 				delete from tokens
-				where id = {p}1 and principal = {p}2 returning hash;
+				where {column} = {p}1 and principal = {p}2 returning hash;
 			"
 		);
 		let result = transaction
 			.query_optional_value_into::<String>(
 				statement.into(),
-				db::params![token.to_string(), principal.to_string()],
+				db::params![value, principal.to_string()],
 			)
 			.await;
 		let hash = tangram_server_core::database::retry!(result, "failed to execute the statement");

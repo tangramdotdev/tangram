@@ -106,6 +106,10 @@ impl tangram_server_core::token::Component for Component {
 		self.try_delete_token(session, token, arg).boxed()
 	}
 
+	fn revoke_session_token<'a>(&'a self, session: &'a Session) -> BoxFuture<'a, tg::Result<()>> {
+		self.revoke_session_token(session).boxed()
+	}
+
 	fn try_get_token<'a>(
 		&'a self,
 		session: &'a Session,
