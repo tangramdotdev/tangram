@@ -434,11 +434,11 @@ impl Component {
 					principal,
 				});
 			},
-			Some((value, tg::token::String::Secret(_))) => {
+			Some((value, tg::token::String::Secret(secret))) => {
 				if let Some(entry) = Self::authenticate_runner_process_token(server, value).await? {
 					return Ok(entry);
 				}
-				if let Some(entry) = self.authenticate_token_cached(server, value).await? {
+				if let Some(entry) = self.authenticate_token_cached(server, &secret).await? {
 					return Ok(entry);
 				}
 			},
@@ -597,9 +597,9 @@ impl Component {
 	async fn authenticate_token_cached(
 		&self,
 		server: &Server,
-		token: &str,
+		secret: &tg::token::Secret,
 	) -> tg::Result<Option<Entry>> {
-		let hash = token::hash(token);
+		let hash = secret.hash().to_string();
 		if let Some(entry) = self.cache.get(&hash).await {
 			return Ok(Some(entry));
 		}

@@ -77,15 +77,18 @@ impl Component {
 			.token
 			.as_deref()
 			.ok_or_else(|| tg::error!("missing the session token"))?;
-		let token = tangram_server_authentication_common::token::hash(token);
+		let tg::token::String::Secret(secret) = token.parse()? else {
+			return Err(tg::error!("expected a token secret"));
+		};
+		let hash = secret.hash().to_string();
 		let user = user.to_string();
 		session
 			.server
 			.database
 			.run(|transaction| {
-				let token = token.clone();
+				let hash = hash.clone();
 				let user = user.clone();
-				async move { Self::logout_with_transaction(transaction, &token, &user).await }
+				async move { Self::logout_with_transaction(transaction, &hash, &user).await }
 					.boxed()
 			})
 			.await?;
@@ -96,7 +99,7 @@ impl Component {
 			.authentication
 			.invalidate_authentication(
 				&session.server,
-				tangram_server_core::authentication::cache::Invalidation::Token(token),
+				tangram_server_core::authentication::cache::Invalidation::Token(hash),
 			)
 			.await;
 
@@ -121,7 +124,7 @@ impl Component {
 
 	async fn logout_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
-		token: &str,
+		hash: &str,
 		user: &str,
 	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
 		let p = transaction.p();
@@ -134,7 +137,7 @@ impl Component {
 			"
 		);
 		let result = transaction
-			.execute(statement.into(), db::params![token, user])
+			.execute(statement.into(), db::params![hash, user])
 			.await;
 		let n = tangram_server_core::database::retry!(result, "failed to execute the statement");
 		if n != 1 {

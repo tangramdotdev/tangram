@@ -1,5 +1,6 @@
 use {
 	futures::{FutureExt as _, future::BoxFuture},
+	std::ops::ControlFlow,
 	tangram_client::prelude::*,
 	tangram_http::body::Boxed as BoxBody,
 	tangram_server_core::Session,
@@ -82,6 +83,18 @@ impl tangram_server_core::token::Component for Component {
 		arg: tg::token::create::Arg,
 	) -> BoxFuture<'a, tg::Result<tg::token::create::Output>> {
 		self.create_token(session, arg).boxed()
+	}
+
+	fn create_token_with_transaction<'a>(
+		&'a self,
+		transaction: &'a tangram_server_core::database::Transaction<'_>,
+		created_at: i64,
+		principal: tg::Principal,
+	) -> BoxFuture<
+		'a,
+		tg::Result<ControlFlow<tg::token::create::Output, tangram_server_core::database::Error>>,
+	> {
+		Self::create_token_with_transaction(transaction, created_at, principal).boxed()
 	}
 
 	fn try_delete_token<'a>(

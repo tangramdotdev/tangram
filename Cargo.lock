@@ -11648,7 +11648,6 @@ dependencies = [
  "tangram_index",
  "tangram_messenger",
  "tangram_sandbox",
- "tangram_server_authentication_common",
  "tangram_server_core",
  "tangram_server_grant_common",
  "tangram_server_log_common",
@@ -11913,7 +11912,6 @@ dependencies = [
  "tangram_client",
  "tangram_database",
  "tangram_http",
- "tangram_server_authentication_common",
  "tangram_server_core",
 ]
 
@@ -11948,7 +11946,6 @@ dependencies = [
  "tangram_futures",
  "tangram_http",
  "tangram_index",
- "tangram_server_authentication_common",
  "tangram_server_core",
  "tangram_server_node_common",
  "tangram_server_remote_core",
