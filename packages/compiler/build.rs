@@ -6,6 +6,12 @@ fn main() {
 	std::fs::create_dir_all(output.join("lib")).unwrap();
 	#[cfg(feature = "javascript")]
 	self::library::build();
+	#[cfg(feature = "python")]
+	{
+		let manifest = tangram_python_build::manifest();
+		let version = manifest["python"].as_str().unwrap();
+		println!("cargo:rustc-env=TANGRAM_PYTHON_VERSION={version}");
+	}
 	#[cfg(feature = "ty")]
 	self::python::build();
 }
