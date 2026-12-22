@@ -100,28 +100,6 @@ impl Component {
 
 			return Ok(stream.boxed());
 		}
-		if id.kind() == tg::id::Kind::Sandbox {
-			let id = tg::sandbox::Id::try_from(id.clone())?;
-			let entry = tg::sandbox::get::Arg {
-				cached: arg.cached,
-				location: options.location.clone(),
-				time_to_live: arg.time_to_live,
-			};
-			let sandbox = session.try_get_sandbox(&id, entry).await?;
-			let output = sandbox.map(|sandbox| {
-				let options = tg::referent::Options {
-					location: sandbox.location,
-					..tg::referent::Options::default()
-				};
-				let referent =
-					tg::Referent::new(tg::resolve::Edge::Id(sandbox.data.id.into()), options);
-				tg::resolve::Output { referent }
-			});
-			let event = tg::progress::Event::Output(output);
-			let stream = stream::once(future::ok(event));
-
-			return Ok(stream.boxed());
-		}
 		let referent_options: tg::referent::Options = options.clone().into();
 		let referent = tg::Referent::new(tg::resolve::Edge::Id(id.clone()), referent_options);
 		let output = tg::resolve::Output { referent };

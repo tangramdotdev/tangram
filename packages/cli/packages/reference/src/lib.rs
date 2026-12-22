@@ -111,7 +111,6 @@ pub async fn resolve_with_arg(
 					tg::id::Kind::Group
 						| tg::id::Kind::Organization
 						| tg::id::Kind::Secret
-						| tg::id::Kind::Sandbox
 						| tg::id::Kind::Tag
 						| tg::id::Kind::User
 				) =>
