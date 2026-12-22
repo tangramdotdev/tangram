@@ -39,7 +39,7 @@ pub async fn print_build_output(
 		let referent = string
 			.parse::<tg::Referent<tg::Either<u32, tg::process::Id>>>()
 			.map_err(|error| tg::error!(!error, "failed to parse the process referent"))?;
-		Cli::print_referent(&referent, &options.print)?;
+		Cli::print_referent(&referent, &options.print.referent_options()?)?;
 	} else if !output.is_null() || options.print.format().is_some() {
 		cli.print_value(&output, options.print.clone(), None)
 			.await?;

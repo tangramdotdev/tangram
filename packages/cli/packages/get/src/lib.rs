@@ -1,6 +1,6 @@
 use {
 	futures::{FutureExt as _, TryStreamExt as _},
-	tangram_cli_core::{Cli, print::Format},
+	tangram_cli_core::{Cli, print},
 	tangram_client::prelude::*,
 	usage_rs as usage,
 };
@@ -13,23 +13,36 @@ pub struct Args {
 	/// Get the availability.
 	#[usage(long, requires = "--raw")]
 	pub availability: bool,
+
+	/// Include blob contents in TGON.
+	#[usage(long, conflicts = ["--json", "--raw", "--table", "--fields"])]
+	pub blobs: bool,
+
 	/// Write the serialized bytes of an object to stdout.
 	#[usage(long, conflicts = ["--blobs", "--compact", "--depth", "--json", "--pretty", "--print", "--raw", "--table"])]
 	pub bytes: bool,
+
 	/// Only use cached remote results. Do not fetch from remotes.
 	#[usage(long)]
 	pub cached: bool,
+
+	/// Set the depth of objects to load for TGON.
+	#[usage(long, conflicts = ["--json", "--raw", "--table", "--fields"])]
+	pub depth: Option<print::Depth>,
 
 	#[usage(flatten)]
 	pub fields: Fields,
 
 	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
+
 	/// Get the metadata.
 	#[usage(long, requires = "--raw")]
 	pub metadata: bool,
+
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::NodeOptions,
+
 	pub reference: tg::Reference,
 
 	#[usage(flatten)]
@@ -89,7 +102,13 @@ tangram_cli_core::fields!(
 );
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.fields.apply(&mut args.print)?;
+	// Validate the selection before resolving the reference.
+	let mut print = match args.print.format {
+		Some(print::NodeFormat::Tgon) => print::Options::default(),
+		_ => args.print.table_options()?,
+	};
+	args.fields.apply(&mut print)?;
+
 	args.locations.set_from_reference_if_unset(&args.reference);
 	let reference = args.locations.apply_to_reference(&args.reference);
 	let (reference, relative) = tangram_cli_reference::prepare(&reference).await?;
@@ -130,13 +149,20 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, %reference, "failed to get the reference"))?
 		.ok_or_else(|| tg::error!(%reference, "failed to get the reference"))?;
-	let mut print = args.print;
-	if print.raw {
+	if args.print.raw {
 		return Cli::print_raw(&output).await;
 	}
-	if args.bytes && !matches!(output, tg::get::Output::Object(_)) {
-		return Err(tg::error!("--bytes requires an object"));
+	if !matches!(output, tg::get::Output::Object(_))
+		&& (args.bytes
+			|| args.blobs
+			|| args.depth.is_some()
+			|| args.print.format == Some(print::NodeFormat::Tgon))
+	{
+		return Err(tg::error!(
+			"--bytes, --blobs, --depth and --print=tgon require an object"
+		));
 	}
+
 	match output {
 		tg::get::Output::Grant(output) => {
 			tangram_cli_grants::get::Fields::default().apply(&mut print)?;
@@ -190,11 +216,17 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			if print.selection.is_explicit() {
 				return Err(tg::error!("the reference does not have selectable fields"));
 			}
-			if !matches!(print.format(), None | Some(Format::Tgon)) {
+			if print.format().is_some() {
 				return Err(tg::error!(
 					"expected --print=tgon, --bytes or --raw for an object"
 				));
 			}
+			let print = print::ValueOptions {
+				blobs: args.blobs,
+				depth: args.depth,
+				style: args.print.style,
+				..Default::default()
+			};
 			let referent = resolved.ok_or_else(|| tg::error!("missing the resolved object"))?;
 			let location = args.locations.get_for_options(&referent);
 			let tg::resolve::Edge::Id(id) = referent.node else {

@@ -25,8 +25,6 @@ tangram_cli_core::fields!(
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
 
-	args.print.validate_table()?;
-
 	let client = cli.client().await?;
 	let arg = tg::runner::create::Arg {
 		location: args.location.get(),

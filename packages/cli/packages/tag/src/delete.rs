@@ -33,8 +33,6 @@ tangram_cli_core::columns!(
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.columns.apply(&mut args.print)?;
 
-	args.print.validate_table()?;
-
 	let client = cli.client().await?;
 	let arg = tg::tag::delete::Arg {
 		location: args.location.get(),

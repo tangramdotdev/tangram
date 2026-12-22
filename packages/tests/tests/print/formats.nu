@@ -34,3 +34,18 @@ failure (tg clock get --indent | complete)
 # An unsupported format must not change the clock.
 failure (tg clock advance --print=string 1h | complete)
 assert equal (tg clock get) $output
+
+# Each command advertises and accepts only the formats it can render.
+let id = tg put 'tg.file("formats")' | referent node
+let help = tg resolve --help
+assert ($help | str contains 'json, tgon')
+for flag in [--table --print=string --depth --blobs] {
+	assert not ($help | str contains $flag)
+	failure (tg resolve $id $flag | complete)
+}
+assert equal (tg resolve $id --print=json | from json) $id
+assert equal (tg resolve $id --print=tgon) $id
+failure (tg clock get --depth=1 | complete)
+failure (tg ps --blobs | complete)
+failure (tg whoami --table | complete)
+failure (tg build -d --depth=1 $id | complete)

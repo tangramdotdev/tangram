@@ -11,7 +11,7 @@ pub struct Args {
 	pub locations: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ReferentOptions,
 
 	pub reference: tg::Reference,
 
@@ -20,7 +20,6 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.print.validate_referent()?;
 	args.locations.set_from_reference_if_unset(&args.reference);
 	let reference = args.locations.apply_to_reference(&args.reference);
 	let arg = tg::resolve::Arg {

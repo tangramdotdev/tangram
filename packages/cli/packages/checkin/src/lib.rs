@@ -16,7 +16,7 @@ pub struct Args {
 	pub path: PathBuf,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ReferentOptions,
 
 	/// Grant public read access.
 	#[usage(long)]
@@ -237,8 +237,6 @@ pub struct Watch {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_referent()?;
-
 	let client = cli.client().await?;
 
 	// Get the updates.
