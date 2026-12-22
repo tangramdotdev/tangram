@@ -2,6 +2,7 @@ use {
 	std::{
 		collections::{BTreeMap, btree_map::Entry},
 		ffi::OsString,
+		os::unix::fs::MetadataExt as _,
 		path::{Path, PathBuf},
 	},
 	tangram_client::prelude::*,
@@ -71,31 +72,121 @@ pub(crate) fn stage(target_dir: &Path, libraries: &[Library]) -> tg::Result<()> 
 	}
 	std::fs::create_dir_all(target_dir)
 		.map_err(|error| tg::error!(!error, "failed to create the sandbox libraries directory"))?;
-	#[cfg(target_os = "linux")]
-	let permissions = <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755);
 	for library in libraries {
 		let target = target_dir.join(&library.name);
-		if target.exists() {
-			continue;
-		}
-		if std::fs::hard_link(&library.source, &target).is_err() {
-			std::fs::copy(&library.source, &target).map_err(|error| {
-				tg::error!(
-					!error,
-					source = %library.source.display(),
-					target = %target.display(),
-					"failed to stage the dynamic library"
-				)
-			})?;
-		}
-		#[cfg(target_os = "linux")]
-		std::fs::set_permissions(&target, permissions.clone()).map_err(|error| {
+		copy_library(&library.source, &target).map_err(|error| {
 			tg::error!(
 				!error,
-				path = %target.display(),
-				"failed to set sandbox file permissions"
+				source = %library.source.display(),
+				target = %target.display(),
+				"failed to stage the dynamic library"
 			)
 		})?;
 	}
 	Ok(())
+}
+
+fn copy_library(source: &Path, target: &Path) -> std::io::Result<()> {
+	// Keep the libraries bundled with the root filesystem, but never write through an existing link.
+	let mut target = match std::fs::File::create_new(target) {
+		Ok(file) => file,
+		Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+			let metadata = std::fs::symlink_metadata(target)?;
+			if metadata.is_file() && metadata.nlink() == 1 {
+				return Ok(());
+			}
+			return Err(error);
+		},
+		Err(error) => return Err(error),
+	};
+
+	// Give the sandbox its own inode so that changing its permissions or SELinux label cannot affect the host.
+	let mut source = std::fs::File::open(source)?;
+	std::io::copy(&mut source, &mut target)?;
+	#[cfg(target_os = "linux")]
+	let permissions = <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755);
+	#[cfg(target_os = "macos")]
+	let permissions = source.metadata()?.permissions();
+	target.set_permissions(permissions)?;
+
+	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use {
+		super::{Library, stage},
+		rustix::fs::{XattrFlags, getxattr, setxattr},
+		std::{
+			fs::{self, Permissions},
+			os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink},
+		},
+		tangram_util::fs::Temp,
+	};
+
+	#[test]
+	fn staging_isolates_host_library_metadata() {
+		// Resolve a versioned library through its soname on the same filesystem as the sandbox.
+		let temp = Temp::new().unwrap();
+		fs::create_dir(temp.path()).unwrap();
+		let source = temp.path().join("libexample.so.1.0");
+		let link = temp.path().join("libexample.so.1");
+		fs::write(&source, b"library").unwrap();
+		symlink(&source, &link).unwrap();
+		let attribute = "user.example";
+		setxattr(&source, attribute, b"host", XattrFlags::empty()).unwrap();
+		fs::set_permissions(&source, Permissions::from_mode(0o444)).unwrap();
+		let library = Library {
+			name: link.file_name().unwrap().to_owned(),
+			source: fs::canonicalize(&link).unwrap(),
+		};
+
+		// Check the staged contents and permissions before changing the sandbox metadata.
+		let directory = temp.path().join("lib");
+		let target = directory.join(&library.name);
+		stage(&directory, &[library]).unwrap();
+		assert_eq!(fs::read(&target).unwrap(), b"library");
+		let host = fs::metadata(&source).unwrap();
+		let staged = fs::symlink_metadata(&target).unwrap();
+		assert!(staged.is_file());
+		assert_eq!(staged.dev(), host.dev());
+		assert_ne!(staged.ino(), host.ino());
+		assert_eq!(host.mode() & 0o777, 0o444);
+		#[cfg(target_os = "linux")]
+		assert_eq!(staged.mode() & 0o777, 0o755);
+		#[cfg(target_os = "macos")]
+		assert_eq!(staged.mode() & 0o777, 0o444);
+
+		// Simulate a relabel with an unprivileged extended attribute.
+		fs::set_permissions(&target, Permissions::from_mode(0o600)).unwrap();
+		setxattr(&target, attribute, b"sandbox", XattrFlags::empty()).unwrap();
+		assert_eq!(fs::metadata(&source).unwrap().mode() & 0o777, 0o444);
+		let mut value = [0; 4];
+		getxattr(&source, attribute, &mut value[..]).unwrap();
+		assert_eq!(&value, b"host");
+	}
+
+	#[test]
+	fn staging_preserves_bundled_files_and_rejects_links() {
+		let temp = Temp::new().unwrap();
+		fs::create_dir(temp.path()).unwrap();
+		let source = temp.path().join("host");
+		let target = temp.path().join("libexample.so");
+		fs::write(&source, b"host").unwrap();
+		fs::write(&target, b"bundled").unwrap();
+		let library = Library {
+			name: target.file_name().unwrap().to_owned(),
+			source: source.clone(),
+		};
+		let libraries = [library];
+		stage(temp.path(), &libraries).unwrap();
+		assert_eq!(fs::read(&target).unwrap(), b"bundled");
+		fs::remove_file(&target).unwrap();
+		fs::hard_link(&source, &target).unwrap();
+		assert!(stage(temp.path(), &libraries).is_err());
+		fs::remove_file(&target).unwrap();
+		symlink(&source, &target).unwrap();
+		assert!(stage(temp.path(), &libraries).is_err());
+		assert_eq!(fs::read(&source).unwrap(), b"host");
+	}
 }
