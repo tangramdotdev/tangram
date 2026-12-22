@@ -42,17 +42,16 @@ impl Lookup<'_> {
 		// A live sync can establish the path before the index records it.
 		let mut groups = BTreeMap::new();
 		for (position, range) in paths {
-			let indexed = edges[range]
-				.iter()
-				.all(|edge| matches!(edge, Output::Bool(true)));
-			if !indexed && !self.syncs {
-				continue;
-			}
+			let mut indexed = true;
 			let item = &items[position];
 			let group = groups
 				.entry(item.principal.clone())
 				.or_insert_with(Vec::new);
-			for ancestor in &item.ancestors {
+			for (ancestor, edge) in item.ancestors.iter().zip(&edges[range]).rev() {
+				indexed &= matches!(edge, Output::Bool(true));
+				if !indexed && !self.syncs {
+					break;
+				}
 				let key = (
 					tg::Id::from(ancestor.clone()),
 					Permission::Object(Object::Subtree),
@@ -74,18 +73,26 @@ impl Lookup<'_> {
 					continue;
 				}
 
-				// Ask the sync about the target under this ancestor instead of waiting for the whole subtree.
-				if self.syncs {
-					for entry in entries {
-						if entry.sync.is_some()
-							&& entry.expires_at > now
-							&& let Some(delegation) = Delegation::from_grant(
-								position,
-								item,
-								entry.into_grant(resource.clone()),
-							) {
-							delegations.push(delegation);
-						}
+				for mut entry in entries {
+					if entry.expires_at <= now
+						|| !entry.permissions.iter().any(|p| p.implies(permission))
+					{
+						continue;
+					}
+					let Some(sync) = &mut entry.sync else {
+						continue;
+					};
+
+					// Use the indexed path just as if each intermediate object had been read.
+					if indexed {
+						sync.root
+							.get_or_insert(tg::object::Id::try_from(resource.clone())?);
+						item.apply_entry(position, entry, delegations, self.syncs);
+					} else if let Some(delegation) =
+						Delegation::from_grant(position, item, entry.into_grant(resource.clone()))
+					{
+						// Ask the sync to establish the missing path as well.
+						delegations.push(delegation);
 					}
 				}
 			}
