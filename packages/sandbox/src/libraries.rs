@@ -26,44 +26,7 @@ pub(crate) struct Library {
 
 pub(crate) fn resolve() -> tg::Result<Vec<Library>> {
 	let sources = platform::resolve()?;
-	let mut libraries = BTreeMap::<OsString, PathBuf>::new();
-	for source in sources {
-		let name = source
-			.file_name()
-			.ok_or_else(|| {
-				tg::error!(
-					path = %source.display(),
-					"failed to get the dynamic library file name"
-				)
-			})?
-			.to_owned();
-		let source = std::fs::canonicalize(&source).map_err(|error| {
-			tg::error!(
-				!error,
-				path = %source.display(),
-				"failed to resolve the dynamic library path"
-			)
-		})?;
-		match libraries.entry(name.clone()) {
-			Entry::Occupied(entry) if entry.get() != &source => {
-				return Err(tg::error!(
-					name = %Path::new(&name).display(),
-					path_a = %entry.get().display(),
-					path_b = %source.display(),
-					"found conflicting dynamic libraries"
-				));
-			},
-			Entry::Occupied(_) => (),
-			Entry::Vacant(entry) => {
-				entry.insert(source);
-			},
-		}
-	}
-	let libraries = libraries
-		.into_iter()
-		.map(|(name, source)| Library { name, source })
-		.collect();
-	Ok(libraries)
+	resolve_sources(sources)
 }
 
 pub(crate) fn stage(target_dir: &Path, libraries: &[Library]) -> tg::Result<()> {
@@ -86,7 +49,54 @@ pub(crate) fn stage(target_dir: &Path, libraries: &[Library]) -> tg::Result<()> 
 	Ok(())
 }
 
+fn resolve_sources(sources: Vec<PathBuf>) -> tg::Result<Vec<Library>> {
+	let mut libraries = BTreeMap::<OsString, PathBuf>::new();
+	for source in sources {
+		let name = source.file_name().ok_or_else(|| {
+			tg::error!(
+				path = %source.display(),
+				"failed to get the dynamic library file name"
+			)
+		})?;
+
+		// Resolve aliases only for duplicate names because stat and open already follow the source symlinks.
+		match libraries.entry(name.to_owned()) {
+			Entry::Occupied(entry)
+				if entry.get() != &source
+					&& canonicalize(entry.get())? != canonicalize(&source)? =>
+			{
+				return Err(tg::error!(
+					name = %Path::new(name).display(),
+					path_a = %entry.get().display(),
+					path_b = %source.display(),
+					"found conflicting dynamic libraries"
+				));
+			},
+			Entry::Occupied(_) => (),
+			Entry::Vacant(entry) => {
+				entry.insert(source);
+			},
+		}
+	}
+	let libraries = libraries
+		.into_iter()
+		.map(|(name, source)| Library { name, source })
+		.collect();
+	Ok(libraries)
+}
+
+fn canonicalize(path: &Path) -> tg::Result<PathBuf> {
+	std::fs::canonicalize(path).map_err(|error| {
+		tg::error!(
+			!error,
+			path = %path.display(),
+			"failed to resolve the dynamic library path"
+		)
+	})
+}
+
 fn copy_library(source: &Path, target: &Path) -> std::io::Result<()> {
+	#[cfg(target_os = "macos")]
 	let mut source = std::fs::File::open(source)?;
 
 	// Let macOS create the destination as a copy-on-write clone with its own inode.
@@ -114,6 +124,7 @@ fn copy_library(source: &Path, target: &Path) -> std::io::Result<()> {
 	// Share only the data blocks on Linux so that the sandbox keeps its own permissions and SELinux label.
 	#[cfg(target_os = "linux")]
 	{
+		let mut source = std::fs::File::open(source)?;
 		if rustix::fs::ioctl_ficlone(&target, &source).is_err() {
 			std::io::copy(&mut source, &mut target)?;
 		}
@@ -133,7 +144,7 @@ fn copy_library(source: &Path, target: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Library, stage},
+		super::{Library, resolve_sources, stage},
 		rustix::fs::{XattrFlags, getxattr, setxattr},
 		std::{
 			fs::{self, Permissions},
@@ -141,6 +152,22 @@ mod tests {
 		},
 		tangram_util::fs::Temp,
 	};
+
+	#[test]
+	fn resolve_duplicate_library_names() {
+		let temp = Temp::new().unwrap();
+		let first = temp.path().join("a/libexample.so");
+		let second = temp.path().join("b/libexample.so");
+		fs::create_dir_all(first.parent().unwrap()).unwrap();
+		fs::create_dir_all(second.parent().unwrap()).unwrap();
+		fs::write(&first, b"first").unwrap();
+		symlink(&first, &second).unwrap();
+		let sources = vec![first, second.clone()];
+		assert_eq!(resolve_sources(sources.clone()).unwrap().len(), 1);
+		fs::remove_file(&second).unwrap();
+		fs::write(second, b"second").unwrap();
+		assert!(resolve_sources(sources).is_err());
+	}
 
 	#[test]
 	fn staging_isolates_host_library_data_and_metadata() {
@@ -155,15 +182,12 @@ mod tests {
 		let attribute = "user.example";
 		setxattr(&source, attribute, b"host", XattrFlags::empty()).unwrap();
 		fs::set_permissions(&source, Permissions::from_mode(0o444)).unwrap();
-		let library = Library {
-			name: link.file_name().unwrap().to_owned(),
-			source: fs::canonicalize(&link).unwrap(),
-		};
+		let libraries = resolve_sources(vec![link]).unwrap();
 
 		// Check the staged contents and permissions before changing the sandbox metadata.
 		let directory = temp.path().join("lib");
-		let target = directory.join(&library.name);
-		stage(&directory, &[library]).unwrap();
+		let target = directory.join("libexample.so.1");
+		stage(&directory, &libraries).unwrap();
 		assert_eq!(fs::read(&target).unwrap(), contents);
 		let host = fs::metadata(&source).unwrap();
 		let staged = fs::symlink_metadata(&target).unwrap();

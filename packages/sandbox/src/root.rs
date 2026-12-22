@@ -135,7 +135,7 @@ fn build(
 	}
 
 	// Sync the root filesystem and update its modification time.
-	tangram_util::fs::sync_recursive_sync(path).map_err(|error| {
+	sync_root(path).map_err(|error| {
 		tg::error!(
 			!error,
 			path = %path.display(),
@@ -152,6 +152,32 @@ fn build(
 	})?;
 
 	Ok(())
+}
+
+fn sync_root(path: &Path) -> std::io::Result<()> {
+	use tangram_util::fs::sync_recursive_sync;
+
+	// Sync the libraries and executable under opt concurrently with the rest of the root.
+	std::thread::scope(|scope| {
+		let opt = path.join("opt");
+		let worker =
+			std::thread::Builder::new().spawn_scoped(scope, move || sync_recursive_sync(opt));
+		let Ok(worker) = worker else {
+			return sync_recursive_sync(path);
+		};
+		for entry in std::fs::read_dir(path)? {
+			let entry = entry?;
+			if entry.file_name() != "opt" {
+				sync_recursive_sync(entry.path())?;
+			}
+		}
+		worker.join().unwrap()?;
+
+		// Sync the root after both sets of children are durable.
+		std::fs::File::open(path)?.sync_all()?;
+
+		Ok(())
+	})
 }
 
 fn input_times(tangram_path: &Path, libraries: &[libraries::Library]) -> tg::Result<InputTimes> {
