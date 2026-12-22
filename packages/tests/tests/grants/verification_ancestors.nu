@@ -6,7 +6,7 @@ let local = server spawn --config {
 	verification: { permissions: { initial: false, final: false, max_ancestors: 2 } },
 }
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let headers = { Accept: 'application/json', Authorization: $'Bearer ($alice.token)' }
 
 # Give Alice a subtree and read only the root to cache the permission on its child.
@@ -33,7 +33,7 @@ let result = http get --max-time 10sec --headers $headers --unix-socket $socket 
 assert equal ($result.data.value.bytes | decode base64 | decode utf-8) hinted
 
 # Reading the blob as another user requires that user's own cached permission.
-let bob = tg login --verbose --name bob | from json
+let bob = tg login --raw --name bob | from json
 let headers = { Accept: 'application/octet-stream', Authorization: $'Bearer ($bob.token)' }
 let url = $'http://localhost/read?blob=($blob)&($query)'
 let denied = http get --allow-errors --full --max-time 10sec --headers $headers --unix-socket $socket $url
