@@ -18,14 +18,14 @@ export const check = packageTask(
 	"release",
 	"check",
 	tools.javascript,
-	(js) => tg.run`${js("tsc")} && ${js("oxlint")} src`,
+	() => tg.run`bun run tsc && bun run oxlint src`,
 );
 
 export const format = packageTask(
 	"release",
 	"format",
 	tools.javascript,
-	(js) => tg.run`${js("oxfmt")} --write src`,
+	() => tg.run`bun run oxfmt --write src`,
 );
 
 /** Download the release's signing keys from the private key bucket with the authenticated cf CLI, and create or update their local Tangram secrets, which signing reads. */

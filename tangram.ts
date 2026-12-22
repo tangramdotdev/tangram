@@ -105,11 +105,11 @@ export const checkRust = async (...args: string[]) => {
 const scriptTools = [tools.javascript, tools.pythonChecks];
 
 const checkScripts = async (...args: string[]) => {
-	const { cwd, env, js } = await context(".", args, scriptTools);
+	const { cwd, env } = await context(".", args, scriptTools);
 	await task(
 		"scripts",
 		"check",
-		tg.run`${js("oxlint")} ${scriptFiles} && python -m ruff check scripts/*.py`
+		tg.run`bun run oxlint ${scriptFiles} && python -m ruff check scripts/*.py`
 			.cwd(cwd)
 			.env(env),
 	);
@@ -130,11 +130,11 @@ export const formatRust = async (...args: string[]) => {
 };
 
 const formatScripts = async (...args: string[]) => {
-	const { cwd, env, js } = await context(".", args, scriptTools);
+	const { cwd, env } = await context(".", args, scriptTools);
 	await task(
 		"scripts",
 		"format",
-		tg.run`${js("oxfmt")} --write ${scriptFiles} && python -m ruff format scripts/*.py`
+		tg.run`bun run oxfmt --write ${scriptFiles} && python -m ruff format scripts/*.py`
 			.cwd(cwd)
 			.env(env),
 	);

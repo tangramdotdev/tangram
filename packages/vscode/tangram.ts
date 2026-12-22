@@ -4,23 +4,23 @@ export const check = packageTask(
 	"vscode",
 	"check",
 	tools.javascript,
-	(js) => tg.run`${js("tsc")} && ${js("oxlint")} extension.ts`,
+	() => tg.run`bun run tsc && bun run oxlint extension.ts`,
 );
 
 export const format = packageTask(
 	"vscode",
 	"format",
 	tools.javascript,
-	(js) => tg.run`${js("oxfmt")} --write extension.ts`,
+	() => tg.run`bun run oxfmt --write extension.ts`,
 );
 
 export const build = async (...flags: string[]) => {
-	const { args, cwd, env, js } = await context(
+	const { args, cwd, env } = await context(
 		"packages/vscode",
 		flags,
 		tools.javascript,
 	);
-	await tg.run`${js("esbuild")} --bundle --outfile=extension.js --format=cjs --sourcemap --platform=node --external:vscode extension.ts && ${js("vsce")} package --no-dependencies --no-update-package-json --no-git-tag-version "$@"`
+	await tg.run`bun run esbuild --bundle --outfile=extension.js --format=cjs --sourcemap --platform=node --external:vscode extension.ts && bun run vsce package --no-dependencies --no-update-package-json --no-git-tag-version "$@"`
 		.executable("sh")
 		.args(["--", ...args])
 		.cwd(cwd)

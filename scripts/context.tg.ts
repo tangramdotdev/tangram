@@ -14,7 +14,6 @@ import * as std from "std" with { source: "../../packages/packages/std" };
 import uv from "uv" with { source: "../../packages/packages/uv" };
 
 import { development, workspaceTools } from "./environment.tg.ts";
-import { nodeEnv } from "./node.tg.ts";
 import { repositoryRoot } from "./root.tg.ts";
 import { task } from "./task.tg.ts";
 
@@ -25,6 +24,20 @@ type Tools = Tool | Tool[];
 const managed = (build: () => Promise<std.env.EnvObject>): Tool => {
 	let env: Promise<std.env.EnvObject> | undefined;
 	return async (bootstrap) => (bootstrap ? {} : (env ??= build()));
+};
+
+/** TypeScript resolves dependencies relative to the source files, so install the locked workspaces beside them. */
+const javascriptTools = async () => {
+	const cwd = await repositoryRoot();
+	const runtime = await bun();
+	await tg.run({
+		args: ["install", "--frozen-lockfile"],
+		cwd,
+		executable: { artifact: runtime, path: "bin/bun" },
+	});
+	return std.env.compose(runtime, {
+		PATH: tg.Mutation.prefix(tg.path.join(cwd, "node_modules/.bin"), ":"),
+	});
 };
 
 /** Install the locked Python tools and dependencies without building the native client or modifying the development virtual environment. */
@@ -49,7 +62,7 @@ export const tools = {
 	allFeatures: managed(() => workspaceTools({ allFeatures: true })),
 	bun: managed(() => std.env.compose(bun())),
 	cargo: managed(() => std.env.compose(rust({ proxy: false }))),
-	javascript: managed(nodeEnv),
+	javascript: managed(javascriptTools),
 	nextest: managed(() => std.env.compose(nextest())),
 	node: managed(() => std.env.compose(nodejs())),
 	nu: managed(() => std.env.compose(nushell())),
@@ -71,9 +84,7 @@ export const context = async (
 	const env = await (Array.isArray(tools)
 		? std.env.compose(...tools.map((tool) => tool(bootstrap)))
 		: tools(bootstrap));
-	// Bun resolves the workspace's executables without changing the caller's PATH.
-	const js = (name: string) => (bootstrap ? `bun run ${name}` : name);
-	return { cwd, env, js, args: args.filter((arg) => arg !== "--bootstrap") };
+	return { cwd, env, args: args.filter((arg) => arg !== "--bootstrap") };
 };
 
 /** Run a package command from its directory and label its output in the repository log. */
@@ -82,11 +93,11 @@ export const packageTask =
 		name: string,
 		action: "check" | "format",
 		tools: Tools,
-		command: (js: (name: string) => string) => tg.Process.Builder<"run">,
+		command: () => tg.Process.Builder<"run">,
 	) =>
 	async (...args: string[]) => {
-		const { cwd, env, js } = await context(`packages/${name}`, args, tools);
-		await task(name, action, command(js).cwd(cwd).env(env));
+		const { cwd, env } = await context(`packages/${name}`, args, tools);
+		await task(name, action, command().cwd(cwd).env(env));
 	};
 
 /** Forward all arguments to a script that handles its own bootstrap flag. */

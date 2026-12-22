@@ -36,7 +36,7 @@ import uv from "uv" with { source: "../../packages/packages/uv" };
 import lock from "../Cargo.lock" with { type: "file" };
 import pythonBuild from "../packages/python/packages/build" with { type: "directory" };
 import uvLock from "../uv.lock" with { type: "file" };
-import { bunEnvArg, nodeEnv } from "./node.tg.ts";
+import { bunEnvArg, nodeModules } from "./node.tg.ts";
 
 export type Arg = cargo.Arg & { source?: tg.Directory };
 
@@ -176,7 +176,11 @@ export const buildArg = async (merged: Arg) => {
 	}
 
 	// Build node_modules and set NODE_PATH for esbuild and build scripts.
-	envs.push(nodeEnv(build));
+	const nodeModulesArtifact = nodeModules(build);
+	envs.push({
+		NODE_PATH: tg`${nodeModulesArtifact}/node_modules`,
+		PATH: tg.Mutation.prefix(tg`${nodeModulesArtifact}/node_modules/.bin`, ":"),
+	});
 
 	// Bindgen runs on the build machine and parses headers for the target.
 	if (useFoundationdb || hasFeature(merged, "rocksdb")) {

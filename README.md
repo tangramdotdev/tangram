@@ -27,7 +27,7 @@ Run repository scripts from the root with `tg run .#<export>`. Pass script argum
 | `image` | Build the container image. |
 | `release` | Produce and publish a release. |
 
-The top-level shell provides the full development environment. Checks and formatters request their tools in [the package commands](scripts/context.tg.ts). JavaScript checks use the workspace binaries. Python checks use `uv` to sync the locked dependencies into `target/python-checks` without installing the native client or changing `.venv`. Integration test checks also need Nushell. Rust formatting uses Cargo with the proxy disabled. The all-features Clippy check needs the native libraries for the workspace.
+The top-level shell provides the full development environment. Checks and formatters request their tools in [the package commands](scripts/context.tg.ts). Managed JavaScript commands run `bun install --frozen-lockfile` once per invocation so TypeScript can resolve the workspace dependencies on a fresh checkout. Python checks use `uv` to sync the locked dependencies into `target/python-checks` without installing the native client or changing `.venv`. Integration test checks also need Nushell. Rust formatting uses Cargo with the proxy disabled. The all-features Clippy check needs the native libraries for the workspace.
 
 Cargo compiles workspace crates locally for incremental builds and proxies dependencies through Tangram. With `--bootstrap`, scripts use the caller's tools, including `uv` and `bun run`. Run `bun install` first when using the JavaScript tools in bootstrap mode.
 

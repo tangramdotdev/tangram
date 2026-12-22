@@ -9,14 +9,14 @@ export const check = packageTask(
 	"clients/javascript",
 	"check",
 	tools.javascript,
-	(js) => tg.run`${js("tsc")} --noEmit && ${js("oxlint")} build.ts src tests`,
+	() => tg.run`bun run tsc --noEmit && bun run oxlint build.ts src tests`,
 );
 
 export const format = packageTask(
 	"clients/javascript",
 	"format",
 	tools.javascript,
-	(js) => tg.run`${js("oxfmt")} --write build.ts src tests`,
+	() => tg.run`bun run oxfmt --write build.ts src tests`,
 );
 
 export const build = script(
@@ -30,7 +30,7 @@ export const test = async (...flags: string[]) => {
 	const { args, cwd, env } = await context(
 		"packages/clients/javascript",
 		flags,
-		tools.bun,
+		tools.javascript,
 	);
 	await tg.run({
 		args: ["test", "tests", ...args],
