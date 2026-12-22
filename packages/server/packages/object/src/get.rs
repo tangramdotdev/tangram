@@ -446,8 +446,18 @@ impl Component {
 		location: tg::Location,
 		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
+		// Recover the path when the caller only has the object's ID.
+		let ancestors = if arg.ancestors.is_empty() {
+			session.server.components.verify.object_ancestors(
+				&session.server,
+				&session.context.principal,
+				id,
+			)
+		} else {
+			arg.ancestors.clone()
+		};
 		let key = crate::TaskKey {
-			ancestors: arg.ancestors.clone(),
+			ancestors,
 			availability: arg.availability,
 			id: id.clone(),
 			location,
