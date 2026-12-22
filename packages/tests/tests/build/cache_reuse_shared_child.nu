@@ -26,11 +26,11 @@ let path = artifact {
 
 let first = tg build --detach --raw $"($path)#first" | from json
 success (tg wait $first.process | complete)
-let first_shared = tg process children $first.process | from json | get 0
+let first_shared = tg process children --columns id,cached,name $first.process | from json | get 0
 
 let second = tg build --detach --raw $"($path)#second" | from json
 success (tg wait $second.process | complete)
-let second_shared = tg process children $second.process | from json | get 0
+let second_shared = tg process children --columns id,cached,name $second.process | from json | get 0
 
 assert equal $first_shared.name.custom "first name"
 assert equal $second_shared.name.custom "second name"

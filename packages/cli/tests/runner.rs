@@ -153,7 +153,10 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 		.ok_or_else(|| tg::error!("expected the process's sandbox"))?;
 	let sandbox_string = sandbox.to_string();
 	let sandbox_output = remote
-		.tg(Some(ROOT_TOKEN), ["sandbox", "get", &sandbox_string])
+		.tg(
+			Some(ROOT_TOKEN),
+			["sandbox", "get", "--raw", &sandbox_string],
+		)
 		.await?;
 	let sandbox_output = serde_json::from_str::<tg::sandbox::get::Output>(&sandbox_output)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the sandbox"))?;
@@ -500,7 +503,7 @@ async fn sandbox_status(
 		.await?;
 	let output = serde_json::from_str::<serde_json::Value>(&output)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the sandbox"))?;
-	let status = output["data"]["status"]
+	let status = output["status"]
 		.as_str()
 		.ok_or_else(|| tg::error!("expected the sandbox's status"))?
 		.to_owned();
@@ -674,9 +677,8 @@ async fn sandbox_data(server: &Server, sandbox: &str) -> tg::Result<serde_json::
 	let output = server
 		.tg(Some(ROOT_TOKEN), ["sandbox", "get", sandbox])
 		.await?;
-	let mut output = serde_json::from_str::<serde_json::Value>(&output)
+	let data = serde_json::from_str::<serde_json::Value>(&output)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the sandbox"))?;
-	let data = output["data"].take();
 
 	Ok(data)
 }

@@ -39,6 +39,6 @@ let remote = server start $remote
 tg --url $remote.url --token $root_token sandbox destroy --wait $started
 let output = timeout 30s tg --url $remote.url --token $root_token sandbox status --until started $queued | complete
 success $output 'the queued sandbox should start'
-let statuses = $output.stdout | from json
+let statuses = $output.stdout | from json | get status
 assert equal ($statuses | last) 'started'
 assert equal ($statuses | drop | uniq | where $it != 'starting') [] 'the queued sandbox should only be starting before it starts'

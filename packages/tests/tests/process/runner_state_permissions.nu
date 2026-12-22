@@ -50,7 +50,7 @@ snapshot --normalize $output.stderr '
 	error an error occurred
 	-> failed to get the process children
 	   id = pcs_0000000000000000000000000000
-	-> failed to get the process
+	-> failed to find the process
 
 '
 let output = tg --token $carol.token wait $process | complete
