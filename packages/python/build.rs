@@ -19,9 +19,7 @@ fn main() {
 		println!("cargo:rerun-if-changed={path}");
 	}
 	let manifest_directory = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
-	tangram_python_build::rerun_if_client_changed(
-		&manifest_directory.join("../clients/python/src"),
-	);
+	tangram_python_build::rerun_if_client_changed();
 	for name in [
 		"OBJCOPY",
 		"TANGRAM_PYTHON_DISTRIBUTION",

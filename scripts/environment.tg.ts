@@ -375,7 +375,12 @@ const libpython = async (
 		.network(true)
 		.then(tg.Directory.expect);
 
+	// PyO3 records the absolute path from Cargo's configuration. Keep it stable when the sandbox moves.
+	const config = source
+		? tg.Mutation.setIfUnset(tg`${inputs.get("pyo3.txt")}`)
+		: undefined;
 	return {
+		...std.args.optional("PYO3_CONFIG_FILE", config),
 		TANGRAM_PYTHON_DISTRIBUTION: distributions,
 		TANGRAM_PYTHON_HOST_DISTRIBUTION: hostDistribution,
 		TANGRAM_PYTHON_PACKAGES: packages,
