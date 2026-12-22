@@ -691,22 +691,22 @@ impl Component {
 			id: String,
 		}
 
-		// Look up the token in the table for its kind.
+		// Look up the token and its principal.
 		let p = transaction.p();
 		let statement = match kind {
 			tg::principal::Kind::Runner => formatdoc!(
 				r"
-					select false as billing_ready, runner_tokens.runner as id
-					from runner_tokens join runners on runners.id = runner_tokens.runner
-					where runner_tokens.token = {p}1;
+					select false as billing_ready, tokens.principal as id
+					from tokens join runners on runners.id = tokens.principal
+					where tokens.hash = {p}1;
 				"
 			),
 			tg::principal::Kind::User => formatdoc!(
-				r#"
+				r"
 					select users.billing_ready, users.id
-					from user_tokens join users on users.id = user_tokens."user"
-					where user_tokens.token = {p}1;
-				"#
+					from tokens join users on users.id = tokens.principal
+					where tokens.hash = {p}1;
+				"
 			),
 			tg::principal::Kind::Anonymous
 			| tg::principal::Kind::Group

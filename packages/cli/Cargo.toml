@@ -101,6 +101,7 @@ tangram_cli_touch = { workspace = true }
 tangram_cli_tree = { workspace = true }
 tangram_cli_update = { workspace = true }
 tangram_cli_usage = { workspace = true }
+tangram_cli_token = { workspace = true }
 tangram_cli_user = { workspace = true }
 tangram_cli_view = { workspace = true }
 tangram_cli_wait = { workspace = true }

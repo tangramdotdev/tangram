@@ -20,13 +20,14 @@ mod runner;
 mod sandbox;
 mod secret;
 mod tag;
+mod token;
 mod user;
 mod watch;
 
 pub use self::{
 	checkpoint::Checkpoint, clock::Clock, ext::Ext, grant::Grant, group::Group, module::Module,
 	object::Object, organization::Organization, process::Process, remote::Remote, runner::Runner,
-	sandbox::Sandbox, secret::Secret, tag::Tag, user::User, watch::Watch,
+	sandbox::Sandbox, secret::Secret, tag::Tag, token::Token, user::User, watch::Watch,
 };
 
 pub mod dynamic;
@@ -74,6 +75,7 @@ pub trait Instance:
 	+ Sandbox
 	+ Secret
 	+ Tag
+	+ Token
 	+ User
 	+ Watch
 	+ Clone

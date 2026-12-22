@@ -126,12 +126,12 @@ impl Component {
 	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
 		let p = transaction.p();
 		let statement = formatdoc!(
-			r#"
-				delete from user_tokens
+			r"
+				delete from tokens
 				where
-					token = {p}1
-					and "user" = {p}2;
-			"#
+					hash = {p}1
+					and principal = {p}2;
+			"
 		);
 		let result = transaction
 			.execute(statement.into(), db::params![token, user])

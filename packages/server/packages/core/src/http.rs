@@ -730,6 +730,7 @@ impl Server {
 					..,
 				],
 			) => session.server.components.user.request(&session, request),
+			(_, ["tokens", ..]) => session.server.components.token.request(&session, request),
 			(_, ["lsp"]) => session.server.components.lsp.request(&session, request),
 			(_, ["match", ..]) => session.server.components.match_.request(&session, request),
 			(_, ["modules", ..]) => session.server.components.module.request(&session, request),

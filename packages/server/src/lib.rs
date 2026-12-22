@@ -52,6 +52,7 @@ fn components(arg: &tangram_server_core::component::Arg<'_>) -> tg::Result<Compo
 	let sync = Box::new(tangram_server_sync::Component::new(arg)?);
 	let tag = Box::new(tangram_server_tag::Component::new());
 	let usage = Box::new(tangram_server_usage::Component::new());
+	let token = Box::new(tangram_server_token::Component::new());
 	let user = Box::new(tangram_server_user::Component::new());
 	let verify = Box::new(tangram_server_verification::Component::new(arg));
 	let vfs = Box::new(tangram_server_vfs::Component::new());
@@ -96,6 +97,7 @@ fn components(arg: &tangram_server_core::component::Arg<'_>) -> tg::Result<Compo
 		sync,
 		tag,
 		usage,
+		token,
 		user,
 		verify,
 		vfs,

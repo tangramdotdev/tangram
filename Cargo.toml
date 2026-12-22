@@ -56,6 +56,7 @@ default-members = [
   "packages/cli/packages/tree",
   "packages/cli/packages/update",
   "packages/cli/packages/usage",
+  "packages/cli/packages/token",
   "packages/cli/packages/user",
   "packages/cli/packages/view",
   "packages/cli/packages/viewer",
@@ -177,6 +178,7 @@ members = [
   "packages/server/packages/tag",
   "packages/server/packages/tag/packages/common",
   "packages/server/packages/usage",
+  "packages/server/packages/token",
   "packages/server/packages/user",
   "packages/server/packages/verification",
   "packages/server/packages/vfs",
@@ -431,6 +433,7 @@ tangram_cli_touch = { path = "packages/cli/packages/touch" }
 tangram_cli_tree = { path = "packages/cli/packages/tree" }
 tangram_cli_update = { path = "packages/cli/packages/update" }
 tangram_cli_usage = { path = "packages/cli/packages/usage" }
+tangram_cli_token = { path = "packages/cli/packages/token" }
 tangram_cli_user = { path = "packages/cli/packages/user" }
 tangram_cli_view = { path = "packages/cli/packages/view" }
 tangram_cli_viewer = { path = "packages/cli/packages/viewer" }
@@ -535,6 +538,7 @@ tangram_server_sync_graph = { path = "packages/server/packages/sync/packages/gra
 tangram_server_tag = { path = "packages/server/packages/tag" }
 tangram_server_tag_common = { path = "packages/server/packages/tag/packages/common" }
 tangram_server_usage = { path = "packages/server/packages/usage" }
+tangram_server_token = { path = "packages/server/packages/token" }
 tangram_server_user = { path = "packages/server/packages/user" }
 tangram_server_verification = { path = "packages/server/packages/verification" }
 tangram_server_vfs = { path = "packages/server/packages/vfs" }

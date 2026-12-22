@@ -16,7 +16,7 @@ pub struct Arg {
 pub struct Output {
 	pub data: tg::runner::Data,
 
-	pub token: tg::runner::token::Data,
+	pub token: tg::token::create::Output,
 }
 
 impl tg::Session {

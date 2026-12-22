@@ -4,28 +4,6 @@ use {
 };
 
 pub trait User: Send + Sync + 'static {
-	fn create_user_token(
-		&self,
-		arg: tg::user::token::create::Arg,
-	) -> BoxFuture<'_, tg::Result<tg::user::token::create::Output>>;
-
-	fn try_delete_user_token<'a>(
-		&'a self,
-		token: &'a tg::token::Id,
-		arg: tg::user::token::delete::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<()>>>;
-
-	fn try_get_user_token<'a>(
-		&'a self,
-		token: &'a tg::token::Id,
-		arg: tg::user::token::get::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::user::token::get::Output>>>;
-
-	fn list_user_tokens(
-		&self,
-		arg: tg::user::token::list::Arg,
-	) -> BoxFuture<'_, tg::Result<tg::user::token::list::Output>>;
-
 	fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,
@@ -60,36 +38,6 @@ impl<T> User for T
 where
 	T: tg::instance::User,
 {
-	fn create_user_token(
-		&self,
-		arg: tg::user::token::create::Arg,
-	) -> BoxFuture<'_, tg::Result<tg::user::token::create::Output>> {
-		self.create_user_token(arg).boxed()
-	}
-
-	fn try_delete_user_token<'a>(
-		&'a self,
-		token: &'a tg::token::Id,
-		arg: tg::user::token::delete::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<()>>> {
-		self.try_delete_user_token(token, arg).boxed()
-	}
-
-	fn try_get_user_token<'a>(
-		&'a self,
-		token: &'a tg::token::Id,
-		arg: tg::user::token::get::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::user::token::get::Output>>> {
-		self.try_get_user_token(token, arg).boxed()
-	}
-
-	fn list_user_tokens(
-		&self,
-		arg: tg::user::token::list::Arg,
-	) -> BoxFuture<'_, tg::Result<tg::user::token::list::Output>> {
-		self.list_user_tokens(arg).boxed()
-	}
-
 	fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,

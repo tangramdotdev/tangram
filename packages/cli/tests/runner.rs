@@ -39,11 +39,7 @@ async fn destroy_sandbox_requires_ownership() -> tg::Result<()> {
 	}));
 	let remote = Server::start(tangram, config).await?;
 	let created = remote.create_runner(root_token, None).await?;
-	let created_token = created
-		.token
-		.token
-		.clone()
-		.ok_or_else(|| tg::error!("expected the runner's token"))?;
+	let created_token = created.token.token.clone();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
 		"remotes": { "default": { "token": created_token, "trusted": true, "url": remote.client()?.url().to_string() } },
@@ -117,11 +113,7 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 	}));
 	let remote = Server::start(tangram, config).await?;
 	let created = remote.create_runner(ROOT_TOKEN, None).await?;
-	let created_token = created
-		.token
-		.token
-		.clone()
-		.ok_or_else(|| tg::error!("expected the runner's token"))?;
+	let created_token = created.token.token.clone();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
 		"remotes": { "default": { "token": created_token, "trusted": true, "url": remote.client()?.url().to_string() } },
@@ -265,11 +257,7 @@ async fn sandbox_control_requires_proof() -> tg::Result<()> {
 	let mallory = server.login("mallory").await?;
 	let owner = tg::Principal::User(mallory.user.id.clone()).into();
 	let runner = server.create_runner(&mallory.token, Some(&owner)).await?;
-	let runner_token = runner
-		.token
-		.token
-		.clone()
-		.ok_or_else(|| tg::error!("expected the runner's token"))?;
+	let runner_token = runner.token.token.clone();
 	let other = server.create_runner(&mallory.token, Some(&owner)).await?;
 
 	// A runner without a proof, and the root, are rejected.
@@ -401,11 +389,7 @@ async fn destroy_sandbox(
 	asked: bool,
 ) -> tg::Result<(bool, bool)> {
 	// Open the connection.
-	let token = runner
-		.token
-		.token
-		.clone()
-		.ok_or_else(|| tg::error!("expected the runner's token"))?;
+	let token = runner.token.token.clone();
 	let session = server.client()?.session(&tg::Context::new(Some(token)));
 	let (mut sender, receiver) =
 		futures::channel::mpsc::unbounded::<tg::Result<tg::runner::control::ClientMessage>>();
@@ -531,11 +515,7 @@ async fn send_runner_requests(
 	requests: Vec<tg::runner::control::ClientRequestArg>,
 ) -> tg::Result<Vec<tg::runner::control::ServerResponse>> {
 	// Open the connection.
-	let token = runner
-		.token
-		.token
-		.clone()
-		.ok_or_else(|| tg::error!("expected the runner's token"))?;
+	let token = runner.token.token.clone();
 	let session = server.client()?.session(&tg::Context::new(Some(token)));
 	let (mut sender, receiver) =
 		futures::channel::mpsc::unbounded::<tg::Result<tg::runner::control::ClientMessage>>();
@@ -650,11 +630,7 @@ async fn start_runner_with_sandbox() -> tg::Result<(
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	let runner = server.create_runner(ROOT_TOKEN, None).await?;
-	let token = runner
-		.token
-		.token
-		.clone()
-		.ok_or_else(|| tg::error!("expected the runner's token"))?;
+	let token = runner.token.token.clone();
 
 	// Open the runner's control connection.
 	let session = server

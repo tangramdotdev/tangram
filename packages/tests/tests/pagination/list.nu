@@ -56,8 +56,8 @@ let scoped = tg --token $alice.token runner list --cursor $first.cursor --all --
 assert ($scoped | all { $in.data.owner == $alice.user.id }) "a cursor should preserve owner scoping"
 
 let runner = $runners.0.data.id
-1..3 | each { tg --token $alice.token runner token create $runner } | ignore
-check_pages [--token $alice.token runner token list $runner]
+1..3 | each { tg --token $alice.token token create --principal $runner } | ignore
+check_pages [--token $alice.token token list --principal $runner]
 
 for kind in [group organization] {
 	tg --token $alice.token $kind create $kind

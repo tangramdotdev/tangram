@@ -1,0 +1,32 @@
+use {crate::Server, tangram_client::prelude::*};
+
+impl tg::instance::Token for Server {
+	async fn create_token(
+		&self,
+		arg: tg::token::create::Arg,
+	) -> tg::Result<tg::token::create::Output> {
+		self.session(&self.context).create_token(arg).await
+	}
+
+	async fn try_delete_token(
+		&self,
+		token: &tg::token::Id,
+		arg: tg::token::delete::Arg,
+	) -> tg::Result<Option<()>> {
+		self.session(&self.context)
+			.try_delete_token(token, arg)
+			.await
+	}
+
+	async fn try_get_token(
+		&self,
+		token: &tg::token::Id,
+		arg: tg::token::get::Arg,
+	) -> tg::Result<Option<tg::token::get::Output>> {
+		self.session(&self.context).try_get_token(token, arg).await
+	}
+
+	async fn list_tokens(&self, arg: tg::token::list::Arg) -> tg::Result<tg::token::list::Output> {
+		self.session(&self.context).list_tokens(arg).await
+	}
+}
