@@ -30,6 +30,7 @@ let child_read = tg --url $remote.url --token $bob.token get $file | complete
 failure $child_read "an object_node grant must not confer read on the children."
 snapshot --normalize-ids $child_read.stderr '
 	error an error occurred
-	-> failed to load the object
+	-> failed to get the reference
+	   reference = fil_010000000000000000000000000000000000000000000000000000
 
 '

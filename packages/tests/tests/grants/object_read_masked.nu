@@ -23,7 +23,8 @@ let denied = tg --url $remote.url --token $eve.token get $file | complete
 failure $denied "Eve should not read Alice's private file."
 snapshot --normalize-ids $denied.stderr '
 	error an error occurred
-	-> failed to load the object
+	-> failed to get the reference
+	   reference = fil_010000000000000000000000000000000000000000000000000000
 
 '
 

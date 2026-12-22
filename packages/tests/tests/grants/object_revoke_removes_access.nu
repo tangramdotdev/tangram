@@ -32,8 +32,9 @@ tg --url $remote.url index --database
 # After revocation Bob can no longer read the file.
 let denied = tg --url $remote.url --token $bob.token get $file | complete
 failure $denied "Bob should lose access after the grant is revoked."
-snapshot $denied.stderr '
+snapshot --normalize-ids $denied.stderr '
 	error an error occurred
-	-> failed to load the object
+	-> failed to get the reference
+	   reference = fil_010000000000000000000000000000000000000000000000000000
 
 '
