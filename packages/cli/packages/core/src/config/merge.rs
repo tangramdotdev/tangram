@@ -99,7 +99,7 @@ merge! {
 	super::Authentication { anonymous_ownership, cache: section, root: section, tokens: section, users }
 	super::AuthenticationCache { capacity, time_to_live }
 	super::RootAuthentication { token }
-	super::AuthenticationTokens { previous_secrets, secret, time_to_live }
+	super::TokenStrings { previous_secrets, secret, time_to_live }
 	super::Authorization { cache: section, objects, processes }
 	super::AuthorizationCache { batch_size, batch_timeout, capacity, channel_capacity, named_time_to_live, time_to_live }
 	super::Billing { stripe: section }

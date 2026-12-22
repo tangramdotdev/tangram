@@ -318,7 +318,7 @@ impl Component {
 			.checked_add(time_to_live)
 			.ok_or_else(|| tg::error!("invalid token string expiration"))?;
 		let secret = server
-			.authentication_tokens
+			.authentication_secrets
 			.secret
 			.as_ref()
 			.ok_or_else(|| tg::error!("missing the authentication secret"))?;
@@ -588,7 +588,7 @@ impl Component {
 		if matches {
 			return Some(principal);
 		}
-		let secret = server.authentication_tokens.verification_secret(*secret)?;
+		let secret = server.authentication_secrets.verification_secret(*secret)?;
 		token.verify_at(secret, now).ok()?;
 
 		Some(principal)

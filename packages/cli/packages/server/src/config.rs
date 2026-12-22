@@ -3,7 +3,7 @@ use {
 		Cli,
 		config::{
 			Advanced, Archive, Authentication, AuthenticationCache, AuthenticationProviders,
-			AuthenticationTokens, Authorization, Billing, BoolOr, Cache, CapacityThreshold,
+			AuthenticationSecret, Authorization, Billing, BoolOr, Cache, CapacityThreshold,
 			CapacityThresholdDirection, Checkin, CheckinBlob, CheckinCheckout, CheckinCopy,
 			CheckinHash, CheckinSolve, Checkout, ClientProcessControl, CloudHypervisorBackend,
 			Config, Control, Database, DatabaseIndexQueue, DatabasePool, Dax, FdbIndex,
@@ -15,16 +15,16 @@ use {
 			Insecure, JavaScript, JavaScriptEngine, LmdbCache, LmdbIndex, MemoryMessenger,
 			Messenger, NatsMessenger, Object, ObjectCache, ObjectPut, Pagination, PermissionSearch,
 			PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
-			PostgresDatabaseConnection, Process, Progress, Read, Reconnect, Region, Remote,
-			RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, Runner, RunnerBackend,
-			RunnerResources, S3Archive, Sandbox, SandboxNetwork, SandboxNetworkFirewall, Scheduler,
-			SchedulerCache, SchedulerRequest, ScyllaCache, ScyllaCacheCapacity,
-			ScyllaCachePercentileSpeculativeExecution, ScyllaCacheSimpleSpeculativeExecution,
-			ScyllaCacheSpeculativeExecution, SecretAlgorithm, SecretKey, Secrets, ServerClient,
-			Service, Spawn, SqliteDatabase, SyncGet, SyncGetCheckout, SyncGetDatabase,
-			SyncGetIndex, SyncGetQueue, SyncGetStore, SyncGetStoreObject, SyncOptions, SyncPut,
-			SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore, TokenPreviousSecret,
-			TokenSecret, TursoDatabase, Usage, UserAuthentication, Verification,
+			PostgresDatabaseConnection, PreviousAuthenticationSecret, Process, Progress, Read,
+			Reconnect, Region, Remote, RemoteCache, Retry, RocksdbCache, Role, RootAuthentication,
+			Runner, RunnerBackend, RunnerResources, S3Archive, Sandbox, SandboxNetwork,
+			SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest, ScyllaCache,
+			ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
+			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution,
+			SecretAlgorithm, SecretKey, Secrets, ServerClient, Service, Spawn, SqliteDatabase,
+			SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
+			SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve,
+			SyncPutStore, TokenStrings, TursoDatabase, Usage, UserAuthentication, Verification,
 			VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch,
 			WatchBarrier, Write,
 		},
@@ -297,7 +297,7 @@ fn resolve_authentication(source: Authentication) -> tg::Result<server::Authenti
 		target.root = resolve_root_authentication(source);
 	}
 	if let Some(source) = source.tokens {
-		target.tokens = resolve_authentication_tokens(source)?;
+		target.tokens = resolve_token_strings(source)?;
 	}
 	if let Some(source) = source.users {
 		target.users = resolve_bool_or(source, resolve_user_authentication)?;
@@ -323,18 +323,16 @@ fn resolve_root_authentication(source: RootAuthentication) -> server::RootAuthen
 	}
 }
 
-fn resolve_authentication_tokens(
-	source: AuthenticationTokens,
-) -> tg::Result<server::AuthenticationTokens> {
-	let mut target = server::AuthenticationTokens::default();
+fn resolve_token_strings(source: TokenStrings) -> tg::Result<server::TokenStrings> {
+	let mut target = server::TokenStrings::default();
 	if let Some(previous_secrets) = source.previous_secrets {
 		target.secrets.previous_secrets = previous_secrets
 			.into_iter()
-			.map(resolve_token_previous_secret)
+			.map(resolve_previous_authentication_secret)
 			.collect::<tg::Result<_>>()?;
 	}
 	if let Some(source) = source.secret {
-		target.secrets.secret = resolve_bool_or(source, resolve_token_secret)?;
+		target.secrets.secret = resolve_bool_or(source, resolve_authentication_secret)?;
 	}
 	if let Some(value) = source.time_to_live {
 		target.time_to_live = value;
@@ -590,11 +588,13 @@ fn resolve_permission_subtree(source: PermissionSubtree) -> server::PermissionSu
 	target
 }
 
-fn resolve_token_secret(source: TokenSecret) -> tg::Result<server::TokenSecret> {
+fn resolve_authentication_secret(
+	source: AuthenticationSecret,
+) -> tg::Result<server::AuthenticationSecret> {
 	let algorithm = required(source.algorithm, "secret.algorithm")?;
 	let id = required(source.id, "secret.id")?;
 	let path = source.path;
-	let target = server::TokenSecret {
+	let target = server::AuthenticationSecret {
 		algorithm,
 		id,
 		path,
@@ -603,13 +603,13 @@ fn resolve_token_secret(source: TokenSecret) -> tg::Result<server::TokenSecret> 
 	Ok(target)
 }
 
-fn resolve_token_previous_secret(
-	source: TokenPreviousSecret,
-) -> tg::Result<server::TokenPreviousSecret> {
+fn resolve_previous_authentication_secret(
+	source: PreviousAuthenticationSecret,
+) -> tg::Result<server::PreviousAuthenticationSecret> {
 	let algorithm = required(source.algorithm, "previous_secrets[].algorithm")?;
 	let id = required(source.id, "previous_secrets[].id")?;
 	let path = required(source.path, "previous_secrets[].path")?;
-	let target = server::TokenPreviousSecret {
+	let target = server::PreviousAuthenticationSecret {
 		algorithm,
 		id,
 		path,

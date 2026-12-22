@@ -382,7 +382,7 @@ pub struct Authentication {
 	pub root: Option<RootAuthentication>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub tokens: Option<AuthenticationTokens>,
+	pub tokens: Option<TokenStrings>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub users: Option<BoolOr<UserAuthentication>>,
@@ -410,12 +410,12 @@ pub struct RootAuthentication {
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct AuthenticationTokens {
+pub struct TokenStrings {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub previous_secrets: Option<Vec<TokenPreviousSecret>>,
+	pub previous_secrets: Option<Vec<PreviousAuthenticationSecret>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub secret: Option<BoolOr<TokenSecret>>,
+	pub secret: Option<BoolOr<AuthenticationSecret>>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
@@ -637,20 +637,7 @@ pub struct PermissionSubtree {
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct TokenSecrets {
-	/// The secrets that verify tokens but do not sign new tokens.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub previous_secrets: Option<Vec<TokenPreviousSecret>>,
-
-	/// The secret that signs new tokens and verifies tokens.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub secret: Option<BoolOr<TokenSecret>>,
-}
-
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct TokenSecret {
+pub struct AuthenticationSecret {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub algorithm: Option<tg::authentication::Algorithm>,
 
@@ -664,7 +651,7 @@ pub struct TokenSecret {
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct TokenPreviousSecret {
+pub struct PreviousAuthenticationSecret {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub algorithm: Option<tg::authentication::Algorithm>,
 

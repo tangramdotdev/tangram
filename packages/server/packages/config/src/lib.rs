@@ -148,7 +148,7 @@ pub struct Authentication {
 	pub anonymous_ownership: Option<bool>,
 	pub cache: AuthenticationCache,
 	pub root: RootAuthentication,
-	pub tokens: AuthenticationTokens,
+	pub tokens: TokenStrings,
 	pub users: Option<UserAuthentication>,
 }
 
@@ -164,8 +164,8 @@ pub struct RootAuthentication {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct AuthenticationTokens {
-	pub secrets: TokenSecrets,
+pub struct TokenStrings {
+	pub secrets: AuthenticationSecrets,
 	pub time_to_live: Duration,
 }
 
@@ -273,20 +273,20 @@ pub struct PermissionSubtree {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TokenSecrets {
-	pub previous_secrets: Vec<TokenPreviousSecret>,
-	pub secret: Option<TokenSecret>,
+pub struct AuthenticationSecrets {
+	pub previous_secrets: Vec<PreviousAuthenticationSecret>,
+	pub secret: Option<AuthenticationSecret>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TokenSecret {
+pub struct AuthenticationSecret {
 	pub algorithm: tg::authentication::Algorithm,
 	pub id: u64,
 	pub path: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TokenPreviousSecret {
+pub struct PreviousAuthenticationSecret {
 	pub algorithm: tg::authentication::Algorithm,
 	pub id: u64,
 	pub path: PathBuf,
@@ -1963,11 +1963,11 @@ impl Default for AuthenticationCache {
 	}
 }
 
-impl Default for AuthenticationTokens {
+impl Default for TokenStrings {
 	fn default() -> Self {
 		Self {
-			secrets: TokenSecrets::default(),
-			time_to_live: default_authentication_token_time_to_live(),
+			secrets: AuthenticationSecrets::default(),
+			time_to_live: default_token_string_time_to_live(),
 		}
 	}
 }
@@ -2032,16 +2032,16 @@ impl Default for VerificationPermissions {
 	}
 }
 
-impl Default for TokenSecrets {
+impl Default for AuthenticationSecrets {
 	fn default() -> Self {
 		Self {
 			previous_secrets: Vec::new(),
-			secret: Some(TokenSecret::default()),
+			secret: Some(AuthenticationSecret::default()),
 		}
 	}
 }
 
-impl Default for TokenSecret {
+impl Default for AuthenticationSecret {
 	fn default() -> Self {
 		Self {
 			algorithm: tg::authentication::Algorithm::Blake3,
@@ -3449,7 +3449,7 @@ fn default_login_time_to_live() -> Duration {
 	Duration::from_mins(15)
 }
 
-fn default_authentication_token_time_to_live() -> Duration {
+fn default_token_string_time_to_live() -> Duration {
 	Duration::from_hours(24)
 }
 
