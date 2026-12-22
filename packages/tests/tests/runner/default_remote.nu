@@ -18,7 +18,11 @@ assert equal (tg runner list -r=staging --all --all-columns | from json | get lo
 let output = tg --no-quiet runner get $"($runner.data.id)?location=remote:staging" | complete
 success $output
 assert equal ($output.stdout | from json | get id) $runner.data.id
-assert ($output.stderr | str contains "remote:staging") "getting a listed runner should report its location"
+assert equal $output.stderr ""
+let raw = tg --no-quiet runner get $"($runner.data.id)?location=remote:staging" --raw | complete
+success $raw
+assert equal $raw.stderr ""
+assert equal ($raw.stdout | from json | get location) "remote:staging"
 let token = tg token create --principal $runner.data.id | from json
 assert ((tg token list --all --principal $runner.data.id | from json | get id) | any { $in == $token.data.id })
 let listed = tg token list -r=staging --all --columns id,location --principal $runner.data.id | from json | where id == $token.data.id | first

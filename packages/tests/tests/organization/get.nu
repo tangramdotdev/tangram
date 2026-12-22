@@ -13,11 +13,11 @@ success $output
 let by_id = $output.stdout | from json
 assert ($by_id.id == $organization.id) "getting an organization by id should return that organization"
 assert (($by_id | get --optional location) == null) "getting an organization by id should not print a location to stdout"
-assert equal ($output.stderr | lines | length) 1 "getting an organization by id should print the location"
+assert equal $output.stderr ""
 
 let output = with-env { TANGRAM_QUIET: "false" } { tg --token $alice.token organization get acme | complete }
 success $output
 let by_specifier = $output.stdout | from json
 assert ($by_specifier.id == $organization.id) "getting an organization by specifier should return that organization"
 assert (($by_specifier | get --optional location) == null) "getting an organization by specifier should not print a location to stdout"
-assert equal ($output.stderr | lines | length) 1 "getting an organization by specifier should print the location"
+assert equal $output.stderr ""
