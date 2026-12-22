@@ -17,7 +17,7 @@ pub struct Args {
 	pub options: Options,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::NodeOptions,
 
 	/// The reference to the command, artifact, or process.
 	#[usage(value_terminator = "--")]
@@ -259,14 +259,13 @@ pub(crate) struct InnerOutput {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.fields.apply(&mut args.print)?;
-	let record = args.print.selection.is_explicit();
-
-	if record {
-		args.print.validate_table()?;
+	let print = if args.fields.is_explicit() {
+		let mut print = args.print.table_options()?;
+		args.fields.apply(&mut print)?;
+		tg::Either::Left(print)
 	} else {
-		args.print.validate_referent()?;
-	}
+		tg::Either::Right(args.print.referent_options()?)
+	};
 
 	if matches!(args.options.sandbox.get(), Some(tg::Either::Left(false))) {
 		return Err(tg::error!("a spawn must be sandboxed"));
@@ -320,10 +319,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	if args.print.raw {
 		return Cli::print_raw(&output).await;
 	}
-	if record {
-		cli.print_record(&output, args.print).await?;
-	} else {
-		Cli::print_referent(&process.to_referent(), &args.print)?;
+	match print {
+		tg::Either::Left(print) => cli.print_record(&output, print).await?,
+		tg::Either::Right(print) => Cli::print_referent(&process.to_referent(), &print)?,
 	}
 
 	Ok(())

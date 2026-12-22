@@ -13,7 +13,7 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ReferentOptions,
 
 	#[usage(flatten)]
 	pub time_to_live: TimeToLive,
@@ -64,8 +64,6 @@ pub struct TimeToStop {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_referent()?;
-
 	// Resolve the sandbox settings.
 	let client = cli.client().await?;
 	let cpu = crate::cpu(&args.arg);

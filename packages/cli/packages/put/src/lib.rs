@@ -21,7 +21,7 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ReferentOptions,
 
 	/// Grant public read access.
 	#[usage(long)]

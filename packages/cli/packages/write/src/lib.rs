@@ -12,12 +12,10 @@ pub struct Args {
 	pub checkout_pointers: tangram_cli_checkin::CheckoutPointers,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ReferentOptions,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_referent()?;
-
 	let client = cli.client().await?;
 	let arg = tg::write::Arg {
 		checkout_pointers: args.checkout_pointers.get_option(),

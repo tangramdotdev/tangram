@@ -7,12 +7,13 @@ pub struct Args {
 	pub locations: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ValueOptions,
 
 	pub reference: tg::Reference,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	args.print.validate()?;
 	let client = cli.client().await?;
 	let mut locations = args.locations;
 	locations.set_from_reference_if_unset(&args.reference);

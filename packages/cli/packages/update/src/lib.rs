@@ -198,8 +198,6 @@ pub fn format_referrer<T>(referrer: &tg::Referent<T>) -> String {
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.columns.apply(&mut args.print)?;
 
-	args.print.validate_table()?;
-
 	let client = cli.client().await?;
 
 	// Canonicalize the path's parent.

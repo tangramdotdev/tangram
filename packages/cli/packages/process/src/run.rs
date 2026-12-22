@@ -48,7 +48,7 @@ pub struct Options {
 	pub echo: bool,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ValueOptions,
 
 	#[usage(flatten)]
 	pub spawn: crate::spawn::Options,
@@ -112,13 +112,11 @@ pub(crate) async fn run_inner(
 
 	// Validate the output format before spawning the process.
 	if options.detach {
-		options.print.validate_referent()?;
+		options.print.referent_options()?;
 	} else if options.print.raw {
 		return Err(tg::error!("--raw requires --detach"));
-	} else if options.print.format() == Some(tangram_cli_core::print::Format::Table) {
-		return Err(tg::error!(
-			"expected --print=tgon, --print=json or --print=string"
-		));
+	} else {
+		options.print.validate()?;
 	}
 
 	let client = cli.client().await?;

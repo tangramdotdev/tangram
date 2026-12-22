@@ -7,7 +7,7 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::StringOptions,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {

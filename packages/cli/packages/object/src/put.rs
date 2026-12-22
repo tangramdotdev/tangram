@@ -21,7 +21,7 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ReferentOptions,
 
 	/// Grant public read access.
 	#[usage(long)]
@@ -29,8 +29,6 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_referent()?;
-
 	let client = cli.client().await?;
 	let location = args.location.get();
 	let location_ = args.location.to_location()?;

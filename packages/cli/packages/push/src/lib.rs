@@ -26,7 +26,7 @@ pub struct Args {
 	pub organization_children: bool,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ReferentOptions,
 
 	#[usage(long)]
 	pub process_children: bool,
@@ -145,8 +145,6 @@ pub struct TagTargets {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_referent()?;
-
 	let client = cli.client().await?;
 	let destination = args.destination.to_location()?;
 	let source = tg::Location::Local(tg::location::Local::default());

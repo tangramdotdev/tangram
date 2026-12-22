@@ -16,8 +16,6 @@ pub struct Args {
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
 
-	args.print.validate_table()?;
-
 	let client = cli.client().await?;
 	let arg = tg::clock::set::Arg { now: args.now };
 	let output = client

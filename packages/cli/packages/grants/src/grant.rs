@@ -26,8 +26,6 @@ pub struct Args {
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
 
-	args.print.validate_table()?;
-
 	let subject = args
 		.subject
 		.ok_or_else(|| tg::error!("expected a subject"))?;

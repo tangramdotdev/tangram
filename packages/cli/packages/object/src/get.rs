@@ -93,7 +93,7 @@ pub async fn run_inner(
 	if options.raw {
 		return Cli::print_raw(&output).await;
 	}
-	let print = print::Options {
+	let print = print::ValueOptions {
 		blobs: options.blobs,
 		depth: options.depth,
 		style: options.style,
@@ -108,7 +108,7 @@ pub async fn print_output(
 	output: tg::object::get::Output,
 	location: Option<tg::location::Arg>,
 	bytes: bool,
-	mut print: print::Options,
+	mut print: print::ValueOptions,
 ) -> tg::Result<()> {
 	if bytes {
 		tokio::io::stdout()
