@@ -70,7 +70,10 @@ pub(super) async fn verify(
 	let candidates = remaining
 		.iter()
 		.copied()
-		.filter(|d| Some(&d.sync) != lookup.current_sync)
+		.filter(|d| {
+			Some(&d.sync) != lookup.current_sync
+				&& !lookup.pending.contains(&(&d.sync, &d.subject, &d.target))
+		})
 		.collect::<Vec<_>>();
 	let ack = tokio::sync::Notify::new();
 	let clock = &session.server.clock;
@@ -98,6 +101,15 @@ pub(super) async fn verify(
 		}
 		return Ok(());
 	}
+
+	// Keep the index search from waiting on the same live requests that it races.
+	let lookup = &crate::cache::Lookup {
+		pending: candidates
+			.iter()
+			.map(|d| (&d.sync, &d.subject, &d.target))
+			.collect(),
+		..*lookup
+	};
 
 	// Search immediately for items without a live request while the sync answers the others.
 	let (immediate, mut delayed): (Vec<_>, Vec<_>) = Component::unproven(items)

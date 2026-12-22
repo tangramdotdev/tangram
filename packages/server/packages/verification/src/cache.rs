@@ -14,6 +14,7 @@ use {
 pub(super) struct Lookup<'a> {
 	pub component: &'a Component,
 	pub current_sync: Option<&'a tg::sync::Key>,
+	pub pending: BTreeSet<(&'a tg::sync::Key, &'a Subject, &'a tg::Id)>,
 	pub session: &'a Session,
 	syncs: bool,
 }
@@ -148,6 +149,7 @@ impl Component {
 		let lookup = Lookup {
 			component: self,
 			current_sync,
+			pending: BTreeSet::new(),
 			session,
 			syncs,
 		};
