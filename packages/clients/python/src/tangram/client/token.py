@@ -44,7 +44,7 @@ class GetOutput(TypedDict):
 
 class ListOutput(TypedDict):
     cursor: NotRequired[str]
-    data: list[GetOutput]
+    items: list[GetOutput]
 
 
 def _location(arg: Arg | None) -> str | None:
@@ -92,7 +92,6 @@ async def list_tokens(client: Client, arg: ListArg | None = None) -> ListOutput:
     request = Request("GET", "/tokens", {"accept": "application/json"}).arg(
         {
             "location": _location(arg),
-            "expand": True,
             "principal": arg.get("principal") if arg else None,
             "limit": arg.get("limit") if arg else None,
             "cursor": arg.get("cursor") if arg else None,
@@ -102,7 +101,7 @@ async def list_tokens(client: Client, arg: ListArg | None = None) -> ListOutput:
     if not 200 <= response.status < 300:
         raise Error.from_data(cast(ErrorData, await response.json()))
     output = cast(ListOutput, await response.json())
-    output["data"] = [_item(item) for item in output["data"]]
+    output["items"] = [_item(item) for item in output["items"]]
     return output
 
 

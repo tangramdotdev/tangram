@@ -43,30 +43,6 @@ pub trait Runner: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::runner::list::Arg,
 	) -> impl Future<Output = tg::Result<tg::runner::list::Output>> + Send;
 
-	/// Collect all pages, using the limit as the page size and the cursor as the starting point.
-	fn list_all_runner_tokens(
-		&self,
-		runner: &tg::runner::Id,
-		mut arg: tg::runner::token::list::Arg,
-	) -> impl Future<Output = tg::Result<tg::runner::token::list::Output>> + Send {
-		async move {
-			let mut output = self.list_runner_tokens(runner, arg.clone()).await?;
-			while let Some(cursor) = output.cursor.take() {
-				arg.cursor = Some(cursor);
-				let page = self.list_runner_tokens(runner, arg.clone()).await?;
-				output.items.extend(page.items);
-				output.cursor = page.cursor;
-			}
-			Ok(output)
-		}
-	}
-
-	fn list_runner_tokens(
-		&self,
-		runner: &tg::runner::Id,
-		arg: tg::runner::token::list::Arg,
-	) -> impl Future<Output = tg::Result<tg::runner::token::list::Output>> + Send;
-
 	fn get_runner_control_stream(
 		&self,
 		arg: tg::runner::control::Arg,

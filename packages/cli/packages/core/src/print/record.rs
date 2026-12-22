@@ -288,34 +288,26 @@ impl Record for tg::runner::create::Output {
 	fn fields(&self, _pretty: bool) -> tg::Result<Fields> {
 		let mut fields = Fields::new();
 		fields.insert("id", Cell::id(&self.data.id));
-		if let Some(token) = &self.token.token {
-			fields.insert("token", Cell::text(token));
-		}
-		fields.insert("token_id", Cell::id(&self.token.id));
+		fields.insert("token", Cell::text(&self.token.token));
+		fields.insert("token_id", Cell::id(&self.token.data.id));
 		Ok(fields)
 	}
 }
 
-impl Record for tg::runner::token::Data {
-	fn fields(&self, _pretty: bool) -> tg::Result<Fields> {
-		let mut fields = Fields::new();
-		fields.insert("created_at", Cell::timestamp(self.created_at));
-		fields.insert("id", Cell::id(&self.id));
-		if let Some(value) = &self.token {
-			fields.insert("token", Cell::text(value));
-		}
+impl Record for tg::token::create::Output {
+	fn fields(&self, pretty: bool) -> tg::Result<Fields> {
+		let mut fields = self.data.fields(pretty)?;
+		fields.insert("token", Cell::text(&self.token));
 		Ok(fields)
 	}
 }
 
-impl Record for tg::user::token::Data {
+impl Record for tg::token::Data {
 	fn fields(&self, _pretty: bool) -> tg::Result<Fields> {
 		let mut fields = Fields::new();
 		fields.insert("created_at", Cell::timestamp(self.created_at));
 		fields.insert("id", Cell::id(&self.id));
-		if let Some(value) = &self.token {
-			fields.insert("token", Cell::text(value));
-		}
+		fields.insert("principal", Cell::text(self.principal.to_string()));
 		Ok(fields)
 	}
 }
@@ -503,6 +495,5 @@ macro_rules! list_item {
 list_item!(tg::grant::list::Item);
 list_item!(tg::process::list::Item, created_at);
 list_item!(tg::runner::list::Item, created_at);
-list_item!(tg::runner::token::list::Item, created_at);
 list_item!(tg::sandbox::list::Item);
-list_item!(tg::user::token::list::Item, created_at);
+list_item!(tg::token::list::Item, created_at);

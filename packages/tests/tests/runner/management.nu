@@ -52,13 +52,17 @@ let created_token = tg --token $alice.token token create --principal $alice_runn
 let got = tg --token $alice.token token get $created_token.data.id | from json
 assert equal $got.id $created_token.data.id
 assert not ("token" in ($got | columns)) "getting a runner token should not return its secret"
-failure (tg --token $bob.token runner token get $alice_runner.data.id $created_token.id | complete) "a non-admin should not get the runner token"
-failure (tg --token $alice.token runner token get $organization_runner.data.id $created_token.id | complete) "a token should not be found under another runner"
-let tokens = tg --token $alice.token runner token list $alice_runner.data.id | from json
-assert ($created_token.id in $tokens.id) "the created runner token should be listed"
-tg --token $alice.token runner token delete $alice_runner.data.id $created_token.id
-let tokens = tg --token $alice.token runner token list $alice_runner.data.id | from json
-assert not ($created_token.id in $tokens.id) "the deleted runner token should not be listed"
+failure (tg --token $bob.token token get $created_token.data.id | complete) "a non-admin should not get the runner token"
+assert equal (tg --token $alice.token get $alice_runner.data.id --fields id --json | from json | get id) $alice_runner.data.id
+assert equal (tg --token $alice.token get $created_token.data.id --raw | from json | get value.data) $got
+failure (tg --token $bob.token token create --principal $alice_runner.data.id | complete)
+failure (tg --token $bob.token token delete $created_token.data.id | complete)
+assert equal $got.principal $alice_runner.data.id
+let tokens = tg --token $alice.token token list --principal $alice_runner.data.id | from json
+assert ($created_token.data.id in $tokens.id) "the created runner token should be listed"
+tg --token $alice.token token delete $created_token.data.id
+let tokens = tg --token $alice.token token list --principal $alice_runner.data.id | from json
+assert not ($created_token.data.id in $tokens.id) "the deleted runner token should not be listed"
 
 tg --token $alice.token runner delete $alice_runner.data.id
 let runners = tg --token $alice.token runner list | from json

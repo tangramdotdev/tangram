@@ -49,7 +49,7 @@ let full = tg process get $process --raw | from json
 assert equal $full.data $data
 assert equal $full.data.id $process
 assert equal $full.id? null
-assert equal (tg get $process --raw | from json) $full
+assert equal (tg get $process --raw | from json) {kind: process, value: $full}
 failure (tg get $process --raw --fields id | complete)
 assert ($record | str contains "│ Created at")
 assert ($record | str contains "│ Finished at")

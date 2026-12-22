@@ -41,14 +41,14 @@ tangram_cli_core::fields!(
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
 	/// Get the process's availability.
-	#[usage(long)]
+	#[usage(long, requires = "--raw")]
 	pub availability: bool,
 
 	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
 	/// Get the process's metadata.
-	#[usage(long)]
+	#[usage(long, requires = "--raw")]
 	pub metadata: bool,
 
 	#[usage(flatten)]
@@ -91,16 +91,6 @@ pub async fn run_inner(
 		.map_err(|error| tg::error!(!error, %id, "failed to get the process"))?;
 	if options.print.raw {
 		return Cli::print_raw(&output).await;
-	}
-	if let Some(metadata) = &output.metadata {
-		let metadata = serde_json::to_string(metadata)
-			.map_err(|error| tg::error!(!error, "failed to serialize the metadata"))?;
-		cli.print_info_message(&metadata);
-	}
-	if let Some(availability) = &output.availability {
-		let availability = serde_json::to_string(availability)
-			.map_err(|error| tg::error!(!error, "failed to serialize the availability"))?;
-		cli.print_info_message(&availability);
 	}
 	cli.print_record(&output.data, options.print).await?;
 	Ok(())

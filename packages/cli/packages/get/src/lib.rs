@@ -1,4 +1,5 @@
 use {
+	futures::{FutureExt as _, TryStreamExt as _},
 	tangram_cli_core::{Cli, print::Format},
 	tangram_client::prelude::*,
 	usage_rs as usage,
@@ -6,11 +7,11 @@ use {
 
 pub mod resolve;
 
-/// Get a reference.
+/// Resolve a reference and get its target.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Get the availability.
-	#[usage(long)]
+	#[usage(long, requires = "--raw")]
 	pub availability: bool,
 	/// Write the serialized bytes of an object to stdout.
 	#[usage(long, conflicts = ["--blobs", "--compact", "--depth", "--json", "--pretty", "--print", "--raw", "--table"])]
@@ -25,7 +26,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 	/// Get the metadata.
-	#[usage(long)]
+	#[usage(long, requires = "--raw")]
 	pub metadata: bool,
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
@@ -59,9 +60,14 @@ tangram_cli_core::fields!(
 	mounts,
 	name,
 	network,
+	options,
 	output,
 	owner,
 	parent,
+	path,
+	permissions,
+	principal,
+	resource,
 	retry,
 	sandbox,
 	specifier,
@@ -72,240 +78,143 @@ tangram_cli_core::fields!(
 	stdout,
 	stopped_at,
 	storage,
+	subject,
 	target,
 	time_to_live,
 	time_to_stop,
+	trusted,
 	tty,
+	url,
 	usage
 );
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
-
 	args.locations.set_from_reference_if_unset(&args.reference);
 	let reference = args.locations.apply_to_reference(&args.reference);
-	let arg = tg::resolve::Arg {
+	let (reference, relative) = tangram_cli_reference::prepare(&reference).await?;
+	let resolve = tg::resolve::Arg {
 		cached: args.cached,
 		time_to_live: args.time_to_live.get(),
 		..Default::default()
 	};
-	let output = tangram_cli_reference::get_with_arg(cli, &reference, arg).await?;
-
-	print_get_output(cli, args, output).await
-}
-
-pub(crate) async fn print_get_output(
-	cli: &mut Cli,
-	args: Args,
-	output: tg::get::Output,
-) -> tg::Result<()> {
-	let referent = &output.referent;
-	let locations = args
-		.locations
-		.get_for_options(referent)
-		.map_or_default(tangram_cli_core::location::Args::with_location);
-	let mut print = args.print;
-	if !print.raw {
-		cli.print_info_referent(referent);
-	}
-	let kind = match referent.node() {
-		tg::resolve::Edge::Id(id) => Some(id.kind()),
-		tg::resolve::Edge::Pointer(_) => None,
+	let arg = tg::get::Arg {
+		availability: args.availability,
+		metadata: args.metadata,
+		resolve,
 	};
-	match kind {
-		Some(tg::id::Kind::Group) => {
-			tangram_cli_group::get::Fields::default().apply(&mut print)?;
-		},
-		Some(tg::id::Kind::Organization) => {
-			tangram_cli_organization::get::Fields::default().apply(&mut print)?;
-		},
-		Some(tg::id::Kind::Process) => {
-			tangram_cli_process::get::Fields::default().apply(&mut print)?;
-		},
-		Some(tg::id::Kind::Sandbox) => {
-			tangram_cli_sandbox::get::Fields::default().apply(&mut print)?;
-		},
-		Some(tg::id::Kind::Secret) => {
-			tangram_cli_secret::get::Fields::default().apply(&mut print)?;
-		},
-		Some(tg::id::Kind::Tag) => {
-			tangram_cli_tag::get::Fields::default().apply(&mut print)?;
-		},
-		Some(tg::id::Kind::User) => {
-			tangram_cli_user::get::Fields::default().apply(&mut print)?;
-		},
-		_ if print.selection.is_explicit() => {
-			return Err(tg::error!("the reference does not have selectable fields"));
-		},
-		_ => (),
-	}
+	let client = cli.client().await?;
+	let stream = client
+		.try_get(&reference, arg)
+		.await
+		.map_err(|error| tg::error!(!error, %reference, "failed to get the reference"))?;
 
-	if kind.is_some_and(|kind| kind.is_object()) {
-		if !print.raw && !matches!(print.format(), None | Some(Format::Tgon)) {
-			return Err(tg::error!(
-				"expected --print=tgon, --bytes or --raw for an object"
-			));
-		}
-		let object = output
-			.referent
-			.try_map::<tg::object::Id, _>(|node| match node {
-				tg::get::Node::Id(id) => id.try_into(),
-				tg::get::Node::Pointer(_) => unreachable!(),
-			})?;
-		let options = tangram_cli_object::get::Options {
-			availability: args.availability,
-			blobs: print.blobs,
-			bytes: args.bytes,
-			depth: print.depth,
-			locations: args.locations,
-			metadata: args.metadata,
-			raw: print.raw,
-			style: print.style,
+	// Keep the resolved ID and location for decoding objects.
+	let mut resolved = None;
+	let stream = stream.and_then(|mut event| {
+		let result = if let tg::progress::Event::Resolved(referent) = &mut event {
+			resolved = Some(referent.clone());
+			if relative {
+				tangram_cli_reference::relativize(referent)
+			} else {
+				Ok(())
+			}
+		} else {
+			Ok(())
 		};
-		tangram_cli_object::get::run_inner(cli, object, options).await?;
-
-		return Ok(());
+		std::future::ready(result.map(|()| event))
+	});
+	let output = cli
+		.render_progress_stream(stream)
+		.boxed()
+		.await
+		.map_err(|error| tg::error!(!error, %reference, "failed to get the reference"))?
+		.ok_or_else(|| tg::error!(%reference, "failed to get the reference"))?;
+	let mut print = args.print;
+	if print.raw {
+		return Cli::print_raw(&output).await;
 	}
-	if args.bytes {
+	if args.bytes && !matches!(output, tg::get::Output::Object(_)) {
 		return Err(tg::error!("--bytes requires an object"));
 	}
-	if kind == Some(tg::id::Kind::Process) {
-		let process = output
-			.referent
-			.try_map::<tg::process::Id, _>(|node| match node {
-				tg::get::Node::Id(id) => id.try_into(),
-				tg::get::Node::Pointer(_) => unreachable!(),
-			})?;
-		let options = tangram_cli_process::get::Options {
-			availability: args.availability,
-			locations: locations.clone(),
-			metadata: args.metadata,
-			print,
-		};
-		tangram_cli_process::get::run_inner(cli, process, options).await?;
-
-		return Ok(());
-	}
-	match referent.node() {
-		tg::get::Node::Id(id) => match id.kind() {
-			tg::id::Kind::User => {
-				let client = cli.client().await?;
-				let arg = tg::user::get::Arg {
-					cached: args.cached,
-					location: locations.get(),
-					time_to_live: args.time_to_live.get(),
-				};
-				let user = tg::user::Selector::Id(id.clone().try_into()?);
-				let user = client
-					.try_get_user(&user, arg)
-					.await
-					.map_err(|error| tg::error!(!error, user = %user, "failed to get the user"))?
-					.ok_or_else(|| tg::error!(user = %user, "failed to find the user"))?;
-				if print.raw {
-					return Cli::print_raw(&user).await;
-				}
-				cli.print_record(&user.data, print).await?;
-			},
-			tg::id::Kind::Group => {
-				let client = cli.client().await?;
-				let arg = tg::group::get::Arg {
-					cached: args.cached,
-					location: locations.get(),
-					time_to_live: args.time_to_live.get(),
-				};
-				let group = tg::group::Selector::Id(id.clone().try_into()?);
-				let group = client
-					.try_get_group(&group, arg)
-					.await
-					.map_err(|error| tg::error!(!error, group = %group, "failed to get the group"))?
-					.ok_or_else(|| tg::error!(group = %group, "failed to find the group"))?;
-				if print.raw {
-					return Cli::print_raw(&group).await;
-				}
-				cli.print_record(&group.data, print).await?;
-			},
-			tg::id::Kind::Organization => {
-				let client = cli.client().await?;
-				let arg = tg::organization::get::Arg {
-					cached: args.cached,
-					location: locations.get(),
-					time_to_live: args.time_to_live.get(),
-				};
-				let organization = tg::organization::Selector::Id(id.clone().try_into()?);
-				let organization = client
-					.try_get_organization(&organization, arg)
-					.await
-					.map_err(
-						|error| tg::error!(!error, organization = %organization, "failed to get the organization"),
-					)?
-					.ok_or_else(
-						|| tg::error!(organization = %organization, "failed to find the organization"),
-					)?;
-				if print.raw {
-					return Cli::print_raw(&organization).await;
-				}
-				cli.print_record(&organization.data, print).await?;
-			},
-			tg::id::Kind::Secret => {
-				let client = cli.client().await?;
-				let arg = tg::secret::get::Arg {
-					checksum: None,
-					location: locations.get(),
-				};
-				let secret = tg::secret::Selector::Id(id.clone().try_into()?);
-				let secret = client
-					.try_get_secret(&secret, arg)
-					.await
-					.map_err(
-						|error| tg::error!(!error, secret = %secret, "failed to get the secret"),
-					)?
-					.ok_or_else(|| tg::error!(secret = %secret, "failed to find the secret"))?;
-				if print.raw {
-					return Cli::print_raw(&secret).await;
-				}
-				cli.print_record(&secret.data, print).await?;
-			},
-			tg::id::Kind::Tag => {
-				let client = cli.client().await?;
-				let arg = tg::tag::get::Arg {
-					cached: args.cached,
-					location: locations.get(),
-					time_to_live: args.time_to_live.get(),
-				};
-				let tag = tg::tag::Selector::Id(id.clone().try_into()?);
-				let tag = client
-					.try_get_tag(&tag, arg)
-					.await
-					.map_err(|error| tg::error!(!error, tag = %tag, "failed to get the tag"))?
-					.ok_or_else(|| tg::error!(tag = %tag, "failed to find the tag"))?;
-				if print.raw {
-					return Cli::print_raw(&tag).await;
-				}
-				cli.print_record(&tag.data, print).await?;
-			},
-			tg::id::Kind::Sandbox => {
-				let options = tg::referent::Options {
-					..Default::default()
-				};
-				let sandbox = tg::Referent::new(id.clone().try_into()?, options);
-				let args = tangram_cli_sandbox::get::Args {
-					cached: args.cached,
-					fields: tangram_cli_sandbox::get::Fields::default(),
-					locations,
-					print,
-					sandbox,
-					time_to_live: args.time_to_live,
-				};
-				tangram_cli_sandbox::get::run(cli, args).await?;
-			},
-			_ if print.raw => return Cli::print_raw(&output).await,
-			_ => {
-				cli.print_record(id, print).await?;
-			},
+	match output {
+		tg::get::Output::Grant(output) => {
+			tangram_cli_grants::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
 		},
-		tg::get::Node::Pointer(_) if print.raw => return Cli::print_raw(&output).await,
-		tg::get::Node::Pointer(pointer) => {
-			cli.print_record(pointer, print).await?;
+		tg::get::Output::Group(output) => {
+			tangram_cli_group::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::Organization(output) => {
+			tangram_cli_organization::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::Process(output) => {
+			tangram_cli_process::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::Remote(output) => {
+			tangram_cli_remote::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::Runner(output) => {
+			tangram_cli_runner::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::Sandbox(output) => {
+			tangram_cli_sandbox::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::Secret(output) => {
+			tangram_cli_secret::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::Tag(output) => {
+			tangram_cli_tag::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::Token(output) => {
+			tangram_cli_token::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::User(output) => {
+			tangram_cli_user::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::Watch(output) => {
+			tangram_cli_watch::get::Fields::default().apply(&mut print)?;
+			cli.print_record(&output.data, print).await?;
+		},
+		tg::get::Output::Object(output) => {
+			if print.selection.is_explicit() {
+				return Err(tg::error!("the reference does not have selectable fields"));
+			}
+			if !matches!(print.format(), None | Some(Format::Tgon)) {
+				return Err(tg::error!(
+					"expected --print=tgon, --bytes or --raw for an object"
+				));
+			}
+			let referent = resolved.ok_or_else(|| tg::error!("missing the resolved object"))?;
+			let location = args.locations.get_for_options(&referent);
+			let tg::resolve::Edge::Id(id) = referent.node else {
+				return Err(tg::error!("expected an object ID"));
+			};
+			tangram_cli_object::get::print_output(
+				cli,
+				id.try_into()?,
+				output,
+				location,
+				args.bytes,
+				print,
+			)
+			.await?;
+		},
+		tg::get::Output::Pointer(pointer) => {
+			if print.selection.is_explicit() {
+				return Err(tg::error!("the reference does not have selectable fields"));
+			}
+			cli.print_record(&pointer, print).await?;
 		},
 	}
 	Ok(())

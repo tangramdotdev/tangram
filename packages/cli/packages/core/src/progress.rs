@@ -61,6 +61,7 @@ impl Cli {
 							.await;
 					},
 					tg::progress::Event::Indicators(_) => (),
+					tg::progress::Event::Resolved(edge) => self.print_info_referent(&edge),
 					tg::progress::Event::Log(log) => {
 						if quiet
 							&& !matches!(

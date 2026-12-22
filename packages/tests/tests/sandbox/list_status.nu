@@ -22,7 +22,8 @@ assert equal ($table | lines | get 3 | split row "│" | get 2 | str trim) "0"
 let plain = tg sandbox get $sandbox --json | from json
 assert equal $plain.id $sandbox
 let response = tg get $sandbox --raw | from json
-assert equal $response.data $plain
+assert equal $response.kind sandbox
+assert equal $response.value.data $plain
 assert equal (tg sandbox status $sandbox --raw | from json) started
 let rows = tg sandbox list --columns status,id,boot,time_to_live --json | from json
 assert equal ($rows | where id == $sandbox | first) $fields

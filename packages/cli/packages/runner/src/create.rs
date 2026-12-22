@@ -18,7 +18,7 @@ pub struct Args {
 
 tangram_cli_core::fields!(
 	id, token, token_id;
-	aliases: &[("token", "/token/token"), ("token_id", "/token/id")],
+	aliases: &[("token", "/token/token"), ("token_id", "/token/data/id")],
 	payload: Some("data")
 );
 
