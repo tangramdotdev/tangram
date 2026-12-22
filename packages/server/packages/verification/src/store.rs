@@ -24,9 +24,15 @@ struct Read {
 }
 
 struct Entries {
-	by_principal: HashMap<tg::Principal, HashMap<tg::Id, Vec<Entry>>>,
+	by_principal: HashMap<tg::Principal, HashMap<tg::Id, Resource>>,
 	capacity: u64,
 	expirations: BTreeSet<(i64, Key)>,
+}
+
+#[derive(Default)]
+struct Resource {
+	entries: Vec<Entry>,
+	parent: Option<tg::object::Id>,
 }
 
 impl Cache {
@@ -163,8 +169,38 @@ impl Cache {
 			.by_principal
 			.get(&key.principal)
 			.and_then(|resources| resources.get(&key.resource))
-			.cloned()
-			.unwrap_or_default()
+			.map_or_else(Vec::new, |resource| resource.entries.clone())
+	}
+
+	pub fn object_ancestors(
+		&self,
+		principal: &tg::Principal,
+		id: &tg::object::Id,
+		limit: usize,
+		now: i64,
+	) -> Vec<tg::object::Id> {
+		let mut entries = self.entries.lock().unwrap();
+		entries.expire(now);
+		let Some(resources) = entries.by_principal.get(principal) else {
+			return Vec::new();
+		};
+
+		// Follow the first parent recorded for each object, starting at the missing object.
+		let mut ancestors = Vec::new();
+		let mut current = id;
+		while ancestors.len() < limit {
+			let Some(parent) = resources
+				.get(&tg::Id::from(current.clone()))
+				.and_then(|resource| resource.parent.as_ref())
+			else {
+				break;
+			};
+			ancestors.push(parent.clone());
+			current = parent;
+		}
+		ancestors.reverse();
+
+		ancestors
 	}
 
 	pub async fn evict_principal(&self, principal: tg::Principal) {
@@ -211,14 +247,14 @@ impl Cache {
 					self.entries
 						.lock()
 						.unwrap()
-						.insert(&key, entry.clone(), now);
+						.insert(&key, entry.clone(), None, now);
 				}
 			}
 		}
 		Ok(entries)
 	}
 
-	pub async fn insert(&self, key: Key, entry: Entry, now: i64) {
+	pub async fn insert(&self, key: Key, entry: Entry, parent: Option<tg::object::Id>, now: i64) {
 		if entry.expires_at <= now || entry.permissions.is_empty() {
 			return;
 		}
@@ -226,10 +262,13 @@ impl Cache {
 			self.entries
 				.lock()
 				.unwrap()
-				.insert(&key, entry.clone(), now);
+				.insert(&key, entry.clone(), parent, now);
 			sender.send(Write::Put(key, entry)).await.ok();
 		} else {
-			self.entries.lock().unwrap().insert(&key, entry, now);
+			self.entries
+				.lock()
+				.unwrap()
+				.insert(&key, entry, parent, now);
 		}
 	}
 }
@@ -248,25 +287,30 @@ impl Entries {
 			if *expires_at > now {
 				break;
 			}
-			self.update(&key.clone(), |entries| {
-				entries.retain(|entry| entry.expires_at > now);
+			self.update(&key.clone(), |resource| {
+				resource.entries.retain(|entry| entry.expires_at > now);
 			});
 		}
 	}
 
-	fn insert(&mut self, key: &Key, entry: Entry, now: i64) {
+	fn insert(&mut self, key: &Key, entry: Entry, parent: Option<tg::object::Id>, now: i64) {
 		self.expire(now);
-		self.update(key, |entries| entry.merge_into(entries));
+		self.update(key, |resource| {
+			entry.merge_into(&mut resource.entries);
+			if resource.parent.is_none() {
+				resource.parent = parent;
+			}
+		});
 		if self.expirations.len() as u64 > self.capacity
 			&& let Some((_, key)) = self.expirations.first()
 		{
-			self.update(&key.clone(), Vec::clear);
+			self.update(&key.clone(), |resource| resource.entries.clear());
 		}
 	}
 
 	fn remove_principal(&mut self, principal: &tg::Principal) {
 		if let Some(resources) = self.by_principal.remove(principal) {
-			for (resource, entries) in resources {
+			for (resource, Resource { entries, .. }) in resources {
 				let key = Key {
 					principal: principal.clone(),
 					resource,
@@ -278,12 +322,12 @@ impl Entries {
 	}
 
 	// Track only the next expiration for each resource, even when several entries share it.
-	fn update(&mut self, key: &Key, change: impl FnOnce(&mut Vec<Entry>)) {
+	fn update(&mut self, key: &Key, change: impl FnOnce(&mut Resource)) {
 		let resources = self.by_principal.entry(key.principal.clone()).or_default();
-		let entries = resources.entry(key.resource.clone()).or_default();
-		let before = entries.iter().map(|entry| entry.expires_at).min();
-		change(entries);
-		let after = entries.iter().map(|entry| entry.expires_at).min();
+		let resource = resources.entry(key.resource.clone()).or_default();
+		let before = resource.entries.iter().map(|entry| entry.expires_at).min();
+		change(resource);
+		let after = resource.entries.iter().map(|entry| entry.expires_at).min();
 		if before != after {
 			if let Some(time) = before {
 				self.expirations.remove(&(time, key.clone()));
@@ -292,7 +336,7 @@ impl Entries {
 				self.expirations.insert((time, key.clone()));
 			}
 		}
-		if entries.is_empty() {
+		if resource.entries.is_empty() {
 			resources.remove(&key.resource);
 			if resources.is_empty() {
 				self.by_principal.remove(&key.principal);
@@ -308,6 +352,44 @@ mod tests {
 		tangram_cache::permission::Sync,
 		tangram_client::prelude::*,
 	};
+
+	#[tokio::test]
+	async fn ancestors_follow_the_first_parent_for_each_principal() {
+		let cache = Cache::new(10);
+		let principal = tg::Principal::Process(tg::process::Id::new());
+		let root = tg::object::Id::from(tg::blob::Id::new(b"root"));
+		let parent = tg::object::Id::from(tg::blob::Id::new(b"parent"));
+		let child = tg::object::Id::from(tg::blob::Id::new(b"child"));
+		let entry = Entry {
+			expires_at: 10,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			)],
+			sync: None,
+		};
+		for (resource, ancestor) in [(&parent, &root), (&child, &parent), (&child, &root)] {
+			let key = Key {
+				principal: principal.clone(),
+				resource: resource.clone().into(),
+			};
+			cache
+				.insert(key, entry.clone(), Some(ancestor.clone()), 0)
+				.await;
+		}
+		assert_eq!(
+			cache.object_ancestors(&principal, &child, 2, 0),
+			[root, parent.clone()]
+		);
+		assert_eq!(cache.object_ancestors(&principal, &child, 1, 0), [parent]);
+		assert_eq!(
+			cache.object_ancestors(&tg::Principal::Anonymous, &child, 2, 0),
+			Vec::<tg::object::Id>::new()
+		);
+		assert_eq!(
+			cache.object_ancestors(&principal, &child, 2, 10),
+			Vec::<tg::object::Id>::new()
+		);
+	}
 
 	#[tokio::test]
 	async fn shared_reads_coalesce_keys_and_ignore_canceled_requests() {
@@ -388,14 +470,14 @@ mod tests {
 			..direct.clone()
 		};
 		tokio::join!(
-			cache.insert(key.clone(), direct.clone(), 0),
-			cache.insert(key.clone(), delegated.clone(), 0),
+			cache.insert(key.clone(), direct.clone(), None, 0),
+			cache.insert(key.clone(), delegated.clone(), None, 0),
 		);
 		let older = Entry {
 			expires_at: 5,
 			..direct
 		};
-		cache.insert(key.clone(), older, 0).await;
+		cache.insert(key.clone(), older, None, 0).await;
 		assert_eq!(cache.get(&other, 1), Vec::<Entry>::new());
 		assert_eq!(cache.get(&key, 9).len(), 2);
 		assert_eq!(cache.get(&key, 10), vec![delegated]);
@@ -439,7 +521,7 @@ mod tests {
 			(&other, &entry),
 			(&key, &delegated),
 		] {
-			cache.insert(key.clone(), entry.clone(), 0).await;
+			cache.insert(key.clone(), entry.clone(), None, 0).await;
 			assert_eq!(
 				receiver.try_recv().unwrap(),
 				Write::Put(key.clone(), entry.clone())
@@ -472,7 +554,7 @@ mod tests {
 				)],
 				sync: None,
 			};
-			cache.insert(key.clone(), entry, 0).await;
+			cache.insert(key.clone(), entry, None, 0).await;
 			keys.push(key);
 		}
 		assert_eq!(
@@ -511,8 +593,8 @@ mod tests {
 		};
 
 		// Fill the queue and suspend the next write.
-		cache.insert(key.clone(), entry.clone(), 0).await;
-		let write = cache.insert(second.clone(), entry.clone(), 0);
+		cache.insert(key.clone(), entry.clone(), None, 0).await;
+		let write = cache.insert(second.clone(), entry.clone(), None, 0);
 		tokio::pin!(write);
 		assert!(futures::poll!(&mut write).is_pending());
 		assert_eq!(cache.get(&second, 1), vec![entry.clone()]);

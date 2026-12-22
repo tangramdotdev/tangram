@@ -54,8 +54,15 @@ pub trait Component: crate::Component {
 		&self,
 		key: tangram_cache::permission::Key,
 		entry: tangram_cache::permission::Entry,
+		parent: Option<tg::object::Id>,
 		now: i64,
 	) -> BoxFuture<'_, ()>;
+	fn object_ancestors(
+		&self,
+		server: &Server,
+		principal: &tg::Principal,
+		id: &tg::object::Id,
+	) -> Vec<tg::object::Id>;
 	fn evict_permissions(&self, principal: tg::Principal) -> BoxFuture<'_, ()>;
 	fn verify_batch<'a>(
 		&'a self,
