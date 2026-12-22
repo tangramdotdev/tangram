@@ -13,7 +13,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	args.print.validate_referent()?;
 
 	let client = cli.client().await?;
-	let artifact = tangram_cli_reference::get_artifact(cli, &args.reference).await?;
+	let artifact = tangram_cli_reference::resolve_artifact(cli, &args.reference).await?;
 	let artifact = tg::Artifact::with_id(artifact.node);
 	let artifact = tg::builtin::bundle_with_instance(&artifact, &client).await?;
 	artifact

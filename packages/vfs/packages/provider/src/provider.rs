@@ -664,11 +664,11 @@ impl Inner {
 			tg::reference::Node::Specifier(specifier.clone().into()),
 			entry,
 		);
-		let output = self.try_get_reference(&reference).await?;
+		let output = self.try_resolve_reference(&reference).await?;
 		let Some(output) = output else {
 			return Ok(None);
 		};
-		let tg::get::Node::Id(id) = output.node else {
+		let tg::resolve::Edge::Id(id) = output.node else {
 			return Ok(None);
 		};
 		if id.kind() != tg::id::Kind::Tag {
@@ -722,13 +722,13 @@ impl Inner {
 				options,
 			);
 			let node = self
-				.try_get_reference(&reference)
+				.try_resolve_reference(&reference)
 				.await?
 				.ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOENT))?;
 			let node = node
 				.try_map(|node| match node {
-					tg::get::Node::Id(id) => Ok(id),
-					tg::get::Node::Pointer(_) => Err(tg::error!("the list node must be an ID")),
+					tg::resolve::Edge::Id(id) => Ok(id),
+					tg::resolve::Edge::Pointer(_) => Err(tg::error!("the list node must be an ID")),
 				})
 				.map_err(eio)?;
 			Some(node)

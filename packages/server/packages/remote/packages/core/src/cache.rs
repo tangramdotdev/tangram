@@ -3,7 +3,7 @@ use tangram_client::prelude::*;
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Request {
-	Get(GetRequest),
+	Resolve(ResolveRequest),
 	GroupGet(GroupGetRequest),
 	List(ListRequest),
 	Match(MatchRequest),
@@ -16,7 +16,7 @@ pub enum Request {
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Response {
-	Get(GetResponse),
+	Resolve(ResolveResponse),
 	GroupGet(GroupGetResponse),
 	List(ListResponse),
 	Match(MatchResponse),
@@ -27,14 +27,14 @@ pub enum Response {
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-pub struct GetRequest {
-	pub arg: tg::get::Arg,
+pub struct ResolveRequest {
+	pub arg: tg::resolve::Arg,
 	pub reference: tg::Reference,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-pub struct GetResponse {
-	pub output: Option<tg::get::Output>,
+pub struct ResolveResponse {
+	pub output: Option<tg::resolve::Output>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -117,7 +117,7 @@ impl Request {
 	pub fn matches_response(&self, response: &Response) -> bool {
 		matches!(
 			(self, response),
-			(Self::Get(_), Response::Get(_))
+			(Self::Resolve(_), Response::Resolve(_))
 				| (Self::GroupGet(_), Response::GroupGet(_))
 				| (Self::List(_), Response::List(_))
 				| (Self::Match(_), Response::Match(_))

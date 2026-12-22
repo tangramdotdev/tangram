@@ -51,7 +51,7 @@ impl Component {
 			.server
 			.components
 			.get
-			.try_get_with_selector(
+			.try_resolve_with_selector(
 				session,
 				&selector,
 				location,
@@ -62,7 +62,7 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let tg::get::Node::Id(id) = output.referent.node else {
+		let tg::resolve::Edge::Id(id) = output.referent.node else {
 			return Err(tg::error!("expected an ID"));
 		};
 		let Ok(id) = tg::secret::Id::try_from(id) else {

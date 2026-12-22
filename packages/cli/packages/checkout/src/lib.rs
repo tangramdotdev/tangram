@@ -92,11 +92,11 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	}
 
 	// Get the nodes.
-	let referents = tangram_cli_reference::get_references(cli, &args.references).await?;
+	let referents = tangram_cli_reference::resolve_references(cli, &args.references).await?;
 	let mut nodes = Vec::with_capacity(referents.len());
 	for referent in referents {
 		let node = referent.try_map(|node| match node {
-			tg::get::Node::Id(id)
+			tg::resolve::Edge::Id(id)
 				if tg::artifact::Id::try_from(id.clone()).is_ok()
 					|| matches!(
 						id.kind(),
@@ -108,11 +108,13 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			{
 				Ok(id)
 			},
-			tg::get::Node::Id(id) if id.kind().is_object() => {
+			tg::resolve::Edge::Id(id) if id.kind().is_object() => {
 				Err(tg::error!("expected an artifact"))
 			},
-			tg::get::Node::Id(id) => Err(tg::error!(kind = %id.kind(), "expected an object ID")),
-			tg::get::Node::Pointer(_) => Err(tg::error!("cannot check out a graph pointer")),
+			tg::resolve::Edge::Id(id) => {
+				Err(tg::error!(kind = %id.kind(), "expected an object ID"))
+			},
+			tg::resolve::Edge::Pointer(_) => Err(tg::error!("cannot check out a graph pointer")),
 		})?;
 		nodes.push(node);
 	}

@@ -1,129 +1,79 @@
 use {
 	crate::prelude::*,
 	futures::{Stream, TryStreamExt as _, future},
-	std::pin::pin,
+	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::{is_default, is_false},
+	tangram_util::serde::is_false,
 };
 
+#[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
+	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]
-	pub cached: bool,
+	pub availability: bool,
 
-	#[serde(default, skip_serializing_if = "is_default")]
-	pub checkin: tg::checkin::Options,
+	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default, skip_serializing_if = "is_false")]
+	pub metadata: bool,
 
-	#[serde(default, skip_serializing_if = "is_default")]
 	#[serde(flatten)]
-	pub options: tg::reference::Options,
-
-	#[serde(alias = "ttl", default, skip_serializing_if = "is_default")]
-	pub time_to_live: tg::remote::cache::TimeToLive,
+	pub resolve: tg::resolve::Arg,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-pub struct Output {
-	pub referent: tg::Referent<tg::get::Node>,
-}
-
-#[derive(
-	Clone,
-	Debug,
-	derive_more::Display,
-	derive_more::TryUnwrap,
-	derive_more::Unwrap,
-	Eq,
-	Hash,
-	Ord,
-	PartialEq,
-	PartialOrd,
-	serde::Deserialize,
-	serde::Serialize,
-)]
-#[serde(untagged)]
-#[try_unwrap(ref)]
-#[unwrap(ref)]
-pub enum Node {
-	#[display("{_0}")]
-	Id(tg::Id),
-	#[display("{_0}")]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum Output {
+	Grant(tg::grant::get::Output),
+	Group(tg::group::get::Output),
+	Object(tg::object::get::Output),
+	Organization(tg::organization::get::Output),
 	Pointer(tg::graph::data::Pointer),
-}
-
-impl Node {
-	pub fn to_graph_edge(self) -> tg::Result<tg::graph::Edge<tg::Object>> {
-		match self {
-			tg::get::Node::Id(id) => {
-				Ok(tg::graph::Edge::Object(tg::Object::with_id(id.try_into()?)))
-			},
-			tg::get::Node::Pointer(pointer) => Ok(tg::graph::Edge::Pointer(tg::graph::Pointer {
-				graph: tg::Graph::with_id(pointer.graph),
-				index: pointer.index,
-				kind: pointer.kind,
-			})),
-		}
-	}
-}
-
-impl tg::Referent<Node> {
-	pub fn into_graph_edge(self) -> tg::Result<tg::Referent<tg::graph::Edge<tg::Object>>> {
-		let referent = self.try_map(Node::to_graph_edge)?;
-		if matches!(referent.node, tg::graph::Edge::Index(_)) {
-			return Err(tg::error!("missing graph"));
-		}
-		Ok(referent)
-	}
+	Process(tg::process::get::Output),
+	Remote(tg::remote::get::Output),
+	Runner(tg::runner::get::Output),
+	Sandbox(tg::sandbox::get::Output),
+	Secret(tg::secret::get::Output),
+	Tag(tg::tag::get::Output),
+	Token(tg::token::get::Output),
+	User(tg::user::get::Output),
+	Watch(tg::watch::get::Output),
 }
 
 impl tg::Reference {
-	pub async fn get(&self) -> tg::Result<tg::Referent<tg::get::Node>> {
+	pub async fn get(&self) -> tg::Result<tg::get::Output> {
 		let instance = tg::instance()?;
 		self.get_with_instance(instance).await
 	}
 
-	pub async fn get_with_instance<I>(
+	pub async fn get_with_instance<I: tg::Instance>(
 		&self,
 		instance: &I,
-	) -> tg::Result<tg::Referent<tg::get::Node>>
-	where
-		I: tg::Instance,
-	{
+	) -> tg::Result<tg::get::Output> {
 		self.try_get_with_instance(instance)
 			.await?
 			.ok_or_else(|| tg::error!("failed to get the reference"))
 	}
 
-	pub async fn try_get(&self) -> tg::Result<Option<tg::Referent<tg::get::Node>>> {
+	pub async fn try_get(&self) -> tg::Result<Option<tg::get::Output>> {
 		let instance = tg::instance()?;
 		self.try_get_with_instance(instance).await
 	}
 
-	pub async fn try_get_with_instance<I>(
+	pub async fn try_get_with_instance<I: tg::Instance>(
 		&self,
 		instance: &I,
-	) -> tg::Result<Option<tg::Referent<tg::get::Node>>>
-	where
-		I: tg::Instance,
-	{
-		let arg = tg::get::Arg::default();
-		let stream = instance
-			.try_get(self, arg)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get the reference stream"))?;
-		let stream = pin!(stream);
-		let Some(event) = stream.try_last().await? else {
+	) -> tg::Result<Option<tg::get::Output>> {
+		let stream = instance.try_get(self, tg::get::Arg::default()).await?;
+		let Some(event) = std::pin::pin!(stream).try_last().await? else {
 			return Ok(None);
 		};
 		let output = event
 			.try_unwrap_output()
-			.ok()
-			.ok_or_else(|| tg::error!("expected the output"))?;
-		let referent = output.map(|output| output.referent);
-
-		Ok(referent)
+			.map_err(|_| tg::error!("expected the output"))?;
+		Ok(output)
 	}
 }
 
@@ -138,15 +88,29 @@ impl tg::Session {
 		+ 'static
 		+ use<>,
 	> {
+		arg.resolve.options = reference.options().clone();
+		let path = format!("/get/{}", reference.node());
+		self.request_reference(&path, &arg).await
+	}
+
+	pub(crate) async fn request_reference<T, A>(
+		&self,
+		path: &str,
+		arg: &A,
+	) -> tg::Result<
+		impl Stream<Item = tg::Result<tg::progress::Event<Option<T>>>> + Send + 'static + use<T, A>,
+	>
+	where
+		T: serde::de::DeserializeOwned + Send + 'static,
+		A: serde::Serialize,
+	{
 		let method = http::Method::GET;
-		arg.options = reference.options().clone();
-		let path = format!("/_/{}", reference.node());
-		let uri = Uri::builder().path_raw(&path).build().unwrap();
+		let uri = Uri::builder().path_raw(path).build().unwrap();
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
 			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
-			.arg(&arg, tangram_http::body::Empty::new())
+			.arg(arg, tangram_http::body::Empty::new())
 			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?
 			.unwrap();
 		let response = self

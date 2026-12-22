@@ -117,6 +117,7 @@ pub mod read;
 pub mod reference;
 pub mod referent;
 pub mod remote;
+pub mod resolve;
 pub mod runner;
 pub mod sandbox;
 pub mod scheduler;

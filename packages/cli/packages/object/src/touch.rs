@@ -20,9 +20,12 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	options
 		.locations
 		.set_from_reference_if_unset(&args.reference);
-	let object =
-		tangram_cli_reference::get_object_with_locations(cli, &args.reference, &options.locations)
-			.await?;
+	let object = tangram_cli_reference::resolve_object_with_locations(
+		cli,
+		&args.reference,
+		&options.locations,
+	)
+	.await?;
 	run_inner(cli, object, options).await
 }
 

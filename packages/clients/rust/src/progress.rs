@@ -44,6 +44,8 @@ pub enum Event<T> {
 	Log(Log),
 	#[tangram_serialize(id = 3)]
 	Output(T),
+	#[tangram_serialize(id = 4)]
+	Resolved(tg::Referent<tg::resolve::Edge>),
 }
 
 #[derive(
@@ -126,6 +128,7 @@ pub enum Level {
 impl<T> Event<T> {
 	pub fn map_output<U>(self, f: impl FnOnce(T) -> U) -> Event<U> {
 		match self {
+			Self::Resolved(edge) => Event::Resolved(edge),
 			Self::Log(log) => Event::Log(log),
 			Self::Diagnostic(diagnostic) => Event::Diagnostic(diagnostic),
 			Self::Indicators(indicators) => Event::Indicators(indicators),
@@ -138,6 +141,7 @@ impl<T> Event<T> {
 		f: impl FnOnce(T) -> std::result::Result<U, E>,
 	) -> std::result::Result<Event<U>, E> {
 		match self {
+			Self::Resolved(edge) => Ok(Event::Resolved(edge)),
 			Self::Log(log) => Ok(Event::Log(log)),
 			Self::Diagnostic(diagnostic) => Ok(Event::Diagnostic(diagnostic)),
 			Self::Indicators(indicators) => Ok(Event::Indicators(indicators)),
@@ -230,6 +234,15 @@ where
 					..Default::default()
 				}
 			},
+			Event::Resolved(data) => {
+				let data = serde_json::to_string(&data)
+					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
+				tangram_http::sse::Event {
+					event: Some("resolved".to_owned()),
+					data,
+					..Default::default()
+				}
+			},
 			Event::Log(data) => {
 				let data = serde_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
@@ -270,6 +283,11 @@ where
 				let data = serde_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
 				Ok(Self::Indicators(data))
+			},
+			Some("resolved") => {
+				let data = serde_json::from_str(&value.data)
+					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
+				Ok(Self::Resolved(data))
 			},
 			Some("log") => {
 				let data = serde_json::from_str(&value.data)
@@ -391,6 +409,9 @@ where
 					.collect();
 			},
 
+			tg::progress::Event::Resolved(edge) => {
+				writeln!(self.writer, "info {edge}").unwrap();
+			},
 			tg::progress::Event::Log(log) => {
 				if let Some(level) = log.level {
 					match level {

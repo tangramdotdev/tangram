@@ -4,6 +4,8 @@ use {
 	usage_rs as usage,
 };
 
+pub mod resolve;
+
 /// Get a reference.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
@@ -31,12 +33,12 @@ pub struct Args {
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.locations.set_from_reference_if_unset(&args.reference);
 	let reference = args.locations.apply_to_reference(&args.reference);
-	let arg = tg::get::Arg {
+	let arg = tg::resolve::Arg {
 		cached: args.cached,
 		time_to_live: args.time_to_live.get(),
 		..Default::default()
 	};
-	let referent = tangram_cli_reference::get_with_arg(cli, &reference, arg)
+	let referent = tangram_cli_reference::resolve_with_arg(cli, &reference, arg)
 		.await?
 		.referent;
 
@@ -46,7 +48,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 pub(crate) async fn print_get_output(
 	cli: &mut Cli,
 	args: Args,
-	referent: tg::Referent<tg::get::Node>,
+	referent: tg::Referent<tg::resolve::Edge>,
 ) -> tg::Result<()> {
 	let locations = args
 		.locations
@@ -55,8 +57,8 @@ pub(crate) async fn print_get_output(
 	let print = args.print;
 	cli.print_info_referent(&referent);
 	let kind = match referent.node() {
-		tg::get::Node::Id(id) => Some(id.kind()),
-		tg::get::Node::Pointer(_) => None,
+		tg::resolve::Edge::Id(id) => Some(id.kind()),
+		tg::resolve::Edge::Pointer(_) => None,
 	};
 	if kind.is_some_and(|kind| {
 		matches!(
@@ -71,8 +73,8 @@ pub(crate) async fn print_get_output(
 		)
 	}) {
 		let object = referent.try_map::<tg::object::Id, _>(|node| match node {
-			tg::get::Node::Id(id) => id.try_into(),
-			tg::get::Node::Pointer(_) => unreachable!(),
+			tg::resolve::Edge::Id(id) => id.try_into(),
+			tg::resolve::Edge::Pointer(_) => unreachable!(),
 		})?;
 		let options = tangram_cli_object::get::Options {
 			availability: args.availability,
@@ -87,8 +89,8 @@ pub(crate) async fn print_get_output(
 	}
 	if kind == Some(tg::id::Kind::Process) {
 		let process = referent.try_map::<tg::process::Id, _>(|node| match node {
-			tg::get::Node::Id(id) => id.try_into(),
-			tg::get::Node::Pointer(_) => unreachable!(),
+			tg::resolve::Edge::Id(id) => id.try_into(),
+			tg::resolve::Edge::Pointer(_) => unreachable!(),
 		})?;
 		let options = tangram_cli_process::get::Options {
 			availability: args.availability,
@@ -101,7 +103,7 @@ pub(crate) async fn print_get_output(
 		return Ok(());
 	}
 	match referent.node {
-		tg::get::Node::Id(id) => match id.kind() {
+		tg::resolve::Edge::Id(id) => match id.kind() {
 			tg::id::Kind::User => {
 				let client = cli.client().await?;
 				let arg = tg::user::get::Arg {
@@ -215,7 +217,7 @@ pub(crate) async fn print_get_output(
 				cli.print_table(&id, print, Table::fields).await?;
 			},
 		},
-		tg::get::Node::Pointer(pointer) => {
+		tg::resolve::Edge::Pointer(pointer) => {
 			cli.print_table(&pointer, print, Table::fields).await?;
 		},
 	}

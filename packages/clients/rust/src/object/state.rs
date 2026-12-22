@@ -410,14 +410,19 @@ impl State {
 			return Ok(None);
 		};
 
-		// Deserialize the object.
-		let data = tg::object::Data::deserialize(id.kind(), output.bytes)
+		let object = self.load_output(output)?;
+		Ok(Some(object))
+	}
+
+	/// Populate this object and its child ancestry from an existing get response.
+	pub fn load_output(&self, output: tg::object::get::Output) -> tg::Result<tg::object::Object> {
+		let data = tg::object::Data::deserialize(self.id().kind(), output.bytes)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
 		let object = self.decode(data)?;
 
 		self.0.write().unwrap().object.replace(object.clone());
 
-		Ok(Some(object))
+		Ok(object)
 	}
 
 	pub fn decode(&self, data: tg::object::Data) -> tg::Result<tg::object::Object> {
