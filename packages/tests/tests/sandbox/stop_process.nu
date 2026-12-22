@@ -13,7 +13,7 @@ let path = artifact {
 	',
 }
 let process = tg run --no-tokens --detach $"--sandbox=($sandbox)" $path | referent node
-tg sandbox stop $sandbox
+tg sandbox stop --wait $sandbox
 
 let output = tg wait $process | from json
 assert ($output.error? != null) "the process should finish with an error"
