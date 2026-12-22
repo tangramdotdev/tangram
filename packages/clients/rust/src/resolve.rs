@@ -1,13 +1,16 @@
 use {
 	crate::prelude::*,
 	futures::Stream,
+	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	std::pin::pin,
 	tangram_futures::stream::TryExt as _,
 	tangram_util::serde::{is_default, is_false},
 };
 
+#[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
+	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub cached: bool,
 
