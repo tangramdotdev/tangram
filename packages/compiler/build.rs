@@ -6,6 +6,12 @@ fn main() {
 	std::fs::create_dir_all(output.join("lib")).unwrap();
 	#[cfg(feature = "javascript")]
 	self::library::build();
+	#[cfg(feature = "python")]
+	{
+		let manifest = tangram_python_build::manifest();
+		let version = manifest["python"].as_str().unwrap();
+		println!("cargo:rustc-env=TANGRAM_PYTHON_VERSION={version}");
+	}
 	#[cfg(feature = "ty")]
 	self::python::build();
 }
@@ -159,10 +165,7 @@ mod python {
 		] {
 			println!("cargo:rerun-if-changed={path}");
 		}
-		let manifest_directory = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
-		tangram_python_build::rerun_if_client_changed(
-			&manifest_directory.join("../clients/python/src"),
-		);
+		tangram_python_build::rerun_if_client_changed();
 		let output = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("python");
 		if output.exists() {
 			std::fs::remove_dir_all(&output).unwrap();

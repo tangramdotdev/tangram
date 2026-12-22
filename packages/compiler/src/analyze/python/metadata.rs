@@ -208,15 +208,7 @@ fn parse_script(
 					tg::error!(!source, "invalid requires-python requirement"),
 				)
 			})?;
-		let distribution: serde_json::Value = serde_json::from_str(include_str!(
-			"../../../../python/packages/build/distributions.json"
-		))
-		.unwrap();
-		let version = distribution["python"]
-			.as_str()
-			.unwrap()
-			.parse::<Version>()
-			.unwrap();
+		let version = env!("TANGRAM_PYTHON_VERSION").parse::<Version>().unwrap();
 		if !specifiers.contains(&version) {
 			return Err(locate(
 				requirement.span(),

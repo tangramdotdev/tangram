@@ -7,7 +7,7 @@ import * as python from "./packages/python";
 import release, * as releasePackage from "./packages/release";
 import * as tests from "./packages/tests";
 import * as vscode from "./packages/vscode";
-import { context, environment, nu } from "./scripts/context.tg.ts";
+import { context, script, tools } from "./scripts/context.tg.ts";
 import { task } from "./scripts/task.tg.ts";
 
 export const metadata = { name: "tangram", run: "tangram" };
@@ -30,20 +30,10 @@ export const shell = async (...args: string[] | tg.Args<project.ShellArg>) => {
 	await tg.run({
 		args,
 		cwd: await repositoryRoot(),
-		env: await environment(bootstrap),
+		env: await tools.shell(bootstrap),
 		executable,
 	});
 };
-
-const packages = [
-	javascriptClient,
-	pythonClient,
-	javascript,
-	python,
-	releasePackage,
-	tests,
-	vscode,
-];
 
 /** Parse only leading build flags so the CLI receives the rest of its arguments unchanged. */
 const parse = (args: string[], run = false) => {
@@ -99,14 +89,11 @@ const scriptFiles =
 
 export const check = async (...args: string[]) => {
 	await checkRust(...args);
-	await Promise.all([
-		...packages.map((pkg) => pkg.check(...args)),
-		checkScripts(...args),
-	]);
+	await Promise.all(tasks.map((task) => task.check(...args)));
 };
 
 export const checkRust = async (...args: string[]) => {
-	const { cwd, env } = await context(".", args);
+	const { cwd, env } = await context(".", args, tools.allFeatures);
 	await tg.run({
 		args: ["clippy", "--all-features", "--all-targets", "--workspace"],
 		cwd,
@@ -115,12 +102,14 @@ export const checkRust = async (...args: string[]) => {
 	});
 };
 
+const scriptTools = [tools.javascript, tools.pythonChecks];
+
 const checkScripts = async (...args: string[]) => {
-	const { cwd, env, js } = await context(".", args);
+	const { cwd, env } = await context(".", args, scriptTools);
 	await task(
 		"scripts",
 		"check",
-		tg.run`${js("oxlint")} ${scriptFiles} && uv run --locked python -m ruff check scripts/*.py`
+		tg.run`bun run oxlint ${scriptFiles} && python -m ruff check scripts/*.py`
 			.cwd(cwd)
 			.env(env),
 	);
@@ -128,14 +117,11 @@ const checkScripts = async (...args: string[]) => {
 
 export const format = async (...args: string[]) => {
 	await formatRust(...args);
-	await Promise.all([
-		...packages.map((pkg) => pkg.format(...args)),
-		formatScripts(...args),
-	]);
+	await Promise.all(tasks.map((task) => task.format(...args)));
 };
 
 export const formatRust = async (...args: string[]) => {
-	const { cwd, env } = await context(".", args);
+	const { cwd, env } = await context(".", args, tools.cargo);
 	await task(
 		"rust",
 		"format",
@@ -144,28 +130,34 @@ export const formatRust = async (...args: string[]) => {
 };
 
 const formatScripts = async (...args: string[]) => {
-	const { cwd, env, js } = await context(".", args);
+	const { cwd, env } = await context(".", args, scriptTools);
 	await task(
 		"scripts",
 		"format",
-		tg.run`${js("oxfmt")} --write ${scriptFiles} && uv run --locked python -m ruff format scripts/*.py`
+		tg.run`bun run oxfmt --write ${scriptFiles} && python -m ruff format scripts/*.py`
 			.cwd(cwd)
 			.env(env),
 	);
 };
 
+const tasks = [
+	javascriptClient,
+	pythonClient,
+	javascript,
+	python,
+	releasePackage,
+	tests,
+	vscode,
+	{ check: checkScripts, format: formatScripts },
+];
+
 export const self = (...args: string[] | tg.Args<project.CliArg>) =>
 	flags(args) ? project.cli(parse(args)) : project.cli(...args);
 
-export const canary = async (...args: string[]) => {
-	const { cwd, env } = await context(".", args);
-	await tg.run({
-		args: ["scripts/canary.ts", ...args],
-		cwd,
-		env,
-		executable: "bun",
-	});
-};
+export const canary = script("bun", "scripts/canary.ts", [
+	tools.bun,
+	tools.python,
+]);
 
 export const clean = async () => {
 	await tg.run({
@@ -181,10 +173,12 @@ const cli = async (...args: string[]) => {
 	await tg.run({
 		args: ["-c", ".config/tangram/config.json", "-d", ".tangram", ...args],
 		cwd: await repositoryRoot(),
-		env: await environment(options.bootstrap),
+		env: await tools.shell(options.bootstrap),
 		executable: { artifact: output, path: "bin/tangram" },
 	});
 };
+
+const bootstrapImage = script("nu", "scripts/image.nu", tools.nu);
 
 /** Build and load the container image. With `--bootstrap-and-monkey-patch [<image>]`, replace the CLI in the supplied or published image with a host Cargo build. */
 export const image = async (...args: string[]) => {
@@ -196,11 +190,11 @@ export const image = async (...args: string[]) => {
 	if (base && !base.startsWith("--")) args[index] = "--base";
 	else args.splice(index, 1);
 	if (!args.includes("--bootstrap")) args.unshift("--bootstrap");
-	await nu("scripts/image.nu", args);
+	await bootstrapImage(...args);
 };
 
 export const imagePush = async (...flags: string[]) => {
-	const { args, cwd, env } = await context(".", flags);
+	const { args, cwd, env } = await context(".", flags, tools.python);
 	await tg.run`revision=$(python3 scripts/version.py) && docker push ghcr.io/tangramdotdev/tangram:"$revision" "$@"`
 		.executable("sh")
 		.args(["--", ...args])
@@ -211,7 +205,11 @@ export const imagePush = async (...flags: string[]) => {
 export const imagePublish = (...args: string[]) =>
 	release("image", "publish", ...args);
 
-export const install = (...args: string[]) => nu("scripts/install.nu", args);
+export const install = script("nu", "scripts/install.nu", [
+	tools.allFeatures,
+	tools.nu,
+	tools.python,
+]);
 
 export const test = async (...args: string[]) => {
 	const flags = args.filter((arg) => arg === "--bootstrap");
@@ -222,7 +220,10 @@ export const test = async (...args: string[]) => {
 };
 
 export const testRust = async (...flags: string[]) => {
-	const { args, cwd, env } = await context(".", flags);
+	const { args, cwd, env } = await context(".", flags, [
+		tools.allFeatures,
+		tools.nextest,
+	]);
 	await tg.run({
 		args: [
 			"nextest",

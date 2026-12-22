@@ -1,16 +1,28 @@
-import { nu } from "../../scripts/context.tg.ts";
+import { script, tools } from "../../scripts/context.tg.ts";
 
-export const build = (...args: string[]) =>
-	nu("packages/macos/scripts/build.nu", args);
+const buildTools = [tools.workspace, tools.nu];
 
-export const check = (...args: string[]) =>
-	nu("packages/macos/scripts/check.nu", args);
+export const build = script(
+	"nu",
+	"packages/macos/scripts/build.nu",
+	buildTools,
+);
 
-export const doctor = (...args: string[]) =>
-	nu("packages/macos/scripts/doctor.nu", args);
+export const check = script(
+	"nu",
+	"packages/macos/scripts/check.nu",
+	buildTools,
+);
 
-export const install = (...args: string[]) =>
-	nu("packages/macos/scripts/install.nu", args);
+export const doctor = script("nu", "packages/macos/scripts/doctor.nu", [
+	tools.cargo,
+	tools.nu,
+]);
 
-export const run = (...args: string[]) =>
-	nu("packages/macos/scripts/run.nu", args);
+export const install = script(
+	"nu",
+	"packages/macos/scripts/install.nu",
+	buildTools,
+);
+
+export const run = script("nu", "packages/macos/scripts/run.nu", buildTools);

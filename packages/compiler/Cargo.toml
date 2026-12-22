@@ -17,6 +17,7 @@ python = [
 	"dep:ruff_python_ast",
 	"dep:ruff_python_formatter",
 	"dep:ruff_python_parser",
+	"dep:tangram_python_build",
 	"dep:ty_text_size",
 ]
 tsrs = [
@@ -38,7 +39,6 @@ ty = [
 	"dep:ruff_db",
 	"dep:ruff_notebook",
 	"dep:salsa",
-	"dep:tangram_python_build",
 	"dep:ty_ide",
 	"dep:ty_module_resolver",
 	"dep:ty_project",

@@ -28,14 +28,14 @@ pub fn host(output: &Path, host: &str) -> PathBuf {
 
 #[must_use]
 pub fn packages(python: &Path, workspace: &Path, output: &Path) -> PathBuf {
-	let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("packages.py");
-	println!("cargo:rerun-if-changed={}", script.display());
 	println!("cargo:rerun-if-env-changed=TANGRAM_PYTHON_PACKAGES");
 	if let Some(path) = std::env::var_os("TANGRAM_PYTHON_PACKAGES") {
 		return PathBuf::from(path)
 			.canonicalize()
 			.expect("invalid python packages directory");
 	}
+	let script = Path::new("../python/packages/build/packages.py");
+	println!("cargo:rerun-if-changed={}", script.display());
 	let result = Command::new(python)
 		.arg("-I")
 		.arg(script)
@@ -52,9 +52,9 @@ pub fn packages(python: &Path, workspace: &Path, output: &Path) -> PathBuf {
 }
 
 /// Declare a dependency on each Python client source that `library.py` copies, rather than on the source directory, because installing the client for development writes its compiled extension into that directory.
-pub fn rerun_if_client_changed(path: &Path) {
+pub fn rerun_if_client_changed() {
 	let mut paths = Vec::new();
-	let mut directories = vec![path.to_owned()];
+	let mut directories = vec![PathBuf::from("../clients/python/src")];
 	while let Some(directory) = directories.pop() {
 		for entry in std::fs::read_dir(&directory).unwrap() {
 			let path = entry.unwrap().path();

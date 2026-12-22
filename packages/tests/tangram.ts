@@ -1,30 +1,26 @@
-import { context, nu } from "../../scripts/context.tg.ts";
-import { task } from "../../scripts/task.tg.ts";
+import {
+	context,
+	packageTask,
+	script,
+	tools,
+} from "../../scripts/context.tg.ts";
 
-export const check = async (...args: string[]) => {
-	const { cwd, env } = await context("packages/tests", args);
-	await task(
-		"tests",
-		"check",
-		tg.run`nu check.nu && uv run --locked --package tangram python -m ruff check tests/python`
-			.cwd(cwd)
-			.env(env),
-	);
-};
+export const check = packageTask(
+	"tests",
+	"check",
+	[tools.nu, tools.pythonChecks],
+	() => tg.run`nu check.nu && python -m ruff check tests/python`,
+);
 
-export const format = async (...args: string[]) => {
-	const { cwd, env } = await context("packages/tests", args);
-	await task(
-		"tests",
-		"format",
-		tg.run`uv run --locked --package tangram python -m ruff format tests/python`
-			.cwd(cwd)
-			.env(env),
-	);
-};
+export const format = packageTask(
+	"tests",
+	"format",
+	tools.pythonChecks,
+	() => tg.run`python -m ruff format tests/python`,
+);
 
 export const clean = async (...flags: string[]) => {
-	const { args, cwd, env } = await context(".", flags);
+	const { args, cwd, env } = await context(".", flags, tools.nu);
 	await tg.run({
 		args: ["packages/tests/clean.nu", ...args],
 		cwd,
@@ -33,7 +29,9 @@ export const clean = async (...flags: string[]) => {
 	});
 };
 
-export const databases = (...args: string[]) =>
-	nu("packages/tests/databases.nu", args);
+export const databases = script("nu", "packages/tests/databases.nu", [
+	tools.rust,
+	tools.nu,
+]);
 
-export const test = (...args: string[]) => nu("packages/tests/test.nu", args);
+export const test = script("nu", "packages/tests/test.nu", tools.shell);

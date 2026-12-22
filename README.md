@@ -27,7 +27,13 @@ Run repository scripts from the root with `tg run .#<export>`. Pass script argum
 | `image` | Build the container image. |
 | `release` | Produce and publish a release. |
 
-The development scripts share one environment and invoke tools directly. Cargo compiles workspace crates locally for incremental builds and proxies dependencies through Tangram. With `--bootstrap`, the scripts leave PATH alone and use `bun run` for workspace tools such as `tsc`, `oxlint`, and `oxfmt`. Run `bun install` first when using those tools in bootstrap mode.
+The top-level shell provides the full development environment. Checks and formatters request their tools in [the package commands](scripts/context.tg.ts). Managed JavaScript commands run `bun install --frozen-lockfile` once per invocation so TypeScript can resolve the workspace dependencies on a fresh checkout. Python checks use `uv` to sync the locked dependencies into `target/python-checks` without installing the native client or changing `.venv`. Integration test checks also need Nushell. Rust formatting uses Cargo with the proxy disabled. The all-features Clippy check needs the native libraries for the workspace.
+
+Cargo compiles workspace crates locally for incremental builds and proxies dependencies through Tangram. With `--bootstrap`, scripts use the caller's tools, including `uv` and `bun run`. Run `bun install` first when using the JavaScript tools in bootstrap mode.
+
+Keep the [tool definitions](scripts/environment.tg.ts) independent of the CLI build so that checking in one package does not pull in the whole repository.
+
+[The sandboxed workspace](scripts/workspace.tg.ts) follows the member paths in `Cargo.toml`. The JavaScript and Python runtimes share directories with their package hooks, so the workspace lists their build inputs explicitly. Add new runtime inputs there when needed.
 
 Packaged builds preserve `Cargo.lock`. The sandboxed build uses vendored sources and frozen Cargo resolution. Local builds and installs can download locked dependencies. To update dependencies explicitly, run `tg run .#shell -- cargo update`.
 
