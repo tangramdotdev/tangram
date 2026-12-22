@@ -160,6 +160,11 @@ where
 					})
 					.collect();
 			},
+			tg::progress::Event::Resolved(edge) => {
+				self.sender
+					.try_broadcast(Ok(tg::progress::Event::Resolved(edge)))
+					.ok();
+			},
 			tg::progress::Event::Log(event) => {
 				self.log(event.level, event.message);
 			},

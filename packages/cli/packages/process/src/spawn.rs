@@ -467,15 +467,15 @@ pub(crate) async fn spawn_inner(
 	let mut reference_options = reference.options().clone();
 	reference_options.follow = true;
 	reference.set_options(reference_options);
-	let arg = tg::get::Arg {
+	let arg = tg::resolve::Arg {
 		checkin: options.checkin.to_options(),
 		..Default::default()
 	};
-	let referent = tangram_cli_reference::get_with_arg(cli, &reference, arg)
+	let referent = tangram_cli_reference::resolve_with_arg(cli, &reference, arg)
 		.await?
 		.referent;
 	let mut referent = match referent.node.clone() {
-		tg::get::Node::Id(id) if id.kind() == tg::id::Kind::Process => {
+		tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Process => {
 			let id = tg::process::Id::try_from(id)?;
 			let process = tg::Process::<tg::Value>::with_referent(referent.map(|_| id));
 			let command = process.command_with_instance(&client).await?;

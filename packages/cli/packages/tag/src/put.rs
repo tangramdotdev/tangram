@@ -34,21 +34,21 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let mut options = reference.options().clone();
 	options.follow = true;
 	reference.set_options(options);
-	let arg = tg::get::Arg {
+	let arg = tg::resolve::Arg {
 		checkin: args.checkin.to_options(),
 		..Default::default()
 	};
-	let referent = tangram_cli_reference::get_with_arg(cli, &reference, arg)
+	let referent = tangram_cli_reference::resolve_with_arg(cli, &reference, arg)
 		.await?
 		.referent;
 	let target = match referent.node {
-		tg::get::Node::Id(id) if id.kind() == tg::id::Kind::Process => id
+		tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Process => id
 			.try_into()
 			.map(|id: tg::process::Id| tg::tag::data::Target::from(id))?,
-		tg::get::Node::Id(id) => id
+		tg::resolve::Edge::Id(id) => id
 			.try_into()
 			.map(|id: tg::object::Id| tg::tag::data::Target::from(id))?,
-		tg::get::Node::Pointer(_) => return Err(tg::error!("expected an ID")),
+		tg::resolve::Edge::Pointer(_) => return Err(tg::error!("expected an ID")),
 	};
 
 	// Put the tag.

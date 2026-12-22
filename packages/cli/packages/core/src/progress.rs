@@ -69,6 +69,7 @@ impl Cli {
 			let mut output = None;
 			while let Some(event) = stream.try_next().await? {
 				match event {
+					tg::progress::Event::Resolved(edge) => self.print_info_referent(&edge),
 					tg::progress::Event::Log(log) => {
 						if let Some(level) = log.level {
 							eprint!("{} ", Self::progress_level_prefix(&level));
@@ -170,6 +171,10 @@ impl Cli {
 				false
 			},
 
+			tg::progress::Event::Resolved(edge) => {
+				self.print_info_referent(&edge);
+				true
+			},
 			tg::progress::Event::Log(log) => {
 				if let Some(level) = log.level {
 					write!(state.tty, "{} ", Self::progress_level_prefix(&level)).unwrap();

@@ -147,6 +147,17 @@ pub trait Instance:
 		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>,
 	>;
 
+	fn try_resolve<'a>(
+		&'a self,
+		reference: &'a tg::Reference,
+		arg: tg::resolve::Arg,
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>,
+		>,
+	>;
+
 	fn try_read_stream(
 		&self,
 		arg: tg::read::Arg,
@@ -299,6 +310,21 @@ where
 		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>,
 	> {
 		self.try_get(reference, arg)
+			.map_ok(futures::StreamExt::boxed)
+			.boxed()
+	}
+
+	fn try_resolve<'a>(
+		&'a self,
+		reference: &'a tg::Reference,
+		arg: tg::resolve::Arg,
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>,
+		>,
+	> {
+		self.try_resolve(reference, arg)
 			.map_ok(futures::StreamExt::boxed)
 			.boxed()
 	}

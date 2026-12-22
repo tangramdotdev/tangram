@@ -562,16 +562,16 @@ impl Component {
 	) -> tg::Result<tg::Referent<tg::module::data::Source>> {
 		let output = import
 			.reference
-			.get_with_instance(session)
+			.resolve_with_instance(session)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the reference"))?;
 		let tg::Referent { node, options } = output;
 		let object = match node {
-			tg::get::Node::Id(id) => {
+			tg::resolve::Edge::Id(id) => {
 				let id = tg::object::Id::try_from(id)?;
 				tg::Object::with_id(id)
 			},
-			tg::get::Node::Pointer(pointer) => {
+			tg::resolve::Edge::Pointer(pointer) => {
 				let graph = tg::Graph::with_id(pointer.graph.clone());
 				tg::Artifact::with_pointer(tg::graph::Pointer {
 					graph,

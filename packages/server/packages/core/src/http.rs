@@ -690,7 +690,9 @@ impl Server {
 
 		let path_components = path.split('/').skip(1).collect::<Vec<_>>();
 		let response = match (method, path_components.as_slice()) {
-			(_, ["_", ..]) => session.server.components.get.request(&session, request),
+			(_, ["get" | "resolve", ..]) => {
+				session.server.components.get.request(&session, request)
+			},
 			(_, ["check", ..]) => session.server.components.check.request(&session, request),
 			(http::Method::POST, ["checkin"]) => session
 				.server

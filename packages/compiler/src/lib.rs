@@ -1197,14 +1197,13 @@ impl Compiler {
 						tg::reference::Node::Specifier(tag.clone().into()),
 						reference_options,
 					);
-					let mut node =
-						reference
-							.get_with_instance(&self.instance)
-							.await?
-							.try_map(|node| {
-								node.try_unwrap_id()
-									.map_err(|_| tg::error!("expected a tag ID"))
-							})?;
+					let mut node = reference
+						.resolve_with_instance(&self.instance)
+						.await?
+						.try_map(|node| {
+							node.try_unwrap_id()
+								.map_err(|_| tg::error!("expected a tag ID"))
+						})?;
 					node.options.store = Some(artifact.clone());
 					node.options.id.clone_from(&options.id);
 					let arg = tg::checkout::Arg {

@@ -932,13 +932,13 @@ async fn push_tag_ancestors(
 				tg::reference::Node::Specifier(ancestor.clone().into()),
 				options,
 			);
-			let referent = tangram_cli_reference::get(cli, &reference)
+			let referent = tangram_cli_reference::resolve(cli, &reference)
 				.await
 				.map_err(|error| tg::error!(!error, %ancestor, "failed to get a tag ancestor"))?
 				.referent;
 			let node = referent.try_map(|node| match node {
-				tg::get::Node::Id(id) => Ok(id),
-				tg::get::Node::Pointer(_) => {
+				tg::resolve::Edge::Id(id) => Ok(id),
+				tg::resolve::Edge::Pointer(_) => {
 					Err(tg::error!(%ancestor, "expected a tag ancestor id"))
 				},
 			})?;

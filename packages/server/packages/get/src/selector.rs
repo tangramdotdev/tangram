@@ -13,28 +13,28 @@ use {
 };
 
 impl Component {
-	pub async fn try_get_with_selector(
+	pub async fn try_resolve_with_selector(
 		&self,
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		location: Option<&tg::location::Arg>,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let output = self
-			.try_get_with_selector_inner(session, selector, location, cached, time_to_live)
+			.try_resolve_with_selector_inner(session, selector, location, cached, time_to_live)
 			.await?;
 		Ok(output)
 	}
 
-	pub(crate) async fn try_get_with_selector_inner(
+	pub(crate) async fn try_resolve_with_selector_inner(
 		&self,
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		location: Option<&tg::location::Arg>,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let locations = session
 			.locations(location)
 			.await
@@ -44,14 +44,14 @@ impl Component {
 
 		// Find the node and authorize it without awaiting indexing or searching.
 		let node = if current {
-			self.try_get_with_selector_id_local(session, selector)
+			self.try_resolve_with_selector_id_local(session, selector)
 				.await?
 		} else {
 			None
 		};
 		if node.is_some()
 			&& let Some(output) = self
-				.try_get_with_selector_local(session, selector, node.clone(), false)
+				.try_resolve_with_selector_local(session, selector, node.clone(), false)
 				.await?
 		{
 			return Ok(Some(output));
@@ -62,7 +62,7 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_with_selector_local(session, selector, node, true)
+			self.try_resolve_with_selector_local(session, selector, node, true)
 				.await
 		};
 		let regions = match &locations.local {
@@ -75,13 +75,13 @@ impl Component {
 		let regions_and_remotes_future = async {
 			for region in regions {
 				if let Some(output) = self
-					.try_get_with_selector_region(session, selector, &region)
+					.try_resolve_with_selector_region(session, selector, &region)
 					.await?
 				{
 					return Ok(Some(output));
 				}
 			}
-			self.try_get_with_selector_remotes(session, selector, remotes, cached, time_to_live)
+			self.try_resolve_with_selector_remotes(session, selector, remotes, cached, time_to_live)
 				.await
 		};
 
@@ -108,7 +108,7 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn try_get_with_selector_id_local(
+	async fn try_resolve_with_selector_id_local(
 		&self,
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
@@ -135,13 +135,13 @@ impl Component {
 		}
 	}
 
-	async fn try_get_with_selector_local(
+	async fn try_resolve_with_selector_local(
 		&self,
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		node: Option<tg::Id>,
 		exhaustive: bool,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		// Find the node if it was not provided, awaiting indexing for a specifier because a forced push can redirect it.
 		let mut id = node;
 		if id.is_none() && exhaustive {
@@ -149,7 +149,7 @@ impl Component {
 				session.wait_for_database_index_writes().await?;
 			}
 			id = self
-				.try_get_with_selector_id_local(session, selector)
+				.try_resolve_with_selector_id_local(session, selector)
 				.await?;
 		}
 		let Some(id) = id else {
@@ -197,20 +197,20 @@ impl Component {
 			location: Some(tg::Location::Local(tg::location::Local::default())),
 			..tg::referent::Options::default()
 		};
-		let referent = tg::Referent::new(tg::get::Node::Id(id), options);
-		let output = tg::get::Output { referent };
+		let referent = tg::Referent::new(tg::resolve::Edge::Id(id), options);
+		let output = tg::resolve::Output { referent };
 
 		Ok(Some(output))
 	}
 
-	async fn try_get_with_selector_remotes(
+	async fn try_resolve_with_selector_remotes(
 		&self,
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		remotes: Vec<Remote>,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let results = remotes
 			.into_iter()
 			.map(|remote| {
@@ -219,7 +219,7 @@ impl Component {
 				async move {
 					let name = remote.name.clone();
 					let result = self
-						.try_get_with_selector_remote(
+						.try_resolve_with_selector_remote(
 							session,
 							&selector,
 							remote,
@@ -247,12 +247,12 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn try_get_with_selector_region(
+	async fn try_resolve_with_selector_region(
 		&self,
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		region: &str,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		// Create the region request.
 		let source = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
@@ -268,9 +268,9 @@ impl Component {
 			},
 		};
 		let reference = tg::Reference::with_node_and_options(node, options.clone());
-		let arg = tg::get::Arg {
+		let arg = tg::resolve::Arg {
 			options,
-			..tg::get::Arg::default()
+			..tg::resolve::Arg::default()
 		};
 
 		// Get the node from the region.
@@ -279,7 +279,7 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, %region, "failed to get the region client"))?;
 		let stream = client
-			.try_get(&reference, arg)
+			.try_resolve(&reference, arg)
 			.await
 			.map_err(|error| tg::error!(!error, %region, "failed to get the node"))?;
 		let mut stream = std::pin::pin!(stream);
@@ -293,7 +293,7 @@ impl Component {
 			output.referent.options.location = Some(source.clone());
 		}
 		if let Some(output) = &output
-			&& !matches!(output.referent.node, tg::get::Node::Id(_))
+			&& !matches!(output.referent.node, tg::resolve::Edge::Id(_))
 		{
 			return Err(tg::error!(%region, "expected an ID"));
 		}
@@ -301,14 +301,14 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn try_get_with_selector_remote(
+	async fn try_resolve_with_selector_remote(
 		&self,
 		session: &Session,
 		selector: &tg::Selector<tg::Id>,
 		remote: Remote,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let client = session
 			.server
 			.components
@@ -335,19 +335,19 @@ impl Component {
 			},
 		};
 		let cache_reference = tg::Reference::with_node_and_options(node, cache_options.clone());
-		let cache_arg = tg::get::Arg {
+		let cache_arg = tg::resolve::Arg {
 			options: cache_options,
-			..tg::get::Arg::default()
+			..tg::resolve::Arg::default()
 		};
-		let request = tangram_server_remote_core::cache::Request::Get(
-			tangram_server_remote_core::cache::GetRequest {
+		let request = tangram_server_remote_core::cache::Request::Resolve(
+			tangram_server_remote_core::cache::ResolveRequest {
 				arg: cache_arg,
 				reference: cache_reference,
 			},
 		);
 
 		// Get a cached response.
-		if let Some(tangram_server_remote_core::cache::Response::Get(response)) = session
+		if let Some(tangram_server_remote_core::cache::Response::Resolve(response)) = session
 			.server
 			.components
 			.remote
@@ -369,7 +369,7 @@ impl Component {
 				output.referent.options.location = Some(location.clone());
 			}
 			if let Some(output) = &output
-				&& !matches!(output.referent.node, tg::get::Node::Id(_))
+				&& !matches!(output.referent.node, tg::resolve::Edge::Id(_))
 			{
 				return Err(tg::error!("expected an ID"));
 			}
@@ -392,12 +392,12 @@ impl Component {
 			},
 		};
 		let reference = tg::Reference::with_node_and_options(node, options.clone());
-		let arg = tg::get::Arg {
+		let arg = tg::resolve::Arg {
 			options,
-			..tg::get::Arg::default()
+			..tg::resolve::Arg::default()
 		};
 		let stream = client
-			.try_get(&reference, arg)
+			.try_resolve(&reference, arg)
 			.await
 			.map_err(|error| tg::error!(!error, remote = %remote.name, "failed to get the node"))?;
 		let mut stream = std::pin::pin!(stream);
@@ -407,8 +407,8 @@ impl Component {
 				output = event_output;
 			}
 		}
-		let response = tangram_server_remote_core::cache::Response::Get(
-			tangram_server_remote_core::cache::GetResponse {
+		let response = tangram_server_remote_core::cache::Response::Resolve(
+			tangram_server_remote_core::cache::ResolveResponse {
 				output: output.clone(),
 			},
 		);
@@ -431,7 +431,7 @@ impl Component {
 			output.referent.options.location = Some(location.clone());
 		}
 		if let Some(output) = &output
-			&& !matches!(output.referent.node, tg::get::Node::Id(_))
+			&& !matches!(output.referent.node, tg::resolve::Edge::Id(_))
 		{
 			return Err(tg::error!("expected an ID"));
 		}

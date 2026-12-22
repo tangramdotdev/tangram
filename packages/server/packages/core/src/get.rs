@@ -17,6 +17,18 @@ pub trait Component: crate::Component {
 		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>,
 	>;
 
+	fn try_resolve<'a>(
+		&'a self,
+		session: &'a Session,
+		reference: &'a tg::Reference,
+		arg: tg::resolve::Arg,
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>,
+		>,
+	>;
+
 	fn request<'a>(
 		&'a self,
 		session: &'a Session,
@@ -30,7 +42,7 @@ pub trait Component: crate::Component {
 		target: &'a tg::Id,
 	) -> BoxFuture<'a, tg::Result<()>>;
 
-	fn match_tags_for_get<'a>(
+	fn match_tags_for_resolve<'a>(
 		&'a self,
 		session: &'a Session,
 		pattern: &'a tg::specifier::Pattern,
@@ -40,12 +52,12 @@ pub trait Component: crate::Component {
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> BoxFuture<'a, tg::Result<tg::match_::Output>>;
 
-	fn try_get_with_selector<'a>(
+	fn try_resolve_with_selector<'a>(
 		&'a self,
 		session: &'a Session,
 		selector: &'a tg::Selector<tg::Id>,
 		location: Option<&'a tg::location::Arg>,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
-	) -> BoxFuture<'a, tg::Result<Option<tg::get::Output>>>;
+	) -> BoxFuture<'a, tg::Result<Option<tg::resolve::Output>>>;
 }

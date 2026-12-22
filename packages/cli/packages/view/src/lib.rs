@@ -105,7 +105,7 @@ pub struct AlternateScreen {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	// Get the node.
-	let output = tangram_cli_reference::get(cli, &args.reference).await?;
+	let output = tangram_cli_reference::resolve(cli, &args.reference).await?;
 	let client = cli.client().await?;
 	let root = get_node(&client, output).await?;
 
@@ -202,19 +202,19 @@ impl AlternateScreen {
 
 async fn get_node(
 	client: &tg::Client,
-	output: tg::get::Output,
+	output: tg::resolve::Output,
 ) -> tg::Result<tg::Referent<tangram_cli_viewer::Item>> {
-	let tg::get::Output { referent } = output;
+	let tg::resolve::Output { referent } = output;
 	let tg::Referent { node, options } = referent;
 	let location = options.location.clone().map(Into::into);
 	let node = match node {
-		tg::get::Node::Id(id) if id.kind().is_object() => {
+		tg::resolve::Edge::Id(id) if id.kind().is_object() => {
 			let object = id.try_into()?;
 			let referent = tg::Referent::new(object, options.clone());
 			let object = tg::Object::with_id(referent.node);
 			tangram_cli_viewer::Item::Value(object.into())
 		},
-		tg::get::Node::Id(id) => match id.kind() {
+		tg::resolve::Edge::Id(id) => match id.kind() {
 			tg::id::Kind::Group => {
 				let id = id.try_into()?;
 				let arg = tg::group::get::Arg {
@@ -298,7 +298,7 @@ async fn get_node(
 				return Err(tg::error!(%id, "cannot view the node"));
 			},
 		},
-		tg::get::Node::Pointer(pointer) => {
+		tg::resolve::Edge::Pointer(pointer) => {
 			let graph = pointer.graph.clone();
 			let referent = tg::Referent::new(graph, options.clone());
 			let graph = tg::Graph::with_id(referent.node);

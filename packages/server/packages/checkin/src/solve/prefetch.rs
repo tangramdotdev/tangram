@@ -510,7 +510,7 @@ impl Component {
 				.server
 				.components
 				.get
-				.match_tags_for_get(
+				.match_tags_for_resolve(
 					session,
 					pattern,
 					None,
