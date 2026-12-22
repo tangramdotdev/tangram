@@ -13,7 +13,7 @@ pub struct Args {
 	pub watch: tg::watch::Selector,
 }
 
-tangram_cli_core::fields!(id, options, path);
+tangram_cli_core::fields!(get tg::watch::get::Output; id, options, path);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
@@ -25,10 +25,5 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, %watch, "failed to get the watch"))?
 		.ok_or_else(|| tg::error!(%watch, "failed to find the watch"))?;
-	if args.print.raw {
-		return Cli::print_raw(&output).await;
-	}
-	cli.print_record(&output.data, args.print).await?;
-
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

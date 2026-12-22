@@ -22,7 +22,7 @@ pub struct Args {
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 }
 
-tangram_cli_core::fields!(
+tangram_cli_core::fields!(get tg::sandbox::get::Output;
 	id,
 	allocation,
 	boot,
@@ -63,9 +63,5 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, sandbox = %id, "failed to get the sandbox"))?
 		.ok_or_else(|| tg::error!(sandbox = %id, "failed to find the sandbox"))?;
-	if args.print.raw {
-		return Cli::print_raw(output.as_ref()).await;
-	}
-	cli.print_record(&output.data, args.print).await?;
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

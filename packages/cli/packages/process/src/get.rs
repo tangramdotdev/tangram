@@ -3,16 +3,27 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 /// Get a process.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	/// Get the process's availability.
+	#[usage(long, requires = "--raw")]
+	pub availability: bool,
+
 	#[usage(flatten)]
 	pub fields: Fields,
 
 	#[usage(flatten)]
-	pub options: Options,
+	pub locations: tangram_cli_core::location::Args,
+
+	/// Get the process's metadata.
+	#[usage(long, requires = "--raw")]
+	pub metadata: bool,
+
+	#[usage(flatten)]
+	pub print: tangram_cli_core::print::Options,
 
 	pub reference: tg::Reference,
 }
 
-tangram_cli_core::fields!(
+tangram_cli_core::fields!(get tg::process::get::Output;
 	id,
 	cacheable,
 	checksum,
@@ -38,60 +49,29 @@ tangram_cli_core::fields!(
 	tty
 );
 
-#[derive(Clone, Debug, Default, usage::Args)]
-pub struct Options {
-	/// Get the process's availability.
-	#[usage(long, requires = "--raw")]
-	pub availability: bool,
-
-	#[usage(flatten)]
-	pub locations: tangram_cli_core::location::Args,
-
-	/// Get the process's metadata.
-	#[usage(long, requires = "--raw")]
-	pub metadata: bool,
-
-	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
-}
-
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	args.fields.apply(&mut args.options.print)?;
+	args.fields.apply(&mut args.print)?;
 
-	let mut options = args.options;
-	options
-		.locations
-		.set_from_reference_if_unset(&args.reference);
+	args.locations.set_from_reference_if_unset(&args.reference);
 	let process = tangram_cli_reference::resolve_process_with_locations(
 		cli,
 		&args.reference,
-		&options.locations,
+		&args.locations,
 	)
 	.await?;
-	run_inner(cli, process, options).await
-}
 
-pub async fn run_inner(
-	cli: &mut Cli,
-	process: tg::Referent<tg::process::Id>,
-	options: Options,
-) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let id = process.node.clone();
-	let location = options.locations.get_for_options(&process);
+	let location = args.locations.get_for_options(&process);
 	let process = tg::Process::<tg::Value>::with_referent(process);
-	let options_ = tg::process::get::Options {
-		availability: options.availability,
+	let options = tg::process::get::Options {
+		availability: args.availability,
 		location,
-		metadata: options.metadata,
+		metadata: args.metadata,
 	};
 	let output = process
-		.get_with_instance(&client, options_)
+		.get_with_instance(&client, options)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the process"))?;
-	if options.print.raw {
-		return Cli::print_raw(&output).await;
-	}
-	cli.print_record(&output.data, options.print).await?;
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

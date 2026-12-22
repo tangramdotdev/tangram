@@ -19,7 +19,7 @@ pub struct Args {
 	pub secret: tg::Referent<tg::secret::Selector>,
 }
 
-tangram_cli_core::fields!(id, name, parent, specifier);
+tangram_cli_core::fields!(get tg::secret::get::Output; id, name, parent, specifier);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
@@ -36,9 +36,5 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			|error| tg::error!(!error, secret = %args.secret.node, "failed to get the secret"),
 		)?
 		.ok_or_else(|| tg::error!(secret = %args.secret.node, "failed to find the secret"))?;
-	if args.print.raw {
-		return Cli::print_raw(&output).await;
-	}
-	cli.print_record(&output.data, args.print).await?;
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

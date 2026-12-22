@@ -15,7 +15,7 @@ pub struct Args {
 	pub token: tg::Referent<tg::token::Id>,
 }
 
-tangram_cli_core::fields!(id, created_at, principal);
+tangram_cli_core::fields!(get tg::token::get::Output; id, created_at, principal);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
@@ -30,10 +30,5 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, %token, "failed to get the token"))?
 		.ok_or_else(|| tg::error!(%token, "failed to find the token"))?;
-	if args.print.raw {
-		return Cli::print_raw(&output).await;
-	}
-	cli.print_record(&output.data, args.print).await?;
-
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

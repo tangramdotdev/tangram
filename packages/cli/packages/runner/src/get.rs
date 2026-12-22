@@ -15,7 +15,7 @@ pub struct Args {
 	pub runner: tg::Referent<tg::runner::Id>,
 }
 
-tangram_cli_core::fields!(id, created_at, owner);
+tangram_cli_core::fields!(get tg::runner::get::Output; id, created_at, owner);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
@@ -30,10 +30,5 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, %runner, "failed to get the runner"))?
 		.ok_or_else(|| tg::error!(%runner, "failed to find the runner"))?;
-	if args.print.raw {
-		return Cli::print_raw(&output).await;
-	}
-	cli.print_record(&output.data, args.print).await?;
-
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

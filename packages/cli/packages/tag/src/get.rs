@@ -22,7 +22,7 @@ pub struct Args {
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 }
 
-tangram_cli_core::fields!(id, name, parent, specifier, target);
+tangram_cli_core::fields!(get tg::tag::get::Output; id, name, parent, specifier, target);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
@@ -33,14 +33,10 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		location: args.location.get_for_options(&args.tag),
 		time_to_live: args.time_to_live.get(),
 	};
-	let tag = client
+	let output = client
 		.try_get_tag(&args.tag.node, arg)
 		.await
 		.map_err(|error| tg::error!(!error, tag = %args.tag.node, "failed to get the tag"))?
 		.ok_or_else(|| tg::error!("failed to find the tag"))?;
-	if args.print.raw {
-		return Cli::print_raw(&tag).await;
-	}
-	cli.print_record(&tag.data, args.print).await?;
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

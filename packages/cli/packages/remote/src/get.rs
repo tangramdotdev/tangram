@@ -16,7 +16,7 @@ pub struct Args {
 	pub remote: tg::remote::Selector,
 }
 
-tangram_cli_core::fields!(id, name, principal, trusted, url);
+tangram_cli_core::fields!(get tg::remote::get::Output; id, name, principal, trusted, url);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
@@ -30,9 +30,5 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, remote = %args.remote, "failed to get the remote"))?
 		.ok_or_else(|| tg::error!(remote = %args.remote, "failed to find the remote"))?;
-	if args.print.raw {
-		return Cli::print_raw(&output).await;
-	}
-	cli.print_record(&output.data, args.print).await?;
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

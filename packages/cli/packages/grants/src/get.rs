@@ -15,7 +15,7 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 }
 
-tangram_cli_core::fields!(id, created_at, creator, permissions, resource, subject);
+tangram_cli_core::fields!(get tg::grant::get::Output; id, created_at, creator, permissions, resource, subject);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
@@ -30,10 +30,5 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, %grant, "failed to get the grant"))?
 		.ok_or_else(|| tg::error!(%grant, "failed to find the grant"))?;
-	if args.print.raw {
-		return Cli::print_raw(&output).await;
-	}
-	cli.print_record(&output.data, args.print).await?;
-
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

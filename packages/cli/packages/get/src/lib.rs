@@ -163,55 +163,17 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		));
 	}
 
+	// Validate the parent selection against the resolved command's fields.
+	macro_rules! record {
+		($command:ident, $output:expr) => {{
+			$command::get::Fields::default().apply(&mut print)?;
+			$command::get::print_output(cli, &$output, print).await?
+		}};
+	}
+
 	match output {
-		tg::get::Output::Grant(output) => {
-			tangram_cli_grants::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::Group(output) => {
-			tangram_cli_group::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::Organization(output) => {
-			tangram_cli_organization::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::Process(output) => {
-			tangram_cli_process::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::Remote(output) => {
-			tangram_cli_remote::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::Runner(output) => {
-			tangram_cli_runner::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::Sandbox(output) => {
-			tangram_cli_sandbox::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::Secret(output) => {
-			tangram_cli_secret::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::Tag(output) => {
-			tangram_cli_tag::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::Token(output) => {
-			tangram_cli_token::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::User(output) => {
-			tangram_cli_user::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
-		tg::get::Output::Watch(output) => {
-			tangram_cli_watch::get::Fields::default().apply(&mut print)?;
-			cli.print_record(&output.data, print).await?;
-		},
+		tg::get::Output::Grant(output) => record!(tangram_cli_grants, output),
+		tg::get::Output::Group(output) => record!(tangram_cli_group, output),
 		tg::get::Output::Object(output) => {
 			if print.selection.is_explicit() {
 				return Err(tg::error!("the reference does not have selectable fields"));
@@ -221,33 +183,36 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 					"expected --print=tgon, --bytes or --raw for an object"
 				));
 			}
-			let print = print::ValueOptions {
+			let print = tangram_cli_object::get::PrintOptions {
 				blobs: args.blobs,
+				bytes: args.bytes,
 				depth: args.depth,
 				style: args.print.style,
-				..Default::default()
 			};
 			let referent = resolved.ok_or_else(|| tg::error!("missing the resolved object"))?;
 			let location = args.locations.get_for_options(&referent);
 			let tg::resolve::Edge::Id(id) = referent.node else {
 				return Err(tg::error!("expected an object ID"));
 			};
-			tangram_cli_object::get::print_output(
-				cli,
-				id.try_into()?,
-				output,
-				location,
-				args.bytes,
-				print,
-			)
-			.await?;
+			tangram_cli_object::get::print_output(cli, id.try_into()?, output, location, print)
+				.await?;
 		},
+		tg::get::Output::Organization(output) => record!(tangram_cli_organization, output),
 		tg::get::Output::Pointer(pointer) => {
 			if print.selection.is_explicit() {
 				return Err(tg::error!("the reference does not have selectable fields"));
 			}
 			cli.print_record(&pointer, print).await?;
 		},
+		tg::get::Output::Process(output) => record!(tangram_cli_process, output),
+		tg::get::Output::Remote(output) => record!(tangram_cli_remote, output),
+		tg::get::Output::Runner(output) => record!(tangram_cli_runner, output),
+		tg::get::Output::Sandbox(output) => record!(tangram_cli_sandbox, output),
+		tg::get::Output::Secret(output) => record!(tangram_cli_secret, output),
+		tg::get::Output::Tag(output) => record!(tangram_cli_tag, output),
+		tg::get::Output::Token(output) => record!(tangram_cli_token, output),
+		tg::get::Output::User(output) => record!(tangram_cli_user, output),
+		tg::get::Output::Watch(output) => record!(tangram_cli_watch, output),
 	}
 	Ok(())
 }

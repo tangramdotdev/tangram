@@ -45,6 +45,8 @@ assert equal ($selected | columns) [status id created_at]
 assert equal $selected.id $process
 assert equal $selected.created_at $data.created_at
 assert equal (tg get $process --fields status,id,created_at --json | from json) $selected
+assert equal (tg get $process --fields status,id --table) (tg process get $process --fields status,id --table)
+failure (tg get $process --fields hostname | complete)
 let full = tg process get $process --raw | from json
 assert equal $full.data $data
 assert equal $full.data.id $process

@@ -22,7 +22,7 @@ pub struct Args {
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 }
 
-tangram_cli_core::fields!(id, name, parent, specifier);
+tangram_cli_core::fields!(get tg::group::get::Output; id, name, parent, specifier);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
@@ -33,14 +33,10 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		location: args.location.get_for_options(&args.group),
 		time_to_live: args.time_to_live.get(),
 	};
-	let group = client
+	let output = client
 		.try_get_group(&args.group.node, arg)
 		.await
 		.map_err(|error| tg::error!(!error, group = %args.group.node, "failed to get the group"))?
 		.ok_or_else(|| tg::error!("failed to find the group"))?;
-	if args.print.raw {
-		return Cli::print_raw(&group).await;
-	}
-	cli.print_record(&group.data, args.print).await?;
-	Ok(())
+	print_output(cli, &output, args.print).await
 }
