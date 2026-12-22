@@ -1,5 +1,9 @@
 use crate::prelude::*;
 
+mod token;
+
+pub use self::token::Token;
+
 #[derive(
 	Clone,
 	Copy,

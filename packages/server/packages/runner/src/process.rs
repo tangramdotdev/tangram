@@ -588,11 +588,7 @@ impl Component {
 
 		// Register the token before starting the process.
 		let token = loop {
-			let unsigned = tangram_server_authentication_common::token::Unsigned::generate(
-				tg::principal::Kind::Process,
-			);
-			let token =
-				tangram_server_authentication_common::token::Token::Unsigned(unsigned).to_string();
+			let token = tg::authentication::Token::generate().to_string();
 			match session
 				.server
 				.components
