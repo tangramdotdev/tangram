@@ -453,6 +453,7 @@ impl Component {
 			.finish_database_node_remote_missing(id);
 		for selector in selectors {
 			let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+				ancestors: Vec::new(),
 				subject: None,
 				selector,
 			});

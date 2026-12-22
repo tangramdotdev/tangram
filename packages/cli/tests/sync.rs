@@ -238,6 +238,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 			loop {
 				if let Message::Get(GetMessage::Node(request)) = stream.next().await.unwrap()? {
 					let missing = tg::sync::PutMissingMessage {
+						ancestors: Vec::new(),
 						selector: request.selector,
 						subject: request.subject,
 					};
@@ -362,6 +363,7 @@ async fn a_later_root_shares_a_missing_object_after_a_grant() -> tg::Result<()> 
 		.watch_checkpoint(root, name, serde_json::json!({}))
 		.await?;
 	let missing = tg::sync::PutMissingMessage {
+		ancestors: Vec::new(),
 		selector: request.selector,
 		subject: request.subject,
 	};

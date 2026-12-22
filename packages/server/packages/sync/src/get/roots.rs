@@ -86,7 +86,7 @@ pub(crate) enum Event {
 	Enqueued(tg::Result<Vec<PutRootMessage>>),
 	Indexed(tg::Result<Vec<Id>>),
 	Missing(Key, bool, bool),
-	MissingObject(Key),
+	MissingObject(Key, Vec<Id>),
 	Root(PutRootMessage, tg::Result<()>),
 	Stored(Key, Set),
 	Submission(Option<Submission>),
@@ -117,6 +117,7 @@ struct Roots {
 }
 
 struct RequestState {
+	ancestors: Vec<Id>,
 	child: bool,
 	order: Order,
 	requested: bool,
@@ -202,6 +203,7 @@ impl Component {
 					session,
 					&sync,
 					key,
+					request.ancestors.clone(),
 					request.roots.iter().all(|root| root.availability.subtree),
 				);
 				let (check, handle) = futures::future::abortable(check);
@@ -303,10 +305,11 @@ impl Component {
 				Event::End => {
 					closed = true;
 				},
-				Event::MissingObject(key) => {
-					if !state.requests.contains_key(&key) {
+				Event::MissingObject(key, ancestors) => {
+					let Some(request) = state.requests.get_mut(&key) else {
 						continue;
-					}
+					};
+					request.ancestors = ancestors;
 					state.verify.insert(key);
 				},
 				Event::Available(key, subtree) => {
@@ -502,8 +505,9 @@ impl Roots {
 		self.requests.insert(
 			key.clone(),
 			RequestState {
-				order,
+				ancestors: Vec::new(),
 				child,
+				order,
 				requested: true,
 				roots: Vec::new(),
 				verification: None,
@@ -1049,6 +1053,7 @@ async fn verify_missing(
 	session: &Session,
 	sync: &tg::sync::Key,
 	key: Key,
+	ancestors: Vec<Id>,
 	subtree: bool,
 ) -> (Key, bool, bool) {
 	let result: tg::Result<bool> = async {
@@ -1073,6 +1078,7 @@ async fn verify_missing(
 				tangram_server_core::verify::Arg::new(resource)
 					.required(permissions)
 					.storage(storage)
+					.ancestors(ancestors)
 					.current_sync(Some(sync)),
 			)
 			.await?;

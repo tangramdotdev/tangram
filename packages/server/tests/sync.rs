@@ -442,6 +442,7 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 				if request.selector == tg::Selector::Id(last.clone().into()) {
 					for selector in &requests {
 						let missing = tg::sync::PutMissingMessage {
+							ancestors: Vec::new(),
 							selector: selector.clone(),
 							subject: None,
 						};
@@ -530,6 +531,7 @@ async fn a_missing_child_only_fails_the_subtree_root() -> tg::Result<()> {
 				Message::Get(GetMessage::Node(request)) => {
 					assert_eq!(request.selector, tg::Selector::Id(contents.clone().into()));
 					missing = Some(tg::sync::PutMissingMessage {
+						ancestors: Vec::new(),
 						selector: request.selector,
 						subject: request.subject,
 					});

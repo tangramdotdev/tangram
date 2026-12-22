@@ -99,6 +99,7 @@ impl Component {
 							if (has_submissions || !state.arg.put.is_empty()) && scope.is_none() {
 								if has_submissions || message.subject.is_some() {
 									let missing = tg::sync::PutMissingMessage {
+										ancestors: Vec::new(),
 										selector: tg::Selector::Id(id),
 										subject: message.subject,
 									};

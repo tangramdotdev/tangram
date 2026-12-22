@@ -710,10 +710,8 @@ impl Component {
 							.update_object_remote_missing(&node.id);
 						state.remote_notify.notify_waiters();
 					}
-					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
-						subject: subject.clone(),
-						selector: tg::Selector::Id(node.id.clone().into()),
-					});
+					let message = state.missing_object(session, &node.id, node.subject);
+					let message = tg::sync::PutMessage::Missing(message);
 					state.sender.send(Ok(message)).await.ok();
 				}
 				if node.descendants {
@@ -890,6 +888,7 @@ impl Component {
 						.update_process_remote_missing(&node.id);
 					state.remote_notify.notify_waiters();
 					let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+						ancestors: Vec::new(),
 						subject: None,
 						selector: tg::Selector::Id(node.id.clone().into()),
 					});
