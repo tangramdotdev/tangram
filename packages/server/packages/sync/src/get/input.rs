@@ -38,7 +38,7 @@ impl Component {
 		let mut ended = false;
 		let state = &state;
 		loop {
-			let message = tokio::select! {
+			let mut message = tokio::select! {
 				output = pending.next(), if !pending.is_empty() => {
 					output?;
 					continue;
@@ -48,6 +48,13 @@ impl Component {
 					message
 				},
 			};
+
+			if let tg::sync::PutMessage::Missing(missing) = &mut message
+				&& missing.ancestors.len()
+					> session.server.config.verification.permissions.max_ancestors
+			{
+				missing.ancestors = Vec::new();
+			}
 			if state.roots.individual {
 				let roots = &state.roots;
 				use super::roots::Event;
@@ -60,7 +67,10 @@ impl Component {
 						for subject in roots.receive(&id, message.subject)? {
 							roots
 								.events
-								.send(Event::MissingObject((id.clone(), subject)))
+								.send(Event::MissingObject(
+									(id.clone(), subject),
+									message.ancestors.clone(),
+								))
 								.ok();
 						}
 						continue;
@@ -319,10 +329,10 @@ impl Component {
 									state
 										.roots
 										.events
-										.send(super::roots::Event::MissingObject((
-											id.clone(),
-											subject,
-										)))
+										.send(super::roots::Event::MissingObject(
+											(id.clone(), subject),
+											message.ancestors.clone(),
+										))
 										.ok();
 								}
 								continue;

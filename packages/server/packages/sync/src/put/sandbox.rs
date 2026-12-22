@@ -145,6 +145,7 @@ impl Component {
 		let id = tg::Id::from(node.id.clone());
 		if node.send {
 			let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
+				ancestors: Vec::new(),
 				subject: None,
 				selector: tg::Selector::Id(id.clone()),
 			});
