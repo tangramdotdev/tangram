@@ -21,10 +21,10 @@ with-env { BROWSER: 'false' } { tg --url $a.url --token $alice.token user billin
 let ready = { data: { object: { id: cus_mock } }, id: evt_ready, type: customer.updated }
 assert equal (send_stripe_webhook $a $secret $ready) 200
 
-let token = tg --url $a.url --token $alice.token user token create | from json
+let token = tg --url $a.url --token $alice.token token create | from json
 assert equal (tg --url $b.url --token $token.token whoami) $alice.user.id
 let invalidated = checkpoint watch authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
-tg --url $a.url --token $alice.token user token delete $token.id
+tg --url $a.url --token $alice.token token delete $token.data.id
 checkpoint pass $invalidated | ignore
 checkpoint unwatch $invalidated
 assert equal (tg --url $b.url --token $token.token whoami) 'anonymous' 'the other region retained the deleted user token'
@@ -37,15 +37,15 @@ checkpoint unwatch $invalidated
 assert equal (tg --url $b.url --token $alice.token whoami) 'anonymous' 'the other region retained the logged-out session'
 
 let runner = tg --url $a.url --token $root runner create | from json
-let token = tg --url $a.url --token $root runner token create $runner.data.id | from json
+let token = tg --url $a.url --token $root token create --principal $runner.data.id | from json
 assert equal (tg --url $b.url --token $token.token whoami) $runner.data.id
 let invalidated = checkpoint watch authentication.cache.invalidated --params { kind: token } --token $root --url $b.url
-tg --url $a.url --token $root runner token delete $runner.data.id $token.id
+tg --url $a.url --token $root token delete $token.data.id
 checkpoint pass $invalidated | ignore
 checkpoint unwatch $invalidated
 assert equal (tg --url $b.url --token $token.token whoami) 'anonymous' 'the other region retained the deleted runner token'
 
-let token = tg --url $a.url --token $root runner token create $runner.data.id | from json
+let token = tg --url $a.url --token $root token create --principal $runner.data.id | from json
 assert equal (tg --url $b.url --token $token.token whoami) $runner.data.id
 let invalidated = checkpoint watch authentication.cache.invalidated --params { id: $runner.data.id, kind: principal } --token $root --url $b.url
 tg --url $a.url --token $root runner delete $runner.data.id

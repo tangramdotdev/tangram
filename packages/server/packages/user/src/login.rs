@@ -244,10 +244,10 @@ impl Component {
 		let token_hash = tangram_server_authentication_common::token::hash(&token);
 		let p = transaction.p();
 		let statement = formatdoc!(
-			r#"
-				insert into user_tokens (created_at, id, token, "user")
+			r"
+				insert into tokens (created_at, id, hash, principal)
 				values ({p}1, {p}2, {p}3, {p}4);
-			"#
+			"
 		);
 		let result = transaction
 			.execute(

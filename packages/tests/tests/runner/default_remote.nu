@@ -19,11 +19,11 @@ let output = tg --no-quiet runner get $"($runner.data.id)?location=remote:stagin
 success $output
 assert equal ($output.stdout | from json | get id) $runner.data.id
 assert ($output.stderr | str contains "remote:staging") "getting a listed runner should report its location"
-let token = tg runner token create $runner.data.id | from json
-assert ((tg runner token list --all $runner.data.id | from json | get node) | any { $in == $token.id })
-let listed = tg runner token list -r=staging --all $runner.data.id | from json | where node == $token.id | first
-tg runner token delete $runner.data.id $"($listed.node)?location=($listed.options.location)"
-assert not ((tg runner token list --all $runner.data.id | from json | get node) | any { $in == $token.id })
+let token = tg token create --principal $runner.data.id | from json
+assert ((tg token list --all --principal $runner.data.id | from json | get node) | any { $in == $token.data.id })
+let listed = tg token list -r=staging --all --principal $runner.data.id | from json | where node == $token.data.id | first
+tg token delete $"($listed.node)?location=($listed.options.location)"
+assert not ((tg token list --all --principal $runner.data.id | from json | get node) | any { $in == $token.data.id })
 let path = artifact { tangram.ts: 'export default () => "hello";' }
 assert equal (tg build $path | from json) hello
 tg runner delete $runner.data.id

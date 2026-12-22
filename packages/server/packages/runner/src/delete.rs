@@ -126,7 +126,7 @@ impl Component {
 		runner: &tg::runner::Id,
 	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
 		let p = transaction.p();
-		let statement = format!("delete from runner_tokens where runner = {p}1;");
+		let statement = format!("delete from tokens where principal = {p}1;");
 		let result = transaction
 			.execute(statement.into(), db::params![runner.to_string()])
 			.await;

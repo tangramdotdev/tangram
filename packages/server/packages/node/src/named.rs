@@ -215,7 +215,7 @@ impl Component {
 				format!(r#"delete from github_identities where "user" in ({placeholders});"#),
 				format!(r#"delete from user_emails where "user" in ({placeholders});"#),
 				format!(r#"delete from user_identities where "user" in ({placeholders});"#),
-				format!(r#"delete from user_tokens where "user" in ({placeholders});"#),
+				format!(r"delete from tokens where principal in ({placeholders});"),
 				format!(r#"update logins set "user" = null where "user" in ({placeholders});"#),
 			] {
 				let result = transaction.execute(statement.into(), params.clone()).await;

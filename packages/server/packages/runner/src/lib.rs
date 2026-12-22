@@ -30,7 +30,6 @@ pub mod get;
 pub mod list;
 pub mod process;
 pub mod sandbox;
-pub mod token;
 
 /// The ID of the only runner of a single server, which a configured ID replaces.
 const SINGLE_SERVER_ID: &str = "rnr_0000000000000000000000000000";
@@ -1465,22 +1464,6 @@ impl Component {
 			(http::Method::GET, ["runners", runner]) => {
 				self.try_get_runner_request(session, request, runner).await
 			},
-			(http::Method::POST, ["runners", runner, "tokens"]) => {
-				self.create_runner_token_request(session, request, runner)
-					.await
-			},
-			(http::Method::GET, ["runners", runner, "tokens"]) => {
-				self.list_runner_tokens_request(session, request, runner)
-					.await
-			},
-			(http::Method::DELETE, ["runners", runner, "tokens", token]) => {
-				self.try_delete_runner_token_request(session, request, runner, token)
-					.await
-			},
-			(http::Method::GET, ["runners", runner, "tokens", token]) => {
-				self.try_get_runner_token_request(session, request, runner, token)
-					.await
-			},
 			(http::Method::POST, ["runners", "control"]) => {
 				self.get_runner_control_stream_request(session, request)
 					.await
@@ -1557,6 +1540,13 @@ impl tangram_server_core::Component for Component {
 }
 
 impl tangram_server_core::runner::Component for Component {
+	fn is_runner_owner_authorized<'a>(
+		&'a self,
+		session: &'a Session,
+		owner: Option<&'a tg::Id>,
+	) -> BoxFuture<'a, tg::Result<bool>> {
+		self.is_runner_owner_authorized(session, owner).boxed()
+	}
 	fn try_get_runner_data<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
@@ -1670,15 +1660,6 @@ impl tangram_server_core::runner::Component for Component {
 		self.create_runner(session, arg).boxed()
 	}
 
-	fn create_runner_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		runner: &'a tg::runner::Id,
-		arg: tg::runner::token::create::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::runner::token::create::Output>> {
-		self.create_runner_token(session, runner, arg).boxed()
-	}
-
 	fn try_delete_runner<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
@@ -1697,43 +1678,12 @@ impl tangram_server_core::runner::Component for Component {
 		self.try_get_runner(session, runner, arg).boxed()
 	}
 
-	fn try_delete_runner_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		runner: &'a tg::runner::Id,
-		token: &'a tg::token::Id,
-		arg: tg::runner::token::delete::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<()>>> {
-		self.try_delete_runner_token(session, runner, token, arg)
-			.boxed()
-	}
-
-	fn try_get_runner_token<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		runner: &'a tg::runner::Id,
-		token: &'a tg::token::Id,
-		arg: tg::runner::token::get::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::runner::token::get::Output>>> {
-		self.try_get_runner_token(session, runner, token, arg)
-			.boxed()
-	}
-
 	fn list_runners<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		arg: tg::runner::list::Arg,
 	) -> BoxFuture<'a, tg::Result<tg::runner::list::Output>> {
 		self.list_runners(session, arg).boxed()
-	}
-
-	fn list_runner_tokens<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		runner: &'a tg::runner::Id,
-		arg: tg::runner::token::list::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::runner::token::list::Output>> {
-		self.list_runner_tokens(session, runner, arg).boxed()
 	}
 
 	fn get_runner_control_stream<'a>(

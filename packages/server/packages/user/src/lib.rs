@@ -11,7 +11,6 @@ pub mod get;
 pub mod login;
 pub mod logout;
 pub mod oauth;
-pub mod token;
 pub mod usage;
 
 /// The component.
@@ -58,20 +57,6 @@ impl Component {
 			(http::Method::POST, ["user", "billing", "manage"]) => {
 				self.manage_user_billing_request(session, request).await
 			},
-			(http::Method::POST, ["user", "tokens"]) => {
-				self.create_user_token_request(session, request).await
-			},
-			(http::Method::GET, ["user", "tokens"]) => {
-				self.list_user_tokens_request(session, request).await
-			},
-			(http::Method::DELETE, ["user", "tokens", token]) => {
-				self.try_delete_user_token_request(session, request, token)
-					.await
-			},
-			(http::Method::GET, ["user", "tokens", token]) => {
-				self.try_get_user_token_request(session, request, token)
-					.await
-			},
 			(_, _) => Ok(tangram_server_core::http::not_found()),
 		}
 	}
@@ -80,40 +65,6 @@ impl Component {
 impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::user::Component for Component {
-	fn create_user_token<'a>(
-		&'a self,
-		session: &'a Session,
-		arg: tg::user::token::create::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::user::token::create::Output>> {
-		self.create_user_token(session, arg).boxed()
-	}
-
-	fn try_delete_user_token<'a>(
-		&'a self,
-		session: &'a Session,
-		token: &'a tg::token::Id,
-		arg: tg::user::token::delete::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<()>>> {
-		self.try_delete_user_token(session, token, arg).boxed()
-	}
-
-	fn try_get_user_token<'a>(
-		&'a self,
-		session: &'a Session,
-		token: &'a tg::token::Id,
-		arg: tg::user::token::get::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::user::token::get::Output>>> {
-		self.try_get_user_token(session, token, arg).boxed()
-	}
-
-	fn list_user_tokens<'a>(
-		&'a self,
-		session: &'a Session,
-		arg: tg::user::token::list::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::user::token::list::Output>> {
-		self.list_user_tokens(session, arg).boxed()
-	}
-
 	fn create_login<'a>(
 		&'a self,
 		session: &'a Session,

@@ -45,15 +45,14 @@ create table logins (
 	foreign key ("user") references users (id)
 );
 
-create table user_tokens (
+create table tokens (
 	id text primary key,
-	token text not null unique,
-	"user" text not null,
-	created_at integer not null,
-	foreign key ("user") references users (id)
+	hash text not null unique,
+	principal text not null,
+	created_at integer not null
 );
 
-create index user_tokens_user_index on user_tokens ("user", id);
+create index tokens_principal_index on tokens (principal, id);
 
 create table user_identities (
 	provider text not null,
@@ -107,16 +106,6 @@ create table runners (
 );
 
 create index runners_owner_index on runners (owner, id);
-
-create table runner_tokens (
-	id text primary key,
-	token text not null unique,
-	runner text not null,
-	created_at integer not null,
-	foreign key (runner) references runners (id)
-);
-
-create index runner_tokens_runner_index on runner_tokens (runner, id);
 
 create table billing_webhooks (
 	id text primary key,

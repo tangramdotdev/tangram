@@ -4,7 +4,6 @@ pub mod create;
 pub mod delete;
 pub mod get;
 pub mod list;
-pub mod token;
 
 /// Manage runners.
 #[derive(Clone, Debug, usage::Args)]
@@ -24,8 +23,6 @@ pub enum Command {
 
 	#[usage(visible_alias = "ls")]
 	List(self::list::Args),
-
-	Token(self::token::Args),
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
@@ -34,7 +31,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		Command::Delete(args) => crate::delete::run(cli, args).await?,
 		Command::Get(args) => crate::get::run(cli, args).await?,
 		Command::List(args) => crate::list::run(cli, args).await?,
-		Command::Token(args) => crate::token::run(cli, args).await?,
 	}
 
 	Ok(())

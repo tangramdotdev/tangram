@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from ..secret import ReadArg as SecretReadArg
     from ..secret import ReadOutput as SecretReadOutput
     from ..value import ValueData, ValueType
+    from . import token
     from .checkin import ArgObject as CheckinArg
     from .checkin import Options as CheckinOptions
     from .checkin import Output as CheckinOutput
@@ -637,6 +638,30 @@ class Client:
         from .sandbox.start import try_start_sandbox
 
         return await try_start_sandbox(self, id, **_options(arg, options))
+
+    async def create_token(
+        self, arg: token.CreateArg | None = None
+    ) -> token.CreateOutput:
+        from .token import create_token
+
+        return await create_token(self, arg)
+
+    async def list_tokens(self, arg: token.ListArg | None = None) -> token.ListOutput:
+        from .token import list_tokens
+
+        return await list_tokens(self, arg)
+
+    async def try_delete_token(self, id: str, arg: token.Arg | None = None) -> bool:
+        from .token import try_delete_token
+
+        return await try_delete_token(self, id, arg)
+
+    async def try_get_token(
+        self, id: str, arg: token.Arg | None = None
+    ) -> token.GetOutput | None:
+        from .token import try_get_token
+
+        return await try_get_token(self, id, arg)
 
     async def try_read_secret(
         self, selector: str, arg: SecretReadArg | None = None

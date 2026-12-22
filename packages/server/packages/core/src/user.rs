@@ -5,32 +5,6 @@ use {
 
 /// The user component.
 pub trait Component: crate::Component {
-	fn create_user_token<'a>(
-		&'a self,
-		session: &'a Session,
-		arg: tg::user::token::create::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::user::token::create::Output>>;
-
-	fn try_delete_user_token<'a>(
-		&'a self,
-		session: &'a Session,
-		token: &'a tg::token::Id,
-		arg: tg::user::token::delete::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<()>>>;
-
-	fn try_get_user_token<'a>(
-		&'a self,
-		session: &'a Session,
-		token: &'a tg::token::Id,
-		arg: tg::user::token::get::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<tg::user::token::get::Output>>>;
-
-	fn list_user_tokens<'a>(
-		&'a self,
-		session: &'a Session,
-		arg: tg::user::token::list::Arg,
-	) -> BoxFuture<'a, tg::Result<tg::user::token::list::Output>>;
-
 	fn create_login<'a>(
 		&'a self,
 		session: &'a Session,
