@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Getting a graph directory pointer fails with an error indicating that a pointer was found instead of an object.
+# Getting a graph directory pointer preserves its identity.
 
 let local = server spawn
 let artifact = '
@@ -25,3 +25,8 @@ assert equal ($output.stdout | lines) [
 	'  "kind": "directory"'
 	"}"
 ]
+let pointer = $"graph=($graph)&index=0&kind=directory"
+let raw = tg get $pointer --raw | from json
+assert equal $raw {kind: pointer, value: ($output.stdout | from json)}
+assert equal (tg resolve $pointer --raw | from json | get referent.node) $raw.value
+failure (tg get $pointer --metadata --raw | complete)

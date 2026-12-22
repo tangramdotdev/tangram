@@ -20,6 +20,7 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.print.validate_referent()?;
 	args.locations.set_from_reference_if_unset(&args.reference);
 	let reference = args.locations.apply_to_reference(&args.reference);
 	let arg = tg::resolve::Arg {
@@ -27,7 +28,23 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		time_to_live: args.time_to_live.get(),
 		..Default::default()
 	};
-	let output = tangram_cli_reference::resolve_with_arg(cli, &reference, arg).await?;
+	let (reference, relative) = tangram_cli_reference::prepare(&reference).await?;
+	let client = cli.client().await?;
+	let stream = client
+		.try_resolve(&reference, arg)
+		.await
+		.map_err(|error| tg::error!(!error, %reference, "failed to resolve the reference"))?;
+	let mut output = cli
+		.render_progress_stream(stream)
+		.await
+		.map_err(|error| tg::error!(!error, %reference, "failed to resolve the reference"))?
+		.ok_or_else(|| tg::error!(%reference, "failed to resolve the reference"))?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
+	if relative {
+		tangram_cli_reference::relativize(&mut output.referent)?;
+	}
 	Cli::print_referent(&output.referent, &args.print)?;
 	Ok(())
 }

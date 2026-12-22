@@ -11,7 +11,7 @@ assert ("metadata" in $full)
 assert ("availability" in $full)
 assert ("permissions" in $full)
 failure (tg object get --raw --table $id | complete)
-assert equal (tg get --raw --metadata --availability $id | from json) $full
+assert equal (tg get --raw --metadata --availability $id | from json) {kind: object, value: $full}
 failure (tg get --fields id $id | complete)
 failure (tg object get --fields bytes $id | complete)
 failure (tg object get --bytes --raw $id | complete)

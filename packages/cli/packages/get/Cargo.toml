@@ -17,6 +17,12 @@ doctest = false
 workspace = true
 
 [dependencies]
+futures = { workspace = true }
+tangram_cli_grants = { workspace = true }
+tangram_cli_remote = { workspace = true }
+tangram_cli_runner = { workspace = true }
+tangram_cli_token = { workspace = true }
+tangram_cli_watch = { workspace = true }
 usage-rs = { workspace = true }
 tangram_cli_core = { workspace = true }
 tangram_cli_group = { workspace = true }

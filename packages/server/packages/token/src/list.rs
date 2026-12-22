@@ -61,15 +61,8 @@ impl Component {
 					region: remote.region,
 				});
 
-				for item in &mut output.data {
-					match item {
-						tg::Either::Left(output) => {
-							output.location = Some(location.clone());
-						},
-						tg::Either::Right(referent) => {
-							referent.options.location = Some(location.clone());
-						},
-					}
+				for item in &mut output.items {
+					item.location = Some(location.clone());
 				}
 				Ok(output)
 			},
@@ -128,7 +121,7 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
-		let data = rows
+		let items = rows
 			.into_iter()
 			.map(|row| {
 				let data = tg::token::Data {
@@ -136,14 +129,13 @@ impl Component {
 					id: row.id,
 					principal: principal.clone(),
 				};
-				let output = tg::token::get::Output {
+				tg::token::list::Item {
 					data,
 					location: Some(location.clone()),
-				};
-				item(output, arg.expand)
+				}
 			})
 			.collect();
-		let output = tg::token::list::Output { cursor, data };
+		let output = tg::token::list::Output { cursor, items };
 
 		Ok(output)
 	}
@@ -201,16 +193,4 @@ impl Component {
 
 		Ok(response)
 	}
-}
-
-fn item(output: tg::token::get::Output, expand: bool) -> tg::token::list::Item {
-	if expand {
-		return tg::Either::Left(output);
-	}
-	let options = tg::referent::Options {
-		location: output.location,
-		..Default::default()
-	};
-	let referent = tg::Referent::new(output.data.id, options);
-	tg::Either::Right(referent)
 }

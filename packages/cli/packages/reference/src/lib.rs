@@ -132,6 +132,26 @@ pub async fn resolve_with_arg(
 
 	let client = cli.client().await?;
 
+	let (reference, relative) = prepare(reference).await?;
+
+	// Get the reference.
+	let stream = client
+		.try_resolve(&reference, arg)
+		.await
+		.map_err(|error| tg::error!(!error, %reference, "failed to resolve the reference"))?;
+	let mut output = cli
+		.render_progress_stream(stream)
+		.await
+		.map_err(|error| tg::error!(!error, %reference, "failed to resolve the reference"))?
+		.ok_or_else(|| tg::error!(%reference, "failed to resolve the reference"))?;
+
+	if relative {
+		relativize(&mut output.referent)?;
+	}
+	Ok(output)
+}
+
+pub async fn prepare(reference: &tg::Reference) -> tg::Result<(tg::Reference, bool)> {
 	// Determine if the path is relative.
 	let relative = reference
 		.node()
@@ -148,28 +168,21 @@ pub async fn resolve_with_arg(
 	}
 	reference.set_node(node);
 
-	// Get the reference.
-	let stream = client
-		.try_resolve(&reference, arg)
-		.await
-		.map_err(|error| tg::error!(!error, %reference, "failed to resolve the reference"))?;
-	let mut output = cli
-		.render_progress_stream(stream)
-		.await
-		.map_err(|error| tg::error!(!error, %reference, "failed to resolve the reference"))?
-		.ok_or_else(|| tg::error!(%reference, "failed to resolve the reference"))?;
+	Ok((reference, relative))
+}
 
+pub fn relativize(referent: &mut tg::Referent<tg::resolve::Edge>) -> tg::Result<()> {
 	// If the reference is a local relative path, then make the referent's path relative to the current working directory.
-	if relative && let Some(path) = output.referent.path() {
+	if let Some(path) = referent.path() {
 		let current_dir = std::env::current_dir()
 			.map_err(|error| tg::error!(!error, "failed to get the working directory"))?;
 		let path = tangram_util::path::diff(&current_dir, path)
 			.map_err(|error| tg::error!(!error, "failed to diff the paths"))?
 			.unwrap_or_default();
-		output.referent.options.path = Some(path);
+		referent.options.path = Some(path);
 	}
 
-	Ok(output)
+	Ok(())
 }
 
 pub async fn resolve_references(
