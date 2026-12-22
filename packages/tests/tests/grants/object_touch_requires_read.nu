@@ -14,9 +14,10 @@ let file = (tg --token $alice.token wait $process | from json).output.value | sp
 # Eve cannot read Alice's private object.
 let denied = tg --token $eve.token get $file | complete
 failure $denied "Eve should not read Alice's private object."
-snapshot $denied.stderr '
+snapshot --normalize-ids $denied.stderr '
 	error an error occurred
-	-> failed to load the object
+	-> failed to get the reference
+	   reference = fil_010000000000000000000000000000000000000000000000000000
 
 '
 

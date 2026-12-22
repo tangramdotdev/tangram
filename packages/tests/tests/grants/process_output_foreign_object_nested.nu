@@ -39,6 +39,7 @@ let leaked = tg --token $eve.token get $file | complete
 failure $leaked "Eve must not read Alice's private file after nesting it in her process output."
 snapshot --normalize-ids $leaked.stderr '
 	error an error occurred
-	-> failed to load the object
+	-> failed to get the reference
+	   reference = fil_010000000000000000000000000000000000000000000000000000
 
 '

@@ -17,7 +17,7 @@ for location in [--local --remote] {
 	for operation in [build run] {
 		let output = tg --quiet=false $operation $location --sandbox --stdin=null --stdout=log --stderr=log $path | complete
 		success $output
-		let referent = $output.stderr | lines | where { str starts-with 'info pcs_' } | first | split row ' ' | get 1
+		let referent = $output.stderr | parse --regex 'info (?:✦ )?(?<referent>pcs_\S+)' | get 0.referent
 		tg wait $referent | ignore
 	}
 }
