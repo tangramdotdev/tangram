@@ -68,7 +68,7 @@ pub enum Mode {
 	tangram_serialize::Serialize,
 )]
 pub struct Header {
-	/// The process's authentication token, which the server mints for a runner's start of a process on the shortcut path.
+	/// The process's token string, which the server mints for a runner's start of a process on the shortcut path.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
 	pub token: Option<String>,

@@ -25,7 +25,7 @@ let runners = ["runner1", "runner2", "runner3", "runner4"] | each { |name|
 		},
 		remotes: {
 			default: {
-				token: $created.token.token
+				token: $created.token.string
 				trusted: true,
 				url: $remote.url
 			}
@@ -37,7 +37,7 @@ let runners = ["runner1", "runner2", "runner3", "runner4"] | each { |name|
 			id: $created.data.id
 			memory: 1_073_741_824,
 			remote: "default",
-			token: $created.token.token
+			token: $created.token.string
 		}
 	}
 	server spawn --name $name --config $config

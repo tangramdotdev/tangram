@@ -18,9 +18,9 @@ let other = tg --url $remote.url --token $root_token runner create | from json
 # Spawn the runner with checkpoints enabled.
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
-	runner: { id: $created.data.id, remote: 'default', token: $created.token.token },
+	runner: { id: $created.data.id, remote: 'default', token: $created.token.string },
 }
 
 # Create user credentials and spawn the local server.
@@ -74,13 +74,13 @@ def claim [socket: string, script: string, token: string, process: string] {
 }
 
 # The runner that started the child may claim it.
-let status = claim $socket $script $created.token.token $child
+let status = claim $socket $script $created.token.string $child
 assert ($status not-in [400 401 403]) $"the runner that started the child should be able to claim it, but got ($status)"
 
 # Another runner, a user, and a malformed header are rejected.
-assert equal (claim $socket $script $other.token.token $child) 403 "another runner should not be able to claim the child"
+assert equal (claim $socket $script $other.token.string $child) 403 "another runner should not be able to claim the child"
 assert equal (claim $socket $script $alice.token $child) 403 "a user should not be able to claim the child"
-assert equal (claim $socket $script $created.token.token 'invalid') 400 "a malformed process header should be rejected"
+assert equal (claim $socket $script $created.token.string 'invalid') 400 "a malformed process header should be rejected"
 
 # Release the child's control header and let the build complete.
 tg --url $remote.url --token $root_token checkpoint unwatch process.control.header $header_watch

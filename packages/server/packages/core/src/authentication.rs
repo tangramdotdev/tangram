@@ -36,13 +36,13 @@ pub trait Component: crate::Component {
 		sandbox: Option<tg::sandbox::Id>,
 	) -> BoxFuture<'a, tg::Result<crate::authentication::Entry>>;
 
-	fn create_process_authentication_token<'a>(
+	fn create_process_token_string<'a>(
 		&'a self,
 		server: &'a Server,
 		id: tg::process::Id,
 	) -> tg::Result<String>;
 
-	fn create_sandbox_authentication_token<'a>(
+	fn create_sandbox_token_string<'a>(
 		&'a self,
 		server: &'a Server,
 		id: tg::sandbox::Id,

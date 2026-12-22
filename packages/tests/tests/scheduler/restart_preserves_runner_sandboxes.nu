@@ -18,7 +18,7 @@ let runner = server spawn --name runner --config {
 	},
 	remotes: {
 		default: {
-			token: $created.token.token
+			token: $created.token.string
 			trusted: true,
 			url: $remote.url,
 		},
@@ -30,7 +30,7 @@ let runner = server spawn --name runner --config {
 		id: $created.data.id
 		remote: "default",
 		scheduler_ttl: 3,
-		token: $created.token.token
+		token: $created.token.string
 	},
 }
 

@@ -15,7 +15,7 @@ let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
 	remotes: { default: { token: $root_token, trusted: true, url: $local_owner.url } },
 	roles: [api indexer runner],
-	runner: { id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let finish_watch = tg --url $runner.url checkpoint watch runner.process.finish | from json | get watch
 let index_watch = tg --url $local_owner.url --token $root_token checkpoint watch process.cancel.index | from json | get watch

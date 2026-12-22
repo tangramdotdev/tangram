@@ -18,7 +18,7 @@ for location in [local remote] {
 			authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 			remotes: { default: { token: $root_token, trusted: true, url: $local_owner.url } },
 			roles: [api indexer runner],
-			runner: { id: $created.data.id, remote: default, token: $created.token.token },
+			runner: { id: $created.data.id, remote: default, token: $created.token.string },
 		}
 	} else {
 		$local_owner

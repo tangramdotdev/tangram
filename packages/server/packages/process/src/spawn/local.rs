@@ -556,7 +556,7 @@ impl Component {
 				.await?;
 		}
 
-		// Create the process identity and authentication token, unless the runner derives the process's ID.
+		// Create the process identity and token string, unless the runner derives the process's ID.
 		let now = session.server.clock.unix_timestamp();
 		let (id, process_token) = if runner_derives_id {
 			(None, None)
@@ -566,7 +566,7 @@ impl Component {
 				.server
 				.components
 				.authentication
-				.create_process_authentication_token(&session.server, id.clone())?;
+				.create_process_token_string(&session.server, id.clone())?;
 
 			(Some(id), Some(process_token))
 		};
@@ -603,7 +603,7 @@ impl Component {
 						.server
 						.components
 						.authentication
-						.create_sandbox_authentication_token(&session.server, sandbox.clone())?;
+						.create_sandbox_token_string(&session.server, sandbox.clone())?;
 					(Some(sandbox), Some(token))
 				};
 				let sandbox_arg = SandboxArg {

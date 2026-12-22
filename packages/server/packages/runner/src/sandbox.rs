@@ -4000,9 +4000,7 @@ impl Component {
 		let token = header
 			.token
 			.or_else(|| session.context.token.clone())
-			.ok_or_else(
-				|| tg::error!(id = %header.id, "missing the sandbox authentication token"),
-			)?;
+			.ok_or_else(|| tg::error!(id = %header.id, "missing the sandbox token string"))?;
 		self.index_remote_sandbox(session, &header.id, location, created_at, Some(&data), None)
 			.await?;
 		let connection = ConnectedSandboxControl {

@@ -58,7 +58,7 @@ async fn shortcut_start_requires_proof() -> tg::Result<()> {
 	};
 
 	// The runner must not start a child whose ID it did not derive, or whose ID another runner derived.
-	let runner_token = runner.token.token;
+	let runner_token = runner.token.string;
 	let start = start_arg(&data, &lease, Some(shortcut.clone()));
 	let (_, result) = start_process(&server, &runner_token, start, None).await?;
 	assert!(

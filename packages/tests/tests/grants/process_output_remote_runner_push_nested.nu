@@ -16,9 +16,9 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 
 # Spawn the runner.
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
 	roles: [indexer runner],
-	runner: { id: $created.data.id, remote: 'default', token: $created.token.token },
+	runner: { id: $created.data.id, remote: 'default', token: $created.token.string },
 }
 
 # Create user credentials and spawn the local server.

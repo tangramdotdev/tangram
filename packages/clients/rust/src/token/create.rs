@@ -15,7 +15,7 @@ pub struct Arg {
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
 	pub data: tg::token::Data,
-	pub token: String,
+	pub string: String,
 }
 
 impl tg::Session {

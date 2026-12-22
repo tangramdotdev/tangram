@@ -63,8 +63,8 @@ impl Component {
 			.await?;
 		let created_at = session.server.clock.unix_timestamp();
 		let runner = tg::runner::Id::new();
-		let (token_id, token) = tangram_server_authentication_common::token::create();
-		let token_hash = tangram_server_authentication_common::token::hash(&token);
+		let (token_id, string) = tangram_server_authentication_common::token::create();
+		let token_hash = tangram_server_authentication_common::token::hash(&string);
 		session
 			.server
 			.database
@@ -100,7 +100,7 @@ impl Component {
 
 		let token = tg::token::create::Output {
 			data: token_data,
-			token,
+			string,
 		};
 		Ok(tg::runner::create::Output { data, token })
 	}

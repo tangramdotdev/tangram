@@ -139,7 +139,7 @@ impl Scheduler {
 				.server
 				.components
 				.authentication
-				.create_sandbox_authentication_token(&self.server, sandbox.id.clone())?;
+				.create_sandbox_token_string(&self.server, sandbox.id.clone())?;
 			request.token = Some(token);
 			requests.insert(sandbox.id, request);
 		}

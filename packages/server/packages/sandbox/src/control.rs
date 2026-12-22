@@ -196,7 +196,7 @@ impl Component {
 					.server
 					.components
 					.authentication
-					.create_sandbox_authentication_token(&session.server, id.clone())?;
+					.create_sandbox_token_string(&session.server, id.clone())?;
 				Some(token)
 			},
 			(tg::Principal::Sandbox(sandbox), _) => {

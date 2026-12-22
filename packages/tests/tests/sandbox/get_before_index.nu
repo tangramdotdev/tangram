@@ -9,7 +9,7 @@ let created = tg --url $local_owner.url runner create | from json
 let runner = server spawn --name runner --config {
 	remotes: { default: { trusted: true, url: $local_owner.url } },
 	roles: [api indexer runner],
-	runner: { id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let connect = tg --url $local_owner.url checkpoint watch sandbox.control.connect | from json | get watch
 let creator = job spawn {

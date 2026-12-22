@@ -48,7 +48,7 @@ async fn principal_self() -> tg::Result<()> {
 	assert_ne!(process, other);
 	assert_ne!(sandbox, other_sandbox);
 
-	// Sign authentication tokens for the first process and its sandbox.
+	// Sign token strings for the first process and its sandbox.
 	let process_token = sign(&secret, tg::Principal::Process(process.parse()?))?;
 	let sandbox_token = sign(&secret, tg::Principal::Sandbox(sandbox.parse()?))?;
 
@@ -116,13 +116,13 @@ async fn build(server: &Server, token: &str, args: &[&str]) -> tg::Result<(Strin
 	Ok((process, sandbox))
 }
 
-/// Sign an authentication token for the principal that expires in a minute.
+/// Sign a token string for the principal that expires in a minute.
 fn sign(secret: &tg::authentication::Secret, principal: tg::Principal) -> tg::Result<String> {
 	let now = std::time::SystemTime::now()
 		.duration_since(std::time::UNIX_EPOCH)
 		.map_err(|error| tg::error!(!error, "failed to get the time"))?
 		.as_secs();
 	let expires_at = i64::try_from(now).unwrap() + 60;
-	let token = tg::authentication::Token::sign(principal, expires_at, secret)?;
+	let token = tg::token::String::sign(principal, expires_at, secret)?;
 	Ok(token.to_string())
 }

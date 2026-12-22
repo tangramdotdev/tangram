@@ -1,4 +1,4 @@
-"""Manage authentication tokens."""
+"""Manage tokens."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ class ListArg(CreateArg):
 
 class CreateOutput(TypedDict):
     data: Data
-    token: str
+    string: str
 
 
 class GetOutput(TypedDict):

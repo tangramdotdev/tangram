@@ -19,9 +19,9 @@ let a = server spawn --instance $instance --region a --name a --url (instance re
 let b = server spawn --instance $instance --region b --name b --url (instance region url $instance b)
 let created = tg --url $b.url --token $root runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.token, trusted: true, url: $b.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $b.url } },
 	roles: [api indexer runner],
-	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
+	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
 let alice = tg --url $a.url login --raw --email alice@example.com --name alice | from json
 with-env { BROWSER: 'false' } { tg --url $a.url --token $alice.token user billing manage }

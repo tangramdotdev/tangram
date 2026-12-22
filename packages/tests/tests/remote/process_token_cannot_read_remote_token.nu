@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process may use its owner's remote, but no client receives a remote's authentication token.
+# A process may use its owner's remote, but no client receives a remote's token string.
 
 let remote = server spawn --name remote --config { authentication: { users: { providers: { insecure: true } } } }
 let local = server spawn --name local --config { authentication: { users: { providers: { insecure: true } } } }
@@ -31,9 +31,9 @@ assert equal $output.url $remote.url
 
 # The process does not receive credentials that would let it impersonate its owner.
 failure (tg --url $remote.url --token $process_token get --bytes $secret | complete) "the local process token must not authorize a private remote object"
-assert (($output | get --optional token) == null) "a process must not receive its owner's remote authentication token"
+assert (($output | get --optional token) == null) "a process must not receive its owner's remote token string"
 let owner_remote = tg --url $local.url --token $local_alice.token remote get default | from json
-assert (($owner_remote | get --optional token) == null) "the owner must not receive the remote authentication token either"
+assert (($owner_remote | get --optional token) == null) "the owner must not receive the remote token string either"
 success (tg --url $remote.url --token $login.token get --bytes $secret | complete) "the owner retains access with its remote credential"
 
 # Internal forwarding still uses the stored credential.

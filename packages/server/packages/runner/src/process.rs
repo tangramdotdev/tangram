@@ -588,7 +588,7 @@ impl Component {
 
 		// Register the token before starting the process.
 		let token = loop {
-			let token = tg::authentication::Token::generate().to_string();
+			let token = tg::token::String::generate().to_string();
 			match session
 				.server
 				.components

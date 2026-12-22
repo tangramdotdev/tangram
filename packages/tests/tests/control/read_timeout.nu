@@ -11,7 +11,7 @@ let created = tg --url $local_owner.url runner create | from json
 let runner = server spawn --name runner --config {
 	remotes: { default: { trusted: true, url: $local_owner.url } },
 	roles: [api indexer runner],
-	runner: { id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let sandbox = tg --url $local_owner.url sandbox create | referent node
 tg --url $local_owner.url index

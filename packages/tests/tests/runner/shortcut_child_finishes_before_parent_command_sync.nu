@@ -21,9 +21,9 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 # Give the runner room for the scheduled grandparent, the shortcut parent, and the shortcut child.
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
-	runner: { cpus: 3, id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { cpus: 3, id: $created.data.id, remote: default, token: $created.token.string },
 }
 
 let inserted_watch = tg --url $runner.url checkpoint watch runner.process.state.inserted | from json | get watch

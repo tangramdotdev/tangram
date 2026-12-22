@@ -3,7 +3,7 @@ use tangram_client::prelude::*;
 #[must_use]
 pub fn create() -> (tg::token::Id, String) {
 	let id = tg::token::Id::new();
-	let token = tg::authentication::Token::generate().to_string();
+	let token = tg::token::String::generate().to_string();
 	(id, token)
 }
 

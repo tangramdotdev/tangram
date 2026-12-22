@@ -14,7 +14,7 @@ let remote = server spawn --cloud --name remote --config {
 # Create the runner and its token.
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner_id = $created.data.id
-let runner_token = $created.token.token
+let runner_token = $created.token.string
 
 # Spawn the runner.
 let runner = server spawn --name runner --config {

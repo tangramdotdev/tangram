@@ -1288,12 +1288,12 @@ impl Component {
 				continue;
 			}
 
-			// Reject a request without the sandbox's authentication token.
+			// Reject a request without the sandbox's token string.
 			let sandbox = request.sandbox.clone();
 			let Some(token) = request.token else {
 				let message = Self::create_runner_control_response(
 					id.clone(),
-					Err(tg::error!(%sandbox, "missing the sandbox authentication token")),
+					Err(tg::error!(%sandbox, "missing the sandbox token string")),
 				);
 				self.offers.finish(&id, message.clone());
 				sender.send(message).await?;

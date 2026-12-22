@@ -21,11 +21,11 @@ let runner = server spawn --name runner --config {
 	runner: {
 		id: $created.data.id
 		remote: "default"
-		token: $created.token.token
+		token: $created.token.string
 	}
 	remotes: {
 		default: {
-			token: $created.token.token
+			token: $created.token.string
 			trusted: true
 			url: $remote.url
 		}

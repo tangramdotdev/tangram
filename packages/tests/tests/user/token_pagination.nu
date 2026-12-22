@@ -18,7 +18,7 @@ assert equal ($third.items | length) 2
 assert equal ($third | get --optional cursor) null
 let expected = $first.items | append $second.items | append $third.items
 assert equal $expected.data.id ($expected.data.id | sort | uniq)
-assert not ("token" in ($expected.data | columns)) "listing should not expose token secrets"
+assert not ("string" in ($expected.data | columns)) "listing should not expose token strings"
 
 let all_output = tg --no-quiet --token $alice.token token list --all --limit 2 --raw | complete
 success $all_output
@@ -59,7 +59,7 @@ assert ($bob_tokens | all {|token| $token.id not-in $expected.data.id }) "the cu
 
 # Continuation survives deletion of the row that established its position.
 let boundary = $first.items.1.data.id
-let authentication = $created | where data.id != $boundary | first | get token
-tg --token $authentication token delete $boundary
-let remaining = tg --token $authentication token list --cursor $first.cursor --all --limit 1 --raw | from json
+let token_string = $created | where data.id != $boundary | first | get string
+tg --token $token_string token delete $boundary
+let remaining = tg --token $token_string token list --cursor $first.cursor --all --limit 1 --raw | from json
 assert equal $remaining.items ($expected | skip 2)

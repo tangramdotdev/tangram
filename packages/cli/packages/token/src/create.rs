@@ -16,7 +16,7 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 }
 
-tangram_cli_core::fields!(id, created_at, principal, token; payload: Some("data"));
+tangram_cli_core::fields!(id, created_at, principal, string; payload: Some("data"));
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;

@@ -28,10 +28,10 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 # Give the runner room for the scheduled process and its shortcut child.
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
 	verification: { permissions: { initial: $searches, final: $searches } },
-	runner: { cpus: 2, id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { cpus: 2, id: $created.data.id, remote: default, token: $created.token.string },
 }
 
 let inserted_watch = tg --url $runner.url checkpoint watch runner.process.state.inserted | from json | get watch

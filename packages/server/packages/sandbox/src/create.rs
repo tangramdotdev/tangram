@@ -131,7 +131,7 @@ impl Component {
 			.server
 			.components
 			.authentication
-			.create_sandbox_authentication_token(&session.server, id.clone())?;
+			.create_sandbox_token_string(&session.server, id.clone())?;
 
 		// Subscribe before enqueuing the sandbox, so that a wait cannot miss a status change.
 		let wait = arg.wait;

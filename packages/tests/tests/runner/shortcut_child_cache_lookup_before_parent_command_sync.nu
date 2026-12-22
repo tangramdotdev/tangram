@@ -19,9 +19,9 @@ let remote = server spawn --name remote --config {
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner_config = {
 	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
-	runner: { cpus: 3, id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { cpus: 3, id: $created.data.id, remote: default, token: $created.token.string },
 }
 let runner = server spawn --name runner --config $runner_config
 

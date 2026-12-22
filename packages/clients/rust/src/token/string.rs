@@ -8,7 +8,7 @@ const SIGNED: u8 = 0;
 const SECRET: u8 = 1;
 
 #[derive(Clone)]
-pub enum Token {
+pub enum String {
 	Secret(tg::token::Secret),
 	Signed {
 		expires_at: i64,
@@ -18,7 +18,7 @@ pub enum Token {
 	},
 }
 
-impl Token {
+impl String {
 	#[must_use]
 	pub fn generate() -> Self {
 		Self::Secret(tg::token::Secret::generate())
@@ -97,10 +97,10 @@ impl Token {
 
 	pub fn from_slice(bytes: &[u8]) -> tg::Result<Self> {
 		let [version, kind, body @ ..] = bytes else {
-			return Err(tg::error!("invalid token"));
+			return Err(tg::error!("invalid token string"));
 		};
 		if *version != VERSION {
-			return Err(tg::error!("unsupported token version"));
+			return Err(tg::error!("unsupported token string version"));
 		}
 		match *kind {
 			SECRET => Ok(Self::Secret(tg::token::Secret::from_slice(body)?)),
@@ -132,24 +132,25 @@ impl Token {
 				};
 				Ok(token)
 			},
-			_ => Err(tg::error!("invalid token kind")),
+			_ => Err(tg::error!("invalid token string kind")),
 		}
 	}
 }
-impl std::fmt::Display for Token {
+
+impl std::fmt::Display for String {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		let bytes = self.to_bytes().map_err(|_| std::fmt::Error)?;
 		write!(f, "{}", tg::id::ENCODING.encode(&bytes))
 	}
 }
 
-impl std::str::FromStr for Token {
+impl std::str::FromStr for String {
 	type Err = tg::Error;
 
 	fn from_str(value: &str) -> tg::Result<Self> {
 		let bytes = tg::id::ENCODING
 			.decode(value.as_bytes())
-			.map_err(|error| tg::error!(!error, "invalid token"))?;
+			.map_err(|error| tg::error!(!error, "invalid token string"))?;
 		let token = Self::from_slice(&bytes)?;
 
 		Ok(token)
@@ -167,8 +168,8 @@ mod tests {
 			tg::Principal::Process(tg::process::Id::new()),
 			tg::Principal::Sandbox(tg::sandbox::Id::new()),
 		] {
-			let token = Token::sign(principal.clone(), 20, &secret).unwrap();
-			let parsed = token.to_string().parse::<Token>().unwrap();
+			let token = String::sign(principal.clone(), 20, &secret).unwrap();
+			let parsed = token.to_string().parse::<String>().unwrap();
 			let mut bytes = vec![0, 0];
 			principal.to_id().unwrap().to_writer(&mut bytes).unwrap();
 			bytes.extend([20, 3]);
@@ -182,20 +183,20 @@ mod tests {
 				tg::authentication::Secret::generate(3, tg::authentication::Algorithm::Blake3);
 			assert!(parsed.verify_at(&other, 15).is_err());
 		}
-		assert!(Token::sign(tg::Principal::Root, 20, &secret).is_err());
+		assert!(String::sign(tg::Principal::Root, 20, &secret).is_err());
 	}
 
 	#[test]
 	fn secret_token_round_trips() {
-		let token = Token::generate();
+		let token = String::generate();
 		let bytes = token.to_bytes().unwrap();
 		assert_eq!(&bytes[..2], &[0, 1]);
 		assert_eq!(bytes.len(), 34);
-		let parsed = token.to_string().parse::<Token>().unwrap();
+		let parsed = token.to_string().parse::<String>().unwrap();
 		assert_eq!(parsed.to_bytes().unwrap(), bytes);
-		assert!(Token::from_slice(&bytes[..33]).is_err());
-		assert!(Token::from_slice(&[0, 2]).is_err());
-		assert!(Token::from_slice(&[1, 1]).is_err());
-		assert!(Token::from_slice(&[]).is_err());
+		assert!(String::from_slice(&bytes[..33]).is_err());
+		assert!(String::from_slice(&[0, 2]).is_err());
+		assert!(String::from_slice(&[1, 1]).is_err());
+		assert!(String::from_slice(&[]).is_err());
 	}
 }

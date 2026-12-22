@@ -12,14 +12,14 @@ let scheduler = server spawn --instance $instance --name scheduler --config { ro
 let api = server spawn --instance $instance --name api --config { roles: [api] }
 let created = tg --url $scheduler.url --token $root runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.token, trusted: true, url: $scheduler.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $scheduler.url } },
 	runner: {
 		id: $created.data.id,
 		remote: "default",
 		sandbox_pool_size: 0,
 		sandboxes: 2,
 		scheduler_ttl: 1,
-		token: $created.token.token,
+		token: $created.token.string,
 	},
 }
 wait_for_log $runner 'the runner is ready to accept work'

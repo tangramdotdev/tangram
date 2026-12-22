@@ -15,8 +15,8 @@ let remote = server spawn --name remote --config {
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
-	runner: { backend: { kind: bubblewrap, path: "/nonexistent/bwrap" }, id: $created.data.id, remote: "default", sandbox_pool_size: 0, token: $created.token.token },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	runner: { backend: { kind: bubblewrap, path: "/nonexistent/bwrap" }, id: $created.data.id, remote: "default", sandbox_pool_size: 0, token: $created.token.string },
 }
 let url = $remote.url
 

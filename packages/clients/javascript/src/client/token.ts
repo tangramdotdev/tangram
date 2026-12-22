@@ -7,7 +7,7 @@ export namespace Token {
 	export type Arg = { location?: tg.Location.Arg | null };
 	export type CreateArg = Arg & { principal?: string };
 	export type ListArg = CreateArg & { cursor?: string; limit?: number };
-	export type CreateOutput = { data: Data; token: string };
+	export type CreateOutput = { data: Data; string: string };
 	export type GetOutput = { data: Data; location?: tg.Location | null };
 	export type ListOutput = { cursor?: string; items: Array<GetOutput> };
 }
