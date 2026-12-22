@@ -338,7 +338,7 @@ impl Item {
 		cache_key(&self.principal, resource, subject)
 	}
 
-	fn apply_entry(
+	pub(super) fn apply_entry(
 		&mut self,
 		position: usize,
 		entry: Entry,
