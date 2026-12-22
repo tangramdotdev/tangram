@@ -15,11 +15,13 @@ pub struct Arg {
 	pub name: Option<tg::Specifier>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
+	#[debug(skip)]
 	pub code: String,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub url: Option<String>,
 }
 

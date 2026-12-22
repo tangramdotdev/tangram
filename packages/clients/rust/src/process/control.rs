@@ -61,7 +61,7 @@ pub enum Mode {
 
 #[derive(
 	Clone,
-	Debug,
+	derive_more::Debug,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -71,6 +71,7 @@ pub struct Header {
 	/// The process's token string, which the server mints for a runner's start of a process on the shortcut path.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 
@@ -271,7 +272,7 @@ pub struct Shortcut {
 
 #[derive(
 	Clone,
-	Debug,
+	derive_more::Debug,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -284,12 +285,13 @@ pub struct Parent {
 	/// The parent's process token, which is absent while the runner waits for it, in which case the parent's control service verifies that the runner started the parent.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 
 #[derive(
 	Clone,
-	Debug,
+	derive_more::Debug,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -304,6 +306,7 @@ pub struct Sandbox {
 	/// The sandbox's token, which is absent while the runner waits for it, in which case the sandbox's control service verifies that the runner hosts the sandbox.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 

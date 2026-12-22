@@ -516,7 +516,7 @@ pub struct RecordRunnerSandboxDestructionResponseOutput {
 
 #[derive(
 	Clone,
-	Debug,
+	derive_more::Debug,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -579,6 +579,7 @@ pub struct EnqueueSandboxRequestArg {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 11, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 

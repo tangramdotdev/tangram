@@ -48,7 +48,7 @@ pub enum Argument {
 }
 
 /// The global args.
-#[derive(Clone, Debug, usage::Args)]
+#[derive(Clone, derive_more::Debug, usage::Args)]
 pub struct Args {
 	/// The path to the config file.
 	#[usage(env = "TANGRAM_CONFIG", long, short)]
@@ -68,6 +68,7 @@ pub struct Args {
 	pub start: Start,
 
 	#[usage(long)]
+	#[debug(skip)]
 	pub token: Option<String>,
 
 	/// Override the tracing filter.

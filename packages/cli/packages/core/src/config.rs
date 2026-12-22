@@ -17,7 +17,7 @@ mod merge;
 const SYSTEM_CONFIG_PATH: &str = "/etc/tangram/config.json";
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -118,6 +118,7 @@ pub struct Config {
 
 	/// Authenticate tag target permissions forwarded between regions.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub region_secret: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,6 +171,7 @@ pub struct Config {
 
 	/// The token.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub token: Option<String>,
 
 	/// Enable tokio console.
@@ -218,7 +220,7 @@ pub enum Archive {
 }
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct S3Archive {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -257,6 +259,7 @@ pub struct S3Archive {
 	pub retry: Option<Retry>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub secret_key: Option<String>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
@@ -400,10 +403,11 @@ pub struct AuthenticationCache {
 	pub time_to_live: Option<Duration>,
 }
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RootAuthentication {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 
@@ -458,7 +462,7 @@ pub struct AuthenticationProviders {
 pub struct Insecure {}
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Github {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -468,6 +472,7 @@ pub struct Github {
 	pub client_id: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub client_secret: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1414,13 +1419,14 @@ pub struct MemoryMessenger {
 }
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NatsMessenger {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub credentials: Option<PathBuf>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub password: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1597,7 +1603,7 @@ pub struct RocksdbCache {
 }
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScyllaCache {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1625,6 +1631,7 @@ pub struct ScyllaCache {
 	pub partition_offset: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub password: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1950,10 +1957,11 @@ pub struct Retry {
 }
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Remote {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub token: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1982,7 +1990,7 @@ pub struct RemoteCache {
 }
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Runner {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2122,6 +2130,7 @@ pub struct Runner {
 	pub storage: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 

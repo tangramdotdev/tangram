@@ -14,7 +14,7 @@ use {
 };
 
 /// Run the server in the foreground.
-#[derive(Clone, Debug, usage::Args)]
+#[derive(Clone, derive_more::Debug, usage::Args)]
 pub struct Args {
 	/// Override the `server.access` key in the config, which says who may use the local socket, the lock file, and checkouts: `user` for only the server's user, or `group` for the members of the server's group too.
 	#[usage(long)]
@@ -44,6 +44,7 @@ pub struct Args {
 	pub remotes: RemoteOptions,
 
 	/// The token.
+	#[debug(skip)]
 	pub token: Option<String>,
 
 	/// Override the tracing filter.

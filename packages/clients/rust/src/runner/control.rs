@@ -319,7 +319,7 @@ pub struct Capacity {
 
 #[derive(
 	Clone,
-	Debug,
+	derive_more::Debug,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -415,6 +415,7 @@ pub struct Process {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 5, default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub token: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -424,7 +425,7 @@ pub struct Process {
 
 #[derive(
 	Clone,
-	Debug,
+	derive_more::Debug,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -486,6 +487,7 @@ pub struct OfferBootServerRequestArg {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 7, default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 

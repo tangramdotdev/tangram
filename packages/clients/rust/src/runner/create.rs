@@ -55,3 +55,35 @@ impl tg::Session {
 		Ok(output)
 	}
 }
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn debug_omits_the_token_string() {
+		let id = tg::runner::Id::new();
+		let output = Output {
+			data: tg::runner::Data {
+				created_at: 0,
+				id: id.clone(),
+				owner: None,
+			},
+			token: tg::token::create::Output {
+				data: tg::token::Data {
+					created_at: 0,
+					id: tg::token::Id::new(),
+					principal: tg::Principal::Runner(id),
+				},
+				string: "test-token".into(),
+			},
+		};
+		let debug = format!("{output:?}");
+		assert!(debug.contains(&output.token.data.id.to_string()));
+		assert!(!debug.contains(&output.token.string));
+		assert_eq!(
+			serde_json::to_value(&output).unwrap()["token"]["string"],
+			output.token.string
+		);
+	}
+}

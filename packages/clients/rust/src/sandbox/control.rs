@@ -576,7 +576,7 @@ pub struct Arg {
 
 #[derive(
 	Clone,
-	Debug,
+	derive_more::Debug,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -587,6 +587,7 @@ pub struct Header {
 	pub id: tg::sandbox::Id,
 
 	#[tangram_serialize(id = 1)]
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 

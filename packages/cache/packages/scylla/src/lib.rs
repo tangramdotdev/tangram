@@ -9,18 +9,29 @@ mod object;
 mod permission;
 mod queue;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Config {
 	pub addr: String,
+
 	pub capacity: Option<CapacityConfig>,
+
 	pub connections: Option<usize>,
+
 	pub get_by_positions_batch_size: usize,
+
 	pub keepalive: bool,
+
 	pub keyspace: String,
+
 	pub object_concurrency: usize,
+
 	pub partition_offset: u64,
+
+	#[debug(skip)]
 	pub password: Option<String>,
+
 	pub speculative_execution: Option<SpeculativeExecution>,
+
 	pub username: Option<String>,
 }
 

@@ -12,9 +12,11 @@ pub struct Arg {
 	pub principal: Option<tg::Principal>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
 	pub data: tg::token::Data,
+
+	#[debug(skip)]
 	pub string: String,
 }
 

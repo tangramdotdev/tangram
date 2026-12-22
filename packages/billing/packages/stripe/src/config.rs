@@ -5,25 +5,32 @@ use {
 	tangram_uri::Uri,
 };
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Config {
+	#[debug(skip)]
 	pub secret_key: String,
+
 	pub url: Uri,
+
+	#[debug(skip)]
 	pub webhook_secret: String,
+
 	pub webhook_tolerance: Duration,
 }
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Options {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub secret_key: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub url: Option<Uri>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
 	pub webhook_secret: Option<String>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]

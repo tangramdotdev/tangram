@@ -6,12 +6,17 @@ use {
 	tangram_uri::Uri,
 };
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
 	pub command: Command,
+
 	pub index: u64,
+
+	#[debug(skip)]
 	pub token: String,
+
 	pub tty: Option<tg::process::Tty>,
+
 	pub url: Uri,
 }
 

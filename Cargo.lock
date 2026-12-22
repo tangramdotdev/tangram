@@ -9000,6 +9000,7 @@ dependencies = [
  "aws-credential-types",
  "aws-sigv4",
  "bytes",
+ "derive_more",
  "futures",
  "http",
  "hyper",
@@ -9034,6 +9035,7 @@ version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
  "data-encoding",
+ "derive_more",
  "http",
  "reqwest",
  "serde",
@@ -9125,6 +9127,7 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "bytes",
+ "derive_more",
  "futures",
  "indoc",
  "num",
@@ -9854,6 +9857,7 @@ dependencies = [
 name = "tangram_cli_server"
 version = "0.0.0"
 dependencies = [
+ "derive_more",
  "futures",
  "serde",
  "serde_json",

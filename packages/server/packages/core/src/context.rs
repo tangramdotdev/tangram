@@ -1,6 +1,6 @@
 use {tangram_client::prelude::*, tangram_futures::task::Stopper};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Context {
 	pub billing_ready: bool,
 
@@ -23,6 +23,7 @@ pub struct Context {
 
 	pub stopper: Option<Stopper>,
 
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 

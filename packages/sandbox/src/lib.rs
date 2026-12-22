@@ -136,11 +136,15 @@ pub struct Process {
 	index: u64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct SpawnArg {
 	pub command: Command,
+
+	#[debug(skip)]
 	pub token: String,
+
 	pub tty: Option<tg::process::Tty>,
+
 	pub url: tangram_uri::Uri,
 }
 

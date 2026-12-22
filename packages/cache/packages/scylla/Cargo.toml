@@ -19,6 +19,7 @@ workspace = true
 [dependencies]
 blake3 = { workspace = true }
 bytes = { workspace = true }
+derive_more = { workspace = true }
 futures = { workspace = true }
 indoc = { workspace = true }
 num = { workspace = true }

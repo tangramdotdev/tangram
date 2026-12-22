@@ -153,20 +153,33 @@ pub mod prelude {
 	};
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Arg {
 	pub url: Option<Uri>,
+
 	pub version: Option<String>,
+
+	#[debug(skip)]
 	pub token: Option<String>,
+
 	pub http: Http,
+
 	pub pool: tangram_pool::Options,
+
 	pub process: tg::process::Config,
+
 	pub progress: tg::progress::Config,
+
 	pub reconnect: tangram_futures::retry::Options,
+
 	pub retry: tangram_futures::retry::Options,
+
 	pub sandbox: tg::sandbox::Config,
+
 	pub stream_retry: tangram_futures::retry::Options,
+
 	pub sync: tg::sync::Config,
+
 	pub value: tg::value::Config,
 }
 
@@ -202,11 +215,15 @@ pub struct State {
 	version: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default, derive_more::Debug)]
 pub struct Context {
 	process: Option<tg::process::Id>,
+
 	sandbox: Option<tg::sandbox::Id>,
+
+	#[debug(skip)]
 	token: Arc<RwLock<Option<String>>>,
+
 	trusted: bool,
 }
 

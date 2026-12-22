@@ -12,7 +12,7 @@ mod test;
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
-#[derive(Debug, clap::Parser)]
+#[derive(clap::Parser)]
 #[command(group(clap::ArgGroup::new("input").required(true).args(["execute", "file"])))]
 struct Args {
 	#[arg(short, long)]

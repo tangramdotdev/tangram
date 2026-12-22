@@ -24,6 +24,7 @@ pub(super) struct Output {
 
 	pub sandbox_arg: Option<SandboxArg>,
 
+	#[debug(skip)]
 	pub sandbox_token: Option<String>,
 
 	pub scheduler: Option<tg::scheduler::Id>,
