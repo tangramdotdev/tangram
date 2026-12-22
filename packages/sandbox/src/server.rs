@@ -223,6 +223,10 @@ impl Server {
 				server.serve_stream(stream).await;
 			});
 		}
+
+		// Close the listener, so that a new connection is refused instead of waiting for the open connections to finish.
+		drop(listener);
+
 		while tasks.join_next().await.is_some() {}
 	}
 

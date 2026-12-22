@@ -44,6 +44,7 @@ impl LocalOutput {
 		let outcome = self.try_outcome()?;
 		let lease = if outcome.is_some() { None } else { self.lease };
 		let output = tg::process::spawn::Output {
+			cacheable: Some(self.data.cacheable),
 			cached: true,
 			command: None,
 			lease,

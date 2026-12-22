@@ -222,6 +222,9 @@ impl Record for tg::process::spawn::Output {
 			tg::Either::Right(id) => Cell::id(id),
 		};
 		let mut fields = Fields::new();
+		if let Some(value) = self.cacheable {
+			fields.insert("cacheable", Cell::boolean(value));
+		}
 		fields.insert("cached", Cell::boolean(self.cached));
 		if let Some(value) = &self.command {
 			fields.insert("command", Cell::id(value));

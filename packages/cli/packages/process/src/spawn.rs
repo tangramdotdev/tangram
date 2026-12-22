@@ -28,7 +28,9 @@ pub struct Args {
 	pub trailing: Vec<String>,
 }
 
-tangram_cli_core::fields!(cached, command, lease, location, outcome, process);
+tangram_cli_core::fields!(
+	cacheable, cached, command, lease, location, outcome, process
+);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {

@@ -49,6 +49,7 @@ class ArgObject(TypedDict):
 
 class OutputObject(TypedDict):
     process: int | str
+    cacheable: NotRequired[bool | None]
     cached: NotRequired[bool]
     command: NotRequired[str | None]
     lease: NotRequired[str | None]

@@ -60,6 +60,11 @@ impl Component {
 		tg::Result<ControlFlow<Option<(tg::process::attach::Header, Output)>, tg::Error>>,
 	> {
 		async move {
+			// An attach must survive graceful shutdown until completion or client disconnect.
+			let mut session = session.clone();
+			session.context.stopper = None;
+			let session = &session;
+
 			// Start answering the requests that locate the process by the attach's nonce.
 			let sender = match &arg.nonce {
 				Some(nonce) => Some(self.spawn_process_attach_service_task(session, nonce)?),
@@ -505,15 +510,12 @@ impl Component {
 		input: &mut Option<Input>,
 		prepare_output: Option<spawn::PrepareOutput>,
 	) -> tg::Result<Option<(tg::process::attach::Header, Output)>> {
-		let mut wait_session = session.clone();
-		wait_session.context.stopper = None;
 		let wait_future = if let tg::Either::Right(id) = &arg.process {
-			let Some(wait_future) = self.try_wait_process_local(&wait_session, id, true).await?
-			else {
+			let Some(wait_future) = self.try_wait_process_local(session, id, true).await? else {
 				return Ok(None);
 			};
 			let location = tg::Location::Local(tg::location::Local {
-				region: wait_session.server.config.region.clone(),
+				region: session.server.config.region.clone(),
 			});
 			Some((wait_future, location))
 		} else {
@@ -596,7 +598,6 @@ impl Component {
 		}
 
 		let mut process = None;
-		let stopper = session.context.stopper.clone();
 		let session = session.clone();
 		let output = output
 			.map(move |message| {
@@ -621,7 +622,6 @@ impl Component {
 				}
 				Ok(message)
 			})
-			.with_stopper(stopper)
 			.boxed();
 
 		Ok(ControlFlow::Break(Some((header, output))))
@@ -702,7 +702,6 @@ impl Component {
 		}
 
 		let mut process = None;
-		let stopper = session.context.stopper.clone();
 		let session = session.clone();
 		let output = output
 			.map(move |message| {
@@ -737,7 +736,6 @@ impl Component {
 				}
 				Ok(message)
 			})
-			.with_stopper(stopper)
 			.boxed();
 
 		Ok(ControlFlow::Break(Some((header, output))))

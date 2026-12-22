@@ -62,8 +62,7 @@ impl Component {
 		let (low, receiver_low) = mpsc::channel(config.low_priority_channel_capacity);
 		// The connection owns its lease until completion, detachment, or client disconnect.
 		let component = self.clone();
-		let mut session = session.clone();
-		session.context.stopper = None;
+		let session = session.clone();
 		let task = Task::spawn(move |_| async move {
 			if let Err(error) = component
 				.run_process_attach_local_task(&session, options, input, &high, &low)
@@ -116,6 +115,7 @@ impl Component {
 			tg::Either::Right(id) => {
 				let location = wait_future.as_ref().unwrap().1.clone();
 				let output = tg::process::spawn::Output {
+					cacheable: None,
 					cached: false,
 					command: None,
 					lease: arg.lease,
@@ -338,6 +338,7 @@ impl Component {
 				)),
 			) = &mut message
 			{
+				selected.cacheable = output.cacheable;
 				selected.cached = output.cached;
 				selected.outcome = output.outcome.clone();
 			}

@@ -55,6 +55,11 @@ impl Component {
 			tg::Error,
 		>,
 	> {
+		// A stdio stream must survive graceful shutdown until the process finishes or the client disconnects.
+		let mut session = session.clone();
+		session.context.stopper = None;
+		let session = &session;
+
 		// Resolve the process, claiming the attach's open for a read that starts from the beginning.
 		let streams = if arg.position.is_none() && arg.length.is_none() {
 			arg.streams.clone()
@@ -117,9 +122,7 @@ impl Component {
 		else {
 			return Ok(ControlFlow::Break(None));
 		};
-		let stream = Self::read_process_stdio_protocol(session, source)
-			.attach(ack_task)
-			.boxed();
+		let stream = source.attach(ack_task).boxed();
 
 		Ok(ControlFlow::Break(Some(stream)))
 	}
@@ -242,18 +245,6 @@ impl Component {
 		.boxed();
 
 		Ok(Some(stream))
-	}
-
-	fn read_process_stdio_protocol(
-		session: &Session,
-		output: BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>,
-	) -> BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>> {
-		match session.context.stopper.clone() {
-			Some(stopper) => output
-				.take_until(async move { stopper.wait().await })
-				.boxed(),
-			None => output,
-		}
 	}
 
 	async fn try_read_process_stdio_local(

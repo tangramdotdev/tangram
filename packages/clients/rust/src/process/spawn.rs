@@ -143,6 +143,11 @@ pub struct CommandArg {
 	tangram_serialize::Serialize,
 )]
 pub struct Output {
+	/// Whether the process is cacheable, which is absent when the process was selected by its ID.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
+	pub cacheable: Option<bool>,
+
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_false")]
 	pub cached: bool,
@@ -413,6 +418,7 @@ impl<O: 'static> tg::Process<O> {
 		if !sandboxed {
 			let process = Self::spawn_unsandboxed(&instance, arg).await?;
 			let output = tg::process::spawn::Output {
+				cacheable: Some(false),
 				cached: process.cached().unwrap_or(false),
 				command: None,
 				lease: process.lease().copied(),

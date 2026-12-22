@@ -161,6 +161,17 @@ impl<O> Process<O> {
 			.map(Outcome::to_data)
 	}
 
+	/// Whether this process is known to have finished, from its outcome or its connection, without sending a request.
+	pub async fn finished(&self) -> bool {
+		if self.0.outcome.lock().unwrap().is_some() {
+			return true;
+		}
+		match &self.0.connection {
+			Some(connection) => connection.finished().await,
+			None => false,
+		}
+	}
+
 	#[must_use]
 	pub fn unwrap_state(&self) -> Arc<State> {
 		self.0

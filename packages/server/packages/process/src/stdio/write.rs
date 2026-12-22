@@ -7,10 +7,7 @@ use {
 	},
 	std::{ops::ControlFlow, time::Duration},
 	tangram_client::prelude::*,
-	tangram_futures::{
-		stream::Ext as _,
-		task::{Stopper, Task},
-	},
+	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{
 		body::Boxed as BoxBody,
 		request::Ext as _,
@@ -41,7 +38,6 @@ struct WriteProcessStdioWithControlArg<'a> {
 	data: tg::process::Data,
 	input: InputStream,
 	open: Option<String>,
-	stopper: Option<Stopper>,
 	streams: &'a [tg::process::stdio::Stream],
 }
 
@@ -68,6 +64,11 @@ impl Component {
 		mut arg: tg::process::stdio::write::stream::Arg,
 		input: InputStream,
 	) -> Attempt<OutputStream> {
+		// A stdio stream must survive graceful shutdown until the process finishes or the client disconnects.
+		let mut session = session.clone();
+		session.context.stopper = None;
+		let session = &session;
+
 		// Resolve the process, claiming the attach's open for the write.
 		let mut process = process.clone();
 		let Some(output) = self
@@ -177,7 +178,6 @@ impl Component {
 			data: control.data,
 			input,
 			open: None,
-			stopper: session.context.stopper.clone(),
 			streams: &arg.streams,
 		};
 		let stream = self.write_process_stdio_with_control(session, write_arg);
@@ -252,7 +252,6 @@ impl Component {
 			data,
 			input,
 			open,
-			stopper: session.context.stopper.clone(),
 			streams,
 		};
 		let output = self.write_process_stdio_with_control(session, arg);
@@ -269,7 +268,6 @@ impl Component {
 			data,
 			input,
 			open,
-			stopper,
 			streams,
 		} = arg;
 		let (sender, receiver) = tokio::sync::mpsc::channel(1);
@@ -287,18 +285,10 @@ impl Component {
 					sender: &sender,
 					streams: &streams,
 				};
-				let mut future = component
+				let result = component
 					.write_process_stdio_local_task(&session, arg)
-					.boxed();
-				let result = match stopper {
-					Some(stopper) => {
-						tokio::select! {
-							result = &mut future => result,
-							() = stopper.wait() => Ok(()),
-						}
-					},
-					None => future.await,
-				};
+					.boxed()
+					.await;
 				if let Err(error) = result {
 					sender.send(Err(error)).await.ok();
 				}

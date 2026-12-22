@@ -602,12 +602,7 @@ where
 						.as_ref()
 						.is_some_and(|entry_value| Arc::ptr_eq(entry_value, value))
 				}) {
-					let entry = &mut self.entries[index];
-					entry.expired = true;
-					entry.shared -= 1;
-					if entry.shared == 0 {
-						self.entries.remove(index);
-					}
+					self.entries.remove(index);
 				}
 			},
 		}
@@ -1210,9 +1205,9 @@ mod tests {
 		assert_eq!(*pool.get_shared(Priority::default()).await.unwrap(), 1);
 	}
 
-	// A value with a discarded shared guard is removed only once all of its other shared guards are dropped, so a waiter is served only afterward.
+	// Discarding a shared guard frees the slot of its value at once, while the other shared guards of the value remain usable.
 	#[tokio::test]
-	async fn discarded_shared_guard_waits_for_other_shared_guards() {
+	async fn discarded_shared_guard_frees_its_slot() {
 		let mut options = options(1);
 		options.shared = 2;
 		let created = Arc::new(AtomicUsize::new(0));
@@ -1226,14 +1221,13 @@ mod tests {
 		let a = pool.get_shared(Priority::default()).await.unwrap();
 		let b = pool.get_shared(Priority::default()).await.unwrap();
 		a.discard();
-		let next = tokio::spawn({
-			let pool = pool.clone();
-			async move { pool.get_shared(Priority::default()).await.unwrap() }
-		});
-		tokio::task::yield_now().await;
-		assert!(!next.is_finished());
-		drop(b);
-		assert_eq!(*next.await.unwrap(), 1);
+		let c = pool.get_shared(Priority::default()).await.unwrap();
+		assert_eq!((*b, *c), (0, 1));
+
+		// Releasing or discarding a guard of the discarded value does not affect the new value.
+		b.discard();
+		let d = pool.get_shared(Priority::default()).await.unwrap();
+		assert_eq!(*d, 1);
 	}
 
 	// Clearing the pool immediately drops available values and retires active values so that they are dropped once their guards are released.

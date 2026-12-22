@@ -336,7 +336,8 @@ impl Server {
 			});
 		}
 
-		// Log that the listener stopped accepting connections.
+		// Close the listener, so that a new connection is refused instead of waiting for the open connections to finish.
+		drop(listener);
 		tracing::info!("stopped listening on {}", config.url);
 
 		// Wait for all tasks to finish.

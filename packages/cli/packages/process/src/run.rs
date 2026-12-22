@@ -222,6 +222,8 @@ pub(crate) async fn run_inner(
 		}
 	};
 
+	let cacheable = output.cacheable.unwrap_or_default();
+
 	// If the detach flag is set, then return the process referent.
 	if options.detach {
 		process.detach().await?;
@@ -323,7 +325,7 @@ pub(crate) async fn run_inner(
 						// Cancel the process and wait for it to stop, and terminate at once on a signal.
 						let mut signals = Signals::new()?;
 						tokio::select! {
-							() = cancel_process(&client, &process, &mut wait_future) => (),
+							() = cancel_process(&client, &process, cacheable, &mut wait_future) => (),
 							signal = signals.recv() => terminate_with_signal(signal?),
 						}
 						terminate_on_signal(signals);
@@ -350,7 +352,9 @@ pub(crate) async fn run_inner(
 			if let Some(signal) = signal.take() {
 				let released = tokio::select! {
 					result = &mut wait_future => break result,
-					result = signal_process(&client, &process, signal) => result,
+					result = signal_process(&client, &process, cacheable, signal) => result,
+					// Terminate at once on another signal while releasing the lease on a cacheable process.
+					signal = signals.recv(), if cacheable => terminate_with_signal(signal?),
 				};
 				let released = released.unwrap_or_else(|error| {
 					tracing::warn!(?error, "failed to handle the signal");
@@ -523,23 +527,16 @@ impl Signals {
 async fn signal_process<O>(
 	client: &tg::Client,
 	process: &tg::Process<O>,
+	cacheable: bool,
 	signal: tg::process::Signal,
 ) -> tg::Result<bool> {
-	// Get the process.
-	let options = tg::process::get::Options::default();
-	let data = process
-		.get_with_instance(client, options)
-		.await
-		.map_err(|error| tg::error!(!error, "failed to get the process"))?
-		.data;
-
 	// Terminate if the process is finished, because the signal can no longer reach it and tg run may be waiting for a blocked write of its output.
-	if data.status.is_finished() {
+	if process.finished().await {
 		terminate_with_signal(signal);
 	}
 
 	// Release this run's lease on a cacheable process without waiting for other runs to release theirs, unless the signal is user-defined.
-	if data.cacheable {
+	if cacheable {
 		if matches!(
 			signal,
 			tg::process::Signal::SIGUSR1 | tg::process::Signal::SIGUSR2
@@ -570,24 +567,18 @@ async fn signal_process<O>(
 async fn cancel_process<O, T>(
 	client: &tg::Client,
 	process: &tg::Process<O>,
+	cacheable: bool,
 	wait_future: impl Future<Output = tg::Result<T>>,
 ) {
 	if process.lease().is_none() {
 		return;
 	}
-	let state = match process.load_with_instance(client).await {
-		Ok(state) => state,
-		Err(error) => {
-			tracing::warn!(?error, "failed to load the process");
-			return;
-		},
-	};
 	let options = tg::process::cancel::Options::default();
 	if let Err(error) = process.cancel_with_instance(client, options).await {
 		tracing::warn!(?error, "failed to cancel the process");
 		return;
 	}
-	if !state.cacheable {
+	if !cacheable {
 		wait_future.await.ok();
 	}
 }

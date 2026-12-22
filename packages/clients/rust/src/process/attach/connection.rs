@@ -167,6 +167,12 @@ impl Connection {
 		}
 	}
 
+	/// Whether the server has reported the process's outcome.
+	pub(crate) async fn finished(&self) -> bool {
+		let session = self.inner.session.lock().await;
+		session.outcome.borrow().as_ref().is_some_and(Result::is_ok)
+	}
+
 	pub(crate) async fn detach(&self) -> tg::Result<()> {
 		if self.detached() {
 			return Ok(());

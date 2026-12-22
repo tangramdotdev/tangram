@@ -589,6 +589,7 @@ impl Component {
 			.id
 			.ok_or_else(|| tg::error!("expected the process to have an id"))?;
 		let output = tg::process::spawn::Output {
+			cacheable: Some(output.process.cacheable),
 			cached: false,
 			command: None,
 			lease: Some(output.process.lease),

@@ -21,6 +21,7 @@ impl MockConnection {
 		assert_eq!(process_id, id);
 		assert_eq!(arg.mode, Mode::Run);
 		let output = tg::process::spawn::Output {
+			cacheable: None,
 			cached: false,
 			command: None,
 			lease: None,
@@ -193,6 +194,7 @@ async fn spawn_sends_the_name_and_keeps_it_on_the_handle() {
 	let respond = async {
 		let connection = connections.recv().await.unwrap();
 		let output = tg::process::spawn::Output {
+			cacheable: None,
 			cached: true,
 			command: None,
 			lease: None,
@@ -350,6 +352,7 @@ fn responses_preserve_errors_and_optional_null_outputs() {
 			assert_eq!(decoded.output.is_some(), outcome.output.is_some());
 			assert_roundtrip(&ServerNotification::Outcome(outcome.clone()));
 			let output = tg::process::spawn::Output {
+				cacheable: None,
 				cached: true,
 				command: None,
 				lease: Some(tg::process::Lease::new()),
