@@ -19,7 +19,7 @@ assert (not ($grants | any {|g| $g.subject == $bob.user.id and $g.permissions ==
 # Deleting a grant by its listed ID and location removes it.
 let grant = tg --token $alice.token grant $bob.user.id write team | from json
 let listed = tg --token $alice.token grant list --resource team --columns id,location | from json | where id == $grant.id | first
-tg --token $alice.token grant delete $"($listed.id)?location=($listed.location)"
+tg --token $alice.token grant delete --location $listed.location $listed.id
 advance_time $local 2sec
 let grants = tg --token $alice.token grant list --resource team --all-columns | from json
 assert (not ($grants | any {|g| $g.subject == $bob.user.id and $g.permissions == { kind: group, value: [write] } })) "deleting the grant should remove it"

@@ -1062,7 +1062,7 @@ async fn verify_missing(
 			..tangram_server_core::context::Context::root()
 		};
 		let local = session.server.session(&context);
-		let resource = tg::Referent::with_node(tg::Id::from(key.0.clone()));
+		let resource = key.0.clone();
 		let permissions = tg::authorization::permission::Set::Object(if subtree {
 			Set::SUBTREE
 		} else {

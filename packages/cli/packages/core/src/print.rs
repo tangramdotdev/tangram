@@ -639,19 +639,12 @@ impl Cli {
 		Ok(())
 	}
 
-	pub fn print_referents<T: std::fmt::Display>(
-		referents: &[tg::Referent<T>],
-		options: &ReferentOptions,
-	) -> tg::Result<()> {
-		if options.json || options.format == Some(ReferentFormat::Json) {
-			let values = referents
-				.iter()
-				.map(|item| Self::format_referent(item, false))
-				.collect::<Vec<_>>();
-			println!("{}", json(&values, options.style.pretty())?);
+	pub fn print_ids(ids: &[tg::Id], options: &StringOptions) -> tg::Result<()> {
+		if options.json || options.format == Some(StringFormat::Json) {
+			println!("{}", json(ids, options.style.pretty())?);
 		} else {
-			for item in referents {
-				Self::print_referent(item, options)?;
+			for id in ids {
+				println!("{id}");
 			}
 		}
 		Ok(())

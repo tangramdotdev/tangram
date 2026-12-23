@@ -25,7 +25,7 @@ for case in [
 		tg --token $root_token checkout $file | ignore
 	}
 	let node = $case.node
-	let module = { kind: typescript, referent: { node: $node, options: {} } }
+	let module = { kind: typescript, referent: $node }
 	let first = http post --max-time 10sec --content-type application/json --headers { Authorization: $'Bearer ($alice.token)' } --unix-socket $socket http://localhost/modules/load ({ module: $module } | to json --raw)
 	assert equal $first.text $text
 

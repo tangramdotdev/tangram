@@ -13,16 +13,13 @@ use {
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-pub struct Referent<T> {
+pub struct Referent<T = Node> {
 	#[tangram_serialize(id = 0)]
 	pub node: T,
 
-	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_default")]
 	pub options: Options,
 }
@@ -42,6 +39,11 @@ pub struct Referent<T> {
 	tangram_serialize::Serialize,
 )]
 pub struct Options {
+	/// The path hint from the root, excluding this node.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[tangram_serialize(default, id = 7, skip_serializing_if = "Vec::is_empty")]
+	pub ancestors: Vec<tg::object::Id>,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub id: Option<tg::object::Id>,
@@ -65,6 +67,55 @@ pub struct Options {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub tag: Option<tg::Specifier>,
+}
+
+#[derive(
+	Clone,
+	Debug,
+	derive_more::Display,
+	derive_more::TryUnwrap,
+	derive_more::Unwrap,
+	Eq,
+	Hash,
+	Ord,
+	PartialEq,
+	PartialOrd,
+	serde::Deserialize,
+	serde::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+#[serde(untagged)]
+#[try_unwrap(ref)]
+#[unwrap(ref)]
+pub enum Node {
+	#[display("{_0}")]
+	#[tangram_serialize(id = 0)]
+	Id(tg::Id),
+	#[display("{_0}")]
+	#[tangram_serialize(id = 1)]
+	Pointer(tg::graph::data::Pointer),
+}
+
+impl Referent {
+	pub fn into_graph_edge(self) -> tg::Result<tg::Referent<tg::graph::Edge<tg::Object>>> {
+		let ancestors = &self.options.ancestors;
+		let node = match self.node {
+			Node::Id(id) => {
+				let object = tg::Object::with_id_and_ancestors(id.try_into()?, ancestors);
+				tg::graph::Edge::Object(object)
+			},
+			Node::Pointer(pointer) => {
+				let graph = tg::Graph::with_id_and_ancestors(pointer.graph, ancestors);
+				tg::graph::Edge::Pointer(tg::graph::Pointer {
+					graph,
+					index: pointer.index,
+					kind: pointer.kind,
+				})
+			},
+		};
+		Ok(tg::Referent::new(node, self.options))
+	}
 }
 
 impl<T> Referent<T> {
@@ -158,7 +209,11 @@ where
 {
 	pub fn to_uri(&self) -> Uri {
 		let path = self.node.to_string();
-		let mut builder = Uri::builder().path(&path);
+		let mut builder = if path.contains('%') {
+			Uri::builder().path(&path.replace('%', "%25"))
+		} else {
+			Uri::builder().path(&path)
+		};
 		if self.options != Options::default() {
 			builder = builder
 				.query_params_unbounded(&self.options)
@@ -196,6 +251,7 @@ impl Options {
 
 	pub fn with_path(path: impl Into<PathBuf>) -> Self {
 		Self {
+			ancestors: Vec::new(),
 			id: None,
 			location: None,
 			name: None,
@@ -206,22 +262,53 @@ impl Options {
 	}
 
 	pub fn inherit(&mut self, parent: &Options) {
-		if self.id.is_none() && self.tag.is_none() {
-			self.id = parent.id.clone();
-			self.tag = parent.tag.clone();
-			match (&self.path, &parent.path) {
-				(None, Some(parent_path)) => {
-					let path = parent_path.clone();
-					self.path = Some(path);
-				},
-				(Some(self_path), Some(parent_path)) => {
-					let path = parent_path.parent().unwrap().join(self_path);
-					let path = tangram_util::path::normalize(&path);
-					self.path = Some(path);
-				},
-				_ => (),
-			}
+		self.inherit_fields(
+			parent.id.as_ref(),
+			parent.path.as_deref(),
+			parent.tag.as_ref(),
+		);
+	}
+
+	pub fn inherit_name(&mut self, name: &tg::Name) {
+		self.inherit_fields(name.id.as_ref(), name.path.as_deref(), name.tag.as_ref());
+	}
+
+	fn inherit_fields(
+		&mut self,
+		id: Option<&tg::object::Id>,
+		path: Option<&Path>,
+		tag: Option<&tg::Specifier>,
+	) {
+		if self.id.is_some() || self.tag.is_some() {
+			return;
 		}
+		self.id = id.cloned();
+		self.tag = tag.cloned();
+		tg::Name::inherit_path(&mut self.path, path);
+	}
+}
+
+impl<T: std::fmt::Display> serde::Serialize for Referent<T> {
+	fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		serializer.collect_str(self)
+	}
+}
+
+impl<'de, T: std::str::FromStr> serde::Deserialize<'de> for Referent<T> {
+	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+		value.parse().map_err(serde::de::Error::custom)
+	}
+}
+
+impl std::str::FromStr for Node {
+	type Err = tg::Error;
+
+	fn from_str(value: &str) -> tg::Result<Self> {
+		if let Ok(id) = value.parse() {
+			return Ok(Self::Id(id));
+		}
+		Ok(Self::Pointer(value.parse()?))
 	}
 }
 
@@ -261,6 +348,7 @@ mod tests {
 			region: None,
 		});
 		let options = tg::referent::Options {
+			ancestors: vec![tg::file::Id::new(b"parent").into()],
 			location: Some(remote),
 			..tg::referent::Options::default()
 		};
@@ -270,6 +358,7 @@ mod tests {
 
 		assert_eq!(referent, parsed);
 		let json = serde_json::to_string(&referent).unwrap();
+		assert_eq!(json, serde_json::to_string(&string).unwrap());
 		let parsed: tg::Referent<tg::file::Id> = serde_json::from_str(&json).unwrap();
 		assert_eq!(referent, parsed);
 		let bytes = tangram_serialize::to_vec(&referent).unwrap();

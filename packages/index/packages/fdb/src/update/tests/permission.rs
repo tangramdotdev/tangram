@@ -211,9 +211,8 @@ async fn revoking_a_command_reaches_the_parent_process_before_the_wait_finishes(
 		);
 		let reference = tg::process::data::Child {
 			cached: false,
-			id: child.id.clone(),
 			location: None,
-			name: tg::process::Name::default(),
+			process: tg::Named::with_node(child.id.clone()),
 		};
 		parent.children = Some(vec![reference]);
 

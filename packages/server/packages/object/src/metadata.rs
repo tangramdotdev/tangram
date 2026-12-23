@@ -16,8 +16,12 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		arg: tg::object::metadata::Arg,
+		mut arg: tg::object::metadata::Arg,
 	) -> tg::Result<Option<tg::object::Metadata>> {
+		if arg.ancestors.len() > session.server.config.verification.permissions.max_ancestors {
+			arg.ancestors.clear();
+		}
+
 		let locations = session
 			.locations(arg.location.as_ref())
 			.await
@@ -34,7 +38,7 @@ impl Component {
 		};
 		if node.is_some()
 			&& let Some(metadata) = self
-				.try_get_object_metadata_local(session, id, node.clone(), false)
+				.try_get_object_metadata_local(session, id, &arg.ancestors, node.clone(), false)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to get the object metadata"))?
 		{
@@ -46,14 +50,14 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_object_metadata_local(session, id, node, true)
+			self.try_get_object_metadata_local(session, id, &arg.ancestors, node, true)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to get the object metadata"))
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
 				&& let Some(metadata) = self
-					.try_get_object_metadata_regions(session, id, &local.regions)
+					.try_get_object_metadata_regions(session, id, &arg.ancestors, &local.regions)
 					.await
 					.map_err(|error| {
 						tg::error!(
@@ -63,7 +67,7 @@ impl Component {
 					})? {
 				return Ok(Some(metadata));
 			}
-			self.try_get_object_metadata_remotes(session, id, &locations.remotes)
+			self.try_get_object_metadata_remotes(session, id, &arg.ancestors, &locations.remotes)
 				.await
 				.map_err(|error| {
 					tg::error!(!error, "failed to get the object metadata from a remote")
@@ -83,6 +87,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 		node: Option<tg::object::Metadata>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::object::Metadata>> {
@@ -96,7 +101,7 @@ impl Component {
 		let Some(metadata) = metadata else {
 			return Ok(None);
 		};
-		self.mask_object_metadata(session, id, metadata, exhaustive)
+		self.mask_object_metadata(session, id, ancestors, metadata, exhaustive)
 			.await
 	}
 
@@ -104,13 +109,15 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 		metadata: tg::object::Metadata,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::object::Metadata>> {
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let authorization = session
 			.verify(
 				tangram_server_core::verify::Arg::object_read(resource)
+					.ancestors(ancestors.to_vec())
 					.search(exhaustive)
 					.syncs(exhaustive),
 			)
@@ -129,11 +136,12 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 		regions: &[String],
 	) -> tg::Result<Option<tg::object::Metadata>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| self.try_get_object_metadata_region(session, id, region))
+			.map(|region| self.try_get_object_metadata_region(session, id, ancestors, region))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -158,6 +166,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 		region: &str,
 	) -> tg::Result<Option<tg::object::Metadata>> {
 		let client = session.get_region_session(region).await.map_err(
@@ -167,6 +176,7 @@ impl Component {
 			region: Some(region.to_owned()),
 		});
 		let arg = tg::object::metadata::Arg {
+			ancestors: Self::forward_object_ancestors(session, id, ancestors),
 			location: Some(location.clone().into()),
 		};
 		let Some(metadata) = client.try_get_object_metadata(id, arg).await.map_err(
@@ -182,11 +192,12 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<Option<tg::object::Metadata>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| self.try_get_object_metadata_remote(session, id, remote))
+			.map(|remote| self.try_get_object_metadata_remote(session, id, ancestors, remote))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -211,6 +222,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 		remote: &tangram_server_core::location::Remote,
 	) -> tg::Result<Option<tg::object::Metadata>> {
 		let client = session
@@ -224,6 +236,7 @@ impl Component {
 			)?;
 
 		let arg = tg::object::metadata::Arg {
+			ancestors: Self::forward_object_ancestors(session, id, ancestors),
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),

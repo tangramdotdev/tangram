@@ -95,13 +95,14 @@ pub fn empty_storage(permissions: tg::authorization::permission::Set) -> tg::sto
 impl Arg {
 	#[must_use]
 	pub fn new(resource: impl IntoResource) -> Self {
+		let resource = resource.into_resource();
 		Self {
-			ancestors: Vec::new(),
+			ancestors: resource.ancestors,
 			current_sync: None,
 			ignore_sync_errors: false,
 			optional: None,
 			required: None,
-			resource: resource.into_resource(),
+			resource: resource.node,
 			search: true,
 			storage: None,
 			syncs: true,

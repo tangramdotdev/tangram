@@ -309,7 +309,7 @@ impl Component {
 				location: node.location,
 				..tg::referent::Options::default()
 			};
-			let referent = tg::Referent::new(tg::resolve::Edge::Id(node.id), options);
+			let referent = tg::Referent::new(tg::referent::Node::Id(node.id), options);
 			Some(tg::resolve::Output { referent })
 		};
 		let output = match output {
@@ -345,7 +345,7 @@ impl Component {
 			let Some(output) = output else {
 				return Ok(None);
 			};
-			let tg::resolve::Edge::Id(id) = output.referent.node else {
+			let tg::referent::Node::Id(id) = output.referent.node else {
 				unreachable!();
 			};
 			if !matches!(
@@ -460,18 +460,13 @@ impl Component {
 		let Some(location) = node.location.clone() else {
 			return Ok(None);
 		};
-		let options = tg::referent::Options {
-			location: Some(location.clone()),
-			..tg::referent::Options::default()
-		};
-		let node = tg::Referent::new(node.id, options);
 		let arg = tg::list::Arg {
 			cached,
 			cursor: None,
 			groups: false,
 			limit: Some(1),
 			location: Some(location.clone().into()),
-			node: Some(node),
+			node: Some(node.id),
 			organizations: false,
 			recursive: false,
 			reverse: true,
@@ -538,7 +533,7 @@ impl Component {
 			tag: Some(specifier),
 			..tg::referent::Options::default()
 		};
-		let referent = tg::Referent::new(tg::resolve::Edge::Id(node), entry);
+		let referent = tg::Referent::new(tg::referent::Node::Id(node), entry);
 		let output = tg::resolve::Output { referent };
 
 		Ok(Some(output))
@@ -668,7 +663,7 @@ impl Component {
 				..tg::referent::Options::default()
 			};
 			let referent =
-				tg::Referent::new(tg::resolve::Edge::Id(list_target_to_id(target)), entry);
+				tg::Referent::new(tg::referent::Node::Id(list_target_to_id(target)), entry);
 			let output = tg::resolve::Output { referent };
 			return Ok(Some(output));
 		}
@@ -716,7 +711,7 @@ impl Component {
 		// Require permission to read the tag before exposing its target permissions.
 		let permission =
 			tg::authorization::permission::Set::Tag(tg::authorization::permission::tag::Set::READ);
-		let resource = tg::Referent::with_node(tg::Selector::<tg::Id>::Id(id.clone().into()));
+		let resource = tg::Selector::<tg::Id>::Id(id.clone().into());
 		let authorization = session
 			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
 			.await?;
@@ -882,7 +877,7 @@ impl Component {
 				.await?;
 			if let Some(output) = output {
 				let tg::Referent { node, options } = output.referent;
-				let tg::resolve::Edge::Id(id) = node else {
+				let tg::referent::Node::Id(id) = node else {
 					unreachable!();
 				};
 				match id.kind() {
@@ -909,18 +904,9 @@ impl Component {
 							tg::tag::data::Target::Object(id) => tg::Either::Left(id),
 							tg::tag::data::Target::Process(id) => tg::Either::Right(id),
 						};
-						let entry = tg::referent::Options {
-							location: location.clone(),
-							..Default::default()
-						};
-						let target = tg::Referent::new(target, entry);
-						let options = tg::referent::Options {
-							location,
-							..Default::default()
-						};
-						let node = tg::Referent::new(data.id.into(), options);
 						let item = tg::list::Item {
-							node,
+							id: data.id.into(),
+							location,
 							parent: data.parent,
 							specifier: data.specifier,
 							target: Some(target),
@@ -976,16 +962,10 @@ fn list_target_to_id(target: tg::Either<tg::object::Id, tg::process::Id>) -> tg:
 }
 
 fn named_node_from_item(item: tg::list::Item) -> NamedNode {
-	let tg::list::Item {
-		node,
-		parent: _,
-		specifier,
-		target,
-	} = item;
 	NamedNode {
-		id: node.node,
-		location: node.options.location,
-		specifier,
-		target: target.map(|target| target.node),
+		id: item.id,
+		location: item.location,
+		specifier: item.specifier,
+		target: item.target,
 	}
 }

@@ -1574,7 +1574,7 @@ impl tangram_server_core::runner::Component for Component {
 		session: &tangram_server_core::Session,
 		location: tg::Location,
 		nonce: tg::Nonce,
-		objects: Vec<tg::Referent<tg::object::Id>>,
+		objects: Vec<tg::node::Arg<tg::object::Id>>,
 	) -> tokio::sync::oneshot::Receiver<tg::Result<()>> {
 		self.push_queue
 			.push_attach_command(session, location, nonce, objects)
@@ -1584,8 +1584,8 @@ impl tangram_server_core::runner::Component for Component {
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		location: tg::Location,
-		objects: Vec<tg::Referent<tg::object::Id>>,
-	) -> BoxFuture<'a, tg::Result<Vec<tg::Referent<tg::Id>>>> {
+		objects: Vec<tg::node::Arg<tg::object::Id>>,
+	) -> BoxFuture<'a, tg::Result<Vec<tg::Id>>> {
 		self.push_queue
 			.push_scheduled_command(session, location, objects)
 			.boxed()

@@ -29,7 +29,10 @@ impl Component {
 		}
 		for child in output.data.children.iter().flatten() {
 			session
-				.cache_permissions(cache::Arg::new(child.id.clone(), permissions.clone()))
+				.cache_permissions(cache::Arg::new(
+					child.process.node.clone(),
+					permissions.clone(),
+				))
 				.await;
 		}
 	}

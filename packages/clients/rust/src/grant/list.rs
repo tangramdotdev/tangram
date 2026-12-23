@@ -19,8 +19,7 @@ pub struct Arg {
 	pub location: Option<tg::location::Arg>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[serde_as(as = "Option<DisplayFromStr>")]
-	pub resource: Option<tg::Referent<tg::Selector<tg::Id>>>,
+	pub resource: Option<tg::node::Arg<tg::Selector<tg::Id>>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<tg::authorization::subject::Selector>,

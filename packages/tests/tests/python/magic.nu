@@ -85,7 +85,7 @@ let path = artifact {
         from .namespace import leaf
         assert leaf.parent is importlib.import_module(".", __package__)
         def task():
-            assert tg.process.module.to_data()["referent"]["node"] == __tangram_module__.to_data()["referent"]["node"]
+            assert tg.process.module.to_data()["referent"].partition("?")[0] == __tangram_module__.to_data()["referent"].partition("?")[0]
             return value
         async def default():
             assert await tg.command(task).build() == 42

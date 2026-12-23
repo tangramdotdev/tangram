@@ -20,13 +20,7 @@ let lock = {
 		{
 			kind: "file",
 			dependencies: {
-				"a/^1": {
-					node: null,
-					options: {
-						id: $a_id,
-						tag: "a/1.0.0"
-					}
-				}
+				"a/^1": $'?id=($a_id)&tag=a/1.0.0'
 			}
 			module: "typescript"
 		},
@@ -43,7 +37,7 @@ let path = artifact {
 tg checkin ($path | path join 'foo.tg.ts') --update a | referent node
 
 let lock = open ($path | path join 'foo.tg.ts.lock') | from json
-assert (($lock | get nodes.0.dependencies."a/^1".options.tag) == "a/1.1.0")
+assert (($lock | get nodes.0.dependencies."a/^1" | referent option tag) == "a/1.1.0")
 
 # The xattr should not exist.
 let xattrs = xattr_list ($path | path join 'foo.tg.ts') | where { |name| $name == 'user.tangram.lock' }

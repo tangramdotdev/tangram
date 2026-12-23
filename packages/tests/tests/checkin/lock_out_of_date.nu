@@ -22,10 +22,7 @@ let path = artifact {
 			{
 				"kind": "file",
 				"dependencies": {
-					"./a.tg.ts": {
-						"node": 0,
-						"path": "./a.tg.ts"
-					}
+					"./a.tg.ts": "0?path=./a.tg.ts"
 				}
 			}
 		]

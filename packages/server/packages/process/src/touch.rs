@@ -62,7 +62,7 @@ impl Component {
 		);
 		let requested =
 			tg::authorization::permission::Set::Process(Self::process_read_permissions(session));
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let output = session
 			.verify(
 				tangram_server_core::verify::Arg::new(resource)

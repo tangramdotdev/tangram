@@ -47,8 +47,8 @@ from ..file import File
 from ..location import Arg as LocationArg
 from ..location import ArgObject as LocationArgObject
 from ..mutation import UNSET, Mutation
+from ..named import Name, Named, NamedData
 from ..object import Object
-from ..referent import Referent, ReferentOptions
 from ..resolve import Unresolved, capture, resolve
 from ..sandbox import Mount, MountValue, NetworkValue, SandboxArg
 from ..symlink import Symlink
@@ -94,18 +94,10 @@ class TtyObject(TypedDict):
     size: Tty.Size
 
 
-class Name(TypedDict, total=False):
-    custom: str | None
-    id: str | None
-    path: str | None
-    tag: str | None
-
-
 class ProcessChildData(TypedDict):
     cached: NotRequired[bool]
-    id: str
     location: NotRequired[str | None]
-    name: NotRequired[Name]
+    process: NamedData[str]
 
 
 class ProcessChecksum(TypedDict):
@@ -182,7 +174,6 @@ class Process[O: ValueType]:
     Spawn: ClassVar[type[_Spawn]]
     Builder: ClassVar[type[Builder]]
     Checksum: ClassVar[type[ProcessChecksum]]
-    Name: ClassVar[type[Name]]
     Data: ClassVar[type[Data]]
     State: ClassVar[type[State]]
     Signal: ClassVar[type[Signal]]
@@ -588,19 +579,13 @@ class Process[O: ValueType]:
     async def output(self) -> O:
         outcome = await self.wait()
         values = {"id": str(self.id)}
-        options: ReferentOptions = {
-            "id": self.name.get("id"),
-            "path": self.name.get("path"),
-            "tag": self.name.get("tag"),
-        }
         if (custom := self.name.get("custom")) is not None:
             values["name"] = custom
-            options["name"] = custom
         error = outcome.get("error")
         if error is not None:
             raise await Error.new(
                 "the child process failed",
-                {"source": Referent(error, options), "values": values},
+                {"source": Named(error, self.name), "values": values},
             )
         exit = outcome["exit"]
         if exit >= 1:
@@ -612,7 +597,7 @@ class Process[O: ValueType]:
             )
             raise await Error.new(
                 message,
-                {"source": Referent(error, options), "values": values},
+                {"source": Named(error, self.name), "values": values},
             )
         output = outcome.get("output")
 
@@ -1066,8 +1051,7 @@ class State:
             raise ValueError("expected a sandboxed process id")
         data = {
             "cached": process.cached or False,
-            "id": process.id,
-            "name": process.name,
+            "process": {"name": process.name, "node": process.id},
         }
         if (
             process.location is not None
@@ -1082,9 +1066,9 @@ class State:
     def child_from_data(data):
         location = data.get("location")
         return Process(
-            data["id"],
+            data["process"]["node"],
             cached=data.get("cached", False),
-            name=data.get("name"),
+            name=data["process"].get("name"),
             location=None
             if location is None
             else LocationArg.from_data_string(location),
@@ -1232,7 +1216,6 @@ class Signal:
 
 
 Process.Checksum = ProcessChecksum
-Process.Name = Name
 Process.Data = Data
 Process.State = State
 Process.Signal = Signal

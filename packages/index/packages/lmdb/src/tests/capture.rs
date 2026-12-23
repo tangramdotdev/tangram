@@ -82,7 +82,7 @@ async fn restarting_capture_retains_original_roots_and_partial_permissions() {
 	let first = object_id(b"partial");
 	let second = object_id(b"pending");
 	let process = tg::process::Id::new();
-	let first_root = root(first.clone());
+	let first_root = tg::node::Arg::new(first.clone().into(), vec![object_id(b"ancestor")]);
 	let arg = arg(
 		(process.clone().into(), None),
 		vec![first_root, root(second.clone())],
@@ -116,7 +116,7 @@ async fn restarting_capture_retains_original_roots_and_partial_permissions() {
 	};
 	let index = Index::new(&config).unwrap();
 	let entries = index.capture_batch(1, 0, 1).await.unwrap();
-	assert_eq!(entries[0].arg.roots.len(), 2);
+	assert_eq!(entries[0].arg.roots, arg.roots);
 	let subject = tg::authorization::Subject::Process(process);
 	assert_eq!(permissions(&index, &first, &subject).len(), 1);
 	assert_eq!(permissions(&index, &second, &subject).len(), 0);
@@ -323,21 +323,16 @@ fn permission_args(
 }
 
 #[tokio::test]
-async fn process_children_and_objects_report_completeness_and_preserve_child_options() {
+async fn process_children_and_objects_report_completeness_and_preserve_child_names() {
 	let (_directory, index) = new_index();
 	let process = tg::process::Id::new();
 	let command = object_id(b"process-command");
 	let output = object_id(b"process-output");
 	let child = tg::process::Id::new();
-	let options = tg::referent::Options {
-		name: Some("child".into()),
-		..Default::default()
-	};
 	let child = tg::process::data::Child {
 		cached: false,
-		id: child,
 		location: None,
-		name: options.into(),
+		process: tg::Named::new(child, "child".into()),
 	};
 	let mut process_arg = tangram_index::process::put::Arg {
 		account: None,
@@ -353,7 +348,7 @@ async fn process_children_and_objects_report_completeness_and_preserve_child_opt
 		location: None,
 		log: None,
 		metadata: tg::process::Metadata::default(),
-		name: tg::process::Name::default(),
+		name: tg::Name::default(),
 		output: None,
 		parent: None,
 		permissions: Vec::new(),
@@ -405,9 +400,9 @@ async fn process_children_and_objects_report_completeness_and_preserve_child_opt
 	);
 	let node = nodes
 		.iter()
-		.find(|node| node.node == tg::Id::from(child.id.clone()))
+		.find(|node| node.node == tg::Id::from(child.process.node.clone()))
 		.unwrap();
-	assert_eq!(node.options, child.name.into());
+	assert_eq!(node.name, child.process.name);
 }
 
 fn object_id(bytes: &[u8]) -> tg::object::Id {
@@ -426,11 +421,11 @@ fn node() -> tg::authorization::permission::Set {
 		.into()
 }
 
-fn root(object: tg::object::Id) -> tg::Referent<tg::Id> {
-	tg::Referent::with_node(object.into())
+fn root(object: tg::object::Id) -> tg::node::Arg {
+	tg::node::Arg::with_node(object.into())
 }
 
-fn arg(destination: (tg::Id, Option<String>), roots: Vec<tg::Referent<tg::Id>>) -> enqueue::Arg {
+fn arg(destination: (tg::Id, Option<String>), roots: Vec<tg::node::Arg>) -> enqueue::Arg {
 	let (resource, version) = destination;
 	enqueue::Arg {
 		id: vec![1; 16],

@@ -29,7 +29,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	// Get the reference.
 	let referent = tangram_cli_reference::resolve_with_follow(cli, &reference).await?;
 	match referent.node {
-		tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Process => {
+		tg::referent::Node::Id(id) if id.kind() == tg::id::Kind::Process => {
 			if args.fields.is_explicit() {
 				return Err(tg::error!("expected --columns for a process"));
 			}

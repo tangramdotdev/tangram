@@ -133,8 +133,8 @@ pub(super) fn from_exception<'s>(
 				}))
 			})
 			.map_right(|id| Box::new(tg::Error::with_id(id)));
-		let referent = tg::Referent::with_node(node);
-		Some(referent)
+		let source = tg::Named::with_node(node);
+		Some(source)
 	} else {
 		None
 	};

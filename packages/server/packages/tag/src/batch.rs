@@ -186,6 +186,7 @@ impl Component {
 				target: item.target,
 			};
 
+			let ancestors = arg.target.ancestors.clone();
 			let (data, version, groups, permissions) = match self
 				.put_tag_with_transaction(session, transaction, arg, &mut batch)
 				.await?
@@ -220,10 +221,13 @@ impl Component {
 				tg::tag::data::Target::Object(id) => tg::Either::Left(id),
 				tg::tag::data::Target::Process(id) => tg::Either::Right(id),
 			};
-			let resource = tg::Referent::with_node(match &target {
-				tg::Either::Left(id) => tg::Id::from(id.clone()),
-				tg::Either::Right(id) => tg::Id::from(id.clone()),
-			});
+			let resource = tg::node::Arg::new(
+				match &target {
+					tg::Either::Left(id) => tg::Id::from(id.clone()),
+					tg::Either::Right(id) => tg::Id::from(id.clone()),
+				},
+				ancestors,
+			);
 			let captures = session
 				.server
 				.components

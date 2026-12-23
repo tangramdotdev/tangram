@@ -2,7 +2,7 @@ use {crate::Component, tangram_client::prelude::*};
 impl Component {
 	pub(super) async fn sync_get_node(
 		get: &super::State,
-		root: &tg::sync::Root<tg::Referent<tg::Selector<tg::Id>>>,
+		root: &tg::sync::Root<tg::node::Arg<tg::Selector<tg::Id>>>,
 	) -> tg::Result<()> {
 		let node = &root.node;
 		let tg::Availability::Process(goal) = &root.availability else {

@@ -602,7 +602,7 @@ fn start(
 		boot: 0,
 		data: started_data(finished),
 		lease: LEASE.parse()?,
-		name: tg::process::Name::default(),
+		name: tg::Name::default(),
 		sequence: 0,
 		shortcut: Some(shortcut),
 	};

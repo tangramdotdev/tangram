@@ -1,7 +1,7 @@
 use {
 	super::{Indexer, partition},
 	futures::{FutureExt as _, future},
-	std::{collections::BTreeSet, ops::ControlFlow},
+	std::{collections::BTreeMap, ops::ControlFlow},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
 	tangram_index::{
@@ -145,25 +145,28 @@ impl Indexer {
 		let session = self.server.session(&context);
 
 		let mut stack = arg.roots.iter().rev().cloned().collect::<Vec<_>>();
-		let mut visited = BTreeSet::new();
+		let mut visited = BTreeMap::new();
+
 		// Capture the permissions of each root, and descend into its children unless its permissions cover its subtree or its search is exhausted, in which case the capture keeps what the search found.
 		let mut error = None;
 		while let Some(root) = stack.pop() {
-			if !visited.insert(root.node.clone()) {
+			// Check another path to a shared object without repeating the permission search.
+			let previous = visited.get(&root.node).copied();
+			let Some(verification) = capture_verification(&root, previous)? else {
 				continue;
-			}
-			let requested = requested_permissions(&root.node)?;
-			let output = match session
-				.verify(tangram_server_core::verify::Arg::new(root.clone()).required(requested))
-				.boxed()
-				.await
-			{
+			};
+			let output = match session.verify(verification).boxed().await {
 				Ok(output) => output,
 				Err(source) => {
 					error.get_or_insert(source);
 					continue;
 				},
 			};
+			// Only a stronger proof can add a grant or open a new subtree.
+			if previous.is_some_and(|permissions| permissions.contains(output.permissions)) {
+				continue;
+			}
+			visited.insert(root.node.clone(), output.permissions);
 			if let ControlFlow::Continue(source) = self
 				.capture_permissions(arg, &root.node, output.permissions)
 				.await?
@@ -177,7 +180,7 @@ impl Indexer {
 			if covers_subtree(&root.node, output.permissions) || output.permissions.is_empty() {
 				continue;
 			}
-			let children = match self.try_get_capture_children(&root.node).boxed().await {
+			let children = match self.try_get_capture_children(root).boxed().await {
 				Ok(Some(children)) => children,
 				Ok(None) => continue,
 				Err(source) => {
@@ -240,15 +243,20 @@ impl Indexer {
 
 	async fn try_get_capture_children(
 		&self,
-		resource: &tg::Id,
-	) -> tg::Result<Option<Vec<tg::Referent<tg::Id>>>> {
+		root: tg::node::Arg,
+	) -> tg::Result<Option<Vec<tg::node::Arg>>> {
+		let resource = &root.node;
 		if resource.kind().is_object() {
 			let id = tg::object::Id::try_from(resource.clone())?;
 			let children = self.server.index.try_get_object_children(&id).await?;
+			let mut ancestors = root.ancestors;
+			ancestors.push(id);
+			let limit = self.server.config.verification.permissions.max_ancestors;
+			ancestors.drain(..ancestors.len().saturating_sub(limit));
 			return Ok(children.map(|children| {
 				children
 					.into_iter()
-					.map(|id| tg::Referent::with_node(id.into()))
+					.map(|id| tg::node::Arg::new(id.into(), ancestors.clone()))
 					.collect()
 			}));
 		}
@@ -260,7 +268,13 @@ impl Indexer {
 			.await?;
 		Ok(children
 			.filter(|children| children.complete)
-			.map(|children| children.nodes))
+			.map(|children| {
+				children
+					.nodes
+					.into_iter()
+					.map(|child| tg::node::Arg::with_node(child.node))
+					.collect()
+			}))
 	}
 
 	async fn capture_checkpoint_with_resource(
@@ -276,6 +290,24 @@ impl Indexer {
 				.await;
 		}
 	}
+}
+
+fn capture_verification(
+	root: &tg::node::Arg,
+	previous: Option<tg::authorization::permission::Set>,
+) -> tg::Result<Option<tangram_server_core::verify::Arg>> {
+	if let Some(permissions) = previous
+		&& (root.ancestors.is_empty()
+			|| !root.node.kind().is_object()
+			|| covers_subtree(&root.node, permissions))
+	{
+		return Ok(None);
+	}
+	let requested = requested_permissions(&root.node)?;
+	let arg = tangram_server_core::verify::Arg::new(root.clone())
+		.required(requested)
+		.search(previous.is_none());
+	Ok(Some(arg))
 }
 
 fn requested_permissions(resource: &tg::Id) -> tg::Result<tg::authorization::permission::Set> {
@@ -329,5 +361,34 @@ fn covers_subtree(resource: &tg::Id, permissions: tg::authorization::permission:
 		requested.into_iter().all(|permission| {
 			permissions.contains(tg::authorization::Permission::Process(permission))
 		})
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use {super::capture_verification, tangram_client::prelude::*};
+
+	#[test]
+	fn shared_objects_check_another_path_without_searching_again() {
+		let id = tg::Id::from(tg::blob::Id::new(b"shared"));
+		let bare = tg::node::Arg::with_node(id.clone());
+		let parent = tg::object::Id::from(tg::directory::Id::new(b"parent"));
+		let hinted = tg::node::Arg::new(id, vec![parent.clone()]);
+		let node = tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::NODE,
+		);
+		let subtree = tg::authorization::permission::Set::Object(
+			tg::authorization::permission::object::Set::SUBTREE,
+		);
+		assert!(capture_verification(&bare, None).unwrap().unwrap().search);
+		assert!(capture_verification(&bare, Some(node)).unwrap().is_none());
+		let retry = capture_verification(&hinted, Some(node)).unwrap().unwrap();
+		assert!(!retry.search);
+		assert_eq!(retry.ancestors, [parent]);
+		assert!(
+			capture_verification(&hinted, Some(subtree))
+				.unwrap()
+				.is_none()
+		);
 	}
 }

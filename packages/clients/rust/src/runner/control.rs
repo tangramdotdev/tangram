@@ -378,7 +378,7 @@ pub struct Process {
 
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(id = 3, default, skip_serializing_if = "is_default")]
-	pub name: tg::process::Name,
+	pub name: tg::Name,
 
 	/// The stdio opens that the runner services when the process starts, as if each arrived over process control.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]

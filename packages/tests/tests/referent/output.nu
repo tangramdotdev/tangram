@@ -36,9 +36,9 @@ for referent in [
 	success (tg --token $alice.token wait $referent | complete)
 }
 
-# Keep a sandbox's location option.
+# Pass the sandbox ID and location independently.
 let sandbox = tg --token $alice.token sandbox create --no-network | str trim
-failure (tg --token $bob.token sandbox get ($sandbox | referent node) | complete)
-success (tg --token $alice.token sandbox get $sandbox | complete)
-assert ($sandbox | str contains 'location=local')
-tg --token $alice.token sandbox destroy ($sandbox | referent node)
+failure (tg --token $bob.token sandbox get $sandbox | complete)
+success (tg --token $alice.token sandbox get --location local $sandbox | complete)
+assert equal $sandbox ($sandbox | referent node)
+tg --token $alice.token sandbox destroy $sandbox

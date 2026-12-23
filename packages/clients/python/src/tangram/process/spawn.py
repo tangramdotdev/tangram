@@ -449,7 +449,9 @@ async def prepare_local(command, client, output_path):
         for child in artifacts.values():
             await child.store(client)
         result = await last_output(
-            await client.checkout(list(artifacts), dependencies=True, force=False)
+            await client.checkout(
+                list(artifacts.values()), dependencies=True, force=False
+            )
         )
         if result is None:
             raise ValueError("stream ended without output")
@@ -634,7 +636,7 @@ async def wait_unsandboxed(
                 if output is None:
                     raise ValueError("stream ended without output")
                 await host.remove(output_path)
-                outcome["output"] = Object.with_id(output["artifact"].node)
+                outcome["output"] = Object.with_id(output["artifact"])
     except BaseException as exception:
         error = exception
     try:

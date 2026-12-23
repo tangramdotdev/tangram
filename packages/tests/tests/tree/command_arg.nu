@@ -47,8 +47,7 @@ snapshot --normalize-ids $tree '
 	│ │     ├╴kind: "module"
 	│ │     └╴value: map
 	│ │       ├╴kind: "typescript"
-	│ │       └╴referent: map
-	│ │         └╴node: "fil_010000000000000000000000000000000000000000000000000000"
+	│ │       └╴referent: "fil_010000000000000000000000000000000000000000000000000000"
 	│ ├╴executable: map
 	│ │ └╴path: "tg"
 	│ └╴host: "<host>"
@@ -75,8 +74,7 @@ snapshot --normalize-ids $tree '
 	    │ │ │   ├╴kind: "module"
 	    │ │ │   └╴value: map
 	    │ │ │     ├╴kind: "typescript"
-	    │ │ │     └╴referent: map
-	    │ │ │       └╴node: "fil_011111111111111111111111111111111111111111111111111111"
+	    │ │ │     └╴referent: "fil_011111111111111111111111111111111111111111111111111111"
 	    │ │ ├╴map
 	    │ │ │ ├╴kind: "string"
 	    │ │ │ └╴value: "-A"
@@ -111,8 +109,7 @@ snapshot --normalize-ids $tree '
 	          │     ├╴kind: "module"
 	          │     └╴value: map
 	          │       ├╴kind: "typescript"
-	          │       └╴referent: map
-	          │         └╴node: "fil_010000000000000000000000000000000000000000000000000000"
+	          │       └╴referent: "fil_010000000000000000000000000000000000000000000000000000"
 	          ├╴executable: map
 	          │ └╴path: "tg"
 	          └╴host: "<host>"

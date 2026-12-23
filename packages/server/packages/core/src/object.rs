@@ -56,7 +56,7 @@ pub trait Component: crate::Component {
 	fn try_get_object_batch_local<'a>(
 		&'a self,
 		session: &'a Session,
-		objects: &'a [tg::Referent<tg::object::Id>],
+		objects: &'a [tg::node::Arg<tg::object::Id>],
 		permissions: &'a [tg::authorization::permission::Set],
 		metadata: bool,
 	) -> BoxFuture<'a, tg::Result<Vec<Option<tg::object::get::Output>>>>;
@@ -79,7 +79,7 @@ pub trait Component: crate::Component {
 	fn try_get_object_regions<'a>(
 		&'a self,
 		session: &'a Session,
-		id: &'a tg::object::Id,
+		object: &'a tg::node::Arg<tg::object::Id>,
 		regions: &'a [String],
 		metadata: bool,
 		availability: bool,
@@ -88,7 +88,7 @@ pub trait Component: crate::Component {
 	fn try_get_object_remotes<'a>(
 		&'a self,
 		session: &'a Session,
-		id: &'a tg::object::Id,
+		object: &'a tg::node::Arg<tg::object::Id>,
 		remotes: &'a [crate::location::Remote],
 		metadata: bool,
 		availability: bool,

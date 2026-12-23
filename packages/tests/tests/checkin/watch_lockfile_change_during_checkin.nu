@@ -25,13 +25,7 @@ let lock = {
 		{
 			kind: file
 			dependencies: {
-				'a/^1': {
-					item: null
-					options: {
-						id: $a_1_0_id
-						tag: a/1.0.0
-					}
-				}
+				'a/^1': $'?id=($a_1_0_id)&tag=a/1.0.0'
 			}
 			module: typescript
 		}

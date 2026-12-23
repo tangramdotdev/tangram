@@ -26,7 +26,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	// Get the reference.
 	let referent = tangram_cli_reference::resolve_with_follow(cli, &reference).await?;
 	match referent.node {
-		tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Process => {
+		tg::referent::Node::Id(id) if id.kind() == tg::id::Kind::Process => {
 			let process = tg::Referent::new(id.try_into()?, referent.options);
 			let options = tangram_cli_process::metadata::Options { locations, print };
 			tangram_cli_process::metadata::run_inner(cli, process, options).await?;

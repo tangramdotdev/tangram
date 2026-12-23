@@ -12,6 +12,7 @@ mod tests;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Scope {
+	ancestors: Box<[Id]>,
 	inherited: bool,
 	nodes: usize,
 	read: bool,
@@ -26,21 +27,37 @@ pub(super) struct Releases {
 }
 
 #[derive(Clone, Copy)]
-enum Change {
+enum Change<'a> {
 	Inherit,
 	Read(bool),
-	Retain { inherited: bool, subtree: bool },
+	Retain {
+		ancestors: &'a [Id],
+		inherited: bool,
+		subtree: bool,
+	},
 }
 
 impl Graph {
-	pub fn retain_push(&mut self, root: &tg::sync::PutRootMessage, subject: &Subject) {
+	pub fn retain_push(
+		&mut self,
+		root: &tg::sync::PutRootMessage,
+		subject: &Subject,
+		ancestors: &[Id],
+	) {
 		self.retain(&root.id);
 		let index = self.nodes.get_index_of(&root.id.clone().into()).unwrap();
 		let change = Change::Retain {
+			ancestors,
 			inherited: false,
 			subtree: root.availability.subtree,
 		};
 		self.update_push(index, subject, change);
+	}
+
+	#[must_use]
+	pub fn push_ancestors(&self, id: &Id, subject: &Subject) -> &[Id] {
+		self.try_push_scope(&id.clone().into(), subject)
+			.map_or(&[], |scope| scope.ancestors.as_ref())
 	}
 
 	#[must_use]
@@ -98,7 +115,7 @@ impl Graph {
 		self.update_push(index, subject, Change::Read(authorized));
 	}
 
-	fn update_push(&mut self, index: usize, subject: &Subject, change: Change) {
+	fn update_push(&mut self, index: usize, subject: &Subject, change: Change<'_>) {
 		let mut stack = vec![(index, change)];
 		while let Some((index, change)) = stack.pop() {
 			let node = self
@@ -117,7 +134,14 @@ impl Graph {
 					scope.read = true;
 					scope.read_subtree |= permission;
 				},
-				Change::Retain { inherited, subtree } => {
+				Change::Retain {
+					ancestors,
+					inherited,
+					subtree,
+				} => {
+					if !ancestors.is_empty() {
+						scope.ancestors = ancestors.into();
+					}
 					scope.nodes += 1;
 					scope.subtrees += usize::from(subtree);
 					scope.inherited |= inherited;
@@ -131,6 +155,7 @@ impl Graph {
 			let inherited = scope.inherited || scope.read_subtree;
 			let change = if !active {
 				Change::Retain {
+					ancestors: &[],
 					inherited,
 					subtree: true,
 				}

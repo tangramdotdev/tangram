@@ -748,7 +748,7 @@ fn spawn_arg(
 		cached: None,
 		checksum: None,
 		command,
-		name: tg::process::Name::default(),
+		name: tg::Name::default(),
 		debug: None,
 		location: None,
 		parent: None,

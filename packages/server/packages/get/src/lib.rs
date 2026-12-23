@@ -101,7 +101,7 @@ impl Component {
 			return Ok(stream.boxed());
 		}
 		let referent_options: tg::referent::Options = options.clone().into();
-		let referent = tg::Referent::new(tg::resolve::Edge::Id(id.clone()), referent_options);
+		let referent = tg::Referent::new(tg::referent::Node::Id(id.clone()), referent_options);
 		let output = tg::resolve::Output { referent };
 		let output = self
 			.try_resolve_apply_get(session, output, options.get.as_deref())
@@ -150,12 +150,13 @@ impl Component {
 							},
 							tg::progress::Event::Output(checkin_output) => {
 								let get = options.get;
-								let id = checkin_output.artifact.node.into();
-								let mut referent_options = checkin_output.artifact.options;
+								let id = checkin_output.artifact.into();
+								let mut referent_options: tg::referent::Options =
+									checkin_output.source.into();
 								referent_options.location =
 									Some(tg::Location::Local(tg::location::Local::default()));
 								let referent =
-									tg::Referent::new(tg::resolve::Edge::Id(id), referent_options);
+									tg::Referent::new(tg::referent::Node::Id(id), referent_options);
 								let output = tg::resolve::Output { referent };
 								let output = component
 									.try_resolve_apply_get(&session, output, get.as_deref())
@@ -178,7 +179,7 @@ impl Component {
 	{
 		let referent_options: tg::referent::Options = options.clone().into();
 		let referent = tg::Referent::new(
-			tg::resolve::Edge::Pointer(pointer.clone()),
+			tg::referent::Node::Pointer(pointer.clone()),
 			referent_options,
 		);
 		let output = tg::resolve::Output { referent };
@@ -236,10 +237,10 @@ impl Component {
 			return Ok(Some(output));
 		};
 		match &output.referent.node {
-			tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Directory => {
+			tg::referent::Node::Id(id) if id.kind() == tg::id::Kind::Directory => {
 				let directory = tg::directory::Id::try_from(id.clone())?;
 				let referent = output.referent.clone().map(|_| directory);
-				let directory = tg::Directory::with_id(referent.node);
+				let directory = tg::Directory::with_referent(referent);
 				let Some(artifact) = directory.try_get_with_instance(session, get).await? else {
 					return Ok(None);
 				};
@@ -247,22 +248,20 @@ impl Component {
 					.store_with_instance(session)
 					.await
 					.map_err(|error| tg::error!(!error, "failed to store the artifact"))?;
-				output.referent.node = tg::resolve::Edge::Id(id.into());
+				output.referent.node = tg::referent::Node::Id(id.into());
 				output.referent.options.clear_location();
+				output.referent.options.ancestors = artifact.state().ancestors();
 				output.referent.options.id = Some(directory.id().into());
 				output.referent.options.path = Some(get.to_owned());
 				Ok(Some(output))
 			},
-			tg::resolve::Edge::Pointer(pointer)
+			tg::referent::Node::Pointer(pointer)
 				if pointer.kind == tg::artifact::Kind::Directory =>
 			{
-				let graph = pointer.graph.clone();
-				let options = tg::referent::Options {
-					location: output.referent.options.location.clone(),
-					..tg::referent::Options::default()
-				};
-				let graph = tg::Referent::new(graph, options);
-				let graph = tg::Graph::with_id(graph.node);
+				let graph = tg::Graph::with_id_and_ancestors(
+					pointer.graph.clone(),
+					&output.referent.options.ancestors,
+				);
 				let directory = tg::Directory::with_pointer(tg::graph::Pointer {
 					graph,
 					index: pointer.index,
@@ -274,10 +273,12 @@ impl Component {
 				let edge = match edge {
 					tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 					tg::graph::Edge::Object(artifact) => {
-						tg::resolve::Edge::Id(artifact.id().into())
+						output.referent.options.ancestors = artifact.state().ancestors();
+						tg::referent::Node::Id(artifact.id().into())
 					},
 					tg::graph::Edge::Pointer(pointer) => {
-						tg::resolve::Edge::Pointer(tg::graph::data::Pointer {
+						output.referent.options.ancestors = pointer.graph.state().ancestors();
+						tg::referent::Node::Pointer(tg::graph::data::Pointer {
 							graph: pointer.graph.id(),
 							index: pointer.index,
 							kind: pointer.kind,
@@ -289,15 +290,15 @@ impl Component {
 				output.referent.options.path = Some(get.to_owned());
 				Ok(Some(output))
 			},
-			tg::resolve::Edge::Pointer(pointer) => {
-				output.referent.node = tg::resolve::Edge::Pointer(pointer.clone());
+			tg::referent::Node::Pointer(pointer) => {
+				output.referent.node = tg::referent::Node::Pointer(pointer.clone());
 				output.referent.options.path = Some(get.to_owned());
 				Ok(Some(output))
 			},
-			tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Process => {
+			tg::referent::Node::Id(id) if id.kind() == tg::id::Kind::Process => {
 				Err(tg::error!("cannot apply a get option to a process"))
 			},
-			tg::resolve::Edge::Id(_) => Err(tg::error!("unexpected reference get option")),
+			tg::referent::Node::Id(_) => Err(tg::error!("unexpected reference get option")),
 		}
 	}
 

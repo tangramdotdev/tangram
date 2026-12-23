@@ -592,9 +592,8 @@ impl Component {
 		tg::error::Data {
 			code: error.code(),
 			message: Some(error.to_string()),
-			source: Some(tg::Referent::new(
+			source: Some(tg::Named::with_node(
 				error.to_data_or_id().map_left(Box::new),
-				tg::referent::Options::default(),
 			)),
 			..Default::default()
 		}

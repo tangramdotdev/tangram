@@ -33,20 +33,8 @@ let lock = {
 		{
 			kind: "file",
 			dependencies: {
-				"a/^1": {
-					node: null,
-					options: {
-						id: $a_id,
-						tag: "a/1.0.0"
-					}
-				}
-				"b/^1": {
-					node: null,
-					options: {
-						id: $b_id,
-						tag: "b/1.0.0"
-					}
-				}
+				"a/^1": $'?id=($a_id)&tag=a/1.0.0'
+				"b/^1": $'?id=($b_id)&tag=b/1.0.0'
 			}
 			module: "typescript"
 		},

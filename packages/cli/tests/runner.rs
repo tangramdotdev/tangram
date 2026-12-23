@@ -177,7 +177,7 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 		lease: tg::process::Lease::new(),
 		leases: Vec::new(),
 		link_parent: false,
-		name: tg::process::Name::default(),
+		name: tg::Name::default(),
 		open: Vec::new(),
 		owner: data.owner,
 		parent: None,
@@ -863,7 +863,9 @@ async fn lazy_runner_push_extends_an_initial_node_root() -> tg::Result<()> {
 		get: vec![tg::sync::Root {
 			availability: tg::Availability::Object(root.availability.clone()),
 			principal: Some(principal.clone()),
-			..tg::sync::Root::new(tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
+			..tg::sync::Root::new(tg::node::Arg::with_node(tg::Selector::Id(
+				id.clone().into(),
+			)))
 		}],
 		runner: Some(runner),
 		..Default::default()

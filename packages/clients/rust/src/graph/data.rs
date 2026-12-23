@@ -215,7 +215,6 @@ pub struct File {
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub contents: Option<tg::blob::Id>,
 
-	#[serde_as(as = "BTreeMap<_, Option<PickFirst<(_, DisplayFromStr)>>>")]
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "BTreeMap::is_empty")]
 	pub dependencies: BTreeMap<tg::Reference, Option<Dependency>>,
@@ -338,12 +337,11 @@ pub struct Pointer {
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde::Deserialize,
-	serde::Serialize,
+	serde_with::DeserializeFromStr,
+	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(transparent)]
 #[tangram_serialize(transparent)]
 pub struct Dependency(pub tg::Referent<Option<Edge<tg::object::Id>>>);
 
@@ -356,45 +354,8 @@ impl Dependency {
 			.as_ref()
 			.map_or_else(String::new, ToString::to_string);
 		let mut builder = Uri::builder().path(&path);
-		let mut query = Vec::new();
-		if let Some(id) = &self.0.options.id {
-			let id = id.to_string();
-			let id = tangram_uri::encode_query_value(&id);
-			let id = format!("id={id}");
-			query.push(id);
-		}
-		if let Some(location) = &self.0.options.location {
-			let location = location.to_string();
-			let location = tangram_uri::encode_query_value(&location);
-			let location = format!("location={location}");
-			query.push(location);
-		}
-		if let Some(name) = &self.0.options.name {
-			let name = tangram_uri::encode_query_value(name);
-			let name = format!("name={name}");
-			query.push(name);
-		}
-		if let Some(path) = &self.0.options.path {
-			let path = path.to_string_lossy();
-			let path = tangram_uri::encode_query_value(&path);
-			let path = format!("path={path}");
-			query.push(path);
-		}
-		if let Some(store) = &self.0.options.store {
-			let store = store.to_string();
-			let store = tangram_uri::encode_query_value(&store);
-			let store = format!("store={store}");
-			query.push(store);
-		}
-		if let Some(tag) = &self.0.options.tag {
-			let tag = tag.to_string();
-			let tag = tangram_uri::encode_query_value(&tag);
-			let tag = format!("tag={tag}");
-			query.push(tag);
-		}
-		if !query.is_empty() {
-			let query = query.join("&");
-			builder = builder.query_raw(&query);
+		if self.0.options != tg::referent::Options::default() {
+			builder = builder.query_params_unbounded(&self.0.options).unwrap();
 		}
 		builder.build().unwrap()
 	}
@@ -409,57 +370,18 @@ impl Dependency {
 					.map_err(|_| tg::error!("failed to parse the node"))?,
 			)
 		};
-		let mut options = tg::referent::Options::default();
-		if let Some(query) = uri.query_raw() {
-			for param in query.split('&') {
-				if let Some((key, value)) = param.split_once('=') {
-					let value = tangram_uri::decode_query_value(value)
-						.map_err(|_| tg::error!("failed to decode the value"))?;
-					match key {
-						"id" => {
-							options.id.replace(
-								value
-									.parse()
-									.map_err(|_| tg::error!("failed to parse the id"))?,
-							);
-						},
-						"location" => {
-							options.location.replace(
-								value
-									.parse()
-									.map_err(|_| tg::error!("failed to parse the location"))?,
-							);
-						},
-						"name" => {
-							options.name.replace(value.into_owned());
-						},
-						"path" => {
-							options.path.replace(value.into_owned().into());
-						},
-						"store" => {
-							options.store.replace(
-								value
-									.parse()
-									.map_err(|_| tg::error!("failed to parse the store"))?,
-							);
-						},
-						"tag" => {
-							options.tag.replace(
-								value
-									.parse()
-									.map_err(|_| tg::error!("failed to parse the tag"))?,
-							);
-						},
-						_ => {},
-					}
-				}
-			}
-		}
+		let options = uri
+			.query_raw()
+			.map(serde_qs::from_str::<tg::referent::Options>)
+			.transpose()
+			.map_err(|error| tg::error!(!error, "failed to deserialize the dependency options"))?
+			.unwrap_or_default();
 		Ok(Self(tg::Referent { node, options }))
 	}
 
 	#[must_use]
 	pub fn without_location(mut self) -> Self {
+		self.0.options.ancestors.clear();
 		self.0.options.clear_location();
 
 		self
@@ -502,7 +424,10 @@ impl File {
 			.dependencies
 			.into_iter()
 			.map(|(reference, dependency)| {
-				(reference, dependency.map(Dependency::without_location))
+				(
+					reference.without_ancestors(),
+					dependency.map(Dependency::without_location),
+				)
 			})
 			.collect();
 

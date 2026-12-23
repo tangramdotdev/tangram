@@ -94,7 +94,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let mut nodes = Vec::with_capacity(referents.len());
 	for referent in referents {
 		let node = referent.try_map(|node| match node {
-			tg::resolve::Edge::Id(id)
+			tg::referent::Node::Id(id)
 				if tg::artifact::Id::try_from(id.clone()).is_ok()
 					|| matches!(
 						id.kind(),
@@ -106,15 +106,15 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			{
 				Ok(id)
 			},
-			tg::resolve::Edge::Id(id) if id.kind().is_object() => {
+			tg::referent::Node::Id(id) if id.kind().is_object() => {
 				Err(tg::error!("expected an artifact"))
 			},
-			tg::resolve::Edge::Id(id) => {
+			tg::referent::Node::Id(id) => {
 				Err(tg::error!(kind = %id.kind(), "expected an object ID"))
 			},
-			tg::resolve::Edge::Pointer(_) => Err(tg::error!("cannot check out a graph pointer")),
+			tg::referent::Node::Pointer(_) => Err(tg::error!("cannot check out a graph pointer")),
 		})?;
-		nodes.push(node);
+		nodes.push(tg::checkout::node(node)?);
 	}
 	let external_artifact = path.as_ref().and_then(|_| {
 		nodes

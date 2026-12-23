@@ -33,7 +33,7 @@ struct IndexProcessControlArg {
 	assign: bool,
 	boot: u64,
 	data: tg::process::Data,
-	name: tg::process::Name,
+	name: tg::Name,
 	parent: Option<tg::process::Id>,
 	public: bool,
 	sandbox: Option<tg::process::control::SandboxCreate>,
@@ -587,7 +587,7 @@ impl Component {
 			let destination = id.clone().into();
 			let roots = command_objects
 				.into_iter()
-				.map(|root| tg::Referent::with_node(root.into()));
+				.map(|root| tg::node::Arg::with_node(root.into()));
 			let source = tg::Principal::Process(parent.clone());
 			let command_captures = session
 				.server
@@ -811,9 +811,8 @@ impl Component {
 				let error = tg::error::Data {
 					code: error.code(),
 					message: Some(error.to_string()),
-					source: Some(tg::Referent::new(
+					source: Some(tg::Named::with_node(
 						error.to_data_or_id().map_left(Box::new),
-						tg::referent::Options::default(),
 					)),
 					..Default::default()
 				};

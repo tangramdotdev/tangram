@@ -86,7 +86,7 @@ impl Component {
 		Ok(())
 	}
 
-	fn finished_process_objects(data: &tg::process::Data) -> Vec<tg::Referent<tg::object::Id>> {
+	fn finished_process_objects(data: &tg::process::Data) -> Vec<tg::node::Arg<tg::object::Id>> {
 		let mut objects = BTreeSet::from_iter(data.command.objects());
 		if let Some(error) = &data.error {
 			match error {
@@ -102,7 +102,7 @@ impl Component {
 		if let Some(output) = &data.output {
 			output.children(&mut objects);
 		}
-		objects.into_iter().map(tg::Referent::with_node).collect()
+		objects.into_iter().map(tg::node::Arg::with_node).collect()
 	}
 
 	pub(crate) async fn put_process_local_inner(
@@ -195,7 +195,7 @@ impl Component {
 			location,
 			log: log_object,
 			metadata: tg::process::Metadata::default(),
-			name: tg::process::Name::default(),
+			name: tg::Name::default(),
 			output: Some(output_objects.into()),
 			parent: None,
 			permissions: Vec::new(),

@@ -257,6 +257,11 @@ export def "referent node" [value?: string] {
 	$value | str trim | split row '?' | first
 }
 
+# Read a named option from a referent URI.
+export def "referent option" [name: string] {
+    $in | split row '?' | last | url split-query | where key == $name | get 0.value
+}
+
 # Decode the length-prefixed JSON header before reading the SSE stream.
 export def "stream header" [] {
 	let bytes = $in | into binary

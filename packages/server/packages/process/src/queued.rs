@@ -43,7 +43,7 @@ impl Component {
 			let name = process.name.clone();
 			(account, name)
 		} else {
-			(None, tg::process::Name::default())
+			(None, tg::Name::default())
 		};
 
 		// Create the record.
@@ -105,7 +105,7 @@ impl Component {
 			.command
 			.objects()
 			.into_iter()
-			.map(|root| tg::Referent::with_node(root.into()))
+			.map(|root| tg::node::Arg::with_node(root.into()))
 			.collect();
 		let captures = session
 			.server

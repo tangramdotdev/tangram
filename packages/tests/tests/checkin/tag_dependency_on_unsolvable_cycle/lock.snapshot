@@ -9,17 +9,7 @@
     {
       "kind": "file",
       "dependencies": {
-        "cycle": {
-          "node": {
-            "graph": "gph_01yn2z27jw710h3fzbwmarga4d96heydkqfd3pkq9399yw7gywyqr0",
-            "index": 0,
-            "kind": "file"
-          },
-          "options": {
-            "id": "fil_019rj5q7d3j577sbpde9tx9hmd0wtkydzhvzssm5tdeez9h37z74z0",
-            "tag": "cycle"
-          }
-        }
+        "cycle": "graph=gph_01yn2z27jw710h3fzbwmarga4d96heydkqfd3pkq9399yw7gywyqr0&index=0&kind=file?id=fil_019rj5q7d3j577sbpde9tx9hmd0wtkydzhvzssm5tdeez9h37z74z0&tag=cycle"
       },
       "module": "typescript"
     }

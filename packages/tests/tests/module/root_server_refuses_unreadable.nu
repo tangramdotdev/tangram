@@ -18,17 +18,17 @@ mkdir ($path | path join 'dependency')
 'export default 42;' | save ($path | path join 'dependency' 'tangram.ts')
 
 # Load and resolve as the user.
-let load = { module: { kind: 'typescript', referent: { node: $module } } } | to json --raw
+let load = { module: { kind: 'typescript', referent: $module } } | to json --raw
 let resolve = {
 	import: { reference: './dependency' }
-	referrer: { kind: 'typescript', referent: { node: $module } }
+	referrer: { kind: 'typescript', referent: $module }
 } | to json --raw
 let output = http post --full --allow-errors --headers $headers --unix-socket $socket 'http://localhost/modules/load' $load
 assert equal $output.status 200
 assert ($output.body.text | str contains 'export default dependency;')
 let output = http post --full --allow-errors --headers $headers --unix-socket $socket 'http://localhost/modules/resolve' $resolve
 assert equal $output.status 200
-assert equal $output.body.module.referent.node ($path | path join 'dependency' 'tangram.ts')
+assert equal ($output.body.module.referent | referent node) ($path | path join 'dependency' 'tangram.ts')
 
 # Make the module readable only by root, and the dependency's directory searchable only by root.
 sudo -n sh -c 'chown root:root "$1" "$2" && chmod 600 "$1" && chmod 700 "$2"' sh $module ($path | path join 'dependency')
@@ -42,7 +42,7 @@ assert ($output.status != 200) 'the resolve should be refused'
 assert ($output.body | to json | str contains 'Permission denied')
 let check = {
 	modules: [
-		{ kind: 'typescript', referent: { node: ($path | path join 'dependency' 'tangram.ts') } }
+		{ kind: 'typescript', referent: ($path | path join 'dependency' 'tangram.ts') }
 	]
 } | to json --raw
 let output = http post --full --allow-errors --headers $headers --unix-socket $socket 'http://localhost/check' $check

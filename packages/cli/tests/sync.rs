@@ -90,7 +90,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	let id = tg::object::Id::from(tg::blob::Id::new(&bytes));
 	let selector = tg::Selector::Id(id.clone().into());
 	let arg = tg::sync::Arg {
-		get: vec![tg::sync::Root::new(tg::Referent::with_node(
+		get: vec![tg::sync::Root::new(tg::node::Arg::with_node(
 			selector.clone(),
 		))],
 		..Default::default()
@@ -219,7 +219,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 			.await?;
 		// Bob cannot send the blob and relies on Alice's permission from the previous connection.
 		if matches!(scenario, Scenario::Missing) {
-			let get = tg::sync::Root::new(tg::Referent::with_node(selector));
+			let get = tg::sync::Root::new(tg::node::Arg::with_node(selector));
 
 			let arg = tg::sync::Arg {
 				get: vec![get],
@@ -345,7 +345,7 @@ async fn a_later_root_shares_a_missing_object_after_a_grant() -> tg::Result<()> 
 	// Request the private blob as Bob.
 	let selector = tg::Selector::Id(blob.node.clone().into());
 	let arg = tg::sync::Arg {
-		get: vec![tg::sync::Root::new(tg::Referent::with_node(selector))],
+		get: vec![tg::sync::Root::new(tg::node::Arg::with_node(selector))],
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();

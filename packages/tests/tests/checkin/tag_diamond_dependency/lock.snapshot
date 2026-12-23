@@ -9,20 +9,8 @@
     {
       "kind": "file",
       "dependencies": {
-        "b": {
-          "node": 2,
-          "options": {
-            "id": "dir_01s44f35jhpyqw7230nx3516c4c2gc0g81bz1j6ma4pwrs26k5bnmg",
-            "tag": "b"
-          }
-        },
-        "c": {
-          "node": 3,
-          "options": {
-            "id": "dir_01wsgvxgxbxs90q4xywdsknwkr97ydxmn51snwfbk08da8h9ty2ga0",
-            "tag": "c"
-          }
-        }
+        "b": "2?id=dir_01s44f35jhpyqw7230nx3516c4c2gc0g81bz1j6ma4pwrs26k5bnmg&tag=b",
+        "c": "3?id=dir_01wsgvxgxbxs90q4xywdsknwkr97ydxmn51snwfbk08da8h9ty2ga0&tag=c"
       },
       "module": "typescript"
     },
@@ -41,26 +29,14 @@
     {
       "kind": "file",
       "dependencies": {
-        "d/^1": {
-          "node": null,
-          "options": {
-            "id": "dir_01ddxekg6c3y615q2yw10gn273006qt6m34f7eh9cwrg5h21ptre30",
-            "tag": "d/1.1.0"
-          }
-        }
+        "d/^1": "?id=dir_01ddxekg6c3y615q2yw10gn273006qt6m34f7eh9cwrg5h21ptre30&tag=d/1.1.0"
       },
       "module": "typescript"
     },
     {
       "kind": "file",
       "dependencies": {
-        "d/^1.0": {
-          "node": null,
-          "options": {
-            "id": "dir_01ddxekg6c3y615q2yw10gn273006qt6m34f7eh9cwrg5h21ptre30",
-            "tag": "d/1.1.0"
-          }
-        }
+        "d/^1.0": "?id=dir_01ddxekg6c3y615q2yw10gn273006qt6m34f7eh9cwrg5h21ptre30&tag=d/1.1.0"
       },
       "module": "typescript"
     }

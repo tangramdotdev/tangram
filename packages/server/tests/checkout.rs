@@ -75,7 +75,7 @@ async fn checkout(external: bool) -> tg::Result<()> {
 				extension: None,
 				force: false,
 				lock: None,
-				nodes: vec![tg::Referent::with_node(id.into())],
+				nodes: vec![tg::node::Arg::with_node(id.into())],
 				path,
 			};
 			let path = tg::checkout::checkout_one_with_instance(&session, arg).await?;

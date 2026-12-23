@@ -65,6 +65,7 @@ impl Import {
 			.transpose()?;
 
 		let options = tg::reference::Options {
+			ancestors: reference.options().ancestors.clone(),
 			follow: reference.options().follow,
 			get: get.or(reference.options().get.clone()),
 			id: id.or(reference.options().id.clone()),

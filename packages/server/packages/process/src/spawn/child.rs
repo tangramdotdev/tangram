@@ -10,7 +10,7 @@ pub(super) struct AddProcessChildArg<'a> {
 	pub lease: Option<&'a tg::process::Lease>,
 	pub linked: bool,
 	pub location: Option<&'a tg::Location>,
-	pub name: &'a tg::process::Name,
+	pub name: &'a tg::Name,
 	pub outcome: Option<&'a tg::process::outcome::Data>,
 	pub parent: &'a tg::process::Id,
 }
@@ -34,9 +34,8 @@ impl Component {
 		let parent = arg.parent.clone();
 		let data = tg::process::data::Child {
 			cached: arg.cached,
-			id: child.clone(),
 			location: arg.location.cloned(),
-			name: arg.name.clone(),
+			process: tg::Named::new(child.clone(), arg.name.clone()),
 		};
 		let Some(parent_sandbox) = session
 			.server
@@ -142,7 +141,7 @@ impl Component {
 			(None, None)
 		};
 		let now = session.server.clock.unix_timestamp();
-		let child_id = &child.id;
+		let child_id = &child.process.node;
 		let parent_arg = parent_data
 			.map(|parent_data| -> tg::Result<_> {
 				let IndexProcessChildParent {
@@ -166,7 +165,7 @@ impl Component {
 					location: Some(location),
 					log: None,
 					metadata: tg::process::Metadata::default(),
-					name: tg::process::Name::default(),
+					name: tg::Name::default(),
 					output: None,
 					parent: None,
 					permissions: Vec::new(),
@@ -200,7 +199,7 @@ impl Component {
 			location: child.location.clone(),
 			log: None,
 			metadata: tg::process::Metadata::default(),
-			name: child.name.clone(),
+			name: child.process.name.clone(),
 			output: output_objects,
 			parent: Some(parent.clone()),
 			permissions: Vec::new(),

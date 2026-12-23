@@ -11,7 +11,7 @@ pub struct Error {
 	pub kind: Option<tg::error::Kind>,
 	pub location: Option<tg::error::Location>,
 	pub message: Option<String>,
-	pub source: Option<tg::Referent<tg::Either<Box<tg::error::Object>, Box<tg::Error>>>>,
+	pub source: Option<tg::Named<tg::Either<Box<tg::error::Object>, Box<tg::Error>>>>,
 	pub stack: Option<Vec<tg::error::Location>>,
 	pub values: BTreeMap<String, String>,
 }
@@ -81,7 +81,7 @@ impl Error {
 			},
 			None => tg::Either::Right(Box::new(source)),
 		};
-		let source = tg::Referent::with_node(node);
+		let source = tg::Named::with_node(node);
 		self.source.replace(source);
 	}
 

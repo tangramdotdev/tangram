@@ -52,7 +52,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: tg::checkout::Arg,
-		artifact: tg::Referent<tg::artifact::Id>,
+		artifact: tg::node::Arg<tg::artifact::Id>,
 	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::checkout::Output>>> + Send + use<>,
 	> {
@@ -141,7 +141,7 @@ impl Component {
 	pub(crate) async fn checkout_ensure_available(
 		&self,
 		session: &Session,
-		artifact: &tg::Referent<tg::artifact::Id>,
+		artifact: &tg::node::Arg<tg::artifact::Id>,
 		progress: &tg::progress::Handle<tg::checkout::Output>,
 	) -> tg::Result<()> {
 		let permissions = tg::authorization::permission::Set::Object(

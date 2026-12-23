@@ -67,7 +67,6 @@ pub struct Args {
 
 tangram_cli_core::columns!(
 	id, builds, path, tag;
-	aliases: &[("id", "/referent/node")],
 	rows: tangram_cli_core::print::selection::Rows::Flatten
 );
 
@@ -127,8 +126,9 @@ enum Step {
 struct Item {
 	#[serde(skip_serializing_if = "Vec::is_empty")]
 	builds: Vec<Build>,
-	referent: tg::Referent<tg::object::Id>,
+	id: tg::object::Id,
 	path: Option<PathBuf>,
+	referent: tg::Referent<tg::object::Id>,
 	tag: tg::Specifier,
 }
 
@@ -159,8 +159,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		let output = tg::checkin::checkin_with_instance(&client, arg).await.map_err(
 			|error| tg::error!(!error, path = %absolute_path.display(), "failed to check in the root package"),
 		)?;
-		let artifact = tg::Artifact::with_id(output.artifact.node.clone());
-		let mut options = output.artifact.options;
+		let artifact = tg::Artifact::with_id(output.artifact);
+		let mut options: tg::referent::Options = output.source.into();
 		if options.id.is_none() {
 			options.path = Some(path.clone());
 		}
@@ -238,7 +238,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 					let builds = Cell::structured(&item.builds, pretty)?;
 					table.push(Row::new([
 						Cell::text(&item.tag),
-						Cell::id(&item.referent.node),
+						Cell::id(&item.id),
 						item.path
 							.as_ref()
 							.map_or_else(Cell::empty, |path| Cell::text(path.display())),
@@ -273,7 +273,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let mut tags = state
 		.tags
 		.into_iter()
-		.map(|(tag, node)| (tag, node.node))
+		.map(|(tag, node)| (tag, tg::node::Arg::from(node).map(Into::into)))
 		.collect::<Vec<_>>();
 
 	// Execute the plan.
@@ -291,10 +291,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 				} else {
 					referent
 				};
-				let id = node.node.clone();
-
+				let target = tg::node::Arg::from(node.clone()).map(tg::tag::data::Target::from);
 				items.push(node);
-				tags.push((tag.clone(), id.clone()));
+				tags.push((tag.clone(), target.clone()));
 				let arg = tg::tag::put::Arg {
 					ancestors: tg::node::Ancestors {
 						create: true,
@@ -304,7 +303,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 					location: None,
 					public: args.public,
 					specifier: tag.clone(),
-					target: id.into(),
+					target,
 				};
 				client
 					.put_tag(arg)
@@ -319,7 +318,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 						.clone()
 						.ok_or_else(|| tg::error!("cycle items must have paths"))?;
 					let checked_in = publish_checkin(&client, path, false).await?;
-					let id = checked_in.node;
+					let target = tg::node::Arg::from(checked_in).map(Into::into);
 					let arg = tg::tag::put::Arg {
 						ancestors: tg::node::Ancestors {
 							create: true,
@@ -329,7 +328,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 						location: None,
 						public: false,
 						specifier: item.tag.clone(),
-						target: id.into(),
+						target,
 					};
 					client.put_tag(arg).await.map_err(
 						|error| tg::error!(!error, tag = %item.tag, "failed to put local tag"),
@@ -340,10 +339,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 					let Item { path, tag, .. } = item;
 					let path = path.ok_or_else(|| tg::error!("cycle items must have paths"))?;
 					let node = publish_checkin(&client, path, true).await?;
-					let id = node.node.clone();
-
+					let target = tg::node::Arg::from(node.clone()).map(tg::tag::data::Target::from);
 					items.push(node);
-					tags.push((tag.clone(), id.clone()));
+					tags.push((tag.clone(), target.clone()));
 					let arg = tg::tag::put::Arg {
 						ancestors: tg::node::Ancestors {
 							create: true,
@@ -353,7 +351,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 						location: None,
 						public: args.public,
 						specifier: tag.clone(),
-						target: id.into(),
+						target,
 					};
 					client.put_tag(arg).await.map_err(
 						|error| tg::error!(!error, tag = %tag, "failed to put local tag"),
@@ -379,7 +377,10 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let arg = tg::push::Arg {
 		destination: Some(location.clone()),
 		force: args.force,
-		nodes: items.into_iter().map(|node| node.map(Into::into)).collect(),
+		nodes: items
+			.into_iter()
+			.map(|node| node.map(tg::Id::from).into())
+			.collect(),
 		metadata: false,
 		process_error_objects: true,
 		process_output_objects: true,
@@ -399,10 +400,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	// Put tags on the remote.
 	let tags = tags
 		.into_iter()
-		.map(|(tag, node)| tg::tag::batch::Item {
-			target: node.into(),
-			specifier: tag,
-		})
+		.map(|(specifier, target)| tg::tag::batch::Item { specifier, target })
 		.collect::<Vec<_>>();
 	let arg = tg::tag::batch::Arg {
 		force: args.force,
@@ -416,7 +414,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, "failed to publish tags to remote"))?;
 	for item in &tags {
-		let message = format!("tagged {} {:?}", item.specifier, item.target);
+		let message = format!("tagged {} {:?}", item.specifier, item.target.node);
 		cli.print_info_message(&message);
 	}
 
@@ -458,7 +456,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		match result {
 			Ok(process) => {
 				build_tags.push((build.tag.clone(), process.node.clone()));
-				processes.push(process.map(Into::into));
+				processes.push(process.map(tg::Id::from).into());
 			},
 			Err(error) => {
 				let message = format!(
@@ -507,7 +505,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.into_iter()
 		.map(|(tag, process)| tg::tag::batch::Item {
 			specifier: tag,
-			target: process.into(),
+			target: tg::node::Arg::with_node(process.into()),
 		})
 		.collect::<Vec<_>>();
 	let arg = tg::tag::batch::Arg {
@@ -522,7 +520,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, "failed to publish the build tags to remote"))?;
 	for item in &tags {
-		let message = format!("tagged {} {:?}", item.specifier, item.target);
+		let message = format!("tagged {} {:?}", item.specifier, item.target.node);
 		cli.print_info_message(&message);
 	}
 
@@ -662,6 +660,7 @@ impl State {
 
 				items.push(Item {
 					builds,
+					id: node.package.node.id(),
 					path,
 					referent: node.package.clone().map(|object| object.id()),
 					tag,
@@ -940,8 +939,8 @@ async fn push_tag_ancestors(
 				.map_err(|error| tg::error!(!error, %ancestor, "failed to get a tag ancestor"))?
 				.referent;
 			let node = referent.try_map(|node| match node {
-				tg::resolve::Edge::Id(id) => Ok(id),
-				tg::resolve::Edge::Pointer(_) => {
+				tg::referent::Node::Id(id) => Ok(id),
+				tg::referent::Node::Pointer(_) => {
 					Err(tg::error!(%ancestor, "expected a tag ancestor id"))
 				},
 			})?;
@@ -950,7 +949,7 @@ async fn push_tag_ancestors(
 		let arg = tg::push::Arg {
 			destination: Some(destination.clone()),
 			force,
-			nodes: items,
+			nodes: items.into_iter().map(Into::into).collect(),
 			source: Some(tg::Location::Local(tg::location::Local::default())),
 			tag_targets: false,
 			..Default::default()
@@ -1484,7 +1483,7 @@ async fn publish_build_wait(
 		location: None,
 		public,
 		specifier: build.tag.clone(),
-		target: process.node.clone().into(),
+		target: tg::node::Arg::with_node(process.node.clone().into()),
 	};
 	client
 		.put_tag(arg)
@@ -1500,11 +1499,7 @@ async fn publish_path(
 ) -> tg::Result<PathBuf> {
 	// Resolve the artifact-relative path through its root.
 	let path = if let Some(id) = &options.id {
-		let root_options = tg::referent::Options {
-			location: options.location.clone(),
-			..Default::default()
-		};
-		let node = tg::Referent::new(id.clone().into(), root_options);
+		let node = tg::checkout::artifact(id.clone().try_into()?, options);
 		let arg = tg::checkout::Arg {
 			dependencies: true,
 			extension: None,
@@ -1555,6 +1550,6 @@ async fn publish_checkin(
 	let output = tg::checkin::checkin_with_instance(client, args)
 		.await
 		.map_err(|error| tg::error!(!error, path = %path_display, "failed to checkin"))?;
-	let node = output.artifact.map(Into::into);
+	let node = tg::Referent::new(output.artifact.into(), output.source.into());
 	Ok(node)
 }

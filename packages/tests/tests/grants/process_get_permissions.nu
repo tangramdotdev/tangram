@@ -27,7 +27,7 @@ let child = 'pcs_00081061050r3gg28a1c60t3gf20'
 let parent = 'pcs_00081061050r3gg28a1c60t3gf40'
 let data = { children: [], command: $command, error: $error, created_at: 0, exit: 0, finished_at: 1, host: 'x86_64-linux', log: $log, output: { kind: object, value: $output }, status: finished }
 put-process $socket $root $child $data
-put-process $socket $root $parent ($data | upsert children [{ cached: false, id: $child }])
+put-process $socket $root $parent ($data | upsert children [{ cached: false, process: { node: $child } }])
 for permission in [process_node process_node_command_objects process_node_output_objects] {
 	tg --token $root grant $reader.user.id $permission $parent | ignore
 }

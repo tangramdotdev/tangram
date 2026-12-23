@@ -874,7 +874,7 @@ mod tests {
 			lease: tg::process::Lease::new(),
 			leases: Vec::new(),
 			link_parent: false,
-			name: tg::process::Name::default(),
+			name: tg::Name::default(),
 			open: Vec::new(),
 			owner: tg::Principal::Root,
 			parent: None,

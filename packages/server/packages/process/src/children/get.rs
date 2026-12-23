@@ -308,7 +308,7 @@ impl Component {
 		arg: tg::process::children::get::Arg,
 		exhaustive: bool,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);

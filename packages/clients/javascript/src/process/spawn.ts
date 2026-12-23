@@ -397,7 +397,7 @@ export let waitUnsandboxed = async (
 					throw new Error("stream ended without output");
 				}
 				await tg.host.remove(outputPath);
-				let artifact = tg.Artifact.withId(output.artifact.node);
+				let artifact = tg.Artifact.withId(output.artifact);
 				outcome_.output = artifact;
 			}
 		}
@@ -713,13 +713,20 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 async function checkoutArtifacts(
 	command: tg.Command.Object,
 ): Promise<Map<tg.Artifact.Id, string>> {
-	let artifacts = new Set<tg.Artifact.Id>();
+	let artifacts = new Map<tg.Artifact.Id, Array<tg.Object.Id>>();
 	for (let object of tg.Command.Object.children(command)) {
-		if (tg.Artifact.is(object)) artifacts.add(object.id);
+		if (!tg.Artifact.is(object)) continue;
+		let ancestors = object.state.ancestors;
+		if (!artifacts.has(object.id) || ancestors.length > 0) {
+			artifacts.set(object.id, ancestors);
+		}
 	}
 	let output = new Map<tg.Artifact.Id, string>();
 	if (artifacts.size > 0) {
-		let nodes = [...artifacts].map((node) => ({ node }));
+		let nodes = [...artifacts].map(([node, ancestors]) => ({
+			node,
+			ancestors,
+		}));
 		let stream = await tg.client.checkout({
 			dependencies: true,
 			force: false,
@@ -729,12 +736,12 @@ async function checkoutArtifacts(
 		if (event === null) {
 			throw new Error("stream ended without output");
 		}
-		for (let [index, referent] of nodes.entries()) {
+		for (let [index, { node }] of nodes.entries()) {
 			let path = event.paths[index];
 			if (path === undefined) {
 				throw new Error("checkout returned no paths");
 			}
-			output.set(referent.node, path);
+			output.set(node, path);
 		}
 	}
 	return output;

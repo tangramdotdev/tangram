@@ -42,6 +42,6 @@ for id in [$first $second] {
 let graph = tg --token $root put 'tg.graph({ "nodes": [{ "kind": "file", "contents": tg.blob("export default () => 1;") }] })' | referent node
 tg --token $root grant $alice.user.id object_subtree $graph | ignore
 tg --token $root index
-let module = { kind: typescript, referent: { node: $'graph=($graph)&index=0&kind=file', options: {} } }
+let module = { kind: typescript, referent: $'graph=($graph)&index=0&kind=file' }
 let loaded = http post --max-time 10sec --content-type application/json --headers { Authorization: $'Bearer ($alice.token)' } --unix-socket $socket http://localhost/modules/load ({ module: $module } | to json --raw)
 assert equal $loaded.text 'export default () => 1;'

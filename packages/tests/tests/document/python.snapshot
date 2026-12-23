@@ -693,31 +693,15 @@
   "modules": [
     {
       "kind": "python",
-      "referent": {
-        "node": "graph=gph_01zab7rpxwme7ferj9kmtkd3p0mn3km3mgmm0k7h6vxwr3vxv46b2g&index=1&kind=file",
-        "options": {
-          "location": "local",
-          "path": "tangram.py"
-        }
-      }
+      "referent": "graph=gph_01zab7rpxwme7ferj9kmtkd3p0mn3km3mgmm0k7h6vxwr3vxv46b2g&index=1&kind=file?location=local&path=tangram.py"
     },
     {
       "kind": "python",
-      "referent": {
-        "node": "graph=gph_01zab7rpxwme7ferj9kmtkd3p0mn3km3mgmm0k7h6vxwr3vxv46b2g&index=2&kind=file",
-        "options": {
-          "path": "shapes.tg.py"
-        }
-      }
+      "referent": "graph=gph_01zab7rpxwme7ferj9kmtkd3p0mn3km3mgmm0k7h6vxwr3vxv46b2g&index=2&kind=file?path=shapes.tg.py"
     },
     {
       "kind": "python",
-      "referent": {
-        "node": "graph=gph_01zab7rpxwme7ferj9kmtkd3p0mn3km3mgmm0k7h6vxwr3vxv46b2g&index=0&kind=file",
-        "options": {
-          "path": "helpers.tg.py"
-        }
-      }
+      "referent": "graph=gph_01zab7rpxwme7ferj9kmtkd3p0mn3km3mgmm0k7h6vxwr3vxv46b2g&index=0&kind=file?path=helpers.tg.py"
     }
   ]
 }

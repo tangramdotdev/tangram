@@ -13,7 +13,7 @@ test("cached children retain their ancestors for blob reads", async () => {
 	};
 	let reads: Array<Array<string>> = [];
 	client.read = async (arg) => {
-		reads.push(arg.ancestors ?? []);
+		reads.push(typeof arg.blob === "string" ? [] : (arg.blob.ancestors ?? []));
 		return new Uint8Array();
 	};
 	let root = tg.Blob.withId("blb_root");
@@ -46,7 +46,7 @@ test("graph ancestors include the branch and leaf without the file pointer", asy
 	};
 	let reads: Array<Array<string>> = [];
 	client.read = async (arg) => {
-		reads.push(arg.ancestors ?? []);
+		reads.push(typeof arg.blob === "string" ? [] : (arg.blob.ancestors ?? []));
 		return new Uint8Array();
 	};
 	let file = await tg.Graph.withId("gph_root").get(0, client);
@@ -66,4 +66,42 @@ test("a regenerated module object sends its ancestors on the next load", async (
 	};
 	await object.children(client);
 	assert.equal(object.id, "blb_leaf");
+});
+
+test("module paths survive URI conversion without changing stored identity", () => {
+	let id = "fil_leaf";
+	let referent =
+		id + "?ancestors[0]=dir_root&ancestors[1]=gph_parent&path=leaf.ts";
+	let module = tg.Module.fromData({ kind: "typescript", referent });
+	assert.deepEqual(tg.Module.children(module)[0]!.state.ancestors, [
+		"dir_root",
+		"gph_parent",
+	]);
+	assert.equal(tg.Module.toData(module).referent, referent);
+	assert.equal(
+		tg.Module.Data.withoutLocation(tg.Module.toData(module)).referent,
+		id + "?path=leaf.ts",
+	);
+	let reference = tg.Reference.fromDataString(referent, (node) => node);
+	assert.equal(
+		tg.Reference.toDataString(reference, (node) => node),
+		referent,
+	);
+	assert.equal(tg.Reference.withoutAncestors(referent), id + "?path=leaf.ts");
+});
+
+test("module paths escape literal URI delimiters and percent signs", () => {
+	let path = "./a%20?b#c.ts";
+	let encoded = "./a%2520%3Fb%23c.ts";
+	let module = new tg.Module({ kind: "typescript", referent: { node: path } });
+	assert.equal(tg.Module.toData(module).referent, encoded);
+	assert.equal(
+		tg.Module.fromDataString(tg.Module.toDataString(module)).referent.node,
+		path,
+	);
+	assert.equal(
+		tg.Reference.toDataString({ node: path }, (node) => node),
+		encoded,
+	);
+	assert.equal(tg.Reference.fromDataString(encoded, (node) => node).node, path);
 });

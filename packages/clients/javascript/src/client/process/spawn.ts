@@ -10,7 +10,7 @@ export namespace Spawn {
 		command: tg.Process.Spawn.CommandArg | tg.Command.Id;
 		debug?: tg.Process.Debug | null;
 		location?: tg.Location.Arg | null;
-		name?: tg.Process.Name;
+		name?: tg.Name;
 		parent?: tg.Process.Id | null;
 		public?: boolean;
 		retry?: boolean;

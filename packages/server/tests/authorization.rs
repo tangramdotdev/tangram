@@ -27,7 +27,9 @@ async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Re
 	}
 	let root = |id: &tg::object::Id, principal: &tg::Principal| tg::sync::Root {
 		principal: Some(principal.clone()),
-		..tg::sync::Root::new(tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
+		..tg::sync::Root::new(tg::node::Arg::with_node(tg::Selector::Id(
+			id.clone().into(),
+		)))
 	};
 	let first = root(&private, &alice);
 	let arg = tg::sync::Arg {
@@ -98,7 +100,9 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 	let last = tg::object::Id::from(tg::blob::Id::new(b"last"));
 	let root = |id: &tg::object::Id, principal: &tg::Principal| tg::sync::Root {
 		principal: Some(principal.clone()),
-		..tg::sync::Root::new(tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
+		..tg::sync::Root::new(tg::node::Arg::with_node(tg::Selector::Id(
+			id.clone().into(),
+		)))
 	};
 	let arg = tg::sync::Arg {
 		get: vec![
@@ -193,7 +197,7 @@ async fn mixed_principal_puts_preserve_order_and_isolate_permissions() -> tg::Re
 	}
 	let root = |id: &tg::object::Id, principal: &tg::Principal| tg::sync::Root {
 		principal: Some(principal.clone()),
-		..tg::sync::Root::new(id.clone().into())
+		..tg::sync::Root::new(tg::node::Arg::with_node(id.clone().into()))
 	};
 	let first = root(&private, &alice);
 	let arg = tg::sync::Arg {

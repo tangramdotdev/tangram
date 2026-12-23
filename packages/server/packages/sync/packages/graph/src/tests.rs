@@ -1192,7 +1192,7 @@ fn process_data(
 	let children = children.map(|children| {
 		children
 			.iter()
-			.map(|child| serde_json::json!({"id": child}))
+			.map(|child| serde_json::json!({"process": {"node": child}}))
 			.collect::<Vec<_>>()
 	});
 	serde_json::from_value(serde_json::json!({

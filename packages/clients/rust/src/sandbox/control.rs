@@ -414,7 +414,7 @@ pub struct SpawnProcessClientResponseOutput {
 	pub lease: tg::process::Lease,
 
 	#[tangram_serialize(id = 1)]
-	pub process: tg::Referent<tg::process::Id>,
+	pub process: tg::process::Id,
 }
 
 #[derive(

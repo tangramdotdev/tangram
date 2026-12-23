@@ -65,27 +65,27 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	let client = cli.client().await?;
 	let location = args.locations.get_for_options(&object);
-	let id = object.node;
+	let id = &object.node;
 	let arg = tg::object::get::Arg {
-		ancestors: Vec::new(),
+		ancestors: object.options.ancestors.clone(),
 		availability: args.availability,
 		location: location.clone(),
 		metadata: args.metadata,
 	};
 	let output = client
-		.try_get_object(&id, arg)
+		.try_get_object(id, arg)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the object"))?
 		.ok_or_else(|| tg::error!(%id, "failed to find the object"))?;
 	if args.raw {
 		return Cli::print_raw(&output).await;
 	}
-	print_output(cli, id, output, location, args.print).await
+	print_output(cli, object, output, location, args.print).await
 }
 
 pub async fn print_output(
 	cli: &mut Cli,
-	id: tg::object::Id,
+	object: tg::Referent<tg::object::Id>,
 	output: tg::object::get::Output,
 	location: Option<tg::location::Arg>,
 	options: PrintOptions,
@@ -97,7 +97,7 @@ pub async fn print_output(
 			.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
 		return Ok(());
 	}
-	let object = tg::Object::with_id(id);
+	let object = tg::Object::with_referent(object);
 	object.state().load_output(output)?;
 	let print = print::ValueOptions {
 		blobs: options.blobs,

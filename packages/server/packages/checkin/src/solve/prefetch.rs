@@ -524,7 +524,7 @@ impl Component {
 
 		// Prefetch the first candidate's object.
 		if let Some(target) = output.items.first().and_then(tg::list::Item::target)
-			&& let Some(id) = target.node.as_ref().left()
+			&& let Some(id) = target.as_ref().left()
 		{
 			let options = ObjectOptions::default();
 			self.checkin_solve_get_or_spawn_object_task(session, prefetch, id, options);

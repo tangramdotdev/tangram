@@ -33,12 +33,12 @@ impl Component {
 					.clone()
 					.map(Into::into)
 					.or_else(|| location.clone());
-				let edge = referent.node.clone();
+				let node = tg::node::Arg::from(referent.clone());
 				let resolved = stream::once(future::ok(tg::progress::Event::Resolved(referent)));
 				let session = session.clone();
 				let arg = arg.clone();
 				let get = stream::once(async move {
-					let output = Self::try_get_inner(&session, edge, location, arg).await?;
+					let output = Self::try_get_inner(&session, node, location, arg).await?;
 					Ok(tg::progress::Event::Output(output))
 				});
 				resolved.chain(get).boxed()
@@ -49,17 +49,21 @@ impl Component {
 
 	async fn try_get_inner(
 		session: &Session,
-		edge: tg::resolve::Edge,
+		node: tg::node::Arg<tg::referent::Node>,
 		location: Option<tg::location::Arg>,
 		arg: tg::get::Arg,
 	) -> tg::Result<Option<tg::get::Output>> {
+		let tg::node::Arg {
+			ancestors,
+			node: edge,
+		} = node;
 		let tg::get::Arg {
 			availability,
 			metadata,
 			resolve,
 		} = arg;
 		if (availability || metadata)
-			&& !matches!(&edge, tg::resolve::Edge::Id(id) if id.kind().is_object() || id.kind() == tg::id::Kind::Process)
+			&& !matches!(&edge, tg::referent::Node::Id(id) if id.kind().is_object() || id.kind() == tg::id::Kind::Process)
 		{
 			return Err(tg::error!(
 				argument,
@@ -67,10 +71,10 @@ impl Component {
 			));
 		}
 		let id = match edge {
-			tg::resolve::Edge::Pointer(pointer) => {
+			tg::referent::Node::Pointer(pointer) => {
 				return Ok(Some(tg::get::Output::Pointer(pointer)));
 			},
-			tg::resolve::Edge::Id(id) => id,
+			tg::referent::Node::Id(id) => id,
 		};
 		let cached = resolve.cached;
 		let time_to_live = resolve.time_to_live;
@@ -104,7 +108,7 @@ impl Component {
 			| tg::id::Kind::Symlink => {
 				let object = id.try_into()?;
 				let arg = tg::object::get::Arg {
-					ancestors: Vec::new(),
+					ancestors,
 					availability,
 					location,
 					metadata,

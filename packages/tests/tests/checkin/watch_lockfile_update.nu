@@ -16,10 +16,7 @@ let lock = open --raw $lockfile_path | from json
 let nodes = $lock.nodes | each { |node|
 	if $node.kind == 'file' {
 		$node | update dependencies {
-			'dependency/^1': {
-				item: null
-				options: {id: $second_id, tag: dependency/1.1.0}
-			}
+			'dependency/^1': $'?id=($second_id)&tag=dependency/1.1.0'
 		}
 	} else {
 		$node

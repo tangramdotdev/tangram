@@ -41,7 +41,7 @@ tg --token $alice.token process put ($process_data | merge {
 	children: [
 		{
 			cached: false,
-			id: $child,
+			process: { node: $child },
 		},
 	],
 } | to json)

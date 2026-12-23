@@ -48,7 +48,7 @@ impl Component {
 	pub async fn checkout_internal(
 		&self,
 		session: &Session,
-		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+		artifacts: Vec<tg::node::Arg<tg::artifact::Id>>,
 		destination: Destination,
 	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>> {
 		if !session.server.checkouts_enabled() {
@@ -578,7 +578,7 @@ impl Component {
 	async fn checkout_internal_ensure_available(
 		&self,
 		session: &Session,
-		artifacts: &[tg::Referent<tg::artifact::Id>],
+		artifacts: &[tg::node::Arg<tg::artifact::Id>],
 		progress: &tg::progress::Handle<()>,
 	) -> tg::Result<()> {
 		let permissions = tg::authorization::permission::Set::Object(
@@ -640,7 +640,7 @@ impl Component {
 	async fn checkout_internal_task(
 		&self,
 		session: &Session,
-		artifact: &tg::Referent<tg::artifact::Id>,
+		artifact: &tg::node::Arg<tg::artifact::Id>,
 		progress: &tg::progress::Handle<()>,
 	) -> tg::Result<()> {
 		// Get the item in a blocking task.

@@ -54,10 +54,7 @@ impl Component {
 			tg::authorization::permission::group::Permission::Admin,
 		);
 		session
-			.verify(
-				tangram_server_core::verify::Arg::new(tg::Referent::with_node(group.clone()))
-					.required(permission),
-			)
+			.verify(tangram_server_core::verify::Arg::new(group.clone()).required(permission))
 			.await?
 			.into_result()?;
 		let component = self.clone();
@@ -285,7 +282,7 @@ impl Component {
 				)
 				.into(),
 			),
-			resource: tg::Referent::with_node(tg::Selector::Id(group_id)),
+			resource: tg::node::Arg::with_node(tg::Selector::Id(group_id)),
 			subject: subject.into(),
 		};
 		match session

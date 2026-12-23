@@ -36,12 +36,13 @@ impl Contents {
 	pub async fn load(client: &tg::Client, item: Item, limit: u64) -> tg::Result<Self> {
 		let contents = match item {
 			Item::Group(group) => Contents::new(
-				serde_json::to_string_pretty(&group).unwrap(),
-				group.table()?,
+				serde_json::to_string_pretty(&group.data).unwrap(),
+				group.data.table()?,
 			),
-			Item::Organization(org) => {
-				Contents::new(serde_json::to_string_pretty(&org).unwrap(), org.table()?)
-			},
+			Item::Organization(org) => Contents::new(
+				serde_json::to_string_pretty(&org.data).unwrap(),
+				org.data.table()?,
+			),
 			Item::Process(process) => {
 				let options = tg::process::get::Options {
 					availability: false,
@@ -80,9 +81,10 @@ impl Contents {
 					output.data.table()?,
 				)
 			},
-			Item::User(user) => {
-				Contents::new(serde_json::to_string_pretty(&user).unwrap(), user.table()?)
-			},
+			Item::User(user) => Contents::new(
+				serde_json::to_string_pretty(&user.data).unwrap(),
+				user.data.table()?,
+			),
 			Item::Value(tg::Value::Object(object)) => {
 				let metadata = object
 					.try_get_metadata_with_instance(

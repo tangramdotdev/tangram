@@ -23,7 +23,7 @@ fn process_arg(id: &tg::process::Id, data: tg::process::Data) -> tangram_index::
 		location: None,
 		log: None,
 		metadata: tg::process::Metadata::default(),
-		name: tg::process::Name::default(),
+		name: tg::Name::default(),
 		output: None,
 		parent: None,
 		permissions: Vec::new(),
@@ -496,9 +496,8 @@ async fn a_finished_process_accepts_only_the_children_that_it_lists() {
 	);
 	arg.children = Some(vec![tg::process::data::Child {
 		cached: false,
-		id: listed.clone(),
 		location: None,
-		name: tg::process::Name::default(),
+		process: tg::Named::with_node(listed.clone()),
 	}]);
 	put_process(&index, arg).await;
 
@@ -533,7 +532,7 @@ async fn a_finished_process_accepts_only_the_children_that_it_lists() {
 		.unwrap();
 	let children = children
 		.into_iter()
-		.map(|child| child.id)
+		.map(|child| child.process.node)
 		.collect::<Vec<_>>();
 	assert_eq!(children, vec![listed.clone()]);
 	let subject = tg::authorization::Subject::Process(listed);

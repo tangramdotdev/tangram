@@ -28,7 +28,7 @@ tg --url $local.url checkin $checkin_package_path | referent node
 
 let checkin_lockfile_path = $checkin_package_path | path join 'tangram.lock'
 let checkin_initial_lock = open $checkin_lockfile_path | from json
-let checkin_initial_tag = $checkin_initial_lock.nodes.1.dependencies."checkin/a/^1".options.tag
+let checkin_initial_tag = $checkin_initial_lock.nodes.1.dependencies."checkin/a/^1" | referent option tag
 assert ($checkin_initial_tag == "checkin/a/1.0.0") "the initial lock should resolve to checkin/a/1.0.0"
 
 # Tag a new version on the remote.
@@ -42,13 +42,13 @@ tg --url $remote.url tag -p checkin/a/1.1.0 $checkin_new_path
 # Run checkin --update with the default ttl. The cached response should keep checkin/a/1.0.0.
 tg --url $local.url checkin $checkin_package_path --update checkin/a | referent node
 let checkin_stale_lock = open $checkin_lockfile_path | from json
-let checkin_stale_tag = $checkin_stale_lock.nodes.1.dependencies."checkin/a/^1".options.tag
+let checkin_stale_tag = $checkin_stale_lock.nodes.1.dependencies."checkin/a/^1" | referent option tag
 assert ($checkin_stale_tag == "checkin/a/1.0.0") "without a ttl override, checkin should use the remote cache"
 
 # Run checkin --update with --tag-ttl 0. The fresh list should now use checkin/a/1.1.0.
 tg --url $local.url checkin $checkin_package_path --update checkin/a --tag-ttl 0 | referent node
 let checkin_fresh_lock = open $checkin_lockfile_path | from json
-let checkin_fresh_tag = $checkin_fresh_lock.nodes.1.dependencies."checkin/a/^1".options.tag
+let checkin_fresh_tag = $checkin_fresh_lock.nodes.1.dependencies."checkin/a/^1" | referent option tag
 assert ($checkin_fresh_tag == "checkin/a/1.1.0") "with a ttl of zero, checkin should bypass the cache"
 
 # Tag the old version of update/a on the remote.
@@ -72,7 +72,7 @@ tg --url $local.url checkin $update_package_path | referent node
 
 let update_lockfile_path = $update_package_path | path join 'tangram.lock'
 let update_initial_lock = open $update_lockfile_path | from json
-let update_initial_tag = $update_initial_lock.nodes.1.dependencies."update/a/^1".options.tag
+let update_initial_tag = $update_initial_lock.nodes.1.dependencies."update/a/^1" | referent option tag
 assert ($update_initial_tag == "update/a/1.0.0") "the initial lock should resolve to update/a/1.0.0"
 
 # Tag a new version on the remote.
@@ -86,11 +86,11 @@ tg --url $remote.url tag -p update/a/1.1.0 $update_new_path
 # Run update with the default ttl. The cached response should keep update/a/1.0.0.
 tg --url $local.url update $update_package_path
 let update_stale_lock = open $update_lockfile_path | from json
-let update_stale_tag = $update_stale_lock.nodes.1.dependencies."update/a/^1".options.tag
+let update_stale_tag = $update_stale_lock.nodes.1.dependencies."update/a/^1" | referent option tag
 assert ($update_stale_tag == "update/a/1.0.0") "without a ttl override, update should use the remote cache"
 
 # Run update with --tag-ttl 0. The fresh list should now use update/a/1.1.0.
 tg --url $local.url update $update_package_path --tag-ttl 0
 let update_fresh_lock = open $update_lockfile_path | from json
-let update_fresh_tag = $update_fresh_lock.nodes.1.dependencies."update/a/^1".options.tag
+let update_fresh_tag = $update_fresh_lock.nodes.1.dependencies."update/a/^1" | referent option tag
 assert ($update_fresh_tag == "update/a/1.1.0") "with a ttl of zero, update should bypass the cache"

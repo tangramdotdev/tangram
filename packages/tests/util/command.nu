@@ -3,7 +3,7 @@ export def module-input [command: record] {
 	$command.args
 	| where { |arg| $arg.kind == "value" and $arg.value.kind? == "module" }
 	| first
-	| get value.value.referent.node
+	| get value.value.referent
 	| split row "?"
 	| first
 }

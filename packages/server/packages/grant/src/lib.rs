@@ -193,7 +193,7 @@ impl Component {
 		}
 		let resource = self.resolve_resource(session, &arg.resource.node).await?;
 		let permissions = Self::normalize_grant_permissions(&resource, arg.permissions.clone())?;
-		let authorization_resource = tg::Referent::with_node(tg::Selector::Id(resource.clone()));
+		arg.resource.node = tg::Selector::Id(resource.clone());
 		match &resource {
 			id if tg::object::Id::try_from(id.clone()).is_ok()
 				|| matches!(id.kind(), tg::id::Kind::Process | tg::id::Kind::Sandbox) =>
@@ -201,7 +201,7 @@ impl Component {
 				tangram_index::verify::validate(id, permissions)?;
 				if !session
 					.verify(
-						tangram_server_core::verify::Arg::new(authorization_resource.clone())
+						tangram_server_core::verify::Arg::new(arg.resource.clone())
 							.required(permissions),
 					)
 					.await?
@@ -218,7 +218,7 @@ impl Component {
 					tangram_server_grant_common::read_permission_for_resource(&resource)?;
 				if !session
 					.verify(
-						tangram_server_core::verify::Arg::new(authorization_resource.clone())
+						tangram_server_core::verify::Arg::new(arg.resource.clone())
 							.required(permission),
 					)
 					.await?
@@ -234,7 +234,7 @@ impl Component {
 					tangram_server_grant_common::admin_permission_for_resource(&resource)?;
 				if !session
 					.verify(
-						tangram_server_core::verify::Arg::new(authorization_resource)
+						tangram_server_core::verify::Arg::new(arg.resource.clone())
 							.required(permission),
 					)
 					.await?
@@ -248,7 +248,6 @@ impl Component {
 		}
 
 		// Write to the authorized ID, so that the write fails if a specifier now names a different node.
-		arg.resource.node = tg::Selector::Id(resource);
 
 		let component = self.clone();
 		let session = session.clone();
@@ -334,7 +333,7 @@ impl Component {
 		}
 		let resource = self.resolve_resource(session, &arg.resource.node).await?;
 		let permissions = Self::normalize_grant_permissions(&resource, arg.permissions.clone())?;
-		let authorization_resource = tg::Referent::with_node(tg::Selector::Id(resource.clone()));
+		arg.resource.node = tg::Selector::Id(resource.clone());
 		match &resource {
 			id if tg::object::Id::try_from(id.clone()).is_ok()
 				|| matches!(id.kind(), tg::id::Kind::Process | tg::id::Kind::Sandbox) =>
@@ -347,7 +346,7 @@ impl Component {
 					tangram_server_grant_common::admin_permission_for_resource(&resource)?;
 				session
 					.verify(
-						tangram_server_core::verify::Arg::new(authorization_resource)
+						tangram_server_core::verify::Arg::new(arg.resource.clone())
 							.required(permission),
 					)
 					.await?
@@ -356,7 +355,6 @@ impl Component {
 		}
 
 		// Write to the authorized ID, so that the write fails if a specifier now names a different node.
-		arg.resource.node = tg::Selector::Id(resource);
 
 		let component = self.clone();
 		let session = session.clone();
@@ -1371,7 +1369,7 @@ impl Component {
 	async fn list_resource_grants_local(
 		&self,
 		session: &Session,
-		resource: tg::Referent<tg::Selector<tg::Id>>,
+		resource: tg::node::Arg<tg::Selector<tg::Id>>,
 		after: Option<&tg::grant::Id>,
 		limit: u64,
 	) -> tg::Result<Option<tg::grant::list::Output>> {
@@ -1388,6 +1386,7 @@ impl Component {
 		}
 		// Listing the grants on a node requires admin permission, and the node is not found without read permission.
 		let id = self.resolve_resource(session, &resource.node).await?;
+		let resource = resource.map(|_| tg::Selector::Id(id.clone()));
 		let read = tangram_server_grant_common::read_permission_for_resource(&id)?;
 		if !session
 			.verify(tangram_server_core::verify::Arg::new(resource.clone()).required(read))
@@ -1400,7 +1399,7 @@ impl Component {
 		}
 		let admin = tangram_server_grant_common::admin_permission_for_resource(&id)?;
 		if !session
-			.verify(tangram_server_core::verify::Arg::new(resource.clone()).required(admin))
+			.verify(tangram_server_core::verify::Arg::new(resource).required(admin))
 			.await?
 			.check_exhaustion()?
 			.permissions

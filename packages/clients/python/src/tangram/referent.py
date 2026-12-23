@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import ClassVar, NotRequired, Self, TypedDict, cast, overload
+from typing import Self, TypedDict, cast, overload
 from urllib.parse import quote, unquote
 
 from .location import Location, LocationObject
@@ -14,6 +14,7 @@ _NAMES = ("id", "location", "name", "path", "store", "tag")
 
 
 class Options(TypedDict, total=False):
+    ancestors: list[str]
     id: str | None
     location: LocationObject | None
     name: str | None
@@ -22,57 +23,23 @@ class Options(TypedDict, total=False):
     tag: str | None
 
 
-class DataOptions(TypedDict, total=False):
-    id: str | None
-    location: str | None
-    name: str | None
-    path: str | None
-    store: str | None
-    tag: str | None
-
-
-class ReferentData[T](TypedDict):
-    node: T
-    options: NotRequired[DataOptions | None]
-
-
-class Data:
-    Options = DataOptions
-
-
 type ReferentOptions = Options
 
 
 @dataclass
 class Referent[T]:
     Options = Options
-    Data: ClassVar[type[Data]] = Data
 
     node: T
     options: ReferentOptions | None = field(default_factory=Options)
 
-    @overload
-    def to_data(self) -> ReferentData[T]: ...
-
-    @overload
-    def to_data[U](self, encode: Callable[[T], U]) -> ReferentData[U]: ...
-
-    def to_data(
-        self, encode: Callable[[T], object] | None = None
-    ) -> ReferentData[object]:
-        node = self.node if encode is None else encode(self.node)
-        raw = dict(self.options or {})
-        options = {name: raw[name] for name in _NAMES if raw.get(name) is not None}
-        if "location" in options:
-            options["location"] = Location.to_data_string(
-                cast(LocationObject, options["location"])
-            )
-        return {"node": node, "options": cast(DataOptions, options)}
-
     def to_data_string(self, encode: Callable[[T], str] = str) -> str:
-        string = str(encode(self.node))
-        params = []
-        for name in _NAMES[:-1]:
+        string = encode_uri_path(str(encode(self.node)))
+        params = [
+            f"ancestors[{index}]={encode_uri_component(id)}"
+            for index, id in enumerate((self.options or {}).get("ancestors", []))
+        ]
+        for name in _NAMES:
             value = (self.options or {}).get(name)
             if value is not None:
                 if name == "location":
@@ -80,32 +47,6 @@ class Referent[T]:
                 params.append(f"{name}={encode_uri_component(cast(str, value))}")
 
         return string + ("?" + "&".join(params) if params else "")
-
-    @classmethod
-    @overload
-    def from_data[U](cls, data: ReferentData[U]) -> Referent[U]: ...
-
-    @classmethod
-    @overload
-    def from_data[U, V](
-        cls, data: ReferentData[U], decode: Callable[[U], V]
-    ) -> Referent[V]: ...
-
-    @classmethod
-    def from_data(
-        cls,
-        data: ReferentData[object],
-        decode: Callable[[object], object] | None = None,
-    ) -> Referent[object]:
-        assert isinstance(data, dict)
-        node = data["node"] if decode is None else decode(data["node"])
-        raw = dict(data.get("options") or {})
-        options = {name: raw[name] for name in _NAMES if raw.get(name) is not None}
-        if "location" in options:
-            options["location"] = Location.from_data_string(
-                cast(str, options["location"])
-            )
-        return Referent(node, cast(Options, options))
 
     @classmethod
     @overload
@@ -122,14 +63,19 @@ class Referent[T]:
         cls, data: str, decode: Callable[[str], object] | None = None
     ) -> Referent[object]:
         node, separator, query = data.partition("?")
+        node = decode_uri_component(node)
         decoded_node = node if decode is None else decode(node)
         options: dict[str, object] = {}
+        ancestors: list[str] = []
         for param in query.split("?", 1)[0].split("&") if separator else []:
             name, separator, value = param.partition("=")
             if not separator:
                 raise ValueError("missing value")
             value = value.split("=", 1)[0]
-            if name in ("id", "name", "path", "store", "tag"):
+            if decode_uri_component(name) == f"ancestors[{len(ancestors)}]":
+                ancestors.append(decode_uri_component(value))
+                options["ancestors"] = ancestors
+            elif name in ("id", "name", "path", "store", "tag"):
                 options[name] = decode_uri_component(value)
             elif name == "location":
                 options[name] = Location.from_data_string(decode_uri_component(value))
@@ -142,8 +88,13 @@ class Referent[T]:
             self.node, None if self.options is None else self.options.copy()
         )
         if referent.options is not None:
+            referent.options.pop("ancestors", None)
             referent.options.pop("location", None)
         return referent
+
+
+def encode_uri_path(value: str) -> str:
+    return quote(value, safe="/:@!$&'()*+,;=-._~")
 
 
 def encode_uri_component(value: str) -> str:

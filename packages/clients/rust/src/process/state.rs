@@ -152,11 +152,10 @@ impl From<&tg::Process> for tg::process::data::Child {
 	fn from(process: &tg::Process) -> Self {
 		Self {
 			cached: process.cached().unwrap_or(false),
-			id: process.id().unwrap_right().clone(),
 			location: process
 				.location()
 				.and_then(|location| location.to_location()),
-			name: process.name().clone(),
+			process: tg::Named::new(process.id().unwrap_right().clone(), process.name().clone()),
 		}
 	}
 }
@@ -165,10 +164,10 @@ impl From<tg::process::data::Child> for tg::Process {
 		let options = tg::process::Options {
 			cached: Some(child.cached),
 			location: child.location.map(Into::into),
-			name: child.name,
+			name: child.process.name,
 			..Default::default()
 		};
-		Self::new(child.id, options)
+		Self::new(child.process.node, options)
 	}
 }
 impl TryFrom<tg::process::Data> for tg::process::State {

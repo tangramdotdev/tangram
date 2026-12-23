@@ -11,6 +11,7 @@ export namespace Reference {
 	};
 
 	export type Options = {
+		ancestors?: Array<tg.Object.Id>;
 		get?: string | null;
 		id?: tg.Object.Id | null;
 		location?: tg.Location.Arg | null;
@@ -21,85 +22,19 @@ export namespace Reference {
 		tag?: tg.Tag | null;
 	};
 
-	export let toData = <T, U>(
-		value: tg.Reference.Object<T>,
-		f: (node: T) => U,
-	): tg.Reference.Data<U> => {
-		let node = f(value.node);
-		let options: tg.Reference.Data.Options = {};
-		if (value.options?.get !== undefined && value.options.get !== null) {
-			options.get = value.options.get;
+	export let withoutAncestors = (reference: string): string => {
+		let [prefix, ...fragment] = reference.split("#");
+		let [node, query] = prefix!.split("?");
+		if (!query?.includes("ancestors")) {
+			return reference;
 		}
-		if (value.options?.id !== undefined && value.options.id !== null) {
-			options.id = value.options.id;
-		}
-		if (
-			value.options?.location !== undefined &&
-			value.options.location !== null
-		) {
-			options.location = tg.Location.Arg.toDataString(value.options.location);
-		}
-		if (value.options?.name !== undefined && value.options.name !== null) {
-			options.name = value.options.name;
-		}
-		if (value.options?.path !== undefined && value.options.path !== null) {
-			options.path = value.options.path;
-		}
-		if (value.options?.source !== undefined && value.options.source !== null) {
-			options.source = value.options.source;
-		}
-		if (value.options?.store !== undefined && value.options.store !== null) {
-			options.store = value.options.store;
-		}
-		if (value.options?.tag !== undefined && value.options.tag !== null) {
-			options.tag = value.options.tag;
-		}
-
-		return {
-			node,
-			options,
-		};
-	};
-
-	export let fromData = <T, U>(
-		data: tg.Reference.Data<T>,
-		f: (node: T) => U,
-	): tg.Reference.Object<U> => {
-		tg.assert(typeof data === "object");
-		let node = f(data.node);
-		let options: tg.Reference.Options = {};
-		if (data.options?.get !== undefined && data.options.get !== null) {
-			options.get = data.options.get;
-		}
-		if (data.options?.id !== undefined && data.options.id !== null) {
-			options.id = data.options.id;
-		}
-		if (
-			data.options?.location !== undefined &&
-			data.options.location !== null
-		) {
-			options.location = tg.Location.Arg.fromDataString(data.options.location);
-		}
-		if (data.options?.name !== undefined && data.options.name !== null) {
-			options.name = data.options.name;
-		}
-		if (data.options?.path !== undefined && data.options.path !== null) {
-			options.path = data.options.path;
-		}
-		if (data.options?.source !== undefined && data.options.source !== null) {
-			options.source = data.options.source;
-		}
-		if (data.options?.store !== undefined && data.options.store !== null) {
-			options.store = data.options.store;
-		}
-		if (data.options?.tag !== undefined && data.options.tag !== null) {
-			options.tag = data.options.tag;
-		}
-
-		return {
-			node,
-			options,
-		};
+		let params = query
+			.split("&")
+			.filter((param) => !/^ancestors(?:\[|%5B)\d+(?:\]|%5D)=/i.test(param));
+		return [
+			node + (params.length ? "?" + params.join("&") : ""),
+			...fragment,
+		].join("#");
 	};
 
 	export let toDataString = <T, U extends string>(
@@ -107,8 +42,13 @@ export namespace Reference {
 		f: (node: T) => U,
 	): tg.Reference.String => {
 		let node = f(value.node);
-		let string = node.toString();
+		let string = encodeURI(node.toString())
+			.replaceAll("?", "%3F")
+			.replaceAll("#", "%23");
 		let params = [];
+		for (let [index, id] of (value.options?.ancestors ?? []).entries()) {
+			params.push(`ancestors[${index}]=${encodeURIComponent(id)}`);
+		}
 		if (value.options?.get !== undefined && value.options.get !== null) {
 			params.push(`get=${encodeURIComponent(value.options.get)}`);
 		}
@@ -150,13 +90,20 @@ export namespace Reference {
 		f: (node: T) => U,
 	): tg.Reference.Object<U> => {
 		let [nodeString, params] = data.split("?");
-		let node = f(nodeString! as T);
+		let node = f(decodeURIComponent(nodeString!) as T);
 		let options: tg.Reference.Options = {};
 		if (params !== undefined) {
 			for (let param of params.split("&")) {
 				let [key, value] = param.split("=");
 				if (value === undefined) {
 					throw new Error("missing value");
+				}
+				if (
+					decodeURIComponent(key!) ===
+					`ancestors[${options.ancestors?.length ?? 0}]`
+				) {
+					(options.ancestors ??= []).push(decodeURIComponent(value));
+					continue;
 				}
 				switch (key) {
 					case "get": {
@@ -205,24 +152,4 @@ export namespace Reference {
 		};
 		return reference;
 	};
-
-	export type Data<T> =
-		| string
-		| {
-				node: T;
-				options?: tg.Reference.Data.Options;
-		  };
-
-	export namespace Data {
-		export type Options = {
-			get?: string | null;
-			id?: tg.Object.Id | null;
-			location?: string | null;
-			name?: string | null;
-			path?: string | null;
-			source?: string | null;
-			store?: tg.Artifact.Id | null;
-			tag?: tg.Tag | null;
-		};
-	}
 }

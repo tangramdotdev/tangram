@@ -57,10 +57,7 @@ snapshot $output '
 	    "compatible": "hello/1.1.0",
 	    "latest": "hello/2.0.0",
 	    "referrer": {
-	      "node": null,
-	      "options": {
-	        "path": "tangram.ts"
-	      }
+	      "path": "tangram.ts"
 	    }
 	  }
 	]

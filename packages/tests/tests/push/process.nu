@@ -54,14 +54,14 @@ export def test [path: string, ...args] {
 	# Confirm children are present if --process-children.
 	if "--process-children" in $args {
 		for child in $children {
-			tg --url $remote.url get $child.id
+			tg --url $remote.url get $child.process.node
 		}
 	}
 
 	# Confirm children commands are present if --process-children and --process-command-objects.
 	if "--process-command-objects" in $args and "--process-children" in $args {
 		for child in $children {
-			let output = tg --url $remote.url get $child.id | from json
+			let output = tg --url $remote.url get $child.process.node | from json
 			tg --url $remote.url get (command module-input $output.command) --pretty
 		}
 	}
@@ -69,7 +69,7 @@ export def test [path: string, ...args] {
 	# Confirm children output is present if --process-children.
 	if "--process-children" in $args {
 		for child in $children {
-			let output = tg get $child.id | from json
+			let output = tg get $child.process.node | from json
 			if (($output.output? | describe) | str starts-with 'record') {
 				if $output.output.kind == "object" {
 					tg --url $remote.url get $output.output.value --pretty

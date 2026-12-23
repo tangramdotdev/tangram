@@ -84,22 +84,13 @@ impl Component {
 		let (request_origin_sandbox, sandbox_host) = request_origin.unzip();
 		if let Some(origin) = &request_origin_sandbox
 			&& let Some(tg::Either::Right(target)) = &arg.sandbox
-			&& &target.node != origin
+			&& target != origin
 		{
 			return Err(tg::error!(
 				%origin,
-				target = %target.node,
+				target = %target,
 				"the target sandbox does not match the request origin sandbox"
 			));
-		}
-
-		if let Some(tg::Either::Right(sandbox)) = &arg.sandbox {
-			arg.location = sandbox
-				.options
-				.location
-				.clone()
-				.map(Into::into)
-				.or_else(|| arg.location.clone());
 		}
 
 		// Get the authenticated process.
@@ -857,10 +848,10 @@ impl Component {
 
 	pub(super) fn spawn_process_command_objects(
 		command: &tg::Either<tg::process::spawn::CommandArg, tg::command::Id>,
-	) -> tg::Result<Vec<tg::Referent<tg::object::Id>>> {
+	) -> tg::Result<Vec<tg::node::Arg<tg::object::Id>>> {
 		let objects = match &command {
 			tg::Either::Left(command) => Self::spawn_process_command_referents(command)?,
-			tg::Either::Right(id) => vec![tg::Referent::with_node(id.clone().into())],
+			tg::Either::Right(id) => vec![tg::node::Arg::with_node(id.clone().into())],
 		};
 
 		Ok(objects)
@@ -868,7 +859,7 @@ impl Component {
 
 	fn spawn_process_command_referents(
 		command: &tg::process::spawn::CommandArg,
-	) -> tg::Result<Vec<tg::Referent<tg::object::Id>>> {
+	) -> tg::Result<Vec<tg::node::Arg<tg::object::Id>>> {
 		let builder = tg::command::Builder::try_with_spawn_arg(command.clone())?;
 		let referents = builder
 			.objects()
@@ -876,7 +867,7 @@ impl Component {
 			.map(|object| object.id())
 			.collect::<BTreeSet<_>>()
 			.into_iter()
-			.map(tg::Referent::with_node)
+			.map(tg::node::Arg::with_node)
 			.collect();
 		Ok(referents)
 	}
@@ -884,12 +875,6 @@ impl Component {
 	pub(super) fn update_spawn_process_arg_for_location(arg: &mut tg::process::spawn::Arg) {
 		if let tg::Either::Left(command) = &mut arg.command {
 			*command = command.clone().without_location();
-		}
-		if let Some(tg::Either::Right(sandbox)) = &mut arg.sandbox {
-			sandbox.options.location = arg
-				.location
-				.as_ref()
-				.and_then(tg::location::Arg::to_location);
 		}
 	}
 

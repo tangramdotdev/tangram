@@ -312,7 +312,6 @@ impl Resolver {
 			return Ok(Output::Fallback);
 		};
 		let arg = tg::module::resolve::Arg {
-			ancestors: self.graphs.ancestry.ancestors(&referrer),
 			import: import.clone(),
 			referrer: Some(referrer.clone()),
 		};
@@ -326,7 +325,6 @@ impl Resolver {
 				reference: import.reference.clone(),
 			};
 			let arg = tg::module::resolve::Arg {
-				ancestors: self.graphs.ancestry.ancestors(&referrer),
 				import,
 				referrer: Some(referrer),
 			};
@@ -791,7 +789,6 @@ async fn resolve_path(
 		reference,
 	};
 	let arg = tg::module::resolve::Arg {
-		ancestors: resolver.graphs.ancestry.ancestors(&module),
 		import,
 		referrer: Some(module),
 	};
@@ -837,8 +834,12 @@ async fn resolve_module_with_graphs(
 	{
 		return compiler.resolve_import(referrer, arg.import).await;
 	}
-	let output = resolver.instance.resolve_module(arg).await?;
-	resolver.graphs.ancestry.remember(&output);
+	let mut arg = arg;
+	arg.referrer = arg
+		.referrer
+		.map(|module| resolver.graphs.ancestry.with_ancestors(module));
+	let mut output = resolver.instance.resolve_module(arg).await?;
+	resolver.graphs.ancestry.remember(&mut output.module);
 	Ok(output.module)
 }
 

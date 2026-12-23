@@ -113,7 +113,7 @@ async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg
 async fn open(server: &Server, token: Option<&str>, nonce: tg::Nonce) -> tg::Result<tg::Nonce> {
 	let missing = tg::blob::Id::new(tg::process::Id::new().to_string().as_bytes());
 	let arg = tg::sync::Arg {
-		get: vec![tg::sync::Root::new(tg::Referent::with_node(
+		get: vec![tg::sync::Root::new(tg::node::Arg::with_node(
 			tg::Selector::Id(missing.into()),
 		))],
 		nonce,
@@ -211,7 +211,7 @@ async fn initial_roots_complete_independently_after_end_roots() -> tg::Result<()
 		let bytes = tg::blob::Data::Leaf(leaf).serialize()?;
 		let id = tg::object::Id::from(tg::blob::Id::new(&bytes));
 		let selector = tg::Selector::Id(id.clone().into());
-		get.push(tg::sync::Root::new(tg::Referent::with_node(selector)));
+		get.push(tg::sync::Root::new(tg::node::Arg::with_node(selector)));
 		let object = tg::sync::PutNodeObjectMessage {
 			bytes,
 			id,
@@ -310,7 +310,7 @@ async fn an_initial_get_and_a_later_root_share_the_transfer() -> tg::Result<()> 
 	let id = tg::object::Id::from(tg::blob::Id::new(&bytes));
 	let selector = tg::Selector::Id(id.clone().into());
 	let arg = tg::sync::Arg {
-		get: vec![tg::sync::Root::new(tg::Referent::with_node(
+		get: vec![tg::sync::Root::new(tg::node::Arg::with_node(
 			selector.clone(),
 		))],
 		..Default::default()
@@ -493,7 +493,7 @@ async fn a_missing_child_only_fails_the_subtree_root() -> tg::Result<()> {
 		let selector = tg::Selector::Id(id.clone().into());
 		let get = [!node_first, node_first].map(|subtree| tg::sync::Root {
 			availability: tg::Availability::Object(tg::object::Availability { subtree }),
-			..tg::sync::Root::new(tg::Referent::with_node(selector.clone()))
+			..tg::sync::Root::new(tg::node::Arg::with_node(selector.clone()))
 		});
 		let arg = tg::sync::Arg {
 			eager: false,
@@ -608,7 +608,7 @@ async fn put_root_principal_and_availability() -> tg::Result<()> {
 		let root = tg::sync::Root {
 			availability: tg::Availability::Object(tg::object::Availability { subtree }),
 			principal: Some(principal.clone()),
-			..tg::sync::Root::new(id.clone().into())
+			..tg::sync::Root::new(tg::node::Arg::with_node(id.clone().into()))
 		};
 		let arg = tg::sync::Arg {
 			put: vec![root],
@@ -701,7 +701,7 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 		let log = store("log", id != &other).await?;
 		let output = store("output", id == &parent).await?;
 		let children = if id == &parent {
-			vec![serde_json::json!({"id": child})]
+			vec![serde_json::json!({"process": {"node": child}})]
 		} else {
 			Vec::new()
 		};
@@ -753,14 +753,15 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 			.iter()
 			.filter(|_| explicit)
 			.map(|(id, goal)| {
-				Root::with_process_availability(tg::Id::from((*id).clone()), goal.clone())
+				let node = tg::node::Arg::with_node(tg::Id::from((*id).clone()));
+				Root::with_process_availability(node, goal.clone())
 			})
 			.collect();
 		let get = roots
 			.iter()
 			.map(|(id, goal)| {
 				let selector = tg::Selector::Id(tg::Id::from((*id).clone()));
-				Root::with_process_availability(tg::Referent::with_node(selector), goal.clone())
+				Root::with_process_availability(tg::node::Arg::with_node(selector), goal.clone())
 			})
 			.collect();
 		let put = tg::sync::Arg {

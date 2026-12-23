@@ -42,16 +42,17 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await?
 		.referent;
 	let target = match referent.node {
-		tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Process => id
+		tg::referent::Node::Id(id) if id.kind() == tg::id::Kind::Process => id
 			.try_into()
 			.map(|id: tg::process::Id| tg::tag::data::Target::from(id))?,
-		tg::resolve::Edge::Id(id) => id
+		tg::referent::Node::Id(id) => id
 			.try_into()
 			.map(|id: tg::object::Id| tg::tag::data::Target::from(id))?,
-		tg::resolve::Edge::Pointer(_) => return Err(tg::error!("expected an ID")),
+		tg::referent::Node::Pointer(_) => return Err(tg::error!("expected an ID")),
 	};
 
 	// Put the tag.
+	let target = tg::node::Arg::new(target, referent.options.ancestors);
 	let arg = tg::tag::put::Arg {
 		ancestors: args.ancestors.get(),
 		force: args.force,

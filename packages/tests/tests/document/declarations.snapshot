@@ -1321,13 +1321,7 @@
   "modules": [
     {
       "kind": "typescript",
-      "referent": {
-        "node": "fil_011ekxtzvd7g900n3v7wy3t08xcb5kkqzj1f6m43v8zqv2v5tn5ct0",
-        "options": {
-          "location": "local",
-          "path": "tangram.ts"
-        }
-      }
+      "referent": "fil_011ekxtzvd7g900n3v7wy3t08xcb5kkqzj1f6m43v8zqv2v5tn5ct0?location=local&path=tangram.ts"
     }
   ]
 }

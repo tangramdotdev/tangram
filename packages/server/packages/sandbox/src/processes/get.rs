@@ -297,7 +297,7 @@ impl Component {
 		exhaustive: bool,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>
 	{
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
 		);

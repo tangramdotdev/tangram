@@ -46,9 +46,9 @@ let plan = tg publish --dry-run ($root | path join pkg) | from json
 assert equal ($plan | get tag) ['test-leaf/1.0.0' 'test-dep/1.0.0' 'test-main/1.0.0']
 let dependency = $plan.1
 let main = $plan.2
-assert ($dependency.referent.options.id != $main.referent.options.id)
-assert equal $dependency.referent.options.path pkg
-assert equal $main.referent.options.path pkg
-let dependency_root = tg checkout $dependency.referent.options.id | str trim
+assert (($dependency.referent | referent option id) != ($main.referent | referent option id))
+assert equal ($dependency.referent | referent option path) pkg
+assert equal ($main.referent | referent option path) pkg
+let dependency_root = tg checkout ($dependency.referent | referent option id) | str trim
 assert equal $dependency.path ($dependency_root | path join pkg)
 assert equal $main.path ($root | path join pkg)

@@ -653,11 +653,11 @@ impl Component {
 		{
 			let mut graph = state.graph.lock().unwrap();
 			for child in children {
-				graph.require_local_process(&child.id.clone().into(), &child_goal);
+				graph.require_local_process(&child.process.node.clone().into(), &child_goal);
 				state.queue.enqueue_process(ProcessNode {
 					descendants: true,
 					eager: state.arg.eager,
-					id: child.id.clone(),
+					id: child.process.node.clone(),
 					parent: Some(id.clone()),
 				});
 			}

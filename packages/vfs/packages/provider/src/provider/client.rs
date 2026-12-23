@@ -262,7 +262,7 @@ impl Inner {
 	pub(super) async fn try_resolve_reference(
 		&self,
 		reference: &tg::Reference,
-	) -> std::io::Result<Option<tg::Referent<tg::resolve::Edge>>> {
+	) -> std::io::Result<Option<tg::Referent>> {
 		use futures::TryStreamExt as _;
 		let session = self.client.session(self.client.context());
 		let stream = session

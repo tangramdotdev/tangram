@@ -241,7 +241,7 @@ impl Component {
 		output: &mut Output,
 		connected_event: tangram_server_runner_core::process::ConnectedEvent,
 	) -> tg::Result<()> {
-		let id = connected_event.process.node;
+		let id = connected_event.process;
 		output.process.lease = connected_event.lease;
 
 		let now = session.server.clock.unix_timestamp();
@@ -418,7 +418,7 @@ impl Component {
 					}
 					let output = tg::sandbox::control::SpawnProcessClientResponseOutput {
 						lease: queued.lease,
-						process: tg::Referent::with_node(id.clone()),
+						process: id.clone(),
 					};
 					tg::sandbox::control::ClientResponseOutput::SpawnProcess(output)
 				},
@@ -494,10 +494,10 @@ impl Component {
 			.try_unwrap_spawn_process()
 			.map_err(|_| tg::error!("expected a spawn process response"))?;
 		if let Some(id) = id
-			&& output.process.node != *id
+			&& output.process != *id
 		{
 			return Err(tg::error!(
-				actual = %output.process.node,
+				actual = %output.process,
 				expected = %id,
 				"the runner returned an invalid process"
 			));

@@ -142,7 +142,7 @@ struct IndexProcessTaskArg<'a> {
 	command_data: CommandFuture,
 	data: tg::process::Data,
 	location: &'a tg::Location,
-	name: tg::process::Name,
+	name: tg::Name,
 	parent: Option<&'a tg::process::Id>,
 	public: bool,
 	shortcut: bool,
@@ -489,7 +489,7 @@ impl Component {
 			};
 		let mut children = indexmap::IndexMap::default();
 		for child in data.children.take().unwrap_or_default() {
-			let id = child.id.clone();
+			let id = child.process.node.clone();
 			let child = tangram_server_process_core::Child {
 				data: child,
 				lease: None,
@@ -1060,7 +1060,7 @@ impl Component {
 		event_sender
 			.send(Ok(Event::Connected(ConnectedEvent {
 				lease,
-				process: tg::Referent::with_node(id.clone()),
+				process: id.clone(),
 			})))
 			.ok();
 
@@ -1481,7 +1481,7 @@ impl Component {
 				session,
 				tangram_index::runner::push::Priority::ShortcutCommand,
 				location.clone(),
-				objects.into_iter().map(tg::Referent::with_node).collect(),
+				objects.into_iter().map(tg::node::Arg::with_node).collect(),
 			)
 			.await?;
 
@@ -1528,7 +1528,7 @@ impl Component {
 
 	fn process_control_outcome_objects(
 		data: &tg::process::Data,
-	) -> Vec<tg::Referent<tg::object::Id>> {
+	) -> Vec<tg::node::Arg<tg::object::Id>> {
 		let mut objects = std::collections::BTreeSet::new();
 		if let Some(output) = &data.output {
 			output.children(&mut objects);
@@ -1539,7 +1539,7 @@ impl Component {
 		if let Some(log) = &data.log {
 			objects.insert(log.clone().into());
 		}
-		objects.into_iter().map(tg::Referent::with_node).collect()
+		objects.into_iter().map(tg::node::Arg::with_node).collect()
 	}
 
 	#[tracing::instrument(name = "process.index", level = "debug", skip_all, fields(process = %arg.data.id), err(level = "debug"))]
@@ -1934,7 +1934,7 @@ impl Component {
 		let roots = command
 			.objects()
 			.into_iter()
-			.map(|resource| (tg::Referent::with_node(resource.into()), permissions));
+			.map(|resource| (tg::node::Arg::with_node(resource.into()), permissions));
 		let source = tg::Principal::Process(parent.unwrap_or(id).clone());
 		let command_captures = session
 			.server
@@ -2474,7 +2474,7 @@ impl Component {
 					|error| tg::error!(!error, path = %path.display(), "failed to remove the output"),
 				)?;
 			}
-			let artifact = tg::Artifact::with_id(checkin_output.artifact.node);
+			let artifact = tg::Artifact::with_id(checkin_output.artifact);
 			let value = artifact.into();
 			outcome.output = Some(value);
 		}
@@ -2535,8 +2535,8 @@ impl Component {
 			.objects()
 			.into_iter()
 			.filter_map(|object| object.try_into().ok())
-			.map(tg::Referent::with_node)
-			.collect::<Vec<tg::Referent<tg::artifact::Id>>>();
+			.map(tg::node::Arg::with_node)
+			.collect::<Vec<tg::node::Arg<tg::artifact::Id>>>();
 
 		let state = session
 			.server

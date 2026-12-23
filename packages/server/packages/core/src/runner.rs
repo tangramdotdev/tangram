@@ -97,15 +97,15 @@ pub trait Component: crate::Component {
 		session: &Session,
 		location: tg::Location,
 		nonce: tg::Nonce,
-		objects: Vec<tg::Referent<tg::object::Id>>,
+		objects: Vec<tg::node::Arg<tg::object::Id>>,
 	) -> tokio::sync::oneshot::Receiver<tg::Result<()>>;
 
 	fn push_scheduled_command<'a>(
 		&'a self,
 		session: &'a Session,
 		location: tg::Location,
-		objects: Vec<tg::Referent<tg::object::Id>>,
-	) -> BoxFuture<'a, tg::Result<Vec<tg::Referent<tg::Id>>>>;
+		objects: Vec<tg::node::Arg<tg::object::Id>>,
+	) -> BoxFuture<'a, tg::Result<Vec<tg::Id>>>;
 
 	fn resolve_sandbox_backend(&self, server: &Server) -> tg::Result<tangram_sandbox::Backend>;
 

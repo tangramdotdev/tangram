@@ -214,9 +214,8 @@ async fn load_module(
 		output
 	} else {
 		let arg = tg::module::load::Arg {
-			ancestors: resolver.graphs().ancestry.ancestors(&module),
 			language: Some(language),
-			module,
+			module: resolver.graphs().ancestry.with_ancestors(module),
 		};
 		instance.load_module(arg).await?
 	};

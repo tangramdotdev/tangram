@@ -205,9 +205,8 @@ fn process_arg(
 		.into_iter()
 		.map(|child| tg::process::data::Child {
 			cached: false,
-			id: child,
 			location: None,
-			name: tg::process::Name::default(),
+			process: tg::Named::with_node(child),
 		})
 		.collect();
 	tangram_index::process::put::Arg {
@@ -224,7 +223,7 @@ fn process_arg(
 		location: None,
 		log: Some(tg::update::Update::Clear),
 		metadata: tg::process::Metadata::default(),
-		name: tg::process::Name::default(),
+		name: tg::Name::default(),
 		output: Some(tg::update::Update::Clear),
 		parent: None,
 		permissions: Vec::new(),

@@ -16,7 +16,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	pub tag: tg::Referent<tg::tag::Selector>,
+	pub tag: tg::tag::Selector,
 
 	#[usage(flatten)]
 	pub time_to_live: tangram_cli_reference::TimeToLive,
@@ -30,13 +30,13 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::tag::get::Arg {
 		cached: args.cached,
-		location: args.location.get_for_options(&args.tag),
+		location: args.location.get(),
 		time_to_live: args.time_to_live.get(),
 	};
 	let output = client
-		.try_get_tag(&args.tag.node, arg)
+		.try_get_tag(&args.tag, arg)
 		.await
-		.map_err(|error| tg::error!(!error, tag = %args.tag.node, "failed to get the tag"))?
+		.map_err(|error| tg::error!(!error, tag = %args.tag, "failed to get the tag"))?
 		.ok_or_else(|| tg::error!("failed to find the tag"))?;
 	print_output(cli, &output, args.print).await
 }

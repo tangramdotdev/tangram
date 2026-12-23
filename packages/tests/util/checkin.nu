@@ -38,10 +38,7 @@ export def checkin-output [
 	if $event.artifact? == null {
 		error make { msg: 'the checkin failed' }
 	}
-	let uri = $"http://localhost/($event.artifact)" | url parse
-	let artifact = $uri.path | str substring 1..
-
-	{ artifact: $artifact, reference: $event.artifact }
+	$event
 }
 
 # Return the access that a reference grants to a user without other permissions: `subtree` when the artifact's descendants are readable through it, `node` when only the artifact is, or `none`.

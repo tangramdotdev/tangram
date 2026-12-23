@@ -25,7 +25,7 @@ pub struct TimeToLive {
 pub async fn resolve_with_follow(
 	cli: &mut Cli,
 	reference: &tg::Reference,
-) -> tg::Result<tg::Referent<tg::resolve::Edge>> {
+) -> tg::Result<tg::Referent> {
 	let mut reference = reference.clone();
 	let mut options = reference.options().clone();
 	options.follow = true;
@@ -41,10 +41,10 @@ pub async fn resolve_artifact(
 ) -> tg::Result<tg::Referent<tg::artifact::Id>> {
 	let referent = resolve_with_follow(cli, reference).await?;
 	let referent = referent.try_map(|node| match node {
-		tg::resolve::Edge::Id(id) => id
+		tg::referent::Node::Id(id) => id
 			.try_into()
 			.map_err(|_| tg::error!("expected an artifact")),
-		tg::resolve::Edge::Pointer(_) => Err(tg::error!("expected an artifact")),
+		tg::referent::Node::Pointer(_) => Err(tg::error!("expected an artifact")),
 	})?;
 	Ok(referent)
 }
@@ -55,8 +55,8 @@ pub async fn resolve_object(
 ) -> tg::Result<tg::Referent<tg::object::Id>> {
 	let referent = resolve_with_follow(cli, reference).await?;
 	let referent = referent.try_map(|node| match node {
-		tg::resolve::Edge::Id(id) => id.try_into().map_err(|_| tg::error!("expected an object")),
-		tg::resolve::Edge::Pointer(_) => Err(tg::error!("expected an object")),
+		tg::referent::Node::Id(id) => id.try_into().map_err(|_| tg::error!("expected an object")),
+		tg::referent::Node::Pointer(_) => Err(tg::error!("expected an object")),
 	})?;
 	Ok(referent)
 }
@@ -76,8 +76,8 @@ pub async fn resolve_process(
 ) -> tg::Result<tg::Referent<tg::process::Id>> {
 	let referent = resolve_with_follow(cli, reference).await?;
 	let referent = referent.try_map(|node| match node {
-		tg::resolve::Edge::Id(id) => id.try_into().map_err(|_| tg::error!("expected a process")),
-		tg::resolve::Edge::Pointer(_) => Err(tg::error!("expected a process")),
+		tg::referent::Node::Id(id) => id.try_into().map_err(|_| tg::error!("expected a process")),
+		tg::referent::Node::Pointer(_) => Err(tg::error!("expected a process")),
 	})?;
 	Ok(referent)
 }
@@ -115,13 +115,14 @@ pub async fn resolve_with_arg(
 						| tg::id::Kind::User
 				) =>
 			{
-				let referent = tg::Referent::with_node(tg::resolve::Edge::Id(id.clone()));
+				let referent = tg::Referent::with_node(tg::referent::Node::Id(id.clone()));
 				let output = tg::resolve::Output { referent };
 
 				return Ok(output);
 			},
 			tg::reference::Node::Pointer(pointer) => {
-				let referent = tg::Referent::with_node(tg::resolve::Edge::Pointer(pointer.clone()));
+				let referent =
+					tg::Referent::with_node(tg::referent::Node::Pointer(pointer.clone()));
 				let output = tg::resolve::Output { referent };
 
 				return Ok(output);
@@ -171,7 +172,7 @@ pub async fn prepare(reference: &tg::Reference) -> tg::Result<(tg::Reference, bo
 	Ok((reference, relative))
 }
 
-pub fn relativize(referent: &mut tg::Referent<tg::resolve::Edge>) -> tg::Result<()> {
+pub fn relativize(referent: &mut tg::Referent) -> tg::Result<()> {
 	// If the reference is a local relative path, then make the referent's path relative to the current working directory.
 	if let Some(path) = referent.path() {
 		let current_dir = std::env::current_dir()
@@ -188,7 +189,7 @@ pub fn relativize(referent: &mut tg::Referent<tg::resolve::Edge>) -> tg::Result<
 pub async fn resolve_references(
 	cli: &mut Cli,
 	references: &[tg::Reference],
-) -> tg::Result<Vec<tg::Referent<tg::resolve::Edge>>> {
+) -> tg::Result<Vec<tg::Referent>> {
 	let mut referents = Vec::with_capacity(references.len());
 	for reference in references {
 		let output = resolve(cli, reference).await?;
@@ -236,20 +237,18 @@ pub async fn get_module(cli: &mut Cli, reference: &tg::Reference) -> tg::Result<
 				.get_entry_edge_with_instance(&client, root_module_name)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to get the root module"))?;
+			referent.options.ancestors = edge
+				.children()
+				.first()
+				.map_or_else(Vec::new, |child| child.state().ancestors());
 			let source = tg::module::Source::Edge(edge.into());
 			let referent = referent.map(|_| source);
 			tg::Module { kind, referent }
 		},
 
 		tg::graph::Edge::Object(tg::Object::File(file)) => {
-			let path = referent
-				.path()
-				.ok_or_else(|| tg::error!("expected a path"))?;
-			if !tg::module::is_module_path(path) {
-				return Err(tg::error!("expected a module path"));
-			}
-			let kind = tg::module::module_kind_for_path(path).unwrap();
-			let object = file.clone().into();
+			let kind = file_module_kind(&client, &file, referent.path()).await?;
+			let object = file.into();
 			let edge = tg::graph::Edge::Object(object);
 			let source = tg::module::Source::Edge(edge);
 			let referent = referent.map(|_| source);
@@ -280,20 +279,19 @@ pub async fn get_module(cli: &mut Cli, reference: &tg::Reference) -> tg::Result<
 				.get_entry_edge_with_instance(&client, root_module_name)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to get the root module"))?;
+			referent.options.ancestors = edge
+				.children()
+				.first()
+				.map_or_else(Vec::new, |child| child.state().ancestors());
 			let source = tg::module::Source::Edge(edge.into());
 			let referent = referent.map(|_| source);
 			tg::Module { kind, referent }
 		},
 
 		tg::graph::Edge::Pointer(pointer) if pointer.kind == tg::artifact::Kind::File => {
-			let path = referent
-				.path()
-				.ok_or_else(|| tg::error!("expected a path"))?;
-			if !tg::module::is_module_path(path) {
-				return Err(tg::error!("expected a module path"));
-			}
-			let kind = tg::module::module_kind_for_path(path).unwrap();
-			let source = tg::module::Source::Edge(tg::graph::Edge::Pointer(pointer.clone()));
+			let file = tg::File::with_pointer(pointer.clone());
+			let kind = file_module_kind(&client, &file, referent.path()).await?;
+			let source = tg::module::Source::Edge(tg::graph::Edge::Pointer(pointer));
 			let referent = referent.map(|_| source);
 			tg::Module { kind, referent }
 		},
@@ -319,4 +317,23 @@ impl TimeToLive {
 				.map_or_default(tg::remote::cache::TimeToLive::Duration)
 		}
 	}
+}
+
+async fn file_module_kind(
+	client: &tg::Client,
+	file: &tg::File,
+	path: Option<&std::path::Path>,
+) -> tg::Result<tg::module::Kind> {
+	if let Some(path) = path {
+		if !tg::module::is_module_path(path) {
+			return Err(tg::error!("expected a module path"));
+		}
+		return tg::module::module_kind_for_path(path);
+	}
+
+	// A checked-in file can be addressed by ID alone.
+	file.module_with_instance(client)
+		.await
+		.map_err(|error| tg::error!(!error, "failed to get the module kind"))?
+		.ok_or_else(|| tg::error!("expected a module path"))
 }

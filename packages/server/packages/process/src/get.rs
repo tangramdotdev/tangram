@@ -275,7 +275,7 @@ impl Component {
 		node: Option<tg::process::get::Output>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::get::Output>> {
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
@@ -376,7 +376,7 @@ impl Component {
 		descendants: bool,
 		exhaustive: bool,
 	) -> tg::Result<tangram_server_core::verify::Output> {
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);

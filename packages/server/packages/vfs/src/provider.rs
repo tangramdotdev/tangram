@@ -142,12 +142,12 @@ struct Authority {
 struct NamedNodeInfo {
 	specifier: tg::Specifier,
 	suffix: Option<String>,
-	target: Option<tg::Referent<tg::Id>>,
+	target: Option<tg::Id>,
 }
 
 struct NamedNodeChild {
 	name: tg::specifier::Component,
-	target: Option<tg::Referent<tg::Id>>,
+	target: Option<tg::Id>,
 }
 
 enum GraphNodeStep {
@@ -158,7 +158,7 @@ enum GraphNodeStep {
 
 enum NamedNodeEntry {
 	Directory,
-	Symlink(tg::Referent<tg::Id>),
+	Symlink(tg::Id),
 }
 
 struct PendingNodes<'a> {
@@ -854,7 +854,7 @@ impl Provider {
 			NamedNodeEntry::Directory => return Ok(None),
 			NamedNodeEntry::Symlink(target) => {
 				let depth = self.nodes.get_sync(parent)?.depth + 1;
-				let target_path = Self::build_tag_target(depth, &target.node, suffix);
+				let target_path = Self::build_tag_target(depth, &target, suffix);
 				let size = target_path.len().to_u64().unwrap();
 				(
 					vfs::Attrs::new(vfs::AttrsInner::Symlink { size }).cacheable(false),
@@ -927,15 +927,10 @@ impl Provider {
 			.await
 			.map_err(|error| named_node_error(&error))?
 		{
-			let node = match output.data.target {
+			let target = match output.data.target {
 				tg::tag::data::Target::Object(target) => target.into(),
 				tg::tag::data::Target::Process(target) => target.into(),
 			};
-			let options = tg::referent::Options {
-				location: output.location,
-				..Default::default()
-			};
-			let target = tg::Referent::new(node, options);
 
 			return Ok(Some(NamedNodeEntry::Symlink(target)));
 		}
@@ -969,11 +964,13 @@ impl Provider {
 				.map_err(|error| named_node_error(&error))?;
 			let node = node
 				.try_map(|node| match node {
-					tg::resolve::Edge::Id(id) => Ok(id),
-					tg::resolve::Edge::Pointer(_) => Err(tg::error!("the list node must be an ID")),
+					tg::referent::Node::Id(id) => Ok(id),
+					tg::referent::Node::Pointer(_) => {
+						Err(tg::error!("the list node must be an ID"))
+					},
 				})
 				.map_err(|error| named_node_error(&error))?;
-			Some(node)
+			Some(node.node)
 		} else {
 			None
 		};
@@ -1006,13 +1003,9 @@ impl Provider {
 			.into_iter()
 			.filter_map(|entry| {
 				let name = entry.name().parse().ok()?;
-				let target = entry.target.map(|target| {
-					let tg::Referent { node, options } = target;
-					let node = match node {
-						tg::Either::Left(target) => target.into(),
-						tg::Either::Right(target) => target.into(),
-					};
-					tg::Referent::new(node, options)
+				let target = entry.target.map(|target| match target {
+					tg::Either::Left(target) => target.into(),
+					tg::Either::Right(target) => target.into(),
 				});
 				Some(NamedNodeChild { name, target })
 			})
@@ -1340,7 +1333,7 @@ impl Provider {
 			return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
 		}
 
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let permission = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
@@ -1869,8 +1862,10 @@ impl Provider {
 			size: None,
 		};
 		let arg = tg::read::Arg {
-			ancestors: file_handle.authority.ancestors(&blob),
-			blob: file_handle.blob.clone(),
+			blob: tg::node::Arg::new(
+				file_handle.blob.clone(),
+				file_handle.authority.ancestors(&blob),
+			),
 			options,
 		};
 		let stream = self
@@ -2250,7 +2245,7 @@ impl Provider {
 				(node, attrs)
 			} else if let Some(named_node) = entry.named {
 				let attrs = if let Some(target) = &named_node.target {
-					let target = Self::build_tag_target(directory.depth + 1, &target.node, None);
+					let target = Self::build_tag_target(directory.depth + 1, target, None);
 					let size = target.len().to_u64().unwrap();
 					vfs::Attrs::new(vfs::AttrsInner::Symlink { size }).cacheable(false)
 				} else {
@@ -2378,7 +2373,7 @@ impl Provider {
 				(node, attrs)
 			} else if let Some(named_node) = entry.named {
 				let attrs = if let Some(target) = &named_node.target {
-					let target = Self::build_tag_target(directory.depth + 1, &target.node, None);
+					let target = Self::build_tag_target(directory.depth + 1, target, None);
 					let size = target.len().to_u64().unwrap();
 					vfs::Attrs::new(vfs::AttrsInner::Symlink { size }).cacheable(false)
 				} else {
@@ -2427,7 +2422,7 @@ impl Provider {
 			};
 			return Ok(Self::build_tag_target(
 				depth,
-				&target.node,
+				&target,
 				named_node.suffix.as_deref(),
 			));
 		}
@@ -2479,7 +2474,7 @@ impl Provider {
 			};
 			return Ok(Self::build_tag_target(
 				depth,
-				&target.node,
+				&target,
 				named_node.suffix.as_deref(),
 			));
 		}
@@ -4403,9 +4398,7 @@ impl Nodes {
 			.get(&parent)
 			.and_then(|node| node.children.get(name).copied())
 			&& state.nodes[&id].named.as_ref().is_some_and(|existing| {
-				existing.suffix == named_node.suffix
-					&& existing.target.as_ref().map(|target| &target.node)
-						== named_node.target.as_ref().map(|target| &target.node)
+				existing.suffix == named_node.suffix && existing.target == named_node.target
 			}) {
 			let node = state.nodes.get_mut(&id).unwrap();
 			node.artifact = None;

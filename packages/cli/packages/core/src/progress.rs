@@ -57,8 +57,7 @@ impl Cli {
 			while let Some(event) = stream.try_next().await? {
 				match event {
 					tg::progress::Event::Diagnostic(diagnostic) => {
-						self.print_diagnostic(tg::Referent::with_node(diagnostic.try_into()?))
-							.await;
+						self.print_diagnostic(diagnostic.try_into()?).await;
 					},
 					tg::progress::Event::Indicators(_) => (),
 					tg::progress::Event::Resolved(edge) => self.print_info_referent(&edge),
@@ -151,9 +150,8 @@ impl Cli {
 	{
 		match event {
 			tg::progress::Event::Diagnostic(diagnostic) => {
-				let node = diagnostic.try_into().unwrap();
-				let referent = tg::Referent::with_node(node);
-				self.print_diagnostic(referent).await;
+				let diagnostic = diagnostic.try_into().unwrap();
+				self.print_diagnostic(diagnostic).await;
 				true
 			},
 

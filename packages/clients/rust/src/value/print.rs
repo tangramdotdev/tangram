@@ -674,9 +674,18 @@ where
 			self.map_entry("message", |s| s.string(message))?;
 		}
 		if let Some(source) = &object.source {
-			self.map_entry("source", |s| match &source.node {
-				tg::Either::Left(obj) => s.error_object(obj),
-				tg::Either::Right(handle) => s.error(handle),
+			self.map_entry("source", |s| {
+				let node = |s: &mut Self| match &source.node {
+					tg::Either::Left(obj) => s.error_object(obj),
+					tg::Either::Right(handle) => s.error(handle),
+				};
+				if source.name == tg::Name::default() {
+					return node(s);
+				}
+				s.start_map()?;
+				s.map_entry("name", |s| s.name(&source.name))?;
+				s.map_entry("node", node)?;
+				s.finish_map()
 			})?;
 		}
 		if let Some(stack) = &object.stack {
@@ -700,6 +709,23 @@ where
 		self.finish_map()?;
 		self.call_finish()?;
 		Ok(())
+	}
+
+	fn name(&mut self, name: &tg::Name) -> Result {
+		self.start_map()?;
+		if let Some(custom) = &name.custom {
+			self.map_entry("custom", |s| s.string(custom))?;
+		}
+		if let Some(id) = &name.id {
+			self.map_entry("id", |s| s.string(&id.to_string()))?;
+		}
+		if let Some(path) = &name.path {
+			self.map_entry("path", |s| s.string(&path.to_string_lossy()))?;
+		}
+		if let Some(tag) = &name.tag {
+			self.map_entry("tag", |s| s.string(&tag.to_string()))?;
+		}
+		self.finish_map()
 	}
 
 	fn error_location(&mut self, location: &tg::error::Location) -> Result {
@@ -844,7 +870,7 @@ where
 	}
 
 	fn has_referent_options(options: &tg::referent::Options) -> bool {
-		// Tokens do not contribute to the printed options.
+		// Omit transient ancestor hints from stored value displays.
 		options.id.is_some()
 			|| options.location.is_some()
 			|| options.name.is_some()

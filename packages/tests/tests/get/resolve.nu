@@ -9,7 +9,7 @@ let expected = tg checkin $path | referent node
 assert equal (tg resolve $path | referent node) $expected
 
 let resolved = tg resolve $path --raw | from json
-assert equal $resolved.referent.node $expected
+assert equal ($resolved.referent | referent node) $expected
 let result = tg --no-quiet get $path --raw | complete
 success $result
 assert ($result.stderr | str contains $expected)

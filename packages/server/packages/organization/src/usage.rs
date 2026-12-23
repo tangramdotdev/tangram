@@ -108,10 +108,7 @@ impl Component {
 		);
 		session
 			.verify(
-				tangram_server_core::verify::Arg::new(tg::Referent::with_node(
-					organization.clone(),
-				))
-				.required(permission),
+				tangram_server_core::verify::Arg::new(organization.clone()).required(permission),
 			)
 			.await?
 			.into_result()?;

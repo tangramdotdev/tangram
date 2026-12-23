@@ -132,16 +132,12 @@ pub struct Child {
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub cached: bool,
 
-	#[tangram_serialize(id = 2)]
-	pub id: tg::process::Id,
-
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 
-	#[serde(default, skip_serializing_if = "is_default")]
-	#[tangram_serialize(default, id = 4, skip_serializing_if = "is_default")]
-	pub name: tg::process::Name,
+	#[tangram_serialize(id = 2)]
+	pub process: tg::Named<tg::process::Id>,
 }
 
 impl Data {

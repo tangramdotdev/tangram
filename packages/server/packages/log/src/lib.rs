@@ -307,7 +307,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::NodeLogObjects,
 		);
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let authorized = session
 			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
 			.await?

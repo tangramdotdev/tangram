@@ -306,7 +306,7 @@ class Command(Object, Generic[_Args, _Output]):  # noqa: UP046
     ) -> ProcessArgObject:
         from . import host
         from .module import Module
-        from .referent import Referent
+        from .referent import Referent, ReferentOptions
 
         args = await resolve(list(args))
         target = host.magic(function_)
@@ -319,9 +319,15 @@ class Command(Object, Generic[_Args, _Output]):  # noqa: UP046
             output = await last_output(await client.checkin(module.referent.node))
             if output is None:
                 raise ValueError("the checkin stream ended without output")
-            artifact = output["artifact"]
+            source = output["source"]
+            checkin_options: ReferentOptions = {}
+            if "path" in source:
+                checkin_options["path"] = source["path"]
+                if source["kind"] == "store":
+                    checkin_options["id"] = source["id"]
             module = Module(
-                module.kind, Referent(Object.with_id(artifact.node), artifact.options)
+                module.kind,
+                Referent(Object.with_id(output["artifact"]), checkin_options),
             )
         options = deepcopy(module.referent.options or {})
         module.referent.options = deepcopy(options)

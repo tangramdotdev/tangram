@@ -66,16 +66,28 @@ impl State {
 		let resource = tg::Id::from(id.clone());
 		let server = &session.server;
 		let ancestors = if self.try_scope(&resource, subject.as_ref()).is_some() {
-			let principal = match &subject {
-				Some(subject) => subject.try_to_principal().ok(),
-				None => Some(session.context.principal.clone()),
+			let ancestors = {
+				let graph = self.graph.lock().unwrap();
+				match &subject {
+					Some(subject) => graph.push_ancestors(id, subject),
+					None => graph.ancestors(&resource),
+				}
+				.to_vec()
 			};
-			principal.map_or_else(Vec::new, |principal| {
-				server
-					.components
-					.verify
-					.object_ancestors(server, &principal, id)
-			})
+			if ancestors.is_empty() {
+				let principal = match &subject {
+					Some(subject) => subject.try_to_principal().ok(),
+					None => Some(session.context.principal.clone()),
+				};
+				principal.map_or_else(Vec::new, |principal| {
+					server
+						.components
+						.verify
+						.object_ancestors(server, &principal, id)
+				})
+			} else {
+				ancestors
+			}
 		} else {
 			Vec::new()
 		};
@@ -156,7 +168,7 @@ impl Component {
 
 		// Enqueue the nodes.
 		for initial in &state.arg.put {
-			let id = &initial.node;
+			let id = &initial.node.node;
 			if id.kind().is_object() {
 				let sequence = state.roots.lock().unwrap().next_sequence();
 				let root = crate::root::initial(
@@ -168,7 +180,7 @@ impl Component {
 				);
 				let subject = (root.principal != session.context.principal)
 					.then(|| root.principal.to_subject());
-				state.add_root(&root, subject)?;
+				state.add_root(&root, subject, &initial.node.ancestors)?;
 			} else {
 				state.roots.lock().unwrap().include(id.clone());
 

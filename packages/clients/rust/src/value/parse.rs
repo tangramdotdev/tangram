@@ -882,7 +882,22 @@ fn error_inner(input: &mut Input) -> ModalResult<tg::Object> {
 
 fn parse_error_source(
 	value: &tg::Value,
-) -> tg::Result<tg::Referent<tg::Either<Box<tg::error::Object>, Box<tg::Error>>>> {
+) -> tg::Result<tg::Named<tg::Either<Box<tg::error::Object>, Box<tg::Error>>>> {
+	let (name, value) = if let tg::Value::Map(map) = value {
+		let mut name = tg::Name::default();
+		let mut node = None;
+		for (key, value) in map {
+			match key.as_str() {
+				"name" => name = parse_name(value)?,
+				"node" => node = Some(value),
+				_ => return Err(tg::error!(%key,"unexpected field in the error source")),
+			}
+		}
+		let node = node.ok_or_else(|| tg::error!("missing node in the error source"))?;
+		(name, node)
+	} else {
+		(tg::Name::default(), value)
+	};
 	let value = value
 		.try_unwrap_object_ref()
 		.map_err(|_| tg::error!("expected object for source"))?;
@@ -897,7 +912,27 @@ fn parse_error_source(
 	} else {
 		tg::Either::Right(Box::new(value.clone()))
 	};
-	Ok(tg::Referent::with_node(node))
+	Ok(tg::Named::new(node, name))
+}
+
+fn parse_name(value: &tg::Value) -> tg::Result<tg::Name> {
+	let fields = value
+		.try_unwrap_map_ref()
+		.map_err(|_| tg::error!("expected a map for the name"))?;
+	let mut name = tg::Name::default();
+	for (key, value) in fields {
+		let value = value
+			.try_unwrap_string_ref()
+			.map_err(|_| tg::error!("expected a string for the name field"))?;
+		match key.as_str() {
+			"custom" => name.custom = Some(value.clone()),
+			"id" => name.id = Some(value.parse()?),
+			"path" => name.path = Some(PathBuf::from(value)),
+			"tag" => name.tag = Some(value.parse()?),
+			_ => return Err(tg::error!(%key,"unexpected field in the name")),
+		}
+	}
+	Ok(name)
 }
 
 fn parse_error_location(value: &tg::Value) -> tg::Result<tg::error::Location> {
@@ -1544,6 +1579,7 @@ fn parse_referent_options(map: &tg::value::Map) -> tg::Result<tg::referent::Opti
 		}
 	}
 	Ok(tg::referent::Options {
+		ancestors: Vec::new(),
 		id,
 		location,
 		name,

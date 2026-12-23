@@ -164,7 +164,7 @@ for entry in $capacity_watches {
 }
 
 # The stealer ran on the parent's runner, and the producer and the consumer ran on the other two.
-let children = tg --url $local.url get $parent | from json | get children | each {|child| $child.id }
+let children = tg --url $local.url get $parent | from json | get children | each {|child| $child.process.node }
 let starts = 0..3 | each { job recv --tag $start_tag --timeout 30sec }
 for recorder in $recorders {
 	tg --url $recorder.url checkpoint unwatch runner.process.start $recorder.watch

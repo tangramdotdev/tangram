@@ -43,7 +43,7 @@ class ObjectTests(unittest.IsolatedAsyncioTestCase):
             return {"data": {"kind": "blob", "value": value}, "permissions": []}
 
         async def read(id, **options):
-            reads.append(options.get("ancestors", []))
+            reads.append(id["blob"]["ancestors"])
             return b""
 
         client.get_object = get_object
@@ -73,7 +73,7 @@ class ObjectTests(unittest.IsolatedAsyncioTestCase):
             return {"data": {"kind": "graph", "value": value}, "permissions": []}
 
         async def read(id, **options):
-            reads.append(options.get("ancestors", []))
+            reads.append(id["blob"]["ancestors"])
             return b""
 
         client.get_object = get_object
@@ -96,3 +96,29 @@ class ObjectTests(unittest.IsolatedAsyncioTestCase):
         client.get_object = get_object
         await object_.children(client)
         self.assertEqual(object_.id, "blb_leaf")
+
+    def test_module_ancestor_uri(self):
+        referent = "fil_leaf?ancestors[0]=dir_root&ancestors[1]=gph_parent&path=leaf.ts"
+        module = tg.Module.from_data({"kind": "typescript", "referent": referent})
+        self.assertEqual(module.children()[0]._ancestors(), ["dir_root", "gph_parent"])
+        self.assertEqual(module.to_data()["referent"], referent)
+        self.assertEqual(
+            tg.Module.Data.without_location(module.to_data())["referent"],
+            "fil_leaf?path=leaf.ts",
+        )
+        reference = tg.Reference.from_data_string(referent)
+        self.assertEqual(reference.to_data_string(), referent)
+        self.assertEqual(
+            tg.Reference.without_ancestors(referent), "fil_leaf?path=leaf.ts"
+        )
+
+    def test_literal_module_path(self):
+        path = "./a%20?b#c.ts"
+        encoded = "./a%2520%3Fb%23c.ts"
+        module = tg.Module("typescript", tg.Referent(path))
+        self.assertEqual(module.to_data()["referent"], encoded)
+        self.assertEqual(
+            tg.Module.from_data_string(module.to_data_string()).referent.node, path
+        )
+        self.assertEqual(tg.Reference(path).to_data_string(), encoded)
+        self.assertEqual(tg.Reference.from_data_string(encoded).node, path)

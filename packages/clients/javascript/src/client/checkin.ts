@@ -75,8 +75,13 @@ export namespace Checkin {
 	}
 
 	export type Output = {
-		artifact: tg.Referent<tg.Artifact.Id>;
+		artifact: tg.Artifact.Id;
+		source: Source;
 	};
+
+	export type Source =
+		| { kind: "path"; path: string }
+		| { kind: "store"; id: tg.Artifact.Id; path?: string };
 
 	export type Options = {
 		checkoutPointers?: boolean;
@@ -117,13 +122,5 @@ export async function checkin(
 	if (response.status < 200 || response.status >= 300) {
 		throw tg.Error.fromData(await response.json<tg.Error.Data>());
 	}
-	return tg.Progress.decode<tg.Checkin.Output>(response, (value) => {
-		let output = value as { artifact: string };
-		return {
-			artifact: tg.Referent.fromDataString(
-				output.artifact,
-				(id) => id as tg.Artifact.Id,
-			),
-		};
-	});
+	return tg.Progress.decode<tg.Checkin.Output>(response);
 }

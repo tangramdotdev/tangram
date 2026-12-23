@@ -12,7 +12,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	pub token: tg::Referent<tg::token::Id>,
+	pub token: tg::token::Id,
 }
 
 tangram_cli_core::fields!(get tg::token::get::Output; id, created_at, principal);
@@ -22,9 +22,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	let client = cli.client().await?;
 	let arg = tg::token::get::Arg {
-		location: args.location.get_for_options(&args.token),
+		location: args.location.get(),
 	};
-	let token = args.token.node;
+	let token = args.token;
 	let output = client
 		.try_get_token(&token, arg)
 		.await

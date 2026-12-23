@@ -111,7 +111,7 @@ def test [...args] {
 	let child_count = $children | length
 	for i in 0..<$child_count {
 		let child = $children | get $i
-		let child_id = $child.id
+		let child_id = $child.process.node
 		let child_data = tg --url $local_source.url get $child_id | from json
 		let child_module_id = (command module-input $child_data.command)
 		let child_output_id = $child_data.output.value

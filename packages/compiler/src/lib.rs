@@ -1209,7 +1209,7 @@ impl Compiler {
 						extension,
 						force: false,
 						lock: None,
-						nodes: vec![node],
+						nodes: vec![tg::checkout::node(node)?],
 						path: None,
 					};
 					let path =
@@ -1222,17 +1222,13 @@ impl Compiler {
 					}
 				} else if let (Some(id), Some(path)) = (&options.id, &options.path) {
 					let artifact: tg::artifact::Id = id.clone().try_into()?;
-					let referent_options = tg::referent::Options {
-						location: options.location.clone(),
-						..tg::referent::Options::default()
-					};
-					let artifact = tg::Referent::new(artifact, referent_options);
+					let node = tg::checkout::artifact(artifact, options);
 					let arg = tg::checkout::Arg {
 						dependencies: true,
 						extension: None,
 						force: false,
 						lock: None,
-						nodes: vec![artifact.map(Into::into)],
+						nodes: vec![node],
 						path: None,
 					};
 					let output =
@@ -1245,17 +1241,13 @@ impl Compiler {
 						tg::module::Kind::TypeScript => Some(".tg.ts".to_owned()),
 						_ => None,
 					};
-					let referent_options = tg::referent::Options {
-						location: options.location.clone(),
-						..tg::referent::Options::default()
-					};
-					let artifact = tg::Referent::new(artifact, referent_options);
+					let node = tg::checkout::artifact(artifact, options);
 					let arg = tg::checkout::Arg {
 						dependencies: true,
 						extension,
 						force: false,
 						lock: None,
-						nodes: vec![artifact.map(Into::into)],
+						nodes: vec![node],
 						path: None,
 					};
 					tg::checkout::checkout_one_with_instance(&self.instance, arg).await?
@@ -1338,9 +1330,8 @@ impl Compiler {
 			return load::module(module, document.text.as_ref().unwrap(), language);
 		}
 		let arg = tg::module::load::Arg {
-			ancestors: self.ancestry.ancestors(module),
 			language,
-			module: module.clone(),
+			module: self.ancestry.with_ancestors(module.clone()),
 		};
 		let output = self.instance.load_module(arg).await?;
 		Ok(output.text)

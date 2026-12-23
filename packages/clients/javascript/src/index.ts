@@ -28,6 +28,7 @@ import { Request, Response, Uri } from "./http.ts";
 import { Location } from "./location.ts";
 import { Module } from "./module.ts";
 import { Mutation, mutation } from "./mutation.ts";
+import type { Node } from "./node.ts";
 import { Object } from "./object.ts";
 import { path } from "./path.ts";
 import { output, Placeholder, placeholder } from "./placeholder.ts";
@@ -36,6 +37,7 @@ import { Progress } from "./progress.ts";
 import { type Property, property } from "./property.ts";
 import type { Range } from "./range.ts";
 import { Reference } from "./reference.ts";
+import { type Name, Named } from "./named.ts";
 import { Referent } from "./referent.ts";
 import { Resolve, resolve, type Resolved, type Unresolved } from "./resolve.ts";
 import { Sandbox } from "./sandbox.ts";
@@ -71,6 +73,8 @@ export type {
 	MaybePromise,
 	MaybeReferent,
 	MutationMap,
+	Name,
+	Node,
 	NonValue,
 	Property,
 	Range,
@@ -116,6 +120,7 @@ export {
 	Process,
 	Progress,
 	Reference,
+	Named,
 	Referent,
 	Request,
 	Resolve,

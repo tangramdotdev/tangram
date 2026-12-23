@@ -142,7 +142,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Parent,
 		);
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let authorized = session
 			.verify(
 				tangram_server_core::verify::Arg::new(resource)

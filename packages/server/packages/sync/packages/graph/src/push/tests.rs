@@ -16,7 +16,7 @@ fn a_later_file_root_keeps_only_its_requested_scope_after_a_sibling_fails() {
 
 		// Discover the file and blob through the directory before the second root arrives.
 		let first = root(&parent, &subject, 0, true);
-		graph.retain_push(&first, &subject);
+		graph.retain_push(&first, &subject, &[]);
 		let permissions = tg::authorization::permission::Set::Object(Set::SUBTREE);
 		graph.extend_push(&parent, &subject, &data, permissions);
 		let data = file_data(&blob);
@@ -26,7 +26,7 @@ fn a_later_file_root_keeps_only_its_requested_scope_after_a_sibling_fails() {
 
 		// Fail the directory while the file still needs its result.
 		let second = root(&file, &subject, 1, subtree);
-		graph.retain_push(&second, &subject);
+		graph.retain_push(&second, &subject, &[]);
 		graph.release_push(&parent, &subject, true);
 		while graph.clean(0, 0, 1) {}
 		assert!(!graph.has_push(&sibling.into(), &subject));
@@ -52,7 +52,7 @@ fn a_subtree_request_activates_an_already_read_node_once() {
 	let data = file_data(&blob);
 	let blob = Id::from(blob);
 	let first = root(&file, &subject, 0, false);
-	graph.retain_push(&first, &subject);
+	graph.retain_push(&first, &subject, &[]);
 	let permissions = tg::authorization::permission::Set::Object(Set::NODE);
 	graph.extend_push(&file, &subject, &data, permissions);
 	assert!(graph.try_push_authorization(&blob, &subject).is_none());
@@ -60,7 +60,7 @@ fn a_subtree_request_activates_an_already_read_node_once() {
 	// Two overlapping roots can use the same edge even when its proof arrives later.
 	for sequence in [1, 2] {
 		let next = root(&file, &subject, sequence, true);
-		graph.retain_push(&next, &subject);
+		graph.retain_push(&next, &subject, &[]);
 	}
 	assert!(!graph.try_push_authorization(&blob, &subject).unwrap());
 	let permissions = tg::authorization::permission::Set::Object(Set::SUBTREE);
@@ -88,11 +88,14 @@ fn shared_edges_do_not_share_a_subjects_subtree_permission() {
 	let data = file_data(&blob);
 	let blob = Id::from(blob);
 	let first = root(&file, &alice, 0, true);
-	graph.retain_push(&first, &alice);
+	let parent = Id::from(tg::directory::Id::new(b"parent"));
+	graph.retain_push(&first, &alice, std::slice::from_ref(&parent));
 	let second = root(&file, &bob, 1, true);
-	graph.retain_push(&second, &bob);
+	graph.retain_push(&second, &bob, &[]);
 	let third = root(&file, &alice, 2, false);
-	graph.retain_push(&third, &alice);
+	graph.retain_push(&third, &alice, &[]);
+	assert_eq!(graph.push_ancestors(&file, &alice), &[parent]);
+	assert_eq!(graph.push_ancestors(&file, &bob), []);
 
 	// Only Alice has read the file, with a subtree permission.
 	let subtree = tg::authorization::permission::Set::Object(Set::SUBTREE);
@@ -127,7 +130,7 @@ fn cleaning_a_wide_push_releases_one_edge_at_a_time() {
 		.collect::<Vec<_>>();
 	let data = directory(&children);
 	let root = root(&id, &subject, 0, true);
-	graph.retain_push(&root, &subject);
+	graph.retain_push(&root, &subject, &[]);
 	let permissions = tg::authorization::permission::Set::Object(Set::NODE);
 	graph.extend_push(&id, &subject, &data, permissions);
 	graph.release_push(&id, &subject, true);

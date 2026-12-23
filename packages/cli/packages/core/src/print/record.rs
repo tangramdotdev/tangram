@@ -447,13 +447,13 @@ impl Record for tg::watch::Data {
 impl Record for tg::list::Item {
 	fn fields(&self, _pretty: bool) -> tg::Result<Fields> {
 		let mut fields = Fields::new();
-		fields.insert("id", Cell::id(&self.node.node));
+		fields.insert("id", Cell::id(&self.id));
 		if let Some(value) = &self.parent {
 			fields.insert("parent", Cell::id(value));
 		}
 		fields.insert("specifier", Cell::text(&self.specifier));
 		if let Some(value) = &self.target {
-			fields.insert("target", Cell::id(&value.node));
+			fields.insert("target", Cell::id(value));
 		}
 		Ok(fields)
 	}

@@ -93,6 +93,14 @@ fn referent_preserves_path() {
 	assert!(output.contains("path=source.ts"));
 }
 
+#[test]
+fn named_error_source_roundtrip() {
+	let input = r#"tg.error({"source":{"name":{"custom":"compile","path":"src/main.ts"},"node":tg.error({"message":"failed"})}})"#;
+	let value = tg::value::parse(input).unwrap();
+	let output = value.print(tg::value::print::Options::default());
+	assert_eq!(input, output);
+}
+
 fn print_values(options: tg::referent::Options) -> [String; 3] {
 	let module = tg::Module {
 		kind: tg::module::Kind::TypeScript,

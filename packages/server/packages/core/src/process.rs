@@ -10,12 +10,12 @@ use {
 pub struct PushProcessObjectsArg {
 	pub eager: bool,
 	pub location: tg::Location,
-	pub nodes: Vec<tg::Referent<tg::Id>>,
+	pub nodes: Vec<tg::node::Arg>,
 	pub nonce: tg::Nonce,
 }
 
 pub struct PushProcessObjectsOutput {
-	pub nodes: Vec<tg::Referent<tg::Id>>,
+	pub nodes: Vec<tg::Id>,
 	pub task: Task<tg::Result<()>>,
 }
 

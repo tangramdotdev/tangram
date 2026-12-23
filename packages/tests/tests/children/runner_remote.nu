@@ -63,7 +63,7 @@ let second_chunk = job recv --tag $stream_job --timeout 10sec | str substring 6.
 let third_chunk = job recv --tag $stream_job --timeout 10sec | str substring 6.. | from json
 let chunks = [$first_chunk $second_chunk $third_chunk]
 assert equal ($chunks | get position) [0 1 2]
-let listed = $chunks | get data | flatten | each { get id }
+let listed = $chunks | get data | flatten | each { get process.node }
 assert equal ($listed | length) 3
 assert equal ($snapshot.0.id) $listed.0
 let middle = timeout 10s tg --url $runner.url process children --all-columns --remote --length 1 --position 1 $process | from json

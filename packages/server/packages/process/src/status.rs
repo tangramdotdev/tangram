@@ -313,7 +313,7 @@ impl Component {
 		exhaustive: bool,
 		wakeups: Option<&mut BoxStream<'static, ()>>,
 	) -> tg::Result<Option<Observation>> {
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let required = tg::authorization::permission::Set::Process(
 			tg::authorization::permission::process::Set::NODE,
 		);

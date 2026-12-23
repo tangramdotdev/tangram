@@ -26,9 +26,7 @@ tg --token $alice.token index
 let root = tg --token $alice.token checkout $directory | str trim
 let path = $root | path join program
 let output = checkin-output $local $path --token $alice.token
-let params = $'http://localhost/($output.reference)' | url parse | get params
-assert equal ($params | where key == id | first | get value) $directory_id
-assert equal ($params | where key == path | first | get value) program
-failure (tg --token $bob.token read $output.reference | complete)
-let contents = tg --token $alice.token read $output.reference
+assert equal $output.source { kind: store, id: $directory_id, path: program }
+failure (tg --token $bob.token read $output.artifact | complete)
+let contents = tg --token $alice.token read $output.artifact
 assert equal $contents contents

@@ -19,7 +19,7 @@ let other_local = server spawn --name other-local --config {
 # Only the parent node is transferred, including its child IDs and cached flags.
 let process = 'pcs_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0'
 let child = 'pcs_00081061050r3gg28a1c60t3gf20'
-let children = [{ cached: true, id: $child }]
+let children = [{ cached: true, process: { node: $child } }]
 let data = {
 	children: $children,
 	command: 'cmd_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0',

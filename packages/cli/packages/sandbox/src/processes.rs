@@ -17,7 +17,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub options: Options,
 
-	pub sandbox: tg::Referent<tg::sandbox::Id>,
+	pub sandbox: tg::sandbox::Id,
 }
 
 tangram_cli_core::columns!(id; scalar: true);
@@ -26,8 +26,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.columns.apply(&mut args.options.print)?;
 	let client = cli.client().await?;
 	let options = args.options;
-	let location = options.locations.get_for_options(&args.sandbox);
-	let id = args.sandbox.node;
+	let location = options.locations.get();
+	let id = args.sandbox;
 	let arg = tg::sandbox::processes::get::Arg {
 		length: options.length,
 		location,

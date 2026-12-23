@@ -196,7 +196,7 @@ pub fn from_exception<'javascript>(
 					}))
 				})
 				.map_right(|id| Box::new(tg::Error::with_id(id)));
-			tg::Referent::with_node(node)
+			tg::Named::with_node(node)
 		});
 
 	Some(tg::Error::with_object(tg::error::Object {

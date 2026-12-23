@@ -25,7 +25,7 @@ pub(super) struct Inner {
 	pub(super) instance: Option<tg::instance::dynamic::Instance>,
 	pub(super) lease: Option<tg::process::Lease>,
 	pub(super) location: Arc<RwLock<Option<tg::location::Arg>>>,
-	pub(super) name: tg::process::Name,
+	pub(super) name: tg::Name,
 	pub(super) outcome: Mutex<Option<Outcome>>,
 	pub(super) owned: AtomicBool,
 	pub(super) state: RwLock<Option<Arc<State>>>,
@@ -43,7 +43,7 @@ pub struct Options {
 	pub cached: Option<bool>,
 	pub lease: Option<tg::process::Lease>,
 	pub location: Option<tg::location::Arg>,
-	pub name: tg::process::Name,
+	pub name: tg::Name,
 	pub state: Option<State>,
 }
 
@@ -134,7 +134,7 @@ impl<O> Process<O> {
 	}
 
 	#[must_use]
-	pub fn name(&self) -> &tg::process::Name {
+	pub fn name(&self) -> &tg::Name {
 		&self.0.name
 	}
 	#[must_use]

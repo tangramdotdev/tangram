@@ -8,9 +8,9 @@ if TYPE_CHECKING:
 from typing import Any, Literal, NotRequired, cast
 
 from ..http import Stream
+from ..node import NodeArg
 from ..object import Object
 from ..progress import Event
-from ..referent import Referent
 
 
 class KeywordOptions(TypedDict, total=False):
@@ -22,7 +22,7 @@ class KeywordOptions(TypedDict, total=False):
 
 
 class ArgObject(TypedDict):
-    nodes: list[Referent[str] | str | Object]
+    nodes: list[NodeArg | str | Object]
     dependencies: NotRequired[bool]
     extension: NotRequired[str | None]
     force: NotRequired[bool]
@@ -33,7 +33,9 @@ class ArgObject(TypedDict):
 class Arg:
     @staticmethod
     def to_json(arg: ArgObject) -> dict[str, Any]:
-        output = {"nodes": [node_to_data_string(node) for node in arg["nodes"]]}
+        output: dict[str, Any] = {
+            "nodes": [node_to_json(node) for node in arg["nodes"]]
+        }
         if "dependencies" in arg and not arg["dependencies"]:
             output["dependencies"] = arg["dependencies"]
         if "extension" in arg:
@@ -61,7 +63,7 @@ class Checkout:
 
 async def checkout(
     client: "Client",
-    nodes: ArgObject | list[Referent[str] | str | Object],
+    nodes: ArgObject | list[NodeArg | str | Object],
     **options: Unpack[KeywordOptions],
 ) -> Stream[Event[Output]]:
     arg = (
@@ -74,11 +76,10 @@ async def checkout(
     )
 
 
-def node_to_data_string(node):
+def node_to_json(node: NodeArg | str | Object) -> NodeArg | str:
     if isinstance(node, Object):
+        ancestors = node._ancestors()
+        if ancestors:
+            return {"ancestors": ancestors, "node": node.id}
         return node.id
-    if isinstance(node, Referent):
-        return node.to_data_string()
-    if isinstance(node, dict):
-        return Referent.from_data(node).to_data_string()
     return node

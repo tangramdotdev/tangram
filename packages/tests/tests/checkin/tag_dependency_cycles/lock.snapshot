@@ -9,20 +9,8 @@
     {
       "kind": "file",
       "dependencies": {
-        "a/*": {
-          "node": 2,
-          "options": {
-            "id": "dir_01nyvr40azr4rqq8zab55aqe129vnqdcg1s5f5gshqmpt4b5p0095g",
-            "tag": "a/1.1.0"
-          }
-        },
-        "b/*": {
-          "node": 3,
-          "options": {
-            "id": "dir_0185300x2w0w4ayysnmqxy9qxvww594j9ftnvaq11q2s3z1c04yk20",
-            "tag": "b/1.0.0"
-          }
-        }
+        "a/*": "2?id=dir_01nyvr40azr4rqq8zab55aqe129vnqdcg1s5f5gshqmpt4b5p0095g&tag=a/1.1.0",
+        "b/*": "3?id=dir_0185300x2w0w4ayysnmqxy9qxvww594j9ftnvaq11q2s3z1c04yk20&tag=b/1.0.0"
       },
       "module": "typescript"
     },
@@ -42,44 +30,22 @@
     {
       "kind": "file",
       "dependencies": {
-        "b/*": {
-          "node": 3,
-          "options": {
-            "id": "dir_0185300x2w0w4ayysnmqxy9qxvww594j9ftnvaq11q2s3z1c04yk20",
-            "tag": "b/1.0.0"
-          }
-        }
+        "b/*": "3?id=dir_0185300x2w0w4ayysnmqxy9qxvww594j9ftnvaq11q2s3z1c04yk20&tag=b/1.0.0"
       },
       "module": "typescript"
     },
     {
       "kind": "file",
       "dependencies": {
-        "./tangram.ts": {
-          "node": 6,
-          "options": {
-            "path": "tangram.ts"
-          }
-        }
+        "./tangram.ts": "6?path=tangram.ts"
       },
       "module": "typescript"
     },
     {
       "kind": "file",
       "dependencies": {
-        "./foo.tg.ts": {
-          "node": 5,
-          "options": {
-            "path": "foo.tg.ts"
-          }
-        },
-        "a/*": {
-          "node": 2,
-          "options": {
-            "id": "dir_01nyvr40azr4rqq8zab55aqe129vnqdcg1s5f5gshqmpt4b5p0095g",
-            "tag": "a/1.1.0"
-          }
-        }
+        "./foo.tg.ts": "5?path=foo.tg.ts",
+        "a/*": "2?id=dir_01nyvr40azr4rqq8zab55aqe129vnqdcg1s5f5gshqmpt4b5p0095g&tag=a/1.1.0"
       },
       "module": "typescript"
     }

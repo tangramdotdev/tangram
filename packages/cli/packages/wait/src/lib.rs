@@ -23,8 +23,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let locations = args.locations;
 	let referent = tangram_cli_reference::resolve_with_follow(cli, &reference).await?;
 	let id = match referent.node {
-		tg::resolve::Edge::Id(id) => id,
-		tg::resolve::Edge::Pointer(_) => {
+		tg::referent::Node::Id(id) => id,
+		tg::referent::Node::Pointer(_) => {
 			return Err(tg::error!("expected a process or sandbox"));
 		},
 	};

@@ -107,7 +107,7 @@ impl Component {
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		// Authorize the object.
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let permission = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Node,
 		);
@@ -275,7 +275,7 @@ impl Component {
 	pub async fn try_get_object_batch_local(
 		&self,
 		session: &Session,
-		objects: &[tg::Referent<tg::object::Id>],
+		objects: &[tg::node::Arg<tg::object::Id>],
 		permissions: &[tg::authorization::permission::Set],
 		metadata: bool,
 	) -> tg::Result<Vec<Option<tg::object::get::Output>>> {
@@ -446,16 +446,7 @@ impl Component {
 		location: tg::Location,
 		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
-		// Recover the path when the caller only has the object's ID.
-		let ancestors = if arg.ancestors.is_empty() {
-			session.server.components.verify.object_ancestors(
-				&session.server,
-				&session.context.principal,
-				id,
-			)
-		} else {
-			arg.ancestors.clone()
-		};
+		let ancestors = Self::forward_object_ancestors(session, id, &arg.ancestors);
 		let key = crate::TaskKey {
 			ancestors,
 			availability: arg.availability,

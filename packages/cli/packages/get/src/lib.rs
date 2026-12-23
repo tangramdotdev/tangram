@@ -133,6 +133,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let stream = stream.and_then(|mut event| {
 		let result = if let tg::progress::Event::Resolved(referent) = &mut event {
 			resolved = Some(referent.clone());
+			// Keep the verified path for object reads while displaying only the resolved name.
+			referent.options.ancestors.clear();
 			if relative {
 				tangram_cli_reference::relativize(referent)
 			} else {
@@ -191,11 +193,11 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			};
 			let referent = resolved.ok_or_else(|| tg::error!("missing the resolved object"))?;
 			let location = args.locations.get_for_options(&referent);
-			let tg::resolve::Edge::Id(id) = referent.node else {
-				return Err(tg::error!("expected an object ID"));
-			};
-			tangram_cli_object::get::print_output(cli, id.try_into()?, output, location, print)
-				.await?;
+			let node = referent.try_map(|node| match node {
+				tg::referent::Node::Id(id) => id.try_into(),
+				tg::referent::Node::Pointer(_) => Err(tg::error!("expected an object ID")),
+			})?;
+			tangram_cli_object::get::print_output(cli, node, output, location, print).await?;
 		},
 		tg::get::Output::Organization(output) => record!(tangram_cli_organization, output),
 		tg::get::Output::Pointer(pointer) => {

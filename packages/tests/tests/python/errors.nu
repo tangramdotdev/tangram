@@ -27,7 +27,7 @@ let outcome = open --raw $output_path | from json
 assert equal $outcome.exit 1
 assert equal $outcome.error.message 'RuntimeError: outer'
 assert equal $outcome.error.location.file.value.kind 'python'
-assert ($outcome.error.location.file.value.referent.node | str ends-with 'helper.tg.py')
+assert ($outcome.error.location.file.value.referent | referent node | str ends-with 'helper.tg.py')
 assert equal $outcome.error.source.node.message 'ValueError: inner'
 
 let output = tg builtin python --export missing ($path | path join main.tg.py) | complete
@@ -100,4 +100,4 @@ failure $output
 let outcome = open --raw $output_path | from json
 assert equal $outcome.error.location.range.start.line 0
 assert equal $outcome.error.location.file.value.kind 'python'
-assert ($outcome.error.location.file.value.referent.node | str starts-with 'fil_')
+assert ($outcome.error.location.file.value.referent | referent node | str starts-with 'fil_')

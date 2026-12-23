@@ -52,12 +52,12 @@ pub struct Viewer {
 
 #[derive(Clone, Debug, derive_more::TryUnwrap)]
 pub enum Item {
-	Group(tg::group::Data),
-	Organization(tg::organization::Data),
+	Group(tg::group::get::Output),
+	Organization(tg::organization::get::Output),
 	Process(tg::Process),
 	Sandbox(tg::Sandbox),
 	Tag(tg::Tag),
-	User(tg::user::Data),
+	User(tg::user::get::Output),
 	Value(tg::Value),
 }
 
@@ -104,7 +104,7 @@ struct TerminalSession {
 impl Viewer {
 	pub fn new(
 		client: &tg::Client,
-		root: tg::Referent<Item>,
+		root: tg::Named<Item>,
 		exit: tokio::sync::oneshot::Receiver<()>,
 		options: Options,
 	) -> tg::Result<Self> {

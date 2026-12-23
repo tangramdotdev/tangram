@@ -158,7 +158,7 @@ impl Component {
 
 		// Authorize the node.
 		let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
-		let resource = tg::Referent::with_node(tg::Selector::Id(id.clone()));
+		let resource = tg::Selector::Id(id.clone());
 		let output = session
 			.verify(
 				tangram_server_core::verify::Arg::new(resource)
@@ -197,7 +197,7 @@ impl Component {
 			location: Some(tg::Location::Local(tg::location::Local::default())),
 			..tg::referent::Options::default()
 		};
-		let referent = tg::Referent::new(tg::resolve::Edge::Id(id), options);
+		let referent = tg::Referent::new(tg::referent::Node::Id(id), options);
 		let output = tg::resolve::Output { referent };
 
 		Ok(Some(output))
@@ -293,7 +293,7 @@ impl Component {
 			output.referent.options.location = Some(source.clone());
 		}
 		if let Some(output) = &output
-			&& !matches!(output.referent.node, tg::resolve::Edge::Id(_))
+			&& !matches!(output.referent.node, tg::referent::Node::Id(_))
 		{
 			return Err(tg::error!(%region, "expected an ID"));
 		}
@@ -369,7 +369,7 @@ impl Component {
 				output.referent.options.location = Some(location.clone());
 			}
 			if let Some(output) = &output
-				&& !matches!(output.referent.node, tg::resolve::Edge::Id(_))
+				&& !matches!(output.referent.node, tg::referent::Node::Id(_))
 			{
 				return Err(tg::error!("expected an ID"));
 			}
@@ -431,7 +431,7 @@ impl Component {
 			output.referent.options.location = Some(location.clone());
 		}
 		if let Some(output) = &output
-			&& !matches!(output.referent.node, tg::resolve::Edge::Id(_))
+			&& !matches!(output.referent.node, tg::referent::Node::Id(_))
 		{
 			return Err(tg::error!("expected an ID"));
 		}

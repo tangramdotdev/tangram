@@ -63,6 +63,10 @@ pub enum Node {
 	serde::Serialize,
 )]
 pub struct Options {
+	/// The path from the root to the starting object, excluding that object.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub ancestors: Vec<tg::object::Id>,
+
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub follow: bool,
@@ -93,6 +97,12 @@ pub struct Options {
 }
 
 impl Reference {
+	#[must_use]
+	pub fn without_ancestors(mut self) -> Self {
+		self.options.ancestors.clear();
+		self
+	}
+
 	#[must_use]
 	pub fn new(node: Node, options: Options, export: Option<String>) -> Self {
 		Self {
@@ -190,7 +200,11 @@ impl Reference {
 	#[must_use]
 	pub fn to_uri(&self) -> Uri {
 		let path = self.node.to_string();
-		let mut builder = Uri::builder().path_raw(&path);
+		let mut builder = if matches!(self.node, Node::Path(_)) {
+			Uri::builder().path(&path.replace('%', "%25"))
+		} else {
+			Uri::builder().path_raw(&path)
+		};
 		if self.options != Options::default() {
 			builder = builder
 				.query_params_unbounded(&self.options)
@@ -286,6 +300,7 @@ impl std::str::FromStr for Node {
 impl From<Options> for tg::referent::Options {
 	fn from(options: Options) -> Self {
 		Self {
+			ancestors: options.ancestors,
 			id: options.id,
 			location: None,
 			name: options.name,
@@ -299,6 +314,7 @@ impl From<Options> for tg::referent::Options {
 impl From<tg::referent::Options> for Options {
 	fn from(options: tg::referent::Options) -> Self {
 		Self {
+			ancestors: options.ancestors,
 			follow: false,
 			get: None,
 			id: options.id,

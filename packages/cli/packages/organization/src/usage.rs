@@ -11,7 +11,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	pub organization: tg::Referent<tg::organization::Selector>,
+	pub organization: tg::organization::Selector,
 
 	#[usage(flatten)]
 	pub period: tangram_cli_usage::PeriodArgs,
@@ -25,9 +25,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	let client = cli.client().await?;
 	let mut arg = tg::usage::Arg::from(args.period);
-	arg.location = args.location.get_for_options(&args.organization);
+	arg.location = args.location.get();
 	let usage = client
-		.try_get_organization_usage(&args.organization.node, arg)
+		.try_get_organization_usage(&args.organization, arg)
 		.await?
 		.ok_or_else(|| tg::error!("failed to find the organization"))?;
 	cli.print_record(&usage, args.print).await?;

@@ -77,7 +77,7 @@ pub struct Arg {
 	#[serde_as(deserialize_as = "PickFirst<(_, CommaSeparatedString)>")]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(id = 3, default, skip_serializing_if = "Vec::is_empty")]
-	pub get: Vec<Root<tg::Referent<tg::Selector<tg::Id>>>>,
+	pub get: Vec<Root<tg::node::Arg<tg::Selector<tg::Id>>>>,
 
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]
@@ -115,13 +115,12 @@ pub struct Arg {
 	#[serde_as(deserialize_as = "PickFirst<(_, CommaSeparatedString)>")]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(id = 13, default, skip_serializing_if = "Vec::is_empty")]
-	pub put: Vec<Root<tg::Id>>,
+	pub put: Vec<Root<tg::node::Arg>>,
 
 	/// The roots.
-	#[serde_as(as = "CommaSeparatedString")]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(id = 19, default, skip_serializing_if = "Vec::is_empty")]
-	pub roots: Vec<tg::Referent<tg::Selector<tg::Id>>>,
+	pub roots: Vec<tg::node::Arg<tg::Selector<tg::Id>>>,
 
 	/// The runner submitting roots on behalf of its processes and sandboxes.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -456,7 +455,7 @@ pub struct GetAvailableProcessMessage {
 )]
 pub struct GetOutputMessage {
 	#[tangram_serialize(id = 0)]
-	pub nodes: Vec<tg::Referent<tg::Id>>,
+	pub nodes: Vec<tg::Id>,
 }
 
 #[derive(
@@ -999,23 +998,26 @@ impl tg::Session {
 	}
 }
 
-impl RootNode for tg::Id {
+impl RootNode for tg::node::Arg {
 	fn is_object(&self) -> bool {
-		self.kind().is_object()
+		self.node.kind().is_object()
 	}
 }
 
-impl RootNode for tg::Referent<tg::Selector<tg::Id>> {
+impl RootNode for tg::node::Arg<tg::Selector<tg::Id>> {
 	fn is_object(&self) -> bool {
 		matches!(&self.node, tg::Selector::Id(id) if id.kind().is_object())
 	}
 }
 
-impl<T: RootNode + std::str::FromStr> std::str::FromStr for Root<T> {
+impl<T: std::str::FromStr> std::str::FromStr for Root<tg::node::Arg<T>>
+where
+	tg::node::Arg<T>: RootNode,
+{
 	type Err = T::Err;
 
 	fn from_str(value: &str) -> Result<Self, Self::Err> {
-		value.parse().map(Self::new)
+		value.parse().map(tg::node::Arg::with_node).map(Self::new)
 	}
 }
 

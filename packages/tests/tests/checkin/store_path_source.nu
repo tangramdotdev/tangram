@@ -39,11 +39,9 @@ for case in [
 	{ input: $'($alias)/root/bin/program', path: 'bin/program' },
 	{ input: $'($root)/final_link', path: 'final_link' },
 ] {
-	let reference = tg --token $bob.token checkin $case.input | str trim
-	let artifact = $reference | referent node
-	let uri = $'http://localhost/($reference)' | url parse
-	assert equal ($uri.params | where key == id | first | get value) $directory
-	assert equal ($uri.params | where key == path | first | get value) $case.path
+	let output = tg --token $bob.token checkin --raw $case.input | from json
+	let artifact = $output.artifact
+	assert equal $output.source { kind: store, id: $directory, path: $case.path }
 
 	for id in [$artifact $directory] {
 		failure (tg --token $eve.token get --depth=inf $id | complete)
@@ -54,13 +52,12 @@ for case in [
 	$resolved = $artifact
 }
 
-# The root itself has no containing root or subpath.
+# The root itself has no relative path.
 for path in [$root $'($root).tg.ts'] {
-	let reference = tg --token $bob.token checkin $path | str trim
-	assert equal ($reference | referent node) $directory
-	let params = $'http://localhost/($reference)' | url parse | get params
-	assert ($params | where key in [id path] | is-empty)
-	failure (tg --token $eve.token get --depth=inf $reference | complete)
+	let output = tg --token $bob.token checkin --raw $path | from json
+	assert equal $output.artifact $directory
+	assert equal $output.source { kind: store, id: $directory }
+	failure (tg --token $eve.token get --depth=inf $output.artifact | complete)
 }
 
 # Following an intermediate artifact symlink changes the containing root.
@@ -70,11 +67,9 @@ for case in [
 	{ input: 'artifact_link/program', id: $target, path: 'program' },
 	{ input: 'artifact_path_link/program', id: $target_parent, path: 'bin/program' },
 ] {
-	let reference = tg --token $alice.token checkin $'($root)/($case.input)' | str trim
-	let params = $'http://localhost/($reference)' | url parse | get params
-	assert equal ($reference | referent node) $resolved
-	assert equal ($params | where key == id | first | get value) $case.id
-	assert equal ($params | where key == path | first | get value) $case.path
+	let output = tg --token $alice.token checkin --raw $'($root)/($case.input)' | from json
+	assert equal $output.artifact $resolved
+	assert equal $output.source { kind: store, id: $case.id, path: $case.path }
 }
 
 # Check the canonical root and reject unresolved paths.

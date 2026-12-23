@@ -236,7 +236,7 @@ pub struct StartClientRequestArg {
 
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "is_default")]
-	pub name: tg::process::Name,
+	pub name: tg::Name,
 
 	/// The number of the start among the runner's writes of the process's boot.
 	#[serde(default, skip_serializing_if = "is_default")]

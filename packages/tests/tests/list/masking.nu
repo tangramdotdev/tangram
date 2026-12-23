@@ -21,7 +21,7 @@ assert ($output.stderr | str contains "location=remote") "the referent should in
 
 let children = tg --url $local.url list --no-groups foo | from json
 assert equal ($children | get specifier) [foo/a]
-assert equal ($children | get node.options.location) [remote]
+assert equal ($children | get location) [remote]
 
 let local_group = tg --url $local.url group create --local foo | from json
 let output = with-env { TANGRAM_QUIET: "false" } { tg --url $local.url get foo | complete }
@@ -44,18 +44,18 @@ assert equal $children []
 
 let matches = tg --url $local.url match --no-groups "foo/*" | from json
 assert equal ($matches | get specifier) [foo/a]
-assert equal ($matches | get node.options.location) [remote]
+assert equal ($matches | get location) [remote]
 
 let exact = tg --url $local.url match foo | from json
-assert equal ($exact | get node.node) [$local_group.id]
-assert equal ($exact | get node.options.location) [local]
+assert equal ($exact | get id) [$local_group.id]
+assert equal ($exact | get location) [local]
 
 tg --url $local.url group delete --local foo
 
 let children = tg --url $local.url list --no-groups foo | from json
 assert equal ($children | get specifier) [foo/a]
-assert equal ($children | get node.options.location) [remote]
+assert equal ($children | get location) [remote]
 
 let matches = tg --url $local.url match --no-groups "foo/*" | from json
 assert equal ($matches | get specifier) [foo/a]
-assert equal ($matches | get node.options.location) [remote]
+assert equal ($matches | get location) [remote]

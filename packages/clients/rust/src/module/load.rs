@@ -5,9 +5,6 @@ use {
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub ancestors: Vec<tg::object::Id>,
-
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub language: Option<Language>,
 

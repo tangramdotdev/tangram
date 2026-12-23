@@ -81,6 +81,7 @@ impl Module {
 
 	#[must_use]
 	pub fn without_location(mut self) -> Self {
+		self.referent.options.ancestors.clear();
 		self.referent.options.clear_location();
 
 		self
@@ -90,8 +91,9 @@ impl Module {
 impl Module {
 	#[must_use]
 	pub fn has_same_identity(&self, other: &Self) -> bool {
-		// Compare every field without cloning either module.
+		// Compare identity fields without cloning either module.
 		let tg::referent::Options {
+			ancestors: _,
 			id,
 			location,
 			name,
@@ -112,9 +114,9 @@ impl Module {
 
 	#[must_use]
 	pub fn to_uri(&self) -> Uri {
-		let path = self.referent.node.to_string();
-		let mut builder = Uri::builder().path(&path);
-		let mut query = serde_qs::to_string(&self.referent.options).unwrap();
+		let referent = self.referent.to_uri();
+		let mut builder = Uri::builder().path_raw(referent.path_raw());
+		let mut query = referent.query_raw().unwrap_or_default().to_owned();
 		if !query.is_empty() {
 			query.push('&');
 		}

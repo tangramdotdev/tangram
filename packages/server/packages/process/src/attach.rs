@@ -66,7 +66,7 @@ impl Component {
 				None => None,
 			};
 			if let (Some(sender), tg::Either::Right(id)) = (&sender, &arg.process) {
-				sender.set_process(tg::Referent::with_node(id.clone()));
+				sender.set_process(id.clone(), None);
 			}
 
 			// Attach.
@@ -91,11 +91,7 @@ impl Component {
 						) = message
 							&& let tg::Either::Right(id) = &output.process
 						{
-							let options = tg::referent::Options {
-								location: output.location.clone(),
-								..Default::default()
-							};
-							sender.set_process(tg::Referent::new(id.clone(), options));
+							sender.set_process(id.clone(), output.location.clone());
 						}
 					})
 					.boxed(),

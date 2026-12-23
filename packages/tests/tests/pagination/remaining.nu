@@ -54,7 +54,7 @@ check_pages [--url $local.url match "catalog/*" --reverse] specifier
 let local_group = tg --url $local.url group create --local catalog | from json
 tg --url $local.url group create --local catalog/01 | ignore
 let output = tg --url $local.url list --recursive --all --limit 17 | from json
-assert equal ($output | where specifier == catalog | get 0.node.node) $local_group.id
+assert equal ($output | where specifier == catalog | get 0.id) $local_group.id
 assert equal ($output.specifier | length) ($output.specifier | uniq | length)
 let matches = tg --url $local.url match "catalog/*" --all --limit 17 | from json
 assert equal ($matches | length) 106

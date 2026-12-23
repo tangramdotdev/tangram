@@ -16,11 +16,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	// Get the modules.
 	let modules = tangram_cli_reference::get_modules(cli, &args.references).await?;
-	let referents: Vec<_> = modules
-		.iter()
-		.map(|module| module.referent.clone().replace(()).0)
-		.collect();
-
 	// Check the modules.
 	let arg = tg::check::Arg {
 		location: None,
@@ -38,11 +33,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	// Print the diagnostics.
 	for diagnostic in output.diagnostics {
 		let diagnostic: tg::Diagnostic = diagnostic.try_into()?;
-		let mut diagnostic = tg::Referent::with_node(diagnostic);
-		// Inherit from the first referent if available.
-		if let Some(referent) = referents.first() {
-			diagnostic.inherit(referent);
-		}
 		cli.print_diagnostic(diagnostic).await;
 	}
 

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, cast
 
 if TYPE_CHECKING:
     from tangram.client import Client
-    from tangram.process import Name
+    from tangram.named import Name
     from tangram.process.outcome import Outcome
 
 from ...http import Stream

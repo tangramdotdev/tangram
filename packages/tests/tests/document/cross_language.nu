@@ -24,7 +24,7 @@ let json = $output.stdout | from json
 let declaration = $json.declarations | get ($json.exports.bake | first)
 assert equal $declaration.name bake
 assert equal $declaration.comment.text 'Bake a cake.'
-assert equal ($json.modules | get $declaration.location.module | get referent.options.path) bakery.tg.py
+assert equal ($json.modules | get $declaration.location.module | get referent | referent option path) bakery.tg.py
 assert equal $declaration.location.range [3 10 3 14]
 
 # Document a Python module that re-exports a TypeScript function.
@@ -47,7 +47,7 @@ let json = $output.stdout | from json
 let declaration = $json.declarations | get ($json.exports.decorate | first)
 assert equal $declaration.name decorate
 assert equal $declaration.comment.text 'Decorate the order.'
-assert equal ($json.modules | get $declaration.location.module | get referent.options.path) icing.tg.ts
+assert equal ($json.modules | get $declaration.location.module | get referent | referent option path) icing.tg.ts
 assert equal $declaration.location.range [1 13 1 21]
 assert equal $declaration.kind variable
 assert equal $declaration.type.value 'Command[tuple[File, str], File]'

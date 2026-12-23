@@ -6,19 +6,19 @@ pub struct Args {
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	pub organization: tg::Referent<tg::organization::Selector>,
+	pub organization: tg::organization::Selector,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::organization::billing::manage::Arg {
-		location: args.location.get_for_options(&args.organization),
+		location: args.location.get(),
 	};
 	let output = client
-		.manage_organization_billing(&args.organization.node, arg)
+		.manage_organization_billing(&args.organization, arg)
 		.await
 		.map_err(
-			|error| tg::error!(!error, organization = %args.organization.node, "failed to manage the organization billing"),
+			|error| tg::error!(!error, organization = %args.organization, "failed to manage the organization billing"),
 		)?;
 	cli.open_url(&output.url);
 

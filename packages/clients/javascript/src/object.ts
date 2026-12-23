@@ -104,14 +104,27 @@ export namespace Object {
 			ancestors: ReadonlyArray<tg.Object.Id>,
 		): tg.Object {
 			let object = tg.Object.withId(id);
-			let state = object.state;
-			for (let id of ancestors) {
-				state.#ancestor = globalThis.Object.freeze({
-					id,
-					parent: state.#ancestor,
-				});
-			}
+			this.applyAncestors([object], ancestors);
 			return object;
+		}
+
+		static applyAncestors(
+			objects: Array<tg.Object>,
+			ancestors?: ReadonlyArray<tg.Object.Id>,
+		) {
+			if (!ancestors?.length) {
+				return;
+			}
+			for (let object of objects) {
+				let state = object.state;
+				state.#ancestor = null;
+				for (let id of ancestors) {
+					state.#ancestor = globalThis.Object.freeze({
+						id,
+						parent: state.#ancestor,
+					});
+				}
+			}
 		}
 
 		constructor(arg: tg.Object.State.ConstructorArg) {

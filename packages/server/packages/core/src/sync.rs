@@ -81,7 +81,7 @@ pub struct Submission {
 pub struct Root {
 	pub availability: tg::object::Availability,
 	pub kind: Option<tg::sync::PushKind>,
-	pub node: tg::Referent<tg::object::Id>,
+	pub node: tg::node::Arg<tg::object::Id>,
 	pub principal: tg::Principal,
 	pub priority: tg::sync::Priority,
 	pub public: bool,

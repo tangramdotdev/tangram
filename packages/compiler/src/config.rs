@@ -305,14 +305,13 @@ impl Compiler {
 				reference,
 			};
 			let arg = tg::module::resolve::Arg {
-				ancestors: self.ancestry.ancestors(module),
 				import: import_,
-				referrer: Some(module.clone()),
+				referrer: Some(self.ancestry.with_ancestors(module.clone())),
 			};
-			let output = self.instance.resolve_module(arg).await.map_err(
+			let mut output = self.instance.resolve_module(arg).await.map_err(
 				|error| tg::error!(!error, %path, "failed to resolve the import of the interface"),
 			)?;
-			self.ancestry.remember(&output);
+			self.ancestry.remember(&mut output.module);
 			*import = output.module;
 		}
 		Ok(interface)
@@ -390,16 +389,15 @@ where
 		reference,
 	};
 	let arg = tg::module::resolve::Arg {
-		ancestors: ancestry.ancestors(module),
 		import,
-		referrer: Some(module.clone()),
+		referrer: Some(ancestry.with_ancestors(module.clone())),
 	};
-	let output = instance
+	let mut output = instance
 		.resolve_module(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to resolve the interface of the config"))?;
 
-	ancestry.remember(&output);
+	ancestry.remember(&mut output.module);
 	Ok(Some(output.module))
 }
 
@@ -506,15 +504,14 @@ where
 	let mut import = config.runtime.import()?;
 	import.kind = Some(tg::module::Kind::Artifact);
 	let arg = tg::module::resolve::Arg {
-		ancestors: ancestry.ancestors(module),
 		import,
-		referrer: Some(module.clone()),
+		referrer: Some(ancestry.with_ancestors(module.clone())),
 	};
-	let output = instance
+	let mut output = instance
 		.resolve_module(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to resolve the runtime of the config"))?;
-	ancestry.remember(&output);
+	ancestry.remember(&mut output.module);
 	let package = output.module;
 
 	// Determine whether the runtime is a directory.

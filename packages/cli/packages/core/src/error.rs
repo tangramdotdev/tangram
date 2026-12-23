@@ -8,11 +8,11 @@ use {
 };
 
 impl Cli {
-	pub fn print_error_basic(error: tg::Referent<tg::Error>, internal: bool) {
-		let mut stack = vec![error];
+	pub fn print_error_basic(error: tg::Error, internal: bool) {
+		let mut stack = vec![tg::Named::with_node(error)];
 
-		while let Some(error_referent) = stack.pop() {
-			let error_handle = &error_referent.node;
+		while let Some(named_error) = stack.pop() {
+			let error_handle = &named_error.node;
 
 			// Get the object from the handle.
 			let Some(error) = error_handle
@@ -21,7 +21,7 @@ impl Cli {
 				.map(|object| object.unwrap_error())
 			else {
 				let mut referent = tg::Referent::with_node(error_handle.id());
-				referent.inherit(&error_referent);
+				referent.options.inherit_name(&named_error.name);
 				let color = tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO);
 				let string = Self::format_referent(&referent, color);
 				eprintln!("{} {string}", "->".red());
@@ -41,7 +41,7 @@ impl Cli {
 			if let Some(location) = &error.location {
 				let mut location = location.clone();
 				if let tg::error::File::Module(module) = &mut location.file {
-					module.referent.inherit(&error_referent);
+					module.referent.options.inherit_name(&named_error.name);
 				}
 				Self::print_error_location_basic(&location, internal);
 			}
@@ -51,7 +51,7 @@ impl Cli {
 				for loc in error_stack {
 					let mut location = loc.clone();
 					if let tg::error::File::Module(module) = &mut location.file {
-						module.referent.inherit(&error_referent);
+						module.referent.options.inherit_name(&named_error.name);
 					}
 					Self::print_error_location_basic(&location, internal);
 				}
@@ -62,7 +62,11 @@ impl Cli {
 				for diag in diagnostics {
 					let mut diagnostic = diag.clone();
 					if let Some(location) = &mut diagnostic.location {
-						location.module.referent.inherit(&error_referent);
+						location
+							.module
+							.referent
+							.options
+							.inherit_name(&named_error.name);
 					}
 					let severity = match diagnostic.severity {
 						tg::diagnostic::Severity::Error => "error",
@@ -83,12 +87,9 @@ impl Cli {
 					tg::Either::Left(object) => tg::Error::with_object(object.as_ref().clone()),
 					tg::Either::Right(handle) => (**handle).clone(),
 				};
-				let mut source_referent = tg::Referent {
-					node: source_handle,
-					options: source.options.clone(),
-				};
-				source_referent.inherit(&error_referent);
-				stack.push(source_referent);
+				let mut named_source = tg::Named::new(source_handle, source.name.clone());
+				named_source.inherit(&named_error);
+				stack.push(named_source);
 			}
 		}
 	}
@@ -149,31 +150,31 @@ impl Cli {
 		}
 	}
 
-	pub async fn print_error(&mut self, error: tg::Referent<tg::Error>) {
+	pub async fn print_error(&mut self, error: tg::Error) {
 		let internal = self
 			.config
 			.as_ref()
 			.and_then(|config| config.advanced.as_ref())
 			.and_then(|advanced| advanced.internal_error_locations)
 			.unwrap_or(false);
-		let mut stack = vec![error];
-		while let Some(error_referent) = stack.pop() {
+		let mut stack = vec![tg::Named::with_node(error)];
+		while let Some(named_error) = stack.pop() {
 			// Attempt to get the object.
-			let error = if let Some(error) = error_referent
-				.node()
+			let error = if let Some(error) = named_error
+				.node
 				.state()
 				.object()
 				.map(|object| object.unwrap_error())
 			{
 				error
 			} else if let Some(error) = match self.client().await {
-				Ok(client) => error_referent.node().load_with_instance(&client).await.ok(),
+				Ok(client) => named_error.node.load_with_instance(&client).await.ok(),
 				Err(_) => None,
 			} {
 				error
 			} else {
-				let mut referent = tg::Referent::with_node(error_referent.node().id());
-				referent.inherit(&error_referent);
+				let mut referent = tg::Referent::with_node(named_error.node.id());
+				referent.options.inherit_name(&named_error.name);
 				let color = tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO);
 				let string = Self::format_referent(&referent, color);
 				eprintln!("{} {string}", "->".red());
@@ -193,7 +194,7 @@ impl Cli {
 			if let Some(location) = &error.location {
 				let mut location = location.clone();
 				if let tg::error::File::Module(module) = &mut location.file {
-					module.referent.inherit(&error_referent);
+					module.referent.options.inherit_name(&named_error.name);
 				}
 				self.print_error_location(&location, message, internal)
 					.await;
@@ -204,7 +205,7 @@ impl Cli {
 				for location in error_stack {
 					let mut location = location.clone();
 					if let tg::error::File::Module(module) = &mut location.file {
-						module.referent.inherit(&error_referent);
+						module.referent.options.inherit_name(&named_error.name);
 					}
 					self.print_error_location(&location, message, internal)
 						.await;
@@ -216,10 +217,13 @@ impl Cli {
 				for diagnostic in diagnostics {
 					let mut diagnostic = diagnostic.clone();
 					if let Some(location) = &mut diagnostic.location {
-						location.module.referent.inherit(&error_referent);
+						location
+							.module
+							.referent
+							.options
+							.inherit_name(&named_error.name);
 					}
-					let diagnostic_referent = tg::Referent::with_node(diagnostic);
-					self.print_diagnostic(diagnostic_referent).await;
+					self.print_diagnostic(diagnostic).await;
 				}
 			}
 
@@ -229,12 +233,9 @@ impl Cli {
 					tg::Either::Left(obj) => tg::Error::with_object((**obj).clone()),
 					tg::Either::Right(handle) => (**handle).clone(),
 				};
-				let mut source_referent = tg::Referent {
-					node: source_handle,
-					options: source.options.clone(),
-				};
-				source_referent.inherit(&error_referent);
-				stack.push(source_referent);
+				let mut named_source = tg::Named::new(source_handle, source.name.clone());
+				named_source.inherit(&named_error);
+				stack.push(named_source);
 			}
 		}
 	}
@@ -266,8 +267,7 @@ impl Cli {
 		}
 	}
 
-	pub async fn print_diagnostic(&mut self, referent: tg::Referent<tg::Diagnostic>) {
-		let diagnostic = referent.node();
+	pub async fn print_diagnostic(&mut self, diagnostic: tg::Diagnostic) {
 		if self.args.quiet.get()
 			&& matches!(
 				diagnostic.severity,

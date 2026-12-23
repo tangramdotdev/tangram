@@ -162,7 +162,7 @@ class Finder(importlib.abc.MetaPathFinder):
         )
 
     def filename(self, module: Module) -> str:
-        node = module.data["referent"]["node"]
+        node = module.data["referent"].partition("?")[0]
         if isinstance(node, str) and node.startswith((".", "/")):
             return module.filename
         key = hashlib.sha256(module.key.encode()).hexdigest()

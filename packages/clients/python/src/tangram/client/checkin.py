@@ -5,12 +5,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from tangram.client import Client
 
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from ..http import Stream
 from ..http.uri import primitive_string
 from ..progress import Event
-from ..referent import Referent
 from ..sandbox import normalize_time_to_live
 
 
@@ -31,8 +30,23 @@ class Options(TypedDict, total=False):
     watch: bool
 
 
+class PathSource(TypedDict):
+    kind: Literal["path"]
+    path: str
+
+
+class StoreSource(TypedDict):
+    kind: Literal["store"]
+    id: str
+    path: NotRequired[str]
+
+
+type Source = PathSource | StoreSource
+
+
 class Output(TypedDict):
-    artifact: Referent[str]
+    artifact: str
+    source: Source
 
 
 class ArgObject(TypedDict):
@@ -102,6 +116,7 @@ class Arg:
 class Checkin:
     Arg = Arg
     Output = Output
+    Source = Source
     Options = Options
 
 
@@ -112,9 +127,6 @@ async def checkin(
     options: Options | None = None,
     updates: list[str] | None = None,
 ) -> Stream[Event[Output]]:
-    def convert(value: dict[str, Any]) -> Output:
-        return {"artifact": Referent.from_data_string(value["artifact"])}
-
     if isinstance(arg, str):
         arg = {"options": options or {}, "path": arg, "updates": updates or []}
-    return await client._progress("/checkin", Arg.to_json(arg), convert)
+    return await client._progress("/checkin", Arg.to_json(arg))

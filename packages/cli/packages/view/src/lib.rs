@@ -203,18 +203,17 @@ impl AlternateScreen {
 async fn get_node(
 	client: &tg::Client,
 	output: tg::resolve::Output,
-) -> tg::Result<tg::Referent<tangram_cli_viewer::Item>> {
+) -> tg::Result<tg::Named<tangram_cli_viewer::Item>> {
 	let tg::resolve::Output { referent } = output;
 	let tg::Referent { node, options } = referent;
 	let location = options.location.clone().map(Into::into);
 	let node = match node {
-		tg::resolve::Edge::Id(id) if id.kind().is_object() => {
+		tg::referent::Node::Id(id) if id.kind().is_object() => {
 			let object = id.try_into()?;
-			let referent = tg::Referent::new(object, options.clone());
-			let object = tg::Object::with_id(referent.node);
+			let object = tg::Object::with_id_and_ancestors(object, &options.ancestors);
 			tangram_cli_viewer::Item::Value(object.into())
 		},
-		tg::resolve::Edge::Id(id) => match id.kind() {
+		tg::referent::Node::Id(id) => match id.kind() {
 			tg::id::Kind::Group => {
 				let id = id.try_into()?;
 				let arg = tg::group::get::Arg {
@@ -225,7 +224,7 @@ async fn get_node(
 					.try_get_group(&tg::group::Selector::Id(id), arg)
 					.await?
 					.ok_or_else(|| tg::error!("failed to find the group"))?;
-				tangram_cli_viewer::Item::Group(group.data)
+				tangram_cli_viewer::Item::Group(group)
 			},
 			tg::id::Kind::Organization => {
 				let id = id.try_into()?;
@@ -237,7 +236,7 @@ async fn get_node(
 					.try_get_organization(&tg::organization::Selector::Id(id), arg)
 					.await?
 					.ok_or_else(|| tg::error!("failed to find the organization"))?;
-				tangram_cli_viewer::Item::Organization(organization.data)
+				tangram_cli_viewer::Item::Organization(organization)
 			},
 			tg::id::Kind::Process => {
 				let id = id.try_into()?;
@@ -282,7 +281,7 @@ async fn get_node(
 					.try_get_user(&tg::user::Selector::Id(id), arg)
 					.await?
 					.ok_or_else(|| tg::error!("failed to find the user"))?;
-				tangram_cli_viewer::Item::User(user.data)
+				tangram_cli_viewer::Item::User(user)
 			},
 			tg::id::Kind::Blob
 			| tg::id::Kind::Command
@@ -298,14 +297,13 @@ async fn get_node(
 				return Err(tg::error!(%id, "cannot view the node"));
 			},
 		},
-		tg::resolve::Edge::Pointer(pointer) => {
+		tg::referent::Node::Pointer(pointer) => {
 			let graph = pointer.graph.clone();
-			let referent = tg::Referent::new(graph, options.clone());
-			let graph = tg::Graph::with_id(referent.node);
+			let graph = tg::Graph::with_id_and_ancestors(graph, &options.ancestors);
 			tangram_cli_viewer::Item::Value(tg::Object::from(graph).into())
 		},
 	};
-	let referent = tg::Referent { node, options };
+	let item = tg::Named::new(node, options.into());
 
-	Ok(referent)
+	Ok(item)
 }

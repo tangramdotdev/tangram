@@ -47,7 +47,7 @@ struct Entry {
 	current: tg::Specifier,
 	compatible: Option<tg::Specifier>,
 	latest: Option<tg::Specifier>,
-	referrer: tg::Referent<()>,
+	referrer: tg::referent::Options,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
@@ -132,7 +132,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 				current,
 				compatible,
 				latest,
-				referrer: tg::Referent::new((), node.options.clone()),
+				referrer: node.options.clone(),
 			};
 
 			if entry.latest.as_ref() == Some(&entry.current) {

@@ -10,7 +10,6 @@ from typing import (
     Any,
     ClassVar,
     Literal,
-    NotRequired,
     Required,
     Self,
     TypedDict,
@@ -25,7 +24,7 @@ from . import _native
 from .builder import Builder
 from .mutation import UNSET
 from .object import Object
-from .referent import DataOptions, Referent, decode_uri_component
+from .referent import Referent, decode_uri_component
 from .resolve import Unresolved, resolve
 
 if TYPE_CHECKING:
@@ -153,14 +152,6 @@ type GraphDataPointer = str | GraphDataPointerObject
 type GraphDataEdge[T] = int | GraphDataPointer | T
 
 
-class GraphDependencyDataObject(TypedDict):
-    node: GraphDataEdge[str] | None
-    options: NotRequired[DataOptions]
-
-
-type GraphDependencyData = str | GraphDependencyDataObject
-
-
 class GraphDataDirectoryLeaf(TypedDict):
     entries: dict[str, GraphDataEdge[str]]
 
@@ -177,7 +168,7 @@ class GraphDataDirectoryBranch(TypedDict):
 
 class GraphDataFile(TypedDict, total=False):
     contents: str | None
-    dependencies: dict[str, GraphDependencyData | None]
+    dependencies: dict[str, str | None]
     executable: bool
     module: str | None
 
@@ -704,21 +695,12 @@ class Dependency:
 
     @staticmethod
     def from_data_string(data):
-        query = data.split("?", 2)
-        if len(query) > 1:
-            for param in query[1].split("&"):
-                if param.split("=", 1)[0] not in (
-                    "id",
-                    "location",
-                    "name",
-                    "path",
-                    "store",
-                    "tag",
-                ):
-                    raise ValueError("invalid key")
-        return Referent.from_data_string(
+        dependency = Referent.from_data_string(
             data, lambda node: Edge.from_data_string(node) if node else None
         )
+        for child in Edge.children(dependency.node):
+            child._set_ancestors((dependency.options or {}).get("ancestors"))
+        return dependency
 
 
 class GraphObject:
@@ -877,11 +859,6 @@ class GraphFile:
                 reference: None
                 if dependency is None
                 else Dependency.from_data_string(dependency)
-                if isinstance(dependency, str)
-                else Referent.from_data(
-                    dependency,
-                    lambda node: Edge.from_data(node) if node is not None else None,
-                )
                 for reference, dependency in data.get("dependencies", {}).items()
             },
             "executable": data.get("executable") or False,
@@ -986,27 +963,14 @@ class GraphDataPointerNamespace:
 class GraphDataDependencyNamespace:
     @staticmethod
     def children(data):
-        node = data.split("?", 1)[0] if isinstance(data, str) else data["node"]
-        return (
-            GraphDataEdgeNamespace.children(node)
-            if node is not None and node != ""
-            else []
-        )
+        node = data.partition("?")[0]
+        return GraphDataEdgeNamespace.children(node) if node else []
 
     @staticmethod
     def without_location(data):
-        if isinstance(data, str):
-            return Dependency.to_data_string(
-                Dependency.from_data_string(data).without_location()
-            )
-        output = dict(data)
-        if "options" in data:
-            output["options"] = {
-                key: value
-                for key, value in data["options"].items()
-                if key not in ("location",)
-            }
-        return output
+        return Dependency.to_data_string(
+            Dependency.from_data_string(data).without_location()
+        )
 
 
 class GraphDataDirectoryNamespace:
@@ -1048,7 +1012,7 @@ class GraphDataFileNamespace:
         output = dict(data)
         if "dependencies" in data:
             output["dependencies"] = {
-                reference: None
+                tg.Reference.without_ancestors(reference): None
                 if dependency is None
                 else GraphDataDependencyNamespace.without_location(dependency)
                 for reference, dependency in data["dependencies"].items()

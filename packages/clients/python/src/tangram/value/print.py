@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     )
     from ..module import ModuleLocationObject
     from ..mutation import Unset
+    from ..named import Named
     from ..object import ObjectState
     from ..position import Position
     from ..range import Range
@@ -489,7 +490,7 @@ class Printer:
             entries["message"] = lambda: self.value(object_["message"])
         if object_.get("source") is not None:
             entries["source"] = lambda: self.error_source(
-                cast("Referent[ErrorObjectValue | Error]", object_["source"])
+                cast("Named[ErrorObjectValue | Error]", object_["source"])
             )
         if object_.get("stack") is not None:
             entries["stack"] = lambda: self.array(
@@ -507,10 +508,19 @@ class Printer:
             )
         return self.call("error", self.map(entries))
 
-    def error_source(self, source: Referent[ErrorObjectValue | Error]) -> str:
-        if self.has_referent_options(field(source, "options")):
-            return self.referent(source, self.error_source_node)
-        return self.error_source_node(field(source, "node"))
+    def error_source(self, source: Named[ErrorObjectValue | Error]) -> str:
+        name = field(source, "name")
+        node = field(source, "node")
+        if not name:
+            return self.error_source_node(node)
+        return self.map(
+            {
+                "name": lambda: self.value(
+                    {key: value for key, value in name.items() if value is not None}
+                ),
+                "node": lambda: self.error_source_node(node),
+            }
+        )
 
     def error_source_node(self, node: ErrorObjectValue | Error) -> str:
         from ..error import Error

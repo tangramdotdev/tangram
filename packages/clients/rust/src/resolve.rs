@@ -27,74 +27,16 @@ pub struct Arg {
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
-	pub referent: tg::Referent<tg::resolve::Edge>,
-}
-
-#[derive(
-	Clone,
-	Debug,
-	derive_more::Display,
-	derive_more::TryUnwrap,
-	derive_more::Unwrap,
-	Eq,
-	Hash,
-	Ord,
-	PartialEq,
-	PartialOrd,
-	serde::Deserialize,
-	serde::Serialize,
-	tangram_serialize::Deserialize,
-	tangram_serialize::Serialize,
-)]
-#[serde(untagged)]
-#[try_unwrap(ref)]
-#[unwrap(ref)]
-pub enum Edge {
-	#[display("{_0}")]
-	#[tangram_serialize(id = 0)]
-	Id(tg::Id),
-	#[display("{_0}")]
-	#[tangram_serialize(id = 1)]
-	Pointer(tg::graph::data::Pointer),
-}
-
-impl Edge {
-	pub fn to_graph_edge(self) -> tg::Result<tg::graph::Edge<tg::Object>> {
-		match self {
-			tg::resolve::Edge::Id(id) => {
-				Ok(tg::graph::Edge::Object(tg::Object::with_id(id.try_into()?)))
-			},
-			tg::resolve::Edge::Pointer(pointer) => {
-				Ok(tg::graph::Edge::Pointer(tg::graph::Pointer {
-					graph: tg::Graph::with_id(pointer.graph),
-					index: pointer.index,
-					kind: pointer.kind,
-				}))
-			},
-		}
-	}
-}
-
-impl tg::Referent<Edge> {
-	pub fn into_graph_edge(self) -> tg::Result<tg::Referent<tg::graph::Edge<tg::Object>>> {
-		let referent = self.try_map(Edge::to_graph_edge)?;
-		if matches!(referent.node, tg::graph::Edge::Index(_)) {
-			return Err(tg::error!("missing graph"));
-		}
-		Ok(referent)
-	}
+	pub referent: tg::Referent,
 }
 
 impl tg::Reference {
-	pub async fn resolve(&self) -> tg::Result<tg::Referent<tg::resolve::Edge>> {
+	pub async fn resolve(&self) -> tg::Result<tg::Referent> {
 		let instance = tg::instance()?;
 		self.resolve_with_instance(instance).await
 	}
 
-	pub async fn resolve_with_instance<I>(
-		&self,
-		instance: &I,
-	) -> tg::Result<tg::Referent<tg::resolve::Edge>>
+	pub async fn resolve_with_instance<I>(&self, instance: &I) -> tg::Result<tg::Referent>
 	where
 		I: tg::Instance,
 	{
@@ -103,7 +45,7 @@ impl tg::Reference {
 			.ok_or_else(|| tg::error!("failed to resolve the reference"))
 	}
 
-	pub async fn try_resolve(&self) -> tg::Result<Option<tg::Referent<tg::resolve::Edge>>> {
+	pub async fn try_resolve(&self) -> tg::Result<Option<tg::Referent>> {
 		let instance = tg::instance()?;
 		self.try_resolve_with_instance(instance).await
 	}
@@ -111,7 +53,7 @@ impl tg::Reference {
 	pub async fn try_resolve_with_instance<I>(
 		&self,
 		instance: &I,
-	) -> tg::Result<Option<tg::Referent<tg::resolve::Edge>>>
+	) -> tg::Result<Option<tg::Referent>>
 	where
 		I: tg::Instance,
 	{

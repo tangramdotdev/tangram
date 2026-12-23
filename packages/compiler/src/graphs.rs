@@ -27,8 +27,19 @@ impl Ancestry {
 			.map_or_else(Vec::new, |ancestor| ancestor.ids())
 	}
 
-	pub fn remember(&self, output: &tg::module::resolve::Output) {
-		self.insert(&output.module, &output.ancestors);
+	/// Attach the known path when submitting a module to the server.
+	#[must_use]
+	pub fn with_ancestors(&self, mut module: tg::module::Data) -> tg::module::Data {
+		if module.referent.options.ancestors.is_empty() {
+			module.referent.options.ancestors = self.ancestors(&module);
+		}
+		module
+	}
+
+	/// Keep the resolved path out of compiler cache keys.
+	pub fn remember(&self, module: &mut tg::module::Data) {
+		let ancestors = std::mem::take(&mut module.referent.options.ancestors);
+		self.insert(module, &ancestors);
 	}
 
 	pub fn insert(&self, module: &tg::module::Data, ancestors: &[tg::object::Id]) {

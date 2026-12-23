@@ -21,7 +21,7 @@ async fn process_location_survives_partial_and_finished_updates() {
 			location: None,
 			log: None,
 			metadata: tg::process::Metadata::default(),
-			name: tg::process::Name::default(),
+			name: tg::Name::default(),
 			output: None,
 			parent: None,
 			permissions: Vec::new(),

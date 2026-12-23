@@ -6,15 +6,15 @@ pub struct Args {
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	pub runner: tg::Referent<tg::runner::Id>,
+	pub runner: tg::runner::Id,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::runner::delete::Arg {
-		location: args.location.get_for_options(&args.runner),
+		location: args.location.get(),
 	};
-	let runner = args.runner.node;
+	let runner = args.runner;
 	client
 		.try_delete_runner(&runner, arg)
 		.await

@@ -20,7 +20,7 @@ pub struct Arg {
 
 	pub specifier: tg::Specifier,
 
-	pub target: tg::tag::data::Target,
+	pub target: tg::node::Arg<tg::tag::data::Target>,
 }
 
 impl tg::Session {

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import traceback
-from typing import TYPE_CHECKING, ClassVar, Literal, NotRequired, Self, TypedDict, cast
+from typing import TYPE_CHECKING, ClassVar, Literal, NotRequired, Self, TypedDict
 
 if TYPE_CHECKING:
     from .client import Client
@@ -15,8 +15,8 @@ from .args import Args
 from .builder import Builder
 from .diagnostic import Diagnostic
 from .module import Module
+from .named import Named, NamedData
 from .object import Object
-from .referent import Referent, ReferentData
 from .resolve import Unresolved, resolve
 
 type ErrorKind = Literal[
@@ -57,7 +57,7 @@ class ErrorData(TypedDict, total=False):
     kind: ErrorKind | None
     location: ErrorLocationData | None
     message: str | None
-    source: ReferentData[ErrorData | str] | str | None
+    source: NamedData[ErrorData | str] | None
     stack: list[ErrorLocationData] | None
     values: dict[str, str]
 
@@ -68,7 +68,7 @@ class ErrorObjectValue(TypedDict):
     kind: ErrorKind | None
     location: ErrorLocationObject | None
     message: str | None
-    source: Referent[ErrorObjectValue | Error] | None
+    source: Named[ErrorObjectValue | Error] | None
     stack: list[ErrorLocationObject] | None
     values: dict[str, str]
 
@@ -79,7 +79,7 @@ class ErrorArgObject(TypedDict, total=False):
     kind: Unresolved[ErrorKind | None]
     location: Unresolved[ErrorLocationObject | None]
     message: Unresolved[str | None]
-    source: Unresolved[Referent[ErrorObjectValue | Error] | None]
+    source: Unresolved[Named[ErrorObjectValue | Error] | None]
     stack: Unresolved[list[Unresolved[ErrorLocationObject]] | None]
     values: Unresolved[dict[str, Unresolved[str]] | None]
 
@@ -225,14 +225,14 @@ class Error(Object, Exception):
         return (await self.load(client)).get("message")
 
     @tg.property
-    async def source(self, client: Client | None = None) -> Referent[Error] | None:
+    async def source(self, client: Client | None = None) -> Named[Error] | None:
         source = (await self.load(client)).get("source")
         if source is None:
             return None
-        source = as_referent(source)
+        source = as_named(source)
         if isinstance(source.node, Error):
             return source
-        return Referent(Error.with_object(source.node), source.options)
+        return Named(Error.with_object(source.node), source.name)
 
     @tg.property
     async def stack(
@@ -254,14 +254,12 @@ class Error(Object, Exception):
 
 
 def error_kind(value) -> ErrorKind | None:
-    from .object import dependency
-
     if value.get("kind") is not None:
         return value["kind"]
     source = value.get("source")
     if source is None:
         return None
-    source = dependency(source).node
+    source = as_named(source).node
     if isinstance(source, Error):
         source = source._value
     return error_kind(source) if isinstance(source, dict) else None
@@ -293,7 +291,7 @@ class ErrorBuilder(Builder[Error]):
         return self._push({"message": message})
 
     def source(
-        self, source: Unresolved[Referent[ErrorObjectValue | Error] | Error | None]
+        self, source: Unresolved[Named[ErrorObjectValue | Error] | Error | None]
     ) -> Self:
         return self._push({"source": source})
 
@@ -342,10 +340,12 @@ def empty_object(stack: list[ErrorLocationObject] | None = None) -> ErrorObjectV
     }
 
 
-def as_referent(value):
-    from .object import dependency
-
-    return dependency(value)
+def as_named(value):
+    if isinstance(value, Named):
+        return value
+    if isinstance(value, dict) and "node" in value:
+        return Named(value["node"], value.get("name") or {})
+    return Named(value)
 
 
 class ErrorObject:
@@ -370,7 +370,10 @@ class ErrorObject:
                     return node.id if node.state.stored else node.to_data()
                 return ErrorObject.to_data(node)
 
-            data["source"] = as_referent(object_["source"]).to_data(node_to_data)
+            source = as_named(object_["source"])
+            data["source"] = {"node": node_to_data(source.node)}
+            if source.name:
+                data["source"]["name"] = source.name
         stack = object_.get("stack")
         if stack is not None:
             data["stack"] = [ErrorLocation.to_data(item) for item in stack]
@@ -395,24 +398,12 @@ class ErrorObject:
             object_["location"] = ErrorLocation.from_data(location)
         source = data.get("source")
         if source is not None:
-            object_["source"] = (
-                Referent.from_data_string(
-                    source,
-                    lambda node: (
-                        Error.with_id(node)
-                        if isinstance(node, str)
-                        else ErrorObject.from_data(node)
-                    ),
-                )
-                if isinstance(source, str)
-                else Referent.from_data(
-                    source,
-                    lambda node: (
-                        Error.with_id(node)
-                        if isinstance(node, str)
-                        else ErrorObject.from_data(node)
-                    ),
-                )
+            node = source["node"]
+            object_["source"] = Named(
+                Error.with_id(node)
+                if isinstance(node, str)
+                else ErrorObject.from_data(node),
+                source.get("name", {}),
             )
         stack = data.get("stack")
         if stack is not None:
@@ -436,7 +427,7 @@ class ErrorObject:
             for child in ErrorLocation.children(item)
         )
         if object_.get("source") is not None:
-            node = as_referent(object_["source"]).node
+            node = as_named(object_["source"]).node
             children.extend(
                 [node] if isinstance(node, Error) else ErrorObject.children(node)
             )
@@ -502,10 +493,7 @@ class ErrorDataNamespace:
         )
         source = data.get("source")
         if source is not None:
-            if isinstance(source, str):
-                node = source.split("?")[0]
-                children.extend([node] if node else [])
-            elif isinstance(source["node"], str):
+            if isinstance(source["node"], str):
                 children.append(source["node"])
             else:
                 children.extend(ErrorDataNamespace.children(source["node"]))
@@ -522,20 +510,11 @@ class ErrorDataNamespace:
             output["location"] = ErrorDataLocation.without_location(data["location"])
         source = data.get("source")
         if source is not None:
-            referent = (
-                Referent.from_data_string(source)
-                if isinstance(source, str)
-                else Referent.from_data(source)
-            ).without_location()
-            if isinstance(source, str):
-                output["source"] = referent.to_data_string()
-            else:
-                if not isinstance(source["node"], str):
-                    referent = cast("Referent[ErrorData | str]", referent)
-                    referent.node = ErrorDataNamespace.without_location(source["node"])
-                output["source"] = cast(
-                    "ReferentData[ErrorData | str]", referent.to_data()
-                )
+            if not isinstance(source["node"], str):
+                output["source"] = {
+                    **source,
+                    "node": ErrorDataNamespace.without_location(source["node"]),
+                }
         if data.get("stack") is not None:
             output["stack"] = [
                 ErrorDataLocation.without_location(item) for item in data["stack"]

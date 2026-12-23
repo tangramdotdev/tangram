@@ -27,15 +27,6 @@ pub struct State {
 	remote_tasks: self::remote::Tasks,
 }
 
-#[derive(Default, serde::Deserialize)]
-struct Arg {
-	#[serde(flatten)]
-	arg: tg::list::Arg,
-
-	#[serde(flatten)]
-	options: tg::referent::Options,
-}
-
 impl Component {
 	#[must_use]
 	pub fn new() -> Self {
@@ -49,18 +40,9 @@ impl Component {
 	pub(crate) async fn list(
 		&self,
 		session: &Session,
-		mut arg: tg::list::Arg,
+		arg: tg::list::Arg,
 	) -> tg::Result<tg::list::Output> {
 		session.verify_request_with_network_access()?;
-
-		// List from the node's location.
-		if let Some(location) = arg
-			.node
-			.as_ref()
-			.and_then(|node| node.options.location.clone())
-		{
-			arg.location = Some(location.into());
-		}
 
 		// Parse the pagination arguments.
 		let limit = session.parse_page_limit(arg.limit)?;
@@ -78,8 +60,8 @@ impl Component {
 		let scope = match (&arg.node, arg.recursive) {
 			(None, false) => Scope::Children(None),
 			(None, true) => Scope::All,
-			(Some(node), false) => Scope::Children(Some(tg::Selector::Id(node.node.clone()))),
-			(Some(node), true) => match self.try_get_local_specifier(session, &node.node).await? {
+			(Some(node), false) => Scope::Children(Some(tg::Selector::Id(node.clone()))),
+			(Some(node), true) => match self.try_get_local_specifier(session, node).await? {
 				Some(specifier) => Scope::Descendants(specifier),
 				None => Scope::Empty,
 			},
@@ -328,18 +310,14 @@ impl Component {
 						.target
 						.ok_or_else(|| tg::error!("expected a tag target"))?;
 					let target = tangram_server_tag_common::parse_tag_target(&target)?;
-					let target = Self::tag_target_referent(target, Some(location.clone()));
+					let target = Self::tag_target(target);
 					Some(target)
 				},
 				_ => return Err(tg::error!(%id, "invalid list item")),
 			};
-			let options = tg::referent::Options {
-				location: Some(location.clone()),
-				..Default::default()
-			};
-			let node = tg::Referent::new(id.clone(), options);
 			let item = tg::list::Item {
-				node,
+				id: id.clone(),
+				location: Some(location.clone()),
 				parent: row.parent,
 				specifier: row.specifier,
 				target,
@@ -531,13 +509,9 @@ impl Component {
 			.map(|row| {
 				let id: tg::Id = row.id.clone().into();
 				let location = tg::Location::Local(tg::location::Local::default());
-				let options = tg::referent::Options {
-					location: Some(location),
-					..Default::default()
-				};
-				let node = tg::Referent::new(id.clone(), options);
 				let item = tg::list::Item {
-					node,
+					id: id.clone(),
+					location: Some(location),
 					parent: row.parent,
 					specifier: row.specifier,
 					target: None,
@@ -578,13 +552,9 @@ impl Component {
 			.map(|row| {
 				let id: tg::Id = row.id.clone().into();
 				let location = tg::Location::Local(tg::location::Local::default());
-				let options = tg::referent::Options {
-					location: Some(location),
-					..Default::default()
-				};
-				let node = tg::Referent::new(id.clone(), options);
 				let item = tg::list::Item {
-					node,
+					id: id.clone(),
+					location: Some(location),
 					parent: None,
 					specifier: row.specifier,
 					target: None,
@@ -626,13 +596,9 @@ impl Component {
 			.map(|row| {
 				let id: tg::Id = row.id.clone().into();
 				let location = tg::Location::Local(tg::location::Local::default());
-				let options = tg::referent::Options {
-					location: Some(location),
-					..Default::default()
-				};
-				let node = tg::Referent::new(id.clone(), options);
 				let item = tg::list::Item {
-					node,
+					id: id.clone(),
+					location: Some(location),
 					parent: row.parent,
 					specifier: row.specifier,
 					target: None,
@@ -673,14 +639,10 @@ impl Component {
 			let target = tangram_server_tag_common::parse_tag_target(&row.target)?;
 			let location = tg::Location::Local(tg::location::Local::default());
 			let id: tg::Id = row.id.clone().into();
-			let options = tg::referent::Options {
-				location: Some(location.clone()),
-				..Default::default()
-			};
-			let node = tg::Referent::new(id.clone(), options);
-			let target = Some(Self::tag_target_referent(target, Some(location)));
+			let target = Some(Self::tag_target(target));
 			let item = tg::list::Item {
-				node,
+				id: id.clone(),
+				location: Some(location),
 				parent: row.parent,
 				specifier: row.specifier,
 				target,
@@ -692,20 +654,11 @@ impl Component {
 	}
 
 	#[must_use]
-	fn tag_target_referent(
-		target: tg::tag::data::Target,
-		location: Option<tg::Location>,
-	) -> tg::Referent<tg::Either<tg::object::Id, tg::process::Id>> {
-		let target = match target {
+	fn tag_target(target: tg::tag::data::Target) -> tg::Either<tg::object::Id, tg::process::Id> {
+		match target {
 			tg::tag::data::Target::Object(id) => tg::Either::Left(id),
 			tg::tag::data::Target::Process(id) => tg::Either::Right(id),
-		};
-		let options = tg::referent::Options {
-			location,
-			..tg::referent::Options::default()
-		};
-
-		tg::Referent::new(target, options)
+		}
 	}
 
 	async fn list_local_users(
@@ -737,13 +690,9 @@ impl Component {
 			.map(|row| {
 				let id: tg::Id = row.id.clone().into();
 				let location = tg::Location::Local(tg::location::Local::default());
-				let options = tg::referent::Options {
-					location: Some(location),
-					..Default::default()
-				};
-				let node = tg::Referent::new(id.clone(), options);
 				let item = tg::list::Item {
-					node,
+					id: id.clone(),
+					location: Some(location),
 					parent: None,
 					specifier: row.specifier,
 					target: None,
@@ -766,29 +715,16 @@ impl Component {
 			.transpose()
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 		let (arg, _) = request
-			.arg::<Arg>()
+			.arg::<tg::list::Arg>()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
-		let Arg {
-			mut arg,
-			mut options,
-		} = arg.unwrap_or_default();
+		let mut arg = arg.unwrap_or_default();
 		if !path.is_empty() {
 			let id = path
 				.join("/")
 				.parse()
 				.map_err(|error| tg::error!(argument, !error, "failed to parse the list node"))?;
-			// The location applies to both the list and its node.
-			options.location = arg
-				.location
-				.as_ref()
-				.map(|location| {
-					location
-						.to_location()
-						.ok_or_else(|| tg::error!(argument, "expected a single node location"))
-				})
-				.transpose()?;
-			arg.node = Some(tg::Referent::new(id, options));
+			arg.node = Some(id);
 		}
 		let output = self.list(session, arg).await?;
 		let (content_type, body) = match accept

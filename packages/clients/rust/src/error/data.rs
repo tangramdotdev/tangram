@@ -47,7 +47,7 @@ pub struct Error {
 	/// The error's source.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
-	pub source: Option<tg::Referent<tg::Either<Box<tg::error::Data>, tg::error::Id>>>,
+	pub source: Option<tg::Named<tg::Either<Box<tg::error::Data>, tg::error::Id>>>,
 
 	/// A stack trace associated with the error.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -158,7 +158,6 @@ impl Error {
 		});
 		self.location = self.location.map(Location::without_location);
 		self.source = self.source.map(|mut source| {
-			source.options.clear_location();
 			source.node = match source.node {
 				tg::Either::Left(error) => {
 					tg::Either::Left(Box::map(error, Self::without_location))

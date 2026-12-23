@@ -400,11 +400,9 @@ impl Component {
 		let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
 		if session
 			.verify(
-				tangram_server_core::verify::Arg::new(tg::Referent::with_node(
-					tg::object::Id::from(command.id()),
-				))
-				.required(permissions)
-				.storage(storage),
+				tangram_server_core::verify::Arg::new(tg::object::Id::from(command.id()))
+					.required(permissions)
+					.storage(storage),
 			)
 			.await?
 			.check_exhaustion()?
@@ -478,7 +476,7 @@ impl Component {
 				let origin_owner = session
 					.server
 					.try_get_request_origin_sandbox(session.context.origin)?
-					.filter(|origin| origin.id == sandbox.node)
+					.filter(|origin| &origin.id == sandbox)
 					.map(|origin| origin.owner.clone());
 				if let Some(owner) = origin_owner {
 					Some(owner)
@@ -498,7 +496,7 @@ impl Component {
 						.components
 						.runner
 						.state()
-						.try_get_sandbox(&sandbox.node)
+						.try_get_sandbox(sandbox)
 					{
 						sandbox
 					} else {
@@ -506,7 +504,7 @@ impl Component {
 							.server
 							.components
 							.sandbox
-							.try_get_sandbox_from_index(session, &sandbox.node)
+							.try_get_sandbox_from_index(session, sandbox)
 							.await?
 							.and_then(|sandbox| sandbox.data)
 							.ok_or_else(|| tg::error!("failed to find the sandbox"))?
@@ -614,7 +612,7 @@ impl Component {
 				};
 				(sandbox, Some(sandbox_arg), token)
 			},
-			Some(tg::Either::Right(sandbox)) => (Some(sandbox.node.clone()), None, None),
+			Some(tg::Either::Right(sandbox)) => (Some(sandbox.clone()), None, None),
 			None => return Err(tg::error!("expected the sandbox to be set")),
 		};
 		let tty = spawn_arg

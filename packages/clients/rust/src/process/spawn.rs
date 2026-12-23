@@ -4,7 +4,6 @@ use {
 		Stream, StreamExt as _, TryStreamExt as _, future,
 		stream::{self, BoxStream},
 	},
-	serde_with::{DisplayFromStr, serde_as},
 	std::{
 		collections::BTreeMap,
 		future::Future,
@@ -18,7 +17,6 @@ use {
 	tangram_util::serde::{is_default, is_false},
 };
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -53,7 +51,7 @@ pub struct Arg {
 
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 16, skip_serializing_if = "is_default")]
-	pub name: tg::process::Name,
+	pub name: tg::Name,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
@@ -69,8 +67,7 @@ pub struct Arg {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 9, skip_serializing_if = "Option::is_none")]
-	#[serde_as(as = "Option<tg::Either<_, DisplayFromStr>>")]
-	pub sandbox: Option<tg::Either<tg::sandbox::create::Arg, tg::Referent<tg::sandbox::Id>>>,
+	pub sandbox: Option<tg::Either<tg::sandbox::create::Arg, tg::sandbox::Id>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 10, skip_serializing_if = "Option::is_none")]
@@ -945,7 +942,7 @@ impl<O: 'static> tg::Process<O> {
 			tangram_util::fs::remove(&output_path).await.map_err(
 				|error| tg::error!(!error, path = %output_path.display(), "failed to remove the output"),
 			)?;
-			let artifact = tg::Artifact::with_id(checkin.artifact.node);
+			let artifact = tg::Artifact::with_id(checkin.artifact);
 			outcome.output = Some(tg::Value::from(artifact).to_data());
 		}
 
@@ -1021,7 +1018,7 @@ where
 		.collect::<Vec<_>>();
 	let nodes = artifacts
 		.iter()
-		.map(|id| tg::Referent::with_node(id.clone().into()))
+		.map(|id| tg::node::Arg::with_node(id.clone().into()))
 		.collect();
 	let entry = tg::checkout::Arg {
 		dependencies: true,
@@ -1298,7 +1295,7 @@ fn exit_status_to_code(status: std::process::ExitStatus) -> tg::Result<u8> {
 
 fn normalize_sandbox(
 	arg: &tg::process::Arg,
-) -> tg::Result<Option<tg::Either<tg::sandbox::create::Arg, tg::Referent<tg::sandbox::Id>>>> {
+) -> tg::Result<Option<tg::Either<tg::sandbox::create::Arg, tg::sandbox::Id>>> {
 	// Collect the sandbox settings.
 	let has_cpu = arg.cpu.is_some();
 	let cpu = arg.cpu;
@@ -1359,7 +1356,7 @@ fn normalize_sandbox(
 			let sandbox = normalize_sandbox_create_arg(sandbox);
 			Ok(Some(tg::Either::Left(sandbox)))
 		},
-		Some(tg::process::SandboxArg::Referent(sandbox)) => {
+		Some(tg::process::SandboxArg::Id(sandbox)) => {
 			if has_sandbox_fields {
 				return Err(tg::error!(
 					"cpu, memory, mounts, network, owner, and ports are not supported for existing sandboxes"

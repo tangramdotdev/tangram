@@ -1,7 +1,6 @@
 use {
 	crate::prelude::*,
 	futures::{Stream, StreamExt as _, TryStreamExt as _, future, stream::BoxStream},
-	serde_with::{DisplayFromStr, serde_as},
 	std::path::PathBuf,
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
@@ -10,7 +9,6 @@ use {
 
 pub use crate::checkin::Lock;
 
-#[serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
 	#[serde(default = "return_true", skip_serializing_if = "is_true")]
@@ -28,8 +26,7 @@ pub struct Arg {
 	)]
 	pub lock: Option<Lock>,
 
-	#[serde_as(as = "Vec<DisplayFromStr>")]
-	pub nodes: Vec<tg::Referent<tg::Id>>,
+	pub nodes: Vec<tg::node::Arg>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
@@ -47,6 +44,29 @@ pub struct Options {
 	pub force: bool,
 	pub lock: Option<Lock>,
 	pub path: Option<PathBuf>,
+}
+
+/// Reject remote named nodes before projecting the resolution result onto a local checkout.
+pub fn node(referent: tg::Referent<tg::Id>) -> tg::Result<tg::node::Arg> {
+	if !referent.node.kind().is_object()
+		&& matches!(referent.location(), Some(tg::Location::Remote(_)))
+	{
+		return Err(tg::error!(id = %referent.node, "a named node checkout must be local"));
+	}
+	Ok(referent.into())
+}
+
+/// Keep only the ancestors above the requested artifact when checking out a module root.
+#[must_use]
+pub fn artifact(id: tg::artifact::Id, options: &tg::referent::Options) -> tg::node::Arg {
+	let id = tg::object::Id::from(id);
+	let ancestors = options
+		.ancestors
+		.iter()
+		.take_while(|ancestor| **ancestor != id)
+		.cloned()
+		.collect();
+	tg::node::Arg::new(id.into(), ancestors)
 }
 
 pub async fn checkout(arg: Arg) -> tg::Result<Vec<PathBuf>> {
@@ -95,12 +115,13 @@ impl tg::Artifact {
 	where
 		I: tg::Instance,
 	{
+		let node = tg::node::Arg::new(self.id().into(), self.state().ancestors());
 		let arg = tg::checkout::Arg {
 			dependencies: options.dependencies,
 			extension: options.extension,
 			force: options.force,
 			lock: options.lock,
-			nodes: vec![tg::Referent::with_node(self.id().into())],
+			nodes: vec![node],
 			path: options.path,
 		};
 		let stream = instance.checkout(arg).await?.boxed();
@@ -183,5 +204,25 @@ impl Default for Options {
 			lock: Some(Lock::default()),
 			path: None,
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use crate::prelude::*;
+
+	#[test]
+	fn reject_remote_named_node() {
+		let id = tg::tag::Id::new();
+		let remote = tg::location::Remote {
+			name: "default".into(),
+			region: None,
+		};
+		let options = tg::referent::Options {
+			location: Some(tg::Location::Remote(remote)),
+			..Default::default()
+		};
+		let referent = tg::Referent::new(id.into(), options);
+		assert!(super::node(referent).is_err());
 	}
 }
