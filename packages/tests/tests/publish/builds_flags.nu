@@ -21,8 +21,10 @@ let path = artifact { tangram.ts: $typescript }
 let output = tg publish --dry-run --export other $path | complete
 success $output "the dry run should succeed"
 let plan = $output.stdout | from json
+assert equal $plan.0.name.path $path
+assert not ('referent' in $plan.0)
 let selected = tg publish --dry-run --export other --columns tag,id --json $path | from json
-assert equal $selected [{tag: $plan.0.tag, id: ($plan.0.referent | referent node)}]
+assert equal $selected [{tag: $plan.0.tag, id: $plan.0.id}]
 let builds = tg publish --dry-run --export other --columns builds --table $path
 assert ($builds | str contains '"export":"other"')
 let pretty = tg publish --dry-run --export other --columns builds --table --pretty $path

@@ -1,4 +1,5 @@
 //! Use `print_string` for plain text, `print_referent` for references and `print_value` for Tangram values.
+//! Use `print_id` for operations that return an ID by default and their complete response with `--raw`.
 //! Pass the original response and a command-specific renderer to `print_table` for structured results.
 //! Use `print_json` for documents that only support JSON.
 //! Use `print_record` for one item, `Table::new` for lists and `print_stream` for incremental results.
@@ -291,18 +292,6 @@ impl NodeOptions {
 			..Default::default()
 		})
 	}
-
-	pub fn referent_options(&self) -> tg::Result<ReferentOptions> {
-		if self.table || self.format == Some(NodeFormat::Table) {
-			return Err(tg::error!("expected --print=tgon or --print=json"));
-		}
-		Ok(ReferentOptions {
-			json: self.json || self.format == Some(NodeFormat::Json),
-			raw: self.raw,
-			style: self.style.clone(),
-			..Default::default()
-		})
-	}
 }
 
 impl ValueOptions {
@@ -324,13 +313,13 @@ impl ValueOptions {
 		Ok(())
 	}
 
-	pub fn referent_options(&self) -> tg::Result<ReferentOptions> {
-		if self.blobs || self.depth.is_some() || self.format == Some(ValueFormat::String) {
+	pub fn string_options(&self) -> tg::Result<StringOptions> {
+		if self.blobs || self.depth.is_some() || self.format == Some(ValueFormat::Tgon) {
 			return Err(tg::error!(
-				"a detached process only supports a referent or --raw, without --depth or --blobs"
+				"a process ID requires string or JSON output without --depth or --blobs"
 			));
 		}
-		Ok(ReferentOptions {
+		Ok(StringOptions {
 			json: self.json || self.format == Some(ValueFormat::Json),
 			raw: self.raw,
 			style: self.style.clone(),
@@ -636,6 +625,18 @@ impl Cli {
 			ReferentFormat::Json => println!("{}", json(&string, options.style.pretty())?),
 			ReferentFormat::Tgon => println!("{string}"),
 		}
+		Ok(())
+	}
+
+	pub async fn print_id(
+		id: impl std::fmt::Display,
+		output: &impl serde::Serialize,
+		options: &StringOptions,
+	) -> tg::Result<()> {
+		if options.raw {
+			return Self::print_raw(output).await;
+		}
+		Self::print_string(id, options)?;
 		Ok(())
 	}
 

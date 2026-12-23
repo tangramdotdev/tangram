@@ -1,4 +1,5 @@
 use {
+	crate::build::Output,
 	std::path::PathBuf,
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
@@ -98,7 +99,7 @@ pub(crate) async fn run_inner(
 	reference: Option<tg::Reference>,
 	trailing: Vec<String>,
 	default_view: View,
-) -> tg::Result<tg::Value> {
+) -> tg::Result<Output> {
 	// Resolve the viewer before spawning the process.
 	if cli.args.quiet.get() {
 		if matches!(options.view, Some(View::Fullscreen | View::Inline)) {
@@ -112,7 +113,7 @@ pub(crate) async fn run_inner(
 
 	// Validate the output format before spawning the process.
 	if options.detach {
-		options.print.referent_options()?;
+		options.print.string_options()?;
 	} else if options.print.raw {
 		return Err(tg::error!("--raw requires --detach"));
 	} else {
@@ -222,14 +223,10 @@ pub(crate) async fn run_inner(
 		}
 	};
 
-	// If the detach flag is set, then return the process referent.
+	// Return the spawn response for a detached process.
 	if options.detach {
 		process.detach().await?;
-		if options.print.raw {
-			Cli::print_raw(&output).await?;
-			return Ok(tg::Value::Null);
-		}
-		return Ok(process.to_referent().to_string().into());
+		return Ok(Output::Detached(output));
 	}
 
 	// Spawn the view task if necessary.
@@ -339,7 +336,7 @@ pub(crate) async fn run_inner(
 								cli.exit.replace(143.into());
 							},
 						}
-						return Ok(tg::Value::Null);
+						return Ok(Output::Value(tg::Value::Null));
 					},
 				}
 			},
@@ -365,7 +362,7 @@ pub(crate) async fn run_inner(
 						echo_task.abort();
 					}
 					cli.exit.replace((128 + signal as u8).into());
-					return Ok(tg::Value::Null);
+					return Ok(Output::Value(tg::Value::Null));
 				}
 			}
 			tokio::select! {
@@ -472,10 +469,10 @@ pub(crate) async fn run_inner(
 		)?;
 		let path = paths.pop().unwrap();
 		let value = path.display().to_string().into();
-		return Ok(value);
+		return Ok(Output::Value(value));
 	}
 
-	Ok(output)
+	Ok(Output::Value(output))
 }
 
 impl Signals {

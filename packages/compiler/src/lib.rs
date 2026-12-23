@@ -1222,7 +1222,7 @@ impl Compiler {
 					}
 				} else if let (Some(id), Some(path)) = (&options.id, &options.path) {
 					let artifact: tg::artifact::Id = id.clone().try_into()?;
-					let node = tg::checkout::artifact(artifact, options);
+					let node = tg::checkout::artifact(artifact, &options.ancestors);
 					let arg = tg::checkout::Arg {
 						dependencies: true,
 						extension: None,
@@ -1241,7 +1241,7 @@ impl Compiler {
 						tg::module::Kind::TypeScript => Some(".tg.ts".to_owned()),
 						_ => None,
 					};
-					let node = tg::checkout::artifact(artifact, options);
+					let node = tg::checkout::artifact(artifact, &options.ancestors);
 					let arg = tg::checkout::Arg {
 						dependencies: true,
 						extension,

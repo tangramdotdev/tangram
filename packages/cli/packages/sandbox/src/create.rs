@@ -94,10 +94,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map_err(|error| tg::error!(!error, "failed to create the sandbox"))?;
 
 	// Print the sandbox ID.
-	if args.print.raw {
-		return Cli::print_raw(&output).await;
-	}
-	Cli::print_string(output.data.id, &args.print)?;
+	Cli::print_id(&output.data.id, &output, &args.print).await?;
 
 	Ok(())
 }

@@ -1,7 +1,7 @@
 use {
 	futures::prelude::*,
 	std::{net::ToSocketAddrs as _, path::PathBuf, time::Duration},
-	tangram_cli_core::{Argument, Cli},
+	tangram_cli_core::{Argument, Cli, print},
 	tangram_client::prelude::*,
 	tg::Client,
 	usage_rs as usage,
@@ -17,7 +17,7 @@ pub struct Args {
 	pub options: Options,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::NodeOptions,
+	pub print: print::Options,
 
 	/// The reference to the command, artifact, or process.
 	#[usage(value_terminator = "--")]
@@ -259,13 +259,7 @@ pub(crate) struct InnerOutput {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
-	let print = if args.fields.is_explicit() {
-		let mut print = args.print.table_options()?;
-		args.fields.apply(&mut print)?;
-		tg::Either::Left(print)
-	} else {
-		tg::Either::Right(args.print.referent_options()?)
-	};
+	args.fields.apply(&mut args.print)?;
 
 	if matches!(args.options.sandbox.get(), Some(tg::Either::Left(false))) {
 		return Err(tg::error!("a spawn must be sandboxed"));
@@ -316,14 +310,16 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	process.detach().await?;
 
-	if args.print.raw {
-		return Cli::print_raw(&output).await;
+	if args.print.selection.is_explicit() || args.print.format() == Some(print::Format::Table) {
+		return cli.print_record(&output, args.print).await;
 	}
-	match print {
-		tg::Either::Left(print) => cli.print_record(&output, print).await?,
-		tg::Either::Right(print) => Cli::print_referent(&process.to_referent(), &print)?,
-	}
-
+	let print = print::StringOptions {
+		json: args.print.format() == Some(print::Format::Json),
+		raw: args.print.raw,
+		style: args.print.style,
+		..Default::default()
+	};
+	Cli::print_id(&output.process, &output, &print).await?;
 	Ok(())
 }
 
@@ -413,7 +409,9 @@ pub(crate) async fn spawn_inner(
 			reference,
 			trailing: vec![],
 		};
-		let output = Box::pin(crate::build::build(cli, build_args)).await?;
+		let output = Box::pin(crate::build::build(cli, build_args))
+			.await?
+			.into_value()?;
 		let object = output
 			.try_unwrap_object()
 			.ok()
@@ -462,7 +460,7 @@ pub(crate) async fn spawn_inner(
 	let referent = tangram_cli_reference::resolve_with_arg(cli, &reference, arg)
 		.await?
 		.referent;
-	let mut referent = match referent.node.clone() {
+	let (edge, mut name, module_options) = match referent.node.clone() {
 		tg::referent::Node::Id(id) if id.kind() == tg::id::Kind::Process => {
 			let id = tg::process::Id::try_from(id)?;
 			let process = tg::Process::<tg::Value>::with_referent(referent.map(|_| id));
@@ -475,9 +473,22 @@ pub(crate) async fn spawn_inner(
 				tg::Either::Right(command) => command,
 			};
 			let node = tg::graph::Edge::Object(tg::Object::Command(command));
-			tg::Referent::new(node, process.name().clone().into())
+			(
+				node,
+				process.name().clone(),
+				tg::referent::Options::default(),
+			)
 		},
-		_ => referent.into_graph_edge()?,
+		_ => {
+			let tg::Referent { node, mut options } = referent.into_graph_edge()?;
+			let name = tg::Name {
+				custom: options.name.take(),
+				id: options.id.take(),
+				path: options.path.take(),
+				tag: options.tag.take(),
+			};
+			(node, name, options)
+		},
 	};
 
 	// Set the args.
@@ -494,7 +505,7 @@ pub(crate) async fn spawn_inner(
 	// Create the command builder.
 	let mut command_env = None;
 
-	let mut command = match referent.node.clone() {
+	let mut command = match edge {
 		tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 
 		tg::graph::Edge::Object(tg::Object::Command(_)) if executable_path.is_some() => {
@@ -527,21 +538,21 @@ pub(crate) async fn spawn_inner(
 				_ if executable_path.is_some() => None,
 
 				tg::Artifact::Directory(directory) => {
-					let name = tg::module::try_get_root_module_file_name_with_instance(
+					let file_name = tg::module::try_get_root_module_file_name_with_instance(
 						&client,
 						tg::Either::Left(directory),
 					)
 					.await
 					.map_err(|error| tg::error!(!error, "failed to get the root module name"))?;
-					if let Some(name) = name {
-						let kind = tg::module::module_kind_for_path(name).unwrap();
-						if let Some(path) = &mut referent.options.path {
-							*path = path.join(name);
+					if let Some(file_name) = file_name {
+						let kind = tg::module::module_kind_for_path(file_name).unwrap();
+						if let Some(path) = &mut name.path {
+							*path = path.join(file_name);
 						} else {
-							referent.options.path.replace(name.into());
+							name.path.replace(file_name.into());
 						}
 						let edge = directory
-							.get_entry_edge_with_instance(&client, name)
+							.get_entry_edge_with_instance(&client, file_name)
 							.await
 							.map_err(|error| tg::error!(!error, "failed to get the root module"))?;
 						Some((kind, edge.into()))
@@ -551,7 +562,7 @@ pub(crate) async fn spawn_inner(
 				},
 
 				tg::Artifact::File(file) => {
-					let kind = referent.path().and_then(|path| {
+					let kind = name.path.as_deref().and_then(|path| {
 						tg::module::module_kind_for_path(path)
 							.ok()
 							.or_else(|| tg::file::xattrs::read_module(path).ok().flatten())
@@ -572,11 +583,7 @@ pub(crate) async fn spawn_inner(
 			// Run the module or the executable.
 			if let Some((kind, edge)) = module {
 				let source = tg::module::Source::Edge(edge);
-				let mut referent = referent.clone().map(|_| source);
-				referent.options.name.take();
-				referent.options.id.take();
-				referent.options.path.take();
-				referent.options.tag.take();
+				let referent = tg::Referent::new(source, module_options);
 				let module = tg::Module { kind, referent };
 				let export = reference.export().unwrap_or("default").to_owned();
 				tg::command::Builder::with_module(module, Some(export), std::mem::take(&mut args_))
@@ -761,7 +768,7 @@ pub(crate) async fn spawn_inner(
 		command: Some(command),
 		debug: debug.map(tg::Either::Right),
 		location: location.clone(),
-		name: referent.options.into(),
+		name,
 		public: options.public,
 		retry: options.retry,
 		sandbox,
