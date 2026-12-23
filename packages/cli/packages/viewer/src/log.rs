@@ -53,7 +53,7 @@ struct State {
 	process: tg::Process,
 	sender: mpsc::UnboundedSender<Event>,
 	stream: tokio::sync::Mutex<StreamState>,
-	streams: Vec<tg::process::stdio::Stream>,
+	streams: tokio::sync::OnceCell<Vec<tg::process::stdio::Stream>>,
 	update_queued: AtomicBool,
 	view: std::sync::Mutex<ViewState>,
 }
@@ -103,14 +103,18 @@ enum AfterPage {
 	Update,
 }
 
+pub(super) async fn streams(
+	client: &tg::Client,
+	process: &tg::Process,
+) -> tg::Result<Vec<tg::process::stdio::Stream>> {
+	let state = process.load_with_instance(client).await?;
+	let streams = logged_streams(&state.stderr, &state.stdout);
+	Ok(streams)
+}
+
 impl Log {
 	#[must_use]
-	pub fn new(
-		client: &tg::Client,
-		process: &tg::Process,
-		streams: Vec<tg::process::stdio::Stream>,
-		page_size: u64,
-	) -> Self {
+	pub fn new(client: &tg::Client, process: &tg::Process, page_size: u64) -> Self {
 		// Create the state.
 		let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
 		let stream = StreamState::Scrolling(Scrolling::default());
@@ -122,7 +126,7 @@ impl Log {
 			process: process.clone(),
 			sender,
 			stream: tokio::sync::Mutex::new(stream),
-			streams,
+			streams: tokio::sync::OnceCell::new(),
 			update_queued: AtomicBool::new(false),
 			view: std::sync::Mutex::new(view),
 		});
@@ -832,12 +836,21 @@ impl State {
 		size: Option<u64>,
 		timeout: Option<std::time::Duration>,
 	) -> tg::Result<BoxStream<'static, tg::Result<Chunk>>> {
+		// Discover the logged streams once for the lifetime of this view.
+		let streams = self
+			.streams
+			.get_or_try_init(|| streams(&self.client, &self.process))
+			.await?;
+		if streams.is_empty() {
+			return Ok(futures::stream::empty().boxed());
+		}
+
 		// Create the request.
 		let options = tg::process::stdio::read::Options {
 			length,
 			position,
 			size,
-			streams: self.streams.clone(),
+			streams: streams.clone(),
 			timeout,
 			..Default::default()
 		};
@@ -850,7 +863,7 @@ impl State {
 			.ok_or_else(|| tg::error!("failed to get the log stream"))?;
 
 		// Convert the chunks.
-		let combined = self.streams.len() > 1;
+		let combined = streams.len() > 1;
 		let stream = stream
 			.map(move |result| {
 				result.and_then(|chunk| {
@@ -897,6 +910,20 @@ impl Drop for Tailing {
 	}
 }
 
+fn logged_streams(
+	stderr: &tg::process::Stdio,
+	stdout: &tg::process::Stdio,
+) -> Vec<tg::process::stdio::Stream> {
+	// Leave piped and tty streams to their single reader.
+	[
+		(tg::process::stdio::Stream::Stderr, stderr),
+		(tg::process::stdio::Stream::Stdout, stdout),
+	]
+	.into_iter()
+	.filter_map(|(stream, stdio)| stdio.is_log().then_some(stream))
+	.collect()
+}
+
 fn record_hit(pattern: &regex::bytes::Regex, line: &[u8], start: u64, hits: &mut Vec<Hit>) {
 	if let Some(hit) = pattern.find(line) {
 		let hit = Hit {
@@ -924,6 +951,23 @@ fn stdio_stream_to_log_stream(
 #[cfg(test)]
 mod tests {
 	use super::{Hit, eof_for_direction, record_hit};
+
+	#[test]
+	fn only_logged_streams_are_read() {
+		use tangram_client::process::{
+			Stdio,
+			stdio::Stream::{Stderr, Stdout},
+		};
+		assert_eq!(
+			super::logged_streams(&Stdio::Log, &Stdio::Pipe),
+			vec![Stderr]
+		);
+		assert_eq!(
+			super::logged_streams(&Stdio::Pipe, &Stdio::Log),
+			vec![Stdout]
+		);
+		assert_eq!(super::logged_streams(&Stdio::Pipe, &Stdio::Tty), []);
+	}
 
 	#[test]
 	fn log_search_keeps_line_and_match_byte_offsets() {

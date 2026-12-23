@@ -1,11 +1,11 @@
 use {
 	self::{
-		data::{Contents, Data},
+		data::Data,
 		help::Help,
 		log::Log,
 		panes::{Pane, Panes},
 		search::Search,
-		tree::{Inline, LogSource, SelectionUpdate, Tree},
+		tree::{Inline, Tree},
 	},
 	anstream::println,
 	crossterm::{
@@ -34,12 +34,14 @@ mod tree;
 mod util;
 
 pub struct Viewer {
-	data: Data,
+	client: tg::Client,
+	config: tangram_cli_core::config::Viewer,
+	data: Option<Data>,
+	data_settings: data::Settings,
 	exit: tokio::sync::oneshot::Receiver<()>,
 	exited: bool,
 	help: Help,
 	log: Option<Log>,
-	log_source: Option<LogSource>,
 	message: String,
 	panes: Panes,
 	quit: bool,
@@ -115,16 +117,19 @@ impl Viewer {
 		// Create the views.
 		let render_interval = options.config.render_interval;
 		let layout = options.config.layout.unwrap_or_default();
-		let data = Data::new();
+		let config = options.config;
+
 		let tree = Tree::new(client, root, options);
 		let tree_finished = tree.is_finished();
 		let viewer = Self {
-			data,
+			client: client.clone(),
+			config,
+			data: None,
+			data_settings: data::Settings::default(),
 			exit,
 			exited: false,
 			help: Help::default(),
 			log: None,
-			log_source: None,
 			message: String::new(),
 			panes: Panes::new(layout),
 			quit: false,
@@ -214,7 +219,9 @@ impl Viewer {
 		};
 
 		// Restore the terminal before reporting the outcome.
+		self.hide_data();
 		self.log = None;
+		self.tree.set_visibility(false, false);
 		drop(terminal);
 		let settings = self.panes.settings();
 		if settings != layout
@@ -228,6 +235,7 @@ impl Viewer {
 	}
 
 	pub async fn run_inline(&mut self, stopper: Stopper, print_final: bool) -> tg::Result<Outcome> {
+		self.tree.set_visibility(true, false);
 		let mut tty = if std::io::stderr().is_terminal() {
 			tangram_util::tty::open_controlling_tty()
 				.filter(|tty| tangram_util::tty::is_foreground_controlling_tty(tty.as_raw_fd()))
@@ -326,36 +334,67 @@ impl Viewer {
 		Ok(outcome)
 	}
 
+	fn hide_data(&mut self) {
+		if let Some(data) = self.data.take() {
+			self.data_settings = data.display.settings;
+		}
+	}
+
 	pub fn render(&mut self, area: Rect, buffer: &mut tui::buffer::Buffer) {
 		if self.show_help {
+			self.hide_data();
 			self.log = None;
+			self.tree.set_visibility(false, false);
 			self.help.render(area, buffer);
 			return;
 		}
 		let [body, footer] =
 			Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
 		self.panes.layout(body, self.tree.process_selected());
-		if let Some(area) = self.panes.area(Pane::Tree) {
+		let pane_area = |pane| {
+			self.panes
+				.area(pane)
+				.filter(|area| area.width > 2 && area.height > 2)
+		};
+		let tree_area = pane_area(Pane::Tree);
+		let data_area = pane_area(Pane::Data);
+		let log_area = pane_area(Pane::Log);
+		self.tree.set_visibility(
+			tree_area.is_some(),
+			data_area.is_some() || log_area.is_some(),
+		);
+		if self.tree.take_selection_changed() {
+			self.hide_data();
+			self.log = None;
+		}
+		if let Some(area) = tree_area {
 			let title = self.tree.title(usize::from(area.width.saturating_sub(4)));
 			let area =
 				render_block_and_get_area(&title, self.panes.focus == Pane::Tree, area, buffer);
 			self.tree.render(area, buffer);
 		}
-		if let Some(area) = self.panes.area(Pane::Data) {
-			let title = self.pane_title(&self.data.title(), area);
+		if let Some(area) = data_area {
+			let data = self.data.get_or_insert_with(|| {
+				Data::new(
+					&self.client,
+					self.tree.selection(),
+					self.config,
+					self.data_settings,
+				)
+			});
+			let title = data.display.title();
+			let title = self.pane_title(&title, area);
 			let area =
 				render_block_and_get_area(&title, self.panes.focus == Pane::Data, area, buffer);
-			self.data.render(area, buffer);
+			self.data.as_mut().unwrap().display.render(area, buffer);
+		} else {
+			self.hide_data();
 		}
-		let log_area = self
-			.panes
-			.area(Pane::Log)
-			.filter(|area| area.width > 2 && area.height > 2);
 		if let Some(area) = log_area {
 			if self.log.is_none()
-				&& let Some(source) = &self.log_source
+				&& let Some(process) = self.tree.selected_process()
 			{
-				self.log = Some(self.tree.open_log(source));
+				self.log = Some(Log::new(&self.client, &process, self.config.log_page_size));
 			}
 			let title = self.log.as_ref().map_or("Log (none)", |log| {
 				log.title(self.tree.selected_process_finished())
@@ -384,7 +423,11 @@ impl Viewer {
 
 	fn search_status(&self) -> Option<String> {
 		match self.panes.focus {
-			Pane::Data => self.data.search.as_ref().map(Search::status),
+			Pane::Data => self
+				.data
+				.as_ref()
+				.and_then(|data| data.display.search.as_ref())
+				.map(Search::status),
 			Pane::Log => self.log.as_ref().and_then(Log::search_status),
 			Pane::Tree => self.tree.search.as_ref().map(Search::status),
 		}
@@ -426,7 +469,11 @@ impl Viewer {
 		match self.panes.focus {
 			Pane::Data => {
 				hint("↑↓", "scroll");
-				if let Some(action) = self.data.format_hint() {
+				if let Some(action) = self
+					.data
+					.as_ref()
+					.and_then(|data| data.display.format_hint())
+				{
 					hint("p", action);
 				}
 				hint("y", "yank");
@@ -453,7 +500,18 @@ impl Viewer {
 		}
 		hint("Tab", "focus");
 		hint("z", if self.panes.zoomed { "restore" } else { "zoom" });
-		hint("r", if self.data.raw() { "data" } else { "raw" });
+		hint(
+			"r",
+			if self
+				.data
+				.as_ref()
+				.map_or(self.data_settings.raw, |data| data.display.settings.raw)
+			{
+				"data"
+			} else {
+				"raw"
+			},
+		);
 		hint(
 			if self.tree.process_selected() {
 				"123"
@@ -474,7 +532,11 @@ impl Viewer {
 
 	fn start_search(&mut self, search: Option<Search>) {
 		match self.panes.focus {
-			Pane::Data => self.data.start_search(search),
+			Pane::Data => {
+				if let Some(data) = &mut self.data {
+					data.display.start_search(search);
+				}
+			},
 			Pane::Log => {
 				if let Some(log) = &mut self.log {
 					log.start_search(search);
@@ -491,7 +553,11 @@ impl Viewer {
 
 	fn find(&mut self, backwards: bool) {
 		match self.panes.focus {
-			Pane::Data => self.data.find(backwards),
+			Pane::Data => {
+				if let Some(data) = &mut self.data {
+					data.display.find(backwards);
+				}
+			},
 			Pane::Log => {
 				if let Some(log) = &mut self.log {
 					log.find(backwards);
@@ -560,7 +626,13 @@ impl Viewer {
 					self.panes.show_tree();
 					self.tree.toggle();
 				},
-				Key::Char('r') => self.data.toggle(),
+				Key::Char('r') => {
+					if let Some(data) = &mut self.data {
+						data.display.toggle();
+					} else {
+						self.data_settings.raw = !self.data_settings.raw;
+					}
+				},
 				Key::Char('1') => self.panes.toggle(Pane::Tree, self.tree.process_selected()),
 				Key::Char('2') => self.panes.toggle(Pane::Data, self.tree.process_selected()),
 				Key::Char('3') => self.panes.toggle(Pane::Log, self.tree.process_selected()),
@@ -574,7 +646,11 @@ impl Viewer {
 				Key::Esc => self.panes.show_tree(),
 				_ => match self.panes.focus {
 					Pane::Tree => self.tree.handle(event),
-					Pane::Data => self.data.handle(code),
+					Pane::Data => {
+						if let Some(data) = &mut self.data {
+							data.display.handle(code);
+						}
+					},
 					Pane::Log => {
 						if let Some(log) = &mut self.log {
 							log.handle(code);
@@ -593,14 +669,19 @@ impl Viewer {
 			let shift = mouse.modifiers.contains(KeyModifiers::SHIFT);
 			match self.panes.mouse(*mouse) {
 				Some(Pane::Tree) => self.tree.handle(event),
-				Some(Pane::Data) => match mouse.kind {
-					Mouse::ScrollDown if shift => self.data.right(),
-					Mouse::ScrollUp if shift => self.data.left(),
-					Mouse::ScrollDown => self.data.down(),
-					Mouse::ScrollUp => self.data.up(),
-					Mouse::ScrollLeft => self.data.left(),
-					Mouse::ScrollRight => self.data.right(),
-					_ => (),
+				Some(Pane::Data) => {
+					let Some(data) = &mut self.data else {
+						return;
+					};
+					match mouse.kind {
+						Mouse::ScrollDown if shift => data.display.right(),
+						Mouse::ScrollUp if shift => data.display.left(),
+						Mouse::ScrollDown => data.display.down(),
+						Mouse::ScrollUp => data.display.up(),
+						Mouse::ScrollLeft => data.display.left(),
+						Mouse::ScrollRight => data.display.right(),
+						_ => (),
+					}
 				},
 				Some(Pane::Log) => {
 					if let Some(log) = &self.log {
@@ -617,18 +698,13 @@ impl Viewer {
 	}
 
 	pub fn update(&mut self) -> bool {
+		let previous = self.tree.selected_status();
 		let mut changed = self.tree.update();
-		while let Some(update) = self.tree.next_selection_update() {
-			match update {
-				SelectionUpdate::Clear => {
-					self.data.set_contents(Contents::default());
-					self.log = None;
-					self.log_source = None;
-				},
-				SelectionUpdate::Data(contents) => self.data.update_contents(contents),
-				SelectionUpdate::Log(source) => self.log_source = Some(source),
+		if let Some(data) = &mut self.data {
+			if previous != self.tree.selected_status() {
+				data.refresh();
 			}
-			changed = true;
+			changed |= data.update();
 		}
 		changed |= self.log.as_mut().is_some_and(Log::take_dirty);
 		let tree_finished = self.tree.is_finished();
@@ -820,22 +896,21 @@ fn render_block_and_get_area(title: &str, focused: bool, area: Rect, buffer: &mu
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Item, LogSource, Options, Pane, Viewer, render_inline_frame},
+		super::{Item, Options, Pane, Viewer, render_inline_frame},
 		ratatui::prelude::{Buffer, Rect},
 		tangram_client::prelude::*,
-		tg::process::Stdio,
 	};
 
 	#[tokio::test]
-	async fn fullscreen_log_exists_only_while_the_pane_is_visible() {
+	async fn fullscreen_requests_follow_pane_visibility() {
 		let local = tokio::task::LocalSet::new();
 		let _guard = local.enter();
 		let client = tg::Client::new(tg::Arg::default()).unwrap();
 		let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
-		let item = tg::Named::with_node(Item::Process(process.clone()));
+		let item = tg::Named::with_node(Item::Process(process));
 		let (_sender, receiver) = tokio::sync::oneshot::channel();
 		let mut viewer = Viewer::new(&client, item, receiver, Options::default()).unwrap();
-		viewer.log_source = LogSource::new(&process, &Stdio::Log, &Stdio::Log);
+
 		let area = Rect::new(0, 0, 80, 24);
 		let mut buffer = Buffer::empty(area);
 
@@ -847,6 +922,14 @@ mod tests {
 		viewer.render(area, &mut buffer);
 		assert!(viewer.log.is_some());
 
+		assert!(viewer.data.is_some());
+		viewer.panes.toggle(Pane::Data, true);
+		viewer.render(area, &mut buffer);
+		assert!(viewer.data.is_none());
+		viewer.panes.toggle(Pane::Data, true);
+		viewer.render(area, &mut buffer);
+		assert!(viewer.data.is_some());
+
 		// Close the log when another pane fills the screen.
 		viewer.panes.zoom();
 		viewer.render(area, &mut buffer);
@@ -856,6 +939,7 @@ mod tests {
 		assert!(viewer.log.is_some());
 		viewer.show_help = true;
 		viewer.render(area, &mut buffer);
+		assert!(viewer.data.is_none());
 		assert!(viewer.log.is_none());
 	}
 
