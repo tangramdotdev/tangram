@@ -122,7 +122,7 @@ impl Cli {
 			{
 				// Stop the server if `tangram server start` started it, and otherwise leave it running, so that the version mismatch warning is printed.
 				client.disconnect().await;
-				let stop = self.try_stop_server().await?;
+				let stop = self.try_stop_server_with_signal(libc::SIGUSR1).await?;
 
 				// Start the server again if it stopped.
 				if let Stop::Stopped = stop {

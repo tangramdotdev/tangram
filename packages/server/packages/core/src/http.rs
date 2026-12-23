@@ -238,15 +238,15 @@ impl Server {
 				};
 				Ok::<_, std::io::Error>(stream)
 			};
-			let stream = match future::select(pin!(accept), pin!(stopper.wait())).await {
-				future::Either::Left((result, _)) => match result {
+			let stream = match future::select(pin!(stopper.wait()), pin!(accept)).await {
+				future::Either::Right((result, _)) => match result {
 					Ok(stream) => stream,
 					Err(error) => {
 						tracing::error!(?error, "failed to accept a connection");
 						continue;
 					},
 				},
-				future::Either::Right(((), _)) => {
+				future::Either::Left(((), _)) => {
 					break;
 				},
 			};
@@ -278,7 +278,11 @@ impl Server {
 							let service = server.service(origin, client, stopper.clone());
 							#[cfg(feature = "tls")]
 							if let Some(tls) = tls {
-								match tls.accept(stream).await {
+								let result = tokio::select! {
+									() = stopper.wait() => return,
+									result = tls.accept(stream) => result,
+								};
+								match result {
 									Ok(stream) => {
 										server
 											.serve_connection(
@@ -339,7 +343,8 @@ impl Server {
 			});
 		}
 
-		// Log that the listener stopped accepting connections.
+		// Refuse new connections before waiting for the existing ones to close.
+		drop(listener);
 		tracing::info!("stopped listening on {}", config.url);
 
 		// Wait for all tasks to finish.
@@ -490,30 +495,20 @@ impl Server {
 		let stream = hyper_util::rt::TokioIo::new(stream);
 		let connection = builder.serve_connection_with_upgrades(stream, service);
 
-		let result = match future::select(
-			pin!(connection),
-			future::select(pin!(idle.wait()), pin!(stopper.wait())),
-		)
-		.await
-		{
-			future::Either::Left((result, _)) => result,
-			future::Either::Right((reason, mut connection)) => {
-				// Drop the connection immediately on terminate shutdown so leased waits and attaches do not block exit.
-				if matches!(reason, future::Either::Right(_))
-					&& matches!(*self.shutdown.borrow(), Some(crate::Shutdown::Terminate))
-				{
-					Ok(())
-				} else {
-					connection.as_mut().graceful_shutdown();
-					let result = connection.await;
-
-					// Hit a checkpoint when the connection closed because it was idle.
-					if matches!(reason, future::Either::Left(_)) {
-						crate::checkpoint!(self, "http.connection.idle").await;
-					}
-
-					result
-				}
+		// Cancel requests and streams on shutdown, including connections already closing for idleness.
+		tokio::pin!(connection);
+		let result = tokio::select! {
+			biased;
+			() = stopper.wait() => return,
+			result = &mut connection => result,
+			() = idle.wait() => {
+				connection.as_mut().graceful_shutdown();
+				let result = tokio::select! {
+					() = stopper.wait() => return,
+					result = connection => result,
+				};
+				crate::checkpoint!(self, "http.connection.idle").await;
+				result
 			},
 		};
 		result

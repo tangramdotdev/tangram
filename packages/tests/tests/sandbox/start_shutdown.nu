@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn
 
 let sandbox = tg sandbox create --wait | referent node
-kill --signal 2 $local.pid
+^kill -USR1 $local.pid
 wait_for_exit $local.pid
 let local = server start $local
 

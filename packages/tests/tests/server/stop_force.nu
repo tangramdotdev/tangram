@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A server that does not exit after SIGINT and SIGTERM is left running by `tangram server stop`, which fails, and is killed by `tangram server stop --force`, after which `tangram server status` reports it as stopped and `tangram server start` starts a new server.
+# A server that does not exit after two SIGTERM signals is left running by `tangram server stop`, which fails, and is killed by `tangram server stop --force`, after which `tangram server status` reports it as stopped and `tangram server start` starts a new server.
 
 let directory = mktemp -d
 let config_path = $directory | path join 'config.json'

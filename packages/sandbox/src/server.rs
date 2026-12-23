@@ -228,6 +228,7 @@ impl Server {
 				server.serve_stream(stream).await;
 			});
 		}
+		drop(listener);
 		while tasks.join_next().await.is_some() {}
 	}
 

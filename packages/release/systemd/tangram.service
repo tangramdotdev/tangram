@@ -12,6 +12,7 @@ StateDirectory=tangram
 StateDirectoryMode=0710
 ExecStart=/usr/bin/tangram serve --config /etc/tangram/config.json
 Delegate=yes
+KillMode=mixed
 Restart=on-failure
 
 [Install]

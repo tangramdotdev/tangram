@@ -3431,7 +3431,7 @@ pub struct ServerOptions {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub start_timeout: Option<Duration>,
 
-	/// The time to wait for the server to exit after sending SIGINT, before sending SIGTERM.
+	/// The time to wait for the server to exit after requesting a stop or restart, before forcing exit with SIGTERM.
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub stop_timeout: Option<Duration>,
@@ -3451,7 +3451,7 @@ pub struct Server {
 	/// The time to wait for a spawned server to signal that it is ready.
 	pub start_timeout: Duration,
 
-	/// The time to wait for the server to exit after sending SIGINT, before sending SIGTERM.
+	/// The time to wait for the server to exit after requesting a stop or restart, before forcing exit with SIGTERM.
 	pub stop_timeout: Duration,
 }
 
@@ -4162,7 +4162,7 @@ impl Default for Server {
 			directory: None,
 			kill_timeout: Duration::from_secs(1),
 			start_timeout: Duration::from_secs(5),
-			stop_timeout: Duration::from_secs(1),
+			stop_timeout: Duration::from_secs(10),
 		}
 	}
 }

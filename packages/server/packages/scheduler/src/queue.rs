@@ -146,7 +146,8 @@ impl List {
 impl SchedulerState {
 	/// Whether the scheduler can offer a boot, which a restarted scheduler does only once each of its runners has reported or been declared dead.
 	pub(super) fn can_schedule(&self, scheduler: &Scheduler) -> bool {
-		self.recovery.is_none()
+		scheduler.server.shutdown.borrow().is_none()
+			&& self.recovery.is_none()
 			&& self.sandboxes.offers < scheduler.config.max_offers
 			&& self.queue.passing()
 	}

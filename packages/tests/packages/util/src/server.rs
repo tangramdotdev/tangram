@@ -93,7 +93,7 @@ impl Server {
 		let Some(owned) = self.owned.take() else {
 			return Ok(());
 		};
-		owned.shutdown(tangram_server::Shutdown::Terminate);
+		owned.shutdown(tangram_server::Shutdown::Graceful);
 		owned.wait().await?;
 
 		Ok(())
@@ -104,7 +104,7 @@ impl Drop for Server {
 	fn drop(&mut self) {
 		// Signal the server to stop. The test process exits shortly after, so the server is not awaited.
 		if let Some(owned) = self.owned.take() {
-			owned.shutdown(tangram_server::Shutdown::Terminate);
+			owned.shutdown(tangram_server::Shutdown::Graceful);
 		}
 		crate::semaphore::unlink(&self.semaphores);
 	}

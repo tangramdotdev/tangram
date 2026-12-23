@@ -30,7 +30,7 @@ assert equal (timeout 30s cat $ready | str trim) first
 rm ($directory | path join input)
 
 # Reattach and run another command in the idle sandbox without a new start.
-kill --signal 2 $local.pid
+^kill -USR1 $local.pid
 wait_for_exit --timeout 30sec $local.pid
 let local = server start $local
 let output = timeout 30s tg run $'--sandbox=($idle)' --executable /bin/sh -- -c 'echo idle'
@@ -39,7 +39,7 @@ timeout 30s sh -c 'echo resumed > "$1"' _ $release
 assert equal (timeout 30s cat $ready | str trim) 'resumed second'
 
 # Write to the blocked shell while the runner is down, then collect its output and exit code.
-kill --signal 2 $local.pid
+^kill -USR1 $local.pid
 wait_for_exit --timeout 30sec $local.pid
 timeout 30s sh -c 'echo finished > "$1"' _ $release
 let local = server start $local

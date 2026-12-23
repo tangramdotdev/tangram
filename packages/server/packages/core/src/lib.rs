@@ -182,8 +182,8 @@ pub struct Components {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Shutdown {
-	Interrupt,
-	Terminate,
+	Graceful,
+	Restart,
 }
 
 pub struct AuthenticationSecrets {

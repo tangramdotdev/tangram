@@ -97,10 +97,14 @@ impl Server {
 			.map_err(|error| tg::error!(!error, "failed to open the lock file"))?;
 		let ret = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
 		if ret != 0 {
-			return Err(tg::error!(
-				source = std::io::Error::last_os_error(),
-				"failed to lock the lock file"
-			));
+			let error = std::io::Error::last_os_error();
+			if error.kind() == std::io::ErrorKind::WouldBlock {
+				return Err(tg::error!(
+					directory = %path.display(),
+					"another server is running or shutting down"
+				));
+			}
+			return Err(tg::error!(!error, "failed to lock the lock file"));
 		}
 
 		// Let members of the server's group read the lock file if the server's access is `group`.
@@ -973,6 +977,11 @@ impl Server {
 		// Stop the HTTP task while the indexer continues accepting writes.
 		if let Some(task) = &http_task {
 			task.stop();
+		}
+
+		// Release paused operations once clients can no longer continue them.
+		if let Some(checkpoints) = &self.checkpoints {
+			checkpoints.clear();
 		}
 
 		// Await the HTTP task.

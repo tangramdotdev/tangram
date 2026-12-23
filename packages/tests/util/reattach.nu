@@ -46,11 +46,11 @@ with open("/opt/tangram/store/"+sys.argv[1]+"/input","rb",buffering=0) as file:
 '
 	let process = tg spawn $'--sandbox=($sandbox)' --executable /usr/bin/python3 -a -c -a $script -A $input | referent node
 	assert equal (timeout 30s cat $ready | str trim) first
-	interrupt $local $root
+	restart $local $root
 	timeout 30s sh -c 'echo go > "$1"' _ $release
 	let local = server start $local
 	assert equal (timeout 30s cat $ready | str trim) second
-	interrupt $local $root
+	restart $local $root
 	timeout 30s sh -c 'echo go > "$1"' _ $release
 	# With passthrough the already open file remains readable without a runner.
 	if $root {
@@ -115,14 +115,14 @@ with socket.create_connection(target, timeout=10) as connection:
 		timeout 90s python3 -c $client $port $ready $release | complete | job send --tag $id 0
 	}
 	assert equal (timeout 30s cat $ready | str trim) '0'
-	interrupt $local $root
+	restart $local $root
 	timeout 30s sh -c 'echo go > "$1"' _ $release
 	assert equal (timeout 30s cat $ready | str trim) '1'
 	let local = server start $local
 	let other = tg sandbox create --wait --no-ttl --network --port 127.0.0.1::8080 | referent node
 	timeout 30s sh -c 'echo go > "$1"' _ $release
 	assert equal (timeout 30s cat $ready | str trim) '2'
-	interrupt $local $root
+	restart $local $root
 	let local = server start $local
 	timeout 30s sh -c 'echo go > "$1"' _ $release
 	assert equal (timeout 30s cat $ready | str trim) '3'
@@ -132,13 +132,13 @@ with socket.create_connection(target, timeout=10) as connection:
 	tg sandbox destroy --wait $other
 }
 
-def interrupt [local: record, root: bool] {
+def restart [local: record, root: bool] {
 	if $root {
 		let pid = server_pid $local.directory
-		sudo -n kill -INT $pid
+		sudo -n kill -USR1 $pid
 		wait_for_exit --timeout 30sec $pid
 	} else {
-		kill --signal 2 $local.pid
+		^kill -USR1 $local.pid
 		wait_for_exit --timeout 30sec $local.pid
 	}
 }

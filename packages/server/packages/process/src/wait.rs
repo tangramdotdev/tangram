@@ -10,7 +10,7 @@ use {
 		atomic::{AtomicBool, Ordering},
 	},
 	tangram_client::prelude::*,
-	tangram_futures::{future::Ext as _, task::Stopper},
+	tangram_futures::future::Ext as _,
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
@@ -60,12 +60,7 @@ impl Component {
 			return self.try_wait_process_forward(session, &process, arg).await;
 		};
 
-		// A leased wait must survive graceful shutdown until completion or client disconnect.
-		let mut session = session.clone();
-		if arg.lease.is_some() {
-			session.context.stopper = None;
-		}
-		self.try_wait_process_future_with_cancel(&session, id, arg, Arc::new(AtomicBool::new(true)))
+		self.try_wait_process_future_with_cancel(session, id, arg, Arc::new(AtomicBool::new(true)))
 			.await
 	}
 
@@ -616,13 +611,10 @@ impl Component {
 		if let Some(lease) = arg.lease {
 			let future = {
 				let cancel = cancel.clone();
-				let stopper = session.context.stopper.clone();
+
 				async move {
 					let result = future.await;
-					// Suppress cancellation when the wait returns during shutdown.
-					if matches!(&result, Ok(Some(_)))
-						|| stopper.as_ref().is_some_and(Stopper::stopped)
-					{
+					if matches!(&result, Ok(Some(_))) {
 						cancel.store(false, Ordering::SeqCst);
 					}
 					result

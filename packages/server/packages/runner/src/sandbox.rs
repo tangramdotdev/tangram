@@ -30,7 +30,7 @@ use {
 	{
 		crate::Component,
 		tangram_server_core::{
-			Server, Session,
+			Server, Session, Shutdown,
 			context::{Context, Origin},
 			temp::Temp,
 		},
@@ -2282,10 +2282,19 @@ impl Component {
 						break;
 					},
 
-					// Finish starting accepted processes before handing the boot to the next runner.
+					// Cancel the boot's processes unless the runner is handing them to its replacement.
 					() = stopper.wait(), if !stopping => {
-						stopping = true;
 						teardown = Teardown::with_time_to_live(time_to_live);
+						let restart = *session.server.shutdown.borrow() == Some(Shutdown::Restart);
+						#[cfg(target_os = "linux")]
+						let detachable = sandbox.can_detach() && vfs.as_ref().is_none_or(|mount| mount.can_detach());
+						#[cfg(not(target_os = "linux"))]
+						let detachable = false;
+						if !restart || !detachable {
+							Self::cancel_sandbox_processes(session, &id, None)?;
+							break;
+						}
+						stopping = true;
 					},
 					() = &mut started => {},
 
@@ -3021,7 +3030,15 @@ impl Component {
 
 		// Reply to a server's spawn without a boot, and to a spawn for a later boot.
 		let remote = matches!(reply, Reply::Remote { .. });
-		let answer = spawn_answer(phase, remote, request.boot, boot.number);
+		let mut answer = spawn_answer(phase, remote, request.boot, boot.number);
+		if answer == SpawnAnswer::Accept
+			&& let Some(shutdown) = *session.server.shutdown.borrow()
+		{
+			answer = match shutdown {
+				Shutdown::Graceful => SpawnAnswer::Over,
+				Shutdown::Restart => SpawnAnswer::Retry(tg::control::Retry::NotReady),
+			};
+		}
 		if let SpawnAnswer::Retry(retry) = answer {
 			reply.send_retry(retry).await.map_err(|error| {
 				tg::error!(!error, "failed to send the sandbox control response")

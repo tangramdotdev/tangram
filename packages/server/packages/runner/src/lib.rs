@@ -1,13 +1,8 @@
 use {
-	futures::{
-		FutureExt as _, StreamExt as _, future,
-		future::BoxFuture,
-		stream::{BoxStream, FuturesUnordered},
-	},
+	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
 	std::{
 		collections::BTreeMap,
 		ops::ControlFlow,
-		pin::pin,
 		sync::{Arc, Mutex, atomic::Ordering},
 	},
 	tangram_client::prelude::*,
@@ -15,7 +10,7 @@ use {
 	tangram_futures::task::{Stopper, Task},
 	tangram_http::body::Boxed as BoxBody,
 	tangram_index::prelude::*,
-	tangram_server_core::{Server, Session, Shutdown},
+	tangram_server_core::{Server, Session},
 };
 
 mod assets;
@@ -510,61 +505,34 @@ impl Component {
 			}
 		});
 
-		// Connect to the scheduler again after each connection ends, until the runner stops.
-		let control_stopper = Stopper::new();
+		// Keep the control connection alive for the sandbox tasks' final writes, reconnecting as needed.
+		let mut shutdown = async {
+			stopper.wait().await;
+			self.shutdown_sandbox_tasks().await;
+		}
+		.boxed();
 		let mut first = true;
-		let mut drain = None::<BoxFuture<'_, ()>>;
-		let mut drained = false;
 		let mut retries = None::<BoxStream<'static, ()>>;
-		'connections: loop {
+		loop {
 			let started = tokio::time::Instant::now();
-			let run_future = self.runner_task_inner(
-				session,
-				&id,
-				&previous,
-				&mut first,
-				stopper.clone(),
-				control_stopper.clone(),
-			);
-			let mut run_future = pin!(run_future);
-
-			// Run the connection until it ends. Once the runner stops gracefully, drain the sandbox tasks while the connection keeps running, and then end the control stream with a message that tells the server that the runner shut down gracefully and holds nothing, so that the server removes the runner at once. A runner that terminates leaves its removal to its ttl and its next connection.
-			let result = loop {
-				let Some(drain_future) = &mut drain else {
-					let stop_future = pin!(stopper.wait());
-					match future::select(stop_future, run_future.as_mut()).await {
-						future::Either::Left(((), _)) => {
-							let shutdown = session
-								.server
-								.shutdown
-								.borrow()
-								.expect("the shutdown mode was not set");
-							if !matches!(shutdown, Shutdown::Interrupt) {
-								control_stopper.stop();
-								break 'connections;
-							}
-							drain = Some(self.shutdown_sandbox_tasks(shutdown).boxed());
-							continue;
-						},
-						future::Either::Right((output, _)) => break output,
+			let run_future =
+				self.runner_task_inner(session, &id, &previous, &mut first, stopper.clone());
+			tokio::pin!(run_future);
+			let result = tokio::select! {
+				biased;
+				() = &mut shutdown => {
+					// A restarting runner still holds the boots that it detached.
+					if self.state.boots.list().is_empty()
+						&& let Some(sender) = self.control.borrow().clone()
+					{
+						let message = tg::runner::control::ClientMessage::Notification(
+							tg::runner::control::ClientNotification::End,
+						);
+						sender.try_send_untracked(message);
 					}
-				};
-				match future::select(drain_future, run_future.as_mut()).await {
-					future::Either::Left(((), _)) => {
-						drained = true;
-						if self.state.boots.list().is_empty()
-							&& let Some(sender) = self.control.borrow().clone()
-						{
-							let message = tg::runner::control::ClientMessage::Notification(
-								tg::runner::control::ClientNotification::End,
-							);
-							sender.try_send_untracked(message);
-						}
-						control_stopper.stop();
-						break 'connections;
-					},
-					future::Either::Right((output, _)) => break output,
-				}
+					break;
+				},
+				result = &mut run_future => result,
 			};
 			session.server.components.runner.state().set_scheduler(None);
 
@@ -605,31 +573,14 @@ impl Component {
 				},
 			};
 
-			// Wait for the delay before the next connection. Connect at once if the runner stops during the delay, so that a graceful drain runs while connected, and end once a drain finishes during the delay.
-			match &mut drain {
-				None => {
-					let stop_future = pin!(stopper.wait());
-					future::select(stop_future, delay).await;
-				},
-				Some(drain_future) => {
-					if let future::Either::Left(_) = future::select(drain_future, delay).await {
-						drained = true;
-						control_stopper.stop();
-						break;
-					}
-				},
+			// Reconnect immediately if shutdown begins during the retry delay.
+			tokio::select! {
+				() = &mut shutdown => break,
+				() = stopper.wait(), if !stopper.stopped() => {},
+				_ = delay => {},
 			}
 		}
 
-		// Shut down the sandbox tasks, unless they drained before the control stream ended.
-		if !drained {
-			let shutdown = session
-				.server
-				.shutdown
-				.borrow()
-				.expect("the shutdown mode was not set");
-			self.shutdown_sandbox_tasks(shutdown).await;
-		}
 		#[cfg(target_os = "linux")]
 		{
 			// Commit the complete inventory before disconnecting any sandbox and starting its deadline.
@@ -651,47 +602,9 @@ impl Component {
 	}
 
 	/// Stop the pools and shut down the sandbox tasks, waiting for them to end.
-	async fn shutdown_sandbox_tasks(&self, shutdown: Shutdown) {
-		// Stop the pools.
-		self.shutdown_sandbox_pool(shutdown).await;
-
-		// Shut down the sandbox tasks.
-		let sandboxes = match shutdown {
-			Shutdown::Interrupt => {
-				self.sandbox_tasks.stop_all();
-				Vec::new()
-			},
-			Shutdown::Terminate => {
-				let sandboxes = self
-					.state
-					.sandboxes
-					.iter()
-					.filter_map(|sandbox| {
-						for process in sandbox.processes.iter() {
-							process.stopper.stop();
-						}
-						let id = sandbox.id.clone();
-						let sandbox = sandbox.sandbox.clone()?;
-
-						Some((id, sandbox))
-					})
-					.collect::<Vec<_>>();
-				self.sandbox_tasks.abort_all();
-
-				sandboxes
-			},
-		};
-		let wait_future = self.sandbox_tasks.wait();
-		let terminate_future = sandboxes
-			.into_iter()
-			.map(|(id, sandbox)| async move {
-				if let Err(error) = sandbox.stop().await {
-					tracing::error!(?id, error = %error.trace(), "failed to terminate a sandbox");
-				}
-			})
-			.collect::<FuturesUnordered<_>>()
-			.collect::<()>();
-		let (results, ()) = tokio::join!(wait_future, terminate_future);
+	async fn shutdown_sandbox_tasks(&self) {
+		self.sandbox_tasks.stop_all();
+		let (results, ()) = tokio::join!(self.sandbox_tasks.wait(), self.sandbox_pool.shutdown());
 
 		for result in results {
 			if let Err(error) = result
@@ -723,10 +636,6 @@ impl Component {
 		self.sandbox_pool.start(self, session);
 	}
 
-	pub(crate) async fn shutdown_sandbox_pool(&self, shutdown: Shutdown) {
-		self.sandbox_pool.shutdown(shutdown).await;
-	}
-
 	async fn runner_task_inner(
 		&self,
 		session: &Session,
@@ -734,7 +643,6 @@ impl Component {
 		previous: &[tg::sandbox::Id],
 		first: &mut bool,
 		stopper: Stopper,
-		control_stopper: Stopper,
 	) -> tg::Result<ControlFlow<(), tg::Error>> {
 		// Get the location.
 		let location = session.server.config.runner.remote.as_ref().map_or_else(
@@ -790,16 +698,9 @@ impl Component {
 			.set_scheduler(Some(header.scheduler));
 
 		// Handle new sandbox requests.
-		self.run_handle_runner_control_stream(
-			session,
-			location,
-			control,
-			index,
-			stopper,
-			control_stopper,
-		)
-		.boxed()
-		.await?;
+		self.run_handle_runner_control_stream(session, location, control, index, stopper)
+			.boxed()
+			.await?;
 
 		Ok(ControlFlow::Break(()))
 	}
@@ -927,7 +828,7 @@ impl Component {
 		Ok(())
 	}
 
-	/// Send a report through the runner control stream, with one request ID that every copy of the report carries, and return the server's response, waiting for a runner control stream and sending the report again after the stream is lost, or after a backoff or a new stream if the server asks for the report again because it cannot decide it yet. Send the report until a server accepts it or refuses it, also during a graceful drain, which keeps the runner control stream connected until the runner holds no boot. An error in the response is the server's refusal, after which the report is not sent again.
+	/// Send a report through the runner control stream, with one request ID that every copy of the report carries, and return the server's response, waiting for a runner control stream and sending the report again after the stream is lost, or after a backoff or a new stream if the server asks for the report again because it cannot decide it yet. Send the report until a server accepts it or refuses it, including during shutdown. An error in the response is the server's refusal, after which the report is not sent again.
 	async fn report_with_runner_control(
 		&self,
 		arg: tg::runner::control::ClientRequestArg,
@@ -1220,7 +1121,6 @@ impl Component {
 		>,
 		mut index: u64,
 		stopper: Stopper,
-		control_stopper: Stopper,
 	) -> tg::Result<()> {
 		let sender = control.sender();
 
@@ -1252,7 +1152,6 @@ impl Component {
 				message = control.recv_with_ack() => message.map_err(|source| {
 					tg::error!(!source, "failed to receive a runner control message")
 				})?,
-				() = control_stopper.wait() => break,
 			};
 			let Some(message) = message else {
 				break;
@@ -1328,7 +1227,7 @@ impl Component {
 				continue;
 			}
 
-			// Decline work while the runner drains its sandboxes before it shuts down.
+			// Decline work once shutdown begins.
 			if stopper.stopped() {
 				let output = tg::runner::control::OfferBootClientResponseOutput {
 					answer: tg::runner::control::Answer::No,

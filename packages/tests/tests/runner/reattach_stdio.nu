@@ -22,7 +22,7 @@ let parent = tg spawn $'--sandbox=($sandbox)' $path | referent node
 let process = timeout 30s tg process children --no-timeout --length 1 $parent | from json | first | get id
 let first = timeout 30s tg process stdio read $process --stream stdout --length 5 --no-timeout
 assert equal $first first
-kill --signal 2 $local.pid
+^kill -USR1 $local.pid
 wait_for_exit --timeout 30sec $local.pid
 let local = server start $local
 success ("third\n" | timeout 30s tg process stdio write $process --stream stdin | complete)

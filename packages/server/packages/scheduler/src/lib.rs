@@ -756,7 +756,7 @@ impl Component {
 			available,
 			request,
 			task,
-		} = Scheduler::start(self, server, config, id).await?;
+		} = Scheduler::start(self, server, config, id, stopper.clone()).await?;
 
 		// Report that the scheduler is subscribed to its requests, which wait for the recovery.
 		self.started.send_replace(true);
@@ -766,9 +766,11 @@ impl Component {
 
 		// Wait for the scheduler to fail or for the stop.
 		let result = tokio::select! {
-			result = task.wait() => Err(Self::scheduler_error(result)),
+			result = task.wait() => match result {
+				Ok(Ok(())) if stopper.stopped() => Ok(()),
+				result => Err(Self::scheduler_error(result)),
+			},
 			result = request.wait() => Err(Self::scheduler_error(result)),
-			() = stopper.wait() => Ok(()),
 		};
 
 		// Stop accepting requests, so that callers fail over or retry until the scheduler restarts.
@@ -792,6 +794,7 @@ impl Scheduler {
 		server: &Server,
 		config: &tangram_server_core::config::Scheduler,
 		id: tg::scheduler::Id,
+		stopper: Stopper,
 	) -> tg::Result<Owned> {
 		// Create the config.
 		let request_config = config.request.clone();
@@ -860,7 +863,7 @@ impl Scheduler {
 		// Spawn the scheduling task.
 		let task = Task::spawn(move |_| async move {
 			scheduler
-				.message_handler_task(notifications, request_receiver, holder_receiver)
+				.message_handler_task(notifications, request_receiver, holder_receiver, stopper)
 				.await
 		});
 
@@ -878,6 +881,7 @@ impl Scheduler {
 		mut notifications: NotificationStream,
 		mut requests: tokio::sync::mpsc::Receiver<request::Request>,
 		mut holder_messages: tokio::sync::mpsc::UnboundedReceiver<HolderMessage>,
+		stopper: Stopper,
 	) -> tg::Result<()> {
 		let mut state = SchedulerState::new();
 
@@ -893,15 +897,19 @@ impl Scheduler {
 		let mut cleaner_interval = self.server.clock.interval(self.config.runner_time_to_live);
 		cleaner_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		loop {
-			let event = self
-				.next_event(
-					&mut state,
-					&mut notifications,
-					&mut requests,
-					&mut holder_messages,
-					&mut cleaner_interval,
-				)
-				.await?;
+			let event = tokio::select! {
+				biased;
+				() = stopper.wait() => {
+					// A recovering scheduler has not yet established which queued boots it holds.
+					if *self.server.shutdown.borrow() == Some(tangram_server_core::Shutdown::Graceful)
+						&& state.recovery.is_none()
+					{
+						self.cancel_queued_sandboxes(&mut state).await?;
+					}
+					return Ok(());
+				},
+				result = self.next_event(&mut state, &mut notifications, &mut requests, &mut holder_messages, &mut cleaner_interval) => result?,
+			};
 			match event {
 				Event::CleanerTick => {
 					self.handle_cleaner_tick(&mut state);
@@ -923,6 +931,30 @@ impl Scheduler {
 				},
 			}
 		}
+	}
+
+	async fn cancel_queued_sandboxes(&self, state: &mut SchedulerState) -> tg::Result<()> {
+		// Only cancel boots the scheduler still holds. A runner may have accepted an unanswered offer.
+		let ids = state
+			.sandboxes
+			.entries
+			.iter()
+			.filter(|(_, entry)| matches!(entry.state, sandbox::State::Queued))
+			.map(|(id, _)| id.clone())
+			.collect::<Vec<_>>();
+		let error = tg::error!(
+			code = tg::error::Code::Cancellation,
+			"the server is shutting down"
+		);
+		let mut writes = ids
+			.iter()
+			.map(|id| state.discard_sandbox(self, id, &error).write)
+			.collect::<FuturesUnordered<_>>();
+		while let Some(result) = writes.next().await {
+			result?;
+		}
+
+		Ok(())
 	}
 
 	async fn next_event(

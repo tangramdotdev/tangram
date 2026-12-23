@@ -140,6 +140,10 @@ impl State {
 		hit < watch.next_hit
 	}
 
+	pub fn clear(&self) {
+		self.checkpoints.lock().unwrap().clear();
+	}
+
 	pub fn unwatch(&self, checkpoint: &str, watch: u64) -> bool {
 		let mut checkpoints = self.checkpoints.lock().unwrap();
 		checkpoints

@@ -1028,8 +1028,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 
 	private func stopProcess(_ pid: pid_t, isRunning: () -> Bool) throws {
 		if isRunning() {
-			try sendSignal(SIGINT, to: pid)
-			waitBriefly(while: isRunning)
+			try sendSignal(SIGTERM, to: pid)
+			waitBriefly(while: isRunning, attempts: 200)
 		}
 		if isRunning() {
 			try sendSignal(SIGTERM, to: pid)
@@ -1055,8 +1055,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EPERM)
 	}
 
-	private func waitBriefly(while isRunning: () -> Bool) {
-		for _ in 0..<40 where isRunning() {
+	private func waitBriefly(while isRunning: () -> Bool, attempts: Int = 40) {
+		for _ in 0..<attempts where isRunning() {
 			usleep(50_000)
 		}
 	}
