@@ -1,39 +1,141 @@
 use {
-	super::{Item, search::Search},
+	super::{Item, search::Search, tree::Selection},
+	futures::TryStreamExt as _,
 	num::ToPrimitive as _,
 	ratatui::{self as tui, prelude::*},
+	std::{
+		pin::pin,
+		sync::{Arc, mpsc},
+	},
 	tangram_cli_core::print::{Cell as Field, Table, metadata, record::Record as _},
 	tangram_client::prelude::*,
+	tangram_futures::task::Task,
+	tokio::sync::Notify,
 	unicode_segmentation::UnicodeSegmentation as _,
 	unicode_width::UnicodeWidthStr as _,
 };
 
 mod tgon;
 
+pub struct Data {
+	pub display: Display,
+	receiver: mpsc::Receiver<Contents>,
+	task: Task<(), Arc<Notify>>,
+}
+
 #[derive(Default)]
-pub struct Contents {
+struct Contents {
 	metadata: Option<Table>,
 	raw: String,
 	table: Option<Table>,
 	value: Option<tg::Value>,
 }
 
-pub struct Data {
+pub struct Display {
 	contents: Contents,
 	hits: Vec<(usize, usize)>,
 	lines: Vec<Line<'static>>,
 	num_columns: usize,
 	num_lines: usize,
-	raw: bool,
 	rect: Option<Rect>,
 	scroll: (usize, usize),
 	pub(super) search: Option<Search>,
+	pub settings: Settings,
+}
+
+#[derive(Clone, Copy)]
+pub struct Settings {
+	pub raw: bool,
 	table_format: tgon::Format,
 	value_format: tgon::Format,
 }
 
+impl Data {
+	pub fn new(
+		client: &tg::Client,
+		selection: Selection,
+		config: tangram_cli_core::config::Viewer,
+		settings: Settings,
+	) -> Self {
+		let (sender, receiver) = mpsc::channel();
+		let refresh = Arc::new(Notify::new());
+		let client = client.clone();
+		let task = Task::spawn_local_with_context(refresh.clone(), move |_| async move {
+			let process = match &selection {
+				Selection::Item(Item::Process(process)) => Some(process.clone()),
+				_ => None,
+			};
+
+			// Show the loading indicator only for the initial request.
+			let mut load = pin!(Contents::load(&client, selection, config.blob_length_limit));
+			let contents =
+				if let Ok(result) = tokio::time::timeout(config.loading_delay, &mut load).await {
+					result
+				} else {
+					sender.send(Contents::text("Loading…".to_owned())).ok();
+					load.await
+				};
+			let contents = contents.unwrap_or_else(|error| Contents::text(error.to_string()));
+			sender.send(contents).ok();
+
+			// Refresh the record without resetting the scroll position or search.
+			let Some(process) = process else {
+				return;
+			};
+			loop {
+				refresh.notified().await;
+				let selection = Selection::Item(Item::Process(process.clone()));
+				if let Ok(contents) =
+					Contents::load(&client, selection, config.blob_length_limit).await
+				{
+					sender.send(contents).ok();
+				}
+			}
+		});
+
+		let display = Display::new(settings);
+		Self {
+			display,
+			receiver,
+			task,
+		}
+	}
+
+	pub fn refresh(&self) {
+		self.task.context().notify_one();
+	}
+
+	pub fn update(&mut self) -> bool {
+		let Some(contents) = self.receiver.try_iter().last() else {
+			return false;
+		};
+		self.display.update_contents(contents);
+		true
+	}
+}
+
 impl Contents {
-	pub async fn load(client: &tg::Client, item: Item, limit: u64) -> tg::Result<Self> {
+	async fn load(client: &tg::Client, selection: Selection, limit: u64) -> tg::Result<Self> {
+		let item = match selection {
+			Selection::Children(process) => {
+				let options = tg::process::children::get::Options {
+					timeout: Some(std::time::Duration::ZERO),
+					..Default::default()
+				};
+				let mut stream = process.children_with_instance(client, options).await?;
+				let mut children = Vec::new();
+				while let Some(child) = stream.try_next().await? {
+					let id = child.id().to_string();
+					let name = child.name().custom.clone().unwrap_or_else(|| id.clone());
+					children.push((name, id));
+				}
+				let raw = serde_json::to_string_pretty(&children).unwrap();
+				let table =
+					Table::record(children.into_iter().map(|(name, id)| (name, Field::id(id))));
+				return Ok(Self::new(raw, table));
+			},
+			Selection::Item(item) => item,
+		};
 		let contents = match item {
 			Item::Group(group) => Contents::new(
 				serde_json::to_string_pretty(&group.data).unwrap(),
@@ -157,7 +259,7 @@ impl Contents {
 	}
 }
 
-impl Data {
+impl Display {
 	fn calculate_size(contents: &str) -> (usize, usize) {
 		let mut num_lines = 0;
 		let mut num_columns = 0;
@@ -184,19 +286,17 @@ impl Data {
 		self.scroll.1 = self.scroll.1.saturating_sub(1);
 	}
 
-	pub fn new() -> Self {
+	pub fn new(settings: Settings) -> Self {
 		Self {
 			contents: Contents::default(),
 			hits: Vec::new(),
 			lines: Vec::new(),
 			num_columns: 0,
 			num_lines: 1,
-			raw: false,
 			rect: None,
 			scroll: (0, 0),
 			search: None,
-			table_format: tgon::Format::Compact,
-			value_format: tgon::Format::Pretty,
+			settings,
 		}
 	}
 
@@ -239,7 +339,7 @@ impl Data {
 	}
 
 	pub fn title(&self) -> String {
-		if self.raw {
+		if self.settings.raw {
 			"Raw".into()
 		} else if !self.contents.has_tgon() {
 			"Data".into()
@@ -279,23 +379,13 @@ impl Data {
 		self.scroll.1 = (self.scroll.1 + 1).min(max);
 	}
 
-	pub fn raw(&self) -> bool {
-		self.raw
-	}
-
 	pub fn toggle(&mut self) {
-		self.raw = !self.raw;
+		self.settings.raw = !self.settings.raw;
 		self.scroll = (0, 0);
 		self.layout();
 	}
 
-	pub fn set_contents(&mut self, contents: Contents) {
-		self.search = None;
-		self.scroll = (0, 0);
-		self.update_contents(contents);
-	}
-
-	pub fn update_contents(&mut self, contents: Contents) {
+	fn update_contents(&mut self, contents: Contents) {
 		// Keep the first visible row in place when new fields appear above it.
 		let row = self.scroll.0;
 		let anchor = self
@@ -353,7 +443,7 @@ impl Data {
 	}
 
 	fn formatted(&self) -> bool {
-		!self.raw
+		!self.settings.raw
 			&& (self.contents.table.is_some()
 				|| self.contents.metadata.is_some()
 				|| self.contents.value.is_some())
@@ -361,9 +451,9 @@ impl Data {
 
 	fn formatted_lines(&self, width: usize, wrap: bool) -> Vec<Line<'static>> {
 		let mut lines = if let Some(table) = &self.contents.table {
-			record_lines(table, self.table_format, width, wrap)
+			record_lines(table, self.settings.table_format, width, wrap)
 		} else if let Some(value) = &self.contents.value {
-			tgon::render(value, self.value_format, wrap.then_some(width)).lines
+			tgon::render(value, self.settings.value_format, wrap.then_some(width)).lines
 		} else {
 			self.contents
 				.raw
@@ -386,14 +476,14 @@ impl Data {
 
 	fn format(&self) -> tgon::Format {
 		if self.contents.table.is_some() {
-			self.table_format
+			self.settings.table_format
 		} else {
-			self.value_format
+			self.settings.value_format
 		}
 	}
 
 	pub fn format_hint(&self) -> Option<&'static str> {
-		(!self.raw && self.contents.has_tgon()).then(|| self.format().next().name())
+		(!self.settings.raw && self.contents.has_tgon()).then(|| self.format().next().name())
 	}
 
 	pub fn handle(&mut self, code: crossterm::event::KeyCode) {
@@ -406,9 +496,9 @@ impl Data {
 			Key::Char('l') | Key::Right => self.right(),
 			Key::Char('p') if self.format_hint().is_some() => {
 				if self.contents.table.is_some() {
-					self.table_format = self.table_format.next();
+					self.settings.table_format = self.settings.table_format.next();
 				} else {
-					self.value_format = self.value_format.next();
+					self.settings.value_format = self.settings.value_format.next();
 				}
 				self.scroll = (0, 0);
 				self.layout();
@@ -424,6 +514,16 @@ impl Data {
 
 	pub fn up(&mut self) {
 		self.scroll.0 = self.scroll.0.saturating_sub(1);
+	}
+}
+
+impl Default for Settings {
+	fn default() -> Self {
+		Self {
+			raw: false,
+			table_format: tgon::Format::Compact,
+			value_format: tgon::Format::Pretty,
+		}
 	}
 }
 
@@ -563,10 +663,30 @@ fn style(cell: &Field) -> Style {
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Contents, Data, Field, Table, metadata},
+		super::{Contents, Display, Field, Table, metadata},
 		ratatui::prelude::*,
 		tangram_client::prelude::*,
 	};
+
+	#[tokio::test]
+	async fn dropping_the_data_view_cancels_the_process_load() {
+		let local = tokio::task::LocalSet::new();
+		let client = tg::Client::new(tg::Arg::default()).unwrap();
+		let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
+		let selection = super::Selection::Item(super::Item::Process(process));
+		let refresh = {
+			let _guard = local.enter();
+			let data = super::Data::new(
+				&client,
+				selection,
+				tangram_cli_core::config::Viewer::default(),
+				super::Settings::default(),
+			);
+			std::sync::Arc::downgrade(data.task.context())
+		};
+		local.await;
+		assert!(refresh.upgrade().is_none());
+	}
 
 	#[test]
 	fn searching_and_toggling_tgon_preserve_the_full_value() {
@@ -576,14 +696,14 @@ mod tests {
 		]);
 		let contents = Contents::value(value.clone());
 		let raw = contents.raw.clone();
-		let mut data = Data::new();
-		data.set_contents(contents);
+		let mut data = Display::new(super::Settings::default());
+		data.update_contents(contents);
 		let key = crossterm::event::KeyCode::Char('p');
 		assert_eq!(data.format_hint(), Some("compact"));
 		data.handle(key);
 		assert_eq!(data.clipboard_text(), raw);
 		let table = Table::record([("Output", Field::tgon(value.clone()))]);
-		data.set_contents(Contents::new(raw.clone(), table));
+		data.update_contents(Contents::new(raw.clone(), table));
 		let area = Rect::new(0, 0, 10, 6);
 		data.render(area, &mut Buffer::empty(area));
 		assert_eq!(data.clipboard_text(), raw);
@@ -595,7 +715,7 @@ mod tests {
 		data.handle(key);
 		assert_eq!(data.format_hint(), Some("compact"));
 		assert_eq!(data.clipboard_text(), raw);
-		data.set_contents(Contents::value(value));
+		data.update_contents(Contents::value(value));
 		assert_eq!(data.format_hint(), Some("pretty"));
 		assert_eq!(data.clipboard_text(), raw);
 	}
@@ -604,8 +724,8 @@ mod tests {
 	fn copies_raw_text_in_both_views() {
 		let value = "a".repeat(120);
 		let table = Table::record([("ID", Field::id(&value))]);
-		let mut data = Data::new();
-		data.set_contents(Contents::new("raw\n".into(), table));
+		let mut data = Display::new(super::Settings::default());
+		data.update_contents(Contents::new("raw\n".into(), table));
 		data.down();
 		assert_eq!(data.clipboard_text(), "raw\n");
 		data.toggle();
@@ -614,8 +734,8 @@ mod tests {
 
 	#[test]
 	fn search_highlights_matches_and_wraps_in_both_directions() {
-		let mut data = Data::new();
-		data.set_contents(Contents::text("界 Test.\nother\nTEST.\ntest?".into()));
+		let mut data = Display::new(super::Settings::default());
+		data.update_contents(Contents::text("界 Test.\nother\nTEST.\ntest?".into()));
 		let area = Rect::new(0, 0, 12, 1);
 		data.render(area, &mut Buffer::empty(area));
 		data.start_search(super::Search::new("test.".into()));
@@ -633,13 +753,13 @@ mod tests {
 
 	#[test]
 	fn process_updates_preserve_the_visible_row_and_raw_scroll() {
-		let mut data = Data::new();
+		let mut data = Display::new(super::Settings::default());
 		let initial = Table::record([
 			("Status", Field::info("started")),
 			("ID", Field::id("test")),
 			("Host", Field::text("local")),
 		]);
-		data.set_contents(Contents::new("started".into(), initial));
+		data.update_contents(Contents::new("started".into(), initial));
 		let area = Rect::new(0, 0, 40, 2);
 		data.render(area, &mut Buffer::empty(area));
 		data.down();
@@ -655,11 +775,12 @@ mod tests {
 		assert!(data.lines[0].to_string().contains("finished"));
 
 		data.toggle();
-		data.set_contents(Contents::text("a\nb\nc".into()));
+		data.update_contents(Contents::text("a\nb\nc".into()));
 		data.down();
 		data.update_contents(Contents::text("a\nb\nc\nd".into()));
 		assert_eq!(data.scroll.0, 1);
-		data.set_contents(Contents::text("next".into()));
+		let mut data = Display::new(data.settings);
+		data.update_contents(Contents::text("next".into()));
 		assert_eq!(data.scroll.0, 0);
 	}
 
@@ -668,8 +789,8 @@ mod tests {
 		let table = Table::record([("ID", Field::id("test"))]);
 		let metadata = metadata::process(&tg::process::Metadata::default());
 		let contents = Contents::new("raw".into(), table).with_metadata(Some(metadata));
-		let mut data = Data::new();
-		data.set_contents(contents);
+		let mut data = Display::new(super::Settings::default());
+		data.update_contents(contents);
 		assert_eq!(data.lines[0].to_string(), "ID  test");
 		assert_eq!(data.lines[2].to_string(), "Metadata");
 		assert!(data.lines[3].to_string().contains("OBJECTS"));
@@ -697,8 +818,8 @@ mod tests {
 	fn preserves_blob_previews_above_metadata() {
 		let metadata = metadata::object(&tg::object::Metadata::default());
 		let contents = Contents::text("hello\nworld".into()).with_metadata(Some(metadata));
-		let mut data = Data::new();
-		data.set_contents(contents);
+		let mut data = Display::new(super::Settings::default());
+		data.update_contents(contents);
 		assert_eq!(data.lines[1].to_string(), "world");
 		assert_eq!(data.lines[3].to_string(), "Metadata");
 		let header = data.lines[4].to_string();
