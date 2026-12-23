@@ -10,6 +10,7 @@ use {
 mod all;
 
 pub(crate) use all::all;
+pub use all::resume;
 
 pub mod stream;
 

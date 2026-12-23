@@ -207,7 +207,7 @@ pub(crate) async fn spawn(
 		false,
 		None,
 	);
-	if !matches!(serve_arg.url.scheme(), Some("http+stdio")) {
+	if !matches!(serve_arg.url.scheme(), Some("http+stdio" | "http+fd")) {
 		add_mount(
 			Sandbox::host_listen_path_from_root(&arg.path),
 			Sandbox::guest_listen_path_from_root(&arg.path),
@@ -430,12 +430,24 @@ pub(crate) async fn spawn(
 	// Continue into the builtin sandbox init in the launcher's process instead of executing it.
 	if matches!(arg.backend, crate::Backend::Builtin) {
 		command.arg("--in-process");
+
+		// Give the detachable launcher a session independent of the runner.
+		// SAFETY: The child calls only async-signal-safe functions before exec.
+		unsafe {
+			command.pre_exec(|| {
+				if libc::setsid() < 0 {
+					return Err(std::io::Error::last_os_error());
+				}
+				Ok(())
+			});
+		}
+	} else {
+		command.process_group(0);
 	}
 
 	// Keep the launcher outside the server's terminal process group during Ctrl-C shutdown.
 	command
-		.kill_on_drop(true)
-		.process_group(0)
+		.kill_on_drop(!matches!(arg.backend, crate::Backend::Builtin))
 		.stdout(std::process::Stdio::piped())
 		.stderr(std::process::Stdio::piped());
 

@@ -25,6 +25,7 @@ pub struct Network {
 	interface: Option<String>,
 	pid_file: PathBuf,
 	ports: Vec<tg::sandbox::Port>,
+	recovered: Option<OwnedFd>,
 	startup_timeout: Duration,
 }
 
@@ -37,6 +38,49 @@ pub struct Options {
 }
 
 impl Network {
+	pub fn pidfd(&self) -> tg::Result<OwnedFd> {
+		if let Some(fd) = &self.recovered {
+			return fd
+				.try_clone()
+				.map_err(|error| tg::error!(!error, "failed to duplicate the pasta pidfd"));
+		}
+		let child = self
+			.child
+			.as_ref()
+			.ok_or_else(|| tg::error!("missing the pasta process"))?;
+		// SAFETY: The child is still owned here and the syscall returns a fresh descriptor on success.
+		let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id(), 0) };
+		if fd < 0 {
+			return Err(tg::error!(
+				source = std::io::Error::last_os_error(),
+				"failed to open the pasta pidfd"
+			));
+		}
+		// SAFETY: The syscall returned a new owned descriptor.
+		Ok(unsafe { OwnedFd::from_raw_fd(fd.try_into().unwrap()) })
+	}
+
+	pub fn detach(&mut self) {
+		self.child.take();
+		self.recovered.take();
+	}
+
+	#[must_use]
+	pub fn reclaim(fd: OwnedFd) -> Self {
+		Self {
+			child: None,
+			dns: Vec::new(),
+			executable: None,
+			guest_pipe: None,
+			host_pipe: None,
+			interface: None,
+			pid_file: PathBuf::new(),
+			ports: Vec::new(),
+			recovered: Some(fd),
+			startup_timeout: Duration::ZERO,
+		}
+	}
+
 	pub fn new(options: Options) -> tg::Result<Self> {
 		// Prepare the pid file.
 		let pid_file = temporary_pid_file();
@@ -77,6 +121,7 @@ impl Network {
 			interface: options.interface,
 			pid_file,
 			ports: options.ports,
+			recovered: None,
 			startup_timeout: options.startup_timeout,
 		})
 	}
@@ -131,24 +176,6 @@ impl Network {
 			format!("/proc/{pid}/fd/{}", user.as_raw_fd()),
 			"--no-netns-quit".to_owned(),
 		];
-		let parent = std::process::id();
-		let pre_exec = move |command: &mut Command| {
-			pre_exec(command);
-
-			// Stop pasta when the runner dies, because `--no-netns-quit` keeps it from following the namespace.
-			// SAFETY: The closure only calls the async-signal-safe functions prctl and getppid.
-			unsafe {
-				command.pre_exec(move || {
-					if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0) != 0 {
-						return Err(std::io::Error::last_os_error());
-					}
-					if libc::getppid().cast_unsigned() != parent {
-						return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
-					}
-					Ok(())
-				});
-			}
-		};
 		self.start(&target, pre_exec).await?;
 		drop((network, user));
 		Ok(())
@@ -186,6 +213,16 @@ impl Network {
 			command.arg("-i").arg(interface);
 		}
 		command.args(target);
+		// Keep the helper outside the runner's session while the sandbox is detached.
+		// SAFETY: The child calls only async-signal-safe functions before exec.
+		unsafe {
+			command.pre_exec(|| {
+				if libc::setsid() < 0 {
+					return Err(std::io::Error::last_os_error());
+				}
+				Ok(())
+			});
+		}
 		pre_exec(&mut command);
 		let child = command
 			.spawn()
@@ -241,6 +278,18 @@ fn port_spec(port: &tg::sandbox::Port) -> tg::Result<String> {
 
 impl Drop for Network {
 	fn drop(&mut self) {
+		if let Some(fd) = self.recovered.take() {
+			// SAFETY: The owned pidfd identifies the original helper and the signal carries no payload.
+			unsafe {
+				libc::syscall(
+					libc::SYS_pidfd_send_signal,
+					fd.as_raw_fd(),
+					libc::SIGTERM,
+					std::ptr::null::<libc::siginfo_t>(),
+					0,
+				);
+			}
+		}
 		if let Some(child) = self.child.as_mut() {
 			let pid = child.id().try_into().unwrap();
 			unsafe {

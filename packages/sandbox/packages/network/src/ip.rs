@@ -27,11 +27,11 @@ struct State {
 	blocks: BTreeMap<u32, Weak<Block>>,
 	directory: Option<PathBuf>,
 	ranges: Vec<(u32, u32)>,
+	reserved: BTreeSet<u32>,
 }
 
 pub struct Lease {
 	pub addr: Ipv4Addr,
-	#[expect(dead_code)]
 	slot: Arc<Slot>,
 }
 
@@ -43,7 +43,20 @@ struct Slot {
 
 struct Block {
 	free: Mutex<u64>,
-	_lock: Option<std::fs::File>,
+	lock: Option<std::fs::File>,
+}
+
+impl Lease {
+	pub(super) fn lock(&self) -> tg::Result<std::os::fd::OwnedFd> {
+		self.slot
+			.block
+			.lock
+			.as_ref()
+			.ok_or_else(|| tg::error!("missing the IP block lock"))?
+			.try_clone()
+			.map(Into::into)
+			.map_err(|error| tg::error!(!error, "failed to duplicate the IP block lock"))
+	}
 }
 
 impl Pool {
@@ -66,10 +79,44 @@ impl Pool {
 			blocks,
 			directory,
 			ranges,
+			reserved: BTreeSet::new(),
 		};
 		Self {
 			state: Arc::new(Mutex::new(state)),
 		}
+	}
+
+	pub(super) fn reserve(&self, addr: Ipv4Addr) {
+		self.state.lock().unwrap().reserved.insert(addr.to_bits());
+	}
+
+	pub(super) fn release(&self, addr: Ipv4Addr) {
+		self.state.lock().unwrap().reserved.remove(&addr.to_bits());
+	}
+
+	pub(super) fn reclaim(&self, addr: Ipv4Addr, lock: std::os::fd::OwnedFd) -> tg::Result<Lease> {
+		let mut state = self.state.lock().unwrap();
+		let base = addr.to_bits() & !(BLOCK_SIZE - 1);
+		let index = (addr.to_bits() - base) / SLOT_SIZE;
+		let block = if let Some(block) = state.blocks.get(&base).and_then(Weak::upgrade) {
+			block
+		} else {
+			let block = Arc::new(Block {
+				free: Mutex::new(state.initial(base)),
+				lock: Some(lock.into()),
+			});
+			state.blocks.insert(base, Arc::downgrade(&block));
+			block
+		};
+		block
+			.take(1 << index)
+			.ok_or_else(|| tg::error!(%addr,"the detached IP address is unavailable"))?;
+		let slot = Arc::new(Slot {
+			base: base + index * SLOT_SIZE,
+			block,
+			index,
+		});
+		Ok(Lease { addr, slot })
 	}
 
 	pub fn try_reserve_in(&self, min: Ipv4Addr, max: Ipv4Addr) -> tg::Result<Lease> {
@@ -138,7 +185,7 @@ impl Pool {
 				None => None,
 			};
 			let free = Mutex::new(state.initial(base));
-			let block = Arc::new(Block { free, _lock: lock });
+			let block = Arc::new(Block { free, lock });
 			let index = block
 				.take(mask)
 				.ok_or_else(|| tg::error!("expected a free slot in a new block"))?;
@@ -179,7 +226,11 @@ impl State {
 		let used = used.iter().fold(0, |mask, &(start, last)| {
 			mask | overlap_mask(base, start, last)
 		});
-		self.initial(base) & bounds & !used
+		let reserved = self
+			.reserved
+			.range(base..=(base | (BLOCK_SIZE - 1)))
+			.fold(0u64, |mask, addr| mask | (1 << ((addr - base) / SLOT_SIZE)));
+		self.initial(base) & bounds & !used & !reserved
 	}
 }
 
@@ -423,6 +474,37 @@ mod tests {
 		assert_eq!(leases.last().unwrap().addr, addr("198.51.100.253"));
 		let lease = reserve(&pool).unwrap();
 		assert_eq!(lease.addr, addr("198.51.101.1"));
+	}
+
+	#[test]
+	fn pending_claims_exclude_addresses_until_their_locks_are_reclaimed() {
+		let directory = Directory::new();
+		let ranges = [(bits("198.51.100.0"), bits("198.51.100.255"))];
+		let pool = || Pool::with_directory(ranges, Some(directory.0.clone()));
+		let old = pool();
+		let first = reserve(&old).unwrap();
+		let second = reserve(&old).unwrap();
+		let a = first.addr;
+		let b = second.addr;
+		let fa = first.lock().unwrap();
+		let fb = second.lock().unwrap();
+		drop((old, first, second));
+		assert!(reserve(&pool()).is_err());
+
+		let new = pool();
+		new.reserve(a);
+		new.reserve(b);
+		let second = new.reclaim(b, fb).unwrap();
+		new.release(b);
+		let third = reserve(&new).unwrap();
+		assert_eq!(third.addr, addr("198.51.100.9"));
+		let first = new.reclaim(a, fa).unwrap();
+		new.release(a);
+		assert_eq!(first.addr, a);
+		assert_eq!(second.addr, b);
+		drop(first);
+		assert_eq!(reserve(&new).unwrap().addr, a);
+		assert!(reserve(&pool()).is_err());
 	}
 
 	#[test]

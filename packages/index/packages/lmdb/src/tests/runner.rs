@@ -3,31 +3,44 @@ use {super::new_index, tangram_client::prelude::*};
 #[tokio::test]
 async fn a_runner_belongs_to_the_scheduler_that_it_first_connects_to() {
 	let (_directory, index) = new_index();
-	let first = tangram_index::runner::put::Arg {
+	let first = tangram_index::runner::put::SchedulerArg {
 		id: tg::runner::Id::new(),
 		scheduler: tg::scheduler::Id::new(),
 	};
 	let arg = tangram_index::write::Arg {
-		writes: vec![tangram_index::Write::PutRunner(Box::new(first.clone()))],
+		writes: vec![tangram_index::Write::PutRunnerScheduler(Box::new(
+			first.clone(),
+		))],
 	};
 	index.write(arg).await.unwrap().unwrap();
 
-	let sync = index.try_get_runner(&first.id).await.unwrap().unwrap().sync;
+	let sync = index
+		.try_get_runner_scheduler(&first.id)
+		.await
+		.unwrap()
+		.unwrap()
+		.sync;
 
 	// A binding to another scheduler is rejected, and one with the same scheduler is accepted.
-	let other = tangram_index::runner::put::Arg {
+	let other = tangram_index::runner::put::SchedulerArg {
 		scheduler: tg::scheduler::Id::new(),
 		..first.clone()
 	};
 	let arg = tangram_index::write::Arg {
-		writes: vec![tangram_index::Write::PutRunner(Box::new(other))],
+		writes: vec![tangram_index::Write::PutRunnerScheduler(Box::new(other))],
 	};
 	assert!(index.write(arg).await.unwrap().is_err());
 	let arg = tangram_index::write::Arg {
-		writes: vec![tangram_index::Write::PutRunner(Box::new(first.clone()))],
+		writes: vec![tangram_index::Write::PutRunnerScheduler(Box::new(
+			first.clone(),
+		))],
 	};
 	index.write(arg).await.unwrap().unwrap();
-	let runner = index.try_get_runner(&first.id).await.unwrap().unwrap();
+	let runner = index
+		.try_get_runner_scheduler(&first.id)
+		.await
+		.unwrap()
+		.unwrap();
 	assert_eq!(runner.scheduler, Some(first.scheduler));
 	assert_eq!(runner.sync, sync);
 }
@@ -39,12 +52,12 @@ async fn a_scheduler_lists_its_runners() {
 	let second = tg::scheduler::Id::new();
 	let runner = tg::runner::Id::new();
 	for _ in 0..2 {
-		let arg = tangram_index::runner::put::Arg {
+		let arg = tangram_index::runner::put::SchedulerArg {
 			id: runner.clone(),
 			scheduler: first.clone(),
 		};
 		let arg = tangram_index::write::Arg {
-			writes: vec![tangram_index::Write::PutRunner(Box::new(arg))],
+			writes: vec![tangram_index::Write::PutRunnerScheduler(Box::new(arg))],
 		};
 		index.write(arg).await.unwrap().unwrap();
 	}
@@ -199,4 +212,38 @@ async fn clean_respects_oldest_pending_runner_push() {
 
 	let output = index.clean(clean_arg).await.unwrap();
 	assert_eq!(output.unfinished_cutoff, None);
+}
+
+#[tokio::test]
+async fn detached_sandboxes_are_local_to_the_runner() {
+	let (_directory, index) = new_index();
+	let id = tg::runner::Id::new();
+	let sandbox = tg::sandbox::Id::new();
+	let entry = tangram_index::runner::DetachedSandbox {
+		boot: 3,
+		id: sandbox.clone(),
+		state: vec![1, 2, 3],
+	};
+	for detached_sandboxes in [vec![entry], Vec::new()] {
+		let runner = tangram_index::runner::Runner { detached_sandboxes };
+		let arg = tangram_index::runner::put::Arg {
+			id: id.clone(),
+			runner: runner.clone(),
+		};
+		let arg = tangram_index::write::Arg {
+			writes: vec![tangram_index::Write::PutRunner(Box::new(arg))],
+		};
+		index.write(arg).await.unwrap().unwrap();
+		let saved = index.try_get_runner(&id).await.unwrap().unwrap();
+		assert_eq!(
+			saved.detached_sandboxes.len(),
+			runner.detached_sandboxes.len()
+		);
+		if let Some(entry) = saved.detached_sandboxes.first() {
+			assert_eq!(entry.id, sandbox);
+			assert_eq!(entry.boot, 3);
+			assert_eq!(entry.state, [1, 2, 3]);
+		}
+		assert!(index.try_get_runner_scheduler(&id).await.unwrap().is_none());
+	}
 }

@@ -3035,7 +3035,7 @@ impl Default for Scheduler {
 			queue_capacity: default_scheduler_queue_capacity(),
 			request: SchedulerRequest::default(),
 			restart_delay: Duration::from_secs(1),
-			runner_time_to_live: Duration::from_secs(20),
+			runner_time_to_live: Duration::from_secs(10),
 			unplaceable_timeout: Some(Duration::from_secs(10)),
 		}
 	}

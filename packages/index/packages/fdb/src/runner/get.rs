@@ -42,6 +42,40 @@ impl Index {
 		Ok(ControlFlow::Break(output))
 	}
 
+	pub async fn try_get_runner_scheduler(
+		&self,
+		runner: &tg::runner::Id,
+	) -> tg::Result<Option<tangram_index::runner::RunnerScheduler>> {
+		let request = tangram_index::read::Request::TryGetRunnerScheduler {
+			runner: runner.clone(),
+		};
+		let response = self.send_read_request(request).await?;
+		let tangram_index::read::Response::TryGetRunnerScheduler(output) = response else {
+			return Err(tg::error!("unexpected read response"));
+		};
+
+		Ok(output)
+	}
+
+	pub(crate) async fn try_get_runner_scheduler_with_transaction(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		runner: &tg::runner::Id,
+	) -> tg::Result<ControlFlow<Option<tangram_index::runner::RunnerScheduler>, fdb::FdbError>>
+	{
+		let key = Key::Runner(crate::runner::Key::RunnerScheduler(runner.clone()));
+		let key = Self::pack(subspace, &key);
+		let result = txn.get(&key, false).await;
+		let bytes = crate::retry!(result);
+		let output = bytes
+			.as_deref()
+			.map(tangram_serialize::from_slice::<tangram_index::runner::RunnerScheduler>)
+			.transpose()
+			.map_err(|error| tg::error!(!error, "failed to decode the runner"))?;
+
+		Ok(ControlFlow::Break(output))
+	}
+
 	pub async fn get_scheduler_runners(
 		&self,
 		scheduler: &tg::scheduler::Id,

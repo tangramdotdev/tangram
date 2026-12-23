@@ -161,6 +161,19 @@ where
 	) -> Result<()> {
 		let mut buffer = vec![0u8; request_buffer_size];
 		loop {
+			if let Some(handoff) = &self.handoff {
+				let mut descriptors = [
+					rustix::event::PollFd::new(fd.as_ref(), rustix::event::PollFlags::IN),
+					rustix::event::PollFd::new(&handoff.control_stop, rustix::event::PollFlags::IN),
+				];
+				match rustix::event::poll(&mut descriptors, None) {
+					Err(Errno::INTR) => continue,
+					Err(error) => return Err(error.into()),
+					Ok(_) if !descriptors[1].revents().is_empty() => return Ok(()),
+					Ok(_) => {},
+				}
+			}
+
 			// Read and parse a control request.
 			let size = loop {
 				match rustix::io::read(fd.as_ref(), &mut buffer) {
@@ -295,7 +308,7 @@ where
 	}
 }
 
-fn signal_eventfd(fd: &OwnedFd) -> Result<()> {
+pub(super) fn signal_eventfd(fd: &OwnedFd) -> Result<()> {
 	let value = 1u64.to_ne_bytes();
 	let ret = loop {
 		match rustix::io::write(fd, &value) {

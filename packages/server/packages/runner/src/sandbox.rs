@@ -38,6 +38,7 @@ use {
 };
 
 mod control;
+pub(crate) mod detach;
 mod get;
 mod listener;
 #[cfg(test)]
@@ -63,6 +64,8 @@ type SandboxControlSender = tangram_server_core::control::Sender<
 >;
 
 struct SpawnSandboxArg {
+	#[cfg(target_os = "linux")]
+	detached: Option<detach::Detached>,
 	arg: SpawnSandboxTaskArg,
 	boot: Arc<Boot>,
 	event_sender: tokio::sync::mpsc::UnboundedSender<tg::Result<Event>>,
@@ -70,6 +73,8 @@ struct SpawnSandboxArg {
 }
 
 struct SandboxTaskArg {
+	#[cfg(target_os = "linux")]
+	detached: Option<detach::Detached>,
 	allocation: tangram_server_runner_core::capacity::Allocation,
 	arg: tg::sandbox::create::Arg,
 	boot: Arc<Boot>,
@@ -184,7 +189,7 @@ struct SandboxTaskInnerArg {
 	kept: Arc<AtomicBool>,
 	location: tg::Location,
 	process_stopper: Stopper,
-	process_task_output: Option<SpawnProcessTaskOutput>,
+	process_task_output: Vec<SpawnProcessTaskOutput>,
 	process_tasks: JoinSet<tg::Result<()>>,
 	processes: Arc<tangram_server_process_core::Processes>,
 	state: tg::sandbox::get::Output,
@@ -201,10 +206,11 @@ struct RunSandboxTaskArg {
 	id: tg::sandbox::Id,
 	location: tg::Location,
 	process_stopper: Stopper,
-	process_task_output: Option<SpawnProcessTaskOutput>,
+	process_task_output: Vec<SpawnProcessTaskOutput>,
 	process_tasks: JoinSet<tg::Result<()>>,
 	processes: Arc<tangram_server_process_core::Processes>,
 	sandbox: tangram_sandbox::Sandbox,
+	serve_ready: Option<tokio::sync::oneshot::Sender<()>>,
 	serve_task: Task<()>,
 	state: tg::sandbox::get::Output,
 	stopper: Stopper,
@@ -290,6 +296,8 @@ enum SpawnAnswer {
 enum Directory {
 	/// The directory of a stopped sandbox, which starts again on its files.
 	Existing {
+		#[cfg(target_os = "linux")]
+		detached: Option<tangram_sandbox::Detached>,
 		#[cfg(target_os = "linux")]
 		filesystem_project_id: Option<u32>,
 		id: directory::Id,
@@ -405,6 +413,8 @@ impl Component {
 				// Run the sandbox task.
 				let session = server.session(&server.context);
 				let arg = SpawnSandboxArg {
+					#[cfg(target_os = "linux")]
+					detached: None,
 					arg,
 					boot,
 					event_sender,
@@ -448,6 +458,8 @@ impl Component {
 	#[tracing::instrument(name = "sandbox.lifecycle", level = "info", skip_all, fields(runner = self.state.id().as_ref().map(ToString::to_string), sandbox = arg.arg.id.as_ref().map(ToString::to_string)))]
 	async fn sandbox_task(&self, session: &Session, arg: SpawnSandboxArg) {
 		let SpawnSandboxArg {
+			#[cfg(target_os = "linux")]
+			detached,
 			arg,
 			boot,
 			event_sender,
@@ -471,6 +483,8 @@ impl Component {
 			stopper: stopper.clone(),
 		};
 		let task_arg = SandboxTaskArg {
+			#[cfg(target_os = "linux")]
+			detached,
 			allocation: arg.allocation,
 			arg: arg.arg,
 			boot: boot.clone(),
@@ -499,7 +513,8 @@ impl Component {
 
 		// End the boot, and then forget it, which lets a later boot of the sandbox create.
 		let lingered = match result {
-			Ok(output) => {
+			Ok(None) => return,
+			Ok(Some(output)) => {
 				let SandboxTaskOutput {
 					connected,
 					mut control,
@@ -797,8 +812,10 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: SandboxTaskArg,
-	) -> Result<SandboxTaskOutput, Failed> {
+	) -> Result<Option<SandboxTaskOutput>, Failed> {
 		let SandboxTaskArg {
+			#[cfg(target_os = "linux")]
+			detached,
 			allocation,
 			arg,
 			boot,
@@ -851,7 +868,13 @@ impl Component {
 		let connection_session = session.server.session(&context);
 
 		// Create the sandbox concurrently with its control stream, starting a restarted sandbox on its directory after the previous boot's state is gone.
-		let create_future = if number > 0 {
+		#[cfg(target_os = "linux")]
+		let physical = detached.as_ref().map(|state| state.physical.clone());
+		#[cfg(target_os = "linux")]
+		let reattach = physical.is_some();
+		#[cfg(not(target_os = "linux"))]
+		let reattach = false;
+		let create_future = if number > 0 || reattach {
 			let component = self.clone();
 			let session = session.clone();
 			let arg = runtime;
@@ -885,23 +908,27 @@ impl Component {
 				};
 
 				// Report the storage usage of the previous boot's stopped directory until the start, which ends the stopped period, using the previous boot's state while the runner retains it, and its local record otherwise.
-				let stopped_at = match component
-					.state
-					.sandboxes
-					.get_by_id(&id)
-					.filter(|sandbox| sandbox.boot.number == number - 1)
-					.map(|sandbox| sandbox.stopped_at)
-				{
-					Some(stopped_at) => stopped_at,
-					None => session
-						.server
-						.index
-						.try_get_sandboxes(std::slice::from_ref(&id))
-						.await
-						.ok()
-						.and_then(|mut indexed| indexed.pop().flatten())
-						.and_then(|sandbox| sandbox.data)
-						.and_then(|data| data.data.stopped_at),
+				let stopped_at = if reattach {
+					None
+				} else {
+					match component
+						.state
+						.sandboxes
+						.get_by_id(&id)
+						.filter(|sandbox| sandbox.boot.number == number - 1)
+						.map(|sandbox| sandbox.stopped_at)
+					{
+						Some(stopped_at) => stopped_at,
+						None => session
+							.server
+							.index
+							.try_get_sandboxes(std::slice::from_ref(&id))
+							.await
+							.ok()
+							.and_then(|mut indexed| indexed.pop().flatten())
+							.and_then(|sandbox| sandbox.data)
+							.and_then(|data| data.data.stopped_at),
+					}
 				};
 				if let Some(stopped_at) = stopped_at {
 					component.spawn_report_restarted_sandbox_usage(
@@ -913,6 +940,8 @@ impl Component {
 				}
 
 				let directory = Directory::Existing {
+					#[cfg(target_os = "linux")]
+					detached: physical,
 					#[cfg(target_os = "linux")]
 					filesystem_project_id: component
 						.state
@@ -1072,7 +1101,20 @@ impl Component {
 			id: id.clone(),
 			location: location.clone(),
 			owner,
-			process_ids: indexmap::IndexMap::default(),
+			process_ids: {
+				#[cfg(target_os = "linux")]
+				let ids = detached.as_ref().map_or_else(Default::default, |state| {
+					state
+						.process_ids
+						.iter()
+						.cloned()
+						.map(|id| (id, ()))
+						.collect()
+				});
+				#[cfg(not(target_os = "linux"))]
+				let ids = indexmap::IndexMap::default();
+				ids
+			},
 			processes: processes.clone(),
 			sandbox: Some(create_output.sandbox.clone()),
 			status: tg::sandbox::Status::Started,
@@ -1117,6 +1159,7 @@ impl Component {
 		let (sandbox_ready_sender, sandbox_ready_receiver) = tokio::sync::oneshot::channel();
 		let process_task_output = process.map(|process| {
 			let arg = SpawnProcessTaskArg {
+				resume: None,
 				boot: boot.clone(),
 				guest_url: &create_output.guest_url,
 				linger_stopper: stopper.clone(),
@@ -1132,6 +1175,33 @@ impl Component {
 			};
 			self.spawn_process_task(&session, arg)
 		});
+
+		let process_task_output = process_task_output.into_iter().collect::<Vec<_>>();
+		#[cfg(target_os = "linux")]
+		let process_task_output = if let Some(detached) = detached {
+			let mut outputs = Vec::new();
+			for resume in detached.processes {
+				let arg = SpawnProcessTaskArg {
+					boot: boot.clone(),
+					guest_url: &create_output.guest_url,
+					linger_stopper: stopper.clone(),
+					location: location.clone(),
+					process: resume.request.clone(),
+					process_stopper: &process_stopper,
+					process_tasks: &mut process_tasks,
+					processes: processes.clone(),
+					public: false,
+					resume: Some(resume),
+					sandbox: &create_output.sandbox,
+					sandbox_create: None,
+					sandbox_ready_receiver: None,
+				};
+				outputs.push(self.spawn_process_task(&session, arg));
+			}
+			outputs
+		} else {
+			process_task_output
+		};
 
 		// Drive the control stream alongside local requests.
 		let (connected_sender, connected_receiver) = tokio::sync::oneshot::channel();
@@ -1193,11 +1263,14 @@ impl Component {
 			state,
 			stopper,
 		};
-		let RunSandboxTaskOutput {
+		let Some(RunSandboxTaskOutput {
 			control,
 			ending,
 			process_tasks,
-		} = self.sandbox_task_inner(&session, arg).boxed().await?;
+		}) = self.sandbox_task_inner(&session, arg).boxed().await?
+		else {
+			return Ok(None);
+		};
 		let output = SandboxTaskOutput {
 			connected,
 			control,
@@ -1207,7 +1280,7 @@ impl Component {
 			session,
 		};
 
-		Ok(output)
+		Ok(Some(output))
 	}
 
 	#[tracing::instrument(
@@ -1460,6 +1533,11 @@ impl Component {
 		};
 
 		// Create the temp at the sandbox's directory, keeping an existing directory even if the start fails, and generating the ID of a new directory.
+		#[cfg(target_os = "linux")]
+		let detached = match &directory {
+			Directory::Existing { detached, .. } => detached.clone(),
+			_ => None,
+		};
 		let (id, assigned, mut temp) = match directory {
 			Directory::Existing { id, .. } => {
 				let path = Self::sandbox_directory_path(session, id);
@@ -1490,25 +1568,41 @@ impl Component {
 
 		// Give the runner the directories that it prepares, which the workload of an earlier boot on the directory may have given to other identities of the sandbox.
 		#[cfg(target_os = "linux")]
-		tangram_sandbox::unshare::reclaim_directories(
-			&resources.ids,
-			&session.server.tangram_path,
-			temp.path(),
-		)
-		.await
-		.map_err(|error| tg::error!(!error, "failed to reclaim the sandbox directories"))?;
+		if detached.is_none() {
+			tangram_sandbox::unshare::reclaim_directories(
+				&resources.ids,
+				&session.server.tangram_path,
+				temp.path(),
+			)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to reclaim the sandbox directories"))?;
+		}
 
 		// Assign a new directory to its sandbox before the sandbox writes any file in it.
 		if let Some(sandbox) = &assigned {
 			directory::write(temp.path(), sandbox)?;
 		}
 
-		// Create the sandbox index.
+		// Reuse the index that identifies the sandbox's network rules and VFS origin.
+		#[cfg(target_os = "linux")]
+		let index = detached
+			.as_ref()
+			.map_or_else(|| self.state.create_sandbox_index(), |state| state.index);
+		#[cfg(not(target_os = "linux"))]
 		let index = self.state.create_sandbox_index();
+
+		#[cfg(target_os = "linux")]
+		let reattaching = detached.is_some();
+		#[cfg(not(target_os = "linux"))]
+		let reattaching = false;
+		#[cfg(target_os = "linux")]
+		if reattaching && !matches!(isolation, tangram_sandbox::Backend::Builtin) {
+			return Err(tg::error!("the sandbox backend changed during the restart"));
+		}
 
 		// Start an unbound per-sandbox VFS that denies access until its principal is set.
 		#[cfg(target_os = "linux")]
-		let (vfs, vfs_task, vfs_mount, fuse_sendfd) = match &isolation {
+		let (mut vfs, vfs_task, vfs_mount, fuse_sendfd) = match &isolation {
 			tangram_sandbox::Backend::CloudHypervisor(vm) => {
 				let socket = temp.path().join("vfs.sock");
 				let vfs = session
@@ -1529,7 +1623,9 @@ impl Component {
 			tangram_sandbox::Backend::Builtin
 			| tangram_sandbox::Backend::Bubblewrap { .. }
 			| tangram_sandbox::Backend::Gvisor { .. }
-				if session.server.checkouts_enabled() && session.server.config.vfs.is_some() =>
+				if !reattaching
+					&& session.server.checkouts_enabled()
+					&& session.server.config.vfs.is_some() =>
 			{
 				let mount_path = temp.path().join("store");
 				tokio::fs::create_dir_all(&mount_path)
@@ -1626,12 +1722,19 @@ impl Component {
 			},
 			_ => None,
 		};
-		let (listener, guest_url, tangram_socket_path) =
-			Self::run_create_listener(temp.path(), &isolation, &resources, listener_port)
-				.await
-				.map_err(
-					|error| tg::error!(!error, %index, "failed to create the sandbox listener"),
-				)?;
+		let (listener, guest_url, tangram_socket_path) = if reattaching {
+			// The existing bind mount still references the guest's original listener.
+			let path = tangram_sandbox::Sandbox::guest_tangram_socket_path_from_root(temp.path());
+			(None, listener::unix_url(&path)?, None)
+		} else {
+			let (listener, url, path) =
+				Self::run_create_listener(temp.path(), &isolation, &resources, listener_port)
+					.await
+					.map_err(
+						|error| tg::error!(!error, %index, "failed to create the sandbox listener"),
+					)?;
+			(Some(listener), url, path)
+		};
 
 		// Create the sandbox with a readonly store mount.
 		let store_path = session.server.store_path();
@@ -1655,6 +1758,16 @@ impl Component {
 			Some(tg::sandbox::Network::Host) => Some(tangram_sandbox::Network::Host),
 		};
 		let config = &session.server.config.sandbox;
+		#[cfg(target_os = "linux")]
+		let tangram_socket =
+			if let Some(tangram_server_core::http::Listener::Unix { listener, .. }) = &listener {
+				use std::os::fd::AsFd as _;
+				Some(Arc::new(listener.as_fd().try_clone_to_owned().map_err(
+					|error| tg::error!(!error, "failed to duplicate the guest API listener"),
+				)?))
+			} else {
+				None
+			};
 		let arg = tangram_sandbox::Arg {
 			backend: isolation,
 
@@ -1742,12 +1855,64 @@ impl Component {
 
 			tangram_path: session.server.tangram_path.clone(),
 
+			#[cfg(target_os = "linux")]
+			tangram_socket,
+
 			tangram_socket_path,
 		};
 		tracing::debug!(sandbox_index = index, "creating the physical sandbox");
-		let sandbox = tangram_sandbox::Sandbox::start(arg)
-			.await
-			.map_err(|error| tg::error!(!error, %index, "failed to create the sandbox"))?;
+		#[cfg(target_os = "linux")]
+		let (sandbox, listener) = match detached {
+			Some(detached) => {
+				let mut detached = detached;
+				let saved = detached.vfs.take();
+				let (sandbox, listener, files) =
+					tangram_sandbox::Sandbox::reattach(arg, detached).await?;
+				if let Some(state) = saved {
+					let path = temp.path().join("store");
+					let mut options = session
+						.server
+						.config
+						.vfs
+						.clone()
+						.ok_or_else(|| tg::error!("missing the VFS configuration"))?;
+					options.sqpoll = false;
+					let mount = tangram_server_core::vfs::MountArg {
+						kind: tangram_server_core::vfs::Kind::Fuse,
+						options,
+						origin: Origin::Sandbox(index),
+						path: &path,
+						principal: None,
+						recvfd: None,
+					};
+					let saved = tangram_server_vfs_core::Detached { files, state };
+					vfs = Some(
+						session
+							.server
+							.components
+							.vfs
+							.reattach(&session.server, mount, saved)
+							.await?,
+					);
+				}
+				let listener = tangram_server_core::http::Listener::Unix {
+					listener,
+					guard: None,
+				};
+				(Ok(sandbox), listener)
+			},
+			None => (
+				tangram_sandbox::Sandbox::start(arg).await,
+				listener.unwrap(),
+			),
+		};
+		#[cfg(not(target_os = "linux"))]
+		let (sandbox, listener) = (
+			tangram_sandbox::Sandbox::start(arg).await,
+			listener.unwrap(),
+		);
+		let sandbox =
+			sandbox.map_err(|error| tg::error!(!error, %index, "failed to create the sandbox"))?;
 
 		// Wait for the per-sandbox VFS, which finishes starting once the sandbox mounts the filesystem and sends the FUSE descriptor.
 		#[cfg(target_os = "linux")]
@@ -1764,6 +1929,12 @@ impl Component {
 		};
 
 		// Spawn the serve task.
+		let (serve_ready, ready) = if reattaching {
+			let (sender, receiver) = tokio::sync::oneshot::channel();
+			(Some(sender), Some(receiver))
+		} else {
+			(None, None)
+		};
 		let serve_task = Task::spawn({
 			let server = session.server.clone();
 			let listener_config = tangram_server_core::config::HttpListener {
@@ -1772,6 +1943,12 @@ impl Component {
 			};
 			move |stopper| {
 				async move {
+					// Wait until the runner has registered the process tokens before accepting guest retries.
+					if let Some(ready) = ready
+						&& ready.await.is_err()
+					{
+						return;
+					}
 					server
 						.serve(listener, listener_config, Origin::Sandbox(index), stopper)
 						.await;
@@ -1790,6 +1967,7 @@ impl Component {
 			directory: id,
 			guest_url,
 			sandbox,
+			serve_ready,
 			serve_task,
 			temp,
 			vfs,
@@ -1802,7 +1980,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: SandboxTaskInnerArg,
-	) -> tg::Result<RunSandboxTaskOutput> {
+	) -> tg::Result<Option<RunSandboxTaskOutput>> {
 		let SandboxTaskInnerArg {
 			boot,
 			connected,
@@ -1823,6 +2001,7 @@ impl Component {
 			directory,
 			guest_url,
 			sandbox,
+			serve_ready,
 			serve_task,
 			temp,
 			mut vfs,
@@ -1842,6 +2021,7 @@ impl Component {
 			process_tasks,
 			processes,
 			sandbox,
+			serve_ready,
 			serve_task,
 			state,
 			stopper,
@@ -1890,7 +2070,7 @@ impl Component {
 		arg: RunSandboxTaskArg,
 		temp: &mut Option<Temp>,
 		vfs: &mut Option<Box<dyn tangram_server_vfs_core::Server>>,
-	) -> tg::Result<RunSandboxTaskOutput> {
+	) -> tg::Result<Option<RunSandboxTaskOutput>> {
 		let RunSandboxTaskArg {
 			boot,
 			connected,
@@ -1905,6 +2085,7 @@ impl Component {
 			mut process_tasks,
 			processes,
 			sandbox,
+			mut serve_ready,
 			serve_task,
 			state,
 			stopper,
@@ -1937,13 +2118,13 @@ impl Component {
 
 		// Create the idle timer, which stops or destroys the sandbox once it has no processes for its time to stop or ttl.
 		let mut timer_future: Option<BoxFuture<'static, Teardown>> = None;
-		let initial_process = process_task_output.is_some();
+		let initial_process = !process_task_output.is_empty();
 		let time_to_live = state.data.time_to_live;
 		let time_to_stop = state.data.time_to_stop;
 
 		// Observe process initialization without blocking either control transport.
 		let mut pending = FuturesUnordered::new();
-		if let Some(output) = process_task_output {
+		for output in process_task_output {
 			pending.push(wait_for_process_control_connection(output, None));
 		}
 		let mut ready = false;
@@ -1957,6 +2138,8 @@ impl Component {
 		};
 		let mut failure = None;
 		let mut teardown = Teardown::Destroy;
+		#[cfg(target_os = "linux")]
+		let mut detached = false;
 		let mut stopping = false;
 
 		// Track whether the runner shut down the sandbox server to end every process in the sandbox, after which the sandbox process's exit is deliberate.
@@ -1968,10 +2151,45 @@ impl Component {
 		// Serve the started sandbox until it should be stopped or destroyed, destroying it with the error if the loop fails.
 		let result = async {
 			loop {
+				if ready && pending.is_empty() && let Some(sender) = serve_ready.take() {
+					sender.send(()).ok();
+				}
+
 				// Hit a checkpoint the first time that the sandbox is ready.
 				if ready && !ready_reported {
 					ready_reported = true;
 					tangram_server_core::checkpoint!(session.server, "runner.sandbox.ready", sandbox = %id).await;
+				}
+
+				let mut started = future::pending::<()>().boxed();
+				if stopping {
+					#[cfg(target_os = "linux")]
+					if ready && pending.is_empty() && sandbox.can_detach() && vfs.as_ref().is_none_or(|mount| mount.can_detach()) && boot.abandoned().is_none() {
+						let starting = process_events.keys().find_map(|id| {
+							let process = processes.get(id)?;
+							process.process.is_none().then(|| process.changed.subscribe())
+						});
+						if let Some(mut receiver) = starting {
+							started = async move {
+								receiver.changed().await.ok();
+							}.boxed();
+						} else {
+							match self.detach_sandbox(session, &boot, &sandbox, vfs, &mut process_tasks).await {
+								Ok(true) => {
+									detached = true;
+									break;
+								},
+								Ok(false) => {},
+								Err(error) => {
+									process_tasks.shutdown().await;
+									return Err(tg::error!(!error, %id, "failed to detach the sandbox"));
+								},
+							}
+						}
+					}
+					if pending.is_empty() && process_events.is_empty() {
+						break;
+					}
 				}
 
 				let current_timer_future = timer_future.as_mut().map_or_else(
@@ -2041,6 +2259,7 @@ impl Component {
 									process_tasks: &mut process_tasks,
 									processes: processes.clone(),
 									public,
+									resume: None,
 									sandbox: &sandbox,
 									sandbox_create: None,
 									sandbox_ready_receiver: None,
@@ -2063,14 +2282,12 @@ impl Component {
 						break;
 					},
 
-					// If the runner is shutting down gracefully, then stop the sandbox, or destroy it if its ttl is zero, once its processes finish.
+					// Finish starting accepted processes before handing the boot to the next runner.
 					() = stopper.wait(), if !stopping => {
 						stopping = true;
 						teardown = Teardown::with_time_to_live(time_to_live);
-						if pending.is_empty() && process_events.is_empty() {
-							break;
-						}
 					},
+					() = &mut started => {},
 
 					// Handle an underlying process event.
 					event = process_events.next(), if !process_events.is_empty() => {
@@ -2160,6 +2377,17 @@ impl Component {
 		}
 		if failure.is_some() {
 			teardown = Teardown::Destroy;
+		}
+
+		#[cfg(target_os = "linux")]
+		if detached {
+			// Interrupt guest requests so a wait for another detached process reconnects to the next runner.
+			serve_task.abort();
+			serve_task.wait().await.ok();
+			if let Some(temp) = temp.take() {
+				let _ = temp.persist();
+			}
+			return Ok(None);
 		}
 
 		// Record a destroy that arrives during a stop, with its error. Get how the boot ends locally now, which is how the runner abandoned the boot, because the scheduler's end decides whether the sandbox stays stopped, and otherwise a destroy if one arrived during the stop.
@@ -2447,7 +2675,7 @@ impl Component {
 			process_tasks,
 		};
 
-		Ok(output)
+		Ok(Some(output))
 	}
 
 	#[tracing::instrument(name = "sandbox.linger", level = "debug", skip_all, fields(sandbox = %arg.boot.sandbox), err(level = "debug"))]

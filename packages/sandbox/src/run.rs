@@ -517,7 +517,11 @@ fn run_inner(arg: Arg, init: Option<&crate::builtin::init::Arg>) -> tg::Result<E
 
 	// Prepare the common sandbox resources.
 	let command = &command;
-	let mut prepared = prepare(&mut options, &backend)?;
+	let mut prepared = prepare(
+		&mut options,
+		&backend,
+		init.is_some_and(|init| init.serve.url.scheme() == Some("http+fd")),
+	)?;
 
 	// Fork the backend while retaining ownership of its resources.
 	let child = crate::linux::fork()?;
@@ -533,6 +537,16 @@ fn run_inner(arg: Arg, init: Option<&crate::builtin::init::Arg>) -> tg::Result<E
 
 	// Wait for the backend and detach the root.
 	let status = crate::linux::wait_for_child(child);
+	// The guest has exited. Only a pasta pidfd may remain queued on the launch socket.
+	if init.is_some_and(|init| init.serve.url.scheme() == Some("http+fd")) {
+		let stdin = std::io::stdin();
+		if rustix::io::ioctl_fionread(&stdin).unwrap_or_default() > 0
+			&& let Ok(fd) = crate::filesystem::receive_fd(&stdin)
+		{
+			rustix::process::pidfd_send_signal(&fd, rustix::process::Signal::TERM).ok();
+		}
+	}
+
 	if prepared.root.is_some()
 		&& let Some(root) = &prepared.root_path
 	{
@@ -561,7 +575,7 @@ fn run_inner(arg: Arg, init: Option<&crate::builtin::init::Arg>) -> tg::Result<E
 }
 
 #[cfg(target_os = "linux")]
-fn prepare(arg: &mut Options, backend: &Backend) -> tg::Result<Prepared> {
+fn prepare(arg: &mut Options, backend: &Backend, detachable: bool) -> tg::Result<Prepared> {
 	// Validate the launch configuration.
 	if arg.nice > 19 {
 		return Err(tg::error!("the CPU priority must be between zero and 19"));
@@ -664,8 +678,10 @@ fn prepare(arg: &mut Options, backend: &Backend) -> tg::Result<Prepared> {
 		));
 	}
 
-	// Configure the parent death signal.
-	crate::util::set_parent_death_signal(libc::SIGKILL)?;
+	// Let the sandbox server enforce the lifetime of a detachable sandbox.
+	if !detachable {
+		crate::util::set_parent_death_signal(libc::SIGKILL)?;
+	}
 
 	// Create the cgroup.
 	let cgroup = arg

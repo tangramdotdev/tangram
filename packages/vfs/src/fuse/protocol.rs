@@ -41,7 +41,7 @@ where
 		// Assemble and parse the request data.
 		let mut bytes = Vec::with_capacity(request_data_len);
 		bytes.extend_from_slice(&op_in[..op_data_len]);
-		bytes.extend_from_slice(&slot.payload.as_slice()[..payload_size]);
+		bytes.extend_from_slice(&slot.payload[..payload_size]);
 		let data = Self::parse_request_data(&header, &bytes)?;
 		let request = Request { data, header };
 		Ok(request)

@@ -44,6 +44,8 @@ pub struct CreateSandboxOutput {
 
 	pub sandbox: tangram_sandbox::Sandbox,
 
+	pub serve_ready: Option<tokio::sync::oneshot::Sender<()>>,
+
 	pub serve_task: Task<()>,
 
 	pub temp: Temp,
@@ -56,6 +58,7 @@ pub(super) async fn destroy(output: CreateSandboxOutput) -> tg::Result<()> {
 		directory: _,
 		guest_url: _,
 		sandbox,
+		serve_ready: _,
 		serve_task,
 		mut temp,
 		vfs,

@@ -1,7 +1,22 @@
 use {futures::future::BoxFuture, tangram_client::prelude::*};
 
+#[cfg(target_os = "linux")]
+pub struct Detached {
+	pub files: Vec<std::os::fd::OwnedFd>,
+	pub state: std::sync::Arc<str>,
+}
+
 /// A running vfs.
 pub trait Server: Send {
+	#[cfg(target_os = "linux")]
+	fn can_detach(&self) -> bool;
+
+	#[cfg(target_os = "linux")]
+	fn detach(&mut self) -> BoxFuture<'_, tg::Result<Detached>>;
+
+	#[cfg(target_os = "linux")]
+	fn prepare_detach(&self, prefix: String) -> tg::Result<usize>;
+
 	fn provider(&self) -> std::sync::Arc<dyn Provider>;
 
 	fn stop(&self);

@@ -113,22 +113,41 @@ impl SavedBoot {
 }
 
 impl Scheduler {
-	/// Reload the accepted requests from the index if the scheduler is durable. A scheduler that is not durable does not reload them, and ends what its previous run left when it starts instead.
+	/// Recover the accepted requests of a durable scheduler and the live boots of a detached local runner.
 	pub(super) async fn recover(&self, state: &mut SchedulerState) -> tg::Result<()> {
-		if !self.server.config.scheduler.durable {
-			return Ok(());
-		}
+		// A non-durable scheduler has ended its queue and its other runners' boots. Only the local handoff survives.
+		let local = if self.server.config.scheduler.durable {
+			None
+		} else {
+			let Some(id) = self.server.components.runner.local_runner_id(&self.server) else {
+				return Ok(());
+			};
+			if self.server.config.runner.remote.is_some()
+				|| self
+					.server
+					.index
+					.try_get_runner(&id)
+					.await?
+					.is_none_or(|runner| runner.detached_sandboxes.is_empty())
+			{
+				return Ok(());
+			}
+			Some(id)
+		};
 
 		// Await indexing, because an acknowledged write may not be applied yet.
 		self.index().await?;
 
 		// Reload the requests.
-		let sandboxes = self
-			.server
-			.index
-			.get_scheduler_sandboxes(&self.id)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get the scheduler's sandboxes"))?;
+		let sandboxes = if local.is_some() {
+			Vec::new()
+		} else {
+			self.server
+				.index
+				.get_scheduler_sandboxes(&self.id)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to get the scheduler's sandboxes"))?
+		};
 		let mut requests = HashMap::default();
 		for sandbox in sandboxes {
 			let mut request = serde_json::from_slice::<EnqueueSandboxRequestArg>(&sandbox.request)
@@ -145,21 +164,30 @@ impl Scheduler {
 		}
 
 		// Reload the spawns into existing sandboxes.
-		let spawns = self.get_saved_spawns().await?;
+		let spawns = if local.is_some() {
+			Vec::new()
+		} else {
+			self.get_saved_spawns().await?
+		};
 
 		// Get the runners that belong to this scheduler, which must report their sandboxes or expire.
-		let ids = self
-			.server
-			.index
-			.get_scheduler_runners(&self.id)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get the scheduler's runners"))?;
+		let ids = if let Some(id) = local {
+			vec![id]
+		} else {
+			self.server
+				.index
+				.get_scheduler_runners(&self.id)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to get the scheduler's runners"))?
+		};
 		let mut runners = HashSet::default();
 		for id in ids {
-			let runner =
-				self.server.index.try_get_runner(&id).await.map_err(
-					|error| tg::error!(!error, runner = %id, "failed to get the runner"),
-				)?;
+			let runner = self
+				.server
+				.index
+				.try_get_runner_scheduler(&id)
+				.await
+				.map_err(|error| tg::error!(!error, runner = %id, "failed to get the runner"))?;
 			if runner.is_some() {
 				runners.insert(id);
 			}

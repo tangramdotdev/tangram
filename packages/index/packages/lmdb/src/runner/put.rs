@@ -11,14 +11,30 @@ impl Index {
 		transaction: &mut lmdb::RwTxn<'_>,
 		arg: &tangram_index::runner::put::Arg,
 	) -> tg::Result<tg::Result<()>> {
-		// Read the runner record in the mutation transaction.
 		let key = Key::Runner(crate::runner::Key::Runner(arg.id.clone()));
+		let key = Self::pack(subspace, &key);
+		let bytes = tangram_serialize::to_vec(&arg.runner)
+			.map_err(|error| tg::error!(!error, "failed to encode the runner record"))?;
+		db.put(transaction, &key, &bytes)
+			.map_err(|error| tg::error!(!error, "failed to put the runner record"))?;
+
+		Ok(Ok(()))
+	}
+
+	pub(crate) fn put_runner_scheduler_with_transaction(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &mut lmdb::RwTxn<'_>,
+		arg: &tangram_index::runner::put::SchedulerArg,
+	) -> tg::Result<tg::Result<()>> {
+		// Read the runner record in the mutation transaction.
+		let key = Key::Runner(crate::runner::Key::RunnerScheduler(arg.id.clone()));
 		let key = Self::pack(subspace, &key);
 		let bytes = db
 			.get(transaction, &key)
 			.map_err(|error| tg::error!(!error, "failed to get the runner record"))?;
 		let mut existing = bytes
-			.map(tangram_serialize::from_slice::<tangram_index::runner::Runner>)
+			.map(tangram_serialize::from_slice::<tangram_index::runner::RunnerScheduler>)
 			.transpose()
 			.map_err(|error| tg::error!(!error, "failed to decode the runner record"))?
 			.unwrap_or_default();

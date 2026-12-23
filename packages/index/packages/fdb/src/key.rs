@@ -97,7 +97,7 @@ pub enum Kind {
 	Propagation = 81,
 	PropagationClean = 82,
 	Capture = 90,
-	Runner = 91,
+	RunnerScheduler = 91,
 	SchedulerRunner = 92,
 	SchedulerSandbox = 93,
 	Scheduler = 94,
@@ -109,6 +109,7 @@ pub enum Kind {
 	Secret = 100,
 	RunnerPush = 101,
 	RunnerPushCreatedAt = 102,
+	Runner = 104,
 	PermissionUpdateRemoved = 103,
 }
 
@@ -279,6 +280,12 @@ impl fdbt::TuplePack for Key {
 			Key::Runner(crate::runner::Key::Runner(runner)) => {
 				(Kind::Runner.to_i32().unwrap(), runner.to_bytes().as_ref()).pack(w, tuple_depth)
 			},
+
+			Key::Runner(crate::runner::Key::RunnerScheduler(runner)) => (
+				Kind::RunnerScheduler.to_i32().unwrap(),
+				runner.to_bytes().as_ref(),
+			)
+				.pack(w, tuple_depth),
 
 			Key::Runner(crate::runner::Key::RunnerPush {
 				priority,
@@ -1186,6 +1193,16 @@ impl fdbt::TupleUnpack<'_> for Key {
 				let runner = tg::runner::Id::from_slice(&runner)
 					.map_err(|_| fdbt::PackError::Message("invalid runner id".into()))?;
 				Ok((input, Key::Runner(crate::runner::Key::Runner(runner))))
+			},
+
+			Kind::RunnerScheduler => {
+				let (input, runner): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let runner = tg::runner::Id::from_slice(&runner)
+					.map_err(|_| fdbt::PackError::Message("invalid runner id".into()))?;
+				Ok((
+					input,
+					Key::Runner(crate::runner::Key::RunnerScheduler(runner)),
+				))
 			},
 
 			Kind::RunnerPush => {

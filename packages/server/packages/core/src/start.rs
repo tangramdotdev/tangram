@@ -884,7 +884,9 @@ impl Server {
 						)
 					})?;
 					if self.config.access == tg::server::Access::Group
-						&& let Listener::Unix { guard, .. } = &listener
+						&& let Listener::Unix {
+							guard: Some(guard), ..
+						} = &listener
 						&& guard.path() == self.path.join("socket")
 					{
 						let permissions = std::fs::Permissions::from_mode(0o660);

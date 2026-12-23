@@ -26,6 +26,9 @@ pub(super) type ProcessControlSender = tg::process::control::Sender;
 pub(super) type ProcessControlResponseReceiver = tg::process::control::Response;
 
 pub(super) struct RunProcessControlTaskArg {
+	pub io: Arc<super::Io>,
+	pub pipe: super::Pipe,
+
 	/// The boot of the process, which finishes the process as failed if no server answers its finish.
 	pub boot: std::sync::Arc<tangram_server_runner_core::sandbox::Boot>,
 
@@ -210,6 +213,8 @@ impl Component {
 		arg: RunProcessControlTaskArg,
 	) -> tg::Result<()> {
 		let RunProcessControlTaskArg {
+			io,
+			pipe,
 			boot,
 			control,
 			exited,
@@ -240,6 +245,8 @@ impl Component {
 		let stdio_task = self.spawn_process_stdio_task(
 			session,
 			RunProcessStdioTaskArg {
+				io,
+				pipe,
 				receiver: stdio_receiver,
 				sandbox: sandbox.clone(),
 				sandbox_process: sandbox_process.clone(),

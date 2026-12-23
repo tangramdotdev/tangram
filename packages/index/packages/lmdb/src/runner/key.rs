@@ -18,6 +18,7 @@ pub enum Key {
 		runner: tg::runner::Id,
 		sandbox: tg::sandbox::Id,
 	},
+	RunnerScheduler(tg::runner::Id),
 	SchedulerRunner {
 		runner: tg::runner::Id,
 		scheduler: tg::scheduler::Id,

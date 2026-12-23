@@ -233,6 +233,7 @@ impl Server {
 			command: arg.command,
 			pid,
 			stdin,
+			stdin_position: Arc::default(),
 			stdout,
 			stderr,
 			pty: pty.map(Arc::new),

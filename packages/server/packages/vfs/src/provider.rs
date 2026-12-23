@@ -23,6 +23,9 @@ use {
 	tangram_vfs as vfs,
 };
 
+#[cfg(target_os = "linux")]
+pub(crate) mod detach;
+
 #[cfg(feature = "lmdb")]
 type Transaction<'a> = lmdb::RoTxn<'a>;
 
@@ -62,17 +65,17 @@ pub struct Inner {
 }
 
 /// The objects whose subtrees are known to be authorized, and the objects known to be authorized individually.
-#[derive(Default)]
+#[derive(Default, serde::Deserialize, serde::Serialize)]
 struct Authorizations {
 	expirations: HashMap<tg::object::Id, i64>,
 	nodes: HashMap<tg::object::Id, i64>,
 	pruned: usize,
 }
 
-#[derive(Clone)]
-struct DirectorySnapshot {
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+struct DirectorySnapshot<A = Arc<Authority>> {
 	depth: u64,
-	entries: Option<Arc<[DirectorySnapshotEntry]>>,
+	entries: Option<Arc<[DirectorySnapshotEntry<A>]>>,
 	named: Option<NamedNodeInfo>,
 	named_directory: bool,
 	node: u64,
@@ -80,9 +83,9 @@ struct DirectorySnapshot {
 	parent: u64,
 }
 
-#[derive(Clone)]
-struct DirectorySnapshotEntry {
-	artifact: Option<ArtifactState>,
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+struct DirectorySnapshotEntry<A = Arc<Authority>> {
+	artifact: Option<ArtifactState<A>>,
 	kind: vfs::EntryKind,
 	name: String,
 	named: Option<NamedNodeInfo>,
@@ -93,17 +96,18 @@ struct Nodes {
 	state: Mutex<State>,
 }
 
-struct State {
+#[derive(serde::Deserialize, serde::Serialize)]
+struct State<A = Arc<Authority>> {
 	next: u64,
-	nodes: BTreeMap<u64, Node>,
+	nodes: BTreeMap<u64, Node<A>>,
 }
 
-#[derive(Clone)]
-struct Node {
-	artifact: Option<ArtifactState>,
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+struct Node<A = Arc<Authority>> {
+	artifact: Option<ArtifactState<A>>,
 	attrs: Option<vfs::Attrs>,
 	children: BTreeMap<String, u64>,
-	dependencies: Vec<ArtifactState>,
+	dependencies: Vec<ArtifactState<A>>,
 	depth: u64,
 	lookup_count: u64,
 	name: Option<String>,
@@ -120,9 +124,10 @@ struct NodeInfo {
 	parent: u64,
 }
 
-#[derive(Clone)]
-struct ArtifactState {
-	authority: Arc<Authority>,
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+struct ArtifactState<A = Arc<Authority>> {
+	authority: A,
+	#[serde(skip)]
 	data: Option<tg::artifact::data::Artifact>,
 	id: tg::artifact::Id,
 }
@@ -138,7 +143,7 @@ struct Authority {
 	proven: AtomicBool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 struct NamedNodeInfo {
 	specifier: tg::Specifier,
 	suffix: Option<String>,
@@ -173,8 +178,9 @@ struct SnapshotLoad<'a> {
 	mutex: Arc<tokio::sync::Mutex<()>>,
 }
 
-pub struct FileHandle {
-	authority: Arc<Authority>,
+#[derive(serde::Deserialize, serde::Serialize)]
+struct FileHandle<A = Arc<Authority>> {
+	authority: A,
 	blob: tg::blob::Id,
 }
 

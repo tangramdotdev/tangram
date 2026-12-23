@@ -373,7 +373,7 @@ impl Component {
 		let Some(scheduler) = session
 			.server
 			.index
-			.try_get_runner(runner)
+			.try_get_runner_scheduler(runner)
 			.await?
 			.and_then(|runner| runner.scheduler)
 		else {
@@ -402,7 +402,7 @@ impl Component {
 		let scheduler = session
 			.server
 			.index
-			.try_get_runner(runner)
+			.try_get_runner_scheduler(runner)
 			.await?
 			.and_then(|runner| runner.scheduler)
 			.ok_or_else(|| tg::error!(%runner, "the runner has no scheduler"))?;
@@ -524,7 +524,7 @@ impl Component {
 				let record = session
 					.server
 					.index
-					.try_get_runner(runner)
+					.try_get_runner_scheduler(runner)
 					.await?
 					.ok_or_else(|| tg::error!(%runner, "failed to find the runner"))?;
 				Ok::<_, tg::Error>(record.sync)

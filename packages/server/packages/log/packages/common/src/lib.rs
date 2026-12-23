@@ -7,9 +7,17 @@ use {
 };
 
 pub struct Writer<I> {
+	entries: Vec<(tg::blob::Id, u64)>,
 	index: Index,
 	inner: Option<WriterInner>,
 	instance: I,
+	length: u64,
+}
+
+#[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
+pub struct Checkpoint {
+	entries: Vec<(tg::blob::Id, u64)>,
+	index: Index,
 	length: u64,
 }
 
@@ -18,7 +26,15 @@ struct WriterInner {
 	task: Task<tg::Result<tg::write::Output>>,
 }
 
-#[derive(Clone, Debug, Default, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	serde::Deserialize,
+	serde::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Index {
 	#[tangram_serialize(id = 0)]
 	pub entries: Vec<Entry>,
@@ -30,7 +46,15 @@ pub struct Index {
 	pub stderr: Vec<u32>,
 }
 
-#[derive(Clone, Copy, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
+#[derive(
+	Clone,
+	Copy,
+	Debug,
+	serde::Deserialize,
+	serde::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Entry {
 	#[tangram_serialize(id = 0)]
 	pub blob_position: u64,
@@ -55,10 +79,22 @@ where
 	#[must_use]
 	pub fn new(instance: &I) -> Self {
 		Self {
+			entries: Vec::new(),
 			index: Index::default(),
 			inner: None,
 			instance: instance.clone(),
 			length: 0,
+		}
+	}
+
+	#[must_use]
+	pub fn resume(instance: &I, checkpoint: Checkpoint) -> Self {
+		Self {
+			entries: checkpoint.entries,
+			index: checkpoint.index,
+			inner: None,
+			instance: instance.clone(),
+			length: checkpoint.length,
 		}
 	}
 
@@ -111,21 +147,30 @@ where
 		Ok(())
 	}
 
+	/// Seal the current segment so the next runner can append without copying earlier log bytes.
+	pub async fn checkpoint(mut self) -> tg::Result<Checkpoint> {
+		if let Some(WriterInner { input, task }) = self.inner {
+			drop(input);
+			let output = task
+				.wait()
+				.await
+				.map_err(|error| tg::error!(!error, "the log blob write task panicked"))??;
+			let previous = self.entries.iter().map(|(_, length)| length).sum::<u64>();
+			self.entries.push((output.blob, self.length - previous));
+		}
+		Ok(Checkpoint {
+			entries: self.entries,
+			index: self.index,
+			length: self.length,
+		})
+	}
+
 	pub async fn end(self) -> tg::Result<Option<tg::blob::Id>> {
-		let Self {
-			index,
-			inner,
-			instance,
-			length,
-		} = self;
-		let Some(WriterInner { input, task }) = inner else {
+		let instance = self.instance.clone();
+		let Checkpoint { entries, index, .. } = self.checkpoint().await?;
+		if entries.is_empty() {
 			return Ok(None);
-		};
-		drop(input);
-		let entries = task
-			.wait()
-			.await
-			.map_err(|error| tg::error!(!error, "the log blob write task panicked"))??;
+		}
 		let index = tangram_serialize::to_vec(&index)
 			.map_err(|error| tg::error!(!error, "failed to serialize the log index"))?;
 		let mut bytes = vec![0];
@@ -143,11 +188,12 @@ where
 			blob: tg::Blob::with_id(header.blob),
 			length: header_length,
 		};
-		let entries = tg::blob::Child {
-			blob: tg::Blob::with_id(entries.blob),
+		let entries = entries.into_iter().map(|(id, length)| tg::blob::Child {
+			blob: tg::Blob::with_id(id),
 			length,
-		};
-		let blob = tg::blob::Builder::new().children([header, entries]).build();
+		});
+		let children = std::iter::once(header).chain(entries).collect::<Vec<_>>();
+		let blob = tg::blob::Builder::new().children(children).build();
 		blob.store_with_instance(&instance).await?;
 		let blob = blob.id();
 

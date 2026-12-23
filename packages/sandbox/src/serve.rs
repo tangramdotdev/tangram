@@ -25,6 +25,11 @@ pub async fn run(arg: &Arg) -> tg::Result<()> {
 		output_path: arg.output_path.clone(),
 		tangram_path: arg.tangram_path.clone(),
 	});
+	#[cfg(target_os = "linux")]
+	if arg.url.scheme() == Some("http+fd") {
+		server.serve_detachable().await?;
+		return Ok(());
+	}
 	if arg.listen {
 		let listener = crate::server::Server::listen(&arg.url).await?;
 		server.serve(listener).await;

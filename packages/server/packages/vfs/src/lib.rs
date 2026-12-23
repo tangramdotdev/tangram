@@ -2,7 +2,6 @@ use {
 	futures::{FutureExt as _, future::BoxFuture},
 	provider::Provider,
 	std::{
-		os::fd::OwnedFd,
 		path::Path,
 		sync::{Arc, Mutex},
 	},
@@ -56,15 +55,13 @@ impl Component {
 		server: &tangram_server_core::Server,
 		arg: MountArg<'_>,
 	) -> tg::Result<()> {
-		let MountArg {
-			kind,
-			options,
-			origin,
-			path,
-			principal,
-			recvfd,
-		} = arg;
-		let store = Server::start(server, kind, path, options, origin, principal, recvfd).await?;
+		let store = Server::start(
+			server,
+			arg,
+			#[cfg(target_os = "linux")]
+			None,
+		)
+		.await?;
 		let store: Box<dyn tangram_server_vfs_core::Server> = Box::new(store);
 		self.store.lock().unwrap().replace(store);
 
@@ -78,15 +75,20 @@ impl Component {
 }
 
 impl Server {
-	pub async fn start(
+	async fn start(
 		server: &tangram_server_core::Server,
-		kind: Kind,
-		path: &Path,
-		options: tangram_server_core::config::Vfs,
-		origin: tangram_server_core::context::Origin,
-		principal: Option<tg::Principal>,
-		recvfd: Option<OwnedFd>,
+		arg: MountArg<'_>,
+		#[cfg(target_os = "linux")] detached: Option<tangram_server_vfs_core::Detached>,
 	) -> tg::Result<Self> {
+		let MountArg {
+			kind,
+			options,
+			origin,
+			path,
+			principal,
+			recvfd,
+		} = arg;
+
 		// Remove a file at the path if one exists.
 		tokio::fs::remove_file(path).await.ok();
 
@@ -157,19 +159,43 @@ impl Server {
 						sqpoll_idle: fuse.sqpoll_idle,
 					};
 					// Without a sandbox socket, mount with the fusermount3 helper after unmounting a stale mount.
-					let recvfd = match recvfd {
-						None => {
-							vfs::fuse::Server::<Provider>::unmount(path).await.ok();
-							vfs::fuse::fusermount3(path, options.allow_other).map_err(|error| {
-								tg::error!(!error, "failed to start the FUSE mount helper")
-							})?
-						},
-						Some(recvfd) => recvfd,
-					};
-					let fuse = vfs::fuse::Server::start(provider, path, options, recvfd)
+					if let Some(detached) = detached {
+						let (saved, transport) =
+							serde_json::from_str(&detached.state).map_err(|error| {
+								tg::error!(!error, "failed to decode the saved mount")
+							})?;
+						provider.restore(saved)?;
+						let [fd, buffers] = detached
+							.files
+							.try_into()
+							.map_err(|_| tg::error!("missing the FUSE descriptors"))?;
+						let fuse = vfs::fuse::Server::reattach(
+							provider, path, options, transport, fd, buffers,
+						)
 						.await
-						.map_err(|error| tg::error!(!error, "failed to start the FUSE server"))?;
-					Inner::Fuse(fuse)
+						.map_err(|error| {
+							tg::error!(!error, "failed to reattach the FUSE server")
+						})?;
+						Inner::Fuse(fuse)
+					} else {
+						let recvfd = match recvfd {
+							None => {
+								vfs::fuse::Server::<Provider>::unmount(path).await.ok();
+								vfs::fuse::fusermount3(path, options.allow_other).map_err(
+									|error| {
+										tg::error!(!error, "failed to start the FUSE mount helper")
+									},
+								)?
+							},
+							Some(recvfd) => recvfd,
+						};
+						let fuse = vfs::fuse::Server::start(provider, path, options, recvfd)
+							.await
+							.map_err(|error| {
+								tg::error!(!error, "failed to start the FUSE server")
+							})?;
+						Inner::Fuse(fuse)
+					}
 				}
 				#[cfg(not(target_os = "linux"))]
 				{
@@ -343,16 +369,13 @@ impl tangram_server_core::vfs::Component for Component {
 		arg: MountArg<'a>,
 	) -> BoxFuture<'a, tg::Result<Box<dyn tangram_server_vfs_core::Server>>> {
 		async move {
-			let MountArg {
-				kind,
-				options,
-				origin,
-				path,
-				principal,
-				recvfd,
-			} = arg;
-			let server =
-				Server::start(server, kind, path, options, origin, principal, recvfd).await?;
+			let server = Server::start(
+				server,
+				arg,
+				#[cfg(target_os = "linux")]
+				None,
+			)
+			.await?;
 			let server: Box<dyn tangram_server_vfs_core::Server> = Box::new(server);
 			Ok(server)
 		}
@@ -380,6 +403,21 @@ impl tangram_server_core::vfs::Component for Component {
 	}
 
 	#[cfg(target_os = "linux")]
+	fn reattach<'a>(
+		&'a self,
+		server: &'a tangram_server_core::Server,
+		arg: MountArg<'a>,
+		detached: tangram_server_vfs_core::Detached,
+	) -> BoxFuture<'a, tg::Result<Box<dyn tangram_server_vfs_core::Server>>> {
+		async move {
+			let server = Server::start(server, arg, Some(detached)).await?;
+			let server: Box<dyn tangram_server_vfs_core::Server> = Box::new(server);
+			Ok(server)
+		}
+		.boxed()
+	}
+
+	#[cfg(target_os = "linux")]
 	fn start_virtiofs<'a>(
 		&'a self,
 		server: &'a tangram_server_core::Server,
@@ -402,6 +440,43 @@ impl tangram_server_core::vfs::Component for Component {
 }
 
 impl tangram_server_vfs_core::Server for Server {
+	#[cfg(target_os = "linux")]
+	fn can_detach(&self) -> bool {
+		matches!(&self.inner,Inner::Fuse(fuse) if fuse.can_detach())
+	}
+
+	#[cfg(target_os = "linux")]
+	fn prepare_detach(&self, prefix: String) -> tg::Result<usize> {
+		let Inner::Fuse(fuse) = &self.inner else {
+			return Err(tg::error!("the mount cannot detach"));
+		};
+		fuse.prepare_detach(prefix)
+			.map_err(|error| tg::error!(!error, "failed to prepare the FUSE handoff"))
+	}
+
+	#[cfg(target_os = "linux")]
+	fn detach(&mut self) -> BoxFuture<'_, tg::Result<tangram_server_vfs_core::Detached>> {
+		async move {
+			let Inner::Fuse(fuse) = &self.inner else {
+				return Err(tg::error!("the mount cannot detach"));
+			};
+			let provider = self
+				.provider
+				.upgrade()
+				.ok_or_else(|| tg::error!("missing the VFS provider"))?;
+			let (transport, files) = fuse
+				.detach()
+				.await
+				.map_err(|error| tg::error!(!error, "failed to detach the FUSE server"))?;
+			let saved = provider.detach();
+			let state = serde_json::to_string(&(saved, transport))
+				.map_err(|error| tg::error!(!error, "failed to save the VFS mount"))?;
+			let state = Arc::from(state);
+			Ok(tangram_server_vfs_core::Detached { files, state })
+		}
+		.boxed()
+	}
+
 	fn provider(&self) -> std::sync::Arc<dyn tangram_server_vfs_core::Provider> {
 		std::sync::Arc::new(self.provider().clone())
 	}

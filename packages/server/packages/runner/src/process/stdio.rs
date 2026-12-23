@@ -24,6 +24,8 @@ mod tests;
 pub(super) type Sender = tokio::sync::mpsc::Sender<tg::Result<ServerMessage>>;
 
 pub(super) struct RunProcessStdioTaskArg {
+	pub(super) io: Arc<super::Io>,
+	pub(super) pipe: super::Pipe,
 	pub(super) receiver: tokio::sync::mpsc::Receiver<Message>,
 	pub(super) sandbox: tangram_sandbox::Sandbox,
 	pub(super) sandbox_process: tokio::sync::watch::Receiver<Option<Arc<tangram_sandbox::Process>>>,
@@ -54,6 +56,7 @@ struct Read {
 }
 
 struct Pipe {
+	io: Option<Arc<super::Io>>,
 	buffer_chunks: usize,
 	buffer_size: usize,
 	buffered: BTreeMap<tg::process::stdio::Stream, tokio::sync::oneshot::Sender<tg::Result<()>>>,
@@ -115,6 +118,8 @@ impl Component {
 		arg: RunProcessStdioTaskArg,
 	) -> tg::Result<()> {
 		let RunProcessStdioTaskArg {
+			io,
+			pipe: saved,
 			receiver,
 			sandbox,
 			mut sandbox_process,
@@ -197,8 +202,17 @@ impl Component {
 		let inputs = inputs
 			.into_iter()
 			.map(|(stream, inputs)| Input {
-				buffered_chunks: 0,
-				buffered_length: 0,
+				buffered_chunks: saved
+					.chunks
+					.iter()
+					.filter(|chunk| chunk.stream == stream)
+					.count(),
+				buffered_length: saved
+					.chunks
+					.iter()
+					.filter(|chunk| chunk.stream == stream)
+					.map(|chunk| chunk.bytes.len())
+					.sum(),
 				ended: false,
 				inner: stream::select_all(inputs).boxed(),
 				stream,
@@ -208,8 +222,9 @@ impl Component {
 			buffer_chunks: session.server.config.runner.stdio_buffer_chunks,
 			buffer_size: session.server.config.runner.stdio_buffer_size,
 			buffered,
-			chunks: VecDeque::new(),
-			combined_position: 0,
+			chunks: saved.chunks,
+			combined_position: saved.stderr + saved.stdout,
+			io: Some(io),
 			eof,
 			error: None,
 			input_ended: false,
@@ -217,8 +232,8 @@ impl Component {
 			next_input: 0,
 			progress_stream,
 			sources,
-			stderr_position: 0,
-			stdout_position: 0,
+			stderr_position: saved.stderr,
+			stdout_position: saved.stdout,
 			streams,
 		};
 		let drained_time_to_live = session.server.config.runner.stdio_drained_time_to_live;
@@ -234,6 +249,10 @@ impl Component {
 		mut receiver: tokio::sync::mpsc::Receiver<Message>,
 		drained_time_to_live: std::time::Duration,
 	) -> tg::Result<()> {
+		let pause = pipe
+			.io
+			.as_ref()
+			.map_or_else(tangram_futures::task::Stopper::new, |io| io.pause.clone());
 		let mut reads = Vec::<Read>::new();
 		let mut drained = BTreeSet::new();
 		let mut drained_deadline = None;
@@ -315,6 +334,22 @@ impl Component {
 				futures::future::select_all(futures).await;
 			};
 			tokio::select! {
+				biased;
+				() = pause.wait() => {
+					// Drain only the bytes already sent by the sandbox before it stopped reading the pipes.
+					pipe.buffer_chunks = usize::MAX;
+					pipe.buffer_size = usize::MAX;
+					while !pipe.buffered.is_empty() && pipe.error.is_none() && !pipe.input_ended {
+						pipe.fill().await;
+					}
+					let saved = super::Pipe {
+						chunks: pipe.chunks,
+						stderr: pipe.stderr_position,
+						stdout: pipe.stdout_position,
+					};
+					pipe.io.unwrap().pipe.send_replace(Some(saved));
+					return future::pending().await;
+				},
 				() = pipe.fill(), if !pipe.input_ended && pipe.error.is_none() => {},
 				message = receiver.recv(), if receiving => {
 					let Some(message) = message else {

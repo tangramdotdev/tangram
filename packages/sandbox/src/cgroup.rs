@@ -35,6 +35,7 @@ pub struct Handle {
 }
 
 struct Cleanup {
+	detached: std::sync::atomic::AtomicBool,
 	directory: OwnedFd,
 	name: String,
 	parent: OwnedFd,
@@ -148,6 +149,57 @@ pub(crate) fn enter_before_exec(command: &mut std::process::Command, cgroup: lib
 }
 
 impl Cgroup {
+	pub(crate) fn path(&self) -> PathBuf {
+		self.path.clone()
+	}
+
+	pub(crate) fn detach(mut self) {
+		self.stopped = true;
+		self.cleanup
+			.detached
+			.store(true, std::sync::atomic::Ordering::Release);
+	}
+
+	pub(crate) fn reattach(path: PathBuf, arg: &crate::Arg) -> tg::Result<Self> {
+		let options = options(arg)?;
+		let parent = path
+			.parent()
+			.ok_or_else(|| tg::error!("missing the cgroup parent"))?;
+		let name = path
+			.file_name()
+			.and_then(|name| name.to_str())
+			.ok_or_else(|| tg::error!("missing the cgroup name"))?
+			.to_owned();
+		let parent = open_path(parent, rustix::fs::OFlags::DIRECTORY)
+			.map_err(|error| tg::error!(!error, "failed to reopen the cgroup parent"))?
+			.into();
+		let directory = open_path(&path, rustix::fs::OFlags::DIRECTORY)
+			.map_err(|error| tg::error!(!error, "failed to reopen the cgroup"))?
+			.into();
+		let cleanup = Cleanup {
+			detached: std::sync::atomic::AtomicBool::new(false),
+			directory,
+			name,
+			parent,
+		};
+		let mut group = Self {
+			cleanup: Arc::new(cleanup),
+			cleanup_interval: options.cleanup_interval,
+			cleanup_timeout: options.cleanup_timeout,
+			path,
+			pin: None,
+			share: None,
+			stopped: false,
+		};
+		if let Some(shares) = &options.cpu_shares
+			&& group.path.join("cpu.weight").exists()
+		{
+			group.share =
+				Some(shares.insert(options.cpu_request.unwrap_or_default(), group.handle()?)?);
+		}
+		Ok(group)
+	}
+
 	pub fn new(name: &str, options: &Options) -> tg::Result<Self> {
 		let current = current(Path::new(ROOT))?;
 		Self::try_new(name, options)?.ok_or_else(|| {
@@ -206,6 +258,7 @@ impl Cgroup {
 		let directory = OwnedFd::from(directory);
 
 		let cleanup = Cleanup {
+			detached: std::sync::atomic::AtomicBool::new(false),
 			directory,
 			name: name.clone(),
 			parent,
@@ -613,6 +666,9 @@ impl Drop for Cgroup {
 
 impl Drop for Cleanup {
 	fn drop(&mut self) {
+		if self.detached.load(std::sync::atomic::Ordering::Acquire) {
+			return;
+		}
 		if let Err(error) = remove_descendants(&self.directory) {
 			tracing::error!(%error, name = %self.name, "failed to remove the descendant cgroups");
 		}

@@ -123,7 +123,7 @@ impl Component {
 		let owner = session
 			.server
 			.index
-			.try_get_runner(&id)
+			.try_get_runner_scheduler(&id)
 			.await
 			.map_err(|error| tg::error!(!error, runner = %id, "failed to get the runner"))?
 			.and_then(|runner| runner.scheduler);

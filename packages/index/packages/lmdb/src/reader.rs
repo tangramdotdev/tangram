@@ -229,6 +229,15 @@ impl Index {
 					Self::try_get_runner_with_transaction(db, subspace, transaction, &runner)?;
 				tangram_index::read::Response::TryGetRunner(output)
 			},
+			tangram_index::read::Request::TryGetRunnerScheduler { runner } => {
+				let output = Self::try_get_runner_scheduler_with_transaction(
+					db,
+					subspace,
+					transaction,
+					&runner,
+				)?;
+				tangram_index::read::Response::TryGetRunnerScheduler(output)
+			},
 			tangram_index::read::Request::GetRunnerPushes { runner } => {
 				let output =
 					Self::get_runner_pushes_with_transaction(db, subspace, transaction, &runner)?;

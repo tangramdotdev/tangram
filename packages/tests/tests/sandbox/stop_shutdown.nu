@@ -1,15 +1,12 @@
 use ../../util/test.nu *
 
-# Shutting the server down gracefully leaves its sandboxes stopped rather than destroyed.
-
+# Graceful shutdown preserves a started sandbox on a detachable backend.
 let local = server spawn
-
-let sandbox = tg sandbox create | referent node
-
-# Interrupt the server as `tangram server stop` does, then start it again.
+let sandbox = tg sandbox create --wait | referent node
 kill --signal 2 $local.pid
 wait_for_exit $local.pid
 let local = server start $local
 
-let data = tg sandbox get $sandbox | from json
-assert equal $data.status stopped "the sandbox should be stopped after a graceful shutdown"
+let expected = if $nu.os-info.name == 'linux' { 'started' } else { 'stopped' }
+assert equal (tg sandbox get $sandbox | from json | get status) $expected
+tg sandbox destroy --wait $sandbox

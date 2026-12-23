@@ -28,7 +28,7 @@ pub enum Listener {
 	Tcp(tokio::net::TcpListener),
 	Unix {
 		listener: tokio::net::UnixListener,
-		guard: tangram_util::io::unix::Guard,
+		guard: Option<tangram_util::io::unix::Guard>,
 	},
 	#[cfg(feature = "vsock")]
 	Vsock(tokio_vsock::VsockListener),
@@ -148,7 +148,10 @@ impl Server {
 				let (listener, guard) = tangram_util::io::unix::bind_listener(path).map_err(
 					|error| tg::error!(!error, path = %path.display(), "failed to bind"),
 				)?;
-				Listener::Unix { listener, guard }
+				Listener::Unix {
+					listener,
+					guard: Some(guard),
+				}
 			},
 			Some("http+vsock") => {
 				#[cfg(not(feature = "vsock"))]

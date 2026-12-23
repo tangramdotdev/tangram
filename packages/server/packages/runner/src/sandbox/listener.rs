@@ -188,7 +188,10 @@ impl Component {
 		};
 		let host_socket_path = match &listener {
 			tangram_server_core::http::Listener::Tcp(_) => host_socket_path,
-			tangram_server_core::http::Listener::Unix { guard, .. } => {
+			tangram_server_core::http::Listener::Unix { guard: None, .. } => host_socket_path,
+			tangram_server_core::http::Listener::Unix {
+				guard: Some(guard), ..
+			} => {
 				if guard.indirect() {
 					tokio::fs::remove_file(guard.entry())
 						.await
@@ -206,7 +209,7 @@ impl Component {
 	}
 }
 
-fn unix_url(path: &std::path::Path) -> tg::Result<tangram_uri::Uri> {
+pub(super) fn unix_url(path: &std::path::Path) -> tg::Result<tangram_uri::Uri> {
 	let path = path.to_str().ok_or_else(|| tg::error!("invalid path"))?;
 	tangram_uri::Uri::builder()
 		.scheme("http+unix")

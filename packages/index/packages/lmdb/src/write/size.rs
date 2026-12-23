@@ -99,7 +99,16 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 		tangram_index::Write::PutProcess(arg) => process(arg),
 
 		// A put of a record and its scheduler's relation.
-		tangram_index::Write::PutRunner(_) => RECORD + 2 * RELATION,
+		tangram_index::Write::PutRunner(arg) => {
+			RECORD
+				+ arg
+					.runner
+					.detached_sandboxes
+					.iter()
+					.map(|sandbox| sandbox.state.len())
+					.sum::<usize>()
+		},
+		tangram_index::Write::PutRunnerScheduler(_) => RECORD + 2 * RELATION,
 
 		// A put of a runner push and its created at key.
 		tangram_index::Write::PutRunnerPush(arg) => {

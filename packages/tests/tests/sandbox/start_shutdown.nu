@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A sandbox stopped by a graceful shutdown starts again after the server restarts.
+# A sandbox is usable after a graceful restart.
 
 let local = server spawn
 
@@ -9,5 +9,6 @@ kill --signal 2 $local.pid
 wait_for_exit $local.pid
 let local = server start $local
 
-tg sandbox start --wait $sandbox
-assert equal (tg sandbox get $sandbox | from json | get status) started "the sandbox should start after the restart"
+if $nu.os-info.name != "linux" { tg sandbox start --wait $sandbox }
+assert equal (tg sandbox get $sandbox | from json | get status) started "the sandbox should be started after the restart"
+tg sandbox destroy --wait $sandbox

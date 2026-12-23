@@ -330,6 +330,13 @@ impl Index {
 				let output = crate::propagate!(result);
 				tangram_index::read::Response::TryGetRunner(output)
 			},
+			tangram_index::read::Request::TryGetRunnerScheduler { runner } => {
+				let result =
+					Self::try_get_runner_scheduler_with_transaction(transaction, subspace, runner)
+						.await;
+				let output = crate::propagate!(result);
+				tangram_index::read::Response::TryGetRunnerScheduler(output)
+			},
 			tangram_index::read::Request::GetRunnerPushes { runner } => {
 				let result =
 					Self::get_runner_pushes_with_transaction(transaction, subspace, runner).await;

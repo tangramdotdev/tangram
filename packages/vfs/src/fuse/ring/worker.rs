@@ -37,10 +37,42 @@ pub(in crate::fuse) enum UringSlotState {
 	},
 }
 
+pub(in crate::fuse) enum Buffer<T: ?Sized> {
+	Heap(Box<T>),
+	Mapped(*mut T, Arc<detach::Buffers>),
+}
+
+impl<T: ?Sized> Deref for Buffer<T> {
+	type Target = T;
+	fn deref(&self) -> &T {
+		match self {
+			Self::Heap(value) => value,
+			// SAFETY: The worker only reads the slot between completion and resubmission. The mapping lives with the slot.
+			Self::Mapped(ptr, _mapping) => unsafe { &**ptr },
+		}
+	}
+}
+
+impl<T: ?Sized> std::ops::DerefMut for Buffer<T> {
+	fn deref_mut(&mut self) -> &mut T {
+		match self {
+			Self::Heap(value) => value,
+			// SAFETY: Each queue owns a disjoint slot and only the worker writes it before submission.
+			Self::Mapped(ptr, _mapping) => unsafe { &mut **ptr },
+		}
+	}
+}
+
+impl<T: ?Sized> AsRef<T> for Buffer<T> {
+	fn as_ref(&self) -> &T {
+		self
+	}
+}
+
 pub(in crate::fuse) struct UringSlot {
-	pub(in crate::fuse) header: Box<sys::fuse_uring_req_header>,
+	pub(in crate::fuse) header: Buffer<sys::fuse_uring_req_header>,
 	iovecs: [libc::iovec; URING_IOVEC_COUNT as usize],
-	pub(in crate::fuse) payload: Vec<u8>,
+	pub(in crate::fuse) payload: Buffer<[u8]>,
 	pub(in crate::fuse) qid: u16,
 	pub(in crate::fuse) state: UringSlotState,
 }
@@ -407,10 +439,12 @@ where
 			.to_u32()
 			.ok_or_else(|| Error::other("the io_uring entry count is out of range"))?;
 		let ring_eventfd_buffer = Box::new([0u8; size_of::<u64>()]);
+		let handoff = server.handoff.as_ref();
 		let slots = queue_ids
 			.iter()
 			.flat_map(|&qid| {
-				(0..slots_per_queue).map(move |_| Box::new(UringSlot::new(qid, payload_size)))
+				(0..slots_per_queue)
+					.map(move |_| Box::new(UringSlot::with_buffers(qid, payload_size, handoff)))
 			})
 			.collect::<Vec<_>>()
 			.into_boxed_slice();
@@ -459,14 +493,35 @@ where
 		let mut register_retries = Vec::<usize>::with_capacity(batch_size);
 		let mut stale_commits = Vec::<usize>::with_capacity(batch_size);
 
+		let mut parked = vec![0; self.slots.len()];
 		// Register the initial request slots.
 		{
 			let mut submission = self.io_uring.submission();
-			for (slot, slot_data) in self.slots.iter().enumerate() {
+			for (slot, slot_data) in self.slots.iter_mut().enumerate() {
+				let (command, unique) = if let Some(requests) = self
+					.server
+					.handoff
+					.as_ref()
+					.and_then(|handoff| handoff.resume.as_ref())
+				{
+					let unique = requests[usize::from(slot_data.qid)];
+					Server::<P>::prepare_uring_response(
+						slot_data,
+						unique,
+						Err(Error::from_raw_os_error(libc::ENOENT)),
+					)?;
+					slot_data.state = UringSlotState::Commit { unique };
+					(
+						sys::fuse_uring_cmd_FUSE_IO_URING_CMD_COMMIT_AND_FETCH,
+						unique,
+					)
+				} else {
+					(sys::fuse_uring_cmd_FUSE_IO_URING_CMD_REGISTER, 0)
+				};
 				let entry = Server::<P>::build_fuse_uring_cmd_entry(
 					types::Fixed(THREAD_FIXED_FUSE_FD),
-					sys::fuse_uring_cmd_FUSE_IO_URING_CMD_REGISTER,
-					0,
+					command,
+					unique,
 					slot_data.qid,
 					slot_data.iovecs.as_ptr(),
 					slot.to_u64().unwrap(),
@@ -590,6 +645,23 @@ where
 						opcode: request.header.opcode,
 						unique: request.header.unique,
 					};
+					// Leave one private lookup outstanding per queue for the next worker to commit.
+					if let Some(handoff) = &self.server.handoff
+						&& let Some(prefix) = handoff.prefix.get()
+						&& request.header.nodeid == 1
+						&& let RequestData::Lookup(name) = &request.data
+						&& name.as_bytes().starts_with(prefix.as_bytes())
+					{
+						if matches!(slot_data.header, Buffer::Heap(_)) {
+							return Err(Error::other("a FUSE slot was retired before detach"));
+						}
+						parked[slot] = request.header.unique;
+						if parked.iter().all(|id| *id != 0) {
+							handoff.parked.send_replace(Some(parked));
+							return Ok(());
+						}
+						continue;
+					}
 					batch_requests.push(PendingRequest { request, slot });
 				}
 			}
@@ -604,6 +676,10 @@ where
 				)?;
 			}
 			for slot in stale_commits.drain(..) {
+				// Retired slots no longer use the mapping shared with the replacement runner.
+				if let Some(handoff) = &self.server.handoff {
+					handoff.disabled.store(true, Ordering::Release);
+				}
 				Server::<P>::replace_stale_uring_slot(
 					&mut self.slots,
 					&mut self.retired_slots,
@@ -708,8 +784,22 @@ where
 impl UringSlot {
 	#[must_use]
 	pub(in crate::fuse) fn new(qid: u16, payload_size: usize) -> Self {
-		let mut header = Box::new(sys::fuse_uring_req_header::new_zeroed());
-		let mut payload = vec![0u8; payload_size];
+		Self::with_buffers(qid, payload_size, None)
+	}
+
+	fn with_buffers(qid: u16, payload_size: usize, handoff: Option<&detach::Handoff>) -> Self {
+		let (mut header, mut payload) = if let Some(handoff) = handoff {
+			let (header, payload) = handoff.buffers.slot(qid);
+			(
+				Buffer::Mapped(header, handoff.buffers.clone()),
+				Buffer::Mapped(payload, handoff.buffers.clone()),
+			)
+		} else {
+			(
+				Buffer::Heap(Box::new(sys::fuse_uring_req_header::new_zeroed())),
+				Buffer::Heap(vec![0u8; payload_size].into_boxed_slice()),
+			)
+		};
 		let iovecs = [
 			libc::iovec {
 				iov_base: std::ptr::from_mut(&mut *header).cast(),
