@@ -22,9 +22,17 @@ use {
 	},
 };
 
+#[derive(Default)]
+struct Candidates {
+	indices: BTreeMap<tg::Id, usize>,
+	nodes: Vec<(tg::Id, Set)>,
+	proofs: Vec<Candidate>,
+}
+
 struct Candidate {
+	index: usize,
 	indexed: bool,
-	key: batch::search::Key,
+	permission: Permission,
 	position: usize,
 	target: Permission,
 }
@@ -58,32 +66,30 @@ impl Lookup<'_> {
 		let mut groups = BTreeMap::new();
 		for (position, path) in paths {
 			let item = &items[position];
-			let group = groups
-				.entry(item.principal.clone())
-				.or_insert_with(Vec::new);
-			item.append_candidates(position, &path, &edges, subject, self.syncs, group);
+			let group = groups.entry(item.principal.clone()).or_default();
+			item.append_candidates(position, &path, &edges, self.syncs, group);
 		}
 
 		// Check the cached grants and live syncs for each principal.
 		for (principal, group) in groups {
 			let nodes = group
+				.nodes
 				.iter()
-				.map(|candidate| &candidate.key)
-				.collect::<Vec<_>>();
-			let entries = self.read_entries(&principal, &nodes).await;
+				.map(|(resource, permissions)| (resource, permissions.iter(), subject));
+			let entries = self.read_entries(&principal, nodes).await;
 			let now = server.clock.unix_timestamp();
-			for (
-				Candidate {
-					indexed,
-					key: (resource, permission, _),
-					position,
-					target,
-				},
-				entries,
-			) in group.into_iter().zip(entries)
+			for Candidate {
+				index,
+				indexed,
+				permission,
+				position,
+				target,
+			} in group.proofs
 			{
+				let resource = &group.nodes[index].0;
+				let entries = &entries[index];
 				let item = &mut items[position];
-				if indexed && let Some(expires_at) = cached_expiration(&entries, permission, now) {
+				if indexed && let Some(expires_at) = cached_expiration(entries, permission, now) {
 					item.insert_permissions(&[target], Some(expires_at));
 					continue;
 				}
@@ -91,10 +97,11 @@ impl Lookup<'_> {
 				if !matches!(permission, Permission::Object(_)) {
 					continue;
 				}
-				for mut entry in entries {
+				for entry in entries {
 					if entry.expires_at <= now || !entry.authorizes(permission) {
 						continue;
 					}
+					let mut entry = entry.clone();
 					let Some(sync) = &mut entry.sync else {
 						continue;
 					};
@@ -115,6 +122,33 @@ impl Lookup<'_> {
 		}
 
 		Ok(())
+	}
+}
+
+impl Candidates {
+	fn insert(
+		&mut self,
+		resource: &tg::Id,
+		permissions: Set,
+		position: usize,
+		target: Permission,
+		indexed: bool,
+	) {
+		// Read each ancestor once and retain every proof that depends on it.
+		let index = *self.indices.entry(resource.clone()).or_insert_with(|| {
+			self.nodes.push((resource.clone(), permissions));
+			self.nodes.len() - 1
+		});
+		self.nodes[index].1.insert(permissions);
+		for permission in permissions.iter() {
+			self.proofs.push(Candidate {
+				index,
+				indexed,
+				permission,
+				position,
+				target,
+			});
+		}
 	}
 }
 
@@ -158,9 +192,8 @@ impl Item {
 		position: usize,
 		path: &[Range<usize>],
 		edges: &[Output],
-		subject: Option<&Subject>,
 		syncs: bool,
-		candidates: &mut Vec<Candidate>,
+		candidates: &mut Candidates,
 	) {
 		let mut missing = self.requested;
 		missing.remove(self.permissions());
@@ -191,15 +224,7 @@ impl Item {
 				if permissions.is_empty() {
 					break;
 				}
-				for permission in permissions.iter() {
-					let key = (parent.clone(), permission, subject.cloned());
-					candidates.push(Candidate {
-						indexed,
-						key,
-						position,
-						target,
-					});
-				}
+				candidates.insert(parent, permissions, position, target, indexed);
 			}
 		}
 	}
@@ -334,6 +359,28 @@ fn add_principal(
 #[cfg(test)]
 mod tests {
 	use {super::*, tangram_server_core::verify::Arg};
+
+	#[test]
+	fn process_permissions_share_an_ancestor_lookup() {
+		use tangram_client::authorization::permission::process::Permission as Process;
+
+		let parent = tg::Id::from(tg::process::Id::new());
+		let node = Permission::Process(Process::Subtree);
+		let output = Permission::Process(Process::SubtreeOutputObjects);
+		let mut candidates = Candidates::default();
+		for (position, permission) in [node, output, node].into_iter().enumerate() {
+			candidates.insert(&parent, permission.into(), position, permission, true);
+		}
+
+		assert_eq!(candidates.nodes.len(), 1);
+		assert!(candidates.nodes[0].1.contains(node));
+		assert!(candidates.nodes[0].1.contains(output));
+		assert_eq!(candidates.proofs.len(), 3);
+		for (position, proof) in candidates.proofs.iter().enumerate() {
+			assert_eq!(proof.index, 0);
+			assert_eq!(proof.position, position);
+		}
+	}
 
 	#[test]
 	fn hints_are_root_first_and_overlong_paths_are_ignored() {

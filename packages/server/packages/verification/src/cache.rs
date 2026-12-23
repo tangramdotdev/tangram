@@ -33,7 +33,10 @@ impl Lookup<'_> {
 		principal: &tg::Principal,
 		nodes: &[&crate::batch::search::Key],
 	) -> tg::Result<Vec<Option<i64>>> {
-		let entries = self.read_entries(principal, nodes).await;
+		let requests = nodes.iter().map(|(resource, permission, subject)| {
+			(resource, std::iter::once(*permission), subject.as_ref())
+		});
+		let entries = self.read_entries(principal, requests).await;
 		let server = &self.session.server;
 
 		// Group contingent permissions by the subject whose authority the node tests.
@@ -106,10 +109,10 @@ impl Lookup<'_> {
 		Ok(results)
 	}
 
-	pub(super) async fn read_entries(
+	pub(super) async fn read_entries<'a, I: Iterator<Item = tg::authorization::Permission>>(
 		&self,
 		principal: &tg::Principal,
-		nodes: &[&crate::batch::search::Key],
+		nodes: impl ExactSizeIterator<Item = (&'a tg::Id, I, Option<&'a Subject>)>,
 	) -> Vec<Vec<Entry>> {
 		// Check memory for every node before requesting the missing permissions together.
 		let cache = &self.component.cache;
@@ -117,12 +120,15 @@ impl Lookup<'_> {
 		let now = server.clock.unix_timestamp();
 		let mut entries = vec![Vec::new(); nodes.len()];
 		let mut missing = Vec::new();
-		for (position, (resource, permission, subject)) in nodes.iter().copied().enumerate() {
-			let Some(key) = cache_key(principal, resource, subject.as_ref()) else {
+		for (position, (resource, mut permissions, subject)) in nodes.enumerate() {
+			let Some(key) = cache_key(principal, resource, subject) else {
 				continue;
 			};
 			entries[position] = cache.get(&key, now);
-			if cache.shared() && cached_expiration(&entries[position], *permission, now).is_none() {
+			if cache.shared()
+				&& permissions.any(|permission| {
+					cached_expiration(&entries[position], permission, now).is_none()
+				}) {
 				missing.push((position, key));
 			}
 		}
