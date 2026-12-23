@@ -12,6 +12,7 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
+	advanced: { checkpoints: true },
 	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
@@ -41,7 +42,11 @@ let read = tg --url $remote.url --token $root_token build $'($id)#read' | str tr
 # Create a sandbox that stops when its runner is lost and write a file in it, and a sandbox with a zero ttl, which is destroyed when its runner is lost.
 let stopped = tg --url $remote.url --token $root_token sandbox create | referent node
 success (tg --url $remote.url --token $root_token run $'--sandbox=($stopped)' $write | complete) "the write should succeed"
-let destroyed = tg --url $remote.url --token $root_token sandbox create --wait --time-to-live 0 | referent node
+
+# Hold the second sandbox before its zero ttl can expire so that the restart ends its boot.
+let ready = checkpoint watch runner.sandbox.ready --url $runner.url
+let destroyed = tg --url $remote.url --token $root_token sandbox create --ttl 0 | referent node
+checkpoint wait $ready | ignore
 
 # Kill the runner, and start it again.
 let runner_pid = server_pid $runner.directory
