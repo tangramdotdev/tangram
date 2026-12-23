@@ -204,7 +204,7 @@ impl Component {
 			tg::graph::Edge::Pointer(pointer) => pointer.graph.id().into(),
 		};
 		if let Some(token) =
-			Self::create_module_resolution_token(session, resource, &authorization)?
+			Self::create_module_resolution_token(session, resource, &authorization).await?
 		{
 			dependency
 				.0
@@ -391,12 +391,12 @@ impl Component {
 		// Create the output referent and attach its exact token.
 		let mut referent = referent.map(|edge| tg::module::data::Source::Edge(edge.to_data()));
 		referent.inherit(referrer);
-		Self::add_token_to_resolved_module_referent(session, &mut referent, &authorization)?;
+		Self::add_token_to_resolved_module_referent(session, &mut referent, &authorization).await?;
 
 		Ok(referent)
 	}
 
-	fn add_token_to_resolved_module_referent(
+	async fn add_token_to_resolved_module_referent(
 		session: &Session,
 		referent: &mut tg::Referent<tg::module::data::Source>,
 		authorization: &tg::Referent<tg::object::Id>,
@@ -409,7 +409,8 @@ impl Component {
 			tg::graph::data::Edge::Object(object) => object.clone().into(),
 			tg::graph::data::Edge::Pointer(pointer) => pointer.graph.clone().into(),
 		};
-		let token = Self::create_module_resolution_token(session, resource.clone(), authorization)?;
+		let token =
+			Self::create_module_resolution_token(session, resource.clone(), authorization).await?;
 		if let Some(token) = token {
 			referent.options.tokens.insert_local_authorization(token);
 		}
@@ -418,7 +419,7 @@ impl Component {
 		Ok(())
 	}
 
-	fn create_module_resolution_token(
+	async fn create_module_resolution_token(
 		session: &Session,
 		resource: tg::Id,
 		authorization: &tg::Referent<tg::object::Id>,
@@ -427,6 +428,36 @@ impl Component {
 		let permission = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
+		// Derive access to the dependency from the referrer, preserving the original sync root.
+		if resource != authorization_resource {
+			let key = tangram_server_core::authorization::cache::Key {
+				principal: session.context.principal.clone(),
+				resource: authorization_resource.clone(),
+			};
+			let entries = session
+				.server
+				.authorization_cache
+				.get(&key, session.server.clock.unix_timestamp())
+				.await;
+			for entry in entries {
+				if !entry.permissions.contains(&permission) {
+					continue;
+				}
+				let sync = entry.sync.map(|mut sync| {
+					sync.root.get_or_insert_with(|| authorization.node.clone());
+					sync
+				});
+				session
+					.cache_permissions(
+						resource.clone(),
+						vec![permission],
+						sync,
+						Some(entry.expires_at),
+					)
+					.await;
+			}
+		}
+
 		let Some(authorization_token) = authorization
 			.tokens()
 			.local_authorization()

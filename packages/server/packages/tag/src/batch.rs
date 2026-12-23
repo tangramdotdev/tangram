@@ -104,6 +104,8 @@ impl Component {
 			&ids_by_specifier,
 		)
 		.await?;
+		let targets = arg.tags.iter().map(|item| &item.target);
+		let target_permissions = Self::verify_tag_targets(session, targets).await?;
 		let component = self.clone();
 		let session = session.clone();
 		let output = session
@@ -111,6 +113,7 @@ impl Component {
 			.database
 			.run(|transaction| {
 				let arg = arg.clone();
+				let target_permissions = target_permissions.clone();
 				let ids_by_specifier = ids_by_specifier.clone();
 				let component = component.clone();
 				let session = session.clone();
@@ -121,6 +124,7 @@ impl Component {
 							transaction,
 							arg,
 							ids_by_specifier,
+							target_permissions,
 							touched_at,
 						)
 						.await
@@ -149,6 +153,7 @@ impl Component {
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		arg: tg::tag::batch::Arg,
 		ids_by_specifier: BTreeMap<tg::Specifier, Option<tg::Id>>,
+		target_permissions: Vec<tg::authorization::permission::Set>,
 		touched_at: i64,
 	) -> tg::Result<ControlFlow<ControlFlow<Vec<tg::user::Id>>, tangram_server_core::database::Error>>
 	{
@@ -168,7 +173,7 @@ impl Component {
 		}
 		let mut batch = tangram_index::write::Arg::default();
 		let mut created = BTreeMap::new();
-		for item in arg.tags {
+		for (item, target_permissions) in std::iter::zip(arg.tags, target_permissions) {
 			let arg = tg::tag::put::Arg {
 				tokens: item.tokens,
 				ancestors: tg::node::Ancestors {
@@ -223,14 +228,18 @@ impl Component {
 				},
 				tokens,
 			);
-			let captures = session.server.components.authorization.create_captures(
-				session,
-				destination,
-				Some(version.clone()),
-				vec![resource],
-				session.context.principal.clone(),
-				touched_at,
-			)?;
+			let captures = session
+				.server
+				.components
+				.authorization
+				.create_captures_with_permissions(
+					session,
+					destination,
+					Some(version.clone()),
+					vec![(resource, target_permissions)],
+					session.context.principal.clone(),
+					touched_at,
+				)?;
 			let arg = tangram_index::tag::put::Arg {
 				account: account.clone(),
 				captures,

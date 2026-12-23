@@ -290,6 +290,7 @@ impl Component {
 				None,
 				exhaustive,
 			)
+			.boxed()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the process"))?;
 		let Some(output) = output else {

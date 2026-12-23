@@ -51,4 +51,4 @@ let path = artifact {
 let id = tg build --no-tokens --remote --detach $path | referent node
 let output = tg wait $id | from json
 assert ($output.exit == 0)
-snapshot $output.output '42'
+assert equal $output.output 42

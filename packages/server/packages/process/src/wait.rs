@@ -389,6 +389,14 @@ impl Component {
 					return future.await;
 				};
 				if let Some(mut outcome) = outcome {
+					Self::add_tokens_to_process_outcome(
+						session,
+						id,
+						permissions,
+						None,
+						&mut outcome,
+					)
+					.await?;
 					// The runner has the outcome locally, but the process still belongs to its original location.
 					if runner.location.is_remote() {
 						let location = tg::Location::Local(tg::location::Local::default());

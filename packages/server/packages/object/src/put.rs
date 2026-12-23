@@ -117,9 +117,12 @@ impl Component {
 			length,
 			put,
 		};
+		let resources = children.iter().cloned().map(tg::Id::from).collect();
+		let subtrees = session.cached_subtrees(resources).await;
 		let permission = if Self::post_object_batch_authorize(
 			session,
 			&arg.children,
+			&subtrees,
 			&children,
 			&BTreeSet::new(),
 			&BTreeSet::new(),
@@ -200,6 +203,14 @@ impl Component {
 		self.put_object_and_index(&session.server, put_arg, arg)
 			.await?;
 
+		session
+			.cache_permissions(
+				id.clone().into(),
+				vec![tg::authorization::Permission::Object(permission)],
+				None,
+				Some(permission_expires_at),
+			)
+			.await;
 		let token = session.server.components.authorization.create_token(
 			session,
 			id.clone().into(),

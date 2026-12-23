@@ -49,6 +49,9 @@ let finished = checkpoint watch runner.process.outcome.sync.finished --url $runn
 checkpoint unwatch $outcome
 checkpoint wait $finished | ignore
 
+# The process reader can use the output ID before indexing.
+success (tg --url $remote.url --token $alice.token object get --bytes $output | complete) 'Alice should be able to read her output by ID'
+
 # A separate user can read the output with its authorization token.
 let bob = tg --url $remote.url login --verbose --name bob | from json
 let token = $tokens | first | url encode --all
@@ -57,4 +60,6 @@ failure (tg --url $remote.url --token $bob.token object get --bytes $output | co
 success (tg --url $remote.url --token $bob.token object get --bytes $url | complete) 'the signed token should authorize the output'
 checkpoint unwatch $finished
 tg --url $remote.url --token $root_token index
+success (tg --url $remote.url --token $alice.token object get --bytes $output | complete) 'Alice should retain access after indexing'
+failure (tg --url $remote.url --token $bob.token object get --bytes $output | complete) 'indexing should not give Bob access'
 success (tg --url $remote.url --token $bob.token object get --bytes $url | complete) 'the indexed permission should authorize the output'

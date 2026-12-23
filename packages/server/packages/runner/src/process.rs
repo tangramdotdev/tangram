@@ -342,6 +342,7 @@ impl Component {
 		// Keep a copy of the process, which the control task finishes as failed through its boot if no server answers its finish.
 		let mut unfinished = process.clone();
 		let tg::runner::control::Process {
+			command_permissions,
 			mut data,
 			id,
 			lease,
@@ -506,6 +507,18 @@ impl Component {
 			..session.context.clone()
 		};
 		let session = session.server.session(&context);
+
+		// Grant the command roots to the process before it loads its command.
+		for (object, permissions) in command_permissions {
+			let permissions = permissions
+				.iter()
+				.map(tg::authorization::Permission::Object)
+				.collect();
+			session
+				.cache_permissions(object.into(), permissions, None, None)
+				.await;
+		}
+
 		let command_session = command_session.unwrap_or_else(|| session.clone());
 		let sandbox_index = sandbox.index();
 

@@ -803,19 +803,23 @@ impl Component {
 		}
 
 		progress.spinner("dependencies", "checking out dependencies");
-		let artifacts = artifacts
-			.into_iter()
-			.map(|artifact| {
-				let id = tg::object::Id::from(artifact.clone());
-				let permissions = graph.object_permissions(&id);
-				let mut artifact = tg::Referent::with_node(artifact);
-				if permissions.contains(tg::authorization::permission::object::Set::SUBTREE) {
-					session.add_token_to_object_referent(&mut artifact)?;
-				}
-
-				Ok::<_, tg::Error>(artifact)
-			})
-			.collect::<tg::Result<Vec<_>>>()?;
+		let mut referents = Vec::with_capacity(artifacts.len());
+		for artifact in artifacts {
+			let id = tg::object::Id::from(artifact.clone());
+			let permissions = graph.object_permissions(&id);
+			let mut artifact = tg::Referent::with_node(artifact);
+			if permissions.contains(tg::authorization::permission::object::Set::SUBTREE) {
+				let permission = tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				);
+				session
+					.cache_permissions(id.into(), vec![permission], None, None)
+					.await;
+				session.add_token_to_object_referent(&mut artifact)?;
+			}
+			referents.push(artifact);
+		}
+		let artifacts = referents;
 		let stream = session
 			.server
 			.components

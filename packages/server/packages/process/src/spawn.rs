@@ -139,7 +139,8 @@ impl Component {
 					&session.context.principal,
 					&mut arg.command,
 					&sync,
-				)?;
+				)
+				.await?;
 			}
 			arg.debug = process.debug.clone();
 			arg.parent = Some(id.clone());
@@ -692,7 +693,7 @@ impl Component {
 		Ok(Some((output, sandbox)))
 	}
 
-	pub(super) fn create_process_wait_token(
+	pub(super) async fn create_process_wait_token(
 		session: &Session,
 		id: &tg::process::Id,
 		now: i64,
@@ -706,6 +707,12 @@ impl Component {
 				.as_secs()
 				.to_i64()
 				.unwrap();
+		let permission = tg::authorization::Permission::Process(
+			tg::authorization::permission::process::Permission::Parent,
+		);
+		session
+			.cache_permissions(id.clone().into(), vec![permission], None, Some(expires_at))
+			.await;
 		session.server.components.authorization.create_token(
 			session,
 			id.clone().into(),
