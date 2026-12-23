@@ -12,6 +12,7 @@ mod index;
 mod key;
 mod log;
 mod object;
+mod permission;
 mod read;
 mod reader;
 mod request;
